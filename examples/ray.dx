@@ -22,41 +22,41 @@ import "task"
 
 // A point, a direction or a colour.
 struct Vec3 {
-    x: f64
-    y: f64
-    z: f64
+    x: float
+    y: float
+    z: float
 }
 
-fn vec(x: f64, y: f64, z: f64) -> Vec3 { return Vec3{ x: x, y: y, z: z } }
+fn vec(x: float, y: float, z: float) -> Vec3 => Vec3{ x: x, y: y, z: z }
 
 // The operators: + and - as usual, * component by component, which is
 // how a colour filters a colour.
-fn (a: Vec3) add(b: Vec3) -> Vec3 { return vec(a.x + b.x, a.y + b.y, a.z + b.z) }
-fn (a: Vec3) sub(b: Vec3) -> Vec3 { return vec(a.x - b.x, a.y - b.y, a.z - b.z) }
-fn (a: Vec3) mul(b: Vec3) -> Vec3 { return vec(a.x * b.x, a.y * b.y, a.z * b.z) }
-fn (a: Vec3) neg() -> Vec3 { return vec(-a.x, -a.y, -a.z) }
+fn (a: Vec3) add(b: Vec3) -> Vec3 => vec(a.x + b.x, a.y + b.y, a.z + b.z)
+fn (a: Vec3) sub(b: Vec3) -> Vec3 => vec(a.x - b.x, a.y - b.y, a.z - b.z)
+fn (a: Vec3) mul(b: Vec3) -> Vec3 => vec(a.x * b.x, a.y * b.y, a.z * b.z)
+fn (a: Vec3) neg() -> Vec3 => vec(-a.x, -a.y, -a.z)
 
-fn (a: Vec3) scale(k: f64) -> Vec3 { return vec(a.x * k, a.y * k, a.z * k) }
-fn (a: Vec3) dot(b: Vec3) -> f64 { return a.x * b.x + a.y * b.y + a.z * b.z }
+fn (a: Vec3) scale(k: float) -> Vec3 => vec(a.x * k, a.y * k, a.z * k)
+fn (a: Vec3) dot(b: Vec3) -> float => a.x * b.x + a.y * b.y + a.z * b.z
 
 fn (a: Vec3) cross(b: Vec3) -> Vec3 {
     return vec(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
 
-fn (a: Vec3) len() -> f64 { return math.sqrt(a.dot(a)) }
-fn (a: Vec3) unit() -> Vec3 { return a.scale(1.0 / a.len()) }
+fn (a: Vec3) len() -> float => math.sqrt(a.dot(a))
+fn (a: Vec3) unit() -> Vec3 => a.scale(1.0 / a.len())
 
 fn (a: Vec3) near_zero() -> bool {
     return math.abs(a.x) < 1e-8 && math.abs(a.y) < 1e-8 && math.abs(a.z) < 1e-8
 }
 
 // The mirror image of v about a surface of normal n.
-fn reflect(v: Vec3, n: Vec3) -> Vec3 { return v.sub(n.scale(2.0 * v.dot(n))) }
+fn reflect(v: Vec3, n: Vec3) -> Vec3 => v.sub(n.scale(2.0 * v.dot(n)))
 
 // The direction a unit vector v takes through a surface of normal n,
 // eta being the ratio of the refractive indices; none when the angle is
 // too shallow and all of the light is reflected.
-fn refract(v: Vec3, n: Vec3, eta: f64) -> Option[Vec3] {
+fn refract(v: Vec3, n: Vec3, eta: float) -> Option[Vec3] {
     let cos = math.fmin(-v.dot(n), 1.0)
     let sin2 = 1.0 - cos * cos
     if eta * eta * sin2 > 1.0 {
@@ -80,9 +80,7 @@ fn (r: mut Rng) next() -> u64 {
 }
 
 // A float in [0, 1).
-fn (r: mut Rng) float() -> f64 {
-    return (r.next() >> 11) as f64 / 9007199254740992.0
-}
+fn (r: mut Rng) float() -> float => (r.next() >> 11) as float / 9007199254740992.0
 
 // A point in the unit disk of the xy plane, picked uniformly.
 fn (r: mut Rng) in_disk() -> Vec3 {
@@ -107,35 +105,35 @@ fn (r: mut Rng) in_ball() -> Vec3 {
 }
 
 // A direction on the unit sphere, picked uniformly.
-fn (r: mut Rng) on_sphere() -> Vec3 { return r.in_ball().unit() }
+fn (r: mut Rng) on_sphere() -> Vec3 => r.in_ball().unit()
 
 struct Ray {
     from: Vec3
     dir: Vec3
 }
 
-fn (r: Ray) at(t: f64) -> Vec3 { return r.from.add(r.dir.scale(t)) }
+fn (r: Ray) at(t: float) -> Vec3 => r.from.add(r.dir.scale(t))
 
 // What a surface does with the light that reaches it.
 enum Material {
     // Scatters it every way, keeping albedo of each colour.
     Diffuse(albedo: Vec3)
     // Reflects it like a mirror, blurred by fuzz.
-    Metal(albedo: Vec3, fuzz: f64)
+    Metal(albedo: Vec3, fuzz: float)
     // Lets it through, bent by the refractive index, or reflects it.
-    Glass(index: f64)
+    Glass(index: float)
 }
 
 struct Sphere {
     centre: Vec3
-    radius: f64
+    radius: float
     material: Material
 }
 
 // Where a ray met a surface: how far along it, the point, the normal
 // facing the ray, whether the ray came from outside, and what it hit.
 struct Hit {
-    t: f64
+    t: float
     point: Vec3
     normal: Vec3
     outside: bool
@@ -143,7 +141,7 @@ struct Hit {
 }
 
 // The nearest t in (tmin, tmax) at which the ray meets the sphere.
-fn (s: Sphere) hit(r: Ray, tmin: f64, tmax: f64) -> Option[Hit] {
+fn (s: Sphere) hit(r: Ray, tmin: float, tmax: float) -> Option[Hit] {
     let oc = r.from.sub(s.centre)
     let a = r.dir.dot(r.dir)
     let half_b = oc.dot(r.dir)
@@ -173,7 +171,7 @@ fn (s: Sphere) hit(r: Ray, tmin: f64, tmax: f64) -> Option[Hit] {
 }
 
 // The nearest hit of the ray among the spheres, trying them all.
-fn nearest_of(spheres: List[Sphere], r: Ray, tmin: f64, tmax: f64) -> Option[Hit] {
+fn nearest_of(spheres: List[Sphere], r: Ray, tmin: float, tmax: float) -> Option[Hit] {
     let mut best: Option[Hit] = None
     let mut far = tmax
     for s in spheres {
@@ -206,7 +204,7 @@ fn (a: Box) union(b: Box) -> Box {
 // Whether the ray passes through the box between tmin and tmax: the
 // slabs of the three axes, each crossed between two values of t, have
 // to overlap. inv is one over each component of the ray's direction.
-fn (b: Box) crossed(r: Ray, inv: Vec3, tmin: f64, tmax: f64) -> bool {
+fn (b: Box) crossed(r: Ray, inv: Vec3, tmin: float, tmax: float) -> bool {
     let t0 = b.lo.sub(r.from) * inv
     let t1 = b.hi.sub(r.from) * inv
     let near = math.fmax(math.fmax(math.fmin(t0.x, t1.x), math.fmin(t0.y, t1.y)), math.fmax(math.fmin(t0.z, t1.z), tmin))
@@ -218,10 +216,10 @@ fn (b: Box) crossed(r: Ray, inv: Vec3, tmin: f64, tmax: f64) -> bool {
 // children or, as a leaf, count spheres from first in the world's list.
 struct Node {
     bounds: Box
-    left: size
-    right: size
-    first: size
-    count: size
+    left: int
+    right: int
+    first: int
+    count: int
 }
 
 // The spheres, reordered so each leaf's are together, and the tree over
@@ -231,14 +229,14 @@ struct World {
     nodes: List[Node]
 }
 
-fn by_x(a: Sphere, b: Sphere) -> bool { return a.centre.x < b.centre.x }
-fn by_y(a: Sphere, b: Sphere) -> bool { return a.centre.y < b.centre.y }
-fn by_z(a: Sphere, b: Sphere) -> bool { return a.centre.z < b.centre.z }
+fn by_x(a: Sphere, b: Sphere) -> bool => a.centre.x < b.centre.x
+fn by_y(a: Sphere, b: Sphere) -> bool => a.centre.y < b.centre.y
+fn by_z(a: Sphere, b: Sphere) -> bool => a.centre.z < b.centre.z
 
 // Adds the tree of items to w and returns its root: a leaf for a few
 // spheres, otherwise the items sorted along the axis their centres
 // spread most on and cut in half.
-fn build(w: mut World, items: own List[Sphere]) -> size {
+fn build(w: mut World, items: List[Sphere]) -> int {
     let mut bounds = items[0].bounds()
     let mut lo = items[0].centre
     let mut hi = items[0].centre
@@ -263,9 +261,9 @@ fn build(w: mut World, items: own List[Sphere]) -> size {
         sorted.sort(by_z)
     }
     let half = sorted.len() / 2
-    let mut left = List[Sphere]()
-    let mut right = List[Sphere]()
-    let mut i: size = 0
+    let mut left = [Sphere][]
+    let mut right = [Sphere][]
+    let mut i: int = 0
     for s in sorted {
         if i < half { left.push(s) } else { right.push(s) }
         i += 1
@@ -277,14 +275,14 @@ fn build(w: mut World, items: own List[Sphere]) -> size {
     return at
 }
 
-fn world(spheres: own List[Sphere]) -> World {
-    let mut w = World{ spheres: List[Sphere](), nodes: List[Node]() }
+fn world(spheres: List[Sphere]) -> World {
+    let mut w = World{ spheres: [Sphere][], nodes: [Node][] }
     discard build(&w, spheres)
     return w
 }
 
 // The nearest hit of the ray below node n, before tmax.
-fn (w: World) hit_below(n: size, r: Ray, inv: Vec3, tmin: f64, tmax: f64) -> Option[Hit] {
+fn (w: World) hit_below(n: int, r: Ray, inv: Vec3, tmin: float, tmax: float) -> Option[Hit] {
     let node = w.nodes[n]
     if !node.bounds.crossed(r, inv, tmin, tmax) {
         return None
@@ -316,7 +314,7 @@ fn (w: World) nearest(r: Ray) -> Option[Hit] {
 }
 
 // Schlick's approximation of how much glass reflects at an angle.
-fn reflectance(cos: f64, eta: f64) -> f64 {
+fn reflectance(cos: float, eta: float) -> float {
     let r0 = (1.0 - eta) / (1.0 + eta)
     let r = r0 * r0
     let m = 1.0 - cos
@@ -380,10 +378,10 @@ struct Camera {
     up: Vec3
     u: Vec3
     v: Vec3
-    lens: f64
+    lens: float
 }
 
-fn camera(from: Vec3, at: Vec3, fov: f64, aspect: f64, aperture: f64, focus: f64) -> Camera {
+fn camera(from: Vec3, at: Vec3, fov: float, aspect: float, aperture: float, focus: float) -> Camera {
     let h = math.tan(fov * math.pi / 360.0)
     let height = 2.0 * h
     let width = aspect * height
@@ -398,7 +396,7 @@ fn camera(from: Vec3, at: Vec3, fov: f64, aspect: f64, aperture: f64, focus: f64
 
 // A ray through the point (s, t) of the picture, (0, 0) its bottom
 // left, from a random point of the lens.
-fn (c: Camera) ray(s: f64, t: f64, rng: mut Rng) -> Ray {
+fn (c: Camera) ray(s: float, t: float, rng: mut Rng) -> Ray {
     let d = rng.in_disk().scale(c.lens)
     let from = c.origin.add(c.u.scale(d.x)).add(c.v.scale(d.y))
     let p = c.corner.add(c.across.scale(s)).add(c.up.scale(t))
@@ -409,7 +407,7 @@ fn (c: Camera) ray(s: f64, t: f64, rng: mut Rng) -> Ray {
 // bubble (a sphere of negative radius inside, its normals turned in),
 // and a jittered grid of small ones, each of a random material.
 fn scene() -> List[Sphere] {
-    let mut w = List[Sphere]()
+    let mut w = [Sphere][]
     w.push(Sphere{ centre: vec(0.0, -1000.0, 0.0), radius: 1000.0, material: Diffuse(vec(0.5, 0.5, 0.5)) })
     w.push(Sphere{ centre: vec(0.0, 1.0, 0.0), radius: 1.0, material: Glass(1.5) })
     w.push(Sphere{ centre: vec(0.0, 1.0, 0.0), radius: -0.92, material: Glass(1.5) })
@@ -419,7 +417,7 @@ fn scene() -> List[Sphere] {
     let mut rng = Rng{ state: 2026 }
     for a in -11..11 {
         for b in -11..11 {
-            let c = vec(a as f64 + 0.9 * rng.float(), 0.2, b as f64 + 0.9 * rng.float())
+            let c = vec(a as float + 0.9 * rng.float(), 0.2, b as float + 0.9 * rng.float())
             let pick = rng.float()
             let colour = vec(rng.float(), rng.float(), rng.float())
             let fuzz = 0.5 * rng.float()
@@ -449,17 +447,17 @@ fn scene() -> List[Sphere] {
 // colour gamma-corrected into [0, 1]; band is the seed of its samples.
 fn rows(world: World, cam: Camera, width: int, height: int, samples: int, first: int, last: int, band: int) -> List[Vec3] {
     let mut rng = Rng{ state: 0x9e3779b97f4a7c15 ^ (band as u64 + 1) }
-    let mut out = List[Vec3].with_capacity(((last - first) * width) as size)
+    let mut out = List[Vec3].with_capacity(((last - first) * width))
     for row in first..last {
         let y = height - 1 - row
         for x in 0..width {
             let mut sum = vec(0.0, 0.0, 0.0)
             for _ in 0..samples {
-                let s = (x as f64 + rng.float()) / (width - 1) as f64
-                let t = (y as f64 + rng.float()) / (height - 1) as f64
+                let s = (x as float + rng.float()) / (width - 1) as float
+                let t = (y as float + rng.float()) / (height - 1) as float
                 sum = sum + trace(world, cam.ray(s, t, &rng), 50, &rng)
             }
-            let c = sum.scale(1.0 / samples as f64)
+            let c = sum.scale(1.0 / samples as float)
             out.push(vec(math.sqrt(c.x), math.sqrt(c.y), math.sqrt(c.z)))
         }
     }
@@ -471,12 +469,12 @@ fn render(width: int, height: int, samples: int) -> List[Vec3] {
     let w = world(scene())
     let from = vec(13.0, 2.0, 3.0)
     let at = vec(0.0, 0.0, 0.0)
-    let cam = camera(from, at, 20.0, width as f64 / height as f64, 0.1, 10.0)
+    let cam = camera(from, at, 20.0, width as float / height as float, 0.1, 10.0)
     let bands = if height < 64 { height } else { 64 }
-    let mut parts = List[task.Handle[List[Vec3]]]()
+    let mut parts = [task.Handle[List[Vec3]]][]
     with s = task.scope() {
         for b in 0..bands {
-            let mine = w.copy()
+            let mine = w
             let first = b * height / bands
             let last = (b + 1) * height / bands
             parts.push(s.start(fn() {
@@ -484,22 +482,22 @@ fn render(width: int, height: int, samples: int) -> List[Vec3] {
             }))
         }
         if let Err(e) = s.wait() {
-            eprint(f"ray: {e}")
+            eprintln(f"ray: {e}")
             os.exit(1)
         }
     }
-    let mut out = List[Vec3].with_capacity((width * height) as size)
+    let mut out = List[Vec3].with_capacity((width * height))
     for h in parts.into_iter() {
         out.extend(h.take())
     }
     return out
 }
 
-fn byte(v: f64) -> int { return (256.0 * math.fclamp(v, 0.0, 0.999)) as int }
+fn byte(v: float) -> int => (256.0 * math.fclamp(v, 0.0, 0.999)) as int
 
 // The picture as a plain PPM.
 fn ppm(pixels: List[Vec3], width: int, height: int) -> string {
-    let mut lines = List[string]()
+    let mut lines = [string][]
     lines.push(f"P3\n{width} {height}\n255")
     for p in pixels {
         lines.push(f"{byte(p.x)} {byte(p.y)} {byte(p.z)}")
@@ -511,17 +509,17 @@ fn ppm(pixels: List[Vec3], width: int, height: int) -> string {
 // The picture in characters, darker to brighter.
 fn ascii(pixels: List[Vec3], width: int) -> string {
     let ramp = " .:-=+*#%@"
-    let mut lines = List[string]()
-    let mut line = List[string]()
+    let mut lines = [string][]
+    let mut line = [string][]
     let mut i = 0
     for p in pixels {
         i += 1
         let lum = 0.2126 * p.x + 0.7152 * p.y + 0.0722 * p.z
-        let k = math.clamp((lum * 10.0) as int, 0, 9) as size
-        line.push(ramp[k..k + 1].copy())
+        let k = math.clamp((lum * 10.0) as int, 0, 9)
+        line.push(ramp[k..k + 1])
         if i % width == 0 {
             lines.push(strings.join(line, ""))
-            line = List[string]()
+            line = [string][]
         }
     }
     lines.push("")
@@ -533,28 +531,28 @@ fn selftest() {
     let s = Sphere{ centre: vec(0.0, 0.0, 0.0), radius: 1.0, material: Glass(1.5) }
     let head_on = Ray{ from: vec(0.0, 0.0, 5.0), dir: vec(0.0, 0.0, -1.0) }
     if let Some(h) = s.hit(head_on, 0.001, math.inf()) {
-        print(f"head on: t {h.t:.3f}, normal {h.normal.z:.1f}, outside {h.outside}")
+        println(f"head on: t {h.t:.3f}, normal {h.normal.z:.1f}, outside {h.outside}")
     }
     // From the centre the far side is the only one ahead, seen from inside.
     let inside = Ray{ from: vec(0.0, 0.0, 0.0), dir: vec(0.0, 0.0, -1.0) }
     if let Some(h) = s.hit(inside, 0.001, math.inf()) {
-        print(f"from inside: t {h.t:.3f}, outside {h.outside}")
+        println(f"from inside: t {h.t:.3f}, outside {h.outside}")
     }
     let miss = Ray{ from: vec(0.0, 2.0, 5.0), dir: vec(0.0, 0.0, -1.0) }
-    print(f"passing above: {s.hit(miss, 0.001, math.inf()).is_some()}")
+    println(f"passing above: {s.hit(miss, 0.001, math.inf()).is_some()}")
 
     // A mirror sends 45 degrees down back up at 45 degrees.
     let m = reflect(vec(1.0, -1.0, 0.0), vec(0.0, 1.0, 0.0))
-    print(f"reflected: {m.x:.1f} {m.y:.1f} {m.z:.1f}")
+    println(f"reflected: {m.x:.1f} {m.y:.1f} {m.z:.1f}")
     // Into glass at 45 degrees, Snell's law bends to about 28.
     let d = vec(1.0, -1.0, 0.0).unit()
     if let Some(t) = refract(d, vec(0.0, 1.0, 0.0), 1.0 / 1.5) {
         let deg = math.asin(t.x / t.len()) * 180.0 / math.pi
-        print(f"into glass: {deg:.2f} degrees")
+        println(f"into glass: {deg:.2f} degrees")
     }
     // Out of glass at 45 degrees, past the critical angle: none gets out.
-    print(f"out of glass: {refract(d, vec(0.0, 1.0, 0.0), 1.5).is_some()}")
-    print(f"glass head on reflects {reflectance(1.0, 1.0 / 1.5):.3f}")
+    println(f"out of glass: {refract(d, vec(0.0, 1.0, 0.0), 1.5).is_some()}")
+    println(f"glass head on reflects {reflectance(1.0, 1.0 / 1.5):.3f}")
 
     // The tree finds what trying every sphere finds.
     let spheres = scene()
@@ -578,7 +576,7 @@ fn selftest() {
         if agree { same += 1 }
         if a.is_some() { hits += 1 }
     }
-    print(f"tree over {n} spheres, {tree.nodes.len()} nodes: agrees on {same} of 2000 rays, {hits} hits")
+    println(f"tree over {n} spheres, {tree.nodes.len()} nodes: agrees on {same} of 2000 rays, {hits} hits")
 
     // A small render: a few pixels, how bright on average.
     let w = 32
@@ -588,12 +586,12 @@ fn selftest() {
     for p in pixels {
         sum = sum + p
     }
-    let mean = sum.scale(1.0 / pixels.len() as f64)
-    print(f"render {w}x{h}: {pixels.len()} pixels, mean {mean.x:.2f} {mean.y:.2f} {mean.z:.2f}")
+    let mean = sum.scale(1.0 / pixels.len() as float)
+    println(f"render {w}x{h}: {pixels.len()} pixels, mean {mean.x:.2f} {mean.y:.2f} {mean.z:.2f}")
 }
 
 fn usage() {
-    eprint("usage: ray [W H [SAMPLES]] | ray ascii | ray selftest")
+    eprintln("usage: ray [W H [SAMPLES]] | ray ascii | ray selftest")
     os.exit(2)
 }
 
@@ -618,7 +616,7 @@ fn main() {
         usage()
     }
     if let Err(e) = os.stdout().write(ppm(render(width, height, samples), width, height)) {
-        eprint(f"ray: {e.message()}")
+        eprintln(f"ray: {e.message()}")
         os.exit(1)
     }
 }
