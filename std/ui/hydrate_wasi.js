@@ -57,6 +57,13 @@ export function adopt_ops(mount, view) {
   };
   // Whitespace around the root, which the server's page may have.
   for (const c of [...mount.childNodes]) if (c.nodeType === 3 && c.data.trim() === "") c.remove();
+  // An empty mount has nothing to take over: the view is shown in it as
+  // run shows it, with nothing said, so that a page may hydrate whether
+  // or not its server sent the view.
+  if (mount.childNodes.length === 0) {
+    changed.delete(mount);
+    return false;
+  }
   // Each level is a node walked and the index of its next child.
   const levels = [{ node: mount, i: 0 }];
   const fail = (why) => {
