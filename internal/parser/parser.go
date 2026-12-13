@@ -1679,6 +1679,15 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 		}
 		p.next()
 		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
+		if p.is(token.COMMA) {
+			// for i, x in xs, Go's: read as (i, x), which the checker
+			// refuses with the form deox writes, knowing the type it
+			// walks (#1540).
+			s.Comma = p.tok.Pos
+			p.next()
+			first := s.Pattern
+			s.Pattern = &ast.TuplePat{At: first.Pos(), Elems: []ast.Pattern{first, p.parsePattern()}, End: s.Comma}
+		}
 		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
 		s.Body = p.parseBody()

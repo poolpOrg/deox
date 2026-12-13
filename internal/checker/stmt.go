@@ -1260,6 +1260,14 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	}
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
+	if _, tuple := s.Pattern.(*ast.TuplePat); tuple && s.Comma.IsValid() {
+		// for i, x in xs: said once, and the loop's body checked with
+		// its names unknown (#1540). The tuple is the parser's: a
+		// lowered loop, a command literal's {..xs}, has every position
+		// set, Comma too, and one name.
+		c.forComma(s, iter)
+		iter = c.invalidOp(s.Iter.Pos())
+	}
 	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {
 		// {..xs} in a command literal, lowered to this loop.
 		c.errorf(s.Iter.Pos(), "{..%s} spreads a list, an array or a slice into arguments, and %s is a %s; write {%s} for one argument", text, text, iter.typ, text)

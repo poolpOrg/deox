@@ -1165,7 +1165,14 @@ func (p *printer) stmtBare(s ast.Stmt) string {
 	case *ast.IfStmt:
 		return p.ifStmt(s)
 	case *ast.ForStmt:
-		return p.loopHead(s.Attrs, s.Label) + "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
+		pat := p.pattern(s.Pattern)
+		if tp, ok := s.Pattern.(*ast.TuplePat); ok && s.Comma.IsValid() && len(tp.Elems) == 2 {
+			// for i, x in xs stays as written: the checker refuses it,
+			// and deox fix, which knows the type walked, rewrites it
+			// (#1540).
+			pat = p.pattern(tp.Elems[0]) + ", " + p.pattern(tp.Elems[1])
+		}
+		return p.loopHead(s.Attrs, s.Label) + "for " + pat + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
 	case *ast.WhileStmt:
 		out := p.loopHead(s.Attrs, s.Label) + "while "
 		if s.Let != nil {
