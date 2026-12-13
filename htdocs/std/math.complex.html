@@ -81,6 +81,7 @@ cmathmodule.c): a value with an infinite or NaN part is looked up in
 a table of Annex G&#39;s answers, indexed by what kind of number each
 part is, and a finite one is computed by formulas chosen to keep the
 digits near the branch cuts, near 1 and at the ends of the range.</p>
+<p>Operations on complex vectors, without allocating intermediate vectors.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#of"><code>pub fn of[T: numeric](re: T, im: T) -&gt; Complex[T]</code></a></li>
@@ -108,6 +109,8 @@ digits near the branch cuts, near 1 and at the ends of the range.</p>
 <li><a href="#asinh"><code>pub fn asinh[T: floating](z: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#acosh"><code>pub fn acosh[T: floating](z: Complex[T]) -&gt; Complex[T]</code></a></li>
 <li><a href="#atanh"><code>pub fn atanh[T: floating](z: Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#dotc"><code>pub fn dotc[T: floating](a: []Complex[T], b: []Complex[T]) -&gt; Complex[T]</code></a></li>
+<li><a href="#vector_norm"><code>pub fn vector_norm[T: floating](a: []Complex[T]) -&gt; float</code></a></li>
 <li><a href="#Complex"><code>pub struct Complex[T: numeric] { ... }</code></a>
 <ul>
 <li><a href="#Complex.zero"><code>pub fn Complex[T].zero() -&gt; Complex[T]</code></a></li>
@@ -226,6 +229,17 @@ imaginary axis beyond -i and i.</p>
 <pre>pub fn atanh[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The principal inverse hyperbolic tangent; the cuts are along the
 reals beyond -1 and 1. atanh(1) is inf+0i.</p>
+<h3 id="dotc"><a href="#dotc">fn dotc</a></h3>
+<pre>pub fn dotc[T: floating](a: []<a href="#Complex">Complex</a>[T], b: []<a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<p>The Hermitian inner product, sum(conj(a[i]) * b[i]), summed in
+index order. Panics when the vectors have different lengths.
+The result is linear in b and conjugate-linear in a.</p>
+<h3 id="vector_norm"><a href="#vector_norm">fn vector_norm</a></h3>
+<pre>pub fn vector_norm[T: floating](a: []<a href="#Complex">Complex</a>[T]) -&gt; float</pre>
+<p>The Euclidean norm of a complex vector, computed in float by
+successive hypot operations to avoid overflow or underflow from
+squaring the parts. The empty vector has norm zero. An infinite
+part takes precedence over a NaN, as in hypot.</p>
 <h2>Types</h2>
 <h3 id="Complex"><a href="#Complex">struct Complex</a></h3>
 <pre>pub struct Complex[T: numeric] {
