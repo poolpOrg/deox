@@ -391,7 +391,7 @@ job_frontend() {
 
 # The driver's longest tests, in seconds on the runner, which spread its
 # shards evenly (shard_pattern); the others count three.
-driver_weights='TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
+driver_weights='TestFixCleanTree=300 TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)

@@ -164,6 +164,13 @@ func mentions(e ast.Expr, name string) bool {
 				return true
 			}
 		}
+	case *ast.OrExpr:
+		// let x = x or 0: the value and its fallback.
+		return mentions(x.X, name) || mentions(x.Fallback, name)
+	case *ast.IfExpr:
+		return x.If != nil && mentions(x.If.Cond, name)
+	case *ast.MatchExpr:
+		return mentions(x.Subject, name)
 	case *ast.CallExpr:
 		if !x.As && mentions(x.Fun, name) {
 			return true
