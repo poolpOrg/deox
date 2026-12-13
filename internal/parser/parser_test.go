@@ -1019,3 +1019,40 @@ func TestSharedWord(t *testing.T) {
 		}
 	}
 }
+
+// TestSelectDiscardArm: a select arm that receives and keeps nothing is
+// written <-ch (SYNTAX §8); _ = <-ch, a name for nothing, is refused
+// with the fix that takes `_ = ` out, and the arm is read as <-ch. A
+// name, or a tuple pattern, still binds.
+func TestSelectDiscardArm(t *testing.T) {
+	for src, want := range map[string]string{
+		"fn f() {\n    select {\n        _ = <-made => g()\n    }\n}\n":          "        <-made => g()",
+		"fn f() {\n    select {\n        _ =  <-a.done() => { g() }\n    }\n}\n": "        <-a.done() => { g() }",
+	} {
+		f, perr := ParseFile("t.dx", []byte(src))
+		errs, _ := perr.(ErrorList)
+		if len(errs) != 1 || errs[0].Fix == nil || !strings.Contains(errs[0].Msg, "a select arm that keeps nothing it receives is written <-ch") {
+			t.Errorf("%q: want one error with a fix, got %v", src, perr)
+			continue
+		}
+		c := f.Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.SelectStmt).Cases[0]
+		if c.Bind != nil || c.Recv == nil {
+			t.Errorf("%q: read as %s, want a receive that binds nothing", src, ast.Sprint(c))
+		}
+		e := errs[0].Fix.Edits[0]
+		out := src[:e.Off] + e.New + src[e.End:]
+		if !strings.Contains(out, want) {
+			t.Errorf("%q: fixed to %q, want %q", src, out, want)
+		}
+		if _, err := ParseFile("t.dx", []byte(out)); err != nil {
+			t.Errorf("%q: the fixed file does not parse: %v", src, err)
+		}
+	}
+	for _, src := range []string{
+		"fn f() {\n    select {\n        v = <-made => g(v)\n    }\n}\n",
+		"fn f() {\n    select {\n        (a, _) = <-pairs => g(a)\n    }\n}\n",
+		"fn f() {\n    select {\n        <-made => g()\n        _      => h()\n    }\n}\n",
+	} {
+		parseOK(t, src)
+	}
+}

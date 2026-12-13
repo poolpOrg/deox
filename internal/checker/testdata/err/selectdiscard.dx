@@ -1,0 +1,13 @@
+// A select arm that keeps nothing it receives is written <-ch (SYNTAX
+// §8): `_ = <-ch` names nothing, and is refused with the fix that takes
+// `_ = ` out. The editors' grammar reads <-ch alone, as the compiler now
+// does.
+
+fn main() {
+    let c = chan int(1)
+    c <- 1
+    select {
+        _ = <-c => println("got one")  // ERROR "a select arm that keeps nothing it receives is written <-ch: _ = names nothing (SYNTAX §8)"
+        v = <-c => println(f"{v}")
+    }
+}
