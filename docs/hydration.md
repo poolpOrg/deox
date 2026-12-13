@@ -226,9 +226,10 @@ keeps").
    - At the first difference the walk writes one line, `ui.hydrate: the
      document is not the view at [path], what`, and answers false; the
      program shows the view anew.
-   - What it costs, on main and measured locally (TestWebPageBudget,
-     gzipped): a page that does not hydrate, 69 bytes more on the
-     uibench page and 54 on examples/todo's module, for the flag that
+   - What it costs, on main after #1560 and measured locally
+     (TestWebPageBudget, gzipped): a page that does not hydrate, 64
+     bytes more on the uibench page and 45 on examples/todo's module,
+     for the flag that
      keeps the first render's list whole. A page that hydrates loads
      hydrate_wasi.js besides, 1,097 bytes. The walk was first a mode of
      ui_wasi.js, 590 bytes on every std/ui page, and the choice a flag
