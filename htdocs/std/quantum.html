@@ -41,7 +41,10 @@ A gate is a classical description, not a physical quantum resource.</p>
 <p>State simulates a register with a budgeted amplitude vector. Apply
 gates and controlled gates directly, then measure with a caller-supplied
 uniform sample. Qubit zero is the least significant basis bit; copies
-are classical simulation values, not copies of physical qubits.</p>
+are classical simulation values, not copies of physical qubits.
+Circuit records validated gates, measurement, reset and classical
+conditions, and executes repeatable shots with an explicit seed.</p>
+<p>Stored operations and reproducible execution over the native simulator.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#identity"><code>pub fn identity() -&gt; Gate</code></a></li>
@@ -54,6 +57,7 @@ are classical simulation values, not copies of physical qubits.</p>
 <li><a href="#rx"><code>pub fn rx(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#ry"><code>pub fn ry(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#rz"><code>pub fn rz(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#circuit"><code>pub fn circuit(qubits: int, bits: int) -&gt; Circuit</code></a></li>
 <li><a href="#basis_zero"><code>pub fn basis_zero(n: int, max_bytes: int) -&gt; State</code></a></li>
 <li><a href="#Gate"><code>pub struct Gate { ... }</code></a>
 <ul>
@@ -62,8 +66,31 @@ are classical simulation values, not copies of physical qubits.</p>
 <li><a href="#Gate.is_unitary"><code>pub fn (g: Gate) is_unitary(tol: float) -&gt; bool</code></a></li>
 </ul>
 </li>
+<li><a href="#Operation"><code>pub enum Operation { ... }</code></a></li>
+<li><a href="#Circuit"><code>pub struct Circuit { ... }</code></a>
+<ul>
+<li><a href="#Circuit.qubits"><code>pub fn (c: Circuit) qubits() -&gt; int</code></a></li>
+<li><a href="#Circuit.classical_bits"><code>pub fn (c: Circuit) classical_bits() -&gt; int</code></a></li>
+<li><a href="#Circuit.operations"><code>pub fn (c: Circuit) operations() -&gt; []Operation</code></a></li>
+<li><a href="#Circuit.apply"><code>pub fn (c: mut Circuit) apply(g: Gate, target: int)</code></a></li>
+<li><a href="#Circuit.controlled"><code>pub fn (c: mut Circuit) controlled(g: Gate, control: int, target: int)</code></a></li>
+<li><a href="#Circuit.multi_controlled"><code>pub fn (c: mut Circuit) multi_controlled(g: Gate, controls: []int, target: int)</code></a></li>
+<li><a href="#Circuit.swap"><code>pub fn (c: mut Circuit) swap(a: int, b: int)</code></a></li>
+<li><a href="#Circuit.measure"><code>pub fn (c: mut Circuit) measure(target: int, bit: int)</code></a></li>
+<li><a href="#Circuit.reset"><code>pub fn (c: mut Circuit) reset(target: int)</code></a></li>
+<li><a href="#Circuit.if_apply"><code>pub fn (c: mut Circuit) if_apply(g: Gate, target: int, bit: int, value: bool)</code></a></li>
+<li><a href="#Circuit.append"><code>pub fn (c: mut Circuit) append(other: Circuit)</code></a></li>
+<li><a href="#Circuit.is_unitary"><code>pub fn (c: Circuit) is_unitary() -&gt; bool</code></a></li>
+<li><a href="#Circuit.adjoint"><code>pub fn (c: Circuit) adjoint() -&gt; Circuit?</code></a></li>
+<li><a href="#Circuit.run_unitary"><code>pub fn (c: Circuit) run_unitary(state: mut State)</code></a></li>
+<li><a href="#Circuit.run"><code>pub fn (c: Circuit) run(state: mut State, rng: mut random.Rng) -&gt; int</code></a></li>
+<li><a href="#Circuit.shots"><code>pub fn (c: Circuit) shots(count: int, seed: u64, max_bytes: int) -&gt; List[int]</code></a></li>
+</ul>
+</li>
 <li><a href="#State"><code>pub struct State { ... }</code></a>
 <ul>
+<li><a href="#State.multi_controlled"><code>pub fn (s: mut State) multi_controlled(g: Gate, controls: []int, target: int)</code></a></li>
+<li><a href="#State.reset"><code>pub fn (s: mut State) reset(target: int, sample: float) -&gt; bool</code></a></li>
 <li><a href="#State.qubits"><code>pub fn (s: State) qubits() -&gt; int</code></a></li>
 <li><a href="#State.amplitude"><code>pub fn (s: State) amplitude(index: int) -&gt; complex.Complex[float]</code></a></li>
 <li><a href="#State.apply"><code>pub fn (s: mut State) apply(g: Gate, target: int)</code></a></li>
@@ -103,6 +130,10 @@ are classical simulation values, not copies of physical qubits.</p>
 <h3 id="rz"><a href="#rz">fn rz</a></h3>
 <pre>pub fn rz(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>Rotation about Z by theta radians, exp(-i theta Z / 2).</p>
+<h3 id="circuit"><a href="#circuit">fn circuit</a></h3>
+<pre>pub fn circuit(qubits: int, bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
+<p>An empty circuit on 1..30 qubits and 0..30 classical bits. Panics
+outside those bounds; constructing a circuit allocates no state vector.</p>
 <h3 id="basis_zero"><a href="#basis_zero">fn basis_zero</a></h3>
 <pre>pub fn basis_zero(n: int, max_bytes: int) -&gt; <a href="#State">State</a></pre>
 <p>Initialize |0...0&gt;. max_bytes bounds the raw amplitude storage
@@ -140,6 +171,118 @@ Does not validate the matrix or normalize the result.</p>
 <p>Whether the columns are orthonormal within the absolute tolerance
 tol, which must be in [0, 1). Rejects nonfinite matrix entries.</p>
 </div>
+<h3 id="Operation"><a href="#Operation">enum Operation</a></h3>
+<pre>pub enum Operation {
+    /// A gate, target wire, and mask of controls that must all be one.
+    Apply(<a href="#Gate">Gate</a>, int, int)
+    /// Measure a wire into a classical bit, overwriting that bit.
+    Measure(int, int)
+    /// Measure a wire and conditionally flip it to zero.
+    Reset(int)
+    /// Apply a gate to a wire when a classical bit equals a value.
+    If(<a href="#Gate">Gate</a>, int, int, bool)
+}</pre>
+<p>One circuit instruction. Wire indices and masks use qubit zero as
+the least significant bit. Circuit builders validate all operands.</p>
+<h3 id="Circuit"><a href="#Circuit">struct Circuit</a></h3>
+<pre>pub struct Circuit {
+    // private fields omitted
+}</pre>
+<p>A copyable classical circuit description with private validated
+operations. It owns no physical qubits. Classical bits start at zero
+for each execution; measurement results use little-endian bit order.</p>
+<h4 id="Circuit.qubits"><a href="#Circuit.qubits">fn (Circuit) qubits</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) qubits() -&gt; int</pre>
+<p>The number of quantum wires.</p>
+</div>
+<h4 id="Circuit.classical_bits"><a href="#Circuit.classical_bits">fn (Circuit) classical_bits</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) classical_bits() -&gt; int</pre>
+<p>The number of classical result bits.</p>
+</div>
+<h4 id="Circuit.operations"><a href="#Circuit.operations">fn (Circuit) operations</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) operations() -&gt; []<a href="#Operation">Operation</a></pre>
+<p>The instructions in execution order, as a read-only view.</p>
+</div>
+<h4 id="Circuit.apply"><a href="#Circuit.apply">fn (Circuit) apply</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<p>Append an unconditional gate, validating its target and unitarity.</p>
+</div>
+<h4 id="Circuit.controlled"><a href="#Circuit.controlled">fn (Circuit) controlled</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
+<p>Append a gate controlled by one distinct wire.</p>
+</div>
+<h4 id="Circuit.multi_controlled"><a href="#Circuit.multi_controlled">fn (Circuit) multi_controlled</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<p>Append a gate controlled by all listed wires. Empty controls are
+unconditional. Panics on invalid/repeated wires or a non-unitary gate.</p>
+</div>
+<h4 id="Circuit.swap"><a href="#Circuit.swap">fn (Circuit) swap</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) swap(a: int, b: int)</pre>
+<p>Exchange two distinct wires, decomposed into three controlled X gates.</p>
+</div>
+<h4 id="Circuit.measure"><a href="#Circuit.measure">fn (Circuit) measure</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) measure(target: int, bit: int)</pre>
+<p>Append measurement into a classical bit, overwriting its old value.</p>
+</div>
+<h4 id="Circuit.reset"><a href="#Circuit.reset">fn (Circuit) reset</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) reset(target: int)</pre>
+<p>Append a reset to zero, discarding the measured value.</p>
+</div>
+<h4 id="Circuit.if_apply"><a href="#Circuit.if_apply">fn (Circuit) if_apply</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) if_apply(g: <a href="#Gate">Gate</a>, target: int, bit: int, value: bool)</pre>
+<p>Append a gate conditional on one classical bit. Unwritten bits are
+zero. Panics on invalid operands before modifying the circuit.</p>
+</div>
+<h4 id="Circuit.append"><a href="#Circuit.append">fn (Circuit) append</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) append(other: <a href="#Circuit">Circuit</a>)</pre>
+<p>Append another circuit using the same wire and classical bit numbers.
+Counts must match. To append a circuit to itself, first assign it to
+another variable: the checker forbids reading c in the call c.append(c).</p>
+</div>
+<h4 id="Circuit.is_unitary"><a href="#Circuit.is_unitary">fn (Circuit) is_unitary</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) is_unitary() -&gt; bool</pre>
+<p>Whether every operation is a unitary gate, without measurement,
+reset or classical conditions. An empty circuit is unitary.</p>
+</div>
+<h4 id="Circuit.adjoint"><a href="#Circuit.adjoint">fn (Circuit) adjoint</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) adjoint() -&gt; <a href="#Circuit">Circuit</a>?</pre>
+<p>Reverse the order and adjoint each gate; None for a circuit with
+measurement, reset or classical conditions. Keeps both register sizes.</p>
+</div>
+<h4 id="Circuit.run_unitary"><a href="#Circuit.run_unitary">fn (Circuit) run_unitary</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) run_unitary(state: mut <a href="#State">State</a>)</pre>
+<p>Execute unitary operations on an existing state. Panics on a size
+mismatch or a non-unitary instruction before changing the state.</p>
+</div>
+<h4 id="Circuit.run"><a href="#Circuit.run">fn (Circuit) run</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) run(state: mut <a href="#State">State</a>, rng: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; int</pre>
+<p>Execute on an existing state and return packed classical bits. Each
+measurement/reset consumes one RNG float, even for a certain outcome;
+gates consume none. Classical bits are cleared before each run.</p>
+</div>
+<h4 id="Circuit.shots"><a href="#Circuit.shots">fn (Circuit) shots</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) shots(count: int, seed: u64, max_bytes: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<p>Execute count independent shots from zero, using one seeded RNG stream.
+Returns packed classical results in shot order; measures only explicit
+instructions. count must be nonnegative. max_bytes has basis_zero&#39;s
+contract per state; it does not bound circuit or result-list storage.</p>
+</div>
 <h3 id="State"><a href="#State">struct State</a></h3>
 <pre>pub struct State {
     // private fields omitted
@@ -148,6 +291,19 @@ tol, which must be in [0, 1). Rejects nonfinite matrix entries.</p>
 least significant bit of the basis index. This is not a physical
 qubit handle, and does not model noise or hardware constraints.
 Copies are classical values; mutating a shared copy can allocate.</p>
+<h4 id="State.multi_controlled"><a href="#State.multi_controlled">fn (State) multi_controlled</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<p>Apply a gate when every control is one. Empty controls mean an
+unconditional gate. Panics on invalid, repeated or overlapping wires,
+or a non-unitary gate, before modifying the state.</p>
+</div>
+<h4 id="State.reset"><a href="#State.reset">fn (State) reset</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) reset(target: int, sample: float) -&gt; bool</pre>
+<p>Measure and prepare a wire in zero. Returns its measured value.
+The sample and collapse have the same contract as measure.</p>
+</div>
 <h4 id="State.qubits"><a href="#State.qubits">fn (State) qubits</a></h4>
 <div class="method">
 <pre>pub fn (s: <a href="#State">State</a>) qubits() -&gt; int</pre>

@@ -87,10 +87,38 @@ An impossible outcome is never selected. Measurement checks that total
 probability is within 1e-9 of one, then divides the retained amplitudes
 by the square root of that branch's weight. This tolerates small
 floating-point drift, not arbitrary non-normalized input.</p>
-<p>The simulator is eager and noiseless. Circuit storage, shot execution,
-reset, general multi-qubit matrices, hardware execution and algorithms
-remain separate roadmap contributions. Bell states, GHZ states and all
+<p>The simulator is eager and noiseless. General multi-qubit matrices,
+hardware execution and algorithms remain separate roadmap contributions. Bell states, GHZ states and all
 four teleportation measurement branches are covered by native tests.</p>
+<h2 id="circuit-representation"><a href="#circuit-representation">Circuit representation</a></h2>
+<p><code>circuit(qubits, bits)</code> builds a classical value with 1..30 quantum wires
+and 0..30 classical bits. The private instruction list is inspected with
+<code>operations()</code>, a read-only view of <code>Operation</code> values. Builders validate
+wire indices, distinct controls and gate unitarity before appending.
+<code>multi_controlled</code> accepts any set of distinct control wires; an empty
+set is unconditional. <code>swap</code> expands to three controlled X gates.
+<code>append</code> uses the same wire and bit numbers and requires matching sizes.
+Copies retain ordinary value semantics.</p>
+<p><code>measure(target, bit)</code> overwrites a classical bit. <code>reset(target)</code> measures
+and prepares zero, discarding the result. <code>if_apply</code> uses one classical
+bit as a condition, enabling measurement feed-forward such as teleportation.
+Every execution clears classical bits initially. <code>run(state, rng)</code> returns
+them packed in an integer, bit zero least significant. It consumes one RNG
+sample per measurement or reset, even for certain outcomes, and none for
+gates. This makes the random stream reproducible across repeated runs.</p>
+<p><code>shots(count, seed, max_bytes)</code> starts each shot in the zero state and
+returns results in shot order using one seeded <code>math/random</code> stream.
+Only explicit measurements are reported: there is no implicit final
+measurement. The byte budget applies to initial state storage per shot,
+not the circuit, result list, allocator overhead or copy-on-write buffers.
+Zero shots return an empty list without allocating a state.</p>
+<p><code>is_unitary()</code> is false for measurement, reset and classical conditions.
+<code>adjoint()</code> returns None for those circuits; otherwise it reverses the
+instructions and conjugate-transposes each gate. <code>run_unitary(state)</code>
+needs no RNG and rejects non-unitary circuits and mismatched state sizes
+before mutating the state. Measurement and reset cannot be undone by an
+adjoint. These rules describe simulated classical data, not physical
+qubit ownership or hardware capability checks.</p>
 </main>
 </div>
 
