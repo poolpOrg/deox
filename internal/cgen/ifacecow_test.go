@@ -11,7 +11,8 @@ import (
 // they were copied (#1497, step 3): each copy is a value of its own, so
 // a change through one is not seen through another. A copy shares its
 // box until one of them is changed, which then takes a box of its own:
-// a variable, a temporary (a copy, a call's result), a match binding,
+// a variable, a temporary (a copy, a call's result, an if's, a match's
+// or a block's value), a match binding,
 // a variable moved,
 // an element of a list, a copy given
 // where another interface with the same methods is wanted (a forwarding
@@ -56,6 +57,13 @@ fn main() {
     println(f"direct: a {a.get()} b {b.get()}")
     b.copy().bump()
     dup(b.copy()).bump()
+    let pick = b.get() == 100
+    (if pick { b.copy() } else { b.copy() }).bump()
+    (match pick {
+        true  => b.copy()
+        false => b.copy()
+    }).bump()
+    ({ b.copy() }).bump()
     println(f"temporaries: b {b.get()}")
     let mut o: Option[Bump] = Some(b.copy())
     match mut o {

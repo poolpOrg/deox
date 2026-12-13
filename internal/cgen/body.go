@@ -4537,18 +4537,22 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
 		g.w("if (__builtin_expect(!dx_iface_alone(%s->box), 0)) %s(%s);", rp, g.uniqueFn(iface), rp)
 		recv = "(*" + rp + ")"
-	} else if _, call := unparen(ci.Recv).(*ast.CallExpr); call && sig.Recv != nil && sig.Recv.Mode == ast.Mut && !g.info.Borrowed[ci.Recv] {
-		// A call's result changed by a mut method, a copy among them:
-		// a value of its own, whose box another may share all the
-		// same. It takes a box of its own where the statement holds
-		// it, which drops the box it ends with; the change goes with
-		// it (#1497, step 3).
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && !g.info.Borrowed[ci.Recv] {
+		// A temporary changed by a mut method: a call's result (a copy
+		// among them), an if's, a match's or a block's value. A value
+		// of its own, whose box another may share all the same: it
+		// takes a box of its own where the statement holds it, which
+		// drops the box it ends with; the change goes with it (#1497,
+		// step 3).
 		recv = g.genExpr(ci.Recv, false)
-		if cLvalue.MatchString(recv) {
-			g.w("if (__builtin_expect(!dx_iface_alone(%s.box), 0)) %s(&%s);", recv, g.uniqueFn(iface), recv)
-		} else {
-			recv = g.pinNow(recv, ci.Recv)
+		if !cLvalue.MatchString(recv) {
+			// Every temporary a mut method is called on is one the
+			// statement holds by name (an owned temporary), and a box
+			// of its own written there is dropped with it. Anything
+			// else would share its box unseen: said, not passed over.
+			g.errorf("internal: a mut method's temporary receiver is no temporary the statement holds (%s) (#1497)", recv)
 		}
+		g.w("if (__builtin_expect(!dx_iface_alone(%s.box), 0)) %s(&%s);", recv, g.uniqueFn(iface), recv)
 	} else {
 		recv = g.genExpr(ci.Recv, false)
 		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {

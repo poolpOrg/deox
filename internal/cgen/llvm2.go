@@ -1166,10 +1166,11 @@ func (l *llGen) dynRecv(ci *checker.CallInfo, sig *types.Signature) string {
 				l.ifaceUnique(iface, base)
 				return base
 			}
-			// A call's result, a copy among them: a value of its own
+			// A temporary: a call's result (a copy among them), an
+			// if's, a match's or a block's value. A value of its own
 			// all the same, which takes a box of its own where the
 			// statement holds it, and drops it with the change.
-			if _, call := unparen(ci.Recv).(*ast.CallExpr); call && !l.g.info.Borrowed[ci.Recv] {
+			if !l.g.info.Borrowed[ci.Recv] {
 				base := l.exprBase(ci.Recv)
 				l.ifaceUnique(iface, base)
 				return base
