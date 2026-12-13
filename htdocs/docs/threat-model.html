@@ -290,9 +290,12 @@ their AES-suite ciphers in boxes (#1330), now wiped whole when the
 last holder lets them go. HPKE's context and key schedule (#1251,
 #1260) and QUIC's secrets (#1281) are wiped as before.</p>
 <p>Still not wiped: the copies of round keys and H's powers that the
-kernels other than the tail and the 512-bit stitched ones take by
-value (<code>ctr512</code>, <code>ctr256</code>, the GHASH kernels, <code>seal256</code>, <code>open256</code>,
-<code>gcm128</code>), until they take <code>ref Keys</code> and <code>ref Powers</code> as those do;
+kernels other than the tail and the stitched ones take by value
+(<code>ctr512</code>, <code>ctr256</code>, the GHASH kernels, <code>gcm128</code>), until they take
+<code>ref Keys</code> and <code>ref Powers</code> as those do; the round keys and the eight
+powers that <code>seal256</code> and <code>open256</code>, which take both by reference,
+copy into locals of their own, which the scrub clears when they
+return, as they mark the stack (#1520), and nothing wipes before;
 and what a hash's own <code>sum_into</code> copies of its state to finish, under
 HMAC as anywhere.</p>
 </li>
@@ -317,9 +320,9 @@ kernels. There, after a <code>seal</code> or a forged <code>open</code> of 511 b
 pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
 from the tail kernel, which makes no mark; the <code>seal</code> leaves 31
 pieces of its plaintext, every whole block of it, and the forged
-<code>open</code> 4, in spills. <code>seal512</code>, <code>open512</code>
-and the 256-bit kernels, whose frames lie deeper under their callers
-than the scrub's 1 KiB slack, hold a byte of secret storage, so they
+<code>open</code> 4, in spills. <code>seal512</code>, <code>open512</code> and the 256-bit kernels,
+whose frames lie deeper under their callers than the scrub's 1 KiB
+slack, hold a byte of secret storage, so they
 mark the stack and the scrub reaches them; marking the tail kernel too
 would close that build's gap, at a cost per call from 256 bytes on not
 yet measured, and is not done. <code>TestAesGcmFrames</code> (internal/testrun)
