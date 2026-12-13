@@ -185,6 +185,11 @@ a store the backends emit where storage that holds a secret ends:
 - **A channel slot** that held a secret is wiped when the value is
   received. A secret is shareable, like the integer it is, and crosses
   tasks by copy (§6.3).
+- **A moved value** that holds a secret in its own bytes (a resource
+  with a `@secret` field, a value that cannot be copied) leaves nothing
+  where it was: the move wipes the place it left, a local, a parameter
+  or a field of one, and the temporary it went through, at once
+  (step 12). What the C compiler copies on its own is the scrub's.
 
 The store is `dx_rt_wipe` (`deox.c`: `explicit_bzero` where the C
 library has it, else `memset` through a volatile pointer; in the
@@ -1102,6 +1107,65 @@ Each step stands alone, with its own test:
      pays it once if the function holding the loop holds the key or
      the cipher, as the 0.9 per cent above against 4.3 shows. There is
      no attribute to turn the scrub off.
+
+12. **A move leaves nothing behind (#1509).** A value that holds a
+    secret in its own bytes and is moved, not copied, a resource with
+    a `@secret` field such as a cipher, left its bytes where it was:
+    a move is a copy whose source is no longer read, and nothing wiped
+    it. Measured over seven kinds of move (into a function, into
+    `drop`, into a struct, through an `Option`, through a channel, by
+    a return, into and out of a `List`), each left one to five full
+    copies in the holder's frame until the holder returned and the
+    scrub ran (step 11), so for as long as a connection's loop that
+    holds a cipher runs.
+
+    *Done* (`moveWiped` in internal/cgen/body.go and llvm.go). Where a
+    value of such a type (`types.StoresSecret`, not trivial) is moved
+    out of a place the function keeps, a local, a parameter or a field
+    of one, the backends copy it into a temporary and wipe the place
+    at once (`dx_ct_wipe`; a volatile memset in IR), and wipe the
+    temporary where the statement ends, once the value has gone where
+    it was moved. A `match` on a moved value binds its payloads where
+    they lie and copies nothing. In IR, a temporary a payload is moved
+    out of (an `or` on a call's `Option`) and the slot a channel send
+    copies from are wiped as well.
+
+    What is promised, held by `TestSecretMoveLeavesNothing` and, for a
+    move inside an expression (both sides of an `or`, the arms of an
+    `if` or a `match`, a closure's body, a `?` operand, nested), by
+    `TestSecretMoveInExpressions`, on both backends:
+    - Right after each move, none of the key's bytes is left where the
+      value was, at `-O0` and `-O2`, and the value arrives whole.
+    - Once the holder has returned, none is left anywhere: what a
+      compiler copied on its own is the scrub's (step 11).
+    - Under LLVM at `-O2`, once the last owner is dropped, none is left
+      in the live frames of the stack: the temporaries are the IR's,
+      and wiped.
+    - On the C backend the C compiler's own copies are its: clang at
+      `-O2`, a compound literal (`Some(c)`), a channel send's value and
+      a by-value argument's area, the drop's receiver among them, may
+      keep a copy in the holder's frame until it returns; at `-O0`
+      every compiler does; gcc 16 at `-O2` keeps none. So the C backend
+      does not promise clean frames once the last owner is dropped:
+      those copies are the scrub's, when the holder returns (#1509 stays
+      open for them).
+    - The heap holds none: a channel's slot is wiped on receive, a
+      `List`'s buffer at its drop (step 4).
+
+    *The price.* A move of such a value costs a copy and two wipes of
+    its size where it cost a copy, and where LLVM had made the move
+    without a copy, passing the value where it lay, the copy comes
+    back: a 480-byte value moved into a function and back costs 44
+    more cycles on the C backend and 120 more under LLVM (#1515). No
+    form keeps that elision safely when this code is generated: whether
+    LLVM forwards the source is decided later, and a wipe the optimiser
+    may drop where it forwards is one it may drop where it does not.
+    What would keep it is a convention, a value that holds secrets
+    passed as an owned argument by its address, to be dropped and
+    wiped where it lies, as a borrowed one is passed; that is not
+    built. In std such moves are a cipher's construction, once per key;
+    poly1305's `Mac`, which chacha20poly1305 moved several times a
+    message, is taken by `mut` instead.
 
 ## Open questions
 

@@ -207,3 +207,25 @@ fn a_long_sum_takes_the_same_time(key: string) -> ()! {
     discard sum(key, strings.repeat("a message of public bytes. ", 40))?
     return Ok
 }
+
+// finish gives the tag sum gives, of every length the buffer and the
+// vector kernels see, and leaves the Mac wiped where it is: its key,
+// accumulator, buffer and powers zero, and held marking it done.
+@test fn finish_gives_the_tag_and_wipes_in_place() {
+    for n in [0, 1, 15, 16, 17, 63, 64, 65, 255, 256, 1024, 4097] {
+        let key = noise(n as u64 + 7, 32)
+        let msg = noise(n as u64, n)
+        let mut m = mac(key)
+        m.update(msg)
+        let got = m.finish()
+        assert(got == tag_of(key, msg), f"finish over {n} bytes gives another tag than sum")
+        assert(m.held == -1, f"finish over {n} bytes leaves the Mac open")
+        let mut left: u64 = 0
+        left |= declassify(m.r0) | declassify(m.r1) | declassify(m.s1)
+        for i in 0..3 { left |= declassify(m.h[i]) }
+        for i in 0..2 { left |= declassify(m.pad[i]) }
+        for i in 0..16 { left |= declassify(m.buf[i]) as u64 }
+        for i in 0..8 { for j in 0..5 { left |= declassify(m.powers[i][j]) } }
+        assert(left == 0, f"finish over {n} bytes leaves the key or the state")
+    }
+}
