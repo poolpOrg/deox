@@ -503,3 +503,51 @@ func TestWebPageLoadsItsJS(t *testing.T) {
 		}
 	}
 }
+
+// TestJSImportForms: pageJS follows a module's imports of the other
+// modules it needs by each form a relative one is written in, and every
+// relative import of std's JavaScript is one of them, so a module std
+// adds is not left off a page.
+func TestJSImportForms(t *testing.T) {
+	src := `import { a } from "./a.js";
+import * as b from '../b/b.js';
+import "./c.js";
+const d = await import("./d.js");
+import { x } from "x";
+`
+	var got []string
+	for _, m := range jsImport.FindAllStringSubmatch(src, -1) {
+		got = append(got, m[1])
+	}
+	if want := []string{"./a.js", "../b/b.js", "./c.js", "./d.js"}; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("jsImport found %q, want %q", got, want)
+	}
+	relative := regexp.MustCompile(`["'](\.\.?/[^"']+\.js)["']`)
+	err := filepath.WalkDir("../../std", func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".js") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		found := map[string]bool{}
+		for _, m := range jsImport.FindAllStringSubmatch(string(b), -1) {
+			found[m[1]] = true
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if !strings.Contains(line, "import") {
+				continue
+			}
+			for _, m := range relative.FindAllStringSubmatch(line, -1) {
+				if !found[m[1]] {
+					t.Errorf("%s imports %s in a form pageJS does not follow: %s", path, m[1], strings.TrimSpace(line))
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

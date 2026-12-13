@@ -253,8 +253,9 @@ try {
 `
 
 // jsImport is a relative module specifier of a JavaScript module: what
-// follows `from` or `import(`.
-var jsImport = regexp.MustCompile(`(?:\bfrom|\bimport\s*\()\s*["'](\.\.?/[^"']+)["']`)
+// follows `from`, `import(` or a bare `import` that loads a module for
+// its effects alone.
+var jsImport = regexp.MustCompile(`(?:\bfrom|\bimport\s*\(|\bimport)\s*["'](\.\.?/[^"']+)["']`)
 
 // pageJS is the part of jsFiles, the modules of the extern "js"
 // functions of every package the program checked, that its page loads:
