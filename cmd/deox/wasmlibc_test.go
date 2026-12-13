@@ -32,6 +32,11 @@ func TestWasmPageNoPrintf(t *testing.T) {
 	// strtoull and its kin (3.7 KB, for seeds a page never has):
 	// wasi-libc's names.
 	banned := []string{"printf_core", "vfprintf", "vsnprintf", "snprintf", "fprintf", "vfscanf", "sscanf", "strtod", "pop_arg", "__intscan"}
+	// What the C library's stdio streams bring in, which deox's own
+	// output never goes through (dx_host_write), and qsort, which a
+	// select's channels were sorted with: about 5 KB gzipped of every
+	// page (bench/RESULTS.md, "a page without stdio").
+	stdio := []string{"fwrite", "fflush", "fputs", "__stdio_write", "__stdout_write", "__towrite", "__stdio_exit", "__fwritex", "qsort", "__qsort_r"}
 	for _, backend := range wasmBackends {
 		for name, src := range map[string]string{"hello": "hello.dx", "uipage": ui} {
 			t.Run(backend+"/"+name, func(t *testing.T) {
@@ -61,6 +66,18 @@ func TestWasmPageNoPrintf(t *testing.T) {
 				if len(found) > 0 {
 					t.Errorf("the page's module links the C library's formatted I/O (%s): a printf-like call (snprintf, fprintf, sscanf, strtod, strtoull) is reachable from the runtime or a package a page links; write the message, or parse the number, by hand there",
 						strings.Join(found, ", "))
+				}
+				var streams []string
+				for _, n := range names {
+					for _, b := range stdio {
+						if n == b {
+							streams = append(streams, n)
+						}
+					}
+				}
+				if len(streams) > 0 {
+					t.Errorf("the page's module links the C library's stdio streams or qsort (%s): a call of fwrite, fflush, fputs or qsort is reachable from the runtime or a package a page links; write through dx_host_write, flush through the weak fflush, and sort by hand (deox_tasks.c, dx_sort_chans)",
+						strings.Join(streams, ", "))
 				}
 			})
 		}

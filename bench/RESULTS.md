@@ -13,6 +13,32 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-13, a page without the C library's stdio or qsort: −5 KB
+
+Two `fprintf(stderr, ...)` of a constant in deox_wasi.c's `main` and
+`dx_wasi_init`, which a compiler makes `fwrite`, linked wasi-libc's
+streams into every page, with their buffers, their locks and their
+exit; a panic's `fflush(stdout)` kept them too; and a select's
+channels were sorted with `qsort`. The runtime now writes the two
+messages through `dx_host_write`, as all its output goes, flushes
+stdout through a weak `fflush` and `stdout`, which only a program's own
+C that writes to stdout brings in, and sorts a select's channels by
+insertion (`dx_sort_chans`, deox_tasks.c): a select has the channels
+its arms write, the largest in the tree five, and TestWasmSelectWide
+runs one of 64 and a repeated one. Measured on main at b74494f2d as
+TestWebPageBudget counts, gzipped by Go at its best compression:
+
+| page | main | this |
+|---|---:|---:|
+| uibench page | 114,512 | 108,994 (−5,518) |
+| examples/todo's module | 137,042 | 131,972 (−5,070) |
+| uibench page, -jspi | 73,960 | 71,500 (−2,460) |
+| examples/todo's module, -jspi | 80,571 | 78,107 (−2,464) |
+
+`TestWasmPageNoPrintf` now also fails when a page links `fwrite`,
+`fflush`, `fputs`, `__stdio_write`, `__stdout_write`, `__towrite`,
+`__stdio_exit`, `__fwritex`, `qsort` or `__qsort_r`.
+
 ## 2026-12-09, functions alike folded: −1.1 to −1.4 KB a page
 
 deox web's last wasm-opt pass, but under -g, now also folds the
