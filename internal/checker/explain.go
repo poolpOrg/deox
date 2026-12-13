@@ -407,7 +407,7 @@ func (info *Info) CopiesIn(n any) []Copy {
 				out = append(out, cp)
 			}
 		case ast.Expr:
-			if info.ValueCopies[x] && !info.ValueMoves[x] && !isSharedHandle(info.Types[x]) {
+			if info.ValueCopies[x] && !info.ValueMoves[x] && !handlesOnly(info.Types[x]) {
 				// A handle's copy is an increment, not a buffer's copy:
 				// not listed (docs/shared.md, part 2).
 				cp := Copy{Pos: x.Pos(), What: name(x), Type: info.Types[x], Why: info.CopyWhy[x]}

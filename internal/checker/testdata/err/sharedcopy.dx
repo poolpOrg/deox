@@ -14,6 +14,19 @@ struct Pair {
 @realtime
 fn pair(n: shared Node) -> Pair => Pair{ a: n, b: n }
 
+// A struct made of handles is copied as they are: increments, allowed.
+@realtime
+fn again(p: Pair) -> (Pair, Pair) => (p, p)
+
+// One that also holds a string copies the string's count: refused.
+struct Named {
+    n: shared Node
+    name: string
+}
+
+@realtime
+fn twice(m: Named) -> (Named, Named) => (m, m)  // ERROR "copies a Named, which moves a count"
+
 fn main() {
     let s = shared Node{ v: 1 }
     let t = s
@@ -22,5 +35,5 @@ fn main() {
 
     let r = ref Node{ v: 2 }
     let r2 = r
-    println(f"{r.v} {r2.v}")  // ERROR "r was moved at line 24 and cannot be used again"
+    println(f"{r.v} {r2.v}")  // ERROR "r was moved at line 37 and cannot be used again"
 }

@@ -411,7 +411,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		if x, ok := n.(ast.Expr); ok && c.info.ValueCopies[x] && !c.info.ValueMoves[x] {
 			// A value copied where it is taken (SPEC §2.1): the copy
 			// nobody wrote moves a count as a written one did.
-			if t := c.info.Types[x]; t != nil && mayFree(t) && !isSharedHandle(t) {
+			if t := c.info.Types[x]; t != nil && mayFree(t) && !handlesOnly(t) {
 				// A handle's copy moves a count that is never atomic, and
 				// is allowed (docs/shared.md, Effects); its release is
 				// the drop's, refused there.
