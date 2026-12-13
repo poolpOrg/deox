@@ -396,6 +396,11 @@ static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
 		return clone(h);
 	}
 	if (h->flags & DX_IMMORTAL) return h;
+	if (__builtin_expect(clone == NULL, 0))
+		/* A box that holds a resource: what it holds is known only
+		 * here, at run time, and a resource has one owner (SPEC §3,
+		 * #1497). */
+		dx_panic_cstr("copy of an interface value that holds a resource: a value whose type cannot be copied has one owner; move the interface value, or keep the resource behind a ref");
 	if (__builtin_expect(h->flags & DX_SHARED, 0))
 		__atomic_fetch_add(&h->count, 1, __ATOMIC_RELAXED);
 	else
