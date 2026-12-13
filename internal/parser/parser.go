@@ -628,7 +628,11 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 			p.next()
 			typ := d.Name
 			d.Name = p.expectIdent()
-			p.errorf(at, "%s.%s: a type has no constants (SPEC §3.1); a package-level constant, %s, or a function without parameters, fn %s.%s(), says the same", typ, d.Name, d.Name, typ, strings.ToLower(d.Name))
+			what, form := "constants", "constant"
+			if !isConst {
+				what, form = "values of its own", "let"
+			}
+			p.errorf(at, "%s.%s: a type has no %s (SPEC §3.1); a package-level %s, %s, or a function without parameters, fn %s.%s(), says the same", typ, d.Name, what, form, d.Name, typ, strings.ToLower(d.Name))
 		}
 		if p.got(token.COLON) {
 			d.Type = p.parseType()
