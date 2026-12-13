@@ -181,3 +181,35 @@ func TestTestTreeTimes(t *testing.T) {
 		t.Fatalf("deox test -ct ./...: exit %d, and the timing test was not timed and failed\n%s%s", code, out, errs)
 	}
 }
+
+// TestTestTreeNotBuilt: a package with no file for this machine, a
+// board's, is skipped when ./... finds it and fails when named, and
+// the failure names its file and the condition that left it out.
+func TestTestTreeNotBuilt(t *testing.T) {
+	t.Parallel()
+	cache, root := t.TempDir(), t.TempDir()
+	files := map[string]string{
+		"deox.mod":            "module example.com/mixed\n",
+		"good/good.dx":        "pub fn one() -> int => 1\n",
+		"good/good_test.dx":   "@test fn ones() { assert(one() == 1) }\n",
+		"board/board.dx":      "@build(os == \"none\")\n\npub fn two() -> int => 2\n",
+		"board/board_test.dx": "@build(os == \"none\")\n\n@test fn twos() { assert(two() == 2) }\n",
+	}
+	for name, text := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, errs, code := cli(t, cache, root, "", "test", "./...")
+	if code != 0 || !strings.Contains(out, "ok    good") || !strings.Contains(out, "board") {
+		t.Errorf("deox test ./...: exit %d\n%s%s", code, out, errs)
+	}
+	out, errs, code = cli(t, cache, root, "", "test", "./board")
+	if code != 1 || !strings.Contains(out, "\tboard.dx: @build(os == \"none\")\n") {
+		t.Errorf("deox test ./board: exit %d\n%s%s", code, out, errs)
+	}
+}
