@@ -411,7 +411,7 @@ fn main() -> ()! {
         os.exit(2)
     }
     let name = args.get(2) or ""
-    let code = assemble(os.read_file(name).wrap(f"reading {name}")?).wrap(name)?
+    let code = assemble(os.read_file(name).wrap("reading the program")?).wrap(name)?
     if cmd == "dis" { os.stdout().write(disassemble(code))?; return Ok }
     let mut m = machine(code)
     let outcome = m.run(10_000_000)

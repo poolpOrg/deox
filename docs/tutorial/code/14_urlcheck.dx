@@ -45,7 +45,7 @@ fn (o: Outcome) ok() -> bool {
 
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
-    let text = os.read_file(path).wrap(f"reading {path}")?
+    let text = os.read_file(path).wrap("reading the list of URLs")?
     let mut urls = [string][]
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
