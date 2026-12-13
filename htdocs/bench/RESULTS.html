@@ -44,6 +44,45 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-13-a-native-binarys-size-what-a-hello-world-carries"><a href="#2026-12-13-a-native-binarys-size-what-a-hello-world-carries">2026-12-13, a native binary's size: what a hello world carries</a></h2>
+<p>#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is <code>println("hello")</code>, built <code>-O</code> on linux/amd64, with <code>-ffunction-sections -fdata-sections -Wl,-Map</code> added through <code>DEOX_CFLAGS</code> so that the link map names every function. Built, the file is 118,264 bytes, 13,328 of them the symbol table and its strings; stripped, as the suite measures, it is 104,936:</p>
+<table>
+<thead>
+<tr><th>section, stripped</th><th style="text-align:right">bytes</th></tr>
+</thead>
+<tbody>
+<tr><td><code>.text</code></td><td style="text-align:right">64,787</td></tr>
+<tr><td><code>.eh_frame</code> and its header</td><td style="text-align:right">6,972</td></tr>
+<tr><td><code>.data</code></td><td style="text-align:right">4,264</td></tr>
+<tr><td><code>.rodata</code></td><td style="text-align:right">3,424</td></tr>
+<tr><td>dynamic linking (<code>.dynsym</code>, <code>.dynstr</code>, <code>.plt</code>, <code>.got</code>, relocations, versions)</td><td style="text-align:right">12,158</td></tr>
+<tr><td>the ELF and section headers, and alignment between the segments</td><td style="text-align:right">about 13,300</td></tr>
+</tbody>
+</table>
+<p>C's hello (<code>cc -O2</code>, stripped) is 14,472 bytes, with 629 of dynamic linking: it calls <code>puts</code> alone, where the runtime calls the C library's threads, memory, files and clock. Most of the difference is the runtime's 71 KB of code and data, nearly all of it one object, the runtime compiled with the program. By subsystem, from the link map:</p>
+<table>
+<thead>
+<tr><th>what</th><th style="text-align:right">bytes</th><th style="text-align:right">share</th><th>when it runs</th></tr>
+</thead>
+<tbody>
+<tr><td>the profiler: CPU, heap and memory (<code>dx_prof_*</code>, <code>dx_memprof_*</code>)</td><td style="text-align:right">16,011</td><td style="text-align:right">22%</td><td>when <code>DEOX_CPUPROFILE</code> or <code>DEOX_MEMPROFILE</code> is set, in any binary (docs/implementation.md: "profiling needs no other tool", SPEC §10)</td></tr>
+<tr><td>the scheduler: workers, stealing, the timer, the poller, task stacks</td><td style="text-align:right">15,221</td><td style="text-align:right">21%</td><td>always: <code>main</code> is a task</td></tr>
+<tr><td>backtraces: DWARF lines, demangling (<code>dx_bt_*</code>, <code>dx_dw_*</code>)</td><td style="text-align:right">13,020</td><td style="text-align:right">18%</td><td>on a panic, and for the profiler's symbols</td></tr>
+<tr><td>the CPU probe's table and cgroup limits</td><td style="text-align:right">8,375</td><td style="text-align:right">12%</td><td>at start-up: the features <code>@cpu</code> dispatches on, and the worker count a container allows</td></tr>
+<tr><td>the task dump and the monitor (<code>dx_dump_*</code>, <code>dx_mon_scan</code>)</td><td style="text-align:right">6,414</td><td style="text-align:right">9%</td><td><code>DEOX_TASKDUMP</code>, and the monitor that finds a stuck worker</td></tr>
+<tr><td>the cycle collector and deferred drops</td><td style="text-align:right">3,366</td><td style="text-align:right">5%</td><td>always</td></tr>
+<tr><td>start, exit, print, panic</td><td style="text-align:right">1,311</td><td style="text-align:right">2%</td><td>always</td></tr>
+<tr><td>coverage's flush</td><td style="text-align:right">752</td><td style="text-align:right">1%</td><td>under <code>-cover</code></td></tr>
+<tr><td>the rest, by name not in a group above: the scheduler's <code>dx_steal*</code> (1.1 KB, which belong with it), scopes' cancels, the memory interval, random bytes, the profile's protobuf</td><td style="text-align:right">6,853</td><td style="text-align:right">10%</td><td></td></tr>
+</tbody>
+</table>
+<p><strong>The cause.</strong> A deox binary carries a runtime that C's doesn't: a scheduler, a cycle collector, and panics that print where they happened. It also carries, in every binary, tools that are switched on at run time and not at build time: the profiler and the task dump. Those two are 22 KB, about a fifth of the file. The design asks for them (docs/implementation.md, citing SPEC §10): any shipped binary can be profiled by setting an environment variable.</p>
+<p><strong>What was considered, and declined by the user on 2026-12-13.</strong></p>
+<ul>
+<li><strong>A build flag that leaves out the profiler and the task dump:</strong> about 22 KB off each binary, a fifth of hello's, at the cost of profiling a binary that was not built for it.</li>
+<li><strong>Address-only backtraces,</strong> printing addresses where the runtime now reads DWARF and demangles: about 10 KB, at the cost of a panic's trace naming no lines.</li>
+</ul>
+<p>Neither is made. The size is what the runtime ships: a scheduler, a collector, panics that say where they happened, and tools any shipped binary can switch on.</p>
 <h2 id="2026-12-13-dot-where-the-time-goes-by-instruction-counts"><a href="#2026-12-13-dot-where-the-time-goes-by-instruction-counts">2026-12-13, dot: where the time goes, by instruction counts</a></h2>
 <p>#1038's follow-up asks why <code>dot</code> is the suite's largest loss: Zig takes 65.9 ms and Rust 481.6, against deox's 1038.8 (C backend) and 964.5 (LLVM). Timing runs are held while CI is busy, so this entry counts user-mode instructions (<code>perf stat -e instructions:u</code>). Each figure is the difference between 4,000 and 2,000 repetitions, divided by the elements: the loop alone, without start-up. Each program keeps one of the three dot products, built <code>-O</code>.</p>
 <p><strong>Instructions per element</strong></p>
@@ -92,7 +131,7 @@ around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l
 <ul>
 <li><strong>For 1:</strong> the suite builds Zig with <code>-mcpu=baseline</code> from now on, and Go with <code>GOAMD64=v1</code> written out. C's <code>cc -O2</code> (<code>-march=x86-64</code> on this machine) and <code>rustc -O</code> (SSE2 alone on x86_64) were baseline already. V's <code>-prod</code> was not checked: V isn't installed here.</li>
 <li><strong>Every Zig figure measured before this entry, in every benchmark, was built for the host's processor,</strong> on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.</li>
-<li><strong>For 2:</strong> the portable conversion tests for a normal number first, in its own change.</li>
+<li><strong>For 2:</strong> reordering the portable conversion to test for a normal number first was measured and gains nothing (47.0 instructions an element before and after on the C backend, 41.9 and 41.0 under LLVM): both compilers lay the branches out that way already, and the cost is the bit work itself. The change is not made; what stays is a test that holds the portable conversion to the processor's, bit for bit, over every f16 (#1597).</li>
 <li><strong>For 3:</strong> a bounds check made once before such a loop is #1592. Until then, a dot product that should run at vector speed is written over <code>Simd</code>.</li>
 </ul>
 <h2 id="2026-12-13-a-page-without-its-name-section-33-kb"><a href="#2026-12-13-a-page-without-its-name-section-33-kb">2026-12-13, a page without its name section: −3.3 KB</a></h2>
