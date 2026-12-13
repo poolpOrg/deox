@@ -1096,6 +1096,13 @@ Each step stands alone, with its own test:
      sees a secret. What such a function keeps beyond the slack is the
      registers it saved, and docs/threat-model.md lists it as a known
      gap.
+   - *The holder's lifetime.* The scrub runs at the return of a
+     function that holds a secret to one that holds none. A function
+     that holds a cipher by value is such a holder, so the calls it
+     makes are scrubbed when it returns, not one by one: a loop that
+     holds one keeps what they left below it for as long as it runs
+     (docs/threat-model.md). Held by `ref`, as QUIC holds it, each call
+     is scrubbed.
    - *A known gap: AES-GCM (#1520).* Its 512-bit kernels hold H's
      powers in plain words, make no mark, and lie deeper under
      `open_into` than the slack: on the C backend's release build, a

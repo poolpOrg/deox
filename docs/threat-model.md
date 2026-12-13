@@ -231,7 +231,14 @@ By promise, the timing tests in the table. Beyond them, by kind:
   skips. A build under AddressSanitizer keeps instrumented frames on
   its fake stack (`detect_stack_use_after_return`, the default), which
   the scrub does not reach: sanitizer builds are for testing, and make
-  no promise about the stack.
+  no promise about the stack. The scrub runs where a function that holds a secret
+  returns to one that holds none, not after each call it makes: a
+  function that holds a cipher by value, in a local or a parameter, is
+  a holder itself, so what each `seal` or `open` it calls leaves below
+  it stays until that function returns. A loop that keeps one for a
+  connection's life keeps that residue as long, as it keeps a moved
+  secret's copies (#1509); one that holds the cipher by `ref`, as QUIC
+  does, is scrubbed after each call.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting
