@@ -1,20 +1,27 @@
 // A borrow a call returned through one ref mut handle is counted in the
 // object like any other: a change through a second handle traps
 // (SPEC §2.9).
+struct Item {
+    name: string
+}
+
+fn (i: own Item) drop() { }
+
 struct Bag {
-    items: List[string]
+    items: List[Item]
 }
 
 fn main() {
-    let mut items = [string][]
-    items.push("kept")
+    let mut items = [Item][]
+    items.push(Item{ name: "kept" })
     let a = ref mut Bag{ items: items }
     let b = a.copy()
-    // The binding borrows through a for the arm; a let of the element
-    // would be a copy (SPEC §2.3).
+    // A value read through a shared handle is bound as a copy (#608 step 12,
+    // part 3); what is bound here is a resource, which stays a counted
+    // borrow.
     match a.items.get(0) {
         Some(first) => {
-            println(first)
+            println(first.name)
             b.items.clear()  // changes the object through b: trap
             println("unreachable")
         }

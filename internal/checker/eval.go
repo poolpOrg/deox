@@ -2459,6 +2459,11 @@ func (ev *evaluator) subject(e ast.Expr) (*Value, types.Type) {
 	if !ok || v.Ref == nil {
 		return ev.fail(e, "a match through a handle the evaluator does not hold"), nil
 	}
+	if ev.info.DerefCopies[e] {
+		// A shared T of a value is matched on a copy of its object
+		// (#608 step 12, part 3), which the arms' changes do not reach.
+		return ev.copyOf(e, v.Ref), r.Elem
+	}
 	return v.Ref, r.Elem
 }
 

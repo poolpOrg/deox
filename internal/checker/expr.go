@@ -6739,6 +6739,12 @@ func (c *Checker) matchExpr0(e *ast.MatchExpr, want types.Type) *operand {
 		// payloads are borrows of the arena, as its fields are.
 		st, bindBorrow = inner, true
 		c.info.MatchArena[e.Subject] = true
+	} else if inner, ok := c.enumBehindHandle(st); ok && c.copyBehindHandle(e.Subject, st, inner, "to be matched") {
+		// A shared T of a value: the match takes a copy of the object,
+		// whose parts the bindings own (#608 step 12, part 3).
+		st, bindBorrow = inner, false
+		subj = c.behindHandle(subj)
+		c.info.MatchDeref[e.Subject] = true
 	} else if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
@@ -6746,6 +6752,10 @@ func (c *Checker) matchExpr0(e *ast.MatchExpr, want types.Type) *operand {
 		st, bindBorrow = inner, true
 		subj = c.behindHandle(subj)
 		c.info.MatchDeref[e.Subject] = true
+	} else if bindBorrow && !types.IsTrivial(st) && c.copyThroughHandle(e.Subject, subj, st, "to be matched") {
+		// Read through a shared T: the match takes a copy, and its
+		// bindings own their parts of it (#608 step 12, part 3).
+		bindBorrow = false
 	} else if bindBorrow && !types.IsTrivial(st) {
 		c.holdSubject(e.Subject, subj, false, "this match")
 	}

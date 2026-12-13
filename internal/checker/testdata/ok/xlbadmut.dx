@@ -6,6 +6,8 @@ struct Noisy {
     name: string
 }
 
+fn (n: own Noisy) drop() { }
+
 struct M {
     a: Noisy
 }
@@ -14,12 +16,13 @@ fn noisy(n: int) -> Noisy => Noisy{ name: f"fresh-noisy-value-{n}" }
 
 fn set_keep(x: mut Noisy, k: ref mut M) {
     println("called")
-    // The binding borrows the object the caller holds: trap. A let of
-    // the name would be a copy (SPEC §2.3).
-    match k.a.name {
+    // The binding borrows the object the caller holds: trap. A value
+    // read through a shared handle would be a copy (#608 step 12, part
+    // 3); a resource stays a counted borrow.
+    match k.a {
         b => {
             x = noisy(2)
-            println(b)
+            println(b.name)
         }
     }
 }
