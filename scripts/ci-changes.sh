@@ -29,8 +29,8 @@
 #
 # With --jobs it prints, for a pull request, one line for each job that
 # tests what differs from one platform or architecture to another:
-# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=` and
-# `cpu_masks=`, each
+# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=`,
+# `cpu_masks=` and `tsan=`, each
 # `true` when a path it tests changed and `false` when none did, and all
 # `true` when what changed is not known. ci.yml runs every job on a push
 # to main and in the merge queue, where a change that breaks one is
@@ -121,11 +121,18 @@ job_runs() {
 		# The packages with @cpu kernels and what chooses among them.
 		[[ $path == std/crypto/* || $path == std/fft/* || $path == std/internal/cpu/* || $path == std/internal/ct/* || $path == std/prelude/simd.dx ]] && return 0
 		;;
+	tsan)
+		# What tasks share: the packages that start and join them, and
+		# what the sanitizer is told (its suppressions, the LLVM IR's
+		# attributes).
+		[[ $path == std/task/* || $path == std/sync/* || $path == std/context/* || $path == std/runtime/* ]] && return 0
+		[[ $path == scripts/tsan.supp || $path == internal/irharden/* ]] && return 0
+		;;
 	esac
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan'
 
 frontend=0
 jobs=0
