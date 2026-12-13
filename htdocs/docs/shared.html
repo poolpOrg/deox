@@ -131,9 +131,12 @@ parallel loop.</li>
 std/frame's column buffers, std/database/sql's column names,
 std/ui's <code>Lift</code>.</li>
 <li><strong>A resource reached from several owners, across tasks</strong> (7):
-std/task's <code>Group{ st: ref GroupState }</code>, std/database/sqlite's
-<code>Connection{ db: ref Db }</code>, std/crypto/tls's <code>Context{ inner: ref
-Shared }</code>. These are the hard ones (question 1).</li>
+std/task's <code>Group{ st: ref GroupState }</code>, std/crypto/tls's
+<code>Context{ inner: ref Shared }</code>. These are the hard ones (question
+1). (std/database/sqlite's <code>Connection{ db: ref Db }</code> was counted
+here; it does not cross tasks: <code>Db</code> holds a raw <code>*mut sqlite3</code> and
+is not shareable, so the handle is shared by a connection and its
+statements within one task, and is a <code>shared Db</code> in part 7.)</li>
 </ul>
 <p>And the 25 <code>ref mut</code>: std/database/sql's connection state and its
 cache of prepared statements (16), std/gpu's device core (5),
@@ -358,7 +361,7 @@ never own) and the allocation and count of each node; v = wrap(v)
 moves (the checker's selfAssignMove).</p>
 </li>
 <li><strong>Across tasks</strong>, as question 1 decides: std/task's group state,
-std/database/sqlite's connection, std/crypto/tls's context, and
+std/crypto/tls's context, and
 the six <code>ref</code> of values in std/fft and std/tensor, which become
 captured values whatever the answer. Tests: each package's own,
 and the race tests of std/task.</li>
@@ -451,8 +454,9 @@ every access needs a lock or a proof.</li>
 <ol>
 <li><strong>Across tasks</strong>: a library type, <code>sync.Frozen[T]</code>: an immutable,
 atomically counted box, read without a lock (question 1's (b),
-under that name). Part 6 builds it and moves std/task's,
-std/database/sqlite's and std/crypto/tls's <code>ref T</code> to it.</li>
+under that name). Part 6 builds it and moves std/task's and
+std/crypto/tls's <code>ref T</code> to it (sqlite's does not cross tasks:
+part 7).</li>
 <li><strong>Bindings through a handle copy</strong>, as a <code>let</code> does (a): part 3.</li>
 <li>**<code>shared</code> is a keyword** (a). std's names <code>shared</code> are renamed in
 part 1; the method and function <code>shared</code> of std/crypto/ecdh,
