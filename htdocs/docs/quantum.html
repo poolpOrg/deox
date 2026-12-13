@@ -64,6 +64,33 @@ with numeric fields does not make it a noncopyable resource. Existing
 resource inference and checked effects must be reused where they can
 express the required rules. Neither a gate matrix nor a simulation
 alone promises hardware availability or quantum no-cloning checks.</p>
+<h2 id="state-vector-simulation"><a href="#state-vector-simulation">State-vector simulation</a></h2>
+<p><code>basis_zero(n, max_bytes)</code> initializes |0...0&gt; for 1 to 30 qubits.
+Qubit 0 is the least significant bit of the basis index. The explicit
+budget bounds initial raw amplitude storage, 16 times 2 to the n bytes;
+it excludes allocator overhead, other states and later copies. It is
+not a guarantee that allocation will succeed or a process memory limit.</p>
+<p><code>State.apply</code> updates pairs of amplitudes in place. <code>controlled</code> applies
+the gate only when a distinct control bit is one. Both validate indices
+and reject matrices that fail <code>is_unitary(1e-12)</code> before mutating. They
+never construct a full-system matrix. State values follow ordinary deox
+copy-on-write semantics: modifying a shared copy can allocate a new
+amplitude buffer. A gate application is linear in the number of
+amplitudes, and storage is exponential in the qubit count.</p>
+<p><code>measure(target, sample)</code> measures in the computational basis, returns
+true for outcome one, and collapses and normalizes the retained branch.
+The caller supplies a uniform sample in [0, 1), for example with
+<code>math/random.Rng.float()</code>. A fixed sample is useful for deterministic
+tests but is not itself random sampling. The interval below the
+normalized zero probability selects zero; the boundary selects one.
+An impossible outcome is never selected. Measurement checks that total
+probability is within 1e-9 of one, then divides the retained amplitudes
+by the square root of that branch's weight. This tolerates small
+floating-point drift, not arbitrary non-normalized input.</p>
+<p>The simulator is eager and noiseless. Circuit storage, shot execution,
+reset, general multi-qubit matrices, hardware execution and algorithms
+remain separate roadmap contributions. Bell states, GHZ states and all
+four teleportation measurement branches are covered by native tests.</p>
 </main>
 </div>
 

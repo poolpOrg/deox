@@ -38,6 +38,10 @@
 <p>Single-qubit gate matrices, using complex amplitudes in the ordered
 basis |0&gt;, |1&gt;. A gate acts on column vectors; entries are row-major.
 A gate is a classical description, not a physical quantum resource.</p>
+<p>State simulates a register with a budgeted amplitude vector. Apply
+gates and controlled gates directly, then measure with a caller-supplied
+uniform sample. Qubit zero is the least significant basis bit; copies
+are classical simulation values, not copies of physical qubits.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#identity"><code>pub fn identity() -&gt; Gate</code></a></li>
@@ -50,11 +54,21 @@ A gate is a classical description, not a physical quantum resource.</p>
 <li><a href="#rx"><code>pub fn rx(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#ry"><code>pub fn ry(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#rz"><code>pub fn rz(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#basis_zero"><code>pub fn basis_zero(n: int, max_bytes: int) -&gt; State</code></a></li>
 <li><a href="#Gate"><code>pub struct Gate { ... }</code></a>
 <ul>
 <li><a href="#Gate.adjoint"><code>pub fn (g: Gate) adjoint() -&gt; Gate</code></a></li>
 <li><a href="#Gate.apply_pair"><code>pub fn (g: Gate) apply_pair(a: complex.Complex[float], b: complex.Complex[float]) -&gt; (complex.Complex[float], complex.Complex[float])</code></a></li>
 <li><a href="#Gate.is_unitary"><code>pub fn (g: Gate) is_unitary(tol: float) -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#State"><code>pub struct State { ... }</code></a>
+<ul>
+<li><a href="#State.qubits"><code>pub fn (s: State) qubits() -&gt; int</code></a></li>
+<li><a href="#State.amplitude"><code>pub fn (s: State) amplitude(index: int) -&gt; complex.Complex[float]</code></a></li>
+<li><a href="#State.apply"><code>pub fn (s: mut State) apply(g: Gate, target: int)</code></a></li>
+<li><a href="#State.controlled"><code>pub fn (s: mut State) controlled(g: Gate, control: int, target: int)</code></a></li>
+<li><a href="#State.measure"><code>pub fn (s: mut State) measure(target: int, sample: float) -&gt; bool</code></a></li>
 </ul>
 </li>
 </ul>
@@ -89,6 +103,12 @@ A gate is a classical description, not a physical quantum resource.</p>
 <h3 id="rz"><a href="#rz">fn rz</a></h3>
 <pre>pub fn rz(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>Rotation about Z by theta radians, exp(-i theta Z / 2).</p>
+<h3 id="basis_zero"><a href="#basis_zero">fn basis_zero</a></h3>
+<pre>pub fn basis_zero(n: int, max_bytes: int) -&gt; <a href="#State">State</a></pre>
+<p>Initialize |0...0&gt;. max_bytes bounds the raw amplitude storage
+(16 bytes per amplitude), not allocator or runtime overhead or
+buffers allocated later by copying and modifying a shared state.
+Panics for n outside 1..30 or if the budget is insufficient.</p>
 <h2>Types</h2>
 <h3 id="Gate"><a href="#Gate">struct Gate</a></h3>
 <pre>pub struct Gate {
@@ -119,6 +139,45 @@ Does not validate the matrix or normalize the result.</p>
 <pre>pub fn (g: <a href="#Gate">Gate</a>) is_unitary(tol: float) -&gt; bool</pre>
 <p>Whether the columns are orthonormal within the absolute tolerance
 tol, which must be in [0, 1). Rejects nonfinite matrix entries.</p>
+</div>
+<h3 id="State"><a href="#State">struct State</a></h3>
+<pre>pub struct State {
+    // private fields omitted
+}</pre>
+<p>A classical state-vector simulation of n qubits. Qubit 0 is the
+least significant bit of the basis index. This is not a physical
+qubit handle, and does not model noise or hardware constraints.
+Copies are classical values; mutating a shared copy can allocate.</p>
+<h4 id="State.qubits"><a href="#State.qubits">fn (State) qubits</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#State">State</a>) qubits() -&gt; int</pre>
+<p>The number of simulated qubits.</p>
+</div>
+<h4 id="State.amplitude"><a href="#State.amplitude">fn (State) amplitude</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#State">State</a>) amplitude(index: int) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[float]</pre>
+<p>The amplitude of the indexed computational basis state.
+Panics if the index is outside the state.</p>
+</div>
+<h4 id="State.apply"><a href="#State.apply">fn (State) apply</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<p>Apply a unitary single-qubit gate in place, with no full-system
+matrix. Panics for an invalid target or a non-unitary matrix.</p>
+</div>
+<h4 id="State.controlled"><a href="#State.controlled">fn (State) controlled</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
+<p>Apply g to target only when the distinct control qubit is 1.
+Panics for invalid or equal indices or a non-unitary matrix.</p>
+</div>
+<h4 id="State.measure"><a href="#State.measure">fn (State) measure</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#State">State</a>) measure(target: int, sample: float) -&gt; bool</pre>
+<p>Measure a qubit in the computational basis, collapse the state,
+and return true for outcome 1. sample must be uniform in [0, 1);
+pass a sample from the caller&#39;s RNG or a fixed sample for testing.
+Panics for an invalid sample, target or non-normalized state.</p>
 </div>
 </main>
 
