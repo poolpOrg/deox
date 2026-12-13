@@ -808,7 +808,10 @@ The user's answers to the questions this page first left open:
 - **Hydration.** Whether the page takes over the HTML the server
   rendered, attaching its handlers to the elements already there,
   rather than rendering it again; and whether that is a step of this
-  plan or a later one.
+  plan or a later one. docs/hydration.md sets out the choices (how the
+  page gets the state, what a difference does, what the person did
+  before the page took over) and recommends one for each; they are
+  the user's.
 - **The reference framework.** Preact, for the JavaScript most pages
   use, or Leptos, for another language compiled to WebAssembly.
 - **Local state.** Whether a component may keep state its parent does
