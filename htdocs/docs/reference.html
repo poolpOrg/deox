@@ -297,7 +297,7 @@ a list or a channel cannot hold one, so a struct owns its strings
 a parameter needs no word: the body says so, and a caller that keeps
 it gets a copy. <code>-&gt; borrow T</code> written where the body says it is an
 error that <code>deox fix</code> takes out; it stays where the body cannot say
-it: a generic function, a slice, what an arena made.</li>
+it, as in a cycle of calls, a hook or what an arena made (SPEC §2).</li>
 <li>**Bindings of <code>match</code>, <code>if let</code> and <code>for</code> borrow.** A <code>let</code> of one
 that is a value keeps a copy; <code>match own x</code> moves the payloads out,
 and <code>match mut x</code> changes them in place.</li>
@@ -777,7 +777,8 @@ deox get DIR            fetch dependencies into deox.lock and deox.sum</pre>
 with <code>link "m"</code>; <code>import "zlib.h"</code> reads a C header with clang instead,
 and <code>deox bind HEADER</code> prints declarations to keep. C's types are in
 <code>ffi</code> (<code>ffi.c_int</code>, <code>ffi.to_cstring(s)</code>). A result that borrows from
-one of several parameters names it: <code>-&gt; borrow Row from a</code>. Inline
+one of several parameters needs no word: the compiler reads which one
+from the body. Inline
 assembly is an <code>asm { amd64 { "pause" } arm64 { "yield" } }</code> statement
 inside <code>unsafe</code>, a block per architecture with typed operands,
 <code>x = in(reg) v</code> and <code>out("rax") t</code>, named in the template as <code>{x}</code>.
