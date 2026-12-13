@@ -190,6 +190,9 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 				run = append(run, "-coverprofile="+r.profile)
 			}
 			cmd := exec.Command(self, append(run, dir)...)
+			// Found by the pattern, not named: a package with no file
+			// for the target is skipped, not failed (testrun.Options.Matched).
+			cmd.Env = append(os.Environ(), "DEOX_TEST_MATCHED=1")
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if asJSON {
