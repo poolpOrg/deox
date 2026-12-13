@@ -1130,17 +1130,24 @@ Each step stands alone, with its own test:
      of the forged open's (docs/threat-model.md, the known gaps;
      `TestAesGcmFrames`).
 
-     What the marks cost, in instructions a call, exact (one runtime
-     worker, the difference between 2000 and 4000 calls), AES-128,
-     from a caller that holds the cipher by `ref`, against the release
-     build before them; cycles to follow, measured under the load gate:
+     What the marks cost, in cycles a call (`seal_to` and `open_to`,
+     AES-128, `deox build -O`, from a caller that holds the cipher by
+     `ref`), against the release build before them (#1554's parent),
+     median of five runs on a quiet machine (1-minute load under 2,
+     no other build or test; AMD Ryzen AI MAX+ 395, gcc 16.2):
 
-     | | 255 | 511 | 1400 | 16 KiB |
+     | | 64 | 511 | 1400 | 16 KiB |
      |---|---:|---:|---:|---:|
-     | 512-bit kernels, C, seal / open | 0 / 0 | −10% / −12% | +9% / +9% | +4% / +2.5% |
-     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −14% | +8% / +8% | +2% / +2% |
-     | 256-bit kernels, C, seal / open | 0 / 0 | +11% / +11% | +9% / +9% | +1% / +1% |
-     | 256-bit kernels, LLVM, seal / open | 0 / 0 | +13% / +12% | +10% / +10% | +2% / +2% |
+     | 512-bit kernels, C, seal / open | 0 / 0 | −18% / −16% | +16% / +8% | +6% / +2% |
+     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −13% | +11% / +1% | +3% / +2% |
+     | 256-bit kernels, C, seal / open | 0 / 0 | +22% / +20% | +16% / +15% | +2% / +1% |
+     | 256-bit kernels, LLVM, seal / open | 0 / 0 | +7% / +5% | +4% / +1% | +2% / +1% |
+
+     The same build timed against #1554 itself and against the
+     branch it landed on puts the whole difference in #1554. Where the
+     caller holds the cipher itself, and no scrub runs, the 256-bit
+     kernels under C still cost +13 to +16% at 511 bytes and +5 to
+     +11% at 1400.
 
      The 512-bit kernels gain at 511 bytes: a message with no whole
      turn of 512 bytes no longer enters them, and `seal512` and
@@ -1149,7 +1156,12 @@ Each step stands alone, with its own test:
      which a CPU with VAES and no AVX-512 runs, now take the keys and
      the powers by reference too, and pay the scrub of their frames;
      they still copy the round keys and the eight powers they use into
-     locals, which the scrub clears and nothing wipes before.
+     locals, which the scrub clears and nothing wipes before. Their
+     difference is a cost per call, some 160 to 180 cycles under C,
+     not per byte; under C it is past the 10 per cent these kernels
+     are allowed. That copy, 736 bytes a call whatever the message's
+     length, is being taken out: the kernels are to read through the
+     reference, as `seal512` and `open512` do (#1520).
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
