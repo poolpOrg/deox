@@ -34,6 +34,15 @@ func TestQuantumInvalidInputs(t *testing.T) {
 				bin = compileLLVM(t, c, ll, Links(info)...)
 			}
 			cases := map[string]string{
+				"qft-empty":          "quantum: register must not be empty",
+				"qft-repeat":         "quantum: repeated register wire",
+				"qft-wire":           "quantum: invalid qubit index",
+				"mark-basis":         "quantum: marked basis value does not fit the register",
+				"phase-length":       "quantum: one unitary power is needed per estimate wire",
+				"phase-overlap":      "quantum: a unitary power uses an estimate wire",
+				"phase-nonunitary":   "quantum: phase estimation needs unitary powers",
+				"grover-count":       "quantum: Grover iterations must be nonnegative",
+				"grover-oracle":      "quantum: Grover needs a unitary phase oracle",
 				"circuit-count":      "quantum: circuit needs 1..30 qubits",
 				"circuit-bits":       "quantum: circuit needs 0..30 classical bits",
 				"circuit-wire":       "quantum: invalid qubit index",
