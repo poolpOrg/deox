@@ -681,6 +681,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		lhs = &operand{mode: value, typ: v.Type, pos: id.At, v: v, place: true, mutable: true}
 		if s.Op == token.ASSIGN {
 			// Plain assignment re-initialises a moved variable.
+			copies0 := len(c.fn.copies)
 			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
 			c.fixOpen(rhs, v.Type)
 			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
@@ -692,6 +693,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 				c.needsCopy(v.Type)
 			}
 			c.consume(rhs, "assign to "+id.Name)
+			c.selfAssignMove(v, copies0)
 			delete(c.fn.moved, v)
 			if isView(v.Type) {
 				c.reassignView(v, rhs, id.At)

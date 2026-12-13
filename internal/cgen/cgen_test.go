@@ -1026,6 +1026,22 @@ func TestPrograms(t *testing.T) {
 			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
 		},
 		{
+			// v = wrap(v) of a type that holds a secret: never a value,
+			// so the old key moves and is wiped, and look(v) reads the
+			// real key after the loop (#608 step 12, part 5).
+			file:    "selfassignsecret.dx",
+			dir:     "testdata",
+			wantOut: "the key: 12 bytes, first 107\n",
+		},
+		{
+			// x = wrap(x): the copy of x in the value assigned to x is
+			// a move (#608 step 12, part 5), in a loop and with an early
+			// return through ? right after it.
+			file:    "selfassign.dx",
+			dir:     "testdata",
+			wantOut: "three rounds: depth 3\nsix rounds: returned early at the fifth\n",
+		},
+		{
 			// What a match, an if let and a for bind through a shared T
 			// is a copy (#608 step 12, part 3): the bodies change the
 			// object through any handle, and nothing traps.
@@ -2487,6 +2503,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/refmutiter.dx", must: true},
 		{file: "testdata/sharedword.dx", must: true},
 		{file: "testdata/sharedcopy.dx", must: true},
+		{file: "testdata/selfassign.dx", must: true},
+		{file: "testdata/selfassignsecret.dx", must: true},
 		{file: "testdata/sharedbind.dx", must: true},
 		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},

@@ -58,6 +58,14 @@ server setup
     A server with no SETUP is MISSING: whether those files are main's
     is not known until setup.sh runs again.
 
+server cache
+    nginx's site, as setup.sh installed it at SETUP, maps each path to
+    the Cache-Control it sends (deploy/nginx/deox.cc.conf, the map of
+    $deox_cache): a page, a stylesheet, a script, presets.json and two
+    images must be served with what that map says, the text no-cache
+    and the images an hour, and a header that differs is a failure. A
+    site installed before the map sends none, and nothing is asked.
+
 The commits the server names (DEPLOY, SETUP, CI's green one) must be in
 the checkout. A shallow one, as CI's is, is deepened DEEPEN_STEP commits
 at a time, up to DEEPEN_MAX, until it holds them; past that it cannot
@@ -89,6 +97,7 @@ import calendar
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -529,6 +538,87 @@ def server_setup(rep, opts, health, head):
               "does (deploy/README.md)")
 
 
+# The map of deox.cc.conf from $uri to the Cache-Control nginx adds, and
+# the paths server cache asks for: one of each kind the map tells apart.
+CACHE_CONF = "deploy/nginx/deox.cc.conf"
+CACHE_PATHS = ["/", "/style.css", "/main.js", "/presets.json", "/assets/mascot.webp", "/assets/logo.svg"]
+
+
+def cache_rules(text):
+    """The map of $uri to $deox_cache in nginx's config text, as its
+    regexes with their values in nginx's order and the default, or None
+    where the config has no such map. Only regexes and the default are
+    read: nginx would try a plain string before them all, and this would
+    not, so one is an error."""
+    m = re.search(r"^map \$uri \$deox_cache \{\n(.*?)^\}", text, re.S | re.M)
+    if not m:
+        return None
+    rules, default = [], None
+    for line in m.group(1).splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, value = line.rstrip(";").partition(" ")
+        value = value.strip().strip('"')
+        if key == "default":
+            default = value
+        elif key.startswith("~*"):
+            rules.append((re.compile(key[2:], re.I), value))
+        elif key.startswith("~"):
+            rules.append((re.compile(key[1:]), value))
+        else:
+            raise ValueError(f"{CACHE_CONF}: the map's {key!r} is not a regex: live.py reads only regexes")
+    return rules, default
+
+
+def cache_of(rules, uri):
+    """What the map sends for uri: the first regex that matches, else the
+    default. An empty value is no header."""
+    regexes, default = rules
+    for rx, value in regexes:
+        if rx.search(uri):
+            return value
+    return default or ""
+
+
+def header_of(url, name):
+    """The value of a header url answers with, "" where it sends none."""
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return resp.headers.get(name, "")
+    except urllib.error.HTTPError as e:
+        raise CannotTell(f"{url}: status {e.code}")
+    except (urllib.error.URLError, OSError) as e:
+        raise CannotTell(f"{url}: {e}")
+
+
+def server_cache(rep, opts, health, head, get=header_of):
+    """The site sends the Cache-Control that nginx's site, as setup.sh
+    last installed it, says for each of CACHE_PATHS."""
+    have = health.get("setup", "")
+    if not is_commit(have):
+        return  # server setup says it is missing
+    hold(opts, have, "setup.sh last ran from")
+    text = git("show", f"{have}:{CACHE_CONF}", check=False)
+    rules = cache_rules(text.decode()) if text else None
+    if rules is None:
+        rep.ok("server cache", f"nginx's site as setup.sh installed it at {short(have)} sets no Cache-Control, "
+               "so none is asked for")
+        return
+    wrong = []
+    for path in CACHE_PATHS:
+        want, got = cache_of(rules, path), get(f"{opts.site}{path}", "Cache-Control")
+        if got != want:
+            wrong.append(f"{path} sends {got or 'none'}, not {want or 'none'}")
+    if wrong:
+        rep.failed("server cache", f"{'; '.join(wrong)}, though nginx's site as setup.sh installed it at "
+                   f"{short(have)} says so; on the server, `nginx -T` shows what nginx loaded, and "
+                   "`systemctl reload nginx` loads it")
+        return
+    rep.ok("server cache", f"{len(CACHE_PATHS)} paths send the Cache-Control of nginx's site at {short(have)}")
+
+
 def changes(old, new):
     """The changes of deploy/ from old to new, as words, or None."""
     n = git("rev-list", "--count", f"{old}..{new}", "--", *DEPLOYED, check=False)
@@ -602,7 +692,7 @@ def server_checks(rep, opts, head):
     server_build(rep, opts, health)
     # Each says what it can: one that cannot tell does not stop the other.
     cannot = []
-    for check in (server_deploy, server_setup):
+    for check in (server_deploy, server_setup, server_cache):
         try:
             check(rep, opts, health, head)
         except CannotTell as e:
@@ -621,7 +711,19 @@ def main():
     ap.add_argument("--deploy-grace", type=int, default=10)
     ap.add_argument("--sample", type=int, default=40)
     ap.add_argument("--no-run", action="store_true")
+    ap.add_argument("--cache-of", nargs="+", metavar=("CONF", "PATH"),
+                    help="print what CONF's map sends for each PATH, and do nothing else")
     opts = ap.parse_args()
+    if opts.cache_of:
+        conf, *paths = opts.cache_of
+        with open(conf, encoding="utf-8") as fh:
+            rules = cache_rules(fh.read())
+        if rules is None:
+            print(f"{conf}: no map of $uri to $deox_cache", file=sys.stderr)
+            return 2
+        for path in paths:
+            print(path, cache_of(rules, path) or "-")
+        return 0
     opts.site = opts.site.rstrip("/")
 
     rep = Report()
