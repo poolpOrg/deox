@@ -1044,6 +1044,14 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "exclusivity violation",
 		},
 		{
+			// Back-pointers as shared T (#608 step 12, part 4): a parent
+			// and child, a ring of three, a subject and its observers,
+			// each freed by collect_cycles() with one drop each.
+			file:    "sharedcycles.dx",
+			dir:     "testdata",
+			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder docs\ndrop folder root\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
+		},
+		{
 			// A shared T copied where it is taken, as a value is (#608
 			// step 12, part 2): a let, a field, elements, a return, a
 			// capture, an argument kept, a loop, a struct holding one;
@@ -2481,6 +2489,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcopy.dx", must: true},
 		{file: "testdata/sharedbind.dx", must: true},
 		{file: "testdata/sharedbindxl.dx", must: true},
+		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},

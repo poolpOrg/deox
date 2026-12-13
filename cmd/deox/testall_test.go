@@ -243,6 +243,9 @@ func TestTreeTargetArgs(t *testing.T) {
 		{"", "", ""},
 		{"wasi/wasm32", "", "-target wasi/wasm32"},
 		{"android/arm64", "", "-target android/arm64"},
+		// Another C library on the same system and architecture is not
+		// this machine: on a linux/amd64 host, musl's build is passed on.
+		{"linux-musl/amd64", "", "-target linux-musl/amd64"},
 		{"iossimulator/arm64", "/sdk", "-target iossimulator/arm64 -sysroot /sdk"},
 		{"", "/sys", "-sysroot /sys"},
 	} {
