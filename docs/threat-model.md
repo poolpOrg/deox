@@ -273,6 +273,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   vector the C compiler spills, or the four-block kernel's and the
   256-bit ones' frames, can keep some of it below the caller until it
   is overwritten. #1387 is open on it.
+- **AES-GCM's key material below each call, on the C backend
+  (#1520).** On the C backend's release build, every `seal` and `open`
+  of AES-GCM leaves all of AES-128's eleven round keys in the stack
+  below the call, up to 2.2 KB down, and an `open` of a forged message
+  of 1400 bytes or more leaves GHASH's powers too, up to 5 KB down:
+  the kernels that hold them in plain words make no mark of their own,
+  and lie deeper under `seal_into` and `open_into` than the scrub's
+  1 KiB slack. The fast build leaves them as deep as 23 KB. The LLVM
+  backend leaves none, but after a 64-byte `seal`. Until the fix lands
+  (the kernels taking the keys by reference, and the callers' scrub
+  reaching over them, `@scrub_reach`), the scrub does not cover
+  AES-GCM's keys on the C backend.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run

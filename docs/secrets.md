@@ -1096,6 +1096,14 @@ Each step stands alone, with its own test:
      sees a secret. What such a function keeps beyond the slack is the
      registers it saved, and docs/threat-model.md lists it as a known
      gap.
+   - *A known gap: AES-GCM on the C backend (#1520).* Its kernels hold
+     the round keys and H's powers in plain words, make no mark, and lie
+     deeper under `seal_into` and `open_into` than the slack: on the C
+     backend's release build each `seal` and `open` leaves the round
+     keys below the call, and a forged `open` of 1400 bytes or more the
+     powers too (docs/threat-model.md, the known gaps). The fix, the
+     kernels taking the keys by reference and the callers' scrub
+     reaching over them, is under way.
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
