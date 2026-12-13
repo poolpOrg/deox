@@ -51,7 +51,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
 | [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in seven steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in examples/clap, output and input on Android through AAudio (#742), and examples/tone.dx, which plays on all three. | 7 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
-| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | parts 2 to 7 done: a value result lies where its body says, with nothing written, a written `-> borrow T` the body says is refused (3b), a slice is a result, `-> []T` (4), a resource or a type parameter's result is lent (5), index_mut's result is `-> mut E` (6), and the words left are refused where the body says them (7, below). | 4 of 8 |
+| [Inferred borrowed results](borrowed-results.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | done, in eight parts: a value result lies where its body says, with nothing written, a written `-> borrow T` the body says is refused (3b), a slice is a result, `-> []T` (4), a resource or a type parameter's result is lent (5), index_mut's result is `-> mut E` (6), the words left are refused where the body says them (7), and the prose says so (8, below). | 5 of 8 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
@@ -77,6 +77,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 and 5. | 3 of 5, 2 deferred |
 | [One HTTP client on a server and in a page](http-one-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | built: way A, steps 1 to 3 of "How it would be built" are done. | 3 of 3 |
 | [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 16 of 16 |
+| [A page that takes over the server's HTML (hydration)](hydration.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | designed, with nothing built. | 0 of 4 |
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |

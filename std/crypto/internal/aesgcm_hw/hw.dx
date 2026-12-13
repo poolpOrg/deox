@@ -31,6 +31,18 @@ pub struct Keys {
     rk512: [15]Simd[u8, 64]
 }
 
+// One byte of secret storage (SPEC §3.8) that a kernel holds so that it
+// holds a secret (#1520): a function that holds one marks the stack
+// when it runs, and the scrub of docs/secrets.md step 11 zeroes the
+// stack down to its frame where the chain returns to code that holds
+// none. The 512-bit kernels' frames, with their copies of the round
+// keys and the spills of their lanes, lie deeper than the 1 KiB the
+// scrub keeps below the marks of their callers.
+struct Held {
+    @secret
+    b: u8
+}
+
 /// The powers of GCM's hash key H as the wide kernels take them: vector
 /// v of p512 holds H^(16 - 4v) to H^(13 - 4v), of s512, for the
 /// stitched kernels' turns of 32 blocks, H^(32 - 4v) to H^(29 - 4v),
@@ -86,4 +98,23 @@ pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
     v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
     y[0] = v2
     y[1] = v3
+}
+
+/// The round keys as bytes, sixteen to a key, for a test that looks for
+/// them where they should not be (std/crypto/aesgcm, frames_test.dx,
+/// #1520). A copy of key material: for tests only.
+pub fn key_bytes(k: ref Keys) -> string {
+    let mut s = ""
+    for i in 0..15 { s.push_bytes((k.rk128[i] as [16]u8)[..]) }
+    return s
+}
+
+/// H's powers as bytes, as each kernel holds them, for the same tests
+/// as key_bytes. A copy of key material: for tests only.
+pub fn power_bytes(p: ref Powers) -> string {
+    let mut s = ""
+    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.s512[i]) as [64]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.k512[i]) as [64]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 32].from_bits(p.p256[i]) as [32]u8)[..]) }
+    return s
 }

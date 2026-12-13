@@ -476,6 +476,18 @@ pub struct Event {
     /// What a wheel turned by, down, in pixels, as dx: a page down is
     /// the window's height.
     pub dy: float
+    /// The text a drop or a paste carries, its "text/plain": what was
+    /// dragged in or pasted. "" for any other event, and for a drag's
+    /// own events before the drop (dragenter, dragover), whose data the
+    /// browser keeps from the page. A drop is heard only where the
+    /// page stops dragover's default: ui.prevent("dragover").
+    pub data: string
+    /// The first address a drop or a paste carries, its
+    /// "text/uri-list": a link dragged in. "" when it carries none.
+    pub url: string
+    /// How many files a drop or a paste carries: files from the
+    /// desktop. Their names and contents are not read.
+    pub files: int
 }
 
 /// An event that held nothing, for a test to fill:
@@ -483,7 +495,7 @@ pub struct Event {
 ///     let mut e = ui.event()
 ///     e.offset_x = 4.0
 pub fn event() -> Event {
-    return Event{ x: 0.0, y: 0.0, offset_x: 0.0, offset_y: 0.0, button: 0, ctrl: false, shift: false, alt: false, meta: false, key: "", value: "", dx: 0.0, dy: 0.0 }
+    return Event{ x: 0.0, y: 0.0, offset_x: 0.0, offset_y: 0.0, button: 0, ctrl: false, shift: false, alt: false, meta: false, key: "", value: "", dx: 0.0, dy: 0.0, data: "", url: "", files: 0 }
 }
 
 /// Each event of the page named event that happens in the element, or
@@ -516,18 +528,30 @@ pub fn on_event[M](event: string, f: fn(Event) -> M) -> Attr[M] {
 // The event as the page wrote it whole (ui_wasi.js): a line of its
 // numbers, apart by spaces, where it happened in the window and in its
 // target, the button, the modifier keys (1 control, 2 shift, 4 alt, 8
-// meta) and a wheel's turn; a line with the key; then the target's
-// text. A number missing is 0.
+// meta), a wheel's turn, then the length in bytes of the data and of
+// the address a drop or a paste carries, and its files; a line with
+// the key; then the data, the address and the target's text, one after
+// the other, the first two cut at their lengths, since the data may
+// hold a newline. A number missing is 0.
 fn event_of(written: string) -> Event {
     let lines = strings.split_n(written, "\n", 3)
     let part = fn(i: int) -> string => if i < lines.len() { lines[i] } else { "" }
     let n = strings.split(part(0), " ")
     let at = fn(i: int) -> float => if i < n.len() { strings.parse_float(n[i]) or 0.0 } else { 0.0 }
     let mods = at(5) as int
+    let rest = part(2)
+    let mut data_len = at(8) as int
+    let mut url_len = at(9) as int
+    if data_len < 0 || url_len < 0 || data_len + url_len > rest.len() {
+        data_len = 0
+        url_len = 0
+    }
+    let cut = data_len + url_len
     return Event{
         x: at(0), y: at(1), offset_x: at(2), offset_y: at(3), button: at(4) as int,
         ctrl: mods & 1 != 0, shift: mods & 2 != 0, alt: mods & 4 != 0, meta: mods & 8 != 0,
-        key: part(1), value: part(2), dx: at(6), dy: at(7),
+        key: part(1), value: rest[cut..rest.len()], dx: at(6), dy: at(7),
+        data: rest[0..data_len], url: rest[data_len..cut], files: at(10) as int,
     }
 }
 

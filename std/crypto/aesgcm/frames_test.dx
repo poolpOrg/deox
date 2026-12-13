@@ -1,0 +1,143 @@
+@build(os != "none" && os != "wasi")
+import "crypto/internal/aesgcm_hw"
+import "ffi"
+import "os"
+import "strings"
+
+// What a seal and a forged open leave in the stack below them, called
+// from a function that holds no secret, as a program that keeps its
+// Cipher by ref does (QUIC): each call is scrubbed on its way back
+// (docs/secrets.md, step 11). For every size class this prints a row:
+// the 16-byte pieces of the round keys, of H's powers and of the
+// plaintext it finds in the 64 KiB below, and how deep the deepest
+// lies. It asserts nothing about them itself, since what a build may
+// leave depends on the backend and the build mode, which the test
+// cannot see: TestAesGcmFrames (internal/testrun) runs it in each and
+// holds the rows to what each promises (#1520). It asserts only its
+// control, that the scan sees a frame nothing scrubs.
+@test fn the_stack_below_a_call_is_scanned() {
+    // Under AddressSanitizer reading below the stack pointer is an
+    // underflow, by design.
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let c = boxed()
+    let keys = key_bytes_of(c)
+    let powers = power_bytes_of(c)
+    let at = below_here()
+    // The rows are taken twice, and the first pass is not printed: what
+    // the setup above computed in frames of its own, and what the first
+    // pass of the scan's own calls leaves (under LLVM, H's powers at the
+    // first row, from code the scan runs first, and from the dynamic
+    // linker binding its first calls to libc, which spills the vector
+    // registers: #1510), are not the rows'.
+    for pass in 0..2 {
+        for n in [64, 255, 511, 1400, 16384] {
+            for forged in [false, true] {
+                clear_below()
+                let pt = call(c, n, forged)
+                let left = below(at, 65536)
+                let (k, dk) = pieces(left, keys)
+                let (p, dp) = pieces(left, powers)
+                let (x, dx) = pieces(left, pt)
+                let deep = if dk > dp && dk > dx { dk } else if dp > dx { dp } else { dx }
+                if pass == 1 { println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} deepest {deep}") }
+            }
+        }
+    }
+    clear_below()
+    let mark = noise_bytes(0xC0A7, 64)
+    let mut want: u8 = 0
+    for i in 0..64 { want = u8.wrapping_add(want, mark[i]) }
+    assert(leave_in_frame(mark) == want, "the control's sum")
+    assert(strings.contains(below(at, 65536), mark), "the control: a plain function's frame is not seen, so the scan reads nothing")
+}
+
+// The Cipher made and boxed here, so that the test holds no secret.
+fn boxed() -> ref Cipher {
+    let c = new(the_key()) or panic("key")
+    return ref c
+}
+
+fn the_key() -> string => noise_bytes(80, 16)
+
+// The round keys as the AES instructions' kernels hold them; on the
+// portable code, which keeps its own schedule, the key itself, which is
+// the first round key.
+fn key_bytes_of(c: ref Cipher) -> string {
+    if let Some(k) = c.keys { return aesgcm_hw.key_bytes(k) }
+    return the_key()
+}
+
+// H's powers as every kernel holds them: the four-block kernel's and
+// the portable code's (hp), and the wide kernels' where the CPU runs
+// them.
+fn power_bytes_of(c: ref Cipher) -> string {
+    let mut s = ""
+    for i in 0..4 { s.push_bytes((Simd[u8, 16].from_bits(c.hp[i]) as [16]u8)[..]) }
+    if let Some(p) = c.wide { s.push(aesgcm_hw.power_bytes(p)) }
+    return s
+}
+
+// The address of a local of a frame of its own: below the caller's
+// frame, where the frames of the calls it makes lie.
+@noinline
+fn below_here() -> int {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    return at + 16
+}
+
+// A seal of n bytes, or the open of one with a bit flipped, from a
+// function that holds no secret. It returns the plaintext.
+@noinline
+fn call(c: ref Cipher, n: int, forged: bool) -> string {
+    let pt = noise_bytes(u32.truncate(n + 3), n)
+    let nonce = noise_bytes(5, 12)
+    let s = c.seal(nonce, pt, "aad") or panic("seal")
+    if forged {
+        clear_below()
+        let mut out = "h"
+        discard c.open_to(&out, nonce, flip(s, 8 * n + 3), "aad")
+    }
+    return pt
+}
+
+// The 16-byte pieces of what that are not all zero, found in left: how
+// many, and how deep the deepest lies below the top of left.
+fn pieces(left: string, what: string) -> (int, int) {
+    let mut n = 0
+    let mut deep = 0
+    let mut i = 0
+    while i + 16 <= what.len() {
+        let piece = what[i..i + 16]
+        if !all(piece, 0) {
+            if let Some(j) = strings.index(left, piece) {
+                n += 1
+                if left.len() - j > deep { deep = left.len() - j }
+            }
+        }
+        i += 16
+    }
+    return (n, deep)
+}
+
+// Copies v into the deep end of a 4 KiB array of its frame, below what
+// the scan's own call overwrites, and returns the sum of its bytes: a
+// plain function, which holds no secret, so nothing scrubs what it
+// leaves.
+@noinline
+fn leave_in_frame(v: string) -> u8 {
+    let mut a = [4096]u8{}
+    for i in 0..64 { a[i] = v[i] }
+    // Read whole by a call the compiler does not see through, so that
+    // all 64 bytes are stored.
+    return sum64(a[..])
+}
+
+@noinline
+fn sum64(a: []u8) -> u8 {
+    let mut x: u8 = 0
+    for i in 0..64 { x = u8.wrapping_add(x, a[i]) }
+    return x
+}

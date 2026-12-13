@@ -35,7 +35,7 @@ const REPLACE = 20, INSERT = 21, REMOVE = 22, MOVE = 23, CLEAR = 24;
 const SET_TEXT = 25, SET_ATTR = 26, REMOVE_ATTR = 27, MOUNT = 30;
 
 const SVG = "http://www.w3.org/2000/svg";
-const decoder = new TextDecoder();
+const decoder = new TextDecoder(), encoder = new TextEncoder();
 const states = new WeakMap();
 
 // The properties a page shows now, which an attribute only starts:
@@ -364,7 +364,23 @@ function written(mount, flag, ev, value, key) {
   // A page across is the window's width, one down its height.
   const line = ev.deltaMode === 1 ? lineHeight(e && e !== mount ? e : mount) : 1;
   const ux = ev.deltaMode === 2 ? window.innerWidth : line, uy = ev.deltaMode === 2 ? window.innerHeight : line;
-  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy].map(n).join(" ") + "\n" + key + "\n" + value;
+  // What a drop or a paste carries: its text, its first address and
+  // how many files, the first two after the key with their lengths in
+  // bytes, as deox counts them, since the text may hold a newline.
+  // Each part is made well formed first, a lone surrogate replaced:
+  // measured apart and joined after, one ending in half a pair and the
+  // next beginning with the other half would make one character of two,
+  // and the lengths would cut the text in the wrong places.
+  const wf = (s) => decoder.decode(encoder.encode(s));
+  const dt = ev.dataTransfer || ev.clipboardData;
+  let data = "", url = "", files = 0;
+  if (dt) {
+    data = wf(dt.getData("text/plain"));
+    url = wf(dt.getData("text/uri-list").split(/\r?\n/).find((l) => l && l[0] !== "#") || "");
+    files = dt.files ? dt.files.length : 0;
+  }
+  const bytes = (s) => encoder.encode(s).length;
+  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy, bytes(data), bytes(url), files].map(n).join(" ") + "\n" + key + "\n" + data + url + wf(value);
 }
 
 // The height of a line of text in e, in pixels: its line-height, or,
