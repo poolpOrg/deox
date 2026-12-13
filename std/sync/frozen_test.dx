@@ -1,0 +1,132 @@
+import "task"
+import "time"
+
+// A Frozen is made once and then only read, by any task (#608 step 12,
+// part 6). Its counts move atomically, so tasks copy it and read it at
+// once; the last copy drops it, once, on whichever task holds it. CI's
+// sanitize-thread job runs these under ThreadSanitizer.
+
+struct Table {
+    name: string
+    rows: List[string]
+    index: Map[string, int]
+}
+
+let drops = atomic(0)
+
+struct Tracked {
+    name: string
+}
+
+fn (t: own Tracked) drop() {
+    discard drops.add(1)
+}
+
+fn table(n: int) -> Table {
+    let mut rows = [string][]
+    let mut index = [string, int]{}
+    for i in 0..n {
+        rows.push(f"row-{i}")
+        index.insert(f"row-{i}", i)
+    }
+    return Table{ name: f"table of {n}", rows: rows, index: index }
+}
+
+// Read by each task through its own copy: the sum of what it reads.
+fn read(f: Frozen[Table]) -> int {
+    let mut sum = 0
+    let t = f.get()
+    for r in t.rows {
+        let copy = f
+        sum += (copy.get().index.get(r) or -1) + r.len()
+    }
+    return sum
+}
+
+@test fn eight_tasks_read_and_copy_one_frozen() {
+    let f = frozen(table(100))
+    let want = read(f)
+    let sums = chan int(8)
+    with s = task.scope() {
+        for _ in 0..8 {
+            s.start(fn() {
+                let mut got = 0
+                for _ in 0..50 {
+                    got = read(f)
+                }
+                sums <- got
+                return Ok
+            })
+        }
+        s.wait() or panic("the tasks failed")
+    }
+    for _ in 0..8 {
+        let got = <-sums or -1
+        assert(got == want, f"a task read {got}, want {want}")
+    }
+    assert(f.get().name == "table of 100", "the value is as it was made")
+}
+
+@test fn the_last_copy_drops_it_once_on_a_task() {
+    let before = drops.load()
+    with s = task.scope() {
+        {
+            // The block that made it ends before the task reads it: the
+            // task holds the last copy.
+            let f = frozen(Tracked{ name: "tracked" })
+            s.start(fn() {
+                time.sleep(time.milliseconds(20))
+                assert(f.get().name == "tracked", "the task reads it")
+                return Ok
+            })
+        }
+        assert(drops.load() == before, "nothing dropped while the task holds a copy")
+        s.wait() or panic("the task failed")
+    }
+    assert(drops.load() == before + 1, f"{drops.load() - before} drops, want 1")
+}
+
+// A Frozen holding a Frozen: the inner box is shared on its own, and is
+// dropped once, with the outer's last copy.
+struct Pair {
+    left: Frozen[Tracked]
+    n: int
+}
+
+@test fn a_frozen_inside_a_frozen() {
+    let before = drops.load()
+    {
+        let inner = frozen(Tracked{ name: "inner" })
+        let outer = frozen(Pair{ left: inner, n: 2 })
+        with s = task.scope() {
+            for _ in 0..4 {
+                s.start(fn() {
+                    let p = outer.get()
+                    assert(p.left.get().name == "inner" && p.n == 2, "the outer reads the inner")
+                    return Ok
+                })
+            }
+            s.wait() or panic("the tasks failed")
+        }
+    }
+    assert(drops.load() == before + 1, f"{drops.load() - before} drops, want 1")
+}
+
+// A package-level Frozen is frozen immortal at init (#1575): tasks read
+// it and copy it, and no count moves.
+let shared_table = frozen(table(10))
+
+@test fn a_package_level_frozen_read_by_tasks() {
+    let want = read(shared_table)
+    with s = task.scope() {
+        for _ in 0..4 {
+            s.start(fn() {
+                for _ in 0..100 {
+                    assert(read(shared_table) == want, "the global table")
+                }
+                return Ok
+            })
+        }
+        s.wait() or panic("the tasks failed")
+    }
+}

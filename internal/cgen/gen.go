@@ -1474,6 +1474,15 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_mutex mu; %s val; };\n", cell, g.cType(t))
 		})
 		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *p; };\n", cell, cell, name, cell)
+	case "Frozen":
+		// A handle to a counted cell holding the value, which nothing
+		// changes once frozen() made it (#608 step 12, part 6).
+		cell := name + "_cell"
+		t := n.Args[0]
+		g.pending = append(g.pending, func() {
+			fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", cell, g.cType(t))
+		})
+		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *p; };\n", cell, cell, name, cell)
 	case "AtomicInt":
 		return fmt.Sprintf("struct %s { dx_atomic *p; };\n", name)
 	case "WaitGroup":
@@ -1860,7 +1869,7 @@ func (g *Gen) dropMayNest(t types.Type) bool {
 				r = true
 			case *types.Opaque:
 				switch x.Obj.Name() {
-				case "List", "Mutex":
+				case "List", "Mutex", "Frozen":
 					r = walk(x.Args[0])
 				case "Map":
 					r = walk(x.Args[0]) || walk(x.Args[1])
@@ -2028,6 +2037,10 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) %s\n", path, g.dropCall(g.dropMayNest(kt) || g.dropMayNest(vt), job, path+".ents", path+".cap", path+".used"))
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
+			case "Frozen":
+				// The last copy drops the value, on whichever task holds
+				// it: the count is atomic, so it sees every write.
+				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path)
 			case "AtomicInt":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) free(%s.p);\n", path, path)
 			case "WaitGroup":
@@ -2193,7 +2206,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 					break
 				}
 				fmt.Fprintf(sb, "\t%s(&%s);\n", g.mapCloneFn(x), dst)
-			case "Mutex", "AtomicInt", "WaitGroup":
+			case "Mutex", "AtomicInt", "WaitGroup", "Frozen":
 				fmt.Fprintf(sb, "\t%s.p = %s.p; dx_inc(&%s.p->hdr);\n", dst, src, src)
 			case "Node":
 				fmt.Fprintf(sb, "\t%s.p = %s.p ? dx_scope_copy(%s.p) : NULL;\n", dst, src, src)
@@ -2487,6 +2500,27 @@ func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bo
 				fmt.Fprintf(sb, "\tdx_share(&%s.p->hdr);\n", path)
 			case "Node":
 				fmt.Fprintf(sb, "\tif (%s.p) dx_scope_share(%s.p);\n", path, path)
+			case "Frozen":
+				// Shared, with what it holds, when frozen() made it: a
+				// capture or a send has nothing to mark. A package-level
+				// one is frozen immortal, the value with it (#1575).
+				if freeze {
+					fmt.Fprintf(sb, "\tif (!(%s.p->hdr.flags & DX_IMMORTAL)) {\n\tdx_freeze(&%s.p->hdr);\n", path, path)
+					if fn := g.markFn(x.Args[0], true); fn != "" {
+						fmt.Fprintf(sb, "\t%s(&%s.p->val);\n", fn, path)
+					}
+					sb.WriteString("\t}\n")
+				}
+			case "File", "Listener", "Conn", "Udp", "Child", "Simd", "Mask", "cstring":
+				// A resource the runtime owns, never copied, or lanes of
+				// numbers: nothing counted to mark.
+			default:
+				// A counted builtin added later must say here how it is
+				// shared and frozen: a silent skip leaves its count
+				// plain across tasks.
+				if u.Copyable {
+					panic(fmt.Sprintf("cgen: the share walk does not know %s", x.Obj.Name()))
+				}
 			}
 		}
 	}

@@ -1749,6 +1749,10 @@ func isValue(t Type, seen map[*Named]bool, handles bool) bool {
 		switch x.Name {
 		case "List", "Map", "Simd", "Mask", "Fields":
 			return x.Copyable
+		case "Frozen":
+			// An immutable box (#608 step 12, part 6): its identity is
+			// never seen, so a copy is a value's, an atomic increment.
+			return true
 		}
 		return false
 	case *TypeParam, *AssocRef:
@@ -1764,6 +1768,11 @@ func isValue(t Type, seen map[*Named]bool, handles bool) bool {
 		if o, ok := x.Underlying().(*Opaque); ok {
 			if !isValue(o, seen, handles) {
 				return false
+			}
+			if o.Name == "Frozen" {
+				// A copy is the same box, whatever it holds: a resource
+				// inside is dropped once, with the last copy.
+				return true
 			}
 			for _, a := range x.Args {
 				if !isValue(a, seen, handles) {

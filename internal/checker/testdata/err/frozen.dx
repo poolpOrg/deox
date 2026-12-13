@@ -1,0 +1,43 @@
+// sync.Frozen[T] (#608 step 12, part 6): what it may hold, how long a
+// borrow of its value lives, and what its copy costs.
+import "sync"
+
+struct Node {
+    v: int
+}
+
+struct Res {
+    name: string
+}
+
+fn (r: own Res) drop() { }
+
+// A shared T stays in its task: neither a package-level value nor a
+// Frozen's.
+let global_node = shared Node{ v: 1 }  // ERROR "Make it a sync.Frozen if it is only read, put it behind a sync.Mutex if it changes"
+
+fn shared_inside() {
+    let h = shared Node{ v: 2 }
+    let f = sync.frozen(h)  // ERROR "ref mut Node does not satisfy shareable"
+}
+
+// get() lends the value for as long as f is: not past its last copy.
+fn outlives() -> string {
+    let r = {
+        let f = sync.frozen(Res{ name: "r" })
+        f.get()  // ERROR "this value borrows from f, which is destroyed at the end of this block"
+    }
+    return r.name
+}
+
+// Nor past the statement, of a Frozen nothing names.
+fn temporary() -> string {
+    let r = sync.frozen(Res{ name: "t" }).get()  // ERROR "this borrows a temporary that is destroyed at the end of the statement"
+    return r.name
+}
+
+// A copy moves an atomic count: not in @realtime code.
+@realtime
+fn copies(f: sync.Frozen[int]) -> (sync.Frozen[int], sync.Frozen[int]) => (f, f)  // ERROR "it copies a sync.Frozen[int], which moves a count"
+
+fn main() { }

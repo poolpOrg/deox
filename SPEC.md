@@ -2945,6 +2945,21 @@ already marked, whose contents were marked with it. The cost of atomic
 counting is paid only by objects that actually cross, which the type system identifies statically; everything else keeps
 plain integer counts.
 
+Data that many tasks read and none changes is a `sync.Frozen[T]`, made
+by `sync.frozen(v)` and read by `f.get()`, a borrow of the value with no
+lock and no count. Its box and everything counted in the value are
+marked shared when it is made, and nothing changes them after, so a
+`Frozen` is a value: a copy is the same box, an atomic increment, and
+crosses tasks. The value is dropped with the last copy, on whichever
+task holds it. A package-level `Frozen` is frozen immortal at start-up,
+as any package-level value is (#1575), and its reads and copies move no
+count.
+
+A type marked `@shareable` is shareable because its author says so,
+whatever its fields: a C handle in a library that serialises itself is
+the usual case. Its destructor may then run on any task, the one that
+drops its last copy, and must not depend on the task it runs on.
+
 A `sync.Mutex` is not fair in the short run and is in the long run, as
 Go's is. A release frees the lock and wakes one waiter, and a task that
 is already running may take the lock before that waiter gets to it; a
