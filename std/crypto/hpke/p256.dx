@@ -18,5 +18,5 @@ fn p256_public(sk: string) -> string! {
 fn p256_dh(sk: string, pk: string) -> string! {
     if pk[0] != 0x04 { return Err(InvalidKey(detail: "a P-256 public key is an uncompressed point, 0x04 then x and y")) }
     let k = p256_key(sk)?
-    return Ok(k.shared(pk) or return Err(InvalidKey(detail: "the point is not on P-256")))
+    return Ok(k.agree(pk) or return Err(InvalidKey(detail: "the point is not on P-256")))
 }

@@ -107,9 +107,10 @@ type Param struct {
 	// is T as written, the callee sees a []T, and a call packs what it
 	// passes there.
 	Variadic bool
-	// Shared marks `tile: shared [N]T`, a kernel's workgroup memory
+	// Shared marks `tile: group [N]T`, a kernel's workgroup memory
 	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
-	// for it.
+	// for it. It was written `shared [N]T` before #608 step 12 made
+	// shared the handle's keyword.
 	Shared bool
 	// Default is the expression of `p: T = expr`, evaluated for each
 	// call that leaves the argument out.
@@ -411,6 +412,9 @@ type RefType struct {
 	At   token.Pos
 	Mut  bool
 	Elem Type
+	// Shared is `shared T`, spelt so: the handle of #608 step 12, read
+	// as `ref mut T` while the tree moves to it (docs/shared.md).
+	Shared bool
 }
 
 // WeakType is `weak T` or `weak mut T`.
@@ -1031,6 +1035,8 @@ type RefExpr struct {
 	At  token.Pos
 	Mut bool
 	X   Expr
+	// Shared is `shared x`, read as `ref mut x` (RefType.Shared).
+	Shared bool
 }
 
 // WeakExpr is `weak x`: a non-owning handle on the box x refers to.

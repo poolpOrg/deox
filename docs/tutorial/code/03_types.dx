@@ -51,8 +51,8 @@ fn main() {
     println(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
 
     // A counted handle: two owners of one list.
-    let shared = ref List.filled(3, 1)
-    let other = shared.copy()
+    let first = ref List.filled(3, 1)
+    let other = first.copy()
     println(f"{other.len()} elements, seen through two handles")
 
     // Functions are values.

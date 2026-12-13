@@ -840,7 +840,7 @@ func shortArm(st ast.Stmt) bool {
 func (p *printer) paramBare(prm *ast.Param) string {
 	mode := ""
 	if prm.Shared {
-		mode = "shared "
+		mode = "group "
 	} else if prm.Mode != ast.Borrow {
 		mode = prm.Mode.String() + " "
 	}
@@ -934,6 +934,9 @@ func (p *printer) typBare(t ast.Type) string {
 	case *ast.TupleType:
 		return "(" + p.typeList(t.Elems) + ")"
 	case *ast.RefType:
+		if t.Shared {
+			return "shared " + p.typ(t.Elem)
+		}
 		if t.Mut {
 			return "ref mut " + p.typ(t.Elem)
 		}
@@ -1566,6 +1569,9 @@ func (p *printer) exprBare(e ast.Expr) string {
 		}
 		return s
 	case *ast.RefExpr:
+		if e.Shared {
+			return "shared " + p.expr(e.X)
+		}
 		if e.Mut {
 			return "ref mut " + p.expr(e.X)
 		}

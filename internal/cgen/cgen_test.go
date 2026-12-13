@@ -1014,6 +1014,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
 		},
 		{
+			// shared T and shared x, read as ref mut T and ref mut x
+			// (#608 step 12, part 1): one object through every handle,
+			// dropped once.
+			file:    "sharedword.dx",
+			dir:     "testdata",
+			wantOut: "a 3 b 3\na 11 held 11 listed 11\nlone 7\nend\ndrop lone\ndrop a\n",
+		},
+		{
 			// next() of a for over a ref mut T holds the object as a mut
 			// call through a handle does: a change inside it through
 			// another handle traps (#1372).
@@ -2430,6 +2438,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifaceconv.dx", must: true},
 		{file: "testdata/ifaceloop.dx", must: true},
 		{file: "testdata/refmutiter.dx", must: true},
+		{file: "testdata/sharedword.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},

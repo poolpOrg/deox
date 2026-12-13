@@ -13,8 +13,8 @@ fn keep(x: Named) -> Named => x.copy()
 
 fn main() {
     let owned: Named = Loud{ name: f"owned{1}" }
-    let shared = keep(owned)
-    println(shared.title())
+    let kept = keep(owned)
+    println(kept.title())
     let l = Loud{ name: f"lou{1}" }
     let k = keep(l)
     println(k.title())

@@ -10,7 +10,7 @@
 // exported for the constructions that are specified over the group
 // itself.
 //
-//   let shared = curve25519.x25519(secret, peer)         // the ladder, on arrays of 32 bytes
+//   let agreed = curve25519.x25519(secret, peer)         // the ladder, on arrays of 32 bytes
 //   let point = curve25519.base_mul(curve25519.scalar_reduce(wide))
 //   let bytes = point.encode()
 //

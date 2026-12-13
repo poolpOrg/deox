@@ -58,8 +58,8 @@ fn main() {
     println(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
 
     // A counted handle: two owners of one list.
-    let shared = ref List.filled(3, 1)
-    let other = shared.copy()
+    let first = ref List.filled(3, 1)
+    let other = first.copy()
     println(f"{other.len()} elements, seen through two handles")
 
     // Functions are values.
@@ -209,7 +209,7 @@ counted handle (chapter 10):
 - `weak T` and `weak mut T`, which do not keep the value alive;
 - `chan T`, a channel between tasks (chapter 11).
 
-`shared.copy()` above copies the handle, not the list.
+`first.copy()` above copies the handle, not the list.
 
 ## Functions
 

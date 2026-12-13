@@ -499,14 +499,14 @@ fn accumulated[K: int](n: int) -> string {
     let dk = generate768()
     let ek = encapsulation_key768(dk.encapsulation_key().bytes())?
     assert(ek.bytes().len() == encapsulation_key_size768, "an encapsulation key's size")
-    let (shared, ct) = ek.encapsulate()
-    assert(shared.len() == shared_size && ct.len() == ciphertext_size768, "the sizes")
-    assert(dk.decapsulate(ct)? == shared, "the receiver gets the same secret")
+    let (shared_secret, ct) = ek.encapsulate()
+    assert(shared_secret.len() == shared_size && ct.len() == ciphertext_size768, "the sizes")
+    assert(dk.decapsulate(ct)? == shared_secret, "the receiver gets the same secret")
     let again = decapsulation_key768(dk.seed() or panic("a seed"))?
-    assert(again.decapsulate(ct)? == shared, "the key of the seed is the same key")
+    assert(again.decapsulate(ct)? == shared_secret, "the key of the seed is the same key")
     let expanded = decapsulation_key768_expanded(dk.bytes())?
     assert(expanded.bytes().len() == decapsulation_key_size768 && expanded.seed() == None, "the expanded form")
-    assert(expanded.decapsulate(ct)? == shared, "the key of its expanded form is the same key")
+    assert(expanded.decapsulate(ct)? == shared_secret, "the key of its expanded form is the same key")
     let small = generate512()
     let (s1, c1) = small.encapsulation_key().encapsulate()
     assert(c1.len() == ciphertext_size512 && small.decapsulate(c1)? == s1, "ML-KEM-512")
@@ -514,7 +514,7 @@ fn accumulated[K: int](n: int) -> string {
     let (s2, c2) = big.encapsulation_key().encapsulate()
     assert(c2.len() == ciphertext_size1024 && big.decapsulate(c2)? == s2, "ML-KEM-1024")
     let other = generate768()
-    assert(other.decapsulate(ct)? != shared, "another key gets another secret")
+    assert(other.decapsulate(ct)? != shared_secret, "another key gets another secret")
     return Ok
 }
 

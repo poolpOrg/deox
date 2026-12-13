@@ -902,11 +902,18 @@ fn (p: mut Parser) parse_param() -> Result[Param, Bail] {
         discard p.expect(Kind.Colon)?
     }
     prm.mode = p.parse_mode()
-    if prm.mode == Mode.Borrow && p.is(Kind.Ident) && p.tok.lit == "shared" && p.peek(1).kind == Kind.Lbrack {
-        // tile: shared [N]T, a kernel's workgroup memory.
+    if prm.mode == Mode.Borrow && p.is(Kind.Ident) && p.tok.lit == "group" && p.peek(1).kind == Kind.Lbrack {
+        // tile: group [N]T, a kernel's workgroup memory.
         p.next()
         prm.mode = Mode.Mut
-        prm.shared = true
+        prm.shared_ = true
+    } else if prm.mode == Mode.Borrow && p.is(Kind.Shared) && p.peek(1).kind == Kind.Lbrack {
+        // The spelling before #608 step 12: refused, with the fix.
+        let at = p.tok.pos
+        p.fix(at, "Write group", at.offset, at.offset + 6, "group", "a kernel's workgroup memory is written group [N]T: shared is the handle's word (SPEC §2.3)")
+        p.next()
+        prm.mode = Mode.Mut
+        prm.shared_ = true
     }
     if p.is(Kind.Dotdot) {
         // xs: ..T, the variadic part.
@@ -1287,10 +1294,15 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
         let mut_ = p.got(Kind.Mut)
         let elem = some_type(p.parse_type_operand()?)
         return Ok(match k {
-            Ref  => Type.RefType(RefType{ at: pos, mut_: mut_, elem: elem })
+            Ref  => Type.RefType(RefType{ at: pos, mut_: mut_, shared_: false, elem: elem })
             Weak => Type.WeakType(WeakType{ at: pos, mut_: mut_, elem: elem })
             _    => Type.PtrType(PtrType{ at: pos, mut_: mut_, elem: elem })
         })
+    }
+    if k == Kind.Shared {
+        // shared T, read as ref mut T while the tree moves to it.
+        p.next()
+        return Ok(Type.RefType(RefType{ at: pos, mut_: true, shared_: true, elem: some_type(p.parse_type_operand()?) }))
     }
     if k == Kind.Chan {
         p.next()
@@ -1367,7 +1379,7 @@ fn (p: mut Parser) parse_func_type() -> Result[FuncType, Bail] {
 // Whether a token of kind k can begin a type.
 fn starts_type(k: Kind) -> bool {
     return match k {
-        Ident | Lbrack | Lparen | Ref | Weak | Chan | Mul | Pow | Fn | Extern | At => true
+        Ident | Lbrack | Lparen | Ref | Weak | Shared | Chan | Mul | Pow | Fn | Extern | At => true
         _ => false
     }
 }
@@ -1375,7 +1387,7 @@ fn starts_type(k: Kind) -> bool {
 // Whether the token can begin only a type, not an expression.
 fn (p: mut Parser) starts_type_only() -> bool {
     let k = p.tok.kind
-    if k == Kind.Ref || k == Kind.Weak || k == Kind.Mul || k == Kind.Pow || k == Kind.Fn || k == Kind.Chan { return true }
+    if k == Kind.Ref || k == Kind.Weak || k == Kind.Shared || k == Kind.Mul || k == Kind.Pow || k == Kind.Fn || k == Kind.Chan { return true }
     // [] is a type; [a, b] is an array literal.
     if k == Kind.Lbrack { return p.peek(1).kind == Kind.Rbrack }
     return false
@@ -1816,7 +1828,7 @@ fn (p: mut Parser) parse_or_fallback() -> Result[Expr, Bail] {
 // Whether the token can begin an expression.
 fn (p: Parser) starts_expr() -> bool {
     return match p.tok.kind {
-        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | True | False | Nil | Lparen | Lbrack | Sub | Not | Tilde | And | Mul | Pow | Larrow | Fn | If | Match | Chan | Lbrace | Ref | Weak | Return | Break | Continue => true
+        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | True | False | Nil | Lparen | Lbrack | Sub | Not | Tilde | And | Mul | Pow | Larrow | Fn | If | Match | Chan | Lbrace | Ref | Weak | Shared | Return | Break | Continue => true
         _ => false
     }
 }
@@ -1868,7 +1880,11 @@ fn (p: mut Parser) parse_unary() -> Result[Expr, Bail] {
     if k == Kind.Ref {
         p.next()
         let mut_ = p.got(Kind.Mut)
-        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: mut_, x: some_expr(p.parse_unary()?) }))
+        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: mut_, shared_: false, x: some_expr(p.parse_unary()?) }))
+    }
+    if k == Kind.Shared {
+        p.next()
+        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: true, shared_: true, x: some_expr(p.parse_unary()?) }))
     }
     if k == Kind.Weak {
         p.next()
@@ -1894,6 +1910,15 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
             p.next()
             if p.is(Kind.Int) || p.is(Kind.Float) {
                 x = p.parse_tuple_index(x, pos)?
+                continue
+            }
+            if p.is(Kind.Shared) && p.peek(1).kind == Kind.Lparen {
+                // x25519.shared(a, b) and key.shared(peer), written
+                // before shared was a keyword: the call is agree now.
+                let at = p.tok.pos
+                p.fix(at, "Write agree", at.offset, at.offset + 6, "agree", "shared is a keyword since #608 step 12: the key agreement of std/crypto/ecdh, x25519 and x448 is written agree")
+                p.next()
+                x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: some_expr(x), sel: "agree" })
                 continue
             }
             x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: some_expr(x), sel: p.expect_ident()? })
@@ -2366,7 +2391,7 @@ fn (p: mut Parser) parse_array(pos: Pos) -> Result[Expr, Bail] {
 // element type: [N]T{...} rather than an array of one.
 fn (p: Parser) starts_type_after_bracket() -> bool {
     return match p.tok.kind {
-        Ident | Lbrack | Lparen | Ref | Weak | Chan | Mul | Pow | Fn => true
+        Ident | Lbrack | Lparen | Ref | Weak | Shared | Chan | Mul | Pow | Fn => true
         _ => false
     }
 }
@@ -2512,7 +2537,7 @@ fn (p: mut Parser) array_type_at(start: int) -> bool {
     let k = p.kind_at(i)
     // A name, and not `as`, a keyword: [int][] as Names converts a list.
     if k == Kind.Ident { return true }
-    if k == Kind.Ref || k == Kind.Weak || k == Kind.Chan || k == Kind.Fn { return true }
+    if k == Kind.Ref || k == Kind.Weak || k == Kind.Shared || k == Kind.Chan || k == Kind.Fn { return true }
     if k == Kind.Lparen {
         // A tuple type is followed by the elements; a call is not.
         let (j, ok) = p.skip_group(i)

@@ -5,7 +5,7 @@ import "gpu"
 
 // What a group may do: a reduction through a tile, barriers at the top
 // level and in a loop of constant bounds, and in one of a parameter's.
-@kernel(workgroup: 64) fn reduce(i: int, xs: []u32, sums: mut []u32, tile: shared [64]u32) {
+@kernel(workgroup: 64) fn reduce(i: int, xs: []u32, sums: mut []u32, tile: group [64]u32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0 }
     gpu.barrier()
@@ -17,7 +17,7 @@ import "gpu"
     if i < sums.len() { sums[i] = tile[0] + gpu.group_index() as u32 }
 }
 
-@kernel(workgroup: 16) fn tiles(i: int, rounds: int, xs: []f32, out: mut []f32, a: shared [16]f32) {
+@kernel(workgroup: 16) fn tiles(i: int, rounds: int, xs: []f32, out: mut []f32, a: group [16]f32) {
     let mut acc: f32 = 0.0
     for r in 0..rounds {
         a[gpu.local_index()] = xs[(r * 16 + gpu.local_index()) % xs.len()]
@@ -39,10 +39,10 @@ import "gpu"
 @kernel(workgroup: 2048) fn big(i: int) { }  // ERROR "a literal power of two from 1 to 1024"
 
 // Shared parameters.
-@kernel fn ungrouped(i: int, t: shared [64]u32) { }                // ERROR "t is shared, a group's memory, and ungrouped runs in no group"
-@kernel(workgroup: 64) fn short(i: int, t: shared [32]u32) { }     // ERROR "t is shared, one element for each invocation of a group of 64, and it has 32"
-@kernel(workgroup: 8) fn strings(i: int, t: shared [8]string) { }  // ERROR "t is shared memory of string"
-fn host(t: shared [4]u32) { }                                       // ERROR "shared is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has"
+@kernel fn ungrouped(i: int, t: group [64]u32) { }                // ERROR "t is group memory, and ungrouped runs in no group"
+@kernel(workgroup: 64) fn short(i: int, t: group [32]u32) { }     // ERROR "t is group memory, one element for each invocation of a group of 64, and it has 32"
+@kernel(workgroup: 8) fn strings(i: int, t: group [8]string) { }  // ERROR "t is group memory of string"
+fn host(t: group [4]u32) { }                                      // ERROR "group is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has"
 
 // The group's calls, in a kernel's own body only.
 fn helper() -> int { return gpu.local_index() }  // ERROR "gpu.local_index() is called in a @kernel(workgroup: N) function's own body, and helper is no kernel"
@@ -79,11 +79,11 @@ fn helper() -> int { return gpu.local_index() }  // ERROR "gpu.local_index() is 
 }
 
 // Writes at the invocation's own place.
-@kernel(workgroup: 64) fn elsewhere(i: int, t: shared [64]u32) {
+@kernel(workgroup: 64) fn elsewhere(i: int, t: group [64]u32) {
     let l = gpu.local_index()
     t[(l + 1) % 64] = 1  // ERROR "t is shared by the group, and an invocation writes it only at its own place"
     gpu.barrier()
 }
-@kernel(workgroup: 64) fn handed(i: int, t: shared [64]u32) {
+@kernel(workgroup: 64) fn handed(i: int, t: group [64]u32) {
     let copy = t  // ERROR "t is shared by the group: index it"
 }

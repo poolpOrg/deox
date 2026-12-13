@@ -477,9 +477,9 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     assert(groups.len() == 9 && groups.get(0) == Some(group_x25519), "its groups")
 
     // The key exchange and the handshake secrets.
-    let shared = x25519.shared(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
-    assert(shared == hx("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"), "the shared secret")
-    let mut s = handshake_secrets(Suite.Aes128Gcm, "", shared, ch + sh)
+    let shared_secret = x25519.agree(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
+    assert(shared_secret == hx("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"), "the shared secret")
+    let mut s = handshake_secrets(Suite.Aes128Gcm, "", shared_secret, ch + sh)
     assert(s.handshake == hx("1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac"), "the handshake secret")
     assert(s.client_hs == hx("b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21"), "c hs traffic")
     assert(s.server_hs == hx("b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38"), "s hs traffic")
@@ -516,12 +516,12 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
 }
 
 @test fn a_psk_changes_every_secret_after_it() {
-    let shared = zeros_of(32)
+    let shared_secret = zeros_of(32)
     let psk = strings.repeat("p", 32)
-    let plain = handshake_secrets(Suite.Aes128Gcm, "", shared, "hello")
-    let resumed = handshake_secrets(Suite.Aes128Gcm, psk, shared, "hello")
+    let plain = handshake_secrets(Suite.Aes128Gcm, "", shared_secret, "hello")
+    let resumed = handshake_secrets(Suite.Aes128Gcm, psk, shared_secret, "hello")
     // No PSK is the PSK of zeros (RFC 8446 §7.1).
-    assert(handshake_secrets(Suite.Aes128Gcm, zeros_of(32), shared, "hello").handshake == plain.handshake, "no PSK is zeros")
+    assert(handshake_secrets(Suite.Aes128Gcm, zeros_of(32), shared_secret, "hello").handshake == plain.handshake, "no PSK is zeros")
     assert(resumed.handshake != plain.handshake && resumed.client_hs != plain.client_hs && resumed.master != plain.master, "the PSK's secrets")
     // A binder is the PSK's, over the ClientHello it is cut from.
     let b = binder(Suite.Aes128Gcm, psk, "a ClientHello")

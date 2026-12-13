@@ -9,10 +9,10 @@ import "internal/ct"
         let pb = public_key(b) or panic("a secret")
         ct.poison(a)
         let pa = public_key(a) or panic("a secret")
-        let s = shared(a, pb) or panic("an agreement")
+        let s = agree(a, pb) or panic("an agreement")
         ct.unpoison(pa)
         ct.unpoison(s)
-        assert(Ok(s) == shared(b, pa), "both ends agree")
+        assert(Ok(s) == agree(b, pa), "both ends agree")
         ct.unpoison(a)
     }
 }

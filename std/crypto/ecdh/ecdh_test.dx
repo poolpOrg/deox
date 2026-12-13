@@ -42,7 +42,7 @@ fn scalar(h: string, n: int) -> string {
         let f = strings.split(line, " ")
         let what = f"case {f[0]} ({f[2]})"
         let key = private_from_scalar(P256, scalar(f[3], 32))?
-        let r = key.shared(raw(f[4]))
+        let r = key.agree(raw(f[4]))
         if f[1] == "invalid" {
             match r {
                 Ok(_)  => panic(f"{what}: a secret from a bad point")
@@ -74,16 +74,16 @@ fn scalar(h: string, n: int) -> string {
         let pa = a.public_key()?
         let pb = b.public_key()?
         assert(pa.len() == 2 * n + 1 && pa[0] == 4 && pa != pb, f"{c.name()}: a point of {pa.len()} bytes")
-        let s = a.shared(pb)?
-        assert(s.len() == n && b.shared(pa)? == s, f"{c.name()}: one secret of {s.len()} bytes")
+        let s = a.agree(pb)?
+        assert(s.len() == n && b.agree(pa)? == s, f"{c.name()}: one secret of {s.len()} bytes")
         // The compressed forms name the same points.
         let ca = a.public_key_compressed()?
-        assert(ca.len() == n + 1 && b.shared(ca)? == s, f"{c.name()}: compressed")
+        assert(ca.len() == n + 1 && b.agree(ca)? == s, f"{c.name()}: compressed")
         // And the key comes back from every form it is written in.
-        assert(private_from_der(a.der()?)?.shared(pb)? == s, f"{c.name()}: PKCS #8")
-        assert(private_from_pem(a.pem("")?, "")?.shared(pb)? == s, f"{c.name()}: PEM")
-        assert(private_from_pem(a.pem("pw")?, "pw")?.shared(pb)? == s, f"{c.name()}: encrypted PEM")
-        assert(private_from_scalar(c, a.scalar()?)?.shared(pb)? == s, f"{c.name()}: the scalar")
+        assert(private_from_der(a.der()?)?.agree(pb)? == s, f"{c.name()}: PKCS #8")
+        assert(private_from_pem(a.pem("")?, "")?.agree(pb)? == s, f"{c.name()}: PEM")
+        assert(private_from_pem(a.pem("pw")?, "pw")?.agree(pb)? == s, f"{c.name()}: encrypted PEM")
+        assert(private_from_scalar(c, a.scalar()?)?.agree(pb)? == s, f"{c.name()}: the scalar")
         let (on, point) = point_from_der(a.public_der()?)?
         assert(on.name() == c.name() && point == pa, f"{c.name()}: SubjectPublicKeyInfo")
         assert(a.curve().name() == c.name(), c.name())
@@ -107,13 +107,13 @@ fn scalar(h: string, n: int) -> string {
         strings.repeat("\x00", 65),
         "\x00",
     ] {
-        match key.shared(bad) {
+        match key.agree(bad) {
             Ok(_)  => panic(f"a secret from {hex.encode(bad)}")
             Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
         }
     }
     // The library says why.
-    match key.shared(strings.repeat("\x04", 65)) {
+    match key.agree(strings.repeat("\x04", 65)) {
         Ok(_)  => panic("a secret from a point off the curve")
         Err(e) => assert(strings.contains(e.message(), "error:"), e.message())
     }
@@ -124,5 +124,5 @@ fn scalar(h: string, n: int) -> string {
     let a = generate(P256) or panic("a key")
     let b = generate(P256) or panic("a key")
     let pb = b.public_key() or panic("a point")
-    for _ in 0..n { discard a.shared(pb) }
+    for _ in 0..n { discard a.agree(pb) }
 }

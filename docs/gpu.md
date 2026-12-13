@@ -197,7 +197,7 @@ settled on the issue (#78) as follows:
 
 ```
 /// Each invocation's sums[i] is the total of its group of 64.
-@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: group [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
@@ -216,7 +216,7 @@ settled on the issue (#78) as follows:
   invocation's place in its group and `gpu.group_index()` the group's,
   both `int`s, called in a kernel alone. `run`'s `n` is a multiple of
   N, or `run` is an `Error`.
-- **Shared memory.** A parameter `tile: shared [N]T`, an array of a
+- **Group memory.** A parameter `tile: group [N]T`, an array of a
   kernel's plain values, is the group's memory, which `run` takes no
   argument for: zero at the start of the dispatch, one per group.
 - **Barriers.** `gpu.barrier()` makes every write before it visible to

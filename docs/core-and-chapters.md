@@ -228,7 +228,7 @@ Each step is one pull request, with its tests.
    `deox check -why`), each with a program and its errors. The errors
    of kernel.go and effects.go, 25, are made by `chapterf`, the effects
    pass's report of the chain of calls among them. A kernel's group
-   memory is written `shared [N]T` until step 12 renames it `group`.
+   memory is written `group [N]T`, `shared [N]T` before step 12.
 
 7. **The core at 45,000 bytes.** What is left of the specialised
    features in the core moves to its chapter, the core's list of

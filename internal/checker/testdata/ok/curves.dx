@@ -30,12 +30,12 @@ fn main() -> Result[(), Error] {
     let bob_public = x25519.public_key(bob)?
     println(hex.encode(alice_public))
     println(hex.encode(bob_public))
-    let shared = x25519.shared(alice, bob_public)?
-    println(hex.encode(shared))
-    println(yes(shared == x25519.shared(bob, alice_public)?))
+    let secret = x25519.agree(alice, bob_public)?
+    println(hex.encode(secret))
+    println(yes(secret == x25519.agree(bob, alice_public)?))
     // A point of low order is not a public key, and four bytes are not
     // a secret.
-    match x25519.shared(alice, raw("0100000000000000000000000000000000000000000000000000000000000000")) {
+    match x25519.agree(alice, raw("0100000000000000000000000000000000000000000000000000000000000000")) {
         Ok(s)  => println(hex.encode(s))
         Err(e) => println(e.message())
     }

@@ -9,7 +9,7 @@ fn raw(h: string) -> string {
 @test fn rfc7748_vectors() -> ()! {
     for line in rfc_vectors {
         let f = strings.split(line, " ")
-        assert(shared(raw(f[0]), raw(f[1]))? == raw(f[2]), f"RFC 7748 5.2: {f[0]}")
+        assert(agree(raw(f[0]), raw(f[1]))? == raw(f[2]), f"RFC 7748 5.2: {f[0]}")
     }
     return Ok
 }
@@ -20,7 +20,7 @@ fn raw(h: string) -> string {
     let mut k = raw(strings.split(rfc_vectors[2], " ")[0])
     let mut u = k
     for _ in 0..1000 {
-        let next = shared(k, u)?
+        let next = agree(k, u)?
         u = k
         k = next
     }
@@ -32,8 +32,8 @@ fn raw(h: string) -> string {
     let f = strings.split(rfc_dh[0], " ")
     assert(public_key(raw(f[0]))? == raw(f[1]), "Alice's public key")
     assert(public_key(raw(f[2]))? == raw(f[3]), "Bob's public key")
-    assert(shared(raw(f[0]), raw(f[3]))? == raw(f[4]), "Alice's shared secret")
-    assert(shared(raw(f[2]), raw(f[1]))? == raw(f[4]), "Bob's shared secret")
+    assert(agree(raw(f[0]), raw(f[3]))? == raw(f[4]), "Alice's shared secret")
+    assert(agree(raw(f[2]), raw(f[1]))? == raw(f[4]), "Bob's shared secret")
     return Ok
 }
 
@@ -46,7 +46,7 @@ fn raw(h: string) -> string {
     for line in wycheproof {
         let f = strings.split(line, " ")
         let what = f"Wycheproof case {f[0]} ({f[2]})"
-        match shared(raw(f[3]), raw(f[4])) {
+        match agree(raw(f[3]), raw(f[4])) {
             Ok(s)               => {
                 assert(f[1] != "invalid", f"{what} is invalid")
                 assert(s == raw(f[5]), f"{what}: the shared secret")
@@ -66,8 +66,8 @@ fn raw(h: string) -> string {
     let (a, pa) = generate()
     let (b, pb) = generate()
     assert(a != b && pa.len() == 56, "two fresh keys")
-    assert(shared(a, pb)? == shared(b, pa)?, "both sides agree")
-    match shared("short", pb) {
+    assert(agree(a, pb)? == agree(b, pa)?, "both sides agree")
+    match agree("short", pb) {
         Err(KeyLength(got)) => assert(got == 5, "the length")
         _                   => panic("a short secret")
     }
@@ -83,11 +83,11 @@ fn public_key_takes_the_same_time(secret: string) -> ()! {
 }
 
 @ct_test(56)
-fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
+fn agree_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
     // Bob's public key of RFC 7748 6.2: a point of the curve, so that
     // the ladder runs in full.
     let peer = raw("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")
-    discard shared(secret, peer)?
+    discard agree(secret, peer)?
     return Ok
 }
 

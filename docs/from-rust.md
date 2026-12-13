@@ -43,8 +43,8 @@ which the test suite compiles.
 | `for v in &xs {` | `for v in xs {` |
 | `250u8.wrapping_add(10)` | `u8.wrapping_add(250, 10)` |
 | `x as i32` (checked: `i32::try_from(x)`) | `x as i32`, which traps where Rust's wraps |
-| `Rc::new(Point { .. })` / `Arc::new` | `let shared = ref Point{ x: 0.0, y: 0.0 }` |
-| `Rc::clone(&shared)` | `let also = shared.copy()` |
+| `Rc::new(Point { .. })` / `Arc::new` | `let point = ref Point{ x: 0.0, y: 0.0 }` |
+| `Rc::clone(&point)` | `let also = point.copy()` |
 | `Rc<RefCell<Node>>` | `ref mut Node` |
 | `Weak<RefCell<Node>>`, `Rc::downgrade(&root)` | `Option[weak mut Node]`, `Some(weak root)` |
 | `child.borrow_mut().value += 1;` | `child.value += 1` |

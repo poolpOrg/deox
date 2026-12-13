@@ -1082,11 +1082,11 @@ Each step stands alone, with its own test:
 
    The price, in instructions, against main, amd64: 600,000 calls of
    `chacha20poly1305.seal`, `poly1305.sum` and `aes.ctr` on 64 bytes
-   and 2,000 of `x25519.shared` and `ed25519.sign`, from a `main` that
+   and 2,000 of `x25519.agree` and `ed25519.sign`, from a `main` that
    holds no secret, so that every call is scrubbed (about 5 KiB each):
    4.3 per cent more under the C backend, 5.6 under LLVM. The same
    calls from a `main` that holds a cipher, scrubbed once: 0.9 and 2.3.
-   2,000 `x25519.shared` and `ed25519` signatures by a `Signer`: 2.1
+   2,000 `x25519.agree` and `ed25519` signatures by a `Signer`: 2.1
    and 3.5, the marks. 50 times `chacha20.xor` and `aes` CTR over
    1 MiB: 1.4 and 1.1 per cent fewer.
 

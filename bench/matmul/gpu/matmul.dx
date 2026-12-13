@@ -11,7 +11,7 @@ import "strings"
 import "tensor"
 import "time"
 
-@kernel(workgroup: 256) fn matmul(i: int, n: int, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+@kernel(workgroup: 256) fn matmul(i: int, n: int, a: []f32, b: []f32, out: mut []f32, ta: group [256]f32, tb: group [256]f32) {
     let l = gpu.local_index()
     let g = gpu.group_index()
     let blocks = n / 16
