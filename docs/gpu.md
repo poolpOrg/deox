@@ -610,7 +610,7 @@ Each step stands alone, with its own test:
    - gpugen's `testdata/workgroups.dx`, run by cgen's `TestPrograms`
      on lavapipe in CI: a reduction of 4096 values in groups of 64, and
      a 64 by 64 product in tiles of 16 by 16 through two tiles of
-     shared memory, each the same on the device as on `gpu.cpu()`. The
+     group memory, each the same on the device as on `gpu.cpu()`. The
      product's small whole numbers keep every sum exact, so it is also
      the processor's plain product. spirv-val passes them.
 
@@ -662,7 +662,7 @@ Each step stands alone, with its own test:
    std/gpu's tests, which it no longer allows to be skipped, and the
    integer and workgroup programs of internal/gpugen/testdata. All
    passed on macOS 15 (run 46290621556), so steps 4 to 7 run on Metal,
-   barriers and shared memory included.
+   barriers and group memory included.
 
 9. **CUDA.** The LLVM backend's IR for a kernel with the
    `nvptx64-nvidia-cuda` triple, through an upstream clang, and the
