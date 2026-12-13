@@ -396,6 +396,19 @@ it as <code>solve_exact</code> is left to users' asking.</li>
 #554's <code>real_roots</code> gives the real ones isolated exactly. Wrapping
 that as <code>eigenvalues</code> is small once both are in.</li>
 </ul>
+<h2 id="complex-adjoints"><a href="#complex-adjoints">Complex adjoints</a></h2>
+<p><code>exact.adjoint(m)</code> takes the conjugate transpose of a
+<code>Matrix[complex.Complex[T]]</code>: entry <code>(i, j)</code> becomes the conjugate at
+<code>(j, i)</code>. It preserves empty dimensions and returns a new matrix.
+<code>transpose()</code> only exchanges indices and does not conjugate.</p>
+<p>For complex matrices, <code>adjoint(a * b)</code> equals
+<code>adjoint(b) * adjoint(a)</code> up to floating-point rounding. A unitary
+matrix's adjoint is its inverse. This supplies a foundation for quantum
+gates without a separate complex or matrix representation
+(<a href="https://github.com/poolpOrg/deox/issues/1526">#1526</a>). It does not
+assert that an arbitrary matrix is unitary or model qubit ownership.
+Like <code>Complex.conj</code>, conjugation uses the part type's negation, including
+its overflow checks for integer types.</p>
 </main>
 </div>
 

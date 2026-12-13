@@ -63,6 +63,8 @@ the Hermite and Smith normal forms with their transforms, and LLL.</p>
 with SymPy&#39;s DomainMatrix over the rationals and over GF(p), and
 det, hermite_normal_form, invariant_factors and lll over the integers
 (scripts/exact_vectors.py).</p>
+<p>Operations on matrices of complex numbers, using the same Matrix
+representation and multiplication as the rest of this package.</p>
 <p>Over a field: the determinant by Bareiss&#39;s elimination, and the
 reduced row echelon form by Gauss and Jordan&#39;s, from which rank,
 nullspace, inverse and solve follow. A field&#39;s <code>/</code> is exact (SPEC
@@ -92,6 +94,7 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#diagonal"><code>pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -&gt; Matrix[T]</code></a></li>
 <li><a href="#from_tensor"><code>pub fn from_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#to_tensor"><code>pub fn to_tensor[T: numeric](m: Matrix[T]) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#adjoint"><code>pub fn adjoint[T: numeric](m: Matrix[complex.Complex[T]]) -&gt; Matrix[complex.Complex[T]]</code></a></li>
 <li><a href="#det"><code>pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
 <li><a href="#rref"><code>pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; (Matrix[T], List[int])</code></a></li>
 <li><a href="#rank"><code>pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; int</code></a></li>
@@ -163,6 +166,14 @@ when there are not rows * cols of them.</p>
 <h3 id="to_tensor"><a href="#to_tensor">fn to_tensor</a></h3>
 <pre>pub fn to_tensor[T: numeric](m: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p>The tensor of shape [rows, cols] of a matrix of numbers, copied.</p>
+<h3 id="adjoint"><a href="#adjoint">fn adjoint</a></h3>
+<pre>pub fn adjoint[T: numeric](m: <a href="#Matrix">Matrix</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]) -&gt; <a href="#Matrix">Matrix</a>[<a href="math.complex.html#Complex">complex.Complex</a>[T]]</pre>
+<p>The conjugate transpose: result[j, i] = conjugate(m[i, j]).
+A rows x cols matrix becomes cols x rows, including empty shapes.
+Unlike transpose, this negates each imaginary part. For a unitary
+matrix it is the inverse, without elimination or division.
+Arithmetic follows T: negating a minimum signed integer or a
+nonzero unsigned imaginary part traps, as Complex.conj does.</p>
 <h3 id="det"><a href="#det">fn det</a></h3>
 <pre>pub fn det[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; T</pre>
 <p>The determinant of a square matrix, by Bareiss&#39;s fraction-free
