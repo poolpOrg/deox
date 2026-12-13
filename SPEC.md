@@ -896,6 +896,18 @@ type decides for the others, `[None, Some(2)]`. In a call of a generic
 function the other arguments decide, as in `pick(None, 7)`. Where
 nothing says, it is an error that asks for a type.
 
+**A bare variant names its enum's from what is wanted.** `B`, or
+`A(x)`, is a variant of `M` where an `M` is wanted (SYNTAX §6), and an
+`if` or a `match` with nothing wanted gives a branch that ends in one
+the enum of another branch that has a type, in either order:
+`if p { m0 } else { B }` and `if p { B } else { m0 }` are both `M`s
+when `m0` is. The arguments of `A(x)` are checked in its own branch.
+Where nothing gives an enum, a bare variant is an error that names the
+enum in scope that has it and qualifies it, `M.B`, through `deox fix`;
+when several enums have it, the error names them all and fixes nothing.
+Branches that end in variants of different enums are an error that
+names both.
+
 **A key is hashable and equatable.** `hashable` is a marker like the
 others, inferred for a concrete type and written as a bound for a type
 parameter. `Map[K, V]` and `Set[T]` ask it of their key, with

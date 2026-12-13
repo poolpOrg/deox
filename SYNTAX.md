@@ -461,8 +461,11 @@ A variant is written bare wherever the type wanted is its enum, as it
 is in a pattern: in an annotated `let`, an assignment, an argument, a
 field, a payload, a send, a `return` and an `or` fallback, and through
 `Some`, `Ok`, `Err` and `shared`. There the variant comes before any other
-name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. Where nothing is
-wanted, as in `let c = ...`, the enum is named.
+name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. An `if` or a
+`match` with nothing wanted gives a bare variant one of its branches
+ends in the enum another branch has, `let s = if big { c } else {
+Square(1.0) }` (SPEC §3.1). Where nothing is wanted, as in `let c = ...`,
+the enum is named: the error says which, and `deox fix` writes it.
 
 A field and a method may share a name: `p.x` reads the field and
 `p.x()` calls the method. A call looks for the method first, then for a

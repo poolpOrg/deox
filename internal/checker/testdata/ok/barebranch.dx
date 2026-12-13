@@ -1,0 +1,45 @@
+// A bare variant takes its enum from another branch of an if or a match
+// with nothing expected, in either order, its arguments checked in its
+// own branch's scope (#1539).
+
+enum M {
+    A(f64)
+    B
+    C(string)
+}
+
+fn show(m: M) -> string {
+    match m {
+        A(x) => return f"A {x}"
+        B    => return "B"
+        C(s) => return f"C {s}"
+    }
+}
+
+fn pick(n: int, m0: M) -> M {
+    let m = match n {
+        0 => A(1.5)
+        1 => B
+        2 => m0
+        _ => C(f"n={n}")
+    }
+    return m
+}
+
+fn main() {
+    let m0 = M.B
+    let p = true
+    let x = if p { A(1.0) } else { m0 }
+    let y = if !p { m0 } else { B }
+    let o = Some("hi")
+    let z = match o {
+        Some(s) => C(s)
+        None    => M.B
+    }
+    let w = if p { let t = "own"; C(t) } else if !p { B } else { M.A(2.0) }
+    println(show(x))
+    println(show(y))
+    println(show(z))
+    println(show(w))
+    for i in 0..4 { println(show(pick(i, M.A(9.0)))) }
+}

@@ -1,0 +1,47 @@
+// A bare variant takes its enum from what is expected, and in an if or
+// a match with nothing expected, from another branch that has one, in
+// either order, as None takes its Option (#1539). What nothing gives an
+// enum to is refused, saying which enum has the variant: deox fix
+// qualifies it when one does (cmd/deox's TestFixBareVariant).
+
+enum M {
+    A(f64)
+    B
+}
+
+enum N {
+    B
+    D
+}
+
+enum K {
+    E
+}
+
+fn main() {
+    let p = true
+    let m0 = M.B
+
+    // Given by the other branch: no error.
+    let x = if p { A(1.0) } else { m0 }
+    let y = if p { m0 } else { B }
+    let z = match 2 {
+        0 => A(1.5)
+        1 => B
+        2 => m0
+        _ => A(2.5)
+    }
+    let w = if p { B } else { M.A(1.0) }  // B is M's, the other branch's, though N has a B too
+
+    // Nothing gives an enum.
+    let a = if p { A(1.0) } else { B }  // ERROR "undefined: A; A is a variant of M, and a bare variant needs its enum expected, which nothing says here: write M.A, or give the value its type"  // ERROR "undefined: B; B is a variant of M, and a bare variant needs its enum expected, which nothing says here: write M.B"
+    let b = A(2.0)                      // ERROR "undefined: A; A is a variant of M"
+    let c = B                           // ERROR "undefined: B; B is a variant of M and of N, and a bare variant names one only where its enum is expected: write M.B or N.B"
+    let d: Option[int] = A(1.0)         // ERROR "undefined: A; A is a variant of M, not of int?, which is expected here"
+
+    // The branches disagree.
+    let e = if p { A(1.0) } else { D }  // ERROR "the branches end in variants of different enums, A of M and D of N, and an if or a match yields one type; qualify the one meant, M.A or N.D, or give the value its type"
+    let f = if p { E } else { M.B }     // ERROR "E is not a variant of M, the type of the other branch; E is a variant of K"
+    let h = if p { A(1.0) } else { 3 }  // ERROR "A is not a value of int, the type of the other branch; A is a variant of M"
+    discard (x, y, z, w, a, b, c, d, e, f, h)
+}
