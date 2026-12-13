@@ -289,10 +289,11 @@ pub fn (m: Mac) sum() -> string {
 
 /// The tag of everything fed, as `sum` gives it, from an authenticator
 /// that stays where it is: its key and state are wiped in place, and
-/// it gives no other tag, since a `write` or a `finish` after it
-/// panics. A Mac a function keeps in a local and finishes this way is
-/// never moved, so its bytes lie in one place (docs/secrets.md, step
-/// 12); `sum` takes it instead.
+/// it gives no other tag, since an `update`, an `update_bytes`, a
+/// `write` or a `finish` after it panics. A Mac a function keeps in a
+/// local and finishes this way is not moved out of it, so it costs no
+/// wipe of a moved value (docs/secrets.md, step 12); `sum` takes it
+/// instead.
 pub fn (m: mut Mac) finish() -> string {
     if m.held < 0 { panic("poly1305: a Mac gives one tag") }
     let t = m.tag()

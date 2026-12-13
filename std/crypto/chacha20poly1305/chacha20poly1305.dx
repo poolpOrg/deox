@@ -110,10 +110,10 @@ fn state_of_x(key: string, nonce: string) -> Result[[16]Secret[u32], aead.Error]
 // The authenticator of RFC 8439 §2.8: Poly1305 under the key that is
 // the start of block 0 of the keystream, over the associated data
 // padded with zeros to a multiple of sixteen bytes; the ciphertext
-// follows, and finish ends it. The Mac stays in its caller's local and
-// is fed and finished there, never moved: a move would leave its key
-// where it was until it is wiped (docs/secrets.md, step 12), at the
-// price of a wipe a message.
+// follows, and finish ends it. From its caller's local on, the Mac is
+// fed and finished where it is, by mut, and not moved out of it: each
+// such move would cost a copy and a wipe of the Mac (docs/secrets.md,
+// step 12). What is left is mac_of's own return, and its Some.
 fn mac_of(st: [16]Secret[u32]) -> poly1305.Mac {
     return poly1305.new(chacha.poly_key(st)) or panic("the Poly1305 key is 32 bytes")
 }

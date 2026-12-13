@@ -30,9 +30,9 @@ Out of scope:
 - A process that can read this one's memory, a debugger or a core
   file. The wipe of docs/secrets.md narrows what such a reader finds,
   and does not keep it out. A moved secret is wiped where it was at
-  once (docs/secrets.md, step 12); at `-O0` a temporary the C compiler
-  made for it may hold a copy until the function holding it returns,
-  where the scrub wipes it.
+  once (docs/secrets.md, step 12); a copy the C compiler made on its own
+  (at `-O0`, or clang's at `-O2`) may stay in the holder's frame until
+  the holder returns, where the scrub wipes it.
 
 ## What is secret
 

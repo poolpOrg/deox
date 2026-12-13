@@ -1130,23 +1130,39 @@ Each step stands alone, with its own test:
     out of (an `or` on a call's `Option`) and the slot a channel send
     copies from are wiped as well.
 
-    What is promised, held by `TestSecretMoveLeavesNothing` on both
-    backends:
+    What is promised, held by `TestSecretMoveLeavesNothing` and, for a
+    move inside an expression (both sides of an `or`, the arms of an
+    `if` or a `match`, a closure's body, a `?` operand, nested), by
+    `TestSecretMoveInExpressions`, on both backends:
     - Right after each move, none of the key's bytes is left where the
       value was, at `-O0` and `-O2`, and the value arrives whole.
-    - At `-O2`, once the last owner is dropped, none is left in the
-      live frames of the stack.
-    - At `-O0`, a compound literal (`Some(c)`), a channel send and a
-      `List` push may keep a copy in a temporary the C compiler made in
-      the holder's frame, until the holder returns. The scrub then
-      wipes it, at both levels.
+    - Once the holder has returned, none is left anywhere: what a
+      compiler copied on its own is the scrub's (step 11).
+    - Under LLVM at `-O2`, once the last owner is dropped, none is left
+      in the live frames of the stack: the temporaries are the IR's,
+      and wiped.
+    - On the C backend the C compiler's own copies are its: clang at
+      `-O2`, a compound literal (`Some(c)`), a channel send's value and
+      a by-value argument's area, the drop's receiver among them, may
+      keep a copy in the holder's frame until it returns; at `-O0`
+      every compiler does; gcc 16 at `-O2` keeps none.
     - The heap holds none: a channel's slot is wiped on receive, a
       `List`'s buffer at its drop (step 4).
 
     *The price.* A move of such a value costs a copy and two wipes of
-    its size where it cost a copy. In std that is the construction of
-    a cipher, once per key; poly1305's `Mac`, which chacha20poly1305
-    moved several times a message, is taken by `mut` instead.
+    its size where it cost a copy, and where LLVM had made the move
+    without a copy, passing the value where it lay, the copy comes
+    back: a 480-byte value moved into a function and back costs 42
+    more cycles on the C backend and 118 more under LLVM (#1515). No
+    form keeps that elision safely when this code is generated: whether
+    LLVM forwards the source is decided later, and a wipe the optimiser
+    may drop where it forwards is one it may drop where it does not.
+    What would keep it is a convention, a value that holds secrets
+    passed as an owned argument by its address, to be dropped and
+    wiped where it lies, as a borrowed one is passed; that is not
+    built. In std such moves are a cipher's construction, once per key;
+    poly1305's `Mac`, which chacha20poly1305 moved several times a
+    message, is taken by `mut` instead.
 
 ## Open questions
 

@@ -139,6 +139,9 @@ type cvar struct {
 	// they are dropped.
 	made string
 	cond string // a temporary dropped only when this flag is set
+	// moveWipe: a moved value's temporary (moveWiped), wiped, not
+	// dropped, at the end of the statement: its value went elsewhere.
+	moveWipe bool
 	// dropC, for a temporary that is not a value of the program's (an
 	// f-string's builder), is the C statement that drops it.
 	dropC string
@@ -564,6 +567,10 @@ func (g *Gen) dropTemps(clear bool) {
 }
 
 func (g *Gen) dropTemp(cv *cvar) {
+	if cv.moveWipe {
+		g.w("dx_ct_wipe(&%s, sizeof %s);", cv.name, cv.name)
+		return
+	}
 	if cv.dropC != "" {
 		g.w("if (%s) { %s }", cv.cond, cv.dropC)
 		return
@@ -1003,7 +1010,13 @@ func (g *Gen) genSend(s *ast.SendStmt) {
 	if fn := g.shareFn(ct.Elem); fn != "" {
 		g.w("%s(&%s);", fn, tmp)
 	}
-	g.w("dx_chan_send(%s, &%s); }", ch, tmp)
+	g.w("dx_chan_send(%s, &%s);", ch, tmp)
+	if wipesMoveSource(ct.Elem) {
+		// The value is in the channel's slot now: the copy it was sent
+		// from is wiped, as a moved place is (moveWiped).
+		g.w("dx_ct_wipe(&%s, sizeof %s);", tmp, tmp)
+	}
+	g.w("}")
 }
 
 func (g *Gen) genReturn(e ast.Expr) {
@@ -2456,7 +2469,7 @@ var movedPlaceC = regexp.MustCompile(`^(l_|p_|f_\.)[A-Za-z0-9_.]*$`)
 func (g *Gen) moveWiped(t types.Type, place string) string {
 	mv := g.tmp("mv")
 	g.w("%s %s = %s; dx_ct_wipe(&%s, sizeof %s);", g.cType(t), mv, place, place, place)
-	g.fn.temps = append(g.fn.temps, &cvar{name: mv, typ: t, cond: "1", dropC: fmt.Sprintf("dx_ct_wipe(&%s, sizeof %s);", mv, mv)})
+	g.fn.temps = append(g.fn.temps, &cvar{name: mv, typ: t, moveWipe: true})
 	return mv
 }
 
@@ -4997,7 +5010,16 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 			// since the result may still read it. Each moves to a
 			// slot declared before the test, with a flag that says
 			// this path was taken.
+			kept := g.fn.temps[:before]
 			for _, cv := range g.fn.temps[before:] {
+				if cv.moveWipe {
+					// A moved value's temporary (moveWiped): its value
+					// is in the result now, so it is wiped here, in
+					// the block that declared it.
+					g.dropTemp(cv)
+					continue
+				}
+				kept = append(kept, cv)
 				slot, flag := g.tmp("h"), g.tmp("hf")
 				hoisted = append(hoisted, fmt.Sprintf("%s %s; bool %s = 0;", g.cType(cv.typ), slot, flag))
 				set := "1"
@@ -5007,6 +5029,7 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 				g.w("%s = %s; %s = %s;", slot, cv.name, flag, set)
 				cv.name, cv.cond = slot, flag
 			}
+			g.fn.temps = kept
 		}
 	}
 	g.fn.indent--
@@ -5025,6 +5048,15 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
 		}
 		return res
+	}
+	if consume && wipesMoveSource(inner) {
+		// The value goes on from res, and from the shell it was taken
+		// out of: both are wiped where the statement ends, as a moved
+		// place is (moveWiped).
+		g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, moveWipe: true})
+		if tmp != val {
+			g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: xt, moveWipe: true})
+		}
 	}
 	return g.resultTemp(res, inner, consume)
 }

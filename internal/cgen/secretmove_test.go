@@ -13,9 +13,9 @@ import (
 )
 
 // secretMoveSource moves a resource that holds 480 bytes of @secret
-// words, aes.Keys' size, seven ways: into drop, into a function, into
-// a struct, through an Option, through a channel, by a return, and into
-// and out of a List. After each move it asks how many of the key's
+// words, aes.Keys' size, eight ways: into drop, into a function, into
+// a struct, through an Option, through a channel, by a return, into
+// and out of a List, and as an `or`'s fallback, a move in a branch. After each move it asks how many of the key's
 // words are left where the value was (left, at the address note took
 // before the move), after the last owner's drop how many are left in
 // the live frames of the stack (scan), and main asks again once stage
@@ -119,7 +119,7 @@ struct Holder {
             bad = wrong(d, b)
             drop(d)
         }
-        _ => {
+        6 => {
             let mut l: List[Cipher] = []
             l.push(c)
             src = left(b)
@@ -128,6 +128,13 @@ struct Holder {
             drop(d)
             drop(l)
         }
+        _ => {
+            let none: Option[Cipher] = None
+            let d = none or c
+            src = left(b)
+            bad = wrong(d, b)
+            drop(d)
+        }
     }
     let after = scan(b)
     println(f"mode {mode} source {src} wrong {bad} live {after / 1000000}")
@@ -135,7 +142,7 @@ struct Holder {
 
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
-    for k in 0..7 {
+    for k in 0..8 {
         let bm = b ^ ((k as u64 + 1) << 12)
         stage(k, bm)
         println(f"mode {k} returned {scan(bm) / 1000000} {scan(bm) / 1000 % 1000} {scan(bm) % 1000}")
@@ -224,15 +231,19 @@ func secretMoveProbe(t *testing.T, c string) string {
 
 // TestSecretMoveLeavesNothing holds a move of a value that holds
 // secrets to its source being wiped (#1509): right after each of the
-// seven moves, none of the key's words is left where the value was, on
-// both backends at -O0 and -O2, and the value arrived whole. What the
-// C compiler copies on its own is the scrub's: at -O2 nothing of the key
-// is left in the live frames once the last owner is dropped, and at
-// both levels nothing anywhere once the holder has returned. At -O0, a
-// compound literal (Some(c)), a channel send and a List push may leave
-// a copy in a temporary of the holder's frame until it returns
-// (docs/secrets.md). Linux only, as TestStackScrub; linked with -z now,
-// the default link, since lazy binding leaves words of its own (#1510).
+// eight moves, none of the key's words is left where the value was, on
+// both backends at -O0 and -O2, and the value arrived whole; at both
+// levels nothing is left anywhere once the holder has returned. What a
+// compiler copies on its own is the scrub's, and the test holds only the
+// backend whose temporaries are the IR's to it: under LLVM at -O2
+// nothing of the key is left in the live frames once the last owner is
+// dropped. The C compiler's are its own: clang at -O2, a compound literal
+// (Some(c)), a channel send's value and a by-value argument's area, the
+// drop's receiver among them, may keep a copy in the holder's frame
+// until it returns, at -O0 every compiler does, and gcc 16 at -O2 none
+// (docs/secrets.md, step 12). Linux only, as TestStackScrub; linked
+// with -z now, the default link, since lazy binding leaves words of its
+// own (#1510).
 func TestSecretMoveLeavesNothing(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -248,8 +259,8 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^mode (\d) source (\d+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^mode (\d) returned (\d+) (\d+) (\d+)$`)
-	names := []string{"drop", "function", "struct", "option", "channel", "return", "list"}
-	check := func(t *testing.T, bin, level string) {
+	names := []string{"drop", "function", "struct", "option", "channel", "return", "list", "or's fallback"}
+	check := func(t *testing.T, bin string, framesClean bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
@@ -268,7 +279,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", name, bad)
 				}
-				if level == "-O2" && live != 0 {
+				if framesClean && live != 0 {
 					t.Errorf("%s: after the last owner's drop, %d of the key's words are left in the live frames", name, live)
 				}
 				seen++
@@ -283,8 +294,8 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			}
 			t.Fatalf("unexpected line %q in:\n%s", l, out)
 		}
-		if seen != 14 {
-			t.Fatalf("%d lines of 14:\n%s", seen, out)
+		if seen != 16 {
+			t.Fatalf("%d lines of 16:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {
@@ -294,7 +305,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level)
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), false)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -305,7 +316,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level)
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2")
 		})
 	}
 }
