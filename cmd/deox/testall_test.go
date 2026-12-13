@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // treeModule writes a module of three packages, one whose tests pass,
@@ -204,6 +206,8 @@ func TestTestTreeNotBuilt(t *testing.T) {
 			"}\n",
 		"deox.mod":            "module example.com/mixed\n",
 		"good/good.dx":        "pub fn one() -> int => 1\n",
+		"hosted/h.dx":         "@build(os != \"none\")\n\npub fn h() -> int => 4\n",
+		"hosted/h_test.dx":    "@build(os != \"none\")\n\n@test fn hs() { assert(h() == 4) }\n",
 		"good/good_test.dx":   "@test fn ones() { assert(one() == 1) }\n",
 		"board/board.dx":      "@build(os == \"none\")\n\npub fn two() -> int => 2\n",
 		"board/board_test.dx": "@build(os == \"none\")\n\n@test fn twos() { assert(two() == 2) }\n",
@@ -218,11 +222,39 @@ func TestTestTreeNotBuilt(t *testing.T) {
 		}
 	}
 	out, errs, code := cli(t, cache, root, "", "test", "./...")
-	if code != 0 || !strings.Contains(out, "ok    good") || !strings.Contains(out, "ok    outer") || !strings.Contains(out, "board") {
+	if code != 0 || !strings.Contains(out, "ok    good") || !strings.Contains(out, "ok    outer") || !strings.Contains(out, "ok    hosted") || !strings.Contains(out, "board") {
 		t.Errorf("deox test ./...: exit %d\n%s%s", code, out, errs)
 	}
 	out, errs, code = cli(t, cache, root, "", "test", "./board")
 	if code != 1 || !strings.Contains(out, "\tboard.dx: @build(os == \"none\")\n") {
 		t.Errorf("deox test ./board: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestTreeTargetArgs: a tree's packages are each run for the target the
+// command was given (#1566). android and iossimulator are checked here
+// alone: running their tests needs adb or simctl, which this test does
+// not.
+func TestTreeTargetArgs(t *testing.T) {
+	for _, tc := range []struct {
+		target, sysroot string
+		want            string
+	}{
+		{"", "", ""},
+		{"wasi/wasm32", "", "-target wasi/wasm32"},
+		{"android/arm64", "", "-target android/arm64"},
+		{"iossimulator/arm64", "/sdk", "-target iossimulator/arm64 -sysroot /sdk"},
+		{"", "/sys", "-sysroot /sys"},
+	} {
+		tg := target.Host()
+		if tc.target != "" {
+			var err error
+			if tg, err = target.Parse(tc.target); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := strings.Join(treeTargetArgs(tg, tc.sysroot), " "); got != tc.want {
+			t.Errorf("treeTargetArgs(%s, %q) = %q, want %q", tg, tc.sysroot, got, tc.want)
+		}
 	}
 }
