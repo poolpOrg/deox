@@ -144,7 +144,15 @@ ran. A wasm-opt without the pass builds the page unfolded.
   path are 3,917 bytes of code. `strtoull` is 3,754 bytes, which parses
   `DEOX_HASH_SEED` and `DEOX_SCHED`, which a page never has.
   `qsort` is 5,932 bytes, for a select's channel locks. Those are
-  2 to 3 KB gzipped in all.
+  2 to 3 KB gzipped in all. *Done, and more than that:* two
+  `fprintf(stderr, ...)` of a constant, which a compiler makes
+  `fwrite`, linked the C library's streams and their exit into every
+  page, and a panic's `fflush(stdout)` kept them. The runtime writes
+  those messages through `dx_host_write`, flushes stdout through a weak
+  `fflush`, which only the program's own C brings in, and sorts a
+  select's channels by insertion (`dx_sort_chans`): about 5 KB gzipped
+  off every page (bench/RESULTS.md). `TestWasmPageNoPrintf` fails when
+  a page links the streams or `qsort` again.
 
 ## JSPI: a page without Asyncify
 
