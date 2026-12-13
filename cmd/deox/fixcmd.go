@@ -250,11 +250,13 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 		}
 		var agreed *fixedFile
 		var builds, differ []string
+		var counted []int // the targets that build the file and its package
 		same := true
 		for i, t := range targets {
 			if !checker.FileBuiltFor(t, p, old) || !pkgBuilt[i] {
 				continue
 			}
+			counted = append(counted, i)
 			builds = append(builds, t.String())
 			f := outs[i].files[p]
 			if f == nil {
@@ -277,9 +279,11 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 			continue
 		}
 		files[p] = agreed
+		// The notes are those of the targets that agreed: one a target
+		// left out made is no fix of the file written.
 		prefix := relPath(p) + ":"
-		for _, o := range outs {
-			for _, n := range o.notes {
+		for _, i := range counted {
+			for _, n := range outs[i].notes {
 				if strings.HasPrefix(n, prefix) && !seen[n] {
 					seen[n] = true
 					notes = append(notes, n)
