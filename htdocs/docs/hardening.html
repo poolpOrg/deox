@@ -228,7 +228,7 @@ runtime the strong one, and the cost is gone.</p>
 </thead>
 <tbody>
 <tr><td>PIE</td><td><strong>on by default</strong>, every hosted target</td></tr>
-<tr><td><code>-z relro -z now</code></td><td><strong>on by default</strong>, ELF targets</td></tr>
+<tr><td><code>-z relro -z now</code></td><td><strong>on by default</strong>, ELF targets; <code>-z now</code> in every link, <code>-hardening=off</code> and the test binaries too, for the secrets it keeps out of the resolver's frame (docs/secrets.md, #1510)</td></tr>
 <tr><td><code>-z noexecstack</code></td><td><strong>on by default</strong>, ELF targets</td></tr>
 <tr><td><code>-fstack-protector-strong</code></td><td><strong>on by default</strong> for the runtime, hosted targets but Windows; <code>-fstack-protector</code> for the program's units</td></tr>
 <tr><td><code>-D_FORTIFY_SOURCE=2</code></td><td><strong>on by default</strong>, Linux, in an optimised build</td></tr>
@@ -284,11 +284,11 @@ library (<code>-buildmode=c-shared</code>) is linked here, so it gets the link
 ones as well, all but <code>-pie</code>, which is a program's.</li>
 <li>They lead the compiler's arguments, before <code>$DEOX_CFLAGS</code>, so that
 <code>-fno-stack-protector</code> there wins.</li>
-<li>The tests <code>internal/testrun</code> builds for the Go test suite get none:
-they are not shipped.</li>
-<li>**<code>-hardening=off</code>** builds without any of them, for measuring and
-for a host that cannot link them; it is in the cache key like every
-flag. No finer switch: a user who wants one has <code>$DEOX_CFLAGS</code>.</li>
+<li>The tests <code>internal/testrun</code> builds for the Go test suite get none
+but <code>-z now</code>: they are not shipped, but they hold secrets.</li>
+<li>**<code>-hardening=off</code>** builds without any of them but <code>-z now</code>, for
+measuring and for a host that cannot link them; it is in the cache
+key like every flag. No finer switch: a user who wants one has <code>$DEOX_CFLAGS</code>.</li>
 </ul>
 <h3 id="control-flow"><a href="#control-flow">Control flow</a></h3>
 <p>On by default where the target has it: <code>-fcf-protection=branch</code> on
