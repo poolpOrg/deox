@@ -8,28 +8,17 @@
 // its next interrupt by one more tick each time, so that over a run it
 // lands across the instructions of both (TestPreemptedContexts reads
 // them against the functions' symbols); each context checks every
-// answer it computes. The entries (entry_arm.dx, entry_riscv32.dx) save
-// the interrupted context, call runtime.dx_context_switch, and load the
-// other's stack.
+// answer it computes. The switch is std/runtime/switch's (#1455): its
+// entries save the interrupted context, call runtime.dx_context_switch
+// and load the other's stack, and its trace records where each
+// interrupt landed. Nothing of this program's runs in an interrupt.
 
 import "ffi"
-import "runtime"
+import "runtime/switch"
 import "volatile"
 
-/// The stack pointer of each context while it is not running, which of
-/// the two is, and what the runtime keeps for each.
-@export("ctx_sp") let mut ctx_sp: [2]u32 = [2]u32{}
-@export("ctx_cur") let mut ctx_cur: u32 = 0
-// Set from code before the timer starts: main's only saved into, the
-// worker's for its stack (prepare).
-@export("ctx_rt") let mut ctx_rt: [2]runtime.Context = [2]runtime.Context{}
-
-/// The switches made, the timer's ticks, and where each interrupt found
-/// the program: its first 4096.
-@export("switches") let mut switches: u32 = 0
-@export("ticks") let mut ticks: u32 = 0
+/// Where each interrupt found the program: its first 4096.
 @export("hits") let mut hits: [4096]u32 = [4096]u32{}
-@export("nhits") let mut nhits: u32 = 0
 
 /// The worker's stack, above the runtime's margin.
 @align(16) let mut stack: [4096]u32 = [4096]u32{}
@@ -104,24 +93,23 @@ fn want(seed: int) -> int => 4 * seed + 6 + 4 + 4 * seed + 6
 
 fn main() {
     unsafe {
-        ctx_rt[0] = runtime.context(0)
-        prepare(ffi.address(&stack[0]), 4096 * 4)
-        start()
+        discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker)
+        switch.trace(ffi.address(&hits[0]), 4096)
     }
+    switch.run(tick_base, 63)
     let mut i = 0
     let mut rounds = 0
+    while switch.interrupts() < 600 {
+        i += 1
+        if round(i) != want(i) { wrong += 1 }
+        rounds += 1
+    }
+    switch.stop()
     unsafe {
-        let seen: *mut u32 = &switches
-        while volatile.read(seen) < 600 {
-            i += 1
-            if round(i) != want(i) { wrong += 1 }
-            rounds += 1
-        }
-        stop()
         let did = volatile.read(&worked)
-        println(f"switched {volatile.read(seen) >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
+        println(f"switched {switch.interrupts() >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
         println(f"collected {collected}")
-        let n = if nhits > 4096 { 4096 } else { nhits as int }
+        let n = if switch.interrupts() > 4096 { 4096 } else { switch.interrupts() as int }
         for k in 0..n { println(f"hit {hits[k]:x}") }
     }
 }
