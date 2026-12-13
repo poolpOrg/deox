@@ -23,11 +23,11 @@ fn main() {
         fill[j] = true
         j += 3
     }
-    let mut shared = [int][1, 2]
+    let mut again = [int][1, 2]
     let mut n = 0
-    for i in 0..shared.len() {
-        n += keep(shared)
-        shared[i] = n
+    for i in 0..again.len() {
+        n += keep(again)
+        again[i] = n
     }
     println(f"{fill.len()} {n}")
 }
@@ -41,9 +41,9 @@ fn main() {
 	if !regexp.MustCompile(`dxf_List_push__bool_u\(&f_\.fill_\d+, false\)`).MatchString(body) {
 		t.Errorf("the push in the first loop is not the twin without the test:\n%s", body)
 	}
-	// shared goes to keep() in its loop: its store keeps its test, in it.
+	// again goes to keep() in its loop: its store keeps its test, in it.
 	loop := body[strings.Index(body, "dxe_main_f_keep("):]
-	if !regexp.MustCompile(`dx_list_unique\(\(f_\.shared_\d+\)\.items\)`).MatchString(loop) {
+	if !regexp.MustCompile(`dx_list_unique\(\(f_\.again_\d+\)\.items\)`).MatchString(loop) {
 		t.Errorf("the store into a list passed to a call in the loop lost its test:\n%s", body)
 	}
 }
