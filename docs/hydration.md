@@ -55,10 +55,13 @@ text differently from the tree:
    no node. `ui.html` writes `ui.text("a")`, `ui.text("")`,
    `ui.text("b")` as `ab`, which the parser makes one node where the
    tree has three.
-2. **The parser rewrites some structures.** A `tr` straight under a
-   `table` gets a `tbody` made for it, a `div` inside a `p` closes the
-   `p`, and an `a` inside an `a` closes the first. A tree can hold
-   these; the parsed document does not.
+2. **The parser rewrites some structures and some text.** A `tr`
+   straight under a `table` gets a `tbody` made for it, a `div` inside
+   a `p` closes the `p`, and an `a` inside an `a` closes the first. A
+   newline right after `<pre>` or `<textarea>` is dropped, and a `\r\n`
+   in a text becomes `\n`. A tree can hold all of these; the parsed
+   document does not, so a view that has one always falls back
+   (choice 2).
 3. **What the server writes around the render.** A newline or an
    indent between the mount's tag and the render is a text node the
    tree does not have.
@@ -98,7 +101,8 @@ say. Its cost in bytes is measured then, on a page that needs it.
 
 - **(C) Check while adopting, and render again at the first
   difference.** The page compares each element's tag, namespace and
-  attributes, and each text, with the tree as it walks the document.
+  the attributes the tree names, and each text, with the tree as it
+  walks the document.
   At the first difference it gives up, builds the view anew in place
   of the mount's content, as `ui.run` does today, and says once on the
   console where the difference was.
@@ -160,11 +164,19 @@ keeps").
    the operations instead of making new ones:
    - `OPEN` takes the next node, which must be an element of the
      tag and namespace given;
-   - `ATTR` checks the element has the attribute with that value. It
-     runs what `setAttr` runs besides, so `ui.prevent`'s guards and
-     the keys are set up. At the element's `CLOSE`, the element must
-     have no attribute the tree did not name, since a later patch
-     removes only those it wrote;
+   - `ATTR` checks the element has the attribute with that value, and
+     sets up what the page reads from it, `ui.prevent`'s guards and
+     `ui.prevent_keys`' keys. It writes no property: where `setAttr`
+     sets a field's `value` or a box's `checked` to the tree's, adoption
+     leaves what the person typed or ticked, which step 2 replays
+     (choice 3's F);
+   - an attribute the tree does not name is left alone, not a
+     difference. Browser extensions add their own to fields and to the
+     body (`data-gr-*`, `data-lt-*`), and a check that counted them
+     would make every page fall back for those readers. The document
+     keeps carrying them, and no later patch touches them, since a
+     patch removes only an attribute the tree wrote (decided on
+     2026-12-13);
    - `TEXT` takes the next node, which must be a text node that starts
      with the text. A longer one is split after it (`splitText`), so
      merged texts come apart. An empty text gets an empty node of its
@@ -188,15 +200,19 @@ keeps").
      mode;
    - a browser test, `TestUIHydrateBrowser`, serves a page whose mount
      holds `ui.html` of its view, with merged texts, an empty text and
-     whitespace around the root. Its task checks that the elements are
-     the server's (a property set on one before the module loads is
-     still there), that a click and a patch work, and that a view
-     made to differ falls back with one console line.
+     whitespace around the root, and an attribute of its own on an
+     element, as an extension adds. Its task checks that the elements
+     are the server's (a property set on one before the module loads
+     is still there), that a click and a patch work, that the
+     extension's attribute is still there, and that a view made to
+     differ falls back with one console line.
 2. **What the person did, replayed** (choice 3's F). After the
    adoption, the page sends each field's `on_input` handler its text
    where it differs from the tree's value, and each box's `on_change`
-   its state. The browser test types into a field and ticks a box
-   before the module starts, and checks that the model has both.
+   its state. The browser test types into a field and unticks a box
+   the server ticked before the module starts, and checks that the
+   field still shows the typed text and the box is still unticked, and
+   that the model has both.
 3. **examples/todo, served with its first render.** A small server
    with std/net/http sends examples/todo's page with the list already
    rendered into the mount, from the same state the page makes again
