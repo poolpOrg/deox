@@ -1,0 +1,57 @@
+import "math"
+
+@test fn hermitian_inner_product() {
+    let a = [of(1.0, 2.0), of(3.0, -1.0)]
+    let b = [of(2.0, -1.0), of(-1.0, 4.0)]
+    let ab = dotc(a[..], b[..])
+    assert(ab == of(-7.0, 6.0), "conjugate the first vector")
+    assert(dotc(b[..], a[..]) == ab.conj(), "conjugate symmetry")
+    assert(dotc(a[..], a[..]) == of(15.0, 0.0), "squared norm")
+    let empty = a[0..0]
+    assert(dotc(empty, empty) == of(0.0, 0.0), "empty inner product")
+}
+
+@test fn complex_vector_norm() {
+    let a = [of(3.0, 4.0), of(0.0, 12.0)]
+    assert(math.abs(vector_norm(a[..]) - 13.0) < 1e-14, "Euclidean norm")
+    let large = [of(3e200, 4e200)]
+    let small = [of(3e-200, 4e-200)]
+    assert(math.abs(vector_norm(large[..]) / 5e200 - 1.0) < 1e-14, "large finite norm")
+    assert(math.abs(vector_norm(small[..]) / 5e-200 - 1.0) < 1e-14, "small nonzero norm")
+    assert(vector_norm(a[0..0]) == 0.0, "empty norm")
+    let single = [of(3.0 as f32, 4.0 as f32)]
+    assert(vector_norm(single[..]) == 5.0, "f32 parts")
+}
+
+@test fn vector_nonfinite_parts() {
+    let nan = math.nan()
+    let inf = math.inf()
+    assert(math.is_nan(vector_norm([of(nan, 0.0)])), "NaN without infinity")
+    assert(vector_norm([of(nan, 0.0), of(0.0, -inf)]) == inf, "infinity after NaN")
+    assert(vector_norm([of(inf, 0.0), of(nan, 0.0)]) == inf, "infinity before NaN")
+    assert(vector_norm([of(-0.0, 0.0)]) == 0.0, "zero vector")
+}
+
+fn inner_product_parts[T: floating]() {
+    let zero: T = 0
+    let one: T = 1
+    let two: T = 2
+    let three: T = 3
+    let four: T = 4
+    let six: T = 6
+    let seven: T = 7
+    let a = [of(one, two), of(three, -one)]
+    let b = [of(two, -one), of(-one, four)]
+    let k = of(zero, one)
+    let ka = [k * a[0], k * a[1]]
+    let kb = [k * b[0], k * b[1]]
+    let ab = dotc(a[..], b[..])
+    assert(ab == of(-seven, six), "part precision")
+    assert(dotc(ka[..], b[..]) == k.conj() * ab, "conjugate linear in the first argument")
+    assert(dotc(a[..], kb[..]) == k * ab, "linear in the second argument")
+}
+
+@test fn inner_product_precisions() {
+    inner_product_parts[f32]()
+    inner_product_parts[f64]()
+}
