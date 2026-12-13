@@ -3625,6 +3625,12 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
+	if g.info.IndexArith[x] {
+		// A product index's * or + that the bounds pass proves below
+		// the collection's length (Info.IndexArith): it cannot
+		// overflow, and C's signed operation says so to the vectorizer.
+		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
+	}
 	if g.info.IndexAdds[x] {
 		// An index the bounds check that follows refuses if this
 		// overflows (Info.IndexAdds): added as unsigned, which wraps.

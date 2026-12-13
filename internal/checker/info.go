@@ -174,6 +174,11 @@ type Info struct {
 	// bounds check refuses as it refuses a length's worth past the end:
 	// a backend may add without its own check.
 	IndexAdds map[*ast.BinaryExpr]bool
+	// IndexArith marks the v * k and v * k + w of a product index that
+	// the bounds pass proves within its collection (productIndex): both
+	// are below the collection's length, so neither can overflow, and a
+	// backend emits them without a check, as operations that do not wrap.
+	IndexArith map[*ast.BinaryExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -651,6 +656,7 @@ func newInfo() *Info {
 		modeVars:       map[*types.Var]keep{},
 		SafeOps:        map[ast.Node]bool{},
 		IndexAdds:      map[*ast.BinaryExpr]bool{},
+		IndexArith:     map[*ast.BinaryExpr]bool{},
 		IfaceBoxes:     map[ast.Expr]*types.Named{},
 		Boxes:          map[ast.Expr]*types.Named{},
 		JS:             map[*types.Func]JSImport{},

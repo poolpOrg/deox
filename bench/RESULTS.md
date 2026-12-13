@@ -13,6 +13,25 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-13, dot with eight accumulators: the checks out of the loop (#1592)
+
+The deox program's three dot products are now summed eight accumulators wide, as the C, Rust and Zig programs sum them, `acc[j] += a[i * 8 + j] * b[i * 8 + j]`, with a tail for a length that is not a multiple of eight and a test that the lengths are equal. Every deox `dot` figure above this entry's date, in every table, is of the single-accumulator program it replaces. The printed totals do not change: every product and every partial sum is exact, whatever the order.
+
+The checker now proves that loop's indices (SPEC §2.6, a product index and two lengths tested equal), so its body has no bounds check and no checked multiply or add on either backend.
+
+- **The C backend vectorizes it:** `dot_f32` and `dot_bf16` run packed `mulps` and `addps`.
+- **The LLVM backend does not yet.** The function's locals share one frame with the panic for unequal lengths. Passing the address of the panic's message makes the whole frame escape, `acc` with it, so `acc` stays in memory, out of the vectorizer's reach. With that panic replaced by a return, the same loop runs packed. #1612 keeps such arrays out of the frame.
+- **`dot_f16` stays scalar on both,** at baseline, where each conversion is the runtime's portable code (the entry below, cause 2).
+
+Exact instructions per element, the mean of the three products, one runtime worker, the difference between 4,000 and 2,000 repetitions, `-O`, baseline x86-64:
+
+| | single accumulator | eight accumulators |
+|---|---:|---:|
+| C backend | 23.3 | 15.8 |
+| LLVM backend | 18.6 | 18.1 |
+
+Cycles are to be measured on a quiet machine.
+
 ## 2026-12-13, a native binary's size: what a hello world carries
 
 #1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is `println("hello")`, built `-O` on linux/amd64, with `-ffunction-sections -fdata-sections -Wl,-Map` added through `DEOX_CFLAGS` so that the link map names every function. Built, the file is 118,264 bytes, 13,328 of them the symbol table and its strings; stripped, as the suite measures, it is 104,936:

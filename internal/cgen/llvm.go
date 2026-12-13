@@ -3861,6 +3861,15 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
 	}
+	if l.g.info.IndexArith[x] && (x.Op == token.MUL || x.Op == token.ADD) {
+		// A product index's * or + that the bounds pass proves below
+		// the collection's length (Info.IndexArith): it cannot
+		// overflow, which nsw tells the vectorizer.
+		r := l.tmp()
+		op := map[token.Kind]string{token.MUL: "mul", token.ADD: "add"}[x.Op]
+		l.emit("%s = %s nsw %s %s, %s", r, op, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
+	}
 	if l.g.info.IndexAdds[x] {
 		// An index the bounds check that follows refuses if this
 		// overflows (Info.IndexAdds): a plain add, which wraps.
