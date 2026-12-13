@@ -6,6 +6,8 @@
 // gates and controlled gates directly, then measure with a caller-supplied
 // uniform sample. Qubit zero is the least significant basis bit; copies
 // are classical simulation values, not copies of physical qubits.
+// Circuit records validated gates, measurement, reset and classical
+// conditions, and executes repeatable shots with an explicit seed.
 
 import "math"
 import "math/complex"
