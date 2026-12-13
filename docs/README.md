@@ -77,6 +77,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 and 5. | 3 of 5, 2 deferred |
 | [One HTTP client on a server and in a page](http-one-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | built: way A, steps 1 to 3 of "How it would be built" are done. | 3 of 3 |
 | [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 16 of 16 |
+| [A page that takes over the server's HTML (hydration)](hydration.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | designed, with nothing built. | 0 of 4 |
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
@@ -114,7 +115,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Asyncify where it is needed](web-asyncify.md) |  | a sketch, not built, and not to be built as first written: the proof it counted on does not hold (see "What the compiler already knows"). |  |
 | [A page's HTTP client](web-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | step 1 is built: `std/web` sends any method with headers and a body, gives the status, headers and URL of the response, and ends a request with a timeout, a context or a stop channel, shaped as std/net/http's client is; step 4 is built too: `web.dial` opens a WebSocket in a page, shaped as std/net/websocket's. | 2 of 4 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
-| [What a handler sees of the event](web-events.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | proposed. | 0 of 3 |
+| [What a handler sees of the event](web-events.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | built, steps 1 to 3. | 3 of 3 |
 | [A page's size](web-page-size.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | a measurement; built from it: `deox web -jspi`, the folding of functions alike, and a page without its name section. |  |
 <!-- end generated: sketches -->
 

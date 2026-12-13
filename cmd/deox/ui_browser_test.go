@@ -226,6 +226,23 @@ func TestUIEventsBrowser(t *testing.T) {
 	uiBrowsers(t, "uievents", filepath.Join("testdata", "uievents"), "", wantApp(want))
 }
 
+// TestUIDropBrowser runs testdata/uidrop in each browser of
+// uiBrowsers (#1102): a drop's and a paste's data, address and files
+// reach ui.Event, and std/dom's typed properties read and set an
+// input, a checkbox, a select, a file input and a scrolled box. The
+// page's task sends the events, reads the properties, and reports.
+func TestUIDropBrowser(t *testing.T) {
+	uiBrowsers(t, "uidrop", filepath.Join("testdata", "uidrop"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if m[1] != "ok" {
+			t.Errorf("the page found: %s", m[1])
+		}
+	})
+}
+
 // TestUIDefaultsBrowser runs testdata/uidefaults in each browser of
 // uiBrowsers (docs/web-events.md, step 2): ui.prevent and
 // ui.prevent_keys stop the default of the events and keys they name, as

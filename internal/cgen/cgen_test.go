@@ -239,6 +239,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "home\nerror: no /x\nno /y\nerror: no /z\n",
 		},
 		{
+			file:    "ioerrpath.dx",
+			wantOut: "open /nope/missing.txt: not found\ncreate /nope/missing.txt: not found\nread /nope/missing.txt: not found\nwrite /nope/missing.txt: not found\nappend /nope/missing.txt: not found\nstat /nope/missing.txt: not found\nlstat /nope/missing.txt: not found\nread_dir /nope: not found\nremove /nope/missing.txt: not found\nmkdir /nope/dir: not found\nrename /nope/missing.txt /nope/b.txt: not found\nread_link /nope/missing.txt: not found\nchmod /nope/missing.txt: not found\nsymlink /nope/missing.txt: not found\nread | /nope/missing.txt | not found\n",
+		},
+		{
 			file:    "barebranch.dx",
 			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n2 3 4\ndrop 4\ndrop 3\ndrop 2\ndrop 2\ndrop 3\n0 0 4\ndrop 4\n",
 		},
@@ -2180,7 +2184,7 @@ func TestPrograms(t *testing.T) {
 			if !strings.HasPrefix(stdout.String(), tc.wantOut) {
 				t.Errorf("stdout:\n%s\nwant prefix:\n%s", stdout.String(), tc.wantOut)
 			}
-			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: not found") {
+			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: open x: not found") {
 				t.Errorf("stderr lacks the wrapped error: %s", stderr.String())
 			}
 		})
@@ -2498,6 +2502,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"named"}, must: true},
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"bound"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
+		{file: "../checker/testdata/ok/ioerrpath.dx", must: true},
 		{file: "../checker/testdata/ok/assocbound.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/looparrow.dx", must: true},

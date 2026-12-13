@@ -439,6 +439,6 @@ fn train(rule: string, n: int, stop: int) -> List[u32] {
     let _ = os.remove(path)
     match load(path) {
         Ok(_)  => panic("a file that is gone was loaded")
-        Err(e) => assert(e.message() == "checkpoint: not found", e.message())
+        Err(e) => assert(e.message() == f"checkpoint: read {path}: not found", e.message())
     }
 }

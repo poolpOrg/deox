@@ -99,7 +99,7 @@ import "strings"
     assert(stat(root + "/tree/sub")?.modified == 86_400_000_000_000, "a directory's time")
     match set_modified(root + "/nope", 0) {
         Ok(_)  => panic("set_modified of a missing path succeeded")
-        Err(e) => assert(e.message() == io.Error.not_found().message(), "a missing path is NotFound")
+        Err(e) => assert(e.kind == io.Kind.NotFound && e.path == root + "/nope", "a missing path is NotFound, and named")
     }
 
     truncate(f, 4)?

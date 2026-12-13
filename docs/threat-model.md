@@ -269,9 +269,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   #1260) and QUIC's secrets (#1281) are wiped as before.
 
   Still not wiped: the copies of round keys and H's powers that the
-  kernels other than the tail and the 512-bit stitched ones take by
-  value (`ctr512`, `ctr256`, the GHASH kernels, `seal256`, `open256`,
-  `gcm128`), until they take `ref Keys` and `ref Powers` as those do;
+  kernels other than the tail and the stitched ones take by value
+  (`ctr512`, `ctr256`, the GHASH kernels, `gcm128`), until they take
+  `ref Keys` and `ref Powers` as those do; the round keys and the eight
+  powers that `seal256` and `open256`, which take both by reference,
+  copy into locals of their own, which the scrub clears when they
+  return, as they mark the stack (#1520), and nothing wipes before;
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
 - **AES-GCM's open after a forged tag can leave plaintext on the
@@ -283,17 +286,27 @@ By promise, the timing tests in the table. Beyond them, by kind:
   vector the C compiler spills, or the four-block kernel's and the
   256-bit ones' frames, can keep some of it below the caller until it
   is overwritten. #1387 is open on it.
-- **AES-GCM's key material below a call, on the C backend (#1520).**
+- **AES-GCM's key material below a call, in one debug build (#1520).**
   Measured from a caller that holds the cipher by `ref`, as QUIC does,
-  so that each call is scrubbed: on the C backend's release build, an
-  `open` of a forged message of 1400 bytes or more leaves pieces of
-  GHASH's key powers (H^1 to H^8) in the stack below the call, up to
-  5.6 KB down, the 512-bit kernels' copies and spills, which make no
-  mark and lie deeper under `open_into` than the scrub's 1 KiB slack;
-  the round keys are not left. The fast build leaves round keys and
-  powers both, 20 to 24 KB down. Under LLVM, a 64-byte `seal` leaves a
-  few round-key and power pieces 2.9 KB down, from code other than
-  these kernels. Until the fix lands, the scrub does not cover these.
+  so that each call is scrubbed, at 64, 255, 511, 1400 and 16384 bytes,
+  on every kernel a CPU can run: the 512-bit ones, the 256-bit ones
+  (VAES without AVX-512), the four-block one (AES-NI alone) and the
+  portable code. Every build of both backends leaves none of the round
+  keys, of H's powers or of the plaintext, but one: the C backend's
+  fast build, which `deox test` and `deox run` make, on the 512-bit
+  kernels. There, after a `seal` or a forged `open` of 511 bytes, 2
+  pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
+  from the tail kernel, which makes no mark; the `seal` leaves 31
+  pieces of its plaintext, every whole block of it, and the forged
+  `open` 4, in spills. `seal512`, `open512` and the 256-bit kernels,
+  whose frames lie deeper under their callers than the scrub's 1 KiB
+  slack, hold a byte of secret storage, so they
+  mark the stack and the scrub reaches them; marking the tail kernel too
+  would close that build's gap, at a cost per call from 256 bytes on not
+  yet measured, and is not done. `TestAesGcmFrames` (internal/testrun)
+  holds every build to this on amd64, logs what that one build leaves,
+  and fails once it leaves nothing, so that this exception is taken out
+  with it; on arm64 it logs its rows without asserting them.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run

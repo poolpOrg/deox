@@ -925,16 +925,25 @@ jobs:
           retention-days: 7
 
   cross-targets:
-    name: std type-checks for every target
+    name: std type-checks for every target (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
-    # `deox check -target T` over every directory of std, for each of
-    # the 17 targets (scripts/ci-cross-targets.sh): a file built only
-    # for another target is type-checked by nobody's own machine. No
-    # compiler or system for the target: the driver alone. About two
-    # minutes at four checks at once; then cmd/deox's TestFixCleanTree,
-    # `deox fix -n -target all` over std and the examples (about seven
-    # minutes on a runner), moved here from the driver's shards.
+    # Two legs at once (scripts/test.sh, job_cross_targets):
+    #   check: `deox check -target T` over every directory of std, for
+    #          each of the 17 targets (scripts/ci-cross-targets.sh): a
+    #          file built only for another target is type-checked by
+    #          nobody's own machine. No compiler or system for the
+    #          target: the driver alone. 3 to 5.6 minutes;
+    #   fix:   cmd/deox's TestFixCleanTree, `deox fix -n -target all`
+    #          over std and the examples, moved here from the driver's
+    #          shards: 8.2 to 14 minutes.
+    # One job held both until 13 December, 11 minutes on a fast GitHub
+    # runner and 17 to 18 on a slow one; a slow one's 5.6 + 14 passed
+    # its 20-minute limit on #1552.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [check, fix]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -945,6 +954,8 @@ jobs:
         with:
           name: cross-targets
       - run: scripts/test.sh ci-job cross-targets
+        env:
+          CROSS_TARGETS_PART: ${{ matrix.part }}
 
   wasi:
     name: std's tests on wasi/wasm32 (LLVM)

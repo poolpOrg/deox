@@ -455,7 +455,7 @@ fn total(lines: List[string]) -> Result[int, ParseError] {
 }
 
 fn read_config(path: string) -> Result[string, Error] {
-    let text = os.read_file(path).wrap(f"reading {path}")?  // context, boxed
+    let text = os.read_file(path).wrap("loading the config")?  // context, boxed; the error names the path
     return Ok(text)
 }
 
@@ -480,7 +480,7 @@ fn main() -> Result[(), Error] {
 42 -1
 empty input
 6
-reading /nonexistent/app.conf: not found
+loading the config: read /nonexistent/app.conf: not found
 deferred: runs at the end of the block
 ```
 
