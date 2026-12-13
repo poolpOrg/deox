@@ -594,6 +594,9 @@ type ForStmt struct {
 	Pattern Pattern
 	Iter    Expr
 	Body    *Block
+	// Comma is set for for i, x in xs, Go's spelling, read as the tuple
+	// pattern (i, x) for the checker to say what deox writes (#1540).
+	Comma token.Pos
 }
 
 // WhileStmt is `while cond { }` or `while let pat = cond { }`.

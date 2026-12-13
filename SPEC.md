@@ -57,20 +57,19 @@ Audience: the author, alone, until the design stabilises.
 This is the central design decision; everything else follows from it.
 
 Implementation status: the design of this section is #608's. The
-checker and the backends implement it as far as #608's step 10, as
-below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
-`ref`, `ref mut` and `weak` are still the earlier design's, until
-steps 11 and 12. Of step 11, a value result that the body returns as a
-part of a parameter takes the borrow with nothing written, and a
-written `-> borrow T`, or `from p`, that the body says is refused, with
-the fix that takes the words out; they stay written where the rule
-does not reach: a result read through a handle, a hook, a function
-with no body, what an arena made, and a cycle of calls
-(docs/borrowed-results.md); on a trivial result it is refused too. A slice is a result,
-`-> []T`, with `borrow` not written: its type says it; a resource or a
-type parameter's result that is a part of a borrowed parameter is lent,
-with nothing written. Where this section and the code disagree, this section
-is the target and the code is the debt. Lists and maps already keep
+checker and the backends implement it as far as #608's step 11, as
+below: values, `.copy()` and the modes read from bodies, and results
+read from bodies. `ref`, `ref mut` and `weak` are still the earlier
+design's, until step 12. A result that is a part of a parameter is
+read from the body with nothing written: a value result is read in
+place, not copied; a slice is returned as `-> []T`, with nothing else
+written; and a resource or a type parameter's result is lent.
+`-> borrow T`, and `from p`, are refused where the body says them, with
+the fix that takes the words out; they stay written only where a body
+cannot say them: a result read through a handle (step 12's), a hook, a
+function with no body, what an arena made (`borrow T` is its type), and
+a cycle of calls (docs/borrowed-results.md). Where this section and the
+code disagree, this section is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
