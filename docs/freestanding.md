@@ -1048,6 +1048,13 @@ runtime's margin under it: `pick`'s bound, which the build prints, is
   FPU's registers, and its assembler refuses it. riscv32's entry is for
   an integer core, rv32imac; one with F or D has floating-point
   registers it does not save.
+- **The scrub's reach, across an interrupt.** An interrupt that lands
+  in a function holding no secret, called by one that does and deeper
+  than the 1 KiB slack under that one's mark, saves the registers it
+  finds there, secret ones included, on that stack and out of the
+  scrub's reach. It is the scrub's known gap of reach (docs/secrets.md,
+  step 11; docs/threat-model.md), met by an interrupt instead of a
+  call.
 
 **Tests.** irqswitchdx and irqswitchfp are rewritten on the package,
 their own entries deleted: on the M33 and riscv32 under both backends,
