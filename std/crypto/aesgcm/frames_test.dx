@@ -20,27 +20,33 @@ import "strings"
     // underflow, by design.
     if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
     let c = boxed()
+    let at = below_here()
+    // Every row's stack read first, and the round keys and H's powers
+    // made into bytes only after: under LLVM, power_bytes_of's own copy
+    // of the wide powers lay about 0.5 KB under this frame, above where
+    // clear_below's array begins, and was found in the first row as if
+    // the seal had left it (#1520).
+    let mut lefts: List[string] = []
+    let mut pts: List[string] = []
+    for n in [64, 255, 511, 1400, 16384] {
+        for forged in [false, true] {
+            clear_below()
+            pts.push(call(c, n, forged))
+            lefts.push(below(at, 65536))
+        }
+    }
     let keys = key_bytes_of(c)
     let powers = power_bytes_of(c)
-    let at = below_here()
-    // The rows are taken twice, and the first pass is not printed. Under
-    // LLVM on the wide kernels the first call leaves 5 pieces of H's
-    // powers about 0.5 KB down, which later calls do not, for a reason
-    // not found yet (#1520). What the dynamic linker's resolver left
-    // there, 24 KB down, is gone since every test binary binds at
-    // start-up (#1510).
-    for pass in 0..2 {
-        for n in [64, 255, 511, 1400, 16384] {
-            for forged in [false, true] {
-                clear_below()
-                let pt = call(c, n, forged)
-                let left = below(at, 65536)
-                let (k, dk) = pieces(left, keys)
-                let (p, dp) = pieces(left, powers)
-                let (x, dx) = pieces(left, pt)
-                let deep = if dk > dp && dk > dx { dk } else if dp > dx { dp } else { dx }
-                if pass == 1 { println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} deepest {deep}") }
-            }
+    let mut row = 0
+    for n in [64, 255, 511, 1400, 16384] {
+        for forged in [false, true] {
+            let left = lefts[row]
+            let (k, dk) = pieces(left, keys)
+            let (p, dp) = pieces(left, powers)
+            let (x, dx) = pieces(left, pts[row])
+            let deep = if dk > dp && dk > dx { dk } else if dp > dx { dp } else { dx }
+            println(f"FRAMES n={n} {if forged { "open" } else { "seal" }}: keys {k} powers {p} plaintext {x} deepest {deep}")
+            row += 1
         }
     }
     clear_below()
