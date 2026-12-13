@@ -292,7 +292,8 @@ pub enum Error {
 pub fn (e: Error) message() -> string {
     return match e {
         NotFound(program)             => f"{program}: not found"
-        Io(program, err)              => f"{program}: {err.message()}"
+        // An error that names the program itself, start's, says it once.
+        Io(program, err)              => if err.op != "" && err.path == program => err.message() else => f"{program}: {err.message()}"
         Exit(program, status, stderr) => {
             let last = last_line(stderr)
             if last == "" { return f"{program} exited with status {status}" }

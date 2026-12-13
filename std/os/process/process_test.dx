@@ -169,3 +169,19 @@ fn close_soon(stop: chan ()) {
     assert(child.wait()? == 0, "the child ended cleanly")
     return Ok
 }
+
+// A program that does not start is named in its error, and nothing else
+// of the command is: never its arguments or its environment, where
+// passwords travel (#1480).
+@test fn a_failed_start_names_the_program_alone() {
+    let mut c = command("/nope/no-such-program", ["--password", "hunter2"])
+    c.env.push("SECRET=s3")
+    match c.start() {
+        Ok(_)  => panic("a missing program started")
+        Err(e) => {
+            assert(e.op == "start" && e.path == "/nope/no-such-program", e.message())
+            assert(e.message() == "start /nope/no-such-program: not found", e.message())
+            assert(!strings.contains(e.message(), "hunter2") && !strings.contains(e.message(), "s3"), e.message())
+        }
+    }
+}

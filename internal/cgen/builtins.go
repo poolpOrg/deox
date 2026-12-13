@@ -264,10 +264,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_rt_kill((int)p_pid, ((const int[]){ SIGINT, SIGTERM, SIGHUP, SIGUSR1, SIGUSR2 })[p_sig.tag]);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "process..rt_spawn":
 		// The streams are the codes of process.stream_code, which are
-		// the runtime's DX_STREAM_* and descriptors (deox_sys.h).
+		// the runtime's DX_STREAM_* and descriptors (deox_sys.h). A
+		// failure names the program alone: never its arguments or its
+		// environment, where passwords travel (#1480).
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int streams[3] = { (int)p_in_code, (int)p_out_code, (int)p_err_code }, fds[3], pid;\n\tint e = dx_rt_spawn(p_c.m_cmd, (dx_list_raw *)&p_c.m_args, p_c.m_dir, (dx_list_raw *)&p_c.m_env, streams, &pid, fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, fds[0], fds[1], fds[2] } } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "start", "p_c.m_cmd"), g.cType(rt), g.cType(rt.Args[0]))
 	case "process..rt_pipe":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fds[2]; int e = dx_rt_pipe(fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = ((dx_int)fds[0] << 32) | (dx_int)(uint32_t)fds[1] } };",
