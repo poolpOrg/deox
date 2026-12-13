@@ -4514,6 +4514,10 @@ func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
 	return ci.Sig.Params[i].Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(inst.sig.Params[i].Type))
 }
 
+// cLvalue matches a C name, with the fields selected under it: a
+// variable or a temporary of the statement, which can be written.
+var cLvalue = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
@@ -4533,6 +4537,18 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
 		g.w("if (__builtin_expect(!dx_iface_alone(%s->box), 0)) %s(%s);", rp, g.uniqueFn(iface), rp)
 		recv = "(*" + rp + ")"
+	} else if _, call := unparen(ci.Recv).(*ast.CallExpr); call && sig.Recv != nil && sig.Recv.Mode == ast.Mut && !g.info.Borrowed[ci.Recv] {
+		// A call's result changed by a mut method, a copy among them:
+		// a value of its own, whose box another may share all the
+		// same. It takes a box of its own where the statement holds
+		// it, which drops the box it ends with; the change goes with
+		// it (#1497, step 3).
+		recv = g.genExpr(ci.Recv, false)
+		if cLvalue.MatchString(recv) {
+			g.w("if (__builtin_expect(!dx_iface_alone(%s.box), 0)) %s(&%s);", recv, g.uniqueFn(iface), recv)
+		} else {
+			recv = g.pinNow(recv, ci.Recv)
+		}
 	} else {
 		recv = g.genExpr(ci.Recv, false)
 		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
