@@ -53,9 +53,14 @@ struct Ops {
     target: js.Value
     buf: string
     names: Map[string, int]
+    // Whether the list is held whole, not applied in parts: adopt's,
+    // which hydrate_wasi.js walks in one call.
+    held: bool
 }
 
-fn ops_for(mount: js.Value) -> Ops => Ops{ target: mount, buf: "", names: [string, int]{} }
+fn ops_for(mount: js.Value) -> Ops {
+    return Ops{ target: mount, buf: "", names: [string, int]{}, held: false }
+}
 
 @noblock
 fn (o: mut Ops) op(code: int) => o.buf.push_byte(code as u8)
@@ -130,7 +135,7 @@ fn (o: Ops) ring_at_frame(bell: js.Value) {
 }
 
 fn (o: mut Ops) full() {
-    if o.buf.len() >= FLUSH_AT { o.flush() }
+    if !o.held && o.buf.len() >= FLUSH_AT { o.flush() }
 }
 
 // n as a subtree, standing where its parent's children are SVG's (svg)
@@ -184,6 +189,27 @@ fn (o: mut Ops) show[M](tree: Node[M]) {
     o.node(tree, false)
     o.op(OP_MOUNT)
     o.flush()
+    o.rendered()
+}
+
+// The tree taken over from what mount holds, the server's HTML of it
+// (ui.hydrate): its first render, written whole and walked over the
+// nodes that are there (hydrate_wasi.js). Where they are not the
+// tree's, the tree is shown anew.
+fn (o: mut Ops) adopt[M](tree: Node[M]) {
+    o.held = true
+    o.node(tree, false)
+    o.held = false
+    let mut took = false
+    unsafe { took = adopt_ops(o.target, o.buf.as_bytes()) }
+    o.buf = ""
+    // The names numbered went to the walk, not to the applier, which
+    // is given them again.
+    o.names = [string, int]{}
+    if !took {
+        o.show(tree)
+        return
+    }
     o.rendered()
 }
 

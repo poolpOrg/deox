@@ -392,7 +392,9 @@ var stdRoots = map[string]map[Cap]string{
 		// listeners did through std/js. element_after_patch queues what
 		// ui.focus, blur and scroll_into_view ask of an element of the
 		// mount's document, done when the next patch is applied.
-		0: `apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
+		// adopt_ops walks the nodes under the mount, ui.hydrate's,
+		// splitting texts and adding an empty one where the view has it.
+		0: `adopt_ops apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
 			record_at record_path_at record_path_len record_seq record_take record_text ring_at_frame stop_listening`,
 	},
 	"units": {

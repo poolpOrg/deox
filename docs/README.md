@@ -77,7 +77,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Hardened builds](hardening.md) | [#146](https://github.com/poolpOrg/deox/issues/146) | built but for steps 4 and 5. | 3 of 5, 2 deferred |
 | [One HTTP client on a server and in a page](http-one-client.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | built: way A, steps 1 to 3 of "How it would be built" are done. | 3 of 3 |
 | [Crypto at hardware speed](hwcrypto.md) | [#72](https://github.com/poolpOrg/deox/issues/72) | built. | 16 of 16 |
-| [A page that takes over the server's HTML (hydration)](hydration.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | designed, with nothing built. | 0 of 4 |
+| [A page that takes over the server's HTML (hydration)](hydration.md) | [#1102](https://github.com/poolpOrg/deox/issues/1102) | being built: step 1 is done. | 1 of 4 |
 | [A JavaScript FFI for the browser](js.md) | [#67](https://github.com/poolpOrg/deox/issues/67) | built. | 6 of 6 |
 | [Declarative binary layout](layout.md) | [#14](https://github.com/poolpOrg/deox/issues/14) | built. | 6 of 6 |
 | [Literals for user types](literals.md) | [#10](https://github.com/poolpOrg/deox/issues/10) | built. | 6 of 6 |
