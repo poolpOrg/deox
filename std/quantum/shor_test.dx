@@ -1,0 +1,152 @@
+import "math"
+import "math/complex"
+import "math/random"
+
+@test fn modular_multiplication_truth_tables() {
+    for modulus in 2..17 {
+        let width = modulus_width(modulus)
+        let size = (1 as int) << width
+        let mut wires = [int][]
+        for q in 0..width { wires.push(q) }
+        for multiplier in 1..modulus {
+            if math.gcd(multiplier, modulus) != 1 { continue }
+            let mut c = circuit(width, 0)
+            c.multiply_mod(wires[..], multiplier, modulus)
+            for basis in 0..size {
+                let mut state = basis_zero(width, size * 16)
+                for q in 0..width { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+                c.run_unitary(&state)
+                let want = if basis < modulus { basis * multiplier % modulus } else { basis }
+                near_amplitude(state.amplitude(want), real(1.0))
+            }
+        }
+    }
+}
+
+@test fn modular_controls_adjoint_and_spectators() {
+    let mut c = circuit(5, 0)
+    c.multiply_mod([3, 0, 2], 3, 7)
+    let controlled = c.with_control(4) or panic("fresh control")
+    let inverse = controlled.adjoint() or panic("permutation is unitary")
+    for basis in 0..32 {
+        let mut state = basis_zero(5, 512)
+        for q in 0..5 { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+        controlled.run_unitary(&state)
+        let value = ((basis >> 3) & 1) | ((basis & 1) << 1) | (basis & 4)
+        let mapped = if basis & 16 != 0 && value < 7 { value * 3 % 7 } else { value }
+        let want = (basis & 18) | ((mapped & 1) << 3) | ((mapped >> 1) & 1) | (mapped & 4)
+        near_amplitude(state.amplitude(want), real(1.0))
+        inverse.run_unitary(&state)
+        near_amplitude(state.amplitude(basis), real(1.0))
+    }
+}
+
+fn order_reference(multiplier: int, modulus: int, precision: int) {
+    let measured = order_circuit(multiplier, modulus, precision)
+    let mut unitary = circuit(measured.n, measured.bits)
+    for op in measured.operations() {
+        match op {
+            Apply(_, _, _) => unitary.ops.push(op)
+            _              => { }
+        }
+    }
+    let q = (1 as int) << precision
+    let work_size = (1 as int) << modulus_width(modulus)
+    let mut state = basis_zero(unitary.n, q * work_size * 16)
+    unitary.run_unitary(&state)
+    // Independent modular-exponentiation table and direct Fourier sum.
+    let mut powers = [int][]
+    let mut value = 1
+    for _ in 0..q { powers.push(value); value = value * multiplier % modulus }
+    for work in 0..work_size {
+        for result in 0..q {
+            let mut expected = complex.of(0.0, 0.0)
+            for exponent in 0..q {
+                if powers[exponent] == work {
+                    expected = expected + complex.rect(1.0 / q as float, -2.0 * math.pi * (exponent * result) as float / q as float)
+                }
+            }
+            near_amplitude(state.amplitude(work * q + result), expected)
+        }
+    }
+}
+
+@test fn order_finding_matches_direct_fourier_sum() {
+    order_reference(2, 15, 4)  // Order four, exactly representable phases.
+    order_reference(2, 21, 6)  // Order six, with non-dyadic phases.
+}
+
+@test fn continued_fractions_and_factors() {
+    assert(recover_order(0, 8, 2, 15) == None, "zero sample is uninformative")
+    assert(recover_order(64, 8, 2, 15) == Some(4), "one quarter")
+    assert(recover_order(192, 8, 2, 15) == Some(4), "three quarters")
+    assert(recover_order(128, 8, 2, 15) == None, "one half misses a factor of the order; retry")
+    assert(recover_order(171, 10, 2, 21) == Some(6), "rounded one sixth")
+    assert(recover_order(853, 10, 2, 21) == Some(6), "rounded five sixths")
+    assert(factor_from_order(2, 15, 4) == Some(3), "15 from order four")
+    assert(factor_from_order(2, 21, 6) == Some(7), "21 from order six")
+    assert(factor_from_order(2, 15, 2) == None, "unverified order")
+    assert(factor_from_order(4, 21, 3) == None, "odd order")
+    assert(factor_from_order(14, 15, 2) == None, "minus one gives no factor")
+    assert(factor_from_order(2, 15, 8) == None, "half-power one gives no factor")
+}
+
+@test fn sampled_quantum_order_finding() {
+    let c = order_circuit(2, 15, 4)
+    let samples = c.shots(24, 37, 4096)
+    let mut recovered = 0
+    for sample in samples {
+        assert(sample == 0 || sample == 4 || sample == 8 || sample == 12, "period-four Fourier peaks")
+        let order = recover_order(sample, 4, 2, 15) or continue
+        let factor = factor_from_order(2, 15, order) or panic("helpful order")
+        assert(factor == 3, "sampled circuit produces a proper factor")
+        recovered += 1
+    }
+    assert(recovered > 0, "seed exercises successful continued-fraction recovery")
+}
+
+@test fn shor_preprocessing_and_exhaustion() {
+    for prime in [2, 3, 7, 17, 251] { assert(shor_factor(prime, 1, 0, 0) == None, "prime has no proper factor") }
+    assert(shor_factor(6, 0, 0, 0) == Some(2), "even preprocessing")
+    assert(shor_factor(27, 0, 0, 0) == Some(3), "perfect power preprocessing")
+    assert(shor_factor(49, 0, 0, 0) == Some(7), "square preprocessing")
+    assert(shor_factor(15, 0, 0, 0) == None, "no randomized attempts")
+}
+
+@test fn shor_uses_quantum_path() {
+    // Select deterministic seeds whose first base is coprime and has a
+    // useful even order, ruling out the lucky-GCD classical shortcut.
+    for n in [15, 21] {
+        let base = if n == 15 { 2 } else { 8 }
+        let mut success = false
+        for seed in 0..512 {
+            let mut rng = random.seed(seed as u64)
+            if rng.between(2, n) != base { continue }
+            let factor = shor_factor(n, 1, seed as u64, 524288) or continue
+            assert(factor > 1 && factor < n && n % factor == 0, "proper quantum-derived factor")
+            assert(shor_factor(n, 1, seed as u64, 524288) == Some(factor), "deterministic factoring")
+            success = true
+            break
+        }
+        assert(success, "fixed seed range reaches a successful quantum attempt")
+    }
+}
+
+@test fn continued_fraction_recovery_small_orders() {
+    for modulus in 3..33 {
+        let precision = 2 * modulus_width(modulus)
+        let size = (1 as int) << precision
+        for multiplier in 2..modulus {
+            if math.gcd(multiplier, modulus) != 1 { continue }
+            // Independent classical enumeration is test data only.
+            let mut residue = multiplier
+            let mut order = 1
+            while residue != 1 { residue = residue * multiplier % modulus; order += 1 }
+            for numerator in 1..order {
+                if math.gcd(numerator, order) != 1 { continue }
+                let sample = (numerator * size + order / 2) / order
+                assert(recover_order(sample, precision, multiplier, modulus) == Some(order), "recover a reduced order phase rounded to the nearest grid point")
+            }
+        }
+    }
+}

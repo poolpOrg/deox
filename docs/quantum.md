@@ -144,3 +144,52 @@ oracle is the caller's responsibility. The iteration count is explicit
 because it depends on how many answers the oracle marks. Tests check all
 four single-answer searches on two qubits and the analytic success
 probability 121/128 after two iterations on eight items.
+
+
+## Small-scale modular order finding and Shor
+
+`multiply_mod(wires, a, N)` synthesizes the reversible permutation
+x -> a*x modulo N for x<N, fixing all unused basis values. It requires
+coprime a and N, 1<=a<N, 2<=N<=256 and at most eight work wires. Cycles
+are decomposed into basis transpositions, then Gray paths of X and
+multi-controlled X gates. There is no opaque simulator permutation and
+no classical order substituted for quantum execution. The synthesis is
+exponential, O(2^m*m^2) gates, rather than a scalable reversible arithmetic
+network. Eight bits is an explicit construction bound, not a performance
+claim. Larger arithmetic needs a separate polynomial-size implementation.
+
+`order_circuit(a, N, precision)` prepares a work register in one, uses
+classically repeated-squared constants for the controlled modular powers,
+then performs inverse QFT and measures the low precision wires. It returns
+a normal inspectable circuit. Work wires are above the estimate register;
+the total must fit the simulator's 30-wire bound. Precision determines
+resolution and state cost, not a guaranteed successful sample. The
+construction follows the phase-estimation formulation of
+[Shor's algorithm](https://quantum.cloud.ibm.com/learning/en/courses/fundamentals-of-quantum-algorithms/phase-estimation-and-factoring/shor-algorithm).
+
+`recover_order` forms continued-fraction convergents of sample/2^precision
+and accepts only a denominator verified by modular exponentiation, reducing
+it to the minimal order. It returns None for zero and samples that reveal
+only an unhelpful divisor of the order; callers retry rather than search
+all possible orders. `factor_from_order` checks evenness and the modular
+identity, then computes GCDs of the half-power plus/minus one with N. It
+returns None for trivial outcomes. A returned proper factor need not be prime.
+
+`shor_factor(n, attempts, seed, max_bytes)` is a bounded reference for
+2..255, using twice the modulus bit width as precision. It checks primes,
+even numbers and perfect powers classically. Each randomized attempt picks
+a base; a lucky GCD can return immediately, otherwise an actual circuit is
+simulated and its measurement is processed. None means prime or exhausted
+attempts, not proof of primality. Zero attempts still allow deterministic
+preprocessing. Repeating the seed repeats bases and measurement samples.
+Before synthesizing a quantum attempt it checks the raw state budget;
+preprocessing and lucky-GCD results do not need that storage. Circuit
+storage is additional. This is not a practical factoring tool or a claim
+of polynomial-time classical simulation.
+
+Arithmetic truth tables are exhaustive for all coprime multipliers through
+modulus 16. Order finding for 15 and 21 is compared amplitude-by-amplitude
+to an independent modular-exponentiation table and direct Fourier sum.
+Continued-fraction tests cover reduced phases for moduli through 32.
+End-to-end factoring tests deliberately choose coprime bases, forcing the
+quantum path rather than accepting only classical preprocessing successes.

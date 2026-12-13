@@ -1,4 +1,5 @@
 import "math"
+import "math/random"
 import "math/complex"
 import "os"
 import "quantum"
@@ -48,4 +49,32 @@ fn main() {
     if mode == "phase-nonunitary" { power.measure(1, 0); c.phase_estimation([power], [0]) }
     if mode == "grover-count" { let result = quantum.grover(power, [0], -1); println(result.qubits()) }
     if mode == "grover-oracle" { power.reset(0); let result = quantum.grover(power, [0], 1); println(result.qubits()) }
+    if mode == "modulus" { c.multiply_mod([0, 1], 1, 257) }
+    if mode == "mod-coprime" { c.multiply_mod([0, 1], 2, 4) }
+    if mode == "mod-fit" { c.multiply_mod([0], 2, 3) }
+    if mode == "mod-width" {
+        let mut wide = quantum.circuit(9, 0)
+        wide.multiply_mod([
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+        ], 2, 3)
+    }
+    if mode == "order-precision" { let order = quantum.order_circuit(2, 15, 27); println(order.qubits()) }
+    if mode == "recover-precision" { println(quantum.recover_order(1, 31, 2, 15)) }
+    if mode == "recover-sample" { println(quantum.recover_order(16, 4, 2, 15)) }
+    if mode == "shor-range" { println(quantum.shor_factor(256, 1, 0, 0)) }
+    if mode == "shor-count" { println(quantum.shor_factor(15, -1, 0, 0)) }
+    if mode == "shor-budget" {
+        for seed in 0..512 {
+            let mut rng = random.seed(seed as u64)
+            if rng.between(2, 15) == 2 { println(quantum.shor_factor(15, 1, seed as u64, 65535)); break }
+        }
+    }
 }
