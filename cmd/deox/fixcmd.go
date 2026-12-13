@@ -5,11 +5,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/lsp"
+	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/token"
 )
 
@@ -25,8 +28,10 @@ const fixRounds = 8
 // the fixes and -d prints them as a diff, writing nothing; both exit 1
 // when there is anything to fix.
 func fixCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox fix [-n|-d] [-effects] PATH...\n       deox fix [-n|-d] [-effects] DIR/..."
+	const use = "usage: deox fix [-n|-d] [-target OS/ARCH|all] [-only TITLE] [-effects] PATH...\n       deox fix [-n|-d] [-target OS/ARCH|all] [-only TITLE] [-effects] DIR/..."
 	list, diff, effects := false, false, false
+	only := ""
+	targets := []target.Target{target.Host()}
 	for len(args) > 0 && len(args[0]) > 1 && strings.HasPrefix(args[0], "-") {
 		switch args[0] {
 		case "-n":
@@ -35,6 +40,27 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 			diff = true
 		case "-effects":
 			effects = true
+		case "-only", "-target":
+			if len(args) < 2 {
+				fmt.Fprintf(stderr, "deox fix: %s takes a value\n%s\n", args[0], use)
+				return 2
+			}
+			if args[0] == "-only" {
+				only = args[1]
+			} else if args[1] == "all" {
+				targets = target.All()
+			} else {
+				targets = nil
+				for _, s := range strings.Split(args[1], ",") {
+					t, err := target.Parse(s)
+					if err != nil {
+						fmt.Fprintf(stderr, "deox fix: -target %s: %v\n", s, err)
+						return 2
+					}
+					targets = append(targets, t)
+				}
+			}
+			args = args[1:]
 		default:
 			fmt.Fprintf(stderr, "deox fix: unknown flag %s\n%s\n", args[0], use)
 			return 2
@@ -57,7 +83,7 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 			for _, d := range dirs {
-				units = append(units, fixUnit{dir: d})
+				units = append(units, dirUnits(d)...)
 			}
 			continue
 		}
@@ -67,14 +93,14 @@ func fixCommand(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if st.IsDir() {
-			units = append(units, fixUnit{dir: a})
+			units = append(units, dirUnits(a)...)
 		} else {
 			units = append(units, fixUnit{dir: filepath.Dir(a), file: a})
 		}
 	}
 	status, changed := 0, false
 	for _, u := range units {
-		fix := u.fix
+		fix := func() (map[string]*fixedFile, []string, error) { return u.fixFor(targets, only, stderr) }
 		if effects {
 			fix = func() (map[string]*fixedFile, []string, error) { return fixEffects(u) }
 		}
@@ -119,6 +145,120 @@ type fixUnit struct {
 	dir, file string
 }
 
+// dirUnits is what fixing dir covers: its package, or, for a directory
+// of programs as examples/ is, each program file alone (#1511): as one
+// package their declarations collide, and the fixes the collisions call
+// for are wrong for every program.
+func dirUnits(dir string) []fixUnit {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return []fixUnit{{dir: dir}}
+	}
+	programs := checker.ProgramFiles(abs)
+	if programs == nil {
+		return []fixUnit{{dir: dir}}
+	}
+	var out []fixUnit
+	for _, p := range programs {
+		out = append(out, fixUnit{dir: dir, file: p})
+	}
+	return out
+}
+
+// fixFor runs the rounds for each target and keeps, for each file, the
+// text every target that builds it agrees on: a fix right for some of
+// them only is not made, and is said on stderr, with the -target that
+// makes it (#1511). One target is the common case, and its rounds are
+// all there is.
+func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) (map[string]*fixedFile, []string, error) {
+	if len(targets) == 1 {
+		return u.fix(targets[0], only)
+	}
+	type outcome struct {
+		files map[string]*fixedFile
+		notes []string
+	}
+	// The targets' rounds are independent: they run side by side, as
+	// deox check DIR/... checks packages.
+	outs := make([]outcome, len(targets))
+	errs := make([]error, len(targets))
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for w := 0; w < min(runtime.GOMAXPROCS(0), len(targets)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				files, notes, err := u.fix(targets[i], only)
+				outs[i], errs[i] = outcome{files, notes}, err
+			}
+		}()
+	}
+	for i := range targets {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	paths := map[string]bool{}
+	for i := range targets {
+		if errs[i] != nil {
+			return nil, nil, errs[i]
+		}
+		for p := range outs[i].files {
+			paths[p] = true
+		}
+	}
+	files := map[string]*fixedFile{}
+	var notes []string
+	seen := map[string]bool{}
+	for p := range paths {
+		old, err := os.ReadFile(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		var agreed *fixedFile
+		var builds, differ []string
+		same := true
+		for i, t := range targets {
+			if !checker.FileBuiltFor(t, p, old) {
+				continue
+			}
+			builds = append(builds, t.String())
+			f := outs[i].files[p]
+			if f == nil {
+				f = &fixedFile{old: old, new: old}
+			}
+			if agreed == nil {
+				agreed = f
+			} else if string(agreed.new) != string(f.new) {
+				same = false
+			}
+			if string(f.new) != string(old) {
+				differ = append(differ, t.String())
+			}
+		}
+		if agreed == nil || string(agreed.new) == string(old) {
+			continue
+		}
+		if !same {
+			fmt.Fprintf(stderr, "deox fix: %s: a fix is right for %s only, of the targets that build the file (%s); not made: deox fix -target %s makes it\n", relPath(p), strings.Join(differ, ", "), strings.Join(builds, ", "), differ[0])
+			continue
+		}
+		files[p] = agreed
+		prefix := relPath(p) + ":"
+		for _, o := range outs {
+			for _, n := range o.notes {
+				if strings.HasPrefix(n, prefix) && !seen[n] {
+					seen[n] = true
+					notes = append(notes, n)
+				}
+			}
+		}
+	}
+	sort.Strings(notes)
+	return files, notes, nil
+}
+
 type fixedFile struct {
 	old, new []byte
 	// rounds are the edits of each round, each in the order of the text
@@ -154,7 +294,7 @@ func before(off int, edits []token.Edit) int {
 
 // fix runs the rounds and returns the files whose text changed, and a
 // line for each fix made: FILE:LINE: what it did.
-func (u fixUnit) fix() (map[string]*fixedFile, []string, error) {
+func (u fixUnit) fix(tgt target.Target, only string) (map[string]*fixedFile, []string, error) {
 	dir, err := filepath.Abs(u.dir)
 	if err != nil {
 		return nil, nil, err
@@ -198,7 +338,7 @@ func (u fixUnit) fix() (map[string]*fixedFile, []string, error) {
 	}
 	var notes []fixNote
 	for round := 0; round < fixRounds; round++ {
-		cfg := checker.Config{StdRoot: std, Test: single == "", Overlay: overlay}
+		cfg := checker.Config{StdRoot: std, Test: single == "", Overlay: overlay, Target: tgt}
 		var errs []*checker.Error
 		var info *checker.Info
 		if single != "" {
@@ -247,7 +387,16 @@ func (u fixUnit) fix() (map[string]*fixedFile, []string, error) {
 			if err != nil {
 				return nil, nil, err
 			}
-			out, made, edits := lsp.Fix(path, src, es, candidates)
+			// An import serves the package: what its other files read
+			// keeps it, whatever target they are built for.
+			var others map[string]bool
+			if single == "" {
+				others = lsp.PackageQualifiers(path, func(p string) ([]byte, bool) {
+					b, err := read(p)
+					return b, err == nil
+				})
+			}
+			out, made, edits := lsp.Fix(path, src, es, candidates, others, only)
 			if len(made) == 0 {
 				continue
 			}

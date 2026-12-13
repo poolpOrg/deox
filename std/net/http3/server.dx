@@ -6,7 +6,6 @@
 import "io"
 import "net/http"
 import "net/quic"
-import "net/url"
 import "strings"
 import "task"
 
