@@ -1,0 +1,18 @@
+// Operations on matrices of complex numbers, using the same Matrix
+// representation and multiplication as the rest of this package.
+
+import "math/complex"
+
+/// The conjugate transpose: result[j, i] = conjugate(m[i, j]).
+/// A rows x cols matrix becomes cols x rows, including empty shapes.
+/// Unlike transpose, this negates each imaginary part. For a unitary
+/// matrix it is the inverse, without elimination or division.
+/// Arithmetic follows T: negating a minimum signed integer or a
+/// nonzero unsigned imaginary part traps, as Complex.conj does.
+pub fn adjoint[T: numeric](m: Matrix[complex.Complex[T]]) -> Matrix[complex.Complex[T]] {
+    let mut v = List[complex.Complex[T]].with_capacity(m.es.len())
+    for j in 0..m.nc {
+        for i in 0..m.nr { v.push(m.es[i * m.nc + j].conj()) }
+    }
+    return shaped(m.nc, m.nr, v)
+}
