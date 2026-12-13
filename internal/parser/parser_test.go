@@ -967,8 +967,8 @@ func TestSharedWord(t *testing.T) {
 		t.Errorf("tile: group [8]u32: Shared %v, mode %v", p.Shared, p.Mode)
 	}
 	for src, want := range map[string]string{
-		"fn f() {\n    let s = x25519.shared(a, b)\n}\n":               "x25519.agree(a, b)",
-		"fn f(k: Key) {\n    discard k.shared(p)?\n}\n":                 "k.agree(p)?",
+		"fn f() {\n    let s = x25519.shared(a, b)\n}\n": "x25519.agree(a, b)",
+		"fn f(k: Key) {\n    discard k.shared(p)?\n}\n":  "k.agree(p)?",
 	} {
 		_, perr := ParseFile("t.dx", []byte(src))
 		errs, _ := perr.(ErrorList)
