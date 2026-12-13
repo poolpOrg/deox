@@ -39,11 +39,12 @@ T</code> and <code>shared x</code> are read as <code>ref mut T</code> and <code>
 group memory is written <code>group [N]T</code>, and std's names <code>shared</code> are
 renamed. Part 2 is built: a shared T, and a struct made of values and
 shared T handles, is copied where it is taken as a value is, and its
-last use is a move. The user answered questions 1 to 5 on 2026-12-13
-(see "Decisions"); question 6 was step 11's, settled there. The page
-says what the step is, what main had, what a <code>shared T</code> is and is not,
-the migration with its numbers, the errors, the parts in order and the
-prose that moves with them.</p>
+last use is a move. Part 3 is built: what a match or a for binds
+through a handle is a copy when it is a value. The user answered
+questions 1 to 5 on 2026-12-13 (see "Decisions"); question 6 was step
+11's, settled there. The page says what the step is, what main had,
+what a <code>shared T</code> is and is not, the migration with its numbers, the
+errors, the parts in order and the prose that moves with them.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
 <p>This is step 12 of #608, "<code>shared T</code>. Replaces <code>ref</code>, <code>ref mut</code> and
 <code>weak</code>." The tracker decided it in two sentences: "<code>ref T</code>,
@@ -295,10 +296,22 @@ bare handle's copy out. internal/cgen/testdata/sharedcopy.dx, both
 backends and ASan/UBSan; testdata/err/sharedcopy.dx (a ref T still
 moves until part 6).</p>
 </li>
-<li><strong>What is bound through a handle</strong>, as question 2 decides. Tests:
+<li>
+<p><strong>What is bound through a handle</strong>, as question 2 decides. Tests:
 an ok program whose <code>match</code> and <code>for</code> through a handle change the
 object in their bodies, an err or a panic program for what stays
-refused, and the runtime's exclusivity tests kept.</li>
+refused, and the runtime's exclusivity tests kept.</p>
+<p><em>Done.</em> A <code>match</code>, an <code>if let</code> or a <code>while let</code> whose subject is a
+value read through a shared T, and a <code>for</code> over a List, a Map, a Set
+or an array read through one, work on a copy: the bindings own
+their parts of it and the loop walks it as it was, so the body may
+change the object through any handle (<code>copyThroughHandle</code>,
+<code>ForCopies</code>). A match on the handle itself copies the object
+(<code>Info.DerefCopies</code>). A resource stays a counted borrow, and a
+change through another handle while one is bound traps.
+internal/cgen/testdata/sharedbind.dx and sharedbindxl.dx, both
+backends and ASan/UBSan.</p>
+</li>
 <li>
 <p><strong>The collector for back-pointers.</strong> Nothing to build if today's
 collector takes them, which is to verify: a parent and child that
