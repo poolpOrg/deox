@@ -700,8 +700,8 @@ fn short_arm(st: Stmt) -> bool {
 
 fn (p: mut Printer) param_bare(prm: Param) -> string {
     let mut mode = ""
-    if prm.shared {
-        mode = "shared "
+    if prm.shared_ {
+        mode = "group "
     } else if prm.mode != Mode.Borrow {
         mode = prm.mode.name() + " "
     }
@@ -766,7 +766,7 @@ fn (p: mut Printer) typ_bare(t: Type) -> string {
         ArrayType(x)    => "[" + p.opt_expr(x.len) + "]" + p.opt_type(x.elem)
         SliceType(x)    => "[]" + p.opt_type(x.elem)
         TupleType(x)    => "(" + p.type_list(x.elems) + ")"
-        RefType(x)      => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
+        RefType(x)      => (if x.shared_ { "shared " } else if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
         WeakType(x)     => (if x.mut_ { "weak mut " } else { "weak " }) + p.opt_type(x.elem)
         ChanType(x)     => "chan " + p.opt_type(x.elem)
         PtrType(x)      => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
@@ -1358,7 +1358,7 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
             if x.label.len() > 0 { s = s + " " + x.label }
             s
         }
-        RefExpr(x)       => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
+        RefExpr(x)       => (if x.shared_ { "shared " } else if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
         WeakExpr(x)      => "weak " + p.opt_expr(x.x)
         ChanExpr(x)      => "chan " + p.opt_type(x.elem) + "(" + p.opt_expr(x.cap) + ")"
         TypeExpr(x)      => p.opt_type(x.t)

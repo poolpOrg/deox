@@ -125,9 +125,9 @@ fail it.
 | `crypto/poly1305` | `verify` | `verify_takes_the_same_time` |
 | `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` |
 | `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x25519` | `shared` | `shared_takes_the_same_time_whatever_the_secret`, `shared_takes_the_same_time_whatever_the_peer` |
+| `crypto/x25519` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` |
 | `crypto/x448` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x448` | `shared` | `shared_takes_the_same_time_whatever_the_secret` |
+| `crypto/x448` | `agree` | `agree_takes_the_same_time_whatever_the_secret` |
 
 The tests of a comparison take their input through `ct.forged`
 (std/internal/ct): zero bytes give a forgery that is right except in
@@ -145,7 +145,7 @@ What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
 the length is public. `ed25519.verify` follows RFC 8032 without the
 cofactor, with canonical S and encodings and no point of small order.
-`x25519.shared` refuses an all-zero result. `password.verify_within`
+`x25519.agree` refuses an all-zero result. `password.verify_within`
 refuses a stored hash that asks for more work than its limits, before
 doing any.
 
@@ -269,9 +269,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   #1260) and QUIC's secrets (#1281) are wiped as before.
 
   Still not wiped: the copies of round keys and H's powers that the
-  kernels other than the tail and the 512-bit stitched ones take by
-  value (`ctr512`, `ctr256`, the GHASH kernels, `seal256`, `open256`,
-  `gcm128`), until they take `ref Keys` and `ref Powers` as those do;
+  kernels other than the tail and the stitched ones take by value
+  (`ctr512`, `ctr256`, the GHASH kernels, `gcm128`), until they take
+  `ref Keys` and `ref Powers` as those do; the round keys and the eight
+  powers that `seal256` and `open256`, which take both by reference,
+  copy into locals of their own, which the scrub clears when they
+  return, as they mark the stack (#1520), and nothing wipes before;
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
 - **AES-GCM's open after a forged tag can leave plaintext on the
@@ -295,9 +298,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
   from the tail kernel, which makes no mark; the `seal` leaves 31
   pieces of its plaintext, every whole block of it, and the forged
-  `open` 4, in spills. `seal512`, `open512`
-  and the 256-bit kernels, whose frames lie deeper under their callers
-  than the scrub's 1 KiB slack, hold a byte of secret storage, so they
+  `open` 4, in spills. `seal512`, `open512` and the 256-bit kernels,
+  whose frames lie deeper under their callers than the scrub's 1 KiB
+  slack, hold a byte of secret storage, so they
   mark the stack and the scrub reaches them; marking the tail kernel too
   would close that build's gap, at a cost per call from 256 bytes on not
   yet measured, and is not done. `TestAesGcmFrames` (internal/testrun)

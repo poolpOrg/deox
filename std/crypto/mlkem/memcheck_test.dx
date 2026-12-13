@@ -11,12 +11,12 @@ import "internal/ct"
         let ek = dk.encapsulation_key()
         let ekb = ek.bytes()
         ct.unpoison(ekb)
-        let (shared, c) = ek.encapsulate()
-        ct.unpoison(shared)
+        let (shared_secret, c) = ek.encapsulate()
+        ct.unpoison(shared_secret)
         ct.unpoison(c)
         let back = dk.decapsulate(c) or panic("a ciphertext of the right length")
         ct.unpoison(back)
-        assert(back == shared, "both ends agree")
+        assert(back == shared_secret, "both ends agree")
         ct.unpoison(seed)
     }
 }

@@ -565,6 +565,10 @@ type IterInfo struct {
 	NextSig  *types.Signature
 	NextFn   *types.Func
 	Borrowed bool
+	// Enumerated is set for a walk of a List, a slice or an array
+	// through enumerate (ast.ForStmt.Enumerate): the pattern is a pair,
+	// its first the index, an int, and its second the element.
+	Enumerated bool
 	// Derefs is, for IterNext, the handles next() is reached through:
 	// a ref mut T iterated calls T's next on the object behind it.
 	Derefs int

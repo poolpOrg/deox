@@ -47,7 +47,7 @@
   '("fn" "let" "const" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
     "select" "chan" "onexit" "onerror" "unsafe" "asm" "extern"
-    "own" "ref" "mut" "weak" "discard" "or" "as" "in" "with" "where")
+    "own" "ref" "mut" "weak" "shared" "discard" "or" "as" "in" "with" "where")
   "The reserved words, less the three constants.
 The words that open a declaration (type, struct, enum, interface,
 import) are names anywhere else and are matched where they stand.")

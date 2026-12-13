@@ -129,9 +129,9 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
   The two lists are the language after #608. Until its steps 11 and 12
-  land, the compiler differs in five words: it reserves `ref` and
-  `weak`, which `shared` replaces, and does not reserve `shared` yet;
-  and `from` and `borrow` are contextual, in a borrowed result,
+  land, the compiler differs in four words: it also reserves `ref` and
+  `weak`, which `shared` replaces (`shared T` is read as `ref mut T`
+  until then); and `from` and `borrow` are contextual, in a borrowed result,
   `-> borrow T from p`, which step 11 refuses wherever the function's
   body says it: what stays is a cycle of calls, a hook, a function
   with no body and what an arena made (`borrow T` is its type).
@@ -762,7 +762,7 @@ if cond { } else if other { } else { }
 for x in xs { }                        // borrows xs for the loop
 for i in 0..n { }                      // i: int
 for (k, v) in m { }                   // a map's pairs, a set's members, borrowed; the order is not fixed (SPEC §8.2)
-for (i, x) in enumerate(xs.into_iter()) { }
+for (i, x) in enumerate(xs) { }       // each element with its index, xs borrowed as above
 while cond { }
 loop { break }
 @bound(64) while err > eps { }         // at most 64 rounds, which @realtime asks of a while (§16, SPEC §6.1)

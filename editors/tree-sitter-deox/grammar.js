@@ -324,15 +324,15 @@ module.exports = grammar({
     parameter: $ => seq(
       field('name', $.identifier),
       ':',
-      optional(choice($.mode, $.shared_mode)),
+      optional(choice($.mode, $.group_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
     ),
 
-    // tile: shared [N]T, a kernel's workgroup memory; shared is a word
+    // tile: group [N]T, a kernel's workgroup memory; group is a word
     // only there.
-    shared_mode: _ => 'shared',
+    group_mode: _ => 'group',
 
     variadic_modifier: _ => '..',
 
@@ -514,7 +514,7 @@ module.exports = grammar({
 
     tuple_type: $ => prec(1, seq('(', commaSep($._type), ')')),
 
-    ref_type: $ => seq('ref', optional('mut'), field('element', $._type)),
+    ref_type: $ => seq(choice(seq('ref', optional('mut')), 'shared'), field('element', $._type)),
 
     weak_type: $ => seq('weak', optional('mut'), field('element', $._type)),
 
@@ -924,7 +924,7 @@ module.exports = grammar({
       field('operand', $._expression),
     )),
 
-    ref_expression: $ => prec(PREC.unary, seq('ref', optional('mut'), $._expression)),
+    ref_expression: $ => prec(PREC.unary, seq(choice(seq('ref', optional('mut')), 'shared'), $._expression)),
 
     weak_expression: $ => prec(PREC.unary, seq('weak', $._expression)),
 

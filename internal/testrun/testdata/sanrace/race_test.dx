@@ -16,7 +16,7 @@ import "task"
 import "time"
 import "volatile"
 
-let mut shared: [1]u64 = [1]u64{}
+let mut cell: [1]u64 = [1]u64{}
 let mut arrived: [2]u64 = [2]u64{}
 
 fn meet(mine: int, theirs: int) -> bool {
@@ -47,7 +47,7 @@ fn bump(at: int, mine: int, theirs: int) {
     let mut a = 0
     let mut b = 0
     unsafe {
-        at = ffi.address(&shared[0])
+        at = ffi.address(&cell[0])
         a = ffi.address(&arrived[0])
         b = ffi.address(&arrived[1])
     }

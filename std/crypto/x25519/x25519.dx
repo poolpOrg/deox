@@ -5,8 +5,8 @@
 //
 //   let (secret, public) = x25519.generate()
 //   let theirs = ...                                  // the peer's public key, 32 bytes
-//   let shared = x25519.shared(secret, theirs)?
-//   let key = hkdf.derive(sha256.hash, shared, salt, "my protocol v1", 32)?
+//   let agreed = x25519.agree(secret, theirs)?
+//   let key = hkdf.derive(sha256.hash, agreed, salt, "my protocol v1", 32)?
 //
 // This is the key agreement to use unless a protocol names another;
 // `ecdh` has the NIST curves for the protocols that do. A secret and a
@@ -20,14 +20,14 @@
 // authenticates the peer either: a public key that arrives unsigned
 // may be an attacker's. `ed25519` signs.
 //
-// `shared` refuses a result of all zeros, which is what a peer gets by
+// `agree` refuses a result of all zeros, which is what a peer gets by
 // sending one of the few points of low order instead of a public key:
 // the "shared" secret would then be the same whatever the secret, and
 // RFC 7748 §6.1 tells a protocol to check. A public key of 2^255 - 19
 // or more, and one with the top bit set, are taken as the RFC says:
 // reduced, and with the bit ignored.
 //
-// What is promised about time: `public_key` and `shared` take the same
+// What is promised about time: `public_key` and `agree` take the same
 // time whatever the secret and the peer's key hold; the arithmetic is
 // that of `curve25519`, which says how, over secrets the checker
 // holds to it (`Secret[u8]`). There are two `declassify` calls: where
@@ -97,7 +97,7 @@ pub fn public_key(secret: string) -> string! => Ok(text(curve25519.x25519_base(a
 /// same that the peer computes from its secret and our public key.
 /// `LowOrder` when it would be all zeros. Constant time, the check
 /// included.
-pub fn shared(secret: string, peer_public: string) -> string! {
+pub fn agree(secret: string, peer_public: string) -> string! {
     let k = array(secret)?
     let u = array(peer_public)?
     let out = curve25519.x25519(k, u)

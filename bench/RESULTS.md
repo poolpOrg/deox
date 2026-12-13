@@ -13,6 +13,25 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-13, a page without its name section: −3.3 KB
+
+A page `deox web` builds no longer carries its name section, the
+functions' names for an engine's traces: `-names` or `-g` keeps it
+(docs/web-page-size.md, "The names"). The section is cut from the
+finished module, so the code is the code that had the names. CI's
+figures, TestWebPageBudget, gzipped:
+
+| page | #1538 | this |
+|---|---:|---:|
+| uibench page | 111,737 | 108,391 (−3,346) |
+| examples/todo's module | 134,738 | 130,873 (−3,865) |
+| uibench page, -jspi | 73,925 | 70,543 (−3,382) |
+| examples/todo's module, -jspi | 79,910 | 75,955 (−3,955) |
+
+The budgets come down with it, CI's figures times 1.01 rounded up to
+the hundred: 109,500, 132,200, 71,300 and 76,800. The uinested
+module's code and the child types' are unchanged: names are not code.
+
 ## 2026-12-13, a page without the C library's stdio or qsort: −5 KB
 
 Two `fprintf(stderr, ...)` of a constant in deox_wasi.c's `main` and

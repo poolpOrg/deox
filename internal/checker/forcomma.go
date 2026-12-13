@@ -12,13 +12,12 @@ import (
 // forComma refuses for i, x in xs, Go's spelling of a loop over the
 // index and the element, which the parser read as the pattern (i, x)
 // (#1540). deox writes the pair as one tuple: a Map's own pairs, for
-// (k, v) in m; enumerate's for a list, for (i, x) in
-// enumerate(xs.into_iter()), and for an iterator, enumerate(it). The
-// fix writes the one the iterated type takes. A range and a Set give one
-// value a step and have no index; a slice, an array and a string are
-// walked by their index; the message says which. When the first name is
-// _, the index is not wanted, and the fix writes the one name, for x in
-// xs, where the value is walked as it is.
+// (k, v) in m; enumerate's for a list, a slice, an array or an
+// iterator, for (i, x) in enumerate(xs). The fix writes the one the
+// iterated type takes. A range and a Set give one value a step and have
+// no index, and a string is walked by its index; the message says so.
+// When the first name is _, the index is not wanted, and the fix writes
+// the one name, for x in xs, where the value is walked as it is.
 func (c *Checker) forComma(s *ast.ForStmt, iter *operand) {
 	tp, _ := s.Pattern.(*ast.TuplePat)
 	kind := "other"
@@ -77,22 +76,14 @@ func (c *Checker) forComma(s *ast.ForStmt, iter *operand) {
 				{File: c.file, Off: to, End: to, New: ")"},
 			}
 			open, closing := "enumerate(", ")"
-			switch kind {
-			case "list":
-				open, closing = "enumerate(", ".into_iter())"
-				switch s.Iter.(type) {
-				case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr, *ast.IndexExpr, *ast.ParenExpr:
-				default:
-					open, closing = "enumerate((", ").into_iter())"
-				}
-			case "map":
+			if kind == "map" {
 				open, closing = "", ""
 			}
 			if blank {
 				// The second name alone, the value walked as it is.
 				second := string(src[tp.Elems[1].Pos().Offset:to])
 				fix = &token.Fix{Title: "Write for " + second + " in " + of, Edits: []token.Edit{{File: c.file, Off: from, End: to, New: second}}}
-			} else if kind == "map" || kind == "list" || kind == "iterator" {
+			} else if kind == "map" || kind == "list" || kind == "indexed" || kind == "iterator" {
 				if open != "" {
 					edits = append(edits, token.Edit{File: c.file, Off: iterFrom, End: iterFrom, New: open}, token.Edit{File: c.file, Off: iterTo, End: iterTo, New: closing})
 				}
@@ -100,31 +91,28 @@ func (c *Checker) forComma(s *ast.ForStmt, iter *operand) {
 			}
 		}
 	}
+	// The second name, the element's: what one name before in is.
+	second := names
+	if i := strings.LastIndex(names, ","); i >= 0 {
+		second = strings.TrimSpace(names[i+1:])
+	}
 	if blank {
-		second := names
-		if i := strings.LastIndex(names, ","); i >= 0 {
-			second = strings.TrimSpace(names[i+1:])
-		}
 		c.fixf(s.Comma, fix, "deox writes one name before in when the index is not wanted: for %s in %s", second, of)
 		return
 	}
 	switch kind {
 	case "map":
 		c.fixf(s.Comma, fix, "deox writes a Map's key and value as one tuple: for (%s) in %s", names, of)
-	case "list":
-		c.fixf(s.Comma, fix, "deox writes the index and the element as one tuple, from enumerate over the list's iterator: for (%s) in enumerate(%s.into_iter())", names, of)
-	case "iterator":
+	case "list", "indexed", "iterator":
 		c.fixf(s.Comma, fix, "deox writes the index and the element as one tuple, from enumerate: for (%s) in enumerate(%s)", names, of)
 	case "range":
-		c.errorf(s.Comma, "deox writes one name before in: a range gives one value a step and has no index, for x in %s", of)
+		c.errorf(s.Comma, "deox writes one name before in: a range gives one value a step and has no index, for %s in %s", second, of)
 	case "set":
-		c.errorf(s.Comma, "deox writes one name before in: a Set gives one element a step, in no order, and has no index, for x in %s", of)
-	case "indexed":
-		c.errorf(s.Comma, "deox writes one name before in: for x in %s, or, for the index too, for i in 0..%s.len() and %s[i]", of, paren(s.Iter, of), paren(s.Iter, of))
+		c.errorf(s.Comma, "deox writes one name before in: a Set gives one element a step, in no order, and has no index, for %s in %s", second, of)
 	case "string":
 		c.errorf(s.Comma, "deox walks a string by its index: for i in 0..%s.len() and %s[i]", paren(s.Iter, of), paren(s.Iter, of))
 	default:
-		c.errorf(s.Comma, "deox writes one name, or a tuple, before in: for (k, v) in a Map, for (i, x) in enumerate(xs.into_iter()) over a list")
+		c.errorf(s.Comma, "deox writes one name, or a tuple, before in: for (k, v) in a Map, for (i, x) in enumerate(xs) over a list")
 	}
 }
 

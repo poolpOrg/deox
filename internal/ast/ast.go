@@ -107,9 +107,10 @@ type Param struct {
 	// is T as written, the callee sees a []T, and a call packs what it
 	// passes there.
 	Variadic bool
-	// Shared marks `tile: shared [N]T`, a kernel's workgroup memory
+	// Shared marks `tile: group [N]T`, a kernel's workgroup memory
 	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
-	// for it.
+	// for it. It was written `shared [N]T` before #608 step 12 made
+	// shared the handle's keyword.
 	Shared bool
 	// Default is the expression of `p: T = expr`, evaluated for each
 	// call that leaves the argument out.
@@ -411,6 +412,9 @@ type RefType struct {
 	At   token.Pos
 	Mut  bool
 	Elem Type
+	// Shared is `shared T`, spelt so: the handle of #608 step 12, read
+	// as `ref mut T` while the tree moves to it (docs/shared.md).
+	Shared bool
 }
 
 // WeakType is `weak T` or `weak mut T`.
@@ -593,6 +597,11 @@ type ForStmt struct {
 	// Comma is set for for i, x in xs, Go's spelling, read as the tuple
 	// pattern (i, x) for the checker to say what deox writes (#1540).
 	Comma token.Pos
+	// Enumerate is set by the checker for for (i, x) in enumerate(xs)
+	// over a List, a slice or an array: the call as written, with Iter
+	// then xs itself, walked as for x in xs walks it, borrowed, the
+	// index beside each element (#1540).
+	Enumerate *CallExpr
 }
 
 // WhileStmt is `while cond { }` or `while let pat = cond { }`.
@@ -1034,6 +1043,8 @@ type RefExpr struct {
 	At  token.Pos
 	Mut bool
 	X   Expr
+	// Shared is `shared x`, read as `ref mut x` (RefType.Shared).
+	Shared bool
 }
 
 // WeakExpr is `weak x`: a non-owning handle on the box x refers to.

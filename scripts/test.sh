@@ -78,7 +78,8 @@ driver_ios='^TestIOSExamples$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
-# runs there (job_cross_targets) and not in the driver's shards.
+# runs there (job_cross_targets, its fix leg) and not in the driver's
+# shards.
 driver_fix='^TestFixCleanTree$'
 # SDL3 and llama.cpp have no Android build on the runner, so the
 # examples that import their headers are not built for android.
@@ -578,13 +579,18 @@ job_ios_app_build() {
 
 # The standard library type-checked for every target, against the
 # failures scripts/cross-targets.txt expects (scripts/ci-cross-targets.sh).
+# CROSS_TARGETS_PART=fix runs instead `deox fix -n -target all`, which
+# finds nothing to change in std and the examples (cmd/deox's
+# TestFixCleanTree, out of the driver job); unset, both run.
 job_cross_targets() {
-	local driver
-	driver=$(build_driver)
-	scripts/ci-cross-targets.sh "$driver"
-	# And `deox fix -n -target all` finds nothing to change in std and
-	# the examples (cmd/deox's TestFixCleanTree, out of the driver job).
-	run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
+	local driver part=${CROSS_TARGETS_PART:-}
+	if [ "$part" != fix ]; then
+		driver=$(build_driver)
+		scripts/ci-cross-targets.sh "$driver"
+	fi
+	if [ "$part" != check ]; then
+		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
+	fi
 }
 
 # The standard library's own tests built for wasi/wasm32 by the LLVM

@@ -197,6 +197,7 @@
   "ref"
   "mut"
   "weak"
+  "shared"
   "with"
   "where"
   "from"
@@ -233,7 +234,7 @@
 
 (visibility_modifier) @keyword.modifier
 (mode) @keyword.modifier
-(shared_mode) @keyword.modifier
+(group_mode) @keyword.modifier
 (subject_mode) @keyword.modifier
 (borrow_type "borrow" @keyword.modifier)
 

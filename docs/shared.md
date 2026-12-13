@@ -1,10 +1,13 @@
 # Shared objects: a design sketch
 
-Status: a plan. Nothing of it is built. It says what the step is, what
-main has today, what a `shared T` is and is not, the migration with its
-numbers, the errors, the parts in order and the prose that moves with
-them. Six questions the tracker leaves open are at the end, as one
-list for the user; parts 3, 5 and 6 wait for their answers.
+Status: being built. Part 1 is built: `shared` is a keyword, `shared
+T` and `shared x` are read as `ref mut T` and `ref mut x`, a kernel's
+group memory is written `group [N]T`, and std's names `shared` are
+renamed. The user answered questions 1 to 5 on 2026-12-13 (see
+"Decisions"); question 6 was step 11's, settled there. The page says
+what the step is, what main had, what a `shared T` is and is not, the
+migration with its numbers, the errors, the parts in order and the
+prose that moves with them.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -351,9 +354,28 @@ And what else names today's handles: 98 lines in 32 files of prose.
   tasks with an atomic count. Then two tasks change one object, and
   every access needs a lock or a proof.
 
+## Decisions
+
+The user's answers, 2026-12-13, to the questions below:
+
+1. **Across tasks**: a library type, `sync.Frozen[T]`: an immutable,
+   atomically counted box, read without a lock (question 1's (b),
+   under that name). Part 6 builds it and moves std/task's,
+   std/database/sqlite's and std/crypto/tls's `ref T` to it.
+2. **Bindings through a handle copy**, as a `let` does (a): part 3.
+3. **`shared` is a keyword** (a). std's names `shared` are renamed in
+   part 1; the method and function `shared` of std/crypto/ecdh,
+   std/crypto/x25519 and std/crypto/x448 is renamed `agree`, which
+   `deox fix` writes for a call.
+4. **Nothing is said for `weak`** besides the collector (a).
+5. **std/crypto's key schedules are plain values** (a), wiped where
+   they move as #1509 wipes a moved secret. Their PR is its own, with
+   the timings and the sanitizer runs.
+
 ## Open questions
 
-For the user, as one list. Each has a recommendation.
+For the user, as one list. Each has a recommendation. Answered: see
+"Decisions" above.
 
 1. **What replaces a `ref T` that crosses tasks and is not a value?**
    Seven uses in std: `task.Group`'s state, sqlite's `Db` behind a

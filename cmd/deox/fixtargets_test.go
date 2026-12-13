@@ -219,3 +219,49 @@ func TestFixCleanTree(t *testing.T) {
 		t.Errorf("deox fix -n -target all ./std/... ./examples/...: exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestFixSharedWord checks the break of #608 step 12, part 1: shared is
+// a keyword, so a program written before it with x25519.shared,
+// x448.shared, ecdh's key.shared or a kernel's tile: shared [N]T no
+// longer parses, and deox fix writes agree and group, after which the
+// program checks.
+func TestFixSharedWord(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "crypto/ecdh"
+import "crypto/x25519"
+import "crypto/x448"
+import "gpu"
+
+@kernel(workgroup: 8) fn rotate(i: int, xs: []u32, out: mut []u32, tile: shared [8]u32) {
+    let l = gpu.local_index()
+    tile[l] = xs[i]
+    gpu.barrier()
+    out[i] = tile[(l + 1) % 8]
+}
+
+fn main() {
+    let a = x25519.shared("a secret of thirty-two bytes....", x25519.public_key("another of thirty-two bytes.....") or "") or ""
+    let b = x448.shared(a, a) or ""
+    let k = ecdh.generate(ecdh.Curve.P256) or return
+    let c = k.shared(k.public_key() or "") or ""
+    println(f"{a.len()} {b.len()} {c.len()}")
+}
+`
+	writeFiles(t, dir, map[string]string{"main.dx": src})
+	if _, _, code := cli(t, cache, dir, "", "check", "main.dx"); code == 0 {
+		t.Fatalf("deox check accepts shared as a name")
+	}
+	out, errs, code := cli(t, cache, dir, "", "fix", "main.dx")
+	if code != 0 {
+		t.Fatalf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "main.dx"))
+	for _, want := range []string{"tile: group [8]u32", "x25519.agree(", "x448.agree(", "k.agree("} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("deox fix wrote no %q:\n%s", want, got)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 0 {
+		t.Errorf("deox check after deox fix: exit %d\n%s%s", code, out, errs)
+	}
+}

@@ -202,10 +202,10 @@ fn early_secret(suite: Suite, psk: string) -> string {
 
 // The handshake secrets from the PSK, "" for none, the shared secret of
 // the key exchange and the transcript through the ServerHello.
-fn handshake_secrets(suite: Suite, psk: string, shared: string, hello: string) -> Schedule {
+fn handshake_secrets(suite: Suite, psk: string, shared_secret: string, hello: string) -> Schedule {
     let n = suite.secret_len()
     let early = early_secret(suite, psk)
-    let hs = extract(suite, derive_secret(suite, early, "derived", ""), shared)
+    let hs = extract(suite, derive_secret(suite, early, "derived", ""), shared_secret)
     let c = derive_secret(suite, hs, "c hs traffic", hello)
     let s = derive_secret(suite, hs, "s hs traffic", hello)
     let master = extract(suite, derive_secret(suite, hs, "derived", ""), zeros_of(n))
@@ -1272,16 +1272,16 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     }
     let mut group: u16 = 0
     let mut public = ""
-    let mut shared = ""
+    let mut shared_secret = ""
     match x25519_share {
         Some(k) => {
             let (generated, mine) = x25519.generate()
             // Its last use, so a move: secret is its one holder.
             let mut secret = generated
-            let got = x25519.shared(secret, k)
+            let got = x25519.agree(secret, k)
             // The server's ephemeral secret is done with either way.
             assert(subtle.wipe_string(&secret), "quic: the server's x25519 secret has one holder, and is wiped where it lies")
-            shared = match own got {
+            shared_secret = match own got {
                 Ok(s)  => s
                 Err(e) => return Err(alert(illegal_parameter, f"the client's x25519 share: {e.message()}"))
             }
@@ -1294,7 +1294,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
                     Ok(generated) => generated
                     Err(e)        => return Err(alert(internal_alert, f"a P-256 key share: {e.message()}"))
                 }
-                shared = match key.shared(k) {
+                shared_secret = match key.agree(k) {
                     Ok(s)  => s
                     Err(e) => return Err(alert(illegal_parameter, f"the client's P-256 share: {e.message()}"))
                 }
@@ -1338,8 +1338,8 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     h.schedule = handshake_secrets(suite, match psk {
         Some((_, st, _)) => st.psk
         None             => ""
-    }, shared, h.transcript)
-    assert(subtle.wipe_string(&shared), "quic: the key exchange's shared secret has one holder, and is wiped where it lies")
+    }, shared_secret, h.transcript)
+    assert(subtle.wipe_string(&shared_secret), "quic: the key exchange's shared secret has one holder, and is wiped where it lies")
     match mut psk {
         Some((_, st, _)) => assert(subtle.wipe_string(&st.psk), "quic: the PSK taken has one holder, and is wiped where it lies")
         None             => { }
@@ -1706,14 +1706,14 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     let group = kr.u16("the share's group")?
     let key = kr.vec16("the key share")?
     kr.done("the key share")?
-    let mut shared = if group == group_x25519 {
-        match x25519.shared(h.x25519_secret, key) {
+    let mut shared_secret = if group == group_x25519 {
+        match x25519.agree(h.x25519_secret, key) {
             Ok(s)  => s
             Err(e) => return Err(alert(illegal_parameter, f"the server's x25519 share: {e.message()}"))
         }
     } else if group == group_p256 {
         let p = h.p256 or panic("quic: the client's P-256 share")
-        match p.shared(key) {
+        match p.agree(key) {
             Ok(s)  => s
             Err(e) => return Err(alert(illegal_parameter, f"the server's P-256 share: {e.message()}"))
         }
@@ -1727,8 +1727,8 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     h.transcript = h.transcript + msg
     // The PSK is read where h.offered holds it, its one holder, so that
     // the wipe after reaches its bytes; taken or not, it is done with.
-    h.schedule = handshake_secrets(suite, if took { h.offered_psk() } else { "" }, shared, h.transcript)
-    assert(subtle.wipe_string(&shared), "quic: the key exchange's shared secret has one holder, and is wiped where it lies")
+    h.schedule = handshake_secrets(suite, if took { h.offered_psk() } else { "" }, shared_secret, h.transcript)
+    assert(subtle.wipe_string(&shared_secret), "quic: the key exchange's shared secret has one holder, and is wiped where it lies")
     h.wipe_offered_psk()
     h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs, write: h.schedule.client_hs))
     h.expect = Expect.EncryptedExtensions

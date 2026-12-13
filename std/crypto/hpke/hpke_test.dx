@@ -63,7 +63,7 @@ struct Vector {
     psk: string
     psk_id: string
     enc: string
-    shared: string
+    shared_secret: string
     key: string
     base_nonce: string
     exporter: string
@@ -76,7 +76,7 @@ fn vector(n: int) -> Vector {
         info: raw(f[4]), ikm_r: raw(f[5]), ikm_e: raw(f[6]), ikm_s: raw(f[7]),
         sk_r: raw(f[8]), pk_r: raw(f[9]), sk_e: raw(f[10]), pk_e: raw(f[11]),
         sk_s: raw(f[12]), pk_s: raw(f[13]), psk: raw(f[14]), psk_id: raw(f[15]),
-        enc: raw(f[16]), shared: raw(f[17]), key: raw(f[18]), base_nonce: raw(f[19]),
+        enc: raw(f[16]), shared_secret: raw(f[17]), key: raw(f[18]), base_nonce: raw(f[19]),
         exporter: raw(f[20]),
     }
 }
@@ -111,9 +111,9 @@ fn has(kem: Kem) -> bool {
             let (sk_s, pk_s) = derive_key_pair(v.suite.kem, v.ikm_s)?
             assert(sk_s == v.sk_s && pk_s == v.pk_s, f"{what}: the sender's key pair")
         }
-        let (shared, enc) = encap(v.suite.kem, v.pk_r, v.ikm_e, v.sk_s)?
-        assert(shared == v.shared && enc == v.enc, f"{what}: encap")
-        assert(decap(v.suite.kem, v.enc, v.sk_r, v.pk_s)? == v.shared, f"{what}: decap")
+        let (shared_secret, enc) = encap(v.suite.kem, v.pk_r, v.ikm_e, v.sk_s)?
+        assert(shared_secret == v.shared_secret && enc == v.enc, f"{what}: encap")
+        assert(decap(v.suite.kem, v.enc, v.sk_r, v.pk_s)? == v.shared_secret, f"{what}: decap")
         let (s, r) = sides(v)?
         for c in [s, r] {
             let (key, base_nonce, exporter) = c.keys()
@@ -318,9 +318,9 @@ fn pq_sides(n: int) -> (Context, Context)! {
     let what = f"draft-ietf-hpke-pq vector {n}, {suite.kem.name()}"
     let (sk_r, pk_r) = derive_key_pair(suite.kem, raw(f[5]))?
     assert(sk_r == raw(f[7]) && hashed(pk_r) == f[10], f"{what}: the recipient's key pair")
-    let (shared, enc) = encap(suite.kem, pk_r, raw(f[6]), "")?
-    assert(hashed(enc) == f[11] && shared == raw(f[12]), f"{what}: encap")
-    assert(decap(suite.kem, enc, sk_r, "")? == shared, f"{what}: decap")
+    let (shared_secret, enc) = encap(suite.kem, pk_r, raw(f[6]), "")?
+    assert(hashed(enc) == f[11] && shared_secret == raw(f[12]), f"{what}: encap")
+    assert(decap(suite.kem, enc, sk_r, "")? == shared_secret, f"{what}: decap")
     let opts = Options{ psk: raw(f[8]), psk_id: raw(f[9]), sender_private: "", sender_public: "" }
     let (enc2, s) = sender_with(suite, pk_r, raw(f[4]), opts, raw(f[6]))?
     let r = recipient(suite, enc2, sk_r, raw(f[4]), Options{ psk: raw(f[8]), psk_id: raw(f[9]), sender_private: "", sender_public: "" })?

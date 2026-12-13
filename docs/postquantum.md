@@ -80,11 +80,11 @@ send(ek.bytes())                                    // 1184 bytes
 
 // The sender, with the receiver's encapsulation key.
 let ek = mlkem.encapsulation_key768(received)?      // checked, FIPS 203 §7.2
-let (shared, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
+let (secret, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
 send(ct)
 
 // The receiver again.
-let shared = dk.decapsulate(ct)?                    // the same 32 bytes
+let secret = dk.decapsulate(ct)?                    // the same 32 bytes
 ```
 
 ```
@@ -583,7 +583,7 @@ Each step is one pull request, and stands alone with its own tests.
 
 - **Secrets at the boundary.** The shared secret of `decapsulate` and
   the seeds of `seed()` leave as strings, declassified, as
-  `x25519.shared` returns a string today. When docs/secrets.md's step
+  `x25519.agree` returns a string today. When docs/secrets.md's step
   7 settles how a migrated package hands a secret to its caller (a
   `[32]Secret[u8]` that `hkdf` takes, say), both packages follow; the
   functions here are written so that only their last line changes.
