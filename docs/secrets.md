@@ -1207,10 +1207,14 @@ Each step stands alone, with its own test:
     out of (an `or` on a call's `Option`) and the slot a channel send
     copies from are wiped as well.
 
-    What is promised, held by `TestSecretMoveLeavesNothing` and, for a
+    What is promised, held by `TestSecretMoveLeavesNothing`, for a
     move inside an expression (both sides of an `or`, the arms of an
-    `if` or a `match`, a closure's body, a `?` operand, nested), by
-    `TestSecretMoveInExpressions`, on both backends:
+    `if` or a `match`, a closure's body, a `?` operand, nested) by
+    `TestSecretMoveInExpressions`, and for a move into a `sync.Frozen`,
+    a `sync.Mutex` (its `swap` too) or through a channel by
+    `TestSecretBoxMoves`, on both backends. A `Frozen`'s `get` reads
+    the value where it lies in the box, and the builtins that box a
+    value wipe the parameter they moved it from (#1618):
     - Right after each move, none of the key's bytes is left where the
       value was, at `-O0` and `-O2`, and the value arrives whole.
     - Once the holder has returned, none is left anywhere: what a

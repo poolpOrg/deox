@@ -4220,6 +4220,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	if v, ok := g.genMemOpCall(x, ci); ok {
 		return v
 	}
+	// f.get() on a sync.Frozen: the value where it lies in the box, a
+	// borrow as long as f is. Called, the builtin returned it by value,
+	// a copy of the whole value in the caller's frame on each call that
+	// nothing wiped, a secret's bytes included (#1618).
+	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
+		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get" && ci.Derefs == 0 {
+		return fmt.Sprintf("(%s).p->val", g.genExpr(ci.Recv, false))
+	}
 	// Function or method.
 	var inst *fnInst
 	var args []string
