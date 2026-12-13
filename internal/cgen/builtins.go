@@ -266,10 +266,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The streams are the codes of process.stream_code, which are
 		// the runtime's DX_STREAM_* and descriptors (deox_sys.h). A
 		// failure names the program alone: never its arguments or its
-		// environment, where passwords travel (#1480).
+		// environment, where passwords travel (#1480). The error takes a
+		// copy of the program's bytes, not a count of its buffer: a
+		// program cut from a command line would keep the whole line,
+		// a password with it, alive as long as the error.
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int streams[3] = { (int)p_in_code, (int)p_out_code, (int)p_err_code }, fds[3], pid;\n\tint e = dx_rt_spawn(p_c.m_cmd, (dx_list_raw *)&p_c.m_args, p_c.m_dir, (dx_list_raw *)&p_c.m_env, streams, &pid, fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ pid, fds[0], fds[1], fds[2] } } };",
-			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "start", "p_c.m_cmd"), g.cType(rt), g.cType(rt.Args[0]))
+			g.cType(rt), g.ioErrorPath(rt.Args[1], "e", "start", "dx_str_from(dx_str_data(p_c.m_cmd), p_c.m_cmd.len)", true), g.cType(rt), g.cType(rt.Args[0]))
 	case "process..rt_pipe":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fds[2]; int e = dx_rt_pipe(fds);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = ((dx_int)fds[0] << 32) | (dx_int)(uint32_t)fds[1] } };",
