@@ -840,6 +840,17 @@ element; in an array with no wanted type the first element that has a
 type decides for the others, <code>[None, Some(2)]</code>. In a call of a generic
 function the other arguments decide, as in <code>pick(None, 7)</code>. Where
 nothing says, it is an error that asks for a type.</p>
+<p><strong>A bare variant names its enum's from what is wanted.</strong> <code>B</code>, or
+<code>A(x)</code>, is a variant of <code>M</code> where an <code>M</code> is wanted (SYNTAX §6), and an
+<code>if</code> or a <code>match</code> with nothing wanted gives a branch that ends in one
+the enum of another branch that has a type, in either order:
+<code>if p { m0 } else { B }</code> and <code>if p { B } else { m0 }</code> are both <code>M</code>s
+when <code>m0</code> is. The arguments of <code>A(x)</code> are checked in its own branch.
+Where nothing gives an enum, a bare variant is an error that names the
+enum in scope that has it and qualifies it, <code>M.B</code>, through <code>deox fix</code>;
+when several enums have it, the error names them all and fixes nothing.
+Branches that end in variants of different enums are an error that
+names both.</p>
 <p><strong>A key is hashable and equatable.</strong> <code>hashable</code> is a marker like the
 others, inferred for a concrete type and written as a bound for a type
 parameter. <code>Map[K, V]</code> and <code>Set[T]</code> ask it of their key, with

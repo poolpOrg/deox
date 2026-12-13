@@ -431,8 +431,11 @@ let d: Shape = Circle(r: 2.0)           // the wanted type names the enum</pre>
 is in a pattern: in an annotated <code>let</code>, an assignment, an argument, a
 field, a payload, a send, a <code>return</code> and an <code>or</code> fallback, and through
 <code>Some</code>, <code>Ok</code>, <code>Err</code> and <code>shared</code>. There the variant comes before any other
-name, so <code>Ok</code> is <code>Reply.Ok</code> where a <code>Reply</code> is wanted. Where nothing is
-wanted, as in <code>let c = ...</code>, the enum is named.</p>
+name, so <code>Ok</code> is <code>Reply.Ok</code> where a <code>Reply</code> is wanted. An <code>if</code> or a
+<code>match</code> with nothing wanted gives a bare variant one of its branches
+ends in the enum another branch has, <code>let s = if big { c } else {
+Square(1.0) }</code> (SPEC §3.1). Where nothing is wanted, as in <code>let c = ...</code>,
+the enum is named: the error says which, and <code>deox fix</code> writes it.</p>
 <p>A field and a method may share a name: <code>p.x</code> reads the field and
 <code>p.x()</code> calls the method. A call looks for the method first, then for a
 field that holds a function.</p>
