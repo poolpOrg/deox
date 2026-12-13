@@ -61,7 +61,7 @@ pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {
         }
         "cancelled" => {
             unsafe { ws_free(id) }
-            return Err(Io(err: io.Error.Cancelled))
+            return Err(Io(err: io.Error.cancelled()))
         }
         "malformed" => {
             unsafe { ws_free(id) }
@@ -117,7 +117,7 @@ pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
         close(done)
         discard s.wait()
     }
-    return take(c.id) or Err(Io(err: io.Error.Cancelled))
+    return take(c.id) or Err(Io(err: io.Error.cancelled()))
 }
 
 // What the page says when a message is refused: "" for none.

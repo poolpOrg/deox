@@ -880,7 +880,7 @@ pub fn (b: mut Body[R]) next(max: int) -> string! {
 }
 
 /// next as an io.Reader: an Io error is the stream's, any other is
-/// io.Error.Data with the message.
+/// an io.Error of kind Data with the message.
 pub fn (b: mut Body[R]) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)
@@ -1318,7 +1318,7 @@ pub fn write_response[W: io.Writer](w: mut W, resp: Response, head: bool) -> ()!
 /// context given to the call, not the client's own timeout.
 pub fn is_cancelled(e: Error) -> bool {
     return match e {
-        Io(err) => match err {
+        Io(err) => match err.kind {
             Cancelled => true
             _         => false
         }

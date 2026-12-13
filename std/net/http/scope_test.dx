@@ -54,7 +54,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     if (first or "") != "first" { return Err(Broke) }
     match body.read_line() {
         Ok(_)  => return Err(Broke)
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Cancelled => { discard ended.add(1) }
             _         => return Err(Broke)
         }

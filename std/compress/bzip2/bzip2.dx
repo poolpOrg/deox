@@ -566,7 +566,7 @@ pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
 }
 
 /// read_some as the io.Reader interface spells it. Data that is not
-/// what the format allows comes back as io.Error.Data with the reason,
+/// what the format allows comes back as an io.Error of kind Data with the reason,
 /// which failure() has as well.
 pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
     return match r.read_some(max) {
@@ -575,7 +575,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
             r.why = e.message()
             match e {
                 Io(inner) => Err(inner)
-                _         => Err(io.Error.Data(why: e.message()))
+                _         => Err(io.Error.data(why: e.message()))
             }
         }
     }

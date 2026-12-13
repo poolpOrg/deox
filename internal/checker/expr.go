@@ -1851,6 +1851,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if isCmp {
 		switch e.Op {
 		case token.EQL, token.NEQ:
+			if c.ioCompare(e, t) {
+				return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+			}
 			if !types.IsEquatable(t) && !c.tagTest(e, t) {
 				c.needf(t, "equatable", e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
@@ -2418,6 +2421,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
+		}
+		if ok && c.ioCtor(n, e) {
+			return c.invalidOp(e.At)
 		}
 		if ok {
 			if en, ok := n.Underlying().(*types.Enum); ok {
@@ -6641,6 +6647,9 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	c.openXl(e.Subject)
 	subj := c.subjectExpr(e.Subject, e.Own, "match subject")
 	c.closeXl()
+	if subj.mode != invalid && c.ioMatchSubject(e, subj.typ) {
+		subj = c.invalidOp(e.Subject.Pos())
+	}
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
 			c.pushScope()
@@ -7113,6 +7122,10 @@ func (c *Checker) qualifiedConst(p *ast.VariantPat, t types.Type) (use ast.Expr,
 // pattern borrows its own field; one under a variant or a tuple borrows
 // all of what was matched.
 func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []borrowPlace) int {
+	if c.ioPattern(p, t) {
+		c.declarePatternInvalid(p)
+		return 0
+	}
 	switch p := p.(type) {
 	case *ast.WildcardPat:
 		return 0

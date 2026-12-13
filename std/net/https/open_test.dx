@@ -284,7 +284,7 @@ fn wait_on(c: Client, target: string, ended: sync.AtomicInt) -> Result[int, Fail
     if first != "line 1\n" { return Err(Broke(what: first)) }
     match body.read(100) {
         Ok(s)  => return Err(Broke(what: f"read [{s}]"))
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Cancelled => { discard ended.add(1) }
             _         => return Err(Broke(what: e.message()))
         }

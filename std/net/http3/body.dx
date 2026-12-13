@@ -184,8 +184,8 @@ fn (b: mut Body) failed_read(e: io.Error) -> Error {
     b.give_up(h3_request_cancelled)
     if let Some(c) = quic.reset_code(e) { return Error.Reset(code: c, reason: "") }
     if let Some(ce) = b.conn.closure() { return Error.Quic(err: ce) }
-    return match e {
-        Cancelled => Error.Http(err: http.Error.Io(err: io.Error.Cancelled))
+    return match e.kind {
+        Cancelled => Error.Http(err: http.Error.Io(err: io.Error.cancelled()))
         _         => Error.Http(err: http.Error.Io(err: e))
     }
 }
@@ -206,7 +206,7 @@ fn (b: mut Body) quit_now() {
 }
 
 /// next as an io.Reader: an Io error is the stream's, any other is
-/// io.Error.Data with the message.
+/// an io.Error of kind Data with the message.
 pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)

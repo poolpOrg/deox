@@ -191,7 +191,7 @@ let scratch_size: int = 32768
 /// Why a TLS operation failed.
 pub enum Error {
     /// The socket under the connection failed, or its stop channel ended
-    /// a wait (io.Error.Cancelled).
+    /// a wait (an io.Error of kind Cancelled).
     Io(err: io.Error)
     /// The peer ended the session cleanly, with a close_notify, where
     /// more was required: in the middle of a handshake.
@@ -229,7 +229,7 @@ pub fn (e: Error) message() -> string {
 /// Whether the error is a stop channel's doing.
 pub fn (e: Error) is_cancelled() -> bool {
     return match e {
-        Io(err) => match err {
+        Io(err) => match err.kind {
             Cancelled => true
             _         => false
         }
@@ -251,8 +251,8 @@ pub fn (e: Error) is_temporary() -> bool {
 fn (e: Error) as_io() -> io.Error {
     return match e {
         Io(err)   => err
-        Truncated => io.Error.Other(code: econnreset)
-        _         => io.Error.Other(code: eproto)
+        Truncated => io.Error.other(code: econnreset)
+        _         => io.Error.other(code: eproto)
     }
 }
 
@@ -927,7 +927,7 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> bool! {
         }
         let chunk = match c.conn.read(scratch_size) {
             Ok(chunk) => chunk
-            Err(e)    => match e {
+            Err(e)    => match e.kind {
                 // Nothing was taken from the stream: the session is
                 // whole and the call may be made again.
                 Cancelled    => return Err(Io(err: e))
