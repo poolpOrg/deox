@@ -1752,6 +1752,17 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 		case p.is(token.LARROW):
 			p.next()
 			c.Recv = p.parseExpr()
+		case p.is(token.IDENT) && p.tok.Lit == "_" && p.peek(1).Kind == token.ASSIGN && p.peek(2).Kind == token.LARROW:
+			// _ = <-ch names nothing: an arm that keeps nothing it
+			// receives is <-ch (SYNTAX §8), refused with the fix that
+			// takes `_ = ` out, and read as that.
+			at := p.tok.Pos
+			p.next()
+			p.next()
+			larrow := p.tok.Pos
+			p.expect(token.LARROW)
+			p.fixf(at, "Write <-ch", at.Offset, larrow.Offset, "", "a select arm that keeps nothing it receives is written <-ch: _ = names nothing (SYNTAX §8)")
+			c.Recv = p.parseExpr()
 		case p.is(token.IDENT) && p.peek(1).Kind == token.ASSIGN:
 			c.Bind = &ast.BindPat{At: p.tok.Pos, Name: p.tok.Lit}
 			p.next()

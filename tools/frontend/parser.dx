@@ -1702,6 +1702,15 @@ fn (p: mut Parser) parse_select() -> Result[SelectStmt, Bail] {
         } else if p.is(Kind.Larrow) {
             p.next()
             c.recv = Some(p.parse_expr()?)
+        } else if p.is(Kind.Ident) && p.tok.lit == "_" && p.peek(1).kind == Kind.Assign && p.peek(2).kind == Kind.Larrow {
+            // _ = <-ch names nothing: refused, with the fix to <-ch.
+            let at = p.tok.pos
+            p.next()
+            p.next()
+            let larrow = p.tok.pos
+            discard p.expect(Kind.Larrow)?
+            p.fix(at, "Write <-ch", at.offset, larrow.offset, "", "a select arm that keeps nothing it receives is written <-ch: _ = names nothing (SYNTAX §8)")
+            c.recv = Some(p.parse_expr()?)
         } else if p.is(Kind.Ident) && p.peek(1).kind == Kind.Assign {
             c.bind = some_pat(Pattern.BindPat(BindPat{ at: p.tok.pos, name: p.tok.lit }))
             p.next()

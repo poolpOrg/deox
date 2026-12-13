@@ -911,3 +911,51 @@ fn main() {
                 (block
                   (expression_statement
                     (break_expression)))))))))))
+
+====================
+select arms: a receive that binds, a send, a receive that keeps nothing, none ready
+====================
+
+fn f() {
+    select {
+        v = <-results => handle(v)
+        out <- v => sent()
+        <-done => return
+        _ => continue
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (select_statement
+        (select_arm
+          binding: (binding_pattern)
+          receive: (unary_expression
+            operand: (identifier))
+          body: (expression_statement
+            (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))))
+        (select_arm
+          (send_statement
+            channel: (identifier)
+            value: (identifier))
+          body: (expression_statement
+            (call_expression
+              function: (identifier)
+              arguments: (arguments))))
+        (select_arm
+          receive: (unary_expression
+            operand: (identifier))
+          body: (expression_statement
+            (return_expression)))
+        (select_arm
+          (wildcard_pattern)
+          body: (expression_statement
+            (continue_expression)))))))
