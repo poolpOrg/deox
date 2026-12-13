@@ -274,7 +274,7 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.mode != value || op.typ == nil || types.IsTrivial(op.typ) {
 		return
 	}
-	if types.IsValue(op.typ) && (op.borrowed || op.v != nil) && (!op.mixed || !isView(op.typ)) {
+	if types.IsCopiedWhereTaken(op.typ) && (op.borrowed || op.v != nil) && (!op.mixed || !isView(op.typ)) {
 		// A value is copied where it is taken (valuecopy.go), and what
 		// is taken is the copy, owned as a temporary is. So is the
 		// value of an if or a match one branch of which borrows and
@@ -382,7 +382,7 @@ func takeApart(v *types.Var) string {
 // field of one cannot be: the variable is dropped whole when its scope
 // ends, the field with it. What remains is a value with no place.
 func (c *Checker) yieldOwned(op *operand) {
-	if op != nil && op.mode == value && op.borrowed && (op.mixed || op.tempRef) && op.typ != nil && types.IsValue(op.typ) && !isView(op.typ) {
+	if op != nil && op.mode == value && op.borrowed && (op.mixed || op.tempRef) && op.typ != nil && types.IsCopiedWhereTaken(op.typ) && !isView(op.typ) {
 		// A value that borrows from something this branch made and
 		// drops where it ends: a temporary it reads into (f()[0]), or
 		// the result of an if or a match inside it one branch of which
@@ -890,7 +890,7 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 		op.boxed = true
 		return false
 	}
-	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
+	if types.IsCopiedWhereTaken(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
 		// A value is copied where it is taken (SPEC §2.1): the box
 		// owns the copy, and what it was read from stays.
 		c.consume(op, "be "+what+", kept as "+withArticle(want.String()))
@@ -6357,7 +6357,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		if startingTask && startScope != nil && c.scopeBorrow(ci, startScope, v, pos, fs.mutated[v], startInLoop, outer.depth) {
 			continue
 		}
-		if !types.IsTrivial(v.Type) && types.IsValue(v.Type) && !isView(v.Type) {
+		if !types.IsTrivial(v.Type) && types.IsCopiedWhereTaken(v.Type) && !isView(v.Type) {
 			// A value: the closure keeps a copy, and v stays.
 			c.checkNotMoved(v, pos)
 			if spawning && !types.IsShareable(v.Type) {

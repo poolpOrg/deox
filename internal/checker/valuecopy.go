@@ -32,6 +32,71 @@ type copySite struct {
 	kept  bool         // a later round of a loop reads v: stays a copy
 }
 
+// isSharedHandle reports whether t is a shared T, the handle of #608
+// step 12, which is copied where it is taken as a value is (part 2,
+// docs/shared.md): the copy is an increment of the object's count, the
+// last use a move. Until part 9 a shared T is a ref mut T; a ref T and a
+// weak handle keep their written .copy().
+func isSharedHandle(t types.Type) bool {
+	r, ok := t.(*types.Ref)
+	return ok && r.Mut
+}
+
+// handlesOnly reports whether copying a t moves no count but the
+// objects' of its shared T handles: t is a handle, or is made of handles
+// and trivial values. Such a copy is an increment of counts that are
+// never atomic: deox explain does not list it and @realtime allows it,
+// a struct of handles as a bare one.
+func handlesOnly(t types.Type) bool {
+	return handlesOnly1(t, map[*types.Named]bool{})
+}
+
+func handlesOnly1(t types.Type, seen map[*types.Named]bool) bool {
+	if t == nil {
+		return false
+	}
+	if isSharedHandle(t) || types.IsTrivial(t) {
+		return true
+	}
+	switch x := t.(type) {
+	case *types.Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		if x.Method("drop") != nil {
+			return false
+		}
+		return handlesOnly1(x.Underlying(), seen)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if !handlesOnly1(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return handlesOnly1(x.Elem, seen)
+	case *types.Struct:
+		for _, f := range x.Fields {
+			if !handlesOnly1(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *types.Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !handlesOnly1(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // valueCopy records the copy of the value op where it is taken.
 // markCopied records that e is copied where it is taken: what is taken
 // is the copy, owned. An if, a match or a block keeps its Borrowed mark:

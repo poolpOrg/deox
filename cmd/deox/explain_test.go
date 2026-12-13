@@ -45,6 +45,12 @@ func TestExplain(t *testing.T) {
 	if out, errs, code := cli(t, cache, dir, "", "explain", "none.dx"); code != 0 || out != "nothing is decided that the source does not write\n" {
 		t.Errorf("deox explain none.dx: exit %d\n%s%s", code, out, errs)
 	}
+	// A shared T copied where it is taken (#608 step 12, part 2): an
+	// increment, not a buffer's copy, so nothing to list.
+	write("handles.dx", "struct Node {\n    v: int\n}\n\nfn main() {\n    let a = shared Node{ v: 1 }\n    let b = a\n    let xs = [shared Node][a, b]\n    println(f\"{a.v} {b.v} {xs.len()}\")\n}\n")
+	if out, errs, code := cli(t, cache, dir, "", "explain", "handles.dx"); code != 0 || out != "nothing is decided that the source does not write\n" {
+		t.Errorf("deox explain handles.dx: exit %d\n%s%s", code, out, errs)
+	}
 	// A stored closure that changes its own copy, never read outside
 	// after it (#1416): allowed, and listed.
 	write("tick.dx", "fn main() {\n    let mut count = 0\n    let mut tick = fn() -> int {\n        count += 1\n        return count\n    }\n    println(f\"{tick()} {tick()}\")\n}\n")

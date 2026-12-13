@@ -3,10 +3,12 @@
 Status: being built. Part 1 is built: `shared` is a keyword, `shared
 T` and `shared x` are read as `ref mut T` and `ref mut x`, a kernel's
 group memory is written `group [N]T`, and std's names `shared` are
-renamed. The user answered questions 1 to 5 on 2026-12-13 (see
-"Decisions"); question 6 was step 11's, settled there. The page says
-what the step is, what main had, what a `shared T` is and is not, the
-migration with its numbers, the errors, the parts in order and the
+renamed. Part 2 is built: a shared T, and a struct made of values and
+shared T handles, is copied where it is taken as a value is, and its
+last use is a move. The user answered questions 1 to 5 on 2026-12-13
+(see "Decisions"); question 6 was step 11's, settled there. The page
+says what the step is, what main had, what a `shared T` is and is not,
+the migration with its numbers, the errors, the parts in order and the
 prose that moves with them.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
@@ -237,6 +239,11 @@ files; 9 refuses; 10 is the prose.
    part. Tests: an ok program written with `shared` under both
    backends; the kernel tests; the formatter's and the parser's
    goldens.
+
+   *Done.* #1562. The kernel's `shared [N]T` is refused by the
+   checker, which knows a kernel; elsewhere it is a handle to an
+   array. ecdh's, x25519's and x448's `shared` is `agree`, which
+   `deox fix` writes for a call.
 2. **Implicit handle copy.** A `shared T` taken where ownership is
    taken is a copy of the handle, and its last use a move, through
    the path a value takes in internal/checker/valuecopy.go; the
@@ -247,6 +254,15 @@ files; 9 refuses; 10 is the prose.
    argument kept), with a destructor that prints, so that one drop
    and no leak is what the output shows; both backends; the
    sanitizer run.
+
+   *Done.* `types.IsCopiedWhereTaken` is a value or a type made of
+   values and shared T handles; `consume`, a box, a capture, a return
+   and the inference of modes take it (a handle parameter is no longer
+   inferred own). A struct that holds a handle is copied field by
+   field, the handle with it. `deox explain` and `@realtime` leave a
+   bare handle's copy out. internal/cgen/testdata/sharedcopy.dx, both
+   backends and ASan/UBSan; testdata/err/sharedcopy.dx (a ref T still
+   moves until part 6).
 3. **What is bound through a handle**, as question 2 decides. Tests:
    an ok program whose `match` and `for` through a handle change the
    object in their bodies, an err or a panic program for what stays

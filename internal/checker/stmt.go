@@ -972,7 +972,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		return
 	}
 	if !sig.ResultBorrow {
-		if op.borrowed && types.IsValue(op.typ) {
+		if op.borrowed && types.IsCopiedWhereTaken(op.typ) {
 			c.consume(op, "return") // copied
 			return
 		}

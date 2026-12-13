@@ -30,7 +30,9 @@ func changedCopies(ci *ClosureInfo) []*types.Var {
 	}
 	var out []*types.Var
 	for v := range ci.mutated {
-		if ci.ByRef[v] {
+		if ci.ByRef[v] || isSharedHandle(v.Type) {
+			// A change through a shared T reaches the one object, which
+			// every copy of the handle sees.
 			continue
 		}
 		if ci.Copies[v] || (types.IsTrivial(v.Type) && !isView(v.Type)) {

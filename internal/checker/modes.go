@@ -158,7 +158,7 @@ func (c *Checker) movedText(v *types.Var, pos token.Pos) (moved, advice string) 
 // and a trivial one too; a view is a borrow by what it is; a channel
 // is copied where it is kept.
 func inferableType(t types.Type) bool {
-	if t == nil || types.IsTrivial(t) || types.IsValue(t) || isView(t) {
+	if t == nil || types.IsTrivial(t) || types.IsCopiedWhereTaken(t) || isView(t) {
 		return false
 	}
 	if _, ok := types.Underlying(t).(*types.Chan); ok {
