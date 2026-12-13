@@ -2758,6 +2758,19 @@ whatever the type behind it. The walk stops at a buffer or an interface's box
 already marked, whose contents were marked with it. The cost of atomic
 counting is paid only by objects that actually cross, which the type system identifies statically; everything else keeps
 plain integer counts.</p>
+<p>Data that many tasks read and none changes is a <code>sync.Frozen[T]</code>, made
+by <code>sync.frozen(v)</code> and read by <code>f.get()</code>, a borrow of the value with no
+lock and no count. Its box and everything counted in the value are
+marked shared when it is made, and nothing changes them after, so a
+<code>Frozen</code> is a value: a copy is the same box, an atomic increment, and
+crosses tasks. The value is dropped with the last copy, on whichever
+task holds it. A package-level <code>Frozen</code> is frozen immortal at start-up,
+as any package-level value is (#1575), and its reads and copies move no
+count.</p>
+<p>A type marked <code>@shareable</code> is shareable because its author says so,
+whatever its fields: a C handle in a library that serialises itself is
+the usual case. Its destructor may then run on any task, the one that
+drops its last copy, and must not depend on the task it runs on.</p>
 <p>A <code>sync.Mutex</code> is not fair in the short run and is in the long run, as
 Go's is. A release frees the lock and wakes one waiter, and a task that
 is already running may take the lock before that waiter gets to it; a

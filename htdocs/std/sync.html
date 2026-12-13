@@ -55,6 +55,7 @@ tasks at once.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#mutex"><code>pub fn mutex[T: shareable](v: own T) -&gt; Mutex[T]</code></a></li>
+<li><a href="#frozen"><code>pub fn frozen[T: shareable](v: own T) -&gt; Frozen[T]</code></a></li>
 <li><a href="#atomic"><code>pub fn atomic(v: int) -&gt; AtomicInt</code></a></li>
 <li><a href="#wait_group"><code>pub fn wait_group() -&gt; WaitGroup</code></a></li>
 <li><a href="#once"><code>pub fn once() -&gt; Once</code></a></li>
@@ -63,6 +64,11 @@ tasks at once.</p>
 <li><a href="#Mutex.lock"><code>pub fn (m: Mutex[T]) lock(f: fn(mut T))</code></a></li>
 <li><a href="#Mutex.get"><code>pub fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U</code></a></li>
 <li><a href="#Mutex.swap"><code>pub fn (m: Mutex[T]) swap(v: own T) -&gt; T</code></a></li>
+</ul>
+</li>
+<li><a href="#Frozen"><code>pub struct Frozen[T] { }</code></a>
+<ul>
+<li><a href="#Frozen.get"><code>pub fn (f: Frozen[T]) get() -&gt; borrow T from f</code></a></li>
 </ul>
 </li>
 <li><a href="#AtomicInt"><code>pub struct AtomicInt { }</code></a>
@@ -91,6 +97,11 @@ tasks at once.</p>
 <pre>pub fn mutex[T: shareable](v: own T) -&gt; <a href="#Mutex">Mutex</a>[T]</pre>
 <p>Wraps v in a new lock. The value must be shareable: the lock is
 handed to other tasks, and each of them reaches what it holds.</p>
+<h3 id="frozen"><a href="#frozen">fn frozen</a></h3>
+<pre>pub fn frozen[T: shareable](v: own T) -&gt; <a href="#Frozen">Frozen</a>[T]</pre>
+<p>Freezes v: from here on nothing changes it, and every task may read
+it. The value must be shareable, as a Mutex&#39;s; its destructor, if it
+has one, runs where the last copy goes, on whichever task that is.</p>
 <h3 id="atomic"><a href="#atomic">fn atomic</a></h3>
 <pre>pub fn atomic(v: int) -&gt; <a href="#AtomicInt">AtomicInt</a></pre>
 <p>A new atomic integer holding v.</p>
@@ -123,6 +134,19 @@ is accepted here too; lock stays for a named function.</p>
 <div class="method">
 <pre>pub fn (m: <a href="#Mutex">Mutex</a>[T]) swap(v: own T) -&gt; T</pre>
 <p>Replaces the value, returning the old one.</p>
+</div>
+<h3 id="Frozen"><a href="#Frozen">struct Frozen</a></h3>
+<pre>@shareable @copyable
+pub struct Frozen[T] { }</pre>
+<p>A value made once and then only read, by any task (#608 step 12,
+part 6): an immutable box whose count moves atomically. A copy is
+the same box, so a Frozen is copied where it is taken, as a value
+is, and crosses tasks. A value that changes is a Mutex instead.</p>
+<h4 id="Frozen.get"><a href="#Frozen.get">fn (Frozen) get</a></h4>
+<div class="method">
+<pre>pub fn (f: <a href="#Frozen">Frozen</a>[T]) get() -&gt; borrow T from f</pre>
+<p>What f holds, borrowed for as long as f is: read with no lock and no
+count, never changed.</p>
 </div>
 <h3 id="AtomicInt"><a href="#AtomicInt">struct AtomicInt</a></h3>
 <pre>@shareable @copyable
