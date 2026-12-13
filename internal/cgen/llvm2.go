@@ -1123,6 +1123,21 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 // takes it out of its box, which the table's entry frees (vtable): the
 // interface value is given up here, and nothing of it is dropped.
 func (l *llGen) dynRecv(ci *checker.CallInfo, sig *types.Signature) string {
+	if sig.Recv != nil && sig.Recv.Mode == ast.Mut {
+		// The method changes what the value boxes, which copies may
+		// share: the value takes a box of its own where it lies first
+		// (#1497, step 3), as genIfaceCall does for C.
+		if iface, ok := l.typeOf(ci.Recv).(*types.Named); ok {
+			switch unparen(ci.Recv).(type) {
+			case *ast.Ident, *ast.IndexExpr, *ast.SelectorExpr:
+				base := l.place(ci.Recv)
+				fn := l.g.uniqueFn(iface)
+				l.declare(fn, fmt.Sprintf("declare void @%s(ptr)", fn))
+				l.emit("call void @%s(ptr %s)", fn, base)
+				return base
+			}
+		}
+	}
 	if sig.Recv == nil || sig.Recv.Mode != ast.Own {
 		return l.exprBase(ci.Recv)
 	}

@@ -4524,6 +4524,15 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		// frees its box (vtable). Nothing of it is left to drop.
 		recv = g.tmp("iv")
 		g.w("%s %s = %s;", g.cType(iface), recv, g.genExpr(ci.Recv, true))
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && g.isPlace(ci.Recv) {
+		// The method changes what the value boxes: copies of it share
+		// the box, so it first takes one of its own where it lies
+		// (#1497, step 3). The place is written, a list's element made
+		// unique with its list as any write does.
+		rp := g.tmp("rp")
+		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
+		g.w("%s(%s);", g.uniqueFn(iface), rp)
+		recv = "(*" + rp + ")"
 	} else {
 		recv = g.genExpr(ci.Recv, false)
 		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
