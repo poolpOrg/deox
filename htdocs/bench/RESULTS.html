@@ -44,6 +44,25 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-13-dot-with-eight-accumulators-the-checks-out-of-the-loop-1592"><a href="#2026-12-13-dot-with-eight-accumulators-the-checks-out-of-the-loop-1592">2026-12-13, dot with eight accumulators: the checks out of the loop (#1592)</a></h2>
+<p>The deox program's three dot products are now summed eight accumulators wide, as the C, Rust and Zig programs sum them, <code>acc[j] += a[i * 8 + j] * b[i * 8 + j]</code>, with a tail for a length that is not a multiple of eight and a test that the lengths are equal. Every deox <code>dot</code> figure above this entry's date, in every table, is of the single-accumulator program it replaces. The printed totals do not change: every product and every partial sum is exact, whatever the order.</p>
+<p>The checker now proves that loop's indices (SPEC §2.6, a product index and two lengths tested equal), so its body has no bounds check and no checked multiply or add on either backend.</p>
+<ul>
+<li><strong>The C backend vectorizes it:</strong> <code>dot_f32</code> and <code>dot_bf16</code> run packed <code>mulps</code> and <code>addps</code>.</li>
+<li><strong>The LLVM backend does not yet.</strong> The function's locals share one frame with the panic for unequal lengths. Passing the address of the panic's message makes the whole frame escape, <code>acc</code> with it, so <code>acc</code> stays in memory, out of the vectorizer's reach. With that panic replaced by a return, the same loop runs packed. #1612 keeps such arrays out of the frame.</li>
+<li>**<code>dot_f16</code> stays scalar on both,** at baseline, where each conversion is the runtime's portable code (the entry below, cause 2).</li>
+</ul>
+<p>Exact instructions per element, the mean of the three products, one runtime worker, the difference between 4,000 and 2,000 repetitions, <code>-O</code>, baseline x86-64:</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">single accumulator</th><th style="text-align:right">eight accumulators</th></tr>
+</thead>
+<tbody>
+<tr><td>C backend</td><td style="text-align:right">23.3</td><td style="text-align:right">15.8</td></tr>
+<tr><td>LLVM backend</td><td style="text-align:right">18.6</td><td style="text-align:right">18.1</td></tr>
+</tbody>
+</table>
+<p>Cycles are to be measured on a quiet machine.</p>
 <h2 id="2026-12-13-a-native-binarys-size-what-a-hello-world-carries"><a href="#2026-12-13-a-native-binarys-size-what-a-hello-world-carries">2026-12-13, a native binary's size: what a hello world carries</a></h2>
 <p>#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is <code>println("hello")</code>, built <code>-O</code> on linux/amd64, with <code>-ffunction-sections -fdata-sections -Wl,-Map</code> added through <code>DEOX_CFLAGS</code> so that the link map names every function. Built, the file is 118,264 bytes, 13,328 of them the symbol table and its strings; stripped, as the suite measures, it is 104,936:</p>
 <table>

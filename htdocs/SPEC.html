@@ -294,6 +294,20 @@ shorter than <code>k</code>; <code>v &lt;= xs.len() - k</code> and <code>..=</co
 less, and <code>v + k &lt;= xs.len()</code> for <code>k</code> of at least 1 says
 <code>v + k - 1 &lt; xs.len()</code>. <code>let w = v</code> and <code>w = v</code> give <code>w</code> what is
 known of <code>v</code> there.</li>
+<li><strong>A product index</strong>, <code>xs[v * k + w]</code> or <code>xs[v * k]</code> for a constant
+<code>k</code> of at least 2, the operands of each in either order, of an
+<code>int</code>: proven when <code>v</code>, at least zero, is below <code>xs.len() / d</code> for a
+constant <code>d</code> of at least <code>k</code>, which <code>for v in 0..xs.len() / d</code> says
+in its body, and <code>w</code> is a constant in <code>0..k</code> or a variable, at least
+zero, below a constant of at most <code>k</code>. The index is then at most
+<code>k * (xs.len() / k) - 1</code>, so neither its product nor its sum can
+overflow, and neither has a check of its own: the body of
+<code>for i in 0..xs.len() / 8 { for j in 0..8 { .. xs[i * 8 + j] } }</code>
+has none.</li>
+<li><strong>Two lengths that a test says are equal</strong>, after
+<code>if a.len() != b.len() { return }</code> or in the body of
+<code>if a.len() == b.len()</code>: what is known below <code>a.len()</code> is known
+below <code>b.len()</code>, until either length could change.</li>
 <li>**An index is an <code>int</code>** (§4.1), and one below zero is out of range,
 so each proof of an index variable also needs <code>v</code> at least zero
 where the index is evaluated: <code>v</code> of an unsigned type, a test that
