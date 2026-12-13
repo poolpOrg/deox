@@ -180,6 +180,100 @@ pub fn (e: Element) property(name: string) -> js.Value => e.v.get(name)
 /// Sets the element's property name: e[name] = value.
 pub fn (e: Element) set_property(name: string, value: js.Value) => e.v.set(name, value)
 
+/// The element's property name when it is a string, as e[name] is;
+/// None when it is not one, or there is none.
+pub fn (e: Element) string_property(name: string) -> string? => e.v.get(name).as_string()
+
+/// The element's property name when it is a number; None otherwise.
+pub fn (e: Element) float_property(name: string) -> float? {
+    let x = e.v.get(name).as_f64()?
+    return Some(x as float)
+}
+
+/// The element's property name when it is true or false; None
+/// otherwise.
+pub fn (e: Element) bool_property(name: string) -> bool? => e.v.get(name).as_bool()
+
+/// What a field holds now, its value property: an input's text, a text
+/// area's, the value of a select's chosen option. The attribute is what
+/// the document began with; this is what the person typed or chose
+/// since. "" for an element that has no value.
+pub fn (e: Element) input_value() -> string => e.string_property("value") or ""
+
+/// Sets what a field holds now, as a person typing it would leave it,
+/// but sending no event.
+pub fn (e: Element) set_input_value(s: string) => e.v.set("value", js.Value.from_string(s))
+
+/// Whether a checkbox or a radio button is ticked now; false for an
+/// element that is neither.
+pub fn (e: Element) checked() -> bool => e.bool_property("checked") or false
+
+/// Ticks or clears a checkbox or a radio button, sending no event.
+pub fn (e: Element) set_checked(on: bool) => e.v.set("checked", js.Value.from_bool(on))
+
+/// Whether a control is disabled now; false for an element that cannot
+/// be.
+pub fn (e: Element) disabled() -> bool => e.bool_property("disabled") or false
+
+/// Disables a control, or enables it again.
+pub fn (e: Element) set_disabled(on: bool) => e.v.set("disabled", js.Value.from_bool(on))
+
+/// The index of a select's chosen option, from 0; None when none is
+/// chosen or the element is no select.
+pub fn (e: Element) selected_index() -> int? {
+    let i = e.float_property("selectedIndex")?
+    if i < 0.0 { return None }
+    return Some(i as int)
+}
+
+/// Chooses a select's option at index i, sending no event; -1 chooses
+/// none.
+pub fn (e: Element) set_selected_index(i: int) {
+    e.v.set("selectedIndex", js.Value.from_f64(i as f64))
+}
+
+/// How far the element's content is scrolled down, in pixels.
+pub fn (e: Element) scroll_top() -> float => e.float_property("scrollTop") or 0.0
+
+/// Scrolls the element's content to top pixels down, as far as it
+/// goes.
+pub fn (e: Element) set_scroll_top(top: float) {
+    e.v.set("scrollTop", js.Value.from_f64(top as f64))
+}
+
+/// How far the element's content is scrolled across, in pixels.
+pub fn (e: Element) scroll_left() -> float => e.float_property("scrollLeft") or 0.0
+
+/// Scrolls the element's content to left pixels across, as far as it
+/// goes.
+pub fn (e: Element) set_scroll_left(left: float) {
+    e.v.set("scrollLeft", js.Value.from_f64(left as f64))
+}
+
+/// The element's name, in lower case for HTML's ("div", "input") and as
+/// written for SVG's ("linearGradient"): its localName. "" for a node
+/// that is not an element, text say.
+pub fn (e: Element) tag() -> string => e.string_property("localName") or ""
+
+/// The namespace the element is in: dom.SVG for an SVG element,
+/// "http://www.w3.org/1999/xhtml" for an HTML one. "" for a node that
+/// is not an element.
+pub fn (e: Element) namespace() -> string => e.string_property("namespaceURI") or ""
+
+/// The names of the files a file input holds now, in the order the
+/// person chose them; the empty list for any other element. Their
+/// contents are read through JavaScript, with the input's property
+/// "files".
+pub fn (e: Element) file_names() -> List[string] {
+    let mut names = [string][]
+    let files = e.v.get("files")
+    // null on an input that takes no files, undefined on the others.
+    if files.kind() != "object" { return names }
+    let n = (files.get("length").as_f64() or 0.0) as int
+    for i in 0..n { names.push(files.index(i).get("name").as_string() or "") }
+    return names
+}
+
 @noblock extern "js" fn path_to(root: js.Value, node: js.Value) -> js.Value
 
 /// The way from the element down to node, a node of the document: the

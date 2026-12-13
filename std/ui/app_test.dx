@@ -294,6 +294,34 @@ fn pad() -> Node[Draw] {
     same(html(pad()), "<div><div data-ui-on-pointerdown>pad</div></div>")
 }
 
+// A drop's or a paste's data, address and files come after the key,
+// the first two cut at their lengths in bytes: the data may hold a
+// newline, and a letter of two bytes counts two.
+enum Dropped {
+    Got(data: string, url: string, files: int, value: string)
+}
+
+fn bin() -> Node[Dropped] {
+    return div([
+        on_event("drop", fn(e) => Got(data: e.data, url: e.url, files: e.files, value: e.value)),
+    ], [text("bin")])
+}
+
+@test fn a_drop_gives_its_data_its_address_and_its_files() {
+    // "é\nb" is 4 bytes, "https://x/" 10; 2 files; the target's text.
+    let e = "0 0 0 0 0 0 0 0 4 10 2\n\né\nbhttps://x/kept"
+    let mut got = [Dropped][]
+    sends(bin(), [0], 0, "data-ui-on-drop", e, "", 0, &got)
+    assert(got == [Dropped.Got(data: "é\nb", url: "https://x/", files: 2, value: "kept")], f"{got}")
+    // Lengths the text cannot hold are taken as none: all of it is the
+    // target's text.
+    let mut bad = [Dropped][]
+    sends(bin(), [0], 0, "data-ui-on-drop", "0 0 0 0 0 0 0 0 9 9 0\n\nshort", "", 0, &bad)
+    assert(bad == [Dropped.Got(data: "", url: "", files: 0, value: "short")], f"{bad}")
+    // An event of the earlier shape, with no lengths, carries none.
+    assert(event_of("1 2 4 9.5 0 2 0 0\n\ntwo\nlines").value == "two\nlines", "the older record")
+}
+
 // An element that stops the event's rise sends its own messages and
 // those of what it holds, and none of the elements around it.
 @test fn an_event_rises_no_further_than_where_it_is_stopped() {
