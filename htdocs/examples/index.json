@@ -342,7 +342,11 @@
   "file": "examples/ray.dx",
   "title": "A small path tracer, a field of spheres of three materials under a sky, seen through a lens.",
   "wasm": true,
-  "kind": "example"
+  "kind": "example",
+  "preset": {
+   "args": "ascii",
+   "files": {}
+  }
  },
  {
   "name": "rx",
