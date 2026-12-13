@@ -315,9 +315,14 @@ fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.E
     let before = 16 * ((1 << 32) - (low & 0xFFFF_FFFF))
     if data.len() as u64 <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
     let cut = before as int
-    let head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
-    let tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
-    return Ok(head + tail)
+    let mut head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
+    let mut tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
+    let whole = head + tail
+    // The halves of what may be a plaintext, which goes no further than
+    // whole: zeroed where they lie before their buffers go back to the
+    // heap (#1387). Only a nonce that is not 12 bytes wraps the count.
+    assert(subtle.wipe_string(&head) && subtle.wipe_string(&tail), "aesgcm: the halves have one holder, and are wiped where they lie")
+    return Ok(whole)
 }
 
 /// Encrypts plaintext under a nonce of 12 bytes, or more where a format
@@ -526,7 +531,7 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
     // (#1387). Its only other copy is the one appended to out.
     let mut plain = c.ctr32(high, next_block(low), ciphertext)?
     out.push(plain)
-    discard subtle.wipe_string(&plain)
+    assert(subtle.wipe_string(&plain), "aesgcm: the decrypted string has one holder, and is wiped where it lies")
     return Ok(())
 }
 
