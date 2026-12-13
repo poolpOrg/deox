@@ -202,7 +202,7 @@ echo 'http://127.0.0.1:1/' > urls.txt
 ```
 
 ```text
-{"checked":1,"failed":1,"results":[{"error":"http: Connection refused","millis":0,"ok":false,"url":"http://127.0.0.1:1/"}]}
+{"checked":1,"failed":1,"results":[{"error":"http: dial 127.0.0.1:1: Connection refused","millis":0,"ok":false,"url":"http://127.0.0.1:1/"}]}
 ```
 
 ## Testing it without the network
@@ -273,7 +273,7 @@ http://site/: 200
 http://site/moved: 200
 http://site/missing: 404
 http://site/slow: timeout
-http://127.0.0.1:1/: http: Connection refused
+http://127.0.0.1:1/: http: dial 127.0.0.1:1: Connection refused
 5 checked, 3 failed
 ```
 

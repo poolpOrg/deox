@@ -192,11 +192,11 @@ fn main() -> Result[(), Error] {
     println(f"{got} after {time.since(t0).millis()} ms")
     match net.dial("93.184.216.34:80") {
         Ok(_)  => panic("dialed out of the process")
-        Err(e) => println(f"93.184.216.34:80: {e.message()}")
+        Err(e) => println(e.message())
     }
     match net.dial("example.com:80") {
         Ok(_)  => panic("dialed a name nobody bound")
-        Err(e) => println(f"example.com:80: {e.message()}")
+        Err(e) => println(e.message())
     }
     return Ok
 }
@@ -212,8 +212,8 @@ func TestSimNetwork(t *testing.T) {
 	want := `listening on a:7000
 dialed after 10 ms
 echo hello after 20 ms
-93.184.216.34:80: Connection refused
-example.com:80: not found
+dial 93.184.216.34:80: Connection refused
+dial example.com:80: not found
 `
 	for _, seed := range []string{"1", "2"} {
 		out, err := simRun(bin, seed)
