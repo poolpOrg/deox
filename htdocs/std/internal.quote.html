@@ -43,6 +43,8 @@ std&#39;s to change.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#shown"><code>pub fn shown(s: string) -&gt; string</code></a></li>
+<li><a href="#literal"><code>pub fn literal(s: string) -&gt; string</code></a></li>
+<li><a href="#needs_quotes"><code>pub fn needs_quotes(s: string) -&gt; bool</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="shown"><a href="#shown">fn shown</a></h3>
@@ -65,6 +67,14 @@ reorders nothing.</p>
 <p>So the text is one line, and it reads back exactly: a shown name
 that starts with a quote is a literal, and any other is the name
 itself, a Windows path&#39;s backslashes included.</p>
+<h3 id="literal"><a href="#literal">fn literal</a></h3>
+<pre>pub fn literal(s: string) -&gt; string</pre>
+<p>s as a deox string literal, whatever it holds, with shown&#39;s escapes:
+for text that sits beside other text, two paths, where a space
+would leave it unclear where one ends.</p>
+<h3 id="needs_quotes"><a href="#needs_quotes">fn needs_quotes</a></h3>
+<pre>pub fn needs_quotes(s: string) -&gt; bool</pre>
+<p>Whether s holds anything shown writes a literal for.</p>
 </main>
 
 </div>

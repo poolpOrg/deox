@@ -227,8 +227,14 @@ and as the system words it for the rest: describe(code).</p>
     pub op: string
     /// The path or address it failed on, as the caller gave it: &#34;&#34; when
     /// the error does not say. A path is public: one made from a
-    /// declassified secret travels here as any argument does.
+    /// declassified secret travels here as any argument does. For a call
+    /// of two paths, rename&#39;s or hard_link&#39;s, the first, the source.
     pub path: string
+    /// The second path of a call of two, rename&#39;s or hard_link&#39;s: where
+    /// the source was to go. &#34;&#34; for every other call. A field of its own
+    /// rather than both paths in one string, since a path may hold any
+    /// separator a join could use, a space included.
+    pub to: string
 }</pre>
 <p>Errors from the operating system&#39;s I/O calls, and from what reads
 and writes through them: what went wrong, and the operation and the
@@ -239,14 +245,16 @@ A match asks e.kind.</p>
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as text: &#34;open /nope/missing.txt: not found&#34;, the
 operation and the path before the kind&#39;s text, or the kind&#39;s text
-alone when the error names neither.</p>
+alone when the error names neither. A call of two paths shows both,
+&#34;rename /a/x /b/y: not found&#34;.</p>
 <p>The path is shown as given when it is plain text, and as a deox
 string literal when it holds a control character (C0, DEL, C1, or a
 bidirectional control that reorders a line as shown), a byte that
 is no UTF-8, or a double quote: &#34;read \&#34;/nope/a\\nb\&#34;: not
 found&#34;. So a message is one line that a terminal or a log shows as
-text, and its path reads back exactly. The path field keeps the
-bytes as given.</p>
+text, and its path reads back exactly. Of two paths, both are quoted
+when either needs it or holds a space, so that the text says where
+one ends. The fields keep the bytes as given.</p>
 </div>
 <h4 id="Error.not_found"><a href="#Error.not_found">fn Error.not_found</a></h4>
 <div class="method">
