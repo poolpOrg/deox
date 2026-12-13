@@ -48,13 +48,21 @@ fn content_type(path: string) -> string {
 }
 
 // Serves site's files; the page itself with the list's first render.
-// The server refuses a path that climbs out of site before this sees it.
+// A path joined onto the directory stays in it: std/net/http refuses,
+// before a handler runs, a target with a "." or ".." segment however it
+// is escaped (a backslash counting as a slash), and a path always
+// starts with "/", so "//etc/passwd" is a file under site. The handler
+// refuses ".." and a NUL anyway, so that the example stays safe copied
+// behind another server.
 struct Site : http.Handler {
     dir: string
 }
 
 fn (s: Site) handle(req: http.Request) -> http.Response {
     let mut p = req.path()
+    if strings.contains(p, "..") || strings.contains(p, "\x00") || strings.contains(p, "\\") {
+        return http.response(400, "bad path")
+    }
     if p == "/" { p = "/index.html" }
     match os.read_file(s.dir + p) {
         Ok(body) => {

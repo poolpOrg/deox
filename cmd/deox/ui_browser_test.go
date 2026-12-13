@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -519,6 +520,26 @@ func TestUITodoServedBrowser(t *testing.T) {
 	resp.Body.Close()
 	if !strings.Contains(string(page), `<div id="todo-mount"><main id="app" class="todoapp">`) {
 		t.Fatalf("the served page has no first render:\n%s", page)
+	}
+	// No path reaches a file outside the site: a secret beside it, asked
+	// for every way a path could climb out, sent as written (Go's own
+	// client would clean the path first).
+	secret := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("the secret beside the site"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host := strings.TrimSuffix(strings.TrimPrefix(m[1], "http://"), "/")
+	for _, target := range []string{"/../secret.txt", "/%2e%2e/secret.txt", "/%2E%2E%2Fsecret.txt", "/js/../../secret.txt", "/..%5csecret.txt", "/\\..\\secret.txt", "//" + strings.TrimPrefix(secret, "/"), secret} {
+		conn, err := net.Dial("tcp", host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", target, host)
+		answer, _ := io.ReadAll(conn)
+		conn.Close()
+		if strings.Contains(string(answer), "the secret beside the site") || strings.HasPrefix(string(answer), "HTTP/1.1 200") {
+			t.Errorf("GET %s reached a file outside the site:\n%s", target, answer)
+		}
 	}
 	uiBrowsersAt(t, dir, m[1]+"?arg=selftest", checkTodo)
 }

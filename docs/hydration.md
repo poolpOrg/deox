@@ -18,10 +18,18 @@ puts them in place of what the mount held (the applier's `MOUNT`,
 - **The work again.** Every element is made a second time: on the
   uibench page, 10,000 rows take about 0.8 seconds to make
   (TestUIBench, on a loaded machine), and the person sees the same
-  rows the whole time. *Measured once built (step 3):* taking the rows
-  over is no faster than making them, since the view and its list are
-  made either way and the walk costs about what the making does; the
-  two costs below are what hydration saves.
+  rows the whole time. *Measured once built (step 3), indicatively:*
+  taking the rows over was no faster than making them, since the view
+  and its list are made either way and the walk costs about what the
+  making does; the two costs below are what hydration saves. That bench
+  times the page from the module's start; it leaves out what the
+  person sees before: the server's HTML is shown before the module has
+  loaded at all (time to first content), which a page drawn by `ui.run`
+  shows only after. The browser tests could time that with what the
+  page already has: the Paint Timing entry `first-contentful-paint`
+  (`performance.getEntriesByName`), read by the same script that reads
+  the page's report, in Chromium and Firefox, for a page served with its
+  first render against the same page served empty. It is not built.
 - **What the person did meanwhile.** Text typed in a field, a ticked
   box, the focus, the scroll inside a box: they belong to the elements
   thrown away. On a slow connection the module comes seconds after
@@ -313,9 +321,12 @@ keeps").
      (testdata/uihydratebench), not TestUIBench, whose rows are against
      Preact: 10,000 keyed rows, from the call to the first frame after
      the render, the page's mount filled with the server's HTML before
-     the clock starts. In a headless Chromium on a loaded machine (load
-     19 to 36), the median of nine runs each: built, 65.7 ms; taken
-     over, 65.0 ms, 0.99 times; two runs of three gave 0.82 and 1.03.
+     the clock starts. Indicative only, taken while timing runs are
+     held, in a headless Chromium on a loaded machine (load 19 to 36),
+     the median of nine runs each: built, 65.7 ms; taken over, 65.0 ms,
+     0.99 times; two runs of three gave 0.82 and 1.03. A quiet machine's
+     run replaces it. The test asserts no time: it fails only on a run
+     that reports none.
      So taking the rows over is no faster than building them: both
      still make the view and write its list of operations, and the walk
      of 10,000 rows costs about what making their elements does. What
