@@ -632,11 +632,14 @@ compiled second context and of a panic's cleanups with two contexts,
 two compiled contexts switched by a timer's interrupt ("Preemption",
 below), a secret's scrub across a switch ("The scrub's mark"), the
 floating-point registers in an entry (docs/asm.md), and these docs, on
-the Cortex-M33 and riscv32 boards. What a kernel's contexts still lack
-is #1455: preemption on the other architectures, a ready-made switch
-per architecture, and counts of values shared between contexts. The
-ready-made switch, for those two, is std/runtime/switch (below, "A
-ready-made switch").
+the Cortex-M33 and riscv32 boards. What followed is #1455, closed: the
+ready-made switch for those two is std/runtime/switch (below, "A
+ready-made switch", #1528), and a package-level `let` is frozen when it
+is initialised, so contexts that copy one move no count (#1575, #1580;
+"Values two contexts both hold", below). Preemption on the 64-bit boot
+kernels (amd64, arm64, riscv64) was set aside by the user on
+2026-12-13: their entries exist, and none switches two compiled
+contexts.
 
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
@@ -838,9 +841,13 @@ of its way:
 - **Values two contexts both hold.** A box's count is plain, not
   atomic, unless the value crossed a task, which a freestanding
   program has none of: two contexts that both hold one and both drop
-  handles to it can lose a count. Each context's values are its own,
-  as in the tests; what two contexts share they share through `unsafe`
-  and the `atomic` package.
+  handles to it can lose a count. A package-level `let` is the
+  exception: what it holds is frozen when it is initialised, before
+  any second context runs, so contexts copying one never move its
+  count (#1575; `testdata/freestanding/sharedglobal`, on the M33 and
+  riscv32, both backends). Otherwise each context's values are its
+  own, as in the tests; what two contexts share they share through
+  `unsafe` and the `atomic` package, which stays the programmer's.
 - **The stack's bounds.** `runtime.stack_context(low, size)` makes a
   stack's `Context` and refuses one at 0, one not 16-aligned, and one
   no larger than the runtime's margin (`runtime.stack_margin()`); what
@@ -949,7 +956,7 @@ does not.
    under both backends, wrong without the saving.
 6. **The docs**: this section's status, "Stacks" above, docs/asm.md's
    limits, and the systems persona's "not yet" line. *Done.* The
-   persona's line names what is left, #1455.
+   persona's line named what was left, #1455, since closed.
 
 ### Choices for the user
 
