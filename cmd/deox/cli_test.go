@@ -871,7 +871,7 @@ fn wait_long(names: List[string], done: sync.WaitGroup) {
     // The task holds a copy of its group, so that the test's is not the
     // last: the test returns and leaves it parked.
     let g = task.group()
-    let (held, d) = (g.copy(), done.copy())
+    let (held, d) = (g, done.copy())
     g.start(fn() {
         if !held.is_cancelled() { wait_long(names, d) }
     })
