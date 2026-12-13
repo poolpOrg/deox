@@ -32,6 +32,12 @@ type pendingVariant struct {
 	call  *ast.CallExpr // A(x), or nil for a bare B
 	scope *types.Scope  // the branch's scope, for the arguments
 	done  bool          // given its enum, or refused
+	// The branch's moves where it ends, a copy: its arguments are
+	// checked against them, not against another branch's. record is
+	// the branch's own map, which a match merges after its last arm and
+	// an if merges the other branch into: what the arguments move is
+	// added to it.
+	moved, record map[*types.Var]token.Pos
 }
 
 // bareFrame is the if or match being checked with no expected type: the
@@ -134,7 +140,11 @@ func (c *Checker) bareTail(e ast.Expr, id *ast.Ident, call *ast.CallExpr) *opera
 	if c.bare == nil || !c.bare.tails[e] || len(c.variantEnums(id.Name)) == 0 {
 		return nil
 	}
-	p := &pendingVariant{expr: e, id: id, call: call, scope: c.fn.scope}
+	moved := map[*types.Var]token.Pos{}
+	for v, at := range c.fn.moved {
+		moved[v] = at
+	}
+	p := &pendingVariant{expr: e, id: id, call: call, scope: c.fn.scope, moved: moved, record: c.fn.moved}
 	c.bare.pending = append(c.bare.pending, p)
 	return &operand{mode: value, typ: types.Typ[types.Invalid], pos: e.Pos(), pending: []*pendingVariant{p}}
 }
@@ -179,12 +189,12 @@ func (c *Checker) joinPending(a, b *operand, want types.Type, pos token.Pos) *op
 	}
 	var r *operand
 	for _, pv := range p.pending {
-		saved := c.fn.scope
-		c.fn.scope = pv.scope
-		op := c.expr(pv.expr, other.typ)
-		c.fn.scope = saved
-		c.checkEscape(op, pv.scope)
-		c.yieldOwned(op)
+		var op *operand
+		c.inBranch(pv, func() {
+			op = c.expr(pv.expr, other.typ)
+			c.checkEscape(op, pv.scope)
+			c.yieldOwned(op)
+		})
 		if op.mode == invalid {
 			refused = true
 		}
@@ -223,12 +233,40 @@ func (c *Checker) bareArgs(p *pendingVariant) {
 	if p.call == nil {
 		return
 	}
-	saved := c.fn.scope
+	c.inBranch(p, func() {
+		for _, a := range p.call.Args {
+			c.expr(a.Value, nil)
+		}
+	})
+}
+
+// inBranch runs f as at the end of p's branch: in its scope, with its
+// moves, so that a value another branch moved is not moved here too.
+// What f moves is the branch's: added to its record, which a match
+// merges after its last arm, and to the moves after the if or the
+// match, where an if has merged its branches already.
+func (c *Checker) inBranch(p *pendingVariant, f func()) {
+	scope, moved := c.fn.scope, c.fn.moved
 	c.fn.scope = p.scope
-	for _, a := range p.call.Args {
-		c.expr(a.Value, nil)
+	c.fn.moved = map[*types.Var]token.Pos{}
+	for v, at := range p.moved {
+		c.fn.moved[v] = at
 	}
-	c.fn.scope = saved
+	f()
+	made := c.fn.moved
+	c.fn.scope, c.fn.moved = scope, moved
+	for v, at := range made {
+		if _, before := p.moved[v]; before {
+			continue
+		}
+		p.moved[v] = at
+		if _, ok := p.record[v]; !ok {
+			p.record[v] = at
+		}
+		if _, ok := c.fn.moved[v]; !ok {
+			c.fn.moved[v] = at
+		}
+	}
 }
 
 // refuseBare refuses the bare variants no branch gave an enum to. When

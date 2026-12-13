@@ -8,6 +8,37 @@ enum M {
     C(string)
 }
 
+// A value moved into a bare variant in one branch and dropped in the
+// other: each branch moves it once, in either order.
+struct Res { n: int }
+
+fn (r: own Res) drop() => println(f"drop {r.n}")
+
+enum H {
+    Hold(Res)
+    Empty
+}
+
+fn held(h: H) -> int {
+    match h {
+        Hold(r) => return r.n
+        Empty   => return 0
+    }
+}
+
+fn moves(p: bool) {
+    let r = Res{ n: 2 }
+    let y = if !p { drop(r); H.Empty } else { Hold(r) }
+    let r3 = Res{ n: 3 }
+    let z = if p { Hold(r3) } else { drop(r3); H.Empty }
+    let r4 = Res{ n: 4 }
+    let w = match 1 {
+        0 => { drop(r4); H.Empty }
+        _ => Hold(r4)
+    }
+    println(f"{held(y)} {held(z)} {held(w)}")
+}
+
 fn show(m: M) -> string {
     match m {
         A(x) => return f"A {x}"
@@ -42,4 +73,6 @@ fn main() {
     println(show(z))
     println(show(w))
     for i in 0..4 { println(show(pick(i, M.A(9.0)))) }
+    moves(true)
+    moves(false)
 }

@@ -240,7 +240,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "barebranch.dx",
-			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n",
+			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n2 3 4\ndrop 4\ndrop 3\ndrop 2\ndrop 2\ndrop 3\n0 0 4\ndrop 4\n",
 		},
 		{
 			file:    "handover.dx",

@@ -14,6 +14,23 @@ enum N {
     D
 }
 
+struct Res { n: int }
+
+fn (r: own Res) drop() { }
+
+enum H {
+    Hold(Res)
+    Empty
+}
+
+// A value a bare variant moved in one branch is moved after it.
+fn moved_after(p: bool) {
+    let r = Res{ n: 2 }
+    let y = if p { Hold(r) } else { H.Empty }
+    discard r.n  // ERROR "r was moved"
+    discard y
+}
+
 enum K {
     E
 }
