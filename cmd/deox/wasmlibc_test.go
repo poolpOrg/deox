@@ -13,8 +13,8 @@ import (
 // printf_core, vfprintf and what they call into every page, 10 KB of
 // the std/ui benchmark page's 128 KB gzipped (bench/RESULTS.md); the
 // runtime writes its messages by hand where a page links them. The
-// name section, which a build without -g keeps for traces
-// (TestWasmTraceNames), says what was linked.
+// name section, which deox web -names keeps (TestWasmTraceNames), says
+// what was linked.
 func TestWasmPageNoPrintf(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
@@ -36,7 +36,7 @@ func TestWasmPageNoPrintf(t *testing.T) {
 		for name, src := range map[string]string{"hello": "hello.dx", "uipage": ui} {
 			t.Run(backend+"/"+name, func(t *testing.T) {
 				out := "web-" + backend + "-" + name
-				if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-o", out, src); code != 0 {
+				if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-names", "-o", out, src); code != 0 {
 					t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
 				}
 				data, err := os.ReadFile(filepath.Join(dir, out, "app.wasm"))
@@ -45,7 +45,7 @@ func TestWasmPageNoPrintf(t *testing.T) {
 				}
 				names, ok := wasmFuncNames(data)
 				if !ok {
-					t.Fatal("the module has no name section: a build without -g keeps one (TestWasmTraceNames)")
+					t.Fatal("the module has no name section: a build with -names keeps one (TestWasmTraceNames)")
 				}
 				if len(names) < 10 {
 					t.Fatalf("the name section names %d functions: not read right", len(names))
@@ -189,7 +189,7 @@ func TestUIChildTypeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "uinested")
-	if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+	if o, errs, code := cli(t, cache, dir, "", "web", "-names", "-o", out, src); code != 0 {
 		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
 	}
 	data, err := os.ReadFile(filepath.Join(out, "app.wasm"))
@@ -198,7 +198,7 @@ func TestUIChildTypeBudget(t *testing.T) {
 	}
 	sizes, ok := wasmFuncSizes(data)
 	if !ok {
-		t.Fatal("the module has no name section: a build without -g keeps one (TestWasmTraceNames)")
+		t.Fatal("the module has no name section: a build with -names keeps one (TestWasmTraceNames)")
 	}
 	total := 0
 	for _, n := range sizes {

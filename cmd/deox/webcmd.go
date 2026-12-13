@@ -20,7 +20,7 @@ import (
 // -test, the package's tests are built in place of its program, and the
 // page runs each in a fresh instance of the module (runtime/deox_test.js).
 func webCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox web [-g] [-test] [-jspi] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
+	const use = "usage: deox web [-g] [-test] [-jspi] [-names] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
 	dir, debug, tests, be := "web", false, false, "c"
 	sysroot = os.Getenv("DEOX_SYSROOT")
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
@@ -34,6 +34,8 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			tests, args = true, args[1:]
 		} else if args[0] == "-jspi" {
 			webJSPI, args = true, args[1:]
+		} else if args[0] == "-names" {
+			webNames, args = true, args[1:]
 		} else if v, ok := strings.CutPrefix(args[0], "-backend="); ok && (v == "c" || v == "llvm") {
 			be, args = v, args[1:]
 		} else {
