@@ -893,15 +893,10 @@ func (p *Parser) parseParam() *ast.Param {
 		p.next()
 		prm.Mode = ast.Mut
 		prm.Shared = true
-	} else if prm.Mode == ast.Borrow && p.is(token.SHARED) && p.peek(1).Kind == token.LBRACK {
-		// The spelling before #608 step 12, where shared names the
-		// handle: refused, with the fix.
-		at := p.tok.Pos
-		p.fixf(at, "Write group", at.Offset, at.Offset+len("shared"), "group", "a kernel's workgroup memory is written group [N]T: shared is the handle's word (SPEC §2.3)")
-		p.next()
-		prm.Mode = ast.Mut
-		prm.Shared = true
 	}
+	// shared [N]T is a handle to an array here as anywhere; in a
+	// kernel, where it was the group's memory before #608 step 12, the
+	// checker refuses it with the fix to group.
 	if p.is(token.DOTDOT) {
 		// xs: ..T, the variadic part of a function of this language.
 		p.next()

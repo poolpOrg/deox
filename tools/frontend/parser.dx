@@ -907,13 +907,6 @@ fn (p: mut Parser) parse_param() -> Result[Param, Bail] {
         p.next()
         prm.mode = Mode.Mut
         prm.shared_ = true
-    } else if prm.mode == Mode.Borrow && p.is(Kind.Shared) && p.peek(1).kind == Kind.Lbrack {
-        // The spelling before #608 step 12: refused, with the fix.
-        let at = p.tok.pos
-        p.fix(at, "Write group", at.offset, at.offset + 6, "group", "a kernel's workgroup memory is written group [N]T: shared is the handle's word (SPEC §2.3)")
-        p.next()
-        prm.mode = Mode.Mut
-        prm.shared_ = true
     }
     if p.is(Kind.Dotdot) {
         // xs: ..T, the variadic part.

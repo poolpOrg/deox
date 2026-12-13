@@ -1019,7 +1019,7 @@ func TestPrograms(t *testing.T) {
 			// dropped once.
 			file:    "sharedword.dx",
 			dir:     "testdata",
-			wantOut: "a 3 b 3\na 11 held 11 listed 11\nlone 7\nend\ndrop lone\ndrop a\n",
+			wantOut: "a 3 b 3\na 11 held 11 listed 11\nlone 7\narr kept\nend\ndrop lone\ndrop a\n",
 		},
 		{
 			// next() of a for over a ref mut T holds the object as a mut

@@ -87,3 +87,8 @@ fn helper() -> int { return gpu.local_index() }  // ERROR "gpu.local_index() is 
 @kernel(workgroup: 64) fn handed(i: int, t: group [64]u32) {
     let copy = t  // ERROR "t is shared by the group: index it"
 }
+
+// shared [N]T in a kernel was its group's memory before #608 step 12:
+// refused, with the fix to group. Elsewhere it is a handle to an array.
+@kernel(workgroup: 8) fn old_tile(i: int, t: shared [8]u32) { }  // ERROR "a kernel's workgroup memory is written group [N]T: shared is the handle's word"
+fn handle_to_array(buf: shared [4]int) -> shared [4]int => buf

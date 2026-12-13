@@ -2256,15 +2256,25 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 		c.errorf(d.At, "a variadic C function needs at least one fixed parameter")
 	}
 	for _, prm := range d.Params {
-		pt := c.typeOf(prm.Type, scope)
+		mode, shared, ptype := prm.Mode, prm.Shared, prm.Type
+		if rt, ok := prm.Type.(*ast.RefType); ok && rt.Shared && mode == ast.Borrow && hasAttr(d.Attrs, "kernel") {
+			if _, ok := rt.Elem.(*ast.ArrayType); ok {
+				// tile: shared [N]T in a kernel, its group's memory
+				// before #608 step 12 made shared the handle's word.
+				c.fixf(rt.At, c.edit("Write group", rt.At.Offset, rt.At.Offset+len("shared"), "group"),
+					"a kernel's workgroup memory is written group [N]T: shared is the handle's word (SPEC §2.3)")
+				mode, shared, ptype = ast.Mut, true, rt.Elem
+			}
+		}
+		pt := c.typeOf(ptype, scope)
 		if prm.Variadic {
 			if isView(pt) {
 				c.errorf(prm.At, "the variadic parameter %s cannot hold slices: a slice is a borrow and is no element of another (SPEC §2.2)", prm.Name)
 			}
 			pt = &types.Slice{Elem: pt}
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic, Shared: prm.Shared})
-		if prm.Shared && !hasAttr(d.Attrs, "kernel") {
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt, Variadic: prm.Variadic, Shared: shared})
+		if shared && !hasAttr(d.Attrs, "kernel") {
 			c.errorf(prm.At, "%s: group is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has: write %s: mut %s, or make %s a kernel", prm.Name, prm.Name, pt, d.Name)
 		}
 		if isView(pt) && prm.Mode == ast.Own && !prm.Variadic {

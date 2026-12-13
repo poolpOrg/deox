@@ -942,8 +942,8 @@ func TestNewcomerOneError(t *testing.T) {
 
 // TestSharedWord: shared is a keyword (#608 step 12, part 1). shared T
 // and shared x are read as ref mut T and ref mut x, marked Shared; a
-// kernel's group memory is group [N]T, and shared [N]T there is refused
-// with the edit to group; a call x.shared(...) is refused with the edit
+// kernel's group memory is group [N]T, and shared [N]T is a handle to an
+// array, which the checker refuses in a kernel; a call x.shared(...) is refused with the edit
 // to agree; and shared as a name gets every keyword's message.
 func TestSharedWord(t *testing.T) {
 	f, err := ParseFile("t.dx", []byte("fn f(h: shared Node) -> shared Node {\n    let n = shared Node{ v: 1 }\n    return n\n}\n@kernel(workgroup: 8) fn k(i: int, tile: group [8]u32) { }\n"))
@@ -967,7 +967,6 @@ func TestSharedWord(t *testing.T) {
 		t.Errorf("tile: group [8]u32: Shared %v, mode %v", p.Shared, p.Mode)
 	}
 	for src, want := range map[string]string{
-		"@kernel(workgroup: 8) fn k(i: int, tile: shared [8]u32) { }\n": "tile: group [8]u32",
 		"fn f() {\n    let s = x25519.shared(a, b)\n}\n":               "x25519.agree(a, b)",
 		"fn f(k: Key) {\n    discard k.shared(p)?\n}\n":                 "k.agree(p)?",
 	} {
@@ -984,6 +983,19 @@ func TestSharedWord(t *testing.T) {
 		}
 		if _, err := ParseFile("t.dx", []byte(out)); err != nil {
 			t.Errorf("%q: the fixed file does not parse: %v", src, err)
+		}
+	}
+	// shared [N]T in a parameter is a handle to an array, in a kernel
+	// too: the checker, which knows a kernel, refuses it there.
+	for _, src := range []string{"fn keep(buf: shared [4]int) -> shared [4]int => buf", "@kernel(workgroup: 8) fn k(i: int, tile: shared [8]u32) { }"} {
+		f, err := ParseFile("t.dx", []byte(src))
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		prm := f.Decls[0].(*ast.FuncDecl).Params
+		if rt, ok := prm[len(prm)-1].Type.(*ast.RefType); !ok || !rt.Shared || prm[len(prm)-1].Shared {
+			t.Errorf("%q: the last parameter is %#v", src, prm[len(prm)-1])
 		}
 	}
 	for _, src := range []string{"fn f() {\n    let shared = 1\n}", "fn shared() { }", "struct S {\n    shared: int\n}", "fn f(shared: int) { }"} {
