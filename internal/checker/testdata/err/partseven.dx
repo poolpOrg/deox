@@ -51,3 +51,32 @@ fn main() {
     let r = Res{ n: 2 }
     println(f"{same(r).n}")
 }
+
+// A cycle of two: ping is read before its body says which parameter it
+// views, and pong, which returns ping's slice, waits on ping's word.
+fn ping(a: []int, b: []int, n: int) -> []int {  // ERROR "ping is called before its body says which parameter its slice views"
+    if n == 0 { return a }
+    return pong(a, b, n - 1)
+}
+
+fn pong(a: []int, b: []int, n: int) -> []int {  // ERROR "pong returns a slice that ping gives, which does not yet say which parameter it views"
+    return ping(a, b, n)
+}
+
+// Two functions read before their bodies settle, and one that returns
+// the slice of either: its message names the one declared first, the
+// same on every run.
+fn ex(a: []int, b: []int, n: int) -> []int {  // ERROR "ex is called before its body says which parameter its slice views"
+    if n == 0 { return a }
+    return ex(a, b, n - 1)
+}
+
+fn why(a: []int, b: []int, n: int) -> []int {  // ERROR "why is called before its body says which parameter its slice views"
+    if n == 0 { return a }
+    return why(a, b, n - 1)
+}
+
+fn top(a: []int, b: []int, c: bool) -> []int {  // ERROR "top returns a slice that ex gives, which does not yet say which parameter it views: once ex writes from, top reads it"
+    if c { return ex(a, b, 1) }
+    return why(a, b, 1)
+}
