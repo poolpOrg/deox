@@ -290,11 +290,11 @@ fn (prog: mut Program) emit(i: Inst) -> int {
     return prog.insts.len() as int - 1
 }
 
-// compile and compile_ref recurse once per level of the tree, so each
+// compile and compile_node recurse once per level of the tree, so each
 // keeps its frame small: they only dispatch, and what a leaf, an
 // alternation or a repeat needs lives in compile_leaf, compile_alt and
 // compile_repeat. Unoptimized, every arm of a match has stack slots of
-// its own: with the leaves' arms in them, compile and compile_ref took
+// its own: with the leaves' arms in them, compile and compile_node took
 // three times the stack, and on arm64 max_nesting levels overflowed a
 // task.
 
@@ -308,13 +308,13 @@ fn (prog: mut Program) compile(n: Node) {
     }
 }
 
-fn (prog: mut Program) compile_ref(n: Node) {
+fn (prog: mut Program) compile_node(n: Node) {
     match n {
         Group(inner, index)     => prog.compile_group(inner, index)
         Concat(parts)           => { for part in parts { prog.compile(part) } }
         Alt(parts)              => prog.compile_alt(parts)
         Repeat(inner, min, max) => prog.compile_repeat(inner, min, max)
-        _                       => prog.compile_leaf_ref(n)
+        _                       => prog.compile_leaf_node(n)
     }
 }
 
@@ -329,7 +329,7 @@ fn (prog: mut Program) compile_leaf(n: Node) {
     }
 }
 
-fn (prog: mut Program) compile_leaf_ref(n: Node) {
+fn (prog: mut Program) compile_leaf_node(n: Node) {
     match n {
         Lit(b)         => { discard prog.emit(Byte(b: b)) }
         Any            => { discard prog.emit(Any) }
@@ -342,7 +342,7 @@ fn (prog: mut Program) compile_leaf_ref(n: Node) {
 
 fn (prog: mut Program) compile_group(inner: Node, index: int) {
     discard prog.emit(Save(slot: 2 * index))
-    prog.compile_ref(inner)
+    prog.compile_node(inner)
     discard prog.emit(Save(slot: 2 * index + 1))
 }
 
@@ -365,17 +365,17 @@ fn (prog: mut Program) compile_alt(parts: List[Node]) {
 }
 
 fn (prog: mut Program) compile_repeat(inner: Node, min: int, max: int) {
-    for _ in 0..min { prog.compile_ref(inner) }
+    for _ in 0..min { prog.compile_node(inner) }
     if max < 0 {
         // L1: split L2, L3; L2: inner; jmp L1; L3:
         let split = prog.emit(Split(x: 0, y: 0))
-        prog.compile_ref(inner)
+        prog.compile_node(inner)
         discard prog.emit(Jmp(to: split))
         prog.insts[split as int] = Split(x: split + 1, y: prog.insts.len() as int)
     } else {
         for _ in min..max {
             let split = prog.emit(Split(x: 0, y: 0))
-            prog.compile_ref(inner)
+            prog.compile_node(inner)
             prog.insts[split as int] = Split(x: split + 1, y: prog.insts.len() as int)
         }
     }

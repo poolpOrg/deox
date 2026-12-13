@@ -30,6 +30,31 @@ type copySite struct {
 	at    int          // its offset
 	loops []*loopFrame // the loops around it
 	kept  bool         // a later round of a loop reads v: stays a copy
+	// self is set for the one copy of v in the value assigned to v,
+	// x = wrap(x): v is overwritten right after, so what follows, in
+	// this round or the next, reads the new value, and the copy is a
+	// move whatever comes after.
+	self bool
+}
+
+// selfAssignMove marks the copy of v made in the value of v = ... as a
+// move when it is the only one made there (the copies recorded since
+// from): x = Expr.Sel(x: some(x)) takes x's value and overwrites x, and
+// nothing reads the old value in between.
+func (c *Checker) selfAssignMove(v *types.Var, from int) {
+	var site *copySite
+	for _, s := range c.fn.copies[from:] {
+		if s.v != v {
+			continue
+		}
+		if site != nil {
+			return // two copies of v: one of them must stay a copy
+		}
+		site = s
+	}
+	if site != nil {
+		site.self = true
+	}
 }
 
 // isSharedHandle reports whether t is a shared T, the handle of #608
@@ -184,7 +209,7 @@ func (c *Checker) loopCopies(f *loopFrame) {
 // last use of their variable into moves.
 func (c *Checker) lastUses(fs *funcState) {
 	for _, s := range fs.copies {
-		if s.kept || fs.pinned[s.v] || fs.lastUse[s.v] > s.at {
+		if fs.pinned[s.v] || (!s.self && (s.kept || fs.lastUse[s.v] > s.at)) {
 			continue
 		}
 		c.info.ValueMoves[s.expr] = true

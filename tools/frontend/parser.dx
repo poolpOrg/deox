@@ -321,9 +321,6 @@ fn kinds(ks: [7]Kind) -> List[Kind] {
     return l
 }
 
-// Children, each a value of its own.
-fn some_type(t: Type) -> Option[Type] => Some(t)
-
 // Whether x is a selector .command, before a command literal's (.
 fn is_command_sel(x: Expr) -> bool {
     return match x {
@@ -331,10 +328,6 @@ fn is_command_sel(x: Expr) -> bool {
         _               => false
     }
 }
-
-fn some_expr(e: Expr) -> Option[Expr] => Some(e)
-
-fn some_unit(u: UnitExpr) -> Option[UnitExpr] => Some(u)
 
 fn named(at: Pos, name: string) -> NamedType {
     let mut t = NamedType.empty()
@@ -353,7 +346,7 @@ fn (p: mut Parser) parse_unit_expr() -> Result[UnitExpr, Bail] {
         let pos = p.tok.pos
         p.next()
         let y = p.parse_unit_term()?
-        x = UnitExpr.UnitOp(UnitOp{ at: pos, op: op, x: some_unit(x), y: some_unit(y) })
+        x = UnitExpr.UnitOp(UnitOp{ at: pos, op: op, x: Some(x), y: Some(y) })
     }
     return Ok(x)
 }
@@ -382,7 +375,7 @@ fn (p: mut Parser) parse_unit_term() -> Result[UnitExpr, Bail] {
             n = -n
             lit = "-" + lit
         }
-        x = UnitExpr.UnitPow(UnitPow{ at: pos, x: some_unit(x), n: n, lit: lit })
+        x = UnitExpr.UnitPow(UnitPow{ at: pos, x: Some(x), n: n, lit: lit })
     }
     return Ok(x)
 }
@@ -402,7 +395,7 @@ fn (p: mut Parser) parse_unit_primary() -> Result[UnitExpr, Bail] {
         p.next()
         let x = p.parse_unit_expr()?
         discard p.expect(Kind.Rparen)?
-        return Ok(UnitExpr.UnitParen(UnitParen{ at: pos, x: some_unit(x) }))
+        return Ok(UnitExpr.UnitParen(UnitParen{ at: pos, x: Some(x) }))
     }
     if p.is(Kind.Ident) {
         let mut u = UnitName{ at: pos, path: [string][] }
@@ -596,7 +589,7 @@ fn (p: mut Parser) parse_decl(attrs: List[Attr]) -> Result[Decl, Bail] {
         if attrs.len() > 0 { p.error(attrs[0].at, "a unit takes no attribute") }
         p.next()
         let mut d = UnitDecl{ at: pos, pub_: pub_, name: p.expect_ident()?, expr: None }
-        if p.got(Kind.Assign) { d.expr = some_unit(p.parse_unit_expr()?) }
+        if p.got(Kind.Assign) { d.expr = Some(p.parse_unit_expr()?) }
         return Ok(Decl.UnitDecl(d))
     }
     if k == Kind.Let || k == Kind.Mut || k == Kind.Var || k == Kind.Const {
@@ -624,8 +617,8 @@ fn (p: mut Parser) parse_decl(attrs: List[Attr]) -> Result[Decl, Bail] {
         d.const = is_const
         d.kw = kw
         d.name = p.expect_ident()?
-        if p.got(Kind.Colon) { d.type = some_type(p.parse_type()?) }
-        if p.got(Kind.Assign) { d.value = some_expr(p.parse_expr()?) }
+        if p.got(Kind.Colon) { d.type = Some(p.parse_type()?) }
+        if p.got(Kind.Assign) { d.value = Some(p.parse_expr()?) }
         return Ok(Decl.ValueDecl(d))
     }
     if k == Kind.Extern {
@@ -652,7 +645,7 @@ fn (p: mut Parser) parse_decl(attrs: List[Attr]) -> Result[Decl, Bail] {
         d.name = p.expect_ident()?
         d.type_params = p.parse_type_params()?
         discard p.expect(Kind.Assign)?
-        d.type = some_type(p.parse_type()?)
+        d.type = Some(p.parse_type()?)
         return Ok(Decl.TypeDecl(d))
     }
     if p.is(Kind.Ident) && (p.tok.lit == "func" || p.tok.lit == "def" || p.tok.lit == "function") && p.peek(1).kind == Kind.Ident {
@@ -747,12 +740,12 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
             // type's name.
             let at = p.tok.pos
             p.next()
-            d.result = some_type(Type.BorrowType(BorrowType{ at: at, elem: some_type(p.parse_type()?) }))
+            d.result = Some(Type.BorrowType(BorrowType{ at: at, elem: Some(p.parse_type()?) }))
         } else if p.is(Kind.Mut) && starts_type(p.peek(1).kind) {
             // -> mut E: index_mut's place in its receiver.
             p.next()
             d.result_mut = true
-            d.result = some_type(p.parse_type()?)
+            d.result = Some(p.parse_type()?)
         } else if p.is_word("borrow") && p.peek(1).kind == Kind.Mut && starts_type(p.peek(2).kind) {
             // The spelling before #608 step 11's part 6.
             let at = p.tok.pos
@@ -761,9 +754,9 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
             p.next()
             p.next()
             d.result_mut = true
-            d.result = some_type(p.parse_type()?)
+            d.result = Some(p.parse_type()?)
         } else {
-            d.result = some_type(p.parse_type()?)
+            d.result = Some(p.parse_type()?)
         }
     }
     let from_at = p.tok.pos
@@ -830,21 +823,21 @@ fn (p: mut Parser) arrow_stmt(result: bool) -> Result[Stmt, Bail] {
         // The statement it is in a block, which needs no else; where a
         // value is wanted, value_block makes it one.
         let s = p.parse_if()?
-        if result { return Ok(Stmt.ReturnStmt(ReturnStmt{ at: at, value: some_expr(Expr.IfExpr(value_if(s))) })) }
+        if result { return Ok(Stmt.ReturnStmt(ReturnStmt{ at: at, value: Some(Expr.IfExpr(value_if(s))) })) }
         return Ok(Stmt.IfStmt(s))
     }
     let x = p.parse_expr()?
     if p.tok.kind.is_assign_op() {
         let op = p.tok.kind
         p.next()
-        return Ok(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: some_expr(x), rhs: some_expr(p.parse_expr()?) }))
+        return Ok(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: Some(x), rhs: Some(p.parse_expr()?) }))
     }
     if p.is(Kind.Larrow) {
         p.next()
-        return Ok(Stmt.SendStmt(SendStmt{ at: at, chan_: some_expr(x), value: some_expr(p.parse_expr()?) }))
+        return Ok(Stmt.SendStmt(SendStmt{ at: at, chan_: Some(x), value: Some(p.parse_expr()?) }))
     }
-    if result { return Ok(Stmt.ReturnStmt(ReturnStmt{ at: x.pos(), value: some_expr(x) })) }
-    return Ok(Stmt.ExprStmt(ExprStmt{ x: some_expr(x) }))
+    if result { return Ok(Stmt.ReturnStmt(ReturnStmt{ at: x.pos(), value: Some(x) })) }
+    return Ok(Stmt.ExprStmt(ExprStmt{ x: Some(x) }))
 }
 
 // Refuses a loop after the => of a function or closure that declares a
@@ -913,10 +906,10 @@ fn (p: mut Parser) parse_param() -> Result[Param, Bail] {
         p.next()
         prm.variadic = true
     }
-    prm.type = some_type(p.parse_type()?)
+    prm.type = Some(p.parse_type()?)
     if p.is(Kind.Assign) {
         p.next()
-        prm.default = some_expr(p.parse_expr()?)
+        prm.default = Some(p.parse_expr()?)
     }
     return Ok(prm)
 }
@@ -1003,7 +996,7 @@ fn (p: mut Parser) parse_type_arg() -> Result[Type, Bail] {
     }
     if p.unit_arg_ahead() {
         // Vec3[m/s]: a unit for a parameter U: unit.
-        return Ok(Type.UnitArgType(UnitArgType{ at: pos, unit: some_unit(p.parse_unit_expr()?) }))
+        return Ok(Type.UnitArgType(UnitArgType{ at: pos, unit: Some(p.parse_unit_expr()?) }))
     }
     let first = p.parse_type()?
     if !p.is(Kind.Or) && !p.is(Kind.Add) { return Ok(first) }
@@ -1045,11 +1038,11 @@ fn (p: mut Parser) parse_where() -> Result[List[Constraint], Bail] {
     loop {
         let mut c = Constraint.empty()
         c.at = p.tok.pos
-        c.left = some_type(p.parse_type()?)
+        c.left = Some(p.parse_type()?)
         if p.got(Kind.Colon) {
             c.bounds = p.parse_bounds()?
         } else if p.got(Kind.Eql) {
-            c.equal = some_type(p.parse_type()?)
+            c.equal = Some(p.parse_type()?)
         } else {
             p.error_expected("':' or '==' in where clause")
             return bail()
@@ -1105,7 +1098,7 @@ fn (p: mut Parser) parse_struct(pos: Pos, attrs: List[Attr], pub_: bool) -> Resu
         f.mut_ = p.got(Kind.Mut)
         f.name = p.expect_ident()?
         discard p.expect(Kind.Colon)?
-        f.type = some_type(p.parse_type()?)
+        f.type = Some(p.parse_type()?)
         d.fields.push(f)
         p.member_end()?
     }
@@ -1148,7 +1141,7 @@ fn (p: mut Parser) parse_enum(pos: Pos, attrs: List[Attr], pub_: bool) -> Result
                     p.next()
                     p.next()
                 }
-                f.type = some_type(p.parse_type()?)
+                f.type = Some(p.parse_type()?)
                 v.fields.push(f)
                 if !p.more() { break }
             }
@@ -1218,10 +1211,10 @@ fn (p: mut Parser) type_suffixes(t: Type) -> Type {
     let mut out = t
     loop {
         if p.is(Kind.Question) {
-            out = Type.OptionalType(OptionalType{ elem: some_type(out), end: p.tok.pos })
+            out = Type.OptionalType(OptionalType{ elem: Some(out), end: p.tok.pos })
             p.next()
         } else if p.is(Kind.Not) {
-            out = Type.FallibleType(FallibleType{ elem: some_type(out), end: p.tok.pos })
+            out = Type.FallibleType(FallibleType{ elem: Some(out), end: p.tok.pos })
             p.next()
         } else {
             return out
@@ -1239,7 +1232,7 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
         if p.tok.lit == "borrow" && starts_type(p.peek(1).kind) {
             // borrow T: what an arena made; borrow alone is a name.
             p.next()
-            return Ok(Type.BorrowType(BorrowType{ at: pos, elem: some_type(p.parse_type_operand()?) }))
+            return Ok(Type.BorrowType(BorrowType{ at: pos, elem: Some(p.parse_type_operand()?) }))
         }
         let mut t = named(pos, p.tok.lit)
         p.next()
@@ -1250,7 +1243,7 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
         if p.is(Kind.Lbrack) && t.path.len() == 1 && number_name(t.path[0]) {
             // f64[m/s]: a built-in number with a unit.
             p.next()
-            t.unit = some_unit(p.parse_unit_expr()?)
+            t.unit = Some(p.parse_unit_expr()?)
             t.end = p.expect(Kind.Rbrack)?
             return Ok(Type.NamedType(t))
         }
@@ -1266,10 +1259,10 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
     }
     if k == Kind.Lbrack {
         p.next()
-        if p.got(Kind.Rbrack) { return Ok(Type.SliceType(SliceType{ at: pos, elem: some_type(p.parse_type_operand()?) })) }
+        if p.got(Kind.Rbrack) { return Ok(Type.SliceType(SliceType{ at: pos, elem: Some(p.parse_type_operand()?) })) }
         let n = p.parse_expr()?
         discard p.expect(Kind.Rbrack)?
-        return Ok(Type.ArrayType(ArrayType{ at: pos, len: some_expr(n), elem: some_type(p.parse_type_operand()?) }))
+        return Ok(Type.ArrayType(ArrayType{ at: pos, len: Some(n), elem: Some(p.parse_type_operand()?) }))
     }
     if k == Kind.Lparen {
         p.next()
@@ -1285,7 +1278,7 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
     if k == Kind.Ref || k == Kind.Weak || k == Kind.Mul {
         p.next()
         let mut_ = p.got(Kind.Mut)
-        let elem = some_type(p.parse_type_operand()?)
+        let elem = Some(p.parse_type_operand()?)
         return Ok(match k {
             Ref  => Type.RefType(RefType{ at: pos, mut_: mut_, shared_: false, elem: elem })
             Weak => Type.WeakType(WeakType{ at: pos, mut_: mut_, elem: elem })
@@ -1295,11 +1288,11 @@ fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
     if k == Kind.Shared {
         // shared T, read as ref mut T while the tree moves to it.
         p.next()
-        return Ok(Type.RefType(RefType{ at: pos, mut_: true, shared_: true, elem: some_type(p.parse_type_operand()?) }))
+        return Ok(Type.RefType(RefType{ at: pos, mut_: true, shared_: true, elem: Some(p.parse_type_operand()?) }))
     }
     if k == Kind.Chan {
         p.next()
-        return Ok(Type.ChanType(ChanType{ at: pos, elem: some_type(p.parse_type_operand()?) }))
+        return Ok(Type.ChanType(ChanType{ at: pos, elem: Some(p.parse_type_operand()?) }))
     }
     if k == Kind.At {
         // The effects of a C function pointer type, before extern.
@@ -1359,13 +1352,13 @@ fn (p: mut Parser) parse_func_type() -> Result[FuncType, Bail] {
         }
         prm.mode = p.parse_mode()
         p.no_variadic_here("a function type", "[]T")
-        prm.type = some_type(p.parse_type()?)
+        prm.type = Some(p.parse_type()?)
         p.no_default_here("a function type does not carry defaults: a call through a function value passes every argument")?
         t.params.push(prm)
         if !p.more() { break }
     }
     t.params_end = p.expect(Kind.Rparen)?
-    if p.got(Kind.Arrow) { t.result = some_type(p.parse_type()?) }
+    if p.got(Kind.Arrow) { t.result = Some(p.parse_type()?) }
     return Ok(t)
 }
 
@@ -1434,7 +1427,7 @@ fn (p: mut Parser) parse_header_expr() -> Result[Expr, Bail] {
         p.fix(at, "Compare with ==", at.offset, at.offset + 1, "==", "= assigns, and a condition compares: write ==")
         p.next()
         let y = p.parse_expr()?
-        x = Expr.BinaryExpr(BinaryExpr{ at: at, op: Kind.Eql, x: some_expr(x), y: some_expr(y) })
+        x = Expr.BinaryExpr(BinaryExpr{ at: at, op: Kind.Eql, x: Some(x), y: Some(y) })
     }
     p.expr_level = old
     return Ok(x)
@@ -1446,7 +1439,7 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         // f: value, in T{ for f in fields[T] { ... } }.
         p.next()
         p.next()
-        return Ok(Stmt.FillStmt(FillStmt{ at: pos, name: p.fill, value: some_expr(p.parse_expr()?) }))
+        return Ok(Stmt.FillStmt(FillStmt{ at: pos, name: p.fill, value: Some(p.parse_expr()?) }))
     }
     if p.is(Kind.With) {
         return Ok(Stmt.WithStmt(p.parse_with()?))
@@ -1476,7 +1469,7 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         s.at = pos
         s.pattern = some_pat(p.parse_pattern()?)
         p.next()
-        s.value = some_expr(p.parse_expr()?)
+        s.value = Some(p.parse_expr()?)
         return Ok(Stmt.LetStmt(s))
     }
     let k = p.tok.kind
@@ -1486,9 +1479,9 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         s.at = pos
         s.mutable = mutable
         s.pattern = some_pat(p.parse_pattern()?)
-        if p.got(Kind.Colon) { s.type = some_type(p.parse_type()?) }
+        if p.got(Kind.Colon) { s.type = Some(p.parse_type()?) }
         if p.got(Kind.Assign) {
-            s.value = some_expr(p.parse_expr()?)
+            s.value = Some(p.parse_expr()?)
         } else if !mutable {
             p.error_expected("'=' (a let binding needs a value)")
             return bail()
@@ -1498,7 +1491,7 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
     if k == Kind.Return {
         p.next()
         let mut s = ReturnStmt{ at: pos, value: None }
-        if !p.is(Kind.Newline) && !p.is(Kind.Semi) && !p.is(Kind.Rbrace) && !p.is(Kind.Eof) { s.value = some_expr(p.parse_expr()?) }
+        if !p.is(Kind.Newline) && !p.is(Kind.Semi) && !p.is(Kind.Rbrace) && !p.is(Kind.Eof) { s.value = Some(p.parse_expr()?) }
         return Ok(Stmt.ReturnStmt(s))
     }
     if k == Kind.Break || k == Kind.Continue {
@@ -1542,7 +1535,7 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
     }
     if k == Kind.Discard {
         p.next()
-        return Ok(Stmt.DiscardStmt(DiscardStmt{ at: pos, x: some_expr(p.parse_expr()?) }))
+        return Ok(Stmt.DiscardStmt(DiscardStmt{ at: pos, x: Some(p.parse_expr()?) }))
     }
     if k == Kind.Unsafe {
         p.next()
@@ -1569,13 +1562,13 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
     if p.tok.kind.is_assign_op() {
         let op = p.tok.kind
         p.next()
-        return Ok(Stmt.AssignStmt(AssignStmt{ at: pos, op: op, lhs: some_expr(x), rhs: some_expr(p.parse_expr()?) }))
+        return Ok(Stmt.AssignStmt(AssignStmt{ at: pos, op: op, lhs: Some(x), rhs: Some(p.parse_expr()?) }))
     }
     if p.is(Kind.Larrow) {
         p.next()
-        return Ok(Stmt.SendStmt(SendStmt{ at: pos, chan_: some_expr(x), value: some_expr(p.parse_expr()?) }))
+        return Ok(Stmt.SendStmt(SendStmt{ at: pos, chan_: Some(x), value: Some(p.parse_expr()?) }))
     }
-    return Ok(Stmt.ExprStmt(ExprStmt{ x: some_expr(x) }))
+    return Ok(Stmt.ExprStmt(ExprStmt{ x: Some(x) }))
 }
 
 // `let pattern = [own|mut]` after if or while.
@@ -1596,7 +1589,7 @@ fn (p: mut Parser) parse_if() -> Result[IfStmt, Bail] {
         s.own_ = own_
         s.mut_ = mut_
     }
-    s.cond = some_expr(p.parse_header_expr()?)
+    s.cond = Some(p.parse_header_expr()?)
     s.then = some_block(p.parse_body()?)
     // An else may start the next line.
     if p.is(Kind.Newline) && p.peek(1).kind == Kind.Else { p.next() }
@@ -1650,7 +1643,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: List[Attr]) -
             s.pattern = some_pat(first)
         }
         discard p.expect(Kind.In)?
-        s.iter = some_expr(p.parse_header_expr()?)
+        s.iter = Some(p.parse_header_expr()?)
         s.body = some_block(p.parse_body()?)
         return Ok(Stmt.ForStmt(s))
     }
@@ -1667,7 +1660,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: List[Attr]) -
             s.own_ = own_
             s.mut_ = mut_
         }
-        s.cond = some_expr(p.parse_header_expr()?)
+        s.cond = Some(p.parse_header_expr()?)
         s.body = some_block(p.parse_body()?)
         return Ok(Stmt.WhileStmt(s))
     }
@@ -1684,7 +1677,7 @@ fn (p: mut Parser) parse_with() -> Result[WithStmt, Bail] {
         b.at = p.tok.pos
         b.name = p.expect_ident()?
         discard p.expect(Kind.Assign)?
-        b.value = some_expr(p.parse_header_expr()?)
+        b.value = Some(p.parse_header_expr()?)
         s.bindings.push(b)
         if !p.got(Kind.Comma) { break }
     }
@@ -1708,22 +1701,22 @@ fn (p: mut Parser) parse_select() -> Result[SelectStmt, Bail] {
             c.default = true
         } else if p.is(Kind.Larrow) {
             p.next()
-            c.recv = some_expr(p.parse_expr()?)
+            c.recv = Some(p.parse_expr()?)
         } else if p.is(Kind.Ident) && p.peek(1).kind == Kind.Assign {
             c.bind = some_pat(Pattern.BindPat(BindPat{ at: p.tok.pos, name: p.tok.lit }))
             p.next()
             p.next()
             discard p.expect(Kind.Larrow)?
-            c.recv = some_expr(p.parse_expr()?)
+            c.recv = Some(p.parse_expr()?)
         } else if p.is(Kind.Lparen) {
             c.bind = some_pat(p.parse_pattern()?)
             discard p.expect(Kind.Assign)?
             discard p.expect(Kind.Larrow)?
-            c.recv = some_expr(p.parse_expr()?)
+            c.recv = Some(p.parse_expr()?)
         } else {
             let ch = p.parse_expr()?
             let at = p.expect(Kind.Larrow)?
-            c.send = Some(SendStmt{ at: at, chan_: some_expr(ch), value: some_expr(p.parse_expr()?) })
+            c.send = Some(SendStmt{ at: at, chan_: Some(ch), value: Some(p.parse_expr()?) })
         }
         discard p.expect(Kind.Fatarrow)?
         if p.is(Kind.Lbrace) {
@@ -1765,16 +1758,16 @@ fn (p: mut Parser) parse_binary(min_prec: int) -> Result[Expr, Bail] {
         if op == Kind.OrKw {
             // Lowest, right-associative; the fallback may be control.
             let fb = p.parse_or_fallback()?
-            x = Expr.OrExpr(OrExpr{ at: pos, x: some_expr(x), fallback: some_expr(fb) })
+            x = Expr.OrExpr(OrExpr{ at: pos, x: Some(x), fallback: Some(fb) })
         } else if op == Kind.Dotdot || op == Kind.Dotdoteq {
-            let mut r = RangeExpr{ at: pos, lo: some_expr(x), hi: None, inclusive: op == Kind.Dotdoteq }
-            if p.starts_expr() { r.hi = some_expr(p.parse_binary(prec + 1)?) }
+            let mut r = RangeExpr{ at: pos, lo: Some(x), hi: None, inclusive: op == Kind.Dotdoteq }
+            if p.starts_expr() { r.hi = Some(p.parse_binary(prec + 1)?) }
             x = Expr.RangeExpr(r)
         } else if op == Kind.Pow {
             x = p.parse_pow(x, start, pos)?
         } else {
             let y = p.parse_binary(prec + 1)?
-            x = Expr.BinaryExpr(BinaryExpr{ at: pos, op: op, x: some_expr(x), y: some_expr(y) })
+            x = Expr.BinaryExpr(BinaryExpr{ at: pos, op: op, x: Some(x), y: Some(y) })
         }
     }
 }
@@ -1796,7 +1789,7 @@ fn (p: mut Parser) parse_pow(x: Expr, start: Pos, pos: Pos) -> Result[Expr, Bail
         }
         _            => { }
     }
-    let mut e = Expr.BinaryExpr(BinaryExpr{ at: pos, op: Kind.Pow, x: some_expr(x), y: some_expr(y) })
+    let mut e = Expr.BinaryExpr(BinaryExpr{ at: pos, op: Kind.Pow, x: Some(x), y: Some(y) })
     while p.is(Kind.Pow) {
         let at = p.tok.pos
         p.next()
@@ -1805,7 +1798,7 @@ fn (p: mut Parser) parse_pow(x: Expr, start: Pos, pos: Pos) -> Result[Expr, Bail
         let xs = p.lex.text(start.offset, pos.offset)
         let zs = p.lex.text(z_start.offset, p.tok.pos.offset)
         p.error(at, f"{xs} ** {ys} ** {zs} could be read two ways; write ({xs} ** {ys}) ** {zs} or {xs} ** ({ys} ** {zs})")
-        e = Expr.BinaryExpr(BinaryExpr{ at: at, op: Kind.Pow, x: some_expr(e), y: some_expr(z) })
+        e = Expr.BinaryExpr(BinaryExpr{ at: at, op: Kind.Pow, x: Some(e), y: Some(z) })
     }
     return Ok(e)
 }
@@ -1815,7 +1808,7 @@ fn (p: mut Parser) parse_or_fallback() -> Result[Expr, Bail] {
     if p.is(Kind.Return) {
         p.next()
         let mut c = ControlExpr{ at: pos, kind: Kind.Return, value: None, label: "" }
-        if p.starts_expr() { c.value = some_expr(p.parse_expr()?) }
+        if p.starts_expr() { c.value = Some(p.parse_expr()?) }
         return Ok(Expr.ControlExpr(c))
     }
     if p.is(Kind.Break) || p.is(Kind.Continue) {
@@ -1856,8 +1849,8 @@ fn (p: mut Parser) parse_as() -> Result[Expr, Bail] {
         let at = x.pos()
         let mut c = CallExpr.empty()
         c.at = at
-        c.fun = some_expr(Expr.TypeExpr(TypeExpr{ t: some_type(t) }))
-        c.args.push(Arg{ at: at, name: "", value: some_expr(x), spread: false })
+        c.fun = Some(Expr.TypeExpr(TypeExpr{ t: Some(t) }))
+        c.args.push(Arg{ at: at, name: "", value: Some(x), spread: false })
         c.end = p.prev
         c.as_ = true
         c.downcast = down
@@ -1875,32 +1868,32 @@ fn (p: mut Parser) parse_unary() -> Result[Expr, Bail] {
             // not a: Python's !.
             p.fix(pos, "Write ! for not", pos.offset, n.pos.offset, "!", "deox writes ! for not")
             p.next()
-            return Ok(Expr.UnaryExpr(UnaryExpr{ at: pos, op: Kind.Not, x: some_expr(p.parse_unary()?) }))
+            return Ok(Expr.UnaryExpr(UnaryExpr{ at: pos, op: Kind.Not, x: Some(p.parse_unary()?) }))
         }
     }
     let k = p.tok.kind
     if k == Kind.Sub || k == Kind.Not || k == Kind.Tilde || k == Kind.And || k == Kind.Mul || k == Kind.Larrow {
         p.next()
-        return Ok(Expr.UnaryExpr(UnaryExpr{ at: pos, op: k, x: some_expr(p.parse_unary()?) }))
+        return Ok(Expr.UnaryExpr(UnaryExpr{ at: pos, op: k, x: Some(p.parse_unary()?) }))
     }
     if k == Kind.Ref {
         p.next()
         let mut_ = p.got(Kind.Mut)
-        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: mut_, shared_: false, x: some_expr(p.parse_unary()?) }))
+        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: mut_, shared_: false, x: Some(p.parse_unary()?) }))
     }
     if k == Kind.Shared {
         p.next()
-        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: true, shared_: true, x: some_expr(p.parse_unary()?) }))
+        return Ok(Expr.RefExpr(RefExpr{ at: pos, mut_: true, shared_: true, x: Some(p.parse_unary()?) }))
     }
     if k == Kind.Weak {
         p.next()
-        return Ok(Expr.WeakExpr(WeakExpr{ at: pos, x: some_expr(p.parse_unary()?) }))
+        return Ok(Expr.WeakExpr(WeakExpr{ at: pos, x: Some(p.parse_unary()?) }))
     }
     if k == Kind.Dotdot || k == Kind.Dotdoteq {
         // A range with no lower bound, xs[..n].
         p.next()
         let mut r = RangeExpr{ at: pos, lo: None, hi: None, inclusive: k == Kind.Dotdoteq }
-        if p.starts_expr() { r.hi = some_expr(p.parse_binary(Kind.Dotdot.precedence() + 1)?) }
+        if p.starts_expr() { r.hi = Some(p.parse_binary(Kind.Dotdot.precedence() + 1)?) }
         return Ok(Expr.RangeExpr(r))
     }
     let x = p.parse_primary()?
@@ -1924,10 +1917,10 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
                 let at = p.tok.pos
                 p.fix(at, "Write agree", at.offset, at.offset + 6, "agree", "shared is a keyword since #608 step 12, and no method or function is named shared: std/crypto/ecdh's, x25519's and x448's key agreement is agree, and a method of your own takes another name")
                 p.next()
-                x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: some_expr(x), sel: "agree" })
+                x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: Some(x), sel: "agree" })
                 continue
             }
-            x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: some_expr(x), sel: p.expect_ident()? })
+            x = Expr.SelectorExpr(SelectorExpr{ at: pos, x: Some(x), sel: p.expect_ident()? })
         } else if k == Kind.Lparen && is_command_sel(x) && p.peek(1).kind == Kind.Cmdstring {
             // X.command("..."), a command literal: the lexer made the
             // string one only when ) follows it directly.
@@ -1951,8 +1944,8 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
                 p.errors.truncate(nerr)
                 let mut c = CallExpr.empty()
                 c.at = pos
-                c.fun = some_expr(x)
-                c.args.push(Arg{ at: at, name: "", value: some_expr(Expr.BasicLit(BasicLit{ at: at, kind: Kind.String, lit: lit })), spread: false })
+                c.fun = Some(x)
+                c.args.push(Arg{ at: at, name: "", value: Some(Expr.BasicLit(BasicLit{ at: at, kind: Kind.String, lit: lit })), spread: false })
                 c.end = cl.end
                 x = Expr.CallExpr(c)
             } else {
@@ -1962,7 +1955,7 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
             p.next()
             let mut c = CallExpr.empty()
             c.at = pos
-            c.fun = some_expr(x)
+            c.fun = Some(x)
             p.skip_newlines()
             while !p.is(Kind.Rparen) && !p.is(Kind.Eof) {
                 let mut a = Arg{ at: p.tok.pos, name: "", value: None, spread: false }
@@ -1975,9 +1968,9 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
                     // ..xs: the elements of xs as the variadic part.
                     p.next()
                     a.spread = true
-                    a.value = some_expr(p.parse_binary(Kind.Dotdot.precedence() + 1)?)
+                    a.value = Some(p.parse_binary(Kind.Dotdot.precedence() + 1)?)
                 } else {
-                    a.value = some_expr(p.parse_expr_allow_lit()?)
+                    a.value = Some(p.parse_expr_allow_lit()?)
                 }
                 c.args.push(a)
                 if !p.got(Kind.Comma) { break }
@@ -1998,16 +1991,16 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
                 // f64[m].checked_add(a, b): the number with a unit.
                 p.next()
                 let mut nt = named(id.at, id.name)
-                nt.unit = some_unit(p.parse_unit_expr()?)
+                nt.unit = Some(p.parse_unit_expr()?)
                 nt.end = p.expect(Kind.Rbrack)?
-                x = Expr.TypeExpr(TypeExpr{ t: some_type(Type.NamedType(nt)) })
+                x = Expr.TypeExpr(TypeExpr{ t: Some(Type.NamedType(nt)) })
                 continue
             }
             p.next()
-            let mut ix = IndexExpr{ at: pos, x: some_expr(x), index: [Expr][], end: pos }
+            let mut ix = IndexExpr{ at: pos, x: Some(x), index: [Expr][], end: pos }
             while !p.is(Kind.Rbrack) && !p.is(Kind.Eof) {
                 if p.starts_type_only() {
-                    ix.index.push(Expr.TypeExpr(TypeExpr{ t: some_type(p.parse_type()?) }))
+                    ix.index.push(Expr.TypeExpr(TypeExpr{ t: Some(p.parse_type()?) }))
                 } else {
                     let a = p.parse_expr_allow_lit()?
                     ix.index.push(p.fallible_arg(a)?)
@@ -2018,7 +2011,7 @@ fn (p: mut Parser) parse_postfix(start: Expr) -> Result[Expr, Bail] {
             x = Expr.IndexExpr(ix)
         } else if k == Kind.Question {
             p.next()
-            x = Expr.TryExpr(TryExpr{ at: pos, x: some_expr(x) })
+            x = Expr.TryExpr(TryExpr{ at: pos, x: Some(x) })
         } else if k == Kind.Lbrace {
             // A struct literal: after a name-like expression, where no
             // block can follow.
@@ -2058,7 +2051,7 @@ fn (p: mut Parser) parse_tuple_index(x: Expr, dot: Pos) -> Result[Expr, Bail] {
     let mut e = x
     let mut d = dot
     for part in parts {
-        e = Expr.SelectorExpr(SelectorExpr{ at: d, x: some_expr(e), sel: part })
+        e = Expr.SelectorExpr(SelectorExpr{ at: d, x: Some(e), sel: part })
         d.col += part.len() as int + 1
         d.offset += part.len() as int + 1
     }
@@ -2084,7 +2077,7 @@ fn (p: mut Parser) fallible_arg(x: Expr) -> Result[Expr, Bail] {
         p.error(at, "! after an expression: T! is a type, Result[T, Error], and what is before it is not one")
         return bail()
     }
-    return Ok(Expr.TypeExpr(TypeExpr{ t: some_type(p.type_suffixes(t)) }))
+    return Ok(Expr.TypeExpr(TypeExpr{ t: Some(p.type_suffixes(t)) }))
 }
 
 // The type an expression spells: a name, pkg.Name, Name[Args], a tuple
@@ -2092,7 +2085,7 @@ fn (p: mut Parser) fallible_arg(x: Expr) -> Result[Expr, Bail] {
 fn (e: Expr) as_type() -> Option[Type] {
     match e {
         TypeExpr(te)     => {
-            if let Some(t) = te.t { return Some(t.cloned()) }
+            if let Some(t) = te.t { return Some(t) }
         }
         Ident(id)        => return Some(Type.NamedType(named(id.at, id.name)))
         SelectorExpr(se) => {
@@ -2125,7 +2118,7 @@ fn (e: Expr) as_type() -> Option[Type] {
         TryExpr(te)      => {
             let inner = te.x or return None
             let t = inner.as_type() or return None
-            return Some(Type.OptionalType(OptionalType{ elem: some_type(t), end: te.at }))
+            return Some(Type.OptionalType(OptionalType{ elem: Some(t), end: te.at }))
         }
         ParenExpr(pe)    => {
             let inner = pe.x or return None
@@ -2162,7 +2155,6 @@ fn (e: Expr) int_lit() -> Option[Type] {
 }
 
 // The type behind a ref, as a value of its own.
-fn (t: Type) cloned() -> Type => t
 
 fn is_type_like(x: Expr) -> bool => x.type_like()
 
@@ -2176,7 +2168,6 @@ fn (x: Expr) type_like() -> bool {
 }
 
 // The block behind a ref, as a value of its own.
-fn (b: Block) cloned() -> Block => b
 
 // A block in value position, which yields its last expression: a last
 // if with an else on every path is the expression it is there.
@@ -2191,7 +2182,7 @@ fn value_block(b: Block) -> Block {
             }
             _         => { }
         }
-        if let Some(s) = conv { out.stmts[n - 1] = Stmt.ExprStmt(ExprStmt{ x: some_expr(Expr.IfExpr(value_if(s))) }) }
+        if let Some(s) = conv { out.stmts[n - 1] = Stmt.ExprStmt(ExprStmt{ x: Some(Expr.IfExpr(value_if(s))) }) }
     }
     return out
 }
@@ -2202,7 +2193,7 @@ fn value_if(s: IfStmt) -> IfExpr => IfExpr{ if_: Some(value_if_stmt(s)) }
 fn value_if_stmt(s: IfStmt) -> IfStmt {
     let mut out = s
     let then = out.then
-    if let Some(t) = then { out.then = some_block(value_block(t.cloned())) }
+    if let Some(t) = then { out.then = some_block(value_block(t)) }
     let mut next: Option[Stmt] = None
     if let Some(e) = out.else_ {
         next = match e {
@@ -2228,7 +2219,7 @@ fn ends_in_else(s: IfStmt) -> bool {
 fn (p: mut Parser) parse_struct_lit(typ: Expr) -> Result[Expr, Bail] {
     let mut lit = StructLit.empty()
     lit.at = p.expect(Kind.Lbrace)?
-    lit.type = some_expr(typ)
+    lit.type = Some(typ)
     p.skip_newlines()
     if p.is(Kind.For) {
         // T{ for f in fields[T] { ...; f: value } }
@@ -2243,7 +2234,7 @@ fn (p: mut Parser) parse_struct_lit(typ: Expr) -> Result[Expr, Bail] {
         }
         s.pattern = some_pat(pat)
         discard p.expect(Kind.In)?
-        s.iter = some_expr(p.parse_header_expr()?)
+        s.iter = Some(p.parse_header_expr()?)
         let old = p.fill
         p.fill = fill_name
         s.body = some_block(p.parse_block()?)
@@ -2258,7 +2249,7 @@ fn (p: mut Parser) parse_struct_lit(typ: Expr) -> Result[Expr, Bail] {
         f.at = p.tok.pos
         f.name = p.expect_ident()?
         discard p.expect(Kind.Colon)?
-        f.value = some_expr(p.parse_expr_allow_lit()?)
+        f.value = Some(p.parse_expr_allow_lit()?)
         lit.fields.push(f)
         if !p.got(Kind.Comma) {
             p.skip_newlines()
@@ -2323,10 +2314,10 @@ fn (p: mut Parser) parse_primary() -> Result[Expr, Bail] {
     }
     if k == Kind.Chan {
         p.next()
-        let mut c = ChanExpr{ at: pos, elem: some_type(p.parse_type()?), cap: None }
+        let mut c = ChanExpr{ at: pos, elem: Some(p.parse_type()?), cap: None }
         if p.got(Kind.Lparen) {
             // chan T() is unbuffered; chan T(n) holds n values.
-            if !p.is(Kind.Rparen) { c.cap = some_expr(p.parse_expr_allow_lit()?) }
+            if !p.is(Kind.Rparen) { c.cap = Some(p.parse_expr_allow_lit()?) }
             discard p.expect(Kind.Rparen)?
         }
         return Ok(Expr.ChanExpr(c))
@@ -2349,7 +2340,7 @@ fn (p: mut Parser) parse_paren(pos: Pos) -> Result[Expr, Bail] {
         t.end = p.expect(Kind.Rparen)?
         return Ok(Expr.TupleLit(t))
     }
-    return Ok(Expr.ParenExpr(ParenExpr{ at: pos, x: some_expr(first), end: p.expect(Kind.Rparen)? }))
+    return Ok(Expr.ParenExpr(ParenExpr{ at: pos, x: Some(first), end: p.expect(Kind.Rparen)? }))
 }
 
 // After a '[': a collection literal, a typed array literal, [], or
@@ -2361,7 +2352,7 @@ fn (p: mut Parser) parse_array(pos: Pos) -> Result[Expr, Bail] {
             p.error(pos, "[]T{...} is gone: write [T][...] for a List, or [N]T{...} for an array")
             let mut a = ArrayLit.empty()
             a.at = pos
-            a.type = some_type(p.parse_type()?)
+            a.type = Some(p.parse_type()?)
             p.parse_array_elems(&a)?
             return Ok(Expr.ArrayLit(a))
         }
@@ -2383,7 +2374,7 @@ fn (p: mut Parser) parse_array(pos: Pos) -> Result[Expr, Bail] {
         // It was [N]T{...} after all.
         let n = a.elems.remove(0)
         let elem = p.parse_type()?
-        a.type = some_type(Type.ArrayType(ArrayType{ at: pos, len: some_expr(n), elem: some_type(elem) }))
+        a.type = Some(Type.ArrayType(ArrayType{ at: pos, len: Some(n), elem: Some(elem) }))
         if p.is(Kind.Lparen) {
             // [N]T(x): the array type as a conversion.
             return Ok(Expr.TypeExpr(TypeExpr{ t: a.type }))
@@ -2587,19 +2578,19 @@ fn (p: mut Parser) parse_func_lit() -> Result[Expr, Bail] {
         if p.got(Kind.Colon) {
             prm.mode = p.parse_mode()
             p.no_variadic_here("a closure", "[]T")
-            prm.type = some_type(p.parse_type()?)
+            prm.type = Some(p.parse_type()?)
         }
         p.no_default_here("a closure's parameter takes no default: it is called through its fn type, which passes every argument")?
         f.params.push(prm)
         if !p.more() { break }
     }
     f.params_end = p.expect(Kind.Rparen)?
-    if p.got(Kind.Arrow) { f.result = some_type(p.parse_type()?) }
+    if p.got(Kind.Arrow) { f.result = Some(p.parse_type()?) }
     if p.is(Kind.Fatarrow) {
         let arrow = p.tok.pos
         p.next()
         if !p.is_loop() {
-            f.expr = some_expr(p.parse_expr()?)
+            f.expr = Some(p.parse_expr()?)
             return Ok(Expr.FuncLit(f))
         }
         // fn(...) => for ...: with no result, the body is the block of
@@ -2634,11 +2625,11 @@ fn (p: mut Parser) parse_match() -> Result[MatchExpr, Bail] {
         } else {
             m.param = true
         }
-        m.subject = some_expr(Expr.Ident(id))
+        m.subject = Some(Expr.Ident(id))
     } else {
         m.own_ = p.got(Kind.Own)
         m.mut_ = !m.own_ && p.got(Kind.Mut)
-        m.subject = some_expr(p.parse_header_expr()?)
+        m.subject = Some(p.parse_header_expr()?)
     }
     discard p.expect(Kind.Lbrace)?
     p.skip_newlines()
@@ -2653,12 +2644,12 @@ fn (p: mut Parser) parse_match() -> Result[MatchExpr, Bail] {
         } else {
             arm.pattern = some_pat(p.parse_pattern()?)
         }
-        if p.got(Kind.If) { arm.guard = some_expr(p.parse_header_expr()?) }
+        if p.got(Kind.If) { arm.guard = Some(p.parse_header_expr()?) }
         discard p.expect(Kind.Fatarrow)?
         if p.is(Kind.Lbrace) {
-            arm.body = some_expr(Expr.BlockExpr(BlockExpr{ block: some_block(value_block(p.parse_block()?)), bare: false }))
+            arm.body = Some(Expr.BlockExpr(BlockExpr{ block: some_block(value_block(p.parse_block()?)), bare: false }))
         } else {
-            arm.body = some_expr(p.parse_arm_body()?)
+            arm.body = Some(p.parse_arm_body()?)
         }
         m.arms.push(arm)
         p.member_end()?
@@ -2685,10 +2676,10 @@ fn (p: mut Parser) parse_arm_body() -> Result[Expr, Bail] {
     if p.tok.kind.is_assign_op() {
         let op = p.tok.kind
         p.next()
-        s = Some(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: some_expr(x), rhs: some_expr(p.parse_expr_allow_lit()?) }))
+        s = Some(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: Some(x), rhs: Some(p.parse_expr_allow_lit()?) }))
     } else if p.is(Kind.Larrow) {
         p.next()
-        s = Some(Stmt.SendStmt(SendStmt{ at: at, chan_: some_expr(x), value: some_expr(p.parse_expr_allow_lit()?) }))
+        s = Some(Stmt.SendStmt(SendStmt{ at: at, chan_: Some(x), value: Some(p.parse_expr_allow_lit()?) }))
     } else {
         return Ok(x)
     }
@@ -2782,7 +2773,7 @@ fn (p: mut Parser) parse_fstring(pos: Pos, body: string) -> FString {
                 inner = inner[..k as int]
             }
             let x = p.interpolated(pos, inner, 2 + i as int + 1, "in f-string: ")
-            fs.parts.push(FStringPart{ text: "", x: some_expr(x), spec: spec })
+            fs.parts.push(FStringPart{ text: "", x: Some(x), spec: spec })
             i = j
             continue
         }
@@ -2863,7 +2854,7 @@ fn (p: mut Parser) parse_cmd_lit(pos: Pos, body: string) -> CmdLit {
                 part.spec = inner[k as int + 1..]
                 inner = inner[..k as int]
             }
-            part.x = some_expr(p.interpolated(pos, inner, 1 + off as int, "in command literal: "))
+            part.x = Some(p.interpolated(pos, inner, 1 + off as int, "in command literal: "))
             cl.parts.push(part)
             i = j - 1
             start = j
@@ -3093,7 +3084,7 @@ fn (p: mut Parser) parse_asm_item() -> Result[AsmItem, Bail] {
     if it.dir == "sym" || it.dir == "const" {
         // name = sym(f), name = const(e): what a function written in
         // assembly names in its template, neither in a register.
-        it.x = some_expr(p.parse_expr()?)
+        it.x = Some(p.parse_expr()?)
         discard p.expect(Kind.Rparen)?
         return Ok(it)
     }
@@ -3107,7 +3098,7 @@ fn (p: mut Parser) parse_asm_item() -> Result[AsmItem, Bail] {
     }
     p.next()
     discard p.expect(Kind.Rparen)?
-    it.x = some_expr(p.parse_expr()?)
-    if p.got(Kind.Fatarrow) { it.out = some_expr(p.parse_expr()?) }
+    it.x = Some(p.parse_expr()?)
+    if p.got(Kind.Fatarrow) { it.out = Some(p.parse_expr()?) }
     return Ok(it)
 }

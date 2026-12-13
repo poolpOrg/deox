@@ -1026,6 +1026,14 @@ func TestPrograms(t *testing.T) {
 			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
 		},
 		{
+			// x = wrap(x): the copy of x in the value assigned to x is
+			// a move (#608 step 12, part 5), in a loop and with an early
+			// return through ? right after it.
+			file:    "selfassign.dx",
+			dir:     "testdata",
+			wantOut: "three rounds: depth 3\nsix rounds: returned early at the fifth\n",
+		},
+		{
 			// A shared T copied where it is taken, as a value is (#608
 			// step 12, part 2): a let, a field, elements, a return, a
 			// capture, an argument kept, a loop, a struct holding one;
@@ -2461,6 +2469,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/refmutiter.dx", must: true},
 		{file: "testdata/sharedword.dx", must: true},
 		{file: "testdata/sharedcopy.dx", must: true},
+		{file: "testdata/selfassign.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},

@@ -1377,7 +1377,7 @@ fn (p: mut Printer) args(c: CallExpr) -> string {
 fn (p: mut Printer) struct_fields(e: StructLit) -> string {
     if let Some(fill) = e.fill {
         // T{ for f in fields[T] { ... } }: the loop, as a statement.
-        let s = Stmt.ForStmt(fill.cloned())
+        let s = Stmt.ForStmt(fill)
         if p.one_line(e.at, e.end) { return "{ " + p.stmt(s) + " }" }
         let mark = p.buf.len()
         p.indent += 1
@@ -1716,4 +1716,3 @@ fn (s: AsmStmt) show(p: mut Printer) -> string => p.asm_stmt(s)
 fn (s: Stmt) show(p: mut Printer) -> string => p.stmt(s)
 fn (s: IfStmt) show(p: mut Printer) -> string => p.if_stmt(s)
 fn (prm: Param) show(p: mut Printer) -> string => p.param(prm)
-fn (s: ForStmt) cloned() -> ForStmt => s
