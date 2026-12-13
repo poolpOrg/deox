@@ -67,7 +67,7 @@ by the square root of that branch's weight. This tolerates small
 floating-point drift, not arbitrary non-normalized input.
 
 The simulator is eager and noiseless. General multi-qubit matrices,
-hardware execution and algorithms remain separate roadmap contributions. Bell states, GHZ states and all
+hardware execution remains a separate roadmap contribution. Bell states, GHZ states and all
 four teleportation measurement branches are covered by native tests.
 
 
@@ -104,3 +104,43 @@ needs no RNG and rejects non-unitary circuits and mismatched state sizes
 before mutating the state. Measurement and reset cannot be undone by an
 adjoint. These rules describe simulated classical data, not physical
 qubit ownership or hardware capability checks.
+
+
+## Fourier transform, phase estimation and Grover
+
+Register arguments are ordered lists of distinct physical wires. Entry
+zero is the least significant bit of the register, regardless of physical
+wire number. `qft(wires)` implements the positive-sign discrete Fourier
+transform, including the final bit reversal. For a register of dimension
+D it maps basis x to amplitudes exp(2 pi i x y / D)/sqrt(D).
+`inverse_qft` is its adjoint. Tests compare every matrix column through
+four qubits to that formula and check noncontiguous, reordered wires.
+
+`phase(theta)` is diag(1, exp(i theta)). It differs from `rz(theta)` by
+a global phase that becomes observable when the operation is controlled.
+`with_control(wire)` returns a unitary circuit with one additional fresh
+control, or None if the circuit is non-unitary or already uses the wire.
+
+`phase_estimation(powers, estimates)` appends Hadamards, controlled powers,
+and the inverse QFT. Supply power k as U raised to 2^k, on work wires
+disjoint from the estimate register. All circuits must have equal quantum
+and classical register sizes. Prepare the work eigenstate and zero the
+estimate register first. The builder checks structural validity before
+appending; it cannot establish that the powers have the claimed mathematical
+relationship. Explicit powers permit efficient modular powers later without
+repeating U exponentially. Measurement is left to the caller. Exact phases,
+superposed eigenstates, arbitrary wire order and an off-grid geometric-sum
+reference are tested. The convention follows the
+[phase-estimation procedure](https://quantum.cloud.ibm.com/learning/en/courses/fundamentals-of-quantum-algorithms/phase-estimation-and-factoring/phase-estimation-procedure).
+
+`mark_basis(wires, value)` constructs a phase oracle that negates one
+register basis value and leaves all others unchanged; repeated marks cancel.
+`grover(oracle, search, iterations)` prepares a uniform search register and
+performs the requested number of oracle/diffusion steps. The diffusion is
+exactly 2|s><s|-I, including its global sign, so controlling the resulting
+circuit remains meaningful. Oracle workspace must be restored by each call.
+Unitarity is checked, but proving that an arbitrary circuit is a phase
+oracle is the caller's responsibility. The iteration count is explicit
+because it depends on how many answers the oracle marks. Tests check all
+four single-answer searches on two qubits and the analytic success
+probability 121/128 after two iterations on eight items.

@@ -204,7 +204,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `units/si`, the SI units that numbers carry and the compiler checks
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
 - **Quantum:** `quantum`, single-qubit gates and adjoints, state-vector simulation,
-  controlled operations, circuits, seeded shots and computational-basis measurement.
+  controlled operations, circuits, seeded shots, QFT, phase estimation,
+  Grover search and computational-basis measurement.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
   on it that the gradient tape trains (docs/tensors.md).
