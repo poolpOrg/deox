@@ -389,7 +389,7 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 			// holds is an interface value whose box copies may still
 			// share, a clone of this box having copied it by its count:
 			// it is made its own too before it is changed (#1497, step 3).
-			fmt.Fprintf(&sb, "%s(&b->val); ", g.uniqueFn(inner))
+			fmt.Fprintf(&sb, "if (__builtin_expect(!dx_iface_alone(b->val.box), 0)) %s(&b->val); ", g.uniqueFn(inner))
 		}
 		call := fmt.Sprintf("%s.vt->%s(%s)", v, fieldC(m.Name), strings.Join(append([]string{v + ".box"}, args...), ", "))
 		if len(waits) == 0 {

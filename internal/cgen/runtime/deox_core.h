@@ -448,6 +448,13 @@ static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *), uint6
  * other holders keep (the generated unique helper, gen.go). A frozen
  * box is never held alone. clone is NULL only for a value that cannot
  * be copied, whose box is never shared (dx_iface_copy panics). */
+/* dx_iface_alone is dx_iface_unique's common case, tested where a mut
+ * method is called before calling it: a box neither shared, frozen nor
+ * lent, held once, is the value's own already. */
+static inline bool dx_iface_alone(const dx_hdr *h) {
+	return (h->flags & (DX_SHARED | DX_IMMORTAL | DX_LENT)) == 0 && h->count == 1;
+}
+
 static inline dx_hdr *dx_iface_unique(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
 	if (h->flags & DX_LENT) return h;
 	if (!(h->flags & DX_IMMORTAL)) {

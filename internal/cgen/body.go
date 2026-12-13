@@ -4531,7 +4531,7 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		// unique with its list as any write does.
 		rp := g.tmp("rp")
 		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
-		g.w("%s(%s);", g.uniqueFn(iface), rp)
+		g.w("if (__builtin_expect(!dx_iface_alone(%s->box), 0)) %s(%s);", rp, g.uniqueFn(iface), rp)
 		recv = "(*" + rp + ")"
 	} else {
 		recv = g.genExpr(ci.Recv, false)
