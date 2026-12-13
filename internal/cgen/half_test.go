@@ -403,3 +403,56 @@ func TestHalfLLVM(t *testing.T) {
 		}
 	}
 }
+
+// TestHalfToF32Hardware holds the runtime's portable f16 to f32
+// conversion, the integer code a build without the processor's
+// conversion runs (-DDX_HALF_PORTABLE), to the processor's own
+// conversion bit for bit, for each of the 65,536 inputs: NaNs' payloads,
+// quietened as the instruction quietens them, and both zeros included.
+// TestHalfConversions holds both to a reference that takes any NaN for
+// another; this one does not. It runs where the processor converts:
+// F16C on x86-64, every arm64.
+func TestHalfToF32Hardware(t *testing.T) {
+	needCC(t)
+	var flags []string
+	switch runtime.GOARCH {
+	case "amd64":
+		flags = []string{"-mf16c"}
+	case "arm64":
+	default:
+		t.Logf("no f16 conversion instruction on %s to compare with", runtime.GOARCH)
+		return
+	}
+	include, err := filepath.Abs("runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const src = `#include <stdio.h>
+#include <string.h>
+#include "deox_core.h"
+void dx_panic_cstr(const char *msg) { (void)msg; __builtin_trap(); }
+static uint32_t hw(uint16_t b) { _Float16 x; memcpy(&x, &b, 2); return dx_f32_bits_((dx_f32)x); }
+int main(void) {
+	int bad = 0;
+	for (uint32_t u = 0; u < 0x10000; u++) {
+		uint32_t a = dx_f32_bits_(dx_f16_to_f32((dx_f16){ (uint16_t)u })), b = hw((uint16_t)u);
+		if (a != b && bad++ < 10) printf("%04x: %08x, the processor %08x\n", u, a, b);
+	}
+	printf("%d\n", bad);
+	return 0;
+}
+`
+	dir := t.TempDir()
+	c, bin := filepath.Join(dir, "h.c"), filepath.Join(dir, "h")
+	if err := os.WriteFile(c, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"-std=gnu11", "-O2", "-DDX_HALF_PORTABLE", "-I", include, "-o", bin, c}, flags...)
+	if out, err := exec.Command(target.HostCC(target.OnPath), args...).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err := exec.Command(bin).Output()
+	if err != nil || !strings.HasSuffix(string(out), "\n0\n") && string(out) != "0\n" {
+		t.Errorf("%v: inputs the portable conversion gives other bits for than the processor:\n%s", err, out)
+	}
+}
