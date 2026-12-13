@@ -1,8 +1,8 @@
 # A page that takes over the server's HTML (hydration): a design sketch
 
-Status: a sketch, with nothing built. It answers docs/components.md's
-open question on hydration with three choices and a recommendation for
-each; the choices are the user's.
+Status: designed, with nothing built. It answers docs/components.md's
+open question on hydration with three choices. The user took the
+recommendation of each on 2026-12-13: A, C and F.
 
 Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
 
@@ -87,7 +87,7 @@ a document that shows another one.
   json can encode (fields of its types, or types with `Encode` and
   `Decode`), and every page that uses it links the decoder.
 
-*Recommended: A,* in the first step. It costs no bytes, puts no
+*Recommended, and chosen by the user on 2026-12-13: A,* in the first step. It costs no bytes, puts no
 constraint on the model's type, and choice 2's check catches a state
 made differently (the data changed between the server's render and
 the page's request). B is a later step for a page whose state the
@@ -107,7 +107,7 @@ say. Its cost in bytes is measured then, on a page that needs it.
   as a patch on the wrong node.
 - **(E) Panic** at a difference.
 
-*Recommended: C.* The comparison is the walk the adoption makes
+*Recommended, and chosen by the user on 2026-12-13: C.* The comparison is the walk the adoption makes
 anyway, plus one string comparison per attribute. Its fallback is
 what every page does today, so a difference costs the work that
 hydration would have saved and nothing worse. The console line tells
@@ -129,7 +129,7 @@ that can be repaired, which no other difference in std/ui does.
 - **(H) Put the server's back.** Adoption sets each field to the
   tree's value: what the person typed is lost, as it is today.
 
-*Recommended: F.* It keeps what the person did, and the page then
+*Recommended, and chosen by the user on 2026-12-13: F.* It keeps what the person did, and the page then
 behaves as if the module had been there all along. The replay goes
 through the handlers the view already has, so it needs no new kind
 of message. A field without a handler keeps its text, as any field
