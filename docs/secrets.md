@@ -1116,7 +1116,8 @@ Each step stands alone, with its own test:
      plaintext below a call, on every kernel, but the C backend's fast
      build on the 512-bit kernels, after a seal or a forged open of 511
      bytes, from the tail kernel, which does not mark: key material
-     from both, and the seal's every whole block of plaintext (docs/threat-model.md, the known gaps;
+     from both, every whole block of the seal's plaintext and 4 pieces
+     of the forged open's (docs/threat-model.md, the known gaps;
      `TestAesGcmFrames`).
 
      What the marks cost, in instructions a call, exact (one runtime
@@ -1136,7 +1137,9 @@ Each step stands alone, with its own test:
      `open512` read H's powers through the reference, at constant
      indices, rather than copying 1 KB of them. The 256-bit ones,
      which a CPU with VAES and no AVX-512 runs, now take the keys and
-     the powers by reference too, and pay the scrub of their frames.
+     the powers by reference too, and pay the scrub of their frames;
+     they still copy the round keys and the eight powers they use into
+     locals, which the scrub clears and nothing wipes before.
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
