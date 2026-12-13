@@ -1,0 +1,92 @@
+import "os"
+
+// Package-level values that every task reads at once (#1575). A
+// package-level let is held to what a task may capture (SPEC §6.3), and
+// what it holds is marked shared when it is initialised, as a capture is
+// when its task starts: four tasks copying the same global move its
+// counts atomically. Unmarked, a lost increment freed a box the package
+// still held, and ThreadSanitizer, which CI runs these tests under on
+// both backends, reported the race. Each value is made by code that runs
+// at start-up (os.args), so that the compiler cannot freeze it into an
+// immortal constant, which was never counted.
+
+struct Counted {
+    v: int
+}
+
+let mut counted_drops = 0
+
+fn (c: own Counted) drop() => counted_drops += 1
+
+// A ref to a type with a drop: never frozen, whatever its initialiser.
+let counted = ref Counted{ v: 1 }
+
+fn args() -> int => os.args().len()
+
+let a_ref = ref Counted{ v: args() }
+let a_string = f"made {args()} at start-up"
+let a_list = [f"one {args()}", f"two {args()}", f"three {args()}"]
+
+struct Inner {
+    name: string
+    tags: List[string]
+}
+
+struct Outer {
+    inner: ref Inner
+    names: List[string]
+    pick: Option[ref Inner]
+}
+
+fn outer() -> Outer {
+    let i = ref Inner{ name: f"inner {args()}", tags: [f"t {args()}", f"u {args()}"] }
+    return Outer{ inner: i.copy(), names: [f"a {args()}", f"b {args()}"], pick: Some(i) }
+}
+
+// What the mark must reach: a ref inside a struct, a List of strings
+// inside what that ref holds, and a ref inside an Option.
+let nested = outer()
+
+// Copies every global's counted parts n times, and drops each copy.
+fn churn(n: int) -> int {
+    let mut sum = 0
+    for _ in 0..n {
+        let c = counted.copy()
+        let r = a_ref.copy()
+        let s = a_string
+        let l = a_list
+        let i = nested.inner.copy()
+        let tags = i.tags
+        let names = nested.names
+        sum += c.v + r.v + s.len() + l.len() + tags.len() + names.len() + i.name.len()
+        if let Some(p) = nested.pick {
+            let q = p.copy()
+            let first = q.tags[0]
+            sum += first.len()
+        }
+    }
+    return sum
+}
+
+@test fn tasks_copy_the_same_globals() {
+    let rounds = 20_000
+    let one = churn(1)
+    let sums = chan int(4)
+    with s = scope() {
+        for _ in 0..4 {
+            s.start(fn() {
+                sums <- churn(rounds)
+                return Ok
+            })
+        }
+        s.wait() or panic("the tasks failed")
+    }
+    for _ in 0..4 {
+        let got = <-sums or -1
+        assert(got == one * rounds, f"a task's sum {got}, want {one * rounds}: a global changed under it")
+    }
+    assert(counted_drops == 0, f"the package's Counted was dropped {counted_drops} times while the package holds it")
+    assert(a_string == f"made {args()} at start-up", "the string")
+    assert(a_list.len() == 3 && a_list[2] == f"three {args()}", "the list")
+    assert(nested.inner.tags[1] == f"u {args()}", "the nested list")
+}

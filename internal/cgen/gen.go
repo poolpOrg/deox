@@ -3623,6 +3623,19 @@ func (g *Gen) emitGlobals() {
 		}
 		val := g.coerce(g.genExpr(vd.Value, true), g.typeOf(vd.Value), v.Type)
 		g.w("%s = %s;", name, val)
+		if !vd.Mutable {
+			// Every task can reach a package-level let (SPEC §6.3), as
+			// what a task captures, and what it holds is marked shared
+			// as a capture is when its task starts: its counts move
+			// atomically from here on. What the walk reaches is
+			// everything that counts, through refs, fields, payloads,
+			// lists, maps and interface boxes; an immortal object, a
+			// constant's, is left as it is. A let mut holds only
+			// scalars (checkGlobalType) (#1575).
+			if fn := g.shareFn(v.Type); fn != "" {
+				g.w("%s(&%s);", fn, name)
+			}
+		}
 		g.flushTemps()
 	}
 	fs.pos = token.Pos{}
