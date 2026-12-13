@@ -75,6 +75,11 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
 driver_ios='^TestIOSExamples$'
+# TestFixCleanTree, `deox fix -n -target all` over std and the
+# examples on every target: 439 s on a runner, a third of a driver
+# shard by itself, and the cross-targets job's kind of check, so it
+# runs there (job_cross_targets) and not in the driver's shards.
+driver_fix='^TestFixCleanTree$'
 # SDL3 and llama.cpp have no Android build on the runner, so the
 # examples that import their headers are not built for android.
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
@@ -391,7 +396,7 @@ job_frontend() {
 
 # The driver's longest tests, in seconds on the runner, which spread its
 # shards evenly (shard_pattern); the others count three.
-driver_weights='TestFixCleanTree=300 TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
+driver_weights='TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
@@ -399,7 +404,7 @@ job_driver() {
 		read -r k n <<< "$part"
 		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
 	fi
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios"
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -577,6 +582,9 @@ job_cross_targets() {
 	local driver
 	driver=$(build_driver)
 	scripts/ci-cross-targets.sh "$driver"
+	# And `deox fix -n -target all` finds nothing to change in std and
+	# the examples (cmd/deox's TestFixCleanTree, out of the driver job).
+	run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
 }
 
 # The standard library's own tests built for wasi/wasm32 by the LLVM
