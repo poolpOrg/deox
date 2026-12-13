@@ -57,7 +57,7 @@ enum Four { A, B, C, D }
 }
 
 struct Loose {
-    frame: u40                                      // ERROR "u40 is a field width, written only as the type of a field of a @bits struct, and is no type: write u64, the standard integer that holds it (docs/layout.md)"
+    frame: u40                                      // ERROR "u40 is a field width, written only as the type of a field of a @bits struct, and is no type: write u64, the standard integer that holds it"
 }
 
 fn poke(x: mut u8) {

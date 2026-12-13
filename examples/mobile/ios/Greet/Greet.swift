@@ -23,7 +23,7 @@ enum Greet {
             var out = [UInt8](repeating: 0, count: cap)
             let n = Int(utf8.withUnsafeMutableBytes { input in
                 out.withUnsafeMutableBytes { output in
-                    greet_hello(input.baseAddress, UInt64(input.count), output.baseAddress, UInt64(cap))
+                    greet_hello(input.baseAddress, Int64(input.count), output.baseAddress, Int64(cap))
                 }
             })
             if n <= cap {

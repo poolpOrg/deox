@@ -6,13 +6,15 @@ the arithmetic operators of user types can reach, for vectors, matrices
 and exact numbers, while a reader still knows what `*` means from one
 declaration and the language still has no overloading.
 
+Issue: [#12](https://github.com/poolpOrg/deox/issues/12).
+
 ## Why
 
 SPEC §3.1 gives a user type its operators through methods of one shape:
 `a + b` is `a.add(b)` when the type declares `fn (a: T) add(b: T) ->
 T`, both operands borrowed and of the type. Everything else is refused,
 and the rule says why: with no overloading a type has one `mul`, and a
-`mul` free to take an `f64` would make `*` a product in one library and
+`mul` free to take a `float` would make `*` a product in one library and
 a scaling in the next.
 
 That rule leaves out the four things the people who most want operators
@@ -31,7 +33,7 @@ write most often:
 - **Mathematicians** write powers, and there is no exponent operator:
   `2 ** 3` parses today as `2 * *3`, a dereference.
 - **Generic algorithms** over exact numbers: a polynomial evaluated, a
-  system solved, the same code over `f64`, `bigint.Int` and a rational.
+  system solved, the same code over `float`, `bigint.Int` and a rational.
   `numeric` admits the built-in numbers only (`types.IsNumeric`), and a
   type parameter has no operators but those of its bounds, so `T: Ring[T]`
   with an interface of `add` and `mul` methods works and `a + b` in it
@@ -45,7 +47,7 @@ takes any right operand and `impl Mul<Vec3> for f32` writes `k * v`;
 shape; Python has `__rmul__`, `**` and `__getitem__` with a tuple key,
 which is what NumPy's `a[i, j]` is. Go has none of it: `z.Add(x, y)`.
 
-Each of these trades reading for writing. deoxlang can do better
+Each of these trades reading for writing. deox can do better
 because it already has the half that matters: an operator is one
 method of one fixed shape, found from the type. This sketch adds a few
 more fixed shapes, and no choice among several.
@@ -106,7 +108,7 @@ The rules that make it narrow:
   takes any type wanted of it (§4.2).
 - **The shape is fixed** as for `add`: the receiver and `k` borrowed,
   no type parameter, a new `T` returned. A `scale` of another shape,
-  `fn (p: mut Point) scale(k: f64)` as in SYNTAX.md §6, is a method and
+  `fn (p: mut Point) scale(k: float)` as in SYNTAX.md §6, is a method and
   no operator, and `p * 2.0` on its type says so.
 - **What was there is unchanged.** Unary `-` is `neg`, `==` is
   `equals` or the derived equality, `v == k` is refused, and there is no
@@ -161,7 +163,7 @@ through two methods of fixed shapes:
 
 ```
 fn (m: T) index(i: I, j: J) -> borrow E
-fn (m: mut T) index_mut(i: I, j: J) -> borrow mut E
+fn (m: mut T) index_mut(i: I, j: J) -> mut E
 ```
 
 `index` is a returned borrow of today (§2.9), derived from the
@@ -172,19 +174,19 @@ what lets `m[i, j]` be assigned, changed with a compound assignment,
 passed as `&m[i, j]` and used as the receiver of a `mut` method.
 
 ```
-pub struct Matrix { rows: size, cols: size, data: List[f64] }
+pub struct Matrix { rows: int, cols: int, data: List[float] }
 
-pub fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
+pub fn (m: Matrix) index(i: int, j: int) -> borrow float {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
-pub fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
+pub fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
-fn trace(m: Matrix) -> f64 {
+fn trace(m: Matrix) -> float {
     let mut t = 0.0
     for i in 0..m.rows { t += m[i, i] }
     return t
@@ -196,7 +198,7 @@ m[1, 1] += m[0, 1]                       // the right side first, then one index
 
 Why this is safe without new lifetimes:
 
-- A `borrow mut E` result is never bound to a name. It is used where a
+- A `mut E` result is never bound to a name. It is used where a
   place is wanted, in the one statement that indexes, and is gone at
   the end of it, as the place `m[k]` of a built-in `Map` is (§8.2).
   `let e = m[i, j]` calls `index`, not `index_mut`.
@@ -215,7 +217,7 @@ built-in collections only; a user index is a call, and the `assert` in
 it stays unless the C compiler, after `@inline`, finds it proven. Both
 methods take the same index types and give the same `E`, and a type
 with `index_mut` must have `index`. `index` may return any borrow,
-`-> borrow []f64` among them, so `m[i]` can be a row and `m[i][j]` an
+`-> []float` among them, so `m[i]` can be a row and `m[i][j]` an
 element of it.
 
 ## Generic code over numbers
@@ -252,16 +254,16 @@ fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
 }
 ```
 
-`horner` runs over `int`, where `*` traps on overflow, over `f64`, and
+`horner` runs over `int`, where `*` traps on overflow, over `float`, and
 over `bigint.Int`, which needs only `fn Int.zero()` and `fn Int.one()`
-beside the package's `zero()` and `one()`. `solve2` runs over `f64`
+beside the package's `zero()` and `one()`. `solve2` runs over `float`
 with its roundings and over a rational exactly.
 
-`decimal.Decimal` stays out, as its operators do today. Its `add`
-returns a `Result` because a sum may need more than 38 digits, and an
-operator, in a generic body as anywhere, has nowhere to put that
-failure. The error says so, as `a + b` on it does now, and names the
-method to call.
+`decimal.Decimal` stays out. Its `add` returns a `Result` because a sum
+may need more than 38 digits; `a + b` on it is arithmetic that panics
+then (its `add` is `@trap`, see "Operators that trap"), but a ring's
+`add` returns the type itself, and generic code over a ring keeps that
+promise. The error says so and names the method to call.
 
 Generic functions are compiled by the C generator only (`llEligible`,
 internal/cgen/llvm.go). In each instance it emits the built-in
@@ -276,7 +278,7 @@ Each says what to write:
 ```
 error: Vec3 has no scale(k: f32), which v * k calls; a method
        fn (v: Vec3) scale(k: f32) -> Vec3 defines v * k and k * v on it
-error: Vec3 is scaled by f32, its scale's parameter, not f64; convert
+error: Vec3 is scaled by f32, its scale's parameter, not float; convert
        the number: v * k as f32
 error: k / v: unscale divides a Vec3 by a number, v / k, and nothing
        divides a number by a Vec3; call the method k / v stands for
@@ -285,11 +287,11 @@ error: a ** b ** c reads two ways; write a ** (b ** c) or (a ** b) ** c
 error: the exponent of ** on i64 is a u64; convert it, x ** n as u64,
        which traps on a negative n
 error: a**p is now a power; for a product with a dereference write a * *p
-error: cannot index Matrix; a method fn (m: Matrix) index(i: size) ->
+error: cannot index Matrix; a method fn (m: Matrix) index(i: int) ->
        borrow E defines m[i] on it
 error: Matrix has index but no index_mut, so m[i, j] is read and not
-       assigned; declare fn (m: mut Matrix) index_mut(i: size, j: size)
-       -> borrow mut f64
+       assigned; declare fn (m: mut Matrix) index_mut(i: int, j: int)
+       -> mut float
 error: decimal.Decimal is not a ring: its add returns
        Result[decimal.Decimal, decimal.Error], and an operator returns
        the type itself; call the method and handle the result, a.add(b)?
@@ -304,7 +306,7 @@ error: decimal.Decimal is not a ring: its add returns
 - **`@scalar(f32) struct Vec3`**, an attribute: it says what `scale`'s
   parameter already says, in a second place to keep in agreement.
 - **An associated type, `interface Scaled { type Scalar ... }`**: an
-  interface method cannot name its implementer's type, since deoxlang
+  interface method cannot name its implementer's type, since deox
   has no `Self`, so `scale`'s result cannot be written there; and
   associated types are inferred from methods structurally, so it would
   come back to the method.
@@ -366,7 +368,7 @@ Each step stands alone, with its own test:
    checker knows from the assignment's target) are each refused, and
    `cannot index` on a type with no `index` names the method to
    declare. Tested by ok/operators.dx under both backends, with
-   `trace`, a `Grid` whose `index` returns a row `-> borrow []f64`
+   `trace`, a `Grid` whose `index` returns a row `-> []float`
    indexed again, an element that owns its bytes, and indices that
    print to show the order; and by err/operators.dx, where a borrow of
    `names[0]` held while `names` is moved is refused. SPEC §3.1 and
@@ -415,6 +417,12 @@ Each step stands alone, with its own test:
    `ordered_map_index` in std/prelude. SPEC §2.9, §3.1 and §8.2 and
    SYNTAX.md §5 and §14 say the rule. The tree-sitter grammar reads
    `-> borrow mut`.
+
+   Since #608 step 11's part 6 the result is written `-> mut E`, as
+   SYNTAX.md §5 has it: the place in the receiver, not a borrow.
+   `-> borrow mut E` is an error whose fix, `deox fix`, takes `borrow`
+   out (err/borrowmut.dx); the checker, the backends and the grammar
+   read `-> mut E`.
 4. **The named powers.** `T.pow`, `checked_pow`, `wrapping_pow` and
    `saturating_pow` on every integer type, in the checker and both
    backends; `math.ipow` kept as a call of `int.pow`. Test: every width,
@@ -477,7 +485,7 @@ Each step stands alone, with its own test:
    `implements` in internal/checker/checker.go, `zero` and `one` on the
    built-in numbers, and the C generator's choice per instance.
    `bigint.Int` gains `Int.zero()` and `Int.one()`. Test: `horner` over
-   `int`, `f64` and `bigint.Int`; `Decimal` refused with its message; a
+   `int`, `float` and `bigint.Int`; `Decimal` refused with its message; a
    `numeric` parameter passed to a `ring` one.
 
    *Done.* `ring` and `field` are markers of the universe
@@ -501,19 +509,19 @@ Each step stands alone, with its own test:
    type (`ringCall` and `numberStatic` in internal/cgen/reflect.go).
    `bigint.Int` gains `Int.zero()` and `Int.one()`; `rational.Rational`
    had them. Tested by ok/rings.dx under both backends, `horner` over
-   `int`, `f64` and `bigint.Int`, `solve2` over `f64` and exactly over
+   `int`, `float` and `bigint.Int`, `solve2` over `float` and exactly over
    rationals, a `numeric` parameter passed on to a `ring` one, and a
    trap of `i64`'s `*` inside the ring body; and by err/rings.dx
    (`Decimal`, `int` as a field, a type without `add` or without
    `zero`, a string, a unit, a literal, `/` on a ring, `%`, an unbounded
    parameter passed on). SPEC §3.1 and §11.1 and SYNTAX.md say the
    rule. A type's `div` is taken as a field's division whatever it
-   rounds to, so `bigint.Int`, whose `div` truncates, is a `field` by
-   this rule; see the open questions.
+   rounds to, so `bigint.Int`, whose `div` truncated, was a `field` by
+   this rule until it lost `div`; see the open questions.
 7. **`std/math/rational` and `std/math/complex`**, a field over
-   `bigint.Int` and a field over `f64` with `scale` by `f64`. Test: a
+   `bigint.Int` and a field over `float` with `scale` by `float`. Test: a
    generic Gaussian elimination solving the same systems exactly over
-   rationals and to a tolerance over `f64` and complex numbers, with
+   rationals and to a tolerance over `float` and complex numbers, with
    vectors drawn by a Python script against `fractions`, as `bigint`'s
    are (`scripts/bigint_vectors.py`).
 
@@ -527,9 +535,45 @@ Each step stands alone, with its own test:
    over the 60 systems of gauss_vectors_test.dx, drawn by
    `scripts/gauss_vectors.py` with their exact solutions from Python's
    `fractions`, 13 of them singular: exactly over `Rational`, to a
-   relative 1e-9 over `f64`, and over `Complex[f64]` for the same
+   relative 1e-9 over `float`, and over `Complex[float]` for the same
    systems multiplied by 2 - 3i, plus a system whose solution is
    complex. `r ** 3` on a `Rational` is its `pow`.
+
+## Operators that trap (#471)
+
+A method that can fail, `fn (a: Decimal) add(b: Decimal) ->
+Result[Decimal, Error]`, is behind no operator: `a + b` is refused and
+`a.add(b)?` is written. Money code reads better as arithmetic, and a
+result past a Decimal's 38 digits is as much a mistake in the program
+as an `i64` that overflows, which traps. `@trap` before the method
+says the same of it:
+
+```
+@trap pub fn (a: Decimal) add(b: Decimal) -> Result[Decimal, Error] { ... }
+
+let total = price * 3 + shipping     // panics past 38 digits, naming the operation
+let exact = price.mul(3)?            // the Result, as before
+```
+
+`a + b` is then `trapped(a.add(b), "decimal.Decimal +")`, a function of
+the prelude no program names: what `Ok` holds, or a panic with the type,
+the operator and the error's message. It is checked and compiled as
+that call, so both backends and the build-time evaluator have it with
+nothing of their own, `+=` and unary `-` included. `@trap` goes before
+`add`, `sub`, `mul`, `div`, `rem` or `neg` of the operator's shape but
+for its result, a `Result[T, E]` whose `E` is an `Error`, with
+`message() -> string`; anywhere else, and before a method of another
+result, it is an error. A `@nopanic` function that uses the operator is
+told so, and a `const` whose evaluation traps is a compile error. The
+markers `ring` and `field` still ask for the shape without a `Result`.
+
+*Done.* internal/checker/trap.go checks the attribute and writes the
+call, `trapped` is in std/prelude/prelude.dx, and the evaluator calls a
+method of a type parameter's bound, `e.message()` with `E: Error`, as
+the method of the type the parameter is bound to. The checker's
+testdata/err/trap.dx holds the misuses, and `TestTrapOperators` in
+cmd/deox runs the operators under both backends, in a const, and to a
+panic.
 
 ## Open questions
 
@@ -545,18 +589,27 @@ Each step stands alone, with its own test:
   `List[Vec3]` could be allowed too, where today it is refused for
   reading its target twice.
 - **Returned mutable borrows beyond `index_mut`.** The rule is general;
-  a `get_mut` that returns `borrow mut Option[V]` is the next candidate.
+  a `get_mut` that returns `mut Option[V]` is the next candidate.
 - **A user type's `div` as a field's.** By the rule of step 6 a type
-  with `div` is a field, and `bigint.Int` has one, which truncates: an
-  algorithm correct over a field gives wrong answers over it, as over
-  `int`, which the markers refuse. A field could ask for a method only
-  a field has (`inv`, or `recip`), or a type could say so.
+  with `div` is a field, and `bigint.Int` had one, which truncated: an
+  algorithm correct over a field gave wrong answers over it, as over
+  `int`, which the markers refuse. *Settled* for bigint (issues #554
+  and #556): `bigint.Int` has no `div` and so no `/`, and is a ring as
+  `int` is, its quotients named by how they round (`div_trunc`,
+  `div_floor`, `div_euclid`, `div_ceil`). A `div` stays the promise of
+  an exact division: `ntheory.Mod[M]` keeps one and panics on a divisor
+  that has no inverse, which only a composite `M` has
+  (docs/polynomials.md). *Settled* for `Complex[T]` too: its `div` and
+  `unscale` are declared `where T: field`, a method of some instances
+  only (SPEC §11.8), so `Complex[float]` is a field and `Complex[int]`,
+  the Gaussian integers, a ring, whose Euclidean division is
+  `div_round` and `%` (`rem`).
 - **Small integers in ring code.** `T.one() + T.one()` is how `2` is
   written; a `T.from_int(n)` would be shorter and is one more function
   every ring must have.
 - **Units.** docs/units.md gives numbers a unit, and a `Vec3` of
   metres scaled by a time is a vector of another unit, which the fixed
   result of `scale`, the type itself, cannot say.
-- **A vector-space bound,** `T: scales[f64]`, for generic code over
+- **A vector-space bound,** `T: scales[float]`, for generic code over
   types with a scalar, such as an integrator written once for `Vec2`,
   `Vec3` and docs/simd.md's `Simd[f64, 4]`.

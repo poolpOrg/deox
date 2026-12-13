@@ -240,7 +240,7 @@ struct Custom {
     bits: int
     // The message is the first n bytes of the test input, or the bytes
     // 00 01 02 03 of the sample in SP 800-185 when sample is set.
-    n: size
+    n: int
     sample: bool
     name: string
     custom: string
@@ -265,8 +265,8 @@ struct Tag {
     bits: int
     // The key is bytes 5000 to 5000 + key of the test input, the message
     // its first n bytes.
-    key: size
-    n: size
+    key: int
+    n: int
     custom: string
     // The tag, and as many bytes of the KMACXOF stream.
     tag: string

@@ -149,8 +149,8 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 	if fn.Builtin || fn.Extern != "" || fn.Decl == nil || fn.Decl.Body == nil {
 		return false
 	}
-	if g.effects && checker.DeclaredEffects(fn.Decl.Attrs) != 0 {
-		return false // entered through its C entry (effects.go)
+	if g.effects && (checker.DeclaredEffects(fn.Decl.Attrs) != 0 || checker.HasBound(fn)) {
+		return false // entered through its C entry, its rounds counted in C (effects.go)
 	}
 	if fn.Recv != nil {
 		switch fn.Name() {
@@ -411,7 +411,7 @@ func (l *llGen) scalar(t types.Type) string {
 		return "i128"
 	case types.F32:
 		return "float"
-	case types.F64:
+	case types.F64, types.Float:
 		return "double"
 	}
 	return "i64"
@@ -449,13 +449,14 @@ func intBits(b *types.Basic) int {
 }
 
 func isFloatKind(b *types.Basic) bool {
-	return b != nil && (b.Kind == types.F32 || b.Kind == types.F64 || b.Kind == types.UntypedFloat)
+	return b != nil && (b.Kind == types.F32 || b.IsDouble() || b.Kind == types.UntypedFloat)
 }
 
 type llField struct {
-	name string // the C field name, for the assertion
-	off  int64
-	typ  types.Type
+	name  string // the C field name, for the assertion
+	off   int64
+	typ   types.Type
+	boxed bool // a pointer at off to the cell of typ (boxed_llvm.go)
 }
 
 // llLayout is the memory layout of a type as the C compiler lays out
@@ -482,8 +483,178 @@ func (l *llGen) scalarLayout(t types.Type) (int64, int64) {
 		return 4, 4
 	case "i128":
 		return 16, 16
+	case "ptr":
+		n := l.ptrBytes()
+		return n, n
 	}
 	return 8, 8
+}
+
+// ptrBytes is the size of a pointer on the target: 8, or 4 on the
+// 32-bit targets (docs/targets.md, step 6).
+func (l *llGen) ptrBytes() int64 { return int64(l.g.info.Target.PointerBits() / 8) }
+
+// intptr is the integer type of a pointer's width on the target.
+func (l *llGen) intptr() string { return fmt.Sprintf("i%d", l.g.info.Target.PointerBits()) }
+
+// sizeAlign is the alignment of a 64-bit number inside a struct:
+// 8, or 4 on i386 (target.MaxScalarAlign).
+func (l *llGen) sizeAlign() int64 {
+	if a := l.g.info.Target.MaxScalarAlign(); a != 0 && a < 8 {
+		return a
+	}
+	return 8
+}
+
+// memberAlign is the alignment of t as a struct's member: its own, but
+// for a scalar on a target that aligns scalars inside structs to less
+// (target.MaxScalarAlign: an i64 or a double to 4 on i386), as
+// types.LayoutForABI lays the members out.
+func (l *llGen) memberAlign(t types.Type) int64 {
+	a := l.layoutOf(t).align
+	if m := l.g.info.Target.MaxScalarAlign(); m != 0 && a > m && l.isScalar(t) {
+		return m
+	}
+	return a
+}
+
+// hasInt128 reports whether the target's C compiler has __int128,
+// which the bridges pass an i128 as: every 64-bit target, and wasm32.
+func (l *llGen) hasInt128() bool {
+	return l.g.info.Target.PointerBits() == 64 || l.g.info.Target.IsWasm()
+}
+
+// i128ByAddr stores v, an i128, in a slot of its own and returns the
+// slot, which C reads as a dx_i128 or a dx_u128: the same 16 bytes,
+// low word first, on a little-endian target.
+func (l *llGen) i128ByAddr(v string) string {
+	p := l.allocaPlain("i128", 16, "w128")
+	l.emit("store i128 %s, ptr %s, align 16", v, p)
+	return p
+}
+
+// strDataOff is offsetof(dx_strbuf, data): the header, the length and
+// the capacity (sizes, aligned as the target aligns them in a struct),
+// then the bytes. 32 on the 64-bit targets, arm and wasm32, 28 on
+// i386; the C unit checks it once.
+func (l *llGen) strDataOff() int64 {
+	off := roundUp(l.hdrSize(), l.sizeAlign()) + 16
+	if _, ok := l.bridges["strdata"]; !ok {
+		l.bridges["strdata"] = ""
+		fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(dx_strbuf, data) == %d, \"llvm layout: dx_strbuf.data\");\n", off)
+	}
+	return off
+}
+
+// lenOff is the offset of the first `size` after a pointer at 0, in a
+// builtin record (types.Layout): a slice's len, a string's off, a
+// List's len; the next one is 8 bytes on.
+func (l *llGen) lenOff() int64 { return roundUp(l.ptrBytes(), l.sizeAlign()) }
+
+// allocFn names the allocator's function name (dx_malloc, dx_free)
+// as IR calls it: the hosted runtime's are inline wrappers (deox.h),
+// reached through their _ext twins, and the freestanding runtime's,
+// which wasi/wasm32 and none/ARCH build with, are functions.
+func (l *llGen) allocFn(name string) string {
+	if l.g.info.Target.FreeRuntime() {
+		return name
+	}
+	return name + "_ext"
+}
+
+// freeStackFloor loads the lowest address a frame may reach on the
+// freestanding runtime: dx_stack_limit and dx_stack_margin, added. It
+// returns the sum.
+func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
+	ip := l.intptr()
+	l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
+	l.declare("dx_stack_margin", "@dx_stack_margin = external constant "+ip)
+	lim, mar, sum := l.tmp(), l.tmp(), l.tmp()
+	emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
+	emit("%s = load %s, ptr @dx_stack_margin", mar, ip)
+	emit("%s = add %s %s, %s", sum, ip, lim, mar)
+	return sum
+}
+
+// stackCheck writes the prologue's check (SPEC §6.1) at probe, the
+// address of an alloca of the frame, going on at label start: deox.h's
+// DX_STACK_CHECK on a hosted target, the stack's mask and the strip
+// check behind it, and deox_free.h's on wasi/wasm32 and none/ARCH,
+// where the host sets the stack's limit and its margin is the one the
+// runtime was compiled with (dx_stack_margin). emit and block write an
+// instruction and start a block, so that the leaf's check, built as
+// text, writes the same.
+func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block func(string)) {
+	ip := l.intptr()
+	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
+	p, c := l.tmp(), l.tmp()
+	emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+	if l.g.info.Target.FreeRuntime() {
+		floor := l.freeStackFloor(emit)
+		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
+		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
+	} else {
+		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
+		// preserve_most where deox.h declares it so, on x86-64 and
+		// arm64; an ordinary call on the 32-bit targets, where it is one.
+		cc := ""
+		if arch := l.g.info.Target.Resolve().Arch; arch == "amd64" || arch == "arm64" {
+			cc = "preserve_mostcc "
+		}
+		l.declare("dx_stack_strip", "declare "+cc+"i32 @dx_stack_strip() cold nounwind readonly")
+		m, a := l.tmp(), l.tmp()
+		emit("%s = load %s, ptr @dx_stack_mask", m, ip)
+		emit("%s = and %s %s, %s", a, ip, p, m)
+		emit("%s = icmp ult %s %s, 65536", c, ip, a)
+		emit("br i1 %s, label %%stack.fail, label %%%s", c, start)
+		block("stack.fail")
+		// Zero when the stack pointer is only at a stride boundary of a
+		// larger stack; every general register is kept across it (deox.h).
+		strip, over := l.tmp(), l.tmp()
+		emit("%s = call %si32 @dx_stack_strip()", strip, cc)
+		emit("%s = icmp ne i32 %s, 0", over, strip)
+		emit("br i1 %s, label %%stack.over, label %%%s", over, start)
+	}
+	block("stack.over")
+	emit("call void @dx_stack_overflow()")
+	emit("unreachable")
+}
+
+// littleEndianArch are the architectures known to be little-endian:
+// every one the targets name (TestLLVMTagLittleEndian).
+var littleEndianArch = map[string]bool{"386": true, "amd64": true, "arm": true, "arm64": true, "riscv32": true, "riscv64": true, "wasm32": true}
+
+// storeTag writes the tag of t, an enum, at p. Where the union starts 8
+// or 16 bytes in, the tag is stored with the padding after it as 64-bit
+// words (every target is little-endian): a copy of the value reads its
+// first 8 bytes as one load, which no 4-byte store forwards to, so a
+// store of the tag alone stalled the copy of every enum value, an
+// Option's too.
+func (l *llGen) storeTag(t types.Type, tag int, p string) {
+	l.storeTagV(t, fmt.Sprint(tag), p)
+}
+
+// storeTagV is storeTag of an i32 value, a register or a constant.
+// Little-endian only: the wide store puts the tag in the low bytes,
+// where every read of it loads an i32 at offset 0 (littleEndianArch).
+func (l *llGen) storeTagV(t types.Type, tag, p string) {
+	lo := l.layoutOf(t)
+	if lo.unionOff < 8 {
+		l.emit("store i32 %s, ptr %s", tag, p)
+		return
+	}
+	if arch := l.g.info.Target.Resolve().Arch; !littleEndianArch[arch] {
+		l.errorf("the llvm backend stores an enum's tag as a little-endian word, and %s is not known to be little-endian (littleEndianArch)", arch)
+	}
+	w := tag
+	if _, err := strconv.Atoi(tag); err != nil {
+		w = l.tmp()
+		l.emit("%s = zext i32 %s to i64", w, tag)
+	}
+	l.emit("store i64 %s, ptr %s, align 8", w, p)
+	if lo.unionOff >= 16 {
+		l.emit("store i64 0, ptr %s, align 8", l.gep(p, 8))
+	}
 }
 
 // layoutOf computes the layout of any type: types.LayoutOf's, which the
@@ -500,14 +671,14 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 	}
 	lo := &llLayout{}
 	l.layouts[key] = lo
-	tl, err := types.LayoutOf(t)
+	tl, err := types.LayoutForABI(t, l.g.info.Target.PointerBits(), l.g.info.Target.MaxScalarAlign())
 	if err != nil {
 		l.errorf("the llvm backend cannot lay out %s: %v", t, err)
 		lo.size, lo.align = 1, 1
 		return lo
 	}
 	*lo = l.fromLayout(tl)
-	l.assertLayout(t, lo)
+	l.g.funcs.WriteString(l.g.layoutAsserts(t, tl, "llvm layout"))
 	// What the type holds is asserted too, once each: the C unit
 	// checks every type the IR lays out, reached through a field or
 	// not.
@@ -530,7 +701,7 @@ func (l *llGen) fromLayout(tl *types.Layout) llLayout {
 	fields := func(fs []types.FieldLayout) []llField {
 		var out []llField
 		for _, f := range fs {
-			out = append(out, llField{name: f.Name, off: f.Off, typ: f.Type})
+			out = append(out, llField{name: f.Name, off: f.Off, typ: f.Type, boxed: f.Boxed})
 		}
 		return out
 	}
@@ -548,32 +719,6 @@ func (l *llGen) fromLayout(tl *types.Layout) llLayout {
 	return lo
 }
 
-// assertLayout writes the C unit's checks that the IR's idea of a type
-// agrees with the C compiler's.
-func (l *llGen) assertLayout(t types.Type, lo *llLayout) {
-	ct := l.g.cType(t)
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "_Static_assert(sizeof(%s) == %d, \"llvm layout: size of %s\");\n", ct, lo.size, ct)
-	fmt.Fprintf(&sb, "_Static_assert(_Alignof(%s) == %d, \"llvm layout: alignment of %s\");\n", ct, lo.align, ct)
-	if _, isArr := t.(*types.Array); !isArr {
-		for _, f := range lo.fields {
-			if _, ok := t.(*types.Slice); ok {
-				continue
-			}
-			fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, %s) == %d, \"llvm layout: %s.%s\");\n", ct, f.name, f.off, ct, f.name)
-		}
-	}
-	if len(lo.variants) > 0 {
-		fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u) == %d, \"llvm layout: %s.u\");\n", ct, lo.unionOff, ct)
-		for vn, fields := range lo.variants {
-			for _, f := range fields {
-				fmt.Fprintf(&sb, "_Static_assert(offsetof(%s, u.%s.%s) == %d, \"llvm layout: %s.%s.%s\");\n", ct, variantC(vn), f.name, lo.unionOff+f.off, ct, vn, f.name)
-			}
-		}
-	}
-	l.g.funcs.WriteString(sb.String())
-}
-
 // ---------------------------------------------------------------------------
 // Bridges: C wrappers with a convention the IR can call.
 
@@ -587,7 +732,12 @@ func (l *llGen) bridgeScalar(t types.Type) (cT, irT string) {
 		return "void *", "ptr"
 	case "i128":
 		// Too wide for the 64-bit register the other integers ride in:
-		// C's __int128 and the IR's i128 are passed alike.
+		// C's __int128 and the IR's i128 are passed alike. A 32-bit C
+		// compiler has no __int128, and dx_i128 is a struct there,
+		// which C passes as an i128 is not.
+		if !l.hasInt128() {
+			l.errorf("the LLVM backend does not pass a 128-bit integer to C on %s yet: build with the C backend (docs/microcontrollers.md, open questions)", l.g.info.Target)
+		}
 		if b := basicOf(t); b != nil && isSignedKind(b) {
 			return "__int128", "i128"
 		}
@@ -620,15 +770,22 @@ func (l *llGen) toBridge(t types.Type, cT, v string) string {
 
 // bridgeFor returns the bridge of a C function instance: its name and
 // the IR argument types in order (aggregate result first, as a ptr).
+//
+// From a function that holds secrets, the bridge of one that does too
+// calls its NAME_sb, which does not scrub (scrub.go).
 func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet string) {
-	key := "inst:" + inst.name
+	callee := inst.name
+	if l.fn != nil && l.fn.scrub && l.g.scrubs(inst) {
+		callee += "_sb"
+	}
+	key := "inst:" + callee
 	if b, ok := l.bridges[key]; ok {
 		parts := strings.Split(b, "|")
 		return parts[0], strings.Split(parts[1], ","), parts[2]
 	}
 	sig := inst.sig
 	l.bridgeN++
-	name = fmt.Sprintf("dxb_%d_%s", l.bridgeN, inst.name)
+	name = fmt.Sprintf("dxb_%d_%s", l.bridgeN, callee)
 	var cParams, cArgs []string
 	irRet = "void"
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) {
@@ -665,10 +822,14 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 	for i, p := range sig.Params {
 		add(p, fmt.Sprintf("a%d", i))
 	}
-	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(cArgs, ", "))
-	if inst.fn != nil && inst.fn.Extern != "" {
+	call := fmt.Sprintf("%s(%s)", callee, strings.Join(cArgs, ", "))
+	if inst.fn != nil && isAsmFunc(inst.fn) {
+		// The program's own code, called where the caller runs (asmfunc.go).
+		call = asmDirectCall(inst, cArgs)
+	} else if inst.fn != nil && inst.fn.Extern != "" && inst.fn.Extern != "js" {
 		// A C function runs on the thread's stack, through the wrapper
-		// of its pointer type (SPEC §6.1).
+		// of its pointer type (SPEC §6.1). A JavaScript import is called
+		// as the C backend calls it, directly (js.go).
 		es := *sig
 		es.Extern = inst.fn.Extern
 		call = fmt.Sprintf("%s_call(%s)", l.g.ensureType(&es), strings.Join(append([]string{inst.name}, cArgs...), ", "))
@@ -724,6 +885,23 @@ func (l *llGen) dropBridge(t types.Type) string {
 	return name
 }
 
+// zeroInit stores t's default value at p: zero bits, or, where t holds a
+// string or an Option with a tag, the C backend's value through a
+// bridge (zeroNeedsInit).
+func (l *llGen) zeroInit(p string, t types.Type) {
+	if !l.g.zeroNeedsInit(t) {
+		l.memzero(p, t)
+		return
+	}
+	name := "dxb_zero_" + l.g.mangle(t)
+	if _, ok := l.bridges["zero:"+name]; !ok {
+		l.bridges["zero:"+name] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { *p = %s; }\n", name, l.g.cType(t), l.g.zeroValue(t))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	l.emit("call void @%s(ptr %s)", name, p)
+}
+
 // copyBridge returns the bridge copying a value of t: out, in.
 func (l *llGen) copyBridge(t types.Type) string {
 	fn := l.g.copyFn(t)
@@ -774,6 +952,7 @@ type llTemp struct {
 	cond    string // when set, an i8 flag: dropped only if it was built
 	adopted bool   // a variable took the memory: not recycled with the statement
 	scratch bool   // memory with nothing to drop (a literal, a builder), recycled with the statement
+	dropFn  string // a bridge that drops what is not a value of the program's (an f-string's builder)
 }
 
 type llVar struct {
@@ -803,6 +982,8 @@ type llFn struct {
 	elemPtrs    map[string]bool // the pointers indexPtr made to a scalar element (tbaa)
 	leafNeed    int             // for a function that may go unchecked: its stack bound (leaf.go)
 	noPanic     bool            // reached from a @nopanic function: no check, no pad (nopanic.go)
+	inlineExits bool            // nothing below it unwinds: onexits run at the exits alone, with no frame slot and no pad (leaf.go)
+	scrub       bool            // holds secrets: marks the stack, behind a scrubbing entry (scrub.go)
 	attrs       string          // function attributes, after the parameters
 	entry       strings.Builder
 	body        strings.Builder
@@ -814,6 +995,7 @@ type llFn struct {
 	xlTemps     map[checker.XlOp][]llXlTemp // the borrows counted for each operation until it is evaluated
 	placing     int                         // inside place(): the address of something that may be changed
 	reading     int                         // inside exprBase() on its own: the address of something only read
+	uniq        map[string]int              // lists made their own before the loops being emitted (hoist.go)
 	loops       []llLoop
 	term        bool
 	retT        types.Type
@@ -833,8 +1015,17 @@ type llFn struct {
 	hasErrDefer bool
 	deferVars   map[*types.Var]bool // variables a deferred statement mentions: the handler reaches them
 	temps       []*llTemp
-	outer       [][]*llTemp // the lists of the enclosing statements, pending
-	dead        bool        // the open block is unreachable code after an exit and has no terminator yet
+	// holdOn is set while an operand is stored or consumed into a value
+	// being built, with an operand after it that may leave the statement
+	// early: consume then keeps what it took on the statement's temps,
+	// under a flag in holds, until releaseHolds (earlyexit.go).
+	holdOn bool
+	holds  []*llTemp
+	// holdArg is set while an argument is made whose own parameter
+	// takes it, with an argument after it that may leave early.
+	holdArg bool
+	outer   [][]*llTemp // the lists of the enclosing statements, pending
+	dead    bool        // the open block is unreachable code after an exit and has no terminator yet
 }
 
 func (l *llGen) emit(format string, args ...any) {
@@ -967,7 +1158,6 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	fn.retBorrow = inst.sig.ResultBorrow
 	l.fn = fn
 	d := inst.fn.Decl
-	fn.deferVars = l.g.deferVars(d.Body)
 	sig := inst.sig
 	var params []string
 	ret := "void"
@@ -986,38 +1176,29 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	if l.g.noPanicFn(inst.fn) {
 		// Its callers check its bound; nothing below it unwinds.
 		fn.noPanic = true
+		fn.inlineExits = true
 		l.emit("br label %%start")
 	} else if l.g.uncheckedLeaf(inst) {
 		// Decided again once the frame is known (assemble).
 		fn.leafNeed, _ = l.g.leafNeed(inst.fn)
+		fn.inlineExits = true
 		l.emit("@LEAF@")
 	} else {
-		l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
-		l.declare("dx_stack_strip", "declare preserve_mostcc i32 @dx_stack_strip() cold nounwind readonly")
-		l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
 		probe := l.alloca("i8", 1, "probe")
-		p := l.tmp()
-		l.emit("%s = ptrtoint ptr %s to i64", p, probe)
-		m := l.tmp()
-		l.emit("%s = load i64, ptr @dx_stack_mask", m)
-		a := l.tmp()
-		l.emit("%s = and i64 %s, %s", a, p, m)
-		c := l.tmp()
-		l.emit("%s = icmp ult i64 %s, 65536", c, a)
-		l.emit("br i1 %s, label %%stack.fail, label %%start", c)
-		l.block("stack.fail")
-		// Zero when the stack pointer is only at a stride boundary of a
-		// larger stack; every general register is kept across it (deox.h).
-		strip := l.tmp()
-		l.emit("%s = call preserve_mostcc i32 @dx_stack_strip()", strip)
-		over := l.tmp()
-		l.emit("%s = icmp ne i32 %s, 0", over, strip)
-		l.emit("br i1 %s, label %%stack.over, label %%start", over)
-		l.block("stack.over")
-		l.emit("call void @dx_stack_overflow()")
-		l.emit("unreachable")
+		l.stackCheck(probe, "start", l.emit, l.block)
+	}
+	if !fn.inlineExits {
+		// What a deferred statement reads lives in the frame, where
+		// the handler finds it (leaf.go).
+		fn.deferVars = l.g.deferVars(d.Body)
 	}
 	l.block("start")
+	if l.g.scrubs(inst) {
+		fn.scrub = true
+		if l.g.scrubMarks(inst) {
+			l.scrubMark()
+		}
+	}
 	l.emit("@PUSH@")
 	l.pushScope()
 	bind := func(v *types.Var, p *types.Param, name string) {
@@ -1107,6 +1288,37 @@ func (l *llGen) emitFunc(inst *fnInst) {
 	l.fn = nil
 }
 
+// thunkScalar is the C type a thunk declares an IR function's scalar
+// parameter or result with: its own, but a 16-bit float's bits, which
+// the IR takes as an i16, where C's is a struct that i386 returns
+// through memory. A 128-bit integer, a struct where C has no __int128,
+// is refused there, as a bridge refuses it (bridgeScalar).
+func (l *llGen) thunkScalar(t types.Type) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return "uint16_t"
+	}
+	if l.scalar(t) == "i128" && !l.hasInt128() {
+		l.errorf("the LLVM backend does not pass a 128-bit integer between C and IR on %s yet: build with the C backend (docs/microcontrollers.md, open questions)", l.g.info.Target)
+	}
+	return l.g.cType(t)
+}
+
+// toThunk is name, a C value of t, as thunkScalar declares it.
+func (l *llGen) toThunk(t types.Type, name string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return name + ".bits"
+	}
+	return name
+}
+
+// fromThunk is v, of thunkScalar's type, as t's C type.
+func (l *llGen) fromThunk(t types.Type, v string) string {
+	if b := basicOf(t); b != nil && b.IsHalf() {
+		return fmt.Sprintf("((%s){ %s })", l.g.cType(t), v)
+	}
+	return v
+}
+
 // cThunkFor emits the C face of an IR function: a prototype of the IR
 // body and a static C function under the instance's name with the C
 // convention, so generated C calls it without knowing.
@@ -1127,8 +1339,8 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 			irParams = append(irParams, fmt.Sprintf("%s *%s", ct, name))
 			args = append(args, "&"+name)
 		default:
-			irParams = append(irParams, fmt.Sprintf("%s %s", ct, name))
-			args = append(args, name)
+			irParams = append(irParams, fmt.Sprintf("%s %s", l.thunkScalar(p.Type), name))
+			args = append(args, l.toThunk(p.Type, name))
 		}
 	}
 	if sig.Recv != nil {
@@ -1143,7 +1355,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	}
 	irRet := "void"
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && l.isScalar(sig.Result) {
-		irRet = l.g.cType(sig.Result)
+		irRet = l.thunkScalar(sig.Result)
 	}
 	fmt.Fprintf(&l.g.protos, "%s ll_%s(%s);\n", irRet, inst.name, ps)
 	call := fmt.Sprintf("ll_%s(%s)", inst.name, strings.Join(args, ", "))
@@ -1154,9 +1366,36 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	case sig.Result != nil && isUnit(sig.Result):
 		body = fmt.Sprintf("%s; return (%s){0};", call, l.g.cType(sig.Result))
 	case irRet != "void":
-		body = "return " + call + ";"
+		body = "return " + l.fromThunk(sig.Result, call) + ";"
 	default:
 		body = call + ";"
+	}
+	scrub := l.g.scrubs(inst)
+	if scrub {
+		// The entry scrubs what the body used (scrub.go), and NAME_sb,
+		// the thunk as it would be without, is what a C function that
+		// holds secrets calls.
+		plain := body
+		if l.g.noPanicFn(inst.fn) {
+			plain = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), plain)
+		}
+		sbHeader := bodyHeader(l.g.signatureC(inst), inst, "_sb")
+		fmt.Fprintf(&l.g.protos, "%s;\n", sbHeader)
+		fmt.Fprintf(&l.g.funcs, "%s { %s }\n", sbHeader, plain)
+		var sb strings.Builder
+		fn := "ll_" + inst.name
+		switch {
+		case hasAgg:
+			fmt.Fprintf(&sb, "%s r;\n", l.g.cType(sig.Result))
+			scrubCall(&sb, fn, strings.Join(append([]string{"&r"}, args...), ", "), "void", "\treturn r;\n")
+		case sig.Result != nil && isUnit(sig.Result):
+			scrubCall(&sb, fn, strings.Join(args, ", "), "void", fmt.Sprintf("\treturn (%s){0};\n", l.g.cType(sig.Result)))
+		case sig.Result != nil && isNeverT(sig.Result):
+			scrubCall(&sb, fn, strings.Join(args, ", "), "", "")
+		default:
+			scrubCall(&sb, fn, strings.Join(args, ", "), irRet, "")
+		}
+		body = "\n" + sb.String()
 	}
 	if l.g.noPanicFn(inst.fn) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
@@ -1169,7 +1408,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	// and a panic's trace would lose the function's name.
 	def := fmt.Sprintf("__attribute__((noinline)) %s { %s }\n", l.g.signatureC(inst), body)
 	l.g.funcs.WriteString(def)
-	if l.leaves[inst.fn] {
+	if l.leaves[inst.fn] && !scrub {
 		if l.thunks == nil {
 			l.thunks = map[string][2]string{}
 		}
@@ -1319,7 +1558,8 @@ func (l *llGen) keepTemps() {
 			// The bindings may read a literal for as long.
 			t.adopted = true
 		}
-		if !t.live || l.dropBridge(t.t) == "" {
+		if !t.live || t.dropFn != "" || l.dropBridge(t.t) == "" {
+			// A builder held for an early exit stays a temporary.
 			continue
 		}
 		lv := &llVar{t: t.t, ptr: t.ptr, owned: true, live: t.cond, ownsSlot: !t.adopted}
@@ -1343,7 +1583,10 @@ func (l *llGen) dropTemps() {
 		if !t.live || l.fn.term {
 			continue
 		}
-		fn := l.dropBridge(t.t)
+		fn := t.dropFn
+		if fn == "" {
+			fn = l.dropBridge(t.t)
+		}
 		if fn == "" {
 			continue
 		}
@@ -1395,8 +1638,33 @@ func (l *llGen) dropPending(from int) {
 // consume takes ownership of a value: a temporary stops being dropped,
 // a variable's live flag clears. A borrow is copied.
 func (l *llGen) consume(v llVal, e ast.Expr) llVal {
+	v = l.consume0(v, e)
+	if l.fn.holdOn && v.t != nil && !isTrivial(v.t) {
+		l.hold(v)
+	}
+	return v
+}
+
+func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 	if v.t == nil || isTrivial(v.t) {
 		return v
+	}
+	if e != nil && l.g.valueCopy(e) && (v.tmp == nil || v.tmp.cond != "") && v.part == nil {
+		// A value taken where its source stays: a copy of its own
+		// (checker.Info.ValueCopies). The result of an if or a match
+		// that may have borrowed is copied too, and its temporary left
+		// to be dropped where a branch made it.
+		src := v.v
+		if l.isScalar(v.t) {
+			src = l.allocaFor(v.t, "vcsrc")
+			l.store(v.t, src, v.v)
+		}
+		out := l.allocaFor(v.t, "vc")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(v.t), out, src)
+		if l.isScalar(v.t) {
+			return llVal{t: v.t, v: l.load(v.t, out)}
+		}
+		return llVal{t: v.t, v: out}
 	}
 	if v.tmp != nil {
 		v.tmp.live = false
@@ -1526,11 +1794,15 @@ func (l *llGen) gep(base string, off int64) string {
 	return p
 }
 
-// fieldPtr returns the address of a named field of a struct or tuple.
+// fieldPtr returns the address of a named field of a struct or tuple,
+// to read: a boxed field's value in its cell.
 func (l *llGen) fieldPtr(t types.Type, base, name string) (string, types.Type) {
 	lo := l.layoutOf(t)
 	for _, f := range lo.fields {
 		if f.name == name {
+			if f.boxed {
+				return l.cellRead(l.gep(base, f.off), l.g.subst(f.typ)), f.typ
+			}
 			return l.gep(base, f.off), f.typ
 		}
 	}
@@ -1538,10 +1810,64 @@ func (l *llGen) fieldPtr(t types.Type, base, name string) (string, types.Type) {
 	return base, types.Typ[types.Invalid]
 }
 
+// fieldPtrW is fieldPtr for a place to change: a boxed field's cell is
+// made unique first.
+func (l *llGen) fieldPtrW(t types.Type, base, name string) (string, types.Type) {
+	lo := l.layoutOf(t)
+	for _, f := range lo.fields {
+		if f.name == name {
+			if f.boxed {
+				return l.cellWrite(l.gep(base, f.off), l.g.subst(f.typ)), f.typ
+			}
+			return l.gep(base, f.off), f.typ
+		}
+	}
+	l.errorf("internal: no field %s in %s", name, t)
+	return base, types.Typ[types.Invalid]
+}
+
+// fieldSlot returns the address of a named field as laid out, a boxed
+// one's cell pointer included, with the field.
+func (l *llGen) fieldSlot(t types.Type, base, name string) (string, llField) {
+	lo := l.layoutOf(t)
+	for _, f := range lo.fields {
+		if f.name == name {
+			return l.gep(base, f.off), f
+		}
+	}
+	l.errorf("internal: no field %s in %s", name, t)
+	return base, llField{typ: types.Typ[types.Invalid]}
+}
+
 func (l *llGen) panic_(msg string) {
 	l.declare("dx_panic_cstr", "declare void @dx_panic_cstr(ptr)")
 	l.emit("call void @dx_panic_cstr(ptr %s)", l.cstr(msg))
 	l.emit("unreachable")
+}
+
+// releaseHint follows the message of a release build's failed check, as
+// the C runtime's DX_RELEASE_CHECK does, so that both backends print
+// the same line.
+const releaseHint = " (deox run, or a build with -g, gives the values and the place)"
+
+// checkIndexAt branches, when cond holds, to the panic that names the
+// index i, the length n and the place pos: dx_panic_index_at with a
+// record of the site, { file, line, col } as C's dx_site lays it out.
+func (l *llGen) checkIndexAt(cond, i, n string, pos token.Pos) {
+	l.declare("dx_panic_index_at", "declare void @dx_panic_index_at(i64, i64, ptr) noreturn cold")
+	file := "?"
+	if l.fn != nil && l.fn.inst != nil && l.fn.inst.fn != nil {
+		file = siteFile(l.g.fileOf(l.fn.inst.fn.Decl))
+	}
+	l.constN++
+	site := fmt.Sprintf("@.site%d", l.constN)
+	fmt.Fprintf(&l.consts, "%s = private unnamed_addr constant { ptr, i32, i32 } { ptr %s, i32 %d, i32 %d }\n", site, l.cstr(file), pos.Line, pos.Col)
+	bad, ok := l.label("bad"), l.label("ok")
+	l.emit("br i1 %s, label %%%s, label %%%s", cond, bad, ok)
+	l.block(bad)
+	l.emit("call void @dx_panic_index_at(i64 %s, i64 %s, ptr %s)", i, n, site)
+	l.emit("unreachable")
+	l.block(ok)
 }
 
 // check branches to a panic when cond holds.
@@ -1609,22 +1935,20 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.IfStmt:
 		l.ifStmt(s)
 	case *ast.WhileStmt:
-		l.whileStmt(s)
+		l.hoistLL(s, func() { l.whileStmt(s) })
 	case *ast.LoopStmt:
-		l.loopStmt(s)
+		l.hoistLL(s, func() { l.loopStmt(s) })
 	case *ast.ForStmt:
-		l.forStmt(s)
+		l.hoistLL(s, func() { l.forStmt(s) })
 	case *ast.BreakStmt:
 		l.jump(s.Label, true)
 	case *ast.ContinueStmt:
 		l.jump(s.Label, false)
 	case *ast.SendStmt:
 		l.sendStmt(s)
-	case *ast.SpawnStmt:
-		l.spawnStmt(s)
 	case *ast.SelectStmt:
 		l.selectStmt(s)
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		l.addDefer(s.Stmt, s.OnErr)
 	case *ast.WithStmt:
 		l.withStmt(s)
@@ -1651,7 +1975,9 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 		}
 		t := l.typeOf(s.Value)
 		val := l.expr(s.Value, nil)
-		owned := !isTrivial(t) && !l.g.info.Borrowed[s.Value]
+		// A borrow the checker copies (Info.ValueCopies) is owned once
+		// consume has copied it.
+		owned := !isTrivial(t) && (!l.g.info.Borrowed[s.Value] || l.g.valueCopy(s.Value))
 		if owned {
 			val = l.consume(val, s.Value)
 		}
@@ -1697,11 +2023,21 @@ func (l *llGen) declareVar(v *types.Var) {
 func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr) {
 	lv := &llVar{t: want, wipe: wipesLocal(want)}
 	val = l.coerceTo(val, want, value)
+	// What may be a borrow, the result of an if or a match whose branch
+	// borrowed, that the checker copies (Info.ValueCopies), is copied
+	// here, and the variable owns the copy.
+	copied := false
+	if l.g.info.Borrowed[value] && l.g.valueCopy(value) && !isTrivial(want) {
+		val = l.consume(val, value)
+		copied = true
+	}
 	switch {
 	case l.isScalar(want):
 		lv.ptr = l.allocaVar(want, v, sanitize(v.Name()))
 		lv.ownsSlot = true
-		if !isTrivial(want) && !l.g.info.Borrowed[value] {
+		if copied {
+			lv.owned = true
+		} else if !isTrivial(want) && !l.g.info.Borrowed[value] {
 			val = l.consume(val, value)
 			lv.owned = true
 		}
@@ -1716,11 +2052,15 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 	default:
 		lv.ptr = l.allocaFor(want, sanitize(v.Name()))
 		lv.ownsSlot = true
-		l.memcpy(lv.ptr, val.v, want)
-		if !l.g.info.Borrowed[value] && !isTrivial(want) {
-			l.consume(val, value)
+		if copied {
+			lv.owned = true
+		} else if !l.g.info.Borrowed[value] && !isTrivial(want) {
+			// Taken first: what is stored is what consume gives, a
+			// copy when the source stays.
+			val = l.consume(val, value)
 			lv.owned = true
 		}
+		l.memcpy(lv.ptr, val.v, want)
 	}
 	if lv.owned {
 		lv.live = l.alloca("i8", 1, sanitize(v.Name())+".live")
@@ -1732,6 +2072,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 }
 
 func (l *llGen) assign(s *ast.AssignStmt) {
+	if call := l.g.info.StrAppends[s]; call != nil {
+		l.stmt(&ast.ExprStmt{X: call}) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := l.g.info.OpAssigns[s]; plain != nil {
 		l.assign(plain) // a += b on a type with its own add(): a = a + b
 		return
@@ -1783,13 +2127,6 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	// A compound assignment: read, operate, write.
-	if l.g.info.SizeOffsets[s] {
-		rhs := l.expr(s.RHS, nil)
-		ptr := l.place(target)
-		cur := llVal{t: t, v: l.load(t, ptr)}
-		l.store(t, ptr, l.sizeOffset(s.Op, cur, rhs).v)
-		return
-	}
 	rhs := l.expr(s.RHS, t)
 	ptr := l.place(target)
 	cur := llVal{t: t, v: l.load(t, ptr)}
@@ -1884,7 +2221,7 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 		} else {
 			val = l.coerceTo(val, l.fn.retT, s.Value)
 			if !l.fn.retBorrow {
-				l.consume(val, s.Value)
+				val = l.consume(val, s.Value)
 			}
 			l.memcpy(l.fn.retOut, val.v, l.fn.retT)
 			// A return of an Err leaves through an error (SPEC §7.7).
@@ -2076,7 +2413,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 	l.block(body)
 	l.pushScope()
 	if v != nil {
-		lv := &llVar{t: et, ptr: l.allocaFor(et, sanitize(v.Name()))}
+		lv := &llVar{t: et, ptr: l.allocaVar(et, v, sanitize(v.Name()))}
 		l.emit("store %s %s, ptr %s", ty, cur, lv.ptr)
 		l.fn.vars[v] = lv
 		l.dbgVar(v, lv, false)
@@ -2100,8 +2437,18 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		l.emit("br i1 %s, label %%%s, label %%%s", last, done, step)
 		l.block(step)
 	}
+	// The step is taken only below hi, so it cannot overflow: nsw for a
+	// signed counter, nuw for an unsigned one or one from a constant lo
+	// of at least zero, which LLVM needs to see past a second test of
+	// the bound and to know the counter is never negative.
+	wrap := "nsw"
+	if b := basicOf(et); b != nil && !isSignedKind(b) {
+		wrap = "nuw"
+	} else if lo != "" && lo[0] >= '0' && lo[0] <= '9' {
+		wrap = "nuw nsw"
+	}
 	inc := l.tmp()
-	l.emit("%s = add %s %s, 1", inc, ty, again)
+	l.emit("%s = add %s %s %s, 1", inc, wrap, ty, again)
 	l.emit("store %s %s, ptr %s", ty, inc, iv)
 	l.backEdge(s, head)
 	l.block(done)
@@ -2203,6 +2550,11 @@ func (l *llGen) coerce(v llVal, want types.Type) llVal {
 }
 
 func (l *llGen) expr(e ast.Expr, want types.Type) llVal {
+	if lit := l.g.info.FnAdapts[e]; lit != nil {
+		// A function that lends, where one that keeps is wanted: the
+		// closure that stands for it (checker's fnadapt.go).
+		return l.expr(lit, want)
+	}
 	if lit := l.g.info.Literals[e]; lit != nil {
 		// The object the C unit defines: read in place where the type
 		// is trivial, copied into a temporary of its own where it owns
@@ -2306,11 +2658,16 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 	case *ast.StructLit:
 		return l.structLit(x)
 	case *ast.ArrayLit:
+		if inner := l.g.info.Erased[x]; inner != nil {
+			return l.expr(inner, want) // [] where a List is wanted: [T][]
+		}
 		return l.arrayLit(x, want)
 	case *ast.FString:
 		return l.fstring(x)
 	case *ast.CmdLit:
 		return l.expr(l.g.info.Erased[x], want) // the block that builds its Pipeline
+	case *ast.CollectionLit:
+		return l.expr(l.g.info.Erased[x], want) // the block that builds the collection
 	case *ast.OrExpr:
 		return l.orExpr(x, want)
 	case *ast.TupleLit:
@@ -2519,8 +2876,8 @@ func (l *llGen) stringValue(s string) llVal {
 	st := types.Typ[types.String]
 	p := l.allocaFor(st, "str")
 	l.emit("store ptr @%s, ptr %s", name, p)
-	l.emit("store i64 0, ptr %s", l.gep(p, 8))
-	l.emit("store i64 %d, ptr %s", len(s), l.gep(p, 16))
+	l.emit("store i64 0, ptr %s", l.gep(p, l.lenOff()))
+	l.emit("store i64 %d, ptr %s", len(s), l.gep(p, l.lenOff()+8))
 	// The slot is the statement's, like a temporary's: without this a
 	// function kept one for every literal it passes by address.
 	l.scratch(p, st)
@@ -2553,7 +2910,8 @@ func (l *llGen) ident(x *ast.Ident) llVal {
 	case *types.TypeName:
 		// A constant parameter used as a value.
 		if n, t, ok := constParam(o, l.fn.inst.binds); ok {
-			return llVal{t: t, v: strconv.FormatInt(n, 10)}
+			// A decimal of any width: LLVM reads it into the type's bits.
+			return llVal{t: t, v: n.String()}
 		}
 		l.errorf("%s: the llvm backend does not support %s here yet", x.At, x.Name)
 	default:
@@ -2611,7 +2969,13 @@ func (l *llGen) place(e ast.Expr) string {
 					l.store(v.t, base, v.v)
 				}
 			}
-			p, _ := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))
+			if l.fn.reading > 0 || l.fn.placing == 0 {
+				// Read where it lies: a boxed field is looked through,
+				// and its cell copied only for a change.
+				p, _ := l.fieldPtr(l.typeOf(x.X), base, selFieldC(x, sel.Field))
+				return p
+			}
+			p, _ := l.fieldPtrW(l.typeOf(x.X), base, selFieldC(x, sel.Field))
 			return p
 		}
 		if sel != nil && sel.Kind == checker.SelPkgMember {
@@ -2656,6 +3020,9 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	xt := l.typeOf(x.X)
 	base := l.exprBase(x.X)
 	if n, ok := xt.(*types.Named); ok && isMapType(xt) {
+		if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+			l.listMut(xt, base) // a value to change, in a table of its own
+		}
 		// One probe in the C helper; the key goes by address.
 		kt := l.g.subst(n.Args[0])
 		k := l.lendTo(l.expr(x.Index[0], kt), kt)
@@ -2679,18 +3046,18 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		items = l.tmp()
 		l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 		lenV = l.tmp()
-		l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, 8), l.tbaa("header"))
+		l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
 		elem = l.g.subst(u.Elem)
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
 			buf := l.tmp()
 			l.emit("%s = load ptr, ptr %s", buf, base)
 			off := l.tmp()
-			l.emit("%s = load i64, ptr %s", off, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", off, l.gep(base, l.lenOff()))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, 16))
+			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, l.lenOff()+8))
 			data := l.tmp()
-			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 24", data, buf)
+			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", data, buf, l.strDataOff())
 			items = l.tmp()
 			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %s", items, data, off)
 			elem = types.Typ[types.U8]
@@ -2701,10 +3068,15 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items, lenV, elem = base, strconv.FormatInt(n, 10), lane
 		}
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
+			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+				// An element to change: the buffer is made the
+				// list's own first.
+				l.listMut(xt, base)
+			}
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, 8), l.tbaa("header"))
+			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
 			elem = l.g.subst(n.Args[0])
 		}
 		_ = u
@@ -2718,7 +3090,14 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		// collection (bounds.go).
 		bad := l.tmp()
 		l.emit("%s = icmp uge i64 %s, %s", bad, i, lenV)
-		l.check(bad, "index out of range")
+		if l.g.debug || l.g.sites {
+			// A -g build and a test build name the index, the length and
+			// the place, as a fast or -g C build does (deox_core.h,
+			// DX_SITES).
+			l.checkIndexAt(bad, i, lenV, x.Index[0].Pos())
+		} else {
+			l.check(bad, "index out of range"+releaseHint)
+		}
 	}
 	el := l.layoutOf(elem)
 	p := l.tmp()
@@ -2880,15 +3259,38 @@ func (l *llGen) structLit(x *ast.StructLit) llVal {
 		l.errorf("%s: the llvm backend does not support this literal yet", x.At)
 		return llVal{t: t, v: p}
 	}
-	for _, fi := range x.Fields {
+	values := make([]ast.Expr, len(x.Fields))
+	for i, fi := range x.Fields {
+		values[i] = fi.Value
+	}
+	leaves, mark := laterLeaves(values), len(l.fn.holds)
+	var cells []func()
+	for i, fi := range x.Fields {
 		var ft types.Type
 		for _, f := range st.Fields {
 			if f.Name == fi.Name {
 				ft = l.g.subst(f.Type)
 			}
 		}
-		fp, _ := l.fieldPtr(t, p, fieldC(fi.Name))
-		l.storeValue(ft, fp, l.expr(fi.Value, ft), fi.Value)
+		fp, f := l.fieldSlot(t, p, fieldC(fi.Name))
+		v := l.expr(fi.Value, ft)
+		if f.boxed {
+			// Into a cell of its own (boxed_llvm.go); held as it is,
+			// and put in its cell once every operand is in.
+			tmp := l.allocaFor(ft, "boxv")
+			l.holdingStore(leaves[i], ft, tmp, v, fi.Value)
+			if leaves[i] {
+				cells = append(cells, func() { l.cellStore(fp, tmp, ft) })
+			} else {
+				l.cellStore(fp, tmp, ft)
+			}
+			continue
+		}
+		l.holdingStore(leaves[i], ft, fp, v, fi.Value)
+	}
+	l.releaseHolds(mark)
+	for _, c := range cells {
+		c()
 	}
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
@@ -2904,8 +3306,10 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 		return llVal{t: t, v: "undef"}
 	}
 	p := l.allocaFor(t, "arr")
-	if len(x.Elems) == 0 {
-		l.memzero(p, t)
+	if int64(len(x.Elems)) < arr.Len {
+		// The elements not given take the default: the whole array is
+		// the default first, and the given ones are stored over it.
+		l.zeroInit(p, t)
 	}
 	el := l.layoutOf(arr.Elem)
 	if l.g.info.Borrowed[x] {
@@ -2921,9 +3325,12 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 		}
 		return llVal{t: t, v: p}
 	}
+	leaves, mark := laterLeaves(x.Elems), len(l.fn.holds)
 	for i, e := range x.Elems {
-		l.storeValue(arr.Elem, l.gep(p, int64(i)*el.size), l.expr(e, arr.Elem), e)
+		v := l.expr(e, arr.Elem)
+		l.holdingStore(leaves[i], arr.Elem, l.gep(p, int64(i)*el.size), v, e)
 	}
+	l.releaseHolds(mark)
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
 
@@ -2932,7 +3339,30 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 	sb := l.allocaFor(sbT, "sb")
 	l.scratch(sb, sbT)
 	l.memzero(sb, sbT)
+	if n, ok := l.g.fstringBound(x); ok {
+		l.declare("dx_sb_reserve_exact", "declare void @dx_sb_reserve_exact(ptr, i64)")
+		l.emit("call void @dx_sb_reserve_exact(ptr %s, i64 %d)", sb, n)
+	}
+	// A part that leaves the statement early leaves the builder: the
+	// statement drops it on that way out (the C backend's genFString).
+	held := false
+	for _, part := range x.Parts {
+		if part.X != nil && mayLeave(part.X) {
+			held = true
+			break
+		}
+	}
+	mark := len(l.fn.holds)
+	if held {
+		l.rtBridge("dxb_rt_sb_drop", "void dxb_rt_sb_drop(dx_sb *sb) { dx_str_drop(dx_sb_into_string(sb)); }", "declare void @dxb_rt_sb_drop(ptr)")
+		flag := l.allocaPlain("i8", 1, "sbf")
+		l.emit("store i8 1, ptr %s", flag)
+		t := &llTemp{ptr: sb, live: true, cond: flag, adopted: true, dropFn: "dxb_rt_sb_drop"}
+		l.fn.temps = append(l.fn.temps, t)
+		l.fn.holds = append(l.fn.holds, t)
+	}
 	l.fstringInto(x, sb)
+	l.releaseHolds(mark)
 	l.rtBridge("dxb_rt_sb_into_string", "void dxb_rt_sb_into_string(dx_string *out, dx_sb *sb) { *out = dx_sb_into_string(sb); }", "declare void @dxb_rt_sb_into_string(ptr, ptr)")
 	st := types.Typ[types.String]
 	out := l.allocaFor(st, "fstr")
@@ -2941,8 +3371,8 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 }
 
 // fstringInto appends the pieces of an f-string to the dx_sb at sb:
-// a temporary of fstring's, or a strbuf's own for buf.push(f"..."), as
-// the C backend's genFStringInto.
+// a temporary of fstring's, or the one a string lends for
+// s.push(f"..."), as the C backend's genFStringInto.
 func (l *llGen) fstringInto(x *ast.FString, sb string) {
 	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	l.declare("dx_sb_push_bytes", "declare void @dx_sb_push_bytes(ptr, ptr, i64)")
@@ -2974,6 +3404,26 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 				break
 			}
 			t := v.t
+			if l.g.derivesFormat(t) {
+				// A struct, an enum, a collection or bytes: the C helper
+				// of its derived format (derivefmt.go), handed its address.
+				ptr := v.v
+				if l.isScalar(t) {
+					ptr = l.allocaFor(t, "fv")
+					l.store(t, ptr, v.v)
+				}
+				name := l.fmtBridge(t)
+				if part.Spec != "" {
+					tmp := l.allocaFor(sbT, "sbpad")
+					l.memzero(tmp, sbT)
+					l.emit("call void @%s(ptr %s, ptr %s)", name, tmp, ptr)
+					l.rtBridge("dxb_rt_push_fmt_sb", "void dxb_rt_push_fmt_sb(dx_sb *sb, dx_sb *tmp, const char *spec, int64_t n) { dx_string s = dx_sb_into_string(tmp); dx_sb_push_fmt_str(sb, s, spec, (dx_size)n); dx_str_drop(s); }", "declare void @dxb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
+					l.emit("call void @dxb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(part.Spec), len(part.Spec))
+					return
+				}
+				l.emit("call void @%s(ptr %s, ptr %s)", name, sb, ptr)
+				return
+			}
 			if _, named := t.(*types.Named); named && part.Spec != "" {
 				// The spec applies to the text the value formats to.
 				tmp := l.allocaFor(sbT, "sbpad")
@@ -3031,8 +3481,16 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 				}
 			case b != nil && l.isScalar(t) && intBits(b) == 128:
 				fn := map[bool]string{true: "i128", false: "u128"}[isSignedKind(b)]
-				l.declare("dx_sb_push_"+fn, fmt.Sprintf("declare void @dx_sb_push_%s(ptr, i128)", fn))
-				l.emit("call void @dx_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+				if l.hasInt128() {
+					l.declare("dx_sb_push_"+fn, fmt.Sprintf("declare void @dx_sb_push_%s(ptr, i128)", fn))
+					l.emit("call void @dx_sb_push_%s(ptr %s, i128 %s)", fn, sb, v.v)
+				} else {
+					// dx_i128 is a struct there, which C passes as it
+					// will: the value goes by address (i128ByAddr).
+					name := "dxb_rt_push_" + fn
+					l.rtBridge(name, fmt.Sprintf("void %s(dx_sb *sb, dx_%s const *v) { dx_sb_push_%s(sb, *v); }", name, fn, fn), fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+					l.emit("call void @%s(ptr %s, ptr %s)", name, sb, l.i128ByAddr(v.v))
+				}
 			case b != nil && l.isScalar(t) && intBits(b) <= 64:
 				signed := isSignedKind(b)
 				wide := l.coerce(v, map[bool]types.Type{true: types.Typ[types.Int], false: types.Typ[types.Uint]}[signed]).v
@@ -3080,16 +3538,22 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 	payload := l.gep(xv.v, lo.unionOff+fields[0].off)
 	tag := l.tmp()
 	l.emit("%s = load i32, ptr %s", tag, xv.v)
+	// The tag of what goes on: Some's as the prelude declares it, or Ok's.
+	good := 0
+	if vname == "Some" {
+		good = l.g.optTag("Some")
+	}
 	isSome := l.tmp()
-	l.emit("%s = icmp eq i32 %s, 0", isSome, tag)
+	l.emit("%s = icmp eq i32 %s, %d", isSome, tag, good)
 	some, els, done := l.label("some"), l.label("none"), l.label("endor")
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if owned {
 		// The payload moves out: the shell is not dropped, and a variable
 		// it came from holds nothing any more.
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	fb := l.fallbackFlag(owned)
+	mark, made := l.fn.body.Len(), len(l.fn.temps)
 	l.emit("br i1 %s, label %%%s, label %%%s", isSome, some, els)
 	var res string
 	if l.isScalar(inner) {
@@ -3114,10 +3578,11 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 	fv := l.neverSafe(x.Fallback, inner)
 	if !l.fn.term {
 		if owned {
-			l.consume(fv, x.Fallback)
+			fv = l.consume(fv, x.Fallback)
 		} else if fv.tmp != nil {
 			l.condTemp(fv.tmp, fb)
 		}
+		l.pathTemps(mark, made)
 		if l.isScalar(inner) {
 			l.store(inner, res, l.coerce(fv, inner).v)
 		} else {
@@ -3238,7 +3703,11 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.pushScope()
 		subj, owned, st := l.subject(tt.Value, false)
 		is := l.variantTagCond(tt.Variant, st, subj)
-		l.dropUnbound(st, subj, owned)
+		if owned && !isTrivial(st) {
+			// A temporary looked at is dropped with the statement, as
+			// the C backend drops it, not as soon as its tag is read.
+			l.newTemp(st, subj)
+		}
 		l.popScope()
 		if x.Op == token.NEQ {
 			not := l.tmp()
@@ -3249,10 +3718,6 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	}
 	if l.g.info.MixedCompares[x] {
 		return l.mixedCompare(x)
-	}
-	if l.g.info.SizeOffsets[x] {
-		a := l.expr(x.X, nil)
-		return l.sizeOffset(x.Op, a, l.expr(x.Y, nil))
 	}
 	// The operand type: the typed side, else the context, else int.
 	rt := l.typeOf(x)
@@ -3350,6 +3815,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
 	}
+	if l.g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): a plain add, which wraps.
+		r := l.tmp()
+		l.emit("%s = add %s %s, %s", r, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
+	}
 	return l.binary(x.Op, a, b, opT, x.At)
 }
 
@@ -3406,32 +3878,6 @@ func (l *llGen) mixedCompare(x *ast.BinaryExpr) llVal {
 	out := l.tmp()
 	l.emit("%s = select i1 %s, i1 %t, i1 %s", out, isNeg, k, r)
 	return llVal{t: types.Typ[types.Bool], v: out}
-}
-
-// sizeOffset is size + offset or size - offset, an operator or its
-// compound assignment: the wrapped result, and a trap when the true
-// one is not a size. Moving by a non-negative amount, it wraps
-// forward past a and below it; moving by a negative amount, backward
-// above it.
-func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
-	sub := op == token.SUB || op == token.SUB_ASSIGN
-	r := l.tmp()
-	name, sym := "add", "+"
-	if sub {
-		name, sym = "sub", "-"
-	}
-	l.emit("%s = %s i64 %s, %s", r, name, a.v, b.v)
-	neg, lt, gt, ov := l.tmp(), l.tmp(), l.tmp(), l.tmp()
-	l.emit("%s = icmp slt i64 %s, 0", neg, b.v)
-	l.emit("%s = icmp ult i64 %s, %s", lt, r, a.v)
-	l.emit("%s = icmp ugt i64 %s, %s", gt, r, a.v)
-	if sub {
-		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, lt, gt)
-	} else {
-		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, gt, lt)
-	}
-	l.check(ov, "integer overflow in "+sym)
-	return llVal{t: types.Typ[types.Size], v: r}
 }
 
 // secretCmp is a comparison of secrets of the integer type elem, a mask
@@ -3545,6 +3991,19 @@ func (l *llGen) ctBarrier(kt, v string) string {
 	l.emit("%s = shl i128 %s, 64", s, wh)
 	l.emit("%s = or i128 %s, %s", r, s, wl)
 	return r
+}
+
+// fmtBridge returns the IR-callable form of the derived format helper of
+// t (fmtFn): void f(dx_sb *sb, T const *v).
+func (l *llGen) fmtBridge(t types.Type) string {
+	fn := l.g.fmtFn(t)
+	name := "dxb_fmt_" + fn
+	if _, ok := l.bridges["fmt:"+fn]; !ok {
+		l.bridges["fmt:"+fn] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(dx_sb *sb, %s const *v) { %s(sb, v); }\n", name, l.g.cType(t), fn)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+	}
+	return name
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,
@@ -3670,7 +4129,7 @@ func (l *llGen) binary(op token.Kind, a, b llVal, t types.Type, pos token.Pos) l
 		n := l.coerce(b, types.Typ[types.Uint]).v
 		big := l.tmp()
 		l.emit("%s = icmp uge i64 %s, %d", big, n, intBits(bt))
-		l.check(big, "shift count out of range")
+		l.check(big, "shift count out of range"+releaseHint)
 		cnt := n
 		if ty != "i64" {
 			cnt = l.tmp()
@@ -3753,6 +4212,35 @@ func (l *llGen) smulo128(a, b string) (r, ov string) {
 	return r, ov
 }
 
+// carryOp is T.add_carry(a, b, c) and T.sub_borrow(a, b, c): two
+// llvm.uadd.with.overflow (or usub) calls, whose overflow bits, or'd,
+// are the carry out, the pattern LLVM selects ADC and SBB for.
+func (l *llGen) carryOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	t := l.g.subst(ci.ConvType)
+	ty := l.scalar(t)
+	a := l.coerce(l.expr(ci.Args[0], t), t)
+	b := l.coerce(l.expr(ci.Args[1], t), t)
+	c := l.coerce(l.expr(ci.Args[2], t), t)
+	op := "add"
+	if ci.Conv == "sub_borrow" {
+		op = "sub"
+	}
+	c1 := l.tmp()
+	l.emit("%s = and %s %s, 1", c1, ty, c.v)
+	s, o1 := l.overflowOp("u", op, ty, a.v, b.v)
+	r, o2 := l.overflowOp("u", op, ty, s, c1)
+	o := l.tmp()
+	l.emit("%s = or i1 %s, %s", o, o1, o2)
+	out := l.tmp()
+	l.emit("%s = zext i1 %s to %s", out, o, ty)
+	pt := l.g.subst(l.g.typeOf(x))
+	lo := l.layoutOf(pt)
+	p := l.allocaFor(pt, "carry")
+	l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.fields[0].off))
+	l.emit("store %s %s, ptr %s", ty, out, l.gep(p, lo.fields[1].off))
+	return llVal{t: pt, v: p, tmp: l.newTemp(pt, p)}
+}
+
 // intOp is the arithmetic that does not trap: wrapping, saturating
 // and checked addition, subtraction and multiplication.
 func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
@@ -3782,8 +4270,8 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		p := l.allocaFor(optT, "checked")
 		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 		tag := l.tmp()
-		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
-		l.emit("store i32 %s, ptr %s", tag, p)
+		l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, ov, l.g.optTag("None"), l.g.optTag("Some"))
+		l.storeTagV(optT, tag, p)
 		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 	}
 	// Which bound an overflow passed: the sign of what was added, or
@@ -3891,8 +4379,8 @@ func (l *llGen) pow(x *ast.CallExpr, ci *checker.CallInfo, mode string) llVal {
 		p := l.allocaFor(optT, "checked")
 		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 		tag := l.tmp()
-		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
-		l.emit("store i32 %s, ptr %s", tag, p)
+		l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, ov, l.g.optTag("None"), l.g.optTag("Some"))
+		l.storeTagV(optT, tag, p)
 		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 	}
 	bound := "-1" // every bit set: the largest unsigned value
@@ -3963,8 +4451,8 @@ func (l *llGen) enumOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	p := l.allocaFor(optT, "ordinal")
 	l.emit("store i32 %s, ptr %s", tagv, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 	otag := l.tmp()
-	l.emit("%s = select i1 %s, i32 0, i32 1", otag, ok)
-	l.emit("store i32 %s, ptr %s", otag, p)
+	l.emit("%s = select i1 %s, i32 %d, i32 %d", otag, ok, l.g.optTag("Some"), l.g.optTag("None"))
+	l.storeTagV(optT, otag, p)
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
 
@@ -4020,8 +4508,22 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 	switch ci.Kind {
 	case checker.CallConversion:
 		t := l.g.subst(ci.ConvType)
+		if ci.Conv == "downcast" {
+			return l.downcast(t, ci.Args[0])
+		}
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
+		}
+		if ci.Conv == "view" {
+			// A slice under its elements' other name: the same
+			// pointer and length, copied to a header of its own, so
+			// that a callee that narrows &(w as []f64) narrows the
+			// view and not w.
+			from := l.g.subst(l.typeOf(ci.Args[0]))
+			v := l.expr(ci.Args[0], from)
+			p := l.allocaFor(t, "view")
+			l.memcpy(p, v.v, from)
+			return llVal{t: t, v: p}
 		}
 		if ci.Conv == "shuffle" {
 			return l.simdShuffle(ci, t)
@@ -4048,6 +4550,8 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		return l.convert(v, t, ci.Conv, x.At)
 	case checker.CallIntOp:
 		return l.intOp(x, ci)
+	case checker.CallCarry:
+		return l.carryOp(x, ci)
 	case checker.CallEnumOp:
 		return l.enumOp(x, ci)
 	case checker.CallBitsOp:
@@ -4060,7 +4564,7 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 			return llVal{t: t, v: map[bool]string{true: "0x0000000000000000", false: "0"}[isFloatKind(basicOf(t))]}
 		}
 		p := l.allocaFor(t, "zero")
-		l.memzero(p, t)
+		l.zeroInit(p, t)
 		return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 	case checker.CallBuiltin:
 		return l.builtinCall(x, ci)
@@ -4103,12 +4607,12 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case *types.Basic:
 			base := l.exprBase(recv)
 			n := l.tmp()
-			l.emit("%s = load i64, ptr %s", n, l.gep(base, 16))
+			l.emit("%s = load i64, ptr %s", n, l.gep(base, l.lenOff()+8))
 			return llVal{t: types.Typ[types.Size], v: n}
 		case *types.Slice, *types.Opaque:
 			base := l.exprBase(recv)
 			n := l.tmp()
-			l.emit("%s = load i64, ptr %s", n, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", n, l.gep(base, l.lenOff()))
 			return llVal{t: types.Typ[types.Size], v: n}
 		}
 	case "copy":
@@ -4190,18 +4694,23 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case "len":
 			base := l.exprBase(ci.Recv)
 			n := l.tmp()
-			l.emit("%s = load i64, ptr %s", n, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", n, l.gep(base, l.lenOff()))
 			return llVal{t: types.Typ[types.Size], v: n}
 		}
 	}
-	// buf.push(f"...") formats straight into buf, as the C backend's
-	// does: no temporary buffer, no counted string built, pushed and
-	// freed per call. A strbuf is its dx_sb.
-	if xlField == nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "strbuf" && fn.Name() == "push" && ci.Derefs == 0 {
-		if fs, ok := ci.Args[0].(*ast.FString); ok {
-			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
-			return llVal{t: types.Unit, v: "undef"}
-		}
+	// s.push(f"...") on a string formats into s's buffer, as the C
+	// backend's does (stringPushFString).
+	if xlField == nil && l.g.stringPushFString(ci) != nil {
+		fs := ci.Args[0].(*ast.FString)
+		place := l.place(stripAnd(ci.Recv))
+		l.declare("dx_str_take_sb", "declare void @dx_str_take_sb(ptr, ptr)")
+		l.declare("dx_str_put_sb", "declare void @dx_str_put_sb(ptr, ptr)")
+		sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
+		sb := l.allocaFor(sbT, "sb")
+		l.emit("call void @dx_str_take_sb(ptr %s, ptr %s)", place, sb)
+		l.fstringInto(fs, sb)
+		l.emit("call void @dx_str_put_sb(ptr %s, ptr %s)", place, sb)
+		return llVal{t: types.Unit, v: "undef"}
 	}
 	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
 		return l.memOp(op, ci)
@@ -4244,7 +4753,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case !l.isScalar(pt):
 			v := l.expr(e, pt)
 			if p.Mode == ast.Own {
-				v = l.consume(l.coerceTo(v, pt, e), e)
+				v = l.consumeHeld(l.coerceTo(v, pt, e), e)
 			} else {
 				v = l.lendTo(v, pt)
 			}
@@ -4261,16 +4770,23 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		default:
 			v := l.coerce(l.expr(e, pt), pt)
 			if p.Mode == ast.Own && !isTrivial(pt) {
-				v = l.consume(v, e)
+				v = l.consumeHeld(v, e)
 			}
 			return l.scalar(pt) + " " + v.v
 		}
 	}
 	vals := make([]string, len(sig.Params))
 	genArgs := func() {
+		leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 		for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+			// A call among the argument's own operands sets and clears the
+			// flag for its arguments: this argument's flag is put back.
+			saved := l.fn.holdArg
+			l.fn.holdArg = leaves[i]
 			vals[i] = arg(sig.Params[i], ci.Args[i])
+			l.fn.holdArg = saved
 		}
+		l.releaseHolds(mark)
 	}
 	if ci.ArgsFirst {
 		// k * v is v.scale(k) with k written first: evaluated before
@@ -4303,13 +4819,13 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
-	if l.g.llEligible(fn) {
+	if l.g.llEligible(fn) && !l.scrubEntry(inst) {
 		// A direct call in IR.
 		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
 			out := l.allocaFor(rt, "ret")
 			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
-			return l.resultVal(rt, out, sig.ResultBorrow)
+			return l.callResult(ci, sig, rt, out)
 		}
 		if hasResult {
 			r := l.tmp()
@@ -4365,7 +4881,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	if hasResult && !l.isScalar(rt) {
 		out := l.allocaFor(rt, "ret")
 		l.emit("call void @%s(%s)", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "))
-		return l.resultVal(rt, out, sig.ResultBorrow)
+		return l.callResult(ci, sig, rt, out)
 	}
 	if hasResult {
 		r := l.tmp()
@@ -4424,7 +4940,10 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 	}
 	el := l.layoutOf(et)
-	lenP, capP := l.gep(self, 8), l.gep(self, 16)
+	if !l.g.hoistedKey(l.fn.uniq, stripAnd(ci.Recv)) {
+		l.listMut(recvT, self)
+	}
+	lenP, capP := l.gep(self, l.lenOff()), l.gep(self, l.lenOff()+8)
 	hdr := l.tbaa("header")
 	n1 := l.tmp()
 	l.emit("%s = load i64, ptr %s%s", n1, lenP, hdr)
@@ -4471,7 +4990,7 @@ func (l *llGen) listGet(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	sizeT := types.Typ[types.Size]
 	i := l.coerce(l.expr(ci.Args[0], sizeT), sizeT)
 	n1 := l.tmp()
-	l.emit("%s = load i64, ptr %s", n1, l.gep(self, 8))
+	l.emit("%s = load i64, ptr %s", n1, l.gep(self, l.lenOff()))
 	in := l.tmp()
 	l.emit("%s = icmp ult i64 %s, %s", in, i.v, n1)
 	return l.listOption(self, in, et, rt, true, func() string { return i.v })
@@ -4484,7 +5003,10 @@ func (l *llGen) listPop(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	et := l.g.subst(n.Args[0])
 	rt := l.g.subst(l.typeOf(x))
 	self := l.place(stripAnd(ci.Recv))
-	lenP := l.gep(self, 8)
+	if !l.g.hoistedKey(l.fn.uniq, stripAnd(ci.Recv)) {
+		l.listMut(l.typeOf(ci.Recv), self)
+	}
+	lenP := l.gep(self, l.lenOff())
 	n1 := l.tmp()
 	l.emit("%s = load i64, ptr %s", n1, lenP)
 	any := l.tmp()
@@ -4517,15 +5039,21 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 		l.store(et, out, l.load(et, slot))
 	} else {
 		lo := l.layoutOf(rt)
-		l.emit("store i32 0, ptr %s", out)
+		l.storeTag(rt, l.g.optTag("Some"), out)
 		l.store(et, l.gep(out, lo.unionOff+lo.variants["Some"][0].off), l.load(et, slot))
+	}
+	if !borrowed && types.StoresSecret(et) {
+		// A pop moved the element out: the slot it leaves in the
+		// buffer's slack keeps no copy of its secrets.
+		l.declare("dx_rt_wipe", "declare void @dx_rt_wipe(ptr, i64)")
+		l.emit("call void @dx_rt_wipe(ptr %s, i64 %d)", slot, el.size)
 	}
 	l.emit("br label %%%s", done)
 	l.block(none)
 	if niche {
 		l.emit("store ptr null, ptr %s", out)
 	} else {
-		l.emit("store i32 1, ptr %s", out)
+		l.storeTag(rt, l.g.optTag("None"), out)
 	}
 	l.emit("br label %%%s", done)
 	l.block(done)
@@ -4635,7 +5163,7 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 		l.emit("%s = and i1 %s, %s", ok, okLo, okHi)
 		bad := l.tmp()
 		l.emit("%s = xor i1 %s, true", bad, ok)
-		l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to))
+		l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to)+releaseHint)
 		if signed {
 			l.emit("%s = fptosi double %s to %s", r, d, tty)
 		} else {
@@ -4737,7 +5265,7 @@ func (l *llGen) convert(v llVal, to types.Type, mode string, pos token.Pos) llVa
 				l.emit("%s = or i1 %s, %s", n, bad, c)
 				bad = n
 			}
-			l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to))
+			l.check(bad, fmt.Sprintf("conversion to %s: value out of range", to)+releaseHint)
 		}
 		switch {
 		case fty == tty:

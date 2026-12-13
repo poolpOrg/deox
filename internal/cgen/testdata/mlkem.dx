@@ -15,9 +15,7 @@ import "crypto/mlkem"
 import "os"
 import "strings"
 
-fn field(s: string) -> Result[string, mlkem.Error] {
-    return Ok(hex.decode(s) or panic(f"not hex: {s}"))
-}
+fn field(s: string) -> Result[string, mlkem.Error] => Ok(hex.decode(s) or panic(f"not hex: {s}"))
 
 fn run(f: List[string]) -> Result[string, mlkem.Error] {
     let op = f[0]
@@ -60,15 +58,15 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"mlkem: {e.message()}")
+            eprintln(f"mlkem: {e.message()}")
             os.exit(1)
         }
     }
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(strings.split(line, " ")) {
-            Ok(a)  => print(f"ok {a}")
-            Err(e) => print(f"err {e.message()}")
+            Ok(a)  => println(f"ok {a}")
+            Err(e) => println(f"err {e.message()}")
         }
     }
 }

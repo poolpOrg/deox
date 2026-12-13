@@ -1,0 +1,33 @@
+import "runtime"
+
+struct Sink {
+    held: List[ref mut Node]
+}
+
+struct Node {
+    id: string
+    next: Option[ref mut Node]
+    sink: ref mut Sink
+}
+
+fn (n: own Node) drop() {
+    if let Some(x) = n.next {
+        n.sink.held.push(x.copy())
+    }
+    println(f"drop {n.id}")
+}
+
+fn main() {
+    let sink = ref mut Sink{ held: [] }
+    {
+        let a = ref mut Node{ id: "a", next: None, sink: sink.copy() }
+        let b = ref mut Node{ id: "b", next: None, sink: sink.copy() }
+        a.next = Some(b.copy())
+        b.next = Some(a.copy())
+    }
+    runtime.collect_cycles()
+    println(f"kept {sink.held.len()}")
+    for k in sink.held {
+        println(f"kept id {k.id}")
+    }
+}

@@ -22,61 +22,61 @@ import "compress/zstd"
 
 struct Drip {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (d: mut Drip) read(max: size) -> Result[string, io.Error] {
+fn (d: mut Drip) read(max: int) -> Result[string, io.Error] {
     let mut n = d.data.len() - d.pos
     if n > max { n = max }
     if n > d.step { n = d.step }
-    let out = d.data[d.pos..d.pos + n].copy()
+    let out = d.data[d.pos..d.pos + n]
     d.pos += n
     return Ok(out)
 }
 
-fn sample(seed: u64, len: size) -> string {
-    let mut sb = strbuf()
+fn sample(seed: u64, len: int) -> string {
+    let mut sb = ""
     let mut x = seed
     while sb.len() < len {
         x = x ^ (x << 13)
         x = x ^ (x >> 7)
         x = x ^ (x << 17)
         let kind = x % 8
-        let n = 1 + ((x >> 8) % 300) as size
+        let n = 1 + ((x >> 8) % 300) as int
         if kind < 3 || sb.len() < 4 {
             // Literals.
             for i in 0..n { sb.push_byte(u8.truncate((x >> 20) + i as u64 * 7)) }
         } else if kind < 5 {
             // A run: a match at distance one to seven.
-            sb.copy_within(sb.len() - 1 - ((x >> 20) % 7) as size % sb.len(), n)
+            sb.copy_within(sb.len() - 1 - ((x >> 20) % 7) as int % sb.len(), n)
         } else {
             // A match from anywhere before.
-            sb.copy_within(((x >> 20) % sb.len() as u64) as size, n)
+            sb.copy_within(((x >> 20) % sb.len() as u64) as int, n)
         }
     }
     sb.truncate(len)
-    return sb.into_string()
+    return sb
 }
 
 fn archives(dir: string) -> Result[int, Error] {
     let mut wrong = 0
     // One Deflater for many streams.
     let mut d = flate.deflater(6)
-    for round in 0..4 as size {
+    for round in 0..4 as int {
         let data = sample(round as u64 + 99, 5000 + round * 30000)
         d.reset()
-        let mut out = strbuf()
+        let mut out = ""
         d.add(&out, data[..data.len() / 2], false)
         d.add(&out, data[data.len() / 2..], true)
-        let packed = out.into_string()
+        let packed = out
         if packed != flate.deflate(data, 6) && (flate.inflate(packed) or "") != data { wrong += 1 }
         if (flate.inflate(packed) or "") != data { wrong += 1 }
     }
     // A zip archive written to a file and read back from the file.
     let path = dir + "/a.zip"
     let mut w = zip.writer(os.create(path)?)
-    for i in 0..40 as size { w.add(zip.member(f"m{i}"), sample(i as u64, 100 + i * 700))? }
+    for i in 0..40 as int { w.add(zip.member(f"m{i}"), sample(i as u64, 100 + i * 700))? }
     w.close()?
     let a = zip.open(path)?
     if a.entries.len() != 40 { wrong += 1 }
@@ -109,17 +109,17 @@ fn streams() -> u64 {
     // Lengths on both sides of a block, so the whole-block and the
     // byte-wise paths both run.
     for n in [0, 1, 63, 64, 65, 200, 1000] {
-        sum = sum ^ xxhash.sum64(chacha20.xor(key, "0123456789ab", 1, text[..n as size]) or "", 1)
+        sum = sum ^ xxhash.sum64(chacha20.xor(key, "0123456789ab", 1, text[..n as int]) or "", 1)
         let c = aes.new(key) or panic("aes")
-        sum = sum ^ xxhash.sum64(c.ctr("0123456789abcdef", text[..n as size]) or "", 2)
+        sum = sum ^ xxhash.sum64(c.ctr("0123456789abcdef", text[..n as int]) or "", 2)
         let mut x = sha3.new_shake256()
         x.update(text)
         let mut xo = x.xof()
-        sum = sum ^ xxhash.sum64(xo.take(n as size) + xo.take(7), 3)
+        sum = sum ^ xxhash.sum64(xo.take(n as int) + xo.take(7), 3)
         let mut h = blake3.new()
         h.update(text)
         let mut ho = h.xof()
-        sum = sum ^ xxhash.sum64(ho.take(n as size) + ho.take(7), 4)
+        sum = sum ^ xxhash.sum64(ho.take(n as int) + ho.take(7), 4)
     }
     return sum
 }
@@ -127,27 +127,27 @@ fn streams() -> u64 {
 fn main() {
     let mut bad = 0
     let mut sum: u64 = 0
-    for round in 0..6 as size {
+    for round in 0..6 as int {
         let data = sample(round as u64 * 7919 + 13, 1000 + round * 90000)
         sum = sum ^ xxhash.sum64(data, round as u64)
         let l = lz4.compress(data)
         if (lz4.decompress(l) or "") != data { bad += 1 }
-        let mut lr = lz4.reader(Drip{ data: l.copy(), pos: 0, step: 1 + round * 977 })
+        let mut lr = lz4.reader(Drip{ data: l, pos: 0, step: 1 + round * 977 })
         if (io.read_all(&lr) or "") != data { bad += 1 }
         if (lz4.decompress_block(lz4.compress_block(data), data.len()) or "") != data { bad += 1 }
         let z = zstd.compress(data, 3)
         if (zstd.decompress(z) or "") != data { bad += 1 }
-        let mut zr = zstd.reader(Drip{ data: z.copy(), pos: 0, step: 1 + round * 613 })
+        let mut zr = zstd.reader(Drip{ data: z, pos: 0, step: 1 + round * 613 })
         if (io.read_all(&zr) or "") != data { bad += 1 }
         // Two frames in one input decode to both contents.
         if (zstd.decompress(z + z) or "") != data + data { bad += 1 }
         if (lz4.decompress(l + l) or "") != data + data { bad += 1 }
     }
-    print(f"{bad} {sum:016x}")
+    println(f"{bad} {sum:016x}")
     let dir = os.mkdir_temp("", "deox-lzround-*") or panic("no temporary directory")
     match archives(dir) {
-        Ok(n)  => print(f"{n} {streams():016x}")
-        Err(e) => print(f"failed: {e.message()}")
+        Ok(n)  => println(f"{n} {streams():016x}")
+        Err(e) => println(f"failed: {e.message()}")
     }
     discard os.remove_all(dir)
 }

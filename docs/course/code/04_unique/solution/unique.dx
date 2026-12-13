@@ -1,0 +1,9 @@
+/// unique returns the numbers of xs without the repeats: each number
+/// once, where it first is.
+fn unique(xs: []int) -> List[int] {
+    let mut out = [int][]
+    for x in xs {
+        if !out.contains(x) { out.push(x) }
+    }
+    return out
+}

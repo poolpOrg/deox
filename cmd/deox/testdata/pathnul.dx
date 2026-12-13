@@ -1,0 +1,40 @@
+// A path that holds a NUL byte names no file: C would end the string
+// there, and "keep\0.txt" would write, rename or remove "keep". Each
+// operation answers invalid argument, and keep is left as it was.
+
+import "io"
+import "os"
+
+fn say(what: string, r: Result[(), io.Error]) {
+    match r {
+        Ok(_)  => println(f"{what}: ok")
+        Err(e) => println(f"{what}: {e}")
+    }
+}
+
+fn main() {
+    let dir = os.args()[1]
+    let path_nul = "PATH\u{0}X"
+    let keep = f"{dir}/keep"
+    let bad = keep + "\u{0}.txt"
+    say("write keep", os.write_file(keep, "precious"))
+    say("write", os.write_file(bad, "overwritten"))
+    say("rename from", os.rename(bad, f"{dir}/moved"))
+    say("rename to", os.rename(f"{dir}/moved", bad))
+    say("mkdir", os.mkdir(bad))
+    say("remove", os.remove(bad))
+    match os.stat(bad) {
+        Ok(_)  => println("stat: ok")
+        Err(e) => println(f"stat: {e}")
+    }
+    match os.read_file(bad) {
+        Ok(s)  => println(f"read: {s}")
+        Err(e) => println(f"read: {e}")
+    }
+    println(f"exists: {os.exists(bad)}")
+    println(f"env: {os.env(path_nul)}")
+    match os.read_file(keep) {
+        Ok(s)  => println(f"keep: {s}")
+        Err(e) => println(f"keep: {e}")
+    }
+}

@@ -1,0 +1,86 @@
+// The body of a one-line loop, or of an else, that holds an array
+// literal wrapped for width opens as a block's does (wrapopens), so
+// that a second run prints the same thing.
+
+fn mix(v: Simd[u8, 16], n: int) -> Simd[u8, 16] {
+    let mut x = v
+    let mut k = 0
+    for _ in 0..4 {
+        x = Simd[u8, 16].shuffle(x, x, [
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0,
+        ])
+    }
+    while k < n {
+        x = x ^ Simd[u8, 16].shuffle(x, x, [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            0,
+        ])
+    }
+    loop {
+        x = Simd[u8, 16].shuffle(x, x, [
+            0x0f,
+            0x0e,
+            0x0d,
+            0x0c,
+            0x0b,
+            0x0a,
+            0x09,
+            0x08,
+            0x07,
+            0x06,
+            0x05,
+            0x04,
+        ])
+    }
+    if n > 9 { k = 0 } else {
+        x = Simd[u8, 16].shuffle(x, x, [
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+        ])
+    }
+    for _ in 0..2 { x = Simd[u8, 16].shuffle(x, x, [1, 0, 3, 2]) }
+    return x
+}

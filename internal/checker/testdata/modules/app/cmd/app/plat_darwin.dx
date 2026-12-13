@@ -1,1 +1,1 @@
-fn platform() -> string { return "darwin" }
+fn platform() -> string => "darwin"

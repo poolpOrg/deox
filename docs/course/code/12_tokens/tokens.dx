@@ -1,0 +1,30 @@
+/// What a piece of an expression is.
+enum Kind {
+    Number(value: int)
+    Plus
+    Minus
+    Times
+    Over
+    Open
+    Close
+}
+
+/// A piece of an expression, and where it starts in the text.
+struct Token {
+    kind: Kind
+    at: int
+}
+
+/// What can go wrong, and where in the text.
+enum CalcError {
+    BadCharacter(at: int)
+    Expected(what: string, at: int)
+    DivideByZero(at: int)
+}
+
+/// tokens cuts a text into its pieces: numbers, the four operators and
+/// the two parentheses. Spaces separate pieces and are left out. Any
+/// other character is an error, with its place.
+fn tokens(text: string) -> Result[List[Token], CalcError] {
+    panic("todo: tokens")
+}

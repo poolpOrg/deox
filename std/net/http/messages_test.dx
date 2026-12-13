@@ -1,0 +1,139 @@
+// http's messages alone, with no connection: the tests that run
+// wherever the messages build, a page's wasi/wasm32 among them
+// (docs/http-one-client.md, step 1). The client's and the server's are
+// in http_test.dx and the files beside it, built where they are.
+import "io"
+import "strings"
+
+// A Reader that hands out fixed pieces, so lines and bodies straddle reads.
+struct Fixed {
+    data: string
+    pos: int
+    step: int
+}
+
+fn (f: mut Fixed) read(max: int) -> Result[string, io.Error] {
+    if f.pos >= f.data.len() { return Ok("") }
+    let mut n = if f.step < max { f.step } else { max }
+    if f.pos + n > f.data.len() { n = f.data.len() - f.pos }
+    let out = f.data[f.pos..f.pos + n]
+    f.pos += n
+    return Ok(out)
+}
+
+fn fixed(data: string, step: int) -> io.BufReader[Fixed] {
+    return io.buffered(Fixed{ data: data, pos: 0, step: step })
+}
+
+@test fn headers_ignore_case_and_keep_order() {
+    let mut h = headers()
+    h.add("Content-Type", "text/plain")
+    h.add("X-Tag", "one")
+    h.add("x-tag", "two")
+    assert((h.get("content-type") or "?") == "text/plain", "get without case")
+    assert(h.get_all("X-TAG").len() == 2 && (h.get_all("X-TAG").get(1) or "") == "two", "every value, in order")
+    assert(h.contains("x-Tag") && !h.contains("Nope"), "contains")
+    h.set("X-Tag", "three")
+    assert(h.get_all("x-tag").len() == 1 && (h.get("X-Tag") or "") == "three" && h.len() == 2, "set replaces all")
+    h.remove("content-type")
+    assert(h.len() == 1 && !h.contains("Content-Type"), "remove")
+    let mut seen = ""
+    h.each(fn(name, value) { seen = seen + name + "=" + value })
+    assert(seen == "X-Tag=three", seen)
+}
+
+@test fn reads_requests_and_responses() -> ()! {
+    let mut r = fixed("POST /path/x?k=v HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nX-A: 1\r\n\r\nhelloGET / HTTP/1.0\r\n\r\n", 7)
+    let req = read_request(&r)? or panic("no request")
+    assert(req.method == "POST" && req.path() == "/path/x" && (req.query("k") or "?") == "v", f"{req.method} {req.path()}")
+    assert(req.proto == "HTTP/1.1" && (req.headers.get("x-a") or "?") == "1" && req.body == "hello", f"body {req.body}")
+    let second = read_request(&r)? or panic("no second request")
+    assert(second.method == "GET" && second.proto == "HTTP/1.0" && second.body == "", "a second request on the same stream")
+    match read_request(&r)? {
+        Some(_) => panic("a third request")
+        None    => { }
+    }
+    let mut chunked = fixed("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n6;ext=1\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\nTrailer: x\r\n\r\n", 5)
+    let resp = read_response(&chunked, false)?
+    assert(resp.status == 200 && resp.reason == "OK" && resp.body == "Wikipedia in \r\n\r\nchunks.", f"chunked body {resp.body}")
+    let mut closed = fixed("HTTP/1.0 404 Not Found\r\nX: y\r\n\r\nall the rest", 3)
+    let until_close = read_response(&closed, false)?
+    assert(until_close.status == 404 && until_close.body == "all the rest", "a body up to the close")
+    let mut head = fixed("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n", 64)
+    assert(read_response(&head, true)?.body == "", "HEAD has no body whatever the length says")
+    let mut short = fixed("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", 64)
+    match read_response(&short, false) {
+        Ok(_)  => panic("accepted a short body")
+        Err(e) => assert(e.message() == "http: malformed body ended early", e.message())
+    }
+    let mut bad = fixed("HTTP/1.1 200 OK\r\nno colon\r\n\r\n", 64)
+    match read_response(&bad, false) {
+        Ok(_)  => panic("accepted a bad header")
+        Err(e) => assert(strings.starts_with(e.message(), "http: malformed header line"), e.message())
+    }
+    return Ok
+}
+
+@test fn formats_messages() -> ()! {
+    let mut req = request("post", "http://example.com:8080/a b?x=1", "data")?
+    req.headers.add("X-Thing", "yes")
+    let text = format_request(req)
+    assert(text == "POST /a%20b?x=1 HTTP/1.1\r\nHost: example.com:8080\r\nX-Thing: yes\r\nContent-Length: 4\r\n\r\ndata", text)
+    let plain = format_request(request("GET", "http://example.com/", "")?)
+    assert(plain == "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", plain)
+    let secure = format_request(request("GET", "https://example.com:443/", "")?)
+    assert(secure == "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n", secure)
+    let odd = format_request(request("GET", "https://example.com:80/", "")?)
+    assert(odd == "GET / HTTP/1.1\r\nHost: example.com:80\r\n\r\n", odd)
+    let mut resp = typed(201, "application/json", "{}")
+    resp.headers.add("X-Id", "7")
+    let out = format_response(resp, false)
+    assert(out == "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nX-Id: 7\r\nContent-Length: 2\r\n\r\n{}", out)
+    assert(format_response(response(200, "hi"), true) == "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n", "HEAD leaves the body out")
+    assert(format_response(response(204, ""), false) == "HTTP/1.1 204 No Content\r\n\r\n", "204 has no length")
+    let red = redirect(303, "/elsewhere")
+    assert(red.status == 303 && (red.headers.get("location") or "?") == "/elsewhere" && !red.ok() && response(200, "").ok(), "redirect and ok")
+    return Ok
+}
+
+// A target in origin form is a path, whatever it starts with: "//a/b"
+// names no host (hunt-17, H17-7).
+@test fn an_origin_form_target_is_a_path() -> ()! {
+    for (target, path) in [
+        ("//admin/secret", "//admin/secret"),
+        ("//x", "//x"),
+        ("/a//b", "/a//b"),
+        ("/p?q=1", "/p"),
+    ] {
+        let mut r = fixed(f"GET {target} HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+        let req = read_request(&r)? or panic("no request")
+        assert(req.path() == path && req.url.host == "" && (req.headers.get("host") or "") == "h", f"{target}: path {req.path()}, host {req.url.host}")
+    }
+    let mut q = fixed("GET /p?q=1 HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+    assert(((read_request(&q)? or panic("no request")).query("q") or "") == "1", "the query")
+    let mut frag = fixed("GET /p#f HTTP/1.1\r\nHost: h\r\n\r\n", 7)
+    match read_request(&frag) {
+        Ok(_)  => panic("a fragment in a target")
+        Err(_) => { }
+    }
+    return Ok
+}
+
+// A target in absolute form names the host, and the Host sent with it
+// is ignored for it (RFC 9112 §3.2.2): the request read has the
+// target's authority as its Host, so the URL and Host never disagree.
+@test fn an_absolute_target_is_the_host() -> ()! {
+    for (wire, want) in [
+        ("GET http://other:8080/p HTTP/1.1\r\nHost: x\r\n\r\n", "other:8080"),
+        ("GET http://other/p HTTP/1.1\r\nHost: x\r\n\r\n", "other"),
+        ("GET http://[::1]/p HTTP/1.1\r\nHost: x\r\n\r\n", "[::1]"),
+        ("GET /p HTTP/1.1\r\nHost: x\r\n\r\n", "x"),
+    ] {
+        let mut r = io.buffered(io.string_reader(wire))
+        let req = read_request(&r)? or panic("no request")
+        let host = req.headers.get("Host") or "(none)"
+        assert(host == want, f"{wire}: Host {host}, want {want}")
+        assert(req.headers.get_all("Host").len() == 1, f"{wire}: one Host")
+    }
+    return Ok
+}

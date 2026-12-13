@@ -324,7 +324,7 @@ func (cf *coverFile) walkNode(n any) bool {
 		} else {
 			cf.walk(reflect.ValueOf(x.Fallback))
 		}
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		if b, ok := x.Stmt.(*ast.Block); ok {
 			cf.walkNode(b)
 		} else {
@@ -530,7 +530,7 @@ func (cf *coverFile) innerOf(v reflect.Value, best *token.Pos) {
 			} else {
 				cf.innerOf(reflect.ValueOf(x.Fallback), best)
 			}
-		case *ast.DeferStmt:
+		case *ast.ExitStmt:
 			take(cf.start(x.Stmt))
 		case *ast.SelectStmt:
 			if len(x.Cases) > 0 {

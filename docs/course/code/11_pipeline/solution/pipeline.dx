@@ -1,0 +1,37 @@
+import "task"
+
+/// count sends the numbers from 1 to limit on out, then closes it.
+fn count(limit: int, out: chan int) {
+    for n in 1..=limit { out <- n }
+    close(out)
+}
+
+/// keep_even passes on the even numbers it receives, then closes out.
+fn keep_even(from: chan int, out: chan int) {
+    for n in from {
+        if n % 2 == 0 { out <- n }
+    }
+    close(out)
+}
+
+/// even_numbers returns the even numbers from 1 to limit, in order.
+/// One task counts, a second keeps the even ones, and even_numbers
+/// collects what comes out of the second.
+fn even_numbers(limit: int) -> List[int]! {
+    let numbers = chan int()
+    let evens = chan int()
+    let mut got = [int][]
+    with s = task.scope() {
+        s.start(fn() {
+            count(limit, numbers)
+            return Ok
+        })
+        s.start(fn() {
+            keep_even(numbers, evens)
+            return Ok
+        })
+        for n in evens { got.push(n) }
+        s.wait()?
+    }
+    return Ok(got)
+}

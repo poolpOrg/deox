@@ -10,10 +10,10 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
-// TestCryptoBenchAgrees runs the check of bench/crypto: its deoxlang
+// TestCryptoBenchAgrees runs the check of bench/crypto: its deox
 // program and its C program over OpenSSL's EVP must print the same
-// SHA-256 digests and AES-GCM sealed messages, which bench/crypto/run.py
-// asks before it times either.
+// digests, sealed messages, shared secrets, keys and signatures, which
+// bench/crypto/run.py asks before it times either.
 func TestCryptoBenchAgrees(t *testing.T) {
 	slow(t, "builds bench/crypto against OpenSSL")
 	t.Parallel()
@@ -24,7 +24,7 @@ func TestCryptoBenchAgrees(t *testing.T) {
 	}
 	got, err := exec.Command(compile(t, "crypto.dx", src), "check").Output()
 	if err != nil {
-		t.Fatalf("deoxlang: %v", err)
+		t.Fatalf("deox: %v", err)
 	}
 	// OpenSSL's headers are beside the library the driver links.
 	var flags []string
@@ -40,10 +40,29 @@ func TestCryptoBenchAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenSSL: %v", err)
 	}
-	if string(got) != string(want) {
-		t.Errorf("deoxlang computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", got, want)
+	// An OpenSSL before 3.2 has no AES-GCM-SIV, and one before 3.5 no
+	// ML-KEM or ML-DSA, and prints no lines for them: deox's are
+	// compared on the algorithms OpenSSL has.
+	has := map[string]bool{}
+	for _, l := range strings.Split(strings.TrimSpace(string(want)), "\n") {
+		has[strings.Fields(l)[0]] = true
 	}
-	if n := strings.Count(string(want), "\n"); n != 12 {
-		t.Errorf("%d lines, want 12:\n%s", n, want)
+	var mine strings.Builder
+	for _, l := range strings.Split(strings.TrimSpace(string(got)), "\n") {
+		if has[strings.Fields(l)[0]] {
+			mine.WriteString(l + "\n")
+		}
+	}
+	if mine.String() != string(want) {
+		t.Errorf("deox computes other bytes than OpenSSL:\n%s--- OpenSSL ---\n%s", mine.String(), want)
+	}
+	// Nine bulk algorithms at six sizes and nine operations; OpenSSL
+	// prints 12 fewer lines without GCM-SIV and 6 fewer without ML-KEM
+	// and ML-DSA.
+	if n := strings.Count(string(got), "\n"); n != 63 {
+		t.Errorf("deox printed %d lines, want 63:\n%s", n, got)
+	}
+	if n := strings.Count(string(want), "\n"); n != 45 && n != 57 && n != 63 {
+		t.Errorf("OpenSSL printed %d lines, want 45, 57 with GCM-SIV, or 63 with ML-KEM and ML-DSA too:\n%s", n, want)
 	}
 }

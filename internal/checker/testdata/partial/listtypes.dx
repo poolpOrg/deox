@@ -1,0 +1,16 @@
+// Collection literals naming the wrong number of types, checked on past
+// the parser's error as the editor and a package's files are: the
+// checker built a List of two arguments and indexed past
+// List.with_capacity's one type parameter.
+fn main() {
+    let e = [u32][1, 2]
+    let x = 0
+    let n: u32 = 3
+    let a = [u32, u32][..] // ERROR "a list has one element type, and this one names 2"
+    let b = [n, n][..] // ERROR "a list has one element type, and this one names 2"
+    let c = [e[x], n][..] // ERROR "a list has one element type, and this one names 2"
+    let d = [u32, u32][] // ERROR "a list has one element type, and this one names 2"
+    let f = [u32, u32, u32]{1} // ERROR "this literal names 3 types"
+    let g = [u32, u32, u32]{} // ERROR "this literal names 3 types"
+    let h = [u32, u32]{1} // ERROR "a map's entries are written key: value"
+}

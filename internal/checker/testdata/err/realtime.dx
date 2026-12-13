@@ -20,10 +20,20 @@ fn (f: mut Biquad) run(buf: mut []f32) {
 // The same filter, once it copies a string.
 struct Copier { f: Biquad, name: string }
 
+// A copy nobody wrote is a copy all the same: a value is copied where
+// it is taken, here by the return. (A result that is a part of the one
+// parameter, return c.name alone, copies nothing: it is returned with
+// no count, #608 step 11. This one is a part of either.)
 @realtime
-fn (c: mut Copier) run(buf: mut []f32) {
-    let label = c.name.copy()                       // ERROR "Copier.run is @realtime, but it copies a string, which moves a count; borrow it instead, or remove @realtime"
-    c.f.run(&buf)
+fn (c: Copier) label(other: Copier, mine: bool) -> string {
+    return if mine { c.name } else { other.name }  // ERROR "Copier.label is @realtime, but it copies a string, which moves a count; borrow it instead, or remove @realtime"
+}
+
+// A let that only reads borrows, and copies nothing.
+@realtime
+fn (c: Copier) size() -> int {
+    let label = c.name
+    return label.len()
 }
 
 // An atomic is how the audio thread talks to the others.
@@ -34,29 +44,29 @@ fn bump(a: sync.AtomicInt) -> int {
 
 @realtime
 fn polls(ch: chan int) -> int {
-    select {                                        // ERROR "polls is @realtime, but it selects on channels, which takes each one's lock; share the data through an atomic, or remove @realtime"
-        case v := <-ch: return v or 0
-        default: return 0
+    select {  // ERROR "polls is @realtime, but it selects on channels, which takes each one's lock; share the data through an atomic, or remove @realtime"
+        v = <-ch => return v or 0
+        _        => return 0
     }
 }
 
 @realtime
 fn locks(m: sync.Mutex[int]) -> int {
-    return m.swap(1)                                // ERROR "locks is @realtime, but it calls Mutex.swap, a builtin that is not declared @realtime"
+    return m.swap(1)  // ERROR "locks is @realtime, but it calls Mutex.swap, a builtin that is not declared @realtime"
 }
 
 @realtime
 fn says(s: string) {
-    print(s)                                        // ERROR "says is @realtime, but it calls print, a builtin that is not declared @realtime"
+    println(s)  // ERROR "says is @realtime, but it calls println, a builtin that is not declared @realtime"
 }
 
 @realtime
 fn naps() {
-    time.sleep(time.millisecond)                    // ERROR "naps is @realtime, but it calls time.sleep, which is not declared @realtime (package time)"
+    time.sleep(time.millisecond)  // ERROR "naps is @realtime, but it calls time.sleep, which is not declared @realtime (package time)"
 }
 
 // It keeps @nopanic, and so refuses what may trap.
 @realtime
 fn adds(a: i32, b: i32) -> i32 {
-    return a + b                                    // ERROR "adds is @realtime, but it computes a + b, which may overflow"
+    return a + b  // ERROR "adds is @realtime, but it computes a + b, which may overflow"
 }

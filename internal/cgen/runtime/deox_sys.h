@@ -13,6 +13,8 @@ typedef struct dx_chan dx_chan;
 void dx_init(int argc, char **argv);
 void dx_print(dx_string s);
 void dx_eprint(dx_string s);
+void dx_print_text(dx_string s);
+void dx_eprint_text(dx_string s);
 int dx_rt_std_fd(int which);
 /* How many seconds east of UTC local time is at the instant secs of
  * Unix time: what the system's time zone, or TZ, says. */
@@ -87,8 +89,6 @@ int dx_rt_chmod(dx_string path, dx_int mode);            /* 0 ok, else errno */
 int dx_rt_rename(dx_string from, dx_string to);
 int dx_rt_chdir(dx_string path);
 dx_string dx_rt_cwd(void);
-/* wasi in a page (std/web): the page's fetch. 0, else errno. */
-int dx_rt_web_fetch(dx_string method, dx_string url, dx_string content_type, dx_string body, dx_int *status, dx_string *out);
 extern int dx_argc;
 extern char **dx_argv;
 
@@ -110,7 +110,14 @@ int dx_rt_listen(dx_string addr, int *fd_out);
 int dx_rt_accept(int lfd, int *fd_out, dx_chan *stop);
 bool dx_rt_errno_temporary(int e);
 bool dx_sleep_or(int64_t ns, dx_chan *stop); /* true when the time passed, false when stop fired */
+/* A timer that sends a unit on ch after ns, then every period when not
+ * 0, with no task behind it (time.after, Timer, Ticker). An owned one is
+ * stopped with dx_timer_chan_stop, as often as wanted, and given back
+ * once with release. */
+void *dx_timer_chan_start(int64_t ns, int64_t period, dx_chan *ch, bool owned);
+void dx_timer_chan_stop(void *timer, bool release);
 int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop);
+int dx_rt_lookup(dx_string addr, dx_string *out, dx_chan *stop);
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop); /* empty at end of stream, or for max 0 */
 int dx_rt_write(int fd, dx_string data, dx_chan *stop);
 dx_string dx_rt_local_addr(int fd);

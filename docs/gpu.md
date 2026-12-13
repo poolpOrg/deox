@@ -2,22 +2,24 @@
 
 Status: built but for step 9. Steps 1 to 8 of "How it would be built"
 are done, and their *Done* paragraphs say what was built and how it is
-tested; step 9, CUDA, is deferred until a program needs it (#78). It is written to find out whether a deoxlang program can use
+tested; step 9, CUDA, is deferred until a program needs it (#78). It is written to find out whether a deox program can use
 the GPU, first by driving one through the FFI and then by writing its
-kernels in deoxlang, and whether those kernels can keep what SPEC §1
+kernels in deox, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
 turned off (§2.6), and one result for one computation (§4.3).
+
+Issue: [#78](https://github.com/poolpOrg/deox/issues/78).
 
 ## Why
 
 A physics step, a particle system, an image filter, a matrix product
 and a model's inference are the same few operations over millions of
 numbers, and a GPU does them tens of times faster than the cores
-beside it. deoxlang has no way to reach one. The FFI (SPEC §9) can call
+beside it. deox has no way to reach one. The FFI (SPEC §9) can call
 any C library, and Vulkan, CUDA's driver API and WebGPU's `webgpu.h`
 are C, but nothing has been tried, `deox bind` has never read their
 headers, and a kernel would still be written in another language, in a
-string or a file built by another tool, with none of deoxlang's checks.
+string or a file built by another tool, with none of deox's checks.
 Metal is Objective-C, which the FFI reaches only through `objc_msgSend`,
 and the driver links no framework (`link` names a `-l` library,
 `cgen.Links`).
@@ -59,7 +61,7 @@ toolchain or from source at run time; Vulkan takes SPIR-V, which GLSL
 and HLSL compile to. rust-gpu compiles a subset of Rust to SPIR-V, and
 Zig has a SPIR-V backend of its own.
 
-Two things follow for deoxlang. Every language that writes kernels in
+Two things follow for deox. Every language that writes kernels in
 itself compiles a restricted subset: no allocation, no recursion, no
 foreign calls. And none of them keeps all of its CPU checks: Futhark
 and Julia keep bounds, none checks races, and none makes a float
@@ -75,7 +77,7 @@ Two layers, the first useful without the second:
    the CPU, which CI can run with no GPU. Its kernels are SPIR-V, a
    documented binary format that the compiler can write itself.
    `std/gpu` wraps it as a device, buffers and a way to run a module.
-2. **`@kernel` functions**, a subset of deoxlang that the checker
+2. **`@kernel` functions**, a subset of deox that the checker
    holds to rules of its own and a new generator writes as SPIR-V,
    embedded in the program and run through layer 1.
 
@@ -120,7 +122,7 @@ fn main() -> Result[(), Error] {
     let xs = dev.upload([1.0, 2.0, 3.0, 4.0] as [4]f32)?   // gpu.Buffer[f32]
     let mut ys = dev.zeroed[f32](4)?
     dev.run(saxpy, 4, 2.0, &xs, &mut ys)?     // four invocations of saxpy
-    print(f"{ys.read()?}")                    // [2, 4, 6, 8]
+    println(f"{ys.read()?}")                    // [2, 4, 6, 8]
     return Ok(())
 }
 ```
@@ -154,7 +156,7 @@ parameter is the invocation's index:
 
 ```
 /// ys[i] = a * xs[i] + ys[i], one element an invocation.
-@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = a * xs[i] + ys[i]
 }
@@ -173,7 +175,7 @@ without payloads, arithmetic, the casts of §4.4, `math`'s functions on
 one number, and calls of other functions that keep the same rules,
 which are inlined, since SPIR-V has no recursion and the checker
 refuses a cycle. It has no `List`, string, `Map`, box, closure,
-interface, `defer`, allocation, foreign call, `spawn`, channel, panic
+interface, `onexit`, allocation, foreign call, task, channel, panic
 other than the checks, or package-level `var`; a package-level `let`
 of static data (SPEC §11.12) is a constant of the module.
 
@@ -195,7 +197,7 @@ settled on the issue (#78) as follows:
 
 ```
 /// Each invocation's sums[i] is the total of its group of 64.
-@kernel(workgroup: 64) fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
@@ -212,7 +214,7 @@ settled on the issue (#78) as follows:
   takes `seeds`: a literal power of two up to 1024. The first
   parameter stays the dispatch's index; `gpu.local_index()` is the
   invocation's place in its group and `gpu.group_index()` the group's,
-  both `size`s, called in a kernel alone. `run`'s `n` is a multiple of
+  both `int`s, called in a kernel alone. `run`'s `n` is a multiple of
   N, or `run` is an `Error`.
 - **Shared memory.** A parameter `tile: shared [N]T`, an array of a
   kernel's plain values, is the group's memory, which `run` takes no
@@ -260,9 +262,12 @@ are what each driver makes them. So a kernel's `/` and `math.sqrt` are
 correctly rounded in software on a device, written with integers,
 which every device computes exactly (std/gpu/soft.dx), and the fast
 forms are named, `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)`, so that
-a program that wants the hardware's says so. The rest of `math` is
-refused in a kernel on a GPU until it is written the same way, and
-runs on `gpu.cpu()`.
+a program that wants the hardware's says so. `math.exp_f32` and
+`math.log_f32` are written in deox with `+ - *` alone, so a kernel
+computes them as the processor does (docs/tensors.md, step 13), and
+`gpu.fast_exp` and `gpu.fast_log` are the hardware's. The rest of
+`math` is refused in a kernel on a GPU until it is written the same
+way, and runs on `gpu.cpu()`.
 
 A device may flush a subnormal float to zero, in an operand or a
 result, which is where its answer differs from the processor's; most
@@ -288,7 +293,7 @@ Each says what to write:
 
 ```
 error: a kernel's first parameter is its invocation's index: write
-       @kernel fn saxpy(i: size, ...)
+       @kernel fn saxpy(i: int, ...)
 error: ys is a mut []f32 of a kernel, indexed at its own invocation only:
        write ys[i], or make ys a []f32 and write the result elsewhere
 error: hist is used through gpu.atomic_add and indexed: use one or the
@@ -307,7 +312,7 @@ error: gpu.Buffer[T] holds plain values: string is not one; encode it
 
 - **Bindings only.** Layer 1 alone is what C and Go offer: kernels in
   GLSL in a string. It gives the speed and none of the checks, and a
-  kernel in deoxlang that also runs on the CPU is what makes the GPU's
+  kernel in deox that also runs on the CPU is what makes the GPU's
   result testable.
 - **A dataflow library, as Futhark is a language**: `gpu.map(xs, f)`
   over closures. It cannot race, but every kernel beyond a map is a new
@@ -402,7 +407,7 @@ Each step stands alone, with its own test:
 
    *Done.* internal/checker/kernel.go checks each `@kernel` once the
    package's bodies are: the declaration (top-level, not generic, no
-   result, `i: size` first, plain values and buffers after it), the
+   result, `i: int` first, plain values and buffers after it), the
    race rules on its `mut []T` parameters, and, walking what it calls,
    the subset, with every refusal at the operation and the kernel that
    reaches it named; a function of another package is walked as well
@@ -445,7 +450,7 @@ Each step stands alone, with its own test:
    alignment, a bool as a u32), and the buffers from binding 2, each a
    runtime array decorated `NonWritable` when its parameter is a `[]T`.
    Integers are of 32 and 64 bits, all declared unsigned, the
-   instructions reading them signed or not as the deoxlang type is;
+   instructions reading them signed or not as the deox type is;
    locals are Function variables, loaded and stored, so no phi is
    written. The checks are the C backend's, and the ones the checker
    proved (`Info.InBounds`, `Info.SafeOps`) are left out: `+` and `-`
@@ -458,7 +463,7 @@ Each step stands alone, with its own test:
    A check that fails in a callee sets a Private flag that each call
    site tests and returns on. The device's `shaderInt64` is enabled
    when it has it, and a device without it refuses kernels: the index
-   is a `size`. The C backend writes the module as static data at the
+   is an `int`. The C backend writes the module as static data at the
    dispatch, the argument buffer's bytes, the bindings and the sites'
    messages, and calls `Device.kernel_dispatch`, which runs the module
    through `run_spirv`, reads the status and panics with the site and
@@ -479,7 +484,8 @@ Each step stands alone, with its own test:
    compare-and-swap loop, one `OpAtomicCompareExchange` of 0 for 1 says
    which invocation is first; and a shader module a dispatch, rather
    than one a device, costs a millisecond on lavapipe, so it waits for
-   a benchmark (step 7).
+   a benchmark (step 7). The device now keeps its pipelines
+   (docs/tensors.md, step 18).
 5. **Floats.** `+ - *` with `NoContraction`, the denormal check, and
    `/`, `sqrt` and `math` as the first open question settles. Test:
    mathsame.dx's operations as a kernel, the same bits as the CPU on
@@ -631,6 +637,22 @@ Each step stands alone, with its own test:
    differs from the twice-rounded one (0) and 4096 more. On MoltenVK,
    as on RADV, every result is `gpu.cpu()`'s, bit for bit.
 
+   MoltenVK compiles Metal with fast math unless a shader says
+   otherwise, and fast math need not keep a signed zero: on the macOS
+   runner std/tensor/device's `neg_scale_and_relu_are_the_processors`
+   got 0 for `-0 * 0.37`. So a kernel on floats asks, for each width it
+   computes on, that its signed zeros, infinities and NaNs be kept
+   (SPV_KHR_float_controls' `SignedZeroInfNanPreserve`, which MoltenVK's
+   default honours), and `open` enables `VK_KHR_shader_float_controls`
+   where the device offers it, as Vulkan 1.1 needs.
+   `TestFloatsKeepSignedZeros` (internal/gpugen) holds the modules to
+   it. That was not enough on the macOS runner, whose GPU is Apple's
+   paravirtual device: the same test still got 0, with MoltenVK's fast
+   math turned off as well (`MVK_CONFIG_FAST_MATH_ENABLED=0`). So on
+   that device, and on it only, the test takes a 0 for a -0 from
+   `scale`; every other result is still held to the processor's bit
+   for bit.
+
    Metal has no f64, so a kernel on f64s is the `Error` it is on any
    device without `shaderFloat64`. The fast forms' test leaves its f64
    half to such a device, and gpugen's float and vector programs,
@@ -654,10 +676,21 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Asynchrony.** `run` waits. Overlapping uploads with dispatches, or
-  two dispatches, wants a queue whose submissions are values the
-  program waits on, which may be tasks of a scope (docs/scopes.md).
-- **Two and three dimensions.** `i: size` is one dimension; an image
+- **32-bit targets.** `std/gpu` and `std/tensor/device` are built for
+  the 64-bit CPUs alone, amd64, arm64 and riscv64 (#1022; the user's
+  choice, 2026-12-06): on `linux/386` or `linux/arm`, `import "gpu"`
+  says that the package has no files for the target, as `import "os"`
+  does on `none`. vk.dx declares Vulkan's structs with the sizes and
+  offsets of an 8-byte pointer, and nothing here tests a 32-bit Vulkan
+  driver. A layout per pointer size would bring it there.
+- **Asynchrony.** `run` waits, and a run through `dev.later()` is
+  recorded and waited for with the others at the next read, write or
+  `flush()` (docs/tensors.md, step 21; the user's choice, 2026-12-06:
+  implicit, with `flush()`). The program still waits there.
+  Overlapping uploads with dispatches, or two submissions, wants a
+  queue whose submissions are values the program waits on, which may
+  be tasks of a scope (docs/scopes.md).
+- **Two and three dimensions.** `i: int` is one dimension; an image
   filter wants `(x, y)`. A `gpu.Index2` first parameter would be the
   same rule with two components.
 - **Devices that keep subnormals.** One whose

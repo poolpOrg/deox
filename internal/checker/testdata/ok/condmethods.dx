@@ -1,0 +1,55 @@
+// A method of some instances only: a where on the receiver type's
+// parameter narrows it for that method (SPEC §11.8). The method exists
+// on the instances that meet the bound, as a call, an operator and a
+// ring or field bound see it, its body is checked with the bound, and
+// it is built only for the instances that call it: Wrap[P], whose P
+// has no +, compiles.
+struct P {
+    x: int
+}
+
+struct Wrap[T] {
+    v: T
+}
+
+fn (w: Wrap[T]) get() -> T where T: copyable => w.v
+
+fn (w: Wrap[T]) text() -> string where T: formattable => f"<{w.v}>"
+
+fn (w: Wrap[T]) twice() -> T where T: ring => w.v + w.v
+
+// The operators of a ring always, and / only over a field.
+struct N[T: numeric] {
+    v: T
+}
+
+fn N[T].zero() -> N[T] => N[T]{ v: T() }
+
+fn N[T].one() -> N[T] => N[T]{ v: T.one() }
+
+fn (a: N[T]) add(b: N[T]) -> N[T] => N[T]{ v: a.v + b.v }
+
+fn (a: N[T]) sub(b: N[T]) -> N[T] => N[T]{ v: a.v - b.v }
+
+fn (a: N[T]) mul(b: N[T]) -> N[T] => N[T]{ v: a.v * b.v }
+
+fn (a: N[T]) neg() -> N[T] => N[T]{ v: -a.v }
+
+fn (a: N[T]) div(b: N[T]) -> N[T] where T: field => N[T]{ v: a.v / b.v }
+
+fn half[T: field](x: T) -> T => x / (T.one() + T.one())
+
+fn square[T: ring](x: T) -> T => x * x
+
+// Generic code whose own bound meets the where may call the method.
+fn halves[T: floating](n: N[T]) -> N[T] => n / N[T]{ v: T.one() + T.one() }
+
+fn main() {
+    let a = Wrap[int]{ v: 21 }
+    let f = Wrap[f64]{ v: 1.5 }
+    let p = Wrap[P]{ v: P{ x: 3 } }
+    println(f"{a.twice()} {f.twice()} {a.text()} {f.get()} {p.get().x}")
+    let x = N[f64]{ v: 3.0 }
+    let k = N[int]{ v: 7 }
+    println(f"{(x / x).v} {half(x).v} {square(k).v} {halves(x).v}")
+}

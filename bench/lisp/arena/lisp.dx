@@ -38,11 +38,11 @@ import "strings"
 fn show(v: borrow Value) -> string {
     return match v {
         Num(n)          => f"{n}"
-        Sym(s)          => s.copy()
+        Sym(s)          => s
         Bool(b)         => if b { "#t" } else { "#f" }
         Nil             => "()"
         Pair(_, _)      => {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             let mut at = v
             while let Pair(x, rest) = at {
                 parts.push(show(x))
@@ -60,15 +60,15 @@ fn show(v: borrow Value) -> string {
 
 fn tokenize(src: string) -> List[string] {
     let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut it = strings.fields(spaced)
     while let Some(t) = it.next() { out.push(t) }
     return out
 }
 
-fn parse(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+fn parse(a: arena.Arena, tokens: List[string], pos: mut int) -> borrow Value {
     let tok = match tokens.get(pos) {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => return a.make(Fail("unexpected end of input"))
     }
     pos += 1
@@ -83,7 +83,7 @@ fn parse(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
 }
 
 // The items up to the closing parenthesis, as a chain of pairs.
-fn parse_list(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+fn parse_list(a: arena.Arena, tokens: List[string], pos: mut int) -> borrow Value {
     match tokens.get(pos) {
         Some(t) => { if t == ")" { pos += 1; return a.make(Nil) } }
         None    => return a.make(Fail("missing )"))
@@ -110,7 +110,7 @@ fn lookup(env: borrow Env, name: string) -> Option[borrow Value] {
 }
 
 fn define(a: arena.Arena, env: borrow Env, name: string, v: borrow Value) {
-    env.vars = Some(a.make(Binding{ name: name.copy(), value: v, next: env.vars }))
+    env.vars = Some(a.make(Binding{ name: name, value: v, next: env.vars }))
 }
 
 fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
@@ -119,9 +119,7 @@ fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
 
 // ---- evaluation
 
-fn fail(a: arena.Arena, msg: own string) -> borrow Value {
-    return a.make(Fail(msg))
-}
+fn fail(a: arena.Arena, msg: string) -> borrow Value => a.make(Fail(msg))
 
 fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
     let mut at = v
@@ -310,7 +308,7 @@ fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -> borrow Value {
 fn global_env(a: arena.Arena) -> borrow Env {
     let env = a.make(Env{ vars: None, parent: None })
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
-        define(a, env, name, a.make(Builtin(name.copy())))
+        define(a, env, name, a.make(Builtin(name)))
     }
     return env
 }
@@ -320,7 +318,7 @@ fn run(src: string) -> string {
     with a = arena.new() {
         let env = global_env(a)
         let tokens = tokenize(src)
-        let mut pos: size = 0
+        let mut pos: int = 0
         let mut last = ""
         while pos < tokens.len() {
             let expr = parse(a, tokens, &pos)
@@ -341,5 +339,5 @@ fn main() {
         f"(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib {n})",
         f"(define (range a b) (if (< a b) (cons a (range (+ a 1) b)) (quote ()))) (define (map f xs) (if (null? xs) (quote ()) (cons (f (car xs)) (map f (cdr xs))))) (define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs))))) (sum (map (lambda (x) (* x x)) (range 0 {n * 100})))",
     ]
-    for p in programs { print(run(p)) }
+    for p in programs { println(run(p)) }
 }

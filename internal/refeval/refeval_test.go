@@ -116,7 +116,7 @@ func TestGraderFails(t *testing.T) {
 	}
 
 	g = grade("unchecked", nil)
-	if g.Checked || !strings.Contains(g.Output, "unchecked/add.dx:3:7: expected end of statement, found :=") {
+	if g.Checked || !strings.Contains(g.Output, "unchecked/add.dx:3:7: a binding is declared with let: let s = ..., or let mut s = ... to change it") {
 		t.Errorf("unchecked: want the checker's error, by the file's name; got %+v", g)
 	}
 

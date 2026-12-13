@@ -1,0 +1,21 @@
+// What std/interp's interpolants over units refuse (docs/numerics.md):
+// a slope, metres per second, taken for metres, and an integral,
+// metre-seconds, taken for metres.
+import "interp"
+import si "units/si"
+
+fn slope(s: interp.PiecewiseIn[si.s, si.m]) {
+    let v: float[si.m] = s.deriv(1.0 * si.s)  // ERROR "cannot use a value of type float[m/s] as float[m] in let"
+}
+
+fn area(s: interp.PiecewiseIn[si.s, si.m]) {
+    let a: float[si.m] = s.integral(0.0 * si.s, 1.0 * si.s)  // ERROR "cannot use a value of type float[m*s] as float[m] in let"
+}
+
+fn main() {
+    let ts: [2]float[si.s] = [0.0 * si.s, 1.0 * si.s]
+    let hs: [2]float[si.m] = [0.0 * si.m, 2.0 * si.m]
+    let s = interp.cubic_in(ts[..], hs[..]) or panic("cubic")
+    slope(s)
+    area(s)
+}

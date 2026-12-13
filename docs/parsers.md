@@ -1,10 +1,12 @@
 # Parser generators, and the macros question: a design sketch
 
 Status: built. Steps 1 to 5 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested. It is written to find out how a deoxlang program turns a grammar
+their *Done* paragraphs say what was built and how it is tested. It is written to find out how a deox program turns a grammar
 into a parser without a second language in the build and without
-macros, and to say once, with the cases, what deoxlang offers in
+macros, and to say once, with the cases, what deox offers in
 macros' place.
+
+Issue: [#76](https://github.com/poolpOrg/deox/issues/76).
 
 ## Why
 
@@ -16,7 +18,7 @@ are usually the same mechanism. A parser generator is a macro
 before the compiler (yacc, ANTLR), or a library of combinators whose
 grammar is the program's own code (nom, Parsec).
 
-Today a deoxlang program that reads a language writes a recursive
+Today a deox program that reads a language writes a recursive
 descent parser by hand, as `std/regex` (its pattern syntax),
 `std/encoding/json` and the compiler itself (in Go) do. That is the
 right answer for a few of them: a hand-written parser gives the best
@@ -47,7 +49,7 @@ the parser should not drift from it.
   grammar no one can read as a grammar, closures and allocations on
   every rule, and type errors that span a screen.
 - **tree-sitter**: GLR, a grammar in JavaScript, a generated C parser.
-  It is for editors (incremental, error-tolerant), and deoxlang already
+  It is for editors (incremental, error-tolerant), and deox already
   has one, for itself, in `editors/tree-sitter-deox/`.
 - **Zig** has no generator in its standard library and no macros:
   parsers are written by hand, or as `comptime` code that builds a
@@ -55,7 +57,7 @@ the parser should not drift from it.
 
 ## The position on macros
 
-deoxlang has no macros, and this sketch does not add them: SPEC §11.22
+deox has no macros, and this sketch does not add them: SPEC §11.22
 lists macros among what the language does not have, and
 docs/reflection.md says why. A macro produces code before the code is
 checked, so its errors land in text no one wrote; a procedural macro is
@@ -77,7 +79,7 @@ three features, each checked where it is written:
 
 Case by case:
 
-| What a macro does elsewhere | Example | In deoxlang | State |
+| What a macro does elsewhere | Example | In deox | State |
 | --- | --- | --- | --- |
 | derive code for each field | `#[derive(Debug, Serialize, PartialEq)]`, `sqlx::FromRow` | a loop over `fields[T]`, `@tag`, `match type`; `json.encode[T]`, `rows.scan[T]()`; equality and hashing derived by the compiler | done (#8) |
 | the same for each variant | `strum`'s `EnumIter`, `Display` | `for v in variants[T]`, `v.name`, `v.index` | done (#8) |
@@ -86,7 +88,7 @@ Case by case:
 | a file in the binary | `include_bytes!`, `include_str!` | `@embed("PATH")` | done |
 | a literal of a library's type | `dec!(19.99)`, C++'s `19.99_d` | the literal itself, `let p: Decimal = 19.99` | in progress (#10) |
 | a little language in a string, checked at build time | `regex!`, `sqlx::query!`, `html!` | a `const` that calls the language's own parser: an error in the text is a build error that names it (below, "Grammars at build time") | done for `std/peg` (#76) |
-| a command line | `cmd!` (xshell, duct) | `cmd"..."`, split at compile time | sketched (#20) |
+| a command line | `cmd!` (xshell, duct) | `process.command("...")`, split at compile time | sketched (#20) |
 | code for one platform | `#ifdef`, `cfg!` | `@build(...)` and platform file names (SPEC §8.5) | done |
 | a generic function over numbers | `MAX(a, b)`, `impl Trait for` each integer type by `macro_rules!` | a generic function with a bound (SPEC §3.1) | done |
 | layout | `offsetof`, `container_of`, bitfield macros | `@offset`, `@size`, `@bits` (docs/layout.md) | in progress (#14) |
@@ -95,10 +97,10 @@ Case by case:
 | waiting on several things | `select!`, `tokio::join!` | `select` in the language (SPEC §6.4); task scopes that join (docs/scopes.md) | `select` done, scopes in progress (#17) |
 | an assertion that prints its operands | `assert_eq!` | `assert(cond, msg)` with an `f"..."` message, and the trace a panic prints | done |
 
-And the cases deoxlang leaves out on purpose:
+And the cases deox leaves out on purpose:
 
 - **New syntax**: `macro_rules!` that defines a sublanguage, Lisp's
-  macros, Scala's or Nim's. A deoxlang file means what SYNTAX.md says,
+  macros, Scala's or Nim's. A deox file means what SYNTAX.md says,
   to a reader, an agent and the formatter alike.
 - **Generated names and declarations**: `paste!`, `concat_idents!`,
   a declaration per item of a list. A declaration that several types
@@ -133,7 +135,7 @@ import "peg"
 let g = peg.compile(grammar)?           // a peg.Error says what is wrong with the grammar, and where
 let tree = g.parse("1 + 22 - 3")?       // a peg.ParseError says where the input stops matching
 for n in tree.children(tree.root()) {
-    print(f"{tree.rule(n)} {tree.label(n)} {tree.text(n, text)}")
+    println(f"{tree.rule(n)} {tree.label(n)} {tree.text(n, text)}")
 }
 ```
 
@@ -154,11 +156,11 @@ Why a library in `std`, not a tool and not a library outside it:
 - Not a tool. A `deox peg` command that writes `.dx` source is what
   docs/consteval.md turns down as `deox generate`: generated text in
   the tree, reviewed by nobody, apart from what it was made from.
-- Not outside `std`. deoxlang has no package manager and no ecosystem
+- Not outside `std`. deox has no package manager and no ecosystem
   (SPEC §1, non-goals), so outside `std` a library has nowhere to be
   found; a parser is the sibling of `regex` and `json`, which are in.
   `std/peg` needs no builtin and nothing from the runtime: it is
-  deoxlang only, and runs freestanding and on wasm.
+  deox only, and runs freestanding and on wasm.
 
 Why PEG, not LALR:
 
@@ -205,7 +207,7 @@ Each rule that matches makes a node, whose children are the nodes of
 the rules it called. A rule whose name starts with `_` makes none: its
 children, if any, become the caller's. So spacing and punctuation do
 not clutter the tree, and the convention is the one `_` already has in
-deoxlang, "nothing to name here".
+deox, "nothing to name here".
 
 **What the compiler refuses**, each with a position in the grammar and
 the fix:
@@ -228,14 +230,14 @@ ownership checker out of the way and the tree shareable.
 /// A successful parse. Nodes are numbered from 0; the root is the start rule's node.
 pub struct Tree { nodes: List[Node] }
 
-pub fn (t: Tree) root() -> size
-pub fn (t: Tree) rule(n: size) -> string           // the rule's name
-pub fn (t: Tree) label(n: size) -> string          // the label it was given, or ""
-pub fn (t: Tree) span(n: size) -> (size, size)     // byte offsets in the input
-pub fn (t: Tree) text(n: size, input: string) -> string
-pub fn (t: Tree) children(n: size) -> List[size]
-pub fn (t: Tree) child(n: size, label: string) -> Option[size]
-pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size]
+pub fn (t: Tree) root() -> int
+pub fn (t: Tree) rule(n: int) -> string           // the rule's name
+pub fn (t: Tree) label(n: int) -> string          // the label it was given, or ""
+pub fn (t: Tree) span(n: int) -> (size, size)     // byte offsets in the input
+pub fn (t: Tree) text(n: int, input: string) -> string
+pub fn (t: Tree) children(n: int) -> List[int]
+pub fn (t: Tree) child(n: int, label: string) -> Option[int]
+pub fn (t: Tree) children_labelled(n: int, label: string) -> List[int]
 ```
 
 **A failed parse** says where, and what would have continued it, as
@@ -302,8 +304,8 @@ struct Term {
 
 struct Num { digits: string }
 
-fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+fn Term.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 let sum: Sum = peg.decode[Sum](tree, input)?
 ```
@@ -314,7 +316,7 @@ let sum: Sum = peg.decode[Sum](tree, input)?
   the label, `List[X]` is every child with it, in order, and `bool` is
   whether there is one.
 - A **nested type** joins in with `peg.Decode`, which asks for
-  `fn Self.decode_peg(t: Tree, n: size, input: string) -> Result[Self, Error]`,
+  `fn Self.decode_peg(t: Tree, n: int, input: string) -> Result[Self, Error]`,
   written as one line that calls `peg.from_node` (a struct) or
   `peg.from_choice` (an enum), as `json.Decode` calls `from_value`.
 - An **enum** is decoded from a node whose rule is a choice of labelled
@@ -326,7 +328,7 @@ let sum: Sum = peg.decode[Sum](tree, input)?
   (`"rest[1].op"`), as `json` names its own.
 
 There are no actions in the grammar: a semantic action is a function
-over the typed tree, written in deoxlang, checked where it is written.
+over the typed tree, written in deox, checked where it is written.
 Code that wants no AST at all walks the `Tree`.
 
 ## Grammars at build time
@@ -360,7 +362,7 @@ app/sum.dx:2:13: sum is not a constant: its evaluation traps: it panics: peg: Su
 ## Cost
 
 - **Language**: nothing. No syntax, no attribute, no command.
-- **Library**: one package, deoxlang only, about the size of
+- **Library**: one package, deox only, about the size of
   `std/regex` (900 lines), plus the reflective decoder.
 - **Speed**: a machine interpreting instructions is slower than a
   hand-written recursive descent parser, by the factor LPeg shows
@@ -374,7 +376,7 @@ app/sum.dx:2:13: sum is not a constant: its evaluation traps: it panics: peg: Su
   apart, conflicts as errors, and a tree that is the algorithm's shape
   rather than the grammar's. The machine could be given an LR mode
   later from the same grammar notation; nothing so far needs it.
-- **A generator that writes deoxlang** (`deox peg gen`). Generated text
+- **A generator that writes deox** (`deox peg gen`). Generated text
   in the tree, a second artefact to keep in step with the grammar, and
   the drift consteval exists to remove.
 - **Combinators** (`peg.seq(a, b)`, `peg.many(p)`). Possible today, with
@@ -408,7 +410,7 @@ Each step is one pull request.
    error and not a crash; the expected-set message on a few wrong
    inputs.
 
-   *Done.* `std/peg` is deoxlang only, with no builtin. `compile` parses
+   *Done.* `std/peg` is deox only, with no builtin. `compile` parses
    the notation, with a grammar nested at most `max_nesting` (64) deep
    through parentheses and stacked repetitions, so that its recursive
    parser, checks and compiler stay on a task's stack. It then refuses,
@@ -551,7 +553,7 @@ Each step is one pull request.
    place left recursion is wanted:
    `Expr <- %prec(Atom; '||'; '&&'; '==' '!='; '+' '-'; '*' '/' '%'; right '**')`,
    compiled to precedence climbing, with a node per operator that
-   `decode` reads as `left`, `op`, `right`. Test: deoxlang's own
+   `decode` reads as `left`, `op`, `right`. Test: deox's own
    precedence table (SYNTAX.md §14) as a grammar, against the
    compiler's parse of the same expressions.
 
@@ -616,7 +618,7 @@ Each step is one pull request.
 
    *Done.* `examples/mini.dx` is a language of `let`, assignment,
    `print`, `if`/`else` and `while` over integers, booleans and
-   strings, with deoxlang's operators from `||` to `*` through
+   strings, with deox's operators from `||` to `*` through
    `%prec` and unary `-` and `!`. Its grammar is a `const`, compiled
    while the example is built, and a `const _ = peg.check...` holds
    each AST type to its rule. `decode` makes the AST, with

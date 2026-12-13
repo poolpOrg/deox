@@ -10,9 +10,9 @@ func TestTestFileImportsInSignatures(t *testing.T) {
 		"p.dx": "pub fn one() -> int { return 1 }\n",
 		"p_test.dx": "import \"os/process\"\nimport \"io\"\n\n" +
 			"struct Run {\n\tchild: Option[process.Child]\n\tout: process.Output\n}\n\n" +
-			"fn code_of(c: own process.Child) -> Result[int, io.Error] {\n\treturn c.wait()\n}\n\n" +
+			"fn code_of(c: process.Child) -> Result[int, io.Error] {\n\treturn c.wait()\n}\n\n" +
 			"fn (r: Run) status() -> int {\n\treturn r.out.status\n}\n\n" +
-			"@test fn t_one() {\n\tlet c = process.start(\"true\", List[string]()) or panic(\"start\")\n" +
+			"@test fn t_one() {\n\tlet c = process.start(\"true\", [string][]) or panic(\"start\")\n" +
 			"\tassert((code_of(c) or -1) == 0 && one() == 1, \"ran\")\n}\n",
 		// A test file with no imports of its own is resolved all the same.
 		"q_test.dx": "struct Pair {\n\ta: int\n\tb: int\n}\n\nfn sum(p: Pair) -> int {\n\treturn p.a + p.b\n}\n\n" +

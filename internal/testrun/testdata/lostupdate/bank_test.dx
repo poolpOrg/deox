@@ -5,15 +5,16 @@
 // deposits take turns and the test passes; under the simulator some
 // seeds run both reads before either write, and one deposit is lost.
 import "sync"
+import "task"
 
-fn deposit(balance: own sync.Mutex[int], audit: own chan int, wg: own sync.WaitGroup) {
+fn deposit(balance: sync.Mutex[int], audit: chan int, wg: sync.WaitGroup) {
     let n = balance.get(fn(v) => v)
     audit <- n
     balance.lock(fn(v) { v = n + 1 })
     wg.done()
 }
 
-fn audit(seen: own chan int) {
+fn audit(seen: chan int) {
     for _ in 0..2 {
         let _ = <-seen
     }
@@ -24,10 +25,22 @@ fn audit(seen: own chan int) {
     let seen = chan int()
     let wg = sync.wait_group()
     wg.add(2)
-    spawn audit(seen.copy())
-    spawn deposit(balance.copy(), seen.copy(), wg.copy())
-    spawn deposit(balance.copy(), seen.copy(), wg.copy())
-    wg.wait()
+    with s = task.scope() {
+        s.start(fn() {
+            audit(seen)
+            return Ok
+        })
+        s.start(fn() {
+            deposit(balance, seen, wg)
+            return Ok
+        })
+        s.start(fn() {
+            deposit(balance, seen, wg)
+            return Ok
+        })
+        wg.wait()
+        s.wait() or panic("a task failed")
+    }
     let total = balance.get(fn(v) => v)
     assert(total == 2, f"two deposits of one left a balance of {total}")
 }

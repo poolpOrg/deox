@@ -1,0 +1,4 @@
+import "runtime"
+
+// The task dump's first line says how many workers the scheduler has.
+fn main() => runtime.dump_tasks()

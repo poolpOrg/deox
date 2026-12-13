@@ -12,6 +12,9 @@
   (field_initializer_list)
   (array_elements)
   (array_literal)
+  (list_elements)
+  (set_elements)
+  (map_entries)
   (arguments)
   (parameters)
   (closure_parameters)
@@ -21,12 +24,6 @@
   (type_arguments)
   (type_parameters)
   (struct_pattern)
-] @indent.begin
-
-; A case's statements sit one level below it.
-[
-  (select_case)
-  (default_case)
 ] @indent.begin
 
 [
@@ -50,5 +47,5 @@
   (string_literal)
   (raw_string_literal)
   (fstring_literal)
-  (cmd_literal)
+  (command_string)
 ] @indent.auto

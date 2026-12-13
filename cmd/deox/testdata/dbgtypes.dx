@@ -1,6 +1,7 @@
 // The program the debugger's pretty-printer tests stop in: one local of
 // each kind of value, then tasks parked in each way. The tests break on
 // the lines marked "stop".
+import "task"
 import "time"
 
 struct Point {
@@ -49,9 +50,9 @@ fn double(n: int) -> int {
 
 fn parse(text: string, limit: int) -> Result[int, string] {
     let total = limit + text.len() as int
-    if total > 100 {
-        let total = "shadow"
-        return Err(total)  // stop: shadow
+    let note = if total > 100 { Some("shadow") } else { None }
+    if let Some(note) = note {
+        return Err(note)  // stop: shadow
     }
     return Ok(total)
 }
@@ -59,22 +60,22 @@ fn parse(text: string, limit: int) -> Result[int, string] {
 fn values() -> int {
     let s = "héllo\n\"q\""
     let empty = ""
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("ab")
     sb.push_byte('c')
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(10)
     xs.push(20)
     xs.push(30)
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("ann")
     names.push("bob")
-    let arr = [1, 2, 3, 4]
+    let arr: [4]int = [1, 2, 3, 4]
     let sl = arr[1..3]
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("one", 1)
     m.insert("two", 2)
-    let mut seen = Set[int]()
+    let mut seen = [int]{}
     seen.insert(7)
     let some: Option[int] = Some(42)
     let none: Option[int] = None
@@ -110,53 +111,63 @@ fn values() -> int {
     return sum + (half as f32 + brain as f32) as int + names.len() as int + shared2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
 }
 
-fn sender(c: own chan int) {
+fn sender(c: chan int) {
     c <- 1
     c <- 2  // blocks: nobody receives the second
 }
 
-fn receiver(c: own chan int) {
+fn receiver(c: chan int) {
     let v = <-c or 0
-    print(f"{v}")
+    println(f"{v}")
 }
 
 fn sleeper() {
     time.sleep(time.seconds(3600))
 }
 
-fn chooser(a: own chan int, b: own chan int) {
+fn chooser(a: chan int, b: chan int) {
     select {
-        case v := <-a: print(f"a {v or 0}")
-        case v := <-b: print(f"b {v or 0}")
+        v = <-a => println(f"a {v or 0}")
+        v = <-b => println(f"b {v or 0}")
     }
 }
 
-fn tasks() {
+fn tasks() -> task.Group {
     let full = chan int()
     let quiet = chan int()
     let a = chan int()
     let b = chan int()
-    spawn sender(full.copy())
-    spawn receiver(quiet.copy())
-    spawn sleeper()
-    spawn chooser(a.copy(), b.copy())
-    spawn fn() {
+    // The sender's task holds a copy of the group: a panic that unwinds
+    // main drops main's copy without joining the tasks, which a core
+    // file then shows parked.
+    let g = task.group()
+    let f = full
+    let hold = g.copy()
+    g.start(fn() { if !hold.is_cancelled() { sender(f) } })
+    let q = quiet
+    g.start(fn() { receiver(q) })
+    g.start(fn() { sleeper() })
+    let ca = a
+    let cb = b
+    g.start(fn() { chooser(ca, cb) })
+    g.start(fn() {
         let held = <-quiet or 0
-        print(f"{held}")
-    }
+        println(f"{held}")
+    })
     let first = <-full or 0
     time.sleep(20000000 as time.Duration)
-    print(f"first {first}")  // stop: tasks
+    println(f"first {first}")  // stop: tasks
+    return g
 }
 
 fn main() {
     let n = values()
     let r = parse("abc", 200)
     let d = describe(Dog{ age: 3 })
-    tasks()
-    print(f"{n} {d}")
+    let g = tasks()
+    println(f"{n} {d}")
     match r {
-        Ok(v)  => print(f"{v}")
+        Ok(v)  => println(f"{v}")
         Err(e) => panic(e)
     }
 }

@@ -45,7 +45,7 @@
 }
 
 @test fn compare_swap_stores_only_on_a_match() {
-    let mut x: size = 3
+    let mut x: int = 3
     unsafe {
         assert(!compare_swap(&x, 4, 10, Order.SeqCst), "no match")
         assert(x == 3, "untouched")

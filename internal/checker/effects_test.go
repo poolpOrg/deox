@@ -30,7 +30,7 @@ func TestEffects(t *testing.T) {
 		"nap":     0,
 		"say":     0,
 		"work":    both,
-		"fine":    NoBlock, // a push and a spawn allocate
+		"fine":    NoBlock, // a push allocates
 		"through": 0,
 		"apply":   both,    // f is transparent: checked where it is passed
 		"closes":  NoAlloc, // the closure it passes to apply receives
@@ -43,10 +43,9 @@ func TestEffects(t *testing.T) {
 		"middle2": NoBlock,
 		"boxes":   NoBlock,
 		"chans":   NoBlock,
-		"spawns":  NoBlock,
 		"formats": NoBlock,
 		"concat":  NoBlock,
-		"owns":    NoBlock,
+		"owns":    0, // a closure's environment: its drop is not known
 		"stores":  NoBlock,
 		"keeps":   both,
 		"lend":    both,
@@ -55,7 +54,6 @@ func TestEffects(t *testing.T) {
 		"lifts":   NoBlock,
 		"escapes": NoBlock,
 		"upper":   NoBlock,
-		"spawner": NoBlock,
 		"finds":   both, // memchr is declared with all four
 		"rfinds":  0,    // memrchr with none
 	}
@@ -181,7 +179,7 @@ func TestEffectsRealtime(t *testing.T) {
 	}
 	info, _ := Check(Config{StdRoot: stdRoot}, name, src)
 	keeps := map[string]bool{
-		"Biquad.run": true, "bump": true, "Copier.run": false, "polls": false,
+		"Biquad.run": true, "bump": true, "Copier.label": false, "polls": false,
 		"locks": false, "says": false, "naps": false, "adds": false,
 	}
 	seen := map[string]bool{}

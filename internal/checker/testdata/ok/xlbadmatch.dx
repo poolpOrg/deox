@@ -14,9 +14,9 @@ fn main() {
     let b = a.copy()
     match a.inner.state {
         Some(s) => {
-            print(s)
+            println(s)
             b.inner = ref mut Inner{ state: None }  // drops the object s points into: trap
-            print("unreachable")
+            println("unreachable")
         }
         None    => { }
     }

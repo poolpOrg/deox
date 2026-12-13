@@ -3,5 +3,5 @@
 // message shown on personas.html.
 fn main() {
     var count = 0
-    print(f"{count}")
+    println(f"{count}")
 }

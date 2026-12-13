@@ -40,10 +40,10 @@ fn main() {
         let f = uart.fr.read()
         uart.dr.write(65)
         uart.cr.write(0x301)
-        print(f"{f.tx_full} {f.rx_empty} {uart.dr.read()} {mem[0]} {mem[12]}")
+        println(f"{f.tx_full} {f.rx_empty} {uart.dr.read()} {mem[0]} {mem[12]}")
         let q = volatile.at[Fifo](ffi.address(&fmem))
         for i in 0..4 { q.data[i].write(i as u16 + 7) }
         q.ctl.write(9)
-        print(f"{fmem[0]} {fmem[1]} {q.ctl.read()} {q.count.read()}")
+        println(f"{fmem[0]} {fmem[1]} {q.ctl.read()} {q.count.read()}")
     }
 }

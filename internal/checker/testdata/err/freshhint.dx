@@ -1,0 +1,25 @@
+// A keyed type, one that cannot be copied and has fresh() by borrow
+// giving another of itself, as hmac.Mac has: a .copy() of it and a move
+// of it inside a loop point to fresh().
+
+struct Key {
+    @secret
+    k: [32]u8
+}
+
+fn (k: own Key) drop() { }
+
+fn (k: Key) fresh() -> Key => Key{ k: k.k }
+
+fn use(k: Key) -> int {
+    let mut kk = k
+    return 1
+}
+
+fn main() {
+    let k = Key{ k: [32]u8{} }
+    let c = k.copy()  // ERROR "Key cannot be copied; it owns a unique resource. Key has fresh() for another made from it: call .fresh() in place of .copy()"
+    for i in 0..2 {
+        discard use(k)  // ERROR "or pass k.fresh() here, another Key made from k, which keeps k"
+    }
+}

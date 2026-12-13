@@ -1,0 +1,31 @@
+/// A day of the week.
+enum Day {
+    Monday
+    Tuesday
+    Wednesday
+    Thursday
+    Friday
+    Saturday
+    Sunday
+}
+
+/// is_weekend says whether d is a Saturday or a Sunday.
+fn is_weekend(d: Day) -> bool {
+    return match d {
+        Saturday | Sunday => true
+        _                 => false
+    }
+}
+
+/// tomorrow returns the day after d.
+fn tomorrow(d: Day) -> Day {
+    return match d {
+        Monday    => Tuesday
+        Tuesday   => Wednesday
+        Wednesday => Thursday
+        Thursday  => Friday
+        Friday    => Saturday
+        Saturday  => Sunday
+        Sunday    => Monday
+    }
+}

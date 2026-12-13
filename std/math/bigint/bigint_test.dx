@@ -3,13 +3,9 @@
 // answers for cases this file draws again (scripts/bigint_vectors.py).
 // internal/cgen compares random operations with a running python3.
 
-fn n(s: string) -> Int {
-    return parse(s) or panic(f"not a number: {s}")
-}
+fn n(s: string) -> Int => parse(s) or panic(f"not a number: {s}")
 
-fn h(s: string) -> Int {
-    return parse_hex(s) or panic(f"not hex: {s}")
-}
+fn h(s: string) -> Int => parse_hex(s) or panic(f"not hex: {s}")
 
 @test fn construction() {
     assert(zero().is_zero() && one().sign() == 1 && from_int(-5).sign() == -1, "signs")
@@ -17,7 +13,7 @@ fn h(s: string) -> Int {
     assert(f"{from_i128(-170141183460469231731687303715884105728)}" == "-170141183460469231731687303715884105728", "the least i128")
     assert(f"{from_u128(340282366920938463463374607431768211455)}" == "340282366920938463463374607431768211455", "the largest u128")
     assert(from_i8(-128) == from_int(-128) && from_u8(255) == from_u16(255) && from_i16(-1) == from_i32(-1), "the narrow types")
-    assert(from_size(7) == from_uint(7) && from_u32(7) == from_i64(7), "and the rest")
+    assert(from_size(7) == from_u64(7) && from_u32(7) == from_i64(7), "and the rest")
 }
 
 @test fn text() {
@@ -70,7 +66,7 @@ fn fails(s: string, base: int) -> bool {
     assert((top.to_i64() or 0) == 9223372036854775807 && bad(top.add(one()).to_i64()) && bad(top.add(one()).to_int()), "i64")
     assert((top.neg().sub(one()).to_i64() or 0) == -9223372036854775808 && bad(top.neg().sub(from_int(2)).to_i64()), "the least i64")
     assert((n("18446744073709551615").to_u64() or 0) == 18446744073709551615 && bad(n("18446744073709551616").to_u64()), "u64")
-    assert(bad(n("18446744073709551616").to_size()) && bad(n("-1").to_uint()), "size and uint")
+    assert(bad(n("18446744073709551616").to_size()) && bad(n("-1").to_u64()), "size and u64")
     let p127 = one().shl(127)
     assert(bad(p127.to_i128()) && (p127.neg().to_i128() or 0) == -170141183460469231731687303715884105728, "i128")
     assert((p127.sub(one()).to_i128() or 0) == 170141183460469231731687303715884105727, "the largest i128")
@@ -95,9 +91,9 @@ fn fails(s: string, base: int) -> bool {
     assert(a < b && b > a && a <= a && a != b && a == b.neg(), "the operators go through compare and equals")
     assert(a.compare(b) == -1 && b.compare(a) == 1 && a.compare(a) == 0, "compare")
     assert(n("-2") < n("-1") && n("-1") < zero() && zero() < one() && one().shl(64) > one().shl(63), "the order")
-    let mut m = Map[Int, string]()
-    m.insert(a.copy(), "minus")
-    m.insert(b.copy(), "plus")
+    let mut m = [Int, string]{}
+    m.insert(a, "minus")
+    m.insert(b, "plus")
     m.insert(b.sub(one()).add(one()), "again")
     assert(m.len() == 2 && (m.get(b) or "") == "again" && (m.get(a) or "") == "minus", "a Map key")
     assert(a.hash() == b.neg().hash() && zero().hash() == n("-0").hash(), "equal numbers hash alike")
@@ -111,10 +107,10 @@ fn fails(s: string, base: int) -> bool {
     let b = from_int(-987654321)
     let c = from_int(42).pow(30)
     assert(a + b == a.add(b) && a - b == a.sub(b) && a * b == a.mul(b), "+ - *")
-    assert(a / b == a.div(b) && a % b == a.rem(b) && -a == a.neg(), "/ % and unary -")
+    assert(a % b == a.rem(b) && -a == a.neg(), "% and unary -")
     assert(a * b + c == a.mul(b).add(c) && a + b * c == a.add(b.mul(c)), "precedence is that of the built-in integers")
     assert((a + b) * c == a.add(b).mul(c) && a - b - c == a.sub(b).sub(c), "parentheses, and - associates left")
-    assert((a / b) * b + a % b == a, "q*b + r is a")
+    assert(a.div_trunc(b) * b + a % b == a, "q*b + r is a")
     assert(-(-a) == a && a - a == zero() && a + -a == zero(), "negation")
     let mut total = zero()
     for i in 1..=20 { total += from_int(i) * from_int(i) }
@@ -140,7 +136,7 @@ fn fails(s: string, base: int) -> bool {
         let a = from_int(x)
         let b = from_int(y)
         let w = want[i]
-        assert(a.div(b) == from_int(w[0]) && a.rem(b) == from_int(w[1]) && a.div_trunc(b) == a.div(b), f"{x} by {y}, truncated")
+        assert(a.div_trunc(b) == from_int(w[0]) && a.rem(b) == from_int(w[1]), f"{x} by {y}, truncated")
         assert(a.div_floor(b) == from_int(w[2]) && a.mod_floor(b) == from_int(w[3]), f"{x} by {y}, floored")
         assert(a.div_euclid(b) == from_int(w[4]) && a.rem_euclid(b) == from_int(w[5]), f"{x} by {y}, Euclidean")
         assert(a.div_ceil(b) == from_int(w[6]), f"{x} by {y}, ceiling")
@@ -158,7 +154,7 @@ fn fails(s: string, base: int) -> bool {
     assert(s.len() == 9131 && s[..24] == "414935960343785408555686" && s[s.len() - 760..s.len() - 740] == "42487204249600000000", "3000! has 9131 digits")
     assert(sum_of(s) == 0x4370473f107ecdb5, "all of them Python's")
     // And down again by division.
-    let mut g = f.copy()
+    let mut g = f
     let mut i = 3000
     while i > 100 {
         let (q, r) = g.div_rem(from_int(i))
@@ -242,7 +238,7 @@ fn sum_of(s: string) -> u64 {
     assert(from_int(5).bit(0) && !from_int(5).bit(1) && from_int(5).bit(2) && !from_int(5).bit(1000), "bits of a positive number")
     assert(from_int(-1).bit(1000) && !from_int(-2).bit(0) && from_int(-2).bit(1), "bits of a negative one")
     assert(zero().with_bit(70, true) == one().shl(70) && from_int(-1).with_bit(0, false) == from_int(-2), "with_bit")
-    assert(none(zero().trailing_zeros()) && from_int(8).trailing_zeros() == Some(3 as size) && one().shl(200).neg().trailing_zeros() == Some(200 as size), "trailing_zeros")
+    assert(none(zero().trailing_zeros()) && from_int(8).trailing_zeros() == Some(3 as int) && one().shl(200).neg().trailing_zeros() == Some(200 as int), "trailing_zeros")
     assert(from_int(4).is_even() && from_int(-3).is_odd() && zero().is_even(), "parity")
 }
 
@@ -268,7 +264,7 @@ fn sum_of(s: string) -> u64 {
 @test fn random_numbers() {
     assert(none(random_below(zero())) && none(random_below(from_int(-3))) && random_below(one()) == Some(zero()), "the bound")
     let bound = from_int(10).pow(40)
-    let mut seen = Set[Int]()
+    let mut seen = [Int]{}
     for _ in 0..200 {
         let r = random_below(bound) or panic("a bound above zero")
         assert(r.sign() >= 0 && r < bound, "below the bound")
@@ -295,7 +291,7 @@ fn (x: mut Xor) next() -> u64 {
     return x.s
 }
 
-let sizes: [22]size = [
+let sizes: [22]int = [
     0,
     1,
     1,
@@ -322,8 +318,8 @@ let sizes: [22]size = [
 
 // The operand generator of scripts/bigint_vectors.py.
 fn draw(r: mut Xor) -> Int {
-    let count = sizes[(r.next() % 22) as size]
-    let mut m = List[u64]()
+    let count = sizes[(r.next() % 22) as int]
+    let mut m = [u64][]
     for _ in 0..count {
         let k = r.next() % 6
         if k == 0 {
@@ -343,8 +339,8 @@ fn draw(r: mut Xor) -> Int {
 }
 
 // The text of every result for one case, as the script writes it.
-fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
-    let mut sb = strbuf()
+fn case_text(a: Int, b: Int, c: Int, k: int) -> string {
+    let mut sb = ""
     sb.push(f"{a.add(b).to_hex()} {a.sub(b).to_hex()} {a.mul(b).to_hex()} {a.compare(b)}")
     if b.is_zero() {
         sb.push(" div0")
@@ -355,7 +351,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
         sb.push(f" {qt.to_hex()} {rt.to_hex()} {qf.to_hex()} {rf.to_hex()} {qe.to_hex()} {re.to_hex()} {a.div_ceil(b).to_hex()}")
         assert(qt.mul(b).add(rt) == a && qf.mul(b).add(rf) == a && qe.mul(b).add(re) == a, "q*b + r is a")
         assert(rt.abs() < b.abs() && re.sign() >= 0 && re < b.abs(), "the remainder is smaller than the divisor")
-        assert(a.div(b) == qt && a.rem(b) == rt && a.div_floor(b) == qf && a.mod_floor(b) == rf && a.rem_euclid(b) == re, "the single forms agree")
+        assert(a.div_trunc(b) == qt && a.rem(b) == rt && a.div_floor(b) == qf && a.mod_floor(b) == rf && a.rem_euclid(b) == re, "the single forms agree")
     }
     sb.push(f" {a.gcd(b).to_hex()} {a.lcm(b).to_hex()}")
     sb.push(f" {a.bit_and(b).to_hex()} {a.bit_or(b).to_hex()} {a.bit_xor(b).to_hex()} {a.bit_not().to_hex()}")
@@ -388,7 +384,7 @@ fn case_text(a: Int, b: Int, c: Int, k: size) -> string {
     assert(a.add(b).sub(b) == a && a.add(b).hash() == b.add(a).hash(), "a + b - b is a")
     assert(a + b - b == a && s * a + t * b == g, "and with operators")
     assert(a.shl(k).shr(k) == a && a.bit_xor(b).bit_xor(b) == a && a.bit_and(b).bit_or(a.bit_xor(b)) == a.bit_or(b), "bit identities")
-    return sb.into_string()
+    return sb
 }
 
 fn mix(x: u64, s: string) -> u64 {
@@ -398,12 +394,12 @@ fn mix(x: u64, s: string) -> u64 {
 }
 
 @test fn agrees_with_python() {
-    let mut edges = List[Int]()
+    let mut edges = [Int][]
     for i in 0..edge_values.len() { edges.push(h(edge_values[i])) }
     let mut sum: u64 = 0xcbf29ce484222325
-    let mut count: size = 0
-    let mut block: size = 0
-    let mut bad: size = 0
+    let mut count: int = 0
+    let mut block: int = 0
+    let mut bad: int = 0
     let e = edges.len()
     let mut r = Xor{ s: 0x9E3779B97F4A7C15 }
     while count < case_count {
@@ -415,13 +411,13 @@ fn mix(x: u64, s: string) -> u64 {
             let a = draw(&r)
             let b = draw(&r)
             let c = draw(&r)
-            let k = (r.next() % 200) as size
+            let k = (r.next() % 200) as int
             sum = mix(sum, case_text(a, b, c, k))
         }
         count += 1
         if count % 50 == 0 || count == case_count {
             if sum != block_sums[block] {
-                print(f"cases {count - 50}..{count}: the results differ from Python's")
+                println(f"cases {count - 50}..{count}: the results differ from Python's")
                 bad += 1
             }
             block += 1
@@ -433,7 +429,7 @@ fn mix(x: u64, s: string) -> u64 {
 }
 
 @test fn divisions_that_add_back() {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < addback_cases.len() {
         let a = h(addback_cases[i])
         let b = h(addback_cases[i + 1])
@@ -451,8 +447,8 @@ fn mix(x: u64, s: string) -> u64 {
     let mut r = Xor{ s: 77 }
     for la in karatsuba_limbs - 2..karatsuba_limbs + 3 {
         for lb in karatsuba_limbs - 2..2 * karatsuba_limbs + 3 {
-            let mut a = List[u64]()
-            let mut b = List[u64]()
+            let mut a = [u64][]
+            let mut b = [u64][]
             for _ in 0..la { a.push(r.next() | 1) }
             for _ in 0..lb { b.push(r.next() | 1) }
             let mut want = mul_school(a, b)
@@ -461,8 +457,8 @@ fn mix(x: u64, s: string) -> u64 {
         }
     }
     // And far above it, with operands of very different sizes.
-    let mut a = List[u64]()
-    let mut b = List[u64]()
+    let mut a = [u64][]
+    let mut b = [u64][]
     for _ in 0..1000 { a.push(r.next() | 1) }
     for _ in 0..77 { b.push(r.next() | 1) }
     let mut want = mul_school(a, b)
@@ -479,19 +475,19 @@ fn mix(x: u64, s: string) -> u64 {
 @test fn hostile_text() {
     let mut r = Xor{ s: 4242 }
     let alphabet = "0123456789abcdefABCDEFzZ+-_ .xX\x00\xff\n"
-    let mut accepted: size = 0
+    let mut accepted: int = 0
     for round in 0..20000 {
-        let mut sb = strbuf()
-        let len = (r.next() % 80) as size
+        let mut sb = ""
+        let len = (r.next() % 80) as int
         if r.next() % 3 == 0 { sb.push_byte('-') }
         for _ in 0..len {
             if r.next() % 12 == 0 {
-                sb.push_byte(alphabet[(r.next() % alphabet.len() as u64) as size])
+                sb.push_byte(alphabet[(r.next() % alphabet.len() as u64) as int])
             } else {
                 sb.push_byte('0' as u8 + (r.next() % 10) as u8)
             }
         }
-        let s = sb.into_string()
+        let s = sb
         let base = (r.next() % 40) as int
         match parse_base(s, base) {
             Ok(v)  => {
@@ -503,9 +499,9 @@ fn mix(x: u64, s: string) -> u64 {
     }
     assert(accepted > 1000, "some of them are numbers")
     // A long text costs a multiplication, not its length squared.
-    let mut long = strbuf()
+    let mut long = ""
     for i in 0..200000 { long.push_byte('1' as u8 + (i % 9) as u8) }
-    let v = parse(long.into_string()) or panic("digits")
+    let v = parse(long) or panic("digits")
     assert(v.bit_len() == 664383, "200 000 digits")
 }
 
@@ -530,19 +526,19 @@ fn mix(x: u64, s: string) -> u64 {
 @bench fn div_256(n: int) {
     let a = random_bits(512)
     let b = random_bits(256).with_bit(255, true)
-    for _ in 0..n { discard a.div(b) }
+    for _ in 0..n { discard a.div_trunc(b) }
 }
 
 @bench fn div_2048(n: int) {
     let a = random_bits(4096)
     let b = random_bits(2048).with_bit(2047, true)
-    for _ in 0..n { discard a.div(b) }
+    for _ in 0..n { discard a.div_trunc(b) }
 }
 
 @bench fn div_16384(n: int) {
     let a = random_bits(32768)
     let b = random_bits(16384).with_bit(16383, true)
-    for _ in 0..n { discard a.div(b) }
+    for _ in 0..n { discard a.div_trunc(b) }
 }
 
 @bench fn modpow_256(n: int) {
@@ -559,14 +555,14 @@ fn mix(x: u64, s: string) -> u64 {
     for _ in 0..n { discard b.mod_pow(e, m) }
 }
 
-fn none[T](o: Option[T]) -> bool {
+fn none[T](o: T?) -> bool {
     return match o {
         Some(_) => false
         None    => true
     }
 }
 
-fn some[T](o: Option[T]) -> bool { return !none(o) }
+fn some[T](o: T?) -> bool => !none(o)
 
 fn bad[T, E](r: Result[T, E]) -> bool {
     return match r {

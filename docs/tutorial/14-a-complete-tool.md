@@ -36,7 +36,7 @@ they are an enum and not a status code with magic values.
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
     let text = os.read_file(path).wrap(f"reading {path}")?
-    let mut urls = List[string]()
+    let mut urls = [string][]
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
         if url.len() == 0 || strings.starts_with(url, "#") { continue }
@@ -63,7 +63,7 @@ fn check(url: string, timeout: time.Duration) -> Check {
         Ok(resp) => Outcome.Status(code: resp.status)
         Err(e)   => if http.is_timeout(e) { Outcome.TimedOut } else { Outcome.Failed(why: e.message()) }
     }
-    return Check{ url: url.copy(), outcome: outcome, millis: time.since(start).millis() }
+    return Check{ url: url, outcome: outcome, millis: time.since(start).millis() }
 }
 ```
 
@@ -76,60 +76,62 @@ the check, so it becomes an `Outcome`.
 ```dx part=code/14_urlcheck.dx
 /// Checks every URL, at most jobs at once, and returns them in the order given.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
-    let slots = chan ()(jobs as size)
-    let results = chan (size, Check)(urls.len())
+    let slots = chan ()(jobs as int)
+    let results = chan (int, Check)(urls.len())
+    let mut checks = [Check][]
     for i in 0..urls.len() {
-        let url = urls[i].copy()
-        let slots = slots.copy()
-        let results = results.copy()
-        spawn fn() {
-            slots <- ()  // waits while jobs checks are in flight
-            results <- (i, check(url, timeout))
-            discard <-slots
+        checks.push(Check{ url: urls[i], outcome: TimedOut, millis: 0 })
+    }
+    with s = task.scope() {
+        for i in 0..urls.len() {
+            s.start(fn() {
+                slots <- ()  // waits while jobs checks are in flight
+                results <- (i, check(urls[i], timeout))
+                discard <-slots
+                return Ok
+            })
         }
-    }
-    let mut checks = List[Check]()
-    for i in 0..urls.len() {
-        checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
-    }
-    for _ in 0..urls.len() {
-        let (i, c) = <-results or break
-        checks[i] = c
+        for _ in 0..urls.len() {
+            let (i, c) = <-results or break
+            checks[i] = c
+        }
+        s.wait() or panic("a check failed")
     }
     return checks
 }
 ```
 
-A task per URL, and a channel with `jobs` slots as the limit: a task
-puts a token in before it fetches and takes one out after, so at most
-`jobs` are between the two. Each task gets its own copy of the URL and
-of the two channel handles, declared just before the `spawn` that moves
-them in. Each result carries its index, so the report is in the order
-of the list whichever task finishes first.
+A task per URL, in a task scope, and a channel with `jobs` slots as
+the limit: a task puts a token in before it fetches and takes one out
+after, so at most `jobs` are between the two. The tasks end before the
+`with` block does, so they borrow the URLs and the two channels from
+`check_all` rather than each taking copies. Each result carries its
+index, so the report is in the order of the list whichever task
+finishes first.
 
 ## The report
 
 ```dx part=code/14_urlcheck.dx
 /// The report as JSON. with_times is off in the self-test, whose output is fixed.
 fn report(checks: List[Check], with_times: bool) -> json.Value {
-    let mut rows = List[json.Value]()
+    let mut rows = [json.Value][]
     let mut failed = 0
     for c in checks {
-        let mut row = Map[string, json.Value]()
-        row["url"] = json.Value.String(c.url.copy())
+        let mut row = [string, json.Value]{}
+        row["url"] = json.Value.String(c.url)
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
-            Status(code) => row["status"] = json.Value.Number(code as f64)
+            Status(code) => row["status"] = json.Value.Number(code as float)
             TimedOut     => row["error"] = json.Value.String("timeout")
-            Failed(why)  => row["error"] = json.Value.String(why.copy())
+            Failed(why)  => row["error"] = json.Value.String(why)
         }
-        if with_times { row["millis"] = json.Value.Number(c.millis as f64) }
+        if with_times { row["millis"] = json.Value.Number(c.millis as float) }
         if !c.outcome.ok() { failed += 1 }
         rows.push(json.Value.Object(row))
     }
-    let mut top = Map[string, json.Value]()
-    top["checked"] = json.Value.Number(checks.len() as f64)
-    top["failed"] = json.Value.Number(failed as f64)
+    let mut top = [string, json.Value]{}
+    top["checked"] = json.Value.Number(checks.len() as float)
+    top["failed"] = json.Value.Number(failed as float)
     top["results"] = json.Value.Array(rows)
     return json.Value.Object(top)
 }
@@ -153,7 +155,7 @@ fn main() -> Result[(), Error] {
     flags.parse_or_exit(args)
     let rest = flags.rest()
     if rest.len() != 1 || flags.get_int("jobs") < 1 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
 
@@ -162,7 +164,7 @@ fn main() -> Result[(), Error] {
     let text = report(checks, true).encode()
     let out = flags.get_string("out")
     if out.len() == 0 {
-        print(text)
+        println(text)
     } else {
         os.write_file(out, text + "\n").wrap(f"writing {out}")?
     }
@@ -226,14 +228,20 @@ fn route(req: http.Request) -> http.Response {
 
 /// Runs the tool against a server in this process and reads its own report back.
 fn selftest() -> Result[(), Error] {
-    let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
-    spawn http.serve_ctx(l, http.fn_handler(route), ctx.copy())
+    // The server runs in a task group, which stops it when selftest
+    // returns. The task's closure cannot move what it captured out, so
+    // the listener is handed over in a slot it is taken from.
+    let server = task.group()
+    let mut slot = Some(l)
+    server.start(fn() {
+        if let Some(ln) = slot.take() { discard http.serve(ln, http.fn_handler(route)) }
+    })
 
     let dir = f"{os.temp_dir()}/urlcheck-{os.pid()}"
     os.mkdir_all(dir)?
-    defer discard os.remove_all(dir)
+    onexit discard os.remove_all(dir)
     let list = f"{dir}/urls.txt"
     os.write_file(list, f"# the self-test's list\n{base}/\n{base}/moved\n\n{base}/missing\n{base}/slow\nhttp://127.0.0.1:1/\n")?
 
@@ -252,11 +260,10 @@ fn selftest() -> Result[(), Error] {
             Some(s) => f"{(s.as_number() or 0.0) as int}"
             None    => (row.get("error") or break).as_string() or ""
         }
-        print(f"{url}: {verdict}")
+        println(f"{url}: {verdict}")
     }
     let failed = ((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0) as int
-    print(f"{results.len()} checked, {failed} failed")
-    ctx.cancel()
+    println(f"{results.len()} checked, {failed} failed")
     return Ok
 }
 ```
@@ -271,7 +278,8 @@ http://127.0.0.1:1/: http: Connection refused
 ```
 
 The server is a function from request to response, served by a task
-per connection. `defer` removes the temporary directory however the
+per connection; it runs in a task group, so that it stops when
+`selftest` returns. `onexit` removes the temporary directory however the
 function ends. Three different error types meet in `selftest`
 (`io.Error` from the files, `json.Error` from the parser, the program's
 own `ReportError`), and the one `Result[(), Error]` takes them all,

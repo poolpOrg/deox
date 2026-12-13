@@ -10,11 +10,11 @@ fn kind_name(k: Kind) -> string {
 
 fn show(src: string) -> string {
     let toks = tokenize(src) or return "error"
-    let mut b = strbuf()
+    let mut b = ""
     for t in toks {
         b.push(f"{kind_name(t.kind)}:{t.text}@{t.at} ")
     }
-    return b.into_string()
+    return b
 }
 
 @test fn splits() {

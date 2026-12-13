@@ -1,0 +1,31 @@
+// What a newcomer from another language writes in a first hour, and
+// what deox answers: each message names deox's own form.
+
+struct P {
+    x: int
+    y: int
+}
+
+fn bump(x: int) {
+    x += 1  // ERROR "cannot assign to x: it is a parameter, which the function does not assign; work on a copy, let mut x = x, or take it as x: mut int to change the caller's"
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return nil  // ERROR "nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None"
+}
+
+fn main() {
+    let xs = [1, 2, 3]
+    let first = xs.get(0)
+    let a = first + 1  // ERROR "first is of type int?, which may be None, and + needs the int inside: take it with first or 0, or with if let Some(v) = first"
+    let b = 10 - first  // ERROR "first is of type int?, which may be None, and - needs the int inside"
+    let c = first == Some(1) && first < Some(3)
+    let n = xs.len  // ERROR "len is a method: call it, xs.len()"
+    let s: string? = null  // ERROR "undefined: null; deox writes None for an absent value (an Option)"
+    let ok = True  // ERROR "undefined: True; deox writes true"
+    let v = xs.get(0).unwrap()  // ERROR "int? has no method unwrap: an Option gives its value with or, x or a default, x or panic("
+    let p = P(x: 1, y: 2)  // ERROR "a struct is built with braces, P{ x: ... }; P(...) converts one value"
+}

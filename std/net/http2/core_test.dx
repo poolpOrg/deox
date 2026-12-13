@@ -17,24 +17,22 @@ struct Rig {
 fn rig_with(cfg: Server) -> Rig {
     let mut r = Rig{ c: new_core(true, cfg), enc: encoder(4096), dec: decoder(4096) }
     r.c.start()
-    r.c.feed(preface + settings_frame(List[(u16, u32)]()))
+    r.c.feed(preface + settings_frame([(u16, u32)][]))
     let hello = said(&r)
     assert(hello == "SETTINGS[2=0,3=100,6=65536]|WINDOW(0,983041)|SETTINGS+ACK" || strings.starts_with(hello, "SETTINGS["), hello)
     return r
 }
 
-fn rig() -> Rig {
-    return rig_with(server())
-}
+fn rig() -> Rig => rig_with(server())
 
 // The fields a test writes as one string: fields separated by |, a
 // name from its value by the first =.
 fn pairs_of(spec: string) -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     for item in strings.split(spec, "|") {
         let eq = strings.index(item, "=") or item.len()
-        let value = if eq < item.len() { item[eq + 1..].copy() } else { "" }
-        out.push(Field{ name: item[..eq].copy(), value: value, sensitive: false })
+        let value = if eq < item.len() { item[eq + 1..] } else { "" }
+        out.push(Field{ name: item[..eq], value: value, sensitive: false })
     }
     return out
 }
@@ -59,10 +57,10 @@ fn data(id: u32, body: string, end: bool) -> string {
 // What the machine wrote since the last call, a word per frame.
 fn said(r: mut Rig) -> string {
     let wire = r.c.take_output()
-    let mut parts = List[string]()
-    let mut at: size = 0
+    let mut parts = [string][]
+    let mut at: int = 0
     while at + 9 <= wire.len() {
-        let n = wire[at] as size << 16 | wire[at + 1] as size << 8 | wire[at + 2] as size
+        let n = wire[at] as int << 16 | wire[at + 1] as int << 8 | wire[at + 2] as int
         let kind = wire[at + 3]
         let flags = wire[at + 4]
         let id = binary.u32_be(wire, at + 5)
@@ -73,7 +71,7 @@ fn said(r: mut Rig) -> string {
             parts.push(f"DATA({id},{n}){end}")
         } else if kind == frame_headers {
             let fields = r.dec.decode(payload, 1 << 20) or panic("the server's header block does not decode")
-            let mut shown = List[string]()
+            let mut shown = [string][]
             for f in fields { shown.push(f.name + "=" + f.value) }
             parts.push(f"HEADERS({id})[" + strings.join(shown, ",") + "]" + end)
         } else if kind == frame_rst_stream {
@@ -82,8 +80,8 @@ fn said(r: mut Rig) -> string {
             if flags & flag_ack != 0 {
                 parts.push("SETTINGS+ACK")
             } else {
-                let mut shown = List[string]()
-                let mut k: size = 0
+                let mut shown = [string][]
+                let mut k: int = 0
                 while k < n {
                     shown.push(f"{binary.u16_be(payload, k)}={binary.u32_be(payload, k + 2)}")
                     k += 6
@@ -194,9 +192,7 @@ fn feed_and_serve(r: mut Rig, wire: string) -> string {
 // A producer of a body without end.
 struct Never : http.Producer { }
 
-fn (n: mut Never) next(stop: chan ()) -> Result[Option[string], http.Error] {
-    return Ok(Some("more"))
-}
+fn (n: mut Never) next(stop: chan ()) -> Result[string?, http.Error] => Ok(Some("more"))
 
 // How the server answers a request made of these fields: a response,
 // or the reset of its stream.
@@ -395,12 +391,12 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
     r.c.feed(frame(frame_ping, 0, 0, "12345678"))
     assert(said(&r) == "PONG", "a ping")
     r.c.feed(post(&r, 5, "600000"))
-    let mut given: size = 0
+    let mut given: int = 0
     for _ in 0..600 {
         r.c.feed(data(5, strings.repeat("u", 1000), false))
         let w = said(&r)
         for part in strings.split(w, "|") {
-            if strings.starts_with(part, "WINDOW(5,") { given += (strings.parse_int(part[9..part.len() - 1]) or 0) as size }
+            if strings.starts_with(part, "WINDOW(5,") { given += (strings.parse_int(part[9..part.len() - 1]) or 0) as int }
         }
     }
     assert(given > 500000, f"the window of a body that nobody reads yet was given back: {given}")
@@ -517,16 +513,26 @@ fn with_trailers(status: int, body: string, pairs: string) -> http.Response {
 }
 
 @test fn control_frames_without_end_are_cut_off() {
-    for kind in ["ping", "settings", "priority"] {
+    for kind in ["ping", "ping ack", "settings", "priority", "priority update"] {
         let mut r = rig()
         let mut sent = 0
         while !r.c.dead && sent < 5000 {
             if kind == "ping" {
                 r.c.feed(frame(frame_ping, 0, 0, "abcdefgh"))
+            } else if kind == "ping ack" {
+                // ACKs of PINGs the server never sent (hunt-17, H17-1):
+                // counted, and not kept, so they cost the server nothing
+                // while they last.
+                r.c.feed(frame(frame_ping, flag_ack, 0, "abcdefgh"))
+                assert(r.c.ping_acks.len() == 0, "a server keeps an ACK it did not ask for")
             } else if kind == "settings" {
                 r.c.feed(setting(setting_max_frame_size, 16384))
-            } else {
+            } else if kind == "priority" {
                 r.c.feed(frame(frame_priority, 0, 1, "\x00\x00\x00\x00\x10"))
+            } else {
+                // RFC 9218's PRIORITY_UPDATE of stream 1, which a browser
+                // sends: bounded as PRIORITY is, cut off at the same frame.
+                r.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3"))
             }
             sent += 1
             // What is queued for a peer that reads nothing is bounded by
@@ -669,9 +675,7 @@ fn outcome(r: mut Rig) -> string {
     }
 }
 
-fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
-    return head(&r, id, pairs, end)
-}
+fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string => head(&r, id, pairs, end)
 
 @test fn a_client_sends_requests_and_reads_responses() {
     let mut r = client_rig()
@@ -768,8 +772,8 @@ fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
     g.c.feed(goaway_frame(b, no_error, ""))
     assert(outcome(&g) == f"{c3}: http2: the server did not process the request", "above the GOAWAY's last stream")
     match g.c.request(get_req) {
-        Ok(_)  => panic("a request after GOAWAY")
-        Err(e) => assert(e.message() == "http2: the server did not process the request", e.message())
+        Ok(_)    => panic("a request after GOAWAY")
+        Err(err) => assert(err.message() == "http2: the server did not process the request", err.message())
     }
     g.c.feed(answer(&g, b, ":status=204", true))
     assert(outcome(&g) == "3: 204 - []", "the stream at the GOAWAY's last still ends")
@@ -785,7 +789,242 @@ fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
 
 // A SETTINGS frame of one setting.
 fn setting(id: u16, value: u32) -> string {
-    let mut pairs = List[(u16, u32)]()
+    let mut pairs = [(u16, u32)][]
     pairs.push((id, value))
     return settings_frame(pairs)
+}
+
+// :path is read by http.parse_target, as HTTP/1.1's request line is:
+// the same targets are refused, each with a stream error where
+// HTTP/1.1 answers 400, and the same pass, with the path a handler
+// sees and raw_path as sent (hunt-17, H17-7 and H17-8; http's
+// dot_segments_and_nuls_are_refused_in_a_path has the lists).
+@test fn a_path_is_held_to_http1s_rule() {
+    let head_of = ":method=GET|:scheme=https|:authority=example.com|:path="
+    for target in [
+        "/a/../b",
+        "/a/./b",
+        "/..",
+        "/a/%2e%2E/b",
+        "/a/%2E/b",
+        "/a/..;x/b",
+        "/a/.;p",
+        "/a/%2e%2e;p/b",
+        "/a%00b",
+        "/a%2F..%2Fb",
+        "/%2e%2e",
+        "/a\\..\\..\\x",
+        "/a%5C..%5Cx",
+    ] {
+        assert(verdict(head_of + target) == "RST(1,PROTOCOL_ERROR)", f"{target} was served")
+    }
+    for (target, path) in [
+        ("/a/%252e%252e/b", "/a/%2e%2e/b"),
+        ("/a/.../b", "/a/.../b"),
+        ("/a/.b", "/a/.b"),
+        ("/a/..b", "/a/..b"),
+        ("/a;../b", "/a;../b"),
+        ("/a%2Fb", "/a/b"),
+        ("//admin/secret", "//admin/secret"),
+    ] {
+        let mut r = rig()
+        r.c.feed(head(&r, 1, head_of + target, true))
+        let (_, req) = r.c.ready.pop_front() or panic(f"{target} was refused: {said(&r)}")
+        assert(req.path() == path && req.raw_path() == target && req.url.host == "", f"{target}: path {req.path()}, raw {req.raw_path()}, host {req.url.host}")
+    }
+}
+
+// A streamed request's body is held to its content-length as it
+// arrives: DATA past it resets the stream before any of it reaches the
+// handler, which would pass it on under that length; and a body that
+// ends short tells the handler's body it was reset rather than leaving
+// it waiting (hunt-17, H17-5).
+@test fn a_streamed_body_is_held_to_its_length_as_it_arrives() {
+    let mut r = rig()
+    r.c.stream_requests = true
+    r.c.feed(post(&r, 1, "5"))
+    discard said(&r)
+    r.c.feed(data(1, "12345GET /x HTTP/1.1\r\nHost: b\r\n\r\n", true))
+    assert(said(&r) == "RST(1,PROTOCOL_ERROR)" && !r.c.dead, "DATA past the length")
+    assert(r.c.pieces.len() == 0, f"{r.c.pieces.len()} pieces past the length reached the handler")
+    let (id, past) = r.c.done.pop_front() or panic("the handler's body was not told")
+    assert(id == 1 && failed(past), "the handler's body ends with the reset")
+    // Within the length, in pieces, then short of it.
+    let mut s = rig()
+    s.c.stream_requests = true
+    s.c.feed(post(&s, 1, "5"))
+    discard said(&s)
+    s.c.feed(data(1, "123", false))
+    assert(s.c.pieces.len() == 1 && s.c.done.len() == 0, "a piece within the length goes to the handler")
+    s.c.feed(data(1, "", true))
+    assert(said(&s) == "RST(1,PROTOCOL_ERROR)", "a body that ends short of its length")
+    let (sid, short) = s.c.done.pop_front() or panic("a body that ended short was not told: its reader would wait for ever")
+    assert(sid == 1 && failed(short), "the handler's body ends with the reset")
+    // A body of its length passes.
+    let mut t = rig()
+    t.c.stream_requests = true
+    t.c.feed(post(&t, 1, "5"))
+    discard said(&t)
+    t.c.feed(data(1, "12", false) + data(1, "345", true))
+    assert(t.c.pieces.len() == 2 && !t.c.dead, "a body of its length")
+    let (tid, whole) = t.c.done.pop_front() or panic("a whole body was not told")
+    assert(tid == 1 && !failed(whole), "a whole body ends well")
+}
+
+fn failed(r: Result[http.Response, Error]) -> bool {
+    return match r {
+        Ok(_)  => false
+        Err(_) => true
+    }
+}
+
+// Resets the server sends for the client's fault count as the client's
+// own: a client that opens a stream and has the server reset it, by a
+// WINDOW_UPDATE of 0 on it, starts a handler each time, and past
+// max_resets in ten seconds the connection is over (the MadeYouReset
+// shape; hunt-17, H17-4).
+@test fn resets_the_client_makes_the_server_send_are_counted() {
+    let mut r = rig()
+    let mut id: u32 = 1
+    let mut total = 0
+    while !r.c.dead && total < 1000 {
+        r.c.feed(get(&r, id, "/") + frame(frame_window_update, 0, id, u32_payload(0)))
+        while let Some((done, _)) = r.c.ready.pop_front() { r.c.respond(done, http.response(200, "")) }
+        total += 1
+        id += 2
+    }
+    assert(r.c.dead && total == 201, f"the connection ended at reset {total}")
+    assert(strings.ends_with(said(&r), "ENHANCE_YOUR_CALM)"), "and said why")
+}
+
+// What a hostile server could make a client do without end, at no cost
+// to itself, is counted as control frames, and cut off past max_control
+// with ENHANCE_YOUR_CALM (hunt-18): frames of a kind nobody knows,
+// interim responses, GOAWAYs after the first.
+@test fn a_client_counts_what_a_server_sends_for_nothing() {
+    for kind in ["unknown", "interim", "goaway"] {
+        let mut r = client_rig()
+        let req = http.request("GET", "https://example.com/", "") or panic("request")
+        let id = r.c.request(req) or panic("no stream")
+        discard said(&r)
+        let mut sent = 0
+        while !r.c.dead && sent < 5000 {
+            if kind == "unknown" {
+                r.c.feed(frame(0xfa, 0, 0, "x"))
+            } else if kind == "interim" {
+                r.c.feed(answer(&r, id, ":status=103", false))
+            } else {
+                r.c.feed(frame(frame_goaway, 0, 0, "\x00\x00\x00\x07\x00\x00\x00\x00"))
+            }
+            sent += 1
+        }
+        assert(r.c.dead && sent < 1100, f"{kind}: cut off after {sent}")
+    }
+}
+
+// Trailers are held to what a head is held to (hunt-18): a field of the
+// connection's, one that frames the message, more fields than
+// max_headers, each reset the stream rather than reach the caller.
+@test fn a_responses_trailers_are_held_to_the_heads_rules() {
+    for (trailers, why) in [
+        ("connection=close", "a connection field"),
+        ("content-length=5", "a framing field"),
+        ("x-ok=1", ""),
+    ] {
+        let mut r = client_rig()
+        let req = http.request("GET", "https://example.com/", "") or panic("request")
+        let id = r.c.request(req) or panic("no stream")
+        discard said(&r)
+        r.c.feed(answer(&r, id, ":status=200", false) + data(id, "body", false) + answer(&r, id, trailers, true))
+        let got = outcome(&r)
+        if why == "" {
+            assert(got == f"{id}: 200 - [body]", got)
+        } else {
+            assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), f"{why}: {got}")
+        }
+    }
+    // More trailer fields than max_headers (100 under server()'s limits).
+    let mut r = client_rig()
+    let req = http.request("GET", "https://example.com/", "") or panic("request")
+    let id = r.c.request(req) or panic("no stream")
+    discard said(&r)
+    let mut many = [string][]
+    for i in 0..101 { many.push(f"x-{i}=1") }
+    r.c.feed(answer(&r, id, ":status=200", false) + answer(&r, id, strings.join(many, "|"), true))
+    assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), "101 trailer fields")
+}
+
+// A response that has no body takes no DATA: one to a HEAD that comes
+// with some resets the stream, rather than handing the caller a body a
+// HEAD cannot have (hunt-18).
+@test fn a_body_on_an_answer_to_head_is_refused() {
+    let mut r = client_rig()
+    let req = http.request("HEAD", "https://example.com/", "") or panic("request")
+    let id = r.c.request(req) or panic("no stream")
+    discard said(&r)
+    r.c.feed(answer(&r, id, ":status=200|content-length=3", false) + data(id, "xyz", true))
+    assert(strings.contains(said(&r), f"RST({id},PROTOCOL_ERROR)"), "DATA on a HEAD's answer")
+}
+
+// A PRIORITY_UPDATE of the wrong shape ends the connection; one of the
+// right shape is ignored, and a connection that sends a few is served
+// as one that sends none.
+@test fn priority_updates_are_known_frames() {
+    let mut r = rig()
+    r.c.feed(frame(frame_priority_update, 0, 1, "\x00\x00\x00\x01u=3"))
+    assert(r.c.dead && strings.ends_with(said(&r), "GOAWAY(0,PROTOCOL_ERROR)"), "PRIORITY_UPDATE on a stream")
+    let mut s = rig()
+    s.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00"))
+    assert(s.c.dead && strings.ends_with(said(&s), "GOAWAY(0,FRAME_SIZE_ERROR)"), "PRIORITY_UPDATE shorter than 4 bytes")
+    let mut t = rig()
+    for _ in 0..10 { t.c.feed(frame(frame_priority_update, 0, 0, "\x00\x00\x00\x01u=3,i")) }
+    assert(!t.c.dead && strings.starts_with(feed_and_serve(&t, get(&t, 1, "/")), "HEADERS(1)[:status=200,"), "a few, then a request served")
+}
+
+// The client's clock, driven by hand (late): before the head, a call is
+// held to the head timeout from when the connection took it; after
+// it, send's as open's, to the read timeout from what its stream last
+// received; and a call whose stream has ended is never late, at any
+// clock, its outcome being in done already (hunt-18: a send was held to
+// the head timeout whole, so one whose body took longer failed while
+// data flowed, and one the server had completed could be answered
+// Timeout).
+@test fn a_calls_clock_is_its_streams() {
+    let ms: int = 1000000
+    let mut r = client_rig()
+    let req = http.request("GET", "https://example.com/", "") or panic("request")
+    let id = r.c.request(req) or panic("no stream")
+    discard said(&r)
+    r.c.now = 1000 * ms
+    let since = r.c.now
+    // Before the head: the head timeout, from since.
+    r.c.now = since + 299 * ms
+    assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "within the head timeout")
+    r.c.now = since + 301 * ms
+    assert(late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "past the head timeout, with no head")
+    // The head at 250 ms, then a byte every 200 ms for two seconds: past
+    // the head timeout six times over, and never late.
+    r.c.now = since + 250 * ms
+    r.c.feed(answer(&r, id, ":status=200", false))
+    let mut t = 250
+    while t < 2250 {
+        t += 200
+        r.c.now = since + t * ms
+        r.c.feed(data(id, "x", false))
+        assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), f"a body that keeps coming, at {t} ms")
+    }
+    // Then nothing: late at the read timeout from the last byte.
+    r.c.now = since + (t + 299) * ms
+    assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "within the read timeout of the last byte")
+    r.c.now = since + (t + 301) * ms
+    assert(late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), "past it: stalled after the head")
+    // The last byte and the end come at that very clock: the stream is
+    // out of the table and its outcome in done, and the call is not late
+    // at this clock or any later one.
+    r.c.feed(data(id, "y", true))
+    for at in [t + 301, t + 100000] {
+        r.c.now = since + at * ms
+        assert(!late(r.c, id, false, since, since, None, 300 * ms, 300 * ms), f"a completed response at {at} ms")
+    }
+    assert(outcome(&r) == f"{id}: 200 - [xxxxxxxxxxy]", "and its outcome is the response")
 }

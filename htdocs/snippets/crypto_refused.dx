@@ -3,6 +3,6 @@
 fn main() {
     let key: Secret[u8] = 42
     if key == 0 {
-        print("weak key")
+        println("weak key")
     }
 }

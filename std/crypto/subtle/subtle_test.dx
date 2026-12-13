@@ -1,25 +1,26 @@
+import "ffi"
 import "internal/ct"
 import "strings"
 
 // n bytes of a 32-bit linear congruential generator.
-fn noise(n: size, seed: u32) -> string {
-    let mut sb = strbuf()
+fn noise(n: int, seed: u32) -> string {
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // s with one bit of one byte flipped.
-fn flipped(s: string, at: size, bit: u8) -> string {
-    let mut sb = strbuf()
+fn flipped(s: string, at: int, bit: u8) -> string {
+    let mut sb = ""
     for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ (1 as u8 << bit) } else { s[i] }) }
-    return sb.into_string()
+    return sb
 }
 
-fn refused(o: Option[string]) -> bool {
+fn refused(o: string?) -> bool {
     return match o {
         Some(_) => false
         None    => true
@@ -29,7 +30,7 @@ fn refused(o: Option[string]) -> bool {
 @test fn equal_is_equality() {
     assert(equal("", ""), "two empty strings")
     assert(!equal("", "a") && !equal("a", ""), "an empty string and another")
-    let sizes: [8]size = [1, 2, 15, 16, 17, 32, 64, 100]
+    let sizes: [8]int = [1, 2, 15, 16, 17, 32, 64, 100]
     for n in sizes {
         let a = noise(n, 7)
         let same = noise(n, 7)
@@ -58,8 +59,8 @@ fn refused(o: Option[string]) -> bool {
     assert(equal_bytes(a, b) && !equal_bytes(a, c) && !equal_bytes(a, d), "arrays")
     assert(equal_bytes(a[..4], c[..4]) && !equal_bytes(a[..4], a), "slices, and lengths")
     assert(equal_bytes(a[..0], c[..0]), "two empty slices")
-    let mut xs = List[u8]()
-    for i in 0..5 as size { xs.push(a[i]) }
+    let mut xs = [u8][]
+    for i in 0..5 as int { xs.push(a[i]) }
     assert(equal_bytes(xs, a) && !equal_bytes(xs, c), "a list")
 }
 
@@ -111,7 +112,7 @@ fn refused(o: Option[string]) -> bool {
 
 struct State {
     words: [4]u64
-    held: size
+    held: int
     flag: bool
 }
 
@@ -132,40 +133,86 @@ struct State {
 }
 
 @test fn wipe_list_keeps_the_length() {
-    let mut xs = List[u64]()
-    for i in 0..100 as size { xs.push(i as u64 + 1) }
+    let mut xs = [u64][]
+    for i in 0..100 as int { xs.push(i as u64 + 1) }
     discard xs.pop()
-    wipe_list(&xs)
+    assert(wipe_list(&xs), "a list that owns its buffer is wiped")
     assert(xs.len() == 99, "the length is unchanged")
     for x in xs { assert(x == 0, "an element of a wiped list") }
     xs.push(5)
     assert(xs.len() == 100 && xs[99] == 5, "a wiped list is still a list")
-    let mut empty = List[u8]()
-    wipe_list(&empty)
+    let mut empty = [u8][]
+    assert(wipe_list(&empty), "an empty list has nothing to keep")
     assert(empty.len() == 0, "an empty list")
 }
 
-@test fn wipe_strbuf_keeps_the_length() {
-    let mut sb = strbuf()
-    sb.push("a secret of some length")
-    wipe_strbuf(&sb)
-    assert(sb.len() == 23, "the length is unchanged")
-    for i in 0..sb.len() { assert((sb.get(i) or 1) == 0, "a byte of a wiped strbuf") }
-    sb.push_byte('x')
-    assert(sb.into_string()[23] == 'x', "a wiped strbuf is still a strbuf")
-    let mut empty = strbuf()
-    wipe_strbuf(&empty)
-    assert(empty.len() == 0, "an empty strbuf")
+@test fn wipe_list_writes_nothing_into_a_shared_buffer() {
+    let mut xs = [u64][]
+    for i in 0..8 as int { xs.push(i as u64 + 1) }
+    let other = xs
+    assert(!wipe_list(&xs), "a buffer another list shares is not wiped")
+    assert(xs[7] == 8 && other[7] == 8, "both lists keep their elements")
+    drop(other)
+    assert(wipe_list(&xs), "once the other list is gone, it is")
+}
+
+// The bytes at addr, read through a pointer after the value that held
+// them was wiped: what a memory dump would see there.
+fn bytes_at(addr: int, n: int) -> List[u8] {
+    let mut out = [u8][]
+    unsafe {
+        for i in 0..n { out.push(*ffi.ptr_at[u8](addr + i)) }
+    }
+    return out
+}
+
+@test fn a_wipe_clears_the_memory_itself() {
+    let mut s = ""
+    s.push("a secret of some length")
+    let mut addr = 0
+    unsafe { addr = ffi.address[u8](ffi.as_ptr[u8](ffi.string_data(s))) }
+    assert(wipe_string(&s), "a string that owns its buffer is wiped")
+    for b in bytes_at(addr, 23) { assert(b == 0, "a byte of the string's buffer, read from memory") }
+    let mut xs = [u64][]
+    for i in 0..16 as int { xs.push(0x0101_0101_0101_0101 * (i as u64 + 1)) }
+    let mut at = 0
+    unsafe { at = ffi.address[u64](&xs[0]) }
+    assert(wipe_list(&xs), "a list that owns its buffer is wiped")
+    for b in bytes_at(at, 16 * 8) { assert(b == 0, "a byte of the list's buffer, read from memory") }
+}
+
+@test fn wipe_string_keeps_the_length() {
+    // A string that owns its buffer: zeroed where it lies.
+    let mut s = ""
+    s.push("a secret of some length")
+    assert(wipe_string(&s), "a string that owns its buffer is wiped")
+    assert(s.len() == 23, "the length is unchanged")
+    for i in 0..s.len() { assert(s[i] == 0, "a byte of a wiped string") }
+    s.push_byte('x')
+    assert(s.len() == 24 && s[23] == 'x', "a wiped string still grows")
+    // One that shares its buffer: nothing is written, and the answer
+    // says so.
+    let mut t = ""
+    t.push("another secret")
+    let keep = t
+    assert(!wipe_string(&t), "a buffer a copy shares is not wiped")
+    assert(t == "another secret" && keep == "another secret", "both keep their bytes")
+    let mut lit = "a literal"
+    assert(!wipe_string(&lit), "a literal's buffer is not wiped")
+    assert(lit == "a literal", "the literal keeps its bytes")
+    let mut empty = ""
+    assert(wipe_string(&empty), "an empty string has nothing to keep")
+    assert(empty.len() == 0, "an empty string")
 }
 
 @test fn wipe_bytes_zeros_the_view_and_no_more() {
     let mut key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
     wipe_bytes(&key[2..6])
     assert(key[0] == 1 && key[1] == 2 && key[6] == 7 && key[7] == 8, "bytes outside the view are kept")
-    for i in 2..6 as size { assert(key[i] == 0, f"byte {i} of a wiped view") }
+    for i in 2..6 as int { assert(key[i] == 0, f"byte {i} of a wiped view") }
     wipe_bytes(&key[..])
     for b in key { assert(b == 0, "a byte of a wiped array") }
-    let mut buf = List[u8]()
+    let mut buf = [u8][]
     for i in 0..10 { buf.push((i + 1) as u8) }
     wipe_bytes(&buf[5..])
     assert(buf.len() == 10 && buf[4] == 5 && buf[5] == 0 && buf[9] == 0, "the tail of a list")
@@ -185,8 +232,8 @@ struct State {
 }
 
 @test fn mask_of_carries_a_mask_to_every_width() {
-    let ones: Secret[size] = 4 as Secret[size] == 4 as Secret[size]
-    let zero: Secret[size] = 4 as Secret[size] == 5 as Secret[size]
+    let ones: Secret[int] = 4 as Secret[int] == 4 as Secret[int]
+    let zero: Secret[int] = 4 as Secret[int] == 5 as Secret[int]
     assert(declassify(mask_of[u8](ones)) == 0xff && declassify(mask_of[u8](zero)) == 0, "u8")
     assert(declassify(mask_of[u16](ones)) == 0xffff && declassify(mask_of[u16](zero)) == 0, "u16")
     assert(declassify(mask_of[u32](ones)) == 0xffffffff && declassify(mask_of[u32](zero)) == 0, "u32")
@@ -216,12 +263,12 @@ struct State {
 @test fn equal_secrets_is_a_mask_of_equality() {
     let empty: [0]Secret[u8] = [0]Secret[u8]{}
     assert(declassify(equal_secrets(empty[..], empty[..])) == 0xff, "two empty arrays are equal")
-    let sizes: [6]size = [1, 2, 15, 16, 17, 64]
+    let sizes: [6]int = [1, 2, 15, 16, 17, 64]
     for n in sizes {
         let bytes = noise(n, 11)
-        let mut a = List[Secret[u8]]()
+        let mut a = [Secret[u8]][]
         for k in 0..n { a.push(bytes[k]) }
-        let mut b = List[Secret[u8]]()
+        let mut b = [Secret[u8]][]
         for k in 0..n { b.push(bytes[k]) }
         assert(declassify(equal_secrets(a[..], b[..])) == 0xff, f"{n} equal secrets")
         assert(declassify(equal_secrets(a[..], b[..n - 1])) == 0, f"{n} secrets and fewer")
@@ -243,23 +290,23 @@ struct State {
 
 @test fn lookup_keeps_the_row_asked_for() {
     // Rows of three limbs: row r holds 100r, 100r + 1, 100r + 2.
-    let mut table = List[Secret[u64]]()
+    let mut table = [Secret[u64]][]
     for r in 0..10 as u64 {
         for k in 0..3 as u64 { table.push(100 * r + k) }
     }
-    for r in 0..10 as size {
+    for r in 0..10 as int {
         let mut out: [3]Secret[u64] = [7, 7, 7]
-        lookup(table[..], 3, r as Secret[size], &out[..])
-        for k in 0..3 as size {
+        lookup(table[..], 3, r as Secret[int], &out[..])
+        for k in 0..3 as int {
             assert(declassify(out[k]) == 100 * r as u64 + k as u64, f"limb {k} of row {r}")
         }
     }
     let mut past: [3]Secret[u64] = [7, 7, 7]
-    lookup(table[..], 3, 10 as Secret[size], &past[..])
+    lookup(table[..], 3, 10 as Secret[int], &past[..])
     for v in past { assert(declassify(v) == 0, "past the last row, zeros") }
     let bytes: [4]Secret[u8] = [9, 8, 7, 6]
     let mut one: [1]Secret[u8] = [0]
-    lookup(bytes[..], 1, 2 as Secret[size], &one[..])
+    lookup(bytes[..], 1, 2 as Secret[int], &one[..])
     assert(declassify(one[0]) == 7, "one entry of a table of u8")
 }
 

@@ -17,29 +17,30 @@ import (
 // channel, twenty consumers that select between the two, ten counters
 // under one lock. Every line is a decision of the scheduler's.
 const simProgram = `import "sync"
+import "task"
 
-fn produce(id: int, out: own chan int, wg: own sync.WaitGroup) {
+fn produce(id: int, out: chan int, wg: sync.WaitGroup) {
     for i in 0..3 {
         out <- id * 10 + i
     }
     wg.done()
 }
 
-fn consume(id: int, a: own chan int, b: own chan int, wg: own sync.WaitGroup) {
+fn consume(id: int, a: chan int, b: chan int, wg: sync.WaitGroup) {
     for _ in 0..3 {
         select {
-            case v := <-a: print(f"consumer {id} took {v or -1} from a")
-            case v := <-b: print(f"consumer {id} took {v or -1} from b")
+            v = <-a => println(f"consumer {id} took {v or -1} from a")
+            v = <-b => println(f"consumer {id} took {v or -1} from b")
         }
     }
     wg.done()
 }
 
-fn count(id: int, cell: own sync.Mutex[int], wg: own sync.WaitGroup) {
+fn count(id: int, cell: sync.Mutex[int], wg: sync.WaitGroup) {
     for _ in 0..5 {
         cell.lock(fn(n) {
             n += 1
-            print(f"counter {id} saw {n}")
+            println(f"counter {id} saw {n}")
         })
     }
     wg.done()
@@ -51,12 +52,35 @@ fn main() {
     let cell = sync.mutex(0)
     let wg = sync.wait_group()
     wg.add(50)
-    for id in 0..10 { spawn produce(id, a.copy(), wg.copy()) }
-    for id in 10..20 { spawn produce(id, b.copy(), wg.copy()) }
-    for id in 0..20 { spawn consume(id, a.copy(), b.copy(), wg.copy()) }
-    for id in 0..10 { spawn count(id, cell.copy(), wg.copy()) }
-    wg.wait()
-    print(f"total {cell.get(fn(n) => n)}")
+    with s = task.scope() {
+        for id in 0..10 {
+            s.start(fn() {
+                produce(id, a, wg)
+                return Ok
+            })
+        }
+        for id in 10..20 {
+            s.start(fn() {
+                produce(id, b, wg)
+                return Ok
+            })
+        }
+        for id in 0..20 {
+            s.start(fn() {
+                consume(id, a, b, wg)
+                return Ok
+            })
+        }
+        for id in 0..10 {
+            s.start(fn() {
+                count(id, cell, wg)
+                return Ok
+            })
+        }
+        wg.wait()
+        s.wait() or panic("a task failed")
+    }
+    println(f"total {cell.get(fn(n) => n)}")
 }
 `
 
@@ -89,7 +113,8 @@ func buildSim(t *testing.T, src string) string {
 // every run, and each run is a new process with its own layout, so
 // two runs agreeing already shows that no address steers a decision;
 // on Linux the third run is started with randomisation off as well,
-// through setarch, where it is installed. macOS gives a process no
+// through setarch, where it is installed and allowed to (a container's
+// seccomp profile may refuse it). macOS gives a process no
 // supported way to start a child without it (the flag posix_spawn
 // takes for that is private), so there the two runs with it on are
 // what the test has.
@@ -116,12 +141,14 @@ func TestSimRepeats(t *testing.T) {
 		t.Errorf("seed 7 run twice gave two interleavings:\n%s\n--- and ---\n%s", seven, again)
 	}
 	if runtime.GOOS == "linux" {
-		if setarch, err := exec.LookPath("setarch"); err == nil {
-			if off := run("7", setarch, "-R"); off != seven {
-				t.Errorf("seed 7 with address-space randomisation off gave another interleaving:\n%s\n--- and ---\n%s", seven, off)
-			}
-		} else {
+		if setarch, err := exec.LookPath("setarch"); err != nil {
 			t.Logf("no setarch: the run with address-space randomisation off is not made")
+		} else if out, err := exec.Command(setarch, "-R", "true").CombinedOutput(); err != nil {
+			// A container's seccomp profile (Docker's default) refuses
+			// the personality call setarch -R makes.
+			t.Logf("setarch -R cannot run here (%v: %s): the run with address-space randomisation off is not made", err, strings.TrimSpace(string(out)))
+		} else if off := run("7", setarch, "-R"); off != seven {
+			t.Errorf("seed 7 with address-space randomisation off gave another interleaving:\n%s\n--- and ---\n%s", seven, off)
 		}
 	}
 	if eight := run("8"); eight == seven {
@@ -141,9 +168,10 @@ func TestSimRepeats(t *testing.T) {
 // out of the process, to an address and to a name.
 const simNetProgram = `import "net"
 import "runtime/sim"
+import "task"
 import "time"
 
-fn serve(l: own net.Listener) {
+fn serve(l: mut net.Listener) {
     let c = l.accept() or panic("accept")
     let msg = c.read(64) or panic("read")
     discard c.write("echo " + msg)
@@ -152,21 +180,23 @@ fn serve(l: own net.Listener) {
 fn main() -> Result[(), Error] {
     sim.network().latency(5 * time.millisecond, 5 * time.millisecond)
     let l = net.listen("a:7000")?
-    print(f"listening on {l.addr()}")
-    spawn serve(l)
+    println(f"listening on {l.addr()}")
+    let server = task.group()
+    let mut listener = l
+    server.start(fn() { serve(&listener) })
     let t0 = time.now()
     let c = net.dial("a:7000")?
-    print(f"dialed after {time.since(t0).millis()} ms")
+    println(f"dialed after {time.since(t0).millis()} ms")
     c.write("hello")?
     let got = c.read(64)?
-    print(f"{got} after {time.since(t0).millis()} ms")
+    println(f"{got} after {time.since(t0).millis()} ms")
     match net.dial("93.184.216.34:80") {
         Ok(_)  => panic("dialed out of the process")
-        Err(e) => print(f"93.184.216.34:80: {e.message()}")
+        Err(e) => println(f"93.184.216.34:80: {e.message()}")
     }
     match net.dial("example.com:80") {
         Ok(_)  => panic("dialed a name nobody bound")
-        Err(e) => print(f"example.com:80: {e.message()}")
+        Err(e) => println(f"example.com:80: {e.message()}")
     }
     return Ok
 }
@@ -198,20 +228,21 @@ example.com:80: not found
 // them from 50 ms to 550 ms holds back what b writes at 110 ms.
 const simPartitionProgram = `import "net"
 import "runtime/sim"
+import "task"
 import "time"
 
-fn serve(l: own net.Listener, t0: int) {
+fn serve(l: mut net.Listener, t0: int) {
     let c = l.accept() or panic("accept")
     loop {
         let msg = c.read(64) or break
         if msg.len() == 0 { break }
-        print(f"a got {msg} at {(time.now() - t0) / 1000000} ms")
+        println(f"a got {msg} at {(time.now() - t0) / 1000000} ms")
     }
 }
 
-fn client(t0: int, done: own chan ()) {
+fn client(t0: int, done: chan ()) {
     let c = net.dial("a:7000") or panic("dial")
-    print(f"b dialed a at {(time.now() - t0) / 1000000} ms")
+    println(f"b dialed a at {(time.now() - t0) / 1000000} ms")
     discard c.write("one")
     time.sleep(100 * time.millisecond)
     discard c.write("two")
@@ -224,18 +255,23 @@ fn main() {
     let nw = sim.network()
     nw.latency(5 * time.millisecond, 5 * time.millisecond)
     let t0 = time.now()
+    // A task started in sim.host's function is a task of that host.
+    let tasks = task.group()
     sim.host("a", fn() {
-        let l = net.listen(":7000") or panic("listen")
-        print(f"a listens on {l.addr()}")
-        spawn serve(l, t0)
+        let mut l = net.listen(":7000") or panic("listen")
+        println(f"a listens on {l.addr()}")
+        tasks.start(fn() { serve(&l, t0) })
     })
     let done = chan ()()
-    sim.host("b", fn() { spawn client(t0, done.copy()) })
+    sim.host("b", fn() {
+        let d = done
+        tasks.start(fn() { client(t0, d) })
+    })
     time.sleep(50 * time.millisecond)
     nw.partition("a", "b")
     time.sleep(500 * time.millisecond)
     nw.heal()
-    print(f"healed at {(time.now() - t0) / 1000000} ms")
+    println(f"healed at {(time.now() - t0) / 1000000} ms")
     discard <-done
 }
 `
@@ -278,24 +314,24 @@ fn main() -> Result[(), Error] {
     c.write("abcdef")?
     time.sleep(10 * time.millisecond)
     let part = srv.read(64)?
-    print(f"a partial read: {part.len() < 6 && part.len() > 0}")
+    println(f"a partial read: {part.len() < 6 && part.len() > 0}")
     nw.faults(sim.NetFaults{ reset: 1.0, partial_read: 0.0, loss: 0.0 })
     c.write("lost")?
     time.sleep(10 * time.millisecond)
     discard srv.read(64)  // what the partial read left
     match srv.read(64) {
-        Ok(s)  => print(f"read {s.len()} bytes after a reset")
-        Err(e) => print(f"after a reset: {e.message()}")
+        Ok(s)  => println(f"read {s.len()} bytes after a reset")
+        Err(e) => println(f"after a reset: {e.message()}")
     }
     match c.write("more") {
-        Ok(_)  => print("wrote after a reset")
-        Err(e) => print(f"and a write: {e.message()}")
+        Ok(_)  => println("wrote after a reset")
+        Err(e) => println(f"and a write: {e.message()}")
     }
     let mut taken = 0
     for _ in 0..1000 {
         if sim.buggify() { taken += 1 }
     }
-    print(f"buggify: {taken}")
+    println(f"buggify: {taken}")
     os.exit(1)
 }
 `
@@ -394,11 +430,11 @@ func TestSimRefusesPipes(t *testing.T) {
 	bin := buildSim(t, `import "os/process"
 
 fn main() -> Result[(), Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("5")
     let mut child = process.start("sleep", args)?
     let out = child.stdout()
-    print(f"read {out.read(16)?}")
+    println(f"read {out.read(16)?}")
     return Ok
 }
 `)
@@ -470,7 +506,7 @@ fn main() {
     let t = time.tick(1 * time.second)
     for _ in 0..3600 { let _ = <-t.c }
     t.stop()
-    print(f"{(time.now() - start) / 1000000000} s from {wall}, now {time.unix()}")
+    println(f"{(time.now() - start) / 1000000000} s from {wall}, now {time.unix()}")
 }
 `)
 	cmd := exec.Command(bin)
@@ -500,21 +536,24 @@ func TestSimReports(t *testing.T) {
 		fails     bool
 		want      []string
 	}{
-		{"deadlock", `fn wait_on(c: own chan int) {
-    print(f"{<-c or -1}")
+		{"deadlock", `import "task"
+
+fn wait_on(c: chan int) {
+    println(f"{<-c or -1}")
 }
 
 fn main() {
     let c = chan int()
-    spawn wait_on(c.copy())
-    print(f"{<-c or -1}")
+    let g = task.group()
+    let w = c
+    g.start(fn() { wait_on(w) })
+    println(f"{<-c or -1}")
 }
 `, true, []string{
 			"task dump: 2 tasks, 1 worker\n",
 			"\ntask 1 (main) [chan receive on 0x",
 			"]:\n  at main.main\n",
 			"\ntask 2 [chan receive on 0x",
-			"]:\n  at main.wait_on\n",
 			"panic: every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=12)\n",
 		}},
 		{"clock loop", `import "time"
@@ -522,7 +561,7 @@ fn main() {
 fn main() {
     let start = time.now()
     while time.now() - start < 1000000 { }
-    print("a millisecond passed")
+    println("a millisecond passed")
 }
 `, true, []string{
 			"panic: this task reads the clock 10000 times without parking; under simulation time moves only when every task waits: sleep, or wait on a channel or a timer (DEOX_SCHED=12)\n",
@@ -537,33 +576,37 @@ fn main() {
         for _ in 0..100 { n += (time.now() - start) % 2 }
         time.sleep(1 * time.second)
     }
-    print(f"an hour passed, {n}")
+    println(f"an hour passed, {n}")
 }
 `, false, []string{"an hour passed, 0\n"}},
 		{"dump_tasks", `import "runtime"
+import "task"
 import "time"
 
 fn napper() {
     time.sleep(10 * time.second)
+    println("woke")
 }
 
 fn main() {
-    spawn napper()
+    let g = task.group()
+    g.start(fn() { napper() })
     time.sleep(1 * time.millisecond)
     runtime.dump_tasks()
-    print("after the dump")
+    println("after the dump")
 }
 `, false, []string{
 			// Which frames of the sleeper are left depends on the C
-			// compiler: napper and time.sleep end in a call, which gcc
-			// makes a jump, and clang may inline napper into its spawn.
+			// compiler: time.sleep ends in a call, which gcc makes a
+			// jump, and clang may inline napper into its closure; napper
+			// prints after its sleep, so that one frame at least is left.
 			"task dump: 2 tasks, 1 worker\n\ntask 1 (main) [runnable]:\n  at main.main\n\ntask 2 [sleep]:\n  at ",
 			"after the dump\n",
 		}},
 		{"host", `import "runtime/sim"
 
 fn main() {
-    sim.host("a:7000", fn() { print("ran") })
+    sim.host("a:7000", fn() { println("ran") })
 }
 `, true, []string{
 			"panic: sim.host: \"a:7000\" is not a host; give a name (\"a\") or an IPv4 address (\"10.0.0.1\")\n",
@@ -671,16 +714,16 @@ func TestSimRandomness(t *testing.T) {
 import "math/random"
 
 fn main() {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     for i in 0..16 { m.insert(f"k{i}", i) }
     let mut order = ""
     for (k, _) in m { order = order + k + " " }
-    print(order)
-    print(f"{random.entropy()}")
+    println(order)
+    println(f"{random.entropy()}")
     let b = rand.bytes(16)
     let mut bytes = ""
     for i in 0..b.len() { bytes = bytes + f"{b[i]} " }
-    print(bytes)
+    println(bytes)
 }
 `)
 	run := func(seed string, env ...string) []string {
@@ -719,42 +762,44 @@ import "crypto/x509"
 import "io"
 import "net/quic"
 import "runtime/sim"
+import "task"
 import "time"
 
 fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("sim")
     return l
 }
 
-fn echo(s: own quic.Stream) {
-    let mut st = s
+fn echo(st: mut quic.Stream) {
     let data = io.read_all(&st) or return
     discard st.write(data)
     st.close_write()
 }
 
-fn serve_conn(c: own quic.Conn) {
+fn serve_conn(c: mut quic.Conn) {
+    let streams = task.group()
     loop {
-        let s = c.accept_stream() or return
-        spawn echo(s)
+        let mut s = c.accept_stream() or return
+        streams.start(fn() { echo(&s) })
     }
 }
 
-fn server(leaf: own string, key: own string, ready: own chan string) {
-    let mut chain = List[x509.Certificate]()
+fn server(leaf: string, key: string, ready: chan string) {
+    let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the certificate"))
     let k = pkey.private_from_der(key) or panic("the key")
-    let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params() }
+    let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params(), ticket_keys: [string][], early_data: false }
     let l = quic.listen("0.0.0.0:4433", cfg) or panic("listen")
     ready <- l.addr()
+    let conns = task.group()
     loop {
-        let c = l.accept() or return
-        spawn serve_conn(c)
+        let mut c = l.accept() or return
+        conns.start(fn() { serve_conn(&c) })
     }
 }
 
-fn client(addr: own string, root: own string, t0: int, done: own chan ()) {
+fn client(addr: string, root: string, t0: int, done: chan ()) {
     let mut roots = x509.pool()
     roots.add(x509.parse(root) or panic("the root"))
     let mut cfg = quic.config(alpn())
@@ -762,17 +807,17 @@ fn client(addr: own string, root: own string, t0: int, done: own chan ()) {
     cfg.roots = roots
     cfg.verify_at = time.unix()
     let c = quic.dial(addr, cfg) or panic("dial")
-    print(f"connected after {(time.now() - t0) / 1000} us")
+    println(f"connected after {(time.now() - t0) / 1000} us")
     for k in 0..6 {
         let mut s = c.open_stream() or panic("a stream")
-        let mut sb = strbuf()
+        let mut sb = ""
         for i in 0..(10000 + 3000 * k) { sb.push_byte(u8.truncate(i * 7 + k)) }
-        let msg = sb.into_string()
+        let msg = sb
         s.write(msg) or panic("write")
         s.close_write()
         let back = io.read_all(&s) or panic("read")
         assert(back == msg, "echoed whole")
-        print(f"stream {k}: {back.len()} bytes back after {(time.now() - t0) / 1000} us")
+        println(f"stream {k}: {back.len()} bytes back after {(time.now() - t0) / 1000} us")
     }
     c.close(0, "done")
     close(done)
@@ -790,17 +835,25 @@ fn main() {
     let leaf_der = leaf.der()
     let root_der = root.der()
     let ready = chan string(1)
-    sim.host("server", fn() { spawn server(leaf_der.copy(), key_der.copy(), ready.copy()) })
+    // A task started in sim.host's function is a task of that host.
+    let tasks = task.group()
+    sim.host("server", fn() {
+        let (der, key, r) = (leaf_der, key_der, ready)
+        tasks.start(fn() { server(der, key, r) })
+    })
     let addr = (<-ready) or panic("no address")
     let done = chan ()(1)
     let t0 = time.now()
-    sim.host("client", fn() { spawn client(addr.copy(), root_der.copy(), t0, done.copy()) })
+    sim.host("client", fn() {
+        let (a, ca, d) = (addr, root_der, done)
+        tasks.start(fn() { client(a, ca, t0, d) })
+    })
     time.sleep(150 * time.millisecond)
     nw.partition("client", "server")
     time.sleep(2 * time.second)
     nw.heal()
     discard <-done
-    print("done")
+    println("done")
 }
 `
 

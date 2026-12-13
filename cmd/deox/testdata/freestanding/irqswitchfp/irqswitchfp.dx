@@ -1,0 +1,98 @@
+// Two contexts of compiled deox code switched by a timer's interrupt,
+// both computing in floats (#1057 step 5, docs/asm.md "Floating point
+// in an entry"): main, and a worker on a stack of its own, as in
+// irqswitchdx. Each keeps eight f32 sums live across a call, which the
+// compiler holds in the registers a call keeps, s16 to s31, and checks
+// them against their exact values each round. The core stacks s0 to
+// s15 itself for code that used the FPU; the entry (entry_arm.dx) saves
+// s16 to s31 with the other registers. Without that, a switch hands one
+// context's sums to the other, and the answers are wrong.
+
+import "ffi"
+import "runtime"
+import "volatile"
+
+/// The stack pointer of each context while it is not running, which of
+/// the two is, and what the runtime keeps for each.
+@export("ctx_sp") let mut ctx_sp: [2]u32 = [2]u32{}
+@export("ctx_cur") let mut ctx_cur: u32 = 0
+// Set from code before the timer starts: main's only saved into, the
+// worker's for its stack (prepare).
+@export("ctx_rt") let mut ctx_rt: [2]runtime.Context = [2]runtime.Context{}
+
+/// The switches made, the timer's ticks, and where each interrupt found
+/// the program: its first 4096.
+@export("switches") let mut switches: u32 = 0
+@export("ticks") let mut ticks: u32 = 0
+@export("hits") let mut hits: [4096]u32 = [4096]u32{}
+@export("nhits") let mut nhits: u32 = 0
+
+/// The worker's stack, above the runtime's margin.
+@align(16) let mut stack: [4096]u32 = [4096]u32{}
+
+/// The worker's rounds, and a wrong answer either context found.
+@export("worked") let mut worked: u32 = 0
+let mut wrong = 0
+
+/// A call the sums live across: out of line, so that what is live
+/// across it is in the registers a call keeps.
+@noinline fn nudge(x: f32) -> f32 => x * 0.5
+
+/// One round: eight sums of steps a float holds exactly, from a start
+/// that differs per context and round, each checked against its value.
+fn round(seed: int) -> bool {
+    let base = ((seed & 255) as i32) as f32
+    let mut a0 = base
+    let mut a1 = base + 1.0
+    let mut a2 = base + 2.0
+    let mut a3 = base + 3.0
+    let mut a4 = base + 4.0
+    let mut a5 = base + 5.0
+    let mut a6 = base + 6.0
+    let mut a7 = base + 7.0
+    let mut n: f32 = 0.0
+    for k in 0..32 {
+        a0 += 0.5
+        a1 += 0.25
+        a2 += 1.0
+        a3 += 0.125
+        a4 += 2.0
+        a5 += 0.75
+        a6 += 1.5
+        a7 += 0.375
+        n += nudge(a0 - a0 + 1.0)
+    }
+    return a0 == base + 16.0 && a1 == base + 9.0 && a2 == base + 34.0 && a3 == base + 7.0 &&
+        a4 == base + 68.0 && a5 == base + 29.0 && a6 == base + 54.0 && a7 == base + 19.0 && n == 16.0
+}
+
+/// The second context: rounds for ever, and never returns or yields.
+@export("worker") fn worker() {
+    let mut i = 1000
+    loop {
+        i += 1
+        if !round(i) { wrong += 1 }
+        unsafe { volatile.write(&worked, i as u32) }
+    }
+}
+
+fn main() {
+    unsafe {
+        ctx_rt[0] = runtime.context(0)
+        prepare(ffi.address(&stack[0]), 4096 * 4)
+        start()
+    }
+    let mut i = 0
+    let mut rounds = 0
+    unsafe {
+        let seen: *mut u32 = &switches
+        while volatile.read(seen) < 600 {
+            i += 1
+            if !round(i) { wrong += 1 }
+            rounds += 1
+        }
+        stop()
+        let did = volatile.read(&worked)
+        println(f"switched {volatile.read(seen) >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
+    }
+}

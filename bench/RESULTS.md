@@ -1,7 +1,7 @@
 # Benchmark results
 
 Program: `wordcount`, one task per file, count whitespace-separated fields,
-print per-file counts and a total. The deoxlang source is
+print per-file counts and a total. The deox source is
 `examples/wordcount.dx`; each other version is its idiomatic transliteration
 in `bench/wordcount/<lang>/`.
 
@@ -12,6 +12,3005 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
+
+## 2026-12-09, functions alike folded: −1.1 to −1.4 KB a page
+
+deox web's last wasm-opt pass, but under -g, now also folds the
+functions whose code is the same (`--duplicate-function-elimination`,
+internal/wasmbuild's `finish`): a generic function's instances whose
+types do not change its code, and the list helpers of types laid out
+alike. Measured on main at 83109f4fb as TestWebPageBudget counts,
+gzipped by Go at its best compression:
+
+| page | main | folded |
+|---|---:|---:|
+| uibench page | 115,457 | 114,320 (−1,137) |
+| examples/todo's module | 138,573 | 137,157 (−1,416) |
+| uibench page, -jspi | 74,217 | 73,767 (−450) |
+| examples/todo's module, -jspi | 81,524 | 80,608 (−916) |
+
+The uinested module's code goes from 369,016 bytes to 357,327, and a
+child type's from 30,029 to 28,828 (CounterMsg) and 44,664 to 41,382
+(TeamMsg). The pass takes about 50 ms of todo's 4.4-second build.
+
+- **Optimising again after the fold** (`-O2` a second time) gave
+  more, −1,614 and −2,836, but it inlined the program's main into the
+  runtime's task, and a trace lost the program's names
+  (TestWasmTraceNames). It is not done.
+- **The names** are kept, as before: without them, by mistake, a first
+  measurement read −4.7 and −5.7 KB, most of it the name section.
+- **A folded function** keeps one name, which a trace shows for the
+  others (TestWasmTraceFolded). A build with -g folds nothing. A
+  wasm-opt without the pass builds unfolded (TestWasmOptWithoutFold).
+
+The budgets are this change's CI figures plus about one percent,
+rounded up to the hundred: the uibench page 116,983 in CI (118,200),
+todo's module 139,712 (141,200), and with -jspi 75,870 (76,700) and
+82,372 (83,200). The uinested module's code is 366,495 in CI (370,200),
+CounterMsg's 29,685 (30,000) and TeamMsg's 42,463 (42,900).
+
+## 2026-12-09, a page built without -jspi has no -jspi run loop: −362 bytes
+
+Since #1430, deox_host.js carried the run loop of a page built with
+`deox web -jspi`, and every page downloaded it (#1463). The host keeps
+one source, whose -jspi parts are marked; `deox web` writes them only
+for a page built with -jspi, and in their place, for any other, a
+refusal of a -jspi module (cgen.WebHostFor). deox-play serves the host
+without them: the playground does not offer -jspi. Measured on main at
+18c2728fd as TestWebPageBudget counts, gzipped by Go at its best
+compression:
+
+| page | main | this |
+|---|---:|---:|
+| uibench page | 115,988 | 115,626 (−362) |
+| examples/todo's module | 138,725 | 138,725 |
+| uibench page, -jspi | 74,251 | 74,251 |
+
+The uibench budget goes from 119,800 to 119,400: CI's 118,161 on this
+PR (118,519 before it) plus about one percent, rounded up to the
+hundred.
+The -jspi page's host is the source as it was, without its marking
+lines.
+
+## 2026-12-09, the list of drops trimmed: −167 bytes, and the budgets set from CI
+
+The follow-up #1394 promised. Measured on main at 3a1de024e as
+TestWebPageBudget counts, gzipped by Go at its best compression:
+
+| page | main | trimmed |
+|---|---:|---:|
+| uibench page | 115,147 | 114,980 (−167) |
+| examples/todo's module | 139,175 | 139,021 (−154) |
+
+- `dx_drop_run` is folded into `dx_drop_low`. A panic's cleanup
+  (`dx_drop_unwound`) runs what waits through it with no drop of its
+  own (`fn` NULL). On WebAssembly that is one function fewer for
+  Asyncify to instrument: −589 bytes of `dx_drop_run`, +419 in
+  `dx_drop_low`, before gzip.
+- The adapters an interface box's or a closure environment's drop is
+  deferred through are the runtime's, once, not a static copy per unit.
+  On a hosted or freestanding build, `DX_DROP_HDR` and `DX_DROP_PTR`
+  call the drop itself where the stack has room, and reach the adapter
+  only where it is low (`dx_drop_hdr_deep`). On WebAssembly they still
+  go through `dx_drop_out` with the adapter. A function of their own
+  there was tried and cost 371 bytes each, instrumented: more than it
+  saved.
+- The per-type List helpers for types whose drops can nest
+  (`ui.Node`, which holds Nodes, and `ui.Attr`, which holds a closure)
+  are not inlined, by design. The drop passes the helper's address to
+  `dx_drop_out`, which calls it through it, so the helper must exist
+  as a function. A direct call beside the counted one would add an
+  inlined copy beside the one the list calls: the inline form of the
+  test, tried in #1394, made the page 5% larger. A List of a type
+  whose drops cannot nest calls its helper directly, and C inlines it.
+
+On main itself the page had grown meanwhile, to 118,704 bytes in CI
+on a merge with main at f402dab3b, and main's own run went over. What
+grew it after the budget's 118,600 was set with #1394, measured merge
+by merge on main as TestWebPageBudget counts (locally, which reads
+about 2.7 KB below CI; the deltas carry over): #1414 +589 (std/ui's
+prevent and stop_propagation, in ui_wasi.js), #1430 +504 (the -jspi
+run loop in deox_host.js, which every page downloaded, #1463), #1415
++134, #1431 with #1450 +121, #1439 0 and #1449 −3. (This entry first
+named #1415, #1439, #1449 and #1450 alone; the figures above correct
+it.) This trim takes about 185
+of that back (118,519 in CI on this PR), and the budgets are now CI's
+figures plus about one percent, rounded up to the hundred, as a budget
+is set: the uibench page 119,800 (118,519 in CI), and its -jspi build
+77,200 (76,350 in CI, which had 0.7% of room). examples/todo's module
+(140,929 in CI, budget 144,700) and its -jspi build (83,319, budget
+85,200) keep theirs, with more than one percent.
+
+## 2026-12-09, a page's glue inlined under the LLVM backend: −10 KB
+
+Under the LLVM backend, a function a generic instance calls (C) and
+whose body is in IR was reached through a C thunk into IR. For a page's
+glue, a function that only calls `extern "js"` functions (std/ui's
+`hear_events`, `after_patch`), that is three functions where the C
+backend inlines one: the thunk, instrumented by Asyncify, the IR body,
+and the bridge back to the import's C wrapper. Such a function now has
+a C body under its C name, which C callers inline, beside its IR body
+for IR callers (cgen's `jsGlue`, #1424). The C backend is unchanged,
+and so is a page whose glue only IR calls (examples/web, byte for
+byte). `deox web -backend=llvm`, the module:
+
+| page | before (main after #1394) | after |
+|---|---:|---:|
+| uibench | 318,962 / 103,022 gzipped | 308,289 / 101,076 (−10,673 / −1,946) |
+| examples/todo | 421,450 / 133,561 | 410,872 / 131,548 (−10,578 / −2,013) |
+| examples/web | 257,480 / 94,285 | identical |
+
+The budgets in `TestWebPageBudget` are the C backend's pages, which
+this does not change.
+
+## 2026-12-09, a deep drop on a page defers instead of exhausting the engine's stack: +1 KB at most
+
+#1394 (#1377) made every drop of a heap object that can nest without
+a bound look at how deep it is, and stop recursing past that. On
+WebAssembly the stack a deep drop exhausts is the engine's own, which
+the program cannot see: before it, a chain of `wrap`s a million long
+trapped wasmtime with "call stack exhausted", and a page would have
+done the same in the browser. Now drops nested past 256 go through a
+list per task (`dx_drop_out`, deox_core.c), which costs a page:
+
+| | main | #1394 |
+|---|---|---|
+| uibench page, here, `app.wasm` with `gzip -9` | 133,414 | 134,366 (+952) |
+| uibench page, CI, gzipped | | 122,422 |
+
+The +952 is the list's code and the helpers it calls through, by
+function size before gzip:
+- `dx_drop_low` 820, `dx_drop_run` 589, `dx_drop_out` 474, and the two
+  adapters for an interface's and a closure's drop, 177 each. Asyncify
+  instruments each, as each calls a drop through a pointer and a drop
+  may park.
+- One helper per type for the drop of a List whose elements can nest,
+  about 2,500 for ui's types together (`ui.Attr`, `ui.Node`,
+  `ui.Cmd` and lists of closures). Main inlined that code where it was
+  dropped.
+
+The test is only on drops that can nest without a bound (`dropMayNest`,
+gen.go), which kept examples/todo's module under its budget (142,241
+in CI).
+
+#1423, below, landed first and brought the budget down to 117,600.
+Measured again on its merge with main (3637bea00), as TestWebPageBudget
+counts, gzipped by Go at its best compression: main's uibench page is
+113,923 bytes here and this change's 114,508, +585. CI's toolchain
+packed it larger before (the +952 above, and 122 bytes over the old
+budget), so the budget is main's 117,600 plus the larger of the two,
+rounded up to the hundred: 118,600. A follow-up folds the list's two
+functions into one and calls the adapters only on the deep path, and
+lowers the budget by what that recovers.
+## 2026-12-09, a page's JavaScript without its comments: −4.7 KB
+
+`deox web` wrote the host, and the standard library's JavaScript a
+page imports, as the repository has them, comments and all: of
+ui_wasi.js's 4,523 bytes gzipped, 2,007 were comments. They are now
+taken out, and nothing else: no name is changed and no line of code
+loses a space, so a stack trace reads as the source does
+(internal/jsstrip). `deox web -g` writes them as they are, and the
+playground serves the same files `deox web` writes, under a version
+that changes with them. Gzipped by Go at its best compression, as
+`TestWebPageBudget` counts them:
+
+| file | with comments | without |
+|---|---:|---:|
+| deox_host.js | 9,556 | 7,033 |
+| ui/ui_wasi.js | 4,523 | 2,516 |
+| js/js_wasi.js | 763 | 684 |
+| dom/dom_wasi.js | 341 | 235 |
+| web/web_wasi.js | 1,020 | 765 |
+| web/websocket_wasi.js | 1,372 | 1,080 |
+| deox_test.js | 1,113 | 751 |
+
+The uibench page, which loads the host, js, dom and ui, is 4,715 bytes
+smaller: 118,835 here before, 114,120 after. The budget comes down by
+that much, to 117,600: the files are the same on every toolchain, so
+CI's page loses what this one does. examples/todo's budget counts its
+module alone, which does not change.
+
+## 2026-12-08, std/ui refuses script URLs, inline handlers and script text: +6.3 KB
+
+#1249 makes std/ui write no URL a browser would run, no inline handler
+and no script text: a URL attribute's `javascript:`, `vbscript:` or
+`data:` other than an image's goes nowhere (`ui.raw_url` writes one as
+given), `ui.attr` refuses `on...` and `srcdoc`, and `el` refuses a
+script's text. The checks sit in `written()`, which `ui.html`, a page's
+first render and its patches all go through.
+
+That costs the page code. Counted as `TestWebPageBudget` counts it:
+
+| | main before #1249 | with #1249 |
+|---|---:|---:|
+| uibench page, here (clang 23.1.5) | 111,533 | 114,624 |
+| examples/todo's module, here | 133,845 | 136,998 |
+| uibench page, CI (clang 20.1.2, wasi-sdk 26) | | 117,278 |
+| examples/todo's module, CI | | 139,920 |
+
+The first version was 4.2 KB gzipped, inlined into `written`, the view
+and `el`. One case-folding matcher for every list of names, and a
+`safe_url` that reads the URL once, brought it to 3.2 KB; keeping the
+helpers out of line (`@noinline`) made it larger. Most of what is left
+is Asyncify's instrumentation of string-building code: `safe_url` is
+about 30 lines of deox and 3.3 KB of WebAssembly. So the cost shrinks
+if pages lose Asyncify (JSPI). Writing the check in JavaScript for
+pages was declined: a security rule written twice would drift, and one
+function both renderers go through is what the finding asked for.
+
+The values lane's review of #1249 found four more ways a page would
+load or follow what its data said, and #1249 closes them in `el`,
+which sees an element's tag and all its attributes:
+- a script's `src` (or `href` in SVG), a `base`'s `href`, and the
+  `href` of a link whose `rel` is `modulepreload` or `stylesheet`
+  name the code a page loads, and only `ui.raw_url` gives them;
+- an SVG `animate` or `set` whose `attributeName` names a URL
+  attribute, and `http-equiv="refresh"`, are refused whatever made
+  them.
+
+Those cost the page another 3.1 KB here (114,632 before them, 117,800
+after; examples/todo's module 137,015 and 139,581). Fixed messages in
+place of formatted ones, and one function out of line for every
+attribute's checks, brought them down from 3.8 KB. The two together
+are 6.3 KB on main's 111,533.
+
+The budgets are raised to the uibench page's 122,300 bytes and
+examples/todo's module's 144,700. CI built the page at 117,278 before
+the review's fixes, 1.023 times this machine's figure; the budgets are
+this machine's figures after them times that ratio, plus about one
+percent, and half a percent more for the ratio's own error.
+
+## 2026-12-07, a page's budget: events queued by the page
+
+std/ui's listeners were the program's: each event entered WebAssembly
+to be read, and was sent on the loop's channel. #1209 kept what did not
+fit in that channel beside it, and the uibench page grew 3,386 bytes
+gzipped for it, unmeasured until afterwards. Shrinking that list in
+deox made it larger still (124,569), so the listeners moved into
+ui_wasi.js instead. Each event is a record queued by the page, which
+the loop takes when it runs; docs/components.md, step 10, says how.
+
+Each page was built with `deox web`, and its files gzipped one by one
+by Go at its best compression, as `TestUIBench` and
+`TestWebPageBudget` count them. The table's figures are this
+machine's (clang 23.1.5, Arch's wasi-libc 0+659+2e6fb9d8, binaryen
+130). CI builds them with clang 20.1.2, wasi-sdk 26's sysroot and the
+same binaryen, and its pages are about two percent larger: the uibench
+page 113,269 bytes gzipped and examples/todo's module 136,098 as the
+budget counts it, against 111,149 and 133,474 here. Binaryen is the
+same on both, so the difference is clang's or wasi-libc's; which of
+the two was not separated.
+
+| | main at bf29bc420 (#1209) | events queued by the page |
+|---|---:|---:|
+| uibench page | 382,592 bytes, 123,514 gzipped | 339,913, 111,149 |
+| uibench `app.wasm`, `gzip -9` | 108,321 | 94,677 |
+| examples/todo `app.wasm`, as the budget counts it | | 133,474 |
+| examples/todo `app.wasm`, `gzip -9` | 144,535 | 131,872 |
+
+The page is 13.6 times Preact's 8,180 bytes gzipped here, 13.8 times
+in CI, and smaller than before #1209 (120,128 here). `TestWebPageBudget`
+holds the uibench page to 114,400 bytes and examples/todo's module to
+137,500, each what it weighed in CI plus about one percent. The budget
+is CI's, since CI is where the test is held; a run on another
+toolchain can read about two percent lower or higher. A change that
+grows either past its budget fails the test, and says so in this file
+and raises the number in the same change.
+
+## 2026-12-07, std/ui against Preact, main as built
+
+The quiet runs before were taken on #1193's first version, which
+rendered at once whatever came before. The loop that merged waits for
+the frame when it has already rendered in this one, and was measured
+only at a load up to 26.6. These are quiet runs of main as built.
+
+`TestUIBench` on main at bf29bc420 (with #1193 and #1209), in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads). There were three runs, under the test lock, one before each
+run of #1220's, seven repetitions each. Each started at a one-minute
+load under 15: 14.7, 9.8 and 6.5. The ranges are over the three runs,
+and the medians are std/ui's and Preact's own, in ms.
+
+| Operation | std/ui, ms | Preact, ms | ratio |
+|---|---:|---:|---:|
+| create 1,000 rows | 45.2 to 49.2 | 44.9 to 46.8 | 1 to 1.1 |
+| replace 1,000 rows | 44.3 to 56.8 | 46.2 to 50.3 | 1 to 1.1 |
+| update every 10th row | 19.2 to 26.1 | 21.5 to 31.1 | 0.8 to 1.1 |
+| select a row | 34.2 to 34.4 | 27.8 to 34.5 | 1 to 1.2 |
+| swap two rows | 27.4 to 28.8 | 24.7 to 26.5 | 1 to 1.1 |
+| remove a row | 22.5 to 30.1 | 27 to 28.6 | 0.8 to 1.1 |
+| create 10,000 rows | 462 to 477.2 | 454.5 to 482.1 | 1 |
+| append 1,000 rows | 53.4 to 57.3 | 52.7 to 68.5 | 0.8 to 1.1 |
+| clear 1,000 rows | 22.3 to 22.7 | 22 to 22.8 | 1 |
+
+On every operation std/ui takes 0.8 to 1.2 times Preact's time; the
+loop as built keeps what the first version measured. Selecting a row
+was 1.2 in one run, where Preact's median was 27.8 ms against its
+usual 34.5, and 1.0 in the other two. The page is 123,514 bytes
+gzipped here (with #1209's list); #1220 takes it to 111,149 here and
+113,269 in CI (the entry above).
+
+## 2026-12-07, rendering in the turn
+
+`TestUIBench` on main at c1a8f1dc and with std/ui's loop rendering as
+soon as it has taken the messages waiting, rather than at the next
+animation frame (docs/components.md, step 10). The runs were three of
+each, in turn (main, then the change), seven repetitions each, at a
+one-minute load of 11.0, 8.3, 7.1, 6.1, 4.8 and 4.0. Times are
+std/ui's own medians in ms; the ranges are over the three runs.
+
+| Operation | main, ms | the change, ms | Preact, ms | main, ratio | the change, ratio |
+|---|---:|---:|---:|---:|---:|
+| create 1,000 rows | 61.3 to 63.1 | 42.1 to 47.3 | 42.5 to 46.9 | 1.4 to 1.5 | 0.9 to 1.1 |
+| replace 1,000 rows | 62.2 to 65.4 | 46.2 to 48 | 43.5 to 56.2 | 1.3 to 1.5 | 0.9 to 1 |
+| update every 10th row | 36.3 to 38.3 | 18.6 to 21.3 | 21.7 to 32.5 | 1.1 to 1.2 | 0.6 to 0.9 |
+| select a row | 51.1 to 51.8 | 34.3 to 34.4 | 34.4 to 34.9 | 1.5 to 1.5 | 1 to 1 |
+| swap two rows | 44.6 to 46.6 | 27.6 to 28.3 | 23.6 to 26.5 | 1.7 to 2 | 1.1 to 1.2 |
+| remove a row | 47.6 to 49.5 | 28.8 to 31.2 | 25.9 to 29.1 | 1.7 to 1.9 | 1.1 to 1.1 |
+| create 10,000 rows | 468.2 to 501.8 | 469.2 to 480.5 | 450.5 to 483 | 1 to 1.1 | 1 to 1.1 |
+| append 1,000 rows | 67.2 to 72.4 | 51.7 to 56 | 50.2 to 69 | 1.3 to 1.3 | 0.7 to 1.1 |
+| clear 1,000 rows | 39.2 to 40.4 | 21.9 to 23.1 | 21.6 to 23.7 | 1.8 to 1.9 | 0.9 to 1 |
+
+Every operation but creating 10,000 rows is about one frame shorter;
+there the frame is lost in half a second of work. Before the change,
+std/ui rendered in an animation-frame callback asked for after the
+benchmark's own, so the benchmark found the result one frame later
+than Preact's, which renders in a microtask after the click. The
+uibench page is 119,486 bytes gzipped (119,815 before), and
+examples/todo's module 140,899 (141,031).
+
+Those runs rendered at once, whatever came before. That makes a
+render for each message of a flood from separate tasks. A thousand
+messages posted to the window took 999 renders, while main lost most
+of them: its listener drops what does not fit in the loop's queue of
+256 while the loop waits for the frame, and the page counted 257 or
+513. The loop as built renders at once only when a frame has begun
+since its last render. Otherwise it takes messages until the next
+frame rings its bell, then renders once.
+
+Flood (`TestUIFloodBrowser`, 1,000 messages, three runs each):
+
+| | counted | renders | frames | ms |
+|---|---:|---:|---:|---:|
+| main | 257, 257, 513 | 1 to 2 | 300 to 301 | 5,000 (the page gave up) |
+| rendering at once | 1,000 | 999 | 1 | 50 to 57 |
+| the loop as built | 1,000 | 1 | 1 | 33 to 69 |
+
+`TestUIBench` for the loop as built: three runs of main and of it in
+turn, seven repetitions. The load rose from 12.7 to 26.6 during them.
+The ratios to Preact:
+
+| Operation | main | the loop as built |
+|---|---:|---:|
+| create 1,000 rows | 1.1 to 2.3 | 1.0 to 1.3 |
+| replace 1,000 rows | 1.1 to 2.0 | 0.8 to 1.3 |
+| update every 10th row | 1.1 to 1.3 | 0.9 to 2.1 |
+| select a row | 1.5 | 1.0 |
+| swap two rows | 1.7 to 2.0 | 0.8 to 1.3 |
+| remove a row | 1.1 to 1.6 | 1.1 to 1.2 |
+| create 10,000 rows | 0.9 to 1.0 | 1.0 to 1.1 |
+| append 1,000 rows | 1.1 to 1.2 | 0.9 to 1.1 |
+| clear 1,000 rows | 1.5 to 1.9 | 1.0 to 1.4 |
+
+The 2.1 for updating every tenth row is from the run at the highest
+load, 26.6. The page as built is 120,128 bytes gzipped, and
+examples/todo's module 141,107.
+
+## 2026-12-07, a page after one instance per binding
+
+docs/web-page-size.md has what changed: a generic function had an
+instance for each generic caller, and `strtoull` is parsed by hand on
+a page. The pages were built with `deox web` on main at cd157ff7 and
+with the change. Each file was gzipped one by one, as `TestUIBench`
+counts them; a module alone is `gzip -9`.
+
+| | main | one instance per binding | and no strtoull |
+|---|---:|---:|---:|
+| uibench page, gzipped | 132,768 | 121,551 | 119,815 |
+| uibench `app.wasm`, gzipped | 117,916 | 106,896 | 105,263 |
+| examples/todo `app.wasm`, gzipped | 155,783 | 142,429 | 141,031 |
+
+The uibench page is 14.6 times Preact's 8,180 bytes gzipped.
+`TestUIBench` ran six times on each, one run of main and one of the
+change in turn. Three runs were at a one-minute load of 9.5 to 14 with
+three repetitions each, and three at 2.5 to 6.6 with seven. std/ui's
+own times overlap between the two on every operation:
+
+| operation | main, ms | the change, ms |
+|---|---:|---:|
+| create 1,000 rows | 58.5 to 76.1 | 63.7 to 100 |
+| replace 1,000 rows | 60.9 to 74.2 | 65.0 to 72.1 |
+| create 10,000 rows | 457 to 564 | 468 to 661 |
+| append 1,000 rows | 65.8 to 78.5 | 63.0 to 78.7 |
+| swap two rows | 44.9 to 50.0 | 44.7 to 49.6 |
+| clear 1,000 rows | 39.5 to 42.5 | 40.3 to 42.5 |
+
+The change's highest figures (100 and 661) are from its first run,
+the first of all, at a load of 14. Without that run, the medians to
+create 1,000 rows are 65.3 ms for main and 69.3 for the change. The
+4 ms is inside both ranges, and at the lower load the two medians
+are 59.4 and 64.0. To check whether it was the call to the one `el`
+(about seven a row, where each element function had its own copy
+inlined), `el` was marked `@inline` and run against the change: three
+runs each, in turn, at a load of 6 to 12.9, seven repetitions. It
+takes 62.2 to 66.8 ms to create 1,000 rows, median 63.6, against 59.8
+to 64.7, median 62.6, without it. It also makes the uibench module
+4.5 KB larger gzipped (109,720) and todo's 6.6 KB (147,651). The
+4 ms was the runs, not the call, and `el` is left as it is.
+
+A native build is unchanged. clang at `-O2` inlined each copy of `el`
+into its one caller, so the duplicates never reached the machine
+code. examples/todo, examples/http.dx, examples/lisp.dx and
+examples/chat.dx are byte for byte the same binaries. The generated
+C for examples/todo is 438,026 bytes, against 475,510 before, with 61
+generic instances in place of 77; examples/http.dx's is the same.
+The four built with a cold cache in 20.0 s against 20.6 s (the sum
+of three runs' medians, at a load of 29 to 37), which is within the
+runs' spread.
+
+## 2026-12-07, std/ui against Preact after the patch list
+
+`TestUIBench` (cmd/deox/ui_bench_test.go) on main at b1af7377, after
+#1135 (a frame's changes applied in one call, docs/components.md step
+9): three runs, each the median of three of every operation, in a
+headless Chromium 153 on Linux 7.2 (AMD Ryzen AI Max+ 395, 32
+threads), one after the other under the test lock, at a one-minute
+load of 14.7, 13.2 and 12.5. The ranges are over the three runs.
+
+| Operation | std/ui, ms | Preact, ms | ratio |
+|---|---:|---:|---:|
+| create 1,000 rows | 68.6 to 76.4 | 54.4 to 58.8 | 1.3 |
+| replace 1,000 rows | 69.5 to 75.2 | 62.9 to 75.5 | 1.0 to 1.1 |
+| update every 10th row | 36.9 to 40.2 | 22.5 to 28.9 | 1.4 to 1.7 |
+| select a row | 51.4 to 52.2 | 33.2 to 35.2 | 1.5 to 1.6 |
+| swap two rows | 47.1 to 48.1 | 25.1 to 29.1 | 1.6 to 1.9 |
+| remove a row | 47.3 to 49.2 | 27.9 to 33.5 | 1.4 to 1.8 |
+| create 10,000 rows | 547.2 to 563.7 | 509.6 to 608.7 | 0.9 to 1.1 |
+| append 1,000 rows | 75.2 to 112.4 | 61.3 to 72.2 | 1.1 to 1.8 |
+| clear 1,000 rows | 41.1 to 47.0 | 24.3 to 24.9 | 1.7 to 1.9 |
+
+Making rows takes 1.0 to 1.3 times Preact's time, 10,000 rows at par
+(append's 1.8 is one run's 112 ms; the other two are 1.1 and 1.2).
+It took 2.4 to 3.2 times before #1135. The operations that touch a row
+or two take 1.4 to 1.9 times. #1135 did not change them: they sit near
+a frame's floor, and std/ui renders at the next animation frame where
+Preact renders in the same turn.
+
+The std/ui page is 437,190 bytes, 143,479 gzipped. That is up from
+131,878 gzipped in the entry below, and the cause is not yet measured
+(#1102, the page size). The Preact page is 19,720 bytes, 8,180 gzipped.
+The cause was one `snprintf`; the next entry has the page without it.
+
+## 2026-12-07, a page's size: the printf #1141 linked, and without it
+
+The entry above found the std/ui benchmark page 11.6 KB larger
+gzipped than when #1122 measured it. The cause is #1141. It wrote one
+message of the wasm scheduler, for a panic whose cleanup waits, with
+`snprintf`, and every page links the scheduler. So wasi-libc's
+`printf_core`, `vfprintf`, `pop_arg`, `__fwritex`, `wcrtomb`, `frexp`
+and what they call came into every page: 20.6 KB of code and 2.4 KB of
+data. #1159 writes the message by hand, and `TestWasmPageNoPrintf`
+fails when a page's module links the C library's formatted I/O.
+
+Each page was built with `deox web` at the commit named, and its
+files were gzipped one by one, as `TestUIBench` counts them (Go's gzip
+at its best compression). `app.wasm` alone is `gzip -9`'s size, as in
+the entry below.
+
+| main at | uibench page, bytes | gzipped | its `app.wasm` gzipped | examples/todo `app.wasm` gzipped |
+|---|---:|---:|---:|---:|
+| 8c3f5938 (#1122) | 419,949 | 134,165 | 121,190 | 158,916 |
+| 1a4610e5 (#1135 merged, before #1141) | | | 117,699 | 155,575 |
+| eeeeaede (#1141), to c54b5942 | 437,190 | 143,479 | 128,088 | 166,437 |
+| ad1382c6 (#1159 merged) | 413,816 | 132,768 | 117,916 | 155,783 |
+
+The uibench page is 16.2 times Preact's 8,180 bytes gzipped, and the
+smallest it has been. Three more things the table shows:
+- #1135's applier made the module 4.3 KB smaller gzipped, and its
+  script, `ui_wasi.js`, is 2,376 bytes.
+- No merge between #1141 and c54b5942 changed the module. std/web's
+  WebSocket and client are not linked into a page that does not
+  import them.
+- The entry below gave 131,878 for #1122's page: `gzip -9` over the
+  module, the host's script and the page, without std's scripts under
+  `js/`. Counted as `TestUIBench` counts, the same page is 134,165.
+
+No time is quoted here. The builds ran at a one-minute load of about
+40, which changes no size.
+
+## 2026-12-07, a std/ui page: what its module carries
+
+docs/components.md measured a std/ui page at twenty times Preact's
+download, and put it down to the runtime and the standard library a
+module carries whatever it uses of them. Measured, that is not where
+the bytes are. `deox web examples/todo` at 861db4d7, on Arch Linux:
+clang 23.1.5, wasi-libc from Arch's package (0+659+2e6fb9d8), binaryen
+130. Each section, function and data segment is read from the module by
+`bench/wasmsize.py`, which reads the name section for the functions'
+names. A whole file gzipped is `gzip -9`'s size; a section gzipped
+alone is Python's gzip at level 9, which writes a header a few bytes
+longer. The intermediate
+modules (the link, the link after Asyncify, the merged module before
+the last `wasm-opt`) are the build's own, kept for the measurement.
+
+`app.wasm` was 703,947 bytes, 205,428 gzipped; the host's script
+(9,854 gzipped) and the page (833) are the rest of the download.
+
+| section | bytes | gzipped alone |
+|---|---:|---:|
+| code | 497,366 | 149,520 |
+| DWARF (`.debug_*`, six sections) | 178,499 | 45,371 |
+| names | 13,506 | 4,898 |
+| data | 11,076 | 3,707 |
+| everything else (types, imports, exports, table, ...) | 3,500 | |
+
+**The DWARF is the C library's.** The program and the runtime are
+compiled without `-g`; all 92 compile units the debug information
+describes are wasi-libc's, whose Arch package is built with it. The
+link kept it, and the last `wasm-opt -g` kept it too. A wasi-libc
+built without debug information gives a smaller module than the one
+measured here, as it would have given on another system.
+
+**The code by origin**, each function being its own:
+
+| origin | functions | code bytes |
+|---|---:|---:|
+| std/ui, its generic functions instantiated for the program's messages | 34 | 157,392 |
+| the program, its closures included | 41 | 157,207 |
+| cleanup handlers a frame registers for a panic's unwinding (`dxfu_`) | 117 | 66,762 |
+| drops, clones and formatting of each type (`dxh_`) | 40 | 33,281 |
+| the C library (malloc, qsort, stdio, ...) | 87 | 30,822 |
+| the runtime (scheduler, channels, boxes, strings, the host) | 65 | 24,798 |
+| std/dom | 17 | 19,758 |
+| std/js | 9 | 5,032 |
+| other std packages | 1 | 2,308 |
+
+The program's `App.view`, 53 lines of deox, is 509 lines of C and
+67,349 bytes, with std/ui's builders inlined into it; std/ui's start,
+the loop that renders and dispatches, is 57,673.
+
+**Asyncify instruments most of it.** The link was 300,631 bytes of
+code; Asyncify, which lets a task park in a page, and the last
+`-O2` made it 497,360, 65% more, spread over every origin above:
+binaryen instruments each function that can reach the park, and it
+counts every indirect call as one that can, and the program's
+closures, method tables and drops are all called indirectly.
+
+**Nothing is carried that is never reached.** wasm-ld already drops the
+functions nothing refers to; from the module's 15 exports, its start
+and its table, all 411 functions are reached. 151 of them, 90,338
+bytes, are reached only through the table of function values: method
+tables, drops and clones, closures, and the cleanup handlers, which a
+frame registers by address. They are kept because their address is
+taken, not because the link keeps what it should not.
+
+### Done here
+
+In a build that is not `-g`, a module with no scheduler is linked
+without debug information, and a page's, which binaryen rewrites,
+keeps it until binaryen's last pass, `--strip-dwarf` after its
+`-O2`. The names stay, for traces; a build with `-g` keeps both.
+
+Stripping at the link for a page too would make the todo module 3,474
+bytes smaller gzipped (155,442), since binaryen inlines further in a
+module with no DWARF, but it inlined the program's `main` into the
+runtime's main task: a panic's trace under wasmtime lost the
+program's frames (`dxe_main_f_main`, `dx_panic`) and kept the
+runtime's. TestWasmTraceNames holds that the trace of a page and of a
+module with no scheduler, built without `-g`, names them.
+
+| page | before | after |
+|---|---:|---:|
+| examples/todo, `app.wasm` | 703,947 bytes, 205,428 gzipped | 517,251, 158,916 |
+| the std/ui benchmark page (cmd/deox/testdata/uibench), module, script and page | 602,869, 177,765 | 417,360, 131,878 |
+
+The web tests pass with it (TestWeb, TestWebTests, TestTodoExample,
+and the browser tests in Chromium; Firefox, Safari and WebKitGTK were
+not on the machine), and the WASI tests of cmd/deox.
+
+### What else could go, largest first
+
+Against the 158,916 gzipped bytes the todo module is after this change:
+
+1. **Asyncify's instrumentation: about 66,500 bytes gzipped.** The
+   same module without Asyncify is 92,400 gzipped (326,418 raw); it
+   cannot run, since a task parks through Asyncify, but that is the
+   ceiling. Two ways at it, neither a flag: tell binaryen which
+   functions never park (drops, clones, the cleanup handlers,
+   formatting, and whatever the compiler knows reaches no park) with
+   `asyncify-removelist` written by the compiler, so that an indirect
+   call through them is not counted as one that can park; or build
+   a second module for browsers with JavaScript Promise Integration,
+   which needs no instrumentation, and keep Asyncify's for the others.
+2. **The cleanup handlers: 65,232 bytes of code**, each frame's drops
+   for a panic's unwinding, about half of it Asyncify's. Where a
+   panic ends the program, as it does on a page unless a task's scope
+   catches it, the handlers of frames no scope can catch above would
+   not be needed; that is a question of the language's rules for
+   panics, not a flag.
+3. **C compiled for size: 10,745 bytes gzipped.** `-Oz` in place of
+   `-O2` for the program and the runtime makes the module 148,171
+   gzipped. What it costs in speed is not measured: the page
+   benchmark would say.
+4. **The names: 4,898 bytes gzipped.** Kept, for traces.
+
+A gzipped module of 92 KB would still be eleven times Preact's whole
+page: the program's and std/ui's own code is the rest, the view above
+first.
+
+## 2026-12-07, what a box costs, against Rust's Box and Rc
+
+#1038's dispatch profile found the shapes made and freed a third
+dearer than Rust's `Box::new`, and binarytrees twice C's peak memory.
+Measured in instructions in user mode (`perf stat -e instructions:u`),
+since the machine's load went from 6 to 58 during the runs: each
+figure per box is the count for 2,000,000 boxes less the count for
+1,000,000, over 1,000,000, so the process's start and end cancel out.
+Same AMD Ryzen AI Max+ 395, rustc 1.100.1 `-O`, gcc 16.2 `-O2`.
+
+### Where it went: interface boxes skipped the box cache
+
+The cache of boxes of each thread (2026-11-28, below) served `ref T`
+and the cells of recursive values. The box of an interface value,
+`let s: Shape = Circle{ r: k }`, was still `malloc` and `free` from the
+C library, in both backends: about 350 of the 485 instructions each
+shape cost, in glibc. It now comes from the same cache
+(`dx_box_raw`, internal/cgen/runtime/deox.c), without being counted
+among the live boxes, which are the handles' (`runtime.live_boxes`),
+and its method table's drop gives it back with `dx_box_free`. Under
+the address sanitizer and the memory profiler it is still the C
+library's, as every box is.
+
+Each shape of bench/dispatch, made behind an interface, kept in a
+list, called once and dropped (the benchmark's first part alone):
+
+| build | instructions per shape | peak RSS, 2,000,000 shapes |
+|---|---:|---:|
+| deox, C backend, before | 485 | 114 MiB |
+| deox, C backend, after | 132 | 93 MiB |
+| deox, LLVM backend, before | 485 | |
+| deox, LLVM backend, after | 133 | |
+| Rust, `Box<dyn Shape>` | 420 | 93 MiB |
+| Rust, `Rc<dyn Shape>` | 452 | |
+| Rust, `Arc<dyn Shape>` | 452 | |
+| the same loop with no box, deox / Rust | 36 / 34 | |
+
+Of the 132, by `perf record`: the loop and the list's push 57, the
+box's memory and header 26 (`dx_box_raw`: the size class, a pop from
+the free list, the header's four stores), its free 12 (`dx_box_free`:
+a push back), the list's drop walking the elements 12, the method
+table's drop, an indirect call, 12, and the call of `area` 6. Rust's
+`Box` pays about 350 in glibc's `malloc` and `free` for the same
+24-byte value; `Rc` adds its two counts and `drop_slow`, `Arc` the
+same with atomics, which cost no more instructions here, uncontended.
+
+The whole of bench/dispatch, best of 7 under a load of 10:
+
+| build | instructions | run (ms) |
+|---|---:|---:|
+| deox, C backend, before | 1,063 M | 157.2 |
+| deox, C backend, after | 712 M | 123.4 |
+| deox, LLVM backend, before | 1,107 M | 173.3 |
+| deox, LLVM backend, after | 756 M | 138.6 |
+| Rust | 810 M | 111.3 |
+
+deox now runs fewer instructions than Rust on dispatch. These figures
+were taken before the new sort (the sort's section below) was on main:
+what was left of Rust's lead in time was the sort, not the boxes.
+
+### A counted box against Rc and Box
+
+1,000,000 `ref P{ x: i }` of one `int`, kept in a list, read and
+dropped, against Rust's `Rc<P>` and `Box<P>`:
+
+| build | instructions per box | peak RSS, 2,000,000 |
+|---|---:|---:|
+| deox `ref P` | 106 | 79 MiB |
+| Rust `Rc<P>` | 387 | 78 MiB |
+| Rust `Box<P>` | 365 | 78 MiB |
+
+Where a box's cost goes, piece by piece:
+
+- **The size class with the header.** A box is its value and a 16-byte
+  header, rounded to 16: an `int` takes 32 bytes, as glibc's smallest
+  chunk does for Rust's `Rc` (two counts and the value, 24) and for a
+  `Box` of 8 bytes. So the peaks are equal here. The header is dearer
+  than `Rc`'s only for a value of more than 16 bytes, where `Rc` has
+  8 bytes left over in its chunk and deox none.
+- **The count's initialisation**: four stores (count, flags, the
+  exclusivity count, the weak count), against `Rc`'s two. Two stores
+  each box, a few percent of the 106.
+- **Its updates** are plain increments and decrements, one test of the
+  flags each for the atomic case (`DX_SHARED`, set when the box crosses
+  to another task) and one for an immortal literal. `Arc`'s atomics
+  cost Rust nothing more in instructions on one core; in cycles a
+  `lock`ed add is several times a plain one, which deox pays only once
+  a box has crossed.
+- **The drop's indirect call**: a counted box of a struct is dropped
+  by a direct call; an interface value's through its method table, as
+  Rust's `dyn` is. 12 instructions a shape above.
+- **The cache** is what makes the difference: a pop and a push on a
+  list of the thread, against glibc's arena, bins and checks. It saved
+  about 300 instructions a box for `ref`, and now does for interface
+  values.
+
+Not built, described: a box's count need never be tested for
+`DX_SHARED` where the checker knows the box never crosses a task. Since
+`shared T` will never cross one (docs/shared.md), its count could be
+plain with no test at all, and the flag would stay only for the boxes
+of values that do cross. It saves one load and one branch, well
+predicted, per count update; the design question is whether the
+checker's knowledge reaches every place a count is updated (a generic
+instance, a box reached through an interface), which is step 12's
+work, not this one's.
+
+### binarytrees: the stretch tree outlived its use
+
+binarytrees peaked at 66 MiB against C's 34, which the earlier section
+put on the 16-byte header. It is not: a node, two pointers and a
+header, is 32 bytes, the size of glibc's chunk for C's 16-byte node,
+and a counted node costs about 400 instructions less than a `malloc`ed
+one (8.55 G instructions for the run against C's 21.4 G). The memory
+went to the stretch tree: C, Rust, Go and Zig free it before they make
+the long-lived tree, and deox's program kept it to the end of `main`,
+where its `let` ended. Both deox programs (counted and value) now make
+it in a block of its own, which drops it there.
+
+| build | peak RSS (MiB) | instructions |
+|---|---:|---:|
+| deox, counted, before | 66 | 8.56 G |
+| deox, counted, after | 34 | 8.55 G |
+| deox, value, before | 98 | |
+| deox, value, after | 50 | |
+| C | 34 | 21.4 G |
+| Rust `Box` | 34 | 27.5 G |
+| Rust `Rc` | 50 | 26.7 G |
+
+Run times were not taken from these runs: the load reached 58 during
+them. The suite's next run reads them.
+## 2026-12-07, the sieve under LLVM: the overflow test is not the cost
+
+The sieve entry below says the LLVM backend's marking loop keeps an
+overflow test on `j += i` that clang does not remove, and puts the
+backend's 10% on it. Why clang keeps it is found; that it costs the
+10% is not so.
+
+**Why it stays.** Both backends check `j + i` the same way (gcc's
+`__builtin_add_overflow`, LLVM's `sadd.with.overflow`), and neither
+source says anything of `j` or `i` beyond the loop's own `j <= limit`,
+which does not rule out an overflow: `limit` may be near the largest
+int. What lets gcc drop the test is a fact the C backend writes after
+each bounds check (`dx_bounds`, deox_core.h): a length is at most
+2^62, since no address space holds more. `i` and `j` both passed a
+check against a length, so both are below 2^62 and their sum fits.
+The LLVM backend's bounds check gives clang no such fact.
+
+**Given the fact, clang drops it, and nothing is gained.** Two ways
+were tried in a scratch build:
+
+- *`!range` metadata on the load of the length*, from 0 to 2^62 at
+  each indexing of a list, a slice or a string. clang then removes
+  the test: branches fall from 667 M to 498 M, the C backend's count.
+  But loop strength reduction now carries three induction variables
+  where it carried two, the loop is eight instructions where it was
+  seven, and instructions rise from 1,661 M to 1,927 M. Cycles do not
+  fall: 1,028 to 1,038 M against 984 to 1,038 M before, four rounds of
+  three runs each, and on the variant filled in one call 898 to 929 M
+  against 849 to 907 M.
+- *`llvm.assume` after the check*, the C backend's own form: clang
+  does not carry it to the add, and the code is the same as before.
+
+The test was a branch never taken, which the processor predicts and
+runs beside the store the loop waits on; removing it saves nothing
+there. What separates the backends on this loop is not found here:
+the C backend ran 829 to 975 M cycles in the same rounds, the LLVM
+backend 860 to 1,038 M, which on this loaded machine is within the
+spread of either.
+
+So no change is made. The `!range` on a length is correct and cheap,
+and may help a loop elsewhere whose overflow test is not hidden; it
+would be judged there, on a quiet machine, and with the instruction
+count of its loop, not on this one.
+
+How these were measured: `deox emit -backend=llvm` for the IR,
+`objdump -d` and `perf annotate` for the loop, `perf stat -e
+instructions:u,cycles:u,branches:u` on `bench/sieve` and on its
+variant that fills the list with `List.filled`, in interleaved rounds.
+
+## 2026-12-07, the sort: runs taken as they are, and a merge from both ends
+
+After the branch-free merge of the dispatch entry below, the sort of
+`bench/dispatch` still took about twice Rust's time, and Rust's is
+another algorithm. This entry says what the prelude promises of `sort`,
+what Rust's stable sort does that deox's did not, what was tried, with
+counts, and what is built.
+
+**What is promised** (the prelude's comment on `List.sort`, which is
+all SPEC has of it): the list is sorted in place, so that `less(b, a)`
+holds for no `a` before `b`, and the sort is stable. Nothing is said
+of allocation (`sort` is not `@noalloc`) nor of how many comparisons.
+
+**What it was**: runs of sixteen made by insertion, then merged
+bottom-up between the list and a scratch buffer of its size, whatever
+the input.
+
+**What Rust's `sort_by` does** (driftsort, since 1.81) that it did
+not: it takes runs that are already in order, or in reverse, as they
+are; it merges runs of unequal lengths in an order that keeps them
+balanced; and where the input has no runs it does not merge at all but
+partitions (a stable quicksort, whose inner loop reads the list in
+order and waits on nothing but a counter), with fixed networks for
+small pieces, and it sorts few distinct keys in less than n log n.
+
+Measured on a C program that has deox's sort as it is generated, with
+variants, and Rust's on the same inputs: a million 64-bit integers,
+the sort alone (the program without the sort subtracted), instructions
+exact and cycles from three runs on the loaded machine of the entries
+around this one (gcc 16.2.1 `-O2`, rustc 1.100.1 `-O`).
+
+| input | deox, as it was | runs taken as they are, merged from both ends | Rust |
+|---|---:|---:|---:|
+| the benchmark's, random | 337 M instructions, about 210 M cycles | 293 M, 125 to 150 M | 228 M, 75 to 90 M |
+| in order already | 202 M, 104 M | 7 M, under 5 M | 8 M, 2 M |
+| in reverse | 265 M, 106 M | 12 M, about 5 M | 10 M, 2 M |
+| rising runs of 1,000 | 272 M, 148 M | 157 M, 55 to 65 M | 181 M, 89 M |
+| sixteen keys, at random | 329 M, 217 M | 291 M, 120 to 145 M | 54 M, 21 M |
+
+**Where the time was.** On random input deox ran 1.5 times Rust's
+instructions in 2.3 to 2.8 times its cycles. The branch-free merge
+has no branch to miss and one chain to wait on: the next comparison
+needs the two elements loaded, which needs the two indices, which need
+the last comparison. An element merged costs that chain once, about 8
+cycles, in each of sixteen passes over a million.
+
+**What is built** (`DX_SORT_BODY`, the one template both backends
+compile):
+
+- *Runs taken as they are.* The list is cut where its order breaks: a
+  stretch in order is one run, a strictly descending one is reversed
+  where it lies, and a run shorter than sixteen is filled up by
+  insertion as before. A list in order costs its n - 1 comparisons and
+  no buffer. The runs' ends are kept in an array of at most n/16 + 1
+  indices; a list of sixteen elements or fewer is sorted by insertion
+  alone and allocates nothing, as it always was.
+- *A merge from both ends.* Two chains at once: the front takes the
+  smaller head, the back takes the larger tail, for as many steps as
+  the shorter run is long, and the middle is finished from the front.
+  Each chain waits only on itself, so the processor runs them side by
+  side. Equal elements keep their order: the front takes the left of
+  two equals, the back the right.
+- *A comparison that is no order* could make the two chains take the
+  same element, and an element copied twice is, for a string, freed
+  twice. The chains take one element each a step, so the counts of
+  what is left then go below zero; the merge is done again from the
+  front alone, which copies each element once whatever it is told.
+  The result is the list's elements in some arrangement, each once,
+  as before. The template's comment argues it for every comparison,
+  and it is attacked by tests: every length from 0 to 64 under six
+  kinds of comparison that are no order, a fuzz function fed the
+  answers, and the template itself in a C program, 9 million sorts of
+  up to 300 elements and 100,000 of up to 20,000, by eight kinds of
+  comparison, and 420,000 more under the address and
+  undefined-behaviour sanitizers, with no element lost or twice.
+
+`bench/dispatch` whole, five runs: under the C backend 1,064 M
+instructions and about 560 M cycles before, 1,028 M and about 510 M
+after; under the LLVM backend 1,107 M and about 610 M before, 1,104 M
+and about 595 M after (clang gains less from the two chains than gcc).
+Less than the table promises for the sort alone, and the machine's
+load is in both.
+
+**Tried and not kept.** Runs of 8, 24 or 32 in place of 16: the same
+cycles within noise (270 to 274 M for the whole program), more
+instructions above 16. The same merges in an order that keeps a block
+in the cache until it is sorted: no gain (282 M against 271 M); a
+million integers is 8 MiB and the passes read it in order.
+
+**What would be worth building next, and is not small**: for input
+with no runs, a stable partition in place of merging, as Rust has;
+it is what the last row shows (few distinct keys in a sixth of the
+time) and most of what is left of the first. It is another sort
+beside this one, with its own worst case to bound, and a proposal
+before it is code. The scratch buffer is still the list's size, where
+Rust's is half; with runs of unequal length, merging the shorter of
+two into the buffer would halve it, at a branch a merge.
+
+How these were measured: `perf stat -e instructions:u,cycles:u` on
+each variant and input, the generation of the input measured alone
+and subtracted; the output of every variant checked sorted, with one
+checksum.
+
+## 2026-12-07, strings: split and join against Rust
+
+What "strings: where the time goes" left written: `split` at about
+twice Rust's time and `join` at half as much again, both read from a
+clock under load. Counted instead, on the same AMD Ryzen AI Max+ 395
+under a load average of 23 to 29: instructions in user mode, which do
+not move from one run to the next, of `bench/strings` cut short after
+each stage, the stage being the difference. No time is given.
+
+| stage, instructions in user mode | deox, C backend | deox, LLVM backend | Rust |
+|---|---:|---:|---:|
+| the text built | 505 M | 511 M | 643 M |
+| `strings.split`, 2,000,001 pieces | 184 M | 178 M | 230 M |
+| `strings.join`, before | 182 M | 198 M | 80 M |
+| `strings.join`, after | 82 M | 77 M | 80 M |
+
+**split** was not behind: it runs fewer instructions than Rust's
+`split(',').collect()`. What a clock saw is the kernel's side. A piece
+is a `string`, three words where Rust's `&str` is two, so the list of
+2,000,001 is 48 MB where Rust's is 32 MB, and the kernel hands over
+and zeroes half as many pages again: system time for the stage read 4
+to 18 ms for deox and 6 to 10 for Rust, and the count of page faults
+moved from run to run by a factor of three, with what the kernel
+backed by huge pages. That is the price of a string that keeps its
+buffer alive, not a step to take in `split`.
+
+**join** ran more than twice Rust's instructions. It pushed each part
+and each separator onto a builder that grew by doubling, so the text
+was copied again at each step, and the one-byte separator, a literal
+too short for the builder's short copy, went through a call each
+time. It now adds the lengths up first, makes the buffer once, and
+stores a separator of one byte. 82 M instructions where it ran 182 M,
+level with Rust's 80 M.
+
+The whole of `bench/strings` goes from 2,693 M to 2,589 M instructions
+on the C backend and from 2,997 M to 2,876 M under LLVM; Rust's runs
+2,398 M. What is left between them is after the join, the upper-casing
+and the 100 searches together: 1,815 M instructions for deox against
+1,444 M for Rust, by subtraction and not split further here. The
+build of the text is deox's by a fifth.
+
+## 2026-12-07, strings and dispatch measured again
+
+After the faster search (#1066) and the merge without a branch (#1067),
+which the sections on `strings` and on `dispatch` further down
+describe, with main's compiler at f1cad33c:
+`python3 bench/suite.py --only strings,dispatch --runs 5` over
+binaries a first run had just built and checked, every language built
+again, on the AMD Ryzen AI MAX+ 395 with the toolchains of the whole
+run of this date. No window this time: the 1-minute load average was
+4.46 when the five runs began and 4.78 when they ended, 04:43 local
+time, so a figure here can be a few percent above what a quiet machine
+would read. The other languages read within 4% of the window's, but
+for Go's `dispatch` (166.5 against 156.9) and V's (181.1 against
+169.6).
+
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| strings | 242.7 | 84.3 | 229.5 | 535.8 | 1133.7 | 123.4 | 133.9 | 0.51× | 0.55× | 1.09× |
+| dispatch | 142.4 | 69.2 | 166.5 | 86.1 | 181.1 | 116.3 | 125.1 | 0.82× | 0.88× | 1.08× |
+| strings, in the window | 237.2 | 83.9 | 224.7 | 524.4 | 1119.9 | 235.8 | 246.2 | 0.99× | 1.04× | 1.04× |
+| dispatch, in the window | 145.0 | 68.2 | 156.9 | 83.2 | 169.6 | 141.2 | 134.2 | 0.97× | 0.93× | 0.95× |
+
+- **strings**: deox takes half the time it took, 123.4 ms (C backend)
+  and 133.9 ms (LLVM), and half of C's and Go's. Rust is still ahead,
+  84.3 ms: two thirds of deox's time, where it was a third. What was
+  thought left here, `split` and `join`, was counted since ("strings:
+  split and join against Rust", above): `split` does less work than
+  Rust's, and `join` was fixed.
+- **dispatch**: 116.3 ms and 125.1 ms, where it took 141.2 and 134.2;
+  ahead of C (142.4) and Go. Rust takes 69.2 ms, 0.6 of deox's time,
+  and Zig 86.1, 0.74. What is left is the sort, which is another
+  algorithm in Rust and twice as fast, the boxes made and freed, and
+  under LLVM the interface call. The LLVM backend's figure moved
+  though #1067 changed nothing for it: 134.2 in the window, 125.1
+  here; the two runs are not on the same footing to say why.
+
+### strings, measured again
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.10 | 14 | 242.7 | 137 |
+| Rust (rustc -O) | 0.35 | 348 | 84.3 | 77 |
+| Go (go build) | 2.30 | 1514 | 229.5 | 90 |
+| Zig (ReleaseFast) | 14.50 | 583 | 535.8 | 75 |
+| V (-prod) | 0.24 | 939 | 1133.7 | 167 |
+| deox (C backend) | 0.29 | 119 | 123.4 | 92 |
+| deox (LLVM backend) | 0.36 | 115 | 133.9 | 92 |
+
+outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
+
+### dispatch, measured again
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 142.4 | 54 |
+| Rust (rustc -O) | 0.17 | 364 | 69.2 | 63 |
+| Go (go build) | 0.11 | 1512 | 166.5 | 84 |
+| Zig (ReleaseFast) | 14.95 | 617 | 86.1 | 34 |
+| V (-prod) | 0.20 | 939 | 181.1 | 59 |
+| deox (C backend) | 0.29 | 106 | 116.3 | 74 |
+| deox (LLVM backend) | 0.31 | 106 | 125.1 | 74 |
+
+outputs agree: `34962334951.7 181 2147482401 431054001`
+
+## 2026-12-07, tasks: where a storm's end goes
+
+#1038's last line of numbers: after #1049, a group's 100,000 tasks take
+about 250 ms to end once `main` has their values, and the process uses
+more processor time than the program of detached tasks it replaced.
+This entry says where that goes, and what one change to the runtime
+takes of it.
+
+The program is the storm of `bench/tasks` alone, on a group, printing
+its own clock at three points: all started, all values received, all
+ended (after `tasks.wait()`). Same machine as the entries above, loaded
+as they say (load average 30 to 40), so the phases are given as ratios
+and the rest as counts: each line is the median of five runs, and the
+batches moved by tens of percent between them.
+
+**The end phase is the scheduler's, not the tasks'.** With one worker
+(`DEOX_WORKERS=1`) there is no end phase at all: each task ends when
+`main` takes its value, and the whole run costs a third to a tenth
+of the processor time.
+
+| workers | end phase | user + kernel time | voluntary context switches | page faults |
+|---|---:|---:|---:|---:|
+| 1 | 0 ms | 0.1 + 0.2 to 0.3 s | 200 to 300 | 108,551 |
+| 4 | about as long as the start phase | 0.4 to 0.6 + 0.7 to 0.9 s | 53,000 to 88,000 | 106,700 |
+| 32 (the default here) | about as long as the start phase | 0.3 to 0.9 + 0.4 to 1.4 s | 12,000 to 219,000 | 107,200 |
+
+A task is one page fault whatever the workers (its stack's first
+page); what multiplies is the kernel's share and the switches. `main`
+runs on, receiving, while the tasks it wakes wait in its worker's
+queue for another worker to take them; each is taken, run for a few
+instructions and ended by a worker that then looks for the next. In
+user mode `perf` has that as locks: `pthread_mutex_lock` 16% (a
+channel's lock from `dx_select_in` and `dx_chan_send` for two thirds
+of it, then the scheduler's from `dx_stack_free` and
+`dx_local_push`), an address in libc called from the same places,
+taken for the lock's slow path, 11%, libc's allocator 14%,
+`dx_global_take` 4.5%. But user mode is a quarter to a half of the
+time: the rest is in the kernel, which `perf` could not sample here
+(`perf_event_paranoid` is 2).
+
+**One part of the kernel's share is the stacks, and it could move.** A
+task's stack went back to a pool when the task ended, and once the
+pool held more than 256 the stack's pages were given back to the
+system there and then: one `madvise` a task, 100,000 in a storm, each
+of which interrupts every processor running the program so that it
+forgets the pages. A runtime that never gives the pages back
+(a scratch build) ends its tasks in 0.55 to 0.7 of the time and
+spends a third less in the kernel, or more. And giving them back at
+once bought nothing that keeping them would lose: the peak is the
+same (418 MiB resident with 100,000 tasks alive, either way), and
+Linux counts pages released with `MADV_FREE` as resident until it
+wants them.
+
+So the runtime now gives a stack's pages back when a worker has
+nothing to do, not when a task ends (`dx_stacks_trim`): one worker at
+a time, 64 stacks between two looks for work, until the pool is back
+to 256 warm ones. The storm's tasks end with no `madvise` among them,
+and the pages go once the workers are idle.
+
+| workers | end phase, after / before | kernel time, after / before |
+|---|---:|---:|
+| 1 | no end phase; the receive phase is 0.4 of what it was | 0.65 |
+| 4 | 0.45 to 0.6 | 0.6 to 0.7 |
+| 32 | 0.3 to 0.4 | 0.7 to 0.95 |
+
+With one worker the tasks end while `main` receives, so it is the
+receive phase that had the `madvise` calls and loses them.
+
+**What is left** is the first cause: a task woken by a receive is run
+by a worker other than the one that woke it, at the price of a wake-up
+and a lock or two each, where one worker alone runs the 100,000 in a
+fraction of the processor time. Whether a worker should take more than
+one woken task at a time, or the waker run them itself when they are
+this short, is a change to the scheduler that the ping-pong half of
+this same benchmark measures in the other direction, and needs a
+quiet machine and the kernel's side of the profile. It is not done
+here.
+
+How these were measured: the program's own three times and `wait4`'s
+resource use (user and kernel time, context switches, page faults,
+peak RSS) for the median run of five, at `DEOX_WORKERS` 1, 4 and
+unset; `perf record -g -e cycles:u` on a `-profile` build for the
+user-mode share.
+
+## 2026-12-07, dispatch under the LLVM backend: the call is not slower, the sum is
+
+The entry below left one thing unlooked at: the 10 million calls
+through an interface of `bench/dispatch` take 30 ms under the C
+backend and 52 to 56 under the LLVM backend. The call is the same
+under both. What costs is where clang keeps the float the loop adds
+the results to.
+
+Same machine and the same load as the entries around this one, so
+instruction counts are what is exact here, and times are only what one
+run beside another read, five runs each (gcc 16.2.1, clang 23.1.5).
+
+**One call, compared.** The loop is `for s in shapes { total +=
+s.area() }`. Both backends load the box and the table from the
+interface value and call the table's slot: three loads and an indirect
+call. The slot holds a small function written in C that unpacks the
+struct and runs the method. Under the C backend the method is in the
+same unit and gcc inlines it there (`dxv_Shape_Tri_area` is two
+multiplications and a return); under the LLVM backend the method is in
+the IR unit, and the small function loads the two fields and jumps to
+it. That is the whole difference in the call: about 18.7 instructions a
+call against 20.4, counted on a program that is only this loop, 100 times
+over a million shapes, and no difference in cycles there: 14.3 a call
+under both.
+
+**The 22 ms are two stores and two loads.** In the benchmark itself
+clang compiles the same IR to this, for each call:
+
+```
+movsd  %xmm0,0x20(%rsp)     ; total, saved for the call
+mov    -0x8(%r12),%rdi
+mov    (%r12),%rax
+call   *0x8(%rax)
+movsd  0x20(%rsp),%xmm1     ; total, back
+addsd  %xmm0,%xmm1
+movsd  %xmm1,0x20(%rsp)     ; the sum, stored
+movsd  0x20(%rsp),%xmm0     ; and read again, into the other register
+```
+
+No floating-point register survives a call on this ABI, so `total`
+must be in memory across it: one store and one load a call is the
+least, and it is what gcc emits for the C backend (`addsd
+0x8(%rsp),%xmm0; movsd %xmm0,0x8(%rsp)`) and what clang itself emits
+for the loop-only program above. Here the sum comes out in `xmm1`, the
+loop wants it in `xmm0`, and the register allocator moves it through
+the stack slot: a second store and a second load, each waiting on the
+one before it, about ten cycles a call. The IR has none of this: in it
+`total` is a plain `alloca double` that nothing takes the address of,
+loaded once and stored once a round, which `mem2reg` turns into a
+value.
+
+What shows that this is the cause and not the call:
+
+| the call phase, 10 million calls, ms as read | C backend | LLVM backend |
+|---|---:|---:|
+| the benchmark as it is | 29 to 37 | 47 to 66 |
+| the two loops moved into a function of their own | 31 to 38 | 52 to 58 |
+| the number of passes read from the arguments, so the outer loop is not unrolled | 30 to 35 | 49 to 60 |
+| the results added as integers, `count += s.area() as int` | 28 to 30 | 24 to 28 |
+
+With an integer sum, which lives in a register a call preserves, the
+LLVM backend's calls are the faster of the two, with the conversion
+and its range test in the loop. Moving the loops to a small function
+or stopping the unrolling changes nothing: the eight instructions
+above are in each of those builds.
+
+So there is no fix in the IR deox emits: it is the same value in the
+same order as the C the other backend writes, and which register the
+sum lands in is the code generator's choice. Two things were looked at
+and left:
+
+- The table's small function could be given the method's body under
+  the LLVM backend too (the method emitted where the C unit can inline
+  it, or the unpacking written in IR). It would take the two
+  instructions a call back, which no counter of cycles shows.
+- A program that sums floats across calls in a hot loop gets the good
+  code or the other from clang depending on things it does not
+  control. Nothing in deox's source says which.
+
+How these were measured: `perf stat -e instructions:u,cycles:u` on
+the benchmark and on a copy that is only the call loop; the benchmark
+with `time.now()` around the call phase, as the entry below timed it,
+and three variants of that copy; `objdump -d` of each build's loop;
+`deox emit -backend=llvm` for the IR.
+
+## 2026-12-07, dispatch: where the time goes, and a merge without a branch
+
+#1038 asks why Rust takes half of deox's time in `dispatch` (68.2 ms
+against 141.2 and 134.2 in the quiet run below). Profiled with `perf`
+on the same AMD Ryzen AI Max+ 395, under a load average of 20 to 40,
+so counts in user mode are what is given, five runs each, and times
+only as what one run beside another read.
+
+The program makes 1,000,000 shapes behind an interface, calls `area`
+on each ten times, then sorts 1,000,000 integers with a closure. Each
+part timed, in ms:
+
+| part | deox, C backend | deox, LLVM backend | Rust |
+|---|---:|---:|---:|
+| the shapes made | 40 to 45 | 43 to 47 | 27 to 31 |
+| 10,000,000 calls through the interface | 30 to 31 | 52 to 56 | 35 to 39 |
+| the sort | 78 to 86 | 53 to 55 | 25 to 27 |
+| the rest of the process: its start, and the boxes freed at the end | about 35 | about 35 | about 25 |
+
+The calls are not the cost: the C backend's are faster than Rust's.
+The sort is. It is a merge sort, runs of sixteen by insertion and then
+merged, with the closure inlined. Its merge step chose which side to
+copy with a branch, which no predictor can learn on random data: the C
+backend's program missed 9.0 million branches where Rust's missed 0.9
+million. The step now reads the comparison as a number: it picks the
+element's address, copies it and advances one index by it and the
+other by its complement. clang had already compiled the LLVM backend's
+merge that way.
+
+| build | instructions | cycles | branches missed |
+|---|---:|---:|---:|
+| deox, C backend, before | 959 M | 629 to 670 M | 9.0 M |
+| deox, C backend, after | 1,062 M | 547 to 562 M | 1.1 M |
+| deox, LLVM backend | 1,106 M | 576 to 601 M | 1.1 M |
+| Rust | 808 M | 354 to 389 M | 0.9 M |
+
+The sort went from about 80 ms to about 58 on the C backend under
+that load. The figures of the quiet run are not taken again here.
+
+What is left against Rust: its sort is still twice as fast, 26 ms: it
+is not a merge sort from runs of sixteen but one that partitions
+(`sort_by` is stable, driftsort) with sorting networks for small
+runs; a different algorithm is a step of its own. Making the shapes
+takes a third more than Rust's `Box::new`, and freeing them at the end
+as much. And the LLVM backend's interface call takes 52 to 56 ms where
+the C backend's takes 30, which nobody has looked at yet.
+
+## 2026-12-07, strings: where the time goes, and a faster search
+
+#1038 asks why Rust takes a third of deox's time in `strings` (83.9 ms
+against 235.8 in the quiet run below). Profiled with `perf` on the AMD
+Ryzen AI Max+ 395 of the entries around this one, under a load average
+of 20 to 25: so instructions and cycles in user mode are what is given,
+five runs each (the instruction counts do not move, the cycles by a few
+percent), and times only as what one run beside another read.
+
+The program builds a text of 2,000,000 numbers and commas, splits it,
+joins it, upper-cases it, and searches it 100 times. Each part timed,
+in ms, three runs under that load:
+
+| part | deox, C backend | Rust |
+|---|---:|---:|
+| build, `buf.push(f"{i},")` | 23 to 28 | 35 to 44 |
+| `strings.split` | 36 to 39 | 18 to 25 |
+| `strings.join` | 12 to 13 | 7 to 11 |
+| `strings.to_upper` | 3 to 4 | 3 to 5 |
+| 100 `strings.contains` | 247 to 251 | 55 to 71 |
+
+The time was in the search: 100 needles such as `;1999999;`, each near
+the end of 15.9 MB. `strings.index` tests sixteen positions at once
+for two bytes of the needle, chosen as its two rarest by a fixed table
+of how common each byte is in text, and compares the needle in full
+where both match. Three things cost:
+
+- The table ranks `;` as rare, so the two bytes were the needle's two
+  semicolons, eight apart. In a text of fields every seven-digit field
+  has them there: more than one position in sixteen was compared in
+  full. The second byte is now the rarest one that is not the first
+  again, when the needle has another.
+- Each full compare was a call to `memcmp`. A candidate's first two,
+  four or eight bytes are now compared in place, and `memcmp` is
+  called for the rest only when they match.
+- gcc kept half of the loop's values on the stack, between the call
+  and the table Horspool's loop needs for the haystack's end. The
+  vector loop is now a function of its own for each width of that
+  first compare, not inlined, and stops while every position of a
+  block still has the needle's length after it, so no position is
+  tested for that.
+
+The whole program, before and after, five runs each:
+
+| build | instructions | cycles | wall, under load |
+|---|---:|---:|---:|
+| deox, C backend, before | 6,616 M | 1,185 to 1,383 M | 311 to 348 ms |
+| deox, C backend, after | 2,691 M | 560 to 572 M | 141 to 156 ms |
+| deox, LLVM backend, before | 7,145 M | 1,245 to 1,286 M | 292 to 566 ms |
+| deox, LLVM backend, after | 2,997 M | 632 to 673 M (one run 1,029 M) | 237 to 298 ms |
+| Rust | 2,398 M | 449 to 554 M | 139 to 181 ms |
+| C | 4,620 M | 1,224 to 1,310 M | 317 to 502 ms |
+| Go | 2,807 to 2,827 M | 1,317 to 1,390 M | 301 to 375 ms |
+
+The 100 searches went from about 250 ms to 80 to 88 ms on the C
+backend under that load (123 to 160 under LLVM), where Rust's took 55
+to 71. The figures of the quiet run are not taken again here: the
+table of 2026-12-07 below keeps what it measured, before this change.
+
+What is left against Rust, in the table of parts: `split` takes about
+twice Rust's time and `join` half as much again. `split` with a
+one-byte separator calls `memchr` once a field, eight bytes apart
+here, where Rust's scan is inlined; that is the next step, not taken
+here. deox builds the text faster than Rust does.
+
+(Counted since, in "strings: split and join against Rust" above: that
+reading of `split` was wrong. It runs fewer instructions than Rust's,
+and the clock's difference is the memory of its list. `join` was
+behind, and is fixed there.)
+
+## 2026-12-07, sieve and hashmap: where the time goes
+
+#1038 asks why deox is behind C in `sieve` (10 to 20%) and in `hashmap`
+(about 25%). Both were profiled with `perf` (`cycles:u`,
+`cache-misses:u`, `perf annotate`, and a call graph for the misses),
+under the C backend and the LLVM backend, on the AMD Ryzen AI Max+ 395
+of the entries above. The machine was loaded (load average 30 to 40),
+so no time is given here: what follows are counts of instructions,
+cycles and cache misses in user mode, five runs each, and ratios of
+them. A cycle count moved by 10 to 20% from one batch of runs to the
+next; an instruction count did not move.
+
+### sieve: the list is filled a flag at a time
+
+The guess was bounds or overflow checks in the inner loop. They are
+there and they are not the cost.
+
+| build | instructions | cycles / C |
+|---|---:|---:|
+| C | 742 M | 1.00 |
+| deox, C backend | 1,689 M | 1.21 |
+| deox, LLVM backend | 1,661 M | 1.35 |
+| deox, C backend, `List[bool].filled(limit + 1, false)` | 1,308 M | 1.03 |
+| deox, LLVM backend, the same | 1,261 M | 1.11 |
+| deox, C backend, `List[bool].with_capacity(limit + 1)` and the pushes | 1,639 M | 1.20 |
+
+- **The marking loop** (`composite[j] = true; j += i`) is four
+  instructions a store in C. The C backend's is six: the bounds test is
+  a compare and a branch never taken, and gcc proves that `j += i`
+  cannot overflow. The loop waits on its store, which lands a stride
+  away each time, and the two instructions cost it nothing that the
+  counters show: with the fill out of the way the whole program is
+  within 3% of C.
+- **The fill** is the difference. C asks `calloc` for 50 million zero
+  bytes and the kernel hands it zero pages. The deox program, as
+  written, pushes `false` 50 million times: eleven instructions a
+  push under the C backend, because the list's length and capacity are
+  read from and written to the frame on each (the slow path passes the
+  list's address to `dx_list_grow`, so gcc keeps it in memory). That
+  loop is 10% of the profile. Reserving the capacity first changes
+  nothing: the cost is the pushes, not the growing.
+- **The LLVM backend** keeps about 10% more than the C backend after
+  the fill: its marking loop is seven instructions with three branches,
+  the bounds test and an overflow test on `j += i` that clang does not
+  remove. (Later the same day: the test is not that cost;
+  removed, it saves no cycle. See the entry on the sieve under LLVM
+  above.)
+
+What this is: the C and Zig programs allocate their flags zeroed, the
+Rust program pushes them as deox's does, and on the quiet machine of
+this date's rerun Rust's time is within 4% of deox's. The benchmark is "a large growable array
+with checked indexing", and the push loop is that; a deox program that
+wants a list of n equal values writes `List[T].filled(n, v)` and pays
+what C pays. One thing could still be done and is not measured as a
+change: the overflow test on an induction variable bounded by the
+loop's own condition, which the C backend's compiler removes and the
+LLVM backend's does not.
+
+A `push` whose slow path does not take the list's address was tried,
+in plain C that has the shape of the generated code (a local list, 50
+million pushes through an inlined helper, gcc 16 and clang at `-O2`),
+and it is not what keeps the length in memory. Instructions a push:
+
+| the slow path | the list later passed by address | gcc | clang |
+|---|---|---:|---:|
+| `grow(&list)`, as today | yes | 11 | 9 |
+| the list copied in, grown by value, stored back | yes | 11 | 8 |
+| the same | no, nowhere in the function | 7 | 8 |
+
+Under gcc any later `&list` in the function does it: the variable is
+addressable for the whole function, so the call in the loop may change
+it, and the length is stored and the capacity read again on each push.
+The generated code passes a list's address to its drop, to the copy
+before a write to a shared list, and to other helpers, so changing
+`push` alone gains nothing; the seven instructions need every such
+helper to take the list by value or be inlined, which is how the C
+backend holds a list and not a detail of `push`. What it would be
+worth in time is not known: a push took 2.7 cycles as today, and the
+two builds of the seven-instruction shape took 1.5 and 2.6 on the
+loaded machine.
+
+### hashmap: integer keys are level with C; string keys are not
+
+The guesses were the hash function, the table's layout or the entry's
+representation. For integer keys none of them costs anything:
+
+| build, integer keys only (2 M inserts, 2 M hits, 2 M misses) | instructions | cycles / C |
+|---|---:|---:|
+| C | 249 M | 1.00 |
+| C with deox's keyed hash (two folded multiplications) | 273 M | 1.03 |
+| C with deox's layout (the `used` bytes apart from the entries) | 238 M | 0.67 |
+| C with both | 263 M | 0.82 |
+| deox, C backend | 360 M | 0.99 |
+| deox, LLVM backend | 430 M | 0.99 |
+
+deox's `Map[int, int]` takes C's cycles. Its keyed hash costs C 3%,
+and its layout is the faster one: a table of 16-byte entries and a
+byte each is two thirds of the memory of C's 24-byte entries, and the
+loop waits on memory.
+
+The gap of the whole benchmark is its second half, 250,000 string keys
+built with `f"key-{i}"`, inserted, then looked up. Alone, with 2 million
+keys so that it shows:
+
+| build, string keys only (2 M) | instructions | cycles / C | cache misses |
+|---|---:|---:|---:|
+| C | 3,454 M | 1.00 | 13.6 M |
+| C, freeing its keys and its table before it returns | 3,795 M | 1.12 | 15.0 M |
+| C, each key in a block of 97 bytes | 3,390 M | 1.10 | 16.2 M |
+| C, both | 3,731 M | 1.27 | 20.7 M |
+| deox, C backend | 3,399 M | 1.83 | 42.8 M |
+| deox, C backend, leaving through `os.exit(0)` | 3,007 M | 1.49 | 27.0 M |
+| deox, the same, a string's first block 23 bytes and not 64 | 3,004 M | 1.32 | 24.5 M |
+| deox, LLVM backend | 3,584 M | 1.75 | 44.6 M |
+
+deox runs C's number of instructions and takes 1.8 times its cycles:
+the time is in memory, three times C's cache misses. The call graph of
+the misses says where:
+
+- **36% are in `free`, called from the map's drop at the end of
+  `main`.** deox frees what it owns when `main` returns: two million
+  keys, one `free` each, in the table's order, which is not the order
+  they were allocated in. The C program returns without freeing
+  anything. Leaving through `os.exit(0)` takes 19% of the cycles away.
+- **20% are in `malloc`, called from the f-string's buffer.** A string
+  built by an f-string keeps the first block its buffer took: room for
+  64 bytes behind a 32-byte header, a 112-byte piece of the heap for a
+  key of ten bytes, where `strdup` takes 32. More memory is touched for
+  the first time and the keys lie further apart for every later
+  comparison. With a first block of 23 bytes (a 64-byte piece), tried
+  in a scratch build, between 2 and 20% of the cycles go, over three
+  pairs of runs: the spread is the machine's load.
+- **What is left**, about 1.3 times C: `dx_hash_str` is 22% of the
+  cycles (SipHash-1-3 under a key drawn per process, where the C
+  program's FNV-1a is a multiplication a byte and no key), and the
+  integer's digits 12% (`dx_sb_push_int`; C's `snprintf` is in its
+  profile too).
+
+Each of the three buys something. The drop at the end of `main` is the
+same drop as anywhere else: a program's last frees are useless to it,
+but they are what makes a leak checker's report empty, and a value with
+a `drop` of its own runs it. The keyed hash is what keeps a table whose
+keys a stranger chooses (a JSON object's names, a request's headers)
+from being driven to n squared; the C program's FNV-1a can be. The
+64-byte first block is what lets a string built a few bytes at a time
+grow without a `realloc` per append, and `into_string` keeps it because
+a shrinking `realloc` was measured at a fifth of the time of hashing
+64 bytes into a digest's string (the comment above
+`dx_sb_into_string`).
+
+Two changes are possible and are not made here, because their gain
+has to be measured on a quiet machine before it is claimed:
+
+- an f-string whose parts bound its length (literal bytes, 20 for an
+  integer) could reserve that much and not 64;
+- at the end of `main`, a drop that only returns memory could be
+  skipped, as `os.exit` skips it, in builds that are not checked for
+  leaks. That changes what a program does at its end and is a decision
+  about the language's guarantees, not a tuning.
+
+How these were measured: `perf stat -r 5 -e cycles:u,instructions:u,cache-misses:u`
+on the benchmark's own sources and on variants of them (the C program
+with `-D` switches for the hash and the layout, each half alone, the
+deox program with `List.filled` or `os.exit`), `perf annotate` for the
+loops and `perf record -e cache-misses:u --call-graph dwarf` for the
+misses.
+
+## 2026-12-07, the whole suite again, on a quiet machine
+
+All thirteen programs of `bench/`, built ten ways: C, Rust, Go, Zig, V,
+deox under each backend, and deox's versions over arenas and over
+`Simd` where a program has one. Every other job on the machine was
+stopped for the fourteen minutes the two passes took.
+
+Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
+Linux (kernel 7.2.8). Toolchains: gcc 16.2.1 as `cc -O2`, rustc 1.100.1
+`-O`, go 1.27.1, Zig 0.17.1 `-O ReleaseFast`
+(https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz,
+its minisign signature checked), V 0.5.3 `-prod`, its C at `-O3` with
+its default garbage collector
+(https://github.com/vlang/v/releases/download/0.5.3/v_linux.zip, the
+release's SHA-256 checked), clang 23.1.5 for deox's LLVM backend, deox
+at 19461626, release builds for baseline x86-64.
+
+Method. Two passes, both inside the quiet window, 01:05 to 01:13 local
+time:
+
+- `python3 bench/suite.py --reuse --runs 5` over binaries a pass under
+  load had built and whose outputs it had checked: the run times, each
+  the best of 5 wall-clock runs of the whole process, and the peak
+  RSS, the worst of 5, read from `wait4`. A run over 120 s would be
+  stopped; none was.
+- `python3 bench/suite.py --runs 1`, which builds everything again:
+  the compile times, one cold build each (an empty cache for Go and
+  for Zig, whose standard library is compiled each time, most of its
+  11 s), and the stripped sizes. Its run times are not used.
+
+The load average was 2.45 over a minute when the first pass began,
+falling from the jobs just stopped. It read 404 at the end of that
+pass and 20 at the end of the second, and both are the suite's own:
+V's `tasks` starts 100,000 OS threads, and the kernel counts them.
+`wordcount` is the first program timed, a minute after the machine
+went quiet: deox's 20.0 ms there read 18.3 in the second pass and Rust's
+61.4 read 53.7, so those two are within a fifth of what they would
+read later.
+
+`bench/dot/zig/dot.zig` no longer built: Zig 0.17 has no `**` on
+arrays, and its three accumulators are now `@splat(0)`. No other
+source changed.
+
+### Summary (run time, ms)
+
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | deox arenas | deox Simd, C backend | deox Simd, LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| wordcount | 60.5 | 61.4 | 99.2 | 47.9 | 2526.3 | 20.0 | 18.4 | — | — | — | 0.33× | 0.30× | 0.92× |
+| binarytrees | 699.7 | 1109.2 | 602.9 | 909.4 | 784.0 | 388.0 | 456.6 | 160.2 | — | — | 0.55× | 0.65× | 1.18× |
+| nbody | 197.6 | 140.4 | 272.7 | 126.5 | 1106.3 | 197.6 | 153.7 | — | 236.5 | 195.5 | 1.00× | 0.78× | 0.78× |
+| mandelbrot | 163.5 | 159.4 | 159.8 | 159.0 | 163.1 | 163.5 | 172.5 | — | 320.4 | 101.4 | 1.00× | 1.05× | 1.06× |
+| sieve | 114.0 | 125.2 | 137.6 | 121.4 | 238.4 | 130.2 | 134.8 | — | — | — | 1.14× | 1.18× | 1.04× |
+| hashmap | 174.8 | 316.5 | 343.5 | 162.6 | 288.5 | 220.6 | 271.3 | — | — | — | 1.26× | 1.55× | 1.23× |
+| strings | 237.2 | 83.9 | 224.7 | 524.4 | 1119.9 | 235.8 | 246.2 | — | — | — | 0.99× | 1.04× | 1.04× |
+| dispatch | 145.0 | 68.2 | 156.9 | 83.2 | 169.6 | 141.2 | 134.2 | — | — | — | 0.97× | 0.93× | 0.95× |
+| tasks | 1722.5 | 1367.6 | 136.8 | 552.6 | 17164.3 | 417 | 464 | — | — | — | 0.24× | 0.27× | 1.11× |
+| matmul | 12.2 | — | — | — | — | 62.6 | 79.2 | — | — | — | 5.11× | 6.47× | 1.27× |
+| lisp | — | — | — | — | — | 169.8 | 169.4 | 54.4 | — | — | — | — | 1.00× |
+| dot | 3084.4 | 481.6 | — | 65.9 | — | 1038.8 | 964.5 | — | 1251.3 | 710.8 | 0.34× | 0.31× | 0.93× |
+| lists | — | — | — | — | — | 299.7 | 241.7 | — | — | — | — | — | 0.81× |
+
+deox's two `tasks` figures are not the window's: they were taken two
+hours later, with the runtime of #1049, and the window's were 2299.3
+and 702.8 ms. See `tasks` below.
+
+`strings` and `dispatch` were measured again later that night, after
+#1066 and #1067: 123.4 and 133.9 ms, and 116.3 and 125.1 ms. This
+table keeps the window's; "strings and dispatch measured again",
+above, has the others.
+
+### Reading it
+
+Where deox wins:
+
+- **wordcount**: 20.0 ms (C backend) and 18.4 ms (LLVM), the fastest
+  of the ten; Zig takes 47.9 and C 60.5.
+- **binarytrees**: 388.0 ms on counted boxes, the fastest without an
+  arena (Go 602.9, C 699.7), and 160.2 ms over arenas in 20 MiB. On
+  boxes it peaks at 66 MiB, twice C's 34.
+- **mandelbrot over `Simd`, LLVM backend**: 101.4 ms, against 159 to
+  164 for every scalar program.
+- **dot**, against C and only C: 1038.8 ms against 3084.4.
+
+Where it is level: **nbody** on the C backend (197.6 ms, C's time to
+the tenth), **mandelbrot** (163.5 against C's 163.5; 172.5 under
+LLVM), **strings** against C and Go (235.8 against 237.2 and 224.7),
+**dispatch** against C and Go (141.2 against 145.0 and 156.9).
+
+Where deox loses:
+
+- **tasks**: this run found a fault, since fixed. In the window deox
+  took 2299.3 ms on the C backend and 702.8 ms under LLVM, where the
+  run of 2026-11-28 read 310 and 281, though the program printed the
+  same timings as then. The time went after `main`'s last line: five
+  runs by hand took 0.7 to 4.7 s and 0.7 to 5.5 s. Two things had
+  changed. The program: since 2026-12-02 its tasks are a
+  `task.group()`'s, not detached ones, and a group waits for every
+  task to end before the process does; the detached ones were left
+  behind by the exit, so the earlier figure measured less. And that
+  wait met a quadratic step in the runtime: a parked task of a group
+  is also a waiter on the group's stop channel, and left that queue
+  by walking it (#1040). With that fixed (#1049) the same program
+  takes 417 ms (C backend) and 464 ms (LLVM), the best of 5 at a load
+  average of 4.9, 03:24 the same night: 30 ms for 200,000 round
+  trips, the fastest ping-pong of the six (Go's is 52), 206 to 528 ms
+  for the storm of 100,000, and the rest waiting for the tasks to
+  end. Go is the fastest here, 136.8 ms, and deox second.
+  The six programs do not end alike: C joins its 100,000 threads, and
+  Zig and V wait for their tasks, inside the time they print; Rust and
+  Go do not wait for the storm's threads or goroutines, and their
+  process ends when the main one has its values; deox's group waits
+  after the time it prints. So deox has two figures, the 236 ms it
+  prints in its best run and the 417 ms of the whole process.
+- **dot**: Zig takes 65.9 ms and Rust 481.6; deox takes 1038.8 (C
+  backend), 964.5 (LLVM), and over `Simd` 1251.3 and 710.8. Sixteen
+  times Zig's time, and twice Rust's.
+- **strings**: Rust takes 83.9 ms, a third of deox's 235.8.
+- **dispatch**: Rust takes 68.2 ms and Zig 83.2, about half of deox's
+  141.2 and 134.2.
+- **hashmap**: Zig 162.6 ms and C 174.8; deox 220.6 (1.26 times C) and
+  271.3 under LLVM (1.55 times). It read 196.5 and 238.3 on
+  2026-11-28; the compiler of 2026-11-29 builds a program that runs
+  level with today's, so the difference is between the runs.
+- **sieve**: C 114.0 ms, Zig 121.4, Rust 125.2; deox 130.2 and 134.8,
+  14 and 18% behind C.
+- **nbody**: Zig 126.5 ms and Rust 140.4; deox's LLVM backend 153.7
+  and its C backend 197.6. The version over `Simd` is slower than the
+  scalar one under both backends (236.5 and 195.5).
+- **mandelbrot over `Simd`, C backend**: 320.4 ms, twice the scalar
+  program's 163.5. A release build is for baseline x86-64, where four
+  `f64` lanes are two SSE2 registers, and gcc lowers the masks poorly
+  there. Built with `-cpu=x86-64-v3` the same source runs faster than
+  the LLVM backend's (about 100 ms against 155, side by side under
+  load after the window). The compiler of 2026-11-29 gives today's
+  time: the figure is new because the program had only been timed on
+  an Apple M5.
+- **matmul**: 62.6 ms (C backend) and 79.2 ms (LLVM) against C's
+  12.2. The programs do not do the same work: deox's makes the
+  product twice, through std/tensor's vector kernel (16 ms; 17 under
+  LLVM) and through the plain loop a tensor of a named `f32` takes (41
+  ms; 59), where C's makes it once, in 11 ms, with an i-k-j loop that
+  `-O2` vectorizes. Kernel against loop, deox takes 1.5 times C's time
+  at 512 by 512.
+- **Size**: a stripped deox binary is 102 to 156 KiB where C's is 14
+  to 18. Rust's are 332 to 406 KiB, Zig's 560 to 617, V's 939 to 1253
+  and Go's 1.5 MiB.
+- **The LLVM backend against the C one**: slower in `binarytrees`
+  (1.18 times), `hashmap` (1.23) and `matmul` (1.27), faster in
+  `nbody` (0.78), `lists` (0.81), `wordcount` (0.92) and `dot` (0.93),
+  within 6% elsewhere but for `tasks` (1.11).
+
+Against the last full run (2026-11-28), by more than 15%: `tasks`, as
+said. `strings` and `dispatch` under LLVM went from 326.6 to 246.2 ms
+and from 195.1 (noise then; 123 in a later run) to 134.2. `lisp` went
+from 218.4 to 169.8 ms and over arenas from 90.4 to 54.4. Go's `tasks`
+read 96.3 then and 136.8 now, as it had read 134.1 the run before.
+
+V 0.5.3 is not V 0.5.2: `strings`, which ran past 120 s, takes 1.1 s;
+`nbody` went from 205.6 to 1106.3 ms, `hashmap` from 227.3 to 288.5,
+`binarytrees` from 1093.1 to 784.0; `tasks` took 17.2 s, where it took
+8.8 to 10.0; and its binaries are 939 KiB and more where they were 139
+to 168. The V sources are the same.
+
+`tasks` compares different models and `matmul` different work, as
+said; neither has an output for the suite to compare, and both print
+their own timings, shown below. `lisp` and `lists` have deox versions
+only.
+
+### Details
+
+#### wordcount
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 60.5 | 257 |
+| Rust (rustc -O) | 0.14 | 370 | 61.4 | 257 |
+| Go (go build) | 1.54 | 1577 | 99.2 | 1001 |
+| Zig (ReleaseFast) | 11.58 | 576 | 47.9 | 269 |
+| V (-prod) | 0.18 | 1253 | 2526.3 | 2838 |
+| deox (C backend) | 0.11 | 130 | 20.0 | 257 |
+| deox (LLVM backend) | 0.36 | 122 | 18.4 | 258 |
+
+outputs agree: `total: 35799047`
+
+#### binarytrees
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.10 | 18 | 699.7 | 34 |
+| Rust (rustc -O) | 0.08 | 333 | 1109.2 | 33 |
+| Go (go build) | 0.09 | 1496 | 602.9 | 44 |
+| Zig (ReleaseFast) | 11.59 | 563 | 909.4 | 17 |
+| V (-prod) | 0.20 | 943 | 784.0 | 102 |
+| deox (C backend) | 0.09 | 102 | 388.0 | 66 |
+| deox (LLVM backend) | 0.10 | 102 | 456.6 | 66 |
+| deox, arenas (C backend) | 0.08 | 106 | 160.2 | 20 |
+
+outputs agree: `long lived tree of depth 18	 check: 524287`
+
+#### nbody
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 197.6 | 17 |
+| Rust (rustc -O) | 0.10 | 360 | 140.4 | 17 |
+| Go (go build) | 0.08 | 1496 | 272.7 | 17 |
+| Zig (ReleaseFast) | 11.50 | 580 | 126.5 | 17 |
+| V (-prod) | 0.18 | 993 | 1106.3 | 17 |
+| deox (C backend) | 0.10 | 110 | 197.6 | 17 |
+| deox (LLVM backend) | 0.13 | 106 | 153.7 | 17 |
+| deox, Simd (C backend) | 0.10 | 110 | 236.5 | 17 |
+| deox, Simd (LLVM backend) | 0.11 | 110 | 195.5 | 17 |
+
+outputs agree: `-0.169083134`
+
+#### mandelbrot
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.03 | 14 | 163.5 | 17 |
+| Rust (rustc -O) | 0.07 | 332 | 159.4 | 17 |
+| Go (go build) | 0.09 | 1492 | 159.8 | 17 |
+| Zig (ReleaseFast) | 11.47 | 560 | 159.0 | 17 |
+| V (-prod) | 0.13 | 939 | 163.1 | 17 |
+| deox (C backend) | 0.09 | 102 | 163.5 | 17 |
+| deox (LLVM backend) | 0.08 | 102 | 172.5 | 17 |
+| deox, Simd (C backend) | 0.08 | 102 | 320.4 | 17 |
+| deox, Simd (LLVM backend) | 0.09 | 102 | 101.4 | 17 |
+
+outputs agree: `2000x2000 iterations: 97631088`
+
+#### sieve
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.03 | 14 | 114.0 | 49 |
+| Rust (rustc -O) | 0.08 | 332 | 125.2 | 49 |
+| Go (go build) | 0.08 | 1492 | 137.6 | 149 |
+| Zig (ReleaseFast) | 11.80 | 573 | 121.4 | 48 |
+| V (-prod) | 0.14 | 939 | 238.4 | 51 |
+| deox (C backend) | 0.09 | 102 | 130.2 | 50 |
+| deox (LLVM backend) | 0.10 | 102 | 134.8 | 50 |
+
+outputs agree: `primes up to 50000000: 3001134`
+
+#### hashmap
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.08 | 14 | 174.8 | 145 |
+| Rust (rustc -O) | 0.13 | 351 | 316.5 | 104 |
+| Go (go build) | 0.08 | 1496 | 343.5 | 114 |
+| Zig (ReleaseFast) | 12.06 | 585 | 162.6 | 102 |
+| V (-prod) | 0.15 | 939 | 288.5 | 135 |
+| deox (C backend) | 0.09 | 106 | 220.6 | 116 |
+| deox (LLVM backend) | 0.10 | 106 | 271.3 | 116 |
+
+outputs agree: `strings: 250000 hits 31249875000`
+
+#### strings
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 237.2 | 139 |
+| Rust (rustc -O) | 0.17 | 348 | 83.9 | 77 |
+| Go (go build) | 0.08 | 1514 | 224.7 | 94 |
+| Zig (ReleaseFast) | 11.73 | 583 | 524.4 | 75 |
+| V (-prod) | 0.16 | 939 | 1119.9 | 153 |
+| deox (C backend) | 0.09 | 119 | 235.8 | 92 |
+| deox (LLVM backend) | 0.10 | 115 | 246.2 | 92 |
+
+outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
+
+#### dispatch
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.04 | 14 | 145.0 | 55 |
+| Rust (rustc -O) | 0.16 | 364 | 68.2 | 64 |
+| Go (go build) | 0.10 | 1512 | 156.9 | 76 |
+| Zig (ReleaseFast) | 12.56 | 617 | 83.2 | 33 |
+| V (-prod) | 0.16 | 939 | 169.6 | 59 |
+| deox (C backend) | 0.10 | 106 | 141.2 | 73 |
+| deox (LLVM backend) | 0.10 | 106 | 134.2 | 74 |
+
+outputs agree: `34962334951.7 181 2147482401 431054001`
+
+#### tasks
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.04 | 14 | 1722.5 | 808 |
+| Rust (rustc -O) | 0.20 | 406 | 1367.6 | 17 |
+| Go (go build) | 0.10 | 1496 | 136.8 | 276 |
+| Zig (ReleaseFast) | 11.86 | 576 | 552.6 | 19 |
+| V (-prod) | 0.15 | 1055 | 17164.3 | 2030 |
+| deox (C backend), after #1049 | 0.13 | 110 | 417 | 418 |
+| deox (LLVM backend), after #1049 | 0.13 | 110 | 464 | 418 |
+| deox (C backend), in the window | 0.13 | 110 | 2299.3 | 418 |
+| deox (LLVM backend), in the window | 0.13 | 110 | 702.8 | 418 |
+
+C (cc -O2):
+
+```
+pingpong 200000 round trips: 700 ms
+spawn storm 100000 tasks: 1480 ms (sum 100000)
+```
+
+Rust (rustc -O):
+
+```
+pingpong 200000 round trips: 760 ms
+spawn storm 100000 tasks: 997 ms (sum 100000)
+```
+
+Go (go build):
+
+```
+pingpong 200000 round trips: 52 ms
+spawn storm 100000 tasks: 88 ms (sum 100000)
+```
+
+Zig (ReleaseFast):
+
+```
+pingpong 200000 round trips: 535 ms
+spawn storm 100000 tasks: 71 ms (sum 100000)
+```
+
+V (-prod):
+
+```
+pingpong 200000 round trips: 167 ms
+spawn storm 100000 tasks: 17883 ms (sum 100000)
+```
+
+deox (C backend), after #1049, the run of 417 ms:
+
+```
+pingpong 200000 round trips: 30 ms
+spawn storm 100000 tasks: 206 ms (sum 100000)
+```
+
+deox (LLVM backend), after #1049, the run of 464 ms:
+
+```
+pingpong 200000 round trips: 35 ms
+spawn storm 100000 tasks: 218 ms (sum 100000)
+```
+
+deox in the window printed 42 and 285 ms (C backend) and 43 and 330 ms
+(LLVM), and then took seconds to end.
+
+#### matmul
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 12.2 | 17 |
+| deox (C backend) | 0.15 | 156 | 62.6 | 17 |
+| deox (LLVM backend) | 0.15 | 142 | 79.2 | 17 |
+
+C (cc -O2):
+
+```
+matmul 512x512 f32: 11 ms
+checksum 2266.95
+```
+
+deox (C backend):
+
+```
+matmul 512x512 f32: kernel 16 ms, step 2 loop 41 ms
+checksum 2266.93 2266.95
+```
+
+deox (LLVM backend):
+
+```
+matmul 512x512 f32: kernel 17 ms, step 2 loop 59 ms
+checksum 2266.93 2266.95
+```
+
+#### lisp
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| deox (C backend) | 0.09 | 145 | 169.8 | 78 |
+| deox (LLVM backend) | 0.46 | 132 | 169.4 | 78 |
+| deox, arenas (C backend) | 0.09 | 137 | 54.4 | 176 |
+
+outputs agree: `5205208750`
+
+#### dot
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 3084.4 | 17 |
+| Rust (rustc -O) | 0.15 | 335 | 481.6 | 17 |
+| Zig (ReleaseFast) | 11.26 | 564 | 65.9 | 17 |
+| deox (C backend) | 0.09 | 106 | 1038.8 | 17 |
+| deox (LLVM backend) | 0.11 | 106 | 964.5 | 17 |
+| deox, Simd (C backend) | 0.08 | 110 | 1251.3 | 17 |
+| deox, Simd (LLVM backend) | 0.10 | 110 | 710.8 | 17 |
+
+outputs agree: `dot 4096 x 100000: f16 -30646056 bf16 -30646056 f32 -30646056`
+
+#### lists
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| deox (C backend) | 0.08 | 111 | 299.7 | 268 |
+| deox (LLVM backend) | 0.10 | 106 | 241.7 | 268 |
+
+outputs agree: `grid: 49995000000`
+
+## 2026-12-06, the DCT and DST: std/fft against SciPy
+
+#741 step 5 (docs/fft.md, step 8). `bench/fft/run.py` gains the cosine
+and sine transforms of steps 5 to 7, beside the FFT's cases of
+2026-11-30, which it reran. NumPy has no DCT, so these cases are checked
+against SciPy's `scipy.fft` (pocketfft's C++, within 1e-9 of the
+largest output) and timed in a table of their own, against SciPy on one
+worker and on all 32. A one-dimensional case uses a `DctPlan` or
+`DstPlan` made before the clock starts; `dct2n` is
+`fft.dct_axes(x, [0, 1], Kind.II)`, which makes its plans in the call
+and splits its lines across tasks. The inputs are those of the FFT's
+cases.
+
+`python3 bench/fft/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.8,
+gcc 16.2.1. NumPy 2.3.5 and SciPy 1.16.3 on Python 3.12.14. The load
+average was 26 to 36 (other sessions building and testing), so a time
+can be off by tens of percent; the FFT's rows are within that of
+2026-11-30's.
+
+| case | size | deox | deox, LLVM | SciPy | SciPy, all cores | deox / SciPy |
+|---|---:|---:|---:|---:|---:|---:|
+| dct2 | 4096 | 31.2 µs | 47.1 µs | 13.0 µs | 13.9 µs | 2.40× |
+| dct2 | 1048576 | 12.33 ms | 16.43 ms | 4.99 ms | 5.09 ms | 2.47× |
+| dct4 | 4096 | 16.5 µs | 15.6 µs | 14.5 µs | 14.9 µs | 1.14× |
+| dct4 | 4095 | 151.9 µs | 138.7 µs | 18.5 µs | 19.8 µs | 8.21× |
+| dst2 | 4096 | 31.1 µs | 48.1 µs | 14.3 µs | 15.0 µs | 2.18× |
+| dct2n | 512x512 | 2.95 ms | 2.89 ms | 2.13 ms | 262.7 µs | 1.39× |
+
+What the table shows:
+
+- **The DCT-IV of an even length is level with SciPy** (1.14×): a
+  complex transform of n/2 between two turns, with no separating pass.
+- **The DCT-II and DST-II take 2.2 to 2.5 times SciPy's time.** Each
+  is the real transform of #558, the slowest of the FFT's cases at 1.6
+  and 2.3 times NumPy, plus Makhoul's reordering and turn, in scalar
+  code. The DST adds two exact passes and costs the same. The FFT's open
+  question on dedicated real radices would speed these up too.
+- **The DCT-IV of an odd length is 8 times slower.** It transforms 2n
+  complex values, and 8190 is 2·3²·5·7·13, whose 7 and 13 go through
+  the generic butterfly. pocketfft's permuted real transform of n is
+  the open question docs/fft.md lists for it.
+- **Along the axes of a 512×512 tensor, the DCT-II takes 1.4 times
+  SciPy's single worker**, its lines one at a time across tasks; SciPy
+  on all 32 workers is 11 times faster.
+- **The LLVM backend is a third slower on the DCT-II and DST-II** in
+  one dimension, and level elsewhere.
+
+## 2026-12-05, values copied implicitly
+
+#608 step 9c, on top of 9b. A value taken where ownership is
+taken is copied there, unless that is its variable's last use. The
+suite's programs were written for moves, so copies appear only where
+errors stood before: within 0.1% of 9b everywhere, and the 5% gate
+against main before 9a holds.
+
+| program | C | LLVM |
+|---|---:|---:|
+| sieve | +0.0% | +0.0% |
+| hashmap | +0.6% | +2.6% |
+| dispatch | +0.0% | +0.3% |
+| lists | -64.5% | -65.0% |
+| the others | within ±0.4% | within ±0.1% |
+
+## 2026-12-05, recursive values: binarytrees as a value
+
+#608 step 9f. A value type may hold itself (SPEC §11.7): each recursive
+field is a pointer to a counted cell, allocated from the box cache,
+copied on write and released from a list rather than by recursion.
+bench/binarytrees/value is binarytrees written so, `struct Node { l:
+Node?, r: Node? }`, beside bench/binarytrees/deox, the same tree out of
+`ref Node` handles. Same output; millions of user-mode instructions at
+depth 18:
+
+| program | C | LLVM |
+|---|---:|---:|
+| binarytrees, `ref Node` | 8,563M | 10,067M |
+| binarytrees, recursive value | 13,238M | 15,596M |
+
+About 1.55x under both backends. A value pays for an `Option` built and
+then put in its cell at each node, a function pointer through which a
+cell is freed, and a copy of each `Node` read out of a cell, where a
+`ref` hands out its pointer. The suite's programs hold no recursive
+value, and the C each emits is the same byte for byte before and after.
+
+## 2026-12-05, lists and maps: the count tested once before a loop
+
+#608 step 9b, on top of 9a below.
+- A loop that changes a list or a map, and does nothing else in it that
+  could share the buffer, tests the count once, before the loop.
+  "Nothing else" means: every use of the list's variable in the loop is
+  an element access or a builtin method of List or Map.
+- In the loop, element stores skip the test, and builtin methods call
+  their twins that leave it out.
+
+The same programs and the same measure as 9a: millions of user-mode
+instructions, against main before 9a.
+
+| program | C before | C after | | LLVM before | LLVM after | |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees | 1,880M | 1,880M | +0.0% | 2,210M | 2,210M | +0.0% |
+| nbody | 556M | 554M | -0.4% | 519M | 519M | +0.0% |
+| mandelbrot | 453M | 452M | -0.3% | 399M | 399M | +0.1% |
+| sieve | 650M | 650M | +0.0% | 658M | 658M | -0.0% |
+| hashmap | 377M | 380M | +0.6% | 418M | 429M | +2.7% |
+| strings | 4,993M | 4,996M | +0.1% | 5,026M | 5,026M | +0.0% |
+| dispatch | 960M | 961M | +0.0% | 1,103M | 1,107M | +0.3% |
+| lisp | 606M | 606M | +0.0% | 623M | 623M | -0.0% |
+| dot | 28,661M | 27,849M | -2.8% | 22,816M | 22,818M | +0.0% |
+| lists | 8,524M | 3,025M | -64.5% | 8,519M | 2,978M | -65.0% |
+
+sieve is back where it was. hashmap's LLVM build still pays the test
+on each insert: the LLVM backend calls the builtin through its
+bridge, which keeps the test.
+
+## 2026-12-05, lists and maps: counted buffers, copied on the first change
+
+#608 step 9a. A List's buffer and a Map's table are counted, so a
+`.copy()` raises a count where it used to copy every element. A
+change through a list or map whose buffer is shared copies it first,
+so every change now tests the count. The suite's deox programs,
+under both backends, in millions of user-mode instructions (`perf
+stat -e instructions:u`). The machine's load average was 60 to 90
+from other work, which made wall times vary by 2x, so instruction
+counts are what was compared. Every output is the same.
+
+| program | C before | C after | | LLVM before | LLVM after | |
+|---|---:|---:|---:|---:|---:|---:|
+| binarytrees | 1,880M | 1,880M | -0.0% | 2,210M | 2,210M | -0.0% |
+| nbody | 556M | 553M | -0.5% | 519M | 518M | -0.2% |
+| mandelbrot | 453M | 451M | -0.5% | 399M | 399M | -0.1% |
+| sieve | 650M | 1,226M | +88.4% | 658M | 1,204M | +83.0% |
+| hashmap | 377M | 390M | +3.5% | 418M | 429M | +2.5% |
+| strings | 4,993M | 4,996M | +0.1% | 5,026M | 5,026M | +0.0% |
+| dispatch | 960M | 979M | +1.9% | 1,103M | 1,125M | +2.0% |
+| lisp | 606M | 606M | +0.0% | 623M | 623M | -0.0% |
+| dot | 28,661M | 27,850M | -2.8% | 22,816M | 22,819M | +0.0% |
+| lists | 8,524M | 4,510M | -47.1% | 8,519M | 3,884M | -54.4% |
+
+- `lists` (new, bench/lists) gains from copies that no longer copy
+  their elements.
+- `sieve` loses the most: its inner loop is one store into a list of
+  bools, and each store now loads and tests the count. Neither
+  compiler can lift that test out of the loop, because a store of a
+  byte may alias the header. Step 9b tests once, before such a loop,
+  for a list that takes no copy in it.
+- `hashmap` and `dispatch` pay the test on each insert and on each
+  store.
+
+## 2026-12-05, crypto: ChaCha20-Poly1305's MAC in 64 KiB pieces, Poly1305 on sixteen lanes
+
+#535, ChaCha20-Poly1305, on top of the shuffle change below. Sealing fed
+Poly1305 a group of sixteen blocks at a time, 1 KiB, and each call of
+its vector kernel takes the powers of r into lanes and sums the lanes at
+the end, a fifth of sealing's time: it now feeds the MAC from what it
+appended to its output, every 64 KiB, while that is in the cache.
+Poly1305's AVX-512 kernel has a second form from 128 blocks on, poly16:
+two sets of eight lanes, whose chains of products and carries hide each
+other's latency, each multiplied by r^16; r^9 to r^16 are made in each
+call from r^8, rather than kept in the Mac every message makes and
+wipes, which cost a tenth at 1 KiB under the LLVM backend. A real stitch,
+ChaCha20's rounds and Poly1305's products in one loop, does not fit the
+registers on AVX-512, where ChaCha20 on sixteen blocks holds sixteen of
+them and Poly1305 on two sets of lanes twenty more.
+
+`bench/crypto/run.py --runs 5 --ms 300`, main (468b0326) and this, one
+run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average below 4; both
+agreed on all 45 outputs. ChaCha20-Poly1305's rows, MB/s:
+
+| size | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| 64 B | 211 | 171 | 171 | 186 | 184 |
+| 1 KiB | 2,687 | 1,744 | 1,881 | 1,916 | 1,914 |
+| 16 KiB | 5,749 | 3,831 | 5,179 | 4,056 | 4,626 |
+| 1 MiB | 6,178 | 4,126 | 5,800 | 4,337 | 5,100 |
+
+OpenSSL is 1.06 times ahead at 1 MiB under gcc, where it was 1.5. The
+other rows of the two runs are within 3%, but for two of main's that
+were high against every other run (BLAKE2s at 64 bytes, Ed25519's
+verification). On 1 MiB alone, ChaCha20 takes 127 µs and Poly1305 in
+the cache about 53 of sealing's 180.
+
+## 2026-12-05, cgen: a Simd's shuffle through __builtin_shufflevector
+
+The C backend wrote a shuffle as a vector built lane by lane, and left
+the C compiler to see the permute in it; gcc did not, for some of the
+patterns of ChaCha20's 16x16 transpose on AVX-512, which it built
+through general registers and the stack (`vpinsrd`, `vpextrd`), a fifth
+of the kernel's time. A shuffle to as many lanes as its operands is now
+`__builtin_shufflevector` where the compiler has it, gcc 12's and every
+clang's (`DX_SHUF` in deox_core.h): the transpose is 42 `vpermt2d`. A
+shuffle to another number of lanes stays lane by lane, as do half-float
+lanes and masks: gcc built a 512-bit vector from a 128-bit one through
+the stack under the builtin, a 16-byte store into a 64-byte one that the
+load after waited on, and AES-GCM's 512-bit seal, which widens its state
+that way once a group, went from 18.2 to 12.3 GB/s until it was left out.
+
+`bench/crypto/run.py --runs 5 --ms 300`, main (468b0326) and this,
+AMD Ryzen AI Max+ 395, Linux 7.2, load average 3.8 to 1.2; both agreed on
+all 45 outputs. ChaCha20-Poly1305's rows, MB/s:
+
+| size | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| 1 KiB | 2,687 | 1,744 | 1,818 | 1,916 | 1,919 |
+| 16 KiB | 5,749 | 3,831 | 4,115 | 4,056 | 4,041 |
+| 1 MiB | 6,178 | 4,126 | 4,567 | 4,337 | 4,331 |
+
+The LLVM backend writes shufflevector already. Every other row of the
+two runs is within 4%; on 1 MiB alone, ChaCha20 went from 153 to 128
+µs and Poly1305's vector kernel 147 to 137. With #663's AES-GCM kernels,
+whose state stays in a 512-bit register, the change costs their seal
+2.5% under gcc on 1 MiB (52.2 to 53.7 µs) and nothing under LLVM.
+
+## 2026-12-05, crypto: AES-GCM's 512-bit kernels on 32 blocks a turn
+
+#535, AES-GCM's schedule. The stitched kernels on 512-bit registers,
+`seal512` and `open512`, now run eight vectors of four blocks a turn
+where they ran four, with Karatsuba's three carry-less products a block
+where the schoolbook takes four, and the GHASH state in a 512-bit
+register; std/crypto/internal/aesgcm_hw's comment says why each. On the
+kernels alone (hw_amd64_test.dx's benchmarks, best of five, one core,
+1 MiB, the output buffer reused), sealing went from 61.7 to 50.8 µs and
+opening from 61.8 to 52.9, CTR alone being 41 and GHASH alone 51.
+
+Through `aesgcm.Cipher.seal` on 1 MiB, best of three runs of 3,000 seals
+on one core, each seal allocating its output as the API does:
+
+| build | main (µs) | this (µs) |
+|---|---:|---:|
+| C backend | 56.2 | 52.2 |
+| LLVM backend | 64.5 | 48.0 |
+
+`bench/crypto/run.py --runs 5 --ms 300`, before (main at a8cb81d6) and
+after, one run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average 2.7
+to 1.2; both agreed on all 45 outputs. Its AES-GCM rows, GB/s:
+
+| operation | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM seal 16 KiB | 26.9 | 16.8 | 17.4 | 15.7 | 17.5 |
+| AES-128-GCM seal 1 MiB | 30.2 | 18.1 | 18.5 | 17.4 | 20.1 |
+| AES-256-GCM seal 16 KiB | 23.6 | 14.6 | 15.9 | 14.3 | 16.0 |
+| AES-256-GCM seal 1 MiB | 26.7 | 16.0 | 16.7 | 15.6 | 18.2 |
+
+The C backend's gain is smaller in run.py's rows than through the API
+alone, 2 to 9% against 7%, within what one run of each varies by; the
+LLVM backend's is 13 to 16%. The other rows of the two runs are within
+3% of each other.
+
+What was measured on the way, for the next step. On this core VAESENC on
+zmm issues two a cycle with a latency of five, and VPCLMULQDQ on zmm one
+every two cycles with a latency of six; the two overlap. CTR alone on
+eight vectors a turn runs at 28.7 GB/s, a little under OpenSSL's whole
+GCM, and the stitched kernel takes about 125 cycles a turn of 32 blocks
+where the instructions it issues need about 50: neither the products'
+count (Karatsuba alone gained 8%), nor the chain from one turn's state to
+the next (cut, the time did not move), nor memory (64 KiB runs at the
+same rate) is what is left. Sixteen vectors a turn made the AES part 13%
+faster and the whole slower, the ciphertext going through the stack.
+What is left looks like the overlap of one turn's last rounds and
+stores with the next one's first rounds, which OpenSSL's code arranges
+by hand: a schedule to write, not a count to cut.
+
+## 2026-12-04, crypto: X25519 in radix 2^64 on MULX and ADX
+
+#584 step 2: X25519's ladder in radix 2^64 where the CPU has ADX and
+BMI2, its field operations in inline assembly with ADX's two carry
+chains, against the ladder in radix 2^51 of the section below, which
+runs under `DEOX_CPU=-adx`. Both were timed on the same build,
+`bench/crypto/run.py --runs 5 --ms 300`, AMD Ryzen AI Max+ 395, Linux
+7.2, gcc 16.2, OpenSSL 3.6.5; the load average was 13.4 at the start,
+6.4 between the runs and 3.6 at the end, from other work on the
+machine. Every run agreed on all 45 outputs.
+
+| operation | OpenSSL (µs) | C, radix 2^51 | C, radix 2^64 | LLVM, radix 2^51 | LLVM, radix 2^64 | C / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| X25519 shared secret | 19.8 | 22.8 | 19.3 | 25.7 | 19.8 | 1.0× |
+
+Ed25519 is unchanged (its points use the radix 2^51 field): signing at
+17.8, 14.5 and 13.8 µs and verification at 50.2, 48.5 and 47.3
+(OpenSSL, C, LLVM).
+
+What it took, in the order it was measured:
+
+- **The product alone in assembly** (MULX with ADCX and ADOX), the
+  operands copied into locals for the block to take their addresses,
+  and the sums in `u64.add_carry` chains: 28.6 µs under gcc, slower
+  than radix 2^51. The copies were secret locals, wiped at the end of
+  each call, and the inversion squared through them.
+- **The operands where the ladder keeps them**, through raw pointers,
+  the ladder's intermediates declared once outside its loop, the
+  inversion in place, and a squaring of its own, ten MULX where a
+  product has sixteen: LLVM 20.3 µs, gcc still 24.
+- **The sum, the difference, the product by 121665 and the swap in
+  assembly too.** gcc made the limbs' copies sixteen-byte vector loads
+  from the blocks' eight-byte stores, which do not forward, and broke
+  some carry chains into SETB and a subtraction: perf gave 2.65
+  instructions a cycle against OpenSSL's 3.4, on fewer instructions.
+  The reduction folded on the two chains, as OpenSSL's does, changed
+  nothing measurable.
+- **The step's products interleaved**, each square beside a product it
+  does not wait for and the two late squarings together, as OpenSSL
+  orders them: 96,800 cycles an operation against OpenSSL's 99,200,
+  and the table above.
+
+## 2026-12-04, crypto: ML-KEM's NTT on AVX2 under the LLVM backend
+
+A follow-up to #535 step 6. Under the LLVM backend a `@cpu` function
+is compiled by the C compiler, for its features, and the `@inline`
+functions it called were compiled into the IR: ML-KEM's `ntt_avx2`
+called `ntt_groups`, `inverse_ntt_groups` and `mul_acc_groups` across
+the two units, compiled without AVX2, and decapsulation took 22.8 µs
+where gcc's took 17.0. What a `@cpu` function reaches through `@inline`
+calls now stays in the C unit (`inlinedByCpu`, internal/cgen/placement.go),
+where it inlines into the kernel as under the C backend; a caller in IR
+calls the C copy. Before (mldsa-ntt at e0284caa) and after were each a
+run of `bench/crypto/run.py --runs 5 --ms 300`, one after the other,
+AMD Ryzen AI Max+ 395, Linux 7.2; both agreed on all 45 outputs, and
+the load average went from 15.4 to 6.0 over the first and to 2.5 over
+the second:
+
+| operation | OpenSSL (µs) | LLVM before | LLVM after | C before | C after |
+|---|---:|---:|---:|---:|---:|
+| ML-KEM-768 key generation | 27.7 | 21.3 | 16.9 | 19.8 | 19.3 |
+| ML-KEM-768 encapsulation | 17.7 | 14.3 | 8.8 | 10.7 | 10.5 |
+| ML-KEM-768 decapsulation | 27.3 | 22.8 | 15.0 | 17.0 | 16.6 |
+
+The other rows of both runs are within 5% of each other, under both
+backends.
+
+## 2026-12-04, crypto: ML-DSA and ML-KEM: the NTTs on lanes
+
+#535 step 6, its second part (docs/hwcrypto.md, step 15). Before
+(mldsa-keccak4 at 687d2f10) and after were each a run of
+`bench/crypto/run.py --runs 5 --ms 300`, one after the other, AMD Ryzen
+AI Max+ 395, Linux 7.2; both agreed on all 45 outputs. The load average
+was 5.4 at the start, 7.0 between the runs and 29.9 at the end, from
+other work on the machine, so the second run's figures are if anything
+high:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| ML-DSA-65 key generation | 115.0 | 117.4 | 84.7 | 109.8 | 84.7 | 0.7× |
+| ML-DSA-65 sign | 565.9 | 660.9 | 450.7 | 663.1 | 452.9 | 0.8× |
+| ML-DSA-65 verify | 106.4 | 86.6 | 60.1 | 80.2 | 61.9 | 0.6× |
+| ML-KEM-768 key generation | 28.0 | 27.7 | 20.0 | 23.8 | 22.1 | 0.7× |
+| ML-KEM-768 encapsulation | 17.9 | 20.4 | 10.8 | 18.2 | 14.5 | 0.6× |
+| ML-KEM-768 decapsulation | 27.7 | 31.4 | 17.5 | 28.4 | 22.9 | 0.6× |
+
+OpenSSL's column is the second run's; the first's was within 4% of it.
+Every operation of both is now faster than OpenSSL's under gcc.
+
+What each change is, and why:
+
+- **The NTTs on lanes.** ML-KEM's NTT, inverse NTT and products on
+  eight lanes of 32 bits, with Montgomery's reduction on 16 bits;
+  ML-DSA's on four lanes of 64 bits, each product of two 32-bit halves
+  one VPMULUDQ on AVX2 (cpu.mul32_256, now `@ct`) and one UMULL on
+  arm64. Alone, on this core under gcc: ML-KEM's NTT 1,500 to 510 ns,
+  its inverse 1,290 to 400, a product 456 to 168; ML-DSA's NTT 1,880 to
+  560, its inverse 2,050 to 450.
+- **No mark in each inlined helper.** The first version took 1,050 ns
+  for ML-KEM's NTT, and the LLVM backend's was slower than the scalar
+  code: every inlined helper that held a secret lowered the stack
+  scrub's mark, a load and a store of one thread-local, a hundred times
+  an NTT in one chain through memory. The helpers are `@nopanic` now,
+  whose small stacks need no mark, which needed `Simd`'s wrapping,
+  bitwise and splat builtins declared `@nopanic` and a lane shift the
+  bounds pass proves counted as one that cannot trap. A tuple of
+  secrets is a local that is wiped, in memory: the butterflies return
+  no tuples.
+- **`@inline` on a `@cpu` function.** gcc does not inline a helper of
+  another target, and ML-DSA's AVX2 helpers, which must be `@cpu` for
+  VPMULUDQ, were calls: 1,230 ns for the NTT. A `@cpu` function may now
+  be `@inline`, called only from functions with its features; 560.
+- **The products with the inverse NTT.** ML-DSA's `product` multiplies
+  and runs the inverse NTT on the same vectors, and its
+  `mul_acc_public`, 9% of signing after the NTTs, is on lanes too.
+
+What is left: signing is SampleInBall (22%) and the four Keccaks (20%)
+now. ML-KEM under the LLVM backend gains less than under gcc (22.9
+against 17.5 µs to decapsulate), which a later look at its code for the
+shuffles may find.
+
+## 2026-11-30, crypto: ML-DSA and ML-KEM: four Keccaks and a cheaper SampleInBall
+
+#535 step 6 (docs/hwcrypto.md, step 14). Before (curve25519-inline at
+4a173c1b) and after were timed in the same run, best of 5 at 300 ms
+each, AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5; the
+load average was 11.9 at the start and 7.4 at the end, from other work
+on the machine:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| ML-DSA-65 key generation | 114.4 | 165.3 | 117.3 | 129.1 | 109.0 | 1.0× |
+| ML-DSA-65 sign | 556.5 | 1,488.1 | 654.0 | 1,140.3 | 673.4 | 1.2× |
+| ML-DSA-65 verify | 106.1 | 128.5 | 85.6 | 97.5 | 80.2 | 0.8× |
+| ML-KEM-768 key generation | 27.9 | 41.3 | 29.5 | 32.3 | 23.8 | 1.1× |
+| ML-KEM-768 encapsulation | 17.9 | 25.2 | 20.6 | 22.8 | 18.1 | 1.2× |
+| ML-KEM-768 decapsulation | 27.9 | 37.4 | 31.1 | 32.9 | 28.3 | 1.1× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on all 45 outputs
+and gave the same figures within the noise of that load (ML-DSA-65
+signing 554.6, 696.4 and 636.1 µs for OpenSSL, C and LLVM).
+
+What each change is, and why:
+
+- **SampleInBall by the places of the signs.** Signing's SampleInBall
+  is constant time in c̃, which is secret until the signature is kept:
+  for each of the 264 bytes of its two blocks it read c_j by masks over
+  the 256 coefficients and wrote all 256 under masks, half of signing's
+  time (27% in it and 22% in an uninlined `subtle.choose_secret` under
+  gcc). It now keeps where the t-th sign stands: a byte that is taken
+  moves the sign at j, if any, to i and puts the new one at j, 64 places
+  under masks, and c is written from the places once. It is 11% of
+  signing now. `challenges_agree` holds it to verification's
+  SampleInBall over 600 challenges.
+- **sha3's rounds a loop.** A loop of 24 literal turns is unrolled in
+  full (DX_UNROLL_FULL), and gcc made of `keccak_portable` 6,716
+  instructions with 1,939 stack accesses, where clang kept the loop in
+  373. With a bound that is not a literal it is a loop under gcc too, of
+  421: ML-DSA key generation 172 to 145 µs, signing 1,014 to 842.
+- **Four Keccaks at once.** ML-KEM's matrix and noise and ML-DSA's
+  matrix rows, bounded secrets and ExpandMask's vectors are SHAKE
+  streams of one seed and an index; crypto/internal/keccak4 runs four,
+  a lane each of `Simd[Secret[u64], 4]`, on AVX2. Four permutations
+  take 320 ns, where four one-block SHAKE calls take 1.4 µs; ML-DSA
+  signing remakes its rows of Â in each attempt, some 150 permutations,
+  and went 842 to 695 µs, key generation 145 to 119.
+- **CBD by words.** ML-KEM's centred binomial sampling summed its bits
+  one at a time, 15% of encapsulation; it sums a word's bits in pairs
+  or threes by masks, as the reference implementation does.
+
+What is left: ML-DSA signing's inverse NTT (27% of it) and ML-KEM's
+NTTs and products, on AVX2 and NEON, the rest of this step.
+
+## 2026-11-30, crypto: Curve25519's field operations inlined
+
+#535 step 5: X25519 and Ed25519 with curve25519's field operations
+inlined into the ladder and the point operations. Before (sha512-avx2
+at 8fd57bea) and after were timed in the same run, best of 5 at 300 ms
+each, AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5; the
+load average was 6.1 at the start and 5.7 at the end, from other work
+on the machine:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| X25519 shared secret | 19.9 | 50.7 | 23.1 | 35.4 | 26.2 | 1.2× |
+| Ed25519 sign | 17.9 | 20.1 | 14.5 | 14.6 | 13.8 | 0.8× |
+| Ed25519 verify | 50.6 | 62.9 | 46.7 | 53.4 | 48.0 | 0.9× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on all 45 outputs
+and gave X25519 at 19.8, 23.1 and 26.1 µs, Ed25519 signing at 17.8,
+14.3 and 13.8 and verification at 50.1, 46.6 and 47.7 (OpenSSL, C,
+LLVM), under a load average of 5.4 to 9.7; its other rows are within
+noise of the sections below.
+
+What each change is, and why:
+
+- **`@inline` on the field operations.** gcc kept `fe_mul`, `fe_sq` and
+  `fe_reduce` out of line, and each call checked the stack and gave its
+  five limbs back through memory, as two 8-byte stores that a 16-byte
+  load then read: a load that does not forward from them. `fe_reduce`
+  alone, a dozen instructions, was 18% of the profile. gcc 50 to 35 µs.
+- **The ladder's step without locals.** A local field element is wiped
+  where its scope ends (docs/secrets.md), so it lives in memory, and
+  the step's nine named intermediates were stored and reloaded through
+  the same non-forwarding copies. They are now the parameters of four
+  `@inline` functions, which are not wiped and stay in registers. gcc
+  35 to 26 µs.
+- **The loop `@nopanic`.** The point operations are `@realtime`, so the
+  field operations they reach are `@nopanic` bodies, and the LLVM
+  backend calls such a body out of line from a function that may panic,
+  behind a check of its stack. `montgomery_ladder` is `@nopanic` too,
+  with its index and shift masked and its subtraction wrapping, and
+  calls the bodies directly; `subtle.barrier` and `subtle.mask_of`,
+  empty assembly statements, are declared `@realtime` for it. LLVM 39
+  to 25 µs, gcc 26 to 22.
+- **`@inline` without optimisation.** The C backend wrote `@inline` as
+  `always_inline`, which gcc honours at -O0 too, and there each inlined
+  call's locals take their own slots: `fe_pow_250` took 64 KiB of
+  stack, the ladder 48 KiB and `add` 24 KiB, past its computed
+  `@nopanic` bound of 20 KiB, and the quic, http3 and https tests, built
+  -fast, overflowed their tasks' stacks. `@inline` is now
+  `always_inline` where the C compiler optimises and the hint alone at
+  -O0 (`DX_INLINE`, SYNTAX.md); those frames are 1.2 KiB, 0.7 and 0.9.
+
+Tried: an x86-64-v3 build, for `mulx`, changed nothing (22.2 and
+23.0 µs). What is left, 1.2× for X25519: OpenSSL's x25519-x86_64 works
+in radix 2^64 with MULX and ADX's two carry chains, which deox cannot
+write without add-with-carry builtins.
+
+## 2026-11-30, crypto: SHA-512 on AVX2 and BMI2
+
+#535 step 4 (docs/hwcrypto.md, step 13): SHA-512 on amd64 CPUs without
+SHA512 instructions, as OpenSSL's sha512-x86_64 does it, with a new
+feature, `bmi2`. Before (aesgcm-regs at 3f136c86) and after were timed
+in the same run, best of 5 at 300 ms each, AMD Ryzen AI Max+ 395, Linux
+7.2, gcc 16.2, OpenSSL 3.6.5; the load average was 2.0 at the start
+and 1.6 at the end:
+
+| size | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---:|---:|---:|---:|---:|---:|---:|
+| 64 B | 398.5 | 189.5 | 293.7 | 172.2 | 302.8 | 1.4× |
+| 1 KiB | 1,183.0 | 505.2 | 978.3 | 738.1 | 959.3 | 1.2× |
+| 16 KiB | 1,429.5 | 631.1 | 1,202.2 | 978.4 | 1,165.8 | 1.2× |
+| 1 MiB | 1,444.7 | 632.6 | 1,213.0 | 997.8 | 1,180.5 | 1.2× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on every output and
+gave the same figures within 2%; its other rows are within noise of the
+section below.
+
+What the kernel is, and why each part:
+
+- **The schedule in vectors, the rounds in general registers.**
+  `compress_avx2` computes the message schedule two words at a time in
+  `Simd[u64, 2]`, adds each pair's round constants and stores them to a
+  stack array, and the rounds read W + K from there. Only the eight
+  working variables and a few temporaries are live in the rounds, where
+  the portable `compress` also holds the sixteen words of the schedule
+  and gcc spills 355 times; the kernel's rounds have no spill. With
+  `@cpu("bmi2")` the C compilers rotate with `rorx`, which takes no
+  copy and leaves the flags alone.
+- **Interleaved.** A first version made the whole schedule and then ran
+  the rounds: it was slower than the portable code, 540 MB/s at 16 KiB,
+  since the schedule is one serial chain and nothing overlapped it. Each
+  turn of sixteen rounds now makes the next turn's sixteen words, a pair
+  between each two rounds, and with sixteen rounds written out the ring
+  of eight pairs is eight locals. A test for the last turn, which has no
+  next one, was answered by gcc moving the schedule out of the rounds
+  again; the last turn now makes eight pairs that no round reads, from
+  constants padded with zeros. 750 to 1,180 MB/s.
+- **The constants by reference.** Passed as an argument, the 768 bytes
+  of round constants were copied for each block under the LLVM backend
+  (clang's `rep movsq`, two thirds of `blocks_avx2`); the kernel reads
+  the global. LLVM 820 to 1,090.
+- **Per message.** `sum` appends the digest in one push and `words`
+  reads a buffered block with `binary.get_u64_be`, 7% at 64 B.
+
+Tried and dropped: OpenSSL's Maj, `((a ^ b) & (b ^ c)) ^ b` with `b ^ c`
+carried from the round before, one operation fewer, made gcc 14%
+slower and LLVM 5% faster.
+
+Under `DEOX_CPU=-bmi2` or `-avx2` the portable code runs, at 0.91 GB/s
+at 16 KiB in this run's build against the before build's 0.63, with
+the same machine code for `compress` (355 stack accesses in both); a
+second run gave 0.77. That spread is not explained.
+
+What is left, 1.2×: OpenSSL interleaves two blocks' schedules in one
+ymm register and keeps its own register allocation; at 64 B the work
+per message (padding byte by byte, the copy of the Hasher) is SHA-256's
+too.
+
+## 2026-11-30, the FFT: std/fft against NumPy's and SciPy's pocketfft
+
+#558 step 3 (docs/fft.md). `bench/fft/run.py` builds
+`bench/fft/deox/fft.dx` with `-O` under both backends. It runs
+`bench/fft/py/fft.py` under NumPy's `numpy.fft` and under SciPy's
+`scipy.fft`, with one worker and with all 32. Both are pocketfft's C++.
+It checks first that every program's bins agree with NumPy's within
+1e-9 of the largest. Each time is the best of five processes, each
+timing one transform of its case for 300 ms.
+
+- A one-dimensional case in deox uses a `Plan` made before the clock
+  starts, since NumPy and SciPy keep their plans in a cache. The time
+  includes copying the input into the buffer transformed in place.
+- The n-dimensional functions make their plans in each call. They
+  split a transform of 2^18 element-passes or more across up to 16
+  tasks. NumPy uses one thread.
+- The inputs are residues in [-0.5, 0.5).
+
+`python3 bench/fft/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.4,
+gcc 16.2.1. NumPy 2.3.5 and SciPy 1.16.3 on Python 3.12.14. The load
+average was 14 to 19 (other sessions building), so a time can be off
+by tens of percent.
+
+| case | size | deox | deox, LLVM | NumPy | SciPy | SciPy, all cores | deox / NumPy |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| complex | 1024 | 8.4 µs | 10.4 µs | 6.6 µs | 5.0 µs | 6.3 µs | 1.27× |
+| complex | 4096 | 48.4 µs | 57.1 µs | 21.7 µs | 16.4 µs | 18.2 µs | 2.23× |
+| complex | 65536 | 963.8 µs | 1.09 ms | 597.7 µs | 451.4 µs | 452.7 µs | 1.61× |
+| complex | 1048576 | 18.65 ms | 20.36 ms | 11.54 ms | 9.50 ms | 8.93 ms | 1.62× |
+| complex | 1000 | 8.6 µs | 11.3 µs | 6.7 µs | 4.9 µs | 6.1 µs | 1.28× |
+| complex | 6000 | 53.2 µs | 64.3 µs | 34.0 µs | 26.4 µs | 27.7 µs | 1.57× |
+| complex | 1009 | 40.8 µs | 67.0 µs | 31.2 µs | 20.9 µs | 22.2 µs | 1.31× |
+| complex | 65537 | 2.94 ms | 3.47 ms | 2.66 ms | 1.90 ms | 1.90 ms | 1.11× |
+| real | 4096 | 22.5 µs | 21.1 µs | 13.2 µs | 11.0 µs | 12.2 µs | 1.70× |
+| real | 1048576 | 10.35 ms | 9.38 ms | 4.81 ms | 4.53 ms | 4.44 ms | 2.15× |
+| complex2 | 512x512 | 3.93 ms | 3.08 ms | 2.29 ms | 2.28 ms | 291.0 µs | 1.71× |
+| real2 | 1024x1024 | 5.21 ms | 4.90 ms | 2.64 ms | 2.38 ms | 348.2 µs | 1.97× |
+| complex3 | 64x64x64 | 3.50 ms | 3.56 ms | 9.19 ms | 4.07 ms | 590.4 µs | 0.38× |
+
+The vector passes against the scalar ones, from `deox test -bench
+std/fft`, in ns per transform:
+
+| case | `Simd` | scalar | speedup |
+|---|---:|---:|---:|
+| one line of 4096 | 32,364 | 49,949 | 1.54× |
+| one line of 6000 | 48,640 | 89,494 | 1.84× |
+| 16 lines of 512, a group | 62,038 | 108,499 | 1.75× |
+
+What the tables show:
+
+- **In one dimension, std/fft takes 1.1 to 2.2 times NumPy's time,**
+  and 1.5 to 3 times SciPy's. Bluestein's lengths (1009 and 65537) are
+  the closest to NumPy. The real transforms are the furthest, at 1.7
+  and 2.2 times: a real transform of even n is a complex one of n/2
+  plus a pass of scalar code, where pocketfft has real butterflies of
+  its own. The sketch's open question on dedicated real radices
+  stays open.
+- **The first passes of a single line are scalar.** A Stockham pass
+  is vectorized across its s sequences, and s is 1, then 4, for the
+  first passes of one line. The 4096 case gains 1.5× from `Simd`. A
+  group of 16 lines, where every pass is vectorized, gains 1.75×.
+- **In several dimensions, the split across tasks puts deox at 0.4 to
+  2 times NumPy's single thread.** It is 6 to 15 times slower than
+  SciPy on all 32 cores. Gathering lines into groups and scattering
+  them back is serial, and takes about a quarter of the 512×512
+  transform (perf). Before the groups took each line's base once
+  rather than a division per element, that case took 14.5 ms under
+  the C backend.
+- **The LLVM backend is slower on the complex lines** (1.1 to 1.6×,
+  worst for Bluestein's 1009). It is level or faster on the real
+  transforms and in several dimensions.
+
+## 2026-11-30, crypto: AES-GCM in registers
+
+#535 step 3 (docs/hwcrypto.md, step 12): AES-GCM's stitched kernels
+reduce GHASH in vector registers and keep their blocks in locals; `open`
+is one pass; a four-block kernel on AES-NI and PCLMULQDQ does the rest
+of a message, its lengths block and its tag; `seal` and `open` make
+one allocation, of the result's size. Two runtime fixes ride along:
+a strbuf reserved for its whole result is given exactly that, and
+`into_string` keeps up to 63 bytes of slack rather than calling
+realloc. SHA-256's SHA-NI kernel also loads its words in place.
+
+AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5. Before
+(chacha-simd at b13e887a, with main) and after were timed in the
+same run, best of 5 at 300 ms each; the load average was 4.5 at the
+start and 5.9 at the end:
+
+| algorithm | size | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 869.4 | 154.4 | 571.6 | 125.0 | 415.7 | 1.5× |
+| AES-128-GCM seal | 1 KiB | 8,288.8 | 1,691.7 | 5,967.6 | 1,792.6 | 4,714.4 | 1.4× |
+| AES-128-GCM seal | 16 KiB | 26,459.0 | 8,805.2 | 16,738.5 | 9,625.1 | 14,912.0 | 1.6× |
+| AES-128-GCM seal | 1 MiB | 30,166.8 | 5,536.4 | 18,437.1 | 9,298.8 | 16,697.4 | 1.6× |
+| AES-256-GCM seal | 64 B | 842.0 | 149.8 | 535.7 | 122.7 | 407.5 | 1.6× |
+| AES-256-GCM seal | 1 KiB | 7,764.4 | 1,616.2 | 5,825.0 | 1,765.6 | 4,583.6 | 1.3× |
+| AES-256-GCM seal | 16 KiB | 23,633.9 | 8,262.2 | 14,864.7 | 9,555.8 | 13,480.0 | 1.6× |
+| AES-256-GCM seal | 1 MiB | 26,575.3 | 5,280.4 | 16,344.5 | 5,681.6 | 14,730.8 | 1.6× |
+| AES-128-GCM-SIV seal | 64 B | 130.5 | 58.3 | 79.9 | 78.0 | 122.2 | 1.6× |
+| AES-128-GCM-SIV seal | 1 KiB | 535.5 | 819.0 | 1,071.6 | 1,066.2 | 1,451.7 | 0.5× |
+| AES-128-GCM-SIV seal | 16 KiB | 669.0 | 6,676.4 | 8,017.6 | 7,819.7 | 9,315.7 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 679.5 | 10,607.1 | 13,171.9 | 5,075.0 | 13,959.2 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 115.3 | 49.9 | 66.6 | 64.7 | 103.2 | 1.7× |
+| AES-256-GCM-SIV seal | 1 KiB | 478.9 | 713.8 | 911.8 | 897.5 | 1,280.9 | 0.5× |
+| AES-256-GCM-SIV seal | 16 KiB | 594.8 | 6,060.4 | 7,093.1 | 6,902.9 | 8,493.3 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 602.0 | 10,251.0 | 12,198.2 | 4,894.4 | 13,066.9 | 0.0× |
+| SHA-256 | 64 B | 576.2 | 319.1 | 405.1 | 294.3 | 395.7 | 1.4× |
+| SHA-256 | 1 KiB | 2,080.1 | 1,581.2 | 1,808.0 | 1,109.9 | 1,780.3 | 1.2× |
+| SHA-256 | 16 KiB | 2,478.2 | 2,116.2 | 2,297.4 | 1,365.8 | 2,308.2 | 1.1× |
+| SHA-256 | 1 MiB | 2,503.2 | 2,160.3 | 2,322.4 | 1,371.1 | 2,317.7 | 1.1× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then gave the same figures
+within a few per cent (load 6 to 10), every output agreeing with
+OpenSSL's, and ChaCha20-Poly1305 at 1 MiB 4.1 GB/s under gcc and 4.3
+under LLVM, from step 2's 2.9 and 3.1, and 172 MB/s at 64 B, from 136:
+the runtime's two fixes. Its other rows are within noise of the
+sections below.
+
+Why each gain, from `perf record -e cycles:u` and `perf stat`:
+
+- **The 1 MiB fall, under both backends, and GCM-SIV's under LLVM.**
+  A strbuf's reserve rounded up to a power of two, so the result of a
+  1 MiB seal, 1 MiB and 16 bytes, took a 2 MiB block. glibc serves a
+  block above its mmap threshold with a fresh mapping, and the
+  threshold, which rises to the size of the last mapped block freed,
+  stayed below 2 MiB: every seal mapped its result anew and faulted in
+  each of its 256 pages, 1.3 million faults a second. With
+  `GLIBC_TUNABLES` pinning both thresholds the same binary ran at 12
+  GB/s. The reserve now gives what is asked when that is more than
+  double, and the faults are gone (about 1,000 a second, the input's).
+  GCM-SIV held two 1 MiB blocks, its ciphertext and `+ t`, and the
+  order the two backends free them decided whether glibc mapped afresh:
+  it faulted under LLVM only. It now writes ciphertext and tag into
+  one result. The LLVM before figure for AES-128-GCM at 1 MiB, 9.3
+  GB/s, is that effect too: it fell to 5.4 to 5.8 in other runs of
+  the same binary.
+- **The stitched kernel, 16 KiB.** Half of `seal512`'s time was one
+  stall: the 512-bit GHASH products were stored to the stack and read
+  back eight bytes at a time for the scalar reduction, a load that a
+  64-byte store does not forward. The lanes now fold by shuffles and
+  reduce on `Simd[u64, 2]`, written in each kernel, since a `@cpu`
+  function cannot be `@inline` and gcc does not inline a helper of
+  another target: 8.8 to 10.1 GB/s. Keeping the blocks and ciphertext
+  in locals, the rounds that carry a product written out, and one
+  byte shuffle per word swap: 11.9. The rest is the next item.
+- **Per message, 64 B to 1 KiB.** A 64-byte seal made seven
+  allocations, among them the counter block and the tag as strings,
+  `zero_block + plaintext`, aes.ctr's result and `ciphertext + tag`,
+  and realloc, malloc and `convert` were half its profile. `gcm128`
+  now encrypts the tag's mask with the first turn, folds the lengths
+  and appends the tag to the one result. `aes` now compiles with SSSE3
+  and SSE4.1: without them gcc wrote `gcm128`'s byte shuffles a byte at
+  a time, 1,306 instructions where 546 do. 150 to 570 MB/s.
+- **SHA-256 under LLVM, 1.37 to 2.32 GB/s.** `load4`, sixteen byte
+  loads, is not `@cpu`, so the LLVM backend compiled it into the other
+  unit, behind a wrapper of its own: two fifths of the profile, four
+  calls a block. `blocks_ni` now loads each four words with one load
+  and a byte shuffle. At 64 B under both backends, skipping
+  `into_string`'s shrinking realloc of the digest's 64-byte block is
+  319 to 405.
+
+What is left, 1.3 to 1.6×:
+- The stitched kernel still appends through a 1 KiB stack buffer;
+  dropping the appends altogether (wrong output, an upper bound) was
+  within the noise of a loaded machine, a few per cent at most.
+  Writing into the result in place would need a new, unsafe strbuf API.
+- OpenSSL's kernel unrolls all the rounds and keeps the counter in a
+  byte-swapped form that needs no shuffle a group; ours loops over the
+  rounds past the first four and swaps the counter blocks each group.
+- Under LLVM the kernels are 10 to 20% behind gcc's, not looked into.
+- `aesgcm.new` is 1.9 µs, 1.1 of it `aes.new`'s bitsliced schedule,
+  which a cipher on the instructions does not use: a one-shot
+  `aesgcm.seal(key, ...)` pays it each message.
+
+## 2026-11-30, crypto: ChaCha20-Poly1305 on SIMD
+
+#535 step 2 (docs/hwcrypto.md, step 11). The changes, by part:
+
+- **ChaCha20.** It now runs sixteen blocks at once in 512-bit
+  registers (`avx512`) and eight in 256-bit ones (the new `avx2`
+  feature), in std/crypto/internal/chacha.
+- **Poly1305.** The scalar code moved from 44-bit limbs to 64-bit words
+  with 128-bit products. Kernels now take four blocks at once on AVX2
+  and eight on AVX-512, in 26-bit limbs, through the new
+  `cpu.mul32_256` and `cpu.mul32_512` (VPMULUDQ).
+- **Seal.** It is one pass over the message, a group of up to sixteen
+  blocks at a time through a 1 KiB buffer: the keystream is never a
+  string of its own, the ciphertext is not read twice, and it is not
+  copied to append the tag.
+
+The tests:
+- Seal and open still agree with OpenSSL's bytes and with RFC 8439's
+  and Wycheproof's vectors.
+- Every kernel is held to the scalar code by paths tests and fuzz
+  targets, under `DEOX_CPU=-avx512`, `-avx512,-avx2` and `none` too.
+
+Measured on the same machine before and after, each the best of five
+runs of 300 ms: the binaries built from #538's head and this branch's,
+run in turn. AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5,
+load average 1.3 at the start and the end.
+
+| ChaCha20-Poly1305 seal | OpenSSL (MB/s) | C before | C after | LLVM before | LLVM after | OpenSSL / C after |
+|---|---:|---:|---:|---:|---:|---:|
+| 64 B | 210.7 | 85.9 | 135.9 | 89.0 | 149.0 | 1.6× |
+| 1 KiB | 2,685.3 | 466.7 | 1,580.7 | 589.8 | 1,724.3 | 1.7× |
+| 16 KiB | 5,734.9 | 653.6 | 3,818.6 | 885.4 | 4,014.5 | 1.5× |
+| 1 MiB | 6,170.0 | 667.9 | 2,913.5 | 821.3 | 3,079.8 | 2.1× |
+
+From 9.3× behind at 1 MiB and 8.8× at 16 KiB, it is now 1.5 to
+2.1×. Under `DEOX_CPU=-avx512`, the AVX2 kernels seal 16 KiB at
+1.9 GB/s (1 KiB at 1.1). Under `-avx512,-avx2`, `blocks4` and the
+scalar Poly1305 alone, it is 1.0 GB/s (0.7 at 1 KiB). The scalar
+Poly1305 on 64-bit words and the one-pass seal are what make that 1.5
+times the old code.
+
+What is left, from `perf` and `openssl speed`:
+- **Poly1305.** OpenSSL's ChaCha20 alone is 8.7 GB/s at 16 KiB, and
+  with Poly1305 6.2, which puts its Poly1305 near 22 GB/s, on AVX-512
+  IFMA (VPMADD52LUQ). Ours is about 9 GB/s on VPMULUDQ, and it is
+  the larger share of the gap. IFMA would be one more feature and two
+  intrinsics.
+- **ChaCha20.** `blocks16` is a clean loop of register operations at
+  about 6.7 GB/s. On this core a 512-bit operation is issued as two
+  halves, so it is no faster than eight blocks twice.
+- **1 MiB.** The fall from 16 KiB is the result string: a strbuf's
+  reserve rounds to a power of two, so 1 MiB and 16 bytes takes 2 MiB,
+  first touched page by page (some 980,000 page faults a run), and
+  `into_string` gives the excess back. OpenSSL writes into the
+  caller's buffer. That is the runtime's, and it is AES-GCM's 1 MiB
+  question too (step 3).
+- **64 B and 1 KiB.** The work per message remains: Poly1305's key from
+  a scalar block, its string, and the tag's.
+
+`deox test -ct` passes the new long `@ct_test`s (|t| at most 2).
+Poly1305's `a_long_sum_takes_the_same_time` first gave |t| = 5.0
+through the vector kernel, every run, against 0.2 under
+`DEOX_CPU=-avx2`; read here as power and frequency, it was not.
+TestCtValgrind in CI found branches on the limbs: they leave `Secret`
+at a `declassify`, and a checked `+=`, `5 * r` and an integer
+`reduce_sum` each test for overflow with a branch. Those are wrapping
+now, and the test gives 0.1.
+
+## 2026-11-30, crypto: everything OpenSSL also has
+
+#535 step 1: `bench/crypto/run.py` now also seals ChaCha20-Poly1305,
+hashes SHA-512, BLAKE2b-512 and BLAKE2s-256 over the same four sizes,
+and times X25519, Ed25519 signing and verification, ML-KEM-768 and
+ML-DSA-65 one operation at a time. Before it times anything, it checks
+every build's output against OpenSSL's:
+- the digests and sealed messages;
+- the X25519 shared secret and the Ed25519 signature;
+- both verifications' answers;
+- the ML-KEM-768 and ML-DSA-65 public keys made from fixed seeds;
+- ML-KEM-768's decapsulation of fixed bytes, which gives the implicit
+  rejection secret after the same work as any other ciphertext;
+- ML-DSA-65's deterministic signature.
+
+Only encapsulation draws its own randomness, so for it the check
+compares lengths only; std/crypto/mlkem's vectors hold its bytes. The
+timed key generations and ML-DSA signing use fresh randomness, as
+OpenSSL's do, so a signature's figure averages over its rejected
+attempts.
+
+`bench/crypto/run.py --runs 5 --ms 300` ran on the AMD Ryzen AI Max+
+395 (32 threads), Linux 7.2, gcc 16.2, OpenSSL 3.6.5. The load average
+was 1.9 at the start and 1.5 at the end; the earlier rows sit within a
+few percent of the sections below.
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| SHA-256 | 64 B | 569.0 | 325.2 | 306.4 | 1.7× |
+| SHA-256 | 1 KiB | 2,072.5 | 1,598.6 | 1,140.8 | 1.3× |
+| SHA-256 | 16 KiB | 2,473.9 | 2,128.1 | 1,373.0 | 1.2× |
+| SHA-256 | 1 MiB | 2,506.6 | 2,169.7 | 1,391.1 | 1.2× |
+| AES-128-GCM seal | 64 B | 888.1 | 147.5 | 117.3 | 6.0× |
+| AES-128-GCM seal | 1 KiB | 8,258.5 | 1,630.7 | 1,800.0 | 5.1× |
+| AES-128-GCM seal | 16 KiB | 26,459.9 | 8,350.8 | 9,698.5 | 3.2× |
+| AES-128-GCM seal | 1 MiB | 30,180.5 | 5,264.6 | 5,708.4 | 5.7× |
+| AES-256-GCM seal | 64 B | 854.9 | 144.0 | 114.0 | 5.9× |
+| AES-256-GCM seal | 1 KiB | 7,727.6 | 1,576.5 | 1,742.5 | 4.9× |
+| AES-256-GCM seal | 16 KiB | 23,437.6 | 7,854.8 | 9,428.8 | 3.0× |
+| AES-256-GCM seal | 1 MiB | 26,155.5 | 5,100.9 | 5,657.1 | 5.1× |
+| AES-128-GCM-SIV seal | 64 B | 129.9 | 58.5 | 69.5 | 2.2× |
+| AES-128-GCM-SIV seal | 1 KiB | 537.3 | 814.3 | 972.1 | 0.7× |
+| AES-128-GCM-SIV seal | 16 KiB | 670.3 | 6,722.7 | 7,428.6 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 681.1 | 11,118.1 | 5,054.0 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 115.8 | 49.7 | 63.0 | 2.3× |
+| AES-256-GCM-SIV seal | 1 KiB | 476.9 | 699.6 | 869.2 | 0.7× |
+| AES-256-GCM-SIV seal | 16 KiB | 592.4 | 5,990.9 | 6,846.0 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 601.1 | 10,424.7 | 4,941.7 | 0.1× |
+| ChaCha20-Poly1305 seal | 64 B | 209.5 | 82.3 | 88.1 | 2.5× |
+| ChaCha20-Poly1305 seal | 1 KiB | 2,675.5 | 458.4 | 580.3 | 5.8× |
+| ChaCha20-Poly1305 seal | 16 KiB | 5,726.9 | 652.0 | 888.6 | 8.8× |
+| ChaCha20-Poly1305 seal | 1 MiB | 6,163.6 | 664.6 | 822.4 | 9.3× |
+| SHA-512 | 64 B | 392.7 | 190.7 | 169.7 | 2.1× |
+| SHA-512 | 1 KiB | 1,177.1 | 466.6 | 749.0 | 2.5× |
+| SHA-512 | 16 KiB | 1,424.0 | 552.2 | 981.8 | 2.6× |
+| SHA-512 | 1 MiB | 1,442.0 | 592.7 | 990.9 | 2.4× |
+| BLAKE2b-512 | 64 B | 380.7 | 310.2 | 261.3 | 1.2× |
+| BLAKE2b-512 | 1 KiB | 1,476.7 | 1,254.3 | 1,346.2 | 1.2× |
+| BLAKE2b-512 | 16 KiB | 1,709.8 | 1,508.0 | 1,712.3 | 1.1× |
+| BLAKE2b-512 | 1 MiB | 1,729.5 | 1,527.3 | 1,739.2 | 1.1× |
+| BLAKE2s-256 | 64 B | 450.8 | 307.7 | 307.3 | 1.5× |
+| BLAKE2s-256 | 1 KiB | 929.1 | 862.4 | 887.1 | 1.1× |
+| BLAKE2s-256 | 16 KiB | 1,018.9 | 974.3 | 1,008.4 | 1.0× |
+| BLAKE2s-256 | 1 MiB | 1,033.5 | 980.9 | 1,013.9 | 1.1× |
+
+| operation | OpenSSL (µs) | C backend (µs) | LLVM backend (µs) | C / OpenSSL |
+|---|---:|---:|---:|---:|
+| X25519 shared secret | 19.5 | 49.7 | 33.8 | 2.5× |
+| Ed25519 sign | 17.6 | 18.2 | 14.5 | 1.0× |
+| Ed25519 verify | 49.6 | 61.7 | 53.8 | 1.2× |
+| ML-KEM-768 key generation | 27.8 | 39.9 | 31.9 | 1.4× |
+| ML-KEM-768 encapsulation | 17.8 | 21.8 | 21.2 | 1.2× |
+| ML-KEM-768 decapsulation | 27.4 | 33.1 | 32.0 | 1.2× |
+| ML-DSA-65 key generation | 113.7 | 166.0 | 118.8 | 1.5× |
+| ML-DSA-65 sign | 530.2 | 1,242.2 | 998.0 | 2.3× |
+| ML-DSA-65 verify | 105.3 | 127.0 | 90.6 | 1.2× |
+
+Why each row is behind, from `perf record -e cycles:u` on `crypto
+bench 1500 NAME`, which the harness now takes to time one case.
+OpenSSL's libcrypto is stripped of its local symbols, so its side is
+told from the code it is known to pick on this CPU, not from its
+profile. Rows within 1.2× are left out. Largest gap first:
+
+- **ChaCha20-Poly1305, 9.3× at 1 MiB, 5.8× at 1 KiB.** In the C
+  backend's profile:
+  - Poly1305's `update`, on three scalar limbs of 44 bits, is 34%.
+  - ChaCha20's `blocks4`, four blocks across `Simd[u32, 4]`, is 22 to
+    25%.
+  - libc's copies and `realloc` are 15 to 20%. The keystream is
+    XORed into a new string, the tag is computed over it in a second
+    pass, and `ciphertext + t` copies the whole message once more.
+
+  OpenSSL runs ChaCha20 over 512-bit registers, and Poly1305 on
+  AVX-512 IFMA or AVX2 over several blocks at once. Step 3's work is
+  all of that, plus the copies.
+- **AES-GCM, 3.0 to 6.0×.** As in the sections below:
+  - `seal512` is 36% of the C backend's profile.
+  - libc's copies and `realloc` are some 30%, the stack buffer and
+    the result string.
+  - The fixed work per message dominates at 64 B.
+
+  This is step 2.
+- **SHA-512, 2.4 to 2.6× under gcc, 1.4 to 1.5× under LLVM.**
+  `compress` is 81% under both backends: scalar, fully unrolled,
+  with the schedule in general registers.
+  - gcc's version spills more (357 stack accesses against LLVM's 293)
+    and runs at 4.2 instructions a cycle against LLVM's 5.8. That is
+    the gap between the two backends.
+  - This CPU has no SHA512 instructions; those are Intel's, #456
+    step 3. OpenSSL's lead is its AVX2 message schedule and BMI2's
+    `rorx`.
+
+  No step of #535 covers this yet.
+- **X25519, 2.5× under gcc, 1.7× under LLVM.**
+  - Under gcc, `fe_mul_np`, `fe_sq` and `fe_reduce_np` are separate
+    calls from the ladder, 92% of the time between them. LLVM inlines
+    them into `x25519`.
+  - The limbs are already radix 2^51 with 128-bit products. What
+    OpenSSL has on top is its MULX/ADX code on radix 2^64.
+
+  Step 4's 64-bit limbs close the rest. Getting gcc to inline the
+  field operations, or merging `fe_reduce` into `fe_mul`, should come
+  first and is cheap.
+- **ML-DSA-65 signing, 2.3× (1.9× under LLVM).**
+  - The masked SampleInBall is 38 to 42%: the constant-time challenge
+    of the 2026-11-29 section, reading every place twice for each
+    attempt.
+  - Keccak, portable and one state at a time, is 17 to 24%.
+  - The inverse NTT is 15%; the forward NTT, 3.5%.
+
+  Step 5 lists the NTT first, but the sampler and a Keccak over four
+  states at once (AVX2) are worth more here.
+- **ML-DSA-65 key generation, 1.5×, and ML-KEM-768 key generation,
+  1.4×.** Keccak is 36% of each: expanding the matrix, then sampling.
+  The NTT is 17 to 21%, and the rejection samplers 10 to 18%. A
+  four-way Keccak is the larger share of step 5 for these too.
+- **SHA-256, 1.2× from 1 KiB up and 1.7× at 64 B under gcc; 1.8×
+  under LLVM.** These are the SHA-NI kernel's figures from #72. At
+  64 B the cost per message (padding, `sum`) dominates; the LLVM
+  figure is step 2's open question.
+- **BLAKE2s-256 at 64 B, 1.5×.** The setup per message is a fifth of
+  the profile (`start_s`, `update`'s copy, `sum_into`). From 1 KiB up
+  BLAKE2b and BLAKE2s are within 1.2×, and LLVM's BLAKE2b is level
+  with OpenSSL.
+- **AES-GCM-SIV at 64 B, 2.2×.** This is the cost per message
+  explained in the GCM-SIV section below. From 1 KiB up, OpenSSL is
+  the one behind.
+
+Within 1.2× and left out: Ed25519 signing (1.0×) and verification,
+ML-KEM-768 encapsulation and decapsulation, and ML-DSA-65
+verification.
+
+## 2026-11-30, numerics: std/linalg and std/ode against NumPy, SciPy and C
+
+#461 step 4 (docs/numerics.md). `bench/numerics/run.py` builds
+`bench/numerics/deox/numerics.dx` twice, as it is and with `-with
+blas`, and `bench/numerics/c/numerics.c`, whose ODE solvers are std/ode's
+transliterated line for line. It runs `bench/numerics/py/numerics.py`
+under NumPy and SciPy, and checks first that every program computes the
+same results: within 1e-9 for the linear algebra and 1e-6 for SciPy's
+solves, and to the same bits, steps and evaluations for the C
+transliteration. Each time is the best of five processes, each timing
+its case for 300 ms. A linear algebra case's inputs are built before
+the clock starts. The operation copies what it overwrites, and std/linalg
+also copies what it passes to BLAS. The matrices are residues spread
+over [-0.5, 0.5), diagonally dominant for `solve` and symmetric for
+`eigh`.
+
+`python3 bench/numerics/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.4,
+gcc 16.2.1, the C backend at `-O`, the C program at `-O2`, load average
+2 to 4 (other sessions building). **Which BLAS each column used:**
+
+- `deox -with blas` and `C, CBLAS and LAPACK` link `-lopenblas`, which
+  on this machine is a linker script naming Arch's reference netlib
+  BLAS, CBLAS and LAPACK 3.12.1: unoptimised Fortran, one thread.
+  OpenBLAS itself is what CI's `blas` job links, and is not timed here.
+- NumPy 2.3.5 and SciPy 1.16.3, on Python 3.14.7, call the OpenBLAS
+  0.3.30 bundled in NumPy's wheel (`scipy-openblas`), with its threads
+  on all 32.
+- `deox` and `C` use no BLAS: std/linalg's deox code, and C's own
+  loops.
+
+| case | size | deox | deox -with blas | NumPy / SciPy | C | C, CBLAS and LAPACK | deox / C |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| gemm | 64 | 0.359 ms | 0.058 ms | 0.005 ms | 0.074 ms | 0.054 ms | 4.84× |
+| gemm | 256 | 2.465 ms | 4.048 ms | 0.073 ms | 3.757 ms | 3.777 ms | 0.66× |
+| gemm | 1024 | 123.292 ms | 231.703 ms | 2.322 ms | 225.888 ms | 227.390 ms | 0.55× |
+| gemv | 1024 | 0.412 ms | 0.603 ms | 0.009 ms | 0.390 ms | 0.392 ms | 1.05× |
+| gemv | 4096 | 7.917 ms | 15.733 ms | 0.803 ms | 7.404 ms | 7.403 ms | 1.07× |
+| solve | 256 | 2.443 ms | 1.421 ms | 0.290 ms | 1.570 ms | 1.643 ms | 1.56× |
+| solve | 1024 | 152.468 ms | 79.285 ms | 13.912 ms | 101.733 ms | 86.683 ms | 1.50× |
+| eigh | 128 | 6.949 ms | 1.769 ms | 0.818 ms | — | 1.751 ms | — |
+| eigh | 512 | 699.589 ms | 106.360 ms | 15.291 ms | — | 104.843 ms | — |
+
+| problem | method | deox | C | SciPy | steps (deox, SciPy) | evaluations (deox, SciPy) | SciPy / deox |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Arenstorf, rtol 1e-6 | Dormand–Prince | 0.070 ms | 0.039 ms | 5.664 ms | 179, 179 | 1,310, 1,310 | 81× |
+| Arenstorf, rtol 1e-10 | Dormand–Prince | 0.359 ms | 0.192 ms | 28.730 ms | 1,095, 1,095 | 6,602, 6,602 | 80× |
+| Lorenz to 20, rtol 1e-8 | Dormand–Prince | 0.336 ms | 0.165 ms | 40.263 ms | 1,878, 1,878 | 11,528, 11,528 | 120× |
+| Robertson to 1e11 | Radau | 0.156 ms | 0.114 ms | 29.571 ms | 371, 371 | 2,875, 2,875 | 189× |
+| Van der Pol, μ = 1000 | Radau | 0.413 ms | 0.283 ms | 99.251 ms | 1,287, 1,282 | 10,769, 10,746 | 240× |
+| Arenstorf, 200,000 steps | RK4 | 15.786 ms | 24.288 ms | — | 200,000, — | 800,000, — | — |
+
+What the tables show:
+
+- **The ODE solvers run SciPy's algorithms 80 to 240 times faster than
+  SciPy.** They take the same steps and evaluations of f, except Van
+  der Pol, which takes 5 more steps out of 1,282. So the difference is
+  SciPy's call into Python for each evaluation, and its NumPy arrays of
+  2 to 4 numbers. Against the same code in C, deox takes 1.4 to 2 times
+  as long with Dormand–Prince and Radau, and two thirds of the time
+  with RK4. The sketch planned a SciPy column with a right-hand side
+  compiled by numba. numba is not installed here, and nothing was
+  downloaded for it.
+- **std/linalg's gemm is std/tensor's vector kernels.** It is 1.8
+  times as fast as C's triple loop at 1024, and 5 times as slow at 64,
+  where a product's set-up outweighs its work. NumPy's gemm, on
+  OpenBLAS's kernels and 32 threads, is 50 times as fast again at 1024.
+  `deox -with blas` matches the netlib columns: the reference BLAS is
+  no faster than a loop.
+- **`-with blas` copies its inputs.** gemv on netlib takes twice C's
+  time on the same CBLAS at 4096, because std/linalg copies the 128 MiB
+  matrix before the call (docs/numerics.md, step 3), as long a pass
+  over memory as gemv's own. gemm's n³ work hides its copy.
+- **LU in deox takes 1.5 times as long as the same loop in C.**
+  Neither uses vector instructions. LAPACK's eigh is 6.6 times as fast
+  as the deox QL at 512. One likely cause, not measured: `tql2`
+  updates the eigenvectors a column at a time in a row-major matrix,
+  a stride of n between each element and the next.
+
+## 2026-11-30, crypto: AES-GCM-SIV on the CPU's instructions
+
+#483 step 3 (docs/hwcrypto.md, open questions): POLYVAL sixteen blocks
+to a reduction on 512-bit carry-less multiplication and eight on
+256-bit, GCM-SIV's CTR on 512-, 256- and 128-bit AES registers, and the
+message keys and the tag's block encrypted on the instructions without
+a second `aes.new`. `bench/crypto/run.py --runs 5 --ms 300`, which now
+seals AES-GCM-SIV too and checks it against OpenSSL's bytes, AMD Ryzen
+AI Max+ 395, Linux, gcc 16.2, OpenSSL 3.6.5, load average about 2:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM-SIV seal | 64 B | 129.6 | 58.4 | 70.7 | 2.2× |
+| AES-128-GCM-SIV seal | 1 KiB | 534.6 | 822.9 | 967.7 | 0.6× |
+| AES-128-GCM-SIV seal | 16 KiB | 670.2 | 6,672.6 | 7,507.1 | 0.1× |
+| AES-128-GCM-SIV seal | 1 MiB | 678.1 | 11,048.1 | 5,031.6 | 0.1× |
+| AES-256-GCM-SIV seal | 64 B | 116.2 | 49.8 | 64.3 | 2.3× |
+| AES-256-GCM-SIV seal | 1 KiB | 477.6 | 710.8 | 868.7 | 0.7× |
+| AES-256-GCM-SIV seal | 16 KiB | 594.7 | 5,917.4 | 6,918.6 | 0.1× |
+| AES-256-GCM-SIV seal | 1 MiB | 602.0 | 10,429.1 | 4,903.3 | 0.1× |
+
+Step 2's AES-GCM-SIV, on the portable POLYVAL and AES a block at a
+time, sealed 16 KiB at 37 MB/s. OpenSSL 3.6's GCM-SIV is a block at a
+time too, which is why it is passed from 1 KiB up; its lead at 64 B is
+the work per message, which here was 24 MB/s before the keys and the
+tag went through aesgcm_hw and the sixteen wide powers of H were made
+only for fields long enough to use them. Under `DEOX_CPU=-avx512`
+(256-bit registers) AES-128 seals 16 KiB at 3.9 GB/s and 1 MiB at 8.2,
+and under `-vaes,-vclmul` (128-bit) at 1.9 and 2.5. The LLVM backend's
+fall at 1 MiB, to half of gcc's, is the one its AES-GCM shows in the
+section below, and is not yet explained.
+
+## 2026-11-30, crypto: AES-GCM stitched
+
+#456 step 2 (docs/hwcrypto.md, step 9): CTR and GHASH in one loop on
+512-bit registers for sealing, and `seal` writing its ciphertext into
+its result where it copied the message twice. `bench/crypto/run.py
+--runs 5 --ms 300`, AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load
+average about 6:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 852.5 | 147.1 | 117.8 | 5.8× |
+| AES-128-GCM seal | 1 KiB | 8,189.0 | 1,609.6 | 1,734.7 | 5.1× |
+| AES-128-GCM seal | 16 KiB | 26,521.5 | 7,999.6 | 9,528.0 | 3.3× |
+| AES-128-GCM seal | 1 MiB | 30,023.6 | 5,120.3 | 5,701.9 | 5.9× |
+| AES-256-GCM seal | 64 B | 835.2 | 142.6 | 117.5 | 5.9× |
+| AES-256-GCM seal | 1 KiB | 7,610.8 | 1,583.6 | 1,706.2 | 4.8× |
+| AES-256-GCM seal | 16 KiB | 23,361.5 | 7,474.1 | 9,355.9 | 3.1× |
+| AES-256-GCM seal | 1 MiB | 26,283.8 | 4,948.6 | 5,649.0 | 5.3× |
+
+Against the section below, step 1's: 16 KiB from 7.6 to 8.0 GB/s under
+gcc and from 7.5 to 9.5 under the LLVM backend, and 1 MiB from 4.0 to
+5.1 and from 2.1 to 5.7, the copies of the message gone. A first
+stitched kernel lost at 16 KiB under gcc, which called the reduction
+and the append once a group, each with a `vzeroupper`; both are written
+in the loop now, the appends four groups at a time. What is left of
+OpenSSL's lead is its kernel, which keeps the whole state in registers
+and loads and stores with no buffer between: a factor of three where
+the data stays in the caches, more at 1 MiB, where this one writes the
+ciphertext through a stack buffer and then the result.
+
+## 2026-11-29, crypto: AES-GCM on 512-bit registers
+
+#456 step 1 (docs/hwcrypto.md, step 8): AES-CTR on VAES and GHASH on
+VPCLMULQDQ, sixteen blocks a turn on four zmm registers, or eight ymm
+where the CPU has no AVX-512. `bench/crypto/run.py --runs 5 --ms 300`,
+AMD Ryzen AI Max+ 395, Linux, gcc 16.2, load average 5 rising to 23 by
+the end, then the same with `DEOX_CPU=-avx512`, the 256-bit kernels:
+
+| algorithm | size | OpenSSL (MB/s) | C backend (MB/s) | LLVM backend (MB/s) | OpenSSL / C | 256-bit C backend (MB/s) | 256-bit LLVM backend (MB/s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AES-128-GCM seal | 64 B | 843.6 | 136.3 | 104.2 | 6.2× | 138.5 | 112.6 |
+| AES-128-GCM seal | 1 KiB | 7,937.5 | 1,772.9 | 1,632.1 | 4.5× | 1,706.5 | 1,648.0 |
+| AES-128-GCM seal | 16 KiB | 24,901.2 | 7,605.6 | 7,497.6 | 3.3× | 5,788.7 | 7,122.1 |
+| AES-128-GCM seal | 1 MiB | 28,738.8 | 3,980.3 | 2,145.9 | 7.2× | 3,606.7 | 2,176.0 |
+| AES-256-GCM seal | 64 B | 801.5 | 129.3 | 110.2 | 6.2× | 138.0 | 111.9 |
+| AES-256-GCM seal | 1 KiB | 7,369.5 | 1,750.0 | 1,625.0 | 4.2× | 1,657.5 | 1,580.4 |
+| AES-256-GCM seal | 16 KiB | 22,703.2 | 7,346.4 | 7,329.8 | 3.1× | 5,356.9 | 6,423.9 |
+| AES-256-GCM seal | 1 MiB | 25,023.5 | 4,001.0 | 2,130.2 | 6.3× | 3,405.1 | 2,118.0 |
+
+On the 128-bit kernels of the section below the same seal was 1.7 GB/s
+at 16 KiB, 15.7 times behind OpenSSL; it is now 3.3. AES-128 CTR alone
+over 1 MiB runs at 24 to 28 GB/s on the 512-bit kernel under gcc, clang
+and the LLVM backend. What is left is step 2's: OpenSSL interleaves
+the two passes, and `seal` copies the message more than once, which
+bounds it at 1 MiB, where the copies leave the caches. Two things the
+kernels had to learn, both in their comments: a helper gcc does not
+inline costs a `vzeroupper` and a call per use, so the counter blocks
+and the loads are written in the kernels; and a helper that is not
+`@cpu` goes to the LLVM unit under the LLVM backend, away from the
+kernel, which is why its first figures were a third of these.
 
 ## 2026-11-29, crypto: AES-GCM on the CPU's instructions
 
@@ -112,10 +3111,10 @@ between 20 and 60:
 |---|---:|
 | C (cc -O2) | 1116.0 |
 | Go | 810.0 |
-| deoxlang (C backend) | 878.9 |
-| deoxlang (LLVM backend) | 1374.5 |
-| deoxlang, Simd (C backend) | 246.4 |
-| deoxlang, Simd (LLVM backend) | 276.7 |
+| deox (C backend) | 878.9 |
+| deox (LLVM backend) | 1374.5 |
+| deox, Simd (C backend) | 246.4 |
+| deox, Simd (LLVM backend) | 276.7 |
 
 Four lanes of `f64` in two NEON registers, and the loop left when no
 lane is live: 3.6 times the scalar program's speed with the C backend
@@ -257,7 +3256,7 @@ each case for 500 ms. Apple M5, macOS (Darwin 25.6), Apple clang 21.0,
 with some thirty builds and test runs sharing the machine (load
 average 13):
 
-| algorithm | size | OpenSSL (MB/s) | deoxlang C backend (MB/s) | deoxlang LLVM backend (MB/s) | OpenSSL / C backend |
+| algorithm | size | OpenSSL (MB/s) | deox C backend (MB/s) | deox LLVM backend (MB/s) | OpenSSL / C backend |
 |---|---:|---:|---:|---:|---:|
 | SHA-256 | 64 B | 472.0 | 67.2 | 32.2 | 7.0× |
 | SHA-256 | 1 KiB | 2,415.3 | 199.4 | 120.7 | 12.1× |
@@ -304,7 +3303,7 @@ is where it was.
 
 ## 2026-11-29, ML-DSA-65 against OpenSSL
 
-std/crypto/mldsa (docs/postquantum.md, step 3) is portable deoxlang
+std/crypto/mldsa (docs/postquantum.md, step 3) is portable deox
 over `Secret[u32]` with no SIMD. Each figure is one run of `deox test
 -bench std/crypto/mldsa` and of `openssl speed -seconds 2 ML-DSA-65`
 (OpenSSL 4.1, with its NEON code), one after the other on the M4 Pro
@@ -313,7 +3312,7 @@ figures. Go's ML-DSA is in its FIPS module, `crypto/internal/fips140/mldsa`,
 which nothing outside the standard library can import, and has no
 benchmark of the three operations to run.
 
-| ML-DSA-65, µs per operation | deoxlang | OpenSSL |
+| ML-DSA-65, µs per operation | deox | OpenSSL |
 |---|---:|---:|
 | key generation | 263 | 184 |
 | signing | 2301 | 1054 |
@@ -328,7 +3327,7 @@ signing is to be faster.
 
 ## 2026-11-28, ML-KEM-768 against OpenSSL and Go
 
-std/crypto/mlkem (docs/postquantum.md, step 2) is portable deoxlang
+std/crypto/mlkem (docs/postquantum.md, step 2) is portable deox
 over `Secret[u16]` with no SIMD. Each figure is one run of `deox test
 -bench std/crypto/mlkem`, of `openssl speed -seconds 2 -kem-algorithms
 ML-KEM-768` (OpenSSL 4.1, with its NEON code) and of `go test -bench
@@ -337,7 +3336,7 @@ portable), one after the other on the M4 Pro above while some thirty
 other builds and test runs shared it (load average 90 to 140), so
 read the ratios and not the figures:
 
-| ML-KEM-768, µs per operation | deoxlang | OpenSSL | Go |
+| ML-KEM-768, µs per operation | deox | OpenSSL | Go |
 |---|---:|---:|---:|
 | key generation | 237 | 76 | 187 |
 | encapsulation | 135 | 49 | 591 |
@@ -391,8 +3390,8 @@ gcc 16.2) while the machine was busy with other work:
 
 | language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
 |---|---:|---:|---:|---:|
-| deoxlang (C backend) | 0.08 | 129 | 218.4 | 78 |
-| deoxlang, arenas (C backend) | 0.07 | 121 | 90.4 | 176 |
+| deox (C backend) | 0.08 | 129 | 218.4 | 78 |
+| deox, arenas (C backend) | 0.07 | 121 | 90.4 | 176 |
 
 Allocations, counted by the heap profile with every one sampled
 (`DEOX_MEMPROFILE_RATE=1`), and the cycle collector's work, counted by
@@ -488,14 +3487,14 @@ sieve's inner loop keeps the list in registers, as the C backend's does.
 wordcount called for: a field starts at a byte that is not white space
 after one that is, and the loop over the text has no branch that
 depends on it, so the C compiler vectorises it. The benchmark's
-deoxlang program now counts with it, as Rust's counts
+deox program now counts with it, as Rust's counts
 `split_whitespace()`.
 
 `python3 bench/suite.py --only wordcount,sieve,hashmap,strings,dispatch`,
 same machine and method (V's wordcount and strings stalled again, as in
 the seven-compiler run):
 
-| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend |
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | wordcount | 60.7 | 51.8 | 90.7 | 45.7 | (2439.4) | 16.1 | 16.8 |
 | sieve | 115.4 | 134.0 | 143.7 | 123.2 | 281.1 | 127.8 | 143.8 |
@@ -535,11 +3534,11 @@ the copy of each match.
 
 ## 2026-11-28, binarytrees over arenas
 
-`bench/binarytrees/arena` is the benchmark's deoxlang program written
+`bench/binarytrees/arena` is the benchmark's deox program written
 over arenas (docs/arenas.md): `@arena struct Node` with
 `Option[borrow Node]` links, each tree made in an arena that is reset
 after it is checked, and the long-lived tree in an arena of its own.
-The suite has a column for it, "deoxlang arenas", where a benchmark has
+The suite has a column for it, "deox arenas", where a benchmark has
 such a version. Three changes to the arena made it pay:
 
 - a reset kept only the first chunk and freed the others, so every
@@ -560,9 +3559,9 @@ such a version. Three changes to the arena made it pay:
 | Go (go build) | 1.58 | 1496 | 712.1 | 47 |
 | Zig (ReleaseFast) | 11.89 | 563 | 904.8 | 16 |
 | V (-prod) | 2.04 | 139 | 1094.1 | 183 |
-| deoxlang (C backend) | 0.17 | 87 | 395.0 | 66 |
-| deoxlang (LLVM backend) | 0.14 | 87 | 442.1 | 66 |
-| deoxlang, arenas (C backend) | 0.04 | 87 | 172.8 | 20 |
+| deox (C backend) | 0.17 | 87 | 395.0 | 66 |
+| deox (LLVM backend) | 0.14 | 87 | 442.1 | 66 |
+| deox, arenas (C backend) | 0.04 | 87 | 172.8 | 20 |
 
 Over arenas the program runs in a quarter of C's time and in 20 MiB, a
 little over Zig's 16, where its counted boxes take 66: no header, no
@@ -587,7 +3586,7 @@ Same machine, toolchains and method as the section below, one run of
 
 ### Summary (run time, ms)
 
-| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | wordcount | 60.5 | 49.4 | 95.5 | 46.8 | 2452.7 | 36.9 | 49.3 | 0.61× | 0.82× | 1.33× |
 | binarytrees | 684.3 | 1083.8 | 652.4 | 900.1 | 1093.1 | 382.6 | 436.7 | 0.56× | 0.64× | 1.14× |
@@ -623,13 +3622,13 @@ Same machine, toolchains and method as the section below, one run of
 | Go (go build) | 0.08 | 1496 | 652.4 | 43 |
 | Zig (ReleaseFast) | 11.37 | 563 | 900.1 | 16 |
 | V (-prod) | 1.99 | 139 | 1093.1 | 191 |
-| deoxlang (C backend) | 0.05 | 87 | 382.6 | 66 |
-| deoxlang (LLVM backend) | 0.04 | 87 | 436.7 | 66 |
+| deox (C backend) | 0.05 | 87 | 382.6 | 66 |
+| deox (LLVM backend) | 0.04 | 87 | 436.7 | 66 |
 
-## 2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deoxlang backends
+## 2026-11-28, seven compilers: C, Rust, Go, Zig, V and both deox backends
 
 Every benchmark in `bench/` now has a Zig and a V version beside the C,
-Rust, Go and deoxlang ones, each the idiomatic program in its language
+Rust, Go and deox ones, each the idiomatic program in its language
 that reads the same input and prints the same output; the suite checks
 the outputs agree before it reports a time. `python3 bench/suite.py
 --runs 5 --micro`, with `$ZIG` and `$V` naming the compilers.
@@ -638,7 +3637,7 @@ Machine: AMD Ryzen AI MAX+ 395 (16 cores, 32 threads), 125 GiB, Arch
 Linux (kernel 7.2), load average under 1. Toolchains: gcc 16.2.1 as
 `cc -O2`, rustc 1.100.1 `-O`, go 1.27.1, zig 0.17.1 `-O ReleaseFast`,
 V 0.5.2 `-prod` (its C at `-O3`, with its default garbage collector),
-deoxlang at this commit, release builds. Run time is the best of 5
+deox at this commit, release builds. Run time is the best of 5
 wall-clock runs of the whole process; peak RSS is the worst of 5, read
 from `wait4`; a run over 120 s is stopped. Compile time is one cold
 build: an empty cache for Go and for Zig, whose standard library is
@@ -646,7 +3645,7 @@ compiled each time, which is most of its 11 s.
 
 ### Summary (run time, ms)
 
-| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | wordcount | 59.5 | 64.1 | 94.1 | 47.0 | 2402.5 | 38.9 | 49.6 | 0.65× | 0.83× | 1.28× |
 | binarytrees | 701.4 | 1095.0 | 696.4 | 902.5 | 1060.5 | 2319.7 | 2348.6 | 3.31× | 3.35× | 1.01× |
@@ -660,7 +3659,7 @@ compiled each time, which is most of its 11 s.
 
 ### Reading it
 
-- **deoxlang** runs at C's speed in `nbody` and `mandelbrot`, within
+- **deox** runs at C's speed in `nbody` and `mandelbrot`, within
   15% of it in `sieve` and `hashmap`, and ahead of it in `wordcount` and
   `dispatch` (where Rust and Zig are ahead of both). `binarytrees` is its one
   outlier, 3.3× C: every node is a counted box, allocated, counted and
@@ -688,7 +3687,7 @@ compiled each time, which is most of its 11 s.
   terms: C makes an OS thread per task and hands off through a mutex
   and a condition variable; Rust uses `std::thread` and `mpsc`; Go its
   goroutines; Zig `std.Io`'s concurrent tasks and queues; V OS threads
-  and its channels; deoxlang its own scheduler. Its output is the
+  and its channels; deox its own scheduler. Its output is the
   program's own timing.
 
 ### Details
@@ -702,8 +3701,8 @@ compiled each time, which is most of its 11 s.
 | Go (go build) | 1.56 | 1577 | 94.1 | 1001 |
 | Zig (ReleaseFast) | 11.74 | 576 | 47.0 | 271 |
 | V (-prod) | 2.56 | 168 | 2402.5 | 2610 |
-| deoxlang (C backend) | 0.05 | 95 | 38.9 | 257 |
-| deoxlang (LLVM backend) | 0.21 | 95 | 49.6 | 258 |
+| deox (C backend) | 0.05 | 95 | 38.9 | 257 |
+| deox (LLVM backend) | 0.21 | 95 | 49.6 | 258 |
 
 outputs agree: `total: 35799047`
 
@@ -716,8 +3715,8 @@ outputs agree: `total: 35799047`
 | Go (go build) | 0.09 | 1496 | 696.4 | 42 |
 | Zig (ReleaseFast) | 11.24 | 563 | 902.5 | 16 |
 | V (-prod) | 1.98 | 139 | 1060.5 | 183 |
-| deoxlang (C backend) | 0.16 | 87 | 2319.7 | 98 |
-| deoxlang (LLVM backend) | 0.15 | 87 | 2348.6 | 98 |
+| deox (C backend) | 0.16 | 87 | 2319.7 | 98 |
+| deox (LLVM backend) | 0.15 | 87 | 2348.6 | 98 |
 
 outputs agree: `long lived tree of depth 18	 check: 524287`
 
@@ -730,8 +3729,8 @@ outputs agree: `long lived tree of depth 18	 check: 524287`
 | Go (go build) | 0.08 | 1496 | 270.5 | 16 |
 | Zig (ReleaseFast) | 11.20 | 580 | 126.2 | 16 |
 | V (-prod) | 2.93 | 226 | 204.9 | 16 |
-| deoxlang (C backend) | 0.17 | 91 | 195.7 | 16 |
-| deoxlang (LLVM backend) | 0.15 | 91 | 151.9 | 16 |
+| deox (C backend) | 0.17 | 91 | 195.7 | 16 |
+| deox (LLVM backend) | 0.15 | 91 | 151.9 | 16 |
 
 outputs agree: `-0.169083134`
 
@@ -744,8 +3743,8 @@ outputs agree: `-0.169083134`
 | Go (go build) | 0.08 | 1492 | 161.6 | 16 |
 | Zig (ReleaseFast) | 11.24 | 560 | 159.7 | 16 |
 | V (-prod) | 1.86 | 131 | 162.8 | 16 |
-| deoxlang (C backend) | 0.14 | 83 | 162.9 | 16 |
-| deoxlang (LLVM backend) | 0.14 | 83 | 162.0 | 16 |
+| deox (C backend) | 0.14 | 83 | 162.9 | 16 |
+| deox (LLVM backend) | 0.14 | 83 | 162.0 | 16 |
 
 outputs agree: `2000x2000 iterations: 97631088`
 
@@ -758,8 +3757,8 @@ outputs agree: `2000x2000 iterations: 97631088`
 | Go (go build) | 0.08 | 1492 | 142.4 | 126 |
 | Zig (ReleaseFast) | 11.42 | 573 | 120.1 | 48 |
 | V (-prod) | 1.87 | 131 | 275.7 | 50 |
-| deoxlang (C backend) | 0.05 | 87 | 128.7 | 50 |
-| deoxlang (LLVM backend) | 0.04 | 83 | 148.7 | 50 |
+| deox (C backend) | 0.05 | 87 | 128.7 | 50 |
+| deox (LLVM backend) | 0.04 | 83 | 148.7 | 50 |
 
 outputs agree: `primes up to 50000000: 3001134`
 
@@ -772,8 +3771,8 @@ outputs agree: `primes up to 50000000: 3001134`
 | Go (go build) | 0.08 | 1496 | 309.0 | 114 |
 | Zig (ReleaseFast) | 11.71 | 585 | 162.0 | 102 |
 | V (-prod) | 2.20 | 151 | 224.0 | 115 |
-| deoxlang (C backend) | 0.22 | 91 | 196.7 | 106 |
-| deoxlang (LLVM backend) | 0.20 | 91 | 245.0 | 106 |
+| deox (C backend) | 0.22 | 91 | 196.7 | 106 |
+| deox (LLVM backend) | 0.20 | 91 | 245.0 | 106 |
 
 outputs agree: `strings: 250000 hits 31249875000`
 
@@ -786,8 +3785,8 @@ outputs agree: `strings: 250000 hits 31249875000`
 | Go (go build) | 0.08 | 1514 | 224.9 | 90 |
 | Zig (ReleaseFast) | 11.60 | 583 | 523.9 | 75 |
 | V (-prod) | 2.18 | 152 | over 120 s | — |
-| deoxlang (C backend) | 0.21 | 99 | 248.5 | 91 |
-| deoxlang (LLVM backend) | 0.19 | 95 | 331.7 | 90 |
+| deox (C backend) | 0.21 | 99 | 248.5 | 91 |
+| deox (LLVM backend) | 0.19 | 95 | 331.7 | 90 |
 
 outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
 
@@ -800,8 +3799,8 @@ outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
 | Go (go build) | 0.12 | 1512 | 158.1 | 83 |
 | Zig (ReleaseFast) | 12.40 | 617 | 82.0 | 33 |
 | V (-prod) | 2.95 | 226 | 166.4 | 68 |
-| deoxlang (C backend) | 0.21 | 91 | 127.8 | 73 |
-| deoxlang (LLVM backend) | 0.20 | 87 | 164.5 | 74 |
+| deox (C backend) | 0.21 | 91 | 127.8 | 73 |
+| deox (LLVM backend) | 0.20 | 87 | 164.5 | 74 |
 
 outputs agree: `34962334951.7 181 2147482401 431054001`
 
@@ -814,8 +3813,8 @@ outputs agree: `34962334951.7 181 2147482401 431054001`
 | Go (go build) | 0.09 | 1496 | 134.1 | 276 |
 | Zig (ReleaseFast) | 11.35 | 576 | 545.8 | 19 |
 | V (-prod) | 2.32 | 152 | 8560.0 | 1284 |
-| deoxlang (C backend) | 0.23 | 87 | 305.8 | 413 |
-| deoxlang (LLVM backend) | 0.17 | 87 | 236.8 | 412 |
+| deox (C backend) | 0.23 | 87 | 305.8 | 413 |
+| deox (LLVM backend) | 0.17 | 87 | 236.8 | 412 |
 
 C (cc -O2):
 
@@ -852,14 +3851,14 @@ pingpong 200000 round trips: 86 ms
 spawn storm 100000 tasks: 8943 ms (sum 100000)
 ```
 
-deoxlang (C backend):
+deox (C backend):
 
 ```
 pingpong 200000 round trips: 26 ms
 spawn storm 100000 tasks: 269 ms (sum 100000)
 ```
 
-deoxlang (LLVM backend):
+deox (LLVM backend):
 
 ```
 pingpong 200000 round trips: 28 ms
@@ -1465,10 +4464,10 @@ of 3, sources in the session's scratch and not kept:
 | Rust `regex` 1 | 1 900 |
 | C, PCRE2 10 (no JIT) | 5 900 |
 | Go `regexp` | 19 000 |
-| deoxlang `regex`, C backend | 56 000 |
+| deox `regex`, C backend | 56 000 |
 | C, libc POSIX `regexec` | 85 000 |
-| deoxlang `regex`, LLVM backend | 108 000 |
-| deoxlang `regex` before today | 187 000 |
+| deox `regex`, LLVM backend | 108 000 |
+| deox `regex` before today | 187 000 |
 
 Rust and PCRE2 find the literal class with vector instructions and
 run a DFA or a backtracker on the rest; Go runs a one-pass NFA. Ours
@@ -1711,7 +4710,7 @@ a recursion that deep.
 
 ## 2026-11-18, the two backends
 
-`bench/suite.py` now builds every deoxlang program with both
+`bench/suite.py` now builds every deox program with both
 backends. Run time in ms, best of 5, same machine and toolchains; the
 C backend is `deox build`, the LLVM backend `deox build
 -backend=llvm` (clang 21 on the IR).
@@ -1757,7 +4756,7 @@ ask for yet. Peak memory is the same under both backends.
 The same nine programs, rerun once every weak point but the last had
 been worked on. Run time in ms, best of 5, same machine and toolchains.
 
-| benchmark | C | Rust | Go | deoxlang before | deoxlang now | now / C |
+| benchmark | C | Rust | Go | deox before | deox now | now / C |
 |---|---:|---:|---:|---:|---:|---:|
 | wordcount | 33.4 | 67.9 | 108.1 | 59.6 | 47.3 | 1.42× |
 | binarytrees | 968.4 | 1152.1 | 843.2 | 1186.9 | 1116.1 | 1.15× |
@@ -1804,7 +4803,7 @@ checksum. Apple M4 Pro, macOS, 14 workers; Apple clang 21, rustc 1.92,
 go 1.26. Compile times are warm except Go's first, which builds the
 standard library.
 
-| benchmark | what it stresses | C | Rust | Go | deoxlang | deox / C |
+| benchmark | what it stresses | C | Rust | Go | deox | deox / C |
 |---|---|---:|---:|---:|---:|---:|
 | wordcount | I/O, field scanning, tasks | 32.0 | 64.2 | 100.2 | 59.6 | 1.86× |
 | binarytrees | allocation and release | 971 | 1154 | 824 | 1187 | 1.22× |
@@ -1819,13 +4818,13 @@ standard library.
 Run time in ms. Peak RSS, where it differs: binarytrees 17 / 18 / 40 /
 98 MiB; hashmap 199 / 144 / 133 / 205; tasks 1565 / 10 / 266 / 1584;
 sieve 49 / 49 / 126 / 51. Stripped binaries: C 32 KiB, Rust 345–397,
-Go 2.3 MiB, deoxlang 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
-0.11–0.33, deoxlang 0.08–0.10.
+Go 2.3 MiB, deox 69. Warm compile: C 0.06 s, Rust 0.11–0.19, Go
+0.11–0.33, deox 0.08–0.10.
 
 The C rows are what a C programmer gets from the platform: `qsort`,
 `strstr`, a hand-rolled open-addressing map, pthreads with a condition
 variable per hand-off. The tasks row shows a thread per task costing
-30 s in C and 1.5 s in Rust; deoxlang's 257 ms is 14 ms of ping-pong
+30 s in C and 1.5 s in Rust; deox's 257 ms is 14 ms of ping-pong
 and 160 ms of storm, against Go's 35 and 63.
 
 ### What the suite found and what was fixed
@@ -1986,9 +4985,9 @@ ok/tasks.dx` chain two thousand tasks through unbuffered channels in
 | C (clang -O2) | 0.08 | 33 | 33 | 32.3 | 257 |
 | Rust (rustc -O) | 0.50 | 484 | 364 | 62.9 | 257 |
 | Go (go build) | 1.60 | 2467 | 2361 | 95.9 | 1002 |
-| deoxlang (deox build) | 0.42 | 53 | 51 | 55.5 | 257 |
+| deox (deox build) | 0.42 | 53 | 51 | 55.5 | 257 |
 
-The deoxlang row is `examples/wordcount.dx` compiled by the first C
+The deox row is `examples/wordcount.dx` compiled by the first C
 backend (`internal/cgen`) with the version 0 runtime: reference counting
 with a per-object shared flag, tasks as OS threads, channels as mutex and
 condition variable. Against the targets set in the baseline:
@@ -2012,34 +5011,34 @@ condition variable. Against the targets set in the baseline:
 Compile time measures `deox build` end to end: check, generate, and
 `cc -O2`. The deox binary itself is built beforehand and not timed.
 
-## 2026-11-16, baseline before any deoxlang backend exists
+## 2026-11-16, baseline before any deox backend exists
 
 | language | compile (s) | binary (KiB) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
 |---|---:|---:|---:|---:|---:|
 | C (clang -O2) | 0.10 | 33 | 33 | 35.6 | 257 |
 | Rust (rustc -O) | 0.17 | 484 | 364 | 68.2 | 257 |
 | Go (go build) | 1.65 | 2467 | 2361 | 99.4 | 969 |
-| deoxlang | — | — | — | — | — |
+| deox | — | — | — | — | — |
 
 Reading the baseline:
 
 - **Peak RSS of 257 MiB for C and Rust is the corpus itself**: every file is
   read whole and all eight are in memory at once. That is the floor for this
-  program shape. deoxlang's target is to sit on that floor.
+  program shape. deox's target is to sit on that floor.
 - **Go uses 3.8× that** because the transliteration calls `strings.Fields`,
   which allocates a slice header for every word, and because `string(data)`
-  copies the file. The deoxlang source has the same `strings.fields` call,
+  copies the file. The deox source has the same `strings.fields` call,
   so whether it lands at 257 or 969 MiB depends on whether that function
   returns a lazily iterated view or an allocated list. The spec's borrow
   rules make the lazy form the natural one; this row will tell.
 - **Rust is 2× slower than C** here because `read_to_string` validates
-  UTF-8 over the whole buffer before counting. deoxlang strings are not
+  UTF-8 over the whole buffer before counting. deox strings are not
   validated (SPEC §5.1), so it should not pay this.
 - **Go's compile time** includes building the standard library from a cold
   cache; its warm rebuild of just this file is around a tenth of that. The
-  deoxlang column will report the same cold number for fairness.
+  deox column will report the same cold number for fairness.
 
-Targets for the deoxlang row, in order of importance: RSS at the C floor,
+Targets for the deox row, in order of importance: RSS at the C floor,
 run time within 1.5× of C, binary under 500 KiB stripped, compile time under
 Rust's.
 

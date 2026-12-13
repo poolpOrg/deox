@@ -1,12 +1,14 @@
-// Package lexer turns deoxlang source into tokens.
+// Package lexer turns deox source into tokens.
 //
 // Newline handling follows Go: a NEWLINE token is emitted at the end of a
 // line when the last token on that line could end a statement (an
 // identifier, a literal, return/break/continue/nil/true/false, a closing
-// bracket, or ?). Every other line break is whitespace.
+// bracket, or ?) and the next line does not begin with a selector's dot,
+// which continues the expression. Every other line break is whitespace.
 package lexer
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -34,11 +36,14 @@ type Comment struct {
 }
 
 type Lexer struct {
-	src    []byte
-	off    int // current byte offset
-	line   int
-	col    int
-	last   token.Kind // last emitted token kind, for newline insertion
+	src  []byte
+	off  int // current byte offset
+	line int
+	col  int
+	last token.Kind // last emitted token kind, for newline insertion
+	// recent are the last four tokens emitted, the latest last: a
+	// string after X.command( may be a command literal.
+	recent [4]token.Token
 	errors []*Error
 	// Comments collects every comment in source order.
 	Comments []Comment
@@ -99,18 +104,68 @@ func (l *Lexer) advance(n int) {
 
 func (l *Lexer) emit(kind token.Kind, lit string, pos token.Pos) token.Token {
 	l.last = kind
-	return token.Token{Kind: kind, Lit: lit, Pos: pos}
+	t := token.Token{Kind: kind, Lit: lit, Pos: pos}
+	copy(l.recent[:], l.recent[1:])
+	l.recent[3] = t
+	return t
+}
+
+// afterCommand reports whether the tokens before a string are
+// X.command(, where a string closed directly by ) is a command literal
+// (docs/commands.md).
+func (l *Lexer) afterCommand() bool {
+	r := l.recent
+	return r[0].Kind == token.IDENT && r[1].Kind == token.PERIOD && r[2].Kind == token.IDENT && r[2].Lit == "command" && r[3].Kind == token.LPAREN
+}
+
+// tryCmdString scans the string at pos as a command literal's body.
+// It is one only when it reads without an error and its closing quote
+// is followed directly by ): otherwise nothing is consumed and ok is
+// false, and the string is an ordinary one, as in
+// process.command("ls", args) or a method of that name on any other
+// value. The checker reads the body back as a plain string when X
+// turns out not to be os/process.
+func (l *Lexer) tryCmdString(pos token.Pos) (token.Token, bool) {
+	off, line, col, src, nerr, last, recent := l.off, l.line, l.col, l.src, len(l.errors), l.last, l.recent
+	t := l.scanCmdString(pos)
+	if len(l.errors) == nerr && l.peekByte(0) == ')' {
+		return t, true
+	}
+	l.off, l.line, l.col, l.src, l.errors, l.last, l.recent = off, line, col, src, l.errors[:nerr], last, recent
+	return token.Token{}, false
 }
 
 // needsNewline reports whether a line break after the last token is a
-// statement terminator.
+// statement terminator. A `!` ends a type, `T!`, where a line may end:
+// as an operator it is a prefix one, which a line does not end on.
 func (l *Lexer) needsNewline() bool {
 	switch l.last {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING,
 		token.FSTRING, token.CMDSTRING, token.RUNE, token.RETURN, token.BREAK, token.CONTINUE,
 		token.NIL, token.TRUE, token.FALSE, token.RPAREN, token.RBRACK,
-		token.RBRACE, token.QUESTION:
+		token.RBRACE, token.QUESTION, token.NOT:
 		return true
+	}
+	return false
+}
+
+// continuesWithDot reports whether the next line that holds code
+// begins with a selector's dot, which continues the expression before
+// the line break: `users\n    .filter(f)` is one expression. Blank
+// lines between are passed over, a comment is not: the formatter keeps
+// a comment beside a statement, not inside one. `..` and `..=` are not
+// a selector and do not continue.
+func (l *Lexer) continuesWithDot() bool {
+	i := l.off
+	for i < len(l.src) {
+		switch c := l.src[i]; {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			i++
+		case c == '.':
+			return i+1 >= len(l.src) || l.src[i+1] != '.'
+		default:
+			return false
+		}
 	}
 	return false
 }
@@ -139,7 +194,7 @@ func (l *Lexer) Next() token.Token {
 
 		if c == '\n' {
 			l.advance(1)
-			if l.needsNewline() {
+			if l.needsNewline() && !l.continuesWithDot() {
 				return l.emit(token.NEWLINE, "", pos)
 			}
 			continue
@@ -174,7 +229,7 @@ func (l *Lexer) Next() token.Token {
 				l.advance(1)
 			}
 			l.Comments = append(l.Comments, Comment{Pos: pos, Text: string(l.src[start:l.off]), Block: true})
-			if sawNewline && l.needsNewline() {
+			if sawNewline && l.needsNewline() && !l.continuesWithDot() {
 				return l.emit(token.NEWLINE, "", pos)
 			}
 			continue
@@ -188,11 +243,12 @@ func (l *Lexer) Next() token.Token {
 			}
 			return l.scanRawString(pos)
 		}
-		// A command literal, cmd"...": the prefix only directly
-		// before the quote, so cmd stays a name elsewhere.
+		// The command literal's old spelling, cmd"...": read as one,
+		// so that what follows parses, and refused with the new one.
 		if c == 'c' && l.peekByte(1) == 'm' && l.peekByte(2) == 'd' && l.peekByte(3) == '"' && (l.off == 0 || !isIdentByte(l.src[l.off-1])) {
+			l.errorf(pos, "a command literal is written process.command(\"...\"), with os/process imported; cmd\"...\" is its old spelling")
 			l.advance(3)
-			return l.scanCmdString(pos)
+			return l.scanCmdString(l.pos())
 		}
 
 		switch {
@@ -209,6 +265,11 @@ func (l *Lexer) Next() token.Token {
 		case isDigit(c):
 			return l.scanNumber(pos)
 		case c == '"':
+			if l.afterCommand() {
+				if t, ok := l.tryCmdString(pos); ok {
+					return t
+				}
+			}
 			return l.scanString(pos)
 		case c == '\'':
 			return l.scanRune(pos)
@@ -404,15 +465,45 @@ func (l *Lexer) scanCmdString(pos token.Pos) token.Token {
 	return l.scanInterpolated(pos, token.CMDSTRING)
 }
 
+// PlainString reports whether body, between quotes, reads as an
+// ordinary string literal whose text is body.
+func PlainString(body string) bool {
+	l := New([]byte("\"" + body + "\""))
+	t, rest := l.Next(), l.Next()
+	if rest.Kind == token.NEWLINE {
+		rest = l.Next()
+	}
+	return len(l.errors) == 0 && t.Kind == token.STRING && t.Lit == body && rest.Kind == token.EOF
+}
+
+// CmdError is the first error in body read as a command literal's
+// text, or "" when there is none.
+func CmdError(body string) string {
+	l := New([]byte("\"" + body + "\""))
+	l.scanCmdString(l.pos())
+	if len(l.errors) > 0 {
+		return l.errors[0].Msg
+	}
+	return ""
+}
+
 func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	l.advance(1) // opening quote
 	start := l.off
 	depth := 0
 	quoted := false
+	open, openLine, openCol := -1, 0, 0 // the brace that began the outer expression
 	for {
 		if l.off >= len(l.src) || (depth == 0 && l.src[l.off] == '\n') {
+			if kind == token.FSTRING && open >= 0 {
+				// Unterminated after an expression brace: a brace left
+				// open, the string's quote read inside it.
+				if t, ok := l.unclosedBrace(pos, start, open, openLine, openCol); ok {
+					return t
+				}
+			}
 			if kind == token.CMDSTRING {
-				l.errorf(pos, "unterminated cmd literal")
+				l.errorf(pos, "unterminated command literal")
 			} else {
 				l.errorf(pos, "unterminated f-string literal")
 			}
@@ -443,6 +534,9 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 				l.advance(2)
 				continue
 			}
+			if depth == 0 {
+				open, openLine, openCol = l.off, l.line, l.col
+			}
 			depth++
 			l.advance(1)
 		case c == '}':
@@ -453,7 +547,7 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 				}
 				what := "f-string"
 				if kind == token.CMDSTRING {
-					what = "cmd literal"
+					what = "command literal"
 				}
 				l.errorf(pos, "unmatched '}' in %s; write '}}' for a literal brace", what)
 				l.advance(1)
@@ -496,6 +590,32 @@ func (l *Lexer) scanInterpolated(pos token.Pos, kind token.Kind) token.Token {
 	}
 }
 
+// unclosedBrace reads f"value {x" as the f-string it was meant to be:
+// an expression brace not closed by the end of its line, with the
+// string's closing quote after it on that line. The brace is reported,
+// once, and the literal ends at that quote, the brace written as text,
+// so that what follows the string is read as it stands. ok is false
+// when there is no such quote; the literal is then unterminated.
+func (l *Lexer) unclosedBrace(pos token.Pos, start, open, openLine, openCol int) (token.Token, bool) {
+	end := bytes.IndexByte(l.src[open:], '\n')
+	if end < 0 {
+		end = len(l.src)
+	} else {
+		end += open
+	}
+	q := bytes.LastIndexByte(l.src[open:end], '"')
+	if q < 0 {
+		return token.Token{}, false
+	}
+	q += open
+	l.errorf(token.Pos{Line: openLine, Col: openCol, Offset: open + l.base}, "this { is not closed on its line: close the expression, {x}, or write {{ for a brace")
+	lit := string(l.src[start:open]) + "{" + string(l.src[open:q])
+	l.off = q + 1
+	l.line = openLine
+	l.col = openCol + q + 1 - open // columns count bytes, as advance does
+	return l.emit(token.FSTRING, lit, pos), true
+}
+
 func (l *Lexer) scanRune(pos token.Pos) token.Token {
 	l.advance(1) // opening quote
 	start := l.off
@@ -507,6 +627,18 @@ func (l *Lexer) scanRune(pos token.Pos) token.Token {
 	}
 	lit := string(l.src[start:l.off])
 	if l.peekByte(0) != '\'' {
+		// 'hello': a string in another language's quotes, closed on
+		// its line. Reported once, and read as the string.
+		end := bytes.IndexByte(l.src[l.off:], '\n')
+		if end < 0 {
+			end = len(l.src) - l.off
+		}
+		if q := bytes.IndexByte(l.src[l.off:l.off+end], '\''); q >= 0 {
+			body := string(l.src[start : l.off+q])
+			l.errorf(pos, "a string is written in double quotes, \"%s\"; '...' holds one rune", body)
+			l.advance(q + 1)
+			return l.emit(token.STRING, body, pos)
+		}
 		l.errorf(pos, "unterminated rune literal")
 		return l.emit(token.RUNE, lit, pos)
 	}

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""SHA-256 and AES-GCM: std/crypto's portable code against OpenSSL.
+"""std/crypto against OpenSSL.
 
 Builds bench/crypto/c/crypto.c over OpenSSL's EVP and
-bench/crypto/deox/crypto.dx with both deoxlang backends, checks that
-every build computes the same digests and sealed messages, and only
-then times each: SHA-256, AES-128-GCM and AES-256-GCM seal of 64
-bytes, 1 KiB, 16 KiB and 1 MiB, in MB (10^6 bytes) a second. The
-table goes to stdout and bench/out/crypto.md.
+bench/crypto/deox/crypto.dx with both deox backends, checks that
+every build computes the same digests, sealed messages, shared secrets,
+keys and signatures, and only then times each. The hashes (SHA-256,
+SHA-512, BLAKE2b-512, BLAKE2s-256) and the AEADs' seal (AES-128 and
+AES-256 in GCM and GCM-SIV, ChaCha20-Poly1305) run over 64 bytes,
+511 bytes, 1 KiB, 1400 bytes, 16 KiB and 1 MiB, in MB (10^6 bytes) a
+second; X25519, Ed25519 signing and verification, ML-KEM-768 and
+ML-DSA-65 one operation at a time, in µs an operation. The tables go to stdout and
+bench/out/crypto.md.
 
     python3 bench/crypto/run.py [--ms N] [--runs N] [--check]
 
@@ -26,7 +30,14 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(REPO, "bench", "out")
-NAMES = {"sha256": "SHA-256", "aes128gcm": "AES-128-GCM seal", "aes256gcm": "AES-256-GCM seal"}
+NAMES = {"sha256": "SHA-256", "aes128gcm": "AES-128-GCM seal", "aes256gcm": "AES-256-GCM seal",
+         "aes128gcmsiv": "AES-128-GCM-SIV seal", "aes256gcmsiv": "AES-256-GCM-SIV seal",
+         "chacha20poly1305": "ChaCha20-Poly1305 seal", "sha512": "SHA-512", "blake2b512": "BLAKE2b-512",
+         "blake2s256": "BLAKE2s-256", "x25519": "X25519 shared secret", "ed25519sign": "Ed25519 sign",
+         "ed25519verify": "Ed25519 verify", "mlkem768keygen": "ML-KEM-768 key generation",
+         "mlkem768encaps": "ML-KEM-768 encapsulation", "mlkem768decaps": "ML-KEM-768 decapsulation",
+         "mldsa65keygen": "ML-DSA-65 key generation", "mldsa65sign": "ML-DSA-65 sign",
+         "mldsa65verify": "ML-DSA-65 verify"}
 
 
 def openssl_prefix():
@@ -63,7 +74,7 @@ def build():
     run(["cc", "-std=gnu11", "-O2", *flags, "-o", c, os.path.join(HERE, "c", "crypto.c"), "-lcrypto"])
     bins = {"OpenSSL": c}
     src = os.path.join(HERE, "deox", "crypto.dx")
-    for label, backend in (("deoxlang C backend", "c"), ("deoxlang LLVM backend", "llvm")):
+    for label, backend in (("deox C backend", "c"), ("deox LLVM backend", "llvm")):
         b = os.path.join(OUT, "crypto_" + backend)
         run([deox, "build", "-backend=" + backend, "-o", b, src])
         bins[label] = b
@@ -78,11 +89,15 @@ def main():
     a = ap.parse_args()
     bins = build()
     ref = run([bins["OpenSSL"], "check"])
+    # An OpenSSL before 3.2 has no GCM-SIV, and one before 3.5 no ML-KEM
+    # or ML-DSA, and prints no lines for them: the others are compared
+    # on the algorithms it has.
+    has = {line.split()[0] for line in ref.splitlines()}
     for label, b in bins.items():
-        got = run([b, "check"])
+        got = "".join(l + "\n" for l in run([b, "check"]).splitlines() if l.split()[0] in has)
         if got != ref:
             sys.exit(f"{label} computes other bytes than OpenSSL:\n{got}--- OpenSSL ---\n{ref}")
-    print(f"outputs agree: {len(ref.splitlines())} digests", file=sys.stderr)
+    print(f"outputs agree: {len(ref.splitlines())} cases", file=sys.stderr)
     if a.check:
         return
     rates = {}
@@ -95,10 +110,21 @@ def main():
     labels = list(bins)
     rows = ["| algorithm | size | " + " | ".join(f"{l} (MB/s)" for l in labels) + " | OpenSSL / C backend |",
             "|---|---:|" + "---:|" * (len(labels) + 1)]
+    oprows = ["| operation | " + " | ".join(f"{l} (µs)" for l in labels) + " | C backend / OpenSSL |",
+              "|---|" + "---:|" * (len(labels) + 1)]
     for (name, n), r in rates.items():
-        size = f"{n // 1024} KiB" if n >= 1024 and n < 1 << 20 else (f"{n >> 20} MiB" if n >= 1 << 20 else f"{n} B")
-        cells = " | ".join(f"{r[l]:,.1f}" for l in labels)
-        rows.append(f"| {NAMES[name]} | {size} | {cells} | {r['OpenSSL'] / r['deoxlang C backend']:.1f}× |")
+        if n == 0:
+            # Operations a second, as µs an operation.
+            cells = " | ".join(f"{1 / r[l]:,.1f}" if l in r else "—" for l in labels)
+            ratio = f"{r['OpenSSL'] / r['deox C backend']:.1f}×" if "OpenSSL" in r else "—"
+            oprows.append(f"| {NAMES[name]} | {cells} | {ratio} |")
+            continue
+        size = f"{n >> 20} MiB" if n % (1 << 20) == 0 else (f"{n // 1024} KiB" if n % 1024 == 0 else f"{n} B")
+        cells = " | ".join(f"{r[l]:,.1f}" if l in r else "—" for l in labels)
+        ratio = f"{r['OpenSSL'] / r['deox C backend']:.1f}×" if "OpenSSL" in r else "—"
+        rows.append(f"| {NAMES[name]} | {size} | {cells} | {ratio} |")
+    if len(oprows) > 2:
+        rows += [""] + oprows
     report = "\n".join(rows) + "\n"
     with open(os.path.join(OUT, "crypto.md"), "w") as f:
         f.write(report)

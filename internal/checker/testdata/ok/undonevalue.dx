@@ -1,0 +1,43 @@
+// A package-level value checked where a body reaches it before its
+// own pass does, in a check of that body that is then undone (the
+// body learns that it keeps c, #608 step 10), is checked again: what
+// its first check recorded went with the body's. Each value below has
+// its value once, whichever check gave it, and a call that leaves
+// arguments to their defaults builds them once.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+    tag: string
+}
+
+let first: int = uses(Conn{ id: 1 })
+
+let second = 40 + two()
+
+let third: string = "abc"
+
+let fourth: string = label(4)
+
+fn two() -> int => 2
+
+fn label(n: int, prefix: string = "conn", sep: string = dash()) -> string => f"{prefix}{sep}{n}"
+
+fn dash() -> string => "-"
+
+fn uses(c: Conn) -> int {
+    let tag = label(c.id) + fourth
+    let h = Holder{ c: c, tag: tag }
+    println(f"{h.tag} {label(7, "x")}")
+    return h.c.id + second + third.len()
+}
+
+fn main() {
+    println(f"{first} {second} {third.len()} {fourth}")
+    println(uses(Conn{ id: 5 }))
+}

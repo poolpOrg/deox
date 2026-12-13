@@ -219,6 +219,17 @@ func TestWindowsExamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if name == clapExample {
+				// A plug-in is a DLL there, which is not built yet: the
+				// archive of the same package, compiled.
+				cmd := exec.Command(bin, "build", "-buildmode=c-archive", "-target", "windows/amd64", "-o", filepath.Join(t.TempDir(), "libgain.a"), clapLibrary(t))
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "CC=")
+				if msg, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("deox build -buildmode=c-archive -target windows/amd64 %s: %v\n%s", name, err, firstLines(string(msg), 30))
+				}
+				built.Add(1)
+				return
+			}
 			if name == mobileExample {
 				// A phone's library, which a Windows host links as an archive.
 				cmd := exec.Command(bin, "build", "-buildmode=c-archive", "-target", "windows/amd64", "-o", filepath.Join(t.TempDir(), "libgreet.a"), mobileLibrary(t))
@@ -335,7 +346,10 @@ func TestWindowsStdTests(t *testing.T) {
 				t.Fatal(err)
 			}
 			obj := filepath.Join(dir, "prog.o")
-			if out, err := exec.Command(cc, append(append([]string{}, flags...), "-c", "-I", rtDir, "-o", obj, src)...).CombinedOutput(); err != nil {
+			// The dialect of its inline assembly, as deox build gives it
+			// (cgen.AsmFlags).
+			cflags := append(append([]string{}, flags...), cgen.AsmFlags(windows, c)...)
+			if out, err := exec.Command(cc, append(cflags, "-c", "-I", rtDir, "-o", obj, src)...).CombinedOutput(); err != nil {
 				t.Fatalf("std/%s: the tests do not compile for %s: %v\n%s", pkg, windows, err, firstLines(string(out), 30))
 			}
 			if libs == nil && len(cgen.Links(info)) > 0 {

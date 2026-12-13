@@ -3,6 +3,7 @@ package lsp
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -35,6 +36,9 @@ func TestRepositorySources(t *testing.T) {
 		srv.docs[path] = doc
 		sn := srv.snapshot(srv.viewOf(doc))
 		rel, _ := filepath.Rel(root, path)
+		if runtime.GOOS == "darwin" && filepath.Base(path) == "layout.dx" {
+			continue // its @section names are ELF's, refused for darwin
+		}
 		if len(sn.errs) > 0 {
 			if strings.Contains(rel, "_") && !strings.HasSuffix(rel, "_test.dx") && sn.index(path).occs == nil {
 				continue // a file for another platform is not part of the package here

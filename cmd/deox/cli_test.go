@@ -92,8 +92,9 @@ func TestHelp(t *testing.T) {
 	if _, errs, code := cli(t, cache, "", "", "help", "frobnicate"); code != 2 || !strings.Contains(errs, "no command") {
 		t.Errorf("deox help frobnicate: exit %d: %s", code, errs)
 	}
-	if out, errs, code := cli(t, cache, "", "", "frobnicate", "x"); code != 2 || out != "" || !strings.Contains(errs, commandList()) {
-		t.Errorf("deox frobnicate x: exit %d, want the usage on standard error:\n%s%s", code, out, errs)
+	// A mistyped command is one line, not the list (`deox help` has it).
+	if out, errs, code := cli(t, cache, "", "", "frobnicate", "x"); code != 2 || out != "" || errs != "deox: there is no command \"frobnicate\"; `deox help` lists them\n" {
+		t.Errorf("deox frobnicate x: exit %d, want one line on standard error:\n%s%s", code, out, errs)
 	}
 }
 
@@ -161,8 +162,8 @@ func TestStamp(t *testing.T) {
 	}
 }
 
-const unformatted = "fn main() {\nprint(\"hi\")\n        return\n}\n"
-const formatted = "fn main() {\n    print(\"hi\")\n    return\n}\n"
+const unformatted = "fn main() {\nprintln(\"hi\")\n        return\n}\n"
+const formatted = "fn main() {\n    println(\"hi\")\n    return\n}\n"
 
 // TestFmtStdin checks `deox fmt -`: the formatted text and nothing
 // else on standard output, and for a file that does not parse the error
@@ -193,11 +194,11 @@ func TestFmtCheckAndDiff(t *testing.T) {
 	good, bad := filepath.Join(dir, "good.dx"), filepath.Join(dir, "bad.dx")
 	// Changes far apart, to make more than one hunk.
 	var long strings.Builder
-	long.WriteString("fn main() {\nprint(\"first\")\n")
+	long.WriteString("fn main() {\nprintln(\"first\")\n")
 	for i := 0; i < 30; i++ {
-		long.WriteString("    print(\"middle\")\n")
+		long.WriteString("    println(\"middle\")\n")
 	}
-	long.WriteString("  print(\"last\")\n    return\n}")
+	long.WriteString("  println(\"last\")\n    return\n}")
 	for path, text := range map[string]string{good: formatted, bad: long.String()} {
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -214,7 +215,7 @@ func TestFmtCheckAndDiff(t *testing.T) {
 	}
 	diff, _, code := cli(t, cache, dir, "", "fmt", "-d", "bad.dx")
 	if code != 1 || !strings.HasPrefix(diff, "--- bad.dx.orig\n+++ bad.dx\n@@ -1,5 +1,5 @@\n") || strings.Count(diff, "\n@@ ") != 2 ||
-		!strings.Contains(diff, "-print(\"first\")\n+    print(\"first\")\n") || !strings.Contains(diff, "\\ No newline at end of file") {
+		!strings.Contains(diff, "-println(\"first\")\n+    println(\"first\")\n") || !strings.Contains(diff, "\\ No newline at end of file") {
 		t.Errorf("deox fmt -d bad.dx: exit %d\n%s", code, diff)
 	}
 	if now, _ := os.ReadFile(bad); string(now) != long.String() {
@@ -339,12 +340,12 @@ import "strings"
 fn main() -> Result[(), io.Error] {
     let args = os.args()
     for i in 1..args.len() {
-        print(args[i])
+        println(args[i])
     }
-    let mut in = os.stdin()
-    let text = io.read_all(&in)?
+    let mut input = os.stdin()
+    let text = io.read_all(&input)?
     if text.len() > 0 {
-        print(strings.trim(text, "\n"))
+        println(strings.trim(text, "\n"))
     }
     if args.len() > 1 && args[1] == "fail" {
         os.exit(7)
@@ -388,10 +389,10 @@ func TestRunInPlace(t *testing.T) {
 import "os"
 
 fn main() -> Result[(), io.Error] {
-    print("ready")
-    let mut in = os.stdin()
-    let text = io.read_all(&in)?
-    print(text)
+    println("ready")
+    let mut input = os.stdin()
+    let text = io.read_all(&input)?
+    println(text)
     return Ok(())
 }
 `
@@ -512,10 +513,10 @@ func TestScriptCache(t *testing.T) {
 		}
 		return n
 	}
-	write("s.dx", "fn main() {\n    print(\"hi\")\n}\n")
+	write("s.dx", "fn main() {\n    println(\"hi\")\n}\n")
 	write("own/deox.mod", "module example.com/own\n")
 	write("own/lib/lib.dx", "pub fn word() -> string {\n    return \"own\"\n}\n")
-	write("own/main.dx", "import \"example.com/own/lib\"\n\nfn main() {\n    print(lib.word())\n}\n")
+	write("own/main.dx", "import \"example.com/own/lib\"\n\nfn main() {\n    println(lib.word())\n}\n")
 	for range 2 {
 		if out, errs, code := run(nil, "s.dx"); code != 0 || out != "hi\n" {
 			t.Fatalf("deox run s.dx: exit %d\n%s%s", code, out, errs)
@@ -534,7 +535,7 @@ func TestScriptCache(t *testing.T) {
 		t.Fatal("no unpacked prelude in the cache")
 	}
 	for _, p := range preludes {
-		if err := os.WriteFile(p, []byte("this is not deoxlang\n"), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte("this is not deox\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -555,7 +556,7 @@ func TestScriptCache(t *testing.T) {
 			t.Errorf("deox run with %s: exit %d, want the front end to run and fail on the prelude\n%s%s", c.what, code, out, errs)
 		}
 	}
-	write("s.dx", "fn main() {\n    print(\"hi again\")\n}\n")
+	write("s.dx", "fn main() {\n    println(\"hi again\")\n}\n")
 	if out, errs, code := run(nil, "s.dx"); code == 0 || !strings.Contains(errs, "prelude") {
 		t.Errorf("deox run s.dx, edited: exit %d, want the front end to run and fail on the prelude\n%s%s", code, out, errs)
 	}
@@ -565,14 +566,14 @@ func TestScriptCache(t *testing.T) {
 	if err := os.CopyFS(std, os.DirFS(filepath.Join("..", "..", "std"))); err != nil {
 		t.Fatal(err)
 	}
-	write("s.dx", "fn main() {\n    print(\"hi\")\n}\n")
+	write("s.dx", "fn main() {\n    println(\"hi\")\n}\n")
 	env := []string{"DEOX_STD=" + std}
 	for range 2 {
 		if out, errs, code := run(env, "s.dx"); code != 0 || out != "hi\n" {
 			t.Fatalf("deox run s.dx with $DEOX_STD: exit %d\n%s%s", code, out, errs)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(std, "prelude", "prelude.dx"), []byte("this is not deoxlang\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(std, "prelude", "prelude.dx"), []byte("this is not deox\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, errs, code := run(env, "s.dx"); code == 0 || !strings.Contains(errs, "prelude") {
@@ -672,8 +673,8 @@ func TestUnusedTablesAreDropped(t *testing.T) {
 	dir, cache := t.TempDir(), t.TempDir()
 	plain := filepath.Join(dir, "plain.dx")
 	uni := filepath.Join(dir, "uni.dx")
-	os.WriteFile(plain, []byte("fn main() {\n    print(\"hello\")\n}\n"), 0o644)
-	os.WriteFile(uni, []byte("import \"unicode\"\n\nfn main() {\n    print(f\"hello {unicode.is_letter('a')}\")\n}\n"), 0o644)
+	os.WriteFile(plain, []byte("fn main() {\n    println(\"hello\")\n}\n"), 0o644)
+	os.WriteFile(uni, []byte("import \"unicode\"\n\nfn main() {\n    println(f\"hello {unicode.is_letter('a')}\")\n}\n"), 0o644)
 	size := func(src string, flags ...string) int64 {
 		t.Helper()
 		bin := filepath.Join(dir, "bin")
@@ -741,11 +742,25 @@ func TestTestHonoursCFlags(t *testing.T) {
 // runtime.stack_remaining, and a task that is still parked, holding
 // memory, when the process ends. Before the runtime told the sanitizer
 // of its stacks these were reports of wild writes, stack overflows the
-// prologue check had not seen, and leaks.
+// prologue check had not seen, and leaks. Under either backend: the
+// LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestSanitizerKnowsTheTaskStacks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
 	}
+	for _, b := range []string{"c", "llvm"} {
+		t.Run(b, func(t *testing.T) {
+			if b == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			sanitizerKnowsTheTaskStacks(t, b)
+		})
+	}
+}
+
+func sanitizerKnowsTheTaskStacks(t *testing.T, backend string) {
 	dir, cache := t.TempDir(), t.TempDir()
 	std, err := filepath.Abs("../../std")
 	if err != nil {
@@ -753,7 +768,7 @@ func TestSanitizerKnowsTheTaskStacks(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "p.dx"), []byte("pub fn one() -> int { return 1 }\n"), 0o644)
 	os.WriteFile(filepath.Join(dir, "p_test.dx"), []byte(sanitizerTests), 0o644)
-	cmd := exec.Command(driver(t), "test", dir)
+	cmd := exec.Command(driver(t), "test", "-backend="+backend, dir)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DEOX_CACHE="+cache, "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=address,undefined")
 	out, err := cmd.CombinedOutput()
@@ -769,28 +784,32 @@ const sanitizerTests = `import "ffi"
 import "net"
 import "runtime"
 import "sync"
+import "task"
 import "time"
 
-fn relay(from: own chan int, to: own chan int) {
+fn relay(from: chan int, to: chan int) {
     for v in from { to <- v + 1 }
     close(to)
 }
 
 @test fn tasks_hand_values_on() {
     let first = chan int()
-    let mut last = first.copy()
+    let mut last = first
+    let relays = task.group()
     for _ in 0..20 {
         let next = chan int()
-        spawn relay(last, next.copy())
+        let (from, to) = (last, next)
+        relays.start(fn() { relay(from, to) })
         last = next
     }
-    spawn fn() {
+    let feed = first
+    relays.start(fn() {
         for i in 0..200 {
-            first <- i
+            feed <- i
             if i % 50 == 0 { time.sleep(time.millisecond) }
         }
-        close(first)
-    }
+        close(feed)
+    })
     let mut sum = 0
     for v in last { sum += v }
     assert(sum == 199 * 200 / 2 + 200 * 20, f"the sum through twenty tasks: {sum}")
@@ -810,7 +829,7 @@ fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     return 0 as ffi.c_int
 }
 
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 @test fn c_calls_back() {
     let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
@@ -818,7 +837,7 @@ extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(
     assert(xs[0] as int == 1 && xs[7] as int == 8, "sorted through a callback")
 }
 
-fn down(n: int, low: mut size) -> int {
+fn down(n: int, low: mut int) -> int {
     if n == 0 {
         low = runtime.stack_remaining()
         return 0
@@ -827,33 +846,39 @@ fn down(n: int, low: mut size) -> int {
 }
 
 @test fn a_recursion_is_sized_by_the_room_there_is() {
-    let mut low: size = 0
+    let mut low: int = 0
     let before = runtime.stack_remaining()
     down(64, &low)
     let cost = (before - low) / 64 + 1
     let deep = runtime.with_stack_get(16 << 20, fn() => (runtime.stack_remaining() / 4 * 3 / cost) as int)
     assert(deep > 10000, f"16 MiB hold {deep} levels of {cost} bytes")
-    let mut at_bottom: size = 0
+    let mut at_bottom: int = 0
     assert(runtime.with_stack_get(16 << 20, fn() => down(deep, &at_bottom)) == deep, "as deep as that")
     assert(at_bottom > 0, "with room to spare")
 }
 
-fn wait_long(names: own List[string], done: own sync.WaitGroup) {
+fn wait_long(names: List[string], done: sync.WaitGroup) {
     done.done()
     time.sleep(time.hour)
-    print(names.get(0) or "")
+    println(names.get(0) or "")
 }
 
 @test fn a_task_parked_at_the_end_leaks_nothing() {
-    let mut names = List[string]()
+    let mut names = [string][]
     for i in 0..100 { names.push(f"a name that is on the heap {i}") }
     let done = sync.wait_group()
     done.add(1)
-    spawn wait_long(names, done.copy())
+    // The task holds a copy of its group, so that the test's is not the
+    // last: the test returns and leaves it parked.
+    let g = task.group()
+    let (held, d) = (g.copy(), done.copy())
+    g.start(fn() {
+        if !held.is_cancelled() { wait_long(names, d) }
+    })
     done.wait()
 }
 
-fn answer(l: own net.Listener) {
+fn answer(l: mut net.Listener) {
     loop {
         let mut conn = l.accept() or return
         conn.set_stop(time.after(time.second))
@@ -866,7 +891,9 @@ fn answer(l: own net.Listener) {
 @test fn a_closed_connection_lets_go_of_its_stop_channel() {
     let l = net.listen("127.0.0.1:0") or panic("a listener")
     let addr = l.addr()
-    spawn answer(l)
+    let server = task.group()
+    let mut listener = l
+    server.start(fn() { answer(&listener) })
     for i in 0..20 {
         let mut conn = net.dial(addr) or panic("a connection")
         conn.set_stop(time.after(time.second))

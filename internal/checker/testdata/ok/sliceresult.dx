@@ -1,0 +1,75 @@
+// A slice may be a function's result, written -> []T (#608 step 11,
+// part 4; docs/borrowed-results.md, question 1). It views the borrowed
+// parameter, the receiver or the one there is, and a caller holds it
+// as a slice local: the source is not changed while it lives.
+
+struct Column {
+    buf: List[float]
+    start: int
+    len: int
+}
+
+fn (c: Column) values() -> []float => c.buf[c.start..c.start + c.len]
+
+fn (c: Column) head(n: int) -> []float => c.values()[..n]
+
+struct Grid[T] {
+    cells: List[T]
+    width: int
+}
+
+fn (g: Grid[T]) row(i: int) -> []T => g.cells[i * g.width..(i + 1) * g.width]
+
+fn tail(xs: []string) -> []string => xs[1..]
+
+fn whole(xs: List[int]) -> []int => xs[..]
+
+fn middle(xs: []string) -> []string => tail(xs)[..1]
+
+fn nonempty(xs: []string) -> []string {
+    if xs.len() == 0 {
+        return xs
+    }
+    let rest = xs[1..]
+    return rest
+}
+
+// Two borrowed parameters: from names the one it views, until part 7
+// finds it in the body.
+fn shorter(a: []int, b: []int) -> borrow []int from a => a[..b.len()]
+
+fn sum(xs: []float) -> float {
+    let mut s = 0.0
+    for x in xs {
+        s += x
+    }
+    return s
+}
+
+interface Rows {
+    fn first_row() -> []int
+}
+
+fn (g: Grid[int]) first_row() -> []int => g.row(0)
+
+fn main() {
+    let c = Column{ buf: [1.0, 2.0, 3.0, 4.0], start: 1, len: 2 }
+    let v = c.values()
+    println(f"{v.len()} {sum(v)} {sum(c.head(1))}")
+    let g = Grid[int]{ cells: [1, 2, 3, 4, 5, 6], width: 3 }
+    println(f"{g.row(1)[2]} {g.first_row()[0]}")
+    let mut names = ["a", "bb", "c"]
+    {
+        // The source is read-only while a slice of it lives.
+        let t = tail(names)
+        println(f"{t.len()} {middle(names)[0]} {nonempty(names).len()}")
+    }
+    names.push("d")
+    let mut nums = [1, 2, 3]
+    {
+        let w = whole(nums)
+        println(f"{w.len()} {shorter(nums, [9])[0]}")
+    }
+    nums.push(4)
+    println(f"{nums.len()} {names.len()}")
+}

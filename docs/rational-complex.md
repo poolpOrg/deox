@@ -3,9 +3,11 @@
 Status: built. Steps 1 to 6 of "How it would be built" are done; each
 *Done* paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
-needs from deoxlang's numbers beyond the built-in ones and the two
+needs from deox's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
 how much of that the operators and literals sketches already give.
+
+Issue: [#81](https://github.com/poolpOrg/deox/issues/81).
 
 This sketch takes over step 7 of [docs/operators.md](operators.md)
 ("`std/math/rational` and `std/math/complex`") and the rational type
@@ -29,9 +31,9 @@ shows whether its numbers compose:
   denominator in two `bigint.Int`s and reduces them by hand.
 - **Complex arithmetic.** An FFT, a filter's transfer function, a
   quantum state, the roots of a polynomial, a Mandelbrot set. Today
-  each program declares its own `struct C { re: f64, im: f64 }` with
+  each program declares its own `struct C { re: float, im: float }` with
   its own `mul`, and gets `exp` and `sqrt` with the branch cuts wrong.
-- **Generic code.** The same Gaussian elimination over `f64`, over
+- **Generic code.** The same Gaussian elimination over `float`, over
   rationals exactly and over complex numbers, which is what
   docs/operators.md's `ring` and `field` are for, and which needs these
   two types to exist to be tested at all.
@@ -77,7 +79,7 @@ SPEC §3 refuses.
 ## The design
 
 Two packages, `std/math/rational` and `std/math/complex`, written in
-deoxlang, with no compiler support beyond what the operators and
+deox, with no compiler support beyond what the operators and
 literals sketches add for every user type.
 
 ### `rational.Rational`
@@ -101,7 +103,7 @@ Construction and conversion:
 - `rational.from_int(n: int)`, `from_bigint(n: bigint.Int)`,
   `from_ratio(num: bigint.Int, den: bigint.Int) -> Option[Rational]`,
   `None` for a zero denominator, the result reduced.
-- `from_f64(x: f64) -> Option[Rational]`: the exact value of the double,
+- `from_f64(x: float) -> Option[Rational]`: the exact value of the double,
   as `Fraction(0.1)` is; `None` for a NaN or an infinity.
 - `parse(s: string) -> Result[Rational, Error]`: the forms Python's
   `Fraction(str)` takes, `"3/4"`, `"-7"`, `"1.25"`, `"1e-3"`, without
@@ -177,7 +179,7 @@ side. `format()` writes `1+2i`, and `-0` and `nan` as Python does.
 How "over the floats" is expressed was the first open question, and
 is settled (on issue #81): `Complex` is bounded by `numeric`, so
 Gaussian integers and `Complex[Rational]` stay in; the elementary
-functions are package functions over `Complex[T: float]`, a new
+functions are package functions over `Complex[T: floating]`, a new
 marker beside `numeric` (§11.1), `complex.exp(z)` as Go's
 `cmplx.Exp(z)`; and `/`, a method, is on `Complex[T]` for every `T`,
 by the textbook `a * conj(b) / norm(b)`: exact for rationals,
@@ -188,9 +190,9 @@ beyond `|b|` of 1e154 said in its comment. SPEC §11.8 allows no
 method for one instantiation, which is why `/` cannot be for floats
 only.
 
-`f32` has no functions in std/math, which is all `f64`. A `float`
-generic body computes in `f64` and converts the result back, `math.exp(x
-as f64) as T`, which is how many C libraries compute `expf` and is
+`f32` has no functions in std/math, which is all `float`. A `floating`
+generic body computes in `float` and converts the result back,
+`math.exp(x as float) as T`, which is how many C libraries compute `expf` and is
 within an ulp of the correctly rounded `f32`.
 
 ## Errors
@@ -219,7 +221,7 @@ come from: `+` on a `Complex[bool]` is the bound's error, `x: Rational
   every function and leave `Complex[Rational]`, exact complex numbers,
   out. With generics over `numeric` and `float` they are not needed.
 - **A mutable rational**, Go's `z.Add(x, y)`, to reuse buffers. Every
-  other number type in deoxlang is a value, and operators need the
+  other number type in deox is a value, and operators need the
   value form. A hot loop over rationals is a case for a later
   `add_assign` with a `mut` receiver, if profiles ask.
 - **Mixing in one operator**, `r + 1` with `r` a `Rational` and `1` an
@@ -280,8 +282,8 @@ Each step stands alone, with its own test:
    enough that every float result is exact; `z * 2.0`, `2.0 * z`, `z /
    2.0` and the compound assignments; and the text.
 3. **The float functions and division.** `/`, `abs`, `arg`, `polar`,
-   `rect`, and the elementary functions over `Complex[T: float]`, which
-   adds the `float` marker to internal/types and the checker, with a
+   `rect`, and the elementary functions over `Complex[T: floating]`, which
+   adds the `floating` marker to internal/types and the checker, with a
    test of its own. Test:
    `scripts/cmath_vectors.py` writes the values `cmath` gives over a
    grid of finite points, the axes, the branch cuts with both signs of
@@ -358,8 +360,12 @@ Each step stands alone, with its own test:
    relative 1e-9 over `f64` and `Complex[f64]`; `r ** 3` there is
    `Rational.pow`. `Complex[T]` is a ring by its `add`, `sub`, `mul`,
    `neg`, `Complex[T].zero()` and `Complex[T].one()`, and a field by its
-   `div`, Gaussian integers included, whose `div` truncates, as
-   `bigint.Int`'s does (docs/operators.md, step 6). It gains `pow(n:
+   `div`. The Gaussian integers were a field too then, by a `div` that
+   truncated. Since methods may be for some instances only (SPEC
+   §11.8), `div` and `unscale` are declared `where T: field`, so
+   `Complex[int]` is a ring, with `div_round` and `rem` (`%`) for the
+   Euclidean division of the Gaussian integers (docs/operators.md, the
+   open questions). It gains `pow(n:
    u64)`, by squaring, so `z ** n` is exact over the integers.
    std/math/complex/rings_test.dx runs a ring-bounded Horner over
    `Complex[int]` and `Complex[f64]`, Cramer's rule bounded by `field`

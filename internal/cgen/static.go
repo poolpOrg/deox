@@ -41,6 +41,15 @@ const (
 	constList
 	// constBox is a ref T frozen by the checker: an immortal box.
 	constBox
+	// constCell is a recursive value's boxed field frozen by the
+	// checker: an immortal cell (boxed.go), copied on the first change.
+	constCell
+	// constFunc is a function named where a C function pointer is
+	// wanted: the address of its trampoline, or of the C symbol, which
+	// C takes in a static initialiser. A table C reads before any code
+	// of the library runs, CLAP's clap_entry, is one (docs/audio.md,
+	// step 4).
+	constFunc
 )
 
 // constVal is a value known at compile time.
@@ -60,6 +69,11 @@ type constVal struct {
 	agg bool
 	// wide is the kind of a 128-bit integer, i128 or u128.
 	wide string
+	// fn and ref are a constFunc's function and the name that named
+	// it, whose trampoline is written only when the value is: a unit
+	// that merely asks whether a value is constant writes none.
+	fn  *types.Func
+	ref ast.Expr
 }
 
 // staticGlobal returns the constant a package-level value is emitted as,
@@ -174,7 +188,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		if u.Kind == types.String {
 			return &constVal{kind: constString, s: val.S}
 		}
-		if u.Kind == types.F32 || u.Kind == types.F64 {
+		if u.Kind == types.F32 || u.IsDouble() {
 			return &constVal{kind: constFloat, f: cFloatValue(math.Float64frombits(val.Bits))}
 		}
 		bits, signed, ok := intLimits(u)
@@ -222,7 +236,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		}
 		c := &constVal{kind: constStruct, agg: true}
 		for i, f := range u.Fields {
-			if !c.add(g.constValue(val.Elems[i], f.Type)) {
+			if !c.add(g.cellConst(t, f.Type, g.constValue(val.Elems[i], f.Type))) {
 				return nil
 			}
 			c.names = append(c.names, fieldC(f.Name))
@@ -232,6 +246,9 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		n, ok := t.(*types.Named)
 		if !ok || u.Name != "List" || len(n.Args) != 1 {
 			return nil
+		}
+		if _, al := sizeAlign(n.Args[0], 0); al > 16 {
+			return nil // its items would not follow a 16-byte header
 		}
 		c := &constVal{kind: constList, elem: n.Args[0], agg: true}
 		for _, el := range val.Elems {
@@ -265,7 +282,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 		}
 		c := &constVal{kind: constEnum, variant: vr, agg: true}
 		for i, f := range vr.Fields {
-			if !c.add(g.constValue(val.Elems[i], f.Type)) {
+			if !c.add(g.cellConst(en, f.Type, g.constValue(val.Elems[i], f.Type))) {
 				return nil
 			}
 			c.names = append(c.names, fieldName(f, i))
@@ -362,7 +379,7 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		// Folded by the checker in the type it took (SPEC §4.2).
 		if b, ok := want.(*types.Basic); ok {
 			if f.IsFloat {
-				if b.Kind == types.F32 || b.Kind == types.F64 {
+				if b.Kind == types.F32 || b.IsDouble() {
 					return &constVal{kind: constFloat, f: cFloat(f.Float)}
 				}
 				return nil
@@ -386,9 +403,15 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		if v, ok := g.info.Uses[x].(*types.Var); ok {
 			return g.constRef(v, want)
 		}
+		if f := g.info.FuncRefs[x]; f != nil {
+			return g.constFuncRef(x, f)
+		}
 	case *ast.SelectorExpr:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.constVariant(vi, nil, want)
+		}
+		if f := g.info.FuncRefs[x]; f != nil {
+			return g.constFuncRef(x, f)
 		}
 		if sel := g.info.Selections[x]; sel != nil && sel.Kind == checker.SelConst {
 			return g.constExpr(sel.Const, want)
@@ -452,7 +475,7 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 				if fi.Name != f.Name {
 					continue
 				}
-				if !c.add(g.constExpr(fi.Value, f.Type)) {
+				if !c.add(g.cellConst(n, f.Type, g.constExpr(fi.Value, f.Type))) {
 					return nil
 				}
 				c.names = append(c.names, fieldC(f.Name))
@@ -461,6 +484,19 @@ func (g *Gen) constExpr(e ast.Expr, want types.Type) *constVal {
 		return c
 	}
 	return nil
+}
+
+// constFuncRef is f, named by x, as a constant: only where x is a C
+// function pointer and f a plain function of deox with no type
+// arguments, whose trampoline this unit writes. A fn value is a
+// closure the initialiser builds; a C function's prototype is
+// written after the unit's data, and none has needed one.
+func (g *Gen) constFuncRef(x ast.Expr, f *types.Func) *constVal {
+	sig, ok := types.Underlying(g.typeOf(x)).(*types.Signature)
+	if !ok || g.info.FuncRefs[x] != f || sig.Extern != "c" || f.Extern != "" || f.Recv != nil || f.Sig == nil || len(f.Sig.TypeParams) > 0 {
+		return nil
+	}
+	return &constVal{kind: constFunc, fn: f, ref: x}
 }
 
 // zeroBytes reports whether t's zero value is all zero bytes in C: a
@@ -482,6 +518,15 @@ func zeroBytes(t types.Type) bool {
 		return true
 	}
 	return false
+}
+
+// cellConst is the constant a field of type ft in owner holds: in an
+// immortal cell when the field is boxed.
+func (g *Gen) cellConst(owner, ft types.Type, inner *constVal) *constVal {
+	if inner == nil || !g.boxedField(owner, ft) {
+		return inner
+	}
+	return &constVal{kind: constCell, elem: ft, elems: []*constVal{inner}}
 }
 
 func (c *constVal) add(el *constVal) bool {
@@ -524,7 +569,7 @@ func (g *Gen) constVariant(vi *checker.VariantInfo, args []ast.Expr, want types.
 	}
 	c := &constVal{kind: constEnum, variant: vi.Variant, agg: true}
 	for i, a := range args {
-		if !c.add(g.constExpr(a, fields[i].Type)) {
+		if !c.add(g.cellConst(en, fields[i].Type, g.constExpr(a, fields[i].Type))) {
 			return nil
 		}
 		c.names = append(c.names, fieldName(fields[i], i))
@@ -544,7 +589,7 @@ func (g *Gen) constLit(x *ast.BasicLit, want types.Type) *constVal {
 		if !ok {
 			return nil
 		}
-		if b.Kind == types.F32 || b.Kind == types.F64 {
+		if b.Kind == types.F32 || b.IsDouble() {
 			return &constVal{kind: constFloat, f: n.String() + ".0"}
 		}
 		if b.Kind == types.Rune {
@@ -552,7 +597,7 @@ func (g *Gen) constLit(x *ast.BasicLit, want types.Type) *constVal {
 		}
 		return constInteger(n, b)
 	case token.FLOAT:
-		if b.Kind != types.F32 && b.Kind != types.F64 {
+		if b.Kind != types.F32 && !b.IsDouble() {
 			return nil
 		}
 		return &constVal{kind: constFloat, f: strings.ReplaceAll(x.Lit, "_", "")}
@@ -620,7 +665,7 @@ func (g *Gen) constUnary(x *ast.UnaryExpr, want types.Type) *constVal {
 	if x.Op != token.SUB && x.Op != token.TILDE {
 		return nil
 	}
-	if b.Kind == types.F32 || b.Kind == types.F64 {
+	if b.Kind == types.F32 || b.IsDouble() {
 		v := g.constExpr(x.X, want)
 		if v == nil || v.kind != constFloat || x.Op != token.SUB {
 			return nil
@@ -759,7 +804,7 @@ func (g *Gen) constConversion(ci *checker.CallInfo, want types.Type) *constVal {
 		return v
 	case v.kind != constInt || at.Kind == types.Rune || b.Kind == types.Rune:
 		return nil
-	case b.Kind == types.F32 || b.Kind == types.F64:
+	case b.Kind == types.F32 || b.IsDouble():
 		return &constVal{kind: constFloat, f: v.i.String() + ".0"}
 	}
 	return constInteger(v.i, b)
@@ -815,14 +860,27 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 			sb.WriteString("{ 0, 0, 0 }")
 			return
 		}
-		// The items, an array of their own that nothing frees: a
-		// package-level value is never dropped, and a copy of it copies.
+		// The items, in a buffer of their own that nothing frees: a
+		// package-level value is never dropped. Its header is immortal,
+		// DX_LIST_HDR bytes before the items as in any list's buffer,
+		// so a copy shares it and a change copies it (dx_list_unique).
 		var items strings.Builder
 		g.writeConstList(&items, c, 1, true)
 		g.staticN++
 		name := fmt.Sprintf("dxi_%d", g.staticN)
-		fmt.Fprintf(&g.lits, "static const %s %s[%d] = %s;\n", g.cType(c.elem), name, len(c.elems), items.String())
-		fmt.Fprintf(sb, "{ (%s *)%s, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
+		et := g.cType(c.elem)
+		fmt.Fprintf(&g.lits, "static const struct { union { dx_hdr h; char pad[DX_LIST_HDR]; } h; %s a[%d]; } %s = { { { 1, DX_IMMORTAL, 0, 0 } }, %s };\n", et, len(c.elems), name, items.String())
+		fmt.Fprintf(&g.lits, "_Static_assert(offsetof(__typeof__(%s), a) == DX_LIST_HDR, \"a constant list's items follow its header\");\n", name)
+		fmt.Fprintf(sb, "{ (%s *)%s.a, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
+	case constCell:
+		// A boxed field's cell: immortal, so never counted or freed, and
+		// never changed in place (dx_cell_unique), so a change copies it.
+		var val strings.Builder
+		g.writeConst(&val, c.elems[0], depth+1)
+		g.staticN++
+		name := fmt.Sprintf("dxk_%d", g.staticN)
+		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", g.cellName(c.elem), name, val.String())
+		fmt.Fprintf(sb, "&%s", name)
 	case constBox:
 		// Immortal, so never counted or freed; writable, since a weak
 		// handle on it counts itself in the header.
@@ -833,6 +891,18 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 		box := g.boxName(c.elem)
 		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", box, name, val.String())
 		fmt.Fprintf(sb, "&%s", name)
+	case constFunc:
+		name := g.funcRef(c.ref, c.fn)
+		if !g.cbEarly[name] {
+			// Static data comes before the prototypes of the unit:
+			// declared again ahead of it, which C allows.
+			if g.cbEarly == nil {
+				g.cbEarly = map[string]bool{}
+			}
+			g.cbEarly[name] = true
+			g.lits.WriteString(g.cbProtos[name])
+		}
+		sb.WriteString(name)
 	case constEnum:
 		fmt.Fprintf(sb, "{ .tag = %d", c.variant.Index)
 		if len(c.elems) > 0 {

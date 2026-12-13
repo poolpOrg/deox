@@ -24,11 +24,11 @@ link "SDL3"
 
 // The side of a cell, in pixels, and the milliseconds a tick lasts
 // when played.
-let cell: size = 8
+let cell: int = 8
 let tick: u32 = 120
 
 fn main() {
-    let mut script: Option[List[game.Input]] = None
+    let mut script: List[game.Input]? = None
     let args = os.args()
     for i in 1..args.len() {
         let arg = args[i]
@@ -36,17 +36,17 @@ fn main() {
             let text = match os.read_file(strings.trim_prefix(arg, "-script=")) {
                 Ok(t)  => t
                 Err(e) => {
-                    eprint(f"grid: {e}")
+                    eprintln(f"grid: {e}")
                     os.exit(1)
                 }
             }
-            let mut inputs = List[game.Input]()
+            let mut inputs = [game.Input][]
             for line in strings.lines(text) {
                 inputs.push(game.parse(strings.trim(line, " \t\r")))
             }
             script = Some(inputs)
         } else {
-            eprint("usage: grid [-script=FILE]")
+            eprintln("usage: grid [-script=FILE]")
             os.exit(2)
         }
     }
@@ -83,11 +83,11 @@ fn open(scripted: bool) -> (*mut SDL.SDL_Window, *mut SDL.SDL_Renderer) {
     }
 }
 
-fn play(script: Option[List[game.Input]]) {
+fn play(script: List[game.Input]?) {
     let scripted = script.is_some()
     let (window, r) = open(scripted)
     let mut s = game.start(1)
-    let mut t: size = 0
+    let mut t: int = 0
     let mut quit = false
     while !quit {
         let mut input = game.Input.Idle
@@ -117,9 +117,9 @@ fn play(script: Option[List[game.Input]]) {
             unsafe { SDL.SDL_Delay(tick) }
         }
     }
-    print(f"score {s.score} ticks {t} alive {s.alive}")
+    println(f"score {s.score} ticks {t} alive {s.alive}")
     if scripted {
-        print(f"frame {frame(r)}")
+        println(f"frame {frame(r)}")
     }
     unsafe {
         SDL.SDL_DestroyRenderer(r)
@@ -197,9 +197,9 @@ fn frame(r: *mut SDL.SDL_Renderer) -> string {
         }
         let mut h = sha256.new()
         let base = ffi.address[ffi.c_void]((*px).pixels)
-        let row = (*px).w as size * 4
-        for y in 0..(*px).h as size {
-            let p = ffi.ptr_at[ffi.c_void](base + y * (*px).pitch as size)
+        let row = (*px).w as int * 4
+        for y in 0..(*px).h as int {
+            let p = ffi.ptr_at[ffi.c_void](base + y * (*px).pitch as int)
             h.update(ffi.string_from(p, row))
         }
         SDL.SDL_DestroySurface(px)

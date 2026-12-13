@@ -15,7 +15,10 @@
 //   let bytes = point.encode()
 //
 // A field element is five limbs of 51 bits with 128-bit products, and
-// a scalar five limbs of 52 bits in Montgomery form. What is promised
+// a scalar five limbs of 52 bits in Montgomery form. On amd64 CPUs with
+// ADX and BMI2, `x25519` runs its ladder over four limbs of 64 bits
+// instead, multiplied in assembly with MULX and ADX's two carry chains
+// (fe64_amd64.dx), and its tests hold it to the ladder in radix 2^51. What is promised
 // about time: `x25519`, `x25519_base`, `base_mul`, `scalar_reduce`,
 // `scalar_mul_add`, `Scalar.bytes` and `Point.encode` take the same
 // time whatever their inputs hold. They have no branch on and no table
@@ -46,36 +49,38 @@ import "crypto/subtle"
 // most). The inputs of a multiplication may be up to 2^54, which is
 // the sum of four reduced elements, so sums need no reduction before
 // they are multiplied; a subtraction reduces its result.
+//
+// The operations are `@inline`: called, each took its operands and
+// gave its five limbs back through memory, and the ladder spent most
+// of its time in those copies and the calls.
 
 struct Fe {
     v: [5]Secret[u64]
 }
 
-fn fe_zero() -> Fe {
-    return Fe{ v: [0, 0, 0, 0, 0] }
-}
+fn fe_zero() -> Fe => Fe{ v: [0, 0, 0, 0, 0] }
 
-fn fe_one() -> Fe {
-    return Fe{ v: [1, 0, 0, 0, 0] }
-}
+fn fe_one() -> Fe => Fe{ v: [1, 0, 0, 0, 0] }
 
 // The product of two 64-bit words. It cannot overflow 128 bits, and it
 // is spelled as a wrapping multiplication so that it never compiles to
 // an overflow check, which would be a branch on secret data.
-fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
-    return u128.wrapping_mul(a as u128, b as u128)
-}
+@inline
+fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] => u128.wrapping_mul(a as u128, b as u128)
 
+@inline
 fn sum5(a: Secret[u128], b: Secret[u128], c: Secret[u128], d: Secret[u128], e: Secret[u128]) -> Secret[u128] {
     return u128.wrapping_add(u128.wrapping_add(u128.wrapping_add(u128.wrapping_add(a, b), c), d), e)
 }
 
+@inline
 fn sum3(a: Secret[u128], b: Secret[u128], c: Secret[u128]) -> Secret[u128] {
     return u128.wrapping_add(u128.wrapping_add(a, b), c)
 }
 
 // Carries five columns into reduced limbs: what leaves the top comes
 // back at the bottom nineteen times over, since 2^255 = 19.
+@inline
 fn fe_carry(c0: Secret[u128], c1in: Secret[u128], c2in: Secret[u128], c3in: Secret[u128], c4in: Secret[u128]) -> Fe {
     let mask: u64 = 0x7_FFFF_FFFF_FFFF
     let c1 = u128.wrapping_add(c1in, c0 >> 51)
@@ -95,6 +100,7 @@ fn fe_carry(c0: Secret[u128], c1in: Secret[u128], c2in: Secret[u128], c3in: Secr
 }
 
 // Carries limbs of up to 64 bits into reduced ones.
+@inline
 fn fe_reduce(l0: Secret[u64], l1: Secret[u64], l2: Secret[u64], l3: Secret[u64], l4: Secret[u64]) -> Fe {
     let mask: u64 = 0x7_FFFF_FFFF_FFFF
     return Fe{ v: [
@@ -107,6 +113,7 @@ fn fe_reduce(l0: Secret[u64], l1: Secret[u64], l2: Secret[u64], l3: Secret[u64],
 }
 
 // f + g, not reduced: the limbs add.
+@inline
 fn fe_add(f: Fe, g: Fe) -> Fe {
     return Fe{ v: [
         u64.wrapping_add(f.v[0], g.v[0]),
@@ -119,6 +126,7 @@ fn fe_add(f: Fe, g: Fe) -> Fe {
 
 // f - g, reduced. 16p is added first, limb by limb, so that no limb
 // goes below zero while those of g are below 2^55.
+@inline
 fn fe_sub(f: Fe, g: Fe) -> Fe {
     let p0: u64 = 0x7F_FFFF_FFFF_FED0  // 16 * (2^51 - 19)
     let pn: u64 = 0x7F_FFFF_FFFF_FFF0  // 16 * (2^51 - 1)
@@ -131,14 +139,13 @@ fn fe_sub(f: Fe, g: Fe) -> Fe {
     )
 }
 
-fn fe_neg(f: Fe) -> Fe {
-    return fe_sub(fe_zero(), f)
-}
+fn fe_neg(f: Fe) -> Fe => fe_sub(fe_zero(), f)
 
 // f * g, reduced. With limbs below 2^54 a column is five products of
 // 2^54 by 19 * 2^54, below 2^115, and the top column, which has no 19
 // in it, is below 2^111, so that what it carries out times 19 fits a
 // word.
+@inline
 fn fe_mul(f: Fe, g: Fe) -> Fe {
     let f0 = f.v[0]
     let f1 = f.v[1]
@@ -181,6 +188,7 @@ fn fe_mul(f: Fe, g: Fe) -> Fe {
 }
 
 // f * f, reduced, under the bounds of fe_mul.
+@inline
 fn fe_sq(f: Fe) -> Fe {
     let f0 = f.v[0]
     let f1 = f.v[1]
@@ -225,6 +233,7 @@ fn fe_sqn(f: Fe, n: int) -> Fe {
 }
 
 // f * k for a small constant k, reduced.
+@inline
 fn fe_mul_small(f: Fe, k: u64) -> Fe {
     return fe_carry(m(f.v[0], k), m(f.v[1], k), m(f.v[2], k), m(f.v[3], k), m(f.v[4], k))
 }
@@ -259,19 +268,19 @@ fn fe_pow_p58(f: Fe) -> Fe {
 }
 
 // The eight bytes of b at `at` as a little-endian word.
-fn load8(b: [32]Secret[u8], at: size) -> Secret[u64] {
+fn load8(b: [32]Secret[u8], at: int) -> Secret[u64] {
     return b[at] as u64 | (b[at + 1] as u64 << 8) | (b[at + 2] as u64 << 16) | (b[at + 3] as u64 << 24) |
         (b[at + 4] as u64 << 32) | (b[at + 5] as u64 << 40) | (b[at + 6] as u64 << 48) | (b[at + 7] as u64 << 56)
 }
 
 // load8 of public bytes.
-fn load8_public(b: [32]u8, at: size) -> u64 {
+fn load8_public(b: [32]u8, at: int) -> u64 {
     return b[at] as u64 | (b[at + 1] as u64 << 8) | (b[at + 2] as u64 << 16) | (b[at + 3] as u64 << 24) |
         (b[at + 4] as u64 << 32) | (b[at + 5] as u64 << 40) | (b[at + 6] as u64 << 48) | (b[at + 7] as u64 << 56)
 }
 
-fn store8(b: mut [32]Secret[u8], at: size, w: Secret[u64]) {
-    for i in 0..8 as size { b[at + i] = u8.truncate(w >> (8 * i as u64)) }
+fn store8(b: mut [32]Secret[u8], at: int, w: Secret[u64]) {
+    for i in 0..8 as int { b[at + i] = u8.truncate(w >> (8 * i as u64)) }
 }
 
 // The element of 32 little-endian bytes. The top bit is ignored, and a
@@ -325,31 +334,23 @@ fn fe_to_bytes(f: Fe) -> [32]Secret[u8] {
 
 // 1 when a and b are equal and 0 when they are not, without a branch:
 // the comparison of secrets is a mask, made through a value barrier.
-fn eq_u64(a: Secret[u64], b: Secret[u64]) -> Secret[u64] {
-    return (a == b) & 1
-}
+fn eq_u64(a: Secret[u64], b: Secret[u64]) -> Secret[u64] => (a == b) & 1
 
 // 1 when the 32 bytes are all zero, without a branch.
 fn zero32(b: [32]Secret[u8]) -> Secret[u64] {
     let mut acc: Secret[u8] = 0
-    for i in 0..32 as size { acc = acc | b[i] }
+    for i in 0..32 as int { acc = acc | b[i] }
     return eq_u64(acc as u64, 0)
 }
 
 // 1 when f is zero modulo p.
-fn fe_is_zero(f: Fe) -> Secret[u64] {
-    return zero32(fe_to_bytes(f))
-}
+fn fe_is_zero(f: Fe) -> Secret[u64] => zero32(fe_to_bytes(f))
 
 // 1 when f and g are the same element.
-fn fe_eq(f: Fe, g: Fe) -> Secret[u64] {
-    return fe_is_zero(fe_sub(f, g))
-}
+fn fe_eq(f: Fe, g: Fe) -> Secret[u64] => fe_is_zero(fe_sub(f, g))
 
 // The low bit of f's encoding: the "sign" of RFC 8032.
-fn fe_is_negative(f: Fe) -> Secret[u64] {
-    return (fe_to_bytes(f)[0] & 1) as u64
-}
+fn fe_is_negative(f: Fe) -> Secret[u64] => (fe_to_bytes(f)[0] & 1) as u64
 
 // g when pick is 1 and f when it is 0, by a mask.
 fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
@@ -367,9 +368,10 @@ fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
 
 // Exchanges f and g when swap is 1 and leaves them when it is 0, by a
 // mask: the same reads and writes either way.
+@inline
 fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
     let mask = subtle.barrier(u64.wrapping_sub(0, swap))
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         let t = mask & (f.v[i] ^ g.v[i])
         f.v[i] = f.v[i] ^ t
         g.v[i] = g.v[i] ^ t
@@ -380,12 +382,37 @@ fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
 // leaves the package, or a value taken apart where it is public.
 fn public32(b: [32]Secret[u8]) -> [32]u8 {
     let mut out = [32]u8{}
-    for i in 0..32 as size { out[i] = declassify(b[i]) }
+    for i in 0..32 as int { out[i] = declassify(b[i]) }
     return out
 }
 
 // ---------------------------------------------------------------------------
 // The Montgomery ladder.
+
+// One step of the ladder: (x2, z2) doubled and (x3, z3) the sum of
+// the two points, with x1 the difference. The intermediate values are
+// the parameters of the functions below rather than locals: a local
+// field element is wiped where its scope ends, which keeps it in
+// memory, while a parameter of an inlined function stays in registers.
+@inline
+fn ladder_step(x1: Fe, x2: Fe, z2: Fe, x3: Fe, z3: Fe) -> (Fe, Fe, Fe, Fe) {
+    return ladder_ab(x1, fe_add(x2, z2), fe_sub(x2, z2), fe_add(x3, z3), fe_sub(x3, z3))
+}
+
+@inline
+fn ladder_ab(x1: Fe, a: Fe, b: Fe, c: Fe, d: Fe) -> (Fe, Fe, Fe, Fe) {
+    return ladder_sq(x1, fe_sq(a), fe_sq(b), fe_mul(d, a), fe_mul(c, b))
+}
+
+@inline
+fn ladder_sq(x1: Fe, aa: Fe, bb: Fe, da: Fe, cb: Fe) -> (Fe, Fe, Fe, Fe) {
+    return ladder_e(aa, bb, fe_sub(aa, bb), fe_sq(fe_add(da, cb)), fe_mul(x1, fe_sq(fe_sub(da, cb))))
+}
+
+@inline
+fn ladder_e(aa: Fe, bb: Fe, e: Fe, x3: Fe, z3: Fe) -> (Fe, Fe, Fe, Fe) {
+    return (fe_mul(aa, bb), fe_mul(e, fe_add(aa, fe_mul_small(e, 121665))), x3, z3)
+}
 
 /// X25519 of RFC 7748 §5: the u-coordinate of `scalar` times the point
 /// whose u-coordinate is `u`. The scalar is clamped as the RFC says,
@@ -394,39 +421,52 @@ fn public32(b: [32]Secret[u8]) -> [32]u8 {
 /// the caller must refuse. Constant time in both arguments, and the
 /// scalar and the result are secrets.
 pub fn x25519(scalar: [32]Secret[u8], u: [32]Secret[u8]) -> [32]Secret[u8] {
+    // In radix 2^64 where the CPU has ADX and BMI2 (fe64_amd64.dx).
+    let mut fast = [32]Secret[u8]{}
+    if x25519_fast(scalar, u, &fast) { return fast }
+    return x25519_51(scalar, u)
+}
+
+// X25519 in radix 2^51, on every CPU: the reference the radix 2^64
+// ladder is tested against.
+fn x25519_51(scalar: [32]Secret[u8], u: [32]Secret[u8]) -> [32]Secret[u8] {
     let mut k = scalar
     k[0] = k[0] & 248
     k[31] = (k[31] & 127) | 64
-    let x1 = fe_from_bytes(u)
+    let (x2, z2) = montgomery_ladder(k, fe_from_bytes(u))
+    return fe_to_bytes(fe_mul(x2, fe_invert(z2)))
+}
+
+// The ladder over the clamped scalar k, from its bit 254 down: the
+// projective coordinates of k times the point of u-coordinate x1.
+// `@nopanic`, so that it calls the bodies of the field operations
+// directly, which the point operations' `@realtime` makes `@nopanic`
+// too: from a function that may panic, the LLVM backend calls a body
+// that large out of line, behind a check of its stack. Its index and
+// shift are masked, and its subtraction wraps, for the same reason.
+@nopanic
+fn montgomery_ladder(k: [32]Secret[u8], x1: Fe) -> (Fe, Fe) {
     let mut x2 = fe_one()
     let mut z2 = fe_zero()
     let mut x3 = x1
     let mut z3 = fe_one()
     let mut swap: Secret[u64] = 0
-    for i in 0..255 as size {
-        let t = 254 - i
-        let bit = (k[t >> 3] >> u8.truncate(t & 7)) as u64 & 1
+    for i in 0..255 as int {
+        let t = int.wrapping_sub(254, i)
+        let bit = (k[(t >> 3) & 31] >> (u8.truncate(t) & 7)) as u64 & 1
         swap = swap ^ bit
         fe_cswap(&x2, &x3, swap)
         fe_cswap(&z2, &z3, swap)
         swap = bit
-        let a = fe_add(x2, z2)
-        let aa = fe_sq(a)
-        let b = fe_sub(x2, z2)
-        let bb = fe_sq(b)
-        let e = fe_sub(aa, bb)
-        let c = fe_add(x3, z3)
-        let d = fe_sub(x3, z3)
-        let da = fe_mul(d, a)
-        let cb = fe_mul(c, b)
-        x3 = fe_sq(fe_add(da, cb))
-        z3 = fe_mul(x1, fe_sq(fe_sub(da, cb)))
-        x2 = fe_mul(aa, bb)
-        z2 = fe_mul(e, fe_add(aa, fe_mul_small(e, 121665)))
+        let (nx2, nz2, nx3, nz3) = ladder_step(x1, x2, z2, x3, z3)
+        x2 = nx2
+        z2 = nz2
+        x3 = nx3
+        z3 = nz3
     }
     fe_cswap(&x2, &x3, swap)
     fe_cswap(&z2, &z3, swap)
-    return fe_to_bytes(fe_mul(x2, fe_invert(z2)))
+    return (x2, z2)
 }
 
 /// X25519 of the base point, u = 9: the public key of a secret. The
@@ -435,7 +475,7 @@ pub fn x25519(scalar: [32]Secret[u8], u: [32]Secret[u8]) -> [32]Secret[u8] {
 /// public, a public key.
 pub fn x25519_base(scalar: [32]Secret[u8]) -> [32]u8 {
     let mut wide = [64]Secret[u8]{}
-    for i in 0..32 as size { wide[i] = scalar[i] }
+    for i in 0..32 as int { wide[i] = scalar[i] }
     wide[0] = wide[0] & 248
     wide[31] = (wide[31] & 127) | 64
     // The base point has order L, so the scalar may be reduced; and
@@ -459,13 +499,13 @@ fn sc_sub(a: [5]Secret[u64], b: [5]u64) -> [5]Secret[u64] {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     let mut d = [5]Secret[u64]{}
     let mut borrow: Secret[u64] = 0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         borrow = u64.wrapping_sub(a[i], u64.wrapping_add(b[i], borrow >> 63))
         d[i] = borrow & mask
     }
     let under = subtle.barrier(u64.wrapping_sub(0, borrow >> 63))
     let mut carry: Secret[u64] = 0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         carry = u64.wrapping_add(u64.wrapping_add(carry >> 52, d[i]), const_l[i] & under)
         d[i] = carry & mask
     }
@@ -477,7 +517,7 @@ fn sc_add(a: [5]Secret[u64], b: [5]Secret[u64]) -> [5]Secret[u64] {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     let mut s = [5]Secret[u64]{}
     let mut carry: Secret[u64] = 0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         carry = u64.wrapping_add(u64.wrapping_add(a[i], b[i]), carry >> 52)
         s[i] = carry & mask
     }
@@ -490,14 +530,14 @@ fn sc_montgomery_mul(a: [5]Secret[u64], b: [5]Secret[u64]) -> [5]Secret[u64] {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     // The nine columns of the product, each below 5 * 2^104.
     let mut z = [9]Secret[u128]{}
-    for i in 0..5 as size {
-        for j in 0..5 as size { z[i + j] = u128.wrapping_add(z[i + j], m(a[i], b[j])) }
+    for i in 0..5 as int {
+        for j in 0..5 as int { z[i + j] = u128.wrapping_add(z[i + j], m(a[i], b[j])) }
     }
     // Five multiples of L, chosen limb by limb, clear the low 260 bits;
     // what is left above them is the result, below 2L.
     let mut n = [5]Secret[u64]{}
     let mut carry: Secret[u128] = 0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         let mut sum = u128.wrapping_add(carry, z[i])
         for j in 0..i { sum = u128.wrapping_add(sum, m(n[j], const_l[i - j])) }
         let p = u64.wrapping_mul(u64.truncate(sum), const_lfactor) & mask
@@ -505,9 +545,9 @@ fn sc_montgomery_mul(a: [5]Secret[u64], b: [5]Secret[u64]) -> [5]Secret[u64] {
         carry = u128.wrapping_add(sum, m(p, const_l[0])) >> 52
     }
     let mut r = [5]Secret[u64]{}
-    for i in (5 as size)..9 as size {
+    for i in (5 as int)..9 as int {
         let mut sum = u128.wrapping_add(carry, z[i])
-        for j in i - 4..5 as size { sum = u128.wrapping_add(sum, m(n[j], const_l[i - j])) }
+        for j in i - 4..5 as int { sum = u128.wrapping_add(sum, m(n[j], const_l[i - j])) }
         r[i - 5] = u64.truncate(sum) & mask
         carry = sum >> 52
     }
@@ -520,7 +560,7 @@ fn sc_mul(a: [5]Secret[u64], b: [5]Secret[u64]) -> [5]Secret[u64] {
     return sc_montgomery_mul(sc_montgomery_mul(a, b), const_rr)
 }
 
-fn load8_at(b: [64]Secret[u8], at: size) -> Secret[u64] {
+fn load8_at(b: [64]Secret[u8], at: int) -> Secret[u64] {
     return b[at] as u64 | (b[at + 1] as u64 << 8) | (b[at + 2] as u64 << 16) | (b[at + 3] as u64 << 24) |
         (b[at + 4] as u64 << 32) | (b[at + 5] as u64 << 40) | (b[at + 6] as u64 << 48) | (b[at + 7] as u64 << 56)
 }
@@ -561,7 +601,7 @@ pub fn scalar_reduce(wide: [64]Secret[u8]) -> Scalar {
 /// check RFC 8032 makes on the S of a signature. For public values;
 /// not constant time.
 @noalloc @noblock
-pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
+pub fn scalar_canonical(b: [32]u8) -> Scalar? {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     let w0 = load8_public(b, 0)
     let w1 = load8_public(b, 8)
@@ -575,7 +615,7 @@ pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
         w3 >> 16,
     ]
     let mut borrow: u64 = 0
-    for i in 0..5 as size { borrow = u64.wrapping_sub(v[i], u64.wrapping_add(const_l[i], borrow >> 63)) }
+    for i in 0..5 as int { borrow = u64.wrapping_sub(v[i], u64.wrapping_add(const_l[i], borrow >> 63)) }
     if borrow >> 63 == 0 { return None }
     return Some(Scalar{ v: v })
 }
@@ -642,9 +682,7 @@ struct Affine {
 
 /// The neutral element: (0, 1).
 @realtime
-pub fn identity() -> Point {
-    return Point{ x: fe_zero(), y: fe_one(), z: fe_one(), t: fe_zero() }
-}
+pub fn identity() -> Point => Point{ x: fe_zero(), y: fe_one(), z: fe_one(), t: fe_zero() }
 
 fn to_point(p: Completed) -> Point {
     return Point{ x: fe_mul(p.x, p.t), y: fe_mul(p.y, p.z), z: fe_mul(p.z, p.t), t: fe_mul(p.x, p.y) }
@@ -672,9 +710,7 @@ fn double(p: Projective) -> Completed {
     return Completed{ x: fe_sub(xy2, y), y: y, z: z, t: fe_sub(zz2, z) }
 }
 
-fn double_point(p: Point) -> Completed {
-    return double(Projective{ x: p.x, y: p.y, z: p.z })
-}
+fn double_point(p: Point) -> Completed => double(Projective{ x: p.x, y: p.y, z: p.z })
 
 // p + q.
 fn add(p: Point, q: Cached) -> Completed {
@@ -716,15 +752,11 @@ fn sub_affine(p: Point, q: Affine) -> Completed {
 
 /// -p.
 @realtime
-pub fn (p: Point) negate() -> Point {
-    return Point{ x: fe_neg(p.x), y: p.y, z: p.z, t: fe_neg(p.t) }
-}
+pub fn (p: Point) negate() -> Point => Point{ x: fe_neg(p.x), y: p.y, z: p.z, t: fe_neg(p.t) }
 
 /// p + q. Constant time.
 @realtime
-pub fn (p: Point) plus(q: Point) -> Point {
-    return to_point(add(p, to_cached(q)))
-}
+pub fn (p: Point) plus(q: Point) -> Point => to_point(add(p, to_cached(q)))
 
 /// Whether p and q are the same point, whatever their coordinates.
 pub fn (p: Point) equal(q: Point) -> bool {
@@ -752,12 +784,12 @@ pub fn (p: Point) encode() -> [32]u8 {
 /// no x goes with y (the bytes are not a point of the curve), and when
 /// x is zero and the sign bit is set. For public values; not constant
 /// time.
-pub fn decode(b: [32]u8) -> Option[Point] {
+pub fn decode(b: [32]u8) -> Point? {
     let y = fe_from_bytes(b)
     let sign = (b[31] >> 7) as u64
     // Canonical: encoding y again gives the bytes back.
     let again = public32(fe_to_bytes(y))
-    for i in 0..31 as size {
+    for i in 0..31 as int {
         if again[i] != b[i] { return None }
     }
     if again[31] != b[31] & 127 { return None }
@@ -791,7 +823,7 @@ pub fn (p: Point) is_small_order() -> bool {
 }
 
 // Entry `at` of a table of points, each fifteen limbs.
-fn affine_at(table: []u64, at: size) -> Affine {
+fn affine_at(table: []u64, at: int) -> Affine {
     let o = 15 * at
     return Affine{
         ypx: Fe{ v: [table[o], table[o + 1], table[o + 2], table[o + 3], table[o + 4]] },
@@ -804,7 +836,7 @@ fn affine_at(table: []u64, at: size) -> Affine {
 // complement number. Every one of the eight entries of row i is read,
 // and a mask keeps the one wanted, so the memory touched does not
 // depend on the digit; the sign is applied by a mask as well.
-fn lookup(i: size, digit: Secret[u64]) -> Affine {
+fn lookup(i: int, digit: Secret[u64]) -> Affine {
     let negative = digit >> 63
     let neg_mask = subtle.barrier(u64.wrapping_sub(0, negative))
     let magnitude = u64.wrapping_sub(digit ^ neg_mask, neg_mask)
@@ -812,10 +844,10 @@ fn lookup(i: size, digit: Secret[u64]) -> Affine {
     let mut t = [15]Secret[u64]{}
     t[0] = 1
     t[5] = 1
-    for j in 0..8 as size {
+    for j in 0..8 as int {
         let pick: Secret[u64] = magnitude == j as u64 + 1
         let o = 15 * (8 * i + j)
-        for k in 0..15 as size { t[k] = t[k] ^ (pick & (t[k] ^ base_table[o + k])) }
+        for k in 0..15 as int { t[k] = t[k] ^ (pick & (t[k] ^ base_table[o + k])) }
     }
     let ypx = Fe{ v: [t[0], t[1], t[2], t[3], t[4]] }
     let ymx = Fe{ v: [t[5], t[6], t[7], t[8], t[9]] }
@@ -837,12 +869,12 @@ pub fn base_mul(s: Scalar) -> Point {
     let b = s.bytes()
     // The digits, as two's complement words.
     let mut e = [64]Secret[u64]{}
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         e[2 * i] = (b[i] & 15) as u64
         e[2 * i + 1] = (b[i] >> 4) as u64
     }
     let mut carry: Secret[u64] = 0
-    for i in 0..63 as size {
+    for i in 0..63 as int {
         let v = u64.wrapping_add(e[i], carry)
         carry = u64.wrapping_add(v, 8) >> 4
         e[i] = u64.wrapping_sub(v, carry << 4)
@@ -851,9 +883,9 @@ pub fn base_mul(s: Scalar) -> Point {
     // The odd digits, times 16, then the even ones: row i of the table
     // holds the multiples of 256^i * B.
     let mut h = identity()
-    for i in 0..32 as size { h = to_point(add_affine(h, lookup(i, e[2 * i + 1]))) }
+    for i in 0..32 as int { h = to_point(add_affine(h, lookup(i, e[2 * i + 1]))) }
     h = to_point(double(to_projective(double(to_projective(double(to_projective(double_point(h))))))))
-    for i in 0..32 as size { h = to_point(add_affine(h, lookup(i, e[2 * i]))) }
+    for i in 0..32 as int { h = to_point(add_affine(h, lookup(i, e[2 * i]))) }
     return h
 }
 
@@ -863,10 +895,10 @@ pub fn base_mul(s: Scalar) -> Point {
 fn slide(s: Scalar) -> [256]int {
     let b = public32(s.bytes())
     let mut r = [256]int{}
-    for i in 0..256 as size { r[i] = ((b[i >> 3] >> u8.truncate(i & 7)) & 1) as int }
-    for i in 0..256 as size {
+    for i in 0..256 as int { r[i] = ((b[i >> 3] >> u8.truncate(i & 7)) & 1) as int }
+    for i in 0..256 as int {
         if r[i] == 0 { continue }
-        let mut k: size = 1
+        let mut k: int = 1
         while k <= 6 && i + k < 256 {
             if r[i + k] != 0 {
                 let shifted = r[i + k] << k as int
@@ -905,24 +937,24 @@ pub fn double_base_mul(a: Scalar, p: Point, b: Scalar) -> Point {
     let mut odd = [8]Cached{}
     odd[0] = to_cached(p)
     let p2 = to_point(double_point(p))
-    for i in 1..8 as size { odd[i] = to_cached(to_point(add(p2, odd[i - 1]))) }
+    for i in 1..8 as int { odd[i] = to_cached(to_point(add(p2, odd[i - 1]))) }
     let mut top: int = 255
-    while top >= 0 && aslide[top as size] == 0 && bslide[top as size] == 0 { top -= 1 }
+    while top >= 0 && aslide[top as int] == 0 && bslide[top as int] == 0 { top -= 1 }
     let mut r = identity()
     let mut i = top
     while i >= 0 {
         let mut t = double_point(r)
-        let da = aslide[i as size]
+        let da = aslide[i as int]
         if da > 0 {
-            t = add(to_point(t), odd[(da / 2) as size])
+            t = add(to_point(t), odd[(da / 2) as int])
         } else if da < 0 {
-            t = sub(to_point(t), odd[(-da / 2) as size])
+            t = sub(to_point(t), odd[(-da / 2) as int])
         }
-        let db = bslide[i as size]
+        let db = bslide[i as int]
         if db > 0 {
-            t = add_affine(to_point(t), affine_at(base_odd, (db / 2) as size))
+            t = add_affine(to_point(t), affine_at(base_odd, (db / 2) as int))
         } else if db < 0 {
-            t = sub_affine(to_point(t), affine_at(base_odd, (-db / 2) as size))
+            t = sub_affine(to_point(t), affine_at(base_odd, (-db / 2) as int))
         }
         r = to_point(t)
         i -= 1

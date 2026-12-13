@@ -1,0 +1,13 @@
+@test fn each_coin_has_its_value() {
+    assert(value(Coin.Penny) == 1, f"a penny: {value(Coin.Penny)}")
+    assert(value(Coin.Nickel) == 5, f"a nickel: {value(Coin.Nickel)}")
+    assert(value(Coin.Dime) == 10, f"a dime: {value(Coin.Dime)}")
+    assert(value(Coin.Quarter) == 25, f"a quarter: {value(Coin.Quarter)}")
+}
+
+@test fn a_purse_adds_up() {
+    let purse = [Coin.Quarter, Coin.Dime, Coin.Dime, Coin.Penny]
+    assert(total(purse) == 46, f"{total(purse)}")
+}
+
+@test fn an_empty_purse_is_worth_nothing() => assert(total([Coin][]) == 0, f"{total([Coin][])}")

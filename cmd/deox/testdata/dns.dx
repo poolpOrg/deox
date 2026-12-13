@@ -4,16 +4,17 @@
 import "io"
 import "net"
 import "sync"
+import "task"
 import "time"
 
-fn tick(ticks: own sync.AtomicInt) {
-    loop {
-        time.sleep(10 * time.millisecond)
+// tick counts until its group is cancelled.
+fn tick(ticks: sync.AtomicInt) {
+    while time.sleep_or(10 * time.millisecond, task.done()) {
         discard ticks.add(1)
     }
 }
 
-fn close_soon(stop: own chan ()) {
+fn close_soon(stop: chan ()) {
     time.sleep(50 * time.millisecond)
     close(stop)
 }
@@ -22,42 +23,45 @@ fn main() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let (_, port) = net.split_host_port(l.addr()) or panic("the listener's address")
     let ticks = sync.atomic(0)
-    spawn tick(ticks.copy())
+    let tasks = task.group()
+    let counted = ticks.copy()
+    tasks.start(fn() { tick(counted) })
 
     let before = ticks.load()
     let c = net.dial(f"slow.test:{port}")?
     let during = ticks.load() - before
     if during >= 20 {
-        print("other tasks ran during the lookup")
+        println("other tasks ran during the lookup")
     } else {
-        print(f"other tasks ran {during} times during the lookup")
+        println(f"other tasks ran {during} times during the lookup")
     }
     c.write("x")?
 
     // A stop channel ends the wait; the lookup itself goes on and its
     // answer, when it comes, is nobody's.
     let stop = chan ()(1)
-    spawn close_soon(stop.copy())
+    let closing = stop
+    tasks.start(fn() { close_soon(closing) })
     let began = time.now()
     match net.dial_until(f"slow.test:{port}", stop) {
-        Ok(_)  => print("dialed in spite of the stop")
+        Ok(_)  => println("dialed in spite of the stop")
         Err(e) => match e {
             Cancelled => {
                 if time.since(began) < 400 * time.millisecond {
-                    print("stopped during the lookup")
+                    println("stopped during the lookup")
                 } else {
-                    print(f"stopped after {time.since(began).format()}")
+                    println(f"stopped after {time.since(began).format()}")
                 }
             }
-            _         => print("failed: " + e.message())
+            _         => println("failed: " + e.message())
         }
     }
     time.sleep(900 * time.millisecond)
     discard net.dial(f"slow.test:{port}")?
-    print("the next lookup is answered")
+    println("the next lookup is answered")
     match net.dial(f"missing.test:{port}") {
-        Ok(_)  => print("dialed a name that does not exist")
-        Err(e) => print("a name that does not exist: " + e.message())
+        Ok(_)  => println("dialed a name that does not exist")
+        Err(e) => println("a name that does not exist: " + e.message())
     }
     return Ok
 }

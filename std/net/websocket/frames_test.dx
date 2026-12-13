@@ -13,21 +13,21 @@ import "time"
 // what is written to it down a channel, closed when the stream is.
 struct Wire {
     input: string
-    pos: size
-    step: size
+    pos: int
+    step: int
     out: chan string
 }
 
-fn (w: mut Wire) read(max: size) -> Result[string, io.Error] {
+fn (w: mut Wire) read(max: int) -> Result[string, io.Error] {
     let mut n = if w.step < max { w.step } else { max }
     if w.input.len() - w.pos < n { n = w.input.len() - w.pos }
-    let piece = w.input[w.pos..w.pos + n].copy()
+    let piece = w.input[w.pos..w.pos + n]
     w.pos += n
     return Ok(piece)
 }
 
 fn (w: mut Wire) write(data: string) -> Result[(), io.Error] {
-    w.out <- data.copy()
+    w.out <- data
     return Ok
 }
 
@@ -35,11 +35,9 @@ fn (w: mut Wire) set_stop(stop: chan ()) { }
 
 fn (w: mut Wire) close_write() { }
 
-fn (w: own Wire) close() {
-    close(w.out)
-}
+fn (w: Wire) close() => close(w.out)
 
-fn echo_all(conn: own Conn) -> string {
+fn echo_all(conn: Conn) -> string {
     let mut c = conn
     loop {
         let m = match c.read() {
@@ -61,15 +59,15 @@ fn summary(wire: string, masked: bool) -> string {
 // summary, with the compressed frames inflated by u, which only reads
 // messages of one frame.
 fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
-    let mut parts = List[string]()
-    let mut at: size = 0
+    let mut parts = [string][]
+    let mut at: int = 0
     while at < wire.len() {
         let h = match parse_header(wire, at) {
             Ok(h)     => h or break
             Err(what) => return "unreadable: " + what
         }
         if h.masked != masked { return "masked the wrong way round" }
-        let mut payload = wire[at + h.size..at + h.size + h.len].copy()
+        let mut payload = wire[at + h.size..at + h.size + h.len]
         if h.masked { payload = mask(payload, h.key, 0) }
         if h.rsv1 && h.fin {
             payload = match u.message(payload, 1 << 20) {
@@ -97,7 +95,7 @@ fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
 
 // What a server's connection writes when it is fed input, step bytes
 // at a time, and echoes; and how its reading ended.
-fn served(input: string, step: size, opts: Options, agreed: Option[Agreed]) -> (string, string) {
+fn served(input: string, step: int, opts: Options, agreed: Agreed?) -> (string, string) {
     let out = chan string(4096)
     // The server's compressor keeps its context unless the agreement
     // says otherwise, and so must whoever reads it.
@@ -105,11 +103,11 @@ fn served(input: string, step: size, opts: Options, agreed: Option[Agreed]) -> (
         Some(a) => !a.server_no_takeover
         None    => true
     })
-    let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
+    let raw = http.take(Wire{ input: input, pos: 0, step: step, out: out }, "")
     let end = echo_all(connect(raw, true, opts, "", agreed))
-    let mut wire = strbuf()
+    let mut wire = ""
     while let Some(piece) = <-out { wire.push(piece) }
-    return (summary_with(wire.into_string(), false, &u), end)
+    return (summary_with(wire, false, &u), end)
 }
 
 let key: [4]u8 = [0x37, 0xfa, 0x21, 0x3d]
@@ -122,19 +120,19 @@ fn cf(opcode: u8, fin: bool, payload: string) -> string {
 // A close frame with any code, the ones that may not be sent among
 // them.
 fn close_frame(code: int, reason: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     binary.push_u16_be(&sb, code as u16)
     sb.push(reason)
-    return cf(op_close, true, sb.into_string())
+    return cf(op_close, true, sb)
 }
 
 // A frame with its first byte as given: reserved bits and opcodes.
 fn odd(b0: u8, payload: string) -> string {
     let f = cf(op_text, true, payload)
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(b0)
     sb.push(f[1..])
-    return sb.into_string()
+    return sb
 }
 
 fn expect(name: string, input: string, want: string) {
@@ -143,7 +141,7 @@ fn expect(name: string, input: string, want: string) {
     // All at once, a few bytes at a time, and a byte at a time: where
     // the frames are cut on the wire changes nothing.
     for step in [65536, 7, 1] {
-        let (got, _) = served(input, step as size, o, None)
+        let (got, _) = served(input, step as int, o, None)
         assert(got == want, f"{name} (in steps of {step}): wrote {got}, want {want}")
     }
 }
@@ -163,7 +161,7 @@ fn expect(name: string, input: string, want: string) {
     // Every prefix of a header is a header not all there yet.
     let long = encode(op_binary, true, false, strings.repeat("x", 70000), Some(key))
     for n in 0..14 {
-        match parse_header(long[..n as size], 0) {
+        match parse_header(long[..n as int], 0) {
             Ok(got)   => match got { Some(_) => panic(f"a header from {n} bytes"), None => { } }
             Err(what) => panic(what)
         }
@@ -220,7 +218,7 @@ fn expect(name: string, input: string, want: string) {
     expect("binary", cf(op_binary, true, "\x00\xff\xfe") + bye, "B:\x00\xff\xfe|C:1000")
     expect("empty", cf(op_text, true, "") + bye, "T:|C:1000")
     for n in [125, 126, 127, 128, 65535, 65536] {
-        let body = strings.repeat("*", n as size)
+        let body = strings.repeat("*", n as int)
         let (got, _) = served(cf(op_text, true, body) + bye, 997, options(), None)
         assert(got == "T:" + body + "|C:1000", f"a text message of {n} bytes")
     }
@@ -356,7 +354,7 @@ fn expect(name: string, input: string, want: string) {
 @test fn a_client_refuses_masked_frames() {
     let out = chan string(64)
     let script = encode(op_text, true, false, "from the server", None) + encode(op_text, true, false, "masked", Some(key))
-    let raw = http.take(Wire{ input: script, pos: 0, step: 3, out: out.copy() }, "")
+    let raw = http.take(Wire{ input: script, pos: 0, step: 3, out: out }, "")
     let mut c = connect(raw, false, options(), "", None)
     match c.read() {
         Ok(m)  => assert(text_of(m) == "T:from the server", "an unmasked frame is a server's")
@@ -367,13 +365,13 @@ fn expect(name: string, input: string, want: string) {
         Err(e) => assert(e.message() == "websocket: protocol error: a masked frame from a server", e.message())
     }
     // What the client wrote is masked, each frame with a key of its own.
-    let mut wire = strbuf()
+    let mut wire = ""
     while let Some(piece) = <-out { wire.push(piece) }
-    assert(summary(wire.into_string(), true) == "C:1002", "the client's close frame, masked")
-    let mut keys = List[string]()
+    assert(summary(wire, true) == "C:1002", "the client's close frame, masked")
+    let mut keys = [string][]
     for _ in 0..16 {
         let f = encode(op_text, true, false, "x", (Sender{ raw: http.take(Wire{ input: "", pos: 0, step: 1, out: chan string(1) }, ""), box: no_box(), closing: no_flag(), client: true, frame_size: 0, compress_min: 0, never: chan ()() }).key())
-        let k = f[2..6].copy()
+        let k = f[2..6]
         assert(!keys.contains(k), "a mask used twice")
         keys.push(k)
     }
@@ -383,9 +381,7 @@ fn no_box() -> sync.Mutex[Outbox] {
     return sync.mutex(Outbox{ packer: packer(6, true), packing: false, streaming: false })
 }
 
-fn no_flag() -> sync.AtomicInt {
-    return sync.atomic(0)
-}
+fn no_flag() -> sync.AtomicInt => sync.atomic(0)
 
 // A compressed client frame.
 fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
@@ -401,43 +397,43 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     let bye = close_frame(1000, "")
     // RFC 7692 §7.2.3.1: "Hello" compressed, in one frame and in two.
     let hello = "\xf2\x48\xcd\xc9\xc9\x07\x00"
-    let (one, _) = served(encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both.copy()))
+    let (one, _) = served(encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both))
     assert(one == "zT:Hello|C:1000", "the RFC's compressed Hello, echoed compressed: " + one)
-    let (two, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, false, hello[3..], Some(key)) + bye, 100, o, Some(both.copy()))
+    let (two, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, false, hello[3..], Some(key)) + bye, 100, o, Some(both))
     assert(two == "zT:Hello|C:1000", "in two fragments")
     // §7.2.3.2: the second Hello reaches back into the first.
     let again = "\xf2\x00\x11\x00\x00"
-    let (shared, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(both.copy()))
+    let (shared, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(both))
     assert(shared == "zT:Hello|zT:Hello|C:1000", "context taken over, both ways: " + shared)
     // §7.2.3.3: a block without compression; §7.2.3.4: a final block.
-    let (stored, _) = served(encode(op_text, true, true, "\x00\x05\x00\xfa\xffHello\x00", Some(key)) + bye, 100, o, Some(both.copy()))
+    let (stored, _) = served(encode(op_text, true, true, "\x00\x05\x00\xfa\xffHello\x00", Some(key)) + bye, 100, o, Some(both))
     assert(stored == "zT:Hello|C:1000", "a stored block: " + stored)
-    let (final, _) = served(encode(op_text, true, true, "\xf3\x48\xcd\xc9\xc9\x07\x00\x00", Some(key)) + encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both.copy()))
+    let (final, _) = served(encode(op_text, true, true, "\xf3\x48\xcd\xc9\xc9\x07\x00\x00", Some(key)) + encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both))
     assert(final == "zT:Hello|zT:Hello|C:1000", "a block marked final, and the message after it: " + final)
     // Without takeover on the server's side every answer stands alone.
     let (alone, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(Agreed{ server_no_takeover: true, client_no_takeover: false }))
     assert(alone == "zT:Hello|zT:Hello|C:1000", "no takeover for the server: " + alone)
     // A reserved bit where it does not belong.
-    let (cont, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, true, hello[3..], Some(key)), 100, o, Some(both.copy()))
+    let (cont, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, true, hello[3..], Some(key)), 100, o, Some(both))
     assert(cont == "C:1002", "RSV1 on a continuation: " + cont)
     let (plain, _) = served(encode(op_text, true, true, hello, Some(key)), 100, o, None)
     assert(plain == "C:1002", "RSV1 when nothing was agreed: " + plain)
-    let (ctl, _) = served(encode(op_ping, true, true, hello, Some(key)), 100, o, Some(both.copy()))
+    let (ctl, _) = served(encode(op_ping, true, true, hello, Some(key)), 100, o, Some(both))
     assert(ctl == "C:1002", "RSV1 on a ping: " + ctl)
     // What is not DEFLATE, and text that is not UTF-8 once inflated.
-    let (junk, _) = served(encode(op_text, true, true, "\xff\xff\xff\xff", Some(key)), 100, o, Some(both.copy()))
+    let (junk, _) = served(encode(op_text, true, true, "\xff\xff\xff\xff", Some(key)), 100, o, Some(both))
     assert(junk == "C:1002", "a corrupt stream: " + junk)
     let mut p = packer(6, true)
-    let (bad, _) = served(zf(&p, op_text, "\xed\xa0\x80"), 100, o, Some(both.copy()))
+    let (bad, _) = served(zf(&p, op_text, "\xed\xa0\x80"), 100, o, Some(both))
     assert(bad == "C:1007", "invalid text, compressed: " + bad)
     // A bomb: 70 bytes on the wire, 60000 once inflated, limit 5000.
     let mut q = packer(9, true)
     let bomb = zf(&q, op_binary, strings.repeat("\x00", 60000))
     assert(bomb.len() < 200, f"the bomb is {bomb.len()} bytes")
-    let (boom, end) = served(bomb, 100, o, Some(both.copy()))
+    let (boom, end) = served(bomb, 100, o, Some(both))
     assert(boom == "C:1009" && end == "websocket: message or frame longer than 5000 bytes", f"{boom}, {end}")
     let mut r = packer(9, true)
-    let (fits, _) = served(zf(&r, op_binary, strings.repeat("\x00", 5000)) + bye, 100, o, Some(both.copy()))
+    let (fits, _) = served(zf(&r, op_binary, strings.repeat("\x00", 5000)) + bye, 100, o, Some(both))
     assert(strings.starts_with(fits, "zB:") && strings.ends_with(fits, "|C:1000"), "a message at the limit")
 }
 
@@ -461,11 +457,44 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     assert(strings.starts_with(ctl, "P:ppp") && strings.ends_with(ctl, "|C:1000"), "a ping inside a message at the limit")
 }
 
+// A frame costs at least frame_cost against max_message, so a message
+// cannot be held in a flood of empty or tiny frames, each a piece kept
+// until the message is whole (hunt-17, H17-2: a million empty frames
+// held 73 MB, a million one-byte ones 136 MB under a 1 MiB limit).
+@test fn a_flood_of_small_frames_is_held_to_the_message_limit() {
+    let mut o = options()
+    o.max_message = 64 * 100
+    o.write_timeout = 0 as time.Duration
+    for (name, piece) in [("empty", ""), ("one byte", "x")] {
+        let f = cf(op_continuation, false, piece)
+        // 100 frames fit exactly; the 101st is past the limit.
+        let mut ok = cf(op_binary, false, piece)
+        for _ in 0..98 { ok.push(f) }
+        ok.push(cf(op_continuation, true, piece))
+        ok.push(close_frame(1000, ""))
+        let (fits, _) = served(ok, 4096, o, None)
+        assert(strings.ends_with(fits, "|C:1000") && !strings.contains(fits, "1009"), f"{name}: 100 frames fit: {fits}")
+        let mut flood = cf(op_binary, false, piece)
+        for _ in 0..200 { flood.push(f) }
+        let (cut, end) = served(flood, 4096, o, None)
+        assert(cut == "C:1009" && end == "websocket: message or frame longer than 6400 bytes", f"{name}: {cut}, {end}")
+    }
+    // Frames of frame_cost bytes and more count their bytes only: a
+    // message at its limit in large frames still fits.
+    let big = cf(op_continuation, false, strings.repeat("x", 64))
+    let mut at_limit = cf(op_binary, false, strings.repeat("x", 64))
+    for _ in 0..98 { at_limit.push(big) }
+    at_limit.push(cf(op_continuation, true, strings.repeat("x", 64)))
+    at_limit.push(close_frame(1000, ""))
+    let (fits, _) = served(at_limit, 4096, o, None)
+    assert(strings.starts_with(fits, "B:xxx") && strings.ends_with(fits, "|C:1000"), "a message of 6400 bytes in frames of 64")
+}
+
 // A stream of valid client frames to mutate.
 fn sample(r: mut random.Rng, p: mut Packer) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..r.between(1, 6) {
-        let n = r.below(300) as size
+        let n = r.below(300) as int
         let body = strings.repeat("ab\xce\xba", n / 4)
         match r.below(7) {
             0 => sb.push(cf(op_text, true, body))
@@ -482,7 +511,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         }
     }
     sb.push(close_frame(1000, "bye"))
-    return sb.into_string()
+    return sb
 }
 
 @test fn mutated_streams_end_cleanly_and_stay_bounded() {
@@ -496,9 +525,9 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
     for round in 0..1500 {
         let mut p = packer(1, true)
         let clean = sample(&r, &p)
-        let mut sb = strbuf()
+        let mut sb = ""
         let kind = r.below(6)
-        let at = r.below(clean.len() as int) as size
+        let at = r.below(clean.len() as int) as int
         if kind == 0 {
             // One byte changed.
             sb.push(clean[..at])
@@ -514,8 +543,8 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
             sb.push(clean[at..])
         } else if kind == 3 {
             // A bit flipped in each of several places.
-            let mut flips = List[size]()
-            for _ in 0..r.between(1, 5) { flips.push(r.below(clean.len() as int) as size) }
+            let mut flips = [int][]
+            for _ in 0..r.between(1, 5) { flips.push(r.below(clean.len() as int) as int) }
             for i in 0..clean.len() {
                 sb.push_byte(if flips.contains(i) { clean[i] ^ (1 as u8 << r.below(8) as u8) } else { clean[i] })
             }
@@ -525,13 +554,13 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         } else {
             sb.push(clean)
         }
-        let input = sb.into_string()
-        let step = r.between(1, 5000) as size
+        let input = sb
+        let step = r.between(1, 5000) as int
         let out = chan string(4096)
-        let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
+        let raw = http.take(Wire{ input: input, pos: 0, step: step, out: out }, "")
         let end = echo_all(connect(raw, true, o, "", Some(Agreed{ server_no_takeover: false, client_no_takeover: false })))
-        let mut wrote: size = 0
-        let mut wire = strbuf()
+        let mut wrote: int = 0
+        let mut wire = ""
         while let Some(piece) = <-out {
             wrote += piece.len()
             wire.push(piece)
@@ -539,11 +568,26 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         // An echo never writes more than it read, a header per frame
         // and a few bytes of deflate's framing aside.
         assert(wrote <= input.len() + 40 * 16 + 4096, f"round {round}: {input.len()} bytes in, {wrote} out")
-        let said = summary(wire.into_string(), false)
+        let said = summary(wire, false)
         assert(!strings.starts_with(said, "unreadable") && !strings.ends_with(said, "(cut)"), f"round {round}: wrote what is no frame: {said}")
         assert(strings.starts_with(end, "websocket: "), f"round {round}: {end}")
         if kind == 5 { assert(end == "websocket: closed (1000: bye)", f"round {round}: an untouched stream ended with {end}") }
         ended += 1
     }
     assert(ended == 1500, "every round ended")
+}
+
+// With max_frame set past what an int holds, a frame's announced length
+// is compared with what is left of the message without a sum: held +
+// len overflowed, and the panic ended the program (hunt-18).
+@test fn a_length_past_the_message_is_refused_without_a_sum() {
+    let mut o = options()
+    o.max_frame = int.max
+    o.max_message = 1000
+    o.write_timeout = 0 as time.Duration
+    // A first piece, then a continuation that announces 2^63 - 1 bytes.
+    let start = cf(op_binary, false, "abc")
+    let huge = "\x00\xff\x7f\xff\xff\xff\xff\xff\xff\xff\x37\xfa\x21\x3d"
+    let (cut, end) = served(start + huge, 1000, o, None)
+    assert(cut == "C:1009" && end == "websocket: message or frame longer than 1000 bytes", f"{cut}, {end}")
 }

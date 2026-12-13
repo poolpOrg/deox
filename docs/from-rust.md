@@ -13,24 +13,24 @@ which the test suite compiles.
 | --- | --- |
 | `let x = 5;` | `let x = 5` |
 | `let mut count = 0;` | `let mut count = 0` |
-| `let ratio: f64 = 0.5;` | `let ratio: f64 = 0.5` |
-| `fn length(s: &str) -> usize` | `fn length(s: string) -> size` |
-| `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut strbuf, s: string)` |
+| `let ratio: f64 = 0.5;` | `let ratio: float = 0.5` |
+| `fn length(s: &str) -> usize` | `fn length(s: string) -> int` |
+| `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut string, s: string)` |
 | `append(&mut buf, &s)` | `append(&buf, s)` |
-| `fn consume(s: String) -> usize` | `fn consume(s: own string) -> size` |
-| `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |
+| `fn consume(s: String) -> usize` | `fn consume(s: string) -> int` |
+| `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> string`: the body says the result is a part of xs |
 | a builder or `Option<Duration>` for an argument most callers leave out | `fn dial(addr: string, timeout: int = 30)` |
 | a macro, or `&[&str]`, for any number of arguments | `fn join(parts: ..string) -> string`, `join(a, b)`, `join(..list)` |
-| `let t = s.clone();` | `let t = s.copy()` |
-| `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> f64` |
-| `fn scale(&mut self, k: f64)` | `fn (p: mut Point) scale(k: f64)` |
-| `fn into_tuple(self) -> (f64, f64)` | `fn (p: own Point) into_tuple() -> (f64, f64)` |
-| `enum Shape { Circle { r: f64 }, ... }` | `Circle(r: f64)` |
+| `let t = s.clone();` | `let t = s` |
+| `impl Point { fn norm2(&self) -> f64 }` | `fn (p: Point) norm2() -> float` |
+| `fn scale(&mut self, k: f64)` | `fn (p: mut Point) scale(k: float)` |
+| `fn into_tuple(self) -> (f64, f64)` | `fn (p: Point) into_tuple() -> (float, float)` |
+| `enum Shape { Circle { r: f64 }, ... }` | `Circle(r: float)` |
 | `Shape::Circle { r: 1.0 }` | `Shape.Circle(r: 1.0)` |
 | `Shape::Circle { r } => ...` | `Circle(r)  => 3.14159 * r * r` |
-| `trait Area { fn area(&self) -> f64; }` | `interface Area {` with `fn area() -> f64` inside |
-| `impl Area for Shape` | nothing: having `fn (s: Shape) area() -> f64` is enough |
-| `fn total<T: Area>(xs: &[T]) -> f64` | `fn total[T: Area](xs: []T) -> f64` |
+| `trait Area { fn area(&self) -> f64; }` | `interface Area {` with `fn area() -> float` inside |
+| `impl Area for Shape` | nothing: having `fn (s: Shape) area() -> float` is enough |
+| `fn total<T: Area>(xs: &[T]) -> f64` | `fn total[T: Area](xs: []T) -> float` |
 | `T: PartialOrd + Clone` | `fn largest[T: ordered + copyable](xs: []T) -> Option[T]` |
 | `Result<i32, ParseError>` | `Result[int, ParseError]` |
 | `let x = digits(a)?;` | `let x = digits(a)?` |
@@ -38,7 +38,7 @@ which the test suite compiles.
 | `let Ok(m) = digits("4x") else { return };` | `let m = digits("4x") or return` |
 | `digits("7").expect("7 is a number")` | `let big = digits("7") or panic("7 is a number")` |
 | `if let Some(i) = "a=b".find('=') {` | `if let Some(i) = strings.index("a=b", "=") {` |
-| `let mut xs = Vec::new(); xs.push(1);` | `let mut xs = List[int]()` |
+| `let mut xs = Vec::new(); xs.push(1);` | `let mut xs = [int][]` |
 | `xs.iter().map(\|v\| v * 2).collect()` | `let doubled = xs.map(fn(v) => v * 2)` |
 | `for v in &xs {` | `for v in xs {` |
 | `250u8.wrapping_add(10)` | `u8.wrapping_add(250, 10)` |
@@ -48,13 +48,15 @@ which the test suite compiles.
 | `Rc<RefCell<Node>>` | `ref mut Node` |
 | `Weak<RefCell<Node>>`, `Rc::downgrade(&root)` | `Option[weak mut Node]`, `Some(weak root)` |
 | `child.borrow_mut().value += 1;` | `child.value += 1` |
-| `thread::spawn(move \|\| { tx.send(..) })` | `spawn fn() { ch <- "from a task" }` |
+| `thread::scope(\|scope\| { scope.spawn(\|\| ..); })` | `with scope = task.scope() {`, `scope.start(fn() {`, `scope.wait()` |
 
 ## Three things that will surprise you
 
 **There are no lifetimes, because a borrow cannot escape.** A borrow
 lasts until the end of the block it was made in, not until its last
-use, and it can only be a parameter, a local or a `-> borrow T` result.
+use, and it can only be a parameter, a local or a result that is a
+part of a parameter, which the function lends with nothing written
+(the compiler reads it from the body).
 A struct cannot hold one, and neither can a collection or a channel.
 There is no `'a` to write and nothing to elide. The price is that a
 type like `struct Parser<'a> { input: &'a str }` has no direct
@@ -62,12 +64,14 @@ translation: the struct owns its string, which is cheap because a
 `string` is an immutable counted buffer and a substring shares it, or
 it holds a `ref`.
 
-**Borrowing is the default and it is unmarked.** `f(x)` borrows `x`;
-it moves only when the parameter says `own`. `&x` at a call site means
+**Borrowing is the default and it is unmarked.** `f(x)` borrows `x`.
+A value, such as a string or a list, is copied where it is kept, for a
+count; a resource, a type with a destructor, moves when the function
+keeps it, which the compiler reads from its body. `&x` at a call site means
 what `&mut x` means in Rust. There is no `Copy` or `Clone` to derive:
 the compiler works out from a type's fields whether it is `copyable`,
 `equatable`, `ordered`, `hashable` and `shareable` (that last one is
-`Send`), and `.copy()` is the one explicit copy. There are no traits to
+`Send`), and nobody writes a copy: `let t = s` is one. There are no traits to
 implement for someone else's type and no `impl` blocks: an interface is
 satisfied by having its methods.
 
@@ -78,8 +82,9 @@ exclusivity check that `RefCell` makes is made by the runtime, which
 panics on a change made while a borrow through another handle is alive.
 Cycles of `ref mut` are collected. A `ref T` is immutable and may cross
 tasks, with atomic counts only once it has. And concurrency has no
-colour: `spawn` starts a stackful task, every blocking call parks the
-task, and there is no `async`, no `await` and no executor to pick.
+colour: `s.start` in a task scope, or `g.start` in a task group,
+starts a stackful task, every blocking call parks the task, and there
+is no `async`, no `await` and no executor to pick.
 
 Smaller differences: integer overflow panics in every build, not only
 in debug; `x[i]` on a string is a byte; `match x` on a variable borrows

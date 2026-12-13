@@ -46,7 +46,7 @@ struct Fault {
 }
 
 fn (f: Fault) message() -> string {
-    return f.text.copy()
+    return f.text
 }
 
 struct Int {
@@ -74,7 +74,7 @@ pub fn Rat.from_literal(lit: literal.Rational) -> Result[Rat, Fault] {
 }
 
 struct Text {
-    n: size
+    n: int
 }
 
 pub fn Text.from_literal(lit: string) -> Result[Text, Fault] {
@@ -284,7 +284,7 @@ func TestComplexLiterals(t *testing.T) {
 		{"let z: complex.Complex[u8] = -1", "-1 is not a complex.Complex[u8]"},
 		{"let z: complex.Complex[f64] = 1 / 3", "1 / 3 has no exact decimal, and complex.Complex[f64] takes decimal literals"},
 	} {
-		src := "import \"math/complex\"\n\nfn main() {\n    " + c.decl + "\n    print(f\"{z}\")\n}\n"
+		src := "import \"math/complex\"\n\nfn main() {\n    " + c.decl + "\n    println(f\"{z}\")\n}\n"
 		_, errs := Check(Config{StdRoot: stdRoot}, "lit.dx", []byte(src))
 		found := false
 		for _, e := range errs {

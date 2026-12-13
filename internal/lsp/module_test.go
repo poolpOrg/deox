@@ -12,7 +12,7 @@ import (
 // resolves is an error on the import.
 func TestModule(t *testing.T) {
 	util := "/// Twice n.\npub fn twice(n: int) -> int {\n    return n * 2\n}\n"
-	main := "import \"example.com/lib/util\"\n\nfn main() {\n    print(f\"{util.twice(21)}\")\n}\n"
+	main := "import \"example.com/lib/util\"\n\nfn main() {\n    println(f\"{util.twice(21)}\")\n}\n"
 	dir := write(t, map[string]string{
 		"app/deox.mod":     "module example.com/app\nrequire example.com/lib ../lib\n",
 		"app/cmd/main.dx":  main,
@@ -63,7 +63,7 @@ func TestModule(t *testing.T) {
 // TestBrokenManifest checks that an error with no place in a file, here
 // a manifest that does not parse, is shown at the top of the document.
 func TestBrokenManifest(t *testing.T) {
-	src := "fn main() {\n    print(\"hi\")\n}\n"
+	src := "fn main() {\n    println(\"hi\")\n}\n"
 	dir := write(t, map[string]string{"deox.mod": "modul example.com/app\n", "main.dx": src})
 	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))

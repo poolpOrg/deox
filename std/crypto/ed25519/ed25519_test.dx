@@ -18,7 +18,7 @@ fn kind(e: Error) -> string {
 
 // RFC 8032 §7.1 to §7.3: the public key of each seed, the signature,
 // and that it verifies under its own variant and context only.
-@test fn rfc8032_vectors() -> Result[(), Error] {
+@test fn rfc8032_vectors() -> ()! {
     let mut plain = 0
     let mut ctx = 0
     let mut ph = 0
@@ -56,7 +56,7 @@ fn kind(e: Error) -> string {
 }
 
 // The vectors of the Ed25519 paper: messages of 0 to 127 bytes.
-@test fn paper_vectors_sign_and_verify() -> Result[(), Error] {
+@test fn paper_vectors_sign_and_verify() -> ()! {
     for line in paper_vectors {
         let f = strings.split(line, " ")
         let seed = raw(f[0])
@@ -69,10 +69,10 @@ fn kind(e: Error) -> string {
         assert(verify(public, msg, sig), f"the signature of {f[2]} under {f[0]} does not verify")
         // A flipped bit anywhere is refused.
         assert(!verify(public, msg + "x", sig), "another message")
-        for at in [0 as size, 31, 32, 63] {
-            let mut changed = strbuf()
+        for at in [0 as int, 31, 32, 63] {
+            let mut changed = ""
             for i in 0..sig.len() { changed.push_byte(if i == at { sig[i] ^ 1 } else { sig[i] }) }
-            assert(!verify(public, msg, changed.into_string()), f"bit flipped in byte {at}")
+            assert(!verify(public, msg, changed), f"bit flipped in byte {at}")
         }
     }
     return Ok
@@ -132,16 +132,16 @@ fn kind(e: Error) -> string {
 // 10  non-canonical A, reduced for the hash   refused: A is not canonical
 // 11  non-canonical A, hashed as given        refused: A is not canonical
 @test fn speccheck_verdicts() {
-    let mut got = strbuf()
+    let mut got = ""
     for line in speccheck {
         let f = strings.split(line, " ")
         got.push_byte(if verify(raw(f[1]), raw(f[0]), raw(f[2])) { 'V' } else { 'X' })
     }
-    let verdicts = got.into_string()
+    let verdicts = got
     assert(verdicts == "XXXVXXXXXXXX", verdicts)
 }
 
-@test fn generated_keys_sign() -> Result[(), Error] {
+@test fn generated_keys_sign() -> ()! {
     let (seed, public) = generate()
     let (other, other_public) = generate()
     assert(seed.len() == 32 && public.len() == 32 && seed != other, "two fresh keys")
@@ -155,7 +155,7 @@ fn kind(e: Error) -> string {
     return Ok
 }
 
-@test fn key_forms() -> Result[(), Error] {
+@test fn key_forms() -> ()! {
     let f = strings.split(rfc_vectors[0], " ")
     let s = raw(f[2])
     let public = raw(f[3])
@@ -176,7 +176,7 @@ fn kind(e: Error) -> string {
             Err(e) => assert(kind(e) == "mismatch", kind(e))
         }
     }
-    for n in [0 as size, 31, 33, 63, 65] {
+    for n in [0 as int, 31, 33, 63, 65] {
         match sign(strings.repeat("k", n), "m") {
             Ok(_)  => panic(f"a private key of {n} bytes")
             Err(e) => assert(kind(e) == f"length {n}", kind(e))
@@ -189,7 +189,7 @@ fn kind(e: Error) -> string {
     return Ok
 }
 
-@test fn contexts() -> Result[(), Error] {
+@test fn contexts() -> ()! {
     let (seed, public) = generate()
     let long = strings.repeat("c", 255)
     let sig = sign_ctx(seed, "m", long)?
@@ -212,7 +212,7 @@ fn kind(e: Error) -> string {
 
 // The first key of RFC 8032 as RFC 8410 encodes it; the bytes are
 // checked against openssl and Python by the compiler's tests.
-@test fn der_and_pem_round_trip() -> Result[(), Error] {
+@test fn der_and_pem_round_trip() -> ()! {
     let f = strings.split(rfc_vectors[0], " ")
     let s = raw(f[2])
     let public = raw(f[3])
@@ -226,7 +226,7 @@ fn kind(e: Error) -> string {
     assert(private_from_pem(private_pem(s)?)? == s, "the seed back from PEM")
     assert(public_from_pem(public_pem(public)?)? == public, "the public key back from PEM")
     let x = raw("302e020100300506032b656e04220420" + f[2])
-    for bad in [x, der[0..47].copy(), der + "\x00", spki, ""] {
+    for bad in [x, der[0..47], der + "\x00", spki, ""] {
         match private_from_der(bad) {
             Ok(_)  => panic(f"{hex.encode(bad)} read as a seed")
             Err(e) => assert(kind(e) == "encoding", kind(e))
@@ -270,26 +270,26 @@ fn kind(e: Error) -> string {
 // The time of a public key does not depend on the seed, nor that of a
 // signature on the seed or on the message (deox test -ct).
 @ct_test(32)
-fn public_key_takes_the_same_time(seed: string) -> Result[(), Error] {
+fn public_key_takes_the_same_time(seed: string) -> ()! {
     discard public_key(seed)?
     return Ok
 }
 
 @ct_test(32)
-fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     discard sign(seed, "a message of public bytes")?
     return Ok
 }
 
 @ct_test(64)
-fn sign_takes_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+fn sign_takes_the_same_time_whatever_the_message(msg: string) -> ()! {
     discard sign("a seed of thirty-two bytes......", msg)?
     return Ok
 }
 
 // A Signer made once signs in the same time whatever the message.
 @ct_test(64)
-fn a_signer_signs_in_the_same_time_whatever_the_message(msg: string) -> Result[(), Error] {
+fn a_signer_signs_in_the_same_time_whatever_the_message(msg: string) -> ()! {
     let s = signer("a seed of thirty-two bytes......")?
     discard s.sign(msg)
     return Ok

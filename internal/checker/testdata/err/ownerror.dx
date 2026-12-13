@@ -35,6 +35,6 @@ fn mixed() -> Result[int, Error] {
 }
 
 fn main() -> Result[(), prelude.Error] {
-    print(f"{wrapped(2)?} {mixed()?}")
+    println(f"{wrapped(2)?} {mixed()?}")
     return Ok(())
 }

@@ -4,7 +4,7 @@ import "strings"
 // (format_description.txt in google/snappy): each element kind, each
 // way of writing a length, and the copies that overlap what they
 // write.
-@test fn decodes_each_element() -> Result[(), Error] {
+@test fn decodes_each_element() -> ()! {
     let cases: [10](string, string) = [
         ("\x00", ""),
         ("\x01\x00a", "a"),
@@ -27,13 +27,13 @@ import "strings"
     }
     // 261 bytes of text, then a copy of 5 from 261 back.
     let text = strings.repeat("0123456789", 26) + "!"
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("\x8a\x02")
     sb.push("\xf4\x04\x01")
     sb.push(text)
     sb.push_byte(((1 << 5) | (1 << 2) | 1) as u8)
     sb.push_byte(5)
-    let got = decode(sb.into_string())?
+    let got = decode(sb)?
     assert(got == text + "01234", f"{got.len()} bytes")
     // A copy of 64, the longest a 2-byte copy holds.
     let long = decode("\x41\x00z\xfe\x01\x00")?
@@ -79,26 +79,26 @@ fn (g: mut Lcg) next() -> u64 {
 }
 
 fn inputs() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("")
     out.push("a")
     out.push(strings.repeat("a", 100000))
     out.push(strings.repeat("abcdefghijklmnopq", 5000))
     let mut g = Lcg{ s: 8 }
-    let mut noise = strbuf()
-    for _ in 0..70000 as size { noise.push_byte(u8.truncate(g.next())) }
-    out.push(noise.into_string())
+    let mut noise = ""
+    for _ in 0..70000 as int { noise.push_byte(u8.truncate(g.next())) }
+    out.push(noise)
     // Words from a small alphabet: matches of every length and offset,
     // across the 64 KiB blocks.
     let words: [6]string = ["the ", "frame ", "column ", "decimal ", "of ", "parquet\n"]
-    let mut text = strbuf()
-    for _ in 0..40000 as size { text.push(words[(g.next() % 6) as size]) }
-    out.push(text.into_string())
-    for n in 1..40 as size { out.push(strings.repeat("xy", n) + strings.repeat("z", n)) }
+    let mut text = ""
+    for _ in 0..40000 as int { text.push(words[(g.next() % 6) as int]) }
+    out.push(text)
+    for n in 1..40 as int { out.push(strings.repeat("xy", n) + strings.repeat("z", n)) }
     return out
 }
 
-@test fn round_trips() -> Result[(), Error] {
+@test fn round_trips() -> ()! {
     for data in inputs() {
         let packed = encode(data)
         assert(packed.len() <= max_encoded_len(data.len()), f"{packed.len()} bytes for {data.len()}")
@@ -126,7 +126,7 @@ fn inputs() -> List[string] {
 }
 
 @bench fn encode_words(n: int) {
-    let data = inputs()[5].copy()
+    let data = inputs()[5]
     for _ in 0..n { discard encode(data) }
 }
 

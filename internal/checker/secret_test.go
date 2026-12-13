@@ -14,16 +14,16 @@ import (
 func TestSecrets(t *testing.T) {
 	const head = `import "ffi"
 struct Fe { v: [5]Secret[u64] }
-extern "c" fn c_fill(p: *mut Secret[u8], n: size)
-extern "c" fn c_use(p: *Secret[u8], n: size) -> Secret[u64]
-extern "c" fn c_bytes(p: *u8, n: size)
+extern "c" fn c_fill(p: *mut Secret[u8], n: int)
+extern "c" fn c_use(p: *Secret[u8], n: int) -> Secret[u64]
+extern "c" fn c_bytes(p: *u8, n: int)
 let mask44: u64 = 0xfffffffffff
 let ks: Secret[u64] = 5
 fn widen[T: numeric](a: T) -> bool { return true }
 fn same[T: equatable](a: T, b: T) -> bool { return a == b }
 fn take(s: Secret[u64]) -> Secret[u64] { return s }
 fn fill(b: mut [4]Secret[u8]) { b[0] = 1 }
-fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k: [2]Secret[u8], j: [2]Secret[u8], tab: [4]u8, fe: Fe, ge: Fe) {
+fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: int, x: Secret[i32], k: [2]Secret[u8], j: [2]Secret[u8], tab: [4]u8, fe: Fe, ge: Fe) {
 `
 	cases := []struct {
 		name, body, want string
@@ -72,7 +72,7 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
     m ^= p
     m &= b
     m >>= 3`, ""},
-		{"collections hold secrets", `let mut l = List[Secret[u8]]()
+		{"collections hold secrets", `let mut l = [Secret[u8]][]
     l.push(k[0])
     let o: Option[Secret[u64]] = Some(a)`, ""},
 		{"package-level secret", `let r: Secret[u64] = ks == 5`, ""},
@@ -107,8 +107,8 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
         (_, 0) => {}
         _ => {}
     }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public"},
-		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[size] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
-		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
+		{"for bound", `for i in 0..n as Secret[int] { }`, "a range bound of Secret[int] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
+		{"index by secret", `let r = tab[n as Secret[int]]`, "tab[n as Secret[int]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
 		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"to public", `let r: u64 = a`, "a is a Secret[u64], and a secret is not given where a public u64 is wanted (let); declassify(a) lets it out, where that is meant"},
@@ -121,10 +121,10 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"checked form", `let r = u64.checked_add(a, 1)`, "u64.checked_add tests the result, a branch on a secret; write u64.wrapping_add"},
 		{"wrapping form of another width", `let r = u32.wrapping_add(a, q)`, "cannot use Secret[u64] as an operand of u32.wrapping_add: both operands are u32, or Secret[u32]"},
 		{"other public type", `let r = a & q`, "mismatched types Secret[u64] and u32; beside a Secret[u64] only another one, a u64, which is taken as secret, or a constant can stand"},
-		{"formatting", `print(f"{a}")`, "a is a Secret[u64], and formatting it writes the secret out; declassify(a) first, where it is meant to be seen"},
+		{"formatting", `println(f"{a}")`, "a is a Secret[u64], and formatting it writes the secret out; declassify(a) first, where it is meant to be seen"},
 		{"numeric bound", `let r = widen(a)`, "Secret[u64] does not satisfy numeric: it is not numeric"},
 		{"equatable bound", `let r = same(a, b)`, "Secret[u64] does not satisfy equatable: it is not equatable"},
-		{"map key", `let r = Map[Secret[u8], int]()`, "Secret[u8] cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public"},
+		{"map key", `let r = [Secret[u8], int]{}`, "Secret[u8] cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public"},
 		{"not an integer", `let r: Secret[string] = "k"`, "Secret takes an integer type, not string: a secret is a number whose bits the checker keeps out of the program's timing; hold other secret data in an array of them, as [32]Secret[u8]"},
 	}
 	for _, tc := range cases {
@@ -153,19 +153,28 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 // result with an if, as it would be written without secrets, is
 // refused there with the one error, which names the fix.
 func TestSecretsPoly1305(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(stdRoot, "crypto", "poly1305", "poly1305.dx"))
+	pkg := filepath.Join(stdRoot, "crypto", "poly1305")
+	src, err := os.ReadFile(filepath.Join(pkg, "poly1305.dx"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const pick = `    let keep_g = u64.wrapping_sub(g2 >> 63, 1)
-    h0 = subtle.choose_secret(keep_g, g0, h0)
-    h1 = subtle.choose_secret(keep_g, g1, h1)
-    h2 = subtle.choose_secret(keep_g, g2, h2)
+	// What poly1305.dx calls into beside it: other.dx, the portable
+	// stand-ins for the vector kernel, built here whatever the
+	// architecture, since a copy outside std may not import internal/cpu.
+	other, err := os.ReadFile(filepath.Join(pkg, "other.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := map[string][]byte{"other.dx": []byte(strings.Replace(string(other), "@build(arch != \"amd64\")\n", "", 1))}
+	const pick = `    let keep_g = u64.wrapping_sub(0, g2 >> 2)
+    let h0 = subtle.choose_secret(keep_g, u64.truncate(g0), h[0])
+    let h1 = subtle.choose_secret(keep_g, u64.truncate(g1), h[1])
 `
-	const branch = `    if g2 >> 63 == 0 {
-        h0 = g0
-        h1 = g1
-        h2 = g2
+	const branch = `    let mut h0 = h[0]
+    let mut h1 = h[1]
+    if g2 >> 2 != 0 {
+        h0 = u64.truncate(g0)
+        h1 = u64.truncate(g1)
     }
 `
 	if !strings.Contains(string(src), pick) {
@@ -174,12 +183,17 @@ func TestSecretsPoly1305(t *testing.T) {
 	for _, tc := range []struct{ name, text, want string }{
 		{"as it is", string(src), ""},
 		{"with an if", strings.Replace(string(src), pick, branch, 1),
-			"if takes a bool, and g2 >> 63 == 0 is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(g2 >> 63 == 0) != 0, where the outcome is public"},
+			"if takes a bool, and g2 >> 2 != 0 is a Secret[u64]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(g2 >> 2 != 0) != 0, where the outcome is public"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "poly1305.dx"), []byte(tc.text), 0o644); err != nil {
 				t.Fatal(err)
+			}
+			for n, b := range others {
+				if err := os.WriteFile(filepath.Join(dir, n), b, 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
 			var msgs []string

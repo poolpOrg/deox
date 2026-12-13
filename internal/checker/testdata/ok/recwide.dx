@@ -1,0 +1,55 @@
+// A value type with several cases that each hold several values of the
+// type itself compiles as fast as any other: its size is asked once,
+// not once for every path through it.
+enum Expr {
+    Literal(value: int)
+    Add(left: Expr, right: Expr)
+    Multiply(left: Expr, right: Expr)
+    Choose(test: Expr, yes: Expr, no: Expr)
+}
+
+enum Tree[T] {
+    Leaf(T)
+    Pair(Tree[T], Tree[T])
+    Triple(Tree[T], Tree[T], Tree[T])
+}
+
+struct Named {
+    name: string
+    body: Expr
+}
+
+fn eval(e: Expr) -> int {
+    return match e {
+        Literal(value)        => value
+        Add(left, right)      => eval(left) + eval(right)
+        Multiply(left, right) => eval(left) * eval(right)
+        Choose(test, yes, no) => if eval(test) != 0 { eval(yes) } else { eval(no) }
+    }
+}
+
+fn leaves[T](t: Tree[T]) -> int {
+    return match t {
+        Leaf(_)         => 1
+        Pair(a, b)      => leaves(a) + leaves(b)
+        Triple(a, b, c) => leaves(a) + leaves(b) + leaves(c)
+    }
+}
+
+fn grow(depth: int) -> Tree[string] {
+    if depth == 0 {
+        return Tree.Leaf(f"leaf {depth}")
+    }
+    let below = grow(depth - 1)
+    return if depth % 2 == 0 { Tree.Pair(below, below) } else { Tree.Triple(below, below, below) }
+}
+
+fn main() {
+    let two = Expr.Literal(value: 2)
+    let sum = Expr.Add(left: two, right: Expr.Literal(value: 3))
+    let product = Expr.Multiply(left: sum, right: sum)
+    let chosen = Expr.Choose(test: Expr.Literal(value: 0), yes: two, no: product)
+    let named = Named{ name: "chosen", body: chosen }
+    println(f"{eval(two)} {eval(sum)} {eval(product)} {named.name} {eval(named.body)}")
+    println(f"{leaves(grow(0))} {leaves(grow(3))} {leaves(grow(6))}")
+}

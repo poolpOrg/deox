@@ -1,0 +1,28 @@
+@test fn a_deposit_adds() {
+    let mut a = Account{ owner: "Ada", cents: 1000 }
+    a.deposit(250)
+    assert(a.cents == 1250, f"{a.cents}")
+}
+
+@test fn a_withdrawal_takes() {
+    let mut a = Account{ owner: "Ada", cents: 1000 }
+    assert(a.withdraw(400), "withdraw(400) from 1000 said false")
+    assert(a.cents == 600, f"{a.cents}")
+}
+
+@test fn the_whole_balance_can_go() {
+    let mut a = Account{ owner: "Ada", cents: 1000 }
+    assert(a.withdraw(1000), "withdraw(1000) from 1000 said false")
+    assert(a.cents == 0, f"{a.cents}")
+}
+
+@test fn too_much_takes_nothing() {
+    let mut a = Account{ owner: "Ada", cents: 1000 }
+    assert(!a.withdraw(1001), "withdraw(1001) from 1000 said true")
+    assert(a.cents == 1000, f"{a.cents}")
+}
+
+@test fn the_summary_has_two_digits_of_cents() {
+    assert(Account{ owner: "Ada", cents: 1205 }.summary() == "Ada: 12.05", Account{ owner: "Ada", cents: 1205 }.summary())
+    assert(Account{ owner: "Bob", cents: 70 }.summary() == "Bob: 0.70", Account{ owner: "Bob", cents: 70 }.summary())
+}

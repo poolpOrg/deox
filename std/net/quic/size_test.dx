@@ -1,0 +1,37 @@
+// A Machine is held by value in every frame of its connection task down
+// to the key setup (conn_task, machine_of, client_machine), whose
+// stack is fixed (256 KiB by default): a client's task overflowed in
+// CI's build when a Keys of 2.2 KB sat in it inline. Its size is held
+// to a budget here, so that growth is seen before it reaches the edge.
+// Large values go in a List, on the heap, as read_prev and early_keys.
+
+@build(os != "none" && os != "wasi")
+import "ffi"
+
+// The distance between two Option[T] in an array: T's size, rounded.
+fn stride_machine() -> int {
+    let mut two: [2]Option[Machine] = [None, None]
+    unsafe { return ffi.address[Option[Machine]](&two[1]) - ffi.address[Option[Machine]](&two[0]) }
+}
+
+@test fn a_machine_stays_within_its_frame_budget() {
+    let n = stride_machine()
+    // 3024 bytes on 64-bit targets when written, with about 10% over.
+    assert(n <= 3328, f"a Machine of {n} bytes, past its budget of 3328: move what grew into a List, or raise the budget knowing every frame of a connection's task holds one")
+}
+
+fn stride_keys() -> int {
+    let mut two: [2]Option[Keys] = [None, None]
+    unsafe { return ffi.address[Option[Keys]](&two[1]) - ffi.address[Option[Keys]](&two[0]) }
+}
+
+// A Keys is a value in every frame that protects, opens or updates
+// (Machine.update_keys, Keys.next, open_one_rtt, Machine.packet): its
+// ciphers, whose round keys are a kilobyte or more each, are on the
+// heap (protect.dx), and it is held to a budget so that one is not put
+// back inline.
+@test fn keys_stay_small() {
+    let n = stride_keys()
+    // 128 bytes on 64-bit targets when written, the ciphers on the heap.
+    assert(n <= 192, f"a Keys of {n} bytes, past its budget of 192: an AES cipher inline is a kilobyte or more, and every frame on the packet path holds Keys")
+}

@@ -41,10 +41,20 @@ static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
 }
 #endif
 
-/* SHA-NI's kernels also shuffle with SSSE3 and SSE4.1, which every CPU
- * with SHA has; one that says otherwise gets neither. SHA512's are VEX
- * instructions on ymm registers, which need AVX and the system's saving
- * of their state (OSXSAVE, then XCR0's bits 1 and 2). */
+/* SHA-NI's and AES-NI's kernels also shuffle with SSSE3 and SSE4.1,
+ * which every CPU with SHA or AES-NI has; one that says otherwise gets
+ * neither. SHA512's are VEX instructions on ymm registers, which need
+ * AVX2 and the system's saving of their state (OSXSAVE, then XCR0's
+ * bits 1 and 2), and a compiler that knows them, gcc 14 or clang 18
+ * (DX_CPU_SHA512_X86): with an older one sha512 is not reported. VAES and VPCLMULQDQ on ymm registers are AVX2's (vaes,
+ * vclmul), and on zmm registers AVX-512's: avx512 is its foundation with
+ * the byte and word forms and the 128- and 256-bit encodings (F, BW,
+ * VL), and the system's saving of the zmm state as well (XCR0's bits 5
+ * to 7). avx2 is AVX2
+ * itself with the ymm state saved, for the kernels on 256-bit integer
+ * lanes; every CPU with avx512, vaes or vclmul has it. bmi2 is BMI2's
+ * scalar instructions (rorx, shlx, mulx), and adx ADX's (adcx, adox,
+ * the two carry chains), which need no saved state. */
 uint64_t dx_cpu_x86(void) {
 	uint64_t w = 0;
 #if defined(__x86_64__)
@@ -53,23 +63,34 @@ uint64_t dx_cpu_x86(void) {
 	uint32_t max = r[0];
 	dx_cpuid(1, 0, r);
 	uint32_t ecx = r[2];
-	if (ecx & (1u << 25)) w |= DX_CPU_AES;
-	if (ecx & (1u << 1)) w |= DX_CPU_CLMUL;
 	bool shuffles = (ecx & (1u << 9)) && (ecx & (1u << 19));
-	bool ymm = false;
+	if ((ecx & (1u << 25)) && shuffles) w |= DX_CPU_AES;
+	if (ecx & (1u << 1)) w |= DX_CPU_CLMUL;
+	bool ymm = false, zmm = false;
 	if ((ecx & (1u << 27)) && (ecx & (1u << 28))) {
 		uint32_t lo, hi;
 		__asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
 		(void)hi;
 		ymm = (lo & 6) == 6;
+		zmm = (lo & 0xE6) == 0xE6;
 	}
 	if (max >= 7) {
 		dx_cpuid(7, 0, r);
 		uint32_t subs = r[0];
 		if ((r[1] & (1u << 29)) && shuffles) w |= DX_CPU_SHA1 | DX_CPU_SHA2;
+		bool avx2 = ymm && (r[1] & (1u << 5));
+		if (avx2) w |= DX_CPU_AVX2;
+		if (r[1] & (1u << 8)) w |= DX_CPU_BMI2;
+		if (r[1] & (1u << 19)) w |= DX_CPU_ADX;
+		if (avx2 && (r[2] & (1u << 9))) w |= DX_CPU_VAES;
+		if (avx2 && (r[2] & (1u << 10))) w |= DX_CPU_VCLMUL;
+		uint32_t fbwvl = (1u << 16) | (1u << 30) | (1u << 31);
+		if (avx2 && zmm && (r[1] & fbwvl) == fbwvl) w |= DX_CPU_AVX512;
 		if (subs >= 1) {
 			dx_cpuid(7, 1, r);
-			if ((r[0] & 1u) && ymm) w |= DX_CPU_SHA512;
+			// SHA512, on AVX2's registers, where this build's
+			// compiler can make its kernels (DX_CPU_SHA512_X86).
+			if ((r[0] & 1u) && avx2 && DX_CPU_SHA512_X86) w |= DX_CPU_SHA512;
 		}
 	}
 #endif
@@ -199,13 +220,20 @@ int dx_str_cmp(dx_string a, dx_string b) {
 }
 
 /* ------------------------------------------------------------------ */
-/* strbuf                                                              */
+/* dx_sb, the runtime's builder                                      */
 
 void dx_sb_reserve(dx_sb *sb, dx_size extra) {
 	if (extra <= sb->cap - sb->len) return;
 	if (extra > (SIZE_MAX >> 2) - sb->len) dx_panic_cstr("out of memory");
+	/* Doubling, so that appends a few bytes at a time stay linear;
+	 * but a request past the double is given what it asks for and no
+	 * more. A builder reserved for its whole result, 1 MiB and a tag
+	 * say, then needs no shrinking realloc in into_string, and its
+	 * block is not rounded to 2 MiB: glibc maps a block that large
+	 * afresh each time, above the threshold that the freed 1 MiB
+	 * string set, and every page of it faulted again on each call. */
 	dx_size cap = sb->cap ? sb->cap * 2 : 64;
-	while (cap < sb->len + extra) cap *= 2;
+	if (cap < sb->len + extra) cap = sb->len + extra;
 	/* The block is a dx_strbuf with room for cap bytes and the NUL
 	 * that ends a string's buffer. */
 	char *blk = realloc(sb->data ? sb->data - DX_SB_HDR : NULL, DX_SB_HDR + cap + 1);
@@ -214,9 +242,22 @@ void dx_sb_reserve(dx_sb *sb, dx_size extra) {
 	sb->cap = cap;
 }
 
+/* Room for n bytes in a builder that has none yet, and no more: for a
+ * text whose length the compiler has bounded, an f-string of literal
+ * bytes and integers say, whose string then keeps a block of its size
+ * and not dx_sb_reserve's first 64 bytes. A builder that already has a
+ * block is left as it is. */
+void dx_sb_reserve_exact(dx_sb *sb, dx_size n) {
+	if (sb->data != NULL || n <= 0) return;
+	char *blk = malloc(DX_SB_HDR + (size_t)n + 1);
+	if (blk == NULL) dx_panic_cstr("out of memory");
+	sb->data = blk + DX_SB_HDR;
+	sb->cap = n;
+}
+
 void dx_sb_copy_within_slow(dx_sb *sb, dx_size from, dx_size n) {
 	dx_size len = sb->len;
-	if (from >= len) {
+	if ((uint64_t)from >= (uint64_t)len) {
 		if (n == 0 && from == len) return;
 		dx_panic_cstr("index out of range");
 	}
@@ -378,38 +419,412 @@ void dx_sb_push_rune(dx_sb *sb, dx_rune r) {
 	dx_sb_push_bytes(sb, tmp, (dx_size)n);
 }
 
+/* One character of a quoted literal, escaped as the lexer reads it back. */
+static void dx_sb_push_escaped(dx_sb *sb, unsigned char c, char quote) {
+	static const char hex[] = "0123456789abcdef";
+	switch (c) {
+	case '\\': dx_sb_push_bytes(sb, "\\\\", 2); return;
+	case '\n': dx_sb_push_bytes(sb, "\\n", 2); return;
+	case '\r': dx_sb_push_bytes(sb, "\\r", 2); return;
+	case '\t': dx_sb_push_bytes(sb, "\\t", 2); return;
+	}
+	if (c == (unsigned char)quote) {
+		char e[2] = {'\\', quote};
+		dx_sb_push_bytes(sb, e, 2);
+		return;
+	}
+	if (c < 0x20 || c == 0x7f) {
+		char e[4] = {'\\', 'x', hex[c >> 4], hex[c & 15]};
+		dx_sb_push_bytes(sb, e, 4);
+		return;
+	}
+	dx_sb_push_bytes(sb, (const char *)&c, 1);
+}
+
+void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
+	const unsigned char *p = (const unsigned char *)dx_str_data(s);
+	dx_sb_push_bytes(sb, "\"", 1);
+	for (dx_size i = 0; i < s.len; i++) dx_sb_push_escaped(sb, p[i], '"');
+	dx_sb_push_bytes(sb, "\"", 1);
+}
+
+void dx_sb_push_quoted_rune(dx_sb *sb, dx_rune r) {
+	dx_sb_push_bytes(sb, "'", 1);
+	if (r < 0x80) dx_sb_push_escaped(sb, (unsigned char)r, '\'');
+	else dx_sb_push_rune(sb, r);
+	dx_sb_push_bytes(sb, "'", 1);
+}
+
+void dx_sb_push_hex(dx_sb *sb, dx_string b) {
+	static const char hex[] = "0123456789abcdef";
+	const unsigned char *p = (const unsigned char *)dx_str_data(b);
+	for (dx_size i = 0; i < b.len; i++) {
+		char d[2] = {hex[p[i] >> 4], hex[p[i] & 15]};
+		dx_sb_push_bytes(sb, d, 2);
+	}
+}
+
 /* The builder's block becomes the string's buffer: no byte is copied.
  * What the builder had in reserve is given back first, so a string
- * never holds more than its bytes. */
+ * holds at most 63 bytes more than its bytes: less than that is not
+ * worth a realloc, which for a digest or a tag built in the first
+ * block of 64 bytes was a fifth of the time of hashing 64 bytes. */
 dx_string dx_sb_into_string(dx_sb *sb) {
 	if (sb->data == NULL) return dx_str_from("", 0);
 	dx_strbuf *b = (dx_strbuf *)(sb->data - DX_SB_HDR);
 	dx_size len = sb->len;
-	if (sb->cap != len) {
+	dx_size cap = sb->cap;
+	if (cap - len >= 64) {
 		dx_strbuf *t = realloc(b, DX_SB_HDR + len + 1);
-		if (t != NULL) b = t;
+		if (t != NULL) {
+			b = t;
+			cap = len;
+		}
 	}
 	dx_hdr_init(&b->hdr);
+	b->hdr.flags = DX_GROW;
 	b->len = len;
+	b->cap = cap;
 	b->data[len] = 0;
 	sb->data = NULL;
 	sb->len = sb->cap = 0;
 	return (dx_string){b, 0, len};
 }
 
-dx_sb dx_sb_copy(const dx_sb *sb) {
-	dx_sb r = dx_sb_new();
-	if (sb->len) dx_sb_push_bytes(&r, sb->data, sb->len);
-	return r;
+/* dx_str_take and dx_str_put for the LLVM backend, which calls them. */
+void dx_str_take_sb(dx_string *s, dx_sb *sb) { *sb = dx_str_take(s); }
+void dx_str_put_sb(dx_string *s, dx_sb *sb) { dx_str_put(s, sb); }
+
+/* subtle.wipe_string: the bytes are zeroed where they lie when the
+ * string is the only one that holds its buffer, the whole buffer, its
+ * room too, and the answer is true. A buffer it shares with a copy, a
+ * piece or a literal holds what the others see: nothing is written,
+ * and the answer is false, so that the caller knows the secret stayed.
+ * An empty string has nothing to wipe. */
+bool dx_str_wipe(dx_string *s) {
+	if (dx_str_owns((dx_string){s->buf, 0, s->len})) {
+		/* Its len bounds only some of what was written. */
+		dx_rt_wipe(s->buf->data, s->buf->cap);
+		return true;
+	}
+	if (s->len == 0) return true;
+	if (!(s->buf->hdr.flags & DX_IMMORTAL) && __atomic_load_n(&s->buf->hdr.count, __ATOMIC_ACQUIRE) == 1) {
+		dx_rt_wipe(s->buf->data, s->buf->len);
+		return true;
+	}
+	return false;
+}
+
+void dx_str_reserve(dx_string *s, dx_size extra) {
+	dx_size len = s->len;
+	if (extra > (SIZE_MAX >> 2) - len) dx_panic_cstr("out of memory");
+	/* Doubling, as a builder's: appends a few bytes at a time stay
+	 * linear. */
+	dx_size cap = len + extra;
+	if (dx_str_owns(*s)) {
+		dx_strbuf *b = s->buf;
+		if (extra <= b->cap - len) return;
+		if (cap < b->cap * 2) cap = b->cap * 2;
+		if (cap < 64) cap = 64;
+		b = realloc(b, sizeof(dx_strbuf) + cap + 1);
+		if (b == NULL) dx_panic_cstr("out of memory");
+		b->cap = cap;
+		s->buf = b;
+		return;
+	}
+	/* A buffer of its own, sized for what is asked and, when that is
+	 * a push, for the pushes after it. */
+	if (extra != 0) {
+		if (cap < len * 2) cap = len * 2;
+		if (cap < 64) cap = 64;
+	}
+	dx_strbuf *b = malloc(sizeof(dx_strbuf) + cap + 1);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(&b->hdr);
+	b->hdr.flags = DX_GROW;
+	if (len != 0) __builtin_memcpy(b->data, dx_str_data(*s), len);
+	b->len = len;
+	b->cap = cap;
+	b->data[len] = 0;
+	dx_str_drop(*s);
+	*s = (dx_string){b, 0, len};
 }
 
 /* ------------------------------------------------------------------ */
 /* Lists                                                               */
 
+void (*dx_list_track_hook)(void *old_block, void *new_block);
+
+/* The slack a buffer of these bytes of items is malloc'd with, and
+ * where in its block b its header goes (deox_core.h, DX_LIST_ALIGN). */
+static inline dx_size dx_list_slack(dx_size bytes) { return bytes >= DX_LIST_ALIGN_MIN ? DX_LIST_SLACK : 0; }
+static inline dx_size dx_list_pad(const char *b, dx_size slack) {
+	return slack == 0 ? 0 : (dx_size)(-(uintptr_t)(b + DX_LIST_HDR) & (DX_LIST_ALIGN - 1));
+}
+
+void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero) {
+	if (n > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	dx_size bytes = n * elem_size, slack = dx_list_slack(bytes);
+	char *b = zero ? calloc(1, DX_LIST_HDR + bytes + slack) : malloc(DX_LIST_HDR + bytes + slack);
+	if (b == NULL) dx_panic_cstr("out of memory");
+	dx_size pad = dx_list_pad(b, slack);
+	dx_hdr *h = (dx_hdr *)(b + pad);
+	dx_hdr_init(h);
+	h->flags = (uint16_t)((pad >> 3) << DX_LIST_PAD_SHIFT);
+	if (__builtin_expect(dx_list_track_hook != NULL, 0)) dx_list_track_hook(NULL, b);
+	return (char *)h + DX_LIST_HDR;
+}
+
+void dx_list_free(void *items) {
+	if (items == NULL) return;
+	char *b = dx_list_block(dx_list_hdr(items));
+	if (__builtin_expect(dx_list_track_hook != NULL, 0)) dx_list_track_hook(b, NULL);
+	free(b);
+}
+
+/* Growth is a change: the list's buffer is its own (dx_list_unique)
+ * when it is called, and its header moves with it. */
+/* The cells whose last count went while another cell was being freed,
+ * per thread: freed by the outermost release, one after another. A
+ * hosted runtime (deox.c) defines DX_CELL_TLS as its thread-local
+ * storage before it includes the core; a freestanding one has one
+ * thread, and plain statics. The core alone has neither, and so no
+ * release: it reaches nothing through thread-local storage
+ * (TestCoreIsFreestanding). */
+#if defined(DX_CELL_TLS) || defined(DX_FREESTANDING)
+#ifndef DX_CELL_TLS
+#define DX_CELL_TLS
+#endif
+typedef struct { dx_hdr *h; void (*free_cell)(dx_hdr *); } dx_cell_job;
+typedef struct dx_cells {
+	dx_cell_job *jobs;
+	dx_size njobs, capjobs;
+	bool freeing;
+} dx_cells;
+#if defined(DX_FREESTANDING)
+/* A freestanding program may switch stacks itself, and an interrupt
+ * may do it in the middle of a release: each of its contexts has a
+ * list of its own, which dx_context_switch makes the running one
+ * (deox_free.c). */
+extern dx_cells *dx_cells_cur;
+#define DX_CELLS() dx_cells_cur
+#else
+static DX_CELL_TLS dx_cells dx_cells_tls;
+#define DX_CELLS() (&dx_cells_tls)
+#endif
+
+void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
+	if (!dx_dec(h)) return;
+	dx_cells *c = DX_CELLS();
+	if (c->freeing) {
+		if (c->njobs == c->capjobs) {
+			dx_size cap = c->capjobs ? c->capjobs * 2 : 64;
+			dx_cell_job *j = dx_malloc(cap * sizeof *j);
+			if (c->njobs > 0) __builtin_memcpy(j, c->jobs, c->njobs * sizeof *j);
+			dx_free(c->jobs);
+			c->jobs = j;
+			c->capjobs = cap;
+		}
+		c->jobs[c->njobs++] = (dx_cell_job){ h, free_cell };
+		return;
+	}
+	c->freeing = true;
+	free_cell(h);
+	while (c->njobs > 0) {
+		dx_cell_job j = c->jobs[--c->njobs];
+		j.free_cell(j.h);
+	}
+	/* The list goes with the release that needed it: nothing is held
+	 * between drops, for the leak checkers as for the memory. */
+	dx_free(c->jobs);
+	c->jobs = NULL;
+	c->capjobs = 0;
+	c->freeing = false;
+}
+#endif
+
+/* How often a list of deferred drops grew past a task's own storage,
+ * in the whole process: what a test reads, through dx_drop_growths, to
+ * show that a chain's drop, however deep, allocates nothing. */
+static dx_size dx_drop_grew;
+uint64_t dx_drop_growths(void);
+uint64_t dx_drop_growths(void) { return (uint64_t)__atomic_load_n(&dx_drop_grew, __ATOMIC_RELAXED); }
+
+/* The list itself, where the runtime says where the stack is low and
+ * whose list is the task's (DX_DROP_LOW, DX_DROPS): not in the core
+ * compiled alone. */
+#ifdef DX_DROP_LOW
+static void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	if (d->jobs == NULL) {
+		d->jobs = d->inline_jobs;
+		d->cap = DX_DROP_INLINE;
+	}
+	if (d->n == d->cap) {
+		/* A structure deeper than the stack, and wide where it is: by
+		 * its depth times its fan-out at most, which is less than the
+		 * stack the recursion would have taken. */
+		dx_size cap = d->cap * 2;
+		__atomic_fetch_add(&dx_drop_grew, 1, __ATOMIC_RELAXED);
+		dx_drop_job *j = dx_malloc(cap * sizeof *j);
+		if (j == NULL) dx_panic_cstr("out of memory: a drop deeper than the stack had no room to wait");
+		__builtin_memcpy(j, d->jobs, d->n * sizeof *j);
+		if (d->jobs != d->inline_jobs) dx_free(d->jobs);
+		d->jobs = j;
+		d->cap = cap;
+	}
+	d->jobs[d->n++] = (dx_drop_job){ fn, obj, a, b };
+}
+
+static void dx_drop_reverse(dx_drop_job *j, dx_size n) {
+	for (dx_size i = 0; i < n / 2; i++) {
+		dx_drop_job t = j[i];
+		j[i] = j[n - 1 - i];
+		j[n - 1 - i] = t;
+	}
+}
+
+/* A heap object's drop where the stack is low (DX_DROP_JOB). Under a
+ * dx_drop_low already running, it waits on the list; else this one
+ * runs it, and then everything it deferred, here, iteratively, before
+ * it returns. The list is a stack: each job's deferred children are
+ * reversed onto it once it returns, so the first of them runs next,
+ * before anything deferred earlier. A job that panics ends the program
+ * (SPEC §2.8); none runs twice, as each is taken off before it runs.
+ * With fn NULL (dx_drop_unwound), it runs only what waits. One
+ * function, as on WebAssembly each one that calls a drop is
+ * instrumented by Asyncify, which a page pays for. */
+static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	dx_drops *d = DX_DROPS();
+	if (d->draining) {
+		dx_drop_defer(d, fn, obj, a, b);
+		return;
+	}
+	d->draining = 1;
+	dx_size mark = fn != NULL ? d->n : 0;
+	if (fn != NULL) dx_drop_defer(d, fn, obj, a, b);
+	while (d->n > mark) {
+		dx_drop_job j = d->jobs[--d->n];
+		dx_size top = d->n;
+		j.fn(j.obj, j.a, j.b);
+		dx_drop_reverse(d->jobs + top, d->n - top);
+	}
+	if (d->n == 0 && d->jobs != d->inline_jobs && d->jobs != NULL) {
+		dx_free(d->jobs);
+		d->jobs = d->inline_jobs;
+		d->cap = DX_DROP_INLINE;
+	}
+	d->draining = 0;
+}
+
+/* Where DX_DROP_NEAR fired: the stack near a stride's end, or low. Out
+ * of line, so that the test is all a drop with room pays. */
+__attribute__((noinline)) void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	if (DX_DROP_LOW()) dx_drop_low(fn, obj, a, b);
+	else fn(obj, a, b);
+}
+
+#ifdef __wasm__
+/* DX_DROP_JOB on WebAssembly (deox_core.h), out of line. What a deep
+ * drop exhausts there is the engine's call stack, which the program
+ * cannot see: its frames take little or nothing of the stack in linear
+ * memory that dx_stack_limit bounds, and wasmtime trapped for a chain
+ * of wraps a million long that never came near it. So the drops in
+ * progress are counted, per task, and past DX_DROP_DEPTH of them a drop
+ * runs without recursing, as one where the stack is low does elsewhere.
+ * The count is not undone by a panic, whose cleanup runs where the
+ * panic left the stack. */
+__attribute__((noinline)) void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
+	dx_drops *d = DX_DROPS();
+	if (__builtin_expect(d->depth >= DX_DROP_DEPTH, 0)) {
+		dx_drop_low(fn, obj, a, b);
+		return;
+	}
+	d->depth++;
+	fn(obj, a, b);
+	d->depth--;
+}
+#endif
+
+/* The adapters a deferred interface box's or closure environment's drop
+ * is called through, from the list (deox_core.h, DX_DROP_HDR). */
+#ifdef __wasm__
+#define DX_DROP_ADAPTER
+#else
+#define DX_DROP_ADAPTER static
+#endif
+DX_DROP_ADAPTER void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(dx_hdr *))fn)((dx_hdr *)obj);
+}
+DX_DROP_ADAPTER void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused) {
+	(void)unused;
+	((void (*)(void *))fn)(obj);
+}
+
+#ifndef __wasm__
+/* An interface box's or a closure environment's drop where DX_DROP_NEAR
+ * fired (deox_core.h, DX_DROP_HDR): through the list where the stack is
+ * low, else at once. */
+__attribute__((noinline)) void dx_drop_hdr_deep(void (*drop)(dx_hdr *), dx_hdr *h) {
+	if (DX_DROP_LOW()) dx_drop_low(dx_drop_call_hdr, h, (uintptr_t)drop, 0);
+	else drop(h);
+}
+
+__attribute__((noinline)) void dx_drop_ptr_deep(void (*drop)(void *), void *p) {
+	if (DX_DROP_LOW()) dx_drop_low(dx_drop_call_ptr, p, (uintptr_t)drop, 0);
+	else drop(p);
+}
+#endif
+
+/* A panic's cleanup, before the frames' cleanups run: a panic in a drop
+ * run from the list leaves it as it stood. What waits is dropped now,
+ * so its secrets are wiped and its guards released before the frames'
+ * cleanups and the end (SPEC §11.14); the frames' cleanups then drop
+ * as any drop does. */
+void dx_drop_unwound(void) {
+	dx_drops *d = DX_DROPS();
+	if (!d->draining) return;
+	d->draining = 0;
+	dx_drop_low(NULL, NULL, 0, 0);
+}
+#endif
+
+/* A buffer grows by realloc, in place where the allocator can. Above
+ * DX_LIST_ALIGN_MIN, where the block moved, the header and the items
+ * may then sit at another pad than the new block's: they are moved
+ * there, a second copy of what realloc copied, so each doubling still
+ * copies the elements a bounded number of times and appends stay
+ * amortised O(1). The growth that crosses DX_LIST_ALIGN_MIN takes a
+ * new block and copies once (below). */
 void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
-	l->items = realloc(l->items, cap * elem_size);
-	if (l->items == NULL) dx_panic_cstr("out of memory");
+	if (cap > (SIZE_MAX - DX_LIST_HDR - DX_LIST_SLACK) / elem_size) dx_panic_cstr("a list of more elements than memory can hold");
+	dx_size bytes = cap * elem_size, slack = dx_list_slack(bytes);
+	if (l->items == NULL) {
+		l->items = dx_list_alloc(cap, elem_size, false);
+	} else if (slack != 0 && dx_list_slack(l->cap * elem_size) == 0) {
+		/* Crossing DX_LIST_ALIGN_MIN: a block this small moves on
+		 * realloc more often than not, so a new one is taken and the
+		 * elements copied once, rather than realloc's copy and then
+		 * the move to the pad. */
+		void *items = dx_list_alloc(cap, elem_size, false);
+		dx_list_take_flags(items, l->items);
+		__builtin_memcpy(items, l->items, l->cap * elem_size);
+		dx_list_free(l->items);
+		l->items = items;
+	} else {
+		dx_hdr *h = dx_list_hdr(l->items);
+		char *old = dx_list_block(h);
+		dx_size was = (dx_size)((char *)h - old);
+		char *b = realloc(old, DX_LIST_HDR + bytes + slack);
+		if (b == NULL) dx_panic_cstr("out of memory");
+		dx_size pad = dx_list_pad(b, slack);
+		if (pad != was) __builtin_memmove(b + pad, b + was, DX_LIST_HDR + l->cap * elem_size);
+		h = (dx_hdr *)(b + pad);
+		h->flags = (uint16_t)((h->flags & ~DX_LIST_PAD_MASK) | ((pad >> 3) << DX_LIST_PAD_SHIFT));
+		if (__builtin_expect(dx_list_track_hook != NULL, 0)) dx_list_track_hook(old, b);
+		l->items = (char *)h + DX_LIST_HDR;
+	}
 	l->cap = cap;
 }
 
@@ -419,12 +834,12 @@ void dx_list_grow(dx_list_raw *l, dx_size elem_size) {
  * whole capacity, before it is freed. */
 void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size) {
 	dx_size cap = l->cap ? l->cap * 2 : 8;
-	void *items = malloc(cap * elem_size);
-	if (items == NULL) dx_panic_cstr("out of memory");
-	if (l->len) __builtin_memcpy(items, l->items, l->len * elem_size);
+	void *items = dx_list_alloc(cap, elem_size, false);
 	if (l->items != NULL) {
+		dx_list_take_flags(items, l->items);
+		if (l->len) __builtin_memcpy(items, l->items, l->len * elem_size);
 		dx_rt_wipe(l->items, l->cap * elem_size);
-		free(l->items);
+		dx_list_free(l->items);
 	}
 	l->items = items;
 	l->cap = cap;
@@ -469,6 +884,20 @@ uint64_t dx_hash_a0, dx_hash_a1, dx_hash_b0, dx_hash_b1;
 /* ------------------------------------------------------------------ */
 /* Format specs                                                        */
 
+/* The checker refuses a width or a precision past a million (SYNTAX
+ * §19); one that reaches here anyway stops there rather than overflow
+ * an int. */
+#define DX_SPEC_MAX 1000000
+
+static int dx_spec_number(const char *s, dx_size n, dx_size *i) {
+	int v = 0;
+	while (*i < n && s[*i] >= '0' && s[*i] <= '9') {
+		v = v * 10 + (s[(*i)++] - '0');
+		if (v > DX_SPEC_MAX) v = DX_SPEC_MAX;
+	}
+	return v;
+}
+
 dx_spec dx_parse_spec(const char *s, dx_size n) {
 	dx_spec sp = { false, false, -1, -1, 0 };
 	dx_size i = 0;
@@ -476,26 +905,56 @@ dx_spec dx_parse_spec(const char *s, dx_size n) {
 		if (s[i] == '0') sp.zero = true; else sp.left = true;
 		i++;
 	}
-	if (i < n && s[i] >= '0' && s[i] <= '9') {
-		sp.width = 0;
-		while (i < n && s[i] >= '0' && s[i] <= '9') sp.width = sp.width * 10 + (s[i++] - '0');
-	}
+	if (i < n && s[i] >= '0' && s[i] <= '9') sp.width = dx_spec_number(s, n, &i);
 	if (i < n && s[i] == '.') {
 		i++;
-		sp.prec = 0;
-		while (i < n && s[i] >= '0' && s[i] <= '9') sp.prec = sp.prec * 10 + (s[i++] - '0');
+		sp.prec = dx_spec_number(s, n, &i);
 	}
 	if (i < n) sp.type = s[i];
 	return sp;
 }
 
+/* The bytes of the rune at s[i], s holding n: as unicode.decode_rune
+ * reads it, so that a spec counts what strings.rune_count counts. A
+ * byte that does not begin a whole, shortest, scalar sequence is a rune
+ * of one byte. */
+static dx_size dx_rune_step(const unsigned char *s, dx_size n, dx_size i) {
+	unsigned b0 = s[i];
+	if (b0 < 0x80) return 1;
+	dx_size need;
+	uint32_t cp, min;
+	if (b0 >= 0xC2 && b0 <= 0xDF) { need = 1; cp = b0 & 0x1F; min = 0x80; }
+	else if (b0 >= 0xE0 && b0 <= 0xEF) { need = 2; cp = b0 & 0x0F; min = 0x800; }
+	else if (b0 >= 0xF0 && b0 <= 0xF4) { need = 3; cp = b0 & 0x07; min = 0x10000; }
+	else return 1;
+	if (i + need >= n) return 1;
+	for (dx_size k = 1; k <= need; k++) {
+		unsigned b = s[i + k];
+		if (b < 0x80 || b > 0xBF) return 1;
+		cp = (cp << 6) | (b & 0x3F);
+	}
+	if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return 1;
+	return need + 1;
+}
+
+/* The runes of text[0..len). */
+static dx_size dx_rune_count(const char *text, dx_size len) {
+	dx_size runes = 0;
+	for (dx_size i = 0; i < len; runes++) i += dx_rune_step((const unsigned char *)text, len, i);
+	return runes;
+}
+
+/* A spec's width counts runes: a number's text is ASCII, where a rune
+ * is a byte, and a string or a format()'s text pads to the columns
+ * strings.pad_left pads to. */
 void dx_pad_push_text(dx_sb *sb, const char *text, dx_size len, const dx_spec *sp, bool numeric) {
 	dx_size width = sp->width < 0 ? 0 : (dx_size)sp->width;
-	if (len >= width) {
+	dx_size shown = numeric ? len : dx_rune_count(text, len);
+	if (shown >= width) {
 		dx_sb_push_bytes(sb, text, len);
 		return;
 	}
-	dx_size pad = width - len;
+	dx_size pad = width - shown;
 	if (sp->left) {
 		dx_sb_push_bytes(sb, text, len);
 		for (dx_size i = 0; i < pad; i++) dx_sb_push_bytes(sb, " ", 1);
@@ -559,11 +1018,18 @@ void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen) 
 	dx_pad_push_text(sb, buf, n, &sp, true);
 }
 
+/* A string's precision is its most runes, so that a cut never falls
+ * inside one: {"été":.1} is "é", not its first byte. */
 void dx_sb_push_fmt_str(dx_sb *sb, dx_string v, const char *spec, dx_size speclen) {
 	dx_spec sp = dx_parse_spec(spec, speclen);
+	const unsigned char *text = (const unsigned char *)dx_str_data(v);
 	dx_size len = v.len;
-	if (sp.prec >= 0 && (dx_size)sp.prec < len) len = (dx_size)sp.prec;
-	dx_pad_push_text(sb, dx_str_data(v), len, &sp, false);
+	if (sp.prec >= 0) {
+		dx_size at = 0;
+		for (dx_size runes = 0; at < len && runes < (dx_size)sp.prec; runes++) at += dx_rune_step(text, len, at);
+		len = at;
+	}
+	dx_pad_push_text(sb, (const char *)text, len, &sp, false);
 }
 
 /* ------------------------------------------------------------------ */
@@ -613,12 +1079,41 @@ static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 	t->roots[t->nroots++] = h;
 }
 
-void dx_cbox_release(dx_hdr *h) {
-	if (dx_dec(h)) {
-		/* Gone for good: drop the value (which releases its children) and
-		 * free, unless the root buffer or a weak handle still names it. */
+/* What a box's last release does: drop its value (which releases its
+ * children) and free it, unless the root buffer or a weak handle still
+ * names it. A value a collection kept has had its drop: its fields
+ * only. A function of its own, so that a release where the stack is low
+ * can defer it (DX_DROP_JOB). */
+static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
+	dx_hdr *h = obj;
+	(void)a, (void)b;
+	if (h->flags & DX_RELEASED) {
+		/* Taken apart by its own drop in a collection that then
+		 * kept it: nothing of it is left to release. */
+	} else if (h->flags & DX_DROPPED) {
+		dx_desc(h)->fields(h);
+	} else {
 		dx_desc(h)->drop(h);
-		dx_box_dead(h);
+	}
+	dx_box_dead(h);
+}
+
+void dx_cbox_release(dx_hdr *h) {
+	if (h->flags & DX_MEMBER) {
+		/* A member of the cycle being collected: its count is the
+		 * collector's to read once the members' drops have run, which
+		 * this release is part of. */
+		h->count--;
+		return;
+	}
+	if (dx_dec(h)) {
+		/* Gone for good (dx_cbox_finish), now or, where the stack is
+		 * low, once it has room (#1377). */
+#ifdef DX_DROP_LOW
+		DX_DROP_JOB(dx_cbox_finish, h, 0, 0);
+#else
+		dx_cbox_finish(h, 0, 0);
+#endif
 		return;
 	}
 	/* Still referenced: it may now be only reachable from a cycle. */
@@ -626,7 +1121,7 @@ void dx_cbox_release(dx_hdr *h) {
 	h->flags |= DX_BUFFERED;
 	dx_roots *t = dx_current_roots();
 	dx_roots_push(t, h);
-	if (t->nroots > t->threshold) dx_collect_cycles();
+	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
 }
 
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
@@ -692,8 +1187,44 @@ static void dx_collect_white(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_collect_white_child, NULL);
 }
 
+static void dx_count_child(dx_hdr *c, void *ctx) {
+	DX_UNUSED(ctx);
+	c->count++;
+}
+
+/* A member a destructor made reachable again: kept, with what it
+ * reaches, and the counts its handles held restored. */
+static void dx_keep(dx_hdr *h);
+static void dx_keep_child(dx_hdr *c, void *ctx) {
+	DX_UNUSED(ctx);
+	c->count++;
+	dx_keep(c);
+}
+static void dx_keep(dx_hdr *h) {
+	if (!(h->flags & DX_MEMBER)) return;
+	h->flags &= ~DX_MEMBER;
+	dx_desc(h)->trace(h, dx_keep_child, NULL);
+}
+
+/* A freestanding runtime whose stacks an interrupt may switch runs a
+ * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
+ * its white list is one for the program. Elsewhere the collection is
+ * dx_collect_cycles itself, as it always was. */
+#ifdef DX_COLLECT_ENTER
+static void dx_collect_cycles_masked(void);
 void dx_collect_cycles(void) {
+	DX_COLLECT_ENTER();
+	dx_collect_cycles_masked();
+	DX_COLLECT_LEAVE();
+}
+#define DX_COLLECT_FN static void dx_collect_cycles_masked(void)
+#else
+#define DX_COLLECT_FN void dx_collect_cycles(void)
+#endif
+
+DX_COLLECT_FN {
 	dx_roots *t = dx_current_roots();
+	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
 	dx_nwhite = 0;
 	/* Mark: drop dead entries, trial-delete from the live ones. */
@@ -712,17 +1243,63 @@ void dx_collect_cycles(void) {
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~DX_BUFFERED;
 	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
-	/* Garbage: release what each value owns except its candidate children,
-	 * which are in this list themselves, then free. */
-	for (dx_size i = 0; i < dx_nwhite; i++) {
-		dx_hdr *h = dx_white[i];
-		dx_desc(h)->drop_shallow(h);
+	/* The garbage is this collection's own list: what its destructors
+	 * do (release, buffer roots) cannot touch it. */
+	dx_hdr **w = dx_white;
+	dx_size n = dx_nwhite, cap = dx_cwhite;
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	t->nroots = 0;
+	t->collecting = true;
+	/* The members, marked; each count is now the handles from outside
+	 * the cycle, none. */
+	for (dx_size i = 0; i < n; i++) w[i]->flags |= DX_MEMBER;
+	/* Phase 1: every member's own drop, the whole cycle intact (SPEC
+	 * 2.4), once; a drop that takes its receiver apart runs after the
+	 * others, since it releases its fields as it goes. */
+	for (int pass = 0; pass < 2; pass++) {
+		for (dx_size i = 0; i < n; i++) {
+			dx_hdr *h = w[i];
+			const dx_box_desc *d = dx_desc(h);
+			if ((h->flags & DX_DROPPED) || d->consumes != (pass == 1)) continue;
+			if (d->consumes) {
+				/* Its drop releases every field, its handles to the
+				 * other members too, which trial deletion has
+				 * counted out already: counted back first. */
+				h->flags |= DX_DROPPED | DX_RELEASED;
+				d->trace(h, dx_count_child, NULL);
+				d->drop_shallow(h);
+			} else if (d->user_drop != NULL) {
+				h->flags |= DX_DROPPED;
+				d->user_drop(h);
+			}
+		}
+	}
+	/* Phase 2: a destructor may have kept a handle to a member, which
+	 * is then alive with what it reaches. Its drop has run: it is not
+	 * dropped again (DX_DROPPED). */
+	for (dx_size i = 0; i < n; i++) {
+		if (w[i]->count > 0) dx_keep(w[i]);
+	}
+	/* Phase 3: what the rest own but one another; phase 4: free. */
+	dx_size freed = 0;
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if ((h->flags & DX_MEMBER) && !(h->flags & DX_RELEASED)) dx_desc(h)->fields_shallow(h);
+	}
+	for (dx_size i = 0; i < n; i++) {
+		dx_hdr *h = w[i];
+		if (!(h->flags & DX_MEMBER)) continue;
+		h->flags &= ~DX_MEMBER;
 		h->count = 0;
 		dx_box_dead(h);
+		freed++;
 	}
-	dx_size freed = dx_nwhite;
-	dx_nwhite = 0;
-	t->nroots = 0;
+	t->collecting = false;
+	if (dx_white == NULL) {
+		dx_white = w, dx_cwhite = cap;
+	} else {
+		free(w);
+	}
 	/* Adapt: a collection that found little raises the bar, one that
 	 * found much lowers it. */
 	if (freed * 4 < before) {
@@ -979,3 +1556,245 @@ void dx_arena_release(dx_arena *a) {
 }
 
 size_t dx_arena_used(const dx_arena *a) { return a->used; }
+
+/* ------------------------------------------------------------------ */
+/* The stack scrub (deox_core.h, docs/secrets.md)                      */
+
+/* Zeroes the stack from this frame down to low: an array as deep as
+ * that, under which the wipe's own frame lies. */
+__attribute__((noinline)) static void dx_scrub_below(uintptr_t low) {
+	uintptr_t sp = DX_SP();
+	if (low >= sp) return;
+	dx_size n = sp - low;
+	unsigned char *p = __builtin_alloca(n);
+	dx_rt_wipe(p, n);
+	__asm__ __volatile__("" : : "r"(p) : "memory");
+}
+
+__attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
+	uintptr_t sp = DX_SP();
+	uintptr_t *slot = dx_scrub_slot();
+	uintptr_t low = *slot;
+	uintptr_t floor = dx_scrub_floor(sp);
+	if (low >= sp || low < floor || sp - low > ((uintptr_t)1 << 30)) {
+		/* Not a mark of this stack: the task moved to another thread
+		 * on the way. */
+		low = sp - floor > DX_SCRUB_FALLBACK ? sp - DX_SCRUB_FALLBACK : floor;
+	}
+	*slot = outer < low ? outer : low;
+	low = low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor;
+	dx_scrub_below(low);
+}
+
+/* Nothing, and then every register a call may clobber zeroed on the way
+ * out, where the compiler can be told to. */
+__attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
+	__asm__ __volatile__("");
+}
+
+/* ------------------------------------------------------------------ */
+/* The panics of a failed check in a fast or -g build: what it saw and
+ * where (deox_core.h). The message is put together by hand, so that a
+ * page links no printf for it, in a buffer of its own: the panic does
+ * not return. */
+
+static char dx_check_msg[320];
+
+static char *dx_check_put(char *p, char *end, const char *s) {
+	while (*s && p < end) *p++ = *s++;
+	return p;
+}
+
+static char *dx_check_num(char *p, char *end, long long v) {
+	char t[24];
+	int k = 0;
+	unsigned long long u = v < 0 ? 0ull - (unsigned long long)v : (unsigned long long)v;
+	do {
+		t[k++] = (char)('0' + u % 10);
+		u /= 10;
+	} while (u != 0 && k < (int)sizeof t);
+	if (v < 0 && p < end) *p++ = '-';
+	while (k > 0 && p < end) *p++ = t[--k];
+	return p;
+}
+
+static char *dx_check_site(char *p, char *end, const dx_site *s) {
+	if (s == NULL || s->file == NULL) return p;
+	p = dx_check_put(p, end, ", at ");
+	p = dx_check_put(p, end, s->file);
+	p = dx_check_put(p, end, ":");
+	p = dx_check_num(p, end, s->line);
+	p = dx_check_put(p, end, ":");
+	return dx_check_num(p, end, s->col);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_index_at(dx_size i, dx_size len, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "index out of range: ");
+	p = dx_check_num(p, end, (long long)i);
+	p = dx_check_put(p, end, " for length ");
+	p = dx_check_num(p, end, (long long)len);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_slice_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "slice bounds out of range: ");
+	p = dx_check_num(p, end, (long long)lo);
+	p = dx_check_put(p, end, "..");
+	p = dx_check_num(p, end, (long long)hi);
+	p = dx_check_put(p, end, " for length ");
+	p = dx_check_num(p, end, (long long)len);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "shift count out of range: ");
+	p = dx_check_num(p, end, (long long)n);
+	p = dx_check_put(p, end, " for a ");
+	p = dx_check_num(p, end, bits);
+	p = dx_check_put(p, end, "-bit value");
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+/* Without allocating, as assert is @noalloc: the message goes into a
+ * buffer of its own, cut at its end. */
+__attribute__((noreturn, cold)) void dx_panic_assert(dx_string msg) {
+	static const char head[] = "assertion failed";
+	static char buf[2048];
+	const char *m = dx_str_data(msg);
+	bool plain = msg.len == (dx_size)sizeof head - 1;
+	for (dx_size i = 0; plain && i < msg.len; i++) {
+		if (m[i] != head[i]) plain = false;
+	}
+	char *p = buf, *end = buf + sizeof buf - 4;
+	p = dx_check_put(p, end, plain ? head : "assertion failed: ");
+	for (dx_size i = 0; !plain && i < msg.len && p < end; i++) *p++ = m[i];
+	if (!plain && p == end) p = dx_check_put(p, buf + sizeof buf - 1, "...");
+	*p = 0;
+	dx_panic_cstr(buf);
+}
+
+#ifndef DX_GENERAL_REGS_ONLY
+/* A float, for a panic's message, by hand: what an integer conversion
+ * could not hold. Six significant digits are enough to say which value
+ * it was; NaN and the infinities by name. */
+static char *dx_check_float(char *p, char *end, double v) {
+	if (v != v) return dx_check_put(p, end, "NaN");
+	if (v < 0) {
+		if (p < end) *p++ = '-';
+		v = -v;
+	}
+	if (v > 1.7976931348623157e308) return dx_check_put(p, end, "inf");
+	int exp = 0;
+	while (v >= 1e15) {
+		v /= 10;
+		exp++;
+	}
+	long long whole = (long long)v;
+	p = dx_check_num(p, end, whole);
+	double frac = v - (double)whole;
+	if (exp == 0 && frac > 0) {
+		char d[7];
+		int n = 0;
+		for (int i = 0; i < 6; i++) {
+			frac *= 10;
+			int digit = (int)frac;
+			d[n++] = (char)('0' + digit);
+			frac -= digit;
+		}
+		while (n > 0 && d[n - 1] == '0') n--;
+		if (n > 0 && p < end) *p++ = '.';
+		for (int i = 0; i < n && p < end; i++) *p++ = d[i];
+	}
+	if (exp > 0) {
+		p = dx_check_put(p, end, "e+");
+		p = dx_check_num(p, end, exp);
+	}
+	return p;
+}
+
+#endif
+
+/* A conversion to the integer type named that could not hold the value. */
+__attribute__((noreturn, cold)) void dx_panic_conv_i(const char *to, long long v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	p = dx_check_num(p, end, v);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned long long v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	char t[24];
+	int k = 0;
+	do {
+		t[k++] = (char)('0' + v % 10);
+		v /= 10;
+	} while (v != 0 && k < (int)sizeof t);
+	while (k > 0 && p < end) *p++ = t[--k];
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+#ifndef DX_GENERAL_REGS_ONLY
+__attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, const dx_site *s) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "conversion to ");
+	p = dx_check_put(p, end, to);
+	p = dx_check_put(p, end, ": value out of range: ");
+	p = dx_check_float(p, end, v);
+	p = dx_check_site(p, end, s);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+#endif
+
+/* A key a map does not hold: a string key quoted, cut at 120 bytes. */
+__attribute__((noreturn, cold)) void dx_panic_key_str(dx_string k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: \"");
+	const char *d = dx_str_data(k);
+	dx_size n = k.len < 120 ? k.len : 120;
+	for (dx_size i = 0; i < n && p < end; i++) *p++ = d[i];
+	p = dx_check_put(p, end, k.len > 120 ? "...\"" : "\"");
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+__attribute__((noreturn, cold)) void dx_panic_key_int(long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	p = dx_check_num(p, end, k);
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}
+
+/* An unsigned key, which dx_panic_key_int would print negative above 2^63-1. */
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k) {
+	char *p = dx_check_msg, *end = dx_check_msg + sizeof dx_check_msg - 1;
+	p = dx_check_put(p, end, "key not found: ");
+	char t[24];
+	int n = 0;
+	do {
+		t[n++] = (char)('0' + k % 10);
+		k /= 10;
+	} while (k != 0 && n < (int)sizeof t);
+	while (n > 0 && p < end) *p++ = t[--n];
+	*p = 0;
+	dx_panic_cstr(dx_check_msg);
+}

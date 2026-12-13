@@ -125,17 +125,16 @@ def _deox_inflate(data, order):
 # dxc_fnN in C, dxc_fnllN in IR, and dxc_cN, the C function a closure
 # value of an LLVM build points at, which calls dxc_fnllN.
 _DEOX_CLOSURE = re.compile(r"^(?:ll_)?dxc_(?:fn(?:ll)?|c)(\d+)$")
-_DEOX_SPAWN = re.compile(r"^(?:ll_)?dxc_thunk(?:ll)?(\d+)$")
 _DEOX_LOCAL = re.compile(r"^(?:l_)?(.+)_(\d+)$")
 
 
 def deox_source_function(info, cname):
     """The source name of a generated function: package.name,
-    package.Type.name, <closure N> or <spawn N>. None for what is not a
+    package.Type.name or <closure N>. None for what is not a
     function of the program: the runtime, helpers, handlers."""
     if not cname:
         return None
-    if cname in info.by_source or cname.startswith(("<closure ", "<spawn ")):
+    if cname in info.by_source or cname.startswith("<closure "):
         # The LLVM backend's debug information names a function as the
         # source does.
         return cname
@@ -146,9 +145,6 @@ def deox_source_function(info, cname):
     m = _DEOX_CLOSURE.match(cname)
     if m:
         return "<closure %s>" % m.group(1)
-    m = _DEOX_SPAWN.match(cname)
-    if m:
-        return "<spawn %s>" % m.group(1)
     return None
 
 
@@ -468,11 +464,6 @@ class DeoxFormatter(object):
 
     def opaque(self, v, d, depth):
         what = d.get("e")
-        if what == "strbuf":
-            sb = v.field("sb")
-            n = sb.field("len").to_int()
-            data = v.read(sb.field("data").to_int(), min(n, DEOX_MAX_STRING)) if n > 0 else b""
-            return "strbuf(" + deox_quote(data, n, self.ascii_only) + ")"
         if what == "List":
             return self.sequence(self.list_items(v), depth)
         if what == "Map":

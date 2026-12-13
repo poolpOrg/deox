@@ -9,6 +9,6 @@ fn main() {
     let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
     let p = h.ptr()
     h.release()
-    print("released")
+    println("released")
     discard ffi.Handle[Counter].get(p)
 }

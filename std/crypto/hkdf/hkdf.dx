@@ -35,20 +35,23 @@ import "crypto/hmac"
 pub enum Error {
     /// More output than HKDF defines: `asked` bytes where the limit for
     /// the hash, 255 digests, is `max`.
-    OutputTooLong(asked: size, max: size)
+    OutputTooLong(asked: int, max: int)
+    /// A pseudorandom key shorter than the digest, which RFC 5869 §2.3
+    /// does not allow: a key that short is no output of `extract`, and
+    /// a raw key goes through `extract` first.
+    KeyTooShort(got: int, want: int)
 }
 
 /// The error as one line.
 pub fn (e: Error) message() -> string {
     return match e {
         OutputTooLong(asked, max) => f"hkdf: {asked} bytes of output asked for, and the hash allows {max}"
+        KeyTooShort(got, want)    => f"hkdf: a pseudorandom key of {got} bytes, where at least {want}, the digest's length, are needed: give a raw key to extract first"
     }
 }
 
 /// The most bytes `expand` gives over the hash h: 255 digests.
-pub fn max_output[H: hash.Hash + copyable](h: H) -> size {
-    return 255 * h.digest_size()
-}
+pub fn max_output[H: hash.Hash + copyable](h: H) -> int => 255 * h.digest_size()
 
 /// The first step: a pseudorandom key, as long as the digest of h,
 /// from input keying material and an optional salt. An empty salt
@@ -61,38 +64,43 @@ pub fn extract[H: hash.Hash + copyable](h: H, salt: string, ikm: string) -> stri
 
 /// The second step: n bytes of output keying material from a
 /// pseudorandom key, bound to info. prk is the result of `extract`, or
-/// a uniformly random key at least as long as the digest. Different
-/// info strings give unrelated outputs; a shorter output is the start
-/// of a longer one under the same info. More than 255 digests is an
-/// error.
-pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: size) -> Result[string, Error] {
+/// a uniformly random key at least as long as the digest: a shorter
+/// one is the error `KeyTooShort`. Different info strings give
+/// unrelated outputs; a shorter output is the start of a longer one
+/// under the same info. More than 255 digests is an error.
+pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: int) -> string! {
     let hlen = h.digest_size()
     if n > 255 * hlen { return Err(OutputTooLong(asked: n, max: 255 * hlen)) }
+    if prk.len() < hlen { return Err(KeyTooShort(got: prk.len(), want: hlen)) }
     let keyed = hmac.new(h, prk)
-    let mut out = strbuf()
+    let mut out = ""
     // T(i) = HMAC(prk, T(i - 1) | info | i), with T(0) empty.
     let mut t = [64]u8{}
     let mut counter: u8 = 0
+    // One Mac, restarted for each block and wiped once, where it ends.
+    let mut m = keyed.fresh()
     while out.len() < n {
-        let mut m = keyed.copy()
-        if counter > 0 { m.update_bytes(t[..hlen]) }
+        if counter > 0 {
+            m.restart(keyed)
+            m.update_bytes(t[..hlen])
+        }
         counter += 1
         m.update(info)
         let last: [1]u8 = [counter]
         m.update_bytes(last)
-        m.sum_into(&t)
+        m.finish_into(&t)
         let left = n - out.len()
         let take = if left < hlen { left } else { hlen }
         for i in 0..take { out.push_byte(t[i]) }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// n bytes of key from input keying material: `extract` with salt,
 /// then `expand` with info. The material must already be secret and
 /// high in entropy; this is not a password hash. More than 255
 /// digests of output is an error.
-pub fn derive[H: hash.Hash + copyable](h: H, ikm: string, salt: string, info: string, n: size) -> Result[string, Error] {
+pub fn derive[H: hash.Hash + copyable](h: H, ikm: string, salt: string, info: string, n: int) -> string! {
     if n > 255 * h.digest_size() { return Err(OutputTooLong(asked: n, max: 255 * h.digest_size())) }
     return expand(h, extract(h, salt, ikm), info, n)
 }

@@ -4,6 +4,3 @@
 (_ "[" "]" @end) @indent
 (_ "(" ")" @end) @indent
 
-; A case's statements sit one level below it.
-(select_case) @indent
-(default_case) @indent

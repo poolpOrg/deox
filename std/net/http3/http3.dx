@@ -8,12 +8,22 @@
 //   let cc = http3.dial("example.com:443", quic.config(http3.alpn()))?
 //   let resp = cc.send(http.request("GET", "https://example.com/", "")?)?
 //
+// Bodies stream both ways (body.dx): ClientConn.open returns at the
+// response's head with a Body to read as it arrives, a streaming
+// request goes out as its producer makes it, a StreamHandler
+// (serve_streams) reads a request's body as it arrives, and a
+// streaming response goes out as its producer makes it.
+//
 // A connection has a control stream each way, which carries SETTINGS
 // first and GOAWAY when a side goes away; each request is a
 // bidirectional stream of a HEADERS frame, DATA frames and the
 // trailers' HEADERS. A peer that breaks the protocol closes the
 // connection with an H3 error code; a malformed request is reset with
 // H3_MESSAGE_ERROR and gets no response.
+//
+// A handler's panic ends the process here as in http, whose overview
+// says why, which forms read request data without one, and how a
+// server is restarted from outside.
 
 @build(os != "none" && os != "wasi")
 
@@ -24,7 +34,7 @@ import "strings"
 
 /// The ALPN protocol of HTTP/3, for a QUIC configuration.
 pub fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("h3")
     return l
 }
@@ -122,11 +132,11 @@ pub struct Limits {
     pub http: http.Limits
     /// SETTINGS_MAX_FIELD_SECTION_SIZE: the fields of a HEADERS frame,
     /// each counted as its name, its value and 32 bytes.
-    pub max_field_section: size
+    pub max_field_section: int
     /// SETTINGS_QPACK_MAX_TABLE_CAPACITY: the dynamic table the peer may
     /// fill for this side's decoder, and the one this side fills for
     /// the peer's at most, in bytes; 0 for none.
-    pub qpack_capacity: size
+    pub qpack_capacity: int
     /// SETTINGS_QPACK_BLOCKED_STREAMS: the requests whose fields may wait
     /// for insertions at once, past which QPACK_DECOMPRESSION_FAILED.
     pub qpack_blocked: u64
@@ -160,22 +170,22 @@ let setting_qpack_max_table_capacity: u64 = 0x01
 let setting_max_field_section_size: u64 = 0x06
 let setting_qpack_blocked_streams: u64 = 0x07
 
-fn put_frame(sb: mut strbuf, kind: u64, payload: string) {
+fn put_frame(sb: mut string, kind: u64, payload: string) {
     quic.put_varint(&sb, kind)
     quic.put_varint(&sb, payload.len() as u64)
     sb.push(payload)
 }
 
 fn frame(kind: u64, payload: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     put_frame(&sb, kind, payload)
-    return sb.into_string()
+    return sb
 }
 
 // The SETTINGS this side sends: its field section limit, and its
 // dynamic table and blocked streams when it has them.
 fn settings_frame(lim: Limits) -> string {
-    let mut p = strbuf()
+    let mut p = ""
     quic.put_varint(&p, setting_max_field_section_size)
     quic.put_varint(&p, lim.max_field_section as u64)
     if lim.qpack_capacity > 0 {
@@ -184,22 +194,22 @@ fn settings_frame(lim: Limits) -> string {
         quic.put_varint(&p, setting_qpack_blocked_streams)
         quic.put_varint(&p, lim.qpack_blocked)
     }
-    return frame(frame_settings, p.into_string())
+    return frame(frame_settings, p)
 }
 
 // What the peer's SETTINGS say: the largest field section it takes
 // (None for no limit), and its dynamic table and blocked streams,
 // 0 by default.
 struct PeerSettings {
-    max_field_section: Option[u64]
+    max_field_section: u64?
     qpack_capacity: u64
     qpack_blocked: u64
 }
 
 // The peer's SETTINGS. An Err is the code to close with and why.
 fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
-    let mut at: size = 0
-    let mut seen = List[u64]()
+    let mut at: int = 0
+    let mut seen = [u64][]
     let mut out = PeerSettings{ max_field_section: None, qpack_capacity: 0, qpack_blocked: 0 }
     while at < payload.len() {
         let (id, a) = quic.read_varint(payload, at) or return Err((h3_frame_error, "SETTINGS that end inside an identifier"))
@@ -216,21 +226,30 @@ fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
     return Ok(out)
 }
 
-// A reader of frames from a stream: what came and is not yet a frame.
-struct Frames[S: io.Reader] {
+// What frames are read from: one of quic's streams, read until a stop.
+interface Source {
+    fn read_until(mut, max: int, stop: chan ()) -> Result[string, io.Error]
+}
+
+// A reader of frames from a stream: what came and is not yet a frame,
+// and the channel that gives up a read that waits.
+struct Frames[S: Source] {
     s: S
     buf: string
     ended: bool
+    stop: chan ()
+    // The failure of the read behind an H3_REQUEST_INCOMPLETE.
+    cause: io.Error?
 }
 
-fn frames[S: io.Reader](s: own S) -> Frames[S] {
-    return Frames[S]{ s: s, buf: "", ended: false }
+fn frames[S: Source](s: S) -> Frames[S] {
+    return Frames[S]{ s: s, buf: "", ended: false, stop: never(), cause: None }
 }
 
 // Reads until buf holds n bytes, or the stream ends: false then.
-fn (f: mut Frames[S]) fill(n: size) -> Result[bool, io.Error] {
+fn (f: mut Frames[S]) fill(n: int) -> Result[bool, io.Error] {
     while f.buf.len() < n && !f.ended {
-        let more = f.s.read(65536)?
+        let more = f.s.read_until(65536, f.stop)?
         if more.len() == 0 { f.ended = true } else { f.buf = f.buf + more }
     }
     return Ok(f.buf.len() >= n)
@@ -238,29 +257,36 @@ fn (f: mut Frames[S]) fill(n: size) -> Result[bool, io.Error] {
 
 // A variable-length integer from the stream, or None at its end before
 // one starts. An Err is a stream that ends inside one.
-fn (f: mut Frames[S]) varint() -> Result[Option[u64], (u64, string)] {
+fn (f: mut Frames[S]) varint() -> Result[u64?, (u64, string)] {
     match f.fill(1) {
         Ok(got) => {
             if !got { return Ok(None) }
         }
-        Err(e)  => return Err((h3_request_incomplete, e.message()))
+        Err(e)  => {
+            let why = e.message()
+            f.cause = Some(e)
+            return Err((h3_request_incomplete, why))
+        }
     }
-    let n = (1 as size) << (f.buf[0] >> 6) as size
+    let n = (1 as int) << (f.buf[0] >> 6) as int
     match f.fill(n) {
         Ok(got) => {
             if !got { return Err((h3_frame_error, "a stream that ends inside an integer")) }
         }
-        Err(e)  => return Err((h3_request_incomplete, e.message()))
+        Err(e)  => {
+            let why = e.message()
+            f.cause = Some(e)
+            return Err((h3_request_incomplete, why))
+        }
     }
     let (v, end) = quic.read_varint(f.buf, 0) or return Err((h3_frame_error, "an integer"))
-    f.buf = f.buf[end..].copy()
+    f.buf = f.buf[end..]
     return Ok(Some(v))
 }
 
-// The next frame, its type and payload, or None at the end of the
-// stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
-// the end, H3_FRAME_ERROR.
-fn (f: mut Frames[S]) next(max: size) -> Result[Option[(u64, string)], (u64, string)] {
+// The next frame's type and the length of its payload, or None at the
+// end of the stream.
+fn (f: mut Frames[S]) head() -> Result[(u64, u64)?, (u64, string)] {
     let kind = match f.varint()? {
         Some(k) => k
         None    => return Ok(None)
@@ -269,29 +295,49 @@ fn (f: mut Frames[S]) next(max: size) -> Result[Option[(u64, string)], (u64, str
         Some(n) => n
         None    => return Err((h3_frame_error, "a stream that ends inside a frame header"))
     }
+    return Ok(Some((kind, len)))
+}
+
+// The payload of a frame of kind, len bytes: past max is
+// H3_EXCESSIVE_LOAD, cut short by the end H3_FRAME_ERROR.
+fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: int) -> Result[string, (u64, string)] {
     if len > max as u64 { return Err((h3_excessive_load, f"a frame of type 0x{kind:x} of {len} bytes, past {max}")) }
-    match f.fill(len as size) {
+    match f.fill(len as int) {
         Ok(got) => {
             if !got { return Err((h3_frame_error, f"a stream that ends inside a frame of type 0x{kind:x}")) }
         }
-        Err(e)  => return Err((h3_request_incomplete, e.message()))
+        Err(e)  => {
+            let why = e.message()
+            f.cause = Some(e)
+            return Err((h3_request_incomplete, why))
+        }
     }
-    let payload = f.buf[..len as size].copy()
-    f.buf = f.buf[len as size..].copy()
-    return Ok(Some((kind, payload)))
+    let payload = f.buf[..len as int]
+    f.buf = f.buf[len as int..]
+    return Ok(payload)
 }
+
+// The next frame, its type and payload, or None at the end of the
+// stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
+// the end, H3_FRAME_ERROR.
+fn (f: mut Frames[S]) next(max: int) -> Result[(u64, string)?, (u64, string)] {
+    let (kind, len) = match f.head()? {
+        Some(h) => h
+        None    => return Ok(None)
+    }
+    return Ok(Some((kind, f.payload(kind, len, max)?)))
+}
+
+// A channel nothing closes: a wait that only its other cases end.
+fn never() -> chan () => chan ()(1)
 
 // Whether a frame type is reserved (§7.2.8): 0x1f * N + 0x21, which a
 // peer sends to be passed over.
-fn reserved(kind: u64) -> bool {
-    return kind >= 0x21 && (kind - 0x21) % 0x1f == 0
-}
+fn reserved(kind: u64) -> bool => kind >= 0x21 && (kind - 0x21) % 0x1f == 0
 
 // Whether a frame type is one of HTTP/2's that HTTP/3 has none of
 // (§7.2.8): an error wherever it is.
-fn http2_only(kind: u64) -> bool {
-    return kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
-}
+fn http2_only(kind: u64) -> bool => kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
 
 // ---------------------------------------------------------------------------
 // Fields
@@ -334,7 +380,7 @@ fn regular_fields(out: mut List[Field], h: http.Headers) {
         let n = strings.to_lower(name)
         if connection_specific(n) || n == "host" { return }
         if n == "te" && strings.to_lower(value) != "trailers" { return }
-        out.push(Field{ name: n, value: value.copy() })
+        out.push(Field{ name: n, value: value })
     })
 }
 
@@ -345,15 +391,15 @@ struct Head {
     headers: http.Headers
 }
 
-fn (h: Head) get(name: string) -> Option[string] {
+fn (h: Head) get(name: string) -> string? {
     for f in h.pseudo {
-        if f.name == name { return Some(f.value.copy()) }
+        if f.name == name { return Some(f.value) }
     }
     return None
 }
 
-fn read_head(fields: List[Field], allowed: string, max_headers: size) -> Result[Head, string] {
-    let mut pseudo = List[Field]()
+fn read_head(fields: List[Field], allowed: string, max_headers: int) -> Result[Head, string] {
+    let mut pseudo = [Field][]
     let mut headers = http.headers()
     let mut regular = false
     for f in fields {
@@ -364,7 +410,7 @@ fn read_head(fields: List[Field], allowed: string, max_headers: size) -> Result[
             for p in pseudo {
                 if p.name == f.name { return Err(f"pseudo-field {f.name} twice") }
             }
-            pseudo.push(f.copy())
+            pseudo.push(f)
             continue
         }
         regular = true

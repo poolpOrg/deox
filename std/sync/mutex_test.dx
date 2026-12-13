@@ -1,6 +1,7 @@
+import "task"
 import "time"
 
-fn count_many(cell: own Mutex[int], rounds: int, done: own WaitGroup) {
+fn count_many(cell: Mutex[int], rounds: int, done: WaitGroup) {
     for _ in 0..rounds { cell.lock(fn(n) { n += 1 }) }
     done.done()
 }
@@ -12,12 +13,15 @@ fn count_many(cell: own Mutex[int], rounds: int, done: own WaitGroup) {
     let cell = mutex(0)
     let done = wait_group()
     done.add(8)
-    for _ in 0..8 { spawn count_many(cell.copy(), 50000, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        for _ in 0..8 { s.start(fn() { count_many(cell.copy(), 50000, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the counting tasks failed")
+    }
     assert(cell.get(fn(n) { return n }) == 400000, "a count was lost")
 }
 
-fn count_slowly(cell: own Mutex[int], inside: own AtomicInt, rounds: int, done: own WaitGroup) {
+fn count_slowly(cell: Mutex[int], inside: AtomicInt, rounds: int, done: WaitGroup) {
     for i in 0..rounds {
         cell.lock(fn(n) {
             assert(inside.add(1) == 1, "two tasks hold the lock")
@@ -36,16 +40,19 @@ fn count_slowly(cell: own Mutex[int], inside: own AtomicInt, rounds: int, done: 
     let inside = atomic(0)
     let done = wait_group()
     done.add(6)
-    for _ in 0..6 { spawn count_slowly(cell.copy(), inside.copy(), 400, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        for _ in 0..6 { s.start(fn() { count_slowly(cell.copy(), inside.copy(), 400, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the counting tasks failed")
+    }
     assert(cell.get(fn(n) { return n }) == 2400, "a count was lost")
 }
 
-fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
+fn hog(cell: Mutex[u64], over: AtomicInt, done: WaitGroup) {
     while over.load() == 0 {
         // Held for most of the time, and taken again at once.
         cell.lock(fn(x) {
-            for k in 0..2000 as size { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
+            for k in 0..2000 as int { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         })
         // With one worker thread nothing else runs until a task gives
         // way, lock or no lock.
@@ -62,7 +69,11 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     let over = atomic(0)
     let done = wait_group()
     done.add(3)
-    for _ in 0..3 { spawn hog(cell.copy(), over.copy(), done.copy()) }
+    let g = task.group()
+    for _ in 0..3 {
+        let (c, o, d) = (cell.copy(), over.copy(), done.copy())
+        g.start(fn() { hog(c.copy(), o.copy(), d.copy()) })
+    }
     time.sleep(5 * time.millisecond)
     let mut longest = 0 as time.Duration
     for _ in 0..20 {
@@ -77,22 +88,22 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     assert(longest < 250 * time.millisecond, f"waited {longest.format()} for a lock three tasks keep taking")
 }
 
-fn write_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
+fn write_names(names: Mutex[List[string]], rounds: int, done: WaitGroup) {
     for i in 0..rounds {
         // A string made by this task, which others copy out.
         let s = f"name number {i} made by the writer"
         names.lock(fn(l) {
-            l.push(s.copy())
+            l.push(s)
             if l.len() > 8 { discard l.remove(0) }
         })
     }
     done.done()
 }
 
-fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
+fn copy_names(names: Mutex[List[string]], rounds: int, done: WaitGroup) {
     for _ in 0..rounds {
         // Copied out under the lock, dropped outside it.
-        let got = names.get(fn(l) -> List[string] { return l.copy() })
+        let got = names.get(fn(l) -> List[string] { return l })
         assert(got.len() <= 8, "at most eight names")
     }
     done.done()
@@ -102,10 +113,70 @@ fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) 
 // both: its counts are atomic, or the two tasks' updates race and the
 // string is freed while a copy holds it.
 @test fn strings_left_in_a_lock_are_shared() {
-    let names = mutex(List[string]())
+    let names = mutex([string][])
     let done = wait_group()
     done.add(5)
-    spawn write_names(names.copy(), 20000, done.copy())
-    for _ in 0..4 { spawn copy_names(names.copy(), 20000, done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        s.start(fn() { write_names(names.copy(), 20000, done.copy()); return Ok })
+        for _ in 0..4 { s.start(fn() { copy_names(names.copy(), 20000, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the tasks failed")
+    }
+}
+
+// A List of interface values in a lock was shareable whatever it held,
+// and its boxes reached from several tasks: refused since #1504,
+// internal/checker/testdata/err/shareelems.dx. What an interface value
+// that may cross holds, said so by a @shareable struct, is counted by
+// every task that copies it out: the counts inside its box are atomic
+// too, or the tasks' updates race and a string is freed while a copy
+// holds it.
+
+interface Named {
+    fn name() -> string
+}
+
+struct Person { first: string, last: string }
+
+fn (p: Person) name() -> string => p.first
+
+// An interface value with no mut method, which may cross: the wrapper
+// says so, as std/net/http's Making does for a producer.
+@shareable
+struct Held {
+    n: Named
+}
+
+fn write_people(people: Mutex[List[Held]], rounds: int, done: WaitGroup) {
+    for i in 0..rounds {
+        let p: Named = Person{ first: f"person number {i}", last: f"made by the writer {i}" }
+        people.lock(fn(l: mut List[Held]) {
+            l.push(Held{ n: p.copy() })
+            if l.len() > 8 { discard l.remove(0) }
+        })
+    }
+    done.done()
+}
+
+fn copy_people(people: Mutex[List[Held]], rounds: int, done: WaitGroup) {
+    for _ in 0..rounds {
+        let got = people.get(fn(l: mut List[Held]) -> List[Held] { return l.copy() })
+        for h in got {
+            let n = h.n.name()
+            assert(n.len() > 0, "a name")
+        }
+    }
+    done.done()
+}
+
+@test fn interfaces_held_in_a_lock_are_shared() {
+    let people = mutex([Held][])
+    let done = wait_group()
+    done.add(5)
+    with s = task.scope() {
+        s.start(fn() { write_people(people.copy(), 20000, done.copy()); return Ok })
+        for _ in 0..4 { s.start(fn() { copy_people(people.copy(), 20000, done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the tasks failed")
+    }
 }

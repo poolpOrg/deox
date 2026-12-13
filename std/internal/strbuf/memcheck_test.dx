@@ -1,0 +1,36 @@
+@build(os != "none" && os != "wasi")
+import "ffi"
+
+// Under MemorySanitizer (TestCtMsan) room poisons the bytes it gives, so
+// that a byte committed without having been written is reported where
+// it is read: the instrument held to its fixtures. Written in full, the
+// bytes read back are quiet.
+@test fn memcheck_room_written_is_quiet() {
+    let mut s = "x"
+    s.reserve(64)
+    let r = room(&s, 64)
+    unsafe {
+        for i in 0..64 { *ffi.ptr_at[u8](r.at() + i) = 0x41 }
+    }
+    commit(&s, r, 64)
+    let mut n = 0
+    for i in 0..s.len() { if s[i] == 0x41 { n += 1 } }
+    assert(n == 64, "the bytes written are read back")
+}
+
+// One byte of the 64 committed was never written: reading it to branch
+// is reported. The capacity held written bytes first, pushed and cut
+// back, as a string reused for open_to's output does: only room's
+// poison can tell that byte from one the kernel wrote.
+@test fn memcheck_room_unwritten_is_reported() {
+    let mut s = "x"
+    s.reserve(64)
+    s.push_repeat(0x42, 64)
+    s.truncate(1)
+    let r = room(&s, 64)
+    unsafe {
+        for i in 0..63 { *ffi.ptr_at[u8](r.at() + i) = 0x41 }
+    }
+    commit(&s, r, 64)
+    if s[64] == 0x41 { println("the unwritten byte happened to hold 0x41") }
+}

@@ -20,6 +20,8 @@ on:
       - 'docs/**/*.md'
       - 'editors/**'
       - 'htdocs/**'
+      - 'deploy/**'
+      - '.claude/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
@@ -27,24 +29,79 @@ on:
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
   pull_request:
+    # A draft runs nothing: it is not for review yet, and a run of every
+    # job for each of its pushes kept the queue full. Marking it ready
+    # (ready_for_review) runs all of it, and every push after.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - 'docs/**/*.md'
       - 'editors/**'
       - 'htdocs/**'
+      - 'deploy/**'
+      - '.claude/**'
       - 'CONTRIBUTING.md'
       - 'SYNTAX.md'
       - 'LICENSE'
       - '.gitignore'
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
+  # For main's merge queue: the queue's merge of a pull request with
+  # the ones ahead of it is tested before it reaches main, and "all
+  # checks" reports for it. A merge group has no path filter: every
+  # job runs for it, as for a push to main.
+  merge_group:
+    types: [checks_requested]
 
-# A newer push to the same branch or pull request makes the older run pointless.
+# A newer push to the same branch or pull request makes the older run
+# pointless, and it is cancelled. Not on main: a pull request need not
+# be up to date to merge, so main's run is the only one that tests the
+# merges together, and when each merge cancelled the run before it, no
+# run on main finished while merges came faster than a run takes.
+# Main's run in progress always finishes. Merges that land meanwhile
+# queue one run, of main's newest commit (GitHub replaces a pending run
+# of the group with the newer one), so at most one run of main runs and
+# one waits.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
+
+# Where the Linux x86-64 jobs run: on the self-hosted runners labelled
+# deox-local (an Ubuntu 24.04 container with 8 CPUs and 14 GB, no Docker
+# and no KVM) when the repository variable LOCAL_RUNNER is 1, for a merge
+# group and a pull request from a branch of this repository; on GitHub's
+# ubuntu-24.04 otherwise, and always for a fork's pull request and a push.
+# A push to main runs every job there: queued behind the pull requests on
+# the local runners, its jobs waited an hour, and a break on main was
+# seen an hour late. GitHub's runners are no slower at the driver and
+# the backends (6.3 to 9.2 min against 7.2 to 10.5), and run 20 at once.
+# Unsetting LOCAL_RUNNER sends everything back to GitHub.
+#
+# Even then, each run sends part of its jobs to GitHub's runners
+# alongside the 12 local ones: the fast shards but the effects one (2,
+# which GitHub's runners took 16 minutes over), lint, the front end, the
+# driver's three shards, blas, ct-msan and windows-cross. They read
+# nothing only the local runners have, and they are the share that
+# balances the two pools. The driver moved on 2026-12-06: its shards
+# take 9.0 to 11.6 minutes there against 6.7 to 10.0 here, under the 18.8
+# of fast shard 3, which a pull request's verdict waits for anyway,
+# while a local job waited 10 minutes in the queue at the 90th
+# percentile and GitHub's 6 seconds, up to 37 jobs at once. The backends
+# stay for now (9.6 and 13.2 minutes there, 7.6 and 9.3 here). Setting
+# the repository variable LOCAL_RUNNER_ALL to 1 keeps every one of
+# these jobs local again, but the driver's, which stays on GitHub's
+# runners (its asm tests take the runner's C compiler). The jobs install
+# what they use through ./.github/actions/apt and setup-node, so neither
+# image's own tools matter, but for the driver's browser: the runners'
+# image has Chrome for Testing as google-chrome (Ubuntu's chromium is a
+# snap), which TestWebBrowser runs headless with --no-sandbox, as a
+# container without user namespaces needs. The runners have SYS_PTRACE
+# for the debuggers' tests; their core_pattern pipes cores to the host,
+# so TestGDBCore skips there, saying so, as it does wherever the kernel
+# writes no core file in the working directory. Android needs KVM, and
+# arm64, macOS, iOS and Windows are other machines.
 
 env:
   # The suite compares the library against tools and skips, saying why,
@@ -53,9 +110,78 @@ env:
   GOFLAGS: -buildvcs=false
 
 jobs:
+  # Which of the heavy jobs a pull request needs: those that test what
+  # differs from one platform or architecture to another run only when
+  # it touches what they test (scripts/ci-changes.sh --jobs). A push and
+  # a merge group run them all.
+  changes:
+    name: which heavy jobs run
+    # Seconds of work, and every other job waits for it: where "all
+    # checks" runs (the verdict runner, or GitHub's), never queued behind
+    # test shards. It always runs, and says whether the pull request is
+    # ready: a draft runs nothing else. Asked of the API when the job
+    # runs, not read from the event: a pull request pushed and marked
+    # ready in the same seconds had its push's run read draft=true from
+    # that event, and a rerun replays the event (#1056, 7 December).
+    runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      ready: ${{ steps.ready.outputs.ready }}
+      android: ${{ steps.jobs.outputs.android }}
+      ios: ${{ steps.jobs.outputs.ios }}
+      arm64: ${{ steps.jobs.outputs.arm64 }}
+      windows_cross: ${{ steps.jobs.outputs.windows_cross }}
+      blas: ${{ steps.jobs.outputs.blas }}
+      ct_msan: ${{ steps.jobs.outputs.ct_msan }}
+      cpu_masks: ${{ steps.jobs.outputs.cpu_masks }}
+    steps:
+      - name: Is the pull request ready?
+        id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -z "$PR" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Not ready when the API cannot say: "all checks" then fails,
+          # and a rerun asks again.
+          draft=$(gh api "repos/$REPO/pulls/$PR" --jq .draft) || draft=unknown
+          echo "pull request #$PR: draft=$draft"
+          if [ "$draft" = false ]; then echo "ready=true"; else echo "ready=false"; fi >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: jobs
+        if: steps.ready.outputs.ready == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.pull_request.base.sha }}
+          # The merge commit checked out: its difference from the base is
+          # the pull request's.
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+          else
+            for job in android ios arm64 windows_cross blas ct_msan cpu_masks; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
+          fi
+
   lint:
     name: gofmt, vet, shellcheck
-    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # The pull request's commits, for scripts/ci-at-words.sh.
+      pull-requests: read
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,55 +193,206 @@ jobs:
       - name: shellcheck, if the runner has none
         run: command -v shellcheck || scripts/ci-apt.sh shellcheck
       - run: scripts/test.sh ci-job lint
+      # A pull request's title and commit messages (a squash merge's
+      # commit is made of them): a word starting with an at-sign in
+      # backticks, as everywhere on GitHub, where a bare one notifies
+      # that account.
+      - name: At-sign words in backticks (title, commit messages)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/ci-at-words.sh "$PR"
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   fast:
-    name: test (all but the driver and the backends)
-    if: ${{ github.ref_name != 'platforms' }}
-    runs-on: ubuntu-24.04
+    name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || matrix.shard == 2 && (github.event_name == 'push' || (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)))) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    # The second shard, the std packages' tests under the effects
+    # sanitizer, stays on the local runners: it is CPU-bound, and took
+    # 16 minutes on GitHub's 4 CPUs against about 6.5 on the local 8,
+    # where std/crypto/mldsa's test went from 175-305 s to 618-738 s
+    # and once past its 6-minute timeout (run 47616708070). On main too:
+    # a timeout there reads as main broken and can hide a real break,
+    # and one job's queue on the local runners is the cheaper cost.
+    # Four shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them. With three,
+    # the third took 21 minutes on GitHub's runner: internal/testrun's
+    # own tests and every other package shared four CPUs. The fourth
+    # splits them. (A fifth gave TestCpuKernels's mldsa runs a shard of
+    # their own from #945 to #1004, while unoptimised AVX2 builds made
+    # them 510-670 s on GitHub's Intel runners.) "all checks" needs the
+    # fast job, which is every shard.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/go
         with:
-          name: fast
+          name: fast-${{ matrix.shard }}
       # A C compiler for everything; git for the module fetcher's tests
       # and the tutorial's; OpenSSL's and SQLite's headers, the Vulkan
-      # loader and Mesa's lavapipe, a Vulkan device on the processor, so
-      # that the packages that bind them are tested and not skipped;
+      # loader and Mesa's lavapipe, a Vulkan device on the processor, and
+      # alsa-lib, whose null device std/audio's tests open, so that the
+      # packages that bind them are tested and not skipped;
       # SPIRV-Tools, whose spirv-val checks internal/gpugen's modules;
       # valgrind, which TestCtValgrind runs std/crypto's tests under.
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers spirv-tools valgrind
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers spirv-tools valgrind
+      # The npm packages below need Node, which the self-hosted runners'
+      # image has not; GitHub's has it, and this is then quick.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
       - name: Install tree-sitter, and look at what is there
         # The grammar under editors/ is generated and parsed over every
         # .dx file in the tree by go test ./editors.
+        # Each command is printed as it runs (-x), and npm says what
+        # went wrong: --silent hid the failures of the install, which
+        # come and go, so it is tried three times.
         run: |
-          sudo npm install -g --silent tree-sitter-cli@0.27.2
+          set -x
+          scripts/ci-npm.sh tree-sitter-cli@0.27.2
           tree-sitter --version
           cc --version
           git --version
+          # The CPU, and which of the instructions std/crypto's wide
+          # kernels need it has: the 512-bit ones run, and TestCtMsan
+          # checks them, only where AVX-512, VAES and VPCLMULQDQ are.
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep -x -E 'aes|pclmulqdq|avx2|avx512f|avx512bw|avx512vl|vaes|vpclmulqdq' | tr '\n' ' '; echo
           printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
-          cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3 -lvulkan
+          if ! cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -lssl -lcrypto -lsqlite3 -lvulkan; then
+            echo "::error::a program linking -lssl -lcrypto -lsqlite3 -lvulkan does not link"
+            exit 1
+          fi
       - run: scripts/test.sh ci-job fast
+        env:
+          SHARD: ${{ matrix.shard }}/4
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-fast-log
+          name: test-fast-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  # The front end in deox against the Go one (docs/front-end-in-deox.md):
+  # the comparisons, then dxfront's time and peak memory in the job's
+  # summary. It runs on every push to main, where a change to the
+  # compiler that breaks dxfront shows; elsewhere when
+  # scripts/ci-changes.sh --frontend says a path it compares changed.
+  frontend:
+    name: the front end in deox
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: changes
+        name: Whether a path it compares changed
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          # For a pull request, github.sha is the merge commit checked
+          # out, whose difference from the base is the pull request's.
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = push ] && [ "$REF" = main ]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            scripts/ci-changes.sh --frontend "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        uses: ./.github/actions/go
+        with:
+          name: frontend
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        uses: ./.github/actions/apt
+        with:
+          name: frontend
+          packages: gcc
+      - if: ${{ steps.changes.outputs.frontend != 'false' }}
+        run: scripts/test.sh ci-job frontend
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-frontend-log
+          path: test-*.log
+          retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  site:
+    name: the website against the tree
+    # htdocs/build.py and htdocs/check.py (scripts/test.sh ci-job site):
+    # every excerpt a page shows is still in its file, every snippet
+    # still checks and is formatted, and the site still builds. What a
+    # page shows comes from examples/, std/ and the docs' programs, so
+    # it runs for every change ci.yml runs for, main's included;
+    # prose.yml runs it for a change to htdocs/ alone. Half a minute of
+    # work, on GitHub's runners: no C compiler, only the driver.
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: site
+      - run: scripts/test.sh ci-job site
 
   driver:
-    name: test ./cmd/deox
-    if: ${{ github.ref_name != 'platforms' }}
+    name: test ./cmd/deox (${{ matrix.shard }}/3)
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    # On GitHub's runners, for pull requests as for main, whatever
+    # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
+    # with the runner's C compiler, clang there and gcc on the local
+    # runners, and a test that passed under one on a pull request
+    # failed under the other on main (#1051, 7 December).
     runs-on: ubuntu-24.04
-    # The tests take five minutes here. The job once took 38: not the
-    # tests but `apt-get`, silent on a stalled mirror for half an hour,
-    # which is why the packages are kept (.github/actions/apt).
+    # The tests took twelve minutes here in one job, four in each of
+    # three. The job once took 38: not the tests but `apt-get`, silent
+    # on a stalled mirror for half an hour, which is why the packages
+    # are kept (.github/actions/apt).
     timeout-minutes: 25
+    # Three shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,7 +411,9 @@ jobs:
       # TestFreestanding links none/arm and none/riscv32 with; file(1)
       # to look at what was built; the Vulkan loader, Mesa's lavapipe and
       # SPIRV-Tools for TestVulkan; python3-venv for TestJupyter's
-      # modules. What is built for Windows is the windows-cross job's.
+      # modules; WebKitGTK's WebDriver and Xvfb, the display its
+      # MiniBrowser needs, for TestWebBrowser's WebKit half (#467). What
+      # is built for Windows is the windows-cross job's.
       - uses: ./.github/actions/apt
         with:
           name: driver
@@ -147,50 +426,15 @@ jobs:
             qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
             gcc-arm-none-eabi gcc-riscv64-unknown-elf
             clang-20 lld-20 libclang-rt-20-dev-wasm32
+            webkit2gtk-driver xvfb
             libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
-      # The wasi/wasm32 tests: wasmtime runs the modules; the wasi-sdk
-      # 26 sysroot is wasi-libc for wasm32-wasip1 (Ubuntu's predates
-      # it), built with LLVM 20, so clang-20 and its wasm-ld build for
-      # wasm ($DEOX_WASM_CLANG) while clang 18 stays the LLVM backend's;
-      # binaryen's wasm-opt and wasm-merge build a module with tasks
-      # (Ubuntu's has no wasm-merge that takes them). Each release is
-      # pinned and checked against its digest. node runs TestWeb,
-      # with and without JavaScript Promise Integration.
+      # The wasi/wasm32 tests: the pinned wasmtime, WASI sysroot and
+      # binaryen (.github/actions/wasm). node runs TestWeb, with and
+      # without JavaScript Promise Integration.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Install wasmtime, the WASI sysroot and binaryen
-        run: |
-          set -eu
-          fetch() { # URL SHA256 FILE
-            curl -sSfL --retry 3 -o "$3" "$1"
-            echo "$2  $3" | sha256sum -c -
-          }
-          cd "$RUNNER_TEMP"
-          fetch https://github.com/bytecodealliance/wasmtime/releases/download/v51.0.0/wasmtime-v51.0.0-x86_64-linux.tar.xz \
-            a18020674fac4107f329bc9ed720ea9c88e4b30a61e8a527787bcce051123d32 wasmtime.tar.xz
-          fetch https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-26/wasi-sysroot-26.0.tar.gz \
-            194c8f985942d083420bed1a0af3e3a2eeb3bd41bdd0b504c73322e31c08ba41 wasi-sysroot.tar.gz
-          fetch https://github.com/WebAssembly/binaryen/releases/download/version_130/binaryen-version_130-x86_64-linux.tar.gz \
-            0a18362361ad05465118cd8eeb72edaeec89de6894bc283576ef4e07aa3babcc binaryen.tar.gz
-          mkdir -p wasm
-          tar -C wasm -xf wasmtime.tar.xz
-          tar -C wasm -xf wasi-sysroot.tar.gz
-          tar -C wasm -xf binaryen.tar.gz
-          echo "$RUNNER_TEMP/wasm/wasmtime-v51.0.0-x86_64-linux" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/wasm/binaryen-version_130/bin" >> "$GITHUB_PATH"
-          echo "WASI_SYSROOT=$RUNNER_TEMP/wasm/wasi-sysroot-26.0" >> "$GITHUB_ENV"
-          echo "DEOX_WASM_CLANG=clang-20" >> "$GITHUB_ENV"
-          # libclang-rt-20-dev-wasm32 has the builtins for wasm32-wasi,
-          # and clang may look for wasm32-wasip1's elsewhere: they are
-          # linked as the file it asks for.
-          want=$(clang-20 --target=wasm32-wasip1 -print-libgcc-file-name)
-          if [ ! -e "$want" ]; then
-            have=$(find "$(clang-20 -print-resource-dir)/lib" -name 'libclang_rt.builtins*.a' -path '*wasi*' | head -1)
-            sudo mkdir -p "$(dirname "$want")"
-            sudo ln -sf "$have" "$want"
-          fi
-          ls -l "$want"
+      - uses: ./.github/actions/wasm
       - name: What is installed
         run: |
           for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
@@ -202,17 +446,24 @@ jobs:
           node --version
           clang-20 --version
           ls "$WASI_SYSROOT/lib"
-      # TestWebBrowser drives examples/web in a headless Chromium: the
-      # runner image's Google Chrome, which the test then requires
-      # rather than skips without.
-      - name: A headless browser
+      # TestWebBrowser drives examples/web in a headless Chromium, the
+      # runner image's Google Chrome (Chrome for Testing on the
+      # self-hosted runners), and in WebKitGTK's MiniBrowser
+      # through WebKitWebDriver, on an Xvfb display the test starts:
+      # both of which the test then requires rather than skips without.
+      - name: The browsers
         run: |
           chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
           "$chrome" --version
           echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
+          webkit=$(command -v WebKitWebDriver)
+          "$webkit" --help | head -1
+          command -v Xvfb
+          dpkg -L libwebkit2gtk-4.1-0 webkit2gtk-driver | grep -E 'MiniBrowser|WebKitWebDriver' || true
+          echo "DEOX_WEBKIT_DRIVER=$webkit" >> "$GITHUB_ENV"
       - name: Restore the Jupyter modules
         id: jupyter
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/jupyter
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
@@ -232,18 +483,91 @@ jobs:
           fi
           echo "$venv/bin" >> "$GITHUB_PATH"
           "$venv/bin/python3" -I -c "$modules"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save the Jupyter modules
+        if: ${{ github.event_name != 'pull_request' && steps.jupyter.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jupyter
+          key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
       - run: scripts/test.sh ci-job driver
+        env:
+          SHARD: ${{ matrix.shard }}/3
+          # TestWebBrowser copies the page it built here, and the
+          # component tests theirs under ui/, for the safari job, which
+          # has no WebAssembly toolchain.
+          DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-driver-log
+          name: test-driver-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
+      # The shards that ran TestWebBrowser and the component tests have
+      # their pages; a shard with none has nothing to upload.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-site-${{ matrix.shard }}
+          path: ${{ runner.temp }}/web-site
+          if-no-files-found: ignore
+          retention-days: 1
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  safari:
+    name: Safari (the pages of TestWebBrowser and the component tests)
+    # The pages the driver job built, run in Safari through safaridriver
+    # (#467): the Safari half of TestWebBrowser, TestTodoBrowser and
+    # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
+    # show a passing safari subtest, so none drops out unseen. A macOS
+    # runner, so when the macos job runs.
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
+    needs: [driver, changes]
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: safari
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: web-site-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/web-site
+      - name: Safari and its WebDriver
+        # Safari and safaridriver ship with macOS; remote automation is
+        # off until safaridriver --enable, which takes an administrator.
+        run: |
+          sw_vers
+          ls "$RUNNER_TEMP/web-site"
+          /usr/bin/safaridriver --version
+          sudo /usr/bin/safaridriver --enable
+      - name: The pages in Safari
+        env:
+          DEOX_WEB_SITE: ${{ runner.temp }}/web-site
+          DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
+        run: |
+          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test')
+          [ -n "$tests" ]
+          go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
+          for t in $tests; do
+            grep -q -- "--- PASS: $t/safari" safari.log || { echo "$t/safari did not pass"; exit 1; }
+          done
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ github.ref_name != 'platforms' }}
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -256,10 +580,14 @@ jobs:
           # interop tests; valgrind; python3; the Vulkan loader, which
           # a program that imports gpu links, and lavapipe, which runs
           # its kernels; GTK 4 and Xvfb, for the program that opens a
-          # window through gtk/gtk.h (docs/gui.md, step 5).
+          # window through gtk/gtk.h (docs/gui.md, step 5); i686's and
+          # armhf's gcc and C library, which TestAsmCompilers386 and
+          # #736's TestAsmCompilersArm compile linux/386's and linux/arm's
+          # asm blocks with (docs/asm.md, steps 7 and 8).
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+              gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
               libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
               libgtk-4-dev xvfb xauth
@@ -270,9 +598,21 @@ jobs:
           # to link the C unit into the IR's module, as the driver does
           # only then (15 and 16 compile it apart), and the
           # libraries the programs link, with a Vulkan driver for
-          # std/gpu's tests, and none of the tools.
+          # std/gpu's tests and alsa-lib for std/audio's, and none of the
+          # tools.
+          # The C half's programs (TestPrograms) under AddressSanitizer
+          # and UndefinedBehaviorSanitizer (scripts/test.sh's
+          # job_cgen_asan): the same packages as the C half, whose apt
+          # cache it shares, and none of its Python modules or vectors.
+          - half: asan
+            packages: >-
+              gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+              gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+              zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
+              libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
+              libgtk-4-dev xvfb xauth
           - half: llvm
-            packages: gcc clang git libssl-dev libsqlite3-dev python3 tzdata libvulkan-dev mesa-vulkan-drivers
+            packages: gcc clang git libssl-dev libsqlite3-dev python3 tzdata libvulkan-dev libasound2-dev mesa-vulkan-drivers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -282,12 +622,12 @@ jobs:
           name: backends
       - uses: ./.github/actions/apt
         with:
-          name: backends-${{ matrix.half }}
+          name: backends-${{ matrix.half == 'asan' && 'c' || matrix.half }}
           packages: ${{ matrix.packages }}
       - name: Restore the Python modules
         if: matrix.half == 'c'
         id: venv
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
@@ -310,6 +650,15 @@ jobs:
           fi
           echo "$venv/bin" >> "$GITHUB_PATH"
           "$venv/bin/python3" -I -c "$modules"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save the Python modules
+        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.venv.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/venv
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
       - name: Fetch the Wycheproof vectors
         if: matrix.half == 'c'
         # Pinned to a commit: the vectors are data this job trusts.
@@ -345,10 +694,11 @@ jobs:
           test -d /usr/share/zoneinfo
           clang --version
       - name: scripts/test.sh ci-job cgen-${{ matrix.half }}
-        # The C half runs under Xvfb, so that gtkwindow.dx has a display.
+        # The C half and its ASan run under Xvfb, so that gtkwindow.dx
+        # has a display.
         run: |
-          if [ "${{ matrix.half }}" = c ]; then
-            xvfb-run -a scripts/test.sh ci-job cgen-c
+          if [ "${{ matrix.half }}" != llvm ]; then
+            xvfb-run -a scripts/test.sh ci-job "cgen-${{ matrix.half }}"
           else
             scripts/test.sh ci-job cgen-llvm
           fi
@@ -358,11 +708,274 @@ jobs:
           name: test-backends-${{ matrix.half }}-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  # A build with -with blas on Ubuntu's OpenBLAS, which holds BLAS,
+  # CBLAS and LAPACK in libopenblas (docs/numerics.md). Linux only:
+  # macOS's Accelerate is not tested in CI yet. The runner's own gcc
+  # and clang build and link it.
+  blas:
+    name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
+    needs: changes
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: blas
+      - uses: ./.github/actions/apt
+        with:
+          name: blas
+          packages: libopenblas-dev
+      - run: scripts/test.sh ci-job blas
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-blas-log
+          path: test-*.log
+          retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  ct-msan:
+    name: constant time on the real CPU (MemorySanitizer)
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    needs: changes
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
+    # (docs/secrets.md), with the image's clang 18, which runs them
+    # clean; from Ubuntu's archive where the image has none. The
+    # runners have VAES and no AVX-512: the 256-bit kernels are checked
+    # here, and a leak planted in ctr256 must be reported; the 512-bit
+    # ones are not run.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: ct-msan
+      - name: clang 18, as clang
+        run: |
+          command -v clang-18 || scripts/ci-apt.sh clang-18 libclang-rt-18-dev
+          mkdir -p "$RUNNER_TEMP/clang"
+          ln -sf "$(command -v clang-18)" "$RUNNER_TEMP/clang/clang"
+          echo "$RUNNER_TEMP/clang" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/clang/clang" --version
+      - run: scripts/test.sh ci-job ct-msan
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-ct-msan-log
+          path: test-*.log
+          retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  cpu-masks:
+    name: the CPU's kernels with features taken away (${{ matrix.part }})
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.cpu_masks != 'false' }}
+    needs: changes
+    # The fallbacks of the @cpu kernels, run on purpose rather than by
+    # the luck of a runner (scripts/test.sh, job_cpu_masks), on the local
+    # runners, which have every feature. Two legs at once:
+    #   masks:   DEOX_CPU takes AVX-512, then VAES and VPCLMULQDQ too,
+    #            then every feature away, over the std packages with
+    #            kernels and those of std/crypto and std/fft that import
+    #            them (37), four at once, and internal/cgen's CPU tests:
+    #            1.5, 1.4 and 2.2 minutes (8 December);
+    #   kernels: internal/testrun's TestCpuKernels, each kernel package
+    #            under the masks that pick its paths one by one (-aes,
+    #            -clmul, -avx2, -bmi2 and the rest): 8.4 minutes, moved
+    #            here from the fast job, whose GitHub runners may lack
+    #            AVX-512.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [masks, kernels]
+    runs-on: ${{ vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: cpu-masks
+      - uses: ./.github/actions/apt
+        with:
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers
+      - run: scripts/test.sh ci-job cpu-masks
+        env:
+          CPU_MASKS_PART: ${{ matrix.part }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cpu-masks-${{ matrix.part }}-log
+          path: test-*.log
+          retention-days: 7
+
+  asan:
+    name: std tests under ASan and UBSan (main)
+    # Each push to main, not pull requests: std's tests a second time,
+    # built with -fsanitize=address,undefined (`scripts/test.sh ci-job
+    # sanitizer`), so that a use-after-free or an overflow a test of std
+    # reaches turns main red at the next main run rather than at
+    # platforms.yml's weekly one. On the local runners (8 CPUs, deox test
+    # -p 4): 11 minutes on this host's CPU at 4 jobs, under main's
+    # longest job, so main's verdict comes no later. On GitHub's runners
+    # (4 CPUs) it took 13 to 26 minutes. All 145 packages passed on
+    # 6 December; a failure here is a real one.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ${{ vars.LOCAL_RUNNER == '1' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: asan
+      - uses: ./.github/actions/apt
+        with:
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers
+      - run: scripts/test.sh ci-job sanitizer 2>&1 | tee test-sanitizer.log
+        shell: bash -e -o pipefail {0}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-asan-log
+          path: test-sanitizer.log
+          retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  asan-pr:
+    name: std tests under ASan and UBSan (the packages changed)
+    needs: changes
+    # A pull request's share of the asan job above: the std packages it
+    # changed and the packages that import one of them directly, built
+    # with -fsanitize=address,undefined, on the C backend and on LLVM
+    # (scripts/ci-asan-pr.sh); all of std when that is more than 20
+    # packages, and nothing when it changed no std package. #1322 passed
+    # its pull request's checks and turned main red with a leak only the
+    # main job saw, and a leak on LLVM alone reached main (#1363; both 8
+    # December). One package takes under a minute on both backends,
+    # std/net/quic with its two dependents about five. On LLVM, ASan
+    # instruments the backend's IR (#1371); UBSan, a C front end's
+    # checks, covers the runtime's C alone.
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The changed paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+          grep '^std/' "$RUNNER_TEMP/changed.txt" || echo "no path under std/"
+      - uses: ./.github/actions/go
+        with:
+          name: asan
+      - uses: ./.github/actions/apt
+        with:
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers
+      - run: scripts/test.sh ci-job asan-pr 2>&1 | tee test-asan-pr.log
+        shell: bash -e -o pipefail {0}
+        env:
+          ASAN_PR_FILES: ${{ runner.temp }}/changed.txt
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-asan-pr-log
+          path: test-asan-pr.log
+          retention-days: 7
+
+  cross-targets:
+    name: std type-checks for every target
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    # `deox check -target T` over every directory of std, for each of
+    # the 17 targets (scripts/ci-cross-targets.sh): a file built only
+    # for another target is type-checked by nobody's own machine. No
+    # compiler or system for the target: the driver alone. About two
+    # minutes at four checks at once.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: cross-targets
+      - run: scripts/test.sh ci-job cross-targets
+
+  wasi:
+    name: std's tests on wasi/wasm32 (LLVM)
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    # `deox test -target wasi/wasm32 -backend=llvm std/...` under
+    # wasmtime (scripts/test.sh, job_wasi): no other job runs std for
+    # wasm, and four packages whose errors there read as "no files",
+    # and std/task out of memory on wasm (#1141), were found by hand.
+    # About two minutes of tests at four at once (one backend: the C
+    # backend's run is slower and finds the same). On GitHub's runners:
+    # the local ones have no WebAssembly toolchain.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: wasi
+      - uses: ./.github/actions/apt
+        with:
+          name: wasi
+          packages: clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32
+      - uses: ./.github/actions/wasm
+      - run: scripts/test.sh ci-job wasi
 
   sdl:
     name: SDL3 (the main thread, the game)
-    if: ${{ github.ref_name == 'ci' }}
-    runs-on: ubuntu-24.04
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name == 'ci') }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -378,7 +991,8 @@ jobs:
       # Ubuntu 24.04 has no SDL3: a pinned release is built, and kept
       # until the script that builds it changes.
       - name: Restore SDL3
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: sdl3
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sdl3
           key: sdl3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-sdl3.sh') }}
@@ -390,6 +1004,15 @@ jobs:
             echo "LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
             echo "LD_LIBRARY_PATH=$RUNNER_TEMP/sdl3/lib"
           } >> "$GITHUB_ENV"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save SDL3
+        if: ${{ github.event_name != 'pull_request' && steps.sdl3.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sdl3
+          key: sdl3-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-sdl3.sh') }}
       - run: scripts/test.sh ci-job sdl
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -397,115 +1020,30 @@ jobs:
           name: test-sdl-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   macos:
-    name: macOS (build, check, std tests, selftests)
-    # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch or main, or on every push once the repository variable
-    # CI_PLATFORMS is set to `on`.
-    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/go
-        with:
-          name: macos
-      - name: What is installed
-        # OpenSSL is Homebrew's, which keeps it off the default path; the
-        # driver and the test runner ask `brew --prefix openssl@3` for it
-        # (or $DEOX_OPENSSL_DIR), so std/tls and the packages over it
-        # are built and tested here like the rest.
-        run: |
-          sw_vers
-          uname -a
-          cc --version
-          go version
-          brew --prefix openssl@3
-          ls "$(brew --prefix openssl@3)/lib"
-          # The tests start `openssl s_server` and hold it to closing a
-          # connection as TLS says. macOS has LibreSSL under that name,
-          # which need not; they are run against the OpenSSL the programs
-          # are linked with, whichever came first on the PATH before.
-          command -v openssl
-          openssl version
-          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
-          "$(brew --prefix openssl@3)/bin/openssl" version
-          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
-          cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
-      - name: Vulkan, through MoltenVK
-        # Metal under Vulkan (docs/gpu.md, step 8): Homebrew's loader,
-        # which the driver finds under its prefix as it does OpenSSL,
-        # and MoltenVK, the driver the loader lists to an instance that
-        # enables VK_KHR_portability_enumeration.
-        run: |
-          brew install molten-vk vulkan-loader
-          ls "$(brew --prefix vulkan-loader)/lib"
-          ls "$(brew --prefix molten-vk)"/etc/vulkan/icd.d "$(brew --prefix)"/etc/vulkan/icd.d 2> /dev/null || true
-      - name: Build the driver
-        run: go build -o deox ./cmd/deox
-      - name: Check the standard library and the examples
-        run: |
-          status=0
-          # Every package of the library: std is laid out in packages
-          # under packages (crypto/sha256), so a directory of std/*/ may
-          # hold none of its own.
-          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
-            ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
-          done
-          exit $status
-      - name: Build and run hello
-        if: ${{ !cancelled() }}
-        run: |
-          ./deox build -o hello examples/hello/hello.dx
-          test "$(./hello)" = "hello, world"
-      - name: go test ./internal/testrun
-        if: ${{ !cancelled() }}
-        env:
-          CI_TEST_LOG: test-macos.log
-          # Valgrind does not run on macOS (TestCtValgrind).
-          ALLOW_SKIPS: '^TestCtValgrind: no valgrind'
-        run: scripts/ci-test.sh ./internal/testrun -timeout 20m
-      - name: Kernels on MoltenVK
-        # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
-        # dispatch on gpu.open() and compare with gpu.cpu(), and the
-        # integer and workgroup programs of internal/gpugen/testdata.
-        # Its float and vector programs compute on f64, which Metal
-        # has none of; std/gpu's a_float_kernel_rounds_each_operation
-        # is the f32 one, which tells whether MoltenVK fused a * b + c.
-        if: ${{ !cancelled() }}
-        run: |
-          ./deox test std/gpu
-          go test ./internal/cgen -run 'TestPrograms$/(integers|workgroups)\.dx$' -v > programs.log 2>&1 || { cat programs.log; exit 1; }
-          grep -E -- '--- (PASS|SKIP|FAIL)' programs.log
-          # A skip here is a device that was not found.
-          ! grep -q -- '--- SKIP' programs.log
-      - name: The examples' selftests
-        if: ${{ !cancelled() }}
-        run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
-      - name: SDL3's main thread and the game, in Cocoa windows
-        # Homebrew's SDL3, which the tests find under its prefix. Here
-        # the window is a real Cocoa one, which AppKit takes on the
-        # first thread only (docs/games.md).
-        if: ${{ !cancelled() }}
-        run: |
-          brew install sdl3
-          scripts/test.sh ci-job sdl
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-macos-log
-          path: |
-            test-macos.log
-            test-sdl.log
-            selftests-macos.log
-          retention-days: 7
+    name: macOS
+    # The job is in apple.yml, whose own run does it for a push to main
+    # or `platforms`; here for every other push and pull request once
+    # the repository variable CI_PLATFORMS is `on` (billed at a multiple
+    # of a Linux minute).
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) }}
+    uses: ./.github/workflows/apple.yml
+    with:
+      jobs: macos
 
   windows-cross:
     name: Windows, cross-built on Linux
-    runs-on: ubuntu-24.04
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.windows_cross != 'false' }}
+    needs: changes
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     # How a program is shipped to Windows from Linux: `deox build
     # -target windows/amd64` with the mingw-w64 cross compiler. The
@@ -543,15 +1081,21 @@ jobs:
           name: test-windows-cross-log
           path: test-*.log
           retention-days: 7
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   windows:
     name: Windows (build, check, std tests, selftests)
     runs-on: windows-latest
-    needs: windows-cross
+    needs: [windows-cross, changes]
     # Billed at a multiple of a Linux minute: runs for a push to the
     # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ !cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (!cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) && needs.changes.outputs.windows_cross != 'false' }}
     timeout-minutes: 45
     # The Windows port was written on Linux, where its programs compile
     # and link and cannot be run; this job is where they run. Every step
@@ -642,7 +1186,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Not a test: what a panic looks like here, for the log.
         run: |
-          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    print(f"{boom(3)}")\n}\n' > boom.dx
+          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    println(f"{boom(3)}")\n}\n' > boom.dx
           ./deox.exe build -o boom.exe boom.dx
           status=0; ./boom.exe || status=$?
           echo "exit status $status"
@@ -731,15 +1275,19 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.android != 'false' }}
+    needs: changes
     # docs/mobile.md, step 4: every example built for android/arm64 and
     # android/amd64 with the NDK the runner's image carries
     # ($ANDROID_NDK_HOME), then std's tests and the examples' selftests
     # run in an x86-64 emulator of API 29 from the image's SDK
-    # ($ANDROID_HOME). It reports without failing the workflow until it
-    # has been seen to pass, as the macOS and FreeBSD jobs once did.
+    # ($ANDROID_HOME). It reported without failing the workflow until
+    # it had been seen to pass (29 November); it passed every run of 6
+    # and 7 December, and on 8 December #1243 merged with this job red
+    # on a real fault, so its failure now fails "all checks", as the
+    # macOS job's came to.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -757,6 +1305,10 @@ jobs:
           # avdmanager and the emulator look for the AVD in different
           # places unless told the one.
           ANDROID_AVD_HOME: /home/runner/.android/avd
+          # The emulated sound card stays, for AAudio to have an output
+          # device (#742), and plays into nothing: the runner has no
+          # sound server for the emulator's default backend.
+          QEMU_AUDIO_DRV: none
         run: |
           set -eu
           # The emulator wants /dev/kvm, which the runner's user may not open.
@@ -769,7 +1321,7 @@ jobs:
           "$sdk/sdkmanager" platform-tools emulator "$image" > /dev/null
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n deox -k "$image" --force
-          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           ls "$ANDROID_AVD_HOME"
           timeout 600 "$adb" wait-for-device
@@ -778,6 +1330,8 @@ jobs:
             sleep 5
           done
           "$adb" shell getprop sys.boot_completed
+          # The sound devices the guest sees, for the log.
+          "$adb" shell ls /dev/snd || true
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: scripts/test.sh ci-job android-emulator
       # docs/mobile.md, step 6: the sample app built with Gradle and its
@@ -799,93 +1353,92 @@ jobs:
           retention-days: 7
 
   ios:
-    name: iOS (builds, and the tests in a simulator)
-    # docs/mobile.md, step 5: every example built for ios/arm64 and
-    # iossimulator/arm64 with the runner's Xcode, then std's tests and
-    # the examples' selftests run in an iPhone simulator. It reports
-    # without failing the workflow until it has been seen to pass.
-    # Like the macOS job, it runs on a macOS runner, of which a public
-    # repository has only a few: on every pull request it held the
-    # required check for an hour in the queue. It runs for a push to main
-    # or `platforms`, or everywhere once CI_PLATFORMS is `on`.
-    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
-    runs-on: macos-15
-    timeout-minutes: 90
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/go
-        with:
-          name: ios
-      - name: What is installed
-        run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path
-          xcrun --sdk iphonesimulator --show-sdk-path
-      - run: scripts/test.sh ci-job ios
-      - name: Boot an iPhone simulator
-        run: |
-          set -eu
-          udid=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
-          echo "booting $udid"
-          xcrun simctl bootstatus "$udid" -b
-      - run: scripts/test.sh ci-job ios-simulator
-      # docs/mobile.md, step 6: the sample app built with xcodebuild for
-      # a device and the simulator, and its XCTest run in the simulator.
-      - run: scripts/test.sh ci-job ios-app
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-ios-log
-          path: |
-            test-*.log
-            selftests-ios.log
-            examples/mobile/ios/build/derived/Logs/
-          retention-days: 7
+    name: iOS
+    # The job is in apple.yml, whose own run does it whole for a push to
+    # main or `platforms`. Here, for a pull request whose paths it tests
+    # (scripts/ci-changes.sh --jobs, as for Android), its short build of
+    # the examples and the sample app (#780), which fails the pull
+    # request; and whole everywhere once CI_PLATFORMS is `on`.
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
+    uses: ./.github/workflows/apple.yml
+    with:
+      jobs: ios
 
   linux-arm64:
-    name: Linux arm64 (all but the driver and the backends)
+    name: Linux arm64 (all but the driver and the backends, ${{ matrix.shard }}/3)
     # GitHub hosts arm64 Linux runners for public repositories. Were
     # this one private the job would be skipped, and linux/arm64 covered
     # by the driver job, which cross-builds for it and runs the result
     # under qemu. A failure here fails "all checks".
-    if: ${{ github.event.repository.private == false }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event.repository.private == false) && needs.changes.outputs.arm64 != 'false' }}
+    needs: changes
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    # Three shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/go
         with:
-          name: fast
+          name: fast-${{ matrix.shard }}
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev mesa-vulkan-drivers spirv-tools valgrind
+          packages: gcc git libssl-dev libsqlite3-dev libvulkan-dev libasound2-dev mesa-vulkan-drivers spirv-tools valgrind
       - name: go test
         env:
           ALLOW_SKIPS_EXTRA: '^TestTreeSitter[A-Za-z]+: tree-sitter is not installed'
+          SHARD: ${{ matrix.shard }}/3
         run: scripts/test.sh ci-job fast
+      # The pads' call form, which Android arm64 takes and no machine of
+      # it runs here, on real aarch64, from both backends (scripts/test.sh,
+      # job_pads_calls; the IR's since #1503): on the first shard, the
+      # shortest, about a minute.
+      - name: The pads' calls on aarch64, both backends
+        if: ${{ matrix.shard == 1 }}
+        run: scripts/test.sh ci-job pads-calls
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-linux-arm64-log
+          name: test-linux-arm64-${{ matrix.shard }}-log
           path: test-*.log
           retention-days: 7
 
-  # The one check main's ruleset requires, so that auto-merge waits for
-  # this run whichever of its jobs a push runs or skips. prose.yml has a
-  # job of the same name for the pushes this workflow does not run for.
+  # The one check main's ruleset requires: a pull request is merged, by
+  # hand, once it passes, whichever of its jobs the run ran or skipped.
+  # prose.yml has a job of the same name for the pushes this workflow
+  # does not run for.
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [lint, fast, driver, backends, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
-    runs-on: ubuntu-24.04
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, cpu-masks, asan, asan-pr, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    # Seconds of work, so never queued behind test shards: on GitHub's
+    # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
+    # local runner labelled deox-verdict, which takes no other job (not
+    # for a fork's pull request, as the other local jobs). In a
+    # burst of pull requests GitHub's runners queue too (27 jobs waiting
+    # on 6 December), and a PR whose jobs had all passed waited minutes
+    # for its verdict. Unset VERDICT_RUNNER if that runner is down: a
+    # job for a missing label waits for it until GitHub gives up.
+    runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
+      # Never skipped: GitHub counts a skipped required check as passed,
+      # and on 7 December #1051 merged on its draft run's skipped
+      # "all checks" while the real run had not started. A draft's
+      # verdict fails instead; marking it ready runs everything.
+      - name: Not a draft
+        if: ${{ needs.changes.outputs.ready != 'true' }}
+        run: |
+          echo "a draft is not checked: mark the pull request ready for review (or the API could not say: rerun)"
+          exit 1
       - name: Every job passed or was skipped
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

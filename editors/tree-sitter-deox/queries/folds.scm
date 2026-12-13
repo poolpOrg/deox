@@ -8,6 +8,9 @@
   (field_initializer_list)
   (array_elements)
   (array_literal)
+  (list_elements)
+  (set_elements)
+  (map_entries)
   (arguments)
   (parameters)
 ] @fold

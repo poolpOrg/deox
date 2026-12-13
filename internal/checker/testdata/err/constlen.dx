@@ -4,22 +4,22 @@ struct Box {
     xs: [n]u8
 }
 
-fn make() -> size {
+fn make() -> int {
     let b = Box{ xs: [n]u8{} }  // ERROR "n cannot be this length: its value needs the array type it sizes (n needs make needs [n])"
     return b.xs.len()
 }
 
-const n: size = make()
+const n: int = make()
 
-fn other() -> size {
+fn other() -> int {
     let a = [m]u8{}  // ERROR "m cannot be this length: its value needs the array type it sizes (m needs other needs [m])"
     return a.len()
 }
 
-const m: size = other()
+const m: int = other()
 
 const name: string = "abc"
-let plain: size = 4
+let plain: int = 4
 const negative: int = 0 - 3
 
 fn main() {

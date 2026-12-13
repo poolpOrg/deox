@@ -45,22 +45,22 @@ pub enum Error {
     /// The BEGIN or END line at `line` (counted from 1) is malformed:
     /// a label with a character it may not have, or text after the
     /// closing dashes.
-    Boundary(line: size)
+    Boundary(line: int)
     /// The block that begins at `line` never ends.
-    Unterminated(line: size)
+    Unterminated(line: int)
     /// The END line at `line` does not carry the label of its BEGIN
     /// line, which is `label`.
-    Mismatch(line: size, label: string)
+    Mismatch(line: int, label: string)
     /// The line at `line` is not base64 as a block holds it: a
     /// character outside the alphabet, a space, a blank line, a line
     /// longer than 64 characters or a short line that is not the last.
-    Line(line: size)
+    Line(line: int)
     /// The base64 that ends at `line` is not the encoding of any
     /// bytes: wrong padding, or stray bits under it.
-    Base64(line: size)
+    Base64(line: int)
     /// The block that begins at `line` has the headers of RFC 1421: a
     /// private key encrypted in OpenSSL's legacy format.
-    LegacyEncryption(line: size)
+    LegacyEncryption(line: int)
     /// A label given to `encode` is not one a BEGIN line may carry.
     Label(label: string)
 }
@@ -99,12 +99,12 @@ fn valid_label(label: string) -> bool {
 
 /// The PEM text of data under a label: the two boundary lines around
 /// base64 in lines of 64 characters, every line ended by a line feed.
-pub fn encode(label: string, data: string) -> Result[string, Error] {
-    if !valid_label(label) { return Err(Label(label: label.copy())) }
+pub fn encode(label: string, data: string) -> string! {
+    if !valid_label(label) { return Err(Label(label: label)) }
     let b64 = base64.encode(data)
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"-----BEGIN {label}-----\n")
-    let mut at: size = 0
+    let mut at: int = 0
     while at < b64.len() {
         let end = if at + 64 < b64.len() { at + 64 } else { b64.len() }
         sb.push(b64[at..end])
@@ -112,17 +112,17 @@ pub fn encode(label: string, data: string) -> Result[string, Error] {
         at = end
     }
     sb.push(f"-----END {label}-----\n")
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // The label of a boundary line that starts with `open` ("-----BEGIN "
 // or "-----END "): None when the line does not close with five dashes
 // or the label is not one.
-fn boundary(line: string, open: string) -> Option[string] {
+fn boundary(line: string, open: string) -> string? {
     if !strings.ends_with(line, "-----") || line.len() < open.len() + 5 { return None }
     let label = line[open.len()..line.len() - 5]
     if !valid_label(label) { return None }
-    return Some(label.copy())
+    return Some(label)
 }
 
 fn is_base64(line: string) -> bool {
@@ -138,17 +138,17 @@ fn is_base64(line: string) -> bool {
 /// Every block of the text, in order. Text outside the blocks is
 /// ignored; a text without any block is `NoBlock`, and one malformed
 /// block is the error for the whole text.
-pub fn decode_all(text: string) -> Result[List[Block], Error] {
-    let mut out = List[Block]()
+pub fn decode_all(text: string) -> List[Block]! {
+    let mut out = [Block][]
     let lines = strings.split(text, "\n")
-    let mut i: size = 0
+    let mut i: int = 0
     while i < lines.len() {
         let first = strings.trim_suffix(lines[i], "\r")
         i += 1
         if !strings.starts_with(first, "-----BEGIN ") { continue }
         let begin = i
         let label = boundary(first, "-----BEGIN ") or return Err(Boundary(line: begin))
-        let mut body = strbuf()
+        let mut body = ""
         let mut short = false
         let mut closed = false
         while i < lines.len() {
@@ -168,7 +168,7 @@ pub fn decode_all(text: string) -> Result[List[Block], Error] {
             body.push(line)
         }
         if !closed { return Err(Unterminated(line: begin)) }
-        let b64 = body.into_string()
+        let b64 = body
         let data = base64.decode(b64) or return Err(Base64(line: i - 1))
         // One text per block: stray bits under the padding would give
         // two texts the same bytes.
@@ -180,7 +180,7 @@ pub fn decode_all(text: string) -> Result[List[Block], Error] {
 }
 
 /// The first block of the text.
-pub fn decode(text: string) -> Result[Block, Error] {
+pub fn decode(text: string) -> Block! {
     let mut all = decode_all(text)?
     return Ok(all.remove(0))
 }
@@ -188,10 +188,10 @@ pub fn decode(text: string) -> Result[Block, Error] {
 /// The bytes of the first block of the text that carries the label,
 /// or None when no block does: the certificate of a file that also
 /// holds its key, for instance.
-pub fn find(text: string, label: string) -> Result[Option[string], Error] {
+pub fn find(text: string, label: string) -> string?! {
     let all = decode_all(text)?
     for b in all {
-        if b.label == label { return Ok(Some(b.data.copy())) }
+        if b.label == label { return Ok(Some(b.data)) }
     }
     return Ok(None)
 }

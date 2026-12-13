@@ -7,7 +7,7 @@
 //
 //   extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 //   let c = ffi.to_cstring("hello")
-//   unsafe { print(f"{strlen(c.ptr())}") }
+//   unsafe { println(f"{strlen(c.ptr())}") }
 
 /// C's `char`, taken as signed: 8 bits.
 pub type c_char = i8
@@ -49,7 +49,7 @@ pub struct cstring { }
 @noblock @builtin pub fn from_cstring(p: *c_char) -> string
 /// A new string holding the n bytes at p, NULs included: what a C
 /// function wrote into a buffer. p must point at n readable bytes.
-@noblock @builtin pub fn string_from(p: *c_void, n: size) -> string
+@noblock @builtin pub fn string_from(p: *c_void, n: int) -> string
 /// The bytes of s as C reads them, without a copy and without a NUL
 /// after them: pass s.len() along. Valid while s lives; C must not
 /// write through it.
@@ -59,12 +59,12 @@ pub struct cstring { }
 
 /// A `*c_void` as a typed pointer, the address unchanged. Unsafe: the
 /// caller vouches for what the pointer really points at.
-@noalloc @noblock @builtin pub fn as_ptr[T](p: *c_void) -> *mut T
+@noalloc @nopanic @noblock @realtime @builtin pub fn as_ptr[T](p: *c_void) -> *mut T
 /// A typed pointer as C's untyped one, the address unchanged.
-@noalloc @noblock @builtin pub fn as_void[T](p: *T) -> *c_void
+@noalloc @nopanic @noblock @realtime @builtin pub fn as_void[T](p: *T) -> *c_void
 /// The pointer to the address addr: a device register's, from the
 /// datasheet, or memory a boot loader or a host handed over as a
 /// number. Unsafe as as_ptr is: the caller vouches that a T is there.
-@noalloc @noblock @builtin pub fn ptr_at[T](addr: size) -> *mut T
+@noalloc @nopanic @noblock @realtime @builtin pub fn ptr_at[T](addr: int) -> *mut T
 /// The address p points at, as a number.
-@noalloc @noblock @builtin pub fn address[T](p: *T) -> size
+@noalloc @nopanic @noblock @realtime @builtin pub fn address[T](p: *T) -> int

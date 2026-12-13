@@ -16,7 +16,8 @@ fn fuzz_limits() -> Limits {
 @fuzz fn hash_then_verify(data: string) {
     let p = Params{ memory_kib: 8, time: 1, parallelism: 1, salt_size: 16, hash_size: 16 }
     let salt = "0123456789abcdef"
-    let stored = match hash_with_salt(data, p, salt) {
+    // Below hash_with's floor, so that an input costs little.
+    let stored = match hash_argon2id(data, p, salt) {
         Ok(s)  => s
         Err(e) => panic(f"{data.len()} bytes of password do not hash: {e.message()}")
     }

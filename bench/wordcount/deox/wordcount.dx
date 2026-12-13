@@ -2,6 +2,7 @@
 import "os"
 import "io"
 import "strings"
+import "task"
 
 enum CountError {
     Io(io.Error)
@@ -15,36 +16,39 @@ fn (e: CountError) format() -> string {
     }
 }
 
-fn count_words(path: string) -> Result[size, CountError] {
+fn count_words(path: string) -> Result[int, CountError] {
     let f = os.open(path)?
-    defer f.close()
+    onexit f.close()
     let text = f.read_all()?
-    if text.len() == 0 { return Err(Empty(path.copy())) }
+    if text.len() == 0 { return Err(Empty(path)) }
     return Ok(strings.fields(text).count())
 }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
     let paths = args[1..]
-    let results = chan (string, Result[size, CountError])(paths.len())
+    let results = chan (string, Result[int, CountError])(paths.len())
 
-    for p in paths {
-        let path = p.copy()
-        let out = results.copy()
-        spawn fn() {
-            let n = count_words(path)
-            out <- (path, n)
+    let mut total: int = 0
+    with s = task.scope() {
+        for p in paths {
+            let path = p
+            s.start(fn() {
+                let n = count_words(path)
+                results <- (path, n)
+                return Ok
+            })
         }
-    }
 
-    let mut total: size = 0
-    for _ in 0..paths.len() {
-        let (path, r) = <-results or break
-        match r {
-            Ok(n)  => { total += n; print(f"{path}: {n}") }
-            Err(e) => print(f"{path}: {e}")
+        for _ in 0..paths.len() {
+            let (path, r) = <-results or break
+            match r {
+                Ok(n)  => { total += n; println(f"{path}: {n}") }
+                Err(e) => println(f"{path}: {e}")
+            }
         }
+        s.wait()?
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }

@@ -15,7 +15,7 @@ const bytesWant = "bcdefghfghfghfghabc..xyzABABCD0123456 defg 37\n" +
 	"7 8 513 513 true 6 1 7\n" +
 	"0\n"
 
-// TestBytePrimitives: the bulk operations on strbuf, the word loads and
+// TestBytePrimitives: the bulk pushes on a string, the word loads and
 // stores of std/encoding/binary, std/bytes and std/slices under both backends.
 // copy_within is held against a byte-at-a-time model over every start
 // and length of short builders and over long random ones (the last
@@ -37,7 +37,7 @@ func TestBytePrimitives(t *testing.T) {
 		t.Fatalf("generate: %v", err)
 	}
 	// A word is read by the runtime's loader, not a byte at a time.
-	for _, want := range []string{"dx_load_u32_le(", "dx_store_u32_be(", "dx_sb_copy_within("} {
+	for _, want := range []string{"dx_load_u32_le(", "dx_store_u32_be(", "dx_str_copy_within("} {
 		if !strings.Contains(c, want) {
 			t.Errorf("the generated C has no %s", want)
 		}

@@ -27,7 +27,7 @@ func TestModAllow(t *testing.T) {
 		"quiet/deox.mod":    "module example.com/quiet\n",
 		"quiet/quiet.dx":    "pub fn two() -> int {\n    return 2\n}\n",
 		"app/deox.mod":      "module example.com/app\nrequire example.com/lib ../lib\nrequire example.com/quiet ../quiet\n",
-		"app/main.dx":       "import \"example.com/lib\"\n\nfn main() {\n    print(f\"{lib.sync(\"out\")}\")\n}\n",
+		"app/main.dx":       "import \"example.com/lib\"\n\nfn main() {\n    println(f\"{lib.sync(\"out\")}\")\n}\n",
 		"app/main_test.dx":  "import \"example.com/quiet\"\n\n@test\nfn two() {\n    assert(quiet.two() == 2)\n}\n",
 	}
 	for name, src := range files {

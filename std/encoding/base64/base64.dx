@@ -8,30 +8,30 @@ let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 /// The base64 text of the bytes of s, padded with `=` to a multiple of
 /// four characters, without line breaks. An empty s gives "".
 pub fn encode(s: string) -> string {
-    let mut sb = strbuf()
-    let mut i: size = 0
+    let mut sb = ""
+    let mut i: int = 0
     while i + 3 <= s.len() {
         let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8) | s[i + 2] as u32
-        sb.push_byte(alphabet[((n >> 18) & 63) as size])
-        sb.push_byte(alphabet[((n >> 12) & 63) as size])
-        sb.push_byte(alphabet[((n >> 6) & 63) as size])
-        sb.push_byte(alphabet[(n & 63) as size])
+        sb.push_byte(alphabet[((n >> 18) & 63) as int])
+        sb.push_byte(alphabet[((n >> 12) & 63) as int])
+        sb.push_byte(alphabet[((n >> 6) & 63) as int])
+        sb.push_byte(alphabet[(n & 63) as int])
         i += 3
     }
     let rest = s.len() - i
     if rest == 1 {
         let n = s[i] as u32 << 16
-        sb.push_byte(alphabet[((n >> 18) & 63) as size])
-        sb.push_byte(alphabet[((n >> 12) & 63) as size])
+        sb.push_byte(alphabet[((n >> 18) & 63) as int])
+        sb.push_byte(alphabet[((n >> 12) & 63) as int])
         sb.push("==")
     } else if rest == 2 {
         let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8)
-        sb.push_byte(alphabet[((n >> 18) & 63) as size])
-        sb.push_byte(alphabet[((n >> 12) & 63) as size])
-        sb.push_byte(alphabet[((n >> 6) & 63) as size])
+        sb.push_byte(alphabet[((n >> 18) & 63) as int])
+        sb.push_byte(alphabet[((n >> 12) & 63) as int])
+        sb.push_byte(alphabet[((n >> 6) & 63) as int])
         sb.push("=")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn value(b: u8) -> int {
@@ -44,15 +44,18 @@ fn value(b: u8) -> int {
 }
 
 /// The bytes of a base64 string; None when the text is not valid,
-/// including a length that is not a multiple of four.
-pub fn decode(s: string) -> Option[string] {
+/// including a length that is not a multiple of four, and a last
+/// character before the padding whose bits past the last byte are not
+/// zero (RFC 4648 §3.5): one text for each string of bytes, so that
+/// "QR==" is not read as "QQ==" is.
+pub fn decode(s: string) -> string? {
     if s.len() % 4 != 0 { return None }
-    let mut sb = strbuf()
-    let mut i: size = 0
+    let mut sb = ""
+    let mut i: int = 0
     while i < s.len() {
         let mut n: u32 = 0
         let mut pad = 0
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let b = s[i + k]
             if b == 61 {
                 pad += 1
@@ -65,10 +68,12 @@ pub fn decode(s: string) -> Option[string] {
             }
         }
         if pad > 2 || (pad > 0 && i + 4 < s.len()) { return None }
+        // The bits a padded group does not use are zero.
+        if (pad == 2 && n & 0xffff != 0) || (pad == 1 && n & 0xff != 0) { return None }
         sb.push_byte(u8.truncate(n >> 16))
         if pad < 2 { sb.push_byte(u8.truncate(n >> 8)) }
         if pad < 1 { sb.push_byte(u8.truncate(n)) }
         i += 4
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }

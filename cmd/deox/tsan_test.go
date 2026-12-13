@@ -1,0 +1,332 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// TestThreadSanitizerSeesTasks builds two programs under
+// ThreadSanitizer (#455). The first has no race: tasks hand values
+// along a chain of channels, sleep, and park and resume on other
+// threads. Each task is a fiber to the sanitizer, and the runtime's
+// own locks and hints are shown to it as they are, so it reports
+// nothing. Before, every task switch read as one thread touching
+// another's stack, and every lock a parked task held as unlocked by
+// the wrong thread. The second has a race, two tasks bumping one word
+// of C memory, and it is reported, between the two tasks. A third
+// takes two sync.Mutexes in both orders, which the sanitizer reports
+// as a deadlock in waiting, on Linux: on the macOS runner it reported
+// none, though the race of the second is seen there. A fourth makes foreign calls long enough
+// for the monitor to hand their procs to other threads, and must run
+// with nothing reported. A fifth shares lists and maps between tasks
+// by copying them. Then the tests of std/sync run under it
+// and pass with nothing reported, and last the deadlock check's stress
+// (testdata/deadlock.dx busy, with -DDX_DL_INJECT). All of it under either backend: the
+// LLVM backend's own code is instrumented as the C backend's is (#501).
+func TestThreadSanitizerSeesTasks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the runtime under a sanitizer")
+	}
+	for _, b := range []string{"c", "llvm"} {
+		t.Run(b, func(t *testing.T) {
+			if b == "llvm" {
+				if _, err := exec.LookPath("clang"); err != nil {
+					t.Skip("no clang")
+				}
+			}
+			threadSanitizerSeesTasks(t, b)
+		})
+	}
+}
+
+func threadSanitizerSeesTasks(t *testing.T, backend string) {
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	build := func(name, src string) string {
+		path := filepath.Join(dir, name+".dx")
+		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(dir, name)
+		cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, path)
+		cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=thread -g")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			if strings.Contains(string(out), "tsan") || strings.Contains(string(out), "sanitize") {
+				t.Skipf("this C compiler has no ThreadSanitizer to link:\n%s", out)
+			}
+			t.Fatalf("build %s: %v\n%s", name, err, out)
+		}
+		return bin
+	}
+	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
+	handoff := build("handoff", tsanHandoffProgram)
+	deadline := build("deadline", tsanDeadlineProgram)
+	cow := build("cow", tsanCowProgram)
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(quiet).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
+			t.Fatalf("a program without a race, run %d: %v\n%s", i+1, err, out)
+		}
+		if !strings.Contains(string(out), "23900 9940050000") {
+			t.Fatalf("a program without a race printed:\n%s", out)
+		}
+	}
+	// Foreign calls that last: the monitor gives their procs to other
+	// threads, whose own calls count on from the number left. Before,
+	// a thread read that count again after leaving it, a race with the
+	// proc's next holder.
+	for i := 0; i < 5; i++ {
+		cmd := exec.Command(handoff)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "4800") {
+			t.Fatalf("procs handed on from foreign calls, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// Deadlines that fire on the timer's thread as the task drops the
+	// contexts they belong to. Before the timer's scope was shared, the
+	// two threads moved its count as a plain integer (#608 step 4b).
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(deadline).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "done true") {
+			t.Fatalf("deadlines fired beside their contexts' drops, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// Lists and maps copied into tasks share their buffers, whose counts
+	// turn atomic as they cross; a change on either side copies the
+	// buffer first, and the drops on both sides race only on the count
+	// (#608 step 9a).
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(cow).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "16 64 64 s0") {
+			t.Fatalf("lists and maps shared by tasks, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	out, err := exec.Command(racy).CombinedOutput()
+	text := string(out)
+	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
+		t.Fatalf("the race between two tasks was not reported: %v\n%s", err, text)
+	}
+	// A sync.Mutex is a lock to the sanitizer, so two taken in both
+	// orders are a deadlock it reports, though this run never waits.
+	// Linux only: the sanitizer of the macOS runner's clang reported no
+	// lock-order inversion of this program, under either backend, where
+	// it reports the race above (platforms run 47426357752).
+	if runtime.GOOS == "linux" {
+		out, err = exec.Command(order).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "WARNING: ThreadSanitizer: lock-order-inversion") {
+			t.Fatalf("two Mutexes taken in both orders were not reported: %v\n%s", err, out)
+		}
+	}
+	// std/sync's own tests: contended locks, waits, a lock that starves.
+	// Before the fiber switches were left out of the instrumentation
+	// they crashed in the sanitizer's shadow call stack, which the
+	// programs above happened not to.
+	cmd := exec.Command(driver(t), "test", "-backend="+backend, filepath.Join(std, "sync"))
+	cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS=-fsanitize=thread -g")
+	out, err = cmd.CombinedOutput()
+	if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "ok: ") {
+		t.Errorf("std/sync under ThreadSanitizer: %v\n%s", err, out)
+	}
+	// The deadlock check's stress (TestDeadlock's busy) under the
+	// sanitizer, with a pause at every hand-off (-DDX_DL_INJECT): the
+	// counts the check reads are read under their locks, so nothing is
+	// reported, and the busy program is not taken for a deadlock. Its
+	// own cache: its runtime is built with other flags.
+	busy := buildFile(t, t.TempDir(), "deadlock.dx", []string{"DEOX_CFLAGS=-fsanitize=thread -g -DDX_DL_INJECT"}, "-backend="+backend)
+	for _, workers := range []string{"2", "3"} {
+		cmd := exec.Command(busy, "busy", "5")
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS="+workers)
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || strings.Contains(string(out), "deadlock") || !strings.Contains(string(out), "ok\n") {
+			t.Errorf("the deadlock check's stress under ThreadSanitizer, %s workers: %v\n%s", workers, err, out)
+		}
+	}
+}
+
+const tsanCowProgram = `import "task"
+import "time"
+
+fn main() {
+    let mut xs = [string][]
+    for i in 0..64 { xs.push(f"s{i}") }
+    let mut m = [int, string]{}
+    for i in 0..64 { m.insert(i, f"v{i}") }
+    let out = chan int(8)
+    let g = task.group()
+    for t in 0..32 {
+        let mine = xs
+        let table = m
+        let to = out
+        g.start(fn() {
+            let mut a = mine
+            let mut b = table
+            if t % 2 == 0 {
+                a.push("more")
+                a[0] = "changed"
+                b.insert(1000, "new")
+                b[0] = "zero"
+            }
+            if t % 5 == 0 { time.sleep(time.millisecond) }
+            to <- if a.len() > 64 && b.len() > 64 { 1 } else { 0 }
+        })
+        if t % 3 == 0 {
+            xs[1] = f"main{t}"
+            m[1] = "main"
+        }
+    }
+    let mut total = 0
+    for _ in 0..32 { total += <-out or 0 }
+    println(f"{total} {xs.len()} {m.len()} {xs[0]}")
+}
+`
+
+const tsanQuietProgram = `import "task"
+import "time"
+
+fn relay(from: chan int, to: chan int) {
+    for v in from { to <- v + 1 }
+    close(to)
+}
+
+fn worker(id: int, n: int, out: chan int) {
+    let mut sum = 0
+    for i in 0..n { sum += i * id }
+    if id % 7 == 0 { time.sleep(time.millisecond) }
+    out <- sum
+}
+
+fn main() {
+    let first = chan int()
+    let mut last = first
+    let g = task.group()
+    for _ in 0..20 {
+        let next = chan int()
+        let (from, to) = (last, next)
+        g.start(fn() { relay(from, to) })
+        last = next
+    }
+    let feed = first
+    g.start(fn() {
+        for i in 0..200 {
+            feed <- i
+            if i % 50 == 0 { time.sleep(time.millisecond) }
+        }
+        close(feed)
+    })
+    let mut relayed = 0
+    for v in last { relayed += v }
+    let tasks = 200
+    let out = chan int(4)
+    for i in 0..tasks {
+        let to = out
+        g.start(fn() { worker(i, 1000, to) })
+    }
+    let mut total = 0
+    for _ in 0..tasks { total += <-out or 0 }
+    println(f"{relayed} {total}")
+}
+`
+
+const tsanDeadlineProgram = `import "context"
+import "time"
+
+fn main() {
+    let mut fired = 0
+    for i in 0..400 {
+        let parent = context.with_timeout(context.background(), time.microseconds(i % 40))
+        let c = context.with_timeout(parent, time.microseconds((i * 7) % 40))
+        if i % 3 == 0 { time.sleep(time.microseconds(30)) }
+        if c.is_done() { fired += 1 }
+    }
+    time.sleep(time.milliseconds(5))
+    println(f"done {fired > 0}")
+}
+`
+
+const tsanRacyProgram = `import "atomic"
+import "ffi"
+import "task"
+
+extern "c" fn calloc(n: ffi.c_size_t, size: ffi.c_size_t) -> *mut i64
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+
+// Both tasks pass a gate before they write, so that they write on two
+// threads at once: run one after the other on one thread, a task
+// switch would order the writes, and nothing would be reported. The
+// first waits at the gate in C, whose proc the monitor gives to
+// another thread, where the second runs; the gate is relaxed, which
+// orders nothing, so the writes stay a race to the sanitizer.
+fn bump(p: *mut i64, gate: *mut i64, done: chan ()) {
+    unsafe {
+        discard atomic.fetch_add(gate, 1, atomic.Order.Relaxed)
+        while atomic.load(gate, atomic.Order.Relaxed) < 2 { discard usleep(200 as ffi.c_uint) }
+    }
+    for _ in 0..1000 {
+        unsafe { *p = *p + 1 }
+    }
+    done <- ()
+}
+
+fn cell() -> *mut i64 {
+    unsafe { return calloc(1 as ffi.c_size_t, 8 as ffi.c_size_t) }
+}
+
+fn main() {
+    let p = cell()
+    let gate = cell()
+    let done = chan ()(2)
+    let g = task.group()
+    let (d1, d2) = (done, done)
+    g.start(fn() { bump(p, gate, d1) })
+    g.start(fn() { bump(p, gate, d2) })
+    discard <-done
+    discard <-done
+    println("done")
+}
+`
+
+const tsanHandoffProgram = `import "ffi"
+import "task"
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+
+fn caller(n: int, done: chan int) {
+    let mut calls = 0
+    for _ in 0..n {
+        unsafe { discard usleep(500 as ffi.c_uint) }
+        calls += 1
+    }
+    done <- calls
+}
+
+fn main() {
+    let done = chan int(16)
+    let g = task.group()
+    for _ in 0..16 {
+        let d = done
+        g.start(fn() { caller(300, d) })
+    }
+    let mut calls = 0
+    for _ in 0..16 { calls += <-done or 0 }
+    println(f"{calls}")
+}
+`
+
+const tsanLockOrderProgram = `import "sync"
+
+fn main() {
+    let a = sync.mutex(0)
+    let b = sync.mutex(0)
+    a.lock(fn(x: mut int) { b.lock(fn(y: mut int) { y += 1 }) })
+    b.lock(fn(y: mut int) { a.lock(fn(x: mut int) { x += 1 }) })
+    println("done")
+}
+`

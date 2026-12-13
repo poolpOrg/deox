@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/token"
 	"github.com/poolpOrg/deox/internal/types"
 )
 
@@ -21,7 +23,10 @@ import (
 // shared count, makes a foreign call or writes to a file under
 // @realtime. Calls between @nopanic bodies go through the entries too,
 // and under the LLVM backend an annotated function is emitted in C, so
-// that every call of one is seen.
+// that every call of one is seen. @bound(n) is checked alike (SPEC
+// §6.1): a loop under it counts its rounds (fxLoop), and a function
+// under it is behind an entry that counts its own frames on the stack
+// of effects (fxDepth); under the LLVM backend both are emitted in C.
 
 // GenerateTestsEffects is GenerateTests for the sanitizer.
 func GenerateTestsEffects(info *checker.Info) (string, error) {
@@ -42,6 +47,45 @@ func (g *Gen) fxMask(fn *types.Func) checker.Effect {
 	return checker.DeclaredEffects(fn.Decl.Attrs)
 }
 
+// fxDepth is the n of fn's @bound(n), the depth its entry checks in a
+// build for the sanitizer, and whether there is one.
+func (g *Gen) fxDepth(fn *types.Func) (uint64, bool) {
+	if !g.effects || fn == nil || fn.Decl == nil || fn.Decl.Body == nil {
+		return 0, false
+	}
+	return checker.Bound(g.info, fn.Decl.Attrs)
+}
+
+// fxBounded reports whether fn is emitted behind an entry that checks
+// its @bound(n) depth.
+func (g *Gen) fxBounded(fn *types.Func) bool {
+	_, ok := g.fxDepth(fn)
+	return ok
+}
+
+// fxLoop starts a loop under @bound(n) in a build for the sanitizer:
+// it declares the count of its rounds, and returns what each round
+// runs first, or "" when there is nothing to count.
+func (g *Gen) fxLoop(attrs []*ast.Attr, label string, at token.Pos) string {
+	if !g.effects {
+		return ""
+	}
+	n, ok := checker.Bound(g.info, attrs)
+	if !ok {
+		return ""
+	}
+	count := g.tmp("rounds")
+	g.w("unsigned long long %s = 0;", count)
+	what := "a loop"
+	if label != "" {
+		what = "loop " + label
+	}
+	if g.fn != nil && g.fn.inst != nil {
+		what = fmt.Sprintf("%s of %s, line %d,", what, fxName(g.fn.inst.fn), at.Line)
+	}
+	return fmt.Sprintf("if (++%s > %dULL) dx_fx_bound(%s, %dULL);", count, n, cString(what), n)
+}
+
 // fxName is fn as the sanitizer names it: Type.method, or pkg.fn.
 func fxName(fn *types.Func) string {
 	if fn.Recv != nil {
@@ -57,7 +101,9 @@ func fxName(fn *types.Func) string {
 // under NAME+suffix, static whatever the entry is.
 func bodyHeader(header string, inst *fnInst, suffix string) string {
 	h := strings.Replace(header, " "+inst.name+"(", " "+inst.name+suffix+"(", 1)
-	if inst.external {
+	if inst.external && suffix != "_sb" {
+		// A scrubbed body is called directly from other units
+		// (scrub.go), as the entry is.
 		h = "static " + h
 	}
 	return h
@@ -65,8 +111,12 @@ func bodyHeader(header string, inst *fnInst, suffix string) string {
 
 // entryC writes the entry under inst's name of the body NAME+suffix:
 // the check of the stack its chain needs when need is not 0, the push
-// of its effects when mask is not 0, the call and the pop.
-func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker.Effect) string {
+// of its effects when mask is not 0 or it is under @bound(n), the
+// check of its depth then, the call and the pop.
+//
+// With scrub, the entry also scrubs the stack the body used
+// (scrub.go).
+func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker.Effect, scrub bool) string {
 	var args []string
 	if inst.sig.Recv != nil {
 		args = append(args, "self")
@@ -76,23 +126,39 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 	}
 	call := fmt.Sprintf("%s%s(%s)", inst.name, suffix, strings.Join(args, ", "))
 	var sb strings.Builder
+	if scrub {
+		header = g.scrubEntryHeader(inst, header)
+	}
 	fmt.Fprintf(&sb, "%s {\n", header)
+	if g.fxPre != "" {
+		// Before the frame: what the caller is accountable for.
+		fmt.Fprintf(&sb, "\t%s\n", g.fxPre)
+		g.fxPre = ""
+	}
 	if need > 0 {
 		fmt.Fprintf(&sb, "\tDX_STACK_NEED(%d);\n", need)
 	}
-	if mask != 0 {
-		fmt.Fprintf(&sb, "\tDX_FX_ENTER(%d, %s);\n", mask, cString(fxName(inst.fn)))
-	}
+	depth, bounded := g.fxDepth(inst.fn)
 	leave := ""
-	if mask != 0 {
+	if mask != 0 || bounded {
+		fmt.Fprintf(&sb, "\tDX_FX_ENTER(%d, %s);\n", mask, cString(fxName(inst.fn)))
 		leave = "\tDX_FX_LEAVE();\n"
 	}
+	if bounded {
+		fmt.Fprintf(&sb, "\tdx_fx_depth(%s, %dULL);\n", cString(fxName(inst.fn)), depth)
+	}
 	switch {
+	case scrub:
+		rt := g.resultCType(inst.sig)
+		if isNever(inst.sig.Result) {
+			rt = ""
+		}
+		scrubCall(&sb, inst.name+suffix, strings.Join(args, ", "), rt, leave)
 	case isNever(inst.sig.Result):
 		fmt.Fprintf(&sb, "\t%s;\n\t__builtin_unreachable();\n", call)
 	case g.resultCType(inst.sig) == "void":
 		fmt.Fprintf(&sb, "\t%s;\n%s", call, leave)
-	case mask == 0:
+	case leave == "":
 		fmt.Fprintf(&sb, "\treturn %s;\n", call)
 	default:
 		fmt.Fprintf(&sb, "\t%s r_ = %s;\n%s\treturn r_;\n", g.resultCType(inst.sig), call, leave)
@@ -113,5 +179,5 @@ func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 	bh := bodyHeader(header, inst, "_fx")
 	fmt.Fprintf(&g.protos, "%s;\n", bh)
 	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", bh, body)
-	g.funcs.WriteString(g.entryC(inst, header, "_fx", 0, mask))
+	g.funcs.WriteString(g.entryC(inst, header, "_fx", 0, mask, false))
 }

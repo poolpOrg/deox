@@ -5,13 +5,13 @@ import "strings"
 // runs with each chunk boundary inside it.
 struct Trickle {
     text: string
-    at: size
+    at: int
 }
 
-fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if max == 0 || t.at >= t.text.len() { return Ok("") }
     t.at += 1
-    return Ok(t.text[t.at - 1..t.at].copy())
+    return Ok(t.text[t.at - 1..t.at])
 }
 
 fn kind(e: Error) -> string {
@@ -30,7 +30,7 @@ fn kind(e: Error) -> string {
 // The records as text: each in brackets, fields joined by |, with \r
 // and \n shown.
 fn show(recs: []List[string]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for rec in recs {
         sb.push("[")
         for i in 0..rec.len() {
@@ -39,12 +39,12 @@ fn show(recs: []List[string]) -> string {
         }
         sb.push("]")
     }
-    return sb.into_string()
+    return sb
 }
 
 struct Opts {
     delimiter: u8
-    comment: Option[u8]
+    comment: u8?
     fields: Fields
     trim: bool
     lazy: bool
@@ -54,7 +54,7 @@ fn plain() -> Opts {
     return Opts{ delimiter: ',', comment: None, fields: Fields.First, trim: false, lazy: false }
 }
 
-fn run[R: io.Reader](src: own R, o: Opts) -> string {
+fn run[R: io.Reader](src: R, o: Opts) -> string {
     let mut r = reader(src)
     r.delimiter = o.delimiter
     r.comment = o.comment
@@ -68,7 +68,7 @@ fn run[R: io.Reader](src: own R, o: Opts) -> string {
 }
 
 // The records as read_record reads them into one Record.
-fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
+fn run_records[R: io.Reader](src: R, o: Opts) -> string {
     let mut r = reader(src)
     r.delimiter = o.delimiter
     r.comment = o.comment
@@ -76,12 +76,12 @@ fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
     r.trim_leading_space = o.trim
     r.lazy_quotes = o.lazy
     let mut rec = record()
-    let mut recs = List[List[string]]()
+    let mut recs = [List[string]][]
     loop {
         match r.read_record(&rec) {
             Ok(true)  => {
-                let mut fields = List[string]()
-                for i in 0..rec.len() { fields.push(rec.field(i).copy()) }
+                let mut fields = [string][]
+                for i in 0..rec.len() { fields.push(rec.field(i)) }
                 recs.push(fields)
             }
             Ok(false) => break
@@ -96,11 +96,11 @@ fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
 fn reads(text: string, o: Opts, want: string) {
     let whole = run(io.string_reader(text), o)
     assert(whole == want, f"{whole}, wanted {want}: {text}")
-    let trickled = run(Trickle{ text: text.copy(), at: 0 }, o)
+    let trickled = run(Trickle{ text: text, at: 0 }, o)
     assert(trickled == want, f"{trickled} a byte at a time, wanted {want}: {text}")
     let recs = run_records(io.string_reader(text), o)
     assert(recs == want, f"{recs} by read_record, wanted {want}: {text}")
-    let trickled_recs = run_records(Trickle{ text: text.copy(), at: 0 }, o)
+    let trickled_recs = run_records(Trickle{ text: text, at: 0 }, o)
     assert(trickled_recs == want, f"{trickled_recs} by read_record a byte at a time, wanted {want}: {text}")
 }
 
@@ -187,6 +187,10 @@ fn any_count() -> Opts {
     reads("\xEF\xBB\xBFa,b\n", plain(), "[a|b]")
     reads("\xEF\xBB\xBF", plain(), "")
     reads("a,\xEF\xBB\xBF\n", plain(), "[a|\xEF\xBB\xBF]")
+    // One inside quotes is the field's, at the start of the input too.
+    reads("\"\xEF\xBB\xBFx\"\n", plain(), "[\xEF\xBB\xBFx]")
+    reads("\xEF\xBB\xBF\xEF\xBB\xBFx\n", plain(), "[\xEF\xBB\xBFx]")
+    reads("\xEF\xBB\xBF\"\xEF\xBB\xBFx\"\n", plain(), "[\xEF\xBB\xBFx]")
 }
 
 @test fn errors_name_line_and_column() {
@@ -211,7 +215,7 @@ fn any_count() -> Opts {
     reads("a,b,c\n", o, "field count 1 2 3")
 }
 
-@test fn line_is_where_a_record_begins() -> Result[(), Error] {
+@test fn line_is_where_a_record_begins() -> ()! {
     let mut r = reader(io.string_reader("a\n\n\"b\nc\",d\ne\n"))
     r.fields = Fields.Any
     assert(r.line() == 0, f"{r.line()}")
@@ -232,19 +236,19 @@ fn any_count() -> Opts {
 }
 
 fn written(recs: []List[string], d: u8, crlf: bool) -> string {
-    let mut w = writer(StringSink{ sb: strbuf() })
+    let mut w = writer(StringSink{ sb: "" })
     w.delimiter = d
     w.crlf = crlf
     match w.write_all(recs) {
         Ok(_)  => { }
         Err(e) => return kind(e)
     }
-    return w.into_sink().sb.into_string()
+    return w.into_sink().sb
 }
 
 // Records from a spec: records split by /, fields by |.
 fn spec(text: string) -> List[List[string]] {
-    let mut out = List[List[string]]()
+    let mut out = [List[string]][]
     for rec in strings.split(text, "/") { out.push(strings.split(rec, "|")) }
     return out
 }
@@ -279,14 +283,21 @@ fn writes(text: string, want: string) {
     writes("x09\x41\xb4\x1c|aktau", "x09\x41\xb4\x1c,aktau\n")
     writes(",x09\x41\xb4\x1c|aktau", "\",x09\x41\xb4\x1c\",aktau\n")
     writes("a|b,c|d e", "a,\"b,c\",d e\n")
+    // A field that begins with a byte order mark is quoted, since a
+    // reader skips one at the start of the input.
+    writes("\xEF\xBB\xBFx|y", "\"\xEF\xBB\xBFx\",y\n")
+    writes("a/\xEF\xBB\xBF", "a\n\"\xEF\xBB\xBF\"\n")
+    let tsv = spec("\xEF\xBB\xBFx|y")
+    assert(written(tsv, '\t', false) == "\"\xEF\xBB\xBFx\"\ty\n", written(tsv, '\t', false))
+    reads(written(tsv, '\t', false), with_delimiter('\t'), show(tsv))
     let mut recs = spec("a|b;c")
     assert(written(recs, ';', true) == "a;\"b;c\"\r\n", written(recs, ';', true))
     assert(written(recs, '\n', false) == "options", "a line feed as delimiter")
-    recs.push(List[string]())
+    recs.push([string][])
     assert(written(recs, ',', false) == "options", "an empty record")
 }
 
-@test fn parse_and_format_round_trip() -> Result[(), Error] {
+@test fn parse_and_format_round_trip() -> ()! {
     let text = "id,name,note\n1,\"Smith, J.\",\"said \"\"hi\"\"\"\n2,Doe,\"two\nlines\"\n"
     let recs = parse(text)?
     assert(format(recs) == text, format(recs))

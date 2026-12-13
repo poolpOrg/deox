@@ -35,7 +35,7 @@ func scriptKey(abs string, src []byte, t fmt.Stringer, mode string) string {
 		return ""
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "deox script 1\x00%s\x00%s\x00%s\x00%s\x00", self, t, mode, backend)
+	fmt.Fprintf(h, "deox script 1\x00%s\x00%s\x00%s\x00%s\x00with %s\x00", self, t, mode, backend, strings.Join(withNames, ","))
 	for _, v := range scriptEnv {
 		fmt.Fprintf(h, "%s=%s\x00", v, os.Getenv(v))
 	}

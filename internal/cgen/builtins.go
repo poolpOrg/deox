@@ -26,6 +26,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	recv := ""
 	if fn.Recv != nil {
 		recv = fn.Recv.Obj.Name()
+	} else if sig.Recv != nil {
+		// A prelude method on a basic type: prelude.string.push.
+		if b, ok := sig.Recv.Type.(*types.Basic); ok {
+			recv = b.Name
+		}
 	}
 	key := pkg + "." + recv + "." + fn.Name()
 	if r, op, ok := isSimdKey(key); ok {
@@ -35,8 +40,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	var body string
 	switch key {
-	case "prelude..print":
+	case "prelude..println":
 		body = "dx_print(p_s);"
+	case "prelude..print":
+		// The text alone: println adds the newline (SPEC §5.5).
+		body = "dx_print_text(p_s);"
 	case "prelude..panic":
 		body = "dx_panic(p_msg);"
 	case "prelude..close":
@@ -50,22 +58,39 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (self->len == self->cap) return (%s){ .tag = 1, .u.v_Err = { ._0 = p_x } };\n\tself->items[self->len++] = p_x;\n\treturn (%s){ .tag = 0 };", rt, rt)
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
 		_ = rt
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
 	case "prelude..assert":
-		body = "if (!p_cond) dx_panic(p_msg);"
+		body = "if (!p_cond) dx_panic_assert(p_msg);"
 	case "prelude.List.pop":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
+		elem := sig.Recv.Type.(*types.Named).Args[0]
+		if types.StoresSecret(elem) {
+			// The slot it leaves is wiped: the value moves out, and its
+			// bytes would stay in the buffer until it grows or is dropped.
+			body = fmt.Sprintf("if (self->len == 0) return %s;\n\t%s v = self->items[--self->len];\n\tdx_rt_wipe(&self->items[self->len], sizeof(%s));\n\treturn %s;", g.optNone(sig.Result), g.cType(elem), g.cType(elem), g.optSome(sig.Result, "v"))
+		} else {
+			body = fmt.Sprintf("if (self->len == 0) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self->items[--self->len]"))
+		}
 		_ = rt
 	case "prelude.List.remove":
 		et := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_bounds(p_i, self->len);\n\t%s v = self->items[p_i];\n\tmemmove(&self->items[p_i], &self->items[p_i + 1], (self->len - p_i - 1) * sizeof(%s));\n\tself->len--;\n\treturn v;", et, et)
+		wipe := ""
+		if types.StoresSecret(sig.Result) {
+			// The last slot, which the shift left a copy in, is wiped.
+			wipe = fmt.Sprintf("\n\tdx_rt_wipe(&self->items[self->len], sizeof(%s));", et)
+		}
+		body = fmt.Sprintf("dx_bounds(p_i, self->len);\n\t%s v = self->items[p_i];\n\tmemmove(&self->items[p_i], &self->items[p_i + 1], (self->len - p_i - 1) * sizeof(%s));\n\tself->len--;%s\n\treturn v;", et, et, wipe)
 	case "prelude.List.clear":
 		et := sig.Recv.Type.(*types.Named).Args[0]
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->len; i++) { %s }\n\tself->len = 0;", g.dropStmt(et, "self->items[i]"))
+		wipe := ""
+		if types.StoresSecret(et) {
+			// What the elements held stays in the buffer otherwise.
+			wipe = fmt.Sprintf("\n\tif (self->len) dx_rt_wipe(self->items, self->len * sizeof(%s));", g.cType(et))
+		}
+		body = fmt.Sprintf("for (dx_size i = 0; i < self->len; i++) { %s }%s\n\tself->len = 0;", g.dropStmt(et, "self->items[i]"), wipe)
 	case "prelude.List.contains":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		body = fmt.Sprintf("for (dx_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return true;\n\treturn false;", g.eqFn(et))
@@ -74,21 +99,29 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("for (dx_size i = 0; i < self.len; i++) if (%s(&self.items[i], &p_x)) return %s;\n\treturn %s;", g.eqFn(et), g.optSome(sig.Result, "i"), g.optNone(sig.Result))
 	case "prelude.List.extend":
 		// The elements move; only the other list's buffer is freed.
+		// When other's buffer is shared, its elements are copied and
+		// its count dropped instead.
 		elem := sig.Recv.Type.(*types.Named).Args[0]
-		free := "free(p_other.items);"
-		if types.HoldsSecret(elem) {
-			free = fmt.Sprintf("dx_rt_wipe(p_other.items, p_other.cap * sizeof(%s));\n\tfree(p_other.items);", g.cType(elem))
+		free := "dx_list_free(p_other.items);"
+		if types.StoresSecret(elem) {
+			free = fmt.Sprintf("dx_rt_wipe(p_other.items, p_other.cap * sizeof(%s));\n\tdx_list_free(p_other.items);", g.cType(elem))
 		}
-		body = fmt.Sprintf("for (dx_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = p_other.items[i];\n\t}\n\t%s", listGrowFn(elem), g.cType(elem), free)
+		take := "p_other.items[i]"
+		if !isTrivial(elem) {
+			take = fmt.Sprintf("own ? p_other.items[i] : %s(&p_other.items[i])", g.copyFn(elem))
+		}
+		body = fmt.Sprintf("bool own = dx_list_unique(p_other.items);\n\tfor (dx_size i = 0; i < p_other.len; i++) {\n\t\tif (self->len == self->cap) %s((dx_list_raw *)self, sizeof(%s));\n\t\tself->items[self->len++] = %s;\n\t}\n\tif (own) { %s } else { %s }", listGrowFn(elem), g.cType(elem), take, free, g.dropStmt(sig.Params[0].Type, "p_other"))
 	case "prelude.Map.values":
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
 		vt := g.cType(mapT.Args[1])
-		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) dx_list_grow((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].val);\n\t}\n\treturn out;", rt, vt, g.copyFn(mapT.Args[1]))
+		// Grown as a List of these values grows: wiped where they store
+		// secrets (listGrowFn).
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) %s((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].val);\n\t}\n\treturn out;", rt, listGrowFn(mapT.Args[1]), vt, g.copyFn(mapT.Args[1]))
 	case "prelude.Map.clear":
 		// The table keeps its capacity.
 		mapT := sig.Recv.Type.(*types.Named)
-		body = fmt.Sprintf("for (dx_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\t%s %s\n\t\tself->used[i] = 0;\n\t}\n\tself->len = 0;", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"))
+		body = fmt.Sprintf("for (dx_size i = 0; i < self->cap; i++) {\n\t\tif (!self->used[i]) continue;\n\t\t%s %s\n\t\tself->used[i] = 0;\n\t}\n\tself->len = 0;%s", g.dropStmt(mapT.Args[0], "self->ents[i].key"), g.dropStmt(mapT.Args[1], "self->ents[i].val"), g.mapWipeEnts(mapT, "self->ents", "self->cap"))
 	case "prelude.Map.update":
 		// One probe; f gets the address of the stored value.
 		mapT := sig.Recv.Type.(*types.Named)
@@ -107,7 +140,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		mapT := sig.Recv.Type.(*types.Named)
 		rt := g.cType(sig.Result)
 		kt := g.cType(mapT.Args[0])
-		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) dx_list_grow((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, kt, g.copyFn(mapT.Args[0]))
+		body = fmt.Sprintf("%s out = { NULL, 0, 0 };\n\tfor (dx_size i = 0; i < self.cap; i++) {\n\t\tif (!self.used[i]) continue;\n\t\tif (out.len == out.cap) %s((dx_list_raw *)&out, sizeof(%s));\n\t\tout.items[out.len++] = %s(&self.ents[i].key);\n\t}\n\treturn out;", rt, listGrowFn(mapT.Args[0]), kt, g.copyFn(mapT.Args[0]))
 	case "prelude.List.sort":
 		et := sig.Recv.Type.(*types.Named).Args[0]
 		ct := g.cType(et)
@@ -115,7 +148,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		tramp := g.uniqueName("dxs_less_" + g.mangle(et))
 		sorter := g.uniqueName("dxs_sort_" + g.mangle(et))
 		fmt.Fprintf(&g.funcs, "static bool %s(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return f->fn(f->env, *a, *b); }\n", tramp, ct, ct, fnT)
-		fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT(%s, %s)\n\n", sorter, ct)
+		fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT(%s, %s, %d)\n\n", sorter, ct, sortWipe(et))
 		body = fmt.Sprintf("%s(self->items, self->len, %s, &p_less);\n\t%s", sorter, tramp, g.dropLocal(sig.Params[0], "p_less"))
 	case "prelude.List.map":
 		rt := g.cType(sig.Result)
@@ -128,34 +161,44 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = g.mapGetBody(inst)
 	case "prelude.Result.wrap":
 		body = g.wrapBody(inst)
-	case "prelude.strbuf.push":
-		body = "dx_sb_push_str(&self->sb, p_s);"
-	case "prelude.strbuf.push_byte":
-		body = "dx_sb_push_byte(&self->sb, (char)p_x);"
-	case "prelude.strbuf.push_rune":
-		body = "dx_sb_push_rune(&self->sb, p_r);"
-	case "prelude.strbuf.len":
-		body = "return self.sb.len;"
-	case "prelude.strbuf.get":
-		body = fmt.Sprintf("if (p_i >= self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)self.sb.data[p_i]"))
-	case "prelude.strbuf.into_string":
-		body = "return dx_sb_into_string(&self.sb);"
-	case "prelude.strbuf.push_bytes":
-		body = "dx_sb_push_data(&self->sb, p_xs.ptr, p_xs.len);"
-	case "prelude.strbuf.copy_within":
-		body = "dx_sb_copy_within(&self->sb, p_from, p_n);"
-	case "prelude.strbuf.push_repeat":
-		body = "dx_sb_push_repeat(&self->sb, p_x, p_n);"
-	case "prelude.strbuf.truncate":
-		body = "if (p_n < self->sb.len) self->sb.len = p_n;"
-	case "prelude.strbuf.reserve":
-		body = "dx_sb_reserve(&self->sb, p_extra);"
-	case "prelude.strbuf.remove_front":
-		body = "dx_span_bounds(0, p_n, self->sb.len);\n\tif (p_n == 0) return;\n\tmemmove(self->sb.data, self->sb.data + p_n, self->sb.len - p_n);\n\tself->sb.len -= p_n;"
-	case "prelude.strbuf.substring":
-		body = "dx_slice_bounds(p_lo, p_hi, self.sb.len);\n\treturn dx_str_from(self.sb.data ? self.sb.data + p_lo : \"\", p_hi - p_lo);"
-	case "prelude.strbuf.as_bytes":
-		body = fmt.Sprintf("return (%s){ (dx_u8 *)self.sb.data, self.sb.len };", g.cType(sig.Result))
+	case "prelude.Error.cause":
+		// The cause a box of wrap's holds, read where it lies (a borrow,
+		// as the result is): every such box has the one type id and the
+		// one layout (wrapBody), and no other box has that id.
+		rt := sig.Result
+		ic := g.cType(sig.Recv.Type)
+		body = fmt.Sprintf("dx_hdr *b_ = self.box; uint64_t t_ = self.vt->tid;\n\t%s\n\treturn %s;", g.findThrough("b_", "t_", g.tidC(g.typeID(wrappedKey)), g.optNone(rt)),
+			g.optSome(rt, fmt.Sprintf("((struct { dx_hdr hdr; dx_string msg; %s cause; } *)b_)->cause", ic)))
+	case "prelude.string.push":
+		body = "dx_str_push_str(self, p_s);"
+	case "prelude.string.push_byte":
+		body = "dx_str_push_byte(self, (char)p_x);"
+	case "prelude.string.push_rune":
+		body = "dx_str_push_rune(self, p_r);"
+	case "prelude.string.get":
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)dx_str_data(self)[p_i]"))
+	case "prelude.string.push_bytes":
+		body = "dx_str_push_bytes(self, p_xs.ptr, p_xs.len);"
+	case "prelude.string.copy_within":
+		body = "dx_str_copy_within(self, p_from, p_n);"
+	case "prelude.string.push_repeat":
+		body = "dx_str_push_repeat(self, p_x, p_n);"
+	case "strbuf..free":
+		// std/internal/strbuf (#1459): what a kernel may write past the
+		// end of a string it owns, without growing it.
+		body = "return dx_str_owns(p_s) ? (dx_int)(p_s.buf->cap - p_s.len) : 0;"
+	case "strbuf..end":
+		body = "char *e_ = p_s->buf->data + p_s->len;\n#if defined(__has_feature)\n#if __has_feature(memory_sanitizer)\n\tif (p_n > 0) __msan_poison(e_, (dx_size)p_n);\n#endif\n#endif\n\treturn (dx_int)(uintptr_t)e_;"
+	case "strbuf..grew":
+		body = "dx_str_grew(p_s, (dx_size)p_k);"
+	case "prelude.string.truncate":
+		body = "dx_str_truncate(self, p_n);"
+	case "prelude.string.reserve":
+		body = "dx_str_room(self, p_extra);"
+	case "prelude.string.remove_front":
+		body = "dx_str_remove_front(self, p_n);"
+	case "prelude.string.as_bytes":
+		body = fmt.Sprintf("return (%s){ (dx_u8 *)dx_str_data(self), self.len };", g.cType(sig.Result))
 	case "binary..u16_le", "binary..u32_le", "binary..u64_le", "binary..u16_be", "binary..u32_be", "binary..u64_be":
 		body = fmt.Sprintf("dx_span_bounds(p_at, sizeof(%s), p_s.len);\n\treturn dx_load_%s(dx_str_data(p_s) + p_at);", g.cType(sig.Result), fn.Name())
 	case "binary..get_u16_le", "binary..get_u32_le", "binary..get_u64_le", "binary..get_u16_be", "binary..get_u32_be", "binary..get_u64_be":
@@ -163,7 +206,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "binary..put_u16_le", "binary..put_u32_le", "binary..put_u64_le", "binary..put_u16_be", "binary..put_u32_be", "binary..put_u64_be":
 		body = fmt.Sprintf("dx_span_bounds(p_at, sizeof p_v, p_xs->len);\n\tdx_store_%s(p_xs->ptr + p_at, p_v);", strings.TrimPrefix(fn.Name(), "put_"))
 	case "binary..push_u16_le", "binary..push_u32_le", "binary..push_u64_le", "binary..push_u16_be", "binary..push_u32_be", "binary..push_u64_be":
-		body = fmt.Sprintf("dx_sb_%s(&p_sb->sb, p_v);", fn.Name())
+		body = fmt.Sprintf("dx_store_%s(dx_str_room(p_sb, sizeof p_v), p_v);\n\tdx_str_grew(p_sb, sizeof p_v);", strings.TrimPrefix(fn.Name(), "push_"))
 	case "bytes..to_string":
 		body = "return dx_str_from(p_xs.len ? (const char *)p_xs.ptr : \"\", p_xs.len);"
 	case "bytes..from_string":
@@ -172,7 +215,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return p_a.len == p_b.len && (p_a.len == 0 || memcmp(p_a.ptr, p_b.ptr, p_a.len) == 0);"
 	case "bytes..index_of":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_offset i = dx_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
+		body = fmt.Sprintf("dx_offset i = dx_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
 	case "bytes..common_prefix":
 		body = "return dx_common_prefix(p_a.ptr, p_b.ptr, p_a.len < p_b.len ? p_a.len : p_b.len);"
 	case "strings..common_prefix":
@@ -208,8 +251,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..append":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
-	case "prelude..eprint":
+	case "prelude..eprintln":
 		body = "dx_eprint(p_s);"
+	case "prelude..eprint":
+		body = "dx_eprint_text(p_s);"
 	case "os..pid":
 		body = "return (dx_int)getpid();"
 	case "os..notify":
@@ -310,8 +355,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude..declassify":
 		// A secret has the representation of what it holds. What is
 		// declassified is public: defined to Memcheck in TestCtValgrind's
-		// build (docs/assurance.md), and nothing more anywhere else.
-		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
+		// build and to MemorySanitizer in TestCtMsan's (docs/assurance.md),
+		// and nothing more anywhere else.
+		body = fmt.Sprintf("%s v = p_s;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_unpoison(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result))
+	case "prelude..drop":
+		// The callee owns x: it ends here.
+		body = g.dropStmt(sig.Params[0].Type, "p_x")
 	case "prelude..replace":
 		body = fmt.Sprintf("%s old = *p_place; *p_place = p_v; return old;", g.cType(sig.Params[0].Type))
 	case "prelude.List.swap":
@@ -321,7 +370,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The table at the size it would have grown to: a power of two
 		// that n entries fill to three quarters at most (mapGrow).
 		mt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = malloc(cap * sizeof(%s_ent)); m.used = calloc(cap, 1);\n\tif (m.ents == NULL || m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
+		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif ((size_t)p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = dx_list_alloc(cap, sizeof(%s_ent), false); m.used = calloc(cap, 1);\n\tif (m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
 	case "prelude.List.with_capacity", "prelude.List.filled":
 		// One allocation of exactly n elements. A fill with a value
 		// that is all zero bytes asks for zeroed memory instead of
@@ -330,18 +379,18 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		lt := sig.Result.(*types.Named)
 		et := g.cType(lt.Args[0])
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
+		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif ((size_t)p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
 		if fn.Name() == "with_capacity" {
-			fmt.Fprintf(&sb, "\tl.items = malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\treturn l;", et)
+			fmt.Fprintf(&sb, "\tl.items = dx_list_alloc(p_n, sizeof(%s), false);\n\tl.cap = p_n;\n\treturn l;", et)
 		} else {
 			zero := "false"
 			if isTrivial(lt.Args[0]) {
 				zero = "dx_all_zero(&p_value, sizeof p_value)"
 			}
-			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = zero ? calloc(p_n, sizeof(%s)) : malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, et, g.copyFn(lt.Args[0]))
+			fmt.Fprintf(&sb, "\tbool zero = %s;\n\tl.items = dx_list_alloc(p_n, sizeof(%s), zero);\n\tl.cap = p_n;\n\tif (!zero) for (dx_size i = 0; i < p_n; i++) l.items[i] = %s(&p_value);\n\tl.len = p_n;\n\treturn l;", zero, et, g.copyFn(lt.Args[0]))
 		}
 		body = sb.String()
-	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3":
+	case "cpu..aes", "cpu..clmul", "cpu..sha1", "cpu..sha2", "cpu..sha512", "cpu..sha3", "cpu..vaes", "cpu..vclmul", "cpu..avx512", "cpu..avx2", "cpu..bmi2", "cpu..adx":
 		// The runtime's word of features (docs/hwcrypto.md).
 		// A unit without kernels answers none (cpu.go).
 		body = fmt.Sprintf("return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_%s) != 0;", strings.ToUpper(fn.Name()))
@@ -351,26 +400,29 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_random_bytes(p_n);"
 	case "ct..poison", "ct..unpoison":
 		// Memcheck's marks (docs/assurance.md), compiled in only for
-		// TestCtValgrind's build: elsewhere each is nothing.
-		body = "\n#if defined(DX_CT_VALGRIND)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
+		// TestCtValgrind's build, or MemorySanitizer's for TestCtMsan's:
+		// elsewhere each is nothing.
+		body = "\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tif (p_s.len > 0) dx_rt_ct_" + fn.Name() + "(dx_str_data(p_s), p_s.len);\n#endif\n"
 	case "ct..undefined", "ct..defined":
 		mark := "poison"
 		if fn.Name() == "defined" {
 			mark = "unpoison"
 		}
-		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
+		body = fmt.Sprintf("%s v = p_x;\n#if defined(DX_CT_VALGRIND) || defined(DX_CT_MSAN)\n\tdx_rt_ct_%s(&v, sizeof v);\n#endif\n\treturn v;", g.cType(sig.Result), mark)
 	case "subtle..wipe":
 		// T is trivial: it holds no pointer, and all zeros is a value.
 		body = "dx_rt_wipe(p_x, sizeof *p_x);"
 	case "subtle..wipe_list":
 		// The elements and not the capacity: touching the unused tail
 		// of a large buffer would make the kernel back it with memory.
-		body = fmt.Sprintf("dx_rt_wipe(p_xs->items, p_xs->len * sizeof(%s));", g.cType(sig.Params[0].Type.(*types.Named).Args[0]))
+		// A buffer another list shares, or a literal's, is left as it
+		// is, and the answer says so.
+		body = fmt.Sprintf("if (p_xs->items == NULL) return true;\n\tdx_hdr *h = dx_list_hdr(p_xs->items);\n\tif ((h->flags & DX_IMMORTAL) || __atomic_load_n(&h->count, __ATOMIC_ACQUIRE) != 1) return false;\n\tdx_rt_wipe(p_xs->items, p_xs->len * sizeof(%s));\n\treturn true;", g.cType(sig.Params[0].Type.(*types.Named).Args[0]))
 	case "subtle..wipe_bytes":
 		// What the view covers, in the caller's storage.
 		body = "dx_rt_wipe(p_buf->ptr, p_buf->len);"
-	case "subtle..wipe_strbuf":
-		body = "dx_rt_wipe(p_buf->sb.data, p_buf->sb.cap);"
+	case "subtle..wipe_string":
+		body = "return dx_str_wipe(p_buf);"
 	case "random..seed":
 		body = fmt.Sprintf("dx_u64 st = p_s; %s r; r.m_s0 = dx_rt_splitmix(&st); r.m_s1 = dx_rt_splitmix(&st); r.m_s2 = dx_rt_splitmix(&st); r.m_s3 = dx_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":
@@ -505,20 +557,15 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_js_func_new((void *)(uintptr_t)p_closure);"
 	case "js..func_free":
 		body = "struct { void *env; void *fn; void (*drop)(void *); } *c = (void *)(uintptr_t)p_closure;\n\tdx_js_func_drop(c);\n\tif (c->drop != NULL) c->drop(c->env);\n\tfree(c);"
-	case "web..request":
-		// The page's fetch, which suspends the module until it settles.
-		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("dx_int status; dx_string got; int e = dx_rt_web_fetch(p_method, p_url, p_content_type, p_body, &status, &got);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ .m_status = status, .m_body = got } } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
 	case "os..cwd":
 		body = "return dx_rt_cwd();"
 	case "strings..last_index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = 1 };
+		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = DX_OPT_NONE };
 	for (dx_size i = p_s.len - p_sub.len + 1; i > 0; i--) {
-		if (memcmp(dx_str_data(p_s) + i - 1, dx_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.v_Some = { ._0 = i - 1 } };
+		if (memcmp(dx_str_data(p_s) + i - 1, dx_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = i - 1 } };
 	}
-	return (%s){ .tag = 1 };`, rt, rt, rt)
+	return (%s){ .tag = DX_OPT_NONE };`, rt, rt, rt)
 	case "net..listen", "net..dial", "net..dial_until":
 		rt := sig.Result.(*types.Named)
 		call, stop, keep := "dx_rt_listen(p_addr, &fd)", "", "NULL"
@@ -532,6 +579,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		_ = stop
 		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, %s } } };",
 			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]), keep)
+	case "net..lookup":
+		rt := sig.Result.(*types.Named)
+		body = fmt.Sprintf("dx_string s; int e = dx_rt_lookup(p_addr, &s, NULL);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
+			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "net.Listener.accept":
 		// An accepted connection watches the listener's stop channel.
 		rt := sig.Result.(*types.Named)
@@ -596,6 +647,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return self.p != NULL ? (dx_int)dx_scope_deadline(self.p) : 0;"
 	case "task.Node.shorten", "context.Node.shorten":
 		body = "if (self.p != NULL) dx_scope_shorten(self.p, (int64_t)p_at_ns);"
+	case "task.Node.expire_at", "context.Node.expire_at":
+		body = "if (self.p != NULL) dx_scope_expire_at(self.p, (int64_t)p_at_ns);"
+	case "task.Node.holds_current":
+		body = "return self.p != NULL && dx_scope_holds_current(self.p);"
 	case "task.Node.end", "context.Node.end":
 		body = "if (self.p != NULL) dx_scope_end(self.p);"
 	case "task.Node.stop", "context.Node.stop":
@@ -609,7 +664,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
-			body = fmt.Sprintf("%s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.cType(iface), g.vtable(iface, from))
+			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
 				body = "return p_e;"
@@ -744,6 +799,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		} else {
 			body = "return __builtin_sqrt(p_x);"
 		}
+	case "gpu..fast_exp":
+		body = "return __builtin_expf(p_x);"
+	case "gpu..fast_log":
+		body = "return __builtin_logf(p_x);"
 	case "gpu..local_index", "gpu..group_index":
 		// Written where they are called, from the kernel's index
 		// (kernel.go); the functions themselves are never called.
@@ -769,7 +828,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)self.p;", g.cType(sig.Result))
 	case "strings..index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_offset i = dx_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
+		body = fmt.Sprintf("dx_offset i = dx_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
 	case "strings..contains":
 		body = "return dx_str_index(p_s, p_sub) >= 0;"
 	case "strings..starts_with":
@@ -799,10 +858,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	return out;`, rt)
 	case "strings..join":
+		// The result's length is known before a byte is copied: the
+		// builder is made that long at once, where growing it by
+		// doubling copied the text again at each step, and a
+		// separator of one byte is stored, not copied through a call.
 		body = `dx_sb sb = dx_sb_new();
-	for (dx_size i = 0; i < p_parts.len; i++) {
-		if (i > 0) dx_sb_push_str(&sb, p_sep);
-		dx_sb_push_str(&sb, p_parts.items[i]);
+	dx_size total = p_parts.len > 1 ? (p_parts.len - 1) * p_sep.len : 0;
+	for (dx_size i = 0; i < p_parts.len; i++) total += p_parts.items[i].len;
+	dx_sb_reserve_exact(&sb, total);
+	if (p_sep.len == 1) {
+		char c = dx_str_data(p_sep)[0];
+		for (dx_size i = 0; i < p_parts.len; i++) {
+			if (i > 0) dx_sb_push_byte(&sb, c);
+			dx_sb_push_str(&sb, p_parts.items[i]);
+		}
+	} else {
+		for (dx_size i = 0; i < p_parts.len; i++) {
+			if (i > 0) dx_sb_push_str(&sb, p_sep);
+			dx_sb_push_str(&sb, p_parts.items[i]);
+		}
 	}
 	return dx_sb_into_string(&sb);`
 	case "strings..trim_space":
@@ -837,26 +911,26 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_str_copy(p_b);"
 	case "strings..ascii_upper", "strings..ascii_lower":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s r;\n\tr.tag = !dx_str_case_ascii(p_s, %v, &r.u.v_Some._0);\n\treturn r;", rt, fn.Name() == "ascii_upper")
+		body = fmt.Sprintf("%s r;\n\tr.tag = dx_str_case_ascii(p_s, %v, &r.u.v_Some._0) ? DX_OPT_SOME : DX_OPT_NONE;\n\treturn r;", rt, fn.Name() == "ascii_upper")
 	case "strings..repeat":
 		body = `dx_sb sb = dx_sb_new();
 	for (dx_size i = 0; i < p_n; i++) dx_sb_push_str(&sb, p_s);
 	return dx_sb_into_string(&sb);`
 	case "strings..parse_int_base":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "strings..parse_f16", "strings..parse_bf16", "strings..parse_f32":
 		// Read exactly and rounded to odd at 53 bits, from which the
 		// narrow format rounds once (deox_parse.c).
 		rt := g.cType(sig.Result)
 		round := map[string]string{"parse_f16": "dx_f16_from_f64(v)", "parse_bf16": "dx_bf16_from_f64(v)", "parse_f32": "(dx_f32)v"}[fn.Name()]
-		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = 1 };", rt, round, rt)
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, round, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..create":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
@@ -878,7 +952,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..env":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..exit":
 		body = "dx_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
@@ -934,13 +1008,17 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_sleep_ns(p_ns);"
 	case "time..sleep_or_ns":
 		body = "return dx_sleep_or(p_ns, p_stop);"
+	case "time..timer_start":
+		body = "return (uint64_t)(uintptr_t)dx_timer_chan_start(p_ns, p_period, p_ch, p_owned);"
+	case "time..timer_stop":
+		body = "dx_timer_chan_stop((void *)(uintptr_t)p_t, p_release);"
 	case "strings..fields":
 		body = fmt.Sprintf("return (%s){ dx_str_copy(p_s), 0 };", g.cType(sig.Result))
 	case "strings.Fields.count":
 		body = "return dx_rt_count_fields(self->s, &self->pos);"
 	case "strings.Fields.next":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 		// A loop that discards the element (for _ in fields) advances
 		// without the copy and the drop of each field (skipsElements).
 		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
@@ -955,7 +1033,60 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
+	if ps := lengthParams[key]; len(ps) > 0 {
+		var pre strings.Builder
+		for _, p := range ps {
+			fmt.Fprintf(&pre, "dx_len_check(p_%s);\n\t", p)
+		}
+		body = pre.String() + body
+	}
+	if (recv == "List" || recv == "Map") && pkg == "prelude" && sig.Recv != nil && sig.Recv.Mode == ast.Mut {
+		// A change: made on a buffer the list alone holds (listMut).
+		if m := g.listMut(sig.Recv.Type, "*self"); m != "" {
+			if g.uncheckedBuiltin(inst) {
+				// Without the test, for a list a loop made its own
+				// before it (hoist.go).
+				header := strings.Replace(g.signatureC(inst), inst.name+"(", inst.name+"_u(", 1)
+				fmt.Fprintf(&g.protos, "%s __attribute__((unused));\n", header)
+				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
+			}
+			body = m + "\n\t" + body
+			// The copy of a shared buffer is the cost of the copy that
+			// shared it, made by the caller: under the effects
+			// sanitizer it is made before the method's own frame, in
+			// the caller's (docs/effects.md).
+			g.fxPre = m
+		}
+	}
 	g.writeBuiltin(inst, body)
+	g.fxPre = ""
+}
+
+// lengthParams are the parameters of the builtins that are a length, a
+// capacity or a count: an int, which traps below zero (SPEC §4.1)
+// before the body takes it as a size.
+var lengthParams = map[string][]string{
+	"prelude.List.with_capacity":  {"n"},
+	"prelude.List.filled":         {"n"},
+	"prelude.Map.with_capacity":   {"n"},
+	"prelude.string.copy_within":  {"n"},
+	"prelude.string.push_repeat":  {"n"},
+	"strbuf..grew":                {"k"},
+	"prelude.string.truncate":     {"n"},
+	"prelude.string.reserve":      {"extra"},
+	"prelude.string.remove_front": {"n"},
+	"strings..repeat":             {"n"},
+	"rand..bytes":                 {"n"},
+	"os.File.read":                {"max"},
+	"os.File.read_at":             {"max"},
+	"os..truncate":                {"size"},
+	"net.Conn.read":               {"max"},
+	"net.Udp.recv_from":           {"max"},
+	"pty..rt_read":                {"max"},
+	"runtime..with_stack":         {"bytes"},
+	"runtime..with_stack_get":     {"bytes"},
+	"ffi..string_from":            {"n"},
+	"arena..raw_with_capacity":    {"n"},
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of
@@ -998,7 +1129,19 @@ func (g *Gen) mapAtFn(mapT *types.Named) string {
 	mt, kt, vt := g.cType(mapT), g.cType(mapT.Args[0]), g.cType(mapT.Args[1])
 	fmt.Fprintf(&g.protos, "static %s *%s(%s *self, %s const *k);\n", vt, name, mt, kt)
 	probe := strings.Replace(g.mapProbe(mapT, "(*self)", "(*k)"), "\n\t", "\n\t\t", -1)
-	fmt.Fprintf(&g.funcs, "static %s *%s(%s *self, %s const *k) {\n\tif (self->cap != 0) {\n\t\t%s\n\t\tif (self->used[i_]) return &self->ents[i_].val;\n\t}\n\tdx_panic_cstr(\"key not found\");\n}\n\n", vt, name, mt, kt, probe)
+	// A fast or -g build says which key, for a string or an integer one.
+	keyed := ""
+	if b, ok := types.Underlying(mapT.Args[0]).(*types.Basic); ok {
+		switch {
+		case b.Kind == types.String:
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_str(*k);\n#endif\n\t"
+		case b.IsUnsigned() && wideKind(b) == "":
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_uint((unsigned long long)*k);\n#endif\n\t"
+		case b.IsInteger() && wideKind(b) == "":
+			keyed = "#ifdef DX_SITES\n\tdx_panic_key_int((long long)*k);\n#endif\n\t"
+		}
+	}
+	fmt.Fprintf(&g.funcs, "static %s *%s(%s *self, %s const *k) {\n\tif (self->cap != 0) {\n\t\t%s\n\t\tif (self->used[i_]) return &self->ents[i_].val;\n\t}\n\t%sdx_panic_cstr(DX_RELEASE_CHECK(\"key not found\"));\n}\n\n", vt, name, mt, kt, probe, keyed)
 	return name
 }
 
@@ -1007,8 +1150,10 @@ func (g *Gen) mapAtFn(mapT *types.Named) string {
 func (g *Gen) mapGrow(mapT *types.Named) string {
 	ent := g.cType(mapT) + "_ent"
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = malloc(ncap * sizeof(%s)); self->used = calloc(ncap, 1); self->cap = ncap;\n", ent, ent)
-	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\tfree(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]))
+	// The map's buffer is its own here (listMut): the entries move to
+	// a new one, which keeps the old one's flags.
+	fmt.Fprintf(&sb, "if ((self->len + 1) * 4 > self->cap * 3) {\n\t\tdx_size ncap = self->cap ? self->cap * 2 : 8;\n\t\t%s *old = self->ents; uint8_t *oused = self->used; dx_size ocap = self->cap;\n\t\tself->ents = dx_list_alloc(ncap, sizeof(%s), false); self->used = calloc(ncap, 1); self->cap = ncap;\n\t\tif (self->used == NULL) dx_panic_cstr(\"out of memory\");\n\t\tif (old != NULL) dx_list_take_flags(self->ents, old);\n", ent, ent)
+	fmt.Fprintf(&sb, "\t\tfor (dx_size j_ = 0; j_ < ocap; j_++) { if (!oused[j_]) continue; dx_size i_ = (dx_size)%s(&old[j_].key) & (ncap - 1); while (self->used[i_]) i_ = (i_ + 1) & (ncap - 1); self->ents[i_] = old[j_]; self->used[i_] = 1; }\n\t\t%sdx_list_free(old); free(oused);\n\t}\n", g.hashFn(mapT.Args[0]), g.mapWipeEnts(mapT, "old", "ocap"))
 	return sb.String()
 }
 
@@ -1032,12 +1177,12 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 	%s
 	if (!self->used[i_]) return %s;
 	%s v = self->ents[i_].val;
-	%s
+	%s%s
 	self->used[i_] = 0;
 	self->len--;
 	dx_size j_ = (i_ + 1) & (self->cap - 1);
 	while (self->used[j_]) {
-		%s e_ = self->ents[j_];
+		%s e_ = self->ents[j_];%s
 		self->used[j_] = 0;
 		dx_size k_ = (dx_size)%s(&e_.key) & (self->cap - 1);
 		while (self->used[k_]) k_ = (k_ + 1) & (self->cap - 1);
@@ -1045,7 +1190,7 @@ func (g *Gen) mapRemoveBody(inst *fnInst) string {
 		j_ = (j_ + 1) & (self->cap - 1);
 	}
 	return %s;`,
-		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), ent, g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
+		g.optNone(inst.sig.Result), strings.Replace(g.mapProbe(mapT, "(*self)", "p_k"), "self.", "self->", -1), g.optNone(inst.sig.Result), g.cType(mapT.Args[1]), g.dropStmt(kt, "self->ents[i_].key"), g.mapWipeSlot(mapT, "i_"), ent, g.mapWipeSlot(mapT, "j_"), g.hashFn(kt), g.optSome(inst.sig.Result, "v"))
 }
 
 func (g *Gen) mapGetBody(inst *fnInst) string {
@@ -1077,11 +1222,17 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", wrapT, wrapT)
 	fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; dx_string msg; %s cause; };\n", wrapT, ifaceC)
 	wvt := g.uniqueName("dxv_wrapped_" + g.mangle(fromT))
-	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) w->cause.vt->drop(w->cause.box); free(w); }
+	// A wrap box implements no interface but Error: its finder is none.
+	wrapFind := ""
+	if g.hasFinders() {
+		wrapFind = "NULL, "
+	}
+	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box); free(w); }
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
-static const struct %s_vt %s = { %s_drop, %s_message };
+static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
+static const struct %s_vt %s = { %s, %s%s_drop, %s_message, NULL, %s_share };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, ifaceC, wvt, wvt, wvt)
+`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
@@ -1157,7 +1308,7 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 // the buffer it leaves when the elements hold secrets
 // (docs/secrets.md), plain realloc otherwise.
 func listGrowFn(elem types.Type) string {
-	if types.HoldsSecret(elem) {
+	if types.StoresSecret(elem) {
 		return "dx_list_grow_wipe"
 	}
 	return "dx_list_grow"
@@ -1167,7 +1318,7 @@ func listGrowFn(elem types.Type) string {
 // wipe each slot once its value is received when the elements hold
 // secrets (docs/secrets.md).
 func wipingChan(elem types.Type, mk string) string {
-	if types.HoldsSecret(elem) {
+	if types.StoresSecret(elem) {
 		return "dx_chan_wiping(" + mk + ")"
 	}
 	return mk
@@ -1217,4 +1368,33 @@ func (g *Gen) shareCall(t types.Type, at string) string {
 		return ""
 	}
 	return fmt.Sprintf(" %s(%s);", fn, at)
+}
+
+// mapWipeEnts is the C that wipes a map's entries, n of them at ents,
+// when its values store secrets (types.StoresSecret): before the
+// buffer is freed or left with nothing in it. Empty otherwise.
+func (g *Gen) mapWipeEnts(mapT *types.Named, ents, n string) string {
+	if !types.StoresSecret(mapT.Args[1]) && !types.StoresSecret(mapT.Args[0]) {
+		return ""
+	}
+	return fmt.Sprintf("if (%s != NULL) dx_rt_wipe(%s, %s * sizeof *%s);\n\t\t", ents, ents, n, ents)
+}
+
+// mapWipeSlot is the C that wipes entry i of the map's table, which a
+// removal emptied or a rehash of its cluster moved away from, when its
+// values store secrets. Empty otherwise.
+func (g *Gen) mapWipeSlot(mapT *types.Named, i string) string {
+	if !types.StoresSecret(mapT.Args[1]) && !types.StoresSecret(mapT.Args[0]) {
+		return ""
+	}
+	return fmt.Sprintf("\n\tdx_rt_wipe(&self->ents[%s], sizeof self->ents[%s]);", i, i)
+}
+
+// sortWipe is DX_SORT_BODY's WIPE for a List of elem: 1 when its
+// elements store secrets, whose copies the merge scratch holds.
+func sortWipe(elem types.Type) int {
+	if types.StoresSecret(elem) {
+		return 1
+	}
+	return 0
 }

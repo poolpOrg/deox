@@ -8,4 +8,4 @@ fn over(n: int) -> bool {
 }
 
 let within = fn(n: int) -> bool { return n < limit }
-print(f"{over(4)} {within(1)}")
+println(f"{over(4)} {within(1)}")

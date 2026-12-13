@@ -3,7 +3,7 @@
 Write one file, `workers.dx`, a package with:
 
 ```
-pub fn word_lengths(words: List[string], workers: int) -> List[size]
+pub fn word_lengths(words: List[string], workers: int) -> List[int]
 ```
 
 It returns the length in bytes of every word, in the order of

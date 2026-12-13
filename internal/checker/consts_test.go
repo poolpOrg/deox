@@ -31,7 +31,7 @@ func TestExactConstants(t *testing.T) {
     let r: f64 = 1 << 3
     let s = ((1 << 70) >> 68) as int
     let u = (7 / 2) as f64
-    print(f"{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}{k}{l}{m}{n}{o}{p}{q}{r}{s}{u}")
+    println(f"{a}{b}{c}{d}{e}{f}{g}{h}{i}{j}{k}{l}{m}{n}{o}{p}{q}{r}{s}{u}")
 }
 `
 	ints := map[int]string{
@@ -84,7 +84,7 @@ func TestExactConstants(t *testing.T) {
 	// Floats never trap (SPEC §4.3): what exact folding cannot give is
 	// left to run time, which gives an infinity or a NaN.
 	for _, expr := range []string{"let a: f64 = 0.0 / 0.0", "let a: f64 = 1.0e308 * 10.0", "let a: f32 = 1e39 * 1", "let a: f64 = 1e20000 / 1e19999"} {
-		src := "fn main() {\n    " + expr + "\n    print(f\"{a}\")\n}\n"
+		src := "fn main() {\n    " + expr + "\n    println(f\"{a}\")\n}\n"
 		if _, errs := Check(Config{StdRoot: stdRoot}, "inf.dx", []byte(src)); len(errs) > 0 {
 			t.Errorf("%s: %v", expr, errs[0])
 		}

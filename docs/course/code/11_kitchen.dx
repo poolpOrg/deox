@@ -1,0 +1,31 @@
+import "task"
+
+/// cook takes orders from a channel until it is closed, and sends each
+/// dish on another.
+fn cook(number: int, orders: chan string, dishes: chan string) {
+    for order in orders { dishes <- f"{order}, by cook {number}" }
+}
+
+fn main() -> ()! {
+    let orders = chan string(4)
+    let dishes = chan string(4)
+    let mut served = 0
+    // The tasks of a scope end before its block does.
+    with s = task.scope() {
+        for number in 1..=2 {
+            s.start(fn() {
+                cook(number, orders, dishes)
+                return Ok
+            })
+        }
+        for order in ["soup", "bread", "stew", "cake"] { orders <- order }
+        close(orders)
+        s.wait()?
+    }
+    close(dishes)
+    for dish in dishes {
+        if dish.len() > 0 { served += 1 }
+    }
+    println(f"{served} dishes served by two cooks")
+    return Ok
+}

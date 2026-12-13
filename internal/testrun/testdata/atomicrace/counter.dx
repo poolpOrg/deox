@@ -2,7 +2,7 @@
 // not one atomic operation (counter_test.dx).
 import "sync"
 
-pub fn bump(n: own sync.AtomicInt, wg: own sync.WaitGroup) {
+pub fn bump(n: sync.AtomicInt, wg: sync.WaitGroup) {
     for _ in 0..50 {
         let v = n.load()
         n.store(v + 1)

@@ -94,7 +94,7 @@ func TestCpuEntry(t *testing.T) {
 }
 
 fn main() {
-    print(f"{four()}")
+    println(f"{four()}")
 }
 `
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "entry_"+host.Arch+".dx", []byte(src))
@@ -154,4 +154,99 @@ fn main() {
 			t.Errorf("got %v:\n%s\nwant %q", err, out, panicked)
 		}
 	})
+}
+
+// TestCpuZeroUpper: on amd64 a @cpu function of the wide registers
+// (avx2, avx512, vaes, vclmul, sha512) begins with DX_CPU_ZEROUPPER,
+// whose cleanup is vzeroupper in a build that is not optimised, where
+// gcc writes none itself (deox_core.h): std/crypto/sha512's kernels
+// have it, but for the one that returns vectors, whose upper halves are
+// its result; std/crypto/sha256's, on xmm registers alone, have none,
+// and neither has arm64's unit.
+func TestCpuZeroUpper(t *testing.T) {
+	unit := func(pkg string, tg target.Target) string {
+		dir, err := filepath.Abs("../../std/crypto/" + pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Target: tg, Test: true}, dir)
+		if len(errs) > 0 {
+			t.Fatalf("check %s for %s: %v", pkg, tg, errs[0])
+		}
+		c, err := GenerateTests(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	amd64 := target.Target{OS: "linux", Arch: "amd64"}
+	c := unit("sha512", amd64)
+	for name, want := range map[string]bool{"blocks_avx2": true, "compress_avx2": true, "blocks_ni": true, "compress_ni": true, "rounds_ni": false} {
+		b := cBody(c, name)
+		if b == "" {
+			t.Errorf("no %s in sha512's C", name)
+			continue
+		}
+		if got := strings.Contains(b, "\tDX_CPU_ZEROUPPER;\n"); got != want {
+			t.Errorf("%s: DX_CPU_ZEROUPPER %v, want %v", name, got, want)
+		}
+	}
+	if strings.Contains(unit("sha256", amd64), "DX_CPU_ZEROUPPER;") {
+		t.Errorf("sha256's kernels, on xmm registers, zero the upper halves")
+	}
+	if strings.Contains(unit("sha512", target.Target{OS: "linux", Arch: "arm64"}), "DX_CPU_ZEROUPPER;") {
+		t.Errorf("arm64's kernels zero upper halves they do not have")
+	}
+}
+
+// TestCpuHelpersInlined: what a kernel on the wide registers calls is
+// its own code at every level, not only where the C compiler
+// optimises (#971): the lane operations of Simd and Mask, and the
+// @inline helpers the kernel reaches, are DX_INLINE_KERNEL, which is
+// always_inline. Out of line each is compiled without AVX, and its SSE
+// instructions would run between the kernel's 256-bit ones. An @inline
+// function no kernel reaches keeps DX_INLINE, a hint at -O0.
+func TestCpuHelpersInlined(t *testing.T) {
+	dir, err := filepath.Abs("../../std/crypto/mldsa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := func(tg target.Target) string {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Target: tg, Test: true}, dir)
+		if len(errs) > 0 {
+			t.Fatalf("check for %s: %v", tg, errs[0])
+		}
+		c, err := GenerateTests(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	header := func(c, name string) string {
+		// Its prototype, whatever the package's prefix in a test
+		// unit: the definitions are its variants' (_np, _sb).
+		return regexp.MustCompile(`(?m)^static [^\n;]*` + regexp.QuoteMeta(name) + `\([^\n;]*\);$`).FindString(c)
+	}
+	c := unit(target.Target{OS: "linux", Arch: "amd64"})
+	for _, name := range []string{"dxf_Simd_wrapping_add__Secret_u64_4", "dxf_Simd_splat__u64_4", "_f_vadd", "_f_lanes_reduce_once"} {
+		h := header(c, name)
+		if h == "" {
+			t.Errorf("no %s in mldsa's C", name)
+			continue
+		}
+		if !strings.Contains(h, "DX_INLINE_KERNEL ") {
+			t.Errorf("%s is not DX_INLINE_KERNEL: %s", name, h)
+		}
+	}
+	// ntt_lanes is @inline and calls a kernel, which does not make it
+	// one's helper.
+	if h := header(c, "_f_ntt_lanes"); h == "" || strings.Contains(h, "DX_INLINE_KERNEL") || !strings.Contains(h, "DX_INLINE ") {
+		t.Errorf("ntt_lanes: %q, want DX_INLINE", h)
+	}
+	// arm64 has no wide registers: its helpers keep the hint, and the
+	// lane operations are inlined there as everywhere.
+	a := unit(target.Target{OS: "linux", Arch: "arm64"})
+	if h := header(a, "_f_vadd"); h == "" || strings.Contains(h, "DX_INLINE_KERNEL") {
+		t.Errorf("arm64's vadd: %q, want DX_INLINE", h)
+	}
 }

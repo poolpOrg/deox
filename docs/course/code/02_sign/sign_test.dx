@@ -1,0 +1,5 @@
+@test fn below_zero_is_negative() => assert(sign(-7) == "negative", sign(-7))
+
+@test fn zero_is_zero() => assert(sign(0) == "zero", sign(0))
+
+@test fn above_zero_is_positive() => assert(sign(12) == "positive", sign(12))

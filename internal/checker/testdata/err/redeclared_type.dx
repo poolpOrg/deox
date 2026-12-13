@@ -15,5 +15,5 @@ type taken = int // ERROR "taken is already declared"
 
 fn main() {
     let p = Pair[int, int]{ a: 1, b: 2 }
-    print(f"{p.a + p.b}")
+    println(f"{p.a + p.b}")
 }

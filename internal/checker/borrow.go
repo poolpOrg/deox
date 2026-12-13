@@ -1,6 +1,8 @@
 package checker
 
 import (
+	"fmt"
+	"github.com/poolpOrg/deox/internal/ast"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/token"
@@ -286,6 +288,15 @@ type activeBorrow struct {
 	// that is no variable.
 	xlKeys []string
 	label  string
+	// init is the value a let bound the holder to, when it is a value
+	// (#608 step 9c): what would conflict with the borrow makes it a
+	// copy instead (copyBorrow).
+	init ast.Expr
+	// loop is the for loop over a collection that is a value, when the
+	// borrow is the loop's own or one of its pattern's (#608 step 9c):
+	// what would change the collection makes the loop walk a copy of it
+	// instead, and all of the loop's borrows end (copyBorrow).
+	loop *ast.ForStmt
 }
 
 // who names the borrower in an error.
@@ -416,6 +427,8 @@ func viaHolder(p borrowPlace, h *types.Var) bool {
 // checkMutable reports a mutation or move of the whole of v while a
 // borrow of it, or of anything under it, lives.
 func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
+	c.forcedOn = v.Name()
+	defer func() { c.forcedOn = "" }()
 	if v.MutBind {
 		// A binding of a match mut is the part of the subject it
 		// names: changing it changes that part, under whatever a
@@ -428,7 +441,12 @@ func (c *Checker) checkMutable(v *types.Var, what string, pos token.Pos) bool {
 // checkMutableOp reports a mutation through the place op while a borrow
 // that overlaps it lives. Sibling fields do not overlap.
 func (c *Checker) checkMutableOp(op *operand, what string, pos token.Pos) bool {
-	return c.checkMutablePlaces(c.placesOf(op), what, pos)
+	if op.expr != nil {
+		c.forcedOn = copyName(op.expr)
+	}
+	ok := c.checkMutablePlaces(c.placesOf(op), what, pos)
+	c.forcedOn = ""
+	return ok
 }
 
 func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos token.Pos) bool {
@@ -438,6 +456,12 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 			c.scopeUse(p.root, pos, true)
 		}
 		b, q := c.borrowedBy(p)
+		why := fmt.Sprintf("since line %d would %s %s", pos.Line, what, p)
+		c.forcedAt = pos
+		for b != nil && (c.copyBorrow(b, why) || c.copyVia(q, why)) {
+			b, q = c.borrowedBy(p)
+		}
+		c.forcedAt = token.Pos{}
 		if b == nil {
 			continue
 		}
@@ -448,9 +472,55 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 			c.errorf(pos, "cannot %s %s while %s borrows %s (declared at line %d); %s is read-only until %s goes out of scope",
 				what, p, b.who(), q, b.pos.Line, q, b.who())
 		}
+		// A let of a value is a copy and lends nothing: a T that is
+		// one would not be here.
+		c.needsCopy(p.root.Type)
 		return false
 	}
 	return true
+}
+
+// copyVia makes a copy of the let a place was reached through, when the
+// let bound a value: let x = h.f, then a match of x whose arm changes
+// h. The binding of the match borrows from x, and x does not freeze
+// h.f (SPEC §2.9): x becomes a copy from its let on (copyBorrow), and
+// what was borrowed through it now borrows from x itself. It reports
+// whether it did.
+func (c *Checker) copyVia(q borrowPlace, why string) bool {
+	for _, v := range q.via {
+		var let *activeBorrow
+		for fs := c.fn; fs != nil && let == nil; fs = fs.outer {
+			for i := range fs.borrows {
+				if fs.borrows[i].holder == v && fs.borrows[i].init != nil {
+					let = &fs.borrows[i]
+					break
+				}
+			}
+		}
+		if let == nil || !c.copyBorrow(let, why) {
+			continue
+		}
+		for fs := c.fn; fs != nil; fs = fs.outer {
+			for i := range fs.borrows {
+				ps := fs.borrows[i].places
+				for j := range ps {
+					if viaHolder(ps[j], v) {
+						ps[j] = borrowPlace{root: v}
+					}
+				}
+			}
+			for h, ps := range fs.sources {
+				for j := range ps {
+					if viaHolder(ps[j], v) {
+						ps[j] = borrowPlace{root: v}
+					}
+				}
+				fs.sources[h] = ps
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // noteMutated records that the closure being checked mutates or moves a
@@ -478,7 +548,15 @@ func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
 			continue
 		}
 		if obj := scope.LookupLocal(p.root.Name()); obj == types.Object(p.root) {
-			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; call .copy() to get an owned value, or declare %s outside the block", p.root.Name(), p.root.Name())
+			if types.IsValue(op.typ) && !isView(op.typ) && !op.mixed {
+				// A value: the block yields a copy of it, which
+				// outlives what it was read from.
+				c.consume(op, "be the value of this block")
+				return
+			}
+			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; %s", p.root.Name(),
+				copyOr(op.typ, fmt.Sprintf("call .copy() to get an owned value, or declare %s outside the block", p.root.Name()), fmt.Sprintf("declare %s outside the block (%s)", p.root.Name(), cannotCopy(op.typ))))
+			c.needsCopy(op.typ)
 			return
 		}
 	}

@@ -1,12 +1,17 @@
-fn f(a: u64) -> u64 {
-    let mut s: u64
+fn f(a: u32) -> u32 {
+    let mut s: u32
     unsafe {
-        asm { amd64 {   "lea {s}, [{a} + 1]"   // one instruction
+        asm { amd64 {   "lea {s:e}, [{a:e} + 1]"   // one instruction
                 s=out(reg)   s
                 a = in(reg) a
                 options( nomem,nostack , preserves_flags )
             }
-            arm64 { "add {s}, {a}, #1"; s = out(reg) s; a = in(reg) a }
+            arm64 { "add {s:w}, {a:w}, #1"; s = out(reg) s; a = in(reg) a }
+            386 { "lea {s}, [{a} + 1]"; s = out(reg) s; a = in(reg) a }
+            arm{"adds {s}, {a}, #1"
+                    s =  out(reg) s
+              a = in(reg) a }
+            riscv32 { "addi {s}, {a}, 1" ; s=out(reg) s; a = in(reg) a }
         }
     }
     return s

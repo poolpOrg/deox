@@ -1,11 +1,11 @@
-fn both(a: mut strbuf, b: strbuf) { }
+fn both(a: mut string, b: string) { }
 
 fn main() {
-    let mut sb = strbuf()
+    let mut sb = ""
     both(&sb, sb)                                   // ERROR "borrowed mutably and used again in the same call"
     sb.push("ok")
     let mut text = "t"
     let view = text[..1]
     sb.push(view)
-    text = "u"                                      // ERROR "cannot assign to text while view borrows"
+    text = "u"
 }

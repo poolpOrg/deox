@@ -1,0 +1,57 @@
+// A value is copied where it is taken (SPEC §2.1, #608 step 9e): a
+// written .copy() on one, and own on a parameter of a value type of a
+// function with a body, say nothing more and are refused. Both stay
+// where they still say something.
+struct Point {
+    x: int
+    name: string
+}
+
+struct Conn {
+    fd: int
+}
+
+fn (c: own Conn) drop() { }
+
+interface Sink {
+    fn put(s: own string)
+}
+
+struct Log {
+    lines: List[string]
+}
+
+// A method's body says what it keeps too; its interface's own on a
+// value says nothing either.
+fn (l: mut Log) put(s: own string) { l.lines.push(s) }  // ERROR "s is a string, a value, which is copied where it is taken: own says nothing here, write s: string"
+
+fn keep(s: own string) -> int { return s.len() }          // ERROR "s is a string, a value, which is copied where it is taken: own says nothing here, write s: string"
+
+fn size(xs: own List[int]) -> int { return xs.len() }     // ERROR "xs is a List[int], a value"
+
+fn first(p: own Point) -> int { return p.x }              // ERROR "p is a Point, a value"
+
+// A resource: the body says whether it keeps it, and drop(c) where it
+// must (#608 step 10).
+fn close(c: own Conn) -> int { return c.fd }              // ERROR "own is written only where there is no body to read: close's body says whether it keeps c"
+
+// A parameter typed by a type parameter: a T that is copyable is copied
+// where it is taken.
+fn hold[T: copyable](x: T) -> T { return x.copy() }  // ERROR "a T is a value, which is copied where it is taken: drop .copy()"
+
+fn main() {
+    let s = "text"
+    let t = s.copy()                                      // ERROR "a string is a value, which is copied where it is taken: drop .copy()"
+    let p = Point{ x: 1, name: s }
+    let q = p.copy()                                      // ERROR "a Point is a value, which is copied where it is taken: drop .copy()"
+    let xs = [1, 2, 3]
+    let ys = xs.copy()                                    // ERROR "a List[int] is a value"
+    let ch = chan int(1)
+    let _tx = ch.copy()                                   // ERROR "a chan int is a value"
+    // A handle is not a value: .copy() is a second handle.
+    let h = ref mut Point{ x: 2, name: "h" }
+    let h2 = h.copy()
+    let mut log = Log{ lines: [string][] }
+    log.put(t)
+    println(f"{keep(s)} {size(ys)} {first(q)} {close(Conn{ fd: 3 })} {hold(p).x} {h2.x} {log.lines.len()}")
+}

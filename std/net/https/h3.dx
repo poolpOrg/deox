@@ -10,16 +10,22 @@
 
 import "crypto/x509"
 import "crypto/tls"
+import "io"
+import "net"
 import "net/http"
 import "net/http3"
 import "net/quic"
 import "os"
 import "strings"
+import "task"
 import "time"
 
 /// Listens on UDP at "host:port" for HTTP/3, with the Config's
-/// certificate and key: the QUIC listener serve_all takes.
-pub fn listen_quic(addr: string, config: tls.Config) -> Result[quic.Listener, Error] {
+/// certificate and key: the QUIC listener serve_all takes. A Config
+/// that requires client certificates is a Config error: the QUIC
+/// handshake asks for none yet, so HTTP/3 would serve anyone.
+pub fn listen_quic(addr: string, config: tls.Config) -> quic.Listener! {
+    no_client_certs(config)?
     let cfg = match quic.load_server_config(config.cert_file, config.key_file, http3.alpn()) {
         Ok(c)  => c
         Err(e) => return Err(Http3(err: http3.Error.Quic(err: e)))
@@ -28,6 +34,18 @@ pub fn listen_quic(addr: string, config: tls.Config) -> Result[quic.Listener, Er
         Ok(l)  => Ok(l)
         Err(e) => Err(Http3(err: http3.Error.Quic(err: e)))
     }
+}
+
+// HTTP/3 cannot require client certificates yet: a Config that does
+// is refused before anything listens, so that mutual TLS on TCP is not
+// undone by an HTTP/3 that the TCP side advertises.
+fn no_client_certs(config: tls.Config) -> ()! {
+    if config.require_client_cert { return no_client_certs_err() }
+    return Ok
+}
+
+fn no_client_certs_err() -> ()! {
+    return Err(Tls(err: tls.Error.Config(detail: "HTTP/3 cannot require client certificates yet: serve it over TCP only (listen_and_serve)")))
 }
 
 // A handler whose responses over TCP say where HTTP/3 is.
@@ -44,8 +62,8 @@ fn (a: AltSvc[H]) handle(req: http.Request) -> http.Response {
 
 fn alt_svc_value(quic_addr: string) -> string {
     let port = match strings.last_index(quic_addr, ":") {
-        Some(i) => quic_addr[i + 1..].copy()
-        None    => quic_addr.copy()
+        Some(i) => quic_addr[i + 1..]
+        None    => quic_addr
     }
     return f"h3=\":{port}\"; ma=86400"
 }
@@ -53,35 +71,44 @@ fn alt_svc_value(quic_addr: string) -> string {
 /// Serves HTTP/1.1 and HTTP/2 on l and HTTP/3 on q with one handler,
 /// each request in a task of its own; a response over TCP carries
 /// Alt-Svc: h3=":PORT", PORT being q's, unless the handler set one.
-/// Returns when l fails, as serve does.
-pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> Result[(), Error] {
+/// Returns when l fails, as serve does; HTTP/3 is served by a task of
+/// the call's, which then stops, and q with it. An l that requires
+/// client certificates is a Config error, as for listen_quic: HTTP/3
+/// would serve, and l's responses advertise, what l refuses.
+pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: quic.Listener, h: H) -> ()! {
+    if l.requires_client_cert() { return no_client_certs_err() }
     let value = alt_svc_value(q.addr())
     let mut lim = http3.limits()
-    lim.http = s.http.limits.copy()
-    spawn serve_h3(http3.Server{ limits: lim }, q, h.copy())
+    lim.http = s.http.limits
+    let h3 = task.group()
+    let srv = http3.Server{ limits: lim }
+    let mut slot = Some(q)
+    let mine = h
+    h3.start(fn() {
+        if let Some(ql) = slot.take() { discard srv.serve(ql, mine) }
+    })
     return s.serve(l, AltSvc[H]{ inner: h, value: value })
 }
 
-fn serve_h3[H: http.Handler + shareable + copyable](srv: own http3.Server, q: own quic.Listener, h: own H) {
-    discard srv.serve(q, h)
-}
-
 /// serve_all with the limits and timeouts of server().
-pub fn serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> Result[(), Error] {
+pub fn serve_all[H: http.Handler + shareable + copyable](l: tls.Listener, q: quic.Listener, h: H) -> ()! {
     return server().serve_all(l, q, h)
 }
 
 /// Listens on TCP and UDP at "host:port" with the Config's certificate
 /// and serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler. With a port
-/// of 0, UDP takes the port TCP was given.
-pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> Result[(), Error] {
+/// of 0, UDP takes the port TCP was given. A Config that requires
+/// client certificates is a Config error, as for listen_quic; such a
+/// server is served by listen_and_serve, over TCP only.
+pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: H) -> ()! {
+    no_client_certs(config)?
     let l = listen(addr, config)?
     let host = match strings.last_index(addr, ":") {
-        Some(i) => addr[..i].copy()
+        Some(i) => addr[..i]
         None    => ""
     }
     let port = match strings.last_index(l.addr(), ":") {
-        Some(i) => l.addr()[i + 1..].copy()
+        Some(i) => l.addr()[i + 1..]
         None    => ""
     }
     let q = listen_quic(f"{host}:{port}", config)?
@@ -101,7 +128,7 @@ struct Alt {
 
 // A QUIC configuration from a TLS one, or None where QUIC cannot do
 // what the TLS one asks: a directory of roots, a client certificate.
-fn quic_config(config: tls.Config) -> Option[quic.ClientConfig] {
+fn quic_config(config: tls.Config) -> quic.ClientConfig? {
     if config.roots_dir.len() > 0 || config.cert_file.len() > 0 { return None }
     let mut cfg = quic.config(http3.alpn())
     if config.roots_file.len() > 0 {
@@ -119,9 +146,9 @@ fn quic_config(config: tls.Config) -> Option[quic.ClientConfig] {
 // Reads an Alt-Svc value (RFC 7838 §3) for its first h3 alternative:
 // its authority, "" for the origin's host, and its port, and how long
 // it holds; "clear" is an empty authority with a lifetime of 0.
-fn parse_alt_svc(value: string) -> Option[(string, int)] {
+fn parse_alt_svc(value: string) -> (string, int)? {
     let v = strings.trim(value, " \t")
-    if v == "clear" { return Some(("".copy(), 0)) }
+    if v == "clear" { return Some(("", 0)) }
     for entry in strings.split(v, ",") {
         let parts = strings.split(strings.trim(entry, " \t"), ";")
         let first = strings.trim(parts.get(0) or "", " \t")
@@ -135,19 +162,31 @@ fn parse_alt_svc(value: string) -> Option[(string, int)] {
         for k in 1..parts.len() {
             let param = strings.trim(parts.get(k) or "", " \t")
             if strings.starts_with(param, "ma=") {
+                // A lifetime of any length is read, and held to
+                // max_alt_age: a number past it, however many digits it
+                // has, is that, and nothing a server sends can overflow
+                // (hunt-18, H18-1).
                 let digits = param[3..]
                 let mut n = 0
                 let mut ok = digits.len() > 0
                 for i in 0..digits.len() {
-                    if digits[i] < '0' || digits[i] > '9' { ok = false } else { n = n * 10 + (digits[i] - '0') as int }
+                    if digits[i] < '0' || digits[i] > '9' {
+                        ok = false
+                    } else if n < max_alt_age {
+                        n = n * 10 + (digits[i] - '0') as int
+                    }
                 }
-                if ok { ma = n }
+                if ok { ma = if n > max_alt_age { max_alt_age } else { n } }
             }
         }
         return Some((authority, ma))
     }
     return None
 }
+
+// The longest an Alt-Svc advertisement is held, in seconds: 30 days,
+// whatever its ma says.
+let max_alt_age = 30 * 86400
 
 // What a response over TCP says of the origin's HTTP/3.
 fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
@@ -164,88 +203,162 @@ fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
         if let Some(old) = alts.get(origin) {
             if old.broken && old.until > now { return }
         }
-        let mut target = authority.copy()
+        let mut target = authority
         if strings.starts_with(target, ":") { target = host + target }
-        alts.insert(origin.copy(), Alt{ authority: target, until: now + ma * 1000000000, broken: false })
+        alts.insert(origin, Alt{ authority: target, until: int.saturating_add(now, ma * 1000000000), broken: false })
     })
 }
 
 // The origin's HTTP/3, while its advertisement holds and the client
 // has not failed to reach it.
-fn (c: Client) alt_for(origin: string) -> Option[string] {
+fn (c: Client) alt_for(origin: string) -> string? {
     let now = time.now()
-    return c.alts.get(fn(alts) -> Option[string] {
-        let a = (alts.get(origin) or return None).copy()
+    return c.alts.get(fn(alts) -> string? {
+        let a = (alts.get(origin) or return None)
         if a.until <= now {
             discard alts.remove(origin)
             return None
         }
         if a.broken { return None }
-        return Some(a.authority.copy())
+        return Some(a.authority)
     })
 }
 
 fn (c: Client) mark_broken(origin: string) {
     c.alts.lock(fn(alts) {
-        let found = alts.get(origin).copy()
+        let found = alts.get(origin)
         match own found {
             Some(a) => {
                 let mut b = a
                 b.broken = true
-                alts.insert(origin.copy(), b)
+                alts.insert(origin, b)
             }
             None    => { }
         }
     })
 }
 
-// A request over HTTP/3 to an origin that advertised it: None when it
-// did not, or when the QUIC handshake did not finish within
-// http3_timeout, which sends the request over TCP and keeps the
-// origin there.
-fn (c: Client) over_h3(origin: string, host: string, out: http.Request) -> Option[Result[http.Response, Error]] {
+// The HTTP/3 connection to an origin that advertised it: the pooled
+// one, or a new one; None when it did not advertise, when the client's
+// policy allows none of the advertised authority's addresses, or when
+// the QUIC handshake did not finish within http3_timeout, which keeps
+// the origin on TCP.
+fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
     if !c.http3 { return None }
-    let qcfg = (c.quic or return None).copy()
+    let qcfg = (c.quic.copy() or return None)
     let authority = c.alt_for(origin) or return None
-    let pooled = c.h3pool.get(fn(open) -> Option[http3.ClientConn] { return open.get(origin).copy() })
-    let cc = match own pooled {
-        Some(cc) => cc
-        None     => {
-            let mut cfg = qcfg
-            cfg.name = host.copy()
-            let stop = time.after(c.http3_timeout)
-            let conn = match quic.dial_until(authority, cfg, stop) {
-                Ok(conn) => conn
-                Err(_)   => {
-                    c.mark_broken(origin)
-                    return None
-                }
-            }
-            let cc = match http3.connect(conn) {
-                Ok(cc) => cc
-                Err(_) => {
-                    c.mark_broken(origin)
-                    return None
-                }
-            }
-            let fresh = cc.copy()
-            c.h3pool.lock(fn(open) { open.insert(origin.copy(), fresh.copy()) })
-            cc
+    // Kept as the HTTP/2 pool keeps its connections: by origin and
+    // policy.
+    let key = c.pool_key(origin)
+    let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(key).copy() })
+    if let Some(cc) = pooled { return Some(cc.copy()) }
+    let mut cfg = qcfg
+    cfg.name = host
+    let stop = time.after(c.http3_timeout)
+    let dialed = match c.http.allow {
+        None    => quic.dial_until(authority, cfg, stop)
+        Some(a) => match own quic_allowed(a, authority, cfg, stop) {
+            Allowed(outcome) => outcome
+            // Nothing dialed: the origin stays on TCP, where the same
+            // policy decides, and the advertisement is not marked
+            // broken for a client without it.
+            Refused          => return None
         }
     }
-    match cc.send(out) {
+    let conn = match own dialed {
+        Ok(conn) => conn
+        Err(_)   => {
+            c.mark_broken(origin)
+            return None
+        }
+    }
+    // The client's limits, not HTTP/3's defaults (hunt-18, H18-4).
+    let mut lim = http3.limits()
+    lim.http = c.http.limits
+    let cc = match http3.connect_with(conn, lim) {
+        Ok(cc) => cc
+        Err(_) => {
+            c.mark_broken(origin)
+            return None
+        }
+    }
+    let fresh = cc.copy()
+    c.h3pool.lock(fn(open) { open.insert(key, fresh.copy()) })
+    return Some(cc)
+}
+
+// What a dial under a policy came to: the outcome of dialing the
+// addresses it allows, or Refused when the authority resolves and the
+// policy allows none of its addresses. An authority that is not
+// host:port, or does not resolve, is a failed dial, as it would be
+// without a policy, and marks the advertisement broken.
+enum Dialed {
+    Allowed(outcome: Result[quic.Conn, quic.ConnError])
+    Refused
+}
+
+// A QUIC connection to authority, "host:port" as Alt-Svc gave it, under
+// the client's policy: the authority's addresses the policy allows,
+// net.Allow.allowed's, dialed by address with quic.dial_ips_until,
+// raced as a dial by name races a name's addresses, so that a dead
+// first address does not take all of http3_timeout, until one
+// completes its handshake or stop fires
+// (docs/net-ip-classification.md, step 6). The authority is checked
+// as the origin is, since an advertisement may name another host.
+fn quic_allowed(a: net.Allow, authority: string, cfg: quic.ClientConfig, stop: chan ()) -> Dialed {
+    let bad = Dialed.Allowed(outcome: Err(quic.ConnError.Io(err: io.Error.data(f"https: the advertised authority {authority:?} is not host:port"))))
+    let (host, port_text) = net.split_host_port(authority) or return bad
+    let port = strings.parse_int(port_text) or return bad
+    let ips = match a.allowed(host) {
+        Ok(ips) => ips
+        Err(e)  => return Allowed(outcome: Err(quic.ConnError.Io(err: e)))
+    }
+    if ips.len() == 0 { return Refused }
+    return Allowed(outcome: quic.dial_ips_until(ips, port, cfg, stop))
+}
+
+// What a failed exchange over HTTP/3 means: the connection is not used
+// again, and a request it never carried (a QUIC failure) goes over TCP,
+// None; any other failure is the call's.
+fn (c: Client) h3_failed(origin: string, e: http3.Error) -> Error? {
+    let key = c.pool_key(origin)
+    c.h3pool.lock(fn(open) { discard open.remove(key) })
+    return match e {
+        Quic(_) => {
+            c.mark_broken(origin)
+            None
+        }
+        _       => Some(Http3(err: e))
+    }
+}
+
+// A request over HTTP/3 to an origin that advertised it: None when it
+// did not, or when the request goes over TCP after all.
+fn (c: Client) over_h3(origin: string, host: string, out: http.Request, stop: chan ()) -> http.Response!? {
+    let cc = c.h3_conn(origin, host) or return None
+    // The client's deadline and the caller's stop reach the stream, as
+    // they reach an HTTP/2 one (hunt-18, H18-4).
+    match own cc.send_until(out, stop) {
         Ok(resp) => return Some(Ok(resp))
-        Err(e)   => {
-            // The connection is not used again; a request it never
-            // carried goes over TCP.
-            c.h3pool.lock(fn(open) { discard open.remove(origin) })
-            return match e {
-                Quic(_) => {
-                    c.mark_broken(origin)
-                    None
-                }
-                _       => Some(Err(Http3(err: e)))
-            }
+        Err(e)   => return match own c.h3_failed(origin, e) {
+            Some(err) => Some(Err(err))
+            None      => None
+        }
+    }
+}
+
+// open over HTTP/3, as over_h3 sends: the head, and the body to read as
+// it arrives.
+fn (c: Client) open_h3(origin: string, host: string, out: http.Request, stop: chan ()) -> (http.Response, Body)!? {
+    let cc = c.h3_conn(origin, host) or return None
+    match own cc.open(out, stop) {
+        Ok(pair) => {
+            let (resp, body) = pair
+            return Some(Ok((resp, Body{ src: Three(body: body), end: None })))
+        }
+        Err(e)   => return match own c.h3_failed(origin, e) {
+            Some(err) => Some(Err(err))
+            None      => None
         }
     }
 }

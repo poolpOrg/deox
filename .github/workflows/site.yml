@@ -5,9 +5,9 @@ name: site
 # This builds it and commits the whole of htdocs/ to the branch `site`,
 # which the server pulls and serves (htdocs/README.md, Publishing).
 #
-# A merge made by auto-merge with the workflow's own token starts no
-# push workflow, so a schedule catches those; a run with nothing new
-# commits nothing.
+# A push made with a workflow's own token (github.token) starts no push
+# workflow, so a schedule catches those; a run with nothing new commits
+# nothing.
 on:
   push:
     branches: [main]

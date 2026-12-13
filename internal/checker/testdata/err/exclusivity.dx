@@ -1,27 +1,27 @@
 // SPEC §2.9: a borrow freezes the variable it derives from.
-fn takes(s: own string) -> size { return s.len() }
-fn grow(buf: mut strbuf, extra: string) { buf.push(extra) }
+fn takes(s: string) -> int { return s.len() }
+fn grow(buf: mut string, extra: string) { buf.push(extra) }
 
 fn main() {
     let mut s = "hello"
     let b = s[..1]
-    s = "world"                                     // ERROR "cannot assign to s while b borrows"
-    let n = takes(s)                                // ERROR "cannot move s while b borrows"
-    print(b)
+    s = "world"
+    let n = takes(s)
+    println(b)
 
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push("a")
     let first = xs.get(0)
-    xs.push("b")                                    // ERROR "cannot call push on xs while first borrows"
+    xs.push("b")
     match first {
-        Some(x) => print(x)
-        None    => print("none")
+        Some(x) => println(x)
+        None    => println("none")
     }
 
-    let mut items = List[string]()
+    let mut items = [string][]
     items.push("q")
     for item in items {
-        items.push(item.copy())                     // ERROR "while item borrows"
+        items.push(item)
     }
 
     let mut opt = Some("v")
@@ -31,15 +31,15 @@ fn main() {
     }
     opt = None
 
-    let mut buf = strbuf()
+    let mut buf = ""
     buf.push("x")
-    let text = buf.into_string()
-    let mut sb = strbuf()
+    let text = buf
+    let mut sb = ""
     grow(&sb, text)
     let tail = text[1..]
     {
         let inner = text[..1]
-        print(inner)
+        println(inner)
     }
-    print(tail)
+    println(tail)
 }

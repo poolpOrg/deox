@@ -87,13 +87,13 @@ def compress(bits, n, rots):
     t = f"u{bits}"
     width = 16 if bits == 64 else 8
     ivs = [f"0x{x:0{width}x}" for x in iv(bits)]
-    out = [f"var v{i} = h[{i}]" for i in range(8)]
-    out += [f"var v{8 + i}: {t} = {ivs[i]}" for i in range(4)]
-    out.append(f"var v12 = {ivs[4]} ^ t0")
-    out.append(f"var v13 = {ivs[5]} ^ t1")
-    out.append(f"var v14: {t} = {ivs[6]}")
+    out = [f"let mut v{i} = h[{i}]" for i in range(8)]
+    out += [f"let mut v{8 + i}: {t} = {ivs[i]}" for i in range(4)]
+    out.append(f"let mut v12 = {ivs[4]} ^ t0")
+    out.append(f"let mut v13 = {ivs[5]} ^ t1")
+    out.append(f"let mut v14: {t} = {ivs[6]}")
     out.append("if last { v14 = ~v14 }")
-    out.append(f"var v15: {t} = {ivs[7]}")
+    out.append(f"let mut v15: {t} = {ivs[7]}")
     out += [f"let m{i} = m[{i}]" for i in range(16)]
     out += rounds(bits, n, rots)
     out += [f"h[{i}] = h[{i}] ^ v{i} ^ v{i + 8}" for i in range(8)]
@@ -112,7 +112,7 @@ def le_words(bits, count):
     out = []
     for i in range(count):
         at = i * bits // 8
-        parts = [f"{t}(p[{at}])"] + [f"({t}(p[{at + k}]) << {8 * k})" for k in range(1, bits // 8)]
+        parts = [f"p[{at}] as {t}"] + [f"(p[{at + k}] as {t} << {8 * k})" for k in range(1, bits // 8)]
         out.append(" | ".join(parts) + ",")
     return out
 
@@ -168,7 +168,7 @@ PARTS = {
     "the starting state of BLAKE2s": lambda: iv_rows(32),
     "sixteen words of BLAKE2b": lambda: le_words(64, 16),
     "sixteen words of BLAKE2s": lambda: le_words(32, 16),
-    "load the words": lambda: [f"var r{i} = b[{i}]" for i in range(128)],
+    "load the words": lambda: [f"let mut r{i} = b[{i}]" for i in range(128)],
     "the permutation of Argon2": argon2_block,
     "store the words": lambda: [f"b[{i}] = r{i}" for i in range(128)],
 }

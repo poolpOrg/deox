@@ -60,6 +60,9 @@ var wyByTable = []struct{ prefix, table string }{
 	{"mldsa_44_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
 	{"mldsa_65_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
 	{"mldsa_87_sign_", "std/crypto/mldsa/vectors_test.dx, by scripts/crypto_vectors.py mldsa"},
+	{"x448_test.json", "std/crypto/x448/vectors_test.dx, by scripts/crypto_vectors.py c448"},
+	{"ed448_test.json", "std/crypto/ed448/vectors_test.dx, by scripts/crypto_vectors.py c448"},
+	{"hpke_", "std/crypto/hpke/vectors_test.dx, by scripts/crypto_vectors.py hpke"},
 }
 
 // wyNotRun are the Wycheproof files no test runs, by the start of
@@ -74,10 +77,9 @@ var wyNotRun = []struct {
 	{[]string{"a128cbc_hs256_", "a192cbc_hs384_", "a256cbc_hs512_"}, "AES-CBC with HMAC-SHA2 as one AEAD (JWE, RFC 7518): std has the halves, not the construction"},
 	{[]string{"aead_aes_siv_cmac_", "aes_siv_cmac_", "aes_cmac_"}, "AES-CMAC and AES-SIV: no package"},
 	{[]string{"aegis128L_", "aegis128_", "aegis256_"}, "AEGIS: no package"},
-	{[]string{"aes_ccm_", "aes_eax_", "aes_gcm_siv_", "aes_xts_"}, "AES in CCM, EAX, GCM-SIV and XTS: aes has ECB, CBC and CTR, and aesgcm GCM"},
+	{[]string{"aes_ccm_", "aes_eax_", "aes_xts_"}, "AES in CCM, EAX and XTS: aes has ECB, CBC and CTR, aesgcm GCM and aesgcmsiv GCM-SIV"},
 	{[]string{"aes_gmac_"}, "GMAC: aesgcm has no function for it; the cases would be GCM over an empty plaintext, not yet run"},
 	{[]string{"aes_ff1_"}, "FF1 format-preserving encryption: no package"},
-	{[]string{"aes_kwp_", "aes_wrap_"}, "AES key wrap (RFC 3394, RFC 5649): no package"},
 	{[]string{"aria_", "camellia_", "seed_", "sm4_", "hmac_sm3_"}, "ARIA, Camellia, SEED, SM4 and SM3: no package"},
 	{[]string{"ascon"}, "Ascon: no package"},
 	{[]string{"bls_"}, "BLS signatures: no package"},
@@ -86,8 +88,7 @@ var wyNotRun = []struct {
 	{[]string{"ec_prime_order_curves_"}, "curves given by their parameters: ecdsa and ecdh name theirs"},
 	{[]string{"ecdh_brainpool", "ecdh_secp224r1", "ecdh_secp256k1", "ecdh_sect", "ecdsa_brainpool", "ecdsa_secp160", "ecdsa_secp192", "ecdsa_secp224", "ecdsa_secp256k1"},
 		"curves ecdsa and ecdh do not offer: they have P-256, P-384 and P-521"},
-	{[]string{"ed448_", "x448"}, "Ed448 and X448: no package"},
-	{[]string{"hpke_"}, "HPKE: no package"},
+	{[]string{"x448_asn_", "x448_jwk_", "x448_pem_"}, "X448 keys in DER, PEM and JWK: testdata/pubkey.dx reads x25519's, not yet x448's, and std has no JOSE"},
 	{[]string{"json_web_"}, "JOSE: no package"},
 	{[]string{"morus"}, "MORUS: no package"},
 	{[]string{"pbes2_"}, "PBES2 (PKCS #5 encryption): std has PBKDF2 and AES-CBC, not the scheme"},

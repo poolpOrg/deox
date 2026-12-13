@@ -10,7 +10,7 @@ fn no_wild[T: numeric](x: T) -> T {
     }
 }
 
-fn no_wild_any[T](x: own T) -> T {
+fn no_wild_any[T](x: T) -> T {
     match type T { // ERROR "T is any type; add a last arm _ => ..."
         int => return x
     }
@@ -76,7 +76,7 @@ fn not_a_param(x: int) -> int {
     }
 }
 
-fn constant[N: size]() -> size {
+fn constant[N: int]() -> int {
     match type N { // ERROR "N is a constant parameter, a number and not a type"
         _ => return N
     }
@@ -89,7 +89,7 @@ struct Point {
 fn handle[T: fields[int]](v: T) {
     for f in fields[T] {
         match type f { // ERROR "f is the handle of a fields loop; its field's type is f.type: match type f.type"
-            _ => print(f.name)
+            _ => println(f.name)
         }
     }
 }

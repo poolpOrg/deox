@@ -1,0 +1,168 @@
+// std/fft's cases for bench/fft/run.py: in check mode, a few bins of
+// each, to compare with NumPy's, or SciPy's for the cosine and sine
+// transforms, which NumPy has not; in bench mode, the best time of one
+// transform over a budget of milliseconds. The inputs are residues, the
+// same numbers bench/fft/py/fft.py makes. A one-dimensional case
+// transforms with a plan made before the clock starts, as NumPy and
+// SciPy keep theirs in a cache; the n-dimensional functions make their
+// plans in each call.
+
+import "fft"
+import "math"
+import "math/complex"
+import "os"
+import "strings"
+import "tensor"
+import "time"
+
+fn re_at(j: int) -> float => ((j * 7919) % 1009) as float / 1009.0 - 0.5
+
+fn im_at(j: int) -> float => ((j * 104729) % 997) as float / 997.0 - 0.5
+
+// name, the shape as one number per axis.
+fn cases() -> List[(string, List[int])] {
+    let mut c = [(string, List[int])][]
+    for n in [1024 as int, 4096, 65536, 1048576, 1000, 6000, 1009, 65537] {
+        let mut s = [int][]
+        s.push(n)
+        c.push(("complex", s))
+    }
+    for n in [4096 as int, 1048576] {
+        let mut s = [int][]
+        s.push(n)
+        c.push(("real", s))
+    }
+    let mut a = [int][]
+    a.push(512)
+    a.push(512)
+    c.push(("complex2", a))
+    let mut b = [int][]
+    b.push(1024)
+    b.push(1024)
+    c.push(("real2", b))
+    let mut d = [int][]
+    d.push(64)
+    d.push(64)
+    d.push(64)
+    c.push(("complex3", d))
+    // The cosine and sine transforms (docs/fft.md, step 8): an odd
+    // DCT-IV takes the path of 2n.
+    for (name, n) in [
+        ("dct2", 4096),
+        ("dct2", 1048576),
+        ("dct4", 4096),
+        ("dct4", 4095),
+        ("dst2", 4096),
+    ] {
+        c.push((name, [int][n]))
+    }
+    c.push(("dct2n", [int][512, 512]))
+    return c
+}
+
+// The input of a case: interleaved for a 1-D complex one, real parts
+// then imaginary parts for a tensor, reals for a real one.
+struct Input {
+    cs: List[complex.Complex[float]]
+    rs: List[float]
+    z: fft.ComplexTensor[float]
+    t: tensor.Tensor[float]
+    cp: fft.Plan[float]
+    rp: fft.RealPlan[float]
+    dp: fft.DctPlan[float]
+    sp: fft.DstPlan[float]
+}
+
+fn input(name: string, shape: []int) -> Input {
+    let mut n: int = 1
+    for d in shape { n *= d }
+    let mut cs = [complex.Complex[float]][]
+    let mut rs = [float][]
+    let mut ims = [float][]
+    for j in 0..n {
+        rs.push(re_at(j))
+        ims.push(im_at(j))
+        if name == "complex" { cs.push(complex.of(re_at(j), im_at(j))) }
+    }
+    let t = tensor.from[float](rs[..], shape)
+    let z = fft.of_parts(t, tensor.from_list[float](ims, shape))
+    let one = if name == "complex" || name == "real" { n } else { 1 }
+    let trig = if name == "dct2" || name == "dct4" || name == "dst2" { n } else { 1 }
+    let kind = if name == "dct4" { fft.Kind.IV } else { fft.Kind.II }
+    return Input{ cs: cs, rs: rs, z: z, t: t, cp: fft.Plan[float].new(one), rp: fft.RealPlan[float].new(one), dp: fft.DctPlan[float].new(trig, kind), sp: fft.DstPlan[float].new(trig, kind) }
+}
+
+// The transform of a case, as (re, im) of every output.
+fn once(name: string, shape: []int, inp: Input) -> (List[float], List[float]) {
+    let mut re = [float][]
+    let mut im = [float][]
+    if name == "complex" {
+        let mut ys = inp.cs
+        let mut scratch = List[float].filled(inp.cp.scratch_len(), 0.0)
+        inp.cp.forward_with(&ys[..], &scratch[..])
+        for y in ys {
+            re.push(y.re)
+            im.push(y.im)
+        }
+    } else if name == "real" {
+        let mut ys = List[complex.Complex[float]].filled(inp.rp.bins(), complex.of(0.0, 0.0))
+        let mut scratch = List[float].filled(inp.rp.scratch_len(), 0.0)
+        inp.rp.forward_with(inp.rs[..], &ys[..], &scratch[..])
+        for y in ys {
+            re.push(y.re)
+            im.push(y.im)
+        }
+    } else if name == "dct2" || name == "dct4" || name == "dst2" {
+        let mut ys = inp.rs
+        let mut scratch = List[float].filled(inp.dp.scratch_len(), 0.0)
+        if name == "dst2" { inp.sp.forward_with(&ys[..], &scratch[..]) } else { inp.dp.forward_with(&ys[..], &scratch[..]) }
+        im = List[float].filled(ys.len(), 0.0)
+        re = ys
+    } else if name == "dct2n" {
+        re = fft.dct_axes(inp.t, [int][0, 1][..], fft.Kind.II).into_list()
+        im = List[float].filled(re.len(), 0.0)
+    } else if name == "real2" {
+        let fft.ComplexTensor{ re: zr, im: zi } = fft.forward_real_n(inp.t)
+        re = zr.into_list()
+        im = zi.into_list()
+    } else {
+        let fft.ComplexTensor{ re: zr, im: zi } = fft.forward_n(inp.z)
+        re = zr.into_list()
+        im = zi.into_list()
+    }
+    return (re, im)
+}
+
+fn shape_text(shape: []int) -> string {
+    let mut parts = [string][]
+    for d in shape { parts.push(f"{d}") }
+    return strings.join(parts, "x")
+}
+
+fn main() {
+    let args = os.args()
+    let mode = if args.len() > 1 { args[1] } else { "check" }
+    let budget = if args.len() > 2 { (strings.parse_float(args[2]) or panic("MS")) * 1000000.0 } else { 300000000.0 }
+    for (name, shape) in cases() {
+        let inp = input(name, shape[..])
+        let key = f"{name} {shape_text(shape[..])}"
+        if mode == "check" {
+            let (re, im) = once(name, shape[..], inp)
+            let mut line = key
+            for k in [1, re.len() / 3, re.len() - 1] { line = line + f" {re[k]:.17g} {im[k]:.17g}" }
+            println(line)
+            continue
+        }
+        let mut iters = 0
+        let mut best = math.inf()
+        let start = time.now()
+        while iters == 0 || (time.now() - start) as float < budget {
+            let t0 = time.now()
+            discard once(name, shape[..], inp)
+            let dt = (time.now() - t0) as float / 1e9
+            if dt < best { best = dt }
+            iters += 1
+        }
+        println(f"{key} {best:.6g}")
+    }
+}

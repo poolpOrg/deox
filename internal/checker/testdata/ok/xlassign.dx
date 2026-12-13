@@ -19,12 +19,12 @@ struct M {
     pair: (int, string)
 }
 
-fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
+fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 
-fn set(x: mut string) { x = "set" }
+fn set(x: mut string) => x = "set"
 
 fn main() {
-    let mut list = List[Noisy]()
+    let mut list = [Noisy][]
     list.push(noisy(1))
     list.push(noisy(2))
     let h = ref mut M{ a: noisy(0), inner: Inner{ f: noisy(3), hits: 0 }, list: list, pair: (1, "one") }
@@ -34,9 +34,9 @@ fn main() {
     h.list[1] = noisy(5)
     h.list[0].name = "first"
     h.pair.1 = "two"
-    print(f"{h.a.name} {h.inner.f.name} {h.inner.hits} {h.list[0].name} {h.list[1].name} {h.pair.1}")
+    println(f"{h.a.name} {h.inner.f.name} {h.inner.hits} {h.list[0].name} {h.list[1].name} {h.pair.1}")
     let kept = h.inner.f.name  // counted in the object until main ends
     h.a.name = "sibling"       // through the same handle, and disjoint
     set(&h.a.name)
-    print(f"{kept} {h.a.name}")
+    println(f"{kept} {h.a.name}")
 }

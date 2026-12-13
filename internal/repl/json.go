@@ -20,7 +20,9 @@ import (
 //
 // A reply is {"banner": TEXT, "running": BOOL} first, then for each
 // request what it came to, in order: {"shown": LINE} for each
-// declaration, value or type shown, {"stream": "stdout"|"stderr",
+// declaration, value or type shown, with "data", a MIME type to its
+// data, for a value whose type has mime_bundle() -> Map[string,
+// string] (docs/plotting.md, step 4), {"stream": "stdout"|"stderr",
 // "text": TEXT} for what the program wrote, {"text": TEXT} for what a
 // command printed, {"error": MESSAGE} with "input", "line" and "col"
 // when the error has a position, and last {"done": true}, with
@@ -37,14 +39,17 @@ type jsonReply struct {
 	Banner  string `json:"banner,omitempty"`
 	Running *bool  `json:"running,omitempty"`
 	Shown   string `json:"shown,omitempty"`
-	Stream  string `json:"stream,omitempty"`
-	Text    string `json:"text,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Input   int    `json:"input,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Col     int    `json:"col,omitempty"`
-	Done    bool   `json:"done,omitempty"`
-	Quit    bool   `json:"quit,omitempty"`
+	// Data is what the shown value's mime_bundle method returned: a
+	// MIME type to its data, as Jupyter's display data has them.
+	Data   map[string]string `json:"data,omitempty"`
+	Stream string            `json:"stream,omitempty"`
+	Text   string            `json:"text,omitempty"`
+	Error  string            `json:"error,omitempty"`
+	Input  int               `json:"input,omitempty"`
+	Line   int               `json:"line,omitempty"`
+	Col    int               `json:"col,omitempty"`
+	Done   bool              `json:"done,omitempty"`
+	Quit   bool              `json:"quit,omitempty"`
 }
 
 // errorAt reads the position an error starts with: [n] or [n]:L:C.
@@ -168,8 +173,12 @@ func jsonCommand(s *Session, enc *json.Encoder, line string) bool {
 
 func emitReply(enc *json.Encoder, s *Session, rep Reply) {
 	emitOutput(enc, s)
-	for _, l := range rep.Lines {
-		enc.Encode(jsonReply{Shown: l})
+	for i, l := range rep.Lines {
+		r := jsonReply{Shown: l}
+		if i < len(rep.Data) {
+			r.Data = rep.Data[i]
+		}
+		enc.Encode(r)
 	}
 	for _, e := range rep.Errors {
 		emitError(enc, e)

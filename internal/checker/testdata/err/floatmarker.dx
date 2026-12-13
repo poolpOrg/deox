@@ -1,0 +1,9 @@
+// float is a type, and the bound of the float types is floating (#608
+// step 5). The message holds while float still names f64 itself, the
+// window of step 5e, when the bound is known only by how it is spelled.
+
+fn half[T: float](x: T) -> int => 0  // ERROR "float is a type, not a bound: the bound of the float types is floating, [T: floating]"
+
+fn pad[N: f64]() -> int => 0  // ERROR "a constant parameter must have an integer type, not f64"
+
+fn main() { }

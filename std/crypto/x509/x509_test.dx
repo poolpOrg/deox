@@ -1,5 +1,7 @@
 import "crypto/ecdsa"
 import "crypto/ed25519"
+import "crypto/ed448"
+import "crypto/x448"
 import "encoding/hex"
 import "os"
 import "crypto/pkey"
@@ -7,6 +9,19 @@ import "crypto/rsa"
 import "crypto/sha256"
 import "strings"
 import "time"
+
+@embed("testdata/weak/root.pem") let weak_root: string
+@embed("testdata/weak/root_sha1.pem") let weak_root_sha1: string
+@embed("testdata/weak/leaf_sha256.pem") let weak_leaf_sha256: string
+@embed("testdata/weak/leaf_sha1.pem") let weak_leaf_sha1: string
+@embed("testdata/weak/leaf_md5.pem") let weak_leaf_md5: string
+@embed("testdata/weak/inter_sha256.pem") let weak_inter_sha256: string
+@embed("testdata/weak/inter_sha1.pem") let weak_inter_sha1: string
+@embed("testdata/weak/inter_md5.pem") let weak_inter_md5: string
+@embed("testdata/weak/leaf_via_inter.pem") let weak_leaf_via_inter: string
+@embed("testdata/weak/leaf_under_sha1root.pem") let weak_leaf_under_sha1root: string
+@embed("testdata/weak/root_b.pem") let weak_root_b: string
+@embed("testdata/weak/leaf_rsa512.pem") let weak_leaf_rsa512: string
 
 fn kind(e: Error) -> string {
     return match e {
@@ -25,16 +40,14 @@ fn kind(e: Error) -> string {
     }
 }
 
-fn outcome(r: Result[(), Error]) -> string {
+fn outcome(r: ()!) -> string {
     return match r {
         Ok(_)  => "ok"
         Err(e) => kind(e)
     }
 }
 
-fn join(xs: List[string]) -> string {
-    return strings.join(xs, ",")
-}
+fn join(xs: List[string]) -> string => strings.join(xs, ",")
 
 // A small authority: a root on Ed25519, an intermediate on P-384 and a
 // server on P-256.
@@ -47,7 +60,7 @@ struct Authority {
     leaf_key: pkey.Key
 }
 
-fn authority() -> Result[Authority, Error] {
+fn authority() -> Authority! {
     let (seed, _) = ed25519.generate()
     let root_key = ed25519_key(seed)?
     let mut root_t = ca_template("Test Root", 3650)
@@ -74,7 +87,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return o
 }
 
-@test fn what_a_certificate_says() -> Result[(), Error] {
+@test fn what_a_certificate_says() -> ()! {
     let a = authority()?
     let c = parse(a.leaf.der())?
     assert(c.version == 3, f"version {c.version}")
@@ -109,7 +122,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn public_keys_by_algorithm() -> Result[(), Error] {
+@test fn public_keys_by_algorithm() -> ()! {
     let a = authority()?
     match a.root.public_key()? {
         Ed25519(key) => assert(key.len() == 32, "an Ed25519 key")
@@ -140,12 +153,15 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn a_chain_verifies() -> Result[(), Error] {
+@test fn a_chain_verifies() -> ()! {
     let a = authority()?
     for name in [
         "www.example.test",
         "WWW.Example.Test",
         "a.wild.example.test",
+        // A fully qualified name's trailing dot.
+        "www.example.test.",
+        "a.wild.example.test.",
         "192.0.2.7",
         "2001:db8::1",
         "2001:DB8:0:0:0:0:0:1",
@@ -154,6 +170,8 @@ fn options(a: Authority, name: string) -> VerifyOptions {
         assert(outcome(a.leaf.verify(options(a, name))) == "ok", f"{name}: {outcome(a.leaf.verify(options(a, name)))}")
     }
     assert(a.leaf.matches("www.example.test") && a.leaf.matches("x.wild.example.test"), "matches")
+    assert(a.leaf.matches("www.example.test.") && a.leaf.matches("x.wild.example.test."), "a trailing dot")
+    assert(!a.leaf.matches("www.example.test..") && !a.leaf.matches(".") && !a.leaf.matches(".."), "two dots, or one alone")
     assert(!a.leaf.matches("example.test") && !a.leaf.matches("a.b.wild.example.test") && !a.leaf.matches("wild.example.test"), "a wildcard is one label")
     // The authorities verify too, as what they are.
     let mut o = options(a, "")
@@ -169,12 +187,31 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn each_failure_is_its_own_error() -> Result[(), Error] {
+// verify_at verifies at the time its options give, and refuses to
+// verify with none: it is the one that never reads the clock.
+@test fn verify_at_takes_the_time_given() -> ()! {
+    let a = authority()?
+    let mut o = options(a, "www.example.test")
+    assert(strings.starts_with(outcome(a.leaf.verify_at(o)), "input: verify_at with no time"), outcome(a.leaf.verify_at(o)))
+    o.at = time.unix()
+    assert(outcome(a.leaf.verify_at(o)) == "ok", outcome(a.leaf.verify_at(o)))
+    o.at = time.unix() + 31 * 86400
+    assert(outcome(a.leaf.verify_at(o)) == "expired", outcome(a.leaf.verify_at(o)))
+    o.at = time.unix() - 365 * 86400
+    assert(outcome(a.leaf.verify_at(o)) == "not yet valid", outcome(a.leaf.verify_at(o)))
+    return Ok
+}
+
+@test fn each_failure_is_its_own_error() -> ()! {
     let a = authority()?
     // The name.
     for name in [
         "example.test",
         "other.example.test",
+        // One trailing dot is a fully qualified name's; two are not.
+        "www.example.test..",
+        ".www.example.test",
+        "example.test.",
         "a.b.wild.example.test",
         "192.0.2.8",
         "2001:db8::2",
@@ -211,10 +248,10 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(outcome(deep.verify(long)) == "wrong usage", outcome(deep.verify(long)))
     // The signature: one bit of it flipped.
     let der = a.leaf.der()
-    let mut forged = strbuf()
+    let mut forged = ""
     forged.push(der[0..der.len() - 1])
     forged.push_byte(der[der.len() - 1] ^ 1)
-    let bad = parse(forged.into_string())?
+    let bad = parse(forged)?
     assert(outcome(bad.verify(options(a, "www.example.test"))) == "bad signature", outcome(bad.verify(options(a, "www.example.test"))))
     // And the messages carry the library's words.
     match a.leaf.verify(late) {
@@ -224,7 +261,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn requests() -> Result[(), Error] {
+@test fn requests() -> ()! {
     let a = authority()?
     let key = rsa.generate(2048)?
     let mut t = server_template("csr.example.test", 0)
@@ -252,10 +289,10 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(outcome(cert.verify(o)) == "ok", outcome(cert.verify(o)))
     // A request whose signature does not hold is refused when read.
     let der = req.der()
-    let mut forged = strbuf()
+    let mut forged = ""
     forged.push(der[0..der.len() - 1])
     forged.push_byte(der[der.len() - 1] ^ 1)
-    match parse_request(forged.into_string()) {
+    match parse_request(forged) {
         Ok(_)  => panic("a forged request was read")
         Err(e) => assert(kind(e) == "bad signature", kind(e))
     }
@@ -266,12 +303,12 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-@test fn refusals() -> Result[(), Error] {
+@test fn refusals() -> ()! {
     let a = authority()?
     for bad in [
         "",
         "junk",
-        a.leaf.der()[0..100].copy(),
+        a.leaf.der()[0..100],
         a.leaf.der() + "\x00",
         "\x30\x03\x02\x01\x00",
     ] {
@@ -322,7 +359,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     return Ok
 }
 
-fn outcome_of(r: Result[Certificate, Error]) -> string {
+fn outcome_of(r: Certificate!) -> string {
     return match r {
         Ok(_)  => "ok"
         Err(e) => kind(e)
@@ -340,6 +377,8 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         ("2001:DB8:1:2:3:4:5:6", "20010db8000100020003000400050006"),
         ("fe80::", "fe800000000000000000000000000000"),
         ("1::8", "00010000000000000000000000000008"),
+        ("::1.2.3.4", "00000000000000000000000001020304"),
+        ("::ffff:192.0.2.1", "00000000000000000000ffffc0000201"),
     ]
     for (text, want) in cases {
         match ip_bytes(text) {
@@ -359,7 +398,9 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         "1:2:3:4:5:6:7:8:9",
         "12345::",
         "g::1",
-        "::1.2.3.4",
+        "127.1",
+        "0x7f.0.0.1",
+        "fe80::1%eth0",
         "example.com",
     ] {
         match ip_bytes(bad) {
@@ -371,11 +412,11 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
 
 // The roots this machine trusts, when it has the usual bundle: every
 // one parses, and one of them verifies against the system's store.
-@test fn system_roots_parse() -> Result[(), Error] {
+@test fn system_roots_parse() -> ()! {
     let text = match os.read_file("/etc/ssl/certs/ca-certificates.crt") {
         Ok(t)  => t
         Err(_) => {
-            print("skipped: no /etc/ssl/certs/ca-certificates.crt")
+            println("skipped: no /etc/ssl/certs/ca-certificates.crt")
             return Ok
         }
     }
@@ -395,5 +436,178 @@ fn outcome_of(r: Result[Certificate, Error]) -> string {
         }
     }
     assert(checked > 0, "no root was verified")
+    return Ok
+}
+
+// RFC 8410's forms of X448 and Ed448 keys, as std writes them, are what
+// libcrypto reads: it takes the kind from the algorithm, and the public
+// key it derives from the secret is the one std computes.
+@test fn x448_and_ed448_keys_are_libcryptos() -> ()! {
+    let (secret, public) = x448.generate()
+    let k = pkey.private_from_der(x448.private_der(secret) or panic("x448 DER"))?
+    match k.kind()? {
+        X448  => { }
+        other => panic(f"an X448 key is {other.name()}")
+    }
+    let want = x448.public_der(public) or panic("x448 SPKI")
+    assert(k.public_der()? == want, "libcrypto's X448 public key")
+    let (seed, epub) = ed448.generate()
+    let e = ed448_key(seed)?
+    match e.kind()? {
+        Ed448 => { }
+        other => panic(f"an Ed448 key is {other.name()}")
+    }
+    let ewant = ed448.public_der(epub) or panic("ed448 SPKI")
+    assert(e.public_der()? == ewant, "libcrypto's Ed448 public key")
+    return Ok
+}
+
+// A certificate signed with an Ed448 key: its algorithm, its public key,
+// and its signature, which ed448 verifies over the TBSCertificate.
+@test fn an_ed448_certificate() -> ()! {
+    let (seed, epub) = ed448.generate()
+    let cert = self_signed(template("ed448", 1), ed448_key(seed)?)?
+    assert(cert.signature_algorithm == "ED448", cert.signature_algorithm)
+    match cert.public_key()? {
+        Ed448(key) => assert(key == epub, "the certificate's key")
+        _          => panic("an Ed448 key")
+    }
+    let der = cert.der()
+    let outer = pkey.tlv(der, 0) or panic("a certificate")
+    let tbs = pkey.tlv(der, outer.start) or panic("a TBSCertificate")
+    let alg = pkey.tlv(der, tbs.end) or panic("an algorithm")
+    let sig = pkey.tlv(der, alg.end) or panic("a signature")
+    assert(ed448.verify(epub, der[outer.start..tbs.end], der[sig.start + 1..sig.end]), "the signature, by ed448")
+    return Ok
+}
+
+// matches applies verify's rules, by the library's own check: no
+// wildcard over a public suffix's one label, none against an address,
+// none inside an internationalized label.
+@test fn matches_follows_verify() -> ()! {
+    let key = ed25519_key("0123456789abcdef0123456789abcdef")?
+    let mut t = template_at("w", 30, 1790000000)
+    t.dns_names = ["*.com", "*.2.3.4", "*.xn--p1ai", "*.example.test"]
+    t.ip_addresses = ["192.0.2.7"]
+    let c = self_signed(t, key)?
+    let mut roots = pool()
+    roots.add(c)
+    for name in [
+        "example.com",
+        "1.2.3.4",
+        "xn--d1acufc.xn--p1ai",
+        "www.example.test",
+        "192.0.2.7",
+        "www.example.test.",
+        "192.0.2.8",
+    ] {
+        let mut o = verify_options(roots, name)
+        o.at = 1790000100
+        let verified = match c.verify_at(o) {
+            Ok(_)  => true
+            Err(_) => false
+        }
+        assert(c.matches(name) == verified, f"{name}: matches says {c.matches(name)}, verify {verified}")
+    }
+    assert(!c.matches("example.com") && !c.matches("1.2.3.4") && !c.matches("xn--d1acufc.xn--p1ai"), "the three wildcards match nothing")
+    assert(c.matches("www.example.test") && c.matches("192.0.2.7") && !c.matches("192.0.2.8"), "a name and an address")
+    return Ok
+}
+
+// A chain is verified at security level 1 whatever the system's OpenSSL
+// sets: a leaf or an intermediate signed over SHA-1 or MD5 is refused,
+// as pkey refuses those hashes for a signature, while SHA-256 passes. A
+// trust anchor's own signature is not checked: a root self-signed over
+// SHA-1 is trusted for its key (testdata/weak/README). A key under 80
+// bits of security is refused too: a leaf with an RSA-512 key, signed
+// over SHA-256.
+@test fn weak_signatures_are_refused() -> ()! {
+    let at = 1800000000
+    let verdict = fn(leaf: string, inter: string, root: string) -> string {
+        let mut roots = pool()
+        roots.add(parse_pem(root) or panic("a root"))
+        let mut o = verify_options(roots, "leaf.example.test")
+        o.at = at
+        if inter != "" { o.intermediates.push(parse_pem(inter) or panic("an intermediate")) }
+        return match (parse_pem(leaf) or panic("a leaf")).verify_at(o) {
+            Ok(_)  => "ok"
+            Err(e) => e.message()
+        }
+    }
+    assert(verdict(weak_leaf_sha256, "", weak_root) == "ok", "a leaf over SHA-256")
+    assert(verdict(weak_leaf_via_inter, weak_inter_sha256, weak_root) == "ok", "an intermediate over SHA-256")
+    for (what, leaf, inter) in [
+        ("a leaf over SHA-1", weak_leaf_sha1, ""),
+        ("a leaf over MD5", weak_leaf_md5, ""),
+        ("an intermediate over SHA-1", weak_leaf_via_inter, weak_inter_sha1),
+        ("an intermediate over MD5", weak_leaf_via_inter, weak_inter_md5),
+    ] {
+        let v = verdict(leaf, inter, weak_root)
+        assert(strings.contains(v, "digest algorithm too weak"), f"{what}: {v}")
+    }
+    assert(verdict(weak_leaf_under_sha1root, "", weak_root_sha1) == "ok", "a root self-signed over SHA-1 is an anchor, trusted for its key")
+    let small = verdict(weak_leaf_rsa512, "", weak_root_b)
+    assert(strings.contains(small, "key too weak"), f"a leaf with an RSA-512 key, signed over SHA-256: {small}")
+    return Ok
+}
+
+// What a name is told, the same on OpenSSL 3, which takes any name where
+// it is set and fails to match it at verification, and on OpenSSL 4,
+// which refuses where it is set a name no certificate can carry (#1484):
+// OpenSSL judges the name, and std reports a refusal as the name
+// mismatch 3 reports. The leaf is www.example.test, *.wild.example.test,
+// 192.0.2.7 and 2001:db8::1; matches gives the same answers.
+@test fn a_name_is_judged_alike_on_every_openssl() -> ()! {
+    let a = authority()?
+    let label64 = strings.repeat("a", 64)
+    for (name, want) in [
+        ("www.example.test", "ok"),
+        ("www.example.test.", "ok"),
+        ("WWW.Example.TEST", "ok"),
+        ("x.wild.example.test", "ok"),
+        ("192.0.2.7", "ok"),
+        ("2001:db8::1", "ok"),
+        // OpenSSL 4 refuses each of these where it is set; 3 does not
+        // match it.
+        ("www.example.test..", "name mismatch"),
+        ("a..b.example.test", "name mismatch"),
+        ("[localhost]", "name mismatch"),
+        ("*.wild.example.test", "name mismatch"),
+        ("x.*.example.test", "name mismatch"),
+        ("-www.example.test", "name mismatch"),
+        ("www-.example.test", "name mismatch"),
+        ("www example.test", "name mismatch"),
+        ("www.example.test/x", "name mismatch"),
+        ("b\u{fc}cher.example.test", "name mismatch"),
+        (f"{label64}.example.test", "name mismatch"),
+        ("x", "name mismatch"),
+        ("localhost", "name mismatch"),
+    ] {
+        let got = outcome(a.leaf.verify(options(a, name)))
+        assert(got == want, f"{name}: {got}, want {want}")
+        assert(a.leaf.matches(name) == (want == "ok"), f"{name}: matches says {a.leaf.matches(name)}")
+    }
+    return Ok
+}
+
+// A name that begins with a dot is refused (#1484). OpenSSL reads
+// ".example.test" as any name under example.test, and the leaf,
+// www.example.test, is one: before #1484 verify accepted the leaf for
+// it, and matches said true, on OpenSSL 3 and 4 alike. A dot alone, or
+// two, begin with one too. The empty name asks for no name: the chain
+// alone, as before.
+@test fn a_name_with_a_leading_dot_is_refused() -> ()! {
+    let a = authority()?
+    for name in [".example.test", ".www.example.test", ".wild.example.test", ".", ".."] {
+        let r = a.leaf.verify(options(a, name))
+        assert(outcome(r) == "name mismatch", f"{name}: {outcome(r)}")
+        match r {
+            Err(e) => assert(strings.contains(e.message(), "begins with a dot"), f"{name}: {e.message()}")
+            Ok(_)  => { }
+        }
+        assert(!a.leaf.matches(name), f"{name}: matches")
+    }
+    assert(outcome(a.leaf.verify(options(a, ""))) == "ok", "the empty name: the chain alone")
+    assert(!a.leaf.matches(""), "the empty name matches nothing")
     return Ok
 }

@@ -1,0 +1,20 @@
+@test fn moves_right_and_up() {
+    let p = Point{ x: 1, y: 2 }
+    assert(p.moved(3, 4) == Point{ x: 4, y: 6 }, f"{p.moved(3, 4)}")
+}
+
+@test fn moves_left_and_down() {
+    let p = Point{ x: 1, y: 2 }
+    assert(p.moved(-2, -5) == Point{ x: -1, y: -3 }, f"{p.moved(-2, -5)}")
+}
+
+@test fn counts_the_steps() {
+    let home = Point{ x: 0, y: 0 }
+    assert(home.distance(Point{ x: 3, y: 4 }) == 7, f"{home.distance(Point{ x: 3, y: 4 })}")
+}
+
+@test fn a_distance_is_never_below_zero() {
+    let p = Point{ x: 5, y: 1 }
+    assert(p.distance(Point{ x: 2, y: 6 }) == 8, f"{p.distance(Point{ x: 2, y: 6 })}")
+    assert(p.distance(p) == 0, f"{p.distance(p)}")
+}

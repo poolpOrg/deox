@@ -1,5 +1,0 @@
-fn main() {
-    let mut xs: List[int] = [1, 2, 3]
-    xs.push(4)
-    print(f"{xs.len()}")
-}

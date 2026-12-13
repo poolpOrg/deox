@@ -6,6 +6,6 @@ fn depth(n: int) -> int {
 }
 
 fn main() {
-    print(f"{depth(1000)}")
-    print(f"{depth(100000000)}")
+    println(f"{depth(1000)}")
+    println(f"{depth(100000000)}")
 }

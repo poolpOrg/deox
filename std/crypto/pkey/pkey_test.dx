@@ -1,12 +1,10 @@
 import "encoding/hex"
 import "strings"
 
-fn raw(h: string) -> string {
-    return hex.decode(h) or panic(f"not hex: {h}")
-}
+fn raw(h: string) -> string => hex.decode(h) or panic(f"not hex: {h}")
 
 @test fn der_elements() {
-    for n in [0 as size, 1, 127, 128, 255, 256, 65535, 65536, 70000] {
+    for n in [0 as int, 1, 127, 128, 255, 256, 65535, 65536, 70000] {
         let body = strings.repeat("x", n)
         let d = der(0x04, body)
         let t = tlv(d, 0) or panic(f"{n} bytes do not read back")
@@ -42,7 +40,7 @@ fn raw(h: string) -> string {
     assert(two[b.start..b.end] == "hi" && c.tag == 0x05 && c.start == c.end && c.end == two.len(), "three in a row")
 }
 
-@test fn kinds_of_keys() -> Result[(), Error] {
+@test fn kinds_of_keys() -> ()! {
     let rsa = generate_rsa(2048)?
     let ec = generate_on(P384)?
     // An Ed25519 and an X25519 public key, as RFC 8410 writes them.

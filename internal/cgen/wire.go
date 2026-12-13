@@ -28,7 +28,7 @@ func (g *Gen) emitWire(inst *fnInst, wl *types.WireLayout) {
 		if inst.fn.Name() == "read" {
 			data, length = "(const uint8_t *)dx_str_data(p_s)", "p_s.len"
 		}
-		w("if (p_at > %s || %s - p_at < %d) return %s;", length, length, n, g.optNone(sig.Result))
+		w("if ((uint64_t)p_at > (uint64_t)%s || (uint64_t)(%s - p_at) < %d) return %s;", length, length, n, g.optNone(sig.Result))
 		w("const uint8_t *b_ = %s + p_at;", data)
 		w("%s v_;", g.cType(t))
 		g.wireFields(&sb, wl, "b_", "", "v_", true, 0)
@@ -45,12 +45,11 @@ func (g *Gen) emitWire(inst *fnInst, wl *types.WireLayout) {
 			if n == 0 {
 				break
 			}
-			w("dx_sb_reserve(&p_sb->sb, %d);", n)
-			w("uint8_t *b_ = (uint8_t *)p_sb->sb.data + p_sb->sb.len;")
+			w("uint8_t *b_ = (uint8_t *)dx_str_room(p_sb, %d);", n)
 		}
 		g.wireFields(&sb, wl, "b_", "", self, false, 0)
-		if inst.fn.Name() == "push" {
-			w("p_sb->sb.len += %d;", n)
+		if inst.fn.Name() == "push" && n != 0 {
+			w("dx_str_grew(p_sb, %d);", n)
 		}
 	}
 	fmt.Fprintf(&g.funcs, "%s {\n%s}\n\n", g.signatureC(inst), sb.String())

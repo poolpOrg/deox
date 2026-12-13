@@ -13,10 +13,11 @@ import (
 // (docs/effects.md, "Stacks"): the prologue's check panics, and nothing
 // below a @nopanic function may. The checker lists those functions
 // (Info.NoPanicCalls), which call no function value, recurse nowhere
-// and are not generic, so that the frames below each have a bound,
-// computed here from the source as leaf.go bounds a leaf's: twice every
-// parameter and local, four times every aggregate an expression makes,
-// leafPerNode bytes an expression, leafBase a call. Each such function
+// but into themselves under @bound(n), n frames, and are not generic,
+// so that the frames below each have a bound, computed here from the
+// source as leaf.go bounds a leaf's: twice every parameter and local,
+// four times every aggregate an expression makes, leafPerNode bytes an
+// expression, leafBase a call. Each such function
 // is emitted twice over in both backends:
 //
 //   - its body, without the check and without a frame registration on
@@ -55,7 +56,7 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 	if n, ok := g.npNeeds[key]; ok {
 		return n
 	}
-	g.npNeeds[key] = 0 // no cycle: the checker refused recursion
+	g.npNeeds[key] = 0 // no cycle but a call of itself, counted below
 	// The type arguments of each call of a generic function, as this
 	// instance makes it.
 	callBinds := map[*types.Func]map[*types.TypeParam]types.Type{}
@@ -70,8 +71,16 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 			}
 		}
 	})
-	deepest := 0
+	deepest, depth := 0, 1
 	for _, callee := range g.info.NoPanicCalls[fn] {
+		if callee == fn {
+			// It calls itself under @bound(n): n of its frames, the
+			// deepest chain under the innermost.
+			if n, ok := checker.Bound(g.info, fn.Decl.Attrs); ok {
+				depth = int(min(n, 1<<20))
+			}
+			continue
+		}
 		n := 0
 		switch {
 		case g.noPanicFn(callee):
@@ -85,7 +94,7 @@ func (g *Gen) noPanicNeed(fn *types.Func, binds map[*types.TypeParam]types.Type)
 		}
 		deepest = max(deepest, n)
 	}
-	need := g.noPanicFrame(fn, binds) + deepest
+	need := depth*g.noPanicFrame(fn, binds) + deepest
 	g.npNeeds[key] = need
 	return need
 }
@@ -118,7 +127,7 @@ func (g *Gen) noPanicFrame(fn *types.Func, binds map[*types.TypeParam]types.Type
 		if e, isExpr := n.(ast.Expr); isExpr {
 			own += leafPerNode
 			switch e.(type) {
-			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
+			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.CollectionLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
 				if t := g.info.Types[e]; t != nil {
 					own += 4 * size(t)
 				}
@@ -212,16 +221,39 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		return ""
 	}
 	need := l.g.noPanicNeed(fn, nil)
-	l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
+	if l.g.info.Target.FreeRuntime() {
+		// deox_free.h's DX_STACK_NEED: the limit the host set, with the
+		// margin and the need above it.
+		ip := l.intptr()
+		l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
+		probe := l.allocaPlain("i8", 1, "np.probe")
+		p, b, c := l.tmp(), l.tmp(), l.tmp()
+		over, ok := l.label("np.over"), l.label("np.ok")
+		l.emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+		floor := l.freeStackFloor(l.emit)
+		l.emit("%s = add %s %s, %d", b, ip, floor, need)
+		l.emit("%s = icmp ult %s %s, %s", c, ip, p, b)
+		l.emit("br i1 %s, label %%%s, label %%%s", c, over, ok)
+		l.block(over)
+		l.emit("call void @dx_stack_overflow()")
+		l.emit("unreachable")
+		l.block(ok)
+		if need > leafBudget {
+			return " noinline"
+		}
+		return ""
+	}
+	ip := l.intptr()
+	l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
 	l.declare("dx_stack_remaining", "declare i64 @dx_stack_remaining()")
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
 	probe := l.allocaPlain("i8", 1, "np.probe")
 	p, m, a, c := l.tmp(), l.tmp(), l.tmp(), l.tmp()
 	slow, over, ok := l.label("np.slow"), l.label("np.over"), l.label("np.ok")
-	l.emit("%s = ptrtoint ptr %s to i64", p, probe)
-	l.emit("%s = load i64, ptr @dx_stack_mask", m)
-	l.emit("%s = and i64 %s, %s", a, p, m)
-	l.emit("%s = icmp ult i64 %s, %d", c, a, 65536+need)
+	l.emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+	l.emit("%s = load %s, ptr @dx_stack_mask", m, ip)
+	l.emit("%s = and %s %s, %s", a, ip, p, m)
+	l.emit("%s = icmp ult %s %s, %d", c, ip, a, 65536+need)
 	l.emit("br i1 %s, label %%%s, label %%%s", c, slow, ok)
 	l.block(slow)
 	r, short := l.tmp(), l.tmp()

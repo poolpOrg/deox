@@ -1,7 +1,10 @@
-@build(os != "wasi")
+@build(os != "wasi" && os != "none")
 
-/// Sends a request with any method: "PUT", "DELETE". Outside a page
-/// there is no fetch, and this is an error.
-pub fn request(method: string, url: string, content_type: string, body: string) -> Result[Response, io.Error] {
-    return Err(io.Error.data(f"web: {method} {url}: there is no page to fetch from; std/web is for a WebAssembly program in a browser (deox web)"))
+import "io"
+import "net/http"
+
+/// send, given up with Cancelled once stop receives or closes. Outside
+/// a page there is no fetch, and this is an error.
+pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -> http.Response! {
+    return Err(Io(err: io.Error.data(f"{req.method} {req.url.to_string()}: there is no page to fetch from; std/web is for a WebAssembly program in a browser (deox web)")))
 }

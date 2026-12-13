@@ -33,14 +33,12 @@ fn area(s: Shape) -> i64 {
     }
 }
 
-fn pick[T](a: own T, b: own T, left: bool) -> T {
+fn pick[T](a: T, b: T, left: bool) -> T {
     if left { return a }
     return b
 }
 
-fn bump(n: mut int) {
-    n += 1
-}
+fn bump(n: mut int) => n += 1
 
 // Every width, the named forms of the operators, and the traps that
 // do not fire.
@@ -81,7 +79,7 @@ fn ints() -> [12]i64 {
 
 // Loops: labels, while, loop, ranges inclusive and not, and an offset
 // moving a size.
-fn loops() -> (u64, size, int) {
+fn loops() -> (u64, int, int) {
     let mut acc: u64 = 0
     outer:
     for i in 0..10 as u64 {
@@ -91,8 +89,8 @@ fn loops() -> (u64, size, int) {
             acc = acc * 3 + j
         }
     }
-    let mut at: size = 100
-    let o: offset = -42
+    let mut at: int = 100
+    let o: int = -42
     at += o
     let mut k = 0
     while k < 50 { k += 7 }
@@ -119,7 +117,7 @@ fn shapes() -> [4]Shape {
 
 fn points() -> [3]Point {
     let mut ps = [3]Point{}
-    for i in 0..3 as size {
+    for i in 0..3 as int {
         ps[i] = Point{ x: i as i32 * 10, y: -(i as i32) }
         ps[i].shift(1, 1)
     }
@@ -129,8 +127,8 @@ fn points() -> [3]Point {
 // A comparison between integers of different types, which compares
 // the numbers.
 fn mixed() -> [4]bool {
-    let o: offset = -1
-    let s: size = 3
+    let o: int = -1
+    let s: int = 3
     let b: u8 = 255
     let i: i8 = -1
     return [o < s, b == 255, i < b, (b as int) > 254]
@@ -139,7 +137,7 @@ fn mixed() -> [4]bool {
 // The CRC-32 of a few bytes, from a table that is itself a constant.
 fn crc_table() -> [256]u32 {
     let mut t = [256]u32{}
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         t[n] = c
@@ -152,13 +150,13 @@ let table: [256]u32 = crc_table()
 fn crc_of(bytes: [5]u8) -> u32 {
     let mut c: u32 = 0xFFFF_FFFF
     for b in bytes {
-        c = table[((c ^ b as u32) & 0xFF) as size] ^ (c >> 8)
+        c = table[((c ^ b as u32) & 0xFF) as int] ^ (c >> 8)
     }
     return ~c
 }
 
 let int_results: [12]i64 = ints()
-let loop_results: (u64, size, int) = loops()
+let loop_results: (u64, int, int) = loops()
 let shape_table: [4]Shape = shapes()
 let point_table: [3]Point = points()
 let mixed_results: [4]bool = mixed()
@@ -166,17 +164,15 @@ let hello: u32 = crc_of(['h', 'e', 'l', 'l', 'o'])
 let norm: i64 = Point{ x: -7, y: 2 }.norm1()
 
 // A const must be computed, and is a pattern constant like a let.
-fn halt_code() -> u8 {
-    return 0x70 | 0x0F
-}
+fn halt_code() -> u8 => 0x70 | 0x0F
 
 const halt: u8 = halt_code()
 pub const halt_pair: (u8, u8) = (halt, halt + 1)
 
 fn op_name(op: u8) -> string {
     return match op {
-        halt => "halt"
-        _    => "other"
+        Self.halt => "halt"
+        _         => "other"
     }
 }
 
@@ -236,21 +232,21 @@ fn show_bools(xs: [4]bool) -> string {
 }
 
 fn main() {
-    print(show_ints(int_results))
-    print(show_ints(ints()))
+    println(show_ints(int_results))
+    println(show_ints(ints()))
     let (a, b, c) = loop_results
     let (x, y, z) = loops()
-    print(f"{a} {b} {c}")
-    print(f"{x} {y} {z}")
-    print(show_shapes(shape_table))
-    print(show_shapes(shapes()))
-    print(show_points(point_table))
-    print(show_points(points()))
-    print(show_bools(mixed_results))
-    print(show_bools(mixed()))
-    print(f"{hello} {crc_of(['h', 'e', 'l', 'l', 'o'])} {table[255]} {crc_table()[255]}")
-    print(f"{norm} {Point{ x: -7, y: 2 }.norm1()}")
-    print(f"{op_name(halt_code())} {op_name(0)} {halt_pair.1} {halt_code() + 1}")
-    print(show_words(wide_results))
-    print(show_words(wide(0xFFFF_FFFF_FFFF_FFFF, 0x1234_5678_9ABC_DEF1)))
+    println(f"{a} {b} {c}")
+    println(f"{x} {y} {z}")
+    println(show_shapes(shape_table))
+    println(show_shapes(shapes()))
+    println(show_points(point_table))
+    println(show_points(points()))
+    println(show_bools(mixed_results))
+    println(show_bools(mixed()))
+    println(f"{hello} {crc_of(['h', 'e', 'l', 'l', 'o'])} {table[255]} {crc_table()[255]}")
+    println(f"{norm} {Point{ x: -7, y: 2 }.norm1()}")
+    println(f"{op_name(halt_code())} {op_name(0)} {halt_pair.1} {halt_code() + 1}")
+    println(show_words(wide_results))
+    println(show_words(wide(0xFFFF_FFFF_FFFF_FFFF, 0x1234_5678_9ABC_DEF1)))
 }

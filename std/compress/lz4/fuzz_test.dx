@@ -1,0 +1,26 @@
+// The frame and the block decoders on any input: they return or
+// refuse, never panic, and never give more than the limit they are
+// handed.
+@fuzz fn decompress_never_panics(data: string) {
+    match decompress_max(data, 1 << 20) {
+        Ok(out) => assert(out.len() <= 1 << 20, f"frame: {out.len()} bytes past the limit")
+        Err(_)  => { }
+    }
+    match decompress_block(data, 1 << 20) {
+        Ok(out) => assert(out.len() <= 1 << 20, f"block: {out.len()} bytes past the limit")
+        Err(_)  => { }
+    }
+}
+
+// What compress and compress_block make, their decoders give back
+// whole.
+@fuzz fn compress_round_trips(data: string) {
+    match decompress(compress(data)) {
+        Ok(back) => assert(back == data, f"frame: {data.len()} bytes back as {back.len()}")
+        Err(e)   => panic(e.message())
+    }
+    match decompress_block(compress_block(data), data.len()) {
+        Ok(back) => assert(back == data, f"block: {data.len()} bytes back as {back.len()}")
+        Err(e)   => panic(e.message())
+    }
+}

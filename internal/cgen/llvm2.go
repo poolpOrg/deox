@@ -32,7 +32,16 @@ type llCleanup struct {
 }
 
 func (l *llGen) addDefer(s ast.Stmt, onErr bool) {
-	armed := l.alloca("i8", 1, "armed")
+	var armed string
+	if l.fn.inlineExits {
+		// Nothing below it unwinds (leaf.go): no handler reads the
+		// flag, which the optimiser keeps in a register. Clear at
+		// entry, as C's is.
+		armed = l.allocaPlain("i8", 1, "armed")
+		fmt.Fprintf(&l.fn.entry, "\tstore i8 0, ptr %s\n", armed)
+	} else {
+		armed = l.alloca("i8", 1, "armed")
+	}
 	l.emit("store i8 1, ptr %s", armed)
 	if onErr {
 		l.fn.hasErrDefer = true
@@ -73,8 +82,9 @@ func (l *llGen) runCleanup(c llCleanup) {
 		}
 		l.block(done)
 	case c.free != "":
-		l.declare("dx_free_ext", "declare void @dx_free_ext(ptr)")
-		l.emit("call void @dx_free_ext(ptr %s)", c.free)
+		free := l.allocFn("dx_free")
+		l.declare(free, fmt.Sprintf("declare void @%s(ptr)", free))
+		l.emit("call void @%s(ptr %s)", free, c.free)
 	case c.xl != "":
 		l.releaseXl(c)
 	}
@@ -130,9 +140,6 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 	case *ast.BindPat:
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
-			if id := l.g.info.PatConsts[p]; id != nil {
-				return l.equalsCond(t, ptr, l.expr(id, t), p.At)
-			}
 			return ""
 		}
 		return l.variantTagCond(vi, t, ptr)
@@ -179,6 +186,9 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 		}
 		return cond
 	case *ast.VariantPat:
+		if use := l.g.info.PatConsts[p]; use != nil {
+			return l.equalsCond(t, ptr, l.expr(use, t), p.At)
+		}
 		vi := l.g.info.Patterns[p]
 		if vi == nil {
 			return "false"
@@ -197,7 +207,11 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 		return l.shortAnd(tag, func() string {
 			cond := ""
 			for i, a := range p.Args {
-				c := l.patternCond(a, l.g.subst(fields[i].typ), l.gep(ptr, lo.unionOff+fields[i].off))
+				fp := l.gep(ptr, lo.unionOff+fields[i].off)
+				if fields[i].boxed {
+					fp = l.cellRead(fp, l.g.subst(fields[i].typ))
+				}
+				c := l.patternCond(a, l.g.subst(fields[i].typ), fp)
 				cond = l.andCond(cond, c)
 			}
 			return cond
@@ -254,7 +268,7 @@ func (l *llGen) variantTagCond(vi *checker.VariantInfo, t types.Type, ptr string
 		h := l.tmp()
 		l.emit("%s = load ptr, ptr %s", h, ptr)
 		c := l.tmp()
-		if vi.Variant.Index == 0 {
+		if vi.Variant.Name == "Some" {
 			l.emit("%s = icmp ne ptr %s, null", c, h)
 		} else {
 			l.emit("%s = icmp eq ptr %s, null", c, h)
@@ -324,8 +338,8 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 	case *ast.StructPat:
 		for _, f := range p.Fields {
-			fp, ft := l.fieldPtr(t, ptr, fieldC(f.Name))
-			l.bindPattern(f.Pat, ft, fp, owned)
+			slot, fl := l.fieldSlot(t, ptr, fieldC(f.Name))
+			l.bindPattern(f.Pat, l.g.subst(fl.typ), l.boxedBindPtr(f.Pat, slot, fl, owned), owned)
 		}
 	case *ast.VariantPat:
 		vi := l.g.info.Patterns[p]
@@ -334,7 +348,7 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 		en := l.g.subst(vi.Enum).(*types.Named)
 		if pt, ok := l.g.optNiche(en); ok {
-			if vi.Variant.Index == 0 && len(p.Args) == 1 {
+			if vi.Variant.Name == "Some" && len(p.Args) == 1 {
 				l.bindPattern(p.Args[0], pt, ptr, owned)
 			}
 			return
@@ -342,7 +356,8 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		lo := l.layoutOf(en)
 		fields := lo.variants[vi.Variant.Name]
 		for i, a := range p.Args {
-			l.bindPattern(a, l.g.subst(fields[i].typ), l.gep(ptr, lo.unionOff+fields[i].off), owned)
+			slot := l.gep(ptr, lo.unionOff+fields[i].off)
+			l.bindPattern(a, l.g.subst(fields[i].typ), l.boxedBindPtr(a, slot, fields[i], owned), owned)
 		}
 	}
 }
@@ -389,7 +404,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	if l.isScalar(t) {
 		v := l.expr(e, nil)
 		if own {
-			l.consume(v, e)
+			v = l.consume(v, e)
 		} else if v.tmp != nil && !isTrivial(t) && !l.g.info.Borrowed[e] {
 			// A temporary subject, an Option of a handle from a call
 			// say: the bindings take the payloads, as they do for a
@@ -406,7 +421,7 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr:
 		if own && !isTrivial(t) {
 			v := l.expr(e, nil)
-			l.consume(v, e)
+			v = l.consume(v, e)
 			return v.v, true, t
 		}
 		return l.exprBase(e), false, t
@@ -480,7 +495,12 @@ func (l *llGen) matchExpr(x *ast.MatchExpr, want types.Type) llVal {
 		}
 		l.block(next)
 		if i == len(x.Arms)-1 {
-			// The checker proved the arms exhaustive.
+			// The checker proved the arms exhaustive: a value no arm
+			// matches is a corrupt one, from unsafe code or C's memory,
+			// and stops there, as the C backend's __builtin_trap does,
+			// rather than run whatever follows.
+			l.declare("llvm.trap", "declare void @llvm.trap() cold noreturn nounwind")
+			l.emit("call void @llvm.trap()")
 			l.emit("unreachable")
 		}
 	}
@@ -601,7 +621,7 @@ func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
 	if flag := l.fn.borrowRes[res]; flag != "" {
 		// A value boxed into an interface value on the way is owned by
 		// the result like one the branch made.
-		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt)) && !isTrivial(rt) {
+		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt) || l.g.valueCopy(e)) && !isTrivial(rt) {
 			// This branch made the value: the result owns it.
 			l.storeValue(rt, res, v, e)
 			l.emit("store i8 1, ptr %s", flag)
@@ -718,21 +738,50 @@ func (l *llGen) whileLet(s *ast.WhileStmt) {
 func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token.Pos) llVal {
 	en := l.g.subst(vi.Enum).(*types.Named)
 	if pt, ok := l.g.optNiche(en); ok {
-		if vi.Variant.Index != 0 {
+		if vi.Variant.Name != "Some" {
 			return llVal{t: en, v: "null"}
 		}
-		v := l.expr(args[0], pt)
-		l.consume(v, args[0])
-		return llVal{t: en, v: l.coerce(v, pt).v}
+		// Taken as any operand is: a copy when the source stays (a
+		// capture a closure keeps, Info.ValueCopies), whose count is
+		// this Option's. The Option is a temporary like the tagged
+		// one below: dropped with the statement unless a consumer
+		// takes it, as the C backend's compound literal is.
+		v := l.consume(l.expr(args[0], pt), args[0])
+		return l.scalarResult(en, l.coerce(v, pt).v, false)
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")
-	l.emit("store i32 %d, ptr %s", vi.Variant.Index, p)
+	// Every byte set, as the C backend's compound literal sets them:
+	// the bytes a variant does not use (None's, or a short variant's)
+	// would otherwise be what the slot last held, stale bytes, a key's
+	// among them, that an assignment of the value then copies into
+	// storage a drop has just wiped.
+	l.memzero(p, en)
+	l.storeTag(en, vi.Variant.Index, p)
 	fields := lo.variants[vi.Variant.Name]
+	leaves, mark := laterLeaves(args), len(l.fn.holds)
+	var cells []func()
 	for i, a := range args {
 		ft := l.g.subst(fields[i].typ)
 		v := l.expr(a, ft)
-		l.storeValue(ft, l.gep(p, lo.unionOff+fields[i].off), v, a)
+		if fields[i].boxed {
+			// Into a cell of its own (boxed_llvm.go); held as it is,
+			// and put in its cell once every operand is in.
+			tmp := l.allocaFor(ft, "boxv")
+			l.holdingStore(leaves[i], ft, tmp, v, a)
+			slot := l.gep(p, lo.unionOff+fields[i].off)
+			if leaves[i] {
+				cells = append(cells, func() { l.cellStore(slot, tmp, ft) })
+			} else {
+				l.cellStore(slot, tmp, ft)
+			}
+			continue
+		}
+		l.holdingStore(leaves[i], ft, l.gep(p, lo.unionOff+fields[i].off), v, a)
+	}
+	l.releaseHolds(mark)
+	for _, c := range cells {
+		c()
 	}
 	return llVal{t: en, v: p, tmp: l.newTemp(en, p)}
 }
@@ -757,14 +806,19 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	lo := l.layoutOf(xt)
 	tag := l.tmp()
 	l.emit("%s = load i32, ptr %s", tag, xv.v)
+	// What goes on: Some, as the prelude declares it, or Ok.
+	good := 0
+	if isOption {
+		good = l.g.optTag("Some")
+	}
 	bad := l.tmp()
-	l.emit("%s = icmp ne i32 %s, 0", bad, tag)
+	l.emit("%s = icmp ne i32 %s, %d", bad, tag, good)
 	fail, okb := l.label("tryfail"), l.label("tryok")
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if moved {
 		// The payload moves out of the temporary or the variable, on
 		// either path: the shell is not dropped.
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	l.emit("br i1 %s, label %%%s, label %%%s", bad, fail, okb)
 	l.block(fail)
@@ -773,7 +827,12 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 	if _, rniche := l.g.optNiche(rt); rniche {
 		l.emit("store ptr null, ptr %s", rv)
 	} else {
-		l.emit("store i32 1, ptr %s", rv)
+		// None, as the prelude declares it, or Err.
+		bad := 1
+		if rt.Origin() == l.g.optionType {
+			bad = l.g.optTag("None")
+		}
+		l.storeTag(rt, bad, rv)
 		if !isOption {
 			rlo := l.layoutOf(rt)
 			errSlot := l.gep(rv, rlo.unionOff+rlo.variants["Err"][0].off)
@@ -788,7 +847,7 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 				en := errT.(*types.Named)
 				elo := l.layoutOf(en)
 				v := conv.Variant
-				l.emit("store i32 %d, ptr %s", v.Index, errSlot)
+				l.storeTag(en, v.Index, errSlot)
 				f := elo.variants[v.Name][0]
 				l.storeValue(l.g.subst(f.typ), l.gep(errSlot, elo.unionOff+f.off), llVal{t: fromT, v: l.load(fromT, src), place: true}, nil)
 			case conv.Kind == checker.ConvBox:
@@ -873,11 +932,11 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 	// The box as C lays it out: the header, the descriptor of a cycle
 	// candidate, the value. The bridge asserts the size.
 	lo := l.layoutOf(v.t)
-	off := int64(16)
+	off := l.hdrSize()
 	if types.CanCycle(v.t) {
-		off += 8
+		off += l.ptrBytes()
 	}
-	align := max(lo.align, 8)
+	align := max(l.memberAlign(v.t), l.ptrBytes())
 	size := roundUp(roundUp(off, align)+lo.size, align)
 	box := l.allocaPlain(fmt.Sprintf("[%d x i8]", size), align, "lent")
 	out := l.allocaPlain(fmt.Sprintf("[%d x i8]", l.layoutOf(tn).size), l.layoutOf(tn).align, "lentv")
@@ -895,9 +954,15 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 		name = fmt.Sprintf("dxb_lend%d", l.bridgeN)
 		l.bridges[key] = name
 		bx := l.g.boxName(v.t)
-		vt := l.g.vtable(tn, v.t)
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
-			name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		if from, ok := dynamicIfaceOf(v.t); ok {
+			// From another interface: the C backend's lending (#1345).
+			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); *out = %s(b, *in); }\n",
+				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.lendFn(tn, from))
+		} else {
+			vt := l.g.vtable(tn, v.t)
+			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); dx_hdr_init(&b->hdr); b->hdr.flags = DX_LENT; b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.cType(tn), vt)
+		}
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr, ptr)", name))
 	}
 	l.emit("call void @%s(ptr %s, ptr %s, ptr %s)", name, out, box, in)
@@ -914,10 +979,16 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	l.bridgeN++
 	name := fmt.Sprintf("dxb_box%d", l.bridgeN)
 	l.bridges[key] = name
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		// From another interface: the C backend's conversion (#1345).
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { *out = %s(*in); }\n", name, l.g.cType(iface), l.g.cType(concrete), l.g.convertFn(iface, from))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+		return name
+	}
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
-	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
-		name, l.g.cType(iface), l.g.cType(concrete), box, l.g.cType(iface), vt)
+	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = (%s *)dx_box_raw(sizeof *b); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+		name, l.g.cType(iface), l.g.cType(concrete), box, box, l.g.cType(iface), vt)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	return name
 }
@@ -1001,11 +1072,18 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		out = l.allocaFor(sig.Result, "dyn")
 		args = append(args, "ptr "+out)
 	}
-	args = append(args, "ptr "+l.exprBase(ci.Recv))
+	args = append(args, "ptr "+l.dynRecv(ci, sig))
 	vals := make([]string, len(sig.Params))
+	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		// A call among the argument's own operands sets and clears the
+		// flag for its arguments: this argument's flag is put back.
+		saved := l.fn.holdArg
+		l.fn.holdArg = leaves[i]
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
+		l.fn.holdArg = saved
 	}
+	l.releaseHolds(mark)
 	args = append(args, vals...)
 	l.xlExclBegin(x)
 	switch {
@@ -1015,10 +1093,22 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
+}
+
+// dynRecv is the interface value a dynamic call is made on, by
+// address. A method the interface gives the value to (`fn close(own)`)
+// takes it out of its box, which the table's entry frees (vtable): the
+// interface value is given up here, and nothing of it is dropped.
+func (l *llGen) dynRecv(ci *checker.CallInfo, sig *types.Signature) string {
+	if sig.Recv == nil || sig.Recv.Mode != ast.Own {
+		return l.exprBase(ci.Recv)
+	}
+	v := l.expr(ci.Recv, nil)
+	return l.consume(v, ci.Recv).v
 }
 
 // bridgeArg renders an argument as a bridge takes it.
@@ -1030,7 +1120,7 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	case !l.isScalar(pt):
 		v := l.expr(e, pt)
 		if p.Mode == ast.Own {
-			v = l.consume(l.coerceTo(v, pt, e), e)
+			v = l.consumeHeld(l.coerceTo(v, pt, e), e)
 		} else {
 			v = l.lendTo(v, pt)
 		}
@@ -1040,7 +1130,7 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	if p.Mode == ast.Own && !isTrivial(pt) {
 		// A handle is a scalar that is owned all the same: the callee
 		// takes it, and the statement must not drop it as well.
-		v = l.consume(v, e)
+		v = l.consumeHeld(v, e)
 	}
 	v = l.coerce(v, pt)
 	_, irT := l.bridgeScalar(pt)
@@ -1109,11 +1199,12 @@ func (l *llGen) envLayout(name string, typs []types.Type) *llLayout {
 	fmt.Fprintf(&def, "struct %s {", name)
 	for _, f := range fs {
 		fl := l.layoutOf(f.t)
-		off = roundUp(off, fl.align)
+		fa := l.memberAlign(f.t)
+		off = roundUp(off, fa)
 		lo.fields = append(lo.fields, llField{name: f.name, off: off, typ: f.t})
 		off += fl.size
-		if fl.align > align {
-			align = fl.align
+		if fa > align {
+			align = fa
 		}
 		fmt.Fprintf(&def, " %s %s;", l.g.cType(f.t), f.name)
 	}
@@ -1160,13 +1251,18 @@ func (l *llGen) captures(vars []*types.Var) ([]llCapture, []types.Type) {
 
 // fillEnv copies the captures into an environment; move says the
 // sources give their values up.
-func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool) {
+func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool, copies map[*types.Var]bool) {
 	for i := range caps {
 		caps[i].off = lo.fields[i].off
 		c := caps[i]
 		dst := l.gep(env, c.off)
 		if byRef || c.ref {
 			l.emit("store ptr %s, ptr %s", c.src.ptr, dst)
+			continue
+		}
+		if copies[c.v] {
+			// A value: the closure's own copy, and the variable stays.
+			l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(c.t), dst, c.src.ptr)
 			continue
 		}
 		if l.isScalar(c.t) {
@@ -1214,13 +1310,14 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		// copied as a struct and shared between tasks.
 		env = "null"
 	case ci.Escapes:
-		l.declare("dx_malloc_ext", "declare noalias ptr @dx_malloc_ext(i64)")
+		malloc := l.allocFn("dx_malloc")
+		l.declare(malloc, fmt.Sprintf("declare noalias ptr @%s(%s)", malloc, l.intptr()))
 		env = l.tmp()
-		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @%s(%s %d)", env, malloc, l.intptr(), lo.size)
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
-	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes)
+	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes, ci.Copies)
 	if ci.Task && ci.Escapes {
 		// The body of a task of a scope: what it captures crosses.
 		for i, c := range caps {
@@ -1249,7 +1346,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 				}
 				continue
 			}
-			if !c.v.Borrowed {
+			if !c.v.Borrowed || ci.Copies[c.v] {
 				if ds := l.g.dropStmt(c.t, fmt.Sprintf("env->c%d", i)); ds != "" {
 					d.WriteString(" " + ds)
 				}
@@ -1266,8 +1363,8 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	l.declare(cThunk, fmt.Sprintf("declare void @%s()", cThunk))
 	p := l.allocaFor(sig, "closure")
 	l.emit("store ptr %s, ptr %s", env, p)
-	l.emit("store ptr @%s, ptr %s", cThunk, l.gep(p, 8))
-	l.emit("store ptr %s, ptr %s", dropName, l.gep(p, 16))
+	l.emit("store ptr @%s, ptr %s", cThunk, l.gep(p, l.ptrBytes()))
+	l.emit("store ptr %s, ptr %s", dropName, l.gep(p, 2*l.ptrBytes()))
 	return llVal{t: sig, v: p, tmp: l.newTemp(sig, p)}
 }
 
@@ -1347,26 +1444,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	params = append(params, "ptr %env")
 	// Prologue: the stack check.
 	probe := l.alloca("i8", 1, "probe")
-	p := l.tmp()
-	l.emit("%s = ptrtoint ptr %s to i64", p, probe)
-	m := l.tmp()
-	l.emit("%s = load i64, ptr @dx_stack_mask", m)
-	a := l.tmp()
-	l.emit("%s = and i64 %s, %s", a, p, m)
-	c := l.tmp()
-	l.emit("%s = icmp ult i64 %s, 65536", c, a)
-	l.emit("br i1 %s, label %%stack.fail, label %%start", c)
-	l.block("stack.fail")
-	// Zero when the stack pointer is only at a stride boundary of a
-	// larger stack; every general register is kept across it (deox.h).
-	strip := l.tmp()
-	l.emit("%s = call preserve_mostcc i32 @dx_stack_strip()", strip)
-	over := l.tmp()
-	l.emit("%s = icmp ne i32 %s, 0", over, strip)
-	l.emit("br i1 %s, label %%stack.over, label %%start", over)
-	l.block("stack.over")
-	l.emit("call void @dx_stack_overflow()")
-	l.emit("unreachable")
+	l.stackCheck(probe, "start", l.emit, l.block)
 	l.block("start")
 	l.emit("@PUSH@")
 	l.savePtr("%env")
@@ -1474,110 +1552,6 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	l.fn = outer
 }
 
-func (l *llGen) spawnStmt(s *ast.SpawnStmt) {
-	l.declare("dx_spawn", "declare void @dx_spawn(ptr, ptr)")
-	l.declare("dx_malloc_ext", "declare noalias ptr @dx_malloc_ext(i64)")
-	l.g.thunkN++
-	n := l.g.thunkN
-	envName := fmt.Sprintf("dxc_env%d", n)
-	cThunk := fmt.Sprintf("dxc_thunk%d", n)
-	irBody := fmt.Sprintf("dxc_thunkll%d", n)
-	env := ""
-	switch call := s.Call.(type) {
-	case *ast.FuncLit:
-		ci := l.g.info.Closures[call]
-		caps, typs := l.captures(ci.Captures)
-		lo := l.envLayout(envName, typs)
-		env = l.tmp()
-		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
-		l.fillEnv(env, lo, caps, true, false)
-		for i, c := range caps {
-			if fn := l.g.shareFn(c.t); fn != "" && !c.v.Borrowed {
-				l.emit("call void @%s(ptr %s)", l.shareBridge(c.t, fn), l.gep(env, lo.fields[i].off))
-			}
-		}
-		l.emitClosureBody(irBody, nil, call, caps, lo, true, false, nil)
-	case *ast.CallExpr:
-		info := l.g.info.Calls[call]
-		byValue := info != nil && info.Kind == checker.CallValue
-		if info == nil || !byValue && ((info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0) {
-			l.errorf("%s: the llvm backend cannot spawn this call yet", s.At)
-			return
-		}
-		// The receiver of a method, then the arguments: each moved into
-		// the environment, called from it in the task.
-		var inst *fnInst
-		var exprs []ast.Expr
-		var typs []types.Type
-		if byValue {
-			// A function value: it goes first, as bits, and the task
-			// calls through it in C (fnValueCaller).
-			sig := types.Subst(info.Sig, l.g.currentBinds()).(*types.Signature)
-			inst = l.g.fnValueCaller(sig)
-			exprs = append(exprs, call.Fun)
-			typs = append(typs, sig)
-		} else if info.Kind == checker.CallMethod && info.Recv != nil {
-			inst = l.g.methodInstance(l.typeOf(info.Recv), info.Fn.Name(), info.Fn, info.Binds)
-			recv := inst.sig.Recv
-			if recv.Mode != ast.Own && !isTrivial(recv.Type) {
-				l.errorf("%s: spawning a method call on a borrowed receiver", s.At)
-				return
-			}
-			exprs = append(exprs, info.Recv)
-			typs = append(typs, l.g.subst(recv.Type))
-		} else {
-			inst = l.g.instance(info.Fn, info.Binds)
-		}
-		for i, p := range inst.sig.Params {
-			if byValue {
-				if i > 0 {
-					exprs = append(exprs, info.Args[i-1])
-					typs = append(typs, l.g.subst(p.Type))
-				}
-				continue
-			}
-			if p.Mode != ast.Own && !isTrivial(p.Type) {
-				l.errorf("%s: spawning a call with borrowed arguments", s.At)
-				return
-			}
-			exprs = append(exprs, info.Args[i])
-			typs = append(typs, l.g.subst(p.Type))
-		}
-		lo := l.envLayout(envName, typs)
-		env = l.tmp()
-		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
-		for i, e := range exprs {
-			v := l.expr(e, typs[i])
-			l.storeValue(typs[i], l.gep(env, lo.fields[i].off), v, e)
-			if fn := l.g.shareFn(typs[i]); fn != "" {
-				l.emit("call void @%s(ptr %s)", l.shareBridge(typs[i], fn), l.gep(env, lo.fields[i].off))
-			}
-		}
-		l.emitClosureBody(irBody, nil, nil, nil, lo, true, false, func() {
-			var vals []llVal
-			for i := range typs {
-				at := l.gep("%env", lo.fields[i].off)
-				vals = append(vals, llVal{t: typs[i], v: l.load(typs[i], at), place: true})
-			}
-			r := l.callWithVals(info.Fn, inst, vals, nil)
-			if r.tmp != nil {
-				// A result nobody receives.
-				r.tmp.live = false
-				if fn := l.dropBridge(r.t); fn != "" {
-					l.emit("call void @%s(ptr %s)", fn, r.v)
-				}
-			}
-		})
-	default:
-		l.errorf("%s: the llvm backend cannot spawn this expression yet", s.At)
-		return
-	}
-	fmt.Fprintf(&l.g.protos, "void %s(void *env);\n", irBody)
-	fmt.Fprintf(&l.g.funcs, "void %s(void *p) { %s(p); }\n", cThunk, irBody)
-	l.declare(cThunk, fmt.Sprintf("declare void @%s(ptr)", cThunk))
-	l.emit("call void @dx_spawn(ptr @%s, ptr %s)", cThunk, env)
-}
-
 // shareBridge wraps the share helper of a type sent to another task.
 func (l *llGen) shareBridge(t types.Type, fn string) string {
 	name := "dxb_share_" + fn
@@ -1669,9 +1643,16 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	args = append(args, "ptr "+fv.v)
 	vals := make([]string, len(sig.Params))
+	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
+		// A call among the argument's own operands sets and clears the
+		// flag for its arguments: this argument's flag is put back.
+		saved := l.fn.holdArg
+		l.fn.holdArg = leaves[i]
 		vals[i] = l.bridgeArg(sig.Params[i], ci.Args[i])
+		l.fn.holdArg = saved
 	}
+	l.releaseHolds(mark)
 	args = append(args, vals...)
 	l.xlExclBegin(x)
 	switch {
@@ -1681,7 +1662,7 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	return llVal{t: types.Unit, v: "undef"}
@@ -1699,7 +1680,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	all = append(all, sig.Params...)
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt) && !isNeverT(rt)
-	if fn != nil && l.g.llEligible(fn) {
+	if fn != nil && l.g.llEligible(fn) && !l.scrubEntry(inst) {
 		np := l.noPanicCall(fn)
 		var args []string
 		for i, p := range all {
@@ -1754,7 +1735,7 @@ func (l *llGen) callWithVals(fn *types.Func, inst *fnInst, vals []llVal, exprs [
 	if hasResult {
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
-		return l.narrow(r, irRet, rt)
+		return l.scalarResult(rt, l.narrow(r, irRet, rt).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
 	if rt != nil && isNeverT(rt) {
@@ -1838,8 +1819,8 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	isOk := l.tmp()
 	l.emit("%s = icmp ne i64 %s, 0", isOk, ok)
 	tag := l.tmp()
-	l.emit("%s = select i1 %s, i32 0, i32 1", tag, isOk)
-	l.emit("store i32 %s, ptr %s", tag, p)
+	l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
+	l.storeTagV(optT, tag, p)
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
 
@@ -1853,16 +1834,20 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 		}
 		cases = append(cases, cs)
 	}
-	l.rtBridge("dxb_rt_select", "_Static_assert(sizeof(dx_sel_case) == 32 && offsetof(dx_sel_case, dir) == 8 && offsetof(dx_sel_case, elem) == 16 && offsetof(dx_sel_case, ok) == 24, \"llvm layout: dx_sel_case\");\nint64_t dxb_rt_select(void *cases, int64_t n, int64_t has_default) { return dx_select(cases, (int)n, has_default != 0); }", "declare i64 @dxb_rt_select(ptr, i64, i64)")
+	// dx_sel_case: c, dir, elem and ok, each in a word of a pointer's
+	// width.
+	pw := l.ptrBytes()
+	sc := 4 * pw
+	l.rtBridge("dxb_rt_select", fmt.Sprintf("_Static_assert(sizeof(dx_sel_case) == %d && offsetof(dx_sel_case, dir) == %d && offsetof(dx_sel_case, elem) == %d && offsetof(dx_sel_case, ok) == %d, \"llvm layout: dx_sel_case\");\nint64_t dxb_rt_select(void *cases, int64_t n, int64_t has_default) { return dx_select(cases, (int)n, has_default != 0); }", sc, pw, 2*pw, 3*pw), "declare i64 @dxb_rt_select(ptr, i64, i64)")
 	n := len(cases)
 	if n == 0 {
 		n = 1
 	}
-	tbl := l.alloca(fmt.Sprintf("[%d x i8]", 32*n), 8, "sel")
-	l.memzero2(tbl, int64(32*n))
+	tbl := l.alloca(fmt.Sprintf("[%d x i8]", sc*int64(n)), 8, "sel")
+	l.memzero2(tbl, sc*int64(n))
 	slots := make([]string, len(cases))
 	for i, cs := range cases {
-		entry := l.gep(tbl, int64(32*i))
+		entry := l.gep(tbl, sc*int64(i))
 		if cs.Send != nil {
 			ch := l.expr(cs.Send.Chan, nil)
 			ct := types.Underlying(l.typeOf(cs.Send.Chan)).(*types.Chan)
@@ -1874,8 +1859,8 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 				l.emit("call void @%s(ptr %s)", l.shareBridge(et, fn), slot)
 			}
 			l.emit("store ptr %s, ptr %s", ch.v, entry)
-			l.emit("store i32 1, ptr %s", l.gep(entry, 8))
-			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 16))
+			l.emit("store i32 1, ptr %s", l.gep(entry, l.ptrBytes()))
+			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 2*l.ptrBytes()))
 			slots[i] = slot
 		} else {
 			ch := l.expr(cs.Recv, nil)
@@ -1883,8 +1868,8 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			et := l.g.subst(ct.Elem)
 			slot := l.allocaFor(et, "rv")
 			l.emit("store ptr %s, ptr %s", ch.v, entry)
-			l.emit("store i32 0, ptr %s", l.gep(entry, 8))
-			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 16))
+			l.emit("store i32 0, ptr %s", l.gep(entry, l.ptrBytes()))
+			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 2*l.ptrBytes()))
 			slots[i] = slot
 		}
 	}
@@ -1937,7 +1922,7 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			ct := types.Underlying(l.typeOf(cs.Recv)).(*types.Chan)
 			et := l.g.subst(ct.Elem)
 			okB := l.tmp()
-			l.emit("%s = load i8, ptr %s", okB, l.gep(tbl, int64(32*i+24)))
+			l.emit("%s = load i8, ptr %s", okB, l.gep(tbl, sc*int64(i)+3*l.ptrBytes()))
 			isOk := l.tmp()
 			l.emit("%s = icmp ne i8 %s, 0", isOk, okB)
 			if cs.Bind != nil {
@@ -1954,8 +1939,8 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 					olo := l.layoutOf(optT)
 					o := l.allocaFor(optT, "o")
 					tag := l.tmp()
-					l.emit("%s = select i1 %s, i32 0, i32 1", tag, isOk)
-					l.emit("store i32 %s, ptr %s", tag, o)
+					l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
+					l.storeTagV(optT, tag, o)
 					l.memcpy(l.gep(o, olo.unionOff+olo.variants["Some"][0].off), slots[i], et)
 					l.bindPattern(cs.Bind, optT, o, true)
 				}
@@ -2016,6 +2001,20 @@ func (l *llGen) adoptTemps() {
 // forIter iterates a collection. What the loop borrows through a ref
 // mut handle is held in a scope around it, from where the collection
 // is located to where the loop ends, whichever way it ends.
+// forCopy is the collection a for loop walks, at base: a copy of it,
+// a temporary of the loop's statement, when the body changes it
+// (checker.Info.ForCopies), as the C backend's forCopy.
+func (l *llGen) forCopy(s *ast.ForStmt, base string) string {
+	if !l.g.info.ForCopies[s] {
+		return base
+	}
+	t := l.typeOf(s.Iter)
+	out := l.allocaFor(t, "forcopy")
+	l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(t), out, base)
+	l.newTemp(t, out)
+	return out
+}
+
 func (l *llGen) forIter(s *ast.ForStmt, ii *checker.IterInfo) {
 	l.pushScope()
 	l.xlBinding(s)
@@ -2035,7 +2034,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		// read on every turn and must be dropped by a return from the
 		// body too: it belongs to a scope around the loop.
 		l.pushScope()
-		base := l.exprBase(s.Iter)
+		base := l.forCopy(s, l.exprBase(s.Iter))
 		l.adoptTemps()
 		it := l.typeOf(s.Iter)
 		var items, length string
@@ -2047,12 +2046,12 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s", items, base)
 			length = l.tmp()
-			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 		case checker.IterList:
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s", items, base)
 			length = l.tmp()
-			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 		}
 		el := l.layoutOf(elem)
 		iv := l.allocaPlain("i64", 8, "i")
@@ -2124,11 +2123,19 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		} else {
 			v := l.expr(s.Iter, nil)
 			if l.isScalar(itT) {
-				itPtr = l.allocaFor(itT, "it")
+				// A handle the loop now owns, as its sibling below owns
+				// an aggregate: taken from its temporary, which the first
+				// turn's flush would otherwise drop under the loop. In a
+				// slot of the frame, which the panic handler drops it
+				// from (scalarResult's reason): a plain alloca is not
+				// there.
+				_, a := l.scalarLayout(itT)
+				itPtr = l.alloca(l.mem(itT), a, "it")
+				v = l.consume(v, s.Iter)
 				l.store(itT, itPtr, v.v)
 			} else {
 				itPtr = l.allocaFor(itT, "it")
-				l.consume(v, s.Iter)
+				v = l.consume(v, s.Iter)
 				l.memcpy(itPtr, v.v, itT)
 			}
 			lv := &llVar{t: itT, ptr: itPtr, owned: !isTrivial(itT)}
@@ -2147,7 +2154,24 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		head, body, done := l.label("fornext"), l.label("nextbody"), l.label("endfornext")
 		l.emit("br label %%%s", head)
 		l.block(head)
-		o := l.callWithVals(ii.NextFn, nextInst, []llVal{{t: itT, v: itPtr, place: true}}, nil)
+		// next's receiver: the iterator's own storage, or, for a ref
+		// mut T iterated, the T behind the handle, held exclusively for
+		// the call as a mut method call through a handle holds it.
+		recv := llVal{t: itT, v: itPtr, place: true}
+		held := ""
+		if ii.Derefs > 0 {
+			hv := l.load(itT, itPtr)
+			base, elem := l.derefPtr(hv, itT)
+			recv = llVal{t: elem, v: base, place: true}
+			if isMutRef(itT) {
+				l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("begin"), hv)
+				held = hv
+			}
+		}
+		o := l.callWithVals(ii.NextFn, nextInst, []llVal{recv}, nil)
+		if held != "" {
+			l.emit("call void @%s(ptr %s, i32 0)", l.xlBridgeN("end"), held)
+		}
 		var isSome, payload string
 		if pt, niche := l.g.optNiche(optT); niche {
 			isSome = l.tmp()
@@ -2159,7 +2183,7 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 			tag := l.tmp()
 			l.emit("%s = load i32, ptr %s", tag, o.v)
 			isSome = l.tmp()
-			l.emit("%s = icmp eq i32 %s, 0", isSome, tag)
+			l.emit("%s = icmp eq i32 %s, %d", isSome, tag, l.g.optTag("Some"))
 			payload = l.gep(o.v, olo.unionOff+olo.variants["Some"][0].off)
 		}
 		if o.tmp != nil {
@@ -2214,11 +2238,13 @@ func (l *llGen) tupleLit(x *ast.TupleLit, want types.Type) llVal {
 		}
 		return llVal{t: t, v: p}
 	}
+	leaves, mark := laterLeaves(x.Elems), len(l.fn.holds)
 	for i, e := range x.Elems {
 		et := l.g.subst(tt.Elems[i])
 		v := l.expr(e, et)
-		l.storeValue(et, l.gep(p, lo.fields[i].off), v, e)
+		l.holdingStore(leaves[i], et, l.gep(p, lo.fields[i].off), v, e)
 	}
+	l.releaseHolds(mark)
 	return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 }
 
@@ -2238,18 +2264,23 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 		items = l.tmp()
 		l.emit("%s = load ptr, ptr %s", items, base)
 		length = l.tmp()
-		l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+		l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 		elem = u.Elem
 	case *types.Basic:
 		isString = true
 		length = l.tmp()
-		l.emit("%s = load i64, ptr %s", length, l.gep(base, 16))
+		l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()+8))
 	case *types.Opaque:
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
+			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+				// A view to write through: the buffer is made the
+				// list's own first.
+				l.listMut(xt, base)
+			}
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s", items, base)
 			length = l.tmp()
-			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 			elem = l.g.subst(n.Args[0])
 		}
 	}
@@ -2277,7 +2308,7 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 	l.emit("%s = icmp ugt i64 %s, %s", bad2, hi, length)
 	bad := l.tmp()
 	l.emit("%s = or i1 %s, %s", bad, bad1, bad2)
-	l.check(bad, "slice bounds out of range")
+	l.check(bad, "slice bounds out of range"+releaseHint)
 	n := l.tmp()
 	l.emit("%s = sub i64 %s, %s", n, hi, lo)
 	rt := l.g.subst(l.g.typeOf(x))
@@ -2287,19 +2318,19 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 		buf := l.tmp()
 		l.emit("%s = load ptr, ptr %s", buf, base)
 		off := l.tmp()
-		l.emit("%s = load i64, ptr %s", off, l.gep(base, 8))
+		l.emit("%s = load i64, ptr %s", off, l.gep(base, l.lenOff()))
 		noff := l.tmp()
 		l.emit("%s = add i64 %s, %s", noff, off, lo)
 		l.emit("store ptr %s, ptr %s", buf, p)
-		l.emit("store i64 %s, ptr %s", noff, l.gep(p, 8))
-		l.emit("store i64 %s, ptr %s", n, l.gep(p, 16))
+		l.emit("store i64 %s, ptr %s", noff, l.gep(p, l.lenOff()))
+		l.emit("store i64 %s, ptr %s", n, l.gep(p, l.lenOff()+8))
 		return llVal{t: rt, v: p, place: true}
 	}
 	el := l.layoutOf(elem)
 	start := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", start, el.size, items, lo)
 	l.emit("store ptr %s, ptr %s", start, p)
-	l.emit("store i64 %s, ptr %s", n, l.gep(p, 8))
+	l.emit("store i64 %s, ptr %s", n, l.gep(p, l.lenOff()))
 	return llVal{t: rt, v: p, place: true}
 }
 
@@ -2425,6 +2456,27 @@ func (l *llGen) eqBridge(t types.Type) string {
 
 // resultVal wraps a call's aggregate result: an owned temporary, or a
 // bitwise copy of a borrow that must never be dropped.
+// callResult is the result of a call of sig, checked as ci says, in
+// out: owned or lent as sig says, unless the call was checked against a
+// bound whose method gives it owned and this instance's returns a part
+// of an argument with no count, by its body (#608 step 11, part 2b-ii),
+// when it is copied here and is the caller's.
+//
+// It sees an aggregate result only, the one returned through out. A
+// scalar one that lies, a handle such as a chan, comes back through
+// scalarResult as a borrow, and the consumer that takes it owned copies
+// it as it copies any borrow (#1380's review: a chan through a bound
+// and through an interface, clean under ASan and LeakSanitizer on both
+// backends).
+func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
+	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
+		cp := l.allocaFor(rt, "lcopy")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(rt), cp, out)
+		return llVal{t: rt, v: cp, tmp: l.newTemp(rt, cp)}
+	}
+	return l.resultVal(rt, out, sig.ResultBorrow)
+}
+
 func (l *llGen) resultVal(rt types.Type, out string, borrowed bool) llVal {
 	if borrowed {
 		return llVal{t: rt, v: out, place: true}

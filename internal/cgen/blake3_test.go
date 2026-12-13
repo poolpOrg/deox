@@ -55,7 +55,7 @@ func TestBlake3Interop(t *testing.T) {
 	key := make([]byte, 32)
 	rng.Read(key)
 	keyHex := hex.EncodeToString(key)
-	const context = "deoxlang 2026-11-19 interop test"
+	const context = "deox 2026-11-19 interop test"
 	modes := []struct {
 		name string
 		arg  string // what b3 and the Python script take after the file

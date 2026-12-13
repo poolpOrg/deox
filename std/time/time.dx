@@ -6,8 +6,8 @@
 //
 //   let start = time.now()
 //   time.sleep(time.milliseconds(250))
-//   print(f"took {time.since(start)}")
-//   print(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z
+//   println(f"took {time.since(start)}")
+//   println(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z
 
 /// A span of time in nanoseconds. A distinct type, so a count of
 /// milliseconds cannot be passed where a Duration is wanted.
@@ -28,33 +28,32 @@ pub let hour: Duration = 3600000000000 as Duration
 
 /// A count of nanoseconds as whole milliseconds, rounded toward zero:
 /// for the difference of two readings of now().
-pub fn millis(ns: int) -> int { return ns / 1000000 }
+pub fn millis(ns: int) -> int => ns / 1000000
 
 /// A Duration of n hours; traps when it overflows 64 bits.
-pub fn hours(n: int) -> Duration { return (n * 3600000000000) as Duration }
+pub fn hours(n: int) -> Duration => (n * 3600000000000) as Duration
 /// A Duration of n minutes.
-pub fn minutes(n: int) -> Duration { return (n * 60000000000) as Duration }
+pub fn minutes(n: int) -> Duration => (n * 60000000000) as Duration
 /// A Duration of n seconds.
-pub fn seconds(n: int) -> Duration { return (n * 1000000000) as Duration }
+pub fn seconds(n: int) -> Duration => (n * 1000000000) as Duration
 /// A Duration of n milliseconds.
-pub fn milliseconds(n: int) -> Duration { return (n * 1000000) as Duration }
+pub fn milliseconds(n: int) -> Duration => (n * 1000000) as Duration
 /// A Duration of n microseconds.
-pub fn microseconds(n: int) -> Duration { return (n * 1000) as Duration }
+pub fn microseconds(n: int) -> Duration => (n * 1000) as Duration
 /// A Duration of n nanoseconds.
-pub fn nanoseconds(n: int) -> Duration { return n as Duration }
+pub fn nanoseconds(n: int) -> Duration => n as Duration
 
 /// The duration as a count of nanoseconds.
-pub fn (d: Duration) nanos() -> int { return d as int }
+pub fn (d: Duration) nanos() -> int => d as int
 /// The duration in minutes, with its fraction: 1.5 for 90 seconds.
-pub fn (d: Duration) minutes() -> f64 { return d as f64 / 60000000000.0 }
+pub fn (d: Duration) minutes() -> float => d as float / 60000000000.0
 /// The duration in hours, with its fraction.
-pub fn (d: Duration) hours() -> f64 { return d as f64 / 3600000000000.0 }
+pub fn (d: Duration) hours() -> float => d as float / 3600000000000.0
 
-/// A duration written as a signed sequence of numbers with units,
-/// such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
-/// and ns. None for anything else.
-pub fn parse_duration(s: string) -> Option[Duration] {
-    let mut pos: size = 0
+/// A signed duration in units h, m, s, ms, us and ns: 1h30m, 250ms, 1.5s
+/// or -2m. None for anything else.
+pub fn parse_duration(s: string) -> Duration? {
+    let mut pos: int = 0
     let mut sign = 1
     if s.len() > 0 && s[0] == 45 { sign = -1; pos = 1 }
     else if s.len() > 0 && s[0] == 43 { pos = 1 }
@@ -64,7 +63,7 @@ pub fn parse_duration(s: string) -> Option[Duration] {
         let mut num = 0.0
         let mut digits = 0
         while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-            num = num * 10.0 + (s[pos] - 48) as f64
+            num = num * 10.0 + (s[pos] - 48) as float
             pos += 1
             digits += 1
         }
@@ -72,7 +71,7 @@ pub fn parse_duration(s: string) -> Option[Duration] {
             pos += 1
             let mut scale = 0.1
             while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-                num += (s[pos] - 48) as f64 * scale
+                num += (s[pos] - 48) as float * scale
                 scale /= 10.0
                 pos += 1
                 digits += 1
@@ -89,19 +88,17 @@ pub fn parse_duration(s: string) -> Option[Duration] {
         else { return None }
         total += num * unit
     }
-    if total > 9223372036854775807.0 { return None }
+    // The literal is 2^63 exactly, as a float holds it: a total equal to
+    // it does not fit an int either (hunt-18).
+    if total >= 9223372036854775807.0 { return None }
     return Some((total as int * sign) as Duration)
 }
 
 /// The duration in whole milliseconds, rounded toward zero.
-pub fn (d: Duration) millis() -> int {
-    return d as int / 1000000
-}
+pub fn (d: Duration) millis() -> int => d as int / 1000000
 
 /// The duration in seconds, with its fraction: 1.5 for 1500ms.
-pub fn (d: Duration) seconds() -> f64 {
-    return d as f64 / 1000000000.0
-}
+pub fn (d: Duration) seconds() -> float => d as float / 1000000000.0
 
 /// 1h30m, 2m5s, 1.5s, 20ms, 300us or 7ns: hours, minutes and whole
 /// seconds from a minute up, three significant digits below; what an
@@ -114,15 +111,15 @@ pub fn (d: Duration) format() -> string {
         let h = secs / 3600
         let m = (secs / 60) % 60
         let s = secs % 60
-        let mut sb = strbuf()
+        let mut sb = ""
         if h > 0 { sb.push(f"{h}h") }
         if m > 0 { sb.push(f"{m}m") }
         if s > 0 { sb.push(f"{s}s") }
-        return sb.into_string()
+        return sb
     }
-    if n >= 1000000000 { return f"{n as f64 / 1000000000.0:.3g}s" }
-    if n >= 1000000 { return f"{n as f64 / 1000000.0:.3g}ms" }
-    if n >= 1000 { return f"{n as f64 / 1000.0:.3g}us" }
+    if n >= 1000000000 { return f"{n as float / 1000000000.0:.3g}s" }
+    if n >= 1000000 { return f"{n as float / 1000000.0:.3g}ms" }
+    if n >= 1000 { return f"{n as float / 1000.0:.3g}us" }
     return f"{n}ns"
 }
 
@@ -153,9 +150,7 @@ pub struct Date {
 }
 
 /// Whether year has a 29th of February in the Gregorian calendar.
-pub fn is_leap(year: int) -> bool {
-    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
+pub fn is_leap(year: int) -> bool => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
 /// The number of days in a month, 1 to 12, of a year. A month outside
 /// that range is not checked and answers 31.
@@ -195,9 +190,7 @@ fn floor_div(a: int, b: int) -> int {
     return if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q }
 }
 
-fn floor_mod(a: int, b: int) -> int {
-    return a - floor_div(a, b) * b
-}
+fn floor_mod(a: int, b: int) -> int => a - floor_div(a, b) * b
 
 /// The date at Unix time secs, in the zone offset seconds east of UTC.
 pub fn at(secs: int, offset: int) -> Date {
@@ -209,9 +202,7 @@ pub fn at(secs: int, offset: int) -> Date {
 }
 
 /// The date at Unix time secs, in UTC.
-pub fn from_unix(secs: int) -> Date {
-    return at(secs, 0)
-}
+pub fn from_unix(secs: int) -> Date => at(secs, 0)
 
 /// The date at Unix nanoseconds ns, in UTC.
 pub fn from_unix_nanos(ns: int) -> Date {
@@ -239,9 +230,7 @@ pub fn (d: Date) unix() -> int {
 }
 
 /// The Unix time of the date in nanoseconds.
-pub fn (d: Date) unix_nanos() -> int {
-    return d.unix() * 1000000000 + d.nanos
-}
+pub fn (d: Date) unix_nanos() -> int => d.unix() * 1000000000 + d.nanos
 
 /// The same instant shown in another zone.
 pub fn (d: Date) in_offset(offset: int) -> Date {
@@ -251,14 +240,10 @@ pub fn (d: Date) in_offset(offset: int) -> Date {
 }
 
 /// The same instant shown in UTC.
-pub fn (d: Date) utc() -> Date {
-    return d.in_offset(0)
-}
+pub fn (d: Date) utc() -> Date => d.in_offset(0)
 
 /// The day of the week, Sunday being 0 and Saturday 6.
-pub fn (d: Date) weekday() -> int {
-    return floor_mod(days_from_civil(d.year, d.month, d.day) + 4, 7)
-}
+pub fn (d: Date) weekday() -> int => floor_mod(days_from_civil(d.year, d.month, d.day) + 4, 7)
 
 /// The day of the year, the 1st of January being 1.
 pub fn (d: Date) yearday() -> int {
@@ -274,24 +259,18 @@ pub fn (d: Date) add(span: Duration) -> Date {
 }
 
 /// The time from other to d.
-pub fn (d: Date) since(other: Date) -> Duration {
-    return (d.unix_nanos() - other.unix_nanos()) as Duration
-}
+pub fn (d: Date) since(other: Date) -> Duration => (d.unix_nanos() - other.unix_nanos()) as Duration
 
 /// Whether the two name the same instant.
-pub fn (d: Date) equals(other: Date) -> bool {
-    return d.unix_nanos() == other.unix_nanos()
-}
+pub fn (d: Date) equals(other: Date) -> bool => d.unix_nanos() == other.unix_nanos()
 
-fn pad2(n: int) -> string {
-    return if n < 10 { f"0{n}" } else { f"{n}" }
-}
+fn pad2(n: int) -> string => if n < 10 { f"0{n}" } else { f"{n}" }
 
 /// RFC 3339: 2026-11-18T12:34:56Z, with the offset as +01:00 when it
 /// is not zero and the fraction of a second when there is one; what an
 /// f-string shows for a Date.
 pub fn (d: Date) format() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if d.year < 0 { sb.push("-") }
     let y = if d.year < 0 { 0 - d.year } else { d.year }
     if y < 1000 { sb.push(if y < 10 { "000" } else if y < 100 { "00" } else { "0" }) }
@@ -310,20 +289,20 @@ pub fn (d: Date) format() -> string {
         sb.push(if d.offset < 0 { "-" } else { "+" })
         sb.push(f"{pad2(off / 3600)}:{pad2((off / 60) % 60)}")
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The date only: 2026-11-18.
 pub fn (d: Date) format_date() -> string {
     let y = if d.year < 0 { 0 - d.year } else { d.year }
-    let mut sb = strbuf()
+    let mut sb = ""
     if d.year < 0 { sb.push("-") }
     if y < 1000 { sb.push(if y < 10 { "000" } else if y < 100 { "00" } else { "0" }) }
     sb.push(f"{y}-{pad2(d.month)}-{pad2(d.day)}")
-    return sb.into_string()
+    return sb
 }
 
-fn digits(s: string, at: size, n: size) -> Option[int] {
+fn digits(s: string, at: int, n: int) -> int? {
     if at + n > s.len() { return None }
     let mut v = 0
     for i in at..at + n {
@@ -337,7 +316,7 @@ fn digits(s: string, at: size, n: size) -> Option[int] {
 /// (2026-11-18T12:34:56Z: an optional fraction, then Z or an offset such
 /// as +01:00, which is required: a time with no zone names no instant);
 /// None for anything else or an impossible date.
-pub fn parse(s: string) -> Option[Date] {
+pub fn parse(s: string) -> Date? {
     let year = digits(s, 0, 4) or return None
     if s.len() < 10 || s[4] != 45 || s[7] != 45 { return None }
     let month = digits(s, 5, 2) or return None
@@ -351,7 +330,7 @@ pub fn parse(s: string) -> Option[Date] {
     d.minute = digits(s, 14, 2) or return None
     d.second = digits(s, 17, 2) or return None
     if d.hour > 23 || d.minute > 59 || d.second > 60 { return None }
-    let mut pos: size = 19
+    let mut pos: int = 19
     if pos < s.len() && s[pos] == 46 {
         pos += 1
         let mut nanos = 0

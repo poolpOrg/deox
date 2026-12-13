@@ -1,0 +1,38 @@
+// A slice is viewed as another only between []float and []f64 and
+// between []int and []i64 (SPEC §4.4): no other elements convert, a
+// unit is kept, a list is viewed whole first, and &(x as []f64) is
+// taken of a mutable slice that has a name.
+
+unit m
+
+fn takes(xs: mut []f64) { }
+
+fn a(xs: []float) -> int {
+    let v = xs as []f32             // ERROR "cannot convert []float to []f32: a slice is viewed as another only between []float and []f64 and between []int and []i64, which are one layout; convert the elements one by one into a new list"
+    return v.len()
+}
+
+fn b(xs: []int) -> int {
+    let v = xs as []u64             // ERROR "cannot convert []int to []u64: a slice is viewed as another only between"
+    return v.len()
+}
+
+fn c(xs: []float[m]) -> int {
+    let v = xs as []f64             // ERROR "cannot convert []float[m] to []f64: the elements' units differ, and a view changes no element; convert the elements one by one"
+    return v.len()
+}
+
+fn d(xs: List[float]) -> int {
+    let v = xs as []f64             // ERROR "cannot convert List[float] to []f64: a view is taken of a slice; view the whole of it first, x[..] as []f64"
+    return v.len()
+}
+
+fn e(xs: []float) {
+    takes(&(xs as []f64))           // ERROR "cannot borrow xs mutably: it is immutable; declare it with let mut" // ERROR "cannot borrow xs mutably through a shared borrow"
+}
+
+fn f(xs: mut List[float]) {
+    takes(&(xs[..] as []f64))       // ERROR "&(x as []f64) is taken of a mutable slice that has a name: bind the slice first, let mut w = ..., and pass &(w as []f64)"
+}
+
+fn main() { }

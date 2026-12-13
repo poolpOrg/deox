@@ -3,7 +3,7 @@ import "example.com/app/internal/secret"
 import "example.com/lib/util"
 
 fn main() {
-    print(greet.hello("module"))
-    print(secret.token())
-    print(f"{util.double(4)} {platform()} {helper()}")
+    println(greet.hello("module"))
+    println(secret.token())
+    println(f"{util.double(4)} {platform()} {helper()}")
 }

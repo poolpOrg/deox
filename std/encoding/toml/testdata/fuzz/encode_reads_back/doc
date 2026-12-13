@@ -1,0 +1,8 @@
+title = "x"
+[owner]
+dob = 1979-05-27T07:32:00-08:00
+[[a.b]]
+c = [1, 2.5, 's', { d = true }]
+s = """
+multi\
+  line"""

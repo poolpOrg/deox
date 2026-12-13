@@ -1,0 +1,4 @@
+/// sign says whether n is "negative", "zero" or "positive".
+fn sign(n: int) -> string {
+    panic("todo: sign")
+}

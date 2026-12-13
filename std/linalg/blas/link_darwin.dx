@@ -1,0 +1,4 @@
+@build(with("blas") && os == "darwin")
+
+// Accelerate holds BLAS, CBLAS and LAPACK on macOS.
+link "framework:Accelerate"

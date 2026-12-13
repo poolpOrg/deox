@@ -3,7 +3,7 @@
 Write one file, `window.dx`, a package with:
 
 ```
-pub fn window_max(xs: []int, k: size) -> List[int]
+pub fn window_max(xs: []int, k: int) -> List[int]
 ```
 
 It returns the maximum of every window of `k` consecutive elements, in

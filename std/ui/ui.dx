@@ -1,0 +1,1031 @@
+// Components for a front end (docs/components.md): a view describes
+// the document for a state as a tree of nodes, whose handlers say which
+// message of the program's each event sends.
+//
+//   enum Msg {
+//       Add
+//       Edit(text: string)
+//   }
+//
+//   fn view(draft: string, items: List[string]) -> ui.Node[Msg] {
+//       let mut rows = [ui.Node[Msg]][]
+//       for i in 0..items.len() {
+//           rows.push(ui.keyed(i, ui.li([], [ui.text(items[i])])))
+//       }
+//       return ui.div([ui.class("todos")], [
+//           ui.input([ui.value(draft), ui.on_input(fn(s) => Edit(text: s)), ui.on_enter(Add)]),
+//           ui.ul([], rows),
+//       ])
+//   }
+//
+//   ui.html(view("milk", ["bread"]))
+//   // <div class="todos"><input value="milk"><ul><li>bread</li></ul></div>
+//
+// A Node[M] is a value: building one touches no document, so a view is
+// tested with deox test and rendered by a server as well as in a page.
+// M is the program's message type. html writes a tree as HTML, with
+// its text and its attributes escaped; handlers and keys are not part
+// of it. keyed names a child among its siblings, for the diff that
+// moves a row instead of rewriting it, and map turns a child
+// component's tree, with messages of its own, into one of its
+// parent's.
+//
+// A component is a state with an update and a view, an App (app.dx),
+// and in a page run shows it and keeps the document as its view says,
+// patching it with the difference between two renders (diff.dx):
+//
+//   ui.run(dom.by_id("app") or panic("no #app"), Counter{ n: 0 })
+//
+// The tree, its HTML and a component's update and view are for every
+// target; run is the page's.
+
+import "strings"
+
+// What an event sends.
+enum Handler[M] {
+    // The message, whatever the event holds.
+    Send(m: M)
+    // What f makes of the target's text: an input's value.
+    Text(f: fn(string) -> M)
+    // The message, when the event is of this key of the keyboard.
+    Key(key: string, m: M)
+    // No message: the element is a link the page follows by changing
+    // its address (link).
+    Follow
+}
+
+enum Kind {
+    // name="value".
+    Plain
+    // The bare name.
+    Flag
+    // One class of the element's class attribute.
+    Class
+    // One declaration of the element's style attribute.
+    Style
+    // A handler of the event named.
+    On
+    // name="value", a URL written as given (raw_url): not made safe.
+    Raw
+    // Nothing: a class or a flag whose condition is false.
+    Nothing
+    // A property the page changes itself as the reader types or clicks,
+    // held to the program's on every render, so that what the reader
+    // left in the element is put back to what the program says, however
+    // the program's own value went meanwhile: an input's value
+    // (LiveValue), and checked or selected (LiveFlag), set when the
+    // value is not "" and cleared when it is. Each is made as one or the
+    // other, so nothing tests a name for it later.
+    LiveValue
+    LiveFlag
+}
+
+/// An attribute of an element or a handler of one of its events, made
+/// by attr, class, style, on and the functions named after the common
+/// ones.
+pub struct Attr[M] {
+    kind: Kind
+    name: string
+    value: string
+    handler: Option[Handler[M]]
+}
+
+/// A node of a view's tree: an element with its attributes, its
+/// handlers and its children, or a text. M is the type of the messages
+/// its handlers send.
+pub struct Node[M] {
+    // The element's name, or "" for a text.
+    tag: string
+    text: string
+    key: Option[string]
+    attrs: List[Attr[M]]
+    children: List[Node[M]]
+}
+
+// ---------------------------------------------------------------------
+// Names
+
+fn letter(c: u8) -> bool => (c >= 'a' as u8 && c <= 'z' as u8) || (c >= 'A' as u8 && c <= 'Z' as u8)
+
+fn digit(c: u8) -> bool => c >= '0' as u8 && c <= '9' as u8
+
+// Whether s can be an element's or an attribute's name with nothing to
+// escape: a letter, then letters, digits, '-', '_', ':' and '.'.
+fn is_name(s: string) -> bool {
+    if s.len() == 0 || !letter(s[0]) { return false }
+    for i in 1..s.len() {
+        let c = s[i]
+        if !letter(c) && !digit(c) && c != '-' as u8 && c != '_' as u8 && c != ':' as u8 && c != '.' as u8 { return false }
+    }
+    return true
+}
+
+fn must_name(what: string, s: string) {
+    if !is_name(s) { panic(f"ui: {what} \"{s}\" is not a name: a letter, then letters, digits, - _ : and .") }
+}
+
+// The elements that hold nothing and have no end tag.
+fn is_void(tag: string) -> bool {
+    return tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" || tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" || tag == "source" || tag == "track" || tag == "wbr"
+}
+
+// Whether an element of the tag, written where its parent's children
+// are SVG's (svg) or HTML's, is itself an SVG element: svg begins a
+// drawing wherever it stands, and everything in one is SVG's. It is
+// the rule a browser reads HTML by, so a tree shown by a page and the
+// same tree sent as HTML by a server are the same elements.
+fn in_svg(tag: string, svg: bool) -> bool => svg || tag == "svg"
+
+// Whether the children of an element of the tag, itself SVG's or not
+// (own_svg), are SVG's: all are but those of foreignObject, desc and
+// title, which hold HTML inside a drawing.
+fn holds_svg(tag: string, own_svg: bool) -> bool {
+    return own_svg && tag != "foreignObject" && tag != "desc" && tag != "title"
+}
+
+// c with an ASCII capital made small, as HTML compares names.
+fn fold(c: u8) -> u8 => if c >= 'A' as u8 && c <= 'Z' as u8 => c + 32 else => c
+
+// Whether s is, in any case, one of words: small words, each with a
+// space before and after it. One loop for every list a name is held
+// to, which costs a page less code than a comparison for each word.
+@noinline
+fn one_of(words: string, s: string) -> bool {
+    let mut i = 1
+    while i < words.len() {
+        let mut j = i
+        while words[j] != ' ' as u8 { j += 1 }
+        if j - i == s.len() {
+            let mut same = true
+            for k in 0..s.len() {
+                if fold(s[k]) != words[i + k] {
+                    same = false
+                    break
+                }
+            }
+            if same { return true }
+        }
+        i = j + 1
+    }
+    return false
+}
+
+// The attributes whose value a browser follows as a URL: a link's, a
+// resource's, a form's target.
+const URL_ATTRS = " href src action formaction xlink:href poster cite background data codebase manifest longdesc "
+
+fn is_url_attr(name: string) -> bool => one_of(URL_ATTRS, name)
+
+// What a URL attribute is given in place of a URL that is not safe:
+// a URL that goes nowhere, and says why to whoever reads the page.
+const UNSAFE_URL = "about:invalid#deox-unsafe-url"
+
+// url, or UNSAFE_URL when a browser would run it or show it as a page
+// of its own: a scheme other than http, https, mailto and tel, read as
+// a browser reads it, after the spaces and control characters before
+// it and the tabs and line breaks within it, in any case. A data: URL
+// is kept for an image, but not an SVG one, which can hold a script,
+// nor in href. A URL with no scheme, relative to the page, is kept.
+fn safe_url(name: string, url: string) -> string {
+    let mut i = 0
+    while i < url.len() && url[i] <= ' ' as u8 { i += 1 }
+    // The scheme, small, as far as the colon: a slash, a question
+    // mark or a hash first, and the URL has none.
+    let mut scheme = ""
+    let mut colon = false
+    while i < url.len() {
+        let c = url[i]
+        i += 1
+        if c == '\t' as u8 || c == '\n' as u8 || c == '\r' as u8 { continue }
+        if c == ':' as u8 {
+            colon = true
+            break
+        }
+        if c == '/' as u8 || c == '?' as u8 || c == '#' as u8 { break }
+        scheme.push_byte(fold(c))
+    }
+    if !colon || scheme.len() == 0 || !letter(scheme[0]) { return url }
+    // A scheme is a letter, then letters, digits, '+', '-' and '.':
+    // what is not one is a path relative to the page.
+    for k in 1..scheme.len() {
+        let c = scheme[k]
+        if !letter(c) && !digit(c) && c != '+' as u8 && c != '-' as u8 && c != '.' as u8 { return url }
+    }
+    if one_of(" http https mailto tel ", scheme) { return url }
+    if scheme == "data" && !one_of(" href ", name) {
+        // The media type, as far as it tells an image from an SVG one.
+        let mut kind = ""
+        while i < url.len() && kind.len() < 13 {
+            let c = url[i]
+            i += 1
+            if c != '\t' as u8 && c != '\n' as u8 && c != '\r' as u8 { kind.push_byte(fold(c)) }
+        }
+        if kind.len() >= 6 && kind[..6] == "image/" && kind != "image/svg+xml" { return url }
+    }
+    return UNSAFE_URL
+}
+
+// ---------------------------------------------------------------------
+// Attributes
+
+fn plain[M](kind: Kind, name: string, value: string) -> Attr[M] {
+    return Attr[M]{ kind: kind, name: name, value: value, handler: None }
+}
+
+// A name attr and flag refuse: an inline handler (on...), whose code
+// would be the attribute's value, and srcdoc, a page of HTML in an
+// attribute. A handler has its typed form, on.
+fn runs_its_value(name: string) -> bool {
+    return (name.len() >= 2 && fold(name[0]) == 'o' as u8 && fold(name[1]) == 'n' as u8) || one_of(" srcdoc ", name)
+}
+
+fn must_not_run(name: string) {
+    if runs_its_value(name) {
+        panic(f"ui: the attribute \"{name}\" would run what its value holds: a handler is ui.on(event, message)")
+    }
+}
+
+// Whether name="value" would have the page do what value says: an SVG
+// animation of a URL attribute (attributeName="href", whose values,
+// to, from or by a browser follows), or a meta element's refresh, a
+// redirect to wherever its content says.
+fn acts_on_value(name: string, value: string) -> bool {
+    return (one_of(" attributename ", name) && is_url_attr(value)) || (one_of(" http-equiv ", name) && one_of(" refresh ", value))
+}
+
+// Whether a word of value, a list of words between spaces as rel is,
+// is one of words.
+@noinline
+fn has_word(words: string, value: string) -> bool {
+    let mut i = 0
+    while i < value.len() {
+        while i < value.len() && value[i] <= ' ' as u8 { i += 1 }
+        let mut j = i
+        while j < value.len() && value[j] > ' ' as u8 { j += 1 }
+        if j > i && one_of(words, value[i..j]) { return true }
+        i = j
+    }
+    return false
+}
+
+// Whether a link whose rel is value loads code: a module or a style
+// sheet.
+fn rel_loads(name: string, value: string) -> bool {
+    return one_of(" rel ", name) && has_word(" modulepreload stylesheet ", value)
+}
+
+// Why el refuses the attribute name="value" of an element of the tag,
+// or "". Given by an attribute builder rather than raw_url (plain), a
+// script's src (or href, in SVG), a base's href, and the href of a
+// link that loads code (link) say which code the page loads, or the
+// base of every URL after it: the program's to choose, with raw_url.
+// An SVG animation of a URL attribute, whose values, to, from or by a
+// browser follows, and a meta refresh, a redirect to wherever its
+// content says, are refused whatever made them (acts_on_value). One
+// function out of line for every attribute of every element.
+@noinline
+fn refused(tag: string, name: string, value: string, plain: bool, link: bool) -> string {
+    if acts_on_value(name, value) {
+        return "ui: an animated URL attribute (attributeName href, src or the like) or a meta refresh would have the page follow a URL from data"
+    }
+    if !plain { return "" }
+    let code = if one_of(" script ", tag) => one_of(" src href xlink:href ", name) else => (link || one_of(" base ", tag)) && one_of(" href ", name)
+    if code { return "ui: a script's src, a base's href and the href of a link that loads a module or a style sheet say what code the page loads: give them with ui.raw_url, so that the program, not its data, chooses it" }
+    return ""
+}
+
+// What el refuses of attrs for an element of the tag (refused), or "".
+fn attrs_refused[M](tag: string, attrs: List[Attr[M]]) -> string {
+    let mut link = false
+    if one_of(" link ", tag) {
+        for i in 0..attrs.len() {
+            if rel_loads(attrs[i].name, attrs[i].value) { link = true }
+        }
+    }
+    for i in 0..attrs.len() {
+        let plain = match attrs[i].kind {
+            Plain     => true
+            LiveValue => true
+            _         => false
+        }
+        let why = refused(tag, attrs[i].name, attrs[i].value, plain, link)
+        if why != "" { return why }
+    }
+    return ""
+}
+
+/// The attribute name="value". A name is a letter, then letters,
+/// digits, '-', '_', ':' and '.'; another is a panic, as is a name that
+/// would run its value: an inline handler (onclick, onmouseover: a
+/// handler is on) or srcdoc. "class" and "style" join what class and
+/// style give the element. The value of an attribute a browser follows
+/// as a URL (href, src, action, formaction and the like) is written as
+/// safe_url leaves it: javascript:, vbscript: and data: other than an
+/// image's become a URL that goes nowhere; raw_url writes one as given.
+/// An SVG animation's attributeName naming a URL attribute, and
+/// http-equiv="refresh", are panics of el's: what they animate or
+/// redirect to is followed as a URL. An inline style, as a style element's text,
+/// is the program's and not its data's: CSS can load from anywhere and
+/// cover the page.
+pub fn attr[M](name: string, value: string) -> Attr[M] {
+    must_name("the attribute", name)
+    must_not_run(name)
+    if name == "class" { return plain(Kind.Class, name, value) }
+    if name == "style" { return plain(Kind.Style, "", value) }
+    if name == "value" { return plain(Kind.LiveValue, name, value) }
+    return plain(Kind.Plain, name, value)
+}
+
+/// The attribute name with no value, as checked and disabled are, when
+/// on is true, and nothing when it is false. checked and selected are
+/// held either way, as value is: on every render the element is set to
+/// what on says, so a box the reader ticked is cleared when the program
+/// holds it off.
+pub fn flag[M](name: string, on: bool) -> Attr[M] {
+    must_name("the attribute", name)
+    must_not_run(name)
+    // checked and selected are held either way: off is written too, so
+    // that a box the reader ticked is cleared when the program says so.
+    if name == "checked" || name == "selected" { return plain(Kind.LiveFlag, name, if on => "on" else => "") }
+    if !on { return plain(Kind.Nothing, "", "") }
+    return plain(Kind.Flag, name, "")
+}
+
+/// A class of the element. An element's classes are joined, in order,
+/// into one class attribute.
+pub fn class[M](name: string) -> Attr[M] => plain(Kind.Class, "class", name)
+
+/// The class name when on is true, and nothing when it is false.
+pub fn class_if[M](name: string, on: bool) -> Attr[M] {
+    if !on { return plain(Kind.Nothing, "", "") }
+    return plain(Kind.Class, "class", name)
+}
+
+/// A declaration of the element's style, property: value. An element's
+/// declarations are joined, in order, into one style attribute. A style
+/// is the program's and not its data's: CSS can load from anywhere and
+/// cover the page.
+pub fn style[M](property: string, value: string) -> Attr[M] => plain(Kind.Style, property, value)
+
+/// The id attribute.
+pub fn id[M](value: string) -> Attr[M] => plain(Kind.Plain, "id", value)
+
+/// The href attribute, of a link. A URL a browser would run, as
+/// javascript: is, goes nowhere (attr says which).
+pub fn href[M](url: string) -> Attr[M] => plain(Kind.Plain, "href", url)
+
+/// The attribute name="url", written as given whatever its scheme: the
+/// one way to write a javascript: or a data: URL that a program means.
+pub fn raw_url[M](name: string, url: string) -> Attr[M] {
+    must_name("the attribute", name)
+    must_not_run(name)
+    return plain(Kind.Raw, name, url)
+}
+
+/// The src attribute, of an image.
+pub fn src[M](url: string) -> Attr[M] => plain(Kind.Plain, "src", url)
+
+/// The alt attribute, an image's text.
+pub fn alt[M](text: string) -> Attr[M] => plain(Kind.Plain, "alt", text)
+
+/// The title attribute.
+pub fn title[M](text: string) -> Attr[M] => plain(Kind.Plain, "title", text)
+
+/// The name attribute, of a form's control.
+pub fn name[M](value: string) -> Attr[M] => plain(Kind.Plain, "name", value)
+
+/// The type attribute of an input or a button: "text", "checkbox",
+/// "submit".
+pub fn input_type[M](value: string) -> Attr[M] => plain(Kind.Plain, "type", value)
+
+/// The value attribute, an input's text, held to text on every render:
+/// what the reader typed is put back to text however the program's own
+/// value went meanwhile, and a field that already holds text is left as
+/// it is, its caret where it was.
+pub fn value[M](text: string) -> Attr[M] => plain(Kind.LiveValue, "value", text)
+
+/// The placeholder attribute, what an empty input shows.
+pub fn placeholder[M](text: string) -> Attr[M] => plain(Kind.Plain, "placeholder", text)
+
+/// The for attribute of a label: the id of its control.
+pub fn label_for[M](id: string) -> Attr[M] => plain(Kind.Plain, "for", id)
+
+/// The checked flag of a checkbox, when on is true, held either way on
+/// every render (flag).
+pub fn checked[M](on: bool) -> Attr[M] => plain(Kind.LiveFlag, "checked", if on => "on" else => "")
+
+/// The disabled flag of a control, when on is true.
+pub fn disabled[M](on: bool) -> Attr[M] => flag("disabled", on)
+
+/// A handler: the event named sends m. An event's name is a name as an
+/// attribute's is.
+pub fn on[M](event: string, m: M) -> Attr[M] {
+    must_name("the event", event)
+    return Attr[M]{ kind: Kind.On, name: event, value: "", handler: Some(Handler.Send(m: m)) }
+}
+
+/// A click sends m.
+pub fn on_click[M](m: M) -> Attr[M] => on("click", m)
+
+/// A change of a checkbox, or of an input once it is left, sends m.
+pub fn on_change[M](m: M) -> Attr[M] => on("change", m)
+
+/// The form's submission sends m.
+pub fn on_submit[M](m: M) -> Attr[M] => on("submit", m)
+
+/// Each change of an input's text sends what f makes of the text.
+pub fn on_input[M](f: fn(string) -> M) -> Attr[M] {
+    return Attr[M]{ kind: Kind.On, name: "input", value: "", handler: Some(Handler.Text(f: f)) }
+}
+
+/// What an event of the page held when it happened, for a handler that
+/// asks for it (on_event). What an event has none of is zero, false or
+/// empty. It is a value: a test makes one with event and sets what it
+/// needs.
+pub struct Event {
+    /// Where the pointer was in the window, from its left.
+    pub x: float
+    /// Where the pointer was in the window, from its top.
+    pub y: float
+    /// Where the pointer was in the element whose on_event handler is
+    /// given the event, from the left of its padding: the same element
+    /// whatever the pointer was over inside it, in every browser.
+    pub offset_x: float
+    /// Where the pointer was in the element whose on_event handler is
+    /// given the event, from the top of its padding.
+    pub offset_y: float
+    /// The pointer's button: 0 the main one, 1 the middle, 2 the other.
+    pub button: int
+    /// Whether the control key was held.
+    pub ctrl: bool
+    /// Whether the shift key was held.
+    pub shift: bool
+    /// Whether the alt (option) key was held.
+    pub alt: bool
+    /// Whether the meta (command, Windows) key was held.
+    pub meta: bool
+    /// The key of a keyboard event, as the browser names it ("Enter",
+    /// "a").
+    pub key: string
+    /// The element's text, when it is an input.
+    pub value: string
+    /// What a wheel turned by, across, in pixels in every browser: a
+    /// turn given in lines (Firefox's) is in lines of the element's text,
+    /// one given in pages in widths of the window.
+    pub dx: float
+    /// What a wheel turned by, down, in pixels, as dx: a page down is
+    /// the window's height.
+    pub dy: float
+}
+
+/// An event that held nothing, for a test to fill:
+///
+///     let mut e = ui.event()
+///     e.offset_x = 4.0
+pub fn event() -> Event {
+    return Event{ x: 0.0, y: 0.0, offset_x: 0.0, offset_y: 0.0, button: 0, ctrl: false, shift: false, alt: false, meta: false, key: "", value: "", dx: 0.0, dy: 0.0 }
+}
+
+/// Each event of the page named event that happens in the element, or
+/// in what it holds, sends what f makes of what the event held: the
+/// pointer's place, the keys held, a wheel's turn. It is for the
+/// handlers that need more than that the event happened; one that does
+/// not is on, which costs the page nothing of this.
+///
+/// The page hears the event for on_event apart from the handlers of
+/// other kinds (on, on_click, on_input, on_key). When both kinds handle
+/// one event, each sends its messages, the deepest first, but which
+/// kind sends first follows where in the view each first appears, so a
+/// page should not count on it. A form handled with on_event("submit",
+/// f) is not sent by the browser, as one handled with on is not.
+///
+/// The element is marked in the document, data-ui-on-pointerdown, so
+/// that the page knows it: offset_x and offset_y are from its padding.
+/// When an element inside it handles the same event with on_event too,
+/// both are given the place in the inner one, where the event is read.
+pub fn on_event[M](event: string, f: fn(Event) -> M) -> Attr[M] {
+    must_name("the event", event)
+    // A flag, data-ui-on-NAME, that holds the handler: the page hears
+    // the event under the flag's name, reads where the pointer was from
+    // the element that has the flag, and writes the event whole as the
+    // text a handler of an input is given. The event is read here, so
+    // a page that asks for no event keeps none of this.
+    return Attr[M]{ kind: Kind.Flag, name: f"data-ui-on-{event}", value: "", handler: Some(Handler.Text(f: fn(s: string) => f(event_of(s)))) }
+}
+
+// The event as the page wrote it whole (ui_wasi.js): a line of its
+// numbers, apart by spaces, where it happened in the window and in its
+// target, the button, the modifier keys (1 control, 2 shift, 4 alt, 8
+// meta) and a wheel's turn; a line with the key; then the target's
+// text. A number missing is 0.
+fn event_of(written: string) -> Event {
+    let lines = strings.split_n(written, "\n", 3)
+    let part = fn(i: int) -> string => if i < lines.len() { lines[i] } else { "" }
+    let n = strings.split(part(0), " ")
+    let at = fn(i: int) -> float => if i < n.len() { strings.parse_float(n[i]) or 0.0 } else { 0.0 }
+    let mods = at(5) as int
+    return Event{
+        x: at(0), y: at(1), offset_x: at(2), offset_y: at(3), button: at(4) as int,
+        ctrl: mods & 1 != 0, shift: mods & 2 != 0, alt: mods & 4 != 0, meta: mods & 8 != 0,
+        key: part(1), value: part(2), dx: at(6), dy: at(7),
+    }
+}
+
+/// A button of the pointer going down in the element (a mouse's, a
+/// finger or a pen touching) sends what f makes of the event: where,
+/// in the element and in the window, and with which keys held.
+pub fn on_pointer_down[M](f: fn(Event) -> M) -> Attr[M] => on_event("pointerdown", f)
+
+/// Pressing the key named, as the keyboard event's key names it
+/// ("Enter", "Escape", "a"), sends m.
+pub fn on_key[M](key: string, m: M) -> Attr[M] {
+    return Attr[M]{ kind: Kind.On, name: "keydown", value: "", handler: Some(Handler.Key(key: key, m: m)) }
+}
+
+/// Pressing Enter sends m.
+pub fn on_enter[M](m: M) -> Attr[M] => on_key("Enter", m)
+
+/// The browser's default action for the event named is stopped when
+/// the event happens in the element or in what it holds: a form's
+/// submission, a link's navigation, a menu on "contextmenu", a drag on
+/// "dragstart". It is an attribute like any other, so a view decides it
+/// from the state, and it holds while the element has it:
+///
+///     ui.el("form", [ui.on("submit", Save), ui.prevent("submit")], fields)
+///
+/// The handlers of the event still hear it. The page stops it while
+/// the browser dispatches the event, before any update has run. A form
+/// whose submit is handled (on, on_submit, on_event) is not sent
+/// anyway: prevent("submit") is for a form no handler hears.
+pub fn prevent[M](event: string) -> Attr[M] {
+    must_name("the event", event)
+    return Attr[M]{ kind: Kind.Flag, name: f"data-ui-prevent-{event}", value: "", handler: None }
+}
+
+/// The browser's default action for the keys named is stopped when one
+/// is pressed in the element or in what it holds, and only for those:
+/// typing goes on. A key is named as a keyboard event's key names it
+/// ("ArrowUp", "Tab", "s", Space for the space bar), after the modifier
+/// keys held with it, each followed by +: Ctrl, Shift, Alt, Meta, and
+/// Mod, which is Meta (Cmd) on Apple's systems and Ctrl elsewhere.
+/// A key matches only with exactly the modifier keys it names:
+///
+///     ui.prevent_keys(["Mod+s", "ArrowUp", "ArrowDown", "Space"])
+///
+/// stops the save dialog, and the scroll by arrow or space, and not a
+/// Shift+ArrowUp. The key is what the keyboard event's key holds, which
+/// for a key that writes is the character written, with the modifier
+/// keys applied: Shift+1 is "Shift+!" on most layouts, and Option+s on
+/// a Mac is "Alt+ß". An element takes one prevent_keys, the last one
+/// given.
+pub fn prevent_keys[M](keys: List[string]) -> Attr[M] {
+    for k in keys { must_key(k) }
+    return Attr[M]{ kind: Kind.Plain, name: "data-ui-keys", value: strings.join(keys, " "), handler: None }
+}
+
+// What is wrong with a key as prevent_keys names it, if anything: it
+// is modifier keys, each followed by +, then the key, which is not
+// empty and holds no space.
+fn key_fault(k: string) -> Option[string] {
+    let parts = strings.split(k, "+")
+    let mut last = parts.len() - 1
+    // "Ctrl++" is the + key: the empty part after the last + names it.
+    let plus = last > 0 && parts[last] == "" && parts[last - 1] == ""
+    if plus { last -= 1 }
+    let key = if plus { "+" } else { parts[last] }
+    if key == "" || strings.contains(key, " ") {
+        return Some(f"ui: the key \"{k}\" names no key: write it as the keyboard event's key names it, Space for the space bar")
+    }
+    for i in 0..last {
+        let m = parts[i]
+        if m != "Ctrl" && m != "Shift" && m != "Alt" && m != "Meta" && m != "Mod" {
+            return Some(f"ui: the key \"{k}\" holds {m}, which is no modifier key: Ctrl, Shift, Alt, Meta or Mod")
+        }
+    }
+    return None
+}
+
+fn must_key(k: string) {
+    match key_fault(k) {
+        Some(why) => panic(why)
+        None      => { }
+    }
+}
+
+/// The event named rises no further than the element: the handlers of
+/// the elements around it send nothing for it, while the element's own
+/// and those of what it holds do. It is std/ui's walk that stops: a
+/// listener of the page's own, or a window's event (on_window), still
+/// hears it.
+///
+///     ui.li([ui.on_click(Open(id))], [
+///         ui.button([ui.on_click(Delete(id)), ui.stop_propagation("click")], [ui.text("x")]),
+///     ])
+pub fn stop_propagation[M](event: string) -> Attr[M] {
+    must_name("the event", event)
+    return Attr[M]{ kind: Kind.Flag, name: f"data-ui-stop-{event}", value: "", handler: None }
+}
+
+// ---------------------------------------------------------------------
+// Nodes
+
+/// A text. html escapes it.
+pub fn text[M](s: string) -> Node[M] {
+    return Node[M]{ tag: "", text: s, key: None, attrs: [], children: [] }
+}
+
+// The key two of children share, if two do.
+fn duplicate_key[M](children: List[Node[M]]) -> Option[string] {
+    let mut seen = [string]{}
+    for i in 0..children.len() {
+        if let Some(k) = children[i].key {
+            if seen.contains(k) { return Some(k) }
+            seen.insert(k)
+        }
+    }
+    return None
+}
+
+// What el panics with when two of children share a key.
+fn key_error[M](tag: string, children: List[Node[M]]) -> Option[string] {
+    if let Some(k) = duplicate_key(children) { return Some(f"ui: two children of <{tag}> have the key \"{k}\"") }
+    return None
+}
+
+// Whether children of an element of the tag would be code a page runs:
+// a text of a script's.
+fn script_with_text[M](tag: string, children: List[Node[M]]) -> bool {
+    if !one_of(" script ", tag) { return false }
+    for i in 0..children.len() {
+        if children[i].tag == "" { return true }
+    }
+    return false
+}
+
+/// The element tag with its attributes and handlers and its children.
+/// The functions named after the common elements call it. A tag is a
+/// name as an attribute's is. It is a panic for an element that holds
+/// nothing (br, hr, img, input and the like) to be given a child, and
+/// for two children to have the same key: the message names the key
+/// and the element. Nor may a page run or load what its data says: a
+/// script has no text; a script's src, a base's href and the href of a
+/// link that loads a module or a style sheet are given with raw_url
+/// only; and an SVG animation of a URL attribute and a meta refresh
+/// are refused (attrs_refused).
+pub fn el[M](tag: string, attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    must_name("the element", tag)
+    if is_void(tag) && children.len() > 0 { panic(f"ui: <{tag}> holds nothing, and was given {children.len()} children") }
+    if script_with_text(tag, children) { panic("ui: a <script> is given its code by its src, not by a text: a text there would run in a page") }
+    let why = attrs_refused(tag, attrs)
+    if why != "" { panic(why) }
+    if let Some(reason) = key_error(tag, children) { panic(reason) }
+    return Node[M]{ tag: tag, text: "", key: None, attrs: attrs, children: children }
+}
+
+/// node, named key among its siblings: when a list changes, the child
+/// of a key keeps its element, wherever it moves. A key is written as
+/// an f-string writes it, so 7 and "7" are one key. Keys are unique
+/// among the children of an element.
+pub fn keyed[K: formattable, M](key: K, node: Node[M]) -> Node[M] {
+    let mut n = node
+    n.key = Some(f"{key}")
+    return n
+}
+
+// The function a map applies, held once for every handler under the
+// node.
+struct Lift[A, B] {
+    f: fn(A) -> B
+}
+
+fn map_attr[A, B](a: Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
+    let Attr{ kind, name, value, handler } = a
+    let h: Option[Handler[B]] = match own handler {
+        Some(Send(m))   => Some(Handler.Send(m: lift.f(m)))
+        Some(Text(g))   => {
+            let l = lift.copy()
+            Some(Handler.Text(f: fn(s: string) => l.f(g(s))))
+        }
+        Some(Key(k, m)) => Some(Handler.Key(key: k, m: lift.f(m)))
+        Some(Follow)    => Some(Handler.Follow)
+        None            => None
+    }
+    return Attr[B]{ kind: kind, name: name, value: value, handler: h }
+}
+
+fn map_node[A, B](node: Node[A], lift: ref Lift[A, B]) -> Node[B] {
+    let Node{ tag, text, key, attrs, children } = node
+    let mut mapped = List[Attr[B]].with_capacity(attrs.len())
+    for a in attrs.into_iter() { mapped.push(map_attr(a, lift)) }
+    let mut cs = List[Node[B]].with_capacity(children.len())
+    for c in children.into_iter() { cs.push(map_node(c, lift)) }
+    return Node[B]{ tag: tag, text: text, key: key, attrs: mapped, children: cs }
+}
+
+/// node with every message its handlers send passed through f: a child
+/// component's tree, of messages of its own, made one of its parent's.
+/// The elements, attributes, texts and keys are node's.
+pub fn map[A, B](node: Node[A], f: fn(A) -> B) -> Node[B] => map_node(node, ref Lift[A, B]{ f: f })
+
+// ---------------------------------------------------------------------
+// The common elements
+
+/// A div.
+pub fn div[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("div", attrs, children)
+}
+
+/// A span.
+pub fn span[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("span", attrs, children)
+}
+
+/// A paragraph.
+pub fn p[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("p", attrs, children)
+
+/// A link.
+pub fn a[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("a", attrs, children)
+
+/// A button.
+pub fn button[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("button", attrs, children)
+}
+
+/// A list without an order.
+pub fn ul[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("ul", attrs, children)
+
+/// A list in order.
+pub fn ol[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("ol", attrs, children)
+
+/// An item of a list.
+pub fn li[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("li", attrs, children)
+
+/// A heading of the first level.
+pub fn h1[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("h1", attrs, children)
+
+/// A heading of the second level.
+pub fn h2[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("h2", attrs, children)
+
+/// A heading of the third level.
+pub fn h3[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("h3", attrs, children)
+
+/// A section.
+pub fn section[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("section", attrs, children)
+}
+
+/// A header.
+pub fn header[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("header", attrs, children)
+}
+
+/// A footer.
+pub fn footer[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("footer", attrs, children)
+}
+
+/// A navigation block.
+pub fn nav[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("nav", attrs, children)
+}
+
+/// A form.
+pub fn form[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("form", attrs, children)
+}
+
+/// A label.
+pub fn label[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("label", attrs, children)
+}
+
+/// A text area; its text is its child.
+pub fn textarea[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("textarea", attrs, children)
+}
+
+/// A table.
+pub fn table[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("table", attrs, children)
+}
+
+/// A table's head.
+pub fn thead[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("thead", attrs, children)
+}
+
+/// A table's body.
+pub fn tbody[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("tbody", attrs, children)
+}
+
+/// A table's row.
+pub fn tr[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("tr", attrs, children)
+
+/// A heading cell of a table.
+pub fn th[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("th", attrs, children)
+
+/// A cell of a table.
+pub fn td[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("td", attrs, children)
+
+/// Text kept as written, spaces and lines.
+pub fn pre[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("pre", attrs, children)
+}
+
+/// Code.
+pub fn code[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("code", attrs, children)
+}
+
+/// Strong importance.
+pub fn strong[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("strong", attrs, children)
+}
+
+/// Emphasis.
+pub fn em[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] => el("em", attrs, children)
+
+/// An svg element: a drawing. What it holds is made as SVG's own
+/// elements, each by its name with el, whose case is kept as its
+/// attributes' is: el("circle", [attr("r", "4")], []),
+/// attr("viewBox", "0 0 10 10"), el("linearGradient", ...). In a page
+/// an element is SVG's when it is an svg or stands in one, and HTML's
+/// again in a foreignObject, a desc or a title, which is how a browser
+/// reads the HTML that html writes of the same tree.
+pub fn svg[M](attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    return el("svg", attrs, children)
+}
+
+/// A link to an address of the same site, which the page follows
+/// without loading a page: a click makes url the page's address, as
+/// push_url does, and what on_address hears is sent, so the component
+/// shows what the address asks. It is an a element with url as its
+/// href, so it is a link like any other to a reader who opens it in a
+/// new tab or copies it, to a page whose script has not run, and to
+/// html on a server: a click with a modifier key held or with another
+/// button, and a link given a target, are left to the browser.
+pub fn link[M](url: string, attrs: List[Attr[M]], children: List[Node[M]]) -> Node[M] {
+    let mut all = [Attr[M]][]
+    all.push(href(url))
+    // What the page's listener looks for, and what makes it listen.
+    all.push(Attr[M]{ kind: Kind.Flag, name: "data-ui-link", value: "", handler: None })
+    all.push(Attr[M]{ kind: Kind.On, name: "click", value: "", handler: Some(Handler.Follow) })
+    for a in attrs.into_iter() { all.push(a) }
+    return el("a", all, children)
+}
+
+/// An input, which holds nothing.
+pub fn input[M](attrs: List[Attr[M]]) -> Node[M] => el("input", attrs, [])
+
+/// An image, which holds nothing.
+pub fn img[M](attrs: List[Attr[M]]) -> Node[M] => el("img", attrs, [])
+
+/// A line break.
+pub fn br[M]() -> Node[M] => el("br", [], [])
+
+/// A rule between two parts.
+pub fn hr[M]() -> Node[M] => el("hr", [], [])
+
+/// A checkbox, ticked when on is true, whose change sends m.
+pub fn checkbox[M](on: bool, m: M) -> Node[M] {
+    return el("input", [input_type("checkbox"), checked(on), on_change(m)], [])
+}
+
+// ---------------------------------------------------------------------
+// HTML
+
+// Appends s with what would end a text or start a tag or a reference
+// written as a reference: & < and >, and both quotes in an attribute.
+fn escape(out: mut string, s: string, attribute: bool) {
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == '&' as u8 {
+            out.push("&amp;")
+        } else if c == '<' as u8 {
+            out.push("&lt;")
+        } else if c == '>' as u8 {
+            out.push("&gt;")
+        } else if attribute && c == '"' as u8 {
+            out.push("&quot;")
+        } else if attribute && c == '\'' as u8 {
+            out.push("&#39;")
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+
+// An attribute as html writes it: the last value given to a name, at
+// the place the name was first given.
+struct Written {
+    name: string
+    value: string
+    bare: bool
+    // A live attribute's (Kind.LiveValue, LiveFlag): written on every
+    // render (diff), and, for a flag that is off, not written into a new
+    // element or the HTML.
+    live: bool
+    off: bool
+}
+
+fn slot(ws: mut List[Written], name: string) -> int {
+    for i in 0..ws.len() {
+        if ws[i].name == name { return i }
+    }
+    ws.push(Written{ name: name, value: "", bare: false, live: false, off: false })
+    return ws.len() - 1
+}
+
+// A live attribute's slot (Kind.LiveValue, Kind.LiveFlag): out of
+// written, which is generic, so that each message type does not pay for
+// it again.
+fn live(ws: mut List[Written], name: string, value: string, flag: bool) {
+    let at = slot(&ws, name)
+    ws[at].live = true
+    ws[at].bare = flag
+    ws[at].value = if flag => "" else => value
+    ws[at].off = flag && value == ""
+}
+
+fn written[M](attrs: List[Attr[M]]) -> List[Written] {
+    let mut ws = [Written][]
+    for i in 0..attrs.len() {
+        match attrs[i].kind {
+            Plain     => {
+                let at = slot(&ws, attrs[i].name)
+                ws[at].value = if is_url_attr(attrs[i].name) => safe_url(attrs[i].name, attrs[i].value) else => attrs[i].value
+                ws[at].bare = false
+            }
+            Raw       => {
+                let at = slot(&ws, attrs[i].name)
+                ws[at].value = attrs[i].value
+                ws[at].bare = false
+            }
+            Flag      => {
+                let at = slot(&ws, attrs[i].name)
+                ws[at].value = ""
+                ws[at].bare = true
+            }
+            Class     => {
+                if attrs[i].value != "" {
+                    let at = slot(&ws, "class")
+                    if ws[at].value != "" { ws[at].value.push(" ") }
+                    ws[at].value.push(attrs[i].value)
+                }
+            }
+            Style     => {
+                let at = slot(&ws, "style")
+                if ws[at].value != "" { ws[at].value.push("; ") }
+                if attrs[i].name != "" { ws[at].value.push(f"{attrs[i].name}: ") }
+                ws[at].value.push(attrs[i].value)
+            }
+            LiveValue => live(&ws, attrs[i].name, attrs[i].value, false)
+            LiveFlag  => live(&ws, attrs[i].name, attrs[i].value, true)
+            On        => { }
+            Nothing   => { }
+        }
+    }
+    return ws
+}
+
+fn write[M](out: mut string, n: Node[M]) {
+    if n.tag == "" {
+        escape(&out, n.text, false)
+        return
+    }
+    out.push("<")
+    out.push(n.tag)
+    for w in written(n.attrs) {
+        if w.off { continue }
+        out.push(" ")
+        out.push(w.name)
+        if !w.bare {
+            out.push("=\"")
+            escape(&out, w.value, true)
+            out.push("\"")
+        }
+    }
+    out.push(">")
+    if is_void(n.tag) { return }
+    for i in 0..n.children.len() { write(&out, n.children[i]) }
+    out.push("</")
+    out.push(n.tag)
+    out.push(">")
+}
+
+/// The tree as HTML, in a page or on a server. A text has its &, < and
+/// > written as references, and an attribute's value its quotes too,
+/// so that neither ends where it stands nor starts a tag. The text of
+/// a style element is written so too: it cannot end the element, but
+/// CSS that holds no & < or > is read as written, so a style sheet is
+/// the program's and not its data's. A script has no text (el). An element's classes are
+/// one class attribute and its style declarations one style attribute,
+/// each where the first stood; a name given twice keeps its last value
+/// at its first place. An element that holds nothing has no end tag.
+/// Handlers and keys are not written.
+pub fn html[M](node: Node[M]) -> string {
+    let mut out = ""
+    write(&out, node)
+    return out
+}

@@ -32,7 +32,7 @@ fn (p: Point) name() -> string {
 
 fn first[T: copyable](xs: List[T]) -> Option[T] {
     return match xs.get(0) {
-        Some(x) => Some(x.copy())
+        Some(x) => Some(x)
         None    => None
     }
 }
@@ -43,20 +43,20 @@ fn show(n: Named) -> string {
 }
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     let s = Shape.Rect(w: 1, h: 2)
     let link: Option[ref Point] = None
-    print(show(Point{ x: 1, y: 2 }))
+    println(show(Point{ x: 1, y: 2 }))
     match first(xs) {
-        Some(v) => print(f"{v}")
-        None    => print("none")
+        Some(v) => println(f"{v}")
+        None    => println("none")
     }
     match s {
-        Rect(w, h) => print(f"{w} {h}")
-        _          => print("other")
+        Rect(w, h) => println(f"{w} {h}")
+        _          => println("other")
     }
-    if let Some(p) = link { print(f"{p.x}") }
+    if let Some(p) = link { println(f"{p.x}") }
 }
 `
 

@@ -22,7 +22,7 @@ struct Folder {
 }
 
 fn add_child(parent: ref mut Folder, name: string) -> ref mut Folder {
-    let child = ref mut Folder{ name: name.copy(), parent: Some(weak parent), children: List() }
+    let child = ref mut Folder{ name: name, parent: Some(weak parent), children: [] }
     parent.children.push(child.copy())
     return child
 }
@@ -34,7 +34,7 @@ fn path(f: ref mut Folder) -> string {
     }
     return match up {
         Some(p) => f"{path(p)}/{f.name}"
-        None    => f.name.copy()
+        None    => f.name
     }
 }
 
@@ -42,15 +42,15 @@ fn main() {
     let two = ref Expr.Num(value: 2)
     let sum = ref Expr.Add(left: two.copy(), right: ref Num(value: 3))
     let product = ref Expr.Mul(left: sum, right: two)  // two is shared by both nodes
-    print(f"(2 + 3) * 2 = {eval(product)}")
+    println(f"(2 + 3) * 2 = {eval(product)}")
 
-    let root = ref mut Folder{ name: "root", parent: None, children: List() }
+    let root = ref mut Folder{ name: "root", parent: None, children: [] }
     let src = add_child(root, "src")
     let std = add_child(src, "std")
     std.name = "lib"  // assignment through a ref mut
-    print(path(std))
-    print(f"{root.children.len()} child, {src.children.len()} grandchild")
+    println(path(std))
+    println(f"{root.children.len()} child, {src.children.len()} grandchild")
 
     let back = weak std
-    print(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
+    println(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
 }

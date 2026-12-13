@@ -5,15 +5,15 @@ import "time"
 // ends, a CRLF among them, straddle the reads of the source.
 struct Trickle {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     let mut n = if t.step < max { t.step } else { max }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
-    let out = t.data[t.pos..t.pos + n].copy()
+    let out = t.data[t.pos..t.pos + n]
     t.pos += n
     return Ok(out)
 }
@@ -30,8 +30,8 @@ fn (k: mut Kept) write(data: string) -> Result[(), io.Error] {
 
 // The events of stream, read in pieces of one byte and whole, which
 // must agree, each shown as type, data and id.
-fn events(stream: string) -> Result[List[string], Error] {
-    let mut out = List[string]()
+fn events(stream: string) -> List[string]! {
+    let mut out = [string][]
     let mut whole = reader(io.string_reader(stream))
     while let Some(e) = whole.next()? {
         let id = match e.id {
@@ -40,12 +40,12 @@ fn events(stream: string) -> Result[List[string], Error] {
         }
         out.push(f"{e.event}|{e.data}|{id}")
     }
-    let mut bytes = reader(Trickle{ data: stream.copy(), pos: 0, step: 1 })
-    let mut i: size = 0
+    let mut bytes = reader(Trickle{ data: stream, pos: 0, step: 1 })
+    let mut i: int = 0
     while let Some(e) = bytes.next()? {
         let id = match e.id {
-            Some(i) => i
-            None    => "-"
+            Some(given) => given
+            None        => "-"
         }
         assert(i < out.len() && out[i] == f"{e.event}|{e.data}|{id}", f"a byte at a time, event {i} differs")
         i += 1
@@ -59,7 +59,7 @@ fn same(got: List[string], want: []string) {
     for i in 0..got.len() { assert(got[i] == want[i], f"[{got[i]}], not [{want[i]}]") }
 }
 
-@test fn the_standards_examples_read_as_it_says() -> Result[(), Error] {
+@test fn the_standards_examples_read_as_it_says() -> ()! {
     // Data lines joined by line feeds.
     same(events("data: YHOO\ndata: +2\ndata: 10\n\n")?, ["message|YHOO\n+2\n10|-"])
     // A comment, ids that set and reset the last one, one space dropped
@@ -82,7 +82,7 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn lines_end_three_ways() -> Result[(), Error] {
+@test fn lines_end_three_ways() -> ()! {
     same(events("data: a\r\ndata: b\rdata: c\n\r\nevent: x\rdata: d\r\r")?, [
         "message|a\nb\nc|-",
         "x|d|-",
@@ -93,7 +93,7 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn fields_are_read_as_the_standard_says() -> Result[(), Error] {
+@test fn fields_are_read_as_the_standard_says() -> ()! {
     // A BOM is dropped at the start, and only there.
     same(events("\xEF\xBB\xBFdata: x\n\n\xEF\xBB\xBFdata: y\n\ndata: z\n\n")?, [
         "message|x|-",
@@ -114,10 +114,26 @@ fn same(got: List[string], want: []string) {
     assert(y.retry.is_none() && t.retry() == Some(time.milliseconds(1500)), "retry: 15s is ignored")
     let z = t.next()? or panic("z")
     assert(z.retry.is_none(), "retry without a value is ignored")
+    // A retry of any length is held to a day: 13 digits and more were
+    // an overflow, and a panic, as they were read (hunt-18, H18-2).
+    let day = time.milliseconds(86400000)
+    for digits in [
+        "86400000",
+        "86400001",
+        "9999999999999",
+        "999999999999999",
+        "9" + strings.repeat("0", 40),
+    ] {
+        let mut h = reader(io.string_reader(f"retry: {digits}\ndata: x\n\n"))
+        let e = h.next()? or panic("no event")
+        assert(e.retry == Some(day), f"retry: {digits}")
+    }
+    let mut under = reader(io.string_reader("retry: 86399999\ndata: x\n\n"))
+    assert((under.next()? or panic("no event")).retry == Some(time.milliseconds(86399999)), "just under a day")
     return Ok
 }
 
-@test fn a_stream_is_held_to_its_limits() -> Result[(), Error] {
+@test fn a_stream_is_held_to_its_limits() -> ()! {
     let lim = Limits{ max_line: 10, max_event: 4 }
     let mut long = reader_with(io.string_reader("data: 1234\ndata: 12345\n\n"), lim)
     match long.next() {
@@ -134,8 +150,8 @@ fn same(got: List[string], want: []string) {
     return Ok
 }
 
-@test fn what_is_written_reads_back() -> Result[(), Error] {
-    let mut sent = List[Event]()
+@test fn what_is_written_reads_back() -> ()! {
+    let mut sent = [Event][]
     sent.push(event("one"))
     sent.push(Event{ event: "update", data: "a\r\nb\rc\nd", id: Some("42"), retry: Some(time.milliseconds(3000)) })
     sent.push(event(""))
@@ -166,14 +182,14 @@ fn same(got: List[string], want: []string) {
     assert((r.next()?).is_none(), "the end")
     assert(r.last_id() == "", "the last id set was empty")
     // What would be read as another field is refused.
-    for (e, want) in [
+    for (e, message) in [
         (Event{ event: "a\nb", data: "", id: None, retry: None }, "sse: invalid event: a line break"),
         (Event{ event: "message", data: "", id: Some("a\rb"), retry: None }, "sse: invalid id: a line break"),
         (Event{ event: "message", data: "", id: Some("a\x00b"), retry: None }, "sse: invalid id: NUL"),
     ] {
         match format(e) {
             Ok(s)   => panic(f"formatted [{s}]")
-            Err(er) => assert(er.message() == want, er.message())
+            Err(er) => assert(er.message() == message, er.message())
         }
     }
     return Ok

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,6 +67,15 @@ func TestTriples(t *testing.T) {
 		"none/riscv64":       {"riscv64-unknown-none", "riscv64-freestanding-none"},
 		"none/arm":           {"thumbv7em-unknown-none-eabihf", "thumb-freestanding-eabihf"},
 		"none/riscv32":       {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		// The chips of docs/microcontrollers.md, step 4: none/riscv32's
+		// triples, their own ISA (TestChipFlags).
+		"none-esp32c3/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		"none-esp32c6/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		"none-esp32h2/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		// The Cortex-M cores: each its own architecture, the M0+ with
+		// no floating-point unit and so the soft-float EABI.
+		"none-cortexm0p/arm": {"thumbv6m-unknown-none-eabi", "thumb-freestanding-eabi"},
+		"none-cortexm33/arm": {"thumbv8m.main-unknown-none-eabihf", "thumb-freestanding-eabihf"},
 		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
 		"android/amd64":      {"x86_64-linux-android29", ""},
 		"android/arm64":      {"aarch64-linux-android29", ""},
@@ -88,15 +98,51 @@ func TestTriples(t *testing.T) {
 			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
-	if len(want) != len(target.All())+4 {
-		t.Errorf("the table has %d targets, the compiler knows %d and four musl variants", len(want), len(target.All()))
+	boards := 0
+	for _, bs := range target.Boards {
+		boards += len(bs)
+	}
+	if len(want) != len(target.All())+4+boards {
+		t.Errorf("the table has %d targets, the compiler knows %d, four musl variants and %d chips and cores", len(want), len(target.All()), boards)
 	}
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64", "none-esp32s3/riscv32", "none-esp32c3/arm", "none-esp32c3/riscv64", "linux-esp32c3/riscv32", "none-musl/riscv32", "none-/riscv32", "none-cortexm0p/riscv32", "none-esp32c3/arm", "none-cortexm7/arm", "linux-cortexm33/arm"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
+		}
+	}
+}
+
+// TestChipFlags checks that a chip or core of a freestanding target
+// builds for its own ISA: the ESP32-C3 without the A extension, the C6
+// and H2 with it, the Cortex-M0+ for ARMv6-M with soft floats, the M33
+// for ARMv8-M Mainline with FPv5 (docs/microcontrollers.md, step 4); and
+// that it keeps its own objects in the cache while its files are its
+// architecture's.
+func TestChipFlags(t *testing.T) {
+	for _, c := range []struct{ board, arch, flag string }{
+		{"esp32c3", "riscv32", "-march=rv32imc"},
+		{"esp32c6", "riscv32", "-march=rv32imac"},
+		{"esp32h2", "riscv32", "-march=rv32imac"},
+		{"cortexm0p", "arm", "-mcpu=cortex-m0plus"},
+		{"cortexm0p", "arm", "-mfloat-abi=soft"},
+		{"cortexm33", "arm", "-mcpu=cortex-m33"},
+		{"cortexm33", "arm", "-mfpu=fpv5-sp-d16"},
+	} {
+		tg, err := target.Parse("none-" + c.board + "/" + c.arch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(target.FreeArchFlags(tg), c.flag) || !slices.Contains(tg.ArchFlags(), c.flag) {
+			t.Errorf("%s: %v and %v, want %s in both", tg, target.FreeArchFlags(tg), tg.ArchFlags(), c.flag)
+		}
+		if !tg.IsFreestanding() || tg.OS != "none" || tg.Arch != c.arch {
+			t.Errorf("%s is not none/%s for its files: %+v", tg, c.arch, tg)
+		}
+		if objectKey(tg, "clang", nil, "", "x") == objectKey(target.Target{OS: "none", Arch: c.arch}, "clang", nil, "", "x") {
+			t.Errorf("%s shares none/%s's objects", tg, c.arch)
 		}
 	}
 }
@@ -730,22 +776,11 @@ func TestCrossBuildRuns(t *testing.T) {
 	}
 }
 
-func crossBuildRuns(t *testing.T, tg target.Target) {
-	cache := sharedCache(t)
-	dir := t.TempDir()
-	hello := filepath.Join(dir, "sum")
-	out, err := deox(t, cache, nil, "build", "-target", tg.String(), "-o", hello, "../../examples/sum.dx")
-	if err != nil {
-		if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
-			t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
-		}
-		t.Fatalf("build for %s: %v\n%s", tg, err, out)
-	}
-	// The executable is the target's, whatever runs it.
-	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v", "arm": "arm", "386": "80386"}[tg.Arch]
-	if fileOut, err := exec.Command("file", "-b", hello).Output(); err == nil && !strings.Contains(strings.ToLower(string(fileOut)), want) {
-		t.Errorf("the executable built for %s is: %s", tg, fileOut)
-	}
+// crossRunArgs is what runs a program built for tg on this machine,
+// and its arguments for a binary: qemu's user-mode emulator with the
+// target's libraries, or for 386 on an x86-64 host the cross C
+// library's dynamic linker. The runner is "" when none is installed.
+func crossRunArgs(tg target.Target) (string, func(bin string) []string) {
 	// Debian's cross packages keep the target's libraries under usr/TRIPLE.
 	sysrootDir := filepath.Join("/", os.Getenv("DEOX_SYSROOT"), "usr", tg.Triple())
 	runner := crossRunner(tg)
@@ -764,6 +799,26 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 			}
 		}
 	}
+	return runner, runArgs
+}
+
+func crossBuildRuns(t *testing.T, tg target.Target) {
+	cache := sharedCache(t)
+	dir := t.TempDir()
+	hello := filepath.Join(dir, "sum")
+	out, err := deox(t, cache, nil, "build", "-target", tg.String(), "-o", hello, "../../examples/sum.dx")
+	if err != nil {
+		if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
+			t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
+		}
+		t.Fatalf("build for %s: %v\n%s", tg, err, out)
+	}
+	// The executable is the target's, whatever runs it.
+	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v", "arm": "arm", "386": "80386"}[tg.Arch]
+	if fileOut, err := exec.Command("file", "-b", hello).Output(); err == nil && !strings.Contains(strings.ToLower(string(fileOut)), want) {
+		t.Errorf("the executable built for %s is: %s", tg, fileOut)
+	}
+	runner, runArgs := crossRunArgs(tg)
 	if runner == "" {
 		t.Skipf("built for %s, but nothing is installed to run it (qemu's user-mode emulator, or the target's C library)", tg)
 	}
@@ -778,19 +833,10 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 		t.Errorf("sum selftest for %s under %s: %v\n%s", tg, filepath.Base(runner), err, got)
 	}
 	// The same programs, built for this machine, say what the output must be.
-	// The backends that build for tg: the LLVM backend lays memory out
-	// for 64-bit pointers, and refuses a 32-bit target.
+	// The backends that build for tg: both, the LLVM backend's IR laid
+	// out at the target's pointer width (docs/microcontrollers.md, step 2).
 	backends := []string{"c", "llvm"}
-	if tg.PointerBits() == 32 {
-		backends = []string{"c"}
-		if out, err := deox(t, cache, nil, "build", "-backend=llvm", "-target", tg.String(), "-o", filepath.Join(dir, "refused"), "../../examples/sum.dx"); err == nil || !strings.Contains(out, "the LLVM backend does not build for "+tg.String()) {
-			t.Errorf("-backend=llvm for %s: %v\n%s", tg, err, out)
-		}
-	}
 	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels", "simd"} {
-		if ex == "inlineasm" && (tg.Arch == "arm" || tg.Arch == "386") {
-			continue // no asm architecture yet (docs/asm.md)
-		}
 		if tg.Arch == "386" && (ex == "floatstructs" || ex == "tensorkernels") {
 			// i386 returns C's float complex in edx:eax and a struct of two
 			// floats through memory, so the one is not the other there;

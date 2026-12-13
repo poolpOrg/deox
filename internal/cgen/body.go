@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +23,15 @@ import (
 // Function state
 
 type fnState struct {
+	// letVar is the variable of the let being written, declared before
+	// the statement's block (predeclare).
+	letVar *cvar
+	// directRet is the expression a return builds as a filled enum's
+	// variant, until its constructor is written (directVariant).
+	directRet ast.Expr
+	// srcFile is the source file of the function, for the sites its
+	// checks name in a fast or -g build.
+	srcFile string
 	// prologue is written first in the body, before the stack check
 	// and the frame: the call of a session's newer definition
 	// (replSlot).
@@ -40,6 +52,9 @@ type fnState struct {
 	// xlTemps are the borrows counted so far for each operation that
 	// holds them until it has been evaluated (Info.XlBorrow, XlOp).
 	xlTemps map[checker.XlOp][]xlTemp
+	// posts are what the arguments of the calls being written leave
+	// to do once each has returned (afterCall).
+	posts []func()
 	// unwinding is set while the panic handler is rendered: the
 	// process is ending, and a deferred statement counts nothing.
 	unwinding bool
@@ -69,9 +84,17 @@ type fnState struct {
 	// (nopanic.go): no stack check, no frame registration, and its
 	// calls of others of the kind go to their bodies.
 	noPanic bool
+	// scrub says the function holds secrets (scrub.go): its prologue
+	// marks the stack it reaches, it is the body behind an entry that
+	// scrubs, and its calls of others that hold secrets go to their
+	// bodies.
+	scrub bool
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
+	// uniq counts the lists and maps, by hoistKey, whose buffer the
+	// loops being generated made their own before them (hoist.go).
+	uniq map[string]int
 
 	// The frame: owned locals, drop flags, defer flags, and any local a
 	// deferred statement mentions live in a struct whose address the
@@ -100,7 +123,7 @@ func newFnState(inst *fnInst) *fnState {
 	return &fnState{inst: inst, vars: map[*types.Var]*cvar{}, indent: 1, frameVars: map[*types.Var]bool{}}
 }
 
-// cvar is a C local backing a deoxlang variable or a temporary.
+// cvar is a C local backing a deox variable or a temporary.
 type cvar struct {
 	v          *types.Var
 	name       string
@@ -116,6 +139,9 @@ type cvar struct {
 	// they are dropped.
 	made string
 	cond string // a temporary dropped only when this flag is set
+	// dropC, for a temporary that is not a value of the program's (an
+	// f-string's builder), is the C statement that drops it.
+	dropC string
 }
 
 type scope struct {
@@ -194,11 +220,14 @@ func (g *Gen) addWipe(cv *cvar) {
 }
 
 // wipesLocal reports whether a local of type t is wiped at the end of
-// its scope: an array, struct or tuple with a secret in it, with
-// nothing to drop. A scalar secret lives in a register, or in a slot
-// the next frame reuses, and wiping it would force it into memory.
+// its scope: an array, struct, tuple or enum value with a secret in it
+// (types.StoresSecret), with nothing to drop. A scalar secret lives in
+// a register, or in a slot
+// the next frame reuses, and wiping it would force it into memory; so
+// does one vector of secret lanes, Simd[Secret[u8], 16], a register
+// too, which an AES round key in a loop is.
 func wipesLocal(t types.Type) bool {
-	return types.HoldsSecret(t) && !types.IsSecret(t) && isTrivial(t)
+	return types.StoresSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t) && isTrivial(t)
 }
 
 func (g *Gen) addCleanup(c cleanup) {
@@ -457,11 +486,21 @@ func (g *Gen) emitCleanups(from int) {
 }
 
 func (g *Gen) tmp(prefix string) string {
-	g.tmpN++
-	return fmt.Sprintf("%s%d", prefix, g.tmpN)
+	for {
+		g.tmpN++
+		name := fmt.Sprintf("%s%d", prefix, g.tmpN)
+		if !cPredefined[name] {
+			return name
+		}
+	}
 }
 
-// newLocal declares a C local for a deoxlang variable. Owned locals
+// cPredefined are the names a prefix and a count can spell that a C
+// compiler defines as macros for some target: i386 is 1 on 32-bit x86,
+// where a loop index named so does not compile.
+var cPredefined = map[string]bool{"i386": true, "i486": true, "i586": true, "i686": true}
+
+// newLocal declares a C local for a deox variable. Owned locals
 // and locals a defer mentions go in the frame.
 func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 	g.fn.varN++
@@ -525,6 +564,10 @@ func (g *Gen) dropTemps(clear bool) {
 }
 
 func (g *Gen) dropTemp(cv *cvar) {
+	if cv.dropC != "" {
+		g.w("if (%s) { %s }", cv.cond, cv.dropC)
+		return
+	}
 	if cv.cond != "" {
 		g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
 		return
@@ -569,10 +612,25 @@ func (g *Gen) genBlockStmts(stmts []ast.Stmt) {
 func (g *Gen) genStmt(s ast.Stmt) {
 	saved := g.at(s.Pos())
 	g.coverStmt(s)
+	block := g.tempBlock(s)
+	if block {
+		// The statement's temporaries in a block of their own, so that
+		// the C compiler gives their slots to the next statement's
+		// (stack-frames notes): a let's variable is declared before it.
+		if l, ok := s.(*ast.LetStmt); ok {
+			g.predeclare(l)
+		}
+		g.w("{")
+		g.fn.indent++
+	}
 	g.pushTemps()
 	g.genStmt0(s)
 	g.flushTemps()
 	g.popTemps()
+	if block {
+		g.fn.indent--
+		g.w("}")
+	}
 	g.fn.pos = saved
 }
 
@@ -597,11 +655,11 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	case *ast.IfStmt:
 		g.genIf(s, "")
 	case *ast.ForStmt:
-		g.genFor(s)
+		g.hoistC(s, func() { g.genFor(s) })
 	case *ast.WhileStmt:
-		g.genWhile(s)
+		g.hoistC(s, func() { g.genWhile(s) })
 	case *ast.LoopStmt:
-		g.genLoop(s)
+		g.hoistC(s, func() { g.genLoop(s) })
 	case *ast.Block:
 		g.w("{")
 		g.fn.indent++
@@ -610,9 +668,17 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		g.fn.deferN++
-		armed := g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
+		var armed string
+		if g.fn.noCheck {
+			// Nothing below it unwinds (leaf.go): the statement runs at
+			// the exits alone, and its flag is a plain local.
+			armed = fmt.Sprintf("d%d_armed", g.fn.deferN)
+			fmt.Fprintf(&g.fn.decls, "\tbool %s = 0;\n", armed)
+		} else {
+			armed = g.frameSlot("bool", fmt.Sprintf("d%d_armed", g.fn.deferN))
+		}
 		g.w("%s = 1;", armed)
 		if s.OnErr {
 			g.fn.hasErrDefer = true
@@ -620,8 +686,6 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		g.addCleanup(cleanup{defer_: s.Stmt, armed: armed, onErr: s.OnErr})
 	case *ast.DiscardStmt:
 		g.genExprStmt(s.X)
-	case *ast.SpawnStmt:
-		g.genSpawn(s)
 	case *ast.WithStmt:
 		g.genWith(s)
 	case *ast.UnsafeStmt:
@@ -654,14 +718,25 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 	case *ast.BindPat:
 		v := g.info.Defs[p]
 		t := g.subst(v.Type)
-		cv := g.newLocal(v, t)
+		cv, pre := g.fn.letVar, g.fn.letVar != nil
+		g.fn.letVar = nil
+		if !pre {
+			cv = g.newLocal(v, t)
+		}
 		if s.Value == nil {
-			g.declLocal(cv, "")
+			if !pre {
+				g.declLocal(cv, "")
+			}
 			g.addWipe(cv)
 			return
 		}
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
-		g.declLocal(cv, val)
+		if pre {
+			// Declared before the statement's block (predeclare).
+			g.w("%s = %s;", cv.name, val)
+		} else {
+			g.declLocal(cv, val)
+		}
 		g.addWipe(cv)
 		if cv.owned {
 			g.w("%s = 1;", cv.live)
@@ -750,7 +825,8 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 	case *ast.StructPat:
 		for _, f := range p.Fields {
-			g.bindPattern(f.Pat, g.structFieldType(t, f.Name), path+"."+fieldC(f.Name), owned)
+			ft := g.structFieldType(t, f.Name)
+			g.bindPattern(f.Pat, ft, g.boxedBindPath(f.Pat, g.subst(t), ft, path+"."+fieldC(f.Name), owned), owned)
 		}
 	case *ast.VariantPat:
 		vi := g.info.Patterns[p]
@@ -759,14 +835,15 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 		en := g.subst(vi.Enum).(*types.Named)
 		if pt, ok := g.optNiche(en); ok {
-			if vi.Variant.Index == 0 && len(p.Args) == 1 {
+			if vi.Variant.Name == "Some" && len(p.Args) == 1 {
 				g.bindPattern(p.Args[0], pt, path, owned)
 			}
 			return
 		}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
-			g.bindPattern(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)), owned)
+			ft := g.subst(fields[i].Type)
+			g.bindPattern(a, ft, g.boxedBindPath(a, en, ft, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)), owned), owned)
 		}
 	case *ast.LitPat, *ast.RangePat, *ast.OrPat:
 		// Nothing to bind, so nothing takes an owned value.
@@ -779,6 +856,10 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 }
 
 func (g *Gen) genAssign(s *ast.AssignStmt) {
+	if call := g.info.StrAppends[s]; call != nil {
+		g.genExprStmt(call) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := g.info.OpAssigns[s]; plain != nil {
 		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
 		return
@@ -810,10 +891,6 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			// first.
 			r := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, g.genExpr(s.RHS, false))
-			if g.info.SizeOffsets[s] {
-				g.w("%s = %s(%s, %s);", target, sizeOffsetFn(s.Op), target, r)
-				return
-			}
 			g.w("%s = %s;", target, g.arith(opOf(s.Op), cv.typ, target, r))
 			return
 		}
@@ -864,10 +941,6 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		rhs := g.genExpr(s.RHS, false)
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.RHS)), r, rhs)
 		g.w("%s *%s = &%s;", pt, p, g.genPlace(s.LHS))
-		if g.info.SizeOffsets[s] {
-			g.w("*%s = %s(*%s, %s);", p, sizeOffsetFn(s.Op), p, r)
-			return
-		}
 		g.w("*%s = %s;", p, g.arith(opOf(s.Op), t, "(*"+p+")", r))
 		return
 	}
@@ -950,6 +1023,21 @@ func (g *Gen) genReturn(e ast.Expr) {
 		g.genExprStmt(e)
 		return
 	}
+	if lit, ok := g.directVariant(e); ok {
+		// One literal over values already computed: returned as it is,
+		// after the cleanups, which it cannot be affected by.
+		g.dropTemps(!g.fn.keepTemps)
+		g.dropPending(0)
+		if g.errExitKind(e) == errExitAlways {
+			g.fn.errExit = true
+			g.emitCleanups(0)
+			g.fn.errExit = false
+		} else {
+			g.emitCleanups(0)
+		}
+		g.ret(lit)
+		return
+	}
 	var val string
 	if g.info.PlaceReturns[e] {
 		val = "&" + g.genPlace(e) // index_mut: the place's address
@@ -985,6 +1073,71 @@ func (g *Gen) genReturn(e ast.Expr) {
 	}
 	g.ret(tmp)
 }
+
+// directVariant writes e, a return's value, as one compound literal when
+// it builds a variant of an enum fillEnum laid out (every byte a
+// member), and reports whether it did. Its arguments are computed into
+// locals where they stand, so that the literal, written in the return
+// itself after the cleanups and the frame's pop, only copies values:
+// gcc then builds it in the caller's slot, where a named temp is built
+// on the stack and copied out with loads wider than its stores.
+func (g *Gen) directVariant(e ast.Expr) (string, bool) {
+	rt, ok := g.subst(g.fn.retType).(*types.Named)
+	if !ok || g.info.PlaceReturns[e] || !types.Identical(g.subst(g.typeOf(e)), rt) {
+		return "", false
+	}
+	if _, isEnum := rt.Underlying().(*types.Enum); !isEnum {
+		return "", false
+	}
+	ct := g.cType(rt) // defines it, and so lays it out
+	if !g.filled[g.typeKey(rt)] {
+		return "", false
+	}
+	// An exit whose errdefers depend on the tag at run time needs the
+	// value named, to test it.
+	if g.errExitKind(e) == errExitDynamic {
+		return "", false
+	}
+	if x, ok := e.(*ast.CallExpr); ok && g.info.Erased[x] == nil {
+		if ci := g.info.Calls[x]; ci != nil && ci.Kind == checker.CallVariant {
+			g.fn.directRet = x
+			lit := g.genExpr(x, true)
+			return lit, true
+		}
+		return "", false
+	}
+	if vi := g.info.Variants[e]; vi != nil && len(vi.Variant.Fields) == 0 && g.info.Erased[e] == nil {
+		return fmt.Sprintf("(%s){ .tag = %d }", ct, vi.Variant.Index), true
+	}
+	return "", false
+}
+
+// variantLiteral is the literal of a filled enum's variant over args,
+// each computed into a fresh local first unless it is a constant: a
+// return writes it after its cleanups (directVariant), and a cleanup
+// may change a local the argument names (a wipe of a secret, whose
+// value the return carries out).
+func (g *Gen) variantLiteral(vi *checker.VariantInfo, args []string) string {
+	en := g.subst(vi.Enum).(*types.Named)
+	v := vi.Variant
+	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
+	var parts []string
+	for i, a := range args {
+		ft := g.subst(fields[i].Type)
+		init := g.fieldInit(en, ft, a)
+		if !plainC.MatchString(init) {
+			name := g.tmp("a")
+			g.w("%s %s = %s;", g.cType(g.fieldT(en, ft)), name, init)
+			init = name
+		}
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), init))
+	}
+	return fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", g.cType(en), v.Index, variantC(v.Name), strings.Join(parts, ", "))
+}
+
+// plainC matches a C number: a value a literal may copy after the
+// statements that follow it.
+var plainC = regexp.MustCompile(`^(\(\([a-z_0-9]+\)-?[0-9]+(LL|ULL|U)?\)|-?[0-9]+(LL|ULL|U)?)$`)
 
 // An exit through an error, for the errdefers of the frame.
 const (
@@ -1187,6 +1340,11 @@ func (g *Gen) borrowedResult(x ast.Expr, res string, t types.Type) string {
 func (g *Gen) assignBranch(result string, e ast.Expr) {
 	flag := g.fn.branchOwned[result]
 	own := flag == "" || (!g.info.Borrowed[e] && !isTrivial(g.typeOf(e)) && !isNever(g.typeOf(e)))
+	if flag != "" && g.valueCopy(e) && !isTrivial(g.typeOf(e)) {
+		// A branch inside this one that may have borrowed: the checker
+		// has it copied here, and the result owns the copy.
+		own = true
+	}
 	if flag != "" && !own && g.boxes(g.typeOf(e), g.fn.branchTypes[result]) {
 		// A scalar boxed into an interface value: the box is the
 		// result's to drop, whatever the scalar was read from.
@@ -1213,6 +1371,20 @@ func (g *Gen) branchResult(res string, t types.Type, flag string, consume bool) 
 	return res
 }
 
+// forCopy is the collection coll a for loop walks: a copy of it, owned
+// by the loop statement and dropped when it ends, when the body changes
+// the collection (checker.Info.ForCopies), so that the loop walks it as
+// it was when it began; coll itself otherwise.
+func (g *Gen) forCopy(s *ast.ForStmt, coll string) string {
+	if !g.info.ForCopies[s] {
+		return coll
+	}
+	t := g.typeOf(s.Iter)
+	src := g.tmp("fs")
+	g.w("%s %s = %s;", g.cType(t), src, coll)
+	return g.ownedTemp(t, fmt.Sprintf("%s(&%s)", g.copyFn(t), src), false)
+}
+
 func (g *Gen) genFor(s *ast.ForStmt) {
 	ii := g.info.Iters[s]
 	if ii == nil {
@@ -1227,6 +1399,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.genFieldsFor(s, ii)
 		return
 	}
+	round := g.fxLoop(s.Attrs, s.Label, s.At)
 	elem := g.subst(ii.Elem)
 	sc := g.pushScope(true, s.Label)
 	sc.header = true
@@ -1263,10 +1436,11 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, idx, false)
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
-		coll := g.genExpr(s.Iter, false)
+		coll := g.forCopy(s, g.genExpr(s.Iter, false))
 		ct := g.tmp("c")
 		if ii.Kind == checker.IterArray && (g.isPlace(s.Iter) || g.throughHandle(s.Iter)) && !strings.Contains(coll, "({") {
 			// An array that has a place is walked where it lies: each
@@ -1297,11 +1471,12 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.fn.indent++
 		g.pushScope(false, "")
 		g.bindPattern(s.Pattern, elem, at, false)
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterMap, checker.IterSet:
 		// Every used slot of the table; a set is its map's keys.
-		coll := g.genExpr(s.Iter, false)
+		coll := g.forCopy(s, g.genExpr(s.Iter, false))
 		ct := g.tmp("c")
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
 		m := ct
@@ -1321,6 +1496,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		} else {
 			g.bindPattern(s.Pattern, elem, fmt.Sprintf("%s.ents[%s].key", m, idx), false)
 		}
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterChan:
@@ -1333,6 +1509,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("%s %s;", g.cType(elem), v)
 		g.w("if (!dx_chan_recv(%s, &%s)) break;", ch, v)
 		g.bindPattern(s.Pattern, elem, v, true)
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterNext:
@@ -1355,16 +1532,38 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (;;) {")
 		g.fn.indent++
 		g.pushScope(false, "")
+		// next takes its receiver by mut: the iterator's own storage,
+		// or, for a ref mut T iterated, the T behind the handle, held
+		// exclusively for the call as a mut method call through a
+		// handle holds it (dx_xl_begin_n).
+		recv, held := "&"+itPlace, ""
+		if ii.Derefs > 0 {
+			recv, held = "&"+itPlace+"->val", itPlace
+		}
+		if held != "" {
+			g.w("dx_xl_begin_n(&%s->hdr, 0);", held)
+		}
 		if _, discard := s.Pattern.(*ast.WildcardPat); discard && g.skipsElements(nextInst) {
 			// The element is never bound: advance without building,
 			// copying and dropping it.
-			g.w("if (!%s_skip(&%s)) break;", nextInst.name, itPlace)
+			if held != "" {
+				sk := g.tmp("sk")
+				g.w("bool %s = %s_skip(%s);", sk, nextInst.name, recv)
+				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+				g.w("if (!%s) break;", sk)
+			} else {
+				g.w("if (!%s_skip(%s)) break;", nextInst.name, recv)
+			}
 		} else {
 			o := g.tmp("o")
-			g.w("%s %s = %s(&%s);", g.cType(optT), o, nextInst.name, itPlace)
+			g.w("%s %s = %s(%s);", g.cType(optT), o, nextInst.name, recv)
+			if held != "" {
+				g.w("dx_xl_end_n(&%s->hdr, 0);", held)
+			}
 			g.w("if %s break;", g.optIsNone(optT, o))
 			g.bindPattern(s.Pattern, elem, g.optPayload(optT, o), !ii.Borrowed)
 		}
+		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	}
@@ -1402,6 +1601,7 @@ func (g *Gen) neverTurns(body []ast.Stmt, label string) bool {
 }
 
 func (g *Gen) genWhile(s *ast.WhileStmt) {
+	round := g.fxLoop(s.Attrs, s.Label, s.At)
 	sc := g.pushScope(true, s.Label)
 	g.w("for (;;) {")
 	g.fn.indent++
@@ -1431,10 +1631,22 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 		g.w("}")
 		g.bindPattern(s.Let, st, subj, owned)
 	} else {
+		// The condition is computed into a bool before its temporaries
+		// are dropped, as an if's is: dropping them first freed what a
+		// call in the condition was passed, while (!f(x.copy())), before
+		// the call read it.
+		g.pushTemps()
 		cond := g.genExpr(s.Cond, false)
-		g.flushTemps()
+		if len(g.fn.temps) > 0 {
+			cv := g.tmp("c")
+			g.w("bool %s = %s;", cv, cond)
+			cond = cv
+			g.flushTemps()
+		}
+		g.popTemps()
 		g.w("if (!(%s)) goto %s;", cond, sc.brk)
 	}
+	g.fxRound(round)
 	g.genBlockStmts(s.Body.Stmts)
 	g.popScope()
 	if s.Let != nil {
@@ -1448,11 +1660,21 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 	g.popScope()
 }
 
+// fxRound writes what a round of a loop under @bound(n) runs first in
+// a build for the sanitizer, fxLoop's.
+func (g *Gen) fxRound(round string) {
+	if round != "" {
+		g.w("%s", round)
+	}
+}
+
 func (g *Gen) genLoop(s *ast.LoopStmt) {
+	round := g.fxLoop(s.Attrs, s.Label, s.At)
 	sc := g.pushScope(true, s.Label)
 	g.w("for (;;) {")
 	g.fn.indent++
 	g.pushScope(false, "")
+	g.fxRound(round)
 	g.genBlockStmts(s.Body.Stmts)
 	g.popScope()
 	g.w("%s:;", sc.cont)
@@ -1575,218 +1797,6 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 // ---------------------------------------------------------------------------
 // spawn and closures
 
-func (g *Gen) genSpawn(s *ast.SpawnStmt) {
-	switch call := s.Call.(type) {
-	case *ast.FuncLit:
-		ci := g.info.Closures[call]
-		g.emitThunk(ci.Captures, func() { g.genBlockStmts(call.Body.Stmts) }, call.Body != nil, call)
-	case *ast.CallExpr:
-		// spawn f(a, b) or spawn x.m(a, b): evaluate the receiver and
-		// the arguments now, call in the task.
-		info := g.info.Calls[call]
-		if info != nil && info.Kind == checker.CallValue {
-			// spawn f(a, b) with f a function value: the value and
-			// the arguments are evaluated now, and the task calls
-			// through the value. The checker has seen that the value
-			// is shareable, so it has no environment to own.
-			sig := types.Subst(info.Sig, g.currentBinds()).(*types.Signature)
-			inst := g.fnValueCaller(sig)
-			vals := []string{g.genExpr(call.Fun, false)}
-			typs := []types.Type{sig}
-			for i, p := range sig.Params {
-				vals = append(vals, g.coerce(g.genExpr(info.Args[i], true), g.typeOf(info.Args[i]), p.Type))
-				typs = append(typs, p.Type)
-			}
-			g.emitThunkCall(inst, vals, typs)
-			return
-		}
-		if info == nil || (info.Kind != checker.CallFunc && info.Kind != checker.CallMethod) || info.Dynamic || info.Derefs > 0 {
-			g.unsupported("spawning this call")
-			return
-		}
-		var inst *fnInst
-		var vals []string
-		var typs []types.Type
-		if info.Kind == checker.CallMethod && info.Recv != nil {
-			inst = g.methodInstance(g.typeOf(info.Recv), info.Fn.Name(), info.Fn, info.Binds)
-			recv := inst.sig.Recv
-			if recv.Mode != ast.Own && !isTrivial(recv.Type) {
-				g.unsupported("spawning a method call on a borrowed receiver")
-				return
-			}
-			vals = append(vals, g.genExpr(info.Recv, true))
-			typs = append(typs, recv.Type)
-		} else {
-			inst = g.instance(info.Fn, info.Binds)
-		}
-		for i, p := range inst.sig.Params {
-			if p.Mode != ast.Own && !isTrivial(p.Type) {
-				g.unsupported("spawning a call with borrowed arguments")
-				return
-			}
-			vals = append(vals, g.genExpr(info.Args[i], true))
-			typs = append(typs, p.Type)
-		}
-		g.emitThunkCall(inst, vals, typs)
-	default:
-		g.unsupported("spawning this expression")
-	}
-}
-
-// emitThunk builds the environment struct and task entry for a closure.
-func (g *Gen) emitThunk(captures []*types.Var, body func(), _ bool, lit *ast.FuncLit) {
-	g.thunkN++
-	env := fmt.Sprintf("dxc_env%d", g.thunkN)
-	thunk := fmt.Sprintf("dxc_thunk%d", g.thunkN)
-	var def strings.Builder
-	fmt.Fprintf(&def, "struct %s {", env)
-	type cap struct {
-		v    *types.Var
-		src  *cvar
-		t    types.Type
-		name string
-	}
-	var caps []cap
-	for i, v := range captures {
-		src := g.fn.vars[v]
-		if src == nil {
-			g.errorf("internal: captured variable %s has no C local", v.Name())
-			continue
-		}
-		t := g.subst(v.Type)
-		c := cap{v: v, src: src, t: t, name: fmt.Sprintf("c%d", i)}
-		caps = append(caps, c)
-		fmt.Fprintf(&def, " %s %s;", g.cType(t), c.name)
-	}
-	if len(caps) == 0 {
-		def.WriteString(" char _;")
-	}
-	def.WriteString(" };\n")
-	g.typeDefs.WriteString(def.String())
-	// Fill the environment: moves clear the source's flag.
-	e := g.tmp("env")
-	g.w("struct %s *%s = malloc(sizeof *%s);", env, e, e)
-	for _, c := range caps {
-		src := c.src.name
-		if c.src.ptr {
-			src = "(*" + src + ")"
-		}
-		g.w("%s->%s = %s;", e, c.name, src)
-		if c.src.owned && !c.v.Borrowed {
-			g.w("%s = 0;", c.src.live)
-		}
-		if fn := g.shareFn(c.t); fn != "" && !c.v.Borrowed {
-			g.w("%s(&%s->%s);", fn, e, c.name)
-		}
-	}
-	g.w("dx_spawn(%s, %s);", thunk, e)
-	// The entry function: captures become owned locals.
-	outer := g.fn
-	fs := newFnState(outer.inst)
-	g.begin(fs, outer.file, outer.pos)
-	g.fn = fs
-	g.pushScope(false, "")
-	g.w("struct %s *env = p;", env)
-	if lit != nil && lit.Body != nil {
-		fs.frameVars = g.deferVars(lit.Body)
-	}
-	for _, c := range caps {
-		cv := g.newLocal(c.v, c.t)
-		cv.owned = cv.owned && !c.v.Borrowed
-		g.declLocal(cv, "env->"+c.name)
-		if cv.owned {
-			g.w("%s = 1;", cv.live)
-			g.addCleanup(cleanup{v: cv})
-		}
-	}
-	g.w("free(env);")
-	body()
-	g.popScope()
-	g.w("@POP@")
-	g.fn = outer
-	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
-	g.funcs.WriteString(g.assemble("static void "+thunk+"(void *p)", fs, thunk))
-}
-
-// fnValueCaller returns a C function that calls a function value of
-// type sig with the arguments that follow it: what a task spawned on
-// `f(a, b)` runs, for both backends. The value is taken as bits and
-// not dropped: a function value that crosses tasks owns nothing.
-func (g *Gen) fnValueCaller(sig *types.Signature) *fnInst {
-	hsig := &types.Signature{Result: sig.Result}
-	hsig.Params = append(hsig.Params, &types.Param{Name: "f", Type: sig, Mode: ast.Own})
-	hsig.Params = append(hsig.Params, sig.Params...)
-	key := "callfn:" + g.typeKey(sig)
-	name, ok := g.helpers[key]
-	if !ok {
-		name = g.uniqueName("dxh_callfn_" + g.mangle(sig))
-		g.helpers[key] = name
-		params := []string{g.cType(sig) + " p_f"}
-		args := []string{"p_f.env"}
-		for i, p := range sig.Params {
-			params = append(params, fmt.Sprintf("%s p_%d", g.paramCType(p), i))
-			args = append(args, fmt.Sprintf("p_%d", i))
-		}
-		ret := ""
-		if sig.Result != nil {
-			ret = "return "
-		}
-		header := fmt.Sprintf("static %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
-		fmt.Fprintf(&g.protos, "%s;\n", header)
-		fmt.Fprintf(&g.funcs, "%s {\n\t%sp_f.fn(%s);\n}\n\n", header, ret, strings.Join(args, ", "))
-	}
-	return &fnInst{name: name, sig: hsig}
-}
-
-// emitThunkCall builds a task that calls inst with evaluated arguments.
-func (g *Gen) emitThunkCall(inst *fnInst, vals []string, typs []types.Type) {
-	g.thunkN++
-	env := fmt.Sprintf("dxc_env%d", g.thunkN)
-	thunk := fmt.Sprintf("dxc_thunk%d", g.thunkN)
-	var def strings.Builder
-	fmt.Fprintf(&def, "struct %s {", env)
-	for i, t := range typs {
-		fmt.Fprintf(&def, " %s a%d;", g.cType(t), i)
-	}
-	if len(typs) == 0 {
-		def.WriteString(" char _;")
-	}
-	def.WriteString(" };\n")
-	g.typeDefs.WriteString(def.String())
-	e := g.tmp("env")
-	g.w("struct %s *%s = malloc(sizeof *%s);", env, e, e)
-	for i, v := range vals {
-		g.w("%s->a%d = %s;", e, i, v)
-		if fn := g.shareFn(typs[i]); fn != "" {
-			g.w("%s(&%s->a%d);", fn, e, i)
-		}
-	}
-	g.w("dx_spawn(%s, %s);", thunk, e)
-	var args []string
-	for i := range typs {
-		args = append(args, fmt.Sprintf("env->a%d", i))
-	}
-	var body strings.Builder
-	fmt.Fprintf(&body, "static void %s(void *p) {\n\tstruct %s *env = p;\n", thunk, env)
-	if inst.sig.Result != nil {
-		fmt.Fprintf(&body, "\t%s r = %s(%s);\n", g.cType(inst.sig.Result), g.entryV(inst), strings.Join(args, ", "))
-		if d := g.dropStmt(inst.sig.Result, "r"); d != "" {
-			fmt.Fprintf(&body, "\t%s\n", d)
-		}
-	} else {
-		fmt.Fprintf(&body, "\t%s(%s);\n", g.entryV(inst), strings.Join(args, ", "))
-	}
-	body.WriteString("\tfree(env);\n}\n")
-	fmt.Fprintf(&g.protos, "static void %s(void *p);\n", thunk)
-	if g.debug {
-		// The task's entry is the spawn statement's line.
-		g.funcs.WriteString(onLine(g.fn.file, g.fn.pos, body.String()) + lineReset + "\n\n")
-		return
-	}
-	body.WriteString("\n")
-	g.funcs.WriteString(body.String())
-}
-
 // ---------------------------------------------------------------------------
 // Places
 
@@ -1876,14 +1886,14 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			if _, held := g.info.XlBorrow[x].(checker.XlOp); held && !reading {
 				// Passed by & and counted for the call, which checks
 				// the box when it takes it (xlExclBegin).
-				return fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field))
+				return g.boxSel(sel, fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field)), !reading)
 			}
 			if r, ok := ht.(*types.Ref); ok && r.Mut && !reading {
 				// A place to change: the box may hold the borrows the
 				// checker counted, and no other.
-				return fmt.Sprintf("(*({ %s h_ = %s; dx_xl_check_n(&h_->hdr, %d); &h_->val.%s; }))", g.cType(ht), h, g.info.XlHeld[x], selFieldC(x, sel.Field))
+				return g.boxSel(sel, fmt.Sprintf("(*({ %s h_ = %s; dx_xl_check_n(&h_->hdr, %d); &h_->val.%s; }))", g.cType(ht), h, g.info.XlHeld[x], selFieldC(x, sel.Field)), true)
 			}
-			return fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field))
+			return g.boxSel(sel, fmt.Sprintf("%s->val.%s", h, selFieldC(x, sel.Field)), !reading)
 		}
 		var base string
 		if g.isPlace(x.X) || g.throughHandle(x.X) {
@@ -1891,7 +1901,9 @@ func (g *Gen) genPlace(e ast.Expr) string {
 		} else {
 			base = g.genExpr(x.X, false)
 		}
-		return fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field))
+		// A boxed field's cell is made unique before it is changed
+		// (boxed.go); read, it is looked through.
+		return g.boxSel(sel, fmt.Sprintf("%s.%s", base, selFieldC(x, sel.Field)), g.fn.reading == 0)
 	case *ast.IndexExpr:
 		if call := g.info.IndexMuts[x]; call != nil {
 			return "(*" + g.genExpr(call, false) + ")" // the place index_mut returns
@@ -1924,7 +1936,15 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			}
 		}
 		idx := g.indexValue(x.Index[0])
-		return g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
+		at := g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x), x.Index[0].Pos())
+		if g.fn.reading == 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) && g.changeable(x.X) && !g.hoistedKey(g.fn.uniq, x.X) {
+			// An element to change, or to lend to a change: the list's
+			// buffer is made its own first (listMut).
+			if m := g.listMut(g.typeOf(x.X), base); m != "" {
+				return fmt.Sprintf("(*({ %s &%s; }))", m, at)
+			}
+		}
+		return at
 	case *ast.UnaryExpr:
 		if x.Op == token.MUL {
 			return "(*" + g.genExpr(x.X, false) + ")"
@@ -2005,18 +2025,18 @@ func (g *Gen) readPlace(e ast.Expr) string {
 // elementAt returns an lvalue for element idx of a collection with a
 // bounds check, or without one when the index is proven to be within
 // it (bounds.go).
-func (g *Gen) elementAt(t types.Type, base, idx string, proven bool) string {
+func (g *Gen) elementAt(t types.Type, base, idx string, proven bool, at token.Pos) string {
 	switch u := types.Underlying(t).(type) {
 	case *types.Slice:
 		if proven {
 			return fmt.Sprintf("%s.ptr[%s]", base, idx)
 		}
-		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %s.len); &%s.ptr[i_]; }))", idx, base, base)
+		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds_s(i_, %s.len, %s); &%s.ptr[i_]; }))", idx, base, g.site(at), base)
 	case *types.Array:
 		if proven {
 			return fmt.Sprintf("%s.a[%s]", base, idx)
 		}
-		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %d); &%s.a[i_]; }))", idx, u.Len, base)
+		return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds_s(i_, %d, %s); &%s.a[i_]; }))", idx, u.Len, g.site(at), base)
 	case *types.Opaque:
 		if u.Name == "Simd" {
 			// A lane: a vector's element is no object, so the index is
@@ -2031,7 +2051,7 @@ func (g *Gen) elementAt(t types.Type, base, idx string, proven bool) string {
 			if proven {
 				return fmt.Sprintf("%s.items[%s]", base, idx)
 			}
-			return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds(i_, %s.len); &%s.items[i_]; }))", idx, base, base)
+			return fmt.Sprintf("(*({ dx_size i_ = %s; dx_bounds_s(i_, %s.len, %s); &%s.items[i_]; }))", idx, base, g.site(at), base)
 		}
 		if n, ok := t.(*types.Named); ok && isMapType(t) {
 			// base is addressable: a place, or a temporary of the caller's.
@@ -2161,9 +2181,34 @@ func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
 			if builtinNumber(ot) == nil {
 				return false, false
 			}
+			if b := basicOf(ot); b != nil && litBelow(x.Y, shiftKinds[b.Name].bits) {
+				// A count written as a number below the width: the shift
+				// cannot fail its check (constShift writes it without one).
+				return true, traps
+			}
 			return true, true
 		}
 		return false, false
+	case *ast.CallExpr:
+		// T.wrapping_add, _sub or _mul of an integer of 64 bits or
+		// fewer: one C expression, defined for every input (genIntOp).
+		ci := g.info.Calls[x]
+		if ci == nil || ci.Kind != checker.CallIntOp || g.info.Erased[x] != nil || len(ci.Args) != 2 {
+			return false, false
+		}
+		mode, op, ok := checker.IntOp(ci.Conv)
+		if !ok || mode != "wrapping" || (op != "add" && op != "sub" && op != "mul") || wideKind(g.subst(ci.ConvType)) != "" {
+			return false, false
+		}
+		traps := false
+		for _, a := range ci.Args {
+			aok, atraps := g.codeFree(a)
+			if !aok {
+				return false, false
+			}
+			traps = traps || atraps
+		}
+		return true, traps
 	case *ast.IndexExpr:
 		// An element of an array, a slice or a string, read where it
 		// lies: a bounds check and a load. A list's or a map's index is
@@ -2188,6 +2233,24 @@ func (g *Gen) codeFree(e ast.Expr) (ok, traps bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// litBelow reports whether e is an integer literal from 0 to bits less
+// one; bits 0 (a kind not in shiftKinds) is never.
+func litBelow(e ast.Expr, bits int64) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT || bits == 0 {
+		return false
+	}
+	n, err := strconv.ParseInt(strings.ReplaceAll(lit.Lit, "_", ""), 0, 64)
+	return err == nil && n >= 0 && n < bits
 }
 
 // builtinNumber returns t as a built-in integer or float type, not a
@@ -2311,6 +2374,21 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 	if lit := g.info.Literals[e]; lit != nil {
 		return g.genLiteral(lit, consume)
 	}
+	if consume && g.valueCopy(e) {
+		// A value taken where its source stays: read, then copied.
+		t := g.typeOf(e)
+		v := g.genExpr(e, false)
+		if isTrivial(t) {
+			return v
+		}
+		// Copied now, into a value of its own: what follows, as the
+		// drop of an assignment's old value (x = x), may free the
+		// source.
+		c, d := g.tmp("vc"), g.tmp("vd")
+		g.w("%s %s = %s;", g.cType(t), c, v)
+		g.w("%s %s = %s(&%s);", g.cType(t), d, g.copyFn(t), c)
+		return d
+	}
 	if g.fn.reading > 0 {
 		// An operand inside a place that is read is its own
 		// expression: what it changes is checked.
@@ -2342,6 +2420,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	if op := g.info.VariantOps[e]; op != nil {
 		return g.genVariantOp(op)
 	}
+	if lit := g.info.FnAdapts[e]; lit != nil {
+		// A function that lends, where one that keeps is wanted: the
+		// closure that stands for it (checker's fnadapt.go).
+		return g.genExpr(lit, consume)
+	}
 	if c, ok := e.(*ast.CallExpr); ok {
 		if am := g.info.ArenaMakes[c]; am != nil {
 			return g.genArenaMake(c, am)
@@ -2364,6 +2447,8 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		return g.genFString(x, consume)
 	case *ast.CmdLit:
 		return g.genExpr(g.info.Erased[x], consume) // the block that builds its Pipeline
+	case *ast.CollectionLit:
+		return g.genExpr(g.info.Erased[x], consume) // the block that builds the collection
 	case *ast.UnaryExpr:
 		return g.genUnary(x, consume)
 	case *ast.BinaryExpr:
@@ -2379,6 +2464,9 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 	case *ast.TupleLit:
 		return g.genTupleLit(x, consume)
 	case *ast.ArrayLit:
+		if inner := g.info.Erased[x]; inner != nil {
+			return g.genExpr(inner, consume) // [] where a List is wanted: [T][]
+		}
 		return g.genArrayLit(x, consume)
 	case *ast.TryExpr:
 		return g.genTry(x, consume)
@@ -2484,10 +2572,13 @@ func (g *Gen) genSortInline(ci *checker.CallInfo, lit *ast.FuncLit) {
 	g.sortN++
 	name := fmt.Sprintf("dxs_site%d", g.sortN)
 	fmt.Fprintf(&g.funcs, "static inline bool %s_less(void *ctx, const %s *a, const %s *b) { %s *f = ctx; return %s(f->env, *a, *b); }\n", name, ct, ct, fnT, thunk)
-	fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n\n", name, ct, name)
+	fmt.Fprintf(&g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less, %d)\n\n", name, ct, name, sortWipe(g.subst(recvT.Args[0])))
 	fmt.Fprintf(&g.protos, "static void %s(%s *a, dx_size n, void *ctx);\n", name, ct)
 	less := g.tmp("less")
 	g.w("%s %s = %s;", fnT, less, fv)
+	if m := g.listMut(recvT, place); m != "" {
+		g.w("%s", m)
+	}
 	g.w("%s(%s.items, %s.len, &%s);", name, place, place, less)
 	if d := g.dropStmt(fnType, less); d != "" {
 		g.w("%s", d)
@@ -2536,7 +2627,8 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	if f.Extern != "" {
 		return inst.name
 	}
-	sig, ok := g.subst(g.typeOf(x)).(*types.Signature)
+	// A C pointer type may be named, type Cmp = extern "c" fn(...).
+	sig, ok := types.Underlying(g.subst(g.typeOf(x))).(*types.Signature)
 	if !ok {
 		return g.entryV(inst)
 	}
@@ -2553,6 +2645,7 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	}
 	name := g.uniqueName("dxcb_" + sanitize(f.Name()))
 	g.callbacks[inst] = name
+	g.cFaces = true
 	st := g.ensureType(sig)
 	var params, args, inits []string
 	for i, p := range sig.Params {
@@ -2568,7 +2661,12 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	if sig.Result != nil {
 		assign, ret = "a->r = ", " return "+toCABI(sig.Result, "a.r")+";"
 	}
-	fmt.Fprintf(&g.protos, "static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
+	proto := fmt.Sprintf("static %s %s(%s);\n", rt, name, strings.Join(params, ", "))
+	g.protos.WriteString(proto)
+	if g.cbProtos == nil {
+		g.cbProtos = map[string]string{}
+	}
+	g.cbProtos[name] = proto
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, g.entryV(inst), strings.Join(args, ", "))
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) { struct %s_args a = { 0%s }; dx_callback_call(%s_thunk, &a);%s }\n",
 		rt, name, strings.Join(params, ", "), st, strings.Join(inits, ""), name, ret)
@@ -2648,9 +2746,13 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		// instance was made for.
 		if n, t, ok := constParam(o, g.currentBinds()); ok {
 			if k := wideKind(t); k != "" {
-				return wideLit(k, big.NewInt(int64(n)))
+				return wideLit(k, n)
 			}
-			return fmt.Sprintf("((%s)%dLL)", g.cType(t), n)
+			if !n.IsInt64() {
+				// Past a signed long long: spelled unsigned, as C wants.
+				return fmt.Sprintf("((%s)%sULL)", g.cType(t), n)
+			}
+			return fmt.Sprintf("((%s)%sLL)", g.cType(t), n)
 		}
 	}
 	g.unsupported("identifier " + x.Name)
@@ -2696,16 +2798,16 @@ func (g *Gen) genExprHint(e ast.Expr, hint types.Type, consume bool) string {
 
 // constParam returns the value and the type of the constant parameter
 // that o names, in the instance being generated.
-func constParam(o *types.TypeName, binds map[*types.TypeParam]types.Type) (int64, types.Type, bool) {
+func constParam(o *types.TypeName, binds map[*types.TypeParam]types.Type) (*big.Int, types.Type, bool) {
 	tp, ok := o.Type.(*types.TypeParam)
 	if !ok || !tp.IsConst() {
-		return 0, nil, false
+		return nil, nil, false
 	}
 	cv, ok := binds[tp].(*types.ConstValue)
 	if !ok {
-		return 0, nil, false
+		return nil, nil, false
 	}
-	return cv.Val, tp.Bounds[0], true
+	return cv.Int(), tp.Bounds[0], true
 }
 
 // genLitTyped renders a literal; hint supplies the type when the literal
@@ -2875,7 +2977,7 @@ func (g *Gen) litObject(s string) int {
 		if g.bridge {
 			linkage = "" // the IR refers to literals by name
 		}
-		fmt.Fprintf(&g.lits, "%sstruct { dx_hdr hdr; dx_size len; char data[%d]; } dxl_%d = { {0, DX_IMMORTAL, 0}, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), esc.String())
+		fmt.Fprintf(&g.lits, "%sstruct { dx_hdr hdr; dx_size len; dx_size cap; char data[%d]; } dxl_%d = { {0, DX_IMMORTAL, 0}, %d, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), len(s), esc.String())
 	}
 	return idx
 }
@@ -2885,8 +2987,72 @@ func unescape(s string) string { return lexer.Unescape(s) }
 func (g *Gen) genFString(x *ast.FString, consume bool) string {
 	sb := g.tmp("sb")
 	g.w("dx_sb %s = dx_sb_new();", sb)
+	if n, ok := g.fstringBound(x); ok {
+		g.w("dx_sb_reserve_exact(&%s, %d);", sb, n)
+	}
+	// A part that leaves the statement early (a ?) leaves the builder
+	// and what it holds: the statement drops it on that way out, under
+	// a flag cleared once every part is in (inOrderMoved's reason).
+	var held *cvar
+	for _, part := range x.Parts {
+		if part.X != nil && mayLeave(part.X) {
+			flag := sb + "_l"
+			g.w("_Bool %s = 1;", flag)
+			held = &cvar{name: sb, cond: flag, dropC: fmt.Sprintf("dx_str_drop(dx_sb_into_string(&%s));", sb)}
+			g.fn.temps = append(g.fn.temps, held)
+			break
+		}
+	}
 	g.genFStringInto(x, sb)
+	if held != nil {
+		g.release(held)
+	}
 	return g.ownedTemp(types.Typ[types.String], fmt.Sprintf("dx_sb_into_string(&%s)", sb), consume)
+}
+
+// fstringFirstBlock is the room a builder's first block has when
+// nothing was reserved (dx_sb_reserve).
+const fstringFirstBlock = 64
+
+// fstringBound is the most bytes an f-string can come to, when its
+// parts say so before it runs: literal text, and integers, bools and
+// runes written without a spec. Such an f-string reserves that much
+// and its string keeps a block of that size, where the first block of
+// a builder is 64 bytes whatever is written to it: f"key-{i}" is 24
+// bytes at most. An f-string with a part of any length (a string, a
+// float, a value with its own format, a spec's width) has no bound, and
+// one whose bound reaches the first block's size gains nothing from it.
+func (g *Gen) fstringBound(x *ast.FString) (int, bool) {
+	n := 0
+	for _, part := range x.Parts {
+		if part.X == nil {
+			n += len(unescape(part.Text))
+			continue
+		}
+		if part.Spec != "" {
+			return 0, false
+		}
+		b, ok := g.typeOf(part.X).(*types.Basic)
+		if !ok {
+			return 0, false
+		}
+		switch {
+		case b.Kind == types.Bool:
+			n += len("false")
+		case b.Kind == types.Rune:
+			n += 4 // UTF-8's longest
+		case b.Kind == types.U128 || b.Kind == types.I128:
+			n += 40 // 39 digits and a sign
+		case b.IsInteger() && !b.IsUntyped():
+			n += 20 // 2^64 has 20 digits; -2^63 has 19 and a sign
+		default:
+			return 0, false
+		}
+	}
+	if n == 0 || n >= fstringFirstBlock {
+		return 0, false
+	}
+	return n, true
 }
 
 // genFStringInto appends the pieces of an f-string to the dx_sb at sb,
@@ -2949,6 +3115,13 @@ func (g *Gen) pushPadded(sb string, t types.Type, val, lit string, n int) {
 }
 
 func (g *Gen) pushFormatted(sb string, t types.Type, val string) {
+	if g.derivesFormat(t) {
+		// A struct, an enum, a collection or bytes, through its derived
+		// helper (derivefmt.go), which reads a copy of the value.
+		v := g.tmp("fv")
+		g.w("{ %s %s = %s; %s(&%s, &%s); }", g.cType(t), v, val, g.fmtFn(t), sb, v)
+		return
+	}
 	switch u := t.(type) {
 	case *types.Basic:
 		switch {
@@ -3004,6 +3177,17 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	}
 	switch x.Op {
 	case token.AND:
+		if call, ok := unparen(x.X).(*ast.CallExpr); ok {
+			if ci := g.info.Calls[call]; ci != nil && ci.Kind == checker.CallConversion && ci.Conv == "view" {
+				// &(w as []f64) for a mut slice parameter: w's
+				// storage under the other name, in a temporary the
+				// callee may write through and may narrow, as
+				// &w[..] is.
+				name := g.tmp("v")
+				g.w("%s %s = %s;", g.cType(g.subst(g.typeOf(call))), name, g.genExpr(call, false))
+				return "&" + name
+			}
+		}
 		if ix, ok := unparen(x.X).(*ast.IndexExpr); ok {
 			if _, ok := ix.Index[0].(*ast.RangeExpr); ok {
 				// &xs[a..b] for a mut slice parameter: a view of
@@ -3027,7 +3211,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		if _, ok := g.optNiche(optT); ok {
 			g.w("if (!dx_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
 		} else {
-			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
+			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
 		_ = ct
 		return g.resultTemp(o, optT, consume)
@@ -3093,6 +3277,51 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 
 // arith returns the C expression for an arithmetic operation with the
 // overflow checks of SPEC §4.3.
+// shiftKinds are the integer kinds a constant shift is written for in
+// line: their width in bits and the unsigned C type a left shift is done
+// in, as dx_shl_ does it (deox_core.h, DX_INT_OPS).
+var shiftKinds = map[string]struct {
+	bits int64
+	u    string
+}{
+	"i8": {8, "dx_u8"}, "u8": {8, "dx_u8"}, "i16": {16, "dx_u16"}, "u16": {16, "dx_u16"},
+	"i32": {32, "dx_u32"}, "u32": {32, "dx_u32"}, "i64": {64, "dx_u64"}, "u64": {64, "dx_u64"},
+	"int": {64, "dx_u64"},
+}
+
+// constCount matches a count the generator wrote as a constant, 14 or
+// ((dx_u64)14LL): the text it writes for an expression the checker
+// folded to a constant (genLitTyped), and for nothing else; a count is
+// never taken to be small from what analysis knows of a variable. A
+// negative one (-1) does not match and keeps the check.
+var constCount = regexp.MustCompile(`^(?:\(\(dx_[a-z0-9]+\))?([0-9]+)(?:U?LL|U)?\)?$`)
+
+// constShift reports whether b, the count of a shift of the integer kind
+// kind, is a constant below the width, and the unsigned C type of the
+// width. Such a shift cannot fail dx_shl_/dx_shr_'s check, and an
+// unoptimized build that inlines the helper (DX_CHECK_FN) gives each of
+// its locals a slot of its own: sha512's compress, a thousand rotations,
+// had a 39 KB frame in a fast build (stack-frames notes). The 128-bit
+// kinds are not in shiftKinds: their shifts stay the runtime's
+// functions (dx_shl_u128), which a constant count does not change. The
+// LLVM backend checks a shift's count in line (a compare and a branch),
+// with no helper and no frame cost, and is left as it is.
+func constShift(kind, b string) (string, bool) {
+	k, ok := shiftKinds[kind]
+	if !ok {
+		return "", false
+	}
+	m := constCount.FindStringSubmatch(b)
+	if m == nil {
+		return "", false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil || n >= k.bits {
+		return "", false
+	}
+	return k.u, true
+}
+
 func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && bt.IsHalf() {
 		// Through f32, rounded back (docs/f16.md).
@@ -3126,8 +3355,21 @@ func (g *Gen) arith(op token.Kind, t types.Type, a, b string) string {
 		case token.REM:
 			return fmt.Sprintf("dx_rem_%s(%s, %s)", kind, a, b)
 		case token.SHL:
+			if u, ok := constShift(kind, b); ok {
+				// A constant count below the width cannot fail its
+				// check: dx_shl_'s own expression, its operand made a T
+				// as its parameter is, without the check (constShift).
+				ct := g.cType(t)
+				return fmt.Sprintf("((%s)((%s)(%s)(%s) << %s))", ct, u, ct, a, b)
+			}
 			return fmt.Sprintf("dx_shl_%s(%s, DX_COUNT(%s))", kind, a, b)
 		case token.SHR:
+			if _, ok := constShift(kind, b); ok {
+				// dx_shr_'s return a >> n, the result made a T as its
+				// return makes it.
+				ct := g.cType(t)
+				return fmt.Sprintf("((%s)((%s)(%s) >> %s))", ct, ct, a, b)
+			}
 			return fmt.Sprintf("dx_shr_%s(%s, DX_COUNT(%s))", kind, a, b)
 		}
 	}
@@ -3154,15 +3396,6 @@ func userCompares(t types.Type, op token.Kind) bool {
 		return n.Method("equals") != nil
 	}
 	return n.Method("compare") != nil
-}
-
-// sizeOffsetFn is the runtime function of size + offset or size -
-// offset, an operator or its compound assignment.
-func sizeOffsetFn(op token.Kind) string {
-	if op == token.SUB || op == token.SUB_ASSIGN {
-		return "dx_sub_size_offset"
-	}
-	return "dx_add_size_offset"
 }
 
 // mixedCompare compares two integers of different types by their
@@ -3256,7 +3489,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		is := fmt.Sprintf("(%s.tag == %d)", v, tt.Variant.Variant.Index)
 		if isNicheOption(g, en) {
 			is = g.optIsNone(en, v)
-			if tt.Variant.Variant.Index == 0 {
+			if tt.Variant.Variant.Name == "Some" {
 				is = g.optIsSome(en, v)
 			}
 		}
@@ -3267,10 +3500,6 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 	}
 	if g.info.MixedCompares[x] {
 		return g.mixedCompare(x)
-	}
-	if g.info.SizeOffsets[x] {
-		a := g.pin(g.genExpr(x.X, false), x.X, x.Y)
-		return fmt.Sprintf("%s(%s, %s)", sizeOffsetFn(x.Op), a, g.genExpr(x.Y, false))
 	}
 	a := g.pin(g.genExprHint(x.X, t, false), x.X, x.Y)
 	b := g.genExprHint(x.Y, t, false)
@@ -3325,6 +3554,11 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
+	if g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): added as unsigned, which wraps.
+		return fmt.Sprintf("((%s)((uint64_t)(%s) + (uint64_t)(%s)))", g.cType(t), a, b)
+	}
 	expr := g.arith(x.Op, t, a, b)
 	if bt, ok := types.Underlying(t).(*types.Basic); ok && (bt.Kind == types.String || bt.Kind == types.Bytes) {
 		return g.ownedTemp(t, expr, consume)
@@ -3360,12 +3594,7 @@ func (g *Gen) genLogical(x *ast.BinaryExpr) string {
 	}
 	g.w("%s = %s;", r, b)
 	for i := len(g.fn.temps) - 1; i >= n; i-- {
-		cv := g.fn.temps[i]
-		if cv.cond != "" {
-			g.w("if (%s) { %s }", cv.cond, g.dropStmt(cv.typ, cv.name))
-			continue
-		}
-		g.w("%s", g.dropStmt(cv.typ, cv.name))
+		g.dropTemp(g.fn.temps[i])
 	}
 	g.fn.temps = g.fn.temps[:n]
 	g.fn.indent--
@@ -3406,7 +3635,7 @@ func (g *Gen) genSelector(x *ast.SelectorExpr, consume bool) string {
 			// its bits.
 			return g.bitsReadC(g.bitsOfRecv(sel.Recv), sel.Bits, field)
 		}
-		return field
+		return g.boxSel(sel, field, false)
 	case checker.SelVariant:
 		if vi := g.info.Variants[x]; vi != nil {
 			return g.variantValue(vi, nil, consume)
@@ -3480,6 +3709,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		bt = g.tmp("b")
 		g.w("%s *%s = &%s;", g.cType(xt), bt, g.genPlace(x.X))
 		bt = "(*" + bt + ")"
+		if m := g.listMut(xt, bt); m != "" && !g.hoistedKey(g.fn.uniq, x.X) {
+			g.w("%s", m) // written through: a buffer of its own
+		}
 		g.fn.mutSlice++
 	} else if g.isPlace(x.X) {
 		// Index the storage itself: no copy of the aggregate, and an
@@ -3508,22 +3740,22 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 			if hi == "" {
 				hi = bt + ".len"
 			}
-			return fmt.Sprintf("dx_str_slice(%s, %s, %s)", bt, lo, hi)
+			return fmt.Sprintf("dx_str_slice_s(%s, %s, %s, %s)", bt, lo, hi, g.site(x.Pos()))
 		case *types.Slice:
 			if hi == "" {
 				hi = bt + ".len"
 			}
-			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_bounds(lo_, hi_, %s.len); (%s){ %s.ptr + lo_, hi_ - lo_ }; })", lo, hi, bt, g.cType(rt), bt)
+			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_s(lo_, hi_, %s.len, %s); (%s){ %s.ptr + lo_, hi_ - lo_ }; })", lo, hi, bt, g.site(x.Pos()), g.cType(rt), bt)
 		case *types.Array:
 			if hi == "" {
 				hi = fmt.Sprint(u.Len)
 			}
-			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_bounds(lo_, hi_, %d); (%s){ %s.a + lo_, hi_ - lo_ }; })", lo, hi, u.Len, g.cType(rt), bt)
+			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_s(lo_, hi_, %d, %s); (%s){ %s.a + lo_, hi_ - lo_ }; })", lo, hi, u.Len, g.site(x.Pos()), g.cType(rt), bt)
 		case *types.Opaque:
 			if hi == "" {
 				hi = bt + ".len"
 			}
-			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_bounds(lo_, hi_, %s.len); (%s){ %s.items + lo_, hi_ - lo_ }; })", lo, hi, bt, g.cType(rt), bt)
+			return fmt.Sprintf("({ dx_size lo_ = %s, hi_ = %s; dx_slice_s(lo_, hi_, %s.len, %s); (%s){ %s.items + lo_, hi_ - lo_ }; })", lo, hi, bt, g.site(x.Pos()), g.cType(rt), bt)
 		}
 		g.unsupported("slicing " + xt.String())
 		return "0"
@@ -3533,9 +3765,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		if g.indexProven(x) {
 			return fmt.Sprintf("((dx_u8)%s.buf->data[%s.off + (%s)])", bt, bt, idx)
 		}
-		return fmt.Sprintf("dx_str_at(%s, %s)", bt, idx)
+		return fmt.Sprintf("dx_str_at_s(%s, %s, %s)", bt, idx, g.site(x.Index[0].Pos()))
 	}
-	return g.elementAt(xt, bt, idx, g.indexProven(x))
+	return g.elementAt(xt, bt, idx, g.indexProven(x), x.Index[0].Pos())
 }
 
 func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
@@ -3552,7 +3784,7 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	for i, fi := range x.Fields {
 		exprs[i] = fi.Value
 	}
-	vals := g.inOrder(exprs, func(i int) string {
+	vals := g.inOrderMoved(exprs, func(i int) types.Type { return g.structFieldType(n, x.Fields[i].Name) }, func(i int) string {
 		ft := g.structFieldType(n, x.Fields[i].Name)
 		return g.coerce(g.genExpr(x.Fields[i].Value, true), g.typeOf(x.Fields[i].Value), ft)
 	})
@@ -3560,7 +3792,8 @@ func (g *Gen) genStructLit(x *ast.StructLit, consume bool) string {
 	for _, f := range st.Fields {
 		for i, fi := range x.Fields {
 			if fi.Name == f.Name {
-				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), vals[i]))
+				// A boxed field's value goes into a cell (boxed.go).
+				parts = append(parts, fmt.Sprintf(".%s = %s", fieldC(f.Name), g.fieldInit(n, g.structFieldType(n, f.Name), vals[i])))
 			}
 		}
 	}
@@ -3589,7 +3822,13 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 	if tt, ok := types.Underlying(g.subst(t)).(*types.Tuple); ok {
 		elemT = tt.Elems
 	}
-	for i, v := range g.inOrder(x.Elems, func(i int) string {
+	tupleT := func(i int) types.Type {
+		if i < len(elemT) {
+			return g.subst(elemT[i])
+		}
+		return g.typeOf(x.Elems[i])
+	}
+	for i, v := range g.inOrderMoved(x.Elems, tupleT, func(i int) string {
 		v := g.genExpr(x.Elems[i], true)
 		if i < len(elemT) {
 			// An element may be boxed into the interface its place wants.
@@ -3608,6 +3847,11 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		if at, ok := types.Underlying(t).(*types.Array); ok && at.Len == 0 {
 			// Nothing to zero: a 0 would be one element too many.
 			return g.ownedTemp(t, fmt.Sprintf("(%s){ }", g.cType(t)), consume)
+		}
+		if g.zeroNeedsInit(t) {
+			// [4]string{}: four empty strings, not four without a buffer;
+			// [4]Option[int]{}: four None, not four Some(0).
+			return g.ownedTemp(t, g.zeroValue(t), consume)
 		}
 		return g.ownedTemp(t, fmt.Sprintf("(%s){ 0 }", g.cType(t)), consume)
 	}
@@ -3631,9 +3875,26 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 		// does (simd.go).
 		elemT = lane
 	}
-	parts := g.inOrder(x.Elems, func(i int) string {
+	parts := g.inOrderMoved(x.Elems, func(i int) types.Type {
+		if elemT == nil {
+			return g.typeOf(x.Elems[i])
+		}
+		return g.subst(elemT)
+	}, func(i int) string {
 		return g.coerce(g.genExpr(x.Elems[i], true), g.typeOf(x.Elems[i]), elemT)
 	})
+	if at, ok := types.Underlying(g.subst(t)).(*types.Array); ok && at.Len > int64(len(parts)) && g.zeroNeedsInit(at.Elem) {
+		// [4]string{"a"}: the elements not given take the default, which
+		// is not zero bits (zeroNeedsInit): the array is the default,
+		// and the given elements are written over it, the default's
+		// owning nothing that would need a drop.
+		name := g.tmp("a")
+		g.w("%s %s = %s;", g.cType(t), name, g.zeroValue(t))
+		for i, p := range parts {
+			g.w("%s.a[%d] = %s;", name, i, p)
+		}
+		return g.ownedTemp(t, name, consume)
+	}
 	return g.ownedTemp(t, fmt.Sprintf("(%s){ .a = { %s } }", g.cType(t), strings.Join(parts, ", ")), consume)
 }
 
@@ -3652,8 +3913,9 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d }", ct, v.Index), consume)
 	}
 	fields := en.Underlying().(*types.Enum).Variants[v.Index].Fields
-	if payloads(en) > 1 {
-		// The union is zeroed and the variant then written into it,
+	if payloads(en) > 1 && !g.filled[g.typeKey(en)] {
+		// An enum fillEnum did not lay out with every byte a member:
+		// the union is zeroed and the variant then written into it,
 		// field by field, so that no byte of the value is left unset:
 		// a compound literal leaves the union's bytes past its
 		// variant indeterminate, and copied about and inlined, gcc 16
@@ -3666,16 +3928,18 @@ func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool)
 		g.w("memset(&%s, 0, sizeof %s);", name, name)
 		g.w("%s.tag = %d;", name, v.Index)
 		for i, a := range args {
-			g.w("%s.u.%s.%s = %s;", name, variantC(v.Name), fieldName(fields[i], i), a)
+			g.w("%s.u.%s.%s = %s;", name, variantC(v.Name), fieldName(fields[i], i), g.fieldInit(en, g.subst(fields[i].Type), a))
 		}
 		if !consume && !isTrivial(en) {
 			g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: en, owned: true})
 		}
 		return name
 	}
+	// One literal: a filled enum's pads, members it does not name, are
+	// zeroed with it (fillEnum).
 	var parts []string
 	for i, a := range args {
-		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), a))
+		parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(fields[i], i), g.fieldInit(en, g.subst(fields[i].Type), a)))
 	}
 	return g.ownedTemp(en, fmt.Sprintf("(%s){ .tag = %d, .u.%s = { %s } }", ct, v.Index, variantC(v.Name), strings.Join(parts, ", ")), consume)
 }
@@ -3737,16 +4001,26 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	}
 	switch ci.Kind {
 	case checker.CallVariant:
+		direct := g.fn != nil && g.fn.directRet == ast.Expr(x)
+		if direct {
+			g.fn.directRet = nil // not for the variants its arguments build
+		}
 		en := g.subst(ci.Variant.Enum).(*types.Named)
 		fields := en.Underlying().(*types.Enum).Variants[ci.Variant.Variant.Index].Fields
-		args := g.inOrder(ci.Args, func(i int) string {
+		args := g.inOrderMoved(ci.Args, func(i int) types.Type { return g.subst(fields[i].Type) }, func(i int) string {
 			return g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), fields[i].Type)
 		})
+		if direct {
+			return g.variantLiteral(ci.Variant, args)
+		}
 		return g.variantValue(ci.Variant, args, consume)
 	case checker.CallBuiltin:
 		return g.genBuiltinCall(x, ci, consume)
 	case checker.CallConversion:
 		t := g.subst(ci.ConvType)
+		if ci.Conv == "downcast" {
+			return g.genDowncast(t, ci.Args[0])
+		}
 		if ci.Conv == "shuffle" {
 			return g.simdShuffle(t, ci)
 		}
@@ -3756,6 +4030,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		if ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits" {
 			return g.floatBits(t, g.typeOf(ci.Args[0]), g.genExpr(ci.Args[0], false), ci.Conv)
+		}
+		if ci.Conv == "view" {
+			// A slice under its elements' other name, []float as
+			// []f64: the same pointer and length, in the other
+			// slice's struct. Nothing is copied or moved.
+			src := g.tmp("v")
+			g.w("%s %s = %s;", g.cType(g.subst(g.typeOf(ci.Args[0]))), src, g.genExpr(ci.Args[0], false))
+			return fmt.Sprintf("((%s){ %s.ptr, %s.len })", g.cType(t), src, src)
 		}
 		if ci.Conv == "rename" {
 			// Between a named type and what it is declared over: the
@@ -3785,9 +4067,16 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 		}
 		v := g.genExpr(ci.Args[0], false)
+		// The conversion's place, for its check's panic in a fast or -g
+		// build (convFail).
+		saved := g.convAt
+		g.convAt = x.Pos()
+		defer func() { g.convAt = saved }()
 		return g.convExprMode(g.typeOf(ci.Args[0]), t, v, ci.Conv)
 	case checker.CallIntOp:
 		return g.genIntOp(x, ci)
+	case checker.CallCarry:
+		return g.genCarry(x, ci)
 	case checker.CallEnumOp:
 		return g.genEnumOp(x, ci)
 	case checker.CallBitsOp:
@@ -3829,14 +4118,17 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		return g.ownedTemp(sig.Result, call, consume)
 	}
-	// buf.push(f"...") formats straight into buf: no temporary buffer,
-	// no counted string built, pushed and freed per call.
-	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
-		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "strbuf" && ci.Fn.Name() == "push" && ci.Derefs == 0 {
-		if fs, ok := ci.Args[0].(*ast.FString); ok {
-			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
-			return ""
-		}
+	// s.push(f"...") on a string formats straight into s's buffer, with
+	// no temporary string built, pushed and freed per call, unless the
+	// f-string reads s, whose buffer the pushes may move.
+	if g.stringPushFString(ci) != nil {
+		fs := ci.Args[0].(*ast.FString)
+		place := g.genPlace(ci.Recv)
+		sb := g.tmp("sb")
+		g.w("dx_sb %s = dx_str_take(&%s);", sb, place)
+		g.genFStringInto(fs, sb)
+		g.w("dx_str_put(&%s, &%s);", place, sb)
+		return ""
 	}
 	// xs.sort(fn(a, b) => ...) with a closure literal: a sort specialised
 	// to this call site, whose comparison is a direct call the C
@@ -3860,6 +4152,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// Function or method.
 	var inst *fnInst
 	var args []string
+	// What this call's arguments leave to do once it has returned
+	// (callArgs, the adapter); a call among the arguments has taken
+	// its own already.
+	posts := len(g.fn.posts)
 	var xlHandle string  // a ref mut receiver held exclusively for the call
 	var xlField ast.Expr // the handle a field receiver is reached through
 	if ci.Kind == checker.CallMethod {
@@ -3947,8 +4243,12 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args[0] = rp
 	}
 	callee := inst.name
-	if g.noPanicDirect(inst) {
+	if ci.Kind == checker.CallMethod && ci.Derefs == 0 && xlField == nil && g.uncheckedBuiltin(inst) && g.hoistedKey(g.fn.uniq, stripAnd(ci.Recv)) {
+		callee += "_u" // a list made its own before the loop (hoist.go)
+	} else if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
+	} else if g.scrubBody(inst) {
+		callee += "_sb" // scrubbed where this function is entered (scrub.go)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	if g.cpuIntrinsic(inst.fn) {
@@ -3956,7 +4256,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.neon = g.neon || g.info.Target.Resolve().Arch == "arm64"
 	}
 	g.cpuNeedC(x, inst.fn)
-	if g.info.LanesInBounds[x] {
+	if c, ok := g.simdFirstCall(inst, args, g.info.LanesInBounds[x]); ok {
+		// load_first or store_first in a function with AVX-512: the
+		// masked move, inline (simd.go).
+		call = c
+	} else if g.info.LanesInBounds[x] {
 		// A load or a store the source proves within its slice: the
 		// copy alone, with no check (simd.go).
 		if c, ok := g.simdLanesProven(inst, args); ok {
@@ -3968,11 +4272,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		if inst.sig.Result == nil || isNever(inst.sig.Result) {
 			g.w("%s;", call)
 			g.w("dx_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+			g.afterCall(posts)
 			return ""
 		}
 		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
 	}
-	if inst.fn.Extern != "" && inst.fn.Extern != "js" {
+	if isAsmFunc(inst.fn) {
+		// The program's own code, called where the caller runs (asmfunc.go).
+		call = asmDirectCall(inst, args)
+	} else if inst.fn.Extern != "" && inst.fn.Extern != "js" {
 		// On the system stack, through the wrapper of the C pointer type
 		// with this signature; the Func carries the ABI, its Signature
 		// does not. A JavaScript function is called directly: a wasm
@@ -3986,16 +4294,69 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	}
 	if inst.sig.Result == nil {
 		g.w("%s;", call)
+		g.afterCall(posts)
 		return ""
 	}
 	if isNever(inst.sig.Result) {
 		g.w("%s;", call)
+		g.fn.posts = g.fn.posts[:posts]
 		return ""
 	}
+	if g.liesOwned(ci.Sig, inst.sig) {
+		// Checked against a bound whose method gives its result owned,
+		// and this instance's method returns a part of an argument with
+		// no count, by its body (#608 step 11, part 2b-ii): the call's
+		// result is copied here, and is the caller's as it was checked.
+		rt := g.subst(inst.sig.Result)
+		call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
+		r := g.ownedTemp(inst.sig.Result, call, consume)
+		g.afterCall(posts)
+		return r
+	}
 	if isTrivial(inst.sig.Result) || inst.sig.ResultBorrow {
+		if len(g.fn.posts) > posts {
+			// The call is made now, so that what follows it does.
+			r := g.tmp("r")
+			g.w("%s %s = %s;", g.cType(inst.sig.Result), r, call)
+			g.afterCall(posts)
+			return r
+		}
 		return call
 	}
-	return g.ownedTemp(inst.sig.Result, call, consume)
+	r := g.ownedTemp(inst.sig.Result, call, consume)
+	g.afterCall(posts)
+	return r
+}
+
+// afterCall runs what the arguments of the call that has just been
+// written left for after it, those from index from on.
+func (g *Gen) afterCall(from int) {
+	todo := append([]func(){}, g.fn.posts[from:]...)
+	g.fn.posts = g.fn.posts[:from]
+	for _, f := range todo {
+		f()
+	}
+}
+
+// localVar is the local or parameter an argument names, nil for any
+// other expression.
+func (g *Gen) localVar(e ast.Expr) *types.Var {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, ok := g.info.Uses[id].(*types.Var)
+	if !ok || v == nil || g.fn.vars[v] == nil {
+		return nil
+	}
+	return v
 }
 
 // callArgs generates the arguments of a call of inst, in the order they
@@ -4004,9 +4365,42 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 // through a handle held for the call, or one written after them, as
 // the v of k * v is.
 func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string {
-	return g.inOrder(ci.Args[:len(inst.sig.Params)], func(i int) string {
+	ownT := func(i int) types.Type {
+		if p := inst.sig.Params[i]; p.Mode == ast.Own && !g.adapted(ci, inst, i) && !temps {
+			return g.subst(p.Type)
+		}
+		return nil
+	}
+	return g.inOrderMoved(ci.Args[:len(inst.sig.Params)], ownT, func(i int) string {
 		p := inst.sig.Params[i]
 		var a, ct string
+		if g.adapted(ci, inst, i) {
+			// The call was checked against a bound that keeps the
+			// argument, and this instance's method only borrows it
+			// (#608 step 10, the adapter). A local or a parameter is
+			// lent for the call, where it stays what a panic drops,
+			// then taken and dropped once the call has returned. Any
+			// other value is taken here, lent to the method, and
+			// dropped with the statement's temporaries, after the call.
+			t := g.subst(p.Type)
+			if !temps && g.localVar(ci.Args[i]) != nil && types.Identical(g.subst(g.typeOf(ci.Args[i])), t) {
+				arg := ci.Args[i]
+				g.fn.posts = append(g.fn.posts, func() {
+					if d := g.dropStmt(t, g.genExpr(arg, true)); d != "" {
+						g.w("%s", d)
+					}
+				})
+				if g.byPtr(inst, p) {
+					return g.addrArg(arg, p.Type, false)
+				}
+				return g.lend(g.genExpr(arg, false), g.typeOf(arg), p.Type)
+			}
+			owned := g.ownedTemp(t, g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), false)
+			if g.byPtr(inst, p) {
+				return "&" + owned
+			}
+			return owned
+		}
 		switch p.Mode {
 		case ast.Mut:
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
@@ -4031,15 +4425,42 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 	})
 }
 
+// liesOwned reports whether a call made under want, which gives its
+// result owned, reaches have, whose result lies in an argument by its
+// body (#608 step 11): the result is then copied where it is returned.
+func (g *Gen) liesOwned(want, have *types.Signature) bool {
+	return want != nil && have != nil && have.Result != nil && have.ResultBorrow && !want.ResultBorrow && !isTrivial(g.subst(have.Result))
+}
+
+// adapted reports whether argument i of a call is one the checker
+// moved, under the signature the call was checked against, into a
+// parameter that the function this instance calls only borrows: a
+// method reached through a bound whose interface keeps the value.
+func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
+	if ci.Sig == nil || i >= len(ci.Sig.Params) || i >= len(inst.sig.Params) {
+		return false
+	}
+	return ci.Sig.Params[i].Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(inst.sig.Params[i].Type))
+}
+
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
-	recv := g.genExpr(ci.Recv, false)
-	if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
-		// The receiver is used twice below, and comes before the
-		// arguments.
-		recv = g.pinNow(recv, ci.Recv)
-	}
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
+	var recv string
+	if sig.Recv != nil && sig.Recv.Mode == ast.Own {
+		// The method takes the value the interface value boxes: the
+		// interface value is given up here, and the table's entry
+		// frees its box (vtable). Nothing of it is left to drop.
+		recv = g.tmp("iv")
+		g.w("%s %s = %s;", g.cType(iface), recv, g.genExpr(ci.Recv, true))
+	} else {
+		recv = g.genExpr(ci.Recv, false)
+		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
+			// The receiver is used twice below, and comes before the
+			// arguments.
+			recv = g.pinNow(recv, ci.Recv)
+		}
+	}
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
 		p := sig.Params[i]
 		if p.Mode == ast.Mut {
@@ -4100,6 +4521,12 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		var place string
 		if _, ok := ci.Recv.(*ast.Ident); ok {
 			place = g.genPlace(ci.Recv)
+		} else if g.isPlace(ci.Recv) {
+			// A field or an element: the helper copies from where it
+			// lies, read as a read reads it (no list made unique). A
+			// copy of its bits first was one more slot of the value's
+			// size in the frame, which gcc does not share.
+			place = g.readPlace(ci.Recv)
 		} else {
 			val := g.genExpr(ci.Recv, false)
 			place = g.tmp("c")
@@ -4111,8 +4538,74 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 	return "0"
 }
 
+// zeroNeedsInit reports whether t's default value is not all zero bits
+// (SPEC §11.2): a string, whose default is the empty literal; an
+// Option with a tag, whose None is not the tag zero bits read as, Some
+// being variant 0; or an array, a tuple or a struct that holds either
+// where it lies, at any depth. Zero bits there would be a string with
+// no buffer, or Some of bytes nobody wrote, whose drop runs on them.
+// An Option in a pointer's niche is None as NULL, which zero bits are,
+// and the numbers, bools, runes, pointers and collections are zero
+// bits too: those stay a memset.
+func (g *Gen) zeroNeedsInit(t types.Type) bool {
+	if n, ok := t.(*types.Named); ok && g.optionType != nil && n.Origin() == g.optionType {
+		_, niche := g.optNiche(t)
+		return !niche
+	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Basic:
+		return u.Kind == types.String || u.Kind == types.Bytes
+	case *types.Array:
+		return u.Len > 0 && g.zeroNeedsInit(u.Elem)
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			if g.zeroNeedsInit(e) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if g.zeroNeedsInit(f.Type) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // zeroValue returns the default value of t (SYNTAX.md §14).
 func (g *Gen) zeroValue(t types.Type) string {
+	return g.zeroValueAt(t, 0)
+}
+
+// zeroValueAt is zeroValue at a depth of nested arrays, which names the
+// loop of each.
+func (g *Gen) zeroValueAt(t types.Type, depth int) string {
+	if g.zeroNeedsInit(t) {
+		switch u := types.Underlying(t).(type) {
+		case *types.Array:
+			// Element by element: the array may be long.
+			z, i := fmt.Sprintf("z%d_", depth), fmt.Sprintf("i%d_", depth)
+			return fmt.Sprintf("({ %s %s; for (dx_size %s = 0; %s < %d; %s++) %s.a[%s] = %s; %s; })",
+				g.cType(t), z, i, i, u.Len, i, z, i, g.zeroValueAt(u.Elem, depth+1), z)
+		case *types.Tuple:
+			var parts []string
+			for i, e := range u.Elems {
+				if g.zeroNeedsInit(e) {
+					parts = append(parts, fmt.Sprintf("._%d = %s", i, g.zeroValueAt(e, depth)))
+				}
+			}
+			return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+		case *types.Struct:
+			var parts []string
+			for i, f := range u.Fields {
+				if g.zeroNeedsInit(f.Type) {
+					parts = append(parts, fmt.Sprintf(".%s = %s", fieldName(f, i), g.zeroValueAt(f.Type, depth)))
+				}
+			}
+			return fmt.Sprintf("(%s){ %s }", g.cType(t), strings.Join(parts, ", "))
+		}
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
@@ -4126,12 +4619,6 @@ func (g *Gen) zeroValue(t types.Type) string {
 		if n, ok := t.(*types.Named); ok && n.Origin() == g.optionType {
 			return g.optNone(t)
 		}
-	case *types.Opaque:
-		n := t.(*types.Named)
-		switch n.Obj.Name() {
-		case "strbuf":
-			return fmt.Sprintf("(%s){ dx_sb_new() }", g.cType(t))
-		}
 	}
 	return fmt.Sprintf("(%s){ 0 }", g.cType(t))
 }
@@ -4142,8 +4629,11 @@ func (g *Gen) zeroValue(t types.Type) string {
 func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	xt := g.typeOf(x.X).(*types.Named)
 	val := g.genExpr(x.X, !g.info.Borrowed[x.X])
-	tmp := g.tmp("q")
-	g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	tmp := val
+	if !g.freshTemp(x.X, xt, val) {
+		tmp = g.tmp("q")
+		g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	}
 	rt := g.fn.retType.(*types.Named)
 	isOption := xt.Origin() == g.optionType
 	if isOption {
@@ -4201,6 +4691,12 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 // that borrows from the argument, `let r = if a { first(x) } else { .. }`,
 // is read after the block the call was in.
 func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		box := g.boxName(concrete)
+		b := g.tmp("bx")
+		fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
+		return fmt.Sprintf("%s(&%s, %s)", g.lendFn(iface, from), b, val)
+	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
@@ -4212,10 +4708,13 @@ func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) stri
 // boxInto builds an interface value from a concrete value, which the box
 // now owns.
 func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) string {
+	if from, ok := dynamicIfaceOf(concrete); ok {
+		return fmt.Sprintf("%s(%s)", g.convertFn(iface, from), val)
+	}
 	box := g.boxName(concrete)
 	vt := g.vtable(iface, concrete)
 	b := g.tmp("bx")
-	g.w("%s *%s = malloc(sizeof *%s); dx_hdr_init(&%s->hdr); %s->val = %s;", box, b, b, b, b, val)
+	g.w("%s *%s = (%s *)dx_box_raw(sizeof *%s); %s->val = %s;", box, b, box, b, b, val)
 	return fmt.Sprintf("(%s){ &%s->hdr, &%s }", g.cType(iface), b, vt)
 }
 
@@ -4227,6 +4726,12 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	}
 	name := g.uniqueName("dxv_" + g.mangle(iface) + "_" + g.mangle(concrete))
 	g.helpers[key] = name
+	if inner, ok := dynamicIfaceOf(concrete); ok {
+		// An interface value where another interface is wanted: a box
+		// holding it, whose table forwards to its own (#1345).
+		g.forwardTable(name, iface, inner)
+		return name
+	}
 	it := iface.Underlying().(*types.Interface)
 	box := g.boxName(concrete)
 	g.debugVtable(name, iface, concrete, box)
@@ -4234,8 +4739,12 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 	var sb strings.Builder
 	// drop: destroy the boxed value and free the box.
 	dropName := name + "_drop"
-	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s free(b); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
-	var entries []string
+	fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s dx_box_free(&b->hdr); }\n", dropName, box, box, g.dropStmt(concrete, "b->val"))
+	// tid: the concrete type, which x as? T compares (typeID).
+	entries := []string{g.tidC(g.typeID(types.KeyString(concrete)))}
+	if g.hasFinders() {
+		entries = append(entries, g.finderFn(concrete))
+	}
 	entries = append(entries, dropName)
 	for _, m := range it.Methods {
 		inst := g.methodInstance(concrete, m.Name, nil, nil)
@@ -4246,16 +4755,87 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		if inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Mut {
 			recv = "&b->val"
 		}
+		// A method the interface gives the value to (`fn close(own)`)
+		// takes it out of its box, which ends here: the caller gave
+		// the interface value up. Where the method only borrows its
+		// receiver (the adapter), the value waits in the frame with
+		// the parameters that are kept, and is dropped as they are.
+		takes := m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own
+		lends := takes && inst.sig.Recv != nil && inst.sig.Recv.Mode == ast.Borrow && !isTrivial(concrete)
+		if takes {
+			recv = "v_"
+			if lends {
+				recv = "f_.self"
+				if g.byPtr(inst, inst.sig.Recv) {
+					recv = "&" + recv
+				}
+			}
+		}
 		args = append(args, recv)
+		// A parameter the interface keeps and the method only borrows
+		// (#608 step 10, the adapter): the caller gave the value up,
+		// so the wrapper drops it once the method has returned, and
+		// its handler does if the method panics.
+		var kept []int
 		for i, p := range m.Sig.Params {
 			params = append(params, fmt.Sprintf("%s a%d", g.paramCType(p), i))
-			args = append(args, fmt.Sprintf("a%d", i))
+			arg := fmt.Sprintf("a%d", i)
+			if i < len(inst.sig.Params) && p.Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(p.Type)) {
+				kept = append(kept, i)
+				arg = fmt.Sprintf("f_.a%d", i)
+				if g.byPtr(inst, inst.sig.Params[i]) {
+					arg = "&" + arg
+				}
+			}
+			args = append(args, arg)
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
-		if m.Sig.Result != nil {
-			fmt.Fprintf(&sb, "return %s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
-		} else {
-			fmt.Fprintf(&sb, "%s(%s); }\n", g.entryV(inst), strings.Join(args, ", "))
+		if takes {
+			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
+		}
+		call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+		if g.liesOwned(m.Sig, inst.sig) {
+			// The method returns a part of its receiver or of an argument
+			// with no count, by its body, and the interface's caller owns
+			// what it is given (#608 step 11, part 2b-ii): the entry takes
+			// the count, before the frame lets anything go.
+			rt := g.subst(inst.sig.Result)
+			call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
+		}
+		switch {
+		case len(kept) == 0 && !lends && m.Sig.Result != nil:
+			fmt.Fprintf(&sb, "return %s; }\n", call)
+		case len(kept) == 0 && !lends:
+			fmt.Fprintf(&sb, "%s; }\n", call)
+		default:
+			// The values wait in a frame the handler reaches.
+			frameT := wrapper + "_fr"
+			unwind := wrapper + "_unwind"
+			var fields, inits, drops, unwinds []string
+			if lends {
+				fields = append(fields, fmt.Sprintf("%s self;", g.cType(concrete)))
+				inits = append(inits, "v_")
+				drops = append(drops, g.dropStmt(concrete, "f_.self"))
+				unwinds = append(unwinds, g.dropStmt(concrete, "f->self"))
+			}
+			for _, i := range kept {
+				t := g.subst(m.Sig.Params[i].Type)
+				fields = append(fields, fmt.Sprintf("%s a%d;", g.cType(t), i))
+				inits = append(inits, fmt.Sprintf("a%d", i))
+				drops = append(drops, g.dropStmt(t, fmt.Sprintf("f_.a%d", i)))
+				unwinds = append(unwinds, g.dropStmt(t, fmt.Sprintf("f->a%d", i)))
+			}
+			fmt.Fprintf(&g.typeDefs, "struct %s { %s };\n", frameT, strings.Join(fields, " "))
+			fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
+			var ub strings.Builder
+			fmt.Fprintf(&ub, "static void %s(void *p) { struct %s *f = p; %s }\n", unwind, frameT, strings.Join(unwinds, " "))
+			g.funcs.WriteString(ub.String())
+			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; DX_PAD_PUSH(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
+			if m.Sig.Result != nil {
+				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+			} else {
+				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s }\n", call, strings.Join(drops, " "))
+			}
 		}
 		entries = append(entries, wrapper)
 	}
@@ -4267,8 +4847,17 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		if !isTrivial(concrete) {
 			init = fmt.Sprintf("%s(&b->val)", g.copyFn(concrete))
 		}
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = malloc(sizeof *n); dx_hdr_init(&n->hdr); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, init)
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, init)
 		entries = append(entries, cloneName)
+	} else {
+		entries = append(entries, "NULL")
+	}
+	// share: what the boxed value holds counts atomically once its box
+	// has crossed to another task (SPEC §6.2).
+	if fn := g.shareFn(concrete); fn != "" {
+		shareName := name + "_share"
+		fmt.Fprintf(&sb, "static void %s(dx_hdr *h) { %s *b = (%s *)h; %s(&b->val); }\n", shareName, box, box, fn)
+		entries = append(entries, shareName)
 	} else {
 		entries = append(entries, "NULL")
 	}
@@ -4290,8 +4879,11 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	inner := g.subst(xt.Args[0])
 	borrowed := g.info.Borrowed[x.X]
 	val := g.genExpr(x.X, !borrowed)
-	tmp := g.tmp("q")
-	g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	tmp := val
+	if !g.freshTemp(x.X, xt, val) {
+		tmp = g.tmp("q")
+		g.w("%s %s = %s;", g.cType(xt), tmp, val)
+	}
 	res := g.tmp("v")
 	g.w("%s %s;", g.cType(inner), res)
 	payload := tmp + ".u.v_Ok._0"
@@ -4308,6 +4900,8 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		fbFlag = g.tmp("fb")
 		g.w("bool %s = 0;", fbFlag)
 	}
+	mark := g.fn.body.Len()
+	var hoisted []string
 	g.w("if %s { %s = %s; } else {", isSome, res, payload)
 	g.fn.indent++
 	if fbFlag != "" {
@@ -4334,20 +4928,47 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		}
 	default:
 		if isNever(g.typeOf(fb)) {
-			// A fallback that never returns, such as panic(f"..."):
-			// its temporaries live in this branch and are never
-			// dropped, since nothing runs after it.
-			saved := g.fn.temps
-			g.fn.temps = nil
+			// A fallback that never comes back, panic(f"...") or a
+			// block that ends in continue, break or return: its own
+			// temporaries live in this branch, and the statement's
+			// stay pending behind it, which a jump out of the block
+			// drops on its way (dropPending) and a panic leaves.
+			g.pushTemps()
 			g.genExpr(fb, false)
-			g.fn.temps = saved
+			g.popTemps()
 		} else {
+			before := len(g.fn.temps)
 			fv := g.coerce(g.genExpr(fb, true), g.typeOf(fb), inner)
 			g.w("%s = %s;", res, fv)
+			// What the fallback made and did not hand over, such as
+			// a string built for a parameter that only reads it, is
+			// declared in this block but dropped with the statement,
+			// since the result may still read it. Each moves to a
+			// slot declared before the test, with a flag that says
+			// this path was taken.
+			for _, cv := range g.fn.temps[before:] {
+				slot, flag := g.tmp("h"), g.tmp("hf")
+				hoisted = append(hoisted, fmt.Sprintf("%s %s; bool %s = 0;", g.cType(cv.typ), slot, flag))
+				set := "1"
+				if cv.cond != "" {
+					set = cv.cond
+				}
+				g.w("%s = %s; %s = %s;", slot, cv.name, flag, set)
+				cv.name, cv.cond = slot, flag
+			}
 		}
 	}
 	g.fn.indent--
 	g.w("}")
+	if len(hoisted) > 0 {
+		text := g.fn.body.String()
+		g.fn.body.Reset()
+		g.fn.body.WriteString(text[:mark])
+		for _, d := range hoisted {
+			g.fn.body.WriteString(strings.Repeat("\t", g.fn.indent) + d + "\n")
+		}
+		g.fn.body.WriteString(text[mark:])
+	}
 	if borrowed {
 		if fbFlag != "" && !consume {
 			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
@@ -4396,8 +5017,12 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		return "(*" + tmp + ")", false
 	}
 	if own && !g.info.MatchDeref[e] && !isTrivial(t) {
+		val := g.genExpr(e, true)
+		if g.freshTemp(e, t, val) {
+			return val, true
+		}
 		tmp := g.tmp("m")
-		g.w("%s %s = %s;", g.cType(t), tmp, g.genExpr(e, true))
+		g.w("%s %s = %s;", g.cType(t), tmp, val)
 		return tmp, true
 	}
 	if g.info.MatchDeref[e] {
@@ -4429,10 +5054,32 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		owned = !isTrivial(t) && !g.info.Borrowed[e]
 	}
 	val := g.genExpr(e, owned)
+	if g.freshTemp(e, t, val) {
+		return val, owned
+	}
 	tmp := g.tmp("m")
 	g.w("%s %s = %s;", g.cType(t), tmp, val)
 	return tmp, owned
 }
+
+// freshTemp reports whether val, the value of e of type t, is a call's
+// result in a temporary of its own, the one the line just written
+// declares: a match, a ? or an `or` reads it where it is. A second
+// named copy of it was one more slot of its size in the frame, which
+// gcc does not share with the first (stack-frames notes); the copy
+// changed nothing else, as it held the same bits, and whether the
+// temporary is dropped at the statement's end is as it was.
+func (g *Gen) freshTemp(e ast.Expr, t types.Type, val string) bool {
+	if _, ok := unparen(e).(*ast.CallExpr); !ok || !cIdentRe.MatchString(val) {
+		return false
+	}
+	body := strings.TrimRight(g.fn.body.String(), "\n")
+	last := body[strings.LastIndexByte(body, '\n')+1:]
+	return strings.HasPrefix(strings.TrimLeft(last, "\t"), g.cType(t)+" "+val+" = ")
+}
+
+// cIdentRe matches a C identifier.
+var cIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z_0-9]*$`)
 
 // patternCond returns a C condition testing pattern p against the value
 // at path.
@@ -4443,22 +5090,12 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 	case *ast.BindPat:
 		if vi := g.info.Patterns[p]; vi != nil {
 			if en := g.subst(vi.Enum); isNicheOption(g, en) {
-				if vi.Variant.Index == 0 {
+				if vi.Variant.Name == "Some" {
 					return g.optIsSome(en, path)
 				}
 				return g.optIsNone(en, path)
 			}
 			return fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)
-		}
-		if id := g.info.PatConsts[p]; id != nil {
-			val := g.genExpr(id, false)
-			if b, ok := types.Underlying(t).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
-				return fmt.Sprintf("dx_str_eq(%s, %s)", path, val)
-			}
-			if k := wideKind(t); k != "" {
-				return fmt.Sprintf("dx_%s_cmp(%s, %s) == 0", k, path, val)
-			}
-			return fmt.Sprintf("%s == %s", path, val)
 		}
 		return "1"
 	case *ast.LitPat:
@@ -4510,7 +5147,8 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 	case *ast.StructPat:
 		var conds []string
 		for _, f := range p.Fields {
-			c := g.patternCond(f.Pat, g.structFieldType(t, f.Name), path+"."+fieldC(f.Name))
+			ft := g.structFieldType(t, f.Name)
+			c := g.patternCond(f.Pat, ft, g.fieldRead(g.subst(t), ft, path+"."+fieldC(f.Name)))
 			if c != "1" {
 				conds = append(conds, c)
 			}
@@ -4520,13 +5158,23 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		}
 		return "(" + strings.Join(conds, " && ") + ")"
 	case *ast.VariantPat:
+		if use := g.info.PatConsts[p]; use != nil {
+			val := g.genExpr(use, false)
+			if b, ok := types.Underlying(t).(*types.Basic); ok && (b.Kind == types.String || b.Kind == types.Bytes) {
+				return fmt.Sprintf("dx_str_eq(%s, %s)", path, val)
+			}
+			if k := wideKind(t); k != "" {
+				return fmt.Sprintf("dx_%s_cmp(%s, %s) == 0", k, path, val)
+			}
+			return fmt.Sprintf("%s == %s", path, val)
+		}
 		vi := g.info.Patterns[p]
 		if vi == nil {
 			return "0"
 		}
 		en := g.subst(vi.Enum).(*types.Named)
 		if pt, ok := g.optNiche(en); ok {
-			if vi.Variant.Index != 0 {
+			if vi.Variant.Name != "Some" {
 				return g.optIsNone(en, path)
 			}
 			conds := []string{g.optIsSome(en, path)}
@@ -4540,7 +5188,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		conds := []string{fmt.Sprintf("%s.tag == %d", path, vi.Variant.Index)}
 		fields := en.Underlying().(*types.Enum).Variants[vi.Variant.Index].Fields
 		for i, a := range p.Args {
-			c := g.patternCond(a, fields[i].Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i)))
+			c := g.patternCond(a, g.subst(fields[i].Type), g.fieldRead(en, g.subst(fields[i].Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(vi.Variant.Name), fieldName(fields[i], i))))
 			if c != "1" {
 				conds = append(conds, c)
 			}
@@ -4641,7 +5289,9 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 			if res != "" {
 				g.assignBranch(res, arm.Body)
 			} else {
-				g.genExpr(arm.Body, true)
+				// An arm whose value nobody takes is a statement: a call that
+				// is only an expression would otherwise not be made.
+				g.genExprStmt(arm.Body)
 			}
 			g.flushTemps()
 			g.fn.pos = pos
@@ -4797,9 +5447,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if c.src.ptr {
 			src = "(*" + src + ")"
 		}
-		g.w("%s->%s = %s;", e, c.name, src)
-		if c.src.owned && !c.v.Borrowed {
-			g.w("%s = 0;", c.src.live)
+		if ci.Copies[c.v] {
+			// A value: the closure's own copy, and the variable stays.
+			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
+		} else {
+			g.w("%s->%s = %s;", e, c.name, src)
+			if c.src.owned && !c.v.Borrowed {
+				g.w("%s = 0;", c.src.live)
+			}
 		}
 		if fn := g.shareFn(c.t); fn != "" && ci.Task {
 			// The body of a task of a scope: what it captures, and a
@@ -4821,7 +5476,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				}
 				continue
 			}
-			if !c.v.Borrowed {
+			if !c.v.Borrowed || ci.Copies[c.v] {
 				if ds := g.dropStmt(c.t, "env->"+c.name); ds != "" {
 					d.WriteString(" " + ds)
 				}
@@ -4836,6 +5491,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	outer := g.fn
 	fs := newFnState(outer.inst)
 	g.begin(fs, outer.file, lit.Pos())
+	fs.srcFile = outer.srcFile
 	fs.retType = sig.Result
 	if lit.Body != nil {
 		fs.frameVars = g.deferVars(lit.Body)
@@ -4927,6 +5583,9 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	if !fs.noPanic && !(fs.noCheck && !fs.hasFrame) {
 		sb.WriteString("\tDX_STACK_CHECK();\n")
 	}
+	if fs.scrub && g.scrubMarks(fs.inst) {
+		sb.WriteString("\tDX_SCRUB_MARK();\n")
+	}
 	if fs.hasFrame && fs.noPanic {
 		// Nothing below it unwinds: the frame holds what the body
 		// keeps there, and no handler is registered.
@@ -4945,8 +5604,8 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 		fmt.Fprintf(&g.typeDefs, "struct %s {\n%s};\n", frameT, fs.frame.String())
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", unwind)
 		fmt.Fprintf(&g.funcs, "static void %s(void *p) {\n\tstruct %s *f = p;\n\t(void)f;\n%s}\n\n", unwind, frameT, handler)
-		fmt.Fprintf(&sb, "\tstruct %s f_ = {};\n\tdx_pad pad_ = { %s, &f_, NULL };\n\tdx_pad_push(&pad_);\n", frameT, unwind)
-		body = strings.ReplaceAll(body, "@POP@", "dx_pad_pop();")
+		fmt.Fprintf(&sb, "\tstruct %s f_ = {};\n\tdx_pad pad_ = { %s, &f_, NULL };\n\tDX_PAD_PUSH(&pad_);\n", frameT, unwind)
+		body = strings.ReplaceAll(body, "@POP@", "DX_PAD_POP();")
 	} else {
 		body = dropPops(body)
 	}
@@ -5001,7 +5660,7 @@ func (g *Gen) unwindText(fs *fnState) string {
 func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
 	vars := map[*types.Var]bool{}
 	walkNodes(body, func(n any) {
-		d, ok := n.(*ast.DeferStmt)
+		d, ok := n.(*ast.ExitStmt)
 		if !ok {
 			return
 		}
@@ -5014,6 +5673,53 @@ func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
 		})
 	})
 	return vars
+}
+
+// stringPushFString is the f-string of s.push(f"...") on a string that
+// can be formatted into s's buffer: one that does not read the variable
+// s is rooted at. Nil for any other call.
+func (g *Gen) stringPushFString(ci *checker.CallInfo) *ast.FString {
+	if ci.Kind != checker.CallMethod || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv != nil || ci.Fn.Pkg == nil ||
+		ci.Fn.Pkg.Name != "prelude" || ci.Fn.Name() != "push" || ci.Derefs != 0 || ci.Sig == nil || ci.Sig.Recv == nil {
+		return nil
+	}
+	if b, ok := ci.Sig.Recv.Type.(*types.Basic); !ok || b.Kind != types.String {
+		return nil
+	}
+	fs, ok := ci.Args[0].(*ast.FString)
+	if !ok {
+		return nil
+	}
+	root := ci.Recv
+	for {
+		switch r := root.(type) {
+		case *ast.ParenExpr:
+			root = r.X
+			continue
+		case *ast.SelectorExpr:
+			root = r.X
+			continue
+		case *ast.UnaryExpr:
+			root = r.X
+			continue
+		}
+		break
+	}
+	id, ok := root.(*ast.Ident)
+	if !ok || g.info.Uses[id] == nil {
+		return nil
+	}
+	v := g.info.Uses[id]
+	reads := false
+	walkNodes(fs, func(n any) {
+		if i, ok := n.(*ast.Ident); ok && g.info.Uses[i] == v {
+			reads = true
+		}
+	})
+	if reads {
+		return nil
+	}
+	return fs
 }
 
 // walkNodes visits every struct pointer reachable from n through fields,
@@ -5212,6 +5918,29 @@ func (g *Gen) genIntOp(x *ast.CallExpr, ci *checker.CallInfo) string {
 	return fmt.Sprintf("%s%s ? %s : %s; })", head, over, bound, vr)
 }
 
+// genCarry is T.add_carry(a, b, c) and T.sub_borrow(a, b, c): two
+// overflow builtins, which compilers turn into ADC and SBB, and the
+// carry out of either, with no branch.
+func (g *Gen) genCarry(x *ast.CallExpr, ci *checker.CallInfo) string {
+	t := g.subst(ci.ConvType)
+	ct := g.cType(t)
+	v := g.inOrder(ci.Args, func(i int) string { return g.genExpr(ci.Args[i], false) })
+	op := "add"
+	if ci.Conv == "sub_borrow" {
+		op = "sub"
+	}
+	fn := "dx_addc_"
+	if op == "sub" {
+		fn = "dx_subb_"
+	}
+	fn += types.Underlying(t).(*types.Basic).Name
+	vo, vr := g.tmp("o"), g.tmp("r")
+	// The runtime's, which are the add-with-carry builtins where the C
+	// compiler has them (deox_core.h).
+	return fmt.Sprintf("({ %[1]s %[2]s; %[1]s %[3]s = %[4]s(%[5]s, %[6]s, %[7]s, &%[2]s); (%[8]s){ ._0 = %[3]s, ._1 = %[2]s }; })",
+		ct, vo, vr, fn, v[0], v[1], v[2], g.cType(g.typeOf(x)))
+}
+
 // genPow is T.pow(a, n) and its kin, through the runtime's power by
 // squaring: the trapping one traps, the others read its overflow.
 func (g *Gen) genPow(x *ast.CallExpr, ci *checker.CallInfo, bt *types.Basic, mode, a, n string) string {
@@ -5302,7 +6031,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 		}
 		msg := ""
 		if mode == "" {
-			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+			msg = g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to) + releaseHint)
 		}
 		return g.wideConvMode(fb, tb, ct, v, mode, msg)
 	}
@@ -5318,7 +6047,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	if mode == "saturate" {
 		return g.saturate(fb, tb, ct, v)
 	}
-	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to))
+	msg := g.stringLit(fmt.Sprintf("conversion to %s: value out of range", to) + releaseHint)
 	if fb.IsFloat() {
 		// Compare against the open upper bound MAX+1, which is exact in
 		// a double for every width; NaN fails both comparisons.
@@ -5330,7 +6059,7 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 			lo = "0.0"
 			hi = pow2(tbits)
 		}
-		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); if (!(v_ >= %s && v_ < %s)) dx_panic(%s); (%s)v_; })", v, lo, hi, msg, ct)
+		return fmt.Sprintf("({ dx_f64 v_ = (dx_f64)(%s); if (!(v_ >= %s && v_ < %s)) %s; (%s)v_; })", v, lo, hi, g.convFail(msg, "f", to), ct)
 	}
 	fbits, fsigned, fInt := intLimits(fb)
 	if !fInt {
@@ -5355,7 +6084,33 @@ func (g *Gen) convExprMode(from, to types.Type, v string, mode string) string {
 	case tbits < 64:
 		conds = append(conds, fmt.Sprintf("(dx_u64)v_ > (((dx_u64)1 << %d) - 1)", tbits))
 	}
-	return fmt.Sprintf("({ %s v_ = (%s); if (%s) dx_panic(%s); (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), msg, ct)
+	kind := "i"
+	if !fsigned {
+		kind = "u"
+	}
+	return fmt.Sprintf("({ %s v_ = (%s); if (%s) %s; (%s)v_; })", g.cType(from), v, strings.Join(conds, " || "), g.convFail(msg, kind, to), ct)
+}
+
+// convFail is the panic of a conversion whose value is out of range: in
+// a fast or -g build (DX_SITES) with the value v_ and the place,
+// dx_panic_conv_i, _u or _f by kind; in a release build main's one
+// message, the value-carrying call dropped unread (deox_core.h,
+// DX_CONV_FAIL).
+func (g *Gen) convFail(msg, kind string, to types.Type) string {
+	var arg string
+	switch kind {
+	case "i":
+		arg = "(long long)v_"
+	case "u":
+		arg = "(unsigned long long)v_"
+	default:
+		arg = "(double)v_"
+	}
+	site := "((const dx_site *)0)"
+	if g.convAt.Line > 0 {
+		site = g.site(g.convAt)
+	}
+	return fmt.Sprintf("DX_CONV_FAIL(%s, dx_panic_conv_%s(%s, %s, %s))", msg, kind, cString(to.String()), arg, site)
 }
 
 // halfConv converts v from fb to tb where either is a 16-bit float and
@@ -5503,4 +6258,37 @@ func (g *Gen) floatBits(to, from types.Type, v, conv string) string {
 		return fmt.Sprintf("((dx_u16)(%s).bits)", v)
 	}
 	return fmt.Sprintf("({ %s bits_in_ = (%s); %s bits_out_; __builtin_memcpy(&bits_out_, &bits_in_, sizeof bits_out_); bits_out_; })", g.cType(from), v, g.cType(to))
+}
+
+// site is a pointer to a static record of where pos stands in the
+// function's file, for a check's panic to name it in a fast or -g build
+// (deox_core.h, DX_SITES). A release build's check drops the argument
+// unread, record and all. The file is named relative to the directory
+// the build runs in when it is below it, else by its base name.
+func (g *Gen) site(pos token.Pos) string {
+	if g.repl != nil {
+		// A session's file is the REPL's own, numbered by its lines, not
+		// by the inputs the reader typed: the values say enough.
+		return "((const dx_site *)0)"
+	}
+	file := "?"
+	if g.fn != nil && g.fn.srcFile != "" {
+		file = siteFile(g.fn.srcFile)
+	}
+	return fmt.Sprintf("({ static const dx_site s_ = { %s, %d, %d }; &s_; })", cString(file), pos.Line, pos.Col)
+}
+
+// siteFile is how a check's panic names the file at path: relative to
+// the directory the build runs in when it is below it, else its base
+// name.
+func siteFile(path string) string {
+	if path == "" {
+		return "?"
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if rel, err := filepath.Rel(wd, path); err == nil && !strings.HasPrefix(rel, "..") {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.Base(path)
 }

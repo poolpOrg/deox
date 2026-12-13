@@ -1,13 +1,15 @@
 # Post-quantum cryptography: a design sketch
 
-Status: built but for step 6. Steps 1 to 5 of "How it would be built"
-are done, and their *Done* paragraphs say what was built; step 6, the
-optional SLH-DSA, is deferred until someone needs it (#71). It is
+Status: built. Steps 1 to 6 of "How it would be built" are done, and
+their *Done* paragraphs say what was built; step 6, the optional
+SLH-DSA, was built for #562. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
-can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
+can be written in deox under `Secret[T]` (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
 own vectors, as the library's other cryptography is checked against
 published answers (issue #71).
+
+Issue: [#71](https://github.com/poolpOrg/deox/issues/71).
 
 ## Why
 
@@ -31,7 +33,7 @@ ML-DSA is in its FIPS module. Rust has the RustCrypto `ml-kem` and
 carry their own C; liboqs collects every candidate for experiments.
 Python's `cryptography` reaches them through OpenSSL.
 
-A cryptographer looking at deoxlang today finds the classical
+A cryptographer looking at deox today finds the classical
 algorithms and none of these: `htdocs/personas.html` says so in its
 "Not yet a fit" list.
 
@@ -52,14 +54,14 @@ Binding OpenSSL's instead, through `pkey`, would be less code and is
 the wrong trade. It needs OpenSSL 3.5, which no LTS distribution
 shipped until 2025 and LibreSSL does not have; it makes a program
 that only wants a KEM link libcrypto; and it gives up the one thing
-deoxlang can offer that the others cannot, a constant-time promise
+deox can offer that the others cannot, a constant-time promise
 the compiler checks. OpenSSL remains the reference the tests compare
 with.
 
-So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deoxlang, beside
+So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deox, beside
 `x25519` and `ed25519`. The hybrid in TLS is OpenSSL's, since `tls`
 is OpenSSL's; what `tls` needs is a way to name groups and to say
-which one was used. SLH-DSA is a later, optional step.
+which one was used. SLH-DSA came later, as step 6.
 
 ## The idea
 
@@ -98,7 +100,7 @@ assert(mldsa.verify65(pk.bytes(), msg, sig, ""))
 
 - **All three parameter sets**, 512, 768 and 1024, as three key types
   each (`DecapsulationKey768`, `EncapsulationKey768`, and so on) over
-  one implementation generic over `K: size`, the module's rank. Go
+  one implementation generic over `K: int`, the module's rank. Go
   leaves 512 out; here it costs a type and a table of vectors, and
   ACVP tests it.
 - **A decapsulation key is its seed**, `d || z`, 64 bytes, as FIPS 203
@@ -217,7 +219,7 @@ lacks is a way to choose the groups and to see the outcome:
 let mut cfg = tls.config()
 cfg.groups = ["X25519MLKEM768", "X25519"]   // OpenSSL's names, in order
 let conn = tls.dial("example.com:443", cfg)?
-print(conn.group())                          // "X25519MLKEM768"
+println(conn.group())                          // "X25519MLKEM768"
 ```
 
 `groups` empty means the library's default, as today.
@@ -277,7 +279,7 @@ commit:
   older systems.
 - **Generate the code** from the reference C or from a verified
   implementation (libcrux's, extracted from F*). It would bring
-  proofs, but of the C or Rust it was extracted to, not of deoxlang;
+  proofs, but of the C or Rust it was extracted to, not of deox;
   the checker's rules are the proof here, and vectors the rest.
 - **Kyber and Dilithium as submitted.** The round-3 versions differ
   from the standards in their hashing and their encodings, and
@@ -547,6 +549,36 @@ Each step is one pull request, and stands alone with its own tests.
    someone who needs a signature whose security does not rest on
    lattices.
 
+   *Done* (#562). `std/crypto/slhdsa` has the twelve sets: the
+   keys, `slh_sign` with a context, hedged (`sign`) or deterministic
+   (`sign_deterministic`), `slh_verify`, and the internal functions
+   NIST's tests call. Everything from SK.seed and SK.prf is
+   `Secret[u8]` until it leaves as a signature's or a key's bytes. The
+   SHAKE sets use `sha3`'s secret sponge; the SHA2 sets, the package's
+   own SHA-256 and SHA-512 over secret words (sha2.dx), checked against
+   std's, with HMAC for PRF_msg. A WOTS+ chain's length is the digit it
+   signs, which is public, as the tree indices are. The package
+   declassifies in six places: the bytes that leave, the digest whose
+   indices pick the trees, and the verify answer. `keygen` and FORS's
+   signing are `@ct_test`s. `scripts/crypto_vectors.py slhdsa`
+   (scripts/slhdsa_vectors.py) writes the tables from ACVP's keyGen,
+   sigGen and sigVer, 260 KB of 69 MB, as a sample: a test build takes
+   most of a second to sign with a fast set and seconds with a small
+   one, and a sample of 2.1 MB took thirteen minutes, twice in CI. It
+   keeps every key generation of the fast sets and one of each 128s
+   set; of each fast set, the sigGen case with the shortest message of
+   each interface and form of signing, and the first valid and one
+   changed sigVer case of each interface, the change differing from
+   one to the next. HashSLH-DSA is not implemented. A signature made is
+   kept as its SHA3-256. A signature to verify is made again by the
+   test, from its key, its message and its randomness, and kept as the
+   bytes that differ, with its hash; the script finds those bytes with
+   a plain FIPS 205 of its own, which reproduces ACVP's signature of
+   one sigGen case of every set. Where sigVer changes the message, the
+   signature is that of a message the file does not give, kept in full
+   for the 128f sets. The small sets sign in the package's own round
+   trips. The package's tests take about 50 seconds in a test build.
+
 ## Open questions
 
 - **Secrets at the boundary.** The shared secret of `decapsulate` and
@@ -574,3 +606,60 @@ Each step is one pull request, and stands alone with its own tests.
   `x509`'s, and so OpenSSL's.
 - **ML-KEM-512.** Included above because it is free; if nothing ever
   uses it, it is three types and a table to maintain.
+
+## HPKE's post-quantum suites
+
+`std/crypto/hpke` (#562) has RFC 9180's suites and, besides, the
+KEMs ML-KEM-512, ML-KEM-768 and ML-KEM-1024 (0x0040 to 0x0042) and
+MLKEM768-X25519 (0x647a) and the one-stage KDFs SHAKE128 (0x0010)
+and SHAKE256 (0x0011) of draft-ietf-hpke-pq-05. These are drafts, not
+RFCs, and may change before they are: a key or a message of these
+suites is what the revisions below make, and a later version of the
+package that follows a later revision may not read it. What it follows:
+
+- draft-ietf-hpke-pq-05, for the KEMs' place in HPKE: the hybrid's
+  DeriveKeyPair, a 32-byte seed from SHAKE256's LabeledDerive whatever
+  the suite's KDF, and the encapsulation's 64 bytes of randomness;
+  ML-KEM's (its 3), the 64-byte decapsulation key in the seed format,
+  d and z, from the same LabeledDerive, and its encapsulation, FIPS
+  203's Encaps_internal of 32 bytes of randomness as m; and the KDFs'
+  identifiers. It gives these KEMs no auth modes (its 7.2), so with
+  them a sender's key is `NoAuth`: the base and psk modes only.
+- draft-ietf-hpke-hpke-03, the revision of HPKE that draft builds on,
+  for LabeledDerive, lengthPrefixed and the one-stage key schedule and
+  export (CombineSecrets_OneStage, Export_OneStage). Its two-stage key
+  schedule is RFC 9180's.
+- draft-irtf-cfrg-concrete-hybrid-kems-03 (4.2) and
+  draft-irtf-cfrg-hybrid-kems-12 (5.5, and appendix A for the
+  derandomized encapsulation), for the KEM: ML-KEM-768 and X25519 in
+  the CG framework, the seed through SHAKE256 to ML-KEM's d and z and
+  X25519's scalar, and SHA3-256 over ss_PQ, ss_T, ct_T, ek_T and the
+  label `\.//^\` to combine, which is X-Wing. Nothing is refused on
+  decapsulation: a tampered ciphertext gives ML-KEM's implicit
+  rejection secret, and that goes into the combination.
+
+`mlkem` gained `encapsulate_derand`, ML-KEM.Encaps_internal of a given
+m, which the hybrid's encapsulation calls and which every ACVP
+encapsulation case of `mlkem`'s tables now also goes through.
+`scripts/crypto_vectors.py hpke` reads the draft's test-vectors.json
+(github.com/hpkewg/hpke-pq at its tag draft-ietf-hpke-pq-05,
+6433c8fce0b8) beside RFC 9180's: the six vectors of what the package
+has, ML-KEM-512 and ML-KEM-768 under HKDF-SHA256, ML-KEM-1024 under
+HKDF-SHA384, MLKEM768-X25519 under HKDF-SHA256 and under SHAKE256 and
+DHKEM(P-256) under SHAKE128, each derived, encapsulated, scheduled,
+sealed and opened at its ten sequence numbers and exported five
+times; the draft's seven others (the P-256 and P-384 hybrids,
+TurboSHAKE) are counted as not run. It also reads Wycheproof's twelve
+hpke_ files (at the commit the CI pins, 65ca494727a5), every case:
+DHKEM(X25519) and the three ML-KEMs, under HKDF-SHA256, HKDF-SHA384
+(which the package gained for them), HKDF-SHA512, AES-GCM and
+ChaCha20-Poly1305; decryption, with tampered encs, tags and
+ciphertexts and ML-KEM's implicit rejection; encapsulation to bad
+keys (small order, FIPS 203's modulus check, wrong lengths); and
+sequences of messages opened out of order, replayed, retried after a
+failure, and 257 long. 367 cases: 153 valid, 200 invalid and 14
+acceptable, which the package takes, as RFC 9180 read to the letter
+does (info of 1024 bytes, an X25519 key with bit 255 set, a point on
+the twist); hpke's wycheproof_test.dx says so case by case. The hybrid's recipient is
+a `@ct_test` over the enc it is given, as `mlkem`'s decapsulation is:
+|t| of 0.5 in fifteen seconds.

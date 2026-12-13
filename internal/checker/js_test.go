@@ -37,7 +37,7 @@ func TestExternJS(t *testing.T) {
 		info, errs := checkJS(t, `import "js"
 
 extern "js" fn add(a: i32, b: i32) -> i32
-extern "js" fn flags(x: bool, y: u8, z: i64, w: uint, f: f32, g: f64) -> bool
+extern "js" fn flags(x: bool, y: u8, z: i64, w: u64, f: f32, g: f64) -> bool
 extern "js" fn tick()
 extern "js" fn title(s: string, b: []u8, out: mut []u8) -> string
 extern "js" fn parse(s: string) -> Result[f64, js.Error]
@@ -52,7 +52,7 @@ extern "js" fn maybe() -> Result[js.Promise[js.Value], js.Error]
 fn main() {
     unsafe {
         tick()
-        print(f"{add(1, 2)} {flags(true, 1, 2, 3, 4.0, 5.0)}")
+        println(f"{add(1, 2)} {flags(true, 1, 2, 3, 4.0, 5.0)}")
     }
 }
 `, js)
@@ -80,11 +80,11 @@ fn main() {
 		name, src, js, want string
 	}{
 		{"list parameter", `extern "js" fn f(s: List[int])`, js,
-			`parameter s of f is List[int], which does not cross to JavaScript: an extern "js" function takes bool, i8 to i64, u8 to u64, int, uint, f32, f64, string, js.Value, []u8 or mut []u8`},
+			`parameter s of f is List[int], which does not cross to JavaScript: an extern "js" function takes bool, i8 to i64, u8 to u64, int, f32, f64, string, js.Value, []u8 or mut []u8`},
 		{"slice parameter", `extern "js" fn f(s: []i32)`, js,
 			`parameter s of f is []i32, which does not cross to JavaScript`},
 		{"list result", `extern "js" fn f() -> List[int]`, js,
-			`f returns List[int], which does not cross from JavaScript: an extern "js" function returns bool, i8 to i64, u8 to u64, int, uint, f32, f64, string, js.Value or js.Promise[T] of one of them or of (), a Result[T, js.Error] of one of them, or nothing`},
+			`f returns List[int], which does not cross from JavaScript: an extern "js" function returns bool, i8 to i64, u8 to u64, int, f32, f64, string, js.Value or js.Promise[T] of one of them or of (), a Result[T, js.Error] of one of them, or nothing`},
 		{"slice result", `extern "js" fn f() -> []u8`, js,
 			`f returns []u8, which does not cross from JavaScript`},
 		{"mut string", `extern "js" fn f(s: mut string)`, js,
@@ -107,8 +107,8 @@ fn main() {
 			`f returns Result[int, io.Error], and what a JavaScript function throws is a js.Error: return Result[int, js.Error], with import "js"`},
 		{"result of a list", "import \"js\"\nextern \"js\" fn f() -> Result[List[int], js.Error]", js,
 			`f returns Result[List[int], js.Error], which does not cross from JavaScript`},
-		{"size", `extern "js" fn f(n: size)`, js,
-			`parameter n of f is size, which does not cross`},
+		{"rune", `extern "js" fn f(n: rune)`, js,
+			`parameter n of f is rune, which does not cross`},
 		{"mut", `extern "js" fn f(n: mut int)`, js,
 			`parameter n of f is mut, and JavaScript is passed a copy of the int: take it by value and return the new one`},
 		{"pointer", `extern "js" fn f(p: *u8)`, js,

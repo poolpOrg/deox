@@ -1,0 +1,1 @@
+in f-string: 2 ** n ** 2 could be read two ways; write (2 ** n) ** 2 or 2 ** (n ** 2)

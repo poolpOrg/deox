@@ -1,28 +1,36 @@
 // The QUIC interop test's program (quic_test.go): an echo server over
-// std/net/quic, and a client that checks one.
+// std/net/quic, of streams and datagrams (RFC 9221), and a client that
+// checks one.
 //
-//   quic serve ADDR CERT KEY     echoes every stream; prints "listening ADDR"
-//   quic echo ADDR CA NAME       four streams through a server; "ok N" each
+//   quic serve ADDR CERT KEY     echoes every stream and datagram; prints "listening ADDR"
+//   quic echo ADDR CA NAME       four streams, a datagram, and a stream after moving
+//                                to a new socket, through a server; "ok ..." each
+//   quic resume ADDR CA NAME     two connections of one configuration, the second
+//                                resumed by the ticket of the first; "ok resumed"
+//   quic serve-early ADDR CERT KEY   serve, taking early data (0-RTT)
+//   quic resume-early ADDR CA NAME   resume, the second connection's stream in
+//                                0-RTT; "ok early", or "ok declined" in 1-RTT
 
 import "crypto/x509"
 import "io"
 import "net/quic"
 import "os"
+import "task"
+import "time"
 
 fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("deox-test")
     return l
 }
 
 fn pattern(k: int, n: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate((i * 7 + k) % 251)) }
-    return sb.into_string()
+    return sb
 }
 
-fn echo(s: own quic.Stream) {
-    let mut st = s
+fn echo(st: mut quic.Stream) {
     match io.read_all(&st) {
         Ok(data) => {
             discard st.write(data)
@@ -32,24 +40,46 @@ fn echo(s: own quic.Stream) {
     }
 }
 
-fn serve_conn(c: own quic.Conn) {
+// Every datagram sent back as it came.
+fn echo_datagrams(c: quic.Conn) {
+    loop {
+        let d = c.recv_datagram() or return
+        discard c.send_datagram(d)
+    }
+}
+
+// Every stream is a task of the connection's group, every connection a
+// task of the server's.
+fn serve_conn(c: mut quic.Conn) {
+    let streams = task.group()
+    let dc = c.copy()
+    streams.start(fn() { echo_datagrams(dc) })
     loop {
         match c.accept_stream() {
-            Ok(s)  => { spawn echo(s) }
+            Ok(s)  => {
+                let mut st = s
+                streams.start(fn() { echo(&st) })
+            }
             Err(_) => return
         }
     }
 }
 
-fn serve(addr: string, cert: string, key: string) {
-    let cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
+fn serve(addr: string, cert: string, key: string, early: bool) {
+    let mut cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
+    cfg.params.max_datagram_frame_size = 1200
+    cfg.early_data = early
     let l = quic.listen(addr, cfg) or panic("listen")
-    print(f"listening {l.addr()}")
+    println(f"listening {l.addr()}")
+    let conns = task.group()
     loop {
         match l.accept() {
-            Ok(c)  => { spawn serve_conn(c) }
+            Ok(c)  => {
+                let mut conn = c
+                conns.start(fn() { serve_conn(&conn) })
+            }
             Err(e) => {
-                print(f"FAIL accept: {e.message()}")
+                println(f"FAIL accept: {e.message()}")
                 return
             }
         }
@@ -71,32 +101,140 @@ fn client(addr: string, ca: string, name: string) {
     let mut roots = x509.pool()
     discard roots.add_pem(pem)
     let mut cfg = quic.config(alpn())
-    cfg.name = name.copy()
+    cfg.name = name
     cfg.roots = roots
+    cfg.params.max_datagram_frame_size = 1200
     let c = match quic.dial(addr, cfg) {
         Ok(c)  => c
         Err(e) => {
-            print(f"FAIL dial: {e.message()}")
+            println(f"FAIL dial: {e.message()}")
             os.exit(1)
         }
     }
     for k in 0..4 {
         match one(c, k) {
-            Ok(n)  => print(f"ok {n}")
-            Err(e) => print(f"FAIL stream {k}: {e.message()}")
+            Ok(n)  => println(f"ok {n}")
+            Err(e) => println(f"FAIL stream {k}: {e.message()}")
         }
     }
+    // Datagrams may be lost, even here: a few go, and one back will do.
+    for _ in 0..5 {
+        match c.send_datagram("a datagram") {
+            Ok(_)  => { }
+            Err(e) => println(f"FAIL datagram: {e.message()}")
+        }
+    }
+    let mut w = c.copy()
+    w.set_stop(time.after(5 * time.second))
+    match w.recv_datagram() {
+        Ok(d)  => if d == "a datagram" { println("ok datagram") } else { println(f"FAIL datagram: {d:?}") }
+        Err(e) => println(f"FAIL datagram: {e.message()}")
+    }
+    // To a new socket, and one more stream from there.
+    match c.migrate() {
+        Ok(_)  => match one(c, 4) {
+            Ok(n)  => println(f"ok migrated {n}")
+            Err(e) => println(f"FAIL stream after the move: {e.message()}")
+        }
+        Err(e) => println(f"FAIL migrate: {e.message()}")
+    }
+    c.close(0, "done")
+}
+
+// Two connections of one configuration, a stream through each: the
+// first a full handshake that leaves a ticket, the second resumed by it.
+fn resume(addr: string, ca: string, name: string) {
+    let pem = os.read_file(ca) or panic("the CA file")
+    let mut roots = x509.pool()
+    discard roots.add_pem(pem)
+    let mut cfg = quic.config(alpn())
+    cfg.name = name
+    cfg.roots = roots
+    for k in 0..2 {
+        let c = match quic.dial(addr, cfg.copy()) {
+            Ok(c)  => c
+            Err(e) => {
+                println(f"FAIL dial {k}: {e.message()}")
+                os.exit(1)
+            }
+        }
+        match one(c, k) {
+            Ok(_)  => { }
+            Err(e) => println(f"FAIL stream {k}: {e.message()}")
+        }
+        if k == 0 {
+            if c.resumed() { println("FAIL the first connection resumed") }
+            if cfg.tickets.len() == 0 { println("FAIL no ticket after the first connection") }
+        } else if c.resumed() {
+            println("ok resumed")
+        } else {
+            println("FAIL the second connection did not resume")
+        }
+        c.close(0, "done")
+    }
+}
+
+// Two connections of one configuration whose early data is on: the
+// first leaves a ticket, the second sends its stream in 0-RTT with it.
+// "ok early" when the server took it, "ok declined" when it answered
+// in 1-RTT; the answer checked either way.
+fn resume_early(addr: string, ca: string, name: string) {
+    let pem = os.read_file(ca) or panic("the CA file")
+    let mut roots = x509.pool()
+    discard roots.add_pem(pem)
+    let mut cfg = quic.config(alpn())
+    cfg.name = name
+    cfg.roots = roots
+    cfg.early_data = true
+    let first = match quic.dial(addr, cfg.copy()) {
+        Ok(c)  => c
+        Err(e) => {
+            println(f"FAIL dial 1: {e.message()}")
+            os.exit(1)
+        }
+    }
+    match one(first, 0) {
+        Ok(_)  => { }
+        Err(e) => println(f"FAIL stream 0: {e.message()}")
+    }
+    first.close(0, "done")
+    if cfg.tickets.len() == 0 { println("FAIL no ticket after the first connection") }
+    let c = match quic.dial(addr, cfg.copy()) {
+        Ok(c)  => c
+        Err(e) => {
+            println(f"FAIL dial 2: {e.message()}")
+            os.exit(1)
+        }
+    }
+    let mut s = c.open_stream_early() or panic("an early stream")
+    let msg = pattern(9, 1000)
+    discard s.write(msg)
+    s.close_write()
+    match io.read_all(&s) {
+        Ok(back) => {
+            if back != msg { println(f"FAIL {back.len()} bytes back, not {msg.len()}") }
+        }
+        Err(e)   => println(f"FAIL the early stream: {e.message()}")
+    }
+    if !c.resumed() { println("FAIL the second connection did not resume") }
+    println(if s.early() { "ok early" } else { "ok declined" })
     c.close(0, "done")
 }
 
 fn main() {
     let args = os.args()
     if args.len() == 5 && args[1] == "serve" {
-        serve(args[2], args[3], args[4])
+        serve(args[2], args[3], args[4], false)
+    } else if args.len() == 5 && args[1] == "serve-early" {
+        serve(args[2], args[3], args[4], true)
+    } else if args.len() == 5 && args[1] == "resume-early" {
+        resume_early(args[2], args[3], args[4])
     } else if args.len() == 5 && args[1] == "echo" {
         client(args[2], args[3], args[4])
+    } else if args.len() == 5 && args[1] == "resume" {
+        resume(args[2], args[3], args[4])
     } else {
-        print("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME")
+        println("usage: quic serve|serve-early ADDR CERT KEY | quic echo|resume|resume-early ADDR CA NAME")
         os.exit(2)
     }
 }

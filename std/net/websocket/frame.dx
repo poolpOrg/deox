@@ -13,7 +13,7 @@ let op_ping: u8 = 9
 let op_pong: u8 = 10
 
 // The most a control frame carries.
-let control_max: size = 125
+let control_max: int = 125
 
 // A frame's header as it was read.
 struct Header {
@@ -23,25 +23,23 @@ struct Header {
     masked: bool
     key: [4]u8
     // The length of the payload.
-    len: size
+    len: int
     // The length of the header itself.
-    size: size
+    size: int
 }
 
 fn no_header() -> Header {
     return Header{ fin: false, rsv1: false, opcode: 0, masked: false, key: [4]u8{}, len: 0, size: 0 }
 }
 
-fn (h: Header) is_control() -> bool {
-    return h.opcode >= 8
-}
+fn (h: Header) is_control() -> bool => h.opcode >= 8
 
 // The header that starts at buf[at], None when buf does not hold all
 // of it yet, or what is wrong with it. Everything that can be told
 // from the header alone is told here, and as early as the bytes allow:
 // a reserved bit or opcode from the first byte, a control frame that
 // is fragmented or too long from the second.
-fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
+fn parse_header(buf: string, at: int) -> Result[Header?, string] {
     if at >= buf.len() { return Ok(None) }
     let avail = buf.len() - at
     let b0 = buf[at]
@@ -57,13 +55,13 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
     if avail < 2 { return Ok(None) }
     let b1 = buf[at + 1]
     let masked = b1 & 0x80 != 0
-    let short = (b1 & 0x7f) as size
+    let short = (b1 & 0x7f) as int
     if opcode >= 8 && short > control_max { return Err("control frame longer than 125 bytes") }
     let mut len = short
-    let mut used: size = 2
+    let mut used: int = 2
     if short == 126 {
         if avail < 4 { return Ok(None) }
-        len = binary.u16_be(buf, at + 2) as size
+        len = binary.u16_be(buf, at + 2) as int
         if len < 126 { return Err("a length that is not in its shortest form") }
         used = 4
     } else if short == 127 {
@@ -71,13 +69,13 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
         let wide = binary.u64_be(buf, at + 2)
         if wide >> 63 != 0 { return Err("a length with its highest bit set") }
         if wide < 65536 { return Err("a length that is not in its shortest form") }
-        len = wide as size
+        len = wide as int
         used = 10
     }
     let mut key = [4]u8{}
     if masked {
         if avail < used + 4 { return Ok(None) }
-        for i in 0..4 as size { key[i] = buf[at + used + i] }
+        for i in 0..4 as int { key[i] = buf[at + used + i] }
         used += 4
     }
     return Ok(Some(Header{ fin: fin, rsv1: rsv1, opcode: opcode, masked: masked, key: key, len: len, size: used }))
@@ -85,20 +83,20 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
 
 // data with the mask applied, as if it started offset bytes into the
 // payload: masking and unmasking are the same.
-fn mask(data: string, key: [4]u8, offset: size) -> string {
-    let mut sb = strbuf()
+fn mask(data: string, key: [4]u8, offset: int) -> string {
+    let mut sb = ""
     let mut k = offset & 3
     for i in 0..data.len() {
         sb.push_byte(data[i] ^ key[k])
         k = (k + 1) & 3
     }
-    return sb.into_string()
+    return sb
 }
 
 // One frame on the wire. key is the mask of a client's frame, which
 // must be fresh from rand for each; None for a server's.
-fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]) -> string {
-    let mut sb = strbuf()
+fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: [4]u8?) -> string {
+    let mut sb = ""
     let mut b0 = opcode
     if fin { b0 |= 0x80 }
     if rsv1 { b0 |= 0x40 }
@@ -119,12 +117,12 @@ fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]
     }
     match key {
         Some(k) => {
-            for i in 0..4 as size { sb.push_byte(k[i]) }
+            for i in 0..4 as int { sb.push_byte(k[i]) }
             sb.push(mask(payload, k, 0))
         }
         None    => sb.push(payload)
     }
-    return sb.into_string()
+    return sb
 }
 
 // Where a UTF-8 text stands between two pieces of it: how many bytes
@@ -137,9 +135,7 @@ struct Utf8 {
     hi: u8
 }
 
-fn utf8() -> Utf8 {
-    return Utf8{ need: 0, lo: 0x80, hi: 0xbf }
-}
+fn utf8() -> Utf8 => Utf8{ need: 0, lo: 0x80, hi: 0xbf }
 
 // Takes the next piece; false as soon as the text cannot be UTF-8.
 fn (u: mut Utf8) feed(data: string) -> bool {
@@ -179,9 +175,7 @@ fn (u: mut Utf8) feed(data: string) -> bool {
 }
 
 // Whether the text may end here: no character is half read.
-fn (u: Utf8) complete() -> bool {
-    return u.need == 0
-}
+fn (u: Utf8) complete() -> bool => u.need == 0
 
 fn valid_utf8(s: string) -> bool {
     let mut u = utf8()
@@ -201,21 +195,21 @@ fn receivable(code: int) -> bool {
 // empty one.
 fn close_payload(code: int, reason: string) -> string {
     if code == no_status { return "" }
-    let mut sb = strbuf()
+    let mut sb = ""
     binary.push_u16_be(&sb, code as u16)
     sb.push(reason)
-    return sb.into_string()
+    return sb
 }
 
 // The code and the reason of a close frame's payload, or the error the
 // payload is: one byte, a code that may not be sent, a reason that is
 // not UTF-8.
-fn parse_close(payload: string) -> Result[(int, string), Error] {
+fn parse_close(payload: string) -> (int, string)! {
     if payload.len() == 0 { return Ok((no_status, "")) }
     if payload.len() == 1 { return Err(Protocol(what: "close frame of one byte")) }
     let code = binary.u16_be(payload, 0) as int
     if !receivable(code) { return Err(Protocol(what: f"close code {code}")) }
-    let reason = payload[2..].copy()
+    let reason = payload[2..]
     if !valid_utf8(reason) { return Err(InvalidUtf8) }
     return Ok((code, reason))
 }

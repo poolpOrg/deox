@@ -8,6 +8,8 @@ program's tests so that a failing interleaving of its tasks is found
 by a seed, reproduced from it, and made small, and how much of the
 runtime that asks to replace.
 
+Issue: [#18](https://github.com/poolpOrg/deox/issues/18).
+
 ## Why
 
 A concurrency bug is a schedule. The test that has it passes a
@@ -44,7 +46,7 @@ the same with a virtual clock and storage faults. Both found the bugs
 that matter in a distributed database this way, before users did, at
 the price of putting every source of nondeterminism behind it.
 
-deoxlang is placed to pay less of that price. Tasks are the runtime's,
+deox is placed to pay less of that price. Tasks are the runtime's,
 not the operating system's, and they switch only where they park or
 yield (§6.1). Safe code cannot race on shared data (§1 goal 1): what
 two tasks share goes through a channel, a `sync.Mutex` or a
@@ -131,8 +133,8 @@ Three changes to that policy:
 - The next task is drawn from the runnable ones by the seed, not
   taken from the head of the queue.
 - `dx_rand` is seeded from `N`, and draws only for `select`.
-- **Yield points.** A lock, an unlock, an `AtomicInt` operation and a
-  `spawn` may yield, with a probability the seed draws per run. This is
+- **Yield points.** A lock, an unlock, an `AtomicInt` operation and the
+  start of a task may yield, with a probability the seed draws per run. This is
   what makes the claim of the previous section true: two tasks that
   update an atomic between parks interleave there in a parallel run,
   and the simulator must be able to interleave them too.

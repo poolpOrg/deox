@@ -12,14 +12,15 @@ import "context"
 import "net/http"
 import "net"
 import "os"
+import "task"
 import "time"
 
 fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello\n")
 }
 
-fn run(l: own net.Listener, ctx: own context.Context, done: own chan string) {
-    match http.serve_ctx(l, http.fn_handler(hello), ctx) {
+fn run(l: net.Listener, ctx: context.Context, done: chan string) {
+    match http.serve_ctx(l, http.fn_handler(hello), ctx.copy()) {
         Ok(_)  => done <- "server stopped"
         Err(e) => done <- f"server failed: {e.message()}"
     }
@@ -32,18 +33,45 @@ fn main() -> Result[(), Error] {
     let addr = l.addr()
     let ctx = context.with_cancel(context.background())
     let done = chan string(1)
-    spawn run(l, ctx.copy(), done.copy())
+    // The server is a task of a group; the closure cannot move what it
+    // captured out, so the listener is handed over in a slot.
+    let server = task.group()
+    let mut slot = Some(l)
+    let (stop, said) = (ctx.copy(), done)
+    server.start(fn() {
+        if let Some(ln) = slot.take() { run(ln, stop, said) }
+    })
 
     // One descriptor kept back, so that the last connection is made
     // when the server has none left to accept it with.
     let mut spare = Some(os.open("/dev/null")?)
-    let mut held = List[net.Conn]()
+    let mut held = [net.Conn][]
     let mut refused = 0
+    let mut again = 0
     loop {
         match net.dial(addr) {
-            Ok(c)  => held.push(c)
+            Ok(c)  => {
+                held.push(c)
+                again = 0
+            }
             Err(e) => {
                 if !e.is_temporary() { panic(f"dial: {e.message()}") }
+                // A refusal may not last: Linux's accept(2) takes the
+                // lowest free descriptor number before it looks for a
+                // connection, and gives it back when it finds none. So
+                // the server's accept that finds nothing to take can
+                // hold the very descriptor that was just freed, for the
+                // length of the call, and a dial in that instant is
+                // refused with one free. A dial is tried again for 20 ms
+                // before it counts as refused: else the program stops
+                // with every connection accepted and nothing left for
+                // accept to fail on.
+                if again < 20 {
+                    again += 1
+                    time.sleep(time.millisecond)
+                    continue
+                }
+                again = 0
                 refused += 1
                 if let Some(f) = own spare {
                     f.close()
@@ -55,7 +83,7 @@ fn main() -> Result[(), Error] {
         }
         if held.len() > 10000 { panic("the descriptor limit was not lowered") }
     }
-    print(f"exhausted: {held.len() > 4} {refused}")
+    println(f"exhausted: {held.len() > 4} {refused}")
     // Long enough for accept to fail and for a first pause to pass, on
     // a machine that is busy too: at 100 ms the server's task had once
     // not run before the descriptors were given back, and no accept
@@ -64,23 +92,23 @@ fn main() -> Result[(), Error] {
     if mode == "stop" {
         ctx.cancel()
         let before = time.now()
-        let said = <-done or "nothing"
-        print(f"{said}, within two seconds: {time.since(before) < 2 * time.second}")
+        let heard = <-done or "nothing"
+        println(f"{heard}, within two seconds: {time.since(before) < 2 * time.second}")
         return Ok
     }
     select {
-        case said := <-done: print(said or "nothing")
-        default:             print("server still up")
+        heard = <-done => println(heard or "nothing")
+        _             => println("server still up")
     }
     while let Some(c) = held.pop() { c.close() }
     time.sleep(100 * time.millisecond)
     for _ in 0..3 {
         match http.get(f"http://{addr}/") {
-            Ok(resp) => print(f"{resp.status} {resp.body}")
-            Err(e)   => print(f"get: {e.message()}")
+            Ok(resp) => println(f"{resp.status} {resp.body}")
+            Err(e)   => println(f"get: {e.message()}")
         }
     }
     ctx.cancel()
-    print(<-done or "nothing")
+    println(<-done or "nothing")
     return Ok
 }

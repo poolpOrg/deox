@@ -1,4 +1,4 @@
-# deoxlang for VS Code
+# deox for VS Code
 
 Syntax highlighting for `.dx` files, bracket matching, comment toggling
 and indentation, and a client that starts `deox lsp`: diagnostics as
@@ -11,6 +11,10 @@ file or a selection.
 It is not published to the marketplace. Build the `.vsix` and install
 it from the file.
 
+The extension is named `deox`. One installed under its earlier name
+stays beside it: uninstall that one (`code --list-extensions` shows its
+name), then install this one.
+
 ## Build and install
 
 Node.js 18 or later and npm are needed to build; nothing from the build
@@ -21,11 +25,11 @@ cd editors/vscode
 npm install
 npm run compile
 npx vsce package
-code --install-extension deoxlang-0.1.0.vsix
+code --install-extension deox-0.1.0.vsix
 ```
 
 `deox` must be on the `PATH` that VS Code sees, or set `deox.path`
-to its full path in the settings. The command "deoxlang: Restart the
+to its full path in the settings. The command "deox: Restart the
 language server" restarts it, for instance after installing a new
 `deox`.
 
@@ -75,7 +79,7 @@ server's, which is what `deox fmt` writes. To turn it off:
   enum interface import`, which open a declaration) are keywords in
   one position each and ordinary names elsewhere, so each is matched
   with its surroundings: `in` after a `for`, `borrow` after `->`,
-  `default` before a colon at the start of a line, `type` before the
+  `type` before the
   name it declares, and so on.
   F-strings are scoped as strings with their interpolations as code,
   nested braces and nested strings included.

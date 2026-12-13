@@ -9,10 +9,12 @@
 //   ALGORITHM OPERATION KEY NONCE AAD DATA
 //
 //   chacha20poly1305 | xchacha20poly1305 | aesgcm    seal | open
+//   aesgcmsiv                                        seal | open
 //   aesctr                                           xor     NONCE is the counter block
 //   aescbc                                           encrypt | decrypt
 //   chacha20 | xchacha20                             xor     AAD is the first block's number
 //   poly1305                                         sum
+//   aeskw | aeskwp                                   wrap | unwrap   RFC 3394, RFC 5649
 //
 // Each line of output answers one: `ok` and the result in hex, or
 // `err` and the kind of error. The AEADs are run twice, through their
@@ -21,7 +23,9 @@
 // it agrees.
 import "crypto/aead"
 import "crypto/aes"
+import "crypto/aeskw"
 import "crypto/aesgcm"
+import "crypto/aesgcmsiv"
 import "crypto/chacha20"
 import "crypto/chacha20poly1305"
 import "encoding/hex"
@@ -72,6 +76,8 @@ fn aes_answer(r: Result[string, aes.Error]) -> string {
 // package's functions take more.
 fn through_value(alg: string, key: string, nonce: string) -> Option[aead.Aead] {
     if alg == "chacha20poly1305" { return Some(chacha20poly1305.algorithm()) }
+    if alg == "aesgcmsiv" && key.len() == 32 && nonce.len() == aesgcmsiv.nonce_size { return Some(aesgcmsiv.algorithm()) }
+    if alg == "aesgcmsiv" && key.len() == 16 && nonce.len() == aesgcmsiv.nonce_size { return Some(aesgcmsiv.algorithm128()) }
     if alg == "xchacha20poly1305" { return Some(chacha20poly1305.algorithm_x()) }
     if alg != "aesgcm" || nonce.len() != aesgcm.nonce_size { return None }
     if key.len() == 32 { return Some(aesgcm.algorithm()) }
@@ -86,8 +92,12 @@ fn run_aead(alg: string, op: string, key: string, nonce: string, aad: string, da
         if sealing { chacha20poly1305.seal(key, nonce, data, aad) } else { chacha20poly1305.open(key, nonce, data, aad) }
     } else if alg == "xchacha20poly1305" {
         if sealing { chacha20poly1305.seal_x(key, nonce, data, aad) } else { chacha20poly1305.open_x(key, nonce, data, aad) }
+    } else if alg == "aesgcmsiv" {
+        if sealing { aesgcmsiv.seal(key, nonce, data, aad) } else { aesgcmsiv.open(key, nonce, data, aad) }
     } else {
-        if sealing { aesgcm.seal(key, nonce, data, aad) } else { aesgcm.open(key, nonce, data, aad) }
+        // Every nonce length the references know, under 12 bytes
+        // included: the forms named for them.
+        if sealing { aesgcm.seal_short_nonce(key, nonce, data, aad) } else { aesgcm.open_short_nonce(key, nonce, data, aad) }
     }
     let out = answer(direct)
     if let Some(a) = through_value(alg, key, nonce) {
@@ -98,9 +108,7 @@ fn run_aead(alg: string, op: string, key: string, nonce: string, aad: string, da
 }
 
 // The sizes of the pieces a streaming form is fed.
-fn next_step(step: size) -> size {
-    return step * 7 % 131 + 1
-}
+fn next_step(step: int) -> int => step * 7 % 131 + 1
 
 fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: string) -> Result[string, string] {
     let first = strings.parse_int_base(hex.encode(counter), 16) or return Err("the counter is not a number")
@@ -118,9 +126,9 @@ fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: stri
         Ok(c)  => c
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }
-    let mut pieces = strbuf()
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut pieces = ""
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         match c.xor(data[at..end]) {
@@ -130,7 +138,7 @@ fn run_chacha20(x: bool, key: string, nonce: string, counter: string, data: stri
         at = end
         step = next_step(step)
     }
-    if pieces.into_string() != whole { return Err("ChaCha20 in pieces gave another output") }
+    if pieces != whole { return Err("ChaCha20 in pieces gave another output") }
     return Ok(f"ok {hex.encode(whole)}")
 }
 
@@ -143,8 +151,8 @@ fn run_poly1305(key: string, data: string) -> Result[string, string] {
         Ok(m)  => m
         Err(_) => return Err("the one-shot form took the key and the streaming form did not")
     }
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         m.update(data[at..end])
@@ -153,6 +161,17 @@ fn run_poly1305(key: string, data: string) -> Result[string, string] {
     }
     if m.sum() != whole { return Err("Poly1305 in pieces gave another tag") }
     return Ok(f"ok {hex.encode(whole)}")
+}
+
+fn kw_answer(r: Result[string, aeskw.Error]) -> string {
+    return match r {
+        Ok(out) => f"ok {hex.encode(out)}"
+        Err(e)  => match e {
+            KeyLength(_)   => "err key-length"
+            InputLength(_) => "err too-short"
+            Integrity      => "err authentication"
+        }
+    }
 }
 
 fn run(line: string) -> Result[string, string] {
@@ -164,7 +183,7 @@ fn run(line: string) -> Result[string, string] {
     let nonce = field(f.get(3) or "")?
     let aad = field(f.get(4) or "")?
     let data = field(f.get(5) or "")?
-    if alg == "chacha20poly1305" || alg == "xchacha20poly1305" || alg == "aesgcm" {
+    if alg == "chacha20poly1305" || alg == "xchacha20poly1305" || alg == "aesgcm" || alg == "aesgcmsiv" {
         return run_aead(alg, op, key, nonce, aad, data)
     }
     if alg == "aesctr" && op == "xor" { return Ok(aes_answer(aes.ctr(key, nonce, data))) }
@@ -173,6 +192,10 @@ fn run(line: string) -> Result[string, string] {
     if alg == "chacha20" && op == "xor" { return run_chacha20(false, key, nonce, aad, data) }
     if alg == "xchacha20" && op == "xor" { return run_chacha20(true, key, nonce, aad, data) }
     if alg == "poly1305" && op == "sum" { return run_poly1305(key, data) }
+    if alg == "aeskw" && op == "wrap" { return Ok(kw_answer(aeskw.wrap(key, data))) }
+    if alg == "aeskw" && op == "unwrap" { return Ok(kw_answer(aeskw.unwrap(key, data))) }
+    if alg == "aeskwp" && op == "wrap" { return Ok(kw_answer(aeskw.wrap_pad(key, data))) }
+    if alg == "aeskwp" && op == "unwrap" { return Ok(kw_answer(aeskw.unwrap_pad(key, data))) }
     return Err(f"unknown operation {alg} {op}")
 }
 
@@ -180,11 +203,11 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"crypt: {e.message()}")
+            eprintln(f"crypt: {e.message()}")
             os.exit(1)
         }
     }
-    let mut out = strbuf()
+    let mut out = ""
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(line) {
@@ -193,15 +216,15 @@ fn main() {
                 out.push("\n")
             }
             Err(why) => {
-                eprint(f"crypt: {why}")
+                eprintln(f"crypt: {why}")
                 os.exit(1)
             }
         }
     }
-    match os.stdout().write(out.into_string()) {
+    match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"crypt: {e.message()}")
+            eprintln(f"crypt: {e.message()}")
             os.exit(1)
         }
     }

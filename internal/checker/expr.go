@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"bytes"
 	"fmt"
 	"math/big"
 	"slices"
@@ -22,6 +23,13 @@ type funcState struct {
 	sig   *types.Signature
 	scope *types.Scope
 	depth int // closure nesting depth; package level is 0
+	// sliceResultSaid: a closure was told once that its result cannot
+	// be a slice (checkReturnOwnership).
+	sliceResultSaid bool
+	// takeApart is set while a let takes a parameter apart whole, and
+	// takenApart are the variables it bound (lendsPart).
+	takeApart  bool
+	takenApart map[*types.Var]bool
 
 	moved        map[*types.Var]token.Pos
 	deferMoved   map[*types.Var]token.Pos
@@ -69,6 +77,24 @@ type funcState struct {
 	// checked: borrows until the guard holds.
 	guardVars map[*types.Var]bool
 	inGuard   bool
+	// The copies of values (#608 step 9c) that may be the last use of
+	// their variable, which the backends then move: copies are the
+	// candidates, lastUse the furthest use of each variable seen, and
+	// pinned the variables an onexit or onerror reads, at an exit
+	// after any of them. inDefer counts the deferred statements being
+	// checked (valuecopy.go).
+	copies  []*copySite
+	lastUse map[*types.Var]int
+	pinned  map[*types.Var]bool
+	inDefer int
+	// Where the function's value result lies (#608 step 11), read from
+	// its returns: lies is the parameter every return so far gave a
+	// part of, at the line of the first; liesNot is set by a return of
+	// anything else, a value made here or a part of another parameter
+	// (lies.go).
+	lies     *types.Var
+	liesLine int
+	liesNot  bool
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -104,6 +130,9 @@ type operand struct {
 	mode opMode
 	typ  types.Type
 	pos  token.Pos
+	// sel is the selector a method value was read from, for the error
+	// that says to call it.
+	sel *ast.SelectorExpr
 	// mmio is set on a register on the way to its read() or write(v)
 	// (mmio.go).
 	mmio *mmioRef
@@ -126,6 +155,12 @@ type operand struct {
 	arenaWhole bool
 
 	expr ast.Expr // the expression this operand came from
+
+	// For where a value result lies (lies.go), what x or fallback's
+	// fallback is: the places it borrows, or that it is a value it
+	// makes. Read by nothing else: the result's ownership is x's.
+	lieAlso []borrowPlace
+	lieOwns bool
 
 	// Non-value operands.
 	mixed    bool   // a borrow from an if or match that also yields a value of its own
@@ -165,6 +200,7 @@ type noValue struct {
 	branch string     // "arm" or "branch"
 	what   string     // "an assignment", "an empty block", ...
 	others types.Type // what an arm with a value yields; nil when none does
+	fix    string     // what to write instead, when there is more to say
 }
 
 // noValueOf describes the body of an arm or a branch that yields nothing.
@@ -192,6 +228,14 @@ func noValueOf(pos token.Pos, branch string, body ast.Expr) *noValue {
 			nv.what = ends + "an assignment"
 		case *ast.SendStmt:
 			nv.what = ends + "a send"
+		case *ast.ForStmt, *ast.WhileStmt, *ast.LoopStmt:
+			// An arm's loop (#1466), or a block's last statement.
+			nv.what = ends + "a loop, which is not an expression"
+			whole := "match"
+			if branch != "arm" {
+				whole = "if"
+			}
+			nv.fix = "put the loop in a block that ends in the " + branch + "'s value, { for ...; v }, or use the " + whole + " as a statement"
 		case *ast.ExprStmt:
 			inner := noValueOf(pos, branch, last.X)
 			nv.what = ends + inner.what
@@ -221,24 +265,53 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.mode != value || op.typ == nil || types.IsTrivial(op.typ) {
 		return
 	}
+	if types.IsValue(op.typ) && (op.borrowed || op.v != nil) && (!op.mixed || !isView(op.typ)) {
+		// A value is copied where it is taken (valuecopy.go), and what
+		// is taken is the copy, owned as a temporary is. So is the
+		// value of an if or a match one branch of which borrows and
+		// another makes: the copy is taken, and the statement drops
+		// what the branch made.
+		c.valueCopy(op, what)
+		op.borrowed, op.tempRef, op.v, op.field, op.mixed = false, false, nil, false, false
+		op.path, op.closed, op.srcs, op.roots = nil, false, nil, nil
+		return
+	}
 	if op.borrowed {
 		if op.v != nil && c.fn != nil && c.fn.guardVars[op.v] {
-			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; call %s.copy(), or do this in the arm's body", what, op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; %s", what, op.v.Name(),
+				copyOr(op.typ, fmt.Sprintf("call %s.copy(), or do this in the arm's body", op.v.Name()), fmt.Sprintf("%s: do this in the arm's body", cannotCopy(op.typ))))
+			c.needsCopy(op.typ)
 		} else if op.v != nil {
-			c.errorf(op.pos, "cannot %s with a borrow of %s; call %s.copy() to get an owned value, or pass ownership of %s with own", what, op.v.Name(), op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot %s with a borrow of %s; %s", what, op.v.Name(),
+				copyOr(op.typ, fmt.Sprintf("call %s.copy() to get an owned value, or pass ownership of %s with own", op.v.Name(), op.v.Name()),
+					fmt.Sprintf("%s: pass ownership of %s with own, or borrow it where it is used", cannotCopy(op.typ), op.v.Name())))
+			if !op.field {
+				c.keeps(op.v)
+			}
+			c.needsCopy(op.typ)
 		} else {
-			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
+			c.errorf(op.pos, "cannot %s with a borrowed value; %s", what,
+				copyOr(op.typ, "call .copy() to get an owned one", cannotCopy(op.typ)+": give its owner's value, moved, or borrow it where it is used"))
+			c.needsCopy(op.typ)
 		}
 		return
 	}
 	if op.v != nil {
 		if op.field {
 			part := partOf(op.v.Type)
-			c.errorf(op.pos, "cannot move %s out of %s to %s; call .copy() on the %s%s", withArticle(part), op.v.Name(), what, part, takeApart(op.v))
+			instead := strings.Replace(takeApart(op.v), ", or take", ": take", 1)
+			if instead == "" {
+				instead = ": borrow it where it is used"
+			}
+			c.errorf(op.pos, "cannot move %s out of %s to %s; %s", withArticle(part), op.v.Name(), what,
+				copyOr(op.typ, fmt.Sprintf("call .copy() on the %s%s", part, takeApart(op.v)), cannotCopy(op.typ)+instead))
+			c.needsCopy(op.typ)
 			return
 		}
 		if op.v.Pkg != nil {
-			c.errorf(op.pos, "cannot move the package-level value %s; call %s.copy()", op.v.Name(), op.v.Name())
+			c.errorf(op.pos, "cannot move the package-level value %s; %s", op.v.Name(),
+				copyOr(op.v.Type, fmt.Sprintf("call %s.copy()", op.v.Name()),
+					fmt.Sprintf("%s: borrow %s where it is used, share it through a ref, or make it a local that one owner moves", cannotCopy(op.v.Type), op.v.Name())))
 			return
 		}
 		c.markMoved(op.v, op.pos)
@@ -300,6 +373,20 @@ func takeApart(v *types.Var) string {
 // field of one cannot be: the variable is dropped whole when its scope
 // ends, the field with it. What remains is a value with no place.
 func (c *Checker) yieldOwned(op *operand) {
+	if op != nil && op.mode == value && op.borrowed && (op.mixed || op.tempRef) && op.typ != nil && types.IsValue(op.typ) && !isView(op.typ) {
+		// A value that borrows from something this branch made and
+		// drops where it ends: a temporary it reads into (f()[0]), or
+		// the result of an if or a match inside it one branch of which
+		// borrows and another makes. The branch yields a copy, not a
+		// borrow of what is about to be dropped.
+		c.consume(op, "be the value of this branch")
+		return
+	}
+	c.yieldVar(op)
+}
+
+// yieldVar is yieldOwned for a branch that yields a variable it owns.
+func (c *Checker) yieldVar(op *operand) {
 	if op == nil || op.mode != value || op.borrowed || op.v == nil || op.typ == nil || types.IsTrivial(op.typ) {
 		return
 	}
@@ -333,7 +420,11 @@ func (c *Checker) capture(v *types.Var, pos token.Pos) {
 
 func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
-		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
+		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; %s", v.Name(),
+			copyOr(v.Type, fmt.Sprintf("declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name()),
+				fmt.Sprintf("declare it 'own %s' to take ownership (%s)", v.Name(), cannotCopy(v.Type))))
+		c.keeps(v)
+		c.needsCopy(v.Type)
 		return
 	}
 	if v.MutBind {
@@ -354,10 +445,60 @@ func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 		c.capture(v, pos)
 		if !c.fn.runOnce {
 			c.errorf(pos, "cannot move %s out of a closure that may be called again; %s", v.Name(), c.secondUse(v, "here"))
+			c.needsCopy(v.Type)
 			return
 		}
 	}
 	c.fn.moved[v] = pos
+	if v.IsParam {
+		c.info.MovedParams[v] = true
+	}
+}
+
+// copyOr is the fix a message offers: copy when t can be copied, and
+// what to do instead when it cannot (a type with a drop, a handle that
+// is made only by asking, a type parameter not bound copyable), where
+// telling the reader to call .copy() would send them to a second error.
+func copyOr(t types.Type, copy, instead string) string {
+	if t == nil || types.IsCopyable(t) {
+		return copy
+	}
+	return instead
+}
+
+// cannotCopy names why t cannot be copied, for an instead of copyOr.
+func cannotCopy(t types.Type) string {
+	if tp, ok := t.(*types.TypeParam); ok {
+		return fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
+	}
+	return fmt.Sprintf("%s cannot be copied", t)
+}
+
+// freshOf is the method fresh of t, when t is a type that cannot be
+// copied and says how to make another of itself instead: fresh() by
+// borrow, with no parameter, giving a t, as hmac.Mac's gives another
+// Mac with the same key and nothing written. nil otherwise. fresh's
+// receiver mode is read once its body has said it (ensureModes): a
+// fresh that consumes its receiver without writing own is declared
+// later in the file than the use being checked, as often as not.
+func (c *Checker) freshOf(t types.Type) *types.Func {
+	n, ok := t.(*types.Named)
+	if !ok || types.IsCopyable(t) {
+		return nil
+	}
+	f := n.Method("fresh")
+	if f == nil || f.Sig == nil || f.Sig.Recv == nil {
+		return nil
+	}
+	c.ensureModes(f)
+	if f.Sig.Recv.Mode != ast.Borrow || len(f.Sig.Params) != 0 || f.Sig.ResultBorrow || f.Sig.ResultMut {
+		return nil
+	}
+	r, ok := f.Sig.Result.(*types.Named)
+	if !ok || r.Origin() != n.Origin() {
+		return nil
+	}
+	return f
 }
 
 // secondUse says how to use v where it was moved (at, as "at line 3" or
@@ -378,7 +519,12 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 	if tp, ok := t.(*types.TypeParam); ok {
 		why = fmt.Sprintf("%s is not known to be copyable (bound it [%s: copyable] to copy it)", tp, tp)
 	}
-	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead (pass it without own), or restructure so that the move is its last use", why, name, at)
+	s := fmt.Sprintf("%s, so %s can be used once: borrow it %s instead, or restructure so that the move is its last use", why, name, at)
+	if c.freshOf(t) != nil {
+		// A keyed type says how to have another (#1399 follow-up):
+		// each use takes one of its own.
+		s += fmt.Sprintf(", or pass %s.fresh() %s, another %s made from %s, which keeps %s", name, at, t, name, name)
+	}
 	if n, ok := t.(*types.Named); ok && n.Obj != nil && n.Method("drop") == nil {
 		if _, isStruct := n.Underlying().(*types.Struct); isStruct {
 			s += fmt.Sprintf(", or take it apart with let %s{ ... } = %s and move the fields", n.Obj.Name(), name)
@@ -389,8 +535,11 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 
 // checkNotMoved reports a use after move.
 func (c *Checker) checkNotMoved(v *types.Var, pos token.Pos) {
+	c.noteValueUse(v, pos)
 	if mp, ok := c.fn.moved[v]; ok {
-		c.errorf(pos, "%s was moved at line %d and cannot be used again; %s", v.Name(), mp.Line, c.secondUse(v, fmt.Sprintf("at line %d", mp.Line)))
+		moved, advice := c.movedText(v, mp)
+		c.errorf(pos, "%s was %s and cannot be used again; %s", v.Name(), moved, advice)
+		c.needsCopy(v.Type)
 		return
 	}
 	if mp, ok := c.fn.deferMoved[v]; ok {
@@ -444,6 +593,12 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		c.describeNonValue(op, what)
 		return types.Typ[types.Invalid]
 	}
+	if ws, ok := want.(*types.Signature); ok {
+		// A function value that lends what the wanted type keeps.
+		if os, ok := op.typ.(*types.Signature); ok && lendsFor(ws, os) && c.adaptFn(op, ws) {
+			return op.typ
+		}
+	}
 	if want == nil {
 		if b, ok := op.typ.(*types.Basic); ok && b.IsUntyped() {
 			if b.Kind == types.UntypedNil {
@@ -491,6 +646,15 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			hint = "; " + uh
 		} else {
 			hint = floatHint(op, want)
+		}
+	}
+	if n, ok := want.(*types.Named); ok && hint == "" && op.typ != nil {
+		if _, isIface := n.Underlying().(*types.Interface); isIface {
+			// A method that lends cannot stand for one that gives
+			// (lies.go, part 5): say which.
+			if why, ok := c.implements(op.typ, n); !ok && strings.Contains(why, "lends its result") {
+				hint = ": " + why
+			}
 		}
 	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
@@ -570,7 +734,11 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 			if nv.others != nil {
 				rest = fmt.Sprintf("the others yield %s", nv.others)
 			}
-			c.errorf(nv.pos, "this %s yields no value: it is %s, and %s; used as a value in %s, every %s must yield one", nv.branch, nv.what, rest, what, nv.branch)
+			fix := ""
+			if nv.fix != "" {
+				fix = "; " + nv.fix
+			}
+			c.errorf(nv.pos, "this %s yields no value: it is %s, and %s; used as a value in %s, every %s must yield one%s", nv.branch, nv.what, rest, what, nv.branch, fix)
 			return
 		}
 		c.errorf(op.pos, "this call returns nothing and cannot be used as a value in %s", what)
@@ -582,7 +750,25 @@ func (c *Checker) describeNonValue(op *operand, what string) {
 		c.errorf(op.pos, "%s.%s needs arguments to construct a value: %s.%s(...)", op.enum, op.variant.Name, op.enum, op.variant.Name)
 	case funcref:
 		if op.method != nil || op.recv != nil {
-			c.errorf(op.pos, "%s is a method; wrap it in a closure to pass it", op.fn.Name())
+			if op.sig != nil && len(op.sig.Params) == 0 {
+				// xs.len where xs.len() was meant.
+				call := op.fn.Name() + "()"
+				var fix *token.Fix
+				if op.sel != nil {
+					call = exprText(op.sel.X, "x") + "." + call
+					// The name's end, found in the source from where the
+					// selector is said to be.
+					if src := c.srcs[c.file]; src != nil && op.sel.At.Offset < len(src) {
+						if i := bytes.Index(src[op.sel.At.Offset:], []byte(op.sel.Sel)); i >= 0 && i <= 2 {
+							end := op.sel.At.Offset + i + len(op.sel.Sel)
+							fix = c.edit("Call "+op.fn.Name(), end, end, "()")
+						}
+					}
+				}
+				c.fixf(op.pos, fix, "%s is a method: call it, %s", op.fn.Name(), call)
+				return
+			}
+			c.errorf(op.pos, "%s is a method: call it with its arguments, or wrap it in a closure to pass it", op.fn.Name())
 			return
 		}
 		if op.static != nil {
@@ -612,7 +798,10 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 	if want != nil && (!isSig || ws.Extern != "") {
 		return false
 	}
+	c.lendRead(op.fn)
 	switch {
+	case op.fn.LiesLent:
+		c.errorf(op.pos, "%s lends its result, a part of %s, which no function value can: what holds the value would read it as its own; call %s where its result is used, or wrap the call in a closure that uses it", op.fn.Name(), op.fn.Sig.From, op.fn.Name())
 	case arenaParams(op.fn.Sig) > 1:
 		c.errorf(op.pos, "%s takes what one arena made in two or more parameters, which each call is checked to give it; it cannot be a function value. Wrap the call in a closure", op.fn.Name())
 	case len(op.fn.Sig.TypeParams) > 0:
@@ -622,8 +811,29 @@ func (c *Checker) funcValue(op *operand, want types.Type) bool {
 		c.errorf(op.pos, "%s is compiled at each call, with the order written there, and is not a value: call it where it is needed", MemOp(op.fn))
 	case op.fn.Extern != "":
 		c.errorf(op.pos, "%s is a C function; declare the parameter with an extern \"c\" fn type to pass it", op.fn.Name())
+	case op.fn.LiesInferred:
+		// A function whose result lies by its body is, as a value, the
+		// closure that calls it and returns the result as its own (#608
+		// step 11, part 2b-ii): what holds the value reads the
+		// signature without the borrow, which is all a caller saw when
+		// the result was owned.
+		owned := types.OwnedResult(op.sig)
+		target := owned
+		if want != nil {
+			target = ws
+		}
+		if want != nil && !types.Identical(owned, ws) && !lendsFor(ws, owned) {
+			c.errorf(op.pos, "%s has type %s, not %s%s", op.fn.Name(), owned, ws, keepsWhereLent(ws, owned))
+			break
+		}
+		if c.adaptFn(op, target) {
+			return true
+		}
+		c.errorf(op.pos, "%s returns a part of its argument by its body, and no closure could stand for it here; wrap it in one, fn(...) => %s(...)", op.fn.Name(), op.fn.Name())
+	case want != nil && lendsFor(ws, op.sig) && c.adaptFn(op, ws):
+		return true
 	case want != nil && !types.Identical(op.sig, ws):
-		c.errorf(op.pos, "%s has type %s, not %s", op.fn.Name(), op.sig, ws)
+		c.errorf(op.pos, "%s has type %s, not %s%s", op.fn.Name(), op.sig, ws, keepsWhereLent(ws, op.sig))
 	default:
 		t := op.sig
 		if want != nil {
@@ -671,8 +881,21 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 		op.boxed = true
 		return false
 	}
+	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
+		// A value is copied where it is taken (SPEC §2.1): the box
+		// owns the copy, and what it was read from stays.
+		c.consume(op, "be "+what+", kept as "+withArticle(want.String()))
+		op.boxed = true
+		return false
+	}
 	if !types.IsTrivial(op.typ) {
 		c.errorf(op.pos, "cannot use a borrowed %s as %s: a %s kept there owns its value, and this one is only borrowed; call .copy() on it, or pass it where a function borrows a %s, which lends it for the call", op.typ, what, want, want)
+		if !op.field {
+			// A parameter boxed into an interface value that is kept is
+			// kept (SPEC §2.9).
+			c.keeps(op.v)
+		}
+		c.needsCopy(op.typ)
 		return true
 	}
 	// A copy of a scalar, owned like any other.
@@ -727,6 +950,11 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 	if elem := types.SecretElem(want); elem != nil && types.Identical(op.typ, elem) {
 		return true
 	}
+	// So is a vector of them: Simd[u32, 4] where a Simd[Secret[u32], 4]
+	// is wanted.
+	if types.SecretLanes(want) && types.Identical(op.typ, types.PublicLanes(want)) {
+		return true
+	}
 	// So is an array of them, which is copied: [32]u8 where a
 	// [32]Secret[u8] is wanted. Not a slice, which views memory that
 	// stays public.
@@ -754,6 +982,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 				if _, isIf := types.IsInterface(op.typ); op.expr != nil && !isIf {
 					if _, tp := op.typ.(*types.TypeParam); !tp {
 						c.info.Boxes[op.expr] = wn
+						c.recordBoxInstances(op.typ, it, op.expr.Pos())
 					}
 				}
 				return true
@@ -855,6 +1084,8 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.fstring(e)
 	case *ast.CmdLit:
 		return c.cmdLit(e, want)
+	case *ast.CollectionLit:
+		return c.collectionLit(e, want)
 	case *ast.ParenExpr:
 		return c.expr(e.X, want)
 	case *ast.UnaryExpr:
@@ -908,6 +1139,15 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		if !c.noViewIn(t, "a counted object", x.pos) {
 			return c.invalidOp(e.At)
 		}
+		if isHandle(t) {
+			kw := "ref"
+			if e.Mut {
+				kw = "ref mut"
+			}
+			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
+			return c.invalidOp(e.At)
+		}
+		c.noteRefParam(t, e.At)
 		c.consume(x, "box with ref")
 		if x.borrowed && !types.IsTrivial(t) {
 			return c.invalidOp(e.At)
@@ -939,6 +1179,8 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	var obj types.Object
 	if vn := wantedVariant(e.Name, want); vn != nil {
 		obj = vn
+	} else if c.trapIdents[e] {
+		obj = c.prelude.Scope.LookupLocal(e.Name)
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
 	}
@@ -947,15 +1189,34 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	if obj == nil {
+		if e.Name == "strbuf" {
+			c.errorf(e.At, "undefined: strbuf: %s", strbufGone)
+			return c.invalidOp(e.At)
+		}
+		if why := intGone[e.Name]; why != "" {
+			c.errorf(e.At, "undefined: %s: %s", e.Name, why)
+			return c.invalidOp(e.At)
+		}
+		if is := foreignNames[e.Name]; is != "" {
+			var fix *token.Fix
+			if word := foreignWords[e.Name]; word != "" {
+				fix = c.edit("Write "+word+" for "+e.Name, e.At.Offset, e.At.Offset+len(e.Name), word)
+			}
+			c.fixf(e.At, fix, "undefined: %s; deox writes %s", e.Name, is)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}
 	c.info.Uses[e] = obj
+	c.noteUse(obj)
 	switch o := obj.(type) {
 	case *types.Var:
-		if o.Type == nil && c.lens != nil && len(c.lens.stack) > 0 {
-			// A body checked early for a const that is a length reads a
-			// value its own pass has not reached (evallen.go).
+		if o.Type == nil {
+			// A body checked early reads a value its own pass has not
+			// reached: for a const that is a length (evallen.go), or
+			// for a method that a claim of an interface looks up while
+			// the package's declarations are resolved (ensureMethod).
 			if vd, p := c.valueDeclOf(o); vd != nil {
 				c.ensureValue(p, vd)
 			}
@@ -989,6 +1250,8 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			borrowed: o.Borrowed || (o.IsParam && o.Mode != ast.Own && !types.IsTrivial(o.Type)),
 			derefs:   c.fn.varDerefs[o]}
 	case *types.Func:
+		// What uses the function reads its modes: its body says them.
+		c.ensureModes(o)
 		return &operand{mode: funcref, fn: o, sig: o.Sig, typ: o.Sig, pos: e.At}
 	case *types.TypeName:
 		if tp, ok := o.Type.(*types.TypeParam); ok && tp.IsConst() {
@@ -1037,7 +1300,8 @@ func (c *Checker) basicLit(e *ast.BasicLit) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	case token.NIL:
 		if c.fn.unsafe == 0 {
-			c.errorf(e.At, "nil exists only for raw pointers inside unsafe; use Option for an absent value")
+			c.fixf(e.At, c.edit("Write None for nil", e.At.Offset, e.At.Offset+len("nil"), "None"), "nil exists only for raw pointers inside unsafe; an absent value is an Option's None: write None")
+			return c.invalidOp(e.At)
 		}
 		return &operand{mode: value, typ: types.Typ[types.UntypedNil], pos: e.At, nilConst: true}
 	}
@@ -1072,15 +1336,117 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
 		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
-		} else if !c.formattable(t) {
-			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
+		} else if why := c.whyNotFormattable(t); why != "" {
+			c.needf(t, "formattable", part.X.Pos(), "cannot format a value of type %s in an f-string%s; %s", t, fmtReason(t, why), fmtHint(t))
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
 			// would lose its top half without a word.
 			c.errorf(part.X.Pos(), "a format spec is not applied to a 128-bit integer; write it without one, f\"{x}\", or convert the part to format with x as u64")
 		}
+		if what, n := specPastBound(part.Spec); what != "" {
+			c.errorf(part.X.Pos(), "the format spec's %s is %s, past the %d a %s may be (SYNTAX §19)", what, n, maxSpecNumber, what)
+		} else if why := specProblem(part.Spec, t); why != "" {
+			c.errorf(part.X.Pos(), "the format spec %q %s (SYNTAX §19: [0|-][width][.prec][type])", part.Spec, why)
+		}
 	}
 	return &operand{mode: value, typ: types.Typ[types.String], pos: e.At}
+}
+
+// maxSpecNumber is the largest width or precision a format spec may
+// give (SYNTAX §19), as in Go: it keeps the runtime's arithmetic on
+// them in range, and no text is meant to be padded or a float printed
+// to a million places.
+const maxSpecNumber = 1000000
+
+// specPastBound is which number of an f-string's spec, "width" or
+// "precision", is past maxSpecNumber, and its digits; "" when none is.
+func specPastBound(spec string) (what, digits string) {
+	i := 0
+	for i < len(spec) && (spec[i] == '0' || spec[i] == '-') {
+		i++
+	}
+	number := func() string {
+		j := i
+		for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+			i++
+		}
+		return spec[j:i]
+	}
+	over := func(d string) bool {
+		d = strings.TrimLeft(d, "0")
+		return len(d) > 7 || (len(d) == 7 && d > "1000000")
+	}
+	if w := number(); over(w) {
+		return "width", w
+	}
+	if i < len(spec) && spec[i] == '.' {
+		i++
+		if p := number(); over(p) {
+			return "precision", p
+		}
+	}
+	return "", ""
+}
+
+// specProblem says what is wrong with an f-string's spec for a value of
+// type t, or "" when nothing is. A spec is [0|-][width][.prec][type]
+// (SYNTAX §19): zeros pad a number, a minus aligns left, a precision
+// gives a float's digits or a string's length, and the type is x, X, o
+// or b for an integer, e, f or g for a float. The runtime read anything
+// else as far as it could and dropped the rest without a word: {1.5:^8.2f}
+// printed 1.5. "?" alone is left as it was, accepted and without
+// effect, until it is given a meaning or refused.
+func specProblem(spec string, t types.Type) string {
+	if spec == "" || spec == "?" {
+		return ""
+	}
+	b, _ := types.Underlying(t).(*types.Basic)
+	integer := b != nil && b.IsInteger()
+	float := b != nil && b.IsFloat()
+	i := 0
+	zero := false
+	if spec[0] == '0' || spec[0] == '-' {
+		zero = spec[0] == '0'
+		i++
+	}
+	for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+		i++
+	}
+	if i < len(spec) && spec[i] == '.' {
+		i++
+		j := i
+		for i < len(spec) && spec[i] >= '0' && spec[i] <= '9' {
+			i++
+		}
+		if i == j {
+			return "has a dot with no precision after it"
+		}
+		if integer {
+			return fmt.Sprintf("gives a precision to %s, an integer, which has none: a precision is a float's digits or a string's length", t)
+		}
+	}
+	if i < len(spec) {
+		switch c := spec[i]; {
+		case strings.IndexByte("xXob", c) >= 0:
+			if !integer {
+				return fmt.Sprintf("writes %s in base %c, which is for an integer", t, c)
+			}
+		case strings.IndexByte("efg", c) >= 0:
+			if !float {
+				return fmt.Sprintf("writes %s as a float (%c); convert it, x as float", t, c)
+			}
+		default:
+			return fmt.Sprintf("has %q where a type is, and the type is one of x, X, o, b (integers) or e, f, g (floats); an alignment other than the minus, a fill or a sign is not a spec", string(c))
+		}
+		i++
+	}
+	if i < len(spec) {
+		return fmt.Sprintf("goes on after its type, with %q", spec[i:])
+	}
+	if zero && !integer && !float {
+		return fmt.Sprintf("pads %s with zeros, which pad a number", t)
+	}
+	return ""
 }
 
 // isCollection reports whether t is a List, an array or a slice.
@@ -1095,36 +1461,137 @@ func (c *Checker) isCollection(t types.Type) bool {
 	return c.isList(t)
 }
 
-func (c *Checker) formattable(t types.Type) bool {
+func (c *Checker) formattable(t types.Type) bool { return c.whyNotFormattable(t) == "" }
+
+// whyNotFormattable says why a value of type t does not format in an
+// f-string, naming the field in the way when t would derive its format,
+// or "" when it formats. A number, a bool, a rune, a string and bytes
+// format; so does a type with a format() or message() method, and a
+// struct, an enum, a tuple, an array, a slice, a List, a Set or a Map
+// whose parts all format, which derives its format (SPEC §3, #608 step
+// 13): Point{x: 1, y: 2}, Circle(1), (1, "a"), [1, 2], {1, 2} and
+// {"a": 1}, a string or a rune inside quoted and bytes in hex.
+func (c *Checker) whyNotFormattable(t types.Type) string {
+	return c.whyNotFmt(t, map[*types.Named]bool{})
+}
+
+func (c *Checker) whyNotFmt(t types.Type, seen map[*types.Named]bool) string {
 	if tp, ok := t.(*types.TypeParam); ok && (hasMarkerBound(tp, "formattable") || hasMarkerBound(tp, "numeric")) {
 		// Every type that is numeric is a number, which formats.
-		return true
+		return ""
+	}
+	parts := func(what string, ts []types.Type, names []string) string {
+		for i, pt := range ts {
+			if why := c.whyNotFmt(pt, seen); why != "" {
+				name := fmt.Sprint(i)
+				if names != nil && i < len(names) && names[i] != "" {
+					name = names[i]
+				}
+				return fmt.Sprintf("%s %s: %s", what, name, why)
+			}
+		}
+		return ""
 	}
 	switch x := t.(type) {
 	case *types.Basic:
-		return x.Kind != types.Never && x.Kind != types.Bytes
-	case *types.Ref:
-		return c.formattable(x.Elem)
-	case *types.Named:
-		if types.IsSecret(x) {
-			// Formatting writes the bits out.
-			return false
+		if x.Kind != types.Never {
+			return ""
 		}
-		if b, ok := x.Underlying().(*types.Basic); ok && x.Method("format") == nil {
-			return c.formattable(b)
+	case *types.Ref:
+		return c.whyNotFmt(x.Elem, seen)
+	case *types.Tuple:
+		return parts("element", x.Elems, nil)
+	case *types.Array:
+		return parts("element", []types.Type{x.Elem}, []string{"type"})
+	case *types.Slice:
+		return parts("element", []types.Type{x.Elem}, []string{"type"})
+	case *types.Named:
+		if types.IsSecret(x) || types.SecretLanes(x) {
+			// Formatting writes the bits out.
+			return fmt.Sprintf("%s is secret", x)
+		}
+		if x.Method("format") != nil || x.Method("message") != nil || seen[x] {
+			return ""
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Basic:
+			return c.whyNotFmt(u, seen)
+		case *types.Struct:
+			if c.isPreludeSet(x) {
+				return parts("element", x.Args, []string{"type"})
+			}
+			seen[x] = true
+			var ts []types.Type
+			var names []string
+			for _, f := range u.Fields {
+				if f.Secret {
+					// A key or a secret: its derived format would write
+					// it out (SPEC §3.8). A format() method of the type's
+					// own says what to show instead.
+					return fmt.Sprintf("its field %s is @secret, which formatting does not write out", f.Name)
+				}
+				ts, names = append(ts, f.Type), append(names, f.Name)
+			}
+			return parts("its field", ts, names)
+		case *types.Enum:
+			seen[x] = true
+			for _, v := range u.Variants {
+				for i, f := range v.Fields {
+					if why := c.whyNotFmt(f.Type, seen); why != "" {
+						name := f.Name
+						if name == "" {
+							name = fmt.Sprint(i)
+						}
+						return fmt.Sprintf("its variant %s's field %s: %s", v.Name, name, why)
+					}
+				}
+			}
+			return ""
+		case *types.Tuple, *types.Array:
+			return c.whyNotFmt(u, seen)
+		case *types.Opaque:
+			if (u.Name == "List" && len(x.Args) == 1) || (u.Name == "Map" && len(x.Args) == 2) {
+				return parts("element", x.Args, []string{"type", "type"})
+			}
 		}
 	}
 	if c.formattableType != nil {
 		if _, ok := c.implements(t, c.formattableType); ok {
-			return true
+			return ""
 		}
 	}
 	if c.errorType != nil {
 		if _, ok := c.implements(t, c.errorType); ok {
-			return true
+			return ""
 		}
 	}
-	return false
+	return fmt.Sprintf("%s does not format", t)
+}
+
+// isPreludeSet reports whether n is the prelude's Set[T], which formats
+// as its members, {1, 2}, rather than as the map it keeps them in.
+func (c *Checker) isPreludeSet(n *types.Named) bool {
+	return n.Obj != nil && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1
+}
+
+// fmtReason is why a type that would derive its format does not, as a
+// clause after the error: the part in the way (#608 step 13).
+func fmtReason(t types.Type, why string) string {
+	switch types.Underlying(t).(type) {
+	case *types.Struct, *types.Enum, *types.Tuple, *types.Array, *types.Slice, *types.Opaque:
+		return ": " + why
+	}
+	return ""
+}
+
+// fmtHint says what would make a value of type t format: a format()
+// method, which a tuple, an array or a slice cannot have.
+func fmtHint(t types.Type) string {
+	switch t.(type) {
+	case *types.Tuple, *types.Array, *types.Slice:
+		return "format its elements one by one"
+	}
+	return fmt.Sprintf("give %s a format() -> string method", t)
 }
 
 func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
@@ -1139,12 +1606,14 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		if x.arenaMut != "" {
-			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
+			c.chapterf(chapterArenas, e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back", x.arenaMut)
 			return c.invalidOp(e.At)
 		}
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
 				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with let mut", x.v.Name())
+			} else if call, ok := unparen(e.X).(*ast.CallExpr); ok && c.info.Calls[call] != nil && c.info.Calls[call].Conv == "view" {
+				c.errorf(e.At, "&(x as %s) is taken of a mutable slice that has a name: bind the slice first, let mut w = ..., and pass &(w as %s)", x.typ, x.typ)
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}
@@ -1344,19 +1813,26 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		}, false, true)
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	}
-	if (e.Op == token.ADD || e.Op == token.SUB) && sizeAndOffset(x.typ, y.typ) {
-		// A size moved by a signed amount is a size, and traps where it
-		// would leave size's range.
-		c.info.SizeOffsets[e] = true
-		c.holdOps(XlOp{Expr: e}, []xlItem{
-			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
-			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
-		}, false, true)
-		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
-	}
-	if e.Op == token.ADD && sizeAndOffset(y.typ, x.typ) {
-		c.errorf(e.At, "offset + size is written size + offset: the size is what moves, and the sum is a size")
-		return c.invalidOp(e.At)
+	if arith := e.Op == token.ADD || e.Op == token.SUB || e.Op == token.MUL || e.Op == token.QUO || e.Op == token.REM; arith {
+		// first + 1 with first an int?: the Option is the mistake, not
+		// the literal beside it. (Options compare, and order, as they
+		// are.)
+		for _, side := range []struct {
+			op *operand
+			x  ast.Expr
+		}{{x, e.X}, {y, e.Y}} {
+			n, ok := side.op.typ.(*types.Named)
+			if !ok || n.Origin() != c.optionType || len(n.Args) != 1 {
+				continue
+			}
+			name := exprText(side.x, "it")
+			alt := "a default"
+			if types.IsNumeric(n.Args[0]) {
+				alt = "0"
+			}
+			c.errorf(side.op.pos, "%s is of type %s, which may be None, and %s needs the %s inside: take it with %s or %s, or with if let Some(v) = %s", name, n, e.Op, n.Args[0], name, alt, name)
+			return c.invalidOp(e.At)
+		}
 	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
@@ -1376,11 +1852,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		switch e.Op {
 		case token.EQL, token.NEQ:
 			if !types.IsEquatable(t) && !c.tagTest(e, t) {
-				c.errorf(e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
+				c.needf(t, "equatable", e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
 		default:
-			if !types.IsOrdered(t) {
-				c.errorf(e.At, "cannot order values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "ordered", "a compare(other) -> int"))
+			if why := types.WhyNotOrdered(t); why != "" {
+				c.needf(t, "ordered", e.At, "cannot order values of type %s with %s%s; %s", t, e.Op, orderReason(t, why), c.howToCompare(t, "ordered", "a compare(other) -> int"))
 			}
 		}
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
@@ -1391,11 +1867,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			break
 		}
 		if !types.IsNumeric(t) {
-			c.errorf(e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
+			c.needf(t, "ring", e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
 		}
 	case token.SUB, token.MUL, token.QUO, token.REM:
 		if !types.IsNumeric(t) {
-			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
+			c.needf(t, arithMarker(e.Op), e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
 		} else if e.Op == token.REM && !types.IsInteger(t) {
 			c.errorf(e.At, "%% needs integers, not %s%s", t, fmodHint(t))
 		}
@@ -1475,6 +1951,9 @@ func (c *Checker) userOperator(node, recv ast.Expr, args []ast.Expr, t types.Typ
 		shape := fmt.Sprintf("fn (a: %s) %s(b: %s) -> %s", t, name, t, t)
 		if len(args) == 0 {
 			shape = fmt.Sprintf("fn (a: %s) %s() -> %s", t, name, t)
+		}
+		if res := c.fallibleOperator(fn, t, len(args)); res != nil && c.traps(fn, res) {
+			return c.trapOperator(node, recv, args, t, name, before, want)
 		}
 		if res := c.fallibleOperator(fn, t, len(args)); res != nil {
 			// The one difference is that the method can fail: say so,
@@ -1563,7 +2042,7 @@ func (c *Checker) scalarOperator(e *ast.BinaryExpr, x, y *operand, before moveSt
 	if kb, ok := k.typ.(*types.Basic); ok && kb.IsUntyped() {
 		kt = types.Typ[types.Int]
 		if kb.Kind == types.UntypedFloat {
-			kt = types.Typ[types.F64]
+			kt = types.Typ[types.Float]
 		}
 	}
 	written := fmt.Sprintf("%s %s %s", exprString(e.X), e.Op, exprString(e.Y))
@@ -1658,13 +2137,38 @@ func exprStrings(xs []ast.Expr) []string {
 // program's own, for the error that finds none.
 func (c *Checker) operatorHint(t types.Type, name, op string) string {
 	n, ok := t.(*types.Named)
-	if !ok || name == "" || !c.sameOwner(n) {
+	if !ok || name == "" {
+		return ""
+	}
+	if why := c.unmetMethod(t, name); why != "" {
+		return "; " + why
+	}
+	if !c.sameOwner(n) {
+		if alts := operationsByKind(n, t, name); alts != "" {
+			return fmt.Sprintf("; it has no %s, and names the operation by its kind: %s", name, alts)
+		}
 		return ""
 	}
 	if name == "neg" {
 		return fmt.Sprintf("; a method fn (a: %s) neg() -> %s defines %s on it", t, t, op)
 	}
 	return fmt.Sprintf("; a method fn (a: %s) %s(b: %s) -> %s defines %s on it", t, name, t, t, op)
+}
+
+// operationsByKind lists the public methods of n, of another package,
+// that do what the operator's method would and say how in their name:
+// bigint.Int has no div, and div_trunc, div_floor, div_euclid and
+// div_ceil, each of the operator's shape. "" when it has none.
+func operationsByKind(n *types.Named, t types.Type, name string) string {
+	var alts []string
+	for mn, f := range n.Methods() {
+		sig := n.MethodSig(f)
+		if f.Pub && strings.HasPrefix(mn, name+"_") && sig != nil && len(sig.Params) <= 1 && sig.Result != nil && types.Identical(sig.Result, t) {
+			alts = append(alts, mn)
+		}
+	}
+	slices.Sort(alts)
+	return strings.Join(alts, ", ")
 }
 
 // tagTest reports whether e compares a value with a variant that
@@ -1702,12 +2206,26 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 	if tp, ok := t.(*types.TypeParam); ok {
 		return fmt.Sprintf("bound it: [%s: %s]", tp, marker)
 	}
+	if _, ok := t.(*types.Tuple); ok {
+		// A tuple has no methods: its elements are compared one by one.
+		return "compare its elements one by one"
+	}
 	if n, ok := t.(*types.Named); ok && marker == "equatable" && (n.Origin() == c.optionType || n.Origin() == c.resultType) {
 		// No method can be added to the prelude's types: say what can
 		// be asked of one whose payload has no ==.
 		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
 	}
 	return fmt.Sprintf("give %s %s method", t, method)
+}
+
+// orderReason is why a struct, an enum or a tuple derives no order, as
+// a clause after the error: the field in the way (#608 step 13).
+func orderReason(t types.Type, why string) string {
+	switch types.Underlying(t).(type) {
+	case *types.Struct, *types.Enum, *types.Tuple:
+		return ": " + why
+	}
+	return ""
 }
 
 // mixedIntegers reports whether a and b are two different predeclared
@@ -1717,11 +2235,6 @@ func mixedIntegers(a, b types.Type) bool {
 	x, ok1 := a.(*types.Basic)
 	y, ok2 := b.(*types.Basic)
 	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
-}
-
-// sizeAndOffset reports whether a is size and b is offset.
-func sizeAndOffset(a, b types.Type) bool {
-	return types.Identical(a, types.Typ[types.Size]) && types.Identical(b, types.Typ[types.Offset])
 }
 
 // sameType unifies the operand types of a binary expression.
@@ -1743,7 +2256,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 					return y.typ, true
 				}
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
-				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+				c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(x.pos, "%s constant cannot be used as %s%s", xb, y.typ, hint)
 			}
@@ -1758,7 +2271,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 					return x.typ, true
 				}
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
-				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+				c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(y.pos, "%s constant cannot be used as %s%s", yb, x.typ, hint)
 			}
@@ -1771,7 +2284,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		xb, _ := types.Underlying(x.typ).(*types.Basic)
 		yb, _ := types.Underlying(y.typ).(*types.Basic)
 		if xb != nil && yb != nil && xb.Kind == yb.Kind {
-			c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+			c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			return nil, false
 		}
 	}
@@ -1888,6 +2401,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if b, isBasic := x.typ.(*types.Basic); isBasic && c.basicAssoc[b.Kind][e.Sel] != nil {
+			fn := c.basicAssoc[b.Kind][e.Sel]
+			if fn.Sig == nil {
+				return c.invalidOp(e.At)
+			}
+			c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+			return &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}
@@ -1940,6 +2461,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			// The non-trapping narrowing conversions (SPEC §4.4).
 			if !types.IsInteger(x.typ) {
 				c.errorf(e.At, "%s.%s: only integer types have a %s conversion", x.typ, e.Sel, e.Sel)
+				return c.invalidOp(e.At)
+			}
+			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
+		}
+		if e.Sel == "add_carry" || e.Sel == "sub_borrow" {
+			// Multi-word arithmetic on the carry flag (SPEC §4.3).
+			if b, ok := types.Underlying(x.typ).(*types.Basic); !ok || (b.Kind != types.U32 && b.Kind != types.U64) {
+				c.errorf(e.At, "%s.%s: only u32 and u64 have %s; a word of a multi-word number is one of them", x.typ, e.Sel, e.Sel)
 				return c.invalidOp(e.At)
 			}
 			return &operand{mode: convfn, typ: x.typ, conv: e.Sel, pos: e.At}
@@ -2151,18 +2680,70 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 			c.errorf(e.At, "method %s of %s is not exported by package %s; it can be called only there. Declare it pub fn, or call an exported method that does this", e.Sel, t, m.fn.Pkg.Name)
 		}
 		c.info.Selections[e] = &Selection{Kind: SelMethod, Recv: x.typ, Method: m.fn, Sig: m.sig, Dynamic: m.dynamic, Derefs: m.derefs}
-		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At}
+		return &operand{mode: funcref, fn: m.fn, sig: m.sig, typ: m.sig, recv: x, method: m, pos: e.At, sel: e}
 	}
 	if b := c.builtinMethod(x.typ, e.Sel); b != "" {
 		c.info.Selections[e] = &Selection{Kind: SelBuiltin, Recv: x.typ, Builtin: b}
 		return &operand{mode: builtinfn, builtin: b, recv: x, pos: e.At}
 	}
-	if _, ok := types.Underlying(t).(*types.Struct); ok {
+	if msg := c.handleDeep(x.typ, e.Sel, secretText(e.X), "write c."+e.Sel); msg != "" {
+		c.errorf(e.At, "%s", msg)
+	} else if c.printDests[e] {
+		c.errorf(e.At, "print writes its line with the destination's write(data: string), as an io.Writer has, and %s has no write; os.stderr(), a file and a socket have one", x.typ)
+	} else if n, ok := x.typ.(*types.Named); ok && n.Origin() == c.optionType && (e.Sel == "unwrap" || e.Sel == "expect" || e.Sel == "unwrap_or" || e.Sel == "get" || e.Sel == "value") {
+		c.errorf(e.At, "%s has no method %s: an Option gives its value with or, x or a default, x or panic(\"why\"), or with if let Some(v) = x", x.typ, e.Sel)
+	} else if why := c.unmetMethod(x.typ, e.Sel); why != "" {
+		c.errorf(e.At, "%s has no method %s: %s", x.typ, e.Sel, why)
+	} else if _, ok := types.Underlying(t).(*types.Struct); ok {
 		c.errorf(e.At, "%s has no field or method %s", t, e.Sel)
 	} else {
 		c.errorf(e.At, "%s has no method %s", x.typ, e.Sel)
 	}
 	return c.invalidOp(e.At)
+}
+
+// bracesFix is the edit that makes P(x: 1, y: 2) the literal it means,
+// P{ x: 1, y: 2 }, or nil when the parentheses are not where the call
+// says.
+func (c *Checker) bracesFix(e *ast.CallExpr) *token.Fix {
+	src := c.srcs[c.file]
+	end := e.End.Offset
+	if src == nil || end >= len(src) || src[end] != ')' {
+		return nil
+	}
+	open := e.Args[0].At.Offset - 1
+	for open > 0 && (src[open] == ' ' || src[open] == '\t') {
+		open--
+	}
+	if open < 0 || src[open] != '(' {
+		return nil
+	}
+	return &token.Fix{Title: "Write the struct literal", Edits: []token.Edit{
+		{File: c.file, Off: open, End: open + 1, New: "{ "},
+		{File: c.file, Off: end, End: end + 1, New: " }"},
+	}}
+}
+
+// foreignWords are those of foreignNames that are one word in deox,
+// the edit deox fix makes.
+var foreignWords = map[string]string{
+	"null": "None", "NULL": "None", "nullptr": "None", "undefined": "None",
+	"True": "true", "False": "false",
+}
+
+// foreignNames are names other languages have for what deox writes
+// another way, as a newcomer types them: the word to write, for the
+// undefined-name error. Only exact spellings: a program's own name of
+// the same spelling is found before this is read.
+var foreignNames = map[string]string{
+	"null":      "None for an absent value (an Option)",
+	"NULL":      "None for an absent value (an Option)",
+	"nullptr":   "None for an absent value (an Option)",
+	"undefined": "None for an absent value (an Option)",
+	"True":      "true",
+	"False":     "false",
+	"self":      "the receiver's name, as fn (p: Point) norm() names p",
+	"this":      "the receiver's name, as fn (p: Point) norm() names p",
 }
 
 // isTuplePos reports whether the name of a selector is a tuple
@@ -2539,7 +3120,7 @@ func (c *Checker) useIndexMut(x *ast.IndexExpr, read *ast.CallExpr, what string)
 			t = r.Elem
 		}
 		is := ci.Sig
-		c.errorf(x.At, "%s has index but no index_mut, so %s is read and not %s; declare fn (m: mut %s) index_mut%s -> borrow mut %s", t, written, what, t, indexParams(is), is.Result)
+		c.errorf(x.At, "%s has index but no index_mut, so %s is read and not %s; declare fn (m: mut %s) index_mut%s -> mut %s", t, written, what, t, indexParams(is), is.Result)
 		return false
 	}
 	if r, ok := rt.(*types.Ref); ok && !r.Mut {
@@ -2705,24 +3286,28 @@ func (c *Checker) typeArgs(e *ast.IndexExpr) []types.Type {
 
 // typeArg reads one explicit type argument, which the parser hands over
 // as an expression: a type, an integer constant, or a parenthesised
-// tuple of types such as List[(u8, u8)]().
+// tuple of types such as List[(u8, u8)].with_capacity(n).
 func (c *Checker) typeArg(ix ast.Expr) types.Type {
 	switch a := ix.(type) {
 	case *ast.TypeExpr:
 		return c.typeOf(a.T, c.fn.scope)
 	case *ast.BasicLit:
 		if a.Kind == token.INT {
-			v, ok := intConst(a.Lit)
+			v, ok := bigConst(a.Lit)
 			if !ok {
-				c.errorf(a.Pos(), "the constant %s is not a size", a.Lit)
+				c.errorf(a.Pos(), "%s", notConstArg(a.Lit))
+				v = new(big.Int)
 			}
 			c.info.Types[a] = types.Typ[types.Size] // for hover
-			return &types.ConstValue{Val: v}
+			return types.NewConst(v)
 		}
 		c.errorf(a.Pos(), "a type argument must be a type or an integer constant")
 		return types.Typ[types.Invalid]
 	case *ast.ParenExpr:
 		return c.typeArg(a.X)
+	case *ast.TryExpr:
+		// f[int?](x): T? where a type is parsed as an expression.
+		return c.preludeInst(c.optionType, []types.Type{c.typeArg(a.X)}, []token.Pos{a.X.Pos()})
 	case *ast.TupleLit:
 		t := &types.Tuple{}
 		for _, el := range a.Elems {
@@ -2774,7 +3359,7 @@ func (c *Checker) typeLimit(t types.Type, e *ast.SelectorExpr) *operand {
 		text, neg = lo.Add(lo, big.NewInt(1)).String(), true
 	case b.IsFloat() && (e.Sel == "max" || e.Sel == "min" || e.Sel == "epsilon"):
 		kind = token.FLOAT
-		wide := b.Kind == types.F64
+		wide := b.IsDouble()
 		switch {
 		case b.IsHalf() && e.Sel == "epsilon":
 			text = strconv.FormatFloat(types.HalfEpsilon(b.Kind), 'g', -1, 64)
@@ -2831,9 +3416,15 @@ func (c *Checker) assocRef(n *types.Named, fn *types.Func, e *ast.SelectorExpr) 
 		return c.invalidOp(e.At) // its declaration has its own error
 	}
 	c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+	c.ensureModes(fn)
 	op := &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
 	if len(n.Args) == 0 {
 		return op
+	}
+	if len(n.Args) > len(fn.Sig.TypeParams) {
+		// A type built with more arguments than it takes, as a list
+		// literal naming two element types: that has its own error.
+		return c.invalidOp(e.At)
 	}
 	op.binds = map[*types.TypeParam]types.Type{}
 	for i, a := range n.Args {
@@ -2874,6 +3465,9 @@ func (c *Checker) instantiateType(x *operand, e *ast.IndexExpr) *operand {
 	inst := n.Instantiate(args)
 	if !c.checkSimdShape(inst, e.At) {
 		return c.invalidOp(e.At)
+	}
+	for i, tp := range n.TypeParams {
+		c.noteHandleArg(tp, args[i], inst.String, e.At)
 	}
 	return &operand{mode: typexpr, typ: inst, pos: e.At}
 }
@@ -2929,7 +3523,18 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 	// count itself until the call returns (holdOps).
 	c.openXl(XlOp{Expr: e})
 	defer c.closeXl()
+	// println(a, b) becomes println of one string, and print(x, to: w)
+	// the call it stands for (printto.go).
+	// The calls that stand for the arguments left to their defaults
+	// are built by each check of the call (defaultArg): a body checked
+	// again must not leave the first check's in the tree.
+	e.Defaults = nil
+	c.printArgs(e)
+	printed := c.printTo(e)
 	op := c.call0(e, want)
+	if printed {
+		c.printDest(e)
+	}
 	c.checkSimdCall(e)
 	c.checkCpuCall(e)
 	return op
@@ -2937,6 +3542,9 @@ func (c *Checker) call(e *ast.CallExpr, want types.Type) *operand {
 
 func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	if op, ok := c.variantIs(e); ok {
+		return op
+	}
+	if op, ok := c.commandArg(e); ok {
 		return op
 	}
 	if op, ok := c.fieldGet(e); ok {
@@ -2984,6 +3592,14 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 		}
 		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Path == "units" && f.Name() == "name" {
 			return c.unitName(e)
+		}
+		if op, ok := c.ctInstrCall(callee, e, want); ok {
+			return op
+		}
+		if f := callee.fn; f != nil && f.Builtin && f.Pkg != nil && f.Pkg.Name == "prelude" && f.Recv == nil && f.Name() == "declassify" {
+			if op, ok := c.declassifyLanes(e); ok {
+				return op
+			}
 		}
 		op := c.callSig(callee, e, want)
 		c.scopeCall(callee, e, op)
@@ -3109,13 +3725,63 @@ func (c *Checker) intOp(callee *operand, e *ast.CallExpr) *operand {
 	return &operand{mode: value, typ: t, pos: e.At}
 }
 
+// carryOp handles T.add_carry(a, b, carry) and T.sub_borrow(a, b,
+// borrow), T a u32 or a u64: three operands of type T, the carry's low
+// bit the one that counts, and a pair (T, T) of the result and the
+// carry out, 0 or 1. They are straight-line code, so a secret operand
+// gives a pair of secrets.
+func (c *Checker) carryOp(callee *operand, e *ast.CallExpr) *operand {
+	t := callee.typ
+	if len(e.Args) != 3 || e.Args[0].Name != "" || e.Args[1].Name != "" || e.Args[2].Name != "" {
+		c.errorf(e.At, "%s.%s takes three operands: two words and a carry of 0 or 1", t, callee.conv)
+		for _, a := range e.Args {
+			c.expr(a.Value, nil)
+		}
+		return c.invalidOp(e.At)
+	}
+	args := make([]ast.Expr, 3)
+	secret := false
+	for i, a := range e.Args {
+		x := c.valueExpr(a.Value, t, "operand")
+		if x.mode == invalid {
+			return x
+		}
+		if types.IsSecret(x.typ) {
+			if !types.Identical(types.SecretElem(x.typ), t) {
+				c.errorf(x.pos, "cannot use %s as an operand of %s.%s: the operands are %s, or %s", x.typ, t, callee.conv, t, c.secretOf(t))
+				return c.invalidOp(e.At)
+			}
+			secret = true
+			args[i] = a.Value
+			continue
+		}
+		c.assignTo(x, t, fmt.Sprintf("operand of %s.%s", t, callee.conv), x.pos)
+		if x.isUntyped() {
+			c.recordType(x, t)
+		}
+		args[i] = a.Value
+	}
+	c.info.Calls[e] = &CallInfo{Kind: CallCarry, ConvType: t, Args: args, Conv: callee.conv}
+	elem := t
+	if secret {
+		elem = c.secretOf(t)
+	}
+	return &operand{mode: value, typ: &types.Tuple{Elems: []types.Type{elem, elem}}, pos: e.At}
+}
+
 // conversion handles T(x) and T(), and T.truncate(x) and T.saturate(x).
 func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) *operand {
+	if e.Downcast {
+		return c.downcast(callee, e)
+	}
 	if callee.conv == "rescale" {
 		return c.rescale(callee, e)
 	}
 	if _, _, ok := IntOp(callee.conv); ok {
 		return c.intOp(callee, e)
+	}
+	if callee.conv == "add_carry" || callee.conv == "sub_borrow" {
+		return c.carryOp(callee, e)
 	}
 	if EnumOp(callee.conv) {
 		return c.enumOp(callee, e)
@@ -3146,18 +3812,33 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 				return c.invalidOp(e.At)
 			}
 		}
+		if lit := c.collectionCtor(e, t); lit != "" {
+			// The constructor calls of the collections are gone: an
+			// empty one is its literal, [T][] (SPEC §4.2).
+			c.errorf(ctorStart(e), "%s is gone: an empty %s is written %s", c.ctorText(e, t), c.collKindOf(t), lit)
+			return c.invalidOp(e.At)
+		}
 		if tp, ok := t.(*types.TypeParam); ok && !c.hasDefault(t) {
-			c.errorf(e.At, "%s has no default value: only a numeric type parameter has one, its zero; bound it, %s: numeric, or take the value as an argument", tp, tp)
+			c.needf(tp, "numeric", e.At, "%s has no default value: only a numeric type parameter has one, its zero; bound it, %s: numeric, or take the value as an argument", tp, tp)
 			return c.invalidOp(e.At)
 		}
 		if !c.hasDefault(t) {
 			c.errorf(e.At, "%s has no default value; construct it with its fields", t)
 			return c.invalidOp(e.At)
 		}
+		if why := c.droppedDefault(t); why != "" {
+			c.errorf(e.At, "%s() has no default value: %s; write the value out", t, why)
+			return c.invalidOp(e.At)
+		}
 		c.info.Calls[e] = &CallInfo{Kind: CallDefault, ConvType: t}
 		return &operand{mode: value, typ: t, pos: e.At}
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
+		if _, ok := types.Underlying(t).(*types.Struct); ok && len(e.Args) > 0 && e.Args[0].Name != "" {
+			// P(x: 1, y: 2): a struct is built with braces.
+			c.fixf(e.At, c.bracesFix(e), "a struct is built with braces, %s{ %s: ... }; %s(...) converts one value", t, e.Args[0].Name, t)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "a conversion takes exactly one argument")
 		return c.invalidOp(e.At)
 	}
@@ -3189,7 +3870,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			c.errorf(x.pos, "cannot convert %s to %s: a conversion does not change a scale, and %s", x.typ, t, hint)
 			return c.invalidOp(e.At)
 		}
-		c.errorf(x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s (docs/units.md)", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
+		c.chapterf(chapterUnits, x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
 		return c.invalidOp(e.At)
 	}
 	switch {
@@ -3365,6 +4046,47 @@ func (c *Checker) hasDefault(t types.Type) bool {
 	return false
 }
 
+// droppedDefault says why t, whose parts each have a default, has
+// none, or "" when it has one: it, or a field, element or tuple member
+// of it, is of a type that declares a drop, which would run on a value
+// nobody wrote (a file's drop closing descriptor 0, say). An Option's
+// default is None and a collection's empty, which hold nothing to drop.
+func (c *Checker) droppedDefault(t types.Type) string {
+	return c.droppedIn(t, t, map[*types.Named]bool{})
+}
+
+func (c *Checker) droppedIn(top, t types.Type, seen map[*types.Named]bool) string {
+	if n, ok := t.(*types.Named); ok {
+		if n.Origin() == c.optionType || seen[n] {
+			return ""
+		}
+		seen[n] = true
+		if n.Method("drop") != nil {
+			if types.Identical(n, top) {
+				return fmt.Sprintf("%s has a drop, which would run on a %s nobody wrote", n, n)
+			}
+			return fmt.Sprintf("it holds a %s, which has a drop that would run on one nobody wrote", n)
+		}
+	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Array:
+		return c.droppedIn(top, u.Elem, seen)
+	case *types.Tuple:
+		for _, e := range u.Elems {
+			if why := c.droppedIn(top, e, seen); why != "" {
+				return why
+			}
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			if why := c.droppedIn(top, f.Type, seen); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
 // unitOk is a bare Ok: Ok(()), the success of a Result[(), E] (SYNTAX
 // §9). Where a Result with a value is wanted it is refused, with the
 // form that carries one.
@@ -3525,7 +4247,7 @@ func (c *Checker) variantValueWant(callee *operand, e *ast.CallExpr, inst *types
 			continue
 		}
 		c.fixOpen(op, f.Type)
-		c.assignTo(op, f.Type, inst.String()+"."+v.Name, op.pos)
+		c.assignTo(op, f.Type, types.LongString(inst)+"."+v.Name, op.pos)
 		c.consume(op, "construct "+v.Name)
 		payload = op
 	}
@@ -3782,7 +4504,19 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
 	case "copy":
 		if !types.IsCopyable(recv.typ) {
-			c.errorf(e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			if c.freshOf(recv.typ) != nil {
+				c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource. %s has fresh() for another made from it: call .fresh() in place of .copy()", recv.typ, recv.typ)
+			} else {
+				c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			}
+		}
+		if recv.typ != types.Typ[types.Invalid] && types.IsValue(recv.typ) && !isView(recv.typ) {
+			// A value is copied where it is taken (SPEC §2.1, #608
+			// step 9e), one typed by a type parameter too (step 14):
+			// the bound says the type is copyable, written on a pub
+			// function and read from the use that keeps the value on
+			// any other.
+			c.errorf(e.At, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
 		}
 		if recv.v != nil {
 			c.checkNotMoved(recv.v, recv.pos)
@@ -3822,7 +4556,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		recvChg[1] = c.xlMark()
 	}
-	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
+	if callee.fn != nil && callee.fn.Extern == "interrupt" {
+		c.errorf(e.At, "%s is an interrupt entry: the CPU enters it, and nothing calls it; name it in a vector table instead", name)
+	} else if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
 		if callee.fn.Extern == "js" {
 			c.errorf(e.At, "calling the JavaScript function %s needs an unsafe block: its JS can reach the whole of the program's memory (docs/js.md)", name)
 		} else {
@@ -3833,6 +4569,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		c.errorf(e.At, "calling through a C function pointer needs an unsafe block (SPEC §9)")
 	}
 	taskSpawn := isTaskSpawn(callee.fn)
+	groupStart := isGroupStart(callee.fn)
 	// Bind arguments to parameters.
 	params := sig.Params
 	bound := make([]ast.Expr, len(params))
@@ -3983,8 +4720,19 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				pt = types.Subst(pt, binds)
 			}
 			argWant := pt
-			if generic && containsParam(pt) && !isClosure {
+			if generic && containsParam(pt) && !isClosure && !c.paramsKnown(pt, sig, binds) {
 				argWant = nil
+				if wantsArray(pt) {
+					// [a, b] for a [N]T or a []T parameter is the array
+					// its elements make, which the inference reads N and
+					// T from, not a List.
+					if lit, ok := unparenExpr(bound[i]).(*ast.ArrayLit); ok {
+						if c.arrayArgs == nil {
+							c.arrayArgs = map[*ast.ArrayLit]bool{}
+						}
+						c.arrayArgs[lit] = true
+					}
+				}
 			}
 			if tp, ok := pt.(*types.TypeParam); ok && isClosure {
 				// A closure for a parameter bounded by a fn type takes
@@ -4006,6 +4754,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				c.spawning, c.startingTask = spawning, false
 				c.startScope, c.startInLoop = nil, false
+			} else if isClosure && groupStart {
+				// A group's task outlives the call: its body captures by
+				// move, and what it captures must be shareable, as a
+				// spawned closure's (spawn.go). Like a scope's task, it
+				// owns its captures until it ends and moves none of them
+				// out: its environment drops them.
+				spawning := c.spawning
+				c.spawning, c.startingTask = true, true
+				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
+				c.spawning, c.startingTask = spawning, false
 			} else {
 				ops[i] = c.valueExpr(bound[i], argWant, "argument "+p.Name)
 				if lit, ok := unparenExpr(bound[i]).(*ast.FuncLit); ok && isTaskLaunch(callee.fn) {
@@ -4020,6 +4778,18 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.escaping = true
 			if ops[i].mode == invalid {
 				continue
+			}
+			if tp, ok := pt.(*types.TypeParam); ok && !isClosure && ops[i].mode == value {
+				// A function that lends, for a parameter whose bound
+				// is a fn type that keeps: the closure that stands for
+				// it (fnadapt.go), as where the type is written.
+				if sb := tp.SignatureBound(); sb != nil {
+					if ws, ok := types.Subst(sb, binds).(*types.Signature); ok {
+						if have, ok := ops[i].typ.(*types.Signature); ok && lendsFor(ws, have) {
+							c.adaptFn(ops[i], ws)
+						}
+					}
+				}
 			}
 			if generic {
 				ok := false
@@ -4041,7 +4811,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					if hint := unitArgHint(exprString(e.Fun), pt, ops[i].typ, binds); hint != "" {
 						c.errorf(ops[i].pos, "%s", hint)
 					} else {
-						c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+						if id, ok := e.Fun.(*ast.Ident); ok && c.printCalls[id] {
+							c.errorf(ops[i].pos, "print's destination has a write that returns %s; it must return a Result, as an io.Writer's write does", ops[i].typ)
+						} else {
+							c.errorf(ops[i].pos, "cannot use %s as %s for parameter %s of %s", c.describe(ops[i]), pt, p.Name, name)
+						}
 					}
 				}
 			}
@@ -4117,6 +4891,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 					c.errorf(e.At, "cannot infer %s for %s; write the type's arguments, %s[...].%s(...)", tp.Name, name, fn.Recv.Obj.Name(), fn.Name())
 					return c.invalidOp(e.At)
 				}
+				if id, ok := e.Fun.(*ast.Ident); ok && c.printCalls[id] {
+					// print(x, to: w) whose w.write is not a call that
+					// returns a Result: said where it was found.
+					return c.invalidOp(e.At)
+				}
 				c.errorf(e.At, "cannot infer %s for %s; write %s[...](...)", tp.Name, name, name)
 				return c.invalidOp(e.At)
 			}
@@ -4184,7 +4963,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		case ast.Borrow, ast.Own:
 			if pt, isPtr := p.Type.(*types.Ptr); isPtr && op.rawPtr {
 				// &x to a raw pointer parameter of a C function.
-				if !types.Identical(pt.Elem, op.typ) && types.HoldsSecret(op.typ) && !types.HoldsSecret(pt.Elem) && i < len(e.Args) {
+				if !types.Identical(pt.Elem, op.typ) && types.StoresSecret(op.typ) && !types.StoresSecret(pt.Elem) && i < len(e.Args) {
 					// C would read the secrets as what the parameter says.
 					c.errorf(op.pos, "%s points at a %s, and C reads parameter %s of %s, a %s, as public data; declare it *%s, which C is trusted with as its signature is, or declassify the values into a public buffer first, where they are meant to be seen", secretText(e.Args[i].Value), op.typ, p.Name, name, p.Type, op.typ)
 				} else if !types.Identical(pt.Elem, op.typ) {
@@ -4195,10 +4974,11 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				continue
 			}
 			if p.Mode == ast.Own {
-				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
-				c.consume(op, "pass "+p.Name+" by own")
+				c.assignTo(op, p.Type, c.argContext(bound[i], p.Name, name), op.pos)
+				c.consume(op, c.ownContext(bound[i], p.Name))
+				c.noteInto(op.v, op.pos, callee.fn, name, i)
 				if c.spawning && !types.IsShareable(op.typ) {
-					c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+					c.needf(op.typ, "shareable", op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
 				}
@@ -4210,11 +4990,17 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				// An array or a List borrowed as a slice (SPEC §3).
 				bound[i] = whole
 			} else {
-				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
+				what := "argument " + p.Name + " of " + name
+				if sel, ok := e.Fun.(*ast.SelectorExpr); ok && c.printDests[sel] {
+					// print(x, to: w) is w.write(x): x is what is
+					// printed, to the one who wrote it.
+					what = "what is printed: write an f-string for anything but a string"
+				}
+				c.assignTo(op, p.Type, what, op.pos)
 			}
 			if c.spawning && (!types.IsTrivial(p.Type) || isView(p.Type)) {
 				// A slice copies freely and is a borrow all the same.
-				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
+				c.errorf(op.pos, "a task started in a scope or group passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
 			}
 			continue
 		}
@@ -4243,10 +5029,16 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	if op := MemOp(callee.fn); op != "" {
 		c.checkMemOp(op, callee.fn, binds, bound, e.At)
 	}
+	if isDrop(callee.fn) && len(bound) == 1 {
+		c.dropped(bound[0])
+	}
 	c.checkMmioAt(callee.fn, binds, e.At)
 	c.checkFromRaw(callee.fn, binds, e.At)
 	if gpuAtomic(callee.fn) {
 		c.checkGPUAtomic(callee.fn, binds, e.At)
+	}
+	if callee.fn != nil {
+		c.recordInstance(callee.fn, c.instanceBinds(callee, binds), e.At)
 	}
 	if gpuFast(callee.fn) {
 		c.checkGPUFast(callee.fn, binds, e.At)
@@ -4482,6 +5274,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 					}
 					if a.moved {
 						c.errorf(b.pos, "%s is moved into this call and used again in it; the callee may destroy it first. Call .copy() on the other use", p)
+						c.needsCopy(p.root.Type)
 						return
 					}
 					c.errorf(b.pos, "%s is borrowed mutably and used again in the same call; evaluate the other use into a variable first", p)
@@ -4528,6 +5321,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 				switch {
 				case u.moved:
 					c.errorf(cap.pos, "%s is moved into this call and used again in it; the callee may destroy it first. Call .copy() on the other use", p)
+					c.needsCopy(p.root.Type)
 					return
 				case cap.mutates:
 					c.errorf(cap.pos, "%s is changed here while another operand of the same call borrows from it; evaluate this into a variable first", cap.v.Name())
@@ -4679,6 +5473,83 @@ func mentionsParam(t types.Type, in func(*types.TypeParam) bool) bool {
 	return false
 }
 
+// paramsKnown reports whether the type parameters left in pt, the type
+// of a parameter of a call of sig after what binds holds is put in, are
+// all ones the call does not infer: those of the function the call is
+// written in, which the wanted result gave. In
+//
+//	fn br[M]() -> Node[M] => el("br", [], [])
+//
+// the result binds el's M to br's, so el's lists are List[Attr[M]] and
+// List[Node[M]] of br's M, and that is what an empty [] is to be (#865).
+// A unit, a length or an associated type left open is still inferred.
+func (c *Checker) paramsKnown(pt types.Type, sig *types.Signature, binds map[*types.TypeParam]types.Type) bool {
+	given := map[*types.TypeParam]bool{}
+	for _, v := range binds {
+		mentionsParam(v, func(tp *types.TypeParam) bool {
+			given[tp] = true
+			return false
+		})
+	}
+	return !awaitsParam(pt, func(tp *types.TypeParam) bool {
+		if !given[tp] {
+			return true
+		}
+		for _, sp := range sig.TypeParams {
+			if sp == tp {
+				// The function calls itself: its own parameter, known
+				// only once this call has bound it.
+				_, bound := binds[tp]
+				return !bound
+			}
+		}
+		return false
+	})
+}
+
+// awaitsParam is containsParam for the type parameters open holds for:
+// whether t has a parameter a call must still infer.
+func awaitsParam(t types.Type, open func(*types.TypeParam) bool) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return open(x)
+	case *types.AssocRef:
+		return true
+	case *types.Basic:
+		return x.Unit.HasParam()
+	case *types.UnitArg:
+		return x.Vec.HasParam()
+	case *types.Named:
+		for _, a := range x.Args {
+			if awaitsParam(a, open) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return awaitsParam(x.Elem, open)
+	case *types.Array:
+		return awaitsParam(x.Elem, open) || x.LenParam != nil
+	case *types.Ref:
+		return awaitsParam(x.Elem, open)
+	case *types.Chan:
+		return awaitsParam(x.Elem, open)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if awaitsParam(e, open) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for _, p := range x.Params {
+			if awaitsParam(p.Type, open) {
+				return true
+			}
+		}
+		return x.Result != nil && awaitsParam(x.Result, open)
+	}
+	return false
+}
+
 func containsParam(t types.Type) bool {
 	switch x := t.(type) {
 	case *types.TypeParam, *types.AssocRef:
@@ -4764,7 +5635,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			return
 		}
 		if x.arenaMut != "" {
-			c.errorf(x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back (docs/arenas.md)", mname, x.arenaMut, mname)
+			c.chapterf(chapterArenas, x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back", mname, x.arenaMut, mname)
 			return
 		}
 		if !x.place || !x.mutable {
@@ -4789,6 +5660,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 		}
 	case ast.Own:
 		c.consume(x, "call "+mname+" which takes its receiver by own")
+		c.noteInto(x.v, x.pos, callee.fn, mname, recvIndex)
 	}
 }
 
@@ -4841,7 +5713,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		return c.bitsLit(e, n, bl)
 	}
 	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
-		c.errorf(e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
+		c.chapterf(chapterArenas, e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
 	}
 	binds := map[*types.TypeParam]types.Type{}
 	open := len(n.TypeParams) > 0 && len(n.Args) == 0
@@ -4935,6 +5807,9 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 			args[i] = b
 		}
 		t = n.Instantiate(args)
+		for i, tp := range n.TypeParams {
+			c.noteHandleArg(tp, args[i], func() string { return t.String() }, e.At)
+		}
 		for _, pf := range pending {
 			ft := types.Subst(pf.f.Type, binds)
 			c.fixOpen(pf.op, ft)
@@ -4960,6 +5835,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 	c.subjectTuple = nil
 	tt := &types.Tuple{}
 	var ops []*operand
+	var gone []bool
 	for i, el := range e.Elems {
 		var ew types.Type
 		if wt != nil {
@@ -4974,6 +5850,13 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 		t := c.assignTo(op, ew, "tuple element", el.Pos())
 		ops = append(ops, op)
 		tt.Elems = append(tt.Elems, t)
+		// gone are the elements whose variable had moved when it was
+		// read, which reading it has said.
+		was := false
+		if op.v != nil {
+			_, was = c.fn.moved[op.v]
+		}
+		gone = append(gone, was)
 	}
 	if view {
 		// The subject of a match: when an element cannot be moved and
@@ -5006,7 +5889,18 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 			return view
 		}
 	}
-	for _, op := range ops {
+	// The elements were all read before any is taken, so a variable
+	// named twice was not yet moved when its mentions were read, here
+	// or in an element that has since taken it: (c, c), (c, Some(c)).
+	// Each is held to the rule where it is taken: one that has moved
+	// since it was read cannot be taken again.
+	for i, op := range ops {
+		if v := op.v; v != nil && op.mode == value && !op.borrowed && !op.field && !gone[i] {
+			if _, moved := c.fn.moved[v]; moved {
+				c.checkNotMoved(v, op.pos)
+				continue
+			}
+		}
 		c.consume(op, "build a tuple")
 		if op.mode == value {
 			c.noViewIn(op.typ, "a tuple", op.pos)
@@ -5079,11 +5973,18 @@ func (c *Checker) mutSubject(e ast.Expr, subj *operand, st types.Type, form stri
 // subjectPattern checks a pattern against a subject. The bindings of a
 // tuple of borrows borrow from the variable of their own element.
 func (c *Checker) subjectPattern(p ast.Pattern, t types.Type, borrowed bool, subj *operand) {
-	// Only here may a pattern fail, so only here is a name that is a
-	// package-level constant compared rather than bound.
+	// Only here may a pattern fail, so only here is a qualified name
+	// that is a package-level constant compared.
 	c.refutable = true
 	defer func() { c.refutable = false }()
 	defer func() { c.patDerefs = nil }()
+	if subj.expr != nil {
+		// A binding may take the name of the local the subject is
+		// (hides.go).
+		saved := c.hides
+		c.hides.narrows, c.hides.near = narrowing(subj.expr), subj.expr
+		defer func() { c.hides.narrows, c.hides.near = saved.narrows, saved.near }()
+	}
 	if subj.roots == nil {
 		c.pattern(p, t, borrowed, c.placesOf(subj))
 		return
@@ -5115,6 +6016,22 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		}
 		return &operand{mode: value, typ: want, pos: e.At}
 	}
+	if e.Type == nil && len(e.Elems) > 0 && !wantsArray(want) && !c.arrayArgs[e] {
+		// [a, b] where no array or slice is wanted is a List (SPEC
+		// §4.2), compiled as [T][a, b] with T from the elements or
+		// from the List wanted.
+		lit, ok := c.info.Erased[e].(*ast.CollectionLit)
+		if !ok {
+			lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Elems: e.Elems, Open: e.At, End: e.End}
+			c.info.Erased[e] = lit
+		}
+		return c.collectionLit(lit, want)
+	}
+	if _, ok := c.info.Erased[e].(*ast.CollectionLit); ok && (len(e.Elems) > 0 || e.Type != nil || !c.isList(want)) {
+		// A List made of it by a check that was undone, a probe for a
+		// vector: it is an array where it is wanted as one.
+		delete(c.info.Erased, e)
+	}
 	var elem types.Type
 	var length int64 = -1
 	var lenParam *types.TypeParam
@@ -5143,10 +6060,15 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			// An array literal where a slice is borrowed (sliceArg).
 			elem = u.Elem
 		}
-		if len(e.Elems) == 0 && c.isList(want) {
-			// No literal becomes a List, so the empty one does not either.
-			c.fixf(e.At, c.emptyFix(e, fmt.Sprintf("%s()", want)), "[] is the empty array, and an array literal does not become a List; write %s() for an empty list", want)
-			return c.invalidOp(e.At)
+		if len(e.Elems) == 0 && e.Type == nil && c.isList(want) {
+			// [] where a List is wanted is the empty list, [T][] (SPEC
+			// §4.2), and is compiled as that literal.
+			lit, ok := c.info.Erased[e].(*ast.CollectionLit)
+			if !ok {
+				lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Open: e.At, End: e.End}
+				c.info.Erased[e] = lit
+			}
+			return c.collectionLit(lit, want)
 		}
 	}
 	if length >= 0 && int64(len(e.Elems)) > length && len(e.Elems) != 0 {
@@ -5154,6 +6076,16 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 	}
 	if length >= 0 && len(e.Elems) == 0 && elem != nil && !c.hasDefault(elem) {
 		c.errorf(e.At, "[%d]%s{} needs every element; %s has no default value", length, elem, elem)
+	} else if length >= 0 && int64(len(e.Elems)) < length && elem != nil && !c.hasDefault(elem) {
+		c.errorf(e.At, "this [%d]%s needs every element, and has %d; %s has no default value for the rest", length, elem, len(e.Elems), elem)
+	} else if length >= 0 && int64(len(e.Elems)) < length && elem != nil {
+		if why := c.droppedDefault(elem); why != "" {
+			if len(e.Elems) == 0 {
+				c.errorf(e.At, "[%d]%s{} gives every element its default, and %s has none: %s; write every element out", length, elem, elem, why)
+			} else {
+				c.errorf(e.At, "this [%d]%s gives %d of its elements their default, and %s has none: %s; write every element out", length, elem, length-int64(len(e.Elems)), elem, why)
+			}
+		}
 	}
 	// With nothing wanted the first element that has a type decides it.
 	// A None before that one waits for it, and so does an untyped
@@ -5184,7 +6116,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		elem = types.Typ[types.Int]
 		for _, op := range numbers {
 			if untypedNumber(op) == types.UntypedFloat {
-				elem = types.Typ[types.F64]
+				elem = types.Typ[types.Float]
 			}
 		}
 	}
@@ -5201,7 +6133,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		c.consume(op, "build an array")
 	}
 	if elem == nil {
-		c.errorf(e.At, "[] has no element type here: nothing says what it holds; write [0]T{}, or use it where an array or a slice of a known type is wanted")
+		c.fixf(e.At, c.emptyFix(e, "[T][]"), "[] has no element type here: nothing says what it holds; write [T][] for an empty List[T], or use it where a list, an array or a slice of a known type is wanted")
 		return c.invalidOp(e.At)
 	}
 	if lenParam != nil {
@@ -5241,7 +6173,7 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 		return c.invalidOp(e.At)
 	}
 	if !types.IsShareable(elem) {
-		c.errorf(e.Elem.Pos(), "chan %s: values of type %s are not shareable and cannot be sent between tasks (SPEC §6.3)", elem, elem)
+		c.needf(elem, "shareable", e.Elem.Pos(), "chan %s: values of type %s are not shareable and cannot be sent between tasks (SPEC §6.3)", elem, elem)
 	}
 	if e.Cap != nil {
 		cp := c.valueExpr(e.Cap, types.Typ[types.Size], "channel capacity")
@@ -5289,8 +6221,19 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			c.errorf(prm.At, "cannot infer the type of parameter %s; write %s: T", prm.Name, prm.Name)
 			pt = types.Typ[types.Invalid]
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt})
 		v := types.NewVar(prm.Name, prm.At, pt)
+		if mode == ast.Borrow && prm.Type != nil && !prm.Variadic {
+			// No mode is written: it is the one the type the closure
+			// is given to says, or else what the body does.
+			if wsig != nil {
+				if wsig.Params[i].Mode == ast.Own {
+					mode = ast.Own
+				}
+			} else {
+				mode = c.litMode(e, i, v)
+			}
+		}
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt})
 		v.IsParam = true
 		v.Mode = mode
 		v.Depth = fs.depth
@@ -5334,7 +6277,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			}
 			c.settleResult(fs.openResult)
 		}
-		if sig.Result != nil && !c.terminates(e.Body) {
+		if sig.Result != nil && e.Body.Arrow && !c.terminates(e.Body) {
+			// fn(...) => for ...: the result was wanted by where the
+			// closure goes, and a loop yields none (#1466).
+			c.errorf(e.Body.Stmts[0].Pos(), "this closure's body is a loop, which yields no value, but the closure returns %s; write its body in a block, fn(...) { for ... }, with the return after the loop", sig.Result)
+		} else if sig.Result != nil && !c.terminates(e.Body) {
 			c.errorf(e.Body.End, "closure must return a %s on every path; add a return", sig.Result)
 		}
 		if sig.Result == nil && wsig != nil && wsig.Result != nil && containsParam(wsig.Result) {
@@ -5345,6 +6292,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			sig.Result = types.Unit
 		}
 	}
+	c.lastUses(fs)
 	c.fn = outer
 	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated}
 	for _, v := range fs.captureOrder {
@@ -5367,12 +6315,32 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		if startingTask && startScope != nil && c.scopeBorrow(ci, startScope, v, pos, fs.mutated[v], startInLoop, outer.depth) {
 			continue
 		}
+		if !types.IsTrivial(v.Type) && types.IsValue(v.Type) && !isView(v.Type) {
+			// A value: the closure keeps a copy, and v stays.
+			c.checkNotMoved(v, pos)
+			if spawning && !types.IsShareable(v.Type) {
+				c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
+			}
+			if ci.Copies == nil {
+				ci.Copies = map[*types.Var]bool{}
+			}
+			ci.Copies[v] = true
+			continue
+		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {
 			if arenaView(v.Type) {
-				c.errorf(pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure (docs/arenas.md)", v.Name(), v.Name())
+				c.chapterf(chapterArenas, pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure", v.Name(), v.Name())
 				continue
 			}
-			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
+			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; %s", v.Name(),
+				copyOr(v.Type, fmt.Sprintf("capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name()),
+					fmt.Sprintf("%s: give the closure an owned value, moved into it, or keep the closure within this scope", cannotCopy(v.Type))))
+			if v.IsParam && !v.Borrowed {
+				// A parameter captured by a closure that outlives the
+				// call is kept (SPEC §2.9).
+				c.keeps(v)
+			}
+			c.needsCopy(v.Type)
 			continue
 		}
 		if types.IsTrivial(v.Type) {
@@ -5381,7 +6349,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		c.checkNotMoved(v, pos)
 		if spawning && !types.IsShareable(v.Type) {
-			c.errorf(pos, "spawned task captures %s of type %s, which is not shareable (SPEC §6.3)", v.Name(), v.Type)
+			c.needf(v.Type, "shareable", pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
 		}
 		c.markMoved(v, pos)
 	}
@@ -5433,7 +6401,13 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 		case *ast.IfStmt:
 			elseOp = c.ifExpr(&ast.IfExpr{If: el}, want)
 		}
-		c.yieldOwned(elseOp)
+		if _, chain := s.Else.(*ast.IfStmt); chain {
+			// else if: the backends give its branches this if's own
+			// result, so nothing is yielded from one to the other.
+			c.yieldVar(elseOp)
+		} else {
+			c.yieldOwned(elseOp)
+		}
 	}
 	c.mergeMoves(m1, t1)
 	if thenOp.mode == invalid || elseOp == nil || elseOp.mode == invalid {
@@ -5476,6 +6450,16 @@ func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *ope
 	// What is reached inside such a value, a field, an element or a
 	// borrowed result, may lie in the temporary one branch made.
 	r.tempRef = r.tempRef || r.mixed || (r.borrowed && (a.tempRef || b.tempRef))
+	// For where a value result lies (lies.go): a branch that makes a
+	// value owning a buffer, which a constant does not, and what each
+	// branch's own or and joins recorded.
+	for _, op := range []*operand{a, b} {
+		if op.mode == value && !op.borrowed && op.typ != nil && !isNever(op.typ) && !types.IsTrivial(op.typ) && !ownsNothing(op) {
+			r.lieOwns = true
+		}
+		r.lieOwns = r.lieOwns || op.lieOwns
+		r.lieAlso = append(r.lieAlso, op.lieAlso...)
+	}
 	if r.mode == value && r.borrowed {
 		// The value borrows from whichever branch ran, so it holds the
 		// places of both: a mutation of either must be refused.
@@ -5514,7 +6498,7 @@ func ownsNew(op *operand) bool {
 }
 
 func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *operand {
-	if want != nil {
+	if want != nil && a.mode != novalue && b.mode != novalue {
 		c.fixOpen(a, want)
 		c.fixOpen(b, want)
 		ta := c.assignTo(a, want, "branch", a.pos)
@@ -5563,7 +6547,8 @@ func (c *Checker) joinValues0(a, b *operand, want types.Type, pos token.Pos) *op
 		}
 	}
 	// Should the whole be used as a value, the error is the branch that
-	// yields none, not the join.
+	// yields none, not the join: the one who uses it says so, once, with
+	// what the others yield (#1471).
 	without, with := a, b
 	if a.mode != novalue {
 		without, with = b, a
@@ -5722,6 +6707,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		c.patMut, c.patPart = mut, c.partID(e.Subject)
 		c.subjectPattern(arm.Pattern, st, bindBorrow, subj)
 		c.patMut = false
+		catchAll := c.watchCatchAll(arm.Pattern)
 		if arm.Guard != nil {
 			c.armGuard(arm)
 		}
@@ -5731,6 +6717,7 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		} else {
 			op = c.expr(arm.Body, want)
 		}
+		c.unusedCatchAll(catchAll, st)
 		c.yieldOwned(op)
 		if op.mode == value && isResultType(op.typ, c.resultType) && want == nil {
 			// A statement-position match that yields a Result silently is
@@ -5898,6 +6885,10 @@ func (c *Checker) tryExpr(e *ast.TryExpr) *operand {
 				// error, from .wrap() say, in a function whose
 				// Result[T, Error] names the package's own type.
 				c.errorf(e.At, "? cannot convert the prelude's boxed Error into %s: a package that declares its own Error means that type by the name, so that is what this function returns; write prelude.Error for the boxed interface, -> Result[T, prelude.Error]", own)
+			} else if ar, ok := from.(*types.AssocRef); ok && isNamedOrigin(to, c.errorType) {
+				// An associated type with no bound (#1441): nothing says
+				// what it is, so nothing boxes it.
+				c.errorf(e.At, "? cannot box %s into %s: nothing says %s is an error; bound it, `type %s: Error` in the interface, or `where %s: Error` on this function", ar, c.boxedErrorName(), ar, ar.Name, ar)
 			} else {
 				c.errorf(e.At, "? cannot convert the error type %s into %s; add a variant %s(%s) to %s, or return Result[T, %s] to box it", c.qualifyAgainst(from, to), c.qualifyAgainst(to, from), shortName(from), from, to, c.boxedErrorName())
 			}
@@ -5974,6 +6965,16 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	// path that continues with the value.
 	saved := c.snapshot()
 	fb := c.expr(e.Fallback, inner)
+	var lieAlso []borrowPlace
+	lieOwns := false
+	if fb.mode == value && !isNever(fb.typ) {
+		if fb.borrowed {
+			lieAlso = c.placesOf(fb)
+			lieOwns = len(lieAlso) == 0
+		} else {
+			lieOwns = !ownsNothing(fb)
+		}
+	}
 	var fbPlaces []borrowPlace
 	if fb.mode == value && !isNever(fb.typ) && arenaView(inner) {
 		fbPlaces = c.placesOf(fb)
@@ -5999,6 +7000,7 @@ func (c *Checker) orExpr(e *ast.OrExpr, want types.Type) *operand {
 	}
 	res := &operand{mode: value, typ: inner, pos: e.At, borrowed: x.borrowed && (!types.IsTrivial(inner) || isView(inner)), v: x.v, tempRef: x.tempRef}
 	res.endPath(x) // a payload: assigning x would drop it
+	res.lieAlso, res.lieOwns = lieAlso, lieOwns
 	if fbPlaces != nil {
 		// A borrow of what an arena made, from x or from the fallback:
 		// it views what either views.
@@ -6025,28 +7027,84 @@ func (c *Checker) controlExpr(e *ast.ControlExpr) *operand {
 // ---------------------------------------------------------------------------
 // Patterns
 
-// constPattern reports whether a bare name in a refutable pattern is a
-// constant to compare against: a package-level let of a number, a rune,
-// a bool or a string, of the subject's type. It returns a use of that
-// value for the backends to read; anything else is a binding.
-func (c *Checker) constPattern(p *ast.BindPat, t types.Type) *ast.Ident {
-	if !c.refutable {
-		return nil
+// qualifiedConst reports whether a qualified name in a pattern,
+// config.LIMIT or Self.LIMIT, is a constant to compare against: a
+// package-level let or const of a number, a rune, a bool or a string,
+// of the subject's type, of the package named or of this one (SPEC
+// §2.9). A bare name is never one: it is a variant or a binding. It
+// returns, when ok, a use of the constant for the backends to read, or
+// nil after an error; a name that is not a constant is left to the
+// variant patterns.
+func (c *Checker) qualifiedConst(p *ast.VariantPat, t types.Type) (use ast.Expr, ok bool) {
+	if len(p.Path) != 2 || p.End.IsValid() {
+		return nil, false
 	}
-	pv, ok := c.fn.scope.Lookup(p.Name).(*types.Var)
-	if !ok || pv.Pkg == nil || pv.Mutable || !types.Identical(pv.Type, t) {
-		return nil
+	head, name := p.Path[0], p.Path[1]
+	var pv *types.Var
+	var shown string
+	if head == "Self" {
+		// Self is a type only in an interface's declarations; where it
+		// is an enum with this variant, the variant wins.
+		if tn, _ := typeNamed(c.fn.scope, "Self"); tn != nil {
+			if n, isNamed := tn.(*types.TypeName).Type.(*types.Named); isNamed {
+				if en, isEnum := n.Underlying().(*types.Enum); isEnum && en.Lookup(name) != nil {
+					return nil, false
+				}
+			}
+		}
+		for s := c.fn.scope; s != nil && pv == nil; s = s.Parent {
+			if v, isVar := s.LookupLocal(name).(*types.Var); isVar && v.Pkg != nil {
+				pv = v
+			}
+		}
+		if pv == nil {
+			c.errorf(p.At, "Self.%s: this package has no constant %s", name, name)
+			return nil, true
+		}
+		id := &ast.Ident{At: p.At, Name: name}
+		c.info.Uses[id] = pv
+		c.info.Types[id] = pv.Type
+		use, shown = id, "Self."+name
+	} else {
+		pn, isPkg := c.fn.scope.Lookup(head).(*types.PkgName)
+		if !isPkg {
+			return nil, false
+		}
+		obj := pn.Pkg.Scope.LookupLocal(name)
+		if _, isVariant := obj.(*types.VariantName); isVariant {
+			return nil, false
+		}
+		v, isVar := obj.(*types.Var)
+		if !isVar || !isExported(obj) {
+			c.errorf(p.At, "package %s has no exported constant %s", head, name)
+			return nil, true
+		}
+		pv = v
+		sel := &ast.SelectorExpr{At: p.At, X: &ast.Ident{At: p.At, Name: head}, Sel: name}
+		if op := c.expr(sel, nil); op.mode == invalid {
+			return nil, true
+		}
+		use, shown = sel, head+"."+name
 	}
-	if c.secretPattern(p.At, t) {
-		return nil
+	switch {
+	case !c.refutable:
+		// Where a pattern must always match, the check of that says so.
+		return nil, true
+	case pv.Mutable:
+		c.errorf(p.At, "%s is a let mut, not a constant, and a pattern compares only with a constant; compare in a guard: x if x == %s", shown, shown)
+		return nil, true
+	case c.secretPattern(p.At, t):
+		return nil, true
 	}
 	if _, basic := types.Underlying(t).(*types.Basic); !basic {
-		return nil
+		c.errorf(p.At, "%s compares with a constant, and a pattern compares a number, a rune, a bool or a string, not a %s; compare in a guard: x if x == %s", shown, t, shown)
+		return nil, true
 	}
-	id := &ast.Ident{At: p.At, Name: p.Name}
-	c.info.Uses[id] = pv
-	c.info.Types[id] = pv.Type
-	return id
+	if !types.Identical(pv.Type, t) {
+		c.errorf(p.At, "constant %s has type %s, and the subject %s", shown, pv.Type, t)
+		return nil, true
+	}
+	return use, true
 }
 
 // pattern checks p against type t, declaring its bindings in the current
@@ -6080,10 +7138,6 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 				c.info.Patterns[p] = &VariantInfo{Enum: n, Variant: vn.Variant}
 				return 0
 			}
-		}
-		if id := c.constPattern(p, t); id != nil {
-			c.info.PatConsts[p] = id
-			return 0
 		}
 		c.bindWhole(p, t, borrowed, from)
 		return 1
@@ -6170,6 +7224,12 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 		}
 		return count
 	case *ast.VariantPat:
+		if use, ok := c.qualifiedConst(p, t); ok {
+			if use != nil {
+				c.info.PatConsts[p] = use
+			}
+			return 0
+		}
 		en, v := c.resolveVariantPat(p, t)
 		if v == nil {
 			return 0
@@ -6256,6 +7316,12 @@ func (c *Checker) bindWhole(p *ast.BindPat, t types.Type, borrowed bool, from []
 		v.MutBind, v.IsParam, v.Mode = true, true, ast.Mut
 	}
 	v.Depth = c.fn.depth
+	if c.fn.takeApart {
+		if c.fn.takenApart == nil {
+			c.fn.takenApart = map[*types.Var]bool{}
+		}
+		c.fn.takenApart[v] = true
+	}
 	c.declare(c.fn.scope, p.Name, v, p.At)
 	c.fn.varLoop[v] = c.fn.loopDepth
 	c.info.Defs[p] = v
@@ -6366,9 +7432,6 @@ func (c *Checker) irrefutable(p ast.Pattern, t types.Type) bool {
 	case *ast.WildcardPat:
 		return true
 	case *ast.BindPat:
-		if c.info.PatConsts[p] != nil {
-			return false
-		}
 		if n, ok := t.(*types.Named); ok {
 			if en, ok := n.Underlying().(*types.Enum); ok && en.Lookup(p.Name) != nil {
 				return len(en.Variants) == 1
@@ -6449,7 +7512,7 @@ func (c *Checker) floatBits(callee *operand, e *ast.CallExpr) *operand {
 	if x.mode == invalid {
 		return x
 	}
-	c.assignTo(x, from, t.String()+"."+name, x.pos)
+	c.assignTo(x, from, types.LongString(t)+"."+name, x.pos)
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: to, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: to, pos: e.At}
 }
@@ -6477,6 +7540,10 @@ func floatHint(op *operand, want types.Type) string {
 		return ""
 	}
 	x := exprString(op.expr)
+	if from == 64 && to == 64 {
+		// float and f64: the same number, under two names.
+		return fmt.Sprintf("; write %s as %s, which is exact", x, want)
+	}
 	if from < to {
 		return fmt.Sprintf("; write %s as %s, which is exact, and convert the result back with as %s where one is wanted", x, want, op.typ)
 	}
@@ -6495,6 +7562,10 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 		narrow, wide = y, x
 	}
 	nx, wn := exprString(narrow.expr), exprString(wide.expr)
+	if wx == 64 && wy == 64 {
+		// float and f64: either conversion is exact.
+		return fmt.Sprintf("write %s as %s %s %s, or %s %s %s as %s: both are exact", exprString(x.expr), y.typ, op, exprString(y.expr), exprString(x.expr), op, exprString(y.expr), x.typ)
+	}
 	if narrow == x {
 		return fmt.Sprintf("write %s as %s %s %s to compute in %s, exactly, or %s %s %s as %s to round %s first", nx, wide.typ, op, wn, wide.typ, nx, op, wn, narrow.typ, wn)
 	}
@@ -6505,9 +7576,11 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 func fmodHint(t types.Type) string {
 	switch floatWidth(t) {
 	case 64:
-		return "; the remainder of two floats is math.fmod(a, b)"
+		if b := t.(*types.Basic); b.Kind == types.Float {
+			return "; the remainder of two floats is math.fmod(a, b)"
+		}
 	case 0:
 		return ""
 	}
-	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as f64, b as f64) as %s, which is exact", t)
+	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as float, b as float) as %s, which is exact", t)
 }

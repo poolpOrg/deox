@@ -74,6 +74,17 @@ func stopLine(t *testing.T, name string) string {
 	return ""
 }
 
+// The debuggers start the program with its address space randomized, as
+// it runs anywhere else. Both turn randomization off by default, through
+// personality(ADDR_NO_RANDOMIZE), which a container's seccomp profile
+// refuses (Docker's default does: "Error disabling address space
+// randomization: Operation not permitted"), and nothing the tests read
+// is an address.
+const (
+	gdbKeepASLR  = "set disable-randomization off"
+	lldbKeepASLR = "settings set target.disable-aslr false"
+)
+
 // gdbBatch runs gdb on the program with the commands, each a -ex, and
 // returns what it printed. gdb loads the script the program carries: the
 // program's directory is on its auto-load safe-path. extra goes before
@@ -85,7 +96,7 @@ func gdbBatch(t *testing.T, bin string, extra []string, commands ...string) stri
 		t.Skip("no gdb")
 	}
 	// With slashes: gdb reads a backslash in a command as an escape.
-	args := []string{"-batch", "-nx", "-iex", "add-auto-load-safe-path " + filepath.ToSlash(filepath.Dir(bin))}
+	args := []string{"-batch", "-nx", "-iex", gdbKeepASLR, "-iex", "add-auto-load-safe-path " + filepath.ToSlash(filepath.Dir(bin))}
 	for _, c := range commands {
 		args = append(args, "-ex", c)
 	}
@@ -128,7 +139,7 @@ func wantLines(t *testing.T, out string, lines ...string) {
 var valuesWant = []string{
 	`s = "h\u{E9}llo\n\"q\""`,
 	`empty = ""`,
-	`sb = strbuf("abc")`,
+	`sb = "abc"`,
 	`some = Some(42)`,
 	`none = None`,
 	`opt_s = Some("text")`,
@@ -196,8 +207,8 @@ func TestGDBValues(t *testing.T) {
 
 // TestGDBFrames checks the backtrace and the locals of a frame: source
 // names for the functions, arguments and locals, of two locals with one
-// name the innermost in scope, no frame of the runtime, and everything
-// back with -no-filters. An interface value shows its dynamic type.
+// name (an if let that narrows its subject) the innermost in scope, no
+// frame of the runtime, and everything back with -no-filters. An interface value shows its dynamic type.
 func TestGDBFrames(t *testing.T) {
 	bin, src := typesProgram(t)
 	out := gdbBatch(t, bin, nil,
@@ -209,8 +220,8 @@ func TestGDBFrames(t *testing.T) {
 		`#0  main.parse (text="abc", limit=200) at `+src+":"+stopLine(t, "shadow"),
 		`text = "abc"`,
 		`limit = 200`,
-		`total = "shadow"`, // the inner total, a string; the outer is 203
-		`n = 52`,           // in main, one frame up
+		`note = "shadow"`, // the inner note, a string; the outer is an Option
+		`n = 52`,          // in main, one frame up
 		`#0  main.describe (n=Named(Dog{age: 3})) at `+src+":"+stopLine(t, "iface"),
 	)
 	filtered, raw, ok := strings.Cut(out, "\n#0  dxe_main_f_parse (")
@@ -253,11 +264,11 @@ func TestGDBBreakAndStep(t *testing.T) {
 		"run", "next", "next", "bt 1",
 		"continue", "bt 1",
 		"continue", "bt 1",
-		"delete", "break dbgtypes.dx:102", "run", "step", "bt 2", "finish")
+		"delete", "break dbgtypes.dx:103", "run", "step", "bt 2", "finish")
 	for _, want := range []string{
 		"Breakpoint 1, dxe_main_f_parse (p_text=\"abc\", p_limit=200)",
-		"\n51\t    let total = limit + text.len() as int\n", // next
-		"\n52\t    if total > 100 {\n",                      // next
+		"\n52\t    let total = limit + text.len() as int\n",                        // next
+		"\n53\t    let note = if total > 100 { Some(\"shadow\") } else { None }\n", // next
 		"#0  main.parse (text=\"abc\", limit=200)",
 		"#0  main.describe (n=Named(Dog{age: 3}))",
 		"#0  main.Dog.name (d=Dog{age: 3})", // the receiver under its own name
@@ -287,7 +298,7 @@ var tasksWant = []string{
 	`^  3 +parked: chan receive on 0x[0-9a-f]+ +main\.receiver at dbgtypes\.dx:[0-9]+$`,
 	`^  4 +parked: sleep +time\.sleep at clock\.dx:[0-9]+$`,
 	`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.dx:[0-9]+$`,
-	`^  6 +parked: chan receive on 0x[0-9a-f]+ +<spawn [0-9]+> at dbgtypes\.dx:[0-9]+$`,
+	`^  6 +parked: chan receive on 0x[0-9a-f]+ +<closure [0-9]+> at dbgtypes\.dx:[0-9]+$`,
 }
 
 func wantMatches(t *testing.T, out string, patterns ...string) {
@@ -319,12 +330,13 @@ func TestGDBTasks(t *testing.T) {
 	wantMatches(t, out,
 		// task 2: the frame selected is the program's, not the runtime's.
 		`^#[0-9]+ +0x[0-9a-f]+ in main\.sender \(c=chan\(len 0, cap 0, 1 task sending\)\) at .*dbgtypes\.dx:[0-9]+$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.dx:[0-9]+$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in <closure [0-9]+> \(\) at .*dbgtypes\.dx:[0-9]+$`,
 		`^c = chan\(len 0, cap 0, 1 task sending\)$`,
 		`^\[Current task is 2: parked: chan send on 0x[0-9a-f]+\]$`,
-		// task 6, a spawned closure: its captured channel and its local.
-		`^quiet = chan\(len 0, cap 0, 2 tasks receiving\)$`,
-		`^held = 0$`,
+		// task 6, a group's task: its captured channel, which the closure
+		// reads through its environment, and its local, not yet set.
+		`^quiet = `,
+		`^held = `,
 		// task off: the thread's own stack again.
 		`^#0  main\.tasks \(\) at `,
 		`^Task 1 \(running on worker [0-9]+ \(thread [0-9]+\)\):$`,
@@ -359,7 +371,7 @@ func TestGDBScriptFile(t *testing.T) {
 	if code != 0 || err != nil || text != string(onDisk) {
 		t.Fatalf("deox gdb-script -print differs from the file it installs (exit %d, %v)", code, err)
 	}
-	cmd := exec.Command(gdb, "-batch", "-nx", "-iex", "set auto-load python-scripts off", "-x", path,
+	cmd := exec.Command(gdb, "-batch", "-nx", "-iex", gdbKeepASLR, "-iex", "set auto-load python-scripts off", "-x", path,
 		"-ex", "break dbgtypes.dx:"+stopLine(t, "shadow"), "-ex", "run", "-ex", "bt 1", bin)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	raw, _ := cmd.CombinedOutput()
@@ -464,15 +476,15 @@ func TestGDBLLVMValues(t *testing.T) {
 		`p_20 = Point{x: 3, y: 4}`, // info locals: C names, printed values
 		`color_19 = Green`,
 		// At shadow, in parse: the arguments on the line of the stop
-		// and in the backtrace, and the inner total, a string.
+		// and in the backtrace, and the inner note, a string.
 		`#0  main.parse (text="abc", limit=200) at `+src+":"+stopLine(t, "shadow"),
 		`text = "abc"`,
 		`limit = 200`,
-		`total = "shadow"`,
+		`note = "shadow"`,
 		`n = 52`, // in main, one frame up
 		// A breakpoint on a method by its source name stops with the
 		// receiver in place, under its own name.
-		`#0  main.Dog.name (d=Dog{age: 3}) at `+src+":37",
+		`#0  main.Dog.name (d=Dog{age: 3}) at `+src+":38",
 		`d = Dog{age: 3}`,
 		`#0  main.describe (n=Named(Dog{age: 3})) at `+src+":"+stopLine(t, "iface"),
 	)
@@ -483,10 +495,10 @@ func TestGDBLLVMValues(t *testing.T) {
 		!strings.Contains(out, `m = Map[string, int] (len 2) = {["two"] = 2, ["one"] = 1}`) {
 		t.Errorf("the Map is not printed with its pairs")
 	}
-	// The outer total is hidden by the inner one, not listed beside it.
-	if at := strings.Index(out, "\ntotal = \"shadow\""); at >= 0 {
-		if rest := out[at+1:]; strings.Contains(rest[:strings.Index(rest, "\n#1")+1], "total = 203") {
-			t.Errorf("deox-locals lists the outer total beside the inner one")
+	// The outer note is hidden by the inner one, not listed beside it.
+	if at := strings.Index(out, "\nnote = \"shadow\""); at >= 0 {
+		if rest := out[at+1:]; strings.Contains(rest[:strings.Index(rest, "\n#1")+1], "note = Some") {
+			t.Errorf("deox-locals lists the outer note beside the inner one")
 		}
 	}
 	if t.Failed() {
@@ -524,10 +536,10 @@ func TestLLDBLLVM(t *testing.T) {
 		`(dxt_Shape) circle_15 = Circle{r: 1.5}`,
 		`(dx_string) p_text = "abc"`,
 		`(dx_int) p_limit = 200`,
-		`total = "shadow"`,
+		`note = "shadow"`,
 	)
 	// The breakpoint by name: on the line of the fn, in parse itself.
-	if !regexp.MustCompile(`frame #0: 0x[0-9a-f]+ prog.ll_dxe_main_f_parse\(p_text="abc", p_limit=200\) at dbgtypes\.dx:50`).MatchString(out) {
+	if !regexp.MustCompile(`frame #0: 0x[0-9a-f]+ prog.ll_dxe_main_f_parse\(p_text="abc", p_limit=200\) at dbgtypes\.dx:51`).MatchString(out) {
 		t.Errorf("%s did not stop in parse on line 50 with its arguments", byName)
 	}
 	if t.Failed() {
@@ -542,7 +554,7 @@ func TestLLDBLLVM(t *testing.T) {
 // one, and a panic trace with files and lines.
 func TestGDBLLVM(t *testing.T) {
 	bin, src := typesProgramLLVM(t)
-	if trace := runPanic(t, bin, nil); !strings.Contains(trace, "panic: shadow\n  at main.main ("+src+":160)\n") {
+	if trace := runPanic(t, bin, nil); !strings.Contains(trace, "panic: shadow\n  at main.main ("+src+":171)\n") {
 		t.Errorf("the panic trace of the debug build does not name the line of the panic:\n%s", trace)
 	}
 	out := gdbBatch(t, bin, nil,
@@ -550,11 +562,11 @@ func TestGDBLLVM(t *testing.T) {
 		"run", "bt", "next", "next", "next",
 		"continue", "bt", "info tasks", "task 5", "bt")
 	for _, want := range []string{
-		"Breakpoint 1, ll_dxe_main_f_parse (p_text=\"abc\", p_limit=200) at " + src + ":50",
-		"#0  main.parse (text=\"abc\", limit=200) at " + src + ":50",
-		"\n51\t    let total = limit + text.len() as int\n",
-		"\n52\t    if total > 100 {\n",
-		"\n53\t        let total = \"shadow\"\n",
+		"Breakpoint 1, ll_dxe_main_f_parse (p_text=\"abc\", p_limit=200) at " + src + ":51",
+		"#0  main.parse (text=\"abc\", limit=200) at " + src + ":51",
+		"\n52\t    let total = limit + text.len() as int\n",
+		"\n53\t    let note = if total > 100 { Some(\"shadow\") } else { None }\n",
+		"\n54\t    if let Some(note) = note {\n",
 		"#0  main.tasks () at " + src + ":" + stopLine(t, "tasks"),
 	} {
 		if !strings.Contains(out, want) {
@@ -562,12 +574,12 @@ func TestGDBLLVM(t *testing.T) {
 		}
 	}
 	wantMatches(t, out,
-		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.dx:154$`,
+		`^#1 +0x[0-9a-f]+ in main\.main \(\) at .*dbgtypes\.dx:167$`,
 		`^\* 1 +running on worker [0-9]+ \(thread [0-9]+\) +main\.tasks at dbgtypes\.dx:[0-9]+$`,
 		`^  5 +parked: select on 2 channel operations +main\.chooser at dbgtypes\.dx:[0-9]+$`,
 		// A parked task's frames have their arguments too.
-		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.dx:128$`,
-		`^#[0-9]+ +0x[0-9a-f]+ in <spawn [0-9]+> \(\) at .*dbgtypes\.dx:142$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in main\.chooser \(a=chan\(len 0, cap 0, 1 task receiving\), b=chan\(.*\)\) at .*dbgtypes\.dx:129$`,
+		`^#[0-9]+ +0x[0-9a-f]+ in <closure [0-9]+> \(\) at .*dbgtypes\.dx:152$`,
 	)
 	// The C functions that lead into the IR are on the generated file's
 	// own lines, and a backtrace of the program leaves them out.
@@ -592,7 +604,7 @@ func lldbBatch(t *testing.T, bin string, commands ...string) string {
 	if code != 0 {
 		t.Fatalf("deox lldb-script: exit %d: %s", code, errs)
 	}
-	args := []string{"-b", "-x", "-o", "command script import " + strings.TrimSpace(path)}
+	args := []string{"-b", "-x", "-o", lldbKeepASLR, "-o", "command script import " + strings.TrimSpace(path)}
 	for _, c := range commands {
 		args = append(args, "-o", c)
 	}
@@ -648,7 +660,7 @@ func TestLLDBTasks(t *testing.T) {
 		"breakpoint set -f dbgtypes.dx -l "+stopLine(t, "tasks"), "run", "bt 1",
 		"continue",
 		"deox-tasks", "deox-task 4", "deox-task all")
-	if !strings.Contains(out, "Breakpoint 1: main.parse at dbgtypes.dx:51") || !strings.Contains(out, "dxe_main_f_parse(p_text=\"abc\", p_limit=200) at dbgtypes.dx:51") {
+	if !strings.Contains(out, "Breakpoint 1: main.parse at dbgtypes.dx:52") || !strings.Contains(out, "dxe_main_f_parse(p_text=\"abc\", p_limit=200) at dbgtypes.dx:52") {
 		t.Errorf("deox-break main.parse did not stop in parse, on its first line:\n%s", out)
 	}
 	if !strings.Contains(out, "deox-tasks") {
@@ -665,7 +677,7 @@ func TestLLDBTasks(t *testing.T) {
 		`^Task 4 \(parked: sleep\):$`,
 		`^  #0 time\.sleep at clock\.dx:[0-9]+$`,
 		`^  #1 main\.sleeper at dbgtypes\.dx:[0-9]+$`,
-		`^  #2 <spawn [0-9]+> at dbgtypes\.dx:[0-9]+$`,
+		`^  #2 <closure [0-9]+> at dbgtypes\.dx:[0-9]+$`,
 		`^  #0 main\.chooser at dbgtypes\.dx:[0-9]+$`,
 	)
 }

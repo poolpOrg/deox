@@ -1,0 +1,6 @@
+/// swap exchanges the caller's two numbers.
+fn swap(a: mut int, b: mut int) => panic("todo: swap")
+
+/// in_order leaves the smaller of the caller's two numbers in a and
+/// the larger in b.
+fn in_order(a: mut int, b: mut int) => panic("todo: in_order")

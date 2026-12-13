@@ -1,21 +1,31 @@
 name: platforms
 
-# The suites that are too dear to run on every push: a private
-# repository pays for a macOS minute as for ten of Linux's. The driver's
-# and the backends' tests on macOS, and FreeBSD in a virtual machine,
-# run once a week and whenever somebody asks (Actions, "platforms", Run
-# workflow, or a push to the branch `platforms`). What runs on every push is in ci.yml: the macOS job
-# (build, check, the library's tests, the selftests) and Windows.
+# The suites too long to run on every push: the driver's and the
+# backends' tests on macOS, FreeBSD in a virtual machine, and the
+# standard library under the sanitizers. They run once a week and
+# whenever somebody asks (Actions, "platforms", Run workflow, or a push
+# to the branch `platforms`). What runs on every push is in ci.yml: the
+# macOS job (build, check, the library's tests, the selftests) and
+# Windows.
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   # A push to the branch named platforms asks for a run, for whoever
   # cannot press the button: `git push origin main:platforms`.
   push:
     branches: [platforms]
+  schedule:
+    # Mondays, 03:17 UTC, an hour before fuzz.yml's run.
+    - cron: '17 3 * * 1'
 
 concurrency:
   group: platforms-${{ github.ref }}
-  cancel-in-progress: true
+  # A run after ci.yml waits for the one in progress rather than
+  # cancelling it: most of those are not due and end in seconds.
+  cancel-in-progress: ${{ github.event_name != 'workflow_run' }}
 
 permissions:
   contents: read
@@ -24,8 +34,81 @@ env:
   GOFLAGS: -buildvcs=false
 
 jobs:
+  # Whether this run is due. GitHub fires this repository's schedules
+  # late or not at all (on 7 December none of site-live's, pools.yml's
+  # or platforms.yml's fired, and fuzz.yml's one run in a week started
+  # 11 hours late), so the workflow also runs after each run of ci.yml
+  # for main; that run goes on only while the variable CI_PLATFORMS is on
+  # (the switch the user keeps off) and the workflow's work last ran more
+  # than a week ago (scripts/ci-due.sh, which the work jobs' last step
+  # gives the time). Any other trigger is due.
+  due:
+    name: is a run due
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      # Each job is due on its own: one job's done stamp does not hide
+      # another's timeout for a week. `all` is set when every job is
+      # decided alike (a run asked for, switched off, not main's push).
+      macos_suite: ${{ steps.due.outputs.macos_suite || steps.due.outputs.all }}
+      freebsd: ${{ steps.due.outputs.freebsd || steps.due.outputs.all }}
+      windows_suite: ${{ steps.due.outputs.windows_suite || steps.due.outputs.all }}
+      sanitizer: ${{ steps.due.outputs.sanitizer || steps.due.outputs.all }}
+      sanitize_thread: ${{ steps.due.outputs.sanitize_thread || steps.due.outputs.all }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-due.sh
+          sparse-checkout-cone-mode: false
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PERIODIC: ${{ vars.CI_PERIODIC }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          THIS_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow_ref }}
+        run: |
+          # The repository variable CI_PERIODIC set to off stops the periodic
+          # work (fuzz.yml, pools.yml, platforms.yml, asan-llvm.yml) but for a
+          # run asked by hand or a pull request's.
+          if [ "$PERIODIC" = off ] && { [ "$EVENT" = workflow_run ] || [ "$EVENT" = schedule ]; }; then
+            echo "not due: CI_PERIODIC is off"
+            echo "all=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT" != workflow_run ]; then
+            echo "all=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only main's own pushes: workflow_run's branch filter matches the
+          # head branch's name, and a fork's pull request from a branch called
+          # main would start this run in this repository too.
+          if [ "$RUN_EVENT" != push ] || [ "$RUN_REPO" != "$THIS_REPO" ]; then
+            echo "not due: started by a $RUN_EVENT run of $RUN_REPO, not a push to this repository's main"
+            echo "all=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ vars.CI_PLATFORMS == 'on' }}" != true ]; then
+            echo "not due: switched off"
+            echo "all=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for job in macos-suite freebsd windows-suite sanitizer sanitize-thread; do
+            due=$(scripts/ci-due.sh "platforms-$job" 168)
+            echo "${job//-/_}=$due" >> "$GITHUB_OUTPUT"
+          done
+
   macos-suite:
     name: macOS (${{ matrix.name }})
+    needs: due
+    if: ${{ needs.due.outputs.macos_suite == 'true' }}
     runs-on: macos-15
     timeout-minutes: 90
     # The driver's tests and the backends', split as on Linux. They have
@@ -50,6 +133,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.macos_suite == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-macos-suite-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -92,9 +181,18 @@ jobs:
           name: test-macos-${{ matrix.log }}-log
           path: test-macos-${{ matrix.log }}.log
           retention-days: 7
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.macos_suite == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-macos-suite-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   freebsd:
     name: FreeBSD (build, check, std tests)
+    needs: due
+    if: ${{ needs.due.outputs.freebsd == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # In a virtual machine on the Linux runner. It has never run: it
@@ -104,6 +202,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.freebsd == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-freebsd-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
@@ -111,7 +215,7 @@ jobs:
           # system too. The go package may be older than go.mod asks
           # for: it then fetches the toolchain that is.
           prepare: |
-            pkg install -y go git bash
+            pkg install -y go git bash sqlite3
           run: |
             set -e
             freebsd-version
@@ -131,16 +235,27 @@ jobs:
             # fault that follows the layout comes and goes: hello, which
             # has one task, and a hundred tasks that each send a number.
             cat > tasks.dx <<'EOF'
-            fn work(n: int, out: own chan int) {
+            import "task"
+
+            fn work(n: int, out: chan int) {
                 out <- n
             }
 
-            fn main() {
+            fn main() -> ()! {
                 let out = chan int(100)
-                for i in 0..100 { spawn work(i, out.copy()) }
-                var sum = 0
+                with s = task.scope() {
+                    for i in 0..100 {
+                        s.start(fn() {
+                            work(i, out)
+                            return Ok
+                        })
+                    }
+                    s.wait()?
+                }
+                let mut sum = 0
                 for _ in 0..100 { sum += (<-out) or 0 }
-                print(f"tasks: {sum}")
+                println(f"tasks: {sum}")
+                return Ok
             }
             EOF
             ./deox build -g -o tasks tasks.dx || { echo "tasks.dx does not build"; status=1; cp hello tasks; }
@@ -172,12 +287,14 @@ jobs:
               done
               grep -q 'stop reason' lldb.out || echo "ten runs of tasks under lldb: none stopped"
             fi
-            for unit in std/*/ examples/*.dx examples/hello; do
+            # Every directory of std that holds a package: some, like
+            # std/crypto, hold only packages below them.
+            for unit in $(find std -name '*.dx' -exec dirname {} \; | sort -u) examples/*.dx examples/hello; do
               ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
             done
             # Three packages by the driver itself, with everything they
             # say: what a failure of the whole run looks like up close.
-            for pkg in hex os net; do
+            for pkg in strings os net; do
               echo "=== deox test std/$pkg"
               ./deox test "std/$pkg" 2>&1 | head -60 || true
             done
@@ -210,9 +327,18 @@ jobs:
           name: test-freebsd-log
           path: test-freebsd.log
           retention-days: 7
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.freebsd == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-freebsd-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   windows-suite:
     name: Windows (${{ matrix.name }})
+    needs: due
+    if: ${{ needs.due.outputs.windows_suite == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 90
     # The driver's tests, the programs of the backends' suite and the
@@ -241,6 +367,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.windows_suite == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-windows-suite-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -285,9 +417,18 @@ jobs:
           name: test-windows-${{ matrix.log }}-log
           path: test-windows-${{ matrix.log }}.log
           retention-days: 7
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.windows_suite == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-windows-suite-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
 
   sanitizer:
     name: std tests under ASan and UBSan
+    needs: due
+    if: ${{ needs.due.outputs.sanitizer == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Every package of the standard library, its tests built with
@@ -315,13 +456,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.sanitizer == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-sanitizer-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
       - uses: ./.github/actions/go
         with:
           name: sanitizer
       - uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev mesa-vulkan-drivers
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers
       - run: scripts/test.sh ci-job sanitizer 2>&1 | tee test-sanitizer.log
         shell: bash -e -o pipefail {0}
       - if: failure()
@@ -330,3 +477,56 @@ jobs:
           name: test-sanitizer-log
           path: test-sanitizer.log
           retention-days: 7
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.sanitizer == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-sanitizer-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
+
+  sanitize-thread:
+    name: std tests under TSan
+    needs: due
+    if: ${{ needs.due.outputs.sanitize_thread == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The packages of the standard library whose tests run tasks, built
+    # with -fsanitize=thread (`scripts/test.sh ci-job sanitize-thread`,
+    # #455), with each backend (#501). A task is a fiber to the
+    # sanitizer and the runtime's locks are shown to it as they are, so
+    # a report is a race of the program's: reverting #422 makes std/sync's
+    # strings_left_in_a_lock_are_shared report its unshared counts.
+    # Left out and suppressed, and why, are in the job's comment there.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Started, for scripts/ci-due.sh: a job that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' && needs.due.outputs.sanitize_thread == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-sanitize-thread-start-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}
+      - uses: ./.github/actions/go
+        with:
+          name: sanitize-thread
+      - uses: ./.github/actions/apt
+        with:
+          name: sanitize-thread
+          packages: gcc clang git libssl-dev libsqlite3-dev python3
+      - run: scripts/test.sh ci-job sanitize-thread 2>&1 | tee test-sanitize-thread.log
+        shell: bash -e -o pipefail {0}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-sanitize-thread-log
+          path: test-sanitize-thread.log
+          retention-days: 7
+      # Done, for scripts/ci-due.sh: saved on main whether the job passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.due.outputs.sanitize_thread == 'true' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-platforms-sanitize-thread-done-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ strategy.job-index }}

@@ -2,10 +2,12 @@
 
 Status: built. Steps 1 to 9 of "How it would be built" are done; the
 *Done* paragraphs say what was built and how it is tested. It is
-written to find out whether deoxlang can offer fixed-width vectors that
+written to find out whether deox can offer fixed-width vectors that
 mean the same on every target and in both backends, keep every check of
 SPEC §2.6, and still run at the speed of the instructions they stand
 for.
+
+Issue: [#13](https://github.com/poolpOrg/deox/issues/13).
 
 ## Why
 
@@ -34,7 +36,7 @@ The ways other languages offer this:
   its scalars panic in a debug build.
 - **Auto-vectorisation** (Go, short of assembly): nothing to rely on.
 
-deoxlang is placed for the second: both backends lower through
+deox is placed for the second: both backends lower through
 compilers that have vector types, generics take an integer constant
 (§3.1), and the rules that make floats mean the same everywhere (§4.3)
 are written. A vector type must keep that promise for lanes.
@@ -50,13 +52,16 @@ let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]     // an array literal adapts
 let b = Simd[f32, 4].splat(0.5)
 let c = a * b + a                              // lane by lane, two roundings
 let x = c[2]                                   // a lane, as an array's element
-print(f"{c}")                                  // [1.5, 3, 4.5, 6]
+println(f"{c}")                                  // [1.5, 3, 4.5, 6]
 ```
 
 - **Lanes.** `T` is a fixed-width number: `i8` to `i64`, `u8` to `u64`,
-  `f32` or `f64`. Not `int`, `uint`, `size` or `offset`, which mean "an
-  ordinary number" (§4.1) and not a width a register is cut into; nor
-  the 128-bit integers, which no target has lanes of.
+  `f32` or `f64`. Not `int`, which means "an ordinary number" (§4.1)
+  and not a width a register is cut into; nor
+  the 128-bit integers, which no target has lanes of. A lane may be a
+  secret of an integer lane type, `Simd[Secret[u32], 4]`, which has
+  only the operations that are straight-line code (docs/secrets.md,
+  step 9).
 - **Widths.** `N` is a power of two, and `N` lanes of `T` are at most 512
   bits: `Simd[u8, 64]`, `Simd[f32, 16]`, `Simd[f64, 8]` at the most.
   Any such vector compiles on every target; one wider than the target's
@@ -72,7 +77,7 @@ The spelling is Rust's `Simd<T, N>` with brackets. `Vec[f32, 4]` is
 what a Rust reader takes for a growable list; `f32x4` would be a second
 name for the same type, the kind of choice SYNTAX.md §1 avoids. With
 one generic type, code generic in the width is written once, `fn
-dot[N: size](a: Simd[f32, N], b: Simd[f32, N]) -> f32`.
+dot[N: int](a: Simd[f32, N], b: Simd[f32, N]) -> f32`.
 
 ## Operations
 
@@ -208,7 +213,7 @@ overflows, so the fact is sound.
 /// The dot product of xs and ys over their common length.
 fn dot(xs: []f32, ys: []f32) -> f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= xs.len() && i + 8 <= ys.len() {
         acc = Simd[f32, 8].load(xs, i).fma(Simd[f32, 8].load(ys, i), acc)   // no check
         i += 8
@@ -559,7 +564,7 @@ Each step stands alone, with its own test:
    number on the overflow section. `blake3`'s four chunks follow.
 
    *Done.* `Cipher.xor` takes whole blocks four at a time while four
-   are left (`blocks4` in std/crypto/chacha20/chacha20.dx): sixteen
+   are left (`blocks4`, since #535 in std/crypto/internal/chacha): sixteen
    `Simd[u32, 4]`, word i of the four states in one, their counters
    `next` to `next + 3`, and `quarter4`, the scalar quarter-round's
    text over a vector with `Simd[u32, 4].wrapping_add`, on the columns
@@ -571,7 +576,7 @@ Each step stands alone, with its own test:
    a slot of the frame that the panic handler reaches, which LLVM
    could not keep in a register. A value of lanes alone has nothing to
    drop, and is a plain alloca now (`lanesOnly` in
-   internal/cgen/llvmsimd.go), unless a `defer` mentions it; under the
+   internal/cgen/llvmsimd.go), unless an `onexit` mentions it; under the
    LLVM backend the four-block path had been ten times slower than C.
    Tested by the vectors of chacha20 and chacha20poly1305, unchanged,
    under both backends, and by `four_blocks_at_once_are_four_blocks`,

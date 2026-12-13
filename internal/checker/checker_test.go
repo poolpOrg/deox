@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 const stdRoot = "../../std"
@@ -20,6 +23,9 @@ func TestOK(t *testing.T) {
 	}
 	for _, name := range files {
 		t.Run(filepath.Base(name), func(t *testing.T) {
+			if runtime.GOOS == "darwin" && filepath.Base(name) == "layout.dx" {
+				t.Skip("@section is for ELF targets (TestSectionOnDarwin)")
+			}
 			src, err := os.ReadFile(name)
 			if err != nil {
 				t.Fatal(err)
@@ -32,7 +38,55 @@ func TestOK(t *testing.T) {
 	}
 }
 
+// TestSectionOnDarwin checks testdata/ok/layout.dx for darwin and iOS,
+// whose Mach-O objects have no ELF section names: each @section in it
+// is refused there, and nothing else is (SPEC §9).
+func TestSectionOnDarwin(t *testing.T) {
+	const name = "testdata/ok/layout.dx"
+	src, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tgt := range []target.Target{{OS: "darwin", Arch: "arm64"}, {OS: "darwin", Arch: "amd64"}, {OS: "ios", Arch: "arm64"}} {
+		_, errs := Check(Config{StdRoot: stdRoot, Target: tgt}, name, src)
+		var lines []int
+		for _, e := range errs {
+			if !strings.Contains(e.Msg, "@section is for ELF targets") {
+				t.Errorf("%s: %v", tgt, e)
+				continue
+			}
+			lines = append(lines, e.Pos.Line)
+		}
+		if len(lines) != 2 || lines[0] != 43 || lines[1] != 46 {
+			t.Errorf("%s: @section refused at lines %v, want 43 and 46", tgt, lines)
+		}
+	}
+}
+
 var errorRe = regexp.MustCompile(`// ERROR "([^"]*)"`)
+
+// TestPartialErrors runs the programs under testdata/partial as the
+// editor checks a file, on past its syntax errors (Config.Partial):
+// what parsed must be checked without a crash, and its errors are
+// written as TestErrors' are.
+func TestPartialErrors(t *testing.T) {
+	files, _ := filepath.Glob("testdata/partial/*.dx")
+	if len(files) == 0 {
+		t.Fatal("no partial test files")
+	}
+	for _, name := range files {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			src, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			matchErrors(t, name, string(src), func() []*Error {
+				_, errs := Check(Config{StdRoot: stdRoot, Partial: true}, name, src)
+				return errs
+			}())
+		})
+	}
+}
 
 // TestErrors runs every program under testdata/err. Each line that must
 // produce an error carries a `// ERROR "substring"` comment; every error

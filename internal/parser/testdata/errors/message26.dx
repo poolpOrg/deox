@@ -1,0 +1,3 @@
+fn f() {
+    let s = [string]{"a": 1}
+}

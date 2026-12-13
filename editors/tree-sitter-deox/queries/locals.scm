@@ -11,7 +11,7 @@
   (if_expression)
   (match_arm)
   (with_statement)
-  (select_case)
+  (select_arm)
 ] @local.scope
 
 ; Definitions
@@ -32,9 +32,6 @@
   name: (field_identifier) @local.definition
   !pattern)
 
-; case v := <-ch
-(select_case
-  binding: (identifier) @local.definition)
 
 (type_parameter
   name: (type_identifier) @local.definition)

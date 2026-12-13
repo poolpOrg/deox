@@ -1,4 +1,5 @@
 import "strings"
+import "task"
 
 fn str_at(v: Value, key: string) -> string {
     return match v.get(key) {
@@ -7,14 +8,14 @@ fn str_at(v: Value, key: string) -> string {
     }
 }
 
-fn num_at(v: Value, key: string) -> f64 {
+fn num_at(v: Value, key: string) -> float {
     return match v.get(key) {
         Some(x) => x.as_number() or 0.0
         None    => 0.0
     }
 }
 
-@test fn parses_and_encodes() -> Result[(), Error] {
+@test fn parses_and_encodes() -> ()! {
     let text = "{\"name\": \"deox\", \"tags\": [\"a\", \"b\"], \"n\": 3, \"pi\": 3.25, \"ok\": true, \"none\": null, \"nested\": {\"x\": -1e2}}"
     let v = parse(text)?
     assert(str_at(v, "name") == "deox", "string member")
@@ -56,7 +57,7 @@ fn num_at(v: Value, key: string) -> f64 {
     return Ok
 }
 
-@test fn strings_escape_and_unescape() -> Result[(), Error] {
+@test fn strings_escape_and_unescape() -> ()! {
     let v = parse("\"a\\\"b\\\\c\\n\\t\\u0041\\u00e9\\ud83d\\ude00\"")?
     let s = v.as_string() or ""
     assert(s == "a\"b\\c\n\tAé😀", s)
@@ -67,7 +68,7 @@ fn num_at(v: Value, key: string) -> f64 {
 }
 
 @test fn rejects_bad_text() {
-    let mut bad = List[string]()
+    let mut bad = [string][]
     bad.push("")
     bad.push("{")
     bad.push("[1,]")
@@ -91,10 +92,10 @@ fn num_at(v: Value, key: string) -> f64 {
     assert(Value.Number(3.0).encode() == "3" && Value.Number(-0.5).encode() == "-0.5", "integers and fractions")
     let big = Value.Number(1.0e300).encode()
     assert(big == "1.0000000000000001e+300" || big == "1e+300", big)
-    let mut items = List[Value]()
+    let mut items = [Value][]
     items.push(Number(1.0))
-    items.push(Array(List[Value]()))
-    items.push(Object(Map[string, Value]()))
+    items.push(Array([Value][]))
+    items.push(Object([string, Value]{}))
     assert(Value.Array(items).encode() == "[1,[],{}]", "empty containers")
 }
 
@@ -114,7 +115,7 @@ fn accepted(text: string) -> bool {
 }
 
 // The first element of a parsed array, as a number.
-fn first_number(text: string) -> f64 {
+fn first_number(text: string) -> float {
     let v = parse(text) or return -12345.0
     return match v.at(0) {
         Some(x) => x.as_number() or -12345.0
@@ -311,16 +312,16 @@ fn first_number(text: string) -> f64 {
     assert(through("{\"a\":1,\"a\":[2],\"b\":0,\"a\":null}") == "{\"a\":null,\"b\":0}", "of a repeated key the last value stands")
 }
 
-fn nested(open: string, close: string, n: size) -> string {
+fn nested(open: string, close: string, n: int) -> string {
     return strings.repeat(open, n) + strings.repeat(close, n)
 }
 
 // Parses, copies, encodes and drops text on a task of its own, where
 // the stack is the smallest there is; what encode gave comes back.
-fn handle_on_a_task(text: own string, out: own chan string) {
+fn handle_on_a_task(text: string, out: chan string) {
     match parse(text) {
         Ok(v)  => {
-            let twin = v.copy()
+            let twin = v
             out <- twin.encode()
         }
         Err(e) => out <- e.message()
@@ -343,10 +344,13 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     // then copied, encoded and dropped on a small stack.
     let out = chan string(1)
     let arrays = nested("[", "]", max_depth)
-    spawn handle_on_a_task(arrays.copy(), out.copy())
+    let g = task.group()
+    let (a, o) = (arrays, out)
+    g.start(fn() { handle_on_a_task(a, o) })
     assert((<-out or "") == arrays, "128 arrays survive a round trip")
     let objects = strings.repeat("{\"k\":", max_depth - 1) + "{}" + strings.repeat("}", max_depth - 1)
-    spawn handle_on_a_task(objects.copy(), out.copy())
+    let (b, o2) = (objects, out)
+    g.start(fn() { handle_on_a_task(b, o2) })
     assert((<-out or "") == objects, "128 objects survive a round trip")
     // Wide is not deep.
     let wide = "[" + strings.repeat("[[1]],", 50000) + "{\"a\":{\"b\":[]}}]"
@@ -371,12 +375,12 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     }
 }
 
-@test fn encode_always_writes_json() -> Result[(), Error] {
+@test fn encode_always_writes_json() -> ()! {
     // A String built by hand may hold anything; what is written parses.
     let odd = Value.String("ok \xff\xc3 é \xed\xa0\x80 end")
     assert(odd.encode() == "\"ok \u{FFFD}\u{FFFD} é \u{FFFD}\u{FFFD}\u{FFFD} end\"", odd.encode())
     assert(parse(odd.encode())?.encode() == odd.encode(), "and round trips from there")
-    let mut m = Map[string, Value]()
+    let mut m = [string, Value]{}
     m.insert("k\xfe", Number(1.0e308 * 10.0))
     m.insert("nan", Number(0.0 / 0.0))
     let text = Value.Object(m).encode()

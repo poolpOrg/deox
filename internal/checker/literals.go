@@ -19,9 +19,21 @@ import (
 
 // intConst reads an integer literal as written: decimal, 0x, 0o or 0b,
 // with _ separators.
+// bigConst is the value of an integer literal of any width.
+func bigConst(lit string) (*big.Int, bool) {
+	return new(big.Int).SetString(strings.ReplaceAll(lit, "_", ""), 0)
+}
+
 func intConst(lit string) (int64, bool) {
 	v, err := strconv.ParseInt(strings.ReplaceAll(lit, "_", ""), 0, 64)
 	return v, err == nil
+}
+
+// notConstArg says why lit is no constant argument: it is no integer
+// at all. An integer that its parameter's type does not hold is
+// refused by checkTypeArg, which knows the type.
+func notConstArg(lit string) string {
+	return fmt.Sprintf("the constant %s is not a size", lit)
 }
 
 // numberLit returns the numeric literal under parentheses and minus
@@ -90,6 +102,12 @@ func (c *Checker) retypeLiteral(e ast.Expr, to types.Type, apply bool) bool {
 			if !c.retypeLiteral(el, at.Elem, apply) {
 				return false
 			}
+		}
+		if apply {
+			// [1, 2] beside a [2]u32 is that array, not the List it
+			// was with nothing else known: the backends compile the
+			// literal itself again.
+			delete(c.info.Erased, x)
 		}
 	case *ast.TupleLit:
 		tt, ok := types.Underlying(to).(*types.Tuple)

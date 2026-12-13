@@ -244,6 +244,49 @@ func enclosingCall(toks []token.Token, off int) (paren, arg int, name string, ok
 	return 0, 0, "", false
 }
 
+// printSignature is the signature of println, print, eprintln and
+// eprint, nil for anything else. The prelude declares each with one
+// string, and the checker makes of a call's arguments one f-string
+// (SPEC §5.5), so neither says what a call may hold: any number of
+// things to print, and for the first two a destination named to. The
+// label is written here. Every argument without a name is one more
+// thing to print, so the first parameter stays the active one; an
+// argument named to selects the destination.
+func printSignature(tg *target, argName string) *SignatureHelp {
+	if tg.fn == nil || !tg.fn.Builtin || tg.fn.Recv != nil {
+		return nil
+	}
+	var to bool
+	switch tg.name {
+	case "println", "print":
+		to = true
+	case "eprintln", "eprint":
+	default:
+		return nil
+	}
+	label := "fn " + tg.name + "("
+	info := SignatureInformation{}
+	param := func(text string) {
+		start := utf16Len([]byte(label))
+		label += text
+		info.Parameters = append(info.Parameters, ParameterInformation{Label: [2]int{start, utf16Len([]byte(label))}})
+	}
+	param("values...")
+	active := 0
+	if to {
+		label += ", "
+		param("to: writer")
+		if argName == "to" {
+			active = 1
+		}
+	}
+	info.Label = label + ")"
+	if tg.doc != "" {
+		info.Documentation = &MarkupContent{Kind: "markdown", Value: renderDoc(tg.doc)}
+	}
+	return &SignatureHelp{Signatures: []SignatureInformation{info}, ActiveParameter: active}
+}
+
 // signatureHelp answers textDocument/signatureHelp for the call whose
 // arguments the cursor is in.
 func (s *Server) signatureHelp(doc *document, pos Position) any {
@@ -297,6 +340,9 @@ func (s *Server) signatureHelp(doc *document, pos Position) any {
 	}
 	if tg == nil || tg.fn == nil || tg.fn.Sig == nil {
 		return nil
+	}
+	if sh := printSignature(tg, argName); sh != nil {
+		return sh
 	}
 	sig := tg.fn.Sig
 	var label strings.Builder
@@ -361,14 +407,21 @@ func (s *Server) signatureHelp(doc *document, pos Position) any {
 type InlayHint struct {
 	Position     Position `json:"position"`
 	Label        string   `json:"label"`
-	Kind         int      `json:"kind"` // 1 a type, 2 a parameter
+	Kind         int      `json:"kind,omitempty"` // 1 a type, 2 a parameter, none for what deox explain lists
+	Tooltip      string   `json:"tooltip,omitempty"`
 	PaddingLeft  bool     `json:"paddingLeft,omitempty"`
 	PaddingRight bool     `json:"paddingRight,omitempty"`
 }
 
 // inlayHints answers textDocument/inlayHint: the type of a let or mut
-// that names none, and the names of the parameters a call's arguments
-// go to. A hint that would repeat what the line says is left out: an
+// that names none, the names of the parameters a call's arguments go
+// to, and what deox explain lists (SPEC §10, #608 step 15) with why as
+// its tooltip: "copy" before each value the checker copies where its
+// source stays in use, "own" before the type of a parameter a body
+// keeps, ": copyable" after a type parameter a body asks it of,
+// "adapter" before a function or value an adapter stands for, and
+// "captures a copy of x" before a stored closure that changes its own
+// copy of x (#1416). A hint that would repeat what the line says is left out: an
 // argument that is the parameter's own name, the one argument of a
 // call, a binding whose value spells its type.
 func (s *Server) inlayHints(doc *document, r Range) any {
@@ -421,6 +474,13 @@ func (s *Server) inlayHints(doc *document, r Range) any {
 			}
 		})
 	}
+	for _, d := range sn.decls(doc.path) {
+		for _, nt := range sn.info.NotesIn(d) {
+			if within(nt.Pos) {
+				out = append(out, InlayHint{Position: t.position(t.offsetOf(nt.Pos)), Label: nt.Hint, Tooltip: nt.Text, PaddingRight: nt.PadRight})
+			}
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i].Position, out[j].Position
 		if a.Line != b.Line {
@@ -435,10 +495,14 @@ func (s *Server) inlayHints(doc *document, r Range) any {
 // stands: a literal, a struct literal, a conversion.
 func spellsType(x ast.Expr) bool {
 	switch x := x.(type) {
-	case *ast.BasicLit, *ast.FString, *ast.CmdLit, *ast.StructLit:
+	case *ast.BasicLit, *ast.FString, *ast.StructLit:
 		return true
+	case *ast.CmdLit:
+		return x.Call == nil
 	case *ast.ArrayLit:
 		return x.Type != nil
+	case *ast.CollectionLit:
+		return len(x.Types) > 0
 	case *ast.CallExpr:
 		return x.As // x as T
 	}
@@ -571,7 +635,9 @@ func fileFixes(path string, src []byte, errs []*checker.Error, candidates func(n
 					add(fmt.Sprintf("Import %q", p), line, len(paths) == 1, importEdit(t, file, p))
 				}
 			}
-		case copyUnnamed.MatchString(e.Msg):
+		case copyUnnamed.MatchString(e.Msg) && !strings.Contains(e.Msg, "drop .copy()"):
+			// Not for the refusal of .copy() on a value, whose
+			// message says to drop it.
 			name := ""
 			if m := copyNamed.FindStringSubmatch(e.Msg); m != nil {
 				name = m[1]
@@ -802,9 +868,8 @@ func qualifiers(toks []token.Token, used map[string]bool, depth int) {
 		case t.Kind == token.IDENT && i+1 < len(toks) && toks[i+1].Kind == token.PERIOD && !(i > 0 && toks[i-1].Kind == token.PERIOD):
 			used[t.Lit] = true
 		case t.Kind == token.CMDSTRING && depth < 8:
-			// A command literal is a use of os/process, and its
-			// interpolations are code.
-			used["process"] = true
+			// A command literal's interpolations are code; the name
+			// before its .command is counted as any qualifier is.
 			for _, part := range fstringParts(t.Lit) {
 				inner, _ := lexer.All([]byte(part))
 				qualifiers(inner, used, depth+1)
@@ -921,6 +986,7 @@ var attributes = [][2]string{
 	{"cold", "rarely called: kept out of line"},
 	{"copyable", "a marker the type claims"},
 	{"cpu", "@cpu(\"aes\"): compiled for those CPU features; a caller without them tests the CPU (docs/hwcrypto.md)"},
+	{"ct", "an instruction of std/internal/cpu whose time does not depend on its operands: it takes secret lanes (docs/secrets.md)"},
 	{"deprecated", "@deprecated(\"use other\")"},
 	{"export", "@export(\"name\"): a function or a package-level value under a C symbol"},
 	{"inline", "inline every call"},
@@ -933,12 +999,14 @@ var attributes = [][2]string{
 	{"packed", "a @c struct with every field at the next byte"},
 	{"realtime", "@noalloc, @nopanic and @noblock, and no count, lock or system call: checked through every call (docs/effects.md)"},
 	{"section", "@section(\".text.boot\"): a function or a package-level value in that section"},
+	{"secret", "a struct's field holding a key or a secret: never formatted, never reached by reflection (SPEC §3.8)"},
 	{"shareable", "a marker the type claims"},
 	{"test", "a test, run by deox test"},
+	{"trap", "before an operator's method that returns a Result: the operator panics on Err (SPEC §3.1)"},
 }
 
 // contextual are the words that are keywords only in place.
-var contextual = []string{"with", "from", "in", "link", "borrow", "default", "where", "type", "struct", "enum", "interface", "import"}
+var contextual = []string{"from", "link", "borrow", "type", "struct", "enum", "interface", "import", "unit", "const"}
 
 // keywordItems proposes the language's words.
 func keywordItems(items map[string]CompletionItem) {

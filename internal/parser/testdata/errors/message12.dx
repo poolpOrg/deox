@@ -1,0 +1,1 @@
+fn run(f: fn(n: int = 3) -> int) { }

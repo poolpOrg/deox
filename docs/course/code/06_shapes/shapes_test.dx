@@ -1,0 +1,17 @@
+@test fn counts_the_sides() {
+    assert(sides(Shape.Square(side: 2)) == 4, "a square")
+    assert(sides(Shape.Rect(width: 2, height: 3)) == 4, "a rectangle")
+    assert(sides(Shape.Triangle(a: 3, b: 4, c: 5)) == 3, "a triangle")
+}
+
+@test fn goes_round_a_square() {
+    assert(perimeter(Shape.Square(side: 5)) == 20, f"{perimeter(Shape.Square(side: 5))}")
+}
+
+@test fn goes_round_a_rectangle() {
+    assert(perimeter(Shape.Rect(width: 2, height: 7)) == 18, f"{perimeter(Shape.Rect(width: 2, height: 7))}")
+}
+
+@test fn goes_round_a_triangle() {
+    assert(perimeter(Shape.Triangle(a: 3, b: 4, c: 5)) == 12, f"{perimeter(Shape.Triangle(a: 3, b: 4, c: 5))}")
+}

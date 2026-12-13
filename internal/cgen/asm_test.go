@@ -23,11 +23,12 @@ fadd 3.5 3
 store 42
 bits 710 42
 machine true
+labels 105 100 103
 `
 
 // TestAsmCompilers builds testdata/inlineasm.dx with gcc and with clang, each
 // that this machine has, and runs it: the two read the same extended
-// asm, and each must print what deoxlang can check. TestPrograms runs
+// asm, and each must print what deox can check. TestPrograms runs
 // it with the host's cc, and cmd/deox under qemu for the other
 // architecture.
 func TestAsmCompilers(t *testing.T) {
@@ -179,7 +180,7 @@ func TestAsmInIR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
+	for _, arch := range []string{"amd64", "arm64", "riscv64", "386", "arm"} {
 		t.Run(arch, func(t *testing.T) {
 			cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: arch}}
 			info, errs := checker.Check(cfg, "inlineasm.dx", src)
@@ -210,8 +211,9 @@ func TestAsmInIR(t *testing.T) {
 // TestAsmLLVMLowering holds the IR of a block to the rules of
 // docs/asm.md: outputs, then inputs, then the inputs tied to the
 // inouts; an explicit register in braces, out early clobber and lateout
-// not; memory and flags clobbered unless an option says not, nomem and
-// readonly as the call's memory effects; Intel's dialect and the red
+// not; memory and flags clobbered unless an option says not, nomem as
+// memory the program cannot see and readonly as nothing, so that two
+// reads of a register stay two; Intel's dialect and the red
 // zone on amd64; a placeholder by its index and width, a $ doubled.
 func TestAsmLLVMLowering(t *testing.T) {
 	src := `fn f(a: u32, b: u64) -> u64 {
@@ -275,16 +277,16 @@ fn main() { discard f(1, 2) }
 	}{
 		{"amd64", []string{
 			`asm sideeffect inteldialect "lea rsp, [rsp - 128]\0A\09op ${3:k} ${4:q} ${0:k} ${1:q} ${2:q} {} $$1\0A\09lea rsp, [rsp + 128]", "=&r,=r,=r,r,r,2,~{r8},~{rcx},~{memory},~{dirflag},~{fpsr},~{flags}"(i32 `,
-			`asm sideeffect inteldialect "nop", "~{dirflag},~{fpsr},~{flags}"() nounwind memory(read)`,
+			`asm sideeffect inteldialect "nop", "~{dirflag},~{fpsr},~{flags}"() nounwind`,
 		}},
 		{"arm64", []string{
 			`asm sideeffect "op ${3:w} x9 ${0:w} ${1:x} ${2:x} {} $$1", "=&r,=r,=r,r,{x9},2"(i32 `,
-			`) nounwind memory(none)`,
-			`asm sideeffect "nop", "~{cc}"() nounwind memory(read)`,
+			`) nounwind memory(inaccessiblemem: readwrite)`,
+			`asm sideeffect "nop", "~{cc}"() nounwind`,
 		}},
 		{"riscv64", []string{
 			`asm sideeffect "op ${3} a1 ${0} ${1} ${2} {} $$1", "=&r,=r,=r,r,{a1},{f10},2,~{memory}"(i32 `,
-			`asm sideeffect "nop", ""() nounwind memory(read)`,
+			`asm sideeffect "nop", ""() nounwind`,
 		}},
 	} {
 		t.Run(tc.arch, func(t *testing.T) {
@@ -310,5 +312,320 @@ fn main() { discard f(1, 2) }
 				}
 			}
 		})
+	}
+}
+
+// TestAsm32Compiled: both backends compile a Cortex-M's arm block and a
+// riscv32 one (docs/asm.md, step 9), which they refused before it: no
+// dialect, no red zone, _ in a word of 32 bits, and on riscv32 no flags
+// in the IR.
+func TestAsm32Compiled(t *testing.T) {
+	src := `fn f(a: u32) -> u32 {
+    let mut s: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "op {s} {a} {t}"
+                s = out(reg) s
+                a = in(reg) a
+                t = out(reg) _
+            }
+            riscv32 {
+                "op {s} {a} {t}"
+                s = out(reg) s
+                a = in(reg) a
+                t = out(reg) _
+            }
+        }
+    }
+    return s
+}
+
+fn main() { discard f(1) }
+`
+	for _, c := range []struct {
+		tg    target.Target
+		flags string
+	}{
+		{target.Target{OS: "none", Arch: "arm"}, ",~{cpsr}"},
+		{target.Target{OS: "none", Arch: "arm", Board: "cortexm33"}, ",~{cpsr}"},
+		{target.Target{OS: "none", Arch: "arm", Board: "cortexm0p"}, ",~{cpsr}"},
+		{target.Target{OS: "none", Arch: "riscv32"}, ""},
+		{target.Target{OS: "none", Arch: "riscv32", Board: "esp32c3"}, ""},
+	} {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: c.tg}, "f.dx", []byte(src))
+		if len(errs) != 0 {
+			t.Fatalf("%s: %v", c.tg, errs)
+		}
+		cc, err := Generate(info)
+		if err != nil {
+			t.Fatalf("%s, the C backend: %v", c.tg, err)
+		}
+		if w := `"op %[o_s] %[o_a] %[o_t]" : [o_s] "=&r"(`; !strings.Contains(cc, w) {
+			t.Errorf("%s: the C has no %s", c.tg, w)
+		}
+		if len(AsmFlags(c.tg, cc)) != 0 {
+			t.Errorf("%s: AsmFlags: %v", c.tg, AsmFlags(c.tg, cc))
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatalf("%s, the LLVM backend: %v", c.tg, err)
+		}
+		if w := `call { i32, i32 } asm sideeffect "op ${0} ${2} ${1}", "=&r,=&r,r,~{memory}` + c.flags + `"(i32 `; !strings.Contains(ll, w) {
+			t.Errorf("%s: the IR has no %s", c.tg, w)
+		}
+	}
+}
+
+// TestAsmCompilers386: the C of testdata/inlineasm.dx for linux/386
+// (docs/asm.md, step 7), compiled to an object by each C compiler for
+// i686 that is installed with the target's C library: Intel syntax
+// under -masm=intel, the 32-bit registers' modifiers, and the blocks'
+// constraints within what i686 has. TestCrossBuildRuns runs the
+// program under both backends.
+func TestAsmCompilers386(t *testing.T) {
+	tg := target.Target{OS: "linux", Arch: "386"}
+	c := asmCrossCompilers(t, tg, "i686-linux-gnu")
+	if got := AsmFlags(tg, c); len(got) != 1 || got[0] != "-masm=intel" {
+		t.Errorf("AsmFlags for linux/386: %v", got)
+	}
+}
+
+// TestAsmCompilersArm: the same for linux/arm (step 8), by
+// arm-linux-gnueabihf-gcc and by clang for armv7: the unified syntax in
+// Thumb-2, the s and d registers' constraints, and a d register printed
+// by its own name.
+func TestAsmCompilersArm(t *testing.T) {
+	tg := target.Target{OS: "linux", Arch: "arm"}
+	c := asmCrossCompilers(t, tg, "arm-linux-gnueabihf")
+	if got := AsmFlags(tg, c); len(got) != 0 {
+		t.Errorf("AsmFlags for linux/arm: %v", got)
+	}
+}
+
+// asmCrossCompilers compiles the C of testdata/inlineasm.dx for tg to
+// an object with TRIPLE-gcc and with clang --target=TRIPLE, each that
+// is installed with the target's C library, and returns the C.
+func asmCrossCompilers(t *testing.T, tg target.Target, triple string) string {
+	src, err := os.ReadFile("testdata/inlineasm.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "inlineasm.dx", src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	h, _ := Runtime()
+	if err := os.WriteFile(filepath.Join(dir, "deox.h"), []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prog := filepath.Join(dir, "prog.c")
+	if err := os.WriteFile(prog, []byte(c), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	flags := append([]string{"-std=gnu11", "-O1", "-c", "-Wno-unused", "-Wno-parentheses-equality"}, tg.CFlags()...)
+	flags = append(flags, AsmFlags(tg, c)...)
+	ran := 0
+	for _, cc := range [][]string{{triple + "-gcc"}, {"clang", "--target=" + triple}} {
+		if _, err := exec.LookPath(cc[0]); err != nil {
+			continue
+		}
+		args := append(append(append([]string{}, cc[1:]...), flags...), "-I", dir, "-o", filepath.Join(dir, "prog.o"), prog)
+		out, err := exec.Command(cc[0], args...).CombinedOutput()
+		if err != nil {
+			if strings.Contains(string(out), ".h' file not found") || strings.Contains(string(out), ".h: No such file") {
+				t.Logf("%s: no C library for %s here", strings.Join(cc, " "), tg)
+				continue
+			}
+			t.Errorf("%s: %v\n%s", strings.Join(cc, " "), err, out)
+		}
+		ran++
+	}
+	if ran == 0 {
+		t.Skipf("no C compiler for %s with its C library is installed", tg)
+	}
+	return c
+}
+
+// TestAsm386Lowering: a 386 block as both backends lower it (docs/asm.md,
+// step 7): Intel syntax, a placeholder printed in 32 bits by default and
+// in 16 with x, an xmm register for a float, an explicit register, _ in
+// a register of 32 bits, the flags clobbered, and no step over a red
+// zone, which the i386 psABI has not.
+func TestAsm386Lowering(t *testing.T) {
+	src := `fn f(a: u32, b: u16, p: *mut u32, x: f64) -> u32 {
+    let mut s: u32 = 0
+    let mut y: f64 = 0.0
+    unsafe {
+        asm {
+            386 {
+                "op {s} {b} {s:x} {p} {y} {t} {{}}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                p = in(reg) p
+                y = out(xmm_reg) y
+                in("xmm1") x
+                inout("eax") 1 as u32 => _
+                t = out(reg) _
+            }
+        }
+    }
+    return s + y as u32
+}
+
+fn main() {
+    let mut cell: u32 = 0
+    unsafe { discard f(1, 2, &cell, 1.0) }
+}
+`
+	cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "386"}}
+	info, errs := checker.Check(cfg, "f.dx", []byte(src))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`"op %k[o_s] %w[o_b] %w[o_s] %k[o_p] %[o_y] %k[o_t] %{%}"`,
+		`[o_y] "=&x"(`, `__asm__("xmm1")`, `register dx_u32`, `__asm__("eax")`, `[o_t] "=&r"(`,
+		`: "memory", "cc");`,
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("the C has no %s", w)
+		}
+	}
+	if strings.Contains(c, "rsp - 128") || strings.Contains(c, "esp - 128") {
+		t.Errorf("the C steps over a red zone on 386")
+	}
+	_, ll, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`asm sideeffect inteldialect "op ${0:k} ${4:w} ${0:w} ${5:k} ${1} ${3:k} {}"`,
+		`=r,=&x,={eax},=&r,r,r,{xmm1},0,2,~{memory},~{dirflag},~{fpsr},~{flags}`,
+		`{ i32, double, i32, i32 }`,
+	} {
+		if !strings.Contains(ll, w) {
+			t.Errorf("the IR has no %s", w)
+		}
+	}
+}
+
+// TestAsmArmLowering: an arm block as both backends lower it for
+// linux/arm (docs/asm.md, step 8): a placeholder with no width to
+// print, but a d register by its own name (P); the s registers as t and
+// the d ones as w; an explicit register, lr among them; _ in a word, an
+// s or a d register; the flags as cc in C and cpsr in the IR; no step
+// over a red zone and no dialect.
+func TestAsmArmLowering(t *testing.T) {
+	src := `fn f(a: u32, b: u16, p: *mut u32, x: f64, w: f32) -> u32 {
+    let mut s: u32 = 0
+    let mut y: f64 = 0.0
+    let mut v: f32 = 0.0
+    unsafe {
+        asm {
+            arm {
+                "op {s} {b} {p} {y} {v} {t} {u} {{}}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                p = in(reg) p
+                y = out(dreg) y
+                v = inout(sreg) w => v
+                in("d1") x
+                inout("r0") 1 as u32 => _
+                t = out(reg) _
+                u = out(dreg) _
+                out("s4") _
+                clobber("lr")
+            }
+        }
+    }
+    return s + y as u32 + v as u32
+}
+
+fn main() {
+    let mut cell: u32 = 0
+    unsafe { discard f(1, 2, &cell, 1.0, 2.0) }
+}
+`
+	cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "arm"}}
+	info, errs := checker.Check(cfg, "f.dx", []byte(src))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`"op %[o_s] %[o_b] %[o_p] %P[o_y] %[o_v] %[o_t] %P[o_u] {}"`,
+		`[o_y] "=&w"(`, `[o_v] "+t"(`, `__asm__("d1")`, `"w"(`, `__asm__("r0")`, `[o_t] "=&r"(`, `[o_u] "=&w"(`,
+		`: "s4", "lr", "memory", "cc");`,
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("the C has no %s", w)
+		}
+	}
+	if strings.Contains(c, "sp - 128") || strings.Contains(c, "-masm") {
+		t.Errorf("the C steps over a red zone or names a dialect on arm")
+	}
+	_, ll, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`asm sideeffect "op ${0} ${6} ${7} ${1:P} ${2} ${4} ${5:P} {}"`,
+		`=r,=&w,=t,={r0},=&r,=&w,r,r,{d1},0,2,3,~{s4},~{lr},~{memory},~{cpsr}`,
+		`{ i32, double, float, i32, i32, double }`,
+	} {
+		if !strings.Contains(ll, w) {
+			t.Errorf("the IR has no %s", w)
+		}
+	}
+	if t.Failed() {
+		for _, l := range strings.Split(c+ll, "\n") {
+			if strings.Contains(l, "asm") && strings.Contains(l, "op ") {
+				t.Log(l)
+			}
+		}
+	}
+}
+
+// TestAsmLocalLabels: an Intel-syntax block's numeric labels renamed to
+// local ones of their own (#823): a backward reference to the last
+// definition before it, a forward one to the next after it, 1 defined
+// twice, a definition and a reference in one statement, and what is no
+// label left as written: a hex constant, and a reference to no label.
+func TestAsmLocalLabels(t *testing.T) {
+	got := asmLocalLabels([]string{
+		"1: dec eax",
+		"jnz 1b",
+		"jz 2f; mov eax, 0x1b",
+		"2: jmp 2b",
+		"1: add eax, 9f",
+		"jmp 1b",
+	})
+	u := asmUID
+	want := []string{
+		".Ldx1_0_" + u + ": dec eax",
+		"jnz .Ldx1_0_" + u,
+		"jz .Ldx2_0_" + u + "; mov eax, 0x1b",
+		".Ldx2_0_" + u + ": jmp .Ldx2_0_" + u,
+		".Ldx1_1_" + u + ": add eax, 9f",
+		"jmp .Ldx1_1_" + u,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+	if lines := []string{"nop", "mov eax, 1"}; strings.Join(asmLocalLabels(lines), "\n") != strings.Join(lines, "\n") {
+		t.Errorf("a block with no label changed")
 	}
 }

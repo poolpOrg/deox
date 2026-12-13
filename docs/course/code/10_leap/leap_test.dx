@@ -1,0 +1,25 @@
+fn right(year: int) -> bool => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+fn every_four_years(year: int) -> bool => year % 4 == 0
+fn never_a_century(year: int) -> bool => year % 4 == 0 && year % 100 != 0
+fn never(year: int) -> bool => false
+fn always(year: int) -> bool => true
+fn the_year_after(year: int) -> bool => right(year - 1)
+
+@test fn accepts_the_right_one() => assert(checks_leap(right), "the right function was refused")
+
+@test fn catches_every_four_years() {
+    assert(!checks_leap(every_four_years), "1900 as a leap year was accepted")
+}
+
+@test fn catches_never_a_century() {
+    assert(!checks_leap(never_a_century), "2000 as no leap year was accepted")
+}
+
+@test fn catches_never_and_always() {
+    assert(!checks_leap(never), "no leap years at all was accepted")
+    assert(!checks_leap(always), "every year a leap year was accepted")
+}
+
+@test fn catches_one_that_is_a_year_late() {
+    assert(!checks_leap(the_year_after), "2025 as a leap year was accepted")
+}

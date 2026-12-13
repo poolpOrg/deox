@@ -1,5 +1,5 @@
 " Vim syntax file
-" Language: deoxlang (.dx)
+" Language: deox (.dx)
 " The words come from internal/token/token.go; the literals from
 " internal/lexer/lexer.go and SYNTAX.md §2.
 if exists("b:current_syntax")
@@ -9,9 +9,9 @@ endif
 syn case match
 
 " Reserved words.
-syn keyword deoxConditional if else match select case
-syn keyword deoxRepeat for while loop
-syn keyword deoxStatement return break continue defer errdefer spawn discard
+syn keyword deoxConditional if else match select
+syn keyword deoxRepeat for while loop in
+syn keyword deoxStatement return break continue onexit onerror discard with where
 syn keyword deoxOperatorWord or as
 syn keyword deoxDeclaration fn let const extern unsafe asm
 syn keyword deoxModifier pub own ref mut weak chan
@@ -20,21 +20,17 @@ syn keyword deoxConstant nil
 
 " Contextual words: each is a keyword in one place and a name anywhere
 " else (SYNTAX.md §2), so each is matched with its surroundings.
-syn match deoxContextual "^\s*\zswith\ze\s\+\h\w*\s*=[^=]"
 " The words that open a declaration are names anywhere else: a field
 " may be called `type`. Each is a keyword before the name it declares.
 syn match deoxDeclaration "\%([.A-Za-z0-9_]\)\@<!\<\%(struct\|enum\|interface\|type\)\>\ze\s\+\%(in\>\)\@!\h"
 syn match deoxDeclaration "^\s*\zsimport\ze\s\+\%(\h\w*\s\+\)\?\""
-syn match deoxContextual "\%(\<for\>\%(\%(\<in\>\)\@!.\)\{-}\)\@<=\<in\>"
 syn match deoxContextual "^\s*\zslink\ze\s\+\""
 syn match deoxContextual "->\s*\zsborrow\>"
-syn match deoxContextual "^\s*\zsdefault\ze\s*:"
-syn match deoxContextual "\<where\ze\s\+\u[A-Za-z0-9_.]*\s*\%(:\|==\)"
 syn match deoxContextual "\%([A-Za-z0-9_\])]\s\+\)\@<=from\ze\s\+\h\w*\s*\%({\|$\|where\>\)"
 
 " Types: the built-in ones by name, any other by its capital.
-syn keyword deoxType int uint size offset i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 f16 bf16
-syn keyword deoxType bool rune string bytes strbuf never
+syn keyword deoxType int float i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 f16 bf16
+syn keyword deoxType bool rune string bytes never
 syn match deoxTypeName "\<\u\w*\>"
 syn keyword deoxVariant Some None Ok Err
 
@@ -57,8 +53,9 @@ syn match deoxEscape contained "\\\%([ntr\\0\"']\|x\x\{2}\|u{\x\{1,6}}\)"
 syn region deoxString start=+"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,@Spell
 syn region deoxRawString start=+\<r"+ end=+"+
 syn region deoxFString start=+\<f"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape
-" A command literal: an f-string whose single-quoted parts are text.
-syn region deoxCmdString start=+\<cmd"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape,deoxCmdQuoted
+" A command literal, the string of X.command("..."): an f-string whose
+" single-quoted parts are text.
+syn region deoxCmdString start=+\.command(\zs"+ skip=+\\\\\|\\"+ end=+"+ contains=deoxEscapeError,deoxEscape,deoxInterpolation,deoxBraceEscape,deoxCmdQuoted
 syn region deoxCmdQuoted start=+'+ skip=+\\"+ end=+'+ contained
 " An interpolation holds any expression, strings and braces included.
 syn region deoxInterpolation matchgroup=deoxInterpolationDelimiter start=+{+ end=+}+ contained contains=ALLBUT,deoxInterpolation,deoxEscape,deoxEscapeError,deoxBraceEscape,deoxTodo

@@ -1,0 +1,186 @@
+// The keyed benchmark's page, with std/ui (docs/components.md, step
+// 7): a table of rows and the buttons that create a thousand of them,
+// ten thousand, append a thousand, change every tenth, clear, swap two,
+// select one and remove one. cmd/deox's TestUIBench clicks them in a
+// headless browser and times each, beside the same page written with a
+// JavaScript framework.
+//
+// The element ids and the table's shape are the ones the benchmark's
+// pages share (js-framework-benchmark, keyed), so that one script
+// drives this page and the framework's.
+
+import "dom"
+import "ui"
+
+struct Row {
+    id: int
+    label: string
+}
+
+struct Bench {
+    rows: List[Row]
+    selected: int
+    next: int
+    // A generator of the labels' words, the same on every run.
+    seed: u64
+}
+
+enum Msg {
+    Run
+    RunLots
+    Add
+    Update
+    Clear
+    Swap
+    Select(id: int)
+    Remove(id: int)
+}
+
+// The words of a label: three lists of this page's own, as many in each
+// as the benchmark has (25, 11 and 13), so that labels vary as its do.
+const adjectives = [
+    "quiet", "bright", "heavy",   "narrow", "steep", "gentle", "sudden",  "distant", "hollow", "eager",
+    "rough", "tidy",   "patient", "brisk",  "faded", "sturdy", "curious", "level",   "ample",  "modest",
+    "crisp", "solemn", "nimble",  "plain",  "warm",
+]
+const colours = [
+    "amber",
+    "teal",
+    "ivory",
+    "crimson",
+    "olive",
+    "slate",
+    "violet",
+    "copper",
+    "indigo",
+    "khaki",
+    "coral",
+]
+const nouns = [
+    "lantern",
+    "harbour",
+    "ladder",
+    "orchard",
+    "compass",
+    "kettle",
+    "bridge",
+    "anchor",
+    "meadow",
+    "window",
+    "barrel",
+    "garden",
+    "hammer",
+]
+
+@noblock
+fn (b: mut Bench) pick(below: int) -> int {
+    b.seed = u64.wrapping_add(u64.wrapping_mul(b.seed, 6364136223846793005), 1442695040888963407)
+    return ((b.seed >> 33) % (below as u64)) as int
+}
+
+@noblock
+fn (b: mut Bench) make(count: int) -> List[Row] {
+    let mut rows = List[Row].with_capacity(count)
+    for _ in 0..count {
+        let label = f"{adjectives[b.pick(adjectives.len())]} {colours[b.pick(colours.len())]} {nouns[b.pick(nouns.len())]}"
+        rows.push(Row{ id: b.next, label: label })
+        b.next += 1
+    }
+    return rows
+}
+
+@noblock
+fn (b: mut Bench) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Run        => {
+            b.rows = b.make(1000)
+            b.selected = 0
+        }
+        RunLots    => {
+            b.rows = b.make(10000)
+            b.selected = 0
+        }
+        Add        => {
+            for r in b.make(1000) { b.rows.push(r) }
+        }
+        Update     => {
+            let mut i = 0
+            while i < b.rows.len() {
+                b.rows[i].label.push(" !!!")
+                i += 10
+            }
+        }
+        Clear      => {
+            b.rows = []
+            b.selected = 0
+        }
+        Swap       => {
+            if b.rows.len() > 998 { b.rows.swap(1, 998) }
+        }
+        Select(id) => b.selected = id
+        Remove(id) => {
+            for i in 0..b.rows.len() {
+                if b.rows[i].id == id {
+                    discard b.rows.remove(i)
+                    break
+                }
+            }
+        }
+    }
+    return ui.none()
+}
+
+fn action(id: string, label: string, m: Msg) -> ui.Node[Msg] {
+    return ui.div([ui.class("col-sm-6 smallpad")], [
+        ui.button([
+            ui.input_type("button"),
+            ui.class("btn btn-primary btn-block"),
+            ui.id(id),
+            ui.on_click(m),
+        ], [ui.text(label)]),
+    ])
+}
+
+fn (b: Bench) view() -> ui.Node[Msg] {
+    let mut rows = List[ui.Node[Msg]].with_capacity(b.rows.len())
+    for r in b.rows {
+        let id = r.id
+        rows.push(ui.keyed(id, ui.tr([ui.class_if("danger", id == b.selected)], [
+            ui.td([ui.class("col-md-1")], [ui.text(f"{id}")]),
+            ui.td([ui.class("col-md-4")], [ui.a([ui.on_click(Select(id: id))], [ui.text(r.label)])]),
+            ui.td([ui.class("col-md-1")], [
+                ui.a([ui.on_click(Remove(id: id))], [
+                    ui.span([ui.class("glyphicon glyphicon-remove"), ui.attr("aria-hidden", "true")], []),
+                ]),
+            ]),
+            ui.td([ui.class("col-md-6")], []),
+        ])))
+    }
+    return ui.div([ui.class("container"), ui.id("main")], [
+        ui.div([ui.class("jumbotron")], [
+            ui.div([ui.class("row")], [
+                ui.div([ui.class("col-md-6")], [ui.h1([], [ui.text("deox std/ui keyed")])]),
+                ui.div([ui.class("col-md-6")], [
+                    ui.div([ui.class("row")], [
+                        action("run", "Create 1,000 rows", Run),
+                        action("runlots", "Create 10,000 rows", RunLots),
+                        action("add", "Append 1,000 rows", Add),
+                        action("update", "Update every 10th row", Update),
+                        action("clear", "Clear", Clear),
+                        action("swaprows", "Swap Rows", Swap),
+                    ]),
+                ]),
+            ]),
+        ]),
+        ui.table([ui.class("table table-hover table-striped test-data")], [
+            ui.tbody([ui.id("tbody")], rows),
+        ]),
+    ])
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard ui.run(mount, Bench{ rows: [], selected: 0, next: 1, seed: 0x9e3779b97f4a7c15 })
+}

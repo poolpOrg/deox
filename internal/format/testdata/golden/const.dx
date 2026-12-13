@@ -1,6 +1,6 @@
 // const declarations keep their keyword, attributes and pub.
 
-fn square(x: u32) -> u32 { return x * x }
+fn square(x: u32) -> u32 => x * x
 
 const four: u32 = square(2)
 @steps(1_000) pub const nine = square(3)

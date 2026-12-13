@@ -1,0 +1,78 @@
+// println, print, eprintln and eprint take any number of things to
+// print, joined by one space; each is written as an f-string writes
+// it. One string is printed as it is, and none is the empty text.
+import "os"
+
+struct Point {
+    x: int
+    y: int
+}
+
+// A type with a format of its own.
+struct Celsius {
+    degrees: int
+}
+
+fn (c: Celsius) format() -> string => f"{c.degrees}°C"
+
+// What is printed is evaluated from left to right, once each.
+fn step(n: int) -> int {
+    println("step", n)
+    return n
+}
+
+// A writer that counts its writes: several things to print are still
+// one write.
+struct Lines {
+    text: string
+    writes: int
+}
+
+fn (l: mut Lines) write(data: string) -> Result[(), string] {
+    l.text.push(data)
+    l.writes += 1
+    return Ok(())
+}
+
+fn main() {
+    let x = 3
+    let y = 4.5
+    let name = "ada"
+    println("x =", x, "y =", y)
+    // print joins the same way, and adds no newline.
+    print(1, 2)
+    print(" ")
+    print(true, 'c', name)
+    println()
+    // One thing that is not a string is formatted; one string is
+    // printed as it is.
+    println(x)
+    println(name)
+    println(y)
+    println(Point{ x: 1, y: 2 }, [1, 2, 3], Some(7), Celsius{ degrees: 21 })
+    println(f"{x:03}", "and", f"{y:.2f}")
+    println(step(1), step(2), step(3))
+    // No space is added to what a string holds.
+    println("a ", " b", "")
+    println("", "")
+    // With a destination: one write of the whole line.
+    let mut lines = Lines{ text: "", writes: 0 }
+    println("to", "a", "writer", 7, to: &lines)
+    print(1, 2, to: &lines)
+    println(to: &lines)
+    print(lines.text)
+    println(lines.writes, "writes")
+    println("to standard output", x, to: os.stdout())
+    // Standard error has the same pair.
+    eprintln("on standard error", x, y)
+    eprint(x, name)
+    eprintln()
+    eprintln(x)
+    // In an arm, a closure and an expression body.
+    match x {
+        3 => println("three", x)
+        _ => println()
+    }
+    let say = fn(a: int, b: int) { println(a, "then", b) }
+    say(1, 2)
+}

@@ -9,7 +9,7 @@ pub enum Kind { Number, Ident, Op, LParen, RParen }
 pub struct Token {
     pub kind: Kind
     pub text: string  // the token's text in the input
-    pub at: size      // the byte offset where it starts
+    pub at: int      // the byte offset where it starts
 }
 
 pub fn tokenize(src: string) -> Result[List[Token], Error]

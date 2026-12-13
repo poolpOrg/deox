@@ -1,0 +1,27 @@
+enum Shape {
+    Circle(float)
+    Square(float)
+}
+
+fn area(s: Shape) -> float => match s {
+    Circle(r) => 3.0 * r * r
+    Square(w) => w * w
+}
+
+fn block(x: int) -> int => {
+    let y = x + 1
+    y * 2
+}
+
+fn single(x: int) -> int {
+    return x + 1
+}
+
+fn main() {
+    let xs = [
+        1,
+        2,
+        3,
+    ]
+    println(f"{area(Shape.Square(2.0))} {block(1)} {single(2)} {xs.len()}",)
+}

@@ -1,0 +1,77 @@
+// A slice of a type parameter is viewed in the arm of a match type
+// that fixes the parameter (SPEC §4.4, #955): in `float =>` a []T is a
+// []float, and x as []f64 is its view, so that one kernel over f64
+// serves a function generic over float and f64.
+fn sum_f64(xs: []f64) -> f64 {
+    let mut s: f64 = 0.0
+    for x in xs { s += x }
+    return s
+}
+
+fn fill_f64(out: mut []f64, v: f64) {
+    for i in 0..out.len() { out[i] = v }
+}
+
+fn count_i64(xs: []i64) -> i64 {
+    let mut n: i64 = 0
+    for x in xs { n += x }
+    return n
+}
+
+fn sum[T: numeric](xs: []T) -> T {
+    match type T {
+        float => return sum_f64(xs as []f64) as float
+        f64   => return sum_f64(xs)
+        int   => return count_i64(xs as []i64) as int
+        _     => {
+            let mut s = T()
+            for x in xs { s += x }
+            return s
+        }
+    }
+}
+
+fn fill[T: numeric](out: mut []T, v: T) {
+    match type T {
+        float => fill_f64(&(out as []f64), v as f64)
+        f64   => fill_f64(&out, v)
+        _     => {
+            for i in 0..out.len() { out[i] = v }
+        }
+    }
+}
+
+// The other way: a kernel's f64 slice, seen as the program's floats.
+fn first[T: numeric](xs: []T) -> float {
+    match type T {
+        f64   => return (xs as []float)[0]
+        float => return xs[0]
+        _     => return 0.0
+    }
+}
+
+struct Column[T: numeric] {
+    data: List[T]
+}
+
+fn (c: Column[T]) total() -> T {
+    match type T {
+        float => return sum_f64(c.data[..] as []f64) as float
+        _     => return sum(c.data[..])
+    }
+}
+
+fn main() {
+    let mut a = [1.5, 2.5]
+    let mut b: List[f64] = [1.5, 2.5]
+    let mut c = [1, 2]
+    let mut d: List[f32] = [0.5, 0.25]
+    println(f"{sum(a[..])} {sum(b[..])} {sum(c[..])} {sum(d[..])}")
+    fill(&a[..], 2.0)
+    fill(&b[..], 3.0)
+    fill(&c[..], 4)
+    fill(&d[1..], 1.0)
+    println(f"{a} {b} {c} {d}")
+    println(f"{first(a[..])} {first(b[..])} {first(c[..])}")
+    println(f"{Column[float]{ data: [1.0, 2.0, 4.0] }.total()} {Column[i32]{ data: [1, 2] }.total()}")
+}

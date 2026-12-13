@@ -1,4 +1,5 @@
-@build(os != "none")
+// runtime is not built for none or wasi.
+@build(os != "none" && os != "wasi")
 
 import "runtime"
 

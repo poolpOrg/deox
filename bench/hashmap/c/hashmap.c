@@ -1,5 +1,5 @@
 /* Open addressing with linear probing at half load, the shape of the
- * deoxlang Map, with 64-bit mixing for ints and FNV-1a for strings. */
+ * deox Map, with 64-bit mixing for ints and FNV-1a for strings. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

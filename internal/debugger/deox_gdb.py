@@ -262,7 +262,7 @@ def _dx_frame_vars(frame):
         for sym in block:
             if sym.is_argument:
                 if sym.name != "self" and not sym.name.startswith("p_"):
-                    # The environment of a closure, the record of a spawn.
+                    # The environment of a closure.
                     continue
                 src = recv if sym.name == "self" and recv else deox_source_local(sym.name, True)
                 if src not in seen:

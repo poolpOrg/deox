@@ -1,0 +1,17 @@
+/// A coin of the United States.
+enum Coin {
+    Penny
+    Nickel
+    Dime
+    Quarter
+}
+
+/// value returns what a coin is worth, in cents: 1, 5, 10 or 25.
+fn value(c: Coin) -> int {
+    panic("todo: value")
+}
+
+/// total adds up what the coins of a purse are worth.
+fn total(purse: []Coin) -> int {
+    panic("todo: total")
+}

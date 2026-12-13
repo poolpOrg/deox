@@ -6,7 +6,7 @@ import "os"
 fn main() {
     let args = os.args()
     if args.len() != 3 {
-        eprint("usage: mkinitrd IN OUT")
+        eprintln("usage: mkinitrd IN OUT")
         os.exit(2)
     }
     let data = os.read_file(args[1]) or panic("reading the archive")

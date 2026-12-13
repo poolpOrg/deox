@@ -7,6 +7,7 @@ package target
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,6 +23,21 @@ type Target struct {
 	// source file differs by C library: the runtime asks the C
 	// preprocessor, which knows.
 	Libc string
+	// Board is "" or a chip or core of a freestanding target whose ISA,
+	// and for a chip its memory map and image, the build follows: for
+	// none/riscv32 "esp32c3", "esp32c6" or "esp32h2", for none/arm the
+	// cores "cortexm0p" and "cortexm33" (docs/microcontrollers.md, step
+	// 4). Like Libc it is a qualifier of the OS, written
+	// none-esp32c6/riscv32, and file selection and @build do not see it:
+	// a chip's program is none/riscv32's.
+	Board string
+}
+
+// Boards are the chips and cores a freestanding target may name, by
+// architecture. none/arm alone is the Cortex-M4.
+var Boards = map[string][]string{
+	"riscv32": {"esp32c3", "esp32c6", "esp32h2"},
+	"arm":     {"cortexm0p", "cortexm33"},
 }
 
 var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "ios": true, "iossimulator": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
@@ -191,17 +207,21 @@ func (t Target) IsHost() bool {
 	return t.Resolve() == Host()
 }
 
-// String is the form Parse reads: OS/ARCH, or OS-LIBC/ARCH.
+// String is the form Parse reads: OS/ARCH, OS-LIBC/ARCH, or
+// none-BOARD/ARCH.
 func (t Target) String() string {
 	t = t.Resolve()
 	if t.Libc != "" {
 		return t.OS + "-" + t.Libc + "/" + t.Arch
 	}
+	if t.Board != "" {
+		return t.OS + "-" + t.Board + "/" + t.Arch
+	}
 	return t.OS + "/" + t.Arch
 }
 
 // Parse reads OS/ARCH, where OS may carry a C library as in
-// linux-musl. linux-gnu is linux.
+// linux-musl, or a chip as in none-esp32c6. linux-gnu is linux.
 func Parse(s string) (Target, error) {
 	osPart, arch, ok := strings.Cut(s, "/")
 	if !ok || osPart == "" || arch == "" || strings.Contains(arch, "/") {
@@ -209,10 +229,10 @@ func Parse(s string) (Target, error) {
 	}
 	osName, libc, hasLibc := strings.Cut(osPart, "-")
 	if !knownOS[osName] {
-		return Target{}, fmt.Errorf("target %q: unknown operating system %q (known: %s)", s, osName, strings.Join(OSNames(), ", "))
+		return Target{}, fmt.Errorf("target %q: unknown operating system %q%s (known: %s)", s, osName, meant(osName, OSNames()), strings.Join(OSNames(), ", "))
 	}
 	if !knownArch[arch] {
-		return Target{}, fmt.Errorf("target %q: unknown architecture %q (known: %s)", s, arch, strings.Join(ArchNames(), ", "))
+		return Target{}, fmt.Errorf("target %q: unknown architecture %q%s (known: %s)", s, arch, meant(arch, ArchNames()), strings.Join(ArchNames(), ", "))
 	}
 	if !Pairs(osName, arch) {
 		if arch == "riscv64" {
@@ -229,15 +249,33 @@ func Parse(s string) (Target, error) {
 		}
 		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
 	}
+	board := ""
 	switch {
 	case !hasLibc:
 	case osName == "linux" && libc == "gnu":
 		libc = ""
 	case osName == "linux" && libc == "musl":
+	case osName == "none":
+		if !slices.Contains(Boards[arch], libc) {
+			if len(Boards[arch]) == 0 {
+				return Target{}, fmt.Errorf("target %q: no chip is known for none/%s; build for none/%s", s, arch, arch)
+			}
+			return Target{}, fmt.Errorf("target %q: unknown chip %q for none/%s (known: %s)", s, libc, arch, boardList(arch))
+		}
+		board, libc = libc, ""
 	default:
 		return Target{}, fmt.Errorf("target %q: unknown C library %q for %s (only linux has a choice: linux/%s or linux-musl/%s)", s, libc, osName, arch, arch)
 	}
-	return Target{OS: osName, Arch: arch, Libc: libc}, nil
+	return Target{OS: osName, Arch: arch, Libc: libc, Board: board}, nil
+}
+
+// boardList names arch's chips as targets.
+func boardList(arch string) string {
+	var out []string
+	for _, b := range Boards[arch] {
+		out = append(out, "none-"+b+"/"+arch)
+	}
+	return strings.Join(out, ", ")
 }
 
 func knownList() string {
@@ -245,7 +283,7 @@ func knownList() string {
 	for _, t := range All() {
 		names = append(names, t.String())
 	}
-	return strings.Join(names, ", ") + ", and linux-musl/ARCH"
+	return strings.Join(names, ", ") + ", linux-musl/ARCH, the chips " + boardList("riscv32") + ", and the cores " + boardList("arm")
 }
 
 // MaxScalarAlign is the most a scalar is aligned to inside a struct, or
@@ -294,7 +332,14 @@ func (t Target) cArch() string {
 		return t.Arch
 	}
 	if t.Arch == "arm" && t.OS == "none" {
-		// A Cortex-M runs Thumb alone.
+		// A Cortex-M runs Thumb alone: the M4's ARMv7E-M, the M0+'s
+		// ARMv6-M and the M33's ARMv8-M Mainline.
+		switch t.Board {
+		case "cortexm0p":
+			return "thumbv6m"
+		case "cortexm33":
+			return "thumbv8m.main"
+		}
 		return "thumbv7em"
 	}
 	if t.Arch == "arm" {
@@ -340,7 +385,11 @@ func (t Target) Triple() string {
 		return t.cArch() + "-w64-mingw32"
 	case "none":
 		if t.Arch == "arm" {
-			return "thumbv7em-unknown-none-eabihf"
+			if t.Board == "cortexm0p" {
+				// No floating-point unit: the soft-float EABI.
+				return t.cArch() + "-unknown-none-eabi"
+			}
+			return t.cArch() + "-unknown-none-eabihf"
 		}
 		return t.cArch() + "-unknown-none"
 	case "wasi":
@@ -390,6 +439,9 @@ func (t Target) ZigTriple() string {
 		return t.cArch() + "-windows-gnu"
 	case "none":
 		if t.Arch == "arm" {
+			if t.Board == "cortexm0p" {
+				return "thumb-freestanding-eabi"
+			}
 			return "thumb-freestanding-eabihf"
 		}
 		return t.cArch() + "-freestanding-none"
@@ -397,4 +449,51 @@ func (t Target) ZigTriple() string {
 		return "wasm32-wasi"
 	}
 	return ""
+}
+
+// meant is "; did you mean NAME?" for the one of names a single edit
+// from word (amd65, linx), or "".
+func meant(word string, names []string) string {
+	found := ""
+	for _, n := range names {
+		if oneEdit(word, n) {
+			if found != "" {
+				return ""
+			}
+			found = n
+		}
+	}
+	if found == "" {
+		return ""
+	}
+	return "; did you mean " + found + "?"
+}
+
+// oneEdit reports whether a and b differ by one insertion, deletion,
+// substitution or swap of neighbours.
+func oneEdit(a, b string) bool {
+	if a == b {
+		return false
+	}
+	if len(a) == len(b) {
+		diff := []int{}
+		for i := range a {
+			if a[i] != b[i] {
+				diff = append(diff, i)
+			}
+		}
+		return len(diff) == 1 || len(diff) == 2 && diff[1] == diff[0]+1 && a[diff[0]] == b[diff[1]] && a[diff[1]] == b[diff[0]]
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) != 1 {
+		return false
+	}
+	for i := 0; i < len(b); i++ {
+		if b[:i]+b[i+1:] == a {
+			return true
+		}
+	}
+	return false
 }

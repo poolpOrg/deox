@@ -1,0 +1,70 @@
+// A panic masks interrupts from its start, on a core whose stacks an
+// interrupt may switch (#1057, docs/freestanding.md "Preemption"): the
+// system timer counts its ticks, and a value's drop, which the panic's
+// cleanup runs, spins for many of the timer's periods and says how far
+// the count moved meanwhile. Masked, not at all; before the panic, it
+// moved. On the Cortex-M33 (TestCortexMBlink).
+
+import "ffi"
+import "volatile"
+
+@export("ticks") let mut ticks: u32 = 0
+
+/// The system timer: it counts.
+extern "interrupt" fn SysTick_Handler() asm {
+    arm {
+        "ldr r0, 2f"
+        "ldr r1, [r0]"
+        "adds r1, r1, #1"
+        "str r1, [r0]"
+        "bx lr"
+        ".p2align 2"
+        "2:"
+        ".word {ticks}"
+        ticks = sym(ticks)
+    }
+}
+
+extern "c" fn irq_on() asm {
+    arm {
+        "cpsie i"
+        "bx lr"
+    }
+}
+
+fn reg(at: int) -> *mut u32 {
+    unsafe { return ffi.ptr_at[u32](at) }
+}
+
+/// The ticks counted while n turns of a loop run.
+fn ticks_over(n: int) -> u32 {
+    let mut spin = 0
+    unsafe {
+        let p: *mut u32 = &ticks
+        let before = volatile.read(p)
+        for i in 0..n { spin = spin ^ i }
+        let after = volatile.read(p)
+        if spin == -1 { return 0 }
+        return after - before
+    }
+}
+
+struct Guard {
+    name: string
+}
+
+fn (g: own Guard) drop() => println(f"ticks during the panic's cleanup: {ticks_over(200000)}")
+
+fn main() {
+    unsafe {
+        volatile.write(reg(0xE000_E014), 999 as u32)  // its reload
+        volatile.write(reg(0xE000_E018), 0 as u32)
+        volatile.write(reg(0xE000_E010), 7 as u32)  // on, with its exception
+        irq_on()
+    }
+    let g = Guard{ name: "the guard" }
+    println(f"ticks before the panic: {ticks_over(200000) > 0}")
+    let room: u8 = 255
+    let one: u8 = if g.name == "" { 0 } else { 1 }
+    println(f"{room + one}")
+}

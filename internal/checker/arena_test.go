@@ -16,6 +16,7 @@ import (
 // what no arena makes.
 func TestArenas(t *testing.T) {
 	arenaErrors(t, `import "arena"
+import "task"
 
 @arena struct Node {
     value: int
@@ -44,22 +45,23 @@ fn main() {
     let same = a.make(Node{ value: 2, next: Some(n) })
     discard global(same)
     discard Node{ value: 1, next: None }
-    spawn fn() { print(f"{n.value}") }
+    let g = task.group()
+    g.start(fn() { println(f"{n.value}") })
     a.reset()
-    print(f"{n.value}")
+    println(f"{n.value}")
     let wrong: borrow int = 3
 }
 `, map[int]string{
-		8:  "field slice of the @arena struct Holder is []u8; an @arena struct holds what an arena made as borrow T",
-		11: "field n is borrow Node, a borrow of what an arena made; only an @arena struct",
-		14: "escape returns a borrow but has no borrowed parameter to borrow from",
-		18: "borrow Node holds a borrow of what an arena made and cannot be kept in a channel",
-		19: "borrow Node holds a borrow of what an arena made and cannot be kept in a generic type",
-		22: "this Node holds a borrow of b, and make puts it in another arena",
-		29: "Node is an @arena struct, which an arena makes",
-		30: "closure captures n, a borrow of what an arena made, but the closure outlives this scope",
-		31: "cannot call reset on a while",
-		33: "borrow int names what an arena made, and int is not an @arena struct",
+		9:  "field slice of the @arena struct Holder is []u8; an @arena struct holds what an arena made as borrow T",
+		12: "field n is borrow Node, a borrow of what an arena made; only an @arena struct",
+		15: "escape returns a borrow but has no borrowed parameter to borrow from",
+		19: "borrow Node holds a borrow of what an arena made and cannot be kept in a channel",
+		20: "borrow Node holds a borrow of what an arena made and cannot be kept in a generic type",
+		23: "this Node holds a borrow of b, and make puts it in another arena",
+		30: "Node is an @arena struct, which an arena makes",
+		32: "closure captures n, a borrow of what an arena made, but the closure outlives this scope",
+		33: "cannot call reset on a while",
+		35: "borrow int names what an arena made, and int is not an @arena struct",
 	})
 }
 
@@ -98,13 +100,13 @@ struct Counter { n: int }
 }
 struct Res { fd: int }
 fn (r: own Res) drop() { }
-fn keep(s: own string) { }
+fn keep(s: string) { }
 fn main() {
     let a = arena.new()
-    let n = a.make(Node{ name: "n", tags: List[int](), count: ref Counter{ n: 1 }, names: Map[string, int](), next: None })
+    let n = a.make(Node{ name: "n", tags: [int][], count: ref Counter{ n: 1 }, names: [string, int]{}, next: None })
     let s = n.name
     keep(n.name)
-    print(f"{s} {n.tags.len()} {n.count.n}")
+    println(f"{s} {n.tags.len()} {n.count.n}")
 }
 `, map[int]string{
 		13: "field r of the @arena struct WithDrop is Res, which has a destructor (fn drop); the arena would drop it when it is released",
@@ -112,7 +114,8 @@ fn main() {
 		19: "field f of the @arena struct WithFile is os.File, which closes what it holds when it is dropped",
 		22: "field e of the @arena struct WithError is Error, which is an interface",
 		25: "field f of the @arena struct WithClosure is fn() -> int, which is a closure",
-		34: "cannot pass s by own with a borrow of n",
+		// 34, keep(n.name): a string is a value, and the call is given a
+		// copy of the field (#608 step 9c).
 	})
 }
 
@@ -233,7 +236,7 @@ fn main() {
     discard a.make(Add(x, z))
     discard a.make(Add(x, y))
     discard Expr.Num(3)
-    print(f"{eval(left(x))}")
+    println(f"{eval(left(x))}")
 }
 `, map[int]string{
 		8:  "field 0 of the @arena enum Expr, variant Bad, is Res, which has a destructor",

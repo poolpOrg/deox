@@ -8,11 +8,11 @@ script: the declaration is the binding.
 import "ffi"
 link "m"
 
-extern "c" fn hypot(x: f64, y: f64) -> f64
+extern "c" fn hypot(x: float, y: float) -> float
 extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -> ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -> *ffi.c_char
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 // A struct with C's layout, for a C function that returns one by value.
 @c struct Div {
@@ -45,20 +45,20 @@ fn env(name: string) -> Option[string] {
 
 fn main() {
     unsafe {
-        print(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
+        println(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
 
         let text = ffi.to_cstring("hello")  // owned, NUL-terminated
-        print(f"strlen = {strlen(text.ptr())}")
-        print(f"toupper('a') = {toupper(97)}")
+        println(f"strlen = {strlen(text.ptr())}")
+        println(f"toupper('a') = {toupper(97)}")
 
         let d = div(17, 5)
-        print(f"17 / 5 = {d.quot} remainder {d.rem}")
+        println(f"17 / 5 = {d.quot} remainder {d.rem}")
 
         let mut xs: [5]ffi.c_int = [3, 1, 4, 1, 5]  // a literal adapts to the named type
         qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, descending)
-        print(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
+        println(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
     }
-    print(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
+    println(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
 }
 ```
 
@@ -73,7 +73,7 @@ NO_SUCH_VARIABLE is set: no
 
 ## Declarations
 
-`extern "c" fn hypot(x: f64, y: f64) -> f64` says that a C function of
+`extern "c" fn hypot(x: float, y: float) -> float` says that a C function of
 that name and shape exists. The compiler believes you; it does not read
 C headers, so a wrong signature is yours to find.
 
@@ -94,7 +94,7 @@ returned from C by value.
 
 For a library with more than a few functions, `deox bind` writes the
 declarations for you. clang reads the header, and what it declares
-comes out as deoxlang:
+comes out as deox:
 
 ```sh
 deox bind -l z -o zlib.dx /usr/include/zlib.h
@@ -108,7 +108,7 @@ C's typedefs become the types under them, as they are in C. Enums
 become `ffi.c_int` constants, and macros whose value is a number or a
 string become constants too. A union becomes its bytes, and each
 run of bit-fields a `@bits` struct, one integer whose fields are bit
-ranges. A struct whose layout deoxlang cannot write, such as one with
+ranges. A struct whose layout deox cannot write, such as one with
 a bit-field that no such integer can hold, becomes an opaque
 `@c struct { }` that you use through pointers. A comment says why, and
 another names each function that is left out, such as one returning
@@ -145,13 +145,11 @@ Without the block:
 ```dx fails=code/13_unsafe.dx
 extern "c" fn getpid() -> i32
 
-fn main() {
-    print(f"{getpid()}")
-}
+fn main() => println(f"{getpid()}")
 ```
 
 ```text error
-code/13_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
+code/13_unsafe.dx:3:31: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)
 ```
 

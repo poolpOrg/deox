@@ -43,6 +43,7 @@ func TestOperators(t *testing.T) {
 	expect(t, "0..=n", token.INT, token.DOTDOTEQ, token.IDENT, token.NEWLINE)
 	expect(t, "a <<= 2", token.IDENT, token.SHL_ASSIGN, token.INT, token.NEWLINE)
 	expect(t, "f(x)?", token.IDENT, token.LPAREN, token.IDENT, token.RPAREN, token.QUESTION, token.NEWLINE)
+	expect(t, "x: int!\ny", token.IDENT, token.COLON, token.IDENT, token.NOT, token.NEWLINE, token.IDENT, token.NEWLINE)
 	expect(t, "a.b", token.IDENT, token.PERIOD, token.IDENT, token.NEWLINE)
 	expect(t, "1.5", token.FLOAT, token.NEWLINE)
 	expect(t, "~x", token.TILDE, token.IDENT, token.NEWLINE)
@@ -76,6 +77,24 @@ func TestNewlineInsertion(t *testing.T) {
 	expect(t, "x // comment\ny", token.IDENT, token.NEWLINE, token.IDENT, token.NEWLINE)
 	expect(t, "x /* multi\nline */ y", token.IDENT, token.NEWLINE, token.IDENT, token.NEWLINE)
 	expect(t, "x /* same */ y", token.IDENT, token.IDENT, token.NEWLINE)
+}
+
+func TestLineContinuation(t *testing.T) {
+	// A line that begins with a selector's dot continues the one above,
+	// blank lines between included.
+	expect(t, "xs\n  .len()\n", token.IDENT, token.PERIOD, token.IDENT, token.LPAREN, token.RPAREN, token.NEWLINE)
+	expect(t, "xs\n\n  .a\n  .b\n", token.IDENT, token.PERIOD, token.IDENT, token.PERIOD, token.IDENT, token.NEWLINE)
+	// A comment between does not continue, and neither does a range.
+	expect(t, "xs\n// c\n.a\n", token.IDENT, token.NEWLINE, token.PERIOD, token.IDENT, token.NEWLINE)
+	expect(t, "xs\n..a\n", token.IDENT, token.NEWLINE, token.DOTDOT, token.IDENT, token.NEWLINE)
+}
+
+func TestScopeExitKeywords(t *testing.T) {
+	expect(t, "onexit f()\nonerror g()\n",
+		token.ONEXIT, token.IDENT, token.LPAREN, token.RPAREN, token.NEWLINE,
+		token.ONERROR, token.IDENT, token.LPAREN, token.RPAREN, token.NEWLINE)
+	// The old spellings are names now.
+	expect(t, "defer", token.IDENT, token.NEWLINE)
 }
 
 func TestNumbers(t *testing.T) {

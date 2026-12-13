@@ -1,0 +1,209 @@
+// Three components, one inside the other (cmd/deox's
+// TestUINestedBrowser, docs/components.md step 5): a board of teams,
+// each team a list of counters. A child's state is a field of its
+// parent's, its view is mapped into its parent's messages with ui.map,
+// and its parent's update hands each message to the child it is for. A
+// task of the page clicks through all three levels and checks that
+// each message reached its own component and no other.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+// The innermost component: a counter.
+struct Counter {
+    n: int
+}
+
+enum CounterMsg {
+    More
+    Less
+}
+
+@noblock
+fn (c: mut Counter) update(m: CounterMsg) {
+    match m {
+        More => c.n += 1
+        Less => c.n -= 1
+    }
+}
+
+fn (c: Counter) view(id: string) -> ui.Node[CounterMsg] {
+    return ui.span([ui.id(id), ui.class("counter")], [
+        ui.button([ui.id(f"{id}-less"), ui.on_click(Less)], [ui.text("-")]),
+        ui.span([ui.id(f"{id}-n")], [ui.text(f"{c.n}")]),
+        ui.button([ui.id(f"{id}-more"), ui.on_click(More)], [ui.text("+")]),
+    ])
+}
+
+// The middle one: a team, with a name and its members' counters.
+struct Team {
+    name: string
+    members: List[Counter]
+    edits: int
+}
+
+enum TeamMsg {
+    Rename(text: string)
+    Join
+    Member(at: int, msg: CounterMsg)
+}
+
+@noblock
+fn (t: mut Team) update(m: TeamMsg) {
+    match m {
+        Rename(text)    => {
+            t.name = text
+            t.edits += 1
+        }
+        Join            => t.members.push(Counter{ n: 0 })
+        Member(at, msg) => {
+            if at < t.members.len() { t.members[at].update(msg) }
+        }
+    }
+}
+
+fn (t: Team) total() -> int {
+    let mut sum = 0
+    for c in t.members { sum += c.n }
+    return sum
+}
+
+fn (t: Team) view(id: string) -> ui.Node[TeamMsg] {
+    let mut members = [ui.Node[TeamMsg]][]
+    for i in 0..t.members.len() {
+        // The counter's messages, made the team's: which member, and
+        // what it said.
+        let at = i
+        let counter: ui.Node[CounterMsg] = t.members[i].view(f"{id}-m{i}")
+        members.push(ui.keyed(i, ui.li([], [ui.map(counter, fn(m) => Member(at: at, msg: m))])))
+    }
+    return ui.section([ui.id(id)], [
+        ui.input([ui.id(f"{id}-name"), ui.value(t.name), ui.on_input(fn(s) => Rename(text: s))]),
+        ui.button([ui.id(f"{id}-join"), ui.on_click(Join)], [ui.text("join")]),
+        ui.p([ui.id(f"{id}-total")], [ui.text(f"{t.name}: {t.total()} in {t.edits} edits")]),
+        ui.ul([], members),
+    ])
+}
+
+// The outermost: the board, which is what runs.
+struct Board {
+    teams: List[Team]
+    clicks: int
+    verdict: string
+}
+
+enum Msg {
+    Team(at: int, msg: TeamMsg)
+    Clicked
+    Verdict(text: string)
+}
+
+@noblock
+fn (b: mut Board) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Team(at, msg) => {
+            if at < b.teams.len() { b.teams[at].update(msg) }
+        }
+        // Every click anywhere in the board rises to it, after the
+        // component it was for has had it.
+        Clicked       => b.clicks += 1
+        Verdict(text) => {
+            b.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (b: Board) view() -> ui.Node[Msg] {
+    let mut teams = [ui.Node[Msg]][]
+    for i in 0..b.teams.len() {
+        let at = i
+        let team: ui.Node[TeamMsg] = b.teams[i].view(f"t{i}")
+        teams.push(ui.keyed(i, ui.map(team, fn(m) => Team(at: at, msg: m))))
+    }
+    return ui.el("main", [ui.id("app"), ui.on_click(Clicked)], [
+        ui.div([ui.id("teams")], teams),
+        ui.p([ui.id("clicks")], [ui.text(f"{b.clicks} clicks")]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(b.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+fn type_in(id: string, text: string) {
+    element(id).set_property("value", js.Value.from_string(text))
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string("input"))
+    args.push(init)
+    let ev = js.global().get("Event").new(args[..]) or panic("no Event")
+    let mut one = [js.Value][]
+    one.push(ev)
+    let _ = element(id).value().call("dispatchEvent", one[..])
+    settle()
+}
+
+fn shows(id: string, want: string, wrong: mut List[string]) {
+    let got = element(id).text()
+    if got != want { wrong.push(f"#{id} reads {got}, not {want}") }
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    // The innermost: one counter of one team, and no other.
+    click("t0-m1-more")
+    click("t0-m1-more")
+    click("t1-m0-less")
+    shows("t0-m0-n", "0", &wrong)
+    shows("t0-m1-n", "2", &wrong)
+    shows("t1-m0-n", "-1", &wrong)
+    shows("t0-total", "red: 2 in 0 edits", &wrong)
+    shows("t1-total", "blue: -1 in 0 edits", &wrong)
+    // The middle: a team's own messages.
+    type_in("t1-name", "navy")
+    click("t1-join")
+    click("t1-m1-more")
+    shows("t1-total", "navy: 0 in 1 edits", &wrong)
+    shows("t0-total", "red: 2 in 0 edits", &wrong)
+    shows("t1-m1-n", "1", &wrong)
+    // The outermost heard each of the five clicks, and not the typing.
+    shows("clicks", "5 clicks", &wrong)
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn team(name: string, members: int) -> Team {
+    let mut t = Team{ name: name, members: [], edits: 0 }
+    for _ in 0..members { t.members.push(Counter{ n: 0 }) }
+    return t
+}
+
+fn main() {
+    let mount = dom.create("div")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        type_in("verdict", verdict)
+        return Ok(())
+    })
+    let board = ui.run(mount, Board{ teams: [team("red", 2), team("blue", 1)], clicks: 0, verdict: "" })
+    println(f"the board stopped after {board.clicks} clicks: {board.verdict}")
+}

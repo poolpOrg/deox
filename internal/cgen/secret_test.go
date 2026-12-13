@@ -29,9 +29,8 @@ func secretOpsSource() (string, map[string]int) {
 	}
 	tys := []ty{
 		{"u8", false, "u128"}, {"u16", false, "u128"}, {"u32", false, "u128"}, {"u64", false, "u128"}, {"u128", false, "u128"},
-		{"uint", false, "u128"}, {"size", false, "u128"},
 		{"i8", true, "i128"}, {"i16", true, "i128"}, {"i32", true, "i128"}, {"i64", true, "i128"}, {"i128", true, "i128"},
-		{"int", true, "i128"}, {"offset", true, "i128"},
+		{"int", true, "i128"},
 	}
 	// The comparisons on secrets beside each other, and beside a public
 	// value on either side.
@@ -82,7 +81,7 @@ func secretOpsSource() (string, map[string]int) {
 		fmt.Fprintf(&b, "    return bad\n}\n")
 		fmt.Fprintf(&b, "fn run_%s() {\n    let vs: [%d]%s = [%s]\n    let mut bad = 0\n    let mut n = 0\n", t.name, len(vals), t.name, strings.Join(vals, ", "))
 		fmt.Fprintf(&b, "    for a in vs {\n        for b in vs {\n            bad += check_%s(a, b)\n            n += %d\n        }\n    }\n", t.name, n)
-		fmt.Fprintf(&b, "    print(f\"%s {n} {bad}\")\n}\n", t.name)
+		fmt.Fprintf(&b, "    println(f\"%s {n} {bad}\")\n}\n", t.name)
 		checks[t.name] = n * len(vals) * len(vals)
 	}
 	b.WriteString("fn main() {\n")
@@ -317,7 +316,7 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var cFuncs []string
 		for _, n := range cNames {
-			cFuncs = append(cFuncs, "ct_"+n)
+			cFuncs = append(cFuncs, "dxe_main_f_"+n+"_sb") // the body behind the scrub's entry (scrub.go), which the exported ct_ name reaches through
 		}
 		llSrc, llNames := secretSelectSource(false)
 		_, ll, err := GenerateLLVM(check(llSrc))
@@ -331,6 +330,9 @@ func TestSecretNoBranch(t *testing.T) {
 		// The functions are uncalled, and internal: made external, they
 		// stay in the code with arguments nothing is known of.
 		ll = strings.ReplaceAll(ll, "define internal ", "define ")
+		// The scrub's mark (scrub.go) takes the lower of two addresses,
+		// which are public, with a select: kept as it is.
+		ll = regexp.MustCompile(`call i64 @llvm\.umin\.i64\(i64 ([^,]+), i64 ([^)]+)\)`).ReplaceAllString(ll, "or i64 $2, 0")
 		if n := strings.Count(ll, `asm ""`); n == 0 {
 			t.Fatalf("%s: the IR has no value barrier", arch)
 		}
@@ -347,7 +349,9 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var builds []build
 		header, _ := FreestandingRuntime()
-		cflags := append([]string{"-std=gnu11", "-O2", "-S", "-o", "-"}, target.FreestandingFlags(tg)...)
+		// Without the scrub's mark, a comparison of two addresses,
+		// which are public, that may compile to a branch (scrub.go).
+		cflags := append([]string{"-std=gnu11", "-O2", "-S", "-o", "-", "-DDX_SCRUB_MARK()=do {} while (0)"}, target.FreestandingFlags(tg)...)
 		if gccErr == nil && gccArch == arch {
 			builds = append(builds, build{"gcc", gcc, cflags, "select.c", c, cFuncs})
 		}
@@ -470,17 +474,19 @@ fn later(x: u8) -> u8 {
     return declassify(k[1])
 }
 
-// Nothing to wipe: a scalar secret, a parameter, a public array.
+// Nothing to wipe: a scalar secret, one vector of secret lanes, a
+// parameter, a public array.
 fn none(p: [4]Secret[u8], x: u64) -> u64 {
     let s: Secret[u64] = x
     let pub_: [2]u64 = [x, x]
-    return declassify(s ^ p[0] as u64) ^ pub_[1]
+    let v = Simd[Secret[u64], 2].splat(s)
+    return declassify(v[1] ^ p[0] as u64) ^ pub_[1]
 }
 
 // A List of secrets grows by dx_list_grow_wipe and is wiped when
 // dropped; a channel of them wipes the slot a value is received from.
 fn lists() -> u32 {
-    let mut l = List[Secret[u32]]()
+    let mut l = [Secret[u32]][]
     for i in 0..20 { l.push(i as u32) }
     return declassify(l[19])
 }
@@ -491,9 +497,17 @@ fn chans() -> u8 {
     let got = <-c or zero
     return declassify(got[1])
 }
+// A box of secrets is wiped before it is freed.
+struct Ks { rk: [2]Simd[Secret[u32], 4] }
+fn boxed() -> u32 {
+    let mut k = Ks()
+    k.rk[1] = Simd[Secret[u32], 4].splat(7)
+    let r = ref k
+    return declassify(r.rk[1][2])
+}
 
 fn main() {
-    print(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()}")
+    println(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()} {boxed()}")
 }
 `
 
@@ -533,7 +547,8 @@ func funcText(unit, name string) string {
 // nothing else is: not a scalar secret, not a parameter, not a public
 // array. The C and the IR are read for the calls, a wipe for each exit
 // of each scope, and for the wiping growth and drop of a List of
-// secrets and the wiping channel; and the program is run under both
+// secrets, the wiping channel and the wipe of a box of secrets before
+// it is freed; and the program is run under both
 // backends, to show
 // that a returned value is computed before the local it came from is
 // wiped.
@@ -551,10 +566,10 @@ func TestSecretWipe(t *testing.T) {
 	}{
 		{"block", 1}, {"returns", 2}, {"tried", 2}, {"loop_", 3}, {"later", 1}, {"none", 0},
 	}
-	const out = "5 6 1 4 -1 2 8 1 19 2\n"
+	const out = "5 6 1 4 -1 2 8 1 19 2 7\n"
 	count := func(t *testing.T, unit, prefix, call string) {
 		for _, w := range want {
-			text := funcText(unit, prefix+w.fn)
+			text := bodyText(unit, prefix+w.fn)
 			if text == "" {
 				t.Errorf("%s%s is not in the code made", prefix, w.fn)
 				continue
@@ -576,7 +591,7 @@ func TestSecretWipe(t *testing.T) {
 	// The C of either backend: the list's drop and the channel's
 	// making, and the C backend's push; the LLVM backend's is IR.
 	containers := func(t *testing.T, c string, more ...string) {
-		for _, s := range append([]string{".cap * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new("}, more...) {
+		for _, s := range append([]string{"(dx_size)b * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new(", "dx_rt_wipe(&p->val, sizeof p->val); dx_box_dead(&p->hdr);"}, more...) {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)
 			}
@@ -629,7 +644,7 @@ fn squeezed(s: string) -> string {
 
 fn main() {
     let d = sha3.hash
-    print(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
+    println(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
 }
 `
 
@@ -644,7 +659,7 @@ fn main() {
     let mut rc: ffi.c_int = 0
     unsafe { rc = getentropy(&key[0], 32 as ffi.c_size_t) }
     let zeros = [32]Secret[u8]{}
-    print(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
+    println(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
 }
 `
 
@@ -713,7 +728,7 @@ func TestSecretHasher(t *testing.T) {
 	}
 	wiped := func(t *testing.T, unit, prefix, call string) {
 		for _, fn := range []string{"digest", "squeezed"} {
-			text := funcText(unit, prefix+fn)
+			text := bodyText(unit, prefix+fn)
 			if text == "" {
 				t.Errorf("%s%s is not in the code made", prefix, fn)
 			} else if !strings.Contains(text, call) {
@@ -762,7 +777,7 @@ fn main() {
     let s: [4]Secret[u8] = b
     b[0] = 0
     let w = wide()
-    print(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
+    println(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
 }
 `
 

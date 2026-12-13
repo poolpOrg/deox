@@ -112,11 +112,11 @@ types between the brackets of an expression
 ====================
 
 fn f() {
-    let a = List[ref mut Node]()
-    let b = List[fn(string) -> string]()
+    let a = List[ref mut Node].with_capacity(1)
+    let b = List[fn(string) -> string].with_capacity(1)
     let c = Map[string, []u8].with_capacity(10)
     let d = ffi.as_ptr[*ffi.c_int](p)
-    let e = List[chan int]()
+    let e = List[chan int].with_capacity(1)
 }
 
 ---
@@ -129,21 +129,27 @@ fn f() {
       (let_declaration
         (binding_pattern)
         (call_expression
-          (index_expression
-            (identifier)
-            (ref_type
-              (type_identifier)))
-          (arguments)))
+          (selector_expression
+            (index_expression
+              (identifier)
+              (ref_type
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal))))
       (let_declaration
         (binding_pattern)
         (call_expression
-          (index_expression
-            (identifier)
-            (function_type
-              (function_type_parameter
-                (type_identifier))
-              (type_identifier)))
-          (arguments)))
+          (selector_expression
+            (index_expression
+              (identifier)
+              (function_type
+                (function_type_parameter
+                  (type_identifier))
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal))))
       (let_declaration
         (binding_pattern)
         (call_expression
@@ -172,8 +178,68 @@ fn f() {
       (let_declaration
         (binding_pattern)
         (call_expression
+          (selector_expression
+            (index_expression
+              (identifier)
+              (chan_type
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal)))))))
+
+================================================================================
+Optional and fallible types
+================================================================================
+
+fn f(a: chan int?, b: []int?, c: fn() -> int?, d: List[int?!], e: ref Node!) -> ()! {
+    let x = g[int!, string?](a)
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (optional_type
+          (chan_type
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (optional_type
+          (slice_type
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (function_type
+          (optional_type
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (fallible_type
+              (optional_type
+                (type_identifier))))))
+      (parameter
+        (identifier)
+        (fallible_type
+          (ref_type
+            (type_identifier)))))
+    (fallible_type
+      (tuple_type))
+    (block
+      (let_declaration
+        (binding_pattern)
+        (call_expression
           (index_expression
             (identifier)
-            (chan_type
-              (type_identifier)))
-          (arguments))))))
+            (fallible_type
+              (identifier))
+            (try_expression
+              (identifier)))
+          (arguments
+            (identifier)))))))

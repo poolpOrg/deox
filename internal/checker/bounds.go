@@ -37,7 +37,7 @@ import (
 // `match mut` binding has no facts: something else could change it.
 // A `mut` slice parameter's length is the exception: only the
 // function's own assignment of the whole slice, or &xs, changes it.
-// Indices are unsigned, so v >= 0 needs no proof.
+// An index is an int, and is proven at least zero as nonneg.go says.
 //
 // The same tests say what @nopanic asks of a divisor and a shift count
 // (Info.SafeOps): d != 0, from `if d == 0 { return }` and its kin, or
@@ -54,6 +54,8 @@ import (
 // fact v + k < xs.len() with k at least N - 1, which is what
 // `v + N <= xs.len()` says, or by a constant v on a fixed array, and
 // refused when a constant v puts a lane past the array's end.
+// load_first and store_first reach n lanes, n checked wherever they
+// run: proven as for N, or by n written xs.len() - v (lanes).
 //
 // Info.InBounds holds the indices that need no check, and
 // Info.LanesInBounds the loads and stores; both backends read them.
@@ -99,6 +101,8 @@ type boundsPass struct {
 	// storeArgs are the &ys a Simd's store writes through: they change
 	// ys's elements and never its length.
 	storeArgs map[ast.Expr]bool
+	// nonneg are the locals that are never negative (nonneg.go).
+	nonneg map[*types.Var]bool
 }
 
 // checkBounds runs over a function body once it has been checked.
@@ -109,7 +113,7 @@ func (c *Checker) checkBounds(body *ast.Block) {
 	p := &boundsPass{c: c, unstable: map[*types.Var]bool{}, storeArgs: map[ast.Expr]bool{}}
 	walkAST(reflect.ValueOf(body), func(n any) {
 		if call, ok := n.(*ast.CallExpr); ok {
-			if ci := c.info.Calls[call]; lanesCall(ci) == "store" && len(ci.Args) == 2 {
+			if ci := c.info.Calls[call]; lanesArgs(ci) && strings.HasPrefix(lanesCall(ci), "store") {
 				p.storeArgs[unparenExpr(ci.Args[0])] = true
 			}
 		}
@@ -121,6 +125,7 @@ func (c *Checker) checkBounds(body *ast.Block) {
 			}
 		}
 	})
+	p.nonneg = p.nonNegLocals(body)
 	p.stmts(body.Stmts, facts{})
 }
 
@@ -208,7 +213,7 @@ func (p *boundsPass) after(s ast.Stmt, f facts) facts {
 // copyOf gives w, just set to e, the facts of the index variable e
 // names: they are about the value, which w now holds.
 func (p *boundsPass) copyOf(w *types.Var, e ast.Expr, f facts) facts {
-	if w == nil || !p.stable(w) || !isUnsigned(w.Type) {
+	if w == nil || !p.stable(w) || !types.IsInteger(w.Type) {
 		return f
 	}
 	v := p.indexVar(e)
@@ -256,7 +261,7 @@ func (p *boundsPass) stmt(s ast.Stmt, f facts) {
 		p.stmts(s.Body.Stmts, inner)
 	case *ast.LoopStmt:
 		p.stmts(s.Body.Stmts, f)
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		// It runs when the function leaves, after whatever comes next.
 		p.stmt(s.Stmt, facts{})
 	case *ast.AssignStmt:
@@ -294,6 +299,7 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 	case nil:
 	case *ast.IndexExpr:
 		p.index(x, f)
+		p.indexAdd(x, f)
 		p.expr(x.X, f)
 		for _, i := range x.Index {
 			p.expr(i, f)
@@ -311,6 +317,8 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 		}
 	case *ast.CallExpr:
 		p.lanes(x, f)
+		p.prefixCount(x)
+		p.safeConv(x, f)
 		p.children(x, f)
 	case *ast.IfExpr:
 		p.ifStmt(x.If, f)
@@ -546,7 +554,7 @@ func (p *boundsPass) rangeFacts(s *ast.ForStmt, f facts) facts {
 		return f
 	}
 	v := p.c.info.Defs[bp]
-	if v == nil || v.Mutable || !isUnsigned(v.Type) {
+	if v == nil || v.Mutable || !types.IsInteger(v.Type) {
 		return f
 	}
 	if c, isConst := p.constInt(r.Hi); isConst {
@@ -584,7 +592,7 @@ func (p *boundsPass) loopPast(s *ast.ForStmt, f facts) {
 		return
 	}
 	v := p.c.info.Defs[bp]
-	if v == nil || v.Mutable || !isUnsigned(v.Type) || leavesEarly(s.Body) {
+	if v == nil || v.Mutable || !types.IsInteger(v.Type) || leavesEarly(s.Body) {
 		return
 	}
 	lo := int64(0)
@@ -739,7 +747,7 @@ func unconditional(s any, visit func(*ast.IndexExpr)) {
 		case *ast.OrExpr:
 			unconditional(n.X, visit)
 			return false
-		case *ast.LoopStmt, *ast.FuncLit, *ast.DeferStmt, *ast.SelectStmt, *ast.SpawnStmt:
+		case *ast.LoopStmt, *ast.FuncLit, *ast.ExitStmt, *ast.SelectStmt:
 			return false
 		}
 		return true
@@ -772,8 +780,8 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		return
 	}
 	idx := unparenExpr(x.Index[0])
-	if !isUnsigned(p.c.info.Types[idx]) {
-		return
+	if intBasic(p.c.info.Types[idx]) == nil {
+		return // not an integer, or an untyped one another check covers
 	}
 	n, isArray := p.arrayLen(x)
 	if c, isConst := p.constInt(idx); isConst {
@@ -798,7 +806,8 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 					}
 				}
 			case token.REM:
-				if c, isConst := p.constInt(b.Y); isConst && c > 0 && c <= n {
+				// i % c is above -c, and at least zero where i is.
+				if c, isConst := p.constInt(b.Y); isConst && c > 0 && c <= n && p.nonNegExpr(b.X, f, p.nonneg) {
 					p.prove(x)
 					return
 				}
@@ -806,7 +815,9 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		}
 	}
 	base := p.baseVar(x)
-	if xs, k := p.lenMinus(idx); xs != nil && k >= 1 && base == xs && !p.touches(idx, xs) {
+	// xs[xs.len() - k] for an unsigned index, whose subtraction traps
+	// below zero; an int one may be negative, and keeps its check.
+	if xs, k := p.lenMinus(idx); xs != nil && k >= 1 && base == xs && !p.touches(idx, xs) && isUnsigned(p.c.info.Types[idx]) {
 		p.prove(x)
 		return
 	}
@@ -835,6 +846,9 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 				base.Name(), v.Name(), v.Name(), base.Name(), b.at.Line)
 			return
 		}
+	}
+	if !p.nonNegVar(v, f, p.nonneg) {
+		return // it may be below zero
 	}
 	for _, b := range f[v] {
 		if b.kind != below || j > b.off {
@@ -892,7 +906,7 @@ func (p *boundsPass) safeOp(n ast.Node, op token.Kind, x, y ast.Expr, f facts) {
 			}
 			break
 		}
-		if v := p.indexVar(y); v != nil {
+		if v := p.indexVar(y); v != nil && p.nonNegVar(v, f, p.nonneg) {
 			for _, fb := range f[v] {
 				if fb.kind == below && fb.of == nil && fb.off == 0 && fb.c <= width {
 					safe = true
@@ -949,35 +963,66 @@ func intWidth(b *types.Basic) int64 {
 }
 
 // lanesCall is "load" or "store" when ci calls one of a Simd's, which
-// reach N elements of a slice at once.
+// reach N elements of a slice at once, and "load_first" or
+// "store_first" for those that reach n of them.
 func lanesCall(ci *CallInfo) string {
 	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil ||
 		ci.Fn.Pkg.Name != "prelude" || ci.Fn.Recv.Obj.Name() != "Simd" || ci.Sig == nil {
 		return ""
 	}
 	switch name := ci.Fn.Name(); name {
-	case "load", "store":
+	case "load", "store", "load_first", "store_first":
 		return name
 	}
 	return ""
 }
 
+// lanesArgs reports whether ci, a lanesCall, has its arguments: the
+// collection and the offset, and the count for the _first forms.
+func lanesArgs(ci *CallInfo) bool {
+	kind := lanesCall(ci)
+	if kind == "" {
+		return false
+	}
+	if strings.HasSuffix(kind, "_first") {
+		return len(ci.Args) == 3
+	}
+	return len(ci.Args) == 2
+}
+
 // lanes decides whether a load or a store of a Simd needs its check, and
 // whether it certainly fails: the N indices from its offset, as index
 // does for one.
+//
+// load_first and store_first reach n of them, and check 0 <= n <= N
+// wherever they run, so a proof is of i + n <= len given that: one
+// that would hold for N lanes, n `xs.len() - i` itself, or constants
+// on a fixed array. A constant n outside 0..N is refused.
 func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 	ci := p.c.info.Calls[x]
 	kind := lanesCall(ci)
-	if kind == "" || len(ci.Args) != 2 {
+	if !lanesArgs(ci) {
 		return
 	}
 	vt := ci.Sig.Result
-	if kind == "store" {
+	if strings.HasPrefix(kind, "store") {
 		vt = ci.Sig.Recv.Type
 	}
 	_, n, ok := types.SimdShape(vt)
 	if !ok {
 		return
+	}
+	count, first := ast.Expr(nil), strings.HasSuffix(kind, "_first")
+	constCount, isConstCount := int64(0), false
+	if first {
+		count = unparenExpr(ci.Args[2])
+		if k, isConst := p.constInt(count); isConst {
+			if k < 0 || k > n {
+				p.c.errorf(count.Pos(), "%s of %d lanes, and the vector has %d: the count is 0 to %d", kind, k, n, n)
+				return
+			}
+			constCount, isConstCount = k, true
+		}
 	}
 	// The collection: xs, &xs, or a whole view of one, xs[..] or &xs[..].
 	src := unparenExpr(ci.Args[0])
@@ -1010,7 +1055,27 @@ func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 		p.c.info.LanesInBounds[x] = true
 	}
 	at := unparenExpr(ci.Args[1])
+	if first {
+		if c, isConst := p.constInt(at); isConst && isConstCount && isArray {
+			if c >= 0 && c <= arrLen-constCount {
+				prove()
+			} else {
+				p.c.errorf(at.Pos(), "%s of %d lanes at %d is out of range: %s has %d elements", kind, constCount, c, id.Name, arrLen)
+			}
+			return
+		}
+		// n is xs.len() - i: i + n is the length, once n >= 0 is checked.
+		if v := p.indexVar(at); v != nil && base != nil && p.nonNegVar(v, f, p.nonneg) {
+			if b, isSub := count.(*ast.BinaryExpr); isSub && b.Op == token.SUB && p.lenOf(b.X) == base && p.indexVar(b.Y) == v {
+				prove()
+				return
+			}
+		}
+	}
 	if c, isConst := p.constInt(at); isConst {
+		if first {
+			return
+		}
 		if isArray {
 			if c >= 0 && c <= arrLen-n {
 				prove()
@@ -1024,7 +1089,7 @@ func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 		return
 	}
 	v, j := p.indexVarOff(at)
-	if v == nil || j > math.MaxInt64-(n-1) {
+	if v == nil || j > math.MaxInt64-(n-1) || !p.nonNegVar(v, f, p.nonneg) {
 		return
 	}
 	last := j + n - 1 // the offset from v of the last lane
@@ -1043,6 +1108,24 @@ func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 			prove()
 			return
 		}
+	}
+}
+
+// prefixCount refuses Mask[T, N].prefix(n) for a constant n outside
+// 0..N, as lanes does load_first's.
+func (p *boundsPass) prefixCount(x *ast.CallExpr) {
+	ci := p.c.info.Calls[x]
+	if ci == nil || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv == nil || ci.Fn.Pkg == nil || ci.Fn.Pkg.Name != "prelude" ||
+		ci.Fn.Recv.Obj.Name() != "Mask" || ci.Fn.Name() != "prefix" || ci.Sig == nil || len(ci.Args) != 1 {
+		return
+	}
+	_, n, ok := types.SimdShape(ci.Sig.Result)
+	if !ok {
+		return
+	}
+	count := unparenExpr(ci.Args[0])
+	if k, isConst := p.constInt(count); isConst && (k < 0 || k > n) {
+		p.c.errorf(count.Pos(), "prefix of %d lanes, and the mask has %d: the count is 0 to %d", k, n, n)
 	}
 }
 
@@ -1079,11 +1162,6 @@ func (p *boundsPass) slice(x *ast.IndexExpr, r *ast.RangeExpr) {
 }
 
 func (p *boundsPass) prove(x *ast.IndexExpr) {
-	if b, ok := p.c.info.Types[x.Index[0]].(*types.Basic); ok && !b.IsUnsigned() && !b.IsUntyped() {
-		// The facts are upper bounds: a signed index below them may
-		// still be negative, and keeps its check.
-		return
-	}
 	if p.c.info.InBounds == nil {
 		p.c.info.InBounds = map[*ast.IndexExpr]bool{}
 	}
@@ -1135,14 +1213,14 @@ func (p *boundsPass) baseName(x *ast.IndexExpr) string {
 }
 
 // indexVar is the variable e names, when facts may be about it: a
-// local of an unsigned type that only this function's code changes.
+// local of an integer type that only this function's code changes.
 func (p *boundsPass) indexVar(e ast.Expr) *types.Var {
 	id, ok := unparenExpr(e).(*ast.Ident)
 	if !ok {
 		return nil
 	}
 	v, _ := p.c.info.Uses[id].(*types.Var)
-	if v == nil || !p.stable(v) || !isUnsigned(v.Type) {
+	if v == nil || !p.stable(v) || !types.IsInteger(v.Type) {
 		return nil
 	}
 	return v

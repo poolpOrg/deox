@@ -15,5 +15,5 @@ fn outer(scale: int) -> int {
 }
 
 fn main() {
-    print(f"{outer(2)}")
+    println(f"{outer(2)}")
 }

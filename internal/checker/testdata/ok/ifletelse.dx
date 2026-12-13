@@ -8,40 +8,40 @@ fn make(n: int) -> Option[string] {
 
 fn pick(n: int) -> string {
     let p = "outer"
-    return if let Some(p) = make(n) { p } else { p.copy() }
+    return if let Some(made) = make(n) { made } else { p }
 }
 
 fn chain(a: int, b: int) -> string {
     let p = f"outer-p-{a}"
     let q = f"outer-q-{b}"
-    return if let Some(p) = make(a) {
-        f"first {p} {q}"
-    } else if let Some(q) = make(b) {
-        f"second {p} {q}"
+    return if let Some(made) = make(a) {
+        f"first {made} {q}"
+    } else if let Some(second) = make(b) {
+        f"second {p} {second}"
     } else {
         f"neither {p} {q}"
     }
 }
 
-fn count(xs: List[string], n: int) -> size {
+fn count(xs: List[string], n: int) -> int {
     let w = "fallback"
     // The subject is a place: w borrows from xs in the then branch.
-    return if let Some(w) = xs.get(n as size) { w.len() } else { w.len() + 100 }
+    return if let Some(word) = xs.get(n as int) { word.len() } else { w.len() + 100 }
 }
 
 fn main() {
-    print(pick(3))
-    print(pick(0))
-    print(chain(1, 2))
-    print(chain(0, 2))
-    print(chain(0, 0))
-    let mut xs = List[string]()
+    println(pick(3))
+    println(pick(0))
+    println(chain(1, 2))
+    println(chain(0, 2))
+    println(chain(0, 0))
+    let mut xs = [string][]
     xs.push("four")
-    print(f"{count(xs, 0)} {count(xs, 5)}")
+    println(f"{count(xs, 0)} {count(xs, 5)}")
     let p = f"statement-{xs.len()}"
-    if let Some(p) = make(0) {
-        print(p)
+    if let Some(made) = make(0) {
+        println(made)
     } else {
-        print(p)
+        println(p)
     }
 }

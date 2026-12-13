@@ -1,4 +1,4 @@
-// Package cgen emits C from a checked deoxlang program.
+// Package cgen emits C from a checked deox program.
 //
 // Generics are monomorphised: every function and type instance used by the
 // program is emitted once under a mangled name. Ownership becomes drop
@@ -26,6 +26,24 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// tids are the type ids given to method tables so far, by id, with
+	// the canonical key each was made from: shared by the units of one
+	// program (typeID).
+	tids map[uint64]string
+	// filled are the enums laid out with every byte a member (fillEnum),
+	// by typeKey: a value of one is built as one compound literal.
+	filled map[string]bool
+	// convAt is where the conversion being written stands (convFail).
+	convAt token.Pos
+	// sites says the LLVM backend's checks name their values and place
+	// (a test build); a -g build does too (llvm.go, checkIndexAt).
+	sites bool
+	// cpuHelpers are the @inline functions a wide @cpu function
+	// reaches (cpuHelper), nil until first asked.
+	cpuHelpers map[*types.Func]bool
+	// fxPre is a statement the next effects entry (entryC) runs before
+	// its frame is entered: a builtin's copy of a shared buffer.
+	fxPre string
 	// staticN numbers the objects frozen values are laid out in:
 	// the items of a list, a box.
 	staticN int
@@ -50,8 +68,13 @@ type Gen struct {
 	bridge      bool                 // the LLVM backend: user functions are IR, this unit bridges to them
 	ll          *llGen
 	callbacks   map[*fnInst]string         // C-callable trampolines by target
+	cFaces      bool                       // the unit gives C a way in: an export or a trampoline
+	cbProtos    map[string]string          // a trampoline's prototype, by its name
+	cbEarly     map[string]bool            // trampolines declared ahead of static data
 	halfABI     bool                       // a 16-bit float crosses into C by value (halfabi.go)
 	packedFns   map[*ast.FuncDecl]bool     // llKeepsInC's answers
+	cpuInlined  map[*types.Func]bool       // what @cpu functions inline (placement.go)
+	jsCallers   map[*ast.FuncDecl]bool     // callsJS's answers
 	gpuModules  map[*types.Func]*gpuModule // each kernel's SPIR-V, or why there is none (kernel.go)
 	groupThunks map[string]bool            // the gpu.cpu() group thunks written (kernel.go)
 	plainThunks map[*fnInst]string         // closure code of named functions used as values
@@ -82,6 +105,7 @@ type Gen struct {
 	typeDone   map[string]bool
 	typeActive map[string]bool
 	helpers    map[string]string // "drop:"+key -> function name (emitted)
+	mayNest    map[string]bool   // dropMayNest's answers, by type key
 	// Definitions that may only be written once no type is being defined:
 	// what a pointer-only use of a type needs after its forward
 	// declaration, so by-value recursion through a pointer lays out.
@@ -93,8 +117,12 @@ type Gen struct {
 	// (leaf.go).
 	leaves  map[*types.Func]*leafInfo
 	npNeeds map[string]int // the stack bounds of nopanic.go, by instance
-	fnQueue []*fnInst
-	fnDone  map[string]bool
+	// scrubSet says, by instance, which hold secrets (scrub.go).
+	scrubSet map[string]bool
+	// scrubLeans are scrubLean's estimates, by instance.
+	scrubLeans map[string]*scrubLeanInfo
+	fnQueue    []*fnInst
+	fnDone     map[string]bool
 
 	litIndex map[string]int
 	tmpN     int
@@ -113,6 +141,8 @@ type Gen struct {
 	seeded     bool   // bridge mode: the entry package's functions are queued; later instances come from bodies
 	initFn     string // the globals initialiser, "" when there are none
 	shallow    bool   // emitting a shallow drop: skip candidate children
+	// inPlace holds the in-place drop instances (inPlaceDrop) by name.
+	inPlace map[string]*fnInst
 	// structuralTop makes the next Named drop skip the type's own drop
 	// method, for the receiver inside that method.
 	structuralTop bool
@@ -191,8 +221,12 @@ func GenerateDebug(info *checker.Info) ([]Unit, error) {
 
 func generatePackages(info *checker.Info, tests, debug, exact bool, cov *coverPlan) ([]Unit, error) {
 	var units []Unit
+	// One set of type ids for every unit: a collision is the program's,
+	// whichever units hold the two types (typeID).
+	tids := map[uint64]string{}
 	for _, p := range info.Packages {
 		g := newGen(info)
+		g.tids = tids
 		g.pkg = p
 		g.exact = exact
 		if p.IsMain {
@@ -342,8 +376,9 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{},
-		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{}}
+		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
+		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
+		tids: map[uint64]string{}}
 	for _, p := range info.Packages {
 		if p.IsMain {
 			g.main = p
@@ -372,6 +407,18 @@ func newGen(info *checker.Info) *Gen {
 	// runtime header asserts the same of the C compiler actually used.
 	if bits := info.Target.SizeBits(); bits != 64 {
 		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume a 64-bit size, and this target has %d", info.Target, bits))
+	}
+	// A function written in assembly is emitted on amd64, arm64 and
+	// riscv64 (asmfunc.go). On another architecture it is refused
+	// here by name rather than left out of the program.
+	for _, p := range info.Packages {
+		for _, d := range info.Decls[p] {
+			if fd, ok := d.Decl.(*ast.FuncDecl); ok && fd.Asm != nil {
+				if why := g.asmFuncRefusal(fd); why != "" {
+					g.errs = append(g.errs, why)
+				}
+			}
+		}
 	}
 	return g
 }
@@ -466,6 +513,8 @@ func (g *Gen) drain() {
 // writeUnit assembles the sections of a translation unit.
 func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("/* generated by deox; do not edit */\n#include \"deox.h\"\n\n")
+	// Option's tags as the prelude declares them (option.go, optTag).
+	fmt.Fprintf(out, "#define DX_OPT_SOME %d\n#define DX_OPT_NONE %d\n\n", g.optTag("Some"), g.optTag("None"))
 	if g.neon {
 		// arm64's intrinsics (cpu.go), for the units that call one.
 		out.WriteString("#if DX_CPU_KERNELS && defined(__aarch64__)\n#include <arm_neon.h>\n#endif\n\n")
@@ -484,7 +533,13 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("\n")
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
+	out.WriteString(g.asmFuncs())
 	out.WriteString(g.funcs.String())
+	if g.cFaces && !g.info.Target.FreeRuntime() {
+		// A C thread may call in through this unit at any time: the
+		// runtime hears so before main, and reports no deadlock.
+		out.WriteString("\n__attribute__((constructor)) static void dx_unit_c_faces(void) { dx_note_c_faces(); }\n")
+	}
 	out.WriteString(g.debugData())
 }
 
@@ -848,7 +903,7 @@ func (g *Gen) pushErrorText(sb string, t types.Type, val string, depth int) {
 					if i > 0 {
 						text(", ")
 					}
-					g.pushErrorText(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i)), depth+1)
+					g.pushErrorText(sb, f.Type, g.fieldRead(u, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i))), depth+1)
 				}
 				text(")")
 			}
@@ -969,6 +1024,8 @@ func (g *Gen) pkgPrefix(p *types.Package) string {
 // mangle gives a readable, identifier-safe spelling of a type.
 func (g *Gen) mangle(t types.Type) string {
 	switch x := t.(type) {
+	case *cellT:
+		return "cell_" + g.mangle(x.elem)
 	case *types.Basic:
 		return x.Name
 	case *types.Named:
@@ -1015,7 +1072,7 @@ func (g *Gen) mangle(t types.Type) string {
 		}
 		return s
 	case *types.ConstValue:
-		return fmt.Sprint(x.Val)
+		return x.String()
 	case *types.TypeParam:
 		return "T" + x.Name
 	}
@@ -1066,6 +1123,9 @@ func isUnit(t types.Type) bool {
 // cType returns the C spelling of t, emitting its definition if needed.
 func (g *Gen) cType(t types.Type) string {
 	switch x := t.(type) {
+	case *cellT:
+		// A boxed field: a pointer to its counted cell (boxed.go).
+		return g.cellName(x.elem) + " *"
 	case *types.Basic:
 		switch x.Kind {
 		case types.String, types.Bytes:
@@ -1124,7 +1184,12 @@ func renamed(n *types.Named) types.Type {
 	}
 }
 
-func (g *Gen) typeKey(t types.Type) string { return types.KeyString(t) }
+func (g *Gen) typeKey(t types.Type) string {
+	if c, ok := t.(*cellT); ok {
+		return "cell(" + types.KeyString(c.elem) + ")"
+	}
+	return types.KeyString(t)
+}
 
 // ensureType emits a definition for a composite type and returns its name.
 func (g *Gen) ensureType(t types.Type) string {
@@ -1135,6 +1200,9 @@ func (g *Gen) ensureType(t types.Type) string {
 			t = &types.Array{Len: a.Len, LenParam: a.LenParam, Elem: e}
 		}
 	}
+	// So is a vector of secret lanes, Simd[Secret[u32], 4], the C type
+	// of the Simd[u32, 4] it holds the bits of.
+	t = types.PublicLanes(t)
 	key := g.typeKey(t)
 	if name, ok := g.typeNames[key]; ok {
 		if !g.typeDone[key] && !g.typeActive[key] {
@@ -1309,10 +1377,13 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				sb.WriteString("\tchar _;\n")
 			}
 			for _, f := range u.Fields {
-				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(f.Type), fieldC(f.Name))
+				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(g.fieldT(x, f.Type)), fieldC(f.Name))
 			}
 			sb.WriteString("}" + structAttrC(x) + ";\n")
 		case *types.Enum:
+			if g.fillEnum(&sb, x, u, name) {
+				break
+			}
 			fmt.Fprintf(&sb, "struct %s {\n\tuint32_t tag;\n", name)
 			hasPayload := false
 			for _, v := range u.Variants {
@@ -1328,7 +1399,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 					}
 					fmt.Fprintf(&sb, "\t\tstruct {")
 					for i, f := range v.Fields {
-						fmt.Fprintf(&sb, " %s %s;", g.cType(f.Type), fieldName(f, i))
+						fmt.Fprintf(&sb, " %s %s;", g.cType(g.fieldT(x, f.Type)), fieldName(f, i))
 					}
 					fmt.Fprintf(&sb, " } %s;\n", variantC(v.Name))
 				}
@@ -1337,7 +1408,14 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			sb.WriteString("};\n")
 		case *types.Interface:
 			// A boxed value with a method table.
-			fmt.Fprintf(&sb, "struct %s_vt {\n\tvoid (*drop)(dx_hdr *);\n", name)
+			// tid first: the type the box holds, which x as? T compares
+			// (typeID); then, in a program with an x as? J, the finder
+			// (finderFn); then drop, the methods, clone and share.
+			fmt.Fprintf(&sb, "struct %s_vt {\n\tuint64_t tid;\n", name)
+			if g.hasFinders() {
+				sb.WriteString("\tconst void *(*find)(uint64_t, uint64_t);\n")
+			}
+			sb.WriteString("\tvoid (*drop)(dx_hdr *);\n")
 			for _, m := range u.Methods {
 				fmt.Fprintf(&sb, "\t%s (*%s)(dx_hdr *", g.resultCType(m.Sig), fieldC(m.Name))
 				for _, p := range m.Sig.Params {
@@ -1348,6 +1426,10 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			// Last, so that a table written by hand with the methods
 			// alone has none: the box of a copy of a lent value.
 			sb.WriteString("\tdx_hdr *(*clone)(dx_hdr *);\n")
+			// share marks what the boxed value holds as shared, when its
+			// box crosses to another task; NULL when it holds nothing
+			// counted, as in a table without it.
+			sb.WriteString("\tvoid (*share)(dx_hdr *);\n")
 			sb.WriteString("};\n")
 			fmt.Fprintf(&sb, "struct %s { dx_hdr *box; const struct %s_vt *vt; };\n", name, name)
 		case *types.Opaque:
@@ -1384,8 +1466,6 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 			fmt.Fprintf(&g.typeDefs, "struct %s { %s key; %s val; };\n", ent, g.cType(k), g.cType(v))
 		})
 		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; uint8_t *used; dx_size len; dx_size cap; };\n", ent, ent, name, ent)
-	case "strbuf":
-		return fmt.Sprintf("struct %s { dx_sb sb; };\n", name)
 	case "Mutex":
 		// A handle to a counted cell holding the lock and the value.
 		cell := name + "_cell"
@@ -1458,9 +1538,99 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	fmt.Fprintf(&sb, "static void %s_drop(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.dropStmt(elem, "b->val"))
 	fmt.Fprintf(&sb, "static void %s_shallow(dx_hdr *h) { %s *b = (%s *)h; %s }\n", name, box, box, g.shallowDropStmt(elem, "b->val"))
 	fmt.Fprintf(&sb, "static void %s_trace(dx_hdr *h, void (*visit)(dx_hdr *, void *), void *ctx) { %s *b = (%s *)h; %s(&b->val, visit, ctx); }\n", name, box, box, g.traceFn(elem))
-	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace };\n\n", name, name, name, name)
+	// The three phases of a collected cycle (SPEC §2.4, deox_core.c):
+	// the value's own drop on the value where it is, its fields left
+	// for after every member's drop has run; the fields, without the
+	// drop, but candidate children; and all the fields, without the
+	// drop, for a value a collection kept after its drop ran.
+	user, consumes := "NULL", "false"
+	if n, ok := elem.(*types.Named); ok && n.Method("drop") != nil {
+		if g.dropConsumes(n) {
+			consumes = "true"
+		} else {
+			inst := g.inPlaceDrop(n)
+			fmt.Fprintf(&sb, "static void %s_user(dx_hdr *h) { %s *b = (%s *)h; %s(&b->val); }\n", name, box, box, inst.name)
+			user = name + "_user"
+		}
+	}
+	// The collector's last phases for a member: once its fields are let
+	// go, a value that holds secrets is zeroed where it lies, as the
+	// drop helper zeroes one after its drop (dropBody's Named case).
+	// _fshallow is phase 3 of a collected cycle's members (deox_core.c),
+	// _fields the release of a member a destructor kept.
+	fieldsWipe := ""
+	if types.StoresSecret(elem) {
+		fieldsWipe = " dx_rt_wipe(&b->val, sizeof b->val);"
+	}
+	fmt.Fprintf(&sb, "static void %s_fshallow(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.shallowFieldsStmt(elem, "b->val"), fieldsWipe)
+	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
+	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
 	return name
+}
+
+// dropConsumes reports whether n's drop method takes its receiver
+// whole (let T{...} = x, or x given to an own parameter): it cannot run
+// with the fields left in place, and the collector runs it fused.
+func (g *Gen) dropConsumes(n *types.Named) bool {
+	f := n.Method("drop")
+	if f == nil || f.Decl == nil || f.Decl.Receiver == nil {
+		return true
+	}
+	v := g.info.Defs[f.Decl.Receiver]
+	return v == nil || g.info.MovedParams[v]
+}
+
+// inPlaceDrop is n's drop method compiled to run on the value where it
+// is, its receiver a pointer to it, mut, so that nothing of it is
+// dropped at the end: the collector's first phase, which runs every
+// member's drop before any member's fields are released.
+func (g *Gen) inPlaceDrop(n *types.Named) *fnInst {
+	base := g.methodInstance(n, "drop", n.Method("drop"), nil)
+	key := "inplace:" + base.name
+	if name, ok := g.helpers[key]; ok {
+		return g.inPlace[name]
+	}
+	inst := &fnInst{fn: base.fn, binds: base.binds, name: g.uniqueName(base.name + "_inplace")}
+	sig := *base.sig
+	recv := *sig.Recv
+	recv.Mode = ast.Mut
+	sig.Recv = &recv
+	inst.sig = &sig
+	g.helpers[key] = inst.name
+	if g.inPlace == nil {
+		g.inPlace = map[string]*fnInst{}
+	}
+	g.inPlace[inst.name] = inst
+	g.fnQueue = append(g.fnQueue, inst)
+	g.protos.WriteString(g.signatureC(inst) + ";\n")
+	return inst
+}
+
+// shallowFieldsStmt releases what a value owns but its candidate
+// children and without its own drop method: the collector's third
+// phase, after the drop has run in the first.
+func (g *Gen) shallowFieldsStmt(t types.Type, lvalue string) string {
+	n, ok := t.(*types.Named)
+	if !ok || n.Method("drop") == nil {
+		return g.shallowDropStmt(t, lvalue)
+	}
+	key := "sfields:" + g.typeKey(t)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("dxh_fieldsshallow_" + g.mangle(t))
+		g.helpers[key] = name
+		ct := g.cType(t)
+		fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "static void %s(%s *v) {\n", name, ct)
+		g.shallow, g.structuralTop = true, true
+		g.dropBody(&sb, t, "(*v)")
+		g.shallow, g.structuralTop = false, false
+		sb.WriteString("}\n\n")
+		g.funcs.WriteString(sb.String())
+	}
+	return fmt.Sprintf("%s(&%s);", name, lvalue)
 }
 
 // traceFn returns a function visiting every candidate box directly
@@ -1484,6 +1654,12 @@ func (g *Gen) traceFn(t types.Type) string {
 
 func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 	switch x := t.(type) {
+	case *cellT:
+		// Through the cell, when there is one (a zero value has none),
+		// and out of line: the value inside may hold this type again.
+		if types.CanCycle(x.elem) {
+			fmt.Fprintf(sb, "\tif (%s != NULL) %s(&(%s)->val, visit, ctx);\n", path, g.traceFn(x.elem), path)
+		}
 	case *types.Ref:
 		if types.CanCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tvisit(&%s->hdr, ctx);\n", path)
@@ -1510,7 +1686,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			g.traceBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.traceBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.traceBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1520,7 +1696,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.traceBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.traceBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1607,12 +1783,122 @@ func (g *Gen) dropFn(t types.Type) string {
 	return name
 }
 
+// dropJob returns, made once per key, a helper that does what the last
+// handle of a heap object does, for DX_DROP_JOB (deox_core.h, #1377):
+// called at once where the stack has room, run without recursing or put
+// on the list of drops that wait where it is low, so that a chain of such objects a million long never recurses past
+// the stack. body writes its statements over obj, a and b.
+func (g *Gen) dropJob(key, base string, body func(sb *strings.Builder)) string {
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName(base)
+	g.helpers[key] = name
+	fmt.Fprintf(&g.protos, "static void %s(void *obj, uintptr_t a, uintptr_t b);\n", name)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static void %s(void *obj, uintptr_t a, uintptr_t b) {\n\t(void)a; (void)b;\n", name)
+	body(&sb)
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// dropMayNest reports whether the drop of a value of t can reach,
+// through what it owns, a value of t again, or something whose type it
+// cannot see (an interface value, a closure, a channel's buffer): only
+// then can drops nest without a bound, as a chain or a tree a million
+// deep does. Otherwise their nesting is bounded by how deep t's
+// declaration nests, and the drop of a box, a List or a Map of t calls
+// its helper at once, with no stack test (DX_DROP_JOB, #1377): most of
+// a page's drops are of plain structs and strings.
+func (g *Gen) dropMayNest(t types.Type) bool {
+	if g.mayNest == nil {
+		g.mayNest = map[string]bool{}
+	}
+	visiting := map[string]bool{}
+	var walk func(t types.Type) bool
+	walk = func(t types.Type) bool {
+		if isTrivial(t) {
+			return false
+		}
+		key := g.typeKey(t)
+		if v, ok := g.mayNest[key]; ok {
+			return v
+		}
+		if visiting[key] {
+			return true
+		}
+		visiting[key] = true
+		r := false
+		switch x := t.(type) {
+		case *cellT:
+			r = walk(x.elem)
+		case *types.Basic, *types.Weak, *types.Slice:
+		case *types.Tuple:
+			for _, e := range x.Elems {
+				r = r || walk(e)
+			}
+		case *types.Array:
+			r = walk(x.Elem)
+		case *types.Ref:
+			r = walk(x.Elem)
+		case *types.Named:
+			switch u := x.Underlying().(type) {
+			default:
+				r = walk(u)
+			case *types.Struct:
+				for _, f := range u.Fields {
+					r = r || walk(g.fieldT(x, f.Type))
+				}
+			case *types.Enum:
+				for _, v := range u.Variants {
+					for _, f := range v.Fields {
+						r = r || walk(g.fieldT(x, f.Type))
+					}
+				}
+			case *types.Interface:
+				r = true
+			case *types.Opaque:
+				switch x.Obj.Name() {
+				case "List", "Mutex":
+					r = walk(x.Args[0])
+				case "Map":
+					r = walk(x.Args[0]) || walk(x.Args[1])
+				default:
+					// A handle the runtime owns (a file, a task's
+					// node) holds nothing the program declared; one
+					// over a type argument may hold anything of it.
+					r = len(x.Args) > 0
+				}
+			}
+		default:
+			// A closure, a channel, anything not looked into.
+			r = true
+		}
+		delete(visiting, key)
+		g.mayNest[key] = r
+		return r
+	}
+	return walk(t)
+}
+
+// dropCall is DX_DROP_JOB where elem's drops may nest without a bound
+// (dropMayNest), and a plain call of the helper elsewhere.
+func (g *Gen) dropCall(nests bool, job, obj, a, b string) string {
+	if nests {
+		return fmt.Sprintf("DX_DROP_JOB(%s, %s, %s, %s);", job, obj, a, b)
+	}
+	return fmt.Sprintf("%s(%s, (uintptr_t)(%s), (uintptr_t)(%s));", job, obj, a, b)
+}
+
 // dropBody writes statements dropping the value at the C lvalue path.
 func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	if isTrivial(t) {
 		return
 	}
 	switch x := t.(type) {
+	case *cellT:
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "release"), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_drop(%s);\n", path)
 	case *types.Tuple:
@@ -1624,7 +1910,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Chan:
 		fmt.Fprintf(sb, "\tdx_chan_drop(%s);\n", path)
 	case *types.Signature:
-		fmt.Fprintf(sb, "\tif (%s.drop) %s.drop(%s.env);\n", path, path, path)
+		fmt.Fprintf(sb, "\tif (%s.drop) DX_DROP_PTR(%s.drop, %s.env);\n", path, path, path)
 	case *types.Ref:
 		if types.CanCycle(x.Elem) {
 			if !g.shallow {
@@ -1632,7 +1918,19 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			}
 			return
 		}
-		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) { %s dx_box_dead(&%s->hdr); }\n", path, g.dropStmt(x.Elem, path+"->val"), path)
+		// The box's last handle drops its value and frees it: by a
+		// helper, so that a chain of boxes can defer it (dropJob).
+		ct := g.cType(x)
+		job := g.dropJob("dropjob:ref:"+g.typeKey(x), "dxh_dropbox_"+g.mangle(x.Elem), func(jb *strings.Builder) {
+			wipe := ""
+			if types.StoresSecret(x.Elem) {
+				// A box of secrets is overwritten before it is freed,
+				// as a local is where its scope ends (docs/secrets.md).
+				wipe = "dx_rt_wipe(&p->val, sizeof p->val);"
+			}
+			fmt.Fprintf(jb, "\t%s p = obj;\n\t%s %s dx_box_dead(&p->hdr);\n", ct, g.dropStmt(x.Elem, "p->val"), wipe)
+		})
+		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) %s\n", path, g.dropCall(g.dropMayNest(x.Elem), job, path, "0", "0"))
 	case *types.Weak:
 		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
@@ -1642,6 +1940,15 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
 			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if types.StoresSecret(x) {
+				// The drop method has its receiver by value, a copy
+				// in its own frame: what it wipes is that copy. The
+				// value where it lies, a local, a field, a box's or a
+				// List's slot, is zeroed here, once the drop has run
+				// (SPEC §4.6): a keyed type's drop wipes where its
+				// keys are, whatever its body does.
+				fmt.Fprintf(sb, "\tdx_rt_wipe(&%s, sizeof %s);\n", path, path)
+			}
 			return
 		}
 		g.structuralTop = false
@@ -1656,7 +1963,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			g.dropBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.dropBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.dropBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1666,28 +1973,59 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.dropBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.dropBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) %s.vt->drop(%s.box);\n", path, path, path)
+			fmt.Fprintf(sb, "\tif (dx_dec(%s.box)) DX_DROP_HDR(%s.vt->drop, %s.box);\n", path, path, path)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s }\n", path, g.dropStmt(x.Args[0], path+".items[i]"))
-				if types.HoldsSecret(x.Args[0]) {
-					// Its whole capacity: what pop and truncate left
-					// past the length held secrets too.
-					fmt.Fprintf(sb, "\tdx_rt_wipe(%s.items, %s.cap * sizeof(%s));\n", path, path, g.cType(x.Args[0]))
+				// The buffer is counted: the last handle drops the
+				// elements and frees it (dx_list_dec).
+				elem := x.Args[0]
+				if isTrivial(elem) && !types.StoresSecret(elem) {
+					// Nothing in it to drop, nothing to recurse into.
+					fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) dx_list_free(%s.items);\n", path, path)
+					break
 				}
-				fmt.Fprintf(sb, "\tfree(%s.items);\n", path)
+				// The elements, then the buffer, by a helper over the
+				// items, the length and the capacity, so that lists of
+				// lists can defer it (dropJob).
+				et := g.cType(elem)
+				job := g.dropJob("dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem), func(jb *strings.Builder) {
+					fmt.Fprintf(jb, "\t%s *items = obj;\n\tfor (dx_size i = 0; i < (dx_size)a; i++) { %s }\n", et, g.dropStmt(elem, "items[i]"))
+					if types.StoresSecret(elem) {
+						// Its whole capacity: what pop and truncate left
+						// past the length held secrets too.
+						fmt.Fprintf(jb, "\tdx_rt_wipe(items, (dx_size)b * sizeof(%s));\n", et)
+					}
+					jb.WriteString("\tdx_list_free(items);\n")
+				})
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.items)) %s\n", path, g.dropCall(g.dropMayNest(elem), job, path+".items", path+".len", path+".cap"))
 			case "Map":
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tfree(%s.ents); free(%s.used);\n",
-					path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
-			case "strbuf":
-				fmt.Fprintf(sb, "\tdx_sb_drop(&%s.sb);\n", path)
+				// Counted as a list's buffer is: the entries, with the
+				// header in front of them (dx_list_alloc).
+				// The entries are wiped before the table is freed when its
+				// values store secrets, as a List's buffer is.
+				// By a helper over the entries, the capacity and the
+				// used flags, so that maps of maps can defer it (dropJob).
+				kt, vt := x.Args[0], x.Args[1]
+				secret := types.StoresSecret(vt) || types.StoresSecret(kt)
+				ent := g.cType(x) + "_ent"
+				job := g.dropJob("dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x), func(jb *strings.Builder) {
+					fmt.Fprintf(jb, "\t%s *ents = obj;\n\tuint8_t *used = (uint8_t *)b;\n", ent)
+					if !isTrivial(kt) || !isTrivial(vt) {
+						fmt.Fprintf(jb, "\tfor (dx_size i = 0; i < (dx_size)a; i++) { if (used[i]) { %s %s } }\n", g.dropStmt(kt, "ents[i].key"), g.dropStmt(vt, "ents[i].val"))
+					}
+					if secret {
+						jb.WriteString("\tdx_rt_wipe(ents, (dx_size)a * sizeof *ents);\n")
+					}
+					jb.WriteString("\tdx_list_free(ents); free(used);\n")
+				})
+				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) %s\n", path, g.dropCall(g.dropMayNest(kt) || g.dropMayNest(vt), job, path+".ents", path+".cap", path+".used"))
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
 			case "AtomicInt":
@@ -1781,6 +2119,9 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		return
 	}
 	switch x := t.(type) {
+	case *cellT:
+		// The copy shares the cell, which a change copies (cellMut).
+		fmt.Fprintf(sb, "\tif (%s != NULL) dx_inc(&%s->hdr);\n", src, src)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\t%s = dx_str_copy(%s);\n", dst, src)
 	case *types.Tuple:
@@ -1812,7 +2153,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			g.copyBody(sb, u, src, dst)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.copyBody(sb, f.Type, src+"."+fieldC(f.Name), dst+"."+fieldC(f.Name))
+				g.copyBody(sb, g.fieldT(x, f.Type), src+"."+fieldC(f.Name), dst+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + src + ".tag) {\n")
@@ -1823,7 +2164,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
 					p := fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i))
-					g.copyBody(sb, f.Type, src+p, dst+p)
+					g.copyBody(sb, g.fieldT(x, f.Type), src+p, dst+p)
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1835,16 +2176,23 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				et := g.cType(x.Args[0])
-				fmt.Fprintf(sb, "\t%s.items = malloc(sizeof(%s) * (%s.len ? %s.len : 1));\n\t%s.cap = %s.len;\n", dst, et, src, src, dst, src)
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) { %s.items[i] = %s(&%s.items[i]); }\n", src, dst, g.copyFn(x.Args[0]), src)
+				if !types.CanCycle(x.Args[0]) {
+					// The buffer is shared, and copied by the first
+					// change made through either (listUniqueFn).
+					fmt.Fprintf(sb, "\tdx_list_inc(%s.items);\n", src)
+					break
+				}
+				// Elements the collector traces are each counted once
+				// per list that holds them, which is what it subtracts
+				// when it walks a list: a list of them is never shared.
+				fmt.Fprintf(sb, "\t%s(&%s);\n", g.listCloneFn(x), dst)
 			case "Map":
-				et := g.cType(x) + "_ent"
-				fmt.Fprintf(sb, "\t%s.ents = malloc((%s.cap ? %s.cap : 1) * sizeof(%s));\n\t%s.used = calloc(%s.cap ? %s.cap : 1, 1);\n\tif (%s.cap) memcpy(%s.used, %s.used, %s.cap);\n", dst, src, src, et, dst, src, src, src, dst, src, src)
-				fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s.ents[i].key = %s(&%s.ents[i].key); %s.ents[i].val = %s(&%s.ents[i].val); } }\n",
-					src, src, dst, g.copyFn(x.Args[0]), src, dst, g.copyFn(x.Args[1]), src)
-			case "strbuf":
-				fmt.Fprintf(sb, "\t%s.sb = dx_sb_copy(&%s.sb);\n", dst, src)
+				if !types.CanCycle(x.Args[0]) && !types.CanCycle(x.Args[1]) {
+					// Shared, as a list's buffer is (listCopy).
+					fmt.Fprintf(sb, "\tdx_list_inc(%s.ents);\n", src)
+					break
+				}
+				fmt.Fprintf(sb, "\t%s(&%s);\n", g.mapCloneFn(x), dst)
 			case "Mutex", "AtomicInt", "WaitGroup":
 				fmt.Fprintf(sb, "\t%s.p = %s.p; dx_inc(&%s.p->hdr);\n", dst, src, src)
 			case "Node":
@@ -1856,6 +2204,131 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			}
 		}
 	}
+}
+
+// listCloneFn returns the name of a function giving the list *l a
+// buffer of its own: a copy of its elements in a new buffer, counted
+// once, with the old buffer's count dropped. It is what a change made
+// through a list whose buffer is shared does first (listMut), and what
+// a copy of a list the collector traces does at once.
+func (g *Gen) listCloneFn(t *types.Named) string {
+	key := "listclone:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_lclone_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	elem := t.Args[0]
+	et := g.cType(elem)
+	fmt.Fprintf(&g.protos, "static void %s(%s *l);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static __attribute__((noinline)) void %s(%s *l) {\n", name, ct)
+	fmt.Fprintf(&sb, "\t%s old = *l;\n\tl->items = NULL; l->cap = old.len;\n", ct)
+	fmt.Fprintf(&sb, "\tif (old.len == 0) { l->cap = 0; } else {\n\tl->items = dx_list_alloc(old.len, sizeof(%s), false);\n", et)
+	if isTrivial(elem) {
+		fmt.Fprintf(&sb, "\tmemcpy(l->items, old.items, old.len * sizeof(%s));\n", et)
+	} else {
+		fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.len; i++) l->items[i] = %s(&old.items[i]);\n", g.copyFn(elem))
+	}
+	sb.WriteString("\t}\n")
+	if !types.CanCycle(elem) {
+		// The old buffer was shared, so this drops a count; it frees
+		// the buffer only when another task dropped the last other
+		// handle meanwhile.
+		sb.WriteString("\t" + g.dropStmt(t, "old") + "\n")
+	}
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// mapCloneFn is listCloneFn for a Map: a copy of the table, its
+// entries copied, in a buffer of its own.
+func (g *Gen) mapCloneFn(t *types.Named) string {
+	key := "mapclone:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_mclone_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	ent := ct + "_ent"
+	fmt.Fprintf(&g.protos, "static void %s(%s *m);\n", name, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static __attribute__((noinline)) void %s(%s *m) {\n", name, ct)
+	fmt.Fprintf(&sb, "\t%s old = *m;\n\tif (old.cap == 0) return;\n", ct)
+	fmt.Fprintf(&sb, "\tm->ents = dx_list_alloc(old.cap, sizeof(%s), false);\n\tm->used = malloc(old.cap);\n\tif (m->used == NULL) dx_panic_cstr(\"out of memory\");\n\tmemcpy(m->used, old.used, old.cap);\n", ent)
+	fmt.Fprintf(&sb, "\tfor (dx_size i = 0; i < old.cap; i++) { if (old.used[i]) { m->ents[i].key = %s(&old.ents[i].key); m->ents[i].val = %s(&old.ents[i].val); } }\n",
+		g.copyFn(t.Args[0]), g.copyFn(t.Args[1]))
+	if !types.CanCycle(t.Args[0]) && !types.CanCycle(t.Args[1]) {
+		sb.WriteString("\t" + g.dropStmt(t, "old") + "\n")
+	}
+	sb.WriteString("}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// changeable reports whether the place e may be changed: rooted at a
+// variable declared mut, a mut parameter or binding, or reached through
+// a handle or a pointer. An element of a list or a map is made unique
+// (listMut) only in such a place, so that a read that went the way of a
+// write never copies, or drops a count of, a buffer it only borrows.
+func (g *Gen) changeable(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil {
+				return false
+			}
+			if sel.Kind == checker.SelPkgMember {
+				v, ok := sel.Obj.(*types.Var)
+				return ok && v.Mutable
+			}
+			if sel.Raw || sel.Derefs > 0 {
+				return true
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if g.info.IndexMuts[x] != nil {
+				return true
+			}
+			e = x.X
+		case *ast.UnaryExpr:
+			return x.Op == token.MUL
+		case *ast.Ident:
+			v, ok := g.info.Uses[x].(*types.Var)
+			return ok && (v.Mutable || v.MutBind || (v.IsParam && v.Mode == ast.Mut))
+		default:
+			return false
+		}
+	}
+}
+
+// listMut returns the statement that makes the list or map at the C
+// lvalue place its buffer's only holder before a change: nothing when
+// it is, a copy of the buffer when another handle shares it.
+func (g *Gen) listMut(t types.Type, place string) string {
+	n, ok := types.Underlying(t).(*types.Opaque)
+	if !ok || (n.Name != "List" && n.Name != "Map") {
+		return ""
+	}
+	lt, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	for _, a := range lt.Args {
+		if types.CanCycle(a) {
+			return "" // never shared (copyBody)
+		}
+	}
+	if n.Name == "Map" {
+		return fmt.Sprintf("if (__builtin_expect(!dx_list_unique((%s).ents), 0)) %s(&(%s));", place, g.mapCloneFn(lt), place)
+	}
+	return fmt.Sprintf("if (__builtin_expect(!dx_list_unique((%s).items), 0)) %s(&(%s));", place, g.listCloneFn(lt), place)
 }
 
 // shareFn returns the name of a function marking every counted object
@@ -1885,6 +2358,8 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 		return
 	}
 	switch x := t.(type) {
+	case *cellT:
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "share"), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_share(%s);\n", path)
 	case *types.Tuple:
@@ -1919,7 +2394,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			g.shareBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.shareBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.shareBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1929,20 +2404,24 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.shareBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.shareBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
 			sb.WriteString("\tdefault: break;\n\t}\n")
 		case *types.Interface:
-			fmt.Fprintf(sb, "\tdx_share(%s.box);\n", path)
+			// As for a ref: the box is marked with what its value
+			// holds, and a box already marked had them marked with it.
+			fmt.Fprintf(sb, "\tif (!(%s.box->flags & DX_SHARED)) {\n\tdx_share(%s.box);\n\tif (%s.vt->share) %s.vt->share(%s.box);\n\t}\n", path, path, path, path, path)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
+				fmt.Fprintf(sb, "\tdx_list_share(%s.items);\n", path)
 				if fn := g.shareFn(x.Args[0]); fn != "" {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) %s(&%s.items[i]);\n", path, fn, path)
 				}
 			case "Map":
+				fmt.Fprintf(sb, "\tdx_list_share(%s.ents);\n", path)
 				kf, vf := g.shareFn(x.Args[0]), g.shareFn(x.Args[1])
 				if kf != "" || vf != "" {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) {", path, path)
@@ -1997,6 +2476,46 @@ func eraseUnits(binds map[*types.TypeParam]types.Type) map[*types.TypeParam]type
 	return out
 }
 
+// ownBinds drops from a call's binds those of the calling function's
+// own type parameters that fn does not have. The checker records them
+// with a call made in a generic body, el's from div[M] holding div's M
+// beside el's; fn's body never names them, and with them in its key
+// every caller had an instance of its own: one el for each element
+// function, two of std/ui's launch (docs/web-page-size.md).
+func (g *Gen) ownBinds(fn *types.Func, binds map[*types.TypeParam]types.Type) map[*types.TypeParam]types.Type {
+	if len(binds) == 0 || g.fn == nil || g.fn.inst == nil || g.fn.inst.fn == nil || g.fn.inst.fn == fn {
+		return binds
+	}
+	caller := g.fn.inst.fn.Sig.TypeParams
+	if len(caller) == 0 {
+		return binds
+	}
+	owns := func(params []*types.TypeParam, tp *types.TypeParam) bool {
+		for _, p := range params {
+			if p == tp {
+				return true
+			}
+		}
+		return false
+	}
+	var out map[*types.TypeParam]types.Type
+	for tp := range binds {
+		if owns(caller, tp) && !owns(fn.Sig.TypeParams, tp) {
+			if out == nil {
+				out = make(map[*types.TypeParam]types.Type, len(binds))
+				for k, v := range binds {
+					out[k] = v
+				}
+			}
+			delete(out, tp)
+		}
+	}
+	if out == nil {
+		return binds
+	}
+	return out
+}
+
 func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) string {
 	binds = eraseUnits(binds)
 	key := fmt.Sprintf("%p", fn)
@@ -2011,9 +2530,63 @@ func (g *Gen) instKey(fn *types.Func, binds map[*types.TypeParam]types.Type) str
 	return key
 }
 
+// maxInstanceDepth is how deeply the type arguments of an instance may
+// nest, a type within a type (SPEC §11.21): a stop for what the
+// checker's refusal of polymorphic recursion misses, never reached by a
+// program the checker accepts.
+const maxInstanceDepth = 64
+
+// typeDepth is how deeply t nests types within types: 0 for a basic
+// type or a type parameter, 1 more than its deepest part otherwise.
+func typeDepth(t types.Type) int {
+	most := func(ts ...types.Type) int {
+		d := 0
+		for _, x := range ts {
+			if x != nil {
+				if n := typeDepth(x); n > d {
+					d = n
+				}
+			}
+		}
+		return d + 1
+	}
+	switch x := t.(type) {
+	case *types.Named:
+		if len(x.Args) == 0 {
+			return 0
+		}
+		return most(x.Args...)
+	case *types.Tuple:
+		return most(x.Elems...)
+	case *types.Ref:
+		return most(x.Elem)
+	case *types.Weak:
+		return most(x.Elem)
+	case *types.Array:
+		return most(x.Elem)
+	case *types.Slice:
+		return most(x.Elem)
+	case *types.Chan:
+		return most(x.Elem)
+	case *types.Ptr:
+		return most(x.Elem)
+	case *types.Signature:
+		var ts []types.Type
+		for _, p := range x.Params {
+			ts = append(ts, p.Type)
+		}
+		if x.Result != nil {
+			ts = append(ts, x.Result)
+		}
+		return most(ts...)
+	}
+	return 0
+}
+
 // instance returns the instance of fn under binds, queueing its emission.
 func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *fnInst {
 	binds = eraseUnits(binds)
+	binds = g.ownBinds(fn, binds)
 	// Substitute the current function's bindings into the new ones so an
 	// instance inside a generic body is fully concrete.
 	if g.fn != nil && len(g.fn.inst.binds) > 0 {
@@ -2026,6 +2599,16 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 	key := g.instKey(fn, binds)
 	if inst, ok := g.fnInsts[key]; ok {
 		return inst
+	}
+	for tp, t := range binds {
+		if d := typeDepth(t); d > maxInstanceDepth {
+			// The checker refuses a cycle of instantiations whose types
+			// grow (SPEC §11.21, instcycle.go); one that reaches here is
+			// a bug of the checker's, said rather than compiled without
+			// end.
+			g.errorf("internal: %s is instantiated with %s = %s, a type nested %d deep, past the %d instances may nest: the checker should have refused this as polymorphic recursion (SPEC §11.21)", fn.Name(), tp.Name, t, d, maxInstanceDepth)
+			return &fnInst{fn: fn, binds: binds, name: "dx_missing", sig: &types.Signature{}}
+		}
 	}
 	base := "dxf_" + g.pkgPrefix(fn.Pkg)
 	if fn.Recv != nil {
@@ -2040,22 +2623,33 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		for tp := range binds {
 			keys = append(keys, tp)
 		}
+		// Two parameters may share an index and a name, a method's T
+		// and its receiver's, as when Option[T].take calls replace[T]:
+		// what they are bound to settles their order, so that the name
+		// is the same in every build.
+		mangled := map[*types.TypeParam]string{}
+		for _, tp := range keys {
+			mangled[tp] = g.mangle(binds[tp])
+		}
 		sort.Slice(keys, func(i, j int) bool {
 			if keys[i].Index != keys[j].Index {
 				return keys[i].Index < keys[j].Index
 			}
-			return keys[i].Name < keys[j].Name
+			if keys[i].Name != keys[j].Name {
+				return keys[i].Name < keys[j].Name
+			}
+			return mangled[keys[i]] < mangled[keys[j]]
 		})
 		var parts []string
 		for _, tp := range keys {
-			parts = append(parts, g.mangle(binds[tp]))
+			parts = append(parts, mangled[tp])
 		}
 		base += "__" + strings.Join(parts, "_")
 	}
 	inst := &fnInst{fn: fn, binds: binds, name: g.uniqueName(base)}
 	inst.sig = types.Subst(fn.Sig, binds).(*types.Signature)
 	if inst.sig.ResultMut {
-		// index_mut's -> borrow mut E is the address of the place it
+		// index_mut's -> mut E is the address of the place it
 		// returns, a raw pointer to both backends (docs/operators.md).
 		s := *inst.sig
 		s.Result = &types.Ptr{Elem: s.Result, Mut: true}
@@ -2069,14 +2663,17 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		if fn.Pkg != g.pkg {
 			// Defined in its own package's unit: a declaration is enough.
 			g.protos.WriteString(g.signatureC(inst) + ";\n")
+			g.scrubProto(inst)
 			return inst
 		}
-	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain && !fnAttr(fn, "inline")) {
+	} else if plainFunc(fn) && (g.pkg == nil || fn.Pkg.IsMain || fnAttr(fn, "inline")) {
 		// A program built as one unit, as the LLVM backend builds every
-		// program, or a function of the main package: the function is
-		// static, and still goes by the name it has under separate
-		// compilation, so that a panic trace and a profile read
-		// package.function whichever way it was built.
+		// program, a function of the main package, or an @inline one,
+		// a static copy in each unit that calls it: the function goes
+		// by the name it has under separate compilation, so that a
+		// panic trace and a profile read package.function whichever way
+		// it was built. Without optimisation an @inline function keeps
+		// its frame (DX_INLINE), and the trace names it.
 		inst.name = externalName(fn)
 	}
 	if fn.Extern == "js" {
@@ -2084,7 +2681,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		return inst
 	}
 	if fn.Extern != "" {
-		// A C function: declared from its deoxlang signature under a
+		// A C function: declared from its deox signature under a
 		// private name bound to the real symbol, so the declaration can
 		// never clash with a header the runtime includes.
 		inst.name = g.uniqueName("dxx_" + sanitize(fn.Name()))
@@ -2092,7 +2689,7 @@ func (g *Gen) instance(fn *types.Func, binds map[*types.TypeParam]types.Type) *f
 		return inst
 	}
 	g.fnQueue = append(g.fnQueue, inst)
-	if g.bridge && g.llEligible(fn) {
+	if g.bridge && g.llEligible(fn) && !g.jsGlue(fn) {
 		// Defined in IR as ll_<name> under the IR's convention; the C
 		// name is a thunk with the C convention, so generated C (a
 		// generic instance, a helper) calls it as any function.
@@ -2184,11 +2781,16 @@ func (g *Gen) signatureC(inst *fnInst) string {
 var leafSink func(name string, need int)
 
 // inlineAttrC spells @inline and @cold for the C compiler (SYNTAX §16).
-// @inline is always_inline, which also holds without optimisation; a
-// function that reaches itself cannot be inlined into itself, and
+// @inline is always_inline where the C compiler optimises (DX_INLINE,
+// deox.h) and the hint alone at -O0, where inlining would sum every
+// call's locals into the caller's frame; a function that reaches itself cannot be inlined into itself, and
 // there the attribute is the hint `inline` only. @cold keeps the
 // function out of line and out of the way of the hot code; @noinline
-// only keeps it out of line.
+// only keeps it out of line. A function with a unit of its own (external)
+// keeps those two: what is called in its unit, the main package's
+// included under a -profile build, may be inlined there by the C
+// compiler as any other. It takes no `inline`, which in C changes an
+// external definition's linkage; an @inline function is never external.
 func (g *Gen) inlineAttrC(inst *fnInst) string {
 	switch {
 	case g.ll == nil && g.isProgramMain(inst.fn):
@@ -2200,16 +2802,26 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		// LLVM backend this is the C entry of the IR definition, which
 		// keeps its own frame: the entry is better folded away.
 		return "__attribute__((noinline)) "
-	case inst.external || inst.fn == nil:
+	case inst.fn == nil:
 		return ""
-	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
-		return "inline "
-	case fnAttr(inst.fn, "inline"):
-		return "inline __attribute__((always_inline)) "
+	case inst.fn.Builtin && (strings.HasPrefix(inst.name, "dxf_Simd_") || strings.HasPrefix(inst.name, "dxf_Mask_")):
+		// A lane operation is its caller's code at every level: out of
+		// line it is compiled without the caller's @cpu features, and
+		// in a kernel on the wide registers its SSE instructions would
+		// run between the 256-bit ones (#971).
+		return "DX_INLINE_KERNEL "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
 	case fnAttr(inst.fn, "noinline"):
 		return "__attribute__((noinline)) "
+	case inst.external:
+		return ""
+	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
+		return "inline "
+	case fnAttr(inst.fn, "inline") && g.cpuHelper(inst.fn):
+		return "DX_INLINE_KERNEL "
+	case fnAttr(inst.fn, "inline"):
+		return "DX_INLINE "
 	}
 	return ""
 }
@@ -2244,7 +2856,10 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	if g.bridge && g.llEligible(inst.fn) {
 		g.ll.emitFunc(inst)
-		return
+		if !g.jsGlue(inst.fn) {
+			return
+		}
+		// Glue has a C body too, for its C callers (jsGlue).
 	}
 	if inst.fn.Builtin || inst.fn.Decl == nil || inst.fn.Decl.Body == nil {
 		g.emitBuiltin(inst)
@@ -2254,6 +2869,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs.ptrParams = true
 	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
+	fs.scrub = g.scrubs(inst)
 	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
 		leafSink(inst.name, need)
@@ -2263,9 +2879,15 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	if g.debug {
 		g.begin(fs, g.fileOf(d), d.Pos())
 	}
+	fs.srcFile = g.fileOf(d)
 	sig := inst.sig
 	fs.retType = sig.Result
-	fs.frameVars = g.deferVars(d.Body)
+	if !fs.noCheck {
+		// What a deferred statement reads lives in the frame, where
+		// the handler finds it; a function that does not unwind has
+		// no handler (leaf.go).
+		fs.frameVars = g.deferVars(d.Body)
+	}
 	g.pushScope(false, "")
 	// Parameters become locals: own parameters carry drop flags, mut
 	// parameters are pointers, borrows are plain.
@@ -2298,19 +2920,32 @@ func (g *Gen) emitFunc(inst *fnInst) {
 		g.endOfValueFn(sig)
 	}
 	g.fn = nil
-	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 {
+	if mask := g.fxMask(inst.fn); fs.noPanic || mask != 0 || g.fxBounded(inst.fn) || fs.scrub {
 		// A body behind an entry: for the check of a @nopanic chain's
 		// stack (nopanic.go), for the sanitizer's push of the effects
-		// (effects.go), or both.
+		// (effects.go), for the scrub of the stack a function that
+		// holds secrets used (scrub.go), or for more than one.
 		header := g.signatureC(inst)
 		suffix, need := "_fx", 0
-		if fs.noPanic {
+		switch {
+		case fs.noPanic:
 			suffix, need = "_np", g.noPanicNeed(inst.fn, inst.binds)
+		case mask == 0 && !g.fxBounded(inst.fn):
+			suffix = "_sb"
 		}
 		body := bodyHeader(header, inst, suffix)
 		fmt.Fprintf(&g.protos, "%s;\n", body)
 		g.funcs.WriteString(g.cpuBody(inst, body, g.assemble(body, fs, inst.name)))
-		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask))
+		if fs.scrub && suffix != "_sb" {
+			// Both: NAME_sb is the other entry, which a function that
+			// holds secrets calls, and the one under the name scrubs
+			// around it (scrub.go).
+			inner := bodyHeader(header, inst, "_sb")
+			fmt.Fprintf(&g.protos, "%s;\n", inner)
+			g.funcs.WriteString(g.entryC(inst, inner, suffix, need, mask, false))
+			suffix, need, mask = "_sb", 0, 0
+		}
+		g.funcs.WriteString(g.entryC(inst, header, suffix, need, mask, fs.scrub))
 		return
 	}
 	fs.prologue = g.replSlot(inst)
@@ -2349,6 +2984,14 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	switch p.Mode {
 	case ast.Mut:
 		cv.ptr = true
+		if g.fn.frameVars[v] {
+			// A deferred statement mentions it: the address goes in
+			// the frame, where the handler finds it, as a match mut
+			// binding's does.
+			cv.inFrame = true
+			cv.name = g.frameSlot(g.cType(cv.typ)+" *", cname)
+			g.w("%s = %s;", cv.name, cname)
+		}
 	case ast.Borrow:
 		// A large borrowed value arrives by address and is read
 		// through it (conv.go); one that a deferred statement
@@ -2461,16 +3104,25 @@ func (g *Gen) eqFn(t types.Type) string {
 	return name
 }
 
-// cmpFn returns the name of a helper that orders two values of a type
-// with a compare() method: negative, zero or positive. It is empty for
-// a type that has none.
+// cmpFn returns the name of a helper that orders two values of a type:
+// negative, zero or positive. A type's compare() method decides when it
+// has one; a struct, an enum or a tuple that the checker found ordered
+// without one is compared field by field (derivedCmpFn). It is empty for
+// any other type.
 func (g *Gen) cmpFn(t types.Type) string {
 	n, ok := t.(*types.Named)
 	if !ok {
+		if _, ok := t.(*types.Tuple); ok {
+			return g.derivedCmpFn(t)
+		}
 		return ""
 	}
 	f := n.Method("compare")
 	if f == nil {
+		switch n.Underlying().(type) {
+		case *types.Struct, *types.Enum, *types.Tuple:
+			return g.derivedCmpFn(t)
+		}
 		return ""
 	}
 	key := "cmp:" + g.typeKey(t)
@@ -2486,9 +3138,95 @@ func (g *Gen) cmpFn(t types.Type) string {
 	return name
 }
 
+// derivedCmpFn returns a helper ordering two values of a struct, an
+// enum or a tuple with no compare() of its own: field by field in
+// declaration order, the first that differs deciding, and an enum by its
+// variant's place in the declaration before its payload (SPEC §3).
+func (g *Gen) derivedCmpFn(t types.Type) string {
+	key := "cmp:" + g.typeKey(t)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_cmp_" + g.mangle(t))
+	g.helpers[key] = name
+	ct := g.cType(t)
+	fmt.Fprintf(&g.protos, "static int64_t %s(%s const *a, %s const *b);\n", name, ct, ct)
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "static int64_t %s(%s const *a, %s const *b) {\n\tint64_t r_ = 0;\n", name, ct, ct)
+	field := func(ft types.Type, path string) {
+		fmt.Fprintf(&sb, "\tr_ = %s; if (r_ != 0) return r_;\n", g.cmpExpr(ft, "(*a)"+path, "(*b)"+path))
+	}
+	switch u := types.Underlying(t).(type) {
+	case *types.Tuple:
+		for i, e := range u.Elems {
+			field(e, fmt.Sprintf("._%d", i))
+		}
+	case *types.Struct:
+		for _, f := range u.Fields {
+			field(g.fieldT(t, f.Type), "."+fieldC(f.Name))
+		}
+	case *types.Enum:
+		if n, ok := t.(*types.Named); ok && g.optionType != nil && n.Origin() == g.optionType {
+			// An Option orders None first, as Rust's and Swift's do,
+			// whatever the prelude's order of its variants (SPEC §3).
+			none := 0
+			for _, v := range u.Variants {
+				if v.Name == "None" {
+					none = v.Index
+				}
+			}
+			fmt.Fprintf(&sb, "\tif (a->tag != b->tag) return a->tag == %d ? -1 : 1;\n\tswitch (a->tag) {\n", none)
+		} else {
+			sb.WriteString("\tif (a->tag != b->tag) return (a->tag > b->tag) - (a->tag < b->tag);\n\tswitch (a->tag) {\n")
+		}
+		for _, v := range u.Variants {
+			if len(v.Fields) == 0 {
+				continue
+			}
+			fmt.Fprintf(&sb, "\tcase %d:\n", v.Index)
+			for i, f := range v.Fields {
+				field(g.fieldT(t, f.Type), fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i)))
+			}
+			sb.WriteString("\t\tbreak;\n")
+		}
+		sb.WriteString("\tdefault: break;\n\t}\n")
+	}
+	sb.WriteString("\treturn r_;\n}\n\n")
+	g.funcs.WriteString(sb.String())
+	return name
+}
+
+// cmpExpr returns a C expression ordering two lvalues of type t, a field
+// of a type that derives its order: negative, zero or positive.
+func (g *Gen) cmpExpr(t types.Type, a, b string) string {
+	if c, ok := t.(*cellT); ok {
+		return g.cmpExpr(c.elem, "("+a+")->val", "("+b+")->val")
+	}
+	if fn := g.cmpFn(t); fn != "" {
+		return fmt.Sprintf("%s(&%s, &%s)", fn, a, b)
+	}
+	x, ok := types.Underlying(t).(*types.Basic)
+	if !ok {
+		g.unsupported("ordering values of type " + t.String())
+		return "0"
+	}
+	switch {
+	case x.Kind == types.String || x.Kind == types.Bytes:
+		return fmt.Sprintf("(int64_t)dx_str_cmp(%s, %s)", a, b)
+	case x.IsHalf():
+		return fmt.Sprintf("(int64_t)((dx_%s_to_f32(%s) > dx_%s_to_f32(%s)) - (dx_%s_to_f32(%s) < dx_%s_to_f32(%s)))", x.Name, a, x.Name, b, x.Name, a, x.Name, b)
+	case wideKind(x) != "":
+		return fmt.Sprintf("(int64_t)dx_%s_cmp(%s, %s)", wideKind(x), a, b)
+	}
+	return fmt.Sprintf("(int64_t)((%s > %s) - (%s < %s))", a, b, a, b)
+}
+
 // eqExpr returns a C expression comparing two lvalues of type t.
 func (g *Gen) eqExpr(t types.Type, a, b string) string {
 	switch x := t.(type) {
+	case *cellT:
+		// Out of line: the value inside may hold this type again.
+		return fmt.Sprintf("%s(&(%s)->val, &(%s)->val)", g.eqFn(x.elem), a, b)
 	case *types.Basic:
 		if x.Kind == types.String || x.Kind == types.Bytes {
 			return fmt.Sprintf("dx_str_eq(%s, %s)", a, b)
@@ -2529,7 +3267,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			}
 			var parts []string
 			for _, f := range u.Fields {
-				parts = append(parts, g.eqExpr(f.Type, a+"."+fieldC(f.Name), b+"."+fieldC(f.Name)))
+				parts = append(parts, g.eqExpr(g.fieldT(x, f.Type), a+"."+fieldC(f.Name), b+"."+fieldC(f.Name)))
 			}
 			return "(" + strings.Join(parts, " && ") + ")"
 		case *types.Enum:
@@ -2545,7 +3283,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 				fmt.Fprintf(&sb, " case %d:", v.Index)
 				for i, f := range v.Fields {
 					p := fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i))
-					fmt.Fprintf(&sb, " r_ = r_ && %s;", g.eqExpr(f.Type, a+p, b+p))
+					fmt.Fprintf(&sb, " r_ = r_ && %s;", g.eqExpr(g.fieldT(x, f.Type), a+p, b+p))
 				}
 				sb.WriteString(" break;")
 			}
@@ -2638,6 +3376,9 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		fmt.Fprintf(sb, "\tdx_hash_word(&h, (uint64_t)(%s));\n", expr)
 	}
 	switch x := t.(type) {
+	case *cellT:
+		// Out of line: the value inside may hold this type again.
+		fmt.Fprintf(sb, "\tdx_hash_word(&h, %s(&(%s)->val));\n", g.hashFn(x.elem), path)
 	case *types.Basic:
 		switch {
 		case x.Kind == types.String || x.Kind == types.Bytes:
@@ -2672,7 +3413,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.hashBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.hashBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
@@ -2690,7 +3431,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.hashBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.hashBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}

@@ -3,7 +3,7 @@ import "math/decimal"
 import "time"
 
 struct Sink {
-    sb: strbuf
+    sb: string
 }
 
 fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
@@ -13,15 +13,15 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
 
 struct Ledger {
     pub account: string
-    pub qty: Option[i64]
+    pub qty: i64?
     pub price: decimal.Decimal
-    pub rate: Option[f64]
-    pub ok: Option[bool]
-    pub at: Option[time.Date]
+    pub rate: float?
+    pub ok: bool?
+    pub at: time.Date?
 }
 
 fn ledger() -> List[Ledger] {
-    let mut out = List[Ledger]()
+    let mut out = [Ledger][]
     out.push(Ledger{ account: "Smith, J.", qty: Some(3), price: dec("19.99"), rate: Some(0.1 + 0.2), ok: Some(true), at: Some(time.datetime(2026, 11, 28, 12, 34, 56)) })
     out.push(Ledger{ account: "say \"hi\"\nthere", qty: None, price: dec("-0.5"), rate: Some(1e300), ok: None, at: Some(time.date(1999, 12, 31)) })
     out.push(Ledger{ account: "été", qty: Some(-9000000000), price: dec("1000000"), rate: None, ok: Some(false), at: None })
@@ -29,13 +29,13 @@ fn ledger() -> List[Ledger] {
     return out
 }
 
-@test fn round_trips_through_csv() -> Result[(), Error] {
+@test fn round_trips_through_csv() -> ()! {
     let rows = ledger()
     let f = from_rows[Ledger](rows)?
     let text = f.to_csv()
-    let mut sink = Sink{ sb: strbuf() }
+    let mut sink = Sink{ sb: "" }
     f.write_csv(&sink)?
-    assert(sink.sb.copy().into_string() == text, "write_csv writes to_csv")
+    assert(sink.sb == text, "write_csv writes to_csv")
     let g = read_csv(io.string_reader(text), schema[Ledger]())?
     let back = g.rows[Ledger]()?
     assert(back.len() == rows.len(), f"{back.len()} rows")
@@ -45,7 +45,7 @@ fn ledger() -> List[Ledger] {
         assert(a.account == b.account && a.qty == b.qty && a.ok == b.ok, f"row {i}: {b.account}")
         assert(a.price.equals(b.price), f"row {i}: {b.price}")
         let same_rate = match (a.rate, b.rate) {
-            (Some(x), Some(y)) => f64.to_bits(x) == f64.to_bits(y)
+            (Some(x), Some(y)) => float.to_bits(x) == float.to_bits(y)
             (None, None)       => true
             _                  => false
         }
@@ -60,7 +60,7 @@ fn ledger() -> List[Ledger] {
     // The scale of the column is the largest of its values.
     assert(dec_scale(g.column("price")?.kind()) == 3, "price at scale 3")
     // Columns the schema does not name are left out, in its order.
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: "qty", kind: Type.I64 })
     fields.push(Field{ name: "account", kind: Type.Str })
     let h = read_csv(io.string_reader(text), fields)?
@@ -68,7 +68,7 @@ fn ledger() -> List[Ledger] {
     return Ok(())
 }
 
-@test fn inference_on_each_kind() -> Result[(), Error] {
+@test fn inference_on_each_kind() -> ()! {
     let text = "i,d,m,f,e,b,s,n,bi,z\n1,19.99,1,1e3,inf,true,EUR,,true,0.10\n-2,0.5,2.250,2.5,nan,FALSE,,,1,1.5\n3,,7,,-1E-2,,x,,,\n"
     let f = read_csv_infer(io.string_reader(text))?
     let want: [10]string = [
@@ -83,7 +83,7 @@ fn ledger() -> List[Ledger] {
         "str",
         "decimal[38,2]",
     ]
-    for k in 0..10 as size {
+    for k in 0..10 as int {
         assert(f.cols[k].kind().name() == want[k], f"column {f.cols[k].name()} is {f.cols[k].kind().name()} where {want[k]}")
     }
     assert(f.height() == 3, "three rows")
@@ -115,7 +115,7 @@ fn ledger() -> List[Ledger] {
 }
 
 @test fn read_errors() {
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: "qty", kind: Type.I64 })
     let cases: [4](string, string) = [
         ("qty\n1\nx\n", "frame: line 3, column \"qty\": \"x\" is not an integer; read the column as str, with read_csv and a schema, and cast it"),
@@ -123,14 +123,14 @@ fn ledger() -> List[Ledger] {
         ("", "frame: the text has no header; its first record names the columns"),
         ("qty\n1\n\"2\n", "frame: csv: line 3, column 1: the quoted field that opens here never closes"),
     ]
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         let (text, want) = cases[k]
         match read_csv(io.string_reader(text), fields) {
             Ok(_)  => panic(f"{text} read")
             Err(e) => assert(e.message() == want, e.message())
         }
     }
-    let mut cents = List[Field]()
+    let mut cents = [Field][]
     cents.push(Field{ name: "p", kind: Type.Dec(scale: 2) })
     match read_csv(io.string_reader("p\n1.5\n1.255\n"), cents) {
         Ok(_)  => panic("1.255 at scale 2")
@@ -144,16 +144,48 @@ fn ledger() -> List[Ledger] {
 }
 
 // A file of many rows, read in chunks; every value lands in its column.
-@test fn many_rows() -> Result[(), Error] {
-    let mut sb = strbuf()
+@test fn many_rows() -> ()! {
+    let mut sb = ""
     sb.push("id,name,amount\n")
-    let n: size = 100000
+    let n: int = 100000
     for i in 0..n { sb.push(f"{i},n{i % 97},{i % 1000}.{i % 100:02}\n") }
-    let f = read_csv_infer(io.string_reader(sb.into_string()))?
+    let f = read_csv_infer(io.string_reader(sb))?
     assert(f.height() == n, f"{f.height()} rows")
     let name = f.column("name")?
     assert(name.str_at(n - 1) == f"n{(n - 1) % 97}" && name.kind().name() == "str", "the last name")
     let amount = f.column("amount")?
     assert(amount.kind().name() == "decimal[38,2]" && amount.dval(12345)?.format() == "345.45", "an amount")
+    return Ok(())
+}
+
+// A field of f64 makes a float column, as a field of float does, and
+// a float column fills one (#955).
+struct FloatRow {
+    pub price: float
+    pub fee: float?
+}
+
+struct SizedRow {
+    pub price: f64
+    pub fee: f64?
+}
+
+@test fn an_f64_field_is_a_float_column() -> ()! {
+    let f: List[FloatRow] = [
+        FloatRow{ price: 2.5, fee: Some(0.125) },
+        FloatRow{ price: -1e-3, fee: None },
+    ]
+    let s: List[SizedRow] = [
+        SizedRow{ price: 2.5, fee: Some(0.125) },
+        SizedRow{ price: -1e-3, fee: None },
+    ]
+    let ff = from_rows[FloatRow](f[..])?
+    let fs = from_rows[SizedRow](s[..])?
+    assert(f"{fs}" == f"{ff}", f"the frame of f64 rows is {fs}, and of the float rows {ff}")
+    // Either struct reads either frame.
+    let back = ff.rows[SizedRow]()?
+    assert(back.len() == 2 && back[0].price == 2.5 && back[0].fee == Some(0.125 as f64) && back[1].price == -1e-3 && back[1].fee == None, "f64 rows of a float frame")
+    let other = fs.rows[FloatRow]()?
+    assert(other[0].price == 2.5 && other[1].fee == None, "float rows of the frame f64 rows made")
     return Ok(())
 }

@@ -74,6 +74,63 @@ func convertible(to, from types.Type) bool {
 	return false
 }
 
+// sliceView reports whether x as T views a slice as a slice of its
+// elements' other name: a []float as a []f64 or a []int as a []i64,
+// either way, the elements with one unit or none (SPEC §4.4). The two
+// are one layout, so nothing is copied.
+func sliceView(to, from types.Type) bool {
+	ts, ok1 := to.(*types.Slice)
+	fs, ok2 := from.(*types.Slice)
+	if !ok1 || !ok2 {
+		return false
+	}
+	tb, ok1 := narrowed(ts.Elem).(*types.Basic)
+	fb, ok2 := narrowed(fs.Elem).(*types.Basic)
+	if !ok1 || !ok2 || !tb.Unit.Equal(fb.Unit) {
+		return false
+	}
+	pair := func(a, b types.BasicKind) bool {
+		return (tb.Kind == a && fb.Kind == b) || (tb.Kind == b && fb.Kind == a)
+	}
+	return pair(types.Float, types.F64) || pair(types.Int, types.I64)
+}
+
+// narrowed is t, or the type an arm of a match type fixes it as when
+// t is the type parameter matched: in the arm `float =>` of a match
+// type T, a []T is a []float, and is viewed as one.
+func narrowed(t types.Type) types.Type {
+	if p, ok := t.(*types.TypeParam); ok && p.Narrow != nil {
+		return p.Narrow
+	}
+	return t
+}
+
+// sliceViewHint says why x as T, between two slices, is not a view,
+// and what is; "" when either is not a slice.
+func sliceViewHint(to, from types.Type) string {
+	ts, ok1 := to.(*types.Slice)
+	fs, ok2 := from.(*types.Slice)
+	if ok1 && !ok2 {
+		if n, ok := from.(*types.Named); ok && len(n.Args) == 1 && sliceView(to, &types.Slice{Elem: n.Args[0]}) {
+			return "a view is taken of a slice; view the whole of it first, x[..] as " + to.String()
+		}
+	}
+	if !ok1 || !ok2 {
+		return ""
+	}
+	for _, side := range []types.Type{fs.Elem, ts.Elem} {
+		if p, ok := side.(*types.TypeParam); ok && p.Narrow == nil {
+			return "a []" + p.Name + " is viewed where " + p.Name + " is one type: in an arm of match type " + p.Name + " that names it alone, float => ... x as []f64"
+		}
+	}
+	if tb, ok := narrowed(ts.Elem).(*types.Basic); ok {
+		if fb, ok := narrowed(fs.Elem).(*types.Basic); ok && (tb.Kind == fb.Kind || sliceView(&types.Slice{Elem: types.Typ[tb.Kind]}, &types.Slice{Elem: types.Typ[fb.Kind]})) {
+			return "the elements' units differ, and a view changes no element; convert the elements one by one"
+		}
+	}
+	return "a slice is viewed as another only between []float and []f64 and between []int and []i64, which are one layout; convert the elements one by one into a new list"
+}
+
 // namedConversion handles T(x) for a T that is not a number: the value
 // keeps its representation and takes the other name. It moves x.
 func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
@@ -84,11 +141,32 @@ func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
 	if x.mode == invalid {
 		return x
 	}
+	if t == types.Typ[types.Invalid] {
+		// The type is refused already, as x as size is: once is enough.
+		return c.invalidOp(e.At)
+	}
 	if x.isUntyped() {
 		x.typ = c.assignTo(x, hint, "conversion", x.pos)
 	}
+	if sliceView(t, x.typ) {
+		// The same elements under their other name: x is not moved,
+		// and the view is as mutable as x is, so that &(x as []f64)
+		// is to x what &x[..] is.
+		c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: t, Args: []ast.Expr{e.Args[0].Value}, Conv: "view"}
+		v := *x
+		v.typ = t
+		v.pos = e.At
+		if _, ok := unparen(e.Args[0].Value).(*ast.Ident); !ok {
+			// &(x as []f64) is taken of a slice that has a name: a
+			// view of a view, xs[a..b] as []f64, is read only.
+			v.place = false
+		}
+		return &v
+	}
 	if !convertible(t, x.typ) {
 		switch {
+		case sliceViewHint(t, x.typ) != "":
+			c.errorf(e.At, "cannot convert %s to %s: %s", x.typ, t, sliceViewHint(t, x.typ))
 		case isEnumType(t) && types.IsInteger(x.typ):
 			c.errorf(e.At, "cannot convert to %s; write %s.from_ordinal(n), which is None when n is not a variant's ordinal, or name the variant", t, t)
 		case isBool(t) && hint == nil && (types.IsNumeric(x.typ) || isRuneType(x.typ)):
@@ -138,6 +216,8 @@ func (c *Checker) namesType(e ast.Expr) bool {
 	case *ast.TypeExpr:
 		return true
 	case *ast.ParenExpr:
+		return c.namesType(x.X)
+	case *ast.TryExpr:
 		return c.namesType(x.X)
 	case *ast.TupleLit:
 		for _, el := range x.Elems {

@@ -11,6 +11,6 @@ struct Label {
 
 fn main() {
     let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
-    print("made")
+    println("made")
     discard ffi.Handle[Label].get(h.ptr())
 }

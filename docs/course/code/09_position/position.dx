@@ -1,0 +1,11 @@
+/// position returns where wanted first is in xs, counting from 0, and
+/// None when it is not there.
+fn position[T: equatable](xs: []T, wanted: T) -> int? {
+    panic("todo: position")
+}
+
+/// last_position returns where wanted last is in xs, and None when it
+/// is not there.
+fn last_position[T: equatable](xs: []T, wanted: T) -> int? {
+    panic("todo: last_position")
+}

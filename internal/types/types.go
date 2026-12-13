@@ -1,4 +1,4 @@
-// Package types defines the semantic types of deoxlang and the
+// Package types defines the semantic types of deox and the
 // predicates the checker needs over them: identity, assignability,
 // instantiation of generics, unification for inference, and the ownership
 // properties from SPEC.md (trivial, copyable, shareable).
@@ -6,6 +6,7 @@ package types
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -45,6 +46,9 @@ const (
 	F64
 	F16  // IEEE 754 binary16
 	BF16 // bfloat16: an f32's sign, exponent and top 7 bits of fraction
+	// Float is float, the default float (#608 step 5): IEEE 754
+	// binary64 as f64 is, and a type of its own, as int is beside i64.
+	Float
 	Rune
 	String
 	Bytes
@@ -84,7 +88,7 @@ var basicNames = []struct {
 	{Invalid, "invalid"}, {Bool, "bool"}, {Int, "int"}, {Uint, "uint"}, {Size, "size"}, {Offset, "offset"},
 	{I8, "i8"}, {I16, "i16"}, {I32, "i32"}, {I64, "i64"}, {I128, "i128"},
 	{U8, "u8"}, {U16, "u16"}, {U32, "u32"}, {U64, "u64"}, {U128, "u128"},
-	{F32, "f32"}, {F64, "f64"}, {F16, "f16"}, {BF16, "bf16"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
+	{F32, "f32"}, {F64, "f64"}, {F16, "f16"}, {BF16, "bf16"}, {Float, "float"}, {Rune, "rune"}, {String, "string"}, {Bytes, "bytes"},
 	{Never, "never"},
 	{UntypedInt, "untyped int"}, {UntypedFloat, "untyped float"}, {UntypedNil, "untyped nil"},
 	{UntypedRune, "rune"},
@@ -94,6 +98,11 @@ func init() {
 	for _, bn := range basicNames {
 		Typ[bn.k] = &Basic{Kind: bn.k, Name: bn.n}
 	}
+	// Lengths, capacities, indices and offsets are int (#608 step 5).
+	// Until std, the examples and the tests are renamed, size and
+	// offset are other names of int itself.
+	Typ[Size] = Typ[Int]
+	Typ[Offset] = Typ[Int]
 }
 
 func (b *Basic) IsUntyped() bool { return b.Kind >= UntypedInt }
@@ -104,8 +113,12 @@ func (b *Basic) IsUnsigned() bool {
 	return b.Kind == Uint || b.Kind == Size || (b.Kind >= U8 && b.Kind <= U128)
 }
 func (b *Basic) IsFloat() bool {
-	return b.Kind == F32 || b.Kind == F64 || b.Kind == F16 || b.Kind == BF16 || b.Kind == UntypedFloat
+	return b.Kind == F32 || b.Kind == F64 || b.Kind == Float || b.Kind == F16 || b.Kind == BF16 || b.Kind == UntypedFloat
 }
+
+// IsDouble reports whether b is a float of 64 bits: f64, or float,
+// which both backends hold and compute as f64.
+func (b *Basic) IsDouble() bool { return b.Kind == F64 || b.Kind == Float }
 
 // IsHalf reports whether b is one of the 16-bit floats, which both
 // backends hold as their bits and compute through f32 (docs/f16.md).
@@ -214,7 +227,7 @@ type Signature struct {
 	Variadic     bool // extern only: C's `...` after Params
 	Result       Type // nil means no value
 	ResultBorrow bool
-	// ResultMut marks -> borrow mut T, index_mut's result: a place in
+	// ResultMut marks -> mut T, index_mut's result: a place in
 	// its mut receiver, which the backends return as its address.
 	ResultMut bool
 	From      string
@@ -278,6 +291,9 @@ type Field struct {
 	Pub  bool
 	Mut  bool  // a mut field of an @arena struct: assigned whole through a borrow (docs/arenas.md)
 	Tags []Tag // @tag(KEY, VALUE), in the order written
+	// @secret: the value is a key or a secret, which formatting and
+	// reflection never reach (SPEC §3.8).
+	Secret bool
 }
 
 // Tag is @tag(KEY, VALUE) on a field: data only the library that reads
@@ -386,6 +402,28 @@ type AssocRef struct {
 	Name  string
 }
 
+// InterfaceBounds are the interface bounds of P.Item in a generic body:
+// those its interface declares, type Failure: Error, and those the
+// function's where asks, where P.Failure: Error (#1441).
+func (ar *AssocRef) InterfaceBounds() []*Named {
+	var out []*Named
+	for _, bn := range ar.Param.InterfaceBounds() {
+		if it, ok := bn.Underlying().(*Interface); ok {
+			if ap := it.AssocParams[ar.Name]; ap != nil {
+				out = append(out, ap.InterfaceBounds()...)
+			}
+		}
+	}
+	for _, b := range ar.Param.AssocBounds[ar.Name] {
+		if n, ok := b.(*Named); ok {
+			if _, isIface := n.Underlying().(*Interface); isIface {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
 // Opaque is the underlying type of a @builtin struct: its layout is the
 // runtime's business and the checker knows only its ownership properties.
 type Opaque struct {
@@ -398,13 +436,17 @@ type Opaque struct {
 }
 
 // TypeParam is a generic parameter. Bounds holds interface types, or one
-// basic type for a constant parameter (`N: size`). Assoc records the
+// basic type for a constant parameter (`N: int`). Assoc records the
 // bindings of its associated types from `where P.Item == T`.
 type TypeParam struct {
 	Name   string
 	Index  int
 	Bounds []Type
 	Assoc  map[string]Type
+	// AssocBounds are the bounds `where P.Failure: Error` puts on an
+	// associated type of P, beside those its interface declares
+	// (#1441).
+	AssocBounds map[string][]Type
 	// Unit is set for a unit parameter, [U: unit] (docs/units.md): the
 	// symbol U stands for in unit expressions, f64[U**2], which is bound
 	// to a UnitArg. Such a parameter has no bounds.
@@ -415,7 +457,7 @@ type TypeParam struct {
 	Narrow Type
 }
 
-// IsConst reports whether the parameter is a constant (`N: size`).
+// IsConst reports whether the parameter is a constant (`N: int`).
 func (tp *TypeParam) IsConst() bool {
 	if len(tp.Bounds) != 1 {
 		return false
@@ -579,86 +621,159 @@ func Underlying(t Type) Type {
 // ---------------------------------------------------------------------------
 // String
 
-func (t *Array) String() string {
-	if t.LenParam != nil {
-		return fmt.Sprintf("[%s]%s", t.LenParam.Name, t.Elem)
-	}
-	if t.Pending != nil {
-		return fmt.Sprintf("[%s]%s", t.Pending.Name, t.Elem)
-	}
-	return fmt.Sprintf("[%d]%s", t.Len, t.Elem)
-}
-func (t *Slice) String() string { return "[]" + t.Elem.String() }
-func (t *Tuple) String() string { return "(" + typeListString(t.Elems) + ")" }
-func (t *Ref) String() string {
-	if t.Mut {
-		return "ref mut " + t.Elem.String()
-	}
-	return "ref " + t.Elem.String()
-}
-func (t *Weak) String() string {
-	if t.Mut {
-		return "weak mut " + t.Elem.String()
-	}
-	return "weak " + t.Elem.String()
-}
-func (t *Chan) String() string { return "chan " + t.Elem.String() }
-func (t *Ptr) String() string {
-	if t.Arena {
-		return "borrow " + t.Elem.String()
-	}
-	if t.Mut {
-		return "*mut " + t.Elem.String()
-	}
-	return "*" + t.Elem.String()
-}
-func (t *Signature) String() string {
-	var sb strings.Builder
-	sb.WriteString(EffectsString(t.Effects))
-	if t.Extern != "" {
-		fmt.Fprintf(&sb, "extern %q ", t.Extern)
-	}
-	sb.WriteString("fn(")
-	for i, p := range t.Params {
-		if i > 0 {
-			sb.WriteString(", ")
-		}
-		if p.Mode != ast.Borrow {
-			sb.WriteString(p.Mode.String() + " ")
-		}
-		sb.WriteString(p.Type.String())
-	}
-	if t.Variadic {
-		sb.WriteString(", ...")
-	}
-	sb.WriteString(")")
-	if t.Result != nil {
-		sb.WriteString(" -> ")
-		if t.ResultMut {
-			sb.WriteString("borrow mut ")
-		} else if t.ResultBorrow && !IsArenaView(t.Result) {
-			// borrow Node and Option[borrow Node] say so themselves.
-			sb.WriteString("borrow ")
-		}
-		sb.WriteString(t.Result.String())
-	}
-	return sb.String()
-}
+func (t *Array) String() string     { return typeString(t, false) }
+func (t *Slice) String() string     { return typeString(t, false) }
+func (t *Tuple) String() string     { return typeString(t, false) }
+func (t *Ref) String() string       { return typeString(t, false) }
+func (t *Weak) String() string      { return typeString(t, false) }
+func (t *Chan) String() string      { return typeString(t, false) }
+func (t *Ptr) String() string       { return typeString(t, false) }
+func (t *Signature) String() string { return typeString(t, false) }
 func (t *Struct) String() string    { return "struct{...}" }
 func (t *Enum) String() string      { return "enum{...}" }
 func (t *Interface) String() string { return "interface{...}" }
 func (t *AssocRef) String() string  { return t.Param.Name + "." + t.Name }
 func (t *Opaque) String() string    { return t.Name }
 func (t *TypeParam) String() string { return t.Name }
-func (t *Named) String() string {
+func (t *Named) String() string     { return typeString(t, false) }
+
+// LongString is t as String writes it but with Option and Result in
+// full, wherever they are: Option[int], not int?. Source that is made
+// to be compiled in some package uses it, since there a T! would name
+// that package's Error rather than the prelude's.
+func LongString(t Type) string { return typeString(t, true) }
+
+// typeString writes t, with the short forms of SPEC §1 unless long:
+// Option[T] as T?, and Result[T, Error] with the prelude's boxed Error
+// as T!. A suffix applies to the whole type to its left, so an Option
+// that is the element of []T, [N]T, chan T, ref T, weak T, *T or
+// borrow T is written in full there ([]Option[int], since []int? is an
+// optional slice), and so is one of a function type, whose result
+// would take the suffix.
+func typeString(t Type, long bool) string {
+	switch t := t.(type) {
+	case nil:
+		return "?"
+	case *Array:
+		if t.LenParam != nil {
+			return fmt.Sprintf("[%s]%s", t.LenParam.Name, elemString(t.Elem, long))
+		}
+		if t.Pending != nil {
+			return fmt.Sprintf("[%s]%s", t.Pending.Name, elemString(t.Elem, long))
+		}
+		return fmt.Sprintf("[%d]%s", t.Len, elemString(t.Elem, long))
+	case *Slice:
+		return "[]" + elemString(t.Elem, long)
+	case *Tuple:
+		return "(" + typeListOf(t.Elems, long) + ")"
+	case *Ref:
+		if t.Mut {
+			return "ref mut " + elemString(t.Elem, long)
+		}
+		return "ref " + elemString(t.Elem, long)
+	case *Weak:
+		if t.Mut {
+			return "weak mut " + elemString(t.Elem, long)
+		}
+		return "weak " + elemString(t.Elem, long)
+	case *Chan:
+		return "chan " + elemString(t.Elem, long)
+	case *Ptr:
+		if t.Arena {
+			return "borrow " + elemString(t.Elem, long)
+		}
+		if t.Mut {
+			return "*mut " + elemString(t.Elem, long)
+		}
+		return "*" + elemString(t.Elem, long)
+	case *Signature:
+		var sb strings.Builder
+		sb.WriteString(EffectsString(t.Effects))
+		if t.Extern != "" {
+			fmt.Fprintf(&sb, "extern %q ", t.Extern)
+		}
+		sb.WriteString("fn(")
+		for i, p := range t.Params {
+			if i > 0 {
+				sb.WriteString(", ")
+			}
+			if p.Mode != ast.Borrow {
+				sb.WriteString(p.Mode.String() + " ")
+			}
+			sb.WriteString(typeString(p.Type, long))
+		}
+		if t.Variadic {
+			sb.WriteString(", ...")
+		}
+		sb.WriteString(")")
+		if t.Result != nil {
+			sb.WriteString(" -> ")
+			if t.ResultMut {
+				sb.WriteString("mut ")
+			} else if t.ResultBorrow && !IsArenaView(t.Result) {
+				// borrow Node and Option[borrow Node] say so themselves.
+				sb.WriteString("borrow ")
+			}
+			sb.WriteString(typeString(t.Result, long))
+		}
+		return sb.String()
+	case *Named:
+		if !long {
+			if suffix, elem := shortForm(t); suffix != "" {
+				return typeString(elem, false) + suffix
+			}
+		}
+		return namedString(t, long)
+	}
+	return t.String()
+}
+
+// namedString is a named type with its arguments, in full at the top.
+func namedString(t *Named, long bool) string {
 	s := t.Obj.Name()
 	if t.Obj.Pkg != nil && t.Obj.Pkg.Name != "prelude" && !t.Obj.Pkg.IsMain {
 		s = t.Obj.Pkg.Name + "." + s
 	}
 	if len(t.Args) > 0 {
-		s += "[" + typeListString(t.Args) + "]"
+		s += "[" + typeListOf(t.Args, long) + "]"
 	}
 	return s
+}
+
+// elemString is the element of a prefix type, an Option or a Result
+// written in full when its short form would take in the prefix.
+func elemString(t Type, long bool) string {
+	if n, ok := t.(*Named); ok && !long {
+		if suffix, _ := shortForm(n); suffix != "" {
+			return namedString(n, false)
+		}
+	}
+	return typeString(t, long)
+}
+
+// shortForm says how n is written short: "?" and its element for an
+// Option, "!" and its value for a Result of the prelude's Error, and ""
+// for anything else, a function type's Option among them.
+func shortForm(n *Named) (string, Type) {
+	if n.Obj == nil || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" || len(n.Args) == 0 {
+		return "", nil
+	}
+	if _, ok := n.Args[0].(*Signature); ok {
+		return "", nil
+	}
+	switch n.Obj.Name() {
+	case "Option":
+		if len(n.Args) == 1 {
+			return "?", n.Args[0]
+		}
+	case "Result":
+		if len(n.Args) == 2 {
+			if e, ok := n.Args[1].(*Named); ok && len(e.Args) == 0 && e.Obj != nil && e.Obj.Name() == "Error" && e.Obj.Pkg != nil && e.Obj.Pkg.Name == "prelude" {
+				return "!", n.Args[0]
+			}
+		}
+	}
+	return "", nil
 }
 
 // KeyString returns a string that identifies t's representation,
@@ -666,6 +781,10 @@ func (t *Named) String() string {
 // key are identical but for their units, which are erased
 // (docs/units.md): []f64[m] and []f64 are one type to a backend.
 func KeyString(t Type) string { return keyString(t, false) }
+
+// UnitKeyString is KeyString with units told apart: List[f64[m]] and
+// List[f64[s]] have two.
+func UnitKeyString(t Type) string { return keyString(t, true) }
 
 // keyList is like typeListString but distinguishes type parameters by
 // identity, so Option[T] for two different Ts are different instances.
@@ -773,13 +892,15 @@ func unitKey(v UnitVec) string {
 	return sb.String()
 }
 
-func typeListString(ts []Type) string {
+func typeListString(ts []Type) string { return typeListOf(ts, false) }
+
+func typeListOf(ts []Type, long bool) string {
 	parts := make([]string, len(ts))
 	for i, t := range ts {
 		if t == nil {
 			parts[i] = "?"
 		} else {
-			parts[i] = t.String()
+			parts[i] = typeString(t, long)
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -872,7 +993,7 @@ func Identical(a, b Type) bool {
 	case *ConstValue:
 		// The 4 of Simd[f32, 4], written in two places, is one constant.
 		y, ok := b.(*ConstValue)
-		return ok && x.Val == y.Val
+		return ok && x.Same(y)
 	case *UnitArg:
 		y, ok := b.(*UnitArg)
 		return ok && x.Vec.Equal(y.Vec)
@@ -916,6 +1037,9 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 			}
 			if n, ok := r.(*Named); ok {
 				if b := AssocOf(n, x.Name); b != nil {
+					return b
+				}
+				if b := inferAssoc(n, x.Param, x.Name); b != nil {
 					return b
 				}
 			}
@@ -990,7 +1114,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	case *Struct:
 		st := &Struct{}
 		for _, f := range x.Fields {
-			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
+			st.Fields = append(st.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags, Secret: f.Secret, Mut: f.Mut})
 		}
 		return st
 	case *Enum:
@@ -998,7 +1122,7 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		for _, v := range x.Variants {
 			nv := &Variant{Name: v.Name, Index: v.Index, Tags: v.Tags}
 			for _, f := range v.Fields {
-				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags})
+				nv.Fields = append(nv.Fields, &Field{Name: f.Name, Pub: f.Pub, Type: Subst(f.Type, m), Tags: f.Tags, Secret: f.Secret, Mut: f.Mut})
 			}
 			en.Variants = append(en.Variants, nv)
 		}
@@ -1016,10 +1140,46 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 	return t
 }
 
-// ConstValue is the binding of a constant type parameter (`N: size`).
-type ConstValue struct{ Val int64 }
+// ConstValue is the binding of a constant type parameter (`N: int`,
+// `M: u64`). A value that fits an int64 is Val, and Big is nil; one
+// that does not, past 2^63 - 1 for a u64 or an i128 or u128, is Big,
+// and Val is 0. Lengths and lanes, which are small, read Val; a value
+// reads Int.
+type ConstValue struct {
+	Val int64
+	Big *big.Int
+}
 
-func (c *ConstValue) String() string { return fmt.Sprint(c.Val) }
+// NewConst is the ConstValue of n, Val when n fits an int64.
+func NewConst(n *big.Int) *ConstValue {
+	if n.IsInt64() {
+		return &ConstValue{Val: n.Int64()}
+	}
+	return &ConstValue{Big: new(big.Int).Set(n)}
+}
+
+// Int is the value, whatever its width.
+func (c *ConstValue) Int() *big.Int {
+	if c.Big != nil {
+		return new(big.Int).Set(c.Big)
+	}
+	return big.NewInt(c.Val)
+}
+
+// Same reports whether c and o are one constant.
+func (c *ConstValue) Same(o *ConstValue) bool {
+	if c.Big == nil && o.Big == nil {
+		return c.Val == o.Val
+	}
+	return c.Int().Cmp(o.Int()) == 0
+}
+
+func (c *ConstValue) String() string {
+	if c.Big != nil {
+		return c.Big.String()
+	}
+	return fmt.Sprint(c.Val)
+}
 
 // AssocOf returns the concrete associated type named name of a type that
 // satisfies an interface declaring it, found by looking at the type's
@@ -1038,6 +1198,51 @@ func AssocOf(n *Named, name string) Type {
 		return nil
 	}
 	return n.Origin().assoc[name]
+}
+
+// inferAssoc finds the associated type name of n, a type p was bound
+// to, from n's methods, as the checker's bound check does when it sees
+// n passed for p: the type unified with name in the signature of each
+// method of p's bound that declares it. A type reached only through a
+// result, Tape[Host[f64]] of a function returning Tape[Host[T]], has
+// had no bound check of its own. Recorded on n.
+func inferAssoc(n *Named, p *TypeParam, name string) Type {
+	for _, bn := range p.InterfaceBounds() {
+		it, ok := bn.Underlying().(*Interface)
+		if !ok {
+			continue
+		}
+		ap := it.AssocParams[name]
+		if ap == nil {
+			continue
+		}
+		binds := map[*TypeParam]Type{}
+		for _, m := range it.Methods {
+			f := n.Method(m.Name)
+			if f == nil {
+				return nil
+			}
+			have := n.MethodSig(f)
+			if len(have.Params) != len(m.Sig.Params) {
+				return nil
+			}
+			for i := range m.Sig.Params {
+				Unify(m.Sig.Params[i].Type, have.Params[i].Type, binds)
+			}
+			if m.Sig.Result != nil && have.Result != nil {
+				Unify(m.Sig.Result, have.Result, binds)
+			}
+		}
+		if b, ok := binds[ap]; ok {
+			for an, aq := range it.AssocParams {
+				if v, ok := binds[aq]; ok {
+					n.SetAssoc(an, v)
+				}
+			}
+			return b
+		}
+	}
+	return nil
 }
 
 // SetAssoc records a concrete associated type on a named type, on the
@@ -1114,7 +1319,7 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 		return a.Vec.Equal(p.Vec)
 	case *ConstValue:
 		a, ok := actual.(*ConstValue)
-		return ok && a.Val == p.Val
+		return ok && a.Same(p)
 	case *Named:
 		a, ok := actual.(*Named)
 		if !ok || a.Origin() != p.Origin() || len(a.Args) != len(p.Args) {
@@ -1206,7 +1411,7 @@ func Default(b *Basic) Type {
 	case UntypedInt:
 		d = Typ[Int]
 	case UntypedFloat:
-		d = Typ[F64]
+		d = Typ[Float]
 	case UntypedRune:
 		d = Typ[Rune]
 	default:
@@ -1287,11 +1492,9 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		return x.Trivial
 	case *Ref, *Weak, *Chan, *Interface:
 		return false
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		// Every type that is numeric is a number, or a named one.
 		return hasMarker(x, "trivial") || hasMarker(x, "numeric")
-	case *AssocRef:
-		return false
 	case *Named:
 		if seen[x] {
 			return true
@@ -1300,6 +1503,11 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		// A destructor makes the value an owner whatever it is made of:
 		// a struct around a C pointer is moved, and dropped once.
 		if x.Method("drop") != nil {
+			return false
+		}
+		// A recursive value keeps a field in a counted cell (BoxedField):
+		// copying it counts, and dropping it releases.
+		if HasBoxedFields(x) {
 			return false
 		}
 		return isTrivial(x.Underlying(), seen)
@@ -1355,15 +1563,28 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 		return x.Shareable
 	case *Interface:
 		return false
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "shareable") || hasMarker(x, "numeric")
-	case *AssocRef:
-		return false
 	case *Named:
 		if seen[x] {
 			return true
 		}
 		seen[x] = true
+		if _, opaque := x.Underlying().(*Opaque); opaque {
+			// A builtin collection, List[T] or Map[K, V], holds its
+			// arguments: it crosses a task only when they do (#1504).
+			// A struct's own fields decide for it, below, so a type
+			// parameter no field holds, ffi.Handle[T]'s, does not.
+			for _, a := range x.Args {
+				switch a.(type) {
+				case *ConstValue, *UnitArg:
+					continue
+				}
+				if !isShareable(a, seen) {
+					return false
+				}
+			}
+		}
 		if x.Attrs["shareable"] {
 			return true
 		}
@@ -1388,6 +1609,28 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
+// ConsumingMethod is the name of a method of the interface t that
+// takes its receiver, `fn close(own)`, or "": through an interface
+// value it takes the value out of its box and frees the box, so a
+// value of such an interface is not copyable, since its copies would
+// share the one box.
+func ConsumingMethod(t Type) string {
+	n, ok := t.(*Named)
+	if !ok {
+		return ""
+	}
+	it, ok := n.Underlying().(*Interface)
+	if !ok {
+		return ""
+	}
+	for _, m := range it.Methods {
+		if m.Sig != nil && m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Own {
+			return m.Name
+		}
+	}
+	return ""
+}
+
 // IsCopyable reports whether t supports an explicit copy().
 func IsCopyable(t Type) bool { return isCopyable(t, map[*Named]bool{}) }
 
@@ -1408,15 +1651,27 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 		return true
 	case *Opaque:
 		return x.Copyable
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "copyable") || hasMarker(x, "trivial") || hasMarker(x, "numeric")
-	case *AssocRef:
-		return false
 	case *Named:
 		if seen[x] {
 			return true
 		}
 		seen[x] = true
+		// A copy of an interface value shares its box, which a method
+		// that takes the value out of it needs to own alone.
+		if ConsumingMethod(x) != "" {
+			return false
+		}
+		// A list or a map is copied with its elements: one that holds
+		// what cannot be copied cannot be copied either.
+		if o, ok := x.Underlying().(*Opaque); ok && (o.Name == "List" || o.Name == "Map") {
+			for _, a := range x.Args {
+				if !isCopyable(a, seen) {
+					return false
+				}
+			}
+		}
 		// A copy made field by field would run the destructor twice over
 		// one resource.
 		if x.Method("drop") != nil {
@@ -1434,6 +1689,92 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 		for _, v := range x.Variants {
 			for _, f := range v.Fields {
 				if !isCopyable(f.Type, seen) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// IsValue reports whether t is a value (SPEC §2.1, #608 step 9): a type
+// that behaves as a copy wherever it goes, so that assigning, passing,
+// returning or storing it copies it implicitly, and the source stays
+// usable. It is a copyable type made only of values: the numbers, bool,
+// rune, string, bytes, channels, plain function values, and the lists,
+// maps, structs, enums, tuples, arrays, Options and Results of values.
+// What is not one moves:
+//
+//   - a resource, a type with a destructor or one that holds a type
+//     with one, Secret included (a key is never copied implicitly);
+//   - a ref, a weak handle and the counted handles of std (sync's
+//     Mutex, AtomicInt and WaitGroup, a task scope's node, the
+//     simulator's network), copied with .copy() until step 12 makes
+//     them shared handles;
+//   - a slice, a borrow, and a raw pointer;
+//   - a C string, which owns C memory;
+//   - a strbuf, whose copy allocates;
+//   - an interface value, whose box may hold a resource;
+//   - a type parameter, unless bounded copyable.
+func IsValue(t Type) bool { return isValue(t, map[*Named]bool{}) }
+
+func isValue(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Basic:
+		return x.Kind != Never
+	case *Chan:
+		return true
+	case *Signature:
+		return x.Plain
+	case *Array:
+		return isValue(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if !isValue(e, seen) {
+				return false
+			}
+		}
+		return true
+	case *Opaque:
+		switch x.Name {
+		case "List", "Map", "Simd", "Mask", "Fields":
+			return x.Copyable
+		}
+		return false
+	case *TypeParam, *AssocRef:
+		return hasMarker(x, "copyable") || hasMarker(x, "trivial") || hasMarker(x, "numeric")
+	case *Named:
+		if seen[x] {
+			return true
+		}
+		seen[x] = true
+		if x.Method("drop") != nil || IsSecret(x) || SecretLanes(x) {
+			return false
+		}
+		if o, ok := x.Underlying().(*Opaque); ok {
+			if !isValue(o, seen) {
+				return false
+			}
+			for _, a := range x.Args {
+				if !isValue(a, seen) {
+					return false
+				}
+			}
+			return true
+		}
+		return isValue(x.Underlying(), seen)
+	case *Struct:
+		for _, f := range x.Fields {
+			if !isValue(f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if !isValue(f.Type, seen) {
 					return false
 				}
 			}
@@ -1463,10 +1804,10 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 			}
 		}
 		return true
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "equatable") || hasMarker(x, "ordered") || hasMarker(x, "numeric")
 	case *Named:
-		if IsSecret(x) {
+		if IsSecret(x) || SecretLanes(x) {
 			// Equality stops at the first difference (docs/secrets.md).
 			return false
 		}
@@ -1476,6 +1817,12 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 		seen[x] = true
 		if x.Method("equals") != nil {
 			return true
+		}
+		if x.Method("drop") != nil {
+			// A resource is compared by what it is, not by its fields:
+			// two files with the same descriptor number are not the same
+			// file. It derives no equality (SPEC §3).
+			return false
 		}
 		if op, ok := x.Underlying().(*Opaque); ok && op.Name == "List" && len(x.Args) == 1 {
 			// Two lists are equal when their elements are, in order.
@@ -1515,7 +1862,7 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		return x.Kind != Never
 	case *Ptr:
 		return true
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "hashable")
 	case *Array:
 		return isHashable(x.Elem, seen)
@@ -1527,7 +1874,7 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		}
 		return true
 	case *Named:
-		if IsSecret(x) {
+		if IsSecret(x) || SecretLanes(x) {
 			return false
 		}
 		if seen[x] {
@@ -1537,7 +1884,9 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		if x.Method("hash") != nil {
 			return true
 		}
-		if x.Method("equals") != nil {
+		if x.Method("equals") != nil || x.Method("drop") != nil {
+			// Its own equality need not agree with a hash of its fields,
+			// and a resource has no equality derived to agree with.
 			return false
 		}
 		switch u := x.Underlying().(type) {
@@ -1567,25 +1916,96 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
-// IsOrdered reports whether < is defined on t.
-func IsOrdered(t Type) bool {
+// IsOrdered reports whether < is defined on t: a number, a string or a
+// rune, a type with a compare() method, or a struct, an enum or a tuple
+// whose fields are all ordered, which is ordered field by field in
+// declaration order, an enum by variant first and then by payload
+// (SPEC §3). A float orders with <, but does not make the type holding
+// it ordered: a derived compare has no answer for NaN (#608 step 13).
+func IsOrdered(t Type) bool { return WhyNotOrdered(t) == "" }
+
+// WhyNotOrdered says why t is not ordered, naming the field that is not
+// when t would derive its order, or "" when t is ordered.
+func WhyNotOrdered(t Type) string { return whyNotOrdered(t, map[*Named]bool{}) }
+
+func whyNotOrdered(t Type, seen map[*Named]bool) string {
 	switch x := t.(type) {
 	case *Basic:
-		return x.IsOrdered()
-	case *TypeParam:
-		return hasMarker(x, "ordered") || hasMarker(x, "numeric")
+		if x.IsOrdered() {
+			return ""
+		}
+		return fmt.Sprintf("%s is not ordered", x)
+	case *TypeParam, *AssocRef:
+		if hasMarker(x, "ordered") || hasMarker(x, "numeric") {
+			return ""
+		}
+		return fmt.Sprintf("%s is not bounded ordered", x)
+	case *Tuple:
+		for i, e := range x.Elems {
+			if why := derivedFieldOrder(e, seen); why != "" {
+				return fmt.Sprintf("element %d: %s", i, why)
+			}
+		}
+		return ""
 	case *Named:
 		if IsSecret(x) {
-			return false
+			return fmt.Sprintf("%s is secret", x)
 		}
-		if x.Method("compare") != nil {
-			return true
+		if x.Method("compare") != nil || seen[x] {
+			return ""
 		}
-		if b, ok := x.Underlying().(*Basic); ok {
-			return b.IsOrdered()
+		if x.Method("drop") != nil {
+			return fmt.Sprintf("%s is a resource, which derives no order", x)
+		}
+		switch u := x.Underlying().(type) {
+		case *Basic:
+			if u.IsOrdered() {
+				return ""
+			}
+			return fmt.Sprintf("%s is not ordered", x)
+		case *Struct:
+			seen[x] = true
+			for _, f := range u.Fields {
+				if why := derivedFieldOrder(f.Type, seen); why != "" {
+					return fmt.Sprintf("its field %s: %s", f.Name, why)
+				}
+			}
+			return ""
+		case *Enum:
+			seen[x] = true
+			for _, v := range u.Variants {
+				for i, f := range v.Fields {
+					if why := derivedFieldOrder(f.Type, seen); why != "" {
+						name := f.Name
+						if name == "" {
+							name = fmt.Sprint(i)
+						}
+						return fmt.Sprintf("its variant %s's field %s: %s", v.Name, name, why)
+					}
+				}
+			}
+			return ""
+		case *Tuple:
+			return whyNotOrdered(u, seen)
+		}
+		return fmt.Sprintf("%s is not ordered", x)
+	}
+	return fmt.Sprintf("%s is not ordered", t)
+}
+
+// derivedFieldOrder is whyNotOrdered for a field of a type that derives
+// its order: a float, or a type parameter that only says numeric and so
+// may be one, does not order its holder.
+func derivedFieldOrder(t Type, seen map[*Named]bool) string {
+	if b, ok := Underlying(t).(*Basic); ok && b.IsFloat() {
+		if n, ok := t.(*Named); !ok || n.Method("compare") == nil {
+			return fmt.Sprintf("%s is a float, whose NaN has no order", t)
 		}
 	}
-	return false
+	if tp, ok := t.(*TypeParam); ok && !hasMarker(tp, "ordered") && hasMarker(tp, "numeric") {
+		return fmt.Sprintf("%s may be a float, whose NaN has no order", tp)
+	}
+	return whyNotOrdered(t, seen)
 }
 
 // SecretElem returns T when t is the prelude's Secret[T], and nil for
@@ -1604,7 +2024,8 @@ func SecretElem(t Type) Type {
 func IsSecret(t Type) bool { return SecretElem(t) != nil }
 
 // HoldsSecret reports whether a value of type t holds a secret by
-// value: a secret, or an array, tuple or struct with one inside.
+// value: a secret, a vector of secret lanes, or an array, tuple or
+// struct with one inside.
 func HoldsSecret(t Type) bool { return holdsSecret(t, map[*Named]bool{}) }
 
 func holdsSecret(t Type, seen map[*Named]bool) bool {
@@ -1624,7 +2045,7 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 			}
 		}
 	case *Named:
-		if IsSecret(x) {
+		if IsSecret(x) || SecretLanes(x) {
 			return true
 		}
 		if seen[x] {
@@ -1636,12 +2057,72 @@ func holdsSecret(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
+// StoresSecret reports whether storage of type t holds secret bytes by
+// value, which the runtime overwrites before it lets the storage go
+// (SPEC §4.6, docs/secrets.md): what HoldsSecret says, and also an
+// enum with a variant that carries one, Option[[32]Secret[u8]] or a
+// Result with a secret array, so that a box, a List's buffer, a
+// channel's slot or a local of such a value is wiped as one of a
+// struct is; and a struct with a field marked @secret, whatever that
+// field's type (a key schedule held in public lanes, a key in a
+// string's handle), whose storage is wiped as a secret's is, and,
+// when it has a drop, zeroed where it lies once the drop has run. The
+// checker asks it too wherever a value's bytes are
+// handed on whole, where an enum would otherwise hide its payload: a
+// pointer made readable as plain bytes (ffi.as_void), a pointer given to
+// a C parameter of another type, a Map key. HoldsSecret stays the test
+// of the rules that look at the value itself, comparison and
+// conversion, which an enum meets through its payloads' types (an
+// Option[[4]Secret[u8]] has no ==), and whose tag is public: a match
+// on it, or == None, is not a branch on a secret.
+func StoresSecret(t Type) bool { return storesSecret(t, map[*Named]bool{}) }
+
+func storesSecret(t Type, seen map[*Named]bool) bool {
+	switch x := t.(type) {
+	case *Array:
+		return storesSecret(x.Elem, seen)
+	case *Tuple:
+		for _, e := range x.Elems {
+			if storesSecret(e, seen) {
+				return true
+			}
+		}
+	case *Struct:
+		for _, f := range x.Fields {
+			// A field marked @secret holds a key whatever its type, a
+			// schedule in public lanes or a string: its storage is
+			// wiped as a secret's is (SPEC §3.8).
+			if f.Secret || storesSecret(f.Type, seen) {
+				return true
+			}
+		}
+	case *Enum:
+		for _, v := range x.Variants {
+			for _, f := range v.Fields {
+				if storesSecret(f.Type, seen) {
+					return true
+				}
+			}
+		}
+	case *Named:
+		if IsSecret(x) || SecretLanes(x) {
+			return true
+		}
+		if seen[x] {
+			return false
+		}
+		seen[x] = true
+		return storesSecret(x.Underlying(), seen)
+	}
+	return false
+}
+
 // IsNumeric reports whether arithmetic is defined on t.
 func IsNumeric(t Type) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return x.IsNumeric()
-	case *TypeParam:
+	case *TypeParam, *AssocRef:
 		return hasMarker(x, "numeric")
 	case *Named:
 		if b, ok := x.Underlying().(*Basic); ok {
@@ -1660,7 +2141,7 @@ func IsNumericMarker(t Type) bool {
 	return IsNumeric(t) && !HasUnit(t)
 }
 
-// IsFloatMarker reports whether t satisfies the float marker: a
+// IsFloatMarker reports whether t satisfies the floating marker: a
 // built-in float type, f16, bf16, f32 or f64, or a type declared over
 // one, with no unit.
 func IsFloatMarker(t Type) bool {
@@ -1670,8 +2151,8 @@ func IsFloatMarker(t Type) bool {
 	switch x := t.(type) {
 	case *Basic:
 		return x.IsFloat() && !x.IsUntyped()
-	case *TypeParam:
-		return hasMarker(x, "float")
+	case *TypeParam, *AssocRef:
+		return hasMarker(x, "floating")
 	case *Named:
 		if b, ok := x.Underlying().(*Basic); ok {
 			return b.IsFloat()
@@ -1695,8 +2176,15 @@ func IsInteger(t Type) bool {
 
 // hasMarker reports whether a type parameter's bounds include the named
 // marker interface.
-func hasMarker(tp *TypeParam, marker string) bool {
-	for _, b := range tp.InterfaceBounds() {
+func hasMarker(t Type, marker string) bool {
+	var bounds []*Named
+	switch x := t.(type) {
+	case *TypeParam:
+		bounds = x.InterfaceBounds()
+	case *AssocRef:
+		bounds = x.InterfaceBounds()
+	}
+	for _, b := range bounds {
 		if it, ok := b.Underlying().(*Interface); ok && MarkerImplies(it.Marker, marker) {
 			return true
 		}
@@ -1709,8 +2197,8 @@ func hasMarker(tp *TypeParam, marker string) bool {
 // is a number type.
 func MarkerImplies(has, want string) bool {
 	switch has {
-	case "float":
-		return want == "float" || want == "numeric" || want == "ring" || want == "field"
+	case "floating":
+		return want == "floating" || want == "numeric" || want == "ring" || want == "field"
 	case "numeric":
 		return want == "numeric" || want == "ring"
 	case "field":
@@ -1796,13 +2284,45 @@ type Func struct {
 	Extern  string
 	Recv    *Named // the type this is a method on, nil for a function
 	Pub     bool
+	// RecvWhere narrows the receiver type's parameters for this method
+	// alone, fn (a: Complex[T]) div(b: Complex[T]) -> Complex[T] where
+	// T: floating: the method exists only on the instances whose arguments
+	// meet these bounds (SPEC §11.8).
+	RecvWhere []RecvBound
 	// DefaultOf is set on the function the checker declares to evaluate
 	// a parameter's default: "connect(timeout)", what a trace calls it.
 	DefaultOf string
+	// LiesInferred is set when Sig.ResultBorrow and Sig.From come from
+	// the body and not from what is written (#608 step 11): a direct
+	// call reads them, and where the function is used as a value, or
+	// stands for an interface's method or a bound's, an adapter makes
+	// its result owned, as the signature without them says.
+	LiesInferred bool
+	// LiesLent is set, with Sig.ResultBorrow and Sig.From, when the
+	// body lends a result that is not a value, a resource or a type
+	// parameter (#608 step 11, part 5): nothing can copy it, so no
+	// adapter stands for the function, and every reader sees the
+	// borrow as if it were written.
+	LiesLent bool
+}
+
+// OwnedResult is sig with its result its own: what a function whose
+// result lies by inference is, wherever it is not called directly.
+func OwnedResult(sig *Signature) *Signature {
+	s := *sig
+	s.ResultBorrow, s.From = false, ""
+	return &s
 }
 
 func (f *Func) Pos() token.Pos { return f.pos }
 func (f *Func) Name() string   { return f.name }
+
+// RecvBound is one clause of a method's where on its receiver type's
+// parameter: Param must also satisfy Bounds.
+type RecvBound struct {
+	Param  *TypeParam
+	Bounds []Type
+}
 
 // NewFunc creates a function object.
 func NewFunc(name string, pos token.Pos, sig *Signature) *Func {
@@ -2029,4 +2549,92 @@ func ArenaPtr(t Type) *Ptr {
 		return p
 	}
 	return nil
+}
+
+// BoxedField reports whether a field of type f, in the struct or enum
+// owner, holds owner again by value, through fields, payloads, tuples
+// and arrays: such a field is kept in a counted cell of its own (SPEC
+// §11.7, #608 step 9f), so that owner has a size. Every field whose type
+// lies in owner's strongly connected component of by-value containment
+// is boxed: in `enum Expr { Num(int), Add(Expr, Expr) }` both of Add's,
+// in `struct Node { next: Node? }` next, and in `struct A { b: B }` with
+// `enum B { Leaf, More(A) }` both A.b and B.More's payload. A List, a
+// Map, a handle or a channel holds by pointer and reaches nothing.
+func BoxedField(owner, f Type) bool {
+	// The prelude's Option and Result hold their payload in place: the
+	// user's type that holds them breaks the cycle, so `next: Node?` is
+	// one cell and a Some is not a second.
+	if n, ok := owner.(*Named); ok && n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" {
+		if name := n.Obj.Name(); name == "Option" || name == "Result" {
+			return false
+		}
+	}
+	return reachesByValue(f, owner, map[string]bool{})
+}
+
+func reachesByValue(t, target Type, seen map[string]bool) bool {
+	if Identical(t, target) {
+		return true
+	}
+	switch x := t.(type) {
+	case *Tuple:
+		for _, e := range x.Elems {
+			if reachesByValue(e, target, seen) {
+				return true
+			}
+		}
+	case *Array:
+		return reachesByValue(x.Elem, target, seen)
+	case *Named:
+		key := x.String()
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		switch u := x.Underlying().(type) {
+		case *Struct:
+			for _, f := range u.Fields {
+				if reachesByValue(f.Type, target, seen) {
+					return true
+				}
+			}
+		case *Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					if reachesByValue(f.Type, target, seen) {
+						return true
+					}
+				}
+			}
+		case *Tuple, *Array:
+			return reachesByValue(u, target, seen)
+		}
+	}
+	return false
+}
+
+// HasBoxedFields reports whether a struct or enum t keeps a field in a
+// cell of its own (BoxedField).
+func HasBoxedFields(t Type) bool {
+	n, ok := t.(*Named)
+	if !ok {
+		return false
+	}
+	switch u := n.Underlying().(type) {
+	case *Struct:
+		for _, f := range u.Fields {
+			if BoxedField(n, f.Type) {
+				return true
+			}
+		}
+	case *Enum:
+		for _, v := range u.Variants {
+			for _, f := range v.Fields {
+				if BoxedField(n, f.Type) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

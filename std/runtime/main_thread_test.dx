@@ -5,6 +5,7 @@
 // main_thread_linux_test.dx; here, what is said of the task.
 
 import "sync"
+import "task"
 import "time"
 
 @test fn only_inside_main_thread() {
@@ -17,8 +18,9 @@ import "time"
     let ch = chan int(0)
     let cell = sync.mutex(0)
     main_thread(fn() {
-        let tx = ch.copy()
-        spawn fn() { tx <- 7 }
+        let tx = ch
+        let g = task.group()
+        g.start(fn() { tx <- 7 })
         let v = <-ch or -1
         assert(v == 7 && is_main_thread(), "after a receive")
         time.sleep(2 * time.millisecond)
@@ -35,7 +37,7 @@ import "time"
     assert(main_thread_get(fn() -> int => base + 2) == 42, "the result")
 }
 
-fn take_turn(inside: own sync.AtomicInt, done: own sync.WaitGroup) {
+fn take_turn(inside: sync.AtomicInt, done: sync.WaitGroup) {
     main_thread(fn() {
         assert(inside.add(1) == 1, "two tasks hold the main thread")
         time.sleep(500 * time.microsecond)
@@ -49,11 +51,14 @@ fn take_turn(inside: own sync.AtomicInt, done: own sync.WaitGroup) {
     let inside = sync.atomic(0)
     let done = sync.wait_group()
     done.add(6)
-    for _ in 0..6 { spawn take_turn(inside.copy(), done.copy()) }
-    done.wait()
+    with s = task.scope() {
+        for _ in 0..6 { s.start(fn() { take_turn(inside.copy(), done.copy()); return Ok }) }
+        done.wait()
+        s.wait() or panic("the tasks failed")
+    }
 }
 
-fn spin_until(flag: own sync.AtomicInt, done: own sync.WaitGroup) {
+fn spin_until(flag: sync.AtomicInt, done: sync.WaitGroup) {
     flag.store(1)
     done.done()
 }
@@ -65,7 +70,9 @@ fn spin_until(flag: own sync.AtomicInt, done: own sync.WaitGroup) {
     let done = sync.wait_group()
     done.add(1)
     main_thread(fn() {
-        spawn spin_until(flag.copy(), done.copy())
+        let g = task.group()
+        let (f, d) = (flag.copy(), done.copy())
+        g.start(fn() { spin_until(f.copy(), d.copy()) })
         let start = time.now()
         while flag.load() == 0 {
             assert(time.since(start) < 10 * time.second, "the other task never ran")

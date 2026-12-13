@@ -109,7 +109,7 @@ type gen struct {
 
 	u32, u64, boolT uint32
 	f32, f64        uint32     // declared when a kernel uses them
-	glsl            uint32     // GLSL.std.450, imported for fast_sqrt
+	glsl            uint32     // GLSL.std.450, imported for fast_sqrt, fast_exp and fast_log
 	want            types.Type // what exprAs wants of the expression expr emits next
 	status          uint32     // the status buffer's variable
 	argsVar         uint32
@@ -178,7 +178,7 @@ func (g *gen) scalar(t types.Type) (id uint32, bits int, signed bool) {
 			g.f32 = g.m.floatT(32)
 		}
 		return g.f32, 32, true
-	case types.F64:
+	case types.F64, types.Float:
 		g.out.Floats, g.out.Float64 = true, true
 		if g.f64 == 0 {
 			inst(&g.m.caps, opCapability, capFloat64)
@@ -201,7 +201,7 @@ func gpuAtomic(fn *types.Func) bool {
 
 func isFloat(t types.Type) bool {
 	b, ok := types.Underlying(t).(*types.Basic)
-	return ok && (b.Kind == types.F32 || b.Kind == types.F64)
+	return ok && (b.Kind == types.F32 || b.IsDouble())
 }
 
 // exact emits a float operation that SPIR-V's NoContraction keeps
@@ -349,6 +349,30 @@ func (g *gen) module() {
 		fn := g.pending[0]
 		g.pending = g.pending[1:]
 		g.function(fn)
+	}
+	g.preserveFloats(main)
+}
+
+// preserveFloats asks that the kernel's floats keep their signed zeros,
+// infinities and NaNs, as the processor's do: a driver may otherwise
+// compile it with fast math, which need not. MoltenVK does by default,
+// and gave 0 for -0 * 0.37 on Metal (docs/gpu.md, step 8).
+func (g *gen) preserveFloats(main uint32) {
+	m := g.m
+	widths := []uint32{}
+	if g.f32 != 0 {
+		widths = append(widths, 32)
+	}
+	if g.f64 != 0 {
+		widths = append(widths, 64)
+	}
+	if len(widths) == 0 {
+		return
+	}
+	inst(&m.caps, opCapability, capSignedZeroInfNanPreserve)
+	inst(&m.exts, opExtension, str("SPV_KHR_float_controls")...)
+	for _, w := range widths {
+		inst(&m.modes, opExecutionMode, main, modeSignedZeroInfNanPreserve, w)
 	}
 }
 
@@ -1394,19 +1418,20 @@ func (g *gen) call(x *ast.CallExpr) uint32 {
 			t := g.typeOf(x)
 			return g.soft("sqrt", t, g.exprAs(ci.Args[0], t))
 		case fn.Pkg.Path == "math":
-			refuse("math.%s does not run on a GPU yet: of math, sqrt alone is written to be correctly rounded there (docs/gpu.md); run the kernel on gpu.cpu()", fn.Name())
+			refuse("math.%s does not run on a GPU yet: of math's builtins, sqrt alone is written to be correctly rounded there (docs/gpu.md); math.exp_f32 and math.log_f32 do run there, or run the kernel on gpu.cpu()", fn.Name())
 		case fn.Pkg.Path == "gpu" && fn.Name() == "fast_div":
 			t := g.typeOf(x)
 			id, _, _ := g.scalar(t)
 			return g.value(opFDiv, id, g.exprAs(ci.Args[0], t), g.exprAs(ci.Args[1], t))
-		case fn.Pkg.Path == "gpu" && fn.Name() == "fast_sqrt":
+		case fn.Pkg.Path == "gpu" && (fn.Name() == "fast_sqrt" || fn.Name() == "fast_exp" || fn.Name() == "fast_log"):
 			t := g.typeOf(x)
 			id, _, _ := g.scalar(t)
 			if g.glsl == 0 {
 				g.glsl = g.m.id()
 				inst(&g.m.ext, opExtInstImport, append([]uint32{g.glsl}, str("GLSL.std.450")...)...)
 			}
-			return g.value(opExtInst, id, g.glsl, glslSqrt, g.exprAs(ci.Args[0], t))
+			op := map[string]uint32{"fast_sqrt": glslSqrt, "fast_exp": glslExp, "fast_log": glslLog}[fn.Name()]
+			return g.value(opExtInst, id, g.glsl, op, g.exprAs(ci.Args[0], t))
 		}
 	}
 	if fn == nil || fn.Builtin || fn.Decl == nil || fn.Decl.Body == nil {

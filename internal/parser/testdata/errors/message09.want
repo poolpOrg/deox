@@ -1,0 +1,1 @@
+t.dx:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function

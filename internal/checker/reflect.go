@@ -158,6 +158,10 @@ func (c *Checker) checkFieldsArg(tp *types.TypeParam, fb *types.FieldsBound, arg
 		return
 	}
 	for _, f := range fields {
+		if f.Secret {
+			c.errorf(pos, "%s does not satisfy %s, which %s asks of it: its field %s is @secret, which reflection does not reach (SPEC §3.8)", arg, fb, tp.Name, f.Name)
+			return
+		}
 		why := ""
 		ok := false
 		for _, alt := range fb.Alts {
@@ -265,7 +269,7 @@ func (c *Checker) sameGeneric(name string, alts [][]types.Type) types.Type {
 // commonMarkers are the markers every alternative gives.
 func (c *Checker) commonMarkers(alts [][]types.Type) []types.Type {
 	var out []types.Type
-	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "float", "formattable"} {
+	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "formattable"} {
 		m, ok := c.universe.Lookup(marker).(*types.TypeName)
 		if !ok {
 			continue
@@ -384,6 +388,7 @@ func (c *Checker) fieldHandle(e ast.Expr) (*types.Var, *types.FieldHandle) {
 		return nil, nil
 	}
 	c.info.Uses[id] = v
+	c.noteUse(v)
 	return v, h
 }
 
@@ -614,7 +619,7 @@ func (c *Checker) matchType(e *ast.MatchExpr, want types.Type) *operand {
 				alts = append(alts, []types.Type{t})
 			}
 		default:
-			c.errorf(arm.Pattern.Pos(), "an arm of a match type names types, int | f64, or interfaces, Encode, or is _")
+			c.errorf(arm.Pattern.Pos(), "an arm of a match type names types, int | float, or interfaces, Encode, or is _")
 		}
 		if wild {
 			for i := range covered {
@@ -809,7 +814,12 @@ func (c *Checker) altType(a ast.Type, scope *types.Scope) types.Type {
 		}
 	}
 	if !pattern {
-		return c.typeOf(a, scope)
+		// An interface alternative is a requirement, as a bound is
+		// (asBound); a type with arguments has them as values' types.
+		c.asBound++
+		t := c.typeOf(a, scope)
+		c.asBound--
+		return t
 	}
 	inner := types.NewScope(scope)
 	args := make([]ast.Type, len(nt.Args))
@@ -821,7 +831,10 @@ func (c *Checker) altType(a ast.Type, scope *types.Scope) types.Type {
 		}
 		tp := &types.TypeParam{Name: bp.Name, Index: -1}
 		for _, b := range bp.Bounds {
-			if bt := c.typeOf(b, scope); bt != types.Typ[types.Invalid] {
+			c.asBound++
+			bt := c.typeOf(b, scope)
+			c.asBound--
+			if bt != types.Typ[types.Invalid] {
 				tp.Bounds = append(tp.Bounds, bt)
 			}
 		}

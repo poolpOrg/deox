@@ -19,6 +19,9 @@ type FieldLayout struct {
 	Name string
 	Off  int64
 	Type Type
+	// Boxed marks a field kept in a counted cell of its own (BoxedField,
+	// #608 step 9f): a pointer at Off, to { dx_hdr; Type }.
+	Boxed bool
 }
 
 // Layout is the layout of one type.
@@ -30,6 +33,8 @@ type Layout struct {
 	N           int64
 	UnionOff    int64                    // enums with payloads: where the payload union starts
 	Variants    map[string][]FieldLayout // enum variant fields, by variant name
+	VariantSize map[string]int64         // the size of each variant's struct of fields
+	UnionSize   int64                    // the payload union's size: the largest variant's
 }
 
 // RoundUp rounds n up to a multiple of the alignment a.
@@ -171,14 +176,21 @@ type nf struct {
 // record lays out fields one after another, each at its alignment, as
 // C lays out a struct.
 func (l *layouter) record(lo *Layout, fields []nf) error {
+	return l.recordBoxed(lo, fields, nil)
+}
+
+// recordBoxed is record, where boxed[i] marks field i as kept in a
+// counted cell (BoxedField).
+func (l *layouter) recordBoxed(lo *Layout, fields []nf, boxed []bool) error {
 	var off, align int64 = 0, 1
-	for _, f := range fields {
-		fl, err := l.of(f.t)
+	for i, f := range fields {
+		b := boxed != nil && boxed[i]
+		fl, err := l.fieldOf(f.t, b)
 		if err != nil {
 			return err
 		}
 		off = RoundUp(off, fl.Align)
-		lo.Fields = append(lo.Fields, FieldLayout{Name: f.name, Off: off, Type: f.t})
+		lo.Fields = append(lo.Fields, FieldLayout{Name: f.name, Off: off, Type: f.t, Boxed: b})
 		off += fl.Size
 		if fl.Align > align {
 			align = fl.Align
@@ -189,6 +201,15 @@ func (l *layouter) record(lo *Layout, fields []nf) error {
 	}
 	lo.Size, lo.Align = RoundUp(off, align), align
 	return nil
+}
+
+// fieldOf is a field's layout: a pointer for a boxed one, whose type is
+// not laid out here, since it may be the type being laid out.
+func (l *layouter) fieldOf(t Type, boxed bool) (*Layout, error) {
+	if boxed {
+		return &Layout{Size: l.ptr, Align: l.ptr}, nil
+	}
+	return l.of(t)
 }
 
 func (l *layouter) fill(t Type, lo *Layout) error {
@@ -223,10 +244,12 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 		switch u := x.Underlying().(type) {
 		case *Struct:
 			var fs []nf
+			var boxed []bool
 			for _, f := range u.Fields {
 				fs = append(fs, nf{CFieldName(f.Name), f.Type})
+				boxed = append(boxed, BoxedField(x, f.Type))
 			}
-			if err := l.record(lo, fs); err != nil {
+			if err := l.recordBoxed(lo, fs, boxed); err != nil {
 				return err
 			}
 			o := x.Origin()
@@ -235,7 +258,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				var off int64
 				for i, f := range fs {
 					lo.Fields[i].Off = off
-					fl, _ := l.of(f.t)
+					fl, _ := l.fieldOf(f.t, boxed[i])
 					off += fl.Size
 				}
 				if len(fs) == 0 {
@@ -251,6 +274,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 		case *Enum:
 			var maxSize, maxAlign int64 = 0, 1
 			lo.Variants = map[string][]FieldLayout{}
+			lo.VariantSize = map[string]int64{}
 			for _, v := range u.Variants {
 				if len(v.Fields) == 0 {
 					continue
@@ -258,7 +282,8 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				var off, align int64 = 0, 1
 				var fields []FieldLayout
 				for i, f := range v.Fields {
-					fl, err := l.of(f.Type)
+					boxed := BoxedField(x, f.Type)
+					fl, err := l.fieldOf(f.Type, boxed)
 					if err != nil {
 						return err
 					}
@@ -267,7 +292,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 					if f.Name == "" {
 						name = fmt.Sprintf("_%d", i)
 					}
-					fields = append(fields, FieldLayout{Name: name, Off: off, Type: f.Type})
+					fields = append(fields, FieldLayout{Name: name, Off: off, Type: f.Type, Boxed: boxed})
 					off += fl.Size
 					if fl.Align > align {
 						align = fl.Align
@@ -275,6 +300,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				}
 				size := RoundUp(off, align)
 				lo.Variants[v.Name] = fields
+				lo.VariantSize[v.Name] = size
 				if size > maxSize {
 					maxSize = size
 				}
@@ -289,6 +315,7 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				lo.Size, lo.Align = 4, 4
 			} else {
 				lo.UnionOff = RoundUp(4, maxAlign)
+				lo.UnionSize = RoundUp(maxSize, maxAlign)
 				lo.Size, lo.Align = RoundUp(lo.UnionOff+maxSize, maxAlign), maxAlign
 			}
 			return nil
@@ -300,8 +327,6 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				return l.record(lo, []nf{{"items", ptrT}, {"len", sizeT}, {"cap", sizeT}})
 			case "Map":
 				return l.record(lo, []nf{{"ents", ptrT}, {"used", ptrT}, {"len", sizeT}, {"cap", sizeT}})
-			case "strbuf":
-				return l.record(lo, []nf{{"sb", &Tuple{Elems: []Type{ptrT, sizeT, sizeT}}}})
 			case "File", "Listener", "Conn", "Udp":
 				return l.record(lo, []nf{{"fd", Typ[I32]}, {"stop", ptrT}})
 			case "Fields":

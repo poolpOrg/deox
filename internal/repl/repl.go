@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -26,7 +27,7 @@ import (
 )
 
 // showFunc borrows the value of an input that is an expression. The
-// name cannot be a user's: no deoxlang name starts with two
+// name cannot be a user's: no deox name starts with two
 // underscores in the standard library, and a session that declares it
 // is told so.
 const showFunc = "__repl_show"
@@ -80,6 +81,9 @@ type stmt struct {
 
 // New starts a session whose imports resolve as a file of dir would.
 func New(cfg checker.Config, dir string) *Session {
+	// A later input's let hides an earlier input's: the session's main
+	// is the one function where a local may hide another (#1479).
+	cfg.Session = true
 	return &Session{cfg: cfg, path: filepath.Join(dir, "repl.dx")}
 }
 
@@ -87,8 +91,11 @@ func New(cfg checker.Config, dir string) *Session {
 // finished: the caller reads another line, adds it and asks again with
 // the whole text.
 type Reply struct {
-	More   bool
-	Lines  []string // what was entered, one line a declaration, a value or an expression
+	More  bool
+	Lines []string // what was entered, one line a declaration, a value or an expression
+	// Data is, line by line, what a shown value's mime_bundle method
+	// returned, a MIME type to its data; nil for a line without one.
+	Data   []map[string]string
 	Errors []string
 }
 
@@ -252,6 +259,11 @@ func (s *Session) declsOf(f *ast.File, src string, input int) ([]*decl, []string
 			if x.key == "main" {
 				return nil, []string{fmt.Sprintf("[%d]:%s: fn main cannot be declared in a session: the session is main's body; enter its statements as inputs, or :save the session and add main to the file", input, d.At)}
 			}
+			if d.Asm != nil {
+				// Each input is a unit of its own, and each would define
+				// the function again.
+				return nil, []string{fmt.Sprintf("[%d]:%s: %s is written in assembly, which a session does not take: write it in a file", input, d.At, d.Name)}
+			}
 			sig := src[offs[d.At.Line-1]+d.At.Col-1:]
 			if d.Body != nil {
 				sig = src[offs[d.At.Line-1]+d.At.Col-1 : offs[d.Body.At.Line-1]+d.Body.At.Col-1]
@@ -368,11 +380,11 @@ func (s *Session) addStmt(st *stmt) Reply {
 			s.stmts = append(s.stmts, st)
 			return Reply{Lines: lines}
 		}
-		lines, errs, kept := s.runInput(st, info)
+		lines, data, errs, kept := s.runInput(st, info)
 		if kept {
 			s.stmts = append(s.stmts, st)
 		}
-		return Reply{Lines: lines, Errors: errs}
+		return Reply{Lines: lines, Data: data, Errors: errs}
 	}
 	s.stmts = stmts
 	var r Reply
@@ -561,11 +573,37 @@ func isDecl(decls []*decl, input int) bool {
 // prints, formatted as deox fmt would.
 func (s *Session) Source() (string, error) {
 	f := assemble(s.decls, s.stmts, true)
-	out, err := format.Source(s.path, []byte(f.b.String()))
+	out, err := format.Source(s.path, renameHidden(s.cfg, s.path, []byte(f.b.String())))
 	if err != nil {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// renameHidden gives each input's let that hides an earlier input's a
+// name of its own, x2, with its uses: in the session a later let hides
+// an earlier one, and in a program a local may not hide another of its
+// function (#1479). The checker's fix renames it.
+func renameHidden(cfg checker.Config, path string, src []byte) []byte {
+	cfg.Session = false
+	for range 64 {
+		_, errs := checker.Check(cfg, path, src)
+		var edits []token.Edit
+		for _, e := range errs {
+			if e.Fix != nil && strings.HasPrefix(e.Fix.Title, "Rename it ") && strings.Contains(e.Msg, " of the same function") {
+				edits = e.Fix.Edits
+				break
+			}
+		}
+		if edits == nil {
+			return src
+		}
+		sort.Slice(edits, func(i, j int) bool { return edits[i].Off > edits[j].Off })
+		for _, ed := range edits {
+			src = append(src[:ed.Off:ed.Off], append([]byte(ed.New), src[ed.End:]...)...)
+		}
+	}
+	return src
 }
 
 // mainBody is the body of the session's main in info.

@@ -3,8 +3,9 @@
 // drop runs once, alone, as a field, from a task and on an early
 // return.
 import "ffi"
+import "task"
 
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
 
 let mut freed = 0
@@ -18,7 +19,7 @@ struct Block {
 
 fn (b: own Block) drop() {
     freed += 1
-    print(f"free {b.tag}")
+    println(f"free {b.tag}")
     unsafe { free(b.p) }
 }
 
@@ -31,16 +32,18 @@ struct Pair {
     second: Block
 }
 
-fn consume(b: own Block) -> int {
-    return b.tag
+fn consume(b: Block) -> int {
+    let tag = b.tag
+    drop(b)
+    return tag
 }
 
-fn early(b: own Block, stop: bool) -> int {
+fn early(b: Block, stop: bool) -> int {
     if stop { return -1 }
-    return b.tag
+    return consume(b)
 }
 
-fn in_task(b: own Block, done: own chan int) {
+fn in_task(b: Block, done: chan int) {
     let tag = consume(b)
     done <- tag
 }
@@ -48,20 +51,27 @@ fn in_task(b: own Block, done: own chan int) {
 fn main() {
     let a = block(1)
     let moved = a
-    print(f"moved {moved.tag}")
-    print(f"consumed {consume(block(2))}")
-    print(f"early {early(block(3), true)}")
+    println(f"moved {moved.tag}")
+    println(f"consumed {consume(block(2))}")
+    println(f"early {early(block(3), true)}")
     {
         let pair = Pair{ first: block(4), second: block(5) }
-        print(f"pair {pair.first.tag} {pair.second.tag}")
+        println(f"pair {pair.first.tag} {pair.second.tag}")
     }
     let mut slot = block(6)
     slot = block(7)
     let done = chan int(1)
-    spawn in_task(block(8), done.copy())
-    print(f"task {<-done or 0}")
-    let mut list = List[Block]()
+    let tasks = task.group()
+    // The closure cannot move what it captured out, so the block is
+    // handed over in a slot it is taken from.
+    let mut handed = Some(block(8))
+    let d = done
+    tasks.start(fn() {
+        if let Some(b) = handed.take() { in_task(b, d) }
+    })
+    println(f"task {<-done or 0}")
+    let mut list = [Block][]
     list.push(block(9))
     list.clear()
-    print(f"end {freed}")
+    println(f"end {freed}")
 }

@@ -31,8 +31,8 @@ fn class(c: u8) -> int {
 fn step(m: mut Machine, nnn: u16) {  // one instruction
     if nnn == m.pc { m.halted = true }  // a jump to itself: the program is done
     match nnn {
-        0x0A => { m.pc -= 2 }    // wait for a key
-        0x15 => { m.delay = 0 }  // reset
+        0x0A => m.pc -= 2    // wait for a key
+        0x15 => m.delay = 0  // reset
         _    => { }
     }
     while m.pc < 10 {  // warm up
@@ -42,7 +42,7 @@ fn step(m: mut Machine, nnn: u16) {  // one instruction
 }
 
 fn program() -> List[u16] {
-    let mut ops = List[u16]()
+    let mut ops = [u16][]
     ops.push(0x00E0)    // 200 CLS
     ops.push(0x6000)    // 202 V0 = 0
     ops.extend(more())  // the rest

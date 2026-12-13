@@ -4,6 +4,7 @@
 // named tests. A failing run says its seed: rerun it with
 // `lossy(seed, loss)` in a test of its own.
 
+@build(os != "none" && os != "wasi")
 import "crypto/x509"
 
 // xorshift64*: the link's randomness, from a seed.
@@ -23,9 +24,7 @@ fn (r: mut Prng) next() -> u64 {
 }
 
 // A number below n.
-fn (r: mut Prng) below(n: u64) -> u64 {
-    return r.next() % n
-}
+fn (r: mut Prng) below(n: u64) -> u64 => r.next() % n
 
 // A datagram on its way, and when it arrives.
 struct Hop {
@@ -88,11 +87,11 @@ fn lossy_net(seed: u64, f: Faults, p: Pki) -> Net {
     let mut config = client_config("www.example.test", h3(), params())
     config.roots = roots
     let c = client_machine(config, limits(), system_random, "server:443", 0) or panic("the client")
-    let mut chain = List[x509.Certificate]()
-    chain.push(p.leaf.copy())
-    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
+    let mut chain = [x509.Certificate][]
+    chain.push(p.leaf)
+    let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][], early_data: false }
     let s = server_machine(sc, limits(), system_random, 0) or panic("the server")
-    return Net{ c: c, s: s, now: 0, rng: prng(seed), f: f, wire: List[Hop](), from_server: 0, from_client: 0 }
+    return Net{ c: c, s: s, now: 0, rng: prng(seed), f: f, wire: [Hop][], from_server: 0, from_client: 0 }
 }
 
 // A datagram onto the wire, as the faults have it.
@@ -105,9 +104,9 @@ fn (n: mut Net) put(to_server: bool, data: string) {
     if n.now >= n.f.hole_from && n.now < n.f.hole_until { return }
     if n.rng.below(10000) < n.f.loss { return }
     let copies = if n.rng.below(10000) < n.f.dup { 2 } else { 1 }
-    for _ in 0..(copies as size) {
+    for _ in 0..(copies as int) {
         let jitter = if n.f.jitter > 0 { n.rng.below(n.f.jitter as u64) as int } else { 0 }
-        n.wire.push(Hop{ at: n.now + n.f.latency + jitter, to_server: to_server, data: data.copy() })
+        n.wire.push(Hop{ at: n.now + n.f.latency + jitter, to_server: to_server, data: data })
     }
 }
 
@@ -115,10 +114,10 @@ fn (n: mut Net) put(to_server: bool, data: string) {
 // nothing happened and the clock must move.
 fn (n: mut Net) step() -> bool {
     let mut moved = false
-    let mut kept = List[Hop]()
-    let mut due = List[Hop]()
+    let mut kept = [Hop][]
+    let mut due = [Hop][]
     for h in n.wire {
-        if h.at <= n.now { due.push(h.copy()) } else { kept.push(h.copy()) }
+        if h.at <= n.now { due.push(h) } else { kept.push(h) }
     }
     n.wire = kept
     for h in due {
@@ -158,13 +157,13 @@ fn (n: mut Net) advance() -> bool {
 // The transfer of the tests: the client sends size bytes on each of
 // streams streams, the server answers each with as many of its own.
 // Ok with the time it took; Err with what went wrong.
-fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, string] {
-    let mut ids = List[u64]()
-    let mut at_server = Map[u64, strbuf]()
-    let mut at_client = Map[u64, strbuf]()
-    let mut server_done = Set[u64]()
-    let mut client_done = Set[u64]()
-    let mut answered = Set[u64]()
+fn (n: mut Net) transfer(streams: int, size: int, limit: int) -> Result[int, string] {
+    let mut ids = [u64][]
+    let mut at_server = [u64, string]{}
+    let mut at_client = [u64, string]{}
+    let mut server_done = [u64]{}
+    let mut client_done = [u64]{}
+    let mut answered = [u64]{}
     while client_done.len() < streams || server_done.len() < streams {
         if n.now > limit { return Err(f"not done after {limit / 1000000} ms: {client_done.len()} of {streams} streams back, {server_done.len()} at the server") }
         if n.c.closing() || n.s.closing() { return Err(f"closed: the client {why(n.c)}, the server {why(n.s)}") }
@@ -183,16 +182,16 @@ fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, s
         let moved = n.step()
         while let Some(e) = n.s.poll_event() {
             match e {
-                Opened(id) => at_server.insert(id, strbuf())
+                Opened(id) => at_server.insert(id, "")
                 _          => { }
             }
         }
         for id in at_server.keys() {
             if server_done.contains(id) { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             let ended = read_all(&n.s, id, &sb)
-            let mut acc = at_server.remove(id) or strbuf()
-            acc.push(sb.into_string())
+            let mut acc = at_server.remove(id) or ""
+            acc.push(sb)
             at_server.insert(id, acc)
             if ended { discard server_done.insert(id) }
             if !answered.contains(id) {
@@ -204,18 +203,18 @@ fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, s
         while let Some(_) = n.c.poll_event() { }
         for id in ids {
             if client_done.contains(id) { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             let ended = read_all(&n.c, id, &sb)
-            let mut acc = at_client.remove(id) or strbuf()
-            acc.push(sb.into_string())
+            let mut acc = at_client.remove(id) or ""
+            acc.push(sb)
             at_client.insert(id, acc)
             if ended { discard client_done.insert(id) }
         }
         if !moved && !n.advance() { return Err("nothing more will happen") }
     }
     for id in ids {
-        let got_s = (at_server.remove(id) or strbuf()).into_string()
-        let got_c = (at_client.remove(id) or strbuf()).into_string()
+        let got_s = (at_server.remove(id) or "")
+        let got_c = (at_client.remove(id) or "")
         if got_s != pattern(id, size, false) { return Err(f"stream {id} at the server: {got_s.len()} bytes, not what was sent") }
         if got_c != pattern(id, size, true) { return Err(f"stream {id} at the client: {got_c.len()} bytes, not what was sent") }
     }
@@ -283,8 +282,8 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     p.settle()
     let id = p.c.open_stream(true) or panic("a stream")
     let mut first = ""
-    let mut later = List[string]()
-    for k in 0..(5 as size) {
+    let mut later = [string][]
+    for k in 0..(5 as int) {
         p.c.write(id, f"part {k};") or panic("written")
         let (d, _) = p.c.poll_send(p.now) or panic("a packet")
         if k == 0 { first = d } else { later.push(d) }
@@ -298,9 +297,9 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     assert(p.c.cc.ssthresh < 0xffffffffffffffff, "the loss ended slow start")
     p.settle()
     discard events(&p.s)
-    let mut sb = strbuf()
+    let mut sb = ""
     assert(read_all(&p.s, id, &sb), "the stream ended")
-    assert(sb.into_string() == "part 0;part 1;part 2;part 3;part 4;", "and is whole")
+    assert(sb == "part 0;part 1;part 2;part 3;part 4;", "and is whole")
 }
 
 @test fn a_single_lost_packet_is_recovered_by_the_time_threshold() {
@@ -316,13 +315,13 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     let (b, _) = p.c.poll_send(p.now) or panic("the second packet")
     p.now += 5000000
     p.s.feed(b, "client:5000", p.now)
-    p.run_until(fn(p: Pair) -> bool { return p.c.stats.lost_by_time > 0 }, 100)
+    p.run_until(fn(pair: Pair) -> bool { return pair.c.stats.lost_by_time > 0 }, 100)
     assert(p.c.stats.lost_by_time == 1 && p.c.stats.lost_by_packets == 0, f"lost by time: {p.c.stats.lost_by_time}, by packets {p.c.stats.lost_by_packets}, probes {p.c.stats.ptos}")
     p.settle()
     discard events(&p.s)
-    let mut sb = strbuf()
+    let mut sb = ""
     assert(read_all(&p.s, id, &sb), "the stream ended")
-    assert(sb.into_string() == "first second", "and is whole")
+    assert(sb == "first second", "and is whole")
 }
 
 @test fn a_tail_loss_is_recovered_by_the_probe_timeout() {
@@ -377,7 +376,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     assert(c.window == 6600, "once per round of losses")
     c.on_acked(1200, 90)
     assert(c.window == 6600, "no growth for what was sent before the loss")
-    for _ in 0..(6 as size) { c.on_acked(1100, 200) }
+    for _ in 0..(6 as int) { c.on_acked(1100, 200) }
     assert(c.window == 7800, f"congestion avoidance: a datagram a window: {c.window}")
     c.on_persistent_congestion()
     assert(c.window == 2400, "the minimum window")

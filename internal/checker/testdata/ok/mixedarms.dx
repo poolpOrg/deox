@@ -1,0 +1,73 @@
+// An if or a match one branch of which yields a value it borrows and
+// another a value it makes is a value like any other: where it is
+// taken, by a return, a let, an argument or a field, it is copied, and
+// what the branch made is dropped with the statement.
+enum Number {
+    Zero
+    After(Number)
+}
+
+struct P {
+    name: string
+    n: int
+}
+
+fn add(a: Number, b: Number) -> Number {
+    return match a {
+        Zero     => b
+        After(n) => After(add(n, b))
+    }
+}
+
+fn count(a: Number) -> int {
+    return match a {
+        Zero     => 0
+        After(n) => 1 + count(n)
+    }
+}
+
+fn pick(x: int, s: string) -> string {
+    return match x {
+        0 => s
+        _ => f"new {x}"
+    }
+}
+
+fn either(x: int, s: string) -> string => if x == 0 { s } else { f"other {x}" }
+
+fn person(x: int, p: P) -> P {
+    return match x {
+        0 => p
+        _ => P{ name: f"n{x}", n: x }
+    }
+}
+
+fn bound(x: int, s: string) -> int {
+    let r = match x {
+        0 => s
+        _ => f"bound {x}"
+    }
+    return r.len()
+}
+
+fn size(s: string) -> int => s.len()
+
+fn passed(x: int, names: List[string]) -> int {
+    return size(if x < names.len() { names[x] } else { f"none at {x}" })
+}
+
+fn main() {
+    let two: Number = After(After(Zero))
+    println(f"{count(add(two, two))} {count(add(Zero, two))} {count(two)}")
+    let s = "kept" + "!"
+    let p = P{ name: "p" + "0", n: 0 }
+    let names = ["ab", "cde"]
+    let mut total = 0
+    for i in 0..50 {
+        total += pick(i % 2, s).len() + either(i % 3, s).len() + person(i % 2, p).name.len()
+        total += bound(i % 2, s) + passed(i % 4, names)
+    }
+    println(f"{total}")
+    println(f"{pick(0, s)} {pick(7, s)} {either(0, s)} {either(2, s)} {person(0, p).name} {person(3, p).name}")
+    println(f"{s} {p.name} {names.len()}")
+}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "deoxlang",
+  "name": "deox",
   "scopeName": "source.deox",
   "fileTypes": [
     "dx"
@@ -155,13 +155,10 @@
         },
         {
           "name": "string.interpolated.command.deox",
-          "begin": "\\b(cmd)(\")",
+          "begin": "(?<=\\.command\\()(\")",
           "end": "\"",
           "beginCaptures": {
             "1": {
-              "name": "storage.type.string.deox"
-            },
-            "2": {
               "name": "punctuation.definition.string.begin.deox"
             }
           },
@@ -378,14 +375,6 @@
           }
         },
         {
-          "match": "^\\s*(default)(?=\\s*:)",
-          "captures": {
-            "1": {
-              "name": "keyword.control.default.deox"
-            }
-          }
-        },
-        {
           "match": "\\b(where)(?=\\s+[A-Z][A-Za-z0-9_.]*\\s*(?::|==))",
           "captures": {
             "1": {
@@ -407,7 +396,7 @@
       "patterns": [
         {
           "name": "keyword.control.deox",
-          "match": "\\b(?:if|else|for|while|loop|match|return|break|continue|select|case|defer|errdefer|spawn|or|discard)\\b"
+          "match": "\\b(?:if|else|for|while|loop|match|return|break|continue|select|onexit|onerror|or|discard|in|with|where|as)\\b"
         },
         {
           "name": "storage.type.deox",
@@ -427,7 +416,7 @@
       "patterns": [
         {
           "name": "support.type.primitive.deox",
-          "match": "\\b(?:int|uint|size|offset|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64|f16|bf16|bool|rune|string|bytes|strbuf|never)\\b"
+          "match": "\\b(?:int|float|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64|f16|bf16|bool|rune|string|bytes|never)\\b"
         },
         {
           "name": "support.constant.deox",

@@ -1,0 +1,40 @@
+import "strings"
+
+/// What reading an age can fail with.
+enum AgeError {
+    NotANumber(text: string)
+    OutOfRange(age: int)
+}
+
+/// message says what went wrong, for a person to read.
+fn (e: AgeError) message() -> string {
+    return match e {
+        NotANumber(text) => f"{text} is not a number"
+        OutOfRange(age)  => f"{age} is not an age"
+    }
+}
+
+/// age reads an age from text: Ok with the number, or Err with the reason.
+fn age(text: string) -> Result[int, AgeError] {
+    let n = strings.parse_int(text) or return Err(NotANumber(text: text))
+    if n < 0 || n > 150 { return Err(OutOfRange(age: n)) }
+    return Ok(n)
+}
+
+/// next_birthday needs an age first. The ? hands age's error back to the
+/// caller, and goes on with the number when there is one.
+fn next_birthday(text: string) -> Result[int, AgeError] {
+    let now = age(text)?
+    return Ok(now + 1)
+}
+
+fn main() {
+    for text in ["41", "forty", "410"] {
+        match next_birthday(text) {
+            Ok(n)  => println(f"{text}: turning {n}")
+            Err(e) => println(f"{text}: {e.message()}")
+        }
+    }
+    // or gives a value to go on with when there is an error.
+    println(f"with a default: {age("unknown") or 18}")
+}

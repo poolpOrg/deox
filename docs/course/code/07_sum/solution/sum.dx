@@ -1,0 +1,21 @@
+import "strings"
+
+/// What adding up a list of texts can fail with: the text that is not a
+/// number.
+enum SumError {
+    NotANumber(text: string)
+}
+
+/// number reads a whole number from text.
+fn number(text: string) -> Result[int, SumError] {
+    let n = strings.parse_int(text) or return Err(NotANumber(text: text))
+    return Ok(n)
+}
+
+/// sum adds up the numbers the texts hold, and stops with an error at
+/// the first text that does not hold one.
+fn sum(texts: []string) -> Result[int, SumError] {
+    let mut total = 0
+    for t in texts { total += number(t)? }
+    return Ok(total)
+}

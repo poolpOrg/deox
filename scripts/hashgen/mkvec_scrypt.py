@@ -77,9 +77,9 @@ def main():
         "struct Rfc {",
         "    password: string",
         "    salt: string",
-        "    n: size",
-        "    r: size",
-        "    p: size",
+        "    n: int",
+        "    r: int",
+        "    p: int",
         "    key: string",
         "}",
         "",
@@ -111,12 +111,12 @@ def main():
     L.append(f'let grid = "{acc.hexdigest()}"  // {count} keys')
     L.append("")
     L.append("struct Case {")
-    L.append("    password: size")
-    L.append("    salt: size")
-    L.append("    n: size")
-    L.append("    r: size")
-    L.append("    p: size")
-    L.append("    len: size")
+    L.append("    password: int")
+    L.append("    salt: int")
+    L.append("    n: int")
+    L.append("    r: int")
+    L.append("    p: int")
+    L.append("    len: int")
     L.append("    key: string")
     L.append("}")
     L.append("")

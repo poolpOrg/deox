@@ -1,4 +1,4 @@
-/* The core of the deoxlang runtime: the values every program is made
+/* The core of the deox runtime: the values every program is made
  * of (strings, builders, lists, counted objects and boxes) and the
  * checks that guard them. It is written against what a freestanding C
  * compiler provides, stddef.h, stdint.h and stdbool.h and its __builtin_
@@ -17,9 +17,9 @@
  * size is 64 bits, a pointer fits a uint64, and integers are stored and
  * read (hashing, the byte-order builtins, the ELF reader) low byte
  * first. A C compiler for anything else stops here. */
-_Static_assert(sizeof(void *) <= 8, "deoxlang needs pointers that fit a uint64");
+_Static_assert(sizeof(void *) <= 8, "deox needs pointers that fit a uint64");
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
-_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a little-endian target");
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deox needs a little-endian target");
 #endif
 
 /* Portable vectors (docs/simd.md): a Simd's lanes are a GNU C vector
@@ -46,6 +46,24 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #if DX_SIMD_VECTORS && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wpsabi"
 #endif
+/* A Simd's shuffle (cgen's simdShuffle): the vector the compiler's
+ * __builtin_shufflevector makes, where it has one, gcc 12's and every
+ * clang's, which it turns into the target's permutes; elsewhere, and
+ * without vectors, the vector built lane by lane, which gcc took apart
+ * into general registers and the stack for some patterns. Each argument
+ * is parenthesized; the one not chosen is never compiled. */
+#if DX_SIMD_VECTORS && (defined(__clang__) || __GNUC__ >= 12)
+#define DX_SHUF(lanes, vec) vec
+#else
+#define DX_SHUF(lanes, vec) lanes
+#endif
+/* A Simd or Mask operation, and an @inline helper of a kernel on the
+ * wide registers (cgen's cpuHelper), are inlined at every level: out
+ * of line each is compiled without AVX, and its SSE instructions run
+ * between the kernel's 256-bit ones, with their upper halves dirty. */
+/* In the header that the hosted and the freestanding runtimes share. */
+#define DX_INLINE_KERNEL inline __attribute__((always_inline))
+
 /* @cpu functions (docs/hwcrypto.md) are compiled for their features
  * where the compiler has vectors and the target attribute, on amd64
  * and arm64; elsewhere, under tcc and in the portable form, each is
@@ -57,24 +75,125 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #define DX_CPU_KERNELS 0
 #define DX_CPU_TARGET(t)
 #endif
+/* Intel's SHA-512 instructions (cpu.sha512rnds2, sha512msg1,
+ * sha512msg2) are gcc 14's and clang 18's, Apple's clang 17's: with a
+ * compiler that has not their builtins a @cpu function that needs
+ * sha512 on amd64 is its panic, and cpu.sha512() answers false there
+ * (dx_cpu_x86), so that nothing calls it. Its target attribute names
+ * sha512 through DX_T_SHA512, which such a compiler does not see.
+ *
+ * Whether the compiler has them is told by the header that wraps
+ * them, sha512intrin.h, which comes with exactly those compilers, and
+ * not by its version: Apple's clang reports 17 as its major version
+ * and was told apart from an upstream clang 17, which has them not,
+ * by __apple_build_version__, which seemingly it does not define
+ * when it builds for another system than Apple's (the test of the
+ * kernels' registers builds for x86_64 Linux on macOS, and found the
+ * kernels to be their panics). Nor by __has_builtin, which answers
+ * no for a builtin whose target feature the whole unit does not
+ * enable, as here, where only the @cpu function does. A freestanding
+ * build keeps the compiler's own headers (cmd/deox, -isystem). */
+#if defined(__has_include)
+#if __has_include(<sha512intrin.h>)
+#define DX_SHA512_HEADER 1
+#endif
+#endif
+#if DX_CPU_KERNELS && defined(__x86_64__) && defined(DX_SHA512_HEADER)
+#define DX_CPU_SHA512_X86 1
+#define DX_T_SHA512 ",sha512"
+#define DX_VSHA512RNDS2(a, b, c) __builtin_ia32_vsha512rnds2((dx_v4di)(a), (dx_v4di)(b), (dx_v2di)(c))
+#define DX_VSHA512MSG1(a, b) __builtin_ia32_vsha512msg1((dx_v4di)(a), (dx_v2di)(b))
+#define DX_VSHA512MSG2(a, b) __builtin_ia32_vsha512msg2((dx_v4di)(a), (dx_v4di)(b))
+#else
+#define DX_CPU_SHA512_X86 0
+#define DX_T_SHA512 ""
+#endif
 #if DX_CPU_KERNELS && defined(__x86_64__)
+/* A @cpu function with 256- or 512-bit registers leaves their upper
+ * halves zero when it ends, by any path (DX_CPU_ZEROUPPER first in its
+ * body: a local whose cleanup is vzeroupper), in a build that is not
+ * optimised. gcc writes the instruction itself only from -O2, and
+ * clang at every level; a fast build and the tests are -O0, and there
+ * a kernel returned with the upper halves dirty, on which every SSE
+ * instruction that ran afterwards waited: on Intel's Xeons (6975P-C,
+ * gcc 13) SHA-512 of a megabyte took 805 ms with the AVX2 kernel and
+ * 26 ms without, and takes 25 ms with this. An optimised build is left
+ * as the compiler makes it. Not in a function that returns a vector,
+ * whose upper half is the result's. */
+#if !defined(__OPTIMIZE__)
+static inline __attribute__((always_inline, target("avx"))) void dx_cpu_zeroupper(char *p) {
+	(void)p;
+	__builtin_ia32_vzeroupper();
+}
+#define DX_CPU_ZEROUPPER char dx_zu_ __attribute__((cleanup(dx_cpu_zeroupper), unused)) = 0
+#else
+#define DX_CPU_ZEROUPPER do { } while (0)
+#endif
+/* AESKEYGENASSIST (cpu.aeskeygenassist). MemorySanitizer checks its
+ * operand strictly, as if it branched on it, and takes the result to
+ * be public: under it the result is as secret as any byte of the
+ * operand (TestCtMsan). Every other AES and CLMUL intrinsic passes the
+ * shadow through as it is. */
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#include <sanitizer/msan_interface.h>
+#define DX_AESKEYGEN(a, imm) __extension__({ \
+	__typeof__(a) dx_kg_a = (a), dx_kg_s = dx_kg_a; \
+	__msan_unpoison(&dx_kg_a, sizeof dx_kg_a); \
+	__typeof__(a) dx_kg_r = __builtin_ia32_aeskeygenassist128(dx_kg_a, imm); \
+	if (__msan_test_shadow(&dx_kg_s, sizeof dx_kg_s) >= 0) __msan_poison(&dx_kg_r, sizeof dx_kg_r); \
+	dx_kg_r; })
+#endif
+#endif
+#ifndef DX_AESKEYGEN
+#define DX_AESKEYGEN(a, imm) __builtin_ia32_aeskeygenassist128(a, imm)
+#endif
 /* The operand types of the compilers' __builtin_ia32 intrinsics. */
 typedef long long dx_v2di __attribute__((vector_size(16)));
 typedef int dx_v4si __attribute__((vector_size(16)));
+typedef long long dx_v4di __attribute__((vector_size(32)));
+typedef long long dx_v8di __attribute__((vector_size(64)));
+typedef char dx_v32qi __attribute__((vector_size(32)));
+typedef char dx_v64qi __attribute__((vector_size(64)));
+typedef int dx_v8si __attribute__((vector_size(32)));
+typedef int dx_v16si __attribute__((vector_size(64)));
+/* VPMULUDQ on ymm registers is the same builtin in both; on zmm gcc's
+ * takes a mask and what the masked lanes keep. */
+#define DX_PMULUDQ256(a, b) __builtin_ia32_pmuludq256((dx_v8si)(a), (dx_v8si)(b))
+/* VAES and VPCLMULQDQ on ymm and zmm registers, whose builtins gcc and
+ * clang name and type differently. */
+#if defined(__clang__)
+#define DX_VAESENC256(a, b) __builtin_ia32_aesenc256((dx_v4di)(a), (dx_v4di)(b))
+#define DX_VAESENCLAST256(a, b) __builtin_ia32_aesenclast256((dx_v4di)(a), (dx_v4di)(b))
+#define DX_VAESENC512(a, b) __builtin_ia32_aesenc512((dx_v8di)(a), (dx_v8di)(b))
+#define DX_VAESENCLAST512(a, b) __builtin_ia32_aesenclast512((dx_v8di)(a), (dx_v8di)(b))
+#define DX_VCLMUL256(a, b, i) __builtin_ia32_pclmulqdq256((dx_v4di)(a), (dx_v4di)(b), (i))
+#define DX_VCLMUL512(a, b, i) __builtin_ia32_pclmulqdq512((dx_v8di)(a), (dx_v8di)(b), (i))
+#define DX_PMULUDQ512(a, b) __builtin_ia32_pmuludq512((dx_v16si)(a), (dx_v16si)(b))
+#else
+#define DX_VAESENC256(a, b) __builtin_ia32_vaesenc_v32qi((dx_v32qi)(a), (dx_v32qi)(b))
+#define DX_VAESENCLAST256(a, b) __builtin_ia32_vaesenclast_v32qi((dx_v32qi)(a), (dx_v32qi)(b))
+#define DX_VAESENC512(a, b) __builtin_ia32_vaesenc_v64qi((dx_v64qi)(a), (dx_v64qi)(b))
+#define DX_VAESENCLAST512(a, b) __builtin_ia32_vaesenclast_v64qi((dx_v64qi)(a), (dx_v64qi)(b))
+#define DX_VCLMUL256(a, b, i) __builtin_ia32_vpclmulqdq_v4di((dx_v4di)(a), (dx_v4di)(b), (i))
+#define DX_VCLMUL512(a, b, i) __builtin_ia32_vpclmulqdq_v8di((dx_v8di)(a), (dx_v8di)(b), (i))
+#define DX_PMULUDQ512(a, b) __builtin_ia32_pmuludq512_mask((dx_v16si)(a), (dx_v16si)(b), (dx_v8di){0}, (unsigned char)-1)
+#endif
 #endif
 
 typedef int64_t dx_int;
 typedef uint64_t dx_uint;
-/* size is 64 bits on every target: on wasm32, whose size_t is 32, it is
- * wider than C's, so that a program means the same there. */
-#if UINTPTR_MAX == UINT64_MAX
-typedef size_t dx_size;
-#else
-typedef uint64_t dx_size;
-#endif
+/* A length, a capacity, an index: an int (SPEC §4.1), signed and 64
+ * bits on every target, so that a length compares with an index as two
+ * ints do. A length is never negative; an index may be, and the checks
+ * below take it as unsigned, so that one comparison finds it below zero
+ * or past the end. */
+typedef int64_t dx_size;
 typedef int64_t dx_offset;
 typedef float dx_f32;
 typedef double dx_f64;
+/* float, the default float (SPEC §4.1): an f64, as an int is an i64. */
+typedef double dx_float;
 /* The 16-bit floats are their bits (docs/f16.md), in a struct so that
  * C's own operators, which would compute on the integer, do not apply.
  * Every operation goes through f32 and is rounded back, which is the
@@ -142,6 +261,12 @@ enum {
 	DX_CPU_SHA2 = 8u,
 	DX_CPU_SHA512 = 16u,
 	DX_CPU_SHA3 = 32u,
+	DX_CPU_VAES = 64u,
+	DX_CPU_VCLMUL = 128u,
+	DX_CPU_AVX512 = 256u,
+	DX_CPU_AVX2 = 512u,
+	DX_CPU_BMI2 = 1024u,
+	DX_CPU_ADX = 2048u,
 };
 uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);
@@ -165,8 +290,18 @@ enum {
 	DX_DEAD = 8u,     /* strong count hit zero; memory kept for weak handles */
 	DX_GRAY = 16u,    /* trial deletion colours */
 	DX_WHITE = 32u,
-	DX_LENT = 64u     /* the box of an interface value that borrows a plain value: in
+	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
+	DX_GROW = 128u,   /* a string's buffer made to grow: its cap is the room it has */
+	/* Bits 8 to 11 are the box cache's size class (DX_CLASS_MASK), and
+	 * in a list's buffer, which never comes from that cache, where its
+	 * header sits in its block (DX_LIST_PAD_MASK). */
+	DX_DROPPED = 1u << 12,  /* the value's own drop has run (a cycle's member the
+	                         * collector kept): it never runs again (SPEC 2.4) */
+	DX_RELEASED = 1u << 13, /* its fields are released too (a drop that took its
+	                         * receiver): the collector frees it without more */
+	DX_MEMBER = 1u << 14    /* a member of the cycle being collected; DX_WHITE is
+	                         * trial deletion's colour, which a box can keep */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than
@@ -271,8 +406,11 @@ static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
 static inline void dx_share(dx_hdr *h) {
 	if (h->flags & DX_IMMORTAL) return;
 	/* Setting the flag is a plain store: the object is still owned by one
-	 * task at this point, and the crossing itself synchronises. */
-	h->flags |= DX_SHARED;
+	 * task at this point, and the crossing itself synchronises. One that
+	 * is shared already is not written again: a task it went to before
+	 * may be reading its flags (dx_dec) as this one hands out another
+	 * copy. */
+	if (!(h->flags & DX_SHARED)) h->flags |= DX_SHARED;
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,6 +423,16 @@ typedef struct dx_box_desc {
 	void (*drop)(dx_hdr *);         /* the value's full drop */
 	void (*drop_shallow)(dx_hdr *); /* everything but candidate children */
 	void (*trace)(dx_hdr *, void (*visit)(dx_hdr *, void *), void *ctx);
+	/* The three phases of a collected cycle (SPEC 2.4): the value's own
+	 * drop with its fields left in place, NULL for a type with none;
+	 * its fields but candidate children, without the drop; and all of
+	 * its fields without the drop, for a value whose drop has run. */
+	void (*user_drop)(dx_hdr *);
+	void (*fields_shallow)(dx_hdr *);
+	void (*fields)(dx_hdr *);
+	/* The drop takes its receiver whole (let T{...} = x): it cannot
+	 * leave the fields in place, and runs, fused, after the others. */
+	bool consumes;
 } dx_box_desc;
 
 typedef struct dx_cbox {
@@ -294,7 +442,10 @@ typedef struct dx_cbox {
 
 /* The memory of a box: dx_box_new returns n bytes with an initialised
  * header, counted among the live boxes, and dx_box_free gives back the
- * memory of one that dx_box_dead has counted out. A hosted build keeps a
+ * memory of one that dx_box_dead has counted out. dx_box_raw is the
+ * same memory for a box that is not counted among them, the box of an
+ * interface value, which its method table's drop gives back with
+ * dx_box_free. A hosted build keeps a
  * cache of small blocks per thread (deox.c), and marks a block of it
  * with its size class in the header's flags; a box of the C library has
  * none. Elsewhere both are malloc and free. */
@@ -302,6 +453,7 @@ typedef struct dx_cbox {
 #define DX_CLASS_MASK (15u << DX_CLASS_SHIFT)
 #ifdef DX_BOX_CACHE
 dx_hdr *dx_box_new(size_t n);
+dx_hdr *dx_box_raw(size_t n);
 void dx_box_free(dx_hdr *h);
 void dx_box_live_dec(void);
 dx_size dx_box_live(void);
@@ -314,6 +466,12 @@ static inline dx_hdr *dx_box_new(size_t n) {
 	if (h == NULL) dx_panic_cstr("out of memory");
 	dx_hdr_init(h);
 	__atomic_fetch_add(&dx_live_boxes, 1, __ATOMIC_RELAXED);
+	return h;
+}
+static inline dx_hdr *dx_box_raw(size_t n) {
+	dx_hdr *h = malloc(n);
+	if (h == NULL) dx_panic_cstr("out of memory");
+	dx_hdr_init(h);
 	return h;
 }
 static inline void dx_box_free(dx_hdr *h) { free(h); }
@@ -339,6 +497,9 @@ void dx_collect_cycles(void);
 typedef struct dx_roots {
 	dx_hdr **roots;
 	dx_size nroots, croots, threshold;
+	/* A collection is running: a release of one of its members only
+	 * counts, and no collection starts inside it. */
+	bool collecting;
 } dx_roots;
 dx_roots *dx_current_roots(void);
 
@@ -367,6 +528,14 @@ typedef struct dx_pad {
 
 void dx_pad_push(dx_pad *p);
 void dx_pad_pop(void);
+/* What the code made pushes and pops a frame's pad with: inline where
+ * the runtime's header says how to reach the head of the stack of pads
+ * (deox.h, deox_free.h), else these calls, which the IR always makes.
+ * The order of the pads, and of the unwind, is the same either way. */
+#ifndef DX_PAD_PUSH
+#define DX_PAD_PUSH(p) dx_pad_push(p)
+#define DX_PAD_POP() dx_pad_pop()
+#endif
 
 struct dx_string;
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg);
@@ -383,13 +552,92 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 #define DX_CHECK_FN static inline
 #endif
 
+/* A release build's check names the fault, and says once how to see
+ * the rest: a fast or -g build gives the values and the place. */
+#if defined(DX_FAST) || defined(DX_DEBUG)
+#define DX_RELEASE_CHECK(msg) msg
+#else
+#define DX_RELEASE_CHECK(msg) msg " (deox run, or a build with -g, gives the values and the place)"
+#endif
+
+/* The most elements a collection holds: no address space has room for
+ * more, so every length is at most this, and an index past a check is
+ * below it. Telling the C compiler so lets it see that two indices add
+ * without overflowing an int (j += i in a sieve), as two of the
+ * unsigned sizes of before did. */
+#define DX_LEN_MAX ((uint64_t)1 << 62)
+
 DX_CHECK_FN void dx_bounds(dx_size i, dx_size len) {
-	if (__builtin_expect(i >= len, 0)) dx_panic_cstr("index out of range");
+	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_cstr(DX_RELEASE_CHECK("index out of range"));
+	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
+}
+
+/* Where in the source a check stands, for the panic it raises. */
+typedef struct {
+	const char *file;
+	int line, col;
+} dx_site;
+
+/* The panics of a fast or -g build (deox.c, deox_free.c): what the
+ * check saw and where. Called only from a check's failing branch. */
+__attribute__((noreturn, cold)) void dx_panic_index_at(dx_size i, dx_size len, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_slice_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits);
+__attribute__((noreturn, cold)) void dx_panic_conv_i(const char *to, long long v, const dx_site *s);
+__attribute__((noreturn, cold)) void dx_panic_conv_u(const char *to, unsigned long long v, const dx_site *s);
+#ifndef DX_GENERAL_REGS_ONLY
+__attribute__((noreturn, cold)) void dx_panic_conv_f(const char *to, double v, const dx_site *s);
+#endif
+__attribute__((noreturn, cold)) void dx_panic_key_str(struct dx_string k);
+__attribute__((noreturn, cold)) void dx_panic_key_int(long long k);
+__attribute__((noreturn, cold)) void dx_panic_key_uint(unsigned long long k);
+/* A failed assert: "assertion failed", and the message when one was
+ * given, in every build. */
+__attribute__((noreturn, cold)) void dx_panic_assert(struct dx_string msg);
+
+/* A fast build (deox run, deox test) and a -g build name the index, the
+ * length and the place of a failed check; a release build does not, and
+ * keeps the one-argument check: carrying the index to the failing
+ * branch keeps it alive beside the pointer a loop is reduced to, which
+ * costs a tight indexed loop some 15% (matmul, measured), where the
+ * place itself costs nothing but its record. */
+#if defined(DX_FAST) || defined(DX_DEBUG)
+#define DX_SITES 1
+DX_CHECK_FN void dx_bounds_at(dx_size i, dx_size len, const dx_site *s) {
+	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_index_at(i, len, s);
+	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
+}
+#define dx_bounds_s(i, len, site) dx_bounds_at((i), (len), (site))
+#else
+#define dx_bounds_s(i, len, site) dx_bounds((i), (len))
+#endif
+
+/* A length, a capacity or a count is an int, and below zero is none. */
+DX_CHECK_FN void dx_len_check(dx_size n) {
+	if (__builtin_expect(n < 0, 0)) dx_panic_cstr("length below zero");
 }
 
 DX_CHECK_FN void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
-	if (__builtin_expect(lo > hi || hi > len, 0)) dx_panic_cstr("slice bounds out of range");
+	if (__builtin_expect((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len, 0)) dx_panic_cstr(DX_RELEASE_CHECK("slice bounds out of range"));
 }
+#ifdef DX_SITES
+DX_CHECK_FN void dx_slice_bounds_at(dx_size lo, dx_size hi, dx_size len, const dx_site *s) {
+	if (__builtin_expect((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len, 0)) dx_panic_slice_at(lo, hi, len, s);
+}
+#define dx_slice_s(lo, hi, len, site) dx_slice_bounds_at((lo), (hi), (len), (site))
+#else
+#define dx_slice_s(lo, hi, len, site) dx_slice_bounds((lo), (hi), (len))
+#endif
+#ifdef DX_SITES
+#define DX_CONV_FAIL(msg, sited) sited
+#else
+#define DX_CONV_FAIL(msg, sited) dx_panic(msg)
+#endif
+#ifdef DX_SITES
+#define DX_SHIFT_PANIC(n, bits) dx_panic_shift((dx_u64)(n), (bits))
+#else
+#define DX_SHIFT_PANIC(n, bits) dx_panic_cstr(DX_RELEASE_CHECK("shift count out of range"))
+#endif
 
 #define DX_ARITH(T, NAME, OP, BUILTIN)                                              \
 	DX_CHECK_FN T NAME(T a, T b) {                                                  \
@@ -414,11 +662,11 @@ DX_CHECK_FN void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
 		return a % b;                                               \
 	}                                                               \
 	DX_CHECK_FN T dx_shl_##S(T a, dx_uint n) {                      \
-		if (__builtin_expect(n >= sizeof(T) * 8, 0)) dx_panic_cstr("shift count out of range"); \
+		if (__builtin_expect(n >= sizeof(T) * 8, 0)) DX_SHIFT_PANIC(n, (int)sizeof(T) * 8); \
 		return (T)((U)a << n);                                      \
 	}                                                               \
 	DX_CHECK_FN T dx_shr_##S(T a, dx_uint n) {                      \
-		if (__builtin_expect(n >= sizeof(T) * 8, 0)) dx_panic_cstr("shift count out of range"); \
+		if (__builtin_expect(n >= sizeof(T) * 8, 0)) DX_SHIFT_PANIC(n, (int)sizeof(T) * 8); \
 		return a >> n;                                              \
 	}
 
@@ -441,20 +689,6 @@ DX_INT(dx_u64, u64, dx_u64)
 DX_INT(dx_u128, u128, dx_u128)
 DX_INT_OPS(dx_i128, i128, dx_u128)
 #endif
-
-/* A size moved by an offset. The builtins compute in unbounded
- * precision whatever their operands' types, and say whether the result
- * fits the size it is stored in. */
-DX_CHECK_FN dx_size dx_add_size_offset(dx_size a, dx_offset b) {
-	dx_size r;
-	if (__builtin_expect(__builtin_add_overflow(a, b, &r), 0)) dx_panic_cstr("integer overflow in +");
-	return r;
-}
-DX_CHECK_FN dx_size dx_sub_size_offset(dx_size a, dx_offset b) {
-	dx_size r;
-	if (__builtin_expect(__builtin_sub_overflow(a, b, &r), 0)) dx_panic_cstr("integer overflow in -");
-	return r;
-}
 
 #if defined(DX_HAS_INT128)
 /* The product of two i128 and whether it left the type's range. Not
@@ -809,19 +1043,19 @@ static inline dx_i128 dx_rem_i128(dx_i128 a, dx_i128 b) {
 	return dx_i128_of_u128(dx_i128_neg(a) ? dx_u128_wneg(r) : r);
 }
 DX_CHECK_FN dx_u128 dx_shl_u128(dx_u128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_u128_lsl(a, (unsigned)n);
 }
 DX_CHECK_FN dx_u128 dx_shr_u128(dx_u128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_u128_lsr(a, (unsigned)n);
 }
 DX_CHECK_FN dx_i128 dx_shl_i128(dx_i128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_i128_lsl(a, (unsigned)n);
 }
 DX_CHECK_FN dx_i128 dx_shr_i128(dx_i128 a, dx_uint n) {
-	if (__builtin_expect(n >= 128, 0)) dx_panic_cstr("shift count out of range");
+	if (__builtin_expect(n >= 128, 0)) DX_SHIFT_PANIC(n, 128);
 	return dx_i128_asr(a, (unsigned)n);
 }
 #define DX_W128_POW(S)                                                      \
@@ -929,6 +1163,9 @@ static inline dx_int dx_neg_int(dx_int a) {
 typedef struct dx_strbuf {
 	dx_hdr hdr;
 	dx_size len;
+	/* The bytes there is room for, the NUL apart; meant only under
+	 * DX_GROW, which every other buffer is made without. */
+	dx_size cap;
 	char data[];
 } dx_strbuf;
 
@@ -968,6 +1205,21 @@ static inline dx_u8 dx_str_at(dx_string s, dx_size i) {
 	dx_bounds(i, s.len);
 	return (dx_u8)s.buf->data[s.off + i];
 }
+#ifdef DX_SITES
+static inline dx_string dx_str_slice_at(dx_string s, dx_size lo, dx_size hi, const dx_site *site) {
+	dx_slice_bounds_at(lo, hi, s.len, site);
+	return (dx_string){s.buf, s.off + lo, hi - lo};
+}
+static inline dx_u8 dx_str_at_at(dx_string s, dx_size i, const dx_site *site) {
+	dx_bounds_at(i, s.len, site);
+	return (dx_u8)s.buf->data[s.off + i];
+}
+#define dx_str_slice_s(s, lo, hi, site) dx_str_slice_at((s), (lo), (hi), (site))
+#define dx_str_at_s(s, i, site) dx_str_at_at((s), (i), (site))
+#else
+#define dx_str_slice_s(s, lo, hi, site) dx_str_slice((s), (lo), (hi))
+#define dx_str_at_s(s, i, site) dx_str_at((s), (i))
+#endif
 dx_string dx_str_concat(dx_string a, dx_string b);
 /* Byte offset of sub in s, or -1. */
 /* Sixteen bytes at a time: NEON on arm64, SSE2 on x86-64 (both are
@@ -1048,6 +1300,52 @@ static const unsigned char dx_byte_rank[256] = {
 	['`'] = 20, ['\t'] = 72, ['\r'] = 30,
 };
 
+#if DX_VEC
+/* dx_str_scan8, 4 and 2 are the vector part of dx_str_index for a
+ * needle of at least eight, four and two bytes: blocks of sixteen
+ * positions from *at, each tested for the bytes c1 and c2 at p1 and
+ * p2 of the needle. A position where both match is first compared
+ * over the needle's first word, in place: where the two bytes are
+ * common in the haystack (a separator at each end of the needle, in a
+ * text of fields), most positions stop there, and a call to memcmp for
+ * each cost more than the scan. A block is scanned while each of its
+ * positions has the needle's length after it, so no position is
+ * tested for that. They return the first occurrence, or -1 with *at
+ * the first position not scanned. Each is a function of its own and
+ * is not inlined, so that its loop has the registers to itself: inside
+ * dx_str_index gcc kept half of the loop's values on the stack. */
+#if DX_VEC_LANE_SHIFT == 0
+#define DX_VEC_NEXT(mask, lane) ((mask) & ((mask) - 1))
+#else
+#define DX_VEC_NEXT(mask, lane) ((mask) & ~(DX_VEC_LANE_BITS << ((lane) << DX_VEC_LANE_SHIFT)))
+#endif
+#define DX_STR_SCAN(NAME, T, REST) \
+	static __attribute__((noinline, unused)) dx_offset NAME(const unsigned char *d, dx_size n, const unsigned char *p, dx_size m, dx_size p1, dx_size p2, dx_size *at) { \
+		dx_vec c1 = dx_vec_splat(p[p1]), c2 = dx_vec_splat(p[p2]); \
+		dx_size i = *at; \
+		T head; \
+		__builtin_memcpy(&head, p, sizeof head); \
+		for (; i + 16 + m <= n; i += 16) { \
+			uint64_t mask = dx_vec_eq2_mask(dx_vec_load(d + i + p1), c1, dx_vec_load(d + i + p2), c2); \
+			while (mask != 0) { \
+				dx_size lane = (dx_size)(__builtin_ctzll(mask) >> DX_VEC_LANE_SHIFT); \
+				const unsigned char *q = d + i + lane; \
+				T w; \
+				__builtin_memcpy(&w, q, sizeof w); \
+				if (w == head && (REST)) return (dx_offset)(i + lane); \
+				mask = DX_VEC_NEXT(mask, lane); \
+			} \
+		} \
+		*at = i; \
+		return -1; \
+	}
+DX_STR_SCAN(dx_str_scan8, uint64_t, m == 8 || __builtin_memcmp(q + 8, p + 8, m - 8) == 0)
+DX_STR_SCAN(dx_str_scan4, uint32_t, m == 4 || __builtin_memcmp(q + 4, p + 4, m - 4) == 0)
+DX_STR_SCAN(dx_str_scan2, uint16_t, m == 2 || q[2] == p[2])
+#undef DX_STR_SCAN
+#undef DX_VEC_NEXT
+#endif
+
 /* The first occurrence of sub in s, or -1. Blocks of sixteen haystack
  * positions are tested at once for the needle's two rarest bytes; only
  * positions where both match are compared in full. The tail, and every
@@ -1068,21 +1366,18 @@ static inline dx_offset dx_str_index(dx_string s, dx_string sub) {
 	for (dx_size k = 0; k < m; k++) {
 		if (dx_byte_rank[p[k]] < dx_byte_rank[p[p1]]) p1 = k;
 	}
-	p2 = p1 == 0 ? 1 : 0;
+	/* The second is the rarest byte that is not the first one again,
+	 * when the needle has another: a needle between two separators,
+	 * ";1999999;", would be tested by its two semicolons, which every
+	 * field of its length in the haystack has at those places. */
+	p2 = m;
 	for (dx_size k = 0; k < m; k++) {
-		if (k != p1 && dx_byte_rank[p[k]] < dx_byte_rank[p[p2]]) p2 = k;
+		if (p[k] != p[p1] && (p2 == m || dx_byte_rank[p[k]] < dx_byte_rank[p[p2]])) p2 = k;
 	}
+	if (p2 == m) p2 = p1 == 0 ? 1 : 0;
 	if (p2 < p1) { dx_size t = p1; p1 = p2; p2 = t; }
-	dx_vec c1 = dx_vec_splat(p[p1]), c2 = dx_vec_splat(p[p2]);
-	while (i + p2 + 16 <= n && i + m <= n) {
-		uint64_t mask = dx_vec_eq2_mask(dx_vec_load(d + i + p1), c1, dx_vec_load(d + i + p2), c2);
-		while (mask != 0) {
-			dx_size lane = (dx_size)(__builtin_ctzll(mask) >> DX_VEC_LANE_SHIFT);
-			if (i + lane + m <= n && __builtin_memcmp(d + i + lane, p, m) == 0) return (dx_offset)(i + lane);
-			mask &= ~(DX_VEC_LANE_BITS << (lane << DX_VEC_LANE_SHIFT));
-		}
-		i += 16;
-	}
+	dx_offset found = m >= 8 ? dx_str_scan8(d, n, p, m, p1, p2, &i) : m >= 4 ? dx_str_scan4(d, n, p, m, p1, p2, &i) : dx_str_scan2(d, n, p, m, p1, p2, &i);
+	if (found >= 0) return found;
 #endif
 	dx_size shift[256];
 	for (int k = 0; k < 256; k++) shift[k] = m;
@@ -1116,7 +1411,8 @@ static inline bool dx_str_eq(dx_string a, dx_string b) {
 int dx_str_cmp(dx_string a, dx_string b);
 
 /* ------------------------------------------------------------------ */
-/* strbuf: an owned, growable builder                                  */
+/* dx_sb: the runtime's growable builder, behind f-strings and a     */
+/* string's pushes                                                    */
 
 typedef struct dx_sb {
 	char *data;
@@ -1126,6 +1422,7 @@ typedef struct dx_sb {
 
 static inline dx_sb dx_sb_new(void) { return (dx_sb){NULL, 0, 0}; }
 void dx_sb_reserve(dx_sb *sb, dx_size extra);
+void dx_sb_reserve_exact(dx_sb *sb, dx_size n);
 void dx_sb_push_bytes(dx_sb *sb, const char *data, dx_size len);
 /* One byte, inline: code that builds its output a byte at a time (the
  * ciphers, the hashes' digests) otherwise pays a call and a memcpy each. */
@@ -1168,6 +1465,13 @@ void dx_sb_push_uint(dx_sb *sb, dx_uint v);
 void dx_sb_push_f64(dx_sb *sb, dx_f64 v);
 void dx_sb_push_bool(dx_sb *sb, dx_bool v);
 void dx_sb_push_rune(dx_sb *sb, dx_rune r);
+/* What a derived format writes of a field (SPEC §3): a string or a rune
+ * as its literal is written, in quotes with \", \\, \n, \r, \t and
+ * \xHH for the other control characters; bytes in lowercase hex. The
+ * session's display of a string (deox_repl.c) is the same. */
+void dx_sb_push_quoted(dx_sb *sb, dx_string s);
+void dx_sb_push_quoted_rune(dx_sb *sb, dx_rune r);
+void dx_sb_push_hex(dx_sb *sb, dx_string b);
 /* Formatted pushes for f-string specs: [0|-][width][.prec][d|x|X|o|b|f|e|g].
  * The spec is passed without its leading colon. */
 void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen);
@@ -1183,11 +1487,10 @@ bool dx_str_case_ascii(dx_string s, bool upper, dx_string *out);
  * it. data is NULL until the first byte is pushed. */
 #define DX_SB_HDR offsetof(dx_strbuf, data)
 static inline void dx_sb_drop(dx_sb *sb) { if (sb->data) free(sb->data - DX_SB_HDR); }
-dx_sb dx_sb_copy(const dx_sb *sb);
 
 /* n bytes at `at` of something len long, checked once. */
 static inline void dx_span_bounds(dx_size at, dx_size n, dx_size len) {
-	if (__builtin_expect(at > len || n > len - at, 0)) dx_panic_cstr("index out of range");
+	if (__builtin_expect((uint64_t)at > (uint64_t)len || (uint64_t)n > (uint64_t)(len - at), 0)) dx_panic_cstr("index out of range");
 }
 
 /* Fixed-width integers at any address, in either byte order: one
@@ -1244,27 +1547,6 @@ static inline dx_size dx_common_prefix(const void *pa, const void *pb, dx_size n
 /* Byte offset of the first occurrence of needle in hay, or -1. */
 dx_offset dx_bytes_index(const void *hay, dx_size n, const void *needle, dx_size m);
 
-static inline void dx_sb_push_data(dx_sb *sb, const void *data, dx_size n) {
-	if (n != 0) dx_sb_push_bytes(sb, data, n);
-}
-static inline void dx_sb_push_repeat(dx_sb *sb, dx_u8 x, dx_size n) {
-	dx_sb_reserve(sb, n);
-	if (n != 0) __builtin_memset(sb->data + sb->len, x, n);
-	sb->len += n;
-}
-#define DX_SB_WORD(NAME, T)                                                                 \
-	static inline void dx_sb_push_##NAME(dx_sb *sb, T v) {                                  \
-		if (__builtin_expect(sb->cap - sb->len < sizeof v, 0)) dx_sb_reserve(sb, sizeof v); \
-		dx_store_##NAME(sb->data + sb->len, v);                                             \
-		sb->len += sizeof v;                                                                \
-	}
-DX_SB_WORD(u16_le, uint16_t)
-DX_SB_WORD(u32_le, uint32_t)
-DX_SB_WORD(u64_le, uint64_t)
-DX_SB_WORD(u16_be, uint16_t)
-DX_SB_WORD(u32_be, uint32_t)
-DX_SB_WORD(u64_be, uint64_t)
-
 /* Appends n bytes starting at offset `from` of the builder itself, as
  * if one byte at a time: when from + n passes the end, the bytes just
  * written are read again, which repeats the last len - from bytes (an
@@ -1277,7 +1559,7 @@ DX_SB_WORD(u64_be, uint64_t)
 void dx_sb_copy_within_slow(dx_sb *sb, dx_size from, dx_size n);
 static inline void dx_sb_copy_within(dx_sb *sb, dx_size from, dx_size n) {
 	dx_size len = sb->len, room = sb->cap - len;
-	if (__builtin_expect(from < len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
+	if (__builtin_expect((uint64_t)from < (uint64_t)len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
 		char *d = sb->data + len, *e = d + n;
 		const char *s = sb->data + from;
 		if (len - from >= 16) {
@@ -1292,6 +1574,117 @@ static inline void dx_sb_copy_within(dx_sb *sb, dx_size from, dx_size n) {
 }
 
 /* ------------------------------------------------------------------ */
+/* A mut string grows (#608 step 6). Its buffer is written in place when
+ * the string is its only holder, starts at its first byte and the
+ * buffer was made to grow (DX_GROW): a literal, a copy that shares the
+ * buffer or a substring is first copied into a buffer of its own, so
+ * that no other handle sees its bytes change. A borrowed view shares
+ * the buffer uncounted, and the string cannot be pushed to while it
+ * lives (SPEC §2.9). The count is read, not the flag cleared on a copy:
+ * a string that several tasks read through a shared value is copied by
+ * them at once, and only the count is atomic then. A string pushed to is a builder's
+ * block: the pushes that are a builder's borrow it as one (dx_str_take,
+ * dx_str_put), and a builder's string is made to grow too. */
+static inline bool dx_str_owns(dx_string s) {
+	/* Acquire: another task's copy dropped just before is done with
+	 * the bytes before they are written. */
+	return s.off == 0 && (s.buf->hdr.flags & (DX_GROW | DX_IMMORTAL)) == DX_GROW && __atomic_load_n(&s.buf->hdr.count, __ATOMIC_ACQUIRE) == 1;
+}
+/* Makes *s the owner of a growable buffer with room for extra more
+ * bytes: a copy, or the buffer grown. */
+void dx_str_reserve(dx_string *s, dx_size extra);
+/* Where the next n bytes go. */
+static inline char *dx_str_room(dx_string *s, dx_size n) {
+	if (__builtin_expect(!dx_str_owns(*s) || s->buf->cap - s->len < n, 0)) dx_str_reserve(s, n);
+	return s->buf->data + s->len;
+}
+/* n bytes were written at dx_str_room's address. A growable buffer's
+ * len is only a bound on the bytes that were written, which a wide load
+ * stays below (dx_sb_push_str), and it is not ended by a NUL, as no
+ * string is: what C is given is a copy (ffi.to_cstring). */
+static inline void dx_str_grew(dx_string *s, dx_size n) { s->len += n; }
+static inline void dx_str_push_byte(dx_string *s, char c) {
+	*dx_str_room(s, 1) = c;
+	dx_str_grew(s, 1);
+}
+static inline void dx_str_push_bytes(dx_string *s, const void *p, dx_size n) {
+	if (n == 0) return;
+	__builtin_memcpy(dx_str_room(s, n), p, n);
+	dx_str_grew(s, n);
+}
+/* t is not in s's buffer when s owns it: a handle that shares the
+ * buffer counts, and a borrow of s is refused while s is pushed to. */
+static inline void dx_str_push_str(dx_string *s, dx_string t) {
+	dx_str_push_bytes(s, dx_str_data(t), t.len);
+}
+static inline void dx_str_push_repeat(dx_string *s, dx_u8 x, dx_size n) {
+	if (n == 0) return;
+	__builtin_memset(dx_str_room(s, n), x, n);
+	dx_str_grew(s, n);
+}
+/* The string's bytes as a builder that owns its block; *s is not to be
+ * read until dx_str_put hands the block back. */
+static inline dx_sb dx_str_take(dx_string *s) {
+	dx_str_room(s, 0);
+	return (dx_sb){ s->buf->data, s->len, s->buf->cap };
+}
+static inline void dx_str_put(dx_string *s, dx_sb *sb) {
+	dx_strbuf *b = (dx_strbuf *)(sb->data - DX_SB_HDR);
+	b->len = sb->len;
+	b->cap = sb->cap;
+	b->data[sb->len] = 0;
+	*s = (dx_string){ b, 0, sb->len };
+}
+bool dx_str_wipe(dx_string *s);
+void dx_str_take_sb(dx_string *s, dx_sb *sb);
+void dx_str_put_sb(dx_string *s, dx_sb *sb);
+static inline void dx_str_push_rune(dx_string *s, dx_rune r) {
+	dx_sb sb = dx_str_take(s);
+	dx_sb_push_rune(&sb, r);
+	dx_str_put(s, &sb);
+}
+/* dx_sb_copy_within's fast path on the owner's buffer; the rest as a
+ * builder's. */
+static inline void dx_str_copy_within(dx_string *s, dx_size from, dx_size n) {
+	dx_size len = s->len;
+	if (__builtin_expect(dx_str_owns(*s), 1)) {
+		dx_size room = s->buf->cap - len;
+		if (__builtin_expect(from < len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
+			char *d = s->buf->data + len, *e = d + n;
+			const char *p = s->buf->data + from;
+			if (len - from >= 16) {
+				do { __builtin_memcpy(d, p, 16); d += 16; p += 16; } while (d < e);
+			} else {
+				do { __builtin_memcpy(d, p, 8); d += 8; p += 8; } while (d < e);
+			}
+			s->len = len + n;
+			return;
+		}
+	}
+	dx_sb sb = dx_str_take(s);
+	dx_sb_copy_within(&sb, from, n);
+	dx_str_put(s, &sb);
+}
+/* Shorter: an owner's next push writes from there; a shared buffer is
+ * left as it is. */
+static inline void dx_str_truncate(dx_string *s, dx_size n) {
+	if (n < s->len) s->len = n;
+}
+/* The first n bytes gone: the owner's moved down, as a builder's are,
+ * so that it stays the owner; a shared buffer is only seen from later. */
+static inline void dx_str_remove_front(dx_string *s, dx_size n) {
+	dx_span_bounds(0, n, s->len);
+	if (n == 0) return;
+	if (dx_str_owns(*s)) {
+		__builtin_memmove(s->buf->data, s->buf->data + n, s->len - n);
+		s->len -= n;
+		return;
+	}
+	s->off += n;
+	s->len -= n;
+}
+
+/* ------------------------------------------------------------------ */
 /* Lists share one layout for every element type: {items, len, cap}.   */
 
 typedef struct dx_list_raw {
@@ -1299,6 +1692,183 @@ typedef struct dx_list_raw {
 	dx_size len;
 	dx_size cap;
 } dx_list_raw;
+
+/* A list's buffer is counted (SPEC §2.2): its block starts with a
+ * header, DX_LIST_HDR bytes before items[0], so that the handle and
+ * every read of an element stay as they are. A copy of a list shares
+ * the buffer and raises the count; the first change made through a
+ * handle whose buffer is shared copies it (dx_list_unique), and the
+ * last handle dropped frees it. An empty list has no buffer, items is
+ * NULL. A list in read-only data has an immortal header, never counted
+ * and copied on its first change. 16 bytes keep items as aligned as
+ * the allocator's block.
+ *
+ * A buffer of DX_LIST_ALIGN_MIN bytes of items or more has them on a
+ * DX_LIST_ALIGN-byte boundary, a cache line: a vector load of 32 or 64
+ * bytes from a Simd kernel then never straddles two lines at an offset
+ * that is a multiple of its width, where with the C library's 16-byte
+ * alignment half of them did, by luck of the allocation (std/fft took
+ * 1.3 to 1.9 times as long). The block is the C library's, malloc'd
+ * DX_LIST_SLACK bytes longer, and the header sits as far into it as
+ * puts the items on the boundary: that pad, a multiple of 8 below 64,
+ * is in the header's flags (DX_LIST_PAD_MASK), so that a free and a
+ * realloc find the block's start. No aligned allocator is asked, on any
+ * target, so realloc still grows a buffer in place where it can and
+ * every free is the plain one. Below the threshold the header is at the
+ * block's start, as before: a small list costs nothing more. */
+#define DX_LIST_HDR 16
+#define DX_LIST_ALIGN 64
+#define DX_LIST_ALIGN_MIN 256
+/* malloc's blocks are 16-byte aligned on a 64-bit target and at least
+ * 8 on a 32-bit one (freestanding's host is asked for 16). */
+#if UINTPTR_MAX > 0xffffffffu
+#define DX_LIST_SLACK 48
+#else
+#define DX_LIST_SLACK 56
+#endif
+#define DX_LIST_PAD_SHIFT 8
+#define DX_LIST_PAD_MASK (15u << DX_LIST_PAD_SHIFT)
+_Static_assert(sizeof(dx_hdr) <= DX_LIST_HDR, "a list's header fits before its items");
+_Static_assert((DX_LIST_ALIGN - 8) / 8 <= 15, "a list's pad fits in its bits of the flags");
+static inline dx_hdr *dx_list_hdr(const void *items) { return (dx_hdr *)((char *)items - DX_LIST_HDR); }
+/* Where the block of a buffer's header starts: the pointer malloc gave. */
+static inline char *dx_list_block(dx_hdr *h) { return (char *)h - (((h->flags & DX_LIST_PAD_MASK) >> DX_LIST_PAD_SHIFT) << 3); }
+/* The flags of a buffer that replaces old's (a growth, a map's
+ * rehash): old's, but for the pad, which is the new block's own. */
+static inline void dx_list_take_flags(void *items, const void *old) {
+	dx_hdr *h = dx_list_hdr(items);
+	h->flags = (uint16_t)((h->flags & DX_LIST_PAD_MASK) | (dx_list_hdr(old)->flags & ~DX_LIST_PAD_MASK));
+}
+/* The items of a new buffer of room for n elements, counted once; n is
+ * at least 1. zero asks for zeroed memory. */
+void *dx_list_alloc(dx_size n, dx_size elem_size, bool zero);
+/* Frees the buffer whose items these are, after its last handle. */
+void dx_list_free(void *items);
+/* Told of every list buffer allocated (old NULL), moved (both) or freed
+ * (new NULL), by the start of its block, when it is set: the hosted
+ * runtime sets it under Valgrind, which otherwise reports a list still
+ * held at exit as "possibly lost", since its handle points past the
+ * header (deox.c, dx_vg_list_track). NULL anywhere else. */
+extern void (*dx_list_track_hook)(void *old_block, void *new_block);
+static inline void dx_list_inc(void *items) { if (items != NULL) dx_inc(dx_list_hdr(items)); }
+/* A cell of a recursive value (SPEC §11.7, #608 step 9f): a field that
+ * holds its own type by value is a pointer to { dx_hdr hdr; T val; },
+ * counted and copied on write like a list's buffer. A change in place
+ * needs the cell unique; an immortal one (an Option field's shared
+ * None) never is. */
+static inline bool dx_cell_unique(const dx_hdr *h) {
+	if (__builtin_expect(h->flags & (DX_SHARED | DX_IMMORTAL), 0)) {
+		if (h->flags & DX_IMMORTAL) return false;
+		return __atomic_load_n(&h->count, __ATOMIC_ACQUIRE) == 1;
+	}
+	return h->count == 1;
+}
+/* Drops one count of a cell; at the last, free_cell drops its value and
+ * frees it. A value whose drop releases further cells, a chain of a
+ * million nodes, releases them from a list rather than by recursion, so
+ * the stack does not grow with the depth. */
+void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
+
+/* A drop that would outrun the stack (#1377). A drop recurses where a
+ * value holds another heap object: a box, a list's or a map's buffer,
+ * an interface's box, a closure's environment. What it runs are the
+ * runtime's functions and generated helpers, with no stack check, and
+ * a task's stack has no guard page: a chain a million long, dropped on
+ * a task, wrote past its stack into another's.
+ *
+ * Each such object is dropped through DX_DROP_JOB, which runs its drop
+ * at once, as always, where the stack has room: one compare of the
+ * stack (DX_DROP_NEAR, which each runtime's header defines) and nothing
+ * else. Where it fires, dx_drop_near asks the stack (DX_DROP_LOW), and
+ * where less than DX_DROP_SLACK is left, dx_drop_low runs the drop
+ * there without recursing: what that drop reaches through DX_DROP_JOB,
+ * the stack still low, is put on the task's list of drops, and run
+ * from it before dx_drop_low returns, in the order the recursion would
+ * have run it: depth first, each object's deferred children in their
+ * order. So the object and all it owned are gone when its drop
+ * returns, as before; only an object deferred is dropped after the
+ * rest of the object that reached it, rather than in its middle. The
+ * list is per task (per context, in a freestanding build), since a
+ * drop may park: a task group's drop joins its tasks. It starts in the
+ * task's own storage and grows on the heap only for a structure deeper
+ * than the stack, by at most its depth times its fan-out; where that
+ * fails, the drop panics for out of memory. A dx_drops is never copied:
+ * jobs may point into its own inline_jobs. */
+typedef void (*dx_drop_fn)(void *obj, uintptr_t a, uintptr_t b);
+typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
+#define DX_DROP_INLINE 8
+typedef struct dx_drops {
+	dx_size draining; /* a dx_drop_low is running the list: defer onto it */
+	dx_size depth;    /* on WebAssembly, drops in progress (dx_drop_out) */
+	dx_drop_job *jobs;
+	dx_size n, cap;
+	dx_drop_job inline_jobs[DX_DROP_INLINE];
+} dx_drops;
+void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+void dx_drop_unwound(void);
+/* fn(obj, a, b): the drop of one heap object, at once, or, where the
+ * stack is low, through the list. On WebAssembly each such drop is one
+ * call of dx_drop_out, which counts how deep drops are nested, the
+ * engine's call stack being out of the program's sight: past
+ * DX_DROP_DEPTH, the drop goes through the list. Out of line, as code
+ * size counts more than a call there (a page is downloaded). */
+#define DX_DROP_DEPTH 256
+void dx_drop_out(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
+#ifdef __wasm__
+#define DX_DROP_JOB(fn, obj, a, b) dx_drop_out((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b))
+#else
+#define DX_DROP_JOB(fn, obj, a, b) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_near((fn), (void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+	else (fn)((void *)(obj), (uintptr_t)(a), (uintptr_t)(b)); \
+} while (0)
+#endif
+/* An interface box's drop, vt->drop(box), and a closure environment's,
+ * drop(env): called at once where the stack has room, as DX_DROP_JOB
+ * calls fn, and only where it is low through an adapter of the
+ * runtime's (dx_drop_hdr_deep, dx_drop_ptr_deep), which the list calls
+ * as any job. The adapters are the runtime's, once: only the runtime
+ * takes their address, so no unit of the program names a function of
+ * another unit's (gcc, for position-independent code, leaves the GOT's
+ * symbol undefined for one, which a freestanding object must not). */
+void dx_drop_hdr_deep(void (*drop)(dx_hdr *), dx_hdr *h);
+void dx_drop_ptr_deep(void (*drop)(void *), void *p);
+#ifdef __wasm__
+/* On WebAssembly every such drop is counted (dx_drop_out), and goes
+ * through the adapter: a function of its own there would be one more
+ * that Asyncify instruments, 371 bytes each on a page. */
+void dx_drop_call_hdr(void *obj, uintptr_t fn, uintptr_t unused);
+void dx_drop_call_ptr(void *obj, uintptr_t fn, uintptr_t unused);
+#define DX_DROP_HDR(drop, h) dx_drop_out(dx_drop_call_hdr, (void *)(h), (uintptr_t)(drop), 0)
+#define DX_DROP_PTR(drop, p) dx_drop_out(dx_drop_call_ptr, (void *)(p), (uintptr_t)(drop), 0)
+#else
+#define DX_DROP_HDR(drop, h) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_hdr_deep((drop), (h)); \
+	else (drop)(h); \
+} while (0)
+#define DX_DROP_PTR(drop, p) do { \
+	if (__builtin_expect(DX_DROP_NEAR(), 0)) dx_drop_ptr_deep((void (*)(void *))(drop), (void *)(p)); \
+	else (drop)(p); \
+} while (0)
+#endif
+
+/* Whether dropping a handle drops the buffer: its count reached zero. */
+static inline bool dx_list_dec(void *items) { return items != NULL && dx_dec(dx_list_hdr(items)); }
+/* Whether a change may be made in place: no other handle holds the
+ * buffer. One that crossed a task is read with acquire, so that what
+ * the other holder wrote before it dropped its count is seen; an
+ * immortal one is never changed in place. */
+static inline bool dx_list_unique(const void *items) {
+	if (items == NULL) return true;
+	dx_hdr *h = dx_list_hdr(items);
+	if (__builtin_expect(h->flags & (DX_SHARED | DX_IMMORTAL), 0)) {
+		if (h->flags & DX_IMMORTAL) return false;
+		return __atomic_load_n(&h->count, __ATOMIC_ACQUIRE) == 1;
+	}
+	return h->count == 1;
+}
+/* Shares the buffer of a list that crosses a task: its count is atomic
+ * from now on. */
+static inline void dx_list_share(void *items) { if (items != NULL) dx_share(dx_list_hdr(items)); }
 
 void dx_list_grow(dx_list_raw *l, dx_size elem_size);
 void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size);
@@ -1314,50 +1884,192 @@ static inline bool dx_all_zero(const void *p, dx_size n) {
  * element type by the backend so that copies are typed assignments
  * rather than memcpy calls of a runtime size, which cost more than the
  * comparisons did. */
-/* A stable sort: runs of DX_SORT_RUN sorted by insertion, then merged
- * bottom-up between two buffers in turn, so each pass copies every
- * element once rather than twice, and the result is copied back only
- * when it ended up in the scratch buffer. */
+/* A stable sort by merging. The list is first cut into runs: what is
+ * already in order is a run as long as it goes, what is strictly
+ * descending is one too, reversed where it lies (no two of its elements
+ * are equal, so their order is not at stake), and a run shorter than
+ * DX_SORT_RUN is filled up to it by insertion. A list in order, or in
+ * reverse, is then one run and costs its n - 1 comparisons; a random
+ * one is runs of DX_SORT_RUN, as it was when they were cut blindly. A
+ * list of DX_SORT_RUN elements or fewer is sorted by insertion alone
+ * and allocates nothing: the index of the runs' ends is for the longer
+ * ones.
+ *
+ * The runs are merged two by two, pass after pass, between two buffers
+ * in turn, so each pass copies every element once, and the result is
+ * copied back only when it ended in the scratch buffer.
+ *
+ * A merge runs two chains at once: one from the front, which takes the
+ * smaller head, and one from the back, which takes the larger tail,
+ * for as many steps as the shorter run has elements; what is left in
+ * the middle is merged from the front alone. Neither chain has a
+ * branch to guess, and each waits only on its own last step, where one
+ * chain alone waits on every load and comparison before it: on random
+ * integers that was most of the sort's time (bench/RESULTS.md,
+ * 2026-12-07). Equal elements stay in order: the front takes the left
+ * one of two equals, the back the right one.
+ *
+ * A comparison that is not an order (it answers differently for the
+ * same pair, or in a circle) can make the two chains claim the same
+ * element, and an element copied twice is, for a string, freed twice.
+ * That every element is in the result exactly once, whatever the
+ * comparison answers, rests on this:
+ *
+ * 1. Nothing is read or written out of its run. In each of its m steps
+ *    the front chain reads src[i] and src[j] and then advances one of
+ *    them by one; i starts at lo and j at mid, so at step s (from 0)
+ *    i <= lo + s and j <= mid + s. m is the length of the shorter run,
+ *    so i < mid and j < hi at every read. The back chain is the mirror
+ *    image: ib >= mid - 1 - s >= lo and jb >= hi - 1 - s >= mid. The
+ *    front writes dst[lo .. lo + m), the back dst[hi - m .. hi), and
+ *    2m <= hi - lo, so they write apart.
+ *
+ * 2. Each chain takes exactly one element a step, whatever it is told:
+ *    the front takes the first i - lo elements of the left run and the
+ *    first j - mid of the right, in order; the back takes the last
+ *    mid - 1 - ib of the left and the last hi - 1 - jb of the right.
+ *    So what the two have taken of a run is a stretch from its start
+ *    and a stretch from its end.
+ *
+ * 3. Two such stretches share an element exactly when their lengths add
+ *    up to more than the run: for the left run when
+ *    (i - lo) + (mid - 1 - ib) > mid - lo, that is when i > ib + 1, and
+ *    for the right run when j > jb + 1. Those are the two tests made
+ *    after the chains (ie < i, je < j, with ie = ib + 1 and
+ *    je = jb + 1), and they are exact: a run whose test holds has an
+ *    element both chains took, and a run whose test does not hold has
+ *    none. If neither holds, no element
+ *    was taken twice, and the elements not yet taken are exactly
+ *    src[i .. ib] and src[j .. jb].
+ *
+ * 4. There are then as many of those as there are slots unwritten:
+ *    the chains took 2m elements and wrote 2m slots, so
+ *    (ib - i + 1) + (jb - j + 1) = (hi - lo) - 2m, the size of
+ *    dst[lo + m .. hi - m). The loop from the front (DX_SORT_MERGE1)
+ *    copies one element not yet taken into the next slot at each step
+ *    and advances past it, whatever the comparison says, until both
+ *    stretches are used up: each is copied once and the slots are
+ *    filled exactly.
+ *
+ * 5. If one of the two tests holds, nothing of what the chains wrote
+ *    is kept: src is untouched by a merge, and the whole merge is done
+ *    again by the loop from the front over src[lo .. mid) and
+ *    src[mid .. hi) into dst[lo .. hi), which by the argument of 4
+ *    copies each element once.
+ *
+ * Cutting the list into runs only exchanges elements of the list (the
+ * reversal) or shifts them and puts the one taken out back (the
+ * insertion), and a run without a partner is copied across whole. So
+ * with a comparison that is no order the result is the list's
+ * elements in some arrangement, each there once, as it was with the
+ * sort this one replaces; and with one that is an order the two tests
+ * never hold, since the front has then taken the m smallest and the
+ * back the m largest, which are different elements. */
 #define DX_SORT_RUN 16
-#define DX_SORT_BODY(T, LESS) \
-	if (n < 2) return; \
-	for (dx_size lo = 0; lo < n; lo += DX_SORT_RUN) { \
-		dx_size hi = lo + DX_SORT_RUN < n ? lo + DX_SORT_RUN : n; \
-		for (dx_size i = lo + 1; i < hi; i++) { \
-			T x = a[i]; \
-			dx_size j = i; \
-			while (j > lo && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
-			a[j] = x; \
-		} \
+#define DX_SORT_MERGE1(T, LESS, i_, ie_, j_, je_, k_) \
+	while (i_ < ie_ && j_ < je_) { \
+		bool r_ = LESS(ctx, &src[j_], &src[i_]); \
+		const T *p_ = r_ ? &src[j_] : &src[i_]; \
+		dst[k_++] = *p_; \
+		j_ += r_; \
+		i_ += !r_; \
 	} \
-	if (n <= DX_SORT_RUN) return; \
-	T *tmp = malloc(n * sizeof(T)); \
+	while (i_ < ie_) dst[k_++] = src[i_++]; \
+	while (j_ < je_) dst[k_++] = src[j_++];
+/* a[from .. to) put in its place, one after the other, in the run that
+ * starts at lo and is in order up to from. */
+#define DX_SORT_INSERT(T, LESS, lo_, from_, to_) \
+	for (dx_size i = from_; i < to_; i++) { \
+		T x = a[i]; \
+		dx_size j = i; \
+		while (j > lo_ && LESS(ctx, &x, &a[j - 1])) { a[j] = a[j - 1]; j--; } \
+		a[j] = x; \
+	}
+/* WIPE is 1 for elements that store secrets: the merge scratch, which
+ * holds copies of them all, is wiped before it is freed. */
+#define DX_SORT_BODY(T, LESS, WIPE) \
+	if (n < 2) return; \
+	if (n <= DX_SORT_RUN) { \
+		/* One run at most: by insertion, with nothing allocated, as a \
+		 * short list was always sorted. */ \
+		DX_SORT_INSERT(T, LESS, 0, 1, n) \
+		return; \
+	} \
+	dx_size *ends = malloc(((size_t)n / DX_SORT_RUN + 2) * sizeof *ends); \
+	if (ends == NULL) dx_panic_cstr("out of memory"); \
+	dx_size nr = 0; \
+	for (dx_size lo = 0; lo < n;) { \
+		dx_size hi = lo + 1; \
+		if (hi < n) { \
+			if (LESS(ctx, &a[hi], &a[lo])) { \
+				while (hi < n && LESS(ctx, &a[hi], &a[hi - 1])) hi++; \
+				for (dx_size i = lo, j = hi - 1; i < j; i++, j--) { T t_ = a[i]; a[i] = a[j]; a[j] = t_; } \
+			} else { \
+				while (hi < n && !LESS(ctx, &a[hi], &a[hi - 1])) hi++; \
+			} \
+		} \
+		if (hi - lo < DX_SORT_RUN) { \
+			dx_size want = lo + DX_SORT_RUN < n ? lo + DX_SORT_RUN : n; \
+			DX_SORT_INSERT(T, LESS, lo, hi, want) \
+			hi = want; \
+		} \
+		ends[nr++] = hi; \
+		lo = hi; \
+	} \
+	if (nr == 1) { free(ends); return; } \
+	T *tmp = malloc((size_t)n * sizeof(T)); \
 	if (tmp == NULL) dx_panic_cstr("out of memory"); \
 	T *src = a, *dst = tmp; \
-	for (dx_size width = DX_SORT_RUN; width < n; width *= 2) { \
-		for (dx_size lo = 0; lo < n; lo += 2 * width) { \
-			dx_size mid = lo + width < n ? lo + width : n; \
-			dx_size hi = lo + 2 * width < n ? lo + 2 * width : n; \
-			dx_size i = lo, j = mid, k = lo; \
-			while (i < mid && j < hi) { \
-				if (LESS(ctx, &src[j], &src[i])) dst[k++] = src[j++]; else dst[k++] = src[i++]; \
+	while (nr > 1) { \
+		dx_size lo = 0, out = 0; \
+		for (dx_size r = 0; r < nr; r += 2) { \
+			dx_size mid = ends[r]; \
+			if (r + 1 == nr) { \
+				/* A run without a partner goes across as it is. */ \
+				__builtin_memcpy(dst + lo, src + lo, (size_t)(mid - lo) * sizeof(T)); \
+				ends[out++] = mid; \
+				break; \
 			} \
-			while (i < mid) dst[k++] = src[i++]; \
-			while (j < hi) dst[k++] = src[j++]; \
+			dx_size hi = ends[r + 1]; \
+			dx_size m = mid - lo < hi - mid ? mid - lo : hi - mid; \
+			dx_size i = lo, j = mid, k = lo, ib = mid - 1, jb = hi - 1, kb = hi - 1; \
+			for (dx_size s = 0; s < m; s++) { \
+				bool r_ = LESS(ctx, &src[j], &src[i]); \
+				const T *p_ = r_ ? &src[j] : &src[i]; \
+				dst[k++] = *p_; \
+				j += r_; \
+				i += !r_; \
+				bool q_ = LESS(ctx, &src[jb], &src[ib]); \
+				const T *pb_ = q_ ? &src[ib] : &src[jb]; \
+				dst[kb--] = *pb_; \
+				ib -= q_; \
+				jb -= !q_; \
+			} \
+			dx_size ie = ib + 1, je = jb + 1; \
+			if (ie < i || je < j) { \
+				/* The chains disagree: the comparison is no order. */ \
+				i = lo; ie = mid; j = mid; je = hi; k = lo; \
+			} \
+			DX_SORT_MERGE1(T, LESS, i, ie, j, je, k) \
+			ends[out++] = hi; \
+			lo = hi; \
 		} \
+		nr = out; \
 		T *t_ = src; src = dst; dst = t_; \
 	} \
-	if (src != a) __builtin_memcpy(a, src, n * sizeof(T)); \
-	free(tmp);
+	if (src != a) __builtin_memcpy(a, src, (size_t)n * sizeof(T)); \
+	if (WIPE) dx_rt_wipe(tmp, (size_t)n * sizeof(T)); \
+	free(tmp); \
+	free(ends);
 /* The comparison through a pointer: for a comparator the backend cannot
  * name. */
-#define DX_DEFINE_SORT(name, T) \
-static void name(T *a, dx_size n, bool (*less)(void *, const T *, const T *), void *ctx) { DX_SORT_BODY(T, less) }
+#define DX_DEFINE_SORT(name, T, WIPE) \
+static void name(T *a, dx_size n, bool (*less)(void *, const T *, const T *), void *ctx) { DX_SORT_BODY(T, less, WIPE) }
 /* The comparison as a direct call to the static function LESS, which
  * the C compiler then inlines: for a sort whose comparator is a closure
  * literal at the call site. */
-#define DX_DEFINE_SORT_DIRECT(name, T, LESS) \
-static void name(T *a, dx_size n, void *ctx) { DX_SORT_BODY(T, LESS) }
+#define DX_DEFINE_SORT_DIRECT(name, T, LESS, WIPE) \
+static void name(T *a, dx_size n, void *ctx) { DX_SORT_BODY(T, LESS, WIPE) }
 
 void dx_sort(void *items, dx_size n, dx_size elem_size,
 	bool (*less)(void *ctx, const void *a, const void *b), void *ctx);
@@ -1853,9 +2565,26 @@ size_t dx_arena_used(const dx_arena *a);
  * WebAssembly engine makes no promise about time, so wasm has none;
  * DX_CT_NO_BARRIER takes them out, for the test that shows they are
  * needed. */
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#define DX_MSAN 1
+#include <sanitizer/msan_interface.h>
+#endif
+#endif
 static inline uint64_t dx_ct_barrier_u64(uint64_t x) {
 #if !defined(DX_CT_NO_BARRIER) && !defined(__wasm__)
+#if defined(DX_MSAN)
+	/* MemorySanitizer checks an assembly statement's operands, as if
+	 * it branched on them: the barrier would be reported on every
+	 * secret mask, and its result taken to be public. It passes the
+	 * shadow around the statement instead (TestCtMsan). */
+	uint64_t shadow = x;
+	__msan_unpoison(&x, sizeof x);
 	__asm__("" : "+r"(x));
+	__msan_copy_shadow(&x, &shadow, sizeof x);
+#else
+	__asm__("" : "+r"(x));
+#endif
 #endif
 	return x;
 }
@@ -1880,6 +2609,174 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
 	__asm__ __volatile__("" : : "r"(p) : "memory");
 #endif
 }
+
+/* The stack scrub (docs/secrets.md, step 11). A function that holds a
+ * secret, in a parameter, a local or a value it computes, is emitted as
+ * a body, NAME_sb, behind an entry under its name. A function that
+ * holds secrets calls the body of another directly; every other caller,
+ * a function value and an interface's table go through the entry.
+ *
+ * Each body's prologue lowers dx_scrub_low to its stack pointer
+ * (DX_SCRUB_MARK), but for a body whose stack, and that of every call
+ * under it, the compiler bounds within 512 bytes (cgen's scrubLeaf),
+ * which the slack covers (TestScrubLeanFrames holds the real frames to
+ * it). The entry sets it to its own, under the pad,
+ * on the way in (DX_SCRUB_ENTER), calls the body below a pad of DX_SCRUB_PAD bytes
+ * that is let go when the body returns (DX_SCRUB_BELOW), and
+ * dx_scrub_leave then zeroes the stack from its own frame, which the
+ * pad kept above the body's, down to DX_SCRUB_SLACK bytes under the
+ * deepest mark: every frame the body and the functions it called left
+ * there, and the red zone and the small frames of what they called
+ * that holds no secret (a memcpy, the runtime's wipe) under them. The
+ * outer entry, if there is one, is given the lower of the two marks.
+ *
+ * The body is called through a pointer the compiler cannot see the
+ * value of (DX_SCRUB_CALL), so that it is not inlined into its entry,
+ * whose frame the scrub cannot reach. Before the scrub, dx_scrub_regs
+ * zeroes the registers a call may clobber, which the body may have left
+ * secrets in: the first call through a lazily bound symbol (the C
+ * library's wipe) saves them all on the stack, below the scrub. dx_scrub_low is the thread's in
+ * the hosted runtime; a task that parks in a body and wakes on another
+ * thread leaves a mark that dx_scrub_leave finds outside the stack it
+ * runs on, and it then zeroes DX_SCRUB_FALLBACK bytes instead. In the
+ * freestanding runtime, which has one thread, it is a global. */
+/* dx_scrub_low is declared by deox.h and deox_free.h, since the core
+ * holds no thread-local: the core reaches it through dx_scrub_slot, a
+ * hook, which the hosted runtime and the freestanding one define. */
+uintptr_t *dx_scrub_slot(void);
+
+/* T.add_carry and T.sub_borrow (SPEC §4.3): the sum or difference and
+ * the carry out, c's low bit the carry in. gcc 14 and clang have the
+ * add-with-carry builtins, whose chains are ADC and SBB; elsewhere two
+ * overflow builtins, which gcc sometimes leaves as SETB and a
+ * subtraction. */
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_addcll) && __has_builtin(__builtin_subcll) && __has_builtin(__builtin_addc) && __has_builtin(__builtin_subc)
+#define DX_HAVE_ADDC 1
+#endif
+#endif
+static inline dx_u64 dx_addc_u64(dx_u64 a, dx_u64 b, dx_u64 c, dx_u64 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned long long o;
+	dx_u64 r = __builtin_addcll(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u64 s, r;
+	bool o1 = __builtin_add_overflow(a, b, &s), o2 = __builtin_add_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+static inline dx_u64 dx_subb_u64(dx_u64 a, dx_u64 b, dx_u64 c, dx_u64 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned long long o;
+	dx_u64 r = __builtin_subcll(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u64 s, r;
+	bool o1 = __builtin_sub_overflow(a, b, &s), o2 = __builtin_sub_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+static inline dx_u32 dx_addc_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned int o;
+	dx_u32 r = __builtin_addc(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u32 s, r;
+	bool o1 = __builtin_add_overflow(a, b, &s), o2 = __builtin_add_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+static inline dx_u32 dx_subb_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned int o;
+	dx_u32 r = __builtin_subc(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u32 s, r;
+	bool o1 = __builtin_sub_overflow(a, b, &s), o2 = __builtin_sub_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+
+/* DX_SP(): the stack pointer where it is read, the lowest address the
+ * caller's frame holds, which the scrub's mark records. gcc from 14
+ * and the clangs after 20 have the builtin; where a compiler has none
+ * (clang 20, gcc 13), it is read from the register, a move with no
+ * frame of its own (#1464). The frame's address, the top of the frame, is the
+ * last resort, for an architecture named nowhere here: a frame larger
+ * than the slack leaves the frames under it unscrubbed there. A build
+ * that defines DX_NO_STACK_ADDRESS takes the register's path where the
+ * builtin exists too, as the tests do. */
+#if defined(__has_builtin) && !defined(DX_NO_STACK_ADDRESS)
+#if __has_builtin(__builtin_stack_address)
+#define DX_SP() ((uintptr_t)__builtin_stack_address())
+#endif
+#endif
+#ifndef DX_SP
+#if defined(__x86_64__)
+/* In both dialects: a unit with Intel-syntax asm is built -masm=intel. */
+#define DX_SP_REG "mov {%%rsp, %0|%0, rsp}"
+#elif defined(__i386__)
+#define DX_SP_REG "mov {%%esp, %0|%0, esp}"
+#elif defined(__aarch64__) || defined(__arm__)
+#define DX_SP_REG "mov %0, sp"
+#elif defined(__riscv)
+#define DX_SP_REG "mv %0, sp"
+#elif defined(__wasm__)
+/* The shadow stack in linear memory, which is what the scrub wipes. */
+__asm__(".globaltype __stack_pointer, i32");
+#define DX_WASM_SP_DECLARED 1
+#define DX_SP_REG "global.get __stack_pointer\n\tlocal.set %0"
+#endif
+#ifdef DX_SP_REG
+#define DX_SP() ({ uintptr_t sp_; __asm__ __volatile__(DX_SP_REG : "=r"(sp_)); sp_; })
+#else
+#define DX_SP() ((uintptr_t)__builtin_frame_address(0))
+#endif
+#endif
+#define DX_SCRUB_PAD 512
+#define DX_SCRUB_SLACK 1024
+#define DX_SCRUB_FALLBACK (16 * 1024)
+void dx_scrub_leave(uintptr_t outer);
+#if defined(__has_attribute) && (defined(__x86_64__) || defined(__aarch64__))
+#if __has_attribute(zero_call_used_regs)
+#define DX_ZERO_REGS __attribute__((zero_call_used_regs("all")))
+#endif
+#endif
+#ifndef DX_ZERO_REGS
+#define DX_ZERO_REGS
+#endif
+void dx_scrub_regs(void);
+/* The lowest address of the stack sp is on that the scrub may write,
+ * or 0 when that is not known: a hook, which the hosted runtime and the
+ * freestanding one define. */
+uintptr_t dx_scrub_floor(uintptr_t sp);
+/* A comparison of two addresses, which are public: the branch it may
+ * compile to is no leak, and TestSecretNoBranch, which reads a function
+ * that holds secrets for none, compiles it without the mark. */
+#ifndef DX_SCRUB_MARK
+#define DX_SCRUB_MARK() do { uintptr_t sp_ = DX_SP(); if (sp_ < dx_scrub_low) dx_scrub_low = sp_; } while (0)
+#endif
+#define DX_SCRUB_ENTER() uintptr_t scrub_outer_ = dx_scrub_low; dx_scrub_low = DX_SP() - DX_SCRUB_PAD
+#if defined(__TINYC__)
+/* tcc inlines nothing, and has no assembly on arm64. */
+#define DX_SCRUB_BELOW() dx_size scrub_n_ = DX_SCRUB_PAD; volatile char scrub_pad_[scrub_n_]; scrub_pad_[0] = 0
+#define DX_SCRUB_CALL(f) (f)
+#else
+#define DX_SCRUB_BELOW() dx_size scrub_n_ = DX_SCRUB_PAD; __asm__("" : "+r"(scrub_n_)); volatile char scrub_pad_[scrub_n_]; scrub_pad_[0] = 0
+#define DX_SCRUB_CALL(f) ({ __typeof__(&(f)) scrub_f_ = (f); __asm__("" : "+r"(scrub_f_)); scrub_f_; })
+#endif
+#define DX_SCRUB_LEAVE() (dx_scrub_regs(), dx_scrub_leave(scrub_outer_))
 
 /* Comparisons of secrets (docs/secrets.md). Each gives 1 when the
  * comparison holds and 0 when it does not, by arithmetic alone: the

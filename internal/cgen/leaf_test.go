@@ -50,7 +50,8 @@ func TestLeafFrames(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.Command("cc", "-std=gnu11", "-O0", "-g", "-fstack-usage", "-Wno-unused", "-Wno-parentheses-equality", "-I", dir, "-c", "prog.c", "-o", "prog.o")
+		args := append([]string{"-std=gnu11", "-O0", "-g", "-fstack-usage", "-Wno-unused", "-Wno-parentheses-equality", "-I", dir}, AsmFlags(info.Target, c)...)
+		cmd := exec.Command("cc", append(args, "-c", "prog.c", "-o", "prog.o")...)
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: cc: %v\n%s", file, err, out)

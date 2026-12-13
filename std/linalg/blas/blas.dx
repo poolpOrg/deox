@@ -1,0 +1,6 @@
+// Package blas binds the BLAS and LAPACK routines std/linalg and
+// std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's
+// gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on
+// OpenBLAS, or Accelerate on macOS. cblas.dx binds them in that build;
+// in a build without it, none.dx stands in, where linked is false and
+// the routines are not there to call.

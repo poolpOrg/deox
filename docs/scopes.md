@@ -5,10 +5,12 @@ and their *Done* paragraphs say what was built and how it is tested;
 the open questions at the end remain open. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
-find out whether a task can be given a lexical lifetime in deoxlang,
+find out whether a task can be given a lexical lifetime in deox,
 so that the tasks a function starts end before it returns, and what
 that buys: results without channels, errors that cancel, cancellation
 without a `ctx` argument, and tasks that borrow.
+
+Issue: [#17](https://github.com/poolpOrg/deox/issues/17).
 
 ## Why
 
@@ -48,7 +50,7 @@ as a library, the context threaded by hand. Swift's task groups carry
 cancellation implicitly. Rust's `thread::scope` lets threads borrow
 from the frame, because the scope joins before the frame ends.
 
-deoxlang is placed to have all of it at once. Borrows are lexical
+deox is placed to have all of it at once. Borrows are lexical
 (§2.2) and the checker already records which places each borrow
 derives from (§2.9), so a scope that ends at a brace is a borrow the
 checker understands. Shareability is inferred (§6.3), so what may be
@@ -97,6 +99,51 @@ error lifts into. A scope with a typed error is written
 `task.Scope[FetchError].new()`, a function on a generic type as in
 SYNTAX.md §6.
 
+### Groups: tasks a value owns
+
+A scope ends at a brace, and some tasks must not: a server's
+connection outlives the call that accepted it, a client's reader the
+call that dialed. Those belong to a **task group**, a `task.Group`
+held by `let` or in a field of what owns them:
+
+```dx fragment
+struct Server {
+    conns: task.Group
+}
+
+fn (s: Server) accept_one(conn: Conn) {
+    s.conns.start(fn() { serve(conn) })
+}
+```
+
+- `g.start(f)` runs `f`, a `fn()`, as a task of the group. The closure
+  captures by move and what it captures must be shareable: the task
+  outlives the call. It owns its captures until it ends and moves none
+  out, so a file it reads is lent, `drain(&f, out)`, and closed when
+  the task ends.
+- `g.wait()` parks until the tasks started so far have ended, without
+  cancelling them; `g.cancel()` cancels them without waiting.
+- Copies of a group are one group. When the last is dropped its tasks
+  are cancelled and joined, so nothing a group starts outlives what
+  owns it. The last copy dropped by one of the group's own tasks
+  cancels the others and does not wait for itself.
+- A group is a child of the scope it is made in: cancelling the scope
+  cancels the group's tasks.
+- What stops a group's task that waits on something other than the
+  group, a listener or a connection whose `set_stop` channel it is,
+  must run before the group is dropped. An `onexit` does when it is
+  written after the `let g` (SPEC §11.14): `let g = task.group();
+  g.start(...); onexit close(stop)` closes `stop`, then drops `g`,
+  which joins a task that has woken. Written before the `let g`, the
+  same `onexit` runs after the drop, which waits on a task nothing
+  wakes, and the block never ends. A group in a field is dropped with
+  what holds it, so the `onexit` goes after that `let`.
+
+There is no detached task: every task belongs to a scope or a group
+(#608). The timers of `std/time` need neither: `time.after`,
+`time.timer` and `time.tick` are sent on by the runtime's timer heap,
+with no task behind them.
+
 ### `with`, not a keyword
 
 A keyword (`scope s { ... }`) was weighed: the block could be a value,
@@ -106,7 +153,7 @@ its binding and drops it at every exit, unwinding included (SYNTAX.md
 §10), and a `Scope`'s drop is the join. Both backends already lower
 `with` to a block with a cleanup (`genWith` in
 `internal/cgen/body.go`). `Scope` is an ordinary struct of std/task,
-written in deoxlang over `sync` rather than known to the checker as a
+written in deox over `sync` rather than known to the checker as a
 builtin type, as the sketch first had it. Binding one anywhere but in
 a `with` is to be an error (step 2), so that the join is always at a
 brace.
@@ -201,8 +248,8 @@ completes at once, in the way its type already allows:
   `let j = <-jobs or break` ends.
 - A send that would wait drops its value and returns.
 - `time.sleep` returns early; `time.sleep_or` returns false.
-- A `select` that would wait takes its `case <-task.done():` arm, else
-  its `default:`, else its first receive arm with `None`.
+- A `select` that would wait takes its `<-task.done() =>` arm, else
+  its `_` arm, else its first receive arm with `None`.
 - `WaitGroup.wait` and `Mutex.lock` still wait: they guard state the
   task may be in the middle of changing.
 
@@ -224,7 +271,7 @@ scope that is cancelled when `ctx` is done. Code that threads contexts
 keeps working.
 
 ```
-fn serve(l: own net.Listener, h: Handler) -> Result[(), Error] {
+fn serve(l: net.Listener, h: Handler) -> Result[(), Error] {
     with s = task.scope() {
         loop {
             let conn = l.accept()?   // Cancelled when this task's own scope is
@@ -244,12 +291,12 @@ scope that runs for days does not grow. A handler that should not take
 the server down returns `Ok` after logging its error (see Open
 questions).
 
-## Errors, defer, panics
+## Errors, onexit, panics
 
 - `s.wait()?` that propagates is an exit through an error (§7.7): the
-  block's `errdefer`s run. A child's own `defer`s and `errdefer`s run
+  block's `onerror`s run. A child's own `onexit`s and `onerror`s run
   in the child, as in any function.
-- A `defer` in the `with` body runs before the scope's join; what a
+- An `onexit` in the `with` body runs before the scope's join; what a
   child borrows is frozen, so it cannot be touched there.
 - A panic in a child aborts the process (§7.6); the scope does not
   catch it.
@@ -315,7 +362,7 @@ error: the scope s is not waited for when the block ends here
   a sync.mutex, or move it into one task"
 - "the task borrows line, which derives from buf, declared inside this
   with block and dropped before the scope waits; declare buf before
-  the with, or capture an owned copy: let line = line.copy()"
+  the with, or capture an owned copy: let line = line"
 - "task.Scope[FetchError] needs FetchError to hold a cancellation: add
   a variant Cancelled(task.Error), or use task.scope(), whose errors
   are boxed"
@@ -333,7 +380,7 @@ behave as before. `sync` and `std/context` do not change.
   cannot borrow, the checker cannot see the join, and every function
   that waits takes a `ctx`.
 - **Cancellation by unwinding the child**, as Trio and Kotlin raise.
-  deoxlang has no exceptions and a panic is for bugs (§7.6); this
+  deox has no exceptions and a panic is for bugs (§7.6); this
   would be a second kind of early exit for every destructor to expect.
 - **Joining every spawn at the end of its function.** It breaks every
   server that spawns its connections.
@@ -356,7 +403,7 @@ Each step stands alone, with its own test:
    tests (first error wins, siblings end, results in order of take),
    and `examples/wordcount.dx` rewritten without its channel.
 
-   *Done.* `std/task` is written in deoxlang over `sync`: a `Scope[E]`
+   *Done.* `std/task` is written in deox over `sync`: a `Scope[E]`
    holds a wait group of its running children, an atomic cancellation
    flag and a cell for the first error; `task.scope()` is
    `Scope[Error]`, and `Scope[E].new()` takes any `E`. `s.start(f)` is
@@ -368,7 +415,7 @@ Each step stands alone, with its own test:
    destructor does not run, waits on the group and returns the stored
    error; the destructor sets the flag and waits. `take` panics on an
    empty cell, the case step 2 makes a compile error.
-   Three things are not deoxlang. The checker treats a closure
+   Three things are not deox. The checker treats a closure
    passed to `Scope.start` as a spawned one (`isTaskSpawn` in
    `spawn.go`): captures by move, each shareable, and a function value
    with an environment is refused with the edit that fixes it. The
@@ -460,7 +507,7 @@ Each step stands alone, with its own test:
    from it (`task.done()`, a new builtin returning the task's stop, or
    outside a scope a channel never closed), and when the stop fires
    takes the first receive, or with only sends the first send, whose
-   value it drops: the checker holds that a `select` without `default`
+   value it drops: the checker holds that a `select` without a `_` arm
    takes an arm, so one always does. A `select` with no case still
    waits for ever. `dx_sleep_ns` in a scope and `dx_sleep_or` wait on
    the timer and up to two channels (`dx_sleep_on`); on WebAssembly
@@ -588,7 +635,7 @@ Each step stands alone, with its own test:
    siblings needs more than a pointer. And a child started from inside
    another child moves what it captures, by the rule above.
    The LLVM backend's `select` dropped the temporaries its cases made
-   before the select ran: `case <-task.done():` read a freed channel
+   before the select ran: `<-task.done() =>` read a freed channel
    under AddressSanitizer. It now drops them once the select has
    chosen.
    Tested by `TestScopedBorrows` (`internal/checker/scopes_test.go`),
@@ -612,11 +659,21 @@ Each step stands alone, with its own test:
    tasks reading the elements where they are, and one more building a
    list stored in the frame and copied after the wait, ten times) run
    under both backends, five seeds of the simulated scheduler and
-   AddressSanitizer with both backends. ThreadSanitizer cannot run them
-   yet: the runtime is not TSan-clean, because a parked task's locks
-   are released by its worker after the switch. The test under
-   `-fsanitize=thread` is to be added once that is fixed, which is
-   tracked as an issue of its own.
+   AddressSanitizer with both backends, and under ThreadSanitizer with
+   the C backend, where nothing is reported (#455). A task is a fiber
+   to the sanitizer, the locks a parked task holds, which its worker
+   releases after the switch, are shown as the task's unlocks, and a
+   `sync.Mutex` is a lock to it. The join and the share walk needed
+   nothing of their own: the join is ordered by the wait group's lock,
+   and the walk sets the shared flag only on an object not shared yet
+   (`TestThreadSanitizerSeesTasks` in cmd/deox). The LLVM backend's
+   own code was not instrumented then: its IR did not ask for it. Its
+   test binaries are since #1371, which puts the sanitizers'
+   attributes on the IR: `TestSanitizersReachTheIR` has two tasks
+   writing one word reported as a data race on both backends, and the
+   LLVM leg of CI's ThreadSanitizer job (`scripts/test.sh ci-job
+   sanitize-thread`, the 23 packages with each backend) now sees the
+   packages' own code.
 6. **Unwinding through a scope.** The parent's panic joins before the
    outer frames' destructors. Test: a parent that panics while children
    read a borrowed list, under AddressSanitizer, finding no use after

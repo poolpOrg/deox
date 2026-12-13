@@ -35,14 +35,14 @@ func pickFrame(t *testing.T, n int) int {
     n: int
 }
 
-fn get(xs: List[ref Box], i: size) -> Option[ref Box] {
+fn get(xs: List[ref Box], i: int) -> Option[ref Box] {
     return match xs.get(i) {
         Some(x) => Some(x.copy())
         None    => None
     }
 }
 
-fn fail(msg: own string) -> int { return msg.len() as int }
+fn fail(msg: string) -> int { return msg.len() as int }
 
 @noinline fn pick(name: string, xs: List[ref Box]) -> int {
 `)
@@ -55,9 +55,9 @@ fn fail(msg: own string) -> int { return msg.len() as int }
 }
 
 fn main() {
-    let mut xs = List[ref Box]()
+    let mut xs = [ref Box][]
     for i in 0..3 { xs.push(ref Box{ n: i }) }
-    print(f"{pick("word3", xs)} {pick("other", xs)}")
+    println(f"{pick("word3", xs)} {pick("other", xs)}")
 }
 `, n)
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "frame.dx", []byte(b.String()))

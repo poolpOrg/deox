@@ -1,0 +1,144 @@
+// The modes that have no resource type to go by are read from the
+// body too (#608 step 10): a parameter of a type parameter's type, a
+// function value, a closure's own parameter, and a parameter that a
+// closure which outlives the call captures. So is one a let gives
+// another name, binds to a variable that changes, or takes apart.
+// Each Conn below is closed once, by whoever ends up with it.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+struct Box[T] {
+    v: T
+}
+
+// A T that is stored is kept: a resource moves in, a value is copied
+// by the caller, which keeps its own.
+fn boxed[T](x: T) -> Box[T] => Box[T]{ v: x }
+
+fn first[T](x: T, y: T) -> T => x
+
+// Kept on either path, once on each: two places say that x is kept,
+// and neither asks more of T. A resource is taken.
+fn either[T](x: T, alone: bool) -> List[Box[T]] {
+    if alone { return [Box[T]{ v: x }] }
+    let b = Box[T]{ v: x }
+    return [b]
+}
+
+// Kept and used again: the body needs two of it, so T is found
+// copyable (#608 step 14) and x is lent after all, copied where it is
+// kept. The caller's handle stays its own.
+fn twice[T](x: T) -> (T, T) => (x, x)
+
+struct Count {
+    n: int
+}
+
+struct Later {
+    f: fn() -> int
+}
+
+// A function value that is stored is kept, and one that is only
+// called is lent.
+fn later(f: fn() -> int) -> Later => Later{ f: f }
+
+fn now(f: fn() -> int) -> int => f()
+
+struct Handlers {
+    hs: List[fn(Conn) -> int]
+}
+
+fn (h: mut Handlers) add(f: fn(Conn) -> int) => h.hs.push(f)
+
+fn apply(f: fn(own Conn) -> Holder, c: Conn) -> Holder => f(c)
+
+// Captured by a closure that outlives the call: kept.
+fn held(c: Conn) -> fn() -> int => fn() => c.id
+
+// Captured by a closure the call runs and forgets: lent.
+fn seen(c: Conn) -> int => now(fn() => c.id)
+
+struct Server {
+    conns: List[Conn]
+    name: string
+}
+
+fn apart(s: Server) -> List[Conn] {
+    let Server{ conns, name } = s
+    println(name)
+    return conns
+}
+
+fn grown(s: Server, c: Conn) -> Server {
+    let mut t = s
+    t.conns.push(c)
+    return t
+}
+
+fn renamed(c: Conn) -> Conn {
+    let d = c
+    return d
+}
+
+// A let that only reads what it names keeps nothing.
+fn peek(s: Server) -> int {
+    let Server{ conns, name } = s
+    let t = s
+    return conns.len() + name.len() + t.conns.len()
+}
+
+fn main() {
+    let a = boxed(Conn{ id: 1 })
+    let text = "again"
+    let b = boxed(text)
+    let n = boxed(7)
+    println(f"{a.v.id} {b.v} {text} {n.v} {first(3, 4)}")
+    let f = first(Conn{ id: 2 }, Conn{ id: 3 })
+    println(f"first {f.id}")
+    let one = either(Conn{ id: 11 }, true)
+    let other = either(Conn{ id: 12 }, false)
+    println(f"either {one[0].v.id} {other[0].v.id}")
+    let count = ref mut Count{ n: 1 }
+    let counts = twice(count)
+    counts.0.n += 1
+    count.n += 1
+    let words = twice(text)
+    println(f"{counts.1.n} {count.n} {words.0} {words.1} {text}")
+
+    let base = 3
+    let l = later(fn() => base + 1)
+    println((l.f)() + now(fn() => base))
+    let mut h = Handlers{ hs: [] }
+    h.add(fn(c) => c.id)
+    h.add(fn(c) => c.id * 2)
+    let probe = Conn{ id: 4 }
+    println((h.hs[0])(probe) + (h.hs[1])(probe))
+
+    // A closure's parameter: kept by its body, or by what the type it
+    // is given to says.
+    let keep = fn(c: Conn) -> Holder => Holder{ c: c }
+    let read = fn(c: Conn) -> int => c.id
+    let k = keep(Conn{ id: 5 })
+    let k2 = apply(fn(c) => Holder{ c: c }, Conn{ id: 6 })
+    let k3 = apply(fn(c: Conn) -> Holder => Holder{ c: c }, Conn{ id: 7 })
+    println(k.c.id + k2.c.id + k3.c.id + read(probe))
+
+    let g = held(Conn{ id: 8 })
+    println(g() + seen(probe))
+
+    let s = Server{ conns: [], name: "server" }
+    println(peek(s))
+    let grew = grown(s, Conn{ id: 9 })
+    let cs = apart(grew)
+    println(cs.len())
+    let r = renamed(Conn{ id: 10 })
+    println(r.id)
+}

@@ -39,7 +39,7 @@ func floatKindOf(t types.Type) (int, bool) {
 	switch b.Kind {
 	case types.F32:
 		return 32, true
-	case types.F64:
+	case types.F64, types.Float:
 		return 64, true
 	}
 	return 0, false
@@ -269,10 +269,10 @@ func (ev *evaluator) mathCall(x *ast.CallExpr, ci *CallInfo, name string) *Value
 	}
 	args := make([]float64, len(ci.Args))
 	for i, a := range ci.Args {
-		if bits, ok := floatKindOf(ev.typeOf(a, types.Typ[types.F64])); !ok || bits != 64 {
-			return ev.fail(x, "math.%s of a value that is not an f64", name)
+		if bits, ok := floatKindOf(ev.typeOf(a, types.Typ[types.Float])); !ok || bits != 64 {
+			return ev.fail(x, "math.%s of a value that is not a float", name)
 		}
-		v := ev.expr(a, types.Typ[types.F64])
+		v := ev.expr(a, types.Typ[types.Float])
 		if v == nil {
 			return nil
 		}

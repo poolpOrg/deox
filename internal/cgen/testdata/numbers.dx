@@ -23,9 +23,7 @@ fn show(x: Option[bigint.Int]) -> string {
     }
 }
 
-fn pair(x: (bigint.Int, bigint.Int)) -> string {
-    return f"{x.0} {x.1}"
-}
+fn pair(x: (bigint.Int, bigint.Int)) -> string => f"{x.0} {x.1}"
 
 fn big(f: List[string]) -> string {
     if f.len() != 5 { return "error: big takes OP A B C" }
@@ -33,7 +31,7 @@ fn big(f: List[string]) -> string {
     let b = bigint.parse(f[3]) or return "error: B is not a number"
     let c = bigint.parse(f[4]) or return "error: C is not a number"
     let op = f[1]
-    let small = (c.abs().rem(bigint.from_int(300)).to_u64() or 0) as size
+    let small = (c.abs().rem(bigint.from_int(300)).to_u64() or 0) as int
     if op == "add" { return f"{a.add(b)}" }
     if op == "sub" { return f"{a.sub(b)}" }
     if op == "mul" { return f"{a.mul(b)}" }
@@ -151,11 +149,11 @@ fn dec(f: List[string]) -> string {
 fn main() -> Result[(), Error] {
     let args = os.args()
     if args.len() != 2 {
-        eprint("usage: numbers FILE")
+        eprintln("usage: numbers FILE")
         os.exit(2)
     }
     let text = os.read_file(args[1])?
-    let mut out = strbuf()
+    let mut out = ""
     for line in strings.lines(text) {
         if line.len() == 0 { continue }
         let f = strings.split(line, " ")
@@ -168,6 +166,6 @@ fn main() -> Result[(), Error] {
         }
         out.push_byte('\n')
     }
-    os.stdout().write(out.into_string())?
+    os.stdout().write(out)?
     return Ok(())
 }

@@ -1,0 +1,7 @@
+// A constant count at the width keeps the check (constShift): it panics
+// as a variable count does.
+fn main() {
+    let x: u64 = 5
+    println("before")
+    println(f"{x << 64}")
+}

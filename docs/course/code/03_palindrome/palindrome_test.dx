@@ -1,0 +1,16 @@
+@test fn a_palindrome_is_one() {
+    assert(is_palindrome("level"), "level")
+    assert(is_palindrome("noon"), "noon")
+}
+
+@test fn capitals_do_not_matter() => assert(is_palindrome("Racecar"), "Racecar")
+
+@test fn another_word_is_not() {
+    assert(!is_palindrome("lever"), "lever")
+    assert(!is_palindrome("deox"), "deox")
+}
+
+@test fn one_letter_and_none_are() {
+    assert(is_palindrome("x"), "x")
+    assert(is_palindrome(""), "the empty string")
+}

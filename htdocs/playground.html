@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playground · deox</title>
+<meta name="description" content="Write a deox program and run it in the page: compiled to WebAssembly on the server, run in the browser.">
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="playpage">
+
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="play-bar">
+  <a class="brand" href="index.html" title="deox: the home page"><img src="assets/logo.svg" alt="" width="24" height="24"><span>deox</span></a>
+  <select id="example" aria-label="Example"><option value="">loading…</option></select>
+  <button type="button" id="run" class="btn btn-primary" title="Ctrl+Enter">Run</button>
+  <button type="button" id="fmt" class="btn">Format</button>
+  <button type="button" id="share" class="btn" title="The address of this program, its inputs and files. A shared program is someone else's code: what you type into it can be sent elsewhere">Share</button>
+  <button type="button" id="inputs-toggle" class="btn" aria-expanded="false" aria-controls="inputs" title="Arguments, standard input and files">Inputs</button>
+  <nav aria-label="Site" class="play-links">
+    <a href="docs/tutorial/README.html">Tutorial</a>
+    <a href="docs/README.html">Docs</a>
+    <a href="std/index.html">Std</a>
+    <a href="index.html">Home</a>
+  </nav>
+</header>
+
+<main id="top" class="play play-main">
+  <h1 class="visually-hidden">The deox playground</h1>
+  <section class="term play-editor" aria-label="The program">
+    <div class="term-bar"><i></i><i></i><i></i><span class="tabs" role="tablist"><button type="button" id="src-name" class="tab on" role="tab" aria-selected="true">main.dx</button><span id="test-tabs"></span></span></div>
+    <textarea id="src" class="term-body editor" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="The program"></textarea>
+    <textarea id="tests" class="term-body editor" wrap="off" spellcheck="false" readonly hidden aria-label="The exercise's tests, which grade it: read only"></textarea>
+  </section>
+  <section class="term play-output" aria-label="Output">
+    <div class="term-bar"><i></i><i></i><i></i><span>output</span></div>
+    <div id="page" class="play-page" hidden></div>
+    <pre id="out" class="term-body out" aria-live="polite" tabindex="0"></pre>
+    <div id="status" class="status">Pick an example, or write a program, then run it: Ctrl+Enter.</div>
+  </section>
+
+  <aside id="inputs" class="play-drawer" aria-label="What the program is given" hidden>
+    <div class="drawer-head"><h2>Inputs</h2><button type="button" id="inputs-close" class="btn btn-small">Close</button></div>
+    <label class="drawer-field">Arguments <input id="args" type="text" spellcheck="false" placeholder="none"></label>
+    <label class="drawer-field">Standard input <textarea id="stdin" class="editor small" spellcheck="false" aria-label="What the program reads on standard input"></textarea></label>
+    <details class="play-panel" id="files-panel" open>
+      <summary id="files-summary">Files</summary>
+      <p class="fine">The program finds these under <code>/</code>, by the names here. What it writes appears here after the run.</p>
+      <div id="files"></div>
+      <button type="button" id="add-file" class="btn btn-small">Add a file</button>
+    </details>
+    <details class="play-panel">
+      <summary>About</summary>
+      <p class="fine">The program is compiled to WebAssembly by a deox on the server and runs in this page, with files of its own in memory and no network. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs it.</p>
+      <p class="fine">An exercise of the <a href="docs/course/README.html">course</a> opens with its tests in a tab of their own, read only: they are what grades it. <b>Run the tests</b> runs each in a fresh instance of the program and prints what <code>deox test</code> prints.</p>
+      <p class="fine">A program that imports <code>dom</code> draws its page above the text it prints, in a frame of its own: a frame with no origin, which cannot read this page, its storage or its cookies, may load script only from the service, and connects nowhere. Its <code>localStorage</code> is held in memory and gone at the next Run, and <code>web.get</code> of a relative path is answered from the files in Inputs. Run makes a new frame, which is also how a page program is stopped.</p>
+      <p class="fine">A shared program is someone else's code: what you type into it, or give it in Inputs, can be sent elsewhere. Its page may navigate its own frame to another address, which no browser lets this page forbid, and that one request can carry what the program was given. Nothing else of yours goes with it: not this page, not your other programs, not your cookies or storage. The playground then stops the frame and says so.</p>
+      <p class="fine">The page gives a program what a page has: its arguments, its standard input, files in memory that are gone when it ends, the clocks, and randomness. No environment, no sockets, no C: a program that imports <code>net</code>, <code>os/process</code> or a C header is not built for the browser, and the list offers only the examples that are. A sleep or a fetch parks only the task that made it, and the page goes on, in any browser: the module hands the wait back to the page rather than needing JavaScript Promise Integration (<a href="docs/web-event-loop.html">docs/web-event-loop.md</a>). Build it yourself with <code>deox web</code>: <a href="docs/freestanding.html#webassembly">how the browser runs deox</a>.</p>
+      <p class="fine">deox · ISC license · © 2026 Gilles Chehade</p>
+    </details>
+  </aside>
+</main>
+
+<script src="main.js" defer></script>
+<script type="module" src="playground.js"></script>
+</body>
+</html>

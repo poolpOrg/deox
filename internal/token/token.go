@@ -1,4 +1,4 @@
-// Package token defines the lexical tokens of deoxlang.
+// Package token defines the lexical tokens of deox.
 package token
 
 import "fmt"
@@ -98,14 +98,11 @@ const (
 	RETURN
 	BREAK
 	CONTINUE
-	SPAWN
 	SELECT
-	CASE
-	DEFAULT
 	CHAN
 	WITH
-	DEFER
-	ERRDEFER
+	ONEXIT
+	ONERROR
 	UNSAFE
 	ASM
 	EXTERN
@@ -120,6 +117,7 @@ const (
 	ORKW // or
 	IN
 	WHERE
+	AS
 	TRUE
 	FALSE
 	NIL
@@ -129,7 +127,7 @@ const (
 var names = [...]string{
 	EOF: "EOF", NEWLINE: "newline", ILLEGAL: "ILLEGAL",
 	IDENT: "identifier", INT: "integer", FLOAT: "float", STRING: "string",
-	RAWSTRING: "raw string", FSTRING: "f-string", CMDSTRING: "cmd literal", RUNE: "rune",
+	RAWSTRING: "raw string", FSTRING: "f-string", CMDSTRING: "command literal", RUNE: "rune",
 
 	ADD: "+", SUB: "-", MUL: "*", POW: "**", QUO: "/", REM: "%", SHL: "<<", SHR: ">>",
 	AND: "&", OR: "|", XOR: "^", TILDE: "~", NOT: "!", LAND: "&&", LOR: "||",
@@ -145,11 +143,11 @@ var names = [...]string{
 	FN: "fn", LET: "let", VAR: "var", PUB: "pub", STRUCT: "struct", ENUM: "enum",
 	INTERFACE: "interface", TYPE: "type", UNIT: "unit", CONST: "const", IMPORT: "import", IF: "if", ELSE: "else",
 	FOR: "for", WHILE: "while", LOOP: "loop", MATCH: "match", RETURN: "return",
-	BREAK: "break", CONTINUE: "continue", SPAWN: "spawn", SELECT: "select",
-	CASE: "case", DEFAULT: "default", CHAN: "chan", WITH: "with",
-	DEFER: "defer", ERRDEFER: "errdefer", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
+	BREAK: "break", CONTINUE: "continue", SELECT: "select",
+	CHAN: "chan", WITH: "with",
+	ONEXIT: "onexit", ONERROR: "onerror", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
 	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",
-	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where",
+	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where", AS: "as",
 	TRUE: "true", FALSE: "false", NIL: "nil",
 }
 
@@ -166,11 +164,13 @@ func init() {
 	keywords = make(map[string]Kind)
 	for k := keywordBeg + 1; k < keywordEnd; k++ {
 		switch k {
-		case WITH, FROM, IN, LINK, BORROW, DEFAULT, WHERE:
+		case FROM, LINK, BORROW:
 			// Contextual: the parser recognises the word where the
 			// grammar expects it, and it is an identifier elsewhere.
 			// Each is wanted in one position only, and no name can
-			// stand there (SYNTAX §2).
+			// stand there (SYNTAX §2). with, in, where and as were
+			// contextual too, and are reserved (#901): `for in in xs`
+			// read as a loop over a variable named in.
 			continue
 		case TYPE, STRUCT, ENUM, INTERFACE, IMPORT, UNIT, CONST:
 			// Contextual as well: each only opens a declaration, at

@@ -5,7 +5,8 @@
  * loads the shared object at PATH and calls its dx_repl_enter, and
  * "quit", or the end of the descriptor, ends the session. The host
  * answers on descriptor 4: "show N" and N bytes for each value an input
- * shows, then "ok" when the input ran, "err" when it failed through an
+ * shows, each maybe followed by "display N" and N bytes, the map of its
+ * mime_bundle method (dx_repl_display), then "ok" when the input ran, "err" when it failed through an
  * error, which it has printed, or "load TEXT" when it could not be
  * loaded. Before each answer, with DEOX_REPL_MARK in its environment,
  * it writes a mark on its standard output and error, which the driver
@@ -118,30 +119,23 @@ void dx_repl_show(dx_string s) {
 	dx_repl_write(dx_str_data(s), (size_t)s.len);
 }
 
-/* A string as the session shows it: quoted, with what would not read
- * back escaped. */
-void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
-	const unsigned char *p = (const unsigned char *)dx_str_data(s);
-	dx_sb_push_byte(sb, '"');
-	for (dx_size i = 0; i < s.len; i++) {
-		unsigned char c = p[i];
-		switch (c) {
-		case '"': dx_sb_push_cstr(sb, "\\\""); break;
-		case '\\': dx_sb_push_cstr(sb, "\\\\"); break;
-		case '\n': dx_sb_push_cstr(sb, "\\n"); break;
-		case '\t': dx_sb_push_cstr(sb, "\\t"); break;
-		case '\r': dx_sb_push_cstr(sb, "\\r"); break;
-		default:
-			if (c < 0x20 || c == 0x7f) {
-				char e[8];
-				snprintf(e, sizeof e, "\\x%02x", c);
-				dx_sb_push_cstr(sb, e);
-			} else {
-				dx_sb_push_byte(sb, (char)c);
-			}
-		}
-	}
-	dx_sb_push_byte(sb, '"');
+/* What a shown value displays beside its text (deox repl -json): the
+ * map its mime_bundle method returns, a MIME type to its data, as
+ * fields that dx_repl_push_field wrote, a key and its value in turn. */
+void dx_repl_display(dx_string s) {
+	char head[32];
+	int n = snprintf(head, sizeof head, "display %zu\n", (size_t)s.len);
+	dx_repl_write(head, (size_t)n);
+	dx_repl_write(dx_str_data(s), (size_t)s.len);
+}
+
+/* A field of what dx_repl_display sends: its length, a newline, and
+ * its bytes. */
+void dx_repl_push_field(dx_sb *sb, dx_string s) {
+	char head[32];
+	snprintf(head, sizeof head, "%zu\n", (size_t)s.len);
+	dx_sb_push_cstr(sb, head);
+	dx_sb_push_str(sb, s);
 }
 
 /* The slots of the session's functions, by key: each holds the newest

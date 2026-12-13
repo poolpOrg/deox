@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -231,12 +232,18 @@ func (c *Checker) scopeBorrow(ci *ClosureInfo, sv, v *types.Var, pos token.Pos, 
 		// A borrow made in the body, a loop variable say: it may be
 		// copied into the task when what it borrows outlives the with.
 		root := borrowRoot(v)
+		if (root == nil || root == v || !before(root)) && c.copyLet(v, fmt.Sprintf("since a task reads it at line %d", pos.Line)) {
+			// A let of a value, of what does not outlive the with:
+			// the let becomes a copy (SPEC §2.9), which the task
+			// captures as it does any variable of the body.
+			return false
+		}
 		switch {
 		case root == nil || root == v || (root.Borrowed && !root.IsParam):
-			c.errorf(pos, "the task borrows %s, which the checker cannot trace to a variable declared before the with; capture an owned copy: let %s = %s.copy() before %s.start", v.Name(), v.Name(), v.Name(), s)
+			c.errorf(pos, "the task borrows %s, which the checker cannot trace to a variable declared before the with; capture an owned copy: %s before %s.start", v.Name(), ownCopy(v), s)
 			return true
 		case !before(root):
-			c.errorf(pos, "the task borrows %s, which derives from %s, declared inside this with block and dropped before the scope waits; declare %s before the with, or capture an owned copy: let %s = %s.copy()", v.Name(), root.Name(), root.Name(), v.Name(), v.Name())
+			c.errorf(pos, "the task borrows %s, which derives from %s, declared inside this with block and dropped before the scope waits; declare %s before the with, or capture an owned copy: %s", v.Name(), root.Name(), root.Name(), ownCopy(v))
 			return true
 		}
 		c.checkNotMoved(v, pos)
@@ -284,7 +291,7 @@ func (c *Checker) scopeShareable(v *types.Var, pos token.Pos) bool {
 	if types.IsTrivial(v.Type) || (types.IsShareable(v.Type) && !unsharedParam(v.Type)) {
 		return true
 	}
-	c.errorf(pos, "the task borrows %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task", v.Name(), v.Type)
+	c.needf(v.Type, "shareable", pos, "the task borrows %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once. Put it in a sync.mutex, or move it into one task", v.Name(), v.Type)
 	return false
 }
 
@@ -390,4 +397,14 @@ func (c *Checker) scopeConflictOf(sv, v *types.Var, changes bool, pos token.Pos)
 		return true
 	}
 	return false
+}
+
+// ownCopy is the statement that gives a task a copy of its own of the
+// borrow v: a let for a value, which is copied where it is taken, and
+// a written .copy() for what is not one.
+func ownCopy(v *types.Var) string {
+	if types.IsValue(v.Type) && !isView(v.Type) {
+		return fmt.Sprintf("let %s = %s", v.Name(), v.Name())
+	}
+	return fmt.Sprintf("let %s = %s.copy()", v.Name(), v.Name())
 }

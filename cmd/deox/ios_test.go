@@ -65,6 +65,13 @@ func TestIOSExamples(t *testing.T) {
 				t.Parallel()
 				skipGTKExample(t, name, tg)
 				src, _ := filepath.Abs(filepath.Join("../../examples", name))
+				if name == clapExample {
+					// A plug-in is a shared library, which is not built for
+					// iOS: the archive of the same package, compiled.
+					build(t, "-buildmode=c-archive", "-target", tg, "-o", filepath.Join(t.TempDir(), "libgain.a"), clapLibrary(t))
+					built.Add(1)
+					return
+				}
 				if name == mobileExample {
 					build(t, "-buildmode=c-archive", "-target", tg, "-o", filepath.Join(t.TempDir(), "libgreet.a"), mobileLibrary(t))
 					built.Add(1)

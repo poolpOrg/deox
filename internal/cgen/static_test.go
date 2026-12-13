@@ -115,10 +115,10 @@ func testLiteralData(t *testing.T) {
 	for _, want := range []string{
 		`static const dxt_Price dxv_\d+ = \{ \.m_d = \{ \.m_neg = false, \.m_coeff = DX_U128_LIT\(0ULL, 1999ULL\), \.m_scale = 2 \} \};`,
 		`static const dxt_Price dxv_\d+ = \{ \.m_d = \{ \.m_neg = true, \.m_coeff = DX_U128_LIT\(0ULL, 250ULL\), \.m_scale = 2 \} \};`,
-		`static const dxt_Big dxv_\d+ = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+, 3, 3 \} \} \};`,
+		`static const dxt_Big dxv_\d+ = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+\.a, 3, 3 \} \} \};`,
 		`static const dxt_Name dxv_\d+ = \{ \.m_text = \{ \(dx_strbuf \*\)&dxl_\d+, 0, 4 \} \};`,
 		`static const dxt_Price dxg_limit(_\d+)? = \{ \.m_d = \{ \.m_neg = false, \.m_coeff = DX_U128_LIT\(669260594276348691ULL, 14143994781733811022ULL\), \.m_scale = 0 \} \};`,
-		`static const dxt_Big dxg_prime = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+, 4, 4 \} \} \};`,
+		`static const dxt_Big dxg_prime = \{ \.m_x = \{ \.m_neg = false, \.m_mag = \{ \(dx_u64 \*\)dxi_\d+\.a, 4, 4 \} \} \};`,
 	} {
 		if !regexp.MustCompile(`(?m)^` + want + `$`).MatchString(c) {
 			t.Errorf("no static data matching %s", want)
@@ -217,7 +217,7 @@ func testComputedData(t *testing.T) {
 			t.Errorf("%s is not computed by the compiler", name)
 		}
 	}
-	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+, 6, 6 \}$`).MatchString(init) {
+	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+\.a, 6, 6 \}$`).MatchString(init) {
 		t.Errorf("ws is not a list over static items: %s", init)
 	}
 	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {
@@ -261,7 +261,7 @@ import "compress/flate"
 import "crypto/ed25519"
 
 fn main() {
-    print(f"{hash.crc32("a")} {hash.crc64("a")} {ed25519.verify("", "", "")}")
+    println(f"{hash.crc32("a")} {hash.crc64("a")} {ed25519.verify("", "", "")}")
 }
 `)
 	tables := []string{"crc32_of", "crc32_wide", "crc64_of", "crc64_wide", "crc_of", "len_sym", "dist_sym",
@@ -314,7 +314,7 @@ func TestStaticTableCompiles(t *testing.T) {
 	for i := 0; i < 3000; i++ {
 		fmt.Fprintf(&src, "    (%d, %d, %d, %d),\n", i*10, i*10+5, i%3, -i)
 	}
-	src.WriteString("]\n\nfn main() {\n    let mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += (hi - lo) as i64 + kind as i64 + delta as i64\n    }\n    print(f\"{sum}\")\n}\n")
+	src.WriteString("]\n\nfn main() {\n    let mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += (hi - lo) as i64 + kind as i64 + delta as i64\n    }\n    println(f\"{sum}\")\n}\n")
 	start := time.Now()
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "table.dx", []byte(src.String()))
 	if len(errs) > 0 {
@@ -360,6 +360,75 @@ func TestStaticTableCompiles(t *testing.T) {
 	}
 }
 
+// TestStaticFunctionTable: a @c struct of C function pointers, each a
+// function of the program named, is static data, the trampolines
+// declared ahead of it, as CLAP's clap_entry must be, which a host
+// reads before any code of the library runs (docs/audio.md, step 4);
+// qsort then calls through the table into the program.
+func TestStaticFunctionTable(t *testing.T) {
+	needCC(t)
+	const src = `import "ffi"
+
+type Cmp = extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int
+extern "c" fn qsort(base: *mut ffi.c_void, n: int, width: int, cmp: Cmp)
+
+@c struct Ops {
+    up: Cmp
+    down: Cmp
+}
+
+fn read(p: *ffi.c_void) -> ffi.c_int {
+    unsafe {
+        return *ffi.as_ptr[ffi.c_int](p)
+    }
+}
+
+fn up(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    return read(a) - read(b)
+}
+
+fn down(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
+    let mut seen = [ffi.c_int][]
+    seen.push(read(a))
+    return read(b) - seen[0]
+}
+
+let ops = Ops{ up: up, down: down }
+
+fn main() {
+    let mut v: [5]i32 = [3, 1, 4, 1, 5]
+    unsafe {
+        let p = ffi.as_ptr[ffi.c_void](ffi.as_void[i32](&v[0]))
+        qsort(p, 5, 4, ops.up)
+        println(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
+        qsort(p, 5, 4, ops.down)
+        println(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
+    }
+}
+`
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "ops.dx", []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if got := staticInit(c, "ops"); !strings.Contains(got, "dxcb_up") || !strings.Contains(got, "dxcb_down") {
+		t.Errorf("ops is not static data over the trampolines: %q", got)
+	}
+	if strings.Contains(initBody(t, c, "dxg_init"), "dxg_ops = ") {
+		t.Errorf("ops is assigned at start-up")
+	}
+	out, err := exec.Command(compileC(t, c)).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if want := "1 1 3 4 5\n5 4 3 1 1\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}
+
 // TestStaticAcrossPackages reads another package's constants, in a
 // constant and at run time, with a translation unit for each package.
 func TestStaticAcrossPackages(t *testing.T) {
@@ -372,9 +441,9 @@ pub let rows: [3](u32, i8) = [(1, -1), (2, -2), (scale as u32, -3)]
 pub let names: [3]string = ["one", "two", "three"]
 pub let mut hits: [2]int = [0, 0]
 
-pub fn name(i: size) -> string {
+pub fn name(i: int) -> string {
     hits[0] += 1
-    return names[i].copy()
+    return names[i]
 }
 `,
 		"cmd/show/main.dx": `import "example.com/tables/tab"
@@ -394,7 +463,7 @@ fn main() {
         sum += n
     }
     tab.hits[1] = tab.hits[0] + 41
-    print(f"{sum} {twice} {last} {tab.name(0)} {tab.hits[0]} {tab.hits[1]}")
+    println(f"{sum} {twice} {last} {tab.name(0)} {tab.hits[0]} {tab.hits[1]}")
 }
 `,
 	}
@@ -467,7 +536,7 @@ func TestMainPackageIsStatic(t *testing.T) {
 fn caller(x: int) -> int { return helper(x) + 1 }
 
 fn main() {
-    print(f"{helper(twice(20))} {caller(0)}")
+    println(f"{helper(twice(20))} {caller(0)}")
 }
 `,
 	}

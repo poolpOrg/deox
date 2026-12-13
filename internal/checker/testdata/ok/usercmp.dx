@@ -9,9 +9,9 @@ fn (a: Ver) compare(b: Ver) -> int {
 }
 
 fn biggest[T: ordered + copyable](xs: List[T]) -> T {
-    let mut best = (xs.get(0) or panic("empty")).copy()
+    let mut best = (xs.get(0) or panic("empty"))
     for x in xs {
-        if x > best { best = x.copy() }
+        if x > best { best = x }
     }
     return best
 }
@@ -19,8 +19,8 @@ fn biggest[T: ordered + copyable](xs: List[T]) -> T {
 fn main() {
     let a = Ver{ major: 1, minor: 2 }
     let b = Ver{ major: 1, minor: 10 }
-    print(f"{a < b} {a >= b} {b > a} {a <= a}")
-    let mut vs = List[Ver]()
+    println(f"{a < b} {a >= b} {b > a} {a <= a}")
+    let mut vs = [Ver][]
     vs.push(Ver{ major: 2, minor: 0 })
     vs.push(Ver{ major: 3, minor: 1 })
     vs.push(Ver{ major: 1, minor: 9 })
@@ -28,7 +28,7 @@ fn main() {
     let mut m = ordered_map[Ver, string]()
     m.insert(Ver{ major: 2, minor: 0 }, "two")
     m.insert(Ver{ major: 1, minor: 0 }, "one")
-    let mut keys = strbuf()
-    m.each(fn(k: Ver, v: string) { print(f"{k.major}.{k.minor} {v}") })
-    print(f"{top.major}.{top.minor}")
+    let mut keys = ""
+    m.each(fn(k: Ver, v: string) { println(f"{k.major}.{k.minor} {v}") })
+    println(f"{top.major}.{top.minor}")
 }

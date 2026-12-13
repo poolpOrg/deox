@@ -1,0 +1,74 @@
+// Two hundred rows, each with a box and a field (cmd/deox's
+// TestUIInputsBrowser): page_wasi.js ticks one box after another, a
+// hundred times, waiting each time for the row to show it, and reports
+// the time a render took on average. Every render sends each live
+// attribute (std/ui's Kind.LiveValue and LiveFlag), so this is the page
+// where that costs most.
+
+import "dom"
+import "ui"
+
+@noblock extern "js" fn tick_all()
+
+const ROWS = 200
+
+enum Msg {
+    Tick(i: int)
+    Go
+    Report(text: string)
+    // Twenty seconds have passed with no report.
+    Late
+}
+
+struct Rows {
+    ticked: int
+    report: string
+}
+
+@noblock
+fn (s: mut Rows) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Tick(i)      => s.ticked = i
+        Go           => {
+            unsafe { tick_all() }
+        }
+        Report(text) => {
+            s.report = text
+            return ui.stop()
+        }
+        Late         => {
+            s.report = "late"
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (s: Rows) view() -> ui.Node[Msg] {
+    let mut rows = List[ui.Node[Msg]].with_capacity(ROWS)
+    for i in 0..ROWS {
+        rows.push(ui.div([ui.id(f"row-{i}"), ui.class_if("done", i == s.ticked)], [
+            ui.input([
+                ui.id(f"box-{i}"),
+                ui.input_type("checkbox"),
+                ui.checked(i == s.ticked),
+                ui.on_click(Msg.Tick(i: i)),
+            ]),
+            ui.input([ui.value(f"row {i}")]),
+        ]))
+    }
+    rows.push(ui.input([ui.id("report-in"), ui.on_input(fn(t) => Msg.Report(text: t))]))
+    return ui.div([], rows)
+}
+
+fn main() {
+    let mount = dom.create("main")
+    mount.set_attr("id", "app")
+    dom.body().append(mount)
+    let first = ui.batch([ui.task(fn() => Msg.Go), ui.after(20000, Msg.Late)])
+    let end = ui.start(mount, Rows{ ticked: -1, report: "" }, first)
+    let report = dom.create("p")
+    report.set_attr("id", "report")
+    report.set_text(end.report)
+    dom.body().append(report)
+}

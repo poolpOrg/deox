@@ -14,7 +14,7 @@ import "os/term"
 
 fn password() -> Result[(), io.Error] {
     let secret = term.read_password("Password: ")?
-    print(f"got {secret}")
+    println(f"got {secret}")
     return Ok(())
 }
 
@@ -27,8 +27,8 @@ fn rawpanic() -> Result[(), io.Error] {
 }
 
 fn myself(mode: string) -> process.Command {
-    let mut args = List[string]()
-    args.push(mode.copy())
+    let mut args = [string][]
+    args.push(mode)
     return process.command(os.args()[0], args)
 }
 
@@ -50,22 +50,20 @@ fn line_mode(path: string) -> Result[bool, io.Error] {
     // -F is GNU's spelling of the flag and -f BSD's.
     let flags: [2]string = ["-F", "-f"]
     for i in 0..flags.len() {
-        let mut args = List[string]()
-        args.push(flags[i].copy())
-        args.push(path.copy())
+        let mut args = [string][]
+        args.push(flags[i])
+        args.push(path)
         args.push("-a")
         let out = process.command("stty", args).run()?
         if out.status == 0 {
-            settings = out.stdout.copy()
+            settings = out.stdout
             break
         }
     }
     return Ok(strings.contains(settings, "icanon") && !strings.contains(settings, "-icanon"))
 }
 
-fn visible(s: string) -> string {
-    return strings.replace(strings.replace(s, "\r", "\\r"), "\n", "\\n")
-}
+fn visible(s: string) -> string => strings.replace(strings.replace(s, "\r", "\\r"), "\n", "\\n")
 
 fn parent() -> Result[(), io.Error] {
     let dims = term.Size{ rows: 24, cols: 80 }
@@ -73,16 +71,16 @@ fn parent() -> Result[(), io.Error] {
     let prompt = read_until(asked, "Password: ")?
     asked.write("s3cret\n")?
     let rest = asked.read_all()?
-    print(f"password: {visible(prompt + rest)} (status {asked.wait()?})")
+    println(f"password: {visible(prompt + rest)} (status {asked.wait()?})")
 
     let mut raw = pty.start(myself("rawpanic"), dims)?
     let name = raw.slave_name()
     let first = read_until(raw, "raw\n")?
-    print(f"the child wrote {visible(first)}: line mode {line_mode(name)?}")
+    println(f"the child wrote {visible(first)}: line mode {line_mode(name)?}")
     raw.write("k")?
     let last = raw.read_all()?
-    print(f"the child panicked: {strings.contains(last, "panic: boom after k")}; line mode {line_mode(name)?}")
-    print(f"status {raw.wait()?}")
+    println(f"the child panicked: {strings.contains(last, "panic: boom after k")}; line mode {line_mode(name)?}")
+    println(f"status {raw.wait()?}")
     return Ok(())
 }
 
@@ -97,7 +95,7 @@ fn main() {
         r = rawpanic()
     }
     if let Err(e) = r {
-        eprint(e.message())
+        eprintln(e.message())
         os.exit(1)
     }
 }

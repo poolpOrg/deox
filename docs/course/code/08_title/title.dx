@@ -1,0 +1,9 @@
+/// add_title puts a title and a space in front of the caller's name:
+/// "Hopper" with the title "Dr" becomes "Dr Hopper".
+fn add_title(name: mut string, title: string) => panic("todo: add_title")
+
+/// titled returns the name with the title in front, and leaves the
+/// caller's name as it is.
+fn titled(name: string, title: string) -> string {
+    panic("todo: titled")
+}

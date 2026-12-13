@@ -1,0 +1,10 @@
+fn main() {
+    let a = "braces {not} interpolated"
+    let b = f"interpolated {1 + 2} and {{escaped}}"
+    let c = r"raw {x} \n stays
+across lines"
+    let d = "tab:	here"
+    let e = "naïve café ünïcode 日本"
+    let 名前 = "non-ASCII name"
+    println(f"{a} {b} {c} {d} {e} {名前}")
+}

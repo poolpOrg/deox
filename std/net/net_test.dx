@@ -1,10 +1,14 @@
+// Sockets, as net.dx is built: not for a freestanding target or wasi.
+@build(os != "none" && os != "wasi")
+
 import "context"
 import "io"
+import "runtime/sim"
 import "strings"
 import "sync"
 import "task"
 import "time"
-@test fn udp_round_trip() -> Result[(), Error] {
+@test fn udp_round_trip() -> ()! {
     let a = bind_udp("127.0.0.1:0")?
     let b = bind_udp("127.0.0.1:0")?
     a.send_to("ping", b.addr())?
@@ -17,11 +21,12 @@ import "time"
     return Ok
 }
 
-@test fn a_udp_wait_is_cancelled() -> Result[(), Error] {
+@test fn a_udp_wait_is_cancelled() -> ()! {
     let mut a = bind_udp("127.0.0.1:0")?
     let stop = chan ()(1)
-    a.set_stop(stop.copy())
-    spawn close_soon(stop.copy())
+    a.set_stop(stop)
+    let g = task.group()
+    g.start(fn() { close_soon(stop) })
     // Nobody sends: the wait ends by stop.
     match a.recv_from(64) {
         Ok(_)  => panic("a datagram nobody sent")
@@ -37,7 +42,7 @@ import "time"
     }
 }
 
-fn close_soon(stop: own chan ()) {
+fn close_soon(stop: chan ()) {
     time.sleep(20 * time.millisecond)
     close(stop)
 }
@@ -52,11 +57,12 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     }
 }
 
-@test fn stops_wake_blocked_calls() -> Result[(), Error] {
+@test fn stops_wake_blocked_calls() -> ()! {
     let mut l = listen("127.0.0.1:0")?
     let stop = chan ()(1)
-    l.set_stop(stop.copy())
-    spawn close_soon(stop.copy())
+    l.set_stop(stop)
+    let g = task.group()
+    g.start(fn() { close_soon(stop) })
     let before = time.now()
     match l.accept() {
         Ok(_)  => panic("accepted without a peer")
@@ -68,8 +74,8 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     let peer = dial(l2.addr())?
     let mut srv = l2.accept()?
     let stop2 = chan ()(1)
-    srv.set_stop(stop2.copy())
-    spawn close_soon(stop2.copy())
+    srv.set_stop(stop2)
+    g.start(fn() { close_soon(stop2) })
     expect_cancelled(srv.read(16), "read")
     peer.write("x")?
     time.sleep(10 * time.millisecond)
@@ -88,7 +94,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
 
 // A task of a scope parked in accept or read, with no stop channel of
 // its own, is stopped by the scope: a sibling's error cancels it.
-@test fn a_scope_stops_accept_and_read() -> Result[(), Error] {
+@test fn a_scope_stops_accept_and_read() -> ()! {
     let l = listen("127.0.0.1:0")?
     let l2 = listen("127.0.0.1:0")?
     let peer = dial(l2.addr())?
@@ -97,7 +103,7 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     let t0 = time.now()
     with s = task.scope() {
         let n1 = woken.copy()
-        s.start(fn() -> Result[int, Error] {
+        s.start(fn() -> int! {
             match l.accept() {
                 Ok(_)  => panic("accepted without a peer")
                 Err(e) => assert(e.message() == "cancelled", "accept: " + e.message())
@@ -106,12 +112,12 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
             return Ok(0)
         })
         let n2 = woken.copy()
-        s.start(fn() -> Result[int, Error] {
+        s.start(fn() -> int! {
             expect_cancelled(srv.read(16), "read")
             n2.add(1)
             return Ok(0)
         })
-        s.start(fn() -> Result[int, Error] {
+        s.start(fn() -> int! {
             time.sleep(5 * time.millisecond)
             return Err(task.Error.Cancelled)
         })
@@ -126,36 +132,39 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     return Ok
 }
 
-fn read_slowly(c: own Conn, out: own chan size) {
+fn read_slowly(c: Conn, out: chan int) {
     time.sleep(100 * time.millisecond)
     let mut src = c
-    let mut n: size = 0
-    let mut sum: size = 0
+    let mut n: int = 0
+    let mut sum: int = 0
     loop {
         let chunk = src.read(65536) or break
         if chunk.len() == 0 { break }
-        for i in 0..chunk.len() { sum = (sum * 31 + chunk[i] as size) % 1000003 }
+        for i in 0..chunk.len() { sum = (sum * 31 + chunk[i] as int) % 1000003 }
         n += chunk.len()
     }
     out <- n
     out <- sum
 }
 
-@test fn a_large_write_waits_for_a_slow_peer() -> Result[(), Error] {
+@test fn a_large_write_waits_for_a_slow_peer() -> ()! {
     let l = listen("127.0.0.1:0")?
     let c = dial(l.addr())?
-    let got = chan size(2)
-    spawn read_slowly(l.accept()?, got.copy())
+    let got = chan int(2)
+    let mut accepted = Some(l.accept()?)
+    let g = task.group()
+    let out = got
+    g.start(fn() { if let Some(conn) = accepted.take() { read_slowly(conn, out) } })
     // Far more than the socket buffers hold.
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i = 0
     while sb.len() < 4 * 1048576 {
         sb.push(f"line {i}\n")
         i += 1
     }
-    let data = sb.into_string()
-    let mut sum: size = 0
-    for j in 0..data.len() { sum = (sum * 31 + data[j] as size) % 1000003 }
+    let data = sb
+    let mut sum: int = 0
+    for j in 0..data.len() { sum = (sum * 31 + data[j] as int) % 1000003 }
     c.write(data)?
     c.close()
     assert((<-got or 0) == data.len(), "every byte arrived")
@@ -163,17 +172,18 @@ fn read_slowly(c: own Conn, out: own chan size) {
     return Ok
 }
 
-@test fn a_blocked_write_is_cancelled() -> Result[(), Error] {
+@test fn a_blocked_write_is_cancelled() -> ()! {
     let l = listen("127.0.0.1:0")?
     let mut c = dial(l.addr())?
     let peer = l.accept()?
     let stop = chan ()(1)
-    c.set_stop(stop.copy())
-    spawn close_soon(stop.copy())
+    c.set_stop(stop)
+    let g = task.group()
+    g.start(fn() { close_soon(stop) })
     // The peer never reads, so the write stops when the buffers are full.
-    let mut big = strbuf()
+    let mut big = ""
     while big.len() < 16 * 1048576 { big.push("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") }
-    match c.write(big.into_string()) {
+    match c.write(big) {
         Ok(_)  => panic("wrote 16 MiB that nobody read")
         Err(e) => assert(e.message() == "cancelled", e.message())
     }
@@ -181,7 +191,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
     return Ok
 }
 
-@test fn a_read_of_nothing_does_not_wait() -> Result[(), Error] {
+@test fn a_read_of_nothing_does_not_wait() -> ()! {
     let l = listen("127.0.0.1:0")?
     let c = dial(l.addr())?
     let srv = l.accept()?
@@ -256,6 +266,33 @@ fn refusal(addr: string) -> string {
         Ok(_)  => panic("dialed a name with a NUL in it")
         Err(e) => assert(e.message() == "Invalid argument", e.message())
     }
+    // A host that ends in a number is an IPv4 address or nothing, as a
+    // URL's is (#1457): no name ends in one, and the resolver's own
+    // parse would take 1.2.3 as 1.2.0.3. Each is refused as dial and
+    // listen refuse the others, and before a lookup: one would see stop
+    // fired already and say the dial was cancelled.
+    let stop = chan ()(1)
+    close(stop)
+    for addr in [
+        "256.1.1.1:80",
+        "1.2.3:80",
+        "127.1:80",
+        "1.2.3.4.5:80",
+        "01.2.3.4:80",
+        "0x7f.0.0.1:80",
+        "host.0x7f:80",
+        "example.123:80",
+        "[::g]:80",
+        "[1.2.3.4]:80",
+    ] {
+        assert(refusal(addr) == "Invalid argument", f"listen {addr}: {refusal(addr)}")
+        match dial_until(addr, stop) {
+            Ok(_)  => panic(f"dialed {addr}")
+            Err(e) => assert(e.message() == "Invalid argument", f"dial {addr}: {e.message()}")
+        }
+    }
+    // The one trailing dot a URL allows after an address.
+    assert(strings.starts_with(refusal("127.0.0.1.:0"), "listening on 127.0.0.1:"), f"127.0.0.1.: {refusal("127.0.0.1.:0")}")
     assert(strings.starts_with(refusal(":0"), "listening on 0.0.0.0:"), "an empty host is every interface")
     assert(strings.starts_with(refusal("127.0.0.1:"), "listening on 127.0.0.1:"), "an empty port is 0")
 }
@@ -268,9 +305,9 @@ fn has_ipv6() -> bool {
     }
 }
 
-@test fn tcp_over_ipv6_loopback() -> Result[(), Error] {
+@test fn tcp_over_ipv6_loopback() -> ()! {
     if !has_ipv6() {
-        print("skipped: no IPv6 loopback on this machine")
+        println("skipped: no IPv6 loopback on this machine")
         return Ok
     }
     let l = listen("[::1]:0")?
@@ -290,9 +327,9 @@ fn has_ipv6() -> bool {
     return Ok
 }
 
-@test fn udp_over_ipv6_loopback() -> Result[(), Error] {
+@test fn udp_over_ipv6_loopback() -> ()! {
     if !has_ipv6() {
-        print("skipped: no IPv6 loopback on this machine")
+        println("skipped: no IPv6 loopback on this machine")
         return Ok
     }
     let a = bind_udp("[::1]:0")?
@@ -308,7 +345,7 @@ fn has_ipv6() -> bool {
 
 @test fn pauses_double_from_5_ms_to_a_second() {
     let mut p = 0 as time.Duration
-    let mut got = List[int]()
+    let mut got = [int][]
     for _ in 0..10 {
         p = retry_pause(p)
         got.push(p.millis())
@@ -317,10 +354,10 @@ fn has_ipv6() -> bool {
     for i in 0..got.len() { assert(got[i] == want[i], f"pause {i} is {got[i]} ms") }
 }
 
-@test fn accept_retry_accepts_and_stops() -> Result[(), Error] {
+@test fn accept_retry_accepts_and_stops() -> ()! {
     let mut l = listen("127.0.0.1:0")?
     let stop = chan ()()
-    l.set_stop(stop.copy())
+    l.set_stop(stop)
     let c = dial(l.addr())?
     let srv = l.accept_retry()?
     c.write("hi")?
@@ -338,7 +375,7 @@ fn port_of(l: Listener) -> string {
     let a = l.addr()
     let mut i = a.len()
     while i > 0 && a[i - 1] != ':' { i -= 1 }
-    return a[i..].copy()
+    return a[i..]
 }
 
 @test fn a_name_is_dialed_at_each_of_its_addresses() {
@@ -362,9 +399,9 @@ fn port_of(l: Listener) -> string {
 
 // Reads to the end of what the peer sends, then answers with how much
 // that was.
-fn count_and_answer(l: own Listener, done: own chan ()) {
+fn count_and_answer(l: Listener, done: chan ()) {
     if let Ok(c) = l.accept() {
-        let mut total: size = 0
+        let mut total: int = 0
         loop {
             let piece = c.read(4096) or break
             if piece.len() == 0 { break }
@@ -379,7 +416,9 @@ fn count_and_answer(l: own Listener, done: own chan ()) {
     let l = listen("127.0.0.1:0")?
     let addr = l.addr()
     let done = chan ()(1)
-    spawn count_and_answer(l, done.copy())
+    let g = task.group()
+    let answered = done
+    g.start(fn() { count_and_answer(l, answered) })
     let mut c = dial(addr)?
     c.set_stop(time.after(5 * time.second))
     c.write("ping")?
@@ -396,4 +435,127 @@ fn count_and_answer(l: own Listener, done: own chan ()) {
     }
     discard <-done
     return Ok
+}
+
+// resolve gives what dial would try, a name's addresses and an address
+// as itself, and dial_ip dials one of them with no lookup in between
+// (docs/net-ip-classification.md, step 3).
+@test fn resolve_gives_what_dial_tries() -> ()! {
+    let local = resolve("localhost")?
+    assert(local.len() > 0, "localhost resolves")
+    for ip in local {
+        assert(ip.is_loopback(), f"localhost resolves to {ip.format()}, which is no loopback address")
+    }
+    assert(resolve("127.0.0.1")? == [ipv4(127, 0, 0, 1)], "an address is itself")
+    // A short form is read by resolve as dial reads it: as 127.0.0.1
+    // where C's resolver reads it so (glibc), refused where it does not
+    // (bionic, the simulator), by both alike.
+    let l = listen("127.0.0.1:0")?
+    let short = "127.1:" + port_of(l)
+    match resolve("127.1") {
+        Ok(ips) => {
+            assert(ips == [ipv4(127, 0, 0, 1)], f"127.1 resolved to {ips.len()} addresses")
+            discard dial(short)?
+        }
+        Err(_)  => {
+            match dial(short) {
+                Ok(_)  => panic("dial reached 127.1, which resolve refused")
+                Err(_) => { }
+            }
+        }
+    }
+    if has_ipv6() {
+        let one = parse_ip("::1") or panic("::1")
+        assert(resolve("::1")? == [one] && resolve("[::1]")? == [one], "an IPv6 address, bare or in brackets")
+    }
+    // None of these reaches a name server: empty, a name in brackets,
+    // and text with a colon that is no IPv6 address.
+    for bad in ["", "[localhost]", "1:2", "[1.2.3.4]"] {
+        match resolve(bad) {
+            Ok(ips) => panic(f"{bad:?} resolved to {ips.len()} addresses")
+            Err(e)  => assert(!e.is_temporary(), f"{bad:?}: {e.message()}")
+        }
+    }
+    return Ok
+}
+
+@test fn dial_ip_dials_the_address_given() -> ()! {
+    let l = listen("127.0.0.1:0")?
+    let (_, port) = split_host_port(l.addr()) or panic("the listener's address")
+    let n = strings.parse_int(port) or panic("its port")
+    let c = dial_ip(ipv4(127, 0, 0, 1), n)?
+    let srv = l.accept()?
+    c.write("by address")?
+    assert(srv.read(64)? == "by address", "a round trip to the address resolve would give")
+    if has_ipv6() {
+        let l6 = listen("[::1]:0")?
+        let (_, p6) = split_host_port(l6.addr()) or panic("the IPv6 listener's address")
+        let c6 = dial_ip(parse_ip("::1") or panic("::1"), strings.parse_int(p6) or panic("its port"))?
+        let s6 = l6.accept()?
+        c6.write("over six")?
+        assert(s6.read(64)? == "over six", "a round trip to ::1 by address")
+    }
+    match dial_ip(ipv4(127, 0, 0, 1), 70000) {
+        Ok(_)  => panic("a port past 65535 dialed")
+        Err(e) => assert(!e.is_temporary(), e.message())
+    }
+    return Ok
+}
+
+// What a client with a policy dials: the addresses it allows, by
+// address, and nothing when it allows none.
+@test fn a_policy_keeps_the_addresses_it_allows() -> ()! {
+    let l = listen("127.0.0.1:0")?
+    let (_, port) = split_host_port(l.addr()) or panic("the listener's address")
+    let n = strings.parse_int(port) or panic("its port")
+    assert(allow_public().allowed("127.0.0.1")?.len() == 0, "public_only keeps no loopback address")
+    let kept = allow_any().allowed("127.0.0.1")?
+    assert(kept.len() == 1 && (kept.get(0) or panic("one")).format() == "127.0.0.1", "allow_any keeps the address")
+    let c = dial_ips_until(kept, n, task.done())?
+    let srv = l.accept()?
+    c.write("kept")?
+    assert(srv.read(64)? == "kept", "a round trip to the kept address")
+    match dial_ips_until([Ip][], n, task.done()) {
+        Ok(_)  => panic("dialed no address")
+        Err(e) => match e {
+            NotFound => { }
+            _        => panic(f"no address: {e.message()}")
+        }
+    }
+    match allow_public().allowed("") {
+        Ok(_)  => panic("an empty host resolved")
+        Err(_) => { }
+    }
+    return Ok
+}
+
+// Under the simulator resolve answers as the simulator's dial does,
+// never through the system's resolver: localhost is a task's own host,
+// else the loopback's two addresses, and a name nobody bound is
+// NotFound.
+@test(seeds: 2)
+fn resolve_is_the_simulators() {
+    let got = chan (string, string)(1)
+    sim.host("10.0.0.7", fn() {
+        // A listener on every interface is bound on the task's host only
+        // under the simulator: elsewhere this test has nothing to say.
+        let bound = match listen(":0") {
+            Ok(l)  => l.addr()
+            Err(_) => ""
+        }
+        let ips = resolve("localhost") or [Ip][]
+        got <- (bound, if ips.len() == 1 { ips[0].format() } else { f"{ips.len()} addresses" })
+    })
+    let (bound, mine) = (<-got) or ("", "nothing")
+    if !strings.starts_with(bound, "10.0.0.7:") {
+        println("skipped: not under the simulator")
+        return
+    }
+    assert(mine == "10.0.0.7", f"localhost from host 10.0.0.7 resolved to {mine}")
+    let lo = resolve("localhost") or [Ip][]
+    assert(lo.len() == 2 && lo[0] == ipv4(127, 0, 0, 1) && lo[1] == (parse_ip("::1") or panic("::1")), f"localhost outside a host: {lo.len()} addresses")
+    match resolve("nobody.example") {
+        Ok(ips) => panic(f"a name nobody bound resolved to {ips.len()} addresses")
+        Err(e)  => assert(e == io.Error.NotFound, e.message())
+    }
 }

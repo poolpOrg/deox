@@ -3,11 +3,13 @@
 Status: done. Every step of "How it would be built" has shipped, and
 its *Done* paragraph says what was built and how it is tested. The main
 thread is docs/gui.md's (#85). It is written to find out whether a C
-game framework can be used from deoxlang as it is written, through
+game framework can be used from deox as it is written, through
 `import "SDL3/SDL.h"`, by a small game that CI plays without a screen,
 and to fix what that finds wrong with the FFI. It is issue
 #80, from the website's persona page: "not yet a fit if you need
 bindings to a game engine".
+
+Issue: [#80](https://github.com/poolpOrg/deox/issues/80).
 
 ## Why
 
@@ -56,7 +58,7 @@ by pointer, and the ones it passes by value, `SDL_FPoint` and
 `SDL_FColor`, are floats only, which arm64 passes in floating-point
 registers (a homogeneous aggregate): that wants a test on both
 backends, not a design. Callbacks are in too; what they lack is a safe
-way back from the `void *userdata` C hands them to the deoxlang value
+way back from the `void *userdata` C hands them to the deox value
 behind it, which the game below can do without (its state is a
 package-level value), so it is an open question rather than a step.
 
@@ -157,7 +159,7 @@ game needs is there, with no file written by hand. Three changes to
   An expansion that is a literal with a cast, `((Uint32)0x1u)`, is the
   literal. An expansion of other macros joined by `|`, `<<` and
   parentheses is written as the same constant expression over the names
-  bound, which deoxlang evaluates (SPEC §11.12). What is still not a
+  bound, which deox evaluates (SPEC §11.12). What is still not a
   constant is left out with a comment, as an inline function is.
 
 What none of these does: a member of a union by name (`ev.key.key`) is
@@ -187,7 +189,7 @@ fn main() {
 A game wants nothing more. Its loop is on the first thread for as
 long as it runs; a task that computes the next level or loads a file
 runs anywhere and hands its result over a channel, which the loop
-reads between frames with `select` and `default`. A GL or Metal
+reads between frames with `select` and a `_` arm. A GL or Metal
 context, per thread, is made and used inside `f`, so it is the first
 thread's. SDL's callbacks, an event watch or `SDL_AppIterate`, run on
 the thread SDL calls them on, which is the first one when SDL is
@@ -200,7 +202,7 @@ first thread aborts.
 ### The game, played headless
 
 `examples/grid/` is a small game of the snake kind on a grid, with
-SDL's renderer and keyboard. Its state and its rules are deoxlang with
+SDL's renderer and keyboard. Its state and its rules are deox with
 no C in them, a `step(state, input)` at a fixed tick, so `deox test`
 checks them without SDL. The C side is one file: open the window, read
 the events into inputs, draw the grid with `SDL_RenderFillRect`.

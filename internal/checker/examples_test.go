@@ -40,7 +40,7 @@ fn sized() {}
 		t.Fatal(err)
 	}
 	info, errs := CheckDir(Config{StdRoot: stdRoot, Test: true}, dir)
-	if len(errs) != 1 || errs[0].File != path || errs[0].Pos.Line != 16 || !strings.Contains(errs[0].Msg, "cannot use a value of type size as string") {
+	if len(errs) != 1 || errs[0].File != path || errs[0].Pos.Line != 16 || !strings.Contains(errs[0].Msg, "cannot use a value of type int as string") {
 		t.Fatalf("errors: %v", errs)
 	}
 	if col := strings.Index(strings.Split(src, "\n")[15], ".len()") + len(".len") + 1; errs[0].Pos.Col != col {

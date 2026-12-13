@@ -11,7 +11,7 @@ struct Fault {
 }
 
 fn (f: Fault) message() -> string {
-    return f.text.copy()
+    return f.text
 }
 
 struct Money {
@@ -48,7 +48,7 @@ struct Pattern {
 }
 
 pub fn Pattern.from_literal(lit: string) -> Result[Pattern, Fault] {
-    return Err(Fault{ text: lit.copy() })
+    return Err(Fault{ text: lit })
 }
 
 struct Plain {

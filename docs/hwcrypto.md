@@ -1,13 +1,16 @@
 # Crypto at hardware speed: a design sketch
 
-Status: built. Steps 1 to 7 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested. It is
+Status: built. Steps 1 to 16 of "How it would be built" are done,
+and their *Done* paragraphs say what was built and how it is tested;
+#456 and #535 are closed. It is
 written to find out whether the standard library's hashes and ciphers
 can use the instructions processors have for them, SHA-NI, AES-NI and
 PCLMULQDQ on amd64 and the ARMv8 cryptographic extensions on arm64,
-chosen when the program runs, while staying deoxlang, constant time,
+chosen when the program runs, while staying deox, constant time,
 and tested against the same vectors as the portable code they fall
 back to.
+
+Issue: [#72](https://github.com/poolpOrg/deox/issues/72).
 
 ## Why
 
@@ -55,7 +58,7 @@ The ways other languages get there:
 - **Zig**: `std.crypto` uses `@Vector` and per-target code chosen at
   compile time from `-mcpu`; a baseline build gets none of it.
 
-deoxlang is placed for Rust's way, without the `unsafe`. `Simd[T, N]`
+deox is placed for Rust's way, without the `unsafe`. `Simd[T, N]`
 (docs/simd.md, steps 1 to 3 done) is a 128-bit register's type in both
 backends: a `Simd[u8, 16]` is an `__m128i` or a `uint8x16_t` to the C
 compiler. Both C compilers and LLVM have the intrinsics and a
@@ -98,7 +101,7 @@ fn blocks_ni(st: mut [8]u32, data: []u8) {
     let swap: Simd[u8, 16] = [3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12]
     let mut abef = ...                  // st reordered, as the instruction wants it
     let mut cdgh = ...
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 64 <= data.len() {        // proven: the loads have no check
         let m0 = Simd[u32, 4].from_bits(cpu.shuffle_bytes(Simd[u8, 16].load(data, i), swap))
         ...
@@ -127,7 +130,7 @@ is a constant `false` and the fast path is not compiled.
 
 `dx_cpu` in the runtime is a `uint64_t` of bits, filled the first time
 it is read (a relaxed atomic, so the freestanding runtime needs no
-start-up hook) and masked by `DEOX_CPU`. The names are deoxlang's,
+start-up hook) and masked by `DEOX_CPU`. The names are deox's,
 the same on both architectures where the instruction is the same
 idea:
 
@@ -139,11 +142,19 @@ idea:
 | `sha2` | SHA (`CPUID.7.0:EBX[29]`), the SHA-256 half | FEAT_SHA256 |
 | `sha512` | SHA512 (`CPUID.7.1:EAX[0]`, with AVX's state saved by the OS) | FEAT_SHA512 |
 | `sha3` | none | FEAT_SHA3 (`eor3`, `rax1`, `xar`, `bcax`) |
+| `vaes` | VAES (`CPUID.7.0:ECX[9]`) with AVX2 and its state saved | none |
+| `vclmul` | VPCLMULQDQ (`CPUID.7.0:ECX[10]`) with AVX2 and its state saved | none |
+| `avx512` | AVX-512 F, BW and VL (`CPUID.7.0:EBX[16, 30, 31]`), with the zmm state saved (`XCR0[7:5]`) | none |
+| `avx2` | AVX2 (`CPUID.7.0:EBX[5]`), with the ymm state saved (`XCR0[2:1]`) | none |
+| `bmi2` | BMI2 (`CPUID.7.0:EBX[8]`): `rorx`, `shlx`, `mulx` | none |
+| `adx` | ADX (`CPUID.7.0:EBX[19]`): `adcx`, `adox`, two carry chains | none |
 
-A name also implies what its kernels need beside it: on amd64, `sha1`
-and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`, `pblendw`),
-which every CPU with SHA has, and a CPU that reported one without the
-other gets neither. wasm32 has none of them, and every bit is zero.
+A name also implies what its kernels need beside it: on amd64, `aes`,
+`sha1` and `sha2` imply SSSE3 and SSE4.1 (`pshufb`, `palignr`,
+`pblendw`), which every CPU with AES-NI or SHA has, and a CPU that
+reported one without the other gets neither. `aes` has implied them
+since #535's AES-GCM step: without them gcc wrote the byte shuffles of
+GCM's four-block kernel a byte at a time. wasm32 has none of them, and every bit is zero.
 
 Where the bits come from:
 
@@ -185,20 +196,24 @@ is the architecture's:
   has no test (`Info.CpuProven`, as `Info.LanesInBounds`).
 - **Not** a closure, a method value or a function pointer: a `@cpu`
   function is called by name, so that every way in passes the test.
-  `@inline` is refused on one, since inlining it into a caller without
-  the features is what the C compilers refuse.
+  One that is `@inline` becomes part of its caller, and is called, as
+  an intrinsic is, only from a `@cpu` function with its features:
+  inlining it into a caller without them is what the C compilers
+  refuse, and between two functions of the same features what they do
+  (ML-DSA's NTT on AVX2, step 15).
 - **Effects.** A `@cpu` function may be `@noalloc` and `@nopanic`
   (docs/effects.md) like any other; the test on entry is a panic, so
   a `@nopanic` caller must call it under the proving `if`.
-- **Secrets.** Intrinsics take and give `Simd` values, and `Secret`
-  lanes are not in `Simd` (docs/simd.md). The ciphers here use neither
-  today; when they take `Secret` keys (docs/secrets.md), the
-  intrinsics are constant time by the architecture's documentation
-  (Intel's DOIT list, Arm's DIT), and gain `Secret`-lane forms with
-  that step, an open question below.
+- **Secrets.** Intrinsics take and give `Simd` values. Those marked
+  `@ct`, the AES rounds and the carry-less multiplies on both
+  architectures, are constant time by the architecture's
+  documentation (Intel's DOIT list, Arm's DIT) and take secret lanes
+  too, `Simd[Secret[u8], 16]`, giving secret lanes when an operand has
+  them (docs/secrets.md, step 10); std/crypto/aes holds its round keys
+  so. The others take public lanes only.
 
 Under the C backend the function is emitted with
-`__attribute__((target(...)))`, the deoxlang names mapped to gcc's and
+`__attribute__((target(...)))`, the deox names mapped to gcc's and
 clang's (`aes`, `pclmul`, `sha`, `sse4.1`; on arm64 `+aes`, `+sha2`,
 `+sha3`), which both understand on a function since gcc 4.9 and clang
 3.8; under the LLVM backend, a function that touches a vector stays in
@@ -231,6 +246,7 @@ beside the C and the IR it lowers to:
 | `sha1rnds4`, `sha1nexte`, `sha1msg1`, `sha1msg2` | `_mm_sha1*_epu32` | `vsha1*q_u32` under their names |
 | `sha512h`, `sha512h2`, `sha512su0`, `sha512su1`, `eor3`, `rax1`, `xar`, `bcax` | none | `vsha512*q_u64`, `veor3q_u64` and kin |
 | `shuffle_bytes(v, idx)`, `alignr(a, b, n)`, `blend16(a, b, imm)` | `pshufb`, `palignr`, `pblendw` | `tbl`, `ext`, none |
+| `mul32_256(a, b)`, `Simd[u64, 4]`; `mul32_512`, `Simd[u64, 8]` | `vpmuludq` on ymm and zmm (`avx2`, `avx512`) | none |
 
 An immediate operand (`which`, `rcon`, `n`, `imm`) is a literal,
 refused otherwise, as a shuffle's lanes are. The set is what the
@@ -270,9 +286,48 @@ every target's does, and costs no instruction (docs/simd.md,
   `TestSecretNoBranch`, gains the kernels: no branch on data in the
   object code of a `@cpu` function of std/crypto.
 
+- **A build that is not optimised.** The tests and a fast build are
+  compiled at -O0, where a kernel is not what a release build has: gcc
+  inlines nothing there, and writes no `vzeroupper` in a function that
+  used the ymm registers, which it does from -O2 (clang does at every
+  level). A kernel then returned with their upper halves dirty, and on
+  Intel's CPUs every SSE instruction that runs afterwards waits on
+  them. Measured on GitHub's runners with gcc 13 (a Xeon 6975P-C): at
+  -O0, SHA-512 of a megabyte took 805 ms with the AVX2 kernel and 26 ms
+  under `DEOX_CPU=-avx2`, and `TestCpuKernels` ran SHA-512's tests in
+  103 s against 5 s, ML-DSA's in 511 s against 92 s. On AMD, an EPYC
+  7763 ran ML-DSA's tests in 539 s against 135 s and SHA-512's in 11 s
+  against 7 s; the newer EPYC 9V45 and 9V74 and a Ryzen AI Max 395
+  showed no gap. A release build showed none on any of them. So in a
+  build that is not optimised, a `@cpu`
+  function of the wide registers (avx2, avx512, vaes, vclmul, sha512
+  on amd64) ends with the instruction on every path, unless it returns
+  a vector (`DX_CPU_ZEROUPPER`, deox_core.h): the megabyte then takes
+  25 ms. That left the code inside a kernel: at -O0 every `Simd` or
+  `Mask` operation was a call of a small function compiled without
+  AVX, and so was each `@inline` helper a kernel reaches, `@inline`
+  being a hint where the compiler does not optimise; their SSE
+  instructions ran between the kernel's 256-bit ones. On the same
+  Xeon, 20 ML-DSA-65 verifications took 844 ms with the AVX2 kernel
+  and 130 ms without, and on an EPYC 7763 885 ms and 192 ms. Lane
+  operations, and the `@inline` functions a kernel of the wide
+  registers reaches, are now inlined at every level
+  (`DX_INLINE_KERNEL`, #971): the verifications take 48 ms on the Xeon
+  and 102 ms on the EPYC, less than the portable code's, and the
+  megabyte in 517 pieces 24 ms where it took 72 ms. A release build's
+  kernels were faster than the portable code all along: 1.6 ms against
+  2.2 ms for the megabyte, 2.0 ms against 3.6 ms for 20 verifications.
+  `TestCpuKernels` runs each package's whole tests under
+  each mask in a release build, the kernels as they ship, and one
+  short test of the package, with its fuzz functions' corpora, in the
+  fast build, so that every kernel still runs unoptimised under every
+  mask: on a Ryzen AI Max 395 ML-DSA's two masks take 9 s to 13 s each
+  where they took 94 s, and SHA-512's about 6 s as before, since a
+  release build costs more to compile than a short test saves.
+
 ## Benchmarks
 
-`bench/crypto`, beside the language suite: a deoxlang program and a C
+`bench/crypto`, beside the language suite: a deox program and a C
 program over OpenSSL's EVP, the same inputs, SHA-256 and AES-128-GCM
 and AES-256-GCM seal at 64 bytes, 1 KiB, 16 KiB and 1 MiB, each
 reported in bytes a second and checked against the other's output
@@ -300,8 +355,9 @@ error: sha3 is not a feature of amd64; on amd64 the features are aes,
 error: blocks_ni is @cpu("sha2") and cannot be a value: a call by name
        tests the CPU, a pointer would not; wrap it in a function that
        calls it
-error: @inline and @cpu: a @cpu function is compiled with features its
-       callers may lack, and cannot be inlined into them; remove @inline
+error: mul32_avx2 is @inline and @cpu("avx2"): it becomes part of
+       ntt, which is not compiled with it; add @cpu("avx2") before fn
+       ntt, or remove @inline
 error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
        or 0x11: it is encoded in the instruction
 ```
@@ -314,7 +370,7 @@ error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
   ownership, bounds and `Secret` rules the rest of the library is held
   to, and the freestanding runtime would carry it too. The intrinsic
   is one C expression, which is what §9's "a call of C costs nothing"
-  is for; the loop around it is deoxlang.
+  is for; the loop around it is deox.
 - **Inline assembly (#64).** It is for what has no intrinsic: special
   registers, barriers, a context switch. A round function written in
   `asm` blocks is opaque to the register allocator and the scheduler,
@@ -327,7 +383,7 @@ error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
   libcrypto for the NIST curves and X.509 (`crypto/pkey`). Sending
   SHA-256 and AES-GCM there would be fast where OpenSSL is installed,
   and absent on wasm32, under `none` and on a system without it, which
-  is where the deoxlang code would still be needed, untested by
+  is where the deox code would still be needed, untested by
   anyone who has OpenSSL.
 - **Choosing at compile time only**, Zig's way: a build for
   `-cpu=x86-64-v3` would get the instructions and a default build
@@ -404,7 +460,7 @@ unit until then.
    with the same inputs and two modes: `check` prints each SHA-256
    digest and the SHA-256 of each sealed message, `bench MS` times
    each for MS milliseconds and prints its bytes a second.
-   `bench/crypto/run.py` builds the C program and the deoxlang one
+   `bench/crypto/run.py` builds the C program and the deox one
    with both backends, stops unless all three print the same `check`,
    and then keeps each figure's best of `--runs`. There is no bench
    job in CI, so the suite is not where the check runs: it is
@@ -546,7 +602,8 @@ unit until then.
    step 7) and a vector holds no secrets yet, the words go through a
    `declassify` where they enter the lanes, as chacha20's state does,
    and those copies are not wiped with the Cipher: the package counts
-   six declassify calls now. Block encryption and decryption, CTR on
+   six declassify calls now (docs/secrets.md, step 10, later put the
+   round keys in secret lanes, wiped with their box). Block encryption and decryption, CTR on
    eight counter blocks at a time, CBC decryption on eight and CBC
    encryption one at a time ask `hw()` and fall back to the bitsliced
    cipher, which other.dx is alone on other architectures. Tested by
@@ -645,23 +702,918 @@ unit until then.
    arm64 figures, which qemu's mean nothing of; CI's Linux arm64 job,
    on cores with SHA512 and SHA3, runs the packages' tests there.
 
+After #72, #456 carries three more steps:
+
+8. **Wide kernels.** AES-CTR and GHASH on VAES and VPCLMULQDQ, on 256-
+   and 512-bit registers, chosen at run time by feature, beside the
+   128-bit kernels. Test: the paths tests and fuzz targets of steps 5
+   and 6 over the wide paths, under each mask; the object code.
+
+   *Done.* Three features join the runtime's word on amd64: `vaes` and
+   `vclmul`, VAES and VPCLMULQDQ with AVX2 and the ymm state saved, and
+   `avx512`, AVX-512's foundation with its byte and word forms and its
+   shorter encodings, with the zmm state saved (`dx_cpu_x86`), each in
+   `DEOX_CPU`, as a `cpu.vaes()`, `cpu.vclmul()` and `cpu.avx512()`, and
+   in the C compiler's target words of a `@cpu` function. std/internal/cpu
+   has `aesenc256`, `aesenclast256`, `aesenc512`, `aesenclast512`,
+   `clmul256` and `clmul512`, compiled to builtins gcc and clang name
+   apart (`DX_VAESENC512` and kin in deox_core.h), and tested against
+   the 128-bit instructions part by part. std/crypto/aes's `ctr512` and
+   `ctr256` (aes_amd64.dx) take sixteen counter blocks a turn, four zmm
+   or eight ymm registers, with the round keys repeated in every lane,
+   made at `new` into `Keys`; `ctr_hw` gives them the whole groups and
+   goes on from where they stop. The counter blocks are made on the
+   lanes, the counter broadcast, the offsets added and each word's
+   bytes turned around, where the low word cannot wrap within the
+   group, and in scalar code where it can; the data is read 64 bytes at
+   a time through a pointer, which the loops keep 64 bytes short of the
+   end, the one `unsafe` of the package. std/crypto/aesgcm's `ghash512`
+   and `ghash256` (ghash_amd64.dx) multiply sixteen blocks by H^16 down
+   to H, add the products lane by lane, fold the lanes and reduce once
+   by `reduce`, so the state is the portable `mix`'s to the bit; a block
+   is read as two big-endian words without moving them, high then low,
+   and the powers, made at `new` and kept on the heap behind an
+   `Option[ref Wide]`, are stored in that order, so the selectors of the
+   products are the other way round. Each kernel asks for exactly what
+   it uses, and the wider is chosen first. The open question on the
+   wide instructions is settled below. Tested by the intrinsics' test
+   (wide_amd64_test.dx), by the paths tests of steps 5 and 6, which now
+   reach the wide kernels and run at every length up to forty blocks,
+   under `TestCpuKernels` with the machine's features, `-avx512`,
+   `-vaes`, `-vaes,-vclmul`, `-aes`, `-clmul` and `none`, each wide
+   kernel broken in one operation failing them; and by
+   `TestWideKernelsRegisters` (internal/cgen), which finds each
+   kernel's instruction on its zmm or ymm registers in clang's code.
+   The kernels' helpers carry their kernel's very features, so that
+   they stay with it in the C unit under the LLVM backend, and what gcc
+   would not inline is written in the kernels. On an AMD Ryzen AI Max+
+   395, AES-128 CTR over 1 MiB runs at 24 to 28 GB/s on the 512-bit
+   kernel under gcc, clang and the LLVM backend, against 2.4 GB/s on
+   AES-NI, and AES-128-GCM seal at 7.6 GB/s at 16 KiB, against 1.7 on
+   the 128-bit kernels, with OpenSSL's stitched 512-bit path 3.3 times
+   ahead where it was 15.7 (bench/RESULTS.md, "AES-GCM on 512-bit
+   registers"). Not in this step: the stitching of step 9, and the copies
+   `seal` makes of the message, which bound it from 1 MiB up.
+9. **Stitching.** CTR and GHASH in one loop over the wide registers, as
+   OpenSSL does. Measured in bench/RESULTS.md against OpenSSL on the
+   same machine.
+
+   *Done.* The wide kernels of step 8 are std/crypto/internal/aesgcm_hw
+   now, with the stitched one, so that std/crypto/aes's CTR and
+   std/crypto/aesgcm's seal, open and GHASH share them without a public
+   API, as the user chose on #456: an internal package, which only
+   std/crypto and below may import. It expands its own round keys from
+   the key, the FIPS 197 expansion with AESKEYGENASSIST's S-box, so
+   neither package reads the other's; `keys` and `powers` make opaque
+   `Keys` and `Powers`, None without the instructions, and `reduce`,
+   the end of every GHASH of std, is its. `seal512` encrypts sixteen
+   counter blocks a turn and, between the first four rounds, multiplies
+   the sixteen ciphertext blocks before them by H^16 down to H, then
+   reduces once, so that the AES and the carry-less units work at
+   once; it stops before the low 32 bits of GCM's counter would wrap,
+   and the reduction and the appends are written in it, four groups to
+   an append, since a call costs a `vzeroupper`. aesgcm's `seal` from
+   256 bytes up encrypts the tag's mask block alone and writes the
+   ciphertext straight into its result, which the tag ends, where it
+   copied the message twice; below that, one pass of CTR over the zero
+   block and the message is still cheaper. `open` keeps its two passes,
+   GHASH over the ciphertext and then CTR, each on the wide kernels, so
+   that nothing is decrypted before the tag is checked. Tested by
+   aesgcm_hw's own tests, the key expansion against FIPS 197's appendix
+   A in every lane and the stitched seal against `ctr` then `ghash` at
+   every number of groups to eight; by aesgcm's
+   `seal_agrees_with_two_passes`, the seal against the construction it
+   replaced at 46 lengths to 1,100 bytes, four lengths of associated
+   data, both kinds of nonce and the three key sizes, and
+   `seal_stops_where_the_counter_wraps`; the stitched kernel without
+   the fold of the state fails them; under `TestCpuKernels` with
+   `-avx512` and `none` too; and by `TestWideKernelsRegisters`, which
+   finds `seal512`'s VAESENC and VPCLMULQDQ on zmm registers. AES-128-GCM
+   seal runs at 8.0 GB/s at 16 KiB under gcc and 9.5 under the LLVM
+   backend, from 7.6 and 7.5, and at 5.1 and 5.7 GB/s at 1 MiB, from 4.0
+   and 2.1, with OpenSSL 3.3 times ahead at 16 KiB and 5.3 to 5.9 at
+   1 MiB (bench/RESULTS.md, "AES-GCM stitched").
+10. **SHA-512 on Intel.** VSHA512RNDS2, once an intrinsic or the inline
+   assembly of #64 can reach it, tested as step 7.
+
+   *Done.* (#456, step 3.) std/internal/cpu has `sha512rnds2`,
+   `sha512msg1` and `sha512msg2` on amd64, the C compilers' builtins of
+   VSHA512RNDS2, VSHA512MSG1 and VSHA512MSG2, and std/crypto/sha512 a
+   kernel on them in sha512_amd64.dx, `blocks_ni` and `compress_ni`, as
+   SHA-256's on SHA-NI: the state as abef and cdgh across the blocks,
+   two rounds an instruction, the schedule four words to a ymm register.
+   It is chosen before the AVX2 and BMI2 kernel of step 13 where the CPU
+   reports SHA512. Only gcc 14 and clang 18 (Apple's 17) know the
+   instructions: with an older compiler a `@cpu("sha512")` function on
+   amd64 is its panic (`DX_CPU_SHA512_X86` in deox_core.h), its target
+   attribute leaves the word out (`DX_T_SHA512`), and the runtime does
+   not report sha512, so that nothing calls it. No machine this was
+   written on has the instructions, so it was tested under Intel's
+   Software Development Emulator, version 10.13.1 (2026-07-28), as an
+   Arrow Lake (`sde64 -arl`): `TestSha512UnderSDE`, which runs when
+   `DEOX_SDE` names sde64, runs std/internal/cpu's tests, which hold the
+   three intrinsics to their models from the SHA-512 standard and find
+   sha512 reported, and std/crypto/sha512's vectors, its paths tests
+   against the portable code at every length and offset tried, and its
+   fuzz corpus (`Options.ExecFuzz`), all under the emulator; with the
+   kernel's round words swapped, five of them fail there and none
+   natively. `TestWideKernelsRegisters` finds VSHA512RNDS2 and
+   VSHA512MSG2 on ymm in `rounds_ni`. Not in this step: figures, which
+   an emulator's mean nothing of.
+11. **ChaCha20-Poly1305 on SIMD.** (#535, step 2.) ChaCha20 on sixteen
+   blocks at once in 512-bit registers and eight in 256-bit ones,
+   Poly1305 on four and eight blocks at once in 26-bit limbs, and the
+   AEAD sealing in one pass, a group of up to sixteen blocks at a time.
+
+   *Done.* A feature of its own, `avx2` (AVX2 with the ymm state
+   saved), for kernels over 256-bit integer lanes that need neither
+   VAES nor VPCLMULQDQ, and `cpu.mul32_256` and `cpu.mul32_512`,
+   VPMULUDQ, which gcc does not make of a product of masked 64-bit
+   lanes. std/crypto/internal/chacha holds the block function that
+   chacha20 and chacha20poly1305 share: the scalar rounds,
+   `blocks4` on `Simd[u32, 4]` as before, and in chacha_amd64.dx
+   `blocks16` (`avx512`) and `blocks8` (`avx2`), the state in sixteen
+   locals and the rounds written out so that it stays in registers,
+   then a transpose by `shuffle_with` and one load and one store a
+   block. Poly1305's scalar code moved off 44-bit limbs to 64-bit words
+   with 128-bit products, OpenSSL's portable form, and poly1305_amd64.dx
+   adds `poly4` (`avx2`) and `poly8` (`avx512`): block 4i + j into lane
+   j, r^4 or r^8 after each group, the lanes' own powers at the end, as
+   poly1305-x86_64 does. chacha20poly1305 seals through a 1 KiB buffer:
+   each group is encrypted into it, authenticated there and appended to
+   the result, which the tag ends, so the keystream is never a string
+   of its own, the ciphertext is not read twice and is not copied to
+   append the tag. Opening still authenticates first, from the sealed
+   string itself, then decrypts the same way. The vector lanes hold no
+   secrets: the state, the accumulator and r's powers enter through a
+   `declassify` and the kernels keep the promise by discipline and by
+   `@ct_test`s long enough to reach them. Tested by the paths tests and
+   fuzz targets of internal/chacha and poly1305 against the scalar code,
+   which a changed rotation or limb fails, by `TestCpuKernels` under
+   `-avx512`, `-avx512,-avx2` and `none`, and by `wide_products_of_halves`
+   against the scalar product. ChaCha20-Poly1305 seals 16 KiB at
+   3.8 GB/s under gcc and 4.0 under the LLVM backend, from 0.65 and
+   0.89, and 1 MiB at 2.9 and 3.1, with OpenSSL 1.5 times ahead at
+   16 KiB and 2.1 at 1 MiB, most of it Poly1305 on AVX-512 IFMA, which
+   is left (bench/RESULTS.md, "ChaCha20-Poly1305 on SIMD").
+12. **AES-GCM in registers.** (#535, step 3.) The stitched kernel's
+   state, blocks and ciphertext kept in registers, seal and open written
+   into their result, and the work per message cut.
+
+   *Done.* The wide kernels took their GHASH state apart in general
+   registers to reduce it: the 512-bit products went through the stack
+   and were read back eight bytes at a time, a load that does not
+   forward from a 64-byte store, and that wait was half of `seal512`'s
+   time. They now fold the lanes with shuffles and reduce on 64-bit
+   lanes of a `Simd[u64, 2]`, the state staying in a vector from one
+   group to the next; the steps are `reduce`'s, a word at a time, and
+   are written in each kernel, since a `@cpu` function could not be
+   `@inline` then (step 15 allows it) and gcc does not inline a helper
+   of another target. The
+   stitched kernel itself is generated in one shape four times, `seal`
+   and `open` on 512- and 256-bit registers: the blocks and ciphertext
+   are locals and the rounds that carry a GHASH product are written
+   out, where gcc had kept arrays indexed by the round on the stack,
+   and a word's bytes turn around with one byte shuffle. `open` is one
+   pass now, as OpenSSL's: GHASH over the ciphertext and CTR at once,
+   into a result that is dropped if the tag is wrong. What is left of a
+   message, its lengths block and its tag go through `gcm128`, four
+   blocks a turn on AES-NI and PCLMULQDQ, which encrypts the tag's mask
+   block with the first turn and appends the tag. `seal` and `open`
+   make one allocation, at the result's size, where a 64-byte seal made
+   seven. `aes` now implies SSSE3 and SSE4.1, as `sha1` and `sha2` do:
+   without them gcc wrote `gcm128`'s byte shuffles a byte at a time.
+   Two fixes in the runtime serve every package: a strbuf reserved for
+   its whole result is given exactly that, not the next power of two,
+   which at 1 MiB was a 2 MiB block that glibc mapped afresh on each
+   call, every page faulting again (the LLVM backend's fall at 1 MiB,
+   which GCM-SIV shared); and `into_string` keeps up to 63 bytes of
+   slack rather than calling realloc. Tested by `open_is_ghash_then_ctr`
+   beside `seal_is_ctr_then_ghash`, `the_kernels_wrap_as_ctr32_does`
+   (both kernels across the wrap of the counter's low 32 bits),
+   `the_one_pass_open_refuses_forgeries` at eleven lengths, two new
+   `@ct_test`s on 1,620- and 1,100-byte messages, `TestCpuKernels`, and
+   `TestWideKernelsRegisters`, which now finds the four stitched
+   kernels on their registers and `pshufb` in `gcm128`. Hashing the
+   ciphertext of `open512` instead of its input, or a flipped bit in
+   `gcm128`'s partial block, fails them. AES-128-GCM seals 64 B at
+   570 MB/s, 16 KiB at 16.7 GB/s and 1 MiB at 18.4 under gcc, from 150,
+   8.8 and 5.5, with OpenSSL 1.4 to 1.6 times ahead where it was 3 to 6
+   (bench/RESULTS.md, "AES-GCM in registers"). The same section has
+   SHA-256's SHA-NI kernel, which now loads its words in place: the
+   LLVM backend's 1.37 GB/s is 2.32.
+13. **SHA-512 on AVX2 and BMI2.** (#535, step 4.) On amd64 CPUs
+   without SHA512 instructions, which is most of them, the message
+   schedule in vector registers and the rounds in general ones, as
+   OpenSSL's sha512-x86_64 does it.
+
+   *Done.* A feature of its own, `bmi2` (`CPUID.7.0:EBX[8]`), whose
+   target lets the C compilers rotate with `rorx`. sha512_amd64.dx's
+   `compress_avx2` (`avx2`, `bmi2`) makes the schedule two words at a
+   time in `Simd[u64, 2]` and stores each word plus its constant to a
+   stack array, which the rounds read, so that only the working
+   variables are live in them; each turn of sixteen rounds makes the
+   next turn's words between its rounds, and the last turn makes words
+   no round reads rather than test for itself. `blocks_avx2` loads two
+   words with one load and a byte shuffle, and `compress1` runs a
+   buffered block through the kernel too. other.dx is no longer built
+   for amd64. Tested by the paths tests and fuzz target against the
+   portable `compress`, which a changed shift in the schedule fails,
+   by `TestCpuKernels` under `-bmi2`, `-avx2` and `none`, by the
+   memcheck test (Valgrind has AVX2 and BMI2), and by
+   `TestWideKernelsRegisters`, which finds `rorx` in `compress_avx2`.
+   SHA-512 hashes 16 KiB at 1.20 GB/s under gcc and 1.17 under the LLVM
+   backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
+   was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").
+14. **Four Keccaks on AVX2.** (#535, step 6.) ML-KEM's and ML-DSA's
+   samplers squeeze many SHAKE streams of one seed, each told apart by
+   an index or two; four of them run at once, a stream a lane.
+
+   *Done.* crypto/internal/keccak4 absorbs four streams of one seed and
+   a suffix each, in one block, and squeezes them a block at a time,
+   secret or, from a public seed, public. Its permutation is sha3's
+   `keccak_portable` on `Simd[Secret[u64], 4]`, compiled for `avx2`
+   (`permute_avx2`) and without it (`permute_portable`, on what the C
+   compiler has: two xmm halves on amd64 without AVX2, NEON elsewhere),
+   chosen at run time. ML-KEM makes the matrix and the noise four
+   streams at a time (`sample_ntt4`, `sample_cbds`), and ML-DSA the
+   rows of the matrix, the bounded secrets and ExpandMask's vectors
+   (`row`, `sample_boundeds`, `expand_mask`); the one-stream samplers
+   stay as the references the tests hold them to. Tested by
+   `streams_are_shake` against sha3 at both rates, for seeds of 0 to
+   133 bytes and suffixes of 0 to 2, secret and public, by
+   `permutations_agree` and a fuzz target, by
+   `batched_samplers_are_the_references` in both packages, by
+   `TestCpuKernels` under `-avx2` and `none`, by
+   `TestWideKernelsRegisters`, which finds `vpxor` on ymm in
+   `permute_avx2`, and by new memcheck tests in mlkem and mldsa, which
+   bring keccak4 under TestCtValgrind. Four permutations take 320 ns on
+   AVX2 and 760 without it, where four one-block SHAKE calls of sha3
+   take 1.4 µs. The same step made SampleInBall cheaper and sha3's
+   rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
+   and a cheaper SampleInBall").
+15. **The NTTs on AVX2 and NEON.** (#535, step 6.) ML-KEM's and
+   ML-DSA's NTT, its inverse and the products in its form, on lanes.
+
+   *Done.* Each package has a lanes.dx: ML-KEM's on `Simd[Secret[u32],
+   8]`, with Montgomery's reduction on 16 bits, whose steps fit a lane
+   of 32, and twiddle factors in that form; ML-DSA's on
+   `Simd[Secret[u64], 4]`, the scalar code's reduction on 32 bits, each
+   product of two 32-bit halves one instruction: `cpu.mul32_256`
+   (VPMULUDQ), now `@ct`, in the AVX2 copy, and a product of masked
+   halves elsewhere, which clang makes UMULL on arm64 and gcc does not
+   make VPMULUDQ. A group of sixteen (eight) coefficients is two
+   vectors, the even ones and the odd ones, as a load of the
+   coefficients reads as lanes of twice their width; the butterflies
+   that pair whole groups take the vectors as they are, and the last
+   three pair lanes of one group through shuffles of its two vectors,
+   ending even and odd again, which is what ML-KEM's products pair. The
+   AVX2 copies are the same code compiled for `avx2` (mlkem_amd64.dx,
+   mldsa_amd64.dx, the latter generated with `_avx2` on the names that
+   reach a product); elsewhere the C compiler's vectors, NEON on arm64.
+   Two changes of the language made the helpers cheap: a `@cpu`
+   function may be `@inline`, called only from functions with its
+   features, so that gcc inlines a kernel's helpers; and `Simd`'s
+   splat, bitwise, wrapping, saturating and truncating builtins are
+   `@nopanic`, as is a lane shift the bounds pass proves, so that the
+   helpers are `@nopanic` and an inlined copy does not lower the stack
+   scrub's mark, a load and a store of a thread-local each, which had
+   cost half the time. The scalar code stays, as the reference
+   `lanes_are_the_scalar_code` holds the lanes to in both packages,
+   coefficient for coefficient on 64 polynomials each with the edges,
+   under gcc and the LLVM backend, with and without AVX2 (`TestCpuKernels`'
+   masks); `TestWideKernelsRegisters` finds VPMULUDQ and VPMULLD on ymm
+   in the AVX2 kernels; and the signatures and shared secrets of eight
+   seeds hash alike on amd64 and on arm64 under qemu's user emulation
+   (`-cpu max` and `cortex-a57`), whose object multiplies with UMULL
+   and `mul .4s`. ML-DSA-65 signs in 451 µs under gcc, from 661, and
+   ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
+   both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
+   the NTTs on lanes").
+16. **X25519 in radix 2^64 on MULX and ADX.** (#584.) Curve25519's
+   field as four 64-bit limbs, its product with ADX's two carry chains
+   as OpenSSL's x25519-x86_64 has it, and add-with-carry builtins for
+   multi-word arithmetic in deox itself.
+
+   *Done.* Step 1 is `u64.add_carry` and `u64.sub_borrow`, with
+   `u32` forms (SPEC §4.3), and a feature of its own, `adx`
+   (`CPUID.7.0:EBX[19]`). Neither gcc nor clang emits ADCX or ADOX from
+   C, not even from `_addcarryx_u64`, so step 2 writes the field in
+   inline assembly (docs/asm.md): std/crypto/curve25519/fe64_amd64.dx
+   has the product, the square, the sum, the difference, the product by
+   121665 and the swap as blocks over raw pointers to the limbs, and
+   `x25519_adx`, `@cpu("adx", "bmi2")`, the ladder over them, which
+   `x25519` runs where the CPU has both. An element is below 2^256 and
+   reduced modulo p only when it is encoded. The swap takes its mask
+   through a pointer: MemorySanitizer reports a secret passed to a
+   block in a register. Tested against Python's integers on the field
+   vectors and on elements up to 2^256 − 1, which only this field
+   holds; the ladder against the radix 2^51 one on the edges of u and
+   on seeded inputs, and by a fuzz target; by `TestCpuKernels` under
+   `-adx`, `-bmi2` and `none`; by the `@ct_test`s of curve25519 and
+   x25519, by TestCtMsan, and by the memcheck test under Valgrind,
+   which has ADX; and by `TestWideKernelsRegisters`, which finds ADCX,
+   ADOX and MULX in `x25519_adx`. X25519 takes 19.3 µs under gcc and
+   19.8 under LLVM, from 22.8 and 25.7, against OpenSSL's 19.8
+   (bench/RESULTS.md, "X25519 in radix 2^64 on MULX and ADX").
+
+## Toward OpenSSL's AES-GCM (#1248)
+
+The cryptographers' persona says a seal of 16 KiB runs at 17.4 GB/s
+and "OpenSSL is still 1.5 to 1.6 times ahead". This section says what
+seal and open spend their time on at each size and against what
+OpenSSL does. It then lists the steps that would bring both within 1.1
+times of OpenSSL, each with the gain the profile predicts.
+
+The profile's figures below are of 2026-12-08, before steps 2 to 4 and
+#1381. Where AES-GCM stands now, measured under a load gate, is at the
+end of this section.
+
+**How it was measured.** All runs are on 2026-12-08 on the AMD Ryzen AI
+Max+ 395 of bench/RESULTS.md (Zen 5, VAES and VPCLMULQDQ on 512-bit
+registers), against OpenSSL 3.6.5 on the same machine. A small deox
+program and a small C program time the same calls:
+- **deox:** `aesgcm.Cipher.seal` and `open`, AES-128, a 12-byte nonce,
+  no associated data, built with `deox build -O`.
+- **OpenSSL:** EVP's init with the nonce, update, final and tag, on a
+  context made once, as bench/crypto/c/crypto.c does.
+
+Each figure is the best of five runs of 200 ms, the builds taken in
+turn, at a load average of 2.5 to 3.3. The profiles are `perf record`
+of the C backend's build, and their shares are of cycles.
+
+| operation | OpenSSL | deox, C | deox, LLVM | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|
+| seal 64 B | 57 ns | 85 ns | 108 ns | 1.49 | 1.89 |
+| seal 1 KiB | 107 ns | 132 ns | 152 ns | 1.24 | 1.43 |
+| seal 16 KiB | 599 ns | 755 ns | 710 ns | 1.26 | 1.18 |
+| seal 1 MiB | 34.5 µs | 44.6 µs | 39.5 µs | 1.29 | 1.14 |
+| open 64 B | 45 ns | 92 ns | 103 ns | 2.03 | 2.28 |
+| open 1 KiB | 102 ns | 144 ns | 156 ns | 1.42 | 1.54 |
+| open 16 KiB | 595 ns | 772 ns | 720 ns | 1.30 | 1.21 |
+| open 1 MiB | 34.7 µs | 45.8 µs | 40.3 µs | 1.32 | 1.16 |
+
+The benchmark's sizes are all whole turns of the 512-bit kernels (32
+blocks, 512 bytes) or less than one. Between them deox is much further
+behind. This is the sweep, C backend, best of three, at a load average
+of 11 to 15, so the times are higher than the table's and only the
+ratios are compared:
+
+| bytes | 16 | 64 | 256 | 448 | 511 | 512 | 513 | 960 | 1024 | 1400 | 1536 | 4096 | 16384 | 16400 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| seal ÷ OpenSSL | 1.76 | 1.30 | 2.08 | 2.35 | 2.87 | 1.10 | 0.96 | 1.86 | 1.01 | 2.53 | 1.54 | 1.34 | 0.94 | 1.48 |
+| open ÷ OpenSSL | 2.27 | 1.66 | 2.62 | 2.56 | 3.73 | 1.31 | 1.48 | 2.34 | 1.24 | 2.36 | 1.42 | 1.18 | 1.21 | 1.30 |
+
+A seal of 511 bytes takes 330 ns, and one of 512 takes 134. A packet of
+1400 bytes is 2.5 times OpenSSL's time.
+
+### What each part of the gap is made of
+
+- **The tail.** What is left after the whole turns goes through
+  `gcm128`: AES-NI and PCLMULQDQ on 128-bit registers, four blocks a
+  turn, with a reduction every four blocks. That is the last 1 to 31
+  blocks of every message whose length is not a multiple of 512 bytes,
+  and all of a message under 512 bytes. At 1 KiB, a whole number of
+  turns, `gcm128` still takes 13% of the time for the lengths block and
+  the tag. A tail of 31 blocks costs more than a whole turn of 32 on
+  the wide kernel, hence 511 bytes at 2.5 times 512's time. OpenSSL
+  ends a message on its 512-bit code with masked loads and stores.
+
+- **The end of each turn.** At 16 KiB, 88% of a seal is `seal512`
+  (86% of an open is `open512`). Of its samples:
+  - 46% (open) to 61% (seal) land on the folds and the reduction that
+    end each turn: the lanes folded to one with `vshufi64x2` and
+    `vpermt2q`, the 256-bit product shifted left one bit, then the
+    reduction as six shifts and their xors;
+  - 9 to 17% land on the AES rounds;
+  - 3 to 8% land on the carry-less products.
+
+  This is a chain of about twenty dependent operations, written after
+  the turn's last round. bench/RESULTS.md's 2026-12-05 entry found the
+  kernel at about 125 cycles a turn where its instructions need about
+  50, and that cutting the chain from one turn's state to the next did
+  not move the time. This profile was read as saying the AES unit waits
+  for the chain every turn.
+
+  *Corrected by step 3.* The chain is where the core waits, not what
+  limits the loop. The same kernel in assembly, with the reduction at
+  the end of each turn or moved among the next turn's first rounds,
+  runs in the same cycles (250,018 against 250,683 for 1 MiB). The loop
+  is bound by what it issues. A turn of AES-256 is 120 AES instructions
+  and 24 carry-less products, and the C kernel runs it in about 112
+  cycles, where OpenSSL's loop takes about 94. The 50 cycles above
+  counted the products and not the AES rounds' throughput.
+
+  OpenSSL's loop (libcrypto's hot code on this machine, read with
+  objdump) has no 64-bit shifts at all. It reduces with two carry-less
+  products by the field's constant, with H's powers stored already
+  shifted by one bit, which removes the 256-bit shift, and byte shifts
+  (`vpslldq`, `vpsrldq`). It also interleaves the reduction with the
+  following AES rounds.
+
+- **Spills and the output's length.** In `seal512`:
+  - 5 to 6% of the samples are on stack loads and stores. The round
+    keys (11 to 15 registers), the powers of H (8) and their Karatsuba
+    halves (8) do not fit in 32 registers beside 8 blocks and 8
+    products.
+  - 10% land on `addq $0x200` to `out`'s length, in memory, after each
+    turn's eight stores. Most of that is the stores' cost reported one
+    instruction late, but the length could be kept in a register and
+    written once.
+
+- **The allocation.** `seal` and `open` return a new string.
+  - **At 1 KiB:** the output is 1040 bytes, past glibc's per-thread
+    cache (1032 bytes). With call graphs, its `malloc` (in
+    `dx_str_reserve`) and the caller's `free` take about 30% of a 1 KiB
+    seal. With `GLIBC_TUNABLES=glibc.malloc.tcache_max=4096` the seal of
+    1 KiB goes from 133 to 118.5 ns and the open from 145 to 136 ns.
+  - **OpenSSL:** EVP writes into the caller's buffer.
+
+- **Small messages.** At 64 bytes the time is spread:
+  - 25% is `gcm128`;
+  - 24 to 30% is in the caller around the call. Step 4 found what
+    it is. The receiver is passed by pointer, not copied. The time
+    goes to the `Result`, which the C backend builds field by field
+    and then copies whole: its loads read what narrower stores have
+    just written, and the core cannot forward those stores to them;
+  - the rest is in seven small functions, each a few percent: `seal`
+    and `gcm` dispatching, `seal512` and `ghash512` entered for no
+    whole group, `ghash` of the empty associated data, and the CPU
+    feature checks.
+
+  OpenSSL spends 25% of its own 64-byte seal in
+  `EVP_CIPHER_CTX_ctrl`, getting the tag: its floor at this size is the
+  EVP layer, not its kernel.
+
+### The steps, with the gain each should bring
+
+1. **The profile.** This section. *Done.*
+
+2. **The tail on the 512-bit kernels.** The last 1 to 31 blocks run as
+   one more turn of `seal512` or `open512`:
+   - the counter blocks of a whole turn are encrypted, and the data is
+     loaded and stored under AVX-512 byte masks (`vmovdqu8` with a
+     `k` register), the last partial block padded with zeros for GHASH;
+   - the GHASH of the tail uses the powers H^b to H^1 for its b blocks,
+     which Powers already holds;
+   - the lengths block and the tag then fold in as now.
+
+   `gcm128` keeps the CPUs without AVX-512, and the 256-bit kernels
+   get the same tail on masked moves where AVX-512's masks are there.
+
+   The masks depend only on the length, which is public, so the step
+   adds no branch or address that depends on a secret. The checker's
+   constant-time rules apply to it as to the kernels now, and the
+   MemorySanitizer job runs `seal` and `open` at every length from 0 to
+   600 (`aesgcm`'s `@ct_test`s and a new length sweep).
+
+   Expected: the lengths between whole turns cost about what the next
+   whole turn costs. That is 511 bytes from 2.9 to about 1.1 times
+   OpenSSL, 1400 from 2.5 to about 1.3, 16400 from 1.48 to about 1.0,
+   and messages under 512 bytes from 1.3 to 2.3 to about 1.2 to 1.5.
+   The largest gain of the five steps, on the most lengths.
+   Medium: about 300 lines, the masks in `Simd` or as `cpu`
+   intrinsics where `Simd` has none.
+
+   *Done, otherwise.* The profile above blamed the tail. Most of what
+   it blamed was something smaller: `gcm128` built every block of its
+   last turn one byte lane at a time, whole blocks too. Under LLVM that
+   made a message with a partial last block take 2.6 times as long as
+   the rest of it.
+
+   Now a whole block is one 16-byte load. A partial one is copied into
+   a block of zeros and loaded from there, and the keystream past it is
+   masked off from a constant table. The length, which is public,
+   chooses which.
+
+   The tail as one more 512-bit turn was built and measured too
+   (branch `poolpOrg/1248-aesgcm-tail`, not merged). After the fix
+   above it gained 7 to 15% on the C backend from 448 bytes on and lost
+   below 384, and it gained nothing under LLVM. That is too little for
+   about 600 lines of kernel, so it is not taken. What is left between
+   a short message and OpenSSL's is the cost of the call itself, step 4.
+
+   Measured in cycles a call (user cycles over the run, the best of
+   five, C and LLVM builds of the same calls, at a load average of 16
+   to 18), against main:
+
+   | bytes | seal, C | open, C | seal, LLVM | open, LLVM |
+   |---:|---:|---:|---:|---:|
+   | 100 | 1.10× | 1.12× | 2.60× | 2.65× |
+   | 511 | 1.09× | 1.08× | 2.67× | 2.71× |
+   | 1400 | 1.06× | 1.07× | 2.35× | 2.39× |
+
+   The lengths of whole blocks do not run the changed code.
+
+   How it is tested:
+   - **Every length:** a new test seals and opens every length from 0
+     to 1099 against the two-pass construction, under 128- and 256-bit
+     keys.
+   - **Memcheck:** its lengths gain 511 and 513, so that both a partial
+     block and the copy are run there.
+   - **The rest is as before:** the MemorySanitizer job's aesgcm tests
+     (`TestCtMsan`), `TestCpuKernels` under every CPU mask,
+     `TestAesKernelsNoSelect` and `TestWideKernelsRegisters`.
+
+   bench/crypto now also measures 511 and 1400 bytes, which are not
+   whole turns, so that the partial last block stays measured.
+
+   *Built since, in another shape (#1381, docs/simd-masked.md step 5).*
+   tail512 takes the 1 to 511 bytes after the whole turns in one pass,
+   on the 512-bit registers: its loads are load_first's masked moves,
+   and its GHASH uses the powers shifted by the tail's blocks. Between
+   whole turns it is 1.15 to 1.8 times faster than what it replaced.
+   The figures are in "Where AES-GCM stands after #1381", below.
+
+3. **The reduction moved and shortened.** Two changes in the four
+   stitched kernels:
+   - **Moved:** the folds and the reduction of turn t's products run
+     between turn t + 1's first AES rounds, where nothing waits on
+     them until turn t + 2's first product, as OpenSSL places them.
+   - **Shortened:** the reduction becomes two carry-less products by
+     the field's constant (Gueron's), with H's powers stored shifted by
+     one, which removes the 256-bit shift.
+
+   GHASH is the same function, so every tag is the same bits and the
+   vectors hold it.
+
+   If the C compilers move the reduction back after the rounds, the
+   kernels become whole functions in assembly (#963, docs/asm.md),
+   where the schedule is the one written. This also places the round
+   keys as memory operands of `vaesenc`, which ends the 5 to 6% of
+   spills.
+
+   Expected: the 46 to 61% of `seal512` and `open512` spent waiting at
+   a turn's end is mostly hidden, so the kernels go from about 125
+   cycles a turn toward 70. That is 16 KiB and 1 MiB from 1.14 to 1.32
+   times OpenSSL to under 1.0, on both backends. Large.
+
+   *Done in part: shortened, not moved.*
+
+   **Shortened.** Each word of the 256-bit product is folded into the
+   two words above it. The fold is the word times the field's constant
+   x^63 + x^62 + x^57, plus the word itself in the higher of the two.
+   That is two carry-less products and two shuffles, where shifts took
+   twelve operations. The 256-bit shift stays, since H's powers are
+   unchanged. In cycles a call against main, at a load average of 2.5:
+
+   | | C, 16 KiB | C, 1 MiB | LLVM, 16 KiB | LLVM, 1 MiB |
+   |---|---:|---:|---:|---:|
+   | seal | 1.03× | 1.01× | 1.00× | 1.00× |
+   | open | 1.07× | 1.08× | 1.01× | 1.00× |
+
+   That is under the 1.1 times a step is held to. It is kept because it
+   is less code, it is never slower, and the moved reduction needs it.
+
+   **Moved, and not taken.** The moved reduction was built and measured
+   on top of this. The C backend gained 1.11 to 1.19 times, reaching
+   1.14 times OpenSSL at 16 KiB and 1.10 at 1 MiB. LLVM lost 0.89 to
+   0.91 times: three more values live across the rounds took its loop
+   from about 12 vector spills a turn to about 34, and neither a blend
+   in place of the branch, nor the reduction at the top of the turn,
+   nor one packed register in place of three helped. It is parked on
+   `poolpOrg/1248-aesgcm-reduce`.
+
+   **In assembly, and not taken.** `seal512` for AES-256 was then
+   written as a whole function in assembly (#963), by a script, with
+   the moved and shortened reduction. It is parked on
+   `poolpOrg/1248-aesgcm-asm`. In it:
+   - nothing spills, and the round keys are loaded once a round;
+   - the C and LLVM builds pass every test, every length to 1099
+     included;
+   - its outputs are marked secret again for the ct-msan job after each
+     call, since MemorySanitizer cannot see what assembly writes.
+
+   It is 6 to 9% slower than the C kernel in cycles at 16 KiB and
+   1 MiB: it issues about 50 more vector instructions a turn, where gcc
+   fuses pairs of xors into one `vpternlogq`.
+
+   The decisive measurement: the same assembly with the reduction at
+   the end of each turn, as the C kernel has it, runs in the same cycles
+   as with the reduction moved. The turn's end is where the core waits,
+   not what limits the loop (step 1's paragraph, corrected). The C
+   backend's 1.11 to 1.19 times with the moved reduction is gcc's
+   scheduling of that variant, not the chain hidden.
+
+   *Stopped.* Step 3 ends with the shortened reduction (#1291). The
+   moved reduction and the assembly kernel stay parked. What separates
+   the large sizes from OpenSSL is the cost of each turn's
+   instructions, about 112 cycles for AES-256 against about 94. Finding
+   where OpenSSL's loop saves them means reading its code, which is the
+   user's to allow.
+
+   Where AES-GCM stood after steps 2 to 4, on 2026-12-08, before #1381,
+   in cycles a call, as each ratio to OpenSSL 3.6.5's on the same calls.
+   The best of five, the builds taken in turn, at a load average of 7
+   rising to 18 during the AES-256 runs, with no gate (superseded by
+   "Where AES-GCM stands after #1381", below):
+
+   | | 64 B | 1400 B | 16 KiB | 1 MiB |
+   |---|---:|---:|---:|---:|
+   | AES-128 seal, C | 1.27 | 1.79 | 1.19 | 1.24 |
+   | AES-128 seal, LLVM | 0.98 | 1.81 | 1.16 | 1.15 |
+   | AES-128 open, C | 1.59 | 1.99 | 1.21 | 1.24 |
+   | AES-128 open, LLVM | 1.05 | 1.87 | 1.16 | 1.18 |
+   | AES-256 seal, C | 1.26 | 1.78 | 1.18 | 1.10 |
+   | AES-256 seal, LLVM | 0.98 | 1.83 | 1.18 | 1.06 |
+   | AES-256 open, C | 1.51 | 1.89 | 1.10 | 1.20 |
+   | AES-256 open, LLVM | 1.03 | 1.80 | 1.04 | 1.13 |
+
+   Three things to read from it:
+   - **64 bytes:** within 1.1 under LLVM.
+   - **16 KiB and up:** not within 1.1, but for four AES-256 cells
+     (1.04 to 1.10), measured while the load rose, which slows the
+     longer runs of both sides.
+   - **1400 bytes:** about 1.8 to 2.0 times, which makes it the furthest.
+     Its last 24 blocks are the four-block kernel's, and the appending
+     form of step 4 is what would save its result and allocation.
+
+4. **Small messages and the allocation.**
+   - **The Cipher:** passed by reference to the kernels, and the
+     dispatch made once in `new`, where the CPU's features are known,
+     so that a call under 512 bytes is `seal` and the tail kernel.
+   - **The allocation:** a form of seal and open that appends to a
+     buffer the caller keeps, as `aead.Aead` would carry it. It is
+     public API, so the leader and the user decide it.
+
+   Expected: 64 bytes from 1.5 (seal) and 2.0 (open) to about 1.1. The
+   allocation is 10 to 30% at 1 KiB, where whether it counts is the
+   API's question, not the kernel's. Small to medium.
+
+   *Done, the part inside the package.* There was no copy of the
+   `Cipher` to save: the receiver goes by pointer. What the profile
+   found was work done for nothing. Three changes remove it, each
+   chosen by a length, which is public:
+   - **The empty associated data:** `absorb` returns at once when
+     there is none. Its calls into the kernels' dispatch took a tenth
+     of a short seal.
+   - **The wide kernels:** they are not called for a message under
+     their smallest group, 16 blocks, where they had nothing to do.
+   - **`word`:** it is `binary.u64_be`, one load and one bounds check
+     where it had eight of each.
+
+   In cycles a call against main (best of five, load average 20 to
+   22): seal 1.37× faster at 64 bytes and 1.23× at 100; open 1.34× and
+   1.20×; 1 KiB 1.04 to 1.05×. The 64-byte seal is then about 1.2
+   times OpenSSL's cycles.
+
+   What is left at short lengths is the result. An experiment that
+   appended to a buffer the caller reuses, without the `Result` or the
+   allocation, took this many cycles a call against this step's seal:
+
+   | bytes | OpenSSL | seal | appending | ratio |
+   |---:|---:|---:|---:|---:|
+   | 64 | 311 | 372 | 206 | 1.81× |
+   | 100 | 338 | 569 | 429 | 1.33× |
+   | 1024 | 585 | 679 | 445 | 1.53× |
+   | 16384 | 2935 | 3769 | 3490 | 1.08× |
+
+   It is not built. It is public API, so it waits on the user's
+   decision. Part of its gain is the `Result`'s stall, which a change
+   to the C backend would recover for every function that returns
+   one.
+
+5. **arm64.** The same measurements and the same tail and reduction on
+   PMULL and the AES instructions, #1248's step 4.
+
+6. **The page.** The persona's line and bench/RESULTS.md, from a quiet
+   run of `bench/crypto/run.py`, which also gains the open rows and a
+   length between whole turns, so that the tail stays measured.
+
+Steps 2 and 3 are independent and could go in either order. The tail
+comes first because it is the larger gap on more lengths.
+
+### Where AES-GCM stands after #1381
+
+In cycles a call, before and after #1381 (the tail on the 512-bit
+kernels, docs/simd-masked.md step 5), and after as a ratio to
+OpenSSL's. AES-128:
+
+| | bytes | OpenSSL | C, before | C, after | LLVM, before | LLVM, after | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `seal` | 64 | 270 | 316 | 326 | 268 | 270 | 1.21 | 1.00 |
+| `seal` | 300 | 382 | 715 | 594 | 775 | 584 | 1.55 | 1.53 |
+| `seal` | 511 | 391 | 937 | 581 | 999 | 563 | 1.49 | 1.44 |
+| `seal` | 1400 | 624 | 1,103 | 874 | 1,138 | 871 | 1.40 | 1.40 |
+| `seal_to` | 64 | 270 | 242 | 242 | 224 | 224 | 0.90 | 0.83 |
+| `seal_to` | 300 | 382 | 653 | 498 | 728 | 492 | 1.30 | 1.29 |
+| `seal_to` | 511 | 391 | 880 | 525 | 956 | 530 | 1.34 | 1.36 |
+| `seal_to` | 1400 | 624 | 943 | 697 | 1,028 | 722 | 1.12 | 1.16 |
+| `open` | 64 | 230 | 326 | 324 | 248 | 244 | 1.41 | 1.06 |
+| `open` | 300 | 319 | 735 | 638 | 730 | 601 | 2.00 | 1.88 |
+| `open` | 511 | 346 | 990 | 624 | 926 | 611 | 1.80 | 1.77 |
+| `open` | 1400 | 568 | 1,118 | 937 | 1,068 | 919 | 1.65 | 1.62 |
+| `open_to` | 64 | 230 | 264 | 263 | 202 | 198 | 1.14 | 0.86 |
+| `open_to` | 300 | 319 | 692 | 558 | 678 | 521 | 1.75 | 1.63 |
+| `open_to` | 511 | 346 | 939 | 590 | 876 | 554 | 1.71 | 1.60 |
+| `open_to` | 1400 | 568 | 982 | 786 | 948 | 748 | 1.38 | 1.32 |
+
+AES-256, after #1381:
+
+| | bytes | OpenSSL | C, after | LLVM, after | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| `seal` | 64 | 293 | 347 | 286 | 1.18 | 0.98 |
+| `seal` | 300 | 419 | 620 | 611 | 1.48 | 1.46 |
+| `seal` | 511 | 426 | 611 | 599 | 1.43 | 1.41 |
+| `seal` | 1400 | 694 | 931 | 945 | 1.34 | 1.36 |
+| `seal_to` | 64 | 293 | 261 | 241 | 0.89 | 0.82 |
+| `seal_to` | 300 | 419 | 525 | 533 | 1.25 | 1.27 |
+| `seal_to` | 511 | 426 | 547 | 569 | 1.28 | 1.34 |
+| `seal_to` | 1400 | 694 | 752 | 807 | 1.08 | 1.16 |
+| `open` | 64 | 237 | 334 | 257 | 1.41 | 1.08 |
+| `open` | 300 | 339 | 660 | 631 | 1.95 | 1.86 |
+| `open` | 511 | 369 | 653 | 635 | 1.77 | 1.72 |
+| `open` | 1400 | 613 | 981 | 957 | 1.60 | 1.56 |
+| `open_to` | 64 | 237 | 271 | 209 | 1.14 | 0.88 |
+| `open_to` | 300 | 339 | 590 | 550 | 1.74 | 1.62 |
+| `open_to` | 511 | 369 | 616 | 584 | 1.67 | 1.58 |
+| `open_to` | 1400 | 613 | 839 | 810 | 1.37 | 1.32 |
+
+The whole turns, 16 KiB and 1 MiB, both key sizes:
+
+| | key | bytes | OpenSSL | C, before | C, after | LLVM, before | LLVM, after | C ÷ OpenSSL | LLVM ÷ OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `seal` | 128 | 16 KiB | 2,928 | 3,545 | 3,522 | 3,437 | 3,325 | 1.20 | 1.14 |
+| `seal_to` | 128 | 16 KiB | 2,928 | 3,391 | 3,345 | 3,305 | 3,185 | 1.14 | 1.09 |
+| `open` | 128 | 16 KiB | 2,913 | 3,520 | 4,023 | 3,421 | 3,606 | 1.38 | 1.24 |
+| `open_to` | 128 | 16 KiB | 2,913 | 3,398 | 3,831 | 3,294 | 3,528 | 1.32 | 1.21 |
+| `seal` | 128 | 1 MiB | 168,090 | 213,535 | 207,130 | 192,096 | 215,216 | 1.23 | 1.28 |
+| `seal_to` | 128 | 1 MiB | 168,090 | 213,784 | 206,756 | 192,022 | 190,285 | 1.23 | 1.13 |
+| `open` | 128 | 1 MiB | 168,980 | 209,045 | 235,484 | 195,011 | 217,469 | 1.39 | 1.29 |
+| `open_to` | 128 | 1 MiB | 168,980 | 209,132 | 239,118 | 194,585 | 226,348 | 1.42 | 1.34 |
+| `seal` | 256 | 16 KiB | 3,333 | 3,873 | 3,870 | 3,983 | 3,875 | 1.16 | 1.16 |
+| `seal_to` | 256 | 16 KiB | 3,333 | 3,741 | 3,692 | 3,769 | 3,736 | 1.11 | 1.12 |
+| `open` | 256 | 16 KiB | 3,269 | 3,841 | 4,230 | 3,975 | 4,031 | 1.29 | 1.23 |
+| `open_to` | 256 | 16 KiB | 3,269 | 3,736 | 4,040 | 3,852 | 4,017 | 1.24 | 1.23 |
+| `seal` | 256 | 1 MiB | 193,234 | 231,723 | 226,773 | 225,574 | 225,496 | 1.17 | 1.17 |
+| `seal_to` | 256 | 1 MiB | 193,234 | 231,211 | 226,853 | 226,532 | 225,587 | 1.17 | 1.17 |
+| `open` | 256 | 1 MiB | 191,826 | 227,860 | 242,423 | 228,290 | 239,967 | 1.26 | 1.25 |
+| `open_to` | 256 | 1 MiB | 191,826 | 229,171 | 245,443 | 228,476 | 248,095 | 1.28 | 1.29 |
+
+**How these were measured.** On 2026-12-09, on the AMD Ryzen AI
+Max+ 395 of bench/RESULTS.md (Zen 5, VAES and VPCLMULQDQ on 512-bit
+registers), against OpenSSL 3.6.5 on the same machine. Each figure is
+user cycles a call: `perf stat`'s `cycles:u` over a run of 300 ms,
+scaled by the program's own nanoseconds a call over the run's
+task-clock.
+- **The load gate:** each run began only once the 1-minute load
+  average was under 8. The runs were taken at 1.2 to 7.1.
+- **The minimum of five runs,** the builds taken in turn. Two cells
+  have four: AES-128 `seal` at 64 bytes, OpenSSL's and the C build's
+  before, whose first runs began above the gate and are left out. Of
+  the five runs, the second-lowest is within 0.3% of the lowest for
+  half the cells and within 5.2% for all.
+- **deox:** `deox build -O` on the C backend (gcc 16.2) and on the LLVM
+  backend (clang 23.1), at #1381's merge (66c18b0f4, "after") and at its
+  parent (c99486fee, "before"). `aesgcm.Cipher` with a 12-byte nonce
+  and no associated data. `seal` and `open` return a new string;
+  `seal_to` and `open_to` append to one the caller keeps and cuts back
+  at each call.
+- **OpenSSL:** EVP's init with the nonce, update, final and tag, on a
+  context made once, as bench/crypto/c/crypto.c does. It writes into
+  the caller's buffer, so its one figure for each direction is set
+  against both forms.
+
+**What #1381 gained.** Between whole turns, 1.15 to 1.8 times on both
+backends: AES-128 `seal_to` at 511 bytes from 880 to 525 cycles on C,
+at 1400 from 943 to 697. At 64 bytes, a message the tail does not
+take, the figures move by 3.2% at most.
+
+**What is still left.**
+- **From 300 to 1400 bytes:** AES-128 `seal_to` is 1.12 to 1.36 times
+  OpenSSL, `open_to` 1.32 to 1.75. `seal` and `open` add 30 to 180
+  cycles for the new string and the `Result` (step 4).
+- **At 64 bytes:** `seal_to` is under OpenSSL on both backends (0.83
+  to 0.90 for AES-128), and `open_to` under it on LLVM (0.86); on C,
+  `open_to` is 1.14 and `seal` and `open` 1.21 and 1.41.
+- **16 KiB and 1 MiB:** `seal_to` is 1.09 to 1.23 times OpenSSL,
+  within 4% of where it was before #1381. What is left there is the
+  cost of each turn's instructions (step 3).
+- **Open at 16 KiB and 1 MiB is slower after #1381:** AES-128 `open` and
+  `open_to` by 5 to 16%, AES-256's by 1 to 10%. On C, AES-128 `open`
+  goes from 3,520 to 4,023 cycles at 16 KiB (+14%) and from 209,045 to
+  235,484 at 1 MiB (+13%). These lengths are whole turns, so it is
+  open512 itself (#1459). Its turn loop has about as many instructions
+  and vector loads as before (372 and 74 before, 362 and 73 after, on
+  C), but 48 of the loads now read its own frame, where 25 did: the
+  copies of the keys and powers that #1381 made. Built without the
+  wipes, the loop has the same instructions, yet the slowdown goes:
+  AES-128 `open` at 16 KiB on C takes 3,488 cycles, against 4,047 with
+  them and 3,535 before #1381, and at 1 MiB 204,496 against 235,267 (a
+  second run; the 4,023 and 3,520 above are the first's). Most of it
+  goes with the wipe of the block alone (3,544 and 203,769), and less
+  with the wipes of the keys and powers alone (3,712 and 217,648); the
+  LLVM build follows the same order. These were timed on 2026-12-09
+  under the same gate, the minimum of five at a load of 2.3 to 3.6. Why
+  is in the next paragraph (#1459). Seal at those lengths moves by 4% or
+  less. The exception was AES-128 `seal` at 1 MiB on LLVM, from 192,096
+  to 215,216, where `seal_to` goes from 192,022 to 190,285. It is
+  #1381's merge build's alone: over ten runs it took about 192k twice
+  and about 215k eight times, while #1381's parent and main took 190k to
+  195k every time, with no page fault and fewer instructions; where the
+  new 1 MiB string lands is the likely cause, not checked (#1459).
+
+  **Why, and what was done (#1459).** The wipe of open512's block at its
+  return kept the block alive, so each turn's plaintext was stored into
+  it and loaded back to be copied into out: a 16 KiB open made 1,032
+  store-to-load forwards a call where it made 528 before #1381, and 83
+  failed forwards where it made 17. open512 now has no block: each turn
+  extends out by its 512 bytes and stores the eight vectors there, so
+  the plaintext before the tag is checked is in out only, which open_to
+  wipes on a forgery. Against main, both built from the same tree but
+  for the change, on 2026-12-09 under the same gate (the minimum of five
+  at a load of 1.6 to 2.0):
+
+  | AES-128, cycles a call | C, main | C, no block | LLVM, main | LLVM, no block |
+  |---|---:|---:|---:|---:|
+  | `open` 16 KiB | 3,988 | 3,775 (−5%) | 3,562 | 3,674 (+3%) |
+  | `open_to` 16 KiB | 3,794 | 3,604 (−5%) | 3,398 | 3,563 (+5%) |
+  | `open` 1 MiB | 235,698 | 202,575 (−14%) | 202,932 | 212,468 (+5%) |
+  | `open_to` 64 | 264 | 264 | 197 | 196 |
+  | `open_to` 511 | 598 | 571 (−4.5%) | 571 | 553 (−3%) |
+  | `open_to` 1400 | 794 | 739 (−7%) | 748 | 709 (−5%) |
+  | `seal_to` 1400 | 714 | 777 (+9%) | 751 | 753 |
+
+  `seal_to` does not run the changed code: seal512 is the same bytes in
+  both builds, and tail512 and gcm128 the same instructions moved by
+  0x140. Its +9% is placement alone, and bounds what a figure here can
+  move without the code changing; it does not make LLVM's +3 to +5% at
+  whole turns nothing. Nor did this get back to before #1381 at 16 KiB
+  (3,528 on C): extending out by push_repeat wrote the 512 bytes as
+  zeros before the vectors overwrote them, about 9 cycles a turn. The
+  next paragraph removes that.
+
+  **Without the zero fill (#1459, std/internal/strbuf).** A kernel of
+  the standard library now writes past a string's length in place:
+  `strbuf.room(s, n)` gives the address of n bytes of s's own buffer
+  past its length, never growing s, and `strbuf.commit(s, r, k)` makes k
+  of them s's, refusing more than room gave or a string that moved.
+  open512 takes room for all its turns before its loop and commits after
+  it, so no byte is written twice. Measured again after the machine's
+  upgrade of the same day (glibc 2.44), so not against the tables above:
+  #1381's parent, main and open512 with room, all built there, the
+  minimum of five at a load of 5.0 to 5.4:
+
+  | AES-128, cycles a call | C, before #1381 | C, main | C, room | LLVM, before #1381 | LLVM, main | LLVM, room |
+  |---|---:|---:|---:|---:|---:|---:|
+  | `open` 16 KiB | 3,542 | 3,841 | 3,595 | 3,417 | 3,709 | 3,525 |
+  | `open_to` 16 KiB | 3,403 | 3,624 | 3,393 | 3,303 | 3,703 | 3,389 |
+  | `open` 1 MiB | 205,436 | 203,283 | 189,798 | 193,862 | 212,198 | 194,074 |
+  | `open_to` 1400 | 980 | 749 | 781 | 948 | 856 | 736 |
+
+  AES-128 at whole turns is back to at most 3.2% above its time before
+  #1381 on both backends, and at 1 MiB on C 7.6% under it; 1400 bytes
+  keeps #1381's gain. Against main alone, at a load of 5.6 to 6.0,
+  `open` and `open_to` at 16 KiB and 1 MiB are 4.9 to 8.1% faster on
+  both backends, 511 bytes is within 1%, and 1400 bytes is +4.3% on C
+  and −14% on LLVM, inside the 9% that placement alone moved above.
+
+  AES-256, the same builds under the same gate (a load of 3.5 to 8.0):
+  opening at whole turns is at most 3.0% above its time before #1381 on
+  both backends, and at 1 MiB on C 2.4% under it. So for both key sizes
+  the slower opening #1381 brought is gone (#1469, #1495).
+
+  | AES-256, cycles a call | C, before #1381 | C, main | C, room | LLVM, before #1381 | LLVM, main | LLVM, room |
+  |---|---:|---:|---:|---:|---:|---:|
+  | `open` 16 KiB | 3,905 | 4,245 | 3,998 | 3,962 | 4,260 | 4,064 |
+  | `open_to` 16 KiB | 3,744 | 3,994 | 3,855 | 3,865 | 4,223 | 3,896 |
+  | `open` 1 MiB | 223,066 | 224,637 | 217,700 | 227,945 | 238,639 | 228,232 |
+
 ## Open questions
 
-- **The wide instructions.** VAES and VPCLMULQDQ do four blocks per
-  instruction on 512-bit registers, which is how OpenSSL's newest
-  AES-GCM path is twice its 128-bit one. They need `Simd[u8, 64]`
-  lowered to one register, which docs/simd.md step 6's `-cpu` levels
-  give, and an AVX-512 frequency story per core. Worth a step after
-  step 6 if the numbers of step 2 ask for it.
-- **Stitching.** AES-GCM interleaves the AES rounds of one group of
-  blocks with the GHASH of the previous one, which is where OpenSSL's
-  last factor of two lies. It is a kernel to write, not a language
-  question, once step 6 has numbers.
-- **`Secret` lanes.** When std's ciphers carry keys as `Secret`
-  (docs/secrets.md), the intrinsics need `Simd` lanes that are
-  secrets, or forms over `[16]Secret[u8]`. Not needed until then.
+- **The wide instructions.** *Settled by #456, step 8:* VAES and
+  VPCLMULQDQ on 256- and 512-bit registers, as three features of their
+  own, `vaes`, `vclmul` and `avx512`, each kernel asking for what it
+  uses, the wider chosen first where the CPU has both. `Simd[u8, 64]`
+  needed nothing new: a `@cpu` function is compiled with its features as
+  the C compiler's target, which makes a 64-byte vector one register.
+  The frequency story is the CPU's: no core this was measured on slows
+  for them, and a program that wants none of it says `DEOX_CPU=-avx512`.
+- **Stitching.** *Settled by steps 9 and 12:* AES-GCM's CTR and GHASH
+  run in one loop over the wide registers, and GHASH is reduced in
+  vector registers with the blocks kept in locals. It was a kernel to
+  write, not a language question: OpenSSL is 1.3 to 1.6 times ahead
+  after it, from 3.3 (bench/RESULTS.md, "AES-GCM stitched" and
+  "AES-GCM in registers").
+- **`Secret` lanes.** *Settled by docs/secrets.md, steps 9 and 10:*
+  `Simd[Secret[T], N]`, which a `@ct` intrinsic takes. The SHA-3
+  instructions of arm64 (`eor3`, `rax1`, `xar`, `bcax`) are bitwise
+  and could be marked too, which would take the `declassify` out of
+  std/crypto/sha3's arm64 path.
 - **Public intrinsics.** Whether `internal/cpu` becomes `cpu` for
   programs outside std, with the same `@cpu` rules, once its names
   have stood for a while.
-- **Polyval and AES-GCM-SIV**, ChaCha20 and BLAKE3 are SIMD, not
-  instructions of their own: docs/simd.md step 7 has them.
+- **Polyval and AES-GCM-SIV.** *Settled by #483, step 1:* POLYVAL is
+  std/crypto/internal/polyval, its portable code GHASH's constant-time
+  multiplication with POLYVAL's Montgomery reduction, and on the
+  carry-less multiplication of step 6 four blocks to a reduction, held
+  to the portable code by its paths tests and RFC 8452's vectors.
+  *Steps 2 and 3:* std/crypto/aesgcmsiv over it, and the wide kernels:
+  POLYVAL sixteen blocks to a reduction on 512-bit carry-less
+  multiplication and eight on 256-bit, its sixteen powers made the
+  first time a field is long enough, and GCM-SIV's CTR, whose 32-bit
+  little-endian counter wraps without a carry, as `ctr32le` in
+  aesgcm_hw on 512, 256 and 128-bit registers and on arm64's AES
+  instructions, which also derive each message's keys in one call
+  (bench/RESULTS.md, 2026-11-30). ChaCha20 and BLAKE3 are
+  SIMD, not instructions of their own: docs/simd.md step 7 has them.

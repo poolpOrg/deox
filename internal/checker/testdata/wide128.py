@@ -169,16 +169,16 @@ fn unsigned() {
             r = fold(r, a >> n)
         }
     }
-    print(f"u128 add {w[0]:016x} {s[0]:016x} {c[0]:016x} {p[0]:016x}")
-    print(f"u128 sub {w[1]:016x} {s[1]:016x} {c[1]:016x} {p[1]:016x}")
-    print(f"u128 mul {w[2]:016x} {s[2]:016x} {c[2]:016x} {p[2]:016x}")
+    println(f"u128 add {w[0]:016x} {s[0]:016x} {c[0]:016x} {p[0]:016x}")
+    println(f"u128 sub {w[1]:016x} {s[1]:016x} {c[1]:016x} {p[1]:016x}")
+    println(f"u128 mul {w[2]:016x} {s[2]:016x} {c[2]:016x} {p[2]:016x}")
     var v = offset
     for a in u_edges {
         if a <= u_edges[5] { v = ifold(v, i128(a)) }
     }
-    print(f"u128 div {d:016x} {m:016x}")
-    print(f"u128 shift {l:016x} {r:016x}")
-    print(f"u128 conv {v:016x}")
+    println(f"u128 div {d:016x} {m:016x}")
+    println(f"u128 shift {l:016x} {r:016x}")
+    println(f"u128 conv {v:016x}")
 }
 
 fn signed() {
@@ -234,17 +234,17 @@ fn signed() {
         }
         if a != min { n = ifold(n, -a) }
     }
-    print(f"i128 add {w[0]:016x} {s[0]:016x} {c[0]:016x} {p[0]:016x}")
-    print(f"i128 sub {w[1]:016x} {s[1]:016x} {c[1]:016x} {p[1]:016x}")
-    print(f"i128 mul {w[2]:016x} {s[2]:016x} {c[2]:016x} {p[2]:016x}")
-    print(f"i128 div {d:016x} {m:016x}")
+    println(f"i128 add {w[0]:016x} {s[0]:016x} {c[0]:016x} {p[0]:016x}")
+    println(f"i128 sub {w[1]:016x} {s[1]:016x} {c[1]:016x} {p[1]:016x}")
+    println(f"i128 mul {w[2]:016x} {s[2]:016x} {c[2]:016x} {p[2]:016x}")
+    println(f"i128 div {d:016x} {m:016x}")
     var v = offset
     for a in i_edges {
         if a >= 0 { v = fold(v, u128(a)) }
     }
-    print(f"i128 shift {l:016x} {r:016x}")
-    print(f"i128 neg {n:016x}")
-    print(f"i128 conv {v:016x}")
+    println(f"i128 shift {l:016x} {r:016x}")
+    println(f"i128 neg {n:016x}")
+    println(f"i128 conv {v:016x}")
 }
 
 // trap runs one operation that must not return. The operands are read
@@ -254,25 +254,25 @@ fn trap(what: string) {
     let imax = i_edges[5]
     let imin = i_edges[@NI@ - 1]
     let zero = u_edges[0]
-    print(what)
+    println(what)
     match what {
-        "umul"   => print(f"{u_edges[6] * 2}")
-        "uadd"   => print(f"{umax + 1}")
-        "usub"   => print(f"{zero - 1}")
-        "iadd"   => print(f"{imax + 1}")
-        "imul"   => print(f"{i_edges[4] * i_edges[4]}")
-        "iminus" => print(f"{imin * -1}")
-        "ineg"   => print(f"{-imin}")
-        "idiv"   => print(f"{imin / -1}")
-        "udiv0"  => print(f"{umax / zero}")
-        "irem0"  => print(f"{imax % i_edges[0]}")
-        "ushl"   => print(f"{umax << (uint(u_edges[1]) * 128)}")
-        "ishr"   => print(f"{imin >> (uint(u_edges[1]) * 128)}")
-        "uconv"  => print(f"{i128(u_edges[6])}")
-        "iconv"  => print(f"{u128(imin)}")
-        _        => print("unknown")
+        "umul"   => println(f"{u_edges[6] * 2}")
+        "uadd"   => println(f"{umax + 1}")
+        "usub"   => println(f"{zero - 1}")
+        "iadd"   => println(f"{imax + 1}")
+        "imul"   => println(f"{i_edges[4] * i_edges[4]}")
+        "iminus" => println(f"{imin * -1}")
+        "ineg"   => println(f"{-imin}")
+        "idiv"   => println(f"{imin / -1}")
+        "udiv0"  => println(f"{umax / zero}")
+        "irem0"  => println(f"{imax % i_edges[0]}")
+        "ushl"   => println(f"{umax << (uint(u_edges[1]) * 128)}")
+        "ishr"   => println(f"{imin >> (uint(u_edges[1]) * 128)}")
+        "uconv"  => println(f"{i128(u_edges[6])}")
+        "iconv"  => println(f"{u128(imin)}")
+        _        => println("unknown")
     }
-    print("returned")
+    println("returned")
 }
 
 fn main() {

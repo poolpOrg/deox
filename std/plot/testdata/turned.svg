@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" font-family="Liberation Sans, Arial, Helvetica, sans-serif">
+<rect width="400" height="300" fill="#ffffff"/>
+<clipPath id="plot-47.12-18-340.88-198.3"><rect x="47.12" y="18" width="340.88" height="198.3"/></clipPath>
+<g stroke="#e6e6e6" stroke-width="1">
+<line x1="47.12" y1="216.3" x2="388" y2="216.3"/>
+<line x1="47.12" y1="184.82" x2="388" y2="184.82"/>
+<line x1="47.12" y1="153.35" x2="388" y2="153.35"/>
+<line x1="47.12" y1="121.87" x2="388" y2="121.87"/>
+<line x1="47.12" y1="90.4" x2="388" y2="90.4"/>
+<line x1="47.12" y1="58.92" x2="388" y2="58.92"/>
+<line x1="47.12" y1="27.44" x2="388" y2="27.44"/>
+</g>
+<g clip-path="url(#plot-47.12-18-340.88-198.3)">
+<g fill="#0072b2">
+<rect x="52.8" y="84.1" width="45.45" height="132.2"/>
+<rect x="109.61" y="118.72" width="45.45" height="97.58"/>
+<rect x="166.43" y="58.92" width="45.45" height="157.38"/>
+<rect x="223.24" y="140.76" width="45.45" height="75.54"/>
+<rect x="280.05" y="181.68" width="45.45" height="34.62"/>
+<rect x="336.87" y="18" width="45.45" height="198.3"/>
+</g>
+</g>
+<g stroke="#333333" stroke-width="1">
+<line x1="47.12" y1="18" x2="47.12" y2="216.3"/>
+<line x1="47.12" y1="216.3" x2="388" y2="216.3"/>
+<line x1="42.12" y1="216.3" x2="47.12" y2="216.3"/>
+<line x1="42.12" y1="184.82" x2="47.12" y2="184.82"/>
+<line x1="42.12" y1="153.35" x2="47.12" y2="153.35"/>
+<line x1="42.12" y1="121.87" x2="47.12" y2="121.87"/>
+<line x1="42.12" y1="90.4" x2="47.12" y2="90.4"/>
+<line x1="42.12" y1="58.92" x2="47.12" y2="58.92"/>
+<line x1="42.12" y1="27.44" x2="47.12" y2="27.44"/>
+<line x1="75.52" y1="216.3" x2="75.52" y2="221.3"/>
+<line x1="132.34" y1="216.3" x2="132.34" y2="221.3"/>
+<line x1="189.15" y1="216.3" x2="189.15" y2="221.3"/>
+<line x1="245.97" y1="216.3" x2="245.97" y2="221.3"/>
+<line x1="302.78" y1="216.3" x2="302.78" y2="221.3"/>
+<line x1="359.59" y1="216.3" x2="359.59" y2="221.3"/>
+</g>
+<g font-size="11" fill="#333333">
+<text x="38.12" y="220.15" text-anchor="end">0</text>
+<text x="38.12" y="188.67" text-anchor="end">1</text>
+<text x="38.12" y="157.2" text-anchor="end">2</text>
+<text x="38.12" y="125.72" text-anchor="end">3</text>
+<text x="38.12" y="94.25" text-anchor="end">4</text>
+<text x="38.12" y="62.77" text-anchor="end">5</text>
+<text x="38.12" y="31.29" text-anchor="end">6</text>
+<text x="75.52" y="229.15" text-anchor="end" transform="rotate(-45 75.52 229.15)">Northern Europe</text>
+<text x="132.34" y="229.15" text-anchor="end" transform="rotate(-45 132.34 229.15)">Southern Europe</text>
+<text x="189.15" y="229.15" text-anchor="end" transform="rotate(-45 189.15 229.15)">North America</text>
+<text x="245.97" y="229.15" text-anchor="end" transform="rotate(-45 245.97 229.15)">South America</text>
+<text x="302.78" y="229.15" text-anchor="end" transform="rotate(-45 302.78 229.15)">Oceania</text>
+<text x="359.59" y="229.15" text-anchor="end" transform="rotate(-45 359.59 229.15)">East Asia</text>
+</g>
+<text x="22.8" y="117.15" font-size="12" fill="#333333" text-anchor="middle" transform="rotate(-90 22.8 117.15)">share (%)</text>
+</svg>

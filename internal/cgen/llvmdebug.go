@@ -229,7 +229,6 @@ func (l *llGen) dbgSuffix(format string) string {
 
 var (
 	llClosureName = regexp.MustCompile(`^dxc_fnll([0-9]+)$`)
-	llSpawnName   = regexp.MustCompile(`^dxc_thunkll([0-9]+)$`)
 )
 
 // dbgDefine closes the subprogram of the function being assembled under
@@ -253,8 +252,6 @@ func (l *llGen) dbgDefine(name string) string {
 		}
 	case llClosureName.MatchString(name):
 		source = "<closure " + llClosureName.FindStringSubmatch(name)[1] + ">"
-	case llSpawnName.MatchString(name):
-		source = "<spawn " + llSpawnName.FindStringSubmatch(name)[1] + ">"
 	}
 	if l.fn.inst != nil && l.dbg.open[l.fn.inst] == st {
 		delete(l.dbg.open, l.fn.inst)
@@ -286,7 +283,7 @@ func (l *llGen) dbgMetadata() string {
 	if d.declares {
 		sb.WriteString("declare void @llvm.dbg.declare(metadata, metadata, metadata)\n")
 	}
-	if os := l.g.info.Target.Family(); os != "darwin" && os != "windows" {
+	if os := l.g.info.Target.Family(); os != "darwin" && os != "windows" && !l.g.info.Target.IsWasm() {
 		// As in the C backend's debug builds (debugData): on ELF, a
 		// weak symbol without a type that is the function's source
 		// name. gdb looks a dotted name up among the symbols of the

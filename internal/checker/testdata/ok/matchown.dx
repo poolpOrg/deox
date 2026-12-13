@@ -5,9 +5,9 @@ enum Msg {
     Ping
 }
 
-fn take(s: own string) -> size { return s.len() }
+fn take(s: string) -> int => s.len()
 
-fn reply(msg: own Msg) -> string {
+fn reply(msg: Msg) -> string {
     return match own msg {
         Text(s)   => s
         Binary(b) => f"{b.len()} bytes"
@@ -21,8 +21,8 @@ fn main() {
         Text(s) => take(s)
         _       => 0
     }
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     xs.push(2)
-    print(f"{n} {reply(Msg.Text("there"))} {reply(Msg.Binary(bytes: xs))} {reply(Msg.Ping)}")
+    println(f"{n} {reply(Msg.Text("there"))} {reply(Msg.Binary(bytes: xs))} {reply(Msg.Ping)}")
 }

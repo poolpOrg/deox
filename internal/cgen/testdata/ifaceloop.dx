@@ -1,0 +1,97 @@
+// Converting an interface value back and forth does not nest a box per
+// conversion (#1393): a layer of the chain that already holds the
+// interface wanted gives its value, so a chain holds each interface once
+// at most. A million round trips, two-way and three-way, on a task, then
+// a method call, as? and cause(): a call goes through as many layers as
+// there are interfaces in the chain, not as many conversions, so the
+// stack a method finds below it is what it was before the loop.
+import "runtime"
+import "task"
+
+interface A {
+    fn name() -> string
+    fn depth() -> int
+}
+
+interface B {
+    fn name() -> string
+    fn depth() -> int
+}
+
+interface C {
+    fn name() -> string
+    fn depth() -> int
+}
+
+interface Messager {
+    fn message() -> string
+}
+
+struct Cat {
+    n: string
+}
+
+fn (c: own Cat) drop() => println(f"drop {c.n}")
+
+fn (c: Cat) name() -> string => c.n
+
+// The stack left below the method: how deep the call came through.
+fn (c: Cat) depth() -> int => runtime.stack_remaining()
+
+// "shallow" when a call through a goes no deeper than one through b
+// did, give or take a few frames.
+fn shallow(before: int, after: int) -> string {
+    return if before - after < 4096 { "shallow" } else { "deep" }
+}
+
+struct ParseError {
+    line: int
+}
+
+fn (e: ParseError) message() -> string => f"bad line {e.line}"
+
+fn round_trips() {
+    let mut a: A = Cat{ n: "tom" }
+    let first = a.depth()
+    for i in 0..1000000 {
+        let b: B = a
+        a = b
+    }
+    println(f"two-way: {shallow(first, a.depth())}, {a.name()}")
+    for i in 0..1000000 {
+        let b: B = a
+        let c: C = b
+        a = c
+    }
+    println(f"three-way: {shallow(first, a.depth())}, {a.name()}")
+    match a as? Cat {
+        Some(c) => println(f"as? {c.n}")
+        None    => println("as? none")
+    }
+    let r: Result[int, ParseError] = Err(ParseError{ line: 7 })
+    match r.wrap("loading") {
+        Ok(_)  => { }
+        Err(e) => {
+            let mut err = e
+            for i in 0..1000000 {
+                let m: Messager = err
+                err = m
+            }
+            println(f"error: {err.message()}")
+            match err.cause() {
+                Some(inner) => match inner as? ParseError {
+                    Some(p) => println(f"cause line {p.line}")
+                    None    => println("cause other")
+                }
+                None        => println("no cause")
+            }
+        }
+    }
+}
+
+fn main() {
+    let mut g = task.group()
+    g.start(fn() { round_trips() })
+    g.wait()
+    println("end")
+}

@@ -1,0 +1,8 @@
+/// tally counts how many times each word is in words.
+fn tally(words: []string) -> Map[string, int] {
+    let mut count = [string, int]{}
+    for w in words {
+        if count.contains(w) { count[w] += 1 } else { count[w] = 1 }
+    }
+    return count
+}

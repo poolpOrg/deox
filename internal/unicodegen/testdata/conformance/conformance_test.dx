@@ -16,24 +16,24 @@ fn data(name: string) -> string {
 
 // The string of the code points written in hex in s.
 fn text_of(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut it = strings.fields(s)
     while let Some(w) = it.next() {
         let c = strings.parse_int_base(w, 16) or panic(f"bad code point {w}")
         sb.push_rune(c as u32 as rune)
     }
-    return sb.into_string()
+    return sb
 }
 
 fn hex_of(s: string) -> string {
-    let mut sb = strbuf()
-    let mut i: size = 0
+    let mut sb = ""
+    let mut i: int = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
         sb.push(f"{r as u32:04X} ")
         i += n
     }
-    return sb.into_string()
+    return sb
 }
 
 fn form_name(f: unicode.Form) -> string {
@@ -45,29 +45,27 @@ fn form_name(f: unicode.Form) -> string {
     }
 }
 
-fn form(i: size) -> unicode.Form {
-    return unicode.Form.from_ordinal(i) or panic("no such form")
-}
+fn form(i: int) -> unicode.Form => unicode.Form.from_ordinal(i) or panic("no such form")
 
 // Checks normalize, is_normalized and a Normalizer fed one byte at a
 // time against the wanted form of x. Returns the number of failures.
-fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
-    let mut bad: size = 0
+fn expect(line: int, x: string, f: unicode.Form, want: string) -> int {
+    let mut bad: int = 0
     let got = unicode.normalize(x, f)
     if got != want {
-        print(f"line {line}: {form_name(f)}({hex_of(x)}) is {hex_of(got)}, want {hex_of(want)}")
+        println(f"line {line}: {form_name(f)}({hex_of(x)}) is {hex_of(got)}, want {hex_of(want)}")
         bad += 1
     }
     if unicode.is_normalized(x, f) != (x == want) {
-        print(f"line {line}: is_normalized({hex_of(x)}, {form_name(f)}) is wrong")
+        println(f"line {line}: is_normalized({hex_of(x)}, {form_name(f)}) is wrong")
         bad += 1
     }
     let mut z = unicode.normalizer(f)
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..x.len() { sb.push(z.write(x[i..i + 1])) }
     sb.push(z.finish())
-    if sb.into_string() != want {
-        print(f"line {line}: a Normalizer fed {hex_of(x)} byte by byte disagrees for {form_name(f)}")
+    if sb != want {
+        println(f"line {line}: a Normalizer fed {hex_of(x)} byte by byte disagrees for {form_name(f)}")
         bad += 1
     }
     return bad
@@ -75,13 +73,13 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
 
 @test fn normalization_test() {
     let file = data("NormalizationTest.txt")
-    let mut lines: size = 0
-    let mut bad: size = 0
+    let mut lines: int = 0
+    let mut bad: int = 0
     let mut part1 = false
     // The code points Part 1 lists; every other one is its own normal
     // form in all four.
-    let mut listed = Set[u32]()
-    let mut number: size = 0
+    let mut listed = [u32]{}
+    let mut number: int = 0
     for raw in strings.lines(file) {
         number += 1
         if strings.starts_with(raw, "@Part") {
@@ -93,67 +91,67 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         if strings.trim_space(line).len() == 0 { continue }
         let cols = strings.split(line, ";")
         assert(cols.len() >= 5, f"line {number}: fewer than five columns")
-        let mut c = List[string]()
-        for k in 0..5 { c.push(text_of(cols[k as size])) }
+        let mut c = [string][]
+        for k in 0..5 { c.push(text_of(cols[k as int])) }
         if part1 {
             let (r, _) = unicode.decode_rune(c[0], 0)
             discard listed.insert(r as u32)
         }
         // NFC: c2 == toNFC(c1) == toNFC(c2) == toNFC(c3); c4 == toNFC(c4) == toNFC(c5)
-        for k in 0..3 { bad += expect(number, c[k as size], unicode.Form.Nfc, c[1]) }
-        for k in 3..5 { bad += expect(number, c[k as size], unicode.Form.Nfc, c[3]) }
+        for k in 0..3 { bad += expect(number, c[k as int], unicode.Form.Nfc, c[1]) }
+        for k in 3..5 { bad += expect(number, c[k as int], unicode.Form.Nfc, c[3]) }
         // NFD: c3 == toNFD(c1) == toNFD(c2) == toNFD(c3); c5 == toNFD(c4) == toNFD(c5)
-        for k in 0..3 { bad += expect(number, c[k as size], unicode.Form.Nfd, c[2]) }
-        for k in 3..5 { bad += expect(number, c[k as size], unicode.Form.Nfd, c[4]) }
+        for k in 0..3 { bad += expect(number, c[k as int], unicode.Form.Nfd, c[2]) }
+        for k in 3..5 { bad += expect(number, c[k as int], unicode.Form.Nfd, c[4]) }
         // NFKC: c4 == toNFKC of all five. NFKD: c5 == toNFKD of all five.
         for k in 0..5 {
-            bad += expect(number, c[k as size], unicode.Form.Nfkc, c[3])
-            bad += expect(number, c[k as size], unicode.Form.Nfkd, c[4])
+            bad += expect(number, c[k as int], unicode.Form.Nfkc, c[3])
+            bad += expect(number, c[k as int], unicode.Form.Nfkd, c[4])
         }
         lines += 1
         if bad > 20 { panic("too many failures") }
     }
-    let mut others: size = 0
+    let mut others: int = 0
     for x in 0..0x110000 {
         let cp = x as u32
         if cp >= 0xD800 && cp <= 0xDFFF { continue }
         if listed.contains(cp) { continue }
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push_rune(cp as rune)
-        let s = sb.into_string()
+        let s = sb
         for k in 0..4 {
-            let f = form(k as size)
+            let f = form(k as int)
             if unicode.normalize(s, f) != s || !unicode.is_normalized(s, f) {
-                print(f"U+{cp:04X} is not in Part 1 and {form_name(f)} changes it")
+                println(f"U+{cp:04X} is not in Part 1 and {form_name(f)} changes it")
                 bad += 1
             }
         }
         others += 1
         if bad > 20 { panic("too many failures") }
     }
-    print(f"normalization lines {lines} others {others} failures {bad}")
+    println(f"normalization lines {lines} others {others} failures {bad}")
     assert(bad == 0, "NormalizationTest.txt")
 }
 
 @test fn grapheme_break_test() {
     let file = data("GraphemeBreakTest.txt")
-    let mut lines: size = 0
-    let mut bad: size = 0
-    let mut number: size = 0
+    let mut lines: int = 0
+    let mut bad: int = 0
+    let mut number: int = 0
     for raw in strings.lines(file) {
         number += 1
         let halves = strings.split(raw, "#")
         let line = halves[0]
         if strings.trim_space(line).len() == 0 { continue }
-        let mut sb = strbuf()
-        let mut want = List[string]()
-        let mut cluster = strbuf()
+        let mut sb = ""
+        let mut want = [string][]
+        let mut cluster = ""
         let mut it = strings.fields(line)
         while let Some(w) = it.next() {
             if w == "÷" {
                 if cluster.len() > 0 {
-                    want.push(cluster.into_string())
-                    cluster = strbuf()
+                    want.push(cluster)
+                    cluster = ""
                 }
             } else if w != "×" {
                 let c = strings.parse_int_base(w, 16) or panic(f"line {number}: bad code point {w}")
@@ -161,7 +159,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
                 cluster.push_rune(c as u32 as rune)
             }
         }
-        let s = sb.into_string()
+        let s = sb
         let got = unicode.graphemes(s)
         let mut same = got.len() == want.len() && unicode.grapheme_count(s) == want.len()
         if same {
@@ -170,12 +168,12 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
             }
         }
         if !same {
-            print(f"line {number}: {hex_of(s)} breaks into {got.len()} clusters, want {want.len()}")
+            println(f"line {number}: {hex_of(s)} breaks into {got.len()} clusters, want {want.len()}")
             bad += 1
         }
         lines += 1
     }
-    print(f"graphemes lines {lines} failures {bad}")
+    println(f"graphemes lines {lines} failures {bad}")
     assert(bad == 0, "GraphemeBreakTest.txt")
 }
 
@@ -194,35 +192,35 @@ let basis: u64 = 0xcbf29ce484222325
         let mut sums = List[u64].filled(7, basis)
         for c in block..block + 256 {
             if c >= 0xD800 && c <= 0xDFFF { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push_rune(c as rune)
-            let s = sb.into_string()
-            for k in 0..4 { sums[k as size] = sum(sums[k as size], unicode.normalize(s, form(k as size))) }
+            let s = sb
+            for k in 0..4 { sums[k as int] = sum(sums[k as int], unicode.normalize(s, form(k as int))) }
             sums[4] = sum(sums[4], unicode.fold_string(s))
             if unicode.is_assigned(c as rune) { sums[5] = sum(sums[5], f"{unicode.rune_width(c as rune)}") }
             sums[6] = sum(sums[6], f"{unicode.category(c as rune).name()} {unicode.script(c as rune)}")
         }
-        print(f"cp {block:06x} {sums[0]:016x} {sums[1]:016x} {sums[2]:016x} {sums[3]:016x} {sums[4]:016x} {sums[5]:016x} {sums[6]:016x}")
+        println(f"cp {block:06x} {sums[0]:016x} {sums[1]:016x} {sums[2]:016x} {sums[3]:016x} {sums[4]:016x} {sums[5]:016x} {sums[6]:016x}")
         block += 256
     }
 }
 
 @test fn random_strings() {
     let file = data("random.txt")
-    let mut number: size = 0
+    let mut number: int = 0
     for line in strings.lines(file) {
         if line.len() == 0 { continue }
         let s = text_of(line)
         let mut sums = List[u64].filled(5, basis)
         for k in 0..4 {
-            let f = form(k as size)
+            let f = form(k as int)
             let n = unicode.normalize(s, f)
             assert(unicode.is_normalized(n, f), f"random line {number}: the {form_name(f)} form is not normalised")
             assert(unicode.is_normalized(s, f) == (n == s), f"random line {number}: is_normalized disagrees with normalize for {form_name(f)}")
-            sums[k as size] = sum(sums[k as size], n)
+            sums[k as int] = sum(sums[k as int], n)
         }
         sums[4] = sum(sums[4], unicode.fold_string(s))
-        print(f"rand {number} {sums[0]:016x} {sums[1]:016x} {sums[2]:016x} {sums[3]:016x} {sums[4]:016x}")
+        println(f"rand {number} {sums[0]:016x} {sums[1]:016x} {sums[2]:016x} {sums[3]:016x} {sums[4]:016x}")
         number += 1
     }
 }

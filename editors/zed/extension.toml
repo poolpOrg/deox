@@ -1,9 +1,9 @@
 id = "deox"
-name = "deoxlang"
+name = "deox"
 version = "0.1.0"
 schema_version = 1
-authors = ["The deoxlang authors"]
-description = "deoxlang (.dx): highlighting from the tree-sitter grammar, and the language server"
+authors = ["The deox authors"]
+description = "deox (.dx): highlighting from the tree-sitter grammar, and the language server"
 repository = "https://github.com/poolpOrg/deox"
 
 # The grammar lives in this repository, under editors/tree-sitter-deox.

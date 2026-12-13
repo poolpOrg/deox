@@ -1,0 +1,10 @@
+/// largest_at returns where the largest value of xs is, the first of
+/// them when several are as large, and None when xs is empty.
+fn largest_at[T: ordered](xs: []T) -> int? {
+    panic("todo: largest_at")
+}
+
+/// in_order says whether each value of xs is at least the one before.
+fn in_order[T: ordered](xs: []T) -> bool {
+    panic("todo: in_order")
+}

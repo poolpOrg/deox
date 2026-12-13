@@ -5,32 +5,32 @@ import "strings"
 // CRLFs and data straddle the reads of the source.
 struct Trickle {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     let mut n = if t.step < max { t.step } else { max }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
-    let out = t.data[t.pos..t.pos + n].copy()
+    let out = t.data[t.pos..t.pos + n]
     t.pos += n
     return Ok(out)
 }
 
-fn trickle(data: string, step: size) -> io.BufReader[Trickle] {
-    return io.buffered(Trickle{ data: data.copy(), pos: 0, step: step })
+fn trickle(data: string, step: int) -> io.BufReader[Trickle] {
+    return io.buffered(Trickle{ data: data, pos: 0, step: step })
 }
 
 // The body after head, read in pieces of at most piece bytes, each
 // checked to be no longer than asked; or the error's message.
-fn read_in_pieces(text: string, step: size, piece: size) -> string {
+fn read_in_pieces(text: string, step: int, piece: int) -> string {
     let (_, b) = match read_response_head(trickle(text, step), false, limits()) {
         Ok(got) => got
         Err(e)  => return e.message()
     }
     let mut body = b
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let got = match body.next(piece) {
             Ok(got) => got
@@ -41,7 +41,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
         sb.push(got)
     }
     assert(body.finished(), "finished at the end")
-    return sb.into_string()
+    return sb
 }
 
 @test fn a_body_is_read_in_pieces_of_any_size() {
@@ -53,8 +53,8 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
         ("HTTP/1.0 200 OK\r\n\r\nto the end\nof the stream", "to the end\nof the stream"),
         ("HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\nhello", ""),
     ] {
-        for step in [1 as size, 3, 65536] {
-            for piece in [1 as size, 7, 65536] {
+        for step in [1 as int, 3, 65536] {
+            for piece in [1 as int, 7, 65536] {
                 let got = read_in_pieces(text, step, piece)
                 assert(got == want, f"[{text}] by {step} and {piece} gave [{got}], wanted [{want}]")
             }
@@ -76,7 +76,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
         ("1000000000000000\r\n", "http: malformed chunk size 1000000000000000"),
         ("0\r\nA: b\r\nfolded\r\n\r\n", "http: malformed header line folded"),
     ] {
-        for piece in [1 as size, 65536] {
+        for piece in [1 as int, 65536] {
             let got = read_in_pieces(head + text, 3, piece)
             assert(got == want, f"[{text}] gave [{got}], wanted [{want}]")
         }
@@ -86,7 +86,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
         let got = match io.read_all(&body) {
             Ok(_)  => "no error"
             Err(e) => match e {
-                Data(why) => why.copy()
+                Data(why) => why
                 _         => f"not Data: {e.message()}"
             }
         }
@@ -94,7 +94,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
     }
 }
 
-@test fn a_streamed_body_is_not_held_to_max_body() -> Result[(), Error] {
+@test fn a_streamed_body_is_not_held_to_max_body() -> ()! {
     let big = strings.repeat("x", 2000)
     let lim = Limits{ max_line: 8192, max_headers: 100, max_body: 1000 }
     for text in [
@@ -115,12 +115,12 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
     return Ok
 }
 
-@test fn a_body_reads_by_line_and_leaves_what_follows() -> Result[(), Error] {
+@test fn a_body_reads_by_line_and_leaves_what_follows() -> ()! {
     let text = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\none\n\r\n6\r\ntwo\nth\r\n4\r\nree\n\r\n0\r\n\r\nHTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\ngone"
     let (resp, b) = read_response_head(trickle(text, 5), false, limits())?
     assert(resp.status == 200 && resp.body == "", "the head alone")
     let mut lines = io.buffered(b)
-    let mut got = List[string]()
+    let mut got = [string][]
     while let Some(line) = lines.read_line()? { got.push(line) }
     assert(strings.join(got, ",") == "one,two,three", f"lines: {strings.join(got, ",")}")
     let mut body = lines.into_source()
@@ -131,7 +131,7 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
     return Ok
 }
 
-@test fn a_head_response_has_no_body_whatever_it_says() -> Result[(), Error] {
+@test fn a_head_response_has_no_body_whatever_it_says() -> ()! {
     let (resp, b) = read_response_head(trickle("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n", 3), true, limits())?
     let mut body = b
     assert(resp.headers.get("Content-Length") == Some("5") && body.finished(), "finished before a read")
@@ -142,21 +142,21 @@ fn read_in_pieces(text: string, step: size, piece: size) -> string {
 // A chunked body of chunks of a mebibyte, made up as it is read: it
 // remembers the most a read asked of it.
 struct Endless {
-    chunks: size
-    sent: size
+    chunks: int
+    sent: int
     // Where in the current chunk's text the next read starts.
-    pos: size
+    pos: int
     data: string
-    most: size
+    most: int
 }
 
-fn (e: mut Endless) read(max: size) -> Result[string, io.Error] {
+fn (e: mut Endless) read(max: int) -> Result[string, io.Error] {
     if max > e.most { e.most = max }
     if e.sent == e.chunks {
         let tail = "0\r\n\r\n"
         if e.pos >= tail.len() { return Ok("") }
         let n = if tail.len() - e.pos < max { tail.len() - e.pos } else { max }
-        let out = tail[e.pos..e.pos + n].copy()
+        let out = tail[e.pos..e.pos + n]
         e.pos += n
         return Ok(out)
     }
@@ -166,16 +166,16 @@ fn (e: mut Endless) read(max: size) -> Result[string, io.Error] {
     let mut out = ""
     if e.pos < 8 {
         let n = if 8 - e.pos < max { 8 - e.pos } else { max }
-        out = size_line[e.pos..e.pos + n].copy()
+        out = size_line[e.pos..e.pos + n]
     } else if e.pos < 8 + 1048576 {
         let left = 8 + 1048576 - e.pos
         let mut n = if left < max { left } else { max }
         if n > e.data.len() { n = e.data.len() }
-        out = e.data[..n].copy()
+        out = e.data[..n]
     } else {
         let at = e.pos - 8 - 1048576
         let n = if 2 - at < max { 2 - at } else { max }
-        out = "\r\n"[at..at + n].copy()
+        out = "\r\n"[at..at + n]
     }
     e.pos += out.len()
     if e.pos == whole {
@@ -185,11 +185,11 @@ fn (e: mut Endless) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-@test fn a_gigabyte_streams_in_constant_memory() -> Result[(), Error] {
+@test fn a_gigabyte_streams_in_constant_memory() -> ()! {
     let src = Endless{ chunks: 1024, sent: 0, pos: 0, data: strings.repeat("x", 65536), most: 0 }
     let (_, b) = read_response_head(io.buffered(MultiHead{ head: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", body: src }), false, limits())?
     let mut body = b
-    let mut total: size = 0
+    let mut total: int = 0
     loop {
         let piece = body.next(65536)?
         if piece.len() == 0 { break }
@@ -208,11 +208,11 @@ struct MultiHead {
     body: Endless
 }
 
-fn (m: mut MultiHead) read(max: size) -> Result[string, io.Error] {
+fn (m: mut MultiHead) read(max: int) -> Result[string, io.Error] {
     if m.head.len() > 0 {
         let n = if m.head.len() < max { m.head.len() } else { max }
-        let out = m.head[..n].copy()
-        m.head = m.head[n..].copy()
+        let out = m.head[..n]
+        m.head = m.head[n..]
         return Ok(out)
     }
     return m.body.read(max)

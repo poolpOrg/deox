@@ -7,73 +7,73 @@ a program that uses each kind once.
 ```dx file=code/03_types.dx
 import "strings"
 
-type Celsius = f64  // a type of its own, stored as an f64
+type Celsius = float  // a type of its own, stored as a float
 
-fn twice(f: fn(int) -> int, x: int) -> int { return f(f(x)) }
+fn twice(f: fn(int) -> int, x: int) -> int => f(f(x))
 
-fn inc(x: int) -> int { return x + 1 }
+fn inc(x: int) -> int => x + 1
 
 fn main() {
     // Integers: sized ones, and four for everyday use.
     let a: i8 = -128
     let b: u16 = 65535
     let c: int = 1 << 40
-    let n: size = 3
-    let d: offset = -1
-    print(f"{a} {b} {c} {n} {d}")
-    print(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
+    let n: int = 3
+    let d: int = -1
+    println(f"{a} {b} {c} {n} {d}")
+    println(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
 
     // Floats, booleans and runes.
-    let pi: f64 = 3.14159
+    let pi: float = 3.14159
     let half: f32 = 0.5
     let yes = true
     let r = 'é'
-    print(f"{pi:.2f} {half} {yes && !false} {r} is U+{r as u32:04X}")
+    println(f"{pi:.2f} {half} {yes && !false} {r} is U+{r as u32:04X}")
 
-    // Text: string is immutable bytes, strbuf builds one, bytes is not text.
+    // Text: string is immutable bytes, string builds one, bytes is not text.
     let s = "héllo"
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(s)
     sb.push_rune('!')
     let raw = strings.to_bytes(s)
-    print(f"{s.len()} bytes, {sb.into_string()}, the first is {raw[0]}")
+    println(f"{s.len()} bytes, {sb}, the first is {raw[0]}")
 
     // Arrays, slices and tuples.
     let grid: [3]int = [1, 2, 3]
     let middle: []int = grid[1..3]
     let pair: (string, int) = ("age", 36)
-    print(f"{grid.len()} {middle.len()} {middle[0]} {pair.0}={pair.1}")
+    println(f"{grid.len()} {middle.len()} {middle[0]} {pair.0}={pair.1}")
 
     // Absence and failure are types.
     let maybe: Option[int] = None
     let parsed: Result[int, string] = Ok(7)
-    print(f"{maybe or -1} {parsed or 0}")
+    println(f"{maybe or -1} {parsed or 0}")
 
     // Collections from the prelude.
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36
-    let mut tags = Set[string]()
+    let mut tags = [string]{}
     discard tags.insert("math")
     let squares = List.filled(4, 0)
-    print(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
+    println(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
 
     // A counted handle: two owners of one list.
     let shared = ref List.filled(3, 1)
     let other = shared.copy()
-    print(f"{other.len()} elements, seen through two handles")
+    println(f"{other.len()} elements, seen through two handles")
 
     // Functions are values.
-    print(f"{twice(inc, 5)} {twice(fn(x) => x * 3, 2)}")
+    println(f"{twice(inc, 5)} {twice(fn(x) => x * 3, 2)}")
 
     // A named type converts both ways, and only on request.
     let t: Celsius = 21.5
-    print(f"{t as f64 + 0.5}")
+    println(f"{t as float + 0.5}")
 
     // Default values are asked for.
     let zero = int()
     let blank = [4]u8{}
-    let nobody = List[string]()
-    print(f"{zero} {blank[3]} {nobody.len()}")
+    let nobody = [string][]
+    println(f"{zero} {blank[3]} {nobody.len()}")
 }
 ```
 
@@ -97,16 +97,16 @@ a u8 holds 0 to 255; i64.max is 9223372036854775807
 |---|---|---|
 | `i8` `i16` `i32` `i64` `i128` | signed integers of that many bits | `i8.min` to `i8.max`, and so on |
 | `u8` `u16` `u32` `u64` `u128` | unsigned integers | 0 to `u8.max`, and so on |
-| `int` | the everyday signed integer, 64 bits | `int.min` to `int.max` |
-| `uint` | the everyday unsigned integer, 64 bits | 0 to `uint.max` |
-| `size` | lengths, indices and counts, unsigned 64 bits | 0 to `size.max` |
-| `offset` | differences and positions that may be negative, signed 64 bits | `offset.min` to `offset.max` |
-| `f32` `f64` | IEEE 754 floats, 32 and 64 bits | `f64.max`, `f64.epsilon` |
+| `int` | the everyday signed integer, and lengths, indices and counts, 64 bits | `int.min` to `int.max` |
+| `float` | the everyday float, IEEE 754, 64 bits | `float.max`, `float.epsilon` |
+| `f32` `f64` | IEEE 754 floats of 32 and 64 bits, for a layout that fixes the width | `f64.max`, `f64.epsilon` |
 
-`int`, `uint`, `size` and `offset` are distinct types, not names for
-`i64` and `u64`: a length is a `size` and an `int` is converted to be
-one. `xs.len()` is a `size`, and `for i in 0..xs.len()` makes `i` one,
-so indexing needs no conversion.
+`int` is a distinct type, not a name for `i64`, and `float` one,
+not a name for `f64`: `x as f64` converts, exactly. There is no everyday
+unsigned type: bits, masks and hashes are a `u64`.
+A length is an `int`: `xs.len()` is one, and `for i in 0..xs.len()`
+makes `i` one, so indexing needs no conversion. An index below zero
+is out of range, as one past the end is.
 
 A number literal has no type of its own. It takes the one it is used
 as, `let b: u16 = 65535`, and must fit:
@@ -114,7 +114,7 @@ as, `let b: u16 = 65535`, and must fit:
 ```dx fails=code/03_fit.dx
 fn main() {
     let level: u8 = 300
-    print(f"{level}")
+    println(f"{level}")
 }
 ```
 
@@ -124,9 +124,9 @@ code/03_fit.dx:2:21: the constant 300 does not fit in u8, which holds 0 to 255; 
 ```
 
 With nothing to say, a whole number is an `int` and one with a point
-or an exponent an `f64`. `0xff`, `0o755`, `0b1010` and `1_000_000`
+or an exponent a `float`. `0xff`, `0o755`, `0b1010` and `1_000_000`
 are integers; `1.5`, `2.5e-3` are floats. Every number type has its
-limits as constants: `u8.max`, `i64.min`, `f64.epsilon`.
+limits as constants: `u8.max`, `i64.min`, `float.epsilon`.
 
 ## bool and rune
 
@@ -142,8 +142,7 @@ is how a byte of a string is compared to a character.
 
 | Type | What |
 |---|---|
-| `string` | immutable text: bytes, UTF-8 by convention. `s.len()` counts bytes, `s[i]` is a `u8` |
-| `strbuf` | a builder: `push`, `push_rune`, `push_byte`, then `into_string()` |
+| `string` | text: bytes, UTF-8 by convention. `s.len()` counts bytes, `s[i]` is a `u8`; a `let mut` one grows: `s += t`, `push_byte`, `push_rune` |
 | `bytes` | immutable bytes that are not text. `strings.to_bytes(s)` and `strings.from_bytes(b)` cross over without copying |
 
 A string literal is `"..."` with escapes such as `\n`, `\t`, `\"`,
@@ -195,8 +194,9 @@ From the prelude, which every file sees without an import:
 | `Deque[T]` | a double-ended queue |
 | `Heap[T]` | a priority queue |
 
-`List[int]()` is an empty list, `List.filled(4, 0)` four zeros. Square
-brackets hold type arguments, and they are inferred where they can be.
+`List[int]` is a list of `int`s: `[int][]` an empty one,
+`List.filled(4, 0)` four zeros. Square brackets hold type arguments,
+and they are inferred where they can be.
 Chapter 8 is about collections.
 
 ## Handles
@@ -225,9 +225,9 @@ it (chapter 9).
 
 ## Named types
 
-`type Celsius = f64` makes a new type stored as an `f64`. It has the
-arithmetic of an `f64` and none of its methods, and it does not mix
-with one: `t as f64` converts, and `x as Celsius` goes back. A literal
+`type Celsius = float` makes a new type stored as a `float`. It has the
+arithmetic of a `float` and none of its methods, and it does not mix
+with one: `t as float` converts, and `x as Celsius` goes back. A literal
 needs no conversion, which is why `let t: Celsius = 21.5` is written
 plainly. A distinct type is how a port number stays out of a byte
 count.
@@ -237,8 +237,11 @@ count.
 `T()` is the default value of a type that has one: zero for numbers,
 `false`, an empty string or collection, `None` for an `Option`, and for
 an array, tuple or struct the defaults of what it holds. `[4]u8{}` is
-the array form. Enums other than `Option`, handles, channels and
-functions have none, and asking for one is an error.
+the array form. Enums other than `Option`, handles, channels,
+functions and a type with a `drop` have none, nor has an array, a
+tuple or a struct that holds one, and asking for one is an error: the
+drop would run on a value nobody made. An `Option` of one is `None`,
+and a list of them is empty.
 
 ## Copies and moves
 

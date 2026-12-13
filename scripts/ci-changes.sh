@@ -12,10 +12,29 @@
 #   scripts/ci-changes.sh BEFORE AFTER     two commits
 #   scripts/ci-changes.sh -                the changed paths on stdin
 #   scripts/ci-changes.sh --paths          the list, one pattern a line
+#   scripts/ci-changes.sh --frontend BEFORE AFTER | -
+#                                          whether the frontend job runs
+#   scripts/ci-changes.sh --jobs BEFORE AFTER | -
+#                                          which of the heavy jobs run
 #
 # It prints `heavy=true` (a path outside the list changed), `heavy=false`
 # (none did) or `heavy=unknown`, and the reason on stderr.
 # In a workflow: ... | scripts/ci-changes.sh - >> "$GITHUB_OUTPUT".
+#
+# With --frontend it prints `frontend=true` when a path the front end in
+# deox is compared through changed (docs/front-end-in-deox.md), and
+# `frontend=false` or `frontend=unknown` as above; ci.yml also runs
+# that job on every push to main, where a change to the compiler that
+# breaks dxfront is seen.
+#
+# With --jobs it prints, for a pull request, one line for each job that
+# tests what differs from one platform or architecture to another:
+# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=` and
+# `cpu_masks=`, each
+# `true` when a path it tests changed and `false` when none did, and all
+# `true` when what changed is not known. ci.yml runs every job on a push
+# to main and in the merge queue, where a change that breaks one is
+# seen at its merge.
 set -uo pipefail
 
 # What no test outside the short jobs reads, as the patterns of a
@@ -26,10 +45,15 @@ set -uo pipefail
 # (docs/**/code/*.dx) are inputs of the backends' suite and are not
 # here, nor are README.md and SPEC.md, which the driver's and the
 # backends' tests read. The website under htdocs/ is checked by
-# `scripts/test.sh ci-job prose`, which rebuilds it from the tree.
+# `scripts/test.sh ci-job prose`, which rebuilds it from the tree; the
+# server's scripts and configuration under deploy/ are run by no test,
+# nor are the agents' skills under .claude/ (gofmt_test.go and
+# mentions_test.go skip that directory, where agent worktrees live).
 patterns='docs/**/*.md
 editors/**
 htdocs/**
+deploy/**
+.claude/**
 CONTRIBUTING.md
 SYNTAX.md
 LICENSE
@@ -37,12 +61,89 @@ LICENSE
 .github/workflows/platforms.yml
 .github/workflows/release.yml'
 
+# What the frontend job compares and runs: the front end in deox, the
+# Go one it is held to, the grammar, and the job itself.
+frontend_patterns='tools/**
+internal/token/**
+internal/lexer/**
+internal/parser/**
+internal/ast/**
+internal/format/**
+SYNTAX.md
+scripts/test.sh
+scripts/ci-changes.sh
+.github/workflows/ci.yml'
+
+# What the heavy jobs test (--jobs). Each holds the shared list: the
+# backends and their runtime, the targets, the test runner, the driver,
+# the modules and the jobs' own scripts and workflow. The front end
+# (checker, parser, types) gives every target the same program, which
+# the Linux x86-64 jobs test on every pull request.
+shared_patterns='internal/cgen/**
+internal/target/**
+internal/testrun/**
+cmd/deox/**
+go.mod
+go.sum
+scripts/test.sh
+scripts/ci-changes.sh
+scripts/ci-apt.sh
+.github/workflows/ci.yml
+.github/actions/**'
+
+# The std files that are a system's (`_linux.dx`, `_windows_test.dx`)
+# or an architecture's, by the suffixes of SPEC section 8.5.
+system_suffix='linux|android|windows|posix|other|darwin|wasi|openbsd|netbsd|freebsd|none'
+arch_suffix='amd64|arm64'
+
+# job_runs JOB PATH: whether JOB tests PATH.
+job_runs() {
+	local path=$2
+	matches "$path" "$shared_patterns" && return 0
+	case "$1" in
+	android | ios | windows_cross)
+		[[ $path =~ ^std/.*_($system_suffix)(_test)?\.dx$ ]] && return 0
+		[[ $path == examples/* ]] && return 0
+		;;
+	arm64)
+		# std's tests on arm64: its kernels of an architecture, and the
+		# packages with SIMD and assembly paths.
+		[[ $path =~ ^std/.*_($arch_suffix)(_test)?\.dx$ ]] && return 0
+		[[ $path == std/crypto/* || $path == std/tensor/* || $path == std/simd/* ]] && return 0
+		;;
+	blas)
+		[[ $path == std/linalg/* || $path == std/tensor/* || $path == std/ode/* ]] && return 0
+		;;
+	ct_msan)
+		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
+		;;
+	cpu_masks)
+		# The packages with @cpu kernels and what chooses among them.
+		[[ $path == std/crypto/* || $path == std/fft/* || $path == std/internal/cpu/* || $path == std/internal/ct/* || $path == std/prelude/simd.dx ]] && return 0
+		;;
+	esac
+	return 1
+}
+
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks'
+
+frontend=0
+jobs=0
+if [ "${1:-}" = "--frontend" ]; then
+	frontend=1
+	shift
+elif [ "${1:-}" = "--jobs" ]; then
+	jobs=1
+	shift
+fi
+
 if [ "${1:-}" = "--paths" ]; then
 	printf '%s\n' "$patterns"
 	exit 0
 fi
 
-light() {
+# matches PATH PATTERNS: whether PATH is one of the workflow patterns.
+matches() {
 	local pattern glob
 	while IFS= read -r pattern; do
 		# A workflow's ** is any run of directories; a shell pattern's
@@ -53,8 +154,12 @@ light() {
 		case "$1" in
 		$glob) return 0 ;;
 		esac
-	done <<< "$patterns"
+	done <<< "$2"
 	return 1
+}
+
+light() {
+	matches "$1" "$patterns"
 }
 
 heavy() {
@@ -65,7 +170,13 @@ heavy() {
 
 unknown() {
 	echo "what changed is not known: $1" >&2
-	echo "heavy=unknown"
+	if [ "$frontend" -eq 1 ]; then
+		echo "frontend=unknown"
+	elif [ "$jobs" -eq 1 ]; then
+		for job in $heavy_jobs; do echo "$job=true"; done
+	else
+		echo "heavy=unknown"
+	fi
 	exit 0
 }
 
@@ -90,6 +201,33 @@ fi
 
 if [ -z "$paths" ]; then
 	unknown "no path was listed"
+fi
+if [ "$jobs" -eq 1 ]; then
+	for job in $heavy_jobs; do
+		runs=false
+		while IFS= read -r path; do
+			if job_runs "$job" "$path"; then
+				echo "the $job job runs: $path changed" >&2
+				runs=true
+				break
+			fi
+		done <<< "$paths"
+		[ "$runs" = false ] && echo "nothing the $job job tests changed" >&2
+		echo "$job=$runs"
+	done
+	exit 0
+fi
+if [ "$frontend" -eq 1 ]; then
+	while IFS= read -r path; do
+		if matches "$path" "$frontend_patterns"; then
+			echo "the frontend job runs: $path changed" >&2
+			echo "frontend=true"
+			exit 0
+		fi
+	done <<< "$paths"
+	echo "nothing the frontend job compares changed" >&2
+	echo "frontend=false"
+	exit 0
 fi
 while IFS= read -r path; do
 	if ! light "$path"; then

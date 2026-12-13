@@ -1,0 +1,126 @@
+// A component that draws (cmd/deox's TestUISVGBrowser, #1102): an svg
+// with shapes in it, and HTML again inside a foreignObject. A task
+// uses the page and reads, of each element, the namespace the page
+// made it in: when the tree is first built, when a shape is added, and
+// when one is replaced by another. What it finds is the component's
+// last message, and the page's final document is what the test
+// compares, the case of viewBox and foreignObject in it.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    dots: int
+    verdict: string
+}
+
+enum Msg {
+    More
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        More          => p.dots += 1
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    // The first shape is a circle, and a square once there are three:
+    // the same place, another element.
+    let first: ui.Node[Msg] = if p.dots > 2 {
+        ui.el("rect", [ui.id("first"), ui.attr("width", "2"), ui.attr("height", "2")], [])
+    } else {
+        ui.el("circle", [ui.id("first"), ui.attr("r", "1")], [])
+    }
+    let mut shapes: List[ui.Node[Msg]] = [first]
+    for i in 1..p.dots {
+        shapes.push(ui.keyed(i, ui.el("circle", [
+            ui.id(f"dot-{i}"),
+            ui.attr("cx", f"{i * 2}"),
+            ui.attr("r", "1"),
+        ], [])))
+    }
+    shapes.push(ui.el("foreignObject", [ui.id("fo"), ui.attr("width", "10"), ui.attr("height", "4")], [
+        ui.p([ui.id("inside")], [ui.text("in a drawing")]),
+    ]))
+    return ui.el("main", [ui.id("app")], [
+        ui.button([ui.id("more"), ui.on_click(More)], [ui.text("more")]),
+        ui.svg([ui.id("drawing"), ui.attr("viewBox", "0 0 10 10"), ui.class("sketch")], shapes),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+// Whether the element #id is SVG's.
+fn is_svg(id: string) -> bool => (element(id).property("namespaceURI").as_string() or "") == dom.SVG
+
+fn event(name: string) -> js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get("Event").new(args[..]) or panic("no Event")
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    if !is_svg("drawing") { wrong.push("the svg is not SVG's") }
+    if !is_svg("first") { wrong.push("the circle built with the tree is not SVG's") }
+    if !is_svg("fo") { wrong.push("the foreignObject is not SVG's") }
+    if is_svg("inside") { wrong.push("the paragraph in the foreignObject is SVG's") }
+    if is_svg("more") { wrong.push("the button is SVG's") }
+    if (element("drawing").attr("viewBox") or "") != "0 0 10 10" { wrong.push("the svg has no viewBox") }
+    // A shape added to the drawing: made by a patch, in its place.
+    click("more")
+    click("more")
+    if !is_svg("dot-1") { wrong.push("a circle added later is not SVG's") }
+    // The first shape replaced by another.
+    click("more")
+    if (element("first").property("tagName").as_string() or "") != "rect" { wrong.push("the first shape was not replaced") }
+    if !is_svg("first") { wrong.push("the shape that replaced the first is not SVG's") }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        let mut args = [js.Value][]
+        args.push(event("input"))
+        let _ = element("verdict").value().call("dispatchEvent", args[..])
+        return Ok(())
+    })
+    let page = ui.run(mount, Page{ dots: 1, verdict: "" })
+    println(f"the component stopped with {page.dots} shapes: {page.verdict}")
+}

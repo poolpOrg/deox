@@ -1,7 +1,7 @@
 {
   "name": "tree-sitter-deox",
   "version": "0.1.0",
-  "description": "deoxlang grammar for tree-sitter",
+  "description": "deox grammar for tree-sitter",
   "license": "ISC",
   "repository": "https://github.com/poolpOrg/deox",
   "main": "grammar.js",

@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/testrun"
 )
@@ -17,6 +20,9 @@ type buildFlags struct {
 	target    target.Target
 	targetSet bool // -target was given, or the environment names one
 	sysroot   string
+	// with are the names of -with, sorted and each once: what
+	// @build(with("NAME")) holds for (SPEC §8.5).
+	with []string
 
 	out      string // build -o
 	debug    bool   // build -g
@@ -37,6 +43,7 @@ type buildFlags struct {
 	mode string
 
 	verbose bool // test -v
+	json    bool // test -json
 	bench   bool // test -bench
 	jobs    int  // test -p; 0 is the default
 
@@ -56,6 +63,22 @@ type buildFlags struct {
 	sched       string
 	schedSeeds  []uint64
 	schedStrict bool
+}
+
+// parseWith adds the names of one -with flag, NAME or NAME,NAME, to
+// have, and returns them sorted and each once.
+func parseWith(v string, have []string) ([]string, error) {
+	out := append([]string(nil), have...)
+	for _, name := range strings.Split(v, ",") {
+		if !checker.ValidWith(name) {
+			return nil, fmt.Errorf("-with takes a name, or names joined by commas, of lowercase letters, digits, _ and -, starting with a letter, as -with blas; got %q", v)
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // parseBuildFlags reads the flags at the head of rest into f and
@@ -85,6 +108,13 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-sysroot"); ok {
 			f.sysroot = v
+			rest = rest[n:]
+		} else if v, n, ok := flagValue(rest, "-with"); ok {
+			names, err := parseWith(v, f.with)
+			if err != nil {
+				return rest, err
+			}
+			f.with = names
 			rest = rest[n:]
 		} else if build && rest[0] == "-g" {
 			f.debug = true
@@ -118,9 +148,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
-			case "exe", "c-archive", "c-shared":
+			case "exe", "c-archive", "c-shared", "firmware":
 			default:
-				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls) or c-shared (a shared one)", v)
+				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls), c-shared (a shared one) or firmware (a chip's ELF)", v)
 			}
 			f.buildmode = v
 			rest = rest[n:]
@@ -141,6 +171,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if test && rest[0] == "-v" {
 			f.verbose = true
+			rest = rest[1:]
+		} else if test && rest[0] == "-json" {
+			f.json = true
 			rest = rest[1:]
 		} else if test && rest[0] == "-bench" {
 			f.bench = true

@@ -16,9 +16,10 @@ import "crypto/rand"
 import "crypto/sha256"
 import "strings"
 import "sync"
+import "task"
 import "net/websocket"
 
-fn echo(conn: own websocket.Conn) {
+fn echo(conn: websocket.Conn) {
     let mut c = conn
     loop {
         let m = c.read() or break
@@ -40,22 +41,20 @@ fn handle(req: http.Request) -> http.Response {
         r.headers.set("X-Proto", req.proto)
         return r
     }
-    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as size)) }
+    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as int)) }
     return http.response(404, "no such page\n")
 }
 
 fn serve() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
-    print(f"listening {l.addr()}")
+    println(f"listening {l.addr()}")
     let mut cfg = http2.server()
     cfg.http.limits.max_body = 8 << 20
     cfg.serve(l, http.fn_handler(handle))?
     return Ok(())
 }
 
-fn check(name: string, cond: bool) {
-    print(if cond { "ok " + name } else { "FAIL " + name })
-}
+fn check(name: string, cond: bool) => println(if cond { "ok " + name } else { "FAIL " + name })
 
 fn show(m: websocket.Message) -> string {
     return match m {
@@ -100,7 +99,7 @@ fn fetch(cc: http2.ClientConn, target: string) -> Result[http.Response, Error] {
     return Ok(cc.send(http.client().outgoing(http.request("GET", target, "")?)?, chan ()())?)
 }
 
-fn many(cc: own http2.ClientConn, target: own string, want: own string, bad: own sync.AtomicInt, wg: own sync.WaitGroup) {
+fn many(cc: http2.ClientConn, target: string, want: string, bad: sync.AtomicInt, wg: sync.WaitGroup) {
     for _ in 0..5 {
         match fetch(cc, target) {
             Ok(resp) => {
@@ -119,17 +118,24 @@ fn h2(addr: string) -> Result[(), Error] {
     check("a small file", small.status == 200 && small.body == "hello from the other side\n")
     let big = fetch(cc, base + "/big.bin")?
     check("a big file", big.status == 200)
-    print("digest " + sha256.hex_sum(big.body))
+    println("digest " + sha256.hex_sum(big.body))
     check("404", fetch(cc, base + "/missing")?.status == 404)
     let wg = sync.wait_group()
     let bad = sync.atomic(0)
     wg.add(8)
-    for i in 0..8 {
-        let name = if i % 2 == 0 { "/big.bin" } else { "/small.txt" }
-        let want = if i % 2 == 0 { sha256.hex_sum(big.body) } else { sha256.hex_sum(small.body) }
-        spawn many(cc.copy(), base + name, want, bad.copy(), wg.copy())
+    with s = task.scope() {
+        for i in 0..8 {
+            let name = if i % 2 == 0 { "/big.bin" } else { "/small.txt" }
+            let target = base + name
+            let want = if i % 2 == 0 { sha256.hex_sum(big.body) } else { sha256.hex_sum(small.body) }
+            s.start(fn() {
+                many(cc, target, want, bad, wg)
+                return Ok
+            })
+        }
+        wg.wait()
+        s.wait()?
     }
-    wg.wait()
     check("40 requests from 8 tasks on one connection", bad.load() == 0)
     cc.close()
     return Ok(())
@@ -137,9 +143,9 @@ fn h2(addr: string) -> Result[(), Error] {
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let mode = (args.get(1) or "").copy()
+    let mode = (args.get(1) or "")
     if mode != "serve" && mode != "ws" && mode != "h2" {
-        eprint("usage: web serve | web ws URL | web h2 HOST:PORT")
+        eprintln("usage: web serve | web ws URL | web h2 HOST:PORT")
         os.exit(2)
     }
     if mode == "serve" { return serve() }

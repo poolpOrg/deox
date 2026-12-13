@@ -4,6 +4,4 @@
     assert(m.len() == 3, "three distinct words")
 }
 
-@test fn empty_text() {
-    assert(words("").len() == 0, "no words")
-}
+@test fn empty_text() => assert(words("").len() == 0, "no words")

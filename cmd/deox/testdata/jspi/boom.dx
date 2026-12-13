@@ -1,0 +1,14 @@
+// A task that panics after a sleep, a park: with -jspi as with
+// Asyncify, the page ends with the panic and 134 (TestWebJSPI).
+import "task"
+import "time"
+
+fn main() {
+    let g = task.group()
+    g.start(fn() {
+        time.sleep(time.millisecond)
+        panic("a task panics")
+    })
+    g.wait()
+    println("not reached")
+}

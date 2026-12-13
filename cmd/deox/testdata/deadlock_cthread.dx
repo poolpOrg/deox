@@ -1,0 +1,41 @@
+// A program that gives C a way in (TestDeadlock): a thread it starts
+// through pthread_create calls back into it later, and that callback is
+// what wakes main. The runtime cannot see that thread, so it never
+// reports a deadlock in such a program, even one that is stuck.
+//
+//   deadlock_cthread later   main waits for what the C thread sends in 300 ms
+//   deadlock_cthread stuck   main waits for what nobody sends: silent for ever
+import "ffi"
+import "os"
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
+
+let woken = chan int(1)
+
+// On the C thread: it sleeps, then sends, which wakes main.
+fn later(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    unsafe { discard usleep(300000 as ffi.c_uint) }
+    woken <- 1
+    return arg
+}
+
+fn main() {
+    let args = os.args()
+    let mode = if args.len() > 1 { args[1] } else { "" }
+    if mode == "later" {
+        let mut th: u64 = 0
+        unsafe {
+            if pthread_create(&th, nil, later, nil) != 0 { panic("pthread_create") }
+        }
+        discard <-woken
+        println("ok")
+    } else if mode == "stuck" {
+        let never = chan int(0)
+        println("ready")
+        discard <-never
+    } else {
+        println("usage: deadlock_cthread MODE")
+        os.exit(2)
+    }
+}

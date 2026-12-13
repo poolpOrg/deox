@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -11,20 +12,37 @@ import (
 // ---------------------------------------------------------------------------
 // Bodies
 
-func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
+// checkBodyOnce checks fd's body once, with its type parameters'
+// bounds as they are; checkBody learns them (infer.go).
+func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	d := fd.decl
 	if fd.obj.Sig == nil {
+		return
+	}
+	c.refuseWrittenOwn(fd)
+	if d.Asm != nil {
+		c.asmFunc(fd)
 		return
 	}
 	if d.Body == nil {
 		if d.Extern == "" && !fd.obj.Builtin && !hasAttr(d.Attrs, "builtin") {
 			c.errorf(d.At, "%s has no body; give it one, or declare it extern \"c\"", d.Name)
 		}
+		if a := attrOf(d.Attrs, "bound"); a != nil {
+			c.errorf(a.At, "@bound(n) bounds how deep a function calls itself, and %s has no body here; remove it", d.Name)
+		}
 		return
 	}
 	if d.Extern != "" {
 		c.errorf(d.At, "extern function %s cannot have a body", d.Name)
 		return
+	}
+	// A method of some instances only is checked with the receiver
+	// type's parameters narrowed as its where says, for its body alone.
+	for _, rb := range fd.obj.RecvWhere {
+		saved := rb.Param.Bounds
+		rb.Param.Bounds = append(append([]types.Type(nil), saved...), rb.Bounds...)
+		defer func() { rb.Param.Bounds = saved }()
 	}
 	scope := types.NewScope(fd.scope)
 	scope.Depth = 1
@@ -39,6 +57,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.Depth = 1
 		c.declare(scope, d.Receiver.Name, v, d.Receiver.At)
 		c.info.Defs[d.Receiver] = v
+		c.modeRecv(fd, v)
 	}
 	for i, prm := range sig.Params {
 		v := types.NewVar(prm.Name, d.Params[i].At, prm.Type)
@@ -48,16 +67,23 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 		v.Borrowed = isView(prm.Type)
 		c.declare(scope, prm.Name, v, d.Params[i].At)
 		c.info.Defs[d.Params[i]] = v
+		c.modeParam(fd, i, v)
 		c.scopeParam(p, prm, d.Params[i].At)
+	}
+	if a := attrOf(d.Attrs, "bound"); a != nil {
+		c.checkBoundAttr(a, "calls of itself under one another")
 	}
 	c.blockIn(d.Body, scope)
 	c.checkBounds(d.Body)
+	c.closureCopyTraps(d.Body)
 	if sig.Result != nil && !c.terminates(d.Body) {
 		c.errorf(d.Body.End, "%s must return a %s on every path; add a return at the end", d.Name, sig.Result)
 	}
 	if d.Name == "main" && p.IsMain && sig.Recv == nil {
 		c.checkMain(d, sig)
 	}
+	c.lastUses(fs)
+	c.recordLie(fd, fs)
 	c.fn = nil
 }
 
@@ -249,16 +275,19 @@ func (c *Checker) stmt(s ast.Stmt) {
 	case *ast.IfStmt:
 		c.ifStmt(s)
 	case *ast.ForStmt:
+		c.checkLoopAttrs(s.Attrs)
 		c.forStmt(s)
 	case *ast.WhileStmt:
+		c.checkLoopAttrs(s.Attrs)
 		c.whileStmt(s)
 	case *ast.LoopStmt:
+		c.checkLoopAttrs(s.Attrs)
 		c.loopStmt(s)
 	case *ast.Block:
 		c.pushScope()
 		c.stmts(s.Stmts)
 		c.popScope()
-	case *ast.DeferStmt:
+	case *ast.ExitStmt:
 		c.deferStmt(s)
 	case *ast.DiscardStmt:
 		op := c.expr(s.X, nil)
@@ -267,9 +296,6 @@ func (c *Checker) stmt(s ast.Stmt) {
 		} else if isOpen(op) {
 			c.reportOpen(s.X.Pos(), op, bindOpenFix)
 		}
-	case *ast.SpawnStmt:
-		c.hosted(s.At, "spawn")
-		c.spawnStmt(s)
 	case *ast.WithStmt:
 		c.withStmt(s)
 	case *ast.UnsafeStmt:
@@ -342,8 +368,14 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	c.openXl(s)
 	op := c.valueExpr(s.Value, want, "let")
 	c.closeXl()
+	if op.mode == value && op.borrowed && op.mixed && types.IsValue(op.typ) && !isView(op.typ) {
+		// One branch borrows a value and another makes one: the let
+		// takes a copy, as a value is copied wherever it is taken.
+		c.consume(op, "bind")
+	}
 	if op.mode == value && op.borrowed && op.mixed {
 		c.errorf(op.pos, "one branch yields a borrow and another a new value, which would not outlive this statement; call .copy() on the borrowed branch so every branch owns what it yields")
+		c.needsCopy(op.typ)
 	}
 	if op.mode == invalid {
 		c.declarePatternInvalid(s.Pattern)
@@ -373,8 +405,31 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	t := c.assignTo(op, want, "let", op.pos)
 	c.keepBoxed(op, want, "the value of this let")
+	if op.borrowed && op.tempRef && !op.mixed && types.IsValue(op.typ) && !isView(t) {
+		// A value reached inside a temporary, an element of a call's
+		// result: the let takes a copy, and the temporary is dropped
+		// with the statement.
+		c.consume(op, "bind")
+	}
+	if op.borrowed && op.tempRef && !op.mixed && types.IsTrivial(op.typ) && !isView(t) && !arenaView(t) {
+		// A trivial value, a generic function's lent result made
+		// Point by its call (#608 step 11, part 5): the let reads it
+		// out of the temporary, a copy like any read of it.
+		op.borrowed, op.tempRef, op.v, op.field = false, false, nil, false
+		op.path, op.srcs, op.roots = nil, nil, nil
+	}
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
+	}
+	if op.borrowed && (s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) && !op.mixed && !isView(t) {
+		// A value bound to a variable that changes is copied: the
+		// variable owns its copy (valuecopy.go). Bound to a let, it
+		// stays a borrow until something would change what it reads
+		// (copyBorrow). A value read through a handle is copied from
+		// the start (SPEC §2.3): another handle may change the object
+		// where the checker cannot see it, and the let would otherwise
+		// count itself in the object and make that change trap.
+		c.consume(op, "bind")
 	}
 	bp, isBind := s.Pattern.(*ast.BindPat)
 	if isBind {
@@ -404,12 +459,24 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		}
 		if v.Borrowed && s.Mutable {
 			c.errorf(s.At, "%s holds a borrow and cannot be mut; a borrow is read-only", bp.Name)
+			if !op.field {
+				// A parameter bound to a variable that changes is
+				// kept: the variable owns it.
+				c.keeps(op.v)
+			}
 		}
+		c.hides.letValue = s.Value // a let does not narrow (hides.go)
 		c.declare(c.fn.scope, bp.Name, v, bp.At)
+		c.hides.letValue = nil
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
 		c.scopeHandle(v, s.Value)
+		n := len(c.fn.borrows)
 		c.recordBorrow(v, op, bp.At)
+		c.boundFrom(bp, op)
+		if len(c.fn.borrows) > n && types.IsValue(t) && !isView(t) && !op.mixed {
+			c.fn.borrows[n].init = s.Value // a value: may become a copy
+		}
 		if v.Borrowed {
 			c.keepXl(s, v, op)
 		}
@@ -425,11 +492,83 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.holdXl(s, op, "", s.At)
 		c.patDerefs = op.derefs
 	}
+	if id, ok := unparenExpr(s.Value).(*ast.Ident); ok && op.v != nil && op.v.IsParam && id.Name == op.v.Name() {
+		// A parameter taken apart whole: what the pattern binds is
+		// taken from it, and returned it moves out, never lent
+		// (lendsPart, #608 step 11, part 5).
+		c.fn.takeApart = true
+		defer func() { c.fn.takeApart = false }()
+	}
+	c.hides.letValue = s.Value // a let does not narrow (hides.go)
 	c.pattern(s.Pattern, t, op.borrowed, c.placesOf(op))
+	c.hides.letValue = nil
 	c.patDerefs = nil
+	c.boundFrom(s.Pattern, op)
 	if s.Mutable {
 		c.errorf(s.At, "let mut cannot destructure; use let, or declare each name with let mut")
 	}
+}
+
+// refuseWrittenOwn reports own written on a parameter or a receiver of
+// a function with a body (SPEC §2.1, #608 step 10): the body says
+// whether it keeps what it is given, and own is written only where
+// there is no body to read, a method of an interface or a function
+// type, and on the receivers of the methods the language calls by name
+// (modeFixed). The fix removes the word.
+func (c *Checker) refuseWrittenOwn(fd *funcDecl) {
+	d := fd.decl
+	sig := fd.obj.Sig
+	if !infersIn(fd) || d.Asm != nil || hasAttr(d.Attrs, "kernel") {
+		// A declaration with no body, a builtin, a C function or one
+		// written in assembly, states what code the checker does not
+		// see does with its arguments. A kernel's parameters are
+		// borrowed, and its check says so.
+		return
+	}
+	refuse := func(p *ast.Param, t types.Type) {
+		if p == nil || p.Mode != ast.Own || p.Variadic || p.Default != nil || t == nil || t == types.Typ[types.Invalid] {
+			// A variadic parameter and one with a default are told
+			// what is wrong with their own where they are checked.
+			return
+		}
+		fix := c.removeOwn(fd.file, p)
+		if _, tp := t.(*types.TypeParam); !tp && types.IsValue(t) && !isView(t) {
+			c.fixf(p.At, fix, "%s is a %s, a value, which is copied where it is taken: own says nothing here, write %s: %s", p.Name, t, p.Name, t)
+			return
+		}
+		c.fixf(p.At, fix, "own is written only where there is no body to read: %s's body says whether it keeps %s (it stores, returns, passes on or drops it); remove own, and end with drop(%s) where the body must consume it", d.Name, p.Name, p.Name)
+	}
+	if d.Receiver != nil && sig.Recv != nil {
+		refuse(d.Receiver, sig.Recv.Type)
+	}
+	for i, prm := range sig.Params {
+		if i < len(d.Params) {
+			refuse(d.Params[i], prm.Type)
+		}
+	}
+}
+
+// removeOwn is the fix that deletes the own written on p, and the
+// space after it, or nil when the source is not at hand.
+func (c *Checker) removeOwn(file string, p *ast.Param) *token.Fix {
+	src := c.srcs[file]
+	if src == nil || p.Type == nil {
+		return nil
+	}
+	from, to := p.At.Offset, p.Type.Pos().Offset
+	if from < 0 || to > len(src) || from >= to {
+		return nil
+	}
+	i := strings.Index(string(src[from:to]), "own")
+	if i < 0 {
+		return nil
+	}
+	off := from + i
+	end := off + len("own")
+	for end < to && (src[end] == ' ' || src[end] == '\t') {
+		end++
+	}
+	return &token.Fix{Title: "Remove own: the body says what it keeps", Edits: []token.Edit{{File: file, Off: off, End: end, New: ""}}}
 }
 
 // declarePatternInvalid declares the names a pattern binds as invalid,
@@ -511,6 +650,7 @@ func clonePlace(e ast.Expr) ast.Expr {
 
 func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	before := c.snapshot()
+	nerr := len(c.errors)
 	// The target: a mutable variable, or a field or element path rooted at
 	// one, or a path through ref mut.
 	var lhs *operand
@@ -528,7 +668,11 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		c.info.Uses[id] = v
 		if !v.Mutable && !(v.IsParam && v.Mode == ast.Mut) {
-			c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with let mut", id.Name)
+			if v.IsParam {
+				c.errorf(id.At, "cannot assign to %s: it is a parameter, which the function does not assign; work on a copy, let mut %s = %s, or take it as %s: mut %s to change the caller's", id.Name, id.Name, id.Name, id.Name, v.Type)
+			} else {
+				c.fixf(id.At, c.mutFix(v), "cannot assign to %s: it was declared with let; declare it with let mut", id.Name)
+			}
 		}
 		c.checkMutable(v, "assign to", id.At)
 		if v.Depth < c.fn.depth && v.Pkg == nil {
@@ -540,8 +684,12 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
 			c.fixOpen(rhs, v.Type)
 			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
+			if rhs.borrowed && !v.Borrowed && types.IsValue(v.Type) {
+				c.consume(rhs, "assign to "+id.Name) // copied
+			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
-				c.errorf(rhs.pos, "cannot store a borrow in %s; call .copy() for an owned value", id.Name)
+				c.errorf(rhs.pos, "cannot store a borrow in %s; %s", id.Name, copyOr(v.Type, "call .copy() for an owned value", cannotCopy(v.Type)+": store a value moved from its owner"))
+				c.needsCopy(v.Type)
 			}
 			c.consume(rhs, "assign to "+id.Name)
 			delete(c.fn.moved, v)
@@ -580,7 +728,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if lhs.arenaMut != "" {
 			if !lhs.arenaWhole {
-				c.errorf(s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back (docs/arenas.md)", lhs.arenaMut)
+				c.chapterf(chapterArenas, s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back", lhs.arenaMut)
 				c.expr(s.RHS, nil)
 				return
 			}
@@ -591,7 +739,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.errorf(s.At, "cannot assign to this expression; the target must be a variable, field, or element")
 		} else if !lhs.mutable {
 			if sel := c.arenaSelection(s.LHS); sel != nil {
-				c.errorf(s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value (docs/arenas.md)", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
+				c.chapterf(chapterArenas, s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
 			} else if lhs.v != nil {
 				c.fixf(s.At, c.mutFix(lhs.v), "cannot assign through %s: it is immutable; declare it with let mut", lhs.v.Name())
 			} else {
@@ -624,6 +772,22 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	if s.Op != token.ASSIGN {
+		if b, ok := lhs.typ.(*types.Basic); ok && b.Kind == types.String && s.Op == token.ADD_ASSIGN {
+			// s += t on a string appends: the call s.push(t), checked
+			// as that call from the start (#608 step 6).
+			c.restore(before)
+			call := &ast.CallExpr{At: s.At, Fun: &ast.SelectorExpr{At: s.At, X: s.LHS, Sel: "push"},
+				Args: []*ast.Arg{{At: s.RHS.Pos(), Value: s.RHS}}, End: s.RHS.Pos()}
+			c.info.StrAppends[s] = call
+			said := len(c.errors)
+			c.exprStmt(&ast.ExprStmt{X: call})
+			if said > nerr {
+				// The target's errors are said already, as an
+				// assignment's: the call's would say them again.
+				c.errors = c.errors[:said]
+			}
+			return
+		}
 		if simdCompound(lhs.typ, s.Op) || c.bitsSelection(s.LHS) != nil {
 			// v += w on a vector: v = v + w, whose operator is checked
 			// as a vector's (simd.go).
@@ -670,9 +834,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			// as % and the others are in an expression.
 			c.errorf(s.At, "%s needs an integer target, not %s", s.Op, lhs.typ)
 		}
-		if (s.Op == token.ADD_ASSIGN || s.Op == token.SUB_ASSIGN) && sizeAndOffset(lhs.typ, rhs.typ) {
-			c.info.SizeOffsets[s] = true
-		} else if !c.assignable(rhs, lhs.typ) {
+		if !c.assignable(rhs, lhs.typ) {
 			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
 		} else if rhs.isUntyped() {
 			c.recordType(rhs, lhs.typ)
@@ -683,8 +845,12 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	if sel := c.bitsSelection(s.LHS); sel != nil {
 		c.checkBitsConst(s.RHS, sel.Bits, sel.Recv)
 	}
+	if rhs.borrowed && types.IsValue(lhs.typ) {
+		c.consume(rhs, "assign") // copied
+	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
-		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
+		c.errorf(rhs.pos, "cannot store a borrow; %s", copyOr(lhs.typ, "call .copy() for an owned value", cannotCopy(lhs.typ)+": store a value moved from its owner"))
+		c.needsCopy(lhs.typ)
 	}
 	c.consume(rhs, "assign")
 }
@@ -707,8 +873,15 @@ func (c *Checker) sendStmt(s *ast.SendStmt) {
 	}
 	c.fixOpen(v, ct.Elem)
 	c.assignTo(v, ct.Elem, "send", v.pos)
+	if v.borrowed && types.IsValue(ct.Elem) {
+		c.consume(v, "send") // copied
+	}
 	if v.borrowed && !types.IsTrivial(ct.Elem) {
-		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. Send an owned value, copying with .copy() if needed")
+		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. %s", copyOr(ct.Elem, "Send an owned value, copying with .copy() if needed", "Send a value moved from its owner: "+cannotCopy(ct.Elem)))
+		c.needsCopy(ct.Elem)
+		if !v.field {
+			c.keeps(v.v)
+		}
 		return
 	}
 	c.consume(v, "send")
@@ -787,12 +960,36 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	if op.mode != value || (types.IsTrivial(op.typ) && !isView(op.typ)) {
 		return
 	}
+	c.noteLie(op)
+	if !sig.ResultBorrow && isSlice(sig.Result) && c.fn.outer != nil {
+		// A closure is a value, called where it is passed: what its
+		// slice viewed would be decided there, not here (#608 step 11,
+		// part 4).
+		if !c.fn.sliceResultSaid {
+			c.fn.sliceResultSaid = true
+			c.errorf(pos, "a closure's result cannot be a slice: a function value's result is a value; return a List, or declare a function, fn f(xs: %s) -> %s", sig.Result, sig.Result)
+		}
+		return
+	}
 	if !sig.ResultBorrow {
+		if op.borrowed && types.IsValue(op.typ) {
+			c.consume(op, "return") // copied
+			return
+		}
 		if op.borrowed {
 			if op.v != nil && op.v.IsParam {
-				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or return %s.copy()", op.v.Name(), sig.Result, op.v.Name())
+				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or %s", op.v.Name(), sig.Result,
+					copyOr(op.typ, fmt.Sprintf("return %s.copy()", op.v.Name()), fmt.Sprintf("take %s by own and return it (%s)", op.v.Name(), cannotCopy(op.typ))))
+				c.needsCopy(op.typ)
+				if !op.field && !c.lendsPart(op) {
+					c.keeps(op.v)
+				}
 			} else {
-				c.errorf(pos, "cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow %s'", sig.Result)
+				c.errorf(pos, "cannot return a borrow as an owned value; %s, or declare the result '-> borrow %s'", copyOr(op.typ, "return a .copy()", "return a value moved from its owner ("+cannotCopy(op.typ)+")"), sig.Result)
+				if !op.field && !c.lendsPart(op) {
+					c.keeps(op.v) // a name a let gave a parameter
+				}
+				c.needsCopy(op.typ)
 			}
 			return
 		}
@@ -813,7 +1010,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 				if c.fn.fn != nil {
 					fname = c.fn.fn.Name()
 				}
-				c.errorf(pos, "a borrowed result must derive from what %s was given of arenas, and this derives from %s; an arena made in a function is released when the function ends", fname, from)
+				c.chapterf(chapterArenas, pos, "a borrowed result must derive from what %s was given of arenas, and this derives from %s; an arena made in a function is released when the function ends", fname, from)
 				return
 			}
 		}
@@ -843,6 +1040,10 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 	}
 	if arenaView(sig.Result) && root != nil && regionOf(root) == nil {
 		// Any of the arena parameters, which are one arena.
+		return
+	}
+	if isSlice(sig.Result) && root != nil && !root.IsParam && !root.Borrowed {
+		c.errorf(pos, "a slice of %s, made in this function, does not outlive it; return a List, or a slice of %s", root.Name(), sig.From)
 		return
 	}
 	if root == nil || !root.IsParam || root.Name() != sig.From {
@@ -1034,6 +1235,7 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 		}
 	}
 	c.fn.moved = after
+	c.loopCopies(f)
 	c.fn.loops = c.fn.loops[:len(c.fn.loops)-1]
 	c.fn.loopDepth--
 	if f.label != "" {
@@ -1048,6 +1250,14 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 		return
 	}
 	c.openXl(s)
+	if lit, ok := unparenExpr(s.Iter).(*ast.ArrayLit); ok && lit.Type == nil {
+		// for x in [a, b, c]: the literal is only walked, and an array
+		// walks as a List does without allocating one.
+		if c.arrayArgs == nil {
+			c.arrayArgs = map[*ast.ArrayLit]bool{}
+		}
+		c.arrayArgs[lit] = true
+	}
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
 	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {
@@ -1076,6 +1286,7 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 				c.holdXl(s, iter, "", s.Iter.Pos())
 				c.patDerefs = iter.derefs
 			}
+			n0 := len(c.fn.borrows)
 			if borrowed && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
 				// The loop reads the collection's storage on every
 				// round, whether or not it binds an element that
@@ -1086,6 +1297,13 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 			}
 			c.pattern(s.Pattern, elem, borrowed, from)
 			c.patDerefs = nil
+			if (ii.Kind == IterList || ii.Kind == IterMap || ii.Kind == IterSet) && types.IsValue(iter.typ) && len(iter.derefs) == 0 {
+				// A value: the loop walks it as it was when the loop
+				// began (SPEC §2.9), a copy once the body changes it.
+				for i := n0; i < len(c.fn.borrows); i++ {
+					c.fn.borrows[i].loop = s
+				}
+			}
 		} else {
 			c.declarePatternInvalid(s.Pattern)
 		}
@@ -1129,11 +1347,35 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 			return nil
 		}
 		if rn, ok := sig.Result.(*types.Named); ok && rn.Origin() == c.optionType && len(sig.Params) == 0 {
-			if iter.v != nil && !iter.mutable {
+			// Through a handle, next() changes the object behind it: the
+			// handle must be ref mut, as for c.next() itself (lookupMethod
+			// reaches through one handle only).
+			if m.derefs > 0 {
+				r, isRef := iter.typ.(*types.Ref)
+				if !isRef || !r.Mut {
+					elem := iter.typ
+					if isRef {
+						elem = r.Elem
+					}
+					c.errorf(pos, "cannot iterate %s: next() takes the object by mut, and ref %s makes it immutable; use ref mut", iter.typ, elem)
+					return nil
+				}
+			}
+			// Through a ref mut handle the object changes, not the
+			// variable, as for c.next() itself.
+			if iter.v != nil && !iter.mutable && m.derefs == 0 {
 				c.fixf(pos, c.mutFix(iter.v), "cannot iterate %s: next() takes its receiver by mut and %s is immutable; declare it with let mut", iter.v.Name(), iter.v.Name())
 			}
-			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn}
+			return &IterInfo{Kind: IterNext, Elem: rn.Args[0], Borrowed: sig.ResultBorrow, NextSig: sig, NextFn: m.fn, Derefs: m.derefs}
 		}
+	}
+	subject := "this"
+	if iter.v != nil {
+		subject = iter.v.Name()
+	}
+	if msg := c.handleDeep(iter.typ, "next", subject, "iterate c"); msg != "" {
+		c.errorf(pos, "cannot iterate: %s", msg)
+		return nil
 	}
 	c.errorf(pos, "cannot iterate a value of type %s; it needs a next(mut) -> Option[T] method", iter.typ)
 	return nil
@@ -1199,6 +1441,9 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 	if consumed != nil {
 		// The loop ends on the subject that did not match, already consumed.
 		c.fn.moved[consumed] = s.Cond.Pos()
+		if consumed.IsParam {
+			c.info.MovedParams[consumed] = true
+		}
 	}
 }
 
@@ -1298,10 +1543,12 @@ func hasBreakExpr(e ast.Expr, depth int, label string) bool {
 // ---------------------------------------------------------------------------
 // defer, spawn, with, select
 
-func (c *Checker) deferStmt(s *ast.DeferStmt) {
+func (c *Checker) deferStmt(s *ast.ExitStmt) {
 	// A deferred statement runs at block exit, so its moves happen then.
 	saved := c.snapshot()
+	c.fn.inDefer++
 	c.stmt(s.Stmt)
+	c.fn.inDefer--
 	for v, p := range c.fn.moved {
 		if _, was := saved.moved[v]; !was {
 			c.fn.deferMoved[v] = p
@@ -1310,24 +1557,14 @@ func (c *Checker) deferStmt(s *ast.DeferStmt) {
 	c.restore(saved)
 }
 
-func (c *Checker) spawnStmt(s *ast.SpawnStmt) {
-	switch s.Call.(type) {
-	case *ast.CallExpr, *ast.FuncLit:
-	default:
-		c.errorf(s.At, "spawn takes a call or a closure")
+// isRegionType reports whether with may bind a value of type t: a task
+// scope, whose tasks end at the brace, or an arena, whose values do.
+func isRegionType(t types.Type) bool {
+	if _, ok := isTaskType(t, "Scope"); ok {
+		return true
 	}
-	c.spawning = true
-	c.escaping = true
-	op := c.expr(s.Call, nil)
-	c.spawning = false
-	if call, ok := s.Call.(*ast.CallExpr); ok && op.mode != invalid {
-		c.checkSpawnCall(s, call)
-	}
-	if fl, ok := s.Call.(*ast.FuncLit); ok {
-		if sig, ok := op.typ.(*types.Signature); ok && len(sig.Params) != 0 {
-			c.errorf(fl.At, "a spawned closure takes no parameters")
-		}
-	}
+	n, ok := t.(*types.Named)
+	return ok && n.Obj != nil && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "arena" && n.Obj.Name() == "Arena"
 }
 
 func (c *Checker) withStmt(s *ast.WithStmt) {
@@ -1342,6 +1579,9 @@ func (c *Checker) withStmt(s *ast.WithStmt) {
 			continue
 		}
 		t := c.assignTo(op, nil, "with", op.pos)
+		if !isRegionType(t) && t != types.Typ[types.Invalid] {
+			c.errorf(b.At, "with binds a task scope or an arena, a region nothing may leave; %s is a %s: bind it with let %s = ..., and it is dropped when the block ends (SPEC §2.8)", b.Name, t, b.Name)
+		}
 		if op.borrowed {
 			c.errorf(b.At, "with needs an owned value to release at block exit; %s is a borrow", b.Name)
 		}
@@ -1522,4 +1762,44 @@ func throughRefsOf(srcs []borrowPlace, from string) bool {
 		}
 	}
 	return true
+}
+
+// handleDeep says what is true of name on t, a handle to a handle, when
+// the value at the end of the handles has a field or method name, and
+// what to write instead (#1388): a field or method is reached through
+// one handle. subject is the expression's text, use what to write with
+// the inner handle c. It is "" when t is not a handle to a handle or
+// that value has no such name.
+func (c *Checker) handleDeep(t types.Type, name, subject, use string) string {
+	outer, ok := t.(*types.Ref)
+	if !ok {
+		return ""
+	}
+	last, ok := outer.Elem.(*types.Ref)
+	if !ok {
+		return ""
+	}
+	// The handle to the value itself, the last of the chain.
+	for {
+		r, isRef := last.Elem.(*types.Ref)
+		if !isRef {
+			break
+		}
+		last = r
+	}
+	end := last.Elem
+	has := c.lookupMethod(end, name) != nil
+	if st, isStruct := types.Underlying(end).(*types.Struct); isStruct && !has {
+		for _, f := range st.Fields {
+			if f.Name == name {
+				has = true
+				break
+			}
+		}
+	}
+	if !has {
+		return ""
+	}
+	return fmt.Sprintf("%s is a handle to a handle (%s): %s is on the %s at the end, and a field or method is reached through one handle; keep the handle to the %s in a variable where it is made, `let c = %s{ ... }`, and %s",
+		subject, t, name, end, end, last, use)
 }

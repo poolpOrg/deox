@@ -18,6 +18,7 @@ import "os"
 import "path"
 import "crypto/sha256"
 import "strings"
+import "task"
 
 enum Outcome {
     Digest(string)
@@ -36,7 +37,7 @@ enum Algo {
 
 fn hash_file(name: string, algo: Algo) -> Result[string, io.Error] {
     let f = os.open(name)?
-    defer f.close()
+    onexit f.close()
     let mut s = sha256.new()
     let mut b = blake3.new()
     loop {
@@ -53,7 +54,7 @@ fn hash_file(name: string, algo: Algo) -> Result[string, io.Error] {
     })
 }
 
-fn worker(jobs: own chan string, results: own chan Done, algo: Algo) {
+fn worker(jobs: chan string, results: chan Done, algo: Algo) {
     while let Some(name) = <-jobs {
         let outcome = match hash_file(name, algo) {
             Ok(d)  => Outcome.Digest(d)
@@ -65,14 +66,14 @@ fn worker(jobs: own chan string, results: own chan Done, algo: Algo) {
 
 // expand turns the paths into files, walking the directories.
 fn expand(paths: List[string]) -> Result[List[string], io.Error] {
-    let mut files = List[string]()
+    let mut files = [string][]
     for p in paths {
         if os.is_dir(p) {
             for f in os.walk(p)? {
-                if os.is_file(f) { files.push(f.copy()) }
+                if os.is_file(f) { files.push(f) }
             }
         } else {
-            files.push(p.copy())
+            files.push(p)
         }
     }
     return Ok(files)
@@ -80,19 +81,28 @@ fn expand(paths: List[string]) -> Result[List[string], io.Error] {
 
 // hash_all hashes the files with `workers` tasks and returns the
 // results sorted by name.
-fn hash_all(files: own List[string], workers: int, algo: Algo) -> List[Done] {
+fn hash_all(files: List[string], workers: int, algo: Algo) -> List[Done] {
     let jobs = chan string(64)
     let results = chan Done(64)
-    for _ in 0..workers { spawn worker(jobs.copy(), results.copy(), algo) }
     let n = files.len()
-    spawn fn() {
-        for f in files { jobs <- f.copy() }
-        close(jobs)
-    }
-    let mut out = List[Done]()
-    for _ in 0..n {
-        let d = <-results or break
-        out.push(d)
+    let mut out = [Done][]
+    with s = task.scope() {
+        for _ in 0..workers {
+            s.start(fn() {
+                worker(jobs, results, algo)
+                return Ok
+            })
+        }
+        s.start(fn() {
+            for f in files { jobs <- f }
+            close(jobs)
+            return Ok
+        })
+        for _ in 0..n {
+            let d = <-results or break
+            out.push(d)
+        }
+        s.wait() or panic("sum: a task failed")
     }
     out.sort(fn(a, b) => a.name < b.name)
     return out
@@ -102,9 +112,9 @@ fn report(done: List[Done]) -> bool {
     let mut ok = true
     for d in done {
         match d.outcome {
-            Digest(hex) => print(f"{hex}  {d.name}")
+            Digest(hex) => println(f"{hex}  {d.name}")
             Failed(why) => {
-                eprint(f"sum: {d.name}: {why}")
+                println(f"sum: {d.name}: {why}", to: os.stderr())
                 ok = false
             }
         }
@@ -115,13 +125,13 @@ fn report(done: List[Done]) -> bool {
 // check reads `digest  name` lines and hashes each name again. It
 // prints a verdict per file, or only the bad ones when quiet.
 fn check(list: string, workers: int, quiet: bool, algo: Algo) -> Result[bool, io.Error] {
-    let mut want = Map[string, string]()
-    let mut files = List[string]()
+    let mut want = [string, string]{}
+    let mut files = [string][]
     for line in os.read_lines(list)? {
         let parts = strings.split_n(line, "  ", 2)
         if parts.len() != 2 { continue }
-        let name = (parts.get(1) or "").copy()
-        want.insert(name.copy(), (parts.get(0) or "").copy())
+        let name = (parts.get(1) or "")
+        want.insert(name, (parts.get(0) or ""))
         files.push(name)
     }
     let mut ok = true
@@ -131,7 +141,7 @@ fn check(list: string, workers: int, quiet: bool, algo: Algo) -> Result[bool, io
             Failed(_)   => "MISSING"
         }
         if verdict != "OK" { ok = false }
-        if verdict != "OK" || !quiet { print(f"{d.name}: {verdict}") }
+        if verdict != "OK" || !quiet { println(f"{d.name}: {verdict}") }
     }
     return Ok(ok)
 }
@@ -145,22 +155,22 @@ fn selftest() -> Result[(), io.Error] {
     os.write_file("abc", "abc")?
     os.write_file("sub/big", strings.repeat("0123456789abcdef", 20000))?
     for i in 0..40 {
-        os.write_file(f"sub/deep/f{i:02}", strings.repeat(f"line {i}\n", (i * 100) as size))?
+        os.write_file(f"sub/deep/f{i:02}", strings.repeat(f"line {i}\n", (i * 100) as int))?
     }
-    let mut roots = List[string]()
+    let mut roots = [string][]
     roots.push("abc")
     roots.push("empty")
     roots.push("sub")
     let done = hash_all(expand(roots)?, 8, Sha256)
-    print(f"{done.len()} files")
-    let mut lines = List[string]()
+    println(f"{done.len()} files")
+    let mut lines = [string][]
     for d in done {
         match d.outcome {
             Digest(hex) => {
                 lines.push(f"{hex}  {d.name}")
-                if !strings.starts_with(d.name, "sub/deep/") { print(f"{hex}  {d.name}") }
+                if !strings.starts_with(d.name, "sub/deep/") { println(f"{hex}  {d.name}") }
             }
-            Failed(why) => print(f"{d.name}: {why}")
+            Failed(why) => println(f"{d.name}: {why}")
         }
     }
     // One worker must find what eight did.
@@ -171,28 +181,28 @@ fn selftest() -> Result[(), io.Error] {
         let b = done.get(i) or break
         match (a.outcome, b.outcome) {
             (Digest(x), Digest(y)) => { if x != y || a.name != b.name { same = false } }
-            _                      => { same = false }
+            _                      => same = false
         }
     }
-    print(f"one worker agrees: {same}")
+    println(f"one worker agrees: {same}")
     os.write_lines("list", lines)?
-    print(f"clean: {check("list", 4, true, Sha256)?}")
+    println(f"clean: {check("list", 4, true, Sha256)?}")
     // The same tree under BLAKE3.
     for d in hash_all(expand(roots)?, 8, Blake3) {
         match d.outcome {
-            Digest(hex) => { if !strings.starts_with(d.name, "sub/deep/") { print(f"blake3 {hex}  {d.name}") } }
-            Failed(why) => print(f"{d.name}: {why}")
+            Digest(hex) => { if !strings.starts_with(d.name, "sub/deep/") { println(f"blake3 {hex}  {d.name}") } }
+            Failed(why) => println(f"{d.name}: {why}")
         }
     }
     os.write_file("sub/deep/f07", "changed")?
     os.remove("sub/deep/f31")?
-    print(f"after a change and a removal: {check("list", 4, true, Sha256)?}")
+    println(f"after a change and a removal: {check("list", 4, true, Sha256)?}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()?
@@ -205,7 +215,7 @@ fn main() -> Result[(), Error] {
     flags.parse_or_exit(args)
     let workers = flags.get_int("jobs")
     if workers < 1 {
-        eprint("sum: -j needs at least 1")
+        eprintln("sum: -j needs at least 1")
         os.exit(2)
     }
     let name = flags.get_string("algorithm")
@@ -213,7 +223,7 @@ fn main() -> Result[(), Error] {
     if name == "blake3" {
         algo = Blake3
     } else if name != "sha256" {
-        eprint(f"sum: -a takes sha256 or blake3, not {name}")
+        eprintln(f"sum: -a takes sha256 or blake3, not {name}")
         os.exit(2)
     }
     let list = flags.get_string("check")
@@ -222,7 +232,7 @@ fn main() -> Result[(), Error] {
         return Ok
     }
     if flags.rest().len() == 0 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
     if !report(hash_all(expand(flags.rest())?, workers, algo)) { os.exit(1) }

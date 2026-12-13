@@ -26,7 +26,7 @@ fn next() -> u32 {
     return counter + 1
 }
 
-fn argc() -> size {
+fn argc() -> int {
     return os.args().len()
 }
 
@@ -34,7 +34,7 @@ fn deep(n: u32) -> u32 {
     return if n == 0 { 0 } else { deep(n - 1) + 1 }
 }
 
-fn element(i: size) -> u8 {
+fn element(i: int) -> u8 {
     let xs = [3]u8{}
     return xs[i]
 }
@@ -46,7 +46,7 @@ const slow: u64 = spin(1_000_000)  // ERROR "slow is not a constant: the evaluat
 
 const mutable: u32 = next()  // ERROR "mutable is not a constant: it reads counter, a package-level let mut, which may change while the program runs; declare mutable with let" // ERROR "in next at testdata/err/consteval.dx:26:"
 
-const process: size = argc()  // ERROR "process is not a constant: it calls os.args, which asks the running program's system or process; declare process with let" // ERROR "in argc at testdata/err/consteval.dx:30:"
+const process: int = argc()  // ERROR "process is not a constant: it calls os.args, which asks the running program's system or process; declare process with let" // ERROR "in argc at testdata/err/consteval.dx:30:"
 
 const nested: u32 = deep(2000)  // ERROR "nested is not a constant: calls nest more than 1000 deep; compute less at build time, or declare nested with let"
 
@@ -54,19 +54,19 @@ const outside: u8 = element(5)  // ERROR "outside is not a constant: its evaluat
 
 const via: u32 = traps + 1  // ERROR "via is not a constant: its evaluation traps: traps is not a constant: a multiplication overflows"
 
-fn make_sine() -> [4]f64 {
-    let mut t = [4]f64{}
-    for i in 0..4 as size {
-        t[i] = math.sin(i as f64 * 0.5)
+fn make_sine() -> [4]float {
+    let mut t = [4]float{}
+    for i in 0..4 as int {
+        t[i] = math.sin(i as float * 0.5)
     }
     return t
 }
 
-fn to_byte(x: f64) -> u8 {
+fn to_byte(x: float) -> u8 {
     return x as u8
 }
 
-const sine: [4]f64 = make_sine()  // ERROR "sine is not a constant: math.sin is computed by the target's C library and never at build time, so that one call has one result on a target (SPEC §4.3); declare sine with let to compute it at start-up" // ERROR "in make_sine at testdata/err/consteval.dx:"
+const sine: [4]float = make_sine()  // ERROR "sine is not a constant: math.sin is computed by the target's C library and never at build time, so that one call has one result on a target (SPEC §4.3); declare sine with let to compute it at start-up" // ERROR "in make_sine at testdata/err/consteval.dx:"
 
 const too_big: u8 = to_byte(255.5 + 1.0)  // ERROR "too_big is not a constant: its evaluation traps: a conversion to u8 does not fit" // ERROR "in to_byte at testdata/err/consteval.dx:"
 
@@ -90,7 +90,7 @@ const refused: u8 = refuse()  // ERROR "refused is not a constant: its evaluatio
 const wide_trap: u128 = u128.max as u128 + bit(1) as u128  // ERROR "wide_trap is not a constant: its evaluation traps: an addition overflows"
 
 fn counts() -> Map[string, int] {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("a", 1)
     return m
 }

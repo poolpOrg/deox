@@ -444,7 +444,9 @@ func TestPasswordsInterop(t *testing.T) {
 		}
 		rng := rand.New(rand.NewSource(1119))
 		var reqs, pws []string
-		for i, c := range []struct{ m, t, p int }{{8, 1, 1}, {64, 2, 2}, {100, 3, 3}, {1024, 1, 4}, {37, 2, 1}, {65536, 1, 4}} {
+		// At hash_with's floor and above (OWASP's rows of equal
+		// strength), with lanes that do and do not divide the memory.
+		for i, c := range []struct{ m, t, p int }{{7168, 5, 1}, {9216, 4, 3}, {12288, 3, 2}, {19456, 2, 4}, {47104, 1, 1}, {65536, 1, 4}} {
 			pw := make([]byte, []int{0, 1, 12, 72, 100, 20}[i])
 			rng.Read(pw)
 			pws = append(pws, hexOr(pw))

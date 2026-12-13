@@ -24,27 +24,29 @@
 // password needs pbkdf2 or better. `sum(key + msg)` with the full
 // 64-byte digest is not a MAC either; hmac is.
 //
-// Where the processor has ARMv8.2's SHA512 instructions, the blocks
-// are compressed by them (docs/hwcrypto.md); otherwise, and on amd64
-// for now, this is portable scalar code with the 80 rounds written out and the
-// state held in locals; it uses no SIMD. Its control flow and memory
+// Where the processor has SHA-512's instructions, ARMv8.2's SHA512 or
+// Intel's, the blocks are compressed by them, and on amd64 without them
+// by a kernel on AVX2 and BMI2 (docs/hwcrypto.md); otherwise this is
+// portable scalar code with the 80 rounds written out and the state
+// held in locals; it uses no SIMD. Its control flow and memory
 // access depend on the length of the input and never on its bytes: the
 // function is additions, rotations and bitwise logic on 64-bit words,
 // with no table indexed by data and no branch on data. The state is
 // not wiped from memory.
+import "encoding/binary"
 import "encoding/hex"
 import "io"
 
 /// The size of a SHA-512 digest in bytes.
-pub let digest_size: size = 64
+pub let digest_size: int = 64
 /// The size of a SHA-384 digest in bytes.
-pub let digest_size384: size = 48
+pub let digest_size384: int = 48
 /// The size of a SHA-512/256 digest in bytes.
-pub let digest_size512_256: size = 32
+pub let digest_size512_256: int = 32
 /// The size of a SHA-512/224 digest in bytes.
-pub let digest_size512_224: size = 28
+pub let digest_size512_224: int = 28
 /// The size in bytes of the blocks the hash works on, which HMAC needs.
-pub let block_size: size = 128
+pub let block_size: int = 128
 
 /// A hash in progress, any of the four. It holds no pointers: a copy
 /// is an independent hash from the same point.
@@ -52,14 +54,14 @@ pub struct Hasher {
     h: [8]u64
     // The bytes not yet compressed: fewer than a block.
     buf: [128]u8
-    held: size
+    held: int
     // The length of everything fed, in bytes.
     total: u64
     // The length of the digest in bytes.
-    out: size
+    out: int
 }
 
-fn start(h: [8]u64, out: size) -> Hasher {
+fn start(h: [8]u64, out: int) -> Hasher {
     return Hasher{ h: h, buf: [128]u8{}, held: 0, total: 0, out: out }
 }
 
@@ -129,9 +131,7 @@ pub fn sum(s: string) -> string {
 }
 
 /// The SHA-512 digest of s in lowercase hex.
-pub fn hex_sum(s: string) -> string {
-    return hex.encode(sum(s))
-}
+pub fn hex_sum(s: string) -> string => hex.encode(sum(s))
 
 /// The SHA-384 digest of s, as 48 raw bytes.
 pub fn sum384(s: string) -> string {
@@ -141,9 +141,7 @@ pub fn sum384(s: string) -> string {
 }
 
 /// The SHA-384 digest of s in lowercase hex.
-pub fn hex_sum384(s: string) -> string {
-    return hex.encode(sum384(s))
-}
+pub fn hex_sum384(s: string) -> string => hex.encode(sum384(s))
 
 /// The SHA-512/256 digest of s, as 32 raw bytes.
 pub fn sum512_256(s: string) -> string {
@@ -153,9 +151,7 @@ pub fn sum512_256(s: string) -> string {
 }
 
 /// The SHA-512/256 digest of s in lowercase hex.
-pub fn hex_sum512_256(s: string) -> string {
-    return hex.encode(sum512_256(s))
-}
+pub fn hex_sum512_256(s: string) -> string => hex.encode(sum512_256(s))
 
 /// The SHA-512/224 digest of s, as 28 raw bytes.
 pub fn sum512_224(s: string) -> string {
@@ -165,9 +161,7 @@ pub fn sum512_224(s: string) -> string {
 }
 
 /// The SHA-512/224 digest of s in lowercase hex.
-pub fn hex_sum512_224(s: string) -> string {
-    return hex.encode(sum512_224(s))
-}
+pub fn hex_sum512_224(s: string) -> string => hex.encode(sum512_224(s))
 
 // compress folds one block, as sixteen big-endian words, into the
 // state. The eight working variables and the sixteen words of the
@@ -517,11 +511,7 @@ fn compress(st: mut [8]u64, m: [16]u64) {
 // The sixteen big-endian words of a buffered block.
 fn words(b: [128]u8) -> [16]u64 {
     let mut m = [16]u64{}
-    for i in 0..16 as size {
-        let mut w: u64 = 0
-        for j in 0..8 as size { w = (w << 8) | b[8 * i + j] as u64 }
-        m[i] = w
-    }
+    for i in 0..16 as int { m[i] = binary.get_u64_be(b, 8 * i) }
     return m
 }
 
@@ -529,7 +519,7 @@ fn words(b: [128]u8) -> [16]u64 {
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, n as u64)
-    let mut at: size = 0
+    let mut at: int = 0
     if h.held > 0 {
         while h.held < 128 && at < n {
             h.buf[h.held] = data[at]
@@ -601,9 +591,9 @@ pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
 pub fn (h: Hasher) sum() -> string {
     let mut d = [64]u8{}
     h.sum_into(&d)
-    let mut out = strbuf()
-    for i in 0..h.out { out.push_byte(d[i]) }
-    return out.into_string()
+    let mut out = ""
+    out.push_bytes(d[..h.out])
+    return out
 }
 
 /// Writes the digest of everything fed so far to the front of out and
@@ -616,31 +606,25 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     let mut st = h.h
     let mut block = h.buf
     block[h.held] = 0x80
-    for i in h.held + 1..128 as size { block[i] = 0 }
+    for i in h.held + 1..128 as int { block[i] = 0 }
     if h.held >= 112 {
         compress1(&st, words(block))
-        for i in 0..128 as size { block[i] = 0 }
+        for i in 0..128 as int { block[i] = 0 }
     }
     // The length in bytes is kept in 64 bits, so its top three bits
     // are all that reaches the upper half of the length in bits.
     block[119] = u8.truncate(h.total >> 61)
     let bits = h.total << 3
-    for i in 0..8 as size { block[120 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
+    for i in 0..8 as int { block[120 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
     compress1(&st, words(block))
     for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> (56 - 8 * (i % 8)) as u64) }
 }
 
 /// sum in lowercase hex.
-pub fn (h: Hasher) hex_sum() -> string {
-    return hex.encode(h.sum())
-}
+pub fn (h: Hasher) hex_sum() -> string => hex.encode(h.sum())
 
 /// The size in bytes of the blocks this hash works on: 128.
-pub fn (h: Hasher) block_size() -> size {
-    return block_size
-}
+pub fn (h: Hasher) block_size() -> int => block_size
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Hasher) digest_size() -> size {
-    return h.out
-}
+pub fn (h: Hasher) digest_size() -> int => h.out

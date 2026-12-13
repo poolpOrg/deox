@@ -1,6 +1,7 @@
 // The snippets of docs/from-go.md, in one program that compiles.
 import "os"
 import "strings"
+import "task"
 
 struct Point {
     x: int
@@ -16,20 +17,20 @@ enum MathError {
     DivideByZero
 }
 
-fn (e: MathError) message() -> string { return "division by zero" }
+fn (e: MathError) message() -> string => "division by zero"
 
 interface Named {
     fn name() -> string
 }
 
-fn (p: Point) name() -> string { return f"({p.x}, {p.y})" }
+fn (p: Point) name() -> string => f"({p.x}, {p.y})"
 
 fn (p: mut Point) scale(k: int) {
     p.x *= k
     p.y *= k
 }
 
-fn add(a: int, b: int) -> int { return a + b }
+fn add(a: int, b: int) -> int => a + b
 
 pub fn area(s: Shape) -> int {
     return match s {
@@ -45,36 +46,34 @@ fn divide(a: int, b: int) -> Result[int, MathError] {
 
 fn first[T: copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
-    return Some(xs[0].copy())
+    return Some(xs[0])
 }
 
 fn find(ps: []Point, x: int) -> Option[Point] {
     for p in ps {
-        if p.x == x { return Some(p.copy()) }
+        if p.x == x { return Some(p) }
     }
     return None
 }
 
-fn worker(ch: own chan int) {
-    ch <- 42
-}
+fn worker(ch: chan int) => ch <- 42
 
-fn describe[T: Named](v: T) -> string { return v.name() }
+fn describe[T: Named](v: T) -> string => v.name()
 
 fn main() -> Result[(), Error] {
     let x = 1
     let mut count = 0
     let name: string = "ada"
-    defer print("done")
+    onexit println("done")
 
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(4)
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m["k"] = x
     let v = m.get("k") or 0
     for i in 0..10 { count += i }
-    for x in xs { count += x }
-    for (k, v) in m { print(f"{k}={v}") }
+    for n in xs { count += n }
+    for (key, val) in m { println(f"{key}={val}") }
     while count > 40 { count -= 1 }
     loop { break }
 
@@ -85,35 +84,35 @@ fn main() -> Result[(), Error] {
 
     let mut p = Point{ x: 1, y: 2 }
     p.scale(2)
-    let found = find([p.copy()], 2)
-    if let Some(hit) = found { print(describe(hit)) }
+    let found = find([p], 2)
+    if let Some(hit) = found { println(describe(hit)) }
 
     let b: u8 = 200
     let wide = b as int + add(q, r)
-    let doubled = xs.map(fn(x) => x * 2)
+    let doubled = xs.map(fn(n) => n * 2)
     let s = f"{name} has {count}"
-    print(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
-    print(f"{strings.trim_space(text).len() > 0}")
+    println(f"{s} {v} {wide} {doubled.len()} {first(xs) or 0} {area(Rect(w: 2, h: 3))}")
+    println(f"{strings.trim_space(text).len() > 0}")
 
     let ch = chan int(1)
-    spawn worker(ch.copy())
+    let g = task.group()
+    let tx = ch
+    g.start(fn() { worker(tx) })
     let got = <-ch or 0
     ch <- 1
     select {
-        case n := <-ch: print(f"{got} then {n or 0}")
-        default:        print("nothing yet")
+        n = <-ch => println(f"{got} then {n or 0}")
+        _        => println("nothing yet")
     }
     return Ok
 }
 
-fn dial(addr: string, timeout: int = 30) -> int {
-    return addr.len() as int + timeout
-}
+fn dial(addr: string, timeout: int = 30) -> int => addr.len() as int + timeout
 
 fn join(parts: ..string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for p in parts { sb.push(p) }
-    return sb.into_string()
+    return sb
 }
 
 fn arguments() -> string {

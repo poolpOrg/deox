@@ -5,13 +5,23 @@
 // between the load and the store lets the other in, and some seed
 // loses an increment.
 import "sync"
+import "task"
 
 @test fn keeps_every_increment() {
     let n = sync.atomic(0)
     let wg = sync.wait_group()
     wg.add(2)
-    spawn bump(n.copy(), wg.copy())
-    spawn bump(n.copy(), wg.copy())
-    wg.wait()
+    with s = task.scope() {
+        s.start(fn() {
+            bump(n.copy(), wg.copy())
+            return Ok
+        })
+        s.start(fn() {
+            bump(n.copy(), wg.copy())
+            return Ok
+        })
+        wg.wait()
+        s.wait() or panic("a task failed")
+    }
     assert(n.load() == 100, f"two tasks of fifty increments left {n.load()}")
 }

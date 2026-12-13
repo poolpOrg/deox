@@ -6,7 +6,7 @@
 // decimal_test.dx draws the same operands and compares the checksum of
 // each block of 50 cases.
 
-let case_count: size = 4000
+let case_count: int = 4000
 
 // The checksum of each block of cases.
 let block_sums: [80]u64 = [

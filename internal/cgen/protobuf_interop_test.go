@@ -63,6 +63,12 @@ message M {
   repeated bool bits = 34;
   repeated float floats = 35;
   map<string, sint32> zz = 36;
+  oneof body {
+    string text = 37;
+    Inner part = 38;
+    sint64 delta = 39;
+    Color hue = 40;
+  }
 }
 `
 
@@ -82,6 +88,10 @@ attrs { key: "k" value: "v" } counts { key: "n" value: -3 }
 byid { key: -1 value { a: 2 s: "x" } } names_by { key: 18446744073709551615 value: "max" }
 bits: [true, false] floats: [-1] zz { key: "z" value: -2 }`},
 	{"maps", protobufMaps()},
+	{"oneoftext", `text: ""`},
+	{"oneofpart", `part {}`},
+	{"oneofdelta", `delta: -1`},
+	{"oneofhue", `hue: RED`},
 }
 
 func protobufMaps() string {
@@ -180,12 +190,19 @@ func TestProtobufTagMistakes(t *testing.T) {
 	cases := map[string]string{
 		"notag":    `protobuf: field a has no field number: give it one, @tag("proto", "1")`,
 		"zigzag":   "protobuf: field a: zigzag is for i32 and i64, and this is u32",
-		"twice":    "protobuf: field c has the number 2 of a field before it",
-		"twicedec": "protobuf: field c has the number 2 of a field before it",
+		"twice":    "protobuf: field c has the number 2 of a field before it, a",
+		"twicedec": "protobuf: field c has the number 2 of a field before it, a",
 		"zero":     `protobuf: field a: the field number in "0" is not 1 to 536870911`,
 		"large":    `protobuf: field a: the field number in "536870912" is not 1 to 536870911`,
 		"unknown":  `protobuf: field a: "packed" in "1,packed" is not zigzag, fixed or unpacked`,
 		"unpacked": "protobuf: field a: unpacked is for a list of numbers, and this is a list of strings",
+		"vnotag":   `protobuf: variant B has no field number: give it one, @tag("proto", "1")`,
+		"vtwo":     "protobuf: variant A holds 2 values, and a member of a oneof holds one: A(T)",
+		"vshared":  "protobuf: variant B has the number 1 of variant A",
+		"vzigzag":  "protobuf: variant A: zigzag is for i32 and i64, and this is a string",
+		"vfield":   "protobuf: field o, a oneof, has the number 2 of a field before it, a",
+		"vnumber":  `protobuf: field o is a oneof, numbered by its variants: tag it @tag("proto", "oneof")`,
+		"notoneof": `protobuf: field a: "oneof" is for an Option of an enum that is a protobuf.Oneof`,
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {

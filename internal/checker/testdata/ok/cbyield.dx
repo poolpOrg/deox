@@ -6,6 +6,7 @@
 import "ffi"
 import "sync"
 import "time"
+import "task"
 
 let mut ran: int = 0
 let mut inside: int = 0
@@ -24,9 +25,9 @@ fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     return 0 as ffi.c_int
 }
 
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
-fn mark(done: own sync.WaitGroup) {
+fn mark(done: sync.WaitGroup) {
     ran = 1
     done.done()
 }
@@ -34,11 +35,13 @@ fn mark(done: own sync.WaitGroup) {
 fn main() {
     let done = sync.wait_group()
     done.add(1)
-    spawn mark(done.copy())
+    let tasks = task.group()
+    let d = done.copy()
+    tasks.start(fn() { mark(d) })
     let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
     unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
-    print(f"inside the callbacks: {inside}")
+    println(f"inside the callbacks: {inside}")
     done.wait()
-    print(f"after the wait: {ran}")
-    print(f"{xs[0] as int} {xs[1] as int} {xs[6] as int} {xs[7] as int}")
+    println(f"after the wait: {ran}")
+    println(f"{xs[0] as int} {xs[1] as int} {xs[6] as int} {xs[7] as int}")
 }

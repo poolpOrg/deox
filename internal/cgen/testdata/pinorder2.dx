@@ -1,0 +1,9 @@
+// The same two operands the other way round: the shift by a count of
+// 64 is written first and panics first (pin).
+fn main() {
+    let a: i64 = 9223372036854775807
+    let n = 64
+    let one: i64 = 1
+    println("before")
+    println(f"{(one << n) + (a + one)}")
+}

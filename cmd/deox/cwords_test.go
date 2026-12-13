@@ -25,14 +25,14 @@ var cMacros = strings.Fields(`errno EOF NULL unix linux stdin stdout stderr asse
 	EINVAL ENOENT EMFILE SIGINT BUFSIZ RAND_MAX INT_MAX SIZE_MAX M_PI M_PI_2 st_atime st_mtime
 	sa_handler si_pid s6_addr h_addr d_fileno alloca offsetof va_start va_arg sun i386 __x _X
 	__func__ __LINE__ __FILE__ NAN INFINITY isnan fd_set FD_SET timeradd WNOHANG
-	S_ISDIR O_RDONLY PATH_MAX CHAR_BIT TRUE FALSE environ main link borrow where`)
+	S_ISDIR O_RDONLY PATH_MAX CHAR_BIT TRUE FALSE environ main link borrow`)
 
-// dxKeywords cannot be names in deoxlang at all. link, borrow, default
-// and where are keywords only where the grammar expects them, so they
-// are names here: default is C's too, and the others join the lists.
+// dxKeywords cannot be names in deox at all. link, borrow and default
+// are keywords only where the grammar expects them, so they are names
+// here: default is C's too, and the others join the lists.
 var dxKeywords = strings.Fields(`fn let var pub struct enum interface type import if else for while loop
-	match return break continue spawn select case chan defer errdefer unsafe asm extern
-	own mut ref mut weak discard or true false nil`)
+	match return break continue select chan onexit onerror unsafe asm extern
+	own mut ref mut weak discard or in as with where true false nil`)
 
 // cWordsProgram writes a program in which every name of the two lists
 // that the language allows is a struct field, an enum variant, a named
@@ -112,7 +112,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range names {
 		w("    {\n        let %s = %d\n        sum += %s\n    }", n, i+1, n)
 	}
-	w("    return sum\n}\n\nfn owned_locals() -> int {\n    let mut sum: size = 0")
+	w("    return sum\n}\n\nfn owned_locals() -> int {\n    let mut sum: int = 0")
 	for i, n := range names {
 		w("    {\n        let %s = f\"{sum}\"\n        sum += %s.len() - %s.len() + %d\n    }", n, n, n, i+1)
 	}
@@ -152,15 +152,15 @@ func cWordsProgram() (src, want string) {
 	}
 	w("    return sum\n}\n")
 	w("fn main() {")
-	w("    print(f\"fields {fields()}\")")
-	w("    print(f\"variants {variants()}\")")
-	w("    print(f\"payloads {payloads()}\")")
-	w("    print(f\"params {params()}\")")
-	w("    print(f\"locals {locals()} {owned_locals()}\")")
-	w("    print(f\"labels {labels(3)}\")")
-	w("    print(f\"functions {functions()}\")")
-	w("    print(f\"methods {methods()}\")")
-	w("    print(f\"slots {slots(Boxed{ k: 0 })}\")")
+	w("    println(f\"fields {fields()}\")")
+	w("    println(f\"variants {variants()}\")")
+	w("    println(f\"payloads {payloads()}\")")
+	w("    println(f\"params {params()}\")")
+	w("    println(f\"locals {locals()} {owned_locals()}\")")
+	w("    println(f\"labels {labels(3)}\")")
+	w("    println(f\"functions {functions()}\")")
+	w("    println(f\"methods {methods()}\")")
+	w("    println(f\"slots {slots(Boxed{ k: 0 })}\")")
 	w("}")
 	all, fn := tri(len(names)), tri(len(funcs))
 	want = fmt.Sprintf("fields %d\nvariants %d\npayloads %d\nparams %d\nlocals %d %d\nlabels %d\nfunctions %d\nmethods %d\nslots %d\n",

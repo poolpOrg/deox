@@ -164,8 +164,14 @@ func TestFString(t *testing.T) {
 func TestInterfaceReceiverMode(t *testing.T) {
 	f := parseOK(t, "interface It { type Item\n fn next(mut) -> Option[Item] }")
 	d := f.Decls[0].(*ast.InterfaceDecl)
-	if len(d.AssocTypes) != 1 || d.AssocTypes[0] != "Item" {
-		t.Fatalf("assoc types: %v", d.AssocTypes)
+	if len(d.AssocTypes) != 1 || d.AssocTypes[0].Name != "Item" || len(d.AssocTypes[0].Bounds) != 0 {
+		t.Fatalf("assoc types: %s", ast.Sprint(d))
+	}
+	// type Failure: Error + Formattable, a bound on an associated type
+	// (#1441).
+	bd := parseOK(t, "interface Sender { type Failure: Error + Formattable\n fn send() -> Result[int, Failure] }").Decls[0].(*ast.InterfaceDecl)
+	if len(bd.AssocTypes) != 1 || bd.AssocTypes[0].Name != "Failure" || len(bd.AssocTypes[0].Bounds) != 2 {
+		t.Fatalf("a bounded associated type: %s", ast.Sprint(bd))
 	}
 	m := d.Methods[0]
 	if m.Receiver == nil || m.Receiver.Mode != ast.Mut || len(m.Params) != 0 {
@@ -198,7 +204,11 @@ func TestInterfaceMethodAttrs(t *testing.T) {
 }
 
 func TestErrorsAndRecovery(t *testing.T) {
-	_, err := ParseFile("t.dx", []byte("fn f( {\n}\nfn g() { let }\nfn h() { }"))
+	src, err := os.ReadFile("testdata/errors/recovery.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ParseFile("t.dx", src)
 	if err == nil {
 		t.Fatal("expected errors")
 	}
@@ -213,38 +223,31 @@ func TestErrorsAndRecovery(t *testing.T) {
 	}
 }
 
-// An error inside an f-string's braces is reported where it is, and
-// does not take the statement around it away; a keyword used as a name
-// is said to be one.
+// TestMessages parses each testdata/errors/messageNN.dx, as the file
+// t.dx, and checks that its errors hold the text of messageNN.want: an
+// error inside an f-string's braces is reported where it is, and does
+// not take the statement around it away; a keyword used as a name is
+// said to be one; and the other refusals with their messages. The
+// front end in deox is compared with this parser on the same files
+// (tools/frontend/compare_test.go).
 func TestMessages(t *testing.T) {
-	cases := []struct {
-		src  string
-		want string
-	}{
-		{"fn main() {\n    print(f\"{1 +}\")\n}", "t.dx:2:17: in f-string: expected expression"},
-		{"fn main() {\n    let t = (1, 2)\n    print(f\"{t.}\")\n}", "in f-string: expected identifier"},
-		{"fn main() {\n    print(f\"{up(\\\"a\\\")} {1}\")\n}", "t.dx:2:17: inside the braces of an f-string a string is written with plain quotes, without backslashes"},
-		{"fn main() {\n    let mut own = 1\n}", "own is a keyword and cannot be used as a name"},
-		{"struct S {\n    case: int\n}", "case is a keyword and cannot be used as a name"},
-		{"fn main() {\n    mut x = 1\n}", "t.dx:2:5: a mutable binding is declared with let mut: let mut x = ..."},
-		{"fn main() {\n    var x = 1\n}", "t.dx:2:5: a mutable binding is declared with let mut, not var: let mut x = ..."},
-		{"mut x: int = 1", "t.dx:1:1: a mutable binding is declared with let mut"},
-		{"fn main() {\n    struct P { x: int }\n}", "t.dx:2:5: struct opens a declaration, and declarations stand at package level; move this one out of the function"},
-		{"fn main() {\n    type Id = int\n}", "t.dx:2:5: type opens a declaration, and declarations stand at package level"},
-		{"fn main() {\n    import \"os\"\n}", "t.dx:2:5: import opens a declaration, and declarations stand at package level"},
-		{"fn run(f: fn(n: int = 3) -> int) { }", "t.dx:1:21: a function type does not carry defaults: a call through a function value passes every argument"},
-		{"fn run(f: fn(xs: ..int) -> int) { }", "t.dx:1:18: a function type has no variadic part: only a declared function takes 'xs: ..T'; write the slice, []T"},
-		{"fn main() {\n    let f = fn(n: int = 3) => n\n}", "t.dx:2:23: a closure's parameter takes no default"},
-		{"fn main() {\n    let f = fn(xs: ..int) => 1\n}", "t.dx:2:20: a closure has no variadic part"},
-		{"let y = -x ** 2", "t.dx:1:9: -x ** 2 could be read two ways; write -(x ** 2) or (-x) ** 2"},
-		{"let y = ~m ** k", "t.dx:1:9: ~m ** k could be read two ways; write ~(m ** k) or (~m) ** k"},
-		{"let y = a ** b ** c", "t.dx:1:16: a ** b ** c could be read two ways; write (a ** b) ** c or a ** (b ** c)"},
-		{"fn main() {\n    print(f\"{2 ** n ** 2}\")\n}", "in f-string: 2 ** n ** 2 could be read two ways; write (2 ** n) ** 2 or 2 ** (n ** 2)"},
+	files, err := filepath.Glob("testdata/errors/message*.dx")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no cases in testdata/errors: %v", err)
 	}
-	for _, tc := range cases {
-		_, err := ParseFile("t.dx", []byte(tc.src))
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%q: got %v, want an error containing %q", tc.src, err, tc.want)
+	for _, file := range files {
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(strings.TrimSuffix(file, ".dx") + ".want")
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := strings.TrimSuffix(string(want), "\n")
+		_, perr := ParseFile("t.dx", src)
+		if perr == nil || !strings.Contains(perr.Error(), w) {
+			t.Errorf("%s: got %v, want an error containing %q", file, perr, w)
 		}
 	}
 }
@@ -281,9 +284,246 @@ func TestAs(t *testing.T) {
 	for _, src := range []string{"let x = n as time.Duration", "let x = p as (int, string)", "let x = q as [4]u8"} {
 		conv(value(src))
 	}
-	// as stays a name where no operand comes before it.
-	if _, ok := value("let x = as + 1").(*ast.BinaryExpr); !ok {
-		t.Fatal("as should be a name in operand position")
+}
+
+// in, as, with and where are reserved (#901): each is refused as a name
+// with the message every keyword gets, and each still does its work.
+func TestReservedWords(t *testing.T) {
+	for src, word := range map[string]string{
+		"fn f() {\n    for in in 0..3 { }\n}":                "in",
+		"fn f(as: int) { }":                                  "as",
+		"fn f() {\n    let with = 1\n}":                      "with",
+		"fn f(where: int) { }":                               "where",
+		"struct S {\n    in: int\n}":                         "in",
+		"fn f() -> int {\n    return as\n}":                  "as",
+		"fn f(s: S) -> int => s.with":                        "with",
+		"fn f() {\n    g(where: 1)\n}":                       "where",
+		"fn f() {\n    where:\n    loop { }\n}":              "where",
+		"fn f() {\n    match x {\n        as => 1\n    }\n}": "as",
+	} {
+		want := word + " is a keyword and cannot be used as a name; pick another"
+		_, err := ParseFile("test.dx", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
+		}
+	}
+	parseOK(t, "fn f[T](xs: List[T]) -> int where T: ordered {\n    with a = arena.new() {\n        for x in xs { g(x as int) }\n    }\n    return 0\n}")
+	// A build condition's with("name"), and an asm operand's in(reg).
+	parseOK(t, "@build(os == \"linux\" && with(\"blas\"))\nfn f() { }")
+	parseOK(t, "fn f(a: u64) {\n    unsafe {\n        asm {\n            amd64 {\n                \"nop\"\n                in(reg) a\n                d = in(reg) a\n            }\n        }\n    }\n}")
+}
+
+// TestArrowBodies: an if, an else, a for and a while take `=> stmt`, the
+// block of that one statement (#900).
+func TestArrowBodies(t *testing.T) {
+	body := func(src string) []ast.Stmt {
+		t.Helper()
+		return parseOK(t, "fn f() {\n"+src+"\n}").Decls[0].(*ast.FuncDecl).Body.Stmts
+	}
+	arrow := func(b *ast.Block) ast.Stmt {
+		t.Helper()
+		if b == nil || !b.Arrow || len(b.Stmts) != 1 {
+			t.Fatalf("not a => body of one statement: %s", ast.Sprint(b))
+		}
+		return b.Stmts[0]
+	}
+	if _, ok := arrow(body("for x in xs => total += x")[0].(*ast.ForStmt).Body).(*ast.AssignStmt); !ok {
+		t.Error("for: the body should be the assignment")
+	}
+	if _, ok := arrow(body("while n > 0 => n -= 1")[0].(*ast.WhileStmt).Body).(*ast.AssignStmt); !ok {
+		t.Error("while: the body should be the assignment")
+	}
+	if _, ok := arrow(body("while let Some(v) = <-ch => out <- v")[0].(*ast.WhileStmt).Body).(*ast.SendStmt); !ok {
+		t.Error("while let: the body should be the send")
+	}
+	// if, else if and else, the else on a line of its own too.
+	for _, src := range []string{"if a => f() else if b => g() else => h()", "if a => f()\nelse if b => g()\nelse => h()"} {
+		s := body(src)[0].(*ast.IfStmt)
+		arrow(s.Then)
+		elif := s.Else.(*ast.IfStmt)
+		arrow(elif.Then)
+		arrow(elif.Else.(*ast.Block))
+	}
+	// The two forms mix, and after =>, a { opens a block.
+	s := body("if a { f() } else => g()")[0].(*ast.IfStmt)
+	if s.Then.Arrow {
+		t.Error("a braced branch is not a => body")
+	}
+	arrow(s.Else.(*ast.Block))
+	if b := body("for x in xs => { f(x) }")[0].(*ast.ForStmt).Body; b.Arrow {
+		t.Error("=> { ... } is the block")
+	}
+	// An else belongs to the nearest if (the user's decision, #900).
+	outer := body("if a => if b => f() else => g()")[0].(*ast.IfStmt)
+	inner, ok := arrow(outer.Then).(*ast.IfStmt)
+	if !ok || outer.Else != nil || inner.Else == nil {
+		t.Fatalf("the else should be the inner if's: %s", ast.Sprint(outer))
+	}
+	// Braces give it to the outer one.
+	outer = body("if a { if b => f() } else => g()")[0].(*ast.IfStmt)
+	inner, ok = outer.Then.Stmts[0].(*ast.IfStmt)
+	if !ok || outer.Else == nil || inner.Else != nil {
+		t.Fatalf("the else should be the outer if's: %s", ast.Sprint(outer))
+	}
+	// And so through a loop between the two.
+	outer = body("if a => for x in xs => if b => f() else => g()")[0].(*ast.IfStmt)
+	if outer.Else != nil {
+		t.Fatalf("the else should be the innermost if's: %s", ast.Sprint(outer))
+	}
+	// A guard is not a body: p if c => x is an arm with a guard, and an
+	// arm's body may be an if written with =>.
+	m := body("match v {\n    n if n > 0 => if n > 9 => big() else => small()\n    _ => none()\n}")[0].(*ast.ExprStmt).X.(*ast.MatchExpr)
+	if len(m.Arms) != 2 || m.Arms[0].Guard == nil {
+		t.Fatalf("match: %s", ast.Sprint(m))
+	}
+	if _, ok := m.Arms[0].Body.(*ast.IfExpr); !ok {
+		t.Fatalf("the arm's body should be the if: %s", ast.Sprint(m.Arms[0].Body))
+	}
+	// As a value, and with a closure as the statement: the closure's
+	// body ends at the else.
+	v := body("let v = if c => fn(x) => x * 2 else => fn(x) => x")[0].(*ast.LetStmt).Value.(*ast.IfExpr).If
+	if _, ok := arrow(v.Then).(*ast.ExprStmt).X.(*ast.FuncLit); !ok || v.Else == nil {
+		t.Fatalf("if as a value: %s", ast.Sprint(v))
+	}
+	// break, continue and return are what an arm takes.
+	loop := body("for x in xs {\n    if x == 0 => continue\n    if x > 9 => break\n    if x == 5 => return\n}")[0].(*ast.ForStmt)
+	for _, st := range loop.Body.Stmts {
+		arrow(st.(*ast.IfStmt).Then)
+	}
+	// A loop is a statement too, and follows the => of a loop or an if:
+	// a loop in a loop, an if in a loop, a loop in an if.
+	nest := body("for x in xs => for y in ys => g(x, y)")[0].(*ast.ForStmt)
+	in2, ok := arrow(nest.Body).(*ast.ForStmt)
+	if !ok {
+		t.Fatalf("a loop in a loop: %s", ast.Sprint(nest))
+	}
+	arrow(in2.Body)
+	if _, ok := arrow(body("while a => if b => g()")[0].(*ast.WhileStmt).Body).(*ast.IfStmt); !ok {
+		t.Error("an if in a loop should be the statement")
+	}
+	cond := body("if a => while b => g() else => loop { break }")[0].(*ast.IfStmt)
+	if _, ok := arrow(cond.Then).(*ast.WhileStmt); !ok {
+		t.Fatalf("a loop in an if: %s", ast.Sprint(cond))
+	}
+	if _, ok := arrow(cond.Else.(*ast.Block)).(*ast.LoopStmt); !ok {
+		t.Fatalf("a loop in an else: %s", ast.Sprint(cond))
+	}
+	// A loop follows the => of a function, a method or a closure with no
+	// result, and an arm's (#1466): the body is the block of the loop,
+	// and the arm the bare block of it, a statement as an assignment is.
+	file := func(src string) *ast.File {
+		t.Helper()
+		f, err := ParseFile("test.dx", []byte(src))
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		return f
+	}
+	fd := file("fn f() => for a in xs => for b in ys => g(a, b)").Decls[0].(*ast.FuncDecl)
+	if st, ok := fd.ArrowBody(); !ok {
+		t.Fatalf("a loop after a function's =>: %s", ast.Sprint(fd))
+	} else if lp, ok := st.(*ast.ForStmt); !ok {
+		t.Fatalf("the body should be the loop: %s", ast.Sprint(st))
+	} else if _, ok := arrow(lp.Body).(*ast.ForStmt); !ok {
+		t.Fatalf("a loop in the loop: %s", ast.Sprint(lp))
+	}
+	md := file("fn (g: G) each() => while let Some(x) = g.next() => f(x)").Decls[0].(*ast.FuncDecl)
+	if st, ok := md.ArrowBody(); !ok {
+		t.Fatalf("a while let after a method's =>: %s", ast.Sprint(md))
+	} else if _, ok := st.(*ast.WhileStmt); !ok {
+		t.Fatalf("the method's body should be the while: %s", ast.Sprint(st))
+	}
+	lit := body("let each = fn(xs: []int) => for x in xs => f(x)")[0].(*ast.LetStmt).Value.(*ast.FuncLit)
+	if lit.Expr != nil || lit.Body == nil {
+		t.Fatalf("a closure's loop is its body's block: %s", ast.Sprint(lit))
+	}
+	if _, ok := arrow(lit.Body).(*ast.ForStmt); !ok {
+		t.Fatalf("the closure's body should be the loop: %s", ast.Sprint(lit.Body))
+	}
+	m = body("match v {\n    0 => for x in xs => f(x)\n    _ => while a { g() }\n}")[0].(*ast.ExprStmt).X.(*ast.MatchExpr)
+	for _, arm := range m.Arms {
+		be, ok := arm.Body.(*ast.BlockExpr)
+		if !ok || !be.Bare || len(be.Block.Stmts) != 1 {
+			t.Fatalf("an arm's loop is the bare block of it: %s", ast.Sprint(arm.Body))
+		}
+	}
+	// The dangling else stays where SYNTAX §8 puts it: with no if in
+	// the loop, it is the if's after the function's =>.
+	fd = file("fn f() => if a => for x in xs => x else => y").Decls[0].(*ast.FuncDecl)
+	st, _ := fd.ArrowBody()
+	if is, ok := st.(*ast.IfStmt); !ok || is.Else == nil {
+		t.Fatalf("the else should be the if's: %s", ast.Sprint(fd))
+	} else if _, ok := arrow(is.Then).(*ast.ForStmt); !ok {
+		t.Fatalf("the if's body should be the loop: %s", ast.Sprint(is))
+	}
+	// And with an if in the loop, the innermost if's.
+	fd = file("fn f() => if a => for x in xs => if b => x else => y").Decls[0].(*ast.FuncDecl)
+	st, _ = fd.ArrowBody()
+	if is, ok := st.(*ast.IfStmt); !ok || is.Else != nil {
+		t.Fatalf("the else should be the innermost if's: %s", ast.Sprint(fd))
+	}
+	// Where a result is wanted, a loop does not follow =>; a loop is not
+	// an expression, break carries no value, and nothing follows => on
+	// the next line, nor a let.
+	for src, want := range map[string]string{
+		"fn f() -> int => for x in xs { }":                 "a loop does not follow the => of a function with a result",
+		"fn (g: G) f() -> int => while a { }":              "a loop does not follow the => of a function with a result",
+		"fn f() {\n    let g = fn() -> int => loop { }\n}": "a loop does not follow the => of a closure with a result",
+		"fn f() {\n    let x = for x in xs { }\n}":         "a loop is not an expression",
+		"fn f() {\n    g(while a { })\n}":                  "a loop is not an expression",
+		"fn f() {\n    loop { break 1 }\n}":                "break carries no value",
+		"fn f() {\n    if a =>\n}":                         "expected expression",
+		"fn f() {\n    if a => let x = 1\n}":               "expected expression",
+	} {
+		_, err := ParseFile("test.dx", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
+		}
+	}
+}
+
+// TestAsmFunc: a whole function in assembly, extern "c" fn f(...) asm
+// { blocks } (docs/asm.md, #963): the blocks are the function's Asm,
+// and it has no Body. What may precede asm is the checker's to say.
+func TestAsmFunc(t *testing.T) {
+	f := parseOK(t, "extern \"c\" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {\n    amd64 {\n        \"ret\"\n        clobber(\"rax\")\n        options(switches)\n    }\n    arm64 { \"ret\" }\n}\n\nextern \"interrupt\" fn entry() asm {\n    amd64 { \"iretq\" }\n}\n\nfn plain() asm {\n    amd64 { \"ret\" }\n}\n\nfn after() { }")
+	if len(f.Decls) != 4 {
+		t.Fatalf("%d declarations, want 4", len(f.Decls))
+	}
+	d := f.Decls[0].(*ast.FuncDecl)
+	if d.Extern != "c" || d.Body != nil || d.Asm == nil || len(d.Asm.Blocks) != 2 || d.Asm.Blocks[0].Arch != "amd64" || len(d.Asm.Blocks[0].Items) != 3 || len(d.Params) != 2 {
+		t.Fatalf("ctx_switch: %s", ast.Sprint(d))
+	}
+	if d = f.Decls[1].(*ast.FuncDecl); d.Extern != "interrupt" || d.Asm == nil || d.Body != nil {
+		t.Fatalf("entry: %s", ast.Sprint(d))
+	}
+	// Without extern it parses, and the checker asks for the convention.
+	if d = f.Decls[2].(*ast.FuncDecl); d.Extern != "" || d.Asm == nil {
+		t.Fatalf("plain: %s", ast.Sprint(d))
+	}
+	if d = f.Decls[3].(*ast.FuncDecl); d.Asm != nil || d.Body == nil {
+		t.Fatalf("after: %s", ast.Sprint(d))
+	} // What a template names: a symbol and a constant, neither in a
+	// register.
+	f = parseOK(t, "extern \"c\" fn entry() asm {\n    amd64 {\n        \"call {h}\"\n        h = sym(on_timer)\n        n = const(8 * 5)\n    }\n}\n")
+	items := f.Decls[0].(*ast.FuncDecl).Asm.Blocks[0].Items
+	if len(items) != 3 {
+		t.Fatalf("%d items, want 3", len(items))
+	}
+	for i, dir := range []string{"sym", "const"} {
+		if it := items[i+1]; it.Kind != ast.AsmOperand || it.Dir != dir || it.Name == "" || it.X == nil || it.Reg != nil || it.Class != nil {
+			t.Fatalf("item %d: %+v", i+1, it)
+		}
+	}
+}
+
+// TestRecoveryAdvances: an error at the top level whose token is one
+// recovery stops at, a field named type after a dot, is reported once
+// and the parser goes on; it used to report it until memory ran out.
+func TestRecoveryAdvances(t *testing.T) {
+	f, err := ParseFile("test.dx", []byte("if let Some(t) = x.type {\n}\nfn f() { }\n"))
+	if err == nil || len(f.Decls) != 1 {
+		t.Fatalf("want an error and the function after it, got %v and %d declarations", err, len(f.Decls))
 	}
 }
 
@@ -322,7 +562,7 @@ func TestDefaultsAndVariadics(t *testing.T) {
 }
 
 func TestExtern(t *testing.T) {
-	f := parseOK(t, `extern "c" fn write(fd: c_int, buf: *u8, n: size) -> c_ssize_t`)
+	f := parseOK(t, `extern "c" fn write(fd: c_int, buf: *u8, n: int) -> c_ssize_t`)
 	d := f.Decls[0].(*ast.FuncDecl)
 	if d.Extern != "c" || d.Body != nil || len(d.Params) != 3 {
 		t.Fatalf("extern: %s", ast.Sprint(d))
@@ -414,31 +654,36 @@ func TestNewlineBeforeCloser(t *testing.T) {
 // link, borrow, default and where are keywords only where the grammar
 // wants them, and names anywhere else.
 func TestContextualKeywords(t *testing.T) {
-	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, where: int) -> borrow int from borrow where T: X { return link }")
+	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, from: int) -> borrow int from borrow where T: X { return link }")
 	if _, ok := f.Decls[0].(*ast.LinkDecl); !ok {
 		t.Fatalf("link \"m\" is not a link declaration: %s", ast.Sprint(f.Decls[0]))
 	}
 	d := f.Decls[1].(*ast.FuncDecl)
-	if d.Name != "link" || len(d.Params) != 3 || !d.ResultBorrow || d.From != "borrow" || len(d.Where) != 1 {
+	if _, ok := d.Result.(*ast.BorrowType); d.Name != "link" || len(d.Params) != 3 || !ok || d.From != "borrow" || len(d.Where) != 1 {
 		t.Fatalf("fn link: %s", ast.Sprint(d))
 	}
 	// Alone after the arrow, borrow is a type's name.
 	d = parseOK(t, "fn f() -> borrow { }").Decls[0].(*ast.FuncDecl)
-	if d.ResultBorrow || d.Result == nil {
+	if n, ok := d.Result.(*ast.NamedType); !ok || n.Path[0] != "borrow" {
 		t.Fatalf("-> borrow: %s", ast.Sprint(d))
 	}
-	// -> borrow mut E is index_mut's result (docs/operators.md).
-	d = parseOK(t, "fn (m: mut M) index_mut(i: size) -> borrow mut f64 { }").Decls[0].(*ast.FuncDecl)
-	if !d.ResultBorrow || !d.ResultMut || d.Result == nil {
-		t.Fatalf("-> borrow mut: %s", ast.Sprint(d))
+	// -> mut E is index_mut's result (docs/operators.md).
+	d = parseOK(t, "fn (m: mut M) index_mut(i: int) -> mut f64 { }").Decls[0].(*ast.FuncDecl)
+	if !d.ResultMut || d.Result == nil {
+		t.Fatalf("-> mut: %s", ast.Sprint(d))
 	}
-	d = parseOK(t, "fn f() -> borrow f64 { }").Decls[0].(*ast.FuncDecl)
-	if !d.ResultBorrow || d.ResultMut {
-		t.Fatalf("-> borrow f64: %s", ast.Sprint(d))
+	// -> borrow T is the type borrow T, of the whole type after the
+	// word: borrow f64? borrows an f64?.
+	d = parseOK(t, "fn f() -> borrow f64? { }").Decls[0].(*ast.FuncDecl)
+	if b, ok := d.Result.(*ast.BorrowType); !ok || d.ResultMut {
+		t.Fatalf("-> borrow f64?: %s", ast.Sprint(d))
+	} else if _, ok := b.Elem.(*ast.OptionalType); !ok {
+		t.Fatalf("-> borrow f64?: the borrow is not of the f64?: %s", ast.Sprint(d))
 	}
-	// In a select, `default:` is the default case; elsewhere default is a name.
-	d = parseOK(t, "fn f() {\n    let default = 1\n    select {\n        case <-c: default\n        default: g(default)\n    }\n}").Decls[0].(*ast.FuncDecl)
-	sel := d.Body.Stmts[1].(*ast.SelectStmt)
+	// A select's `_ =>` arm is taken when nothing is ready; case and
+	// default are names.
+	d = parseOK(t, "fn f() {\n    let default = 1\n    let case = 2\n    select {\n        <-c => g(case)\n        _ => g(default)\n    }\n}").Decls[0].(*ast.FuncDecl)
+	sel := d.Body.Stmts[2].(*ast.SelectStmt)
 	if len(sel.Cases) != 2 || !sel.Cases[1].Default || len(sel.Cases[0].Body) != 1 {
 		t.Fatalf("select: %s", ast.Sprint(sel))
 	}
@@ -465,7 +710,7 @@ func TestDeclarationWords(t *testing.T) {
 		t.Fatalf("struct Token: %s", ast.Sprint(st))
 	}
 	in := f.Decls[4].(*ast.InterfaceDecl)
-	if len(in.AssocTypes) != 1 || in.AssocTypes[0] != "Item" || len(in.Methods) != 1 || in.Methods[0].Name != "type" {
+	if len(in.AssocTypes) != 1 || in.AssocTypes[0].Name != "Item" || len(in.Methods) != 1 || in.Methods[0].Name != "type" {
 		t.Fatalf("interface Typed: %s", ast.Sprint(in))
 	}
 	if m := f.Decls[6].(*ast.FuncDecl); m.Name != "type" || m.Receiver == nil {
@@ -634,5 +879,63 @@ func TestConstDecl(t *testing.T) {
 	errs, _ := err.(ErrorList)
 	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "declared with let mut") || errs[0].Fix == nil || errs[0].Fix.Edits[0].New != "let mut" {
 		t.Fatalf("const mut: got %v", err)
+	}
+}
+
+// TestNewcomerOneError: what another language's programmer writes in a
+// first hour is one error for each place, with deox's spelling, and with the edit that
+// makes it where there is one (testdata/errors/message31 to 42); the
+// rest of the file parses on. And a name not, and, elif or func, used
+// as deox reads it, is no error.
+func TestNewcomerOneError(t *testing.T) {
+	for i := 31; i <= 42; i++ {
+		file := fmt.Sprintf("testdata/errors/message%d.dx", i)
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, perr := ParseFile("t.dx", src)
+		errs, _ := perr.(ErrorList)
+		want := 1
+		if i == 36 {
+			want = 3 // fn add(a int, b int) int: three places, each its edit
+		}
+		if len(errs) != want {
+			t.Errorf("%s: %d errors, want %d: %v", file, len(errs), want, perr)
+		}
+	}
+	fixed := map[int]string{31: "let x = 3", 32: "if a && a {", 33: "if !a {", 34: "if x == 1 {", 35: "fn add(a: int, b: int) -> int {", 37: "} else if x == 2 {", 38: "fn main() {"}
+	for i, want := range fixed {
+		file := fmt.Sprintf("testdata/errors/message%d.dx", i)
+		src, _ := os.ReadFile(file)
+		_, perr := ParseFile("t.dx", src)
+		errs, _ := perr.(ErrorList)
+		if len(errs) == 0 || errs[0].Fix == nil {
+			t.Errorf("%s: no fix: %v", file, perr)
+			continue
+		}
+		out := []byte(string(src))
+		edits := errs[0].Fix.Edits
+		for k := len(edits) - 1; k >= 0; k-- {
+			e := edits[k]
+			out = append(out[:e.Off:e.Off], append([]byte(e.New), out[e.End:]...)...)
+		}
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%s: fixed to\n%s\nwant a line %q", file, out, want)
+		}
+		if _, err := ParseFile("t.dx", out); err != nil {
+			t.Errorf("%s: the fixed file does not parse: %v", file, err)
+		}
+	}
+	for _, src := range []string{
+		"fn main() {\n    let not = 1\n    let and = 2\n    println(f\"{not - 1} {and}\")\n}\n",
+		"fn not(x: bool) -> bool => !x\n\nfn main() {\n    println(f\"{not(true)}\")\n}\n",
+		"fn main() {\n    let elif = 1\n    let func = 2\n    println(f\"{elif + func}\")\n}\n",
+		"fn main() {\n    for (a, b) in [(1, 2)] { println(f\"{a + b}\") }\n}\n",
+		"fn main() {\n    let s = f\"{1}{{\"\n    println(s)\n}\n",
+	} {
+		if _, err := ParseFile("t.dx", []byte(src)); err != nil {
+			t.Errorf("valid source refused: %v\n%s", err, src)
+		}
 	}
 }

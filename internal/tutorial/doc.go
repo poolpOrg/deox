@@ -12,6 +12,8 @@
 //	```dx fails=code/07_moved.dx       the whole file; it must not check, and the
 //	                                   next block, ```text error, is what the
 //	                                   compiler prints for it
+//	```dx exercise=code/01_greet       an exercise of the course: the block is
+//	                                   its starter file, byte for byte
 //	```dx fragment                     a sketch that is not compiled
 //	```text output=code/05_control.dx  what the built program prints (args=... are
 //	                                   its arguments)
@@ -23,6 +25,12 @@
 // directory's top level, is checked as that directory. A `dx` block
 // with none of these words fails the test, as does a file under code/
 // that no page shows.
+//
+// An exercise is a package directory under a code/ directory that
+// holds a solution/ directory: one starter file, the _test.dx files that
+// grade it, and in solution/ an answer under the starter's name. Under
+// each backend, the solution passes every test, the starter checks and
+// fails every test, and a page shows the exercise (TestExercises).
 //
 // A page of the form docs/from-*.md names a companion file in a comment,
 // `<!-- snippets: tutorial/code/from_go.dx -->`; every code span in the

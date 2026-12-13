@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/poolpOrg/deox/internal/cgen"
@@ -19,12 +20,14 @@ import (
 // Options says what to build.
 type Options struct {
 	C       string   // the program's unit, from cgen
+	LL      string   // the LLVM backend's IR unit beside C, or empty
 	Out     string   // the module to write
 	Clang   string   // the compiler, after $DEOX_WASM_CLANG; clang when both are empty
 	Sysroot string   // wasi-libc's; Sysroot() when empty
 	CFlags  []string // more flags for every unit ($DEOX_CFLAGS)
 	Debug   bool     // -O0 -g rather than -O2
 	Page    bool     // for a web page (deox web): a program that sleeps gets the scheduler
+	JSPI    bool     // deox web -jspi: tasks park through the page's JSPI, with no Asyncify
 }
 
 // Sysroot is where wasi-libc is found when nothing names it: named by
@@ -101,14 +104,35 @@ func Build(o Options) error {
 			return err
 		}
 	}
+	objs := []string{filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o")}
+	if o.LL != "" {
+		// The IR unit, which names no target: clang's is wasm32's.
+		if err := os.WriteFile(filepath.Join(tmp, "prog.ll"), []byte(o.LL), 0o644); err != nil {
+			return err
+		}
+		args := append([]string{"--target=" + t.Triple(), level, "-Wno-override-module"}, t.ArchFlags()...)
+		if o.Debug {
+			args = append(args, "-g")
+		}
+		args = append(args, "-c", filepath.Join(tmp, "prog.ll"), "-o", filepath.Join(tmp, "prog_ll.o"))
+		if out, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("compiling the IR unit for %s failed:\n%s", t, out)
+		}
+		objs = append(objs, filepath.Join(tmp, "prog_ll.o"))
+	}
 	// The host twice: without tasks, for a program that has none, which
 	// then needs no Asyncify and no binaryen; and with them, for one
-	// that has tasks or fetches (a fetch parks its task, and only the
-	// host with tasks defines it).
+	// that has tasks or waits on the page (a wait on a promise, std/web's
+	// fetch among them, parks its task, and only the host with tasks
+	// defines it).
 	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
 		return err
 	}
-	if err := compile("host.c", "host_tasks.o", false); err != nil {
+	var tasksFlags []string
+	if o.JSPI {
+		tasksFlags = append(tasksFlags, "-DDX_WASM_JSPI=1")
+	}
+	if err := compile("host.c", "host_tasks.o", false, tasksFlags...); err != nil {
 		return err
 	}
 	// An 8 MiB stack, as the other systems give, at the bottom of
@@ -118,22 +142,34 @@ func Build(o Options) error {
 	// clang runs it only for a link given -O, which this one is not, and
 	// says so with --no-wasm-opt since clang 19; clang 18 refuses the
 	// flag, and needs none.
-	link := func(host, out string) ([]byte, error) {
+	// strip drops the debug information at the link: in a build that is
+	// not -g, the program and the runtime are compiled without it, so
+	// the only DWARF is the C library's, where its package was built
+	// with it (Arch's wasi-libc is), 178 KB of a page's 704
+	// (bench/RESULTS.md, a std/ui page). The names stay, for traces. A
+	// module that goes through binaryen keeps it until binaryen is done
+	// (asyncify): with no DWARF binaryen inlines more, and a page's
+	// trace then lost the program's main to the runtime's task, for 3
+	// KB gzipped.
+	link := func(host, out string, strip bool) ([]byte, error) {
 		args := []string{"--target=" + t.Triple(), "--sysroot=" + root}
 		if takesNoWasmOpt(clang) {
 			args = append(args, "--no-wasm-opt")
 		}
-		args = append(args, "-o", out,
-			filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o"), filepath.Join(tmp, host),
+		args = append(args, "-o", out)
+		args = append(append(args, objs...), filepath.Join(tmp, host),
 			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
+		if strip {
+			args = append(args, "-Wl,--strip-debug")
+		}
 		return exec.Command(clang, args...).CombinedOutput()
 	}
 	// A page cannot block: a program for one that sleeps, even with no
 	// tasks, is linked with the scheduler, whose idle is the page's
-	// (docs/web-event-loop.md). One that fetches already is, since only
-	// the host with tasks defines the fetch.
+	// (docs/web-event-loop.md). One that waits on a promise already is,
+	// since only the host with tasks defines the wait.
 	plain := filepath.Join(tmp, "plain.wasm")
-	if _, err := link("host_plain.o", plain); err == nil {
+	if _, err := link("host_plain.o", plain, !o.Debug); err == nil {
 		data, err := os.ReadFile(plain)
 		if err != nil {
 			return err
@@ -147,17 +183,33 @@ func Build(o Options) error {
 		}
 	}
 	linked := filepath.Join(tmp, "linked.wasm")
-	if out, err := link("host_tasks.o", linked); err != nil {
+	if out, err := link("host_tasks.o", linked, false); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
 	}
-	return asyncify(linked, o.Out, tmp)
+	if o.JSPI {
+		return optimise(linked, o.Out, o.Debug)
+	}
+	return asyncify(linked, o.Out, tmp, o.Debug)
+}
+
+// optimise is asyncify's last step alone, for a -jspi build, whose
+// tasks the page's engine suspends (JSPI) where Asyncify would unwind
+// them: the module keeps dx.park as an import, the page's, which is how
+// a page knows the module is one (deox_host.js). Asyncify was 30 to 45
+// percent of a page's module, gzipped (docs/web-page-size.md).
+func optimise(in, out string, debug bool) error {
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		return fmt.Errorf("a -jspi build is optimised by binaryen's wasm-opt, and there is none")
+	}
+	return finish(in, out, debug)
 }
 
 // asyncify makes a module whose tasks park (it imports dx.park) one a
 // WASI runtime runs: binaryen's Asyncify instruments what can reach the
 // park, the scheduler excepted, then the park's module is merged in and
-// the whole optimised. The names are kept, for wasmtime's traces.
-func asyncify(in, out, tmp string) error {
+// the whole optimised. The names are kept, for wasmtime's traces; the
+// DWARF only in a build with -g, as the link keeps it (Build).
+func asyncify(in, out, tmp string, debug bool) error {
 	for _, tool := range []string{"wasm-opt", "wasm-as", "wasm-merge"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			return fmt.Errorf("the program has tasks, which WebAssembly runs through binaryen's Asyncify, and there is no %s (binaryen)", tool)
@@ -180,7 +232,41 @@ func asyncify(in, out, tmp string) error {
 	if o, err := exec.Command("wasm-merge", "-g", async, "prog", park, "dx", "-o", merged).CombinedOutput(); err != nil {
 		return fmt.Errorf("merging the park failed:\n%s", o)
 	}
-	if o, err := exec.Command("wasm-opt", "-g", "-O2", merged, "-o", out).CombinedOutput(); err != nil {
+	return finish(merged, out, debug)
+}
+
+// finish optimises the module whole, Asyncify's or -jspi's: -O2, and,
+// except under -g, the folding of functions alike (binaryen's
+// --duplicate-function-elimination). A generic function's instances
+// whose types do not change its code are such functions, as are a
+// tree's list helpers: folded, a page is about 1% smaller gzipped
+// (bench/RESULTS.md, docs/web-page-size.md). A folded
+// function keeps one of its names, which a trace then shows for the
+// others; a build with -g keeps every function, for its traces. A
+// wasm-opt without the pass builds the module unfolded.
+func finish(in, out string, debug bool) error {
+	opt := []string{"-g", "-O2"}
+	if debug {
+		return wasmOpt(opt, in, out)
+	}
+	opt = append(opt, "--strip-dwarf")
+	// Folded after -O2, and not optimised again: a second -O2 inlines
+	// the program's main into the runtime's task, and a trace loses the
+	// program's names (TestWasmTraceNames).
+	err := wasmOpt(append(opt, foldPass), in, out)
+	// A wasm-opt that does not know the pass says so, naming it; any
+	// other failure, a crash inside the pass among them, is the build's.
+	if err != nil && strings.Contains(err.Error(), "Unknown option") && strings.Contains(err.Error(), foldPass) {
+		return wasmOpt(opt, in, out)
+	}
+	return err
+}
+
+// foldPass is binaryen's pass that folds functions alike (finish).
+const foldPass = "--duplicate-function-elimination"
+
+func wasmOpt(opt []string, in, out string) error {
+	if o, err := exec.Command("wasm-opt", append(append([]string{}, opt...), in, "-o", out)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("optimising failed:\n%s", o)
 	}
 	return nil

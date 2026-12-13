@@ -1,0 +1,26 @@
+// An error in a body checked early (#608 step 10): Proto claims
+// Handler and the package has a generic function, so handle's body is
+// checked while the package's declarations are being resolved, as a
+// probe, and again with the bodies. Its errors are said once, by the
+// second check; so is one of a package-level value the probe reached
+// first.
+
+interface Handler {
+    fn handle(n: int) -> int
+}
+
+struct Proto : Handler { }
+
+fn (p: Proto) handle(n: int) -> int {
+    let s: string = n  // ERROR "cannot use a value of type int as string in let"
+    return n + later
+}
+
+let later: int = "late"  // ERROR "cannot use a value of type string as int in initializer of later"
+
+fn ident[T](x: T) -> T => x
+
+fn main() {
+    let p = Proto{}
+    println(p.handle(1) + ident(2))
+}

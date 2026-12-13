@@ -200,14 +200,24 @@ func (u fixUnit) fix() (map[string]*fixedFile, []string, error) {
 	for round := 0; round < fixRounds; round++ {
 		cfg := checker.Config{StdRoot: std, Test: single == "", Overlay: overlay}
 		var errs []*checker.Error
+		var info *checker.Info
 		if single != "" {
 			src, err := read(single)
 			if err != nil {
 				return nil, nil, err
 			}
-			_, errs = checker.Check(cfg, single, src)
+			info, errs = checker.Check(cfg, single, src)
 		} else {
-			_, errs = checker.CheckDir(cfg, dir)
+			info, errs = checker.CheckDir(cfg, dir)
+		}
+		// A warning that spells out its edit is fixed too: println("x =
+		// {}", x) becomes the f-string it was written as.
+		if info != nil {
+			for _, w := range info.Warnings {
+				if w.Fix != nil {
+					errs = append(errs, w)
+				}
+			}
 		}
 		byFile := map[string][]*checker.Error{}
 		for _, e := range errs {

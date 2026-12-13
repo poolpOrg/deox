@@ -1,0 +1,21 @@
+// Under Memcheck (TestCtValgrind, docs/assurance.md): the seed poisoned,
+// so that key generation, the samplers four at a time and signing's
+// SampleInBall are held to it; what is public made defined before it
+// is compared. Signing lets out, by design, whether each attempt is
+// rejected and which half-bytes the secret sampler rejects.
+import "internal/ct"
+
+@test fn memcheck_signatures() {
+    for s in 1..3 as u64 {
+        let seed = ct.bytes(s, 32)
+        ct.poison(seed)
+        let sk = private_key65(seed) or panic("a seed of 32 bytes")
+        let pkb = sk.public_key().bytes()
+        ct.unpoison(pkb)
+        let sig = sk.sign_deterministic("a message", "") or panic("a context that fits")
+        ct.unpoison(sig)
+        let pk = public_key65(pkb) or panic("its own public key")
+        assert(pk.verify("a message", sig, ""), "the signature verifies")
+        ct.unpoison(seed)
+    }
+}

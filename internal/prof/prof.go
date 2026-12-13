@@ -1,4 +1,4 @@
-// Package prof reads the profiles a deoxlang program writes
+// Package prof reads the profiles a deox program writes
 // (DEOX_CPUPROFILE, DEOX_MEMPROFILE, SPEC §10) and reports on them:
 // it is what `deox prof` runs. The files are pprof's profile.proto,
 // gzip-compressed or not, so anything else that writes that format can

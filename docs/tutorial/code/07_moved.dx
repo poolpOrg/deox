@@ -2,12 +2,14 @@ struct Conn {
     name: string
 }
 
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn (c: own Conn) drop() => println(f"closed {c.name}")
+
+// Keeps c: it stores it in the pool.
+fn finish(c: Conn, pool: mut List[Conn]) => pool.push(c)
 
 fn main() {
+    let mut pool = [Conn][]
     let c = Conn{ name: "db" }
-    finish(c)
-    print(c.name)
+    finish(c, &pool)
+    println(c.name)
 }

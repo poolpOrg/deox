@@ -41,7 +41,15 @@ func TestSecretsMLDSA(t *testing.T) {
 				}
 				text = strings.Replace(text, tc.old, tc.new, 1)
 			}
-			_, errs := Check(Config{StdRoot: stdRoot}, "mldsa.dx", []byte(text))
+			// The package's directory, with this file in place of
+			// mldsa.dx: checked as the standard library's, which may
+			// import crypto/internal.
+			dir, err := filepath.Abs(filepath.Join(stdRoot, "crypto", "mldsa"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			overlay := map[string][]byte{filepath.Join(dir, "mldsa.dx"): []byte(text)}
+			_, errs := CheckDir(Config{StdRoot: stdRoot, Overlay: overlay}, dir)
 			var msgs []string
 			for _, e := range errs {
 				msgs = append(msgs, e.Msg)

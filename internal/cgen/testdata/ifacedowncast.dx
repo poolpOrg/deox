@@ -1,0 +1,110 @@
+// x as? J for an interface J (SPEC §3.1): the box's concrete type is
+// asked whether it implements J, which x's interface does not promise.
+// A hit, a miss, a lent value giving a lent J, a J kept past the value
+// (a copy, counted), as? J through a forwarding box (#1345), a layer of
+// the chain that holds a J itself, and a wrap box, which implements
+// nothing but Error. The Noisy is dropped once (TestLLVMBackend
+// compares the backends line for line).
+interface Named {
+    fn name() -> string
+}
+
+interface Greeter {
+    fn hello() -> string
+    fn volume() -> int
+}
+
+interface Both {
+    fn name() -> string
+    fn hello() -> string
+    fn volume() -> int
+}
+
+struct Cat {
+    n: string
+}
+
+fn (c: Cat) name() -> string => c.n
+
+fn (c: Cat) hello() -> string => f"hello {c.n}"
+
+fn (c: Cat) volume() -> int => c.n.len()
+
+struct Rock {
+    n: string
+}
+
+fn (r: Rock) name() -> string => r.n
+
+struct Noisy {
+    n: string
+}
+
+fn (x: own Noisy) drop() => println(f"drop {x.n}")
+
+fn (x: Noisy) name() -> string => x.n
+
+fn (x: Noisy) hello() -> string => f"hi {x.n}"
+
+fn (x: Noisy) volume() -> int => 9
+
+fn greet(v: Named) -> string {
+    return match v as? Greeter {
+        Some(g) => f"{g.hello()} {g.volume()}"
+        None    => f"{v.name()} says nothing"
+    }
+}
+
+fn keep(v: Named) -> Greeter? {
+    return match v as? Greeter {
+        Some(g) => Some(g.copy())
+        None    => None
+    }
+}
+
+struct Bad {
+    line: int
+}
+
+fn (b: Bad) message() -> string => f"bad line {b.line}"
+
+fn main() {
+    let c: Named = Cat{ n: "tom" }
+    println(greet(c))
+    let r: Named = Rock{ n: "stone" }
+    println(greet(r))
+    // A value lent: the Greeter is a borrow of the caller's box.
+    println(greet(Cat{ n: "lent" }))
+    // Kept past the value it came from.
+    let mut kept: Greeter? = None
+    {
+        let n: Named = Noisy{ n: "noisy" }
+        kept = keep(n)
+        println("scope ends")
+    }
+    if let Some(g) = kept {
+        println(g.hello())
+    }
+    kept = None
+    // Through a forwarding box: a Both given where a Named is wanted.
+    let b: Both = Cat{ n: "both" }
+    let nb: Named = b
+    println(greet(nb))
+    // The forwarding box holds a Both: as? Both gives the Both it holds.
+    match nb as? Both {
+        Some(x) => println(f"layer {x.name()} {x.hello()}")
+        None    => println("no layer")
+    }
+    // A wrap box holds an Error and implements nothing else.
+    let res: Result[int, Bad] = Err(Bad{ line: 3 })
+    match res.wrap("loading") {
+        Ok(_)  => println("no error")
+        Err(e) => {
+            match e as? Named {
+                Some(_) => println("wrapped: a Named")
+                None    => println(f"wrapped: {e.message()} is no Named")
+            }
+        }
+    }
+    println("end")
+}

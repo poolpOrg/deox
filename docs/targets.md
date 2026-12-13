@@ -2,10 +2,20 @@
 
 Status: built. Steps 1 to 9 of "How it would be built" are done;
 their *Done* paragraphs say what was built and how it is tested. It is written to find out what it
-takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
+takes for deox to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
 and `offset` are 64 bits" survives a target whose pointers are 32.
 Issue #63.
+
+Issue: [#63](https://github.com/poolpOrg/deox/issues/63).
+
+This sketch was written when a length was a `size`, a position an
+`offset`, and the everyday unsigned integer a `uint`. #608 has since
+removed the three names: a length, an index, a count or a position is
+an `int`, and bits are a `u64`. Where the text below says `size` or
+`offset`, read `int`: what it decided, 64 bits on every target, holds
+for `int`. The text is kept as it was written, as the record of that
+decision.
 
 ## Why
 
@@ -201,6 +211,24 @@ Whatever the answer, a 32-bit target needs 128-bit integers without
 `__int128`, a layout that knows a pointer is four bytes, and counts
 it can increment atomically. The first is step 5 and does not wait.
 
+## Chips
+
+A chip is a qualifier of `none`, written as a C library is a
+qualifier of `linux`: `none-esp32c3/riscv32`, `none-esp32c6/riscv32`
+and `none-esp32h2/riscv32` (`target.Boards`). The program and its
+files are `none/riscv32`'s, `@build` and file selection included; the
+chip picks the ISA (`rv32imc` for the C3, which has no A extension,
+`rv32imac` for the C6 and the H2) and keeps its objects apart in the
+cache. A Cortex-M core is a qualifier of `none/arm` the same way:
+`none-cortexm0p/arm` is the Cortex-M0+ (`thumbv6m-unknown-none-eabi`:
+ARMv6-M, no floating-point unit, no exclusive access) and
+`none-cortexm33/arm` the Cortex-M33 (`thumbv8m.main-unknown-none-eabihf`,
+single-precision FPv5); `none/arm` alone stays the Cortex-M4. A chip
+or core is known only on the architecture it is built on, so
+`none-esp32c3/arm` is refused, as `linux-musl` is on systems other
+than Linux. docs/microcontrollers.md, step 4, adds what each chip's
+memory map and boot image need.
+
 ## Errors
 
 The checker gains nothing under A: no type changes width. Under B, a
@@ -305,7 +333,7 @@ Each step stands alone, with its own test:
    `fsqrt.d`. Tested by `TestBoot/riscv64`: the kernel boots under
    `qemu-system-riscv64 -M virt` through OpenSBI, in supervisor mode,
    turns the floating-point unit and Sv39 paging on over the root table
-   the deoxlang half exports (two gigapages, the devices and RAM),
+   the deox half exports (two gigapages, the devices and RAM),
    drives the 16550 at `0x1000_0000` through volatile, and ends qemu
    through the SiFive test device with the host's status for a panic;
    OpenSBI's banner, on the same port, is left out of the comparison.
@@ -338,7 +366,7 @@ Each step stands alone, with its own test:
    fit it (a sign test and an unsigned compare), and `i128`/`u128` as
    two words with the runtime's helpers where the C compiler has no
    `__int128` (`DX_NO_INT128`). The hash's product becomes two 64-bit
-   halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
+   halves. Test: mixedints.dx, negindex.dx and the 128-bit programs
    of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
    output and the same traps.
 
@@ -365,7 +393,7 @@ Each step stands alone, with its own test:
    the constant-time comparisons) and the LLVM backend's C side, which
    no 32-bit target uses before step 6.
    Tested by `TestProgramsWithoutInt128`: wide128.dx, mixedints.dx,
-   offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+   negindex.dx, powers.dx, convert.dx, limits.dx, intops.dx,
    corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
    backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
    `DX_NO_INT128` and `__int128` defined to a name nothing declares,

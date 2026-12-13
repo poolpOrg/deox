@@ -17,19 +17,19 @@ import "crypto/hmac"
 import "crypto/rand"
 
 // The length of the connection IDs this side issues.
-let local_cid_len: size = 8
+let local_cid_len: int = 8
 
 // The datagrams this side sends are at most this, and those that
 // carry an Initial at least: RFC 9000 §14's smallest maximum, with no
 // path MTU discovery yet.
-let datagram_size: size = 1200
+let datagram_size: int = 1200
 
 // What sealing adds to a payload.
-let seal_len: size = 16
+let seal_len: int = 16
 
 // How many ranges of received packet numbers a space remembers, and so
 // acknowledges at most.
-let kept_ranges: size = 32
+let kept_ranges: int = 32
 
 // How long an ack-eliciting packet may wait to be acknowledged, as
 // max_ack_delay says: the default of 25 ms.
@@ -48,7 +48,7 @@ struct Limits {
     stream_window: u64
     conn_window: u64
     /// Ranges an ACK frame may carry, past which PROTOCOL_VIOLATION.
-    max_ack_ranges: size
+    max_ack_ranges: int
     /// CRYPTO bytes held at a level ahead of what the handshake took,
     /// past which CRYPTO_BUFFER_EXCEEDED.
     max_crypto_buffer: u64
@@ -58,8 +58,8 @@ struct Limits {
     /// PATH_CHALLENGE frames, and frames that carry nothing (a STREAM
     /// or CRYPTO frame without data or FIN), a peer may send in a
     /// second, past which PROTOCOL_VIOLATION.
-    max_challenges: size
-    max_empty: size
+    max_challenges: int
+    max_empty: int
     /// The idle timeout announced, in milliseconds, 0 for none.
     idle_timeout: u64
     /// Packets sealed under one key phase before a key update, and
@@ -67,6 +67,9 @@ struct Limits {
     /// §6.6's limits for AEAD_AES_128_GCM unless set lower.
     key_update_after: u64
     integrity_limit: u64
+    /// The largest DATAGRAM frame taken (max_datagram_frame_size), 0
+    /// for none: datagrams off (RFC 9221).
+    max_datagram: u64
 }
 
 /// The limits of a connection that serves a few hundred streams.
@@ -84,6 +87,7 @@ fn limits() -> Limits {
         idle_timeout: 30000,
         key_update_after: 1 << 23,
         integrity_limit: 1 << 52,
+        max_datagram: 0,
     }
 }
 
@@ -133,10 +137,13 @@ enum StreamError {
 struct Sent {
     pn: u64
     time: int
-    size: size
+    size: int
     frames: List[Frame]
     eliciting: bool
     phase: bool
+    // A 0-RTT packet's, which a server that declines early data never
+    // reads: its frames go again in 1-RTT.
+    early: bool
 }
 
 // A range of packet numbers received, lo to hi.
@@ -158,26 +165,24 @@ struct Reasm {
     chunks: List[Chunk]
 }
 
-fn reasm() -> Reasm {
-    return Reasm{ contig: 0, chunks: List[Chunk]() }
-}
+fn reasm() -> Reasm => Reasm{ contig: 0, chunks: [Chunk][] }
 
 // Takes data at off, and returns what is now in order past contig.
 fn (r: mut Reasm) insert(off: u64, data: string) -> string {
     if off + data.len() as u64 <= r.contig { return "" }
-    r.chunks.push(Chunk{ off: off, data: data.copy() })
-    let mut out = strbuf()
+    r.chunks.push(Chunk{ off: off, data: data })
+    let mut out = ""
     let mut moved = true
     while moved {
         moved = false
-        let mut i: size = 0
+        let mut i: int = 0
         while i < r.chunks.len() {
             let c_off = r.chunks[i].off
             let c_end = c_off + r.chunks[i].data.len() as u64
             if c_end <= r.contig {
                 discard r.chunks.remove(i)
             } else if c_off <= r.contig {
-                let from = (r.contig - c_off) as size
+                let from = (r.contig - c_off) as int
                 out.push(r.chunks[i].data[from..])
                 r.contig = c_end
                 discard r.chunks.remove(i)
@@ -187,24 +192,24 @@ fn (r: mut Reasm) insert(off: u64, data: string) -> string {
             }
         }
     }
-    return out.into_string()
+    return out
 }
 
 // One packet number space (RFC 9000 §12.3), with the keys of its level.
 struct Space {
-    read: Option[Keys]
-    write: Option[Keys]
+    read: Keys?
+    write: Keys?
     discarded: bool
     next_pn: u64
-    largest_acked: Option[u64]
+    largest_acked: u64?
     received: List[Span]
     largest_recv_time: int
     ack_pending: bool
-    eliciting_unacked: size
-    ack_deadline: Option[int]
+    eliciting_unacked: int
+    ack_deadline: int?
     sent: List[Sent]
-    loss_time: Option[int]
-    last_eliciting: Option[int]
+    loss_time: int?
+    last_eliciting: int?
     resend: List[Frame]
     ping: bool
     crypto_out: string
@@ -215,13 +220,13 @@ struct Space {
 fn space() -> Space {
     return Space{
         read: None, write: None, discarded: false, next_pn: 0, largest_acked: None,
-        received: List[Span](), largest_recv_time: 0, ack_pending: false, eliciting_unacked: 0,
-        ack_deadline: None, sent: List[Sent](), loss_time: None, last_eliciting: None, resend: List[Frame](), ping: false,
+        received: [Span][], largest_recv_time: 0, ack_pending: false, eliciting_unacked: 0,
+        ack_deadline: None, sent: [Sent][], loss_time: None, last_eliciting: None, resend: [Frame][], ping: false,
         crypto_out: "", crypto_sent: 0, crypto_in: reasm(),
     }
 }
 
-fn (s: Space) largest_recv() -> Option[u64] {
+fn (s: Space) largest_recv() -> u64? {
     if s.received.len() == 0 { return None }
     return Some(s.received[0].hi)
 }
@@ -240,7 +245,7 @@ fn (s: Space) seen(pn: u64) -> bool {
 
 // Records pn as received, keeping the spans highest first and merged.
 fn (s: mut Space) record(pn: u64) {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.received.len() && s.received[i].lo > pn + 1 { i += 1 }
     if i < s.received.len() && s.received[i].hi + 1 >= pn {
         // pn touches span i: from below its lo or above its hi.
@@ -264,7 +269,7 @@ fn (s: mut Space) record(pn: u64) {
 // The ACK frame of what the space received.
 fn (s: Space) ack_frame(now: int, exponent: u64) -> Frame {
     let first = s.received[0]
-    let mut ranges = List[AckRange]()
+    let mut ranges = [AckRange][]
     for i in 1..s.received.len() {
         let prev = s.received[i - 1]
         let cur = s.received[i]
@@ -279,17 +284,18 @@ struct StreamState {
     id: u64
     can_send: bool
     can_recv: bool
-    // Sending: bytes not sent yet, the offset of the first of them,
-    // what the peer allows, and the end.
-    out: List[string]
+    // Sending: bytes not sent yet, in the pieces they were written in,
+    // taken from the front; the offset of the first of them, what the
+    // peer allows, and the end.
+    out: Deque[string]
     out_len: u64
     sent: u64
     send_max: u64
     fin_queued: bool
     fin_sent: bool
-    unacked: size
+    unacked: int
     reset_sent: bool
-    stopped: Option[u64]
+    stopped: u64?
     // Receiving: what came in order and is not read, what the peer
     // was allowed, and how the stream ended.
     in_order: Reasm
@@ -298,22 +304,26 @@ struct StreamState {
     read_off: u64
     recv_max: u64
     recv_highest: u64
-    final_size: Option[u64]
-    peer_reset: Option[u64]
+    final_size: u64?
+    peer_reset: u64?
     reset_seen: bool
     fin_seen: bool
     stop_sent: bool
     max_pending: bool
     signaled: bool
+    // A client's stream opened as early (open_stream_early), whose
+    // first bytes may go in 0-RTT; a server's whose data came in 0-RTT.
+    early: bool
 }
 
 fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> StreamState {
     return StreamState{
         id: id, can_send: can_send, can_recv: can_recv,
-        out: List[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
+        out: Deque[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
-        in_order: reasm(), ready: List[string](), ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
+        in_order: reasm(), ready: [string][], ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
         final_size: None, peer_reset: None, reset_seen: false, fin_seen: false, stop_sent: false, max_pending: false, signaled: false,
+        early: false,
     }
 }
 
@@ -360,7 +370,7 @@ struct Machine {
     is_client: bool
     lim: Limits
     hs: Handshake
-    random: fn(size) -> string
+    random: fn(int) -> string
     state: State
     complete: bool
     confirmed: bool
@@ -389,7 +399,7 @@ struct Machine {
     bytes_recv: u64
     bytes_sent: u64
     params_checked: bool
-    peer_params: Option[Params]
+    peer_params: Params?
     peer_ack_exponent: u64
     // Flow control (§4).
     send_max_data: u64
@@ -414,7 +424,7 @@ struct Machine {
     control: List[Frame]
     events: List[ConnEvent]
     // How it ended.
-    closure: Option[Closure]
+    closure: Closure?
     close_send: bool
     close_deadline: int
     // The idle timeout (§10.1).
@@ -423,7 +433,12 @@ struct Machine {
     eliciting_since_recv: bool
     // Key update (RFC 9001 §6).
     phase: bool
-    read_prev: Option[Keys]
+    // The read keys of the phase before the last key update, for
+    // packets late in it: none or one. In a List, on the heap: a Keys
+    // is 2.2 KB (two AES ciphers' round keys), and a Machine (3 KB, held
+    // to a budget by size_test.dx) is in every frame of its task down
+    // to the key setup, whose stack is fixed.
+    read_prev: List[Keys]
     phase_sent: u64
     phase_first_pn: u64
     phase_acked: bool
@@ -435,35 +450,62 @@ struct Machine {
     paced_until: int
     in_flight: u64
     pto_count: u32
-    probes: size
+    probes: int
     peer_max_ack_delay: int
     first_sample_at: int
     stats: Stats
     // Floods: what came in the current second.
     flood_start: int
-    challenges: size
-    empties: size
+    challenges: int
+    empties: int
+    // Datagrams (RFC 9221): those queued to send and those received and
+    // not yet taken, each at most max_queued_datagrams, the oldest
+    // dropped past it.
+    dgram_out: List[string]
+    dgram_in: List[string]
+    // Migration (§9): the challenge sent on a path not yet validated,
+    // when its validation gives up (0 for none), and the validated
+    // address to go back to then.
+    path_challenge: string
+    path_deadline: int
+    old_peer: string
+    // 0-RTT (RFC 9001 §4.6): the keys of the client's early data, a
+    // client's to write with and a server's to read with; a client's
+    // early data, none (0), offered (1), taken (2) or declined (3); a
+    // server's 0-RTT packets that came before its keys, held until
+    // the ClientHello says whether early data is taken, at most
+    // max_early_held; and whether the packet being read is one.
+    // Kept in a list, none or one, off the task's stack: a Machine
+    // lives in its connection task's frame.
+    early_keys: List[Keys]
+    early_state: int
+    early_held: List[(string, Header, string)]
+    in_early: bool
+    // The streams opened as early (a client's) or whose data came in
+    // 0-RTT (a server's), kept after the streams are done with.
+    early_streams: Set[u64]
 }
 
-fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(size) -> string, now: int) -> Machine {
-    let mut spaces = List[Space]()
-    for _ in 0..(3 as size) { spaces.push(space()) }
+fn machine(is_client: bool, lim: Limits, hs: Handshake, random: fn(int) -> string, now: int) -> Machine {
+    let mut spaces = [Space][]
+    for _ in 0..(3 as int) { spaces.push(space()) }
     return Machine{
-        is_client: is_client, lim: lim.copy(), hs: hs, random: random, state: State.Handshaking,
+        is_client: is_client, lim: lim, hs: hs, random: random, state: State.Handshaking,
         complete: false, confirmed: false, now: now, peer: "", spaces: spaces,
-        local_cids: List[Cid](), next_local_seq: 0, peer_cids: List[Cid](), retire_prior_to: 0,
+        local_cids: [Cid][], next_local_seq: 0, peer_cids: [Cid][], retire_prior_to: 0,
         dcid: "", odcid: "", peer_scid: "", started: false, retried: false, token: "", retry_scid: "", initial_dcid: "",
         validated: is_client, bytes_recv: 0, bytes_sent: 0, params_checked: false, peer_params: None, peer_ack_exponent: 3,
         send_max_data: 0, sent_data: 0, recv_max_data: lim.conn_window, recv_data: 0, consumed: 0, max_data_pending: false,
-        streams: Map[u64, StreamState](), opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
+        streams: [u64, StreamState]{}, opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
         allow_bidi: lim.max_streams_bidi, allow_uni: lim.max_streams_uni, peer_bidi: 0, peer_uni: 0,
-        max_streams_pending: false, blocked_pending: false, next_rr: 0, control: List[Frame](), events: List[ConnEvent](),
+        max_streams_pending: false, blocked_pending: false, next_rr: 0, control: [Frame][], events: [ConnEvent][],
         closure: None, close_send: false, close_deadline: 0,
         idle_timeout: (lim.idle_timeout * 1000000) as int, idle_deadline: 0, eliciting_since_recv: false,
-        phase: false, read_prev: None, phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
+        phase: false, read_prev: [Keys][], phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
         rtt: rtt(), cc: newreno(datagram_size as u64), pacer: Pacer{ tokens: 10 * datagram_size as u64, last: now },
         paced_until: 0, in_flight: 0, pto_count: 0, probes: 0, peer_max_ack_delay: ack_delay, first_sample_at: 0, stats: stats(),
-        flood_start: now, challenges: 0, empties: 0,
+        flood_start: now, challenges: 0, empties: 0, dgram_out: [string][], dgram_in: [string][], path_challenge: "", path_deadline: 0, old_peer: "",
+        early_keys: [Keys][], early_state: 0, early_held: [(string, Header, string)][], in_early: false, early_streams: [u64]{},
     }
 }
 
@@ -479,25 +521,27 @@ fn local_params(lim: Limits, scid: string) -> Params {
     p.initial_max_streams_bidi = lim.max_streams_bidi
     p.initial_max_streams_uni = lim.max_streams_uni
     p.active_connection_id_limit = lim.active_cid_limit
-    p.initial_scid = Some(scid.copy())
-    p.disable_active_migration = true
+    p.initial_scid = Some(scid)
+    p.max_datagram_frame_size = lim.max_datagram
     return p
 }
 
 /// A client's end, which dials peer: its first Initial is ready to
 /// poll_send.
-fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(size) -> string, peer: string, now: int) -> Result[Machine, Error] {
+fn client_machine(config: ClientConfig, lim_in: Limits, random: fn(int) -> string, peer: string, now: int) -> Machine! {
     let scid = random(local_cid_len)
     let odcid = random(8)
+    let mut lim = lim_in
+    if config.params.max_datagram_frame_size > 0 { lim.max_datagram = config.params.max_datagram_frame_size }
     let mut c = config
     c.params = local_params(lim, scid)
     let hs = client_handshake(c)?
     let mut m = machine(true, lim, hs, random, now)
-    m.peer = peer.copy()
+    m.peer = peer
     m.local_cids.push(Cid{ seq: 0, cid: scid, token: "" })
     m.next_local_seq = 1
-    m.dcid = odcid.copy()
-    m.odcid = odcid.copy()
+    m.dcid = odcid
+    m.odcid = odcid
     let (client, server) = initial_keys(odcid)
     m.spaces[0].write = Some(client)
     m.spaces[0].read = Some(server)
@@ -508,7 +552,9 @@ fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(size) ->
 }
 
 /// A server's end, which waits for a client's first Initial.
-fn server_machine(config: own ServerConfig, lim: Limits, random: own fn(size) -> string, now: int) -> Result[Machine, Error] {
+fn server_machine(config: ServerConfig, lim_in: Limits, random: fn(int) -> string, now: int) -> Machine! {
+    let mut lim = lim_in
+    if config.params.max_datagram_frame_size > 0 { lim.max_datagram = config.params.max_datagram_frame_size }
     let hs = server_handshake(config)?
     let mut m = machine(false, lim, hs, random, now)
     m.idle_deadline = now + m.idle_timeout
@@ -516,25 +562,19 @@ fn server_machine(config: own ServerConfig, lim: Limits, random: own fn(size) ->
 }
 
 /// The next thing the connection has for the code above it.
-fn (m: mut Machine) poll_event() -> Option[ConnEvent] {
+fn (m: mut Machine) poll_event() -> ConnEvent? {
     if m.events.len() == 0 { return None }
     return Some(m.events.remove(0))
 }
 
 /// Why the connection ended, once it did.
-fn (m: Machine) closure() -> Option[Closure] {
-    return m.closure.copy()
-}
+fn (m: Machine) closure() -> Closure? => m.closure
 
 /// Whether the handshake is complete and the connection not closing.
-fn (m: Machine) is_established() -> bool {
-    return m.state == State.Established
-}
+fn (m: Machine) is_established() -> bool => m.state == State.Established
 
 /// Whether nothing more will come in or go out.
-fn (m: Machine) is_closed() -> bool {
-    return m.state == State.Done
-}
+fn (m: Machine) is_closed() -> bool => m.state == State.Done
 
 fn (m: Machine) closing() -> bool {
     return m.state == State.Closing || m.state == State.Draining || m.state == State.Done
@@ -542,8 +582,8 @@ fn (m: Machine) closing() -> bool {
 
 /// This side's connection IDs, which datagrams for it are sent to.
 fn (m: Machine) cids() -> List[string] {
-    let mut out = List[string]()
-    for c in m.local_cids { out.push(c.cid.copy()) }
+    let mut out = [string][]
+    for c in m.local_cids { out.push(c.cid) }
     return out
 }
 
@@ -552,7 +592,7 @@ fn (m: Machine) cids() -> List[string] {
 
 fn (m: mut Machine) close_with(e: Error) {
     if m.closing() { return }
-    m.closure = Some(Closure.Local(code: e.code, frame_type: e.frame_type, reason: e.reason.copy(), app: false))
+    m.closure = Some(Closure.Local(code: e.code, frame_type: e.frame_type, reason: e.reason, app: false))
     m.enter_closing()
 }
 
@@ -566,11 +606,11 @@ fn (m: mut Machine) enter_closing() {
 /// Closes the connection with the application's code (§10.2).
 fn (m: mut Machine) close(code: u64, reason: string) {
     if m.closing() { return }
-    m.closure = Some(Closure.Local(code: code, frame_type: 0, reason: reason.copy(), app: true))
+    m.closure = Some(Closure.Local(code: code, frame_type: 0, reason: reason, app: true))
     m.enter_closing()
 }
 
-fn (m: mut Machine) drain(c: own Closure) {
+fn (m: mut Machine) drain(c: Closure) {
     if m.state == State.Draining || m.state == State.Done { return }
     let was_closing = m.state == State.Closing
     if !was_closing { m.closure = Some(c) }
@@ -585,7 +625,7 @@ fn (m: mut Machine) drain(c: own Closure) {
 /// When on_timeout should be called next, or None for never: the
 /// idle timeout, an acknowledgement due, the loss detection timer and
 /// the pacer, whichever is first.
-fn (m: Machine) next_timeout() -> Option[int] {
+fn (m: Machine) next_timeout() -> int? {
     if m.state == State.Done { return None }
     if m.closing() { return Some(m.close_deadline) }
     let mut t = if m.idle_timeout > 0 && m.started { m.idle_deadline } else { 0 }
@@ -599,6 +639,7 @@ fn (m: Machine) next_timeout() -> Option[int] {
         if t == 0 || d < t { t = d }
     }
     if m.paced_until > m.now && (t == 0 || m.paced_until < t) && m.wants_to_send() { t = m.paced_until }
+    if m.path_deadline != 0 && (t == 0 || m.path_deadline < t) { t = m.path_deadline }
     if t == 0 { return None }
     return Some(t)
 }
@@ -611,9 +652,9 @@ fn (m: Machine) wants_to_send() -> bool {
         if sp.resend.len() > 0 || sp.crypto_out.len() > 0 || sp.ping { return true }
     }
     if !m.spaces[2].write.is_some() { return false }
-    if m.control.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
+    if m.control.len() > 0 || m.dgram_out.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
     for id in m.streams.keys() {
-        let s = m.streams[id].copy()
+        let s = m.streams[id]
         if s.max_pending { return true }
         if s.can_send && !s.reset_sent && !s.fin_sent && (s.out_len > 0 || s.fin_queued) { return true }
     }
@@ -622,7 +663,7 @@ fn (m: Machine) wants_to_send() -> bool {
 
 // The probe timeout of a space, with its backoff (RFC 9002 §6.2.1):
 // 1-RTT's waits for the peer's max_ack_delay too.
-fn (m: Machine) pto(i: size) -> int {
+fn (m: Machine) pto(i: int) -> int {
     let mut d = m.rtt.pto()
     if i == 2 { d += m.peer_max_ack_delay }
     let shift = if m.pto_count > 16 { 16 } else { m.pto_count }
@@ -632,9 +673,9 @@ fn (m: Machine) pto(i: size) -> int {
 // When the loss detection timer fires and for which space (§6.2.1,
 // Appendix A.8): the earliest loss time, else the probe timeout of the
 // space whose last ack-eliciting packet is oldest.
-fn (m: Machine) loss_timer() -> Option[(int, size)] {
-    let mut best: Option[(int, size)] = None
-    for i in 0..(3 as size) {
+fn (m: Machine) loss_timer() -> (int, int)? {
+    let mut best: (int, int)? = None
+    for i in 0..(3 as int) {
         if m.spaces[i].discarded { continue }
         if let Some(t) = m.spaces[i].loss_time {
             let earlier = match best {
@@ -649,7 +690,7 @@ fn (m: Machine) loss_timer() -> Option[(int, size)] {
         // A client keeps the handshake going until its address is
         // proved to the server (§6.2.2.1): the anti-deadlock timer.
         if m.is_client && !m.confirmed && m.started {
-            let i: size = if m.spaces[1].write.is_some() && !m.spaces[1].discarded { 1 } else { 0 }
+            let i: int = if m.spaces[1].write.is_some() && !m.spaces[1].discarded { 1 } else { 0 }
             if m.spaces[i].discarded { return None }
             let from = match m.spaces[i].last_eliciting {
                 Some(t) => t
@@ -659,7 +700,7 @@ fn (m: Machine) loss_timer() -> Option[(int, size)] {
         }
         return None
     }
-    for i in 0..(3 as size) {
+    for i in 0..(3 as int) {
         if m.spaces[i].discarded { continue }
         // 1-RTT probes wait for the handshake to be confirmed.
         if i == 2 && !m.confirmed { continue }
@@ -676,7 +717,7 @@ fn (m: Machine) loss_timer() -> Option[(int, size)] {
     return best
 }
 
-fn (m: Machine) space_has_eliciting(i: size) -> bool {
+fn (m: Machine) space_has_eliciting(i: int) -> bool {
     for p in m.spaces[i].sent {
         if p.eliciting { return true }
     }
@@ -684,7 +725,7 @@ fn (m: Machine) space_has_eliciting(i: size) -> bool {
 }
 
 fn (m: Machine) has_eliciting_in_flight() -> bool {
-    for i in 0..(3 as size) {
+    for i in 0..(3 as int) {
         if !m.spaces[i].discarded && m.space_has_eliciting(i) { return true }
     }
     return false
@@ -705,6 +746,7 @@ fn (m: mut Machine) on_timeout(now: int) {
         m.events.push(ConnEvent.Closed)
         return
     }
+    if m.path_deadline != 0 && m.now >= m.path_deadline { m.path_failed() }
     let (t, i) = match m.loss_timer() {
         Some(x) => x
         None    => return
@@ -720,10 +762,10 @@ fn (m: mut Machine) on_timeout(now: int) {
     m.stats.ptos += 1
     m.pto_count += 1
     m.probes = 2
-    let mut again = List[Frame]()
+    let mut again = [Frame][]
     for p in m.spaces[i].sent {
         if !p.eliciting { continue }
-        for f in p.frames { again.push(f.copy()) }
+        for f in p.frames { again.push(f) }
         break
     }
     for f in again { m.probe_copy(i, f) }
@@ -736,24 +778,25 @@ fn (m: mut Machine) on_timeout(now: int) {
 
 // A frame of a packet that is still in flight, sent again as a probe:
 // unlike requeue, its own packet keeps its count.
-fn (m: mut Machine) probe_copy(i: size, f: Frame) {
+fn (m: mut Machine) probe_copy(i: int, f: Frame) {
     match f {
+        Datagram(_)         => { }
         Padding(_)          => { }
         Ping                => { }
         Ack(_, _, _, _, _)  => { }
         Stream(id, _, _, _) => {
             if !m.streams.contains(id) || m.streams[id].reset_sent { return }
             m.streams[id].unacked += 1
-            m.spaces[i].resend.push(f.copy())
+            m.spaces[i].resend.push(f)
         }
-        _                   => m.spaces[i].resend.push(f.copy())
+        _                   => m.spaces[i].resend.push(f)
     }
 }
 
 // The packets of a space acknowledged packets after, or too long
 // before, one that was: lost (RFC 9002 §6.1), what they carried queued
 // again and the window told.
-fn (m: mut Machine) detect_lost(i: size) {
+fn (m: mut Machine) detect_lost(i: int) {
     m.spaces[i].loss_time = None
     let largest = match m.spaces[i].largest_acked {
         Some(l) => l
@@ -761,18 +804,18 @@ fn (m: mut Machine) detect_lost(i: size) {
     }
     let delay = m.rtt.loss_delay()
     let lost_before = m.now - delay
-    let mut kept = List[Sent]()
-    let mut lost = List[Sent]()
-    let mut loss_time: Option[int] = None
+    let mut kept = [Sent][]
+    let mut lost = [Sent][]
+    let mut loss_time: int? = None
     for p in m.spaces[i].sent {
         if p.pn > largest {
-            kept.push(p.copy())
+            kept.push(p)
         } else if largest >= p.pn + packet_threshold {
             m.stats.lost_by_packets += 1
-            lost.push(p.copy())
+            lost.push(p)
         } else if p.time <= lost_before {
             m.stats.lost_by_time += 1
-            lost.push(p.copy())
+            lost.push(p)
         } else {
             let at = p.time + delay
             let sooner = match loss_time {
@@ -780,7 +823,7 @@ fn (m: mut Machine) detect_lost(i: size) {
                 None    => true
             }
             if sooner { loss_time = Some(at) }
-            kept.push(p.copy())
+            kept.push(p)
         }
     }
     m.spaces[i].sent = kept
@@ -809,8 +852,9 @@ fn (m: Machine) persistent_duration() -> int {
 
 // A frame of a packet given up on, to go again if it still means
 // something.
-fn (m: mut Machine) requeue(i: size, f: Frame) {
+fn (m: mut Machine) requeue(i: int, f: Frame) {
     match f {
+        Datagram(_)           => { }
         Padding(_)            => { }
         Ping                  => { }
         Ack(_, _, _, _, _)    => { }
@@ -820,9 +864,9 @@ fn (m: mut Machine) requeue(i: size, f: Frame) {
             if m.streams[id].reset_sent { return }
             if fin { m.streams[id].fin_sent = true }
             m.streams[id].unacked += 1
-            m.spaces[i].resend.push(f.copy())
+            m.spaces[i].resend.push(f)
         }
-        _                     => m.spaces[i].resend.push(f.copy())
+        _                     => m.spaces[i].resend.push(f)
     }
 }
 
@@ -834,35 +878,64 @@ fn (m: mut Machine) requeue(i: size, f: Frame) {
 /// connection, which poll_event then says.
 fn (m: mut Machine) feed(datagram: string, from: string, now: int) {
     if now > m.now { m.now = now }
-    if m.state == State.Draining || m.state == State.Done { return }
+    if m.state == State.Draining || m.state == State.Done {
+        m.stats.drop_closing += 1
+        return
+    }
     if m.state == State.Closing {
+        m.stats.drop_closing += 1
         m.close_send = true
         return
     }
-    // A server's peer is the address the first Initial came from; a
-    // client hears from whatever its dialed name resolved to.
-    if !m.is_client && m.peer.len() > 0 && from != m.peer { return }
-    if !m.is_client && !m.started {
-        // A client's first datagram is padded to 1200 bytes (§14.1).
-        if datagram.len() < datagram_size { return }
+    // A server's peer is the address the first Initial came from, until
+    // the handshake is done; then a packet from another address may
+    // move the connection there (§9). A client hears from whatever its
+    // dialed name resolved to.
+    let elsewhere = !m.is_client && m.peer.len() > 0 && from != m.peer
+    if elsewhere && !m.complete {
+        m.stats.drop_elsewhere += 1
+        return
     }
-    m.bytes_recv += datagram.len() as u64
+    if !m.is_client && !m.started {
+        // A client's first datagram is padded to 1200 bytes (§14.1); a
+        // 0-RTT one that came first is held, and sends nothing.
+        let first_early = match parse_header(datagram, 0, local_cid_len) {
+            Ok(h)  => h.kind == PacketType.ZeroRtt
+            Err(_) => false
+        }
+        if datagram.len() < datagram_size && !first_early {
+            m.stats.drop_short += 1
+            return
+        }
+    }
+    if !elsewhere { m.bytes_recv += datagram.len() as u64 }
     m.stats.received += 1
-    let mut at: size = 0
+    let mut at: int = 0
     while at < datagram.len() && !m.closing() {
         let h = match parse_header(datagram, at, local_cid_len) {
             Ok(h)  => h
-            Err(_) => return
+            Err(_) => {
+                m.stats.drop_header += 1
+                return
+            }
         }
         let next = h.end
-        if !m.packet(datagram, h, from) { return }
+        if !m.packet(datagram, h, from) { break }
+        // A packet that moved the connection: the rest of the datagram
+        // is on the new path.
         at = next
     }
+    // 0-RTT that came before the ClientHello whose keys it needs.
+    if !m.is_client && !m.closing() { m.read_held_early() }
 }
 
 // One packet of a datagram; false to drop the rest of the datagram.
 fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
-    let i: size = match h.kind {
+    if h.kind == PacketType.ZeroRtt {
+        if h.version != version1 { return false }
+        return m.early_packet(datagram, h, from)
+    }
+    let i: int = match h.kind {
         Initial            => 0
         Handshake          => 1
         OneRtt             => 2
@@ -879,18 +952,25 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
         }
         _                  => return false
     }
-    if h.kind != PacketType.OneRtt && h.version != version1 { return false }
+    if h.kind != PacketType.OneRtt && h.version != version1 {
+        m.stats.drop_version += 1
+        return false
+    }
     if !m.started {
         // A server's first packet: a client's Initial to a new connection.
         if h.kind != PacketType.Initial || h.dcid.len() < 8 { return false }
         m.start_server(h, from)
     }
     if !m.dcid_is_ours(h) {
+        m.stats.drop_cid += 1
         // A stateless reset goes to an ID of the peer's choosing.
         if h.kind == PacketType.OneRtt { m.check_reset(datagram) }
         return false
     }
-    if m.spaces[i].discarded || !m.spaces[i].read.is_some() { return i == 0 }
+    if m.spaces[i].discarded || !m.spaces[i].read.is_some() {
+        m.stats.drop_no_keys += 1
+        return i == 0
+    }
     let largest = m.spaces[i].largest_recv()
     let opened = if i == 2 { m.open_one_rtt(datagram, h, largest) } else {
         let keys = m.spaces[i].read.copy() or panic("quic: read keys")
@@ -902,20 +982,25 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     let p = match opened {
         Some(p) => p
         None    => {
+            m.stats.drop_unopened += 1
             if i == 2 { m.check_reset(datagram) }
             return i != 2
         }
     }
+    m.stats.opened += 1
     if p.reserved() != 0 {
         m.close_with(fail(protocol_violation, 0, "a packet with its reserved bits set"))
         return false
     }
-    if m.spaces[i].seen(p.pn) { return true }
+    if m.spaces[i].seen(p.pn) {
+        m.stats.drop_seen += 1
+        return true
+    }
     if m.is_client && i == 0 && m.peer_scid == "" {
         // The server's first Initial: its source ID is ours to send to.
-        m.peer_scid = h.scid.copy()
-        m.dcid = h.scid.copy()
-        m.peer_cids.push(Cid{ seq: 0, cid: h.scid.copy(), token: "" })
+        m.peer_scid = h.scid
+        m.dcid = h.scid
+        m.peer_cids.push(Cid{ seq: 0, cid: h.scid, token: "" })
     }
     let frames = match parse_frames(p.payload) {
         Ok(f)  => f
@@ -933,8 +1018,17 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     m.idle_deadline = m.now + m.idle_timeout
     m.eliciting_since_recv = false
     let mut eliciting = false
+    // Whether a frame other than those that probe a path came (§9.1).
+    let mut probing = true
     for f in frames {
         if f.is_ack_eliciting() { eliciting = true }
+        match f {
+            PathChallenge(_) => { }
+            PathResponse(_)  => { }
+            NewConnectionId(_, _, _, _) => { }
+            Padding(_)       => { }
+            _                => probing = false
+        }
         match m.frame(i, f) {
             Ok(_)  => { }
             Err(e) => {
@@ -943,6 +1037,11 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
             }
         }
         if m.closing() { return false }
+    }
+    // A server's peer that sends its newest packet, and not only to
+    // probe, from another address has moved there (§9.3).
+    if i == 2 && !m.is_client && from != m.peer && !probing && m.spaces[2].largest_recv() == Some(p.pn) {
+        m.move_to(from, datagram.len())
     }
     // Only what elicits an acknowledgement gets one; the rest goes in
     // the ranges of the next (§13.2.1).
@@ -960,6 +1059,93 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     return true
 }
 
+// How many 0-RTT packets a server holds for keys it has not yet.
+let max_early_held: int = 16
+
+// A 0-RTT packet: a server's to read under the early keys once its
+// ClientHello took the early data, never a client's. One that comes
+// before the ClientHello is held for it; one after the handshake, or
+// whose early data was declined, is dropped unread (RFC 9001 §4.6.2,
+// §5.7).
+fn (m: mut Machine) early_packet(datagram: string, h: Header, from: string) -> bool {
+    if m.is_client || m.complete { return true }
+    if m.started && !m.dcid_is_ours(h) && h.dcid != m.initial_dcid { return true }
+    let keys = match m.early_keys.get(0) {
+        Some(k) => k.copy()
+        None    => {
+            // Before the ClientHello's keys: held, a few, to be read
+            // once it says whether early data is taken.
+            if m.spaces[1].read == None && m.early_held.len() < max_early_held { m.early_held.push((datagram, h, from)) }
+            return true
+        }
+    }
+    let p = match unprotect(keys, datagram, h, m.spaces[2].largest_recv()) {
+        Ok(p)  => p
+        Err(_) => return true
+    }
+    if p.reserved() != 0 {
+        m.close_with(fail(protocol_violation, 0, "a packet with its reserved bits set"))
+        return false
+    }
+    if m.spaces[2].seen(p.pn) { return true }
+    let frames = match parse_frames(p.payload) {
+        Ok(f)  => f
+        Err(e) => {
+            m.close_with(e)
+            return false
+        }
+    }
+    if frames.len() == 0 {
+        m.close_with(fail(protocol_violation, 0, "a packet with no frames"))
+        return false
+    }
+    m.spaces[2].record(p.pn)
+    m.spaces[2].largest_recv_time = m.now
+    m.idle_deadline = m.now + m.idle_timeout
+    let mut eliciting = false
+    m.in_early = true
+    for f in frames {
+        if f.is_ack_eliciting() { eliciting = true }
+        if !allowed_early(f) {
+            m.in_early = false
+            m.close_with(fail(protocol_violation, f.kind(), f"a frame of type 0x{f.kind():x} in a 0-RTT packet"))
+            return false
+        }
+        match m.frame(2, f) {
+            Ok(_)  => { }
+            Err(e) => {
+                m.in_early = false
+                m.close_with(e)
+                return false
+            }
+        }
+        if m.closing() {
+            m.in_early = false
+            return false
+        }
+    }
+    m.in_early = false
+    if eliciting {
+        m.spaces[2].ack_pending = true
+        m.spaces[2].eliciting_unacked += 1
+        if m.spaces[2].ack_deadline == None { m.spaces[2].ack_deadline = Some(m.now + ack_delay) }
+    }
+    return true
+}
+
+// What a 0-RTT packet may not carry (RFC 9000 §12.4, Table 3).
+fn allowed_early(f: Frame) -> bool {
+    return match f {
+        Ack(_, _, _, _, _)    => false
+        Crypto(_, _)          => false
+        HandshakeDone         => false
+        NewToken(_)           => false
+        PathResponse(_)       => false
+        RetireConnectionId(_) => false
+        _                     => true
+    }
+}
+
 // A Retry for this client's first Initials (§17.2.5.2): its tag
 // checked, the IDs and the Initial keys change, and the ClientHello
 // goes again carrying the token.
@@ -968,16 +1154,16 @@ fn (m: mut Machine) on_retry(datagram: string, h: Header) {
     if h.token.len() == 0 || h.scid == m.dcid { return }
     if !retry_valid(m.odcid, datagram[h.start..h.end]) { return }
     m.retried = true
-    m.retry_scid = h.scid.copy()
-    m.token = h.token.copy()
-    m.dcid = h.scid.copy()
+    m.retry_scid = h.scid
+    m.token = h.token
+    m.dcid = h.scid
     let (client, server) = initial_keys(h.scid)
     m.spaces[0].write = Some(client)
     m.spaces[0].read = Some(server)
-    let mut again = List[Frame]()
+    let mut again = [Frame][]
     for p in m.spaces[0].sent {
         m.in_flight -= p.size as u64
-        for f in p.frames { again.push(f.copy()) }
+        for f in p.frames { again.push(f) }
     }
     m.spaces[0].sent.clear()
     m.spaces[0].loss_time = None
@@ -989,25 +1175,25 @@ fn (m: mut Machine) on_retry(datagram: string, h: Header) {
 /// came from, which its Initials now go to.
 fn (m: mut Machine) retried_from(odcid: string, retry_scid: string) {
     m.retried = true
-    m.odcid = odcid.copy()
-    m.retry_scid = retry_scid.copy()
+    m.odcid = odcid
+    m.retry_scid = retry_scid
     m.validated = true
 }
 
 fn (m: mut Machine) start_server(h: Header, from: string) {
     let scid = (m.random)(local_cid_len)
-    if !m.retried { m.odcid = h.dcid.copy() }
-    m.initial_dcid = h.dcid.copy()
-    m.peer_scid = h.scid.copy()
-    m.dcid = h.scid.copy()
-    m.peer = from.copy()
-    m.peer_cids.push(Cid{ seq: 0, cid: h.scid.copy(), token: "" })
+    if !m.retried { m.odcid = h.dcid }
+    m.initial_dcid = h.dcid
+    m.peer_scid = h.scid
+    m.dcid = h.scid
+    m.peer = from
+    m.peer_cids.push(Cid{ seq: 0, cid: h.scid, token: "" })
     let token = (m.random)(16)
-    m.local_cids.push(Cid{ seq: 0, cid: scid.copy(), token: token.copy() })
+    m.local_cids.push(Cid{ seq: 0, cid: scid, token: token })
     m.next_local_seq = 1
     let mut p = local_params(m.lim, scid)
-    p.original_dcid = Some(m.odcid.copy())
-    if m.retried { p.retry_scid = Some(m.retry_scid.copy()) }
+    p.original_dcid = Some(m.odcid)
+    if m.retried { p.retry_scid = Some(m.retry_scid) }
     p.stateless_reset_token = Some(token)
     m.hs.set_params(p)
     let (client, server) = initial_keys(h.dcid)
@@ -1027,7 +1213,7 @@ fn (m: Machine) dcid_is_ours(h: Header) -> bool {
 
 // A 1-RTT packet opened under the keys of the current phase, of the
 // one before, or of the next, which is the peer's key update.
-fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: Option[u64]) -> Option[Packet] {
+fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: u64?) -> Packet? {
     let cur = m.spaces[2].read.copy() or panic("quic: 1-RTT keys")
     match unprotect(cur, datagram, h, largest) {
         Ok(p)  => {
@@ -1035,7 +1221,7 @@ fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: Option[u6
         }
         Err(_) => { }
     }
-    if let Some(prev) = m.read_prev.copy() {
+    if let Some(prev) = m.read_prev.get(0) {
         match unprotect(prev, datagram, h, largest) {
             Ok(p)  => {
                 if p.key_phase() != m.phase { return Some(p) }
@@ -1060,13 +1246,17 @@ fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: Option[u6
     return None
 }
 
-// The next key phase, for both directions (RFC 9001 §6).
+// The next key phase, for both directions (RFC 9001 §6). The phase
+// before the last is let go, wiped; the read keys of the last are kept
+// for packets late in it, and its write keys are wiped.
 fn (m: mut Machine) update_keys() {
-    let read = m.spaces[2].read.copy() or panic("quic: 1-RTT keys")
-    let write = m.spaces[2].write.copy() or panic("quic: 1-RTT keys")
-    m.read_prev = Some(read.copy())
-    m.spaces[2].read = Some(read.next())
-    m.spaces[2].write = Some(write.next())
+    let next_read = (m.spaces[2].read.copy() or panic("quic: 1-RTT keys")).next()
+    let next_write = (m.spaces[2].write.copy() or panic("quic: 1-RTT keys")).next()
+    m.wipe_read_prev()
+    m.read_prev.push(m.spaces[2].read.copy() or panic("quic: 1-RTT keys"))
+    m.spaces[2].read = Some(next_read)
+    wipe_keys(&m.spaces[2].write)
+    m.spaces[2].write = Some(next_write)
     m.phase = !m.phase
     m.phase_sent = 0
     m.phase_first_pn = m.spaces[2].next_pn
@@ -1092,7 +1282,7 @@ fn (m: Machine) is_stateless_reset(datagram: string) -> bool {
 }
 
 // Which frames a packet type may carry (§12.4, Table 3).
-fn allowed(i: size, f: Frame) -> bool {
+fn allowed(i: int, f: Frame) -> bool {
     if i == 2 { return true }
     return match f {
         Padding(_)               => true
@@ -1104,7 +1294,7 @@ fn allowed(i: size, f: Frame) -> bool {
     }
 }
 
-fn (m: mut Machine) frame(i: size, f: Frame) -> Result[(), Error] {
+fn (m: mut Machine) frame(i: int, f: Frame) -> ()! {
     if !allowed(i, f) { return Err(fail(protocol_violation, f.kind(), f"a frame of type 0x{f.kind():x} in a packet of the {space_name(i)} space")) }
     match f {
         Padding(_)                  => { }
@@ -1136,11 +1326,19 @@ fn (m: mut Machine) frame(i: size, f: Frame) -> Result[(), Error] {
             m.flood_tick()
             m.challenges += 1
             if m.challenges > m.lim.max_challenges { return Err(fail(protocol_violation, 0x1a, f"more than {m.lim.max_challenges} PATH_CHALLENGE frames in a second")) }
-            m.control.push(Frame.PathResponse(data: data.copy()))
+            m.control.push(Frame.PathResponse(data: data))
         }
-        PathResponse(_)             => { }
-        ConnectionClose(code, ft, reason)        => m.drain(Closure.Peer(code: code, frame_type: ft, reason: reason.copy(), app: false))
-        ApplicationClose(code, reason)           => m.drain(Closure.Peer(code: code, frame_type: 0, reason: reason.copy(), app: true))
+        PathResponse(data)          => {
+            // The path the challenge went on is validated.
+            if m.path_deadline != 0 && data == m.path_challenge {
+                m.path_deadline = 0
+                m.validated = true
+                m.old_peer = ""
+            }
+        }
+        ConnectionClose(code, ft, reason)        => m.drain(Closure.Peer(code: code, frame_type: ft, reason: reason, app: false))
+        ApplicationClose(code, reason)           => m.drain(Closure.Peer(code: code, frame_type: 0, reason: reason, app: true))
+        Datagram(data)              => m.on_datagram(f, data)?
         HandshakeDone               => {
             if !m.is_client { return Err(fail(protocol_violation, 0x1e, "a HANDSHAKE_DONE from a client")) }
             if !m.confirmed {
@@ -1152,7 +1350,7 @@ fn (m: mut Machine) frame(i: size, f: Frame) -> Result[(), Error] {
     return Ok(())
 }
 
-fn space_name(i: size) -> string {
+fn space_name(i: int) -> string {
     return if i == 0 { "Initial" } else if i == 1 { "Handshake" } else { "1-RTT" }
 }
 
@@ -1165,17 +1363,52 @@ fn (m: mut Machine) flood_tick() {
     }
 }
 
-fn (m: mut Machine) empty_frame(kind: u64) -> Result[(), Error] {
+fn (m: mut Machine) empty_frame(kind: u64) -> ()! {
     m.flood_tick()
     m.empties += 1
     if m.empties > m.lim.max_empty { return Err(fail(protocol_violation, kind, f"more than {m.lim.max_empty} frames that carry nothing in a second")) }
     return Ok(())
 }
 
+// Wipes the keys in k, if any, where they lie (Keys.wipe).
+fn wipe_keys(k: mut Keys?) {
+    match mut k {
+        Some(keys) => keys.wipe()
+        None       => { }
+    }
+}
+
+// The keys of the phase before the last, wiped and let go.
+fn (m: mut Machine) wipe_read_prev() {
+    for i in 0..m.read_prev.len() { m.read_prev[i].wipe() }
+    m.read_prev.clear()
+}
+
+// The 0-RTT keys, wiped and let go.
+fn (m: mut Machine) clear_early_keys() {
+    for i in 0..m.early_keys.len() { m.early_keys[i].wipe() }
+    m.early_keys.clear()
+}
+
+// Every key the connection holds, wiped, once it is over: those of each
+// level, of the phase before a key update, and of 0-RTT.
+fn (m: mut Machine) forget_keys() {
+    for i in 0..m.spaces.len() {
+        wipe_keys(&m.spaces[i].read)
+        wipe_keys(&m.spaces[i].write)
+        m.spaces[i].read = None
+        m.spaces[i].write = None
+    }
+    m.wipe_read_prev()
+    m.clear_early_keys()
+}
+
 // Keys of a level are no longer used (RFC 9001 §4.9).
-fn (m: mut Machine) drop_keys(i: size) {
+fn (m: mut Machine) drop_keys(i: int) {
     if m.spaces[i].discarded { return }
     m.spaces[i].discarded = true
+    wipe_keys(&m.spaces[i].read)
+    wipe_keys(&m.spaces[i].write)
     m.spaces[i].read = None
     m.spaces[i].write = None
     // What was in flight there no longer is (RFC 9002 §6.4).
@@ -1191,10 +1424,20 @@ fn (m: mut Machine) drop_keys(i: size) {
     m.spaces[i].ping = false
 }
 
-fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges: List[AckRange]) -> Result[(), Error] {
+// The most an ACK's delay counts for, in microseconds, before the
+// handshake is confirmed caps it at max_ack_delay: 2^40, some 12 days,
+// which no RTT estimate distinguishes from more.
+let max_scaled_ack_delay: u64 = 1 << 40
+
+// The most a peer's max_idle_timeout counts for, in milliseconds: 2^31,
+// some 24 days. The idle timeout is the lesser of both sides', so a
+// clamp past any this side uses loses nothing (RFC 9000 §10.1).
+let max_peer_idle_ms: u64 = 1 << 31
+
+fn (m: mut Machine) on_ack(i: int, largest: u64, delay: u64, first: u64, ranges: List[AckRange]) -> ()! {
     if largest >= m.spaces[i].next_pn { return Err(fail(protocol_violation, 0x02, f"an ACK of packet {largest}, which was not sent")) }
     if ranges.len() > m.lim.max_ack_ranges { return Err(fail(protocol_violation, 0x02, f"an ACK of {ranges.len() + 1} ranges, past {m.lim.max_ack_ranges + 1}")) }
-    let mut spans = List[Span]()
+    let mut spans = [Span][]
     spans.push(Span{ lo: largest - first, hi: largest })
     let mut lo = largest - first
     for r in ranges {
@@ -1207,14 +1450,14 @@ fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges
         None    => true
     }
     if raise { m.spaces[i].largest_acked = Some(largest) }
-    let mut kept = List[Sent]()
-    let mut acked = List[Sent]()
+    let mut kept = [Sent][]
+    let mut acked = [Sent][]
     for p in m.spaces[i].sent {
         let mut hit = false
         for s in spans {
             if p.pn >= s.lo && p.pn <= s.hi { hit = true }
         }
-        if hit { acked.push(p.copy()) } else { kept.push(p.copy()) }
+        if hit { acked.push(p) } else { kept.push(p) }
     }
     m.spaces[i].sent = kept
     // An RTT sample, from the largest acknowledged if it is newly so
@@ -1223,7 +1466,13 @@ fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges
         if p.pn == largest && p.eliciting {
             let mut ack_delay: int = 0
             if i == 2 {
-                ack_delay = ((delay << m.peer_ack_exponent) * 1000) as int
+                // The peer's ACK Delay is a varint of up to 2^62: held to
+                // max_scaled_ack_delay microseconds before it is shifted and
+                // scaled, at every stage, so that no value overflows; the
+                // cap at max_ack_delay still comes once the handshake is
+                // confirmed (hunt-18).
+                let us = if delay > (max_scaled_ack_delay >> m.peer_ack_exponent) { max_scaled_ack_delay } else { delay << m.peer_ack_exponent }
+                ack_delay = (us * 1000) as int
                 if m.confirmed && ack_delay > m.peer_max_ack_delay { ack_delay = m.peer_max_ack_delay }
             }
             if !m.rtt.sampled { m.first_sample_at = m.now }
@@ -1252,7 +1501,7 @@ fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges
     return Ok(())
 }
 
-fn (m: mut Machine) on_crypto(i: size, off: u64, data: string) -> Result[(), Error] {
+fn (m: mut Machine) on_crypto(i: int, off: u64, data: string) -> ()! {
     if data.len() == 0 { return m.empty_frame(0x06) }
     if m.spaces[i].discarded { return Ok(()) }
     if off + data.len() as u64 > m.spaces[i].crypto_in.contig + m.lim.max_crypto_buffer {
@@ -1272,7 +1521,7 @@ fn (m: mut Machine) on_crypto(i: size, off: u64, data: string) -> Result[(), Err
 fn (m: mut Machine) drain_handshake() {
     while let Some(ev) = m.hs.poll() {
         match ev {
-            Send(level, data) => {
+            Send(level, data)      => {
                 let i = level_index(level)
                 m.spaces[i].crypto_out = m.spaces[i].crypto_out + data
             }
@@ -1280,43 +1529,107 @@ fn (m: mut Machine) drain_handshake() {
                 let i = level_index(level)
                 m.spaces[i].read = Some(keys(suite, read))
                 m.spaces[i].write = Some(keys(suite, write))
+                // A client with 1-RTT keys sends no more 0-RTT (RFC
+                // 9001 §4.9.3).
+                if m.is_client && i == 2 { m.clear_early_keys() }
             }
-            Complete          => {
+            Complete               => {
                 m.complete = true
                 if m.state == State.Handshaking { m.state = State.Established }
                 if !m.is_client {
                     // The server's handshake is confirmed when it is
-                    // complete (RFC 9001 §4.1.2).
+                    // complete (RFC 9001 §4.1.2). A 0-RTT packet from
+                    // here on is not read.
                     m.confirmed = true
                     m.control.push(Frame.HandshakeDone)
                     m.drop_keys(1)
+                    m.clear_early_keys()
+                    m.early_held.clear()
                 }
                 m.issue_cids()
                 m.events.push(ConnEvent.Connected)
             }
+            Early(suite, secret)   => {
+                m.clear_early_keys()
+                m.early_keys.push(keys(suite, secret))
+                if m.is_client {
+                    m.early_state = 1
+                    m.early_limits()
+                }
+            }
+            EarlyOutcome(accepted) => if accepted { m.early_state = 2 } else { m.early_declined() }
         }
     }
 }
 
+// A client offering early data: what it sends in 0-RTT stays within
+// the parameters of the server that gave the ticket (RFC 9000 §7.4.1),
+// until the server's own come.
+fn (m: mut Machine) early_limits() {
+    let held = m.hs.offered or return
+    let p = match decode_params(held.params, true) {
+        Ok(p)  => p
+        Err(_) => {
+            m.early_state = 0
+            m.clear_early_keys()
+            return
+        }
+    }
+    m.send_max_data = p.initial_max_data
+    m.peer_max_bidi = p.initial_max_streams_bidi
+    m.peer_max_uni = p.initial_max_streams_uni
+    m.peer_params = Some(p)
+}
+
+// The server declined the client's early data: what went in 0-RTT goes
+// again in 1-RTT, once (RFC 9001 §4.6.2); the streams opened as early
+// carry on as any other.
+fn (m: mut Machine) early_declined() {
+    m.early_state = 3
+    m.clear_early_keys()
+    let mut kept = [Sent][]
+    let mut again = [Frame][]
+    for p in m.spaces[2].sent {
+        if p.early {
+            m.in_flight -= p.size as u64
+            for f in p.frames { again.push(f) }
+        } else {
+            kept.push(p)
+        }
+    }
+    m.spaces[2].sent = kept
+    for f in again { m.requeue(2, f) }
+}
+
+// The 0-RTT packets a server held for keys it now has, or will never
+// have: read now, or dropped.
+fn (m: mut Machine) read_held_early() {
+    if m.early_held.len() == 0 || m.spaces[1].read == None { return }
+    let held = m.early_held
+    m.early_held = [(string, Header, string)][]
+    if m.early_keys.len() == 0 { return }
+    for (d, h, from) in held { discard m.early_packet(d, h, from) }
+}
+
 // The peer's transport parameters, checked against the IDs the
 // packets carried (§7.3) and taken.
-fn (m: mut Machine) check_params() -> Result[(), Error] {
+fn (m: mut Machine) check_params() -> ()! {
     if m.params_checked { return Ok(()) }
     let p = match m.hs.peer_params() {
         Some(p) => p
         None    => return Ok(())
     }
     m.params_checked = true
-    if p.initial_scid != Some(m.peer_scid.copy()) { return Err(fail(transport_parameter_error, 0, "initial_source_connection_id is not the ID the peer's packets came from")) }
+    if p.initial_scid != Some(m.peer_scid) { return Err(fail(transport_parameter_error, 0, "initial_source_connection_id is not the ID the peer's packets came from")) }
     if m.is_client {
-        if p.original_dcid != Some(m.odcid.copy()) { return Err(fail(transport_parameter_error, 0, "original_destination_connection_id is not the ID this client chose")) }
+        if p.original_dcid != Some(m.odcid) { return Err(fail(transport_parameter_error, 0, "original_destination_connection_id is not the ID this client chose")) }
         if m.retried {
-            if p.retry_scid != Some(m.retry_scid.copy()) { return Err(fail(transport_parameter_error, 0, "retry_source_connection_id is not the ID the Retry came from")) }
+            if p.retry_scid != Some(m.retry_scid) { return Err(fail(transport_parameter_error, 0, "retry_source_connection_id is not the ID the Retry came from")) }
         } else if p.retry_scid != None {
             return Err(fail(transport_parameter_error, 0, "retry_source_connection_id without a Retry"))
         }
         if let Some(t) = p.stateless_reset_token {
-            if m.peer_cids.len() > 0 { m.peer_cids[0].token = t.copy() }
+            if m.peer_cids.len() > 0 { m.peer_cids[0].token = t }
         }
     }
     m.send_max_data = p.initial_max_data
@@ -1325,7 +1638,10 @@ fn (m: mut Machine) check_params() -> Result[(), Error] {
     m.peer_ack_exponent = p.ack_delay_exponent
     m.peer_max_ack_delay = (p.max_ack_delay * 1000000) as int
     if p.max_idle_timeout > 0 {
-        let t = (p.max_idle_timeout * 1000000) as int
+        // Clamped before the multiplication: any varint up to 2^62 may
+        // come, and the product overflowed (hunt-18).
+        let ms = if p.max_idle_timeout > max_peer_idle_ms { max_peer_idle_ms } else { p.max_idle_timeout }
+        let t = (ms * 1000000) as int
         if m.idle_timeout == 0 || t < m.idle_timeout { m.idle_timeout = t }
     }
     m.peer_params = Some(p)
@@ -1344,12 +1660,12 @@ fn (m: mut Machine) issue_cids() {
         let token = (m.random)(16)
         let seq = m.next_local_seq
         m.next_local_seq += 1
-        m.control.push(Frame.NewConnectionId(seq: seq, retire_prior_to: 0, cid: cid.copy(), reset_token: token.copy()))
+        m.control.push(Frame.NewConnectionId(seq: seq, retire_prior_to: 0, cid: cid, reset_token: token))
         m.local_cids.push(Cid{ seq: seq, cid: cid, token: token })
     }
 }
 
-fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string) -> Result[(), Error] {
+fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string) -> ()! {
     for c in m.peer_cids {
         if c.seq == seq {
             if c.cid != cid || (c.token != "" && c.token != token) { return Err(fail(protocol_violation, 0x18, f"connection ID {seq} issued twice, differently")) }
@@ -1360,17 +1676,17 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
         m.control.push(Frame.RetireConnectionId(seq: seq))
         return Ok(())
     }
-    m.peer_cids.push(Cid{ seq: seq, cid: cid.copy(), token: token.copy() })
+    m.peer_cids.push(Cid{ seq: seq, cid: cid, token: token })
     if retire > m.retire_prior_to {
         m.retire_prior_to = retire
-        let mut kept = List[Cid]()
+        let mut kept = [Cid][]
         for c in m.peer_cids {
-            if c.seq < retire { m.control.push(Frame.RetireConnectionId(seq: c.seq)) } else { kept.push(c.copy()) }
+            if c.seq < retire { m.control.push(Frame.RetireConnectionId(seq: c.seq)) } else { kept.push(c) }
         }
         m.peer_cids = kept
         let mut using = false
         for c in m.peer_cids { if c.cid == m.dcid { using = true } }
-        if !using && m.peer_cids.len() > 0 { m.dcid = m.peer_cids[0].cid.copy() }
+        if !using && m.peer_cids.len() > 0 { m.dcid = m.peer_cids[0].cid }
     }
     if m.peer_cids.len() as u64 > m.lim.active_cid_limit {
         return Err(fail(connection_id_limit_error, 0x18, f"{m.peer_cids.len()} connection IDs, past active_connection_id_limit {m.lim.active_cid_limit}"))
@@ -1378,11 +1694,102 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
     return Ok(())
 }
 
-fn (m: mut Machine) on_retire_cid(seq: u64) -> Result[(), Error] {
+// ---------------------------------------------------------------------------
+// Migration (§9)
+
+// The peer has moved to from: it is sent to there, at most three times
+// what came from there until a PATH_CHALLENGE validates the path (§8),
+// with a connection ID of its own when the peer issued a spare, and
+// with congestion control and the RTT estimate started again unless
+// only the port changed (§9.4). A path that does not answer within
+// three probe timeouts is given up, and the old one taken again.
+fn (m: mut Machine) move_to(from: string, n: int) {
+    if m.path_deadline == 0 { m.old_peer = m.peer }
+    let same_host = host_of(from) == host_of(m.peer)
+    m.peer = from
+    m.validated = false
+    m.bytes_recv = n as u64
+    m.bytes_sent = 0
+    if !same_host { m.new_path_state() }
+    discard m.fresh_dcid()
+    m.challenge()
+}
+
+// A PATH_CHALLENGE on the path the peer is sent to.
+fn (m: mut Machine) challenge() {
+    m.path_challenge = (m.random)(8)
+    m.control.push(Frame.PathChallenge(data: m.path_challenge))
+    let mut wait = 3 * m.pto(2)
+    if wait < 100000000 { wait = 100000000 }
+    m.path_deadline = m.now + wait
+}
+
+// The host of a "host:port" address, the whole of it when it has no
+// port.
+fn host_of(addr: string) -> string {
+    match strings.last_index(addr, ":") {
+        Some(i) => return addr[..i]
+        None    => return addr
+    }
+}
+
+// Congestion control and the RTT estimate of a new path.
+fn (m: mut Machine) new_path_state() {
+    m.rtt = rtt()
+    m.cc = newreno(datagram_size as u64)
+}
+
+// The path a challenge went on did not answer: the old one, which was
+// validated, is taken again (§9.3.2). A client that moved has no old
+// path to go back to, and keeps the new one.
+fn (m: mut Machine) path_failed() {
+    m.path_deadline = 0
+    if m.is_client || m.old_peer.len() == 0 { return }
+    m.peer = m.old_peer
+    m.old_peer = ""
+    m.validated = true
+}
+
+// Sends to another of the peer's connection IDs, retiring the one in
+// use, so that two paths cannot be linked by it (§9.5): false when the
+// peer issued no spare.
+fn (m: mut Machine) fresh_dcid() -> bool {
+    let mut spare = -1
+    let mut current = -1
+    for k in 0..m.peer_cids.len() {
+        if m.peer_cids[k].cid == m.dcid { current = k } else if spare < 0 { spare = k }
+    }
+    if spare < 0 { return false }
+    m.dcid = m.peer_cids[spare].cid
+    if current >= 0 {
+        let seq = m.peer_cids[current].seq
+        discard m.peer_cids.remove(current)
+        m.control.push(Frame.RetireConnectionId(seq: seq))
+    }
+    return true
+}
+
+/// Moves a client to a new path, its socket having changed: a new
+/// connection ID of the server's, a PATH_CHALLENGE, and congestion
+/// control started again. Refused before the handshake is confirmed,
+/// when the server disabled active migration, or issued no spare ID.
+fn (m: mut Machine) migrate() -> Result[(), string] {
+    if !m.is_client { return Err("a server does not migrate on its own") }
+    if !m.confirmed { return Err("the handshake is not confirmed") }
+    if let Some(p) = m.peer_params {
+        if p.disable_active_migration { return Err("the server disabled active migration") }
+    }
+    if !m.fresh_dcid() { return Err("the server issued no spare connection ID") }
+    m.new_path_state()
+    m.challenge()
+    return Ok(())
+}
+
+fn (m: mut Machine) on_retire_cid(seq: u64) -> ()! {
     if seq >= m.next_local_seq { return Err(fail(protocol_violation, 0x19, f"a retirement of connection ID {seq}, which was not issued")) }
-    let mut kept = List[Cid]()
+    let mut kept = [Cid][]
     for c in m.local_cids {
-        if c.seq != seq { kept.push(c.copy()) }
+        if c.seq != seq { kept.push(c) }
     }
     if kept.len() == 0 { return Err(fail(protocol_violation, 0x19, "the retirement of the last connection ID")) }
     let gone = kept.len() < m.local_cids.len()
@@ -1394,18 +1801,14 @@ fn (m: mut Machine) on_retire_cid(seq: u64) -> Result[(), Error] {
 // ---------------------------------------------------------------------------
 // Streams (§2, §3)
 
-fn (m: Machine) is_local(id: u64) -> bool {
-    return (id & 1 == 0) == m.is_client
-}
+fn (m: Machine) is_local(id: u64) -> bool => (id & 1 == 0) == m.is_client
 
-fn is_bidi(id: u64) -> bool {
-    return id & 2 == 0
-}
+fn is_bidi(id: u64) -> bool => id & 2 == 0
 
 // Whether a frame for a stream names one that is open, opening the
 // peer's up to it; Ok(false) for one that is over, whose frames are
 // passed over. receiving: the frame is about what the peer sends.
-fn (m: mut Machine) stream_known(kind: u64, id: u64, receiving: bool) -> Result[bool, Error] {
+fn (m: mut Machine) stream_known(kind: u64, id: u64, receiving: bool) -> bool! {
     let local = m.is_local(id)
     let bidi = is_bidi(id)
     if receiving && local && !bidi { return Err(fail(stream_state_error, kind, f"data for stream {id}, which only this side sends on")) }
@@ -1420,7 +1823,7 @@ fn (m: mut Machine) stream_known(kind: u64, id: u64, receiving: bool) -> Result[
     if index >= allowed { return Err(fail(stream_limit_error, kind, f"stream {id}, past the {allowed} streams of its kind allowed")) }
     let opened = if bidi { m.peer_bidi } else { m.peer_uni }
     if index >= opened {
-        let params = m.peer_params.copy() or params()
+        let params = m.peer_params or params()
         let mut n = opened
         while n <= index {
             let sid = (n << 2) | (id & 3)
@@ -1434,9 +1837,13 @@ fn (m: mut Machine) stream_known(kind: u64, id: u64, receiving: bool) -> Result[
     return Ok(m.streams.contains(id))
 }
 
-fn (m: mut Machine) on_stream(kind: u64, id: u64, off: u64, data: string, fin: bool) -> Result[(), Error] {
+fn (m: mut Machine) on_stream(kind: u64, id: u64, off: u64, data: string, fin: bool) -> ()! {
     if data.len() == 0 && !fin { m.empty_frame(kind)? }
     if !m.stream_known(kind, id, true)? { return Ok(()) }
+    if m.in_early {
+        m.streams[id].early = true
+        m.early_streams.insert(id)
+    }
     let end = off + data.len() as u64
     if m.streams[id].peer_reset != None { return Ok(()) }
     if let Some(n) = m.streams[id].final_size {
@@ -1462,7 +1869,7 @@ fn (m: mut Machine) on_stream(kind: u64, id: u64, off: u64, data: string, fin: b
 
 // Says once that a stream has something to read, until it is read.
 fn (m: mut Machine) signal(id: u64) {
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     let something = s.ready_len > 0 || s.peer_reset != None || s.final_size == Some(s.read_off)
     if something && !s.signaled {
         m.streams[id].signaled = true
@@ -1470,7 +1877,7 @@ fn (m: mut Machine) signal(id: u64) {
     }
 }
 
-fn (m: mut Machine) on_reset(id: u64, code: u64, size: u64) -> Result[(), Error] {
+fn (m: mut Machine) on_reset(id: u64, code: u64, size: u64) -> ()! {
     if !m.stream_known(0x04, id, true)? { return Ok(()) }
     if let Some(n) = m.streams[id].final_size {
         if size != n { return Err(fail(final_size_error, 0x04, f"stream {id} reset at {size}, not its final size {n}")) }
@@ -1493,7 +1900,7 @@ fn (m: mut Machine) on_reset(id: u64, code: u64, size: u64) -> Result[(), Error]
     return Ok(())
 }
 
-fn (m: mut Machine) on_stop_sending(id: u64, code: u64) -> Result[(), Error] {
+fn (m: mut Machine) on_stop_sending(id: u64, code: u64) -> ()! {
     if !m.stream_known(0x05, id, false)? { return Ok(()) }
     if m.streams[id].stopped != None { return Ok(()) }
     m.streams[id].stopped = Some(code)
@@ -1506,7 +1913,7 @@ fn (m: mut Machine) on_stop_sending(id: u64, code: u64) -> Result[(), Error] {
     return Ok(())
 }
 
-fn (m: mut Machine) on_max_stream_data(id: u64, max: u64) -> Result[(), Error] {
+fn (m: mut Machine) on_max_stream_data(id: u64, max: u64) -> ()! {
     if !m.stream_known(0x11, id, false)? { return Ok(()) }
     if max > m.streams[id].send_max { m.streams[id].send_max = max }
     return Ok(())
@@ -1533,7 +1940,10 @@ fn (m: mut Machine) open_stream(bidi: bool) -> Result[u64, StreamError] {
         Some(p) => p
         None    => return Err(StreamError.Closed)
     }
-    if !m.spaces[2].write.is_some() { return Err(StreamError.Closed) }
+    // A stream opened as early before the 1-RTT keys: its bytes go in
+    // 0-RTT, within the ticket's server's parameters.
+    let early_now = m.is_client && m.early_state == 1 && m.early_keys.len() > 0
+    if !m.spaces[2].write.is_some() && !early_now { return Err(StreamError.Closed) }
     let opened = if bidi { m.opened_bidi } else { m.opened_uni }
     let max = if bidi { m.peer_max_bidi } else { m.peer_max_uni }
     if opened >= max {
@@ -1559,12 +1969,33 @@ fn (m: Machine) check_send(id: u64) -> Result[(), StreamError] {
     return Ok(())
 }
 
+/// Opens a stream whose first bytes may go in 0-RTT, before the
+/// handshake ends: a client's, with a ticket that allows early data, its
+/// config's early_data set and its ClientHello not yet answered.
+/// Otherwise, or when the server declines, the bytes go in 1-RTT, once.
+/// What is written to it is to be safe to replay (RFC 8446 §8).
+fn (m: mut Machine) open_stream_early(bidi: bool) -> Result[u64, StreamError] {
+    if !(m.is_client && m.early_state == 1 && m.early_keys.len() > 0) { return m.open_stream(bidi) }
+    let id = m.open_stream(bidi)?
+    m.streams[id].early = true
+    m.early_streams.insert(id)
+    return Ok(id)
+}
+
+/// Whether a stream's data went or came in 0-RTT and was taken: a
+/// client's opened as early once the server took its early data, a
+/// server's whose data came in 0-RTT.
+fn (m: Machine) stream_early(id: u64) -> bool {
+    if !m.early_streams.contains(id) { return false }
+    return !m.is_client || m.early_state == 2
+}
+
 /// Queues data on a stream. It goes as the peer's windows allow;
 /// send_capacity says how much would go now.
 fn (m: mut Machine) write(id: u64, data: string) -> Result[(), StreamError] {
     m.check_send(id)?
     if data.len() == 0 { return Ok(()) }
-    m.streams[id].out.push(data.copy())
+    m.streams[id].out.push_back(data)
     m.streams[id].out_len += data.len() as u64
     return Ok(())
 }
@@ -1573,7 +2004,7 @@ fn (m: mut Machine) write(id: u64, data: string) -> Result[(), StreamError] {
 /// what is queued: what a writer may add before it waits.
 fn (m: Machine) send_capacity(id: u64) -> u64 {
     if !m.streams.contains(id) { return 0 }
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     let stream_room = if s.send_max > s.sent + s.out_len { s.send_max - s.sent - s.out_len } else { 0 }
     let conn_room = if m.send_max_data > m.sent_data { m.send_max_data - m.sent_data } else { 0 }
     return if stream_room < conn_room { stream_room } else { conn_room }
@@ -1592,7 +2023,7 @@ fn (m: mut Machine) reset(id: u64, code: u64) -> Result[(), StreamError] {
     if !m.streams.contains(id) || !m.streams[id].can_send { return Err(StreamError.NoStream) }
     if m.streams[id].reset_sent || m.streams[id].send_done() { return Ok(()) }
     let final_size = m.streams[id].sent
-    m.streams[id].out.clear()
+    m.streams[id].out = Deque[string]()
     m.streams[id].out_len = 0
     m.streams[id].reset_sent = true
     m.control.push(Frame.ResetStream(id: id, code: code, final_size: final_size))
@@ -1622,15 +2053,27 @@ fn (m: mut Machine) stop_sending(id: u64, code: u64) -> Result[(), StreamError] 
 /// A stream its handle let go of before it was finished: what this
 /// side sends is reset, and the peer asked to stop sending, with code
 /// 0, so that the peer does not wait for it.
-fn (m: mut Machine) release(id: u64) {
+fn (m: mut Machine) release(id: u64, code: u64) {
+    m.release_send(id, code)
+    m.release_recv(id, code)
+}
+
+// The sending half of a split stream is gone: what it had not
+// finished is reset.
+fn (m: mut Machine) release_send(id: u64, code: u64) {
     if !m.streams.contains(id) { return }
-    let s = m.streams[id].copy()
-    if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, 0) }
+    let s = m.streams[id]
+    if s.can_send && !s.fin_queued && !s.reset_sent { discard m.reset(id, code) }
+    m.retire_if_done(id)
+}
+
+// The reading half of a split stream is gone: the peer is asked to stop
+// sending, and nobody is left to tell how the stream ended.
+fn (m: mut Machine) release_recv(id: u64, code: u64) {
     if !m.streams.contains(id) { return }
-    let r = m.streams[id].copy()
-    if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, 0) }
+    let r = m.streams[id]
+    if r.can_recv && !r.recv_done() && !r.stop_sent && r.peer_reset == None { discard m.stop_sending(id, code) }
     if !m.streams.contains(id) { return }
-    // No reader is left to tell how the stream ended.
     m.streams[id].fin_seen = true
     m.streams[id].reset_seen = true
     m.retire_if_done(id)
@@ -1638,7 +2081,7 @@ fn (m: mut Machine) release(id: u64) {
 
 /// Up to max bytes of a stream, in order: Some("") at its end, None
 /// while nothing is there yet.
-fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamError] {
+fn (m: mut Machine) read(id: u64, max: int) -> Result[string?, StreamError] {
     if !m.streams.contains(id) || !m.streams[id].can_recv || m.streams[id].stop_sent { return Err(StreamError.NoStream) }
     if let Some(code) = m.streams[id].peer_reset {
         m.streams[id].reset_seen = true
@@ -1655,27 +2098,27 @@ fn (m: mut Machine) read(id: u64, max: size) -> Result[Option[string], StreamErr
         if m.closing() { return Err(StreamError.Closed) }
         return Ok(None)
     }
-    let mut out = strbuf()
-    let mut n: size = 0
+    let mut out = ""
+    let mut n: int = 0
     while n < max && m.streams[id].ready.len() > 0 {
         let piece = m.streams[id].ready.remove(0)
         let take = if piece.len() > max - n { max - n } else { piece.len() }
         out.push(piece[..take])
-        if take < piece.len() { m.streams[id].ready.insert(0, piece[take..].copy()) }
+        if take < piece.len() { m.streams[id].ready.insert(0, piece[take..]) }
         n += take
     }
     m.streams[id].ready_len -= n as u64
     m.streams[id].read_off += n as u64
     m.consumed += n as u64
     // Half a window read: the peer is given another (§4.2).
-    let s = m.streams[id].copy()
+    let s = m.streams[id]
     if s.final_size == None && s.recv_max - s.read_off < m.lim.stream_window / 2 {
         m.streams[id].recv_max = s.read_off + m.lim.stream_window
         m.streams[id].max_pending = true
     }
     m.window_update()
     m.signal(id)
-    return Ok(Some(out.into_string()))
+    return Ok(Some(out))
 }
 
 fn (m: mut Machine) window_update() {
@@ -1698,7 +2141,7 @@ fn (m: mut Machine) start_key_update() -> bool {
 
 /// The next datagram to send and the address it goes to, or None for
 /// nothing now.
-fn (m: mut Machine) poll_send(now: int) -> Option[(string, string)] {
+fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
     if now > m.now { m.now = now }
     if m.state == State.Draining || m.state == State.Done || !m.started { return None }
     let mut budget = datagram_size
@@ -1707,7 +2150,7 @@ fn (m: mut Machine) poll_send(now: int) -> Option[(string, string)] {
         // (§8.1).
         let allowed = 3 * m.bytes_recv
         if m.bytes_sent >= allowed { return None }
-        if allowed - m.bytes_sent < budget as u64 { budget = (allowed - m.bytes_sent) as size }
+        if allowed - m.bytes_sent < budget as u64 { budget = (allowed - m.bytes_sent) as int }
     }
     let closing = m.state == State.Closing
     if closing && !m.close_send { return None }
@@ -1726,9 +2169,9 @@ fn (m: mut Machine) poll_send(now: int) -> Option[(string, string)] {
         }
     }
     // What each space has to send, then the packets sealed.
-    let mut plans = List[(size, List[Frame], bool)]()
-    let mut used: size = 0
-    for i in 0..(3 as size) {
+    let mut plans = [(int, List[Frame], bool)][]
+    let mut used: int = 0
+    for i in 0..(3 as int) {
         if m.spaces[i].discarded || !m.spaces[i].write.is_some() { continue }
         let overhead = m.header_len(i) + seal_len
         if used + overhead + 8 > budget { break }
@@ -1744,56 +2187,74 @@ fn (m: mut Machine) poll_send(now: int) -> Option[(string, string)] {
         used += size
         plans.push((i, frames, eliciting))
     }
+    // A client's early data, in 0-RTT, while it has no 1-RTT keys: in
+    // the same datagram as its Initial, where there is room (index 3).
+    if m.is_client && !closing && m.early_state == 1 && m.early_keys.len() > 0 && !m.spaces[2].write.is_some() {
+        let overhead = m.header_len(3) + seal_len
+        if used + overhead + 32 <= budget {
+            let mut out = [Frame][]
+            let mut left = budget - used - overhead
+            if data_ok { m.gather_streams_of(&out, &left, true) }
+            if out.len() > 0 {
+                let mut size = overhead
+                for f in out { size += frame_len(f) }
+                used += size
+                plans.push((3, out, true))
+            }
+        }
+    }
     if closing { m.close_send = false }
     if plans.len() == 0 { return None }
     // A datagram with an Initial is 1200 bytes at least, a client's
     // always and a server's when it elicits an acknowledgement (§14.1).
-    let (first_i, _, first_eliciting) = plans[0].copy()
+    let (first_i, _, first_eliciting) = plans[0]
     if first_i == 0 && (m.is_client || first_eliciting) && used < datagram_size {
         if budget < datagram_size { return None }
         plans[0].1.push(Frame.Padding(n: datagram_size - used))
     }
-    let mut dgram = strbuf()
+    let mut dgram = ""
     for (i, frames, eliciting) in plans {
         dgram.push(m.seal(i, frames, eliciting))
         if m.is_client && i == 1 { m.drop_keys(0) }
     }
-    let out = dgram.into_string()
+    let out = dgram
     m.bytes_sent += out.len() as u64
     m.stats.sent += 1
     m.pacer.spend(out.len() as u64)
-    return Some((out, m.peer.copy()))
+    return Some((out, m.peer))
 }
 
-fn frame_len(f: Frame) -> size {
-    let mut sb = strbuf()
+fn frame_len(f: Frame) -> int {
+    let mut sb = ""
     f.encode(&sb)
     return sb.len()
 }
 
 // The length of the next packet's header in a space, its packet number
 // included.
-fn (m: Machine) header_len(i: size) -> size {
-    let n = pn_len(m.spaces[i].next_pn, m.spaces[i].largest_acked)
+fn (m: Machine) header_len(i: int) -> int {
+    // 3 is 0-RTT: a long header in the 1-RTT packet number space.
+    let s = if i == 3 { 2 } else { i }
+    let n = pn_len(m.spaces[s].next_pn, m.spaces[s].largest_acked)
     if i == 2 { return 1 + m.dcid.len() + n }
     let scid = m.local_cids[0].cid.len()
     let token = if i == 0 { varint_len(m.token.len() as u64) + m.token.len() } else { 0 }
     return 1 + 4 + 1 + m.dcid.len() + 1 + scid + token + 2 + n
 }
 
-fn (m: Machine) close_frames(i: size) -> List[Frame] {
-    let mut out = List[Frame]()
+fn (m: Machine) close_frames(i: int) -> List[Frame] {
+    let mut out = [Frame][]
     match m.closure {
         Some(c) => match c {
             Local(code, ft, reason, app) => {
                 if app && i == 2 {
-                    out.push(Frame.ApplicationClose(code: code, reason: reason.copy()))
+                    out.push(Frame.ApplicationClose(code: code, reason: reason))
                 } else if app {
                     // The application's code is not for the handshake's
                     // packets (§10.2.3).
                     out.push(Frame.ConnectionClose(code: application_error, frame_type: 0, reason: ""))
                 } else {
-                    out.push(Frame.ConnectionClose(code: code, frame_type: ft, reason: reason.copy()))
+                    out.push(Frame.ConnectionClose(code: code, frame_type: ft, reason: reason))
                 }
             }
             _ => { }
@@ -1804,8 +2265,8 @@ fn (m: Machine) close_frames(i: size) -> List[Frame] {
 }
 
 // The frames of the next packet of a space, in room bytes.
-fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
-    let mut out = List[Frame]()
+fn (m: mut Machine) gather(i: int, room: int, data_ok: bool) -> List[Frame] {
+    let mut out = [Frame][]
     let mut left = room
     let mut eliciting = false
     // Acknowledgements: at once at the handshake's levels, and in 1-RTT
@@ -1819,7 +2280,7 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     }
     // What was lost goes again first.
     while data_ok && m.spaces[i].resend.len() > 0 {
-        let f = m.spaces[i].resend[0].copy()
+        let f = m.spaces[i].resend[0]
         let n = frame_len(f)
         if n > left { break }
         discard m.spaces[i].resend.remove(0)
@@ -1830,8 +2291,8 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     // CRYPTO.
     while data_ok && m.spaces[i].crypto_out.len() > 0 && left > 16 {
         let take = if m.spaces[i].crypto_out.len() > left - 16 { left - 16 } else { m.spaces[i].crypto_out.len() }
-        let data = m.spaces[i].crypto_out[..take].copy()
-        m.spaces[i].crypto_out = m.spaces[i].crypto_out[take..].copy()
+        let data = m.spaces[i].crypto_out[..take]
+        m.spaces[i].crypto_out = m.spaces[i].crypto_out[take..]
         let f = Frame.Crypto(offset: m.spaces[i].crypto_sent, data: data)
         m.spaces[i].crypto_sent += take as u64
         left -= frame_len(f)
@@ -1840,6 +2301,7 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     }
     if data_ok && (i == 2 && m.complete || i == 2 && !m.is_client) {
         m.gather_control(&out, &left)
+        m.gather_datagrams(&out, &left)
         if out.len() > 0 { eliciting = true }
         if m.complete || !m.is_client { m.gather_streams(&out, &left) }
         if out.len() > 0 { eliciting = true }
@@ -1863,7 +2325,7 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     }
     // A payload long enough to sample (RFC 9001 §5.4.2).
     if out.len() > 0 {
-        let mut payload: size = 0
+        let mut payload: int = 0
         for f in out { payload += frame_len(f) }
         let n = pn_len(m.spaces[i].next_pn, m.spaces[i].largest_acked)
         if payload + n < 4 { out.push(Frame.Padding(n: 4 - n - payload)) }
@@ -1871,7 +2333,7 @@ fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
     return out
 }
 
-fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut size) {
+fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut int) {
     if m.max_data_pending {
         m.control.push(Frame.MaxData(max: m.recv_max_data))
         m.max_data_pending = false
@@ -1892,7 +2354,7 @@ fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut size) {
         }
     }
     while m.control.len() > 0 {
-        let f = m.control[0].copy()
+        let f = m.control[0]
         let n = frame_len(f)
         if n > left { break }
         discard m.control.remove(0)
@@ -1901,44 +2363,138 @@ fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut size) {
     }
 }
 
+// DATAGRAM frames, oldest first, as many as fit; one that does not
+// waits for the next packet, which it fits, as send_datagram checked.
+fn (m: mut Machine) gather_datagrams(out: mut List[Frame], left: mut int) {
+    while m.dgram_out.len() > 0 {
+        let f = Frame.Datagram(data: m.dgram_out[0])
+        let n = frame_len(f)
+        if n > left { return }
+        discard m.dgram_out.remove(0)
+        m.stats.dgram_sent += 1
+        left -= n
+        out.push(f)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Datagrams (RFC 9221)
+
+// How many datagrams wait each way, past which the oldest is dropped.
+let max_queued_datagrams: int = 64
+
+// Why a datagram is not sent.
+enum DatagramRefusal {
+    // The peer takes none, or the handshake has not said yet.
+    Off
+    // Past the largest the peer takes, or one packet holds: that size.
+    Long(max: int)
+    // The connection is closing.
+    Over
+}
+
+/// The largest datagram send_datagram takes now: within the peer's
+/// max_datagram_frame_size and one packet; 0 when the peer takes none.
+fn (m: Machine) max_datagram_out() -> int {
+    let p = match m.peer_params {
+        Some(p) => p
+        None    => return 0
+    }
+    if p.max_datagram_frame_size == 0 { return 0 }
+    // The frame's type and length, and a packet's header and tag.
+    let room = datagram_size - m.header_len(2) - seal_len - 1 - 2
+    let mut max = room
+    if p.max_datagram_frame_size < (max + 3) as u64 { max = p.max_datagram_frame_size as int - 3 }
+    return if max > 0 { max } else { 0 }
+}
+
+/// Queues a datagram to send: refused when the peer takes none, or
+/// takes none this long; dropped, the oldest first, when
+/// max_queued_datagrams wait. It goes once, and is not sent again if
+/// it is lost.
+fn (m: mut Machine) send_datagram(data: string) -> Result[(), DatagramRefusal] {
+    if m.closing() { return Err(DatagramRefusal.Over) }
+    let max = m.max_datagram_out()
+    if max == 0 { return Err(DatagramRefusal.Off) }
+    if data.len() > max { return Err(DatagramRefusal.Long(max: max)) }
+    m.dgram_out.push(data)
+    if m.dgram_out.len() > max_queued_datagrams {
+        m.stats.dgram_out_dropped += 1
+        discard m.dgram_out.remove(0)
+    }
+    return Ok(())
+}
+
+/// The oldest datagram received and not yet taken.
+fn (m: mut Machine) recv_datagram() -> string? {
+    if m.dgram_in.len() == 0 { return None }
+    return Some(m.dgram_in.remove(0))
+}
+
+// A DATAGRAM frame: refused when this side takes none or none this
+// long (RFC 9221 §3), else kept, the oldest dropped past the queue.
+fn (m: mut Machine) on_datagram(f: Frame, data: string) -> ()! {
+    if m.lim.max_datagram == 0 { return Err(fail(protocol_violation, f.kind(), "a DATAGRAM, which this side does not take")) }
+    if frame_len(f) as u64 > m.lim.max_datagram { return Err(fail(protocol_violation, f.kind(), f"a DATAGRAM frame of {frame_len(f)} bytes, past the {m.lim.max_datagram} this side takes")) }
+    m.stats.dgram_received += 1
+    m.dgram_in.push(data)
+    if m.dgram_in.len() > max_queued_datagrams {
+        m.stats.dgram_in_dropped += 1
+        discard m.dgram_in.remove(0)
+    }
+    return Ok(())
+}
+
 // STREAM frames, the streams taken in turn, as the windows allow.
-fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
+fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut int) {
+    m.gather_streams_of(&out, &left, false)
+}
+
+// STREAM frames as gather_streams makes them, of the streams opened as
+// early alone when early_only: what a client sends in 0-RTT.
+fn (m: mut Machine) gather_streams_of(out: mut List[Frame], left: mut int, early_only: bool) {
     let mut ids = m.streams.keys()
     ids.sort(fn(a: u64, b: u64) -> bool { return a < b })
     let n = ids.len()
     if n == 0 { return }
-    let mut start: size = 0
+    let mut start: int = 0
     while start < n && ids[start] < m.next_rr { start += 1 }
     for k in 0..n {
         if left < 32 { return }
         let id = ids[(start + k) % n]
-        let s = m.streams[id].copy()
-        if !s.can_send || s.reset_sent || s.fin_sent { continue }
-        let fin_due = s.fin_queued && s.out_len == 0
-        if s.out_len == 0 && !fin_due { continue }
-        let stream_room = if s.send_max > s.sent { s.send_max - s.sent } else { 0 }
+        // The stream's numbers, read where they are: a copy of the
+        // stream would share its queue, and the first change to the
+        // queue below would copy it whole, a frame at a time.
+        if !m.streams[id].can_send || m.streams[id].reset_sent || m.streams[id].fin_sent { continue }
+        if early_only && !m.streams[id].early { continue }
+        let out_len = m.streams[id].out_len
+        let sent = m.streams[id].sent
+        let send_max = m.streams[id].send_max
+        let fin_due = m.streams[id].fin_queued && out_len == 0
+        if out_len == 0 && !fin_due { continue }
+        let stream_room = if send_max > sent { send_max - sent } else { 0 }
         let conn_room = if m.send_max_data > m.sent_data { m.send_max_data - m.sent_data } else { 0 }
-        let mut take = s.out_len
+        let mut take = out_len
         if take > stream_room { take = stream_room }
         if take > conn_room { take = conn_room }
         // The frame's own bytes: type, ID, offset and length.
         let frame_room = (left - 25) as u64
         if take > frame_room { take = frame_room }
         if take == 0 && !fin_due { continue }
-        let mut data = strbuf()
+        let mut data = ""
         while (data.len() as u64) < take {
-            let piece = m.streams[id].out.remove(0)
-            let want = (take - data.len() as u64) as size
+            let piece = m.streams[id].out.pop_front() or panic("quic: a stream's queue shorter than its length")
+            let want = (take - data.len() as u64) as int
             if piece.len() > want {
                 data.push(piece[..want])
-                m.streams[id].out.insert(0, piece[want..].copy())
+                m.streams[id].out.push_front(piece[want..])
             } else {
                 data.push(piece)
             }
         }
         m.streams[id].out_len -= take
         let fin = m.streams[id].fin_queued && m.streams[id].out_len == 0
-        let f = Frame.Stream(id: id, offset: s.sent, data: data.into_string(), fin: fin)
+        let f = Frame.Stream(id: id, offset: sent, data: data, fin: fin)
         m.streams[id].sent += take
         m.sent_data += take
         if fin { m.streams[id].fin_sent = true }
@@ -1951,21 +2507,27 @@ fn (m: mut Machine) gather_streams(out: mut List[Frame], left: mut size) {
 
 // The packet of a space with frames, sealed, and recorded until it is
 // acknowledged.
-fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> string {
+fn (m: mut Machine) seal(at: int, frames: List[Frame], eliciting: bool) -> string {
+    // 3 is 0-RTT: the 1-RTT space's numbers, a long header, the early
+    // keys (RFC 9001 §5.6).
+    let early = at == 3
+    let i = if early { 2 } else { at }
     let pn = m.spaces[i].next_pn
     m.spaces[i].next_pn += 1
     let n = pn_len(pn, m.spaces[i].largest_acked)
     let payload = encode_frames(frames)
-    let header = if i == 2 {
+    let header = if early {
+        long_header(PacketType.ZeroRtt, version1, m.dcid, m.local_cids[0].cid, "", pn, n, payload.len() + seal_len)
+    } else if i == 2 {
         short_header(m.dcid, false, m.phase, pn, n)
     } else {
         let kind = if i == 0 { PacketType.Initial } else { PacketType.Handshake }
-        long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token.copy() } else { "" }, pn, n, payload.len() + seal_len)
+        long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token } else { "" }, pn, n, payload.len() + seal_len)
     }
-    let keys = m.spaces[i].write.copy() or panic("quic: write keys")
-    let packet = protect(keys, header, pn, payload)
+    // The keys as a temporary, gone before a key update below wipes them.
+    let packet = protect(if early { (m.early_keys.get(0) or panic("quic: early keys")).copy() } else { m.spaces[i].write.copy() or panic("quic: write keys") }, header, pn, payload)
     if eliciting {
-        m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames.copy(), eliciting: true, phase: m.phase })
+        m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames, eliciting: true, phase: m.phase, early: early })
         m.in_flight += packet.len() as u64
         m.spaces[i].last_eliciting = Some(m.now)
         if m.probes > 0 { m.probes -= 1 }
@@ -1974,7 +2536,7 @@ fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> strin
             m.eliciting_since_recv = true
         }
     }
-    if i == 2 {
+    if i == 2 && !early {
         m.phase_sent += 1
         // Past the confidentiality limit, the next phase (RFC 9001 §6.6).
         if m.phase_sent >= m.lim.key_update_after { discard m.start_key_update() }
@@ -1984,23 +2546,19 @@ fn (m: mut Machine) seal(i: size, frames: List[Frame], eliciting: bool) -> strin
 
 /// A stateless reset (§10.3) of n bytes, at least 21, ending in token:
 /// what a server sends for a connection it no longer has.
-fn stateless_reset(token: string, n: size, random: fn(size) -> string) -> string {
+fn stateless_reset(token: string, n: int, random: fn(int) -> string) -> string {
     if n < 21 || token.len() != 16 { panic("quic: a stateless reset is 21 bytes at least, with a token of 16") }
     let r = random(n - 16)
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(0x40 | (r[0] & 0x3f))
     sb.push(r[1..])
     sb.push(token)
-    return sb.into_string()
+    return sb
 }
 
 /// The stateless reset token of this side's first connection ID: a
 /// server's, which its transport parameters carried.
-fn (m: Machine) reset_token() -> string {
-    return m.local_cids[0].token.copy()
-}
+fn (m: Machine) reset_token() -> string => m.local_cids[0].token
 
 /// The default source of randomness, the system's.
-fn system_random(n: size) -> string {
-    return rand.bytes(n)
-}
+fn system_random(n: int) -> string => rand.bytes(n)

@@ -63,8 +63,10 @@ type sharedEntry struct {
 	fail string // why it could not be made: the compiler's words
 }
 
-// TestMain removes what the tests shared.
+// TestMain keeps the programs the tests run from writing core files
+// (noCoreDumps), and removes what the tests shared.
 func TestMain(m *testing.M) {
+	noCoreDumps()
 	code := m.Run()
 	if sharedPath != "" {
 		os.RemoveAll(sharedPath)

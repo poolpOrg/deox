@@ -154,7 +154,7 @@ func Satisfies(t, req Type) bool {
 		return IsOrdered(t)
 	case "numeric":
 		return IsNumeric(t)
-	case "float":
+	case "floating":
 		return IsFloatMarker(t)
 	case "formattable":
 		return formattable(t)

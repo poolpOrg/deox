@@ -1,0 +1,106 @@
+@build(os != "none" && os != "wasi" && os != "windows")
+import "ffi"
+import "os"
+import "os/process"
+import "strings"
+
+// Writes b to the n bytes from at, one at a time.
+fn fill(at: int, n: int, b: u8) {
+    unsafe {
+        for i in 0..n { *ffi.ptr_at[u8](at + i) = b }
+    }
+}
+
+// The address of s's first byte.
+fn data(s: string) -> int => ffi.address[ffi.c_void](ffi.string_data(s))
+
+// What room gives is the bytes right after the string's end, in its own
+// buffer, which commit makes its own, without moving it: at several
+// lengths, after strings of several lengths.
+@test fn room_is_past_the_end_and_commit_makes_it_the_string_s() {
+    for head in [0, 1, 7, 64, 300] {
+        for n in [0, 1, 15, 16, 512, 4096] {
+            let mut s = strings.repeat("h", head)
+            s.reserve(n + 8)
+            let at = data(s)
+            let r = room(&s, n)
+            assert(r.at() == at + head, f"{head}+{n}: the room starts at the string's end")
+            fill(r.at(), n, 0x5A)
+            commit(&s, r, n)
+            assert(s.len() == head + n, f"{head}+{n}: commit raises the length by n")
+            assert(data(s) == at, f"{head}+{n}: the string did not move")
+            assert(s == strings.repeat("h", head) + strings.repeat("Z", n), f"{head}+{n}: what was written is the string's")
+        }
+    }
+}
+
+// Part of the room committed: the rest stays past the length.
+@test fn commit_of_part_of_the_room() {
+    let mut s = "ab"
+    s.reserve(100)
+    let r = room(&s, 100)
+    fill(r.at(), 10, 0x41)
+    commit(&s, r, 10)
+    assert(s == "abAAAAAAAAAA", "ten of a hundred committed")
+}
+
+// The ways room and commit refuse, each in a process of its own, as a
+// panic ends it (SPEC §7.6): this test runs the binary again with
+// --run on the child test below and STRBUF_PANIC naming the case, and
+// expects it to fail with the case's message.
+@test fn room_and_commit_refuse_what_is_not_theirs() {
+    for (case, want) in [
+        ("room-past-capacity", "strbuf.room: 64 bytes asked for"),
+        ("room-not-owned", "strbuf.room: 1 bytes asked for, 0 free"),
+        ("room-negative", "strbuf.room: -1 bytes asked for"),
+        ("commit-past-room", "strbuf.commit: 9 bytes, where room gave 8"),
+        ("commit-negative", "strbuf.commit: -1 bytes"),
+        ("commit-after-push", "strbuf.commit: the string changed since room"),
+        ("commit-after-truncate", "strbuf.commit: the string changed since room"),
+    ] {
+        let mut args = [string][]
+        args.push("--run")
+        args.push("a_refusal_in_a_process_of_its_own")
+        let mut cmd = process.command(os.args()[0], args)
+        cmd.env.push(f"STRBUF_PANIC={case}")
+        let out = cmd.run() or panic("run the child")
+        assert(out.status != 0, f"{case}: the child did not fail: {out.stdout}{out.stderr}")
+        assert(strings.contains(out.stdout + out.stderr, want), f"{case}: want {want}, got {out.stdout}{out.stderr}")
+    }
+}
+
+// The child: does what STRBUF_PANIC names, which panics; nothing when it
+// is not set.
+@test fn a_refusal_in_a_process_of_its_own() {
+    let case = os.env("STRBUF_PANIC") or ""
+    let mut s = "abc"
+    if case == "room-past-capacity" {
+        s.reserve(10)
+        discard room(&s, 64)
+    } else if case == "room-not-owned" {
+        // A literal is shared, not owned: room never copies it.
+        discard room(&s, 1)
+    } else if case == "room-negative" {
+        s.reserve(10)
+        discard room(&s, -1)
+    } else if case == "commit-past-room" {
+        s.reserve(64)
+        let r = room(&s, 8)
+        fill(r.at(), 9, 0x41)
+        commit(&s, r, 9)
+    } else if case == "commit-negative" {
+        s.reserve(64)
+        let r = room(&s, 8)
+        commit(&s, r, -1)
+    } else if case == "commit-after-push" {
+        s.reserve(64)
+        let r = room(&s, 8)
+        s.push_byte(0x41)
+        commit(&s, r, 1)
+    } else if case == "commit-after-truncate" {
+        s.reserve(64)
+        let r = room(&s, 8)
+        s.truncate(1)
+        commit(&s, r, 1)
+    }
+}

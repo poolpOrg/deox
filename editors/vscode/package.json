@@ -1,7 +1,7 @@
 {
-  "name": "deoxlang",
-  "displayName": "deoxlang",
-  "description": "Syntax highlighting and language server client for deoxlang (.dx)",
+  "name": "deox",
+  "displayName": "deox",
+  "description": "Syntax highlighting and language server client for deox (.dx)",
   "version": "0.1.0",
   "license": "ISC",
   "publisher": "poolporg",
@@ -23,7 +23,7 @@
       {
         "id": "deox",
         "aliases": [
-          "deoxlang",
+          "deox",
           "deox"
         ],
         "extensions": [
@@ -49,7 +49,7 @@
       }
     },
     "configuration": {
-      "title": "deoxlang",
+      "title": "deox",
       "properties": {
         "deox.path": {
           "type": "string",
@@ -72,7 +72,7 @@
     "commands": [
       {
         "command": "deox.restartServer",
-        "title": "deoxlang: Restart the language server"
+        "title": "deox: Restart the language server"
       }
     ],
     "semanticTokenScopes": [

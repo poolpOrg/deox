@@ -4,11 +4,9 @@
 // operations with a running python3 and runs the General Decimal
 // Arithmetic test suite.
 
-fn d(s: string) -> Decimal {
-    return parse(s) or panic(f"not a number: {s}")
-}
+fn d(s: string) -> Decimal => parse(s) or panic(f"not a number: {s}")
 
-fn show(r: Result[Decimal, Error]) -> string {
+fn show(r: Decimal!) -> string {
     return match r {
         Ok(v)  => f"{v}"
         Err(e) => word(e)
@@ -114,12 +112,12 @@ fn word(e: Error) -> string {
     ]
     for m in 0..Rounding.count() {
         let mode = Rounding.from_ordinal(m) or panic("mode")
-        let mut sb = strbuf()
+        let mut sb = ""
         for i in 0..xs.len() {
             if i > 0 { sb.push(" ") }
             sb.push(f"{d(xs[i]).round(0, mode)}")
         }
-        assert(sb.into_string() == want[m as size], f"mode {m}")
+        assert(sb == want[m as int], f"mode {m}")
     }
     assert(f"{d("2.675").round(2, HalfEven)}" == "2.68" && f"{d("2.665").round(2, HalfEven)}" == "2.66", "the tie a float cannot hold")
     assert(f"{d("9.995").round(2, HalfUp)}" == "10.00" && f"{d("1.5").round(5, Up)}" == "1.5", "a carry; and nothing to round")
@@ -137,7 +135,7 @@ fn word(e: Error) -> string {
     assert(d("1.5") < d("1.51") && d("-2") < d("-1.99") && d("-1") < d("0.000") && d("10") > d("9.99999"), "the order")
     assert(d("1e37").compare(d("0.00000000000000000000000000000000000001")) == 1, "the two ends against each other")
     assert(d("99999999999999999999999999999999999999") > d("9999999999999999999999999999999999999.9"), "38 digits against 38 digits at another scale")
-    let mut m = Map[Decimal, string]()
+    let mut m = [Decimal, string]{}
     m.insert(d("1.50"), "a")
     m.insert(d("1.5"), "b")
     m.insert(d("-1.5"), "c")
@@ -161,7 +159,7 @@ fn word(e: Error) -> string {
     assert(show(from_f64(1.0e38)) == "error: overflow" && show(from_f64(0.0 / 0.0)) == "error: notfinite" && show(from_f64(1.0e308 * 10.0)) == "error: notfinite", "what does not fit")
 }
 
-fn bad[T](r: Result[T, Error]) -> bool {
+fn bad[T](r: T!) -> bool {
     return match r {
         Ok(_)  => false
         Err(_) => true
@@ -183,7 +181,7 @@ fn (x: mut Xor) next() -> u64 {
 // The operand generator of scripts/decimal_vectors.py.
 fn draw(r: mut Xor) -> Decimal {
     let kind = r.next() % 6
-    let n = (1 + r.next() % 38) as size
+    let n = (1 + r.next() % 38) as int
     let x = r.next()
     let y = r.next()
     let mut coeff: u128 = 0
@@ -211,7 +209,7 @@ fn draw(r: mut Xor) -> Decimal {
     return make(neg, coeff, scale)
 }
 
-fn pair(r: Result[(Decimal, Decimal), Error]) -> string {
+fn pair(r: (Decimal, Decimal)!) -> string {
     return match r {
         Ok(v)  => f"{v.0} {v.1}"
         Err(e) => word(e)
@@ -219,7 +217,7 @@ fn pair(r: Result[(Decimal, Decimal), Error]) -> string {
 }
 
 fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"{show(a.add(b))} {show(a.sub(b))} {show(a.mul(b))} {show(a.mul_round(b, scale, mode))} {show(a.div(b, scale, mode))}")
     sb.push(f" {pair(a.div_rem(b))} {a.compare(b)} {a.round(scale, mode)} {show(a.quantize(scale, mode))} {a.normalize()}")
     sb.push(f" {a.to_scientific()} {a.to_f64():.16e}")
@@ -232,7 +230,23 @@ fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
     assert(a.compare(b) == -b.compare(a) && (a == b) == (a.compare(b) == 0), "the order is one order")
     if a == b { assert(a.hash() == b.hash(), "equal values hash alike") }
     if let Ok(sum) = a.add(b) { assert(show(sum.sub(b)) == f"{sum.sub(b) or zero()}" && (sum.sub(b) or a) == a, "a + b - b is a") }
-    return sb.into_string()
+    // The operators are the methods, where the methods have a result.
+    same(a.add(b), fn() -> Decimal { return a + b }, "+")
+    same(a.sub(b), fn() -> Decimal { return a - b }, "-")
+    same(a.mul(b), fn() -> Decimal { return a * b }, "*")
+    assert(-a == a.neg() && (-a).scale() == a.scale(), "-a is a.neg()")
+    assert((a < b) == (a.compare(b) < 0) && (a >= b) == (a.compare(b) >= 0), "the comparisons are compare")
+    return sb
+}
+
+// Where the method has a value, the operator has the same one, digit
+// for digit and at the same scale; where it fails the operator would
+// panic, which the overflow test of cmd/deox holds.
+fn same(r: Decimal!, op: fn() -> Decimal, what: string) {
+    if let Ok(v) = r {
+        let w = op()
+        assert(w == v && w.scale() == v.scale() && f"{w}" == f"{v}", f"a {what} b is {w}, and the method says {v}")
+    }
 }
 
 fn mix(x: u64, s: string) -> u64 {
@@ -244,7 +258,7 @@ fn mix(x: u64, s: string) -> u64 {
 @test fn agrees_with_python() {
     let mut r = Xor{ s: 0xD1B54A32D192ED03 }
     let mut sum: u64 = 0xcbf29ce484222325
-    let mut bad_blocks: size = 0
+    let mut bad_blocks: int = 0
     for i in 0..case_count {
         let a = draw(&r)
         let b = draw(&r)
@@ -254,7 +268,7 @@ fn mix(x: u64, s: string) -> u64 {
         sum = mix(sum, case_text(a, b, mode, scale))
         if (i + 1) % 50 == 0 {
             if sum != block_sums[i / 50] {
-                print(f"cases {i - 49}..{i}: the results differ from Python's")
+                println(f"cases {i - 49}..{i}: the results differ from Python's")
                 bad_blocks += 1
             }
             sum = 0xcbf29ce484222325
@@ -268,18 +282,18 @@ fn mix(x: u64, s: string) -> u64 {
 @test fn hostile_text() {
     let mut r = Xor{ s: 99 }
     let alphabet = "0123456789..eE+-_ ,xnaif\x00\xff"
-    let mut accepted: size = 0
+    let mut accepted: int = 0
     for round in 0..40000 {
-        let mut sb = strbuf()
-        let len = (r.next() % 60) as size
+        let mut sb = ""
+        let len = (r.next() % 60) as int
         for _ in 0..len {
             if r.next() % 6 == 0 {
-                sb.push_byte(alphabet[(r.next() % alphabet.len() as u64) as size])
+                sb.push_byte(alphabet[(r.next() % alphabet.len() as u64) as int])
             } else {
                 sb.push_byte('0' as u8 + (r.next() % 10) as u8)
             }
         }
-        let s = sb.into_string()
+        let s = sb
         match parse(s) {
             Ok(v)  => {
                 accepted += 1
@@ -291,17 +305,17 @@ fn mix(x: u64, s: string) -> u64 {
     }
     assert(accepted > 2000, "some of them are numbers")
     // Long texts cost their length and allocate nothing that grows.
-    let mut zeros = strbuf()
+    let mut zeros = ""
     zeros.push("0.")
     for _ in 0..2000000 { zeros.push_byte('0') }
-    assert(show(parse(zeros.into_string())) == "0.00000000000000000000000000000000000000", "two million zeros are zero")
-    let mut nines = strbuf()
+    assert(show(parse(zeros)) == "0.00000000000000000000000000000000000000", "two million zeros are zero")
+    let mut nines = ""
     for _ in 0..2000000 { nines.push_byte('9') }
-    assert(show(parse(nines.into_string())) == "error: overflow", "two million nines do not fit")
-    let mut far = strbuf()
+    assert(show(parse(nines)) == "error: overflow", "two million nines do not fit")
+    let mut far = ""
     far.push("1e")
     for _ in 0..100000 { far.push_byte('9') }
-    assert(show(parse(far.into_string())) == "error: overflow", "an exponent of 100 000 digits")
+    assert(show(parse(far)) == "error: overflow", "an exponent of 100 000 digits")
 }
 
 @bench fn add_money(n: int) {
@@ -349,4 +363,19 @@ fn mix(x: u64, s: string) -> u64 {
     let price: Decimal = 19.99
     assert(f"{price.mul(3) or zero()}" == "59.97", "a literal as an argument")
     assert(price == 19.990 && price != 20, "and beside a Decimal")
+}
+
+@test fn operators() {
+    let price: Decimal = 19.99
+    let total = price * 3
+    assert(f"{total}" == "59.97" && total == 59.97, f"{total}")
+    let mut sum = total + price - 0.98
+    sum += 1
+    sum -= 0.01
+    sum *= 2
+    assert(f"{sum}" == "159.94", f"{sum}")
+    assert(f"{-price}" == "-19.99" && price < total && total > 3 && price != 20, "unary - and the comparisons, literals beside")
+    assert(f"{d("1.5") * d("0.25")}" == "0.375", "a product is at the sum of the scales")
+    let most: Decimal = 99999999999999999999999999999999999999
+    assert(bad(most.add(1)) && bad(most.mul(2)) && bad(most.neg().sub(1)), "the methods keep their Result")
 }

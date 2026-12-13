@@ -1,4 +1,4 @@
-;;; deox-mode.el --- Major mode for deoxlang  -*- lexical-binding: t; -*-
+;;; deox-mode.el --- Major mode for deox  -*- lexical-binding: t; -*-
 
 ;; Keywords: languages
 ;; Package-Requires: ((emacs "27.1"))
@@ -7,7 +7,7 @@
 
 ;;; Commentary:
 
-;; A major mode for deoxlang source files (.dx): font-lock, indentation
+;; A major mode for deox source files (.dx): font-lock, indentation
 ;; by brackets as `deox fmt' writes it, comment commands, and the
 ;; registration of `deox lsp' with Eglot.
 ;;
@@ -25,7 +25,7 @@
 (require 'subr-x)                       ; string-trim, before Emacs 28
 
 (defgroup deox nil
-  "Support for deoxlang."
+  "Support for deox."
   :group 'languages
   :prefix "deox-")
 
@@ -46,8 +46,8 @@
 (defconst deox-keywords
   '("fn" "let" "const" "pub"
     "if" "else" "for" "while" "loop" "match" "return" "break" "continue"
-    "spawn" "select" "case" "chan" "defer" "errdefer" "unsafe" "asm" "extern"
-    "own" "ref" "mut" "weak" "discard" "or" "as")
+    "select" "chan" "onexit" "onerror" "unsafe" "asm" "extern"
+    "own" "ref" "mut" "weak" "discard" "or" "as" "in" "with" "where")
   "The reserved words, less the three constants.
 The words that open a declaration (type, struct, enum, interface,
 import) are names anywhere else and are matched where they stand.")
@@ -56,9 +56,9 @@ import) are names anywhere else and are matched where they stand.")
   "The reserved words that are values.")
 
 (defconst deox-builtin-types
-  '("int" "uint" "size" "offset" "i8" "i16" "i32" "i64" "i128"
+  '("int" "float" "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128" "f32" "f64" "f16" "bf16"
-    "bool" "rune" "string" "bytes" "strbuf" "never")
+    "bool" "rune" "string" "bytes" "never")
   "The types that have a name of their own in the language.")
 
 (defvar deox-mode-syntax-table
@@ -115,12 +115,8 @@ A comment that opens its line with exactly three slashes is a doc comment."
        (1 font-lock-keyword-face) (2 font-lock-type-face))
       (,(concat "^\\s-*\\(import\\)\\s-+\\(?:" ident "\\s-+\\)?\"") 1 font-lock-keyword-face)
       ;; The contextual words, each where the grammar takes it as a keyword.
-      (,(concat "^\\s-*\\(with\\)\\s-+" ident "\\s-*=[^=]") 1 font-lock-keyword-face)
-      ("\\_<for\\_>[^\n]*?\\_<\\(in\\)\\_>" 1 font-lock-keyword-face)
       ("^\\s-*\\(link\\)\\s-+\"" 1 font-lock-keyword-face)
       ("->\\s-*\\(borrow\\)\\_>" 1 font-lock-keyword-face)
-      ("^\\s-*\\(default\\)\\s-*:" 1 font-lock-keyword-face)
-      ("\\_<\\(where\\)\\s-+[A-Z][A-Za-z0-9_.]*\\s-*\\(?::\\|==\\)" 1 font-lock-keyword-face)
       (,(concat "[]A-Za-z0-9_)]\\s-+\\(from\\)\\s-+" ident "\\s-*\\(?:{\\|$\\|where\\_>\\)")
        1 font-lock-keyword-face)
       (,(regexp-opt deox-keywords 'symbols) . font-lock-keyword-face)
@@ -142,8 +138,7 @@ A comment that opens its line with exactly three slashes is a doc comment."
 (defun deox--calculate-indent ()
   "The column the current line belongs at, or nil to leave it alone.
 A line sits one level in from the line that opened the innermost bracket
-around it, a closing bracket lines up with that line, and the body of a
-select case sits one level below its case."
+around it, and a closing bracket lines up with that line."
   (save-excursion
     ;; `syntax-ppss' leaves point where it parsed to, so it comes first.
     (let* ((state (syntax-ppss (line-beginning-position)))
@@ -154,18 +149,10 @@ select case sits one level below its case."
        ((or (nth 3 state) (nth 4 state)) nil)
        ((null opener) 0)
        ((looking-at "[]})]") (deox--line-indent opener))
-       (t
-        (let ((level (+ (deox--line-indent opener) deox-indent-offset)))
-          (if (and (not (looking-at "case\\_>\\|default\\s-*:"))
-                   (save-excursion
-                     (goto-char opener)
-                     (and (eq (char-after) ?{)
-                          (looking-back "\\_<select\\s-*" (line-beginning-position)))))
-              (+ level deox-indent-offset)
-            level)))))))
+       (t (+ (deox--line-indent opener) deox-indent-offset))))))
 
 (defun deox-indent-line ()
-  "Indent the current line as deoxlang code."
+  "Indent the current line as deox code."
   (interactive)
   (let ((column (deox--calculate-indent))
         (offset (- (current-column) (current-indentation))))
@@ -197,7 +184,7 @@ does not parse is left as it is and the formatter's message is shown."
 
 ;;;###autoload
 (define-derived-mode deox-mode prog-mode "deox"
-  "Major mode for deoxlang source files."
+  "Major mode for deox source files."
   :syntax-table deox-mode-syntax-table
   (setq-local comment-start "// ")
   (setq-local comment-end "")

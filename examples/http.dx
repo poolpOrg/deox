@@ -5,19 +5,20 @@
 import "net/http"
 import "net"
 import "strings"
+import "task"
 
 enum Msg {
     Hit
     Get(chan int)
 }
 
-fn stats(inbox: own chan Msg) {
+fn stats(inbox: chan Msg) {
     let mut hits = 0
     loop {
         let m = <-inbox or break
         match m {
-            Hit        => { hits += 1 }
-            Get(reply) => { reply <- hits }
+            Hit        => hits += 1
+            Get(reply) => reply <- hits
         }
     }
 }
@@ -33,31 +34,41 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
         return http.response(200, strings.to_upper(req.body))
     }
     if p == "/" {
-        return http.response(200, "hello from deoxlang")
+        return http.response(200, "hello from deox")
     }
     if strings.starts_with(p, "/echo/") {
         return http.response(200, p[6..])
     }
     if p == "/stats" {
         let reply = chan int(1)
-        s.inbox <- Get(reply.copy())
+        s.inbox <- Get(reply)
         return http.response(200, f"{<-reply or 0}")
     }
     return http.response(404, "not found")
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let inbox = chan Msg(64)
-    spawn stats(inbox.copy())
+    // The server and the counter run in a group: when main returns, the
+    // group is dropped, which cancels them and waits for them to end.
+    let g = task.group()
+    let counter = inbox
+    g.start(fn() { stats(counter) })
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
-    spawn http.serve(l, Site{ inbox: inbox.copy() })
+    // The closure cannot move what it captured out, so the listener is
+    // handed over in a slot it is taken from.
+    let mut slot = Some(l)
+    let site = Site{ inbox: inbox }
+    g.start(fn() {
+        if let Some(ln) = slot.take() { discard http.serve(ln, site) }
+    })
 
     for path in ["/", "/echo/ping", "/nope", "/stats"] {
         let r = http.get(base + path)?
-        print(f"{r.status} {r.reason}: {r.body}")
+        println(f"{r.status} {r.reason}: {r.body}")
     }
     let r = http.post(base + "/shout", "text/plain", "quiet words")?
-    print(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
+    println(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
     return Ok
 }

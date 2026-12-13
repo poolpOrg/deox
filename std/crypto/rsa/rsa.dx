@@ -12,9 +12,12 @@
 // is, sign with PSS unless the protocol says PKCS #1 v1.5 (X.509 and
 // TLS 1.2 mostly do, JOSE's RS256 does), and encrypt with OAEP.
 //
-// A hash is named as the library names it: "sha256", "sha384",
-// "sha512", and for old protocols "sha1"; a name it does not know is
-// the error `Hash`. The functions take the message, not its digest,
+// A signature's hash is "sha256", "sha384", "sha512", "sha512-256" or
+// "sha3-224" to "sha3-512"; MD5, SHA-1 and any other is the error
+// `HashRefused`, signing and verifying alike, so that a verifier told
+// which hash to use cannot be pointed at one whose collisions are made
+// at will. OAEP's hash and MGF1's are named as the library names them,
+// "sha1" included: neither relies on collision resistance. The functions take the message, not its digest,
 // and hash it themselves. PSS uses a salt as long as the digest and
 // MGF1 over the same hash, and a verifier insists on exactly that; the
 // `_with` forms take another salt length or MGF1 hash for the
@@ -30,9 +33,12 @@
 // offered either.
 //
 // Keys. `generate` makes keys of 2048 bits and up and refuses smaller
-// ones with the error `KeySize`; 3072 is the size to pick today. Keys
-// read from elsewhere are taken as they are, small ones included: what
-// to accept from others is the caller's policy. A private key reads
+// ones with the error `KeySize`; 3072 is the size to pick today. A key
+// read from elsewhere is held to a lower floor, 1024 bits, so that old
+// signatures still verify, and to a public exponent that is odd and 3
+// or more: a smaller modulus is factored in hours, and with e = 1 a
+// "signature" is the padded message itself. Whether 1024 is enough for
+// what is accepted from others is still the caller's policy. A private key reads
 // from PKCS #8 ("PRIVATE KEY"), encrypted PKCS #8 ("ENCRYPTED PRIVATE
 // KEY", with a passphrase) and PKCS #1 ("RSA PRIVATE KEY"), DER or
 // PEM, and writes as PKCS #8, encrypted or not. A public key reads
@@ -74,31 +80,53 @@ pub fn generate(bits: int) -> Result[PrivateKey, pkey.Error] {
     return Ok(PrivateKey{ key: pkey.generate_rsa(bits)? })
 }
 
+// The smallest modulus a key read from elsewhere may have, in bits:
+// generate's floor is 2048, this one lets old signatures verify.
+let min_import_bits = 1024
+
+// A key read from elsewhere: a modulus of min_import_bits or more, and
+// a public exponent that is odd and 3 or more.
+fn sound(k: PublicKey) -> Result[(), pkey.Error] {
+    let bits = k.bits()?
+    if bits < min_import_bits {
+        return Err(pkey.Error.WrongKey(want: f"an RSA key of at least {min_import_bits} bits", got: f"{bits} bits long"))
+    }
+    let e = k.exponent()?
+    let odd = e[e.len() - 1] & 1 == 1
+    if !odd || (e.len() == 1 && e[0] < 3) {
+        let what = if e.len() == 1 { f"an RSA key with e = {e[0]}" } else { "an RSA key with an even public exponent" }
+        return Err(pkey.Error.WrongKey(want: "an RSA key whose public exponent is odd and 3 or more", got: what))
+    }
+    return Ok
+}
+
 /// The PrivateKey of a key of the library, which must be an RSA
-/// private key: how `x509` and the other packages hand one over.
-pub fn private_from_key(key: own pkey.Key) -> Result[PrivateKey, pkey.Error] {
+/// private key: how `x509` and the other packages hand one over. It is
+/// refused when its modulus is under 1024 bits, or its public exponent
+/// even or under 3.
+pub fn private_from_key(key: pkey.Key) -> Result[PrivateKey, pkey.Error] {
     want_rsa(key)?
     if !key.is_private() { return Err(pkey.Error.WrongKey(want: "an RSA private key", got: "a public key")) }
+    sound(PublicKey{ key: key.public_key()? })?
     return Ok(PrivateKey{ key: key })
 }
 
-/// The PublicKey of a key of the library, which must be an RSA key.
-pub fn public_from_key(key: own pkey.Key) -> Result[PublicKey, pkey.Error] {
+/// The PublicKey of a key of the library, which must be an RSA key. It
+/// is refused when its modulus is under 1024 bits, or its public
+/// exponent even or under 3.
+pub fn public_from_key(key: pkey.Key) -> Result[PublicKey, pkey.Error] {
     want_rsa(key)?
-    if key.is_private() { return Ok(PublicKey{ key: key.public_key()? }) }
-    return Ok(PublicKey{ key: key })
+    let k = if key.is_private() { PublicKey{ key: key.public_key()? } } else { PublicKey{ key: key } }
+    sound(k)?
+    return Ok(k)
 }
 
 /// The key of the library under the PrivateKey, for the packages that
 /// take one, such as `x509`.
-pub fn (k: PrivateKey) pkey() -> pkey.Key {
-    return k.key.clone()
-}
+pub fn (k: PrivateKey) pkey() -> pkey.Key => k.key.clone()
 
 /// The key of the library under the PublicKey.
-pub fn (k: PublicKey) pkey() -> pkey.Key {
-    return k.key.clone()
-}
+pub fn (k: PublicKey) pkey() -> pkey.Key => k.key.clone()
 
 /// The public key of the private key.
 pub fn (k: PrivateKey) public_key() -> Result[PublicKey, pkey.Error] {
@@ -128,14 +156,10 @@ pub fn private_from_encrypted_der(der: string, passphrase: string) -> Result[Pri
 }
 
 /// The private key as DER: PKCS #8, not encrypted.
-pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] {
-    return k.key.private_der()
-}
+pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] => k.key.private_der()
 
 /// The private key as PEM: a "PRIVATE KEY" block, not encrypted.
-pub fn (k: PrivateKey) pem() -> Result[string, pkey.Error] {
-    return k.key.private_pem("")
-}
+pub fn (k: PrivateKey) pem() -> Result[string, pkey.Error] => k.key.private_pem("")
 
 /// The private key as DER, encrypted under a passphrase: PKCS #8 with
 /// PBES2 and AES-256-CBC.
@@ -177,7 +201,7 @@ pub fn public_from_pem(text: string) -> Result[PublicKey, pkey.Error] {
 
 // A positive INTEGER of big-endian bytes.
 fn integer(bytes: string) -> string {
-    let mut from: size = 0
+    let mut from: int = 0
     while from + 1 < bytes.len() && bytes[from] == 0 { from += 1 }
     let body = bytes[from..]
     if body.len() == 0 { return pkey.der(0x02, "\x00") }
@@ -192,14 +216,10 @@ pub fn public_from_components(modulus: string, exponent: string) -> Result[Publi
 }
 
 /// The public key as DER: SubjectPublicKeyInfo.
-pub fn (k: PublicKey) der() -> Result[string, pkey.Error] {
-    return k.key.public_der()
-}
+pub fn (k: PublicKey) der() -> Result[string, pkey.Error] => k.key.public_der()
 
 /// The public key as PEM: a "PUBLIC KEY" block.
-pub fn (k: PublicKey) pem() -> Result[string, pkey.Error] {
-    return k.key.public_pem()
-}
+pub fn (k: PublicKey) pem() -> Result[string, pkey.Error] => k.key.public_pem()
 
 // The modulus and the exponent, big-endian without leading zeros.
 fn (k: PublicKey) components() -> Result[(string, string), pkey.Error] {
@@ -213,7 +233,7 @@ fn (k: PublicKey) components() -> Result[(string, string), pkey.Error] {
     while n_from + 1 < n.end && s.key[n_from] == 0 { n_from += 1 }
     let mut e_from = e.start
     while e_from + 1 < e.end && s.key[e_from] == 0 { e_from += 1 }
-    return Ok((s.key[n_from..n.end].copy(), s.key[e_from..e.end].copy()))
+    return Ok((s.key[n_from..n.end], s.key[e_from..e.end]))
 }
 
 /// The modulus n as big-endian bytes, without leading zeros.
@@ -242,9 +262,7 @@ pub fn (k: PublicKey) bits() -> Result[int, pkey.Error] {
 
 /// The size in bytes of a signature and of a ciphertext under the
 /// key.
-pub fn (k: PublicKey) size() -> Result[size, pkey.Error] {
-    return Ok(k.modulus()?.len())
-}
+pub fn (k: PublicKey) size() -> Result[int, pkey.Error] => Ok(k.modulus()?.len())
 
 // ---------------------------------------------------------------------------
 // Signatures
@@ -260,7 +278,7 @@ pub fn (k: PrivateKey) sign_pss(hash: string, msg: string) -> Result[string, pke
 /// hash ("" for the same): for a protocol that fixes them.
 pub fn (k: PrivateKey) sign_pss_with(hash: string, msg: string, salt_length: int, mgf1_hash: string) -> Result[string, pkey.Error] {
     if salt_length < 0 { return Err(pkey.Error.Input(what: "a salt length below zero")) }
-    return k.key.sign(hash, msg, Some(pkey.Pss{ salt_length: salt_length, mgf1_hash: mgf1_hash.copy() }))
+    return k.key.sign(hash, msg, Some(pkey.Pss{ salt_length: salt_length, mgf1_hash: mgf1_hash }))
 }
 
 /// Whether sig is a PSS signature of msg under the key, with the
@@ -274,7 +292,7 @@ pub fn (k: PublicKey) verify_pss(hash: string, msg: string, sig: string) -> Resu
 /// have exactly the length given.
 pub fn (k: PublicKey) verify_pss_with(hash: string, msg: string, sig: string, salt_length: int, mgf1_hash: string) -> Result[bool, pkey.Error] {
     if salt_length < 0 { return Err(pkey.Error.Input(what: "a salt length below zero")) }
-    return k.key.verify(hash, msg, sig, Some(pkey.Pss{ salt_length: salt_length, mgf1_hash: mgf1_hash.copy() }))
+    return k.key.verify(hash, msg, sig, Some(pkey.Pss{ salt_length: salt_length, mgf1_hash: mgf1_hash }))
 }
 
 /// The PKCS #1 v1.5 signature of msg (RSASSA-PKCS1-v1_5, RFC 8017

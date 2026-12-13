@@ -1,0 +1,11 @@
+import "strings"
+
+/// longest returns the longest word of text, and the first of them when
+/// several are as long. Words are separated by spaces.
+fn longest(text: string) -> string {
+    let mut best = ""
+    for word in strings.fields(text) {
+        if word.len() > best.len() { best = word }
+    }
+    return best
+}

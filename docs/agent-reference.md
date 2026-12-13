@@ -4,14 +4,16 @@ Status: a sketch, being built step by step. Steps 1 to 3 are done,
 step 4 but for its first baseline, and step 6 is begun; the paid runs
 are postponed;
 their *Done* paragraphs say what was built and how it is tested. It is
-written to find out whether deoxlang can keep one of the promises of
+written to find out whether deox can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
 window", in a form that cannot drift from the language and whose
 usefulness is measured rather than assumed. Issue #68.
 
+Issue: [#68](https://github.com/poolpOrg/deox/issues/68).
+
 ## Why
 
-An agent that writes deoxlang has never seen it. Today it is pointed at
+An agent that writes deox has never seen it. Today it is pointed at
 SPEC.md (some 280 KB, seventy thousand tokens), SYNTAX.md (63 KB, sixteen
 thousand), the tutorial and the library's sources, and it reads what it
 guesses it needs. Most of what it reads is not what it needs: SPEC
@@ -34,9 +36,9 @@ measures whether a model given the page writes better code than a
 model given nothing.
 
 The agent-efficiency eval (docs/eval/agent-cdc.md, being written by a
-sibling session) ports a real Go library to deoxlang, Go and Rust and
+sibling session) ports a real Go library to deox, Go and Rust and
 counts tokens, turns and errors. It answers "how much does writing
-deoxlang cost an agent today", on one large task. This sketch is the
+deox cost an agent today", on one large task. This sketch is the
 other half: a small, fixed context, and many small tasks, run often
 enough to catch a regression.
 
@@ -52,19 +54,19 @@ thousand tokens, that covers:
    precedence. Every keyword and every attribute appears.
 2. **The type system** in the terms an agent needs to write code that
    checks: the number types and what converts implicitly (nothing
-   between numbers), `size` for lengths and indices, `string` and
-   `strbuf`, `Option` and `Result`, ownership in three sentences (a
+   between numbers), `int` for lengths and indices, `string`, which
+   grows when it is `mut`, `Option` and `Result`, ownership in three sentences (a
    value has one owner, a parameter borrows unless it says `mut` or
    `move`, `&x` at the call site lends mutably), `ref T` handles, and
    what the checker refuses that Rust or Go would accept.
 3. **Errors**: `Result`, `?`, the `Error` interface and context, why a dropped
-   result is an error, `panic`, `defer` and `with`.
-4. **Concurrency**: `spawn`, channels, `select`, task scopes.
+   result is an error, `panic`, `onexit` and `with`.
+4. **Concurrency**: task scopes and task groups, channels, `select`.
 5. **The library agents reach for**: the prelude's collections and
    iterators, `strings`, `os`, `io`, `path`, `flag`, `time`,
    `encoding/json`, `net/http`, `task`, and the test framework.
 6. **Mistakes from other languages**: a table of what an agent writes
-   from Go, Rust, Python or C, and what it is in deoxlang, with the
+   from Go, Rust, Python or C, and what it is in deox, with the
    checker's error for each.
 7. **The toolchain**: `deox check`, `build`, `test`, `fmt`, `doc`, the
    module file, and which command to run when.
@@ -88,14 +90,17 @@ by itself:
   So the mistakes table shows the real error, and a reworded error
   changes the page.
 - **The library section is generated.** It holds, per package, a
-  marker naming the declarations it shows:
+  marker, `<!-- std strings -->`, and under it the signatures and the
+  first sentence of each doc comment, written by `deox doc -brief
+  strings split join ...`. The names a block shows are its package's
+  line in docs/reference/library.txt,
 
   ```
-  <!-- std strings: split join trim_space starts_with index parse_int -->
+  strings: split join trim_space starts_with index parse_int
   ```
 
-  and under it the signatures and the first sentence of each doc
-  comment, written by `deox doc -brief strings split join ...`. The test
+  kept beside the page so that the page, which agents read raw, does
+  not pay for every name twice. The test
   regenerates every such block and fails on a difference; `-update`
   writes it. A declaration that is renamed or removed fails the test
   by name. Which names are shown is a choice made by hand, because
@@ -243,8 +248,10 @@ Each step stands alone, with its own test:
    sentence ends at the first period that ends a word and is followed
    by a space, so the `.` and `..` of a sentence about directories do
    not end it; with none, it is the first paragraph. The library section
-   of docs/reference.md is now twelve markers, `<!-- std PKG: NAME... -->`,
-   each over the block `deox doc -brief` writes: 153 declarations of the
+   of docs/reference.md is now twelve markers, `<!-- std PKG: NAME... -->`
+   then (the lists moved to docs/reference/library.txt later, which
+   won back 1,440 bytes of the page), each over the block `deox doc
+   -brief` writes: 153 declarations of the
    prelude, strings, os, io, path, flag, time, encoding/json, net/http,
    task, sync and math, chosen from the hand-written table they replace,
    by method (`List.push`) rather than by type, as a type brings all its

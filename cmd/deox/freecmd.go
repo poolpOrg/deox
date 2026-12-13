@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/espimage"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
@@ -20,16 +23,21 @@ import (
 // only the hooks: dx_host_alloc, dx_host_free, dx_host_realloc,
 // dx_host_panic and dx_host_write.
 func buildFreestanding(name, out string, src []byte, debug bool) {
-	if backend == "llvm" {
-		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend does not build freestanding yet; build with the C backend (drop -backend=llvm)\n", tgt)
-		os.Exit(2)
-	}
 	info := check(name, src)
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, and a freestanding build has no libraries but what its host links in\n", tgt, strings.Join(libs, ", "))
 		os.Exit(1)
 	}
-	c, err := cgen.Generate(info)
+	var c, ll string
+	var err error
+	switch {
+	case backend == "llvm" && debug:
+		c, ll, _, err = cgen.GenerateLLVMDebug(info)
+	case backend == "llvm":
+		c, ll, err = cgen.GenerateLLVM(info)
+	default:
+		c, err = cgen.Generate(info)
+	}
 	if err != nil {
 		fatal(err)
 	}
@@ -41,7 +49,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	}
 	if out == "" {
 		abs, _ := filepath.Abs(name)
-		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".o"
+		ext := ".o"
+		if firmware {
+			ext = ".elf"
+		}
+		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ext
 	}
 	cc := freestandingCC(tgt)
 	tmp, err := os.MkdirTemp("", "deox-free-")
@@ -49,6 +61,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		fatal(err)
 	}
 	defer os.RemoveAll(tmp)
+	// Firmware: the object is an intermediate, linked below into out.
+	elfOut := ""
+	if firmware {
+		elfOut, out = out, filepath.Join(tmp, "prog.o")
+	}
 	h, rt := cgen.FreestandingRuntime()
 	files := map[string]string{"deox.h": h, "deox_rt.c": rt, "prog.c": c}
 	for fname, content := range files {
@@ -71,6 +88,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		flags = append(flags, "-g")
 	}
 	flags = append(flags, tgt.CFlags()...)
+	if firmware {
+		// A section for each function and datum, so that the link
+		// keeps only what the program reaches.
+		flags = append(flags, "-ffunction-sections", "-fdata-sections")
+	}
 	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
@@ -87,6 +109,9 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		}
 		objs = append(objs, obj)
 	}
+	if ll != "" {
+		objs = append(objs, freestandingIR(ll, tmp, level, debug))
+	}
 	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
 	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
 		// clang for another architecture, which hands the link of an
@@ -96,9 +121,139 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	}
 	joiner = append(joiner, objs...)
 	if o, err := exec.Command(joiner[0], joiner[1:]...).CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "joining the objects for %s failed:\n%s", tgt, o)
+		// The tool's error as well: one that is not there says nothing.
+		fmt.Fprintf(os.Stderr, "joining the objects for %s failed: %v\n%s", tgt, err, o)
 		os.Exit(1)
 	}
+	if firmware {
+		linkFirmware(out, elfOut, tmp, level)
+		writeImage(elfOut)
+	}
+}
+
+// writeImage writes the app image of the firmware ELF elfOut beside it,
+// as NAME.bin: what the chip's second-stage bootloader loads from flash
+// (internal/espimage), as esptool's elf2image writes it.
+func writeImage(elfOut string) {
+	chip, ok := espimage.Lookup(tgt.Board)
+	if !ok {
+		return
+	}
+	img := strings.TrimSuffix(elfOut, filepath.Ext(elfOut)) + ".bin"
+	if img == elfOut {
+		fatal(fmt.Errorf("-o %s names the image: name the ELF, and the image is written beside it", elfOut))
+	}
+	data, err := os.ReadFile(elfOut)
+	if err != nil {
+		fatal(err)
+	}
+	b, err := espimage.Write(chip, data)
+	if err != nil {
+		fatal(fmt.Errorf("the app image of %s: %v", elfOut, err))
+	}
+	if err := os.WriteFile(img, b, 0o644); err != nil {
+		fatal(err)
+	}
+}
+
+// linkFirmware links obj, a chip's program object, with the chip's board
+// host and linker script (internal/board) into the ELF out: firmware
+// whose entry the second-stage bootloader jumps to (docs/microcontrollers.md,
+// step 4). The compiler's helpers (64-bit division, soft floats) come
+// from the bare-metal gcc's libgcc when it is installed; a program that
+// needs none links without it.
+func linkFirmware(obj, out, tmp, level string) {
+	chip, err := board.Lookup(tgt.Board)
+	if err != nil {
+		fatal(err)
+	}
+	script, hostC, hostO := filepath.Join(tmp, chip.Name+".ld"), filepath.Join(tmp, "board.c"), filepath.Join(tmp, "board.o")
+	if err := os.WriteFile(script, []byte(chip.Script()), 0o644); err != nil {
+		fatal(err)
+	}
+	if err := os.WriteFile(hostC, []byte(chip.Host()), 0o644); err != nil {
+		fatal(err)
+	}
+	cc := freestandingCC(tgt)
+	args := append(append(append([]string{}, cc[1:]...), "-std=gnu11", level, "-ffunction-sections", "-fdata-sections"), target.FreestandingFlags(tgt)...)
+	args = append(args, "-c", hostC, "-o", hostO)
+	if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "compiling the board host of %s failed:\n%s", chip.Name, o)
+		os.Exit(1)
+	}
+	link := []string{"ld.lld", "-static", "--gc-sections", "-T", script, "-o", out, hostO, obj}
+	libgcc := freestandingLibgcc(tgt)
+	if libgcc != "" {
+		link = append(link, libgcc)
+	}
+	if o, err := exec.Command(link[0], link[1:]...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "linking the firmware for %s failed: %v\n%s", tgt, err, o)
+		if libgcc == "" && strings.Contains(string(o), "undefined symbol: __") {
+			fmt.Fprintf(os.Stderr, "the program calls the compiler's helpers, which libgcc has: install the bare-metal gcc for %s (%s)\n", tgt.Arch, freestandingGCC(tgt))
+		}
+		os.Exit(1)
+	}
+}
+
+// freestandingGCC is the bare-metal gcc of a freestanding target's
+// architecture, whose libgcc has the compiler's helpers, or "".
+func freestandingGCC(t target.Target) string {
+	return map[string]string{"riscv32": "riscv64-unknown-elf-gcc", "riscv64": "riscv64-unknown-elf-gcc", "arm": "arm-none-eabi-gcc"}[t.Resolve().Arch]
+}
+
+// freestandingLibgcc is the bare-metal gcc's libgcc for a freestanding
+// target's ISA and ABI, or "" when there is none.
+func freestandingLibgcc(t target.Target) string {
+	gcc := freestandingGCC(t)
+	if gcc == "" {
+		return ""
+	}
+	o, err := exec.Command(gcc, append(target.FreeArchFlags(t), "-print-libgcc-file-name")...).Output()
+	if p := strings.TrimSpace(string(o)); err == nil && filepath.IsAbs(p) {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// freestandingIR compiles the LLVM backend's IR unit of a freestanding
+// build into tmp and returns its object: by clang for the target's
+// triple ($DEOX_CLANG, else clang), whatever compiles the C units, with
+// the machine's flags the C units have (target.ArchFlags) and those of
+// $DEOX_CFLAGS (a kernel's -mgeneral-regs-only), and a frame pointer in
+// every function, as -fno-omit-frame-pointer gives the C units.
+func freestandingIR(ll, tmp, level string, debug bool) string {
+	clang := os.Getenv("DEOX_CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	args := append([]string{"--target=" + tgt.Triple(), level, "-Wno-override-module"}, tgt.ArchFlags()...)
+	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
+		if strings.HasPrefix(f, "-m") {
+			args = append(args, f)
+		}
+	}
+	if debug {
+		args = append(args, "-g")
+	}
+	if firmware {
+		args = append(args, "-ffunction-sections", "-fdata-sections")
+	}
+	src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog_ll.o")
+	// nounwind, as the C units' functions are without exceptions: a
+	// panic unwinds by the pad stack, never by tables, and arm's EHABI
+	// would otherwise name a personality routine no host links.
+	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		fatal(err)
+	}
+	args = append(args, "-c", src, "-o", obj)
+	if o, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "compiling the IR unit for %s failed:\n%s", tgt, o)
+		os.Exit(1)
+	}
+	return obj
 }
 
 // freestandingCC is the compiler of a freestanding build: $CC when it is
@@ -121,17 +276,36 @@ func freestandingCC(t target.Target) []string {
 
 // buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
 // a WASI runtime runs (internal/wasmbuild).
+// webJSPI is deox web's -jspi: a page's tasks park through the
+// browser's JSPI rather than through Asyncify (wasmbuild.Options.JSPI).
+var webJSPI bool
+
 func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
-	if backend == "llvm" {
-		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend assumes 64-bit pointers; build with the C backend (drop -backend=llvm)\n", tgt)
-		os.Exit(2)
-	}
-	info := check(name, src)
+	return buildWasmInfo(check(name, src), name, out, debug, page, false)
+}
+
+// buildWasmInfo builds a checked package as buildWasm does; with tests,
+// the package is checked with its tests, and the module is its tests,
+// which `--list` lists and `--run NAME` runs one of, as under wasmtime.
+func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool) map[string]string {
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, which WebAssembly does not have\n", tgt, strings.Join(libs, ", "))
 		os.Exit(1)
 	}
-	c, err := cgen.Generate(info)
+	var c, ll string
+	var err error
+	if tests && backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVMTests(info)
+	} else if tests {
+		c, err = cgen.GenerateTests(info)
+	} else if backend == "llvm" && debug {
+		// The IR carries its own debug metadata (llvmdebug.go).
+		c, ll, _, err = cgen.GenerateLLVMDebug(info)
+	} else if backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVM(info)
+	} else {
+		c, err = cgen.Generate(info)
+	}
 	if err != nil {
 		fatal(err)
 	}
@@ -145,8 +319,14 @@ func buildWasm(name, out string, src []byte, debug, page bool) map[string]string
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
-	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
-		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug, Page: page}); err != nil {
+	cflags := strings.Fields(os.Getenv("DEOX_CFLAGS"))
+	if tests {
+		// A page of tests reports what deox test does: a failed check
+		// with its values and place (deox_core.h, DX_SITES).
+		cflags = append(cflags, "-DDX_FAST")
+	}
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
+		CFlags: cflags, Debug: debug, Page: page, JSPI: page && webJSPI}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
 	}

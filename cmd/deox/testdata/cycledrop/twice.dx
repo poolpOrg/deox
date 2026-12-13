@@ -1,0 +1,27 @@
+import "runtime"
+
+// One pair of a type with a drop, each holding the other, left to the
+// collector, twice: before the drops of a cycle ran with the cycle
+// intact (SPEC 2.4) the second collection ended the program with a
+// segmentation fault, the drop reading nothing of the other.
+struct D {
+    id: int
+    next: Option[ref mut D]
+}
+
+fn (d: own D) drop() {
+    if d.id < 0 { println("never") }
+}
+
+fn main() {
+    for round in 0..2 {
+        for i in 0..1 {
+            let a = ref mut D{ id: i, next: None }
+            let b = ref mut D{ id: i, next: None }
+            a.next = Some(b.copy())
+            b.next = Some(a.copy())
+        }
+        runtime.collect_cycles()
+    }
+    println(f"live {runtime.live_boxes()}")
+}

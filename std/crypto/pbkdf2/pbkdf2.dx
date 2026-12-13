@@ -30,6 +30,12 @@
 // not for deriving keys from a secret that is already strong: that is
 // hkdf, which costs one HMAC and not a million.
 //
+// It is a primitive, and takes whatever RFC 8018 allows: one iteration
+// and an empty salt among them. A password to store goes to `password`,
+// which chooses the function, a random salt and a cost no lower than a
+// floor; use this package where a format fixes PBKDF2 and its
+// parameters.
+//
 // Ask for no more bytes than the digest of the hash is long. Each
 // further digest of output costs the defender the full count again and
 // an attacker, who only needs the first, nothing; a longer key is
@@ -55,7 +61,7 @@ pub enum Error {
     NoOutput
     /// More output than PBKDF2 defines: `asked` bytes where the limit
     /// for the hash, 2^32 - 1 digests, is `max`.
-    OutputTooLong(asked: size, max: size)
+    OutputTooLong(asked: int, max: int)
 }
 
 /// The error as one line.
@@ -72,34 +78,35 @@ pub fn (e: Error) message() -> string {
 /// password, salt, 600000, 32)`. The cost is in proportion to
 /// iterations, and to the number of digests n spans. Zero iterations,
 /// zero bytes, or more than 2^32 - 1 digests of output is an error.
-pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: size, n: size) -> Result[string, Error] {
+pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: int, n: int) -> string! {
     let hlen = h.digest_size()
     if iterations == 0 { return Err(NoIterations) }
     if n == 0 { return Err(NoOutput) }
     // The blocks of output are numbered by a 32-bit counter from 1.
     let blocks = (n - 1) / hlen + 1
     if blocks > 0xFFFF_FFFF { return Err(OutputTooLong(asked: n, max: 0xFFFF_FFFF * hlen)) }
-    // The password keys the HMAC once; every round starts from a copy
-    // of the keyed state and allocates nothing.
+    // The password keys the HMAC once; every round restarts one Mac
+    // from the keyed state, wiped once where it ends, and allocates
+    // nothing.
     let keyed = hmac.new(h, password)
-    let mut out = strbuf()
+    let mut out = ""
     for block in 1..blocks + 1 {
         // U1 = HMAC(password, salt | block), the block number as four
         // big-endian bytes.
-        let mut first = keyed.copy()
-        first.update(salt)
+        let mut m = keyed.fresh()
+        m.update(salt)
         let index: [4]u8 = [
             u8.truncate(block >> 24), u8.truncate(block >> 16), u8.truncate(block >> 8), u8.truncate(block),
         ]
-        first.update_bytes(index)
+        m.update_bytes(index)
         let mut u = [64]u8{}
-        first.sum_into(&u)
+        m.finish_into(&u)
         // The block is U1 xor U2 xor ..., each the HMAC of the last.
         let mut t = u
         for _ in 1..iterations {
-            let mut m = keyed.copy()
+            m.restart(keyed)
             m.update_bytes(u[..hlen])
-            m.sum_into(&u)
+            m.finish_into(&u)
             for i in 0..hlen { t[i] = t[i] ^ u[i] }
         }
         let left = n - out.len()
@@ -108,5 +115,5 @@ pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, ite
         subtle.wipe(&u)
         subtle.wipe(&t)
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }

@@ -14,12 +14,12 @@ Here is a package `slug`, in a directory `textkit/slug`:
 //   slug.make("Hello, World!")   // "hello-world"
 
 /// The longest slug make returns, in bytes.
-pub let max_len: size = 64
+pub let max_len: int = 64
 
 /// A lower-case slug of s: runs of anything but ASCII letters and digits
 /// become one hyphen, and none is left at either end.
 pub fn make(s: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     let mut gap = false
     for i in 0..s.len() {
         if out.len() >= max_len { break }
@@ -32,7 +32,7 @@ pub fn make(s: string) -> string {
             gap = true
         }
     }
-    return out.into_string()
+    return out
 }
 
 fn lower(c: u8) -> u8 {
@@ -40,7 +40,7 @@ fn lower(c: u8) -> u8 {
     return c
 }
 
-fn is_word(c: u8) -> bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
+fn is_word(c: u8) -> bool => c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
 ```
 
 The `//` comment that opens the file is the package's overview, and a
@@ -82,11 +82,11 @@ import "os"
 fn main() {
     let args = os.args()
     if args.len() < 2 {
-        eprint("usage: slugify TEXT...")
+        eprintln("usage: slugify TEXT...")
         os.exit(2)
     }
     for i in 1..args.len() {
-        print(slug.make(args[i]))
+        println(slug.make(args[i]))
     }
 }
 ```
@@ -129,15 +129,15 @@ of the build to a commit:
 
 ```text git=deox.lock
 // Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 e4e046040300576e3a01be6e4250c201d38b85f2
+example.com/textkit https://git.example.com/textkit.git v0.1.0 913c06dad72794b6055e601c12f0114e7a8e7a67
 ```
 
 and `deox.sum` records the hash of what was fetched, the tree and its
 manifest, as `go.sum` does:
 
 ```text git=deox.sum
-example.com/textkit e4e046040300576e3a01be6e4250c201d38b85f2 h1:c48fa0da36b21a466c865776834dd33a3cd4652e1f38e0b2ef69f86ddb88b6b9
-example.com/textkit e4e046040300576e3a01be6e4250c201d38b85f2/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
+example.com/textkit 913c06dad72794b6055e601c12f0114e7a8e7a67 h1:56820ed0879ea112d85747591095822af62917348ca6cca7fff8d18b641533e2
+example.com/textkit 913c06dad72794b6055e601c12f0114e7a8e7a67/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
 ```
 
 Commit both. From then on the build uses exactly those commits, and
@@ -183,7 +183,7 @@ deox test slug
 ```
 
 ```text test=code/12_modules/textkit/slug
-ok   plain_words (1ms)
+ok   plain_words (2ms)
 ok   is_bounded (1ms)
 ok: 2 passed
 ```
@@ -245,9 +245,7 @@ test file to say that something must hold for every input, such as a
 parser that never panics:
 
 ```dx fragment
-@fuzz fn make_is_bounded(text: string) {
-    assert(make(text).len() <= max_len, "longer than max_len")
-}
+@fuzz fn make_is_bounded(text: string) => assert(make(text).len() <= max_len, "longer than max_len")
 ```
 
 `deox test` runs it on the empty input and on each file of
@@ -283,9 +281,7 @@ fn count_primes(limit: int) -> int {
     return count
 }
 
-fn main() {
-    print(f"{count_primes(3000000)} primes below 3000000")
-}
+fn main() => println(f"{count_primes(3000000)} primes below 3000000")
 ```
 
 ```sh
@@ -377,7 +373,9 @@ that formats a buffer.
 `deox fix PATH` makes the changes the compiler's errors spell out when
 there is one change to make: `mut` for `var`, `mut` on a `let` that is
 assigned, `&` on an argument to a mut parameter, an import nothing
-uses removed. It checks again after each round and prints a line for
+uses removed, and what another language's spelling becomes in deox:
+`let` for `:=`, `None` for `nil`, `xs.len()` for `xs.len`, an f-string
+for `println("x = {}", x)`. It checks again after each round and prints a line for
 each fix; `deox fix -n` lists them and writes nothing. Your editor
 offers the same fixes, and the arms a match lacks, as quick fixes.
 

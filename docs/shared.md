@@ -1,0 +1,411 @@
+# Shared objects: a design sketch
+
+Status: a plan. Nothing of it is built. It says what the step is, what
+main has today, what a `shared T` is and is not, the migration with its
+numbers, the errors, the parts in order and the prose that moves with
+them. Six questions the tracker leaves open are at the end, as one
+list for the user; parts 3, 5 and 6 wait for their answers.
+
+Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
+
+This is step 12 of #608, "`shared T`. Replaces `ref`, `ref mut` and
+`weak`." The tracker decided it in two sentences: "`ref T`,
+`ref mut T`, `weak T` and `weak mut T` become one mutable **`shared
+T`** with today's `ref mut` exclusivity check; copying the handle is
+implicit, it never crosses a task, and `weak` goes since the cycle
+collector covers it." And for the GPU: "a kernel parameter `tile:
+shared [N]T` becomes `tile: group [N]T`, since `shared` names the
+handle."
+
+SPEC §2.1, §2.3 and §2.4 and SYNTAX §10b already describe the result.
+The compiler, std and the tutorial's chapter 10 still have the four
+handles. So the step is: build what SPEC says, move what is written
+with the old handles, and refuse them.
+
+## What main has today
+
+Read from internal/types, internal/checker and the runtime, and
+counted in the tree on 2026-12-07 (comments left out).
+
+- **Four handle types, two words to make one.** `ref x` moves `x` into
+  a counted box and yields a `ref T`, which nothing can change; `ref
+  mut x` yields a `ref mut T`, changed through any handle; `weak h`
+  yields a `weak T` or a `weak mut T`, which does not keep the object
+  alive and is read with `upgrade()`. In the compiler: `types.Ref`
+  with a `Mut` flag, and `types.Weak`.
+- **Copying a handle is written**: `h.copy()`. A handle is copyable
+  and is not a value, so step 9e's refusal of `.copy()` left it alone.
+- **A `ref T` crosses a task** when `T` is shareable; its count is
+  then atomic. A `ref mut T` and a `weak` never cross.
+- **Exclusivity is checked for `ref mut`**: a borrow kept through one
+  handle counts itself in the object, and a change through another
+  handle meanwhile panics ("exclusivity violation"). The checker
+  removes the count where it can see that no other handle is reached
+  (`Info.XlBorrow`, `XlHeld`, `XlExcl`). A `let` of a value read
+  through a handle is a copy from the start (#895), and is not such a
+  borrow.
+- **Cycles of `ref mut` objects are collected**, per task, by trial
+  deletion (SPEC §2.4). A `ref T` cannot form one: it is immutable.
+- **A value type may contain itself** since step 9f, so a tree that is
+  built and then read needs no handle. Most of today's `ref` predates
+  that.
+- **The GPU's group memory** is still written `tile: shared [N]T`
+  (five places in std/gpu and std/tensor/device), read by the parser
+  as a contextual word.
+- **`shared` is an ordinary name today**, and a common one: about 80
+  uses in std, most of them a variable holding a shared secret in
+  std/crypto and std/net/quic.
+
+How much is written with the handles (occurrences of the word, in
+`.dx` files):
+
+| Where | `ref` | `ref mut` | `weak` | `upgrade()` | files |
+|---|---|---|---|---|---|
+| std, outside tests | 125 | 25 | 0 | 0 | 25 |
+| std's tests | 15 | 15 | 0 | 0 | 8 |
+| examples | 23 | 11 | 6 | 2 | 6 |
+| tools/frontend | 154 | 2 | 5 | 0 | 4 |
+| bench | 52 | 11 | 0 | 0 | 2 |
+| the tutorial's and the docs' programs | 11 | 11 | 5 | 2 | 4 |
+| the checker's ok programs | 47 | 99 | 7 | 3 | 43 |
+| the checker's err programs | 16 | 30 | 3 | 1 | 14 |
+| the driver's and refeval's fixtures | 10 | 10 | 1 | 0 | 6 |
+
+std by package, outside tests: std/peg 45 `ref`; std/crypto 48 `ref`
+(12 files); std/database 6 `ref` and 16 `ref mut`; std/regex 10
+`ref`; std/frame 5; std/gpu 5 `ref mut`; std/fft 4; std/ffi 4 `ref
+mut`; std/ui 3; std/task 2; std/tensor 2. std writes no `weak`.
+
+What std's 125 `ref` are for, read one by one:
+
+- **A recursive type's field** (about 60): std/peg's and std/regex's
+  syntax trees, std/frame's expressions. `Seq(items: List[ref Expr])`,
+  `Group(inner: ref Node, index: int)`. Since 9f these are values.
+- **A large value shared without copying its bytes** (about 48):
+  std/crypto's key schedules, `hw: ref Keys?`, where `Keys` holds
+  arrays of `Secret[u32]`. In one task or across tasks.
+- **Values handed to tasks** (6): std/fft's and std/tensor's `ref
+  Shared[T]{ plan: p, re: copied(re), ... }`, read by every task of a
+  parallel loop.
+- **A value or a closure held from two places in one task** (9):
+  std/frame's column buffers, std/database/sql's column names,
+  std/ui's `Lift`.
+- **A resource reached from several owners, across tasks** (7):
+  std/task's `Group{ st: ref GroupState }`, std/database/sqlite's
+  `Connection{ db: ref Db }`, std/crypto/tls's `Context{ inner: ref
+  Shared }`. These are the hard ones (question 1).
+
+And the 25 `ref mut`: std/database/sql's connection state and its
+cache of prepared statements (16), std/gpu's device core (5),
+std/ffi's `Handle[T]` (4). Each is one object changed from several
+places in one task: what `shared T` is for.
+
+## What a shared T is
+
+SPEC §2.3 in full; here as the rules a reader of the code needs.
+
+- **One type and one word.** `shared x` moves `x` into a new counted
+  object and yields a `shared T`. The type is written `shared T`
+  wherever a type is.
+- **Every copy of the handle reaches the one object.** Fields and
+  methods are reached through the handle directly, and any handle may
+  change the object: `m.value = 2`, `&h.count` to a `mut` parameter, a
+  method whose receiver is `mut`.
+- **Copying the handle is implicit**, as a value's copy is: a `let`,
+  an argument that the callee keeps, a field, an element, a return, a
+  capture. It costs an increment, and the last use of a handle is a
+  move, which costs nothing (the machinery of step 9c:
+  `Info.ValueCopies` and `ValueMoves`). `.copy()` on a handle is
+  refused, as it is on a value.
+- **What is counted**: the object, once for each handle. The count is
+  never atomic, since a handle never leaves its task. The object is
+  dropped, and its destructor run, when its last handle is.
+- **When a change is seen through another handle**: always, at once.
+  That is what the object is for. What is read *out* of the object is
+  another matter: a `let` of a value read through a handle is a copy
+  from the start, so a later change does not reach it. The bindings of
+  a `match` and a `for` through a handle are question 2.
+- **Exclusivity.** What is borrowed through a handle and kept, and is
+  not a value (a resource in a field, a place passed by `&`, the
+  receiver of a `mut` method for the call), counts itself in the
+  object until it ends. A change through another handle meanwhile
+  panics. The checker removes the count where no other handle can be
+  reached, as it does today for `ref mut`. Nothing here is new: it is
+  `ref mut`'s rule, kept.
+- **`T?` of a handle is one word**: `Option[shared T]` is the handle,
+  null for `None`.
+- **It stays in its task.** A `shared T`, and anything that holds one,
+  is not shareable: it cannot be sent on a channel, captured by a
+  task or passed to one. The error names the field that holds it.
+- **Cycles are collected.** A back-pointer is an ordinary `shared T`.
+  The per-task collector of SPEC §2.4 frees the cycle; a type that
+  cannot reach itself through handles carries no cycle bit and is
+  never traced.
+
+## What it is not
+
+- **Not a value.** It has an identity, it is not compared with `==`
+  (SPEC §11.6: a program that needs to tell two objects apart compares
+  a field it gives each), and a change through one handle is seen by
+  all. A struct that holds a `shared T` is not a value either: it is
+  copied field by field, the handle with it, and the copies reach one
+  object.
+- **Not a read-only handle.** There is no handle through which the
+  object cannot be changed. A function that must not change what it
+  is given takes a `T`: a handle passed where a `T` is borrowed lends
+  the object for the call.
+- **Not a way across tasks.** Today's `ref T` was; see the migration
+  and question 1.
+- **Not a weak pointer.** Nothing observes an object without keeping
+  it alive. A cache that must not keep its entries removes them when
+  their owner says so, or holds keys into a `Map` (question 4).
+- **Not needed for a tree.** A recursive value needs no handle (SPEC
+  §11.7).
+
+## What becomes of each use
+
+| Today | Becomes |
+|---|---|
+| `ref T` as a recursive type's field | `T`: a recursive value, no handle |
+| `ref T` to share a large value in one task | the value itself where it holds buffers (a copy is a count); `shared T` or a `List` where its bytes are large and inline (question 5) |
+| `ref T` of values handed to tasks | the values, captured: a copy each, by count |
+| `ref T` of a resource reached across tasks | question 1 |
+| `ref mut T` | `shared T` |
+| `weak T`, `weak mut T`, `upgrade()` | `shared T`, read directly; `Option[shared T]` where it may be absent |
+| `h.copy()` | `h` |
+| `own ref mut T` on a parameter | `shared T` |
+| `tile: shared [N]T` in a kernel | `tile: group [N]T` |
+
+## Effects
+
+What docs/effects.md says of a handle today is carried over, with
+two changes, marked:
+
+- **`@noalloc`**: `shared x` allocates the object and is refused, as
+  `ref x` is. The release of a handle may free the object, and for a
+  type that can form a cycle may run the collector: refused, as today.
+- **`@nopanic`**: a change through a handle whose exclusivity count
+  the checker could not remove may panic, and is refused; where the
+  checker removed the count it is not.
+- **`@realtime`** (changed): an implicit copy of a handle moves a
+  count that is never atomic, so unlike a value's copy it is allowed;
+  the release is refused, as for `@noalloc`.
+- **`@noblock`**: nothing of a handle parks. The destructor of the
+  object is counted where the last handle may be dropped, as any drop
+  is.
+- **`shareable`** (changed): never, whatever `T` is. This is the one
+  bound that gets stricter: `ref T` satisfied it.
+
+## Errors
+
+- `ref`, `ref mut`, `weak` in a type or an expression, after the
+  migration: "ref mut T is written shared T (SPEC §2.3)", "weak is
+  gone: hold a shared T, and the collector frees the cycle (SPEC
+  §2.4)", each with the fix where it is mechanical. `ref T` has no
+  mechanical fix and says the three things it may have meant: the
+  value itself, a `shared T`, or what question 1 decides for a task.
+- `.copy()` on a handle: "a shared Node is copied where it is taken:
+  drop .copy()", the message of step 9e.
+- `upgrade()`: "a shared T is read directly: drop .upgrade()".
+- A handle sent, captured by a task or passed to one: today's message
+  for `ref mut`, reworded: "cannot send a value of type Job to
+  another task: its field cache is a shared Cache, which stays in the
+  task that made it (SPEC §6.3)".
+- The runtime's panic: "exclusivity violation: the object is changed
+  through a shared handle while a borrow through another handle is
+  live".
+- `tile: shared [N]T` in a kernel: "a kernel's group memory is written
+  group [N]T", with the fix.
+- `shared` used as a name, if question 3 makes it a keyword: the
+  parser's message for a keyword used as a name.
+
+## How it would be built
+
+Each part is a PR. Parts 1 to 4 only accept what was refused; 5 to 8
+are migrations, announced before they are pushed where they pass 50
+files; 9 refuses; 10 is the prose.
+
+1. **The word.** `shared T` as a type and `shared x` as an expression
+   are read as `ref mut T` and `ref mut x`: two spellings of one type
+   for the length of the migration, as `float` and `f64` were. A
+   kernel's group memory is read as `group [N]T` and `shared [N]T` is
+   refused there, with its five uses moved. If question 3 says
+   keyword, the names `shared` in std (about 80) are renamed in this
+   part. Tests: an ok program written with `shared` under both
+   backends; the kernel tests; the formatter's and the parser's
+   goldens.
+2. **Implicit handle copy.** A `shared T` taken where ownership is
+   taken is a copy of the handle, and its last use a move, through
+   the path a value takes in internal/checker/valuecopy.go; the
+   backends copy a handle there as they do for `.copy()`. `deox
+   explain` does not list it: it is not a buffer copy (it may list it
+   later, with the modes). Tests: ok programs for each way a handle
+   is kept (a let, a field, an element, a return, a capture, an
+   argument kept), with a destructor that prints, so that one drop
+   and no leak is what the output shows; both backends; the
+   sanitizer run.
+3. **What is bound through a handle**, as question 2 decides. Tests:
+   an ok program whose `match` and `for` through a handle change the
+   object in their bodies, an err or a panic program for what stays
+   refused, and the runtime's exclusivity tests kept.
+4. **The collector for back-pointers.** Nothing to build if today's
+   collector takes them, which is to verify: a parent and child that
+   point at each other, a ring, an observer list, each with a
+   destructor that prints, dropped and collected once, and
+   `runtime.collect_cycles()` at a known point. The tutorial's folder
+   tree is the first of them.
+5. **The recursive types** lose their handles: std/peg (45), std/regex
+   (10), std/frame's expressions, their tests, tools/frontend's syntax
+   tree (154), bench/lisp and bench/binarytrees where the benchmark is
+   not about handles. These become values, which is a change of cost
+   to measure: bench/binarytrees and the front end's own timings
+   before and after, in the PR. Waits for question 5 on what is done
+   with the ones whose sharing was the point.
+6. **Across tasks**, as question 1 decides: std/task's group state,
+   std/database/sqlite's connection, std/crypto/tls's context, and
+   the six `ref` of values in std/fft and std/tensor, which become
+   captured values whatever the answer. Tests: each package's own,
+   and the race tests of std/task.
+7. **`ref mut` and `weak` become `shared`**, by a rewriter: std (25
+   and 15 in tests), the examples, the programs of the docs and the
+   test programs (about 140 in the checker's). `weak h` becomes `h`,
+   `w.upgrade()` becomes `Some(w)` where the code matches on it and is
+   then simplified by hand (examples 6, docs 5, tests 10). What is
+   left of `ref T` after parts 5 and 6 is decided one by one.
+8. **`.copy()` on a handle goes**, by the checker-driven rewriter of
+   step 9d, which knows a handle from a `sync` handle and from a type
+   parameter. std has 420 `.copy()` left today; how many are on a
+   handle is its first output.
+9. **The refusal.** `ref`, `ref mut`, `weak`, `upgrade()` and
+   `.copy()` on a handle are errors. `types.Ref` loses its `Mut` flag
+   and `types.Weak` goes, with what the runtime keeps for a weak handle,
+   the two backends' paths for it, the debugger scripts'
+   printers and reflection's kinds. The messages that name `ref mut`
+   (the runtime's panic, the checker's, the effects') say `shared`.
+   Tests: an err program for each refused spelling; the whole suite.
+10. **The prose**, with part 9: see below. Tick step 12.
+
+## The prose that moves with it
+
+Named by the tracker:
+
+- **The tutorial's chapter 10**, "Handles: ref, ref mut and weak",
+  docs/tutorial/10-handles.md and its program code/10_handles.dx. It
+  becomes "Shared objects". Its expression tree becomes a plain
+  recursive enum and moves to the chapter on enums, where it shows
+  that no handle is needed; the folder tree stays, with `parent:
+  shared Folder?` and no `weak`; "When to reach for one" loses its
+  three cases for one, and its last paragraph, "A `ref` to shareable
+  data may cross tasks", becomes what question 1 decides.
+  docs/tutorial/README.md's table of chapters, chapter 3's list of
+  types and chapter 4's line follow.
+- **SYNTAX §10b**, which already reads as the design: it gains its
+  implementation status while the parts land and loses it at the
+  end. SYNTAX §21 loses the question if one is listed.
+
+And what else names today's handles: 98 lines in 32 files of prose.
+
+- SPEC: the eight lines that say `ref`, `ref mut` or `weak` as what
+  the implementation has (§9's `ffi.Handle`, "a `ref mut T` until
+  #608 step 12"; §10's "Until #608 steps 10 and 12 the backend, as
+  the checker, has ... the `ref`, `ref mut` and `weak` handles"), and
+  §6.3 if question 1 adds anything.
+- docs/reference.md (7 lines) and docs/agent-reference.md: the
+  handles' section, rewritten.
+- docs/from-rust.md, docs/from-go.md, docs/from-c.md: "Rc, Arc and
+  Weak", "a pointer", each mapped to the three kinds.
+- docs/effects.md, docs/scopes.md, docs/arenas.md, docs/gui.md,
+  docs/reflection.md, docs/debugging.md and the other design pages
+  that show a `ref mut` in passing: the word, and their programs.
+- docs/chapters/kernels.md and docs/core-and-chapters.md: `group
+  [N]T`.
+- docs/borrowed-results.md: its section 5 and question 2, answered
+  here by question 6.
+
+## What it waits for, and what waits for it
+
+- **Step 10** (inferred modes) first: `own ref mut T` on a parameter
+  goes with `own`, and a handle parameter's mode is a value's, not a
+  resource's.
+- **Step 11** (borrowed results) beside it: a method called through a
+  handle returns something that points into the object, which the
+  checker follows on a path of its own (`throughMut`). Part 3 here
+  and step 11's section 1 touch the same code and should not be in
+  flight together.
+- **Step 14** (inferred bounds): `copyable` covers a handle, so a
+  bare `T` instantiated with a `shared T` is copied implicitly once
+  its first part lands; part 2 here makes the handle's own copy
+  agree with it.
+- **Step 15** (`deox explain`): shows nothing of a handle today.
+
+## Alternatives not taken
+
+- **Keep `ref T` beside `shared T`**, as the immutable, cross-task
+  handle. It is the one thing of today's four that `shared T` does
+  not do, and it is what question 1 is about; but as a language
+  type it brings back the choice between two handles that the step
+  removes.
+- **Keep `weak`.** The tracker decided against: the collector covers
+  the cycle, and std writes none.
+- **Make the handle a value**, compared by identity and sent across
+  tasks with an atomic count. Then two tasks change one object, and
+  every access needs a lock or a proof.
+
+## Open questions
+
+For the user, as one list. Each has a recommendation.
+
+1. **What replaces a `ref T` that crosses tasks and is not a value?**
+   Seven uses in std: `task.Group`'s state, sqlite's `Db` behind a
+   `Connection`, TLS's `Context`. Each is a resource, or holds
+   `sync` handles, reached from several owners in several tasks and
+   never changed after it is made. `shared T` stays in its task.
+   (a, recommended) Nothing new in the language: a struct made only
+   of `sync` handles and values is passed as it is (`task.Group`), and
+   a resource reached from several tasks goes in a `sync.Mutex[T]`,
+   which crosses already; a read pays a lock that is never contended.
+   To measure on sqlite and TLS before deciding it is too slow.
+   (b) A library type for it, `sync.Shared[T]`: an immutable,
+   atomically counted box, read without a lock. One more type in
+   std, none in the language.
+   (c) Keep `ref T` for this alone.
+2. **Do the bindings of a `match` and a `for` through a handle copy,
+   as a `let` does?** The tracker lists it as open. (a, recommended)
+   Yes for values: `match n.state { Open(name) => ... }` binds `name`
+   as a copy and `for x in n.items` walks the list as it was when the
+   loop began, which is the rule both already have away from a handle
+   (9c, 9c2). The body may then change `n` through any handle, and
+   nothing traps. What stays counted is what is not a value. (b) They
+   stay counted borrows, as today: cheaper by an increment, and a
+   change in the body through another handle panics.
+3. **Is `shared` a keyword?** (a, recommended) Yes, as `ref` is: the
+   expression `shared x` then reads one way, and about 80 names in
+   std, most of them a shared secret, are renamed (`secret`, `agreed`)
+   in part 1. (b) A contextual word, as `from` and `borrow` are: no
+   rename, and `shared (x)`, `shared [1, 2]` and `shared -x` each read
+   two ways, which the parser would settle by a rule nobody guesses.
+4. **Is anything said for what `weak` did besides breaking cycles**,
+   an observer that must not keep its subject alive? (a, recommended)
+   No: the tracker removed `weak`, std has none, and the examples'
+   six are back-pointers. The tutorial says how such a cache is
+   written (remove on close, or a `Map` of keys). (b) A library type
+   later, if a program needs it.
+5. **A large value shared to save its bytes**, std/crypto's key
+   schedules (48 `ref`): a struct of fixed arrays is copied as bits,
+   a few hundred bytes for an AES key schedule. (a, recommended) Let
+   them be values and measure: a cipher is made once and its methods
+   borrow it, so the copy is paid where a cipher is copied, which is
+   rare. If a benchmark of std/crypto/tls says otherwise, the
+   schedule goes in a `List`, whose buffer is counted. (b) The
+   compiler keeps a large struct in a counted buffer by itself, as it
+   does a recursive field (9f): no source change, and a rule for
+   "large" to choose and document.
+6. **Step 11's question 2, lending a resource a function holds**
+   (`tar.Writer[W].sink()`, about fifteen in std). With `shared T` in
+   the language: (a, recommended) a plain resource is not lent as a
+   result: the accessor lends it to a function for a call
+   (`with_sink(f)`) or gives it up (`into_sink()`); a resource that
+   must be reached from two places is held as a `shared T`, and the
+   accessor returns the handle, which is a copy. That is step 11's
+   (a) with (c). (b) Inferred lending, step 11's (b), which needs no
+   handle and keeps a borrow in a result.

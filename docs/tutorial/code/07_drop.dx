@@ -1,0 +1,19 @@
+struct Conn {
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"closed {c.name}")
+
+fn finish(c: Conn) {
+    println(f"finishing {c.name}")
+    drop(c)
+}
+
+fn main() {
+    let db = Conn{ name: "db" }
+    let cache = Conn{ name: "cache" }
+    finish(db)
+    println("db is finished")
+    drop(cache)
+    println("end of main")
+}

@@ -2,7 +2,7 @@
 // exported here is reachable unqualified: Option and Result, printing
 // and panicking, the collections, and the iterator adapters.
 //
-//   let mut xs = List[int]()
+//   let mut xs = [int][]
 //   xs.push(3)
 //   let first = xs.get(0) or 0
 //   print(f"{xs.len()} items, the first is {first}")
@@ -39,10 +39,61 @@ pub interface Formattable {
 /// Attach context to an error on the way out (SPEC §7.3).
 @noblock @builtin pub fn (r: own Result[T, E]) wrap(msg: string) -> Result[T, Error]
 
+/// The error a wrap(msg) holds, the one it was given, and None for an
+/// error no wrap made: a step back along the chain of causes
+/// (SPEC §7.2), which errors.find walks.
+@noalloc @nopanic @noblock @builtin pub fn (e: Error) cause() -> borrow Option[Error]
+
+// What Ok holds, or a panic with op and the error's message: the call
+// an operator whose method is `@trap` is (SPEC §3.1). No program names
+// it; the checker writes it.
+fn trapped[T, E: Error](r: Result[T, E], op: string) -> T {
+    match own r {
+        Ok(v)  => return v
+        Err(e) => panic(f"{op}: {e.message()}")
+    }
+}
+
 /// Writes s and a newline to standard output, at once and whole: lines
 /// from different tasks do not interleave, and nothing is buffered.
+///
+/// It takes any number of things to print, joined by one space, each
+/// written as an f-string writes it: println("x =", x, "y =", y) is
+/// println(f"{"x ="} {x} {"y ="} {y}"), and println() is the newline
+/// alone.
+///
+/// With a destination, named to, the line goes there instead: to
+/// anything with a write method, as an io.Writer has, by one call of
+/// it. A destination that its write changes is written &w, as an
+/// argument a function changes is.
+///
+/// As in:
+///
+///     println("listening")
+///     println("cannot bind", to: os.stderr())
+///     println("hello", to: conn)
+///     println("a line of the report", to: &buffer)
+///
+/// A write that fails is dropped, as one to standard output is: a
+/// program that must know calls write itself and reads its result.
+@builtin pub fn println(s: string)
+/// Writes s to standard output, or to the destination named to, with
+/// nothing after it: print("a") then print("b") writes ab. println
+/// writes a line. It takes several things to print as println does,
+/// joined by one space.
 @builtin pub fn print(s: string)
-/// Prints a line to standard error.
+
+// What println(s, to: w) is: printed(w.write(s + "\n")), and print's
+// without the newline. It takes the
+// write's result and drops it. No program names it; the checker writes
+// it.
+fn printed[E](r: Result[(), E]) => drop(r)
+/// Writes s and a newline to standard error, at once and whole, as
+/// println does to standard output, and several things joined by one
+/// space as it does: eprintln("cannot bind", addr).
+@builtin pub fn eprintln(s: string)
+/// Writes s to standard error, with nothing after it. eprintln writes
+/// a line. It takes several things to print, joined by one space.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
 @noalloc @noblock @builtin pub fn assert(cond: bool, msg: string = "assertion failed")
@@ -77,38 +128,42 @@ pub type Secret[T] = T
 /// `ref mut` handle. Nothing is copied or dropped.
 @noalloc @nopanic @noblock @realtime @builtin pub fn swap[T](a: mut T, b: mut T)
 
+/// Ends x here: the function that calls drop keeps x no longer, and x
+/// is destroyed now, where it would otherwise live to the end of its
+/// scope. It is how a body says that it consumes a parameter it only
+/// reads: `fn close(c: Conn) { c.flush(); drop(c) }` takes c from its
+/// caller, where the same body without the last statement borrows it.
+/// A resource is destroyed (its `drop` method runs); a value is this
+/// one's no more, and the memory it shares with its copies is released
+/// when the last of them goes. Using x after it is an error, as after
+/// any move.
+@builtin pub fn drop[T](x: own T)
+
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
 /// behind a `ref mut` handle, where a plain move would leave nothing.
 ///
-///   let old = replace(&conn.buffer, strbuf())
+///   let old = replace(&conn.buffer, "")
 @noalloc @nopanic @noblock @realtime @builtin pub fn replace[T](place: mut T, v: own T) -> T
 
 /// Whether a value is there. It asks nothing of T: `o != None` is the
 /// same question, for an Option of anything.
-pub fn (o: Option[T]) is_some() -> bool {
-    return o != None
-}
+pub fn (o: Option[T]) is_some() -> bool => o != None
 
 /// Whether no value is there: `o == None`.
-pub fn (o: Option[T]) is_none() -> bool {
-    return o == None
-}
+pub fn (o: Option[T]) is_none() -> bool => o == None
 
 /// Leaves None in the option and returns what it held: the payload
 /// moves out of a field without a flag or a copy.
 ///
 ///   if let Some(job) = own worker.current.take() { job.run() }
-pub fn (o: mut Option[T]) take() -> Option[T] {
-    return replace(&o, None)
-}
+pub fn (o: mut Option[T]) take() -> Option[T] => replace(&o, None)
 
 /// Puts Some(v) in the option and returns what it held.
-pub fn (o: mut Option[T]) replace(v: own T) -> Option[T] {
-    return replace(&o, Some(v))
-}
+pub fn (o: mut Option[T]) replace(v: T) -> Option[T] => replace(&o, Some(v))
 
-/// A growable, uniquely owned sequence.
+/// A growable sequence. Its buffer is counted: a copy shares it, and
+/// the first change made through one of the copies copies it (SPEC §2.2).
 @builtin @shareable @copyable
 pub struct List[T] { }
 
@@ -118,11 +173,11 @@ pub struct List[T] { }
 /// the old and the new while it moves.
 ///
 ///   let mut out = List[u8].with_capacity(input.len())
-@noblock @builtin pub fn List[T].with_capacity(n: size) -> List[T]
+@noblock @builtin pub fn List[T].with_capacity(n: int) -> List[T]
 /// A list of n copies of value, allocated once and to that size.
 ///
 ///   let mut seen = List.filled(n, false)
-@noblock @builtin pub fn List[T].filled(n: size, value: T) -> List[T] where T: copyable
+@noblock @builtin pub fn List[T].filled(n: int, value: T) -> List[T] where T: copyable
 
 /// Appends x, in constant time amortised.
 @noblock @builtin pub fn (l: mut List[T]) push(x: own T)
@@ -133,11 +188,10 @@ pub struct List[T] { }
 ///
 ///   if let Err(_) = out.push_within(v) { dropped += 1 }
 @noalloc @nopanic @noblock @realtime @builtin pub fn (l: mut List[T]) push_within(x: own T) -> Result[(), T]
-/// The element at i, borrowed from the list; None when i is len() or
-/// more.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (l: List[T]) get(i: size) -> borrow Option[T]
+/// The element at i; None when i is len() or more.
+@noalloc @nopanic @noblock @realtime @builtin pub fn (l: List[T]) get(i: int) -> borrow Option[T]
 /// The number of elements.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (l: List[T]) len() -> size
+@noalloc @nopanic @noblock @realtime @builtin pub fn (l: List[T]) len() -> int
 /// Sorts the list in place so that less(b, a) holds for no a before b.
 /// The sort is stable: elements neither less than the other keep their
 /// order.
@@ -147,34 +201,32 @@ pub struct List[T] { }
 /// Removes and returns the last element.
 @noalloc @nopanic @noblock @realtime @builtin pub fn (l: mut List[T]) pop() -> Option[T]
 /// Removes and returns the element at i, shifting the rest down.
-@noalloc @noblock @builtin pub fn (l: mut List[T]) remove(i: size) -> T
+@noalloc @noblock @builtin pub fn (l: mut List[T]) remove(i: int) -> T
 /// Removes every element, keeping the list's storage for reuse.
 @noblock @builtin pub fn (l: mut List[T]) clear()
 /// Exchanges the elements at i and j.
-@noalloc @noblock @builtin pub fn (l: mut List[T]) swap(i: size, j: size)
+@noalloc @noblock @builtin pub fn (l: mut List[T]) swap(i: int, j: int)
 /// Whether some element equals x by `==`, searching from the front: a
 /// linear scan.
 @noblock @builtin pub fn (l: List[T]) contains(x: T) -> bool
 /// The index of the first element equal to x.
-@noblock @builtin pub fn (l: List[T]) index_of(x: T) -> Option[size]
+@noblock @builtin pub fn (l: List[T]) index_of(x: T) -> Option[int]
 /// Moves the elements of other onto the end, in order.
 @noblock @builtin pub fn (l: mut List[T]) extend(other: own List[T])
 
 /// The first element.
-pub fn (l: List[T]) first() -> borrow Option[T] {
-    return l.get(0)
-}
+pub fn (l: List[T]) first() -> Option[T] => l.get(0)
 
 /// The last element.
-pub fn (l: List[T]) last() -> borrow Option[T] {
+pub fn (l: List[T]) last() -> Option[T] {
     if l.len() == 0 { return None }
     return l.get(l.len() - 1)
 }
 
 /// Reverses the order of the elements, in place.
-pub fn (l: mut List[T]) reverse() {
+@noblock pub fn (l: mut List[T]) reverse() {
     let n = l.len()
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 1 < n - i {
         l.swap(i, n - 1 - i)
         i += 1
@@ -182,12 +234,14 @@ pub fn (l: mut List[T]) reverse() {
 }
 
 /// Drops the elements from index n on; a list of n or fewer is left alone.
-pub fn (l: mut List[T]) truncate(n: size) {
+pub fn (l: mut List[T]) truncate(n: int) {
     while l.len() > n { discard l.pop() }
 }
 
-/// Inserts x at i, shifting the rest up; i may be len().
-pub fn (l: mut List[T]) insert(i: size, x: own T) {
+/// Inserts x at i, shifting the rest up; i may be len(). An i below 0
+/// or past len() panics.
+pub fn (l: mut List[T]) insert(i: int, x: T) {
+    if i < 0 || i > l.len() { panic(f"insert: index {i} out of range for length {l.len()}") }
     l.push(x)
     let mut j = l.len() - 1
     while j > i {
@@ -197,8 +251,8 @@ pub fn (l: mut List[T]) insert(i: size, x: own T) {
 }
 
 /// The index of x in a list sorted by less, or None.
-pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[size] {
-    let mut lo: size = 0
+pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[int] {
+    let mut lo: int = 0
     let mut hi = l.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
@@ -211,8 +265,8 @@ pub fn (l: List[T]) binary_search(x: T, less: fn(T, T) -> bool) -> Option[size] 
 }
 
 /// Inserts x where it keeps a list sorted by less, after equal elements.
-pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
-    let mut lo: size = 0
+pub fn (l: mut List[T]) insert_sorted(x: T, less: fn(T, T) -> bool) {
+    let mut lo: int = 0
     let mut hi = l.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
@@ -226,7 +280,7 @@ pub fn (l: mut List[T]) insert_sorted(x: own T, less: fn(T, T) -> bool) {
 pub fn (l: mut List[T]) dedup(eq: fn(T, T) -> bool) {
     let n = l.len()
     if n < 2 { return }
-    let mut w: size = 0
+    let mut w: int = 0
     for r in 1..n {
         let same = eq(l.get(w) or panic("dedup: index"), l.get(r) or panic("dedup: index"))
         if !same {
@@ -238,7 +292,7 @@ pub fn (l: mut List[T]) dedup(eq: fn(T, T) -> bool) {
 }
 
 /// Consumes the list into an iterator over its elements, in order.
-pub fn (l: own List[T]) into_iter() -> ListIter[T] {
+pub fn (l: List[T]) into_iter() -> ListIter[T] {
     let mut items = l
     items.reverse()
     return ListIter[T]{ items: items }
@@ -251,9 +305,7 @@ pub struct ListIter[T] {
 
 /// The next element of the list, moved out of the iterator, or None
 /// after the last.
-pub fn (it: mut ListIter[T]) next() -> Option[T] {
-    return it.items.pop()
-}
+pub fn (it: mut ListIter[T]) next() -> Option[T] => it.items.pop()
 
 /// What a for loop and the adapters below drive: next() yields the
 /// elements until None (SPEC §3.1). Lists, maps, sets, ranges and
@@ -273,9 +325,7 @@ pub struct RangeIter {
 
 /// An iterator over lo, lo + 1, and so on up to hi - 1; none at all
 /// when hi is not above lo. A `for` loop writes the same as `lo..hi`.
-pub fn range(lo: int, hi: int) -> RangeIter {
-    return RangeIter{ i: lo, hi: hi }
-}
+pub fn range(lo: int, hi: int) -> RangeIter => RangeIter{ i: lo, hi: hi }
 
 /// The next integer, or None once hi is reached.
 pub fn (r: mut RangeIter) next() -> Option[int] {
@@ -292,7 +342,7 @@ pub struct Mapped[I: Iterator, U] {
 
 /// An iterator over f applied to each element of it. Nothing is
 /// computed until the result is driven, and then one element at a time.
-pub fn map[I: Iterator, U](it: own I, f: own fn(I.Item) -> U) -> Mapped[I, U] {
+pub fn map[I: Iterator, U](it: I, f: fn(I.Item) -> U) -> Mapped[I, U] {
     return Mapped[I, U]{ it: it, f: f }
 }
 
@@ -313,7 +363,7 @@ pub struct Filtered[I: Iterator] {
 
 /// An iterator over the elements of it for which keep returns true, in
 /// order.
-pub fn filter[I: Iterator](it: own I, keep: own fn(I.Item) -> bool) -> Filtered[I] {
+pub fn filter[I: Iterator](it: I, keep: fn(I.Item) -> bool) -> Filtered[I] {
     return Filtered[I]{ it: it, keep: keep }
 }
 
@@ -329,14 +379,12 @@ pub fn (f: mut Filtered[I]) next() -> Option[I.Item] {
 /// take(it, n): at most the first n elements.
 pub struct Taken[I: Iterator] {
     it: I
-    left: size
+    left: int
 }
 
 /// An iterator over the first n elements of it, or all of them when it
 /// has fewer. It asks it for no more than n.
-pub fn take[I: Iterator](it: own I, n: size) -> Taken[I] {
-    return Taken[I]{ it: it, left: n }
-}
+pub fn take[I: Iterator](it: I, n: int) -> Taken[I] => Taken[I]{ it: it, left: n }
 
 /// The next element while fewer than n have been given; None after.
 pub fn (t: mut Taken[I]) next() -> Option[I.Item] {
@@ -348,16 +396,14 @@ pub fn (t: mut Taken[I]) next() -> Option[I.Item] {
 /// enumerate(it): (index, element) pairs.
 pub struct Enumerated[I: Iterator] {
     it: I
-    i: size
+    i: int
 }
 
 /// An iterator over (index, element) pairs, the index counting from 0.
-pub fn enumerate[I: Iterator](it: own I) -> Enumerated[I] {
-    return Enumerated[I]{ it: it, i: 0 }
-}
+pub fn enumerate[I: Iterator](it: I) -> Enumerated[I] => Enumerated[I]{ it: it, i: 0 }
 
 /// The next element with its index, or None at the end.
-pub fn (e: mut Enumerated[I]) next() -> Option[(size, I.Item)] {
+pub fn (e: mut Enumerated[I]) next() -> Option[(int, I.Item)] {
     return match e.it.next() {
         Some(x) => {
             e.i += 1
@@ -375,9 +421,7 @@ pub struct Zipped[A: Iterator, B: Iterator] {
 
 /// An iterator over pairs of the elements of a and b, ending when
 /// either one ends.
-pub fn zip[A: Iterator, B: Iterator](a: own A, b: own B) -> Zipped[A, B] {
-    return Zipped[A, B]{ a: a, b: b }
-}
+pub fn zip[A: Iterator, B: Iterator](a: A, b: B) -> Zipped[A, B] => Zipped[A, B]{ a: a, b: b }
 
 /// The next pair, or None once either iterator has ended.
 pub fn (z: mut Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
@@ -387,7 +431,7 @@ pub fn (z: mut Zipped[A, B]) next() -> Option[(A.Item, B.Item)] {
 }
 
 /// fold(it, init, f): f over the elements, from init.
-pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A {
+pub fn fold[I: Iterator, A](it: I, init: A, f: fn(A, I.Item) -> A) -> A {
     let mut i = it
     let mut acc = init
     while let Some(x) = i.next() {
@@ -397,23 +441,23 @@ pub fn fold[I: Iterator, A](it: own I, init: own A, f: fn(A, I.Item) -> A) -> A 
 }
 
 /// The number of elements.
-pub fn count[I: Iterator](it: own I) -> size {
+pub fn count[I: Iterator](it: I) -> int {
     let mut i = it
-    let mut n: size = 0
+    let mut n: int = 0
     while let Some(_) = i.next() { n += 1 }
     return n
 }
 
 /// The elements, in a list.
-pub fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
+pub fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T {
     let mut i = it
-    let mut out = List[T]()
+    let mut out = [T][]
     while let Some(x) = i.next() { out.push(x) }
     return out
 }
 
 /// Whether some element satisfies pred.
-pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
+pub fn any[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool {
     let mut i = it
     while let Some(x) = i.next() {
         if pred(x) { return true }
@@ -422,7 +466,7 @@ pub fn any[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
 }
 
 /// Whether every element satisfies pred.
-pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
+pub fn all[I: Iterator](it: I, pred: fn(I.Item) -> bool) -> bool {
     let mut i = it
     while let Some(x) = i.next() {
         if !pred(x) { return false }
@@ -430,7 +474,8 @@ pub fn all[I: Iterator](it: own I, pred: fn(I.Item) -> bool) -> bool {
     return true
 }
 
-/// A hash map. A key is hashed and then compared, so its type is
+/// A hash map, its table counted and copied on write as a List's
+/// buffer is. A key is hashed and then compared, so its type is
 /// hashable and equatable. m[k] is the value of a key that is there, to
 /// read or to change in place, and panics on a key that is not;
 /// m[k] = v inserts or replaces; get() is the lookup that may find
@@ -444,11 +489,11 @@ pub struct Map[K: hashable + equatable, V] { }
 /// An empty map with room for n entries: the first n inserts do not
 /// grow the table, which a map that starts empty rehashes several
 /// times on its way up.
-@noblock @builtin pub fn Map[K, V].with_capacity(n: size) -> Map[K, V]
-/// The value of k, borrowed from the map, or None when k is not a key.
+@noblock @builtin pub fn Map[K, V].with_capacity(n: int) -> Map[K, V]
+/// The value of k, or None when k is not a key.
 @noblock @builtin pub fn (m: Map[K, V]) get(k: K) -> borrow Option[V]
 /// The number of keys.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (m: Map[K, V]) len() -> size
+@noalloc @nopanic @noblock @realtime @builtin pub fn (m: Map[K, V]) len() -> int
 /// Whether k is a key.
 @noblock @builtin pub fn (m: Map[K, V]) contains(k: K) -> bool
 /// Removes k and returns its value.
@@ -467,76 +512,74 @@ pub struct Map[K: hashable + equatable, V] { }
 /// are dropped.
 @builtin pub fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))
 
-/// A growable string builder (SPEC §5.1).
-@builtin @shareable @copyable
-pub struct strbuf { }
+/// A `mut` string grows (SPEC §5.1): the pushes below append to it,
+/// and `s += t` is `s.push(t)`. Its buffer is written in place when the
+/// string is the only one that has it; a string that shares its buffer,
+/// as a literal, a copy or a piece of another does, is copied on its
+/// first push, so that what the others hold does not change.
+///
+///   let mut out = ""
+///   for name in names { out += name; out.push_byte(',') }
 
 /// Appends the bytes of s.
-@noblock @builtin pub fn (b: mut strbuf) push(s: string)
+@noblock @builtin pub fn (b: mut string) push(s: string)
 /// Appends one byte.
-@noblock @builtin pub fn (b: mut strbuf) push_byte(x: u8)
+@noblock @builtin pub fn (b: mut string) push_byte(x: u8)
 /// Appends a rune as UTF-8.
-@noblock @builtin pub fn (b: mut strbuf) push_rune(r: rune)
-/// The bytes so far.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (b: strbuf) len() -> size
-/// The byte at i of what has been pushed so far, or None past the end.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (b: strbuf) get(i: size) -> Option[u8]
-/// Everything pushed, as a string. The builder is consumed: start a
-/// new strbuf() for more.
-@noblock @builtin pub fn (b: own strbuf) into_string() -> string
+@noblock @builtin pub fn (b: mut string) push_rune(r: rune)
+/// The byte at i, or None past the end.
+@noalloc @nopanic @noblock @realtime @builtin pub fn (b: string) get(i: int) -> Option[u8]
 /// Appends the bytes of xs, an array, a List or a slice of bytes, in
 /// one copy.
-@noblock @builtin pub fn (b: mut strbuf) push_bytes(xs: []u8)
-/// Appends n bytes read from the builder itself, starting at offset
+@noblock @builtin pub fn (b: mut string) push_bytes(xs: []u8)
+/// Appends n bytes read from the string itself, starting at offset
 /// `from`, as if one byte at a time: when from + n passes the end, the
 /// bytes just appended are read in turn, so the last len() - from
 /// bytes repeat. This is the match copy of an LZ77 decoder, at the
 /// cost of a memory copy. `from` must be below len(), or equal to it
 /// when n is 0; anything else panics as an index out of range does.
-@noblock @builtin pub fn (b: mut strbuf) copy_within(from: size, n: size)
+@noblock @builtin pub fn (b: mut string) copy_within(from: int, n: int)
 /// Appends the byte x, n times.
-@noblock @builtin pub fn (b: mut strbuf) push_repeat(x: u8, n: size)
-/// Drops the bytes from offset n on; a builder of n bytes or fewer is
+@noblock @builtin pub fn (b: mut string) push_repeat(x: u8, n: int)
+/// Drops the bytes from offset n on; a string of n bytes or fewer is
 /// left alone. The memory is kept for what is pushed next.
-@noalloc @noblock @builtin pub fn (b: mut strbuf) truncate(n: size)
+@noalloc @noblock @builtin pub fn (b: mut string) truncate(n: int)
 /// Makes room for `extra` more bytes now, so that pushing them does
 /// not allocate.
-@noblock @builtin pub fn (b: mut strbuf) reserve(extra: size)
-/// An empty buffer with room for n bytes: the pushes that fit in them
-/// allocate nothing, and the buffer grows as any other past them.
+@noblock @builtin pub fn (b: mut string) reserve(extra: int)
+/// An empty string with room for n bytes: the pushes that fit in them
+/// allocate nothing, and it grows as any other past them.
 ///
-///   let mut out = strbuf.with_capacity(input.len())
-pub fn strbuf.with_capacity(n: size) -> strbuf {
-    let mut b = strbuf()
-    b.reserve(n)
-    return b
+///   let mut out = string.with_capacity(input.len())
+pub fn string.with_capacity(n: int) -> string {
+    let mut s = ""
+    s.reserve(n)
+    return s
 }
-/// Removes the first n bytes and moves the rest down; n above len()
-/// panics.
-@noblock @builtin pub fn (b: mut strbuf) remove_front(n: size)
-/// A copy of the bytes from lo up to hi, as a string; the builder is
-/// left as it is. Bounds are checked as a slice's are.
-@noblock @builtin pub fn (b: strbuf) substring(lo: size, hi: size) -> string
-/// The bytes so far as a slice, without a copy. The slice borrows the
-/// builder: nothing can be pushed while it is in use.
-@noalloc @nopanic @noblock @realtime @builtin pub fn (b: strbuf) as_bytes() -> borrow []u8
+/// Removes the first n bytes; n above len() panics.
+@noblock @builtin pub fn (b: mut string) remove_front(n: int)
+/// The bytes as a slice, without a copy. The slice borrows the string:
+/// nothing can be pushed while it is in use.
+@noalloc @nopanic @noblock @realtime @builtin pub fn (b: string) as_bytes() -> []u8
 
 /// A set of values, kept in a Map with unit values.
 pub struct Set[T: hashable + equatable] {
     m: Map[T, ()]
 }
 
+/// An empty set with room for n members: the first n inserts do not
+/// grow it. A set literal, [T]{a, b}, is made with it.
+pub fn Set[T].with_capacity(n: int) -> Set[T] => Set[T]{ m: Map[T, ()].with_capacity(n) }
+
 /// Adds x; false when it was already there.
-pub fn (s: mut Set[T]) insert(x: own T) -> bool {
+pub fn (s: mut Set[T]) insert(x: T) -> bool {
     if s.m.contains(x) { return false }
     s.m.insert(x, ())
     return true
 }
 
 /// Whether x is a member.
-pub fn (s: Set[T]) contains(x: T) -> bool {
-    return s.m.contains(x)
-}
+pub fn (s: Set[T]) contains(x: T) -> bool => s.m.contains(x)
 
 /// Removes x; false when it was not there.
 pub fn (s: mut Set[T]) remove(x: T) -> bool {
@@ -547,14 +590,10 @@ pub fn (s: mut Set[T]) remove(x: T) -> bool {
 }
 
 /// The number of members.
-pub fn (s: Set[T]) len() -> size {
-    return s.m.len()
-}
+pub fn (s: Set[T]) len() -> int => s.m.len()
 
 /// The members, copied, in no particular order.
-pub fn (s: Set[T]) items() -> List[T] {
-    return s.m.keys()
-}
+pub fn (s: Set[T]) items() -> List[T] => s.m.keys()
 
 /// A double-ended queue: two lists meeting in the middle, so a push or
 /// a pop at either end is constant time amortised.
@@ -564,14 +603,10 @@ pub struct Deque[T] {
 }
 
 /// Adds x at the back.
-pub fn (d: mut Deque[T]) push_back(x: own T) {
-    d.tail.push(x)
-}
+pub fn (d: mut Deque[T]) push_back(x: T) => d.tail.push(x)
 
 /// Adds x at the front.
-pub fn (d: mut Deque[T]) push_front(x: own T) {
-    d.head.push(x)
-}
+pub fn (d: mut Deque[T]) push_front(x: T) => d.head.push(x)
 
 /// Removes and returns the front element; None when the deque is
 /// empty.
@@ -591,24 +626,20 @@ pub fn (d: mut Deque[T]) pop_back() -> Option[T] {
 }
 
 /// The number of elements.
-pub fn (d: Deque[T]) len() -> size {
-    return d.head.len() + d.tail.len()
-}
+pub fn (d: Deque[T]) len() -> int => d.head.len() + d.tail.len()
 
 /// The element at i from the front.
-pub fn (d: Deque[T]) get(i: size) -> borrow Option[T] {
+pub fn (d: Deque[T]) get(i: int) -> Option[T] {
     let nf = d.head.len()
     if i < nf { return d.head.get(nf - 1 - i) }
     return d.tail.get(i - nf)
 }
 
 /// The front element, borrowed; None when the deque is empty.
-pub fn (d: Deque[T]) front() -> borrow Option[T] {
-    return d.get(0)
-}
+pub fn (d: Deque[T]) front() -> Option[T] => d.get(0)
 
 /// The back element, borrowed; None when the deque is empty.
-pub fn (d: Deque[T]) back() -> borrow Option[T] {
+pub fn (d: Deque[T]) back() -> Option[T] {
     if d.len() == 0 { return None }
     return d.get(d.len() - 1)
 }
@@ -621,18 +652,16 @@ pub struct Heap[T] {
 
 /// An empty heap ordered by less, which says whether its first
 /// argument comes out before its second.
-pub fn heap[T](less: own fn(T, T) -> bool) -> Heap[T] {
-    return Heap[T]{ items: List[T](), less: less }
-}
+pub fn heap[T](less: fn(T, T) -> bool) -> Heap[T] => Heap[T]{ items: [T][], less: less }
 
-fn (h: Heap[T]) before(i: size, j: size) -> bool {
+fn (h: Heap[T]) before(i: int, j: int) -> bool {
     let a = h.items.get(i) or panic("heap: index")
     let b = h.items.get(j) or panic("heap: index")
     return (h.less)(a, b)
 }
 
 /// Adds x, in time logarithmic in the heap's size.
-pub fn (h: mut Heap[T]) push(x: own T) {
+pub fn (h: mut Heap[T]) push(x: T) {
     h.items.push(x)
     let mut i = h.items.len() - 1
     while i > 0 {
@@ -649,7 +678,7 @@ pub fn (h: mut Heap[T]) pop() -> Option[T] {
     if n == 0 { return None }
     h.items.swap(0, n - 1)
     let out = h.items.pop()
-    let mut i: size = 0
+    let mut i: int = 0
     let m = n - 1
     loop {
         let l = 2 * i + 1
@@ -665,22 +694,18 @@ pub fn (h: mut Heap[T]) pop() -> Option[T] {
 }
 
 /// The least element, without removing it.
-pub fn (h: Heap[T]) peek() -> borrow Option[T] {
-    return h.items.get(0)
-}
+pub fn (h: Heap[T]) peek() -> Option[T] => h.items.get(0)
 
 /// The number of elements.
-pub fn (h: Heap[T]) len() -> size {
-    return h.items.len()
-}
+pub fn (h: Heap[T]) len() -> int => h.items.len()
 
 /// A map whose keys stay sorted: an AVL tree over index-linked nodes
 /// in a list, so no handles and no pointers. Lookups, inserts and
 /// removals are logarithmic; each() walks the pairs in key order.
 pub struct OrderedMap[K: ordered, V] {
     nodes: List[TreeNode[K, V]]
-    root: size
-    dead: size
+    root: int
+    dead: int
 }
 
 /// A node: its value in a one-element list, so get() can lend it and
@@ -688,23 +713,21 @@ pub struct OrderedMap[K: ordered, V] {
 pub struct TreeNode[K: ordered, V] {
     key: K
     vals: List[V]
-    left: size
-    right: size
+    left: int
+    right: int
     height: int
 }
 
 /// The index of no node.
-let tree_nil: size = 18446744073709551615
+let tree_nil: int = -1
 
 /// An empty OrderedMap.
 pub fn ordered_map[K: ordered, V]() -> OrderedMap[K, V] {
-    return OrderedMap[K, V]{ nodes: List[TreeNode[K, V]](), root: tree_nil, dead: tree_nil }
+    return OrderedMap[K, V]{ nodes: [TreeNode[K, V]][], root: tree_nil, dead: tree_nil }
 }
 
 /// The number of keys.
-pub fn (m: OrderedMap[K, V]) len() -> size {
-    return m.nodes.len()
-}
+pub fn (m: OrderedMap[K, V]) len() -> int => m.nodes.len()
 
 /// Removes every key.
 pub fn (m: mut OrderedMap[K, V]) clear() {
@@ -712,7 +735,7 @@ pub fn (m: mut OrderedMap[K, V]) clear() {
     m.root = tree_nil
 }
 
-fn (m: OrderedMap[K, V]) find(k: K) -> size {
+fn (m: OrderedMap[K, V]) find(k: K) -> int {
     let mut n = m.root
     while n != tree_nil {
         let node = m.nodes.get(n) or panic("ordered map: index")
@@ -723,8 +746,8 @@ fn (m: OrderedMap[K, V]) find(k: K) -> size {
     return tree_nil
 }
 
-/// The value of k, borrowed from the map, or None when k is not a key.
-pub fn (m: OrderedMap[K, V]) get(k: K) -> borrow Option[V] {
+/// The value of k, or None when k is not a key.
+pub fn (m: OrderedMap[K, V]) get(k: K) -> Option[V] {
     let n = m.find(k)
     if n == tree_nil { return None }
     let node = m.nodes.get(n) or panic("ordered map: index")
@@ -742,16 +765,14 @@ pub fn (m: OrderedMap[K, V]) index(k: K) -> borrow V {
 /// The value of k, to change in place: m[k] = v, m[k] += 1 and
 /// m[k].push(x). A key that is absent panics, where a Map's m[k] = v
 /// inserts; insert(k, v) adds a key.
-pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> borrow mut V {
+pub fn (m: mut OrderedMap[K, V]) index_mut(k: K) -> mut V {
     let n = m.find(k)
     if n == tree_nil { panic("ordered map: no such key") }
     return m.nodes[n].vals[0]
 }
 
 /// Whether k is a key.
-pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool {
-    return m.find(k) != tree_nil
-}
+pub fn (m: OrderedMap[K, V]) contains(k: K) -> bool => m.find(k) != tree_nil
 
 /// Runs f on the value of k, in place; false when k is absent.
 pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -> bool {
@@ -764,7 +785,7 @@ pub fn (m: mut OrderedMap[K, V]) update(k: K, f: fn(mut V)) -> bool {
 /// Inserts init under k when k is absent, then runs f on the value of
 /// k, in place. A key that is there keeps its value, and k and init
 /// are dropped.
-pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V)) {
+pub fn (m: mut OrderedMap[K, V]) upsert(k: K, init: V, f: fn(mut V)) {
     let mut n = m.find(k)
     if n == tree_nil {
         // A new node is always the last of the list, wherever the
@@ -775,34 +796,34 @@ pub fn (m: mut OrderedMap[K, V]) upsert(k: own K, init: own V, f: fn(mut V)) {
     f(&m.nodes[n].vals[0])
 }
 
-fn (m: OrderedMap[K, V]) height_of(n: size) -> int {
+fn (m: OrderedMap[K, V]) height_of(n: int) -> int {
     if n == tree_nil { return 0 }
     let node = m.nodes.get(n) or panic("ordered map: index")
     return node.height
 }
 
-fn (m: mut OrderedMap[K, V]) refresh(n: size) {
+fn (m: mut OrderedMap[K, V]) refresh(n: int) {
     let hl = m.height_of(m.left_of(n))
     let hr = m.height_of(m.right_of(n))
     m.nodes[n].height = (if hl > hr { hl } else { hr }) + 1
 }
 
-fn (m: OrderedMap[K, V]) balance_of(n: size) -> int {
+fn (m: OrderedMap[K, V]) balance_of(n: int) -> int {
     let node = m.nodes.get(n) or panic("ordered map: index")
     return m.height_of(node.left) - m.height_of(node.right)
 }
 
-fn (m: OrderedMap[K, V]) left_of(n: size) -> size {
+fn (m: OrderedMap[K, V]) left_of(n: int) -> int {
     let node = m.nodes.get(n) or panic("ordered map: index")
     return node.left
 }
 
-fn (m: OrderedMap[K, V]) right_of(n: size) -> size {
+fn (m: OrderedMap[K, V]) right_of(n: int) -> int {
     let node = m.nodes.get(n) or panic("ordered map: index")
     return node.right
 }
 
-fn (m: mut OrderedMap[K, V]) rotate_right(n: size) -> size {
+fn (m: mut OrderedMap[K, V]) rotate_right(n: int) -> int {
     let l = m.left_of(n)
     let lr = m.right_of(l)
     m.nodes[n].left = lr
@@ -812,7 +833,7 @@ fn (m: mut OrderedMap[K, V]) rotate_right(n: size) -> size {
     return l
 }
 
-fn (m: mut OrderedMap[K, V]) rotate_left(n: size) -> size {
+fn (m: mut OrderedMap[K, V]) rotate_left(n: int) -> int {
     let r = m.right_of(n)
     let rl = m.left_of(r)
     m.nodes[n].right = rl
@@ -823,7 +844,7 @@ fn (m: mut OrderedMap[K, V]) rotate_left(n: size) -> size {
 }
 
 /// Restores the AVL invariant at n after a change below it.
-fn (m: mut OrderedMap[K, V]) rebalance(n: size) -> size {
+fn (m: mut OrderedMap[K, V]) rebalance(n: int) -> int {
     m.refresh(n)
     let b = m.balance_of(n)
     if b > 1 {
@@ -845,9 +866,9 @@ fn (m: mut OrderedMap[K, V]) rebalance(n: size) -> size {
 
 /// Inserts under n, returning the subtree's new root; a present key
 /// takes the new value.
-fn (m: mut OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
+fn (m: mut OrderedMap[K, V]) insert_at(n: int, k: K, v: V) -> int {
     if n == tree_nil {
-        let mut vals = List[V]()
+        let mut vals = [V][]
         vals.push(v)
         m.nodes.push(TreeNode[K, V]{ key: k, vals: vals, left: tree_nil, right: tree_nil, height: 1 })
         return m.nodes.len() - 1
@@ -869,12 +890,12 @@ fn (m: mut OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
 }
 
 /// Inserts k with v, replacing the value of a key already present.
-pub fn (m: mut OrderedMap[K, V]) insert(k: own K, v: own V) {
+pub fn (m: mut OrderedMap[K, V]) insert(k: K, v: V) {
     let r = m.insert_at(m.root, k, v)
     m.root = r
 }
 
-fn (m: OrderedMap[K, V]) min_of(n: size) -> size {
+fn (m: OrderedMap[K, V]) min_of(n: int) -> int {
     let mut cur = n
     while m.left_of(cur) != tree_nil { cur = m.left_of(cur) }
     return cur
@@ -882,7 +903,7 @@ fn (m: OrderedMap[K, V]) min_of(n: size) -> size {
 
 /// Exchanges the keys and values of two nodes, leaving their places in
 /// the tree as they are.
-fn (m: mut OrderedMap[K, V]) swap_payloads(a: size, b: size) {
+fn (m: mut OrderedMap[K, V]) swap_payloads(a: int, b: int) {
     let al = m.left_of(a)
     let ar = m.right_of(a)
     let ah = m.height_of(a)
@@ -900,7 +921,7 @@ fn (m: mut OrderedMap[K, V]) swap_payloads(a: size, b: size) {
 
 /// Unlinks the node holding k under n, returning the subtree's new root
 /// and leaving the node's index in m.dead.
-fn (m: mut OrderedMap[K, V]) remove_at(n: size, k: K) -> size {
+fn (m: mut OrderedMap[K, V]) remove_at(n: int, k: K) -> int {
     if n == tree_nil { return tree_nil }
     let goes_left = { let node = m.nodes.get(n) or panic("ordered map: index"); k < node.key }
     let goes_right = { let node = m.nodes.get(n) or panic("ordered map: index"); node.key < k }
@@ -930,7 +951,7 @@ fn (m: mut OrderedMap[K, V]) remove_at(n: size, k: K) -> size {
 }
 
 /// Moves the node at index from to index to, keeping the tree linked.
-fn (m: mut OrderedMap[K, V]) relocate(from: size, to: size) {
+fn (m: mut OrderedMap[K, V]) relocate(from: int, to: int) {
     if from == to { return }
     m.nodes.swap(from, to)
     if m.root == from {
@@ -973,14 +994,14 @@ pub fn (m: mut OrderedMap[K, V]) remove(k: K) -> Option[V] {
 }
 
 /// The value of the smallest key.
-pub fn (m: OrderedMap[K, V]) first() -> borrow Option[V] {
+pub fn (m: OrderedMap[K, V]) first() -> Option[V] {
     if m.root == tree_nil { return None }
     let node = m.nodes.get(m.min_of(m.root)) or panic("ordered map: index")
     return node.vals.get(0)
 }
 
 /// The value of the largest key.
-pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
+pub fn (m: OrderedMap[K, V]) last() -> Option[V] {
     if m.root == tree_nil { return None }
     let mut cur = m.root
     while m.right_of(cur) != tree_nil { cur = m.right_of(cur) }
@@ -990,7 +1011,7 @@ pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
 
 /// Calls f on every pair in key order.
 pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
-    let mut stack = List[size]()
+    let mut stack = [int][]
     let mut n = m.root
     while n != tree_nil || stack.len() > 0 {
         while n != tree_nil {
@@ -1006,7 +1027,7 @@ pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
 
 /// Calls f on every pair whose key is in [lo, hi), in key order.
 pub fn (m: OrderedMap[K, V]) each_range(lo: K, hi: K, f: fn(K, V)) {
-    let mut stack = List[size]()
+    let mut stack = [int][]
     let mut n = m.root
     while n != tree_nil || stack.len() > 0 {
         while n != tree_nil {

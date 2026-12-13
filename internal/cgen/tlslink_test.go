@@ -19,23 +19,28 @@ func TestTLSLinkedOnlyWhenImported(t *testing.T) {
 	needCC(t)
 	plain := []byte(`import "net/http"
 import "net"
+import "task"
 
 fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello")
 }
 
-fn serve(l: own net.Listener) {
+fn serve(l: net.Listener) {
     discard http.serve_fn(l, hello)
 }
 
 fn main() -> Result[(), http.Error] {
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
-    spawn serve(l)
-    print(http.get(base + "/")?.body)
+    let server = task.group()
+    let mut slot = Some(l)
+    server.start(fn() {
+        if let Some(ln) = slot.take() { serve(ln) }
+    })
+    println(http.get(base + "/")?.body)
     match http.get("https://localhost/") {
-        Ok(_)  => print("spoke https")
-        Err(e) => print(e.message())
+        Ok(_)  => println("spoke https")
+        Err(e) => println(e.message())
     }
     return Ok(())
 }
@@ -85,8 +90,8 @@ fn main() -> Result[(), http.Error] {
 
 fn main() {
     match https.get("https://localhost/") {
-        Ok(resp) => print(resp.body)
-        Err(e)   => print(e.message())
+        Ok(resp) => println(resp.body)
+        Err(e)   => println(e.message())
     }
 }
 `)

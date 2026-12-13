@@ -1,14 +1,14 @@
 import "path"
 
-fn banner(text: string, width: size = 20, fill: string = "-") -> string {
-    let mut sb = strbuf()
+fn banner(text: string, width: int = 20, fill: string = "-") -> string {
+    let mut sb = ""
     sb.push(text)
     sb.push(" ")
     while sb.len() < width { sb.push(fill) }
-    return sb.into_string()
+    return sb
 }
 
-fn longest(first: string, rest: ..string) -> size {
+fn longest(first: string, rest: ..string) -> int {
     let mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }
@@ -17,15 +17,15 @@ fn longest(first: string, rest: ..string) -> size {
 }
 
 fn main() {
-    print(banner("defaults"))
-    print(banner("narrow", 10))
-    print(banner("named", fill: "="))
+    println(banner("defaults"))
+    println(banner("narrow", 10))
+    println(banner("named", fill: "="))
 
     let home = "/home/ada"
     let project = "notes"
-    print(path.join(home, project, "todo.txt"))
-    print(f"{home} and {project} are still here")
+    println(path.join(home, project, "todo.txt"))
+    println(f"{home} and {project} are still here")
 
     let words = ["a", "list", "spread"]
-    print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
+    println(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
 }

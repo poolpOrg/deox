@@ -24,16 +24,18 @@ func TestSimdWasm(t *testing.T) {
 		if out, errs, code := cli(t, cache, dir, "", "build", "-o", native, src); code != 0 {
 			t.Fatalf("deox build %s: exit %d\n%s%s", name, code, out, errs)
 		}
-		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
-			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
-		}
 		want, err := exec.Command(native).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, want)
 		}
-		got, err := exec.Command("wasmtime", "run", mod).CombinedOutput()
-		if err != nil || string(got) != string(want) {
-			t.Errorf("%s under wasmtime (%v):\n%s\nwant:\n%s", name, err, got, want)
+		for _, backend := range wasmBackends {
+			if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+				t.Fatalf("deox build -backend=%s -target wasi/wasm32 %s: exit %d\n%s%s", backend, name, code, out, errs)
+			}
+			got, err := exec.Command("wasmtime", "run", mod).CombinedOutput()
+			if err != nil || string(got) != string(want) {
+				t.Errorf("%s under wasmtime, -backend=%s (%v):\n%s\nwant:\n%s", name, backend, err, got, want)
+			}
 		}
 	}
 }

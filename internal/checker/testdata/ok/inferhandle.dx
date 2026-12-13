@@ -1,0 +1,66 @@
+// An interface value and a handle take their mode from the body too
+// (#608 step 10): one that is stored, returned or captured is kept,
+// and moves in; one that is only read is lent. An interface value owns
+// what it boxes, and a second handle is made only by asking for it
+// (h.copy()), so neither is copied by being kept. Each Conn is closed
+// once.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+interface Shape {
+    fn area() -> int
+}
+
+fn (c: Conn) area() -> int => c.id * 10
+
+struct Count {
+    n: int
+}
+
+struct Holds {
+    s: Shape
+    h: ref mut Count
+}
+
+struct Shapes {
+    all: List[Shape]
+}
+
+fn hold(s: Shape, h: ref mut Count) -> Holds => Holds{ s: s, h: h }
+
+fn peek(s: Shape, h: ref mut Count) -> int => s.area() + h.n
+
+fn (ss: mut Shapes) add(s: Shape) => ss.all.push(s)
+
+fn back(s: Shape) -> Shape => s
+
+fn later(s: Shape, h: ref mut Count) -> fn() -> int => fn() => s.area() + h.n
+
+// A type parameter that an interface value is given for.
+fn boxed[R: Shape](r: R) -> Shape {
+    let s: Shape = r
+    return s
+}
+
+fn main() {
+    let h = ref mut Count{ n: 2 }
+    let s: Shape = Conn{ id: 1 }
+    println(peek(s, h))
+    let held = hold(s, h.copy())
+    h.n += 1
+    println(held.s.area() + held.h.n + h.n)
+    let mut ss = Shapes{ all: [] }
+    ss.add(Conn{ id: 2 })
+    ss.add(back(Conn{ id: 3 }))
+    ss.add(boxed(Conn{ id: 4 }))
+    let mut total = 0
+    for x in ss.all { total += x.area() }
+    println(total)
+    let f = later(Conn{ id: 5 }, h.copy())
+    h.n += 10
+    println(f())
+}

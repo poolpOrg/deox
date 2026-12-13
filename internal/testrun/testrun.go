@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -21,6 +22,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -53,6 +55,10 @@ type Options struct {
 	// (SPEC §10). Clang compiles the IR; "clang" when empty.
 	Backend string
 	Clang   string
+
+	// With are the names of -with, which @build(with("NAME")) asks for
+	// (SPEC §8.5).
+	With []string
 
 	// Cover instruments the package under test and reports the share of
 	// its statements the tests ran (SPEC §10). CoverCount counts how often
@@ -98,6 +104,9 @@ type Options struct {
 	// (TestCtValgrind). Only the tests: not the fuzz functions' corpora,
 	// the simulated runs, the benchmarks or the @ct_test timings.
 	Exec []string
+	// ExecFuzz runs the fuzz functions' corpora under Exec as well: for an
+	// emulator of instructions the machine lacks (TestSha512UnderSDE).
+	ExecFuzz bool
 	// Run, when not empty, runs only the tests whose name it matches.
 	Run *regexp.Regexp
 	// Lines generates the C with #line directives, so that what names
@@ -135,6 +144,66 @@ type BenchResult struct {
 	NsPerOp int64
 }
 
+// notBuiltFor reports whether errs is the checker's one error for a
+// package directory none of whose files is for the target: the package
+// is not built there. An import of such a package from a file of dir is
+// another error, and not this.
+func notBuiltFor(dir string, errs []*checker.Error) bool {
+	if len(errs) != 1 {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	return errs[0].File == abs && strings.HasPrefix(errs[0].Msg, "no .dx files in "+abs+" for ")
+}
+
+// needsJSHost reports whether a module failed to start under wasmtime
+// because it imports JavaScript's functions (the deox_js module of
+// std/js), which only a page or node gives it.
+func needsJSHost(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && bytes.Contains(ee.Stderr, []byte("unknown import: `deox_js::"))
+}
+
+// diedOf is the line that says how a test's process ended where a
+// signal ended it, "the test's process died: signal: segmentation
+// fault", and "" otherwise. A test killed by a signal often wrote
+// nothing (a fault in C, an abort before the output was flushed), and
+// its FAIL line then had nothing under it. A panic ends in abort()
+// after its message: there the message says it, and the abort is not
+// repeated, unless the test wrote nothing.
+func diedOf(err error, wrote []byte) string {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ProcessState == nil || ee.Exited() {
+		return ""
+	}
+	if strings.HasPrefix(ee.Error(), "signal: aborted") && len(bytes.TrimSpace(wrote)) > 0 {
+		return ""
+	}
+	how := ee.Error()
+	if strings.HasPrefix(how, "signal: killed") {
+		// The runner kills a test only at its timeout, which says so on
+		// its own: a SIGKILL from elsewhere is most often the kernel's
+		// out-of-memory killer (as on 7 December, when one did).
+		how += " (out of memory?)"
+	}
+	return "the test's process died: " + how
+}
+
+// listingError is the failure of a test binary asked for its tests'
+// names: with what it wrote on its standard error, which says why (a
+// panic before the first test, a trap of the module), and which an
+// exit status alone does not.
+func listingError(err error) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && len(bytes.TrimSpace(ee.Stderr)) > 0 {
+		return fmt.Errorf("listing tests: %v\n%s", err, bytes.TrimSpace(ee.Stderr))
+	}
+	return fmt.Errorf("listing tests: %v", err)
+}
+
 // simulated reports whether -sched asked for every test to run under
 // the simulator.
 func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
@@ -142,13 +211,17 @@ func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
+	limitCores()
 	if opts.Target.FreeRuntime() {
-		// A package of the system's has no file for this target; one
-		// whose tests ask the system for what it does not have (a file,
-		// a task, a random key) is skipped, saying why, rather than
-		// failed: what it builds is checked, its tests are not run.
-		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target}, dir); len(errs) > 0 {
-			if len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") {
+		// A package of the system's has no file for this target: it is
+		// not built there, and that is no failure. Any other error is
+		// one, its tests' as its own: a test that needs what the
+		// target has not says so with a build condition on its file,
+		// and an error that is not that is what a run is for to find.
+		// Each of these used to be reported as "no tests run", which no
+		// run counted.
+		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target, With: opts.With}, dir); len(errs) > 0 {
+			if notBuiltFor(dir, errs) {
 				fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
 				return &Result{}, nil
 			}
@@ -158,17 +231,15 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			return nil, fmt.Errorf("%d error(s)", len(errs))
 		}
 	}
-	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target}, dir)
-	if len(errs) > 0 && opts.Target.FreeRuntime() {
-		fmt.Fprintf(out, "no tests run for %s in %s: they need what it does not have (%s)\n", opts.Target, dir, errs[0])
-		return &Result{}, nil
-	}
+	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target, With: opts.With}, dir)
 	if len(errs) > 0 {
 		for _, e := range errs {
 			fmt.Fprintln(out, e)
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
+	// The IR takes the pads' calls where the C does (llvm3.go, padSlotAsm).
+	info.PadsCalls = cgen.PadsCallsIn(opts.CFlags)
 	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.simulated()) {
 		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
 	}
@@ -232,10 +303,21 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			clang = "clang"
 		}
 		src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog.o")
-		if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
+		// The attributes and module flags clang writes on C compiled
+		// with the test's flags, $DEOX_CFLAGS's, on the IR's functions
+		// too, as deox build does (internal/irharden): a sanitizer's
+		// pass instruments only the functions they mark for it, and
+		// without them the IR's functions, the package's own code, were
+		// left out of -fsanitize=address and thread.
+		attrs, modFlags := irharden.Probe([]string{clang}, opts.CFlags, probeCacheFile(clang, opts.CFlags))
+		if err := irharden.Missing(clang, opts.CFlags, attrs); err != nil {
 			return nil, err
 		}
-		if irOut, err := exec.Command(clang, optLevel(opts), "-c", "-Wno-override-module", "-o", obj, src).CombinedOutput(); err != nil {
+		if err := os.WriteFile(src, []byte(cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)), 0o644); err != nil {
+			return nil, err
+		}
+		irArgs := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-c", "-Wno-override-module", "-o", obj, src)
+		if irOut, err := exec.Command(clang, irArgs...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
 		}
 		irObj = obj
@@ -254,6 +336,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		// The libraries come after the sources: GNU ld resolves a library
 		// only for the objects named before it.
 		args := append(append(append([]string{}, opts.CFlags...), extra...), "-std=gnu11", level)
+		if level == target.FastLevel {
+			// A fast test binary's failed check names the values and
+			// the place (deox_core.h, DX_SITES).
+			args = append(args, "-DDX_FAST")
+		}
 		args = append(args, host.ThreadFlags()...)
 		args = append(args, host.CFlags()...)
 		args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
@@ -318,7 +405,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	list, err := exec.Command(bin, "--list").Output()
 	if err != nil {
-		return nil, fmt.Errorf("listing tests: %v", err)
+		return nil, listingError(err)
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
@@ -392,6 +479,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				}
 			}
 		}
+		if d := diedOf(runErr, output.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
+		}
 	}
 	// Each @fuzz function goes through its corpus, a process of its own.
 	for _, f := range info.Fuzzes {
@@ -400,7 +490,12 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		cmd := exec.CommandContext(ctx, bin, append([]string{"--run-fuzz", name}, files...)...)
+		var fargv []string
+		if opts.ExecFuzz {
+			fargv = append(fargv, opts.Exec...)
+		}
+		fargv = append(append(fargv, bin, "--run-fuzz", name), files...)
+		cmd := exec.CommandContext(ctx, fargv[0], fargv[1:]...)
 		cmd.Dir = dir
 		if opts.Cover {
 			cmd.Env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
@@ -442,6 +537,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				}
 				fmt.Fprintf(out, "     %s\n", line)
 			}
+		}
+		if d := diedOf(runErr, output.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
 	if opts.CT {
@@ -613,6 +711,9 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 					fmt.Fprintf(out, "     %s\n", line)
 				}
 			}
+		}
+		if d := diedOf(runErr, stderr.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
 	return nil
@@ -891,8 +992,8 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
-	if opts.Backend == "llvm" || opts.Cover || opts.Bench {
-		return nil, fmt.Errorf("tests for %s are built by the C backend, without -cover or -bench", opts.Target)
+	if opts.Cover || opts.Bench {
+		return nil, fmt.Errorf("tests for %s are built without -cover or -bench", opts.Target)
 	}
 	wasmtime := os.Getenv("DEOX_WASMTIME")
 	if wasmtime == "" {
@@ -901,7 +1002,13 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if _, err := exec.LookPath(wasmtime); err != nil {
 		return nil, fmt.Errorf("the tests for %s run under wasmtime, and there is none: %v", opts.Target, err)
 	}
-	c, err := cgen.GenerateTests(info)
+	var c, ll string
+	var err error
+	if opts.Backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVMTests(info)
+	} else {
+		c, err = cgen.GenerateTests(info)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -911,16 +1018,29 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	}
 	defer os.RemoveAll(tmp)
 	bin := filepath.Join(tmp, "test.wasm")
-	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
 		return nil, err
 	}
 	list, err := exec.Command(wasmtime, "run", bin, "--list").Output()
 	if err != nil {
-		return nil, fmt.Errorf("listing tests: %v", err)
+		if needsJSHost(err) {
+			// Its tests call JavaScript (std/js), which a page gives the
+			// module and wasmtime does not: they run under deox web -test.
+			// That alone is not a failure; any other is.
+			fmt.Fprintf(out, "needs a JavaScript host for %s in %s: run deox web -test\n", opts.Target, dir)
+			return &Result{}, nil
+		}
+		return nil, listingError(err)
 	}
+	// Three minutes, not defaultTimeout's one: under wasmtime a test
+	// takes about twice its native time (std/math/poly's
+	// hard_real_roots, 12 s natively and 22 to 28 s under wasmtime on
+	// one machine), and on GitHub's four-core runners, four packages at
+	// once, it passed the minute and failed two pull requests (7
+	// December). The limit stops a test that hangs; it does not time one.
 	timeout := opts.Timeout
 	if timeout == 0 {
-		timeout = 60 * time.Second
+		timeout = 3 * time.Minute
 	}
 	abs, _ := filepath.Abs(dir)
 	// The simulator (docs/simulation.md, step 8): the same tests over
@@ -931,7 +1051,7 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if opts.simulated() || len(info.TestSeeds) > 0 {
 		simBin = filepath.Join(tmp, "test-sim.wasm")
 		cflags := append(append([]string{}, opts.CFlags...), "-DDX_SIM")
-		if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
+		if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
 			return nil, err
 		}
 		listed, err := exec.Command(wasmtime, "run", simBin, "--list-seeds").Output()

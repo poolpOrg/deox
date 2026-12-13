@@ -17,13 +17,25 @@ struct Inner {
     pub s: string
 }
 
-fn (x: Inner) encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(x, &w) }
+fn (x: Inner) encode_proto(w: mut protobuf.Writer) => protobuf.encode_to(x, &w)
 fn Inner.decode_proto(data: string, depth: int) -> Result[Inner, protobuf.Error] { return protobuf.decode_at(data, depth) }
 
 type Color = i32
 
-fn (c: Color) proto_number() -> i32 { return c as i32 }
-fn Color.from_proto(n: i32) -> Color { return n as Color }
+fn (c: Color) proto_number() -> i32 => c as i32
+fn Color.from_proto(n: i32) -> Color => n as Color
+
+// A oneof, whose members are the variants.
+enum Body {
+    @tag("proto", "37") Text(string)
+    @tag("proto", "38") Part(Inner)
+    @tag("proto", "39,zigzag") Delta(i64)
+    @tag("proto", "40") Hue(Color)
+}
+
+fn (b: Body) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(b, &w)
+fn Body.decode_oneof(data: string, depth: int) -> Result[Option[Body], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+fn Body.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[Body]()
 
 struct M {
     @tag("proto", "1")
@@ -98,6 +110,8 @@ struct M {
     pub floats: List[f32]
     @tag("proto", "36,zigzag")
     pub zz: Map[string, i32]
+    @tag("proto", "oneof")
+    pub body: Option[Body]
 }
 
 fn empty() -> M {
@@ -105,10 +119,10 @@ fn empty() -> M {
         i32v: 0, i64v: 0, u32v: 0, u64v: 0, s32: 0, s64: 0, f32v: 0, f64v: 0, sf32: 0, sf64: 0,
         fl: 0.0, db: 0.0, flag: false, name: "", blob: strings.to_bytes(""), color: 0 as Color,
         child: Inner{ a: 0, s: "" }, maybe: None, label: None, sub: None, shade: None,
-        nums: List[i32](), deltas: List[i64](), words: List[u32](), reals: List[f64](), names: List[string](),
-        kids: List[Inner](), colors: List[Color](), loose: List[u64](), attrs: Map[string, string](),
-        counts: Map[string, i64](), byid: Map[i32, Inner](), names_by: Map[u64, string](), bits: List[bool](),
-        floats: List[f32](), zz: Map[string, i32](),
+        nums: [i32][], deltas: [i64][], words: [u32][], reals: [f64][], names: [string][],
+        kids: [Inner][], colors: [Color][], loose: [u64][], attrs: [string, string]{},
+        counts: [string, i64]{}, byid: [i32, Inner]{}, names_by: [u64, string]{}, bits: [bool][],
+        floats: [f32][], zz: [string, i32]{}, body: None,
     }
 }
 
@@ -171,6 +185,18 @@ fn containers() -> M {
     return m
 }
 
+// Each member of the oneof, set to zero, which is written all the same.
+fn oneof(n: string) -> M {
+    let mut m = empty()
+    m.body = match n {
+        "oneoftext"  => Some(Body.Text(""))
+        "oneofpart"  => Some(Body.Part(Inner{ a: 0, s: "" }))
+        "oneofdelta" => Some(Body.Delta(-1))
+        _            => Some(Body.Hue(0 as Color))
+    }
+    return m
+}
+
 // Maps of many entries, which protoc writes in an order of its own.
 fn maps() -> M {
     let mut m = empty()
@@ -221,6 +247,81 @@ struct UnpackedString {
     pub a: List[string]
 }
 
+enum NoTagged {
+    @tag("proto", "1") A(i32)
+    B(i32)
+}
+
+enum TwoValues {
+    @tag("proto", "1") A(i32, i32)
+}
+
+enum Shared {
+    @tag("proto", "1") A(i32)
+    @tag("proto", "1") B(string)
+}
+
+enum ZigzagString {
+    @tag("proto", "1,zigzag") A(string)
+}
+
+enum Small {
+    @tag("proto", "2") A(i32)
+}
+
+fn (x: NoTagged) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
+fn NoTagged.decode_oneof(data: string, depth: int) -> Result[Option[NoTagged], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+fn NoTagged.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[NoTagged]()
+fn (x: TwoValues) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
+fn TwoValues.decode_oneof(data: string, depth: int) -> Result[Option[TwoValues], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+fn TwoValues.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[TwoValues]()
+fn (x: Shared) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
+fn Shared.decode_oneof(data: string, depth: int) -> Result[Option[Shared], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+fn Shared.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[Shared]()
+fn (x: ZigzagString) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
+fn ZigzagString.decode_oneof(data: string, depth: int) -> Result[Option[ZigzagString], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+fn ZigzagString.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[ZigzagString]()
+fn (x: Small) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
+fn Small.decode_oneof(data: string, depth: int) -> Result[Option[Small], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
+fn Small.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[Small]()
+
+struct VariantNoTag {
+    @tag("proto", "oneof")
+    pub o: Option[NoTagged]
+}
+
+struct VariantTwo {
+    @tag("proto", "oneof")
+    pub o: Option[TwoValues]
+}
+
+struct VariantShared {
+    @tag("proto", "oneof")
+    pub o: Option[Shared]
+}
+
+struct VariantZigzag {
+    @tag("proto", "oneof")
+    pub o: Option[ZigzagString]
+}
+
+struct VariantField {
+    @tag("proto", "2")
+    pub a: i32
+    @tag("proto", "oneof")
+    pub o: Option[Small]
+}
+
+struct OneofNumbered {
+    @tag("proto", "3")
+    pub o: Option[Small]
+}
+
+struct NotOneof {
+    @tag("proto", "oneof")
+    pub a: i32
+}
+
 fn mistake(n: string) {
     match n {
         "notag"    => { discard protobuf.encode(NoTag{ a: 1 }) }
@@ -229,8 +330,15 @@ fn mistake(n: string) {
         "twicedec" => { discard protobuf.decode[Twice]("") }
         "zero"     => { discard protobuf.encode(Zero{ a: 1 }) }
         "large"    => { discard protobuf.encode(TooLarge{ a: 1 }) }
-        "unknown"  => { discard protobuf.encode(Unknown{ a: List[i32]() }) }
+        "unknown"  => { discard protobuf.encode(Unknown{ a: [i32][] }) }
         "unpacked" => { discard protobuf.decode[UnpackedString]("") }
+        "vnotag"   => { discard protobuf.encode(VariantNoTag{ o: None }) }
+        "vtwo"     => { discard protobuf.decode[VariantTwo]("") }
+        "vshared"  => { discard protobuf.encode(VariantShared{ o: None }) }
+        "vzigzag"  => { discard protobuf.encode(VariantZigzag{ o: None }) }
+        "vfield"   => { discard protobuf.encode(VariantField{ a: 1, o: None }) }
+        "vnumber"  => { discard protobuf.encode(OneofNumbered{ o: None }) }
+        "notoneof" => { discard protobuf.decode[NotOneof]("") }
         _          => panic(f"no mistake {n}")
     }
 }
@@ -243,6 +351,10 @@ fn main() {
         "scalars"    => scalars()
         "containers" => containers()
         "maps"       => maps()
+        "oneoftext"  => oneof(what)
+        "oneofpart"  => oneof(what)
+        "oneofdelta" => oneof(what)
+        "oneofhue"   => oneof(what)
         "decode"     => {
             let wire = hex.decode(args.get(2) or "") or panic("not hex")
             match protobuf.decode[M](wire) {
@@ -256,5 +368,5 @@ fn main() {
         }
         _            => panic(f"usage: protobuf NAME | decode HEX | tag N, not {what}")
     }
-    print(hex.encode(protobuf.encode(m)))
+    println(hex.encode(protobuf.encode(m)))
 }

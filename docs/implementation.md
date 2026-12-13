@@ -47,7 +47,7 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   compressor). And `gz.dx` (gzip files through the standard
   library's `gzip`, streamed both ways and readable by gzip(1)).
   Two short tours with a fixed output: `errors.dx` (an error enum per
-  layer, `?`, `or`, `wrap`, `defer` and `errdefer`) and `shapes.dx`
+  layer, `?`, `or`, `wrap`, `onexit` and `onerror`) and `shapes.dx`
   (structs, an enum, methods, an interface and generic functions).
   They are test inputs and run in the suite.
 - `cmd/deox` — the compiler driver: `tokens`, `parse`, `check`, `emit`,
@@ -84,7 +84,7 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   rules of safe extraction), `runtime`, `arena` (values made and released
   together, docs/arenas.md),
   `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`. Written in
-  deoxlang where it can be, with `@builtin` bodies in the C runtime
+  deox where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.dx` files are its
   tests. `time` has named time zones, read from the system's IANA
   database (`time.load_zone("Europe/Paris")`). `tls` is a binding to
@@ -168,7 +168,7 @@ The examples and the checker's test programs (`internal/checker/
 testdata/ok`) compile to native binaries and run; the word counter beats
 Rust on the benchmark (`bench/RESULTS.md`). The backend covers structs,
 enums, generics, interfaces as values, closures as values, channels,
-spawn, select, with, defer, `?` with lifting and boxing, `wrap`, `List`
+spawn, select, with, onexit, `?` with lifting and boxing, `wrap`, `List`
 with `sort` and `map`, `Map`, equality on any equatable type, and
 package-level values (a constant array, tuple or struct is static data,
 not start-up code). The compiled test programs run leak-free under
@@ -276,7 +276,8 @@ platform, as Go's `GOOS`/`GOARCH` do, with `DEOX_OS` and `DEOX_ARCH`
 as the defaults; `check` and `emit` take the flag too, and `test` does
 not, since it runs what it builds. The targets are `linux`, `darwin`,
 `openbsd`, `freebsd`, `netbsd` and `windows` on `amd64` and `arm64`, and
-`linux-musl` for Linux with musl. The target picks the platform files
+`linux-musl` for Linux with musl, and a chip or core as a qualifier of `none`
+(`none-esp32c6/riscv32`, `none-cortexm0p/arm`, docs/targets.md, "Chips"). The target picks the platform files
 (`_linux.dx`, `_arm64.dx`, `@build(os == "openbsd")`, SPEC §8.5); the
 rest is a C compiler that can build for it: `$CC` if set, else `zig cc`
 if zig is installed, else `clang --target=TRIPLE`, with `-sysroot DIR`

@@ -201,7 +201,9 @@ func TestCtCoverage(t *testing.T) {
 	table := ctTable(t)
 	found := map[string]bool{}
 	for _, e := range entries {
-		if !e.IsDir() {
+		// crypto/internal holds packages only std/crypto imports, which
+		// promise nothing to a program: their callers' doc comments do.
+		if !e.IsDir() || e.Name() == "internal" {
 			continue
 		}
 		dir := filepath.Join(root, e.Name())

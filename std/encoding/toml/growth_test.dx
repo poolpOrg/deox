@@ -1,0 +1,64 @@
+@build(os != "wasi")
+
+// A ratio of times, which a shared runner under wasmtime stretches past
+// any bound: native targets only.
+import "strings"
+import "time"
+
+// A document of n lines of one shape: keys, tables, arrays of tables
+// with and without a key in each, or one inline table of n keys.
+fn shaped(kind: string, n: int) -> string {
+    if kind == "aot" { return strings.repeat("[[a]]\n", n) }
+    if kind == "aotkey" { return strings.repeat("[[a]]\nx = 1\n", n) }
+    let mut sb = ""
+    if kind == "inline" {
+        sb.push("a = {")
+        for i in 0..n {
+            if i > 0 { sb.push(",") }
+            sb.push(f"k{i}=1")
+        }
+        sb.push("}")
+        return sb
+    }
+    for i in 0..n {
+        if kind == "tables" { sb.push(f"[t{i}]\n") } else { sb.push(f"k{i} = 1\n") }
+    }
+    return sb
+}
+
+// The fastest of five parses of each text, the two texts parsed in
+// turn so that a slow stretch of a busy machine falls on both: in
+// nanoseconds, the small one's and the large one's.
+fn best_parses(small: string, large: string) -> (int, int) {
+    let mut best_small: int = 0
+    let mut best_large: int = 0
+    for i in 0..5 {
+        let a = timed(small)
+        let b = timed(large)
+        if i == 0 || a < best_small { best_small = a }
+        if i == 0 || b < best_large { best_large = b }
+    }
+    return (best_small, best_large)
+}
+
+fn timed(text: string) -> int {
+    let t0 = time.now()
+    match parse(text) {
+        Ok(_)  => { }
+        Err(e) => assert(false, e.message())
+    }
+    return time.now() - t0
+}
+
+// Parsing takes time in proportion to the text: four times the lines,
+// about four times the time, where reading the text again from its
+// start for each value (to find its line) made it sixteen. The bound
+// is 12, between the two with room for the noise of a busy machine,
+// and the counts are large enough that the cost of each line dominates.
+@test fn parsing_grows_with_the_text_not_its_square() {
+    for kind in ["keys", "tables", "aot", "aotkey", "inline"] {
+        let (small, large) = best_parses(shaped(kind, 10000), shaped(kind, 40000))
+        let ratio = large as float / (if small > 0 { small } else { 1 }) as float
+        assert(ratio < 12.0, f"{kind}: 40000 lines take {ratio:.1f} times as long as 10000")
+    }
+}

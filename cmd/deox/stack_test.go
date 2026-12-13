@@ -184,3 +184,40 @@ func TestStackPools(t *testing.T) {
 		})
 	}
 }
+
+// TestStackTrim: the stacks of a burst of tasks are given back. 20,000
+// tasks are alive at once, each on a stack it has used; half a second
+// after the last has ended, at least half of the pages the program had
+// in memory at the peak have been released to the system (Linux counts
+// them as LazyFree until it takes them). A task's end no longer gives
+// its stack's pages back (that was a system call a task, and a third
+// of the time a storm's tasks took to end): a worker with nothing to
+// do does, which is what this holds.
+func TestStackTrim(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc/self/statm and smaps_rollup")
+	}
+	for name, bin := range stackBuilds(t) {
+		t.Run(name, func(t *testing.T) {
+			for _, workers := range []string{"1", "4"} {
+				out, stderr, err := runStack(bin, []string{"DEOX_WORKERS=" + workers}, "storm", "20000")
+				if err != nil {
+					t.Fatalf("%v\n%s", err, stderr)
+				}
+				f := strings.Fields(out)
+				if len(f) != 3 || f[0] != strconv.Itoa(20000*64) {
+					t.Fatalf("printed %q, want %d, a page count and a size", out, 20000*64)
+				}
+				peak, _ := strconv.Atoi(f[1])
+				freed, _ := strconv.Atoi(f[2])
+				// Each task's stack is a page or more at the peak.
+				if peak < 20000 {
+					t.Fatalf("%s workers: %d pages at the peak of 20000 tasks", workers, peak)
+				}
+				if peakKiB := peak * os.Getpagesize() / 1024; freed < peakKiB/2 {
+					t.Errorf("%s workers: %d KiB given back after the storm, of %d KiB in memory at its peak: the stacks' pages were kept", workers, freed, peakKiB)
+				}
+			}
+		})
+	}
+}

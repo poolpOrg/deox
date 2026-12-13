@@ -1,0 +1,14 @@
+enum Light {
+    Red
+    Amber
+    Green
+}
+
+fn may_go(l: Light) -> bool {
+    return match l {
+        Red   => false
+        Green => true
+    }
+}
+
+fn main() => println(f"{may_go(Light.Amber)}")

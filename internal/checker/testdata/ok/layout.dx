@@ -37,16 +37,16 @@ struct Holder {
     n: int
 }
 
-@noinline fn count(h: Holder) -> int { return h.n + 1 }
+@noinline fn count(h: Holder) -> int => h.n + 1
 
 @align(4096) let mut table: [512]u64 = [512]u64{}
 @section(".data.boot") @export("boot_flag") let mut flag: u32 = 7
 @export("answer") let answer: i32 = 42
 
 @export("add_one") @section(".text.boot")
-fn add_one(x: ffi.c_int) -> ffi.c_int { return x + 1 }
+fn add_one(x: ffi.c_int) -> ffi.c_int => x + 1
 
-@noinline fn sum(g: Gdtr) -> u64 { return g.limit as u64 + g.base }
+@noinline fn sum(g: Gdtr) -> u64 => g.limit as u64 + g.base
 
 @noinline fn bump(e: mut Entry) {
     e.ptr.base += 0x100
@@ -67,5 +67,5 @@ fn main() {
     let held = Holder{ e: es[0], h: h, p: p, n: 4 }
     table[3] = 9
     flag += 1
-    print(f"{sum(g)} {es[0].ptr.limit} {es[1].ptr.base} {es[1].tail[2]} {h.len} {p.b} {table[3]} {flag} {answer} {add_one(1)} {count(held)}")
+    println(f"{sum(g)} {es[0].ptr.limit} {es[1].ptr.base} {es[1].tail[2]} {h.len} {p.b} {table[3]} {flag} {answer} {add_one(1)} {count(held)}")
 }

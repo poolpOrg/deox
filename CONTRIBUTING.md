@@ -28,12 +28,12 @@ always read `std/` from the tree.
 | `internal/gpugen` | a `@kernel`'s SPIR-V module, which `gpu.Device.run` hands to a Vulkan device (docs/gpu.md) |
 | `internal/format`, `doc`, `lsp`, `testrun`, `cover`, `prof`, `modget`, `bind` | `deox fmt`, `doc`, `lsp`, `test`, `cover`, `prof`, `get`, `bind` |
 | `internal/debugger` | the gdb and lldb scripts for `-g` builds, in Python; `deox gdb-script`, `lldb-script` |
-| `std/` | the standard library, in deoxlang; each package's `_test.dx` files are its tests |
+| `std/` | the standard library, in deox; each package's `_test.dx` files are its tests |
 | `examples/` | programs that are also test inputs: each has an expected output in `internal/cgen/cgen_test.go` |
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
 | `editors/` | editor support; `tree-sitter-deox/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |
 | `SPEC.md`, `SYNTAX.md` | the language: semantics, and how they are spelled |
-| `scripts/` | `test.sh` (one way into the tests, on a desk and in CI), `ci-test.sh` (`go test -v`, failing on unexpected skips), `selftests.sh` (the examples' own), `backends.sh` (every example under both backends), `ci-apt.sh` and `ci-changes.sh` (CI's), `release.sh`, `linux-test.sh` (the suite in Docker) |
+| `scripts/` | `test.sh` (one way into the tests, on a desk and in CI), `ci-test.sh` (`go test -v`, failing on unexpected skips), `selftests.sh` (the examples' own), `backends.sh` (every example under both backends), `ci-apt.sh`, `ci-npm.sh` and `ci-changes.sh` (CI's), `release.sh`, `linux-test.sh` (the suite in Docker) |
 
 ## Tests
 
@@ -41,6 +41,7 @@ always read `std/` from the tree.
 scripts/test.sh quick           # gofmt, vet, go test -short ./...
 scripts/test.sh full            # every Linux job of CI, one after another
 scripts/test.sh ci-job driver   # one job, as CI runs it; `scripts/test.sh list` names them
+scripts/test.sh pkg ./internal/x # these packages, failing on a skip CI would refuse
 go test ./...                   # everything, package beside package
 ```
 
@@ -113,6 +114,11 @@ the skips. In CI a job installs the tools and fails on a skip that
 `scripts/test.sh` does not allow it, so that a missing tool cannot hide
 a test. On a desk `scripts/test.sh ci-job NAME` lists the skips and
 allows them; `TEST_STRICT=1` holds it to CI's list.
+Before pushing a test that skips, run its package with
+`scripts/test.sh pkg PKG...`: it holds the package to the list of the
+job that runs it in CI, so a `t.Skip` whose reason that job does not
+list fails on the desk, not on a runner. Give the job's list the reason,
+in `scripts/test.sh`, if the skip is right there.
 
 ### Writing a test that stays fast, and does not flake
 
@@ -152,6 +158,33 @@ which copies the files into the pages and rewrites the shown errors and
 outputs from what the toolchain says now. Read the diff: a changed
 error message is a change to the tutorial's prose as well.
 
+## The generated lists
+
+Two lists are written by `go run ./internal/lists`, never by hand: the
+table of design sketches in docs/README.md, and the list of standard
+packages in SPEC.md §8.2. Each sits between a
+`<!-- generated: NAME ... -->` and a `<!-- end generated: NAME -->`
+line, and is made from the files it lists:
+
+- a sketch's row, from its `docs/*.md` file: the title
+  (`# Topic: a design sketch`), the `Issue:` line under its Status
+  (`Issue: [#N](https://github.com/poolpOrg/deox/issues/N).`), the
+  first sentence of its `Status:` line, and how many of the steps of
+  "How it would be built" have a *Done*, a *Deferred* or a *Dropped*
+  paragraph;
+- a package's line, from the first sentence of its overview, the `//`
+  comment that opens `std/PATH/NAME.dx`.
+
+A pull request that adds a sketch, finishes one of its steps or adds a
+package edits only that file and leaves the lists alone: two that each
+added one used to change neighbouring rows and conflict. After a push
+to main, .github/workflows/lists.yml writes the lists again and, when
+they changed, opens or updates one pull request from the branch
+lists/refresh, which is merged like any other once its checks pass.
+`go test ./internal/lists` fails on main when a list is not what the
+files say, and names the command; on a pull request it skips.
+`go run ./internal/lists` still writes them on a desk, to see them.
+
 ## Adding a standard package
 
 1. Create `std/NAME/NAME.dx`. Open the file with a `//` comment: that
@@ -167,7 +200,9 @@ error message is a change to the tutorial's prose as well.
    without a comment (`TestStd`); the second for a package without a
    test file or with a failing test; the third if the formatter's
    output for a file does not parse back to the same tree.
-5. List the package in SPEC.md §8.2 and in the README, in a sentence.
+5. Say what it is in the README, in a sentence. SPEC.md §8.2's list
+   gets the package, with the first sentence of its overview, after
+   the pull request merges (.github/workflows/lists.yml).
 
 Nothing registers a package: `stdlib.go` embeds the whole `std/` tree,
 and an import path without a dot in its first element resolves there.
@@ -179,7 +214,7 @@ be implemented in C is declared in its package with no body:
 
 ```
 /// What it does.
-@builtin pub fn name(s: string) -> size
+@builtin pub fn name(s: string) -> int
 ```
 
 Its body is written by `emitBuiltin` in `internal/cgen/builtins.go`:
@@ -276,16 +311,20 @@ and nowhere else.
 | Job | `ci-job` | What |
 | --- | --- | --- |
 | gofmt, vet, shellcheck | `lint` | and that the workflows' path lists agree with `scripts/ci-changes.sh` |
-| test (all but the driver and the backends) | `fast` | every package but `cmd/deox` and `internal/cgen` |
-| test ./cmd/deox | `driver` | the driver's tests, less those that build for Windows |
+| test (all but the driver and the backends, 1/3 to 3/3) | `fast` | every package but `cmd/deox`, `internal/cgen` and `tools/frontend`, in three shards: `TestStdPackages`, `TestStdPackagesEffects`, the rest; the Linux arm64 job runs the same |
+| the front end in deox | `frontend` | `tools/frontend`'s comparisons with the Go lexer, parser and formatter, then `dxfront`'s time and peak memory beside theirs, in the job's summary; on main, and where `scripts/ci-changes.sh --frontend` finds a path it compares changed |
+| test ./cmd/deox (1/3 to 3/3) | `driver` | the driver's tests, less those that build for Windows, in three shards that `scripts/test.sh` evens out by the longest tests' times |
 | test ./internal/cgen (c), (llvm) | `cgen-c`, `cgen-llvm` | the backends' suite in two halves; the LLVM half then runs the library's tests built by the LLVM backend, and `scripts/backends.sh` |
 | Windows, cross-built on Linux | `windows-cross` | the tests that build for Windows with mingw-w64 (`TestWindows*`, of both packages), then the examples, built for the Windows job to run |
 | Windows, macOS | | native: build, check, hello, `go test ./internal/testrun`, `scripts/selftests.sh` |
 
-The repository is private, so minutes are billed: a Linux minute as
-one, a Windows minute as two, a macOS minute as ten, each job rounded
-up. That is why the macOS job is short and the long suites on macOS
-are weekly, and why two jobs are not split into four.
+`SHARD=K/N` runs one shard of a sharded job on a desk, as CI does
+(`SHARD=2/3 scripts/test.sh ci-job driver`); without it the job runs
+whole. The shards together run the job's tests, each test in one of
+them. The repository is public, so its jobs on GitHub's standard
+runners cost no minutes: the two longest jobs run as three shards
+each, which repeats their setup three times and takes a third of the
+time.
 
 A push that changes only prose or editor support (`docs/**/*.md`,
 `editors/`, `SYNTAX.md`, this file; the list is in

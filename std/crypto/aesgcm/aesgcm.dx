@@ -16,10 +16,12 @@
 //   let sealed = c.seal(nonce, plaintext, header)?
 //
 // `seal` returns the ciphertext followed by a 16-byte tag. `open`
-// checks the tag before it decrypts anything, and returns either the
-// plaintext or an error: when the key, the nonce, the ciphertext, the
-// tag or the associated data is not what `seal` had, the error is
-// `Authentication` and no plaintext is returned. The errors are those
+// returns either the plaintext or an error: when the key, the nonce,
+// the ciphertext, the tag or the associated data is not what `seal`
+// had, the error is `Authentication` and no plaintext is returned. On
+// the processor's instructions it decrypts as it hashes, in one pass,
+// into a result that it drops when the tag is wrong; elsewhere it
+// checks the tag before it decrypts anything. The errors are those
 // of the `aead` package, and `algorithm()` and `algorithm128()` give
 // the cipher as a value of its common shape.
 //
@@ -36,10 +38,13 @@
 // package does not make nonces; they are parameters.
 //
 // A nonce is 12 bytes, the length the standard is built around and the
-// one to use. A nonce of any other length but zero is accepted as
-// well, as SP 800-38D defines it, for the formats that have one; it is
-// hashed down to a counter block, which buys nothing over 12 bytes. An
-// empty nonce is the error `NonceLength`. The tag is always 16 bytes:
+// one to use. A longer one is accepted as well, as SP 800-38D defines
+// it, for the formats that have one; it is hashed down to a counter
+// block, which buys nothing over 12 bytes. A shorter one is the error
+// `NonceLength` from `seal` and `open`: a short random nonce repeats
+// soon, and a repeat gives the key away for forging. A format or a set
+// of test vectors that uses one calls `seal_short_nonce` and
+// `open_short_nonce`, which take any length but zero. The tag is always 16 bytes:
 // truncated tags, which weaken the authentication, are not offered.
 // One message is at most 2^36 - 32 bytes, the limit of SP 800-38D, and
 // a longer one is the error `TooLong`. AES-GCM-SIV (RFC 8452), which
@@ -56,20 +61,25 @@
 // time as far as the processor's 64-bit multiplication is, which holds
 // on the common 64-bit processors. The tag is compared in time that
 // does not depend on where it differs. The key and the plaintext are
-// not wiped from memory.
+// not wiped from memory, nor are the AES key schedule and GHASH's key
+// and its powers a Cipher holds (docs/threat-model.md, the known
+// gaps).
 import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
+import "crypto/internal/aesgcm_hw"
+import "encoding/binary"
+import "internal/ct"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size of a nonce in bytes: the standard one, which is the one to
 /// use.
-pub let nonce_size: size = 12
+pub let nonce_size: int = 12
 /// How many bytes longer than the plaintext a sealed message is: the
 /// size of the tag.
-pub let overhead: size = 16
+pub let overhead: int = 16
 
 // The longest plaintext: 2^39 - 256 bits.
 let max_plaintext: u64 = (1 << 36) - 32
@@ -84,20 +94,40 @@ pub struct Cipher {
     // The hash key H, the encryption of the zero block, as two
     // big-endian words; the same with the bits of each word reversed;
     // and the XOR of the halves of each, for Karatsuba's middle
-    // product.
+    // product. Secret storage (SPEC §3.8), as is everything of H below.
+    @secret
     h0: u64
+    @secret
     h1: u64
+    @secret
     h0r: u64
+    @secret
     h1r: u64
+    @secret
     h2: u64
+    @secret
     h2r: u64
     // H, H^2, H^3 and H^4 as vectors of their low and high words, for
     // the CPU's carry-less multiplication where it has one
     // (ghash_amd64.dx, ghash_arm64.dx), and zeros where it has not.
+    @secret
     hp: [4]Simd[u64, 2]
+    // H^16 down to H for the 512- and 256-bit carry-less
+    // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
+    // #456), None where it has not.
+    wide: ref aesgcm_hw.Powers?
+    // The round keys of the same, for sealing with CTR and GHASH in one
+    // loop.
+    keys: ref aesgcm_hw.Keys?
 }
 
-fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
+// A drop of its own: a Cipher moves, and is never copied, so its key
+// schedule and H lie in one place, where they are wiped once the drop
+// has run (SPEC §4.6); the wide kernels' keys and powers, on the heap,
+// are wiped before they are freed.
+fn (c: own Cipher) drop() { }
+
+fn convert[T](r: Result[T, aes.Error]) -> Result[T, aead.Error] {
     return match own r {
         Ok(v)  => Ok(v)
         Err(e) => match e {
@@ -109,11 +139,10 @@ fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
     }
 }
 
-// The eight bytes of s at `at` as a big-endian word.
-fn word(s: string, at: size) -> u64 {
-    return (s[at] as u64 << 56) | (s[at + 1] as u64 << 48) | (s[at + 2] as u64 << 40) | (s[at + 3] as u64 << 32) |
-        (s[at + 4] as u64 << 24) | (s[at + 5] as u64 << 16) | (s[at + 6] as u64 << 8) | s[at + 7] as u64
-}
+// The eight bytes of s at `at` as a big-endian word: one load and one
+// check of the bounds, where eight of each cost a tenth of a short
+// open (#1248, step 4).
+fn word(s: string, at: int) -> u64 => binary.u64_be(s, at)
 
 // The multiplication below, bmul, rev and mix, follows BearSSL's
 // ghash_ctmul64 (src/hash/ghash_ctmul64.c), Copyright (c) 2016 Thomas
@@ -169,7 +198,7 @@ pub fn new(key: string) -> Result[Cipher, aead.Error] {
     let h0 = word(h, 8)
     let h0r = rev(h0)
     let h1r = rev(h1)
-    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0) })
+    return Ok(Cipher{ block: block, h0: h0, h1: h1, h0r: h0r, h1r: h1r, h2: h0 ^ h1, h2r: h0r ^ h1r, hp: powers(h1, h0), wide: aesgcm_hw.powers(h1, h0), keys: aesgcm_hw.keys(key) })
 }
 
 // mix folds one block, given as two big-endian words, into the GHASH
@@ -195,39 +224,20 @@ fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
     z0h = rev(z0h) >> 1
     z1h = rev(z1h) >> 1
     z2h = rev(z2h) >> 1
-    reduce(&y, z0, z0h ^ z2, z1 ^ z2h, z1h)
-}
-
-// reduce sets y to the 255-bit carry-less product z3:z2:z1:z0, z0 its
-// low word, as an element of GF(2^128) in GCM's reflected
-// representation. ghash_amd64.dx and ghash_arm64.dx end the same way,
-// so the two paths agree to the bit.
-fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
-    let mut v0 = z0
-    let mut v1 = z1
-    let mut v2 = z2
-    let mut v3 = z3
-    // The product is 255 bits; GCM numbers bits from the other end,
-    // which moves it up one.
-    v3 = (v3 << 1) | (v2 >> 63)
-    v2 = (v2 << 1) | (v1 >> 63)
-    v1 = (v1 << 1) | (v0 >> 63)
-    v0 = v0 << 1
-    // Reduction modulo x^128 + x^7 + x^2 + x + 1, a word at a time.
-    v2 = v2 ^ v0 ^ (v0 >> 1) ^ (v0 >> 2) ^ (v0 >> 7)
-    v1 = v1 ^ (v0 << 63) ^ (v0 << 62) ^ (v0 << 57)
-    v3 = v3 ^ v1 ^ (v1 >> 1) ^ (v1 >> 2) ^ (v1 >> 7)
-    v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
-    y[0] = v2
-    y[1] = v3
+    aesgcm_hw.reduce(&y, z0, z0h ^ z2, z1 ^ z2h, z1h)
 }
 
 // Folds data into the GHASH state, the last block padded with zeros.
 fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
-    let mut at: size = 0
+    // Nothing, as most associated data is: the calls below cost a
+    // tenth of a short seal (#1248, step 4).
+    if n == 0 { return }
+    let mut at: int = 0
     if clmul_hw() {
-        ghash_hw(c.hp, &y, data, 0, n / 16)
+        let mut wide: int = 0
+        if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p, &y, data, 0, n / 16) }
+        ghash_hw(c.hp, &y, data, 16 * wide, n / 16 - wide)
         at = n - n % 16
     }
     while n - at >= 16 {
@@ -257,12 +267,18 @@ fn (c: Cipher) tag(mask: string, ciphertext: string, aad: string) -> string {
     c.absorb(&y, aad)
     c.absorb(&y, ciphertext)
     c.mix(&y, aad.len() as u64 << 3, ciphertext.len() as u64 << 3)
+    return finish(y, mask)
+}
+
+// The tag of a GHASH state that has taken everything and the lengths:
+// the state XORed with mask, as bytes.
+fn finish(y: [2]u64, mask: string) -> string {
     let t1 = y[1] ^ word(mask, 0)
     let t0 = y[0] ^ word(mask, 8)
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..8 as u64 { out.push_byte(u8.truncate(t1 >> (56 - 8 * i))) }
     for i in 0..8 as u64 { out.push_byte(u8.truncate(t0 >> (56 - 8 * i))) }
-    return out.into_string()
+    return out
 }
 
 // The first counter block, J0 of SP 800-38D §7.1, as two big-endian
@@ -282,10 +298,10 @@ fn (c: Cipher) first_block(nonce: string) -> (u64, u64) {
 }
 
 fn block_bytes(high: u64, low: u64) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..8 as u64 { out.push_byte(u8.truncate(high >> (56 - 8 * i))) }
     for i in 0..8 as u64 { out.push_byte(u8.truncate(low >> (56 - 8 * i))) }
-    return out.into_string()
+    return out
 }
 
 // CTR as GCM counts: only the last 32 bits of the counter block go up,
@@ -297,46 +313,237 @@ fn block_bytes(high: u64, low: u64) -> string {
 fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.Error] {
     let before = 16 * ((1 << 32) - (low & 0xFFFF_FFFF))
     if data.len() as u64 <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
-    let cut = before as size
+    let cut = before as int
     let head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
     let tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
     return Ok(head + tail)
 }
 
-/// Encrypts plaintext under a nonce, of 12 bytes unless a format says
-/// otherwise, and returns the ciphertext followed by the 16-byte tag,
+/// Encrypts plaintext under a nonce of 12 bytes, or more where a format
+/// says so, and returns the ciphertext followed by the 16-byte tag,
 /// which authenticates both the plaintext and aad. The nonce must
 /// never be used for another message under the same key: see the
-/// overview for what a repeated nonce costs.
+/// overview for what a repeated nonce costs. A nonce under 12 bytes is
+/// `NonceLength`; `seal_short_nonce` takes one.
 pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    if nonce.len() < nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    let mut out = ""
+    c.seal_into(&out, nonce, plaintext, aad)?
+    return Ok(out)
+}
+
+/// seal, appending the ciphertext and the tag to out: for a caller that
+/// seals many messages into buffers it keeps, a packet's or a record's
+/// after its header, with no string made for each. out grows by
+/// plaintext's length and `overhead`. On an error out is as it was.
+///
+/// out cannot be plaintext or aad too: the compiler refuses a string
+/// borrowed mutably and used again in the same call. A copy of out or a
+/// piece of it taken before the call shares its bytes, and is read as
+/// it was when the call began: appending to out does not change it.
+pub fn (c: Cipher) seal_to(out: mut string, nonce: string, plaintext: string, aad: string) -> Result[(), aead.Error] {
+    if nonce.len() < nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    return c.seal_into(&out, nonce, plaintext, aad)
+}
+
+/// seal, with a nonce of any length but zero, under 12 bytes included:
+/// for a format or test vectors that use such a nonce. A short nonce
+/// drawn at random repeats soon, and a repeat gives the key away.
+pub fn (c: Cipher) seal_short_nonce(nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    let mut out = ""
+    c.seal_into(&out, nonce, plaintext, aad)?
+    return Ok(out)
+}
+
+// seal of a nonce of any length but zero, appended to out, which is as
+// it was on an error.
+fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad: string) -> Result[(), aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if plaintext.len() as u64 > max_plaintext { return Err(aead.Error.TooLong) }
-    // One pass of CTR from the first counter block gives the mask of
-    // the tag and then the ciphertext.
+    // The mask of the tag is the first counter block encrypted, and
+    // the ciphertext the data under CTR from the block after it, written
+    // into out, which the tag then ends: the message is read once and
+    // copied nowhere. On the instructions CTR and GHASH run in one
+    // loop (std/crypto/internal/aesgcm_hw), below; without them, the
+    // portable code after it.
     let (high, low) = c.first_block(nonce)
-    let stream = c.ctr32(high, low, zero_block + plaintext)?
-    let ciphertext = stream[16..]
-    return Ok(ciphertext + c.tag(stream[..16], ciphertext, aad))
+    let n = plaintext.len()
+    let start = out.len()
+    if let Some(k) = c.keys {
+        if clmul_hw() {
+            // On the instructions: the whole groups through the widest
+            // stitched kernel, then the rest, the lengths and the tag
+            // through the four-block one, all appended to out, which
+            // grows once, to its size.
+            out.reserve(n + overhead)
+            let mut y: [2]u64 = [0, 0]
+            c.absorb(&y, aad)
+            let mut done: int = 0
+            // The wide kernels' smallest group is 16 blocks: under it
+            // they have nothing to do, and the call costs a tenth of a
+            // short message.
+            if n >= 256 {
+                if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
+            }
+            // What is left, 1 to 511 bytes, through the tail kernel in
+            // one pass where the CPU has the 512-bit instructions. Under
+            // a group, gcm128's four blocks cost less.
+            if n >= 256 && done < n {
+                if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, plaintext, done, &out, true) }
+            }
+            if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
+                return Ok(())
+            }
+            // gcm did nothing, so neither did seal: done is 0.
+        }
+    }
+    if plaintext.len() < 256 {
+        // Under a group: one pass of CTR from the first counter block
+        // gives the mask of the tag and then the ciphertext, which is
+        // short, and copying it costs less than a call more.
+        let stream = c.ctr32(high, low, zero_block + plaintext)?
+        let ciphertext = stream[16..]
+        out.push(ciphertext)
+        out.push(c.tag(stream[..16], ciphertext, aad))
+        return Ok(())
+    }
+    let mask = convert(c.block.encrypt_block(block_bytes(high, low)))?
+    let next = next_block(low)
+    out.reserve(n + overhead)
+    let mut y: [2]u64 = [0, 0]
+    c.absorb(&y, aad)
+    let mut done: int = 0
+    if let Some(k) = c.keys {
+        if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next, &y, plaintext, &out) }
+    }
+    let after = (next & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(next), u32.truncate(done / 16)) as u64
+    let rest = match c.ctr32(high, after, plaintext[done..]) {
+        Ok(r)  => r
+        Err(e) => {
+            out.truncate(start)
+            return Err(e)
+        }
+    }
+    c.absorb(&y, rest)
+    out.push(rest)
+    c.mix(&y, aad.len() as u64 << 3, n as u64 << 3)
+    out.push(finish(y, mask))
+    return Ok(())
 }
 
 /// The plaintext of what `seal` returned, given the same nonce and
 /// aad. Anything that is not as it was when the message was sealed is
 /// the error `Authentication`, and no plaintext is returned.
 /// A forged tag is refused in time that does not depend on how many
-/// of its bytes are right.
+/// of its bytes are right. A nonce under 12 bytes is `NonceLength`;
+/// `open_short_nonce` takes one.
 pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    if nonce.len() < nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    let mut out = ""
+    c.open_into(&out, nonce, sealed, aad)?
+    return Ok(out)
+}
+
+/// open, appending the plaintext to out: for a caller that opens many
+/// messages into buffers it keeps. out grows by sealed's length less
+/// `overhead`. On any error out is as it was: on a forgery, whatever
+/// was decrypted into it before the tag was checked is zeroed where it
+/// lay and dropped, so that no unauthenticated plaintext stays in out's
+/// memory, its room past its end included. The promise is out's, not
+/// the stack's: the kernels wipe the block they decrypt into, but a
+/// vector the C compiler spills, or the four-block kernel's and the
+/// 256-bit ones' frames, can keep some of it below the caller until
+/// it is overwritten. A forged tag is refused in time that does not
+/// depend on how many of its bytes are right.
+///
+/// out cannot be sealed or aad too: the compiler refuses a string
+/// borrowed mutably and used again in the same call. A copy of out or a
+/// piece of it taken before the call shares its bytes, and is read as
+/// it was when the call began: appending to out does not change it.
+pub fn (c: Cipher) open_to(out: mut string, nonce: string, sealed: string, aad: string) -> Result[(), aead.Error] {
+    if nonce.len() < nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
+    return c.open_into(&out, nonce, sealed, aad)
+}
+
+/// open, with a nonce of any length but zero, under 12 bytes included,
+/// as seal_short_nonce made it.
+pub fn (c: Cipher) open_short_nonce(nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    let mut out = ""
+    c.open_into(&out, nonce, sealed, aad)?
+    return Ok(out)
+}
+
+// open of a nonce of any length but zero, appended to out, which is as
+// it was on an error.
+fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: string) -> Result[(), aead.Error] {
     if nonce.len() == 0 { return Err(aead.Error.NonceLength(got: 0)) }
     if sealed.len() < overhead { return Err(aead.Error.TooShort(got: sealed.len())) }
     let n = sealed.len() - overhead
     if n as u64 > max_plaintext { return Err(aead.Error.TooLong) }
     let ciphertext = sealed[..n]
-    // The tag is checked first, over the ciphertext: nothing is
-    // decrypted unless the message is authentic.
     let (high, low) = c.first_block(nonce)
+    if let Some(k) = c.keys {
+        if clmul_hw() {
+            // On the instructions, one pass as seal's: the ciphertext is
+            // hashed and decrypted at once into out, which is kept only
+            // if the tag is right. out grows first, to its size, so the
+            // plaintext lies in the one buffer, where it is zeroed if the
+            // tag is wrong.
+            let start = out.len()
+            out.reserve(n)
+            let mut y: [2]u64 = [0, 0]
+            c.absorb(&y, aad)
+            let mut done: int = 0
+            // The wide kernels' smallest group is 16 blocks: under it
+            // they have nothing to do, and the call costs a tenth of a
+            // short message.
+            if n >= 256 {
+                if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
+            }
+            if n >= 256 && done < n {
+                if let Some(p) = c.wide { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, ciphertext, done, &out, false) }
+            }
+            if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
+                // Both words compared at once, with no branch before
+                // the answer, which is public: the time does not depend
+                // on where the tags differ.
+                let t = sealed[n..]
+                if !ct.defined(((y[1] ^ word(t, 0)) | (y[0] ^ word(t, 8))) == 0) {
+                    wipe_from(&out, start)
+                    return Err(aead.Error.Authentication)
+                }
+                return Ok(())
+            }
+        }
+    }
+    // Elsewhere the tag is checked first, over the ciphertext, and
+    // nothing is decrypted unless the message is authentic.
     let mask = c.ctr32(high, low, zero_block)?
     if !hmac.equal(c.tag(mask, ciphertext, aad), sealed[n..]) { return Err(aead.Error.Authentication) }
-    let next = (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), 1) as u64
-    return c.ctr32(high, next, ciphertext)
+    out.push(c.ctr32(high, next_block(low), ciphertext)?)
+    return Ok(())
+}
+
+// Zeroes what out holds from at on and drops it: the bytes are
+// overwritten where they lie, in out's buffer, which the caller holds
+// and so the writes cannot be dropped as dead, and out is then as long
+// as it was. out had room for them all before they were written, so
+// they were never moved.
+fn wipe_from(out: mut string, at: int) {
+    let n = out.len() - at
+    out.truncate(at)
+    out.push_repeat(0, n)
+    out.truncate(at)
+}
+
+// The counter block after the one whose low word is low: only its low
+// 32 bits move, and they wrap.
+fn next_block(low: u64) -> u64 => blocks_on(low, 1)
+
+// The counter block k blocks after the one whose low word is low, as
+// GCM counts.
+fn blocks_on(low: u64, k: int) -> u64 {
+    return (low & 0xFFFF_FFFF_0000_0000) | u32.wrapping_add(u32.truncate(low), u32.truncate(k)) as u64
 }
 
 /// `seal` under a key of 16, 24 or 32 bytes, for a single message; for
@@ -354,15 +561,29 @@ pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[s
     return c.open(nonce, sealed, aad)
 }
 
+/// `seal_short_nonce` under a key of 16, 24 or 32 bytes, for a single
+/// message.
+pub fn seal_short_nonce(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+    let c = new(key)?
+    return c.seal_short_nonce(nonce, plaintext, aad)
+}
+
+/// `open_short_nonce` under a key of 16, 24 or 32 bytes, for a single
+/// message.
+pub fn open_short_nonce(key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+    let c = new(key)?
+    return c.open_short_nonce(nonce, sealed, aad)
+}
+
 // The values of the common shape are one cipher each: a key of one
 // size and the 12-byte nonce.
-fn seal_exact(want: size, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+fn seal_exact(want: int, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
     return seal(key, nonce, plaintext, aad)
 }
 
-fn open_exact(want: size, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+fn open_exact(want: int, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
     return open(key, nonce, sealed, aad)

@@ -1,0 +1,17 @@
+// The decoder on any input: it returns or refuses, never panics, never
+// gives more than the limit it is handed, and never takes a window
+// past its own.
+@fuzz fn decompress_never_panics(data: string) {
+    match decompress_with(data, 1 << 20, 1 << 20, no_dict()) {
+        Ok(out) => assert(out.len() <= 1 << 20, f"{out.len()} bytes past the limit")
+        Err(_)  => { }
+    }
+}
+
+// What compress makes, decompress gives back whole.
+@fuzz fn compress_round_trips(data: string) {
+    match decompress(compress(data, 3)) {
+        Ok(back) => assert(back == data, f"{data.len()} bytes back as {back.len()}")
+        Err(e)   => panic(e.message())
+    }
+}

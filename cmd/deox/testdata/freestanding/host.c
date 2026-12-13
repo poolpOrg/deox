@@ -41,6 +41,14 @@ static long sys3(long n, long a, long b, long c) {
 }
 #endif
 
+#if defined(__riscv) && __riscv_xlen == 32
+/* The runtime's critical section on rv32 clears mstatus.MIE, which a
+ * program in user mode under qemu may not touch; it has one thread, so
+ * the section is nothing here (deox_free.h). */
+unsigned long dx_host_critical_enter(void) { return 0; }
+void dx_host_critical_exit(unsigned long saved) { (void)saved; }
+#endif
+
 static void out(int fd, const char *p, size_t n) {
 	while (n > 0) {
 		long w = sys3(SYS_WRITE, fd, (long)p, (long)n);

@@ -1,0 +1,73 @@
+// Interpolants over numbers with units: xs of unit X and ys of unit Y,
+// the slope in Y / X, the curvature in Y / X², the integral in Y * X.
+// Units are erased, so these are the plain interpolants themselves,
+// one instance whatever the units.
+
+/// A piecewise polynomial from xs of unit X to ys of unit Y.
+pub struct PiecewiseIn[X: unit, Y: unit] {
+    inner: Piecewise
+}
+
+fn plain_of[U: unit](xs: []float[U]) -> List[float] {
+    let mut out = List[float].with_capacity(xs.len())
+    for v in xs { out.push(v as float) }
+    return out
+}
+
+/// `linear` over units.
+pub fn linear_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
+    let p = linear(plain_of(xs)[..], plain_of(ys)[..])?
+    return Ok(PiecewiseIn[X, Y]{ inner: p })
+}
+
+/// `pchip` over units.
+pub fn pchip_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
+    let p = pchip(plain_of(xs)[..], plain_of(ys)[..])?
+    return Ok(PiecewiseIn[X, Y]{ inner: p })
+}
+
+/// `cubic` over units, with not-a-knot ends.
+pub fn cubic_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
+    let p = cubic(plain_of(xs)[..], plain_of(ys)[..])?
+    return Ok(PiecewiseIn[X, Y]{ inner: p })
+}
+
+/// `cubic` over units with natural ends.
+pub fn natural_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
+    let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Natural)?
+    return Ok(PiecewiseIn[X, Y]{ inner: p })
+}
+
+/// `cubic` over units with the slopes d0 and dn at the ends, in Y / X.
+pub fn clamped_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], d0: float[Y / X], dn: float[Y / X]) -> PiecewiseIn[X, Y]! {
+    let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Clamped(d0 as float, dn as float))?
+    return Ok(PiecewiseIn[X, Y]{ inner: p })
+}
+
+/// The interpolant without units.
+pub fn (p: PiecewiseIn[X, Y]) plain() -> Piecewise => p.inner
+
+/// The value at x.
+pub fn (p: PiecewiseIn[X, Y]) at(x: float[X]) -> float[Y] => p.inner.at(x as float) as float[Y]
+
+/// The slope at x.
+pub fn (p: PiecewiseIn[X, Y]) deriv(x: float[X]) -> float[Y / X] {
+    return p.inner.deriv(x as float) as float[Y / X]
+}
+
+/// The curvature at x.
+pub fn (p: PiecewiseIn[X, Y]) deriv2(x: float[X]) -> float[Y / X / X] {
+    return p.inner.deriv2(x as float) as float[Y / X / X]
+}
+
+/// The integral from a to b.
+pub fn (p: PiecewiseIn[X, Y]) integral(a: float[X], b: float[X]) -> float[Y * X] {
+    return p.inner.integral(a as float, b as float) as float[Y * X]
+}
+
+/// The xs where it is 0.
+pub fn (p: PiecewiseIn[X, Y]) roots() -> List[float[X]] {
+    let mut out = [float[X]][]
+    for r in p.inner.roots() { out.push(r as float[X]) }
+    return out
+}

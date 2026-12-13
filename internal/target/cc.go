@@ -47,6 +47,20 @@ func (t Target) CFlags() []string {
 	return flags
 }
 
+// ArchFlags are the -m flags of CFlags: the machine and its calling
+// convention (i686's SSE2 floats, armv7's VFP and hard floats, wasm's
+// 128-bit vectors), which the LLVM backend's IR unit is compiled with
+// too, so that its code and the C unit's agree.
+func (t Target) ArchFlags() []string {
+	var out []string
+	for _, f := range t.CFlags() {
+		if strings.HasPrefix(f, "-m") {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // CPULevel reports whether level is an x86-64 level that deox build
 // -cpu takes: the C compiler's -march and the IR's target-cpu, which
 // the runtime checks the CPU for before main (docs/simd.md, Targets).
@@ -87,8 +101,24 @@ func FreeArchFlags(t Target) []string {
 	case "riscv64":
 		return []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
 	case "riscv32":
+		if t.Board == "esp32c3" {
+			// rv32imc: no A extension. Its atomics are the runtime's,
+			// in a critical section (deox_free.c).
+			return []string{"-march=rv32imc", "-mabi=ilp32", "-mcmodel=medany"}
+		}
+		// rv32imac, as the ESP32-C6's and H2's are.
 		return []string{"-march=rv32imac", "-mabi=ilp32", "-mcmodel=medany"}
 	case "arm":
+		switch t.Board {
+		case "cortexm0p":
+			// ARMv6-M: no floating-point unit, no LDREX or STREX. Its
+			// atomics are the runtime's, in a critical section
+			// (deox_free.c).
+			return []string{"-mthumb", "-mcpu=cortex-m0plus", "-mfloat-abi=soft"}
+		case "cortexm33":
+			// ARMv8-M Mainline, with the single-precision unit of FPv5.
+			return []string{"-mthumb", "-mcpu=cortex-m33", "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16"}
+		}
 		return []string{"-mthumb", "-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"}
 	}
 	return nil

@@ -6,7 +6,7 @@
 import "os"
 import "strings"
 
-@test fn files_are_written_in_place_or_swapped_in() -> Result[(), Error] {
+@test fn files_are_written_in_place_or_swapped_in() -> ()! {
     let root = os.mkdir_temp("", "deox-archive-*")?
     let target = root + "/f"
     // In place: the file is the target itself.

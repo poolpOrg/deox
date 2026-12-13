@@ -12,7 +12,7 @@
     assert(padded("ab", fill: "--") == 8, "padded")
     assert(count_of() == 0 && count_of("a", "b") == 2, "count_of")
     if clamp(101) != 100 {
-        print("not counted")
+        println("not counted")
     }
 }
 
@@ -38,6 +38,4 @@
     assert(n == 2 && s == "b", "largest")
 }
 
-@test fn panics() {
-    assert(explode(true) == 0, "unreachable")
-}
+@test fn panics() => assert(explode(true) == 0, "unreachable")

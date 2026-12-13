@@ -117,7 +117,14 @@ func (l *llGen) halfFromWide(b *types.Basic, v llVal) string {
 		fn, cT, irT, arg = "u128", "unsigned __int128", "i128", l.toI128(v, "zext")
 	}
 	name := "dxb_rt_" + b.Name + "_from_" + fn
-	l.rtBridge(name, "uint64_t "+name+"("+cT+" v) { return dx_"+b.Name+"_from_"+fn+"(v).bits; }", "declare i64 @"+name+"("+irT+")")
+	if irT == "i128" && !l.hasInt128() {
+		// By address, where C's 128-bit integer is a struct (i128ByAddr).
+		name += "_p"
+		l.rtBridge(name, "uint64_t "+name+"(dx_"+fn+" const *v) { return dx_"+b.Name+"_from_"+fn+"(*v).bits; }", "declare i64 @"+name+"(ptr)")
+		irT, arg = "ptr", l.i128ByAddr(arg)
+	} else {
+		l.rtBridge(name, "uint64_t "+name+"("+cT+" v) { return dx_"+b.Name+"_from_"+fn+"(v).bits; }", "declare i64 @"+name+"("+irT+")")
+	}
 	w, r := l.tmp(), l.tmp()
 	l.emit("%s = call i64 @%s(%s %s)", w, name, irT, arg)
 	l.emit("%s = trunc i64 %s to i16", r, w)
@@ -148,7 +155,7 @@ func (l *llGen) halfConvert(v llVal, to types.Type) (llVal, bool) {
 		return llVal{t: to, v: l.halfFromF32(tb, l.halfToF32(fb, v.v))}, true
 	case fb.IsHalf() && tb.Kind == types.F32:
 		return llVal{t: to, v: l.halfToF32(fb, v.v)}, true
-	case fb.IsHalf() && tb.Kind == types.F64:
+	case fb.IsHalf() && tb.IsDouble():
 		return llVal{t: to, v: l.halfToF64(fb, v.v)}, true
 	case fb.IsHalf():
 		return llVal{}, false

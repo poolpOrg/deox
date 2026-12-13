@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>deoxlang</title>
-<meta name="description" content="deoxlang: a compiled, statically typed language. C's reach, Go's feel and concurrency, Rust's safety without lifetimes, deterministic cleanup, no tracing garbage collector.">
+<title>deox</title>
+<meta name="description" content="deox: a compiled, statically typed language. C's reach, Go's feel and concurrency, Rust's safety without lifetimes, deterministic cleanup, no tracing garbage collector.">
 <meta name="theme-color" content="#f4f1ea">
-<meta property="og:title" content="deoxlang">
+<meta property="og:title" content="deox">
 <meta property="og:description" content="C's reach, Go's feel, Rust's safety without lifetimes. No garbage collector.">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,7 +22,7 @@
   <nav aria-label="Main">
     <a href="#features">Features</a>
     <a href="personas.html">Who for</a>
-    <a href="for-you.html">Your job</a>
+    <a href="playground.html">Playground</a>
     <a href="security.html">Security</a>
     <a href="performance.html">Performance</a>
     <a href="targets.html">Targets</a>
@@ -35,8 +35,9 @@
   </nav>
 </header>
 
+<!-- The ticker holds two or three entries: a new one replaces the oldest. -->
 <div class="ticker" aria-label="Latest">
-  <p><b>Latest</b> HTTP/3 in <code>std/net/http3</code> and <code>net/https</code>, AES-GCM on AES-NI and PCLMULQDQ, a threat model for std/crypto and weekly fuzzing, GPU kernels on macOS through MoltenVK, sample apps for iOS and Android, gRPC streaming in <code>deox-grpc</code>, and <code>mini</code>, a language from a grammar, are in. <a href="personas.html">Who they are for →</a></p>
+  <p><b>Latest</b> A course for teachers: twelve chapters and 45 exercises graded by their tests, each run in the <a href="playground.html">playground</a>, which fills the window. A function with no result may take a loop for its body, <code>fn show(xs: []int) =&gt; for x in xs =&gt; println(f"{x}")</code>, and no local hides another of its function, but for a pattern that narrows it, <code>if let Some(x) = x</code>. <a href="docs/course/README.html">The course →</a></p>
 </div>
 
 <main id="top">
@@ -46,7 +47,7 @@
   <div class="hero-text">
     <p class="kicker">A systems language</p>
     <div class="title-row">
-      <h1 class="title" aria-label="deoxlang">
+      <h1 class="title" aria-label="deox">
         <span class="t-shadow" aria-hidden="true">deox</span>
         <span class="t-main" aria-hidden="true">deox</span>
       </h1>
@@ -59,6 +60,7 @@
     </p>
     <div class="cta">
       <a class="btn btn-primary" href="#install">Get started</a>
+      <a class="btn" href="playground.html">Playground</a>
       <a class="btn" href="docs/tutorial/README.html">Tutorial</a>
     </div>
     <ul class="stats">
@@ -72,9 +74,7 @@
   <div class="term" role="img" aria-label="A terminal building and running hello.dx">
     <div class="term-bar"><i></i><i></i><i></i><span>~/hello — deox</span></div>
     <pre class="term-body" id="term"><span class="p">$</span> cat hello.dx
-<span class="kw">fn</span> <span class="fn">main</span>() {
-    <span class="fn">print</span>(<span class="str">"hello, world"</span>)
-}
+<span class="kw">fn</span> <span class="fn">main</span>() =&gt; <span class="fn">println</span>(<span class="str">"hello, world"</span>)
 <span class="p">$</span> deox build hello.dx
 <span class="p">$</span> ./hello
 hello, world
@@ -85,7 +85,7 @@ hello, world
 <!-- ============ FEATURES ============ -->
 <section id="features" class="section">
   <h2 class="h2"><span>01</span> Why deox</h2>
-  <p class="lede">Every language it borrows from is missing something. deoxlang picks up the pieces. <a href="personas.html">Who is it for, and who should wait?</a> <a href="compare.html">How does it compare?</a></p>
+  <p class="lede">Every language it borrows from is missing something. deox picks up the pieces. <a href="personas.html">Who is it for, and who should wait?</a> <a href="compare.html">How does it compare?</a></p>
   <div class="cards">
     <article class="card c-pink">
       <div class="sprite" aria-hidden="true">♥</div>
@@ -100,17 +100,17 @@ hello, world
     <article class="card c-yellow">
       <div class="sprite" aria-hidden="true">0</div>
       <h3>NO GC</h3>
-      <p>Ownership with <code>own</code>, <code>ref</code> and <code>weak</code>, and deterministic destruction. Nothing kept alive waiting for a collector.</p>
+      <p>Values copied, resources owned and moved, modes read from what a body does, <code>ref</code> and <code>weak</code> for what is shared, and deterministic destruction. Nothing kept alive waiting for a collector.</p>
     </article>
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&amp;</div>
       <h3>TASKS</h3>
-      <p>Go's model: <code>spawn</code>, channels and <code>select</code>, and task scopes that join, cancel, carry deadlines and lend their frame. A task is cheap, one that waits on a channel, timer or socket costs nothing, and a test can run them under a seed it replays.</p>
+      <p>Go's model of tasks, channels and <code>select</code>, with every task started in a task scope or a task group: scopes join, cancel, carry deadlines and lend their frame, and a group's tasks end with it. A task is cheap, one that waits on a channel, timer or socket costs nothing, and a test can run them under a seed it replays.</p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">?</div>
       <h3>ERRORS</h3>
-      <p><code>Result</code> and <code>Option</code>, postfix <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>. A Result can't be dropped on the floor.</p>
+      <p><code>Result</code> and <code>Option</code>, postfix <code>?</code>, <code>or</code>, <code>wrap</code>, <code>onexit</code> and <code>onerror</code>. A Result can't be dropped on the floor.</p>
     </article>
     <article class="card c-pink">
       <div class="sprite" aria-hidden="true">C</div>
@@ -120,7 +120,7 @@ hello, world
     <article class="card c-green">
       <div class="sprite" aria-hidden="true">&gt;_</div>
       <h3>TOOLS</h3>
-      <p><code>build test cover fmt doc expand repl prof lsp</code>, one binary. One formatter, no options. Errors that tell you the edit that fixes them.</p>
+      <p><code>build test cover fmt fix doc explain expand repl prof lsp</code>, one binary. One formatter, no options. Errors that tell you the edit that fixes them, and <code>deox explain</code> for the copies nobody wrote.</p>
     </article>
     <article class="card c-yellow">
       <div class="sprite" aria-hidden="true">A</div>
@@ -130,7 +130,7 @@ hello, world
     <article class="card c-pink">
       <div class="sprite" aria-hidden="true">m/s</div>
       <h3>UNITS</h3>
-      <p><code>f64[m / s]</code> and <code>i64[EUR]</code>: units checked when built and erased at run time. Euros plus dollars does not compile, and <code>rescale</code> converts by the exact ratio.</p>
+      <p><code>float[m / s]</code> and <code>i64[eur_cent]</code>: units checked when built and erased at run time. Euros plus dollars does not compile, and <code>rescale</code> converts by the exact ratio.</p>
     </article>
     <article class="card c-cyan">
       <div class="sprite" aria-hidden="true">≡</div>
@@ -160,7 +160,7 @@ hello, world
     <button role="tab" aria-selected="false" aria-controls="s-shapes" id="t-shapes" tabindex="-1">SHAPES</button>
   </div>
   <div class="screen">
-<pre role="tabpanel" id="s-errors" aria-labelledby="t-errors" class="code" data-lang="dx">/// What reading a number can fail with.
+<pre role="tabpanel" id="s-errors" aria-labelledby="t-errors" class="code" data-lang="dx" data-from="examples/errors.dx" data-parts>/// What reading a number can fail with.
 enum NumError {
     Empty
     BadDigit(text: string)
@@ -171,23 +171,24 @@ fn number(s: string) -> Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
     let mut n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
+        if s[i] &lt; '0' || s[i] > '9' { return Err(BadDigit(text: s)) }
         n = n * 10 + (s[i] - '0') as int
-        if n > 65535 { return Err(TooLarge(text: s.copy())) }
+        if n > 65535 { return Err(TooLarge(text: s)) }
     }
     return Ok(n)
 }
 
-// wrap attaches a sentence and boxes, ? propagates.
-fn report(name: string, text: string) -> Result[string, Error] {
-    defer print(f"  {name}: done")
-    errdefer print(f"  {name}: giving up")
+// The caller that does not care which error it was returns the boxed
+// Error: wrap attaches a sentence and boxes, ? propagates.
+fn report(name: string, text: string) -> string! {
+    onexit println(f"  {name}: done")
+    onerror println(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
     // or with a value: the default.
     let retries = cfg.retries or 3
     return Ok(f"{cfg.host}:{cfg.port}, {retries} retries")
 }</pre>
-<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" hidden>import "sync"
+<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" data-from="docs/tutorial/code/11_tasks.dx" data-parts hidden>import "task"
 
 struct Job {
     id: int
@@ -195,56 +196,62 @@ struct Job {
 }
 
 // A worker receives jobs until the channel is closed.
-fn worker(jobs: own chan Job, results: own chan (int, int), wg: own sync.WaitGroup) {
+fn worker(jobs: chan Job, results: chan (int, int)) {
     for job in jobs {
-        results <- (job.id, fib(job.n))
+        results &lt;- (job.id, fib(job.n))
     }
-    wg.done()
 }
 
-fn main() {
+fn main() -> Result[(), Error] {
     let jobs = chan Job(8)  // buffered
     let results = chan (int, int)(8)
-    let wg = sync.wait_group()
-    for _ in 0..3 {
-        wg.add(1)
-        spawn worker(jobs.copy(), results.copy(), wg.copy())
+    // Three workers in a task scope: the block ends when all of them have.
+    with s = task.scope() {
+        for _ in 0..3 {
+            s.start(fn() {
+                worker(jobs, results)
+                return Ok
+            })
+        }
+        for id in 0..8 {
+            jobs &lt;- Job{ id: id, n: 20 + id }
+        }
+        close(jobs)
+        s.wait()?
     }
-    for id in 0..8 {
-        jobs <- Job{ id: id, n: 20 + id }
-    }
-    close(jobs)
-    wg.wait()
     close(results)
+
+    return Ok
 }</pre>
-<pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" hidden>struct Point {
-    x: f64
-    y: f64
+<pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" data-from="examples/shapes.dx" data-parts hidden>struct Point {
+    x: float
+    y: float
 }
 
-// A borrowed receiver reads, a mut receiver changes the caller's
-// value, an own receiver consumes it.
-fn (p: Point) norm() -> f64 { return math.sqrt(p.x * p.x + p.y * p.y) }
+// A receiver is borrowed unless the body keeps it, which deox doc
+// shows; a mut receiver changes the caller's value.
+fn (p: Point) norm() -> float => math.sqrt(p.x * p.x + p.y * p.y)
 
-fn (p: mut Point) scale(k: f64) {
+fn (p: mut Point) scale(k: float) {
     p.x *= k
     p.y *= k
 }
 
-/// Structural: a type with these methods satisfies it, claimed or not.
+/// What the generic functions below ask of a type. It is structural: a
+/// type with these methods satisfies it, claimed or not.
 interface Shape {
-    fn area() -> f64
+    fn area() -> float
     fn name() -> string
 }
 
 // An enum is a closed set of shapes in one type; a match names them all.
 enum Figure {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
-fn (f: Figure) area() -> f64 {
+fn (f: Figure) area() -> float {
     return match f {
         Circle(r)  => 3.14159 * r * r
         Rect(w, h) => w * h
@@ -257,25 +264,25 @@ fn (f: Figure) area() -> f64 {
 <!-- ============ BENCHMARKS ============ -->
 <section id="bench" class="section">
   <h2 class="h2"><span>03</span> Benchmarks</h2>
-  <p class="lede"><code>binarytrees</code>, run time in ms, best of 5. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. Lower is better.</p>
+  <p class="lede"><code>binarytrees</code>, run time in ms, best of 5. 2026-12-07, AMD Ryzen AI MAX+ 395, Arch Linux. Lower is better.</p>
   <div class="bench" role="table" aria-label="binarytrees benchmark">
     <div class="row head" role="row"><span role="columnheader">#</span><span role="columnheader">LANGUAGE</span><span role="columnheader" class="bar-h">TIME</span><span role="columnheader">MS</span><span role="columnheader">RSS</span></div>
-    <div class="row gold" role="row" style="--v:172.8"><span role="cell">1</span><span role="cell">DEOX ARENAS</span><span role="cell" class="bar"><i></i></span><span role="cell">172.8</span><span role="cell">20M</span></div>
-    <div class="row" role="row" style="--v:395.0"><span role="cell">2</span><span role="cell">DEOX · C</span><span role="cell" class="bar"><i></i></span><span role="cell">395.0</span><span role="cell">66M</span></div>
-    <div class="row" role="row" style="--v:442.1"><span role="cell">3</span><span role="cell">DEOX · LLVM</span><span role="cell" class="bar"><i></i></span><span role="cell">442.1</span><span role="cell">66M</span></div>
-    <div class="row other" role="row" style="--v:701.2"><span role="cell">4</span><span role="cell">C -O2</span><span role="cell" class="bar"><i></i></span><span role="cell">701.2</span><span role="cell">34M</span></div>
-    <div class="row other" role="row" style="--v:712.1"><span role="cell">5</span><span role="cell">GO</span><span role="cell" class="bar"><i></i></span><span role="cell">712.1</span><span role="cell">47M</span></div>
-    <div class="row other" role="row" style="--v:904.8"><span role="cell">6</span><span role="cell">ZIG</span><span role="cell" class="bar"><i></i></span><span role="cell">904.8</span><span role="cell">16M</span></div>
-    <div class="row other" role="row" style="--v:1094.1"><span role="cell">7</span><span role="cell">V -prod</span><span role="cell" class="bar"><i></i></span><span role="cell">1094.1</span><span role="cell">183M</span></div>
-    <div class="row other" role="row" style="--v:1102.4"><span role="cell">8</span><span role="cell">RUST -O</span><span role="cell" class="bar"><i></i></span><span role="cell">1102.4</span><span role="cell">33M</span></div>
+    <div class="row gold" role="row" style="--v:160.2"><span role="cell">1</span><span role="cell">DEOX ARENAS</span><span role="cell" class="bar"><i></i></span><span role="cell">160.2</span><span role="cell">20M</span></div>
+    <div class="row" role="row" style="--v:388.0"><span role="cell">2</span><span role="cell">DEOX · C</span><span role="cell" class="bar"><i></i></span><span role="cell">388.0</span><span role="cell">66M</span></div>
+    <div class="row" role="row" style="--v:456.6"><span role="cell">3</span><span role="cell">DEOX · LLVM</span><span role="cell" class="bar"><i></i></span><span role="cell">456.6</span><span role="cell">66M</span></div>
+    <div class="row other" role="row" style="--v:602.9"><span role="cell">4</span><span role="cell">GO</span><span role="cell" class="bar"><i></i></span><span role="cell">602.9</span><span role="cell">44M</span></div>
+    <div class="row other" role="row" style="--v:699.7"><span role="cell">5</span><span role="cell">C -O2</span><span role="cell" class="bar"><i></i></span><span role="cell">699.7</span><span role="cell">34M</span></div>
+    <div class="row other" role="row" style="--v:784.0"><span role="cell">6</span><span role="cell">V -prod</span><span role="cell" class="bar"><i></i></span><span role="cell">784.0</span><span role="cell">102M</span></div>
+    <div class="row other" role="row" style="--v:909.4"><span role="cell">7</span><span role="cell">ZIG</span><span role="cell" class="bar"><i></i></span><span role="cell">909.4</span><span role="cell">17M</span></div>
+    <div class="row other" role="row" style="--v:1109.2"><span role="cell">8</span><span role="cell">RUST -O</span><span role="cell" class="bar"><i></i></span><span role="cell">1109.2</span><span role="cell">33M</span></div>
   </div>
-  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="bench/RESULTS.html">bench/RESULTS.md</a>. <a href="performance.html">All nine against C, Rust, Go, Zig and V, and where deox is slower →</a></p>
+  <p class="fine">One benchmark on one machine; the full method and the other programs (wordcount, nbody, mandelbrot, hashmap…) are in <a href="bench/RESULTS.html">bench/RESULTS.md</a>. <a href="performance.html">All eleven against C, Rust, Go, Zig and V, and where deox is slower →</a></p>
 </section>
 
 <!-- ============ STANDARD LIBRARY ============ -->
 <section id="stdlib" class="section">
   <h2 class="h2"><span>04</span> Standard library</h2>
-  <p class="lede">A standard library written in deoxlang wherever it can be. <a href="std/index.html">Every package and its API, from the source.</a></p>
+  <p class="lede">A standard library written in deox wherever it can be. <a href="std/index.html">Every package and its API, from the source.</a></p>
   <div class="inv">
     <div class="slot"><b>NET</b><span>net http http2 https tls websocket wss url</span></div>
     <div class="slot"><b>CRYPTO</b><span>sha256 sha3 blake3 chacha20poly1305 aesgcm ed25519 x25519 argon2 — constant time, no C</span></div>
@@ -292,7 +299,7 @@ fn (f: Figure) area() -> f64 {
 <!-- ============ EXAMPLES ============ -->
 <section id="examples" class="section">
   <h2 class="h2"><span>05</span> Examples</h2>
-  <p class="lede">Real programs in <a href="examples/index.html"><code>examples/</code></a>, each with a <code>selftest</code> that runs in the suite.</p>
+  <p class="lede">Real programs in <a href="examples/index.html"><code>examples/</code></a>, each with a <code>selftest</code> that runs in the suite. Most of them run <a href="playground.html">in the playground</a>.</p>
   <ol class="examples">
     <li><a href="examples/http.dx.html">http.dx<span>an HTTP server, a task per connection</span></a></li>
     <li><a href="examples/chip8.dx.html">chip8.dx<span>a CHIP-8 emulator, 35 instructions</span></a></li>
@@ -331,6 +338,7 @@ fn (f: Figure) area() -> f64 {
       <a href="docs/from-c.html" class="pill p-green">C</a>
       <h3>Read the manual</h3>
       <a href="docs/tutorial/README.html" class="pill">TUTORIAL</a>
+      <a href="docs/course/README.html" class="pill">COURSE</a>
       <a href="SPEC.html" class="pill">SPEC</a>
       <a href="SYNTAX.html" class="pill">SYNTAX</a>
       <a href="editors/README.html" class="pill">EDITORS</a>
@@ -342,7 +350,7 @@ fn (f: Figure) area() -> f64 {
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
   <p class="badges">
     <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
     <span class="badge">NO GC INSIDE</span>

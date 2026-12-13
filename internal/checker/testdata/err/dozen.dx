@@ -12,16 +12,16 @@ struct Pair {
     b: string
 }
 
-fn fresh_or_borrowed(s: string, c: bool) -> size {
-    let t = if c { s } else { f"{s}!" }             // ERROR "would not outlive this statement"
+fn fresh_or_borrowed(s: string, c: bool) -> int {
+    let t = if c { s } else { f"{s}!" }             // a value: the let takes a copy (ok/mixedarms.dx)
     return t.len()
 }
 
 fn unhashable_key() {
-    let mut m = Map[Step, int]()                    // ERROR "Step cannot be hashed, so it cannot be a key of a Map"
+    let mut m = [Step, int]{}                    // ERROR "Step cannot be hashed, so it cannot be a key of a Map"
 }
 
-fn bare_comparison[T](a: T, b: T) -> bool {
+pub fn bare_comparison[T](a: T, b: T) -> bool {
     return a == b                                   // ERROR "bound it: [T: equatable]"
 }
 
@@ -31,6 +31,6 @@ fn struct_patterns() {
     let Pair{ a: x, b, c } = Pair{ a: 1, b: "x" }   // ERROR "has no field c"
 }
 
-fn field_move(p: own Pair) -> string {
-    return p.b                                      // ERROR "take p apart with let"
+fn field_move(p: Pair) -> string {
+    return p.b
 }

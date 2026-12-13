@@ -1,9 +1,9 @@
 {"module":"example.com/app","cap":"fs","file":"main.dx","line":8,"col":34,"what":"os.read_file"}
-{"module":"example.com/app","cap":"net","file":"main.dx","line":14,"col":24,"what":"fetch.ping"}
-{"module":"example.com/app","cap":"ffi","file":"main.dx","line":12,"col":22,"what":"fast.sum"}
-{"module":"example.com/app","cap":"ffi","file":"main.dx","line":13,"col":23,"what":"fast.clen"}
-{"module":"example.com/app","cap":"unsafe","file":"main.dx","line":12,"col":22,"what":"fast.sum"}
-{"module":"example.com/app","cap":"unsafe","file":"main.dx","line":13,"col":23,"what":"fast.clen"}
+{"module":"example.com/app","cap":"net","file":"main.dx","line":14,"col":26,"what":"fetch.ping"}
+{"module":"example.com/app","cap":"ffi","file":"main.dx","line":12,"col":24,"what":"fast.sum"}
+{"module":"example.com/app","cap":"ffi","file":"main.dx","line":13,"col":25,"what":"fast.clen"}
+{"module":"example.com/app","cap":"unsafe","file":"main.dx","line":12,"col":24,"what":"fast.sum"}
+{"module":"example.com/app","cap":"unsafe","file":"main.dx","line":13,"col":25,"what":"fast.clen"}
 {"module":"example.com/fast","version":"../fast","cap":"ffi","file":"fast.dx","line":4,"col":1,"what":"extern \"c\" fn strlen"}
 {"module":"example.com/fast","version":"../fast","cap":"unsafe","file":"fast.dx","line":8,"col":5,"what":"in fast.clen, 4 lines"}
 {"module":"example.com/fast","version":"../fast","cap":"unsafe","file":"sum_linux.dx","line":3,"col":5,"what":"in fast.sum, 4 lines","targets":["android","linux"]}

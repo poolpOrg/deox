@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deox compared</title>
-<meta name="description" content="deoxlang next to C, C++, Rust, Go, Zig, V, Nim, Python and Swift: features, measured performance, what the standard library ships, and where each of the others is stronger.">
+<meta name="description" content="deox next to C, C++, Rust, Go, Zig, V, Nim, Python and Swift: features, measured performance, what the standard library ships, and where each of the others is stronger.">
 <meta name="theme-color" content="#f4f1ea">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,7 +20,7 @@
   <nav aria-label="Main">
     <a href="index.html#features">Features</a>
     <a href="personas.html">Who for</a>
-    <a href="for-you.html">Your job</a>
+    <a href="playground.html">Playground</a>
     <a href="security.html">Security</a>
     <a href="performance.html">Performance</a>
     <a href="targets.html">Targets</a>
@@ -74,7 +74,7 @@
   <div class="tbl text"><table>
 <thead><tr><th>language</th><th>concurrency</th><th>errors</th></tr></thead>
 <tbody>
-<tr><td><b>deox</b></td><td>Stackful tasks on a pool of threads, channels, <code>select</code>, task scopes that join and cancel; a task waiting on I/O holds no thread</td><td><code>Result</code> and <code>Option</code>, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>defer</code> and <code>errdefer</code>; an ignored <code>Result</code> is a compile error; a panic ends the process</td></tr>
+<tr><td><b>deox</b></td><td>Stackful tasks on a pool of threads, channels, <code>select</code> written as a <code>match</code>; every task in a scope that joins and cancels or a group its owner ends, none detached; a task waiting on I/O holds no thread</td><td><code>Result</code> and <code>Option</code>, <code>?</code>, <code>or</code>, <code>wrap</code>, <code>onexit</code> and <code>onerror</code>; an ignored <code>Result</code> is a compile error; a panic ends the process</td></tr>
 <tr><td>C</td><td>Threads</td><td>Return codes and <code>errno</code></td></tr>
 <tr><td>C++</td><td>Threads; stackless coroutines since C++20</td><td>Exceptions; <code>std::expected</code> since C++23</td></tr>
 <tr><td>Rust</td><td>Threads; <code>async</code>/<code>await</code>, with the runtime from a crate</td><td><code>Result</code> and <code>?</code>; an unused <code>Result</code> is a warning; panics</td></tr>
@@ -110,7 +110,7 @@
 <section class="persona" id="speed">
   <h2 class="h2"><span>04</span> Performance</h2>
   <ul class="claims">
-<li class="claim"><h4>Measured against C, Rust, Go, Zig and V, and nothing else.</h4><p><code>bench/</code> runs nine programs in those five languages and in deox under both backends. C++, Nim, Python and Swift are not in it, so this page claims nothing about their speed.</p><p>In the latest full run, deox's C backend was the fastest of the seven in <code>wordcount</code> and <code>binarytrees</code>, level with C in <code>nbody</code> and <code>mandelbrot</code>, and within 11 to 16% of C in <code>sieve</code> and <code>hashmap</code>. Rust was about three times faster in <code>strings</code> and twice as fast in <code>dispatch</code>, and Go's scheduler was the fastest in <code>tasks</code>.</p><p class="figure">2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux; best of 5 runs. Every figure, its method and where deox is slower are on <a href="performance.html">the performance page</a>.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md</a></p></li>
+<li class="claim"><h4>Measured against C, Rust, Go, Zig and V, and nothing else.</h4><p><code>bench/</code> runs nine programs in those five languages and in deox under both backends, and two more in some of them. C++, Nim, Python and Swift are not in it, so this page claims nothing about their speed.</p><p>In the latest full run, deox was the fastest of the seven in <code>wordcount</code> and <code>binarytrees</code>, level with C in <code>nbody</code> and <code>mandelbrot</code>, 14% behind C in <code>sieve</code> and 26% in <code>hashmap</code>. In <code>strings</code> and <code>dispatch</code>, measured again later that night after two fixes, deox took half of C's time and 0.8 of it; Rust was 1.5 times faster than deox in <code>strings</code> and 1.7 times in <code>dispatch</code>, Zig sixteen times faster in <code>dot</code>, and Go's scheduler was the fastest in <code>tasks</code>, three times faster than deox's, which was second.</p><p class="figure">2026-12-07, AMD Ryzen AI MAX+ 395, Arch Linux; best of 5 runs. Every figure, its method and where deox is slower are on <a href="performance.html">the performance page</a>.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-12-07-the-whole-suite-again-on-a-quiet-machine">bench/RESULTS.md</a> · <a href="bench/RESULTS.html#2026-12-07-strings-and-dispatch-measured-again">strings and dispatch measured again</a></p></li>
   </ul>
 </section>
 
@@ -120,8 +120,8 @@
   <div class="tbl"><table>
 <thead><tr><th></th><th>deox</th><th>C</th><th>C++</th><th>Rust</th><th>Go</th><th>Zig</th><th>Python</th><th>Swift</th></tr></thead>
 <tbody>
-<tr><td>HTTP client</td><td class="dx">1.1, 2</td><td>—</td><td>—</td><td>—</td><td>1.1, 2</td><td>yes</td><td>yes</td><td>URLSession</td></tr>
-<tr><td>HTTP server</td><td class="dx">1.1, 2</td><td>—</td><td>—</td><td>—</td><td>1.1, 2</td><td>plain HTTP</td><td>for development</td><td>—</td></tr>
+<tr><td>HTTP client</td><td class="dx">1.1, 2, 3</td><td>—</td><td>—</td><td>—</td><td>1.1, 2</td><td>yes</td><td>yes</td><td>URLSession</td></tr>
+<tr><td>HTTP server</td><td class="dx">1.1, 2, 3</td><td>—</td><td>—</td><td>—</td><td>1.1, 2</td><td>plain HTTP</td><td>for development</td><td>—</td></tr>
 <tr><td>TLS</td><td class="dx">OpenSSL 3</td><td>—</td><td>—</td><td>—</td><td>yes</td><td>client</td><td>OpenSSL</td><td>HTTPS only</td></tr>
 <tr><td>SQL</td><td class="dx">interface, SQLite</td><td>—</td><td>—</td><td>—</td><td>interface</td><td>—</td><td>SQLite</td><td>—</td></tr>
 <tr><td>JSON</td><td class="dx">yes</td><td>—</td><td>—</td><td>—</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
@@ -153,9 +153,6 @@
   <h2 class="h2"><span>07</span> What deox does not have yet</h2>
   <span class="tag road">Planned</span>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> AES-GCM on 512-bit vectors, where OpenSSL is still twenty times ahead at 1 MiB; AES, GHASH and the SHA family run on the CPU's 128-bit instructions today.</li>
-<li><a href="https://github.com/poolpOrg/deox/issues/442">#442</a> A protobuf <code>oneof</code> as an enum, once enum variants take tags.</li>
-<li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An outside audit of std/crypto; the threat model and weekly fuzzing are in.</li>
 <li>No macros, by design, and no package ecosystem, a non-goal for now (<a href="SPEC.html#1-goals">SPEC §1</a>).</li>
   </ul>
   <p class="back"><a href="#top">↑ Top</a></p>
@@ -165,7 +162,7 @@
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
   <p class="badges">
     <span class="badge">BEST VIEWED AT ANY RESOLUTION</span>
     <span class="badge">NO GC INSIDE</span>

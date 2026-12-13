@@ -12,7 +12,7 @@ import (
 )
 
 // ConstLiteral writes a value the compiler computed (docs/consteval.md)
-// as deoxlang source of type t: the literal that `const NAME: T = ...`
+// as deox source of type t: the literal that `const NAME: T = ...`
 // takes, so that `deox expand PATH NAME` prints what the compiler
 // made of a const and deox check accepts it back. A value of a type
 // without literals, a List, or a float that is not finite, is an
@@ -89,13 +89,13 @@ func typeName(t types.Type) string {
 		if len(n.Args) > 0 {
 			var args []string
 			for _, a := range n.Args {
-				args = append(args, a.String())
+				args = append(args, types.LongString(a))
 			}
 			name += "[" + strings.Join(args, ", ") + "]"
 		}
 		return name
 	}
-	return t.String()
+	return types.LongString(t)
 }
 
 // writeList writes the elements of an array or a tuple, eight a line
@@ -134,7 +134,7 @@ func writeBasic(sb *strings.Builder, b *types.Basic, v *checker.Value) error {
 		sb.WriteString(quote(v.S, '"'))
 	case b.Kind == types.Rune:
 		sb.WriteString(quote(string(rune(v.Bits)), '\''))
-	case b.Kind == types.F32 || b.Kind == types.F64:
+	case b.Kind == types.F32 || b.IsDouble():
 		f := math.Float64frombits(v.Bits)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return fmt.Errorf("%v has no literal; compute it with math.nan() or math.inf() where it is used", f)

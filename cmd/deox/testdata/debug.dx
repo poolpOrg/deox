@@ -1,6 +1,7 @@
 // The program the debugger and panic-trace tests build: the tests name
 // its lines, so a change here moves the numbers in main_test.go.
 import "os"
+import "task"
 
 struct Point {
     x: int
@@ -23,7 +24,7 @@ fn inner(n: int, names: List[string]) -> int {
 }
 
 fn outer(n: int) -> int {
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("a")
     let p = Point{ x: n, y: 1 }
     let s = p.sum()
@@ -31,37 +32,40 @@ fn outer(n: int) -> int {
     return r + 1
 }
 
-fn worker(c: own chan int, n: int) {
+@noinline fn worker(c: chan int, n: int) {
     let v = outer(n)
     c <- v
 }
 
 fn main() {
     let first = outer(1)
-    print(f"first {first}")
+    println(f"first {first}")
     let args = os.args()
     let mode = args.get(1) or "none"
     let c = chan int()
-    let c2 = c.copy()
+    let c2 = c
+    let tasks = task.group()
     if mode == "main" {
         let m = outer(5)
-        print(f"unreachable {m}")
+        println(f"unreachable {m}")
     } else if mode == "task" {
-        spawn worker(c.copy(), 7)
+        let cw = c
+        tasks.start(fn() { worker(cw, 7) })
     } else if mode == "closure" {
-        spawn fn() {
+        tasks.start(fn() {
             let w = outer(9)
             c2 <- w
-        }
+        })
     } else if mode == "apply" {
         let f = fn(n: int) -> int {
             return outer(n)
         }
         let m = f(4)
-        print(f"unreachable {m}")
+        println(f"unreachable {m}")
     } else {
-        spawn worker(c.copy(), 0)
+        let cw = c
+        tasks.start(fn() { worker(cw, 0) })
     }
     let got = <-c or 0
-    print(f"got {got}")
+    println(f"got {got}")
 }

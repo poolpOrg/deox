@@ -84,6 +84,12 @@ process.exitCode = r.code;
 // gave it, writes others, and fetches from a server.
 func TestWeb(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWeb(t, backend) })
+	}
+}
+
+func testWeb(t *testing.T, backend string) {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
@@ -94,7 +100,7 @@ func TestWeb(t *testing.T) {
 	site := func(t *testing.T, src, name string) string {
 		t.Helper()
 		out := filepath.Join(dir, name)
-		if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+		if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-o", out, src); code != 0 {
 			t.Fatalf("deox web %s: exit %d\n%s%s", name, code, o, errs)
 		}
 		for _, f := range []string{"app.wasm", "deox_host.js", "index.html"} {
@@ -113,14 +119,20 @@ func TestWeb(t *testing.T) {
 		}
 		// A browser without JSPI (docs/web-event-loop.md, step 4): the
 		// host has one way to wait, the page's event loop, and does not
-		// look for JSPI to pick another.
+		// look for JSPI to pick another. A page built without -jspi has
+		// none of the -jspi run loop either (#1463): no name of JSPI's
+		// and no dx_jspi_ export, only the line that tells a -jspi
+		// module by its import of dx.park, to refuse it.
 		host, err := os.ReadFile(filepath.Join(out, "deox_host.js"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"Suspending", "promising"} {
+		if !strings.Contains(string(host), `const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");`) {
+			t.Errorf("deox_host.js does not tell a -jspi module by its import of dx.park")
+		}
+		for _, name := range []string{"Suspending", "promising", "dx_jspi_", "jspiPark", "// jspi"} {
 			if strings.Contains(string(host), name) {
-				t.Errorf("deox_host.js names WebAssembly.%s: a browser without JSPI would run another path", name)
+				t.Errorf("a page built without -jspi has %q in its deox_host.js: the -jspi run loop is downloaded by a page that cannot use it", name)
 			}
 		}
 		return out
@@ -166,45 +178,117 @@ func TestWeb(t *testing.T) {
 	t.Run("page", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, _ := io.ReadAll(r.Body)
-			if r.URL.Path == "/missing" {
+			switch r.URL.Path {
+			case "/missing":
 				http.NotFound(w, r)
+				return
+			case "/slow":
+				// Longer than the program waits: its timeout, its
+				// context or its stop channel ends the request first.
+				select {
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
+				return
+			case "/moved":
+				http.Redirect(w, r, "/hello", http.StatusFound)
+				return
+			case "/headers":
+				w.Header().Set("X-Reply", "got "+r.Header.Get("X-Token"))
+				w.Header().Add("X-Many", "one")
+				w.Header().Add("X-Many", "two")
+				w.WriteHeader(http.StatusCreated)
+				fmt.Fprintf(w, "%s %s", r.Method, body)
 				return
 			}
 			fmt.Fprintf(w, "%s %s %s %s", r.Method, r.URL.Path, r.Header.Get("Content-Type"), body)
 		}))
 		defer srv.Close()
 		src := filepath.Join(dir, "page.dx")
-		text := `import "io"
+		text := `import "context"
+import "net/http"
 import "os"
 import "strings"
+import "task"
 import "time"
 import "web"
 
-fn main() -> Result[(), io.Error] {
+fn main() -> Result[(), Error] {
     let c = chan int()
+    let g = task.group()
+    // Each task wakes a fixed time after one instant, 300, 200 and
+    // 100 ms for 0, 1 and 2, whenever it started: a task the runner
+    // starts late sleeps that much less, so the order is the deadlines'
+    // and not the start times' (it once read 201 on a loaded runner
+    // when each slept 20 ms steps from its own start). The 100 ms steps
+    // leave a task that much room to start late.
+    let start = time.now()
     for i in 0..3 {
-        let tx = c.copy()
-        spawn fn() {
-            time.sleep(time.milliseconds(20 * (3 - i)))
+        let tx = c
+        g.start(fn() {
+            let wake = time.milliseconds(100 * (3 - i)) - time.since(start)
+            if wake > time.milliseconds(0) { time.sleep(wake) }
             tx <- i
-        }
+        })
     }
     let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
-    print(f"woke in order {order}")
-    print(f"given: {strings.trim_space(os.read_file("/data/in.txt")?)}")
+    println(f"woke in order {order}")
+    println(f"given: {strings.trim_space(os.read_file("/data/in.txt")?)}")
     os.write_file("/data/out.txt", "written")?
-    print(f"listed: {os.list_dir("/data")?.len()}")
+    println(f"listed: {os.list_dir("/data")?.len()}")
     let args = os.args()
     let base = args.get(1) or ""
     let got = web.get(base + "/hello")?
-    print(f"get: {got.status} {got.body}")
+    println(f"get: {got.status} {got.body}")
     let sent = web.post(base + "/echo", "application/json", "{}")?
-    print(f"post: {sent.status} {sent.body}")
-    print(f"missing: {web.get(base + "/missing")?.status}")
+    println(f"post: {sent.status} {sent.body}")
+    println(f"missing: {web.get(base + "/missing")?.status}")
     match web.get("http://127.0.0.1:1/") {
-        Ok(_)  => print("a closed port answered")
-        Err(e) => print(f"refused: {e}")
+        Ok(_)  => println("a closed port answered")
+        Err(e) => println(f"refused: {e.message()}")
+    }
+    // Any method, headers both ways, the status and the URL that answered.
+    let mut req = http.request("put", base + "/headers", "payload")?
+    req.headers.set("X-Token", "t1")
+    let r = web.client().send(req)?
+    println(f"put: {r.status} {r.ok()} {r.body} {r.headers.get("x-reply") or "none"} {r.headers.get_all("X-Many").len()}")
+    let h = web.client().head(base + "/hello")?
+    println(f"head: {h.status} {h.body.len()}")
+    let moved = web.get(base + "/moved")?
+    println(f"moved: {moved.status} {strings.ends_with(moved.url, "/hello")}")
+    let mut strict = web.client()
+    strict.follow_redirects = false
+    match strict.get(base + "/moved") {
+        Ok(_)  => println("a refused redirect was followed")
+        Err(e) => println(f"not followed: {web.is_cancelled(e)} {web.is_timeout(e)}")
+    }
+    match web.client().send(http.request("GET", base + "/hello", "a body")?) {
+        Ok(_)  => println("a GET with a body was sent")
+        Err(e) => println(e.message())
+    }
+    // Ended three ways: the client's timeout, a context, a stop channel.
+    let mut quick = web.client()
+    quick.timeout = time.milliseconds(100)
+    match quick.get(base + "/slow") {
+        Ok(_)  => println("the slow one answered")
+        Err(e) => println(f"timeout: {web.is_timeout(e)} {e.message()}")
+    }
+    let ctx = context.with_timeout(context.background(), time.milliseconds(100))
+    match web.get_ctx(ctx, base + "/slow") {
+        Ok(_)  => println("the slow one answered")
+        Err(e) => println(f"context: {web.is_cancelled(e)} {e.message()}")
+    }
+    let stop = chan ()()
+    let g2 = task.group()
+    let closer = stop
+    g2.start(fn() {
+        time.sleep(time.milliseconds(100))
+        close(closer)
+    })
+    match web.client().send_until(http.request("GET", base + "/slow", "")?, stop) {
+        Ok(_)  => println("the slow one answered")
+        Err(e) => println(f"stopped: {web.is_cancelled(e)}")
     }
     return Ok
 }
@@ -213,7 +297,9 @@ fn main() -> Result[(), io.Error] {
 			t.Fatal(err)
 		}
 		s := site(t, src, "page")
-		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: I/O error\n"
+		want := "woke in order 210\ngiven: from the page\nlisted: 2\nget: 200 GET /hello  \npost: 200 POST /echo application/json {}\nmissing: 404\nrefused: web: GET http://127.0.0.1:1/: the page could not fetch it\n" +
+			"put: 201 true PUT payload got t1 1\nhead: 200 0\nmoved: 200 true\nnot followed: false false\n" +
+			"web: malformed request: a GET has no body\ntimeout: true web: timeout\ncontext: true web: cancelled\nstopped: true\n"
 		for _, runner := range []string{"run.mjs", "nojspi.mjs"} {
 			got, err := nodeWith(runner, s, srv.URL)
 			if err != nil || got != want {
@@ -255,23 +341,25 @@ fn main() -> Result[(), io.Error] {
 		defer srv.Close()
 		src := filepath.Join(dir, "parks.dx")
 		text := `import "os"
+import "task"
 import "web"
 
 fn main() {
     let args = os.args()
     let base = args.get(1) or ""
     let c = chan string()
+    let g = task.group()
     for name in ["/a", "/b"] {
         let url = base + name
-        let tx = c.copy()
-        spawn fn() {
+        let tx = c
+        g.start(fn() {
             match web.get(url) {
                 Ok(r)  => tx <- f"{r.status} {r.body}"
                 Err(e) => tx <- f"{e}"
             }
-        }
+        })
     }
-    for _ in 0..2 { print(<-c or "closed") }
+    for _ in 0..2 { println(<-c or "closed") }
 }
 `
 		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
@@ -304,7 +392,7 @@ extern "js" fn note(x: u64)
 fn main() {
     unsafe {
         note(18446744073709551615)
-        print(f"{add(2, 3)} {twice(1 << 40)} {half(3.0)} {is_big(3.5)} {is_big(0.5)} {wrap(300)} {neg(200)}")
+        println(f"{add(2, 3)} {twice(1 << 40)} {half(3.0)} {is_big(3.5)} {is_big(0.5)} {wrap(300)} {neg(200)}")
     }
 }
 `
@@ -347,21 +435,31 @@ export function note(x) { console.log("note " + x); }
 	// ticks meanwhile. Where the page has JSPI it prints the same.
 	t.Run("nojspi", func(t *testing.T) {
 		src := filepath.Join(dir, "sleeps.dx")
-		text := `import "time"
+		text := `import "task"
+import "time"
 
 fn main() {
     let c = chan int()
+    let g = task.group()
+    // Each task wakes a fixed time after one instant, 300, 200 and
+    // 100 ms for 0, 1 and 2, whenever it started: a task the runner
+    // starts late sleeps that much less, so the order is the deadlines'
+    // and not the start times' (it once read 201 on a loaded runner
+    // when each slept 20 ms steps from its own start). The 100 ms steps
+    // leave a task that much room to start late.
+    let start = time.now()
     for i in 0..3 {
-        let tx = c.copy()
-        spawn fn() {
-            time.sleep(time.milliseconds(20 * (3 - i)))
+        let tx = c
+        g.start(fn() {
+            let wake = time.milliseconds(100 * (3 - i)) - time.since(start)
+            if wake > time.milliseconds(0) { time.sleep(wake) }
             tx <- i
-        }
+        })
     }
     let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
     time.sleep(time.milliseconds(30))
-    print(f"woke in order {order}")
+    println(f"woke in order {order}")
 }
 `
 		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
@@ -420,13 +518,13 @@ fn main() {
         // comes back as it went, and JS sees characters, not bytes.
         for s in ["", "a", "é", "€", "😀", "a€😀é"] {
             let back = echo(s)
-            print(f"{back == s} {back.len()} {units(s)}")
+            println(f"{back == s} {back.len()} {units(s)}")
         }
-        let mut buf = List[u8]()
+        let mut buf = [u8][]
         for i in 0..32 {
             buf.push(i as u8)
         }
-        print(f"{sum(buf[..])}")
+        println(f"{sum(buf[..])}")
         fill(&buf[..])
         let mut zeros = 0
         for b in buf {
@@ -434,25 +532,25 @@ fn main() {
                 zeros += 1
             }
         }
-        print(f"filled {zeros < 8}")
-        print(raised(true, 4294967295, 18446744073709551615))
-        print(num(parse("1.5")))
-        print(num(parse("{")))
-        print(text(named(true)))
-        print(text(named(false)))
+        println(f"filled {zeros < 8}")
+        println(raised(true, 4294967295, 18446744073709551615))
+        println(num(parse("1.5")))
+        println(num(parse("{")))
+        println(text(named(true)))
+        println(text(named(false)))
         match check(true) {
-            Ok(_)  => print("checked")
-            Err(e) => print(e.message())
+            Ok(_)  => println("checked")
+            Err(e) => println(e.message())
         }
         match check(false) {
-            Ok(_)  => print("checked")
-            Err(e) => print(e.message())
+            Ok(_)  => println("checked")
+            Err(e) => println(e.message())
         }
-        print(big(top()))
-        print(int64(wrong()))
+        println(big(top()))
+        println(int64(wrong()))
         boom()
     }
-    print("not reached")
+    println("not reached")
 }
 `
 		js := `export function echo(s) { return s; }
@@ -525,32 +623,32 @@ fn show(r: Result[js.Value, js.Error]) -> string {
 }
 
 fn main() {
-    let none = List[js.Value]()
+    let none = [js.Value][]
     let mut o = js.null()
     unsafe {
         o = make(3.0)
-        print(f"{total(o)} {o.kind()}")
-        print(show(maybe(true)))
-        print(show(maybe(false)))
+        println(f"{total(o)} {o.kind()}")
+        println(show(maybe(true)))
+        println(show(maybe(false)))
     }
     let m = js.global().get("Math")
-    print(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)][..])))
-    print(show(m.call("nope", none[..])))
-    match js.global().get("Date").new([js.Value.from_f64(5.0)][..]) {
-        Ok(d) => print(show(d.call("getTime", none[..])))
-        Err(e) => print(e.message())
+    println(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)])))
+    println(show(m.call("nope", none[..])))
+    match js.global().get("Date").new([js.Value.from_f64(5.0)]) {
+        Ok(d) => println(show(d.call("getTime", none[..])))
+        Err(e) => println(e.message())
     }
     let s = js.Value.from_string("héllo")
     let text = s.as_string() or ""
-    print(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
-    let back = js.Value.from_bytes([1 as u8, 2, 3][..]).bytes() or List[u8]()
-    print(f"{back.len()} {back[2]} {s.bytes() == None}")
+    println(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
+    let back = js.Value.from_bytes([1 as u8, 2, 3]).bytes() or [u8][]
+    println(f"{back.len()} {back[2]} {s.bytes() == None}")
     let a = js.array()
     a.push(o.copy())
     a.push(js.Value.from_f64(4.0))
     o.set("n", js.Value.from_f64(5.0))
-    print(f"{num(a.index(0).get("n"))} {num(a.index(1))} {num(a.get("length"))}")
-    print(f"{js.null().kind()} {js.undefined().kind()} {a.kind()} {m.get("max").kind()} {js.global().kind()}")
+    println(f"{num(a.index(0).get("n"))} {num(a.index(1))} {num(a.get("length"))}")
+    println(f"{js.null().kind()} {js.undefined().kind()} {a.kind()} {m.get("max").kind()} {js.global().kind()}")
     let before = js.live_values()
     for i in 0..1000000 {
         let v = js.Value.from_f64(i as f64)
@@ -558,7 +656,7 @@ fn main() {
         a.push(w)
         let _ = a.call("pop", none[..])
     }
-    print(f"live {js.live_values() - before} of {before}")
+    println(f"live {js.live_values() - before} of {before}")
 }
 `
 		js := `export function make(n) { return { n, items: [1, 2, 3] }; }
@@ -603,6 +701,7 @@ live 0 of 4
 		}
 		src := filepath.Join(pkg, "app_wasi.dx")
 		text := `import "js"
+import "task"
 import "time"
 
 extern "js" fn gate() -> js.Promise[string]
@@ -623,35 +722,36 @@ fn num(r: Result[f64, js.Error]) -> string {
 
 fn main() {
     let done = chan int()
-    let tx = done.copy()
+    let tx = done
+    let tasks = task.group()
     unsafe {
         let g = gate()
-        spawn fn() {
-            print("the other task runs")
+        tasks.start(fn() {
+            println("the other task runs")
             unsafe { open("opened by the other task") }
             tx <- 1
-        }
-        print(text(g.wait()))
+        })
+        println(text(g.wait()))
         let _ = <-done
-        print(num(refuse(5.0).wait()))
+        println(num(refuse(5.0).wait()))
         let early = resolved()
         time.sleep(time.milliseconds(5))
-        print(num(early.wait()))
+        println(num(early.wait()))
         match wrong().wait() {
-            Ok(v) => print(f"ok {v}")
-            Err(e) => print(f"err {e.message()}")
+            Ok(v) => println(f"ok {v}")
+            Err(e) => println(f"err {e.message()}")
         }
         match nothing(1.0).wait() {
-            Ok(_) => print("ok ()")
-            Err(e) => print(f"err {e.message()}")
+            Ok(_) => println("ok ()")
+            Err(e) => println(f"err {e.message()}")
         }
         let _ = refuse(1.0)
         match object().wait() {
-            Ok(v) => print(f"ok {v.get("a").as_f64() or 0.0}")
-            Err(e) => print(f"err {e.message()}")
+            Ok(v) => println(f"ok {v.get("a").as_f64() or 0.0}")
+            Err(e) => println(f"err {e.message()}")
         }
     }
-    print(f"live {js.live_values()}")
+    println(f"live {js.live_values()}")
 }
 `
 		js := `let opened;
@@ -719,7 +819,7 @@ extern "js" fn gate() -> js.Promise[string]
 }
 
 @export("later") fn later(s: string) -> js.Promise[string] {
-    let t = s.copy()
+    let t = s
     return js.promise(fn() -> Result[string, Error] {
         time.sleep(time.milliseconds(5))
         return Ok(f"later {t}")
@@ -742,17 +842,17 @@ fn main() {
     let mut seen = 0
     for ev in js.events(bus, "ping", 2) {
         let d = ev.get("detail").as_f64() or -1.0
-        print(f"event {d}")
+        println(f"event {d}")
         seen += 1
         if seen == 3 { break }
     }
     unsafe {
         match gate().wait() {
-            Ok(s) => print(s)
-            Err(e) => print(e.message())
+            Ok(s) => println(s)
+            Err(e) => println(e.message())
         }
     }
-    print(f"live {js.live_values()}")
+    println(f"live {js.live_values()}")
 }
 `
 		js := `let open;
@@ -806,8 +906,8 @@ fn main() {
     let args = os.args()
     let base = args.get(1) or ""
     match web.get(base + "/hi") {
-        Ok(r)  => print(f"{r.status} {r.body}")
-        Err(e) => print(f"{e}")
+        Ok(r)  => println(f"{r.status} {r.body}")
+        Err(e) => println(f"{e}")
     }
 }
 `
@@ -822,7 +922,7 @@ fn main() {
 			}
 		}
 		sleeps := filepath.Join(dir, "sleeps_only.dx")
-		if err := os.WriteFile(sleeps, []byte("import \"time\"\n\nfn main() {\n    time.sleep(time.milliseconds(30))\n    print(\"slept\")\n}\n"), 0o644); err != nil {
+		if err := os.WriteFile(sleeps, []byte("import \"time\"\n\nfn main() {\n    time.sleep(time.milliseconds(30))\n    println(\"slept\")\n}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		page := site(t, sleeps, "sleeps_only")

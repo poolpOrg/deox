@@ -1,0 +1,32 @@
+// A keyed state cannot be copied: AES's and AES-GCM's ciphers, an HMAC
+// and a KMAC each lie in one place, where they are wiped once their drop
+// has run (SPEC §4.6). A copy would be a second key schedule, or a
+// second keyed hash, that nothing wipes. A helper takes them borrowed;
+// a second HMAC from the same point is fresh(), which is wiped too.
+import "crypto/aes"
+import "crypto/aesgcm"
+import "crypto/hmac"
+import "crypto/sha256"
+import "crypto/sha3"
+
+fn keep(c: aes.Cipher) -> aes.Cipher => c
+
+fn main() {
+    let key = "0123456789abcdef"
+    let a = aes.new(key) or panic("aes")
+    let a2 = a.copy()  // ERROR "aes.Cipher cannot be copied"
+    let kept = keep(a)
+    let again = keep(a)  // ERROR "a was moved into keep at line 18"
+
+    let g = aesgcm.new(key) or panic("aesgcm")
+    let g2 = g.copy()  // ERROR "aesgcm.Cipher cannot be copied"
+
+    let m = hmac.new(sha256.hash, key)
+    let m2 = m.copy()  // ERROR "hmac.Mac[sha256.Hasher] cannot be copied"
+    let mut fresh = m.fresh()
+    fresh.update("a message")
+    discard fresh.sum()
+
+    let k = sha3.new_kmac128(key, "")
+    let k2 = k.copy()  // ERROR "sha3.Kmac cannot be copied"
+}

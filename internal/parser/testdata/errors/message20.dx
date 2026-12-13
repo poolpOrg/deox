@@ -1,0 +1,4 @@
+fn main() {
+    let mut n = 0
+    @bound(4) n += 1
+}

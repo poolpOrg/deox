@@ -1,8 +1,9 @@
 import "os"
+import "task"
 
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: ref mut Node?
 }
 
 @test fn live_boxes_counts_handles() {
@@ -29,7 +30,7 @@ struct Node {
 
 // A recursion that uses its stack: every level calls the next, comes
 // back and adds one. At the bottom it notes how much stack is left.
-fn sound(n: int, low: mut size, marks: mut List[int]) -> int {
+fn sound(n: int, low: mut int, marks: mut List[int]) -> int {
     if n == 0 {
         low = stack_remaining()
         return 0
@@ -40,17 +41,17 @@ fn sound(n: int, low: mut size, marks: mut List[int]) -> int {
 }
 
 fn depth(n: int) -> int {
-    let mut low: size = 0
-    let mut marks = List[int]()
+    let mut low: int = 0
+    let mut marks = [int][]
     return sound(n, &low, &marks)
 }
 
 // What one level of sound costs in bytes of stack, in this build: an
 // instrumented or unoptimised one spends several times what a release
 // build does, so the tests below ask instead of assuming.
-fn level_cost() -> size {
-    let mut low: size = 0
-    let mut marks = List[int]()
+fn level_cost() -> int {
+    let mut low: int = 0
+    let mut marks = [int][]
     let before = stack_remaining()
     sound(64, &low, &marks)
     return (before - low) / 64 + 1
@@ -58,15 +59,13 @@ fn level_cost() -> size {
 
 // The levels of sound that fit in three quarters of the stack this is
 // called on.
-fn levels_that_fit(cost: size) -> int {
-    return (stack_remaining() / 4 * 3 / cost) as int
-}
+fn levels_that_fit(cost: int) -> int => (stack_remaining() / 4 * 3 / cost) as int
 
 @test fn stack_remaining_follows_the_stack() {
     let here = stack_remaining()
     assert(here > 65536, f"a test starts with room: {here}")
-    let mut low: size = 0
-    let mut marks = List[int]()
+    let mut low: int = 0
+    let mut marks = [int][]
     sound(64, &low, &marks)
     assert(low < here && here - low < 65536, f"sixty-four levels down there is less, by what they cost: {here} then {low}")
     assert(stack_remaining() == here, "and the same again once they have returned")
@@ -81,16 +80,16 @@ fn levels_that_fit(cost: size) -> int {
     let deep = with_stack_get(64 << 20, fn() => levels_that_fit(cost))
     assert(deep > 4 * mine && deep > 100000, f"64 MiB hold {deep} levels of {cost} bytes, the test's own stack {mine}")
     assert(with_stack_get(64 << 20, fn() => depth(deep)) == deep, f"{deep} levels on 64 MiB")
-    let mut marks = List[int]()
-    let mut low: size = 0
+    let mut marks = [int][]
+    let mut low: int = 0
     with_stack(64 << 20, fn() { sound(deep, &low, &marks) })
-    assert(marks.len() == (deep / 100000) as size && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
+    assert(marks.len() == (deep / 100000) as int && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
     assert(depth(100) == 100, "and the task is back on its own stack")
 }
 
 @test fn with_stack_returns_what_the_closure_returns() -> Result[(), string] {
     let words = with_stack_get(1 << 20, fn() {
-        let mut out = List[string]()
+        let mut out = [string][]
         out.push("an owned value")
         out.push("crosses back")
         return out
@@ -112,11 +111,12 @@ fn levels_that_fit(cost: size) -> int {
     assert(inner == unit / 2 + 4 * unit, "a larger stack inside a smaller one")
     // The task waits for another while it is on the larger stack.
     let ch = chan int()
-    let tx = ch.copy()
-    spawn fn() {
+    let tx = ch
+    let g = task.group()
+    g.start(fn() {
         for i in 0..50 { tx <- with_stack_get(4 << 20, fn() => depth(2 * unit + i)) }
         close(tx)
-    }
+    })
     let total = with_stack_get(4 << 20, fn() {
         let mut sum = 0
         for v in ch { sum += v + depth(2 * unit) - 2 * unit }

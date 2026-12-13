@@ -1,0 +1,7 @@
+import si "units/si"
+
+fn main() {
+    let d: float[si.m] = 100.0
+    let t: float[si.s] = 9.58
+    println(f"{d + t}")
+}

@@ -15,21 +15,19 @@ struct Wal {
     file: os.File
 }
 
-fn line_of(payload: string) -> string {
-    return f"{payload}|{hash.fnv64(payload)}\n"
-}
+fn line_of(payload: string) -> string => f"{payload}|{hash.fnv64(payload)}\n"
 
 // The records at the start of data that check, and how many bytes they
 // fill.
-fn scan(data: string) -> (List[string], size) {
-    let mut out = List[string]()
-    let mut good: size = 0
+fn scan(data: string) -> (List[string], int) {
+    let mut out = [string][]
+    let mut good: int = 0
     for i in 0..data.len() {
         if data[i] != '\n' { continue }
-        let line = data[good..i].copy()
+        let line = data[good..i]
         let bar = strings.last_index(line, "|") or break
-        let payload = line[0..bar].copy()
-        if line[bar + 1..].copy() != f"{hash.fnv64(payload)}" { break }
+        let payload = line[0..bar]
+        if line[bar + 1..] != f"{hash.fnv64(payload)}" { break }
         out.push(payload)
         good = i + 1
     }
@@ -70,7 +68,7 @@ fn every_acknowledged_record_survives() -> Result[(), Error] {
     let path = dir + "/log"
     os.write_file(path, "")?
     sim.disk(sim.DiskFaults{ error: 0.02, short_write: 0.02, fsync: 0.02 })
-    let mut acked = List[string]()
+    let mut acked = [string][]
     let mut failed = 0
     let mut w = reopen(path)
     for i in 0..200 {
@@ -86,7 +84,7 @@ fn every_acknowledged_record_survives() -> Result[(), Error] {
     }
     sim.disk(sim.DiskFaults{ error: 0.0, short_write: 0.0, fsync: 0.0 })
     let (got, _) = scan(os.read_file(path)?)
-    let mut j: size = 0
+    let mut j: int = 0
     for r in got {
         if j < acked.len() && r == acked[j] { j += 1 }
     }
@@ -101,6 +99,9 @@ fn every_acknowledged_record_survives() -> Result[(), Error] {
 fn trusts_the_disk() -> Result[(), Error] {
     let dir = os.mkdir_temp("", "wal-*")?
     sim.disk(sim.DiskFaults{ error: 1.0, short_write: 0.0, fsync: 0.0 })
-    os.write_file(dir + "/log", "x")?
+    let wrote = os.write_file(dir + "/log", "x")
+    sim.disk(sim.DiskFaults{ error: 0.0, short_write: 0.0, fsync: 0.0 })
+    os.remove_all(dir)?
+    wrote?
     return Ok
 }

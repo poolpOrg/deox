@@ -1,0 +1,20 @@
+// A const that holds a default Option is folded at build time to None,
+// as the backends write a default at run time (SPEC §11.2, #1136), and
+// emitted as static data: a partial array literal, a struct, a tuple.
+struct Slot {
+    n: int
+    one: Option[int]
+    name: string
+}
+
+const table: [40]Option[int] = [40]Option[int]{ Some(7) }
+const slot: Slot = Slot()
+const pair: (int, Option[string]) = [1](int, Option[string]){}[0]
+
+fn main() {
+    let mut none = 0
+    for x in table {
+        if x.is_none() { none += 1 }
+    }
+    println(f"{table[0]} {none} {slot.one} {slot.n} '{slot.name}' {pair.1}")
+}

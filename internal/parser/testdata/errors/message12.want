@@ -1,0 +1,1 @@
+t.dx:1:21: a function type does not carry defaults: a call through a function value passes every argument

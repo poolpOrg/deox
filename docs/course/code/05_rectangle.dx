@@ -1,0 +1,26 @@
+/// A rectangle, by its width and its height.
+struct Rect {
+    width: int
+    height: int
+}
+
+/// area is a method: it reads the rectangle it is called on.
+fn (r: Rect) area() -> int => r.width * r.height
+
+/// is_square says whether the sides are the same.
+fn (r: Rect) is_square() -> bool => r.width == r.height
+
+/// grow changes the rectangle it is called on, which mut allows.
+fn (r: mut Rect) grow(by: int) {
+    r.width += by
+    r.height += by
+}
+
+fn main() {
+    let mut room = Rect{ width: 4, height: 3 }
+    println(f"{room} has area {room.area()}")
+    room.grow(1)
+    println(f"grown by 1: {room.width} by {room.height}, area {room.area()}")
+    let tile = Rect{ width: 2, height: 2 }
+    println(f"a square tile: {tile.is_square()}, a square room: {room.is_square()}")
+}

@@ -7,19 +7,20 @@ import "net"
 import "net/http"
 import "strings"
 import "sync"
+import "task"
 import "time"
 
 // A client's producer: count pieces of size bytes, or, for "lines",
 // a line each time turn gives one. made counts what it was asked for.
 struct Maker : http.Producer {
     kind: string
-    size: size
+    size: int
     count: int
     turn: chan ()
     made: sync.AtomicInt
 }
 
-fn (m: mut Maker) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (m: mut Maker) next(stop: chan ()) -> Result[string?, http.Error] {
     let n = m.made.add(1)
     if n > m.count {
         if m.kind == "fail" { return Err(http.Error.Malformed(what: "test producer")) }
@@ -27,18 +28,18 @@ fn (m: mut Maker) next(stop: chan ()) -> Result[Option[string], http.Error] {
     }
     if m.kind == "lines" {
         select {
-            case <-m.turn:
-                { }
-            case <-stop:
+            <-m.turn => {}
+            <-stop => {
                 return Ok(None)
+            }
         }
         return Ok(Some(f"ping {n}\n"))
     }
     return Ok(Some(strings.repeat("u", m.size)))
 }
 
-fn maker(kind: string, size: size, count: int) -> Maker {
-    return Maker{ kind: kind.copy(), size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
+fn maker(kind: string, size: int, count: int) -> Maker {
+    return Maker{ kind: kind, size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
 }
 
 // What a server's producer does with the request's body: it answers
@@ -48,11 +49,11 @@ struct Echo : http.Producer {
     held: string
 }
 
-fn (e: mut Echo) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (e: mut Echo) next(stop: chan ()) -> Result[string?, http.Error] {
     loop {
         if let Some(i) = strings.index(e.held, "\n") {
-            let line = e.held[..i].copy()
-            e.held = e.held[i + 1..].copy()
+            let line = e.held[..i]
+            e.held = e.held[i + 1..]
             return Ok(Some(strings.replace(line, "ping", "pong") + "\n"))
         }
         let piece = match e.body.next(65536) {
@@ -78,7 +79,7 @@ struct Reader : StreamHandler {
 
 // Reads a body to its end, or to its error.
 fn drain(b: mut Body) -> string {
-    let mut n: size = 0
+    let mut n: int = 0
     loop {
         match b.next(65536) {
             Ok(p)  => {
@@ -90,7 +91,7 @@ fn drain(b: mut Body) -> string {
     }
 }
 
-fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
+fn (r: Reader) open(req: http.Request, body: Body) -> http.Response {
     let p = req.path()
     let mut b = body
     if p == "/echo" { return http.streaming(200, "text/plain", Echo{ body: b, held: "" }) }
@@ -109,22 +110,25 @@ fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
     return http.response(200, got)
 }
 
-fn start_streams() -> (ClientConn, string, Seen) {
+fn start_streams() -> (ClientConn, string, Seen, task.Group) {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let seen = Seen{ out: chan string(16), gate: chan ()(1) }
-    spawn serve_streams(l, Reader{ seen: seen.copy() })
+    let g = task.group()
+    let mut listener = Some(l)
+    let h = Reader{ seen: seen }
+    g.start(fn() { if let Some(ln) = listener.take() { discard serve_streams(ln, h) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
-    return (cc, f"http://{addr}", seen)
+    return (cc, f"http://{addr}", seen, g)
 }
 
-fn streaming(base: string, path: string, m: own Maker) -> http.Request {
+fn streaming(base: string, path: string, m: Maker) -> http.Request {
     let req = http.streaming_request("POST", base + path, "application/x-test", m) or panic("request")
     return http.client().outgoing(req) or panic("outgoing")
 }
 
-@test fn a_request_streams_to_its_handler() -> Result[(), Error] {
-    let (cc, base, seen) = start_streams()
+@test fn a_request_streams_to_its_handler() -> ()! {
+    let (cc, base, seen, server) = start_streams()
     // Sixteen windows up: the handler's reading gives the window back.
     let big = maker("pieces", 16384, 64)
     let resp = cc.send(streaming(base, "/count", big.copy()), chan ()(1))?
@@ -142,8 +146,8 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-@test fn a_message_is_answered_with_a_message() -> Result[(), Error] {
-    let (cc, base, _) = start_streams()
+@test fn a_message_is_answered_with_a_message() -> ()! {
+    let (cc, base, _, server) = start_streams()
     let pings = maker("lines", 0, 3)
     let (head, body) = cc.open(streaming(base, "/echo", pings.copy()), time.after(5 * time.second))?
     assert(head.status == 200, f"{head.status}")
@@ -162,13 +166,15 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-@test fn a_slow_reader_holds_only_its_stream() -> Result[(), Error] {
-    let (cc, base, seen) = start_streams()
+@test fn a_slow_reader_holds_only_its_stream() -> ()! {
+    let (cc, base, seen, server) = start_streams()
     // /stall reads nothing until the gate opens: its client's producer
     // is held at the stream's window.
     let flood = maker("pieces", 1024, 100000)
     let stalled = streaming(base, "/stall", flood.copy())
-    spawn send_into(cc.copy(), stalled, chan string(1))
+    let mut sent = Some(stalled)
+    let c = cc.copy()
+    server.start(fn() { if let Some(req) = sent.take() { send_into(c.copy(), req, chan string(1)) } })
     time.sleep(300 * time.millisecond)
     let held = flood.made.load()
     assert(held < 100, f"{held} kibibytes made for a handler that reads nothing")
@@ -181,15 +187,15 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
+fn send_into(cc: ClientConn, req: http.Request, out: chan string) {
     out <- match cc.send(req, chan ()(1)) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
 
-@test fn a_request_ends_short() -> Result[(), Error] {
-    let (cc, base, seen) = start_streams()
+@test fn a_request_ends_short() -> ()! {
+    let (cc, base, seen, server) = start_streams()
     // A failing producer resets the stream: the handler reads an
     // error, and the caller gets the reset.
     let failing = maker("fail", 100, 3)
@@ -205,7 +211,9 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     let stop = chan ()(1)
     let out = chan string(1)
     let cut_req = streaming(base, "/count", lines.copy())
-    spawn send_until(cc.copy(), cut_req, stop.copy(), out.copy())
+    let mut cutting = Some(cut_req)
+    let (c, s, o) = (cc.copy(), stop, out)
+    server.start(fn() { if let Some(req) = cutting.take() { send_until(c.copy(), req, s, o) } })
     lines.turn <- ()
     time.sleep(100 * time.millisecond)
     close(stop)
@@ -222,16 +230,32 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     time.sleep(100 * time.millisecond)
     let made = rest.made.load()
     time.sleep(100 * time.millisecond)
-    assert(rest.made.load() == made && made < 100, f"{made} pieces made for a body nobody wanted")
+    // The stream's window holds this many pieces, and the producer
+    // may have one more ready.
+    let window = default_window / 1024 + 1
+    // The producer has stopped, and within a few windows. No count of
+    // pieces is the protocol's here: a server that has dropped a body
+    // gives its window back as the rest arrives (half a window at a
+    // time, on_data), until its answer and the reset after it are
+    // written, so what the client sends before it reads the reset is
+    // one window and whatever was given back meanwhile. With the
+    // update, the answer and the reset in one read that is one window;
+    // with the update in a read of its own it is two, which CI saw
+    // under load (128 pieces); each further read that brings an update
+    // and no reset adds half a window. Four windows leave room for
+    // four such reads, and are a long way from the hundred thousand
+    // pieces of a producer nobody stopped.
+    assert(rest.made.load() == made, f"{rest.made.load() - made} more pieces made after the answer")
+    assert(made <= 4 * window, f"{made} pieces made for a body nobody wanted, more than four windows of {window}")
     // The connection is still good.
     assert(cc.send(streaming(base, "/count", maker("pieces", 10, 2)), chan ()(1))?.body == "20", "after all that")
     cc.close()
     return Ok
 }
 
-fn send_until(cc: own ClientConn, req: own http.Request, stop: own chan (), out: own chan string) {
+fn send_until(cc: ClientConn, req: http.Request, stop: chan (), out: chan string) {
     out <- match cc.send(req, stop) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }

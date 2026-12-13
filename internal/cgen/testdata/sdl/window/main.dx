@@ -25,7 +25,7 @@ fn main() {
                 }
                 frames += 1
             }
-            print("window " + ffi.from_cstring(SDL.SDL_GetCurrentVideoDriver()))
+            println("window " + ffi.from_cstring(SDL.SDL_GetCurrentVideoDriver()))
             SDL.SDL_DestroyWindow(w)
             SDL.SDL_Quit()
         }

@@ -3,7 +3,7 @@ import "time"
 
 // On a host the latency is the host's, and setting it changes nothing;
 // under the simulator (-sched) the same round trip takes the latency set.
-@test fn a_round_trip_runs_either_way() -> Result[(), Error] {
+@test fn a_round_trip_runs_either_way() -> ()! {
     network().latency(2 * time.millisecond, 3 * time.millisecond)
     let l = net.listen("127.0.0.1:0")?
     let c = net.dial(l.addr())?

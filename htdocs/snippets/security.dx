@@ -8,17 +8,15 @@ import "zlib.h"
 link "z"
 
 struct Config {
-    port: Option[u16]
+    port: u16?
 }
 
 // There is no null: a port that may be missing is an Option, and the
 // code says what happens when it is.
-fn port_of(c: Config) -> u16 {
-    return c.port or 8080
-}
+fn port_of(c: Config) -> u16 => c.port or 8080
 
 // Every index is checked, and a check the loop proves is left out.
-fn sum(xs: []u64) -> Option[u64] {
+fn sum(xs: []u64) -> u64? {
     let mut t: u64 = 0
     for i in 0..xs.len() {
         t = u64.checked_add(t, xs[i])?  // None, not a wrapped total
@@ -71,6 +69,6 @@ fn verify_time(tag: string) {
 
 fn main() {
     let c = Config{ port: None }
-    print(f"{port_of(c)} {sum([1, 2, 3]) or 0} {checksum([1, 2, 3])}")
-    print(zlib_version())
+    println(f"{port_of(c)} {sum([1, 2, 3]) or 0} {checksum([1, 2, 3])}")
+    println(zlib_version())
 }

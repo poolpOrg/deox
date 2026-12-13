@@ -1,0 +1,536 @@
+// Device tensors against tensor.Tensor on the processor, on gpu.cpu()
+// and on a Vulkan device opened with gpu.open_flushing() (lavapipe in
+// CI): the element-wise operations, broadcast or not, and the sums bit
+// for bit; matmul bit for bit against a scalar product in its order,
+// and to a tolerance against tensor.Tensor's, whose f32 kernel uses
+// fma. The inputs are far from the subnormals, which the device
+// flushes.
+
+import "gpu"
+import "math"
+import "strings"
+import "tensor"
+
+// n pseudo-random f32s between -10 and 10, none of them 0.
+fn noise(n: int, seed: u64) -> List[f32] {
+    let mut s = seed
+    let mut out = List[f32].with_capacity(n)
+    for _ in 0..n {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        let x = ((s >> 40) % 20001) as f32 / 1000.0 - 10.0
+        out.push(if x == 0.0 { 0.5 } else { x })
+    }
+    return out
+}
+
+fn random(shape: []int, seed: u64) -> tensor.Tensor[f32] {
+    let mut n: int = 1
+    for d in shape { n *= d }
+    return tensor.from_list(noise(n, seed), shape)
+}
+
+// A shape, its literal typed as one.
+fn sh(xs: []int) -> List[int] {
+    let mut l = [int][]
+    for x in xs { l.push(x) }
+    return l
+}
+
+fn devices() -> Result[List[gpu.Device], gpu.Error] {
+    let mut l = [gpu.Device][]
+    l.push(gpu.cpu())
+    l.push(gpu.open_flushing()?)
+    return Ok(l)
+}
+
+// got is want, bit for bit, but that a 0 may stand for a -0: what the
+// GPU of the macOS runner, Apple's paravirtual device, makes of -0 * k
+// even with MoltenVK's fast math off and the kernel's
+// SignedZeroInfNanPreserve (docs/gpu.md, step 8).
+fn same_bits_but_zero_sign(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, not {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        let (g, w) = (got.data()[i], want.data()[i])
+        if f32.to_bits(g) != f32.to_bits(w) && !(g == 0.0 && w == 0.0) {
+            panic(f"{what}: element {i} is {g} on the device, {w} on the processor")
+        }
+    }
+}
+
+// Whether dev is the paravirtual GPU of a macOS virtual machine.
+fn paravirtual(dev: gpu.Device) -> bool => strings.contains(dev.name(), "Paravirtual")
+
+// got is want, bit for bit.
+fn same_bits(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, not {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        if f32.to_bits(got.data()[i]) != f32.to_bits(want.data()[i]) {
+            panic(f"{what}: element {i} is {got.data()[i]} on the device, {want.data()[i]} on the processor")
+        }
+    }
+}
+
+@test fn a_tensor_goes_up_and_comes_back() -> Result[(), gpu.Error] {
+    for dev in devices()? {
+        let t = random([3, 4], 1)
+        let d = upload(dev, t)?
+        assert(d.shape_text() == "[3, 4]" && d.len() == 12, d.shape_text())
+        same_bits(f"{dev.name()}: the round trip", d.to_host()?, t)
+        let s = upload(dev, tensor.from[f32]([2.5], []))?
+        assert(s.to_host()?.at([]) == 2.5, "a scalar")
+        let r = d.reshape([2, 6])
+        assert(r.shape_text() == "[2, 6]", "reshape moves the buffer")
+        same_bits(f"{dev.name()}: reshaped", r.to_host()?, t.reshape([2, 6]))
+    }
+    return Ok(())
+}
+
+@test fn what_upload_refuses() -> Result[(), gpu.Error] {
+    let dev = gpu.cpu()
+    match upload(dev, tensor.from[i32]([1], [1])) {
+        Ok(_)  => panic("an i32 tensor went up")
+        Err(e) => assert(e.message() == "gpu: a device tensor holds f32, f64, f16 or bf16 elements: convert the tensor with t.to[f32]() first (docs/tensors.md, \"On a device\")", e.message())
+    }
+    match upload(dev, tensor.zeros[f32]([0, 3])) {
+        Ok(_)  => panic("an empty tensor went up")
+        Err(e) => assert(e.message() == "gpu: a buffer holds at least one element", e.message())
+    }
+    return Ok(())
+}
+
+@test fn element_wise_operations_are_the_processors() -> Result[(), gpu.Error] {
+    let pairs = [
+        (sh([5]), sh([5])),
+        (sh([2, 3]), sh([3])),
+        (sh([2, 3]), sh([2, 1])),
+        (sh([3]), sh([3, 1])),
+        (sh([4, 1, 5]), sh([3, 1])),
+        (sh([1]), sh([4])),
+        (sh([2, 1, 3]), sh([1, 4, 1])),
+        (sh([3, 1, 2, 1]), sh([4, 1, 1])),
+        (sh([2, 3]), sh([2, 3])),
+    ]
+    for dev in devices()? {
+        let mut seed: u64 = 10
+        for (sa, sb) in pairs {
+            let a = random(sa[..], seed)
+            let b = random(sb[..], seed + 1)
+            seed += 2
+            let ga = upload(dev, a)?
+            let gb = upload(dev, b)?
+            let what = f"{dev.name()}: {a.shape_text()} and {b.shape_text()}"
+            same_bits(f"{what}: +", ga.add(gb)?.to_host()?, a + b)
+            same_bits(f"{what}: -", ga.sub(gb)?.to_host()?, a - b)
+            same_bits(f"{what}: *", ga.mul(gb)?.to_host()?, a * b)
+            same_bits(f"{what}: /", ga.div(gb)?.to_host()?, a / b)
+            same_bits(f"{what}: + reversed", gb.add(ga)?.to_host()?, b + a)
+        }
+        let s = upload(dev, tensor.from[f32]([3.0], []))?
+        let m = random([2, 3], 99)
+        let gm = upload(dev, m)?
+        same_bits(f"{dev.name()}: a scalar", gm.mul(s)?.to_host()?, m * tensor.from[f32]([3.0], []))
+    }
+    return Ok(())
+}
+
+@test fn neg_scale_and_relu_are_the_processors() -> Result[(), gpu.Error] {
+    for dev in devices()? {
+        let mut v = noise(64, 5)
+        v.push(0.0)
+        v.push(-0.0)
+        let t = tensor.from_list(v, [2, 33])
+        let g = upload(dev, t)?
+        same_bits(f"{dev.name()}: neg", g.neg()?.to_host()?, -t)
+        if paravirtual(dev) {
+            same_bits_but_zero_sign(f"{dev.name()}: scale", g.scale(0.37)?.to_host()?, t * 0.37)
+        } else {
+            same_bits(f"{dev.name()}: scale", g.scale(0.37)?.to_host()?, t * 0.37)
+        }
+        same_bits(f"{dev.name()}: relu", g.relu()?.to_host()?, t.relu())
+    }
+    return Ok(())
+}
+
+@test fn sums_are_the_processors_in_its_order() -> Result[(), gpu.Error] {
+    for dev in devices()? {
+        let t = random([4, 3, 5], 21)
+        let g = upload(dev, t)?
+        let what = f"{dev.name()}: {t.shape_text()}"
+        for target in [sh([3, 5]), sh([4, 1, 5]), sh([1, 3, 1]), sh([5]), sh([1, 1, 1])] {
+            same_bits(f"{what} to {target.len()} axes", g.sum_to(target[..])?.to_host()?, t.sum_to(target[..]))
+        }
+        same_bits(f"{what} to itself", g.sum_to([4, 3, 5])?.to_host()?, t)
+        for k in 0..3 {
+            let axis = k as int
+            same_bits(f"{what} along {axis}", g.sum_along(axis)?.to_host()?, t.sum_along(axis))
+        }
+    }
+    return Ok(())
+}
+
+// The product with each element's k products added in order, each
+// rounded: what the device computes.
+fn scalar_matmul(a: tensor.Tensor[f32], b: tensor.Tensor[f32]) -> tensor.Tensor[f32] {
+    let m = a.shape()[0]
+    let k = a.shape()[1]
+    let vector = b.rank() == 1
+    let n = if vector { 1 } else { b.shape()[1] }
+    let mut out = List[f32].with_capacity(m * n)
+    for r in 0..m {
+        for c in 0..n {
+            let mut acc: f32 = 0.0
+            for t in 0..k {
+                acc = acc + a.data()[r * k + t] * b.data()[t * n + c]
+            }
+            out.push(acc)
+        }
+    }
+    if vector {
+        return tensor.from_list(out, [m])
+    }
+    return tensor.from_list(out, [m, n])
+}
+
+@test fn matmul_sums_in_order() -> Result[(), gpu.Error] {
+    let shapes = [
+        (sh([16, 16]), sh([16, 16])),
+        (sh([37, 29]), sh([29, 41])),
+        (sh([1, 70]), sh([70, 3])),
+        (sh([5, 7]), sh([7])),
+        (sh([33, 1]), sh([1, 17])),
+    ]
+    for dev in devices()? {
+        let mut seed: u64 = 40
+        for (sa, sb) in shapes {
+            let a = random(sa[..], seed)
+            let b = random(sb[..], seed + 1)
+            seed += 2
+            let what = f"{dev.name()}: {a.shape_text()} by {b.shape_text()}"
+            let got = upload(dev, a)?.matmul(upload(dev, b)?)?.to_host()?
+            same_bits(what, got, scalar_matmul(a, b))
+            // tensor.Tensor's kernel adds eight lanes with fma.
+            let near = a.matmul(b)
+            for i in 0..near.len() {
+                let x = got.data()[i] as float
+                let y = near.data()[i] as float
+                assert(math.abs(x - y) <= 1e-4 * (1.0 + math.abs(y)), f"{what}: element {i} is {x}, and tensor.Tensor's {y}")
+            }
+        }
+    }
+    return Ok(())
+}
+
+// got is want, bit for bit, a NaN for a NaN.
+fn same_bits_or_nan(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, not {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        let (g, w) = (got.data()[i], want.data()[i])
+        if f32.to_bits(g) != f32.to_bits(w) && !(g != g && w != w) {
+            panic(f"{what}: element {i} is {g} on the device, {w} on the processor")
+        }
+    }
+}
+
+fn of(xs: []f32) -> tensor.Tensor[f32] {
+    let mut l: List[f32] = []
+    for x in xs { l.push(x) }
+    return tensor.from_list(l, sh([xs.len()])[..])
+}
+
+@test fn exp_and_log_are_the_processors() -> Result[(), gpu.Error] {
+    let inf = f32.from_bits(0x7f800000)
+    let nan = f32.from_bits(0x7fc00000)
+    // The edges of each, none whose result is a subnormal, which the
+    // device flushes.
+    let exps = of([
+        0.0,
+        -0.0,
+        inf,
+        0.0 - inf,
+        nan,
+        1.0,
+        -1.0,
+        88.72283172607421875,
+        88.75,
+        -87.0,
+        50.5,
+        0.000001,
+    ])
+    let logs = of([
+        1.0,
+        2.0,
+        0.0,
+        -0.0,
+        inf,
+        -1.0,
+        nan,
+        0.000000000000000000000000000001,
+        300000000000000000000000000000000000000.0,
+        0.999999,
+        1.000001,
+    ])
+    for dev in devices()? {
+        for shape in [sh([1]), sh([7, 3]), sh([2, 3, 64]), sh([4097])] {
+            let a = random(shape[..], 70 + shape.len() as u64)
+            let what = f"{dev.name()}: {a.shape_text()}"
+            same_bits_or_nan(f"{what}: exp", upload(dev, a)?.exp()?.to_host()?, a.exp())
+            let mut pos: List[f32] = []
+            for x in a.data() { pos.push(if x < 0.0 { 0.0 - x } else { x }) }
+            let p = tensor.from_list(pos, shape[..])
+            same_bits_or_nan(f"{what}: log", upload(dev, p)?.log()?.to_host()?, p.log())
+        }
+        same_bits_or_nan(f"{dev.name()}: exp's edges", upload(dev, exps)?.exp()?.to_host()?, exps.exp())
+        same_bits_or_nan(f"{dev.name()}: log's edges", upload(dev, logs)?.log()?.to_host()?, logs.log())
+    }
+    return Ok(())
+}
+
+@test fn tanh_is_the_processors() -> Result[(), gpu.Error] {
+    let inf = f32.from_bits(0x7f800000)
+    let nan = f32.from_bits(0x7fc00000)
+    // The edges of each of math.tanh_f32's four ranges.
+    let edges = of([
+        0.0,
+        -0.0,
+        inf,
+        0.0 - inf,
+        nan,
+        0.0001,
+        0.625,
+        -0.6249999,
+        0.8125,
+        1.0,
+        -1.0000001,
+        3.5,
+        9.0,
+        -9.5,
+    ])
+    for dev in devices()? {
+        for shape in [sh([1]), sh([7, 3]), sh([4097])] {
+            // Spread over -6..6, across every range.
+            let a = random(shape[..], 80 + shape.len() as u64) * 6.0
+            let what = f"{dev.name()}: {a.shape_text()}"
+            same_bits_or_nan(f"{what}: tanh", upload(dev, a)?.tanh()?.to_host()?, a.tanh())
+        }
+        same_bits_or_nan(f"{dev.name()}: tanh's edges", upload(dev, edges)?.tanh()?.to_host()?, edges.tanh())
+    }
+    return Ok(())
+}
+
+@test fn softmax_is_the_processors() -> Result[(), gpu.Error] {
+    let inf = f32.from_bits(0x7f800000)
+    let nan = f32.from_bits(0x7fc00000)
+    let mut cases: List[tensor.Tensor[f32]] = []
+    for n in [1 as int, 7, 8, 64, 1000] { cases.push(random(sh([3, n])[..], 90 + n as u64)) }
+    cases.push(random(sh([2, 3, 11])[..], 99))
+    let mut equal: List[f32] = []
+    for _ in 0..(13 as int) { equal.push(2.5) }
+    cases.push(tensor.from_list(equal, sh([1, 13])[..]))
+    let mut odd = noise(18, 7)
+    odd[3] = 0.0 - inf
+    odd[11] = 0.0 - inf
+    odd[16] = nan
+    cases.push(tensor.from_list(odd, sh([2, 9])[..]))
+    for dev in devices()? {
+        for t in cases {
+            let last = t.shape().len() - 1
+            same_bits_or_nan(f"{dev.name()}: softmax of {t.shape_text()}", upload(dev, t)?.softmax(last)?.to_host()?, t.softmax(last))
+        }
+    }
+    return Ok(())
+}
+
+// --- f16 and bf16 ---------------------------------------------------
+
+// got is want, each widened to f32, bit for bit, a NaN for a NaN.
+fn same_half[T: numeric](what: string, got: tensor.Tensor[T], want: tensor.Tensor[T]) {
+    same_bits_or_nan(what, got.to[f32](), want.to[f32]())
+}
+
+fn every_pattern[T: numeric](dev: gpu.Device, name: string, from: fn(u16) -> T, bits: fn(T) -> u16) -> Result[(), gpu.Error] {
+    let mut xs: List[T] = []
+    for b in 0..65536 { xs.push(from(b as u16)) }
+    xs.push(from(0x3c00))
+    let t = tensor.from_list(xs, sh([65537])[..])
+    let back = upload(dev, t)?.to_host()?
+    for k in 0..t.len() {
+        if bits(back.data()[k]) != bits(t.data()[k]) {
+            panic(f"{dev.name()}: {name} element {k} came back as {bits(back.data()[k])}")
+        }
+    }
+    return Ok(())
+}
+
+fn half_ops[T: numeric](dev: gpu.Device, name: string) -> Result[(), gpu.Error] {
+    let pairs = [
+        (sh([7, 3]), sh([7, 3])),
+        (sh([4, 5]), sh([5])),
+        (sh([3, 1]), sh([1, 6])),
+        (sh([9]), sh([1])),
+    ]
+    let mut seed: u64 = 200
+    for (sa, sb) in pairs {
+        let a = random(sa[..], seed).to[T]()
+        let b = random(sb[..], seed + 1).to[T]()
+        seed += 2
+        let what = f"{dev.name()}: {name} {a.shape_text()} and {b.shape_text()}"
+        let (da, db) = (upload(dev, a)?, upload(dev, b)?)
+        same_half(f"{what}: +", da.add(db)?.to_host()?, a + b)
+        same_half(f"{what}: -", da.sub(db)?.to_host()?, a - b)
+        same_half(f"{what}: *", da.mul(db)?.to_host()?, a * b)
+        same_half(f"{what}: /", da.div(db)?.to_host()?, a / b)
+    }
+    let t = random(sh([6, 11])[..], 300).to[T]()
+    let dt = upload(dev, t)?
+    let what = f"{dev.name()}: {name} {t.shape_text()}"
+    same_half(f"{what}: neg", dt.neg()?.to_host()?, t.neg())
+    same_half(f"{what}: scale", dt.scale(0.375 as f32 as T)?.to_host()?, t * (0.375 as f32 as T))
+    same_half(f"{what}: relu", dt.relu()?.to_host()?, t.relu())
+    same_half(f"{what}: exp", dt.exp()?.to_host()?, t.exp())
+    same_half(f"{what}: log", upload(dev, t.relu())?.log()?.to_host()?, t.relu().log())
+    same_half(f"{what}: tanh", dt.tanh()?.to_host()?, t.tanh())
+    same_half(f"{what}: softmax", dt.softmax(1)?.to_host()?, t.softmax(1))
+    same_half(f"{what}: sum_to [1, 11]", dt.sum_to([1, 11])?.to_host()?, t.sum_to([1, 11]))
+    same_half(f"{what}: sum_to [6, 1]", dt.sum_to([6, 1])?.to_host()?, t.sum_to([6, 1]))
+    same_half(f"{what}: transpose", dt.transpose()?.to_host()?, t.transpose())
+    same_half(f"{what}: copy", dt.copy()?.to_host()?, t)
+    // matmul: the f32 product of the conversions in the device's
+    // order, rounded once, and near tensor.Tensor's.
+    let a = random(sh([13, 21])[..], 310).to[T]()
+    let b = random(sh([21, 5])[..], 311).to[T]()
+    let got = upload(dev, a)?.matmul(upload(dev, b)?)?.to_host()?
+    same_half(f"{dev.name()}: {name} matmul", got, scalar_matmul(a.to[f32](), b.to[f32]()).to[T]())
+    let near = a.matmul(b)
+    for i in 0..near.len() {
+        let x = got.data()[i] as float
+        let y = near.data()[i] as float
+        assert(math.abs(x - y) <= 0.01 * (1.0 + math.abs(y)), f"{name} matmul element {i}: {x} on the device, {y} on the processor")
+    }
+    return Ok(())
+}
+
+@test fn f16_and_bf16_tensors_are_the_processors() -> Result[(), gpu.Error] {
+    for dev in devices()? {
+        every_pattern[f16](dev, "f16", fn(b: u16) => f16.from_bits(b), fn(x: f16) => f16.to_bits(x))?
+        every_pattern[bf16](dev, "bf16", fn(b: u16) => bf16.from_bits(b), fn(x: bf16) => bf16.to_bits(x))?
+        half_ops[f16](dev, "f16")?
+        half_ops[bf16](dev, "bf16")?
+        let odd = random(sh([3])[..], 5).to[f16]()
+        same_half(f"{dev.name()}: three f16s", upload(dev, odd)?.to_host()?, odd)
+    }
+    return Ok(())
+}
+
+// --- f64 ------------------------------------------------------------
+
+fn same64(what: string, got: tensor.Tensor[f64], want: tensor.Tensor[f64]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, not {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        let (g, w) = (got.data()[i], want.data()[i])
+        if f64.to_bits(g) != f64.to_bits(w) && !(g != g && w != w) {
+            panic(f"{what}: element {i} is {g} on the device, {w} on the processor")
+        }
+    }
+}
+
+// The product in the device's order: each element's k products added
+// in order.
+fn scalar_matmul64(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64] {
+    let m = a.shape()[0]
+    let k = a.shape()[1]
+    let vector = b.rank() == 1
+    let n = if vector { 1 } else { b.shape()[1] }
+    let mut out: List[f64] = []
+    for r in 0..m {
+        for c in 0..n {
+            let mut acc: f64 = 0.0
+            for j in 0..k { acc = acc + a.data()[r * k + j] * b.data()[j * n + c] }
+            out.push(acc)
+        }
+    }
+    return if vector { tensor.from_list(out, sh([m])[..]) } else { tensor.from_list(out, sh([m, n])[..]) }
+}
+
+@test fn f64_tensors_are_the_processors_or_refused() -> Result[(), gpu.Error] {
+    for dev in devices()? {
+        let t = random(sh([6, 11])[..], 400).to[f64]()
+        if !dev.has_f64() {
+            match upload(dev, t) {
+                Ok(_)  => panic(f"{dev.name()} has no f64s, and upload took an f64 tensor")
+                Err(e) => assert(strings.contains(e.message(), "has no f64s (shaderFloat64)"), e.message())
+            }
+            continue
+        }
+        let mut seed: u64 = 410
+        for (sa, sb) in [(sh([7, 3]), sh([7, 3])), (sh([4, 5]), sh([5])), (sh([3, 1]), sh([1, 6]))] {
+            let a = random(sa[..], seed).to[f64]()
+            let b = random(sb[..], seed + 1).to[f64]()
+            seed += 2
+            let what = f"{dev.name()}: f64 {a.shape_text()} and {b.shape_text()}"
+            let (da, db) = (upload(dev, a)?, upload(dev, b)?)
+            same64(f"{what}: +", da.add(db)?.to_host()?, a + b)
+            same64(f"{what}: -", da.sub(db)?.to_host()?, a - b)
+            same64(f"{what}: *", da.mul(db)?.to_host()?, a * b)
+            same64(f"{what}: /", da.div(db)?.to_host()?, a / b)
+        }
+        let dt = upload(dev, t)?
+        let what = f"{dev.name()}: f64 {t.shape_text()}"
+        same64(f"{what}: up and back", dt.to_host()?, t)
+        same64(f"{what}: neg", dt.neg()?.to_host()?, t.neg())
+        same64(f"{what}: scale", dt.scale(0.37)?.to_host()?, t * 0.37)
+        same64(f"{what}: relu", dt.relu()?.to_host()?, t.relu())
+        same64(f"{what}: sum_to [1, 11]", dt.sum_to([1, 11])?.to_host()?, t.sum_to([1, 11]))
+        same64(f"{what}: sum_to [6, 1]", dt.sum_to([6, 1])?.to_host()?, t.sum_to([6, 1]))
+        same64(f"{what}: transpose", dt.transpose()?.to_host()?, t.transpose())
+        same64(f"{what}: copy", dt.copy()?.to_host()?, t)
+        for (sa, sb) in [(sh([13, 21]), sh([21, 5])), (sh([5, 7]), sh([7]))] {
+            let a = random(sa[..], 420).to[f64]()
+            let b = random(sb[..], 421).to[f64]()
+            let got = upload(dev, a)?.matmul(upload(dev, b)?)?.to_host()?
+            same64(f"{dev.name()}: f64 matmul {a.shape_text()} by {b.shape_text()}", got, scalar_matmul64(a, b))
+            let near = a.matmul(b)
+            for i in 0..near.len() {
+                assert(math.abs((got.data()[i] - near.data()[i]) as float) <= 1e-12 * (1.0 + math.abs(near.data()[i] as float)), f"f64 matmul element {i}")
+            }
+        }
+    }
+    return Ok(())
+}
+
+// A tensor's operations are recorded and submitted together at a read
+// (docs/tensors.md, step 21): five operations and a to_host are one
+// submission, whose results are the processor's; flush submits what is
+// recorded, and nothing when nothing is.
+@test fn operations_are_submitted_together_at_a_read() -> Result[(), gpu.Error] {
+    let dev = gpu.open_flushing()?
+    let a = random(sh([8, 5]), 21)
+    let b = random(sh([8, 5]), 22)
+    let c = random(sh([5]), 23)
+    let ga = upload(dev, a)?
+    let gb = upload(dev, b)?
+    let gc = upload(dev, c)?
+    let before = dev.submissions()
+    let got = ga.add(gb)?.mul(gc)?.relu()?.sub(ga)?.scale(0.5)?
+    assert(dev.submissions() == before, f"{dev.submissions() - before} submissions before a read")
+    let back = got.to_host()?
+    assert(dev.submissions() == before + 1, f"five operations and a read are one submission: {dev.submissions() - before}")
+    same_bits_but_zero_sign("add, mul, relu, sub and scale together", back, ((a + b) * c).relu().sub(a).scale(0.5))
+    let again = got.to_host()?
+    assert(dev.submissions() == before + 1, "a second read submits nothing")
+    same_bits("read again", again, back)
+    let sum = ga.add(gb)?
+    sum.flush()?
+    assert(dev.submissions() == before + 2, "flush submits what is recorded")
+    sum.flush()?
+    assert(dev.submissions() == before + 2, "and nothing when nothing is")
+    same_bits("add, flushed", sum.to_host()?, a + b)
+    return Ok(())
+}

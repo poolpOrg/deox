@@ -32,7 +32,7 @@ const mmioSrc = `import "volatile"
     d.dr.write(v)
 }
 
-@noinline fn poke(d: volatile.Regs[Dev], i: size, b: u8) {
+@noinline fn poke(d: volatile.Regs[Dev], i: int, b: u8) {
     d.bytes[i].write(b)
 }
 
@@ -43,7 +43,7 @@ const mmioSrc = `import "volatile"
 fn main() {
     unsafe {
         let d = volatile.at[Dev](0x1000)
-        print(f"{status(d)} {twice(d)}")
+        println(f"{status(d)} {twice(d)}")
         send(d, 1)
         poke(d, 2, 3)
     }

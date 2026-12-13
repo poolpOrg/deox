@@ -51,11 +51,11 @@ responsible for what crosses it: freeing each handle once, never
 reading past a buffer libcrypto filled, clearing libcrypto's error
 queue, and refusing what libcrypto would read leniently.
 
-In the language: `aes`, `aesgcm`, `argon2`, `bcrypt`, `blake2`,
-`blake3`, `chacha20`, `chacha20poly1305`, `curve25519`, `ed25519`,
-`hkdf`, `hmac`, `md5`, `mldsa`, `mlkem`, `password`, `pbkdf2`,
-`poly1305`, `scrypt`, `sha1`, `sha256`, `sha3`, `sha512`, `subtle` and
-`x25519`. `aead` is the interface the AEADs share. `rand` reads the
+In the language: `aes`, `aesgcm`, `aesgcmsiv`, `aeskw`, `argon2`,
+`bcrypt`, `blake2`, `blake3`, `chacha20`, `chacha20poly1305`,
+`curve25519`, `ed25519`, `hkdf`, `hmac`, `md5`, `mldsa`, `mlkem`,
+`password`, `pbkdf2`, `poly1305`, `scrypt`, `sha1`, `sha256`, `sha3`,
+`sha512`, `subtle` and `x25519`. `aead` is the interface the AEADs share. `rand` reads the
 operating system's generator.
 
 Over libcrypto: `pkey`, the keys and signatures of every algorithm
@@ -85,6 +85,13 @@ fail it.
 |---|---|---|
 | `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
+| `crypto/aesgcm` | `Cipher.open_to` | `a_cipher_refuses_a_forgery_into_out_in_the_same_time` |
+| `crypto/aesgcmsiv` | `open` | `open_refuses_a_forgery_in_the_same_time` |
+| `crypto/aesgcmsiv` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
+| `crypto/aeskw` | `wrap` | `wrap_takes_the_same_time_whatever_the_key` |
+| `crypto/aeskw` | `unwrap` | `unwrap_takes_the_same_time_whatever_the_input` |
+| `crypto/aeskw` | `wrap_pad` | `wrap_pad_takes_the_same_time_whatever_the_secret` |
+| `crypto/aeskw` | `unwrap_pad` | `unwrap_pad_takes_the_same_time_whatever_the_input` |
 | `crypto/bcrypt` | `verify` | `verify_takes_the_same_time_whatever_the_password` |
 | `crypto/chacha20poly1305` | `open` | `open_refuses_a_forgery_in_the_same_time` |
 | `crypto/curve25519` | `x25519` | `x25519_takes_the_same_time_whatever_the_scalar`, `x25519_takes_the_same_time_whatever_the_point` |
@@ -95,9 +102,19 @@ fail it.
 | `crypto/curve25519` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
 | `crypto/curve25519` | `Point.plus` | `plus_takes_the_same_time` |
 | `crypto/curve25519` | `Point.encode` | `base_mul_takes_the_same_time` |
+| `crypto/curve448` | `x448` | `x448_takes_the_same_time_whatever_the_scalar`, `x448_takes_the_same_time_whatever_the_point` |
+| `crypto/curve448` | `x448_base` | `x448_base_takes_the_same_time` |
+| `crypto/curve448` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` |
+| `crypto/curve448` | `scalar_reduce57` | `scalar_reduce57_takes_the_same_time` |
+| `crypto/curve448` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` |
+| `crypto/curve448` | `base_mul` | `base_mul_takes_the_same_time` |
+| `crypto/curve448` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
+| `crypto/curve448` | `Point.encode` | `base_mul_takes_the_same_time` |
 | `crypto/ed25519` | `public_key` | `public_key_takes_the_same_time` |
 | `crypto/ed25519` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
 | `crypto/ed25519` | `Signer.sign` | `a_signer_signs_in_the_same_time_whatever_the_message` |
+| `crypto/ed448` | `public_key` | `public_key_takes_the_same_time` |
+| `crypto/ed448` | `sign` | `sign_takes_the_same_time_whatever_the_seed` |
 | `crypto/hmac` | `verify` | `verify_takes_the_same_time_wherever_the_tag_differs` |
 | `crypto/hmac` | `Mac.verify` | `a_mac_verifies_in_the_same_time_wherever_the_tag_differs` |
 | `crypto/hmac` | `equal` | `equal_takes_the_same_time_wherever_the_tags_differ` |
@@ -106,6 +123,8 @@ fail it.
 | `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` |
 | `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
 | `crypto/x25519` | `shared` | `shared_takes_the_same_time_whatever_the_secret`, `shared_takes_the_same_time_whatever_the_peer` |
+| `crypto/x448` | `public_key` | `public_key_takes_the_same_time` |
+| `crypto/x448` | `shared` | `shared_takes_the_same_time_whatever_the_secret` |
 
 The tests of a comparison take their input through `ct.forged`
 (std/internal/ct): zero bytes give a forgery that is right except in
@@ -114,7 +133,10 @@ comparison that stops at the first difference shows. The ciphers whose
 time is a property of the whole package rather than of one function
 have timing tests too: `aes` (the key schedule, a block either way,
 CTR and CBC), `chacha20` (by key and by data), `poly1305.sum`,
-`mlkem`'s decapsulation and `mldsa`'s signing attempt.
+`mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
+recipient over X25519 and, by the enc it is given, over
+MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,
+whatever SK.seed holds.
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
@@ -131,19 +153,25 @@ By promise, the timing tests in the table. Beyond them, by kind:
 - **Vectors.** Project Wycheproof at commit 65ca4947
   (`TestWycheproof`, `TestWycheproofPublicKey`, `TestWycheproofMacs`,
   `TestWycheproofChaCha20Counter`), with `TestWycheproofLedger`
-  listing every file run and every file not run with its reason, 150
-  and 209 at that commit. NIST's ACVP-Server at commit 975de31e
+  listing every file run and every file not run with its reason, 153
+  and 206 at that commit. NIST's ACVP-Server at commit 975de31e
   (`TestACVP`): 24,181 of 35,043 cases, Monte Carlo tests included,
   and the reasons for the rest logged per file. All of these are in
   internal/cgen and run in CI's job that fetches the files.
 - **The machine code.** `TestSecretNoBranch` (internal/cgen) looks for
   a branch on a secret in the compiled code of the functions it is
   given (docs/secrets.md). `TestCtValgrind` (internal/testrun) runs the
-  `memcheck_` tests of sixteen packages under Valgrind's Memcheck with
+  `memcheck_` tests of eighteen packages under Valgrind's Memcheck with
   the secrets marked undefined, and fails on any branch or address
-  that depends on one: `aes`, `aesgcm`, `blake2`, `blake3`, `chacha20`,
-  `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`, `pbkdf2`, `poly1305`,
-  `sha256`, `sha3`, `sha512`, `subtle` and `x25519`.
+  that depends on one: `aes`, `aesgcm`, `aesgcmsiv`, `aeskw`, `blake2`,
+  `blake3`, `chacha20`, `chacha20poly1305`, `ed25519`, `hkdf`, `hmac`,
+  `pbkdf2`, `poly1305`, `sha256`, `sha3`, `sha512`, `subtle` and
+  `x25519`. Valgrind's CPU has no VAES and no AVX-512, so
+  `TestCtMsan` runs the same tests under MemorySanitizer on the real
+  CPU, with a leak planted in a wide AES kernel that must be reported.
+  CI's `ct-msan` job runs it on runners with VAES and no AVX-512: it
+  checks the 256-bit kernels of AES-GCM, ChaCha20 and Poly1305
+  (docs/secrets.md, "The wide kernels on the real CPU").
 - **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of
   thirteen packages, with their corpora under `testdata/fuzz`: the
   parsers of `x509`, `pkey`, `password` and `bcrypt` never panic and
@@ -155,8 +183,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   to libcrypto's answers byte for byte.
 - **Where review starts.** The `declassify` calls, where a secret
   becomes public by design: ten in `curve25519`, eight in `mldsa`,
-  five in `aes` and in `chacha20`, three in `mlkem`, two in
-  `poly1305` and in `x25519`, and one in `ed25519` and in `sha3`. Each
+  seven in `curve448`, six in `slhdsa`, five in `aes` and in
+  `chacha20`, three in `mlkem`, two in `poly1305`, in `x25519` and in
+  `x448`, and one in `ed25519`, in `ed448` and in `sha3`. Each
   is a claim that what it releases is public by the protocol, and is
   the first thing to read in its package.
 
@@ -182,12 +211,81 @@ By promise, the timing tests in the table. Beyond them, by kind:
 
 ## The known gaps
 
-- **Scalars on the stack.** The wipe clears aggregates, not scalars:
-  a spilled register can stay in a frame below the caller after a
-  function returns (docs/secrets.md, "Scalars and the stack").
-- **Secrets in vectors.** `chacha20`'s four-block path holds its state
-  in `Simd[u32, 4]`, which has no secret type, so the checker does not
-  follow it there; a `declassify` marks the crossing.
+- **The scrub's reach.** A function that holds secrets has its stack
+  zeroed when it returns to one that holds none (docs/secrets.md, step
+  11), down to 1 KiB under the deepest frame of a function that holds
+  secrets. A function that holds none, called from one that does, and
+  deeper than that, keeps in its frame what it saved of its caller's
+  registers and what it spilled of what it was handed; a function handed
+  a secret-typed value is marked and reached, or, bounded within 512
+  bytes by the compiler's estimate, reached by the slack (#1453), so
+  this is code that sees secret bytes in public types (the CPU kernels
+  of #1387) or the C library's. On an architecture whose stack pointer
+  the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
+  and WebAssembly), built by a compiler without
+  `__builtin_stack_address`, the mark is the top of the frame, and a
+  frame wider than the slack leaves what lies under it (#1464). A task
+  that parks inside such a function and wakes on another thread is
+  scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
+  `TestStackScrub`'s scan does not see the stack on macOS, where it
+  skips. A build under AddressSanitizer keeps instrumented frames on
+  its fake stack (`detect_stack_use_after_return`, the default), which
+  the scrub does not reach: sanitizer builds are for testing, and make
+  no promise about the stack.
+- **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
+  are both the unkeyed hashers and, made with a key, the keyed MAC:
+  package-level values such as `blake2.hash_b512` are copied as starting
+  states, and `hmac.Mac[H: hash.Hash + copyable]` takes them, so they
+  stay copyable, and a keyed one's chaining state is an ordinary value.
+  Its key is `@secret` in `blake2.Params` until the state is made; the
+  state itself is wiped where a local that holds secrets ends only if
+  it is one. A keyed type of its own, with a drop, is the fix.
+
+  What is wiped, since the keyed types moved, as #1221 moved ChaCha20's,
+  Poly1305's and HPKE's: `aes.Cipher`, `aesgcm.Cipher`, `hmac.Mac` and `sha3.Kmac`
+  each have a drop, so each moves and is never copied, and each is
+  zeroed where it lies once its drop has run (SPEC §4.6, #1348): AES's
+  bitsliced round keys, GCM's H and its inline powers, HMAC's two keyed
+  states, KMAC's keyed sponge. Their boxes are wiped before they are
+  freed: the round keys for AES-NI and ARMv8's instructions (secret
+  lanes), and the schedule and powers of the 256- and 512-bit kernels,
+  whose fields are `@secret` (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
+  HKDF and PBKDF2 restart one `hmac.Mac` for each block and round
+  (`restart`, `finish_into`), wiped once where it ends; a tag that
+  `sum_into` makes holds its outer state and inner digest as secret
+  storage while it is made. QUIC's `quic.Keys` share
+  their AES-suite ciphers in boxes (#1330), now wiped whole when the
+  last holder lets them go. HPKE's context and key schedule (#1251,
+  #1260) and QUIC's secrets (#1281) are wiped as before.
+
+  Still not wiped: the copies of round keys and H's powers that the
+  kernels other than the tail and the 512-bit stitched ones take by
+  value (`ctr512`, `ctr256`, the GHASH kernels, `seal256`, `open256`,
+  `gcm128`), until they take `ref Keys` and `ref Powers` as those do;
+  and what a hash's own `sum_into` copies of its state to finish, under
+  HMAC as anywhere.
+- **AES-GCM's open after a forged tag can leave plaintext on the
+  stack.** `open` and `open_to` refuse a forged tag with no plaintext
+  in what they return: on a forgery, `open_to` zeroes what it decrypted
+  into `out` before the tag was checked, the room past its end
+  included. The promise is `out`'s, not the stack's (`open_to`'s doc,
+  since #1381): the kernels wipe the block they decrypt into, but a
+  vector the C compiler spills, or the four-block kernel's and the
+  256-bit ones' frames, can keep some of it below the caller until it
+  is overwritten. #1387 is open on it.
+- **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
+  the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
+  `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
+  there. They are checked by `@ct_test`, by review, and by `TestCtMsan`
+  on any machine with AVX-512 and VAES, with clang and its
+  MemorySanitizer runtime, from the repository's root:
+
+  ```
+  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+  ```
+
+  where `TestCtMsan/planted` must pass, not skip. This is left out of CI
+  by choice.
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.
@@ -200,17 +298,19 @@ By promise, the timing tests in the table. Beyond them, by kind:
   about time: `argon2`, `scrypt` and `pbkdf2` themselves (their
   verification is `password.verify`'s), the hashes, `hkdf`, `md5`,
   `sha1`, and everything over libcrypto.
-- **Fuzzing is weekly and short.** Every pull request runs each
-  corpus with the tests, not a fuzzer. `.github/workflows/fuzz.yml`
-  fuzzes each of std/crypto's fuzz functions for two minutes once a
-  week on one Linux runner, keeping the inputs it finds between runs:
-  far less than OSS-Fuzz would give, and nothing on arm64 or macOS.
+- **Fuzzing is short.** Every pull request runs each corpus with the
+  tests, not a fuzzer. `.github/workflows/fuzz.yml` fuzzes each of
+  std's fuzz functions for two minutes, after main's CI at most once a
+  day and on Mondays, on Linux runners, keeping the inputs it finds
+  between runs: far less than OSS-Fuzz would give, and nothing on
+  arm64 or macOS. From #1091 on 7 December until #1368 on 8 December
+  it did no work: a run that was not due counted as one that was.
 
 ## The audit
 
 Commissioning an audit is a scope, a budget and a firm, or one of the
 programmes that pay for audits of open-source code, such as OSTIF and
-the Sovereign Tech Agency. The scope this page proposes:
+the Sovereign Tech Agency. The scope it would have:
 
 - the packages written in the language, listed above;
 - the glue of `pkey`, where the language meets libcrypto;

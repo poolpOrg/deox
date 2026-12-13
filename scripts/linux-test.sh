@@ -17,6 +17,8 @@ run() {
 			(apt-get update -qq && apt-get install -y -qq clang-16) > /dev/null 2>&1 && export DEOX_CLANG=clang-16 || echo "no clang-16: the LLVM backend test is skipped"
 			# The Vulkan loader and lavapipe, for std/gpu.
 			apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers > /dev/null 2>&1 || echo "no Vulkan: std/gpu fails to link"
+			# alsa-lib, for std/audio, whose tests open its null device.
+			apt-get install -y -qq libasound2-dev > /dev/null 2>&1 || echo "no alsa-lib: std/audio is skipped"
 			go vet ./...
 			go test ./... 2>&1 | grep -v "no test files"
 			go build -o /tmp/deox ./cmd/deox

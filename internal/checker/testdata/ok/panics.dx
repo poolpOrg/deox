@@ -2,25 +2,25 @@
 struct Guard {
     name: string
 }
-fn (g: own Guard) drop() { print(f"drop {g.name}") }
+fn (g: own Guard) drop() => println(f"drop {g.name}")
 
 fn inner(xs: List[int]) {
     let g = Guard{ name: "inner" }
-    defer print("defer inner")
-    let i: size = 10
-    print(f"{xs[i]}")
-    print("not reached")
+    onexit println("defer inner")
+    let i: int = 10
+    println(f"{xs[i]}")
+    println("not reached")
 }
 
 fn main() {
     let g = Guard{ name: "main" }
-    defer print("defer main")
-    let mut xs = List[int]()
+    onexit println("defer main")
+    let mut xs = [int][]
     xs.push(1)
     {
         let scoped = Guard{ name: "scoped" }
-        print("in block")
+        println("in block")
     }
     inner(xs)
-    print("not reached")
+    println("not reached")
 }

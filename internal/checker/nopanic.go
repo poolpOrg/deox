@@ -17,8 +17,10 @@ import (
 // not in Info.SafeOps, a conversion that may not fit, an index not in
 // Info.InBounds, a slice, a map read by key, a borrow through a ref mut
 // handle, a send. Recursion is refused because the stack check it
-// needs can panic. The backends emit what a @nopanic function reaches
-// without a stack check (Info.NoPanicCalls), a generic one per instance.
+// needs can panic, but for a function that calls itself under
+// @bound(n), whose n frames the stack's bound counts. The backends
+// emit what a @nopanic function reaches without a stack check
+// (Info.NoPanicCalls), a generic one per instance.
 
 // trap records an operation that may panic.
 func (ef *effectFunc) trap(pos token.Pos, what, fix string) {
@@ -40,6 +42,11 @@ func (e *effectsPass) traps(ef *effectFunc) {
 				token.QUO_ASSIGN: token.QUO, token.REM_ASSIGN: token.REM, token.SHL_ASSIGN: token.SHL, token.SHR_ASSIGN: token.SHR,
 			}[x.Op]
 			if !ok {
+				break
+			}
+			if call := c.info.StrAppends[x]; call != nil {
+				// s += t on a string is the call s.push(t).
+				e.trapCall(ef, call)
 				break
 			}
 			if repl := c.info.OpAssigns[x]; repl != nil {
@@ -163,7 +170,7 @@ func (e *effectsPass) trapCall(ef *effectFunc, x *ast.CallExpr) {
 			return
 		}
 		from, to := c.info.Types[ci.Args[0]], ci.ConvType
-		if !convMayTrap(from, to) {
+		if !convMayTrap(from, to) || c.info.SafeOps[x] {
 			return
 		}
 		fix := fmt.Sprintf("write %s.truncate(%s) or %s.saturate(%s)", to, operandText(ci.Args[0]), to, operandText(ci.Args[0]))
@@ -258,8 +265,13 @@ func (e *effectsPass) trapIndex(ef *effectFunc, x *ast.IndexExpr) {
 		return
 	}
 	i := operandText(x.Index[0])
+	guard := fmt.Sprintf("%s >= %s.len()", i, base)
+	if !isUnsigned(c.info.Types[x.Index[0]]) {
+		// An int may be below zero as well as past the end.
+		guard = fmt.Sprintf("%s < 0 || %s", i, guard)
+	}
 	ef.trap(x.At, fmt.Sprintf("indexes %s with %s, which the checker cannot prove in range", base, i),
-		fmt.Sprintf("loop over 0..%s.len(), or write if %s >= %s.len() { return } before it", base, i, base))
+		fmt.Sprintf("loop over 0..%s.len(), or write if %s { return } before it", base, guard))
 }
 
 // recursion refuses @nopanic to every function on a cycle of calls:
@@ -314,11 +326,17 @@ func (e *effectsPass) recursion(order []*effectFunc) {
 			if w == nil || comp[w] != comp[ef] {
 				continue
 			}
-			what := "calls itself"
-			if w != ef {
-				what = fmt.Sprintf("%s, which calls %s back", fmt.Sprintf(edge.verb, e.name(w.fd.obj)), e.name(ef.fd.obj))
+			if w == ef {
+				if _, ok := Bound(e.c.info, ef.fd.decl.Attrs); ok && ef.lit == nil {
+					// @bound(n): n frames at most, which the
+					// stack's bound counts (cgen/nopanic.go).
+					continue
+				}
+				ef.trap(edge.pos, "calls itself, and recursion needs a stack check, which can panic", "bound its depth with @bound(n), or write the recursion as a loop")
+				continue
 			}
-			ef.trap(edge.pos, what+", and recursion needs a stack check, which can panic", "write the recursion as a loop")
+			what := fmt.Sprintf("%s, which calls %s back", fmt.Sprintf(edge.verb, e.name(w.fd.obj)), e.name(ef.fd.obj))
+			ef.trap(edge.pos, what+", and recursion needs a stack check, which can panic", "write the recursion as a loop, or as one function that calls itself under @bound(n)")
 		}
 	}
 }

@@ -137,6 +137,7 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock b
 	if len(inits) == 0 {
 		inits = []string{"0"}
 	}
+	g.cFaces = true
 	tag := g.uniqueName("dxx_" + sanitize(name))
 	enter := "dx_callback_call"
 	if noblock && g.info.Library {
@@ -199,9 +200,13 @@ func (g *Gen) unalignedC(t types.Type) string {
 // alignment, and the C compiler knows better. The struct's layout is
 // the same in both units, which the C unit asserts. A @cpu or a
 // @clones function is compiled for its features or its levels by the
-// C compiler's target attribute (cpu.go, clones.go).
+// C compiler's target attribute (cpu.go, clones.go), and so is what it
+// inlines (inlinedByCpu).
 func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	if fnAttr(fn, "section") || fnAttr(fn, "export") || g.cpuFeatures(fn) != 0 || len(g.info.Clones[fn]) > 0 {
+		return true
+	}
+	if g.inlinedByCpu(fn) {
 		return true
 	}
 	if g.packedFns == nil {
@@ -218,6 +223,88 @@ func (g *Gen) llKeepsInC(fn *types.Func) bool {
 	})
 	g.packedFns[fn.Decl] = found
 	return found
+}
+
+// jsGlue reports whether fn is a page's glue: its body calls extern
+// "js" functions and no other function but builtins (std/ui's
+// hear_events and after_patch, std/js's small readers). Under the LLVM
+// backend such a function has two bodies (emitFunc): its IR one, which
+// IR callers call directly, and a C one under its C name in place of
+// the thunk into IR, which C callers (a generic instance is C) inline,
+// with the import called straight from the caller as the C backend
+// does. Through the thunk a C caller paid three functions, the thunk,
+// the IR body and the import's bridge, about 450 bytes of a page module
+// each (#1424). Kept in C alone, every IR caller would call it through
+// a bridge of its own, which cost more than it saved. Its IR body is
+// not in privatize's thunks, so it keeps external linkage: wasm-ld
+// drops it when no IR calls it, and glue calls extern "js" functions,
+// which only a wasi/wasm32 build has.
+func (g *Gen) jsGlue(fn *types.Func) bool {
+	if g.jsCallers == nil {
+		g.jsCallers = map[*ast.FuncDecl]bool{}
+	}
+	if v, ok := g.jsCallers[fn.Decl]; ok {
+		return v
+	}
+	js, other := false, false
+	walkNodes(fn.Decl.Body, func(n any) {
+		x, ok := n.(*ast.CallExpr)
+		if !ok {
+			return
+		}
+		ci := g.info.Calls[x]
+		switch {
+		// A builtin, a conversion, or a call through a closure or an
+		// interface (no Fn) counts as neither: such a call is the same
+		// call from either body, so two bodies stay correct, and only
+		// a call of a named deox function keeps the function IR alone.
+		case ci == nil || ci.Fn == nil || ci.Fn.Builtin:
+		case ci.Fn.Extern == "js":
+			js = true
+		default:
+			other = true
+		}
+	})
+	glue := js && !other
+	g.jsCallers[fn.Decl] = glue
+	return glue
+}
+
+// inlinedByCpu reports whether fn is @inline and a @cpu function
+// reaches it through calls of @inline functions: in the C unit it
+// inlines into the @cpu function and is compiled with its features, as
+// under the C backend; in IR it would be a call from the C unit,
+// compiled without them, which made ML-KEM's NTT on AVX2 a third slower
+// under the LLVM backend than under gcc. A caller in IR calls the C copy.
+func (g *Gen) inlinedByCpu(fn *types.Func) bool {
+	if g.cpuInlined == nil {
+		g.cpuInlined = map[*types.Func]bool{}
+		var visit func(f *types.Func)
+		visit = func(f *types.Func) {
+			walkNodes(f.Decl.Body, func(n any) {
+				x, ok := n.(*ast.CallExpr)
+				if !ok {
+					return
+				}
+				ci := g.info.Calls[x]
+				if ci == nil || ci.Fn == nil {
+					return
+				}
+				c := ci.Fn
+				if g.cpuInlined[c] || !fnAttr(c, "inline") || c.Builtin || c.Decl == nil || c.Decl.Body == nil || generic(c) {
+					return
+				}
+				g.cpuInlined[c] = true
+				visit(c)
+			})
+		}
+		for f := range g.info.CpuFeatures {
+			if f.Decl != nil && f.Decl.Body != nil {
+				visit(f)
+			}
+		}
+	}
+	return g.cpuInlined[fn]
 }
 
 // packedIn reports whether t is a @packed struct, or a pointer, a ref

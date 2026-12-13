@@ -3,56 +3,42 @@ struct Word {
     n: int
 }
 
-fn first(xs: []string) -> borrow string {
-    return xs[0]
-}
+fn first(xs: []string) -> string => xs[0]
 
-fn longest(ws: []Word) -> borrow Word {
-    let mut best: size = 0
+fn longest(ws: []Word) -> Word {
+    let mut best: int = 0
     for i in 0..ws.len() {
         if ws[i].text.len() > ws[best].text.len() { best = i }
     }
     return ws[best]
 }
 
-fn tail(xs: []string) -> borrow []string {
-    return xs[1..]
-}
+fn tail(xs: []string) -> []string => xs[1..]
 
-fn pick(a: []string, b: []string, i: size) -> borrow string from b {
-    return b[i]
-}
+fn pick(a: []string, b: []string, i: int) -> string => b[i]
 
-fn name_of(ws: []Word, i: size) -> borrow string {
-    return ws[i].text
-}
+fn name_of(ws: []Word, i: int) -> string => ws[i].text
 
-fn first_int(xs: []int) -> borrow int {
-    return xs[0]
-}
+fn first_int(xs: []int) -> borrow int => xs[0]
 
-fn whole(xs: []string) -> borrow []string {
-    return xs
-}
+fn whole(xs: []string) -> []string => xs
 
-fn middle(xs: []string) -> borrow []string {
-    return tail(xs)[..1]
-}
+fn middle(xs: []string) -> []string => tail(xs)[..1]
 
 fn main() {
     let xs = ["a", "bb", "c"]
     let ws = [Word{ text: "one", n: 1 }, Word{ text: "three", n: 3 }]
-    let mut list = List[string]()
+    let mut list = [string][]
     list.push("x")
     list.push("y")
     let f = first(xs)
     let l = longest(ws)
     let t = tail(xs[..])
-    print(f"{f} {l.text} {l.n} {t.len()} {t[0]} {pick(xs, list, 1)} {name_of(ws, 0)} {first(list)}")
-    print(f"{first(tail(xs))} {first_int([7, 8])} {whole(xs).len()} {middle(xs)[0]} {first(middle(list[..]))}")
-    let mut grown = List[Word]()
+    println(f"{f} {l.text} {l.n} {t.len()} {t[0]} {pick(xs, list, 1)} {name_of(ws, 0)} {first(list)}")
+    println(f"{first(tail(xs))} {first_int([7, 8])} {whole(xs).len()} {middle(xs)[0]} {first(middle(list[..]))}")
+    let mut grown = [Word][]
     grown.push(Word{ text: "a", n: 1 })
     let n = name_of(grown, 0).len()
     grown.push(Word{ text: "bb", n: 2 })
-    print(f"{n} {longest(grown).text}")
+    println(f"{n} {longest(grown).text}")
 }

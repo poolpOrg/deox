@@ -41,9 +41,7 @@ Put the resulting `deox` somewhere on your `PATH`.
 A program is a file with a `main` function. Save this as `hello.dx`:
 
 ```dx file=code/01_hello.dx
-fn main() {
-    print("hello, world")
-}
+fn main() => println("hello, world")
 ```
 
 Build it and run it:
@@ -56,6 +54,9 @@ deox build -o hello hello.dx
 ```text output=code/01_hello.dx
 hello, world
 ```
+
+`println` writes a line: its text and a newline. `print` writes the
+text alone, so that `print("a")` then `print("b")` writes `ab`.
 
 `deox build` writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are
@@ -73,7 +74,7 @@ import "os"
 fn main() {
     let args = os.args()
     let name = args.get(1) or "world"
-    print(f"hello, {name}")
+    println(f"hello, {name}")
 }
 ```
 

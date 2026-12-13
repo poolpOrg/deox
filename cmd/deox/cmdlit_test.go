@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestCmdLiteralArguments runs cmd"printf ... {x}" with arguments that
+// TestCmdLiteralArguments runs process.command("printf ... {x}") with arguments that
 // a shell would split, expand or run: each reaches printf as one
 // argument, as it is, under both backends.
 func TestCmdLiteralArguments(t *testing.T) {
@@ -25,6 +25,8 @@ func TestCmdLiteralArguments(t *testing.T) {
 		"a b; rm -rf / && echo pwned",
 		"sh exited with status 3",
 		"sh exited with status 3: nope",
+		`sh: echo {x} 'y' \ "z"`,
+		"sh: select {a b}",
 		"",
 	}, "\n")
 	for _, flags := range backends {
@@ -52,11 +54,11 @@ func TestCmdLiteralArguments(t *testing.T) {
 // fails for it.
 func TestCmdShellWarning(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
-	src := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"true\"\n    cmd\"sh -c {x}\".run()?\n    return Ok\n}\n"
+	src := "import \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let x = \"true\"\n    process.command(\"sh -c {x}\").run()?\n    return Ok\n}\n"
 	if err := os.WriteFile(dir+"/lint.dx", []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	const want = "lint.dx:5:15: warning: {x}: sh -c runs this argument as a script"
+	const want = "lint.dx:5:28: warning: {x}: sh -c runs this argument as a script"
 	for _, args := range [][]string{{"check", "lint.dx"}, {"run", "lint.dx"}} {
 		out, errs, code := cli(t, cache, dir, "", args...)
 		if code != 0 || !strings.Contains(errs, want) {

@@ -1,0 +1,9 @@
+/// sign says whether n is "negative", "zero" or "positive".
+fn sign(n: int) -> string {
+    if n < 0 {
+        return "negative"
+    } else if n == 0 {
+        return "zero"
+    }
+    return "positive"
+}

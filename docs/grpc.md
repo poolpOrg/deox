@@ -1,14 +1,14 @@
 # gRPC and protobuf: a design sketch
 
-Status: built, but for `oneof` as an enum. Steps 1 to 7 of "How it
-would be built" are done, steps 3 to 7 in the deox-grpc module, and
-their *Done* paragraphs say what was built and how it is tested; step
-7's `oneof` as an enum waits for tags on enum variants, which is #442.
-It is written to find out what deoxlang needs for gRPC
+Status: built. Steps 1 to 7 of "How it would be built" are done,
+steps 3 to 7 in the deox-grpc module, and their *Done* paragraphs say
+what was built and how it is tested. It is written to find out what deox needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
 #65, which this depends on for streaming calls.
+
+Issue: [#69](https://github.com/poolpOrg/deox/issues/69).
 
 ## Why
 
@@ -138,12 +138,12 @@ let back = protobuf.decode[HelloRequest](wire)?
 
 The types, as proto3 names them:
 
-| proto3 | deoxlang | tag after the number |
+| proto3 | deox | tag after the number |
 | --- | --- | --- |
 | `int32`, `int64`, `uint32`, `uint64` | `i32`, `i64`, `u32`, `u64` | |
 | `sint32`, `sint64` | `i32`, `i64` | `zigzag` |
 | `fixed32`, `fixed64`, `sfixed32`, `sfixed64` | `u32`, `u64`, `i32`, `i64` | `fixed` |
-| `float`, `double` | `f32`, `f64` | |
+| `float`, `double` | `f32`, `f64` or `float` | |
 | `bool` | `bool` | |
 | `string` | `string` | |
 | `bytes` | `bytes` | |
@@ -164,9 +164,12 @@ The types, as proto3 names them:
   survive because they are just numbers.
 - **`oneof`** is the one place a deox enum fits: `enum Shape { @tag("proto",
   "4") Circle(r: f64), @tag("proto", "5") Square(s: f64) }` in an
-  `Option[Shape]` field. This needs `@tag` on variants, which the
-  reflection sketch does not have yet; until then the generator
-  writes a `oneof` as one `Option` field per member.
+  `Option[Shape]` field tagged `@tag("proto", "oneof")`. The enum says
+  it is a `protobuf.Oneof` with three lines, as a message says it is a
+  `Message`. A member that is set is written even when zero, and the
+  member read last wins (#442). The generator writes each `oneof` so:
+  one field, an `Option` of an enum with a tagged variant per member,
+  where the `oneof`'s first member was (#442 step 4).
 - **Decoding** follows the proto3 rules: a field absent is its zero
   value, or `None`; a scalar seen twice keeps the last; a message seen
   twice is merged; unknown fields are skipped and dropped (keeping them
@@ -563,16 +566,16 @@ Each step is one pull request with its own tests.
    protoc is installed, that protoc makes that set from the `.proto`
    files. They also cover each rule of the mapping and each refusal.
    With the generated code, `scripts/interop.sh` passes all fourteen
-   cases both ways against grpc-go v1.67.1. `oneof` stays a set of
-   `Option` fields until variants take tags (step 7).
+   cases both ways against grpc-go v1.67.1. A `oneof` was a set of
+   `Option` fields until variants took tags (step 7).
 7. **The rest that servers expect.** Deadlines from the task's
    context once scopes carry them, gzip compression,
    `grpc.health.v1`, keepalive pings, and `oneof` as an enum once
    variants take tags.
 
    *Done,* in deox-grpc (the `deadlines`, `gzip`, `health` and
-   `keepalive` branches), but for `oneof` as an enum. That one needs
-   tags on variants, a language feature of its own, and is #442.
+   `keepalive` branches), and `oneof` as an enum once variants took
+   tags, a language feature of its own (#442).
    - **Deadlines.** A client call takes the calling task's deadline,
      by the new `task.deadline()` (#443), when it is sooner than the
      options' timeout. A call made after that deadline is
@@ -581,10 +584,10 @@ Each step is one pull request with its own tests.
      is cancelled when the client goes away. A sleeping handler,
      `task.check()`, and what the handler calls with `task.context()`
      then end with the call. For that, http2 now stops a streaming
-     response's producer when its stream is reset (#448). A cancel
-     that comes before the server's first message still reaches the
-     handler only at its next send or receive: http2 does not tell a
-     `StreamHandler` of a reset while there is no response yet.
+     response's producer when its stream is reset (#448), and tells a
+     `StreamHandler` by its body's `ended()` when its stream is over,
+     before it has any response too (#457). So a client's cancel ends
+     a handler that has not sent anything yet.
    - **gzip.** A client always takes compressed replies, and
      `compression = "gzip"` compresses its messages. A server takes
      gzip, refuses any other encoding with UNIMPLEMENTED and what it
@@ -611,6 +614,18 @@ Each step is one pull request with its own tests.
      `keepalive` pings every `time` and closes the connection when a
      PING goes unanswered for `timeout`. `h2c` and `h2` hold clients
      to grpc-go's five minutes.
+   - **`oneof` as an enum.** `encoding/protobuf` encodes and decodes
+     an `Option` of an enum whose variants are tagged as a `oneof`: at
+     most one member on the wire, a member set to zero still written,
+     the last member read winning (#451, tested by
+     std/encoding/protobuf's `oneof_test.dx` and against protoc
+     in `TestProtobufInterop`). protoc-gen-deox emits a `oneof` of
+     message `Shape` as such a field, `@tag("proto", "oneof") pub
+     kind: Option[Shape_Kind]`, and refuses an enum name a nested type
+     already takes (poolpOrg/deox-grpc#8). Its tests encode six notes of
+     a `.proto` with two `oneof`s to protoc's own bytes and decode them
+     back; the interop code, which has no `oneof`, is regenerated byte
+     for byte.
 
 ## Open questions
 

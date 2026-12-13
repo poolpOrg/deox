@@ -4,9 +4,34 @@
  * host's: the pad stack and the cycle collector's roots are its. */
 #include "deox.h"
 
+/* Where an interrupt may switch stacks (a Cortex-M's, an rv32's), a
+ * cycle collection runs with interrupts masked: its white list is one
+ * for the program, and a collection must not be interleaved with
+ * another context's (docs/freestanding.md, "Contexts"). */
+#if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
+#define DX_COLLECT_ENTER() uintptr_t dx_collect_mask_ = dx_host_critical_enter()
+#define DX_COLLECT_LEAVE() dx_host_critical_exit(dx_collect_mask_)
+#define DX_PANIC_MASK() ((void)dx_host_critical_enter())
+#else
+#define DX_PANIC_MASK() ((void)0)
+#endif
+
 #include "deox_core.c"
 
 uintptr_t dx_stack_limit;
+/* DX_STACK_MARGIN as the LLVM backend's IR reads it: the IR is not
+ * compiled with the host's $DEOX_CFLAGS, the runtime is. */
+const uintptr_t dx_stack_margin = DX_STACK_MARGIN;
+
+/* The stack scrub's floor (deox_core.h): above the limit by room for
+ * the scrub's own frames, or 0 when the host set no limit. */
+uintptr_t dx_scrub_floor(uintptr_t sp) {
+	(void)sp;
+	return dx_stack_limit == 0 ? 0 : dx_stack_limit + 1024;
+}
+
+uintptr_t dx_scrub_low;
+uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low; }
 
 /* ------------------------------------------------------------------ */
 /* Memory. The host's free and realloc take the size of the block, which
@@ -125,9 +150,22 @@ __attribute__((weak)) size_t strlen(const char *s) {
 
 /* The innermost frame's cleanup; a task switch saves it (deox_tasks.c). */
 dx_pad *dx_pads;
-static dx_roots dx_roots_of_host = { NULL, 0, 0, 64 };
+/* What the cycle collector and a cell's release keep for one context:
+ * the program's first, the host's, here; each other context's made the
+ * first time it is switched to, and kept in its Context from then on
+ * (dx_context_switch). An interrupt that switches in the middle of a
+ * root's push or a cell's release leaves the other context's own. */
+typedef struct dx_ctx_state {
+	dx_roots roots;
+	dx_cells cells;
+	dx_drops drops;
+} dx_ctx_state;
+static dx_ctx_state dx_state_of_host = { { NULL, 0, 0, 64, false }, { NULL, 0, 0, false } };
+static dx_ctx_state *dx_state_cur = &dx_state_of_host;
+dx_cells *dx_cells_cur = &dx_state_of_host.cells;
+dx_drops *dx_drops_cur = &dx_state_of_host.drops;
 
-dx_roots *dx_current_roots(void) { return &dx_roots_of_host; }
+dx_roots *dx_current_roots(void) { return &dx_state_cur->roots; }
 
 void dx_pad_push(dx_pad *p) {
 	p->prev = dx_pads;
@@ -135,6 +173,92 @@ void dx_pad_push(dx_pad *p) {
 }
 
 void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
+
+/* What the runtime keeps for the stack that is running
+ * (docs/freestanding.md, "Contexts: what follows a stack"): the bound
+ * its functions check their stack against (dx_stack_limit), the
+ * innermost frame's cleanup a panic would run (dx_pads), and how far
+ * down a secret has been (dx_scrub_low). A program that switches stacks
+ * keeps one per stack and calls dx_context_switch around its own switch
+ * of the registers. Each word is 64 bits whatever the target's, the
+ * layout of std/runtime's Context, which is where the generated code
+ * has its declaration from: none is in deox_free.h, where it would be a
+ * second, of another struct type. Unchecked and with no frame to clean
+ * up, it may be called from an interrupt entry written in assembly,
+ * between saving one context's registers and loading the other's.
+ * Left behind, the words would have a switch check the new stack
+ * against the old one's limit, a panic run the cleanups of frames live
+ * on the other stack, and the scrub wipe toward a mark on the other
+ * stack, or not far enough. */
+typedef struct dx_context {
+	uint64_t words;
+	uint64_t limit;
+	uint64_t pads;
+	uint64_t scrub;
+	uint64_t state;
+} dx_context;
+/* The words of a Context, its first word, as the std that made it
+ * wrote it (std/runtime/context_none.dx): one made for a runtime of
+ * another layout is refused, not read past. */
+#define DX_CONTEXT_WORDS 5
+void dx_context_switch(dx_context *save, const dx_context *load);
+static __attribute__((noreturn, noinline)) void dx_context_refused(uint64_t words) {
+	static const char head[] = "a runtime.Context made for another runtime: ";
+	static const char tail[] = " words, want 5";
+	char msg[sizeof head + 3 + sizeof tail];
+	/* Two digits, by subtraction: a 32-bit core without a divider
+	 * links no libgcc for a division (docs/microcontrollers.md). */
+	unsigned w = words > 99 ? 99 : (unsigned)words, tens = 0;
+	while (w >= 10) w -= 10, tens++;
+	char *d = msg;
+	for (const char *p = head; *p; p++) *d++ = *p;
+	if (tens > 0) *d++ = (char)('0' + tens);
+	*d++ = (char)('0' + w);
+	for (const char *p = tail; *p; p++) *d++ = *p;
+	*d = 0;
+	dx_panic_cstr(msg);
+}
+void dx_context_switch(dx_context *save, const dx_context *load) {
+	if (__builtin_expect(save->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(save->words);
+	if (__builtin_expect(load->words != DX_CONTEXT_WORDS, 0)) dx_context_refused(load->words);
+	uint64_t limit = load->limit, pads = load->pads, scrub = load->scrub, state = load->state;
+	save->limit = dx_stack_limit;
+	save->pads = (uintptr_t)dx_pads;
+	save->scrub = dx_scrub_low;
+	save->state = (uintptr_t)dx_state_cur;
+	dx_ctx_state *next = (dx_ctx_state *)(uintptr_t)state;
+	if (next == NULL) {
+		/* Its first time, for a Context runtime.stack_context did not
+		 * make: a collector's and a release's own, which the next save
+		 * keeps in it. */
+		next = dx_calloc(1, sizeof *next);
+		if (next == NULL) dx_panic_cstr("out of memory");
+		next->roots.threshold = 64;
+	}
+	dx_stack_limit = (uintptr_t)limit;
+	dx_pads = (dx_pad *)(uintptr_t)pads;
+	dx_scrub_low = (uintptr_t)scrub;
+	dx_state_cur = next;
+	dx_cells_cur = &next->cells;
+	dx_drops_cur = &next->drops;
+}
+
+/* A context's roots and cell list, made ahead of its first switch by
+ * runtime.stack_context, so that the switch, which may be an interrupt
+ * entry's, allocates nothing then; a Context made without them gets
+ * them at its first switch. */
+uint64_t dx_context_state(void);
+uint64_t dx_context_state(void) {
+	dx_ctx_state *st = dx_calloc(1, sizeof *st);
+	if (st == NULL) dx_panic_cstr("out of memory");
+	st->roots.threshold = 64;
+	return (uintptr_t)st;
+}
+
+/* The runtime's margin under a checked frame (DX_STACK_MARGIN), for
+ * std's runtime.stack_context, which refuses a stack no larger. */
+uint64_t dx_context_margin(void);
+uint64_t dx_context_margin(void) { return DX_STACK_MARGIN; }
 
 /* A panic runs every frame's cleanup before the host is told, as a
  * hosted one does (SPEC §2.8). A host for which that is wrong, a kernel
@@ -145,6 +269,7 @@ static void dx_unwind(void) {
 #if defined(DX_PANIC_NO_CLEANUP)
 	return;
 #endif
+	dx_drop_unwound();
 	while (dx_pads != NULL) {
 		dx_pad *p = dx_pads;
 		dx_pads = p->prev;
@@ -152,13 +277,31 @@ static void dx_unwind(void) {
 	}
 }
 
+char dx_panic_unwinding[256];
+size_t dx_panic_unwinding_len;
+
+/* Keeps the first panic's message while its cleanups run: copied, since
+ * a cleanup may free the string it was in. */
+static void dx_note_panic(const char *msg, size_t len) {
+	if (dx_panic_unwinding_len > 0) return;
+	if (len > sizeof dx_panic_unwinding) len = sizeof dx_panic_unwinding;
+	__builtin_memcpy(dx_panic_unwinding, msg, len);
+	dx_panic_unwinding_len = len;
+}
+
 __attribute__((noreturn)) void dx_panic(dx_string msg) {
+	DX_PANIC_MASK();
+	dx_note_panic(dx_str_data(msg), msg.len);
 	dx_unwind();
+	dx_panic_unwinding_len = 0;
 	dx_host_panic(dx_str_data(msg), msg.len);
 }
 
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
+	DX_PANIC_MASK();
+	dx_note_panic(msg, __builtin_strlen(msg));
 	dx_unwind();
+	dx_panic_unwinding_len = 0;
 	dx_host_panic(msg, __builtin_strlen(msg));
 }
 
@@ -169,19 +312,26 @@ __attribute__((noreturn)) void dx_xl_panic(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* print and eprint: a line each, the newline included. */
+/* println and eprintln: a line each, the newline included. print and
+ * eprint: the text alone. */
 
-static void dx_print_to(int fd, dx_string s) {
+static void dx_print_to(int fd, dx_string s, bool line) {
 	dx_host_write(fd, dx_str_data(s), s.len);
-	dx_host_write(fd, "\n", 1);
+	if (line) dx_host_write(fd, "\n", 1);
 }
 
-void dx_print(dx_string s) { dx_print_to(1, s); }
-void dx_eprint(dx_string s) { dx_print_to(2, s); }
+void dx_print(dx_string s) { dx_print_to(1, s, true); }
+void dx_eprint(dx_string s) { dx_print_to(2, s, true); }
+void dx_print_text(dx_string s) { dx_print_to(1, s, false); }
+void dx_eprint_text(dx_string s) { dx_print_to(2, s, false); }
 
 /* Floats to text and back, exactly, as glibc's printf and strtod. */
 #if !defined(DX_GENERAL_REGS_ONLY)
 #include "deox_float.c"
+#include "deox_parse.c"
+
+/* strtod in the C locale, held to consuming all of s. */
+bool dx_rt_parse_float(dx_string s, dx_f64 *out) { return dx_parse_exact(s, out, false); }
 #endif
 
 
@@ -491,3 +641,94 @@ __attribute__((weak)) double fmod(double a, double b) {
 }
 #endif /* DX_GENERAL_REGS_ONLY */
 
+#if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
+/* Atomics on rv32 and the Cortex-Ms (docs/microcontrollers.md, step 4).
+ * A C compiler, and LLVM for the IR, call __atomic_*_N where the machine
+ * has no instruction for the operation: an 8-byte one on every rv32,
+ * which has no 64-bit AMO, and on every Cortex-M, which has no LDREXD;
+ * every size on an rv32 without the A extension, such as the
+ * ESP32-C3's rv32imc, and on ARMv6-M, the Cortex-M0+'s, which has no
+ * LDREX. Each is a plain load and store in a critical section, which is
+ * atomic on a single core. They are defined under their libatomic
+ * names through asm labels, since C may not define a builtin's name,
+ * and their order arguments are ignored: the section orders
+ * everything. */
+#if defined(__riscv)
+__attribute__((weak)) uintptr_t dx_host_critical_enter(void) {
+	uintptr_t saved;
+	__asm__ volatile("csrrci %0, mstatus, 8" : "=r"(saved) : : "memory");
+	return saved;
+}
+
+__attribute__((weak)) void dx_host_critical_exit(uintptr_t saved) {
+	if (saved & 8) __asm__ volatile("csrsi mstatus, 8" : : : "memory");
+}
+#else
+/* PRIMASK masks every interrupt of configurable priority: saved, then
+ * set, then put back as it was. */
+__attribute__((weak)) uintptr_t dx_host_critical_enter(void) {
+	uintptr_t saved;
+	__asm__ volatile("mrs %0, primask\n\tcpsid i" : "=r"(saved) : : "memory");
+	return saved;
+}
+
+__attribute__((weak)) void dx_host_critical_exit(uintptr_t saved) {
+	__asm__ volatile("msr primask, %0" : : "r"(saved) : "memory");
+}
+#endif
+
+#define DX_ATOMIC_RMW(N, T, NAME, EXPR) \
+	T dx_atomic_##NAME##_##N(volatile void *p, T v, int order) __asm__("__atomic_" #NAME "_" #N); \
+	T dx_atomic_##NAME##_##N(volatile void *p, T v, int order) { \
+		(void)order; \
+		uintptr_t s = dx_host_critical_enter(); \
+		T old = *(volatile T *)p; \
+		*(volatile T *)p = (T)(EXPR); \
+		dx_host_critical_exit(s); \
+		return old; \
+	}
+
+#define DX_ATOMIC_N(N, T) \
+	T dx_atomic_load_##N(const volatile void *p, int order) __asm__("__atomic_load_" #N); \
+	T dx_atomic_load_##N(const volatile void *p, int order) { \
+		(void)order; \
+		uintptr_t s = dx_host_critical_enter(); \
+		T v = *(const volatile T *)p; \
+		dx_host_critical_exit(s); \
+		return v; \
+	} \
+	void dx_atomic_store_##N(volatile void *p, T v, int order) __asm__("__atomic_store_" #N); \
+	void dx_atomic_store_##N(volatile void *p, T v, int order) { \
+		(void)order; \
+		uintptr_t s = dx_host_critical_enter(); \
+		*(volatile T *)p = v; \
+		dx_host_critical_exit(s); \
+	} \
+	bool dx_atomic_cas_##N(volatile void *p, void *expected, T desired, int ok, int fail) __asm__("__atomic_compare_exchange_" #N); \
+	bool dx_atomic_cas_##N(volatile void *p, void *expected, T desired, int ok, int fail) { \
+		(void)ok, (void)fail; \
+		uintptr_t s = dx_host_critical_enter(); \
+		T cur = *(volatile T *)p; \
+		bool same = cur == *(T *)expected; \
+		if (same) \
+			*(volatile T *)p = desired; \
+		else \
+			*(T *)expected = cur; \
+		dx_host_critical_exit(s); \
+		return same; \
+	} \
+	DX_ATOMIC_RMW(N, T, exchange, v) \
+	DX_ATOMIC_RMW(N, T, fetch_add, old + v) \
+	DX_ATOMIC_RMW(N, T, fetch_sub, old - v) \
+	DX_ATOMIC_RMW(N, T, fetch_and, old & v) \
+	DX_ATOMIC_RMW(N, T, fetch_or, old | v) \
+	DX_ATOMIC_RMW(N, T, fetch_xor, old ^ v) \
+	DX_ATOMIC_RMW(N, T, fetch_nand, ~(old & v))
+
+DX_ATOMIC_N(8, uint64_t)
+#if (defined(__riscv) && !defined(__riscv_atomic)) || (defined(__arm__) && !defined(__ARM_FEATURE_LDREX))
+DX_ATOMIC_N(1, uint8_t)
+DX_ATOMIC_N(2, uint16_t)
+DX_ATOMIC_N(4, uint32_t)
+#endif
+#endif

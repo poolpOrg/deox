@@ -38,7 +38,7 @@ const (
 	// Realtime says that the function keeps the three others, and that
 	// nothing it reaches moves a count (a copy() of a counted value; a
 	// release is refused by NoAlloc), takes a lock (a select with a
-	// default arm; Mutex's builtins are not declared @realtime) or makes
+	// `_` arm; Mutex's builtins are not declared @realtime) or makes
 	// a system call (no builtin is declared @realtime that makes one).
 	Realtime
 )
@@ -94,8 +94,9 @@ type effectSource struct {
 	breaks Effect
 	what   string
 	fix    string
-	// release marks the release of a value the function owns, which
-	// an error names only when nothing allocates on the way.
+	// release marks the release of a value the function owns, or a
+	// drop whose code is not known (opaqueDrop), which an error names
+	// only when nothing the function does itself breaks the effect.
 	release bool
 }
 
@@ -231,10 +232,10 @@ func (c *Checker) checkEffectAttrs(attrs []*ast.Attr) {
 			continue
 		}
 		if len(a.Args) > 0 {
-			c.errorf(a.At, "@%s takes nothing: remove the parentheses", a.Name)
+			c.chapterf(chapterEffects, a.At, "@%s takes nothing: remove the parentheses", a.Name)
 		}
 		if step > 0 {
-			c.errorf(a.At, "@%s is not checked yet (docs/effects.md, step %d): remove it until it is", a.Name, step)
+			c.chapterf(chapterEffects, a.At, "@%s is not checked yet (docs/effects.md, step %d): remove it until it is", a.Name, step)
 		}
 	}
 }
@@ -258,10 +259,34 @@ func (ef *effectFunc) release(pos token.Pos, what, fix string) {
 	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic | Realtime, what: what, fix: fix, release: true})
 }
 
+// handsOver reports whether argument i of the call is given to an own
+// parameter of plain fn type of a function written in deox: the callee
+// owns the function value from there. A builtin and a C function have
+// no body that shows they do not call it at once, and a parameter of a
+// type parameter's type is checked against its bound.
+func handsOver(ci *CallInfo, i int) bool {
+	if ci.Fn == nil || ci.Fn.Builtin || ci.Fn.Extern != "" || ci.Sig == nil || i >= len(ci.Sig.Params) {
+		return false
+	}
+	// The parameter as declared: one of type F is not a plain fn, and
+	// the mode read from the body is the declaration's, learned
+	// perhaps after this call was checked (modes.go).
+	p := ci.Sig.Params[i]
+	if d := ci.Fn.Sig; d != nil && i < len(d.Params) {
+		p = d.Params[i]
+	}
+	if p.Mode != ast.Own {
+		return false
+	}
+	_, ok := p.Type.(*types.Signature)
+	return ok
+}
+
 // collect walks a function's body for the calls it makes, the
 // operations that park and the ones that allocate or free. A closure
 // written in the body is part of its reach, whether or not the body
-// calls it; what a spawn starts runs on another task and is not.
+// calls it, but for one it hands over; what a spawn starts runs on
+// another task and is not.
 func (e *effectsPass) collect(ef *effectFunc) {
 	c := e.c
 	spawned := map[ast.Expr]bool{}
@@ -271,18 +296,35 @@ func (e *effectsPass) collect(ef *effectFunc) {
 	// value borrows without a box.
 	placed := map[ast.Expr]bool{}
 	lent := map[ast.Expr]bool{}
+	// handed are those of placed that leave the function whole: what
+	// is returned, stored, sent, put in a field or an element, or
+	// given to a parameter that keeps it. The subject of a ?, an or
+	// and a match is placed and not handed: the part of it the
+	// function does not take is dropped here.
+	handed := map[ast.Expr]bool{}
 	walkChildren(ef.body(), func(n any) bool {
 		switch x := n.(type) {
 		case *ast.LetStmt:
 			placed[unparenExpr(x.Value)] = true
 		case *ast.ReturnStmt:
 			placed[unparenExpr(x.Value)] = true
+			handed[unparenExpr(x.Value)] = true
+		case *ast.ControlExpr:
+			// `return v` where an expression goes, a match arm or an
+			// or's fallback, hands v over as the statement does.
+			if x.Kind == token.RETURN && x.Value != nil {
+				placed[unparenExpr(x.Value)] = true
+				handed[unparenExpr(x.Value)] = true
+			}
 		case *ast.AssignStmt:
 			placed[unparenExpr(x.RHS)] = true
+			handed[unparenExpr(x.RHS)] = true
 		case *ast.SendStmt:
 			placed[unparenExpr(x.Value)] = true
+			handed[unparenExpr(x.Value)] = true
 		case *ast.FieldInit:
 			placed[unparenExpr(x.Value)] = true
+			handed[unparenExpr(x.Value)] = true
 		case *ast.TryExpr:
 			placed[unparenExpr(x.X)] = true
 		case *ast.OrExpr:
@@ -291,15 +333,18 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		case *ast.TupleLit:
 			for _, el := range x.Elems {
 				placed[unparenExpr(el)] = true
+				handed[unparenExpr(el)] = true
 			}
 		case *ast.ArrayLit:
 			for _, el := range x.Elems {
 				placed[unparenExpr(el)] = true
+				handed[unparenExpr(el)] = true
 			}
 		case *ast.MatchExpr:
 			placed[unparenExpr(x.Subject)] = true
 		case *ast.FuncLit:
 			placed[unparenExpr(x.Expr)] = true
+			handed[unparenExpr(x.Expr)] = true
 		case *ast.CallExpr:
 			if ci := c.info.Calls[x]; ci != nil {
 				for i, a := range ci.Args {
@@ -311,6 +356,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 						placed[unparenExpr(a)] = true
 					case ci.Sig.Params[i].Mode == ast.Own:
 						placed[unparenExpr(a)] = true
+						handed[unparenExpr(a)] = true
 					case ci.Sig.Params[i].Mode == ast.Borrow:
 						lent[unparenExpr(a)] = true
 					}
@@ -324,24 +370,65 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			if prm.Mode == ast.Own && mayFree(prm.Type) && i < len(ef.fd.decl.Params) {
 				ef.release(ef.fd.decl.Params[i].At, fmt.Sprintf("owns a %s in %s, and dropping it may free it", prm.Type, prm.Name), "borrow it instead")
 			}
+			if prm.Mode != ast.Own || i >= len(ef.fd.decl.Params) {
+				continue
+			}
+			// An own parameter the body moves nowhere is the function's
+			// at its end, which drops it as it does a local: its
+			// destructor is a call the source does not show. One that
+			// some path moves away is not counted here.
+			if v := c.info.Defs[ef.fd.decl.Params[i]]; v != nil && !c.info.MovedParams[v] {
+				ef.opaque(ef.fd.decl.Params[i].At, prm.Type)
+				for _, d := range e.dropsOf(prm.Type) {
+					e.callee(ef, ef.fd.decl.Params[i].At, d, fmt.Sprintf("drops a %s, which calls %%s", prm.Type))
+				}
+			}
+		}
+		// So is a receiver taken by own, but the destructor's, which is
+		// the drop itself.
+		if d := ef.fd.decl; sig.Recv != nil && sig.Recv.Mode == ast.Own && d.Receiver != nil && d.Name != "drop" {
+			if v := c.info.Defs[d.Receiver]; v != nil && !c.info.MovedParams[v] {
+				ef.opaque(d.Receiver.At, sig.Recv.Type)
+				for _, dr := range e.dropsOf(sig.Recv.Type) {
+					e.callee(ef, d.Receiver.At, dr, fmt.Sprintf("drops a %s, which calls %%s", sig.Recv.Type))
+				}
+			}
 		}
 	}
-	// What js.promise and std/js's run are given runs as a task of its
-	// own, as what a spawn starts does: it is not this function's reach.
+	// A closure written as the argument of an own parameter of fn type
+	// is handed over: the function that takes it owns it from there,
+	// and it is not this function's reach (docs/effects.md, "A closure
+	// that is handed over"). What runs during the call is what the
+	// callee does, which the call below adds: a callee that calls a
+	// function value it owns keeps nothing, so one that keeps an
+	// effect only stores it. std/js's run is a builtin, with no body
+	// to say so, and is known to run what it is given as a task.
 	detached := map[*ast.FuncLit]bool{}
 	walkChildren(ef.body(), func(n any) bool {
 		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
 			return false
 		}
+		if x, ok := n.(ast.Expr); ok && c.info.ValueCopies[x] && !c.info.ValueMoves[x] {
+			// A value copied where it is taken (SPEC §2.1): the copy
+			// nobody wrote moves a count as a written one did.
+			if t := c.info.Types[x]; t != nil && mayFree(t) {
+				ef.sources = append(ef.sources, effectSource{pos: x.Pos(), breaks: Realtime,
+					what: fmt.Sprintf("copies a %s, which moves a count", t), fix: "borrow it instead"})
+			}
+		}
 		switch x := n.(type) {
-		case *ast.SpawnStmt:
-			spawned[unparenExpr(x.Call)] = true
-			ef.add(x.At, NoAlloc, "spawns a task, which allocates the task and its stack", "spawn it from a function that is not @noalloc")
 		case *ast.CallExpr:
-			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") {
-				for _, a := range ci.Args {
-					if fl, ok := unparenExpr(a).(*ast.FuncLit); ok {
-						detached[fl] = true
+			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil {
+				jsRun := ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && ci.Fn.Name() == "run"
+				for i, a := range ci.Args {
+					fl, ok := unparenExpr(a).(*ast.FuncLit)
+					if !ok || !(jsRun || handsOver(ci, i)) {
+						continue
+					}
+					detached[fl] = true
+					// Making it is this function's all the same.
+					if cl := c.info.Closures[fl]; cl != nil && cl.Escapes && len(cl.Captures) > 0 {
+						ef.add(fl.At, NoAlloc, "makes a closure that outlives the call, whose captures are boxed", "capture nothing, or pass a named function")
 					}
 				}
 			}
@@ -356,7 +443,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		case *ast.UnaryExpr:
 			if x.Op == token.LARROW {
-				ef.add(x.At, NoBlock, "receives from a channel, and a receive may park the task", "receive in a select with a default arm")
+				ef.add(x.At, NoBlock, "receives from a channel, and a receive may park the task", "receive in a select with a `_` arm")
 			}
 			e.opCall(ef, x)
 		case *ast.BinaryExpr:
@@ -368,6 +455,9 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			if repl := c.info.OpAssigns[x]; repl != nil {
 				e.opCall(ef, repl.RHS)
 			}
+			if call := c.info.StrAppends[x]; call != nil {
+				e.call(ef, call)
+			}
 			t := c.info.Types[x.LHS]
 			ix, isIndex := unparenExpr(x.LHS).(*ast.IndexExpr)
 			switch {
@@ -375,19 +465,30 @@ func (e *effectsPass) collect(ef *effectFunc) {
 				ef.add(x.At, NoAlloc, "inserts into a map, which may grow its table", "insert outside the function")
 			case t == nil:
 			case x.Op == token.ADD_ASSIGN && isStringType(t):
-				ef.add(x.At, NoAlloc, "concatenates strings with +=, which allocates the result", "write into a buffer the caller gives")
+				ef.add(x.At, NoAlloc, "appends to a string with +=, which may grow it", "reserve the room first, or write into a buffer the caller gives")
 			case x.Op == token.ASSIGN && mayFree(t):
 				ef.release(x.At, fmt.Sprintf("replaces a %s, and releasing the old one may free it", t), "change it in place, or swap it out to the caller")
 			}
+			// The old value a plain assignment replaces is dropped
+			// there: a field, an element, a variable, and a map's entry
+			// when the key is there already, which is not known here.
+			// Its destructor is a call the source does not show, as at
+			// the end of a scope, and an opaque one is not known.
+			if t != nil && x.Op == token.ASSIGN {
+				ef.opaque(x.At, t)
+				for _, d := range e.dropsOf(t) {
+					e.callee(ef, x.At, d, fmt.Sprintf("replaces a %s, and dropping the old one calls %%s", t))
+				}
+			}
 		case *ast.SendStmt:
-			ef.add(x.At, NoBlock, "sends on a channel, and a send may park the task", "send in a select with a default arm")
+			ef.add(x.At, NoBlock, "sends on a channel, and a send may park the task", "send in a select with a `_` arm")
 		case *ast.SelectStmt:
 			hasDefault := false
 			for _, cs := range x.Cases {
 				hasDefault = hasDefault || cs.Default
 			}
 			if !hasDefault {
-				ef.add(x.At, NoBlock, "selects with no default arm, which parks the task until a case is ready", "add a default arm")
+				ef.add(x.At, NoBlock, "selects with no `_` arm, which parks the task until an arm is ready", "add a `_ =>` arm")
 			} else {
 				ef.sources = append(ef.sources, effectSource{pos: x.At, breaks: Realtime,
 					what: "selects on channels, which takes each one's lock", fix: "share the data through an atomic"})
@@ -396,11 +497,16 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			if it := c.info.Iters[x]; it != nil {
 				switch {
 				case it.Kind == IterChan:
-					ef.add(x.At, NoBlock, "ranges over a channel, and each receive may park the task", "receive in a select with a default arm")
+					ef.add(x.At, NoBlock, "ranges over a channel, and each receive may park the task", "receive in a select with a `_` arm")
 				case it.Kind == IterNext && it.NextFn != nil:
 					e.callee(ef, x.Iter.Pos(), it.NextFn, "calls %s for each round")
 				}
+				if it.Kind == IterChan || it.Kind == IterNext {
+					e.unboundedLoop(ef, x)
+				}
 			}
+		case *ast.WhileStmt, *ast.LoopStmt:
+			e.unboundedLoop(ef, x.(ast.Stmt))
 		case *ast.RefExpr:
 			ef.add(x.At, NoAlloc, "makes a ref, which allocates its box", "make it before the call and pass it in")
 		case *ast.ChanExpr:
@@ -413,7 +519,15 @@ func (e *effectsPass) collect(ef *effectFunc) {
 				}
 			}
 		case *ast.CmdLit:
-			ef.add(x.At, NoAlloc, "builds a cmd literal's Pipeline, which allocates its lists", "build it outside the function")
+			if x.Call != nil {
+				break
+			}
+			ef.add(x.At, NoAlloc, "builds a command literal's Pipeline, which allocates its lists", "build it outside the function")
+		case *ast.CollectionLit:
+			if len(x.Elems) == 0 {
+				break // empty, it allocates nothing until it grows
+			}
+			ef.add(x.At, NoAlloc, "builds a collection literal, which allocates", "build it outside the function")
 		case *ast.TryExpr:
 			if cv := c.info.Conversions[x]; cv != nil && cv.Kind == ConvBox {
 				ef.add(x.At, NoAlloc, fmt.Sprintf("boxes the %s into an Error on ?, which allocates the box", cv.From), "return an error enum, which ? lifts without a box")
@@ -450,8 +564,11 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		var owned types.Type
 		var at token.Pos
 		switch x := n.(type) {
-		case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.TupleLit:
-			if t := c.info.Types[x.(ast.Expr)]; t != nil {
+		case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.CollectionLit, *ast.TupleLit:
+			// What leaves the function whole where it is made is not a
+			// temporary of this function (handed): whoever it went to
+			// drops it.
+			if t := c.info.Types[x.(ast.Expr)]; t != nil && !handed[x.(ast.Expr)] {
 				owned, at = t, x.(ast.Expr).Pos()
 			}
 		}
@@ -464,6 +581,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 		if owned != nil {
+			ef.opaque(at, owned)
 			for _, d := range e.dropsOf(owned) {
 				e.callee(ef, at, d, fmt.Sprintf("drops a %s, which calls %%s", owned))
 			}
@@ -478,6 +596,15 @@ func (e *effectsPass) opCall(ef *effectFunc, x ast.Expr) bool {
 	call := e.c.info.OpCalls[x]
 	if call == nil {
 		return false
+	}
+	// A shift of a Simd's lanes by a count the bounds pass proved below
+	// their width (Info.SafeOps) cannot trap, as the same shift of a
+	// number cannot (arith): the builtin it calls has nothing else to
+	// it.
+	if b, ok := x.(*ast.BinaryExpr); ok && (b.Op == token.SHL || b.Op == token.SHR) && e.c.info.SafeOps[x] {
+		if _, _, simd := types.SimdShape(e.c.info.Types[b.X]); simd {
+			return true
+		}
 	}
 	e.call(ef, call)
 	return true
@@ -560,6 +687,19 @@ func (e *effectsPass) call(ef *effectFunc, x *ast.CallExpr) {
 	default:
 		return
 	}
+	if isDrop(ci.Fn) && ci.Sig != nil && len(ci.Sig.Params) == 1 {
+		// drop(x) is the drop of an x, written: it does what ending a
+		// value of that type does, here, and nothing of its own.
+		t := ci.Sig.Params[0].Type
+		if mayFree(t) {
+			ef.release(x.At, fmt.Sprintf("drops a %s, and releasing it may free it", t), "leave it to whoever owns it")
+		}
+		ef.opaque(x.At, t)
+		for _, d := range e.dropsOf(t) {
+			e.callee(ef, x.At, d, fmt.Sprintf("drops a %s, which calls %%s", t))
+		}
+		return
+	}
 	if ci.Sig != nil {
 		for i, a := range ci.Args {
 			if a == nil && i < len(ci.Sig.Params) && ci.Sig.Params[i].Default != nil {
@@ -616,6 +756,9 @@ func (e *effectsPass) callee(ef *effectFunc, pos token.Pos, fn *types.Func, verb
 		case ce.eff == NoPanic && fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Name == "prelude" && (fn.Name() == "panic" || fn.Name() == "assert"):
 			what = fmt.Sprintf("%s, which panics", called)
 			fix = "say what happens instead: return an error, or test and leave"
+		case ce.eff == NoPanic && !fn.Builtin && fn.Recv == nil && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Name() == "trapped":
+			what = "uses an operator whose method is `@trap`, which panics when the method fails"
+			fix = "call the method by name and handle its Result"
 		case fn.Builtin:
 			what = fmt.Sprintf("%s, a builtin that is not declared @%s", called, ce.attr)
 			fix = fmt.Sprintf("use what the runtime declares @%s", ce.attr)
@@ -649,6 +792,122 @@ func (e *effectsPass) name(fn *types.Func) string {
 		return fn.Pkg.Name + "." + fn.Name()
 	}
 	return fn.Name()
+}
+
+// An opaque drop is the drop of a value whose code the checker cannot
+// see where the value ends: the value behind an interface, a
+// closure's environment, a value of a type parameter. Its drop may be
+// any type's, which may park, allocate, panic or take unbounded time,
+// so it breaks every checked effect but those the type parameter's
+// bound says its drop keeps (T: noblock). An interface or a fn type
+// cannot promise anything about its drop yet (docs/effects.md).
+
+// opaqueDrop finds the part of t whose drop is opaque, through what
+// dropsOf follows: the part, how to name it, and the effects its drop
+// may break. part is nil when t has none.
+func opaqueDrop(t types.Type) (part types.Type, what string, breaks Effect) {
+	return opaqueDrop1(t, map[types.Type]bool{})
+}
+
+func opaqueDrop1(t types.Type, seen map[types.Type]bool) (types.Type, string, Effect) {
+	if seen[t] {
+		return nil, "", 0
+	}
+	seen[t] = true
+	const all = NoBlock | NoAlloc | NoPanic | Realtime
+	switch x := t.(type) {
+	case *types.TypeParam:
+		if types.IsTrivial(x) || types.HasMarker(x, "copyable") {
+			// A value: its drop frees what it holds and runs no code
+			// of its own, which the release of the value counts.
+			return nil, "", 0
+		}
+		kept := markerEffects(x)
+		if kept&Realtime != 0 {
+			kept = all
+		}
+		if all&^kept == 0 {
+			return nil, "", 0
+		}
+		return x, fmt.Sprintf("a value of %s, whose type's drop is not known here", x), all &^ kept
+	case *types.Signature:
+		if x.Plain || x.Extern != "" {
+			return nil, "", 0
+		}
+		return x, fmt.Sprintf("a %s, a closure whose environment's drop is not known here", x), all
+	case *types.Named:
+		if it, ok := x.Underlying().(*types.Interface); ok {
+			if it.Marker != "" {
+				return nil, "", 0
+			}
+			return x, fmt.Sprintf("a %s, an interface value whose drop is not known here", x), all
+		}
+		for _, a := range x.Args {
+			if p, w, b := opaqueDrop1(a, seen); p != nil {
+				return p, w, b
+			}
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Struct:
+			for _, f := range u.Fields {
+				if p, w, b := opaqueDrop1(f.Type, seen); p != nil {
+					return p, w, b
+				}
+			}
+		case *types.Enum:
+			for _, v := range u.Variants {
+				for _, f := range v.Fields {
+					if p, w, b := opaqueDrop1(f.Type, seen); p != nil {
+						return p, w, b
+					}
+				}
+			}
+		}
+	case *types.Ref:
+		return opaqueDrop1(x.Elem, seen)
+	case *types.Array:
+		return opaqueDrop1(x.Elem, seen)
+	case *types.Tuple:
+		for _, el := range x.Elems {
+			if p, w, b := opaqueDrop1(el, seen); p != nil {
+				return p, w, b
+			}
+		}
+	case *types.Chan:
+		return opaqueDrop1(x.Elem, seen)
+	}
+	return nil, "", 0
+}
+
+// opaqueWhat is how a message names the opaque part of t: "a Thing, an
+// interface value whose drop is not known here", or "a Bag, which
+// holds a Thing, ...".
+func opaqueWhat(t, part types.Type, what string) string {
+	if types.Identical(t, part) {
+		return what
+	}
+	return fmt.Sprintf("a %s, which holds %s", t, what)
+}
+
+// opaqueFix is what a message says to do about an opaque drop.
+func opaqueFix(part types.Type) string {
+	if tp, ok := part.(*types.TypeParam); ok {
+		return fmt.Sprintf("borrow it, hand it on or bound %s by the effect", tp)
+	}
+	return "borrow it or hand it on"
+}
+
+// opaque records the drop of a value of t at pos when its code is not
+// known: it breaks the effects opaqueDrop says. It is named after
+// what the function does itself, as a release is: a cause that is seen
+// says more than one that may be.
+func (ef *effectFunc) opaque(pos token.Pos, t types.Type) {
+	part, what, breaks := opaqueDrop(t)
+	if part == nil {
+		return
+	}
+	ef.add(pos, breaks, "drops "+opaqueWhat(t, part, what), opaqueFix(part))
+	ef.sources[len(ef.sources)-1].release = true
 }
 
 // dropsOf lists the drop methods that dropping a value of t runs: its
@@ -748,7 +1007,7 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 					fmt.Fprintf(&sb, "%s; %s, or remove @%s", src.what, src.fix, attr)
 				}
 				e.c.file = s.ef.fd.file
-				e.c.errorf(src.pos, "%s", sb.String())
+				e.c.chapterf(chapterEffects, src.pos, "%s", sb.String())
 				return
 			}
 			for _, edge := range s.ef.edges {
@@ -764,7 +1023,7 @@ func (e *effectsPass) report(ef *effectFunc, eff Effect, attr string) {
 	// Not reached: a function that keeps nothing has a source somewhere
 	// below it. Say so plainly rather than nothing at all.
 	e.c.file = ef.fd.file
-	e.c.errorf(ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
+	e.c.chapterf(chapterEffects, ef.fd.decl.At, "%s is @%s, but something it reaches breaks it", e.name(ef.fd.obj), attr)
 }
 
 // EffectStep is one thing a function's body does that an effect is

@@ -50,7 +50,7 @@ stacks, modules and dependencies, build conditions, attributes,
 | Literal grammar and the escape table | §6.4.4 | Literals | Integer, rune, string literals | SYNTAX §2 |
 | Precedence of `<-`, `ref`, `weak`, `?` against unary | §6.5 | Expression precedence | Operator precedence | SYNTAX §14 |
 | Pattern grammar and its rules | — | Patterns | — | SYNTAX §8 |
-| `never`, `uint`, `bytes` in the type list | — | Never type | — | SYNTAX §4 |
+| `never`, `bytes` in the type list | — | Never type | — | SYNTAX §4 |
 | Default formatting of `{x}` | §7.21.6.1 | `Display` | `fmt` | SYNTAX §19 |
 
 Contradictions between the documents and the compiler, now fixed in
@@ -63,7 +63,8 @@ the text:
 - SPEC §7.1 to §7.5 promised a cause method, declared conversions
   between error types and a downcast through the chain. `Error` has
   `message()` alone and `?` lifts or boxes; the rest is marked not
-  built.
+  built. (Built since: `x as? T` in #1360, and `e.cause()` and
+  `errors.find[T]` in #1375, on 2026-12-08.)
 - SPEC §7.7 called `defer` Go's: Go evaluates the operands at the
   `defer`, deox at the exit.
 - SPEC §8 sent shared state to `sync/atomic`; the package is `sync`,
@@ -86,10 +87,11 @@ code.
    `{ 0 }`. For `struct P { s: string }`, `(int, string)()` and
    `[2]string{}` the elements segfault on use. A zeroed `Option` is
    `Some(0)`, because `Some` is variant 0: `[2]Option[int]{}[0] == None`
-   is false. (SPEC §11.2)
+   is false. (SPEC §11.2) Fixed by #1136: both backends write a
+   string and an `Option` with a tag member by member, at any depth.
 3. **Use after free through `defer`.** The deferred statement is
    checked where it is written and nothing stops a later move:
-   `let s = ...; defer print(s); take(s)` compiles, and the defer reads
+   `let s = ...; defer println(s); take(s)` compiles, and the defer reads
    the string `take` dropped. (SPEC §11.14)
 4. **Frames larger than the stack margin.** The prologue tests the
    frame address against the limit plus `DX_STACK_MARGIN` (64 KiB) and
@@ -128,9 +130,9 @@ code.
 14. **Float to integer bounds are asymmetric.** `255.9 as u8` is 255 but
     `-0.9 as u8` traps, `-128.9 as i8` traps: the check is made before the
     truncation it is about. (SPEC §11.11)
-15. **A deadlocked `main` hangs.** The runtime has a deadlock panic
-    ("every task is waiting"), but `let c = chan int(); discard <-c`
-    alone in `main` waits forever. (SPEC §11.16)
+15. ~~**A deadlocked `main` hangs.**~~ Fixed: the native runtime
+    reports it as wasm and the simulator do, when nothing outside the
+    tasks could wake one (SPEC §11.16).
 16. **Closing a closed channel is silent.** Go panics; deox should
     too, since only the sending side closes. (SPEC §11.16)
 17. **Polymorphic recursion hangs the compiler.** `fn f[T](x: own T, n:

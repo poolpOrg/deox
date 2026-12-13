@@ -61,3 +61,47 @@ func TestModulesValidate(t *testing.T) {
 		}
 	}
 }
+
+// TestFloatsKeepSignedZeros checks that a kernel on floats asks, for
+// each width it computes on, that its signed zeros, infinities and NaNs
+// be kept (SPV_KHR_float_controls), and that a kernel on integers alone
+// asks nothing: MoltenVK's fast math made -0 * 0.37 a 0 without it.
+func TestFloatsKeepSignedZeros(t *testing.T) {
+	// The ExecutionMode SignedZeroInfNanPreserve instructions of a module:
+	// the widths they name.
+	widths := func(words []uint32) map[uint32]bool {
+		out := map[uint32]bool{}
+		for i := 5; i < len(words); {
+			n, op := words[i]>>16, words[i]&0xffff
+			if n == 0 {
+				t.Fatal("an instruction of no words")
+			}
+			if op == opExecutionMode && n == 4 && words[i+2] == modeSignedZeroInfNanPreserve {
+				out[words[i+3]] = true
+			}
+			i += int(n)
+		}
+		return out
+	}
+	for _, file := range []string{"testdata/floats.dx", "testdata/integers.dx"} {
+		for name, mod := range kernels(t, file) {
+			got := widths(mod.Words)
+			// A kernel on f64 may compute on f32 as well or not.
+			var want []uint32
+			switch {
+			case mod.Float64:
+				want = []uint32{64}
+			case mod.Floats:
+				want = []uint32{32}
+			}
+			for _, w := range want {
+				if !got[w] {
+					t.Errorf("%s: %s computes on f%d and does not keep its signed zeros", file, name, w)
+				}
+			}
+			if !mod.Floats && len(got) > 0 {
+				t.Errorf("%s: %s computes on no float and asks to keep them", file, name)
+			}
+		}
+	}
+}
