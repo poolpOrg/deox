@@ -149,7 +149,7 @@ reads nothing and returns &#34;&#34; at once (io.Reader).</p>
 <div class="method">
 <pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>read_some as the io.Reader interface spells it. Data that is not
-what the format allows comes back as io.Error.Data with the reason,
+what the format allows comes back as an io.Error of kind Data with the reason,
 which failure() has as well.</p>
 </div>
 <h4 id="Reader.failure"><a href="#Reader.failure">fn (Reader) failure</a></h4>

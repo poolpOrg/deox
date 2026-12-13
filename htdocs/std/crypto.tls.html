@@ -155,7 +155,7 @@ certificate and key.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The socket under the connection failed, or its stop channel ended
-    /// a wait (io.Error.Cancelled).
+    /// a wait (an io.Error of kind Cancelled).
     Io(err: <a href="io.html#Error">io.Error</a>)
     /// The peer ended the session cleanly, with a close_notify, where
     /// more was required: in the middle of a handshake.

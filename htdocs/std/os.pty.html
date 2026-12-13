@@ -127,7 +127,7 @@ that had the slave open is gone.</p>
 <div class="method">
 <pre>pub fn (m: mut <a href="#Master">Master</a>) set_stop(stop: chan ())</pre>
 <p>From now on a read or a write that would wait fails with
-io.Error.Cancelled once stop receives or closes.</p>
+an io.Error of kind Cancelled once stop receives or closes.</p>
 </div>
 <h4 id="Master.size"><a href="#Master.size">fn (Master) size</a></h4>
 <div class="method">
@@ -186,7 +186,7 @@ everything it wrote was read.</p>
 <div class="method">
 <pre>pub fn (s: mut <a href="#Session">Session</a>) set_stop(stop: chan ())</pre>
 <p>From now on a read or a write that would wait fails with
-io.Error.Cancelled once stop receives or closes.</p>
+an io.Error of kind Cancelled once stop receives or closes.</p>
 </div>
 <h4 id="Session.hangup"><a href="#Session.hangup">fn (Session) hangup</a></h4>
 <div class="method">

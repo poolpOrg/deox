@@ -229,9 +229,8 @@ struct World {
     nodes: List[Node]
 }
 
-fn by_x(a: Sphere, b: Sphere) -> bool => a.centre.x < b.centre.x
-fn by_y(a: Sphere, b: Sphere) -> bool => a.centre.y < b.centre.y
-fn by_z(a: Sphere, b: Sphere) -> bool => a.centre.z < b.centre.z
+// The coordinate of v along axis k: 0 for x, 1 for y, 2 for z.
+fn (v: Vec3) along(k: int) -> float => if k == 0 { v.x } else if k == 1 { v.y } else { v.z }
 
 // Adds the tree of items to w and returns its root: a leaf for a few
 // spheres, otherwise the items sorted along the axis their centres
@@ -253,13 +252,8 @@ fn build(w: mut World, items: List[Sphere]) -> int {
     }
     let mut sorted = items
     let spread = hi.sub(lo)
-    if spread.x >= spread.y && spread.x >= spread.z {
-        sorted.sort(by_x)
-    } else if spread.y >= spread.z {
-        sorted.sort(by_y)
-    } else {
-        sorted.sort(by_z)
-    }
+    let axis = if spread.x >= spread.y && spread.x >= spread.z { 0 } else if spread.y >= spread.z { 1 } else { 2 }
+    sorted.sort(fn(a: Sphere, b: Sphere) -> bool { return a.centre.along(axis) < b.centre.along(axis) })
     let half = sorted.len() / 2
     let mut left = [Sphere][]
     let mut right = [Sphere][]

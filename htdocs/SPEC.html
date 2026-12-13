@@ -2329,8 +2329,8 @@ returns; a <code>select</code> takes its <code>&lt;-task.done() =&gt;</code> arm
 receive with <code>None</code>, else, with only sends, its first send, whose value
 is dropped; <code>time.sleep</code> returns early and <code>time.sleep_or</code> returns
 false; and a read, a write, an accept, a dial or a name lookup that has
-no stop channel of its own (<code>set_stop</code>, <code>dial_until</code>) returns
-<code>io.Error.Cancelled</code>. A <code>select</code> with a <code>_</code> arm or no arm at all,
+no stop channel of its own (<code>set_stop</code>, <code>dial_until</code>) returns an
+<code>io.Error</code> of kind <code>Cancelled</code>. A <code>select</code> with a <code>_</code> arm or no arm at all,
 <code>sync.WaitGroup.wait</code> and <code>Mutex.lock</code> are unchanged. What is ready is
 still taken: only the wait is cut short. <code>task.done()</code> is a channel
 closed when the task's scope is cancelled, one that never closes
@@ -2622,7 +2622,8 @@ something has listened or bound on it (<code>net.listen("a:7000")</code>) and
 stays known; <code>localhost</code> is 127.0.0.1 and then ::1; an address is
 itself, and a listener on every interface takes a dial to any of
 them. A dial to an address nobody listens on is refused
-(ECONNREFUSED), and one to a name nobody bound is <code>io.Error.NotFound</code>.
+(ECONNREFUSED), and one to a name nobody bound is an <code>io.Error</code> of kind
+<code>NotFound</code>.
 What one end of a connection writes reaches the other after a latency
 drawn from a fifth stream of the seed, in the order it was written; a
 datagram arrives after one of its own, so two may arrive out of order,
@@ -4055,13 +4056,13 @@ abbreviation is a fact of the zone and the instant, so format_zone
 takes the zone. A blocking read, write, accept, dial or wait for a
 datagram in <code>net</code> and <code>os</code> watches a stop channel when one is set
 (<code>set_stop</code>, <code>Udp.set_stop</code>, <code>dial_until</code>, <code>dial_ctx</code>): the task parks on the descriptor and on the
-channel at once, as a select does, and the call fails with
-<code>io.Error.Cancelled</code> when the channel receives or closes first. An
+channel at once, as a select does, and the call fails with an
+<code>io.Error</code> of kind <code>Cancelled</code> when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so <code>http.serve_ctx</code>
 and the client's <code>get_ctx</code>, <code>post_ctx</code> and <code>send_ctx</code> end with a
 context. An accept that fails for want of a file descriptor or of
 memory says nothing against the listener. The raw code under
-<code>io.Error.Other</code> differs between systems: the method
+the kind <code>Other</code> differs between systems: the method
 <code>is_temporary()</code> asks the runtime, which knows this system's numbers.
 <code>io.Error</code> kept its four variants for a long time, since every
 exhaustive match on it would have broken with a fifth, and paid for it:
@@ -4081,6 +4082,14 @@ and the frame (<code>zstd</code>, <code>lz4</code>), the member (<code>gzip</cod
 its whole blocks (<code>xz</code>, <code>bzip2</code>) it ended in; <code>flate</code> gives the byte
 of the deflate stream. With a string in it an <code>io.Error</code> is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
+Since #1480 an <code>io.Error</code> is a struct, <code>Error{ kind: Kind, op: string,
+path: string }</code>: its kind is the enum above, <code>io.Kind</code>, and the
+operation and the path or address it went wrong on, as the call was
+given them, which <code>message()</code> puts before the kind's words, "open
+/nope/missing.txt: not found". A match asks <code>e.kind</code>, two errors are
+compared by their kinds, and <code>io.Error.not_found()</code>, <code>permission()</code>,
+<code>cancelled()</code>, <code>other(code)</code> and <code>data(why)</code> make one that names
+neither. deox fix rewrites what was written against the enum.
 <code>accept</code> passes over a connection its peer gave up before it was
 accepted; <code>net.Listener.accept_retry</code> waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second

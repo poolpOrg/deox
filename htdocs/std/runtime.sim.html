@@ -51,7 +51,7 @@ one end of a connection writes reaches the other after a latency the
 seed draws, on the virtual clock. A name resolves once something
 listens or binds on it (&#34;a:7000&#34;), or a task runs as it; a dial to an
 address nobody listens on is refused, and a name nobody bound is
-io.Error.NotFound. Every task runs as a host, the one of the task
+an io.Error of kind NotFound. Every task runs as a host, the one of the task
 that started it, 127.0.0.1 for the main task. Every fault is a draw
 from the seed, and a run that fails lists those it injected. Outside
 the simulator the network and the disk are the host&#39;s, and these
@@ -144,7 +144,7 @@ order it was sent.</p>
 <p>The rates of the network&#39;s faults, each a probability from 0 to 1.</p>
 <h3 id="DiskFaults"><a href="#DiskFaults">struct DiskFaults</a></h3>
 <pre>pub struct DiskFaults {
-    /// Of a call failing with io.Error.Other(EIO), or for a write
+    /// Of a call failing with an io.Error of kind Other(EIO), or for a write
     /// ENOSPC as often.
     pub error: float
     /// Of a write writing part of its bytes and failing with ENOSPC.

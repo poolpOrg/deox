@@ -59,9 +59,18 @@ the adapters limit, tee, multi_reader, copy_n and discard_writer.</p>
 <li><a href="#buffered"><code>pub fn buffered[R: Reader](r: R) -&gt; BufReader[R]</code></a></li>
 <li><a href="#write_source"><code>pub fn write_source[R: Reader + Writer](b: mut BufReader[R], data: string) -&gt; ()!</code></a></li>
 <li><a href="#buffered_writer"><code>pub fn buffered_writer[W: Writer](w: W) -&gt; BufWriter[W]</code></a></li>
-<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
+<ul>
+<li><a href="#Kind.message"><code>pub fn (k: Kind) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub struct Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+<li><a href="#Error.not_found"><code>pub fn Error.not_found() -&gt; Error</code></a></li>
+<li><a href="#Error.permission"><code>pub fn Error.permission() -&gt; Error</code></a></li>
+<li><a href="#Error.cancelled"><code>pub fn Error.cancelled() -&gt; Error</code></a></li>
+<li><a href="#Error.other"><code>pub fn Error.other(code: int) -&gt; Error</code></a></li>
 <li><a href="#Error.data"><code>pub fn Error.data(why: string) -&gt; Error</code></a></li>
 <li><a href="#Error.is_temporary"><code>pub fn (e: Error) is_temporary() -&gt; bool</code></a></li>
 </ul>
@@ -179,9 +188,9 @@ Writer as well: the answer on a connection that is read by line.</p>
 <p>Wraps a Writer, which it owns from then on, behind a buffer of
 65536 bytes.</p>
 <h2>Types</h2>
-<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
 <pre>@nonexhaustive
-pub enum Error {
+pub enum Kind {
     /// No such file or directory; from net, a host name that does not
     /// resolve.
     NotFound
@@ -199,19 +208,63 @@ pub enum Error {
     /// words it: &#34;zstd: the input ends inside block 3, at byte 1042&#34;.
     Data(why: string)
 }</pre>
+<p>What went wrong in one of the operating system&#39;s I/O calls, or in
+what reads and writes through them: the kind of an Error. A match
+on it outside this package ends in a wildcard arm: the set of
+variants is open.</p>
+<h4 id="Kind.message"><a href="#Kind.message">fn (Kind) message</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kind">Kind</a>) message() -&gt; string</pre>
+<p>The kind as lowercase text for NotFound, Permission and Cancelled,
+and as the system words it for the rest: describe(code).</p>
+</div>
+<h3 id="Error"><a href="#Error">struct Error</a></h3>
+<pre>pub struct Error {
+    /// What went wrong.
+    pub kind: <a href="#Kind">Kind</a>
+    /// The operation that failed, &#34;open&#34;, &#34;rename&#34;, &#34;dial&#34;: &#34;&#34; when the
+    /// error does not say.
+    pub op: string
+    /// The path or address it failed on, as the caller gave it: &#34;&#34; when
+    /// the error does not say. A path is public: one made from a
+    /// declassified secret travels here as any argument does.
+    pub path: string
+}</pre>
 <p>Errors from the operating system&#39;s I/O calls, and from what reads
-and writes through them. A match on it outside this package ends
-in a wildcard arm: the set of variants is open.</p>
+and writes through them: what went wrong, and the operation and the
+path or address it went wrong on, as the call was given them (#1480).
+A match asks e.kind.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
-<p>The error as lowercase text for NotFound, Permission and Cancelled,
-and as the system words it for the rest: describe(code).</p>
+<p>The error as text: &#34;open /nope/missing.txt: not found&#34;, the
+operation and the path before the kind&#39;s text, or the kind&#39;s text
+alone when the error names neither.</p>
+</div>
+<h4 id="Error.not_found"><a href="#Error.not_found">fn Error.not_found</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Error">Error</a>.not_found() -&gt; <a href="#Error">Error</a></pre>
+<p>A NotFound error.</p>
+</div>
+<h4 id="Error.permission"><a href="#Error.permission">fn Error.permission</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Error">Error</a>.permission() -&gt; <a href="#Error">Error</a></pre>
+<p>A Permission error.</p>
+</div>
+<h4 id="Error.cancelled"><a href="#Error.cancelled">fn Error.cancelled</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Error">Error</a>.cancelled() -&gt; <a href="#Error">Error</a></pre>
+<p>A Cancelled error.</p>
+</div>
+<h4 id="Error.other"><a href="#Error.other">fn Error.other</a></h4>
+<div class="method">
+<pre>pub fn <a href="#Error">Error</a>.other(code: int) -&gt; <a href="#Error">Error</a></pre>
+<p>An Other error, of the system&#39;s errno code.</p>
 </div>
 <h4 id="Error.data"><a href="#Error.data">fn Error.data</a></h4>
 <div class="method">
 <pre>pub fn <a href="#Error">Error</a>.data(why: string) -&gt; <a href="#Error">Error</a></pre>
-<p>An error that carries its reason: Error.Data with a copy of why.</p>
+<p>An error that carries its reason: a Data error with a copy of why.</p>
 </div>
 <h4 id="Error.is_temporary"><a href="#Error.is_temporary">fn (Error) is_temporary</a></h4>
 <div class="method">

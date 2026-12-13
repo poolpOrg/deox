@@ -336,7 +336,7 @@ data, in a data descriptor.</p>
 <div class="method">
 <pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>write_some as the io.Writer interface spells it; a misuse comes
-back as io.Error.Data with the reason, which failure() has as well.</p>
+back as an io.Error of kind Data with the reason, which failure() has as well.</p>
 </div>
 <h4 id="Writer.failure"><a href="#Writer.failure">fn (Writer) failure</a></h4>
 <div class="method">

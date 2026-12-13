@@ -819,7 +819,7 @@ peer&#39;s FIN. A reset stream is an error.</p>
 <h4 id="Stream.read_until"><a href="#Stream.read_until">fn (Stream) read_until</a></h4>
 <div class="method">
 <pre>pub fn (s: mut <a href="#Stream">Stream</a>) read_until(max: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
-<p>read, given up with io.Error.Cancelled once stop receives or closes
+<p>read, given up with an io.Error of kind Cancelled once stop receives or closes
 while it waits; the stream is then read no more, as after
 stop_sending.</p>
 </div>

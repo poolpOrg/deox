@@ -360,7 +360,7 @@ deadline or a sibling&#39;s error (task.done()).</p>
 <div class="method">
 <pre>pub fn (c: <a href="#Client">Client</a>) open_ctx(ctx: <a href="context.html#Context">context.Context</a>, req: <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="#Incoming">Incoming</a>!</pre>
 <p>open, given up with Cancelled once ctx is done: a read of the body
-that waits then ends with io.Error.Cancelled.</p>
+that waits then ends with an io.Error of kind Cancelled.</p>
 </div>
 <h4 id="Client.open_until"><a href="#Client.open_until">fn (Client) open_until</a></h4>
 <div class="method">
@@ -408,7 +408,7 @@ short or framed wrong, http2&#39;s or http3&#39;s for a stream reset.</p>
 <div class="method">
 <pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>next as an io.Reader: an Io error is the stream&#39;s, any other is
-io.Error.Data with the message.</p>
+an io.Error of kind Data with the message.</p>
 </div>
 <h4 id="Body.finished"><a href="#Body.finished">fn (Body) finished</a></h4>
 <div class="method">

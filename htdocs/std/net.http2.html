@@ -473,7 +473,7 @@ given up as a drop gives it up. A request&#39;s stop is the server&#39;s.</p>
 <div class="method">
 <pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>next as an io.Reader: http&#39;s Io error is the stream&#39;s, any other
-is io.Error.Data with the message.</p>
+is an io.Error of kind Data with the message.</p>
 </div>
 <h4 id="Body.finished"><a href="#Body.finished">fn (Body) finished</a></h4>
 <div class="method">

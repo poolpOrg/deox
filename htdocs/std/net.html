@@ -188,7 +188,7 @@ at most.</p>
 <p>Connects to &#34;host:port&#34;, or &#34;[v6]:port&#34;.</p>
 <h3 id="dial_until"><a href="#dial_until">fn dial_until</a></h3>
 <pre>pub fn dial_until(addr: string, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
-<p>Connects, giving up with io.Error.Cancelled once stop receives or
+<p>Connects, giving up with an io.Error of kind Cancelled once stop receives or
 closes; the connection keeps watching stop (set_stop).</p>
 <h3 id="dial_ctx"><a href="#dial_ctx">fn dial_ctx</a></h3>
 <pre>pub fn dial_ctx(addr: string, ctx: <a href="context.html#Context">context.Context</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="io.html#Error">io.Error</a>]</pre>
@@ -272,7 +272,7 @@ can be dialed as it is; &#34;&#34; if the system cannot tell.</p>
 <h4 id="Listener.set_stop"><a href="#Listener.set_stop">fn (Listener) set_stop</a></h4>
 <div class="method">
 <pre>pub fn (l: mut <a href="#Listener">Listener</a>) set_stop(stop: chan ())</pre>
-<p>From now on accept() fails with io.Error.Cancelled once stop
+<p>From now on accept() fails with an io.Error of kind Cancelled once stop
 receives or closes; a context&#39;s done() is the usual channel.</p>
 </div>
 <h3 id="Conn"><a href="#Conn">struct Conn</a></h3>
@@ -296,7 +296,7 @@ it. An error leaves an unknown part of data sent.</p>
 <div class="method">
 <pre>pub fn (c: mut <a href="#Conn">Conn</a>) set_stop(stop: chan ())</pre>
 <p>From now on a read or write that would wait fails with
-io.Error.Cancelled once stop receives or closes.</p>
+an io.Error of kind Cancelled once stop receives or closes.</p>
 </div>
 <h4 id="Conn.close_write"><a href="#Conn.close_write">fn (Conn) close_write</a></h4>
 <div class="method">

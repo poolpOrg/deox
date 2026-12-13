@@ -527,7 +527,7 @@ leaves an unknown part of data written.</p>
 <div class="method">
 <pre>pub fn (f: mut <a href="#File">File</a>) set_stop(stop: chan ())</pre>
 <p>From now on a read, read_all or write that would wait, as on a
-pipe or a socket, fails with io.Error.Cancelled once stop receives
+pipe or a socket, fails with an io.Error of kind Cancelled once stop receives
 or closes. A regular file never waits.</p>
 </div>
 <h3 id="OpenOptions"><a href="#OpenOptions">struct OpenOptions</a></h3>
