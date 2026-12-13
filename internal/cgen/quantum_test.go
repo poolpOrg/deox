@@ -34,7 +34,19 @@ func TestQuantumInvalidInputs(t *testing.T) {
 				bin = compileLLVM(t, c, ll, Links(info)...)
 			}
 			cases := map[string]string{
-				"count-low": "quantum: invalid qubit count", "count-high": "quantum: invalid qubit count",
+				"circuit-count":      "quantum: circuit needs 1..30 qubits",
+				"circuit-bits":       "quantum: circuit needs 0..30 classical bits",
+				"circuit-wire":       "quantum: invalid qubit index",
+				"circuit-bit":        "quantum: classical bit index out of range",
+				"circuit-duplicate":  "quantum: repeated control wire",
+				"circuit-overlap":    "quantum: control equals target",
+				"circuit-gate":       "quantum: non-unitary gate",
+				"circuit-swap":       "quantum: control equals target",
+				"circuit-append":     "quantum: circuit sizes differ",
+				"circuit-size":       "quantum: circuit and state sizes differ",
+				"circuit-nonunitary": "quantum: use run for a circuit with measurement or conditions",
+				"circuit-shots":      "quantum: shot count must be nonnegative",
+				"count-low":          "quantum: invalid qubit count", "count-high": "quantum: invalid qubit count",
 				"budget": "quantum: state exceeds byte budget", "negative-budget": "quantum: state exceeds byte budget",
 				"target-low": "quantum: invalid qubit index", "target-high": "quantum: invalid qubit index",
 				"control-low": "quantum: invalid qubit index", "control-high": "quantum: invalid qubit index",
