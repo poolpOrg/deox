@@ -1709,7 +1709,7 @@ fn (p: mut Parser) parse_select() -> Result[SelectStmt, Bail] {
         } else if p.is(Kind.Larrow) {
             p.next()
             c.recv = some_expr(p.parse_expr()?)
-        } else if p.is(Kind.Ident) && p.tok.lit == "_" && p.peek(1).kind == Kind.Assign {
+        } else if p.is(Kind.Ident) && p.tok.lit == "_" && p.peek(1).kind == Kind.Assign && p.peek(2).kind == Kind.Larrow {
             // _ = <-ch names nothing: refused, with the fix to <-ch.
             let at = p.tok.pos
             p.next()

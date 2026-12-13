@@ -1048,6 +1048,12 @@ func TestSelectDiscardArm(t *testing.T) {
 			t.Errorf("%q: the fixed file does not parse: %v", src, err)
 		}
 	}
+	// `_ = x` with no receive is no such arm: the generic name = path
+	// says what is wrong, and no fix to <-ch is offered.
+	_, perr := ParseFile("t.dx", []byte("fn f() {\n    select {\n        _ = x => g()\n    }\n}\n"))
+	if errs, _ := perr.(ErrorList); len(errs) == 0 || strings.Contains(errs[0].Msg, "keeps nothing") || errs[0].Fix != nil {
+		t.Errorf("_ = x: want the generic error and no fix, got %v", perr)
+	}
 	for _, src := range []string{
 		"fn f() {\n    select {\n        v = <-made => g(v)\n    }\n}\n",
 		"fn f() {\n    select {\n        (a, _) = <-pairs => g(a)\n    }\n}\n",

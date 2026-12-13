@@ -1752,7 +1752,7 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 		case p.is(token.LARROW):
 			p.next()
 			c.Recv = p.parseExpr()
-		case p.is(token.IDENT) && p.tok.Lit == "_" && p.peek(1).Kind == token.ASSIGN:
+		case p.is(token.IDENT) && p.tok.Lit == "_" && p.peek(1).Kind == token.ASSIGN && p.peek(2).Kind == token.LARROW:
 			// _ = <-ch names nothing: an arm that keeps nothing it
 			// receives is <-ch (SYNTAX §8), refused with the fix that
 			// takes `_ = ` out, and read as that.
