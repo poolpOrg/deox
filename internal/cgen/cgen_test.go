@@ -239,6 +239,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "home\nerror: no /x\nno /y\nerror: no /z\n",
 		},
 		{
+			file:    "enumerate.dx",
+			wantOut: "0 10\n1 20\n2 30\n3 after\na 0 7\na 2 9\n80\nr 0 1\nr 1 2\np\nq\nit 0 10\nit 1 20\nit 2 30\na\n3\ny 0 1\ny 1 2\n3\nb 0 7\ndrop 7\ndrop 8\ndrop 9\nafter break\ndrop 1\ndrop 2\n",
+		},
+		{
 			file:    "ioerrpath.dx",
 			wantOut: "open /nope/missing.txt: not found\ncreate /nope/missing.txt: not found\nread /nope/missing.txt: not found\nwrite /nope/missing.txt: not found\nappend /nope/missing.txt: not found\nstat /nope/missing.txt: not found\nlstat /nope/missing.txt: not found\nread_dir /nope: not found\nremove /nope/missing.txt: not found\nmkdir /nope/dir: not found\nrename /nope/missing.txt /nope/b.txt: not found\nread_link /nope/missing.txt: not found\nchmod /nope/missing.txt: not found\nsymlink /nope/missing.txt: not found\nread | /nope/missing.txt | not found\n",
 		},
@@ -2708,6 +2712,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ifacekinds.dx", must: true},
 		{file: "../checker/testdata/ok/ifacesites.dx", must: true},
 		{file: "../checker/testdata/ok/ifacelend.dx", must: true},
+		{file: "../checker/testdata/ok/enumerate.dx", must: true},
 		{file: "../checker/testdata/ok/barebranch.dx", must: true},
 	}
 	for _, tc := range cases {

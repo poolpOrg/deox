@@ -1172,7 +1172,12 @@ func (p *printer) stmtBare(s ast.Stmt) string {
 			// (#1540).
 			pat = p.pattern(tp.Elems[0]) + ", " + p.pattern(tp.Elems[1])
 		}
-		return p.loopHead(s.Attrs, s.Label) + "for " + pat + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
+		var iter ast.Expr = s.Iter
+		if s.Enumerate != nil {
+			// A checked tree's enumerate(xs): printed as written.
+			iter = s.Enumerate
+		}
+		return p.loopHead(s.Attrs, s.Label) + "for " + pat + " in " + p.expr(iter) + " " + p.block(s.Body)
 	case *ast.WhileStmt:
 		out := p.loopHead(s.Attrs, s.Label) + "while "
 		if s.Let != nil {

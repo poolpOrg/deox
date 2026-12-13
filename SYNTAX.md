@@ -762,7 +762,7 @@ if cond { } else if other { } else { }
 for x in xs { }                        // borrows xs for the loop
 for i in 0..n { }                      // i: int
 for (k, v) in m { }                   // a map's pairs, a set's members, borrowed; the order is not fixed (SPEC §8.2)
-for (i, x) in enumerate(xs.into_iter()) { }
+for (i, x) in enumerate(xs) { }       // each element with its index, xs borrowed as above
 while cond { }
 loop { break }
 @bound(64) while err > eps { }         // at most 64 rounds, which @realtime asks of a while (§16, SPEC §6.1)

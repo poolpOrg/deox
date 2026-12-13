@@ -1483,7 +1483,14 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (dx_size %s = 0; %s < %s; %s++) {", idx, idx, length, idx)
 		g.fn.indent++
 		g.pushScope(false, "")
-		g.bindPattern(s.Pattern, elem, at, false)
+		if ii.Enumerated {
+			// for (i, x) in enumerate(xs): the index, then the element.
+			tp := s.Pattern.(*ast.TuplePat)
+			g.bindPattern(tp.Elems[0], types.Typ[types.Int], "((dx_int)"+idx+")", false)
+			g.bindPattern(tp.Elems[1], elem, at, false)
+		} else {
+			g.bindPattern(s.Pattern, elem, at, false)
+		}
 		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
