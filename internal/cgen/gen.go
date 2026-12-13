@@ -718,9 +718,9 @@ static void dx_run_fuzz(const char *name, int n, char **files) {
 			return;
 		}
 		size_t cap = 4096, len = 0;
-		char *buf = malloc(cap);
+		char *buf = dx_xmalloc(cap);
 		for (;;) {
-			if (len == cap) buf = realloc(buf, cap *= 2);
+			if (len == cap) buf = dx_xrealloc(buf, cap *= 2);
 			size_t got = fread(buf + len, 1, cap - len, in);
 			if (got == 0) break;
 			len += got;

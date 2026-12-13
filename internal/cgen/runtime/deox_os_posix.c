@@ -766,7 +766,7 @@ static char **dx_child_env(dx_list_raw *env) {
 	dx_string *items = env->items;
 	dx_size n = 0;
 	while (environ[n] != NULL) n++;
-	char **out = calloc(env->len + n + 1, sizeof(char *));
+	char **out = dx_xcalloc(env->len + n + 1, sizeof(char *));
 	dx_size k = 0;
 	for (dx_size i = 0; i < env->len; i++) out[k++] = dx_cstr(items[i]);
 	for (dx_size j = 0; j < n; j++) {
@@ -818,7 +818,7 @@ static int dx_spawn_find(const char *cmd, char **path) {
 	for (const char *d = dirs;; d++) {
 		const char *end = strchr(d, ':');
 		size_t n = end ? (size_t)(end - d) : strlen(d);
-		char *full = malloc(n + strlen(cmd) + 3);
+		char *full = dx_xmalloc(n + strlen(cmd) + 3);
 		snprintf(full, n + strlen(cmd) + 3, "%.*s/%s", (int)n, n > 0 ? d : ".", cmd);
 		if (access(full, X_OK) == 0) {
 			*path = full;
@@ -925,7 +925,7 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 #endif
 	if (dx_spawn_has_nul(cmd, args, dir, env)) return EINVAL;
 	dx_string *items = args->items;
-	char **argv = calloc(args->len + 2, sizeof(char *));
+	char **argv = dx_xcalloc(args->len + 2, sizeof(char *));
 	argv[0] = dx_cstr(cmd);
 	for (dx_size i = 0; i < args->len; i++) argv[i + 1] = dx_cstr(items[i]);
 	char **envp = env->len > 0 ? dx_child_env(env) : environ;

@@ -1,0 +1,22 @@
+// Each runtime allocation a program makes, refused in turn (#1594):
+// a box, a list grown a push at a time, a string, a Mutex's cell, a
+// Frozen's and an atomic. Built with -DDX_TEST_ALLOC_FAIL, the allocation numbered
+// $DEOX_TEST_ALLOC_FAIL and every one after it fail; the run must end in
+// "panic: out of memory", never in a fault (TestAllocFailure).
+
+import "sync"
+
+struct Node {
+    v: int
+}
+
+fn main() {
+    let b = ref Node{ v: 1 }
+    let mut l = List[int].with_capacity(1)
+    for i in 0..100 { l.push(i) }
+    let s = f"made {l.len()} and {b.v}"
+    let m = sync.mutex(3)
+    let a = sync.atomic(4)
+    let f = sync.frozen(5)
+    println(f"{s} {m.get(fn(v: mut int) -> int => v)} {a.load()} {f.get()}")
+}

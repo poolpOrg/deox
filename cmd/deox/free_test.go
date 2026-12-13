@@ -989,6 +989,34 @@ func TestCortexMBlink(t *testing.T) {
 					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
 						t.Errorf("sharedglobal on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, sharedGlobalWant)
 					}
+					// The freestanding runtime's allocations refused in
+					// turn, and every one after (#1594): the program
+					// panics "out of memory" and exits 1, never faults;
+					// with none refused it ends as it does.
+					// -DDX_TEST_ALLOC_FAIL=N is compiled in, one build
+					// for each N, a fourth of them and the last.
+					allocSrc, _ := filepath.Abs("testdata/allocfail/board.dx")
+					for _, n := range []int{0, 3, 6, 9, 12, 15, 18, 21, 23, 1000} {
+						bin := filepath.Join(dir, fmt.Sprintf("%s-%s-allocfail-%d.elf", core, backend, n))
+						allocBuild(t, cache, dir, fmt.Sprintf("-DDX_TEST_ALLOC_FAIL=%d", n), "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, allocSrc)
+						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+						got, err := exec.CommandContext(ctx, "qemu-system-arm", "-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
+							"-semihosting-config", "enable=on,target=native", "-kernel", bin, "-icount", "shift=0").CombinedOutput()
+						cancel()
+						code := 0
+						if ee, ok := err.(*exec.ExitError); ok {
+							code = ee.ExitCode()
+						} else if err != nil {
+							t.Fatal(err)
+						}
+						want, wantCode := "panic: out of memory\n", 1
+						if n == 1000 {
+							want, wantCode = "made boxes 190 1\n", 0
+						}
+						if !strings.Contains(string(got), want) || code != wantCode {
+							t.Errorf("allocfail on %s, allocation %d on refused: exit %d\n%s\nwant exit %d and %q", chip.Machine, n, code, got, wantCode, want)
+						}
+					}
 					// Both contexts compute in floats: the entry saves
 					// s16 to s31 for code that used the FPU (#1057 step
 					// 5, docs/asm.md).

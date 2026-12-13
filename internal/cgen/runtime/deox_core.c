@@ -619,7 +619,7 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 	if (c->freeing) {
 		if (c->njobs == c->capjobs) {
 			dx_size cap = c->capjobs ? c->capjobs * 2 : 64;
-			dx_cell_job *j = dx_malloc(cap * sizeof *j);
+			dx_cell_job *j = dx_xmalloc(cap * sizeof *j);
 			if (c->njobs > 0) __builtin_memcpy(j, c->jobs, c->njobs * sizeof *j);
 			dx_free(c->jobs);
 			c->jobs = j;

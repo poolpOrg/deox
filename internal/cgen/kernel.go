@@ -173,7 +173,7 @@ func (g *Gen) cpuGroups(kr *checker.KernelRun, kinst *fnInst, dev, n, r string, 
 	env, thunk := g.groupThunk(kinst)
 	e := g.tmp("kenv")
 	l := g.tmp("kl")
-	g.w("struct %s *%s = malloc(%d * sizeof *%s);", env, e, size, e)
+	g.w("struct %s *%s = dx_xmalloc(%d * sizeof *%s);", env, e, size, e)
 	g.w("if (%s == NULL) dx_panic_cstr(\"out of memory\");", e)
 	g.w("for (dx_size %s = 0; %s < %d; %s++) {", l, l, size, l)
 	g.w("%s[%s].i = %s * %d + %s;", e, l, grp, size, l)
