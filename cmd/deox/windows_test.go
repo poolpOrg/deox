@@ -325,6 +325,11 @@ func TestWindowsStdTests(t *testing.T) {
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
 			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Test: true, Target: windows}, filepath.Join(std, filepath.FromSlash(pkg)))
+			if len(errs) == 1 && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
+				// Not built for Windows (std/runtime/switch, a
+				// freestanding target's alone, #1455).
+				t.Skipf("std/%s is not built for %s", pkg, windows)
+			}
 			if len(errs) > 0 {
 				t.Fatalf("std/%s does not check for %s: %v", pkg, windows, errs[0])
 			}

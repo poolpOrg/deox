@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -195,14 +196,15 @@ func Build(path string, opts Options) (*Package, error) {
 			return nil, fmt.Errorf("doc: no package at %s: no .dx file is selected there", path)
 		}
 		// The file named after the package leads, so its overview and its
-		// declarations come first, or else one named after it with a
-		// platform's suffix (switch_none.dx); the rest follow in name
-		// order.
+		// declarations come first, or, where there is none, one named
+		// after it with a platform's suffix (switch_none.dx); the rest
+		// follow in name order.
+		named := slices.Contains(names, base+".dx")
 		lead := func(n string) int {
 			switch {
 			case n == base+".dx":
 				return 0
-			case strings.HasPrefix(n, base+"_"):
+			case !named && strings.HasPrefix(n, base+"_"):
 				return 1
 			}
 			return 2
