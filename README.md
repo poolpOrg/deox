@@ -203,6 +203,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `linalg`, `linalg/sparse`, `ode` and `fft`, held to NumPy's and SciPy's results,
   `units/si`, the SI units that numbers carry and the compiler checks
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
+- **Quantum:** `quantum`, single-qubit gate matrices and their adjoints.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
   on it that the gradient tape trains (docs/tensors.md).
