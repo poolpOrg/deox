@@ -64,9 +64,9 @@ steps 11 and 12. Of step 11, a value result that the body returns as a
 part of a parameter takes the borrow with nothing written, and a
 written `-> borrow T`, or `from p`, that the body says is refused, with
 the fix that takes the words out; they stay written where the rule
-does not reach yet: a trivial result, a result read through a handle,
-a hook, a function with no body, and a cycle of calls
-(docs/borrowed-results.md). A slice is a result,
+does not reach: a result read through a handle, a hook, a function
+with no body, what an arena made, and a cycle of calls
+(docs/borrowed-results.md); on a trivial result it is refused too. A slice is a result,
 `-> []T`, with `borrow` not written: its type says it; a resource or a
 type parameter's result that is a part of a borrowed parameter is lent,
 with nothing written. Where this section and the code disagree, this section
@@ -556,7 +556,16 @@ removes where the result is used before anything could change `xs`. A
 result that is a part of a parameter the function borrows, and is a
 resource or of a type parameter, is lent to the caller for as long as
 it is used, the parameter unchanged meanwhile; the body says which
-parameter, as for a value.
+parameter, as for a value. A slice or a resource is lent from one
+parameter: a body that returns a part of one on one path and of
+another on another is refused. A parameter returned whole is taken,
+not lent: `fn same(x: Res) -> Res => x` takes `x` from its caller and
+gives it back as the result. `-> borrow T` says nothing a body does
+not, and is refused, but on what an arena made, where it is the type,
+and where a call reads the function before its body says it (a cycle
+of calls). A function that means to lend returns a part, `fn
+res(b: Box) -> Res => b.r`; one that means to take a value and give it
+back returns it, and its caller writes `let r = same(r)`.
 
 The one exception is the place an assignment changes: `m[i] = x` and
 `m[i].field = x` on a type that defines `index_mut` (§3.1) reach a
@@ -3558,9 +3567,11 @@ with the first sentence of its documentation:
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
+- `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
+- `runtime/switch`: Preemption, ready-made, for a freestanding program (#1455, docs/freestanding.md "A ready-made switch"): contexts of compiled deox code on stacks of their own, switched round-robin by a timer's interrupt, with no code of the program's in the interrupt.
 - `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
 - `stats`: Probability distributions, and the statistics of samples (docs/special.md).
 - `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.

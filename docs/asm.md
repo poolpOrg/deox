@@ -1646,7 +1646,10 @@ Each step is one pull request, with its tests.
      says what per architecture, and irqswitchfp tests the M33's.
    What a kernel's author meets next, preemption tested on two
    architectures, no ready-made switch per architecture, and counts of
-   values shared between contexts that are not atomic, is #1455.
+   values shared between contexts that are not atomic, is #1455. The
+   switch for the M33 and riscv32 is std/runtime/switch since #1455
+   (docs/freestanding.md, "A ready-made switch"), its entries the
+   floating-point recipe above built in.
 
 ### Choices for the user
 

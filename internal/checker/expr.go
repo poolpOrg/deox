@@ -95,6 +95,11 @@ type funcState struct {
 	lies     *types.Var
 	liesLine int
 	liesNot  bool
+	// liesOther is a second parameter a return is a part of, and
+	// liesLocal a value made here that one is: why a slice or a lent
+	// result has no parameter to take (lies.go, part 7).
+	liesOther *types.Var
+	liesLocal *types.Var
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {

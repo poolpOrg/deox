@@ -3,7 +3,8 @@
 // from the body, and deox fix takes the words out. Each case where the
 // word stays allowed sits beside one that is refused: the rule does not
 // reach what an arena made, index_mut's place, a hook, a result read
-// through a handle, a trivial result (part 7), or a cycle of calls. A
+// through a handle, or a cycle of calls; a trivial result is refused
+// since part 7. A
 // generic function and a method of a generic type lend what their body
 // says since part 5, and a slice is -> []T since part 4.
 
@@ -33,9 +34,9 @@ struct Bins {
 
 // Refused: a part of the one borrowed parameter, the receiver, or the
 // parameter from names.
-fn name_of(r: Rec) -> borrow string => r.name              // ERROR "name_of returns a part of r, as its body says at line 36: -> borrow string says it again; write -> string"
+fn name_of(r: Rec) -> borrow string => r.name              // ERROR "name_of returns a part of r, as its body says at line 37: -> borrow string says it again; write -> string"
 fn pick(a: Rec, b: Rec) -> borrow string from b => b.name  // ERROR "-> borrow string from b says it again; write -> string"
-fn (r: Rec) first() -> borrow string {                     // ERROR "first returns a part of r, as its body says at line 39"
+fn (r: Rec) first() -> borrow string {                     // ERROR "first returns a part of r, as its body says at line 40"
     return r.tags[0]
 }
 // A constant owns nothing: the result lies in r all the same.
@@ -46,9 +47,9 @@ fn tag_or(r: Rec, i: int) -> borrow string {  // ERROR "tag_or returns a part of
 
 // Refused since part 5: a generic function, and a method of a generic
 // type, lend what their body says.
-fn label_of[T](b: Box[T]) -> borrow string => b.label  // ERROR "label_of returns a part of b, as its body says at line 49"
+fn label_of[T](b: Box[T]) -> borrow string => b.label  // ERROR "label_of returns a part of b, as its body says at line 50"
 
-fn (b: Box[T]) label() -> borrow string => b.label  // ERROR "label returns a part of b, as its body says at line 51"
+fn (b: Box[T]) label() -> borrow string => b.label  // ERROR "label returns a part of b, as its body says at line 52"
 
 // Allowed: a slice.
 fn tail(xs: []string) -> []string => xs[1..]
@@ -67,8 +68,8 @@ fn (b: mut Bins) index_mut(i: int) -> mut List[int] => b.bins[i]
 fn (b: Bins) index(i: int) -> borrow List[int] => b.bins[i]
 fn (r: Rec) index(i: int) -> borrow string => r.tags[i]
 
-// Allowed until part 7: a trivial result.
-fn count(r: Rec) -> borrow int => r.n
+// Refused since part 7: a trivial result is a copy.
+fn count(r: Rec) -> borrow int => r.n  // ERROR "count's result is a int, which a caller reads as a copy wherever it lies: -> borrow int says nothing; write -> int"
 
 // Allowed: read through a handle, in the object behind it.
 fn name_via(w: Wrap) -> borrow string => w.r.name

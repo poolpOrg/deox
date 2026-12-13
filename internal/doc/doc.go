@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -152,6 +153,10 @@ type Member struct {
 	Doc  string
 }
 
+// freestandingDocs is the platform a package with no files for the host
+// is documented for: a freestanding one, whose std packages it is.
+var freestandingDocs = platform.Target{OS: "none", Arch: "riscv32"}
+
 // Build documents the package at path: a directory, read as the compiler
 // reads it (the files selected for this platform, without its tests), or
 // a single file, a package of its own.
@@ -171,19 +176,40 @@ func Build(path string, opts Options) (*Package, error) {
 		if abs, err := filepath.Abs(path); err == nil {
 			base = filepath.Base(abs)
 		}
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".dx") && checker.FileSelectedFor(opts.Target, e.Name()) {
-				names = append(names, e.Name())
+		selected := func() {
+			names = nil
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(e.Name(), ".dx") && checker.FileSelectedFor(opts.Target, e.Name()) {
+					names = append(names, e.Name())
+				}
 			}
+		}
+		selected()
+		if len(names) == 0 && opts.Target == (platform.Target{}) {
+			// A package for freestanding targets alone, which the host
+			// has no files of (std/runtime/switch): documented as one
+			// of them builds it.
+			opts.Target = freestandingDocs
+			selected()
 		}
 		if len(names) == 0 {
 			return nil, fmt.Errorf("doc: no package at %s: no .dx file is selected there", path)
 		}
 		// The file named after the package leads, so its overview and its
-		// declarations come first; the rest follow in name order.
-		sort.SliceStable(names, func(i, j int) bool {
-			return names[i] == base+".dx" && names[j] != base+".dx"
-		})
+		// declarations come first, or, where there is none, one named
+		// after it with a platform's suffix (switch_none.dx); the rest
+		// follow in name order.
+		named := slices.Contains(names, base+".dx")
+		lead := func(n string) int {
+			switch {
+			case n == base+".dx":
+				return 0
+			case !named && strings.HasPrefix(n, base+"_"):
+				return 1
+			}
+			return 2
+		}
+		sort.SliceStable(names, func(i, j int) bool { return lead(names[i]) < lead(names[j]) })
 	} else {
 		if !strings.HasSuffix(path, ".dx") {
 			return nil, fmt.Errorf("doc: %s is not a .dx file or a package directory", path)

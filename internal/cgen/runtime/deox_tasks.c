@@ -747,9 +747,23 @@ void dx_chan_drop(dx_chan *c) {
 }
 
 
-static int dx_cmp_chan(const void *a, const void *b) {
-	dx_chan *x = *(dx_chan *const *)a, *y = *(dx_chan *const *)b;
-	return x < y ? -1 : x > y ? 1 : 0;
+/* The channels of a select in address order, the one total order every
+ * select locks its channels in, so that two selects over the same ones
+ * never wait on each other; equal ones end up side by side, for the
+ * caller to take once. A select has the channels of its arms, which
+ * the program's text writes, and its stop channel: a handful, sorted in
+ * place by insertion, which links no qsort into a page (docs/web-page-
+ * size.md). */
+static void dx_sort_chans(dx_chan **a, int n) {
+	for (int i = 1; i < n; i++) {
+		dx_chan *c = a[i];
+		int j = i;
+		while (j > 0 && (uintptr_t)a[j - 1] > (uintptr_t)c) {
+			a[j] = a[j - 1];
+			j--;
+		}
+		a[j] = c;
+	}
 }
 
 /* dx_select_in chooses among the cases, and when stop is not NULL waits
@@ -777,7 +791,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	int nl = 0;
 	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
 	if (stop != NULL) locks[nl++] = stop;
-	if (nl > 1) qsort(locks, (dx_size)nl, sizeof(dx_chan *), dx_cmp_chan);
+	dx_sort_chans(locks, nl);
 	int m = 0;
 	for (int i = 0; i < nl; i++)
 		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
