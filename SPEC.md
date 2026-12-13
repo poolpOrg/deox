@@ -3378,7 +3378,11 @@ visibility, and import.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
   task captures must be: a number, a string, a table of them, a
-  `sync.Mutex`. A `shared T` handle, an interface value or a closure
+  `sync.Mutex`. What it holds is frozen once it is initialised, as a
+  constant one is when it compiles: never counted, never freed, and a
+  change to a copy of it copies first; a `sync.Mutex`'s value and what
+  a channel carries change behind their own synchronisation and are not
+  frozen. A `shared T` handle, an interface value or a closure
   with captures is one task's object, and at package level it would be
   in every task's hands, with counts and an exclusivity count that are
   not atomic: the compiler

@@ -734,6 +734,11 @@ const switchWordsWant = "panic: a runtime.Context made for another runtime: 3 wo
 // interrupt 600 times, each found every answer right.
 const preemptedWant = "switched true, both worked true, wrong answers 0"
 
+// sharedGlobalWant is what testdata/freestanding/sharedglobal prints
+// when the package's box, copied by two preempted contexts, is never
+// freed (#1575).
+const sharedGlobalWant = "switched true, both worked true, drops 0\n"
+
 // checkPreempted holds irqswitchdx's run on machine to what #1057's
 // step 3 is for. Its first line says both contexts computed right
 // across 600 switches; the lines after it are where each interrupt
@@ -852,6 +857,7 @@ func TestCortexMBlink(t *testing.T) {
 	switchScrub, _ := filepath.Abs("testdata/freestanding/switchscrub.dx")
 	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
 	irqSwitchFp, _ := filepath.Abs("testdata/freestanding/irqswitchfp")
+	sharedGlobal, _ := filepath.Abs("testdata/freestanding/sharedglobal")
 	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
@@ -978,6 +984,11 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
 					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
+					// A package-level box both contexts copy keeps its
+					// count: it is frozen at init (#1575, #1455).
+					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
+						t.Errorf("sharedglobal on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, sharedGlobalWant)
+					}
 					// Both contexts compute in floats: the entry saves
 					// s16 to s31 for code that used the FPU (#1057 step
 					// 5, docs/asm.md).
@@ -1127,6 +1138,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")
 			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
+			// A package-level box both contexts copy keeps its
+			// count: it is frozen at init (#1575, #1455).
+			if out, code := run("sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
+				t.Errorf("sharedglobal on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, sharedGlobalWant)
+			}
 		})
 	}
 }
