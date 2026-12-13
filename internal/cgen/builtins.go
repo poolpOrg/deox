@@ -1303,47 +1303,43 @@ func (g *Gen) ioError(t types.Type, errnoVar string) string {
 // a password in it, would keep the whole string alive as long as the
 // error. op is a literal, immortal.
 func (g *Gen) ioErrorAt(t types.Type, errnoVar, op, path string) string {
-	return g.ioErrorPath(t, errnoVar, op, path, false)
-}
-
-// ioErrorTwo is ioErrorAt for a call of two paths, rename's: the error
-// holds the two joined, a new string it takes.
-func (g *Gen) ioErrorTwo(t types.Type, errnoVar, op, a, b string) string {
-	return g.ioErrorPath(t, errnoVar, op, g.ioTwoPaths(a, b), true)
-}
-
-// ioErrorPath builds the io.Error of op on path, which it holds by a
-// copy of the caller's bytes, or takes when owned.
-func (g *Gen) ioErrorPath(t types.Type, errnoVar, op, path string, owned bool) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
 		return "0"
 	}
-	key, held := "ioerror_at:"+g.typeKey(n), "dx_str_from(dx_str_data(path), path.len)"
-	if owned {
-		key, held = "ioerror_owned:"+g.typeKey(n), "path"
-	}
+	key := "ioerror_at:" + g.typeKey(n)
 	name, ok := g.helpers[key]
 	if !ok {
 		name = g.uniqueName("dxh_ioerror_at_" + g.mangle(n))
 		g.helpers[key] = name
 		ct := g.cType(n)
 		fmt.Fprintf(&g.protos, "static %s %s(int e, dx_string op, dx_string path);\n", ct, name)
-		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string path) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct, g.ioErrorFields(n, "e", "op", held))
+		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string path) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct, g.ioErrorFields(n, "e", "op", "dx_str_from(dx_str_data(path), path.len)", ""))
 	}
 	return fmt.Sprintf("%s(%s, %s, %s)", name, errnoVar, g.stringLit(op), path)
 }
 
-// ioTwoPaths is the C of the two paths of a call, rename's, joined by a
-// space for its error: a new string, made only when the call failed.
-func (g *Gen) ioTwoPaths(a, b string) string {
-	if _, ok := g.helpers["io_two_paths"]; !ok {
-		g.helpers["io_two_paths"] = "dxh_io_two_paths"
-		g.protos.WriteString("static dx_string dxh_io_two_paths(dx_string a, dx_string b);\n")
-		g.funcs.WriteString("static dx_string dxh_io_two_paths(dx_string a, dx_string b) {\n\tdx_string sp = dx_str_from(\" \", 1);\n\tdx_string ab = dx_str_concat(a, sp);\n\tdx_str_drop(sp);\n\tdx_string r = dx_str_concat(ab, b);\n\tdx_str_drop(ab);\n\treturn r;\n}\n\n")
+// ioErrorTwo is ioErrorAt for a call of two paths, rename's: the
+// error's path is the source, a, and its to the destination, b, each a
+// copy of the caller's bytes made on failure only.
+func (g *Gen) ioErrorTwo(t types.Type, errnoVar, op, a, b string) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		g.unsupported("io.Error layout")
+		return "0"
 	}
-	return "dxh_io_two_paths(" + a + ", " + b + ")"
+	key := "ioerror_two:" + g.typeKey(n)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("dxh_ioerror_two_" + g.mangle(n))
+		g.helpers[key] = name
+		ct := g.cType(n)
+		fmt.Fprintf(&g.protos, "static %s %s(int e, dx_string op, dx_string a, dx_string b);\n", ct, name)
+		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string a, dx_string b) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct,
+			g.ioErrorFields(n, "e", "op", "dx_str_from(dx_str_data(a), a.len)", "dx_str_from(dx_str_data(b), b.len)"))
+	}
+	return fmt.Sprintf("%s(%s, %s, %s, %s)", name, errnoVar, g.stringLit(op), a, b)
 }
 
 // errReturnAt is errReturn for a builtin that failed doing op on path.
@@ -1359,12 +1355,12 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 		g.unsupported("io.Error layout")
 		return "0"
 	}
-	return g.ioErrorFields(n, errnoVar, "", "")
+	return g.ioErrorFields(n, errnoVar, "", "", "")
 }
 
 // ioErrorFields is the io.Error of errno value errnoVar with op and path
 // the C expressions given, the empty literal for "".
-func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr string) string {
+func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr, toExpr string) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
@@ -1394,6 +1390,8 @@ func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr string) str
 			v = opExpr
 		case f.Name == "path" && pathExpr != "":
 			v = pathExpr
+		case f.Name == "to" && toExpr != "":
+			v = toExpr
 		}
 		inits = append(inits, "."+fieldC(f.Name)+" = "+v)
 	}

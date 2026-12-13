@@ -1,7 +1,7 @@
 // A file system call that fails names its operation and the path it
 // was given (#1480): "open /nope/missing.txt: not found", rename its two
-// paths. The error holds a count of the caller's path, or the two
-// joined; under ASan neither leaks.
+// paths, the source in path and the destination in to. The error holds
+// a copy of each path, made on failure; under ASan none leaks.
 
 import "io"
 import "os"

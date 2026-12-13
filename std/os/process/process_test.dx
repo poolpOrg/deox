@@ -135,7 +135,7 @@ fn close_soon(stop: chan ()) {
     // sleep never reads, so the write stops once the pipe is full.
     match input.write(pattern(1048576)) {
         Ok(_)  => panic("a write nobody read succeeded")
-        Err(io.Error{ kind: Cancelled, op: _, path: _ }) => { }
+        Err(io.Error{ kind: Cancelled, op: _, path: _, to: _ }) => { }
         Err(e) => panic(f"the write failed with {e.message()}")
     }
     assert(time.since(before) < 5 * time.second, "the stop channel ended the wait")
@@ -152,7 +152,7 @@ fn close_soon(stop: chan ()) {
     let input = child.stdin()
     match input.write(pattern(1048576)) {
         Ok(_)  => panic("a write nobody read succeeded")
-        Err(io.Error{ kind: Other(code), op: _, path: _ }) => assert(io.describe(code) == "Broken pipe", io.describe(code))
+        Err(io.Error{ kind: Other(code), op: _, path: _, to: _ }) => assert(io.describe(code) == "Broken pipe", io.describe(code))
         Err(e) => panic(f"the write failed with {e.message()}")
     }
     discard child.wait()?
