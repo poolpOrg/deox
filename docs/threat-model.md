@@ -289,12 +289,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   on every kernel a CPU can run: the 512-bit ones, the 256-bit ones
   (VAES without AVX-512), the four-block one (AES-NI alone) and the
   portable code. Every build of both backends leaves none of the round
-  keys, of H's powers or of a forged message's plaintext, but one: the C
-  backend's fast build, which `deox test` and `deox run` make, on the
-  512-bit kernels. There, after a `seal` or a forged `open` of 511
-  bytes, 2 pieces of the round keys and 16 of H's powers lie 19 to 20 KB
-  down, from the tail kernel, which makes no mark, and the forged `open`
-  leaves 4 pieces of its plaintext in its spills. `seal512`, `open512`
+  keys, of H's powers or of the plaintext, but one: the C backend's
+  fast build, which `deox test` and `deox run` make, on the 512-bit
+  kernels. There, after a `seal` or a forged `open` of 511 bytes, 2
+  pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
+  from the tail kernel, which makes no mark; the `seal` leaves 31
+  pieces of its plaintext, every whole block of it, and the forged
+  `open` 4, in spills. `seal512`, `open512`
   and the 256-bit kernels, whose frames lie deeper under their callers
   than the scrub's 1 KiB slack, hold a byte of secret storage, so they
   mark the stack and the scrub reaches them; marking the tail kernel too

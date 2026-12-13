@@ -1112,10 +1112,11 @@ Each step stands alone, with its own test:
      `open512` and the 256-bit kernels lie deeper under their callers
      than the slack, so they hold a byte of secret storage (`Held`):
      they mark the stack, and the scrub reaches their frames. Every
-     build of both backends then leaves no key material below a call,
-     on every kernel, but the C backend's fast build on the 512-bit
-     kernels, after a seal or a forged open of 511 bytes, from the tail
-     kernel, which does not mark (docs/threat-model.md, the known gaps;
+     build of both backends then leaves no key material and no
+     plaintext below a call, on every kernel, but the C backend's fast
+     build on the 512-bit kernels, after a seal or a forged open of 511
+     bytes, from the tail kernel, which does not mark: key material
+     from both, and the seal's every whole block of plaintext (docs/threat-model.md, the known gaps;
      `TestAesGcmFrames`).
 
      What the marks cost, in instructions a call, exact (one runtime
