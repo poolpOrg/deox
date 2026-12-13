@@ -305,17 +305,27 @@ since #1381): the kernels wipe the block they decrypt into, but a
 vector the C compiler spills, or the four-block kernel's and the
 256-bit ones' frames, can keep some of it below the caller until it
 is overwritten. #1387 is open on it.</li>
-<li><strong>AES-GCM's key material below a call, on the C backend (#1520).</strong>
+<li><strong>AES-GCM's key material below a call, in one debug build (#1520).</strong>
 Measured from a caller that holds the cipher by <code>ref</code>, as QUIC does,
-so that each call is scrubbed: on the C backend's release build, an
-<code>open</code> of a forged message of 1400 bytes or more leaves pieces of
-GHASH's key powers (H^1 to H^8) in the stack below the call, up to
-5.6 KB down, the 512-bit kernels' copies and spills, which make no
-mark and lie deeper under <code>open_into</code> than the scrub's 1 KiB slack;
-the round keys are not left. The fast build leaves round keys and
-powers both, 20 to 24 KB down. Under LLVM, a 64-byte <code>seal</code> leaves a
-few round-key and power pieces 2.9 KB down, from code other than
-these kernels. Until the fix lands, the scrub does not cover these.</li>
+so that each call is scrubbed, at 64, 255, 511, 1400 and 16384 bytes,
+on every kernel a CPU can run: the 512-bit ones, the 256-bit ones
+(VAES without AVX-512), the four-block one (AES-NI alone) and the
+portable code. Every build of both backends leaves none of the round
+keys, of H's powers or of the plaintext, but one: the C backend's
+fast build, which <code>deox test</code> and <code>deox run</code> make, on the 512-bit
+kernels. There, after a <code>seal</code> or a forged <code>open</code> of 511 bytes, 2
+pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
+from the tail kernel, which makes no mark; the <code>seal</code> leaves 31
+pieces of its plaintext, every whole block of it, and the forged
+<code>open</code> 4, in spills. <code>seal512</code>, <code>open512</code>
+and the 256-bit kernels, whose frames lie deeper under their callers
+than the scrub's 1 KiB slack, hold a byte of secret storage, so they
+mark the stack and the scrub reaches them; marking the tail kernel too
+would close that build's gap, at a cost per call from 256 bytes on not
+yet measured, and is not done. <code>TestAesGcmFrames</code> (internal/testrun)
+holds every build to this on amd64, logs what that one build leaves,
+and fails once it leaves nothing, so that this exception is taken out
+with it; on arm64 it logs its rows without asserting them.</li>
 <li>
 <p><strong>The 512-bit kernels in CI.</strong> CI's runners have no AVX-512, so
 the 512-bit kernels of AES-GCM (<code>ctr512</code>, <code>seal512</code>, <code>ghash512</code>,

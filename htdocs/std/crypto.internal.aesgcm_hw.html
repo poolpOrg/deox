@@ -58,6 +58,8 @@ hw.dx for what the package is and holds.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#reduce"><code>pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64)</code></a></li>
+<li><a href="#key_bytes"><code>pub fn key_bytes(k: ref Keys) -&gt; string</code></a></li>
+<li><a href="#power_bytes"><code>pub fn power_bytes(p: ref Powers) -&gt; string</code></a></li>
 <li><a href="#keys"><code>pub fn keys(key: string) -&gt; ref Keys?</code></a></li>
 <li><a href="#ctr"><code>pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -&gt; int</code></a></li>
 <li><a href="#powers"><code>pub fn powers(h1: u64, h0: u64) -&gt; ref Powers?</code></a></li>
@@ -78,6 +80,15 @@ word, as an element of GF(2^128) in GCM&#39;s reflected representation:
 how every GHASH of std ends, the portable mix of std/crypto/aesgcm,
 its 128-bit kernels and this package&#39;s, so that they agree to the
 bit.</p>
+<h3 id="key_bytes"><a href="#key_bytes">fn key_bytes</a></h3>
+<pre>pub fn key_bytes(k: ref <a href="#Keys">Keys</a>) -&gt; string</pre>
+<p>The round keys as bytes, sixteen to a key, for a test that looks for
+them where they should not be (std/crypto/aesgcm, frames_test.dx,
+#1520). A copy of key material: for tests only.</p>
+<h3 id="power_bytes"><a href="#power_bytes">fn power_bytes</a></h3>
+<pre>pub fn power_bytes(p: ref <a href="#Powers">Powers</a>) -&gt; string</pre>
+<p>H&#39;s powers as bytes, as each kernel holds them, for the same tests
+as key_bytes. A copy of key material: for tests only.</p>
 <h3 id="keys"><a href="#keys">fn keys</a></h3>
 <pre>pub fn keys(key: string) -&gt; ref <a href="#Keys">Keys</a>?</pre>
 <p>The round keys of key for the kernels, where the CPU has AES&#39;s
