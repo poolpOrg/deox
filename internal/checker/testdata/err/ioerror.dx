@@ -1,0 +1,53 @@
+// io.Error is a struct since #1480: what went wrong, its kind, and the
+// operation and the path or address it went wrong on. What was written
+// against the enum it was is refused, each with the fix deox fix
+// applies (cmd/deox's TestFixIOError checks what they write).
+
+import "io"
+import "os"
+
+fn kind_of(e: io.Error) -> string {
+    return match e {  // ERROR "an io.Error is a struct, its kind with the operation and the path it failed on (#1480): match its kind, match e.kind"
+        NotFound    => "missing"
+        Other(code) => f"code {code}"
+        _           => "other"
+    }
+}
+
+fn nested(r: Result[string, io.Error]) -> string {
+    return match r {
+        Ok(s)                 => s
+        Err(NotFound)         => "missing"  // ERROR "a kind is matched as its kind field, io.Error{ kind: NotFound, op: _, path: _ }"
+        Err(io.Error.Data(w)) => w          // ERROR "a kind is matched as its kind field, io.Error{ kind: Data(w), op: _, path: _ }"
+        Err(_)                => "other"
+    }
+}
+
+fn made() -> io.Error => io.Error.NotFound  // ERROR "NotFound is a kind, and io.Error.not_found() makes an error of it"
+
+fn made_why() -> io.Error => io.Error.Data(why: "short")  // ERROR "Data is a kind, and io.Error.data(...) makes an error of it"
+
+fn same(e: io.Error) -> bool => e == io.Error.not_found()  // ERROR "and == would compare the paths too; compare the kinds, e.kind == io.Kind.NotFound"
+
+fn differ(a: io.Error, b: io.Error) -> bool => a != b  // ERROR "and != would compare the paths too"
+
+// What the struct is written as.
+fn fine(e: io.Error) -> string {
+    let k = match e.kind {
+        NotFound => "missing"
+        _        => e.message()
+    }
+    if e.kind == io.Kind.Permission => return "denied"
+    return match os.read_file("/nope") {
+        Ok(_)    => k
+        Err(io.Error{ kind: NotFound, op: _, path: _ })    => "gone"
+        Err(io.Error{ kind: Other(code), op: _, path: _ }) => f"{code}"
+        Err(err) => err.message()
+    }
+}
+
+fn main() {
+    println(kind_of(io.Error.not_found()))
+    println(nested(Ok("x")))
+    println(f"{same(made())} {differ(made(), made_why())} {fine(io.Error.other(5))}")
+}

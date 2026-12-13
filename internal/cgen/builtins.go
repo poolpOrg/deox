@@ -1278,13 +1278,39 @@ func (g *Gen) ioError(t types.Type, errnoVar string) string {
 }
 
 // ioErrorExpr is the io.Error of errno value errnoVar, as one C
-// expression.
+// expression: its kind from the errno, its op and path empty (#1480).
 func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
 		return "0"
 	}
+	st, ok := n.Underlying().(*types.Struct)
+	if !ok {
+		g.unsupported("io.Error layout")
+		return "0"
+	}
+	// The kind from the errno; op and path empty strings, whose buffer
+	// is a literal's, as every string's is never NULL.
+	var inits []string
+	for _, f := range st.Fields {
+		if f.Name == "kind" {
+			kn, ok := f.Type.(*types.Named)
+			if !ok {
+				g.unsupported("io.Error layout")
+				return "0"
+			}
+			inits = append(inits, "."+fieldC(f.Name)+" = "+g.ioKindExpr(kn, errnoVar))
+			continue
+		}
+		inits = append(inits, "."+fieldC(f.Name)+" = "+g.zeroValue(f.Type))
+	}
+	return fmt.Sprintf("(%s){ %s }", g.cType(n), strings.Join(inits, ", "))
+}
+
+// ioKindExpr is the io.Kind of errno value errnoVar, as one C
+// expression.
+func (g *Gen) ioKindExpr(n *types.Named, errnoVar string) string {
 	en := n.Underlying().(*types.Enum)
 	var notFound, perm, cancelled, other = -1, -1, -1, -1
 	for _, v := range en.Variants {
