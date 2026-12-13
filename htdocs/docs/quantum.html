@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum computing · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>quantum.md</b></nav>
+<main>
+<h1 id="quantum-computing"><a href="#quantum-computing">Quantum computing</a></h1>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1526">#1526</a>.</p>
+<p>The <code>quantum</code> package describes single-qubit operations in native deox,
+using <code>math/complex.Complex[float]</code>. These are classical descriptions,
+not handles to physical qubits. Ordinary copying of a gate is valid.</p>
+<h2 id="gates"><a href="#gates">Gates</a></h2>
+<p>A <code>Gate</code> stores four complex entries in row-major order in the basis
+|0&gt;, |1&gt;. It acts on a column vector. <code>identity</code>, <code>x</code>, <code>y</code>, <code>z</code>, <code>h</code>,
+<code>s</code> and <code>t</code> construct the standard gates; <code>rx</code>, <code>ry</code> and <code>rz</code> use angles
+in radians and the convention exp(-i theta P / 2). The adjoint
+conjugates and transposes; it is the inverse only for a unitary matrix.</p>
+<p>Public fields permit arbitrary matrices. <code>is_unitary(tol)</code> validates
+finite entries and orthonormal columns with an absolute tolerance on
+squared column norms and the magnitude of their inner product. The
+tolerance must be finite and in [0, 1). <code>apply_pair</code> performs raw matrix
+multiplication, without validation or normalization.</p>
+<p>Four scalar fields allow a gate to act on an amplitude pair without a
+heap allocation. General matrices remain the responsibility of
+<code>linalg/exact</code>; a fixed gate does not need its dynamic storage. The
+package adds no compiler syntax, runtime builtin or foreign dependency.</p>
+<h2 id="implementation-sequence"><a href="#implementation-sequence">Implementation sequence</a></h2>
+<p>The roadmap separates mathematical foundations, gates, state-vector
+simulation, circuit representation and algorithms, OpenQASM 3 and
+hardware execution, compiler safety, and acceleration. These stages
+must retain separate tests and reviewable contributions.</p>
+<p>Simulation amplitudes are classical data and can be copied. Physical
+qubit handles require a separate ownership design: declaring a struct
+with numeric fields does not make it a noncopyable resource. Existing
+resource inference and checked effects must be reused where they can
+express the required rules. Neither a gate matrix nor a simulation
+alone promises hardware availability or quantum no-cloning checks.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

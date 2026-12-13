@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quantum · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package quantum</h1>
+<p><code>import &quot;quantum&quot;</code></p>
+<p>Single-qubit gate matrices, using complex amplitudes in the ordered
+basis |0&gt;, |1&gt;. A gate acts on column vectors; entries are row-major.
+A gate is a classical description, not a physical quantum resource.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#identity"><code>pub fn identity() -&gt; Gate</code></a></li>
+<li><a href="#x"><code>pub fn x() -&gt; Gate</code></a></li>
+<li><a href="#y"><code>pub fn y() -&gt; Gate</code></a></li>
+<li><a href="#z"><code>pub fn z() -&gt; Gate</code></a></li>
+<li><a href="#h"><code>pub fn h() -&gt; Gate</code></a></li>
+<li><a href="#s"><code>pub fn s() -&gt; Gate</code></a></li>
+<li><a href="#t"><code>pub fn t() -&gt; Gate</code></a></li>
+<li><a href="#rx"><code>pub fn rx(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#ry"><code>pub fn ry(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#rz"><code>pub fn rz(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#Gate"><code>pub struct Gate { ... }</code></a>
+<ul>
+<li><a href="#Gate.adjoint"><code>pub fn (g: Gate) adjoint() -&gt; Gate</code></a></li>
+<li><a href="#Gate.apply_pair"><code>pub fn (g: Gate) apply_pair(a: complex.Complex[float], b: complex.Complex[float]) -&gt; (complex.Complex[float], complex.Complex[float])</code></a></li>
+<li><a href="#Gate.is_unitary"><code>pub fn (g: Gate) is_unitary(tol: float) -&gt; bool</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="identity"><a href="#identity">fn identity</a></h3>
+<pre>pub fn identity() -&gt; <a href="#Gate">Gate</a></pre>
+<p>The identity gate.</p>
+<h3 id="x"><a href="#x">fn x</a></h3>
+<pre>pub fn x() -&gt; <a href="#Gate">Gate</a></pre>
+<p>Pauli X, the bit flip.</p>
+<h3 id="y"><a href="#y">fn y</a></h3>
+<pre>pub fn y() -&gt; <a href="#Gate">Gate</a></pre>
+<p>Pauli Y, with entries -i and i off the diagonal.</p>
+<h3 id="z"><a href="#z">fn z</a></h3>
+<pre>pub fn z() -&gt; <a href="#Gate">Gate</a></pre>
+<p>Pauli Z, the phase flip.</p>
+<h3 id="h"><a href="#h">fn h</a></h3>
+<pre>pub fn h() -&gt; <a href="#Gate">Gate</a></pre>
+<p>The Hadamard gate.</p>
+<h3 id="s"><a href="#s">fn s</a></h3>
+<pre>pub fn s() -&gt; <a href="#Gate">Gate</a></pre>
+<p>A relative phase of pi/2 on |1&gt;.</p>
+<h3 id="t"><a href="#t">fn t</a></h3>
+<pre>pub fn t() -&gt; <a href="#Gate">Gate</a></pre>
+<p>A relative phase of pi/4 on |1&gt;.</p>
+<h3 id="rx"><a href="#rx">fn rx</a></h3>
+<pre>pub fn rx(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<p>Rotation about X by theta radians, exp(-i theta X / 2).</p>
+<h3 id="ry"><a href="#ry">fn ry</a></h3>
+<pre>pub fn ry(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<p>Rotation about Y by theta radians, exp(-i theta Y / 2).</p>
+<h3 id="rz"><a href="#rz">fn rz</a></h3>
+<pre>pub fn rz(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<p>Rotation about Z by theta radians, exp(-i theta Z / 2).</p>
+<h2>Types</h2>
+<h3 id="Gate"><a href="#Gate">struct Gate</a></h3>
+<pre>pub struct Gate {
+    /// Row 0, column 0.
+    pub a: <a href="math.complex.html#Complex">complex.Complex</a>[float]
+    /// Row 0, column 1.
+    pub b: <a href="math.complex.html#Complex">complex.Complex</a>[float]
+    /// Row 1, column 0.
+    pub c: <a href="math.complex.html#Complex">complex.Complex</a>[float]
+    /// Row 1, column 1.
+    pub d: <a href="math.complex.html#Complex">complex.Complex</a>[float]
+}</pre>
+<p>A two-by-two complex matrix. Public fields allow construction of
+arbitrary matrices; is_unitary checks whether one is a quantum gate.</p>
+<h4 id="Gate.adjoint"><a href="#Gate.adjoint">fn (Gate) adjoint</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Gate">Gate</a>) adjoint() -&gt; <a href="#Gate">Gate</a></pre>
+<p>The conjugate transpose, equal to the inverse for a unitary gate.</p>
+</div>
+<h4 id="Gate.apply_pair"><a href="#Gate.apply_pair">fn (Gate) apply_pair</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Gate">Gate</a>) apply_pair(a: <a href="math.complex.html#Complex">complex.Complex</a>[float], b: <a href="math.complex.html#Complex">complex.Complex</a>[float]) -&gt; (<a href="math.complex.html#Complex">complex.Complex</a>[float], <a href="math.complex.html#Complex">complex.Complex</a>[float])</pre>
+<p>Apply the matrix to a pair of amplitudes without allocating.
+Does not validate the matrix or normalize the result.</p>
+</div>
+<h4 id="Gate.is_unitary"><a href="#Gate.is_unitary">fn (Gate) is_unitary</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Gate">Gate</a>) is_unitary(tol: float) -&gt; bool</pre>
+<p>Whether the columns are orthonormal within the absolute tolerance
+tol, which must be in [0, 1). Rejects nonfinite matrix entries.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
