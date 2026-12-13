@@ -702,7 +702,10 @@ covers nothing.
 
 In a pattern, a bare name is a variant of the subject's enum when it
 has one of that name, and otherwise a new binding. A constant compared
-in a pattern is qualified, `config.LIMIT` or `Self.LIMIT`. A binding
+in a pattern is qualified: by its package, `config.LIMIT`, or by
+`Self` for a constant of this package, `Self.LIMIT`, in a method as in
+a function. `Self` names the package there, not a type: a type has no
+constants (§3.1). A binding
 that matches every value, alone in its arm, and is not used in the arm
 is an error that names the nearest variant and says to write `_`: so a
 misspelled variant is never silently a catch-all.

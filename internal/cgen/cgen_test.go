@@ -251,6 +251,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n2 3 4\ndrop 4\ndrop 3\ndrop 2\ndrop 2\ndrop 3\n0 0 4\ndrop 4\n",
 		},
 		{
+			file:    "selfconst.dx",
+			wantOut: "halt\nrun 0\nat the limit\nunder or over\n",
+		},
+		{
 			file:    "handover.dx",
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
@@ -2778,6 +2782,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ifacekinds.dx", must: true},
 		{file: "../checker/testdata/ok/ifacesites.dx", must: true},
 		{file: "../checker/testdata/ok/ifacelend.dx", must: true},
+		{file: "../checker/testdata/ok/selfconst.dx", must: true},
 		{file: "../checker/testdata/ok/enumerate.dx", must: true},
 		{file: "../checker/testdata/ok/barebranch.dx", must: true},
 	}

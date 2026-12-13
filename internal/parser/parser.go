@@ -621,6 +621,15 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 			mutable = p.binding()
 		}
 		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Const: isConst, Kw: kw, Name: p.expectIdent()}
+		if p.is(token.PERIOD) {
+			// const Pt.ORIGIN: a type has no constants (SPEC §3.1, #1508).
+			// Read as the package's, so nothing else is said of it.
+			at := p.tok.Pos
+			p.next()
+			typ := d.Name
+			d.Name = p.expectIdent()
+			p.errorf(at, "%s.%s: a type has no constants (SPEC §3.1); a package-level constant, %s, or a function without parameters, fn %s.%s(), says the same", typ, d.Name, d.Name, typ, strings.ToLower(d.Name))
+		}
 		if p.got(token.COLON) {
 			d.Type = p.parseType()
 		}
