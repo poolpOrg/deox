@@ -1644,12 +1644,14 @@ Each step is one pull request, with its tests.
      floating-point registers are the author's to save where the
      handler is compiled code: "Floating point in an entry", above,
      says what per architecture, and irqswitchfp tests the M33's.
-   What a kernel's author meets next, preemption tested on two
-   architectures, no ready-made switch per architecture, and counts of
-   values shared between contexts that are not atomic, is #1455. The
-   switch for the M33 and riscv32 is std/runtime/switch since #1455
-   (docs/freestanding.md, "A ready-made switch"), its entries the
-   floating-point recipe above built in.
+   What a kernel's author met next was #1455, closed. The switch for
+   the M33 and riscv32 is std/runtime/switch (docs/freestanding.md, "A
+   ready-made switch"), its entries the floating-point recipe above
+   built in; a package-level `let` is frozen when it is initialised, so
+   contexts that copy one move no count (#1580), and what a program
+   hands another context through `unsafe` is its own to mark.
+   Preemption on the 64-bit boot kernels was set aside by the user on
+   2026-12-13.
 
 ### Choices for the user
 
