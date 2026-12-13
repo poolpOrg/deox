@@ -112,6 +112,24 @@ fn transfer(text: string, urls: string, file: string) -> js.Value {
     return dt
 }
 
+// A DataTransfer whose text ends in half a surrogate pair, "x" then
+// U+D83D, and whose address begins with the other half, U+DE00 then
+// "y": the page must not join them into one character.
+fn split_pair() -> js.Value {
+    let text = call(js.global().get("String"), "fromCharCode", [
+        js.Value.from_f64(120.0),
+        js.Value.from_f64(55357.0),
+    ])
+    let url = call(js.global().get("String"), "fromCharCode", [
+        js.Value.from_f64(56832.0),
+        js.Value.from_f64(121.0),
+    ])
+    let dt = make("DataTransfer", [])
+    discard call(dt, "setData", [js.Value.from_string("text/plain"), text])
+    discard call(dt, "setData", [js.Value.from_string("text/uri-list"), url])
+    return dt
+}
+
 // Sends the event kind (DragEvent, ClipboardEvent) named name on #id,
 // carrying dt under field. False, and nothing sent, when the event the
 // script made does not carry dt's text: Firefox gives a paste made by
@@ -147,6 +165,12 @@ fn use_the_page() -> string {
         expect(&wrong, "a drop", element("dropped").text(), "é\nb|https://example.org/a|1")
     } else {
         wrong.push("a drop made by the page carries no data here")
+    }
+    // Half a pair at the end of the text and the other half at the
+    // start of the address: each is replaced, U+FFFD, and the two
+    // stay apart.
+    if send("bin", "DragEvent", "drop", "dataTransfer", split_pair()) {
+        expect(&wrong, "a drop of split halves", element("dropped").text(), "x\u{FFFD}|\u{FFFD}y|0")
     }
     // A paste: text alone, where a paste the page makes can carry it.
     if send("field", "ClipboardEvent", "paste", "clipboardData", transfer("pasted", "", "")) {

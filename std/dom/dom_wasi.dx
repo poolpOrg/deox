@@ -255,8 +255,9 @@ pub fn (e: Element) set_scroll_left(left: float) {
 /// that is not an element, text say.
 pub fn (e: Element) tag() -> string => e.string_property("localName") or ""
 
-/// The namespace the element is in: dom.SVG for an SVG element, HTML's
-/// for the others. "" for a node that is not an element.
+/// The namespace the element is in: dom.SVG for an SVG element,
+/// "http://www.w3.org/1999/xhtml" for an HTML one. "" for a node that
+/// is not an element.
 pub fn (e: Element) namespace() -> string => e.string_property("namespaceURI") or ""
 
 /// The names of the files a file input holds now, in the order the

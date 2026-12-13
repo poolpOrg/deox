@@ -367,15 +367,20 @@ function written(mount, flag, ev, value, key) {
   // What a drop or a paste carries: its text, its first address and
   // how many files, the first two after the key with their lengths in
   // bytes, as deox counts them, since the text may hold a newline.
+  // Each part is made well formed first, a lone surrogate replaced:
+  // measured apart and joined after, one ending in half a pair and the
+  // next beginning with the other half would make one character of two,
+  // and the lengths would cut the text in the wrong places.
+  const wf = (s) => decoder.decode(encoder.encode(s));
   const dt = ev.dataTransfer || ev.clipboardData;
   let data = "", url = "", files = 0;
   if (dt) {
-    data = dt.getData("text/plain");
-    url = dt.getData("text/uri-list").split(/\r?\n/).find((l) => l && l[0] !== "#") || "";
+    data = wf(dt.getData("text/plain"));
+    url = wf(dt.getData("text/uri-list").split(/\r?\n/).find((l) => l && l[0] !== "#") || "");
     files = dt.files ? dt.files.length : 0;
   }
   const bytes = (s) => encoder.encode(s).length;
-  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy, bytes(data), bytes(url), files].map(n).join(" ") + "\n" + key + "\n" + data + url + value;
+  return [ev.clientX, ev.clientY, ox, oy, ev.button, mods, n(ev.deltaX) * ux, n(ev.deltaY) * uy, bytes(data), bytes(url), files].map(n).join(" ") + "\n" + key + "\n" + data + url + wf(value);
 }
 
 // The height of a line of text in e, in pixels: its line-height, or,
