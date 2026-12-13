@@ -159,6 +159,76 @@ func notBuiltFor(dir string, errs []*checker.Error) bool {
 	return errs[0].File == abs && strings.HasPrefix(errs[0].Msg, "no .dx files in "+abs+" for ")
 }
 
+// inStd reports whether dir is a package under the standard library's
+// root std.
+func inStd(std, dir string) bool {
+	if std == "" {
+		return false
+	}
+	root, err := filepath.Abs(std)
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, abs)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// excluded says, for each .dx file of dir, why a build for t leaves it
+// out: "name.dx: @build(...)" for its build conditions, or
+// "name.dx: its name ends in _none_arm" for its suffix. It is for a
+// package none of whose files is for t, so each file is one or the
+// other.
+func excluded(dir string, t target.Target) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".dx") {
+			continue
+		}
+		plain := strings.TrimSuffix(name, "_test.dx")
+		if plain != name {
+			plain += ".dx"
+		}
+		if !checker.FileSelectedFor(t, plain) {
+			out = append(out, fmt.Sprintf("%s: its name ends in %s", name, nameSuffix(plain)))
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		var conds []string
+		for line := range strings.Lines(string(src)) {
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "@build(") {
+				conds = append(conds, l)
+			}
+		}
+		if len(conds) > 0 {
+			out = append(out, fmt.Sprintf("%s: %s", name, strings.Join(conds, ", ")))
+		}
+	}
+	return out
+}
+
+// nameSuffix is the system and architecture part of a file's name:
+// "_none_arm" of "entry_none_arm.dx", "_linux" of "fs_linux.dx".
+func nameSuffix(name string) string {
+	parts := strings.Split(strings.TrimSuffix(name, ".dx"), "_")
+	n := len(parts)
+	if n >= 3 && target.KnownArch(parts[n-1]) && target.KnownOS(parts[n-2]) {
+		return "_" + parts[n-2] + "_" + parts[n-1]
+	}
+	return "_" + parts[n-1]
+}
+
 // needsJSHost reports whether a module failed to start under wasmtime
 // because it imports JavaScript's functions (the deox_js module of
 // std/js), which only a page or node gives it.
@@ -233,10 +303,22 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target, With: opts.With}, dir)
 	if notBuiltFor(dir, errs) {
-		// A package for other targets alone, as std/runtime/switch is
-		// for freestanding ones (#1455): not built here, no failure.
-		fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
-		return &Result{}, nil
+		if inStd(opts.StdRoot, dir) {
+			// A package of std's for other targets alone, as
+			// std/runtime/switch is for freestanding ones (#1455):
+			// not built here, no failure, so that `deox test std/...`
+			// passes on every target.
+			fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
+			return &Result{}, nil
+		}
+		// Anywhere else a test of nothing is a mistake: the wrong
+		// target, or a condition that drops every file. Say which file
+		// went and why.
+		fmt.Fprintln(out, errs[0])
+		for _, why := range excluded(dir, opts.Target.Resolve()) {
+			fmt.Fprintf(out, "\t%s\n", why)
+		}
+		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
 	if len(errs) > 0 {
 		for _, e := range errs {

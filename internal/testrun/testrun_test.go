@@ -132,6 +132,49 @@ func TestStdPackagesSkipsUnbuilt(t *testing.T) {
 	}
 }
 
+// TestNotBuiltOnlyInStd: a package none of whose files is for the
+// target is no failure under std's root, as std/runtime/switch on a
+// hosted machine, and a failure anywhere else, whose output names each
+// file left out and why (its @build line, or its name's suffix).
+func TestNotBuiltOnlyInStd(t *testing.T) {
+	const std = "../../std"
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: std}, filepath.Join(std, "runtime", "switch"), &out)
+	if err != nil || res == nil || !strings.Contains(out.String(), "no files for ") {
+		t.Errorf("std/runtime/switch on this machine: %v\n%s", err, out.String())
+	}
+
+	dir := t.TempDir()
+	files := map[string]string{
+		"only.dx":           "@build(os == \"none\")\n\npub fn f() -> int => 1\n",
+		"only_test.dx":      "@build(os == \"none\")\n\n@test fn t() { assert(f() == 1) }\n",
+		"board_none_arm.dx": "pub fn g() -> int => 2\n",
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.Reset()
+	res, err = Run(Options{StdRoot: std}, dir, &out)
+	if err == nil {
+		t.Fatalf("a package outside std with no file for this machine passed:\n%s", out.String())
+	}
+	for _, want := range []string{
+		"no .dx files in ",
+		"\tonly.dx: @build(os == \"none\")\n",
+		"\tonly_test.dx: @build(os == \"none\")\n",
+		"\tboard_none_arm.dx: its name ends in _none_arm\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if res != nil {
+		t.Errorf("a failed run returned a result")
+	}
+}
+
 // TestStdPackages runs the @test functions of every standard library
 // package, found by listing std/, and fails for a package that has
 // none: a package nobody tests is not even compiled by this suite.
