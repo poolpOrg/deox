@@ -95,9 +95,15 @@ fn main() {
   loop: the task waits for each, and the page is not frozen. Up to
   `cap` wait to be received; beyond that the oldest is dropped.
 - `main` does not return while it listens, which is what a page wants.
-- `dom.storage()` is the page's `localStorage`, `dom.path()` its
-  address, and `e.property(name)` anything else of an element, as a
-  `js.Value` of `std/js`.
+- `dom.storage()` is the page's `localStorage` and `dom.path()` its
+  address.
+- An element's properties, what the page shows now where an attribute
+  is what the document began with, are read and set with their types:
+  `input_value`, `checked`, `disabled`, `selected_index`, `scroll_top`,
+  `scroll_left` and their `set_` forms, `tag`, `namespace` and a file
+  input's `file_names`. `e.string_property(name)`, `float_property` and
+  `bool_property` read any other, `None` when it is not of that type,
+  and `e.property(name)` gives it as a `js.Value` of `std/js`.
 
 ## Calling JavaScript
 
