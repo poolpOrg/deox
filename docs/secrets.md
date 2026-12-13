@@ -1145,9 +1145,10 @@ Each step stands alone, with its own test:
 
      The same build timed against #1554 itself and against the
      branch it landed on puts the whole difference in #1554. Where the
-     caller holds the cipher itself, and no scrub runs, the 256-bit
-     kernels under C still cost +13 to +16% at 511 bytes and +5 to
-     +11% at 1400.
+     caller holds the cipher itself, the 256-bit kernels under C cost
+     +13 to +16% at 511 bytes and +5 to +11% at 1400: the scrub runs
+     there too, where the kernel's dispatch, which holds no secret,
+     calls it.
 
      The 512-bit kernels gain at 511 bytes: a message with no whole
      turn of 512 bytes no longer enters them, and `seal512` and
@@ -1159,9 +1160,12 @@ Each step stands alone, with its own test:
      locals, which the scrub clears and nothing wipes before. Their
      difference is a cost per call, some 160 to 180 cycles under C,
      not per byte; under C it is past the 10 per cent these kernels
-     are allowed. That copy, 736 bytes a call whatever the message's
-     length, is being taken out: the kernels are to read through the
-     reference, as `seal512` and `open512` do (#1520).
+     are allowed. It is the scrub's: each call now zeroes the kernel's
+     whole frame, 2,944 bytes under C where it was 2,208 before #1554,
+     the 736 more being that copy, which moved from the caller's
+     arguments into the kernel. The frames are being made smaller,
+     the copy first: the kernels are to read through the reference,
+     as `seal512` and `open512` do (#1520).
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
