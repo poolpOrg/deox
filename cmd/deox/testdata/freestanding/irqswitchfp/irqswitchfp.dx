@@ -4,28 +4,18 @@
 // irqswitchdx. Each keeps eight f32 sums live across a call, which the
 // compiler holds in the registers a call keeps, s16 to s31, and checks
 // them against their exact values each round. The core stacks s0 to
-// s15 itself for code that used the FPU; the entry (entry_arm.dx) saves
-// s16 to s31 with the other registers. Without that, a switch hands one
-// context's sums to the other, and the answers are wrong.
+// s15 itself for code that used the FPU; std/runtime/switch's entry
+// saves s16 to s31 with the other registers (#1455). Without that, a
+// switch hands one context's sums to the other, and the answers are
+// wrong.
 
 import "ffi"
-import "runtime"
+import "runtime/switch"
 import "volatile"
 
-/// The stack pointer of each context while it is not running, which of
-/// the two is, and what the runtime keeps for each.
-@export("ctx_sp") let mut ctx_sp: [2]u32 = [2]u32{}
-@export("ctx_cur") let mut ctx_cur: u32 = 0
-// Set from code before the timer starts: main's only saved into, the
-// worker's for its stack (prepare).
-@export("ctx_rt") let mut ctx_rt: [2]runtime.Context = [2]runtime.Context{}
-
-/// The switches made, the timer's ticks, and where each interrupt found
-/// the program: its first 4096.
-@export("switches") let mut switches: u32 = 0
-@export("ticks") let mut ticks: u32 = 0
-@export("hits") let mut hits: [4096]u32 = [4096]u32{}
-@export("nhits") let mut nhits: u32 = 0
+/// The timer's period, in the core's ticks, before the step the switch
+/// adds each time.
+const tick_base: u32 = 8
 
 /// The worker's stack, above the runtime's margin.
 @align(16) let mut stack: [4096]u32 = [4096]u32{}
@@ -77,22 +67,18 @@ fn round(seed: int) -> bool {
 }
 
 fn main() {
-    unsafe {
-        ctx_rt[0] = runtime.context(0)
-        prepare(ffi.address(&stack[0]), 4096 * 4)
-        start()
-    }
+    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }
+    switch.run(tick_base, 63)
     let mut i = 0
     let mut rounds = 0
+    while switch.interrupts() < 600 {
+        i += 1
+        if !round(i) { wrong += 1 }
+        rounds += 1
+    }
+    switch.stop()
     unsafe {
-        let seen: *mut u32 = &switches
-        while volatile.read(seen) < 600 {
-            i += 1
-            if !round(i) { wrong += 1 }
-            rounds += 1
-        }
-        stop()
         let did = volatile.read(&worked)
-        println(f"switched {volatile.read(seen) >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
+        println(f"switched {switch.interrupts() >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
     }
 }

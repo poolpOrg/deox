@@ -3108,6 +3108,7 @@ pub struct ForStmt {
     pub pattern: Option[ref Pattern]
     pub iter: Option[ref Expr]
     pub body: Option[ref Block]
+    pub comma: Pos
 }
 
 /// A ForStmt whose fields are all zero, nil or empty, for the parser to
@@ -3121,6 +3122,7 @@ pub fn ForStmt.empty() -> ForStmt {
         pattern: None,
         iter: None,
         body: None,
+        comma: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
@@ -3134,6 +3136,7 @@ fn (n: ForStmt) walk_lines(s: mut Span) {
     if let Some(c) = n.pattern { c.walk_lines(&s) }
     if let Some(c) = n.iter { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
+    s.see(n.comma.line)
 }
 
 /// The first and last source lines the ForStmt spans.

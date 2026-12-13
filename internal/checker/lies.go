@@ -519,6 +519,26 @@ func (c *Checker) learnSliceFrom(fd *funcDecl) bool {
 	return true
 }
 
+// unsaidCallee is the name of a function fd's body names whose slice is
+// lent from a parameter its body has not said, or "": of several, the
+// one declared first, so that the message is the same on every run.
+func (c *Checker) unsaidCallee(fd *funcDecl) string {
+	var best *funcDecl
+	for g := range c.lies.refs[fd.obj] {
+		gd, _ := c.funcDeclOf(g)
+		if gd == nil || gd == fd || !slicesFrom(gd) || g.Sig == nil || g.Sig.From != "" {
+			continue
+		}
+		if best == nil || gd.file < best.file || gd.file == best.file && gd.decl.At.Offset < best.decl.At.Offset {
+			best = gd
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.decl.Name
+}
+
 // sayUnlent refuses, once every body of p is checked, a slice whose
 // body did not say the one parameter it views, and a resource the body
 // returns from two parameters: one is lent from one parameter (part 7).
@@ -541,6 +561,12 @@ func (c *Checker) sayUnlent(p *pkg) {
 			case c.lies.stale[fd]:
 				c.errorf(d.At, "%s is called before its body says which parameter its slice views (by itself, through a cycle of calls, as an interface's method or as a value); write -> borrow %s from the parameter it views", d.Name, sig.Result)
 			default:
+				// A return of a call of another function whose slice is
+				// still unsaid, in a cycle, waits on that one's word.
+				if g := c.unsaidCallee(fd); g != "" {
+					c.errorf(d.At, "%s returns a slice that %s gives, which does not yet say which parameter it views: once %s writes from, %s reads it", d.Name, g, g, d.Name)
+					break
+				}
 				c.errorf(d.At, "%s returns a slice that is a part of none of its parameters; return a List", d.Name)
 			}
 		case lendRule(fd) && !fd.liesTaken && fd.liesBoth[0] != "" && !types.IsValue(sig.Result) && !mentionsParam(sig.Result, func(*types.TypeParam) bool { return true }):
