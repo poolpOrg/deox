@@ -37,7 +37,7 @@
 
 <!-- The ticker holds two or three entries: a new one replaces the oldest. -->
 <div class="ticker" aria-label="Latest">
-  <p><b>Latest</b> A course for teachers: twelve chapters and 45 exercises graded by their tests, each run in the <a href="playground.html">playground</a>, which fills the window. A function with no result may take a loop for its body, <code>fn show(xs: []int) =&gt; for x in xs =&gt; println(f"{x}")</code>, and no local hides another of its function, but for a pattern that narrows it, <code>if let Some(x) = x</code>. <a href="docs/course/README.html">The course →</a></p>
+  <p><b>Latest</b> <a href="examples/ray.dx.html"><code>examples/ray</code></a>, a path tracer, draws the picture under the examples, and <a href="std/quantum.html"><code>quantum</code></a> simulates qubits on a state vector. A function with no result may take a loop for its body, <code>fn show(xs: []int) =&gt; for x in xs =&gt; println(f"{x}")</code>, and no local hides another of its function, but for a pattern that narrows it, <code>if let Some(x) = x</code>. <a href="#examples">The examples →</a></p>
 </div>
 
 <main id="top">
@@ -51,7 +51,7 @@
         <span class="t-shadow" aria-hidden="true">deox</span>
         <span class="t-main" aria-hidden="true">deox</span>
       </h1>
-      <img class="mascot" src="assets/mascot.png" alt="The deox mascot: a platypus in a hoodie, at a laptop" width="1312" height="1199">
+      <img class="mascot" src="assets/mascot.webp" alt="The deox mascot: a platypus in a hoodie, at a laptop" width="1312" height="1199">
     </div>
     <p class="tagline">
       C's reach. Go's feel and concurrency. Rust's safety
@@ -313,7 +313,7 @@ fn (f: Figure) area() -> float {
     <li><a href="examples/ray.dx.html">ray.dx<span>a path tracer: a lens, a tree of boxes, bands as tasks</span></a></li>
   </ol>
   <figure class="shot">
-    <img src="assets/ray.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="A field of small coloured spheres, matte, metal and glass, on a grey plane under a pale sky; in the middle a large mirror-like metal sphere reflecting the field, with a clear glass one and a brown matte one behind it; the far spheres are blurred by the lens&#x27;s depth of field.">
+    <img src="assets/ray.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="A field of small coloured spheres, matte, metal and glass, on a grey plane under a pale sky; in the middle a large mirror-like metal sphere reflecting the field, with a clear glass one and a brown matte one behind it; spheres off the focal plane, near and far, are blurred by the lens&#x27;s depth of field.">
     <figcaption><a href="examples/ray.dx.html"><code>examples/ray.dx</code></a>'s own output, 1920 by 1080 at 128 samples a pixel: <code>DEOX_WORKERS=4 ray 1920 1080 128 &gt; ray.ppm</code>, converted to WebP.</figcaption>
   </figure>
 </section>

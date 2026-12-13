@@ -1,10 +1,11 @@
 # Inferred borrowed results: a design sketch
 
-Status: parts 2 to 6 done: a value result lies where its body says,
+Status: done, in eight parts: a value result lies where its body says,
 with nothing written, a written `-> borrow T` the body says is refused
 (3b), a slice is a result, `-> []T` (4), a resource or a type
-parameter's result is lent (5), and index_mut's result is `-> mut E`
-(6, below). It says what the step is, what the compiler
+parameter's result is lent (5), index_mut's result is `-> mut E` (6),
+the words left are refused where the body says them (7), and the
+prose says so (8, below). It says what the step is, what the compiler
 does today, a rule for each kind of result that is written `-> borrow
 T` now, and the parts in order. The four questions at the end are
 answered: the user took (b) for questions 1 and 2 on 2026-12-09.
@@ -477,9 +478,53 @@ needs a reason a slice may be lent and a file may not.
    Tests: the checker's error file for the refusal; the formatter's
    and the grammar's corpora; `go test ./editors`.
 
+   *Done, with one change of plan.* A cycle of calls keeps the words:
+   a call reads the function before its body settles, and inferring a
+   fixed point is not this step's. So `from p` and `ResultBorrow` stay
+   in the syntax tree, `from` stays a contextual word, and the
+   formatter, `deox doc` and the grammar keep reading them. The rest:
+   - A slice result of a function that borrows several parameters and
+     no receiver views the one its body returns parts of, read after
+     the body as part 5 reads a lent result, with the same reads that
+     stop it (a cycle, an interface's check, a function value).
+   - A slice or a resource the body returns from two parameters is
+     refused, "f returns a part of a on one path and of b on another;
+     a slice is lent from one parameter". A value is copied there, as
+     before. Inferring both, the caller holding both sources, can come
+     later as an addition.
+   - `-> borrow T` on a trivial result is refused with the fix that
+     takes it out: the caller reads a copy wherever it lies. A written
+     word the body says on a slice of several parameters is refused as
+     in 3b.
+   - A function that returns the parameter its `-> borrow T` names
+     whole is refused, with no fix: a parameter returned whole is
+     taken (step 10), and the word no longer says what the body does.
+     It is the one change user code can feel: a caller that used its
+     argument again after the call is told the argument moved. SPEC
+     §2.9 says what to write for each intent, lend a part or take and
+     give back, and `deox explain` notes a function that takes a
+     parameter and gives it back.
+   - Hooks, builtins, functions with no body, results read through a
+     handle (step 12's), what an arena made and cycles keep the words.
+
+   The tree had no written word for this part to take out in std, the
+   examples, tools or bench; nine functions of the checker's programs
+   were rewritten. Tests: the checker's `err/partseven.dx` and
+   `ok/fromslice.dx`, the error programs whose words are now refused,
+   and `deox explain`'s `returned.dx`.
+
 8. **The prose.** SPEC §2's status paragraph and §2.9, SYNTAX §1 and
    §5, the reference and the tutorial where they still show a
    borrowed result, the site's pages; #608's step 11 ticked.
+
+   *Done.* SPEC §2's status paragraph says step 11 is built and where
+   the words stay; §2.9 and SYNTAX §1 said so with parts 5 and 7. The
+   reference no longer says a slice or a generic function keeps the
+   word, nor that a result of several parameters names its own with
+   `from`. The site's performance and security pages no longer call
+   step 11 partly built. SYNTAX §5, the tutorial and the chapters
+   showed no written borrowed result. Test: `go test
+   ./internal/tutorial ./internal/doc ./internal/lists`.
 
 ## What it waits for, and what waits for it
 

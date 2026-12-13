@@ -490,14 +490,14 @@ fn summary(a: Archive) -> string {
 
 @test fn io_writer_carries_the_reason() {
     // Bytes written through io.Writer with no member begun: the
-    // refusal is an io.Error.Data that says so.
+    // refusal is an io.Error of kind Data that says so.
     let mut w = writer(Mem{ sb: "" })
     match w.write("stray") {
-        Err(Data(why)) => {
+        Err(io.Error{ kind: Data(why), op: _, path: _ }) => {
             assert(strings.starts_with(why, "zip: "), why)
             same(why, w.failure())
         }
-        _              => assert(false, "a misuse through io.Writer is an io.Error.Data")
+        _ => assert(false, "a misuse through io.Writer is an io.Error.Data")
     }
 }
 

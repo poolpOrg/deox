@@ -996,6 +996,9 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		c.consume(op, "return")
 		return
 	}
+	if c.wholeLent(op, pos) {
+		return
+	}
 	if arenaView(sig.Result) && sig.From != "" {
 		// What an arena made: every place it views must be among what
 		// the function was given of arenas, which are one arena.

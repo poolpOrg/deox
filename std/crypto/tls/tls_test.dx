@@ -1225,7 +1225,7 @@ fn not_tls(l: net.Listener) {
     let mut again = client(net.dial(addr)?, client_cfg(dir), "localhost")?
     match io.read_all(&again) {
         Ok(data) => panic(f"read_all took a cut stream for a whole one: {data}")
-        Err(e)   => assert(e.message() == io.Error.Other(code: econnreset).message(), e.message())
+        Err(e)   => assert(e.message() == io.Error.other(code: econnreset).message(), e.message())
     }
     assert(kind(again.last_error() or panic("no cause kept")) == "truncated", "last_error names the cause")
 

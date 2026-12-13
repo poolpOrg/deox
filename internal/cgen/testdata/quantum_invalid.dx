@@ -1,0 +1,28 @@
+import "math"
+import "math/complex"
+import "os"
+import "quantum"
+
+fn main() {
+    let mode = os.args()[1]
+    if mode == "count-low" { let state = quantum.basis_zero(0, 32); println(state.qubits()); return }
+    if mode == "count-high" { let state = quantum.basis_zero(31, int.max); println(state.qubits()); return }
+    if mode == "budget" { let state = quantum.basis_zero(2, 63); println(state.qubits()); return }
+    if mode == "negative-budget" { let state = quantum.basis_zero(1, -1); println(state.qubits()); return }
+    let mut state = quantum.basis_zero(2, 64)
+    if mode == "target-low" { state.apply(quantum.x(), -1) }
+    if mode == "target-high" { state.apply(quantum.x(), 2) }
+    if mode == "control-low" { state.controlled(quantum.x(), -1, 0) }
+    if mode == "control-high" { state.controlled(quantum.x(), 2, 0) }
+    if mode == "equal" { state.controlled(quantum.x(), 0, 0) }
+    if mode == "sample-low" { println(state.measure(0, -0.1)) }
+    if mode == "sample-high" { println(state.measure(0, 1.0)) }
+    if mode == "sample-nan" { println(state.measure(0, math.nan())) }
+    if mode == "sample-inf" { println(state.measure(0, math.inf())) }
+    if mode == "measure-target" { println(state.measure(2, 0.5)) }
+    if mode == "amplitude-low" { println(state.amplitude(-1)) }
+    if mode == "amplitude-high" { println(state.amplitude(4)) }
+    let bad = quantum.Gate{ a: complex.of(2.0, 0.0), b: complex.of(0.0, 0.0), c: complex.of(0.0, 0.0), d: complex.of(2.0, 0.0) }
+    if mode == "gate" { state.apply(bad, 0) }
+    if mode == "controlled-gate" { state.controlled(bad, 0, 1) }
+}

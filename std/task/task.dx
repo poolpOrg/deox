@@ -27,7 +27,7 @@
 // value; a select that would park takes its case <-task.done(), else its
 // first receive with None; time.sleep returns early and time.sleep_or
 // false; and a read, a write, an accept or a dial with no stop channel
-// of its own returns io.Error.Cancelled. A loop that computes without
+// of its own returns an io.Error of kind Cancelled. A loop that computes without
 // parking asks: check()? ends it with Cancelled, and cancelled() says
 // the same as a bool. sync.WaitGroup.wait and Mutex.lock still wait.
 //

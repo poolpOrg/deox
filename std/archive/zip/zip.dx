@@ -779,7 +779,7 @@ pub fn (w: mut Writer[W]) write_some(data: string) -> ()! {
 }
 
 /// write_some as the io.Writer interface spells it; a misuse comes
-/// back as io.Error.Data with the reason, which failure() has as well.
+/// back as an io.Error of kind Data with the reason, which failure() has as well.
 pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     return match w.write_some(data) {
         Ok(_)  => Ok
@@ -787,7 +787,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
             w.why = e.message()
             match e {
                 Io(inner) => Err(inner)
-                _         => Err(io.Error.Data(why: e.message()))
+                _         => Err(io.Error.data(why: e.message()))
             }
         }
     }

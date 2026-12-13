@@ -12,10 +12,11 @@
 
 import "strings"
 
-/// Errors from the operating system's I/O calls, and from what reads
-/// and writes through them. A match on it outside this package ends
-/// in a wildcard arm: the set of variants is open.
-@nonexhaustive pub enum Error {
+/// What went wrong in one of the operating system's I/O calls, or in
+/// what reads and writes through them: the kind of an Error. A match
+/// on it outside this package ends in a wildcard arm: the set of
+/// variants is open.
+@nonexhaustive pub enum Kind {
     /// No such file or directory; from net, a host name that does not
     /// resolve.
     NotFound
@@ -34,10 +35,10 @@ import "strings"
     Data(why: string)
 }
 
-/// The error as lowercase text for NotFound, Permission and Cancelled,
+/// The kind as lowercase text for NotFound, Permission and Cancelled,
 /// and as the system words it for the rest: describe(code).
-pub fn (e: Error) message() -> string {
-    return match e {
+pub fn (k: Kind) message() -> string {
+    return match k {
         NotFound    => "not found"
         Permission  => "permission denied"
         Cancelled   => "cancelled"
@@ -46,8 +47,44 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-/// An error that carries its reason: Error.Data with a copy of why.
-pub fn Error.data(why: string) -> Error => Data(why: why)
+/// Errors from the operating system's I/O calls, and from what reads
+/// and writes through them: what went wrong, and the operation and the
+/// path or address it went wrong on, as the call was given them (#1480).
+/// A match asks e.kind.
+pub struct Error {
+    /// What went wrong.
+    pub kind: Kind
+    /// The operation that failed, "open", "rename", "dial": "" when the
+    /// error does not say.
+    pub op: string
+    /// The path or address it failed on, as the caller gave it: "" when
+    /// the error does not say. A path is public: one made from a
+    /// declassified secret travels here as any argument does.
+    pub path: string
+}
+
+/// The error as text: "open /nope/missing.txt: not found", the
+/// operation and the path before the kind's text, or the kind's text
+/// alone when the error names neither.
+pub fn (e: Error) message() -> string {
+    let k = e.kind.message()
+    if e.op == "" => return k
+    if e.path == "" => return f"{e.op}: {k}"
+    return f"{e.op} {e.path}: {k}"
+}
+
+// The errors of each kind, with no operation or path: how code outside
+// the runtime makes one (#1480, the constructors' spelling).
+/// A NotFound error.
+pub fn Error.not_found() -> Error => Error{ kind: Kind.NotFound, op: "", path: "" }
+/// A Permission error.
+pub fn Error.permission() -> Error => Error{ kind: Kind.Permission, op: "", path: "" }
+/// A Cancelled error.
+pub fn Error.cancelled() -> Error => Error{ kind: Kind.Cancelled, op: "", path: "" }
+/// An Other error, of the system's errno code.
+pub fn Error.other(code: int) -> Error => Error{ kind: Kind.Other(code: code), op: "", path: "" }
+/// An error that carries its reason: a Data error with a copy of why.
+pub fn Error.data(why: string) -> Error => Error{ kind: Kind.Data(why: why), op: "", path: "" }
 
 /// The system's text for an error code, such as "Connection refused".
 @builtin pub fn describe(code: int) -> string
@@ -60,7 +97,7 @@ pub fn Error.data(why: string) -> Error => Data(why: why)
 /// when it is not. The codes differ between systems, which is why the
 /// question is asked here and not answered by comparing code.
 pub fn (e: Error) is_temporary() -> bool {
-    return match e {
+    return match e.kind {
         Other(code) => temporary(code)
         _           => false
     }
@@ -178,8 +215,8 @@ pub fn (r: mut StringReader) seek(off: int, whence: Whence) -> u64! {
         Current => r.pos as int
         End     => r.data.len() as int
     }
-    let to = int.checked_add(from, off) or return Err(Other(code: 22))
-    if to < 0 { return Err(Other(code: 22)) }
+    let to = int.checked_add(from, off) or return Err(Error.other(22))
+    if to < 0 { return Err(Error.other(22)) }
     r.pos = if to > r.data.len() { r.data.len() } else { to as int }
     return Ok(to as u64)
 }
@@ -227,8 +264,8 @@ pub fn (s: mut SectionReader[R]) seek(off: int, whence: Whence) -> u64! {
         Current => s.pos as int
         End     => s.len as int
     }
-    let to = int.checked_add(from, off) or return Err(Other(code: 22))
-    if to < 0 { return Err(Other(code: 22)) }
+    let to = int.checked_add(from, off) or return Err(Error.other(22))
+    if to < 0 { return Err(Error.other(22)) }
     s.pos = to as u64
     return Ok(s.pos)
 }

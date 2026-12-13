@@ -346,6 +346,13 @@ var stdRoots = map[string]map[Cap]string{
 		0: `buggify heal_all host_enter host_leave set_disk set_latency
 			set_net_faults set_partition`,
 	},
+	"runtime/switch": {
+		// The interrupt's and the timer's entries and the switch's
+		// helpers: the core's own timer and registers, on a
+		// freestanding target, and nothing a capability names (#1455).
+		0: `PendSV_Handler SysTick_Handler address irq_off irq_on
+			timer_entry timer_start timer_stop`,
+	},
 	"slices": {
 		0: `copy fill`,
 	},

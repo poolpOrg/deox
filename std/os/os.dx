@@ -194,7 +194,7 @@ pub fn (f: File) unlock() -> Result[(), io.Error] {
 /// leaves an unknown part of data written.
 @builtin pub fn (f: File) write(data: string) -> Result[(), io.Error]
 /// From now on a read, read_all or write that would wait, as on a
-/// pipe or a socket, fails with io.Error.Cancelled once stop receives
+/// pipe or a socket, fails with an io.Error of kind Cancelled once stop receives
 /// or closes. A regular file never waits.
 @builtin pub fn (f: mut File) set_stop(stop: chan ())
 /// Opens a file for appending, creating it if needed.
@@ -473,7 +473,7 @@ fn temp_parent(dir: string) -> string {
 }
 
 fn is_exists(e: io.Error) -> bool {
-    return match e {
+    return match e.kind {
         // EEXIST is 17 on every system this runs on.
         Other(code) => code == 17
         _           => false

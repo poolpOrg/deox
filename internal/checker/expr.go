@@ -95,6 +95,11 @@ type funcState struct {
 	lies     *types.Var
 	liesLine int
 	liesNot  bool
+	// liesOther is a second parameter a return is a part of, and
+	// liesLocal a value made here that one is: why a slice or a lent
+	// result has no parameter to take (lies.go, part 7).
+	liesOther *types.Var
+	liesLocal *types.Var
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -182,6 +187,10 @@ type operand struct {
 
 	// For a match or an if that yields nothing: the arm that is why.
 	noval *noValue
+
+	// A bare variant a branch ends in, its enum still to come from
+	// another branch (barevariant.go).
+	pending []*pendingVariant
 
 	// The place under v, for borrow tracking (borrow.go).
 	path   []string        // the fields selected under v, while every step was a field
@@ -1188,6 +1197,11 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
 	}
+	if obj == nil {
+		if op := c.bareTail(e, e, nil); op != nil {
+			return op
+		}
+	}
 	if obj == nil && c.scriptLets[e.Name] && !c.inScriptMain() {
 		c.errorf(e.At, "%s is a let of the script's top level, a local of its main, which a function does not see; pass it to the function as a parameter", e.Name)
 		return c.invalidOp(e.At)
@@ -1209,7 +1223,9 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.fixf(e.At, fix, "undefined: %s; deox writes %s", e.Name, is)
 			return c.invalidOp(e.At)
 		}
-		c.errorf(e.At, "undefined: %s", e.Name)
+		if !c.undefinedVariant(e, want) {
+			c.errorf(e.At, "undefined: %s", e.Name)
+		}
 		return c.invalidOp(e.At)
 	}
 	c.info.Uses[e] = obj
@@ -1855,6 +1871,9 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 	if isCmp {
 		switch e.Op {
 		case token.EQL, token.NEQ:
+			if c.ioCompare(e, t) {
+				return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
+			}
 			if !types.IsEquatable(t) && !c.tagTest(e, t) {
 				c.needf(t, "equatable", e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
@@ -2422,6 +2441,9 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		if ok && e.Sel == "from_bits" && c.bitsOf(n) != nil {
 			return &operand{mode: convfn, typ: n, conv: e.Sel, pos: e.At}
+		}
+		if ok && c.ioCtor(n, e) {
+			return c.invalidOp(e.At)
 		}
 		if ok {
 			if en, ok := n.Underlying().(*types.Enum); ok {
@@ -3571,6 +3593,19 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 			// Ok(x) is the variant called, where a bare Ok is a value.
 			c.info.Uses[id] = vn
 			return c.variantValue(&operand{mode: variant, enum: vn.Enum, variant: vn.Variant, pos: id.At}, e, want)
+		}
+		if c.fn.scope.Lookup(id.Name) == nil {
+			if op := c.bareTail(e, id, e); op != nil {
+				return op
+			}
+			if want != nil && c.undefinedVariant(id, want) {
+				// A(x) where another type is expected: the variant's
+				// enum is named, and the arguments still checked.
+				for _, a := range e.Args {
+					c.expr(a.Value, nil)
+				}
+				return c.invalidOp(id.At)
+			}
 		}
 		if op, ok := c.enumerateValue(e, id); ok {
 			return op
@@ -6372,6 +6407,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 // Control expressions
 
 func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
+	prev := c.openBare(want, ifTails(e.If, nil))
+	return c.closeBare(prev, c.ifExpr0(e, want))
+}
+
+func (c *Checker) ifExpr0(e *ast.IfExpr, want types.Type) *operand {
 	s := e.If
 	if s.Else == nil {
 		c.errorf(s.At, "an if used as a value needs an else branch")
@@ -6406,7 +6446,7 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 				elseOp.noval = noValueOf(el.At, "branch", &ast.BlockExpr{Block: el})
 			}
 		case *ast.IfStmt:
-			elseOp = c.ifExpr(&ast.IfExpr{If: el}, want)
+			elseOp = c.ifExpr0(&ast.IfExpr{If: el}, want)
 		}
 		if _, chain := s.Else.(*ast.IfStmt); chain {
 			// else if: the backends give its branches this if's own
@@ -6450,6 +6490,9 @@ func joinedVar(a, b *operand) *types.Var {
 }
 
 func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *operand {
+	if a.pending != nil || b.pending != nil {
+		return c.joinPending(a, b, want, pos)
+	}
 	r := c.joinValues0(a, b, want, pos)
 	// A borrow joined with a value made in the other branch lives only
 	// as long as that value does: to the end of the statement.
@@ -6639,6 +6682,11 @@ func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	prev := c.openBare(want, matchTails(e))
+	return c.closeBare(prev, c.matchExpr0(e, want))
+}
+
+func (c *Checker) matchExpr0(e *ast.MatchExpr, want types.Type) *operand {
 	if e.Param {
 		return c.matchTypeParam(e, want)
 	}
@@ -6648,6 +6696,9 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 	c.openXl(e.Subject)
 	subj := c.subjectExpr(e.Subject, e.Own, "match subject")
 	c.closeXl()
+	if subj.mode != invalid && c.ioMatchSubject(e, subj.typ) {
+		subj = c.invalidOp(e.Subject.Pos())
+	}
 	if subj.mode == invalid {
 		for _, arm := range e.Arms {
 			c.pushScope()
@@ -7120,6 +7171,10 @@ func (c *Checker) qualifiedConst(p *ast.VariantPat, t types.Type) (use ast.Expr,
 // pattern borrows its own field; one under a variant or a tuple borrows
 // all of what was matched.
 func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []borrowPlace) int {
+	if c.ioPattern(p, t) {
+		c.declarePatternInvalid(p)
+		return 0
+	}
 	switch p := p.(type) {
 	case *ast.WildcardPat:
 		return 0

@@ -57,20 +57,19 @@ Audience: the author, alone, until the design stabilises.
 This is the central design decision; everything else follows from it.
 
 Implementation status: the design of this section is #608's. The
-checker and the backends implement it as far as #608's step 10, as
-below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
-`ref`, `ref mut` and `weak` are still the earlier design's, until
-steps 11 and 12. Of step 11, a value result that the body returns as a
-part of a parameter takes the borrow with nothing written, and a
-written `-> borrow T`, or `from p`, that the body says is refused, with
-the fix that takes the words out; they stay written where the rule
-does not reach yet: a trivial result, a result read through a handle,
-a hook, a function with no body, and a cycle of calls
-(docs/borrowed-results.md). A slice is a result,
-`-> []T`, with `borrow` not written: its type says it; a resource or a
-type parameter's result that is a part of a borrowed parameter is lent,
-with nothing written. Where this section and the code disagree, this section
-is the target and the code is the debt. Lists and maps already keep
+checker and the backends implement it as far as #608's step 11, as
+below: values, `.copy()` and the modes read from bodies, and results
+read from bodies. `ref`, `ref mut` and `weak` are still the earlier
+design's, until step 12. A result that is a part of a parameter is
+read from the body with nothing written: a value result is read in
+place, not copied; a slice is returned as `-> []T`, with nothing else
+written; and a resource or a type parameter's result is lent.
+`-> borrow T`, and `from p`, are refused where the body says them, with
+the fix that takes the words out; they stay written only where a body
+cannot say them: a result read through a handle (step 12's), a hook, a
+function with no body, what an arena made (`borrow T` is its type), and
+a cycle of calls (docs/borrowed-results.md). Where this section and the
+code disagree, this section is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
@@ -556,7 +555,16 @@ removes where the result is used before anything could change `xs`. A
 result that is a part of a parameter the function borrows, and is a
 resource or of a type parameter, is lent to the caller for as long as
 it is used, the parameter unchanged meanwhile; the body says which
-parameter, as for a value.
+parameter, as for a value. A slice or a resource is lent from one
+parameter: a body that returns a part of one on one path and of
+another on another is refused. A parameter returned whole is taken,
+not lent: `fn same(x: Res) -> Res => x` takes `x` from its caller and
+gives it back as the result. `-> borrow T` says nothing a body does
+not, and is refused, but on what an arena made, where it is the type,
+and where a call reads the function before its body says it (a cycle
+of calls). A function that means to lend returns a part, `fn
+res(b: Box) -> Res => b.r`; one that means to take a value and give it
+back returns it, and its caller writes `let r = same(r)`.
 
 The one exception is the place an assignment changes: `m[i] = x` and
 `m[i].field = x` on a type that defines `index_mut` (§3.1) reach a
@@ -903,6 +911,18 @@ element; in an array with no wanted type the first element that has a
 type decides for the others, `[None, Some(2)]`. In a call of a generic
 function the other arguments decide, as in `pick(None, 7)`. Where
 nothing says, it is an error that asks for a type.
+
+**A bare variant names its enum's from what is wanted.** `B`, or
+`A(x)`, is a variant of `M` where an `M` is wanted (SYNTAX §6), and an
+`if` or a `match` with nothing wanted gives a branch that ends in one
+the enum of another branch that has a type, in either order:
+`if p { m0 } else { B }` and `if p { B } else { m0 }` are both `M`s
+when `m0` is. The arguments of `A(x)` are checked in its own branch.
+Where nothing gives an enum, a bare variant is an error that names the
+enum in scope that has it and qualifies it, `M.B`, through `deox fix`;
+when several enums have it, the error names them all and fixes nothing.
+Branches that end in variants of different enums are an error that
+names both.
 
 **A key is hashable and equatable.** `hashable` is a marker like the
 others, inferred for a concrete type and written as a bound for a type
@@ -2494,8 +2514,8 @@ returns; a `select` takes its `<-task.done() =>` arm, else its first
 receive with `None`, else, with only sends, its first send, whose value
 is dropped; `time.sleep` returns early and `time.sleep_or` returns
 false; and a read, a write, an accept, a dial or a name lookup that has
-no stop channel of its own (`set_stop`, `dial_until`) returns
-`io.Error.Cancelled`. A `select` with a `_` arm or no arm at all,
+no stop channel of its own (`set_stop`, `dial_until`) returns an
+`io.Error` of kind `Cancelled`. A `select` with a `_` arm or no arm at all,
 `sync.WaitGroup.wait` and `Mutex.lock` are unchanged. What is ready is
 still taken: only the wait is cut short. `task.done()` is a channel
 closed when the task's scope is cancelled, one that never closes
@@ -2806,7 +2826,8 @@ something has listened or bound on it (`net.listen("a:7000")`) and
 stays known; `localhost` is 127.0.0.1 and then ::1; an address is
 itself, and a listener on every interface takes a dial to any of
 them. A dial to an address nobody listens on is refused
-(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+(ECONNREFUSED), and one to a name nobody bound is an `io.Error` of kind
+`NotFound`.
 What one end of a connection writes reaches the other after a latency
 drawn from a fifth stream of the seed, in the order it was written; a
 datagram arrives after one of its own, so two may arrive out of order,
@@ -3565,9 +3586,11 @@ with the first sentence of its documentation:
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
+- `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
+- `runtime/switch`: Preemption, ready-made, for a freestanding program (#1455, docs/freestanding.md "A ready-made switch"): contexts of compiled deox code on stacks of their own, switched round-robin by a timer's interrupt, with no code of the program's in the interrupt.
 - `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
 - `stats`: Probability distributions, and the statistics of samples (docs/special.md).
 - `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.
@@ -4311,13 +4334,13 @@ abbreviation is a fact of the zone and the instant, so format_zone
 takes the zone. A blocking read, write, accept, dial or wait for a
 datagram in `net` and `os` watches a stop channel when one is set
 (`set_stop`, `Udp.set_stop`, `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
-channel at once, as a select does, and the call fails with
-`io.Error.Cancelled` when the channel receives or closes first. An
+channel at once, as a select does, and the call fails with an
+`io.Error` of kind `Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
 context. An accept that fails for want of a file descriptor or of
 memory says nothing against the listener. The raw code under
-`io.Error.Other` differs between systems: the method
+the kind `Other` differs between systems: the method
 `is_temporary()` asks the runtime, which knows this system's numbers.
 `io.Error` kept its four variants for a long time, since every
 exhaustive match on it would have broken with a fifth, and paid for it:
@@ -4337,6 +4360,14 @@ and the frame (`zstd`, `lz4`), the member (`gzip`) or the stream and
 its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
+Since #1480 an `io.Error` is a struct, `Error{ kind: Kind, op: string,
+path: string }`: its kind is the enum above, `io.Kind`, and the
+operation and the path or address it went wrong on, as the call was
+given them, which `message()` puts before the kind's words, "open
+/nope/missing.txt: not found". A match asks `e.kind`, two errors are
+compared by their kinds, and `io.Error.not_found()`, `permission()`,
+`cancelled()`, `other(code)` and `data(why)` make one that names
+neither. deox fix rewrites what was written against the enum.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second

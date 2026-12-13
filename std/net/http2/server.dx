@@ -228,7 +228,7 @@ fn look[S: http.Stream](s: mut S, c: mut Core, wake: chan ()) -> int {
             c.feed(chunk)
             1
         }
-        Err(e)    => match e {
+        Err(e)    => match e.kind {
             Cancelled => 0
             _         => -1
         }

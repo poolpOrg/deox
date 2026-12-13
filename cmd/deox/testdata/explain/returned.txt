@@ -1,0 +1,2 @@
+returned.dx:15:12: same takes x and gives it back, returned whole at line 15: a caller's value moves into the call and comes back as its result, and is not lent
+returned.dx:17:20: part returns a part of b, read from line 17 of its body: -> borrow Res from b, with no count taken; a caller reads it where it lies

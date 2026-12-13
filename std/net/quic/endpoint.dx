@@ -67,7 +67,7 @@ pub fn (e: ConnError) message() -> string {
 /// Data with the message for the rest.
 pub fn (e: ConnError) as_io() -> io.Error {
     return match e {
-        Cancelled => io.Error.Cancelled
+        Cancelled => io.Error.cancelled()
         Io(err)   => err
         _         => io.Error.data(e.message())
     }
@@ -96,7 +96,7 @@ fn stream_io(e: StreamError) -> io.Error {
 /// the stream or asked this side to stop sending on it, as the error
 /// those return says; None for any other error.
 pub fn reset_code(e: io.Error) -> u64? {
-    let why = match e {
+    let why = match e.kind {
         Data(w) => w
         _       => return None
     }
@@ -489,7 +489,7 @@ pub fn (s: Stream) early() -> bool {
 /// peer's FIN. A reset stream is an error.
 pub fn (s: mut Stream) read(max: int) -> Result[string, io.Error] => s.read_until(max, chan ()(1))
 
-/// read, given up with io.Error.Cancelled once stop receives or closes
+/// read, given up with an io.Error of kind Cancelled once stop receives or closes
 /// while it waits; the stream is then read no more, as after
 /// stop_sending.
 pub fn (s: mut Stream) read_until(max: int, stop: chan ()) -> Result[string, io.Error] {
@@ -517,10 +517,10 @@ fn (c: Conn) wait_io_until[T](reply: chan Result[T, io.Error], stop: chan ()) ->
             return got or Err(c.ended_io())
         }
         <-c.stop => {
-            return Err(io.Error.Cancelled)
+            return Err(io.Error.cancelled())
         }
         <-stop => {
-            return Err(io.Error.Cancelled)
+            return Err(io.Error.cancelled())
         }
         <-c.gone => {
             select {
@@ -746,7 +746,7 @@ fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), re
                 }
             }
             Err(e)           => {
-                if e != io.Error.Cancelled { return }
+                if e.kind != io.Kind.Cancelled { return }
             }
         }
     }
@@ -1341,7 +1341,7 @@ fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Res
             // simulator's network, which is its own address there and
             // looked up by nobody, dialed as it is. Outside the
             // simulator its first send fails as the lookup did.
-            let named = match e {
+            let named = match e.kind {
                 NotFound => true
                 _        => false
             }

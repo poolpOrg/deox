@@ -505,6 +505,24 @@ func funcLabel(fd *ast.FuncDecl, fn *types.Func) string {
 	return fd.Name
 }
 
+// returnsWhole is the line of a return of fd that gives the parameter
+// name itself, or 0.
+func returnsWhole(fd *ast.FuncDecl, name string) int {
+	line := 0
+	walkChildren(fd.Body, func(n any) bool {
+		if _, ok := n.(*ast.FuncLit); ok {
+			return false // a closure's returns are its own
+		}
+		if r, ok := n.(*ast.ReturnStmt); ok && line == 0 {
+			if id, ok := unparenExpr(r.Value).(*ast.Ident); ok && id.Name == name {
+				line = r.At.Line
+			}
+		}
+		return true
+	})
+	return line
+}
+
 // keepNotes are the parameters fn keeps with no mode written, each
 // placed before its type, where `own` would be written.
 func (info *Info) keepNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
@@ -534,6 +552,12 @@ func (info *Info) keepNotes(fd *ast.FuncDecl, fn *types.Func) []Note {
 		why := "as an interface its type claims says"
 		if k.Line > 0 {
 			why = fmt.Sprintf("read from line %d of its body", k.Line)
+		}
+		if line := returnsWhole(fd, k.Name); line > 0 && !k.Recv {
+			// #608 step 11, part 7: a parameter returned whole is taken
+			// and given back, never lent; -> borrow T on it is refused.
+			out = append(out, Note{Pos: at, Hint: "own", PadRight: true, Text: fmt.Sprintf("%s takes %s and gives it back, returned whole at line %d: a caller's value moves into the call and comes back as its result, and is not lent", funcLabel(fd, fn), what, line)})
+			continue
 		}
 		out = append(out, Note{Pos: at, Hint: "own", PadRight: true, Text: fmt.Sprintf("%s keeps %s, %s: a caller's value moves into the call", funcLabel(fd, fn), what, why)})
 	}

@@ -271,6 +271,9 @@ type Checker struct {
 	// checked, and that check takes it out: one left behind would stand
 	// for the expression in a later check of another instance.
 	prechecked map[ast.Expr]*operand
+	// bare is the if or match being checked with no expected type, and
+	// the bare variants its branches end in (barevariant.go).
+	bare *bareFrame
 	// xlChanges logs, in the order they are checked, the changes made
 	// through ref mut handles, and xlHolds what each operation that
 	// counts a borrow for its own duration marked (xl.go).
@@ -361,6 +364,11 @@ type funcDecl struct {
 	// liesTaken is set once the signature took the result its body
 	// says (#608 step 11, lies.go).
 	liesTaken bool
+	// liesBoth are the two parameters the returns are parts of, and
+	// liesLocal a value the body made that one returns a slice of,
+	// from the last check of the body (part 7's messages).
+	liesBoth  [2]string
+	liesLocal string
 }
 
 type valueDecl struct {
@@ -928,6 +936,8 @@ func (c *Checker) checkPackage(p *pkg) {
 	c.checkRecursive()
 	// A written borrow the body says (lies.go, part 3b).
 	c.writtenLies(p)
+	// A slice or a resource with no parameter to view (lies.go, part 7).
+	c.sayUnlent(p)
 	// A local that hides another (hides.go).
 	c.sayHides()
 	c.checkInstantiationCycles(p)
@@ -2759,6 +2769,9 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 			break
 		}
 		c.errorf(d.At, "%s returns a slice, which views what it is given, and it borrows nothing: return a List", d.Name)
+	case slice && len(borrowed) > 1 && d.Body != nil:
+		// Which it views is read from the body (lies.go, part 7):
+		// sig.From is set once the body has said it.
 	case slice && len(borrowed) > 1:
 		c.errorf(d.At, "%s returns a slice and borrows %s; say which it views with '-> borrow %s from %s'", d.Name, strings.Join(borrowed[:len(borrowed)-1], ", ")+" and "+borrowed[len(borrowed)-1], sig.Result, borrowed[0])
 	case arenaView(sig.Result) && len(arenas) > 0:

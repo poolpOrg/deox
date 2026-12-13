@@ -81,15 +81,15 @@ fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Err
 
 @test fn a_command_that_cannot_run_is_an_error() {
     match start(process.command("no-such-program-anywhere", [string][]), standard()) {
-        Err(NotFound) => { }
-        Err(e)        => panic(f"want not found, got {e.message()}")
-        Ok(_)         => panic("want an error")
+        Err(io.Error{ kind: NotFound, op: _, path: _ }) => { }
+        Err(e) => panic(f"want not found, got {e.message()}")
+        Ok(_)  => panic("want an error")
     }
     let mut c = sh("pwd")
     c.dir = "/no/such/directory"
     match start(c, standard()) {
-        Err(NotFound) => { }
-        _             => panic("a directory that is not there")
+        Err(io.Error{ kind: NotFound, op: _, path: _ }) => { }
+        _ => panic("a directory that is not there")
     }
 }
 
@@ -130,8 +130,8 @@ fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Err
         close(closer)
     })
     match s.read(100) {
-        Err(Cancelled) => { }
-        _              => panic("want the read cancelled")
+        Err(io.Error{ kind: Cancelled, op: _, path: _ }) => { }
+        _ => panic("want the read cancelled")
     }
     return Ok
 }

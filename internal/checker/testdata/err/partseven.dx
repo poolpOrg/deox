@@ -1,0 +1,82 @@
+// What #608 step 11's part 7 refuses: a written word the body says, on
+// a slice of several parameters and on a trivial result; a slice or a
+// resource that the body returns from two parameters; and -> borrow T on
+// a function that returns its parameter whole, which takes it.
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { discard r.n }
+
+struct Box {
+    r: Res
+}
+
+struct Span {
+    from: int
+    to: int
+}
+
+fn shorter(a: []int, b: []int) -> borrow []int from a => a[..b.len()]  // ERROR "shorter returns a part of a, as its body says at line 21: -> borrow []int from a says it again; write -> []int"
+
+fn first_int(xs: []int) -> borrow int => xs[0]  // ERROR "first_int's result is a int, which a caller reads as a copy wherever it lies: -> borrow int says nothing; write -> int"
+
+fn (s: Span) start() -> borrow int from s => s.from  // ERROR "-> borrow int from s says nothing"
+
+fn either(a: []int, b: []int, left: bool) -> []int {  // ERROR "either returns a part of a on one path and of b on another; a slice is lent from one parameter"
+    if left { return a }
+    return b
+}
+
+fn which(a: Box, b: Box, left: bool) -> Res {  // ERROR "which returns a part of a on one path and of b on another; a resource is lent from one parameter"
+    if left { return a.r }  // ERROR "cannot return a borrow of parameter a"
+    return b.r  // ERROR "cannot return a borrow of parameter b"
+}
+
+fn made(a: []int, b: []int) -> []int {  // ERROR "made returns a slice of mine, made in this function, which does not outlive it; return a List"
+    let mine = [1, 2]
+    return mine[..]
+}
+
+fn same(x: Res) -> borrow Res {
+    return x  // ERROR "same returns its parameter x whole: a function that returns a parameter whole takes it, and -> borrow Res does not lend it back"
+}
+
+fn main() {
+    let xs = [1, 2]
+    println(f"{shorter(xs, xs).len()} {first_int(xs)} {Span{ from: 1, to: 2 }.start()} {either(xs, xs, true).len()}")
+    let b = Box{ r: Res{ n: 1 } }
+    println(f"{which(b, b, true).n} {made(xs, xs).len()}")
+    let r = Res{ n: 2 }
+    println(f"{same(r).n}")
+}
+
+// A cycle of two: ping is read before its body says which parameter it
+// views, and pong, which returns ping's slice, waits on ping's word.
+fn ping(a: []int, b: []int, n: int) -> []int {  // ERROR "ping is called before its body says which parameter its slice views"
+    if n == 0 { return a }
+    return pong(a, b, n - 1)
+}
+
+fn pong(a: []int, b: []int, n: int) -> []int {  // ERROR "pong returns a slice that ping gives, which does not yet say which parameter it views"
+    return ping(a, b, n)
+}
+
+// Two functions read before their bodies settle, and one that returns
+// the slice of either: its message names the one declared first, the
+// same on every run.
+fn ex(a: []int, b: []int, n: int) -> []int {  // ERROR "ex is called before its body says which parameter its slice views"
+    if n == 0 { return a }
+    return ex(a, b, n - 1)
+}
+
+fn why(a: []int, b: []int, n: int) -> []int {  // ERROR "why is called before its body says which parameter its slice views"
+    if n == 0 { return a }
+    return why(a, b, n - 1)
+}
+
+fn top(a: []int, b: []int, c: bool) -> []int {  // ERROR "top returns a slice that ex gives, which does not yet say which parameter it views: once ex writes from, top reads it"
+    if c { return ex(a, b, 1) }
+    return why(a, b, 1)
+}

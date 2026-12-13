@@ -32,6 +32,11 @@ func TestWasmPageNoPrintf(t *testing.T) {
 	// strtoull and its kin (3.7 KB, for seeds a page never has):
 	// wasi-libc's names.
 	banned := []string{"printf_core", "vfprintf", "vsnprintf", "snprintf", "fprintf", "vfscanf", "sscanf", "strtod", "pop_arg", "__intscan"}
+	// What the C library's stdio streams bring in, which deox's own
+	// output never goes through (dx_host_write), and qsort, which a
+	// select's channels were sorted with: about 5 KB gzipped of every
+	// page (bench/RESULTS.md, "a page without stdio").
+	stdio := []string{"fwrite", "fflush", "fputs", "__stdio_write", "__stdout_write", "__towrite", "__stdio_exit", "__fwritex", "qsort", "__qsort_r"}
 	for _, backend := range wasmBackends {
 		for name, src := range map[string]string{"hello": "hello.dx", "uipage": ui} {
 			t.Run(backend+"/"+name, func(t *testing.T) {
@@ -62,6 +67,18 @@ func TestWasmPageNoPrintf(t *testing.T) {
 					t.Errorf("the page's module links the C library's formatted I/O (%s): a printf-like call (snprintf, fprintf, sscanf, strtod, strtoull) is reachable from the runtime or a package a page links; write the message, or parse the number, by hand there",
 						strings.Join(found, ", "))
 				}
+				var streams []string
+				for _, n := range names {
+					for _, b := range stdio {
+						if n == b {
+							streams = append(streams, n)
+						}
+					}
+				}
+				if len(streams) > 0 {
+					t.Errorf("the page's module links the C library's stdio streams or qsort (%s): a call of fwrite, fflush, fputs or qsort is reachable from the runtime or a package a page links; write through dx_host_write, flush through the weak fflush, and sort by hand (deox_tasks.c, dx_sort_chans)",
+						strings.Join(streams, ", "))
+				}
 			})
 		}
 	}
@@ -78,17 +95,17 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // that grew it says why in bench/RESULTS.md and raises the number
 // here, so that every growth is a decision someone wrote down.
 //
-// Set with the folding of functions alike (bench/RESULTS.md, "functions
-// alike folded"), from CI's figures on #1481 times 1.01, rounded up to
-// the hundred: the uibench page 116,983 (118,200), todo's module
-// 139,712 (141,200), and the same built with deox web -jspi
-// (docs/web-page-size.md), with no Asyncify, 75,870 (76,700) and
-// 82,372 (83,200).
+// Set with the C library's stdio and qsort gone from a page
+// (bench/RESULTS.md, "a page without the C library's stdio or qsort"),
+// from CI's figures on #1538 times 1.01, rounded up to the hundred: the
+// uibench page 111,737 (112,900), todo's module 134,738 (136,100), and
+// the same built with deox web -jspi (docs/web-page-size.md), with no
+// Asyncify, 73,925 (74,700) and 79,910 (80,800).
 const (
-	uibenchPageBudget     = 118200
-	todoModuleBudget      = 141200
-	uibenchJSPIPageBudget = 76700
-	todoJSPIModuleBudget  = 83200
+	uibenchPageBudget     = 112900
+	todoModuleBudget      = 136100
+	uibenchJSPIPageBudget = 74700
+	todoJSPIModuleBudget  = 80800
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
@@ -171,9 +188,10 @@ var childTypeBudget = map[string]int{
 }
 
 // The most code the uinested module may have, closures and code shared
-// by every type included: CI's figure when the budget was set, 366,495
-// bytes on #1481 (functions alike folded), plus about one percent.
-const uinestedCodeBudget = 370200
+// by every type included: CI's figure when the budget was set, 355,032
+// bytes on #1538 (the C library's stdio and qsort gone), plus about
+// one percent.
+const uinestedCodeBudget = 358600
 
 // TestUIChildTypeBudget holds the code a child component's message
 // type costs a page to its budget, so that a component is not paid for
