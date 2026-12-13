@@ -1,0 +1,92 @@
+import "math"
+import "math/complex"
+
+/// A classical state-vector simulation of n qubits. Qubit 0 is the
+/// least significant bit of the basis index. This is not a physical
+/// qubit handle, and does not model noise or hardware constraints.
+/// Copies are classical values; mutating a shared copy can allocate.
+pub struct State {
+    n: int
+    amplitudes: List[complex.Complex[float]]
+}
+
+/// Initialize |0...0>. max_bytes bounds the raw amplitude storage
+/// (16 bytes per amplitude), not allocator or runtime overhead or
+/// buffers allocated later by copying and modifying a shared state.
+/// Panics for n outside 1..30 or if the budget is insufficient.
+pub fn basis_zero(n: int, max_bytes: int) -> State {
+    if n < 1 || n > 30 { panic("quantum: invalid qubit count") }
+    let size = (1 as int) << n
+    if max_bytes < 0 || size > max_bytes / 16 { panic("quantum: state exceeds byte budget") }
+    let mut amplitudes = List[complex.Complex[float]].filled(size, complex.of(0.0, 0.0))
+    amplitudes[0] = complex.of(1.0, 0.0)
+    return State{ n: n, amplitudes: amplitudes }
+}
+
+/// The number of simulated qubits.
+pub fn (s: State) qubits() -> int => s.n
+
+/// The amplitude of the indexed computational basis state.
+/// Panics if the index is outside the state.
+pub fn (s: State) amplitude(index: int) -> complex.Complex[float] => s.amplitudes[index]
+
+fn want_qubit(n: int, q: int) {
+    if q < 0 || q >= n { panic("quantum: invalid qubit index") }
+}
+
+/// Apply a unitary single-qubit gate in place, with no full-system
+/// matrix. Panics for an invalid target or a non-unitary matrix.
+pub fn (s: mut State) apply(g: Gate, target: int) {
+    want_qubit(s.n, target)
+    if !g.is_unitary(1e-12) { panic("quantum: non-unitary gate") }
+    s.apply_masked(g, target, 0)
+}
+
+/// Apply g to target only when the distinct control qubit is 1.
+/// Panics for invalid or equal indices or a non-unitary matrix.
+pub fn (s: mut State) controlled(g: Gate, control: int, target: int) {
+    want_qubit(s.n, control)
+    want_qubit(s.n, target)
+    if control == target { panic("quantum: control equals target") }
+    if !g.is_unitary(1e-12) { panic("quantum: non-unitary gate") }
+    s.apply_masked(g, target, (1 as int) << control)
+}
+
+fn (s: mut State) apply_masked(g: Gate, target: int, mask: int) {
+    let bit = (1 as int) << target
+    for i in 0..s.amplitudes.len() {
+        if i & bit != 0 || i & mask != mask { continue }
+        let j = i | bit
+        let (a, b) = g.apply_pair(s.amplitudes[i], s.amplitudes[j])
+        s.amplitudes[i] = a
+        s.amplitudes[j] = b
+    }
+}
+
+/// Measure a qubit in the computational basis, collapse the state,
+/// and return true for outcome 1. sample must be uniform in [0, 1);
+/// pass a sample from the caller's RNG or a fixed sample for testing.
+/// Panics for an invalid sample, target or non-normalized state.
+pub fn (s: mut State) measure(target: int, sample: float) -> bool {
+    want_qubit(s.n, target)
+    if !(sample >= 0.0 && sample < 1.0) { panic("quantum: invalid measurement sample") }
+    let bit = (1 as int) << target
+    let mut p0 = 0.0
+    let mut p1 = 0.0
+    for i in 0..s.amplitudes.len() {
+        let p = s.amplitudes[i].norm()
+        if i & bit == 0 { p0 += p } else { p1 += p }
+    }
+    let total = p0 + p1
+    if !(math.abs(total - 1.0) <= 1e-9) { panic("quantum: state not normalized") }
+    let one = p0 == 0.0 || (p1 > 0.0 && sample >= p0 / total)
+    let scale = math.sqrt(if one { p1 } else { p0 })
+    for i in 0..s.amplitudes.len() {
+        if (i & bit != 0) == one {
+            s.amplitudes[i] = s.amplitudes[i].unscale(scale)
+        } else {
+            s.amplitudes[i] = complex.of(0.0, 0.0)
+        }
+    }
+    return one
+}
