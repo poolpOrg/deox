@@ -59,7 +59,7 @@ SOURCES = {"README.md", "build.py", "check.py", "live.py", "index.html", "person
 # image under htdocs/, its size, what it shows, and how it was made.
 EXAMPLE_IMAGES = {
     "examples/ray.dx": ("assets/ray.webp", 1920, 1080,
-                        "A field of small coloured spheres, matte, metal and glass, on a grey plane under a pale sky; in the middle a large mirror-like metal sphere reflecting the field, with a clear glass one and a brown matte one behind it; the far spheres are blurred by the lens's depth of field.",
+                        "A field of small coloured spheres, matte, metal and glass, on a grey plane under a pale sky; in the middle a large mirror-like metal sphere reflecting the field, with a clear glass one and a brown matte one behind it; spheres off the focal plane, near and far, are blurred by the lens's depth of field.",
                         "This program's own output, 1920 by 1080 at 128 samples a pixel: "
                         "<code>DEOX_WORKERS=4 ray 1920 1080 128 &gt; ray.ppm</code>, converted to WebP."),
 }
