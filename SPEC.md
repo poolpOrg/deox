@@ -295,6 +295,20 @@ fail, which changes nothing a program can observe. The proofs are:
   less, and `v + k <= xs.len()` for `k` of at least 1 says
   `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
   known of `v` there.
+- **A product index**, `xs[v * k + w]` or `xs[v * k]` for a constant
+  `k` of at least 2, the operands of each in either order, of an
+  `int`: proven when `v`, at least zero, is below `xs.len() / d` for a
+  constant `d` of at least `k`, which `for v in 0..xs.len() / d` says
+  in its body, and `w` is a constant in `0..k` or a variable, at least
+  zero, below a constant of at most `k`. The index is then at most
+  `k * (xs.len() / k) - 1`, so neither its product nor its sum can
+  overflow, and neither has a check of its own: the body of
+  `for i in 0..xs.len() / 8 { for j in 0..8 { .. xs[i * 8 + j] } }`
+  has none.
+- **Two lengths that a test says are equal**, after
+  `if a.len() != b.len() { return }` or in the body of
+  `if a.len() == b.len()`: what is known below `a.len()` is known
+  below `b.len()`, until either length could change.
 - **An index is an `int`** (§4.1), and one below zero is out of range,
   so each proof of an index variable also needs `v` at least zero
   where the index is evaluated: `v` of an unsigned type, a test that

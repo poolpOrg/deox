@@ -28,7 +28,15 @@ import (
 //     `while v + 1 < xs.len() { .. }`, `if v < xs.len() - 2 { .. }`, the
 //     right of `v < n && ..`, or the code after
 //     `if v >= xs.len() { return }`; `let w = v` and `w = v` give w the
-//     facts v has there.
+//     facts v has there;
+//   - a product index, xs[v * k + w] or xs[v * k] for a constant k of
+//     at least 2, with v < xs.len() / d for a d of at least k, from
+//     `for v in 0..xs.len() / d`, and w a constant below k or a
+//     variable with w < c for a c of at most k: the index is at most
+//     k * (xs.len() / k) - 1, and its product and sum cannot overflow,
+//     which Info.IndexArith records (#1592);
+//   - a fact about one collection's length holds for another's after
+//     a test that says they are equal, `if a.len() != b.len() { return }`.
 //
 // A fact holds from the test to the first statement that could change
 // v or the length of xs: an assignment to either, &v or &xs, a method
@@ -66,17 +74,23 @@ const (
 	below   boundKind = iota // v < the bound
 	atLeast                  // v >= the bound
 	nonZero                  // v != 0
+	sameLen                  // the collection v has of's length
 )
 
 // ixBound is one fact about an index variable: compared with a constant
 // c, or with the length of the collection of. A below fact may be
 // about v + off: v + off < the bound, so that v + j is within it too
-// for every j up to off. An atLeast fact is about v itself.
+// for every j up to off. An atLeast fact is about v itself. A below
+// fact on a length may divide it by div, a constant of at least 2:
+// v + off < of.len() / div, from `for v in 0..xs.len() / div`. That
+// is below the length too, so a reader that does not look at div
+// reads a weaker fact, which still holds.
 type ixBound struct {
 	kind boundKind
 	c    int64
 	of   *types.Var
 	off  int64
+	div  int64
 	at   token.Pos // the test or the loop it comes from
 }
 
@@ -408,10 +422,15 @@ func (p *boundsPass) cond(e ast.Expr, truth bool, f facts) facts {
 		case token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return p.compare(x, truth, f)
 		case token.EQL, token.NEQ:
-			// v != 0, or v == 0 being false: a divisor that is not zero.
-			if (x.Op == token.NEQ) != truth {
+			// a.len() == b.len(), or a.len() != b.len() being false: a
+			// fact on a below b's length holds for a's too (sameLen).
+			if (x.Op == token.EQL) == truth {
+				if a, b := p.lenOf(x.X), p.lenOf(x.Y); a != nil && b != nil && a != b && !p.touches(x, a) && !p.touches(x, b) {
+					return f.with(a, ixBound{kind: sameLen, of: b, at: x.At})
+				}
 				return f
 			}
+			// v != 0, or v == 0 being false: a divisor that is not zero.
 			for _, pair := range [][2]ast.Expr{{x.X, x.Y}, {x.Y, x.X}} {
 				if v := p.numVar(pair[0]); v != nil && !p.touches(x, v) {
 					if c, ok := p.constInt(pair[1]); ok && c == 0 {
@@ -568,6 +587,11 @@ func (p *boundsPass) rangeFacts(s *ast.ForStmt, f facts) facts {
 	}
 	if xs := p.lenOf(r.Hi); xs != nil && !r.Inclusive && !p.touches(s.Body, xs) && !p.touches(r, xs) {
 		return f.with(v, ixBound{kind: below, of: xs, at: s.At})
+	}
+	// ..xs.len() / k: v < xs.len() / k, which a product index reads
+	// (productIndex).
+	if xs, k := p.lenDiv(r.Hi); xs != nil && k >= 2 && !r.Inclusive && !p.touches(s.Body, xs) && !p.touches(r, xs) {
+		return f.with(v, ixBound{kind: below, of: xs, div: k, at: s.At})
 	}
 	// ..xs.len() - k: v + k < xs.len(); ..=xs.len() - k, k >= 1:
 	// v + k - 1 < xs.len(). The subtraction trapped before the first
@@ -821,6 +845,9 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		p.prove(x)
 		return
 	}
+	if p.productIndex(x, idx, base, f) {
+		return
+	}
 	v, j := p.indexVarOff(idx)
 	if v == nil {
 		id, ok := idx.(*ast.Ident)
@@ -854,11 +881,120 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		if b.kind != below || j > b.off {
 			continue
 		}
-		if (b.of == nil && isArray && b.c <= n) || (b.of != nil && b.of == base) {
+		if (b.of == nil && isArray && b.c <= n) || (b.of != nil && p.sameLength(b.of, base, f)) {
 			p.prove(x)
 			return
 		}
 	}
+}
+
+// productIndex proves xs[v * k + w] and xs[v * k], the operands of
+// each in either order, for a constant k of at least 2 and an int
+// index: v at least zero with a fact v < xs.len() / d for a d of at
+// least k, and w a constant in 0..k or a variable at least zero with a
+// fact w < c for a constant c of at most k. Then v * k + w is at most
+// k * (xs.len() / k) - 1, below the length, and so are its product and
+// its sum, which cannot overflow: Info.IndexArith marks them, and the
+// backends emit them unchecked. A blocked loop,
+// `for i in 0..xs.len() / 8 { for j in 0..8 { .. xs[i * 8 + j] } }`,
+// then has no check in it (#1592).
+func (p *boundsPass) productIndex(x *ast.IndexExpr, idx ast.Expr, base *types.Var, f facts) bool {
+	if base == nil {
+		return false
+	}
+	if bt := intBasic(p.c.info.Types[idx]); bt == nil || bt.IsUnsigned() || intWidth(bt) != 64 {
+		return false
+	}
+	var mul, add *ast.BinaryExpr
+	var w ast.Expr
+	b, ok := idx.(*ast.BinaryExpr)
+	if !ok {
+		return false
+	}
+	switch b.Op {
+	case token.MUL:
+		mul = b
+	case token.ADD:
+		for _, pair := range [][2]ast.Expr{{b.X, b.Y}, {b.Y, b.X}} {
+			if m, isMul := unparenExpr(pair[0]).(*ast.BinaryExpr); isMul && m.Op == token.MUL {
+				mul, w, add = m, pair[1], b
+				break
+			}
+		}
+	}
+	if mul == nil {
+		return false
+	}
+	var v *types.Var
+	var k int64
+	for _, pair := range [][2]ast.Expr{{mul.X, mul.Y}, {mul.Y, mul.X}} {
+		if c, isConst := p.constInt(pair[1]); isConst && c >= 2 {
+			if iv := p.indexVar(pair[0]); iv != nil {
+				v, k = iv, c
+				break
+			}
+		}
+	}
+	if v == nil || !p.nonNegVar(v, f, p.nonneg) || !p.belowLenDiv(v, base, k, f) {
+		return false
+	}
+	if w != nil {
+		if c, isConst := p.constInt(w); isConst {
+			if c < 0 || c >= k {
+				return false
+			}
+		} else if wv := p.indexVar(w); wv == nil || !p.nonNegVar(wv, f, p.nonneg) || !p.belowConst(wv, k, f) {
+			return false
+		}
+	}
+	p.prove(x)
+	p.c.info.IndexArith[mul] = true
+	if add != nil {
+		p.c.info.IndexArith[add] = true
+	}
+	return true
+}
+
+// belowLenDiv reports whether a fact says v < xs.len() / d for a d of at
+// least k.
+func (p *boundsPass) belowLenDiv(v, xs *types.Var, k int64, f facts) bool {
+	for _, b := range f[v] {
+		if b.kind == below && b.of != nil && p.sameLength(b.of, xs, f) && b.div >= k && b.off >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// sameLength reports whether xs and ys are one collection, or two that
+// a test says have the same length, `if a.len() != b.len() { return }`,
+// which holds until either length could change (drop).
+func (p *boundsPass) sameLength(xs, ys *types.Var, f facts) bool {
+	if xs == ys {
+		return true
+	}
+	if ys == nil {
+		return false
+	}
+	for _, pair := range [][2]*types.Var{{xs, ys}, {ys, xs}} {
+		for _, b := range f[pair[0]] {
+			if b.kind == sameLen && b.of == pair[1] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// belowConst reports whether a fact says v < c for a constant c of at
+// most k.
+func (p *boundsPass) belowConst(v *types.Var, k int64, f facts) bool {
+	for _, b := range f[v] {
+		if b.kind == below && b.of == nil && b.c <= k && b.off >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // safeOp records in Info.SafeOps a division, a remainder or a shift of
@@ -1305,6 +1441,23 @@ func (p *boundsPass) lenOf(e ast.Expr) *types.Var {
 		return nil
 	}
 	return v
+}
+
+// lenDiv is xs and k when e is xs.len() / k for a constant k.
+func (p *boundsPass) lenDiv(e ast.Expr) (*types.Var, int64) {
+	b, ok := unparenExpr(e).(*ast.BinaryExpr)
+	if !ok || b.Op != token.QUO {
+		return nil, 0
+	}
+	xs := p.lenOf(b.X)
+	if xs == nil {
+		return nil, 0
+	}
+	k, isConst := p.constInt(b.Y)
+	if !isConst {
+		return nil, 0
+	}
+	return xs, k
 }
 
 // lenMinus is xs and k when e is xs.len() - k for a constant k.

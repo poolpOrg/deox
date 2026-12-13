@@ -307,6 +307,122 @@ fn copied_guard(xs: List[int], n: int) -> int {
     if j < xs.len() { return xs[j] }            // proven
     return 0
 }
+fn stride(xs: []int) -> int {
+    let mut s = 0
+    for i in 0..xs.len() / 2 {
+        s += xs[i * 2]                          // proven
+        s += xs[1 + 2 * i]                      // proven
+        s += xs[i * 2 + 2]                      // checked
+    }
+    return s
+}
+fn blocked(xs: []int) -> int {
+    let mut s = 0
+    for i in 0..xs.len() / 8 {
+        for j in 0..8 {
+            s += xs[i * 8 + j]                  // proven
+            s += xs[j + 8 * i]                  // proven
+        }
+        for j in 0..9 {
+            s += xs[i * 8 + j]                  // checked
+        }
+        s += xs[i * 4]                          // proven
+        s += xs[i * 16]                         // checked
+    }
+    for i in 0..xs.len() {
+        s += xs[i * 2]                          // checked
+    }
+    return s
+}
+fn blocked_grows(xs: List[int]) -> int {
+    let mut ys = xs
+    let mut s = 0
+    for i in 0..ys.len() / 4 {
+        s += ys[i * 4]                          // checked
+        ys.push(1)
+    }
+    return s
+}
+fn same_len(a: []int, b: []int) -> int {
+    if a.len() != b.len() { return 0 }
+    let mut s = 0
+    for i in 0..a.len() {
+        s += b[i]                               // proven
+    }
+    for i in 0..a.len() / 4 {
+        s += b[i * 4 + 3]                       // proven
+    }
+    return s
+}
+fn same_len_scoped(a: []int, b: []int) -> int {
+    let mut s = 0
+    if a.len() == b.len() {
+        for i in 0..a.len() {
+            s += b[i]                           // proven
+        }
+    }
+    for i in 0..a.len() {
+        s += b[i]                               // checked
+    }
+    return s
+}
+fn same_len_changed(a: List[int], b: List[int]) -> int {
+    let mut c = b
+    if a.len() != c.len() { return 0 }
+    c.push(1)
+    let mut s = 0
+    for i in 0..a.len() {
+        s += c[i]                               // checked
+    }
+    return s
+}
+fn same_len_itself(a: []int) -> int {
+    if a.len() != a.len() { return 0 }
+    let mut s = 0
+    for i in 0..a.len() / 2 {
+        s += a[i * 2 + 1]                       // proven
+    }
+    return s
+}
+fn same_len_view(a: []int) -> int {
+    let v = a[1..]
+    if a.len() != v.len() { return 0 }
+    let mut s = 0
+    for i in 0..a.len() {
+        s += v[i]                               // proven
+    }
+    return s
+}
+fn same_len_reassigned(a: []int, b: []int) -> int {
+    let mut c = b
+    if a.len() != c.len() { return 0 }
+    c = a[1..]
+    let mut s = 0
+    for i in 0..a.len() {
+        s += c[i]                               // checked
+    }
+    return s
+}
+fn same_len_shrunk(a: List[int], b: List[int]) -> int {
+    let mut c = b
+    if a.len() != c.len() { return 0 }
+    c.truncate(1)
+    let mut s = 0
+    for i in 0..a.len() {
+        s += c[i]                               // checked
+    }
+    return s
+}
+fn same_len_in_loop(a: List[int], b: List[int]) -> int {
+    let mut c = b
+    if a.len() != c.len() { return 0 }
+    let mut s = 0
+    for i in 0..a.len() {
+        s += c[i]                               // checked
+        discard c.pop()
+    }
+    return s
+}
 fn main() { }
 `
 	info, errs := checkSource(t, src)
