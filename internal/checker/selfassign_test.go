@@ -43,3 +43,20 @@ func TestSelfAssignMove(t *testing.T) {
 		}
 	}
 }
+
+// TestSelfAssignSecret pins what the move rule relies on: a type that
+// holds a secret is never a value, so v = wrap(v) of one records no value
+// copy at all, and the rule never applies to it (cgen's
+// selfassignsecret.dx runs it on both backends).
+func TestSelfAssignSecret(t *testing.T) {
+	src := "struct Key {\n    name: string\n    @secret\n    k: string\n}\n\nfn wrap(k: Key) -> Key => k\n\nfn main() {\n    let mut c = Key{ name: \"n\", k: f\"key-{1}\" }\n    for _ in 0..3 {\n        c = wrap(c)\n    }\n    println(c.name)\n}\n"
+	info, errs := Check(Config{StdRoot: stdRoot}, "secret.dx", []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("%v", errs)
+	}
+	for e := range info.ValueCopies {
+		if id, ok := e.(*ast.Ident); ok && id.Name == "c" {
+			t.Errorf("c, which holds a secret, is a recorded value copy at line %d", e.Pos().Line)
+		}
+	}
+}
