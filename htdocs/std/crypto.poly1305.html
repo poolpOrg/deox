@@ -107,6 +107,7 @@ address that depends on them, and by the <code>@ct_test</code>s.</p>
 <li><a href="#Mac.update_bytes"><code>pub fn (m: mut Mac) update_bytes(data: []u8)</code></a></li>
 <li><a href="#Mac.write"><code>pub fn (m: mut Mac) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Mac.sum"><code>pub fn (m: Mac) sum() -&gt; string</code></a></li>
+<li><a href="#Mac.finish"><code>pub fn (m: mut Mac) finish() -&gt; string</code></a></li>
 </ul>
 </li>
 </ul>
@@ -177,6 +178,17 @@ pub fn (m: mut <a href="#Mac">Mac</a>) write(data: string) -&gt; <a href="prelud
 authenticator: a key authenticates one message, and the tags of two
 messages under one key, a message and a longer one fed after it
 included, give the key away, so one authenticator gives one tag.</p>
+</div>
+<h4 id="Mac.finish"><a href="#Mac.finish">fn (Mac) finish</a></h4>
+<div class="method">
+<pre>pub fn (m: mut <a href="#Mac">Mac</a>) finish() -&gt; string</pre>
+<p>The tag of everything fed, as <code>sum</code> gives it, from an authenticator
+that stays where it is: its key and state are wiped in place, and
+it gives no other tag, since an <code>update</code>, an <code>update_bytes</code>, a
+<code>write</code> or a <code>finish</code> after it panics. A Mac a function keeps in a
+local and finishes this way is not moved out of it, so it costs no
+wipe of a moved value (docs/secrets.md, step 12); <code>sum</code> takes it
+instead.</p>
 </div>
 </main>
 
