@@ -2,13 +2,13 @@ import "os"
 
 // Package-level values that every task reads at once (#1575). A
 // package-level let is held to what a task may capture (SPEC §6.3), and
-// what it holds is marked shared when it is initialised, as a capture is
-// when its task starts: four tasks copying the same global move its
-// counts atomically. Unmarked, a lost increment freed a box the package
-// still held, and ThreadSanitizer, which CI runs these tests under on
-// both backends, reported the race. Each value is made by code that runs
-// at start-up (os.args), so that the compiler cannot freeze it into an
-// immortal constant, which was never counted.
+// what it holds is frozen when it is initialised, immortal as a
+// constant one is when it compiles: four tasks copying the same global
+// move no count at all. Unfrozen, a plain count lost increments and
+// freed a box the package still held, and ThreadSanitizer, which CI runs
+// these tests under on both backends, reported the race. Each value is
+// made by code that runs at start-up (os.args), so that the compiler
+// cannot freeze it when it compiles.
 
 struct Counted {
     v: int
@@ -47,6 +47,29 @@ fn outer() -> Outer {
 // inside what that ref holds, and a ref inside an Option.
 let nested = outer()
 
+// A Map's keys and values, strings made at start-up.
+let a_map = [string, string]{f"k {args()}": f"v {args()}", "plain": f"w {args()}"}
+
+// A recursive value, whose boxed fields are cells.
+enum Tree {
+    Leaf(string)
+    Node(Tree, Tree)
+}
+
+fn tree(n: int) -> Tree {
+    if n == 0 { return Tree.Leaf(f"leaf {args()}") }
+    return Tree.Node(tree(n - 1), Tree.Leaf(f"right {n}"))
+}
+
+fn leaves(t: Tree) -> int {
+    match t {
+        Tree.Leaf(s)    => return s.len()
+        Tree.Node(l, r) => return leaves(l) + leaves(r)
+    }
+}
+
+let a_tree = tree(4)
+
 // Copies every global's counted parts n times, and drops each copy.
 fn churn(n: int) -> int {
     let mut sum = 0
@@ -58,7 +81,9 @@ fn churn(n: int) -> int {
         let i = nested.inner.copy()
         let tags = i.tags
         let names = nested.names
-        sum += c.v + r.v + s.len() + l.len() + tags.len() + names.len() + i.name.len()
+        let m = a_map
+        let t = a_tree
+        sum += c.v + r.v + s.len() + l.len() + tags.len() + names.len() + i.name.len() + m.len() + leaves(t)
         if let Some(p) = nested.pick {
             let q = p.copy()
             let first = q.tags[0]
@@ -89,4 +114,38 @@ fn churn(n: int) -> int {
     assert(a_string == f"made {args()} at start-up", "the string")
     assert(a_list.len() == 3 && a_list[2] == f"three {args()}", "the list")
     assert(nested.inner.tags[1] == f"u {args()}", "the nested list")
+}
+
+// A copy taken from a frozen global and then changed copies first: the
+// global's buffer is never uniquely owned (#1575).
+@test fn a_copy_of_a_global_changed_leaves_the_global() {
+    let mut l = a_list
+    l.push("four")
+    l[0] = "changed"
+    discard l.pop()
+    assert(l.len() == 3 && l[0] == "changed", f"the copy: {l.len()}")
+    assert(a_list.len() == 3 && a_list[0] == f"one {args()}", f"the global list changed: {a_list.len()} {a_list[0]}")
+
+    let mut m = a_map
+    m.insert("new", "x")
+    discard m.remove("plain")
+    assert(m.len() == 2 && m.contains("new"), "the map's copy")
+    assert(a_map.len() == 2 && a_map.contains("plain") && !a_map.contains("new"), "the global map changed")
+
+    let mut s = a_string
+    s.push(" and more")
+    assert(s == f"made {args()} at start-up and more", f"the string's copy: {s}")
+    assert(a_string == f"made {args()} at start-up", f"the global string changed: {a_string}")
+
+    let mut tags = nested.inner.tags
+    tags.push("v")
+    tags[0] = "first"
+    assert(nested.inner.tags.len() == 2 && nested.inner.tags[0] == f"t {args()}", "the nested list changed")
+
+    // A copy of the tree, its cells the global's, dropped when it is
+    // replaced: releasing a frozen cell frees nothing.
+    let mut t = a_tree
+    t = Tree.Node(t, Tree.Leaf("new"))
+    assert(leaves(t) == leaves(tree(4)) + 3, "the tree's copy")
+    assert(leaves(a_tree) == leaves(tree(4)), "the global tree changed")
 }

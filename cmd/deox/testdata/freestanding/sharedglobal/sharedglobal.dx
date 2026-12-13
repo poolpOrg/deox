@@ -1,12 +1,11 @@
 // Two contexts switched by std/runtime/switch's timer interrupt, each
 // copying and dropping one package-level box over and over (#1575,
 // #1455). Nothing of the program is unsafe but the stack it gives the
-// worker. Before the box was marked shared at init its count was plain:
-// an interrupt between a context's load and store of it lost the other's
+// worker. Before the box was frozen at init its count was plain: an
+// interrupt between a context's load and store of it lost the other's
 // update, a lost increment freed the box while the package still held
-// it, and its drop ran, thousands of times on the M33. Shared, its count
-// moves atomically (ldrex and strex on the M33; on riscv32 without the A
-// extension, a load and a store with interrupts masked), and the drop
+// it, and its drop ran, thousands of times on the M33. Frozen, it is
+// immortal as a constant's box is, its count never moves, and the drop
 // never runs: the package holds the box to the end.
 
 import "ffi"

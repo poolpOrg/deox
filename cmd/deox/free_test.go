@@ -985,7 +985,7 @@ func TestCortexMBlink(t *testing.T) {
 					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
 					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
 					// A package-level box both contexts copy keeps its
-					// count: it is shared at init (#1575, #1455).
+					// count: it is frozen at init (#1575, #1455).
 					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
 						t.Errorf("sharedglobal on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, sharedGlobalWant)
 					}
@@ -1138,8 +1138,8 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")
 			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
-			// Without the A extension, a shared count moves under
-			// masked interrupts (deox_free.c's __atomic_*_4).
+			// A package-level box both contexts copy keeps its
+			// count: it is frozen at init (#1575, #1455).
 			if out, code := run("sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
 				t.Errorf("sharedglobal on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, sharedGlobalWant)
 			}
