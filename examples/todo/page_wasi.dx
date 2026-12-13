@@ -62,16 +62,14 @@ fn main() {
         })
     }
     let app = restore(dom.storage().get(storage_key) or "", fragment())
-    if is_served {
-        if selftest {
-            // The server's root element, marked so that the selftest can
-            // tell it was kept.
-            (dom.by_id("app") or panic("the served page has no #app")).set_property("served", js.Value.from_string("yes"))
-        }
-        discard ui.hydrate_start(mount, app, ui.batch(first))
-    } else {
-        discard ui.start(mount, app, ui.batch(first))
+    if is_served && selftest {
+        // The server's root element, marked so that the selftest can
+        // tell it was kept.
+        (dom.by_id("app") or panic("the served page has no #app")).set_property("served", js.Value.from_string("yes"))
     }
+    // An empty mount is drawn as ui.start draws it: one call either way,
+    // so the page links one run loop.
+    discard ui.hydrate_start(mount, app, ui.batch(first))
 }
 
 // ---------------------------------------------------------------------

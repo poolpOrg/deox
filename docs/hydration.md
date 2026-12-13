@@ -301,8 +301,13 @@ keeps").
    (page_other.dx): `deox run examples/todo -- serve SITE [ADDR]`
    serves a site `deox web` built, and the page with the list's first
    render in `<div id="todo-mount">`, the first thing in its body. The
-   page (page_wasi.dx) takes that mount over with `ui.hydrate_start`
-   when it is there, and draws the list as before when it is not.
+   page (page_wasi.dx) calls `ui.hydrate_start` either way: on the
+   server's mount when it is there, on an empty one of its own when it
+   is not, which hydrate draws as `ui.start` would, with nothing said.
+   One call, so the page links one run loop: calling `ui.start` or
+   `ui.hydrate_start` by the case linked both instances of `begin`, and
+   examples/todo's module grew by 4.5 KB gzipped in CI. As built it is
+   918 bytes larger than before, locally, the walk and the replay.
    - The server renders the list a page makes with nothing saved, an
      empty one, at every filter: the fragment that chooses one is the
      page's alone and never reaches a server. A page that has a list
