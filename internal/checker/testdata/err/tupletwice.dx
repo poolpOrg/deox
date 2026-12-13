@@ -52,7 +52,8 @@ fn before(c: Conn) -> (Conn, Conn) {
 }
 
 fn main() {
-    // A handle is not copied by being named: a second one is asked for.
-    let h = ref mut Node{ n: 1 }
-    let hs = (h, h)  // ERROR "h was moved at line 57 and cannot be used again; call h.copy() at line 57 to pass a second handle"
+    // A ref T is not copied by being named: a second one is asked for
+    // (a shared T is, #608 step 12 part 2).
+    let h = ref Node{ n: 1 }
+    let hs = (h, h)  // ERROR "h was moved at line 58 and cannot be used again; call h.copy() at line 58 to pass a second handle"
 }

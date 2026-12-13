@@ -1,0 +1,26 @@
+// A shared T is copied where it is taken (#608 step 12, part 2,
+// docs/shared.md): no use after a move, and @realtime takes the copy,
+// an increment of a count that is never atomic. A ref T, the handle
+// that may cross tasks, still moves until part 6, and a weak handle
+// until part 9.
+
+struct Node { v: int }
+
+struct Pair {
+    a: shared Node
+    b: shared Node
+}
+
+@realtime
+fn pair(n: shared Node) -> Pair => Pair{ a: n, b: n }
+
+fn main() {
+    let s = shared Node{ v: 1 }
+    let t = s
+    let p = pair(s)
+    println(f"{s.v} {t.v} {p.a.v}")
+
+    let r = ref Node{ v: 2 }
+    let r2 = r
+    println(f"{r.v} {r2.v}")  // ERROR "r was moved at line 24 and cannot be used again"
+}

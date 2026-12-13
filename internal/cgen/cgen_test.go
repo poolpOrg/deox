@@ -1018,6 +1018,15 @@ func TestPrograms(t *testing.T) {
 			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
 		},
 		{
+			// A shared T copied where it is taken, as a value is (#608
+			// step 12, part 2): a let, a field, elements, a return, a
+			// capture, an argument kept, a loop, a struct holding one;
+			// each object dropped once.
+			file:    "sharedcopy.dx",
+			dir:     "testdata",
+			wantOut: "a 15 b 15 h 15 xs 15 r 15 k 15\nkept 2 15 15\ntag a 15 tag a 15 tag a 15\nmoved 7\nend\ndrop lone\ndrop a\n",
+		},
+		{
 			// shared T and shared x, read as ref mut T and ref mut x
 			// (#608 step 12, part 1): one object through every handle,
 			// dropped once.
@@ -2443,6 +2452,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifaceloop.dx", must: true},
 		{file: "testdata/refmutiter.dx", must: true},
 		{file: "testdata/sharedword.dx", must: true},
+		{file: "testdata/sharedcopy.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},

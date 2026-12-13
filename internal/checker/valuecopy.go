@@ -32,6 +32,16 @@ type copySite struct {
 	kept  bool         // a later round of a loop reads v: stays a copy
 }
 
+// isSharedHandle reports whether t is a shared T, the handle of #608
+// step 12, which is copied where it is taken as a value is (part 2,
+// docs/shared.md): the copy is an increment of the object's count, the
+// last use a move. Until part 9 a shared T is a ref mut T; a ref T and a
+// weak handle keep their written .copy().
+func isSharedHandle(t types.Type) bool {
+	r, ok := t.(*types.Ref)
+	return ok && r.Mut
+}
+
 // valueCopy records the copy of the value op where it is taken.
 // markCopied records that e is copied where it is taken: what is taken
 // is the copy, owned. An if, a match or a block keeps its Borrowed mark:
