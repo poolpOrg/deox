@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -62,7 +66,12 @@ func uiBrowsers(t *testing.T, name, from, query string, check func(t *testing.T,
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer srv.Close()
-	url := srv.URL + "/" + query
+	uiBrowsersAt(t, dir, srv.URL+"/"+query, check)
+}
+
+// uiBrowsersAt is uiBrowsers for a page already served at url: each
+// browser loads it, and check is given the component and the document.
+func uiBrowsersAt(t *testing.T, dir, url string, check func(t *testing.T, app, dom string)) {
 	look := func(t *testing.T, dom, logged string) {
 		if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
 			t.Errorf("the page's status: %s\nthe page logged:\n%s\nthe whole DOM:\n%s", status, logged, dom)
@@ -231,8 +240,10 @@ func TestUIEventsBrowser(t *testing.T) {
 // mount that holds ui.html of the view, texts side by side and an
 // empty one among it, keeping a property set on an element, the text
 // typed in a field, a box unticked and an extension's attribute, and
-// patches it as run would; given HTML of another state, it builds the
-// view anew. The page's task checks each and reports.
+// patches it as run would; the text and the untick reach the view's
+// on_input and on_change handlers (step 2); given HTML of another
+// state, it builds the view anew. The page's task checks each and
+// reports.
 func TestUIHydrateBrowser(t *testing.T) {
 	uiBrowsers(t, "uihydrate", filepath.Join("testdata", "uihydrate"), "", func(t *testing.T, app, dom string) {
 		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
@@ -460,6 +471,79 @@ func checkTodo(t *testing.T, app, dom string) {
 	wantApp(want)(t, app, dom)
 }
 
+// TestUITodoServedBrowser runs examples/todo as its own server sends it
+// (page_other.dx, docs/hydration.md step 3): the page comes with the
+// list's first render, which the page takes over with ui.hydrate, its
+// selftest checking the server's elements were kept, and then does what
+// TestTodoBrowser does. The server is the example built for this
+// machine, serving the site deox web built.
+func TestUITodoServedBrowser(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	src, err := filepath.Abs("../../examples/todo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, bin := filepath.Join(dir, "site"), filepath.Join(dir, "todo")
+	if o, errs, code := cli(t, cache, dir, "", "web", "-o", site, src); code != 0 {
+		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+	}
+	if o, errs, code := cli(t, cache, dir, "", "build", "-o", bin, src); code != 0 {
+		t.Fatalf("deox build: exit %d\n%s%s", code, o, errs)
+	}
+	cmd := exec.Command(bin, "serve", site, "127.0.0.1:0")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatalf("the server said nothing: %v", err)
+	}
+	m := regexp.MustCompile(`at (http://\S+/)`).FindStringSubmatch(line)
+	if m == nil {
+		t.Fatalf("the server's first line: %q", line)
+	}
+	// The page as the server sends it holds the list's first render.
+	resp, err := http.Get(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(page), `<div id="todo-mount"><main id="app" class="todoapp">`) {
+		t.Fatalf("the served page has no first render:\n%s", page)
+	}
+	// No path reaches a file outside the site: a secret beside it, asked
+	// for every way a path could climb out, sent as written (Go's own
+	// client would clean the path first).
+	secret := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte("the secret beside the site"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host := strings.TrimSuffix(strings.TrimPrefix(m[1], "http://"), "/")
+	for _, target := range []string{"/../secret.txt", "/%2e%2e/secret.txt", "/%2E%2E%2Fsecret.txt", "/js/../../secret.txt", "/..%5csecret.txt", "/\\..\\secret.txt", "//" + strings.TrimPrefix(secret, "/"), secret} {
+		conn, err := net.Dial("tcp", host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", target, host)
+		answer, _ := io.ReadAll(conn)
+		conn.Close()
+		if strings.Contains(string(answer), "the secret beside the site") || strings.HasPrefix(string(answer), "HTTP/1.1 200") {
+			t.Errorf("GET %s reached a file outside the site:\n%s", target, answer)
+		}
+	}
+	uiBrowsersAt(t, dir, m[1]+"?arg=selftest", checkTodo)
+}
+
 // TestTodoExample runs examples/todo's own tests: its update and its
 // view, without a page.
 func TestTodoExample(t *testing.T) {
@@ -555,5 +639,48 @@ import { x } from "x";
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestLoadedJSFollowsKeptPackages: a module kept because its package
+// had none on the page is followed like any other, so a module it
+// imports from a package that is on the page is kept too (#1572's
+// review).
+func TestLoadedJSFollowsKeptPackages(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"a/one.js": "export function one() {}\n",
+		"a/two.js": "export function two() {}\n",
+		"b/x.js":   "import { two } from \"../a/two.js\";\nexport function x() { two(); }\n",
+		"c/y.js":   "export function y() {}\n",
+	}
+	js := map[string]string{}
+	for mod, src := range files {
+		p := filepath.Join(dir, filepath.FromSlash(mod))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		js[mod] = p
+	}
+	kept, err := loadedJS(map[string]bool{"a/one.js": true}, js)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for mod := range kept {
+		got = append(got, mod)
+	}
+	sort.Strings(got)
+	// a/one.js is imported; b and c have none on the page and are kept
+	// whole; a/two.js is what b/x.js imports.
+	if want := "a/one.js a/two.js b/x.js c/y.js"; strings.Join(got, " ") != want {
+		t.Errorf("kept %q, want %q", got, want)
+	}
+	kept, err = loadedJS(map[string]bool{"a/one.js": true, "b/x.js": true}, map[string]string{"a/one.js": js["a/one.js"], "a/two.js": js["a/two.js"]})
+	if err != nil || len(kept) != 1 {
+		t.Errorf("a module neither imported nor of a package off the page was kept: %v %v", kept, err)
 	}
 }

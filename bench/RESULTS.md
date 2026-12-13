@@ -13,6 +13,44 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-13, dot: where the time goes, by instruction counts
+
+#1038's follow-up asks why `dot` is the suite's largest loss: Zig takes 65.9 ms and Rust 481.6, against deox's 1038.8 (C backend) and 964.5 (LLVM). Timing runs are held while CI is busy, so this entry counts user-mode instructions (`perf stat -e instructions:u`). Each figure is the difference between 4,000 and 2,000 repetitions, divided by the elements: the loop alone, without start-up. Each program keeps one of the three dot products, built `-O`.
+
+**Instructions per element**
+
+| program | C backend | LLVM backend | C backend, `-cpu=x86-64-v3` | LLVM, `-cpu=x86-64-v3` |
+|---|---:|---:|---:|---:|
+| `dot_f16`, as the suite has it | 47.0 | 41.9 | 13.0 | 6.8 |
+| `dot_bf16` | 13 | 10 | 13 | 8 |
+| `dot_f32` | 8.0 | 3.8 | 8.0 | 3.4 |
+| `dot_f16`, eight accumulators | 48.1 | 47.5 | 11.8 | 11.3 |
+| `dot_f32`, eight accumulators | 8.5 | 8.3 | 8.5 | 8.3 |
+
+C's own program (`cc -O2`) runs about 291,000 instructions a repetition, deox's 287,000. C's 3,084 ms is its `_Float16` casts: at baseline x86-64 each one is a call into libgcc.
+
+**Three causes, in order of size:**
+
+1. **Zig is built for this machine's processor, everyone else for baseline x86-64.**
+   - The suite runs `zig build-exe -O ReleaseFast` with no `-mcpu`, and Zig's default target is the host's CPU.
+   - Zig therefore has F16C for the conversion and AVX2 or AVX-512 for the products, and vectorizes its eight accumulators.
+   - The other programs are built for baseline x86-64: SSE2, with no instruction to convert `f16`.
+   - The 16 times is mostly that difference, not deox.
+2. **At baseline, `f16` to `f32` is the runtime's integer code, about 20 instructions a conversion and two per element.**
+   - `dx_f16_to_f32` (deox_core.h) tests for an infinity or NaN, then a normal number, then zero, then a subnormal, which it normalises in a loop.
+   - With F16C (`-cpu=x86-64-v3`) the same loop is 7 to 13 instructions per element.
+   - `bf16` is a shift and costs 10 to 13.
+3. **No deox loop here vectorizes.**
+   - **With one accumulator:** the f32 sum is in source order and IEEE, which no compiler may reorder, so it is one add after another. That is the language's rule, and C's with one accumulator is the same.
+   - **With eight accumulators, as C, Rust and Zig write it:** it doesn't vectorize either, 8.3 to 8.5 instructions per element on both backends. Each `a[i * 8 + j]` carries its bounds check, and `i * 8` its overflow check (`dx_mul_int`). Those branches keep both compilers' vectorizers away.
+   - Rust's `chunks_exact(8)` has neither check, and its loop vectorizes.
+
+**What follows.**
+- **For 1:** the suite builds Zig with `-mcpu=baseline` from now on, and Go with `GOAMD64=v1` written out. C's `cc -O2` (`-march=x86-64` on this machine) and `rustc -O` (SSE2 alone on x86_64) were baseline already. V's `-prod` was not checked: V isn't installed here.
+- **Every Zig figure measured before this entry, in every benchmark, was built for the host's processor,** on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.
+- **For 2:** the portable conversion tests for a normal number first, in its own change.
+- **For 3:** a bounds check made once before such a loop is #1592. Until then, a dot product that should run at vector speed is written over `Simd`.
+
 ## 2026-12-13, a page without its name section: −3.3 KB
 
 A page `deox web` builds no longer carries its name section, the

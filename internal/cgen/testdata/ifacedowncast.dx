@@ -1,9 +1,10 @@
 // x as? J for an interface J (SPEC §3.1): the box's concrete type is
 // asked whether it implements J, which x's interface does not promise.
 // A hit, a miss, a lent value giving a lent J, a J kept past the value
-// (a copy, counted), as? J through a forwarding box (#1345), a layer of
-// the chain that holds a J itself, and a wrap box, which implements
-// nothing but Error. The Noisy is dropped once (TestLLVMBackend
+// (a copy, counted: of a copyable value, since an interface value that
+// holds a resource is not copied, SPEC §3, #1497), as? J through a
+// forwarding box (#1345), a layer of the chain that holds a J itself,
+// and a wrap box, which implements nothing but Error (TestLLVMBackend
 // compares the backends line for line).
 interface Named {
     fn name() -> string
@@ -36,18 +37,6 @@ struct Rock {
 
 fn (r: Rock) name() -> string => r.n
 
-struct Noisy {
-    n: string
-}
-
-fn (x: own Noisy) drop() => println(f"drop {x.n}")
-
-fn (x: Noisy) name() -> string => x.n
-
-fn (x: Noisy) hello() -> string => f"hi {x.n}"
-
-fn (x: Noisy) volume() -> int => 9
-
 fn greet(v: Named) -> string {
     return match v as? Greeter {
         Some(g) => f"{g.hello()} {g.volume()}"
@@ -78,7 +67,7 @@ fn main() {
     // Kept past the value it came from.
     let mut kept: Greeter? = None
     {
-        let n: Named = Noisy{ n: "noisy" }
+        let n: Named = Cat{ n: "kept" }
         kept = keep(n)
         println("scope ends")
     }

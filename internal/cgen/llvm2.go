@@ -1329,7 +1329,8 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		// copied as a struct and shared between tasks.
 		env = "null"
 	case ci.Escapes:
-		malloc := l.allocFn("dx_malloc")
+		// Allocate or panic "out of memory" (#1594), on every runtime.
+		malloc := "dx_xmalloc_ext"
 		l.declare(malloc, fmt.Sprintf("declare noalias ptr @%s(%s)", malloc, l.intptr()))
 		env = l.tmp()
 		l.emit("%s = call ptr @%s(%s %d)", env, malloc, l.intptr(), lo.size)

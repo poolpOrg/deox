@@ -570,7 +570,7 @@ int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
 		if (len == cap) {
 			cap = cap ? cap * 2 : 16;
-			items = realloc(items, cap * sizeof(dx_string));
+			items = dx_xrealloc(items, cap * sizeof(dx_string));
 		}
 		items[len++] = dx_str_from(e->d_name, strlen(e->d_name));
 	}

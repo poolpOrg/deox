@@ -246,6 +246,30 @@ void dx_free(void *p);
 #define calloc(count, n) dx_calloc(count, n)
 #define realloc(p, n) dx_realloc(p, n)
 #define free(p) dx_free(p)
+/* Allocation that cannot fail quietly (#1594): the memory, or a panic
+ * "out of memory". dx_malloc and the rest return NULL, for the few
+ * places that do without what they asked for (a profile's sample, an
+ * errno for the program); every other allocation is one of these, so
+ * none writes through NULL. TestAllocChecked holds the runtime's C and
+ * the code the compiler emits to that. A size of 0 may give NULL. */
+__attribute__((noreturn)) void dx_panic_cstr(const char *msg);
+static inline void *dx_xmalloc(size_t n) {
+	void *p = malloc(n);
+	if (__builtin_expect(p == NULL && n != 0, 0)) dx_panic_cstr("out of memory");
+	return p;
+}
+static inline void *dx_xcalloc(size_t count, size_t n) {
+	void *p = calloc(count, n);
+	if (__builtin_expect(p == NULL && count != 0 && n != 0, 0)) dx_panic_cstr("out of memory");
+	return p;
+}
+static inline void *dx_xrealloc(void *old, size_t n) {
+	void *p = realloc(old, n);
+	if (__builtin_expect(p == NULL && n != 0, 0)) dx_panic_cstr("out of memory");
+	return p;
+}
+/* The same for the LLVM backend's IR, which calls a function. */
+void *dx_xmalloc_ext(size_t n);
 /* The wipe (docs/secrets.md): zeros that no optimiser may drop. A
  * hook, which the hosted runtime and the freestanding one define. */
 void dx_rt_wipe(void *p, dx_size n);
@@ -387,15 +411,28 @@ static inline bool dx_dec(dx_hdr *h) {
  * its box shares it; one that borrows a plain value has nothing to share,
  * since the value is its lender's, so the copy gets a box of its own over
  * a copy of the value. clone is the method table's, NULL for a type that
- * cannot be copied. */
+ * cannot be copied; tid its first word, whose top bit marks a forwarding
+ * box (an interface value given where another is wanted, #1345). */
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg);
-static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
+static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *), uint64_t tid) {
 	if (__builtin_expect(h->flags & DX_LENT, 0)) {
 		if (clone == NULL)
 			dx_panic_cstr("copy of an interface value that borrows a value whose type cannot be copied: a function that keeps the value takes it by own");
 		return clone(h);
 	}
 	if (h->flags & DX_IMMORTAL) return h;
+	if (__builtin_expect(tid >> 63, 0))
+		/* A forwarding box is copied by its clone, which copies the
+		 * interface value it holds: whether that one may be copied is
+		 * its own box's to say, through as many layers as there are
+		 * (#1497). Shared by its count, a forwarding box over a
+		 * resource would give the resource two owners. */
+		return clone(h);
+	if (__builtin_expect(clone == NULL, 0))
+		/* A box that holds a resource: what it holds is known only
+		 * here, at run time, and a resource has one owner (SPEC §3,
+		 * #1497). */
+		dx_panic_cstr("copy of an interface value that holds a resource: a value whose type cannot be copied has one owner; move the interface value, or keep the resource behind a ref");
 	if (__builtin_expect(h->flags & DX_SHARED, 0))
 		__atomic_fetch_add(&h->count, 1, __ATOMIC_RELAXED);
 	else

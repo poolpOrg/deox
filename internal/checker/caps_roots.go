@@ -393,9 +393,11 @@ var stdRoots = map[string]map[Cap]string{
 		// ui.focus, blur and scroll_into_view ask of an element of the
 		// mount's document, done when the next patch is applied.
 		// adopt_ops walks the nodes under the mount, ui.hydrate's,
-		// splitting texts and adding an empty one where the view has it.
+		// splitting texts and adding an empty one where the view has it;
+		// replay_adopted sends the input and change events of the fields
+		// under it that the person changed before.
 		0: `adopt_ops apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
-			record_at record_path_at record_path_len record_seq record_take record_text ring_at_frame stop_listening`,
+			record_at record_path_at record_path_len record_seq record_take record_text replay_adopted ring_at_frame stop_listening`,
 	},
 	"units": {
 		// name is a constant string the checker computes.

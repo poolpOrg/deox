@@ -1048,7 +1048,8 @@ select {
 
 An arm is a receive, `<-ch` or `name = <-ch` binding what it received,
 or a send, `ch <- v`; `_` is taken when no other arm is ready, and
-without it `select` waits. The bodies follow `=>` as a `match` arm's
+without it `select` waits. A receive that keeps nothing is `<-ch`:
+`_ = <-ch` is refused, and `deox fix` takes the `_ = ` out. The bodies follow `=>` as a `match` arm's
 do. `select` is not a loop: `break` and `continue` inside an arm refer
 to the enclosing loop.
 

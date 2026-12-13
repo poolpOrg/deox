@@ -1,6 +1,6 @@
 # A page that takes over the server's HTML (hydration): a design sketch
 
-Status: being built: step 1 is done. It answers docs/components.md's
+Status: built: steps 1 to 3 are done; step 4 waits for a page that needs it. It answers docs/components.md's
 open question on hydration with three choices. The user took the
 recommendation of each on 2026-12-13: A, C and F.
 
@@ -18,7 +18,18 @@ puts them in place of what the mount held (the applier's `MOUNT`,
 - **The work again.** Every element is made a second time: on the
   uibench page, 10,000 rows take about 0.8 seconds to make
   (TestUIBench, on a loaded machine), and the person sees the same
-  rows the whole time.
+  rows the whole time. *Measured once built (step 3), indicatively:*
+  taking the rows over was no faster than making them, since the view
+  and its list are made either way and the walk costs about what the
+  making does; the two costs below are what hydration saves. That bench
+  times the page from the module's start; it leaves out what the
+  person sees before: the server's HTML is shown before the module has
+  loaded at all (time to first content), which a page drawn by `ui.run`
+  shows only after. The browser tests could time that with what the
+  page already has: the Paint Timing entry `first-contentful-paint`
+  (`performance.getEntriesByName`), read by the same script that reads
+  the page's report, in Chromium and Firefox, for a page served with its
+  first render against the same page served empty. It is not built.
 - **What the person did meanwhile.** Text typed in a field, a ticked
   box, the focus, the scroll inside a box: they belong to the elements
   thrown away. On a slow connection the module comes seconds after
@@ -250,13 +261,83 @@ keeps").
    the server ticked before the module starts, and checks that the
    field still shows the typed text and the box is still unticked, and
    that the model has both.
+
+   *Done.* After a walk that took the nodes over, hydrate_wasi.js notes
+   each field whose state is not what the server's HTML gave it: an
+   input's or a text area's `value` against its `defaultValue`, a box's
+   `checked` against its `defaultChecked`, a select's options against
+   their `defaultSelected`. Once the component's listeners are in place,
+   the hydrate instance of `begin` calls `replay_adopted`, which sends,
+   in the document's order, the events a browser sent when the person
+   did it: `input` on a field whose text changed; `change` on a box
+   whose tick changed, and on the radio a group's choice moved to, not
+   on the one it left; `input` then `change` on a select whose choice
+   changed. The component hears them as any other: the view's
+   `on_input` is given the text and its `on_change` the change.
+   - A field the view gives no handler keeps its text, and the model
+     does not learn it, as for any field today.
+   - A text field's `on_change`, which a browser sends when the field
+     is left, is not sent: the person has not left it.
+   - Nothing is replayed after a fallback, where the view is built
+     anew.
+   - `TestUIHydrateBrowser` checks the model has the typed text, the
+     untick, a radio group's new choice (the server's is the last, so a
+     change sent to the radio left would end on it) and a select's
+     change heard by `on_change`; with the replay taken out, it fails
+     on each.
+   - What it costs (gzipped, local): a page that hydrates loads
+     hydrate_wasi.js at 1,380 bytes, from 1,097; a page that does not is
+     14 bytes larger on uibench and 15 on examples/todo's module, the
+     call being in the hydrate instance of `begin` alone.
 3. **examples/todo, served with its first render.** A small server
    with std/net/http sends examples/todo's page with the list already
    rendered into the mount, from the same state the page makes again
    (choice 1's A, the list in the page's storage being, on the
    server, a file). `TestTodoBrowser` runs it both ways. TestUIBench
    gains a row: 10,000 rows server-rendered and adopted, against the
-   same rows built. This is the measure of what hydration saves.
+   same rows built, to measure what hydration saves in time.
+
+   *Done.* examples/todo built for a system is its page's server
+   (page_other.dx): `deox run examples/todo -- serve SITE [ADDR]`
+   serves a site `deox web` built, and the page with the list's first
+   render in `<div id="todo-mount">`, the first thing in its body. The
+   page (page_wasi.dx) calls `ui.hydrate_start` either way: on the
+   server's mount when it is there, on an empty one of its own when it
+   is not, which hydrate draws as `ui.start` would, with nothing said.
+   One call, so the page links one run loop: calling `ui.start` or
+   `ui.hydrate_start` by the case linked both instances of `begin`, and
+   examples/todo's module grew by 4.5 KB gzipped in CI. As built it is
+   918 bytes larger than before, locally, the walk and the replay.
+   - The server renders the list a page makes with nothing saved, an
+     empty one, at every filter: the fragment that chooses one is the
+     page's alone and never reaches a server. A page that has a list
+     saved makes another state, and is built anew with the one console
+     line (choice C). Keeping the list in a file the server reads was
+     the note's idea; it would have been a second list beside the
+     page's storage, so the example does not.
+   - On a freestanding target, which has no HTTP server, the example
+     keeps its old stub (page_none.dx).
+   - `TestUITodoServedBrowser` builds the site and the server, checks the
+     page the server sends holds the first render, and runs the
+     selftest of `TestTodoBrowser` on it, which also checks that the
+     server's root element was kept; with `ui.start` in place of
+     `ui.hydrate_start` it fails on that.
+   - The row is a test of its own, `TestUIHydrateBench`
+     (testdata/uihydratebench), not TestUIBench, whose rows are against
+     Preact: 10,000 keyed rows, from the call to the first frame after
+     the render, the page's mount filled with the server's HTML before
+     the clock starts. Indicative only, taken while timing runs are
+     held, in a headless Chromium on a loaded machine (load 19 to 36),
+     the median of nine runs each: built, 65.7 ms; taken over, 65.0 ms,
+     0.99 times; two runs of three gave 0.82 and 1.03. A quiet machine's
+     run replaces it. The test asserts no time: it fails only on a run
+     that reports none.
+     So taking the rows over is no faster than building them: both
+     still make the view and write its list of operations, and the walk
+     of 10,000 rows costs about what making their elements does. What
+     hydration gives is the rest of this note: the server's elements
+     kept, with what the person typed or ticked, the focus and the
+     scroll, rather than time.
 4. **Later, if a page needs it:** the state as JSON (choice 1's B),
    with its cost measured on that page.
 

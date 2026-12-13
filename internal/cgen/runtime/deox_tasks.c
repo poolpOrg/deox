@@ -508,7 +508,7 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 			dx_chan *stop = chs[i];
 			if (stop == NULL) continue;
 			char tmp[64];
-			void *p = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+			void *p = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 			int r = dx_chan_try_recv(stop, p);
 			if (r > 0 && stop->drop_elem) stop->drop_elem(p);
 			if (p != (void *)tmp) free(p);
@@ -734,7 +734,7 @@ void dx_chan_drop(dx_chan *c) {
 	if (c->drop_elem != NULL) {
 		while (c->len > 0) {
 			char tmp[256];
-			void *p = c->elem <= sizeof tmp ? (void *)tmp : malloc(c->elem);
+			void *p = c->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(c->elem);
 			dx_chan_take(c, p);
 			c->drop_elem(p);
 			if (p != (void *)tmp) free(p);
@@ -778,7 +778,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		return -1;
 	}
 	char tmp[64];
-	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	/* A few cases, as a receive or a send in a scope makes, need no
 	 * allocation. */
 	dx_chan *lbuf[4];
@@ -787,7 +787,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	bool small = nc <= 4;
 	/* Lock every channel once, in address order, so readiness is judged
 	 * atomically and the park cannot miss a wake-up. */
-	dx_chan **locks = small ? lbuf : malloc(sizeof(dx_chan *) * (dx_size)nc);
+	dx_chan **locks = small ? lbuf : dx_xmalloc(sizeof(dx_chan *) * (dx_size)nc);
 	int nl = 0;
 	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
 	if (stop != NULL) locks[nl++] = stop;
@@ -836,7 +836,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = small ? wbuf : calloc((dx_size)nc, sizeof *ws);
+	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
@@ -848,7 +848,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	dx_lock_t **mus = small ? mbuf : malloc(sizeof(dx_lock_t *) * (dx_size)nl);
+	dx_lock_t **mus = small ? mbuf : dx_xmalloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
@@ -898,7 +898,7 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 }
 
 dx_wg *dx_wg_new(void) {
-	dx_wg *w = malloc(sizeof *w);
+	dx_wg *w = dx_xmalloc(sizeof *w);
 	dx_hdr_init(&w->hdr);
 	dx_lock_nop(&w->mu);
 	w->count = 0;

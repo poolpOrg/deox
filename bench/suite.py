@@ -106,7 +106,9 @@ def build(name, lang, gocache, reuse=False):
         src = glob.glob(os.path.join(src_dir, "*.rs"))
         t = wall([TOOL["rust"], "-O", "-o", binary, *src])
     elif lang == "go":
-        env = dict(os.environ, GOCACHE=gocache, GOFLAGS="-buildvcs=false")
+        # GOAMD64=v1, baseline x86-64 as every other entry is built for,
+        # whatever the environment says (it is ignored off amd64).
+        env = dict(os.environ, GOCACHE=gocache, GOFLAGS="-buildvcs=false", GOAMD64="v1")
         # The package path is relative to bench/, whatever directory
         # the suite is run from.
         t = wall(["go", "build", "-o", binary, "./" + os.path.relpath(src_dir, ROOT) + "/"], env=env, cwd=ROOT)
@@ -114,7 +116,13 @@ def build(name, lang, gocache, reuse=False):
         src = glob.glob(os.path.join(src_dir, "*.zig"))
         # Cold: an empty cache, the standard library compiled again.
         cache = tempfile.mkdtemp()
-        t = wall([TOOL["zig"], "build-exe", "-O", "ReleaseFast", "--cache-dir", cache, "--global-cache-dir", cache, "-femit-bin=" + binary, *src])
+        # -mcpu=baseline: Zig's default target is this machine's own
+        # processor (F16C, AVX2 or AVX-512 here), where every other entry
+        # is built for the architecture's baseline (#1038, dot): C's cc
+        # -O2 is -march=x86-64, rustc's x86_64 target has SSE2 alone, Go
+        # is GOAMD64=v1, and deox's release builds are baseline unless
+        # -cpu says otherwise.
+        t = wall([TOOL["zig"], "build-exe", "-O", "ReleaseFast", "-mcpu=baseline", "--cache-dir", cache, "--global-cache-dir", cache, "-femit-bin=" + binary, *src])
         shutil.rmtree(cache, ignore_errors=True)
     elif lang == "v":
         src = glob.glob(os.path.join(src_dir, "*.v"))

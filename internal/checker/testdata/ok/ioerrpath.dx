@@ -33,4 +33,10 @@ fn main() {
         Ok(_)  => { }
         Err(e) => println(f"{e.op} | {e.path} | {e.kind.message()}")
     }
+    // A path with a newline and an escape sequence is quoted in the
+    // message, and kept as given in the field.
+    match os.read_file("/nope/a\nb\x1b[31m.txt") {
+        Ok(_)  => { }
+        Err(e) => println(f"{e.message()} | {e.path.len()}")
+    }
 }

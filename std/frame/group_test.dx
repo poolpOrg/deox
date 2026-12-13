@@ -195,7 +195,7 @@ fn pts() -> Frame {
         (col("d").median(), "frame: median of decimal[38,2] in col(\"d\").median(); median takes an i64 or an f64, and cast_f64 makes one"),
     ]
     for (e, want) in cases {
-        match f.group_by(["b"]).agg([e.copy()]) {
+        match f.group_by(["b"]).agg([e]) {
             Ok(_)    => panic(f"{e} aggregated")
             Err(err) => assert(err.message() == want, err.message())
         }

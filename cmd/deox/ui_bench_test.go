@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -335,4 +336,54 @@ func TestUIBench(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestUIHydrateBench times 10,000 rows taken over from the HTML a server
+// rendered against the same rows built (testdata/uihydratebench,
+// docs/hydration.md, step 3): each from the call, ui.hydrate's or
+// ui.run's, to the first animation frame after the render, in a headless
+// Chromium, the median of DEOX_UI_BENCH_REPEATS runs (3 without it), the
+// modes taken in turn. Parsing the server's HTML is not counted: the
+// page fills its mount before the clock starts, as a page that arrived
+// with it would hold it. Every run must report a time, which is the
+// test; the times are logged.
+func TestUIHydrateBench(t *testing.T) {
+	chrome := browser(t)
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	repeats := 3
+	if r := os.Getenv("DEOX_UI_BENCH_REPEATS"); r != "" {
+		fmt.Sscan(r, &repeats)
+	}
+	dir := t.TempDir()
+	src, err := filepath.Abs("testdata/uihydratebench")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := filepath.Join(dir, "site")
+	if o, errs, code := cli(t, t.TempDir(), dir, "", "web", "-o", site, src); code != 0 {
+		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+	}
+	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+	defer srv.Close()
+	report := regexp.MustCompile(`<p id="report">([^<]*)</p>`)
+	times := map[string][]float64{}
+	for i := 0; i < repeats; i++ {
+		for _, mode := range []string{"run", "hydrate"} {
+			dom, logged := drive(t, chrome, filepath.Join(dir, fmt.Sprintf("profile-%s-%d", mode, i)), srv.URL+"/?arg="+mode)
+			m := report.FindStringSubmatch(dom)
+			var ms float64
+			if m == nil || !strings.HasPrefix(m[1], mode+" ") {
+				t.Fatalf("%s: the page reported %q\n%s", mode, m, logged)
+			}
+			if _, err := fmt.Sscan(strings.TrimPrefix(m[1], mode+" "), &ms); err != nil {
+				t.Fatalf("%s: the page reported %q", mode, m[1])
+			}
+			times[mode] = append(times[mode], ms)
+		}
+	}
+	run, hyd := median(times["run"]), median(times["hydrate"])
+	t.Logf("10,000 rows to their first frame, the median of %d runs: built (ui.run) %.1f ms, taken over (ui.hydrate) %.1f ms, %.2f times", repeats, run, hyd, hyd/run)
 }

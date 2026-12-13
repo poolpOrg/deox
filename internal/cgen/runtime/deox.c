@@ -2050,7 +2050,7 @@ static void *dx_stack_alloc(dx_size size) {
 		dx_lsan_stacks(m, size * DX_STACK_SLAB);
 		if (dx_sched.cfree < DX_STACK_SLAB) {
 			dx_sched.cfree = DX_STACK_SLAB;
-			dx_sched.free_stacks = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
+			dx_sched.free_stacks = dx_xrealloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
 		}
 		for (int i = DX_STACK_SLAB - 1; i >= 0; i--) {
 			dx_sched.free_stacks[dx_sched.nfree++] = m + (dx_size)i * size;
@@ -2078,7 +2078,7 @@ static void dx_stack_free(void *stack, dx_size size) {
 	pthread_mutex_lock(&dx_sched.mu);
 	if (dx_sched.nfree == dx_sched.cfree) {
 		dx_sched.cfree = dx_sched.cfree ? dx_sched.cfree * 2 : 64;
-		dx_sched.free_stacks = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
+		dx_sched.free_stacks = dx_xrealloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
 	}
 	dx_sched.free_stacks[dx_sched.nfree++] = stack;
 #ifdef DX_SIM
@@ -2124,7 +2124,7 @@ static bool dx_stacks_trim(void) {
 	if (dx_sched.ncold + n > dx_sched.ccold) {
 		dx_sched.ccold = dx_sched.ccold ? dx_sched.ccold * 2 : 64;
 		while (dx_sched.ccold < dx_sched.ncold + n) dx_sched.ccold *= 2;
-		dx_sched.cold_stacks = realloc(dx_sched.cold_stacks, sizeof(void *) * (dx_size)dx_sched.ccold);
+		dx_sched.cold_stacks = dx_xrealloc(dx_sched.cold_stacks, sizeof(void *) * (dx_size)dx_sched.ccold);
 	}
 	for (int i = 0; i < n; i++) dx_sched.cold_stacks[dx_sched.ncold++] = took[i];
 	dx_sched.trimming = false;
@@ -3386,7 +3386,7 @@ static dx_worker **dx_sched_init(void) {
 	env = getenv("DEOX_MAX_THREADS");
 	if (env != NULL && atoi(env) > 0) dx_mon.max_threads = atoi(env);
 	if (dx_mon.max_threads < n) dx_mon.max_threads = n;
-	dx_mon.seen = calloc((dx_size)n, sizeof *dx_mon.seen);
+	dx_mon.seen = dx_xcalloc((dx_size)n, sizeof *dx_mon.seen);
 	dx_mon.streak = calloc((dx_size)n, sizeof *dx_mon.streak);
 	dx_stop.n = n + 3;
 	dx_stop.threads = calloc((dx_size)dx_mon.max_threads + 3, sizeof(dx_rt_thread));
@@ -4565,7 +4565,7 @@ void dx_chan_drop(dx_chan *c) {
 	if (c->drop_elem != NULL) {
 		while (c->len > 0) {
 			char tmp[256];
-			void *p = c->elem <= sizeof tmp ? (void *)tmp : malloc(c->elem);
+			void *p = c->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(c->elem);
 			dx_chan_take(c, p);
 			c->drop_elem(p);
 			if (p != (void *)tmp) free(p);
@@ -4614,7 +4614,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		return -1;
 	}
 	char tmp[64];
-	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	/* A few cases, as a receive or a send in a scope makes, need no
 	 * allocation. */
 	dx_chan *lbuf[4];
@@ -4623,7 +4623,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	bool small = nc <= 4;
 	/* Lock every channel once, in address order, so readiness is judged
 	 * atomically and the park cannot miss a wake-up. */
-	dx_chan **locks = small ? lbuf : malloc(sizeof(dx_chan *) * (dx_size)nc);
+	dx_chan **locks = small ? lbuf : dx_xmalloc(sizeof(dx_chan *) * (dx_size)nc);
 	int nl = 0;
 	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
 	if (stop != NULL) locks[nl++] = stop;
@@ -4676,7 +4676,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = small ? wbuf : calloc((dx_size)nc, sizeof *ws);
+	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
@@ -4688,7 +4688,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	pthread_mutex_t **mus = small ? mbuf : malloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
+	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	/* A send or a receive in a task of a scope or a group waits on its
 	 * channel and on the task's stop: it is shown as the send or the
@@ -5136,7 +5136,7 @@ int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
 	if (stop == NULL) stop = dx_task_stop();
 	if (stop == NULL) return dx_wait_fd(fd, events);
 	char tmp[64];
-	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	pthread_mutex_lock(&stop->mu);
 	int r = dx_recv_now(stop, buf);
 	if (r != 0) {
@@ -5548,7 +5548,7 @@ static bool dx_stop_fired(dx_chan *stop) {
 	if (stop == NULL) stop = dx_task_stop();
 	if (stop == NULL) return false;
 	char tmp[64];
-	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	pthread_mutex_lock(&stop->mu);
 	int r = dx_recv_now(stop, buf);
 	pthread_mutex_unlock(&stop->mu);
@@ -7430,7 +7430,7 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 	dx_chan *lo = nc == 2 && b < a ? b : a, *hi = nc == 2 ? (lo == a ? b : a) : NULL;
 	char tmp[2][64];
 	void *buf[2] = { NULL, NULL };
-	for (int i = 0; i < nc; i++) buf[i] = chs[i]->elem <= sizeof tmp[i] ? (void *)tmp[i] : malloc(chs[i]->elem);
+	for (int i = 0; i < nc; i++) buf[i] = chs[i]->elem <= sizeof tmp[i] ? (void *)tmp[i] : dx_xmalloc(chs[i]->elem);
 	pthread_mutex_lock(&lo->mu);
 	if (hi != NULL) pthread_mutex_lock(&hi->mu);
 	int fired = -1, r = 0;
@@ -7809,7 +7809,7 @@ int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
 		if (len == cap) {
 			cap = cap ? cap * 2 : 16;
-			items = realloc(items, cap * sizeof(dx_string));
+			items = dx_xrealloc(items, cap * sizeof(dx_string));
 		}
 		items[len++] = dx_str_from(e->d_name, strlen(e->d_name));
 	}
@@ -8641,8 +8641,8 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	dx_ct_class k[2] = {{0, 0, 0}, {0, 0, 0}};
 	int round = n >= DX_CT_BYTES / DX_CT_ROUND ? (int)(DX_CT_BYTES / n) : DX_CT_ROUND;
 	if (round < 1) round = 1;
-	uint64_t *first = malloc(DX_CT_FIRST * sizeof *first);
-	unsigned char *first_c = malloc(DX_CT_FIRST);
+	uint64_t *first = dx_xmalloc(DX_CT_FIRST * sizeof *first);
+	unsigned char *first_c = dx_xmalloc(DX_CT_FIRST);
 	dx_string *in = malloc((size_t)round * sizeof *in);
 	unsigned char *cls = malloc((size_t)round);
 	uint64_t *took = malloc((size_t)round * sizeof *took);
@@ -8941,7 +8941,7 @@ void dx_mutex_destroy(dx_mutex *m) {
 }
 
 dx_wg *dx_wg_new(void) {
-	dx_wg *w = malloc(sizeof *w);
+	dx_wg *w = dx_xmalloc(sizeof *w);
 	dx_hdr_init(&w->hdr);
 	pthread_mutex_init(&w->mu, NULL);
 	w->count = 0;
@@ -10790,7 +10790,39 @@ __attribute__((noinline)) void dx_memprof_free(void *p) {
 	pthread_mutex_unlock(&dx_mem.mu);
 }
 
+#ifdef DX_TEST_ALLOC_FAIL
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+/* The count of allocations still allowed: -1 until the variable is read,
+ * then the variable's number, or INT64_MAX without one. getenv
+ * allocates nothing. */
+static int64_t dx_test_alloc_left = -1;
+bool dx_test_alloc_refused(void) {
+	int64_t left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_RELAXED);
+	if (left == -1) {
+#ifdef __linux__
+		/* Each refusal ends in a panic's abort: no core for each, which
+		 * systemd-coredump would keep whatever RLIMIT_CORE says. */
+		prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
+		const char *v = getenv("DEOX_TEST_ALLOC_FAIL");
+		int64_t n = v != NULL ? strtoll(v, NULL, 10) : INT64_MAX;
+		__atomic_compare_exchange_n(&dx_test_alloc_left, &left, n < 0 ? INT64_MAX : n, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+	}
+	for (;;) {
+		left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_RELAXED);
+		if (left <= 0) return true;
+		if (left == INT64_MAX) return false;
+		if (__atomic_compare_exchange_n(&dx_test_alloc_left, &left, left - 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return false;
+	}
+}
+#endif
+
 void *dx_malloc_ext(size_t n) { return dx_malloc(n); }
+/* The IR's allocation that cannot fail quietly (#1594): a closure's
+ * environment. */
+void *dx_xmalloc_ext(size_t n) { return dx_xmalloc(n); }
 void dx_free_ext(void *p) { dx_free(p); }
 
 /* Writes the heap profile: for every site, what was allocated there

@@ -5533,7 +5533,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	case len(caps) == 0:
 		g.w("struct %s *%s = NULL;", env, e)
 	case ci.Escapes:
-		g.w("struct %s *%s = malloc(sizeof *%s);", env, e, e)
+		g.w("struct %s *%s = dx_xmalloc(sizeof *%s);", env, e, e)
 	default:
 		g.w("struct %s %s_s; struct %s *%s = &%s_s;", env, e, env, e, e)
 	}

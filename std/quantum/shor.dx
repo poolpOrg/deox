@@ -1,0 +1,216 @@
+// Small, explicitly bounded gate synthesis for modular order finding.
+// This is an exponential reference implementation, not scalable arithmetic.
+
+import "math"
+import "math/ntheory"
+import "math/random"
+
+fn want_modulus(multiplier: int, modulus: int) {
+    if modulus < 2 || modulus > 256 { panic("quantum: modular synthesis needs a modulus in 2..256") }
+    if multiplier < 1 || multiplier >= modulus || math.gcd(multiplier, modulus) != 1 {
+        panic("quantum: multiplier must be in 1..modulus and coprime to it")
+    }
+}
+
+fn modulus_width(modulus: int) -> int {
+    let mut width = 1
+    while (1 as int) << width < modulus { width += 1 }
+    return width
+}
+
+// Swap adjacent basis values that differ at exactly one register bit.
+fn (c: mut Circuit) neighbor_swap(wires: []int, a: int, b: int) {
+    let target = math.trailing_zeros((a ^ b) as u64)
+    let mut controls = [int][]
+    for i in 0..wires.len() {
+        if i == target { continue }
+        controls.push(wires[i])
+        if a & ((1 as int) << i) == 0 { c.apply(x(), wires[i]) }
+    }
+    c.multi_controlled(x(), controls[..], wires[target])
+    for i in 0..wires.len() {
+        if i != target && a & ((1 as int) << i) == 0 { c.apply(x(), wires[i]) }
+    }
+}
+
+// A Gray path swaps endpoints and restores every intermediate value.
+fn (c: mut Circuit) basis_swap(wires: []int, a: int, b: int) {
+    let mut path = [int][]
+    path.push(a)
+    let mut current = a
+    for i in 0..wires.len() {
+        let bit = (1 as int) << i
+        if (a ^ b) & bit != 0 { current ^= bit; path.push(current) }
+    }
+    let edges = path.len() - 1
+    for i in 0..edges { c.neighbor_swap(wires, path[i], path[i + 1]) }
+    for k in 0..edges - 1 {
+        let i = edges - 2 - k
+        c.neighbor_swap(wires, path[i], path[i + 1])
+    }
+}
+
+/// Append |x> -> |multiplier*x mod modulus> for x below modulus,
+/// fixing all larger basis values. Requires a coprime multiplier in
+/// 1..modulus and a modulus in 2..256 fitting 1..8 distinct wires.
+/// Uses X and multi-controlled X gates only, with no ancillas or simulator
+/// shortcut. Cycle/Gray-path synthesis costs O(2^m*m^2) gates, deliberately
+/// bounded to eight register bits; this is not scalable modular arithmetic.
+/// Invalid operands panic before appending. wires[0] is the low bit.
+pub fn (c: mut Circuit) multiply_mod(wires: []int, multiplier: int, modulus: int) {
+    let _ = register_mask(c.n, wires)
+    want_modulus(multiplier, modulus)
+    if wires.len() > 8 || modulus > (1 as int) << wires.len() {
+        panic("quantum: modulus must fit a register of at most eight wires")
+    }
+    let mut seen = List[bool].filled(modulus, false)
+    for first in 0..modulus {
+        if seen[first] { continue }
+        seen[first] = true
+        let mut next = first * multiplier % modulus
+        while next != first {
+            c.basis_swap(wires, first, next)
+            seen[next] = true
+            next = next * multiplier % modulus
+        }
+    }
+}
+
+/// A measured order-finding circuit for multiplier modulo modulus.
+/// Low precision wires estimate the phase; high ceil(log2(modulus))
+/// wires start at one and hold modular arithmetic. Uses controlled
+/// repeated-squaring powers, inverse QFT and explicit measurement.
+/// precision must be 1..(30-work_width); arithmetic has multiply_mod's
+/// small-input limits and exponential synthesis cost. No state is allocated.
+pub fn order_circuit(multiplier: int, modulus: int, precision: int) -> Circuit {
+    want_modulus(multiplier, modulus)
+    let width = modulus_width(modulus)
+    if precision < 1 || precision > 30 - width { panic("quantum: order precision must leave room for the work register") }
+    let mut c = circuit(precision + width, precision)
+    let mut estimates = [int][]
+    let mut work = [int][]
+    for i in 0..precision { estimates.push(i) }
+    for i in 0..width { work.push(precision + i) }
+    c.apply(x(), work[0])
+    let mut powers = [Circuit][]
+    let mut power = multiplier
+    for _ in 0..precision {
+        let mut unitary = circuit(c.n, c.bits)
+        unitary.multiply_mod(work[..], power, modulus)
+        powers.push(unitary)
+        power = power * power % modulus
+    }
+    c.phase_estimation(powers[..], estimates[..])
+    for i in 0..precision { c.measure(i, i) }
+    return c
+}
+
+// Dynamic small modulus, unlike ntheory.Mod's compile-time modulus.
+// Bounds above keep every multiplication at most 255 squared.
+fn small_modpow(base: int, exponent: int, modulus: int) -> int {
+    let mut out = 1
+    let mut b = base
+    let mut e = exponent
+    while e > 0 {
+        if e & 1 != 0 { out = out * b % modulus }
+        e >>= 1
+        b = b * b % modulus
+    }
+    return out
+}
+
+fn minimal_order(candidate: int, multiplier: int, modulus: int) -> int {
+    let mut order = candidate
+    let mut divisor = 2
+    while divisor <= order {
+        while order % divisor == 0 && small_modpow(multiplier, order / divisor, modulus) == 1 {
+            order /= divisor
+        }
+        divisor += 1
+    }
+    return order
+}
+
+/// Recover a verified order from continued-fraction convergents of
+/// sample/2^precision. None for zero or uninformative samples; retry with
+/// fresh samples rather than searching multiples of a bad denominator.
+/// A verified denominator is reduced to the minimal order. Requires a
+/// valid modular multiplier, precision 1..30 and a sample that fits it.
+pub fn recover_order(sample: int, precision: int, multiplier: int, modulus: int) -> int? {
+    want_modulus(multiplier, modulus)
+    if precision < 1 || precision > 30 { panic("quantum: phase precision must be in 1..30") }
+    let size = (1 as int) << precision
+    if sample < 0 || sample >= size { panic("quantum: phase sample does not fit its precision") }
+    if sample == 0 { return None }
+    let mut numerator = sample
+    let mut denominator = size
+    let mut older: int = 1
+    let mut previous: int = 0
+    while denominator != 0 {
+        let quotient = numerator / denominator
+        let next = quotient * previous + older
+        if next > modulus { break }
+        if next > 0 && small_modpow(multiplier, next, modulus) == 1 {
+            return Some(minimal_order(next, multiplier, modulus))
+        }
+        older = previous
+        previous = next
+        let remainder = numerator % denominator
+        numerator = denominator
+        denominator = remainder
+    }
+    return None
+}
+
+/// Extract a proper factor using an even, verified order. None for odd,
+/// incorrect or unhelpful orders, including a^(order/2) equal to +/-1.
+/// Modular inputs have recover_order's bounds. The factor need not be prime.
+pub fn factor_from_order(multiplier: int, modulus: int, order: int) -> int? {
+    want_modulus(multiplier, modulus)
+    if order < 2 || order > modulus || order & 1 != 0 { return None }
+    if small_modpow(multiplier, order, modulus) != 1 { return None }
+    let half = small_modpow(multiplier, order / 2, modulus)
+    if half == 1 || half == modulus - 1 { return None }
+    let a = math.gcd(half - 1, modulus)
+    if a > 1 && a < modulus { return Some(a) }
+    let b = math.gcd(half + 1, modulus)
+    return if b > 1 && b < modulus { Some(b) } else { None }
+}
+
+/// Small-scale Shor factoring for integers 2..255. Returns a proper factor,
+/// or None for primes or exhausted attempts. Classical preprocessing handles
+/// even numbers, perfect powers and lucky GCDs; other attempts actually run
+/// the order-finding circuit and recover a continued-fraction denominator.
+/// Uses twice the modulus bit width as phase precision and one shot per
+/// attempted random base. The seed determines both bases and samples.
+/// attempts must be nonnegative; zero skips randomized attempts. max_bytes
+/// bounds raw state storage, checked before synthesizing a quantum attempt;
+/// it does not bound circuit storage. Exponential gate synthesis and state
+/// storage make this an educational reference, not a practical factorizer.
+pub fn shor_factor(n: int, attempts: int, seed: u64, max_bytes: int) -> int? {
+    if n < 2 || n > 255 { panic("quantum: Shor reference accepts integers in 2..255") }
+    if attempts < 0 { panic("quantum: Shor attempts must be nonnegative") }
+    if ntheory.is_prime_u64(n as u64) { return None }
+    if n % 2 == 0 { return Some(2) }
+    for base in 2..n {
+        if base * base > n { break }
+        let mut power = base * base
+        while power < n { power *= base }
+        if power == n { return Some(base) }
+    }
+    let mut rng = random.seed(seed)
+    let width = modulus_width(n)
+    for _ in 0..attempts {
+        let a = rng.between(2, n)
+        let divisor = math.gcd(a, n)
+        if divisor > 1 { return Some(divisor) }
+        let _ = state_size(3 * width, max_bytes)
+        let c = order_circuit(a, n, 2 * width)
+        let mut state = basis_zero(c.n, max_bytes)
+        let sample = c.run(&state, &rng)
+        let order = recover_order(sample, 2 * width, a, n) or continue
+        let factor = factor_from_order(a, n, order) or continue
+        return Some(factor)
+    }
+    return None
+}

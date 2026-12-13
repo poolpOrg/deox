@@ -10,6 +10,7 @@
 // offset, StringReader and SectionReader that are such sources, and
 // the adapters limit, tee, multi_reader, copy_n and discard_writer.
 
+import "internal/quote"
 import "strings"
 
 /// What went wrong in one of the operating system's I/O calls, or in
@@ -66,11 +67,19 @@ pub struct Error {
 /// The error as text: "open /nope/missing.txt: not found", the
 /// operation and the path before the kind's text, or the kind's text
 /// alone when the error names neither.
+///
+/// The path is shown as given when it is plain text, and as a deox
+/// string literal when it holds a control character (C0, DEL, C1, or a
+/// bidirectional control that reorders a line as shown), a byte that
+/// is no UTF-8, or a double quote: "read \"/nope/a\\nb\": not
+/// found". So a message is one line that a terminal or a log shows as
+/// text, and its path reads back exactly. The path field keeps the
+/// bytes as given.
 pub fn (e: Error) message() -> string {
     let k = e.kind.message()
     if e.op == "" => return k
     if e.path == "" => return f"{e.op}: {k}"
-    return f"{e.op} {e.path}: {k}"
+    return f"{e.op} {quote.shown(e.path)}: {k}"
 }
 
 // The errors of each kind, with no operation or path: how code outside

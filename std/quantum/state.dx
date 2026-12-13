@@ -15,9 +15,7 @@ pub struct State {
 /// buffers allocated later by copying and modifying a shared state.
 /// Panics for n outside 1..30 or if the budget is insufficient.
 pub fn basis_zero(n: int, max_bytes: int) -> State {
-    if n < 1 || n > 30 { panic("quantum: invalid qubit count") }
-    let size = (1 as int) << n
-    if max_bytes < 0 || size > max_bytes / 16 { panic("quantum: state exceeds byte budget") }
+    let size = state_size(n, max_bytes)
     let mut amplitudes = List[complex.Complex[float]].filled(size, complex.of(0.0, 0.0))
     amplitudes[0] = complex.of(1.0, 0.0)
     return State{ n: n, amplitudes: amplitudes }
@@ -89,4 +87,12 @@ pub fn (s: mut State) measure(target: int, sample: float) -> bool {
         }
     }
     return one
+}
+
+// Share budget validation with algorithms before they synthesize a circuit.
+fn state_size(n: int, max_bytes: int) -> int {
+    if n < 1 || n > 30 { panic("quantum: invalid qubit count") }
+    let size = (1 as int) << n
+    if max_bytes < 0 || size > max_bytes / 16 { panic("quantum: state exceeds byte budget") }
+    return size
 }

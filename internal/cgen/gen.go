@@ -718,9 +718,9 @@ static void dx_run_fuzz(const char *name, int n, char **files) {
 			return;
 		}
 		size_t cap = 4096, len = 0;
-		char *buf = malloc(cap);
+		char *buf = dx_xmalloc(cap);
 		for (;;) {
-			if (len == cap) buf = realloc(buf, cap *= 2);
+			if (len == cap) buf = dx_xrealloc(buf, cap *= 2);
 			size_t got = fread(buf + len, 1, cap - len, in);
 			if (got == 0) break;
 			len += got;
@@ -2185,7 +2185,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		case *types.Interface:
 			// A value that owns its box shares it; one lent from a plain
 			// value gets a box of its own (deox.h, dx_iface_copy).
-			fmt.Fprintf(sb, "\t%s.box = dx_iface_copy(%s.box, %s.vt->clone);\n", dst, src, src)
+			fmt.Fprintf(sb, "\t%s.box = dx_iface_copy(%s.box, %s.vt->clone, %s.vt->tid);\n", dst, src, src, src)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
@@ -2355,7 +2355,9 @@ func (g *Gen) shareFn(t types.Type) string { return g.markFn(t, false) }
 // walk is shareFn's, but for what changes behind a lock or a channel's
 // own synchronisation, a sync.Mutex's value, what a channel carries,
 // which is marked shared as a capture's is, and never frozen: a value
-// replaced in it later would never be freed.
+// replaced in it later would never be freed. An interface value is
+// never frozen either, and never reached: one at package level is
+// refused as not shareable, with whatever holds one.
 func (g *Gen) freezeFn(t types.Type) string { return g.markFn(t, true) }
 
 func (g *Gen) markFn(t types.Type, freeze bool) string {
@@ -2461,6 +2463,10 @@ func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bo
 		case *types.Interface:
 			// As for a ref: the box is marked with what its value
 			// holds, and a box already marked had them marked with it.
+			// Shared in either mode, never frozen: no frozen value
+			// holds one, since an interface value, and a value that
+			// holds one, is not shareable and is refused at package
+			// level (checkGlobalType).
 			fmt.Fprintf(sb, "\tif (!(%s.box->flags & DX_SHARED)) {\n\tdx_share(%s.box);\n\tif (%s.vt->share) %s.vt->share(%s.box);\n\t}\n", path, path, path, path, path)
 		case *types.Opaque:
 			switch x.Obj.Name() {

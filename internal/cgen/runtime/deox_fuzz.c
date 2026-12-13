@@ -120,9 +120,9 @@ static void dx_fuzz_on_abort(int sig) {
 static void dx_fuzz_add(const uint8_t *data, size_t len) {
 	if (dx_fuzz_n == dx_fuzz_cap) {
 		dx_fuzz_cap = dx_fuzz_cap ? dx_fuzz_cap * 2 : 64;
-		dx_fuzz_corpus = realloc(dx_fuzz_corpus, dx_fuzz_cap * sizeof *dx_fuzz_corpus);
+		dx_fuzz_corpus = dx_xrealloc(dx_fuzz_corpus, dx_fuzz_cap * sizeof *dx_fuzz_corpus);
 	}
-	uint8_t *copy = malloc(len ? len : 1);
+	uint8_t *copy = dx_xmalloc(len ? len : 1);
 	memcpy(copy, data, len);
 	dx_fuzz_corpus[dx_fuzz_n].data = copy;
 	dx_fuzz_corpus[dx_fuzz_n].len = len;
@@ -260,9 +260,9 @@ static void dx_fuzz_load(const char *dir, void (*f)(dx_string), int keep_all) {
 		FILE *in = fopen(path, "rb");
 		if (in == NULL) continue;
 		size_t cap = 4096, len = 0;
-		uint8_t *buf = malloc(cap);
+		uint8_t *buf = dx_xmalloc(cap);
 		for (;;) {
-			if (len == cap) buf = realloc(buf, cap *= 2);
+			if (len == cap) buf = dx_xrealloc(buf, cap *= 2);
 			size_t got = fread(buf + len, 1, cap - len, in);
 			if (got == 0) break;
 			len += got;
@@ -292,7 +292,7 @@ void dx_fuzz_main(void (*f)(dx_string), const char *work, const char *seeds, con
 	dx_fuzz_add((const uint8_t *)"", 0);
 	dx_fuzz_load(seeds, f, 1);
 	dx_fuzz_load(work, f, 0);
-	uint8_t *buf = malloc((size_t)max_len);
+	uint8_t *buf = dx_xmalloc((size_t)max_len);
 	int64_t start = dx_now_ns(), last = start;
 	uint64_t execs = 0;
 	fprintf(stderr, "fuzz: %zu inputs to start from, %zu edges\n", dx_fuzz_n, dx_fuzz_edges);

@@ -619,14 +619,14 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// what it is made with, what lock and get leave in it, what get
 		// hands out of it and what swap puts in.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync..frozen":
 		// The value moves into the box, the box is shared, and then
 		// everything counted in the value is (#608 step 12, part 6): any
 		// task may hold a copy and read it, so every count moves
 		// atomically from here on.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v; dx_share(&c->hdr);%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v; dx_share(&c->hdr);%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync.Frozen.get":
 		// A borrow of the value where it lies, as long as f is.
 		body = "return self.p->val;"
@@ -637,7 +637,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "sync.Mutex.swap":
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result))
 	case "sync..atomic":
-		body = fmt.Sprintf("dx_atomic *a = malloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
+		body = fmt.Sprintf("dx_atomic *a = dx_xmalloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
 	case "atomic..fence":
 		// Every call is open-coded with its order (memops.go); this
 		// instance is only emitted, never called, and a SeqCst fence is
@@ -835,7 +835,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		"gpu..atomic_or", "gpu..atomic_xor", "gpu..atomic_exchange", "gpu..atomic_load", "gpu..atomic_store":
 		body = g.gpuAtomic(fn.Name(), sig)
 	case "ffi..to_cstring":
-		body = fmt.Sprintf("%s c; c.p = malloc(p_s.len + 1); memcpy(c.p, dx_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
+		body = fmt.Sprintf("%s c; c.p = dx_xmalloc(p_s.len + 1); memcpy(c.p, dx_str_data(p_s), p_s.len); c.p[p_s.len] = 0; return c;", g.cType(sig.Result))
 	case "ffi..from_cstring":
 		body = "return dx_str_from((const char *)p_p, strlen((const char *)p_p));"
 	case "ffi..string_from":
@@ -1248,19 +1248,20 @@ func (g *Gen) wrapBody(inst *fnInst) string {
 	fmt.Fprintf(&g.funcs, `static void %s_drop(dx_hdr *h) { %s *w = (%s *)h; dx_str_drop(w->msg); if (dx_dec(w->cause.box)) DX_DROP_HDR(w->cause.vt->drop, w->cause.box); free(w); }
 static dx_string %s_message(dx_hdr *h) { %s *w = (%s *)h; dx_string c = w->cause.vt->m_message(w->cause.box); dx_sb sb = dx_sb_new(); dx_sb_push_str(&sb, w->msg); dx_sb_push_cstr(&sb, ": "); dx_sb_push_str(&sb, c); dx_str_drop(c); return dx_sb_into_string(&sb); }
 static void %s_share(dx_hdr *h) { %s *w = (%s *)h; dx_str_share(w->msg); %s(&w->cause); }
-static const struct %s_vt %s = { %s, %s%s_drop, %s_message, NULL, %s_share };
+static dx_hdr *%s_clone(dx_hdr *h) { %s *w = (%s *)h; %s *n = malloc(sizeof *n); if (n == NULL) dx_panic_cstr("out of memory"); dx_hdr_init(&n->hdr); n->msg = dx_str_copy(w->msg); n->cause = w->cause; n->cause.box = dx_iface_copy(w->cause.box, w->cause.vt->clone, w->cause.vt->tid); return &n->hdr; }
+static const struct %s_vt %s = { %s, %s%s_drop, %s_message, %s_clone, %s_share };
 
-`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt)
+`, wvt, wrapT, wrapT, wvt, wrapT, wrapT, wvt, wrapT, wrapT, g.shareFn(errT), wvt, wrapT, wrapT, wrapT, ifaceC, wvt, g.tidC(g.typeID(wrappedKey)), wrapFind, wvt, wvt, wvt, wvt)
 	fmt.Fprintf(&g.protos, "static const struct %s_vt %s;\n", ifaceC, wvt)
 	if boxed {
 		return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
-	%s *w = malloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = self.u.v_Err._0;
+	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = self.u.v_Err._0;
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
 			g.cType(rt), wrapT, g.cType(rt), ifaceC, wvt)
 	}
 	return fmt.Sprintf(`if (self.tag == 0) return (%s){ .tag = 0, .u.v_Ok = { ._0 = self.u.v_Ok._0 } };
-	%s *b = malloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = self.u.v_Err._0;
-	%s *w = malloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
+	%s *b = dx_xmalloc(sizeof *b); dx_hdr_init(&b->hdr); b->val = self.u.v_Err._0;
+	%s *w = dx_xmalloc(sizeof *w); dx_hdr_init(&w->hdr); w->msg = dx_str_copy(p_msg); w->cause = (%s){ &b->hdr, &%s };
 	return (%s){ .tag = 1, .u.v_Err = { ._0 = (%s){ &w->hdr, &%s } } };`,
 		g.cType(rt), box, wrapT, ifaceC, vt, g.cType(rt), ifaceC, wvt)
 }

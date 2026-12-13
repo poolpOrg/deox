@@ -90,20 +90,35 @@ void dx_fx_depth(const char *name, unsigned long long n);
 #define DX_FX_CHECK(eff, what) ((void)0)
 #endif
 
+/* A test build's refusal (#1594): built with -DDX_TEST_ALLOC_FAIL, the
+ * allocation numbered $DEOX_TEST_ALLOC_FAIL from the start, counting
+ * from 0, and every one after it, fail as the C library's would. No
+ * build the driver makes defines the macro (TestAllocChecked), so a
+ * program as shipped neither has the counter nor reads the variable. */
+#ifdef DX_TEST_ALLOC_FAIL
+bool dx_test_alloc_refused(void);
+#define DX_TEST_REFUSE(ret) do { if (dx_test_alloc_refused()) return (ret); } while (0)
+#else
+#define DX_TEST_REFUSE(ret) ((void)0)
+#endif
+
 static inline void *dx_malloc(size_t n) {
 	DX_FX_CHECK(2, "allocates");
+	DX_TEST_REFUSE(NULL);
 	void *p = malloc(n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
 	return p;
 }
 static inline void *dx_calloc(size_t count, size_t n) {
 	DX_FX_CHECK(2, "allocates");
+	DX_TEST_REFUSE(NULL);
 	void *p = calloc(count, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, count * n);
 	return p;
 }
 static inline void *dx_realloc(void *old, size_t n) {
 	DX_FX_CHECK(2, "allocates");
+	DX_TEST_REFUSE(NULL);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_free(old);
 	void *p = realloc(old, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);

@@ -2935,6 +2935,9 @@ void dx_memprof_alloc(void *p, size_t n) {
 void dx_memprof_free(void *p) { DX_UNUSED(p); }
 
 void *dx_malloc_ext(size_t n) { return dx_malloc(n); }
+/* The IR's allocation that cannot fail quietly (#1594): a closure's
+ * environment. */
+void *dx_xmalloc_ext(size_t n) { return dx_xmalloc(n); }
 void dx_free_ext(void *p) { dx_free(p); }
 
 static void dx_prof_init(void) {

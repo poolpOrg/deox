@@ -199,7 +199,9 @@ pub fn start[A: App](mount: dom.Element, state: A, first: Cmd[A.Msg]) -> A {
 /// rewrote, a node the view has not), the page says so once on the
 /// console and shows the view anew in place of mount's content, as run
 /// does; attributes the view does not name are left alone, as an
-/// extension's.
+/// extension's. An empty mount is drawn as run draws it, with nothing
+/// said, so that a page may call hydrate whether or not its server sent
+/// the view, and links one run loop, not two.
 pub fn hydrate[A: App](mount: dom.Element, state: A) -> A {
     let nothing: Cmd[A.Msg] = none()
     return begin[A, 1](mount, state, nothing)
@@ -233,6 +235,11 @@ fn begin[A: App, ADOPT: int](mount: dom.Element, state: A, first: Cmd[A.Msg]) ->
     let mut names = [string][]
     heard(tree, &names)
     for name in names { hear_events(mount.value(), bell, name) }
+    // What the person typed or ticked before hydrate took mount over,
+    // now that the handlers hear it (hydrate_wasi.js).
+    if ADOPT == 1 {
+        unsafe { replay_adopted(mount.value()) }
+    }
     // Whether messages were taken since the last render.
     let mut dirty = false
     while !stopped {

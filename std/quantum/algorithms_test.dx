@@ -1,0 +1,132 @@
+import "math"
+import "math/complex"
+
+@test fn qft_matches_discrete_fourier_matrix() {
+    // Every column for widths 1..4, including absolute phase, not only
+    // a forward/inverse round trip that could hide a matching mistake.
+    for width in 1..5 {
+        let size = (1 as int) << width
+        let mut wires = [int][]
+        for q in 0..width { wires.push(q) }
+        let mut forward = circuit(width, 0)
+        forward.qft(wires[..])
+        let mut inverse = circuit(width, 0)
+        inverse.inverse_qft(wires[..])
+        for basis in 0..size {
+            let mut state = basis_zero(width, size * 16)
+            for q in 0..width { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+            forward.run_unitary(&state)
+            for y in 0..size {
+                let expected = complex.rect(1.0 / math.sqrt(size as float), 2.0 * math.pi * (basis * y) as float / size as float)
+                near_amplitude(state.amplitude(y), expected)
+            }
+            inverse.run_unitary(&state)
+            for y in 0..size { near_amplitude(state.amplitude(y), real(if y == basis { 1.0 } else { 0.0 })) }
+        }
+    }
+}
+
+@test fn qft_register_order_and_spectator() {
+    let mut c = circuit(3, 0)
+    c.qft([2, 0])
+    let mut state = basis_zero(3, 128)
+    state.apply(x(), 2)  // Register value one.
+    state.apply(x(), 1)  // Spectator must remain one.
+    c.run_unitary(&state)
+    for value in 0..4 {
+        let physical = 2 | ((value & 1) << 2) | ((value >> 1) & 1)
+        near_amplitude(state.amplitude(physical), complex.rect(0.5, math.pi * value as float / 2.0))
+        near_amplitude(state.amplitude(physical ^ 2), real(0.0))
+    }
+}
+
+fn phase_powers(theta: float, estimates: []int) -> Circuit {
+    let mut powers = [Circuit][]
+    for k in 0..estimates.len() {
+        let mut power = circuit(4, 0)
+        power.apply(phase(theta * ((1 as int) << k) as float), 3)
+        powers.push(power)
+    }
+    let mut c = circuit(4, 0)
+    c.phase_estimation(powers[..], estimates)
+    return c
+}
+
+@test fn phase_estimation_known_and_superposed_eigenstates() {
+    let c = phase_powers(3.0 * math.pi / 4.0, [0, 1, 2])
+    let mut state = basis_zero(4, 256)
+    state.apply(x(), 3)
+    c.run_unitary(&state)
+    for i in 0..16 { near_amplitude(state.amplitude(i), real(if i == 11 { 1.0 } else { 0.0 })) }
+    let mut superposed = basis_zero(4, 256)
+    superposed.apply(h(), 3)
+    c.run_unitary(&superposed)
+    for i in 0..16 {
+        near_amplitude(superposed.amplitude(i), real(if i == 0 || i == 11 { math.sqrt(0.5) } else { 0.0 }))
+    }
+    let permuted = phase_powers(3.0 * math.pi / 4.0, [2, 0, 1])
+    let mut other = basis_zero(4, 256)
+    other.apply(x(), 3)
+    permuted.run_unitary(&other)
+    near_amplitude(other.amplitude(13), real(1.0))
+}
+
+@test fn phase_estimation_off_grid_distribution() {
+    let theta = 2.0 * math.pi * 0.3
+    let c = phase_powers(theta, [0, 1, 2])
+    let mut state = basis_zero(4, 256)
+    state.apply(x(), 3)
+    c.run_unitary(&state)
+    for result in 0..8 {
+        let mut expected = complex.of(0.0, 0.0)
+        for k in 0..8 {
+            expected = expected + complex.rect(0.125, k as float * (theta - 2.0 * math.pi * result as float / 8.0))
+        }
+        near_amplitude(state.amplitude(8 + result), expected)
+    }
+}
+
+@test fn controlled_circuit_and_phase() {
+    let mut c = circuit(2, 0)
+    c.apply(phase(math.pi / 2.0), 1)
+    let controlled = c.with_control(0) or panic("wire zero is unused")
+    assert(c.with_control(1) == None, "a used wire cannot become a fresh control")
+    for basis in 0..4 {
+        let mut state = basis_zero(2, 64)
+        for q in 0..2 { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+        controlled.run_unitary(&state)
+        near_amplitude(state.amplitude(basis), if basis == 3 { complex.of(0.0, 1.0) } else { real(1.0) })
+    }
+}
+
+@test fn grover_known_probabilities() {
+    for marked in 0..4 {
+        let mut oracle = circuit(2, 0)
+        oracle.mark_basis([0, 1], marked)
+        let search = grover(oracle, [0, 1], 1)
+        let mut state = basis_zero(2, 64)
+        search.run_unitary(&state)
+        for i in 0..4 { near_amplitude(state.amplitude(i), real(if i == marked { 1.0 } else { 0.0 })) }
+    }
+    let mut oracle = circuit(3, 0)
+    oracle.mark_basis([0, 1, 2], 5)
+    let search = grover(oracle, [0, 1, 2], 2)
+    let mut state = basis_zero(3, 128)
+    search.run_unitary(&state)
+    assert(math.abs(state.amplitude(5).norm() - 121.0 / 128.0) < 1e-12, "two Grover iterations on eight items")
+    let uniform = grover(oracle, [0, 1, 2], 0)
+    let mut zero_iterations = basis_zero(3, 128)
+    uniform.run_unitary(&zero_iterations)
+    for i in 0..8 { near_amplitude(zero_iterations.amplitude(i), real(1.0 / math.sqrt(8.0))) }
+}
+
+@test fn phase_oracle_truth_table() {
+    let mut oracle = circuit(3, 0)
+    oracle.mark_basis([2, 0], 1)
+    for basis in 0..8 {
+        let mut state = basis_zero(3, 128)
+        for q in 0..3 { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+        oracle.run_unitary(&state)
+        near_amplitude(state.amplitude(basis), real(if basis & 5 == 4 { -1.0 } else { 1.0 }))
+    }
+}
