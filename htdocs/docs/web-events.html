@@ -34,10 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>web-events.md</b></nav>
 <main>
 <h1 id="what-a-handler-sees-of-the-event-a-design-sketch"><a href="#what-a-handler-sees-of-the-event-a-design-sketch">What a handler sees of the event: a design sketch</a></h1>
-<p>Status: proposed. It answers the web persona's survey line "Events and
-imperative bits" with three choices for the user: what a handler is
-given of the event, where the browser's default action is stopped, and
-commands for the focus and the scroll.</p>
+<p>Status: built, steps 1 to 3. It answers the web persona's survey
+line "Events and imperative bits" with three choices, which the user
+made (A, D and F): what a handler is given of the event, where the
+browser's default action is stopped, and commands for the focus and
+the scroll.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>A std/ui handler makes a message and nothing else:</p>
@@ -399,8 +400,11 @@ bytes larger gzipped. The flag's name holds <code>-</code>, which an event's
 name (must_name) may too, but no event is named <code>data-ui-on-...</code>.
 Test: <code>TestUIEventsBrowser</code>, as on the branch, whose press on a
 span inside the pad reads the place in the pad.</p>
+<p><em>Done</em> in #1412: <code>ui.on_event</code> and the event record, held by
+<code>TestUIEventsBrowser</code>.</p>
 </li>
-<li><strong>The defaults.</strong> <code>ui.prevent(event)</code>, <code>ui.prevent_keys(keys)</code>
+<li>
+<p><strong>The defaults.</strong> <code>ui.prevent(event)</code>, <code>ui.prevent_keys(keys)</code>
 and <code>ui.stop_propagation(event)</code>. <code>ui.stop</code> is already the command
 that ends the loop, hence the longer name. Each is a mark on the
 element, an attribute the diff patches as any other:
@@ -422,7 +426,10 @@ the key syntax of prevent_keys. Test:
 <code>TestUIDefaultsBrowser</code>, a page whose <code>Mod+s</code>, ArrowUp and Space are
 stopped and whose <code>a</code> and Shift+ArrowUp are not, with a mark the view
 adds and takes away, a form no handler hears, and a delete button
-inside a clickable row.</li>
+inside a clickable row.</p>
+<p><em>Done</em> in #1414: <code>ui.prevent</code>, <code>ui.prevent_keys</code> and
+<code>ui.stop_propagation</code>, held by <code>TestUIDefaultsBrowser</code>.</p>
+</li>
 <li>
 <p><strong>Focus and scroll.</strong> <code>ui.focus(id)</code>, <code>ui.blur(id)</code> and
 <code>ui.scroll_into_view(id)</code>. They share the command that changes the
@@ -444,6 +451,8 @@ and packing the act into the id's string saves 13 and 77 bytes.</p>
 <code>TestUIFocusBrowser</code>: a field focused by the update that makes it, a
 blur, an id not there, a batch of two focuses, and a list scrolled to
 the row just added.</p>
+<p><em>Done</em> in #1415: <code>ui.focus</code>, <code>ui.blur</code> and
+<code>ui.scroll_into_view</code>, held by <code>TestUIFocusBrowser</code>.</p>
 </li>
 </ol>
 </main>
