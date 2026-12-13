@@ -2172,7 +2172,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		case *types.Interface:
 			// A value that owns its box shares it; one lent from a plain
 			// value gets a box of its own (deox.h, dx_iface_copy).
-			fmt.Fprintf(sb, "\t%s.box = dx_iface_copy(%s.box, %s.vt->clone);\n", dst, src, src)
+			fmt.Fprintf(sb, "\t%s.box = dx_iface_copy(%s.box, %s.vt->clone, %s.vt->tid);\n", dst, src, src, src)
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":

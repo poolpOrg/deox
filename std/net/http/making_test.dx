@@ -1,5 +1,6 @@
 @build(os != "none" && os != "wasi")
 import "task"
+import "time"
 
 // Two tests of what a streaming response's producer keeps for its
 // copies (#1497, step 2): it is one, behind a lock, so that a piece
@@ -40,15 +41,17 @@ fn (p: mut Numbered) next(stop: chan ()) -> string?! {
     return Ok
 }
 
-// A body whose one piece waits for the test, and whose trailers say
-// how many pieces it made.
+// A body whose one piece waits for the test, once it has said that it
+// is in next, and whose trailers say how many pieces it made.
 struct Slow : Trailing {
+    inside: chan ()
     gate: chan ()
     made: int
 }
 
 fn (s: mut Slow) next(stop: chan ()) -> string?! {
     if s.made == 1 { return Ok(None) }
+    s.inside <- ()
     discard <-s.gate
     s.made = 1
     return Ok(Some("slow"))
@@ -62,10 +65,12 @@ fn (s: Slow) trailers() -> Headers {
 
 @test fn a_producer_parked_in_next_holds_its_trailers_until_it_returns() -> ()! {
     let stop = chan ()(0)
+    let inside = chan ()(1)
     let gate = chan ()(1)
-    let r = streaming_trailed(200, "text/plain", Slow{ gate: gate, made: 0 })
+    let r = streaming_trailed(200, "text/plain", Slow{ inside: inside, gate: gate, made: 0 })
     let piece = chan string(1)
     let made = chan string(1)
+    let mut early = false
     with s = task.scope() {
         let mine = r.copy()
         s.start(fn() {
@@ -73,20 +78,27 @@ fn (s: Slow) trailers() -> Headers {
             piece <- got or "none"
             return Ok
         })
+        // The producer is in next, parked on the gate, holding the lock.
+        discard <-inside
         let theirs = r.copy()
         s.start(fn() {
             made <- theirs.produced_trailers().get("x-made") or "?"
             return Ok
         })
-        // Both tasks may have run up to here: the one in next parks on
-        // the gate holding the lock, and the other waits for it. Then
-        // the piece is made, and the trailers are read after it.
+        // The trailers wait for the lock: nothing comes while the gate
+        // is shut, however long the other task has had to run.
+        time.sleep(20 * time.millisecond)
+        select {
+            <-made => early = true
+            _      => {}
+        }
         gate <- ()
         s.wait() or panic("the tasks failed")
     }
     let p = <-piece or "closed"
     let m = <-made or "closed"
+    assert(!early, "the trailers were read while next was parked holding the producer")
     assert(p == "slow", f"the piece: {p}")
-    assert(m == "1" || m == "0", f"the trailers, read whole before or after the piece: {m}")
+    assert(m == "1", f"the trailers, read after the piece was made: {m}")
     return Ok
 }

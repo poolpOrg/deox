@@ -1,0 +1,27 @@
+// A streaming response's producer that asks its own response for its
+// trailers from inside next, which holds the lock the trailers wait
+// for (std/net/http's Making): the task waits on itself, and with
+// nothing else to wake it the runtime reports the deadlock
+// (TestMakingReentrant).
+import "net/http"
+
+struct Again : http.Trailing {
+    me: chan http.Response
+}
+
+fn (a: mut Again) next(stop: chan ()) -> Result[string?, http.Error] {
+    let r = <-a.me or return Ok(None)
+    let t = r.produced_trailers()
+    return Ok(Some(f"{t.len()}"))
+}
+
+fn (a: Again) trailers() -> http.Headers => http.headers()
+
+fn main() {
+    let me = chan http.Response(1)
+    let r = http.streaming_trailed(200, "text/plain", Again{ me: me })
+    me <- r.copy()
+    let stop = chan ()(0)
+    let got = r.produce(stop) or Some("error")
+    println(f"not reached: {got}")
+}

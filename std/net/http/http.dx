@@ -478,7 +478,14 @@ struct Held {
 // under the lock, whichever copy and task asks. Nothing is copied, so
 // an interface value's copy, which is its own (SPEC §3), never stands
 // for the producer (#1497). A producer may park in next: the lock is a
-// task's, and a task that waits for it parks too.
+// task's, and a task that waits for it parks too. The lock is not
+// re-entrant: a producer must not reach its own Request or Response
+// from inside next, which would wait on itself. Where nothing else can
+// wake a task, the runtime says so and stops ("every task is waiting,
+// and nothing can wake one: a deadlock",
+// cmd/deox/testdata/making_reentrant.dx); in a server whose other
+// tasks still run, the task that did it waits for ever, and the others
+// go on.
 struct Making {
     held: sync.Mutex[Held]
 }
