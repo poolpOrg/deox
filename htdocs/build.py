@@ -55,6 +55,15 @@ SOURCES = {"README.md", "build.py", "check.py", "live.py", "index.html", "person
            "main.js", "style.css", "404.html", "CNAME", "assets", "snippets",
            ".gitignore"}
 
+# What an example draws, shown on its own page above its source: the
+# image under htdocs/, its size, what it shows, and how it was made.
+EXAMPLE_IMAGES = {
+    "examples/ray.dx": ("assets/ray.webp", 1920, 1080,
+                        "A field of small coloured spheres, matte, metal and glass, on a grey plane under a pale sky; in the middle a large mirror-like metal sphere reflecting the field, with a clear glass one and a brown matte one behind it; the far spheres are blurred by the lens's depth of field.",
+                        "This program's own output, 1920 by 1080 at 128 samples a pixel: "
+                        "<code>DEOX_WORKERS=4 ray 1920 1080 128 &gt; ray.ppm</code>, converted to WebP."),
+}
+
 # Where the rendering starts; a directory means every Markdown and .dx file
 # under it. Links reach the rest.
 SEEDS = ["README.md", "SPEC.md", "SYNTAX.md", "CONTRIBUTING.md", "LICENSE", "docs", "examples",
@@ -507,7 +516,14 @@ class Site:
             rel = "../" * depth
             actions = (f'<p class="actions"><a class="btn btn-primary" href="{rel}playground.html?example={esc(path)}">Run in the playground</a> '
                        f'<a class="btn" href="{esc(os.path.basename(path))}" download>Download</a></p>\n')
-        content = (crumbs(path, depth) + "\n<main>\n" + actions + f'<pre class="code source"{attr}>'
+        shot = ""
+        if path in EXAMPLE_IMAGES:
+            src, width, height, alt, caption = EXAMPLE_IMAGES[path]
+            if not os.path.exists(os.path.join(HTDOCS, src)):
+                self.warnings.append(f"{path}'s image, htdocs/{src}, does not exist")
+            shot = (f'<figure class="shot"><img src="{"../" * depth}{esc(src)}" width="{width}" height="{height}" '
+                    f'loading="lazy" decoding="async" alt="{esc(alt)}"><figcaption>{caption}</figcaption></figure>\n')
+        content = (crumbs(path, depth) + "\n<main>\n" + actions + shot + f'<pre class="code source"{attr}>'
                    + html.escape(text, quote=False) + "</pre>\n</main>")
         self.write(out, page(f"{path} · deox", content, depth, current=self.section(path)))
 
