@@ -1,0 +1,165 @@
+@build(os == "none" && arch == "arm")
+
+// The Cortex-M33's entries (switch_none.dx): PendSV, which switches, and the
+// system timer, which asks for it. Thumb-2, with the floating-point
+// unit's registers saved for code that used it (docs/asm.md, "Floating
+// point in an entry"); the Cortex-M0+ has neither, and no room for a
+// second context, and is not served.
+
+import "ffi"
+import "volatile"
+
+/// The switch. The core has pushed r0 to r3, r12, lr, pc and the status
+/// word of what it interrupted, and, for code that used the FPU (bit 4
+/// of the return word clear), room for s0 to s15 and FPSCR. This takes
+/// the stacked pc; pushes s16 to s31 for such code, then r4 to r11 and
+/// the return word, and one word more, so that the calls below find the
+/// stack 8-aligned as the AAPCS asks; asks pick for the next context;
+/// and, for another one, calls dx_context_switch with the two contexts'
+/// runtime.Context and takes the other's stack pointer. Then it pops
+/// what that stack holds and returns into it.
+extern "interrupt" fn PendSV_Handler() asm {
+    arm {
+        "ldr r3, [sp, #24]"
+        "tst lr, #0x10"
+        "it eq"
+        "vpusheq {{s16-s31}}"
+        "push {{r4-r11, lr}}"
+        "sub sp, sp, #4"
+        "mov r0, sp"
+        "mov r1, r3"
+        "bl {pick}"
+        "ldr r4, 4f"
+        "ldr r5, [r4]"
+        "cmp r0, r5"
+        "beq 2f"
+        "mov r8, r0"
+        "ldr r6, 5f"
+        "movs r7, #{size}"
+        "mul r0, r5, r7"
+        "add r0, r6, r0"
+        "mul r1, r8, r7"
+        "add r1, r6, r1"
+        "bl {switch}"
+        "ldr r6, 6f"
+        "ldr r0, [r6, r8, lsl #2]"
+        "mov sp, r0"
+        "2:"
+        "add sp, sp, #4"
+        "pop {{r4-r11, lr}}"
+        "tst lr, #0x10"
+        "it eq"
+        "vpopeq {{s16-s31}}"
+        "bx lr"
+        ".p2align 2"
+        "4:"
+        ".word {prev}"
+        "5:"
+        ".word {contexts}"
+        "6:"
+        ".word {sps}"
+        pick = sym(pick)
+        switch = sym(runtime.dx_context_switch)
+        prev = sym(prev)
+        contexts = sym(contexts)
+        sps = sym(sps)
+        size = const(context_bytes)
+    }
+}
+
+/// The system timer: sets its next period, period plus the interrupts'
+/// count masked by dither, and asks for the switch, which the core
+/// makes once no other exception is running.
+extern "interrupt" fn SysTick_Handler() asm {
+    arm {
+        "ldr r0, 2f"
+        "ldr r1, [r0]"
+        "ldr r0, 3f"
+        "ldr r2, [r0]"
+        "and r1, r1, r2"
+        "ldr r0, 4f"
+        "ldr r2, [r0]"
+        "add r1, r1, r2"
+        "ldr r2, 5f"
+        "str r1, [r2]"
+        "ldr r2, 6f"
+        "ldr r1, 7f"
+        "str r1, [r2]"
+        "bx lr"
+        ".p2align 2"
+        "2:"
+        ".word {count}"
+        "3:"
+        ".word {dither}"
+        "4:"
+        ".word {period}"
+        "5:"
+        ".word 0xE000E014"  // the timer's reload
+        "6:"
+        ".word 0xE000ED04"  // the interrupt control and state register
+        "7:"
+        ".word 0x10000000"  // PendSV, pending
+        count = sym(count)
+        dither = sym(dither)
+        period = sym(period)
+    }
+}
+
+extern "c" fn irq_on() asm {
+    arm {
+        "cpsie i"
+        "bx lr"
+    }
+}
+
+extern "c" fn irq_off() asm {
+    arm {
+        "cpsid i"
+        "bx lr"
+    }
+}
+
+fn reg(at: int) -> *mut u32 {
+    unsafe { return ffi.ptr_at[u32](at) }
+}
+
+/// A context's first frame, as PendSV leaves one, at the top of the
+/// stack of size bytes from low: a word of padding, r4 to r11, the
+/// return word (to thread mode, on the main stack, no floating-point
+/// frame), then what the core pops: r0 to r3, r12, lr (finished), the
+/// entry, and a status word that says Thumb. Its address, for the
+/// context's stack pointer.
+fn first_frame(low: int, size: int, entry: u32, finished: u32) -> u32 {
+    let top = low + size - 18 * 4
+    unsafe {
+        for k in 0..18 { volatile.write(ffi.ptr_at[u32](top + 4 * k), 0 as u32) }
+        volatile.write(ffi.ptr_at[u32](top + 4 * 9), 0xFFFF_FFF9 as u32)
+        volatile.write(ffi.ptr_at[u32](top + 4 * 15), finished)
+        volatile.write(ffi.ptr_at[u32](top + 4 * 16), entry)
+        volatile.write(ffi.ptr_at[u32](top + 4 * 17), 0x0100_0000 as u32)
+    }
+    return top as u32
+}
+
+fn timer_on(ticks: u32) {
+    unsafe {
+        volatile.write(reg(0xE000_E014), ticks)
+        volatile.write(reg(0xE000_E018), 0 as u32)
+        volatile.write(reg(0xE000_E010), 7 as u32)
+        irq_on()
+    }
+}
+
+fn timer_off() {
+    unsafe {
+        irq_off()
+        volatile.write(reg(0xE000_E010), 0 as u32)
+    }
+}
+
+/// The address of a function, for a first frame.
+extern "c" fn address(f: extern "c" fn()) -> u32 asm {
+    arm {
+        "bx lr"
+    }
+}

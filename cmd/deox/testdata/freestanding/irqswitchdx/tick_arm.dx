@@ -1,0 +1,6 @@
+// irqswitchdx on the Cortex-M33: the timer's period, in the core's
+// ticks, before the step std/runtime/switch adds each time.
+
+@build(arch == "arm")
+
+const tick_base: u32 = 8
