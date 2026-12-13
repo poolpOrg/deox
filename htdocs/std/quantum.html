@@ -46,6 +46,8 @@ Circuit records validated gates, measurement, reset and classical
 conditions, and executes repeatable shots with an explicit seed.</p>
 <p>Gate-level algorithms, with register order independent of physical wires.</p>
 <p>Stored operations and reproducible execution over the native simulator.</p>
+<p>Small, explicitly bounded gate synthesis for modular order finding.
+This is an exponential reference implementation, not scalable arithmetic.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#identity"><code>pub fn identity() -&gt; Gate</code></a></li>
@@ -61,6 +63,10 @@ conditions, and executes repeatable shots with an explicit seed.</p>
 <li><a href="#phase"><code>pub fn phase(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#grover"><code>pub fn grover(oracle: Circuit, search: []int, iterations: int) -&gt; Circuit</code></a></li>
 <li><a href="#circuit"><code>pub fn circuit(qubits: int, bits: int) -&gt; Circuit</code></a></li>
+<li><a href="#order_circuit"><code>pub fn order_circuit(multiplier: int, modulus: int, precision: int) -&gt; Circuit</code></a></li>
+<li><a href="#recover_order"><code>pub fn recover_order(sample: int, precision: int, multiplier: int, modulus: int) -&gt; int?</code></a></li>
+<li><a href="#factor_from_order"><code>pub fn factor_from_order(multiplier: int, modulus: int, order: int) -&gt; int?</code></a></li>
+<li><a href="#shor_factor"><code>pub fn shor_factor(n: int, attempts: int, seed: u64, max_bytes: int) -&gt; int?</code></a></li>
 <li><a href="#basis_zero"><code>pub fn basis_zero(n: int, max_bytes: int) -&gt; State</code></a></li>
 <li><a href="#Gate"><code>pub struct Gate { ... }</code></a>
 <ul>
@@ -93,6 +99,7 @@ conditions, and executes repeatable shots with an explicit seed.</p>
 <li><a href="#Circuit.run_unitary"><code>pub fn (c: Circuit) run_unitary(state: mut State)</code></a></li>
 <li><a href="#Circuit.run"><code>pub fn (c: Circuit) run(state: mut State, rng: mut random.Rng) -&gt; int</code></a></li>
 <li><a href="#Circuit.shots"><code>pub fn (c: Circuit) shots(count: int, seed: u64, max_bytes: int) -&gt; List[int]</code></a></li>
+<li><a href="#Circuit.multiply_mod"><code>pub fn (c: mut Circuit) multiply_mod(wires: []int, multiplier: int, modulus: int)</code></a></li>
 </ul>
 </li>
 <li><a href="#State"><code>pub struct State { ... }</code></a>
@@ -154,6 +161,38 @@ Panics on non-unitary oracles, invalid search wires or negative counts.</p>
 <pre>pub fn circuit(qubits: int, bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
 <p>An empty circuit on 1..30 qubits and 0..30 classical bits. Panics
 outside those bounds; constructing a circuit allocates no state vector.</p>
+<h3 id="order_circuit"><a href="#order_circuit">fn order_circuit</a></h3>
+<pre>pub fn order_circuit(multiplier: int, modulus: int, precision: int) -&gt; <a href="#Circuit">Circuit</a></pre>
+<p>A measured order-finding circuit for multiplier modulo modulus.
+Low precision wires estimate the phase; high ceil(log2(modulus))
+wires start at one and hold modular arithmetic. Uses controlled
+repeated-squaring powers, inverse QFT and explicit measurement.
+precision must be 1..(30-work_width); arithmetic has multiply_mod&#39;s
+small-input limits and exponential synthesis cost. No state is allocated.</p>
+<h3 id="recover_order"><a href="#recover_order">fn recover_order</a></h3>
+<pre>pub fn recover_order(sample: int, precision: int, multiplier: int, modulus: int) -&gt; int?</pre>
+<p>Recover a verified order from continued-fraction convergents of
+sample/2^precision. None for zero or uninformative samples; retry with
+fresh samples rather than searching multiples of a bad denominator.
+A verified denominator is reduced to the minimal order. Requires a
+valid modular multiplier, precision 1..30 and a sample that fits it.</p>
+<h3 id="factor_from_order"><a href="#factor_from_order">fn factor_from_order</a></h3>
+<pre>pub fn factor_from_order(multiplier: int, modulus: int, order: int) -&gt; int?</pre>
+<p>Extract a proper factor using an even, verified order. None for odd,
+incorrect or unhelpful orders, including a^(order/2) equal to +/-1.
+Modular inputs have recover_order&#39;s bounds. The factor need not be prime.</p>
+<h3 id="shor_factor"><a href="#shor_factor">fn shor_factor</a></h3>
+<pre>pub fn shor_factor(n: int, attempts: int, seed: u64, max_bytes: int) -&gt; int?</pre>
+<p>Small-scale Shor factoring for integers 2..255. Returns a proper factor,
+or None for primes or exhausted attempts. Classical preprocessing handles
+even numbers, perfect powers and lucky GCDs; other attempts actually run
+the order-finding circuit and recover a continued-fraction denominator.
+Uses twice the modulus bit width as phase precision and one shot per
+attempted random base. The seed determines both bases and samples.
+attempts must be nonnegative; zero skips randomized attempts. max_bytes
+bounds raw state storage, checked before synthesizing a quantum attempt;
+it does not bound circuit storage. Exponential gate synthesis and state
+storage make this an educational reference, not a practical factorizer.</p>
 <h3 id="basis_zero"><a href="#basis_zero">fn basis_zero</a></h3>
 <pre>pub fn basis_zero(n: int, max_bytes: int) -&gt; <a href="#State">State</a></pre>
 <p>Initialize |0...0&gt;. max_bytes bounds the raw amplitude storage
@@ -340,6 +379,17 @@ gates consume none. Classical bits are cleared before each run.</p>
 Returns packed classical results in shot order; measures only explicit
 instructions. count must be nonnegative. max_bytes has basis_zero&#39;s
 contract per state; it does not bound circuit or result-list storage.</p>
+</div>
+<h4 id="Circuit.multiply_mod"><a href="#Circuit.multiply_mod">fn (Circuit) multiply_mod</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) multiply_mod(wires: []int, multiplier: int, modulus: int)</pre>
+<p>Append |x&gt; -&gt; |multiplier*x mod modulus&gt; for x below modulus,
+fixing all larger basis values. Requires a coprime multiplier in
+1..modulus and a modulus in 2..256 fitting 1..8 distinct wires.
+Uses X and multi-controlled X gates only, with no ancillas or simulator
+shortcut. Cycle/Gray-path synthesis costs O(2^m*m^2) gates, deliberately
+bounded to eight register bits; this is not scalable modular arithmetic.
+Invalid operands panic before appending. wires[0] is the low bit.</p>
 </div>
 <h3 id="State"><a href="#State">struct State</a></h3>
 <pre>pub struct State {
