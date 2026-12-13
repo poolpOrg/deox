@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -555,5 +556,48 @@ import { x } from "x";
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestLoadedJSFollowsKeptPackages: a module kept because its package
+// had none on the page is followed like any other, so a module it
+// imports from a package that is on the page is kept too (#1572's
+// review).
+func TestLoadedJSFollowsKeptPackages(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"a/one.js": "export function one() {}\n",
+		"a/two.js": "export function two() {}\n",
+		"b/x.js":   "import { two } from \"../a/two.js\";\nexport function x() { two(); }\n",
+		"c/y.js":   "export function y() {}\n",
+	}
+	js := map[string]string{}
+	for mod, src := range files {
+		p := filepath.Join(dir, filepath.FromSlash(mod))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		js[mod] = p
+	}
+	kept, err := loadedJS(map[string]bool{"a/one.js": true}, js)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for mod := range kept {
+		got = append(got, mod)
+	}
+	sort.Strings(got)
+	// a/one.js is imported; b and c have none on the page and are kept
+	// whole; a/two.js is what b/x.js imports.
+	if want := "a/one.js a/two.js b/x.js c/y.js"; strings.Join(got, " ") != want {
+		t.Errorf("kept %q, want %q", got, want)
+	}
+	kept, err = loadedJS(map[string]bool{"a/one.js": true, "b/x.js": true}, map[string]string{"a/one.js": js["a/one.js"], "a/two.js": js["a/two.js"]})
+	if err != nil || len(kept) != 1 {
+		t.Errorf("a module neither imported nor of a package off the page was kept: %v %v", kept, err)
 	}
 }

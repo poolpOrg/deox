@@ -276,41 +276,61 @@ func pageJS(module string, jsFiles map[string]string) (map[string]string, error)
 	if err != nil {
 		return nil, err
 	}
+	return loadedJS(mods, jsFiles)
+}
+
+// loadedJS is pageJS's choice, from the modules the program imports a
+// function of: those, every module they import in turn, and every
+// module of a package none of whose modules that leaves on the page,
+// with what those import in turn too.
+func loadedJS(imported map[string]bool, jsFiles map[string]string) (map[string]string, error) {
 	kept := map[string]string{}
+	closure := func(todo []string) error {
+		for len(todo) > 0 {
+			mod := todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			if _, ok := kept[mod]; ok {
+				continue
+			}
+			from, ok := jsFiles[mod]
+			if !ok {
+				continue
+			}
+			kept[mod] = from
+			src, err := os.ReadFile(from)
+			if err != nil {
+				return err
+			}
+			for _, m := range jsImport.FindAllStringSubmatch(string(src), -1) {
+				todo = append(todo, path.Join(path.Dir(mod), m[1]))
+			}
+		}
+		return nil
+	}
 	var todo []string
 	for mod := range jsFiles {
-		if mods[mod] {
+		if imported[mod] {
 			todo = append(todo, mod)
 		}
 	}
-	for len(todo) > 0 {
-		mod := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		if _, ok := kept[mod]; ok {
-			continue
-		}
-		from, ok := jsFiles[mod]
-		if !ok {
-			continue
-		}
-		kept[mod] = from
-		src, err := os.ReadFile(from)
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range jsImport.FindAllStringSubmatch(string(src), -1) {
-			todo = append(todo, path.Join(path.Dir(mod), m[1]))
-		}
+	if err := closure(todo); err != nil {
+		return nil, err
 	}
-	// A package none of whose modules is on the page keeps them all.
+	// A package none of whose modules is on the page keeps them all,
+	// and what they import: a module of a package that is on the page
+	// may be one of those.
 	onPage := map[string]bool{}
 	for mod := range kept {
 		onPage[path.Dir(mod)] = true
 	}
-	for mod, from := range jsFiles {
+	todo = nil
+	for mod := range jsFiles {
 		if !onPage[path.Dir(mod)] {
-			kept[mod] = from
+			todo = append(todo, mod)
 		}
+	}
+	if err := closure(todo); err != nil {
+		return nil, err
 	}
 	return kept, nil
 }
