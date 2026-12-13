@@ -78,7 +78,7 @@ fn deferred(s: State) -> u64 {
     return sum(s)
 }
 
-fn pick[T](a: T, b: T, first: bool) -> borrow T from a {
+fn pick[T](a: T, b: T, first: bool) -> T {
     if first { return a }
     return a
 }

@@ -19,12 +19,18 @@ struct Trip {
 }
 
 fn show(x: Named) -> string => x.title()
-fn same(x: Named) -> borrow Named => x
+
+// An interface value a function lends a part of (#608 step 11, part 7).
+struct Keep {
+    n: Named
+}
+
+fn named(k: Keep) -> Named => k.n
 fn longest(t: Trip) -> Named => t.far
 fn either(t: Trip, n: Named, pick: int) -> string {
     return show(match pick {
         0 => t.far
-        1 => same(n)
+        1 => n
         _ => t.near
     })
 }
@@ -37,7 +43,7 @@ fn main() {
     ms.push(3)
     ms.push(40)
     let t = Trip{ far: 500, near: 6 }
-    let l: Named = Loud{ name: f"lou{1}" }
+    let kl = Keep{ n: Loud{ name: f"lou{1}" } }
 
     // A scalar read from a place is copied into a box the value owns.
     let k: Named = ms[0]
@@ -45,11 +51,11 @@ fn main() {
     println(f"{show(k)} {show(k2)} {show(ms[1])} {show(t.near)}")
     let j: Named = if ms.len() > 1 { ms[1] } else { t.near }
     println(j.title())
-    println(show(if ms.len() > 5 { same(l) } else { ms[0] }))
-    println(show(if ms.len() > 1 { same(l) } else { ms[0] }))
-    let j2: Named = if ms.len() > 5 { l.copy() } else { ms[0] }
+    println(show(if ms.len() > 5 { named(kl) } else { ms[0] }))
+    println(show(if ms.len() > 1 { named(kl) } else { ms[0] }))
+    let j2: Named = if ms.len() > 5 { kl.n.copy() } else { ms[0] }
     println(j2.title())
-    println(f"{either(t, l, 0)} {either(t, l, 1)} {either(t, l, 2)}")
+    println(f"{either(t, kl.n, 0)} {either(t, kl.n, 1)} {either(t, kl.n, 2)}")
     println(longest(t).title())
     let mut v: Named = ms[0]
     v = t.near
