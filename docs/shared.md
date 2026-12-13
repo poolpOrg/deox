@@ -273,6 +273,15 @@ files; 9 refuses; 10 is the prose.
    destructor that prints, dropped and collected once, and
    `runtime.collect_cycles()` at a known point. The tutorial's folder
    tree is the first of them.
+
+   *Done.* Nothing to build: the per-task collector frees cycles of
+   shared T handles. internal/cgen/testdata/sharedcycles.dx has a parent
+   and child that point at each other (the tutorial's folder tree with
+   `parent: Option[shared Folder]` and no `weak`), a ring of three, and
+   a subject whose observers point back at it, each with a destructor
+   that prints: eight boxes alive before `runtime.collect_cycles()`,
+   none after, and each destructor run once, on both backends and
+   under ASan/UBSan with leak checks.
 5. **The recursive types** lose their handles: std/peg (45), std/regex
    (10), std/frame's expressions, their tests, tools/frontend's syntax
    tree (154), bench/lisp and bench/binarytrees where the benchmark is
