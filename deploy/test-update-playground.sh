@@ -557,5 +557,82 @@ if [ -e "$tmp/warm/root/warm/gone" ] || [ -e "$tmp/warm/root/warm.old" ] || [ -e
 	fail "install_warm left what was there before: $(ls -R "$tmp/warm/root")"
 fi
 
+# 19. nginx's Cache-Control, as both sites map it (deploy/nginx): the
+# text revalidated, the images an hour, /api/ left to the service; the
+# two maps alike; no add_header inside a location, where it would drop
+# the server's (HSTS, nosniff) for that location; and live.py's "server
+# cache", which asks the site for what the map of setup.sh's commit says.
+if command -v python3 >/dev/null 2>&1; then
+	want='/ no-cache
+/index.html no-cache
+/style.css no-cache
+/main.js no-cache
+/presets.json no-cache
+/examples/index.json no-cache
+/examples/ray.dx.html no-cache
+/assets/mascot.webp max-age=3600
+/assets/ray.webp max-age=3600
+/assets/logo.svg max-age=3600
+/api/compile -
+/api/health -'
+	for conf in deox.cc.conf deox.cc-http.conf; do
+		got=$(python3 -I "$here/../htdocs/live.py" --cache-of "$here/nginx/$conf" \
+			/ /index.html /style.css /main.js /presets.json /examples/index.json /examples/ray.dx.html \
+			/assets/mascot.webp /assets/ray.webp /assets/logo.svg /api/compile /api/health 2>&1) ||
+			fail "live.py --cache-of $conf: $got"
+		[ "$got" = "$want" ] || fail "$conf's Cache-Control map gives:
+$got"
+		grep -q '^	add_header Cache-Control \$deox_cache;$' "$here/nginx/$conf" ||
+			fail "$conf: no server-level add_header Cache-Control \$deox_cache"
+		if grep -n '^		[	]*add_header' "$here/nginx/$conf" >"$tmp/out"; then
+			fail "$conf: an add_header inside a location drops the server's there: $(cat "$tmp/out")"
+		fi
+	done
+	a=$(sed -n '/^map \$uri \$deox_cache {$/,/^}$/p' "$here/nginx/deox.cc.conf")
+	b=$(sed -n '/^map \$uri \$deox_cache {$/,/^}$/p' "$here/nginx/deox.cc-http.conf")
+	[ -n "$a" ] && [ "$a" = "$b" ] || fail "the two sites' Cache-Control maps differ"
+	python3 -I - "$here/../htdocs" "$here/.." >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server cache: $(cat "$tmp/out")"
+import sys
+sys.path.insert(0, sys.argv[1])
+import live
+live.ROOT = sys.argv[2]
+head = live.git("rev-parse", "HEAD").decode().strip()
+class Opts:
+    site = "https://example.invalid"
+    main = "origin/main"
+class Rep:
+    def __init__(self): self.lines = []
+    def ok(self, what, text): self.lines.append("ok " + text)
+    def stale(self, what, text): self.lines.append("STALE " + text)
+    def missing(self, what, text): self.lines.append("MISSING " + text)
+    def failed(self, what, text): self.lines.append("FAIL " + text)
+rules = live.cache_rules(open(f"{sys.argv[2]}/{live.CACHE_CONF}").read())
+def served(over={}):
+    return lambda url, name: over.get(url[len(Opts.site):], live.cache_of(rules, url[len(Opts.site):]))
+def run(have, get):
+    rep = Rep()
+    live.server_cache(rep, Opts, {"setup": have}, head, get)
+    return rep.lines
+# This checkout's HEAD has the map, unless it is older than it.
+if live.cache_rules(live.git("show", f"{head}:{live.CACHE_CONF}").decode()) is None:
+    print("skipped: HEAD has no map")
+    sys.exit(0)
+got = run(head, served())
+assert len(got) == 1 and got[0].startswith("ok 6 paths"), got
+got = run(head, served({"/main.js": ""}))
+assert len(got) == 1 and got[0].startswith("FAIL /main.js sends none, not no-cache"), got
+got = run(head, served({"/assets/mascot.webp": "max-age=31536000, immutable"}))
+assert len(got) == 1 and "/assets/mascot.webp sends max-age=31536000, immutable, not max-age=3600" in got[0], got
+assert run("", served()) == []
+# A commit before the map: nothing asked.
+first = live.git("rev-list", "--max-parents=0", "HEAD").decode().split()[0]
+got = run(first, lambda url, name: (_ for _ in ()).throw(AssertionError("asked " + url)))
+assert len(got) == 1 and "sets no Cache-Control" in got[0], got
+print("ok")
+EOF2
+else
+	echo "no python3: nginx's Cache-Control map is not tried"
+fi
+
 [ "$failed" = 0 ] && echo "ok: update-playground.sh's disk logic"
 exit "$failed"
