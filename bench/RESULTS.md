@@ -15,22 +15,22 @@ around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
 ## 2026-12-13, a native binary's size: what a hello world carries
 
-#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is `println("hello")`, built `-O` on linux/amd64, with `-ffunction-sections -fdata-sections -Wl,-Map` added through `DEOX_CFLAGS` so that the link map names every function. The file is 118,264 bytes:
+#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is `println("hello")`, built `-O` on linux/amd64, with `-ffunction-sections -fdata-sections -Wl,-Map` added through `DEOX_CFLAGS` so that the link map names every function. Built, the file is 118,264 bytes, 13,328 of them the symbol table and its strings; stripped, as the suite measures, it is 104,936:
 
-| section | bytes |
+| section, stripped | bytes |
 |---|---:|
-| `.text` | 64,691 |
+| `.text` | 64,787 |
 | `.eh_frame` and its header | 6,972 |
 | `.data` | 4,264 |
 | `.rodata` | 3,424 |
-| dynamic linking (`.dynsym`, `.dynstr`, `.plt`, `.got`, relocations) | about 11,000 |
-| alignment between the segments, page by page | the rest, about 28,000 |
+| dynamic linking (`.dynsym`, `.dynstr`, `.plt`, `.got`, relocations, versions) | 12,158 |
+| the ELF and section headers, and alignment between the segments | about 13,300 |
 
-C's hello has the same page alignment and dynamic linking. What differs is the runtime's 71 KB of code and data, nearly all of it one object, the runtime compiled with the program. By subsystem, from the link map:
+C's hello (`cc -O2`, stripped) is 14,472 bytes, with 629 of dynamic linking: it calls `puts` alone, where the runtime calls the C library's threads, memory, files and clock. Most of the difference is the runtime's 71 KB of code and data, nearly all of it one object, the runtime compiled with the program. By subsystem, from the link map:
 
 | what | bytes | share | when it runs |
 |---|---:|---:|---|
-| the profiler: CPU, heap and memory (`dx_prof_*`, `dx_memprof_*`) | 16,011 | 22% | when `DEOX_CPUPROFILE` or `DEOX_MEMPROFILE` is set, in any binary (SPEC §10: "profiling needs no other tool") |
+| the profiler: CPU, heap and memory (`dx_prof_*`, `dx_memprof_*`) | 16,011 | 22% | when `DEOX_CPUPROFILE` or `DEOX_MEMPROFILE` is set, in any binary (docs/implementation.md: "profiling needs no other tool", SPEC §10) |
 | the scheduler: workers, stealing, the timer, the poller, task stacks | 15,221 | 21% | always: `main` is a task |
 | backtraces: DWARF lines, demangling (`dx_bt_*`, `dx_dw_*`) | 13,020 | 18% | on a panic, and for the profiler's symbols |
 | the CPU probe's table and cgroup limits | 8,375 | 12% | at start-up: the features `@cpu` dispatches on, and the worker count a container allows |
@@ -38,9 +38,9 @@ C's hello has the same page alignment and dynamic linking. What differs is the r
 | the cycle collector and deferred drops | 3,366 | 5% | always |
 | start, exit, print, panic | 1,311 | 2% | always |
 | coverage's flush | 752 | 1% | under `-cover` |
-| the rest (stealing, scopes, random, protobuf for the profile) | 6,853 | 10% | |
+| the rest, by name not in a group above: the scheduler's `dx_steal*` (1.1 KB, which belong with it), scopes' cancels, the memory interval, random bytes, the profile's protobuf | 6,853 | 10% | |
 
-**The cause.** A deox binary carries a runtime that C's doesn't: a scheduler, a cycle collector, and panics that print where they happened. It also carries, in every binary, tools that are switched on at run time and not at build time: the profiler and the task dump. Those two are 22 KB, about a fifth of the file. The design asks for them ("profiling needs no other tool"): any shipped binary can be profiled by setting an environment variable.
+**The cause.** A deox binary carries a runtime that C's doesn't: a scheduler, a cycle collector, and panics that print where they happened. It also carries, in every binary, tools that are switched on at run time and not at build time: the profiler and the task dump. Those two are 22 KB, about a fifth of the file. The design asks for them (docs/implementation.md, citing SPEC §10): any shipped binary can be profiled by setting an environment variable.
 
 **What was considered, and declined by the user on 2026-12-13.**
 - **A build flag that leaves out the profiler and the task dump:** about 22 KB off each binary, a fifth of hello's, at the cost of profiling a binary that was not built for it.
