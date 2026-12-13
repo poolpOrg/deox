@@ -1,9 +1,10 @@
 # What a handler sees of the event: a design sketch
 
 Status: built, steps 1 to 3. It answers the web persona's survey
-line "Events and imperative bits" with three choices for the user:
-what a handler is given of the event, where the browser's default
-action is stopped, and commands for the focus and the scroll.
+line "Events and imperative bits" with three choices, which the user
+made (A, D and F): what a handler is given of the event, where the
+browser's default action is stopped, and commands for the focus and
+the scroll.
 
 Issue: [#1102](https://github.com/poolpOrg/deox/issues/1102).
 
@@ -393,7 +394,8 @@ code that exists.
    Test: `TestUIEventsBrowser`, as on the branch, whose press on a
    span inside the pad reads the place in the pad.
 
-   *Done.*
+   *Done* in #1412: `ui.on_event` and the event record, held by
+   `TestUIEventsBrowser`.
 2. **The defaults.** `ui.prevent(event)`, `ui.prevent_keys(keys)`
    and `ui.stop_propagation(event)`. `ui.stop` is already the command
    that ends the loop, hence the longer name. Each is a mark on the
@@ -418,7 +420,8 @@ code that exists.
    adds and takes away, a form no handler hears, and a delete button
    inside a clickable row.
 
-   *Done.*
+   *Done* in #1414: `ui.prevent`, `ui.prevent_keys` and
+   `ui.stop_propagation`, held by `TestUIDefaultsBrowser`.
 3. **Focus and scroll.** `ui.focus(id)`, `ui.blur(id)` and
    `ui.scroll_into_view(id)`. They share the command that changes the
    address: `Op.Navigate` became `Op.Page(s, act)`, so that a page that
@@ -443,4 +446,5 @@ code that exists.
    blur, an id not there, a batch of two focuses, and a list scrolled to
    the row just added.
 
-   *Done.*
+   *Done* in #1415: `ui.focus`, `ui.blur` and
+   `ui.scroll_into_view`, held by `TestUIFocusBrowser`.
