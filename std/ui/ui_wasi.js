@@ -102,7 +102,7 @@ let applying = null;
 const guards = new WeakMap();
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-function guard(mount, name) {
+export function guard(mount, name) {
   let g = guards.get(mount);
   if (!g) guards.set(mount, g = new Set());
   if (g.has(name)) return;

@@ -226,6 +226,25 @@ func TestUIEventsBrowser(t *testing.T) {
 	uiBrowsers(t, "uievents", filepath.Join("testdata", "uievents"), "", wantApp(want))
 }
 
+// TestUIHydrateBrowser runs testdata/uihydrate in each browser of
+// uiBrowsers (docs/hydration.md, step 1): ui.hydrate takes over a
+// mount that holds ui.html of the view, texts side by side and an
+// empty one among it, keeping a property set on an element, the text
+// typed in a field, a box unticked and an extension's attribute, and
+// patches it as run would; given HTML of another state, it builds the
+// view anew. The page's task checks each and reports.
+func TestUIHydrateBrowser(t *testing.T) {
+	uiBrowsers(t, "uihydrate", filepath.Join("testdata", "uihydrate"), "", func(t *testing.T, app, dom string) {
+		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)
+		if m == nil {
+			t.Fatalf("the page gave no report:\n%s", dom)
+		}
+		if m[1] != "ok" {
+			t.Errorf("the page found: %s", m[1])
+		}
+	})
+}
+
 // TestUIDropBrowser runs testdata/uidrop in each browser of
 // uiBrowsers (#1102): a drop's and a paste's data, address and files
 // reach ui.Event, and std/dom's typed properties read and set an
@@ -447,5 +466,94 @@ func TestTodoExample(t *testing.T) {
 	out, errs, code := cli(t, t.TempDir(), "../..", "", "test", "examples/todo")
 	if code != 0 || !strings.Contains(out, "ok: 8 passed") {
 		t.Errorf("deox test examples/todo: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestWebPageLoadsItsJS: deox web gives a page the JavaScript modules
+// it loads and no others (pageJS): a std/ui page that never hydrates
+// has std/ui's applier and std/dom's, which the applier imports, and
+// no hydrate_wasi.js; the page that hydrates has it. The browser tests
+// run both pages, so a module left out would stop one. examples/web
+// draws with std/dom and calls none of its JavaScript: its page keeps
+// std/dom's module, which the playground reads as a page that draws
+// (TestPlaygroundPage).
+func TestWebPageLoadsItsJS(t *testing.T) {
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	for _, c := range []struct {
+		src     string
+		hydrate bool
+	}{{"testdata/uibench", false}, {"testdata/uihydrate", true}, {"../../examples/web", false}} {
+		src, err := filepath.Abs(c.src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, filepath.Base(c.src))
+		if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+			t.Fatalf("deox web %s: exit %d\n%s%s", c.src, code, o, errs)
+		}
+		for _, f := range []string{"ui/ui_wasi.js", "dom/dom_wasi.js"} {
+			if f == "ui/ui_wasi.js" && strings.HasSuffix(c.src, "web") {
+				continue // examples/web has no std/ui
+			}
+			if _, err := os.Stat(filepath.Join(out, "js", f)); err != nil {
+				t.Errorf("%s: js/%s is not written: %v", c.src, f, err)
+			}
+		}
+		_, err = os.Stat(filepath.Join(out, "js", "ui", "hydrate_wasi.js"))
+		if has := err == nil; has != c.hydrate {
+			t.Errorf("%s: js/ui/hydrate_wasi.js written: %v, want %v", c.src, has, c.hydrate)
+		}
+	}
+}
+
+// TestJSImportForms: pageJS follows a module's imports of the other
+// modules it needs by each form a relative one is written in, and every
+// relative import of std's JavaScript is one of them, so a module std
+// adds is not left off a page.
+func TestJSImportForms(t *testing.T) {
+	src := `import { a } from "./a.js";
+import * as b from '../b/b.js';
+import "./c.js";
+const d = await import("./d.js");
+import { x } from "x";
+`
+	var got []string
+	for _, m := range jsImport.FindAllStringSubmatch(src, -1) {
+		got = append(got, m[1])
+	}
+	if want := []string{"./a.js", "../b/b.js", "./c.js", "./d.js"}; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("jsImport found %q, want %q", got, want)
+	}
+	relative := regexp.MustCompile(`["'](\.\.?/[^"']+\.js)["']`)
+	err := filepath.WalkDir("../../std", func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".js") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		found := map[string]bool{}
+		for _, m := range jsImport.FindAllStringSubmatch(string(b), -1) {
+			found[m[1]] = true
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			if !strings.Contains(line, "import") {
+				continue
+			}
+			for _, m := range relative.FindAllStringSubmatch(line, -1) {
+				if !found[m[1]] {
+					t.Errorf("%s imports %s in a form pageJS does not follow: %s", path, m[1], strings.TrimSpace(line))
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

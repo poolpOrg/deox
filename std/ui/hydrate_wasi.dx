@@ -1,0 +1,9 @@
+// ui.hydrate's walk (hydrate_wasi.js, docs/hydration.md), in a module
+// of its own, which only a page that hydrates imports and loads.
+
+import "js"
+
+// Walks ops, the first render of a view, over the nodes mount holds:
+// true when they are the view's, false, said on the console, at the
+// first that is not. It never calls back into the program.
+@noblock extern "js" fn adopt_ops(mount: js.Value, ops: []u8) -> bool

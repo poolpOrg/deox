@@ -143,10 +143,14 @@ fn main() {
 	for _, backend := range wasmBackends {
 		for _, debug := range []bool{false, true} {
 			name := backend
-			args := []string{"web", "-backend=" + backend, "-names"}
+			args := []string{"web", "-backend=" + backend}
 			if debug {
+				// -g alone, which keeps the name section by itself
+				// (wasmbuild's StripNames is off under -g).
 				name += "/g"
 				args = append(args, "-g")
+			} else {
+				args = append(args, "-names")
 			}
 			t.Run(name, func(t *testing.T) {
 				site := "site-" + strings.ReplaceAll(name, "/", "-")
