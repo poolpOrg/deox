@@ -377,7 +377,7 @@ func (k *kernelPass) tileWrites(fd *funcDecl, tiles map[*types.Var]bool) {
 				break
 			}
 			if v := tileOf(ix.X); v != nil && (len(ix.Index) != 1 || !own(ix.Index[0])) {
-				c.errorf(ix.At, "%s is shared by the group, and an invocation writes it only at its own place: write %s[gpu.local_index()], and read the others' after a gpu.barrier()", v.Name(), v.Name())
+				c.errorf(ix.At, "%s is group memory, and an invocation writes it only at its own place: write %s[gpu.local_index()], and read the others' after a gpu.barrier()", v.Name(), v.Name())
 			}
 		case *ast.IndexExpr:
 			if tileOf(s.X) != nil {
@@ -396,7 +396,7 @@ func (k *kernelPass) tileWrites(fd *funcDecl, tiles map[*types.Var]bool) {
 			return true
 		}
 		if v, ok := c.info.Uses[id].(*types.Var); ok && tiles[v] {
-			c.errorf(id.At, "%s is shared by the group: index it, %s[gpu.local_index()] to write and %s[k] to read; another function cannot be given it", v.Name(), v.Name(), v.Name())
+			c.errorf(id.At, "%s is group memory: index it, %s[gpu.local_index()] to write and %s[k] to read; another function cannot be given it", v.Name(), v.Name(), v.Name())
 		}
 		return true
 	})
