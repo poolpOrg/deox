@@ -180,6 +180,8 @@ is often clearer than either.
 `range`, `map`, `filter`, `take`, `enumerate` and `zip` are lazy
 adapters over anything with a `next` method; `collect` makes a `List`,
 and `fold`, `count`, `any` and `all` consume one. A plain `for` loop is
-just as good and often reads better.
+just as good and often reads better. In a `for` loop, `enumerate` also
+walks a list, a slice or an array where it lies, each element with its
+index: `for (i, x) in enumerate(xs)`.
 
 Next: [generics and interfaces](09-generics-and-interfaces.md).

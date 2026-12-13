@@ -1006,6 +1006,10 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 
 // expr checks e with an optional expected type.
 func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
+	if op, ok := c.prechecked[e]; ok {
+		delete(c.prechecked, e)
+		return op
+	}
 	if lit := c.info.Literals[e]; lit != nil {
 		// Checked again, as an operator's operand is in the call it
 		// becomes: the type it took through its from_literal.
@@ -3602,6 +3606,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 				}
 				return c.invalidOp(id.At)
 			}
+		}
+		if op, ok := c.enumerateValue(e, id); ok {
+			return op
 		}
 	}
 	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {

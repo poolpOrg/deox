@@ -400,6 +400,9 @@ pub struct Enumerated[I: Iterator] {
 }
 
 /// An iterator over (index, element) pairs, the index counting from 0.
+/// As a for loop's iterable over a pair, for (i, x) in enumerate(xs),
+/// it also takes a List, a slice or an array, which the loop walks in
+/// place as for x in xs does, borrowed (SPEC §2.9).
 pub fn enumerate[I: Iterator](it: I) -> Enumerated[I] => Enumerated[I]{ it: it, i: 0 }
 
 /// The next element with its index, or None at the end.

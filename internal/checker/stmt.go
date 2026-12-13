@@ -1253,16 +1253,20 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 		return
 	}
 	c.openXl(s)
-	if lit, ok := unparenExpr(s.Iter).(*ast.ArrayLit); ok && lit.Type == nil {
-		// for x in [a, b, c]: the literal is only walked, and an array
-		// walks as a List does without allocating one.
-		if c.arrayArgs == nil {
-			c.arrayArgs = map[*ast.ArrayLit]bool{}
-		}
-		c.arrayArgs[lit] = true
+	iter := c.enumerateFor(s)
+	if iter == nil {
+		c.walkedLiteral(s.Iter)
+		iter = c.valueExpr(s.Iter, nil, "for")
 	}
-	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
+	if _, tuple := s.Pattern.(*ast.TuplePat); tuple && s.Comma.IsValid() {
+		// for i, x in xs: said once, and the loop's body checked with
+		// its names unknown (#1540). The tuple is the parser's: a
+		// lowered loop, a command literal's {..xs}, has every position
+		// set, Comma too, and one name.
+		c.forComma(s, iter)
+		iter = c.invalidOp(s.Iter.Pos())
+	}
 	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {
 		// {..xs} in a command literal, lowered to this loop.
 		c.errorf(s.Iter.Pos(), "{..%s} spreads a list, an array or a slice into arguments, and %s is a %s; write {%s} for one argument", text, text, iter.typ, text)
@@ -1273,8 +1277,13 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	if iter.mode != invalid {
 		ii := c.iterElem(iter, s.Iter.Pos())
 		if ii != nil {
+			ii.Enumerated = s.Enumerate != nil
 			c.info.Iters[s] = ii
 			elem, borrowed := ii.Elem, ii.Borrowed
+			if ii.Enumerated {
+				// The pair the pattern takes: the index and the element.
+				elem = &types.Tuple{Elems: []types.Type{types.Typ[types.Int], ii.Elem}}
+			}
 			if !c.irrefutable(s.Pattern, elem) {
 				c.errorf(s.Pattern.Pos(), "a for pattern must always match")
 			}

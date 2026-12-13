@@ -1,0 +1,206 @@
+// Stored operations and reproducible execution over the native simulator.
+
+import "math/random"
+
+/// One circuit instruction. Wire indices and masks use qubit zero as
+/// the least significant bit. Circuit builders validate all operands.
+pub enum Operation {
+    /// A gate, target wire, and mask of controls that must all be one.
+    Apply(Gate, int, int)
+    /// Measure a wire into a classical bit, overwriting that bit.
+    Measure(int, int)
+    /// Measure a wire and conditionally flip it to zero.
+    Reset(int)
+    /// Apply a gate to a wire when a classical bit equals a value.
+    If(Gate, int, int, bool)
+}
+
+/// A copyable classical circuit description with private validated
+/// operations. It owns no physical qubits. Classical bits start at zero
+/// for each execution; measurement results use little-endian bit order.
+pub struct Circuit {
+    n: int
+    bits: int
+    ops: List[Operation]
+}
+
+/// An empty circuit on 1..30 qubits and 0..30 classical bits. Panics
+/// outside those bounds; constructing a circuit allocates no state vector.
+pub fn circuit(qubits: int, bits: int) -> Circuit {
+    if qubits < 1 || qubits > 30 { panic("quantum: circuit needs 1..30 qubits") }
+    if bits < 0 || bits > 30 { panic("quantum: circuit needs 0..30 classical bits") }
+    return Circuit{ n: qubits, bits: bits, ops: [Operation][] }
+}
+
+/// The number of quantum wires.
+pub fn (c: Circuit) qubits() -> int => c.n
+
+/// The number of classical result bits.
+pub fn (c: Circuit) classical_bits() -> int => c.bits
+
+/// The instructions in execution order, as a read-only view.
+pub fn (c: Circuit) operations() -> []Operation => c.ops[..]
+
+fn want_bit(bits: int, bit: int) {
+    if bit < 0 || bit >= bits { panic("quantum: classical bit index out of range") }
+}
+
+fn control_mask(n: int, controls: []int, target: int) -> int {
+    want_qubit(n, target)
+    let mut mask: int = 0
+    for q in controls {
+        want_qubit(n, q)
+        if q == target { panic("quantum: control equals target") }
+        let bit = (1 as int) << q
+        if mask & bit != 0 { panic("quantum: repeated control wire") }
+        mask |= bit
+    }
+    return mask
+}
+
+/// Apply a gate when every control is one. Empty controls mean an
+/// unconditional gate. Panics on invalid, repeated or overlapping wires,
+/// or a non-unitary gate, before modifying the state.
+pub fn (s: mut State) multi_controlled(g: Gate, controls: []int, target: int) {
+    let mask = control_mask(s.n, controls, target)
+    if !g.is_unitary(1e-12) { panic("quantum: non-unitary gate") }
+    s.apply_masked(g, target, mask)
+}
+
+/// Measure and prepare a wire in zero. Returns its measured value.
+/// The sample and collapse have the same contract as measure.
+pub fn (s: mut State) reset(target: int, sample: float) -> bool {
+    let one = s.measure(target, sample)
+    if one { s.apply(x(), target) }
+    return one
+}
+
+/// Append an unconditional gate, validating its target and unitarity.
+pub fn (c: mut Circuit) apply(g: Gate, target: int) => c.multi_controlled(g, [], target)
+
+/// Append a gate controlled by one distinct wire.
+pub fn (c: mut Circuit) controlled(g: Gate, control: int, target: int) {
+    c.multi_controlled(g, [control], target)
+}
+
+/// Append a gate controlled by all listed wires. Empty controls are
+/// unconditional. Panics on invalid/repeated wires or a non-unitary gate.
+pub fn (c: mut Circuit) multi_controlled(g: Gate, controls: []int, target: int) {
+    let mask = control_mask(c.n, controls, target)
+    if !g.is_unitary(1e-12) { panic("quantum: non-unitary gate") }
+    c.ops.push(Operation.Apply(g, target, mask))
+}
+
+/// Exchange two distinct wires, decomposed into three controlled X gates.
+pub fn (c: mut Circuit) swap(a: int, b: int) {
+    let _ = control_mask(c.n, [a], b)
+    c.controlled(x(), a, b)
+    c.controlled(x(), b, a)
+    c.controlled(x(), a, b)
+}
+
+/// Append measurement into a classical bit, overwriting its old value.
+pub fn (c: mut Circuit) measure(target: int, bit: int) {
+    want_qubit(c.n, target)
+    want_bit(c.bits, bit)
+    c.ops.push(Operation.Measure(target, bit))
+}
+
+/// Append a reset to zero, discarding the measured value.
+pub fn (c: mut Circuit) reset(target: int) {
+    want_qubit(c.n, target)
+    c.ops.push(Operation.Reset(target))
+}
+
+/// Append a gate conditional on one classical bit. Unwritten bits are
+/// zero. Panics on invalid operands before modifying the circuit.
+pub fn (c: mut Circuit) if_apply(g: Gate, target: int, bit: int, value: bool) {
+    want_qubit(c.n, target)
+    want_bit(c.bits, bit)
+    if !g.is_unitary(1e-12) { panic("quantum: non-unitary gate") }
+    c.ops.push(Operation.If(g, target, bit, value))
+}
+
+/// Append another circuit using the same wire and classical bit numbers.
+/// Counts must match. To append a circuit to itself, first assign it to
+/// another variable: the checker forbids reading c in the call c.append(c).
+pub fn (c: mut Circuit) append(other: Circuit) {
+    if c.n != other.n || c.bits != other.bits { panic("quantum: circuit sizes differ") }
+    for op in other.ops { c.ops.push(op) }
+}
+
+/// Whether every operation is a unitary gate, without measurement,
+/// reset or classical conditions. An empty circuit is unitary.
+pub fn (c: Circuit) is_unitary() -> bool {
+    for op in c.ops {
+        match op {
+            Apply(_, _, _) => { }
+            _              => { return false }
+        }
+    }
+    return true
+}
+
+/// Reverse the order and adjoint each gate; None for a circuit with
+/// measurement, reset or classical conditions. Keeps both register sizes.
+pub fn (c: Circuit) adjoint() -> Circuit? {
+    if !c.is_unitary() { return None }
+    let mut out = circuit(c.n, c.bits)
+    for k in 0..c.ops.len() {
+        match c.ops[c.ops.len() - 1 - k] {
+            Apply(g, target, mask) => out.ops.push(Operation.Apply(g.adjoint(), target, mask))
+            _                      => { }
+        }
+    }
+    return Some(out)
+}
+
+/// Execute unitary operations on an existing state. Panics on a size
+/// mismatch or a non-unitary instruction before changing the state.
+pub fn (c: Circuit) run_unitary(state: mut State) {
+    if state.n != c.n { panic("quantum: circuit and state sizes differ") }
+    if !c.is_unitary() { panic("quantum: use run for a circuit with measurement or conditions") }
+    for op in c.ops {
+        match op {
+            Apply(g, target, mask) => state.apply_masked(g, target, mask)
+            _                      => { }
+        }
+    }
+}
+
+/// Execute on an existing state and return packed classical bits. Each
+/// measurement/reset consumes one RNG float, even for a certain outcome;
+/// gates consume none. Classical bits are cleared before each run.
+pub fn (c: Circuit) run(state: mut State, rng: mut random.Rng) -> int {
+    if state.n != c.n { panic("quantum: circuit and state sizes differ") }
+    let mut result: int = 0
+    for op in c.ops {
+        match op {
+            Apply(g, target, mask)    => state.apply_masked(g, target, mask)
+            Measure(target, bit)      => {
+                let mask = (1 as int) << bit
+                if state.measure(target, rng.float()) { result |= mask } else { result &= ~mask }
+            }
+            Reset(target)             => { let _ = state.reset(target, rng.float()) }
+            If(g, target, bit, value) => {
+                if (result & ((1 as int) << bit) != 0) == value { state.apply_masked(g, target, 0) }
+            }
+        }
+    }
+    return result
+}
+
+/// Execute count independent shots from zero, using one seeded RNG stream.
+/// Returns packed classical results in shot order; measures only explicit
+/// instructions. count must be nonnegative. max_bytes has basis_zero's
+/// contract per state; it does not bound circuit or result-list storage.
+pub fn (c: Circuit) shots(count: int, seed: u64, max_bytes: int) -> List[int] {
+    if count < 0 { panic("quantum: shot count must be nonnegative") }
+    let mut results = List[int].with_capacity(count)
+    let mut rng = random.seed(seed)
+    for _ in 0..count {
+        let mut state = basis_zero(c.n, max_bytes)
+        results.push(c.run(&state, &rng))
+    }
+    return results
+}

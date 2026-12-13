@@ -161,7 +161,9 @@ no DOM.
   `ui.on_input(f)` sends `f(text)`; `ui.on_key(key, m)` sends `m` for
   that key; `ui.on_event(name, f)` and `ui.on_pointer_down(f)` send
   what `f` makes of a `ui.Event`, where the pointer was, the button and
-  the keys held (docs/web-events.md), and only a page that uses them
+  the keys held (docs/web-events.md), and for a drop or a paste the
+  text, the first address and the number of files it carries (a drop
+  is heard where `ui.prevent("dragover")` is set); only a page that uses them
   pays for reading the event. `ui.prevent(event)` and
   `ui.prevent_keys(keys)` stop the browser's default for an event or
   for some keys in the element, and `ui.stop_propagation(event)` keeps
@@ -808,7 +810,10 @@ The user's answers to the questions this page first left open:
 - **Hydration.** Whether the page takes over the HTML the server
   rendered, attaching its handlers to the elements already there,
   rather than rendering it again; and whether that is a step of this
-  plan or a later one.
+  plan or a later one. docs/hydration.md sets out the choices (how the
+  page gets the state, what a difference does, what the person did
+  before the page took over); the user took its recommendation for
+  each on 2026-12-13, and its steps are to be built.
 - **The reference framework.** Preact, for the JavaScript most pages
   use, or Leptos, for another language compiled to WebAssembly.
 - **Local state.** Whether a component may keep state its parent does

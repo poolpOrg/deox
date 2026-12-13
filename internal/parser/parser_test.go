@@ -161,6 +161,20 @@ func TestFString(t *testing.T) {
 	}
 }
 
+// for i, x in xs, Go's spelling, is read as the tuple pattern (i, x)
+// with its comma kept, for the checker to say what deox writes (#1540).
+func TestForComma(t *testing.T) {
+	f := parseOK(t, "fn main() {\n    for i, x in xs => g(i, x)\n}")
+	s := f.Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.ForStmt)
+	tp, ok := s.Pattern.(*ast.TuplePat)
+	if !ok || len(tp.Elems) != 2 || !s.Comma.IsValid() || s.Comma.Col != 10 {
+		t.Fatalf("for i, x: %s", ast.Sprint(s))
+	}
+	if s := parseOK(t, "fn main() {\n    for (i, x) in xs => g(i, x)\n}").Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.ForStmt); s.Comma.IsValid() {
+		t.Fatalf("for (i, x) has no comma of its own: %s", ast.Sprint(s))
+	}
+}
+
 func TestInterfaceReceiverMode(t *testing.T) {
 	f := parseOK(t, "interface It { type Item\n fn next(mut) -> Option[Item] }")
 	d := f.Decls[0].(*ast.InterfaceDecl)
@@ -967,8 +981,8 @@ func TestSharedWord(t *testing.T) {
 		t.Errorf("tile: group [8]u32: Shared %v, mode %v", p.Shared, p.Mode)
 	}
 	for src, want := range map[string]string{
-		"fn f() {\n    let s = x25519.shared(a, b)\n}\n":               "x25519.agree(a, b)",
-		"fn f(k: Key) {\n    discard k.shared(p)?\n}\n":                 "k.agree(p)?",
+		"fn f() {\n    let s = x25519.shared(a, b)\n}\n": "x25519.agree(a, b)",
+		"fn f(k: Key) {\n    discard k.shared(p)?\n}\n":  "k.agree(p)?",
 	} {
 		_, perr := ParseFile("t.dx", []byte(src))
 		errs, _ := perr.(ErrorList)

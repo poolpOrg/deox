@@ -265,6 +265,12 @@ type Checker struct {
 	// patDerefs are the boxes the subject being matched was read
 	// through, for the bindings of its pattern to remember.
 	patDerefs []xlDeref
+	// prechecked holds an operand checked already, for expr to return
+	// once instead of checking its expression again (enumerateFor). An
+	// entry is put just before the call that holds the expression is
+	// checked, and that check takes it out: one left behind would stand
+	// for the expression in a later check of another instance.
+	prechecked map[ast.Expr]*operand
 	// bare is the if or match being checked with no expected type, and
 	// the bare variants its branches end in (barevariant.go).
 	bare *bareFrame

@@ -1635,7 +1635,20 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: List[Attr]) -
         s.attrs = attrs
         s.label = label
         s.label_at = label_at
-        s.pattern = some_pat(p.parse_pattern()?)
+        let first = p.parse_pattern()?
+        if p.is(Kind.Comma) {
+            // for i, x in xs, Go's: read as (i, x), which the checker
+            // refuses with the form deox writes (#1540).
+            s.comma = p.tok.pos
+            p.next()
+            let mut elems = [Pattern][]
+            let at = first.pos()
+            elems.push(first)
+            elems.push(p.parse_pattern()?)
+            s.pattern = some_pat(Pattern.TuplePat(TuplePat{ at: at, elems: elems, end: s.comma }))
+        } else {
+            s.pattern = some_pat(first)
+        }
         discard p.expect(Kind.In)?
         s.iter = some_expr(p.parse_header_expr()?)
         s.body = some_block(p.parse_body()?)

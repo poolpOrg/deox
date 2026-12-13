@@ -2078,7 +2078,18 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.pushScope()
 		at := l.tmp()
 		l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", at, el.size, items, cur)
-		l.bindPattern(s.Pattern, elem, at, false)
+		if ii.Enumerated {
+			// for (i, x) in enumerate(xs): the index, from a slot of
+			// its own so that the body never reaches the counter, then
+			// the element.
+			tp := s.Pattern.(*ast.TuplePat)
+			ix := l.allocaPlain("i64", 8, "enum.i")
+			l.emit("store i64 %s, ptr %s", cur, ix)
+			l.bindPattern(tp.Elems[0], types.Typ[types.Int], ix, false)
+			l.bindPattern(tp.Elems[1], elem, at, false)
+		} else {
+			l.bindPattern(s.Pattern, elem, at, false)
+		}
 		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 		l.stmts(s.Body.Stmts)
 		l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]

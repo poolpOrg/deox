@@ -1,0 +1,232 @@
+// What a drop or a paste carries, and an element's properties read
+// with their types (cmd/deox's TestUIDropBrowser, #1102). A task drops
+// text, an address and a file on a bin, pastes text in a field, and
+// reads a checkbox, a select, a file input and a scrolled box through
+// std/dom's typed properties; it compares each with what it set or
+// sent, and writes what it found in #verdict.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    dropped: string
+    pasted: string
+    verdict: string
+}
+
+enum Msg {
+    Dropped(e: ui.Event)
+    Pasted(e: ui.Event)
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Dropped(e)    => p.dropped = f"{e.data}|{e.url}|{e.files}"
+        Pasted(e)     => p.pasted = f"{e.data}|{e.url}|{e.files}"
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    return ui.el("main", [ui.id("app")], [
+        // A drop is heard only where dragover's default is stopped.
+        ui.div([
+            ui.id("bin"),
+            ui.prevent("dragover"),
+            ui.on_event("drop", fn(e) => Dropped(e: e)),
+        ], [ui.text("bin")]),
+        ui.p([ui.id("dropped")], [ui.text(p.dropped)]),
+        ui.input([ui.id("field"), ui.on_event("paste", fn(e) => Pasted(e: e))]),
+        ui.p([ui.id("pasted")], [ui.text(p.pasted)]),
+        ui.input([ui.id("tick"), ui.attr("type", "checkbox")]),
+        ui.el("select", [ui.id("pick")], [
+            ui.el("option", [ui.attr("value", "a")], [ui.text("A")]),
+            ui.el("option", [ui.attr("value", "b")], [ui.text("B")]),
+        ]),
+        ui.input([ui.id("upload"), ui.attr("type", "file"), ui.attr("multiple", "")]),
+        ui.div([ui.id("box"), ui.style("height", "40px"), ui.style("overflow", "auto")], [
+            ui.div([ui.style("height", "400px")], [ui.text("tall")]),
+        ]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn object() -> js.Value => js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+
+fn event(name: string) -> js.Value {
+    let init = object()
+    init.set("bubbles", js.Value.from_bool(true))
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get("Event").new(args[..]) or panic("no Event")
+}
+
+// A new JavaScript object made by the global constructor ctor.
+fn make(ctor: string, args: List[js.Value]) -> js.Value {
+    return js.global().get(ctor).new(args[..]) or panic(f"no {ctor}")
+}
+
+fn call(v: js.Value, method: string, args: List[js.Value]) -> js.Value {
+    match v.call(method, args[..]) {
+        Ok(r)  => return r
+        Err(e) => panic(f"{method}: {e.message()}")
+    }
+}
+
+// A DataTransfer holding text, an address list (a comment, then the
+// address) and, when file is not "", a file of that name.
+fn transfer(text: string, urls: string, file: string) -> js.Value {
+    let dt = make("DataTransfer", [])
+    discard call(dt, "setData", [js.Value.from_string("text/plain"), js.Value.from_string(text)])
+    if urls != "" {
+        discard call(dt, "setData", [
+            js.Value.from_string("text/uri-list"),
+            js.Value.from_string(urls),
+        ])
+    }
+    if file != "" {
+        let parts = make("Array", [])
+        discard call(parts, "push", [js.Value.from_string("x")])
+        let f = make("File", [parts, js.Value.from_string(file)])
+        discard call(dt.get("items"), "add", [f])
+    }
+    return dt
+}
+
+// A DataTransfer whose text ends in half a surrogate pair, "x" then
+// U+D83D, and whose address begins with the other half, U+DE00 then
+// "y": the page must not join them into one character.
+fn split_pair() -> js.Value {
+    let text = call(js.global().get("String"), "fromCharCode", [
+        js.Value.from_f64(120.0),
+        js.Value.from_f64(55357.0),
+    ])
+    let url = call(js.global().get("String"), "fromCharCode", [
+        js.Value.from_f64(56832.0),
+        js.Value.from_f64(121.0),
+    ])
+    let dt = make("DataTransfer", [])
+    discard call(dt, "setData", [js.Value.from_string("text/plain"), text])
+    discard call(dt, "setData", [js.Value.from_string("text/uri-list"), url])
+    return dt
+}
+
+// Sends the event kind (DragEvent, ClipboardEvent) named name on #id,
+// carrying dt under field. False, and nothing sent, when the event the
+// script made does not carry dt's text: Firefox gives a paste made by
+// a script an empty clipboard, where a person's paste has its text.
+fn send(id: string, kind: string, name: string, field: string, dt: js.Value) -> bool {
+    let init = object()
+    init.set("bubbles", js.Value.from_bool(true))
+    init.set("cancelable", js.Value.from_bool(true))
+    init.set(field, dt)
+    let ev = make(kind, [js.Value.from_string(name), init])
+    let want = call(dt, "getData", [js.Value.from_string("text/plain")]).as_string() or ""
+    let carried = ev.get(field)
+    if carried.kind() != "object" || (call(carried, "getData", [js.Value.from_string("text/plain")]).as_string() or "") != want {
+        return false
+    }
+    discard call(element(id).value(), "dispatchEvent", [ev])
+    settle()
+    return true
+}
+
+// Notes in wrong what was got at step when it is not want.
+fn expect(wrong: mut List[string], step: string, got: string, want: string) {
+    if got != want { wrong.push(f"{step}: {got}, not {want}") }
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    // A drop: text of two lines with a letter of two bytes, an address
+    // after a comment line, and a file.
+    if send("bin", "DragEvent", "drop", "dataTransfer", transfer("é\nb", "# a comment\r\nhttps://example.org/a", "notes.txt")) {
+        expect(&wrong, "a drop", element("dropped").text(), "é\nb|https://example.org/a|1")
+    } else {
+        wrong.push("a drop made by the page carries no data here")
+    }
+    // Half a pair at the end of the text and the other half at the
+    // start of the address: each is replaced, U+FFFD, and the two
+    // stay apart.
+    if send("bin", "DragEvent", "drop", "dataTransfer", split_pair()) {
+        expect(&wrong, "a drop of split halves", element("dropped").text(), "x\u{FFFD}|\u{FFFD}y|0")
+    }
+    // A paste: text alone, where a paste the page makes can carry it.
+    if send("field", "ClipboardEvent", "paste", "clipboardData", transfer("pasted", "", "")) {
+        expect(&wrong, "a paste", element("pasted").text(), "pasted||0")
+    }
+    // The typed properties.
+    let field = element("field")
+    field.set_input_value("typed")
+    expect(&wrong, "input_value", field.input_value(), "typed")
+    expect(&wrong, "string_property", field.string_property("value") or "none", "typed")
+    expect(&wrong, "a string read as a number", f"{field.float_property("value")}", "None")
+    let tick = element("tick")
+    expect(&wrong, "checked at first", f"{tick.checked()}", "false")
+    tick.set_checked(true)
+    expect(&wrong, "checked once set", f"{tick.checked()}", "true")
+    expect(&wrong, "disabled at first", f"{tick.disabled()}", "false")
+    tick.set_disabled(true)
+    expect(&wrong, "disabled once set", f"{tick.disabled()}", "true")
+    let pick = element("pick")
+    expect(&wrong, "selected_index at first", f"{pick.selected_index()}", "Some(0)")
+    pick.set_selected_index(1)
+    expect(&wrong, "selected_index once set", f"{pick.selected_index()}", "Some(1)")
+    expect(&wrong, "the chosen value", pick.input_value(), "b")
+    pick.set_selected_index(-1)
+    expect(&wrong, "none chosen", f"{pick.selected_index()}", "None")
+    expect(&wrong, "selected_index of no select", f"{tick.selected_index()}", "None")
+    let upload = element("upload")
+    expect(&wrong, "no files yet", strings.join(upload.file_names(), ","), "")
+    let files = transfer("", "", "a.txt")
+    discard call(files.get("items"), "add", [
+        make("File", [make("Array", []), js.Value.from_string("b.png")]),
+    ])
+    upload.set_property("files", files.get("files"))
+    expect(&wrong, "file_names", strings.join(upload.file_names(), ","), "a.txt,b.png")
+    expect(&wrong, "file_names of a text field", strings.join(field.file_names(), ","), "")
+    let b = element("box")
+    b.set_scroll_top(25.0)
+    expect(&wrong, "scroll_top", f"{b.scroll_top() as int}", "25")
+    expect(&wrong, "scroll_left", f"{b.scroll_left() as int}", "0")
+    expect(&wrong, "tag", b.tag(), "div")
+    expect(&wrong, "namespace", b.namespace(), "http://www.w3.org/1999/xhtml")
+    expect(&wrong, "tag of text", dom.create_text("t").tag(), "")
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_input_value(verdict)
+        discard call(element("verdict").value(), "dispatchEvent", [event("input")])
+        return Ok(())
+    })
+    let page = ui.run(mount, Page{ dropped: "", pasted: "", verdict: "" })
+    println(f"the component stopped: {page.verdict}")
+}
