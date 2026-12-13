@@ -261,8 +261,12 @@ var jsImport = regexp.MustCompile(`(?:\bfrom|\bimport\s*\(|\bimport)\s*["'](\.\.
 // functions of every package the program checked, that its page loads:
 // those whose functions the built module imports, for the host loads a
 // module when the program imports a function of it, and every module
-// they import in turn. A page that never calls ui.hydrate is given no
-// hydrate_wasi.js (docs/hydration.md).
+// they import in turn. A module is left out only where another of its
+// package's is on the page, so that the list still names every package
+// the program imports: the playground shows a page's frame when the
+// list holds std/dom's module (htdocs/playground.js), and a program
+// that draws with std/dom may call none of its JavaScript. A page that
+// never calls ui.hydrate is given no hydrate_wasi.js (docs/hydration.md).
 func pageJS(module string, jsFiles map[string]string) (map[string]string, error) {
 	data, err := os.ReadFile(module)
 	if err != nil {
@@ -296,6 +300,16 @@ func pageJS(module string, jsFiles map[string]string) (map[string]string, error)
 		}
 		for _, m := range jsImport.FindAllStringSubmatch(string(src), -1) {
 			todo = append(todo, path.Join(path.Dir(mod), m[1]))
+		}
+	}
+	// A package none of whose modules is on the page keeps them all.
+	onPage := map[string]bool{}
+	for mod := range kept {
+		onPage[path.Dir(mod)] = true
+	}
+	for mod, from := range jsFiles {
+		if !onPage[path.Dir(mod)] {
+			kept[mod] = from
 		}
 	}
 	return kept, nil

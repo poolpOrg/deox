@@ -473,7 +473,10 @@ func TestTodoExample(t *testing.T) {
 // it loads and no others (pageJS): a std/ui page that never hydrates
 // has std/ui's applier and std/dom's, which the applier imports, and
 // no hydrate_wasi.js; the page that hydrates has it. The browser tests
-// run both pages, so a module left out would stop one.
+// run both pages, so a module left out would stop one. examples/web
+// draws with std/dom and calls none of its JavaScript: its page keeps
+// std/dom's module, which the playground reads as a page that draws
+// (TestPlaygroundPage).
 func TestWebPageLoadsItsJS(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
@@ -483,7 +486,7 @@ func TestWebPageLoadsItsJS(t *testing.T) {
 	for _, c := range []struct {
 		src     string
 		hydrate bool
-	}{{"testdata/uibench", false}, {"testdata/uihydrate", true}} {
+	}{{"testdata/uibench", false}, {"testdata/uihydrate", true}, {"../../examples/web", false}} {
 		src, err := filepath.Abs(c.src)
 		if err != nil {
 			t.Fatal(err)
@@ -493,6 +496,9 @@ func TestWebPageLoadsItsJS(t *testing.T) {
 			t.Fatalf("deox web %s: exit %d\n%s%s", c.src, code, o, errs)
 		}
 		for _, f := range []string{"ui/ui_wasi.js", "dom/dom_wasi.js"} {
+			if f == "ui/ui_wasi.js" && strings.HasSuffix(c.src, "web") {
+				continue // examples/web has no std/ui
+			}
 			if _, err := os.Stat(filepath.Join(out, "js", f)); err != nil {
 				t.Errorf("%s: js/%s is not written: %v", c.src, f, err)
 			}
