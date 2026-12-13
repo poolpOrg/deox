@@ -68,6 +68,7 @@ import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
+import "crypto/subtle"
 import "encoding/binary"
 import "internal/ct"
 
@@ -520,7 +521,12 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
     // nothing is decrypted unless the message is authentic.
     let mask = c.ctr32(high, low, zero_block)?
     if !hmac.equal(c.tag(mask, ciphertext, aad), sealed[n..]) { return Err(aead.Error.Authentication) }
-    out.push(c.ctr32(high, next_block(low), ciphertext)?)
+    // ctr32's string holds the plaintext and goes no further than out:
+    // zeroed where it lies, before its buffer goes back to the heap
+    // (#1387). Its only other copy is the one appended to out.
+    let mut plain = c.ctr32(high, next_block(low), ciphertext)?
+    out.push(plain)
+    discard subtle.wipe_string(&plain)
     return Ok(())
 }
 

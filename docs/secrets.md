@@ -1118,6 +1118,18 @@ Each step stands alone, with its own test:
      `deox run`, `-hardening=off` too, the test, bench and fuzz
      binaries of `deox test`, and the REPL's host (`TestBindNow`,
      `TestHardenedELF`, `TestHostBindsNow`).
+   - *AES-GCM's open and the heap (#1387).* A stack scrub reaches no
+     freed block, so a plaintext the caller did not get must never lie
+     in one. `open` and `open_to` reserve `out`'s room for the whole
+     plaintext before the first block is decrypted: no append
+     reallocates it with plaintext in it, and a forged open gives
+     nothing back to the heap that holds any. The portable path, which
+     decrypts only once the tag is right, decrypted into a string of
+     its own and appended it to `out`, and that string went back to
+     the heap unwiped, a copy of the plaintext the caller got; it is
+     zeroed where it lies once it is appended. `TestAesGcmHeap`
+     (internal/cgen) holds both, on both backends and every dispatch
+     path, through a shim that interposes the C library's allocator.
    - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
      `open512` and the 256-bit kernels lie deeper under their callers
      than the slack, so they hold a byte of secret storage (`Held`):

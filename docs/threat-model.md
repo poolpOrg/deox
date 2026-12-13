@@ -286,7 +286,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   since #1381): the kernels wipe the block they decrypt into, but a
   vector the C compiler spills, or the four-block kernel's and the
   256-bit ones' frames, can keep some of it below the caller until it
-  is overwritten. #1387 is open on it.
+  is overwritten. #1387 is open on it. The heap keeps none of it:
+  `out` is reserved for the whole plaintext before the first block is
+  decrypted, so no append moves it, and the portable path, which
+  decrypts only an authentic message, zeroes the string it decrypts
+  into once it is appended (`TestAesGcmHeap`, internal/cgen).
 - **AES-GCM's key material below a call, in one debug build (#1520).**
   Measured from a caller that holds the cipher by `ref`, as QUIC does,
   so that each call is scrubbed, at 64, 255, 511, 1400 and 16384 bytes,
