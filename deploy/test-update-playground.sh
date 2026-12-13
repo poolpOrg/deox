@@ -624,9 +624,22 @@ assert len(got) == 1 and got[0].startswith("FAIL /main.js sends none, not no-cac
 got = run(head, served({"/assets/mascot.webp": "max-age=31536000, immutable"}))
 assert len(got) == 1 and "/assets/mascot.webp sends max-age=31536000, immutable, not max-age=3600" in got[0], got
 assert run("", served()) == []
-# A commit before the map: nothing asked.
-first = live.git("rev-list", "--max-parents=0", "HEAD").decode().split()[0]
-got = run(first, lambda url, name: (_ for _ in ()).throw(AssertionError("asked " + url)))
+# A commit before the map: nothing asked. Made up, so that a checkout
+# one commit deep, as CI's lint job's, has one: its config is HEAD's
+# with the map cut out.
+import re
+before = "b" * 40
+text = live.git("show", f"{head}:{live.CACHE_CONF}").decode()
+cut = re.sub(r"^map \$uri \$deox_cache \{\n.*?^\}\n", "", text, flags=re.S | re.M)
+assert cut != text and live.cache_rules(cut) is None
+real_git, real_hold = live.git, live.hold
+def git(*args, check=True):
+    if args == ("show", f"{before}:{live.CACHE_CONF}"):
+        return cut.encode()
+    return real_git(*args, check=check)
+live.git, live.hold = git, lambda opts, sha, what: None
+got = run(before, lambda url, name: (_ for _ in ()).throw(AssertionError("asked " + url)))
+live.git, live.hold = real_git, real_hold
 assert len(got) == 1 and "sets no Cache-Control" in got[0], got
 print("ok")
 EOF2
