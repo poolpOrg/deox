@@ -96,6 +96,7 @@
   },
   "examples/pack.dx": { "args": "c notes.txt notes.pack", "use": ["notes.txt"] },
   "examples/pipe.dx": { "args": "-workers 4 -limit 200" },
+  "examples/ray.dx": { "args": "ascii" },
   "examples/rx.dx": { "args": "the\\s+\\w+er poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] },
   "examples/sim.dx": { "args": "-tills 2 -customers 12 -seed 3 -v" },
   "examples/sum.dx": { "args": "poem.txt notes.txt", "use": ["poem.txt", "notes.txt"] },
