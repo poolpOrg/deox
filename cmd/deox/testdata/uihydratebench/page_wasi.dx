@@ -1,0 +1,100 @@
+// 10,000 rows taken over from the HTML a server rendered, against the
+// same rows built (cmd/deox's TestUIHydrateBench, docs/hydration.md,
+// step 3). Opened with ?arg=hydrate, the page fills its mount with
+// ui.html of the view, as a server's page would hold it, before the
+// clock starts, and takes it over with ui.hydrate; with ?arg=run it
+// builds the rows with ui.run. Either way the time is from the call to
+// the first animation frame after the render, written in #report with
+// what the task found.
+
+import "dom"
+import "js"
+import "os"
+import "strings"
+import "ui"
+
+struct Row {
+    id: int
+    label: string
+}
+
+struct Page {
+    rows: List[Row]
+    verdict: string
+}
+
+enum Msg {
+    Select(id: int)
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Select(id)    => { }
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    let mut trs = [ui.Node[Msg]][]
+    for r in p.rows {
+        trs.push(ui.keyed(r.id, ui.el("tr", [], [
+            ui.el("td", [], [ui.text(f"{r.id}")]),
+            ui.el("td", [], [ui.a([ui.on_click(Msg.Select(id: r.id))], [ui.text(r.label)])]),
+        ])))
+    }
+    return ui.el("main", [ui.id("app")], [
+        ui.el("table", [], [ui.el("tbody", [ui.id("tbody")], trs)]),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+fn now() -> float {
+    match js.global().get("performance").call("now", [js.Value][][..]) {
+        Ok(v)  => return (v.as_f64() or 0.0) as float
+        Err(e) => panic(f"performance.now: {e.message()}")
+    }
+}
+
+fn main() {
+    let mode = os.args().get(1) or "run"
+    let mut rows = [Row][]
+    for i in 0..10000 { rows.push(Row{ id: i + 1, label: f"row number {i + 1}" }) }
+    let page = Page{ rows: rows, verdict: "" }
+    let mount = dom.create("div")
+    dom.body().append(mount)
+    if mode == "hydrate" {
+        mount.set_property("innerHTML", js.Value.from_string(ui.html(page.view())))
+        element("app").set_property("served", js.Value.from_string("yes"))
+    }
+    let t0 = now()
+    // Runs once main has rendered and waits in the component's loop.
+    discard js.promise(fn() -> Result[(), Error] {
+        discard dom.frame().wait()
+        let ms = now() - t0
+        let n = element("tbody").len()
+        let kept = (element("app").string_property("served") or "") == "yes"
+        let verdict = if n != 10000 => f"{n} rows" else if mode == "hydrate" && !kept => "the rows were built, not taken over" else => f"{mode} {ms}"
+        element("verdict").set_input_value(verdict)
+        let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+        init.set("bubbles", js.Value.from_bool(true))
+        let mut args = [js.Value][]
+        args.push(js.Value.from_string("input"))
+        args.push(init)
+        let ev = js.global().get("Event").new(args[..]) or panic("no Event")
+        let mut sent = [js.Value][]
+        sent.push(ev)
+        discard element("verdict").value().call("dispatchEvent", sent[..])
+        return Ok(())
+    })
+    let done = if mode == "hydrate" => ui.hydrate(mount, page) else => ui.run(mount, page)
+    println(strings.trim_space(done.verdict))
+}

@@ -1,6 +1,6 @@
 # A page that takes over the server's HTML (hydration): a design sketch
 
-Status: being built: steps 1 and 2 are done. It answers docs/components.md's
+Status: built: steps 1 to 3 are done; step 4 waits for a page that needs it. It answers docs/components.md's
 open question on hydration with three choices. The user took the
 recommendation of each on 2026-12-13: A, C and F.
 
@@ -18,7 +18,10 @@ puts them in place of what the mount held (the applier's `MOUNT`,
 - **The work again.** Every element is made a second time: on the
   uibench page, 10,000 rows take about 0.8 seconds to make
   (TestUIBench, on a loaded machine), and the person sees the same
-  rows the whole time.
+  rows the whole time. *Measured once built (step 3):* taking the rows
+  over is no faster than making them, since the view and its list are
+  made either way and the walk costs about what the making does; the
+  two costs below are what hydration saves.
 - **What the person did meanwhile.** Text typed in a field, a ticked
   box, the focus, the scroll inside a box: they belong to the elements
   thrown away. On a slow connection the module comes seconds after
@@ -284,7 +287,41 @@ keeps").
    (choice 1's A, the list in the page's storage being, on the
    server, a file). `TestTodoBrowser` runs it both ways. TestUIBench
    gains a row: 10,000 rows server-rendered and adopted, against the
-   same rows built. This is the measure of what hydration saves.
+   same rows built, to measure what hydration saves in time.
+
+   *Done.* examples/todo built for a system is its page's server
+   (page_other.dx): `deox run examples/todo -- serve SITE [ADDR]`
+   serves a site `deox web` built, and the page with the list's first
+   render in `<div id="todo-mount">`, the first thing in its body. The
+   page (page_wasi.dx) takes that mount over with `ui.hydrate_start`
+   when it is there, and draws the list as before when it is not.
+   - The server renders the list a page makes with nothing saved, an
+     empty one, at every filter: the fragment that chooses one is the
+     page's alone and never reaches a server. A page that has a list
+     saved makes another state, and is built anew with the one console
+     line (choice C). Keeping the list in a file the server reads was
+     the note's idea; it would have been a second list beside the
+     page's storage, so the example does not.
+   - On a freestanding target, which has no HTTP server, the example
+     keeps its old stub (page_none.dx).
+   - `TestUITodoServedBrowser` builds the site and the server, checks the
+     page the server sends holds the first render, and runs the
+     selftest of `TestTodoBrowser` on it, which also checks that the
+     server's root element was kept; with `ui.start` in place of
+     `ui.hydrate_start` it fails on that.
+   - The row is a test of its own, `TestUIHydrateBench`
+     (testdata/uihydratebench), not TestUIBench, whose rows are against
+     Preact: 10,000 keyed rows, from the call to the first frame after
+     the render, the page's mount filled with the server's HTML before
+     the clock starts. In a headless Chromium on a loaded machine (load
+     19 to 36), the median of nine runs each: built, 65.7 ms; taken
+     over, 65.0 ms, 0.99 times; two runs of three gave 0.82 and 1.03.
+     So taking the rows over is no faster than building them: both
+     still make the view and write its list of operations, and the walk
+     of 10,000 rows costs about what making their elements does. What
+     hydration gives is the rest of this note: the server's elements
+     kept, with what the person typed or ticked, the focus and the
+     scroll, rather than time.
 4. **Later, if a page needs it:** the state as JSON (choice 1's B),
    with its cost measured on that page.
 
