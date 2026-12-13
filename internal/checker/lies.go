@@ -520,14 +520,23 @@ func (c *Checker) learnSliceFrom(fd *funcDecl) bool {
 }
 
 // unsaidCallee is the name of a function fd's body names whose slice is
-// lent from a parameter its body has not said, or "".
+// lent from a parameter its body has not said, or "": of several, the
+// one declared first, so that the message is the same on every run.
 func (c *Checker) unsaidCallee(fd *funcDecl) string {
+	var best *funcDecl
 	for g := range c.lies.refs[fd.obj] {
-		if gd, _ := c.funcDeclOf(g); gd != nil && gd != fd && slicesFrom(gd) && g.Sig != nil && g.Sig.From == "" {
-			return g.Name()
+		gd, _ := c.funcDeclOf(g)
+		if gd == nil || gd == fd || !slicesFrom(gd) || g.Sig == nil || g.Sig.From != "" {
+			continue
+		}
+		if best == nil || gd.file < best.file || gd.file == best.file && gd.decl.At.Offset < best.decl.At.Offset {
+			best = gd
 		}
 	}
-	return ""
+	if best == nil {
+		return ""
+	}
+	return best.decl.Name
 }
 
 // sayUnlent refuses, once every body of p is checked, a slice whose
