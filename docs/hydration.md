@@ -256,21 +256,26 @@ keeps").
    input's or a text area's `value` against its `defaultValue`, a box's
    `checked` against its `defaultChecked`, a select's options against
    their `defaultSelected`. Once the component's listeners are in place,
-   the hydrate instance of `begin` calls `replay_adopted`, which sends an
-   `input` event on each such field and select and a `change` event on
-   each such box, in the document's order, as the browser would have
-   when the person did it. The component hears them as any other: the
-   view's `on_input` is given the text and its `on_change` the change.
+   the hydrate instance of `begin` calls `replay_adopted`, which sends,
+   in the document's order, the events a browser sent when the person
+   did it: `input` on a field whose text changed; `change` on a box
+   whose tick changed, and on the radio a group's choice moved to, not
+   on the one it left; `input` then `change` on a select whose choice
+   changed. The component hears them as any other: the view's
+   `on_input` is given the text and its `on_change` the change.
    - A field the view gives no handler keeps its text, and the model
      does not learn it, as for any field today.
    - A text field's `on_change`, which a browser sends when the field
      is left, is not sent: the person has not left it.
    - Nothing is replayed after a fallback, where the view is built
      anew.
-   - `TestUIHydrateBrowser` checks the model has the typed text and the
-     untick; with the replay taken out, it fails on both.
+   - `TestUIHydrateBrowser` checks the model has the typed text, the
+     untick, a radio group's new choice (the server's is the last, so a
+     change sent to the radio left would end on it) and a select's
+     change heard by `on_change`; with the replay taken out, it fails
+     on each.
    - What it costs (gzipped, local): a page that hydrates loads
-     hydrate_wasi.js at 1,366 bytes, from 1,097; a page that does not is
+     hydrate_wasi.js at 1,380 bytes, from 1,097; a page that does not is
      14 bytes larger on uibench and 15 on examples/todo's module, the
      call being in the hydrate instance of `begin` alone.
 3. **examples/todo, served with its first render.** A small server

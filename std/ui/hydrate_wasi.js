@@ -19,8 +19,11 @@
 // Once the walk took the nodes over, replay_adopted, called when the
 // component's listeners are in place, sends the view's handlers what
 // the person did before the module loaded (docs/hydration.md, step 2):
-// an input event on each field whose text is not what the server's
-// HTML gave it, and a change event on each box whose tick is not.
+// the events a browser sent when they did it, an input event on each
+// field whose text is not what the server's HTML gave it, a change
+// event on each box whose tick is not and on the radio a group's
+// choice moved to, and input then change on a select whose choice
+// moved.
 
 import { guard } from "./ui_wasi.js";
 
@@ -94,12 +97,21 @@ export function adopt_ops(mount, view) {
   // What the person changed, against what the server's HTML gave each
   // field (its default value, tick or choice), which the walk found to
   // be the view's.
+  // The events are the ones a browser sends for the change: a box's
+  // change; a radio's on the one that became ticked alone, not on the
+  // one a group's choice unticked; a select's input then change; a
+  // field's input.
   const fields = [];
   for (const e of mount.querySelectorAll("input, textarea, select")) {
-    const box = e.type === "checkbox" || e.type === "radio";
-    if (box ? e.checked !== e.defaultChecked
-      : e.localName === "select" ? [...e.options].some((o) => o.selected !== o.defaultSelected)
-      : e.value !== e.defaultValue) fields.push([e, box ? "change" : "input"]);
+    if (e.type === "checkbox") {
+      if (e.checked !== e.defaultChecked) fields.push([e, ["change"]]);
+    } else if (e.type === "radio") {
+      if (e.checked && !e.defaultChecked) fields.push([e, ["change"]]);
+    } else if (e.localName === "select") {
+      if ([...e.options].some((o) => o.selected !== o.defaultSelected)) fields.push([e, ["input", "change"]]);
+    } else if (e.value !== e.defaultValue) {
+      fields.push([e, ["input"]]);
+    }
   }
   changed.set(mount, fields);
   return true;
@@ -109,6 +121,6 @@ export function adopt_ops(mount, view) {
 // over, in the document's order, as the browser would have when they
 // did it: the component's listeners hear them as any other.
 export function replay_adopted(mount) {
-  for (const [e, name] of changed.get(mount) ?? []) e.dispatchEvent(new Event(name, { bubbles: true }));
+  for (const [e, names] of changed.get(mount) ?? []) for (const name of names) e.dispatchEvent(new Event(name, { bubbles: true }));
   changed.delete(mount);
 }
