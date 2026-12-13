@@ -13,6 +13,41 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-13, a native binary's size: what a hello world carries
+
+#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is `println("hello")`, built `-O` on linux/amd64, with `-ffunction-sections -fdata-sections -Wl,-Map` added through `DEOX_CFLAGS` so that the link map names every function. The file is 118,264 bytes:
+
+| section | bytes |
+|---|---:|
+| `.text` | 64,691 |
+| `.eh_frame` and its header | 6,972 |
+| `.data` | 4,264 |
+| `.rodata` | 3,424 |
+| dynamic linking (`.dynsym`, `.dynstr`, `.plt`, `.got`, relocations) | about 11,000 |
+| alignment between the segments, page by page | the rest, about 28,000 |
+
+C's hello has the same page alignment and dynamic linking. What differs is the runtime's 71 KB of code and data, nearly all of it one object, the runtime compiled with the program. By subsystem, from the link map:
+
+| what | bytes | share | when it runs |
+|---|---:|---:|---|
+| the profiler: CPU, heap and memory (`dx_prof_*`, `dx_memprof_*`) | 16,011 | 22% | when `DEOX_CPUPROFILE` or `DEOX_MEMPROFILE` is set, in any binary (SPEC §10: "profiling needs no other tool") |
+| the scheduler: workers, stealing, the timer, the poller, task stacks | 15,221 | 21% | always: `main` is a task |
+| backtraces: DWARF lines, demangling (`dx_bt_*`, `dx_dw_*`) | 13,020 | 18% | on a panic, and for the profiler's symbols |
+| the CPU probe's table and cgroup limits | 8,375 | 12% | at start-up: the features `@cpu` dispatches on, and the worker count a container allows |
+| the task dump and the monitor (`dx_dump_*`, `dx_mon_scan`) | 6,414 | 9% | `DEOX_TASKDUMP`, and the monitor that finds a stuck worker |
+| the cycle collector and deferred drops | 3,366 | 5% | always |
+| start, exit, print, panic | 1,311 | 2% | always |
+| coverage's flush | 752 | 1% | under `-cover` |
+| the rest (stealing, scopes, random, protobuf for the profile) | 6,853 | 10% | |
+
+**The cause.** A deox binary carries a runtime that C's doesn't: a scheduler, a cycle collector, and panics that print where they happened. It also carries, in every binary, tools that are switched on at run time and not at build time: the profiler and the task dump. Those two are 22 KB, about a fifth of the file. The design asks for them ("profiling needs no other tool"): any shipped binary can be profiled by setting an environment variable.
+
+**What was considered, and declined by the user on 2026-12-13.**
+- **A build flag that leaves out the profiler and the task dump:** about 22 KB off each binary, a fifth of hello's, at the cost of profiling a binary that was not built for it.
+- **Address-only backtraces,** printing addresses where the runtime now reads DWARF and demangles: about 10 KB, at the cost of a panic's trace naming no lines.
+
+Neither is made. The size is what the runtime ships: a scheduler, a collector, panics that say where they happened, and tools any shipped binary can switch on.
+
 ## 2026-12-13, dot: where the time goes, by instruction counts
 
 #1038's follow-up asks why `dot` is the suite's largest loss: Zig takes 65.9 ms and Rust 481.6, against deox's 1038.8 (C backend) and 964.5 (LLVM). Timing runs are held while CI is busy, so this entry counts user-mode instructions (`perf stat -e instructions:u`). Each figure is the difference between 4,000 and 2,000 repetitions, divided by the elements: the loop alone, without start-up. Each program keeps one of the three dot products, built `-O`.
@@ -48,7 +83,7 @@ C's own program (`cc -O2`) runs about 291,000 instructions a repetition, deox's 
 **What follows.**
 - **For 1:** the suite builds Zig with `-mcpu=baseline` from now on, and Go with `GOAMD64=v1` written out. C's `cc -O2` (`-march=x86-64` on this machine) and `rustc -O` (SSE2 alone on x86_64) were baseline already. V's `-prod` was not checked: V isn't installed here.
 - **Every Zig figure measured before this entry, in every benchmark, was built for the host's processor,** on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.
-- **For 2:** the portable conversion tests for a normal number first, in its own change.
+- **For 2:** reordering the portable conversion to test for a normal number first was measured and gains nothing (47.0 instructions an element before and after on the C backend, 41.9 and 41.0 under LLVM): both compilers lay the branches out that way already, and the cost is the bit work itself. The change is not made; what stays is a test that holds the portable conversion to the processor's, bit for bit, over every f16 (#1597).
 - **For 3:** a bounds check made once before such a loop is #1592. Until then, a dot product that should run at vector speed is written over `Simd`.
 
 ## 2026-12-13, a page without its name section: −3.3 KB
