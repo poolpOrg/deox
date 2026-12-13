@@ -893,7 +893,8 @@ among several, SPEC §6.4):</p>
 }</pre>
 <p>An arm is a receive, <code>&lt;-ch</code> or <code>name = &lt;-ch</code> binding what it received,
 or a send, <code>ch &lt;- v</code>; <code>_</code> is taken when no other arm is ready, and
-without it <code>select</code> waits. The bodies follow <code>=&gt;</code> as a <code>match</code> arm's
+without it <code>select</code> waits. A receive that keeps nothing is <code>&lt;-ch</code>:
+<code>_ = &lt;-ch</code> is refused, and <code>deox fix</code> takes the <code>_ = </code> out. The bodies follow <code>=&gt;</code> as a <code>match</code> arm's
 do. <code>select</code> is not a loop: <code>break</code> and <code>continue</code> inside an arm refer
 to the enclosing loop.</p>
 <p>A task of a cancelled scope does not wait: a receive gives <code>None</code>, so
