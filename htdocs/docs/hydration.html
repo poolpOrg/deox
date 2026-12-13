@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A page that takes over the server&#x27;s HTML (hydration): a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hydration.md</b></nav>
+<main>
+<h1 id="a-page-that-takes-over-the-servers-html-hydration-a-design-sketch"><a href="#a-page-that-takes-over-the-servers-html-hydration-a-design-sketch">A page that takes over the server's HTML (hydration): a design sketch</a></h1>
+<p>Status: designed, with nothing built. It answers docs/components.md's
+open question on hydration with three choices. The user took the
+recommendation of each on 2026-12-13: A, C and F.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>A <code>std/ui</code> view touches no DOM, so <code>ui.html(view)</code> renders it anywhere:
+a server built with std/net/http can send a page's first render, and
+the browser shows it before the module has loaded. Today the page then
+throws that HTML away. <code>ui.run</code> builds the view's elements anew and
+puts them in place of what the mount held (the applier's <code>MOUNT</code>,
+<code>mount.replaceChildren</code>). That costs three things:</p>
+<ul>
+<li><strong>The work again.</strong> Every element is made a second time: on the
+uibench page, 10,000 rows take about 0.8 seconds to make
+(TestUIBench, on a loaded machine), and the person sees the same
+rows the whole time.</li>
+<li><strong>What the person did meanwhile.</strong> Text typed in a field, a ticked
+box, the focus, the scroll inside a box: they belong to the elements
+thrown away. On a slow connection the module comes seconds after
+the HTML, and a person has started to type.</li>
+<li><strong>What the elements had loaded.</strong> An image made again is fetched
+again from the cache and laid out again; a playing video starts over.</li>
+</ul>
+<p>Taking the HTML over, attaching the page's behaviour to the elements
+already there, is called hydration.</p>
+<h2 id="what-there-is-to-build-on"><a href="#what-there-is-to-build-on">What there is to build on</a></h2>
+<p><strong>Handlers need nothing per element.</strong> std/ui hears each event once, on
+the mount (<code>hear_events</code>, one listener per event name the view uses).
+The listener notes the path from the mount to the target, and deox
+finds the handlers by walking its own tree along that path (<code>sends</code>).
+So taking over the HTML is not a matter of attaching handlers. The
+listeners go on the mount as they do now. The work is making the
+document the shape the applier expects.</p>
+<p><strong>The applier addresses nodes by path.</strong> A patch names its node by the
+index of each child from the mount's first node (<code>apply_ops</code>'s
+<code>node()</code>). So the adopted document must have exactly the tree's nodes,
+text nodes included, or the first patch lands on the wrong one.</p>
+<p>**<code>ui.html</code> and the applier already agree on elements.** The browser
+tests compare the document the applier made with <code>ui.html</code> of the
+same view (<code>differs</code> in testdata/uiops), and they agree: the same
+elements, the same attributes and the same values. A server's render
+differs from the page's only where the browser's HTML parser reads
+text differently from the tree:</p>
+<ol>
+<li><strong>Two texts side by side are one text node,</strong> and an empty text is
+no node. <code>ui.html</code> writes <code>ui.text("a")</code>, <code>ui.text("")</code>,
+<code>ui.text("b")</code> as <code>ab</code>, which the parser makes one node where the
+tree has three.</li>
+<li><strong>The parser rewrites some structures and some text.</strong> A <code>tr</code>
+straight under a <code>table</code> gets a <code>tbody</code> made for it, a <code>div</code> inside
+a <code>p</code> closes the <code>p</code>, and an <code>a</code> inside an <code>a</code> closes the first. A
+newline right after <code>&lt;pre&gt;</code> or <code>&lt;textarea&gt;</code> is dropped, and a <code>\r\n</code>
+in a text becomes <code>\n</code>. A tree can hold all of these; the parsed
+document does not, so a view that has one always falls back
+(choice 2).</li>
+<li><strong>What the server writes around the render.</strong> A newline or an
+indent between the mount's tag and the render is a text node the
+tree does not have.</li>
+<li><strong>Live values.</strong> The server writes a field's <code>value</code> and a box's
+<code>checked</code> as attributes. What the person types or ticks before the
+page takes over is in the element's properties, and the model does
+not know it.</li>
+</ol>
+<p><strong>The state.</strong> The tree is the view of a state. The page has to have
+the state the server rendered, or its first patch is computed against
+a document that shows another one.</p>
+<h2 id="the-choices"><a href="#the-choices">The choices</a></h2>
+<h3 id="1-how-the-page-gets-the-state-the-server-rendered"><a href="#1-how-the-page-gets-the-state-the-server-rendered">1. How the page gets the state the server rendered</a></h3>
+<ul>
+<li><strong>(A) The page makes it again, from what the server made it from:</strong>
+the address, the page's storage, a request to the same API. Nothing
+more is sent. A page whose state comes from a request makes the
+request, and takes the HTML over once it has the answer: until then
+the person sees the server's render, which is the point.</li>
+<li><strong>(B) The server writes the state into the page.</strong> It goes in as
+JSON, std/encoding/json's typed <code>encode</code>, in a
+<code>&lt;script type="application/json"&gt;</code> beside the mount, and the page
+decodes it with <code>from_value</code>. The model must then be made of what
+json can encode (fields of its types, or types with <code>Encode</code> and
+<code>Decode</code>), and every page that uses it links the decoder.</li>
+</ul>
+<p><em>Recommended, and chosen by the user on 2026-12-13: A,</em> in the first step. It costs no bytes, puts no
+constraint on the model's type, and choice 2's check catches a state
+made differently (the data changed between the server's render and
+the page's request). B is a later step for a page whose state the
+page cannot make again, a form's half-filled draft kept on the server
+say. Its cost in bytes is measured then, on a page that needs it.</p>
+<h3 id="2-what-the-page-does-when-the-document-is-not-the-view"><a href="#2-what-the-page-does-when-the-document-is-not-the-view">2. What the page does when the document is not the view</a></h3>
+<ul>
+<li>**(C) Check while adopting, and render again at the first
+difference.** The page compares each element's tag, namespace and
+the attributes the tree names, and each text, with the tree as it
+walks the document.
+At the first difference it gives up, builds the view anew in place
+of the mount's content, as <code>ui.run</code> does today, and says once on the
+console where the difference was.</li>
+<li><strong>(D) Trust the document.</strong> The page adopts without comparing, as
+React does with an attribute that differs: a difference shows later
+as a patch on the wrong node.</li>
+<li><strong>(E) Panic</strong> at a difference.</li>
+</ul>
+<p><em>Recommended, and chosen by the user on 2026-12-13: C.</em> The comparison is the walk the adoption makes
+anyway, plus one string comparison per attribute. Its fallback is
+what every page does today, so a difference costs the work that
+hydration would have saved and nothing worse. The console line tells
+the page's author, who can fix the view or the server. D's failures
+are wrong pages that are hard to trace. E ends a page over something
+that can be repaired, which no other difference in std/ui does.</p>
+<h3 id="3-what-the-person-did-before-the-page-took-over"><a href="#3-what-the-person-did-before-the-page-took-over">3. What the person did before the page took over</a></h3>
+<ul>
+<li><strong>(F) Keep it, and tell the model.</strong> Adoption leaves the elements as
+the person left them: the focus, the scroll, a field's text, a box
+ticked. For each field whose value now differs from what the tree
+says, and that has an <code>on_input</code> handler, the page sends that
+handler the field's text, as if the person had typed it; likewise a
+box's <code>on_change</code>. The model then knows what the document shows.</li>
+<li><strong>(G) Keep it, and tell nothing.</strong> The document keeps the text; the
+model does not know it until the person types again. A submit in
+between sends the model's empty draft.</li>
+<li><strong>(H) Put the server's back.</strong> Adoption sets each field to the
+tree's value: what the person typed is lost, as it is today.</li>
+</ul>
+<p><em>Recommended, and chosen by the user on 2026-12-13: F.</em> It keeps what the person did, and the page then
+behaves as if the module had been there all along. The replay goes
+through the handlers the view already has, so it needs no new kind
+of message. A field without a handler keeps its text, as any field
+does today (docs/ui-local-state.md, "What the document already
+keeps").</p>
+<h2 id="what-hydration-does-not-cover"><a href="#what-hydration-does-not-cover">What hydration does not cover</a></h2>
+<ul>
+<li><strong>Islands, streaming and resumability.</strong> The whole view is taken
+over at once, after the module has loaded and the state is made.
+Hydrating parts of a page separately, sending the HTML in pieces,
+or resuming without running the view again are other designs.</li>
+<li><strong>The time before the module.</strong> Until the page takes over, the
+document is plain HTML. A link goes where its <code>href</code> says, and a
+form whose submission a handler would have stopped is sent to the
+server. <code>ui.prevent</code>'s marks are attributes the server wrote, but
+nothing reads them yet. A server that renders a form should answer
+its submission, or the view should give the form no <code>action</code> to
+go to.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<ol>
+<li>
+<p><strong>The applier adopts.</strong> <code>ui.hydrate(mount, state)</code> and
+<code>ui.hydrate_start(mount, state, first)</code>, beside <code>ui.run</code> and
+<code>ui.start</code>, write the first render's operations as <code>ui.start</code> does,
+after a new operation, <code>ADOPT</code>, in place of the final <code>MOUNT</code>. In
+that mode <code>apply_ops</code> walks the mount's existing nodes alongside
+the operations instead of making new ones:</p>
+<ul>
+<li><code>OPEN</code> takes the next node, which must be an element of the
+tag and namespace given;</li>
+<li><code>ATTR</code> checks the element has the attribute with that value, and
+sets up what the page reads from it, <code>ui.prevent</code>'s guards and
+<code>ui.prevent_keys</code>' keys. It writes no property: where <code>setAttr</code>
+sets a field's <code>value</code> or a box's <code>checked</code> to the tree's, adoption
+leaves what the person typed or ticked, which step 2 replays
+(choice 3's F);</li>
+<li>an attribute the tree does not name is left alone, not a
+difference. Browser extensions add their own to fields and to the
+body (<code>data-gr-*</code>, <code>data-lt-*</code>), and a check that counted them
+would make every page fall back for those readers. The document
+keeps carrying them, and no later patch touches them, since a
+patch removes only an attribute the tree wrote (decided on
+2026-12-13);</li>
+<li><code>TEXT</code> takes the next node, which must be a text node that starts
+with the text. A longer one is split after it (<code>splitText</code>), so
+merged texts come apart. An empty text gets an empty node of its
+own;</li>
+<li><code>CLOSE</code> checks no node is left in the element;</li>
+<li>whitespace around the root, between the mount's tag and the
+render, is removed, since the server's page is free to have it.</li>
+</ul>
+<p>At a difference the walk stops, and the view is built anew in
+place of the mount's content (choice 2's C). Since the walk splits
+texts as it goes, a fallback first puts back nothing: it replaces
+everything.</p>
+<p>The module's share is one operation and one entry point, paid only
+by a page that calls <code>hydrate</code>. ui_wasi.js grows by the walk,
+estimated at 0.5 to 0.8 KB gzipped, which every <code>std/ui</code> page loads
+while ui_wasi.js stays one file. TestWebPageBudget measures it.</p>
+<p>Tests:</p>
+<ul>
+<li>std/ui's native tests write a first render's operations in adopt
+mode;</li>
+<li>a browser test, <code>TestUIHydrateBrowser</code>, serves a page whose mount
+holds <code>ui.html</code> of its view, with merged texts, an empty text and
+whitespace around the root, and an attribute of its own on an
+element, as an extension adds. Its task checks that the elements
+are the server's (a property set on one before the module loads
+is still there), that a click and a patch work, that the
+extension's attribute is still there, and that a view made to
+differ falls back with one console line.</li>
+</ul>
+</li>
+<li><strong>What the person did, replayed</strong> (choice 3's F). After the
+adoption, the page sends each field's <code>on_input</code> handler its text
+where it differs from the tree's value, and each box's <code>on_change</code>
+its state. The browser test types into a field and unticks a box
+the server ticked before the module starts, and checks that the
+field still shows the typed text and the box is still unticked, and
+that the model has both.</li>
+<li><strong>examples/todo, served with its first render.</strong> A small server
+with std/net/http sends examples/todo's page with the list already
+rendered into the mount, from the same state the page makes again
+(choice 1's A, the list in the page's storage being, on the
+server, a file). <code>TestTodoBrowser</code> runs it both ways. TestUIBench
+gains a row: 10,000 rows server-rendered and adopted, against the
+same rows built. This is the measure of what hydration saves.</li>
+<li><strong>Later, if a page needs it:</strong> the state as JSON (choice 1's B),
+with its cost measured on that page.</li>
+</ol>
+<p><code>ui.html</code> does not change. A server that renders a page writes the
+mount's element with <code>ui.html(view)</code> as its only content, and the page
+finds that element with <code>dom.by_id</code> rather than making one.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
