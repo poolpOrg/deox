@@ -44,6 +44,26 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-13-a-page-without-its-name-section-33-kb"><a href="#2026-12-13-a-page-without-its-name-section-33-kb">2026-12-13, a page without its name section: −3.3 KB</a></h2>
+<p>A page <code>deox web</code> builds no longer carries its name section, the
+functions' names for an engine's traces: <code>-names</code> or <code>-g</code> keeps it
+(docs/web-page-size.md, "The names"). The section is cut from the
+finished module, so the code is the code that had the names. CI's
+figures, TestWebPageBudget, gzipped:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">#1538</th><th style="text-align:right">this</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">111,737</td><td style="text-align:right">108,391 (−3,346)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">134,738</td><td style="text-align:right">130,873 (−3,865)</td></tr>
+<tr><td>uibench page, -jspi</td><td style="text-align:right">73,925</td><td style="text-align:right">70,543 (−3,382)</td></tr>
+<tr><td>examples/todo's module, -jspi</td><td style="text-align:right">79,910</td><td style="text-align:right">75,955 (−3,955)</td></tr>
+</tbody>
+</table>
+<p>The budgets come down with it, CI's figures times 1.01 rounded up to
+the hundred: 109,500, 132,200, 71,300 and 76,800. The uinested
+module's code and the child types' are unchanged: names are not code.</p>
 <h2 id="2026-12-13-a-page-without-the-c-librarys-stdio-or-qsort-5-kb"><a href="#2026-12-13-a-page-without-the-c-librarys-stdio-or-qsort-5-kb">2026-12-13, a page without the C library's stdio or qsort: −5 KB</a></h2>
 <p>Two <code>fprintf(stderr, ...)</code> of a constant in deox_wasi.c's <code>main</code> and
 <code>dx_wasi_init</code>, which a compiler makes <code>fwrite</code>, linked wasi-libc's
