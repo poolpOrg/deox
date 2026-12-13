@@ -232,8 +232,10 @@ func TestUIEventsBrowser(t *testing.T) {
 // mount that holds ui.html of the view, texts side by side and an
 // empty one among it, keeping a property set on an element, the text
 // typed in a field, a box unticked and an extension's attribute, and
-// patches it as run would; given HTML of another state, it builds the
-// view anew. The page's task checks each and reports.
+// patches it as run would; the text and the untick reach the view's
+// on_input and on_change handlers (step 2); given HTML of another
+// state, it builds the view anew. The page's task checks each and
+// reports.
 func TestUIHydrateBrowser(t *testing.T) {
 	uiBrowsers(t, "uihydrate", filepath.Join("testdata", "uihydrate"), "", func(t *testing.T, app, dom string) {
 		m := regexp.MustCompile(`<p id="report">([^<]*)</p>`).FindStringSubmatch(dom)

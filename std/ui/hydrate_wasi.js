@@ -15,12 +15,21 @@
 // and makes a node for an empty text. CLOSE checks nothing is left in
 // the element. At the first difference the walk says so once on the
 // console and answers false, and the program shows the view anew.
+//
+// Once the walk took the nodes over, replay_adopted, called when the
+// component's listeners are in place, sends the view's handlers what
+// the person did before the module loaded (docs/hydration.md, step 2):
+// an input event on each field whose text is not what the server's
+// HTML gave it, and a change event on each box whose tick is not.
 
 import { guard } from "./ui_wasi.js";
 
 const NAME = 5, OPEN = 10, ATTR = 11, TEXT = 12, CLOSE = 13;
 const SVG = "http://www.w3.org/2000/svg", HTML = "http://www.w3.org/1999/xhtml";
 const decoder = new TextDecoder();
+// The fields a walk took over whose text or tick the person changed,
+// by mount, until replay_adopted sends their events.
+const changed = new WeakMap();
 
 export function adopt_ops(mount, view) {
   const ops = view.slice(), names = [];
@@ -81,5 +90,25 @@ export function adopt_ops(mount, view) {
     }
   }
   if (!failed && levels[0].i !== mount.childNodes.length) fail("more in the mount");
-  return !failed;
+  if (failed) return false;
+  // What the person changed, against what the server's HTML gave each
+  // field (its default value, tick or choice), which the walk found to
+  // be the view's.
+  const fields = [];
+  for (const e of mount.querySelectorAll("input, textarea, select")) {
+    const box = e.type === "checkbox" || e.type === "radio";
+    if (box ? e.checked !== e.defaultChecked
+      : e.localName === "select" ? [...e.options].some((o) => o.selected !== o.defaultSelected)
+      : e.value !== e.defaultValue) fields.push([e, box ? "change" : "input"]);
+  }
+  changed.set(mount, fields);
+  return true;
+}
+
+// Sends the events of what the person changed before mount was taken
+// over, in the document's order, as the browser would have when they
+// did it: the component's listeners hear them as any other.
+export function replay_adopted(mount) {
+  for (const [e, name] of changed.get(mount) ?? []) e.dispatchEvent(new Event(name, { bubbles: true }));
+  changed.delete(mount);
 }

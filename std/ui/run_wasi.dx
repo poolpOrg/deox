@@ -233,6 +233,11 @@ fn begin[A: App, ADOPT: int](mount: dom.Element, state: A, first: Cmd[A.Msg]) ->
     let mut names = [string][]
     heard(tree, &names)
     for name in names { hear_events(mount.value(), bell, name) }
+    // What the person typed or ticked before hydrate took mount over,
+    // now that the handlers hear it (hydrate_wasi.js).
+    if ADOPT == 1 {
+        unsafe { replay_adopted(mount.value()) }
+    }
     // Whether messages were taken since the last render.
     let mut dirty = false
     while !stopped {
