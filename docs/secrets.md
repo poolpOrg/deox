@@ -1145,15 +1145,18 @@ Each step stands alone, with its own test:
       `-O2`, a compound literal (`Some(c)`), a channel send's value and
       a by-value argument's area, the drop's receiver among them, may
       keep a copy in the holder's frame until it returns; at `-O0`
-      every compiler does; gcc 16 at `-O2` keeps none.
+      every compiler does; gcc 16 at `-O2` keeps none. So the C backend
+      does not promise clean frames once the last owner is dropped:
+      those copies are the scrub's, when the holder returns (#1509 stays
+      open for them).
     - The heap holds none: a channel's slot is wiped on receive, a
       `List`'s buffer at its drop (step 4).
 
     *The price.* A move of such a value costs a copy and two wipes of
     its size where it cost a copy, and where LLVM had made the move
     without a copy, passing the value where it lay, the copy comes
-    back: a 480-byte value moved into a function and back costs 42
-    more cycles on the C backend and 118 more under LLVM (#1515). No
+    back: a 480-byte value moved into a function and back costs 44
+    more cycles on the C backend and 120 more under LLVM (#1515). No
     form keeps that elision safely when this code is generated: whether
     LLVM forwards the source is decided later, and a wipe the optimiser
     may drop where it forwards is one it may drop where it does not.
