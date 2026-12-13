@@ -85,16 +85,33 @@ fn move_into_block() {
     println(a)
 }
 
+// A for and a while let through a shared T work on a copy (#608 step
+// 12, part 3): the handle may be replaced in the body.
 fn in_loop() {
     let mut h = mk(1)
     for it in h.items {
-        h = mk(2)  // ERROR "cannot assign to h while it borrows h.items"
+        h = mk(2)
         println(it)
     }
 }
 
 fn walk() -> string {
     let mut cur = node(1, Some(node(2, None)))
+    while let Some(n) = cur.next {
+        cur = n.copy()
+    }
+    return cur.name
+}
+
+// Through a ref T, which is not copied so, the binding still holds the
+// place.
+struct RNode {
+    name: string
+    next: Option[ref RNode]
+}
+
+fn rwalk() -> string {
+    let mut cur = ref RNode{ name: "a", next: Some(ref RNode{ name: "b", next: None }) }
     while let Some(n) = cur.next {
         cur = n.copy()  // ERROR "cannot assign to cur while n borrows cur.next"
     }

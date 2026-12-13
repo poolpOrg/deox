@@ -213,6 +213,11 @@ type Info struct {
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
 	MatchDeref map[ast.Expr]bool
+	// DerefCopies marks a MatchDeref subject, a shared T handle to a
+	// value enum, whose object is copied for the match (#608 step 12,
+	// part 3): the patterns apply to the copy, the bindings own their
+	// parts of it, and nothing is held in the object.
+	DerefCopies map[ast.Expr]bool
 	// MatchArena marks a match, if-let or while-let subject that is a
 	// borrow T of an @arena enum T: the patterns apply to the value it
 	// points at, and the bindings are borrows of the arena.
@@ -628,6 +633,7 @@ func newInfo() *Info {
 		Clones:         map[*types.Func][]string{},
 		CpuTests:       map[*ast.CallExpr]uint64{},
 		MatchDeref:     map[ast.Expr]bool{},
+		DerefCopies:    map[ast.Expr]bool{},
 		MatchArena:     map[ast.Expr]bool{},
 		MatchMut:       map[ast.Expr]bool{},
 		XlBorrow:       map[ast.Expr]any{},

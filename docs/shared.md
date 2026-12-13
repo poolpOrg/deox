@@ -5,11 +5,12 @@ T` and `shared x` are read as `ref mut T` and `ref mut x`, a kernel's
 group memory is written `group [N]T`, and std's names `shared` are
 renamed. Part 2 is built: a shared T, and a struct made of values and
 shared T handles, is copied where it is taken as a value is, and its
-last use is a move. The user answered questions 1 to 5 on 2026-12-13
-(see "Decisions"); question 6 was step 11's, settled there. The page
-says what the step is, what main had, what a `shared T` is and is not,
-the migration with its numbers, the errors, the parts in order and the
-prose that moves with them.
+last use is a move. Part 3 is built: what a match or a for binds
+through a handle is a copy when it is a value. The user answered
+questions 1 to 5 on 2026-12-13 (see "Decisions"); question 6 was step
+11's, settled there. The page says what the step is, what main had,
+what a `shared T` is and is not, the migration with its numbers, the
+errors, the parts in order and the prose that moves with them.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -267,6 +268,17 @@ files; 9 refuses; 10 is the prose.
    an ok program whose `match` and `for` through a handle change the
    object in their bodies, an err or a panic program for what stays
    refused, and the runtime's exclusivity tests kept.
+
+   *Done.* A `match`, an `if let` or a `while let` whose subject is a
+   value read through a shared T, and a `for` over a List, a Map, a Set
+   or an array read through one, work on a copy: the bindings own
+   their parts of it and the loop walks it as it was, so the body may
+   change the object through any handle (`copyThroughHandle`,
+   `ForCopies`). A match on the handle itself copies the object
+   (`Info.DerefCopies`). A resource stays a counted borrow, and a
+   change through another handle while one is bound traps.
+   internal/cgen/testdata/sharedbind.dx and sharedbindxl.dx, both
+   backends and ASan/UBSan.
 4. **The collector for back-pointers.** Nothing to build if today's
    collector takes them, which is to verify: a parent and child that
    point at each other, a ring, an observer list, each with a

@@ -385,6 +385,15 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		// The subject where it lies: the bindings are addresses in it.
 		return l.place(e), false, t
 	}
+	if l.g.info.MatchDeref[e] && l.g.info.DerefCopies[e] {
+		// A shared T of a value (#608 step 12, part 3): the object is
+		// copied, and the bindings own their parts of the copy.
+		hv := l.expr(e, nil)
+		base, st := l.derefPtr(hv.v, hv.t)
+		out := l.allocaFor(st, "dcopy")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(st), out, base)
+		return out, true, st
+	}
 	if l.g.info.MatchDeref[e] {
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st
@@ -393,6 +402,11 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		// borrow T of an @arena enum: the pointer is where it lies.
 		v := l.expr(e, nil)
 		return v.v, false, types.ArenaPtr(t).Elem
+	}
+	if l.g.valueCopy(e) && !isTrivial(t) {
+		// A subject read through a shared T is copied (#608 step 12,
+		// part 3): the bindings own their parts of the copy.
+		own = true
 	}
 	if sel, ok := unparen(e).(*ast.SelectorExpr); ok && !isTrivial(t) {
 		// A field of a temporary is a temporary: the bindings own its

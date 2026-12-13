@@ -97,6 +97,34 @@ func handlesOnly1(t types.Type, seen map[*types.Named]bool) bool {
 	return false
 }
 
+// copyThroughHandle copies the value op, the subject of a match or the
+// collection of a for, when it is read through a shared T handle (#608
+// step 12, part 3, the user's answer to question 2): the bindings, or
+// the loop, read the copy, so the body may change the object through
+// any handle and nothing traps. What is not a value stays a counted
+// borrow. It reports whether it copied.
+func (c *Checker) copyThroughHandle(e ast.Expr, op *operand, t types.Type, why string) bool {
+	if op == nil || len(op.derefs) == 0 || !types.IsCopiedWhereTaken(t) || isView(t) {
+		return false
+	}
+	c.markCopied(e, why+", read through a shared handle")
+	return true
+}
+
+// copyBehindHandle marks the subject e, a shared T handle to a value
+// enum inner, as matched on a copy of its object (#608 step 12, part 3):
+// the arms may change the object through any handle. It reports whether
+// it did; a ref T, a weak handle and an object that is not a value keep
+// the counted borrow.
+func (c *Checker) copyBehindHandle(e ast.Expr, st, inner types.Type, why string) bool {
+	if !isSharedHandle(st) || !types.IsCopiedWhereTaken(inner) {
+		return false
+	}
+	c.info.DerefCopies[e] = true
+	c.info.CopyWhy[e] = why + ", read through a shared handle"
+	return true
+}
+
 // valueCopy records the copy of the value op where it is taken.
 // markCopied records that e is copied where it is taken: what is taken
 // is the copy, owned. An if, a match or a block keeps its Borrowed mark:
