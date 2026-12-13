@@ -3319,9 +3319,11 @@ with the first sentence of its documentation:</p>
 <li><code>plot</code>: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).</li>
 <li><code>prelude</code>: The prelude is imported into every package without a name.</li>
 <li><code>quad</code>: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).</li>
+<li><code>quantum</code>: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0&gt;, |1&gt;.</li>
 <li><code>regex</code>: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).</li>
 <li><code>runtime</code>: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).</li>
 <li><code>runtime/sim</code>: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.</li>
+<li><code>runtime/switch</code>: Preemption, ready-made, for a freestanding program (#1455, docs/freestanding.md "A ready-made switch"): contexts of compiled deox code on stacks of their own, switched round-robin by a timer's interrupt, with no code of the program's in the interrupt.</li>
 <li><code>slices</code>: Whole-slice operations on elements that are plain bytes (<code>trivial</code>: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.</li>
 <li><code>stats</code>: Probability distributions, and the statistics of samples (docs/special.md).</li>
 <li><code>strings</code>: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.</li>
