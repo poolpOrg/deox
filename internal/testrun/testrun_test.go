@@ -132,6 +132,87 @@ func TestStdPackagesSkipsUnbuilt(t *testing.T) {
 	}
 }
 
+// TestNotBuilt: a package none of whose files is for the target is no
+// failure under std's root, as std/runtime/switch on a hosted machine,
+// also when std is reached through a symbolic link, nor when a pattern
+// found it (Options.Matched, `deox test ./...`); a package named on its
+// own fails, and its output names each file left out and why (its
+// @build line, or its name's suffix). The same on a hosted target and
+// on a freestanding one, whose check comes first (Target.FreeRuntime).
+func TestNotBuilt(t *testing.T) {
+	const std = "../../std"
+	var out strings.Builder
+	link := filepath.Join(t.TempDir(), "std")
+	abs, err := filepath.Abs(std)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{std, link}
+	if err := os.Symlink(abs, link); err != nil {
+		// Windows without the right to make links: std as it is.
+		t.Logf("no symbolic link: %v", err)
+		roots, link = roots[:1], abs
+	}
+	for _, root := range roots {
+		out.Reset()
+		res, err := Run(Options{StdRoot: root}, filepath.Join(root, "runtime", "switch"), &out)
+		if err != nil || res == nil || !strings.Contains(out.String(), "no files for ") {
+			t.Errorf("std/runtime/switch on this machine, std at %s: %v\n%s", root, err, out.String())
+		}
+	}
+	// std named through the link, the package by its real path.
+	out.Reset()
+	if res, err := Run(Options{StdRoot: link}, filepath.Join(abs, "runtime", "switch"), &out); err != nil || res == nil {
+		t.Errorf("std/runtime/switch by its own path, std through a link: %v\n%s", err, out.String())
+	}
+
+	board, err := target.Parse("none/arm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		tg     target.Target
+		cond   string // a condition false for tg
+		suffix string // a name suffix not for tg
+	}{
+		{"hosted", target.Target{}, `os == "none"`, "_none_arm"},
+		{"freestanding", board, `os == "linux"`, "_windows"},
+	} {
+		dir := t.TempDir()
+		files := map[string]string{
+			"only.dx":                   "@build(" + tc.cond + ")\n\npub fn f() -> int => 1\n",
+			"only_test.dx":              "@build(" + tc.cond + ")\n\n@test fn t() { assert(f() == 1) }\n",
+			"board" + tc.suffix + ".dx": "pub fn g() -> int => 2\n",
+		}
+		for name, src := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out.Reset()
+		res, err := Run(Options{StdRoot: std, Target: tc.tg}, dir, &out)
+		if err == nil || res != nil {
+			t.Errorf("%s: a package outside std named, with no file for the target, passed:\n%s", tc.name, out.String())
+		}
+		for _, want := range []string{
+			"no .dx files in ",
+			"\tonly.dx: @build(" + tc.cond + ")\n",
+			"\tonly_test.dx: @build(" + tc.cond + ")\n",
+			"\tboard" + tc.suffix + ".dx: its name ends in " + tc.suffix + "\n",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: output lacks %q:\n%s", tc.name, want, out.String())
+			}
+		}
+		out.Reset()
+		res, err = Run(Options{StdRoot: std, Target: tc.tg, Matched: true}, dir, &out)
+		if err != nil || res == nil || !strings.Contains(out.String(), "no files for ") {
+			t.Errorf("%s: the same package found by a pattern: %v\n%s", tc.name, err, out.String())
+		}
+	}
+}
+
 // TestStdPackages runs the @test functions of every standard library
 // package, found by listing std/, and fails for a package that has
 // none: a package nobody tests is not even compiled by this suite.

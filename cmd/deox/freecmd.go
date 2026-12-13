@@ -280,6 +280,11 @@ func freestandingCC(t target.Target) []string {
 // browser's JSPI rather than through Asyncify (wasmbuild.Options.JSPI).
 var webJSPI bool
 
+// webNames is deox web's -names: the page's module keeps its name
+// section, which a page otherwise goes without (docs/web-page-size.md).
+// A build with -g keeps it too, and a page of tests always does.
+var webNames bool
+
 func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
 	return buildWasmInfo(check(name, src), name, out, debug, page, false)
 }
@@ -326,7 +331,8 @@ func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool
 		cflags = append(cflags, "-DDX_FAST")
 	}
 	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
-		CFlags: cflags, Debug: debug, Page: page, JSPI: page && webJSPI}); err != nil {
+		CFlags: cflags, Debug: debug, Page: page, JSPI: page && webJSPI,
+		StripNames: page && !tests && !debug && !webNames}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
 	}

@@ -13,8 +13,8 @@ import (
 // printf_core, vfprintf and what they call into every page, 10 KB of
 // the std/ui benchmark page's 128 KB gzipped (bench/RESULTS.md); the
 // runtime writes its messages by hand where a page links them. The
-// name section, which a build without -g keeps for traces
-// (TestWasmTraceNames), says what was linked.
+// name section, which deox web -names keeps (TestWasmTraceNames), says
+// what was linked.
 func TestWasmPageNoPrintf(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
@@ -41,7 +41,7 @@ func TestWasmPageNoPrintf(t *testing.T) {
 		for name, src := range map[string]string{"hello": "hello.dx", "uipage": ui} {
 			t.Run(backend+"/"+name, func(t *testing.T) {
 				out := "web-" + backend + "-" + name
-				if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-o", out, src); code != 0 {
+				if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-names", "-o", out, src); code != 0 {
 					t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
 				}
 				data, err := os.ReadFile(filepath.Join(dir, out, "app.wasm"))
@@ -50,7 +50,7 @@ func TestWasmPageNoPrintf(t *testing.T) {
 				}
 				names, ok := wasmFuncNames(data)
 				if !ok {
-					t.Fatal("the module has no name section: a build without -g keeps one (TestWasmTraceNames)")
+					t.Fatal("the module has no name section: a build with -names keeps one (TestWasmTraceNames)")
 				}
 				if len(names) < 10 {
 					t.Fatalf("the name section names %d functions: not read right", len(names))
@@ -95,17 +95,16 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // that grew it says why in bench/RESULTS.md and raises the number
 // here, so that every growth is a decision someone wrote down.
 //
-// Set with the C library's stdio and qsort gone from a page
-// (bench/RESULTS.md, "a page without the C library's stdio or qsort"),
-// from CI's figures on #1538 times 1.01, rounded up to the hundred: the
-// uibench page 111,737 (112,900), todo's module 134,738 (136,100), and
-// the same built with deox web -jspi (docs/web-page-size.md), with no
-// Asyncify, 73,925 (74,700) and 79,910 (80,800).
+// Set with a page's name section gone (deox web keeps it under -names,
+// docs/web-page-size.md), from CI's figures on #1560 times 1.01, rounded
+// up to the hundred: the uibench page 108,391 (109,500), todo's module
+// 130,873 (132,200), and the same built with deox web -jspi, with no
+// Asyncify, 70,543 (71,300) and 75,955 (76,800).
 const (
-	uibenchPageBudget     = 112900
-	todoModuleBudget      = 136100
-	uibenchJSPIPageBudget = 74700
-	todoJSPIModuleBudget  = 80800
+	uibenchPageBudget     = 109500
+	todoModuleBudget      = 132200
+	uibenchJSPIPageBudget = 71300
+	todoJSPIModuleBudget  = 76800
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf
@@ -207,7 +206,7 @@ func TestUIChildTypeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "uinested")
-	if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+	if o, errs, code := cli(t, cache, dir, "", "web", "-names", "-o", out, src); code != 0 {
 		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
 	}
 	data, err := os.ReadFile(filepath.Join(out, "app.wasm"))
@@ -216,7 +215,7 @@ func TestUIChildTypeBudget(t *testing.T) {
 	}
 	sizes, ok := wasmFuncSizes(data)
 	if !ok {
-		t.Fatal("the module has no name section: a build without -g keeps one (TestWasmTraceNames)")
+		t.Fatal("the module has no name section: a build with -names keeps one (TestWasmTraceNames)")
 	}
 	total := 0
 	for _, n := range sizes {

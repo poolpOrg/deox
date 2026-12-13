@@ -1,6 +1,7 @@
 # A page's size: a design sketch
 
-Status: a measurement, with nothing built. It starts from what is
+Status: a measurement; built from it: `deox web -jspi`, the folding of
+functions alike, and a page without its name section. It starts from what is
 already known: #1122, docs/web-asyncify.md with #1124 and its
 correction #1126, and bench/RESULTS.md's entries of 2026-12-07. It says
 where it agrees with them or differs. The options are ranked at the
@@ -114,7 +115,31 @@ ran. A wasm-opt without the pass builds the page unfolded.
   bytes gzipped, 370 bytes less. #1122's 10.7 KB was clang's `-Oz` for
   the C, a different change, whose speed cost is still unmeasured.
 - **The names:** 6.0 KB gzipped (111,921 without them), up from
-  #1122's 4.9. They are kept for wasmtime's traces (TestWasmTraceNames).
+  #1122's 4.9. They were kept for wasmtime's traces (TestWasmTraceNames).
+  *Built, as the user chose (2026-12-13):* a page `deox web` builds has
+  no name section, and keeps it under `-names` or `-g`. The section is
+  cut from the finished module (wasmbuild's `StripNames`), so the code
+  is the code that had the names. Building without binaryen's `-g`
+  instead changes its inlining, and on the LLVM backend the modules
+  came out 1 to 3 KB larger. Measured on #1538's head, cutting the
+  section alone, gzipped:
+
+  | page | C | LLVM |
+  |---|---:|---:|
+  | uibench | 108,994 to 105,712 (-3,282) | 108,376 to 104,029 (-4,347) |
+  | examples/todo's module | 131,972 to 127,690 (-4,282) | 125,353 to 119,696 (-5,657) |
+  | uinested's module | 122,383 to 118,507 (-3,876) | 119,714 to 114,433 (-5,281) |
+
+  What a page's author loses is a trace's names. On a page the runtime
+  prints only the panic's message, no trace of its own; the names were
+  for the engine's traces, a browser's developer tools and profiler, and
+  wasmtime's. Without them a trace names each function by its index,
+  `wasm-function[42]`. `deox web -names` keeps them in a page built as
+  any other, and `deox web -g` keeps them with the rest of a debug
+  build. A page of tests (`-test`) keeps them always. The tests that read
+  a page's functions by name (TestWasmPageNoPrintf,
+  TestUIChildTypeBudget, TestWasmTraceFolded) build with `-names`, and
+  TestWasmTraceNames holds both kinds of page.
 - **What is left of the C library's stdio:** `fwrite` and its write
   path are 3,917 bytes of code. `strtoull` is 3,754 bytes, which parses
   `DEOX_HASH_SEED` and `DEOX_SCHED`, which a page never has.
@@ -244,6 +269,39 @@ module to 85,200 (76,057 and 83,694 in CI when set).
    without Asyncify. #1122 left it as a question of the panic rules:
    on a page a panic ends the program unless a task's scope catches
    it.
+
+   *Measured and declined (2026-12-13), so that it is not measured
+   again.* A build with no handler, every frame built as one that
+   cannot panic is, was, gzipped, on #1538's head:
+
+   | page | C | LLVM |
+   |---|---:|---:|
+   | uibench | -9,636 | -6,366 |
+   | examples/todo's module | -13,750 | -8,389 |
+   | uinested's module | -17,865 | -12,589 |
+
+   TestUIBench, two rounds of five at a load of 27 to 40, could tell
+   no difference in speed from the noise. The user chose to keep the
+   handlers, by default and with no flag, for what they do at a panic:
+   - No task's scope catches a panic, there or anywhere (SPEC §7.6),
+     so no program that survives a panic today would stop surviving
+     it. A scope cancels its children and waits for them while the
+     panic passes; without handlers, it would not.
+   - `onexit` statements and drops would no longer run at a panic.
+     Whatever they do that outlives the module would be lost: a log
+     line, a write to `localStorage`, a change to the document, a call
+     into JavaScript. The message and the status would be the same.
+   - A secret a drop or an `onexit` wipes would stay in the module's
+     memory once the panic has ended it, which the page's JavaScript
+     can still read while it holds the instance. Today that wipe runs
+     on the LLVM backend, and on the C backend except at a stack
+     overflow (#1431). A secret local is not wiped by a panic on either
+     backend, with or without handlers (docs/secrets.md, "A panic on a
+     page").
+
+   `-DDX_PANIC_NO_CLEANUP` already skips running the handlers on a
+   freestanding build, a page's included, but keeps their code: it
+   saves nothing in size.
 4. **The small things:** `strtoull` and the environment on a page, about
    1.5 KB gzipped. *Done for `strtoull`*: the runtime parses the two
    seeds by hand, as wasi-libc's `strtoull` did, and

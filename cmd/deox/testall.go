@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // treePattern reports whether a test argument names a tree, `DIR/...` or
@@ -66,6 +67,23 @@ func packageDirs(root string) ([]string, error) {
 	}
 	sort.Strings(dirs)
 	return dirs, nil
+}
+
+// treeTargetArgs are the flags that give each package's run of a tree
+// the target the command was given (#1566): -target for any but this
+// machine, which a run without one tests for, and -sysroot when there is
+// one. Every target deox test accepts is one a package's run accepts;
+// before, only wasm's were passed on, and a tree for android or
+// iossimulator ran each package's tests on this machine.
+func treeTargetArgs(t target.Target, sysroot string) []string {
+	var args []string
+	if !t.IsHost() {
+		args = append(args, "-target", t.String())
+	}
+	if sysroot != "" {
+		args = append(args, "-sysroot", sysroot)
+	}
+	return args
 }
 
 // treeResult is what the tests of one package of a tree came to.
@@ -128,9 +146,7 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 	if len(withNames) > 0 {
 		args = append(args, "-with", strings.Join(withNames, ","))
 	}
-	if tgt.IsWasm() {
-		args = append(args, "-target", tgt.String())
-	}
+	args = append(args, treeTargetArgs(tgt, sysroot)...)
 	if mode == "release" {
 		args = append(args, "-O")
 	} else {
@@ -190,6 +206,9 @@ func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mod
 				run = append(run, "-coverprofile="+r.profile)
 			}
 			cmd := exec.Command(self, append(run, dir)...)
+			// Found by the pattern, not named: a package with no file
+			// for the target is skipped, not failed (testrun.Options.Matched).
+			cmd.Env = append(os.Environ(), "DEOX_TEST_MATCHED=1")
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if asJSON {
