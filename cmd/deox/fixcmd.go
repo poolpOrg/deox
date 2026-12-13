@@ -165,6 +165,30 @@ func dirUnits(dir string) []fixUnit {
 	return out
 }
 
+// packageBuiltFor says whether a build for t takes u's package: one of
+// its files that is not a test, or the program file u is.
+func (u fixUnit) packageBuiltFor(t target.Target) bool {
+	if u.file != "" {
+		src, err := os.ReadFile(u.file)
+		return err == nil && checker.FileBuiltFor(t, u.file, src)
+	}
+	entries, err := os.ReadDir(u.dir)
+	if err != nil {
+		return true
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".dx") || strings.HasSuffix(name, "_test.dx") {
+			continue
+		}
+		p := filepath.Join(u.dir, name)
+		if src, err := os.ReadFile(p); err == nil && checker.FileBuiltFor(t, p, src) {
+			return true
+		}
+	}
+	return false
+}
+
 // fixFor runs the rounds for each target and keeps, for each file, the
 // text every target that builds it agrees on: a fix right for some of
 // them only is not made, and is said on stderr, with the -target that
@@ -208,6 +232,14 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 			paths[p] = true
 		}
 	}
+	// A target builds a package when it builds one of its files that is
+	// not a test: a test file with no condition of its own is not built
+	// for a target the rest of its package leaves out, and that
+	// target's rounds say nothing of it (std/os's tests and none/*).
+	pkgBuilt := make([]bool, len(targets))
+	for i, t := range targets {
+		pkgBuilt[i] = u.packageBuiltFor(t)
+	}
 	files := map[string]*fixedFile{}
 	var notes []string
 	seen := map[string]bool{}
@@ -220,7 +252,7 @@ func (u fixUnit) fixFor(targets []target.Target, only string, stderr io.Writer) 
 		var builds, differ []string
 		same := true
 		for i, t := range targets {
-			if !checker.FileBuiltFor(t, p, old) {
+			if !checker.FileBuiltFor(t, p, old) || !pkgBuilt[i] {
 				continue
 			}
 			builds = append(builds, t.String())
