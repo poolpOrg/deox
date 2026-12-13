@@ -52,7 +52,9 @@ func (c *Checker) selfAssignMove(v *types.Var, from int) {
 		}
 		site = s
 	}
-	if site != nil {
+	if site != nil && c.fn.lastUse[v] <= site.at {
+		// No read of v after the copy, in the rest of the value: a
+		// move there would leave a later read of v the moved place.
 		site.self = true
 	}
 }

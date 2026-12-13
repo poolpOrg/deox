@@ -19,6 +19,8 @@ func TestSelfAssignMove(t *testing.T) {
 		{src: "enum Chain {\n    Link(n: int, next: Option[Chain])\n    End\n}\n\nfn main() {\n    let mut c = Chain.End\n    for i in 0..3 {\n        c = Chain.Link(n: i, next: Some(c))\n    }\n    if let Link(n, _) = c { println(f\"{n}\") }\n}\n", line: 9, move: true},
 		{src: "fn main() {\n    let mut s = \"a\"\n    for _ in 0..3 {\n        s = f\"{s}{s.len()}\"\n    }\n    println(s)\n}\n", line: 4, move: false},
 		{src: "struct P {\n    a: List[int]\n    b: List[int]\n}\n\nfn main() {\n    let mut l = [1]\n    for _ in 0..2 {\n        let p = P{ a: l, b: l }\n        l = p.a\n    }\n    println(f\"{l.len()}\")\n}\n", line: 9, move: false},
+		// A read of c after the copy, in the same value: the copy stays.
+		{src: "enum Chain {\n    Link(next: Option[Chain], n: int)\n    End\n}\n\nfn count(c: Chain) -> int => match c {\n    Link(next, _) => 1\n    End => 0\n}\n\nfn main() {\n    let mut c = Chain.End\n    for i in 0..3 {\n        c = Chain.Link(next: Some(c), n: count(c))\n    }\n    if let Link(_, n) = c { println(f\"{n}\") }\n}\n", line: 14, move: false},
 	} {
 		info, errs := Check(Config{StdRoot: stdRoot}, "self.dx", []byte(tc.src))
 		if len(errs) > 0 {
