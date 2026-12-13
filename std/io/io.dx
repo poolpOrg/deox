@@ -72,8 +72,12 @@ pub struct Error {
 
 /// The error as text: "open /nope/missing.txt: not found", the
 /// operation and the path before the kind's text, or the kind's text
-/// alone when the error names neither. A call of two paths shows both,
-/// "rename /a/x /b/y: not found".
+/// alone when the error names no operation. A call of two paths shows
+/// both, "rename /a/x /b/y: not found". An operation with an empty path
+/// shows it as "", open "": not found: every call std makes that names
+/// its operation names a path, so an empty one was given as "". An
+/// error a program makes for something that has no path, a stream
+/// read say, leaves op empty too, and is shown as its kind alone.
 ///
 /// The path is shown as given when it is plain text, and as a deox
 /// string literal when it holds a control character (C0, DEL, C1, or a
