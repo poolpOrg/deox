@@ -413,6 +413,13 @@ static inline void dx_share(dx_hdr *h) {
 	if (!(h->flags & DX_SHARED)) h->flags |= DX_SHARED;
 }
 
+/* dx_freeze makes h immortal: never counted again, never freed, and
+ * never uniquely owned, so a change to a copy copies first. What a
+ * package-level let holds is frozen once it is initialised, before any
+ * task or second context runs, as a constant one is when it compiles
+ * (#1575): a plain store. */
+static inline void dx_freeze(dx_hdr *h) { h->flags |= DX_IMMORTAL; }
+
 /* ------------------------------------------------------------------ */
 /* Boxes: ref T, weak T, and the cycle collector (SPEC §2.4)            */
 
@@ -1197,6 +1204,7 @@ static inline void dx_str_drop(dx_string s) {
 #pragma GCC diagnostic pop
 #endif
 static inline void dx_str_share(dx_string s) { dx_share(&s.buf->hdr); }
+static inline void dx_str_freeze(dx_string s) { dx_freeze(&s.buf->hdr); }
 static inline dx_string dx_str_slice(dx_string s, dx_size lo, dx_size hi) {
 	dx_slice_bounds(lo, hi, s.len);
 	return (dx_string){s.buf, s.off + lo, hi - lo};
@@ -1869,6 +1877,7 @@ static inline bool dx_list_unique(const void *items) {
 /* Shares the buffer of a list that crosses a task: its count is atomic
  * from now on. */
 static inline void dx_list_share(void *items) { if (items != NULL) dx_share(dx_list_hdr(items)); }
+static inline void dx_list_freeze(void *items) { if (items != NULL) dx_freeze(dx_list_hdr(items)); }
 
 void dx_list_grow(dx_list_raw *l, dx_size elem_size);
 void dx_list_grow_wipe(dx_list_raw *l, dx_size elem_size);

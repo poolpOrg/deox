@@ -2333,56 +2333,92 @@ func (g *Gen) listMut(t types.Type, place string) string {
 
 // shareFn returns the name of a function marking every counted object
 // reachable from *v as shared, or "" when nothing is counted.
-func (g *Gen) shareFn(t types.Type) string {
+func (g *Gen) shareFn(t types.Type) string { return g.markFn(t, false) }
+
+// freezeFn returns the name of a function marking every counted object
+// reachable from *v immortal, never counted again and never freed, or
+// "" when nothing is counted: what a package-level let holds once it
+// is initialised (#1575), as a constant one is when it compiles. The
+// walk is shareFn's, but for what changes behind a lock or a channel's
+// own synchronisation, a sync.Mutex's value, what a channel carries,
+// which is marked shared as a capture's is, and never frozen: a value
+// replaced in it later would never be freed.
+func (g *Gen) freezeFn(t types.Type) string { return g.markFn(t, true) }
+
+func (g *Gen) markFn(t types.Type, freeze bool) string {
 	if isTrivial(t) {
 		return ""
 	}
-	key := "share:" + g.typeKey(t)
+	kind := "share"
+	if freeze {
+		kind = "freeze"
+	}
+	key := kind + ":" + g.typeKey(t)
 	if name, ok := g.helpers[key]; ok {
 		return name
 	}
-	name := g.uniqueName("dxh_share_" + g.mangle(t))
+	name := g.uniqueName("dxh_" + kind + "_" + g.mangle(t))
 	g.helpers[key] = name
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "static void %s(%s *v) {\n", name, ct)
-	g.shareBody(&sb, t, "(*v)")
+	g.markBody(&sb, t, "(*v)", freeze)
 	sb.WriteString("}\n\n")
 	g.funcs.WriteString(sb.String())
 	return name
 }
 
 func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
+	g.markBody(sb, t, path, false)
+}
+
+func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bool) {
 	if isTrivial(t) {
 		return
 	}
 	switch x := t.(type) {
 	case *cellT:
-		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "share"), path)
+		which := "share"
+		if freeze {
+			which = "freeze"
+		}
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, which), path)
 	case *types.Basic:
-		fmt.Fprintf(sb, "\tdx_str_share(%s);\n", path)
+		if freeze {
+			fmt.Fprintf(sb, "\tdx_str_freeze(%s);\n", path)
+		} else {
+			fmt.Fprintf(sb, "\tdx_str_share(%s);\n", path)
+		}
 	case *types.Tuple:
 		for i, e := range x.Elems {
-			g.shareBody(sb, e, fmt.Sprintf("%s._%d", path, i))
+			g.markBody(sb, e, fmt.Sprintf("%s._%d", path, i), freeze)
 		}
 	case *types.Array:
-		if fn := g.shareFn(x.Elem); fn != "" {
+		if fn := g.markFn(x.Elem, freeze); fn != "" {
 			fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %d; i++) %s(&%s.a[i]);\n", x.Len, fn, path)
 		}
 	case *types.Chan:
+		// A channel's count moves atomically; what it carries crosses
+		// by its own rule, and is not the global's.
 		fmt.Fprintf(sb, "\tdx_chan_share(%s);\n", path)
 	case *types.Ref:
 		// A box already shared had what it holds shared with it, and
-		// what a ref holds does not change: the walk stops there.
-		fmt.Fprintf(sb, "\tif (!(%s->hdr.flags & DX_SHARED)) {\n\tdx_share(&%s->hdr);\n", path, path)
-		if fn := g.shareFn(x.Elem); fn != "" {
+		// what a ref holds does not change: the walk stops there. So
+		// does a frozen one's, which also ends a cycle.
+		flag := "DX_SHARED"
+		mark := "dx_share"
+		if freeze {
+			flag, mark = "DX_IMMORTAL", "dx_freeze"
+		}
+		fmt.Fprintf(sb, "\tif (!(%s->hdr.flags & %s)) {\n\t%s(&%s->hdr);\n", path, flag, mark, path)
+		if fn := g.markFn(x.Elem, freeze); fn != "" {
 			fmt.Fprintf(sb, "\t%s(&%s->val);\n", fn, path)
 		}
 		sb.WriteString("\t}\n")
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
-			if fn := g.shareFn(pt); fn != "" {
+			if fn := g.markFn(pt, freeze); fn != "" {
 				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s);\n", path, fn, path)
 			}
 			return
@@ -2391,10 +2427,10 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 		default:
 			// A named type over a tuple, an array or another type is
 			// that type under another name.
-			g.shareBody(sb, u, path)
+			g.markBody(sb, u, path, freeze)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.shareBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
+				g.markBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name), freeze)
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -2404,7 +2440,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.shareBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.markBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)), freeze)
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -2416,13 +2452,21 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 		case *types.Opaque:
 			switch x.Obj.Name() {
 			case "List":
-				fmt.Fprintf(sb, "\tdx_list_share(%s.items);\n", path)
-				if fn := g.shareFn(x.Args[0]); fn != "" {
+				if freeze {
+					fmt.Fprintf(sb, "\tdx_list_freeze(%s.items);\n", path)
+				} else {
+					fmt.Fprintf(sb, "\tdx_list_share(%s.items);\n", path)
+				}
+				if fn := g.markFn(x.Args[0], freeze); fn != "" {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.len; i++) %s(&%s.items[i]);\n", path, fn, path)
 				}
 			case "Map":
-				fmt.Fprintf(sb, "\tdx_list_share(%s.ents);\n", path)
-				kf, vf := g.shareFn(x.Args[0]), g.shareFn(x.Args[1])
+				if freeze {
+					fmt.Fprintf(sb, "\tdx_list_freeze(%s.ents);\n", path)
+				} else {
+					fmt.Fprintf(sb, "\tdx_list_share(%s.ents);\n", path)
+				}
+				kf, vf := g.markFn(x.Args[0], freeze), g.markFn(x.Args[1], freeze)
 				if kf != "" || vf != "" {
 					fmt.Fprintf(sb, "\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) {", path, path)
 					if kf != "" {
@@ -2434,7 +2478,11 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 					sb.WriteString(" } }\n")
 				}
 			case "Fields":
-				fmt.Fprintf(sb, "\tdx_str_share(%s.s);\n", path)
+				if freeze {
+					fmt.Fprintf(sb, "\tdx_str_freeze(%s.s);\n", path)
+				} else {
+					fmt.Fprintf(sb, "\tdx_str_share(%s.s);\n", path)
+				}
 			case "Mutex", "AtomicInt", "WaitGroup":
 				fmt.Fprintf(sb, "\tdx_share(&%s.p->hdr);\n", path)
 			case "Node":
@@ -3623,6 +3671,21 @@ func (g *Gen) emitGlobals() {
 		}
 		val := g.coerce(g.genExpr(vd.Value, true), g.typeOf(vd.Value), v.Type)
 		g.w("%s = %s;", name, val)
+		if !vd.Mutable {
+			// Every task, and every context a switch runs, can reach a
+			// package-level let (SPEC §6.3), and the package holds it to
+			// the end: what it holds is frozen, immortal as a constant
+			// one is when it compiles, so that no copy moves a count and
+			// a change to a copy copies first (#1575). The walk reaches
+			// everything that counts, through refs, fields, payloads,
+			// cells, lists and maps; a sync.Mutex's value and what a
+			// channel carries change behind their own synchronisation,
+			// and their handles are marked shared, not frozen. A let mut
+			// holds only scalars (checkGlobalType).
+			if fn := g.freezeFn(v.Type); fn != "" {
+				g.w("%s(&%s);", fn, name)
+			}
+		}
 		g.flushTemps()
 	}
 	fs.pos = token.Pos{}

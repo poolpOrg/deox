@@ -34,7 +34,7 @@ the test suite compiles.
 | `seen = set()` | `let mut seen = [string]{}` |
 | `for i in range(5):` | `for i in 0..5 {` |
 | `for v in xs:` | `for v in xs {` |
-| `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs.into_iter()) {` |
+| `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs) {` |
 | `while total > 100:` | `while total > 100 {` |
 | `num, word = pair` | `let (num, word) = pair` |
 | `"several" if n > 1 else "one"` | `if n > 1 { "several" } else { "one" }` |

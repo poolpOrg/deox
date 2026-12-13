@@ -404,7 +404,7 @@
         },
         {
           "name": "storage.modifier.deox",
-          "match": "\\b(?:pub|own|ref|mut|weak|chan)\\b"
+          "match": "\\b(?:pub|own|ref|mut|weak|shared|chan)\\b"
         },
         {
           "name": "constant.language.deox",

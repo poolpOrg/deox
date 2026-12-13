@@ -188,6 +188,10 @@ type operand struct {
 	// For a match or an if that yields nothing: the arm that is why.
 	noval *noValue
 
+	// A bare variant a branch ends in, its enum still to come from
+	// another branch (barevariant.go).
+	pending []*pendingVariant
+
 	// The place under v, for borrow tracking (borrow.go).
 	path   []string        // the fields selected under v, while every step was a field
 	closed bool            // the static path ended: an index, a call or a payload was reached
@@ -270,7 +274,7 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.mode != value || op.typ == nil || types.IsTrivial(op.typ) {
 		return
 	}
-	if types.IsValue(op.typ) && (op.borrowed || op.v != nil) && (!op.mixed || !isView(op.typ)) {
+	if types.IsCopiedWhereTaken(op.typ) && (op.borrowed || op.v != nil) && (!op.mixed || !isView(op.typ)) {
 		// A value is copied where it is taken (valuecopy.go), and what
 		// is taken is the copy, owned as a temporary is. So is the
 		// value of an if or a match one branch of which borrows and
@@ -378,7 +382,7 @@ func takeApart(v *types.Var) string {
 // field of one cannot be: the variable is dropped whole when its scope
 // ends, the field with it. What remains is a value with no place.
 func (c *Checker) yieldOwned(op *operand) {
-	if op != nil && op.mode == value && op.borrowed && (op.mixed || op.tempRef) && op.typ != nil && types.IsValue(op.typ) && !isView(op.typ) {
+	if op != nil && op.mode == value && op.borrowed && (op.mixed || op.tempRef) && op.typ != nil && types.IsCopiedWhereTaken(op.typ) && !isView(op.typ) {
 		// A value that borrows from something this branch made and
 		// drops where it ends: a temporary it reads into (f()[0]), or
 		// the result of an if or a match inside it one branch of which
@@ -886,7 +890,7 @@ func (c *Checker) keepBoxed(op *operand, want types.Type, what string) bool {
 		op.boxed = true
 		return false
 	}
-	if types.IsValue(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
+	if types.IsCopiedWhereTaken(op.typ) && !types.IsTrivial(op.typ) && !isView(op.typ) && !op.mixed {
 		// A value is copied where it is taken (SPEC §2.1): the box
 		// owns the copy, and what it was read from stays.
 		c.consume(op, "be "+what+", kept as "+withArticle(want.String()))
@@ -1002,6 +1006,10 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 
 // expr checks e with an optional expected type.
 func (c *Checker) expr(e ast.Expr, want types.Type) *operand {
+	if op, ok := c.prechecked[e]; ok {
+		delete(c.prechecked, e)
+		return op
+	}
 	if lit := c.info.Literals[e]; lit != nil {
 		// Checked again, as an operator's operand is in the call it
 		// becomes: the type it took through its from_literal.
@@ -1189,6 +1197,11 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	} else {
 		obj = c.fn.scope.Lookup(e.Name)
 	}
+	if obj == nil {
+		if op := c.bareTail(e, e, nil); op != nil {
+			return op
+		}
+	}
 	if obj == nil && c.scriptLets[e.Name] && !c.inScriptMain() {
 		c.errorf(e.At, "%s is a let of the script's top level, a local of its main, which a function does not see; pass it to the function as a parameter", e.Name)
 		return c.invalidOp(e.At)
@@ -1210,7 +1223,9 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.fixf(e.At, fix, "undefined: %s; deox writes %s", e.Name, is)
 			return c.invalidOp(e.At)
 		}
-		c.errorf(e.At, "undefined: %s", e.Name)
+		if !c.undefinedVariant(e, want) {
+			c.errorf(e.At, "undefined: %s", e.Name)
+		}
 		return c.invalidOp(e.At)
 	}
 	c.info.Uses[e] = obj
@@ -3578,6 +3593,22 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 			// Ok(x) is the variant called, where a bare Ok is a value.
 			c.info.Uses[id] = vn
 			return c.variantValue(&operand{mode: variant, enum: vn.Enum, variant: vn.Variant, pos: id.At}, e, want)
+		}
+		if c.fn.scope.Lookup(id.Name) == nil {
+			if op := c.bareTail(e, id, e); op != nil {
+				return op
+			}
+			if want != nil && c.undefinedVariant(id, want) {
+				// A(x) where another type is expected: the variant's
+				// enum is named, and the arguments still checked.
+				for _, a := range e.Args {
+					c.expr(a.Value, nil)
+				}
+				return c.invalidOp(id.At)
+			}
+		}
+		if op, ok := c.enumerateValue(e, id); ok {
+			return op
 		}
 	}
 	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
@@ -6326,7 +6357,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		if startingTask && startScope != nil && c.scopeBorrow(ci, startScope, v, pos, fs.mutated[v], startInLoop, outer.depth) {
 			continue
 		}
-		if !types.IsTrivial(v.Type) && types.IsValue(v.Type) && !isView(v.Type) {
+		if !types.IsTrivial(v.Type) && types.IsCopiedWhereTaken(v.Type) && !isView(v.Type) {
 			// A value: the closure keeps a copy, and v stays.
 			c.checkNotMoved(v, pos)
 			if spawning && !types.IsShareable(v.Type) {
@@ -6376,6 +6407,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 // Control expressions
 
 func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
+	prev := c.openBare(want, ifTails(e.If, nil))
+	return c.closeBare(prev, c.ifExpr0(e, want))
+}
+
+func (c *Checker) ifExpr0(e *ast.IfExpr, want types.Type) *operand {
 	s := e.If
 	if s.Else == nil {
 		c.errorf(s.At, "an if used as a value needs an else branch")
@@ -6410,7 +6446,7 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 				elseOp.noval = noValueOf(el.At, "branch", &ast.BlockExpr{Block: el})
 			}
 		case *ast.IfStmt:
-			elseOp = c.ifExpr(&ast.IfExpr{If: el}, want)
+			elseOp = c.ifExpr0(&ast.IfExpr{If: el}, want)
 		}
 		if _, chain := s.Else.(*ast.IfStmt); chain {
 			// else if: the backends give its branches this if's own
@@ -6454,6 +6490,9 @@ func joinedVar(a, b *operand) *types.Var {
 }
 
 func (c *Checker) joinValues(a, b *operand, want types.Type, pos token.Pos) *operand {
+	if a.pending != nil || b.pending != nil {
+		return c.joinPending(a, b, want, pos)
+	}
 	r := c.joinValues0(a, b, want, pos)
 	// A borrow joined with a value made in the other branch lives only
 	// as long as that value does: to the end of the statement.
@@ -6643,6 +6682,11 @@ func patternBinds(p ast.Pattern, f func(*ast.BindPat)) {
 }
 
 func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
+	prev := c.openBare(want, matchTails(e))
+	return c.closeBare(prev, c.matchExpr0(e, want))
+}
+
+func (c *Checker) matchExpr0(e *ast.MatchExpr, want types.Type) *operand {
 	if e.Param {
 		return c.matchTypeParam(e, want)
 	}
@@ -6695,6 +6739,12 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		// payloads are borrows of the arena, as its fields are.
 		st, bindBorrow = inner, true
 		c.info.MatchArena[e.Subject] = true
+	} else if inner, ok := c.enumBehindHandle(st); ok && c.copyBehindHandle(e.Subject, st, inner, "to be matched") {
+		// A shared T of a value: the match takes a copy of the object,
+		// whose parts the bindings own (#608 step 12, part 3).
+		st, bindBorrow = inner, false
+		subj = c.behindHandle(subj)
+		c.info.MatchDeref[e.Subject] = true
 	} else if inner, ok := c.enumBehindHandle(st); ok {
 		// Matching through a handle: the object is shared, so its
 		// payloads are never moved out, only borrowed.
@@ -6702,6 +6752,10 @@ func (c *Checker) matchExpr(e *ast.MatchExpr, want types.Type) *operand {
 		st, bindBorrow = inner, true
 		subj = c.behindHandle(subj)
 		c.info.MatchDeref[e.Subject] = true
+	} else if bindBorrow && !types.IsTrivial(st) && c.copyThroughHandle(e.Subject, subj, st, "to be matched") {
+		// Read through a shared T: the match takes a copy, and its
+		// bindings own their parts of it (#608 step 12, part 3).
+		bindBorrow = false
 	} else if bindBorrow && !types.IsTrivial(st) {
 		c.holdSubject(e.Subject, subj, false, "this match")
 	}

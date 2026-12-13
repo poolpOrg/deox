@@ -8,7 +8,7 @@
 // those are the packages to use. It is exported for them and for the
 // constructions that are specified over the group itself.
 //
-//   let shared = curve448.x448(secret, peer)           // the ladder, on arrays of 56 bytes
+//   let agreed = curve448.x448(secret, peer)           // the ladder, on arrays of 56 bytes
 //   let point = curve448.base_mul(curve448.scalar_reduce(wide))
 //   let bytes = point.encode()
 //

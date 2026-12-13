@@ -547,7 +547,7 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
     // Whether a waiting branch may also run under the current set: if
     // none does, a Save writes into it instead of copying it, so a run
     // of groups costs one copy and not one each.
-    let mut shared = true
+    let mut waiting = true
     loop {
         let mut next = -1
         if (ts.seen.get(pc as int) or 0) != step {
@@ -557,15 +557,15 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
                 Split(x, y) => {
                     // x first; y waits, under the captures of this moment.
                     ts.work.push((y, set))
-                    shared = true
+                    waiting = true
                     next = x
                 }
                 Save(slot)  => {
-                    if shared {
+                    if waiting {
                         let n = ts.sets.len()
                         ts.fork(set, src, at, slots)
                         set = n as int
-                        shared = false
+                        waiting = false
                     }
                     ts.sets[set as int + slot as int] = pos as int
                     next = pc + 1
@@ -583,7 +583,7 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
             let (p, c) = ts.work.pop() or break
             next = p
             set = c
-            shared = true
+            waiting = true
         }
         pc = next
     }

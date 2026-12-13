@@ -239,6 +239,18 @@ func TestPrograms(t *testing.T) {
 			wantOut: "home\nerror: no /x\nno /y\nerror: no /z\n",
 		},
 		{
+			file:    "enumerate.dx",
+			wantOut: "0 10\n1 20\n2 30\n3 after\na 0 7\na 2 9\n80\nr 0 1\nr 1 2\np\nq\nit 0 10\nit 1 20\nit 2 30\na\n3\ny 0 1\ny 1 2\n3\nb 0 7\ndrop 7\ndrop 8\ndrop 9\nafter break\ndrop 1\ndrop 2\n",
+		},
+		{
+			file:    "ioerrpath.dx",
+			wantOut: "open /nope/missing.txt: not found\ncreate /nope/missing.txt: not found\nread /nope/missing.txt: not found\nwrite /nope/missing.txt: not found\nappend /nope/missing.txt: not found\nstat /nope/missing.txt: not found\nlstat /nope/missing.txt: not found\nread_dir /nope: not found\nremove /nope/missing.txt: not found\nmkdir /nope/dir: not found\nrename /nope/missing.txt /nope/b.txt: not found\nread_link /nope/missing.txt: not found\nchmod /nope/missing.txt: not found\nsymlink /nope/missing.txt: not found\nread | /nope/missing.txt | not found\n",
+		},
+		{
+			file:    "barebranch.dx",
+			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n2 3 4\ndrop 4\ndrop 3\ndrop 2\ndrop 2\ndrop 3\n0 0 4\ndrop 4\n",
+		},
+		{
 			file:    "handover.dx",
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
@@ -1012,6 +1024,49 @@ func TestPrograms(t *testing.T) {
 			file:    "refmutiter.dx",
 			dir:     "testdata",
 			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
+		},
+		{
+			// What a match, an if let and a for bind through a shared T
+			// is a copy (#608 step 12, part 3): the bodies change the
+			// object through any handle, and nothing traps.
+			file:    "sharedbind.dx",
+			dir:     "testdata",
+			wantOut: "was open a\nnow closed\npeer p, now false\nitem x\nitem y\n4 items\nseen k 1\n2 seen, last 4\nhandle was open b\nhandle now closed\nend\ndrop conn\n",
+		},
+		{
+			// A resource bound through a shared T stays a counted
+			// borrow: a change through another handle while it is
+			// live traps (#608 step 12, part 3).
+			file:      "sharedbindxl.dx",
+			dir:       "testdata",
+			wantOut:   "before f\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// Back-pointers as shared T (#608 step 12, part 4): a parent
+			// and child, a ring of three, a subject and its observers,
+			// each freed by collect_cycles() with one drop each.
+			file:    "sharedcycles.dx",
+			dir:     "testdata",
+			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
+		},
+		{
+			// A shared T copied where it is taken, as a value is (#608
+			// step 12, part 2): a let, a field, elements, a return, a
+			// capture, an argument kept, a loop, a struct holding one;
+			// each object dropped once.
+			file:    "sharedcopy.dx",
+			dir:     "testdata",
+			wantOut: "a 15 b 15 h 15 xs 15 r 15 k 15\nkept 2 15 15\ntag a 15 tag a 15 tag a 15\nmoved 7\nend\ndrop lone\ndrop a\n",
+		},
+		{
+			// shared T and shared x, read as ref mut T and ref mut x
+			// (#608 step 12, part 1): one object through every handle,
+			// dropped once.
+			file:    "sharedword.dx",
+			dir:     "testdata",
+			wantOut: "a 3 b 3\na 11 held 11 listed 11\nlone 7\narr kept\nend\ndrop lone\ndrop a\n",
 		},
 		{
 			// next() of a for over a ref mut T holds the object as a mut
@@ -2176,7 +2231,7 @@ func TestPrograms(t *testing.T) {
 			if !strings.HasPrefix(stdout.String(), tc.wantOut) {
 				t.Errorf("stdout:\n%s\nwant prefix:\n%s", stdout.String(), tc.wantOut)
 			}
-			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: not found") {
+			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: open x: not found") {
 				t.Errorf("stderr lacks the wrapped error: %s", stderr.String())
 			}
 		})
@@ -2430,6 +2485,11 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/ifaceconv.dx", must: true},
 		{file: "testdata/ifaceloop.dx", must: true},
 		{file: "testdata/refmutiter.dx", must: true},
+		{file: "testdata/sharedword.dx", must: true},
+		{file: "testdata/sharedcopy.dx", must: true},
+		{file: "testdata/sharedbind.dx", must: true},
+		{file: "testdata/sharedbindxl.dx", must: true},
+		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
@@ -2494,6 +2554,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"named"}, must: true},
 		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"bound"}, must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
+		{file: "../checker/testdata/ok/ioerrpath.dx", must: true},
 		{file: "../checker/testdata/ok/assocbound.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/looparrow.dx", must: true},
@@ -2699,6 +2760,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ifacekinds.dx", must: true},
 		{file: "../checker/testdata/ok/ifacesites.dx", must: true},
 		{file: "../checker/testdata/ok/ifacelend.dx", must: true},
+		{file: "../checker/testdata/ok/enumerate.dx", must: true},
+		{file: "../checker/testdata/ok/barebranch.dx", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {

@@ -211,7 +211,7 @@ type Param struct {
 	// value is called with every argument, the variadic part as a slice.
 	Variadic bool
 	Default  *Func
-	// Shared marks a kernel's workgroup memory, tile: shared [N]T
+	// Shared marks a kernel's workgroup memory, tile: group [N]T
 	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
 	// for it. It is not part of the function's type either.
 	Shared bool
@@ -1717,10 +1717,19 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 //   - a strbuf, whose copy allocates;
 //   - an interface value, whose box may hold a resource;
 //   - a type parameter, unless bounded copyable.
-func IsValue(t Type) bool { return isValue(t, map[*Named]bool{}) }
+func IsValue(t Type) bool { return isValue(t, map[*Named]bool{}, false) }
 
-func isValue(t Type, seen map[*Named]bool) bool {
+// IsCopiedWhereTaken reports whether t is copied implicitly where
+// ownership is taken: a value, or a type made of values and shared T
+// handles (#608 step 12, part 2), whose copy copies each handle, an
+// increment, and reaches the same objects. Until part 9 a shared T is a
+// ref mut T; a ref T and a weak handle are not copied so.
+func IsCopiedWhereTaken(t Type) bool { return isValue(t, map[*Named]bool{}, true) }
+
+func isValue(t Type, seen map[*Named]bool, handles bool) bool {
 	switch x := t.(type) {
+	case *Ref:
+		return handles && x.Mut
 	case *Basic:
 		return x.Kind != Never
 	case *Chan:
@@ -1728,10 +1737,10 @@ func isValue(t Type, seen map[*Named]bool) bool {
 	case *Signature:
 		return x.Plain
 	case *Array:
-		return isValue(x.Elem, seen)
+		return isValue(x.Elem, seen, handles)
 	case *Tuple:
 		for _, e := range x.Elems {
-			if !isValue(e, seen) {
+			if !isValue(e, seen, handles) {
 				return false
 			}
 		}
@@ -1753,20 +1762,20 @@ func isValue(t Type, seen map[*Named]bool) bool {
 			return false
 		}
 		if o, ok := x.Underlying().(*Opaque); ok {
-			if !isValue(o, seen) {
+			if !isValue(o, seen, handles) {
 				return false
 			}
 			for _, a := range x.Args {
-				if !isValue(a, seen) {
+				if !isValue(a, seen, handles) {
 					return false
 				}
 			}
 			return true
 		}
-		return isValue(x.Underlying(), seen)
+		return isValue(x.Underlying(), seen, handles)
 	case *Struct:
 		for _, f := range x.Fields {
-			if !isValue(f.Type, seen) {
+			if !isValue(f.Type, seen, handles) {
 				return false
 			}
 		}
@@ -1774,7 +1783,7 @@ func isValue(t Type, seen map[*Named]bool) bool {
 	case *Enum:
 		for _, v := range x.Variants {
 			for _, f := range v.Fields {
-				if !isValue(f.Type, seen) {
+				if !isValue(f.Type, seen, handles) {
 					return false
 				}
 			}

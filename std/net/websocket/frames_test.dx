@@ -403,8 +403,8 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     assert(two == "zT:Hello|C:1000", "in two fragments")
     // §7.2.3.2: the second Hello reaches back into the first.
     let again = "\xf2\x00\x11\x00\x00"
-    let (shared, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(both))
-    assert(shared == "zT:Hello|zT:Hello|C:1000", "context taken over, both ways: " + shared)
+    let (taken, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(both))
+    assert(taken == "zT:Hello|zT:Hello|C:1000", "context taken over, both ways: " + taken)
     // §7.2.3.3: a block without compression; §7.2.3.4: a final block.
     let (stored, _) = served(encode(op_text, true, true, "\x00\x05\x00\xfa\xffHello\x00", Some(key)) + bye, 100, o, Some(both))
     assert(stored == "zT:Hello|C:1000", "a stored block: " + stored)

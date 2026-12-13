@@ -15,7 +15,7 @@ fn kind(e: Error) -> string {
 @test fn rfc7748_function() -> ()! {
     for line in rfc_vectors {
         let f = strings.split(line, " ")
-        assert(hex.encode(shared(raw(f[0]), raw(f[1]))?) == f[2], f"X25519({f[0]}, {f[1]})")
+        assert(hex.encode(agree(raw(f[0]), raw(f[1]))?) == f[2], f"X25519({f[0]}, {f[1]})")
     }
     return Ok
 }
@@ -26,7 +26,7 @@ fn kind(e: Error) -> string {
     let mut k = raw("0900000000000000000000000000000000000000000000000000000000000000")
     let mut u = k
     for _ in 0..1000 {
-        let out = shared(k, u)?
+        let out = agree(k, u)?
         u = k
         k = out
     }
@@ -38,8 +38,8 @@ fn kind(e: Error) -> string {
     let f = strings.split(rfc_dh[0], " ")
     assert(hex.encode(public_key(raw(f[0]))?) == f[1], "Alice's public key")
     assert(hex.encode(public_key(raw(f[2]))?) == f[3], "Bob's public key")
-    assert(hex.encode(shared(raw(f[0]), raw(f[3]))?) == f[4], "Alice's shared secret")
-    assert(hex.encode(shared(raw(f[2]), raw(f[1]))?) == f[4], "Bob's shared secret")
+    assert(hex.encode(agree(raw(f[0]), raw(f[3]))?) == f[4], "Alice's shared secret")
+    assert(hex.encode(agree(raw(f[2]), raw(f[1]))?) == f[4], "Bob's shared secret")
     return Ok
 }
 
@@ -47,7 +47,7 @@ fn kind(e: Error) -> string {
 // of the file. An "acceptable" one is a public key a library may
 // refuse: on the twist, non-canonical, of low order. RFC 7748 computes
 // with all of them, so the answer must be the file's, except where it
-// is all zeros, which `shared` refuses as the RFC tells a protocol to.
+// is all zeros, which `agree` refuses as the RFC tells a protocol to.
 @test fn wycheproof_cases() {
     let mut valid = 0
     let mut acceptable = 0
@@ -58,7 +58,7 @@ fn kind(e: Error) -> string {
         let all_zero = f[5] == strings.repeat("00", 32)
         assert(f[1] == "valid" || f[1] == "acceptable", f"{what} is {f[1]}")
         assert(!all_zero || f[1] == "acceptable", f"{what}: a valid case with a zero secret")
-        match shared(raw(f[3]), raw(f[4])) {
+        match agree(raw(f[3]), raw(f[4])) {
             Ok(got) => assert(hex.encode(got) == f[5], f"{what}: {hex.encode(got)}, not {f[5]}")
             Err(e)  => {
                 assert(all_zero && kind(e) == "low order", f"{what}: {kind(e)}")
@@ -75,7 +75,7 @@ fn kind(e: Error) -> string {
     let (b, pb) = generate()
     assert(a.len() == 32 && pa.len() == 32 && a != b && pa != pb, "two fresh keys")
     assert(public_key(a)? == pa, "the public key of a generated secret")
-    assert(shared(a, pb)? == shared(b, pa)?, "both sides share one secret")
+    assert(agree(a, pb)? == agree(b, pa)?, "both sides share one secret")
     return Ok
 }
 
@@ -87,11 +87,11 @@ fn kind(e: Error) -> string {
             Ok(_)  => panic(f"a secret of {n} bytes")
             Err(e) => assert(kind(e) == f"length {n}", kind(e))
         }
-        match shared(s, good) {
+        match agree(s, good) {
             Ok(_)  => panic(f"a secret of {n} bytes")
             Err(e) => assert(kind(e) == f"length {n}", kind(e))
         }
-        match shared(good, s) {
+        match agree(good, s) {
             Ok(_)  => panic(f"a public key of {n} bytes")
             Err(e) => assert(kind(e) == f"length {n}", kind(e))
         }
@@ -114,7 +114,7 @@ fn kind(e: Error) -> string {
         "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
     ]
     for p in points {
-        match shared(secret, raw(p)) {
+        match agree(secret, raw(p)) {
             Ok(got) => panic(f"{p} gave {hex.encode(got)}")
             Err(e)  => assert(kind(e) == "low order", kind(e))
         }
@@ -162,7 +162,7 @@ fn kind(e: Error) -> string {
 @bench fn shared_secret(n: int) {
     let (a, _) = generate()
     let (_, pb) = generate()
-    for _ in 0..n { discard shared(a, pb) }
+    for _ in 0..n { discard agree(a, pb) }
 }
 
 @bench fn public_key_of_secret(n: int) {
@@ -179,8 +179,8 @@ fn public_key_takes_the_same_time(secret: string) -> ()! {
 }
 
 @ct_test(32)
-fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
-    discard shared(secret, "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")?
+fn agree_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
+    discard agree(secret, "\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")?
     return Ok
 }
 
@@ -188,7 +188,7 @@ fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
 // and not zeros, a point of low order: whether a key is refused is
 // public, and the test is of the time of the ones that are not.
 @ct_test(32)
-fn shared_takes_the_same_time_whatever_the_peer(peer: string) -> ()! {
-    discard shared("a secret of thirty-two bytes....", "\x09" + peer[1..])?
+fn agree_takes_the_same_time_whatever_the_peer(peer: string) -> ()! {
+    discard agree("a secret of thirty-two bytes....", "\x09" + peer[1..])?
     return Ok
 }

@@ -15,9 +15,11 @@ import (
 // wasmtime still names the program's functions: the name section is
 // kept. Both kinds of module: one linked with no scheduler (deox build
 // for wasi/wasm32) and one a page's scheduler and Asyncify go through
-// (deox web, for a program that sleeps), whose trace keeps the
+// (deox web -names, for a program that sleeps), whose trace keeps the
 // program's main where binaryen would inline it into the runtime's
-// task were the DWARF gone before binaryen is done.
+// task were the DWARF gone before binaryen is done. A page built
+// without -names or -g has no name section (wasmbuild's StripNames):
+// its panic is said, and its trace gives the functions' indexes.
 func TestWasmTraceNames(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
@@ -47,7 +49,9 @@ fn main() {
 	for _, backend := range wasmBackends {
 		builds := map[string][]string{
 			"build": {"build", "-backend=" + backend, "-target", "wasi/wasm32", "-o", "boom-" + backend + ".wasm", "boom.dx"},
-			"web":   {"web", "-backend=" + backend, "-o", "web-" + backend, "boom.dx"},
+			"web":   {"web", "-backend=" + backend, "-names", "-o", "web-" + backend, "boom.dx"},
+			// A page as deox web makes it by default: no name section.
+			"bare": {"web", "-backend=" + backend, "-o", "bare-" + backend, "boom.dx"},
 		}
 		for kind, args := range builds {
 			t.Run(backend+"/"+kind, func(t *testing.T) {
@@ -57,6 +61,9 @@ fn main() {
 				mod := filepath.Join(dir, "boom-"+backend+".wasm")
 				if kind == "web" {
 					mod = filepath.Join(dir, "web-"+backend, "app.wasm")
+				}
+				if kind == "bare" {
+					mod = filepath.Join(dir, "bare-"+backend, "app.wasm")
 				}
 				data, err := os.ReadFile(mod)
 				if err != nil {
@@ -68,6 +75,16 @@ fn main() {
 				out, err := exec.Command("wasmtime", "run", mod).CombinedOutput()
 				if err == nil {
 					t.Fatalf("the program did not panic under wasmtime:\n%s", out)
+				}
+				if kind == "bare" {
+					// The panic is said, and the trace gives indexes.
+					if _, ok := wasmFuncNames(data); ok {
+						t.Errorf("a page built without -names or -g has a name section")
+					}
+					if !strings.Contains(string(out), "panic: boom") || strings.Contains(string(out), "dxe_main_f_main") {
+						t.Errorf("the panic of a page without names:\n%s", out)
+					}
+					return
 				}
 				for _, name := range []string{"panic: boom", "dx_panic", "dxe_main_f_main"} {
 					if !strings.Contains(string(out), name) {
@@ -128,8 +145,12 @@ fn main() {
 			name := backend
 			args := []string{"web", "-backend=" + backend}
 			if debug {
+				// -g alone, which keeps the name section by itself
+				// (wasmbuild's StripNames is off under -g).
 				name += "/g"
 				args = append(args, "-g")
+			} else {
+				args = append(args, "-names")
 			}
 			t.Run(name, func(t *testing.T) {
 				site := "site-" + strings.ReplaceAll(name, "/", "-")

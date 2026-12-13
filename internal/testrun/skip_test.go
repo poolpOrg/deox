@@ -12,8 +12,10 @@ import (
 )
 
 // TestErrorsAreNotSkips: for a target with the free runtime (wasi/wasm32
-// here), a package with no file for the target is skipped and says so,
-// and every other error fails the run: an error in a test file, and an
+// here), a package with no file for the target is skipped and says so
+// when a pattern found it (Options.Matched, as `deox test ./...` runs
+// it), and fails, naming its files' conditions, when it was named
+// (#1565); every other error fails the run: an error in a test file, and an
 // import of a package not built for the target. Both used to be
 // reported as "no tests run ... they need what it does not have", with
 // no failure, which hid std/ui's tests not compiling for wasi/wasm32.
@@ -33,6 +35,7 @@ func TestErrorsAreNotSkips(t *testing.T) {
 	cases := []struct {
 		name    string
 		files   map[string]string
+		matched bool   // found by a pattern, not named
 		skip    bool   // a skip with no error, saying want
 		want    string // in the output
 		wantErr string // in the error, when not a skip
@@ -43,8 +46,18 @@ func TestErrorsAreNotSkips(t *testing.T) {
 				"p.dx":      "@build(os == \"none\")\n\npub fn one() -> int => 1\n",
 				"p_test.dx": "@build(os == \"none\")\n\n@test fn one_is_one() { assert(one() == 1, \"one\") }\n",
 			},
-			skip: true,
-			want: "no files for wasi/wasm32 in ",
+			matched: true,
+			skip:    true,
+			want:    "no files for wasi/wasm32 in ",
+		},
+		{
+			name: "named, and not built for the target",
+			files: map[string]string{
+				"p.dx":      "@build(os == \"none\")\n\npub fn one() -> int => 1\n",
+				"p_test.dx": "@build(os == \"none\")\n\n@test fn one_is_one() { assert(one() == 1, \"one\") }\n",
+			},
+			want:    "\tp.dx: @build(os == \"none\")\n",
+			wantErr: "error(s)",
 		},
 		{
 			name: "an error in a test file",
@@ -78,7 +91,7 @@ func TestErrorsAreNotSkips(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := write(t, c.files)
 			var out strings.Builder
-			res, err := Run(Options{StdRoot: "../../std", Target: wasi}, dir, &out)
+			res, err := Run(Options{StdRoot: "../../std", Target: wasi, Matched: c.matched}, dir, &out)
 			if c.skip {
 				if err != nil || res == nil || res.Passed != 0 || res.Failed != 0 {
 					t.Fatalf("want a skip: %v %+v\n%s", err, res, out.String())

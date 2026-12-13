@@ -700,8 +700,8 @@ fn short_arm(st: Stmt) -> bool {
 
 fn (p: mut Printer) param_bare(prm: Param) -> string {
     let mut mode = ""
-    if prm.shared {
-        mode = "shared "
+    if prm.shared_ {
+        mode = "group "
     } else if prm.mode != Mode.Borrow {
         mode = prm.mode.name() + " "
     }
@@ -766,7 +766,7 @@ fn (p: mut Printer) typ_bare(t: Type) -> string {
         ArrayType(x)    => "[" + p.opt_expr(x.len) + "]" + p.opt_type(x.elem)
         SliceType(x)    => "[]" + p.opt_type(x.elem)
         TupleType(x)    => "(" + p.type_list(x.elems) + ")"
-        RefType(x)      => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
+        RefType(x)      => (if x.shared_ { "shared " } else if x.mut_ { "ref mut " } else { "ref " }) + p.opt_type(x.elem)
         WeakType(x)     => (if x.mut_ { "weak mut " } else { "weak " }) + p.opt_type(x.elem)
         ChanType(x)     => "chan " + p.opt_type(x.elem)
         PtrType(x)      => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
@@ -791,6 +791,19 @@ fn (p: mut Printer) func_type(t: FuncType) -> string {
 
 // ---------------------------------------------------------------------
 // Patterns
+
+// A for loop's pattern; for i, x in xs stays as written: the checker
+// refuses it, and deox fix rewrites it by the type walked (#1540).
+fn (p: mut Printer) for_pattern(x: ForStmt) -> string {
+    if x.comma.line > 0 {
+        if let Some(pt) = x.pattern {
+            if let TuplePat(tp) = pt {
+                if tp.elems.len() == 2 { return p.pattern(tp.elems[0].copy()) + ", " + p.pattern(tp.elems[1].copy()) }
+            }
+        }
+    }
+    return p.opt_pattern(x.pattern)
+}
 
 fn (p: mut Printer) opt_pattern(x: Option[ref Pattern]) -> string {
     if let Some(v) = x { return v.show(&p) }
@@ -970,7 +983,7 @@ fn (p: mut Printer) stmt_bare(s: Stmt) -> string {
         BreakStmt(x)    => if x.label.len() > 0 { "break " + x.label } else { "break" }
         ContinueStmt(x) => if x.label.len() > 0 { "continue " + x.label } else { "continue" }
         IfStmt(x)       => p.if_stmt(x)
-        ForStmt(x)      => p.loop_head(x.attrs, x.label) + "for " + p.opt_pattern(x.pattern) + " in " + p.opt_expr(x.iter) + " " + p.opt_block(x.body)
+        ForStmt(x)      => p.loop_head(x.attrs, x.label) + "for " + p.for_pattern(x) + " in " + p.opt_expr(x.iter) + " " + p.opt_block(x.body)
         WhileStmt(x)    => {
             let head = p.loop_head(x.attrs, x.label) + "while " + p.let_head(x.let_, x.own_, x.mut_)
             head + p.opt_expr(x.cond) + " " + p.opt_block(x.body)
@@ -1345,7 +1358,7 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
             if x.label.len() > 0 { s = s + " " + x.label }
             s
         }
-        RefExpr(x)       => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
+        RefExpr(x)       => (if x.shared_ { "shared " } else if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
         WeakExpr(x)      => "weak " + p.opt_expr(x.x)
         ChanExpr(x)      => "chan " + p.opt_type(x.elem) + "(" + p.opt_expr(x.cap) + ")"
         TypeExpr(x)      => p.opt_type(x.t)

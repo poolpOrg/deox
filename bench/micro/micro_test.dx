@@ -208,7 +208,7 @@ let curve_secret = "0123456789abcdef0123456789abcdef"
 
 @bench fn x25519_shared(n: int) {
     let peer = x25519.public_key("fedcba9876543210fedcba9876543210") or panic("x25519")
-    for _ in 0..n { discard x25519.shared(curve_secret, peer) }
+    for _ in 0..n { discard x25519.agree(curve_secret, peer) }
 }
 
 @bench fn ed25519_sign_64_bytes(n: int) {

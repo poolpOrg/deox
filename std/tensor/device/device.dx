@@ -1040,7 +1040,7 @@ fn lane_max(x: f32, y: f32) -> f32 {
 // One block of 16 by 16 of the product a group: invocation l of group g
 // computes the element at row (g / cols) * 16 + l / 16 and column
 // (g % cols) * 16 + l % 16, and writes it at its own index.
-@kernel(workgroup: 256) fn matmul_blocks(i: int, m: int, k: int, n: int, a: []u32, b: []u32, out: mut []u32, ta: shared [256]f32, tb: shared [256]f32) {
+@kernel(workgroup: 256) fn matmul_blocks(i: int, m: int, k: int, n: int, a: []u32, b: []u32, out: mut []u32, ta: group [256]f32, tb: group [256]f32) {
     let l = gpu.local_index()
     let g = gpu.group_index()
     let cols = (n + 15) / 16

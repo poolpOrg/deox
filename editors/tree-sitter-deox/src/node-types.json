@@ -2863,11 +2863,11 @@
       "required": false,
       "types": [
         {
-          "type": "mode",
+          "type": "group_mode",
           "named": true
         },
         {
-          "type": "shared_mode",
+          "type": "mode",
           "named": true
         },
         {
@@ -4546,6 +4546,10 @@
     "named": false
   },
   {
+    "type": "group_mode",
+    "named": true
+  },
+  {
     "type": "identifier",
     "named": true
   },
@@ -4634,8 +4638,8 @@
     "named": false
   },
   {
-    "type": "shared_mode",
-    "named": true
+    "type": "shared",
+    "named": false
   },
   {
     "type": "shebang",

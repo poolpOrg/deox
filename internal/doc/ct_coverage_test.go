@@ -41,7 +41,7 @@ var ctPromised = []string{
 	"crypto/password.verify",
 	"crypto/poly1305.verify",
 	"crypto/subtle.equal",
-	"crypto/x25519.shared",
+	"crypto/x25519.agree",
 }
 
 // ctPromises are the exported functions and methods of the package in

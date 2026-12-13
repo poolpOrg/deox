@@ -277,6 +277,11 @@ func (p *printer) typ(t ast.Type) {
 		p.typeList(t.Elems, ", ")
 		p.text(")")
 	case *ast.RefType:
+		if t.Shared {
+			p.text("shared ")
+			p.typ(t.Elem)
+			break
+		}
 		p.text("ref ")
 		if t.Mut {
 			p.text("mut ")

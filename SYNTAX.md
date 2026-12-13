@@ -129,9 +129,9 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
   The two lists are the language after #608. Until its steps 11 and 12
-  land, the compiler differs in five words: it reserves `ref` and
-  `weak`, which `shared` replaces, and does not reserve `shared` yet;
-  and `from` and `borrow` are contextual, in a borrowed result,
+  land, the compiler differs in four words: it also reserves `ref` and
+  `weak`, which `shared` replaces (`shared T` is read as `ref mut T`
+  until then); and `from` and `borrow` are contextual, in a borrowed result,
   `-> borrow T from p`, which step 11 refuses wherever the function's
   body says it: what stays is a cycle of calls, a hook, a function
   with no body and what an arena made (`borrow T` is its type).
@@ -462,8 +462,11 @@ A variant is written bare wherever the type wanted is its enum, as it
 is in a pattern: in an annotated `let`, an assignment, an argument, a
 field, a payload, a send, a `return` and an `or` fallback, and through
 `Some`, `Ok`, `Err` and `shared`. There the variant comes before any other
-name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. Where nothing is
-wanted, as in `let c = ...`, the enum is named.
+name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. An `if` or a
+`match` with nothing wanted gives a bare variant one of its branches
+ends in the enum another branch has, `let s = if big { c } else {
+Square(1.0) }` (SPEC §3.1). Where nothing is wanted, as in `let c = ...`,
+the enum is named: the error says which, and `deox fix` writes it.
 
 A field and a method may share a name: `p.x` reads the field and
 `p.x()` calls the method. A call looks for the method first, then for a
@@ -759,7 +762,7 @@ if cond { } else if other { } else { }
 for x in xs { }                        // borrows xs for the loop
 for i in 0..n { }                      // i: int
 for (k, v) in m { }                   // a map's pairs, a set's members, borrowed; the order is not fixed (SPEC §8.2)
-for (i, x) in enumerate(xs.into_iter()) { }
+for (i, x) in enumerate(xs) { }       // each element with its index, xs borrowed as above
 while cond { }
 loop { break }
 @bound(64) while err > eps { }         // at most 64 rounds, which @realtime asks of a while (§16, SPEC §6.1)

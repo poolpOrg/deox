@@ -4,8 +4,8 @@
 // keys can.
 //
 //   let (secret, public) = x448.generate()
-//   let shared = x448.shared(secret, theirs)?           // theirs: the peer's 56 bytes
-//   let key = hkdf.derive(sha512.hash, shared, salt, "my protocol v1", 32)?
+//   let agreed = x448.agree(secret, theirs)?            // theirs: the peer's 56 bytes
+//   let key = hkdf.derive(sha512.hash, agreed, salt, "my protocol v1", 32)?
 //
 // X448 is the larger sibling of `x25519`, about 224 bits of security
 // against 128: use it where a protocol names it, or where the margin
@@ -14,12 +14,12 @@
 //
 // The shared secret is not a key: pass it through `hkdf` with the two
 // public keys or a transcript in the info. Nothing here authenticates
-// the peer: `ed448` signs. `shared` refuses a result of all zeros,
+// the peer: `ed448` signs. `agree` refuses a result of all zeros,
 // which a peer gets by sending a point of low order, as RFC 7748
 // section 6.2 tells a protocol to check. A public key of p or more is
 // reduced, as the RFC says.
 //
-// What is promised about time: `public_key` and `shared` take the same
+// What is promised about time: `public_key` and `agree` take the same
 // time whatever the secret and the peer's key hold; the arithmetic is
 // that of `curve448`, over secrets the checker holds to it. There are
 // two `declassify` calls: where a key leaves as a string, and the
@@ -93,7 +93,7 @@ pub fn public_key(secret: string) -> string! {
 /// same that the peer computes from its secret and our public key.
 /// `LowOrder` when it would be all zeros. Constant time, the check
 /// included.
-pub fn shared(secret: string, peer_public: string) -> string! {
+pub fn agree(secret: string, peer_public: string) -> string! {
     let out = curve448.x448(array(secret)?, array(peer_public)?)
     let zeros = [56]Secret[u8]{}
     // Whether the result is refused is public; which bytes it holds is

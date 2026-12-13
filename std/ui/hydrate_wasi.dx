@@ -1,0 +1,17 @@
+// ui.hydrate's walk (hydrate_wasi.js, docs/hydration.md), in a module
+// of its own, which only a page that hydrates imports and loads.
+
+import "js"
+
+// Walks ops, the first render of a view, over the nodes mount holds:
+// true when they are the view's, false, said on the console, at the
+// first that is not. It never calls back into the program.
+@noblock extern "js" fn adopt_ops(mount: js.Value, ops: []u8) -> bool
+
+// Sends the view's handlers what the person did before mount was taken
+// over, the events a browser sent then: input on each field whose text
+// changed since the server's HTML, change on each box whose tick did
+// and on the radio a group's choice moved to, input and change on a
+// select whose choice did. Called once the component's listeners are
+// in place.
+@noblock extern "js" fn replay_adopted(mount: js.Value)

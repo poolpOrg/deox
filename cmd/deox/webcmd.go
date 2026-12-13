@@ -5,13 +5,16 @@ import (
 	"html"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/jsstrip"
 	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
 
 // webCommand is `deox web`: the program built for wasi/wasm32, and
@@ -20,7 +23,7 @@ import (
 // -test, the package's tests are built in place of its program, and the
 // page runs each in a fresh instance of the module (runtime/deox_test.js).
 func webCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox web [-g] [-test] [-jspi] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
+	const use = "usage: deox web [-g] [-test] [-jspi] [-names] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
 	dir, debug, tests, be := "web", false, false, "c"
 	sysroot = os.Getenv("DEOX_SYSROOT")
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
@@ -34,6 +37,8 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			tests, args = true, args[1:]
 		} else if args[0] == "-jspi" {
 			webJSPI, args = true, args[1:]
+		} else if args[0] == "-names" {
+			webNames, args = true, args[1:]
 		} else if v, ok := strings.CutPrefix(args[0], "-backend="); ok && (v == "c" || v == "llvm") {
 			be, args = v, args[1:]
 		} else {
@@ -96,6 +101,14 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	// unless the build is -g's (jsstrip); a program's own are as it
 	// wrote them.
 	std := stdRootFor(name)
+	module := filepath.Join(dir, "app.wasm")
+	if tests {
+		module = filepath.Join(dir, "tests.wasm")
+	}
+	if jsFiles, err = pageJS(module, jsFiles); err != nil {
+		fmt.Fprintf(stderr, "deox web: %v\n", err)
+		return 1
+	}
 	for mod, from := range jsFiles {
 		data, err := os.ReadFile(from)
 		if err == nil {
@@ -238,3 +251,86 @@ try {
 </body>
 </html>
 `
+
+// jsImport is a relative module specifier of a JavaScript module: what
+// follows `from`, `import(` or a bare `import` that loads a module for
+// its effects alone.
+var jsImport = regexp.MustCompile(`(?:\bfrom|\bimport\s*\(|\bimport)\s*["'](\.\.?/[^"']+)["']`)
+
+// pageJS is the part of jsFiles, the modules of the extern "js"
+// functions of every package the program checked, that its page loads:
+// those whose functions the built module imports, for the host loads a
+// module when the program imports a function of it, and every module
+// they import in turn. A module is left out only where another of its
+// package's is on the page, so that the list still names every package
+// the program imports: the playground shows a page's frame when the
+// list holds std/dom's module (htdocs/playground.js), and a program
+// that draws with std/dom may call none of its JavaScript. A page that
+// never calls ui.hydrate is given no hydrate_wasi.js (docs/hydration.md).
+func pageJS(module string, jsFiles map[string]string) (map[string]string, error) {
+	data, err := os.ReadFile(module)
+	if err != nil {
+		return nil, err
+	}
+	mods, err := wasmbuild.ImportedModules(data)
+	if err != nil {
+		return nil, err
+	}
+	return loadedJS(mods, jsFiles)
+}
+
+// loadedJS is pageJS's choice, from the modules the program imports a
+// function of: those, every module they import in turn, and every
+// module of a package none of whose modules that leaves on the page,
+// with what those import in turn too.
+func loadedJS(imported map[string]bool, jsFiles map[string]string) (map[string]string, error) {
+	kept := map[string]string{}
+	closure := func(todo []string) error {
+		for len(todo) > 0 {
+			mod := todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			if _, ok := kept[mod]; ok {
+				continue
+			}
+			from, ok := jsFiles[mod]
+			if !ok {
+				continue
+			}
+			kept[mod] = from
+			src, err := os.ReadFile(from)
+			if err != nil {
+				return err
+			}
+			for _, m := range jsImport.FindAllStringSubmatch(string(src), -1) {
+				todo = append(todo, path.Join(path.Dir(mod), m[1]))
+			}
+		}
+		return nil
+	}
+	var todo []string
+	for mod := range jsFiles {
+		if imported[mod] {
+			todo = append(todo, mod)
+		}
+	}
+	if err := closure(todo); err != nil {
+		return nil, err
+	}
+	// A package none of whose modules is on the page keeps them all,
+	// and what they import: a module of a package that is on the page
+	// may be one of those.
+	onPage := map[string]bool{}
+	for mod := range kept {
+		onPage[path.Dir(mod)] = true
+	}
+	todo = nil
+	for mod := range jsFiles {
+		if !onPage[path.Dir(mod)] {
+			todo = append(todo, mod)
+		}
+	}
+	if err := closure(todo); err != nil {
+		return nil, err
+	}
+	return kept, nil
+}

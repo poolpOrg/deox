@@ -29,7 +29,7 @@ fn tour(dir: string) -> Result[(), io.Error] {
     println(f"{end} {mid} {here} {at.len()} {at[4]} {size} {f.tell()?} {info.is_file} {info.nlink} {info.size} {info.inode != 0}")
     let again = match os.open_with(path, o) {
         Ok(_)  => "opened"
-        Err(e) => e.message()
+        Err(e) => e.kind.message()
     }
     let g = os.open(path)?
     println(f"{again} {f.try_lock()?} {g.try_lock()?} {g.try_lock_shared()?}")

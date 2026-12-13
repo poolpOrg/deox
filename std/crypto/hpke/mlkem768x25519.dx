@@ -113,10 +113,10 @@ fn hybrid_encap(pk: string, randomness: string) -> (string, string)! {
     let ct_t = public_text(curve25519.x25519_base(sk_e))
     let mut ss_t = x25519_text(sk_e, ek_t)
     subtle.wipe(&sk_e)
-    let shared = hybrid_combine(ss_pq, ss_t, ct_t, ek_t)
+    let shared_secret = hybrid_combine(ss_pq, ss_t, ct_t, ek_t)
     forget(&ss_pq)
     forget(&ss_t)
-    return Ok((shared, ct_pq + ct_t))
+    return Ok((shared_secret, ct_pq + ct_t))
 }
 
 // Decaps: the shared secret of enc under the seed. A tampered ML-KEM
@@ -138,8 +138,8 @@ fn hybrid_decap(enc: string, seed: string) -> string! {
     let ct_t = enc[hybrid_ct_pq..enc.len()]
     let mut ss_t = x25519_text(e.sk_t, ct_t)
     subtle.wipe(&e.sk_t)
-    let shared = hybrid_combine(ss_pq, ss_t, ct_t, e.ek_t)
+    let shared_secret = hybrid_combine(ss_pq, ss_t, ct_t, e.ek_t)
     forget(&ss_pq)
     forget(&ss_t)
-    return Ok(shared)
+    return Ok(shared_secret)
 }

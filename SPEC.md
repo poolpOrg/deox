@@ -57,20 +57,19 @@ Audience: the author, alone, until the design stabilises.
 This is the central design decision; everything else follows from it.
 
 Implementation status: the design of this section is #608's. The
-checker and the backends implement it as far as #608's step 10, as
-below: values, `.copy()` and the modes read from bodies. `-> borrow T`,
-`ref`, `ref mut` and `weak` are still the earlier design's, until
-steps 11 and 12. Of step 11, a value result that the body returns as a
-part of a parameter takes the borrow with nothing written, and a
-written `-> borrow T`, or `from p`, that the body says is refused, with
-the fix that takes the words out; they stay written where the rule
-does not reach: a result read through a handle, a hook, a function
-with no body, what an arena made, and a cycle of calls
-(docs/borrowed-results.md); on a trivial result it is refused too. A slice is a result,
-`-> []T`, with `borrow` not written: its type says it; a resource or a
-type parameter's result that is a part of a borrowed parameter is lent,
-with nothing written. Where this section and the code disagree, this section
-is the target and the code is the debt. Lists and maps already keep
+checker and the backends implement it as far as #608's step 11, as
+below: values, `.copy()` and the modes read from bodies, and results
+read from bodies. `ref`, `ref mut` and `weak` are still the earlier
+design's, until step 12. A result that is a part of a parameter is
+read from the body with nothing written: a value result is read in
+place, not copied; a slice is returned as `-> []T`, with nothing else
+written; and a resource or a type parameter's result is lent.
+`-> borrow T`, and `from p`, are refused where the body says them, with
+the fix that takes the words out; they stay written only where a body
+cannot say them: a result read through a handle (step 12's), a hook, a
+function with no body, what an arena made (`borrow T` is its type), and
+a cycle of calls (docs/borrowed-results.md). Where this section and the
+code disagree, this section is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
@@ -663,6 +662,14 @@ loop. The copy costs an increment, and a buffer copy only if the body
 changes `xs`. A loop that changes the elements it walks writes them by
 index, `for i in 0..xs.len() { xs[i] += 1 }`.
 
+`for (i, x) in enumerate(xs)`, over a `List`, a slice or an array,
+walks `xs` the same way, with the index of each element beside it, from
+0: the loop borrows `xs`, and `xs` is there after it. Over an iterator,
+`enumerate(it)` is the prelude's adapter, which takes the iterator.
+Elsewhere, as a value, `enumerate` takes an iterator only: a list's is
+`xs.into_iter()`, which consumes the list. `for i, x in xs`, with no
+parentheses, is refused, and `deox fix` writes the tuple (#1540).
+
 #### Pattern bindings
 
 A `match`, `if let` or `while let` reads its subject where it lies, and
@@ -904,6 +911,18 @@ element; in an array with no wanted type the first element that has a
 type decides for the others, `[None, Some(2)]`. In a call of a generic
 function the other arguments decide, as in `pick(None, 7)`. Where
 nothing says, it is an error that asks for a type.
+
+**A bare variant names its enum's from what is wanted.** `B`, or
+`A(x)`, is a variant of `M` where an `M` is wanted (SYNTAX §6), and an
+`if` or a `match` with nothing wanted gives a branch that ends in one
+the enum of another branch that has a type, in either order:
+`if p { m0 } else { B }` and `if p { B } else { m0 }` are both `M`s
+when `m0` is. The arguments of `A(x)` are checked in its own branch.
+Where nothing gives an enum, a bare variant is an error that names the
+enum in scope that has it and qualifies it, `M.B`, through `deox fix`;
+when several enums have it, the error names them all and fixes nothing.
+Branches that end in variants of different enums are an error that
+names both.
 
 **A key is hashable and equatable.** `hashable` is a marker like the
 others, inferred for a concrete type and written as a bound for a type
@@ -3359,7 +3378,11 @@ visibility, and import.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
   task captures must be: a number, a string, a table of them, a
-  `sync.Mutex`. A `shared T` handle, an interface value or a closure
+  `sync.Mutex`. What it holds is frozen once it is initialised, as a
+  constant one is when it compiles: never counted, never freed, and a
+  change to a copy of it copies first; a `sync.Mutex`'s value and what
+  a channel carries change behind their own synchronisation and are not
+  frozen. A `shared T` handle, an interface value or a closure
   with captures is one task's object, and at package level it would be
   in every task's hands, with counts and an exclusivity count that are
   not atomic: the compiler
@@ -3567,9 +3590,11 @@ with the first sentence of its documentation:
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
+- `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
+- `runtime/switch`: Preemption, ready-made, for a freestanding program (#1455, docs/freestanding.md "A ready-made switch"): contexts of compiled deox code on stacks of their own, switched round-robin by a timer's interrupt, with no code of the program's in the interrupt.
 - `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
 - `stats`: Probability distributions, and the statistics of samples (docs/special.md).
 - `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.

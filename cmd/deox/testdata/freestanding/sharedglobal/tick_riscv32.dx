@@ -1,0 +1,6 @@
+// sharedglobal on riscv32's virt: the timer's period, in its 10 MHz
+// ticks, before the step std/runtime/switch adds each time.
+
+@build(arch == "riscv32")
+
+const tick_base: u32 = 4
