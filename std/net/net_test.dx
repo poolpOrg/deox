@@ -50,7 +50,7 @@ fn close_soon(stop: chan ()) {
 fn expect_cancelled(r: Result[string, io.Error], what: string) {
     match r {
         Ok(_)  => panic(what + ": not cancelled")
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Cancelled => { }
             _         => panic(what + ": " + e.message())
         }
@@ -517,7 +517,7 @@ fn count_and_answer(l: Listener, done: chan ()) {
     assert(srv.read(64)? == "kept", "a round trip to the kept address")
     match dial_ips_until([Ip][], n, task.done()) {
         Ok(_)  => panic("dialed no address")
-        Err(e) => match e {
+        Err(e) => match e.kind {
             NotFound => { }
             _        => panic(f"no address: {e.message()}")
         }
@@ -556,6 +556,6 @@ fn resolve_is_the_simulators() {
     assert(lo.len() == 2 && lo[0] == ipv4(127, 0, 0, 1) && lo[1] == (parse_ip("::1") or panic("::1")), f"localhost outside a host: {lo.len()} addresses")
     match resolve("nobody.example") {
         Ok(ips) => panic(f"a name nobody bound resolved to {ips.len()} addresses")
-        Err(e)  => assert(e == io.Error.NotFound, e.message())
+        Err(e)  => assert(e.kind == io.Kind.NotFound, e.message())
     }
 }

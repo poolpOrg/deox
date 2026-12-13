@@ -268,7 +268,7 @@ fn io_error(r: Result[net.Conn, io.Error]) -> Result[net.Conn, Error] {
 }
 
 fn from_io(e: io.Error) -> Error {
-    return match e {
+    return match e.kind {
         Cancelled => Cancelled
         _         => Io(err: e)
     }
@@ -646,7 +646,7 @@ pub fn (c: Conn) binary_writer() -> MessageWriter! => c.tx.binary_writer()
 fn (c: mut Conn) fill(stop: chan ()) -> ()! {
     let chunk = match c.raw.recv(stop) {
         Ok(chunk) => chunk
-        Err(e)    => return Err(match e {
+        Err(e)    => return Err(match e.kind {
             Cancelled => Cancelled
             _         => Io(err: e)
         })
@@ -1076,7 +1076,7 @@ fn port_of(u: url.Url) -> int {
 
 fn handshake_failed(e: http.Error) -> Error {
     return match e {
-        Io(err) => match err {
+        Io(err) => match err.kind {
             Cancelled => Cancelled
             _         => Io(err: err)
         }

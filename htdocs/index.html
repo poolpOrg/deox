@@ -51,7 +51,7 @@
         <span class="t-shadow" aria-hidden="true">deox</span>
         <span class="t-main" aria-hidden="true">deox</span>
       </h1>
-      <img class="mascot" src="assets/mascot.png" alt="The deox mascot: a platypus in a hoodie, at a laptop" width="1312" height="1199">
+      <img class="mascot" src="assets/mascot.webp" alt="The deox mascot: a platypus in a hoodie, at a laptop" width="1312" height="1199">
     </div>
     <p class="tagline">
       C's reach. Go's feel and concurrency. Rust's safety
@@ -289,7 +289,7 @@ fn (f: Figure) area() -> float {
     <div class="slot"><b>DATA</b><span>json csv hex base64 binary bytes strings unicode regex peg</span></div>
     <div class="slot"><b>PACK</b><span>gzip zlib flate zstd lz4 xz bzip2 tar zip archive</span></div>
     <div class="slot"><b>DB</b><span>sql sqlite — parameters bound by type, never spliced; rows scanned into structs</span></div>
-    <div class="slot"><b>MATH</b><span>math bigint decimal rational random — money rounds only when asked by name</span></div>
+    <div class="slot"><b>MATH</b><span>math bigint decimal rational complex random quantum — money rounds only when asked by name</span></div>
     <div class="slot"><b>SYS</b><span>os io path process flag term pty time context sync task log</span></div>
     <div class="slot"><b>MEM</b><span>arena runtime ffi slices — values made and released together</span></div>
   </div>
@@ -310,7 +310,12 @@ fn (f: Figure) area() -> float {
     <li><a href="examples/maze.dx.html">maze.dx<span>carved from a seed, solved with A*</span></a></li>
     <li><a href="examples/asm.dx.html">asm.dx<span>an assembler and its virtual machine</span></a></li>
     <li><a href="examples/pack.dx.html">pack.dx<span>LZ77 and Huffman, by hand</span></a></li>
+    <li><a href="examples/ray.dx.html">ray.dx<span>a path tracer: a lens, a tree of boxes, bands as tasks</span></a></li>
   </ol>
+  <figure class="shot">
+    <img src="assets/ray.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="A field of small coloured spheres, matte, metal and glass, on a grey plane under a pale sky; in the middle a large mirror-like metal sphere reflecting the field, with a clear glass one and a brown matte one behind it; spheres off the focal plane, near and far, are blurred by the lens&#x27;s depth of field.">
+    <figcaption><a href="examples/ray.dx.html"><code>examples/ray.dx</code></a>'s own output, 1920 by 1080 at 128 samples a pixel: <code>DEOX_WORKERS=4 ray 1920 1080 128 &gt; ray.ppm</code>, converted to WebP.</figcaption>
+  </figure>
 </section>
 
 <!-- ============ INSTALL ============ -->

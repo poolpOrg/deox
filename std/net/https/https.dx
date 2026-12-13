@@ -489,7 +489,7 @@ fn (b: mut Body) next_piece(max: int) -> string! {
 }
 
 /// next as an io.Reader: an Io error is the stream's, any other is
-/// io.Error.Data with the message.
+/// an io.Error of kind Data with the message.
 pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)
@@ -680,7 +680,7 @@ fn (c: Client) follow_head(req: http.Request, stop: chan ()) -> (http.Response, 
 pub fn (c: Client) open(req: http.Request) -> Incoming! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
-/// that waits then ends with io.Error.Cancelled.
+/// that waits then ends with an io.Error of kind Cancelled.
 pub fn (c: Client) open_ctx(ctx: context.Context, req: http.Request) -> Incoming! {
     return c.open_until(req, ctx.done())
 }

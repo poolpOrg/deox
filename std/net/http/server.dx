@@ -487,7 +487,7 @@ fn new_raw() -> Raw {
 
 // What a send on a connection that is over fails with: the system's
 // "broken pipe", which has this number wherever the runtime runs.
-fn gone() -> io.Error => io.Error.Other(code: 32)
+fn gone() -> io.Error => io.Error.other(code: 32)
 
 /// The next bytes the peer sent, as many as arrived together, 65536 at
 /// most; "" once the peer has closed its side or the connection is
@@ -503,7 +503,7 @@ pub fn (r: Raw) recv(stop: chan ()) -> Result[string, io.Error] {
             }
         }
         <-stop => {
-            return Err(io.Error.Cancelled)
+            return Err(io.Error.cancelled())
         }
     }
 }
@@ -523,7 +523,7 @@ pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
             return Err(gone())
         }
         <-stop => {
-            return Err(io.Error.Cancelled)
+            return Err(io.Error.cancelled())
         }
     }
     select {
@@ -539,7 +539,7 @@ pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
         }
         <-stop => {
             r.close()
-            return Err(io.Error.Cancelled)
+            return Err(io.Error.cancelled())
         }
     }
 }
@@ -648,7 +648,7 @@ fn pump[S: Stream](stream: S, first: string, r: Raw) {
                     held = chunk
                 }
             }
-            Err(e)    => match e {
+            Err(e)    => match e.kind {
                 Cancelled => { }
                 _         => {
                     select {

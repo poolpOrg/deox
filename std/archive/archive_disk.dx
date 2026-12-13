@@ -116,8 +116,8 @@ pub fn finish_file(f: os.File, written: string, target: string, atomic: bool) ->
 /// user. Any other failure is returned as text.
 pub fn give(path: string, uid: int, gid: int) -> Result[(), string] {
     return match os.lchown(path, uid, gid) {
-        Ok(_)           => Ok
-        Err(Permission) => Ok
-        Err(e)          => Err(f"cannot set the owner: {e.message()}")
+        Ok(_)  => Ok
+        Err(io.Error{ kind: Permission, op: _, path: _ }) => Ok
+        Err(e) => Err(f"cannot set the owner: {e.message()}")
     }
 }

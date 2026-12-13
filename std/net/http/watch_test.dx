@@ -36,7 +36,7 @@ fn nudge_soon(w: Watch) {
 fn ended(r: Result[string, io.Error]) -> bool {
     return match r {
         Ok(_)  => false
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Cancelled => true
             _         => false
         }

@@ -260,7 +260,7 @@ pub fn (cc: ClientConn) ping(stop: chan ()) -> time.Duration! {
     }
 }
 
-fn cancelled() -> Error => Http(err: http.Error.Io(err: io.Error.Cancelled))
+fn cancelled() -> Error => Http(err: http.Error.Io(err: io.Error.cancelled()))
 
 fn timed_out() -> Error => Http(err: http.Error.Timeout)
 
@@ -760,7 +760,7 @@ pub fn (b: mut Body) next(max: int) -> string! {
 }
 
 /// next as an io.Reader: http's Io error is the stream's, any other
-/// is io.Error.Data with the message.
+/// is an io.Error of kind Data with the message.
 pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)

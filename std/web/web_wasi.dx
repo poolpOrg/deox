@@ -52,12 +52,12 @@ pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -> http.Response
     let v = match out {
         Some(Ok(v))  => v
         Some(Err(e)) => return Err(Io(err: io.Error.data(f"{out_req.method} {target}: {e.message()}")))
-        None         => return Err(Io(err: io.Error.Cancelled))
+        None         => return Err(Io(err: io.Error.cancelled()))
     }
     match v.get("error").as_string() or "" {
         ""          => { }
         "timeout"   => return Err(Timeout)
-        "cancelled" => return Err(Io(err: io.Error.Cancelled))
+        "cancelled" => return Err(Io(err: io.Error.cancelled()))
         "malformed" => return Err(Malformed(what: v.get("what").as_string() or "request"))
         _           => return Err(Io(err: io.Error.data(f"{out_req.method} {target}: the page could not fetch it")))
     }

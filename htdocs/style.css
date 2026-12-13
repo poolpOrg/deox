@@ -54,7 +54,7 @@ code { font-family: var(--mono); font-size: .92em; background: var(--soft); padd
 ::selection { background: var(--ink); color: var(--paper); }
 
 /* a window: 2px black frame and a hard offset shadow, no blur */
-.card, .term, .screen, .bench, .slot, .examples a, .start, .btn, .pill {
+.card, .term, .screen, .bench, .slot, .examples a, .start, .btn, .pill, .shot {
   border: var(--px) solid var(--rule);
   background: var(--card);
   box-shadow: 4px 4px 0 var(--rule);
@@ -203,6 +203,10 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .examples a span { display: block; margin-top: 2px; font-weight: 400; font-size: 16px; color: var(--dim); }
 .examples a:hover { background: var(--soft); }
 .examples a:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--rule); }
+/* what an example draws: its image in a window, the command under it */
+.shot { margin: 28px 0 0; padding: 0; max-width: 960px; }
+.shot img { display: block; width: 100%; height: auto; border-bottom: var(--px) solid var(--rule); }
+.shot figcaption { padding: 10px 14px; font-size: 15px; color: var(--dim); }
 
 /* ---------- get started ---------- */
 .install { display: grid; grid-template-columns: 1.4fr 1fr; gap: 40px; align-items: start; }

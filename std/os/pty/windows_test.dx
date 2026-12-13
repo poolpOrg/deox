@@ -8,7 +8,7 @@
 @test fn there_are_no_pseudo_terminals() {
     match open() {
         Ok(_)  => panic("a pseudo-terminal was opened")
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Other(code) => assert(code == 40, f"code {code}: {e.message()}")
             _           => panic(e.message())
         }

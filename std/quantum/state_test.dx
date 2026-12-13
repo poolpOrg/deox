@@ -1,0 +1,123 @@
+import "math"
+import "math/complex"
+
+@test fn bell_state() {
+    let mut state = basis_zero(2, 64)
+    state.apply(h(), 0)
+    state.controlled(x(), 0, 1)
+    let r = complex.of(1.0 / math.sqrt(2.0), 0.0)
+    near_amplitude(state.amplitude(0), r)
+    near_amplitude(state.amplitude(1), real(0.0))
+    near_amplitude(state.amplitude(2), real(0.0))
+    near_amplitude(state.amplitude(3), r)
+    assert(state.qubits() == 2, "two qubits")
+}
+
+@test fn controlled_gate_order() {
+    let mut state = basis_zero(2, 64)
+    state.apply(x(), 0)
+    state.controlled(x(), 1, 0)
+    near_amplitude(state.amplitude(1), real(1.0))
+    state.controlled(x(), 0, 1)
+    near_amplitude(state.amplitude(3), real(1.0))
+}
+
+@test fn measurement_collapse() {
+    for sample in [0.25, 0.75] {
+        let mut state = basis_zero(2, 64)
+        state.apply(h(), 0)
+        state.controlled(x(), 0, 1)
+        let one = state.measure(0, sample)
+        assert(one == (sample > 0.5), "both measurement branches")
+        assert(state.measure(1, 0.42) == one, "entangled outcomes")
+        for i in 0..(4 as int) {
+            let want = if (one && i == 3) || (!one && i == 0) { 1.0 } else { 0.0 }
+            near_amplitude(state.amplitude(i), real(want))
+        }
+    }
+    let mut state = basis_zero(1, 32)
+    state.apply(x(), 0)
+    assert(state.measure(0, 0.0), "never choose a zero-probability outcome")
+}
+
+@test fn ghz_state() {
+    let mut state = basis_zero(3, 128)
+    state.apply(h(), 0)
+    state.controlled(x(), 0, 1)
+    state.controlled(x(), 1, 2)
+    for i in 0..(8 as int) {
+        let want = if i == 0 || i == 7 { 1.0 / math.sqrt(2.0) } else { 0.0 }
+        near_amplitude(state.amplitude(i), real(want))
+    }
+}
+
+@test fn teleportation() {
+    // Prepare sqrt(0.3)|0> + i sqrt(0.7)|1> on q0, and a Bell pair on q1,q2.
+    for a in [0.25, 0.75] {
+        for b in [0.25, 0.75] {
+            let mut state = basis_zero(3, 128)
+            state.apply(ry(2.0 * math.acos(math.sqrt(0.3))), 0)
+            state.apply(s(), 0)
+            state.apply(h(), 1)
+            state.controlled(x(), 1, 2)
+            state.controlled(x(), 0, 1)
+            state.apply(h(), 0)
+            let m0 = state.measure(0, a)
+            let m1 = state.measure(1, b)
+            if m1 { state.apply(x(), 2) }
+            if m0 { state.apply(z(), 2) }
+            let i = (if m0 { 1 as int } else { 0 as int }) + (if m1 { 2 as int } else { 0 as int })
+            near_amplitude(state.amplitude(i), complex.of(math.sqrt(0.3), 0.0))
+            near_amplitude(state.amplitude(i + 4), complex.of(0.0, math.sqrt(0.7)))
+        }
+    }
+}
+
+@test fn all_control_target_positions() {
+    for basis in 0..8 {
+        for control in 0..3 {
+            for target in 0..3 {
+                if target == control { continue }
+                let mut state = basis_zero(3, 128)
+                for q in 0..3 {
+                    if basis & ((1 as int) << q) != 0 { state.apply(x(), q) }
+                }
+                state.controlled(x(), control, target)
+                let want = if basis & ((1 as int) << control) != 0 { basis ^ ((1 as int) << target) } else { basis }
+                for i in 0..8 {
+                    near_amplitude(state.amplitude(i), real(if i == want { 1.0 } else { 0.0 }))
+                }
+            }
+        }
+    }
+}
+
+@test fn measurement_boundaries_and_copy() {
+    let mut state = basis_zero(1, 32)
+    assert(!state.measure(0, 0.9999999999999999), "certain zero at the top of the sample interval")
+    state.apply(h(), 0)
+    let mut copy = state
+    assert(!state.measure(0, 0.0), "sample zero selects the first nonempty interval")
+    assert(copy.measure(0, 0.5), "the threshold belongs to outcome one")
+    near_amplitude(state.amplitude(0), real(1.0))
+    near_amplitude(copy.amplitude(1), real(1.0))
+    assert(copy.measure(0, 0.0), "repeated measurement is certain")
+}
+
+@test fn simulator_round_trip() {
+    let mut state = basis_zero(5, 512)
+    for target in 0..5 {
+        state.apply(h(), target)
+        state.apply(rz(0.37), target)
+    }
+    for control in 0..4 { state.controlled(ry(0.83), control, control + 1) }
+    for k in 0..4 {
+        let control = 3 - k
+        state.controlled(ry(0.83).adjoint(), control, control + 1)
+    }
+    for target in 0..5 {
+        state.apply(rz(0.37).adjoint(), target)
+        state.apply(h(), target)
+    }
+    for i in 0..32 { near_amplitude(state.amplitude(i), real(if i == 0 { 1.0 } else { 0.0 })) }
+}

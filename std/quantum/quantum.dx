@@ -1,6 +1,11 @@
 // Single-qubit gate matrices, using complex amplitudes in the ordered
 // basis |0>, |1>. A gate acts on column vectors; entries are row-major.
 // A gate is a classical description, not a physical quantum resource.
+//
+// State simulates a register with a budgeted amplitude vector. Apply
+// gates and controlled gates directly, then measure with a caller-supplied
+// uniform sample. Qubit zero is the least significant basis bit; copies
+// are classical simulation values, not copies of physical qubits.
 
 import "math"
 import "math/complex"

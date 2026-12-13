@@ -64,9 +64,9 @@ steps 11 and 12. Of step 11, a value result that the body returns as a
 part of a parameter takes the borrow with nothing written, and a
 written `-> borrow T`, or `from p`, that the body says is refused, with
 the fix that takes the words out; they stay written where the rule
-does not reach yet: a trivial result, a result read through a handle,
-a hook, a function with no body, and a cycle of calls
-(docs/borrowed-results.md). A slice is a result,
+does not reach: a result read through a handle, a hook, a function
+with no body, what an arena made, and a cycle of calls
+(docs/borrowed-results.md); on a trivial result it is refused too. A slice is a result,
 `-> []T`, with `borrow` not written: its type says it; a resource or a
 type parameter's result that is a part of a borrowed parameter is lent,
 with nothing written. Where this section and the code disagree, this section
@@ -556,7 +556,16 @@ removes where the result is used before anything could change `xs`. A
 result that is a part of a parameter the function borrows, and is a
 resource or of a type parameter, is lent to the caller for as long as
 it is used, the parameter unchanged meanwhile; the body says which
-parameter, as for a value.
+parameter, as for a value. A slice or a resource is lent from one
+parameter: a body that returns a part of one on one path and of
+another on another is refused. A parameter returned whole is taken,
+not lent: `fn same(x: Res) -> Res => x` takes `x` from its caller and
+gives it back as the result. `-> borrow T` says nothing a body does
+not, and is refused, but on what an arena made, where it is the type,
+and where a call reads the function before its body says it (a cycle
+of calls). A function that means to lend returns a part, `fn
+res(b: Box) -> Res => b.r`; one that means to take a value and give it
+back returns it, and its caller writes `let r = same(r)`.
 
 The one exception is the place an assignment changes: `m[i] = x` and
 `m[i].field = x` on a type that defines `index_mut` (§3.1) reach a
@@ -2486,8 +2495,8 @@ returns; a `select` takes its `<-task.done() =>` arm, else its first
 receive with `None`, else, with only sends, its first send, whose value
 is dropped; `time.sleep` returns early and `time.sleep_or` returns
 false; and a read, a write, an accept, a dial or a name lookup that has
-no stop channel of its own (`set_stop`, `dial_until`) returns
-`io.Error.Cancelled`. A `select` with a `_` arm or no arm at all,
+no stop channel of its own (`set_stop`, `dial_until`) returns an
+`io.Error` of kind `Cancelled`. A `select` with a `_` arm or no arm at all,
 `sync.WaitGroup.wait` and `Mutex.lock` are unchanged. What is ready is
 still taken: only the wait is cut short. `task.done()` is a channel
 closed when the task's scope is cancelled, one that never closes
@@ -2798,7 +2807,8 @@ something has listened or bound on it (`net.listen("a:7000")`) and
 stays known; `localhost` is 127.0.0.1 and then ::1; an address is
 itself, and a listener on every interface takes a dial to any of
 them. A dial to an address nobody listens on is refused
-(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+(ECONNREFUSED), and one to a name nobody bound is an `io.Error` of kind
+`NotFound`.
 What one end of a connection writes reaches the other after a latency
 drawn from a fifth stream of the seed, in the order it was written; a
 datagram arrives after one of its own, so two may arrive out of order,
@@ -4305,13 +4315,13 @@ abbreviation is a fact of the zone and the instant, so format_zone
 takes the zone. A blocking read, write, accept, dial or wait for a
 datagram in `net` and `os` watches a stop channel when one is set
 (`set_stop`, `Udp.set_stop`, `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
-channel at once, as a select does, and the call fails with
-`io.Error.Cancelled` when the channel receives or closes first. An
+channel at once, as a select does, and the call fails with an
+`io.Error` of kind `Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
 context. An accept that fails for want of a file descriptor or of
 memory says nothing against the listener. The raw code under
-`io.Error.Other` differs between systems: the method
+the kind `Other` differs between systems: the method
 `is_temporary()` asks the runtime, which knows this system's numbers.
 `io.Error` kept its four variants for a long time, since every
 exhaustive match on it would have broken with a fifth, and paid for it:
@@ -4331,6 +4341,14 @@ and the frame (`zstd`, `lz4`), the member (`gzip`) or the stream and
 its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
+Since #1480 an `io.Error` is a struct, `Error{ kind: Kind, op: string,
+path: string }`: its kind is the enum above, `io.Kind`, and the
+operation and the path or address it went wrong on, as the call was
+given them, which `message()` puts before the kind's words, "open
+/nope/missing.txt: not found". A match asks `e.kind`, two errors are
+compared by their kinds, and `io.Error.not_found()`, `permission()`,
+`cancelled()`, `other(code)` and `data(why)` make one that names
+neither. deox fix rewrites what was written against the enum.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second
