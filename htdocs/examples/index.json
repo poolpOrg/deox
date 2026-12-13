@@ -338,6 +338,13 @@
   }
  },
  {
+  "name": "ray",
+  "file": "examples/ray.dx",
+  "title": "A small path tracer, a field of spheres of three materials under a sky, seen through a lens.",
+  "wasm": true,
+  "kind": "example"
+ },
+ {
   "name": "rx",
   "file": "examples/rx.dx",
   "title": "A grep built on the regex package.",
