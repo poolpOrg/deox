@@ -932,7 +932,9 @@ jobs:
     # the 17 targets (scripts/ci-cross-targets.sh): a file built only
     # for another target is type-checked by nobody's own machine. No
     # compiler or system for the target: the driver alone. About two
-    # minutes at four checks at once.
+    # minutes at four checks at once; then cmd/deox's TestFixCleanTree,
+    # `deox fix -n -target all` over std and the examples (about seven
+    # minutes on a runner), moved here from the driver's shards.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
