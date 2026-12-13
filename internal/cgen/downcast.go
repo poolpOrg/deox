@@ -451,7 +451,9 @@ func (g *Gen) findThrough(box, tid, want, none string) string {
 // convertFn is the C function that converts an owned value of the
 // interface from into the interface to (#1345). Through a chain of
 // forwarding boxes, a layer that already holds a to value gives it,
-// copied (its box counted), and the value given is dropped: converting
+// its box counted once more, not copied: the value given is dropped
+// right after, so what the layer held keeps the one owner it had, a
+// resource included (#1497); converting
 // back and forth between interfaces does not nest a box per conversion,
 // and a chain holds each interface once at most. Otherwise the value
 // goes into a forwarding box of its own. An owned chain holds no lent
@@ -472,14 +474,14 @@ func (g *Gen) convertFn(to, from *types.Named) string {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
 	while (t_ >> 63) {
 		const struct { dx_hdr hdr; dx_hdr *box; const uint64_t *vt; } *f_ = (const void *)b_;
-		if (t_ == %s) { %s r_ = *(const %s *)&f_->box; r_ = %s(&r_); %s return r_; }
+		if (t_ == %s) { %s r_ = *(const %s *)&f_->box; dx_inc(r_.box); %s return r_; }
 		b_ = f_->box; t_ = *f_->vt;
 	}
 	%s *n_ = (%s *)dx_box_raw(sizeof *n_); n_->val = in;
 	return (%s){ &n_->hdr, &%s };
 }
 
-`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.copyFn(to), g.dropStmt(from, "in"), box, box, toC, vt)
+`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.dropStmt(from, "in"), box, box, toC, vt)
 	return name
 }
 

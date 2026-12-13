@@ -89,8 +89,8 @@ fn (s: Slow) trailers() -> Headers {
         // is shut, however long the other task has had to run.
         time.sleep(20 * time.millisecond)
         select {
-            _ = <-made => early = true
-            _          => {}
+            <-made => early = true
+            _      => {}
         }
         gate <- ()
         s.wait() or panic("the tasks failed")

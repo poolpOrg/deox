@@ -106,11 +106,13 @@ fn main() {
     // An own method over a borrowing one: the Door is dropped after it.
     let l: Looker = Door{ n: "back" }
     println(take(l))
-    // The Noisy behind two conversions is dropped once.
+    // The Noisy behind two conversions is dropped once. A resource's
+    // interface value is moved, not copied (SPEC §3, #1497).
     {
         let gn: Greeter = Noisy{ n: "noisy" }
-        let nn: Named = gn.copy()
-        println(f"{nn.name()} {gn.hello()}")
+        let hi = gn.hello()
+        let nn: Named = gn
+        println(f"{nn.name()} {hi}")
     }
     // cause() through a conversion: an Error passed on as a Messager and
     // back as an Error.

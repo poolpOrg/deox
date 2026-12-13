@@ -1006,7 +1006,7 @@ func TestPrograms(t *testing.T) {
 			// which implements nothing but Error (finderFn).
 			file:    "ifacedowncast.dx",
 			dir:     "testdata",
-			wantOut: "hello tom 3\nstone says nothing\nhello lent 4\nscope ends\nhi noisy\ndrop noisy\nhello both 4\nlayer both hello both\nwrapped: loading: bad line 3 is no Named\nend\n",
+			wantOut: "hello tom 3\nstone says nothing\nhello lent 4\nscope ends\nhello kept\nhello both 4\nlayer both hello both\nwrapped: loading: bad line 3 is no Named\nend\n",
 		},
 		{
 			// An interface value given where another interface is wanted
@@ -2080,7 +2080,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:      "ifacecopy.dx",
-			wantOut:   "loud owned1\ndrop lou1\ndrop owned1\n",
+			wantOut:   "quiet owned1\ndrop lou1\n",
 			wantExit:  -1,
 			wantPanic: "copy of an interface value that borrows a value whose type cannot be copied",
 		},

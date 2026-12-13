@@ -52,6 +52,39 @@ fn main() {
 }
 `
 
+// ifaceForwardSource copies a resource behind an interface value given
+// where another interface is wanted: the copy is of the forwarding box
+// (#1345), which must ask the box it holds, not share itself by its
+// count. Before, it went on with two owners of one Noisy. And a value
+// converted there and back, which moves, never copies (ifaceloop).
+const ifaceForwardSource = `interface Named {
+    fn name() -> string
+}
+
+interface Titled {
+    fn name() -> string
+}
+
+struct Noisy {
+    n: string
+}
+
+fn (x: own Noisy) drop() => println(f"drop {x.n}")
+fn (x: Noisy) name() -> string => x.n
+
+fn main() {
+    let mut g: Named = Noisy{ n: "noisy" }
+    for i in 0..3 {
+        let t: Titled = g
+        g = t
+    }
+    println(f"round trips {g.name()}")
+    let t: Titled = g
+    let m = t.copy()
+    println(f"forwarded {t.name()} {m.name()}")
+}
+`
+
 // TestIfaceResourceCopyPanics holds a copy of an interface value whose
 // box holds a resource to SPEC §3's panic, on both backends, and the
 // copies of an interface value over a copyable value and of a wrapped
@@ -59,43 +92,55 @@ fn main() {
 func TestIfaceResourceCopyPanics(t *testing.T) {
 	needCC(t)
 	t.Parallel()
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "ifacecopy.dx", []byte(ifaceResourceSource))
-	if len(errs) > 0 {
-		t.Fatalf("check: %v", errs)
-	}
-	run := func(t *testing.T, bin string) {
-		t.Helper()
-		got, err := exec.Command(bin).CombinedOutput()
-		if err == nil {
-			t.Fatalf("the copy over a resource did not panic:\n%s", got)
-		}
-		out := string(got)
-		for _, want := range []string{"plain 1 1\n", "wrapped the step: not found | the step: not found\n", "copy of an interface value that holds a resource"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("want %q in:\n%s", want, out)
+	for _, tc := range []struct {
+		name, src string
+		want      []string // in the output, the panic among them
+		never     string   // what a copy that ran on would print
+	}{
+		{"direct", ifaceResourceSource, []string{"plain 1 1\n", "wrapped the step: not found | the step: not found\n", "copy of an interface value that holds a resource"}, "resource 1 1"},
+		{"forwarded", ifaceForwardSource, []string{"round trips noisy\n", "copy of an interface value that holds a resource"}, "forwarded noisy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "ifacecopy.dx", []byte(tc.src))
+			if len(errs) > 0 {
+				t.Fatalf("check: %v", errs)
 			}
-		}
-		if strings.Contains(out, "resource 1 1") {
-			t.Errorf("the copy over a resource ran on:\n%s", out)
-		}
+			run := func(t *testing.T, bin string) {
+				t.Helper()
+				got, err := exec.Command(bin).CombinedOutput()
+				if err == nil {
+					t.Fatalf("the copy over a resource did not panic:\n%s", got)
+				}
+				out := string(got)
+				for _, want := range tc.want {
+					if !strings.Contains(out, want) {
+						t.Errorf("want %q in:\n%s", want, out)
+					}
+				}
+				if strings.Contains(out, tc.never) {
+					t.Errorf("the copy over a resource ran on:\n%s", out)
+				}
+			}
+			t.Run("c", func(t *testing.T) {
+				t.Parallel()
+				c, err := Generate(info)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run(t, compileC(t, c, Links(info)...))
+			})
+			t.Run("llvm", func(t *testing.T) {
+				t.Parallel()
+				if _, err := exec.LookPath(clangPath()); err != nil {
+					t.Skip("no clang")
+				}
+				c, ll, err := GenerateLLVM(info)
+				if err != nil {
+					t.Fatal(err)
+				}
+				run(t, compileLLVM(t, c, ll, Links(info)...))
+			})
+		})
 	}
-	t.Run("c", func(t *testing.T) {
-		t.Parallel()
-		c, err := Generate(info)
-		if err != nil {
-			t.Fatal(err)
-		}
-		run(t, compileC(t, c, Links(info)...))
-	})
-	t.Run("llvm", func(t *testing.T) {
-		t.Parallel()
-		if _, err := exec.LookPath(clangPath()); err != nil {
-			t.Skip("no clang")
-		}
-		c, ll, err := GenerateLLVM(info)
-		if err != nil {
-			t.Fatal(err)
-		}
-		run(t, compileLLVM(t, c, ll, Links(info)...))
-	})
 }
