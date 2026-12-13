@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hydration.md</b></nav>
 <main>
 <h1 id="a-page-that-takes-over-the-servers-html-hydration-a-design-sketch"><a href="#a-page-that-takes-over-the-servers-html-hydration-a-design-sketch">A page that takes over the server's HTML (hydration): a design sketch</a></h1>
-<p>Status: designed, with nothing built. It answers docs/components.md's
+<p>Status: being built: step 1 is done. It answers docs/components.md's
 open question on hydration with three choices. The user took the
 recommendation of each on 2026-12-13: A, C and F.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
@@ -193,7 +193,8 @@ sets up what the page reads from it, <code>ui.prevent</code>'s guards and
 <code>ui.prevent_keys</code>' keys. It writes no property: where <code>setAttr</code>
 sets a field's <code>value</code> or a box's <code>checked</code> to the tree's, adoption
 leaves what the person typed or ticked, which step 2 replays
-(choice 3's F);</li>
+(choice 3's F). The check still passes after typing, since typing
+changes a field's <code>value</code> property and not its attribute;</li>
 <li>an attribute the tree does not name is left alone, not a
 difference. Browser extensions add their own to fields and to the
 body (<code>data-gr-*</code>, <code>data-lt-*</code>), and a check that counted them
@@ -214,9 +215,9 @@ place of the mount's content (choice 2's C). Since the walk splits
 texts as it goes, a fallback first puts back nothing: it replaces
 everything.</p>
 <p>The module's share is one operation and one entry point, paid only
-by a page that calls <code>hydrate</code>. ui_wasi.js grows by the walk,
-estimated at 0.5 to 0.8 KB gzipped, which every <code>std/ui</code> page loads
-while ui_wasi.js stays one file. TestWebPageBudget measures it.</p>
+by a page that calls <code>hydrate</code>. The walk was estimated at 0.5 to 0.8
+KB gzipped in ui_wasi.js, which every <code>std/ui</code> page loads; as built
+(below) it is a module only a hydrating page loads.</p>
 <p>Tests:</p>
 <ul>
 <li>std/ui's native tests write a first render's operations in adopt
@@ -230,7 +231,45 @@ is still there), that a click and a patch work, that the
 extension's attribute is still there, and that a view made to
 differ falls back with one console line.</li>
 </ul>
+<p><em>Done.</em> <code>ui.hydrate(mount, state)</code> and <code>ui.hydrate_start</code> beside
+<code>ui.run</code> and <code>ui.start</code>. The walk is not a mode of the applier but a
+module of its own, std/ui's hydrate_wasi.js, called once with the
+whole first render (<code>adopt_ops</code>), so that a page that does not
+hydrate pays nothing for it:</p>
+<ul>
+<li><code>begin</code>, the run of all four, takes the choice as a value known at
+the build (<code>begin[A, 1]</code> for hydrate's), so a page that only runs
+links no call of the walk, and its module imports none of
+hydrate_wasi.js;</li>
+<li>the host loads a JavaScript module when the program imports a
+function of it, and <code>deox web</code> now writes a page only those
+modules and those they import (<code>pageJS</code>), where it wrote every
+module of every package checked. <code>TestWebPageLoadsItsJS</code> holds
+that a page that does not hydrate has no hydrate_wasi.js and one
+that does has it.</li>
+<li>At the first difference the walk writes one line, <code>ui.hydrate: the
+document is not the view at [path], what</code>, and answers false; the
+program shows the view anew.</li>
+<li>What it costs, on main after #1560 and measured locally
+(TestWebPageBudget, gzipped): a page that does not hydrate, 64
+bytes more on the uibench page and 45 on examples/todo's module,
+for the flag that
+keeps the first render's list whole. A page that hydrates loads
+hydrate_wasi.js besides, 1,097 bytes. The walk was first a mode of
+ui_wasi.js, 590 bytes on every std/ui page, and the choice a flag
+at run time, which linked it into every page; passing the first
+render as a function cost todo's module 99 bytes, and having
+hydrate adopt before the loop and pass its list in cost 417.</li>
+<li>The native test of the operations was not written: Ops writes to
+the page (ui_wasi.dx is the page's alone), and the browser test
+reads the walk's result instead.</li>
+<li><code>TestUIHydrateBrowser</code> passes in Chromium and Firefox here; it
+fails, on the property, the typed text and the box, when the walk
+is made to answer false.</li>
+</ul>
 </li>
+</ol>
+<ol>
 <li><strong>What the person did, replayed</strong> (choice 3's F). After the
 adoption, the page sends each field's <code>on_input</code> handler its text
 where it differs from the tree's value, and each box's <code>on_change</code>

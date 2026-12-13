@@ -292,9 +292,9 @@ question below.</p>
 <p><code>view</code> builds a tree and touches no DOM, so the same tree renders to
 HTML anywhere: <code>ui.html(node) -&gt; string</code> is native as well as in the
 page. A server built with std/net/http sends the first render of a
-page, and the browser shows it before the module loads. Taking that
-HTML over in the page without rendering it again (hydration) is an
-open question below.</p>
+page, and the browser shows it before the module loads. The page then
+takes that HTML over with <code>ui.hydrate(mount, state)</code> in place of
+<code>ui.run</code>, without making the elements again (docs/hydration.md).</p>
 <h3 id="testing"><a href="#testing">Testing</a></h3>
 <p>Because <code>update</code> is a function of a state and a message, and <code>view</code> a
 function of a state, a component is tested natively with <code>deox test</code>:
