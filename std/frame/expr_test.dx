@@ -34,7 +34,7 @@ fn frame_of() -> Frame {
 }
 
 fn ints(f: Frame, e: Expr) -> List[i64]! {
-    let g = f.project([e.copy()])?
+    let g = f.project([e])?
     let mut out = [i64][]
     for v in g.cols[0].i64s() { out.push(v) }
     return Ok(out)
@@ -55,7 +55,7 @@ fn ldec(s: string) -> Expr {
 }
 
 fn fails(f: Frame, e: Expr, want: string) {
-    match f.project([e.copy()]) {
+    match f.project([e]) {
         Ok(_)    => panic(f"{e} was computed; want {want}")
         Err(err) => assert(err.message() == want, err.message())
     }

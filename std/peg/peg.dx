@@ -122,29 +122,29 @@ enum Expr {
     Set(bits: List[bool], desc: string)
     Any
     Ref(name: string, at: int)
-    Seq(items: List[ref Expr])
-    Choice(alts: List[ref Expr])
+    Seq(items: List[Expr])
+    Choice(alts: List[Expr])
     // op is '*', '+' or '?'; at is where the operator is written.
-    Rep(inner: ref Expr, op: u8, at: int)
-    Pred(inner: ref Expr, not: bool)
-    Label(name: string, inner: ref Expr, at: int)
+    Rep(inner: Expr, op: u8, at: int)
+    Pred(inner: Expr, not: bool)
+    Label(name: string, inner: Expr, at: int)
     // %prec(operand; level; level...): binary operators by precedence,
     // the loosest level first.
-    Prec(operand: ref Expr, levels: List[Level], at: int)
+    Prec(operand: Expr, levels: List[Level], at: int)
 }
 
 // One level of a %prec: its operators, in the order they are tried,
 // each with where it is written, and whether they associate right.
 struct Level {
     right: bool
-    ops: List[ref Expr]
+    ops: List[Expr]
     ats: List[int]
 }
 
 struct Rule {
     name: string
     at: int
-    body: ref Expr
+    body: Expr
 }
 
 struct Parser {
@@ -259,7 +259,7 @@ fn (p: mut Parser) escape(in_class: bool) -> u8! {
     return fail(p.src, at, f"unknown escape \\{p.src[p.pos - 1..p.pos]} at {pos_text(p.src, at)}; the escapes are {allowed}")
 }
 
-fn (p: mut Parser) literal() -> ref Expr! {
+fn (p: mut Parser) literal() -> Expr! {
     let open = p.pos
     let quote = p.peek()
     p.pos += 1
@@ -274,10 +274,10 @@ fn (p: mut Parser) literal() -> ref Expr! {
         if c == '\\' { sb.push_byte(p.escape(false)?) } else { sb.push_byte(c) }
     }
     let desc = p.src[open..p.pos]
-    return Ok(ref Lit(text: sb, desc: desc))
+    return Ok(Lit(text: sb, desc: desc))
 }
 
-fn (p: mut Parser) class() -> ref Expr! {
+fn (p: mut Parser) class() -> Expr! {
     let open = p.pos
     p.pos += 1
     let mut negate = false
@@ -309,10 +309,10 @@ fn (p: mut Parser) class() -> ref Expr! {
         for b in 0..bits.len() { bits[b] = !bits[b] }
     }
     let desc = p.src[open..p.pos]
-    return Ok(ref Set(bits: bits, desc: desc))
+    return Ok(Set(bits: bits, desc: desc))
 }
 
-fn (p: mut Parser) primary() -> ref Expr! {
+fn (p: mut Parser) primary() -> Expr! {
     let at = p.pos
     let c = p.peek()
     if c == '(' {
@@ -330,9 +330,9 @@ fn (p: mut Parser) primary() -> ref Expr! {
     if c == '[' { return p.class() }
     if c == '.' {
         p.pos += 1
-        return Ok(ref Any)
+        return Ok(Any)
     }
-    if let Some(n) = p.name() { return Ok(ref Ref(name: n, at: at)) }
+    if let Some(n) = p.name() { return Ok(Ref(name: n, at: at)) }
     if p.at_end() { return fail(p.src, at, "the grammar ends where an expression was wanted; finish the rule") }
     return fail(p.src, at, f"unexpected {p.src[at..at + 1]} at {pos_text(p.src, at)}; an expression is a name, a literal, a class, . or (...)")
 }
@@ -340,7 +340,7 @@ fn (p: mut Parser) primary() -> ref Expr! {
 // %prec(Operand; ops; ops...): the operand, then a level of operators
 // after each ;, loosest first, each level optionally starting with the
 // word right.
-fn (p: mut Parser) prec() -> ref Expr! {
+fn (p: mut Parser) prec() -> Expr! {
     let at = p.pos
     p.pos += 1
     let form = p.name() or return fail(p.src, at, f"a % at {pos_text(p.src, at)} starts a form, and the one there is is %prec(Operand; '+' '-'; '*' '/')")
@@ -359,7 +359,7 @@ fn (p: mut Parser) prec() -> ref Expr! {
         if let Some(k) = p.name() {
             if k == "right" && p.peek() != ':' { right = true } else { p.pos = lat }
         }
-        let mut ops = [ref Expr][]
+        let mut ops = [Expr][]
         let mut ats = [int][]
         loop {
             p.skip()
@@ -382,10 +382,10 @@ fn (p: mut Parser) prec() -> ref Expr! {
     }
     p.pos += 1
     p.depth -= 1
-    return Ok(ref Prec(operand: operand, levels: levels, at: at))
+    return Ok(Prec(operand: operand, levels: levels, at: at))
 }
 
-fn (p: mut Parser) item() -> ref Expr! {
+fn (p: mut Parser) item() -> Expr! {
     let at = p.pos
     // label:e, with nothing between the name and the colon.
     let mut label: string? = None
@@ -411,17 +411,17 @@ fn (p: mut Parser) item() -> ref Expr! {
         if c != '*' && c != '+' && c != '?' { break }
         if stacked > 0 { p.enter(p.pos)? }
         stacked += 1
-        e = ref Rep(inner: e, op: c, at: p.pos)
+        e = Rep(inner: e, op: c, at: p.pos)
         p.pos += 1
     }
     if stacked > 1 { p.depth -= stacked - 1 }
-    if let Some(n) = not { e = ref Pred(inner: e, not: n) }
-    if let Some(l) = label { e = ref Label(name: l, inner: e, at: at) }
+    if let Some(n) = not { e = Pred(inner: e, not: n) }
+    if let Some(l) = label { e = Label(name: l, inner: e, at: at) }
     return Ok(e)
 }
 
-fn (p: mut Parser) sequence() -> ref Expr! {
-    let mut items = [ref Expr][]
+fn (p: mut Parser) sequence() -> Expr! {
+    let mut items = [Expr][]
     loop {
         p.skip()
         let c = p.peek()
@@ -432,12 +432,12 @@ fn (p: mut Parser) sequence() -> ref Expr! {
         if p.at_end() { return fail(p.src, p.pos, "the grammar ends where an expression was wanted; finish the rule") }
         return fail(p.src, p.pos, f"an alternative at {pos_text(p.src, p.pos)} is empty; write '' to match the empty string, or remove the /")
     }
-    if items.len() == 1 { return Ok(items.pop() or ref Any) }
-    return Ok(ref Seq(items: items))
+    if items.len() == 1 { return Ok(items.pop() or Any) }
+    return Ok(Seq(items: items))
 }
 
-fn (p: mut Parser) choice() -> ref Expr! {
-    let mut alts = [ref Expr][]
+fn (p: mut Parser) choice() -> Expr! {
+    let mut alts = [Expr][]
     alts.push(p.sequence()?)
     loop {
         p.skip()
@@ -445,8 +445,8 @@ fn (p: mut Parser) choice() -> ref Expr! {
         p.pos += 1
         alts.push(p.sequence()?)
     }
-    if alts.len() == 1 { return Ok(alts.pop() or ref Any) }
-    return Ok(ref Choice(alts: alts))
+    if alts.len() == 1 { return Ok(alts.pop() or Any) }
+    return Ok(Choice(alts: alts))
 }
 
 fn parse_rules(src: string) -> List[Rule]! {
@@ -523,7 +523,7 @@ fn undefined(src: string, rules: List[Rule], name: string, at: int, caller: stri
     return fail(src, at, f"{caller} at {pos_text(src, at)} calls {name}, which is not defined; {fix}")
 }
 
-fn check_refs(src: string, rules: List[Rule], e: ref Expr, caller: string) -> ()! {
+fn check_refs(src: string, rules: List[Rule], e: Expr, caller: string) -> ()! {
     match e {
         Ref(name, at)            => { if rule_index(rules, name) < 0 { return undefined(src, rules, name, at, caller) } }
         Seq(items)               => { for x in items { check_refs(src, rules, x, caller)? } }
@@ -543,7 +543,7 @@ fn check_refs(src: string, rules: List[Rule], e: ref Expr, caller: string) -> ()
 }
 
 // Whether e can succeed without consuming input, given that for each rule.
-fn nullable(rules: List[Rule], nul: List[bool], e: ref Expr) -> bool {
+fn nullable(rules: List[Rule], nul: List[bool], e: Expr) -> bool {
     return match e {
         Lit(text, _)        => text.len() == 0
         Set(_, _)           => false
@@ -585,7 +585,7 @@ fn nullables(rules: List[Rule]) -> List[bool] {
     return nul
 }
 
-fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> ()! {
+fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: Expr) -> ()! {
     match e {
         Seq(items)                => { for x in items { check_reps(src, rules, nul, x)? } }
         Choice(alts)              => { for x in alts { check_reps(src, rules, nul, x)? } }
@@ -612,7 +612,7 @@ fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> (
 // A %prec whose operand or an operator can match nothing would loop
 // forever, and an operator that another one before it starts, or that
 // two levels give, would never be reached.
-fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr, levels: List[Level], at: int) -> ()! {
+fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: Expr, levels: List[Level], at: int) -> ()! {
     if nullable(rules, nul, operand) {
         return fail(src, at, f"the operand of the %prec at {pos_text(src, at)} can match nothing, so its operators could repeat forever; make it consume input")
     }
@@ -654,7 +654,7 @@ fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr
 
 // The labels a sequence gives its children once each: its items',
 // through nested sequences and ?, not through a choice or a repetition.
-fn seq_labels(e: ref Expr, out: mut List[(string, int)]) {
+fn seq_labels(e: Expr, out: mut List[(string, int)]) {
     match e {
         Label(name, _, at) => out.push((name, at))
         Seq(items)         => { for x in items { seq_labels(x, &out) } }
@@ -663,7 +663,7 @@ fn seq_labels(e: ref Expr, out: mut List[(string, int)]) {
     }
 }
 
-fn check_labels(src: string, e: ref Expr) -> ()! {
+fn check_labels(src: string, e: Expr) -> ()! {
     match e {
         Seq(items)               => {
             let mut seen = [(string, int)][]
@@ -695,7 +695,7 @@ fn check_labels(src: string, e: ref Expr) -> ()! {
 }
 
 // The rules e can call before it has consumed anything.
-fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[int]) {
+fn first_calls(rules: List[Rule], nul: List[bool], e: Expr, out: mut List[int]) {
     match e {
         Ref(name, _)        => out.push(rule_index(rules, name) as int)
         Seq(items)          => {
@@ -863,7 +863,7 @@ fn (c: mut Compiler) call(rules: List[Rule], r: int, label: int) {
     discard c.emit(Close)
 }
 
-fn (c: mut Compiler) compile(rules: List[Rule], e: ref Expr) {
+fn (c: mut Compiler) compile(rules: List[Rule], e: Expr) {
     match e {
         Lit(text, desc)          => { if text.len() > 0 { discard c.emit(Str(text: text, desc: c.desc(desc))) } }
         Set(bits, desc)          => {
@@ -892,7 +892,7 @@ fn (c: mut Compiler) compile(rules: List[Rule], e: ref Expr) {
 // where the operand is the call of the next level, or for the tightest
 // the operand itself, and a right level calls itself for its right
 // operand and ends with Commit done in place of the loop.
-fn (c: mut Compiler) compile_prec(rules: List[Rule], operand: ref Expr, levels: List[Level]) {
+fn (c: mut Compiler) compile_prec(rules: List[Rule], operand: Expr, levels: List[Level]) {
     let rule = c.rule
     let base = c.nrules + c.levels.len()
     for _ in 0..levels.len() { c.levels.push(0) }
@@ -928,7 +928,7 @@ fn (c: mut Compiler) compile_prec(rules: List[Rule], operand: ref Expr, levels: 
     c.insts[jump as int] = Jump(to: c.here())
 }
 
-fn (c: mut Compiler) prec_operand(rules: List[Rule], base: int, i: int, n: int, operand: ref Expr) {
+fn (c: mut Compiler) prec_operand(rules: List[Rule], base: int, i: int, n: int, operand: Expr) {
     if i + 1 < n {
         discard c.emit(Call(rule: base + i + 1))
     } else {
@@ -936,7 +936,7 @@ fn (c: mut Compiler) prec_operand(rules: List[Rule], base: int, i: int, n: int, 
     }
 }
 
-fn (c: mut Compiler) compile_choice(rules: List[Rule], alts: List[ref Expr]) {
+fn (c: mut Compiler) compile_choice(rules: List[Rule], alts: List[Expr]) {
     let mut commits = [int][]
     for i in 0..alts.len() {
         let x = alts.get(i) or panic("alt")
@@ -953,7 +953,7 @@ fn (c: mut Compiler) compile_choice(rules: List[Rule], alts: List[ref Expr]) {
     for j in commits { c.insts[j as int] = Commit(to: end) }
 }
 
-fn (c: mut Compiler) compile_rep(rules: List[Rule], inner: ref Expr, op: u8) {
+fn (c: mut Compiler) compile_rep(rules: List[Rule], inner: Expr, op: u8) {
     if op == '?' {
         // Choice L; e; Commit L; L:
         let ch = c.emit(Choice(alt: 0))
@@ -972,7 +972,7 @@ fn (c: mut Compiler) compile_rep(rules: List[Rule], inner: ref Expr, op: u8) {
     c.insts[ch as int] = Choice(alt: c.here())
 }
 
-fn (c: mut Compiler) compile_pred(rules: List[Rule], inner: ref Expr, not: bool) {
+fn (c: mut Compiler) compile_pred(rules: List[Rule], inner: Expr, not: bool) {
     let ch = c.emit(Choice(alt: 0))
     discard c.emit(Quiet)
     c.compile(rules, inner)
@@ -993,7 +993,7 @@ fn (c: mut Compiler) compile_pred(rules: List[Rule], inner: ref Expr, not: bool)
     c.insts[bc as int] = BackCommit(to: c.here())
 }
 
-fn (c: mut Compiler) compile_label(rules: List[Rule], name: string, inner: ref Expr) {
+fn (c: mut Compiler) compile_label(rules: List[Rule], name: string, inner: Expr) {
     let l = c.label(name)
     match inner {
         Ref(rule, _) => {
@@ -1083,7 +1083,7 @@ fn cap(n: int) -> int => if n > many_times { many_times } else { n }
 // What e gives the node of the rule it is in. A silent rule's labels
 // are its caller's; busy marks the silent rules being walked, and again
 // those that are reached from themselves, whose labels repeat.
-fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[bool]) -> List[Shape] {
+fn shape(rules: List[Rule], e: Expr, busy: mut List[bool], again: mut List[bool]) -> List[Shape] {
     return match e {
         Ref(name, _)        => {
             let i = rule_index(rules, name)

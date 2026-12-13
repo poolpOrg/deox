@@ -61,10 +61,10 @@ enum Node {
     Class(ranges: List[(u8, u8)], negate: bool)
     Start
     End
-    Group(inner: ref Node, index: int)
+    Group(inner: Node, index: int)
     Concat(parts: List[Node])
     Alt(parts: List[Node])
-    Repeat(inner: ref Node, min: int, max: int)  // max -1: unbounded
+    Repeat(inner: Node, min: int, max: int)  // max -1: unbounded
 }
 
 struct Parser {
@@ -191,7 +191,7 @@ fn (p: mut Parser) parse_atom() -> Node! {
         if (p.peek() or 0) != 41 { return fail(p.pos, "expected )") }
         p.pos += 1
         p.depth -= 1
-        return Ok(Group(inner: ref inner, index: index))
+        return Ok(Group(inner: inner, index: index))
     }
     return p.parse_leaf(c)
 }
@@ -226,9 +226,9 @@ fn (p: mut Parser) parse_repeat() -> Node! {
         if c != 42 && c != 43 && c != 63 { break }
         if stacked > 0 { p.enter(p.pos)? }
         stacked += 1
-        if c == 42 { node = Repeat(inner: ref node, min: 0, max: -1) }
-        else if c == 43 { node = Repeat(inner: ref node, min: 1, max: -1) }
-        else { node = Repeat(inner: ref node, min: 0, max: 1) }
+        if c == 42 { node = Repeat(inner: node, min: 0, max: -1) }
+        else if c == 43 { node = Repeat(inner: node, min: 1, max: -1) }
+        else { node = Repeat(inner: node, min: 0, max: 1) }
         p.pos += 1
     }
     if stacked > 1 { p.depth -= stacked - 1 }
@@ -308,7 +308,7 @@ fn (prog: mut Program) compile(n: Node) {
     }
 }
 
-fn (prog: mut Program) compile_ref(n: ref Node) {
+fn (prog: mut Program) compile_ref(n: Node) {
     match n {
         Group(inner, index)     => prog.compile_group(inner, index)
         Concat(parts)           => { for part in parts { prog.compile(part) } }
@@ -329,7 +329,7 @@ fn (prog: mut Program) compile_leaf(n: Node) {
     }
 }
 
-fn (prog: mut Program) compile_leaf_ref(n: ref Node) {
+fn (prog: mut Program) compile_leaf_ref(n: Node) {
     match n {
         Lit(b)         => { discard prog.emit(Byte(b: b)) }
         Any            => { discard prog.emit(Any) }
@@ -340,7 +340,7 @@ fn (prog: mut Program) compile_leaf_ref(n: ref Node) {
     }
 }
 
-fn (prog: mut Program) compile_group(inner: ref Node, index: int) {
+fn (prog: mut Program) compile_group(inner: Node, index: int) {
     discard prog.emit(Save(slot: 2 * index))
     prog.compile_ref(inner)
     discard prog.emit(Save(slot: 2 * index + 1))
@@ -364,7 +364,7 @@ fn (prog: mut Program) compile_alt(parts: List[Node]) {
     for j in jumps { prog.insts[j as int] = Jmp(to: end) }
 }
 
-fn (prog: mut Program) compile_repeat(inner: ref Node, min: int, max: int) {
+fn (prog: mut Program) compile_repeat(inner: Node, min: int, max: int) {
     for _ in 0..min { prog.compile_ref(inner) }
     if max < 0 {
         // L1: split L2, L3; L2: inner; jmp L1; L3:

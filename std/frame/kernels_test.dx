@@ -218,7 +218,7 @@ fn must_col(r: Column!) -> Column {
 @bench fn add_i64_frame(n: int) {
     let f = must(wide_frame(100000).pick(["j"]))
     let e = col("j") + col("j")
-    for _ in 0..n { discard must(f.project([e.copy()])) }
+    for _ in 0..n { discard must(f.project([e])) }
 }
 
 @bench fn add_i64_by_hand(n: int) {

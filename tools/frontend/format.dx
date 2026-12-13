@@ -334,7 +334,7 @@ fn (p: mut Printer) attrs(attrs: List[Attr], decl_line: int) -> string {
     let mut inline = [string][]
     let mut i: int = 0
     while i < attrs.len() {
-        let a = attrs[i].copy()
+        let a = attrs[i]
         if a.at.line == decl_line {
             inline.push(p.attr(a))
             i += 1
@@ -526,7 +526,7 @@ pub fn unit_text(e: UnitExpr) -> string {
     }
 }
 
-fn opt_unit(e: Option[ref UnitExpr]) -> string {
+fn opt_unit(e: Option[UnitExpr]) -> string {
     if let Some(u) = e { return u.text() }
     return ""
 }
@@ -554,7 +554,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
     for prm in d.params {
         let sp = prm.lines()
         last = sp.last
-        params.push(Elem{ first: prm.at.line, last: sp.last, what: Render.Param(prm.copy()) })
+        params.push(Elem{ first: prm.at.line, last: sp.last, what: Render.Param(prm) })
     }
     if d.variadic { params.push(Elem{ first: last, last: last, what: Render.Text("...") }) }
     sb.push(p.list("(", ")", false, d.params_at.line, d.params_end, -1, params))
@@ -618,9 +618,9 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
 // send, the statements a match arm takes without braces; with no comment
 // inside. A body already written so is one too. An empty body and a bare
 // return keep their block.
-fn (p: Printer) short_body(d: FuncDecl, b: ref Block) -> Option[Stmt] {
+fn (p: Printer) short_body(d: FuncDecl, b: Block) -> Option[Stmt] {
     if b.stmts.len() != 1 { return None }
-    let st = b.stmts[0].copy()
+    let st = b.stmts[0]
     if d.arrow.line > 0 && b.at.offset == d.arrow.offset { return Some(st) }
     if p.comment_within(b.at, b.end) { return None }
     let mut short = false
@@ -705,7 +705,7 @@ fn (p: mut Printer) param_bare(prm: Param) -> string {
     } else if prm.mode != Mode.Borrow {
         mode = prm.mode.name() + " "
     }
-    let t = prm.type.copy() or return prm.name
+    let t = prm.type or return prm.name
     if prm.name.len() == 0 { return mode + t.show(&p) }
     if prm.variadic { mode = mode + ".." }
     let mut s = prm.name + ": " + mode + t.show(&p)
@@ -739,7 +739,7 @@ fn (p: mut Printer) type_list(ts: List[Type]) -> string {
 // ---------------------------------------------------------------------
 // Types
 
-fn (p: mut Printer) opt_type(t: Option[ref Type]) -> string {
+fn (p: mut Printer) opt_type(t: Option[Type]) -> string {
     if let Some(x) = t { return x.show(&p) }
     return ""
 }
@@ -798,14 +798,14 @@ fn (p: mut Printer) for_pattern(x: ForStmt) -> string {
     if x.comma.line > 0 {
         if let Some(pt) = x.pattern {
             if let TuplePat(tp) = pt {
-                if tp.elems.len() == 2 { return p.pattern(tp.elems[0].copy()) + ", " + p.pattern(tp.elems[1].copy()) }
+                if tp.elems.len() == 2 { return p.pattern(tp.elems[0]) + ", " + p.pattern(tp.elems[1]) }
             }
         }
     }
     return p.opt_pattern(x.pattern)
 }
 
-fn (p: mut Printer) opt_pattern(x: Option[ref Pattern]) -> string {
+fn (p: mut Printer) opt_pattern(x: Option[Pattern]) -> string {
     if let Some(v) = x { return v.show(&p) }
     return ""
 }
@@ -870,7 +870,7 @@ fn lit_pat(l: LitPat) -> string {
     return s
 }
 
-fn opt_lit_pat(l: Option[ref LitPat]) -> string {
+fn opt_lit_pat(l: Option[LitPat]) -> string {
     if let Some(x) = l { return x.text() }
     return ""
 }
@@ -922,7 +922,7 @@ fn (p: mut Printer) block(b: Block) -> string {
     return open + "\n" + body + p.pad() + "}"
 }
 
-fn (p: mut Printer) opt_block(b: Option[ref Block]) -> string {
+fn (p: mut Printer) opt_block(b: Option[Block]) -> string {
     if let Some(x) = b { return x.show(&p) }
     return ""
 }
@@ -951,7 +951,7 @@ fn (p: Printer) label(name: string) -> string {
     return name + ":\n" + p.pad()
 }
 
-fn (p: mut Printer) let_head(pat: Option[ref Pattern], own_: bool, mut_: bool) -> string {
+fn (p: mut Printer) let_head(pat: Option[Pattern], own_: bool, mut_: bool) -> string {
     if pat == None { return "" }
     let mut out = "let " + p.opt_pattern(pat) + " = "
     if own_ {
@@ -962,7 +962,7 @@ fn (p: mut Printer) let_head(pat: Option[ref Pattern], own_: bool, mut_: bool) -
     return out
 }
 
-fn (p: mut Printer) opt_stmt(s: Option[ref Stmt]) -> string {
+fn (p: mut Printer) opt_stmt(s: Option[Stmt]) -> string {
     if let Some(x) = s { return x.show(&p) }
     return ""
 }
@@ -1102,7 +1102,7 @@ fn (p: mut Printer) select_stmt(s: SelectStmt) -> string {
             p.line(head + p.mk_body + " => {}", c.end.line)
             done = true
         } else if c.body.len() == 1 && c.body[0].lines().first == c.at.line {
-            let st = c.body[0].copy()
+            let st = c.body[0]
             let ci = p.ci
             let last = p.last_line
             let text = p.fit_stmt(st)
@@ -1173,7 +1173,7 @@ fn (p: mut Printer) fit_value(d: ValueDecl, pre: string, kw: string) -> string {
 // ---------------------------------------------------------------------
 // Expressions
 
-fn (p: mut Printer) opt_expr(e: Option[ref Expr]) -> string {
+fn (p: mut Printer) opt_expr(e: Option[Expr]) -> string {
     if let Some(x) = e { return x.show(&p) }
     return ""
 }
@@ -1184,12 +1184,12 @@ fn (p: mut Printer) expr_list(xs: List[Expr]) -> string {
     return strings.join(parts, ", ")
 }
 
-fn opt_end(e: Option[ref Expr]) -> int {
+fn opt_end(e: Option[Expr]) -> int {
     if let Some(x) = e { return x.lines().last }
     return 0
 }
 
-fn opt_start(e: Option[ref Expr]) -> int {
+fn opt_start(e: Option[Expr]) -> int {
     if let Some(x) = e { return x.lines().first }
     return 0
 }
@@ -1285,7 +1285,7 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
             let mut elems = [Elem][]
             for v in x.elems {
                 let sp = v.lines()
-                elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
+                elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v) })
             }
             let s = p.list("(", ")", false, x.at.line, x.end, -1, elems)
             if x.elems.len() == 1 && !strings.contains(s, ",") {
@@ -1299,7 +1299,7 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
             let mut elems = [Elem][]
             for v in x.elems {
                 let sp = v.lines()
-                elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
+                elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v) })
             }
             if let Some(t) = x.type {
                 if elems.len() == 0 {
@@ -1320,9 +1320,9 @@ fn (p: mut Printer) expr_bare(e: Expr) -> string {
                 let sp = v.lines()
                 if x.kind == 2 && i < x.values.len() {
                     let w = x.values[i]
-                    elems.push(Elem{ first: sp.first, last: w.lines().last, what: Render.Entry(v.copy(), w.copy()) })
+                    elems.push(Elem{ first: sp.first, last: w.lines().last, what: Render.Entry(v, w) })
                 } else {
-                    elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
+                    elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v) })
                 }
                 i += 1
             }
@@ -1369,7 +1369,7 @@ fn (p: mut Printer) args(c: CallExpr) -> string {
     let mut elems = [Elem][]
     for a in c.args {
         let sp = a.lines()
-        elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Arg(a.copy()) })
+        elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Arg(a) })
     }
     return p.list("(", ")", false, opt_end(c.fun), c.end, -1, elems)
 }
@@ -1392,7 +1392,7 @@ fn (p: mut Printer) struct_fields(e: StructLit) -> string {
     let mut elems = [Elem][]
     for f in e.fields {
         let sp = f.lines()
-        elems.push(Elem{ first: sp.first, last: sp.last, what: Render.FieldInit(f.copy()) })
+        elems.push(Elem{ first: sp.first, last: sp.last, what: Render.FieldInit(f) })
     }
     return p.list("{", "}", true, opt_end(e.type), e.end, -1, elems)
 }
@@ -1540,7 +1540,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
 }
 
 fn (p: mut Printer) arm_body(arm: MatchArm) -> string {
-    let body = arm.body.copy() or return ""
+    let body = arm.body or return ""
     match body {
         BlockExpr(be) => {
             if let Some(b) = be.block {
@@ -1625,7 +1625,7 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
     p.indent += 1
     p.last_line = open
     for i in 0..e.arms.len() {
-        let arm = e.arms[i].copy()
+        let arm = e.arms[i]
         p.begin(arm.at.line)
         let h = p.arm_head(arm)
         let w = strings.rune_count(h) as int
@@ -1716,4 +1716,4 @@ fn (s: AsmStmt) show(p: mut Printer) -> string => p.asm_stmt(s)
 fn (s: Stmt) show(p: mut Printer) -> string => p.stmt(s)
 fn (s: IfStmt) show(p: mut Printer) -> string => p.if_stmt(s)
 fn (prm: Param) show(p: mut Printer) -> string => p.param(prm)
-fn (s: ForStmt) cloned() -> ForStmt => s.copy()
+fn (s: ForStmt) cloned() -> ForStmt => s

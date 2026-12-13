@@ -168,7 +168,7 @@ fn agrees_bool(text: string, want: bool) {
 // The same table decoded into an AST, through from_binary.
 
 enum Ast {
-    Binary(left: ref Ast, op: string, right: ref Ast)
+    Binary(left: Ast, op: string, right: Ast)
     Leaf(Operand)
 }
 
@@ -184,7 +184,7 @@ enum Operand {
 }
 
 fn Ast.decode_peg(t: Tree, n: int, input: string) -> Ast! {
-    if let Some((l, op, r)) = from_binary[Ast](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+    if let Some((l, op, r)) = from_binary[Ast](t, n, input)? { return Ok(Binary(left: l, op: op, right: r)) }
     return Ok(Leaf(from_choice[Operand](t, n, input)?))
 }
 
