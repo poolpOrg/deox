@@ -119,8 +119,8 @@ loop: the task waits for each, and the page is not frozen. Up to
 <code>cap</code> wait to be received; beyond that the oldest is dropped.</li>
 <li><code>main</code> does not return while it listens, which is what a page wants.</li>
 <li><code>dom.storage()</code> is the page's <code>localStorage</code>, <code>dom.path()</code> its
-address, and <code>e.property(name)</code> anything else of an element, as a
-<code>js.Value</code> of <code>std/js</code>.</li>
+address; <code>e.input_value()</code>, <code>e.checked()</code> and the like read a
+property typed, <code>e.property(name)</code> as a <code>js.Value</code>.</li>
 </ul>
 <h2 id="calling-javascript"><a href="#calling-javascript">Calling JavaScript</a></h2>
 <p>An <code>extern "js"</code> function is implemented in the JavaScript module

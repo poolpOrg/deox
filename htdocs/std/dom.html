@@ -43,6 +43,13 @@ frames, so that a page program needs no JavaScript of its own.</p>
 n.set_text(&#34;hello&#34;)
 dom.body().append(n)
 for _ in dom.by_id(&#34;go&#34;).events(&#34;click&#34;, 16) { ... }</code></pre>
+<p>An element&#39;s properties, what the page shows now where an attribute
+is what the document began with, are read with their types. One rule
+holds for all: string_property, float_property and bool_property give
+None for a property that is absent or of another type; the named
+ones (input_value, checked, disabled, scroll_top, tag, ...) give their
+type&#39;s empty value then, &#34;&#34;, false or 0.0, but selected_index, which
+is None, since 0 is an option&#39;s index.</p>
 <p>It is a layer over std/js, and reaches what the page reaches: a
 program that uses it is charged ffi (docs/capabilities.md). Built for
 anything else, the package has nothing: there is no page.</p>

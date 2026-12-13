@@ -647,6 +647,18 @@ its handlers send.</p>
     /// What a wheel turned by, down, in pixels, as dx: a page down is
     /// the window&#39;s height.
     pub dy: float
+    /// The text a drop or a paste carries, its &#34;text/plain&#34;: what was
+    /// dragged in or pasted. &#34;&#34; for any other event, and for a drag&#39;s
+    /// own events before the drop (dragenter, dragover), whose data the
+    /// browser keeps from the page. A drop is heard only where the
+    /// page stops dragover&#39;s default: ui.prevent(&#34;dragover&#34;).
+    pub data: string
+    /// The first address a drop or a paste carries, its
+    /// &#34;text/uri-list&#34;: a link dragged in. &#34;&#34; when it carries none.
+    pub url: string
+    /// How many files a drop or a paste carries: files from the
+    /// desktop. Their names and contents are not read.
+    pub files: int
 }</pre>
 <p>What an event of the page held when it happened, for a handler that
 asks for it (on_event). What an event has none of is zero, false or

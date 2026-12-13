@@ -183,7 +183,9 @@ and a style property.</li>
 <code>ui.on_input(f)</code> sends <code>f(text)</code>; <code>ui.on_key(key, m)</code> sends <code>m</code> for
 that key; <code>ui.on_event(name, f)</code> and <code>ui.on_pointer_down(f)</code> send
 what <code>f</code> makes of a <code>ui.Event</code>, where the pointer was, the button and
-the keys held (docs/web-events.md), and only a page that uses them
+the keys held (docs/web-events.md), and for a drop or a paste the
+text, the first address and the number of files it carries (a drop
+is heard where <code>ui.prevent("dragover")</code> is set); only a page that uses them
 pays for reading the event. <code>ui.prevent(event)</code> and
 <code>ui.prevent_keys(keys)</code> stop the browser's default for an event or
 for some keys in the element, and <code>ui.stop_propagation(event)</code> keeps
