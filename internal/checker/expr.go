@@ -4558,7 +4558,12 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 			// the bound says the type is copyable, written on a pub
 			// function and read from the use that keeps the value on
 			// any other.
-			c.errorf(e.At, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
+			var fix *token.Fix
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok && e.End.IsValid() {
+				// From the selector's . to the call's ), x.copy() is x.
+				fix = c.edit("Drop .copy()", sel.At.Offset, e.End.Offset+1, "")
+			}
+			c.fixf(e.At, fix, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
 		}
 		if recv.v != nil {
 			c.checkNotMoved(recv.v, recv.pos)
