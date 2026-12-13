@@ -269,3 +269,39 @@ fn tail[R: Reader + Seeker](r: mut R, n: int) -> string! {
     assert(copy(&d, &big)? == 200000 && d.written == 200008, "copy to the end")
     return Ok
 }
+
+// The path in a message: as given when it is plain, a string literal
+// when it holds what a terminal or a log would read as more than text
+// (#1480, the user's choice). The path field keeps the bytes as given.
+fn shown(path: string) -> string => Error{ kind: Kind.NotFound, op: "open", path: path }.message()
+
+@test fn a_plain_path_is_shown_as_given() {
+    assert(shown("/tmp/a b/c.txt") == "open /tmp/a b/c.txt: not found", shown("/tmp/a b/c.txt"))
+    // A backslash alone is a Windows path's, shown as it is: the shown
+    // path is quoted only when it starts with a quote.
+    assert(shown("C:\\Users\\ada") == "open C:\\Users\\ada: not found", shown("C:\\Users\\ada"))
+    assert(shown("caf\u{e9}/\u{fffd}") == "open caf\u{e9}/\u{fffd}: not found", shown("caf\u{e9}/\u{fffd}"))
+}
+
+@test fn a_path_with_control_characters_is_quoted() {
+    assert(shown("a\u{0}.txt") == "open \"a\\x00.txt\": not found", shown("a\u{0}.txt"))
+    assert(shown("one\ntwo") == "open \"one\\ntwo\": not found", shown("one\ntwo"))
+    assert(shown("t\tr\r") == "open \"t\\tr\\r\": not found", shown("t\tr\r"))
+    // An escape sequence that would recolour a terminal.
+    assert(shown("\x1b[31mred") == "open \"\\x1b[31mred\": not found", shown("\x1b[31mred"))
+    assert(shown("del\x7f") == "open \"del\\x7f\": not found", shown("del\x7f"))
+    // C1 controls, which some terminals obey too: U+009B is a CSI.
+    assert(shown("\u{9b}31m") == "open \"\\u{9b}31m\": not found", shown("\u{9b}31m"))
+}
+
+@test fn a_quote_a_backslash_and_invalid_utf8_read_back() {
+    // A quote is quoted, so that a shown path that starts with one is
+    // always a literal; inside one, a backslash is doubled.
+    assert(shown("say \"hi\"") == "open \"say \\\"hi\\\"\": not found", shown("say \"hi\""))
+    assert(shown("C:\\d\n") == "open \"C:\\\\d\\n\": not found", shown("C:\\d\n"))
+    // A byte that is no UTF-8 is \xHH; a real U+FFFD stays one.
+    assert(shown("bad\xff\u{fffd}\n") == "open \"bad\\xff\u{fffd}\\n\": not found", shown("bad\xff\u{fffd}\n"))
+    // The field keeps the bytes.
+    let e = Error{ kind: Kind.NotFound, op: "open", path: "a\nb" }
+    assert(e.path == "a\nb", "the path as given")
+}

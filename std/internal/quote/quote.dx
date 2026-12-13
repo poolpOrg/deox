@@ -1,0 +1,96 @@
+// How std shows a path or a name it was handed in a message (#1480):
+// as given when it is plain text, and as a deox string literal when it
+// holds what a terminal or a log would read as more than text. io's
+// errors and process's use it; it is internal, so that the rule stays
+// std's to change.
+
+import "strings"
+
+/// s as a message shows it. As given when it is plain text. As a deox
+/// string literal when it holds a C0 control or DEL (a NUL, a newline,
+/// a terminal's escape sequence), a C1 control (U+0080 to U+009F, which
+/// some terminals obey: U+009B is a CSI), U+2028 or U+2029 (a line or
+/// paragraph separator, which ends a line in a JavaScript or JSON log
+/// viewer), a bidirectional control that
+/// reorders a line as it is shown (U+061C, U+200E, U+200F, U+202A to
+/// U+202E, U+2066 to U+2069), a byte that is no UTF-8, or a double
+/// quote. In the literal, a backslash and a quote are \\ and \", a
+/// newline, a tab and a carriage return \n \t \r, any other C0 control,
+/// DEL and an invalid byte \xHH, and a C1 control, a separator or a
+/// bidirectional control \u{H...}; a real U+FFFD stays one.
+///
+/// Other format characters stay as they are: a zero-width joiner or
+/// non-joiner is part of how names in many scripts are written, and
+/// reorders nothing.
+///
+/// So the text is one line, and it reads back exactly: a shown name
+/// that starts with a quote is a literal, and any other is the name
+/// itself, a Windows path's backslashes included.
+pub fn shown(s: string) -> string {
+    if !needs_quotes(s) => return s
+    let digits = "0123456789abcdef"
+    let mut out = "\""
+    let mut i = 0
+    while i < s.len() {
+        let (r, n) = strings.decode_rune(s, i)
+        let c = r as int
+        let b = s[i]
+        if c == 0xfffd && n == 1 {
+            // A byte that is no UTF-8.
+            out.push("\\x")
+            out.push_byte(digits[(b >> 4) as int])
+            out.push_byte(digits[(b & 15) as int])
+        } else if b == '"' || b == '\\' {
+            out.push_byte('\\')
+            out.push_byte(b)
+        } else if b == '\n' {
+            out.push("\\n")
+        } else if b == '\t' {
+            out.push("\\t")
+        } else if b == '\r' {
+            out.push("\\r")
+        } else if b < 32 || b == 127 {
+            out.push("\\x")
+            out.push_byte(digits[(b >> 4) as int])
+            out.push_byte(digits[(b & 15) as int])
+        } else if is_control(c) {
+            out.push(f"\\u{{{hex(c)}}}")
+        } else {
+            out.push(s[i..i + n])
+        }
+        i += n
+    }
+    out.push_byte('"')
+    return out
+}
+
+// Whether s holds anything shown asks a literal for.
+fn needs_quotes(s: string) -> bool {
+    let mut i = 0
+    while i < s.len() {
+        let (r, n) = strings.decode_rune(s, i)
+        let c = r as int
+        let b = s[i]
+        if b < 32 || b == 127 || b == '"' || (c == 0xfffd && n == 1) || is_control(c) => return true
+        i += n
+    }
+    return false
+}
+
+// A C1 control, a line or paragraph separator, or a bidirectional
+// control.
+fn is_control(c: int) -> bool {
+    return (c >= 0x80 && c <= 0x9f) || c == 0x2028 || c == 0x2029 || c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069)
+}
+
+// c in lower-case hexadecimal, without leading zeros.
+fn hex(c: int) -> string {
+    let digits = "0123456789abcdef"
+    let mut out = digits[c & 15..(c & 15) + 1]
+    let mut v = c >> 4
+    while v > 0 {
+        out = digits[v & 15..(v & 15) + 1] + out
+        v = v >> 4
+    }
+    return out
+}

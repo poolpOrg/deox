@@ -185,3 +185,21 @@ fn close_soon(stop: chan ()) {
         }
     }
 }
+
+@test fn a_program_name_with_control_characters_is_quoted() {
+    // As an io.Error's path is: a name a program was handed cannot
+    // write to the terminal that shows the error.
+    let nf = Error.NotFound(program: "tool\x1b[2J")
+    assert(nf.message() == "\"tool\\x1b[2J\": not found", nf.message())
+    let ex = Error.Exit(program: "a\nb", status: 3, stderr: "")
+    assert(ex.message() == "\"a\\nb\" exited with status 3", ex.message())
+    let io_err = Error.Io(program: "tool\u{202e}", err: io.Error.not_found())
+    assert(io_err.message() == "\"tool\\u{202e}\": not found", io_err.message())
+    // A failed start names the program once, quoted by io.
+    match command("/nope/a\nb", []).start() {
+        Ok(_)  => panic("a missing program started")
+        Err(e) => assert(e.message() == "start \"/nope/a\\nb\": not found", e.message())
+    }
+    // A plain name is as given.
+    assert(Error.NotFound(program: "ls").message() == "ls: not found", "plain")
+}
