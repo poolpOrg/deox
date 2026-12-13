@@ -34,6 +34,16 @@ func TestQuantumInvalidInputs(t *testing.T) {
 				bin = compileLLVM(t, c, ll, Links(info)...)
 			}
 			cases := map[string]string{
+				"modulus":            "quantum: modular synthesis needs a modulus in 2..256",
+				"mod-coprime":        "quantum: multiplier must be in 1..modulus and coprime to it",
+				"mod-fit":            "quantum: modulus must fit a register of at most eight wires",
+				"mod-width":          "quantum: modulus must fit a register of at most eight wires",
+				"order-precision":    "quantum: order precision must leave room for the work register",
+				"recover-precision":  "quantum: phase precision must be in 1..30",
+				"recover-sample":     "quantum: phase sample does not fit its precision",
+				"shor-range":         "quantum: Shor reference accepts integers in 2..255",
+				"shor-count":         "quantum: Shor attempts must be nonnegative",
+				"shor-budget":        "quantum: state exceeds byte budget",
 				"qft-empty":          "quantum: register must not be empty",
 				"qft-repeat":         "quantum: repeated register wire",
 				"qft-wire":           "quantum: invalid qubit index",
