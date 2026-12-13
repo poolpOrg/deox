@@ -153,7 +153,15 @@ the C, a different change, whose speed cost is still unmeasured.</li>
 path are 3,917 bytes of code. <code>strtoull</code> is 3,754 bytes, which parses
 <code>DEOX_HASH_SEED</code> and <code>DEOX_SCHED</code>, which a page never has.
 <code>qsort</code> is 5,932 bytes, for a select's channel locks. Those are
-2 to 3 KB gzipped in all.</li>
+2 to 3 KB gzipped in all. <em>Done, and more than that:</em> two
+<code>fprintf(stderr, ...)</code> of a constant, which a compiler makes
+<code>fwrite</code>, linked the C library's streams and their exit into every
+page, and a panic's <code>fflush(stdout)</code> kept them. The runtime writes
+those messages through <code>dx_host_write</code>, flushes stdout through a weak
+<code>fflush</code>, which only the program's own C brings in, and sorts a
+select's channels by insertion (<code>dx_sort_chans</code>): about 5 KB gzipped
+off every page (bench/RESULTS.md). <code>TestWasmPageNoPrintf</code> fails when
+a page links the streams or <code>qsort</code> again.</li>
 </ul>
 <h2 id="jspi-a-page-without-asyncify"><a href="#jspi-a-page-without-asyncify">JSPI: a page without Asyncify</a></h2>
 <p>JavaScript Promise Integration lets a WebAssembly call wait on a

@@ -44,6 +44,39 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-13-a-page-without-the-c-librarys-stdio-or-qsort-5-kb"><a href="#2026-12-13-a-page-without-the-c-librarys-stdio-or-qsort-5-kb">2026-12-13, a page without the C library's stdio or qsort: −5 KB</a></h2>
+<p>Two <code>fprintf(stderr, ...)</code> of a constant in deox_wasi.c's <code>main</code> and
+<code>dx_wasi_init</code>, which a compiler makes <code>fwrite</code>, linked wasi-libc's
+streams into every page, with their buffers, their locks and their
+exit; a panic's <code>fflush(stdout)</code> kept them too; and a select's
+channels were sorted with <code>qsort</code>. The runtime now writes the two
+messages through <code>dx_host_write</code>, as all its output goes, flushes
+stdout through a weak <code>fflush</code> and <code>stdout</code>, which only a program's own
+C that writes to stdout brings in, and sorts a select's channels by
+insertion (<code>dx_sort_chans</code>, deox_tasks.c): a select has the channels
+its arms write, the largest in the tree five, and TestWasmSelectWide
+runs one of 64 and a repeated one. Measured on main at b74494f2d as
+TestWebPageBudget counts, gzipped by Go at its best compression:</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">main</th><th style="text-align:right">this</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">114,512</td><td style="text-align:right">108,994 (−5,518)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">137,042</td><td style="text-align:right">131,972 (−5,070)</td></tr>
+<tr><td>uibench page, -jspi</td><td style="text-align:right">73,960</td><td style="text-align:right">71,500 (−2,460)</td></tr>
+<tr><td>examples/todo's module, -jspi</td><td style="text-align:right">80,571</td><td style="text-align:right">78,107 (−2,464)</td></tr>
+</tbody>
+</table>
+<p><code>TestWasmPageNoPrintf</code> now also fails when a page links <code>fwrite</code>,
+<code>fflush</code>, <code>fputs</code>, <code>__stdio_write</code>, <code>__stdout_write</code>, <code>__towrite</code>,
+<code>__stdio_exit</code>, <code>__fwritex</code>, <code>qsort</code> or <code>__qsort_r</code>.</p>
+<p>The budgets come down with it, from CI's figures on #1538 times 1.01,
+rounded up to the hundred: the uibench page 111,737 (112,900, from
+118,200), todo's module 134,738 (136,100, from 141,200), with -jspi
+73,925 (74,700, from 76,700) and 79,910 (80,800, from 83,200), and the
+uinested module's code 355,032 bytes (358,600, from 370,200). The child
+types' code is unchanged.</p>
 <h2 id="2026-12-09-functions-alike-folded-11-to-14-kb-a-page"><a href="#2026-12-09-functions-alike-folded-11-to-14-kb-a-page">2026-12-09, functions alike folded: −1.1 to −1.4 KB a page</a></h2>
 <p>deox web's last wasm-opt pass, but under -g, now also folds the
 functions whose code is the same (<code>--duplicate-function-elimination</code>,
