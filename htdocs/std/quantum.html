@@ -44,6 +44,7 @@ uniform sample. Qubit zero is the least significant basis bit; copies
 are classical simulation values, not copies of physical qubits.
 Circuit records validated gates, measurement, reset and classical
 conditions, and executes repeatable shots with an explicit seed.</p>
+<p>Gate-level algorithms, with register order independent of physical wires.</p>
 <p>Stored operations and reproducible execution over the native simulator.</p>
 <h2>Index</h2>
 <ul class="index">
@@ -57,6 +58,8 @@ conditions, and executes repeatable shots with an explicit seed.</p>
 <li><a href="#rx"><code>pub fn rx(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#ry"><code>pub fn ry(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#rz"><code>pub fn rz(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#phase"><code>pub fn phase(theta: float) -&gt; Gate</code></a></li>
+<li><a href="#grover"><code>pub fn grover(oracle: Circuit, search: []int, iterations: int) -&gt; Circuit</code></a></li>
 <li><a href="#circuit"><code>pub fn circuit(qubits: int, bits: int) -&gt; Circuit</code></a></li>
 <li><a href="#basis_zero"><code>pub fn basis_zero(n: int, max_bytes: int) -&gt; State</code></a></li>
 <li><a href="#Gate"><code>pub struct Gate { ... }</code></a>
@@ -69,6 +72,11 @@ conditions, and executes repeatable shots with an explicit seed.</p>
 <li><a href="#Operation"><code>pub enum Operation { ... }</code></a></li>
 <li><a href="#Circuit"><code>pub struct Circuit { ... }</code></a>
 <ul>
+<li><a href="#Circuit.qft"><code>pub fn (c: mut Circuit) qft(wires: []int)</code></a></li>
+<li><a href="#Circuit.inverse_qft"><code>pub fn (c: mut Circuit) inverse_qft(wires: []int)</code></a></li>
+<li><a href="#Circuit.with_control"><code>pub fn (c: Circuit) with_control(control: int) -&gt; Circuit?</code></a></li>
+<li><a href="#Circuit.phase_estimation"><code>pub fn (c: mut Circuit) phase_estimation(powers: []Circuit, estimates: []int)</code></a></li>
+<li><a href="#Circuit.mark_basis"><code>pub fn (c: mut Circuit) mark_basis(wires: []int, basis: int)</code></a></li>
 <li><a href="#Circuit.qubits"><code>pub fn (c: Circuit) qubits() -&gt; int</code></a></li>
 <li><a href="#Circuit.classical_bits"><code>pub fn (c: Circuit) classical_bits() -&gt; int</code></a></li>
 <li><a href="#Circuit.operations"><code>pub fn (c: Circuit) operations() -&gt; []Operation</code></a></li>
@@ -130,6 +138,18 @@ conditions, and executes repeatable shots with an explicit seed.</p>
 <h3 id="rz"><a href="#rz">fn rz</a></h3>
 <pre>pub fn rz(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>Rotation about Z by theta radians, exp(-i theta Z / 2).</p>
+<h3 id="phase"><a href="#phase">fn phase</a></h3>
+<pre>pub fn phase(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<p>The relative phase diag(1, exp(i theta)), in radians. Unlike rz,
+it leaves |0&gt; unchanged; this difference matters under a control.</p>
+<h3 id="grover"><a href="#grover">fn grover</a></h3>
+<pre>pub fn grover(oracle: <a href="#Circuit">Circuit</a>, search: []int, iterations: int) -&gt; <a href="#Circuit">Circuit</a></pre>
+<p>Build Grover amplitude amplification from a phase oracle and an
+explicit iteration count. Prepares uniform search wires from zero,
+then repeats oracle and 2|s&gt;&lt;s|-I diffusion. Other wires may be oracle
+workspace but must be restored by each oracle call. The caller must
+supply a genuine phase oracle; unitarity alone cannot prove this.
+Panics on non-unitary oracles, invalid search wires or negative counts.</p>
 <h3 id="circuit"><a href="#circuit">fn circuit</a></h3>
 <pre>pub fn circuit(qubits: int, bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
 <p>An empty circuit on 1..30 qubits and 0..30 classical bits. Panics
@@ -191,6 +211,44 @@ the least significant bit. Circuit builders validate all operands.</p>
 <p>A copyable classical circuit description with private validated
 operations. It owns no physical qubits. Classical bits start at zero
 for each execution; measurement results use little-endian bit order.</p>
+<h4 id="Circuit.qft"><a href="#Circuit.qft">fn (Circuit) qft</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) qft(wires: []int)</pre>
+<p>Append the positive-sign Fourier transform on wires, including final
+bit reversal: |x&gt; maps to sum_y exp(2 pi i x y / 2^m)|y&gt;/sqrt(2^m).
+wires[0] is the least significant register bit; other wires are untouched.
+Panics on empty, repeated or invalid wires before appending anything.</p>
+</div>
+<h4 id="Circuit.inverse_qft"><a href="#Circuit.inverse_qft">fn (Circuit) inverse_qft</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) inverse_qft(wires: []int)</pre>
+<p>Append the inverse Fourier transform, with the same wire order as qft.</p>
+</div>
+<h4 id="Circuit.with_control"><a href="#Circuit.with_control">fn (Circuit) with_control</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) with_control(control: int) -&gt; <a href="#Circuit">Circuit</a>?</pre>
+<p>Add a fresh quantum control to every gate. None if the circuit is
+non-unitary or uses that wire already as a target or control.
+Panics if control is not a wire of this circuit.</p>
+</div>
+<h4 id="Circuit.phase_estimation"><a href="#Circuit.phase_estimation">fn (Circuit) phase_estimation</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) phase_estimation(powers: []<a href="#Circuit">Circuit</a>, estimates: []int)</pre>
+<p>Append phase estimation without measurement. powers[k] must implement
+U^(2^k), and estimates[k] is the corresponding little-endian result bit.
+The caller prepares U&#39;s eigenstate on disjoint work wires and zero on
+the estimate wires. Each power must be unitary, have this circuit&#39;s
+register sizes, and leave all estimate wires unused. Invalid structure
+panics before appending. The mathematical relation between powers is
+the caller&#39;s responsibility; explicit powers avoid exponential repetition.</p>
+</div>
+<h4 id="Circuit.mark_basis"><a href="#Circuit.mark_basis">fn (Circuit) mark_basis</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) mark_basis(wires: []int, basis: int)</pre>
+<p>Append a phase oracle that negates exactly one basis value on wires,
+independent of all other wires. wires[0] is its least significant bit.
+Repeating a mark cancels it. Panics on invalid wires or basis value.</p>
+</div>
 <h4 id="Circuit.qubits"><a href="#Circuit.qubits">fn (Circuit) qubits</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Circuit">Circuit</a>) qubits() -&gt; int</pre>
