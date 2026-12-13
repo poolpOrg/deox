@@ -3560,6 +3560,7 @@ with the first sentence of its documentation:
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
+- `runtime/switch`: Preemption, ready-made, for a freestanding program (#1455, docs/freestanding.md "A ready-made switch"): contexts of compiled deox code on stacks of their own, switched round-robin by a timer's interrupt, with no code of the program's in the interrupt.
 - `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
 - `stats`: Probability distributions, and the statistics of samples (docs/special.md).
 - `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.

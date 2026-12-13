@@ -1,0 +1,201 @@
+// Preemption, ready-made, for a freestanding program (#1455,
+// docs/freestanding.md "A ready-made switch"): contexts of compiled
+// deox code on stacks of their own, switched round-robin by a timer's
+// interrupt, with no code of the program's in the interrupt.
+//
+//   @align(16) let mut stack: [4096]u32 = [4096]u32{}
+//
+//   fn worker() { ... }                   // its return ends its context
+//
+//   fn main() {
+//       unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }
+//       switch.run(1000, 0)                  // a switch every 1000 ticks
+//       ...
+//       switch.stop()
+//   }
+//
+// Context 0 is the program's own, main's; start makes the others, up to
+// max_contexts, each ready as it is made. The timer's interrupt saves
+// the running context's registers on its stack, the floating-point
+// ones of code that used them included, picks the next ready context
+// after it in order, switches what the runtime keeps for a stack
+// (runtime.dx_context_switch: the stack's limit, the cleanups, the
+// cell and drop lists, the secret scrub's mark) and loads the other's
+// registers. With no other context ready, it goes on in the one it
+// interrupted.
+//
+// The package defines the interrupt's entry and the timer's: on a
+// Cortex-M33, PendSV_Handler and SysTick_Handler, which the board's
+// vector table names, so that a program that imports it defines
+// neither; on riscv32, the machine timer's trap, which run points mtvec
+// at. Other architectures have no entry yet, and a build for one stops
+// at arm_or_riscv32 below. A policy of a program's own, priorities or a
+// task that sleeps, is an entry of the program's own, written as
+// entry_none_arm.dx and entry_none_riscv32.dx are (docs/asm.md);
+// nothing of the program's runs in this one, so nothing there can
+// allocate, panic or block.
+
+@build(os == "none")
+
+import "atomic"
+import "ffi"
+import "runtime"
+
+/// The most contexts the package switches among, the program's own
+/// included.
+pub const max_contexts: int = 8
+
+// What the runtime keeps for each context, the stack pointer each was
+// left at while it does not run, which ones there are and which may
+// run, the one running and the one it was before the last switch, the
+// interrupts taken, the trace of where they landed, and the timer.
+// The entries read and write them by their symbols.
+@export("runtime_switch_contexts") let mut contexts: [8]runtime.Context = [8]runtime.Context{}
+@export("runtime_switch_sps") let mut sps: [8]u32 = [8]u32{}
+@export("runtime_switch_made") let mut made: u32 = 1
+@export("runtime_switch_ready_mask") let mut ready_mask: u32 = 1
+@export("runtime_switch_cur") let mut cur: u32 = 0
+@export("runtime_switch_prev") let mut prev: u32 = 0
+@export("runtime_switch_count") let mut count: u32 = 0
+@export("runtime_switch_trace_at") let mut trace_at: u32 = 0
+@export("runtime_switch_trace_cap") let mut trace_cap: u32 = 0
+@export("runtime_switch_period") let mut period: u32 = 0
+@export("runtime_switch_dither") let mut dither: u32 = 0
+
+// The package's words are loaded and stored atomically, Relaxed: the
+// other side of the interrupt may have changed one, or be about to
+// read it, and an atomic access is neither merged nor moved out of a
+// loop. std/atomic's operations are @realtime, so pick may use them.
+
+// The bytes of a runtime.Context, as the entries step through
+// contexts.
+const context_bytes: int = 40
+
+/// Makes a context that runs entry on the stack of size bytes from low,
+/// its lowest address, a multiple of 16, and makes it ready; returns
+/// its number. Called from the program's own context, before run or
+/// with the timer stopped. Panics when max_contexts are made, and as
+/// runtime.stack_context does for the stack. entry runs as a context's
+/// first function: one that returns ends its context, which is never
+/// ready again.
+pub fn start(low: int, size: int, entry: extern "c" fn()) -> int {
+    unsafe {
+        let n = atomic.load(&made, atomic.Order.Relaxed)
+        if n as int >= max_contexts { panic(f"switch.start: {max_contexts} contexts made already") }
+        let rt = runtime.stack_context(low, size)
+        let i = n as int & 7
+        contexts[i] = rt
+        sps[i] = first_frame(low, size, address(entry), address(finished))
+        atomic.store(&made, n + 1, atomic.Order.Relaxed)
+        ready(i, true)
+        return i
+    }
+}
+
+/// Makes context i ready to run, or not. The program's own context, 0,
+/// is ready unless this says otherwise; one that is not keeps running
+/// until the next interrupt. Callable from any context, the timer
+/// running or not: the mask is one word, written at once. A number
+/// that is no context made is ignored.
+pub fn ready(i: int, on: bool) {
+    unsafe {
+        if i < 0 || i >= atomic.load(&made, atomic.Order.Relaxed) as int { return }
+        let bit = (1 as u32) << ((i & 7) as u32)
+        let m = atomic.load(&ready_mask, atomic.Order.Relaxed)
+        atomic.store(&ready_mask, if on { m | bit } else { m & ~bit }, atomic.Order.Relaxed)
+    }
+}
+
+/// The number of the context running now. Callable from any context.
+pub fn current() -> int {
+    unsafe { return atomic.load(&cur, atomic.Order.Relaxed) as int }
+}
+
+/// The timer's interrupts taken so far, each a switch or a stay.
+/// Callable from any context.
+pub fn interrupts() -> u32 {
+    unsafe { return atomic.load(&count, atomic.Order.Relaxed) }
+}
+
+/// Records where each interrupt found the program, its pc, into n words
+/// from at, until n are written: a profile of where switches land, as
+/// the tests read it. Call it before run; 0 for n stops it.
+pub fn trace(at: int, n: int) {
+    unsafe {
+        atomic.store(&trace_cap, 0, atomic.Order.Relaxed)
+        atomic.store(&trace_at, at as u32, atomic.Order.Relaxed)
+        atomic.store(&trace_cap, n as u32, atomic.Order.Relaxed)
+    }
+}
+
+/// Starts the timer: an interrupt every ticks of the timer's clock
+/// (the core's on a Cortex-M33, the 10 MHz machine timer of riscv32's
+/// virt), each one some ticks later than the last by the low bits of
+/// the interrupts' count under jitter (0 for none, 63 for a spread
+/// over 64), so that a test sees the switch land across a loop's
+/// instructions. Called from the program's own context, once the
+/// contexts are made.
+pub fn run(ticks: u32, jitter: u32) {
+    unsafe {
+        contexts[0] = runtime.context(0)
+        atomic.store(&period, ticks, atomic.Order.Relaxed)
+        atomic.store(&dither, jitter, atomic.Order.Relaxed)
+        timer_on(ticks)
+    }
+}
+
+/// Stops the timer and the interrupts; the context that calls it goes
+/// on alone. Callable from any context.
+pub fn stop() => timer_off()
+
+/// The entry's choice, in the interrupt, with the interrupted
+/// context's stack pointer and pc: saves sp for it, traces pc, and
+/// returns the next ready context after it, or it again. Nothing of
+/// the program's runs here.
+@export("runtime_switch_pick") @nopanic @noalloc fn pick(sp: u32, pc: u32) -> u32 {
+    unsafe {
+        let c = atomic.load(&cur, atomic.Order.Relaxed) & 7
+        // Through its address: the checker proves no index of a
+        // package-level array in range, which @nopanic asks, and c is
+        // below 8 by its mask.
+        let slot = int.wrapping_add(ffi.address(&sps[0]), int.wrapping_mul(c as int, 4))
+        atomic.store(ffi.ptr_at[u32](slot), sp, atomic.Order.Relaxed)
+        let k = atomic.load(&count, atomic.Order.Relaxed)
+        if k < atomic.load(&trace_cap, atomic.Order.Relaxed) {
+            atomic.store(ffi.ptr_at[u32](u32.wrapping_add(atomic.load(&trace_at, atomic.Order.Relaxed), u32.wrapping_mul(k, 4)) as int), pc, atomic.Order.Relaxed)
+        }
+        atomic.store(&count, u32.wrapping_add(k, 1), atomic.Order.Relaxed)
+        let mask = atomic.load(&ready_mask, atomic.Order.Relaxed)
+        let n = atomic.load(&made, atomic.Order.Relaxed)
+        let mut next = c
+        for step in 1..9 {
+            let i = u32.wrapping_add(c, u32.truncate(step)) & 7
+            if i < n && (mask >> (i & 31)) & 1 == 1 {
+                next = i
+                break
+            }
+        }
+        atomic.store(&prev, c, atomic.Order.Relaxed)
+        atomic.store(&cur, next, atomic.Order.Relaxed)
+        return next
+    }
+}
+
+/// Where a context whose entry returned goes: it is ready no more, and
+/// waits for the interrupt that leaves it, which never comes back.
+@export("runtime_switch_finished") fn finished() {
+    ready(current(), false)
+    loop { }
+}
+
+/// This package has entries for arm (the Cortex-M33) and riscv32 alone:
+/// a build for another architecture stops here, naming them
+/// (other_none.dx calls it).
+extern "c" fn arm_or_riscv32() asm {
+    arm {
+        "bx lr"
+    }
+    riscv32 {
+        "ret"
+    }
+}

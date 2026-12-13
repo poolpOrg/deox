@@ -634,7 +634,9 @@ below), a secret's scrub across a switch ("The scrub's mark"), the
 floating-point registers in an entry (docs/asm.md), and these docs, on
 the Cortex-M33 and riscv32 boards. What a kernel's contexts still lack
 is #1455: preemption on the other architectures, a ready-made switch
-per architecture, and counts of values shared between contexts.
+per architecture, and counts of values shared between contexts. The
+ready-made switch, for those two, is std/runtime/switch (below, "A
+ready-made switch").
 
 docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an `extern "c"` function written in
@@ -973,6 +975,95 @@ does not.
    else. (B) A small cooperative scheduler in the boot test's kernel,
    two tasks printing in turn, as the thing #1057 exists for; larger,
    and it shows whether the pieces are enough.
+
+## A ready-made switch (#1455)
+
+Status: built for the Cortex-M33 and riscv32 (#1455, the second of its
+three gaps). std/runtime/switch switches contexts of compiled deox code
+round-robin by a timer's interrupt, with no code of the program's in
+the interrupt:
+
+```
+import "ffi"
+import "runtime/switch"
+
+@align(16) let mut stack: [4096]u32 = [4096]u32{}
+
+fn worker() { ... }
+
+fn main() {
+    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }
+    switch.run(1000, 0)
+    ...
+    switch.stop()
+}
+```
+
+**What it gives.** Each function says where it may be called from.
+
+| function | does | callable from |
+|---|---|---|
+| `start(low, size, entry)` | makes a context on a stack of the program's, ready, and returns its number | the program's own context, before `run` or with the timer stopped |
+| `ready(i, on)` | makes context `i` ready to run, or not | any context, the timer running or not: one word, stored atomically |
+| `current()`, `interrupts()` | the context running, the interrupts taken | any context |
+| `trace(at, n)` | records where each interrupt landed, its pc, into `n` words | the program's own context, before `run` |
+| `run(ticks, jitter)` | starts the timer: an interrupt every `ticks`, each later by the count's low bits under `jitter` | the program's own context, once the contexts are made |
+| `stop()` | stops the timer and the interrupts | any context |
+
+Context 0 is the program's own. A context whose entry returns is ready
+no more and never runs again. The package defines the entries itself:
+`PendSV_Handler` and `SysTick_Handler` on the M33, which the board's
+vector table names, and the machine timer's trap on riscv32, which
+`run` points `mtvec` at. A program that imports it defines neither.
+
+**The interrupt.** The entry saves the interrupted context's registers
+on its stack, the M33's s16 to s31 for code that used the FPU, and calls
+`pick`, a deox function of the package that is `@nopanic` and
+`@noalloc` and reads only the package's own words. It picks the next
+ready context after the running one, in order. An empty mask, or one
+with only the running context, keeps the running one: there is no
+number out of range to handle, since the package chooses. For another
+context, the entry calls `runtime.dx_context_switch` (the stack's
+limit, the cleanups, the cell and drop lists, the secret scrub's mark
+follow the stack), takes the other's stack pointer, and returns into
+it. The interrupt runs on the interrupted context's stack, inside the
+runtime's margin under it: `pick`'s bound, which the build prints, is
+6,384 bytes, below the 8 KiB margin.
+
+**What it does not do.**
+- **A policy of the program's own.** Priorities, or a task that sleeps
+  until an event, mean writing an entry of the program's own, as
+  irqswitchdx did before (#1057) and as entry_none_arm.dx and
+  entry_none_riscv32.dx are, the worked example (docs/asm.md, "A whole
+  function in assembly").
+- **A hook in the interrupt.** A function of the program's that the
+  entry calls, `@export("runtime_switch_next") @nopanic @noalloc fn
+  next(cur: int) -> int`, was considered (A in #1455) and is not built:
+  the checker holds the export's body to the effects it writes, but
+  nothing makes a program write them, and a missing one is an error of
+  the link, not of the check. It stays a possible later step.
+- **Other architectures.** A build for one stops at the check, at
+  `arm_or_riscv32 has no block for riscv64` (TestSwitchOtherArch). The
+  Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
+  FPU's registers, and its assembler refuses it. riscv32's entry is for
+  an integer core, rv32imac; one with F or D has floating-point
+  registers it does not save.
+
+**Tests.** irqswitchdx and irqswitchfp are rewritten on the package,
+their own entries deleted: on the M33 and riscv32 under both backends,
+the boxes' and cells' releases cut by 600 interrupts at 26 to 52
+places each, with every answer right (checkPreempted), and on the M33
+the float sums right, and wrong in a copy of std whose entry has the
+saving cut. switchscrub, which switches by a call, still passes.
+
+**What the language does not say yet**, found building it, on file in
+the PR: a package-level `let mut` holds only scalars, so a package
+cannot keep a program's interface value or a `ref mut` for an
+interrupt; a method call through a `ref mut` is not `@nopanic`, its
+borrow count panics on a conflict; an assembly function cannot be
+`@nopanic`; and the checker proves no index of a package-level array
+in range, its suggested guards included, so `pick` stores through an
+address.
 
 ## Decided
 

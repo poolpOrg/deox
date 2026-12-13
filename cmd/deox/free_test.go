@@ -989,21 +989,28 @@ func TestCortexMBlink(t *testing.T) {
 					// PendSV must go wrong: what shows that the sums are
 					// in s16 to s31, which a compiler that put them
 					// elsewhere would make the test above pass without.
-					bare := filepath.Join(dir, core+"-"+backend+"-irqswitchfp-bare")
-					copyTree(t, irqSwitchFp, bare)
-					entry := filepath.Join(bare, "entry_arm.dx")
+					// The entry is std/runtime/switch's (#1455): the
+					// program is built against a copy of std with the
+					// saving cut from it, and a cache of its own.
+					std := filepath.Join(dir, core+"-"+backend+"-std-bare")
+					copyTree(t, filepath.Join("..", "..", "std"), std)
+					entry := filepath.Join(std, "runtime", "switch", "entry_none_arm.dx")
 					text, err := os.ReadFile(entry)
 					if err != nil {
 						t.Fatal(err)
 					}
 					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"vp(ush|op)eq \{\{s16-s31\}\}"\n`)
 					if n := len(cut.FindAllIndex(text, -1)); n != 2 {
-						t.Fatalf("irqswitchfp's entry has %d of the saving's two places, want 2", n)
+						t.Fatalf("std/runtime/switch's entry has %d of the saving's two places, want 2", n)
 					}
 					if err := os.WriteFile(entry, cut.ReplaceAll(text, nil), 0o644); err != nil {
 						t.Fatal(err)
 					}
-					out, code = run(bare, "irqswitchfp-bare", "-icount", "shift=0")
+					t.Setenv("DEOX_STD", std)
+					saved := cache
+					cache = t.TempDir()
+					out, code = run(irqSwitchFp, "irqswitchfp-bare", "-icount", "shift=0")
+					cache = saved
 					m := regexp.MustCompile(`wrong answers (\d+)`).FindStringSubmatch(out)
 					if code != 0 || m == nil || m[1] == "0" {
 						t.Errorf("irqswitchfp with no saving in PendSV on %s: exit %d\n%s\nwant wrong answers: the sums are not where the test means them to be", chip.Machine, code, out)
@@ -1693,6 +1700,30 @@ func TestLoop32(t *testing.T) {
 				}
 			}
 			t.Logf("none/%s %s: %d instructions", arch, fn, n)
+		}
+	}
+}
+
+// TestSwitchOtherArch: std/runtime/switch has entries for arm and
+// riscv32 alone (#1455), and a program that imports it, built for
+// another freestanding architecture, stops when it is checked, with a
+// message that names the two, not when it is linked.
+func TestSwitchOtherArch(t *testing.T) {
+	dir := t.TempDir()
+	src := "import \"ffi\"\nimport \"runtime/switch\"\n\n@align(16) let mut stack: [4096]u32 = [4096]u32{}\n\nfn worker() {\n    loop { }\n}\n\nfn main() {\n    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }\n    switch.run(1000, 0)\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range []string{"none-cortexm33/arm", "none/riscv32"} {
+		if out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx"); code != 0 {
+			t.Errorf("deox check -target %s: exit %d\n%s%s", tg, code, out, errs)
+		}
+	}
+	for _, tg := range []string{"none/riscv64", "none/arm64", "none/amd64"} {
+		out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx")
+		arch := tg[strings.LastIndexByte(tg, '/')+1:]
+		if want := "arm_or_riscv32 has no block for " + arch; code == 0 || !strings.Contains(out+errs, want) {
+			t.Errorf("deox check -target %s: exit %d, want an error saying %q\n%s%s", tg, code, want, out, errs)
 		}
 	}
 }
