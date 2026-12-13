@@ -328,6 +328,9 @@ fn shown2(path: string, to: string) -> string {
     assert(shown2("", "/b/y") == "rename \"\" \"/b/y\": not found", shown2("", "/b/y"))
     let link = Error{ kind: Kind.NotFound, op: "hard_link", path: "", to: "" }
     assert(link.message() == "hard_link \"\" \"\": not found", link.message())
+    // A one-path call given "": the path is shown, as "", not dropped.
+    let blank = Error{ kind: Kind.NotFound, op: "open", path: "", to: "" }
+    assert(blank.message() == "open \"\": not found", blank.message())
     // One path: to is empty, and a space is no reason to quote it.
     let one = Error{ kind: Kind.NotFound, op: "open", path: "/a/my x.txt", to: "" }
     assert(one.message() == "open /a/my x.txt: not found", one.message())

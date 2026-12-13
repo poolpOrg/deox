@@ -90,7 +90,9 @@ pub fn (e: Error) message() -> string {
     // those are is the op's, not whether to happens to be empty.
     let two = e.to != "" || e.op == "rename" || e.op == "hard_link"
     if !two {
-        if e.path == "" => return f"{e.op}: {k}"
+        // Every call that names its op names a path, so an empty one
+        // is a path given as "", shown so: open "": not found.
+        if e.path == "" => return f"{e.op} \"\": {k}"
         return f"{e.op} {quote.shown(e.path)}: {k}"
     }
     if e.path == "" || e.to == "" || quote.needs_quotes(e.path) || quote.needs_quotes(e.to) || strings.contains(e.path, " ") || strings.contains(e.to, " ") {
