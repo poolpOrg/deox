@@ -26,6 +26,11 @@ func (c *Checker) enumerateFor(s *ast.ForStmt) *operand {
 	c.walkedLiteral(arg)
 	op := c.valueExpr(arg, nil, "enumerate")
 	if op.mode != invalid && c.isCollection(op.typ) {
+		// The call is not made, but its name is the prelude's
+		// enumerate: hover and go-to-definition find it there.
+		if id, ok := call.Fun.(*ast.Ident); ok {
+			c.info.Uses[id] = c.fn.scope.Lookup(id.Name)
+		}
 		s.Enumerate, s.Iter = call, arg
 		return op
 	}

@@ -240,7 +240,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "enumerate.dx",
-			wantOut: "0 10\n1 20\n2 30\n3 after\na 0 7\na 2 9\n80\nr 0 1\nr 1 2\np\nq\nit 0 10\nit 1 20\nit 2 30\na\n3\ndrop 1\ndrop 2\n",
+			wantOut: "0 10\n1 20\n2 30\n3 after\na 0 7\na 2 9\n80\nr 0 1\nr 1 2\np\nq\nit 0 10\nit 1 20\nit 2 30\na\n3\ny 0 1\ny 1 2\n3\nb 0 7\ndrop 7\ndrop 8\ndrop 9\nafter break\ndrop 1\ndrop 2\n",
 		},
 		{
 			file:    "handover.dx",

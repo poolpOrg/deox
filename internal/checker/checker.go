@@ -266,7 +266,10 @@ type Checker struct {
 	// through, for the bindings of its pattern to remember.
 	patDerefs []xlDeref
 	// prechecked holds an operand checked already, for expr to return
-	// once instead of checking its expression again (enumerateFor).
+	// once instead of checking its expression again (enumerateFor). An
+	// entry is put just before the call that holds the expression is
+	// checked, and that check takes it out: one left behind would stand
+	// for the expression in a later check of another instance.
 	prechecked map[ast.Expr]*operand
 	// xlChanges logs, in the order they are checked, the changes made
 	// through ref mut handles, and xlHolds what each operation that

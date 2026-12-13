@@ -30,4 +30,18 @@ fn main() {
     for (i, w) in enumerate(ws) { if i == 0 { println(w) } }
     ws.push("c")
     println(f"{ws.len()}")
+    // A body that changes the list it walks: the loop walks its copy,
+    // two rounds, and the change is there after.
+    let mut ys = [1, 2]
+    for (i, y) in enumerate(ys) {
+        if i == 0 { ys.push(y) }
+        println(f"y {i} {y}")
+    }
+    println(f"{ys.len()}")
+    // A break out of the loop: each element is still dropped once.
+    for (i, r) in enumerate([Res{ n: 7 }, Res{ n: 8 }, Res{ n: 9 }]) {
+        if i == 1 { break }
+        println(f"b {i} {r.n}")
+    }
+    println("after break")
 }
