@@ -10,6 +10,7 @@
 // offset, StringReader and SectionReader that are such sources, and
 // the adapters limit, tee, multi_reader, copy_n and discard_writer.
 
+import "internal/quote"
 import "strings"
 
 /// What went wrong in one of the operating system's I/O calls, or in
@@ -67,77 +68,18 @@ pub struct Error {
 /// operation and the path before the kind's text, or the kind's text
 /// alone when the error names neither.
 ///
-/// The path is shown as given when it is plain text. When it holds a
-/// control character (C0, DEL or C1: a NUL, a newline, a terminal's
-/// escape sequence), a byte that is no UTF-8, or a double quote, it is
-/// shown as a deox string literal instead: in double quotes, with \\
-/// and \" for a backslash and a quote, \n \t \r, \xHH for any other
-/// C0 control, DEL or invalid byte, and \u{HH} for a C1 control. So a
-/// message is one line that a terminal or a log shows as text, and its
-/// path reads back exactly: a shown path that starts with a quote is a
-/// literal, and any other is the path itself, a Windows path's
-/// backslashes included. The path field keeps the bytes as given.
+/// The path is shown as given when it is plain text, and as a deox
+/// string literal when it holds a control character (C0, DEL, C1, or a
+/// bidirectional control that reorders a line as shown), a byte that
+/// is no UTF-8, or a double quote: "read \"/nope/a\\nb\": not
+/// found". So a message is one line that a terminal or a log shows as
+/// text, and its path reads back exactly. The path field keeps the
+/// bytes as given.
 pub fn (e: Error) message() -> string {
     let k = e.kind.message()
     if e.op == "" => return k
     if e.path == "" => return f"{e.op}: {k}"
-    return f"{e.op} {shown_path(e.path)}: {k}"
-}
-
-// The path as message shows it: as given, or quoted.
-fn shown_path(path: string) -> string {
-    if !needs_quotes(path) => return path
-    let digits = "0123456789abcdef"
-    let mut out = "\""
-    let mut i = 0
-    while i < path.len() {
-        let (r, n) = strings.decode_rune(path, i)
-        let c = r as int
-        let b = path[i]
-        if c == 0xfffd && n == 1 {
-            // A byte that is no UTF-8.
-            out.push("\\x")
-            out.push_byte(digits[(b >> 4) as int])
-            out.push_byte(digits[(b & 15) as int])
-        } else if b == '"' || b == '\\' {
-            out.push_byte('\\')
-            out.push_byte(b)
-        } else if b == '\n' {
-            out.push("\\n")
-        } else if b == '\t' {
-            out.push("\\t")
-        } else if b == '\r' {
-            out.push("\\r")
-        } else if b < 32 || b == 127 {
-            out.push("\\x")
-            out.push_byte(digits[(b >> 4) as int])
-            out.push_byte(digits[(b & 15) as int])
-        } else if c >= 0x80 && c <= 0x9f {
-            out.push("\\u{")
-            out.push_byte(digits[c >> 4])
-            out.push_byte(digits[c & 15])
-            out.push_byte('}')
-        } else {
-            out.push(path[i..i + n])
-        }
-        i += n
-    }
-    out.push_byte('"')
-    return out
-}
-
-// Whether a path holds a control character, a byte that is no UTF-8 or
-// a quote, which message shows the path as a literal for.
-fn needs_quotes(path: string) -> bool {
-    let mut i = 0
-    while i < path.len() {
-        let (r, n) = strings.decode_rune(path, i)
-        let c = r as int
-        let b = path[i]
-        if b < 32 || b == 127 || b == '"' || (c == 0xfffd && n == 1) || (c >= 0x80 && c <= 0x9f) => return true
-        i += n
-    }
-    return false
+    return f"{e.op} {quote.shown(e.path)}: {k}"
 }
 
 // The errors of each kind, with no operation or path: how code outside
