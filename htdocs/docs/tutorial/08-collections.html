@@ -186,7 +186,9 @@ is often clearer than either.</p>
 <p><code>range</code>, <code>map</code>, <code>filter</code>, <code>take</code>, <code>enumerate</code> and <code>zip</code> are lazy
 adapters over anything with a <code>next</code> method; <code>collect</code> makes a <code>List</code>,
 and <code>fold</code>, <code>count</code>, <code>any</code> and <code>all</code> consume one. A plain <code>for</code> loop is
-just as good and often reads better.</p>
+just as good and often reads better. In a <code>for</code> loop, <code>enumerate</code> also
+walks a list, a slice or an array where it lies, each element with its
+index: <code>for (i, x) in enumerate(xs)</code>.</p>
 <p>Next: <a href="09-generics-and-interfaces.html">generics and interfaces</a>.</p>
 </main>
 </div>

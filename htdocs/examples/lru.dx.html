@@ -206,7 +206,7 @@ fn replay[C: Cache](cache: mut C, ops: List[Op]) -&gt; string where C.Key == str
 
 fn parse_trace(text: string) -&gt; Result[List[Op], string] {
     let mut ops = [Op][]
-    for (i, line) in enumerate(strings.lines(text).into_iter()) {
+    for (i, line) in enumerate(strings.lines(text)) {
         let mut words = [string][]
         let mut it = strings.fields(line)
         while let Some(w) = it.next() { words.push(w) }
@@ -356,7 +356,7 @@ fn selftest() -&gt; Result[(), string] {
     println(f"collatz below 300: longest {longest} steps, through 27 in {collatz(27, &amp;memo)}; the memo holds {memo.len()} after {memo.evictions()} evictions")
 
     let mut words = trie[int]()
-    for (i, w) in enumerate(strings.split("tea ten to inn in tent i team teapot", " ").into_iter()) {
+    for (i, w) in enumerate(strings.split("tea ten to inn in tent i team teapot", " ")) {
         words.insert(w, i as int)
     }
     println(f"te*: {strings.join(words.with_prefix("te"), " ")}")

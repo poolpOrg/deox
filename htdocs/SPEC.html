@@ -616,6 +616,13 @@ copy, so the body may change <code>xs</code>, and the change is seen after the
 loop. The copy costs an increment, and a buffer copy only if the body
 changes <code>xs</code>. A loop that changes the elements it walks writes them by
 index, <code>for i in 0..xs.len() { xs[i] += 1 }</code>.</p>
+<p><code>for (i, x) in enumerate(xs)</code>, over a <code>List</code>, a slice or an array,
+walks <code>xs</code> the same way, with the index of each element beside it, from
+0: the loop borrows <code>xs</code>, and <code>xs</code> is there after it. Over an iterator,
+<code>enumerate(it)</code> is the prelude's adapter, which takes the iterator.
+Elsewhere, as a value, <code>enumerate</code> takes an iterator only: a list's is
+<code>xs.into_iter()</code>, which consumes the list. <code>for i, x in xs</code>, with no
+parentheses, is refused, and <code>deox fix</code> writes the tuple (#1540).</p>
 <h4 id="pattern-bindings"><a href="#pattern-bindings">Pattern bindings</a></h4>
 <p>A <code>match</code>, <code>if let</code> or <code>while let</code> reads its subject where it lies, and
 its bindings read the parts of it they name. A resource payload of a

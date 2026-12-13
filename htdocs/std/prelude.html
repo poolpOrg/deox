@@ -404,7 +404,10 @@ order.</p>
 has fewer. It asks it for no more than n.</p>
 <h3 id="enumerate"><a href="#enumerate">fn enumerate</a></h3>
 <pre>pub fn enumerate[I: <a href="#Iterator">Iterator</a>](it: I) -&gt; <a href="#Enumerated">Enumerated</a>[I]</pre>
-<p>An iterator over (index, element) pairs, the index counting from 0.</p>
+<p>An iterator over (index, element) pairs, the index counting from 0.
+As a for loop&#39;s iterable over a pair, for (i, x) in enumerate(xs),
+it also takes a List, a slice or an array, which the loop walks in
+place as for x in xs does, borrowed (SPEC §2.9).</p>
 <h3 id="zip"><a href="#zip">fn zip</a></h3>
 <pre>pub fn zip[A: <a href="#Iterator">Iterator</a>, B: <a href="#Iterator">Iterator</a>](a: A, b: B) -&gt; <a href="#Zipped">Zipped</a>[A, B]</pre>
 <p>An iterator over pairs of the elements of a and b, ending when
