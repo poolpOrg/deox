@@ -28,14 +28,16 @@
 // Cortex-M33, PendSV_Handler and SysTick_Handler, which the board's
 // vector table names, so that a program that imports it defines
 // neither; on riscv32, the machine timer's trap, which run points mtvec
-// at. Other architectures have no entry yet, and a build for one stops
-// at arm_or_riscv32 below. A policy of a program's own, priorities or a
+// at. Other architectures have no entry yet: the package has no file
+// for them, and a program that imports it there stops at the check,
+// "cannot import": a package builds on a target or is refused there as
+// a whole (TestStdSortsForNone). A policy of a program's own, priorities or a
 // task that sleeps, is an entry of the program's own, written as
 // entry_none_arm.dx and entry_none_riscv32.dx are (docs/asm.md);
 // nothing of the program's runs in this one, so nothing there can
 // allocate, panic or block.
 
-@build(os == "none")
+@build(os == "none" && (arch == "arm" || arch == "riscv32"))
 
 import "atomic"
 import "ffi"
@@ -186,16 +188,4 @@ pub fn stop() => timer_off()
 @export("runtime_switch_finished") fn finished() {
     ready(current(), false)
     loop { }
-}
-
-/// This package has entries for arm (the Cortex-M33) and riscv32 alone:
-/// a build for another architecture stops here, naming them
-/// (other_none.dx calls it).
-extern "c" fn arm_or_riscv32() asm {
-    arm {
-        "bx lr"
-    }
-    riscv32 {
-        "ret"
-    }
 }
