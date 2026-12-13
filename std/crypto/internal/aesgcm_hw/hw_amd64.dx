@@ -2320,9 +2320,10 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut c5 = Simd[u64, 4].splat(0)
     let mut c6 = Simd[u64, 4].splat(0)
     let mut c7 = Simd[u64, 4].splat(0)
-    // Four groups gathered before each append, so that the call is
-    // rarer.
-    let mut blk = [1024]u8{}
+    // One group's output, appended at the end of each: the scrub
+    // zeroes this frame at each call, and four groups gathered before
+    // each append were 768 bytes more of it (#1520).
+    let mut blk = [256]u8{}
     let mut lo = lo0
     let z: Simd[u64, 2] = [0, 0]
     let mut yv: Simd[u64, 2] = [y[0], y[1]]
@@ -2538,32 +2539,31 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             yv = rb1 ^ rd.shuffle_with(z, [1, 2]) ^ ra2 ^ (ra2 >> 1) ^ (ra2 >> 2) ^ (ra2 >> 7)
         }
         let at = base + 256 * g
-        let o = 256 * (g % 4)
         unsafe {
             let d0 = (*ffi.ptr_at[Bytes32](at + 0) as [32]u8) as Simd[u8, 32]
             let e0 = cpu.aesenclast256(b0, kl) ^ d0
-            e0.store(&blk[..], o + 0)
+            e0.store(&blk[..], 0)
             let d1 = (*ffi.ptr_at[Bytes32](at + 32) as [32]u8) as Simd[u8, 32]
             let e1 = cpu.aesenclast256(b1, kl) ^ d1
-            e1.store(&blk[..], o + 32)
+            e1.store(&blk[..], 32)
             let d2 = (*ffi.ptr_at[Bytes32](at + 64) as [32]u8) as Simd[u8, 32]
             let e2 = cpu.aesenclast256(b2, kl) ^ d2
-            e2.store(&blk[..], o + 64)
+            e2.store(&blk[..], 64)
             let d3 = (*ffi.ptr_at[Bytes32](at + 96) as [32]u8) as Simd[u8, 32]
             let e3 = cpu.aesenclast256(b3, kl) ^ d3
-            e3.store(&blk[..], o + 96)
+            e3.store(&blk[..], 96)
             let d4 = (*ffi.ptr_at[Bytes32](at + 128) as [32]u8) as Simd[u8, 32]
             let e4 = cpu.aesenclast256(b4, kl) ^ d4
-            e4.store(&blk[..], o + 128)
+            e4.store(&blk[..], 128)
             let d5 = (*ffi.ptr_at[Bytes32](at + 160) as [32]u8) as Simd[u8, 32]
             let e5 = cpu.aesenclast256(b5, kl) ^ d5
-            e5.store(&blk[..], o + 160)
+            e5.store(&blk[..], 160)
             let d6 = (*ffi.ptr_at[Bytes32](at + 192) as [32]u8) as Simd[u8, 32]
             let e6 = cpu.aesenclast256(b6, kl) ^ d6
-            e6.store(&blk[..], o + 192)
+            e6.store(&blk[..], 192)
             let d7 = (*ffi.ptr_at[Bytes32](at + 224) as [32]u8) as Simd[u8, 32]
             let e7 = cpu.aesenclast256(b7, kl) ^ d7
-            e7.store(&blk[..], o + 224)
+            e7.store(&blk[..], 224)
             let hs: [8]Simd[u8, 32] = [e0, e1, e2, e3, e4, e5, e6, e7]
             let mut cs = [8]Simd[u64, 4]{}
             for v in 0..8 as int {
@@ -2611,9 +2611,8 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             c6 = cs[6]
             c7 = cs[7]
         }
-        if g % 4 == 3 { out.push_bytes(blk) }
+        out.push_bytes(blk)
     }
-    if groups % 4 != 0 { out.push_bytes(blk[..256 * (groups % 4)]) }
     if groups > 0 {
         // The last group's products.
         let mut glo = Simd[u64, 4].splat(0)
@@ -2695,9 +2694,10 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     let mut c5 = Simd[u64, 4].splat(0)
     let mut c6 = Simd[u64, 4].splat(0)
     let mut c7 = Simd[u64, 4].splat(0)
-    // Four groups gathered before each append, so that the call is
-    // rarer.
-    let mut blk = [1024]u8{}
+    // One group's output, appended at the end of each: the scrub
+    // zeroes this frame at each call, and four groups gathered before
+    // each append were 768 bytes more of it (#1520).
+    let mut blk = [256]u8{}
     let mut lo = lo0
     let z: Simd[u64, 2] = [0, 0]
     let mut yv: Simd[u64, 2] = [y[0], y[1]]
@@ -2913,32 +2913,31 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             yv = rb1 ^ rd.shuffle_with(z, [1, 2]) ^ ra2 ^ (ra2 >> 1) ^ (ra2 >> 2) ^ (ra2 >> 7)
         }
         let at = base + 256 * g
-        let o = 256 * (g % 4)
         unsafe {
             let d0 = (*ffi.ptr_at[Bytes32](at + 0) as [32]u8) as Simd[u8, 32]
             let e0 = cpu.aesenclast256(b0, kl) ^ d0
-            e0.store(&blk[..], o + 0)
+            e0.store(&blk[..], 0)
             let d1 = (*ffi.ptr_at[Bytes32](at + 32) as [32]u8) as Simd[u8, 32]
             let e1 = cpu.aesenclast256(b1, kl) ^ d1
-            e1.store(&blk[..], o + 32)
+            e1.store(&blk[..], 32)
             let d2 = (*ffi.ptr_at[Bytes32](at + 64) as [32]u8) as Simd[u8, 32]
             let e2 = cpu.aesenclast256(b2, kl) ^ d2
-            e2.store(&blk[..], o + 64)
+            e2.store(&blk[..], 64)
             let d3 = (*ffi.ptr_at[Bytes32](at + 96) as [32]u8) as Simd[u8, 32]
             let e3 = cpu.aesenclast256(b3, kl) ^ d3
-            e3.store(&blk[..], o + 96)
+            e3.store(&blk[..], 96)
             let d4 = (*ffi.ptr_at[Bytes32](at + 128) as [32]u8) as Simd[u8, 32]
             let e4 = cpu.aesenclast256(b4, kl) ^ d4
-            e4.store(&blk[..], o + 128)
+            e4.store(&blk[..], 128)
             let d5 = (*ffi.ptr_at[Bytes32](at + 160) as [32]u8) as Simd[u8, 32]
             let e5 = cpu.aesenclast256(b5, kl) ^ d5
-            e5.store(&blk[..], o + 160)
+            e5.store(&blk[..], 160)
             let d6 = (*ffi.ptr_at[Bytes32](at + 192) as [32]u8) as Simd[u8, 32]
             let e6 = cpu.aesenclast256(b6, kl) ^ d6
-            e6.store(&blk[..], o + 192)
+            e6.store(&blk[..], 192)
             let d7 = (*ffi.ptr_at[Bytes32](at + 224) as [32]u8) as Simd[u8, 32]
             let e7 = cpu.aesenclast256(b7, kl) ^ d7
-            e7.store(&blk[..], o + 224)
+            e7.store(&blk[..], 224)
             let hs: [8]Simd[u8, 32] = [d0, d1, d2, d3, d4, d5, d6, d7]
             let mut cs = [8]Simd[u64, 4]{}
             for v in 0..8 as int {
@@ -2986,9 +2985,8 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
             c6 = cs[6]
             c7 = cs[7]
         }
-        if g % 4 == 3 { out.push_bytes(blk) }
+        out.push_bytes(blk)
     }
-    if groups % 4 != 0 { out.push_bytes(blk[..256 * (groups % 4)]) }
     if groups > 0 {
         // The last group's products.
         let mut glo = Simd[u64, 4].splat(0)
