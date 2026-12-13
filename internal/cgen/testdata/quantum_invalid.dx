@@ -25,4 +25,17 @@ fn main() {
     let bad = quantum.Gate{ a: complex.of(2.0, 0.0), b: complex.of(0.0, 0.0), c: complex.of(0.0, 0.0), d: complex.of(2.0, 0.0) }
     if mode == "gate" { state.apply(bad, 0) }
     if mode == "controlled-gate" { state.controlled(bad, 0, 1) }
+    if mode == "circuit-count" { let c = quantum.circuit(31, 0); println(c.qubits()) }
+    if mode == "circuit-bits" { let c = quantum.circuit(1, 31); println(c.classical_bits()) }
+    let mut c = quantum.circuit(2, 1)
+    if mode == "circuit-wire" { c.apply(quantum.x(), 2) }
+    if mode == "circuit-bit" { c.measure(0, 1) }
+    if mode == "circuit-duplicate" { c.multi_controlled(quantum.x(), [0, 0], 1) }
+    if mode == "circuit-overlap" { c.multi_controlled(quantum.x(), [1], 1) }
+    if mode == "circuit-gate" { c.apply(bad, 0) }
+    if mode == "circuit-swap" { c.swap(0, 0) }
+    if mode == "circuit-append" { c.append(quantum.circuit(1, 1)) }
+    if mode == "circuit-size" { let mut small = quantum.basis_zero(1, 32); c.run_unitary(&small) }
+    if mode == "circuit-nonunitary" { c.measure(0, 0); c.run_unitary(&state) }
+    if mode == "circuit-shots" { println(c.shots(-1, 0, 64)) }
 }
