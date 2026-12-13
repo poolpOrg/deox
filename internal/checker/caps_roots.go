@@ -368,8 +368,8 @@ var stdRoots = map[string]map[Cap]string{
 		0: `Node.cancel Node.expire_at Node.reason Node.stop child root`,
 	},
 	"sync": {
-		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
-			WaitGroup.done WaitGroup.wait atomic mutex wait_group`,
+		0: `AtomicInt.cell Frozen.get Mutex.get Mutex.lock Mutex.swap WaitGroup.add
+			WaitGroup.done WaitGroup.wait atomic frozen mutex wait_group`,
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.

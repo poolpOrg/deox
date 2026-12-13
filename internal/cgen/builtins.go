@@ -620,6 +620,16 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// hands out of it and what swap puts in.
 		rt := g.cType(sig.Result)
 		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+	case "sync..frozen":
+		// The value moves into the box, the box is shared, and then
+		// everything counted in the value is (#608 step 12, part 6): any
+		// task may hold a copy and read it, so every count moves
+		// atomically from here on.
+		rt := g.cType(sig.Result)
+		body = fmt.Sprintf("%s_cell *c = malloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v; dx_share(&c->hdr);%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+	case "sync.Frozen.get":
+		// A borrow of the value where it lies, as long as f is.
+		body = "return self.p->val;"
 	case "sync.Mutex.lock":
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val);%s dx_mutex_unlock(&self.p->mu);", g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"))
 	case "sync.Mutex.get":

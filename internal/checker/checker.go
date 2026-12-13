@@ -3219,7 +3219,7 @@ func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 		return
 	}
 	if !types.IsTrivial(t) && !types.IsShareable(t) {
-		c.errorf(d.At, "package-level value %s has type %s, which is not shareable: every task can reach a package-level value, and a value of this type belongs to one task (SPEC §6.3). Put it behind a sync.Mutex, or make it a local and pass it to the code that needs it", d.Name, t)
+		c.errorf(d.At, "package-level value %s has type %s, which is not shareable: every task can reach a package-level value, and a value of this type belongs to one task (SPEC §6.3). Make it a sync.Frozen if it is only read, put it behind a sync.Mutex if it changes, or make it a local and pass it to the code that needs it", d.Name, t)
 	}
 }
 

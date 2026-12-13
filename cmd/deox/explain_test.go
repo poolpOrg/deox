@@ -51,6 +51,12 @@ func TestExplain(t *testing.T) {
 	if out, errs, code := cli(t, cache, dir, "", "explain", "handles.dx"); code != 0 || out != "nothing is decided that the source does not write\n" {
 		t.Errorf("deox explain handles.dx: exit %d\n%s%s", code, out, errs)
 	}
+	// A sync.Frozen's copy moves an atomic count (#608 step 12, part 6):
+	// listed, unlike a shared T's.
+	write("frozen.dx", "import \"sync\"\n\nfn main() {\n    let f = sync.frozen([1, 2, 3])\n    let g = f\n    println(f\"{f.get().len()} {g.get().len()}\")\n}\n")
+	if out, errs, code := cli(t, cache, dir, "", "explain", "frozen.dx"); code != 0 || out != "frozen.dx:5:13: f, a sync.Frozen[List[int]], is copied to bind to g\n" {
+		t.Errorf("deox explain frozen.dx: exit %d\n%s%s", code, out, errs)
+	}
 	// A stored closure that changes its own copy, never read outside
 	// after it (#1416): allowed, and listed.
 	write("tick.dx", "fn main() {\n    let mut count = 0\n    let mut tick = fn() -> int {\n        count += 1\n        return count\n    }\n    println(f\"{tick()} {tick()}\")\n}\n")
