@@ -423,6 +423,48 @@ fn same_len_in_loop(a: List[int], b: List[int]) -> int {
     }
     return s
 }
+fn call_it(f: fn()) { f() }
+fn closure_shrinks(n: List[int]) -> int {
+    let mut xs = n
+    let mut s = 0
+    for i in 0..xs.len() {
+        call_it(fn() { discard xs.pop() })
+        s += xs[i]                              // checked
+    }
+    return s
+}
+fn closure_shrinks_blocked(n: List[int]) -> int {
+    let mut xs = n
+    let mut s = 0
+    for i in 0..xs.len() / 4 {
+        call_it(fn() { discard xs.pop() })
+        s += xs[i * 4 + 1]                      // checked
+    }
+    return s
+}
+fn closure_shrinks_same_len(a: List[int], n: List[int]) -> int {
+    let mut b = n
+    if a.len() != b.len() { return 0 }
+    let mut s = 0
+    for i in 0..a.len() {
+        call_it(fn() { discard b.pop() })
+        s += b[i]                               // checked
+    }
+    return s
+}
+struct HoldsList {
+    xs: List[int]
+}
+fn (h: mut HoldsList) shrink() { discard h.xs.pop() }
+fn method_shrinks(n: List[int]) -> int {
+    let mut h = HoldsList{ xs: n }
+    let mut s = 0
+    for i in 0..h.xs.len() {
+        h.shrink()
+        s += h.xs[i]                            // checked
+    }
+    return s
+}
 fn main() { }
 `
 	info, errs := checkSource(t, src)

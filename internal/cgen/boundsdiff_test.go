@@ -20,7 +20,7 @@ import (
 // k, a divisor below k, a range one past k, the operands in either
 // order, lengths tested equal, unequal or not at all, a length that
 // shrinks after the test, a collection compared with a view of
-// itself), and builds it twice on each backend: as the checker proves
+// itself, a list that a closure in the loop shrinks), and builds it twice on each backend: as the checker proves
 // it, and with Info.InBounds and Info.IndexArith emptied, so that every
 // index and every product and sum keeps its check. Each function then
 // runs over a range of lengths in both builds, which must print the
@@ -74,7 +74,7 @@ func TestBoundsProofsDifferential(t *testing.T) {
 						if berr != nil {
 							panics++
 						}
-						if string(a) != string(b) || (aerr == nil) != (berr == nil) {
+						if noFrames(a) != noFrames(b) || (aerr == nil) != (berr == nil) {
 							t.Errorf("case %d (%s), lengths %d and %d: proven build %v:\n%s\nevery check made %v:\n%s",
 								c, shapes[c], l[0], l[1], aerr, a, berr, b)
 						}
@@ -85,6 +85,19 @@ func TestBoundsProofsDifferential(t *testing.T) {
 			t.Logf("%d runs, %d stopped on a panic in both builds", runs, panics)
 		})
 	}
+}
+
+// noFrames is a run's output without its backtrace's frames, "  at
+// main.f": the two builds inline differently, and a panic's message is
+// what they must agree on.
+func noFrames(out []byte) string {
+	var keep []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "at ") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "\n")
 }
 
 type checked struct {
@@ -148,7 +161,7 @@ func genBoundsCases(r *rand.Rand, n int) (string, []string) {
 			w = 0
 		}
 		// The collection indexed, and what its length is known by.
-		coll := pick(0, 1, 2, 3, 4)
+		coll := pick(0, 1, 2, 3, 4, 5)
 		var pre, x string
 		switch coll {
 		case 0: // xs itself
@@ -163,6 +176,8 @@ func genBoundsCases(r *rand.Rand, n int) (string, []string) {
 			x = "zs"
 		case 4: // a view of xs, tested equal to xs: the same memory
 			pre, x = "    let vs = xs[..]\n    if xs.len() != vs.len() { return -1 }\n", "vs"
+		case 5: // a list that a closure in the loop shrinks, passed where it is called
+			pre, x = "    let mut zs: List[int] = []\n    for v in xs { zs.push(v) }\n", "zs"
 		}
 		form := pick(0, 1, 2, 3)
 		var idx, loop string
@@ -182,6 +197,9 @@ func genBoundsCases(r *rand.Rand, n int) (string, []string) {
 		}
 		fmt.Fprintf(&b, "fn f%d(xs: []int, ys: []int) -> int {\n%s    let mut s = 0\n", c, pre)
 		fmt.Fprintf(&b, "    for i in 0..xs.len() / %d {\n", d)
+		if coll == 5 {
+			b.WriteString("        call_it(fn() { if zs.len() > 0 { discard zs.pop() } })\n")
+		}
 		if loop != "" {
 			fmt.Fprintf(&b, "        for j in 0..%s { s += (%s) * %s[%s] }\n", loop, idx, x, idx)
 		} else {
@@ -189,6 +207,7 @@ func genBoundsCases(r *rand.Rand, n int) (string, []string) {
 		}
 		b.WriteString("    }\n    return s\n}\n\n")
 	}
+	b.WriteString("fn call_it(f: fn()) { f() }\n\n")
 	b.WriteString("fn make(n: int, at: int) -> List[int] {\n    let mut xs: List[int] = []\n    for i in 0..n { xs.push(i * 7 + at) }\n    return xs\n}\n\n")
 	b.WriteString("fn main() {\n    let args = os.args()\n")
 	b.WriteString("    let c = strings.parse_int(args[1]) or 0\n    let xs = make(strings.parse_int(args[2]) or 0, 1)\n    let ys = make(strings.parse_int(args[3]) or 0, 2)\n")
