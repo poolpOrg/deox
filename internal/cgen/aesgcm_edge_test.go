@@ -210,11 +210,10 @@ func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 	}
 	// The kernels whose frames hold the powers past the scrub's reach in
 	// a release build hold a secret, so that the scrub zeroes their
-	// frames, their copies and their spills (#1520): open512, which a
-	// forged open runs, and the 256-bit kernels, which take the powers
-	// by value. A probe of the frames holds what that covers
-	// (internal/testrun, TestAesGcmFrames).
-	for _, fn := range []string{"open512", "seal256", "open256"} {
+	// frames, their copies and their spills (#1520): seal512 and
+	// open512, and the 256-bit kernels. A probe of the frames holds
+	// what that covers (internal/testrun, TestAesGcmFrames).
+	for _, fn := range []string{"seal512", "open512", "seal256", "open256"} {
 		at := strings.Index(text, "fn "+fn+"(")
 		if at < 0 {
 			t.Fatalf("no %s", fn)

@@ -1108,16 +1108,14 @@ Each step stands alone, with its own test:
      holds one keeps what they left below it for as long as it runs
      (docs/threat-model.md). Held by `ref`, as QUIC holds it, each call
      is scrubbed.
-   - *A known gap: AES-GCM in one debug build (#1520).* `open512` and
-     the 256-bit kernels lie deeper under their callers than the slack,
-     so they hold a byte of secret storage (`Held`): they mark the
-     stack, and the scrub reaches their frames. Every build of both
-     backends then leaves no key material below a call, on every
-     kernel, but the C backend's fast build on the 512-bit kernels,
-     after a seal or a forged open of 511 bytes or more, from
-     `seal512` and the tail kernel, which do not mark: marking them too
-     would cost 14 to 20 per cent more instructions a call at 511 and
-     1400 bytes, in every build (docs/threat-model.md, the known gaps;
+   - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
+     `open512` and the 256-bit kernels lie deeper under their callers
+     than the slack, so they hold a byte of secret storage (`Held`):
+     they mark the stack, and the scrub reaches their frames. Every
+     build of both backends then leaves no key material below a call,
+     on every kernel, but the C backend's fast build on the 512-bit
+     kernels, after a seal or a forged open of 511 bytes, from the tail
+     kernel, which does not mark (docs/threat-model.md, the known gaps;
      `TestAesGcmFrames`).
 
      What the marks cost, in instructions a call, exact (one runtime
@@ -1127,15 +1125,15 @@ Each step stands alone, with its own test:
 
      | | 255 | 511 | 1400 | 16 KiB |
      |---|---:|---:|---:|---:|
-     | 512-bit kernels, C, seal / open | 0 / 0 | −10% / −12% | −3% / +9% | 0 / +2.5% |
-     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −14% | −4% / +8% | −1% / +2% |
+     | 512-bit kernels, C, seal / open | 0 / 0 | −10% / −12% | +9% / +9% | +4% / +2.5% |
+     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −14% | +8% / +8% | +2% / +2% |
      | 256-bit kernels, C, seal / open | 0 / 0 | +11% / +11% | +9% / +9% | +1% / +1% |
      | 256-bit kernels, LLVM, seal / open | 0 / 0 | +13% / +12% | +10% / +10% | +2% / +2% |
 
-     The 512-bit kernels gain where the marks cost: `seal512` and
+     The 512-bit kernels gain at 511 bytes: a message with no whole
+     turn of 512 bytes no longer enters them, and `seal512` and
      `open512` read H's powers through the reference, at constant
-     indices, rather than copying 1 KB of them, and a message with no
-     whole turn of 512 bytes no longer enters them. The 256-bit ones,
+     indices, rather than copying 1 KB of them. The 256-bit ones,
      which a CPU with VAES and no AVX-512 runs, now take the keys and
      the powers by reference too, and pay the scrub of their frames.
    - *The price.* The scrub runs where a function that holds no

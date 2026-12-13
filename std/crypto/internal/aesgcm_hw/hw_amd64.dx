@@ -495,6 +495,8 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     // kernel takes: nothing to do, so no copy of the keys and the
     // powers to make, or to wipe (#1459).
     if data.len() < 512 { return 0 }
+    // A secret held, so that the scrub zeroes this frame (Held, #1520).
+    let held = Held{ b: 0 }
     // The round keys, copied once from k: passed by value, they were
     // copied into the arguments at each call, and the copies stayed on
     // the stack. The powers are read through pw at constant indices,

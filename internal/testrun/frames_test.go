@@ -32,27 +32,30 @@ func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/aesgcm's tests eight times")
 	}
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the scan reads the stack below a call on linux/amd64")
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("the scan reads the stack below a call on linux/amd64 and linux/arm64")
 	}
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
 	}
-	flags := cpuFlags()
-	if !flags["aes"] || !flags["pclmulqdq"] {
-		t.Skip("this CPU runs no AES-GCM kernel")
-	}
-	avx512 := flags["avx512f"] && flags["avx512bw"] && flags["avx512vl"] && flags["vaes"] && flags["vpclmulqdq"]
-	// Every dispatch path the machine can be made to take: the widest
-	// kernels it has; the 256-bit ones, which a CPU with VAES and no
-	// AVX-512 runs; the four-block kernel on AES-NI alone; and the
-	// portable code.
+	// Every dispatch path the machine can be made to take. On amd64: the
+	// widest kernels it has; the 256-bit ones, which a CPU with VAES and
+	// no AVX-512 runs; the four-block kernel on AES-NI alone; and the
+	// portable code. On arm64, whose kernels this was not measured on,
+	// the default path and the portable code, whose rows are logged,
+	// not asserted.
+	arm64 := runtime.GOARCH == "arm64"
+	avx512 := false
 	masks := []string{""}
-	if avx512 {
-		masks = append(masks, "-avx512")
-	}
-	if flags["vaes"] {
-		masks = append(masks, "-vaes,-vclmul")
+	if !arm64 {
+		flags := cpuFlags()
+		avx512 = flags["avx512f"] && flags["avx512bw"] && flags["avx512vl"] && flags["vaes"] && flags["vpclmulqdq"]
+		if avx512 {
+			masks = append(masks, "-avx512")
+		}
+		if flags["vaes"] {
+			masks = append(masks, "-vaes,-vclmul")
+		}
 	}
 	masks = append(masks, "none")
 	std, err := filepath.Abs("../../std")
@@ -86,6 +89,12 @@ func TestAesGcmFrames(t *testing.T) {
 					// docs/threat-model.md names it (#1520): the C fast build
 					// on the 512-bit kernels.
 					recorded := backend == "c" && mode == "fast" && mask == "" && avx512
+					if arm64 {
+						for _, r := range rows {
+							t.Logf("arm64, not asserted: %s", r[0])
+						}
+						return
+					}
 					left := 0
 					for _, r := range rows {
 						k, _ := strconv.Atoi(r[3])
