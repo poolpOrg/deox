@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -31,8 +32,8 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 	// The packages are checked side by side, each by a checker of its
 	// own, and reported in the order of their directories.
 	type result struct {
-		info *checker.Info
-		errs []*checker.Error
+		infos []*checker.Info
+		errs  []*checker.Error
 	}
 	results := make([]result, len(dirs))
 	next := make(chan int)
@@ -45,8 +46,29 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 				// A package of a standard library source tree is
 				// checked against that tree, as check does for one
 				// directory.
-				info, errs := checker.CheckDir(checker.Config{StdRoot: stdRootFor(dirs[i]), Target: tgt, With: withNames}, dirs[i])
-				results[i] = result{info, errs}
+				cfg := checker.Config{StdRoot: stdRootFor(dirs[i]), Target: tgt, With: withNames}
+				if abs, err := filepath.Abs(dirs[i]); err == nil {
+					if programs := checker.ProgramFiles(abs); programs != nil {
+						// A directory of programs, as examples/ is:
+						// each is checked alone, as deox check FILE
+						// does (#1511).
+						var r result
+						for _, p := range programs {
+							src, err := os.ReadFile(p)
+							if err != nil {
+								r.errs = append(r.errs, &checker.Error{File: p, Msg: err.Error()})
+								continue
+							}
+							info, errs := checker.Check(cfg, p, src)
+							r.infos = append(r.infos, info)
+							r.errs = append(r.errs, errs...)
+						}
+						results[i] = r
+						continue
+					}
+				}
+				info, errs := checker.CheckDir(cfg, dirs[i])
+				results[i] = result{[]*checker.Info{info}, errs}
 			}
 		}()
 	}
@@ -57,13 +79,16 @@ func checkTree(root string, stdout, stderr io.Writer) int {
 	wg.Wait()
 	failed, skipped := 0, 0
 	for i, dir := range dirs {
-		info, errs := results[i].info, results[i].errs
+		infos, errs := results[i].infos, results[i].errs
 		if notBuilt(dir, errs) {
 			skipped++
 			fmt.Fprintf(stdout, "skip  %s (not built for %s)\n", dir, tgt)
 			continue
 		}
-		if info != nil {
+		for _, info := range infos {
+			if info == nil {
+				continue
+			}
 			for _, w := range info.Warnings {
 				fmt.Fprintf(stderr, "%s:%s: warning: %s\n", w.File, w.Pos, w.Msg)
 			}

@@ -364,3 +364,19 @@ scratchpad venv.
 - **Eigenvalues.** Exact eigenvalues are the roots of `charpoly`, so
   #554's `real_roots` gives the real ones isolated exactly. Wrapping
   that as `eigenvalues` is small once both are in.
+
+## Complex adjoints
+
+`exact.adjoint(m)` takes the conjugate transpose of a
+`Matrix[complex.Complex[T]]`: entry `(i, j)` becomes the conjugate at
+`(j, i)`. It preserves empty dimensions and returns a new matrix.
+`transpose()` only exchanges indices and does not conjugate.
+
+For complex matrices, `adjoint(a * b)` equals
+`adjoint(b) * adjoint(a)` up to floating-point rounding. A unitary
+matrix's adjoint is its inverse. This supplies a foundation for quantum
+gates without a separate complex or matrix representation
+([#1526](https://github.com/poolpOrg/deox/issues/1526)). It does not
+assert that an arbitrary matrix is unitary or model qubit ownership.
+Like `Complex.conj`, conjugation uses the part type's negation, including
+its overflow checks for integer types.

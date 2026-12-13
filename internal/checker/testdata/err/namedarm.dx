@@ -1,0 +1,28 @@
+// A pattern that names no variant of the subject's enum is refused
+// with what it may have meant, and is not offered `_` as its fix: `_`
+// would change what the match means (#1511, examples/calc.dx's arms
+// when checked among other programs). A lower-case name that binds and
+// is never used is offered `_`.
+
+enum Op {
+    Add
+    Pow
+}
+
+fn prec(o: Op) -> int {
+    return match o {
+        Add => 1
+        Mul => 3  // ERROR "`Mul` matches every Op and is never used; did you mean the variant `Add`?"
+    }
+}
+
+fn twice(n: int) -> int {
+    return match n {
+        0 => 0
+        other => 1  // ERROR "`other` matches every int and is never used; to match anything, write `_`"
+    }
+}
+
+fn main() {
+    println(f"{prec(Op.Pow)} {twice(2)}")
+}

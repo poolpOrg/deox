@@ -59,6 +59,13 @@ func TestModuleProgram(t *testing.T) {
 // is not built again: see main_test.go.
 func compileC(t *testing.T, c string, libs ...string) string {
 	t.Helper()
+	return compileCAt(t, nil, c, libs...)
+}
+
+// compileCAt is compileC with flags of its own after $DEOX_CFLAGS's: an
+// optimisation level, a link flag. nil is compileC.
+func compileCAt(t *testing.T, extra []string, c string, libs ...string) string {
+	t.Helper()
 	// What this machine's system asks of a build, as the driver passes
 	// it (internal/target): nothing on most, a few flags on Windows.
 	host := target.Host()
@@ -67,6 +74,7 @@ func compileC(t *testing.T, c string, libs ...string) string {
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
 	flags = append(flags, envCFlags()...)
+	flags = append(flags, extra...)
 	key := sharedKey("c", cc, strings.Join(flags, " "), strings.Join(libs, " "), c)
 	return sharedBuild(t, key, func(dir, bin string) string {
 		rtObj, include, fail := sharedRuntimeObject(cc, flags)
@@ -638,6 +646,12 @@ func TestPrograms(t *testing.T) {
 			dir:     "../../examples",
 			args:    []string{"selftest"},
 			wantOut: orbitWant,
+		},
+		{
+			file:    "ray.dx",
+			dir:     "../../examples",
+			args:    []string{"selftest"},
+			wantOut: "head on: t 4.000, normal 1.0, outside true\nfrom inside: t 1.000, outside false\npassing above: false\nreflected: 1.0 1.0 0.0\ninto glass: 28.13 degrees\nout of glass: false\nglass head on reflects 0.040\ntree over 480 spheres, 255 nodes: agrees on 2000 of 2000 rays, 982 hits\nrender 32x18: 576 pixels, mean 0.55 0.62 0.67\n",
 		},
 		{
 			file:    "orbit_plain.dx",
@@ -2288,7 +2302,22 @@ func macroFlags(flags []string) []string {
 // the one compiled for the run and the same texts are built once.
 func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 	t.Helper()
+	return compileLLVMAt(t, "", nil, c, ll, libs...)
+}
+
+// compileLLVMAt is compileLLVM with the IR and its C both at an
+// optimisation level of their own, "-O0" or "-O2", and the C with more
+// flags (a link flag); "" and nil are compileLLVM's (-O2 for the IR,
+// -O1 for the C).
+func compileLLVMAt(t *testing.T, level string, extra []string, c, ll string, libs ...string) string {
+	t.Helper()
+	irLevel := "-O2"
 	flags := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+	if level != "" {
+		irLevel = level
+		flags = append(flags, level)
+	}
+	flags = append(flags, extra...)
 	// $DEOX_CFLAGS's macros, which choose what deox.h builds
 	// (-DDX_PADS_CALLS: the C's pads then match the IR's PadsCalls), as
 	// the driver passes them; not its other flags, a sanitizer's, which
@@ -2306,7 +2335,7 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 			}
 		}
 		obj := filepath.Join(dir, "prog.ll.o")
-		if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
+		if out, err := exec.Command(clangPath(), irLevel, "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
 			return fmt.Sprintf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
 		}
 		args := append(append([]string{}, flags...), AsmFlags(target.Host(), c)...)
@@ -2589,6 +2618,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/lru.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sim.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/orbit.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/ray.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/big.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tar.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/asm.dx", args: []string{"selftest"}, must: true},

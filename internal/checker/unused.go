@@ -2,6 +2,8 @@ package checker
 
 import (
 	"fmt"
+	"strings"
+	"unicode"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/types"
@@ -76,8 +78,17 @@ func (c *Checker) unusedCatchAll(bp *ast.BindPat, t types.Type) {
 			}
 		}
 	}
-	c.fixf(bp.At, c.edit("write _", bp.At.Offset, bp.At.Offset+len(bp.Name), "_"),
-		"`%s` matches every %s and is never used%s", bp.Name, t, hint)
+	msg := fmt.Sprintf("`%s` matches every %s and is never used%s", bp.Name, t, hint)
+	// `_` is the fix only for a name meant to match anything: not for
+	// one the message reads as a variant, misspelt or not in scope, nor
+	// for a capitalised name, which is a variant's or a constant's
+	// spelling. Writing `_` there changes what the match means (#1511:
+	// examples/calc.dx's arms, checked among other programs).
+	if strings.HasPrefix(hint, "; to match anything") && bp.Name != "" && unicode.IsLower(rune(bp.Name[0])) {
+		c.fixf(bp.At, c.edit("write _", bp.At.Offset, bp.At.Offset+len(bp.Name), "_"), "%s", msg)
+		return
+	}
+	c.errorf(bp.At, "%s", msg)
 }
 
 // nearestVariant is the variant of en whose name is fewest edits from
