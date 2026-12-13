@@ -582,15 +582,17 @@ if command -v python3 >/dev/null 2>&1; then
 			fail "live.py --cache-of $conf: $got"
 		[ "$got" = "$want" ] || fail "$conf's Cache-Control map gives:
 $got"
-		grep -q '^	add_header Cache-Control \$deox_cache;$' "$here/nginx/$conf" ||
+		grep -qxF "	add_header Cache-Control \$deox_cache;" "$here/nginx/$conf" ||
 			fail "$conf: no server-level add_header Cache-Control \$deox_cache"
 		if grep -n '^		[	]*add_header' "$here/nginx/$conf" >"$tmp/out"; then
 			fail "$conf: an add_header inside a location drops the server's there: $(cat "$tmp/out")"
 		fi
 	done
-	a=$(sed -n '/^map \$uri \$deox_cache {$/,/^}$/p' "$here/nginx/deox.cc.conf")
-	b=$(sed -n '/^map \$uri \$deox_cache {$/,/^}$/p' "$here/nginx/deox.cc-http.conf")
-	[ -n "$a" ] && [ "$a" = "$b" ] || fail "the two sites' Cache-Control maps differ"
+	a=$(sed -n "/^map \\\$uri \\\$deox_cache {\$/,/^}\$/p" "$here/nginx/deox.cc.conf")
+	b=$(sed -n "/^map \\\$uri \\\$deox_cache {\$/,/^}\$/p" "$here/nginx/deox.cc-http.conf")
+	if [ -z "$a" ] || [ "$a" != "$b" ]; then
+		fail "the two sites' Cache-Control maps differ"
+	fi
 	python3 -I - "$here/../htdocs" "$here/.." >"$tmp/out" 2>&1 <<'EOF2' || fail "live.py's server cache: $(cat "$tmp/out")"
 import sys
 sys.path.insert(0, sys.argv[1])
