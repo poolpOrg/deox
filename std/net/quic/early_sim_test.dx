@@ -11,12 +11,12 @@ import "runtime/sim"
 import "task"
 import "time"
 
-fn early_sim_server(leaf: string, key: string, shared: bool, ready: chan string) {
+fn early_sim_server(leaf: string, key: string, with_keys: bool, ready: chan string) {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the server's certificate"))
     let k = pkey.private_from_der(key) or panic("the server's key")
     let mut keys = [string][]
-    if shared { keys.push("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS") }
+    if with_keys { keys.push("SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS") }
     let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params(), ticket_keys: keys, early_data: true }
     let l = listen("0.0.0.0:4433", cfg) or panic("listen")
     ready <- l.addr()
@@ -77,7 +77,7 @@ fn early_sim_client(addr: string, root: string, out: chan Result[(int, bool), st
     c.close(0, "done")
 }
 
-fn early_sim_case(shared: bool) -> (int, bool) {
+fn early_sim_case(with_keys: bool) -> (int, bool) {
     let nw = sim.network()
     // 10 ms each way: a round trip of 20 ms.
     nw.latency(10 * time.millisecond, 10 * time.millisecond)
@@ -88,7 +88,7 @@ fn early_sim_case(shared: bool) -> (int, bool) {
     let ready = chan string(1)
     let g = task.group()
     sim.host("server", fn() {
-        let (lf, k, r, sh) = (leaf, key, ready, shared)
+        let (lf, k, r, sh) = (leaf, key, ready, with_keys)
         g.start(fn() { early_sim_server(lf, k, sh, r) })
     })
     let addr = (<-ready) or panic("the server's address")

@@ -1,10 +1,16 @@
 # Shared objects: a design sketch
 
-Status: a plan. Nothing of it is built. It says what the step is, what
-main has today, what a `shared T` is and is not, the migration with its
-numbers, the errors, the parts in order and the prose that moves with
-them. Six questions the tracker leaves open are at the end, as one
-list for the user; parts 3, 5 and 6 wait for their answers.
+Status: being built. Part 1 is built: `shared` is a keyword, `shared
+T` and `shared x` are read as `ref mut T` and `ref mut x`, a kernel's
+group memory is written `group [N]T`, and std's names `shared` are
+renamed. Part 2 is built: a shared T, and a struct made of values and
+shared T handles, is copied where it is taken as a value is, and its
+last use is a move. Part 3 is built: what a match or a for binds
+through a handle is a copy when it is a value. The user answered
+questions 1 to 5 on 2026-12-13 (see "Decisions"); question 6 was step
+11's, settled there. The page says what the step is, what main had,
+what a `shared T` is and is not, the migration with its numbers, the
+errors, the parts in order and the prose that moves with them.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -234,6 +240,11 @@ files; 9 refuses; 10 is the prose.
    part. Tests: an ok program written with `shared` under both
    backends; the kernel tests; the formatter's and the parser's
    goldens.
+
+   *Done.* #1562. The kernel's `shared [N]T` is refused by the
+   checker, which knows a kernel; elsewhere it is a handle to an
+   array. ecdh's, x25519's and x448's `shared` is `agree`, which
+   `deox fix` writes for a call.
 2. **Implicit handle copy.** A `shared T` taken where ownership is
    taken is a copy of the handle, and its last use a move, through
    the path a value takes in internal/checker/valuecopy.go; the
@@ -244,16 +255,45 @@ files; 9 refuses; 10 is the prose.
    argument kept), with a destructor that prints, so that one drop
    and no leak is what the output shows; both backends; the
    sanitizer run.
+
+   *Done.* `types.IsCopiedWhereTaken` is a value or a type made of
+   values and shared T handles; `consume`, a box, a capture, a return
+   and the inference of modes take it (a handle parameter is no longer
+   inferred own). A struct that holds a handle is copied field by
+   field, the handle with it. `deox explain` and `@realtime` leave a
+   bare handle's copy out. internal/cgen/testdata/sharedcopy.dx, both
+   backends and ASan/UBSan; testdata/err/sharedcopy.dx (a ref T still
+   moves until part 6).
 3. **What is bound through a handle**, as question 2 decides. Tests:
    an ok program whose `match` and `for` through a handle change the
    object in their bodies, an err or a panic program for what stays
    refused, and the runtime's exclusivity tests kept.
+
+   *Done.* A `match`, an `if let` or a `while let` whose subject is a
+   value read through a shared T, and a `for` over a List, a Map, a Set
+   or an array read through one, work on a copy: the bindings own
+   their parts of it and the loop walks it as it was, so the body may
+   change the object through any handle (`copyThroughHandle`,
+   `ForCopies`). A match on the handle itself copies the object
+   (`Info.DerefCopies`). A resource stays a counted borrow, and a
+   change through another handle while one is bound traps.
+   internal/cgen/testdata/sharedbind.dx and sharedbindxl.dx, both
+   backends and ASan/UBSan.
 4. **The collector for back-pointers.** Nothing to build if today's
    collector takes them, which is to verify: a parent and child that
    point at each other, a ring, an observer list, each with a
    destructor that prints, dropped and collected once, and
    `runtime.collect_cycles()` at a known point. The tutorial's folder
    tree is the first of them.
+
+   *Done.* Nothing to build: the per-task collector frees cycles of
+   shared T handles. internal/cgen/testdata/sharedcycles.dx has a parent
+   and child that point at each other (the tutorial's folder tree with
+   `parent: Option[shared Folder]` and no `weak`), a ring of three, and
+   a subject whose observers point back at it, each with a destructor
+   that prints: eight boxes alive before `runtime.collect_cycles()`,
+   none after, and each destructor run once, on both backends and
+   under ASan/UBSan with leak checks.
 5. **The recursive types** lose their handles: std/peg (45), std/regex
    (10), std/frame's expressions, their tests, tools/frontend's syntax
    tree (154), bench/lisp and bench/binarytrees where the benchmark is
@@ -351,9 +391,28 @@ And what else names today's handles: 98 lines in 32 files of prose.
   tasks with an atomic count. Then two tasks change one object, and
   every access needs a lock or a proof.
 
+## Decisions
+
+The user's answers, 2026-12-13, to the questions below:
+
+1. **Across tasks**: a library type, `sync.Frozen[T]`: an immutable,
+   atomically counted box, read without a lock (question 1's (b),
+   under that name). Part 6 builds it and moves std/task's,
+   std/database/sqlite's and std/crypto/tls's `ref T` to it.
+2. **Bindings through a handle copy**, as a `let` does (a): part 3.
+3. **`shared` is a keyword** (a). std's names `shared` are renamed in
+   part 1; the method and function `shared` of std/crypto/ecdh,
+   std/crypto/x25519 and std/crypto/x448 is renamed `agree`, which
+   `deox fix` writes for a call.
+4. **Nothing is said for `weak`** besides the collector (a).
+5. **std/crypto's key schedules are plain values** (a), wiped where
+   they move as #1509 wipes a moved secret. Their PR is its own, with
+   the timings and the sanitizer runs.
+
 ## Open questions
 
-For the user, as one list. Each has a recommendation.
+For the user, as one list. Each has a recommendation. Answered: see
+"Decisions" above.
 
 1. **What replaces a `ref T` that crosses tasks and is not a value?**
    Seven uses in std: `task.Group`'s state, sqlite's `Db` behind a

@@ -681,6 +681,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		lhs = &operand{mode: value, typ: v.Type, pos: id.At, v: v, place: true, mutable: true}
 		if s.Op == token.ASSIGN {
 			// Plain assignment re-initialises a moved variable.
+			copies0 := len(c.fn.copies)
 			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
 			c.fixOpen(rhs, v.Type)
 			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
@@ -692,6 +693,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 				c.needsCopy(v.Type)
 			}
 			c.consume(rhs, "assign to "+id.Name)
+			c.selfAssignMove(v, copies0)
 			delete(c.fn.moved, v)
 			if isView(v.Type) {
 				c.reassignView(v, rhs, id.At)
@@ -972,7 +974,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		return
 	}
 	if !sig.ResultBorrow {
-		if op.borrowed && types.IsValue(op.typ) {
+		if op.borrowed && types.IsCopiedWhereTaken(op.typ) {
 			c.consume(op, "return") // copied
 			return
 		}
@@ -1121,11 +1123,17 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 		} else if inner, ok := arenaEnum(st); ok {
 			st, borrow = inner, true
 			c.info.MatchArena[s.Cond] = true
+		} else if inner, ok := c.enumBehindHandle(st); ok && c.copyBehindHandle(s.Cond, st, inner, "to be matched by the if let") {
+			st, borrow = inner, false
+			subj = c.behindHandle(subj)
+			c.info.MatchDeref[s.Cond] = true
 		} else if inner, ok := c.enumBehindHandle(st); ok {
 			c.holdSubject(s.Cond, subj, isMutHandle(st), "this if let")
 			st, borrow = inner, true
 			subj = c.behindHandle(subj)
 			c.info.MatchDeref[s.Cond] = true
+		} else if borrow && !types.IsTrivial(st) && c.copyThroughHandle(s.Cond, subj, st, "to be matched by the if let") {
+			borrow = false // read through a shared T: the bindings own their parts of a copy
 		} else if borrow && !types.IsTrivial(st) {
 			c.holdSubject(s.Cond, subj, false, "this if let")
 		}
@@ -1253,16 +1261,20 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 		return
 	}
 	c.openXl(s)
-	if lit, ok := unparenExpr(s.Iter).(*ast.ArrayLit); ok && lit.Type == nil {
-		// for x in [a, b, c]: the literal is only walked, and an array
-		// walks as a List does without allocating one.
-		if c.arrayArgs == nil {
-			c.arrayArgs = map[*ast.ArrayLit]bool{}
-		}
-		c.arrayArgs[lit] = true
+	iter := c.enumerateFor(s)
+	if iter == nil {
+		c.walkedLiteral(s.Iter)
+		iter = c.valueExpr(s.Iter, nil, "for")
 	}
-	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
+	if _, tuple := s.Pattern.(*ast.TuplePat); tuple && s.Comma.IsValid() {
+		// for i, x in xs: said once, and the loop's body checked with
+		// its names unknown (#1540). The tuple is the parser's: a
+		// lowered loop, a command literal's {..xs}, has every position
+		// set, Comma too, and one name.
+		c.forComma(s, iter)
+		iter = c.invalidOp(s.Iter.Pos())
+	}
 	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {
 		// {..xs} in a command literal, lowered to this loop.
 		c.errorf(s.Iter.Pos(), "{..%s} spreads a list, an array or a slice into arguments, and %s is a %s; write {%s} for one argument", text, text, iter.typ, text)
@@ -1273,8 +1285,13 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	if iter.mode != invalid {
 		ii := c.iterElem(iter, s.Iter.Pos())
 		if ii != nil {
+			ii.Enumerated = s.Enumerate != nil
 			c.info.Iters[s] = ii
 			elem, borrowed := ii.Elem, ii.Borrowed
+			if ii.Enumerated {
+				// The pair the pattern takes: the index and the element.
+				elem = &types.Tuple{Elems: []types.Type{types.Typ[types.Int], ii.Elem}}
+			}
 			if !c.irrefutable(s.Pattern, elem) {
 				c.errorf(s.Pattern.Pos(), "a for pattern must always match")
 			}
@@ -1283,14 +1300,25 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 				// Each round calls next on the iterator, by mut.
 				c.checkMutableOp(iter, "iterate", s.Iter.Pos())
 			}
+			walksCopy := false
 			if ii.Kind == IterNext {
 				c.changeThrough(iter)
+			} else if borrowed && (ii.Kind == IterList || ii.Kind == IterMap || ii.Kind == IterSet || ii.Kind == IterArray) && len(iter.derefs) > 0 && types.IsCopiedWhereTaken(iter.typ) {
+				// A collection read through a shared T: the loop walks
+				// a copy of it, as it was when the loop began, and the
+				// body may change the object through any handle (#608
+				// step 12, part 3). Its elements are borrowed from the
+				// copy, which nothing else reaches.
+				walksCopy = true
+				c.info.ForCopies[s] = true
+				c.info.CopyWhy[s] = "to be walked, read through a shared handle"
+				from = nil
 			} else if borrowed {
 				c.holdXl(s, iter, "", s.Iter.Pos())
 				c.patDerefs = iter.derefs
 			}
 			n0 := len(c.fn.borrows)
-			if borrowed && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
+			if borrowed && !walksCopy && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
 				// The loop reads the collection's storage on every
 				// round, whether or not it binds an element that
 				// borrows, and a push or an insert may move that
@@ -1408,11 +1436,17 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			} else if inner, ok := arenaEnum(st); ok {
 				st, borrow = inner, true
 				c.info.MatchArena[s.Cond] = true
+			} else if inner, ok := c.enumBehindHandle(st); ok && c.copyBehindHandle(s.Cond, st, inner, "to be matched by the while let") {
+				st, borrow = inner, false
+				subj = c.behindHandle(subj)
+				c.info.MatchDeref[s.Cond] = true
 			} else if inner, ok := c.enumBehindHandle(st); ok {
 				c.holdSubject(s.Cond, subj, isMutHandle(st), "this while let")
 				st, borrow = inner, true
 				subj = c.behindHandle(subj)
 				c.info.MatchDeref[s.Cond] = true
+			} else if borrow && !types.IsTrivial(st) && c.copyThroughHandle(s.Cond, subj, st, "to be matched by the while let") {
+				borrow = false // read through a shared T: each round binds from a copy
 			} else if borrow && !types.IsTrivial(st) {
 				c.holdSubject(s.Cond, subj, false, "this while let")
 			}

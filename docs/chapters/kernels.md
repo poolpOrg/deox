@@ -30,7 +30,7 @@ matrices, images, simulations, the layers of a model.
   `math.sqrt` are correctly rounded in software; `gpu.fast_div` and
   `gpu.fast_sqrt` are the hardware's, by name.
 - **Shared memory and barriers**: `@kernel(workgroup: 64)`, a
-  parameter `tile: shared [64]f32` for the group's memory, and
+  parameter `tile: group [64]f32` for the group's memory, and
   `gpu.barrier()` at the top level of the body or of a counted `for`.
 - **Driving it**: `gpu.open()` takes the machine's GPU, `dev.upload(xs)`
   and `dev.zeroed[T](n)` make buffers, `dev.run(kernel, n, args...)`

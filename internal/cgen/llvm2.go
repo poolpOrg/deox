@@ -385,6 +385,15 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		// The subject where it lies: the bindings are addresses in it.
 		return l.place(e), false, t
 	}
+	if l.g.info.MatchDeref[e] && l.g.info.DerefCopies[e] {
+		// A shared T of a value (#608 step 12, part 3): the object is
+		// copied, and the bindings own their parts of the copy.
+		hv := l.expr(e, nil)
+		base, st := l.derefPtr(hv.v, hv.t)
+		out := l.allocaFor(st, "dcopy")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(st), out, base)
+		return out, true, st
+	}
 	if l.g.info.MatchDeref[e] {
 		ptr, st := l.handleSubject(e)
 		return ptr, false, st
@@ -393,6 +402,11 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		// borrow T of an @arena enum: the pointer is where it lies.
 		v := l.expr(e, nil)
 		return v.v, false, types.ArenaPtr(t).Elem
+	}
+	if l.g.valueCopy(e) && !isTrivial(t) {
+		// A subject read through a shared T is copied (#608 step 12,
+		// part 3): the bindings own their parts of the copy.
+		own = true
 	}
 	if sel, ok := unparen(e).(*ast.SelectorExpr); ok && !isTrivial(t) {
 		// A field of a temporary is a temporary: the bindings own its
@@ -2078,7 +2092,18 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 		l.pushScope()
 		at := l.tmp()
 		l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", at, el.size, items, cur)
-		l.bindPattern(s.Pattern, elem, at, false)
+		if ii.Enumerated {
+			// for (i, x) in enumerate(xs): the index, from a slot of
+			// its own so that the body never reaches the counter, then
+			// the element.
+			tp := s.Pattern.(*ast.TuplePat)
+			ix := l.allocaPlain("i64", 8, "enum.i")
+			l.emit("store i64 %s, ptr %s", cur, ix)
+			l.bindPattern(tp.Elems[0], types.Typ[types.Int], ix, false)
+			l.bindPattern(tp.Elems[1], elem, at, false)
+		} else {
+			l.bindPattern(s.Pattern, elem, at, false)
+		}
 		l.fn.loops = append(l.fn.loops, llLoop{brk: done, cont: next, depth: len(l.fn.scopes) - 1, label: s.Label, temps: len(l.fn.outer)})
 		l.stmts(s.Body.Stmts)
 		l.fn.loops = l.fn.loops[:len(l.fn.loops)-1]

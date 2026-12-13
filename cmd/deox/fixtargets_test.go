@@ -169,6 +169,26 @@ func TestFixTarget(t *testing.T) {
 	}
 }
 
+// TestFixTargetPackageBuilt checks that -target all counts, for a file,
+// only the targets that build its package: a test file with no
+// condition of its own is not built for a target the package's other
+// files all leave out, and that target's lack of a fix does not
+// withhold the fix the others agree on (std/os's tests and none/*).
+func TestFixTargetPackageBuilt(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"lib.dx":      "@build(os == \"linux\" || os == \"darwin\")\n\nimport \"strings\"\n\npub fn one() -> int => strings.to_upper(\"a\").len()\n",
+		"lib_test.dx": "@test fn counts() {\n    let n = one()\n    n = 2\n    assert(n == 2 && strings.to_upper(\"b\") == \"B\", \"two\")\n}\n",
+	})
+	// A target that does not build the package says nothing of its
+	// test file: not its fixes, nor its notes (none/*, which has no
+	// lib.dx and so no import of strings, would import it).
+	out, errs, code := cli(t, cache, dir, "", "fix", "-n", "-target", "all", ".")
+	if code != 1 || !strings.Contains(out, "lib_test.dx:2: ") || strings.Contains(out, "Import") || strings.Contains(errs, "right for") {
+		t.Errorf("deox fix -n -target all: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixOnly checks deox fix -only: only the fixes whose title starts
 // with the text given are made.
 func TestFixOnly(t *testing.T) {
@@ -197,5 +217,51 @@ func TestFixCleanTree(t *testing.T) {
 	out, errs, code := cli(t, t.TempDir(), root, "", "fix", "-n", "-target", "all", "./std/...", "./examples/...")
 	if code != 0 || out != "" {
 		t.Errorf("deox fix -n -target all ./std/... ./examples/...: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixSharedWord checks the break of #608 step 12, part 1: shared is
+// a keyword, so a program written before it with x25519.shared,
+// x448.shared, ecdh's key.shared or a kernel's tile: shared [N]T no
+// longer parses, and deox fix writes agree and group, after which the
+// program checks.
+func TestFixSharedWord(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "crypto/ecdh"
+import "crypto/x25519"
+import "crypto/x448"
+import "gpu"
+
+@kernel(workgroup: 8) fn rotate(i: int, xs: []u32, out: mut []u32, tile: shared [8]u32) {
+    let l = gpu.local_index()
+    tile[l] = xs[i]
+    gpu.barrier()
+    out[i] = tile[(l + 1) % 8]
+}
+
+fn main() {
+    let a = x25519.shared("a secret of thirty-two bytes....", x25519.public_key("another of thirty-two bytes.....") or "") or ""
+    let b = x448.shared(a, a) or ""
+    let k = ecdh.generate(ecdh.Curve.P256) or return
+    let c = k.shared(k.public_key() or "") or ""
+    println(f"{a.len()} {b.len()} {c.len()}")
+}
+`
+	writeFiles(t, dir, map[string]string{"main.dx": src})
+	if _, _, code := cli(t, cache, dir, "", "check", "main.dx"); code == 0 {
+		t.Fatalf("deox check accepts shared as a name")
+	}
+	out, errs, code := cli(t, cache, dir, "", "fix", "main.dx")
+	if code != 0 {
+		t.Fatalf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "main.dx"))
+	for _, want := range []string{"tile: group [8]u32", "x25519.agree(", "x448.agree(", "k.agree("} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("deox fix wrote no %q:\n%s", want, got)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 0 {
+		t.Errorf("deox check after deox fix: exit %d\n%s%s", code, out, errs)
 	}
 }

@@ -199,7 +199,7 @@ runtime the strong one, and the cost is gone.
 | Item | Decision |
 |---|---|
 | PIE | **on by default**, every hosted target |
-| `-z relro -z now` | **on by default**, ELF targets |
+| `-z relro -z now` | **on by default**, ELF targets; `-z now` in every link, `-hardening=off` and the test binaries too, for the secrets it keeps out of the resolver's frame (docs/secrets.md, #1510) |
 | `-z noexecstack` | **on by default**, ELF targets |
 | `-fstack-protector-strong` | **on by default** for the runtime, hosted targets but Windows; `-fstack-protector` for the program's units |
 | `-D_FORTIFY_SOURCE=2` | **on by default**, Linux, in an optimised build |
@@ -251,11 +251,11 @@ What a release build adds, by target:
   ones as well, all but `-pie`, which is a program's.
 - They lead the compiler's arguments, before `$DEOX_CFLAGS`, so that
   `-fno-stack-protector` there wins.
-- The tests `internal/testrun` builds for the Go test suite get none:
-  they are not shipped.
-- **`-hardening=off`** builds without any of them, for measuring and
-  for a host that cannot link them; it is in the cache key like every
-  flag. No finer switch: a user who wants one has `$DEOX_CFLAGS`.
+- The tests `internal/testrun` builds for the Go test suite get none
+  but `-z now`: they are not shipped, but they hold secrets.
+- **`-hardening=off`** builds without any of them but `-z now`, for
+  measuring and for a host that cannot link them; it is in the cache
+  key like every flag. No finer switch: a user who wants one has `$DEOX_CFLAGS`.
 
 ### Control flow
 

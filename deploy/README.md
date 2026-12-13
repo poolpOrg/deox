@@ -66,6 +66,15 @@ the server, and builds the playground.
   record one. nginx's sites compress the playground's
   modules (`application/wasm`, a third of their size) and the site's
   text for a client that asks.
+- **What a browser keeps.** nginx's sites send `Cache-Control` by the
+  map of `$deox_cache`: `no-cache` for the pages, `style.css`,
+  `main.js`, the JSON and the rest of the text, so a browser revalidates
+  them on every use (a 304 when unchanged); an hour for the images; none
+  for `/api/`. The build fingerprints no name, the mascot and
+  `assets/ray.webp` included, so nothing has a long `max-age`. A change
+  to the map is installed by `setup.sh`; `live.py`'s "server cache"
+  asks the site for what the map of the commit `setup.sh` ran from
+  says, and `test-update-playground.sh` holds both sites' maps.
 
 ## The self-update
 

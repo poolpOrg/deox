@@ -213,6 +213,11 @@ type Info struct {
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
 	MatchDeref map[ast.Expr]bool
+	// DerefCopies marks a MatchDeref subject, a shared T handle to a
+	// value enum, whose object is copied for the match (#608 step 12,
+	// part 3): the patterns apply to the copy, the bindings own their
+	// parts of it, and nothing is held in the object.
+	DerefCopies map[ast.Expr]bool
 	// MatchArena marks a match, if-let or while-let subject that is a
 	// borrow T of an @arena enum T: the patterns apply to the value it
 	// points at, and the bindings are borrows of the arena.
@@ -565,6 +570,10 @@ type IterInfo struct {
 	NextSig  *types.Signature
 	NextFn   *types.Func
 	Borrowed bool
+	// Enumerated is set for a walk of a List, a slice or an array
+	// through enumerate (ast.ForStmt.Enumerate): the pattern is a pair,
+	// its first the index, an int, and its second the element.
+	Enumerated bool
 	// Derefs is, for IterNext, the handles next() is reached through:
 	// a ref mut T iterated calls T's next on the object behind it.
 	Derefs int
@@ -624,6 +633,7 @@ func newInfo() *Info {
 		Clones:         map[*types.Func][]string{},
 		CpuTests:       map[*ast.CallExpr]uint64{},
 		MatchDeref:     map[ast.Expr]bool{},
+		DerefCopies:    map[ast.Expr]bool{},
 		MatchArena:     map[ast.Expr]bool{},
 		MatchMut:       map[ast.Expr]bool{},
 		XlBorrow:       map[ast.Expr]any{},

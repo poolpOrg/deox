@@ -1316,7 +1316,7 @@ fn destroy_pipe(device: *mut VkDevice_T, p: Pipe) {
 
 // A `@kernel(workgroup: N)` runs its invocations in groups of N, which n
 // is a multiple of: invocation i is the (i % N)-th of the group i / N.
-// A parameter tile: shared [N]T is the group's memory, zero when the
+// A parameter tile: group [N]T is the group's memory, zero when the
 // group starts, which run takes no argument for. Between two barriers
 // an invocation writes it only at tile[gpu.local_index()], and reads
 // any element. These are called in the kernel's own body (SPEC §6.5).

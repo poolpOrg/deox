@@ -1,5 +1,6 @@
 import "math"
 import "math/complex"
+import "math/random"
 
 @test fn bell_state() {
     let mut state = basis_zero(2, 64)
@@ -120,4 +121,53 @@ import "math/complex"
         state.apply(h(), target)
     }
     for i in 0..32 { near_amplitude(state.amplitude(i), real(if i == 0 { 1.0 } else { 0.0 })) }
+}
+
+// p0 = 0.7 on the measured qubit, a phase of i on its |1>: the split is
+// not 50/50, so a threshold of p1 instead of p0, or a swapped branch,
+// gives the wrong outcome or the wrong collapse.
+fn uneven(n: int, measured: int) -> State {
+    let mut state = basis_zero(n, 16 << n)
+    if n > 1 { state.apply(h(), 0) }
+    state.apply(ry(2.0 * math.acos(math.sqrt(0.7))), measured)
+    state.apply(s(), measured)
+    return state
+}
+
+@test fn measurement_at_an_uneven_split() {
+    // One qubit, and the second of two with the first in superposition:
+    // the weights are summed over every index.
+    for (n, measured) in [(1 as int, 0 as int), (2, 1)] {
+        for (sample, want) in [
+            (0.0, false),
+            (0.6999, false),
+            (0.7001, true),
+            (0.9999, true),
+        ] {
+            let mut state = uneven(n, measured)
+            let got = state.measure(measured, sample)
+            assert(got == want, f"{n} qubits, sample {sample}: outcome {got}, want {want}")
+            // The retained branch, normalised, with its phase; the
+            // other branch is zero.
+            let bit = (1 as int) << measured
+            let other = if n > 1 { 1.0 / math.sqrt(2.0) } else { 1.0 }
+            for i in 0..((1 as int) << n) {
+                let on = i & bit != 0
+                let amp = if on != got { complex.of(0.0, 0.0) } else if on { complex.of(0.0, other) } else { complex.of(other, 0.0) }
+                near_amplitude(state.amplitude(i), amp)
+            }
+        }
+    }
+}
+
+@test fn measurement_frequencies_from_a_seeded_source() {
+    // 2000 measurements of p1 = 0.3 from a fixed seed: about 600 ones,
+    // and a wrong threshold or a swapped branch gives about 1400.
+    let mut rng = random.seed(1480)
+    let mut ones = 0
+    for _ in 0..2000 {
+        let mut state = uneven(1, 0)
+        if state.measure(0, rng.float()) { ones += 1 }
+    }
+    assert(ones > 500 && ones < 700, f"{ones} ones in 2000, want about 600")
 }

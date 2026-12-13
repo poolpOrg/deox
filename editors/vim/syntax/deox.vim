@@ -14,7 +14,7 @@ syn keyword deoxRepeat for while loop in
 syn keyword deoxStatement return break continue onexit onerror discard with where
 syn keyword deoxOperatorWord or as
 syn keyword deoxDeclaration fn let const extern unsafe asm
-syn keyword deoxModifier pub own ref mut weak chan
+syn keyword deoxModifier pub own ref mut weak shared chan
 syn keyword deoxBoolean true false
 syn keyword deoxConstant nil
 

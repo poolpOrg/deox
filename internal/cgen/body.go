@@ -1228,7 +1228,7 @@ func (g *Gen) genIf(s *ast.IfStmt, result string) {
 		st := g.subjectType(s.Cond)
 		subj, owned := g.matchSubjectOwn(s.Cond, s.Own)
 		if owned {
-			unmatched = g.dropStmt(g.typeOf(s.Cond), subj)
+			unmatched = g.dropStmt(g.subjectType(s.Cond), subj)
 		}
 		cond := g.patternCond(s.Let, st, subj)
 		g.w("if (%s) {", cond)
@@ -1483,7 +1483,14 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.w("for (dx_size %s = 0; %s < %s; %s++) {", idx, idx, length, idx)
 		g.fn.indent++
 		g.pushScope(false, "")
-		g.bindPattern(s.Pattern, elem, at, false)
+		if ii.Enumerated {
+			// for (i, x) in enumerate(xs): the index, then the element.
+			tp := s.Pattern.(*ast.TuplePat)
+			g.bindPattern(tp.Elems[0], types.Typ[types.Int], "((dx_int)"+idx+")", false)
+			g.bindPattern(tp.Elems[1], elem, at, false)
+		} else {
+			g.bindPattern(s.Pattern, elem, at, false)
+		}
 		g.fxRound(round)
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
@@ -1630,7 +1637,7 @@ func (g *Gen) genWhile(s *ast.WhileStmt) {
 		unmatched := ""
 		if owned {
 			// Nothing binds the subject that ends the loop.
-			unmatched = g.dropStmt(g.typeOf(s.Cond), subj)
+			unmatched = g.dropStmt(g.subjectType(s.Cond), subj)
 		}
 		g.w("if (!(%s)) {", g.patternCond(s.Let, st, subj))
 		g.fn.indent++
@@ -5108,6 +5115,20 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
 		return tmp, true
 	}
+	if g.info.MatchDeref[e] && g.info.DerefCopies[e] {
+		// A shared T of a value (#608 step 12, part 3): the object is
+		// copied, and the bindings own their parts of the copy.
+		var h string
+		if g.isPlace(e) {
+			h = g.readPlace(e)
+		} else {
+			h = g.ownedTemp(t, g.genExpr(e, true), false)
+		}
+		et := g.subjectType(e)
+		tmp := g.tmp("m")
+		g.w("%s %s = %s(&%s->val);", g.cType(et), tmp, g.copyFn(et), h)
+		return tmp, true
+	}
 	if g.info.MatchDeref[e] {
 		// The handle stays alive for the match (a temporary one is
 		// dropped with the statement) and the patterns read through it.
@@ -5128,11 +5149,14 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 	owned := false
 	switch x := unparen(e).(type) {
 	case *ast.Ident, *ast.IndexExpr:
+		// A subject read through a shared T is copied (#608 step 12,
+		// part 3): the bindings own their parts of the copy.
+		owned = g.valueCopy(e) && !isTrivial(t)
 	case *ast.SelectorExpr:
 		// A field of a temporary is a temporary: the bindings own its
 		// payloads, and what is left of it is dropped (fieldOfTemp).
 		sel := g.info.Selections[x]
-		owned = sel != nil && sel.Kind == checker.SelField && sel.FromTemp && !isTrivial(t)
+		owned = (sel != nil && sel.Kind == checker.SelField && sel.FromTemp || g.valueCopy(e)) && !isTrivial(t)
 	default:
 		owned = !isTrivial(t) && !g.info.Borrowed[e]
 	}

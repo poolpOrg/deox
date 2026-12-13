@@ -96,8 +96,8 @@ fn main() {
   `cap` wait to be received; beyond that the oldest is dropped.
 - `main` does not return while it listens, which is what a page wants.
 - `dom.storage()` is the page's `localStorage`, `dom.path()` its
-  address, and `e.property(name)` anything else of an element, as a
-  `js.Value` of `std/js`.
+  address; `e.input_value()`, `e.checked()` and the like read a
+  property typed, `e.property(name)` as a `js.Value`.
 
 ## Calling JavaScript
 

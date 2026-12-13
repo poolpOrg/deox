@@ -887,13 +887,16 @@ func (p *Parser) parseParam() *ast.Param {
 		p.expect(token.COLON)
 	}
 	prm.Mode = p.parseMode()
-	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "shared" && p.peek(1).Kind == token.LBRACK {
-		// tile: shared [N]T, a kernel's workgroup memory: shared is a
+	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "group" && p.peek(1).Kind == token.LBRACK {
+		// tile: group [N]T, a kernel's workgroup memory: group is a
 		// word only here, before an array type.
 		p.next()
 		prm.Mode = ast.Mut
 		prm.Shared = true
 	}
+	// shared [N]T is a handle to an array here as anywhere; in a
+	// kernel, where it was the group's memory before #608 step 12, the
+	// checker refuses it with the fix to group.
 	if p.is(token.DOTDOT) {
 		// xs: ..T, the variadic part of a function of this language.
 		p.next()
@@ -1285,6 +1288,11 @@ func (p *Parser) parseTypeOperand() ast.Type {
 		p.next()
 		mut := p.got(token.MUT)
 		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
+	case token.SHARED:
+		// shared T, the handle of #608 step 12: read as ref mut T while
+		// the tree moves to it (docs/shared.md).
+		p.next()
+		return &ast.RefType{At: pos, Mut: true, Shared: true, Elem: p.parseTypeOperand()}
 	case token.WEAK:
 		p.next()
 		mut := p.got(token.MUT)
@@ -1427,7 +1435,7 @@ func exprAsType(e ast.Expr) ast.Type {
 // startsType reports whether a token of kind k can begin a type.
 func startsType(k token.Kind) bool {
 	switch k {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
 		return true
 	}
 	return false
@@ -1437,7 +1445,7 @@ func startsType(k token.Kind) bool {
 // an expression. Used where either may appear (generic arguments).
 func (p *Parser) startsTypeOnly() bool {
 	switch p.tok.Kind {
-	case token.REF, token.WEAK, token.MUL, token.POW, token.FN:
+	case token.REF, token.WEAK, token.SHARED, token.MUL, token.POW, token.FN:
 		return true
 	case token.LBRACK:
 		// `[]T` or `[N]T` is a type; `[a, b]` is an array literal. Only the
@@ -1679,6 +1687,15 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 		}
 		p.next()
 		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
+		if p.is(token.COMMA) {
+			// for i, x in xs, Go's: read as (i, x), which the checker
+			// refuses with the form deox writes, knowing the type it
+			// walks (#1540).
+			s.Comma = p.tok.Pos
+			p.next()
+			first := s.Pattern
+			s.Pattern = &ast.TuplePat{At: first.Pos(), Elems: []ast.Pattern{first, p.parsePattern()}, End: s.Comma}
+		}
 		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
 		s.Body = p.parseBody()
@@ -1877,7 +1894,7 @@ func (p *Parser) startsExpr() bool {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING, token.CMDSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
 		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.POW, token.LARROW,
-		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK,
+		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK, token.SHARED,
 		token.RETURN, token.BREAK, token.CONTINUE:
 		return true
 	}
@@ -1925,6 +1942,9 @@ func (p *Parser) parseUnary() ast.Expr {
 		p.next()
 		mut := p.got(token.MUT)
 		return &ast.RefExpr{At: pos, Mut: mut, X: p.parseUnary()}
+	case token.SHARED:
+		p.next()
+		return &ast.RefExpr{At: pos, Mut: true, Shared: true, X: p.parseUnary()}
 	case token.WEAK:
 		p.next()
 		return &ast.WeakExpr{At: pos, X: p.parseUnary()}
@@ -1949,6 +1969,15 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			p.next()
 			if p.is(token.INT) || p.is(token.FLOAT) {
 				x = p.parseTupleIndex(x, pos)
+				continue
+			}
+			if p.is(token.SHARED) && p.peek(1).Kind == token.LPAREN {
+				// x25519.shared(a, b) and key.shared(peer), written
+				// before shared was a keyword: the call is agree now.
+				at := p.tok.Pos
+				p.fixf(at, "Write agree", at.Offset, at.Offset+len("shared"), "agree", "shared is a keyword since #608 step 12, and no method or function is named shared: std/crypto/ecdh's, x25519's and x448's key agreement is agree, and a method of your own takes another name")
+				p.next()
+				x = &ast.SelectorExpr{At: pos, X: x, Sel: "agree"}
 				continue
 			}
 			x = &ast.SelectorExpr{At: pos, X: x, Sel: p.expectIdent()}
@@ -2296,7 +2325,7 @@ func (p *Parser) parsePrimary() ast.Expr {
 // `[N]T{...}` rather than a one-element array literal.
 func (p *Parser) startsTypeAfterBracket() bool {
 	switch p.tok.Kind {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN:
 		return true
 	}
 	return false
@@ -2457,7 +2486,7 @@ func (p *Parser) arrayTypeAt(i int) bool {
 		// A name, and not `as`, a keyword: [int][] as Names converts
 		// a list.
 		return true
-	case token.REF, token.WEAK, token.CHAN, token.FN:
+	case token.REF, token.WEAK, token.SHARED, token.CHAN, token.FN:
 		return true
 	case token.LPAREN:
 		// A tuple type is followed by the elements; a call is not.

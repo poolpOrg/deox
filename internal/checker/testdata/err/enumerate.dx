@@ -1,0 +1,13 @@
+// enumerate(xs) of a List, a slice or an array walks it in place, so it
+// is only the iterable of a for loop over a pair (#1540): anywhere else
+// it takes an iterator. deox fix writes the list's, which consumes it.
+
+fn main() {
+    let ws = ["a", "b"]
+    let mut e = enumerate(ws)  // ERROR "enumerate walks a List[string] in place only as the iterable of a for loop over a pair, for (i, x) in enumerate(xs); anywhere else it takes the list's iterator, enumerate(xs.into_iter()), which consumes the list"
+    let a = [2]int{ 1, 2 }
+    let f = enumerate(a)  // ERROR "enumerate walks a [2]int in place only as the iterable of a for loop over a pair"
+    let mut g = enumerate(ws.into_iter())
+    discard g.next()
+    for p in enumerate(ws) => println(f"{p}")  // ERROR "enumerate walks a List[string] in place only as the iterable of a for loop over a pair"
+}

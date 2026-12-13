@@ -72,7 +72,7 @@ fn halve(x: f16) -> f16 => x * 0.5
 // total of its group. The checker makes every invocation reach each
 // barrier, and each write the tile at its own index.
 @kernel(workgroup: 64)
-fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+fn partial(i: int, xs: []f32, sums: mut []f32, tile: group [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()

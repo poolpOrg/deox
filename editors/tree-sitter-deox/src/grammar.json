@@ -1194,7 +1194,7 @@
                 },
                 {
                   "type": "SYMBOL",
-                  "name": "shared_mode"
+                  "name": "group_mode"
                 }
               ]
             },
@@ -1250,9 +1250,9 @@
         }
       ]
     },
-    "shared_mode": {
+    "group_mode": {
       "type": "STRING",
-      "value": "shared"
+      "value": "group"
     },
     "variadic_modifier": {
       "type": "STRING",
@@ -2815,18 +2815,32 @@
       "type": "SEQ",
       "members": [
         {
-          "type": "STRING",
-          "value": "ref"
-        },
-        {
           "type": "CHOICE",
           "members": [
             {
-              "type": "STRING",
-              "value": "mut"
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "ref"
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "mut"
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                }
+              ]
             },
             {
-              "type": "BLANK"
+              "type": "STRING",
+              "value": "shared"
             }
           ]
         },
@@ -6208,18 +6222,32 @@
         "type": "SEQ",
         "members": [
           {
-            "type": "STRING",
-            "value": "ref"
-          },
-          {
             "type": "CHOICE",
             "members": [
               {
-                "type": "STRING",
-                "value": "mut"
+                "type": "SEQ",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "ref"
+                  },
+                  {
+                    "type": "CHOICE",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": "mut"
+                      },
+                      {
+                        "type": "BLANK"
+                      }
+                    ]
+                  }
+                ]
               },
               {
-                "type": "BLANK"
+                "type": "STRING",
+                "value": "shared"
               }
             ]
           },

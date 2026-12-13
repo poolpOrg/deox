@@ -840,7 +840,7 @@ func shortArm(st ast.Stmt) bool {
 func (p *printer) paramBare(prm *ast.Param) string {
 	mode := ""
 	if prm.Shared {
-		mode = "shared "
+		mode = "group "
 	} else if prm.Mode != ast.Borrow {
 		mode = prm.Mode.String() + " "
 	}
@@ -934,6 +934,9 @@ func (p *printer) typBare(t ast.Type) string {
 	case *ast.TupleType:
 		return "(" + p.typeList(t.Elems) + ")"
 	case *ast.RefType:
+		if t.Shared {
+			return "shared " + p.typ(t.Elem)
+		}
 		if t.Mut {
 			return "ref mut " + p.typ(t.Elem)
 		}
@@ -1165,7 +1168,19 @@ func (p *printer) stmtBare(s ast.Stmt) string {
 	case *ast.IfStmt:
 		return p.ifStmt(s)
 	case *ast.ForStmt:
-		return p.loopHead(s.Attrs, s.Label) + "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
+		pat := p.pattern(s.Pattern)
+		if tp, ok := s.Pattern.(*ast.TuplePat); ok && s.Comma.IsValid() && len(tp.Elems) == 2 {
+			// for i, x in xs stays as written: the checker refuses it,
+			// and deox fix, which knows the type walked, rewrites it
+			// (#1540).
+			pat = p.pattern(tp.Elems[0]) + ", " + p.pattern(tp.Elems[1])
+		}
+		var iter ast.Expr = s.Iter
+		if s.Enumerate != nil {
+			// A checked tree's enumerate(xs): printed as written.
+			iter = s.Enumerate
+		}
+		return p.loopHead(s.Attrs, s.Label) + "for " + pat + " in " + p.expr(iter) + " " + p.block(s.Body)
 	case *ast.WhileStmt:
 		out := p.loopHead(s.Attrs, s.Label) + "while "
 		if s.Let != nil {
@@ -1566,6 +1581,9 @@ func (p *printer) exprBare(e ast.Expr) string {
 		}
 		return s
 	case *ast.RefExpr:
+		if e.Shared {
+			return "shared " + p.expr(e.X)
+		}
 		if e.Mut {
 			return "ref mut " + p.expr(e.X)
 		}

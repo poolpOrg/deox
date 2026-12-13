@@ -1,0 +1,7 @@
+// for i, x in xs, Go's spelling, is kept as written: the checker
+// refuses it and deox fix rewrites it by the type walked (#1540).
+
+fn main() {
+    for i, x in xs => g(i, x)
+    for (i, x) in enumerate(xs.into_iter()) => g(i, x)
+}

@@ -734,6 +734,11 @@ const switchWordsWant = "panic: a runtime.Context made for another runtime: 3 wo
 // interrupt 600 times, each found every answer right.
 const preemptedWant = "switched true, both worked true, wrong answers 0"
 
+// sharedGlobalWant is what testdata/freestanding/sharedglobal prints
+// when the package's box, copied by two preempted contexts, is never
+// freed (#1575).
+const sharedGlobalWant = "switched true, both worked true, drops 0\n"
+
 // checkPreempted holds irqswitchdx's run on machine to what #1057's
 // step 3 is for. Its first line says both contexts computed right
 // across 600 switches; the lines after it are where each interrupt
@@ -852,6 +857,7 @@ func TestCortexMBlink(t *testing.T) {
 	switchScrub, _ := filepath.Abs("testdata/freestanding/switchscrub.dx")
 	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
 	irqSwitchFp, _ := filepath.Abs("testdata/freestanding/irqswitchfp")
+	sharedGlobal, _ := filepath.Abs("testdata/freestanding/sharedglobal")
 	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
@@ -978,6 +984,11 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
 					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
+					// A package-level box both contexts copy keeps its
+					// count: it is frozen at init (#1575, #1455).
+					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
+						t.Errorf("sharedglobal on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, sharedGlobalWant)
+					}
 					// Both contexts compute in floats: the entry saves
 					// s16 to s31 for code that used the FPU (#1057 step
 					// 5, docs/asm.md).
@@ -989,21 +1000,28 @@ func TestCortexMBlink(t *testing.T) {
 					// PendSV must go wrong: what shows that the sums are
 					// in s16 to s31, which a compiler that put them
 					// elsewhere would make the test above pass without.
-					bare := filepath.Join(dir, core+"-"+backend+"-irqswitchfp-bare")
-					copyTree(t, irqSwitchFp, bare)
-					entry := filepath.Join(bare, "entry_arm.dx")
+					// The entry is std/runtime/switch's (#1455): the
+					// program is built against a copy of std with the
+					// saving cut from it, and a cache of its own.
+					std := filepath.Join(dir, core+"-"+backend+"-std-bare")
+					copyTree(t, filepath.Join("..", "..", "std"), std)
+					entry := filepath.Join(std, "runtime", "switch", "entry_none_arm.dx")
 					text, err := os.ReadFile(entry)
 					if err != nil {
 						t.Fatal(err)
 					}
 					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"vp(ush|op)eq \{\{s16-s31\}\}"\n`)
 					if n := len(cut.FindAllIndex(text, -1)); n != 2 {
-						t.Fatalf("irqswitchfp's entry has %d of the saving's two places, want 2", n)
+						t.Fatalf("std/runtime/switch's entry has %d of the saving's two places, want 2", n)
 					}
 					if err := os.WriteFile(entry, cut.ReplaceAll(text, nil), 0o644); err != nil {
 						t.Fatal(err)
 					}
-					out, code = run(bare, "irqswitchfp-bare", "-icount", "shift=0")
+					t.Setenv("DEOX_STD", std)
+					saved := cache
+					cache = t.TempDir()
+					out, code = run(irqSwitchFp, "irqswitchfp-bare", "-icount", "shift=0")
+					cache = saved
 					m := regexp.MustCompile(`wrong answers (\d+)`).FindStringSubmatch(out)
 					if code != 0 || m == nil || m[1] == "0" {
 						t.Errorf("irqswitchfp with no saving in PendSV on %s: exit %d\n%s\nwant wrong answers: the sums are not where the test means them to be", chip.Machine, code, out)
@@ -1120,6 +1138,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")
 			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
+			// A package-level box both contexts copy keeps its
+			// count: it is frozen at init (#1575, #1455).
+			if out, code := run("sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
+				t.Errorf("sharedglobal on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, sharedGlobalWant)
+			}
 		})
 	}
 }
@@ -1693,6 +1716,32 @@ func TestLoop32(t *testing.T) {
 				}
 			}
 			t.Logf("none/%s %s: %d instructions", arch, fn, n)
+		}
+	}
+}
+
+// TestSwitchOtherArch: std/runtime/switch has entries for arm and
+// riscv32 alone (#1455), and no file for another architecture, as a
+// std package builds on a target or is refused there whole
+// (TestStdSortsForNone): a program that imports it, built for another
+// freestanding architecture, stops when it is checked, not when it is
+// linked.
+func TestSwitchOtherArch(t *testing.T) {
+	dir := t.TempDir()
+	src := "import \"ffi\"\nimport \"runtime/switch\"\n\n@align(16) let mut stack: [4096]u32 = [4096]u32{}\n\nfn worker() {\n    loop { }\n}\n\nfn main() {\n    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }\n    switch.run(1000, 0)\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range []string{"none-cortexm33/arm", "none/riscv32"} {
+		if out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx"); code != 0 {
+			t.Errorf("deox check -target %s: exit %d\n%s%s", tg, code, out, errs)
+		}
+	}
+	for _, tg := range []string{"none/riscv64", "none/arm64", "none/amd64"} {
+		out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx")
+		arch := tg[strings.LastIndexByte(tg, '/')+1:]
+		if want := "cannot import \"runtime/switch\": no .dx files in "; code == 0 || !strings.Contains(out+errs, want) || !strings.Contains(out+errs, "for none/"+arch) {
+			t.Errorf("deox check -target %s: exit %d, want an error saying %q\n%s%s", tg, code, want, out, errs)
 		}
 	}
 }

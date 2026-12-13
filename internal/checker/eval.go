@@ -2326,6 +2326,16 @@ func (ev *evaluator) while(s *ast.WhileStmt) {
 	}
 }
 
+// bindWalked binds the element el, the i-th of an array or a list a
+// loop walks, and, for enumerate's walk, its index before it.
+func (ev *evaluator) bindWalked(s *ast.ForStmt, it *IterInfo, i int, el *Value) bool {
+	if !it.Enumerated {
+		return ev.bind(s.Pattern, el, nil, !it.Borrowed)
+	}
+	tp := s.Pattern.(*ast.TuplePat)
+	return ev.bind(tp.Elems[0], &Value{Bits: uint64(i)}, nil, true) && ev.bind(tp.Elems[1], el, nil, !it.Borrowed)
+}
+
 func (ev *evaluator) forStmt(s *ast.ForStmt) {
 	it := ev.info.Iters[s]
 	if it == nil {
@@ -2367,8 +2377,8 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 		if a == nil {
 			return
 		}
-		for _, el := range a.Elems {
-			if !ev.step(s) || !ev.bind(s.Pattern, el, nil, !it.Borrowed) {
+		for i, el := range a.Elems {
+			if !ev.step(s) || !ev.bindWalked(s, it, i, el) {
 				return
 			}
 			ev.block(s.Body)
@@ -2382,8 +2392,8 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 			return
 		}
 		items := append([]*Value(nil), l.Elems...)
-		for _, el := range items {
-			if !ev.step(s) || !ev.bind(s.Pattern, el, nil, !it.Borrowed) {
+		for i, el := range items {
+			if !ev.step(s) || !ev.bindWalked(s, it, i, el) {
 				return
 			}
 			ev.block(s.Body)
@@ -2448,6 +2458,11 @@ func (ev *evaluator) subject(e ast.Expr) (*Value, types.Type) {
 	r, ok := t.(*types.Ref)
 	if !ok || v.Ref == nil {
 		return ev.fail(e, "a match through a handle the evaluator does not hold"), nil
+	}
+	if ev.info.DerefCopies[e] {
+		// A shared T of a value is matched on a copy of its object
+		// (#608 step 12, part 3), which the arms' changes do not reach.
+		return ev.copyOf(e, v.Ref), r.Elem
 	}
 	return v.Ref, r.Elem
 }

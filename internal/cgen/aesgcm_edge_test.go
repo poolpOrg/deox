@@ -136,7 +136,12 @@ func TestAesGcmTailEdge(t *testing.T) {
 			if err != nil {
 				t.Skipf("objdump: %v", err)
 			}
-			body := disasmOf(string(dis), "dxe_crypto_internal_aesgcm_hw_f_tail512")
+			// tail512 holds a secret (Held, #1520), so its code is the
+			// scrub's body, NAME_sb, behind an entry under its name.
+			body := disasmOf(string(dis), "dxe_crypto_internal_aesgcm_hw_f_tail512_sb")
+			if body == "" {
+				body = disasmOf(string(dis), "dxe_crypto_internal_aesgcm_hw_f_tail512")
+			}
 			if body == "" {
 				t.Fatalf("no tail512 in the object")
 			}
@@ -149,8 +154,8 @@ func TestAesGcmTailEdge(t *testing.T) {
 }
 
 // TestAesGcmWipesAtTheOneReturn keeps true what the 512-bit kernels'
-// wipes rest on (#1381): seal512, open512 and tail512 copy their round
-// keys and powers into locals, and wipe them, and tail512's block of
+// wipes rest on (#1381): seal512 and open512 copy their round keys, and
+// tail512 its round keys and powers, into locals, and wipe them, and tail512's block of
 // plaintext on open, just before their one return at the end, not by
 // onexit, whose machinery cost 260 to 290 instructions a call. So
 // between the first copy and that return there is no other return and
@@ -167,8 +172,8 @@ func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 		fn, copy, ret string
 		wipes         []string
 	}{
-		{"seal512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)", "subtle.wipe(&p)", "subtle.wipe(&q)"}},
-		{"open512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)", "subtle.wipe(&p)", "subtle.wipe(&q)"}},
+		{"seal512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)"}},
+		{"open512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)"}},
 		{"tail512", "let mut ps = pw.s512", "return r", []string{"subtle.wipe(&ps)", "subtle.wipe(&pk)", "subtle.wipe(&rk)", "if !seal { subtle.wipe(&blk) }"}},
 	} {
 		at := strings.Index(text, "fn "+k.fn+"(")
@@ -201,6 +206,22 @@ func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 		}
 		if len(last) < len(k.wipes) || strings.Join(last[len(last)-len(k.wipes):], "\n") != strings.Join(k.wipes, "\n") {
 			t.Errorf("%s: the wipes are not right before the return; it ends with:\n%s", k.fn, strings.Join(last[max(0, len(last)-len(k.wipes)):], "\n"))
+		}
+	}
+	// The kernels whose frames hold the powers past the scrub's reach in
+	// a release build hold a secret, so that the scrub zeroes their
+	// frames, their copies and their spills (#1520): seal512 and
+	// open512, and the 256-bit kernels. A probe of the frames holds
+	// what that covers (internal/testrun, TestAesGcmFrames).
+	for _, fn := range []string{"seal512", "open512", "seal256", "open256"} {
+		at := strings.Index(text, "fn "+fn+"(")
+		if at < 0 {
+			t.Fatalf("no %s", fn)
+		}
+		body := text[at:]
+		body = body[:strings.Index(body, "\n}\n")+1]
+		if !strings.Contains(body, "\n    let held = Held{ b: 0 }\n") {
+			t.Errorf("%s holds no Held: the scrub would not reach its frame (#1520)", fn)
 		}
 	}
 }

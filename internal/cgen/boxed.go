@@ -125,6 +125,7 @@ func (g *Gen) optNoneIndex(elem types.Type) int {
 //	mut(cell **pc)      *pc made unique, copying it when shared; the cell
 //	release(cell *c)    one count dropped; the last frees, from a list
 //	share(cell *c)      counted atomically from now on, the value too
+//	freeze(cell *c)     immortal from now on, the value too
 //	none                the immortal None, for an Option
 func (g *Gen) cellFn(elem types.Type, which string) string {
 	name := g.cellName(elem)
@@ -138,8 +139,8 @@ func (g *Gen) cellFn(elem types.Type, which string) string {
 			// payload to set.
 			fmt.Fprintf(&g.protos, "static %s %s_none = { .hdr = { .count = 1, .flags = DX_IMMORTAL }, .val = { .tag = %d } };\n", name, name, none)
 		}
-		fmt.Fprintf(&g.protos, "static %s *%s_box(%s v);\nstatic %s *%s_mut(%s **pc);\nstatic void %s_free(dx_hdr *h);\nstatic void %s_release(%s *c);\nstatic void %s_share(%s *c);\n",
-			name, name, ct, name, name, name, name, name, name, name, name)
+		fmt.Fprintf(&g.protos, "static %s *%s_box(%s v);\nstatic %s *%s_mut(%s **pc);\nstatic void %s_free(dx_hdr *h);\nstatic void %s_release(%s *c);\nstatic void %s_share(%s *c);\nstatic void %s_freeze(%s *c);\n",
+			name, name, ct, name, name, name, name, name, name, name, name, name, name)
 		boxNone := ""
 		if none >= 0 {
 			boxNone = fmt.Sprintf("\tif (v.tag == %d) return &%s_none;\n", none, name)
@@ -165,6 +166,13 @@ func (g *Gen) cellFn(elem types.Type, which string) string {
 			shareVal = fmt.Sprintf("\t%s(&c->val);\n", fn)
 		}
 		fmt.Fprintf(&g.funcs, "static void %s_share(%s *c) {\n\tif (c == NULL || (c->hdr.flags & DX_IMMORTAL)) return;\n\tdx_share(&c->hdr);\n%s}\n\n", name, name, shareVal)
+		freezeVal := ""
+		if fn := g.freezeFn(elem); fn != "" {
+			freezeVal = fmt.Sprintf("\t%s(&c->val);\n", fn)
+		}
+		// Frozen with a package-level value (#1575): copied on the first
+		// change, as a constant's cell is.
+		fmt.Fprintf(&g.funcs, "static void %s_freeze(%s *c) {\n\tif (c == NULL || (c->hdr.flags & DX_IMMORTAL)) return;\n\tdx_freeze(&c->hdr);\n%s}\n\n", name, name, freezeVal)
 	}
 	if which == "none" {
 		return name + "_none"

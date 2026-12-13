@@ -89,10 +89,10 @@ fn values() -> int {
     let color = Color.Green
     let p = Point{ x: 3, y: 4 }
     let pair = (7, "seven")
-    let shared = ref Point{ x: 5, y: 6 }
-    let shared2 = shared.copy()
+    let counted = ref Point{ x: 5, y: 6 }
+    let counted2 = counted.copy()
     let node = ref mut Node{ value: 9, next: None }
-    let w = weak shared
+    let w = weak counted
     let c = chan int(4)
     c <- 11
     c <- 12
@@ -108,7 +108,7 @@ fn values() -> int {
     let half: f16 = 0.1
     let brain: bf16 = 0.1
     let sum = f(1) + add(1) + xs.len() as int + sl.len() as int  // stop: values
-    return sum + (half as f32 + brain as f32) as int + names.len() as int + shared2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
+    return sum + (half as f32 + brain as f32) as int + names.len() as int + counted2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
 }
 
 fn sender(c: chan int) {

@@ -346,6 +346,13 @@ var stdRoots = map[string]map[Cap]string{
 		0: `buggify heal_all host_enter host_leave set_disk set_latency
 			set_net_faults set_partition`,
 	},
+	"runtime/switch": {
+		// The interrupt's and the timer's entries and the switch's
+		// helpers: the core's own timer and registers, on a
+		// freestanding target, and nothing a capability names (#1455).
+		0: `PendSV_Handler SysTick_Handler address irq_off irq_on
+			timer_entry timer_start timer_stop`,
+	},
 	"slices": {
 		0: `copy fill`,
 	},
@@ -385,8 +392,12 @@ var stdRoots = map[string]map[Cap]string{
 		// listeners did through std/js. element_after_patch queues what
 		// ui.focus, blur and scroll_into_view ask of an element of the
 		// mount's document, done when the next patch is applied.
-		0: `apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
-			record_at record_path_at record_path_len record_seq record_take record_text ring_at_frame stop_listening`,
+		// adopt_ops walks the nodes under the mount, ui.hydrate's,
+		// splitting texts and adding an empty one where the view has it;
+		// replay_adopted sends the input and change events of the fields
+		// under it that the person changed before.
+		0: `adopt_ops apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
+			record_at record_path_at record_path_len record_seq record_take record_text replay_adopted ring_at_frame stop_listening`,
 	},
 	"units": {
 		// name is a constant string the checker computes.

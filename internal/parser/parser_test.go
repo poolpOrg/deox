@@ -161,6 +161,20 @@ func TestFString(t *testing.T) {
 	}
 }
 
+// for i, x in xs, Go's spelling, is read as the tuple pattern (i, x)
+// with its comma kept, for the checker to say what deox writes (#1540).
+func TestForComma(t *testing.T) {
+	f := parseOK(t, "fn main() {\n    for i, x in xs => g(i, x)\n}")
+	s := f.Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.ForStmt)
+	tp, ok := s.Pattern.(*ast.TuplePat)
+	if !ok || len(tp.Elems) != 2 || !s.Comma.IsValid() || s.Comma.Col != 10 {
+		t.Fatalf("for i, x: %s", ast.Sprint(s))
+	}
+	if s := parseOK(t, "fn main() {\n    for (i, x) in xs => g(i, x)\n}").Decls[0].(*ast.FuncDecl).Body.Stmts[0].(*ast.ForStmt); s.Comma.IsValid() {
+		t.Fatalf("for (i, x) has no comma of its own: %s", ast.Sprint(s))
+	}
+}
+
 func TestInterfaceReceiverMode(t *testing.T) {
 	f := parseOK(t, "interface It { type Item\n fn next(mut) -> Option[Item] }")
 	d := f.Decls[0].(*ast.InterfaceDecl)
@@ -936,6 +950,72 @@ func TestNewcomerOneError(t *testing.T) {
 	} {
 		if _, err := ParseFile("t.dx", []byte(src)); err != nil {
 			t.Errorf("valid source refused: %v\n%s", err, src)
+		}
+	}
+}
+
+// TestSharedWord: shared is a keyword (#608 step 12, part 1). shared T
+// and shared x are read as ref mut T and ref mut x, marked Shared; a
+// kernel's group memory is group [N]T, and shared [N]T is a handle to an
+// array, which the checker refuses in a kernel; a call x.shared(...) is refused with the edit
+// to agree; and shared as a name gets every keyword's message.
+func TestSharedWord(t *testing.T) {
+	f, err := ParseFile("t.dx", []byte("fn f(h: shared Node) -> shared Node {\n    let n = shared Node{ v: 1 }\n    return n\n}\n@kernel(workgroup: 8) fn k(i: int, tile: group [8]u32) { }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd := f.Decls[0].(*ast.FuncDecl)
+	rt, ok := fd.Params[0].Type.(*ast.RefType)
+	if !ok || !rt.Mut || !rt.Shared {
+		t.Errorf("shared Node: got %#v", fd.Params[0].Type)
+	}
+	if rt, ok := fd.Result.(*ast.RefType); !ok || !rt.Shared {
+		t.Errorf("-> shared Node: got %#v", fd.Result)
+	}
+	let := fd.Body.Stmts[0].(*ast.LetStmt)
+	if re, ok := let.Value.(*ast.RefExpr); !ok || !re.Mut || !re.Shared {
+		t.Errorf("shared Node{...}: got %#v", let.Value)
+	}
+	k := f.Decls[1].(*ast.FuncDecl)
+	if p := k.Params[1]; !p.Shared || p.Mode != ast.Mut {
+		t.Errorf("tile: group [8]u32: Shared %v, mode %v", p.Shared, p.Mode)
+	}
+	for src, want := range map[string]string{
+		"fn f() {\n    let s = x25519.shared(a, b)\n}\n": "x25519.agree(a, b)",
+		"fn f(k: Key) {\n    discard k.shared(p)?\n}\n":  "k.agree(p)?",
+	} {
+		_, perr := ParseFile("t.dx", []byte(src))
+		errs, _ := perr.(ErrorList)
+		if len(errs) != 1 || errs[0].Fix == nil {
+			t.Errorf("%q: want one error with a fix, got %v", src, perr)
+			continue
+		}
+		e := errs[0].Fix.Edits[0]
+		out := src[:e.Off] + e.New + src[e.End:]
+		if !strings.Contains(out, want) {
+			t.Errorf("%q: fixed to %q, want %q", src, out, want)
+		}
+		if _, err := ParseFile("t.dx", []byte(out)); err != nil {
+			t.Errorf("%q: the fixed file does not parse: %v", src, err)
+		}
+	}
+	// shared [N]T in a parameter is a handle to an array, in a kernel
+	// too: the checker, which knows a kernel, refuses it there.
+	for _, src := range []string{"fn keep(buf: shared [4]int) -> shared [4]int => buf", "@kernel(workgroup: 8) fn k(i: int, tile: shared [8]u32) { }"} {
+		f, err := ParseFile("t.dx", []byte(src))
+		if err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		prm := f.Decls[0].(*ast.FuncDecl).Params
+		if rt, ok := prm[len(prm)-1].Type.(*ast.RefType); !ok || !rt.Shared || prm[len(prm)-1].Shared {
+			t.Errorf("%q: the last parameter is %#v", src, prm[len(prm)-1])
+		}
+	}
+	for _, src := range []string{"fn f() {\n    let shared = 1\n}", "fn shared() { }", "struct S {\n    shared: int\n}", "fn f(shared: int) { }"} {
+		want := "shared is a keyword and cannot be used as a name; pick another"
+		if _, err := ParseFile("t.dx", []byte(src)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
 		}
 	}
 }

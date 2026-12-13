@@ -28,6 +28,9 @@ type Options struct {
 	Debug   bool     // -O0 -g rather than -O2
 	Page    bool     // for a web page (deox web): a program that sleeps gets the scheduler
 	JSPI    bool     // deox web -jspi: tasks park through the page's JSPI, with no Asyncify
+	// StripNames cuts the name section from the finished module: a
+	// page's, which keeps it under -g or -names (docs/web-page-size.md).
+	StripNames bool
 }
 
 // Sysroot is where wasi-libc is found when nothing names it: named by
@@ -47,6 +50,76 @@ func Sysroot() string {
 
 // Build writes the module.
 func Build(o Options) error {
+	if err := build(o); err != nil {
+		return err
+	}
+	if !o.StripNames {
+		return nil
+	}
+	data, err := os.ReadFile(o.Out)
+	if err != nil {
+		return err
+	}
+	cut, err := stripNames(data)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(o.Out, cut, 0o755)
+}
+
+// stripNames is the module without its name section, the custom
+// section "name" that gives a trace its functions' names, and with
+// every other section as it was: nothing is optimised again, so the
+// code is the code that had the names (an optimisation without them
+// inlines differently, and a module built so was larger on the LLVM
+// backend, docs/web-page-size.md).
+func stripNames(data []byte) ([]byte, error) {
+	bad := fmt.Errorf("the module is not WebAssembly that can be read")
+	if len(data) < 8 || string(data[:4]) != "\x00asm" {
+		return nil, bad
+	}
+	out := append([]byte{}, data[:8]...)
+	for p := 8; p < len(data); {
+		start := p
+		id := data[p]
+		n, k := uvarint(data[p+1:])
+		if k == 0 {
+			return nil, bad
+		}
+		body := p + 1 + k
+		end := body + int(n)
+		if n > uint64(len(data)) || end > len(data) {
+			return nil, bad
+		}
+		p = end
+		if id == 0 {
+			l, k := uvarint(data[body:end])
+			if k == 0 || body+k+int(l) > end {
+				return nil, bad
+			}
+			if string(data[body+k:body+k+int(l)]) == "name" {
+				continue
+			}
+		}
+		out = append(out, data[start:end]...)
+	}
+	return out, nil
+}
+
+// uvarint reads an unsigned LEB128 number of at most 32 bits, and the
+// bytes it took; 0 bytes when there is none.
+func uvarint(b []byte) (uint64, int) {
+	var v uint64
+	for i := 0; i < len(b) && i < 5; i++ {
+		v |= uint64(b[i]&0x7f) << (7 * i)
+		if b[i] < 0x80 {
+			return v, i + 1
+		}
+	}
+	return 0, 0
+}
+
+func build(o Options) error {
 	t := target.Target{OS: "wasi", Arch: "wasm32"}
 	// $DEOX_WASM_CLANG names the compiler for this target alone: the
 	// sysroot is built for one LLVM, whose wasm-ld it may need (a newer
@@ -293,9 +366,32 @@ func takesNoWasmOpt(clang string) bool {
 // importsFunc reports whether a module imports the function mod.name,
 // from its import section.
 func importsFunc(data []byte, mod, name string) (bool, error) {
+	found := false
+	err := funcImports(data, func(m, f string) bool {
+		found = m == mod && f == name
+		return !found
+	})
+	return found, err
+}
+
+// ImportedModules is the set of modules a module imports a function
+// of: deox web copies a page the JavaScript modules it loads, and the
+// host loads one when the program imports a function of it.
+func ImportedModules(data []byte) (map[string]bool, error) {
+	mods := map[string]bool{}
+	err := funcImports(data, func(m, _ string) bool {
+		mods[m] = true
+		return true
+	})
+	return mods, err
+}
+
+// funcImports calls visit with the module and the name of each function
+// a module imports, from its import section, until visit says false.
+func funcImports(data []byte, visit func(mod, name string) bool) error {
 	bad := fmt.Errorf("the linked module is not WebAssembly that can be read")
 	if len(data) < 8 || string(data[:4]) != "\x00asm" {
-		return false, bad
+		return bad
 	}
 	p := data[8:]
 	uleb := func() (uint32, bool) {
@@ -339,7 +435,7 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 		p = p[1:]
 		size, ok := uleb()
 		if !ok || int(size) > len(p) {
-			return false, bad
+			return bad
 		}
 		if id != 2 {
 			p = p[size:]
@@ -348,18 +444,18 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 		p = p[:size]
 		count, ok := uleb()
 		if !ok {
-			return false, bad
+			return bad
 		}
 		for i := uint32(0); i < count; i++ {
 			m, ok1 := str()
 			f, ok2 := str()
 			if !ok1 || !ok2 || len(p) == 0 {
-				return false, bad
+				return bad
 			}
 			kind := p[0]
 			p = p[1:]
-			if kind == 0 && m == mod && f == name {
-				return true, nil
+			if kind == 0 && !visit(m, f) {
+				return nil
 			}
 			// What follows the kind: a function's type index, a table's
 			// element type and limits, a memory's limits, a global's
@@ -369,7 +465,7 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 				_, ok = uleb()
 			case 1:
 				if len(p) == 0 {
-					return false, bad
+					return bad
 				}
 				p = p[1:]
 				ok = limits()
@@ -377,23 +473,23 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 				ok = limits()
 			case 3:
 				if len(p) < 2 {
-					return false, bad
+					return bad
 				}
 				p = p[2:]
 			case 4:
 				if len(p) == 0 {
-					return false, bad
+					return bad
 				}
 				p = p[1:]
 				_, ok = uleb()
 			default:
-				return false, bad
+				return bad
 			}
 			if !ok {
-				return false, bad
+				return bad
 			}
 		}
-		return false, nil
+		return nil
 	}
-	return false, nil
+	return nil
 }

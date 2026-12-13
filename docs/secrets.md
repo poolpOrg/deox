@@ -1082,11 +1082,11 @@ Each step stands alone, with its own test:
 
    The price, in instructions, against main, amd64: 600,000 calls of
    `chacha20poly1305.seal`, `poly1305.sum` and `aes.ctr` on 64 bytes
-   and 2,000 of `x25519.shared` and `ed25519.sign`, from a `main` that
+   and 2,000 of `x25519.agree` and `ed25519.sign`, from a `main` that
    holds no secret, so that every call is scrubbed (about 5 KiB each):
    4.3 per cent more under the C backend, 5.6 under LLVM. The same
    calls from a `main` that holds a cipher, scrubbed once: 0.9 and 2.3.
-   2,000 `x25519.shared` and `ed25519` signatures by a `Signer`: 2.1
+   2,000 `x25519.agree` and `ed25519` signatures by a `Signer`: 2.1
    and 3.5, the marks. 50 times `chacha20.xor` and `aes` CTR over
    1 MiB: 1.4 and 1.1 per cent fewer.
 
@@ -1108,13 +1108,48 @@ Each step stands alone, with its own test:
      holds one keeps what they left below it for as long as it runs
      (docs/threat-model.md). Held by `ref`, as QUIC holds it, each call
      is scrubbed.
-   - *A known gap: AES-GCM (#1520).* Its 512-bit kernels hold H's
-     powers in plain words, make no mark, and lie deeper under
-     `open_into` than the slack: on the C backend's release build, a
-     forged `open` of 1400 bytes or more leaves pieces of the powers
-     below the call, and the fast build the round keys too; under
-     LLVM, a 64-byte `seal` leaves a few pieces (docs/threat-model.md,
-     the known gaps). The fix is under way.
+   - *The dynamic linker.* A program bound lazily goes through the
+     dynamic linker's resolver on its first call into each function of
+     the C library, and the resolver saves the vector registers in a
+     frame of its own, some kilobytes under the caller: a secret's
+     words were found there, 4 to 24 KB down, past the scrub's reach
+     (#1510). Every executable deox links on an ELF system binds every
+     symbol at start-up (`-z now`, target.LDFlags): `deox build` and
+     `deox run`, `-hardening=off` too, the test, bench and fuzz
+     binaries of `deox test`, and the REPL's host (`TestBindNow`,
+     `TestHardenedELF`, `TestHostBindsNow`).
+   - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
+     `open512` and the 256-bit kernels lie deeper under their callers
+     than the slack, so they hold a byte of secret storage (`Held`):
+     they mark the stack, and the scrub reaches their frames. Every
+     build of both backends then leaves no key material and no
+     plaintext below a call, on every kernel, but the C backend's fast
+     build on the 512-bit kernels, after a seal or a forged open of 511
+     bytes, from the tail kernel, which does not mark: key material
+     from both, every whole block of the seal's plaintext and 4 pieces
+     of the forged open's (docs/threat-model.md, the known gaps;
+     `TestAesGcmFrames`).
+
+     What the marks cost, in instructions a call, exact (one runtime
+     worker, the difference between 2000 and 4000 calls), AES-128,
+     from a caller that holds the cipher by `ref`, against the release
+     build before them; cycles to follow, measured under the load gate:
+
+     | | 255 | 511 | 1400 | 16 KiB |
+     |---|---:|---:|---:|---:|
+     | 512-bit kernels, C, seal / open | 0 / 0 | −10% / −12% | +9% / +9% | +4% / +2.5% |
+     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −14% | +8% / +8% | +2% / +2% |
+     | 256-bit kernels, C, seal / open | 0 / 0 | +11% / +11% | +9% / +9% | +1% / +1% |
+     | 256-bit kernels, LLVM, seal / open | 0 / 0 | +13% / +12% | +10% / +10% | +2% / +2% |
+
+     The 512-bit kernels gain at 511 bytes: a message with no whole
+     turn of 512 bytes no longer enters them, and `seal512` and
+     `open512` read H's powers through the reference, at constant
+     indices, rather than copying 1 KB of them. The 256-bit ones,
+     which a CPU with VAES and no AVX-512 runs, now take the keys and
+     the powers by reference too, and pay the scrub of their frames;
+     they still copy the round keys and the eight powers they use into
+     locals, which the scrub clears and nothing wipes before.
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages

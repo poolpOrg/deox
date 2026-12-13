@@ -11,7 +11,8 @@ import (
 
 // TestHardenedELF checks, on Linux, that a program is built with the
 // mitigations of docs/hardening.md under both backends, and that a
-// program built with -hardening=off still runs.
+// program built with -hardening=off still runs and binds every symbol
+// at start-up.
 func TestHardenedELF(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads an ELF executable of this machine")
@@ -32,12 +33,16 @@ func TestHardenedELF(t *testing.T) {
 			if out, err := exec.Command(bin).Output(); err != nil || string(out) != "hello, world\n" {
 				t.Fatalf("-backend=%s -hardening=%s: the program printed %q, %v", b, h, out, err)
 			}
+			got := elfMitigations(t, bin)
 			if h == "off" {
 				// What is left is the system compiler's defaults, which
-				// differ by distribution.
+				// differ by distribution, and every symbol bound at
+				// start-up, which secrets need (#1510).
+				if !got.now {
+					t.Errorf("-backend=%s -hardening=off: no BIND_NOW: the resolver's frame keeps a secret's words (#1510)", b)
+				}
 				continue
 			}
-			got := elfMitigations(t, bin)
 			if !got.pie || !got.relro || !got.now || got.execStack || !got.canary {
 				t.Errorf("-backend=%s: %+v, want a PIE with RELRO, BIND_NOW, a stack that is not executable and __stack_chk_fail", b, got)
 			}

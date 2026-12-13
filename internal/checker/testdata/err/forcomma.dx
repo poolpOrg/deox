@@ -1,0 +1,31 @@
+// for i, x in xs is Go's spelling of a loop over the index and the
+// element; deox writes one tuple, or one name, and says which by the
+// type walked (#1540). deox fix writes it (cmd/deox's TestFixForComma).
+
+fn main() {
+    let xs = [10, 20]
+    for i, x in xs => println(f"{i} {x}")  // ERROR "deox writes the index and the element as one tuple, from enumerate: for (i, x) in enumerate(xs)"
+    let m = Map[string, int].with_capacity(1)
+    for k, v in m {  // ERROR "deox writes a Map's key and value as one tuple: for (k, v) in m"
+        println(f"{k} {v}")
+    }
+    for _, v in m => println(f"{v}")               // ERROR "for (_, v) in m"
+    for i, x in xs.into_iter() => println(f"{i}")  // ERROR "from enumerate: for (i, x) in enumerate(xs.into_iter())"
+
+    // No index to give.
+    for i, n in 0..3 => println(f"{i}")  // ERROR "deox writes one name before in: a range gives one value a step and has no index, for n in 0..3"
+    let s = Set[int].with_capacity(1)
+    for i, x in s => println(f"{i}")  // ERROR "deox writes one name before in: a Set gives one element a step, in no order, and has no index, for x in s"
+
+    // An array, as a list.
+    let a = [3]int{ 1, 2, 3 }
+    for i, x in a => println(f"{i}")  // ERROR "from enumerate: for (i, x) in enumerate(a)"
+    let t = "abc"
+    for i, c in t + t => println(f"{i}")  // ERROR "for i in 0..(t + t).len() and (t + t)[i]"
+    for i, c in t => println(f"{i}")      // ERROR "deox walks a string by its index: for i in 0..t.len() and t[i]"
+
+    // The index not wanted: one name (TestFixForComma).
+    for _, x in xs => println(f"{x}")    // ERROR "deox writes one name before in when the index is not wanted: for x in xs"
+    for _, x in 0..3 => println(f"{x}")  // ERROR "for x in 0..3"
+    for _, x in s => println(f"{x}")     // ERROR "for x in s"
+}

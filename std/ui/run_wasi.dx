@@ -180,12 +180,41 @@ fn launch[M](cmd: Cmd[M], ch: chan Sent[M], bell: js.Value, subs: mut List[fn() 
 /// not also sent by the browser.
 pub fn run[A: App](mount: dom.Element, state: A) -> A {
     let nothing: Cmd[A.Msg] = none()
-    return start(mount, state, nothing)
+    return begin[A, 0](mount, state, nothing)
 }
 
 /// run, with a command to begin with: what the component asks for
 /// before any message, a first request, the window's events to hear.
 pub fn start[A: App](mount: dom.Element, state: A, first: Cmd[A.Msg]) -> A {
+    return begin[A, 0](mount, state, first)
+}
+
+/// run, for a mount that already holds state's view as ui.html wrote
+/// it, on a server: the page takes those elements over instead of
+/// making them again, and runs the component on them as run does
+/// (docs/hydration.md). state must be the one the server rendered,
+/// made again here from what it was made from. What the person typed
+/// or ticked before the module loaded stays in the document. Where
+/// the document is not the view (another state, HTML the parser
+/// rewrote, a node the view has not), the page says so once on the
+/// console and shows the view anew in place of mount's content, as run
+/// does; attributes the view does not name are left alone, as an
+/// extension's.
+pub fn hydrate[A: App](mount: dom.Element, state: A) -> A {
+    let nothing: Cmd[A.Msg] = none()
+    return begin[A, 1](mount, state, nothing)
+}
+
+/// hydrate, with a command to begin with, as start is run's.
+pub fn hydrate_start[A: App](mount: dom.Element, state: A, first: Cmd[A.Msg]) -> A {
+    return begin[A, 1](mount, state, first)
+}
+
+// The run of start and hydrate: ADOPT, 1 for hydrate's, says whether
+// the first render takes over what mount holds. A value known at the
+// build, so that a page that only runs has an instance with no adopt
+// in it, and imports none of hydrate_wasi.js.
+fn begin[A: App, ADOPT: int](mount: dom.Element, state: A, first: Cmd[A.Msg]) -> A {
     let mut s = state
     let ch = chan Sent[A.Msg](256)
     let bell = js.global().get("EventTarget").new([js.Value][][..]) or panic("ui: the page has no EventTarget")
@@ -199,11 +228,16 @@ pub fn start[A: App](mount: dom.Element, state: A, first: Cmd[A.Msg]) -> A {
     let mut subs = [fn() -> A.Msg][]
     let mut routes = [fn(string) -> A.Msg][]
     let mut stopped = launch(first, ch, bell, &subs, &routes)
-    ops.show(tree)
+    if ADOPT == 1 { ops.adopt(tree) } else { ops.show(tree) }
     // The events listened for, for as long as the loop runs.
     let mut names = [string][]
     heard(tree, &names)
     for name in names { hear_events(mount.value(), bell, name) }
+    // What the person typed or ticked before hydrate took mount over,
+    // now that the handlers hear it (hydrate_wasi.js).
+    if ADOPT == 1 {
+        unsafe { replay_adopted(mount.value()) }
+    }
     // Whether messages were taken since the last render.
     let mut dirty = false
     while !stopped {

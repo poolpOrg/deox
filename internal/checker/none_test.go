@@ -52,11 +52,17 @@ func TestStdSortsForNone(t *testing.T) {
 	// switches its own stacks (#1057), and not for WASI, whose stacks
 	// are the runtime's tasks'.
 	wasiStd = append(wasiStd, "runtime")
+	// The ready-made switch has entries for the Cortex-M33 and riscv32
+	// alone (#1455): no file for any other target.
+	wasiStd = append(wasiStd, "runtime/switch")
 	sort.Strings(wasiStd)
 	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "none", Arch: "riscv64"}, {OS: "none", Arch: "arm"}, {OS: "none", Arch: "riscv32"}, {OS: "wasi", Arch: "wasm32"}} {
 		hosted := hostedStd
 		if tg.IsWasm() {
 			hosted = wasiStd
+		} else if tg.Arch != "arm" && tg.Arch != "riscv32" {
+			hosted = append(append([]string{}, hostedStd...), "runtime/switch")
+			sort.Strings(hosted)
 		}
 		var refused []string
 		for _, name := range pkgs {

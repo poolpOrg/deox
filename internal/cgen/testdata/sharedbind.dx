@@ -1,0 +1,83 @@
+// What a match, an if let and a for bind through a shared T is a copy
+// (#608 step 12, part 3, docs/shared.md question 2): the body may then
+// change the object through any handle, the handle the subject was read
+// through included, and nothing traps. The bindings see the value as it
+// was when the match or the loop began. Both backends give this output
+// (TestLLVMBackend).
+enum State {
+    Open(name: string)
+    Closed
+}
+
+fn (s: mut State) close() => s = State.Closed
+
+struct Conn {
+    state: State
+    items: List[string]
+    seen: Map[string, int]
+    last: [2]int
+    peer: Option[string]
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.name}")
+
+fn main() {
+    let c = shared Conn{ state: State.Open(name: "a"), items: ["x", "y"], seen: [string, int]{
+        "k": 1,
+    }, last: [2]int{ 1, 2 }, peer: Some("p"), name: "conn" }
+    let d = c
+
+    // A match: the arm closes the connection through another handle.
+    match c.state {
+        Open(name) => {
+            d.state = State.Closed
+            println(f"was open {name}")
+        }
+        Closed     => println("closed")
+    }
+    match c.state {
+        Open(name) => println(f"open {name}")
+        Closed     => println("now closed")
+    }
+
+    // An if let: the body takes the peer away through the same handle.
+    if let Some(p) = c.peer {
+        c.peer = None
+        println(f"peer {p}, now {c.peer.is_some()}")
+    }
+
+    // A for over a list: the body pushes to it, the loop walks it as it
+    // was.
+    for x in c.items {
+        d.items.push(x + x)
+        println(f"item {x}")
+    }
+    println(f"{c.items.len()} items")
+
+    // A map and an array.
+    for (k, v) in c.seen {
+        c.seen.insert(k + k, v + 1)
+        println(f"seen {k} {v}")
+    }
+    for n in c.last {
+        d.last[0] += n
+    }
+    println(f"{c.seen.len()} seen, last {c.last[0]}")
+
+    // A match on the handle itself: the object is copied, and the arm
+    // replaces it through another handle.
+    let h = shared State.Open(name: "b")
+    let h2 = h
+    match h {
+        Open(name) => {
+            h2.close()
+            println(f"handle was open {name}")
+        }
+        Closed     => println("handle closed")
+    }
+    if let Closed = h {
+        println("handle now closed")
+    }
+    println("end")
+}

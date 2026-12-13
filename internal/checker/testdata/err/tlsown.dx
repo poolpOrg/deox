@@ -14,8 +14,8 @@ fn dial_many(ctx: tls.Context) { }
 fn main() -> Result[(), tls.Error] {
     let ctx = tls.client_context(tls.config())?
     let tasks = task.group()
-    let shared = ctx.copy()
-    tasks.start(fn() { dial_many(shared.copy()) })
+    let held = ctx.copy()
+    tasks.start(fn() { dial_many(held.copy()) })
     let conn = ctx.client(net.dial("localhost:443")?, "localhost")?
     let twin = conn.copy()                          // ERROR "tls.Conn cannot be copied"
     let done = conn.shaken                          // ERROR "shaken of tls.Conn is not exported"

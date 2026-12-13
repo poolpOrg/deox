@@ -78,7 +78,8 @@ driver_ios='^TestIOSExamples$'
 # TestFixCleanTree, `deox fix -n -target all` over std and the
 # examples on every target: 439 s on a runner, a third of a driver
 # shard by itself, and the cross-targets job's kind of check, so it
-# runs there (job_cross_targets) and not in the driver's shards.
+# runs there (job_cross_targets, its fix leg) and not in the driver's
+# shards.
 driver_fix='^TestFixCleanTree$'
 # SDL3 and llama.cpp have no Android build on the runner, so the
 # examples that import their headers are not built for android.
@@ -578,13 +579,18 @@ job_ios_app_build() {
 
 # The standard library type-checked for every target, against the
 # failures scripts/cross-targets.txt expects (scripts/ci-cross-targets.sh).
+# CROSS_TARGETS_PART=fix runs instead `deox fix -n -target all`, which
+# finds nothing to change in std and the examples (cmd/deox's
+# TestFixCleanTree, out of the driver job); unset, both run.
 job_cross_targets() {
-	local driver
-	driver=$(build_driver)
-	scripts/ci-cross-targets.sh "$driver"
-	# And `deox fix -n -target all` finds nothing to change in std and
-	# the examples (cmd/deox's TestFixCleanTree, out of the driver job).
-	run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
+	local driver part=${CROSS_TARGETS_PART:-}
+	if [ "$part" != fix ]; then
+		driver=$(build_driver)
+		scripts/ci-cross-targets.sh "$driver"
+	fi
+	if [ "$part" != check ]; then
+		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
+	fi
 }
 
 # The standard library's own tests built for wasi/wasm32 by the LLVM
@@ -795,13 +801,15 @@ job_sanitizer() {
 # std/runtime is left out: with_stack_makes_room recurses deeper than
 # the sanitizer's shadow call stack holds (64K frames, fixed). What
 # OpenSSL does under its own locks is suppressed (scripts/tsan.supp).
+# TSAN_PACKAGES names other packages of std instead (ci.yml's tsan-tasks
+# job: sync task context).
 tsan_packages="sync task context time os os/process os/pty net net/http net/https net/http2 net/http3 net/quic net/websocket net/sse net/wss crypto/tls crypto/mldsa database/sql database/sqlite encoding/json regex peg"
 job_sanitize_thread() {
 	local driver b p failed=""
 	driver=$(build_driver)
 	export TSAN_OPTIONS="suppressions=$PWD/scripts/tsan.supp${TSAN_OPTIONS:+ $TSAN_OPTIONS}"
 	for b in c llvm; do
-		for p in $tsan_packages; do
+		for p in ${TSAN_PACKAGES:-$tsan_packages}; do
 			echo "+ DEOX_CFLAGS='-fsanitize=thread -g' $driver test -backend=$b std/$p" >&2
 			DEOX_CFLAGS="-fsanitize=thread -g" "$driver" test -backend=$b "std/$p" || failed="$failed std/$p($b)"
 		done

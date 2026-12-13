@@ -243,3 +243,59 @@ fn f(a: chan int?, b: []int?, c: fn() -> int?, d: List[int?!], e: ref Node!) -> 
               (identifier)))
           (arguments
             (identifier)))))))
+
+====================
+shared handles and a kernel's group memory
+====================
+
+fn f(h: shared Node) -> shared Node {
+    let n = shared Node{ v: 1 }
+    return n
+}
+
+@kernel(workgroup: 8) fn k(i: int, tile: group [8]u32) { }
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (ref_type
+          (type_identifier))))
+    (ref_type
+      (type_identifier))
+    (block
+      (let_declaration
+        (binding_pattern)
+        (ref_expression
+          (struct_literal
+            (identifier)
+            (field_initializer_list
+              (field_initializer
+                (field_identifier)
+                (integer_literal))))))
+      (expression_statement
+        (return_expression
+          (identifier)))))
+  (attribute
+    (identifier)
+    (attribute_arguments
+      (named_argument
+        (identifier)
+        (integer_literal))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (group_mode)
+        (array_type
+          (integer_literal)
+          (type_identifier))))
+    (block)))

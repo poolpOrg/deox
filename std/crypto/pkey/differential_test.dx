@@ -237,7 +237,7 @@ fn raw_public(k: Key) -> string {
     let k = raw_key(nid_x25519, true, secret)
     differ("X25519 public key", x25519.public_key(secret) or panic("a secret of 32 bytes"), raw_public(k))
     let theirs = k.derive(raw_key(nid_x25519, false, peer))
-    match (x25519.shared(secret, peer), theirs) {
+    match (x25519.agree(secret, peer), theirs) {
         (Ok(a), Ok(b))   => differ("X25519", a, b)
         (Err(_), Err(_)) => { }
         (Ok(_), Err(e))  => panic(f"X25519: std agrees on a secret libcrypto refuses: {e.message()}")
