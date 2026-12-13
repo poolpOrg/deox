@@ -1,11 +1,12 @@
 // A component taking over the HTML a server rendered (cmd/deox's
-// TestUIHydrateBrowser, docs/hydration.md, step 1). The page plays the
+// TestUIHydrateBrowser, docs/hydration.md, steps 1 and 2). The page plays the
 // server: it fills a mount with ui.html of the view, with whitespace
 // around it, texts side by side and an empty one. Before ui.hydrate it
 // does what a person and an extension would: a property set on an
 // element, text typed in a field, a ticked box unticked, an attribute
 // of the extension's own. A task then checks the component took those
-// elements over and left all of it, that a click is patched in, and
+// elements over and left all of it, that the model was told what was
+// typed and unticked (the handlers were sent it), that a click is patched in, and
 // that ui.prevent's guard holds. A second run is given HTML of another
 // state: the page builds the view anew, and the task checks it did.
 
@@ -17,12 +18,19 @@ import "ui"
 struct Page {
     n: int
     draft: string
+    ticked: bool
+    // The radio group's choice, and how many changes the select sent.
+    size: int
+    chose: int
     verdict: string
 }
 
 enum Msg {
     Inc
     Draft(text: string)
+    Toggle
+    Pick(i: int)
+    Chose
     Verdict(text: string)
 }
 
@@ -31,6 +39,9 @@ fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
     match m {
         Inc           => p.n += 1
         Draft(text)   => p.draft = text
+        Toggle        => p.ticked = !p.ticked
+        Pick(i)       => p.size = i
+        Chose         => p.chose += 1
         Verdict(text) => {
             p.verdict = text
             return ui.stop()
@@ -46,7 +57,47 @@ fn (p: Page) view() -> ui.Node[Msg] {
         ui.span([ui.id("texts")], [ui.text("a"), ui.text(""), ui.text("b")]),
         ui.button([ui.id("inc"), ui.on_click(Msg.Inc)], [ui.text("+")]),
         ui.input([ui.id("field"), ui.value(p.draft), ui.on_input(fn(s) => Draft(text: s))]),
-        ui.input([ui.id("tick"), ui.input_type("checkbox"), ui.checked(true)]),
+        ui.input([
+            ui.id("tick"),
+            ui.input_type("checkbox"),
+            ui.checked(p.ticked),
+            ui.on_change(Msg.Toggle),
+        ]),
+        // What the model holds of the field and the box.
+        ui.p([ui.id("drafted")], [ui.text(p.draft)]),
+        ui.p([ui.id("ticked")], [ui.text(f"{p.ticked}")]),
+        // A radio group whose server's choice is the last: a replay that
+        // also sent the unticked one its change would end on it.
+        ui.div([], [
+            ui.input([
+                ui.id("size-0"),
+                ui.input_type("radio"),
+                ui.name("size"),
+                ui.checked(p.size == 0),
+                ui.on_change(Msg.Pick(i: 0)),
+            ]),
+            ui.input([
+                ui.id("size-1"),
+                ui.input_type("radio"),
+                ui.name("size"),
+                ui.checked(p.size == 1),
+                ui.on_change(Msg.Pick(i: 1)),
+            ]),
+            ui.input([
+                ui.id("size-2"),
+                ui.input_type("radio"),
+                ui.name("size"),
+                ui.checked(p.size == 2),
+                ui.on_change(Msg.Pick(i: 2)),
+            ]),
+        ]),
+        ui.p([ui.id("sized")], [ui.text(f"{p.size}")]),
+        // A select heard by its change alone.
+        ui.el("select", [ui.id("pick"), ui.on_change(Msg.Chose)], [
+            ui.el("option", [ui.attr("value", "a")], [ui.text("A")]),
+            ui.el("option", [ui.attr("value", "b")], [ui.text("B")]),
+        ]),
+        ui.p([ui.id("chosen")], [ui.text(f"{p.chose}")]),
         ui.el("form", [ui.id("form"), ui.prevent("submit")], []),
         ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
         ui.p([ui.id("report")], [ui.text(p.verdict)]),
@@ -106,6 +157,12 @@ fn taken_over() -> string {
     expect(&wrong, "the server's element", element("count").string_property("mark") or "none", "server")
     expect(&wrong, "the typed text", element("field").input_value(), "typed")
     expect(&wrong, "the unticked box", f"{element("tick").checked()}", "false")
+    // Replayed to the handlers (step 2): the model has both.
+    expect(&wrong, "the model's text", element("drafted").text(), "typed")
+    expect(&wrong, "the model's tick", element("ticked").text(), "false")
+    expect(&wrong, "the radio chosen", f"{element("size-0").checked()}", "true")
+    expect(&wrong, "the model's choice", element("sized").text(), "0")
+    expect(&wrong, "the select's changes", element("chosen").text(), "1")
     let texts = element("texts")
     expect(&wrong, "the texts' nodes", f"{texts.len()}", "3")
     expect(&wrong, "the texts", texts.text(), "ab")
@@ -136,13 +193,15 @@ fn built_anew(first: string) -> string {
 }
 
 fn main() {
-    let start = Page{ n: 0, draft: "", verdict: "" }
+    let start = Page{ n: 0, draft: "", ticked: true, size: 2, chose: 0, verdict: "" }
     let first = served("mount", start)
     // What happened before the module loaded.
     element("count").set_property("mark", js.Value.from_string("server"))
     element("count").set_attr("data-gr-ext", "1")
     element("field").set_input_value("typed")
     element("tick").set_checked(false)
+    element("size-0").set_checked(true)
+    element("pick").set_selected_index(1)
     discard js.promise(fn() -> Result[(), Error] {
         say(taken_over())
         return Ok(())
@@ -150,7 +209,7 @@ fn main() {
     let one = ui.hydrate(first, start)
     first.remove()
     // HTML of another state: the counter at 5.
-    let second = served("mount", Page{ n: 5, draft: "", verdict: "" })
+    let second = served("mount", Page{ n: 5, draft: "", ticked: true, size: 2, chose: 0, verdict: "" })
     element("count").set_property("mark", js.Value.from_string("server"))
     let verdict = one.verdict
     discard js.promise(fn() -> Result[(), Error] {

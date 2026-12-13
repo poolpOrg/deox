@@ -1,6 +1,6 @@
 # A page that takes over the server's HTML (hydration): a design sketch
 
-Status: being built: step 1 is done. It answers docs/components.md's
+Status: being built: steps 1 and 2 are done. It answers docs/components.md's
 open question on hydration with three choices. The user took the
 recommendation of each on 2026-12-13: A, C and F.
 
@@ -250,6 +250,34 @@ keeps").
    the server ticked before the module starts, and checks that the
    field still shows the typed text and the box is still unticked, and
    that the model has both.
+
+   *Done.* After a walk that took the nodes over, hydrate_wasi.js notes
+   each field whose state is not what the server's HTML gave it: an
+   input's or a text area's `value` against its `defaultValue`, a box's
+   `checked` against its `defaultChecked`, a select's options against
+   their `defaultSelected`. Once the component's listeners are in place,
+   the hydrate instance of `begin` calls `replay_adopted`, which sends,
+   in the document's order, the events a browser sent when the person
+   did it: `input` on a field whose text changed; `change` on a box
+   whose tick changed, and on the radio a group's choice moved to, not
+   on the one it left; `input` then `change` on a select whose choice
+   changed. The component hears them as any other: the view's
+   `on_input` is given the text and its `on_change` the change.
+   - A field the view gives no handler keeps its text, and the model
+     does not learn it, as for any field today.
+   - A text field's `on_change`, which a browser sends when the field
+     is left, is not sent: the person has not left it.
+   - Nothing is replayed after a fallback, where the view is built
+     anew.
+   - `TestUIHydrateBrowser` checks the model has the typed text, the
+     untick, a radio group's new choice (the server's is the last, so a
+     change sent to the radio left would end on it) and a select's
+     change heard by `on_change`; with the replay taken out, it fails
+     on each.
+   - What it costs (gzipped, local): a page that hydrates loads
+     hydrate_wasi.js at 1,380 bytes, from 1,097; a page that does not is
+     14 bytes larger on uibench and 15 on examples/todo's module, the
+     call being in the hydrate instance of `begin` alone.
 3. **examples/todo, served with its first render.** A small server
    with std/net/http sends examples/todo's page with the list already
    rendered into the mount, from the same state the page makes again

@@ -801,13 +801,15 @@ job_sanitizer() {
 # std/runtime is left out: with_stack_makes_room recurses deeper than
 # the sanitizer's shadow call stack holds (64K frames, fixed). What
 # OpenSSL does under its own locks is suppressed (scripts/tsan.supp).
+# TSAN_PACKAGES names other packages of std instead (ci.yml's tsan-tasks
+# job: sync task context).
 tsan_packages="sync task context time os os/process os/pty net net/http net/https net/http2 net/http3 net/quic net/websocket net/sse net/wss crypto/tls crypto/mldsa database/sql database/sqlite encoding/json regex peg"
 job_sanitize_thread() {
 	local driver b p failed=""
 	driver=$(build_driver)
 	export TSAN_OPTIONS="suppressions=$PWD/scripts/tsan.supp${TSAN_OPTIONS:+ $TSAN_OPTIONS}"
 	for b in c llvm; do
-		for p in $tsan_packages; do
+		for p in ${TSAN_PACKAGES:-$tsan_packages}; do
 			echo "+ DEOX_CFLAGS='-fsanitize=thread -g' $driver test -backend=$b std/$p" >&2
 			DEOX_CFLAGS="-fsanitize=thread -g" "$driver" test -backend=$b "std/$p" || failed="$failed std/$p($b)"
 		done

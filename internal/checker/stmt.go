@@ -1123,11 +1123,17 @@ func (c *Checker) ifHeader(s *ast.IfStmt) {
 		} else if inner, ok := arenaEnum(st); ok {
 			st, borrow = inner, true
 			c.info.MatchArena[s.Cond] = true
+		} else if inner, ok := c.enumBehindHandle(st); ok && c.copyBehindHandle(s.Cond, st, inner, "to be matched by the if let") {
+			st, borrow = inner, false
+			subj = c.behindHandle(subj)
+			c.info.MatchDeref[s.Cond] = true
 		} else if inner, ok := c.enumBehindHandle(st); ok {
 			c.holdSubject(s.Cond, subj, isMutHandle(st), "this if let")
 			st, borrow = inner, true
 			subj = c.behindHandle(subj)
 			c.info.MatchDeref[s.Cond] = true
+		} else if borrow && !types.IsTrivial(st) && c.copyThroughHandle(s.Cond, subj, st, "to be matched by the if let") {
+			borrow = false // read through a shared T: the bindings own their parts of a copy
 		} else if borrow && !types.IsTrivial(st) {
 			c.holdSubject(s.Cond, subj, false, "this if let")
 		}
@@ -1294,14 +1300,25 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 				// Each round calls next on the iterator, by mut.
 				c.checkMutableOp(iter, "iterate", s.Iter.Pos())
 			}
+			walksCopy := false
 			if ii.Kind == IterNext {
 				c.changeThrough(iter)
+			} else if borrowed && (ii.Kind == IterList || ii.Kind == IterMap || ii.Kind == IterSet || ii.Kind == IterArray) && len(iter.derefs) > 0 && types.IsCopiedWhereTaken(iter.typ) {
+				// A collection read through a shared T: the loop walks
+				// a copy of it, as it was when the loop began, and the
+				// body may change the object through any handle (#608
+				// step 12, part 3). Its elements are borrowed from the
+				// copy, which nothing else reaches.
+				walksCopy = true
+				c.info.ForCopies[s] = true
+				c.info.CopyWhy[s] = "to be walked, read through a shared handle"
+				from = nil
 			} else if borrowed {
 				c.holdXl(s, iter, "", s.Iter.Pos())
 				c.patDerefs = iter.derefs
 			}
 			n0 := len(c.fn.borrows)
-			if borrowed && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
+			if borrowed && !walksCopy && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
 				// The loop reads the collection's storage on every
 				// round, whether or not it binds an element that
 				// borrows, and a push or an insert may move that
@@ -1419,11 +1436,17 @@ func (c *Checker) whileStmt(s *ast.WhileStmt) {
 			} else if inner, ok := arenaEnum(st); ok {
 				st, borrow = inner, true
 				c.info.MatchArena[s.Cond] = true
+			} else if inner, ok := c.enumBehindHandle(st); ok && c.copyBehindHandle(s.Cond, st, inner, "to be matched by the while let") {
+				st, borrow = inner, false
+				subj = c.behindHandle(subj)
+				c.info.MatchDeref[s.Cond] = true
 			} else if inner, ok := c.enumBehindHandle(st); ok {
 				c.holdSubject(s.Cond, subj, isMutHandle(st), "this while let")
 				st, borrow = inner, true
 				subj = c.behindHandle(subj)
 				c.info.MatchDeref[s.Cond] = true
+			} else if borrow && !types.IsTrivial(st) && c.copyThroughHandle(s.Cond, subj, st, "to be matched by the while let") {
+				borrow = false // read through a shared T: each round binds from a copy
 			} else if borrow && !types.IsTrivial(st) {
 				c.holdSubject(s.Cond, subj, false, "this while let")
 			}

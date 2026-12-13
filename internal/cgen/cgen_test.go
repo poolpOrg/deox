@@ -1042,12 +1042,30 @@ func TestPrograms(t *testing.T) {
 			wantOut: "three rounds: depth 3\nsix rounds: returned early at the fifth\n",
 		},
 		{
+			// What a match, an if let and a for bind through a shared T
+			// is a copy (#608 step 12, part 3): the bodies change the
+			// object through any handle, and nothing traps.
+			file:    "sharedbind.dx",
+			dir:     "testdata",
+			wantOut: "was open a\nnow closed\npeer p, now false\nitem x\nitem y\n4 items\nseen k 1\n2 seen, last 4\nhandle was open b\nhandle now closed\nend\ndrop conn\n",
+		},
+		{
+			// A resource bound through a shared T stays a counted
+			// borrow: a change through another handle while it is
+			// live traps (#608 step 12, part 3).
+			file:      "sharedbindxl.dx",
+			dir:       "testdata",
+			wantOut:   "before f\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			// Back-pointers as shared T (#608 step 12, part 4): a parent
 			// and child, a ring of three, a subject and its observers,
 			// each freed by collect_cycles() with one drop each.
 			file:    "sharedcycles.dx",
 			dir:     "testdata",
-			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder docs\ndrop folder root\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
+			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
 		},
 		{
 			// A shared T copied where it is taken, as a value is (#608
@@ -2487,6 +2505,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcopy.dx", must: true},
 		{file: "testdata/selfassign.dx", must: true},
 		{file: "testdata/selfassignsecret.dx", must: true},
+		{file: "testdata/sharedbind.dx", must: true},
+		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
