@@ -1,10 +1,11 @@
 # Inferred borrowed results: a design sketch
 
-Status: parts 2 to 7 done: a value result lies where its body says,
+Status: done, in eight parts: a value result lies where its body says,
 with nothing written, a written `-> borrow T` the body says is refused
 (3b), a slice is a result, `-> []T` (4), a resource or a type
 parameter's result is lent (5), index_mut's result is `-> mut E` (6),
-and the words left are refused where the body says them (7, below). It says what the step is, what the compiler
+the words left are refused where the body says them (7), and the
+prose says so (8, below). It says what the step is, what the compiler
 does today, a rule for each kind of result that is written `-> borrow
 T` now, and the parts in order. The four questions at the end are
 answered: the user took (b) for questions 1 and 2 on 2026-12-09.
@@ -515,6 +516,15 @@ needs a reason a slice may be lent and a file may not.
 8. **The prose.** SPEC §2's status paragraph and §2.9, SYNTAX §1 and
    §5, the reference and the tutorial where they still show a
    borrowed result, the site's pages; #608's step 11 ticked.
+
+   *Done.* SPEC §2's status paragraph says step 11 is built and where
+   the words stay; §2.9 and SYNTAX §1 said so with parts 5 and 7. The
+   reference no longer says a slice or a generic function keeps the
+   word, nor that a result of several parameters names its own with
+   `from`. The site's performance and security pages no longer call
+   step 11 partly built. SYNTAX §5, the tutorial and the chapters
+   showed no written borrowed result. Test: `go test
+   ./internal/tutorial ./internal/doc ./internal/lists`.
 
 ## What it waits for, and what waits for it
 

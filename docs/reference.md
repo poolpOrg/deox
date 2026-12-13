@@ -285,7 +285,7 @@ There is no garbage collector and no lifetime annotation:
   a parameter needs no word: the body says so, and a caller that keeps
   it gets a copy. `-> borrow T` written where the body says it is an
   error that `deox fix` takes out; it stays where the body cannot say
-  it: a generic function, a slice, what an arena made.
+  it: a cycle of calls, a hook, what an arena made.
 - **Bindings of `match`, `if let` and `for` borrow.** A `let` of one
   that is a value keeps a copy; `match own x` moves the payloads out,
   and `match mut x` changes them in place.
@@ -856,7 +856,7 @@ Raw pointers `*T` and `*mut T`, `nil`, and calls into C live in
 with `link "m"`; `import "zlib.h"` reads a C header with clang instead,
 and `deox bind HEADER` prints declarations to keep. C's types are in
 `ffi` (`ffi.c_int`, `ffi.to_cstring(s)`). A result that borrows from
-one of several parameters names it: `-> borrow Row from a`. Inline
+one of several parameters is read from the body: nothing names it. Inline
 assembly is an `asm { amd64 { "pause" } arm64 { "yield" } }` statement
 inside `unsafe`, a block per architecture with typed operands,
 `x = in(reg) v` and `out("rax") t`, named in the template as `{x}`.
