@@ -315,9 +315,10 @@ files; 9 refuses; 10 is the prose.
    end parsing the tree's 2,095 files 2,257,240,151 to 2,432,393,685
    (+7.8%), parsing and formatting them 5,001,383,745 to 5,444,071,621
    (+8.9%), each within 0.3% over the repeats; bench/binarytrees at
-   depth 16 unchanged, 390,166,284 to 389,477,742 with counted boxes
-   and 1,643,888,182 to 1,655,361,649 as values, its instructions
-   identical. Of the front end's cost, what remains is a value handed
+   depth 16 within 0.7%, its instructions identical: 390,166,284 to
+   389,477,742 with counted boxes (-0.2%, spread 0.7% and 0.5%) and
+   1,643,888,182 to 1,655,361,649 as values (+0.7%, spread 0.5% and
+   0.3%). Of the front end's cost, what remains is a value handed
    to a function that keeps it (a copy, since a value parameter is
    never own) and the allocation and count of each node; v = wrap(v)
    moves (the checker's selfAssignMove).
