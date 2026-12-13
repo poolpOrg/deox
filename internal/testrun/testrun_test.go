@@ -5,11 +5,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -78,6 +80,12 @@ func hostCC() string { return target.HostCC(target.OnPath) }
 func stdPackages(t *testing.T, root string) (tested, untested []string) {
 	t.Helper()
 	for _, name := range stdDirs(t, root) {
+		if !hostBuilds(t, filepath.Join(root, filepath.FromSlash(name))) {
+			// Not built for this machine (std/runtime/switch, a
+			// freestanding target's alone): tested by those that run
+			// it, as TestStdPackagesSkipsUnbuilt says.
+			continue
+		}
 		tests, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(name), "*_test.dx"))
 		if err != nil {
 			t.Fatal(err)
@@ -89,6 +97,39 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 		}
 	}
 	return tested, untested
+}
+
+// hostBuilds reports whether a file of dir that is not a test's is
+// for this machine by its name (SPEC §8.5, the suffixes).
+func hostBuilds(t *testing.T, dir string) bool {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		n := e.Name()
+		if strings.HasSuffix(n, ".dx") && !strings.HasSuffix(n, "_test.dx") && checker.FileSelectedFor(target.Host(), n) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestStdPackagesSkipsUnbuilt: a std package none of whose files is
+// for this machine, std/runtime/switch on any hosted one, is left out
+// of TestStdPackages, neither run nor counted as untested (#1455); one
+// that is, std/strings, is in.
+func TestStdPackagesSkipsUnbuilt(t *testing.T) {
+	const root = "../../std"
+	tested, untested := stdPackages(t, root)
+	all := append(append([]string{}, tested...), untested...)
+	if slices.Contains(all, "runtime/switch") {
+		t.Errorf("runtime/switch, which no hosted target builds, is among the packages to test")
+	}
+	if !slices.Contains(tested, "strings") {
+		t.Errorf("strings is not among the packages to test")
+	}
 }
 
 // TestStdPackages runs the @test functions of every standard library

@@ -1,0 +1,24 @@
+// A parameter returned whole is taken and given back, never lent (#608
+// step 11, part 7): deox explain says so where its own would be
+// written. One that only returns a part of a parameter lends the part.
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { discard r.n }
+
+struct Box {
+    r: Res
+}
+
+fn same(x: Res) -> Res => x
+
+fn part(b: Box) -> Res => b.r
+
+fn main() {
+    let r = Res{ n: 1 }
+    let s = same(r)
+    let b = Box{ r: Res{ n: 2 } }
+    println(f"{s.n} {part(b).n}")
+}

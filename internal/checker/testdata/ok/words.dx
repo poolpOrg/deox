@@ -12,7 +12,7 @@ fn width(from: int, to: int) -> int {
     return n
 }
 
-fn (s: Span) start() -> borrow int from s => s.from
+fn (s: Span) start() -> int => s.from
 
 fn make_span(from: int, to: int) -> Span => Span{ from: from, to: to }
 

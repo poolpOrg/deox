@@ -24,7 +24,7 @@ fn sum(xs: []int) -> int {
 // A borrowed result may derive from a slice parameter.
 fn tail(xs: []int) -> []int => xs[1..]
 
-fn shorter(a: []int, b: []int) -> borrow []int from a {
+fn shorter(a: []int, b: []int) -> []int {
     if a.len() < b.len() { return a }
     return a[..b.len()]
 }

@@ -24,7 +24,7 @@ import (
 // capture; one that does not check; and the usage.
 func TestExplain(t *testing.T) {
 	cache := t.TempDir()
-	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows"} {
+	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows", "returned"} {
 		want, err := os.ReadFile(filepath.Join("testdata", "explain", name+".txt"))
 		if err != nil {
 			t.Fatal(err)

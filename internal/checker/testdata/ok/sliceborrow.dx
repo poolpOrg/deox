@@ -19,7 +19,7 @@ fn pick(a: []string, b: []string, i: int) -> string => b[i]
 
 fn name_of(ws: []Word, i: int) -> string => ws[i].text
 
-fn first_int(xs: []int) -> borrow int => xs[0]
+fn first_int(xs: []int) -> int => xs[0]
 
 fn whole(xs: []string) -> []string => xs
 
