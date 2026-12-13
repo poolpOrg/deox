@@ -1049,7 +1049,7 @@ func TestPrograms(t *testing.T) {
 			// each freed by collect_cycles() with one drop each.
 			file:    "sharedcycles.dx",
 			dir:     "testdata",
-			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder docs\ndrop folder root\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
+			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
 		},
 		{
 			// A shared T copied where it is taken, as a value is (#608
