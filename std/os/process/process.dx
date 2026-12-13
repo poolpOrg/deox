@@ -427,7 +427,7 @@ pub fn (p: Pipeline) status() -> int! {
 pub fn (p: Pipeline) capture() -> Result[Output, io.Error] {
     let ran = match p.exec(true, false) {
         Ok(r)                => r
-        Err(NotFound(_))     => return Err(io.Error.NotFound)
+        Err(NotFound(_))     => return Err(io.Error.not_found())
         Err(Io(_, err))      => return Err(err)
         Err(Exit(_, _, why)) => return Err(io.Error.data(why))
     }
@@ -616,8 +616,8 @@ fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bo
 
 // The error of a stage that did not start.
 fn stage_error(s: Command, workdir: string, err: io.Error) -> Error {
-    match err {
-        io.Error.NotFound => {
+    match err.kind {
+        io.Kind.NotFound => {
             // posix_spawn says the same of a directory that is missing.
             let dir = if s.dir != "" { s.dir } else { workdir }
             if dir != "" && !os.exists(dir) { return Io(program: s.cmd, err: io.Error.data(f"no directory {dir}")) }
@@ -627,7 +627,7 @@ fn stage_error(s: Command, workdir: string, err: io.Error) -> Error {
             }
             return NotFound(program: s.cmd)
         }
-        _                 => return Io(program: s.cmd, err: err)
+        _                => return Io(program: s.cmd, err: err)
     }
 }
 

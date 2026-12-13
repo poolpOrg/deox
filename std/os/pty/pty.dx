@@ -64,7 +64,7 @@ pub fn (m: Master) read(max: int) -> Result[string, io.Error] => rt_read(m.file,
 pub fn (m: Master) write(data: string) -> Result[(), io.Error] => m.file.write(data)
 
 /// From now on a read or a write that would wait fails with
-/// io.Error.Cancelled once stop receives or closes.
+/// an io.Error of kind Cancelled once stop receives or closes.
 pub fn (m: mut Master) set_stop(stop: chan ()) => m.file.set_stop(stop)
 
 /// The terminal's size.
@@ -130,7 +130,7 @@ pub fn (s: Session) match_size(tty: os.File) -> Result[term.Size, io.Error] {
 }
 
 /// From now on a read or a write that would wait fails with
-/// io.Error.Cancelled once stop receives or closes.
+/// an io.Error of kind Cancelled once stop receives or closes.
 pub fn (s: mut Session) set_stop(stop: chan ()) => s.master.set_stop(stop)
 
 /// Hangs up on the child (SIGHUP), as closing a terminal's window

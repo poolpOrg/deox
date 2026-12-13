@@ -99,7 +99,7 @@ import "strings"
     assert(stat(root + "/tree/sub")?.modified == 86_400_000_000_000, "a directory's time")
     match set_modified(root + "/nope", 0) {
         Ok(_)  => panic("set_modified of a missing path succeeded")
-        Err(e) => assert(e.message() == io.Error.NotFound.message(), "a missing path is NotFound")
+        Err(e) => assert(e.message() == io.Error.not_found().message(), "a missing path is NotFound")
     }
 
     truncate(f, 4)?
@@ -173,7 +173,7 @@ fn scratch(name: string) -> Result[string, io.Error] {
 fn code_of[T](r: Result[T, io.Error]) -> int {
     return match r {
         Ok(_)  => 0
-        Err(e) => match e {
+        Err(e) => match e.kind {
             NotFound    => -2
             Permission  => -13
             Cancelled   => -125

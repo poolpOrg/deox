@@ -85,7 +85,7 @@ pub fn (e: Error) message() -> string {
 /// context given to the call, not the client's own timeout.
 pub fn is_cancelled(e: Error) -> bool {
     return match e {
-        Io(err) => match err {
+        Io(err) => match err.kind {
             Cancelled => true
             _         => false
         }

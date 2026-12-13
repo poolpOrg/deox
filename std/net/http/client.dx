@@ -453,7 +453,7 @@ pub fn (r: Incoming[S]) text() -> string! {
 pub fn (c: Client) open(req: Request) -> Incoming[net.Conn]! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
-/// that waits then ends with io.Error.Cancelled.
+/// that waits then ends with an io.Error of kind Cancelled.
 pub fn (c: Client) open_ctx(ctx: context.Context, req: Request) -> Incoming[net.Conn]! {
     return c.open_until(req, ctx.done())
 }
