@@ -102,6 +102,7 @@ pub enum Kind {
     Ref
     Mut
     Weak
+    Shared
     From
     Discard
     OrKw
@@ -214,6 +215,7 @@ pub fn (k: Kind) name() -> string {
         Ref       => "ref"
         Mut       => "mut"
         Weak      => "weak"
+        Shared    => "shared"
         From      => "from"
         Discard   => "discard"
         OrKw      => "or"
@@ -288,6 +290,7 @@ pub fn lookup(word: string) -> Kind {
         "ref"      => Ref
         "mut"      => Mut
         "weak"     => Weak
+        "shared"   => Shared
         "discard"  => Discard
         "or"       => OrKw
         "in"       => In

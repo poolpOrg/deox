@@ -25,7 +25,7 @@ fn take(two: ref mut ref mut Counter) { }  // ERROR "ref mut ref mut Counter is 
 
 fn boxed(b: Box[ref mut Counter]) { }  // ERROR "Box[ref mut Counter] has ref mut Counter for T, a handle, and the ref T written at handlehandle.dx:12:8 would make a handle to a handle"
 
-fn shared(r: ref ref Counter) { }  // ERROR "ref ref Counter is a handle to a handle"
+fn share(r: ref ref Counter) { }  // ERROR "ref ref Counter is a handle to a handle"
 
 fn main() {
     let one = ref mut Counter{ n: 1 }

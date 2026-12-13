@@ -136,7 +136,7 @@ fn once(name: string, k: Keys, data: string) -> string {
 // draws its own randomness, so what it computes is checked by
 // decapsulation's vectors in std/crypto/mlkem), the secret.
 fn op(name: string, k: Keys, check: bool) -> string {
-    if name == "x25519" { return x25519.shared(k.xsecret, k.xpeer) or panic("x25519") }
+    if name == "x25519" { return x25519.agree(k.xsecret, k.xpeer) or panic("x25519") }
     if name == "ed25519sign" { return k.ed.sign(k.msg) }
     if name == "ed25519verify" { return if ed25519.verify(k.edpub, k.msg, k.edsig) { "\x01" } else { "\x00" } }
     if name == "mlkem768keygen" {

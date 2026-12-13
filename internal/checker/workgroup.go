@@ -11,7 +11,7 @@ import (
 )
 
 // Workgroups (docs/gpu.md, "Kernels"): `@kernel(workgroup: N)` runs the
-// kernel's invocations in groups of N. A parameter tile: shared [N]T is
+// kernel's invocations in groups of N. A parameter tile: group [N]T is
 // the group's memory, which gpu.Device.run takes no argument for;
 // gpu.local_index() and gpu.group_index() say where an invocation is;
 // gpu.barrier() makes the group's writes before it visible after it.
@@ -184,20 +184,20 @@ func (k *kernelPass) sharedParam(fd *funcDecl, p *types.Param, at token.Pos) boo
 	c := k.c
 	n := KernelWorkgroup(fd.obj)
 	if n == 0 {
-		c.errorf(at, "%s is shared, a group's memory, and %s runs in no group: write @kernel(workgroup: N) before fn %s", p.Name, fd.decl.Name, fd.decl.Name)
+		c.errorf(at, "%s is group memory, and %s runs in no group: write @kernel(workgroup: N) before fn %s", p.Name, fd.decl.Name, fd.decl.Name)
 		return false
 	}
 	at2, ok := p.Type.(*types.Array)
 	if !ok {
-		c.errorf(at, "%s is shared, a group's memory, which is an array of the group's size: write %s: shared [%d]%s", p.Name, p.Name, n, p.Type)
+		c.errorf(at, "%s is group memory, which is an array of the group's size: write %s: group [%d]%s", p.Name, p.Name, n, p.Type)
 		return false
 	}
 	if at2.Len != int64(n) {
-		c.errorf(at, "%s is shared, one element for each invocation of a group of %d, and it has %d: write %s: shared [%d]%s", p.Name, n, at2.Len, p.Name, n, at2.Elem)
+		c.errorf(at, "%s is group memory, one element for each invocation of a group of %d, and it has %d: write %s: group [%d]%s", p.Name, n, at2.Len, p.Name, n, at2.Elem)
 		return false
 	}
 	if !kernelScalar(at2.Elem) {
-		c.errorf(at, "%s is shared memory of %s, and a group's memory holds numbers, bools, Simd values or @c structs of those: %s", p.Name, at2.Elem, kernelTypeWhy(at2.Elem))
+		c.errorf(at, "%s is group memory of %s, and a group's memory holds numbers, bools, Simd values or @c structs of those: %s", p.Name, at2.Elem, kernelTypeWhy(at2.Elem))
 		return false
 	}
 	return true
@@ -377,7 +377,7 @@ func (k *kernelPass) tileWrites(fd *funcDecl, tiles map[*types.Var]bool) {
 				break
 			}
 			if v := tileOf(ix.X); v != nil && (len(ix.Index) != 1 || !own(ix.Index[0])) {
-				c.errorf(ix.At, "%s is shared by the group, and an invocation writes it only at its own place: write %s[gpu.local_index()], and read the others' after a gpu.barrier()", v.Name(), v.Name())
+				c.errorf(ix.At, "%s is group memory, and an invocation writes it only at its own place: write %s[gpu.local_index()], and read the others' after a gpu.barrier()", v.Name(), v.Name())
 			}
 		case *ast.IndexExpr:
 			if tileOf(s.X) != nil {
@@ -396,7 +396,7 @@ func (k *kernelPass) tileWrites(fd *funcDecl, tiles map[*types.Var]bool) {
 			return true
 		}
 		if v, ok := c.info.Uses[id].(*types.Var); ok && tiles[v] {
-			c.errorf(id.At, "%s is shared by the group: index it, %s[gpu.local_index()] to write and %s[k] to read; another function cannot be given it", v.Name(), v.Name(), v.Name())
+			c.errorf(id.At, "%s is group memory: index it, %s[gpu.local_index()] to write and %s[k] to read; another function cannot be given it", v.Name(), v.Name(), v.Name())
 		}
 		return true
 	})

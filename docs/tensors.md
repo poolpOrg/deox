@@ -412,7 +412,7 @@ let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
   buffer; `neg`, `scale`, `relu`; `sum_along` and `sum_to`, one
   invocation an element of the result summing in order; and `matmul`,
   the tiled kernel of bench/matmul/gpu, two tiles of 16 by 16 in
-  shared memory. `exp` and `log` are `math.exp_f32` and
+  group memory. `exp` and `log` are `math.exp_f32` and
   `math.log_f32`, written with `+ - *` so that a kernel computes them
   as the processor does (step 13), and the softmax along the last axis
   takes each line's max and sum in one kernel and each element in

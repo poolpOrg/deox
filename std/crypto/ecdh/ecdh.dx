@@ -4,7 +4,7 @@
 //
 //   let key = ecdh.generate(ecdh.Curve.P256)?
 //   let mine = key.public_key()?                    // 65 bytes to send
-//   let shared = key.shared(theirs)?                // 32 bytes
+//   let secret = key.agree(theirs)?                 // 32 bytes
 //
 // Choose it when the protocol does: TLS, JOSE's ECDH-ES, a peer in a
 // browser or a hardware token. For a protocol of your own, `x25519` is
@@ -14,7 +14,7 @@
 // A public key travels as a point in the forms of SEC 1: uncompressed,
 // 0x04 then x and y (65, 97 or 133 bytes), which is what `public_key`
 // gives and every protocol takes, or compressed, 0x02 or 0x03 then x.
-// `shared` takes the peer's point in either form and refuses, with the
+// `agree` takes the peer's point in either form and refuses, with the
 // library's reason, one that is not on the curve: a point elsewhere is
 // how an attacker extracts a private key bit by bit.
 //
@@ -140,7 +140,7 @@ pub fn (k: PrivateKey) public_key_compressed() -> Result[string, pkey.Error] {
 pub fn (k: PrivateKey) public_der() -> Result[string, pkey.Error] => k.key.public_der()
 
 /// The point of a public key in SubjectPublicKeyInfo DER, in the
-/// uncompressed form, and its curve: what `shared` takes, from what
+/// uncompressed form, and its curve: what `agree` takes, from what
 /// `openssl pkey -pubout` writes.
 pub fn point_from_der(der: string) -> Result[(Curve, string), pkey.Error] {
     let key = pkey.public_from_der(der)?
@@ -152,7 +152,7 @@ pub fn point_from_der(der: string) -> Result[(Curve, string), pkey.Error] {
 /// of the same curve in either form of SEC 1: the x coordinate of the
 /// shared point, at the size of the curve. A point that is not on the
 /// curve is an error.
-pub fn (k: PrivateKey) shared(peer_public: string) -> Result[string, pkey.Error] {
+pub fn (k: PrivateKey) agree(peer_public: string) -> Result[string, pkey.Error] {
     let peer = pkey.public_from_point(k.on.of(), peer_public)?
     return k.key.derive(peer)
 }

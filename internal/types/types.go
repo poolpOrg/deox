@@ -211,7 +211,7 @@ type Param struct {
 	// value is called with every argument, the variadic part as a slice.
 	Variadic bool
 	Default  *Func
-	// Shared marks a kernel's workgroup memory, tile: shared [N]T
+	// Shared marks a kernel's workgroup memory, tile: group [N]T
 	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
 	// for it. It is not part of the function's type either.
 	Shared bool

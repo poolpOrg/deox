@@ -125,9 +125,9 @@ fail it.
 | `crypto/poly1305` | `verify` | `verify_takes_the_same_time` |
 | `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` |
 | `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x25519` | `shared` | `shared_takes_the_same_time_whatever_the_secret`, `shared_takes_the_same_time_whatever_the_peer` |
+| `crypto/x25519` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` |
 | `crypto/x448` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x448` | `shared` | `shared_takes_the_same_time_whatever_the_secret` |
+| `crypto/x448` | `agree` | `agree_takes_the_same_time_whatever_the_secret` |
 
 The tests of a comparison take their input through `ct.forged`
 (std/internal/ct): zero bytes give a forgery that is right except in
@@ -145,7 +145,7 @@ What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
 the length is public. `ed25519.verify` follows RFC 8032 without the
 cofactor, with canonical S and encodings and no point of small order.
-`x25519.shared` refuses an all-zero result. `password.verify_within`
+`x25519.agree` refuses an all-zero result. `password.verify_within`
 refuses a stored hash that asks for more work than its limits, before
 doing any.
 

@@ -9,10 +9,10 @@
 //   send(dk.encapsulation_key().bytes())               // 1184 bytes
 //
 //   let ek = mlkem.encapsulation_key768(received)?     // the sender
-//   let (shared, ct) = ek.encapsulate()                // 32 bytes, 1088 bytes
+//   let (secret, ct) = ek.encapsulate()                // 32 bytes, 1088 bytes
 //   send(ct)
 //
-//   let shared = dk.decapsulate(ct)?                   // the receiver: the same 32 bytes
+//   let secret = dk.decapsulate(ct)?                   // the receiver: the same 32 bytes
 //
 // ML-KEM-768 is the one to use unless a protocol names another: it is
 // what TLS's X25519MLKEM768 carries, and is at NIST's category 3.

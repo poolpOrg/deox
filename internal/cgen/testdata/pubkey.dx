@@ -76,8 +76,8 @@ fn verdict(r: Result[bool, pkey.Error]) -> string {
 
 // A shared secret from keys in DER or PEM, as files carry them.
 fn x_shared(pem: bool, private: string, public: string) -> Result[string, x25519.Error] {
-    if pem { return x25519.shared(x25519.private_from_pem(private)?, x25519.public_from_pem(public)?) }
-    return x25519.shared(x25519.private_from_der(private)?, x25519.public_from_der(public)?)
+    if pem { return x25519.agree(x25519.private_from_pem(private)?, x25519.public_from_pem(public)?) }
+    return x25519.agree(x25519.private_from_der(private)?, x25519.public_from_der(public)?)
 }
 
 fn run_x25519(f: List[string]) -> Result[string, string] {
@@ -86,7 +86,7 @@ fn run_x25519(f: List[string]) -> Result[string, string] {
         "shared-der"       => x_answer(x_shared(false, a, bytes(f[3])?))
         "shared-pem"       => x_answer(x_shared(true, a, bytes(f[3])?))
         "public"           => x_answer(x25519.public_key(a))
-        "shared"           => x_answer(x25519.shared(a, bytes(f[3])?))
+        "shared"           => x_answer(x25519.agree(a, bytes(f[3])?))
         "private-der"      => x_answer(x25519.private_der(a))
         "public-der"       => x_answer(x25519.public_der(a))
         "from-private-der" => x_answer(x25519.private_from_der(a))
@@ -224,27 +224,27 @@ fn ecdh_run(f: List[string]) -> Result[string, pkey.Error] {
     match f[1] {
         "generate"    => return ecdh.generate(dh_curve(f[2]))?.der()
         "public"      => return ecdh.private_from_der(a)?.public_key()
-        "shared"      => return ecdh.private_from_scalar(dh_curve(f[2]), bytes(f[3]) or "")?.shared(bytes(f[4]) or "")
+        "shared"      => return ecdh.private_from_scalar(dh_curve(f[2]), bytes(f[3]) or "")?.agree(bytes(f[4]) or "")
         // The peer's key as a SubjectPublicKeyInfo, which must be on
         // the curve of the scalar.
         "shared-spki" => {
             let key = ecdh.private_from_scalar(dh_curve(f[2]), bytes(f[3]) or "")?
             let (on, point) = ecdh.point_from_der(bytes(f[4]) or "")?
             if on.name() != key.curve().name() { return Err(pkey.Error.WrongKey(want: key.curve().name(), got: on.name())) }
-            return key.shared(point)
+            return key.agree(point)
         }
         "shared-der"  => {
             let key = ecdh.private_from_der(a)?
             let (on, point) = ecdh.point_from_der(bytes(f[3]) or "")?
             if on.name() != key.curve().name() { return Err(pkey.Error.WrongKey(want: key.curve().name(), got: on.name())) }
-            return key.shared(point)
+            return key.agree(point)
         }
         "shared-pem"  => {
             let key = ecdh.private_from_pem(a, "")?
             let der = pem.find(bytes(f[3]) or "", "PUBLIC KEY")? or return Err(pkey.Error.Input(what: "no PUBLIC KEY block"))
             let (on, point) = ecdh.point_from_der(der)?
             if on.name() != key.curve().name() { return Err(pkey.Error.WrongKey(want: key.curve().name(), got: on.name())) }
-            return key.shared(point)
+            return key.agree(point)
         }
         _             => return Err(pkey.Error.Input(what: f"ecdh has no {f[1]}"))
     }

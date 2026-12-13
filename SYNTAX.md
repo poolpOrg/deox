@@ -129,9 +129,9 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
   The two lists are the language after #608. Until its steps 11 and 12
-  land, the compiler differs in five words: it reserves `ref` and
-  `weak`, which `shared` replaces, and does not reserve `shared` yet;
-  and `from` and `borrow` are contextual, in a borrowed result,
+  land, the compiler differs in four words: it also reserves `ref` and
+  `weak`, which `shared` replaces (`shared T` is read as `ref mut T`
+  until then); and `from` and `borrow` are contextual, in a borrowed result,
   `-> borrow T from p`, which step 11 refuses wherever the function's
   body says it: what stays is a cycle of calls, a hook, a function
   with no body and what an arena made (`borrow T` is its type).
