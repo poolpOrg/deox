@@ -1,0 +1,67 @@
+// Two contexts switched by std/runtime/switch's timer interrupt, each
+// copying and dropping one package-level box over and over (#1575,
+// #1455). Nothing of the program is unsafe but the stack it gives the
+// worker. Before the box was marked shared at init its count was plain:
+// an interrupt between a context's load and store of it lost the other's
+// update, a lost increment freed the box while the package still held
+// it, and its drop ran, thousands of times on the M33. Shared, its count
+// moves atomically (ldrex and strex on the M33; on riscv32 without the A
+// extension, a load and a store with interrupts masked), and the drop
+// never runs: the package holds the box to the end.
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+/// The worker's stack, above the runtime's margin.
+@align(16) let mut stack: [4096]u32 = [4096]u32{}
+
+/// The worker's rounds, and the drops of the package's box.
+@export("worked") let mut worked: u32 = 0
+let mut dropped = 0
+
+struct Node {
+    v: int
+}
+
+fn (n: own Node) drop() => dropped += 1
+
+/// The box both contexts copy: made when the program starts, with a
+/// drop, so not frozen when it compiles.
+let common = ref Node{ v: 1 }
+
+/// Eight copies of the box, each dropped at the end of its turn.
+fn churn() -> int {
+    let mut sum = 0
+    for k in 0..8 {
+        let c = common.copy()
+        sum += c.v
+    }
+    return sum
+}
+
+@export("worker") fn worker() {
+    let mut i = 0
+    loop {
+        i += 1
+        discard churn()
+        unsafe { volatile.write(&worked, i as u32) }
+    }
+}
+
+fn main() {
+    unsafe {
+        discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker)
+    }
+    switch.run(tick_base, 63)
+    let mut rounds = 0
+    while switch.interrupts() < 2000 {
+        discard churn()
+        rounds += 1
+    }
+    switch.stop()
+    unsafe {
+        let did = volatile.read(&worked)
+        println(f"switched {switch.interrupts() >= 2000}, both worked {rounds > 0 && did > 0}, drops {dropped}")
+    }
+}
