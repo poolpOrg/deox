@@ -26,7 +26,9 @@ import "strings"
     // The rows are taken twice, and the first pass is not printed: what
     // the setup above computed in frames of its own, and what the first
     // pass of the scan's own calls leaves (under LLVM, H's powers at the
-    // first row, from code the scan runs first), are not the rows'.
+    // first row, from code the scan runs first, and from the dynamic
+    // linker binding its first calls to libc, which spills the vector
+    // registers: #1510), are not the rows'.
     for pass in 0..2 {
         for n in [64, 255, 511, 1400, 16384] {
             for forged in [false, true] {
