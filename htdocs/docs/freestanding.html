@@ -631,11 +631,14 @@ compiled second context and of a panic's cleanups with two contexts,
 two compiled contexts switched by a timer's interrupt ("Preemption",
 below), a secret's scrub across a switch ("The scrub's mark"), the
 floating-point registers in an entry (docs/asm.md), and these docs, on
-the Cortex-M33 and riscv32 boards. What a kernel's contexts still lack
-is #1455: preemption on the other architectures, a ready-made switch
-per architecture, and counts of values shared between contexts. The
-ready-made switch, for those two, is std/runtime/switch (below, "A
-ready-made switch").</p>
+the Cortex-M33 and riscv32 boards. What followed is #1455, closed: the
+ready-made switch for those two is std/runtime/switch (below, "A
+ready-made switch", #1528), and a package-level <code>let</code> is frozen when it
+is initialised, so contexts that copy one move no count (#1575, #1580;
+"Values two contexts both hold", below). Preemption on the 64-bit boot
+kernels (amd64, arm64, riscv64) was set aside by the user on
+2026-12-13: their entries exist, and none switches two compiled
+contexts.</p>
 <p>docs/asm.md's "A whole function in assembly" (#963) lets a program
 switch stacks: a context switch is an <code>extern "c"</code> function written in
 assembly, an interrupt entry an <code>extern "interrupt"</code> one, and its tests
@@ -821,9 +824,13 @@ that switches cooperatively does not do it there.</li>
 <li><strong>Values two contexts both hold.</strong> A box's count is plain, not
 atomic, unless the value crossed a task, which a freestanding
 program has none of: two contexts that both hold one and both drop
-handles to it can lose a count. Each context's values are its own,
-as in the tests; what two contexts share they share through <code>unsafe</code>
-and the <code>atomic</code> package.</li>
+handles to it can lose a count. A package-level <code>let</code> is the
+exception: what it holds is frozen when it is initialised, before
+any second context runs, so contexts copying one never move its
+count (#1575; <code>testdata/freestanding/sharedglobal</code>, on the M33 and
+riscv32, both backends). Otherwise each context's values are its
+own, as in the tests; what two contexts share they share through
+<code>unsafe</code> and the <code>atomic</code> package, which stays the programmer's.</li>
 <li><strong>The stack's bounds.</strong> <code>runtime.stack_context(low, size)</code> makes a
 stack's <code>Context</code> and refuses one at 0, one not 16-aligned, and one
 no larger than the runtime's margin (<code>runtime.stack_margin()</code>); what
@@ -927,7 +934,7 @@ contexts computing in floats, switched by the timer, on the M33
 under both backends, wrong without the saving.</li>
 <li><strong>The docs</strong>: this section's status, "Stacks" above, docs/asm.md's
 limits, and the systems persona's "not yet" line. <em>Done.</em> The
-persona's line names what is left, #1455.</li>
+persona's line named what was left, #1455, since closed.</li>
 </ol>
 <h3 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h3>
 <ol>
