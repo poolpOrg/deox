@@ -385,7 +385,7 @@ pub fn request_to(method: string, u: url.Url, body: string) -> Request {
 pub fn streaming_request[P: Producer + shareable](method: string, target: string, content_type: string, p: P) -> Request! {
     let mut r = request(method, target, "")?
     r.headers.set("Content-Type", content_type)
-    r.producer = Some(Making{ p: Some(p), t: None })
+    r.producer = Some(making(Some(p), None))
     return Ok(r)
 }
 
@@ -463,25 +463,49 @@ pub struct Response {
     producer: Making?
 }
 
-// A Producer, or a Trailing, held in a Response or a Request, which
-// cross tasks. An interface value is not shareable whatever it holds;
-// this one holds what streaming bounded to be. One of the two is set.
+// A Producer, or a Trailing, which a Response or a Request holds and
+// which crosses tasks with it. An interface value is not shareable
+// whatever it holds; this one holds what streaming bounded to be. One
+// of the two is set.
 @shareable
-struct Making {
+struct Held {
     p: Producer?
     t: Trailing?
 }
 
+// What makes a streaming body, behind a lock: copies of the Request or
+// the Response share the one producer, which next advances in place,
+// under the lock, whichever copy and task asks. Nothing is copied, so
+// an interface value's copy, which is its own (SPEC §3), never stands
+// for the producer (#1497). A producer may park in next: the lock is a
+// task's, and a task that waits for it parks too.
+struct Making {
+    held: sync.Mutex[Held]
+}
+
+fn making(p: Producer?, t: Trailing?) -> Making => Making{ held: sync.mutex(Held{ p: p, t: t }) }
+
 fn (m: Making) next(stop: chan ()) -> string?! {
-    if let Some(p) = m.p {
-        let mut q = p.copy()
-        return q.next(stop)
-    }
-    if let Some(t) = m.t {
-        let mut q = t.copy()
-        return q.next(stop)
-    }
-    return Ok(None)
+    return m.held.get(fn(h: mut Held) -> string?! {
+        match mut h.p {
+            Some(p) => return p.next(stop)
+            None    => { }
+        }
+        match mut h.t {
+            Some(t) => return t.next(stop)
+            None    => { }
+        }
+        return Ok(None)
+    })
+}
+
+// The trailers a Trailing gives once its body has ended, read under the
+// lock next takes.
+fn (m: Making) trailers() -> Headers {
+    return m.held.get(fn(h: mut Held) -> Headers {
+        if let Some(t) = h.t { return t.trailers() }
+        return headers()
+    })
 }
 
 /// What makes the body of a streaming response or request a piece at
@@ -511,7 +535,7 @@ pub interface Trailing {
 /// HEAD, a 204 and a 304 get none.
 pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: string, p: P) -> Response {
     let mut r = typed(status, content_type, "")
-    r.producer = Some(Making{ p: None, t: Some(p) })
+    r.producer = Some(making(None, Some(p)))
     return r
 }
 
@@ -519,9 +543,7 @@ pub fn streaming_trailed[P: Trailing + shareable](status: int, content_type: str
 /// after the body and the response's own trailers; none for any other
 /// response. Asked for once produce has returned None.
 pub fn (r: Response) produced_trailers() -> Headers {
-    if let Some(m) = r.producer {
-        if let Some(t) = m.t { return t.trailers() }
-    }
+    if let Some(m) = r.producer { return m.trailers() }
     return headers()
 }
 
@@ -537,7 +559,7 @@ pub fn (r: Response) produced_trailers() -> Headers {
 /// the response follow the last chunk.
 pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: P) -> Response {
     let mut r = typed(status, content_type, "")
-    r.producer = Some(Making{ p: Some(p), t: None })
+    r.producer = Some(making(Some(p), None))
     return r
 }
 

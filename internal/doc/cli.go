@@ -98,7 +98,10 @@ func targetFor(name string, getenv func(string) string) (platform.Target, error)
 	}
 	o, a := getenv("DEOX_OS"), getenv("DEOX_ARCH")
 	if o == "" && a == "" {
-		return platform.Host(), nil
+		// The zero value, which is the host's, and lets a package with
+		// no files of the host's be documented for a freestanding
+		// target instead (freestandingDocs).
+		return platform.Target{}, nil
 	}
 	h := platform.Host()
 	if o == "" {
@@ -168,7 +171,12 @@ func (c *cli) stdPackages() ([]target, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") || !checker.FileSelectedFor(c.opts.Target, d.Name()) {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") {
+			return nil
+		}
+		// A package for freestanding targets alone is listed too, as
+		// Build documents it (freestandingDocs).
+		if !checker.FileSelectedFor(c.opts.Target, d.Name()) && (c.opts.Target != (platform.Target{}) || !checker.FileSelectedFor(freestandingDocs, d.Name())) {
 			return nil
 		}
 		dir := filepath.Dir(path)

@@ -36,8 +36,14 @@ type LiesIn struct {
 // function whose result is a value; a closure's returns are its own.
 func (c *Checker) noteLie(op *operand) {
 	fs := c.fn
-	if fs == nil || fs.outer != nil || fs.fn == nil || fs.sig == nil || fs.sig.Result == nil || isView(fs.sig.Result) {
+	if fs == nil || fs.outer != nil || fs.fn == nil || fs.sig == nil || fs.sig.Result == nil {
 		return
+	}
+	if isView(fs.sig.Result) {
+		fd, _ := c.funcDeclOf(fs.fn)
+		if !severalSlice(fd) {
+			return
+		}
 	}
 	if types.IsValue(fs.sig.Result) && types.IsTrivial(fs.sig.Result) {
 		return
@@ -71,6 +77,12 @@ func (c *Checker) noteLie(op *operand) {
 	}
 	for _, p := range places {
 		r := borrowRoot(p.root)
+		if r != nil && r.IsParam && fs.lies != nil && r != fs.lies && fs.liesOther == nil {
+			fs.liesOther = r
+		}
+		if r != nil && !r.IsParam && !r.Borrowed && fs.liesLocal == nil {
+			fs.liesLocal = r
+		}
 		if r == nil || !r.IsParam || (fs.lies != nil && r != fs.lies) {
 			fs.liesNot = true
 			return
@@ -86,6 +98,13 @@ func (c *Checker) noteLie(op *operand) {
 func (c *Checker) recordLie(fd *funcDecl, fs *funcState) {
 	if fd == nil || fd.obj == nil {
 		return
+	}
+	fd.liesBoth, fd.liesLocal = [2]string{}, ""
+	if fs.lies != nil && fs.liesOther != nil {
+		fd.liesBoth = [2]string{fs.lies.Name(), fs.liesOther.Name()}
+	}
+	if fs.liesLocal != nil {
+		fd.liesLocal = fs.liesLocal.Name()
 	}
 	if fs.lies == nil || fs.liesNot {
 		delete(c.info.Lies, fd.obj)
@@ -197,11 +216,11 @@ var hooks = map[string]bool{
 
 // liesQualify says whether fd may take the result its body says.
 func (c *Checker) liesQualify(fd *funcDecl) bool {
-	if !liesRule(fd) && !lendRule(fd) {
+	if !liesRule(fd) && !lendRule(fd) && !slicesFrom(fd) {
 		return false
 	}
-	if fd.obj.Sig.ResultBorrow && !fd.liesTaken {
-		return false // written: what is written stays (writtenLies)
+	if fd.obj.Sig.ResultBorrow && !fd.liesTaken && !slicesFrom(fd) {
+		return false // written: what is written stays (writtenLies); a slice borrows by its type
 	}
 	return !c.lies.stale[fd]
 }
@@ -321,7 +340,7 @@ func (c *Checker) lendRead(fn *types.Func) {
 		return
 	}
 	fd, _ := c.funcDeclOf(fn)
-	if fd == nil || fd.checked || !lendRule(fd) {
+	if fd == nil || fd.checked || !(lendRule(fd) || slicesFrom(fd)) {
 		return
 	}
 	c.staleLie(fd)
@@ -340,11 +359,20 @@ func (c *Checker) learnLie(fd *funcDecl) bool {
 		if prm := liesParam(fd.obj.Sig, in); ok && prm != nil && prm.Mode == ast.Borrow && in.Param == fd.obj.Sig.From {
 			return false
 		}
-		fd.obj.Sig.ResultBorrow, fd.obj.Sig.From = false, ""
+		if isSlice(fd.obj.Sig.Result) {
+			// A slice is a borrow by its type: only which parameter it
+			// views goes back to the body (part 7).
+			fd.obj.Sig.From = ""
+		} else {
+			fd.obj.Sig.ResultBorrow, fd.obj.Sig.From = false, ""
+		}
 		fd.obj.LiesInferred, fd.obj.LiesLent = false, false
 		fd.liesTaken = false
 		c.staleLie(fd) // and it does not take one again
 		return true
+	}
+	if slicesFrom(fd) && fd.obj.Sig.From == "" {
+		return c.learnSliceFrom(fd)
 	}
 	if !c.liesQualify(fd) {
 		return false
@@ -367,6 +395,184 @@ func (c *Checker) learnLie(fd *funcDecl) bool {
 	}
 	fd.liesTaken = true
 	return true
+}
+
+// wholeLent refuses `-> borrow T` on a function that returns the
+// parameter it names whole, of a type that is not a value (part 7): a
+// function that returns a parameter whole takes it (step 10's move), so
+// the word no longer says what the body does. There is no fix: a
+// function that lends a part returns the part, and one that takes the
+// parameter and gives it back is written without the word, and its
+// callers then give it.
+func (c *Checker) wholeLent(op *operand, pos token.Pos) bool {
+	fs := c.fn
+	if fs == nil || fs.outer != nil || fs.fn == nil || fs.sig == nil || !fs.sig.ResultBorrow || fs.sig.ResultMut || fs.sig.From == "" {
+		return false
+	}
+	sig := fs.sig
+	if types.IsValue(sig.Result) || arenaView(sig.Result) || isView(sig.Result) {
+		return false
+	}
+	fd, _ := c.funcDeclOf(fs.fn)
+	if fd == nil || fd.decl == nil {
+		return false
+	}
+	if _, written := fd.decl.Result.(*ast.BorrowType); !written || (sig.Recv != nil && hooks[fd.decl.Name]) {
+		return false
+	}
+	id, ok := unparenExpr(op.expr).(*ast.Ident)
+	if !ok || op.v == nil || !op.v.IsParam || id.Name != sig.From {
+		return false
+	}
+	c.errorf(pos, "%s returns its parameter %s whole: a function that returns a parameter whole takes it, and -> borrow %s does not lend it back; to lend a part, return the part and write -> %s; to take %s and give it back, write -> %s, and a call gives %s", fd.decl.Name, id.Name, sig.Result, sig.Result, id.Name, sig.Result, id.Name)
+	return true
+}
+
+// writtenTrivial refuses -> borrow T on a trivial result, whose value a
+// caller reads as a copy wherever it lies (part 7): the word says
+// nothing, and deox fix takes it out, with its `from p`. It reports
+// whether it did. A hook, a function with no body, an export and what
+// an arena made keep it.
+func (c *Checker) writtenTrivial(fd *funcDecl, written *ast.BorrowType) bool {
+	if fd == nil || fd.obj == nil || fd.obj.Sig == nil || fd.decl.Body == nil || fd.decl.ResultMut {
+		return false
+	}
+	sig := fd.obj.Sig
+	if sig.Result == nil || !types.IsValue(sig.Result) || !types.IsTrivial(sig.Result) || types.IsArenaView(sig.Result) || isView(sig.Result) {
+		return false
+	}
+	if sig.Recv != nil && hooks[fd.decl.Name] {
+		return false
+	}
+	for _, a := range fd.decl.Attrs {
+		switch a.Name {
+		case "export", "c", "js", "builtin", "kernel":
+			return false
+		}
+	}
+	d := fd.decl
+	c.file = fd.file
+	fix := &token.Fix{Title: "Take out borrow: a trivial result is a copy", Edits: []token.Edit{{File: fd.file, Off: written.At.Offset, End: written.Elem.Pos().Offset}}}
+	words := "-> borrow " + sig.Result.String()
+	if d.From != "" {
+		fix.Edits = append(fix.Edits, token.Edit{File: fd.file, Off: d.FromAt.Offset, End: d.FromEnd.Offset})
+		words += " from " + d.From
+	}
+	c.fixf(written.At, fix, "%s's result is a %s, which a caller reads as a copy wherever it lies: %s says nothing; write -> %s", d.Name, sig.Result, words, sig.Result)
+	return true
+}
+
+// Part 7: a slice result of a function that borrows several parameters
+// and no receiver views the one its body's returns are all parts of:
+// `from p` is read from the body, as part 5 reads a lent result, and
+// with the same care for what reads the signature before the body has
+// said it (staleLie, lendRead). Two parameters, a value the function
+// made, or a read before the body settles leave it nothing to view, and
+// the function is refused with the reason.
+
+// slicesFrom says whether fd is such a function, whose `from` is not
+// written.
+func slicesFrom(fd *funcDecl) bool {
+	if !severalSlice(fd) || fd.decl.From != "" {
+		return false
+	}
+	_, written := fd.decl.Result.(*ast.BorrowType)
+	return !written
+}
+
+// severalSlice says whether fd returns a slice and borrows several
+// parameters and no receiver, its `from` written or not.
+func severalSlice(fd *funcDecl) bool {
+	if fd == nil || fd.obj == nil || fd.decl == nil || fd.decl.Body == nil || fd.obj.Sig == nil {
+		return false
+	}
+	sig := fd.obj.Sig
+	if !isSlice(sig.Result) {
+		return false
+	}
+	if fd.decl.Receiver != nil && fd.decl.Receiver.Mode == ast.Borrow {
+		return false
+	}
+	n := 0
+	for _, prm := range sig.Params {
+		if prm.Mode == ast.Borrow && (!types.IsTrivial(prm.Type) || isView(prm.Type)) {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// learnSliceFrom sets fd's `from` from its body: true when it did, and
+// the body is to be checked again against it. When it cannot, the
+// package's check says why, once every body is checked (sayUnlent).
+func (c *Checker) learnSliceFrom(fd *funcDecl) bool {
+	sig := fd.obj.Sig
+	in, ok := c.info.Lies[fd.obj]
+	if !ok || c.lies.stale[fd] {
+		return false
+	}
+	if prm := liesParam(sig, in); prm == nil || prm.Mode != ast.Borrow {
+		return false
+	}
+	sig.From = in.Param
+	fd.liesTaken = true
+	return true
+}
+
+// unsaidCallee is the name of a function fd's body names whose slice is
+// lent from a parameter its body has not said, or "": of several, the
+// one declared first, so that the message is the same on every run.
+func (c *Checker) unsaidCallee(fd *funcDecl) string {
+	var best *funcDecl
+	for g := range c.lies.refs[fd.obj] {
+		gd, _ := c.funcDeclOf(g)
+		if gd == nil || gd == fd || !slicesFrom(gd) || g.Sig == nil || g.Sig.From != "" {
+			continue
+		}
+		if best == nil || gd.file < best.file || gd.file == best.file && gd.decl.At.Offset < best.decl.At.Offset {
+			best = gd
+		}
+	}
+	if best == nil {
+		return ""
+	}
+	return best.decl.Name
+}
+
+// sayUnlent refuses, once every body of p is checked, a slice whose
+// body did not say the one parameter it views, and a resource the body
+// returns from two parameters: one is lent from one parameter (part 7).
+// A generic result is not refused here: without the lend it is copied,
+// as before part 5, for a type that is a value.
+func (c *Checker) sayUnlent(p *pkg) {
+	for _, fd := range p.funcs {
+		if fd.obj == nil || fd.obj.Sig == nil {
+			continue
+		}
+		sig, d := fd.obj.Sig, fd.decl
+		c.file = fd.file
+		switch {
+		case slicesFrom(fd) && sig.From == "":
+			switch {
+			case fd.liesBoth[0] != "":
+				c.errorf(d.At, "%s returns a part of %s on one path and of %s on another; a slice is lent from one parameter: return a List, or take the two apart", d.Name, fd.liesBoth[0], fd.liesBoth[1])
+			case fd.liesLocal != "":
+				c.errorf(d.At, "%s returns a slice of %s, made in this function, which does not outlive it; return a List", d.Name, fd.liesLocal)
+			case c.lies.stale[fd]:
+				c.errorf(d.At, "%s is called before its body says which parameter its slice views (by itself, through a cycle of calls, as an interface's method or as a value); write -> borrow %s from the parameter it views", d.Name, sig.Result)
+			default:
+				// A return of a call of another function whose slice is
+				// still unsaid, in a cycle, waits on that one's word.
+				if g := c.unsaidCallee(fd); g != "" {
+					c.errorf(d.At, "%s returns a slice that %s gives, which does not yet say which parameter it views: once %s writes from, %s reads it", d.Name, g, g, d.Name)
+					break
+				}
+				c.errorf(d.At, "%s returns a slice that is a part of none of its parameters; return a List", d.Name)
+			}
+		case lendRule(fd) && !fd.liesTaken && fd.liesBoth[0] != "" && !types.IsValue(sig.Result) && !mentionsParam(sig.Result, func(*types.TypeParam) bool { return true }):
+			c.errorf(d.At, "%s returns a part of %s on one path and of %s on another; a resource is lent from one parameter: return a value of its own, or take the two apart", d.Name, fd.liesBoth[0], fd.liesBoth[1])
+		}
+	}
 }
 
 // staleLie notes that a call read fd before its body settled.
@@ -453,7 +659,10 @@ func (c *Checker) onCycle(fn *types.Func) bool {
 func (c *Checker) writtenLies(p *pkg) {
 	for _, fd := range p.funcs {
 		written, ok := fd.decl.Result.(*ast.BorrowType)
-		if !ok || !(liesRule(fd) || lendRule(fd)) || fd.liesTaken || fd.obj.LiesInferred || fd.obj.LiesLent || fd.decl.ResultMut || !written.At.IsValid() {
+		if ok && written.At.IsValid() && c.writtenTrivial(fd, written) {
+			continue
+		}
+		if !ok || !(liesRule(fd) || lendRule(fd) || severalSlice(fd)) || fd.liesTaken || fd.obj.LiesInferred || fd.obj.LiesLent || fd.decl.ResultMut || !written.At.IsValid() {
 			continue
 		}
 		sig := fd.obj.Sig

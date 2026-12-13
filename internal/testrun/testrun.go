@@ -232,6 +232,12 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 	}
 	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target, With: opts.With}, dir)
+	if notBuiltFor(dir, errs) {
+		// A package for other targets alone, as std/runtime/switch is
+		// for freestanding ones (#1455): not built here, no failure.
+		fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
+		return &Result{}, nil
+	}
 	if len(errs) > 0 {
 		for _, e := range errs {
 			fmt.Fprintln(out, e)

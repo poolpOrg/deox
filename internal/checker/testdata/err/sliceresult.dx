@@ -28,7 +28,8 @@ fn nothing_given(n: int) -> []int {  // ERROR "nothing_given returns a slice, wh
     return xs[..]
 }
 
-fn which(a: []int, b: []int) -> []int {  // ERROR "which returns a slice and borrows a and b; say which it views with '-> borrow []int from a'"
+// Two borrowed parameters: the body says which it views (part 7).
+fn which(a: []int, b: []int) -> []int {
     return a
 }
 

@@ -28,7 +28,7 @@ fn ret(x: Named) -> Named { return x }                             // keeps x
 fn later(x: Named) -> fn() -> string { return fn() => x.title() }  // keeps x
 fn poke(x: Counter) { x.bump() }                                   // ERROR "the method takes its receiver by mut and x is immutable"
 fn twice(x: mut Counter) { x.bump() }
-fn same(x: Named) -> borrow Named { return x }
+fn same(x: Named) -> borrow Named { return x }                    // ERROR "same returns its parameter x whole: a function that returns a parameter whole takes it"
 fn inner(cats: List[Cat]) -> borrow Named { return cats[0] }      // ERROR "cannot return a Cat as a borrowed Named"
 fn either(cats: List[Cat], n: int) -> string {
     let r: Named = if n > 0 { cats[0] } else { cats[1] }           // a value: the box holds a copy (ok/boxcopy.dx)
