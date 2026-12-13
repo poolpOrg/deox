@@ -493,7 +493,7 @@ fn summary(a: Archive) -> string {
     // refusal is an io.Error of kind Data that says so.
     let mut w = writer(Mem{ sb: "" })
     match w.write("stray") {
-        Err(io.Error{ kind: Data(why), op: _, path: _ }) => {
+        Err(io.Error{ kind: Data(why), op: _, path: _, to: _ }) => {
             assert(strings.starts_with(why, "zip: "), why)
             same(why, w.failure())
         }

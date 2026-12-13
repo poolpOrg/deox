@@ -80,7 +80,7 @@ func ioCtorName(kind string) string {
 // kindPat: a struct pattern, the user's choice on #1480, which binds a
 // kind's payload too, Other(code) and Data(why), as a guard could not.
 func ioNestedPattern(errName, kindPat string) string {
-	return errName + "{ kind: " + kindPat + ", op: _, path: _ }"
+	return errName + "{ kind: " + kindPat + ", op: _, path: _, to: _ }"
 }
 
 // ioErrName is how the current package writes io.Error.

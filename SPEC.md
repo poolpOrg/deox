@@ -4380,13 +4380,18 @@ its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
 Since #1480 an `io.Error` is a struct, `Error{ kind: Kind, op: string,
-path: string }`: its kind is the enum above, `io.Kind`, and the
-operation and the path or address it went wrong on, as the call was
-given them, which `message()` puts before the kind's words, "open
-/nope/missing.txt: not found". A match asks `e.kind`, two errors are
-compared by their kinds, and `io.Error.not_found()`, `permission()`,
-`cancelled()`, `other(code)` and `data(why)` make one that names
-neither. deox fix rewrites what was written against the enum.
+path: string, to: string }`: its kind is the enum above, `io.Kind`,
+and the operation and the path or address it went wrong on, as the
+call was given them, which `message()` puts before the kind's words,
+"open /nope/missing.txt: not found". A call of two paths, `rename` or
+`hard_link`, has its source in `path` and its destination in `to`,
+which is "" for every other call; the message shows both, quoting
+each when either holds a space or anything a path is quoted for. A
+match asks `e.kind`, two errors are compared by their kinds, and
+`io.Error.not_found()`, `permission()`, `cancelled()`, `other(code)`
+and `data(why)` make one that names neither. deox fix rewrites what
+was written against the enum, and a literal or a pattern written
+before `to` was added: `to: ""` in a literal, `to: _` in a pattern.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second
