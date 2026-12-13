@@ -33,7 +33,7 @@ fn grow(xs: mut List[int]) { xs.push(1) }
 
 fn eat(xs: List[int]) { discard xs }
 
-fn pick[T](a: T, b: T) -> borrow T from a { return a }
+fn pick[T](a: T, b: T) -> borrow T from a { return a }  // ERROR "pick returns its parameter a whole"
 
 fn owned() -> []int {  // ERROR "owned returns a slice, which views what it is given, and it borrows nothing: return a List"
     let xs = ints(4)

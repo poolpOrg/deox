@@ -330,8 +330,8 @@ fn main() {
 
 // TestFixSliceResult checks that deox fix takes `borrow` out of a slice
 // result, -> borrow []T, whose type says it (#608 step 11, part 4), and
-// leaves it where from names which parameter the slice views. The
-// program prints the same before and after.
+// its `from p` where the body says which parameter it views (part 7).
+// The program prints the same before and after.
 func TestFixSliceResult(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := `struct Column {
@@ -353,7 +353,7 @@ fn main() {
     println(f"{c.values().len()} {tail(names)[0]} {shorter([1, 2, 3], [0])[0]}")
 }
 `
-	want := strings.NewReplacer("values() -> borrow []float", "values() -> []float", "tail(xs: []string) -> borrow []string", "tail(xs: []string) -> []string").Replace(src)
+	want := strings.NewReplacer("values() -> borrow []float", "values() -> []float", "tail(xs: []string) -> borrow []string", "tail(xs: []string) -> []string", "-> borrow []int from a =>", "-> []int =>").Replace(src)
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ fn main() {
 	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "a slice result is a borrow by its type") != 2 {
 		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
 	}
-	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out borrow: the type says it") != 2 {
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out borrow: the type says it") != 2 || strings.Count(out, "Take out the words the body says") != 1 {
 		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
 	}
 	got, err := os.ReadFile(path)

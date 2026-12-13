@@ -34,9 +34,8 @@ fn nonempty(xs: []string) -> []string {
     return rest
 }
 
-// Two borrowed parameters: from names the one it views, until part 7
-// finds it in the body.
-fn shorter(a: []int, b: []int) -> borrow []int from a => a[..b.len()]
+// Two borrowed parameters: the body says which it views (part 7).
+fn shorter(a: []int, b: []int) -> []int => a[..b.len()]
 
 fn sum(xs: []float) -> float {
     let mut s = 0.0
