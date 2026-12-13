@@ -417,6 +417,12 @@ func TestHalfToF32Hardware(t *testing.T) {
 	var flags []string
 	switch runtime.GOARCH {
 	case "amd64":
+		// Built with -mf16c, the binary dies of SIGILL on a processor
+		// without it: only where /proc/cpuinfo lists it.
+		if info, err := os.ReadFile("/proc/cpuinfo"); err != nil || !strings.Contains(string(info), " f16c") {
+			t.Logf("no F16C on this processor to compare with")
+			return
+		}
 		flags = []string{"-mf16c"}
 	case "arm64":
 	default:
@@ -452,7 +458,7 @@ int main(void) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	out, err := exec.Command(bin).Output()
-	if err != nil || !strings.HasSuffix(string(out), "\n0\n") && string(out) != "0\n" {
+	if err != nil || string(out) != "0\n" {
 		t.Errorf("%v: inputs the portable conversion gives other bits for than the processor:\n%s", err, out)
 	}
 }
