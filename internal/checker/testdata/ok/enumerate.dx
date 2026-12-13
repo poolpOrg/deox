@@ -1,0 +1,33 @@
+// enumerate takes what for takes (#1540): a List, a slice or an array is
+// walked in place, borrowed as for x in xs walks it, with the index
+// beside each element; an iterator is enumerate's as before.
+
+struct Res { n: int }
+
+fn (r: own Res) drop() => println(f"drop {r.n}")
+
+fn total(xs: []int) -> int {
+    let mut t = 0
+    for (i, x) in enumerate(xs) => t += i * x
+    return t
+}
+
+fn main() {
+    let xs = [10, 20, 30]
+    for (i, x) in enumerate(xs) => println(f"{i} {x}")
+    println(f"{xs.len()} after")
+    let a = [3]int{ 7, 8, 9 }
+    for (i, x) in enumerate(a) {
+        if i == 1 { continue }
+        println(f"a {i} {x}")
+    }
+    println(f"{total(xs[..])}")
+    let rs = [Res{ n: 1 }, Res{ n: 2 }]
+    for (i, r) in enumerate(rs) => println(f"r {i} {r.n}")
+    for (_, s) in enumerate(["p", "q"]) => println(s)
+    for (i, x) in enumerate(xs.into_iter()) => println(f"it {i} {x}")
+    let mut ws = ["a", "b"]
+    for (i, w) in enumerate(ws) { if i == 0 { println(w) } }
+    ws.push("c")
+    println(f"{ws.len()}")
+}

@@ -265,6 +265,9 @@ type Checker struct {
 	// patDerefs are the boxes the subject being matched was read
 	// through, for the bindings of its pattern to remember.
 	patDerefs []xlDeref
+	// prechecked holds an operand checked already, for expr to return
+	// once instead of checking its expression again (enumerateFor).
+	prechecked map[ast.Expr]*operand
 	// xlChanges logs, in the order they are checked, the changes made
 	// through ref mut handles, and xlHolds what each operation that
 	// counts a borrow for its own duration marked (xl.go).

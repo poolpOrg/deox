@@ -1250,15 +1250,11 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 		return
 	}
 	c.openXl(s)
-	if lit, ok := unparenExpr(s.Iter).(*ast.ArrayLit); ok && lit.Type == nil {
-		// for x in [a, b, c]: the literal is only walked, and an array
-		// walks as a List does without allocating one.
-		if c.arrayArgs == nil {
-			c.arrayArgs = map[*ast.ArrayLit]bool{}
-		}
-		c.arrayArgs[lit] = true
+	iter := c.enumerateFor(s)
+	if iter == nil {
+		c.walkedLiteral(s.Iter)
+		iter = c.valueExpr(s.Iter, nil, "for")
 	}
-	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
 	if _, tuple := s.Pattern.(*ast.TuplePat); tuple && s.Comma.IsValid() {
 		// for i, x in xs: said once, and the loop's body checked with
@@ -1278,8 +1274,13 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 	if iter.mode != invalid {
 		ii := c.iterElem(iter, s.Iter.Pos())
 		if ii != nil {
+			ii.Enumerated = s.Enumerate != nil
 			c.info.Iters[s] = ii
 			elem, borrowed := ii.Elem, ii.Borrowed
+			if ii.Enumerated {
+				// The pair the pattern takes: the index and the element.
+				elem = &types.Tuple{Elems: []types.Type{types.Typ[types.Int], ii.Elem}}
+			}
 			if !c.irrefutable(s.Pattern, elem) {
 				c.errorf(s.Pattern.Pos(), "a for pattern must always match")
 			}

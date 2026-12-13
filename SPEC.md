@@ -654,6 +654,14 @@ loop. The copy costs an increment, and a buffer copy only if the body
 changes `xs`. A loop that changes the elements it walks writes them by
 index, `for i in 0..xs.len() { xs[i] += 1 }`.
 
+`for (i, x) in enumerate(xs)`, over a `List`, a slice or an array,
+walks `xs` the same way, with the index of each element beside it, from
+0: the loop borrows `xs`, and `xs` is there after it. Over an iterator,
+`enumerate(it)` is the prelude's adapter, which takes the iterator.
+Elsewhere, as a value, `enumerate` takes an iterator only: a list's is
+`xs.into_iter()`, which consumes the list. `for i, x in xs`, with no
+parentheses, is refused, and `deox fix` writes the tuple (#1540).
+
 #### Pattern bindings
 
 A `match`, `if let` or `while let` reads its subject where it lies, and
