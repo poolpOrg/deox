@@ -47,7 +47,7 @@ C's own program (`cc -O2`) runs about 291,000 instructions a repetition, deox's 
 
 **What follows.**
 - **For 1:** the suite builds Zig with `-mcpu=baseline` from now on, and Go with `GOAMD64=v1` written out. C's `cc -O2` (`-march=x86-64` on this machine) and `rustc -O` (SSE2 alone on x86_64) were baseline already. V's `-prod` was not checked: V isn't installed here.
-- **Every Zig figure above this entry, in every benchmark, was built for the host's processor,** on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.
+- **Every Zig figure measured before this entry, in every benchmark, was built for the host's processor,** on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.
 - **For 2:** the portable conversion tests for a normal number first, in its own change.
 - **For 3:** a bounds check made once before such a loop is #1592. Until then, a dot product that should run at vector speed is written over `Simd`.
 
