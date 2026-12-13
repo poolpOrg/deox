@@ -262,7 +262,7 @@ and <code>gpu.cpu()</code> as the reference device) and docs/chapters/effects.md
 <code>deox check -why</code>), each with a program and its errors. The errors
 of kernel.go and effects.go, 25, are made by <code>chapterf</code>, the effects
 pass's report of the chain of calls among them. A kernel's group
-memory is written <code>shared [N]T</code> until step 12 renames it <code>group</code>.</p>
+memory is written <code>group [N]T</code>, <code>shared [N]T</code> before step 12.</p>
 </li>
 </ol>
 <ol>

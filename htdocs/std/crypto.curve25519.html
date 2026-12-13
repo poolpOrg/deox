@@ -45,7 +45,7 @@ and those are the packages to use: a protocol assembled by hand from
 the pieces here is easy to get wrong in ways no test shows. It is
 exported for the constructions that are specified over the group
 itself.</p>
-<pre><code>let shared = curve25519.x25519(secret, peer)         // the ladder, on arrays of 32 bytes
+<pre><code>let agreed = curve25519.x25519(secret, peer)         // the ladder, on arrays of 32 bytes
 let point = curve25519.base_mul(curve25519.scalar_reduce(wide))
 let bytes = point.encode()</code></pre>
 <p>A field element is five limbs of 51 bits with 128-bit products, and

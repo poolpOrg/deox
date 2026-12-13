@@ -40,7 +40,7 @@ P-521, through the system&#39;s libcrypto: two parties each make a key,
 exchange public keys and compute the same secret.</p>
 <pre><code>let key = ecdh.generate(ecdh.Curve.P256)?
 let mine = key.public_key()?                    // 65 bytes to send
-let shared = key.shared(theirs)?                // 32 bytes</code></pre>
+let secret = key.agree(theirs)?                 // 32 bytes</code></pre>
 <p>Choose it when the protocol does: TLS, JOSE&#39;s ECDH-ES, a peer in a
 browser or a hardware token. For a protocol of your own, <code>x25519</code> is
 the key agreement to use: it needs no library, any 32 bytes are a
@@ -48,7 +48,7 @@ key and there is nothing to validate.</p>
 <p>A public key travels as a point in the forms of SEC 1: uncompressed,
 0x04 then x and y (65, 97 or 133 bytes), which is what <code>public_key</code>
 gives and every protocol takes, or compressed, 0x02 or 0x03 then x.
-<code>shared</code> takes the peer&#39;s point in either form and refuses, with the
+<code>agree</code> takes the peer&#39;s point in either form and refuses, with the
 library&#39;s reason, one that is not on the curve: a point elsewhere is
 how an attacker extracts a private key bit by bit.</p>
 <p>The shared secret is the x coordinate of the shared point, at the
@@ -85,7 +85,7 @@ OpenSSL&#39;s.</p>
 <li><a href="#PrivateKey.public_key"><code>pub fn (k: PrivateKey) public_key() -&gt; Result[string, pkey.Error]</code></a></li>
 <li><a href="#PrivateKey.public_key_compressed"><code>pub fn (k: PrivateKey) public_key_compressed() -&gt; Result[string, pkey.Error]</code></a></li>
 <li><a href="#PrivateKey.public_der"><code>pub fn (k: PrivateKey) public_der() -&gt; Result[string, pkey.Error]</code></a></li>
-<li><a href="#PrivateKey.shared"><code>pub fn (k: PrivateKey) shared(peer_public: string) -&gt; Result[string, pkey.Error]</code></a></li>
+<li><a href="#PrivateKey.agree"><code>pub fn (k: PrivateKey) agree(peer_public: string) -&gt; Result[string, pkey.Error]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -114,7 +114,7 @@ refused.</p>
 <h3 id="point_from_der"><a href="#point_from_der">fn point_from_der</a></h3>
 <pre>pub fn point_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Curve">Curve</a>, string), <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>The point of a public key in SubjectPublicKeyInfo DER, in the
-uncompressed form, and its curve: what <code>shared</code> takes, from what
+uncompressed form, and its curve: what <code>agree</code> takes, from what
 <code>openssl pkey -pubout</code> writes.</p>
 <h2>Types</h2>
 <h3 id="Curve"><a href="#Curve">enum Curve</a></h3>
@@ -184,9 +184,9 @@ x.</p>
 <p>The public key as DER, a SubjectPublicKeyInfo, for the protocols
 and tools that carry one.</p>
 </div>
-<h4 id="PrivateKey.shared"><a href="#PrivateKey.shared">fn (PrivateKey) shared</a></h4>
+<h4 id="PrivateKey.agree"><a href="#PrivateKey.agree">fn (PrivateKey) agree</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) shared(peer_public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<pre>pub fn (k: <a href="#PrivateKey">PrivateKey</a>) agree(peer_public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>The secret shared with the holder of the peer&#39;s public key, a point
 of the same curve in either form of SEC 1: the x coordinate of the
 shared point, at the size of the curve. A point that is not on the

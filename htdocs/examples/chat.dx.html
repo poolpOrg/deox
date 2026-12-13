@@ -323,11 +323,11 @@ fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sy
         let out = chan string(queue_len)
         if !post(cmds, Attach(id: id, out: out, ctx: mine.copy()), ctx) { break }
         wg.add(2)
-        let shared = ref conn
-        let (rc, rcmds, rctx, rwg) = (shared.copy(), cmds, mine.copy(), wg.copy())
+        let handle = ref conn
+        let (rc, rcmds, rctx, rwg) = (handle.copy(), cmds, mine.copy(), wg.copy())
         conns.start(fn() { reader(id, rc, rcmds, rctx, rwg) })
         let wwg = wg.copy()
-        conns.start(fn() { writer(shared, out, mine, wwg) })
+        conns.start(fn() { writer(handle, out, mine, wwg) })
     }
     wg.done()
 }

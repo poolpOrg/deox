@@ -158,9 +158,9 @@ as a type.
 <code>select(...)</code> could stand, so a function is not named <code>select</code>
 (<code>subtle</code> has <code>choose</code>).
 The two lists are the language after #608. Until its steps 11 and 12
-land, the compiler differs in five words: it reserves <code>ref</code> and
-<code>weak</code>, which <code>shared</code> replaces, and does not reserve <code>shared</code> yet;
-and <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
+land, the compiler differs in four words: it also reserves <code>ref</code> and
+<code>weak</code>, which <code>shared</code> replaces (<code>shared T</code> is read as <code>ref mut T</code>
+until then); and <code>from</code> and <code>borrow</code> are contextual, in a borrowed result,
 <code>-&gt; borrow T from p</code>, which step 11 refuses wherever the function's
 body says it: what stays is a cycle of calls, a hook, a function
 with no body and what an arena made (<code>borrow T</code> is its type).

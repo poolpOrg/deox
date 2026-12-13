@@ -101,11 +101,11 @@ send(ek.bytes())                                    // 1184 bytes
 
 // The sender, with the receiver's encapsulation key.
 let ek = mlkem.encapsulation_key768(received)?      // checked, FIPS 203 §7.2
-let (shared, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
+let (secret, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
 send(ct)
 
 // The receiver again.
-let shared = dk.decapsulate(ct)?                    // the same 32 bytes</pre>
+let secret = dk.decapsulate(ct)?                    // the same 32 bytes</pre>
 <pre class="code">import "crypto/mldsa"
 
 let sk = mldsa.generate65()
@@ -590,7 +590,7 @@ trips. The package's tests take about 50 seconds in a test build.</p>
 <ul>
 <li><strong>Secrets at the boundary.</strong> The shared secret of <code>decapsulate</code> and
 the seeds of <code>seed()</code> leave as strings, declassified, as
-<code>x25519.shared</code> returns a string today. When docs/secrets.md's step
+<code>x25519.agree</code> returns a string today. When docs/secrets.md's step
 7 settles how a migrated package hands a secret to its caller (a
 <code>[32]Secret[u8]</code> that <code>hkdf</code> takes, say), both packages follow; the
 functions here are written so that only their last line changes.</li>

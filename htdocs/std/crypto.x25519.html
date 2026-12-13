@@ -41,8 +41,8 @@ then compute the same 32 bytes, which nobody who only saw the public
 keys can.</p>
 <pre><code>let (secret, public) = x25519.generate()
 let theirs = ...                                  // the peer&#39;s public key, 32 bytes
-let shared = x25519.shared(secret, theirs)?
-let key = hkdf.derive(sha256.hash, shared, salt, &#34;my protocol v1&#34;, 32)?</code></pre>
+let agreed = x25519.agree(secret, theirs)?
+let key = hkdf.derive(sha256.hash, agreed, salt, &#34;my protocol v1&#34;, 32)?</code></pre>
 <p>This is the key agreement to use unless a protocol names another;
 <code>ecdh</code> has the NIST curves for the protocols that do. A secret and a
 public key are 32 bytes each, any 32 bytes: there is nothing to
@@ -53,13 +53,13 @@ sides usually need more than one key: pass it through <code>hkdf</code> with
 the two public keys or a transcript in the info. Nothing here
 authenticates the peer either: a public key that arrives unsigned
 may be an attacker&#39;s. <code>ed25519</code> signs.</p>
-<p><code>shared</code> refuses a result of all zeros, which is what a peer gets by
+<p><code>agree</code> refuses a result of all zeros, which is what a peer gets by
 sending one of the few points of low order instead of a public key:
 the &#34;shared&#34; secret would then be the same whatever the secret, and
 RFC 7748 §6.1 tells a protocol to check. A public key of 2^255 - 19
 or more, and one with the top bit set, are taken as the RFC says:
 reduced, and with the bit ignored.</p>
-<p>What is promised about time: <code>public_key</code> and <code>shared</code> take the same
+<p>What is promised about time: <code>public_key</code> and <code>agree</code> take the same
 time whatever the secret and the peer&#39;s key hold; the arithmetic is
 that of <code>curve25519</code>, which says how, over secrets the checker
 holds to it (<code>Secret[u8]</code>). There are two <code>declassify</code> calls: where
@@ -75,7 +75,7 @@ reads, and <code>private_from_der</code> and <code>public_from_der</code> read t
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
 <li><a href="#public_key"><code>pub fn public_key(secret: string) -&gt; string!</code></a></li>
-<li><a href="#shared"><code>pub fn shared(secret: string, peer_public: string) -&gt; string!</code></a></li>
+<li><a href="#agree"><code>pub fn agree(secret: string, peer_public: string) -&gt; string!</code></a></li>
 <li><a href="#private_der"><code>pub fn private_der(secret: string) -&gt; string!</code></a></li>
 <li><a href="#public_der"><code>pub fn public_der(public: string) -&gt; string!</code></a></li>
 <li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; string!</code></a></li>
@@ -100,8 +100,8 @@ secret.</p>
 <h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
 <pre>pub fn public_key(secret: string) -&gt; string!</pre>
 <p>The public key of a 32-byte secret. Constant time.</p>
-<h3 id="shared"><a href="#shared">fn shared</a></h3>
-<pre>pub fn shared(secret: string, peer_public: string) -&gt; string!</pre>
+<h3 id="agree"><a href="#agree">fn agree</a></h3>
+<pre>pub fn agree(secret: string, peer_public: string) -&gt; string!</pre>
 <p>The secret shared with the holder of peer_public: 32 bytes, the
 same that the peer computes from its secret and our public key.
 <code>LowOrder</code> when it would be all zeros. Constant time, the check

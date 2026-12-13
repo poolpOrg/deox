@@ -149,9 +149,9 @@ fail it.</p>
 <tr><td><code>crypto/poly1305</code></td><td><code>verify</code></td><td><code>verify_takes_the_same_time</code></td></tr>
 <tr><td><code>crypto/subtle</code></td><td><code>equal</code></td><td><code>equal_takes_the_same_time_wherever_they_differ</code></td></tr>
 <tr><td><code>crypto/x25519</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
-<tr><td><code>crypto/x25519</code></td><td><code>shared</code></td><td><code>shared_takes_the_same_time_whatever_the_secret</code>, <code>shared_takes_the_same_time_whatever_the_peer</code></td></tr>
+<tr><td><code>crypto/x25519</code></td><td><code>agree</code></td><td><code>agree_takes_the_same_time_whatever_the_secret</code>, <code>agree_takes_the_same_time_whatever_the_peer</code></td></tr>
 <tr><td><code>crypto/x448</code></td><td><code>public_key</code></td><td><code>public_key_takes_the_same_time</code></td></tr>
-<tr><td><code>crypto/x448</code></td><td><code>shared</code></td><td><code>shared_takes_the_same_time_whatever_the_secret</code></td></tr>
+<tr><td><code>crypto/x448</code></td><td><code>agree</code></td><td><code>agree_takes_the_same_time_whatever_the_secret</code></td></tr>
 </tbody>
 </table>
 <p>The tests of a comparison take their input through <code>ct.forged</code>
@@ -169,7 +169,7 @@ whatever SK.seed holds.</p>
 The AEADs and <code>hmac</code> refuse a tag of the wrong length at once, since
 the length is public. <code>ed25519.verify</code> follows RFC 8032 without the
 cofactor, with canonical S and encodings and no point of small order.
-<code>x25519.shared</code> refuses an all-zero result. <code>password.verify_within</code>
+<code>x25519.agree</code> refuses an all-zero result. <code>password.verify_within</code>
 refuses a stored hash that asks for more work than its limits, before
 doing any.</p>
 <h2 id="the-evidence"><a href="#the-evidence">The evidence</a></h2>

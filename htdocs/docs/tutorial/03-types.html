@@ -90,8 +90,8 @@ fn main() {
     println(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
 
     // A counted handle: two owners of one list.
-    let shared = ref List.filled(3, 1)
-    let other = shared.copy()
+    let first = ref List.filled(3, 1)
+    let other = first.copy()
     println(f"{other.len()} elements, seen through two handles")
 
     // Functions are values.
@@ -225,7 +225,7 @@ counted handle (chapter 10):</p>
 <li><code>weak T</code> and <code>weak mut T</code>, which do not keep the value alive;</li>
 <li><code>chan T</code>, a channel between tasks (chapter 11).</li>
 </ul>
-<p><code>shared.copy()</code> above copies the handle, not the list.</p>
+<p><code>first.copy()</code> above copies the handle, not the list.</p>
 <h2 id="functions"><a href="#functions">Functions</a></h2>
 <p><code>fn(int) -&gt; int</code> is the type of a function value: a named function, as
 <code>inc</code>, or a closure, <code>fn(x) =&gt; x * 3</code>. Functions are passed like any

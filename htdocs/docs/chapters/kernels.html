@@ -61,7 +61,7 @@ invocation's index.</li>
 <code>math.sqrt</code> are correctly rounded in software; <code>gpu.fast_div</code> and
 <code>gpu.fast_sqrt</code> are the hardware's, by name.</li>
 <li><strong>Shared memory and barriers</strong>: <code>@kernel(workgroup: 64)</code>, a
-parameter <code>tile: shared [64]f32</code> for the group's memory, and
+parameter <code>tile: group [64]f32</code> for the group's memory, and
 <code>gpu.barrier()</code> at the top level of the body or of a counted <code>for</code>.</li>
 <li><strong>Driving it</strong>: <code>gpu.open()</code> takes the machine's GPU, <code>dev.upload(xs)</code>
 and <code>dev.zeroed[T](n)</code> make buffers, <code>dev.run(kernel, n, args...)</code>

@@ -164,8 +164,8 @@ fn main() {
     let words = ["b", "a"]
     println(f"{first(words)} {doubled.len()} {count} {u8.wrapping_add(250, 10)} {x as i32}")
 
-    let shared = ref Point{ x: 0.0, y: 0.0 }
-    let also = shared.copy()
+    let point = ref Point{ x: 0.0, y: 0.0 }
+    let also = point.copy()
     let root = ref mut Node{ value: 1, parent: None, children: [] }
     let child = ref mut Node{ value: 2, parent: Some(weak root), children: [] }
     root.children.push(child.copy())

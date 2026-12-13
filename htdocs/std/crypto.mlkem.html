@@ -45,10 +45,10 @@ back; the receiver decapsulates the ciphertext into the same secret.</p>
 send(dk.encapsulation_key().bytes())               // 1184 bytes
 
 let ek = mlkem.encapsulation_key768(received)?     // the sender
-let (shared, ct) = ek.encapsulate()                // 32 bytes, 1088 bytes
+let (secret, ct) = ek.encapsulate()                // 32 bytes, 1088 bytes
 send(ct)
 
-let shared = dk.decapsulate(ct)?                   // the receiver: the same 32 bytes</code></pre>
+let secret = dk.decapsulate(ct)?                   // the receiver: the same 32 bytes</code></pre>
 <p>ML-KEM-768 is the one to use unless a protocol names another: it is
 what TLS&#39;s X25519MLKEM768 carries, and is at NIST&#39;s category 3.
 ML-KEM-1024 is category 5; ML-KEM-512, category 1, is here because

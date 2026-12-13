@@ -43,7 +43,7 @@ the order L of its base point.</p>
 <code>x448</code> (key agreement) and <code>ed448</code> (signatures) are built from, and
 those are the packages to use. It is exported for them and for the
 constructions that are specified over the group itself.</p>
-<pre><code>let shared = curve448.x448(secret, peer)           // the ladder, on arrays of 56 bytes
+<pre><code>let agreed = curve448.x448(secret, peer)           // the ladder, on arrays of 56 bytes
 let point = curve448.base_mul(curve448.scalar_reduce(wide))
 let bytes = point.encode()</code></pre>
 <p>A field element is eight limbs of 56 bits, which are the seven bytes

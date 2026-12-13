@@ -206,10 +206,10 @@ struct Shared {
     cancelled: bool
 }
 
-fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report) {
+fn run_task(dir: string, t: Task, common: sync.Mutex[Shared], done: chan Report) {
     let fresh = input_hash(dir, t)
     if let Some(h) = fresh {
-        let same = shared.get(fn(s) =&gt; (s.cache.get(t.name) or "") == h)
+        let same = common.get(fn(s) =&gt; (s.cache.get(t.name) or "") == h)
         if same {
             done &lt;- Report{ name: t.name, outcome: UpToDate }
             return
@@ -229,7 +229,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
         }
     }
     let pid = child.pid()
-    shared.lock(fn(s) { s.pids.push(pid) })
+    common.lock(fn(s) { s.pids.push(pid) })
     let stdin = child.stdin()
     stdin.close()
     let mut out = io.buffered(child.stdout())
@@ -250,7 +250,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     }
     let stderr = &lt;-errs or ""
     let status = child.wait() or -1
-    shared.lock(fn(s) {
+    common.lock(fn(s) {
         let mut i: int = 0
         while i &lt; s.pids.len() {
             if (s.pids.get(i) or 0) == pid { discard s.pids.remove(i) } else { i += 1 }
@@ -258,9 +258,9 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     })
     let took = time.since(start)
     if status == 0 {
-        if let Some(h) = fresh { shared.lock(fn(s) { s.cache.insert(t.name, h) }) }
+        if let Some(h) = fresh { common.lock(fn(s) { s.cache.insert(t.name, h) }) }
         done &lt;- Report{ name: t.name, outcome: Ran(took: took) }
-    } else if shared.get(fn(s) =&gt; s.cancelled) {
+    } else if common.get(fn(s) =&gt; s.cancelled) {
         done &lt;- Report{ name: t.name, outcome: Killed }
     } else {
         done &lt;- Report{ name: t.name, outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
@@ -272,9 +272,9 @@ fn drain(f: mut os.File, out: chan string) =&gt; out &lt;- (io.read_all(&amp;f) 
 // watch_interrupt turns Ctrl-C into a cancellation: the children are
 // killed and no new task starts.
 // A cancelled watch, once the tasks have run, does nothing.
-fn watch_interrupt(signals: chan os.Signal, shared: sync.Mutex[Shared]) {
+fn watch_interrupt(signals: chan os.Signal, common: sync.Mutex[Shared]) {
     let _ = &lt;-signals or return
-    shared.lock(fn(s) {
+    common.lock(fn(s) {
         s.cancelled = true
         for pid in s.pids { discard os.kill(pid, os.Signal.Terminate) }
     })
@@ -302,7 +302,7 @@ fn wanted(tasks: List[Task], names: List[string]) -&gt; Result[Set[string], MkEr
 
 /// Runs the wanted tasks in dependency order and returns one report
 /// per task, sorted by name.
-fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Shared]) -&gt; List[Report] {
+fn run(dir: string, tasks: List[Task], want: Set[string], common: sync.Mutex[Shared]) -&gt; List[Report] {
     let done = chan Report(tasks.len())
     let mut finished = [string, bool]{}  // true: succeeded or up to date
     let mut running = [string]{}
@@ -330,7 +330,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                     continue
                 }
                 if !ready { continue }
-                if shared.get(fn(s) =&gt; s.cancelled) {
+                if common.get(fn(s) =&gt; s.cancelled) {
                     finished.insert(t.name, false)
                     reports.push(Report{ name: t.name, outcome: Killed })
                     left -= 1
@@ -339,7 +339,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 running.insert(t.name)
                 let job = Task{ name: t.name, cmd: t.cmd, deps: t.deps, inputs: t.inputs }
                 runs.start(fn() {
-                    run_task(dir, job, shared, done)
+                    run_task(dir, job, common, done)
                     return Ok
                 })
             }
@@ -388,15 +388,15 @@ fn mk(dir: string, names: List[string]) -&gt; Result[List[Report], MkError] {
         for t in tasks { requested.push(t.name) }
     }
     let want = wanted(tasks, requested)?
-    let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: [int][], cancelled: false })
+    let common = sync.mutex(Shared{ cache: load_cache(dir), pids: [int][], cancelled: false })
     // Ctrl-C is watched for in a group, which is cancelled when mk
     // returns.
     let watch = task.group()
     let signals = os.notify(os.Signal.Interrupt)
-    let guarded = shared.copy()
+    let guarded = common.copy()
     watch.start(fn() { watch_interrupt(signals, guarded) })
-    let reports = run(dir, tasks, want, shared.copy())
-    save_cache(dir, shared.get(fn(s) =&gt; s.cache))?
+    let reports = run(dir, tasks, want, common.copy())
+    save_cache(dir, common.get(fn(s) =&gt; s.cache))?
     return Ok(reports)
 }
 

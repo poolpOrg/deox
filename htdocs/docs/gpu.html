@@ -210,7 +210,7 @@ parameter is one or the other, never both.</li>
 tiled matrix product, needs workgroup memory and barriers (step 7),
 settled on the issue (#78) as follows:</p>
 <pre class="code">/// Each invocation's sums[i] is the total of its group of 64.
-@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: group [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i &lt; xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
@@ -228,7 +228,7 @@ parameter stays the dispatch's index; <code>gpu.local_index()</code> is the
 invocation's place in its group and <code>gpu.group_index()</code> the group's,
 both <code>int</code>s, called in a kernel alone. <code>run</code>'s <code>n</code> is a multiple of
 N, or <code>run</code> is an <code>Error</code>.</li>
-<li><strong>Shared memory.</strong> A parameter <code>tile: shared [N]T</code>, an array of a
+<li><strong>Group memory.</strong> A parameter <code>tile: group [N]T</code>, an array of a
 kernel's plain values, is the group's memory, which <code>run</code> takes no
 argument for: zero at the start of the dispatch, one per group.</li>
 <li><strong>Barriers.</strong> <code>gpu.barrier()</code> makes every write before it visible to
@@ -613,7 +613,7 @@ refused n, each on <code>gpu.cpu()</code> and a device;</li>
 <li>gpugen's <code>testdata/workgroups.dx</code>, run by cgen's <code>TestPrograms</code>
 on lavapipe in CI: a reduction of 4096 values in groups of 64, and
 a 64 by 64 product in tiles of 16 by 16 through two tiles of
-shared memory, each the same on the device as on <code>gpu.cpu()</code>. The
+group memory, each the same on the device as on <code>gpu.cpu()</code>. The
 product's small whole numbers keep every sum exact, so it is also
 the processor's plain product. spirv-val passes them.</li>
 </ul>
@@ -666,7 +666,7 @@ which compute on f64, are not run on macOS.</p>
 std/gpu's tests, which it no longer allows to be skipped, and the
 integer and workgroup programs of internal/gpugen/testdata. All
 passed on macOS 15 (run 46290621556), so steps 4 to 7 run on Metal,
-barriers and shared memory included.</p>
+barriers and group memory included.</p>
 </li>
 </ol>
 <ol>
