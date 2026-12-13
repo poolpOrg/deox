@@ -1,0 +1,38 @@
+// The scheduler's allocations refused in turn (#1594): a group of tasks
+// on stacks of their own, 201 of them, enough that freed stacks pass
+// the workers' own caches into the shared list and grow it, channels
+// between them, and a select, as the
+// values lane swept by hand on #1599. Every run ends as the program does
+// or panics "out of memory"; none hangs or faults (TestAllocFailure).
+
+import "task"
+
+fn square(jobs: chan int, out: chan int) {
+    for n in jobs {
+        out <- n * n
+    }
+}
+
+fn main() {
+    let jobs = chan int(4)
+    let out = chan int()
+    let tasks = task.group()
+    for _ in 0..200 {
+        let (js, to) = (jobs, out)
+        tasks.start(fn() { square(js, to) })
+    }
+    let feed = jobs
+    tasks.start(fn() {
+        for n in 1..=200 { feed <- n }
+        close(feed)
+    })
+    let mut sum = 0
+    let never = chan int()
+    for _ in 0..200 {
+        select {
+            v = <-out   => sum += v or 0
+            v = <-never => sum -= v or 0
+        }
+    }
+    println(f"{sum}")
+}

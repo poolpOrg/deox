@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // allocBuild builds src with DEOX_CFLAGS set to cflags for that build
@@ -29,7 +31,11 @@ func allocBuild(t *testing.T, cache, dir, cflags string, args ...string) {
 // SIGABRT, as a panic does, or exited, and with what status.
 func allocRun(t *testing.T, bin string, n int) (out string, aborted bool, code int) {
 	t.Helper()
-	cmd := exec.Command(bin)
+	// A run that waits for ever, a task parked on what a refusal
+	// left, is killed, and reads as neither an end nor an abort.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("DEOX_TEST_ALLOC_FAIL=%d", n))
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
@@ -48,7 +54,8 @@ func allocRun(t *testing.T, bin string, n int) (out string, aborted bool, code i
 // TestAllocFailure refuses each allocation of a program in turn, and
 // every one after it, under both backends (#1594): a box, a list, a
 // string, a Mutex's cell, a Frozen's and an atomic
-// (testdata/allocfail/hosted.dx).
+// (testdata/allocfail/hosted.dx), and a group of tasks with channels
+// and a select (tasks.dx).
 // Every run either ends as the program does, or panics "out of memory"
 // and aborts: none writes through the NULL a refused allocation gives,
 // and the panic itself, with every allocation refused, allocates
@@ -94,6 +101,12 @@ func TestAllocFailure(t *testing.T) {
 			bin := filepath.Join(dir, backend+"-hosted")
 			allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
 			sweep(t, bin, "made 100 and 1 3 4 5\n", 0, nil)
+
+			// The scheduler's: a group of tasks, channels and a select.
+			src, _ = filepath.Abs("testdata/allocfail/tasks.dx")
+			bin = filepath.Join(dir, backend+"-tasks")
+			allocBuild(t, cache, dir, "-DDX_TEST_ALLOC_FAIL", "-backend="+backend, "-o", bin, src)
+			sweep(t, bin, "2686700\n", 0, nil)
 
 			src, _ = filepath.Abs("testdata/allocfail/secret.dx")
 			bin = filepath.Join(dir, backend+"-secret")
