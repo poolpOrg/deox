@@ -35,8 +35,13 @@ fn route() -> Msg => Route(fragment: fragment())
 fn quit() -> Msg => Quit
 
 fn main() {
-    let mount = dom.create("div")
-    dom.body().append(mount)
+    // A page its server sent with the list's first render (page_other.dx)
+    // has it in #todo-mount, which the page takes over; any other draws
+    // the list in a mount of its own.
+    let served = dom.by_id("todo-mount")
+    let is_served = served.is_some()
+    let mount = served or dom.create("div")
+    if !is_served { dom.body().append(mount) }
     let args = os.args()
     let selftest = (args.get(1) or "") == "selftest"
     let mut first = [ui.Cmd[Msg]][]
@@ -47,7 +52,7 @@ fn main() {
         dom.storage().remove(storage_key)
         first.push(ui.on_window("todo-selftest-done", quit))
         discard js.promise(fn() -> Result[(), Error] {
-            let verdict = use_the_page()
+            let verdict = use_the_page(is_served)
             let p = dom.create("p")
             p.set_attr("id", "selftest")
             p.set_text(verdict)
@@ -57,7 +62,14 @@ fn main() {
         })
     }
     let app = restore(dom.storage().get(storage_key) or "", fragment())
-    discard ui.start(mount, app, ui.batch(first))
+    if is_served && selftest {
+        // The server's root element, marked so that the selftest can
+        // tell it was kept.
+        (dom.by_id("app") or panic("the served page has no #app")).set_property("served", js.Value.from_string("yes"))
+    }
+    // An empty mount is drawn as ui.start draws it: one call either way,
+    // so the page links one run loop.
+    discard ui.hydrate_start(mount, app, ui.batch(first))
 }
 
 // ---------------------------------------------------------------------
@@ -134,9 +146,14 @@ fn active_id() -> string {
     return js.global().get("document").get("activeElement").get("id").as_string() or ""
 }
 
-fn use_the_page() -> string {
+fn use_the_page(served: bool) -> string {
     let mut wrong = [string][]
     settle()
+    // A page the server sent with its list keeps the server's elements:
+    // main marked one before ui.hydrate took them over.
+    if served && (element("app").string_property("served") or "") != "yes" {
+        wrong.push("the server's list was drawn again, not taken over")
+    }
     if shown() != "(no list)" { wrong.push(f"an empty list shows {shown()}") }
     type_in("new-todo", "milk")
     press("new-todo", "Enter")

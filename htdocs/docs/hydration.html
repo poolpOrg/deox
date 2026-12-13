@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>hydration.md</b></nav>
 <main>
 <h1 id="a-page-that-takes-over-the-servers-html-hydration-a-design-sketch"><a href="#a-page-that-takes-over-the-servers-html-hydration-a-design-sketch">A page that takes over the server's HTML (hydration): a design sketch</a></h1>
-<p>Status: being built: steps 1 and 2 are done. It answers docs/components.md's
+<p>Status: built: steps 1 to 3 are done; step 4 waits for a page that needs it. It answers docs/components.md's
 open question on hydration with three choices. The user took the
 recommendation of each on 2026-12-13: A, C and F.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1102">#1102</a>.</p>
@@ -49,7 +49,18 @@ puts them in place of what the mount held (the applier's <code>MOUNT</code>,
 <li><strong>The work again.</strong> Every element is made a second time: on the
 uibench page, 10,000 rows take about 0.8 seconds to make
 (TestUIBench, on a loaded machine), and the person sees the same
-rows the whole time.</li>
+rows the whole time. <em>Measured once built (step 3), indicatively:</em>
+taking the rows over was no faster than making them, since the view
+and its list are made either way and the walk costs about what the
+making does; the two costs below are what hydration saves. That bench
+times the page from the module's start; it leaves out what the
+person sees before: the server's HTML is shown before the module has
+loaded at all (time to first content), which a page drawn by <code>ui.run</code>
+shows only after. The browser tests could time that with what the
+page already has: the Paint Timing entry <code>first-contentful-paint</code>
+(<code>performance.getEntriesByName</code>), read by the same script that reads
+the page's report, in Chromium and Firefox, for a page served with its
+first render against the same page served empty. It is not built.</li>
 <li><strong>What the person did meanwhile.</strong> Text typed in a field, a ticked
 box, the focus, the scroll inside a box: they belong to the elements
 thrown away. On a slow connection the module comes seconds after
@@ -308,13 +319,58 @@ hydrate_wasi.js at 1,380 bytes, from 1,097; a page that does not is
 call being in the hydrate instance of <code>begin</code> alone.</li>
 </ul>
 </li>
-<li><strong>examples/todo, served with its first render.</strong> A small server
+<li>
+<p><strong>examples/todo, served with its first render.</strong> A small server
 with std/net/http sends examples/todo's page with the list already
 rendered into the mount, from the same state the page makes again
 (choice 1's A, the list in the page's storage being, on the
 server, a file). <code>TestTodoBrowser</code> runs it both ways. TestUIBench
 gains a row: 10,000 rows server-rendered and adopted, against the
-same rows built. This is the measure of what hydration saves.</li>
+same rows built, to measure what hydration saves in time.</p>
+<p><em>Done.</em> examples/todo built for a system is its page's server
+(page_other.dx): <code>deox run examples/todo -- serve SITE [ADDR]</code>
+serves a site <code>deox web</code> built, and the page with the list's first
+render in <code>&lt;div id="todo-mount"&gt;</code>, the first thing in its body. The
+page (page_wasi.dx) calls <code>ui.hydrate_start</code> either way: on the
+server's mount when it is there, on an empty one of its own when it
+is not, which hydrate draws as <code>ui.start</code> would, with nothing said.
+One call, so the page links one run loop: calling <code>ui.start</code> or
+<code>ui.hydrate_start</code> by the case linked both instances of <code>begin</code>, and
+examples/todo's module grew by 4.5 KB gzipped in CI. As built it is
+918 bytes larger than before, locally, the walk and the replay.</p>
+<ul>
+<li>The server renders the list a page makes with nothing saved, an
+empty one, at every filter: the fragment that chooses one is the
+page's alone and never reaches a server. A page that has a list
+saved makes another state, and is built anew with the one console
+line (choice C). Keeping the list in a file the server reads was
+the note's idea; it would have been a second list beside the
+page's storage, so the example does not.</li>
+<li>On a freestanding target, which has no HTTP server, the example
+keeps its old stub (page_none.dx).</li>
+<li><code>TestUITodoServedBrowser</code> builds the site and the server, checks the
+page the server sends holds the first render, and runs the
+selftest of <code>TestTodoBrowser</code> on it, which also checks that the
+server's root element was kept; with <code>ui.start</code> in place of
+<code>ui.hydrate_start</code> it fails on that.</li>
+<li>The row is a test of its own, <code>TestUIHydrateBench</code>
+(testdata/uihydratebench), not TestUIBench, whose rows are against
+Preact: 10,000 keyed rows, from the call to the first frame after
+the render, the page's mount filled with the server's HTML before
+the clock starts. Indicative only, taken while timing runs are
+held, in a headless Chromium on a loaded machine (load 19 to 36),
+the median of nine runs each: built, 65.7 ms; taken over, 65.0 ms,
+0.99 times; two runs of three gave 0.82 and 1.03. A quiet machine's
+run replaces it. The test asserts no time: it fails only on a run
+that reports none.
+So taking the rows over is no faster than building them: both
+still make the view and write its list of operations, and the walk
+of 10,000 rows costs about what making their elements does. What
+hydration gives is the rest of this note: the server's elements
+kept, with what the person typed or ticked, the focus and the
+scroll, rather than time.</li>
+</ul>
+</li>
 <li><strong>Later, if a page needs it:</strong> the state as JSON (choice 1's B),
 with its cost measured on that page.</li>
 </ol>

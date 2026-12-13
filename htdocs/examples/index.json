@@ -1292,6 +1292,7 @@
   "file": "examples/todo",
   "files": [
    "examples/todo/todo.dx",
+   "examples/todo/page_none.dx",
    "examples/todo/page_other.dx",
    "examples/todo/page_wasi.dx"
   ],

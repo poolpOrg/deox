@@ -34,16 +34,94 @@
 <nav class="crumbs"><a href="../../index.html">deox</a> › examples › todo › <b>page_other.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../playground.html?example=examples/todo/page_other.dx">Run in the playground</a> <a class="btn" href="page_other.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">@build(os != "wasi")
+<pre class="code source" data-lang="dx">@build(os != "wasi" &amp;&amp; os != "none")
 
 // The to-do list is a page program (page_wasi.dx). Built for anything
-// but wasi/wasm32 it says how to run it, and what its commands call in
-// a page does nothing here: the component is tested without them
-// (todo_test.dx).
+// but wasi/wasm32 it is the page's server: it serves a site deox web
+// built and sends the page with the list's first render already in it,
+// which the page then takes over with ui.hydrate rather than drawing it
+// again (docs/hydration.md, step 3):
+//
+//   deox web -o site examples/todo
+//   deox run examples/todo -- serve site 127.0.0.1:8000
+//
+// The server renders the list the page makes when it has nothing
+// saved: an empty one, at the address's every filter, since the
+// fragment that chooses one is the page's alone and never reaches a
+// server. A page that has a list saved makes another state, and
+// hydrate builds it anew, saying so once on the console. What its
+// commands call in a page does nothing here: the component is tested
+// without them (todo_test.dx).
+
+import "net"
+import "net/http"
+import "os"
+import "strings"
 
 fn save(text: string) -&gt; Msg =&gt; Saved
 
-fn main() =&gt; println("this example is a web page: deox web -o site examples/todo, then serve site")
+// The element the page finds its list in, and the list's first render
+// inside it: what the page shows before its module has loaded.
+fn first_render() -&gt; string {
+    return "&lt;div id=\"todo-mount\"&gt;" + ui.html(restore("", "").view()) + "&lt;/div&gt;"
+}
+
+// The page deox web wrote, with the first render where the page looks
+// for it: the first thing in its body.
+fn served_page(index: string) -&gt; string {
+    let at = strings.index(index, "&lt;body&gt;") or return index
+    let cut = at + "&lt;body&gt;".len()
+    return index[0..cut] + "\n" + first_render() + index[cut..index.len()]
+}
+
+// What a file is, for the browser, by its name's end.
+fn content_type(path: string) -&gt; string {
+    if strings.ends_with(path, ".html") { return "text/html; charset=utf-8" }
+    if strings.ends_with(path, ".js") { return "text/javascript" }
+    if strings.ends_with(path, ".wasm") { return "application/wasm" }
+    if strings.ends_with(path, ".css") { return "text/css" }
+    return "application/octet-stream"
+}
+
+// Serves site's files; the page itself with the list's first render.
+// A path joined onto the directory stays in it: std/net/http refuses,
+// before a handler runs, a target with a "." or ".." segment however it
+// is escaped (a backslash counting as a slash), and a path always
+// starts with "/", so "//etc/passwd" is a file under site. The handler
+// refuses ".." and a NUL anyway, so that the example stays safe copied
+// behind another server.
+struct Site : http.Handler {
+    dir: string
+}
+
+fn (s: Site) handle(req: http.Request) -&gt; http.Response {
+    let mut p = req.path()
+    if strings.contains(p, "..") || strings.contains(p, "\x00") || strings.contains(p, "\\") {
+        return http.response(400, "bad path")
+    }
+    if p == "/" { p = "/index.html" }
+    match os.read_file(s.dir + p) {
+        Ok(body) =&gt; {
+            if p == "/index.html" { return http.typed(200, content_type(p), served_page(body)) }
+            return http.typed(200, content_type(p), body)
+        }
+        Err(_)   =&gt; return http.response(404, "not found")
+    }
+}
+
+fn main() -&gt; ()! {
+    let args = os.args()
+    if (args.get(1) or "") != "serve" {
+        println("this example is a web page: deox web -o site examples/todo, then serve site, with its first render: deox run examples/todo -- serve site [ADDR]")
+        return Ok
+    }
+    let dir = args.get(2) or "site"
+    let l = net.listen(args.get(3) or "127.0.0.1:8000")?
+    // The address a test waits for, before the first request.
+    println(f"serving {dir} at http://{l.addr()}/")
+    http.serve(l, Site{ dir: dir })?
+    return Ok
+}
 </pre>
 </main>
 </div>
