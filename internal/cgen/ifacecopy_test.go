@@ -31,7 +31,7 @@ fn (r: mut Res) bump() { r.n += 1 }
 fn (r: Res) get() -> int => r.n
 
 fn failing() -> Result[int, Error] {
-    let r: Result[int, io.Error] = Err(io.Error.NotFound)
+    let r: Result[int, io.Error] = Err(io.Error.not_found())
     return Ok(r.wrap("the step")?)
 }
 
