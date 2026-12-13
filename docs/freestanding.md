@@ -1042,8 +1042,11 @@ runtime's margin under it: `pick`'s bound, which the build prints, is
   the checker holds the export's body to the effects it writes, but
   nothing makes a program write them, and a missing one is an error of
   the link, not of the check. It stays a possible later step.
-- **Other architectures.** A build for one stops at the check, at
-  `arm_or_riscv32 has no block for riscv64` (TestSwitchOtherArch). The
+- **Other architectures.** The package has no file for them, as a std
+  package builds on a target or is refused there whole
+  (TestStdSortsForNone): a program that imports it there stops at the
+  check, `cannot import "runtime/switch": no .dx files in ... for
+  none/riscv64` (TestSwitchOtherArch), not at the link. The
   Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
   FPU's registers, and its assembler refuses it. riscv32's entry is for
   an integer core, rv32imac; one with F or D has floating-point

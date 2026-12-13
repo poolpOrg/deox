@@ -6,4 +6,3 @@
 # `scripts/ci-cross-targets.sh -update DEOX [TARGET...]` rewrites the
 # lines of those targets from a run, keeping the reasons of those that
 # stay; a new line's reason reads REASON until one is written.
-none/riscv64 std/runtime/switch entries for arm and riscv32 alone: a build for another architecture stops by design at arm_or_riscv32, naming them (#1455)

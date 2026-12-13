@@ -322,14 +322,14 @@ func TestWindowsStdTests(t *testing.T) {
 		}
 	})
 	for _, pkg := range pkgs {
+		if !builtByName(t, filepath.Join(std, filepath.FromSlash(pkg)), windows) {
+			// Not a Windows package at all (std/runtime/switch, a
+			// freestanding target's alone, #1455): not a test to skip.
+			continue
+		}
 		t.Run(pkg, func(t *testing.T) {
 			t.Parallel()
 			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Test: true, Target: windows}, filepath.Join(std, filepath.FromSlash(pkg)))
-			if len(errs) == 1 && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
-				// Not built for Windows (std/runtime/switch, a
-				// freestanding target's alone, #1455).
-				t.Skipf("std/%s is not built for %s", pkg, windows)
-			}
 			if len(errs) > 0 {
 				t.Fatalf("std/%s does not check for %s: %v", pkg, windows, errs[0])
 			}
@@ -535,4 +535,21 @@ func stdDirs(t *testing.T, root string) []string {
 		t.Fatalf("reading the standard library: %v", err)
 	}
 	return dirs
+}
+
+// builtByName reports whether a file of dir that is not a test's is for
+// tg by its name (SPEC §8.5, the suffixes).
+func builtByName(t *testing.T, dir string, tg target.Target) bool {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		n := e.Name()
+		if strings.HasSuffix(n, ".dx") && !strings.HasSuffix(n, "_test.dx") && checker.FileSelectedFor(tg, n) {
+			return true
+		}
+	}
+	return false
 }

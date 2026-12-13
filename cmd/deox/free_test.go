@@ -1705,9 +1705,11 @@ func TestLoop32(t *testing.T) {
 }
 
 // TestSwitchOtherArch: std/runtime/switch has entries for arm and
-// riscv32 alone (#1455), and a program that imports it, built for
-// another freestanding architecture, stops when it is checked, with a
-// message that names the two, not when it is linked.
+// riscv32 alone (#1455), and no file for another architecture, as a
+// std package builds on a target or is refused there whole
+// (TestStdSortsForNone): a program that imports it, built for another
+// freestanding architecture, stops when it is checked, not when it is
+// linked.
 func TestSwitchOtherArch(t *testing.T) {
 	dir := t.TempDir()
 	src := "import \"ffi\"\nimport \"runtime/switch\"\n\n@align(16) let mut stack: [4096]u32 = [4096]u32{}\n\nfn worker() {\n    loop { }\n}\n\nfn main() {\n    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }\n    switch.run(1000, 0)\n}\n"
@@ -1722,7 +1724,7 @@ func TestSwitchOtherArch(t *testing.T) {
 	for _, tg := range []string{"none/riscv64", "none/arm64", "none/amd64"} {
 		out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx")
 		arch := tg[strings.LastIndexByte(tg, '/')+1:]
-		if want := "arm_or_riscv32 has no block for " + arch; code == 0 || !strings.Contains(out+errs, want) {
+		if want := "cannot import \"runtime/switch\": no .dx files in "; code == 0 || !strings.Contains(out+errs, want) || !strings.Contains(out+errs, "for none/"+arch) {
 			t.Errorf("deox check -target %s: exit %d, want an error saying %q\n%s%s", tg, code, want, out, errs)
 		}
 	}
