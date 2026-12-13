@@ -291,9 +291,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
   5.6 KB down, the 512-bit kernels' copies and spills, which make no
   mark and lie deeper under `open_into` than the scrub's 1 KiB slack;
   the round keys are not left. The fast build leaves round keys and
-  powers both, 20 to 24 KB down. Under LLVM, a 64-byte `seal` leaves a
-  few round-key and power pieces 2.9 KB down, from code other than
-  these kernels. Until the fix lands, the scrub does not cover these.
+  powers both, 20 to 24 KB down. The LLVM backend leaves none. Until the
+  fix lands, the scrub does not cover these.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
