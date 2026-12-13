@@ -246,6 +246,30 @@ void dx_free(void *p);
 #define calloc(count, n) dx_calloc(count, n)
 #define realloc(p, n) dx_realloc(p, n)
 #define free(p) dx_free(p)
+/* Allocation that cannot fail quietly (#1594): the memory, or a panic
+ * "out of memory". dx_malloc and the rest return NULL, for the few
+ * places that do without what they asked for (a profile's sample, an
+ * errno for the program); every other allocation is one of these, so
+ * none writes through NULL. TestAllocChecked holds the runtime's C and
+ * the code the compiler emits to that. A size of 0 may give NULL. */
+__attribute__((noreturn)) void dx_panic_cstr(const char *msg);
+static inline void *dx_xmalloc(size_t n) {
+	void *p = malloc(n);
+	if (__builtin_expect(p == NULL && n != 0, 0)) dx_panic_cstr("out of memory");
+	return p;
+}
+static inline void *dx_xcalloc(size_t count, size_t n) {
+	void *p = calloc(count, n);
+	if (__builtin_expect(p == NULL && count != 0 && n != 0, 0)) dx_panic_cstr("out of memory");
+	return p;
+}
+static inline void *dx_xrealloc(void *old, size_t n) {
+	void *p = realloc(old, n);
+	if (__builtin_expect(p == NULL && n != 0, 0)) dx_panic_cstr("out of memory");
+	return p;
+}
+/* The same for the LLVM backend's IR, which calls a function. */
+void *dx_xmalloc_ext(size_t n);
 /* The wipe (docs/secrets.md): zeros that no optimiser may drop. A
  * hook, which the hosted runtime and the freestanding one define. */
 void dx_rt_wipe(void *p, dx_size n);

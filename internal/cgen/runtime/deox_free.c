@@ -46,7 +46,19 @@ static void *dx_free_block(void *p, size_t n) {
 	return (char *)p + DX_FREE_HDR;
 }
 
+/* A test build's refusal (#1594): built with -DDX_TEST_ALLOC_FAIL=N,
+ * the allocation numbered N from the start, counting from 0, and every
+ * one after it, fail as a host's allocator out of memory does. No
+ * build the driver makes defines the macro (TestAllocChecked). */
+#ifdef DX_TEST_ALLOC_FAIL
+static unsigned long dx_test_alloc_n;
+#define DX_TEST_REFUSE() do { if (dx_test_alloc_n++ >= (unsigned long)(DX_TEST_ALLOC_FAIL)) return NULL; } while (0)
+#else
+#define DX_TEST_REFUSE() ((void)0)
+#endif
+
 void *dx_malloc(size_t n) {
+	DX_TEST_REFUSE();
 	if (n > (size_t)-1 - DX_FREE_HDR) return NULL;
 	return dx_free_block(dx_host_alloc(n + DX_FREE_HDR, DX_FREE_HDR), n);
 }
@@ -61,11 +73,16 @@ void *dx_calloc(size_t count, size_t n) {
 
 void *dx_realloc(void *old, size_t n) {
 	if (old == NULL) return dx_malloc(n);
+	DX_TEST_REFUSE();
 	if (n > (size_t)-1 - DX_FREE_HDR) return NULL;
 	char *base = (char *)old - DX_FREE_HDR;
 	size_t was = *(size_t *)base;
 	return dx_free_block(dx_host_realloc(base, was + DX_FREE_HDR, n + DX_FREE_HDR, DX_FREE_HDR), n);
 }
+
+/* The IR's allocation that cannot fail quietly (#1594), as the hosted
+ * runtime's: a closure's environment. */
+void *dx_xmalloc_ext(size_t n) { return dx_xmalloc(n); }
 
 void dx_free(void *p) {
 	if (p == NULL) return;

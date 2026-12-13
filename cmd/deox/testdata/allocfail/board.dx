@@ -1,0 +1,34 @@
+// The freestanding runtime's allocations refused in turn (#1594): a
+// box, a chain of cells and a string, on the Cortex-M33
+// (TestCortexMBlink). A List would need libgcc's helpers to link.
+
+struct Node {
+    v: int
+}
+
+enum Chain {
+    End
+    Link(v: int, rest: Chain)
+}
+
+fn sum(c: Chain) -> int {
+    let mut s = 0
+    let mut at = c
+    loop {
+        match own at {
+            End           => return s
+            Link(v, rest) => {
+                s += v
+                at = rest
+            }
+        }
+    }
+}
+
+fn main() {
+    let b = ref Node{ v: 1 }
+    let mut c = Chain.End
+    for i in 0..20 { c = Chain.Link(v: i, rest: c) }
+    let s = "made " + "boxes"
+    println(f"{s} {sum(c)} {b.v}")
+}
