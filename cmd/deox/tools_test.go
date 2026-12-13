@@ -656,7 +656,7 @@ func testScriptStatements(t *testing.T, cache string) {
 		out, errs  string
 		wantStatus int
 	}{
-		{args: []string{"ada"}, out: "ada!\n", errs: "error: not found\n", wantStatus: 1},
+		{args: []string{"ada"}, out: "ada!\n", errs: "error: read /nonexistent/x: not found\n", wantStatus: 1},
 		{args: []string{"ada", "bob"}, out: "ada!\nbob!\n"},
 	} {
 		cmd := exec.Command(filepath.Join(bin, "shout"), tc.args...)
