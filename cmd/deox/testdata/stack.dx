@@ -117,7 +117,7 @@ fn main() {
         // The task holds a copy of its group, so that main's is not the
         // last: the overflow's panic does not drop the group and join it.
         let g = task.group()
-        let held = g.copy()
+        let held = g
         g.start(fn() {
             if held.is_cancelled() { return }
             for i in 0..200 { w <- i }

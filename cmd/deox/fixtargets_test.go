@@ -265,3 +265,41 @@ fn main() {
 		t.Errorf("deox check after deox fix: exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestFixDropCopy checks the fix of `.copy()` on a value, refused since
+// #608 step 9e: deox fix takes `.copy()` out, the receiver kept as it
+// was written. A task.Group is a value since step 12, part 6 (its state
+// is a sync.Frozen), so a program written before that copied it; after
+// the fix it checks.
+func TestFixDropCopy(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `import "task"
+
+fn main() {
+    let g = task.group()
+    let held = g.copy()
+    let xs = [1, 2, 3]
+    let ys = (xs).copy()
+    g.start(fn() {
+        if !held.is_cancelled() { println(f"{ys.len()}") }
+    })
+    g.wait()
+}
+`
+	writeFiles(t, dir, map[string]string{"main.dx": src})
+	if _, _, code := cli(t, cache, dir, "", "check", "main.dx"); code == 0 {
+		t.Fatalf("deox check accepts .copy() on a value")
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 {
+		t.Fatalf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "main.dx"))
+	for _, want := range []string{"let held = g\n", "let ys = (xs)\n"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("deox fix wrote no %q:\n%s", want, got)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 0 {
+		t.Errorf("deox check after deox fix: exit %d\n%s%s", code, out, errs)
+	}
+}

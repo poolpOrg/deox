@@ -100,9 +100,12 @@ What std's 125 `ref` are for, read one by one:
   std/frame's column buffers, std/database/sql's column names,
   std/ui's `Lift`.
 - **A resource reached from several owners, across tasks** (7):
-  std/task's `Group{ st: ref GroupState }`, std/database/sqlite's
-  `Connection{ db: ref Db }`, std/crypto/tls's `Context{ inner: ref
-  Shared }`. These are the hard ones (question 1).
+  std/task's `Group{ st: ref GroupState }`, std/crypto/tls's
+  `Context{ inner: ref Shared }`. These are the hard ones (question
+  1). (std/database/sqlite's `Connection{ db: ref Db }` was counted
+  here; it does not cross tasks: `Db` holds a raw `*mut sqlite3` and
+  is not shareable, so the handle is shared by a connection and its
+  statements within one task, and is a `shared Db` in part 7.)
 
 And the 25 `ref mut`: std/database/sql's connection state and its
 cache of prepared statements (16), std/gpu's device core (5),
@@ -323,7 +326,7 @@ files; 9 refuses; 10 is the prose.
    never own) and the allocation and count of each node; v = wrap(v)
    moves (the checker's selfAssignMove).
 6. **Across tasks**, as question 1 decides: std/task's group state,
-   std/database/sqlite's connection, std/crypto/tls's context, and
+   std/crypto/tls's context, and
    the six `ref` of values in std/fft and std/tensor, which become
    captured values whatever the answer. Tests: each package's own,
    and the race tests of std/task.
@@ -418,8 +421,9 @@ The user's answers, 2026-12-13, to the questions below:
 
 1. **Across tasks**: a library type, `sync.Frozen[T]`: an immutable,
    atomically counted box, read without a lock (question 1's (b),
-   under that name). Part 6 builds it and moves std/task's,
-   std/database/sqlite's and std/crypto/tls's `ref T` to it.
+   under that name). Part 6 builds it and moves std/task's and
+   std/crypto/tls's `ref T` to it (sqlite's does not cross tasks:
+   part 7).
 2. **Bindings through a handle copy**, as a `let` does (a): part 3.
 3. **`shared` is a keyword** (a). std's names `shared` are renamed in
    part 1; the method and function `shared` of std/crypto/ecdh,
