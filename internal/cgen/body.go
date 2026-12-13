@@ -4514,6 +4514,10 @@ func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
 	return ci.Sig.Params[i].Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(inst.sig.Params[i].Type))
 }
 
+// cLvalue matches a C name, with the fields selected under it: a
+// variable or a temporary of the statement, which can be written.
+var cLvalue = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
@@ -4524,6 +4528,31 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		// frees its box (vtable). Nothing of it is left to drop.
 		recv = g.tmp("iv")
 		g.w("%s %s = %s;", g.cType(iface), recv, g.genExpr(ci.Recv, true))
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && g.isPlace(ci.Recv) {
+		// The method changes what the value boxes: copies of it share
+		// the box, so it first takes one of its own where it lies
+		// (#1497, step 3). The place is written, a list's element made
+		// unique with its list as any write does.
+		rp := g.tmp("rp")
+		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
+		g.w("if (__builtin_expect(!dx_iface_alone(%s->box), 0)) %s(%s);", rp, g.uniqueFn(iface), rp)
+		recv = "(*" + rp + ")"
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && !g.info.Borrowed[ci.Recv] {
+		// A temporary changed by a mut method: a call's result (a copy
+		// among them), an if's, a match's or a block's value. A value
+		// of its own, whose box another may share all the same: it
+		// takes a box of its own where the statement holds it, which
+		// drops the box it ends with; the change goes with it (#1497,
+		// step 3).
+		recv = g.genExpr(ci.Recv, false)
+		if !cLvalue.MatchString(recv) {
+			// Every temporary a mut method is called on is one the
+			// statement holds by name (an owned temporary), and a box
+			// of its own written there is dropped with it. Anything
+			// else would share its box unseen: said, not passed over.
+			g.errorf("internal: a mut method's temporary receiver is no temporary the statement holds (%s) (#1497)", recv)
+		}
+		g.w("if (__builtin_expect(!dx_iface_alone(%s.box), 0)) %s(&%s);", recv, g.uniqueFn(iface), recv)
 	} else {
 		recv = g.genExpr(ci.Recv, false)
 		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {

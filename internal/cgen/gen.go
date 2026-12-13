@@ -2101,6 +2101,26 @@ func (g *Gen) structuralDropStmt(t types.Type, lvalue string) string {
 	return fmt.Sprintf("%s(&%s);", name, lvalue)
 }
 
+// uniqueFn returns the name of a function that gives the interface value
+// *v a box no copy shares, before a mut method changes what it boxes
+// (#1497, step 3): a copy of an interface value shares its box, and a
+// change through one copy is not the others'. A box held once, or lent
+// from a plain value, is kept; otherwise *v takes a clone of it and
+// gives one count of the old box up (dx_iface_unique). Non-static, so
+// that the LLVM backend's IR calls it too.
+func (g *Gen) uniqueFn(iface *types.Named) string {
+	key := "unique:" + g.typeKey(iface)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_unique_" + g.mangle(iface))
+	g.helpers[key] = name
+	ct := g.cType(iface)
+	fmt.Fprintf(&g.protos, "void %s(%s *v);\n", name, ct)
+	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\tif (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);\n\t}\n}\n\n", name, ct)
+	return name
+}
+
 // copyFn returns the name of a function returning a copy of *v.
 func (g *Gen) copyFn(t types.Type) string {
 	key := "copy:" + g.typeKey(t)

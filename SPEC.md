@@ -840,7 +840,9 @@ and shareable across tasks are nameable as bounds. A channel of `T`
 requires `T` shareable; a function that copies its argument requires
 it copyable. Inferred for concrete types, checked for generic ones,
 declared nowhere. An interface value is copyable, its copies sharing one
-box, unless a method of the interface takes its receiver (`fn
+box until a `mut` method is called through one of them, which takes a
+box of its own first (copy-on-write: the others do not see the
+change), unless a method of the interface takes its receiver (`fn
 close(own)`): taking the value out of its box needs the box's one
 owner.
 `numeric` implies the three, since every type that meets it is a

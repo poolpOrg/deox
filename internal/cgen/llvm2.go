@@ -1118,11 +1118,65 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	return llVal{t: types.Unit, v: "undef"}
 }
 
+// ifaceUnique gives the interface value at base a box of its own
+// before a mut method changes it (#1497, step 3): a box neither shared,
+// frozen nor lent, held once, is tested here (dx_iface_alone), and only
+// another calls the helper, which clones it (uniqueFn).
+func (l *llGen) ifaceUnique(iface *types.Named, base string) {
+	fn := l.g.uniqueFn(iface)
+	l.declare(fn, fmt.Sprintf("declare void @%s(ptr)", fn))
+	ip := l.intptr()
+	box := l.tmp()
+	l.emit("%s = load ptr, ptr %s", box, base)
+	fp := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", fp, box, l.g.info.Target.PointerBits()/8)
+	fl := l.tmp()
+	l.emit("%s = load i16, ptr %s", fl, fp)
+	fm := l.tmp()
+	l.emit("%s = and i16 %s, 67", fm, fl) // DX_SHARED | DX_IMMORTAL | DX_LENT
+	plainFlags := l.tmp()
+	l.emit("%s = icmp eq i16 %s, 0", plainFlags, fm)
+	plain, slow, done := l.label("iuplain"), l.label("iuslow"), l.label("iudone")
+	l.emit("br i1 %s, label %%%s, label %%%s", plainFlags, plain, slow)
+	l.block(plain)
+	c := l.tmp()
+	l.emit("%s = load %s, ptr %s", c, ip, box)
+	one := l.tmp()
+	l.emit("%s = icmp eq %s %s, 1", one, ip, c)
+	l.emit("br i1 %s, label %%%s, label %%%s", one, done, slow)
+	l.block(slow)
+	l.emit("call void @%s(ptr %s)", fn, base)
+	l.emit("br label %%%s", done)
+	l.block(done)
+}
+
 // dynRecv is the interface value a dynamic call is made on, by
 // address. A method the interface gives the value to (`fn close(own)`)
 // takes it out of its box, which the table's entry frees (vtable): the
 // interface value is given up here, and nothing of it is dropped.
 func (l *llGen) dynRecv(ci *checker.CallInfo, sig *types.Signature) string {
+	if sig.Recv != nil && sig.Recv.Mode == ast.Mut {
+		// The method changes what the value boxes, which copies may
+		// share: the value takes a box of its own where it lies first
+		// (#1497, step 3), as genIfaceCall does for C.
+		if iface, ok := l.typeOf(ci.Recv).(*types.Named); ok {
+			switch unparen(ci.Recv).(type) {
+			case *ast.Ident, *ast.IndexExpr, *ast.SelectorExpr:
+				base := l.place(ci.Recv)
+				l.ifaceUnique(iface, base)
+				return base
+			}
+			// A temporary: a call's result (a copy among them), an
+			// if's, a match's or a block's value. A value of its own
+			// all the same, which takes a box of its own where the
+			// statement holds it, and drops it with the change.
+			if !l.g.info.Borrowed[ci.Recv] {
+				base := l.exprBase(ci.Recv)
+				l.ifaceUnique(iface, base)
+				return base
+			}
+		}
+	}
 	if sig.Recv == nil || sig.Recv.Mode != ast.Own {
 		return l.exprBase(ci.Recv)
 	}
