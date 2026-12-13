@@ -75,10 +75,19 @@ void dx_host_write(int fd, const char *p, size_t n) {
 	}
 }
 
+/* The C library's stdout and its flush, weak: deox's own output does
+ * not go through stdio (dx_host_write), so a page whose C writes nothing
+ * to stdout links none of it (docs/web-page-size.md), where a call of
+ * fflush would bring the streams in. Where the program's own C does use
+ * stdout, they are the C library's, and a panic flushes what it wrote
+ * before saying why. */
+extern FILE *const stdout __attribute__((weak));
+extern int fflush(FILE *) __attribute__((weak));
+
 /* A panic says what a hosted one says, and ends the program as a
  * hosted one's abort does, with a trap the WASI runtime reports. */
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
-	fflush(stdout);
+	if (fflush != NULL && &stdout != NULL) fflush(stdout);
 	dx_host_write(2, "panic: ", 7);
 	dx_host_write(2, msg, len);
 	dx_host_write(2, "\n", 1);
@@ -1038,7 +1047,11 @@ static int dx_wasi_init(int argc, char **argv) {
 	} else {
 		uint64_t words[6];
 		if (getentropy(words, sizeof words) != 0) {
-			fprintf(stderr, "the WASI runtime gives no entropy for the hash keys\n");
+			/* Written by hand, not with fprintf, which a compiler
+			 * makes fwrite: that links the C library's stdio streams
+			 * into every page, about 5 KB gzipped
+			 * (docs/web-page-size.md). */
+			dx_host_write(2, "the WASI runtime gives no entropy for the hash keys\n", 52);
 			return 2;
 		}
 		for (int i = 0; i < 6; i++) *keys[i] = words[i];
@@ -1055,7 +1068,8 @@ int main(int argc, char **argv) {
 	 * program ends, whatever the others are doing, as a hosted one does. */
 #if defined(DX_WASM_JSPI)
 	/* A -jspi build's tasks are the page's to run (dx_jspi_pick). */
-	fprintf(stderr, "this module was built with deox web -jspi, and runs only in a page, which starts it through dx_web_start\n");
+	static const char only_a_page[] = "this module was built with deox web -jspi, and runs only in a page, which starts it through dx_web_start\n";
+	dx_host_write(2, only_a_page, sizeof only_a_page - 1);
 	return 2;
 #elif !defined(DX_WASM_NO_TASKS)
 	dx_wasm_run_main(dx_wasm_main_task, NULL);
