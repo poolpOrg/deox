@@ -1,0 +1,76 @@
+// Back-pointers are ordinary shared T handles (#608 step 12, part 4,
+// docs/shared.md): a parent and child that point at each other, a ring
+// of three, and a subject whose observers point back at it. Each forms
+// a cycle that counting alone keeps alive; runtime.collect_cycles()
+// frees it, at the point the program calls it, and each destructor runs
+// once. live_boxes() comes back to where it was. Both backends give
+// this output (TestLLVMBackend).
+import "runtime"
+
+struct Folder {
+    name: string
+    parent: Option[shared Folder]
+    children: List[shared Folder]
+}
+
+fn (f: own Folder) drop() => println(f"drop folder {f.name}")
+
+struct Link {
+    name: string
+    next: Option[shared Link]
+}
+
+fn (l: own Link) drop() => println(f"drop link {l.name}")
+
+struct Observer {
+    name: string
+    subject: Option[shared Subject]
+}
+
+fn (o: own Observer) drop() => println(f"drop observer {o.name}")
+
+struct Subject {
+    name: string
+    observers: List[shared Observer]
+}
+
+fn (s: own Subject) drop() => println(f"drop subject {s.name}")
+
+fn folders() {
+    let root = shared Folder{ name: "root", parent: None, children: [] }
+    let docs = shared Folder{ name: "docs", parent: Some(root), children: [] }
+    root.children.push(docs)
+    let up = match docs.parent {
+        Some(p) => p.name
+        None    => "none"
+    }
+    println(f"docs is in {up}, root has {root.children.len()}")
+}
+
+fn ring() {
+    let a = shared Link{ name: "a", next: None }
+    let b = shared Link{ name: "b", next: Some(a) }
+    let c = shared Link{ name: "c", next: Some(b) }
+    a.next = Some(c)
+    println("ring of three")
+}
+
+fn observers() {
+    let s = shared Subject{ name: "s", observers: [] }
+    for i in 0..2 {
+        s.observers.push(shared Observer{ name: f"o{i}", subject: Some(s) })
+    }
+    println(f"{s.observers.len()} observers")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    folders()
+    ring()
+    observers()
+    println(f"alive before the collection: {runtime.live_boxes() - before}")
+    runtime.collect_cycles()
+    println(f"alive after: {runtime.live_boxes() - before}")
+    runtime.collect_cycles()
+    println("end")
+}
