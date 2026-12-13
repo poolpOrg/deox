@@ -1,0 +1,76 @@
+import "math"
+import "math/complex"
+
+fn near_amplitude(got: complex.Complex[float], want: complex.Complex[float]) {
+    assert(complex.abs(got - want) < 1e-12, f"got {got}, want {want}")
+}
+
+@test fn gates_and_adjoints() {
+    for g in [identity(), x(), y(), z(), h(), s(), t(), rx(0.7), ry(-0.9), rz(1.2)] {
+        assert(g.is_unitary(1e-12), "unitary gate")
+        let a = complex.of(0.5, 0.5)
+        let b = complex.of(0.5, -0.5)
+        let (u, v) = g.apply_pair(a, b)
+        let (p, q) = g.adjoint().apply_pair(u, v)
+        near_amplitude(p, a)
+        near_amplitude(q, b)
+    }
+}
+
+@test fn gate_known_answers() {
+    let zero = real(0.0)
+    let one = real(1.0)
+    let (a, b) = y().apply_pair(one, zero)
+    near_amplitude(a, zero)
+    near_amplitude(b, complex.of(0.0, 1.0))
+    let (p, q) = h().apply_pair(one, zero)
+    near_amplitude(p, real(1.0 / math.sqrt(2.0)))
+    near_amplitude(q, p)
+    let (r, u) = rx(math.pi).apply_pair(one, zero)
+    near_amplitude(r, zero)
+    near_amplitude(u, complex.of(0.0, -1.0))
+    let (v, w) = ry(math.pi).apply_pair(one, zero)
+    near_amplitude(v, zero)
+    near_amplitude(w, one)
+}
+
+@test fn reject_nonunitary_matrices() {
+    let bad = Gate{ a: real(1.0), b: real(1.0), c: real(0.0), d: real(0.0) }
+    assert(!bad.is_unitary(1e-12), "columns not orthogonal")
+    let nan = Gate{ a: real(math.nan()), b: real(0.0), c: real(0.0), d: real(1.0) }
+    assert(!nan.is_unitary(1e-12), "nonfinite entry")
+    assert(!identity().is_unitary(-1.0) && !identity().is_unitary(math.nan()), "invalid tolerance")
+}
+
+@test fn gate_phase_conventions() {
+    let one = real(1.0)
+    let zero = real(0.0)
+    let (a, b) = s().apply_pair(zero, one)
+    near_amplitude(a, zero)
+    near_amplitude(b, complex.of(0.0, 1.0))
+    let (c, d) = t().apply_pair(zero, one)
+    near_amplitude(c, zero)
+    near_amplitude(d, complex.of(math.sqrt(0.5), math.sqrt(0.5)))
+    let (e, f) = rz(math.pi).apply_pair(one, one)
+    near_amplitude(e, complex.of(0.0, -1.0))
+    near_amplitude(f, complex.of(0.0, 1.0))
+    for g in [rx(-0.4), ry(0.8), rz(-1.3)] {
+        let twice = g.adjoint().adjoint()
+        assert(twice == g, "adjoint is an involution")
+    }
+}
+
+@test fn gate_validation_edges() {
+    for tol in [-1.0, 1.0, math.inf(), math.nan()] {
+        assert(!identity().is_unitary(tol), "invalid tolerances")
+    }
+    assert(identity().is_unitary(0.0), "exact unitary at zero tolerance")
+    for value in [math.inf(), -math.inf(), math.nan(), 1e200] {
+        let bad = Gate{ a: real(value), b: real(0.0), c: real(0.0), d: real(1.0) }
+        assert(!bad.is_unitary(1e-12), "nonfinite or overflowing column norm")
+    }
+    let scaled = Gate{ a: real(2.0), b: real(0.0), c: real(0.0), d: real(2.0) }
+    assert(!scaled.is_unitary(1e-12), "orthogonal columns must also have unit length")
+    let (a, b) = scaled.apply_pair(real(1.0), real(1.0))
+    assert(a == real(2.0) && b == real(2.0), "raw application does not silently normalize")
+}
