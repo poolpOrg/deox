@@ -6,11 +6,14 @@ group memory is written `group [N]T`, and std's names `shared` are
 renamed. Part 2 is built: a shared T, and a struct made of values and
 shared T handles, is copied where it is taken as a value is, and its
 last use is a move. Part 3 is built: what a match or a for binds
-through a handle is a copy when it is a value. The user answered
-questions 1 to 5 on 2026-12-13 (see "Decisions"); question 6 was step
-11's, settled there. The page says what the step is, what main had,
-what a `shared T` is and is not, the migration with its numbers, the
-errors, the parts in order and the prose that moves with them.
+through a handle is a copy when it is a value. Part 4 needed nothing:
+the collector frees cycles of shared T handles. Part 5 is built: the
+recursive trees of std/peg, std/regex, std/frame and tools/frontend
+are values. The user answered questions 1 to 5 on 2026-12-13 (see
+"Decisions"); question 6 was step 11's, settled there. The page says
+what the step is, what main had, what a `shared T` is and is not, the
+migration with its numbers, the errors, the parts in order and the
+prose that moves with them.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -301,6 +304,24 @@ files; 9 refuses; 10 is the prose.
    to measure: bench/binarytrees and the front end's own timings
    before and after, in the PR. Waits for question 5 on what is done
    with the ones whose sharing was the point.
+
+   *Done.* #1579. std/peg's, std/regex's and std/frame's expression
+   trees and tools/frontend's syntax tree are values; std/frame's
+   column buffer, shared by a column's views, stays a handle, and so do
+   bench/lisp and bench/binarytrees/deox, whose subject is counted
+   boxes. The user accepted the front end's cost (choice A, all
+   values, 2026-12-13). Cycles in user mode, `perf stat -r 5`, before
+   (7325d48cc) and after (43da6c919), on a quiet machine: the front
+   end parsing the tree's 2,095 files 2,257,240,151 to 2,432,393,685
+   (+7.8%), parsing and formatting them 5,001,383,745 to 5,444,071,621
+   (+8.9%), each within 0.3% over the repeats; bench/binarytrees at
+   depth 16 within 0.7%, its instructions identical: 390,166,284 to
+   389,477,742 with counted boxes (-0.2%, spread 0.7% and 0.5%) and
+   1,643,888,182 to 1,655,361,649 as values (+0.7%, spread 0.5% and
+   0.3%). Of the front end's cost, what remains is a value handed
+   to a function that keeps it (a copy, since a value parameter is
+   never own) and the allocation and count of each node; v = wrap(v)
+   moves (the checker's selfAssignMove).
 6. **Across tasks**, as question 1 decides: std/task's group state,
    std/database/sqlite's connection, std/crypto/tls's context, and
    the six `ref` of values in std/fft and std/tensor, which become
