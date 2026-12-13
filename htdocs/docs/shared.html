@@ -299,12 +299,22 @@ moves until part 6).</p>
 an ok program whose <code>match</code> and <code>for</code> through a handle change the
 object in their bodies, an err or a panic program for what stays
 refused, and the runtime's exclusivity tests kept.</li>
-<li><strong>The collector for back-pointers.</strong> Nothing to build if today's
+<li>
+<p><strong>The collector for back-pointers.</strong> Nothing to build if today's
 collector takes them, which is to verify: a parent and child that
 point at each other, a ring, an observer list, each with a
 destructor that prints, dropped and collected once, and
 <code>runtime.collect_cycles()</code> at a known point. The tutorial's folder
-tree is the first of them.</li>
+tree is the first of them.</p>
+<p><em>Done.</em> Nothing to build: the per-task collector frees cycles of
+shared T handles. internal/cgen/testdata/sharedcycles.dx has a parent
+and child that point at each other (the tutorial's folder tree with
+<code>parent: Option[shared Folder]</code> and no <code>weak</code>), a ring of three, and
+a subject whose observers point back at it, each with a destructor
+that prints: eight boxes alive before <code>runtime.collect_cycles()</code>,
+none after, and each destructor run once, on both backends and
+under ASan/UBSan with leak checks.</p>
+</li>
 <li><strong>The recursive types</strong> lose their handles: std/peg (45), std/regex
 (10), std/frame's expressions, their tests, tools/frontend's syntax
 tree (154), bench/lisp and bench/binarytrees where the benchmark is
