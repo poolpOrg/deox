@@ -936,7 +936,8 @@ jobs:
     # About 40 seconds a backend (7 December). platforms.yml runs every
     # package with tasks under TSan once a week; this runs these three on
     # a pull request that touches them, the runtime or the compiler
-    # (scripts/ci-changes.sh, tsan), and on every push to main. #1580's
+    # (scripts/ci-changes.sh, tsan: the checker too, which decides what
+    # tasks may share), and on every push to main. #1580's
     # race test in std/task, of #1575, had no TSan run before its merge.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -946,7 +947,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/go
         with:
-          name: sanitize-thread
+          name: tsan-tasks
       - uses: ./.github/actions/apt
         with:
           name: sanitize-thread
