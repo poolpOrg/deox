@@ -77,6 +77,7 @@ struct dx_task {
 	dx_wasm_frames *frames; /* and DX_WASM_FRAMES after it */
 	uintptr_t sp;           /* where its stack pointer was when it parked */
 	dx_pad *pads;           /* its cleanups, while it is not running */
+	uintptr_t scrub;        /* its scrub mark, while it is not running (deox.c, struct dx_task) */
 	bool started, done;
 	int64_t wake;           /* a sleeper's deadline */
 	dx_task *next;          /* in the run queue or among the sleepers */
@@ -151,6 +152,7 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	t->sp = dx_wasm_get_sp();
 #ifdef DX_WASM_JSPI
 	t->pads = dx_pads;
+	t->scrub = dx_scrub_low;
 	dx_wasm_set_sp(dx_jspi_sp);
 	dx_jspi_park_import((int32_t)(uintptr_t)t);
 	/* Resumed: dx_jspi_pick made it the running task again; its stack
@@ -1051,6 +1053,7 @@ int32_t dx_jspi_pick(void) {
 	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
 	dx_wasm_cur = t;
 	dx_pads = t->pads;
+	dx_scrub_low = t->scrub;
 	dx_stack_limit = (uintptr_t)t->stack;
 	return (int32_t)(uintptr_t)t;
 }
@@ -1147,6 +1150,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		}
 		dx_wasm_cur = t;
 		dx_pads = t->pads;
+		dx_scrub_low = t->scrub;
 		dx_drops *drops_before = dx_drops_cur;
 		dx_drops_cur = &t->drops;
 		dx_stack_limit = (uintptr_t)t->stack;
@@ -1165,8 +1169,11 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 			dx_asyncify_stop_unwind();
 			dx_wasm_unwinding = 0;
 			t->pads = dx_pads;
+			t->scrub = dx_scrub_low;
+			dx_scrub_low = 0;
 			continue;
 		}
+		dx_scrub_low = 0;
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
 		if (t == dx_wasm_main) return DX_WASM_ENDED;

@@ -23,6 +23,11 @@ import (
 // Function state
 
 type fnState struct {
+	// closureMark says the function is a closure's body behind a
+	// scrubbing entry (closureScrubs), which marks the stack it reaches:
+	// its inst is the enclosing function's, whose scrubMarks says
+	// nothing of it.
+	closureMark bool
 	// letVar is the variable of the let being written, declared before
 	// the statement's block (predeclare).
 	letVar *cvar
@@ -865,7 +870,11 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		val := g.genExpr(s.Value, owned)
 		tmp := g.tmp("d")
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
-		if !owned {
+		if !owned || isTrivial(t) {
+			// A copy nothing drops: of what is lent, or of a value
+			// with nothing to drop, a call's tuple of secrets among
+			// them, which the bindings copy their parts out of. Wiped
+			// where the scope ends (#1623, #1624).
 			g.addLentWipe(tmp, t)
 		}
 		g.bindPattern(p, t, tmp, owned)
@@ -927,6 +936,11 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		} else if !owned && !cv.owned {
 			// A copy of a part of what is lent (#1623).
 			g.addLentWipe(cv.name, t)
+		} else if !cv.owned {
+			// A part with nothing to drop that holds a secret, a
+			// tuple let's from a call among them: wiped where its
+			// scope ends, as a let's variable is (#1624).
+			g.addWipe(cv)
 		}
 	case *ast.AtPat:
 		// The name takes the whole value; what the pattern beside it
@@ -3433,7 +3447,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		o := g.tmp("o")
 		g.w("%s %s;", g.cType(optT), o)
 		if _, ok := g.optNiche(optT); ok {
-			g.w("if (!dx_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
+			g.w("if (!dx_chan_recv(%s, &%s)) %s", ch, o, g.optSetNone(optT, o))
 		} else {
 			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
@@ -5908,8 +5922,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	}
 
 	// The code: captures are read from the environment as borrows.
+	var captured []types.Type
+	for _, c := range caps {
+		captured = append(captured, c.t)
+	}
+	scrub := g.closureScrubs(lit, sig, captured)
 	outer := g.fn
 	fs := newFnState(outer.inst)
+	fs.scrub, fs.closureMark = scrub, scrub
 	g.begin(fs, outer.file, lit.Pos())
 	fs.srcFile = outer.srcFile
 	fs.retType = sig.Result
@@ -5950,10 +5970,12 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		cv.ptr = true
 	}
 	var params []string
+	args := []string{"p"}
 	for i, p := range sig.Params {
 		v := g.info.Defs[lit.Params[i]]
 		cname := "p_" + sanitize(p.Name)
 		params = append(params, fmt.Sprintf("%s %s", g.paramCType(p), cname))
+		args = append(args, cname)
 		if v != nil {
 			g.declareParam(v, cname, p)
 		}
@@ -5984,7 +6006,22 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	g.fn = outer
 	header := fmt.Sprintf("static %s %s(void *p%s)", g.resultCType(sig), thunk, prefixComma(params))
 	fmt.Fprintf(&g.protos, "%s;\n", header)
-	g.funcs.WriteString(g.assemble(header, fs, thunk))
+	if scrub {
+		// The body, which marks the stack, behind the entry the value
+		// points at, which scrubs it (#1699).
+		bh := fmt.Sprintf("static %s %s_sb(void *p%s)", g.resultCType(sig), thunk, prefixComma(params))
+		fmt.Fprintf(&g.protos, "%s;\n", bh)
+		g.funcs.WriteString(g.assemble(bh, fs, thunk))
+		result := g.resultCType(sig)
+		if isNever(sig.Result) {
+			result = ""
+		}
+		var entry strings.Builder
+		closureEntry(&entry, header, thunk, args, result)
+		g.funcs.WriteString(entry.String())
+	} else {
+		g.funcs.WriteString(g.assemble(header, fs, thunk))
+	}
 	g.lastThunk = thunk
 	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, dropName), consume)
 }
@@ -6003,7 +6040,7 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	if !fs.noPanic && !(fs.noCheck && !fs.hasFrame) {
 		sb.WriteString("\tDX_STACK_CHECK();\n")
 	}
-	if fs.scrub && g.scrubMarks(fs.inst) {
+	if fs.scrub && (fs.closureMark || g.scrubMarks(fs.inst)) {
 		sb.WriteString("\tDX_SCRUB_MARK();\n")
 	}
 	if fs.hasFrame && fs.noPanic {

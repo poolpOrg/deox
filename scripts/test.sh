@@ -619,33 +619,41 @@ job_cross_targets() {
 }
 
 # std/crypto's tests built at -O2, as deox build compiles a program
-# (deox test -release), on the C backend: std's tests otherwise run in
-# the fast build, -O0, so what the optimiser does to the kernels and
-# the code around them is seen by no other job. (#1690's crash, AVX-512
-# kernels given their key schedule by value from the LLVM backend's C
-# bridges, is the LLVM leg's to catch: the C backend passes them by
-# address, and this leg passes at #1690's head.) Twice on a CPU with
-# AVX-512, VAES and VPCLMULQDQ: as it is (the 512-bit kernels) and
-# under DEOX_CPU=-avx512 (the 256-bit ones), with one line saying
-# which ("crypto at -O2 ... widths checked:"); on one without, once,
-# and a warning. The LLVM backend's -release is still -O1 (testrun's
-# optLevel); its leg comes with the switch that makes it -O2.
+# (deox test -release), with the backend CRYPTO_O2_BACKEND names, c (the
+# default) or llvm: std's tests otherwise run in the fast build, -O0 on
+# the C backend and -O1 on LLVM, so what the optimiser does to the
+# kernels and the code around them is seen by no other job. #1690's
+# crash, the AVX-512 kernels given their key schedule by value from the
+# LLVM backend's C bridges, is the LLVM leg's: its -release is -O2
+# since #1697, and the C backend passes them by address. Twice on a CPU
+# with AVX-512, VAES and VPCLMULQDQ: as it is (the 512-bit kernels) and
+# under DEOX_CPU=-avx512 (the 256-bit ones), with one line saying which
+# ("crypto at -O2 ... widths checked:"); on one without, once, and a
+# warning.
 job_crypto_o2() {
-	local driver flags f wide=1
+	local driver flags f wide=1 backend=${CRYPTO_O2_BACKEND:-c} name
+	case "$backend" in
+	c) name=C ;;
+	llvm) name=LLVM ;;
+	*)
+		echo "CRYPTO_O2_BACKEND is c or llvm, not $backend" >&2
+		return 2
+		;;
+	esac
 	driver=$(build_driver)
 	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
 	for f in $ct_wide; do
 		grep -qw "$f" <<< "$flags" || wide=0
 	done
-	echo "+ $driver test -release -backend=c -p 4 std/crypto/..." >&2
-	"$driver" test -release -backend=c -p 4 std/crypto/...
+	echo "+ $driver test -release -backend=$backend -p 4 std/crypto/..." >&2
+	"$driver" test -release -backend="$backend" -p 4 std/crypto/...
 	if [ "$wide" = 0 ]; then
-		echo "::warning title=crypto at -O2::this runner's CPU lacks some of $ct_wide: one pass, the kernels it runs"
+		echo "::warning title=crypto at -O2 ($name)::this runner's CPU lacks some of $ct_wide: one pass, the kernels it runs"
 		return
 	fi
-	echo "+ DEOX_CPU=-avx512 $driver test -release -backend=c -p 4 std/crypto/..." >&2
-	DEOX_CPU=-avx512 "$driver" test -release -backend=c -p 4 std/crypto/...
-	echo "crypto at -O2, C backend: widths checked: 512-bit (as the CPU is) and 256-bit (DEOX_CPU=-avx512)"
+	echo "+ DEOX_CPU=-avx512 $driver test -release -backend=$backend -p 4 std/crypto/..." >&2
+	DEOX_CPU=-avx512 "$driver" test -release -backend="$backend" -p 4 std/crypto/...
+	echo "crypto at -O2, $name backend: widths checked: 512-bit (as the CPU is) and 256-bit (DEOX_CPU=-avx512)"
 }
 
 # The standard library's own tests built for wasi/wasm32 by the LLVM
@@ -671,16 +679,20 @@ job_cgen_c() {
 
 # The C backend's secret tests whose -O2 subtests assert what is left
 # live in a frame (TestStackScrub's scan), again with clang as the C
-# compiler: the run above has gcc's. The tests compile with "cc"
-# (target.HostCC), not $CC, so cc is clang through a directory first on
-# PATH; the runtime object they share is keyed by which compiler cc is
-# (#1637). Every TestSecret* test is run with its C subtests,
-# "c-O0" and "c-O2" ("^TestSecret.../^c-O"), not a list: a list left out
-# four of seven (TestSecretCellsWiped, TestSecretLentLets,
-# TestSecretResultABI, TestSecretResultSlot). Each test that reports a
-# c-O subtest must pass both levels, and at least secret_c_min tests
-# must report one, so a pattern that matches nothing fails too.
-secret_c_min=7
+# compiler: the run above has gcc's. The tests compile with $CC when it
+# is set, else "cc" (target.HostCCEnv, #1718), so cc is clang through a
+# directory first on PATH and CC names that link, and neither a CC of
+# the caller's nor PATH order can make it gcc again; the runtime object
+# they share is keyed by which compiler cc is (#1637). Every TestSecret*
+# test is run with its C subtests, "c-O0" and "c-O2"
+# ("^TestSecret.../^c-O"), not a list: by 14 December the list named
+# four of the ten that have them (TestSecretCellsWiped,
+# TestSecretClosureScrubbed, TestSecretFlows, TestSecretLentLets,
+# TestSecretResultABI and TestSecretResultSlot were in none).
+# Each test that reports a c-O subtest must pass both levels, and at
+# least secret_c_min tests must report one, so a pattern that matches
+# nothing fails too.
+secret_c_min=10
 secret_c_clang() {
 	local dir t missing="" tests n status=0
 	dir=$(mktemp -d)
@@ -689,7 +701,7 @@ secret_c_clang() {
 	ln -s "$(command -v clang)" "$dir/cc"
 	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
 	(
-		export PATH="$dir:$PATH"
+		export PATH="$dir:$PATH" CC="$dir/cc"
 		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
 	) 2>&1 | tee "$dir/out" || status=$?
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)

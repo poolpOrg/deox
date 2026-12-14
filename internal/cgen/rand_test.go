@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // randShim stands in for getrandom(2) when the runtime is compiled with
@@ -93,7 +94,7 @@ func TestRandSource(t *testing.T) {
 		args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality",
 			"-Dgetrandom=dx_test_getrandom", fmt.Sprintf("-DDX_SHIM=%d", mode), "-o", bin,
 			filepath.Join(dir, "prog.c"), filepath.Join(dir, "deox.c"), filepath.Join(dir, "shim.c"), "-I", dir, "-lm"}
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			t.Fatalf("cc: %v\n%s", err, out)
 		}
 		return bin

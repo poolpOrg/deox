@@ -69,7 +69,7 @@ func compileCAt(t *testing.T, extra []string, c string, libs ...string) string {
 	// What this machine's system asks of a build, as the driver passes
 	// it (internal/target): nothing on most, a few flags on Windows.
 	host := target.Host()
-	cc := target.HostCC(target.OnPath)
+	cc := target.HostCCEnv(target.OnPath)
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
@@ -126,7 +126,7 @@ func underASan() bool {
 }
 
 func needCC(t *testing.T) {
-	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+	if _, err := exec.LookPath(target.HostCCEnv(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
 	}
 }
@@ -720,6 +720,11 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "halfparse.dx",
 			wantOut: "3c01 3c00\n3f81 3f800001\ntrue true true inf -0\nsame\n",
+		},
+		{
+			// An Option of a one-pointer handle is the handle (#1687).
+			file:    "optniche.dx",
+			wantOut: "kept none\n2 3 -1\n3 -1\ntrue false\ntrue true true true\nkept\nnone\nlisted\nkept 1\ndrop listed\ndrop kept\n",
 		},
 		{
 			// A constant given as an f16 or bf16 T (#1644).
@@ -2324,7 +2329,7 @@ func TestSeparateCompilation(t *testing.T) {
 			for _, l := range Links(info) {
 				args = append(args, "-l"+l)
 			}
-			if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 				t.Fatalf("cc: %v\n%s", err, out)
 			}
 			out, err := exec.Command(filepath.Join(dir, "prog")).Output()
@@ -2405,7 +2410,7 @@ func compileLLVMAt(t *testing.T, level string, extra []string, c, ll string, lib
 	flags = append(flags, macroFlags(envCFlags())...)
 	key := sharedKey("llvm", clangPath(), strings.Join(flags, " "), strings.Join(libs, " "), c, ll)
 	return sharedBuild(t, key, func(dir, bin string) string {
-		rtObj, include, fail := sharedRuntimeObject("cc", flags)
+		rtObj, include, fail := sharedRuntimeObject(target.HostCCEnv(target.OnPath), flags)
 		if fail != "" {
 			return fail
 		}
@@ -2434,7 +2439,7 @@ func compileLLVMAt(t *testing.T, level string, extra []string, c, ll string, lib
 				args = append(args, a)
 			}
 		}
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
 		}
 		return ""
@@ -2533,6 +2538,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/halfconst.dx", must: true},
+		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
