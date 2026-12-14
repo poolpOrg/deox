@@ -1011,6 +1011,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
 		},
 		{
+			// An array element read through a shared, a ref and a Frozen
+			// where it lies, and an index that calls kept as a copy under
+			// the handle's hold: a change during it panics (#1632).
+			file:      "indexinplace.dx",
+			dir:       "testdata",
+			wantOut:   "shared 280 30\nouter 50 60\nwritten 1 241\nref 560 70\nfrozen 280 60\nread 20\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			// A million conversions back and forth between interfaces, on
 			// a task: no box per conversion, so a call stays shallow, and
 			// as? and cause() read through (#1393).
@@ -2529,6 +2539,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},

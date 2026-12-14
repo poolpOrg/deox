@@ -3994,6 +3994,12 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		// Index the storage itself: no copy of the aggregate, and an
 		// element written through the result is the original.
 		bt = g.readPlace(x.X)
+	} else if g.indexInPlace(x) {
+		// An array read through a handle or a Frozen's get(), indexed
+		// where it lies: a copy of the whole array for one element was
+		// 256 to 512 bytes an index in AES-GCM's kernels, kept by a fast
+		// build and never wiped (#1632).
+		bt = "(" + g.genExpr(x.X, false) + ")"
 	} else {
 		base := g.genExpr(x.X, false)
 		bt = g.tmp("b")
@@ -6876,4 +6882,83 @@ func plainPlace(e ast.Expr) bool {
 			return false
 		}
 	}
+}
+
+// indexInPlace reports whether x, an element read of an array, may read
+// its base where it lies rather than from a copy (#1632): the base is a
+// field chain reached through a handle, or through a Frozen's get(),
+// from a variable. Through a Frozen or a `ref` the object never changes,
+// so in place reads what a copy would. Through a `shared` handle, another
+// handle may change the object while the index is computed, and a copy
+// taken first, as today, reads it as it was; in place does too only when
+// the index makes no call, which is then what is required.
+func (g *Gen) indexInPlace(x *ast.IndexExpr) bool {
+	if _, ok := types.Underlying(g.typeOf(x.X)).(*types.Array); !ok {
+		return false
+	}
+	if _, ranged := x.Index[0].(*ast.RangeExpr); ranged {
+		return false
+	}
+	reached, mutable := false, false
+	e := x.X
+loop:
+	for {
+		switch y := e.(type) {
+		case *ast.ParenExpr:
+			e = y.X
+		case *ast.CallExpr:
+			ci := g.info.Calls[y]
+			if !isFrozenGet(ci) || ci.Derefs != 0 {
+				return false
+			}
+			reached = true
+			e = ci.Recv
+			if !g.isPlace(e) {
+				return false
+			}
+			break loop
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[y]
+			if sel == nil || sel.Kind != checker.SelField || sel.Raw {
+				return false
+			}
+			if sel.Derefs > 0 {
+				r, ok := g.typeOf(y.X).(*types.Ref)
+				if !ok {
+					return false
+				}
+				reached = true
+				mutable = mutable || r.Mut
+			}
+			e = y.X
+		case *ast.Ident:
+			break loop
+		default:
+			return false
+		}
+	}
+	if !reached {
+		return false
+	}
+	if mutable && g.makesCall(x.Index[0]) {
+		return false
+	}
+	return true
+}
+
+// makesCall reports whether evaluating e may call a function: a call,
+// or an operator a type of its own implements.
+func (g *Gen) makesCall(e ast.Expr) bool {
+	found := false
+	walkNodes(e, func(n any) {
+		switch y := n.(type) {
+		case *ast.CallExpr:
+			found = true
+		case ast.Expr:
+			if g.info.OpCalls[y] != nil {
+				found = true
+			}
+		}
+	})
+	return found
 }
