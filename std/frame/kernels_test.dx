@@ -42,7 +42,7 @@ fn wide(n: int) -> List[Wide] {
 
 fn wide_frame(n: int) -> Frame {
     return match from_rows[Wide](wide(n)) {
-        Ok(f)  => f.copy()
+        Ok(f)  => f
         Err(e) => panic(e.message())
     }
 }
@@ -179,11 +179,11 @@ fn sum_by_hand(xs: []float) -> float {
     ws.push(Wide{ i: None, j: 0, x: Some(-0.0), y: 0.0, d: None })
     ws.push(Wide{ i: None, j: 0, x: None, y: 0.0, d: None })
     let f = match from_rows[Wide](ws) {
-        Ok(f)  => f.copy()
+        Ok(f)  => f
         Err(e) => panic(e.message())
     }
     let c = match f.column("x") {
-        Ok(c)  => c.copy()
+        Ok(c)  => c
         Err(e) => panic(e.message())
     }
     assert(float.to_bits(c.float_sum()) == float.to_bits(-0.0), "the sum of -0.0 and a null")
@@ -203,14 +203,14 @@ fn sum_by_hand(xs: []float) -> float {
 
 fn must(r: Frame!) -> Frame {
     return match r {
-        Ok(f)  => f.copy()
+        Ok(f)  => f
         Err(e) => panic(e.message())
     }
 }
 
 fn must_col(r: Column!) -> Column {
     return match r {
-        Ok(c)  => c.copy()
+        Ok(c)  => c
         Err(e) => panic(e.message())
     }
 }

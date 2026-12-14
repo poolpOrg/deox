@@ -258,7 +258,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
   never made (#1509, docs/secrets.md step 12); what a C compiler copies
   at -O0, and the return slots of a secret-holding value returned by
   value under LLVM (#1624), stay as long as the rest. One that holds
-  the cipher by `ref`, as QUIC does, is scrubbed after each call.
+  the cipher in a `sync.Frozen`, as QUIC does, is scrubbed after each
+  call.
   A closure that holds a secret is scrubbed where it returns, as a
   function is (#1699): until it, on 2026-12-14, the scrub covered
   declared functions only, and a callback through a function value, a
@@ -300,7 +301,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   Still not wiped: the copies of round keys and H's powers that the
   kernels other than the tail and the stitched ones take by value
   (`ctr512`, `ctr256`, the GHASH kernels, `gcm128`), until they take
-  `ref Keys` and `ref Powers` as those do; the round keys that `seal256`
+  `Keys` and `Powers` by reference as those do; the round keys that `seal256`
   and `open256`, which take both by reference, read once a call into
   locals of their own, which nothing wipes and the scrub clears, as they
   mark the stack, once the call returns to code that holds no secret
@@ -320,27 +321,21 @@ By promise, the timing tests in the table. Beyond them, by kind:
   decrypted, so no append moves it, and the portable path, which
   decrypts only an authentic message, zeroes the string it decrypts
   into once it is appended (`TestAesGcmHeap`, internal/cgen).
-- **AES-GCM's key material below a call, in one debug build (#1520).**
-  Measured from a caller that holds the cipher by `ref`, as QUIC does,
-  so that each call is scrubbed, at 64, 255, 511, 1400 and 16384 bytes,
-  on every kernel a CPU can run: the 512-bit ones, the 256-bit ones
-  (VAES without AVX-512), the four-block one (AES-NI alone) and the
-  portable code. Every build of both backends leaves none of the round
-  keys, of H's powers or of the plaintext, but one: the C backend's
-  fast build, which `deox test` and `deox run` make, on the 512-bit
-  kernels. There, after a `seal` or a forged `open` of 511 bytes, 2
-  pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
-  from the tail kernel, which makes no mark; the `seal` leaves 31
-  pieces of its plaintext, every whole block of it, and the forged
-  `open` 4, in spills. `seal512`, `open512` and the 256-bit kernels,
-  whose frames lie deeper under their callers than the scrub's 1 KiB
-  slack, hold a byte of secret storage, so they
-  mark the stack and the scrub reaches them; marking the tail kernel too
-  would close that build's gap, at a cost per call from 256 bytes on not
-  yet measured, and is not done. `TestAesGcmFrames` (internal/testrun)
-  holds every build to this on amd64, logs what that one build leaves,
-  and fails once it leaves nothing, so that this exception is taken out
-  with it; on arm64 it logs its rows without asserting them.
+- **AES-GCM's key material below a call (#1520), closed.**
+  Measured from a caller that holds the cipher in a `sync.Frozen`, as
+  QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
+  16384 bytes, on every kernel a CPU can run: the 512-bit ones, the
+  256-bit ones (VAES without AVX-512), the four-block one (AES-NI
+  alone) and the portable code. Every build of both backends leaves
+  none of the round keys, of H's powers or of the plaintext. The C
+  backend's fast build on the 512-bit kernels was the exception, from
+  the tail kernel, which held the schedule only through its box and so
+  made no mark, until a function that reads a `@secret` field, through
+  a handle or a `sync.Frozen`'s `get()`, counted as one that holds a
+  secret (#608 step 12, part 9): every kernel now marks the stack, and
+  the scrub reaches its frame.
+  `TestAesGcmFrames` (internal/testrun) holds every build to this on
+  amd64; on arm64 it logs its rows without asserting them.
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
   `ubuntu-24.04` runners (some, when the repository says so, on a
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is

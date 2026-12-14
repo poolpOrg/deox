@@ -36,6 +36,7 @@ name=deox tags=2 n_is_42_5=true
 42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
 log: 2 lines, 15 bytes
+frozen: 7
 cleanup: the guard
 host: panic: integer overflow in +
 `
