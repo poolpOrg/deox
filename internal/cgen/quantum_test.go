@@ -34,6 +34,24 @@ func TestQuantumInvalidInputs(t *testing.T) {
 				bin = compileLLVM(t, c, ll, Links(info)...)
 			}
 			cases := map[string]string{
+				"density-count-low":       "quantum: density needs 1..15 qubits",
+				"density-count-high":      "quantum: density needs 1..15 qubits",
+				"density-budget":          "quantum: state exceeds byte budget",
+				"density-negative-budget": "quantum: state exceeds byte budget",
+				"density-row":             "quantum: density index out of range",
+				"density-column":          "quantum: density index out of range",
+				"density-wire":            "quantum: invalid qubit index",
+				"density-control":         "quantum: control equals target",
+				"density-gate":            "quantum: non-unitary gate",
+				"density-dephase-nan":     "quantum: noise probability outside [0, 1]",
+				"density-dephase-low":     "quantum: noise probability outside [0, 1]",
+				"density-damp-high":       "quantum: noise probability outside [0, 1]",
+				"density-damp-inf":        "quantum: noise probability outside [0, 1]",
+				"density-noise-wire":      "quantum: invalid qubit index",
+				"density-reduced-wire":    "quantum: invalid qubit index",
+				"density-sample-nan":      "quantum: invalid measurement sample",
+				"density-sample-high":     "quantum: invalid measurement sample",
+
 				"modulus":            "quantum: modular synthesis needs a modulus in 2..256",
 				"mod-coprime":        "quantum: multiplier must be in 1..modulus and coprime to it",
 				"mod-fit":            "quantum: modulus must fit a register of at most eight wires",

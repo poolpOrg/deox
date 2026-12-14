@@ -1,0 +1,11 @@
+import "quantum"
+
+fn main() {
+    let mut bell = quantum.density_zero(2, 256)
+    bell.apply(quantum.h(), 0)
+    bell.multi_controlled(quantum.x(), [0], 1)
+    println(bell.reduced(0).purity())
+    bell.damp(0, 1.0)
+    println(bell.reduced(0).purity())
+    println(bell.reduced(1).purity())
+}

@@ -77,4 +77,22 @@ fn main() {
             if rng.between(2, 15) == 2 { println(quantum.shor_factor(15, 1, seed as u64, 65535)); break }
         }
     }
+    let mut density = quantum.density_zero(1, 64)
+    if mode == "density-count-low" { println(quantum.density_zero(0, 64).qubits()) }
+    if mode == "density-count-high" { println(quantum.density_zero(16, int.max).qubits()) }
+    if mode == "density-budget" { println(quantum.density_zero(15, 64).qubits()) }
+    if mode == "density-negative-budget" { println(quantum.density_zero(1, -1).qubits()) }
+    if mode == "density-row" { println(density.entry(2, 0)) }
+    if mode == "density-column" { println(density.entry(0, -1)) }
+    if mode == "density-wire" { density.apply(quantum.x(), 1) }
+    if mode == "density-control" { density.multi_controlled(quantum.x(), [0], 0) }
+    if mode == "density-gate" { density.apply(bad, 0) }
+    if mode == "density-dephase-nan" { density.dephase(0, math.nan()) }
+    if mode == "density-dephase-low" { density.dephase(0, -0.1) }
+    if mode == "density-damp-high" { density.damp(0, 1.1) }
+    if mode == "density-damp-inf" { density.damp(0, math.inf()) }
+    if mode == "density-noise-wire" { density.damp(-1, 0.5) }
+    if mode == "density-reduced-wire" { println(density.reduced(1).qubits()) }
+    if mode == "density-sample-nan" { println(density.measure(0, math.nan())) }
+    if mode == "density-sample-high" { println(density.measure(0, 1.0)) }
 }
