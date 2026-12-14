@@ -1982,8 +1982,9 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	tmp := l.newTemp(optT, p)
 	if wipesLentCopy(optT) && !l.fn.handler {
 		// The Option the runtime wrote the element into: wiped where
-		// the statement ends, unless a let adopts it as its variable,
-		// which is wiped where its scope ends (#1725).
+		// the statement ends, after its drop when it is not consumed
+		// (dropTemps), unless a let adopts it as its variable, which is
+		// wiped where its scope ends (#1725).
 		tmp.wipe = lo.size
 		if !tmp.live {
 			l.fn.temps = append(l.fn.temps, tmp)

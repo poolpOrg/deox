@@ -3462,14 +3462,15 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
 		_ = ct
-		r := g.resultTemp(o, optT, consume)
 		if wipesLentCopy(optT) {
 			// The Option the runtime wrote the element into holds it
 			// until the statement ends, wherever its value went: wiped
-			// there (#1725).
+			// there (#1725). Registered before resultTemp's drop, as the
+			// statement's temporaries end last first: a value not
+			// consumed is dropped, and then wiped, never the other way.
 			g.moveWipeTemp(o, optT)
 		}
-		return r
+		return g.resultTemp(o, optT, consume)
 	case token.MUL:
 		return "(*" + g.genExpr(x.X, false) + ")"
 	}
