@@ -185,6 +185,14 @@ a store the backends emit where storage that holds a secret ends:
 - **A channel slot** that held a secret is wiped when the value is
   received. A secret is shareable, like the integer it is, and crosses
   tasks by copy (§6.3).
+- **A `Mutex`'s or a `Frozen`'s cell** (`task.cell`'s is a `Mutex`'s)
+  and **a closure's environment**, a task's among them, that hold a
+  secret are wiped before they are freed, as a box is: a trivial value,
+  a struct with a `@secret` field or an array of secrets, has no drop
+  to wipe it, and went back to the allocator as it was until #1618's
+  fix. `TestSecretCellsWiped` (internal/cgen/secretcells_test.go)
+  drops each runtime box that can hold one and finds none of the key
+  anywhere once the holder has returned.
 - **A moved value** that holds a secret in its own bytes (a resource
   with a `@secret` field, a value that cannot be copied) leaves nothing
   where it was: the move wipes the place it left, a local, a parameter

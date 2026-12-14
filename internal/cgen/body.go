@@ -5639,6 +5639,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				}
 			}
 		}
+		for _, c := range caps {
+			if !c.ref && types.StoresSecret(c.t) {
+				// What it captured of a secret by value, a trivial
+				// value that no drop wipes among it, does not go back
+				// to the allocator (#1618); a capture by reference
+				// holds a pointer.
+				d.WriteString(" dx_rt_wipe(env, sizeof *env);")
+				break
+			}
+		}
 		d.WriteString(" free(env); }\n")
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", dropName)
 		g.funcs.WriteString(d.String())
