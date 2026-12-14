@@ -139,9 +139,10 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 // last.
 @cpu("avx2") fn poly4(h: [5]u64, r: [4][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
     // A secret held, so that this kernel marks its own depth and the
-    // scrub reaches its frame: it takes the key's powers r and the accumulator in public lane
-    // types, and its frame, over 1 KiB in a C fast build, lay below the
-    // reach of its caller's mark (Held, #1752).
+    // scrub reaches its frame: it takes the key's powers r and the
+    // accumulator in public lane types, and its frame, over 1 KiB in a
+    // C fast build, lay below the reach of its caller's mark (Held,
+    // #1752).
     let held = Held{ b: 0 }
     let mask = Simd[u64, 4].splat(0x3FF_FFFF)
     let top = Simd[u64, 4].splat(1 << 24)
@@ -271,9 +272,10 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 // multiplied by r^8, and at the end lane j by r^(8 - j).
 @cpu("avx512") fn poly8(h: [5]u64, r: [8][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
     // A secret held, so that this kernel marks its own depth and the
-    // scrub reaches its frame: it takes the key's powers r and the accumulator in public lane
-    // types, and its frame, over 1 KiB in a C fast build, lay below the
-    // reach of its caller's mark (Held, #1752).
+    // scrub reaches its frame: it takes the key's powers r and the
+    // accumulator in public lane types, and its frame, over 1 KiB in a
+    // C fast build, lay below the reach of its caller's mark (Held,
+    // #1752).
     let held = Held{ b: 0 }
     let mask = Simd[u64, 8].splat(0x3FF_FFFF)
     let top = Simd[u64, 8].splat(1 << 24)
@@ -407,9 +409,10 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 // work: one set waited on its own carries most of each turn.
 @cpu("avx512") fn poly16(h: [5]u64, r: [16][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
     // A secret held, so that this kernel marks its own depth and the
-    // scrub reaches its frame: it takes the key's powers r and the accumulator in public lane
-    // types, and its frame, over 1 KiB in a C fast build, lay below the
-    // reach of its caller's mark (Held, #1752).
+    // scrub reaches its frame: it takes the key's powers r and the
+    // accumulator in public lane types, and its frame, over 1 KiB in a
+    // C fast build, lay below the reach of its caller's mark (Held,
+    // #1752).
     let held = Held{ b: 0 }
     let mask = Simd[u64, 8].splat(0x3FF_FFFF)
     let top = Simd[u64, 8].splat(1 << 24)
