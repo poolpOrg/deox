@@ -190,9 +190,9 @@ fn keys_of(b: u64) -> Keys {
     return k
 }
 
-fn wrong_keys(k: Keys, b: u64) -> int {
+@noinline fn wrong_keys(k: Keys, b: u64) -> int {
     let mut bad = 0
-    for i in 0..60 { if k.k[i] != (b | (i as u64)) { bad += 1 } }
+    for i in 0..60 { if (k.k[i] ^ b) != (i as u64) { bad += 1 } }
     return bad
 }
 
@@ -202,9 +202,9 @@ fn arr_of(b: u64) -> [60]Secret[u64] {
     return a
 }
 
-fn wrong_arr(a: [60]Secret[u64], b: u64) -> int {
+@noinline fn wrong_arr(a: [60]Secret[u64], b: u64) -> int {
     let mut bad = 0
-    for i in 0..60 { if declassify(a[i]) != (b | (i as u64)) { bad += 1 } }
+    for i in 0..60 { if (declassify(a[i]) ^ b) != (i as u64) { bad += 1 } }
     return bad
 }
 

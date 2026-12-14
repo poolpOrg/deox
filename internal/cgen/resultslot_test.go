@@ -27,9 +27,13 @@ struct Words {
     @secret k: [60]u64
 }
 
-fn (w: Words) bad(b: u64) -> int {
+// Out of line, so that a stage's live frames hold what the stage
+// leaves, not the spills of this check's reads where the C compiler
+// inlines it into the stage (a tuple let's stage showed 47 such words
+// under gcc 16 at -O2, which a hardware watchpoint put here, #1624).
+@noinline fn (w: Words) bad(b: u64) -> int {
     let mut n = 0
-    for i in 0..60 { if w.k[i] != (b | (i as u64)) { n += 1 } }
+    for i in 0..60 { if (w.k[i] ^ b) != (i as u64) { n += 1 } }
     return n
 }
 
@@ -64,7 +68,7 @@ fn (w: Words) bad(b: u64) -> int {
 
 @noinline fn sbad(s: [60]Secret[u64], b: u64) -> int {
     let mut n = 0
-    for i in 0..60 { if declassify(s[i]) != (b | (i as u64)) { n += 1 } }
+    for i in 0..60 { if (declassify(s[i]) ^ b) != (i as u64) { n += 1 } }
     return n
 }
 
@@ -103,10 +107,14 @@ fn (w: Words) bad(b: u64) -> int {
     return (bad, scan(b))
 }
 
+// The check compares the word with b by xor, not with b | i: that is
+// a key word itself, which clang computed in the stage's frame and
+// spilled there, one word the scan counted as left (a hardware
+// watchpoint put it there, #1624).
 @noinline fn index_stage(b: u64) -> (int, u64) {
     let mut bad = 0
     for i in 1..60 {
-        if declassify(secrets(b)[i]) != (b | (i as u64)) { bad += 1 }
+        if (declassify(secrets(b)[i]) ^ b) != (i as u64) { bad += 1 }
     }
     return (bad, scan(b))
 }
@@ -141,8 +149,8 @@ fn (w: Words) bad(b: u64) -> int {
 // The parts of a tuple let read the call's slot where they lie, until
 // their scope ends: under LLVM a wipe at the statement's end gave them
 // zeros (#1624, PR A's first try, which broke curve25519's ladder).
-// Under C the tuple let copies the value and its parts, which nothing
-// wipes: its live frames are logged, not held (#1624, left).
+// Under C the tuple let copies the value and its parts, wiped where
+// the scope ends (#1624).
 @noinline fn tuple_stage(b: u64) -> (int, u64) {
     let mut bad = 0
     {
@@ -229,11 +237,11 @@ fn main() {
 // temporary of the statement's (conv.go, resultByPtr); under LLVM into
 // the let's adopted slot or a slot of the statement's (resultVal); the
 // statement's is wiped where the statement ends, or where the scope
-// does when bindings read it in place. Two exceptions are logged, not
-// held: a function value, which calls the by-value entry (entryV),
-// whose copy is past the C boundary (part B of #1624), and under C a
-// tuple let, which copies the value and its parts (left on #1624).
-// Linux only, as TestStackScrub.
+// does when bindings read it in place; under C a tuple let's copy and
+// its parts are wiped where the scope ends. The exception, logged and
+// not held, is a function value, which calls the by-value entry
+// (entryV): its copy is past the C boundary (part B of #1624). Linux
+// only, as TestStackScrub.
 func TestSecretResultSlot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -251,7 +259,7 @@ func TestSecretResultSlot(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^(\w+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^(\w+) returned (\d+) (\d+) (\d+)$`)
-	check := func(t *testing.T, bin string, framesClean, llvm bool) {
+	check := func(t *testing.T, bin string, framesClean bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
@@ -264,7 +272,7 @@ func TestSecretResultSlot(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
 				}
-				if framesClean && live != 0 && m[1] != "value" && !(m[1] == "tuple" && !llvm) {
+				if framesClean && live != 0 && m[1] != "value" {
 					t.Errorf("%s: once the value's holder is gone, %d of the key's words are left in the live frames", m[1], live)
 				} else if live != 0 {
 					t.Logf("%s: %d of the key's words left in the live frames (not held here)", m[1], live)
@@ -292,7 +300,7 @@ func TestSecretResultSlot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2", false)
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2")
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -303,7 +311,7 @@ func TestSecretResultSlot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2", true)
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2")
 		})
 	}
 }
