@@ -284,13 +284,16 @@ captured by a closure or a task since #1743: the
 move wipes its source on both backends, and on the C backend at -O2
 the temporaries and argument areas it went through are wiped or
 never made (#1509, #1725, docs/secrets.md step 12); what a C
-compiler copies at -O0, and the return slots of a secret-holding
-value returned by value under LLVM (#1624), stay as long as the
-rest. Open, found on 2026-12-14 (#1725): while its holder runs at
--O2, a plain struct of secrets passed through an interface method
-leaves its words in the holder's frames on both backends, and single
-copies stay under one C compiler; the scrub takes them when the
-holder returns. One that holds the cipher in a <code>sync.Frozen</code>, as
+compiler copies at -O0 stays as long as the rest. A secret-holding
+value returned by value is written into a slot its caller owns,
+wiped where the statement ends, on both backends: for a direct call
+(#1688, #1705), and for one through a function value, a closure or
+a method table (#1744 on C, #1725 under LLVM). A plain struct of
+secrets passed through an interface method leaves no copy at -O2
+since #1725's third group. Open, found on 2026-12-14 (#1725): single
+copies stay under one C compiler at -O2, an <code>Option</code> passed by value
+under gcc and a closure's argument and a generic under clang; the
+scrub takes them when the holder returns. One that holds the cipher in a <code>sync.Frozen</code>, as
 QUIC does, is scrubbed after each call.
 A closure that holds a secret is scrubbed where it returns, as a
 function is (#1699): until it, on 2026-12-14, the scrub covered
