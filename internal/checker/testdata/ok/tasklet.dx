@@ -1,0 +1,28 @@
+// A let of a value read from what a with block makes and drops is a
+// copy when a task of the scope captures it: the task holds its own
+// value, not a borrow of what is gone when the scope waits.
+import "task"
+
+fn total(n: int) -> Result[int, Error] {
+    let mut sum = 0
+    with s = task.scope() {
+        let mine = [f"word {n}", f"longer word {n}", "x"]
+        for w in mine {
+            let word = w
+            s.start(fn() { return Ok(word.len()) })
+        }
+        let second = mine[1]
+        let h = s.start(fn() { return Ok(second.len()) })
+        s.wait()?
+        sum = h.take()
+    }
+    return Ok(sum)
+}
+
+fn main() {
+    let mut all = 0
+    for i in 0..30 {
+        all += total(i) or 0
+    }
+    println(f"{all}")
+}

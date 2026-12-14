@@ -13,7 +13,7 @@ let extension_name = "permessage-deflate"
 let flush_tail = "\x00\x00\xff\xff"
 
 // The window of DEFLATE: how far back a match may reach.
-let window: size = 32768
+let window: int = 32768
 
 // What the two sides agreed on.
 struct Agreed {
@@ -32,23 +32,23 @@ struct Extension {
 
 // The extensions a header's values list, in order; None when they
 // cannot be read as a list of extensions.
-fn parse_extensions(values: List[string]) -> Option[List[Extension]] {
-    let mut out = List[Extension]()
+fn parse_extensions(values: List[string]) -> List[Extension]? {
+    let mut out = [Extension][]
     for value in values {
         for item in strings.split(value, ",") {
             let parts = strings.split(item, ";")
             let name = strings.to_lower(strings.trim(parts.get(0) or "", " \t"))
             if !is_token(name) { return None }
-            let mut params = List[(string, string)]()
+            let mut params = [(string, string)][]
             for i in 1..parts.len() {
                 let p = strings.trim(parts.get(i) or "", " \t")
-                let mut key = p.copy()
+                let mut key = p
                 let mut val = ""
                 if let Some(eq) = strings.index(p, "=") {
                     key = strings.trim(p[..eq], " \t")
                     val = strings.trim(p[eq + 1..], " \t")
                     // A value may be a token in quotes.
-                    if val.len() >= 2 && val[0] == '"' && val[val.len() - 1] == '"' { val = val[1..val.len() - 1].copy() }
+                    if val.len() >= 2 && val[0] == '"' && val[val.len() - 1] == '"' { val = val[1..val.len() - 1] }
                     if !is_token(val) { return None }
                 }
                 key = strings.to_lower(key)
@@ -73,7 +73,7 @@ fn is_token(s: string) -> bool {
 }
 
 // A window size as a parameter carries it: 8 to 15, plain digits.
-fn window_bits(v: string) -> Option[int] {
+fn window_bits(v: string) -> int? {
     if v.len() == 0 || v.len() > 2 { return None }
     let mut n = 0
     for i in 0..v.len() {
@@ -89,12 +89,12 @@ fn window_bits(v: string) -> Option[int] {
 // A window smaller than DEFLATE's own is the one thing declined: the
 // compressor of `flate` always uses all of it. The client's window
 // needs no limit, since this side reads any.
-fn accept_offer(offer: Extension, no_takeover: bool) -> Option[Agreed] {
+fn accept_offer(offer: Extension, no_takeover: bool) -> Agreed? {
     let mut agreed = Agreed{ server_no_takeover: no_takeover, client_no_takeover: no_takeover }
-    let mut seen = List[string]()
+    let mut seen = [string][]
     for (key, val) in offer.params {
         if seen.contains(key) { return None }
-        seen.push(key.copy())
+        seen.push(key)
         if key == "server_no_context_takeover" {
             if val.len() > 0 { return None }
             agreed.server_no_takeover = true
@@ -114,7 +114,7 @@ fn accept_offer(offer: Extension, no_takeover: bool) -> Option[Agreed] {
 
 // The extension as the server's response names it.
 fn (a: Agreed) header() -> string {
-    let mut out = extension_name.copy()
+    let mut out = extension_name
     if a.server_no_takeover { out = out + "; server_no_context_takeover" }
     if a.client_no_takeover { out = out + "; client_no_context_takeover" }
     return out
@@ -124,17 +124,17 @@ fn (a: Agreed) header() -> string {
 // a server could then ask for a window this side cannot keep to.
 fn offer_header(no_takeover: bool) -> string {
     if no_takeover { return extension_name + "; client_no_context_takeover; server_no_context_takeover" }
-    return extension_name.copy()
+    return extension_name
 }
 
 // What a client makes of the server's answer to its offer, or what is
 // wrong with the answer.
 fn check_answer(answer: Extension, asked_no_takeover: bool) -> Result[Agreed, string] {
     let mut agreed = Agreed{ server_no_takeover: false, client_no_takeover: false }
-    let mut seen = List[string]()
+    let mut seen = [string][]
     for (key, val) in answer.params {
         if seen.contains(key) { return Err(f"extension parameter {key} twice") }
-        seen.push(key.copy())
+        seen.push(key)
         if key == "server_no_context_takeover" && val.len() == 0 {
             agreed.server_no_takeover = true
         } else if key == "client_no_context_takeover" && val.len() == 0 {
@@ -164,18 +164,18 @@ fn packer(level: int, takeover: bool) -> Packer {
 // The compressed form of a piece of a message; it may be empty, the
 // bits waiting for the next piece.
 fn (p: mut Packer) part(data: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     p.d.add(&out, data, false)
-    return out.into_string()
+    return out
 }
 
 // The end of a message: what is still to be sent of it.
 fn (p: mut Packer) finish() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     p.d.sync(&out)
-    let all = out.into_string()
+    let all = out
     if !p.takeover { p.d = flate.deflater(p.level) }
-    return all[..all.len() - flush_tail.len()].copy()
+    return all[..all.len() - flush_tail.len()]
 }
 
 // A whole message compressed.
@@ -199,8 +199,8 @@ fn unpacker(takeover: bool) -> Unpacker {
 // The message that data is the compressed form of, or what is wrong:
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
-fn (u: mut Unpacker) message(data: string, max: size) -> Result[string, Error] {
-    let mut out = strbuf()
+fn (u: mut Unpacker) message(data: string, max: int) -> string! {
+    let mut out = ""
     out.push(u.tail)
     let base = out.len()
     u.z.feed(data)
@@ -217,14 +217,14 @@ fn (u: mut Unpacker) message(data: string, max: size) -> Result[string, Error] {
         // A block marked as the last: the stream starts over.
         Done      => ended = true
     }
-    let all = out.into_string()
-    let text = all[base..].copy()
+    let all = out
+    let text = all[base..]
     if ended || !u.takeover {
         u.z = flate.inflater()
         u.tail = ""
     }
     if u.takeover {
-        u.tail = if all.len() > window { all[all.len() - window..].copy() } else { all }
+        u.tail = if all.len() > window { all[all.len() - window..] } else { all }
     }
     return Ok(text)
 }

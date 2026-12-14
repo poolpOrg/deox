@@ -43,6 +43,7 @@ type buildFlags struct {
 	mode string
 
 	verbose bool // test -v
+	json    bool // test -json
 	bench   bool // test -bench
 	jobs    int  // test -p; 0 is the default
 
@@ -170,6 +171,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if test && rest[0] == "-v" {
 			f.verbose = true
+			rest = rest[1:]
+		} else if test && rest[0] == "-json" {
+			f.json = true
 			rest = rest[1:]
 		} else if test && rest[0] == "-bench" {
 			f.bench = true

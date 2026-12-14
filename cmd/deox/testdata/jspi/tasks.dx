@@ -1,0 +1,23 @@
+// Two tasks that sleep and send on a channel, and main that sums what
+// they send: under deox web, with Asyncify and with -jspi, both print
+// sum 96 (TestWebJSPI).
+import "task"
+import "time"
+
+fn worker(id: int, out: chan int) {
+    for i in 0..3 {
+        time.sleep(time.millisecond * (id as time.Duration))
+        out <- id * 10 + i
+    }
+}
+
+fn main() {
+    let out = chan int(0)
+    let g = task.group()
+    g.start(fn() { worker(1, out) })
+    g.start(fn() { worker(2, out) })
+    let mut sum = 0
+    for i in 0..6 { sum += (<-out) or 0 }
+    g.wait()
+    println(f"sum {sum}")
+}

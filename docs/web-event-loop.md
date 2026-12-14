@@ -1,7 +1,7 @@
 # WebAssembly without JSPI: a design sketch
 
-Status: built (issue #83): steps 1 to 4 are done; the page in Safari
-is left to check by hand. It finds out whether a deoxlang program can
+Status: built (issue #83): steps 1 to 4 are done; since #467 CI loads
+the page in WebKitGTK and Safari too (docs/js.md). It finds out whether a deox program can
 run in a page that has no JavaScript Promise Integration (JSPI),
 sleeping and fetching without freezing it, and what that costs.
 
@@ -18,7 +18,7 @@ suspends: `WebAssembly.Suspending` on the import, `_start` wrapped in
 holding the page for as long as it sleeps, and a fetch returns ENOTSUP.
 
 The browsers that lack JSPI are not a corner. Safari has been the one
-without it, and every browser on iOS is Safari's engine, so a deoxlang
+without it, and every browser on iOS is Safari's engine, so a deox
 page on an iPhone cannot fetch; nor can older releases of the others, or the
 web views that embed an older engine. The persona page says so: "Not
 yet a fit if you need ... a browser without JSPI."
@@ -48,7 +48,7 @@ for exactly two waits, and in both the module waits as a whole.
 - **Rust** (wasm-bindgen-futures) needs no stack switching: an `async`
   function is a state machine, and awaiting a `JsFuture` returns to
   the executor, which the promise wakes. That depends on async in the
-  language; deoxlang's tasks have stacks of their own, so it does not
+  language; deox's tasks have stacks of their own, so it does not
   carry over.
 - **Pyodide** uses JSPI where it is for calling async JavaScript from
   synchronous Python, and where it is not, that call is refused.
@@ -58,7 +58,7 @@ for exactly two waits, and in both the module waits as a whole.
   cross-origin isolated (COOP and COEP headers), a demand on whoever
   hosts it.
 
-Go's is the shape that fits: deoxlang already has a scheduler that
+Go's is the shape that fits: deox already has a scheduler that
 everything parks to, so it can hand the waiting to the page, as Go's
 does, without unwinding anything more than it does now.
 
@@ -130,7 +130,9 @@ in step 3 it is an eighth.
   another and there is neither a sleeper nor a fetch, nothing can wake
   one, as now.
 - `std/web`'s API does not change: `get`, `post`, `request`, a status
-  and a whole body.
+  and a whole body. (It has since become an HTTP client shaped as
+  std/net/http's, with any method, headers and a cancel:
+  docs/web-client.md.)
 
 ## Errors
 
@@ -240,6 +242,14 @@ a page without JSPI as far as the host can tell.
    the Errors section says. `TestWeb/page` now runs with and without
    JSPI, and `TestWeb/parks` runs two tasks whose fetches the server
    answers only once both are in, both ways.
+
+   *Since #1116* the fetch is no longer an import of its own: std/web
+   calls the page's `fetch` through `extern "js"` and waits on its
+   promise as std/js waits on any (docs/web-client.md), numbered and
+   settled through `dx_web_settle` as above. `deox_web.fetch`,
+   `deox_web.take` and the runtime's `dx_rt_web_fetch` are gone, and a
+   program that fetches fails the plain link because the host built
+   without the scheduler does not define std/js's wait.
 3. **Programs that wait and have no tasks.** `deox web` links the
    scheduler when the plain module imports `poll_oneoff` or
    `deox_web`; the JSPI path and the spinning sleep leave the host, and
@@ -278,7 +288,7 @@ a page without JSPI as far as the host can tell.
    it writes names either, which would be a second way to wait for a
    browser that has them. The help for `deox web` and the persona page
    say what is true now: a sleep and a fetch return to the page's event
-   loop, in any browser. The page `deox web` writes is
+   loop, whether or not the browser has JSPI. The page `deox web` writes is
    checked in Safari by hand, as Chrome is; what to check is on #83.
 
 SPEC.md §8.5's sentence on `wasi/wasm32` and docs/freestanding.md's

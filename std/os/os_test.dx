@@ -1,6 +1,6 @@
 import "strings"
 
-@test fn file_round_trip() -> Result[(), Error] {
+@test fn file_round_trip() -> ()! {
     let tmp = env("TMPDIR") or "/tmp"
     let path = tmp + f"/deox_os_test_{pid()}.txt"
     write_file(path, "one\ntwo\n")?
@@ -24,7 +24,7 @@ import "strings"
     }
 }
 
-@test fn directories() -> Result[(), Error] {
+@test fn directories() -> ()! {
     let root = temp_dir() + "/deox_os_dirs"
     remove_all(root)?
     mkdir_all(root + "/a/b")?
@@ -64,7 +64,7 @@ import "strings"
     assert((all.get(4) or "") == root + "/sub/deep", "the nested directory")
     let lines = read_lines(root + "/a.txt")?
     assert(lines.len() == 2 && (lines.get(1) or "") == "two", "read_lines strips the newlines")
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("x")
     out.push("y")
     write_lines(root + "/l.txt", out)?
@@ -81,7 +81,7 @@ import "strings"
     return Ok
 }
 
-@test fn times_sizes_and_links() -> Result[(), Error] {
+@test fn times_sizes_and_links() -> ()! {
     let root = temp_dir() + f"/deox_os_meta_{pid()}"
     remove_all(root)?
     mkdir_all(root + "/tree/sub")?
@@ -99,7 +99,7 @@ import "strings"
     assert(stat(root + "/tree/sub")?.modified == 86_400_000_000_000, "a directory's time")
     match set_modified(root + "/nope", 0) {
         Ok(_)  => panic("set_modified of a missing path succeeded")
-        Err(e) => assert(e.message() == io.Error.NotFound.message(), "a missing path is NotFound")
+        Err(e) => assert(e.kind == io.Kind.NotFound && e.path == root + "/nope", "a missing path is NotFound, and named")
     }
 
     truncate(f, 4)?
@@ -173,7 +173,7 @@ fn scratch(name: string) -> Result[string, io.Error] {
 fn code_of[T](r: Result[T, io.Error]) -> int {
     return match r {
         Ok(_)  => 0
-        Err(e) => match e {
+        Err(e) => match e.kind {
             NotFound    => -2
             Permission  => -13
             Cancelled   => -125
@@ -309,4 +309,26 @@ fn whole(s: string) -> bool {
         if s[i] != c { return false }
     }
     return true
+}
+
+@test fn a_failed_rename_names_both_paths() {
+    match rename("/nope/a b.txt", "/nope/c.txt") {
+        Ok(_)  => panic("renamed a file that is not there")
+        Err(e) => {
+            assert(e.op == "rename" && e.path == "/nope/a b.txt" && e.to == "/nope/c.txt", f"{e.op}|{e.path}|{e.to}")
+            assert(e.message() == "rename \"/nope/a b.txt\" \"/nope/c.txt\": not found", e.message())
+        }
+    }
+    match hard_link("/nope/x", "/nope/y") {
+        Ok(_)  => panic("linked a file that is not there")
+        Err(e) => assert(e.op == "hard_link" && e.path == "/nope/x" && e.to == "/nope/y" && e.message() == "hard_link /nope/x /nope/y: not found", e.message())
+    }
+}
+
+@test fn a_call_on_an_empty_path_shows_it() {
+    // "" names no file: the message says which path that was, "".
+    match read_file("") {
+        Ok(_)  => panic("read a file named nothing")
+        Err(e) => assert(e.op == "read" && e.path == "" && strings.starts_with(e.message(), "read \"\": "), e.message())
+    }
 }

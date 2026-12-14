@@ -2,10 +2,10 @@
 
 Status: built. Steps 1 to 6 of "How it would be built" are done, and
 their *Done* paragraphs say what was built and how it is tested. It was
-written to find out what it takes for a deoxlang library to run inside
+written to find out what it takes for a deox library to run inside
 an iOS or an Android app, called from Swift or Kotlin through the C
 ABI, and how much of that is a new build mode rather than new targets.
-A user interface written in deoxlang is not part of it (see "How far
+A user interface written in deox is not part of it (see "How far
 to go").
 
 Issue: [#84](https://github.com/poolpOrg/deox/issues/84).
@@ -17,7 +17,7 @@ machine learning: not covered yet." A team that writes its protocol,
 its storage format or its crypto once wants the same code on the
 server, the desktop and the phone. In C that is the norm (SQLite,
 libsodium, zstd); in Rust it is a staticlib and uniffi; in Go it is
-gomobile. deoxlang has most of the pieces and none of the whole:
+gomobile. deox has most of the pieces and none of the whole:
 
 - **Exports are in.** `@export("name")` gives a top-level function with
   C's representation throughout a C symbol (SPEC §9), and its C face
@@ -42,7 +42,7 @@ gomobile. deoxlang has most of the pieces and none of the whole:
 
 The first of these is not about phones at all. A C-ABI library is what
 a Python extension, a Node addon, a plugin of a desktop app or a C
-program that wants deoxlang's `json` or `zstd` needs too. It is also
+program that wants deox's `json` or `zstd` needs too. It is also
 what can be built and tested on Linux in CI today, so it comes first.
 
 ## How other languages do it
@@ -75,7 +75,7 @@ the simulator and Android are an ABI of their system, as glibc and
 musl are of Linux. Zig carries no iOS SDK and no bionic, so it needs
 Xcode's and the NDK's.
 
-**Nim.** Compiles to C as deoxlang's C backend does, with
+**Nim.** Compiles to C as deox's C backend does, with
 `--app:staticlib` and `--os:ios`/`--os:android`. The host must call
 `NimMain()` before anything else, and forgetting to is the classic
 crash of Nim on mobile.
@@ -266,7 +266,7 @@ link says so.
   named as JNI looks them up, `Java_org_deox_greet_Greet_add`, taking
   `*mut ffi.c_void` for the `JNIEnv *` and the class: no C between
   them. A string in or out goes through `JNIEnv`'s functions, called
-  from deoxlang through the function table, which a small package in
+  from deox through the function table, which a small package in
   the example wraps.
 
 CI builds the iOS app and runs its XCTest on a simulator on a macOS
@@ -277,11 +277,11 @@ and FreeBSD jobs were (SPEC §10's table).
 
 ### How far to go
 
-This sketch stops at libraries. A deoxlang user interface on a phone is
+This sketch stops at libraries. A deox user interface on a phone is
 a toolkit binding (UIKit through the Objective-C runtime, Android's
 views through JNI), each a large library outside std, and #85 is
 deciding the same question for the desktop. The sample apps' interfaces
-are Swift and Kotlin; deoxlang is the logic under them, which is how
+are Swift and Kotlin; deox is the logic under them, which is how
 Go, Rust and C reach phones today.
 
 A binding generator, gomobile's `bind` or uniffi, is not in it either.
@@ -546,7 +546,7 @@ Each step stands alone, with its own test:
    and out into a buffer the caller gives, its length the result; and,
    on Linux, Android among them, JNI exports named as JNI looks a
    native method up (`Java_org_deox_greet_Greet_hello`), whose strings
-   cross through the `JNIEnv`'s table, read in deoxlang by
+   cross through the `JNIEnv`'s table, read in deox by
    `greet/jni` as a `@c` struct of function pointers, with no C
    between them. A `JNIEnv` is its thread's, so the JNI path must run
    on the thread Java called it on, which only a `@noblock` export

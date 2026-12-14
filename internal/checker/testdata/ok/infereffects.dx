@@ -1,0 +1,49 @@
+// A function that is not pub infers the effect markers its own effect
+// attribute asks of its type parameters (#608 step 14, part 5).
+
+// Dropping a T asks T: noalloc of a @noalloc function.
+@noalloc
+fn keep[T](x: T) -> int {
+    drop(x)
+    return 1
+}
+
+// Calling an F asks F: realtime of a @realtime function.
+@realtime
+fn gain[F: fn(f32) -> f32](buf: mut []f32, curve: F) {
+    for i in 0..buf.len() { buf[i] = curve(buf[i]) }
+}
+
+@realtime
+fn half(x: f32) -> f32 => x * 0.5
+
+// A T only borrowed asks nothing: any T is taken.
+@noalloc
+fn count[T](xs: []T) -> int => xs.len() as int
+
+// A method's receiver type's parameter: a where of the method, written
+// or learned, for that method alone.
+struct Box[T] {
+    items: List[T]
+}
+
+@noalloc
+fn (b: Box[T]) put_w(x: T) -> int where T: noalloc => keep(x)
+
+@noalloc
+fn (b: Box[T]) put(x: T) -> int => keep(x)
+
+fn (b: Box[T]) hand(x: T) -> int => keep(x)
+
+// Box's other methods ask nothing of T.
+fn (b: Box[T]) size() -> int => b.items.len() as int
+
+fn main() {
+    let mut buf = [1.0 as f32, 2.0 as f32]
+    gain(&buf[..], half)
+    let words = ["a", "b"]
+    println(f"{keep(3)} {buf[0]} {count(words[..])}")
+    let b = Box[int]{ items: [] }
+    let s = Box[string]{ items: ["a"] }
+    println(f"{b.put_w(1)} {b.put(2)} {b.hand(3)} {s.size()}")
+}

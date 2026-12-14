@@ -181,7 +181,7 @@ func TestFind(t *testing.T) {
 		}
 		return got[0]
 	}
-	if f, ok := one("pick").(*Func); !ok || f.Decl.String() != "pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a" {
+	if f, ok := one("pick").(*Func); !ok || f.Decl.String() != "pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a" {
 		t.Errorf("pick: %v", one("pick"))
 	}
 	if m, ok := one("Grid.get").(*Func); !ok || m.Recv != "Grid" || m.Doc != "The cell at i, borrowed from the grid." {
@@ -490,11 +490,11 @@ func TestHTMLFixtures(t *testing.T) {
 	}
 	for _, want := range []string{
 		"&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt; &amp; <code>a &lt; b</code>", // the overview
-		"<pre><code>let p = shapes.origin()\nif p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>",
+		"<pre><code>let p = shapes.origin()\nif p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>",
 		"<li>a Shape is an enum over them,\nand this line continues the item.</li>",
 		"g.get(0) or panic(&#34;&lt;empty&gt;&#34;)", // a fenced block
 		// Option is the prelude's, which is not in this set: no link.
-		"pub fn (g: Grid[T]) get(i: size) -&gt; borrow Option[T]",
+		"pub fn (g: Grid[T]) get(i: int) -&gt; borrow Option[T]",
 	} {
 		if !strings.Contains(shapes, want) {
 			t.Errorf("the shapes page lacks %q", want)
@@ -696,7 +696,7 @@ func TestStd(t *testing.T) {
 			if line == "" || !strings.Contains(summary, line+"\n") {
 				t.Errorf("%s: exported %s is not in the text output (as %q)", name, want, line)
 			}
-			if strings.Contains(line, "?") {
+			if strings.Contains(line, "<?>") {
 				t.Errorf("%s: %s is printed with a placeholder: %s", name, want, line)
 			}
 		}
@@ -709,7 +709,11 @@ func TestStd(t *testing.T) {
 			reparse(t, name+"."+f.Name, f.Decl, true)
 		}
 		for _, typ := range all.Types {
-			reparse(t, name+"."+typ.Name, typ.Decl, true)
+			// A type declared elsewhere, string for the prelude's
+			// pushes, has methods here and no declaration.
+			if typ.Kind != "" {
+				reparse(t, name+"."+typ.Name, typ.Decl, true)
+			}
 			for _, m := range typ.Methods {
 				reparse(t, name+"."+typ.Name+"."+m.Name, m.Decl, true)
 			}
@@ -790,7 +794,7 @@ func TestCommand(t *testing.T) {
 	}
 	// A directory, a name beside it, and the same in one word.
 	ok("package shapes // import \"example.com/docs/shapes\"\n", "testdata/shapes")
-	a := ok("pub fn (g: Grid[T]) get(i: size) -> borrow Option[T]\n    The cell at i, borrowed from the grid.\n", "testdata/shapes", "Grid.get")
+	a := ok("pub fn (g: Grid[T]) get(i: int) -> borrow Option[T]\n    The cell at i, borrowed from the grid.\n", "testdata/shapes", "Grid.get")
 	if b := ok("", "testdata/shapes.Grid.get"); a != b {
 		t.Errorf("PATH NAME and PATH.NAME differ:\n%s\n%s", a, b)
 	}
@@ -848,13 +852,13 @@ func TestBrief(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `package shapes // import "example.com/docs/shapes"
-fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a  // A cell of a, never of b.
-fn (g: Grid[T]) get(i: size) -> borrow Option[T]  // The cell at i, borrowed from the grid.
+fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a  // A cell of a, never of b.
+fn (g: Grid[T]) get(i: int) -> borrow Option[T]  // The cell at i, borrowed from the grid.
 let sides: int = 4  // The number of sides of a rectangle.
 struct Point { ... }  // A point of the plane.
     fn (p: Point) norm2() -> f64  // The square of the distance from the origin.
     fn (p: mut Point) scale(k: f64)
-    fn (p: own Point) into_tuple() -> (f64, f64)  // Consumes the point.
+    fn (p: Point) into_tuple() -> (f64, f64)  // The point's coordinates, as a tuple.
     fn (p: Point) is_origin() -> bool  // A method declared in another file than its type.
 `
 	if got != want {
@@ -980,6 +984,231 @@ pub struct Point {
 	}
 }
 
+// TestDocAsks documents a package whose private generic functions
+// write no bound: what each body asks of its type parameters is read
+// by the checker, and the three text forms say it beside the
+// declaration, which stays as it is written (SPEC §3.1, #608 step 14).
+// A pub function states its bounds and has nothing added; a package
+// that is not checked says nothing of it.
+func TestDocAsks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const src = `/// Two of x.
+fn twice[T](x: T) -> (T, T) => (x, x)
+
+/// Whether xs has x.
+fn has[T](xs: List[T], x: T) -> bool {
+    for y in xs {
+        if y == x { return true }
+    }
+    return false
+}
+
+/// The same twice, if they differ from y.
+fn both[T](x: T, y: T) -> (T, T) {
+    if x == y { return (y, y) }
+    return (x, x)
+}
+
+struct Box[T] {
+    items: List[T]
+}
+
+/// Whether the box has x.
+fn (b: Box[T]) holds(x: T) -> bool => has(b.items, x)
+
+/// Stated.
+pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
+
+fn main() {
+    println(f"{two(1).0} {has([1], 1)} {Box{ items: [2] }.holds(2)} {both(1, 2).0}")
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "asks.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Build(dir, Options{StdRoot: "../../std", All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	for _, want := range []string{
+		"fn twice[T](x: T) -> (T, T)  // asks T: copyable\n",
+		"fn has[T](xs: List[T], x: T) -> bool  // asks T: equatable\n",
+		"fn both[T](x: T, y: T) -> (T, T)  // asks T: equatable + copyable\n",
+		"    fn (b: Box[T]) holds(x: T) -> bool  // asks T: equatable\n",
+		"pub fn two[T: copyable](x: T) -> (T, T)\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page has no %q:\n%s", want, got)
+		}
+	}
+	if full := items(t, p, p.Find("twice")); !strings.Contains(full, "    Two of x.\n\n    Asks T: copyable: read from the body, and a call's type must meet it.\n") {
+		t.Errorf("deox doc -all twice:\n%s", full)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"has", "two"}); err != nil || !strings.Contains(sb.String(), "-> bool  // Whether xs has x. Asks T: equatable.\n") || strings.Contains(sb.String(), "Stated. Asks") {
+		t.Errorf("deox doc -brief has two: %v\n%s", err, sb.String())
+	}
+	q, err := Build(dir, Options{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain := text(t, q); strings.Contains(plain, "// asks") {
+		t.Errorf("a package that is not checked says what a body asks:\n%s", plain)
+	}
+}
+
+// TestDocKeeps documents a package none of whose functions writes a
+// mode: what each keeps is read from its body by the checker, and the
+// three text forms say it beside the declaration, which stays as it is
+// written (SPEC §2.9). Not checked, the package says nothing of it.
+func TestDocKeeps(t *testing.T) {
+	t.Parallel()
+	const dir = "../checker/testdata/modules/keeps/store"
+	p, err := Build(dir, Options{StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	for _, want := range []string{
+		"    pub fn (s: mut Server) serve(c: Conn)  // keeps c\n",
+		"    pub fn (s: Server) stop() -> Stopped  // keeps s\n",
+		"pub fn id(c: Conn) -> int\n",
+		"    pub fn (c: own Conn) drop()\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page of store has no %q:\n%s", want, got)
+		}
+	}
+	if full := items(t, p, p.Find("Server.serve")); !strings.Contains(full, "    Serves c until the server stops.\n\n    Keeps c: the caller's value moves into the call.\n") {
+		t.Errorf("deox doc store Server.serve:\n%s", full)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"Server.stop", "id"}); err != nil || !strings.Contains(sb.String(), "stop() -> Stopped  // Ends the server, with what it holds. Keeps s.\n") || strings.Contains(sb.String(), "The id of c. Keeps") {
+		t.Errorf("deox doc -brief store Server.stop id: %v\n%s", err, sb.String())
+	}
+	q, err := Build(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain := text(t, q); strings.Contains(plain, "// keeps") {
+		t.Errorf("a package that was not checked says what it keeps:\n%s", plain)
+	}
+}
+
+// TestDocLies documents a package whose results are a part of a
+// parameter by their bodies, with nothing written (#608 step 11): the
+// signature says -> T, and the three text forms say beside it the cost
+// `-> borrow T` used to tell. A result made anew says nothing, and
+// neither does a package that was not checked.
+func TestDocLies(t *testing.T) {
+	t.Parallel()
+	const dir = "testdata/lies"
+	p, err := Build(dir, Options{StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := text(t, p)
+	for _, want := range []string{
+		"    pub fn (r: Row) name() -> string  // a part of r: no copy unless kept\n",
+		"pub fn first(xs: List[string]) -> string  // a part of xs: no copy unless kept\n",
+		"pub fn label(r: Row) -> string\n",
+		"    pub fn (b: Buffered[R]) source() -> R  // lent from b: used while b stays, not kept\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page of lies has no %q:\n%s", want, got)
+		}
+	}
+	if full := items(t, p, p.Find("Row.name")); !strings.Contains(full, "    The row's name.\n\n    Its result is a part of r, read from its body: a caller reads it where it lies, with no copy unless it keeps it.\n") {
+		t.Errorf("deox doc lies Row.name:\n%s", full)
+	}
+	if full := items(t, p, p.Find("Buffered.source")); !strings.Contains(full, "Its result is lent from b, read from its body: a caller uses it while b stays as it is, and does not keep or move it.\n") {
+		t.Errorf("deox doc lies Buffered.source:\n%s", full)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"first", "label"}); err != nil || !strings.Contains(sb.String(), "fn first(xs: List[string]) -> string  // The first of xs. A part of xs: no copy unless kept.\n") || strings.Contains(sb.String(), "made anew. A part") {
+		t.Errorf("deox doc -brief lies first label: %v\n%s", err, sb.String())
+	}
+	q, err := Build(dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain := text(t, q); strings.Contains(plain, "no copy unless kept") {
+		t.Errorf("a package that was not checked says where a result lies:\n%s", plain)
+	}
+}
+
+// TestDocLentBuiltins checks that a builtin whose written -> borrow T
+// is a lent result is printed as one with a body is: -> T, with the
+// note (#608 step 11). A reader, a model among them, copies the
+// spelling the page shows, and -> borrow T on a body is refused. What
+// an arena made keeps its word: a borrow by its type.
+func TestDocLentBuiltins(t *testing.T) {
+	t.Parallel()
+	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	if err := WriteBrief(&sb, p, []string{"List.get", "Map.get", "List.first"}); err != nil {
+		t.Fatal(err)
+	}
+	got := sb.String()
+	for _, want := range []string{
+		"fn (l: List[T]) get(i: int) -> Option[T]  // ",
+		"Lent from l: used while l stays, not kept.\n",
+		"fn (m: Map[K, V]) get(k: K) -> Option[V]  // ",
+		"Lent from m: used while m stays, not kept.\n",
+		"fn (l: List[T]) first() -> Option[T]  // The first element. Lent from l: used while l stays, not kept.\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("deox doc -brief prelude List.get Map.get List.first has no %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "-> borrow") {
+		t.Errorf("a lent builtin is printed with the word:\n%s", got)
+	}
+	a, err := Build("../../std/arena", Options{ImportPath: "arena", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sb.Reset()
+	if err := WriteBrief(&sb, a, []string{"Arena.make"}); err != nil || !strings.Contains(sb.String(), "-> borrow T") {
+		t.Errorf("deox doc -brief arena Arena.make: %v\n%s", err, sb.String())
+	}
+}
+
+// TestDocKeepsOnce documents the prelude, which its check meets twice,
+// as every package's prelude and as the directory documented: no
+// function says a kept parameter twice. (Once std's modes are read
+// from bodies, #608 step 10, List.insert keeps x and Set.insert keeps
+// x; before, the prelude writes every mode and nothing is said.)
+func TestDocKeepsOnce(t *testing.T) {
+	t.Parallel()
+	p, err := Build("../../std/prelude", Options{ImportPath: "prelude", StdRoot: "../../std"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(f *Func) {
+		seen := map[string]bool{}
+		for _, k := range f.Keeps {
+			if seen[k] {
+				t.Errorf("%s.%s keeps %v: %s twice", f.Recv, f.Name, f.Keeps, k)
+			}
+			seen[k] = true
+		}
+	}
+	for _, f := range p.Funcs {
+		check(f)
+	}
+	for _, ty := range p.Types {
+		for _, m := range ty.Methods {
+			check(m)
+		}
+	}
+}
+
 // TestDocUses documents the package os, checked for linux/amd64, with
 // what each function uses (docs/capabilities.md), against the golden
 // os_uses.txt; and the same package, not checked, without it.
@@ -994,7 +1223,7 @@ func TestDocUses(t *testing.T) {
 	golden(t, "os_uses.txt", got)
 	for _, want := range []string{
 		"pub fn open(path: string) -> Result[File, io.Error]  // uses fs\n",
-		"pub fn env(name: string) -> Option[string]  // uses env\n",
+		"pub fn env(name: string) -> string?  // uses env\n",
 		"pub fn args() -> List[string]\n",
 		"pub fn temp_dir() -> string  // uses env\n",
 	} {
@@ -1016,5 +1245,26 @@ func TestDocUses(t *testing.T) {
 	}
 	if strings.Contains(text(t, q), "// uses") {
 		t.Errorf("os documented without a check says what it uses")
+	}
+}
+
+// TestSecretResultSignature holds deox doc to the signature the source
+// wrote for a function whose result holds a secret: the slot its
+// caller passes the result through is the C backend's (#1624, cgen's
+// resultByPtr), not a parameter of the language.
+func TestSecretResultSignature(t *testing.T) {
+	dir := t.TempDir()
+	src := "/// The words.\npub fn keys(b: u64) -> Keys => Keys{ k: [4]u64{} }\n\n/// Words.\npub struct Keys {\n    @secret k: [4]u64\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "keys.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := mustBuild(t, filepath.Join(dir, "keys.dx"), Options{})
+	var sb strings.Builder
+	if err := WriteText(&sb, p); err != nil {
+		t.Fatal(err)
+	}
+	out := sb.String()
+	if !strings.Contains(out, "fn keys(b: u64) -> Keys") || strings.Contains(out, "r_out") {
+		t.Errorf("deox doc prints:\n%s\nwant fn keys(b: u64) -> Keys, and no slot", out)
 	}
 }

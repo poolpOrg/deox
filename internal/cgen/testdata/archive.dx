@@ -31,7 +31,7 @@ import "archive/zip"
 import "compress/zstd"
 
 fn fail(msg: string) -> never {
-    eprint(f"archive: {msg}")
+    eprintln(f"archive: {msg}")
     return os.exit(1)
 }
 
@@ -58,8 +58,8 @@ fn drain[R: io.Reader](r: mut R, out: os.File) -> bool {
 
 // feed writes data in pieces of uneven length.
 fn feed[W: io.Writer](w: mut W, data: string) {
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step < data.len() { at + step } else { data.len() }
         w.write(data[at..end]) or fail("cannot write")
@@ -69,7 +69,7 @@ fn feed[W: io.Writer](w: mut W, data: string) {
     }
 }
 
-fn unpack(format: string, data: string, cap: size, d: zstd.Dict) -> string {
+fn unpack(format: string, data: string, cap: int, d: zstd.Dict) -> string {
     if format == "zstd" {
         return match zstd.decompress_with(data, cap, 1 << 31, d) {
             Ok(s)  => s
@@ -103,7 +103,7 @@ fn unpack(format: string, data: string, cap: size, d: zstd.Dict) -> string {
     return fail(f"unknown format {format}")
 }
 
-fn stream(format: string, src: own os.File, out: os.File) {
+fn stream(format: string, src: os.File, out: os.File) {
     if format == "zstd" {
         let mut r = zstd.reader_with(src, 1 << 31, zstd.no_dict())
         if !drain(&r, out) { fail(r.failure()) }
@@ -147,12 +147,12 @@ fn tar_list(name: string) {
             Ok(Some(h)) => h
             Ok(None)    => return
             Err(_)      => {
-                print("error")
+                println("error")
                 return
             }
         }
         let mut crc: u32 = 0
-        let mut n: size = 0
+        let mut n: int = 0
         let mut bad = false
         while n < 64 << 20 {
             match r.read_some(if (64 << 20) - n < 65536 { (64 << 20) - n } else { 65536 }) {
@@ -168,9 +168,9 @@ fn tar_list(name: string) {
             }
         }
         let link = if h.link.len() > 0 { " -> " + h.link } else { "" }
-        print(f"{kind_letter(h.kind)} {h.mode:o} {h.uid} {h.gid} {h.size} {h.mtime} {h.name}{link} read={n} crc={crc:08x}")
+        println(f"{kind_letter(h.kind)} {h.mode:o} {h.uid} {h.gid} {h.size} {h.mtime} {h.name}{link} read={n} crc={crc:08x}")
         if bad {
-            print("error")
+            println("error")
             return
         }
     }
@@ -180,7 +180,7 @@ fn zip_list(name: string) {
     let a = match zip.open(name) {
         Ok(a)  => a
         Err(_) => {
-            print("error")
+            println("error")
             return
         }
     }
@@ -188,8 +188,8 @@ fn zip_list(name: string) {
         let e = a.entries[i]
         let line = f"{e.name} {e.method} {e.size} {e.compressed_size}"
         match a.read_entry(i) {
-            Ok(content) => print(f"{line} crc={hash.crc32(content):08x}")
-            Err(_)      => print(line + " unreadable")
+            Ok(content) => println(f"{line} crc={hash.crc32(content):08x}")
+            Err(_)      => println(line + " unreadable")
         }
     }
 }
@@ -223,14 +223,14 @@ fn zip_tree[W: io.Writer](w: mut zip.Writer[W], dir: string, prefix: string, str
 fn main() {
     let args = os.args()
     if args.len() < 3 { fail("usage: see the head of archive.dx") }
-    let mode = args[1].copy()
+    let mode = args[1]
     if mode == "unpack" && args.len() >= 5 {
-        let cap: size = if args.len() > 5 { (strings.parse_int(args[5]) or 0) as size } else { 8 << 30 }
+        let cap: int = if args.len() > 5 { (strings.parse_int(args[5]) or 0) as int } else { 8 << 30 }
         let mut d = zstd.no_dict()
         if args.len() > 6 {
             d = match zstd.dict(os.read_file(args[6]) or fail("cannot read the dictionary")) {
-                Ok(d)  => d
-                Err(e) => fail(e.message())
+                Ok(data) => data
+                Err(e)   => fail(e.message())
             }
         }
         let out = unpack(args[2], os.read_file(args[3]) or fail("cannot read"), cap, d)
@@ -238,7 +238,7 @@ fn main() {
     } else if mode == "stream" && args.len() == 5 {
         stream(args[2], os.open(args[3]) or fail("cannot open"), os.create(args[4]) or fail("cannot create"))
     } else if (mode == "pack" || mode == "packs") && args.len() == 6 {
-        let format = args[2].copy()
+        let format = args[2]
         let level = strings.parse_int(args[3]) or 3
         let data = os.read_file(args[4]) or fail("cannot read")
         let out = os.create(args[5]) or fail("cannot create")
@@ -258,13 +258,13 @@ fn main() {
         }
     } else if mode == "detect" {
         let mut f = os.open(args[2]) or fail("cannot open")
-        let mut head = strbuf()
+        let mut head = ""
         while head.len() < 512 {
             let piece = f.read(512 - head.len()) or fail("cannot read")
             if piece.len() == 0 { break }
             head.push(piece)
         }
-        print(archive.detect(head.into_string()).name())
+        println(archive.detect(head).name())
     } else if mode == "tar-list" {
         tar_list(args[2])
     } else if mode == "tar-create" && args.len() == 4 {
@@ -272,7 +272,7 @@ fn main() {
         let mut o = tar.create_options()
         o.mtime = None
         match tar.create(&w, args[3], o) {
-            Ok(n)  => print(f"{n} members")
+            Ok(n)  => println(f"{n} members")
             Err(e) => fail(e.message())
         }
         if let Err(e) = w.close() { fail(e.message()) }
@@ -280,11 +280,11 @@ fn main() {
         let mut r = tar.reader(os.open(args[2]) or fail("cannot open"))
         let mut o = tar.options()
         o.umask = 0
-        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as size }
+        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as int }
         match tar.extract(&r, args[3], o) {
             Ok(rep) => {
-                print(f"{rep.entries} written, {rep.bytes} bytes")
-                for f in rep.failed { print(f"{f.name}: {f.why}") }
+                println(f"{rep.entries} written, {rep.bytes} bytes")
+                for f in rep.failed { println(f"{f.name}: {f.why}") }
             }
             Err(e)  => fail(e.message())
         }
@@ -301,11 +301,11 @@ fn main() {
         }
         let mut o = zip.options()
         o.umask = 0
-        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as size }
+        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as int }
         match zip.extract(a, args[3], o) {
             Ok(rep) => {
-                print(f"{rep.entries} written, {rep.bytes} bytes")
-                for f in rep.failed { print(f"{f.name}: {f.why}") }
+                println(f"{rep.entries} written, {rep.bytes} bytes")
+                for f in rep.failed { println(f"{f.name}: {f.why}") }
             }
             Err(e)  => fail(e.message())
         }

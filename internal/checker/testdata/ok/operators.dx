@@ -3,44 +3,32 @@
 // have the type, are borrowed, and a new value comes back; a += b is
 // a = a + b. Nothing traps unless the method does.
 struct Vec {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
-fn (a: Vec) add(b: Vec) -> Vec {
-    return Vec{ x: a.x + b.x, y: a.y + b.y }
-}
+fn (a: Vec) add(b: Vec) -> Vec => Vec{ x: a.x + b.x, y: a.y + b.y }
 
-fn (a: Vec) sub(b: Vec) -> Vec {
-    return Vec{ x: a.x - b.x, y: a.y - b.y }
-}
+fn (a: Vec) sub(b: Vec) -> Vec => Vec{ x: a.x - b.x, y: a.y - b.y }
 
-fn (a: Vec) mul(b: Vec) -> Vec {
-    return Vec{ x: a.x * b.x, y: a.y * b.y }
-}
+fn (a: Vec) mul(b: Vec) -> Vec => Vec{ x: a.x * b.x, y: a.y * b.y }
 
-fn (a: Vec) neg() -> Vec {
-    return Vec{ x: -a.x, y: -a.y }
-}
+fn (a: Vec) neg() -> Vec => Vec{ x: -a.x, y: -a.y }
 
 // A number beside the type: scale's parameter is the type's scalar, so
 // v * k and k * v are v.scale(k), and v / k is v.unscale(k). The
 // operands are still evaluated as written, k before v in k * v.
-fn (a: Vec) scale(k: f64) -> Vec {
-    return Vec{ x: a.x * k, y: a.y * k }
-}
+fn (a: Vec) scale(k: float) -> Vec => Vec{ x: a.x * k, y: a.y * k }
 
-fn (a: Vec) unscale(k: f64) -> Vec {
-    return Vec{ x: a.x / k, y: a.y / k }
-}
+fn (a: Vec) unscale(k: float) -> Vec => Vec{ x: a.x / k, y: a.y / k }
 
-fn num(name: string, k: f64) -> f64 {
-    print(f"  {name}")
+fn num(name: string, k: float) -> float {
+    println(f"  {name}")
     return k
 }
 
 fn vec(name: string, v: Vec) -> Vec {
-    print(f"  {name}")
+    println(f"  {name}")
     return v
 }
 
@@ -53,24 +41,24 @@ struct Big {
 
 fn (b: own Big) drop() {
     if b.tag.len() > 0 {
-        print(f"drop {b.tag}")
+        println(f"drop {b.tag}")
     }
 }
 
 fn Big.of(n: u64, tag: string) -> Big {
-    let mut digits = List[u8]()
+    let mut digits = [u8][]
     let mut rest = n
     while rest > 0 {
         digits.push((rest % 10) as u8)
         rest /= 10
     }
-    return Big{ digits: digits, tag: tag.copy() }
+    return Big{ digits: digits, tag: tag }
 }
 
 fn (a: Big) add(b: Big) -> Big {
-    let mut out = List[u8]()
+    let mut out = [u8][]
     let mut carry: u8 = 0
-    let mut i: size = 0
+    let mut i: int = 0
     while i < a.digits.len() || i < b.digits.len() || carry > 0 {
         let s = (a.digits.get(i) or 0) + (b.digits.get(i) or 0) + carry
         out.push(s % 10)
@@ -98,21 +86,19 @@ fn (a: Big) mul(b: Big) -> Big {
 }
 
 // A scalar of any number type: a literal beside a Big is a u64.
-fn (a: Big) scale(k: u64) -> Big {
-    return a * Big.of(k, "")
-}
+fn (a: Big) scale(k: u64) -> Big => a * Big.of(k, "")
 
 fn (a: Big) format() -> string {
     if a.digits.len() == 0 {
         return "0"
     }
-    let mut s = strbuf()
+    let mut s = ""
     let mut i = a.digits.len()
     while i > 0 {
         i -= 1
         s.push_byte('0' + a.digits[i])
     }
-    return s.into_string()
+    return s
 }
 
 // A named type over an array keeps the array's indexing and gets + too.
@@ -121,7 +107,7 @@ type Rgb = [3]u8
 fn (a: Rgb) add(b: Rgb) -> Rgb {
     let mut out: Rgb = [0, 0, 0]
     for i in 0..3 {
-        out[i as size] = u8.saturating_add(a[i as size], b[i as size])
+        out[i as int] = u8.saturating_add(a[i as int], b[i as int])
     }
     return out
 }
@@ -130,36 +116,34 @@ fn (a: Rgb) add(b: Rgb) -> Rgb {
 // result is a borrow of the receiver: read where it lies, as an element
 // of a list is.
 struct Matrix {
-    rows: size
-    cols: size
-    data: List[f64]
+    rows: int
+    cols: int
+    data: List[float]
 }
 
-fn Matrix.of(rows: size, cols: size, data: []f64) -> Matrix {
-    let mut d = List[f64]()
+fn Matrix.of(rows: int, cols: int, data: []float) -> Matrix {
+    let mut d = [float][]
     for x in data {
         d.push(x)
     }
     return Matrix{ rows: rows, cols: cols, data: d }
 }
 
-fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
+fn (m: Matrix) index(i: int, j: int) -> borrow float {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
 // index_mut, from a mut receiver, returns the place m[i, j] changes:
 // assigned, added to, passed by &.
-fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
+fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
-fn bump(x: mut f64) {
-    x += 100.0
-}
+fn bump(x: mut float) => x += 100.0
 
-fn trace(m: Matrix) -> f64 {
+fn trace(m: Matrix) -> float {
     let mut t = 0.0
     for i in 0..m.rows {
         t += m[i, i]
@@ -169,38 +153,30 @@ fn trace(m: Matrix) -> f64 {
 
 // An index may return any borrow: here a row, which is indexed in turn.
 struct Grid {
-    cols: size
-    data: List[f64]
+    cols: int
+    data: List[float]
 }
 
-fn (g: Grid) index(i: size) -> borrow []f64 {
-    return g.data[i * g.cols..(i + 1) * g.cols]
-}
+fn (g: Grid) index(i: int) -> []float => g.data[i * g.cols..(i + 1) * g.cols]
 
 // An element that owns its bytes is borrowed, not copied.
 struct Names {
     items: List[string]
 }
 
-fn (n: Names) index(i: size) -> borrow string {
-    return n.items[i]
-}
+fn (n: Names) index(i: int) -> borrow string => n.items[i]
 
 // An element changed by a mut method of its own, and replaced whole.
 struct Bins {
     bins: List[List[int]]
 }
 
-fn (b: Bins) index(i: size) -> borrow List[int] {
-    return b.bins[i]
-}
+fn (b: Bins) index(i: int) -> borrow List[int] => b.bins[i]
 
-fn (b: mut Bins) index_mut(i: size) -> borrow mut List[int] {
-    return b.bins[i]
-}
+fn (b: mut Bins) index_mut(i: int) -> mut List[int] => b.bins[i]
 
-fn at(name: string, i: size) -> size {
-    print(f"  {name}")
+fn at(name: string, i: int) -> int {
+    println(f"  {name}")
     return i
 }
 
@@ -229,69 +205,69 @@ fn main() {
     let a = Vec{ x: 1.0, y: 2.0 }
     let b = Vec{ x: 0.5, y: -1.0 }
     let c = a + b * a - -b
-    print(f"{c.x} {c.y} {(a - a).x} {(-a).y} {(a + b).scale(2.0).x}")
+    println(f"{c.x} {c.y} {(a - a).x} {(-a).y} {(a + b).scale(2.0).x}")
     let mut d = a
     d += b
     d -= a + a
     d *= Vec{ x: 2.0, y: 2.0 }
-    print(f"{d.x} {d.y} {sum([a, b, c]).y}")
+    println(f"{d.x} {d.y} {sum([a, b, c]).y}")
     let x = Big.of(999, "x")
     let y = Big.of(1, "y")
     let z = x + y
-    print(f"{z} {x + x + y} {x * x} {factorial(25)}")
+    println(f"{z} {x + x + y} {x * x} {factorial(25)}")
     let mut acct = Account{ balance: Big.of(100, "balance"), moved: a }
     acct.balance += Big.of(23, "deposit")
     acct.moved += b
-    print(f"{acct.balance} {acct.moved.x}")
+    println(f"{acct.balance} {acct.moved.x}")
     let grey: Rgb = [100, 150, 200]
     let lit = grey + grey
-    print(f"{lit[0]} {lit[1]} {lit[2]}")
-    print("scalars")
+    println(f"{lit[0]} {lit[1]} {lit[2]}")
+    println("scalars")
     let s1 = a * 2.0
     let s2 = 2 * a
     let s3 = a / 2.0
-    print(f"{s1.x} {s1.y} {s2.x} {s2.y} {s3.x} {s3.y}")
+    println(f"{s1.x} {s1.y} {s2.x} {s2.y} {s3.x} {s3.y}")
     let s4 = num("k", 3.0) * vec("v", a)
     let s5 = vec("v", a) * num("k", 3.0)
     let s6 = vec("v", a) / num("k", 2.0)
-    print(f"{s4.x} {s5.y} {s6.x}")
+    println(f"{s4.x} {s5.y} {s6.x}")
     let mut s7 = a
     s7 *= 0.5
     s7 /= 0.25
     let half = 0.5
     s7 = half * (s7 + a) * 2.0
-    print(f"{s7.x} {s7.y}")
-    print(f"{x * 3} {3 * x} {x * 3 * 2}")
-    print("indexing")
+    println(f"{s7.x} {s7.y}")
+    println(f"{x * 3} {3 * x} {x * 3 * 2}")
+    println("indexing")
     let m = Matrix.of(3, 3, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5])
-    print(f"{trace(m)} {m[0, 2]} {m[at("i", 2), at("j", 1)]}")
-    let g = Grid{ cols: 2, data: m.data.copy() }
+    println(f"{trace(m)} {m[0, 2]} {m[at("i", 2), at("j", 1)]}")
+    let g = Grid{ cols: 2, data: m.data }
     let row = g[1]
-    print(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
-    let mut ns = List[string]()
+    println(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
+    let mut ns = [string][]
     ns.push("ada")
     ns.push("grace")
     let names = Names{ items: ns }
     let who = names[1]
-    print(f"{who} {names[0].len()} {names[0] == "ada"}")
+    println(f"{who} {names[0].len()} {names[0] == "ada"}")
     let mut w = Matrix.of(2, 2, [1.0, 2.0, 3.0, 4.0])
     w[0, 1] = 2.5
     w[at("i", 1), at("j", 1)] += num("k", w[0, 1])
     bump(&w[1, 0])
-    w[0, 0] = w.rows as f64
-    print(f"{w[0, 0]} {w[0, 1]} {w[1, 0]} {w[1, 1]} {trace(w)}")
-    let mut bl = List[List[int]]()
-    bl.push(List[int]())
-    bl.push(List[int]())
+    w[0, 0] = w.rows as float
+    println(f"{w[0, 0]} {w[0, 1]} {w[1, 0]} {w[1, 1]} {trace(w)}")
+    let mut bl = [List[int]][]
+    bl.push([int][])
+    bl.push([int][])
     let mut bins = Bins{ bins: bl }
     bins[1].push(7)
     bins[1].push(8)
-    bins[0] = List[int]()
+    bins[0] = [int][]
     bins[0].push(1)
-    print(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
-    let h = ref mut Matrix.of(1, 2, [0.5, 0.25])
+    println(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
+    let h = shared Matrix.of(1, 2, [0.5, 0.25])
     h[0, 1] = 9.0
     h[0, 0] *= 4.0
-    print(f"{h[0, 0]} {h[0, 1]}")
-    print("end")
+    println(f"{h[0, 0]} {h[0, 1]}")
+    println("end")
 }

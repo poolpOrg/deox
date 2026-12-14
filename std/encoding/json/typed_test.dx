@@ -3,29 +3,29 @@ struct Point {
     y: int
 }
 
-fn (p: Point) encode_json(out: mut strbuf) { encode_to(p, &out) }
-fn Point.decode_json(v: Value) -> Result[Point, Error] { return from_value(v) }
+fn (p: Point) encode_json(out: mut string) => encode_to(p, &out)
+fn Point.decode_json(v: Value) -> Point! => from_value(v)
 
 struct Shape {
     @tag("json", "label")
     name: string
     corners: List[Point]
-    centre: Option[Point]
+    centre: Point?
     sides: i64
-    area: f64
+    area: float
     filled: bool
     tags: List[string]
-    note: Option[string]
+    note: string?
     @tag("json", "-")
-    cache: Option[int]
+    cache: int?
     raw: Value
 }
 
 fn square() -> Shape {
-    let mut corners = List[Point]()
+    let mut corners = [Point][]
     corners.push(Point{ x: 0, y: 0 })
     corners.push(Point{ x: 2, y: 2 })
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("red")
     tags.push("say \"hi\"")
     return Shape{
@@ -47,7 +47,7 @@ fn mismatch(text: string) -> string {
     assert(got == want, got)
 }
 
-@test fn what_is_encoded_decodes_to_the_same() -> Result[(), Error] {
+@test fn what_is_encoded_decodes_to_the_same() -> ()! {
     let s = square()
     let back = decode[Shape](encode(s))?
     assert(back.name == "square" && back.sides == 4 && back.area == 4.5 && back.filled, "the scalars")
@@ -62,7 +62,7 @@ fn mismatch(text: string) -> string {
     return Ok(())
 }
 
-@test fn a_member_may_be_absent_only_for_an_option() -> Result[(), Error] {
+@test fn a_member_may_be_absent_only_for_an_option() -> ()! {
     let s = decode[Shape]("{\"label\": \"x\", \"corners\": [], \"sides\": 3, \"area\": 1, \"filled\": false, \"tags\": [], \"raw\": null, \"other\": 1}")?
     assert(s.centre == None && s.note == None, "absent Options")
     assert(s.raw == Value.Null, "a Value that is null")
@@ -88,4 +88,31 @@ fn mismatch(text: string) -> string {
         let got = mismatch(text)
         assert(got == want, f"{text}: {got}")
     }
+}
+
+// A field of f64 is taken as one of float is (#955): the same text,
+// and the same numbers back.
+struct Floats {
+    one: float
+    maybe: float?
+    none: float?
+    many: List[float]
+}
+
+struct Sized {
+    one: f64
+    maybe: f64?
+    none: f64?
+    many: List[f64]
+}
+
+@test fn an_f64_field_is_a_float_field() -> ()! {
+    let f = Floats{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let s = Sized{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let text = encode(s)
+    assert(text == encode(f), f"an f64 struct is written as {text}, and the float one as {encode(f)}")
+    let back = decode[Sized](text)?
+    assert(back.one == 1.5 && back.maybe == Some(-0.25 as f64) && back.none == None, "the f64 fields decoded")
+    assert(back.many.len() == 3 && back.many[1] == 1e-3 && back.many[2] == 3.25, "the list of f64 decoded")
+    return Ok(())
 }

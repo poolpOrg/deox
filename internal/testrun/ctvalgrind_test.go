@@ -12,7 +12,7 @@ import (
 )
 
 // A report of Memcheck's on a marked secret: what it is, and the first
-// frame of deoxlang source, innermost first, that it is in.
+// frame of deox source, innermost first, that it is in.
 type ctReport struct {
 	kind  string // "branch" or "address"
 	where string // the .dx file and line, or "" when no frame is one

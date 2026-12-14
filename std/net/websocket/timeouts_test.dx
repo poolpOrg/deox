@@ -19,16 +19,16 @@ fn (h: Stubborn) handle(req: http.Request) -> http.Response {
         Err(e)     => return e.response()
     }
     let mut slot = Some(pending)
-    let seen = h.seen.copy()
+    let seen = h.seen
     if req.path() == "/flood" {
-        h.tasks.start(fn() { if let Some(p) = slot.take() { flood(p, seen.copy()) } })
+        h.tasks.start(fn() { if let Some(p) = slot.take() { flood(p, seen) } })
     } else {
-        h.tasks.start(fn() { if let Some(p) = slot.take() { mute(p, seen.copy()) } })
+        h.tasks.start(fn() { if let Some(p) = slot.take() { mute(p, seen) } })
     }
     return resp
 }
 
-fn flood(p: own Pending, seen: own chan string) {
+fn flood(p: Pending, seen: chan string) {
     let c = p.wait() or return
     let block = strings.repeat("f", 1 << 20)
     let started = time.now()
@@ -44,25 +44,25 @@ fn flood(p: own Pending, seen: own chan string) {
     seen <- "wrote 4 GiB to nobody"
 }
 
-fn mute(p: own Pending, seen: own chan string) {
+fn mute(p: Pending, seen: chan string) {
     let c = p.wait() or return
     // Holds the connection, unread, until the test is over.
     discard <-seen
     discard c.subprotocol()
 }
 
-fn serve_stubborn(l: own net.Listener, seen: own chan string) {
+fn serve_stubborn(l: net.Listener, seen: chan string) {
     discard http.serve(l, Stubborn{ seen: seen, tasks: task.group() })
 }
 
-@test fn a_peer_that_stops_reading_is_dropped() -> Result[(), Error] {
+@test fn a_peer_that_stops_reading_is_dropped() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let seen = chan string(1)
     let g = task.group()
     let mut listener = Some(l)
-    let out = seen.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_stubborn(l, out.copy()) } })
+    let out = seen
+    g.start(fn() { if let Some(ln) = listener.take() { serve_stubborn(ln, out) } })
     // The client connects and reads nothing: the server's writes fill
     // the buffers between them, and its write timeout ends the wait.
     let c = dial(f"ws://{addr}/flood", options())?
@@ -72,14 +72,14 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     return Ok
 }
 
-@test fn close_does_not_wait_for_ever() -> Result[(), Error] {
+@test fn close_does_not_wait_for_ever() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let held = chan string()
     let g = task.group()
     let mut listener = Some(l)
-    let out = held.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_stubborn(l, out.copy()) } })
+    let out = held
+    g.start(fn() { if let Some(ln) = listener.take() { serve_stubborn(ln, out) } })
     let mut o = options()
     o.close_timeout = 40 * time.millisecond
     let c = dial(f"ws://{addr}/mute", o)?

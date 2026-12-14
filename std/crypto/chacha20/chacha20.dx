@@ -50,26 +50,27 @@
 // A Cipher held in a local is wiped where its scope ends; the key, a
 // string, is not.
 import "crypto/internal/chacha"
+import "crypto/subtle"
 import "encoding/binary"
 import "strings"
 
 /// The size of a key in bytes.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size of a nonce in bytes.
-pub let nonce_size: size = 12
+pub let nonce_size: int = 12
 /// The size in bytes of the longer nonce of XChaCha20, that `new_x` and
 /// `xor_x` take.
-pub let nonce_size_x: size = 24
+pub let nonce_size_x: int = 24
 /// The size in bytes of a block of the keystream.
-pub let block_size: size = 64
+pub let block_size: int = 64
 
 /// What can be wrong with a call.
 pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The nonce does not have the length the function takes; `got` is
     /// its length.
-    NonceLength(got: size)
+    NonceLength(got: int)
     /// The data would pass the last of the 2^32 blocks of keystream
     /// that one key and nonce give.
     CounterOverflow
@@ -88,23 +89,41 @@ pub fn (e: Error) message() -> string {
 // The number of blocks one key and nonce give.
 let blocks: u64 = 1 << 32
 
-fn push_word(out: mut strbuf, w: Secret[u32]) {
+fn push_word(out: mut string, w: Secret[u32]) {
     // The subkey leaves as a string, as the key came in.
     binary.push_u32_le(&out, declassify(w))
 }
 
 /// A keystream in progress: what `new` returns, to encrypt or decrypt
-/// data that arrives in pieces, or from a block in the middle.
+/// data that arrives in pieces, or from a block in the middle. It
+/// cannot be copied: two copies would XOR the same keystream into two
+/// messages. A function that encrypts through one takes it as
+/// `mut Cipher`; `seek` is the way back to a block. Its state is zeroed
+/// when it is dropped.
 pub struct Cipher {
     // The state of the block function; word 12 is not used, the
     // counter is `next`.
     st: [16]Secret[u32]
     // The index of the next block to generate; `blocks` when the last
-    // one has been generated.
+    // one has been generated, and `wiped` once the drop has run.
     next: u64
     // The block generated last, and how many of its bytes are used.
     ks: [16]Secret[u32]
-    used: size
+    used: int
+}
+
+// The `next` of a cipher whose state the drop has zeroed: past any a
+// keystream reaches.
+let wiped: u64 = blocks + 1
+
+fn (c: own Cipher) drop() {
+    // The cipher wiped here is dropped again at the end of this
+    // function, and stops.
+    if c.next == wiped { return }
+    let mut s = c
+    subtle.wipe(&s.st)
+    subtle.wipe(&s.ks)
+    s.next = wiped
 }
 
 /// A cipher under a 32-byte key and a 12-byte nonce, whose keystream
@@ -113,7 +132,7 @@ pub struct Cipher {
 /// the authenticator's key; a format that has only ChaCha20 usually
 /// starts at 0.
 @noalloc @noblock
-pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
+pub fn new(key: string, nonce: string, counter: u32) -> Cipher! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(NonceLength(got: nonce.len())) }
     return Ok(Cipher{ st: chacha.state(key, 0, nonce, 0), next: counter as u64, ks: [16]Secret[u32]{}, used: block_size })
@@ -124,7 +143,7 @@ pub fn new(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
 /// bytes of the nonce and the key give a subkey through HChaCha20, and
 /// the rest is ChaCha20 under that subkey.
 @noblock
-pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] {
+pub fn new_x(key: string, nonce: string, counter: u32) -> Cipher! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != nonce_size_x { return Err(NonceLength(got: nonce.len())) }
     let subkey = hchacha20(key, nonce[..16])?
@@ -139,14 +158,14 @@ pub fn new_x(key: string, nonce: string, counter: u32) -> Result[Cipher, Error] 
 /// 32-byte key and a 12-byte nonce: the ciphertext of a plaintext, and
 /// the plaintext of a ciphertext. The result is as long as data.
 @noblock
-pub fn xor(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
+pub fn xor(key: string, nonce: string, counter: u32, data: string) -> string! {
     let mut c = new(key, nonce, counter)?
     return c.xor(data)
 }
 
 /// `xor` for XChaCha20, with a 24-byte nonce.
 @noblock
-pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[string, Error] {
+pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> string! {
     let mut c = new_x(key, nonce, counter)?
     return c.xor(data)
 }
@@ -154,7 +173,7 @@ pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -> Result[s
 /// One 64-byte block of the keystream: the ChaCha20 block function of
 /// RFC 8439 §2.3.
 @noblock
-pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] {
+pub fn block(key: string, nonce: string, counter: u32) -> string! {
     let mut c = new(key, nonce, counter)?
     return c.keystream(block_size)
 }
@@ -163,22 +182,20 @@ pub fn block(key: string, nonce: string, counter: u32) -> Result[string, Error] 
 /// It is the step that turns the 24-byte nonce of XChaCha20 into a key
 /// and a 12-byte nonce; `new_x` applies it.
 @noblock
-pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
+pub fn hchacha20(key: string, nonce: string) -> string! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     if nonce.len() != 16 { return Err(NonceLength(got: nonce.len())) }
     let mut s = chacha.state(key, binary.u32_le(nonce, 0), nonce, 4)
     chacha.rounds(&s)
     // The first and the last row, without the addition of the state.
-    let mut out = strbuf()
-    for i in 0..4 as size { push_word(&out, s[i]) }
-    for i in 12..16 as size { push_word(&out, s[i]) }
-    return Ok(out.into_string())
+    let mut out = ""
+    for i in 0..4 as int { push_word(&out, s[i]) }
+    for i in 12..16 as int { push_word(&out, s[i]) }
+    return Ok(out)
 }
 
 // The number of bytes of keystream left before the last block ends.
-fn (c: Cipher) left() -> u64 {
-    return (block_size - c.used) as u64 + (blocks - c.next) * block_size as u64
-}
+fn (c: Cipher) left() -> u64 => (block_size - c.used) as u64 + (blocks - c.next) * block_size as u64
 
 // Generates the next block into c.ks. The caller has checked that
 // there is one.
@@ -195,18 +212,16 @@ fn (c: mut Cipher) refill() {
 /// up. When data would pass the last block the result is
 /// `CounterOverflow` and the cipher is unchanged.
 @noblock
-pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
-    return c.xor_lanes(data, true)
-}
+pub fn (c: mut Cipher) xor(data: string) -> string! => c.xor_lanes(data, true)
 
 // xor, with whole blocks through the kernels and four at a time when
 // lanes holds, one at a time when not: the tests hold the two to each
 // other.
-fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error] {
+fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> string! {
     let n = data.len()
     if n as u64 > c.left() { return Err(CounterOverflow) }
-    let mut out = strbuf()
-    let mut at: size = 0
+    let mut out = ""
+    let mut at: int = 0
     // What is left of the block in hand.
     while c.used < block_size && at < n {
         out.push_byte(declassify(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32)))
@@ -234,15 +249,13 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
             at += 1
         }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// The next n bytes of the keystream themselves, which is `xor` of n
 /// zero bytes.
 @noblock
-pub fn (c: mut Cipher) keystream(n: size) -> Result[string, Error] {
-    return c.xor(strings.repeat("\x00", n))
-}
+pub fn (c: mut Cipher) keystream(n: int) -> string! => c.xor(strings.repeat("\x00", n))
 
 /// Moves to the start of the block `counter`, so that the next byte
 /// of keystream is its first. Any block costs the same.

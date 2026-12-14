@@ -11,8 +11,8 @@ struct Player : Scored {
     points: int
 }
 
-fn (p: Player) score() -> int { return p.points }
-fn (p: Player) name() -> string { return p.nick.copy() }
+fn (p: Player) score() -> int => p.points
+fn (p: Player) name() -> string => p.nick
 
 struct Team {
     members: List[Player]
@@ -25,7 +25,7 @@ fn (t: Team) score() -> int {
     return total
 }
 
-fn (t: Team) name() -> string { return f"team of {t.members.len()}" }
+fn (t: Team) name() -> string => f"team of {t.members.len()}"
 
 // Generic over any Scored type; compiled once per type it is used with.
 // Keeping one of the elements copies it, so the bound says copyable.
@@ -36,7 +36,7 @@ fn best[T: Scored + copyable](xs: []T) -> Option[T] {
             Some(t) => x.score() > t.score()
             None    => true
         }
-        if better { top = Some(x.copy()) }
+        if better { top = Some(x) }
     }
     return top
 }
@@ -46,35 +46,35 @@ struct Stack[T] {
     items: List[T]
 }
 
-fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
-fn (s: mut Stack[T]) pop() -> Option[T] { return s.items.pop() }
+fn (s: mut Stack[T]) push(x: T) => s.items.push(x)
+fn (s: mut Stack[T]) pop() -> Option[T] => s.items.pop()
 
 // Comparing a T needs the bound that says it can be compared.
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
-    let mut m = xs[0].copy()
+    let mut m = xs[0]
     for x in xs {
-        if x > m { m = x.copy() }
+        if x > m { m = x }
     }
     return Some(m)
 }
 
 fn main() {
     let players = [Player{ nick: "ada", points: 31 }, Player{ nick: "grace", points: 47 }]
-    if let Some(p) = best(players) { print(f"best player: {p.name()}") }
+    if let Some(p) = best(players) { println(f"best player: {p.name()}") }
 
-    print(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
+    println(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
 
-    let mut s = Stack[string]{ items: List() }
+    let mut s = Stack[string]{ items: [] }
     s.push("first")
     s.push("second")
-    print(s.pop() or "empty")
+    println(s.pop() or "empty")
 
     // An interface is also a type: different types behind it, dispatch at run time.
-    let mut all = List[Scored]()
+    let mut all = [Scored][]
     all.push(Player{ nick: "edsger", points: 12 })
-    all.push(Team{ members: List() })
-    for x in all { print(f"{x.name()}: {x.score()}") }
+    all.push(Team{ members: [] })
+    for x in all { println(f"{x.name()}: {x.score()}") }
 }
 ```
 
@@ -102,19 +102,19 @@ function may do with a `T`. A generic function is compiled once for
 each type it is used with, so there is no run-time cost, and the type
 arguments are inferred at the call: `best(players)`.
 
-A bare `T` can only be moved. Anything more is asked for in the bound.
+In a `pub` function, a bare `T` can only be moved, and anything more is
+asked for in the bound. A private function leaves the built-in bounds
+below unwritten: the compiler reads them from its body.
 
 ```dx fails=code/09_bound.dx
-fn is_sorted[T](xs: []T) -> bool {
+pub fn is_sorted[T](xs: []T) -> bool {
     for i in 1..xs.len() {
         if xs[i - 1] > xs[i] { return false }
     }
     return true
 }
 
-fn main() {
-    print(f"{is_sorted([3, 9, 4])}")
-}
+fn main() => println(f"{is_sorted([3, 9, 4])}")
 ```
 
 ```text error

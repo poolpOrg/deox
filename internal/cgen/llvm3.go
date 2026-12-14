@@ -87,6 +87,10 @@ func (l *llGen) handleField(x *ast.SelectorExpr, sel *checker.Selection, write b
 		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("check"), hv.v, l.g.info.XlHeld[x])
 	}
 	base, elem := l.derefPtr(hv.v, hv.t)
+	if write {
+		p, ft := l.fieldPtrW(elem, base, selFieldC(x, sel.Field))
+		return p, l.g.subst(ft)
+	}
 	p, ft := l.fieldPtr(elem, base, selFieldC(x, sel.Field))
 	return p, l.g.subst(ft)
 }
@@ -373,13 +377,14 @@ func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (a
 func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if owned {
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	fb := l.fallbackFlag(owned)
 	res := l.allocaFor(inner, "or")
 	isSome := l.tmp()
 	l.emit("%s = icmp ne ptr %s, null", isSome, xv.v)
 	some, els, done := l.label("some"), l.label("none"), l.label("endor")
+	mark, made := l.fn.body.Len(), len(l.fn.temps)
 	l.emit("br i1 %s, label %%%s, label %%%s", isSome, some, els)
 	l.block(some)
 	l.emit("store ptr %s, ptr %s", xv.v, res)
@@ -388,10 +393,11 @@ func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	fv := l.neverSafe(x.Fallback, inner)
 	if !l.fn.term {
 		if owned {
-			l.consume(fv, x.Fallback)
+			fv = l.consume(fv, x.Fallback)
 		} else if fv.tmp != nil {
 			l.condTemp(fv.tmp, fb)
 		}
+		l.pathTemps(mark, made)
 		l.store(inner, res, l.coerce(fv, inner).v)
 		l.emit("br label %%%s", done)
 	}
@@ -414,6 +420,58 @@ func (l *llGen) fallbackFlag(owned bool) string {
 	fb := l.alloca("i8", 1, "fb")
 	l.emit("store i8 0, ptr %s", fb)
 	return fb
+}
+
+// pathTemps makes the temporaries a path built, those of the list from
+// made on, drop only when that path was taken: an or's fallback, which
+// builds a string for a parameter that only reads it, leaves it to the
+// end of the statement, which the other path reaches too. Each gets a
+// flag of its own, cleared at mark, before the paths part, and set
+// here. The flag is a fresh slot, since a slot given back since mark
+// may have been holding something there.
+func (l *llGen) pathTemps(mark, made int) {
+	if made > len(l.fn.temps) {
+		return
+	}
+	var clear strings.Builder
+	for _, t := range l.fn.temps[made:] {
+		if !t.live {
+			continue
+		}
+		flag := l.freshFlag("path")
+		fmt.Fprintf(&clear, "\tstore i8 0, ptr %s\n", flag)
+		if t.cond == "" {
+			l.emit("store i8 1, ptr %s", flag)
+		} else {
+			was := l.tmp()
+			l.emit("%s = load i8, ptr %s", was, t.cond)
+			l.emit("store i8 %s, ptr %s", was, flag)
+			l.recycle(t.cond)
+		}
+		t.cond = flag
+	}
+	if clear.Len() == 0 {
+		return
+	}
+	text := l.fn.body.String()
+	l.fn.body.Reset()
+	l.fn.body.WriteString(text[:mark])
+	l.fn.body.WriteString(clear.String())
+	l.fn.body.WriteString(text[mark:])
+}
+
+// freshFlag reserves a flag in a slot nothing has used before.
+func (l *llGen) freshFlag(what string) string {
+	const key = "i8/1"
+	var free []string
+	if l.fn.pool != nil {
+		free, l.fn.pool[key] = l.fn.pool[key], nil
+	}
+	flag := l.alloca("i8", 1, what)
+	if free != nil {
+		l.fn.pool[key] = free
+	}
+	return flag
 }
 
 // condTemp makes a temporary built on one path only drop on that path:
@@ -444,7 +502,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		cT, irT := l.bridgeScalar(p.Type)
 		cParams = append(cParams, fmt.Sprintf("%s a%d", cT, i))
 		irParams = append(irParams, irT)
-		cInits = append(cInits, fmt.Sprintf("(%s)a%d", ct, i))
+		cInits = append(cInits, l.fromBridge(p.Type, fmt.Sprintf("a%d", i)))
 	}
 	extra := fixed
 	for i, e := range ci.Extra {
@@ -507,7 +565,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	}
 	r := l.tmp()
 	l.emit("%s = call %s @%s(%s)", r, irRet, name, joinComma(args))
-	return l.narrow(r, irRet, rt)
+	return l.scalarResult(rt, l.narrow(r, irRet, rt).v, inst.sig.ResultBorrow)
 }
 
 // emitReturn returns the value held at ptr, dropping everything first.
@@ -538,7 +596,7 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 	}
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if moved {
-		l.consume(xv, x.X)
+		xv = l.consume(xv, x.X)
 	}
 	bad := l.tmp()
 	l.emit("%s = icmp eq ptr %s, null", bad, xv.v)
@@ -549,10 +607,20 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 	if _, rniche := l.g.optNiche(rt); rniche {
 		l.emit("store ptr null, ptr %s", rv)
 	} else {
-		l.emit("store i32 1, ptr %s", rv)
+		l.storeTag(rt, l.g.optTag("None"), rv)
 	}
 	l.emitReturn(rv, rt)
 	l.block(okb)
+	if types.IsRecordNiche(inner) {
+		// The payload is a struct of one pointer, held in memory: a
+		// slot holding the pointer is it (#1687).
+		slot := l.allocaFor(inner, "got")
+		l.emit("store ptr %s, ptr %s", xv.v, slot)
+		if !moved {
+			return llVal{t: inner, v: slot, place: true}
+		}
+		return llVal{t: inner, v: slot, tmp: l.newTemp(inner, slot)}
+	}
 	if !moved {
 		return llVal{t: inner, v: xv.v, place: true}
 	}
@@ -726,7 +794,7 @@ func (l *llGen) callExtern(x *ast.CallExpr, ci *checker.CallInfo, fv llVal, sig 
 	case irRet != "void":
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, joinComma(args))
-		return l.narrow(r, irRet, sig.Result)
+		return l.scalarResult(sig.Result, l.narrow(r, irRet, sig.Result).v, sig.ResultBorrow)
 	}
 	l.emit("call void @%s(%s)", name, joinComma(args))
 	return llVal{t: types.Unit, v: "undef"}
@@ -847,16 +915,25 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		if fn.noPanic {
 			break // nothing below it unwinds (nopanic.go)
 		}
-		if (c.v != nil && c.v.owned) || c.defer_ != nil || c.xl != "" {
+		if (c.v != nil && c.v.owned) || (c.defer_ != nil && !fn.inlineExits) || c.xl != "" {
 			hasPad = true
 		}
 	}
 	if hasPad {
-		l.declare("dx_pad_push", "declare void @dx_pad_push(ptr)")
-		l.declare("dx_pad_pop", "declare void @dx_pad_pop()")
 		// dx_pad: fn, frame and prev, three pointers at the frame's
 		// start (llPadSize holds them at any width).
-		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 %d\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @dx_pad_push(ptr %%frame)\n", name, l.ptrBytes())
+		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 %d\n\tstore ptr %%frame, ptr %%pad.frame\n", name, l.ptrBytes())
+		inline := l.padSlotAsm() != ""
+		if inline {
+			// The head inline, as the C backend's DX_PAD_PUSH: the slot
+			// read afresh, then prev linked and the head set (#1399,
+			// part C).
+			push += l.padSlot("%pad.slot") + fmt.Sprintf("\t%%pad.prev = getelementptr inbounds i8, ptr %%frame, i64 %d\n\t%%pad.old = load ptr, ptr %%pad.slot\n\tstore ptr %%pad.old, ptr %%pad.prev\n\tstore ptr %%frame, ptr %%pad.slot\n", 2*l.ptrBytes())
+		} else {
+			l.declare("dx_pad_push", "declare void @dx_pad_push(ptr)")
+			l.declare("dx_pad_pop", "declare void @dx_pad_pop()")
+			push += "\tcall void @dx_pad_push(ptr %frame)\n"
+		}
 		// The handler reads every flag of the frame, set or not: a
 		// panic before a local is initialised must find its flag clear.
 		var clear strings.Builder
@@ -867,7 +944,17 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		}
 		push = clear.String() + push
 		body = strings.Replace(body, "\t@PUSH@\n", push, 1)
-		body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @dx_pad_pop()\n")
+		if inline {
+			// Each pop reads the slot afresh too: the task may have
+			// come back on another thread since the push.
+			for i := 0; strings.Contains(body, "\t@POP@\n"); i++ {
+				p := fmt.Sprintf("%%pop.%d", i)
+				pop := l.padSlot(p+".slot") + fmt.Sprintf("\t%s.cur = load ptr, ptr %s.slot\n\t%s.at = getelementptr inbounds i8, ptr %s.cur, i64 %d\n\t%s.prev = load ptr, ptr %s.at\n\tstore ptr %s.prev, ptr %s.slot\n", p, p, p, p, 2*l.ptrBytes(), p, p, p, p)
+				body = strings.Replace(body, "\t@POP@\n", pop, 1)
+			}
+		} else {
+			body = strings.ReplaceAll(body, "\t@POP@\n", "\tcall void @dx_pad_pop()\n")
+		}
 	} else {
 		body = strings.Replace(body, "\t@PUSH@\n", "", 1)
 		body = strings.ReplaceAll(body, "\t@POP@\n", "")
@@ -885,10 +972,9 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		check := "\tbr label %start\n"
 		if 2*int(size) > fn.leafNeed || hasPad {
 			var sb strings.Builder
-			sb.WriteString("\t%leaf.probe = alloca i8, align 1\n")
 			emit := func(format string, args ...any) { fmt.Fprintf(&sb, "\t"+format+"\n", args...) }
 			block := func(name string) { fmt.Fprintf(&sb, "%s:\n", name) }
-			l.stackCheck("%leaf.probe", "start", emit, block)
+			l.stackCheck("start", emit, block)
 			check = sb.String()
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
@@ -918,6 +1004,44 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	if hasPad {
 		l.emitHandler(fn, name)
 	}
+}
+
+// padSlotAsm is the inline asm, as IR writes it, that gives the address
+// of the running task's head of the stack of pads, dx_pads, on this
+// thread: the thread pointer read afresh and the head's initial-exec
+// offset added, in one asm that clobbers memory, so that nothing of it
+// is kept across a call and a task that resumes on another thread
+// reaches that thread's head (deox.h, DX_PADS_SLOT, the C backend's
+// form; TestPadMigration). Only where the C backend inlines it too:
+// Linux on x86-64 and aarch64, in a program; a library (c-archive,
+// c-shared) may be dlopen'ed, with no initial-exec room to count on,
+// and every other target keeps the calls, Android's among them. deox.h
+// also keeps them for C compiled -fPIC without -fPIE, which is how a
+// library's C is built; a program's IR is never built so, and a
+// library's is the Library case. A build whose C asks for the calls
+// (DX_PADS_CALLS, PadsCalls) has them in the IR too. "" for the calls.
+func (l *llGen) padSlotAsm() string {
+	t := l.g.info.Target
+	if l.g.info.Library || l.g.info.PadsCalls || t.OS != "linux" {
+		return ""
+	}
+	switch t.Arch {
+	case "amd64":
+		return `call ptr asm sideeffect "movq dx_pads@gottpoff(%rip), $0\0Aaddq %fs:0, $0", "=r,~{memory}"()`
+	case "arm64":
+		return `call { ptr, i64 } asm sideeffect "mrs $0, tpidr_el0\0Aadrp $1, :gottprel:dx_pads\0Aldr $1, [$1, #:gottprel_lo12:dx_pads]\0Aadd $0, $0, $1", "=&r,=&r,~{memory}"()`
+	}
+	return ""
+}
+
+// padSlot writes the instructions that set the SSA value name to the
+// address of this thread's head of the stack of pads (padSlotAsm).
+func (l *llGen) padSlot(name string) string {
+	asm := l.padSlotAsm()
+	if strings.HasPrefix(asm, "call ptr") {
+		return fmt.Sprintf("\t%s = %s\n", name, asm)
+	}
+	return fmt.Sprintf("\t%s.tls = %s\n\t%s = extractvalue { ptr, i64 } %s.tls, 0\n", name, asm, name, name)
 }
 
 // startRef is a branch's or a phi's reference to the block start.
@@ -1071,15 +1195,24 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 		l.errorf("internal: %s has no method %s", iface, method)
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
-	base := l.exprBase(ci.Recv)
+	base := l.dynRecv(ci, sig)
 	box := l.tmp()
 	l.emit("%s = load ptr, ptr %s", box, base)
 	vt := l.tmp()
 	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, l.ptrBytes()))
 	fnp := l.tmp()
-	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, l.ptrBytes()*int64(slot+1)))
+	// The table: a u64 type id, then the finder in a program that has
+	// one (hasFinders), then drop, then the methods in order (struct
+	// I_vt, gen.go): the id takes 8 bytes on every target, and a
+	// pointer after it needs no padding.
+	before := int64(slot + 1)
+	if l.g.hasFinders() {
+		before++
+	}
+	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, 8+l.ptrBytes()*before))
 	args := make([]string, 1+len(sig.Params))
 	args[0] = "ptr " + box
+	leaves, mark := laterLeaves(ci.Args[:len(sig.Params)]), len(l.fn.holds)
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
 		p := sig.Params[i]
 		pt := l.g.subst(p.Type)
@@ -1090,10 +1223,14 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 		}
 		v := l.coerce(l.expr(e, pt), pt)
 		if p.Mode == ast.Own && !isTrivial(pt) {
-			v = l.consume(v, e)
+			saved := l.fn.holdArg
+			l.fn.holdArg = leaves[i]
+			v = l.consumeHeld(v, e)
+			l.fn.holdArg = saved
 		}
 		args[1+i] = l.scalar(pt) + " " + v.v
 	}
+	l.releaseHolds(mark)
 	l.xlExclBegin(x)
 	rt := sig.Result
 	if rt == nil || isUnit(rt) || isNeverT(rt) {
@@ -1129,8 +1266,8 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 		args = fmt.Sprintf("(%s *)a, (%s *)b", ct, ct)
 	}
 	fmt.Fprintf(&l.g.funcs, "static inline bool %s_less(void *ctx, %s const *a, %s const *b) { return (bool)%s(ctx, %s); }\n", name, ct, ct, body, args)
-	fmt.Fprintf(&l.g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less)\n", name, ct, name)
-	fmt.Fprintf(&l.g.funcs, "void dxb_%s(%s *l, void *env) { %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), name)
+	fmt.Fprintf(&l.g.funcs, "DX_DEFINE_SORT_DIRECT(%s, %s, %s_less, %d)\n", name, ct, name, sortWipe(elem))
+	fmt.Fprintf(&l.g.funcs, "void dxb_%s(%s *l, void *env) { %s %s(l->items, l->len, env); }\n", name, l.g.cType(recvT), l.g.listMut(recvT, "*l"), name)
 	l.declare("dxb_"+name, fmt.Sprintf("declare void @dxb_%s(ptr, ptr)", name))
 	env := l.tmp()
 	l.emit("%s = load ptr, ptr %s", env, cv.v)
@@ -1146,7 +1283,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 // laid out as the C struct { key; val }, which is the layout of the
 // tuple (K, V) with a unit value taking a byte as C's empty struct does.
 func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) {
-	base := l.exprBase(s.Iter)
+	base := l.forCopy(s, l.exprBase(s.Iter))
 	mt := l.typeOf(s.Iter)
 	var k, v types.Type
 	if ii.Kind == checker.IterSet {
@@ -1235,4 +1372,94 @@ func (l *llGen) recycleTemps() {
 		l.recycle(t.cond)
 	}
 	l.fn.temps = nil
+}
+
+// listMut makes the list or map at self its buffer's only holder
+// before a change, as the C backend's listMut does (a map's entries
+// are where a list's items are): the count is tested here,
+// and a buffer another handle shares is copied by a C helper. A list
+// whose elements the collector traces is never shared.
+func (l *llGen) listMut(t types.Type, self string) {
+	n, ok := t.(*types.Named)
+	if !ok || l.g.listMut(l.g.subst(n), "*l") == "" {
+		return // not a list or a map, or one never shared
+	}
+	n = l.g.subst(n).(*types.Named)
+	key := "lmut:" + l.g.typeKey(n)
+	name, ok := l.bridges[key]
+	if !ok {
+		l.bridgeN++
+		name = fmt.Sprintf("dxb_lmut%d", l.bridgeN)
+		l.bridges[key] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *l) { %s }\n", name, l.g.cType(n), l.g.listMut(n, "*l"))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	ip := l.intptr()
+	items := l.tmp()
+	l.emit("%s = load ptr, ptr %s%s", items, self, l.tbaa("header"))
+	null := l.tmp()
+	l.emit("%s = icmp eq ptr %s, null", null, items)
+	check, plain, slow, done := l.label("lmut"), l.label("lplain"), l.label("lslow"), l.label("lown")
+	l.emit("br i1 %s, label %%%s, label %%%s", null, done, check)
+	l.block(check)
+	// The header, DX_LIST_HDR (16) bytes before the items: the count,
+	// a pointer wide, then the flags.
+	h := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 -16", h, items)
+	fp := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", fp, h, l.g.info.Target.PointerBits()/8)
+	fl := l.tmp()
+	l.emit("%s = load i16, ptr %s", fl, fp)
+	fm := l.tmp()
+	l.emit("%s = and i16 %s, 3", fm, fl) // DX_SHARED | DX_IMMORTAL
+	isPlain := l.tmp()
+	l.emit("%s = icmp eq i16 %s, 0", isPlain, fm)
+	l.emit("br i1 %s, label %%%s, label %%%s", isPlain, plain, slow)
+	l.block(plain)
+	c := l.tmp()
+	l.emit("%s = load %s, ptr %s", c, ip, h)
+	one := l.tmp()
+	l.emit("%s = icmp eq %s %s, 1", one, ip, c)
+	l.emit("br i1 %s, label %%%s, label %%%s", one, done, slow)
+	l.block(slow)
+	// Shared, crossed or immortal: the helper decides, and copies.
+	l.emit("call void @%s(ptr %s)", name, self)
+	l.emit("br label %%%s", done)
+	l.block(done)
+}
+
+// storagePath reports whether e names storage of the function or the
+// package: a variable, its fields and its elements, which a change to
+// an element is made in. A list that is a temporary is no such place,
+// and is not made unique, as in the C backend (isPlace).
+func (l *llGen) storagePath(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := l.g.info.Selections[x]
+			if sel == nil {
+				return false
+			}
+			if sel.Kind == checker.SelPkgMember {
+				_, ok := sel.Obj.(*types.Var)
+				return ok
+			}
+			if sel.Kind != checker.SelField || sel.Bits != nil {
+				return false
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if _, ok := x.Index[0].(*ast.RangeExpr); ok || l.g.info.OpCalls[x] != nil {
+				return false
+			}
+			e = x.X
+		case *ast.Ident:
+			_, ok := l.g.info.Uses[x].(*types.Var)
+			return ok
+		default:
+			return false
+		}
+	}
 }

@@ -3,7 +3,7 @@
 Write one file, `topk.dx`, a package with:
 
 ```
-pub fn top(words: List[string], k: size) -> List[(string, int)]
+pub fn top(words: List[string], k: int) -> List[(string, int)]
 ```
 
 It returns the `k` most frequent words with their counts, the most

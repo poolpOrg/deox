@@ -20,18 +20,10 @@ fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
     if cpu.avx2() { mul_acc_avx2(&acc, a, b) } else { mul_acc_lanes(&acc, a, b) }
 }
 
-@cpu("avx2") fn ntt_avx2(f: mut Poly) {
-    ntt_lanes(&f)
-}
+@cpu("avx2") fn ntt_avx2(f: mut Poly) => ntt_lanes(&f)
 
-@cpu("avx2") fn inverse_ntt_avx2(f: mut Poly) {
-    inverse_ntt_lanes(&f)
-}
+@cpu("avx2") fn inverse_ntt_avx2(f: mut Poly) => inverse_ntt_lanes(&f)
 
-@cpu("avx2") fn mul_acc_public_avx2(acc: mut Poly, a: [256]u16, b: Poly) {
-    mul_acc_public_lanes(&acc, a, b)
-}
+@cpu("avx2") fn mul_acc_public_avx2(acc: mut Poly, a: [256]u16, b: Poly) => mul_acc_public_lanes(&acc, a, b)
 
-@cpu("avx2") fn mul_acc_avx2(acc: mut Poly, a: Poly, b: Poly) {
-    mul_acc_lanes(&acc, a, b)
-}
+@cpu("avx2") fn mul_acc_avx2(acc: mut Poly, a: Poly, b: Poly) => mul_acc_lanes(&acc, a, b)

@@ -9,7 +9,7 @@ struct Buf {
 
 struct View {
     buf: ref Buf
-    start: size
+    start: int
 }
 
 struct Shelf {
@@ -17,18 +17,18 @@ struct Shelf {
 }
 
 struct Live {
-    buf: ref mut Buf
+    buf: shared Buf
 }
 
-fn (v: View) values() -> borrow []i64 {
+fn (v: View) values() -> []i64 {
     return v.buf.values[v.start..]
 }
 
-fn (s: Shelf) first() -> borrow []i64 {
+fn (s: Shelf) first() -> []i64 {
     return s.views[0].buf.values[..]
 }
 
-fn (l: Live) values() -> borrow []i64 {
+fn (l: Live) values() -> []i64 {
     return l.buf.values[..]  // ERROR "a borrowed result must derive from parameter l, and this derives from a value made here"
 }
 
@@ -37,16 +37,16 @@ fn other(v: View, w: View) -> borrow []i64 from w {
 }
 
 fn main() {
-    let mut l = List[i64]()
+    let mut l = [i64][]
     l.push(1)
     l.push(2)
     let mut v = View{ buf: ref Buf{ values: l }, start: 1 }
     let xs = v.values()
     v.start = 0  // ERROR "cannot assign through v.start while xs borrows v"
-    print(f"{xs[0]}")
+    println(f"{xs[0]}")
     let ys = {
         let w = View{ buf: v.buf.copy(), start: 0 }
         w.values()  // ERROR "this value borrows from w, which is destroyed at the end of this block"
     }
-    print(f"{ys.len()}")
+    println(f"{ys.len()}")
 }

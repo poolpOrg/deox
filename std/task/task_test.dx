@@ -26,7 +26,7 @@ fn spin() -> Result[int, Fail] {
 }
 
 @test fn results_come_back_through_their_handles() {
-    let mut hs = List[Handle[int]]()
+    let mut hs = [Handle[int]][]
     with s = Scope[Fail].new() {
         for i in 0..8 {
             hs.push(s.start(fn() {
@@ -146,32 +146,32 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
         let never = chan int()
         let full = chan string()
         let stop = chan ()()
-        let (n1, c1) = (woken.copy(), never.copy())
+        let (n1, c1) = (woken.copy(), never)
         s.start(fn() {
             let got = <-c1
             return woke(n1, got == None, "receive")
         })
-        let (n2, c2) = (woken.copy(), full.copy())
+        let (n2, c2) = (woken.copy(), full)
         s.start(fn() {
             // The value is dropped, not left in the channel.
             c2 <- f"sent by {2}"
             return woke(n2, true, "send")
         })
-        let (n3, c3, f3) = (woken.copy(), never.copy(), full.copy())
+        let (n3, c3, f3) = (woken.copy(), never, full)
         s.start(fn() {
             select {
                 f3 <- "never taken" => panic("a send nobody receives went through")
                 v = <-c3            => return woke(n3, v == None, "select's first receive")
             }
         })
-        let (n4, c4) = (woken.copy(), never.copy())
+        let (n4, c4) = (woken.copy(), never)
         s.start(fn() {
             select {
                 <-c4     => panic("a receive nobody sends to went through")
                 <-done() => return woke(n4, cancelled(), "select's task.done() arm")
             }
         })
-        let (n5, f5) = (woken.copy(), full.copy())
+        let (n5, f5) = (woken.copy(), full)
         s.start(fn() {
             // Its one send is taken, and its value dropped.
             select {
@@ -183,7 +183,7 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
             time.sleep(time.minute)
             return woke(n6, true, "sleep")
         })
-        let (n7, st7) = (woken.copy(), stop.copy())
+        let (n7, st7) = (woken.copy(), stop)
         s.start(fn() {
             return woke(n7, !time.sleep_or(time.minute, st7), "sleep_or")
         })
@@ -210,7 +210,7 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
     }
 }
 
-fn parse(text: string) -> Result[int, Error] {
+fn parse(text: string) -> int! {
     if text == "" { return Err(Error.Cancelled) }
     return Ok(text.len() as int)
 }
@@ -219,7 +219,7 @@ fn parse(text: string) -> Result[int, Error] {
     let words = ["one", "", "three"]
     with s = scope() {
         for w in words {
-            let word = w.copy()
+            let word = w
             s.start(fn() {
                 let n = parse(word)?
                 return Ok(n)
@@ -234,14 +234,14 @@ fn parse(text: string) -> Result[int, Error] {
 
 @test fn owned_results_cross() {
     let names = ["ada", "grace", "edsger"]
-    let mut hs = List[Handle[List[string]]]()
+    let mut hs = [Handle[List[string]]][]
     with s = scope() {
         for n in names {
-            let name = n.copy()
+            let name = n
             hs.push(s.start(fn() {
-                let mut l = List[string]()
+                let mut l = [string][]
                 for i in 0..3 { l.push(f"{name}{i}") }
-                l.push(name.copy())
+                l.push(name)
                 return Ok(l)
             }))
         }
@@ -250,7 +250,7 @@ fn parse(text: string) -> Result[int, Error] {
             Err(e) => panic(e.message())
         }
     }
-    let mut total: size = 0
+    let mut total: int = 0
     while let Some(h) = hs.pop() {
         let l = h.take()
         total += l.len()
@@ -411,7 +411,7 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
     // The task hands its context out: its own receive would be cut
     // short when the scope is cancelled, maybe before the context hears
     // of it, and its sleeps too, so it is waited on out here.
-    let mut got = List[Handle[ctxs.Context]]()
+    let mut got = [Handle[ctxs.Context]][]
     with s = Scope[Fail].new() {
         s.within(20 * time.millisecond)
         got.push(s.start(fn() -> Result[ctxs.Context, Fail] {
@@ -471,7 +471,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
 }
 
 @test fn tasks_borrow_from_the_frame() -> Result[(), prelude.Error] {
-    let mut data = List[u8]()
+    let mut data = [u8][]
     for i in 0..200000 { data.push((i % 251) as u8) }
     let mid = data.len() / 2
     let want = fold(data[..mid]) * 1000000007 + fold(data[mid..])
@@ -486,28 +486,28 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
 // where it is and returns its part through its handle; one more task
 // builds a list of its own and stores it in the frame.
 @test fn a_parallel_map_over_a_borrowed_list() -> Result[(), prelude.Error] {
-    let mut words = List[string]()
+    let mut words = [string][]
     for i in 0..64 { words.push(f"word{i}") }
     for _ in 0..10 {
-        let mut hs = List[Handle[size]]()
-        let mut shouted = List[string]()
+        let mut hs = [Handle[int]][]
+        let mut shouted = [string][]
         with s = scope() {
             for w in words {
                 hs.push(s.start(fn() { return Ok(w.len()) }))
             }
             s.start(fn() {
-                let mut out = List[string]()
-                for w in words { out.push(w.copy() + "!") }
+                let mut out = [string][]
+                for w in words { out.push(w + "!") }
                 shouted = out
                 return Ok
             })
             s.wait()?
         }
-        let mut total: size = 0
+        let mut total: int = 0
         while let Some(h) = hs.pop() { total += h.take() }
         assert(total == 374, f"{total} letters")
         // Made by the task, now the frame's: copied and dropped here.
-        let again = shouted.copy()
+        let again = shouted
         assert(again.len() == 64 && again[63] == "word63!", "the task's list")
     }
     return Ok
@@ -558,7 +558,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let out = chan int(4)
     let g = group()
     for i in 0..4 {
-        let c = out.copy()
+        let c = out
         g.start(fn() { c <- i + 1 })
     }
     g.wait()
@@ -572,7 +572,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let ended = chan bool(1)
     {
         let g = group()
-        let c = ended.copy()
+        let c = ended
         // Would sleep an hour: cancelled by the drop, it returns early.
         g.start(fn() {
             time.sleep(time.hours(1))
@@ -590,8 +590,8 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let g = group()
     let jobs = chan int(1)
     let got = chan int(1)
-    let c = got.copy()
-    let j = jobs.copy()
+    let c = got
+    let j = jobs
     g.start(fn() { c <- (<-j) or -1 })
     g.cancel()
     g.wait()
@@ -601,10 +601,10 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
 
 @test fn a_group_dropped_by_its_own_task_does_not_wait_for_itself() {
     let done = chan ()(1)
-    let tell = done.copy()
+    let tell = done
     {
         let g = group()
-        let mine = g.copy()
+        let mine = g
         g.start(fn() {
             // Holds the last copy once the block below has dropped its own.
             time.sleep(20 * time.millisecond)
@@ -613,4 +613,57 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
         })
     }
     discard <-done
+}
+
+// wake_from_last starts n tasks of a group, each parked on a channel of
+// its own, wakes them from the last, and says how long the waking took
+// to the group's end, in ms.
+fn wake_from_last(n: int) -> int {
+    let g = group()
+    let mut ins = [chan int][]
+    let started = chan int(n)
+    let got = chan int(n)
+    for _ in 0..n {
+        let c = chan int()
+        ins.push(c)
+        let (s, o) = (started, got)
+        g.start(fn() {
+            s <- 1
+            o <- (<-c) or 0
+        })
+    }
+    for _ in 0..n { discard <-started }
+    // Every task has run up to its receive; give the last ones the
+    // time to park on it.
+    time.sleep(50 * time.millisecond)
+    let t0 = time.now()
+    let mut i = n
+    while i > 0 {
+        i -= 1
+        ins[i] <- 1
+    }
+    g.wait()
+    let ms = time.millis(time.now() - t0)
+    let mut sum = 0
+    for _ in 0..n { sum += <-got or 0 }
+    assert(sum == n, f"{n} tasks were sent to and {sum} answered")
+    return ms
+}
+
+// #1040: a task of a group or a scope that parks also waits on its
+// stop channel, and withdraws from it when it is woken. Withdrawing
+// walked the stop channel's queue from its head, so tasks woken in
+// another order than they parked took n^2 steps between them. The test
+// is of that growth, not of a time, which a sanitizer or a busy machine
+// moves: four times the tasks take some four times as long when the
+// withdrawal is constant and sixteen times when it walks, so the
+// larger run is held under eight times the smaller one, with 200 ms
+// for a clock's noise. With the walk, 10,000 tasks took 2.7 s here
+// against 0.1 s, and under ThreadSanitizer the fixed code takes 2 s:
+// no one bound told them apart. 10,000 at most, as a wasm32 module
+// holds some thirteen thousand tasks at once (deox_tasks.c).
+@test fn tasks_woken_in_another_order_than_they_parked_end_in_time() {
+    let small = wake_from_last(2500)
+    let large = wake_from_last(10000)
+    assert(large < 8 * small + 200, f"waking parked tasks of a group from the last grows faster than their number: 2,500 took {small} ms, 10,000 took {large} ms")
 }

@@ -1,4 +1,4 @@
-// Package parser builds an ast.File from deoxlang source.
+// Package parser builds an ast.File from deox source.
 //
 // It is a hand-written recursive-descent parser with precedence climbing
 // for expressions. It recovers from errors at statement and declaration
@@ -57,6 +57,10 @@ type Parser struct {
 	// fill is the handle of the loop that fills a struct literal whose
 	// body is being read: `fill: value` there is a FillStmt.
 	fill string
+	// attr is set while an attribute's arguments are read: there
+	// with("feature") is a build condition (@build, SPEC §11), the one
+	// place the keyword stands where an expression does.
+	attr bool
 	// script is set for a file whose first line is #!, where a
 	// statement may stand at the top level (SPEC §11.15).
 	script bool
@@ -128,8 +132,8 @@ func (p *Parser) got(k token.Kind) bool {
 }
 
 // isWord reports whether the token is the identifier w: the contextual
-// keywords (with, from, in, link, borrow, default, where) are
-// identifiers the grammar recognises in place.
+// keywords (from, link, borrow, and the words that open a declaration)
+// are identifiers the grammar recognises in place.
 func (p *Parser) isWord(w string) bool {
 	return p.tok.Kind == token.IDENT && p.tok.Lit == w
 }
@@ -166,7 +170,7 @@ func declKind(t token.Token) token.Kind {
 // checker refuses a unit on the ones that are no number.
 func numberName(name string) bool {
 	switch name {
-	case "int", "uint", "size", "offset", "bool", "string", "bytes", "rune":
+	case "int", "bool", "string", "bytes", "rune":
 		return true
 	}
 	return unitCallName(name)
@@ -180,7 +184,7 @@ func numberName(name string) bool {
 // list a program indexes, so those take a unit in a type only.
 func unitCallName(name string) bool {
 	switch name {
-	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64", "f16", "bf16":
+	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64", "f16", "bf16", "float":
 		return true
 	}
 	return false
@@ -300,14 +304,41 @@ func (p *Parser) fixf(pos token.Pos, title string, off, end int, text string, fo
 	p.errors[len(p.errors)-1].Fix = &token.Fix{Title: title, Edits: []token.Edit{{File: p.file, Off: off, End: end, New: text}}}
 }
 
+// fixEdits records an error with a fix of several edits.
+func (p *Parser) fixEdits(pos token.Pos, title string, edits []token.Edit, format string, args ...any) {
+	p.errorf(pos, format, args...)
+	for i := range edits {
+		edits[i].File = p.file
+	}
+	p.errors[len(p.errors)-1].Fix = &token.Fix{Title: title, Edits: edits}
+}
+
 func (p *Parser) errorExpected(what string) {
 	found := p.tok.Kind.String()
 	if p.tok.Kind.IsKeyword() && (what == "identifier" || what == "pattern") {
 		p.errorf(p.tok.Pos, "%s is a keyword and cannot be used as a name; pick another", found)
 		return
 	}
+	switch p.tok.Kind {
+	case token.IN, token.AS, token.WITH, token.WHERE:
+		// None of the four begins an expression, so one where an
+		// expression is wanted was meant as a name.
+		if what == "expression" {
+			p.errorf(p.tok.Pos, "%s is a keyword and cannot be used as a name; pick another", found)
+			return
+		}
+	}
+	if what == "expression" && (p.tok.Kind == token.FOR || p.tok.Kind == token.WHILE || p.tok.Kind == token.LOOP) {
+		p.errorf(p.tok.Pos, "a loop is not an expression and has no value: to compute one with a loop, declare the variable before it, let mut x = ..., and assign it in the loop")
+		return
+	}
 	if p.tok.Kind == token.PERIOD && what == "expression" {
 		p.errorf(p.tok.Pos, "a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
+		return
+	}
+	if p.tok.Kind == token.FATARROW && what == "')'" {
+		// xs.map((x) => x * 2): another language's closure.
+		p.errorf(p.tok.Pos, "expected ')', found =>: a closure is written fn(x) => x * 2, with fn")
 		return
 	}
 	if p.tok.Lit != "" {
@@ -379,17 +410,32 @@ func (p *Parser) endStmt() {
 	}
 }
 
-// recover skips to the next statement or declaration boundary.
+// recover skips to the next statement or declaration boundary. What
+// the bad statement opened after the error, a brace, a parenthesis or
+// a bracket, is skipped to its close, so that `if a and b { ... }`
+// does not end its function at the if's own brace and leave the rest
+// to be read as declarations.
 func (p *Parser) recoverTo(stop ...token.Kind) {
+	depth := 0
 	for p.tok.Kind != token.EOF {
-		for _, k := range stop {
-			if declKind(p.tok) == k {
+		if depth == 0 {
+			for _, k := range stop {
+				if declKind(p.tok) == k {
+					return
+				}
+			}
+			if p.tok.Kind == token.NEWLINE || p.tok.Kind == token.SEMI {
+				p.next()
 				return
 			}
 		}
-		if p.tok.Kind == token.NEWLINE || p.tok.Kind == token.SEMI {
-			p.next()
-			return
+		switch p.tok.Kind {
+		case token.LBRACE, token.LPAREN, token.LBRACK:
+			depth++
+		case token.RBRACE, token.RPAREN, token.RBRACK:
+			if depth > 0 {
+				depth--
+			}
 		}
 		p.next()
 	}
@@ -403,12 +449,21 @@ func (p *Parser) parseFile() *ast.File {
 	p.skipNewlines()
 	for p.tok.Kind != token.EOF {
 		func() {
+			start := p.tok.Pos
 			defer func() {
 				if r := recover(); r != nil {
 					if _, ok := r.(bailout); !ok {
 						panic(r)
 					}
+					p.attr = false
 					p.recoverTo(token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.IMPORT, token.PUB, token.TYPE)
+					if p.tok.Pos == start && p.tok.Kind != token.EOF {
+						// The token the error was at is one recovery
+						// stops at, a field named type after a dot say:
+						// step past it, or the same error is reported
+						// for ever.
+						p.next()
+					}
 				}
 			}()
 			attrs := p.parseAttrs()
@@ -498,7 +553,9 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 				if a.ArgNames != nil {
 					a.ArgNames = append(a.ArgNames, name)
 				}
+				p.attr = true
 				a.Args = append(a.Args, p.parseExpr())
+				p.attr = false
 				if !p.more() {
 					break
 				}
@@ -564,6 +621,19 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 			mutable = p.binding()
 		}
 		d := &ast.ValueDecl{At: pos, Attrs: attrs, Pub: pub, Mutable: mutable, Const: isConst, Kw: kw, Name: p.expectIdent()}
+		if p.is(token.PERIOD) {
+			// const Pt.ORIGIN: a type has no constants (SPEC §3.1, #1508).
+			// Read as the package's, so nothing else is said of it.
+			at := p.tok.Pos
+			p.next()
+			typ := d.Name
+			d.Name = p.expectIdent()
+			what, form := "constants", "constant"
+			if !isConst {
+				what, form = "values of its own", "let"
+			}
+			p.errorf(at, "%s.%s: a type has no %s (SPEC §3.1); a package-level %s, %s, or a function without parameters, fn %s.%s(), says the same", typ, d.Name, what, form, d.Name, typ, strings.ToLower(d.Name))
+		}
 		if p.got(token.COLON) {
 			d.Type = p.parseType()
 		}
@@ -596,6 +666,11 @@ func (p *Parser) parseDecl(attrs []*ast.Attr) ast.Decl {
 		p.expect(token.ASSIGN)
 		d.Type = p.parseType()
 		return d
+	}
+	if p.is(token.IDENT) && (p.tok.Lit == "func" || p.tok.Lit == "def" || p.tok.Lit == "function") && p.peek(1).Kind == token.IDENT {
+		at := p.tok.Pos
+		p.fixf(at, "Write fn for "+p.tok.Lit, at.Offset, at.Offset+len(p.tok.Lit), "fn", "a function is declared with fn, not %s: fn %s(...)", p.tok.Lit, p.peek(1).Lit)
+		panic(bailout{})
 	}
 	p.errorExpected("declaration")
 	panic(bailout{})
@@ -655,49 +730,186 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	}
 	d.Params, d.Variadic = p.parseParams(token.RPAREN)
 	d.ParamsEnd = p.expect(token.RPAREN)
-	if p.got(token.ARROW) {
-		// `borrow` before a type is the keyword; alone it is a type's name.
-		if p.isWord("borrow") && startsType(p.peek(1).Kind) {
-			p.next()
-			d.ResultBorrow = true
-		} else if p.isWord("borrow") && p.peek(1).Kind == token.MUT && startsType(p.peek(2).Kind) {
-			// -> borrow mut E: index_mut's place in its receiver.
-			p.next()
-			p.next()
-			d.ResultBorrow, d.ResultMut = true, true
-		}
-		d.Result = p.parseType()
+	if p.is(token.IDENT) && p.tok.Pos.Line == d.ParamsEnd.Line && (p.peek(1).Kind == token.LBRACE || p.peek(1).Kind == token.NEWLINE) {
+		// fn f(a: int) int {: Go's result, with no arrow.
+		at := p.tok.Pos
+		p.fixf(at, "Write -> before "+p.tok.Lit, at.Offset, at.Offset, "-> ", "a result type follows ->: fn %s(...) -> %s", d.Name, p.tok.Lit)
+		p.ahead = append([]token.Token{p.tok}, p.ahead...)
+		p.tok = token.Token{Kind: token.ARROW, Pos: at}
 	}
-	if p.gotWord("from") {
-		if !d.ResultBorrow {
+	if p.is(token.COLON) && startsType(p.peek(1).Kind) {
+		// fn f(): int, another language's result.
+		at := p.tok.Pos
+		p.fixf(at, "Write -> for :", at.Offset, at.Offset+1, " ->", "a result type follows ->: fn %s(...) -> %s", d.Name, p.peek(1).Lit)
+		p.tok.Kind = token.ARROW
+	}
+	if p.got(token.ARROW) {
+		switch {
+		case p.isWord("borrow") && startsType(p.peek(1).Kind):
+			// -> borrow T: the type borrow T, the whole type after the
+			// word (borrow V? is a borrow of a V?). `borrow` alone is a
+			// type's name.
+			at := p.tok.Pos
+			p.next()
+			d.Result = &ast.BorrowType{At: at, Elem: p.parseType()}
+		case p.is(token.MUT) && startsType(p.peek(1).Kind):
+			// -> mut E: index_mut's place in its receiver.
+			p.next()
+			d.ResultMut = true
+			d.Result = p.parseType()
+		case p.isWord("borrow") && p.peek(1).Kind == token.MUT && startsType(p.peek(2).Kind):
+			// The spelling before #608 step 11's part 6.
+			at, mutAt := p.tok.Pos, p.peek(1).Pos
+			p.fixf(at, "Write -> mut E", at.Offset, mutAt.Offset, "", "index_mut's result is written -> mut E, without borrow: the place in its receiver that m[i] = x assigns")
+			p.next()
+			p.next()
+			d.ResultMut = true
+			d.Result = p.parseType()
+		default:
+			d.Result = p.parseType()
+		}
+	}
+	if fromAt := p.tok.Pos; p.gotWord("from") {
+		if _, ok := d.Result.(*ast.BorrowType); !ok {
 			p.errorf(p.tok.Pos, "'from' names the source of a borrowed result; write '-> borrow T from %s'", p.tok.Lit)
 		}
 		d.From = p.expectIdent()
+		d.FromAt, d.FromEnd = fromAt, p.tok.Pos
 	}
-	if p.gotWord("where") {
+	if p.got(token.WHERE) {
 		d.Where = p.parseWhere()
 	}
-	if p.is(token.LBRACE) {
+	if p.is(token.ASM) {
+		// extern "c" fn f(...) asm { amd64 { ... } }: a whole function
+		// in assembly. What may precede it is the checker's to say.
+		d.Asm = p.parseAsm()
+	} else if p.is(token.LBRACE) {
 		if d.Extern != "" {
 			p.errorf(p.tok.Pos, "extern function cannot have a body")
 		}
 		d.Body = p.parseBlock()
+	} else if p.is(token.FATARROW) {
+		// fn f(x: int) -> int => x * 2: an expression body, the block
+		// { return x * 2 } written short; after =>, a { opens a block.
+		if d.Extern != "" {
+			p.errorf(p.tok.Pos, "extern function cannot have a body")
+		}
+		d.Arrow = p.tok.Pos
+		p.next()
+		if p.is(token.FN) && p.peek(1).Kind == token.IDENT {
+			// The next declaration, not a closure: the body is missing.
+			p.errorf(d.Arrow, "=> is followed by the body of %s, an expression or a block: write fn %s(...) => expr", d.Name, d.Name)
+			return d
+		}
+		if p.is(token.LBRACE) {
+			d.Body = p.parseBlock()
+		} else {
+			st := p.parseArrowStmt(d.Result != nil)
+			d.Body = &ast.Block{At: d.Arrow, Stmts: []ast.Stmt{st}, End: p.prev}
+		}
 	}
 	return d
+}
+
+// parseArrowStmt reads the statement written after a body's =>, what a
+// match arm takes: an expression, or one assignment or send, or a loop.
+// In a function with a result the expression is what it returns.
+func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
+	old := p.exprLevel
+	p.exprLevel = 0
+	defer func() { p.exprLevel = old }()
+	at := p.tok.Pos
+	switch p.tok.Kind {
+	case token.FOR, token.WHILE, token.LOOP:
+		// A loop is a statement, which a function with no result takes
+		// after => as it takes a call (#1466); one with a result wants a
+		// value, which a loop is not.
+		if result {
+			p.loopForResult("function")
+		}
+		return p.parseLoop("", token.Pos{})
+	case token.IF:
+		// The statement it is in a block, which needs no else; where a
+		// value is wanted, valueBlock makes it one.
+		s := p.parseIf()
+		if result {
+			return &ast.ReturnStmt{At: at, Value: valueIf(s)}
+		}
+		return s
+	}
+	x := p.parseExpr()
+	switch {
+	case p.tok.Kind.IsAssignOp():
+		op := p.tok.Kind
+		p.next()
+		return &ast.AssignStmt{At: at, Op: op, LHS: x, RHS: p.parseExpr()}
+	case p.is(token.LARROW):
+		p.next()
+		return &ast.SendStmt{At: at, Chan: x, Value: p.parseExpr()}
+	case result:
+		return &ast.ReturnStmt{At: x.Pos(), Value: x}
+	}
+	return &ast.ExprStmt{X: x}
+}
+
+// loopForResult refuses a loop after the => of a function or closure
+// that declares a result: the body is the value it returns, and a loop
+// is not an expression.
+func (p *Parser) loopForResult(what string) {
+	p.errorf(p.tok.Pos, "a loop does not follow the => of a %s with a result: a loop is not an expression and yields no value to return; write the body in a block, { %s ... }, with the return after the loop", what, p.tok.Kind)
+	panic(bailout{})
+}
+
+// isLoop reports whether the current token begins a loop.
+func (p *Parser) isLoop() bool {
+	return p.is(token.FOR) || p.is(token.WHILE) || p.is(token.LOOP)
+}
+
+// parseBody reads the body of an if, an else, a for or a while: a
+// block, or `=> stmt`, the block of that one statement (SYNTAX §8).
+// The statement is what a match arm takes, or a loop, which is a
+// statement as an if is: for x in xs => for y in ys => f(x, y). After
+// =>, a { opens a block, as in a match arm.
+func (p *Parser) parseBody() *ast.Block {
+	if !p.is(token.FATARROW) {
+		return p.parseBlock()
+	}
+	arrow := p.tok.Pos
+	p.next()
+	if p.is(token.LBRACE) {
+		return p.parseBlock()
+	}
+	var st ast.Stmt
+	switch p.tok.Kind {
+	case token.FOR, token.WHILE, token.LOOP:
+		st = p.parseLoop("", token.Pos{})
+	default:
+		st = p.parseArrowStmt(false)
+	}
+	return &ast.Block{At: arrow, Stmts: []ast.Stmt{st}, End: p.prev, Arrow: true}
 }
 
 func (p *Parser) parseParam() *ast.Param {
 	prm := &ast.Param{At: p.tok.Pos}
 	prm.Name = p.expectIdent()
-	p.expect(token.COLON)
+	if p.is(token.IDENT) && startsType(p.peek(1).Kind) || p.is(token.IDENT) && (p.peek(1).Kind == token.COMMA || p.peek(1).Kind == token.RPAREN) {
+		// a int: Go's order, with no colon.
+		at := p.prev
+		p.fixf(p.tok.Pos, "Write a colon after "+prm.Name, at.Offset+len(prm.Name), at.Offset+len(prm.Name), ":", "a parameter is written name: Type, %s: %s", prm.Name, p.tok.Lit)
+	} else {
+		p.expect(token.COLON)
+	}
 	prm.Mode = p.parseMode()
-	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "shared" && p.peek(1).Kind == token.LBRACK {
-		// tile: shared [N]T, a kernel's workgroup memory: shared is a
+	if prm.Mode == ast.Borrow && p.is(token.IDENT) && p.tok.Lit == "group" && p.peek(1).Kind == token.LBRACK {
+		// tile: group [N]T, a kernel's workgroup memory: group is a
 		// word only here, before an array type.
 		p.next()
 		prm.Mode = ast.Mut
 		prm.Shared = true
 	}
+	// shared [N]T is a handle to an array here as anywhere; in a
+	// kernel, where it was the group's memory before #608 step 12, the
+	// checker refuses it with the fix to group.
 	if p.is(token.DOTDOT) {
 		// xs: ..T, the variadic part of a function of this language.
 		p.next()
@@ -797,7 +1009,7 @@ func (p *Parser) parseTypeArg() ast.Type {
 		return &ast.BoundParam{At: pos, Name: name, Bounds: p.parseBounds()}
 	}
 	if p.is(token.INT) {
-		// Simd[f32, 4]: a constant for a parameter N: size.
+		// Simd[f32, 4]: a constant for a parameter N: int.
 		lit := p.tok.Lit
 		p.next()
 		return &ast.ConstType{At: pos, Lit: lit}
@@ -927,6 +1139,15 @@ func (p *Parser) parseEnum(pos token.Pos, attrs []*ast.Attr, pub bool) *ast.Enum
 		if p.got(token.LPAREN) {
 			for !p.is(token.RPAREN) {
 				f := &ast.Field{At: p.tok.Pos}
+				// A variant's field takes no attribute: @secret, the one a
+				// field could want, goes on a struct's field, which the
+				// variant then holds (SPEC §3.8).
+				if p.is(token.AT) {
+					at := p.tok.Pos
+					for _, a := range p.parseAttrs() {
+						p.errorf(at, "a variant's field takes no attribute, @%s included: put the field in a struct, which the variant holds (SPEC §3.8)", a.Name)
+					}
+				}
 				// `name: Type` or just `Type`.
 				if p.is(token.IDENT) && p.peek(1).Kind == token.COLON {
 					f.Name = p.tok.Lit
@@ -968,7 +1189,13 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 				p.errorf(attrs[0].At, "an attribute goes before a method of the interface, not before a type")
 			}
 			p.next()
-			d.AssocTypes = append(d.AssocTypes, p.expectIdent())
+			a := &ast.TypeParam{At: p.tok.Pos, Name: p.expectIdent()}
+			if p.got(token.COLON) {
+				// type Failure: Error, a bound each implementer's
+				// binding meets (#1441).
+				a.Bounds = p.parseBounds()
+			}
+			d.AssocTypes = append(d.AssocTypes, a)
 		case token.FN:
 			m := p.parseFunc(p.tok.Pos, attrs, true, true)
 			d.Methods = append(d.Methods, m)
@@ -985,7 +1212,39 @@ func (p *Parser) parseInterface(pos token.Pos, attrs []*ast.Attr, pub bool) *ast
 // ---------------------------------------------------------------------------
 // Types
 
+// parseType parses a type and its suffixes: `T?` is Option[T] and `T!`
+// is Result[T, Error] (SPEC §1). A suffix applies to the whole type to
+// its left, prefixes included, so `chan T?` is an optional channel and
+// `[]int?` an optional slice; a function type's result takes the
+// suffix, `fn() -> int?`.
 func (p *Parser) parseType() ast.Type {
+	if p.is(token.NOT) {
+		p.errorf(p.tok.Pos, "there is no bare ! type: a function that succeeds with nothing or fails returns ()!, as in -> ()!, and one that never returns is -> never")
+		panic(bailout{})
+	}
+	return p.typeSuffixes(p.parseTypeOperand())
+}
+
+// typeSuffixes reads the ? and ! after a type, on its line.
+func (p *Parser) typeSuffixes(t ast.Type) ast.Type {
+	for {
+		switch {
+		case p.is(token.QUESTION):
+			t = &ast.OptionalType{Elem: t, End: p.tok.Pos}
+			p.next()
+		case p.is(token.NOT):
+			t = &ast.FallibleType{Elem: t, End: p.tok.Pos}
+			p.next()
+		default:
+			return t
+		}
+	}
+}
+
+// parseTypeOperand parses a type without its suffixes. The elements of
+// prefix types are operands too, so that a suffix after them applies
+// to the whole.
+func (p *Parser) parseTypeOperand() ast.Type {
 	pos := p.tok.Pos
 	p.splitPow()
 	switch p.tok.Kind {
@@ -993,7 +1252,7 @@ func (p *Parser) parseType() ast.Type {
 		if p.tok.Lit == "borrow" && startsType(p.peek(1).Kind) {
 			// borrow T: what an arena made; borrow alone is a name.
 			p.next()
-			return &ast.BorrowType{At: pos, Elem: p.parseType()}
+			return &ast.BorrowType{At: pos, Elem: p.parseTypeOperand()}
 		}
 		t := &ast.NamedType{At: pos, Path: []string{p.tok.Lit}}
 		p.next()
@@ -1022,11 +1281,11 @@ func (p *Parser) parseType() ast.Type {
 	case token.LBRACK:
 		p.next()
 		if p.got(token.RBRACK) {
-			return &ast.SliceType{At: pos, Elem: p.parseType()}
+			return &ast.SliceType{At: pos, Elem: p.parseTypeOperand()}
 		}
 		n := p.parseExpr()
 		p.expect(token.RBRACK)
-		return &ast.ArrayType{At: pos, Len: n, Elem: p.parseType()}
+		return &ast.ArrayType{At: pos, Len: n, Elem: p.parseTypeOperand()}
 	case token.LPAREN:
 		p.next()
 		t := &ast.TupleType{At: pos}
@@ -1041,18 +1300,23 @@ func (p *Parser) parseType() ast.Type {
 	case token.REF:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.RefType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
+	case token.SHARED:
+		// shared T, the handle of #608 step 12: read as ref mut T while
+		// the tree moves to it (docs/shared.md).
+		p.next()
+		return &ast.RefType{At: pos, Mut: true, Shared: true, Elem: p.parseTypeOperand()}
 	case token.WEAK:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.WeakType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.CHAN:
 		p.next()
-		return &ast.ChanType{At: pos, Elem: p.parseType()}
+		return &ast.ChanType{At: pos, Elem: p.parseTypeOperand()}
 	case token.MUL:
 		p.next()
 		mut := p.got(token.MUT)
-		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseType()}
+		return &ast.PtrType{At: pos, Mut: mut, Elem: p.parseTypeOperand()}
 	case token.AT:
 		// The effects of a C function pointer type, `@noblock extern
 		// "c" fn(...)`, which a call through it keeps.
@@ -1061,7 +1325,7 @@ func (p *Parser) parseType() ast.Type {
 			p.errorf(pos, "an attribute in a type is an effect of a C function pointer type: write it before extern \"c\" fn(...)")
 			panic(bailout{})
 		}
-		ft := p.parseType().(*ast.FuncType)
+		ft := p.parseTypeOperand().(*ast.FuncType)
 		ft.Attrs = attrs
 		ft.At = pos
 		return ft
@@ -1072,7 +1336,7 @@ func (p *Parser) parseType() ast.Type {
 			p.errorExpected("'fn' after extern in a type")
 			panic(bailout{})
 		}
-		ft := p.parseType().(*ast.FuncType)
+		ft := p.parseTypeOperand().(*ast.FuncType)
 		ft.Extern = abi
 		ft.At = pos
 		return ft
@@ -1115,10 +1379,76 @@ func (p *Parser) parseType() ast.Type {
 	panic(bailout{})
 }
 
+// fallibleArg reads `T!` among the arguments in brackets after an
+// expression, f[int!](x), where a type is parsed as an expression: `!`
+// after one is no operator, so the expression is a type. (`T?` parses
+// as a `?` expression, which the checker reads as Option[T] there.)
+func (p *Parser) fallibleArg(x ast.Expr) ast.Expr {
+	if !p.is(token.NOT) {
+		return x
+	}
+	t := exprAsType(x)
+	if t == nil {
+		p.errorf(p.tok.Pos, "! after an expression: T! is a type, Result[T, Error], and what is before it is not one")
+		panic(bailout{})
+	}
+	return &ast.TypeExpr{T: p.typeSuffixes(t)}
+}
+
+// exprAsType is the type an expression spells, or nil: a name, pkg.Name,
+// Name[Args], a tuple of types, and T? as Option.
+func exprAsType(e ast.Expr) ast.Type {
+	switch e := e.(type) {
+	case *ast.TypeExpr:
+		return e.T
+	case *ast.Ident:
+		return &ast.NamedType{At: e.At, Path: []string{e.Name}}
+	case *ast.SelectorExpr:
+		if id, ok := e.X.(*ast.Ident); ok {
+			return &ast.NamedType{At: e.At, Path: []string{id.Name, e.Sel}}
+		}
+	case *ast.IndexExpr:
+		base, ok := exprAsType(e.X).(*ast.NamedType)
+		if !ok || len(base.Args) > 0 || base.Unit != nil {
+			return nil
+		}
+		n := &ast.NamedType{At: base.At, Path: base.Path, End: e.End}
+		for _, a := range e.Index {
+			if lit, ok := a.(*ast.BasicLit); ok && lit.Kind == token.INT {
+				n.Args = append(n.Args, &ast.ConstType{At: lit.At, Lit: lit.Lit})
+				continue
+			}
+			t := exprAsType(a)
+			if t == nil {
+				return nil
+			}
+			n.Args = append(n.Args, t)
+		}
+		return n
+	case *ast.TryExpr:
+		if t := exprAsType(e.X); t != nil {
+			return &ast.OptionalType{Elem: t, End: e.At}
+		}
+	case *ast.ParenExpr:
+		return exprAsType(e.X)
+	case *ast.TupleLit:
+		tt := &ast.TupleType{At: e.At, End: e.End}
+		for _, el := range e.Elems {
+			t := exprAsType(el)
+			if t == nil {
+				return nil
+			}
+			tt.Elems = append(tt.Elems, t)
+		}
+		return tt
+	}
+	return nil
+}
+
 // startsType reports whether a token of kind k can begin a type.
 func startsType(k token.Kind) bool {
 	switch k {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN, token.EXTERN, token.AT:
 		return true
 	}
 	return false
@@ -1128,7 +1458,7 @@ func startsType(k token.Kind) bool {
 // an expression. Used where either may appear (generic arguments).
 func (p *Parser) startsTypeOnly() bool {
 	switch p.tok.Kind {
-	case token.REF, token.WEAK, token.MUL, token.POW, token.FN:
+	case token.REF, token.WEAK, token.SHARED, token.MUL, token.POW, token.FN:
 		return true
 	case token.LBRACK:
 		// `[]T` or `[N]T` is a type; `[a, b]` is an array literal. Only the
@@ -1175,6 +1505,13 @@ func (p *Parser) parseHeaderExpr() ast.Expr {
 	old := p.exprLevel
 	p.exprLevel = -1
 	x := p.parseExpr()
+	if p.is(token.ASSIGN) {
+		// if x = 1: a comparison was meant.
+		at := p.tok.Pos
+		p.fixf(at, "Compare with ==", at.Offset, at.Offset+1, "==", "= assigns, and a condition compares: write ==")
+		p.next()
+		x = &ast.BinaryExpr{At: at, Op: token.EQL, X: x, Y: p.parseExpr()}
+	}
 	p.exprLevel = old
 	return x
 }
@@ -1187,8 +1524,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 		p.next()
 		return &ast.FillStmt{At: pos, Name: p.fill, Value: p.parseExpr()}
 	}
-	// `with name = ...` is a statement; any other `with` is a name.
-	if p.isWord("with") && p.peek(1).Kind == token.IDENT && p.peek(2).Kind == token.ASSIGN {
+	if p.is(token.WITH) {
 		return p.parseWith()
 	}
 	if k := declKind(p.tok); k != p.tok.Kind && (p.peek(1).Kind == token.IDENT || k == token.IMPORT && p.peek(1).Kind == token.STRING) {
@@ -1196,6 +1532,17 @@ func (p *Parser) parseStmt() ast.Stmt {
 		// written inside a function.
 		p.errorf(pos, "%s opens a declaration, and declarations stand at package level; move this one out of the function", p.tok.Lit)
 		panic(bailout{})
+	}
+	if p.is(token.IDENT) && p.peek(1).Kind == token.DEFINE {
+		// x := 3, Go's declaration.
+		def := p.peek(1).Pos
+		p.fixEdits(def, "Write let x = for x :=", []token.Edit{{Off: pos.Offset, End: pos.Offset, New: "let "}, {Off: def.Offset, End: def.Offset + 2, New: "="}}, "a binding is declared with let: let %s = ..., or let mut %s = ... to change it", p.tok.Lit, p.tok.Lit)
+		// Read as the let it means, so that the uses of the name below
+		// are not errors too.
+		s := &ast.LetStmt{At: pos, Pattern: p.parsePattern()}
+		p.next() // :=
+		s.Value = p.parseExpr()
+		return s
 	}
 	switch p.tok.Kind {
 	case token.LET, token.MUT, token.VAR:
@@ -1225,6 +1572,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 			s.Label = p.tok.Lit
 			p.next()
 		}
+		p.noBreakValue()
 		return s
 	case token.CONTINUE:
 		p.next()
@@ -1317,16 +1665,23 @@ func (p *Parser) parseIf() *ast.IfStmt {
 		s.Mut = !s.Own && p.got(token.MUT)
 	}
 	s.Cond = p.parseHeaderExpr()
-	s.Then = p.parseBlock()
+	s.Then = p.parseBody()
 	// An else may start the next line.
 	if p.is(token.NEWLINE) && p.peek(1).Kind == token.ELSE {
 		p.next()
+	}
+	if p.is(token.IDENT) && (p.tok.Lit == "elif" || p.tok.Lit == "elsif") {
+		at := p.tok.Pos
+		p.fixf(at, "Write else if for "+p.tok.Lit, at.Offset, at.Offset+len(p.tok.Lit), "else if", "%s is written else if", p.tok.Lit)
+		p.tok.Kind = token.IF
+		s.Else = p.parseIf()
+		return s
 	}
 	if p.got(token.ELSE) {
 		if p.is(token.IF) {
 			s.Else = p.parseIf()
 		} else {
-			s.Else = p.parseBlock()
+			s.Else = p.parseBody()
 		}
 	}
 	return s
@@ -1336,11 +1691,27 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 	pos := p.tok.Pos
 	switch p.tok.Kind {
 	case token.FOR:
+		a1, a2, a3 := p.peek(1).Kind, p.peek(2).Kind, p.peek(3).Kind
+		if a1 == token.LPAREN && (a2 == token.LET || a2 == token.VAR || a2 == token.IDENT && (a3 == token.ASSIGN || a3 == token.DEFINE)) || a1 == token.IDENT && a2 == token.DEFINE {
+			// for (let i = 0; i < n; i++), for i := 0; ...: C's and Go's
+			// three-part loop. (for (a, b) in pairs is a pattern.)
+			p.errorf(pos, "deox's for walks a range or a collection: for i in 0..n { ... }; a loop on a condition is while")
+			panic(bailout{})
+		}
 		p.next()
 		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
-		p.expectWord("in")
+		if p.is(token.COMMA) {
+			// for i, x in xs, Go's: read as (i, x), which the checker
+			// refuses with the form deox writes, knowing the type it
+			// walks (#1540).
+			s.Comma = p.tok.Pos
+			p.next()
+			first := s.Pattern
+			s.Pattern = &ast.TuplePat{At: first.Pos(), Elems: []ast.Pattern{first, p.parsePattern()}, End: s.Comma}
+		}
+		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
-		s.Body = p.parseBlock()
+		s.Body = p.parseBody()
 		return s
 	case token.WHILE:
 		p.next()
@@ -1352,7 +1723,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 			s.Mut = !s.Own && p.got(token.MUT)
 		}
 		s.Cond = p.parseHeaderExpr()
-		s.Body = p.parseBlock()
+		s.Body = p.parseBody()
 		return s
 	default:
 		p.expect(token.LOOP)
@@ -1362,7 +1733,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 
 func (p *Parser) parseWith() *ast.WithStmt {
 	s := &ast.WithStmt{At: p.tok.Pos}
-	p.expectWord("with")
+	p.expect(token.WITH)
 	for {
 		b := &ast.WithBinding{At: p.tok.Pos}
 		b.Name = p.expectIdent()
@@ -1393,6 +1764,17 @@ func (p *Parser) parseSelect() *ast.SelectStmt {
 			c.Default = true
 		case p.is(token.LARROW):
 			p.next()
+			c.Recv = p.parseExpr()
+		case p.is(token.IDENT) && p.tok.Lit == "_" && p.peek(1).Kind == token.ASSIGN && p.peek(2).Kind == token.LARROW:
+			// _ = <-ch names nothing: an arm that keeps nothing it
+			// receives is <-ch (SYNTAX §8), refused with the fix that
+			// takes `_ = ` out, and read as that.
+			at := p.tok.Pos
+			p.next()
+			p.next()
+			larrow := p.tok.Pos
+			p.expect(token.LARROW)
+			p.fixf(at, "Write <-ch", at.Offset, larrow.Offset, "", "a select arm that keeps nothing it receives is written <-ch: _ = names nothing (SYNTAX §8)")
 			c.Recv = p.parseExpr()
 		case p.is(token.IDENT) && p.peek(1).Kind == token.ASSIGN:
 			c.Bind = &ast.BindPat{At: p.tok.Pos, Name: p.tok.Lit}
@@ -1437,6 +1819,13 @@ func (p *Parser) parseBinary(minPrec int) ast.Expr {
 	x := p.parseAs()
 	for {
 		op := p.tok.Kind
+		if op == token.IDENT && p.tok.Lit == "and" && p.tok.Pos.Line == p.prev.Line && startsOperand(p.peek(1).Kind) {
+			// a and b: Python's &&.
+			at := p.tok.Pos
+			p.fixf(at, "Write && for and", at.Offset, at.Offset+3, "&&", "deox writes && for and")
+			p.tok.Kind = token.LAND
+			op = token.LAND
+		}
 		prec := op.Precedence()
 		if prec == 0 || prec < minPrec {
 			return x
@@ -1506,9 +1895,21 @@ func (p *Parser) parseOrFallback() ast.Expr {
 			c.Label = p.tok.Lit
 			p.next()
 		}
+		if c.Kind == token.BREAK {
+			p.noBreakValue()
+		}
 		return c
 	}
 	return p.parseBinary(token.ORKW.Precedence()) // right-assoc
+}
+
+// noBreakValue refuses a value after break, which another language's
+// loop may yield: a loop is not an expression.
+func (p *Parser) noBreakValue() {
+	if p.startsExpr() {
+		p.errorf(p.tok.Pos, "break carries no value, as a loop is not an expression: assign the value to a variable declared before the loop, then break")
+		panic(bailout{})
+	}
 }
 
 // startsExpr reports whether the current token can begin an expression.
@@ -1517,7 +1918,7 @@ func (p *Parser) startsExpr() bool {
 	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.FSTRING, token.CMDSTRING,
 		token.RUNE, token.TRUE, token.FALSE, token.NIL, token.LPAREN, token.LBRACK,
 		token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.POW, token.LARROW,
-		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK,
+		token.FN, token.IF, token.MATCH, token.CHAN, token.LBRACE, token.REF, token.WEAK, token.SHARED,
 		token.RETURN, token.BREAK, token.CONTINUE:
 		return true
 	}
@@ -1525,16 +1926,22 @@ func (p *Parser) startsExpr() bool {
 }
 
 // parseAs reads a unary expression and the conversions after it,
-// x as T as U: as binds tighter than every binary operator and looser
+// x as T as U, and the downcasts, x as? T: as binds tighter than every binary operator and looser
 // than a prefix one, so -x as u8 converts -x and a * b as f64
-// converts b. as is a word only here, after an operand, and a name
-// everywhere else.
+// converts b.
 func (p *Parser) parseAs() ast.Expr {
 	x := p.parseUnary()
-	for p.isWord("as") {
+	for p.is(token.AS) {
 		p.next()
+		// as? is the downcast of an interface value: `?` right after
+		// as belongs to the operator, never to the type.
+		down := false
+		if p.is(token.QUESTION) {
+			p.next()
+			down = true
+		}
 		t := p.parseType()
-		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true}
+		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true, Downcast: down}
 	}
 	return x
 }
@@ -1542,6 +1949,14 @@ func (p *Parser) parseAs() ast.Expr {
 func (p *Parser) parseUnary() ast.Expr {
 	pos := p.tok.Pos
 	p.splitPow()
+	if p.is(token.IDENT) && p.tok.Lit == "not" && p.peek(1).Pos.Line == pos.Line && startsOperand(p.peek(1).Kind) && p.peek(1).Kind != token.LPAREN && p.peek(1).Kind != token.LBRACK && p.peek(1).Kind != token.SUB && p.peek(1).Kind != token.NOT {
+		// not a: Python's !. not(x), not[i] and not - 1 stay a call, an
+		// index and a subtraction, of a name not.
+		end := p.peek(1).Pos.Offset
+		p.fixf(pos, "Write ! for not", pos.Offset, end, "!", "deox writes ! for not")
+		p.next()
+		return &ast.UnaryExpr{At: pos, Op: token.NOT, X: p.parseUnary()}
+	}
 	switch p.tok.Kind {
 	case token.SUB, token.NOT, token.TILDE, token.AND, token.MUL, token.LARROW:
 		op := p.tok.Kind
@@ -1551,6 +1966,9 @@ func (p *Parser) parseUnary() ast.Expr {
 		p.next()
 		mut := p.got(token.MUT)
 		return &ast.RefExpr{At: pos, Mut: mut, X: p.parseUnary()}
+	case token.SHARED:
+		p.next()
+		return &ast.RefExpr{At: pos, Mut: true, Shared: true, X: p.parseUnary()}
 	case token.WEAK:
 		p.next()
 		return &ast.WeakExpr{At: pos, X: p.parseUnary()}
@@ -1575,6 +1993,15 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 			p.next()
 			if p.is(token.INT) || p.is(token.FLOAT) {
 				x = p.parseTupleIndex(x, pos)
+				continue
+			}
+			if p.is(token.SHARED) && p.peek(1).Kind == token.LPAREN {
+				// x25519.shared(a, b) and key.shared(peer), written
+				// before shared was a keyword: the call is agree now.
+				at := p.tok.Pos
+				p.fixf(at, "Write agree", at.Offset, at.Offset+len("shared"), "agree", "shared is a keyword since #608 step 12, and no method or function is named shared: std/crypto/ecdh's, x25519's and x448's key agreement is agree, and a method of your own takes another name")
+				p.next()
+				x = &ast.SelectorExpr{At: pos, X: x, Sel: "agree"}
 				continue
 			}
 			x = &ast.SelectorExpr{At: pos, X: x, Sel: p.expectIdent()}
@@ -1646,7 +2073,7 @@ func (p *Parser) parsePostfix(x ast.Expr) ast.Expr {
 				if p.startsTypeOnly() {
 					ix.Index = append(ix.Index, &ast.TypeExpr{T: p.parseType()})
 				} else {
-					ix.Index = append(ix.Index, p.parseExprAllowLit())
+					ix.Index = append(ix.Index, p.fallibleArg(p.parseExprAllowLit()))
 				}
 				if !p.more() {
 					break
@@ -1770,7 +2197,7 @@ func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 		s := &ast.ForStmt{At: p.tok.Pos}
 		p.next()
 		s.Pattern = p.parsePattern()
-		p.expectWord("in")
+		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
 		old := p.fill
 		p.fill = ""
@@ -1807,6 +2234,14 @@ func (p *Parser) parsePrimary() ast.Expr {
 		x := &ast.Ident{At: pos, Name: p.tok.Lit}
 		p.next()
 		return x
+	case token.WITH:
+		if !p.attr {
+			break
+		}
+		// @build(with("feature")): read as the call it is written as,
+		// and what a condition says of a lone with is the checker's.
+		p.next()
+		return &ast.Ident{At: pos, Name: "with"}
 	case token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.RUNE:
 		x := &ast.BasicLit{At: pos, Kind: p.tok.Kind, Lit: p.tok.Lit}
 		p.next()
@@ -1845,12 +2280,18 @@ func (p *Parser) parsePrimary() ast.Expr {
 		}
 		return &ast.ParenExpr{At: pos, X: first, End: p.expect(token.RPAREN)}
 	case token.LBRACK:
-		// `[]T{...}` and `[N]T{...}` are typed array literals: the bracket
-		// is followed by a type, which an untyped literal `[a, b]` never is.
-		// Alone, `[]` is the empty literal: nothing that begins a type can
-		// follow an expression on its line.
+		// `[T][a, b]`, `[T]{a, b}`, `[K, V]{k: v}` and `[]{...}` are
+		// collection literals, told apart from an array literal by the
+		// token after the first group (collectionAhead).
+		if p.collectionAhead() {
+			return p.parseCollectionLit(pos)
+		}
+		// Alone, `[]` is the empty literal: nothing that begins a type
+		// can follow an expression on its line, so `[]T{...}` is the
+		// slice literal, which is gone.
 		if p.peek(1).Kind == token.RBRACK {
 			if startsType(p.peek(2).Kind) {
+				p.errorf(pos, "[]T{...} is gone: write [T][...] for a List, or [N]T{...} for an array")
 				return p.parseTypedArrayLit(pos)
 			}
 			p.next()
@@ -1908,55 +2349,168 @@ func (p *Parser) parsePrimary() ast.Expr {
 // `[N]T{...}` rather than a one-element array literal.
 func (p *Parser) startsTypeAfterBracket() bool {
 	switch p.tok.Kind {
-	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.CHAN, token.MUL, token.POW, token.FN:
+	case token.IDENT, token.LBRACK, token.LPAREN, token.REF, token.WEAK, token.SHARED, token.CHAN, token.MUL, token.POW, token.FN:
 		return true
 	}
 	return false
 }
 
+// kindAt is the kind of the token i ahead of the current one, which is
+// 0.
+func (p *Parser) kindAt(i int) token.Kind {
+	if i == 0 {
+		return p.tok.Kind
+	}
+	return p.peek(i).Kind
+}
+
+// skipGroup is the index just past the bracketed group that starts i
+// tokens ahead, and false when the file ends inside it.
+func (p *Parser) skipGroup(i int) (int, bool) {
+	depth := 0
+	for {
+		switch p.kindAt(i) {
+		case token.LBRACK, token.LPAREN, token.LBRACE:
+			depth++
+		case token.RBRACK, token.RPAREN, token.RBRACE:
+			depth--
+		case token.EOF:
+			return i, false
+		}
+		i++
+		if depth == 0 {
+			return i, true
+		}
+	}
+}
+
+// collectionAhead reports whether the `[` here opens a collection
+// literal (SYNTAX.md): its group is followed by a `[`, as in
+// `[int][1, 2]`, unless that begins the rest of an array type, as in
+// `[2][3]u8{}`; or by a brace, `[int]{1, 2}` and `[]{"a": 1}`, unless
+// a block may follow here, in a header, where the brace opens it.
+func (p *Parser) collectionAhead() bool {
+	j, ok := p.skipGroup(0)
+	if !ok {
+		return false
+	}
+	switch p.kindAt(j) {
+	case token.LBRACE:
+		return p.exprLevel >= 0
+	case token.LBRACK:
+		return p.peek(1).Kind != token.RBRACK && !p.arrayTypeAt(j)
+	}
+	return false
+}
+
+// parseCollectionLit parses `[T][a, b]`, `[T]{a, b}`, `[K, V]{k: v}` or
+// `[]{...}`, which collectionAhead has found here.
+func (p *Parser) parseCollectionLit(pos token.Pos) ast.Expr {
+	c := &ast.CollectionLit{At: pos}
+	if k := p.peek(1).Kind; k != token.RBRACK && !startsType(k) {
+		// `[3]{1, 2}` or `[1, 2][i]`: values where the types go.
+		p.errorf(pos, "[...]{...} and [...][...] are collection literals, whose brackets name the element types: [T][a, b], [T]{a, b}, [K, V]{k: v}; an array is written [N]T{a, b}, and an array literal is indexed in parentheses, ([a, b])[i]")
+		j, _ := p.skipGroup(0)
+		for ; j > 0; j-- {
+			p.next()
+		}
+	} else {
+		p.next()
+		for !p.is(token.RBRACK) && !p.is(token.EOF) {
+			c.Types = append(c.Types, p.parseType())
+			if !p.more() {
+				break
+			}
+		}
+		p.expect(token.RBRACK)
+	}
+	old := p.exprLevel
+	p.exprLevel = 0
+	defer func() { p.exprLevel = old }()
+	c.Open = p.tok.Pos
+	if p.got(token.LBRACK) {
+		c.Kind = ast.ListColl
+		p.skipNewlines()
+		for !p.is(token.RBRACK) && !p.is(token.EOF) {
+			c.Elems = append(c.Elems, p.parseExprAllowLit())
+			if !p.more() {
+				break
+			}
+		}
+		c.End = p.expect(token.RBRACK)
+		if len(c.Types) > 1 {
+			p.errorf(pos, "a list has one element type, and this one names %d; a map is written [K, V]{k: v}, and an array literal is indexed in parentheses, ([a, b])[i]", len(c.Types))
+		}
+		return c
+	}
+	p.expect(token.LBRACE)
+	p.skipNewlines()
+	c.Kind = ast.SetColl
+	if len(c.Types) == 2 {
+		c.Kind = ast.MapColl
+	}
+	for i := 0; !p.is(token.RBRACE) && !p.is(token.EOF); i++ {
+		x := p.parseExprAllowLit()
+		if i == 0 && len(c.Types) == 0 && p.is(token.COLON) {
+			c.Kind = ast.MapColl
+		}
+		c.Elems = append(c.Elems, x)
+		if c.Kind == ast.MapColl {
+			if !p.is(token.COLON) {
+				p.errorf(x.Pos(), "a map's entries are written key: value")
+			} else {
+				p.next()
+				c.Values = append(c.Values, p.parseExprAllowLit())
+			}
+		} else if p.is(token.COLON) {
+			if len(c.Types) == 1 {
+				p.errorf(p.tok.Pos, "[T]{...} is a set, whose elements have no values; a map is written [K, V]{k: v}")
+			} else {
+				p.errorf(p.tok.Pos, "this set's first element has no value; a map's entries are each written key: value")
+			}
+			p.next()
+			p.parseExprAllowLit()
+		}
+		if !p.got(token.COMMA) {
+			p.skipNewlines()
+			break
+		}
+		p.skipNewlines()
+	}
+	c.End = p.expect(token.RBRACE)
+	switch {
+	case len(c.Types) > 2:
+		p.errorf(pos, "this literal names %d types: a set has one, [T]{a, b}, and a map two, [K, V]{k: v}", len(c.Types))
+	case len(c.Types) == 0 && len(c.Elems) == 0:
+		p.errorf(pos, "an empty set or map says what it holds: write [T]{} or [K, V]{}")
+	}
+	return c
+}
+
 // arrayTypeAhead decides what a `[` right after a one-element `[x]`
-// begins: the element type of a typed literal, `[2][3]u8{...}`, or an
-// index or slice of the literal, `[x][0]` and `[x][..]`. It looks past
-// the bracket groups: a type goes on with a name or a type keyword,
-// where an expression has an operator or ends. An empty `[]` is a slice
-// type, since an index is never empty.
-func (p *Parser) arrayTypeAhead() bool {
-	kind := func(i int) token.Kind {
-		if i == 0 {
-			return p.tok.Kind
-		}
-		return p.peek(i).Kind
-	}
-	// skip moves past the bracketed group that starts at i.
-	skip := func(i int) (int, bool) {
-		depth := 0
-		for {
-			switch kind(i) {
-			case token.LBRACK, token.LPAREN, token.LBRACE:
-				depth++
-			case token.RBRACK, token.RPAREN, token.RBRACE:
-				depth--
-			case token.EOF:
-				return i, false
-			}
-			i++
-			if depth == 0 {
-				return i, true
-			}
-		}
-	}
-	i := 0
+// begins: the element type of a typed literal, `[2][3]u8{...}`, or the
+// elements of a list, `[x][0]`.
+func (p *Parser) arrayTypeAhead() bool { return p.arrayTypeAt(0) }
+
+// arrayTypeAt decides whether the `[` i tokens ahead begins the rest of
+// an array type. It looks past the bracket groups: a type goes on with
+// a name or a type keyword, where an expression has an operator or
+// ends.
+func (p *Parser) arrayTypeAt(i int) bool {
+	kind := p.kindAt
+	skip := p.skipGroup
 	for kind(i) == token.LBRACK {
-		if kind(i+1) == token.RBRACK {
-			return true
-		}
 		var ok bool
 		if i, ok = skip(i); !ok {
 			return false
 		}
 	}
 	switch kind(i) {
-	case token.IDENT, token.REF, token.WEAK, token.CHAN, token.FN:
+	case token.IDENT:
+		// A name, and not `as`, a keyword: [int][] as Names converts
+		// a list.
+		return true
+	case token.REF, token.WEAK, token.SHARED, token.CHAN, token.FN:
 		return true
 	case token.LPAREN:
 		// A tuple type is followed by the elements; a call is not.
@@ -2021,8 +2575,23 @@ func (p *Parser) parseFuncLit() ast.Expr {
 	if p.got(token.ARROW) {
 		f.Result = p.parseType()
 	}
-	if p.got(token.FATARROW) {
-		f.Expr = p.parseExpr()
+	if p.is(token.FATARROW) {
+		arrow := p.tok.Pos
+		p.next()
+		if !p.isLoop() {
+			f.Expr = p.parseExpr()
+			return f
+		}
+		// fn(...) => for ...: with no result, the body is the block of
+		// the loop, as a function's is (#1466).
+		if f.Result != nil {
+			p.loopForResult("closure")
+		}
+		old := p.exprLevel
+		p.exprLevel = 0
+		lp := p.parseLoop("", token.Pos{})
+		p.exprLevel = old
+		f.Body = &ast.Block{At: arrow, Stmts: []ast.Stmt{lp}, End: p.prev, Arrow: true}
 		return f
 	}
 	old := p.exprLevel
@@ -2093,6 +2662,16 @@ func (p *Parser) parseMatch() ast.Expr {
 // braces left out, and yields nothing.
 func (p *Parser) parseArmBody() ast.Expr {
 	at := p.tok.Pos
+	if p.isLoop() {
+		// A loop is a statement too, the arm the bare block of it
+		// (#1466): its match is a statement, and the checker refuses
+		// one used as a value.
+		old := p.exprLevel
+		p.exprLevel = 0
+		lp := p.parseLoop("", token.Pos{})
+		p.exprLevel = old
+		return &ast.BlockExpr{Bare: true, Block: &ast.Block{At: at, Stmts: []ast.Stmt{lp}, End: p.prev}}
+	}
 	x := p.parseExprAllowLit()
 	var s ast.Stmt
 	switch {
@@ -2430,8 +3009,9 @@ func (p *Parser) parseAsm() *ast.AsmStmt {
 	p.skipNewlines()
 	for !p.is(token.RBRACE) && !p.is(token.EOF) {
 		b := &ast.AsmBlock{At: p.tok.Pos}
-		if !p.is(token.IDENT) {
-			p.errorExpected("an architecture, amd64, arm64 or riscv64")
+		// 386 is a number, and the name of a block as of a file suffix.
+		if !p.is(token.IDENT) && !(p.is(token.INT) && p.tok.Lit == "386") {
+			p.errorExpected("an architecture, amd64, arm64, riscv64, 386, arm or riscv32")
 			panic(bailout{})
 		}
 		b.Arch = p.tok.Lit
@@ -2461,7 +3041,7 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		p.next()
 		return it
 	}
-	if !p.is(token.IDENT) {
+	if !p.is(token.IDENT) && !p.is(token.IN) {
 		p.errorExpected("a template string, an operand, clobber(...) or options(...)")
 		panic(bailout{})
 	}
@@ -2508,14 +3088,28 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		it.Name, it.NameAt = p.tok.Lit, p.tok.Pos
 		p.next()
 		p.next()
-		if !p.is(token.IDENT) {
-			p.errorExpected("in, out, lateout or inout")
+		if !p.is(token.IDENT) && !p.is(token.IN) && !p.is(token.CONST) {
+			p.errorExpected("in, out, lateout or inout, or sym or const")
 			panic(bailout{})
 		}
 	}
+	// in and const are keywords, and an operand's kind here.
 	it.Dir = p.tok.Lit
+	switch {
+	case p.is(token.IN):
+		it.Dir = "in"
+	case p.is(token.CONST):
+		it.Dir = "const"
+	}
 	p.next()
 	p.expect(token.LPAREN)
+	if it.Dir == "sym" || it.Dir == "const" {
+		// name = sym(f), name = const(e): what a function written in
+		// assembly names in its template, neither in a register.
+		it.X = p.parseExpr()
+		p.expect(token.RPAREN)
+		return it
+	}
 	switch {
 	case p.is(token.STRING):
 		it.Reg = &ast.BasicLit{At: p.tok.Pos, Kind: token.STRING, Lit: p.tok.Lit}
@@ -2532,4 +3126,17 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		it.Out = p.parseExpr()
 	}
 	return it
+}
+
+// startsOperand reports whether a token of kind k begins an operand: a
+// name, a literal, an opening bracket or a prefix operator. The hints
+// for another language's words (and, not) read their word as one only
+// when an operand follows.
+func startsOperand(k token.Kind) bool {
+	switch k {
+	case token.IDENT, token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.RUNE, token.FSTRING,
+		token.TRUE, token.FALSE, token.LPAREN, token.LBRACK, token.NOT, token.SUB:
+		return true
+	}
+	return false
 }

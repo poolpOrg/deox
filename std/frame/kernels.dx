@@ -11,7 +11,7 @@ import "math"
 
 // The 64 bits of validity from row 64 * w of c, ones past its end
 // and everywhere when c has no nulls.
-fn (c: Column) valid_word(w: size) -> u64 {
+fn (c: Column) valid_word(w: int) -> u64 {
     if c.nulls == 0 { return 0xFFFFFFFFFFFFFFFF }
     let at = c.start + 64 * w
     let k = at / 64
@@ -25,8 +25,8 @@ fn (c: Column) valid_word(w: size) -> u64 {
 
 // The validity of a row of n that is valid in both a and b, as a
 // bitmap and the count of nulls; empty and zero when there are none.
-fn both_valid(a: Column, b: Column, n: size) -> (List[u64], size) {
-    if a.nulls == 0 && b.nulls == 0 { return (List[u64](), 0) }
+fn both_valid(a: Column, b: Column, n: int) -> (List[u64], int) {
+    if a.nulls == 0 && b.nulls == 0 { return ([u64][], 0) }
     let words = (n + 63) / 64
     let mut out = List[u64].with_capacity(words)
     let mut ones = 0
@@ -37,32 +37,26 @@ fn both_valid(a: Column, b: Column, n: size) -> (List[u64], size) {
         ones += math.popcount(v)
         out.push(v)
     }
-    let nulls = n - ones as size
-    if nulls == 0 { return (List[u64](), 0) }
+    let nulls = n - ones as int
+    if nulls == 0 { return ([u64][], 0) }
     return (out, nulls)
 }
 
-fn valid_at(valid: []u64, i: size) -> bool {
-    return valid.len() == 0 || bit(valid, i)
-}
+fn valid_at(valid: []u64, i: int) -> bool => valid.len() == 0 || bit(valid, i)
 
 // A new column of n values over buf, whose validity is valid.
-fn column_of(name: string, kind: Type, buf: own Buf, valid: own List[u64], n: size, nulls: size) -> Column {
+fn column_of(name: string, kind: Type, buf: Buf, valid: List[u64], n: int, nulls: int) -> Column {
     let mut b = buf
     b.valid = valid
-    return Column{ name: name.copy(), kind: kind, buf: ref b, start: 0, len: n, nulls: nulls }
+    return Column{ name: name, kind: kind, buf: b, start: 0, len: n, nulls: nulls }
 }
 
-fn (c: Column) ints_view() -> borrow []i64 {
-    return c.buf.ints[c.start..c.start + c.len]
-}
+fn (c: Column) ints_view() -> []i64 => c.buf.ints[c.start..c.start + c.len]
 
-fn (c: Column) floats_view() -> borrow []f64 {
-    return c.buf.floats[c.start..c.start + c.len]
-}
+fn (c: Column) floats_view() -> []float => c.buf.floats[c.start..c.start + c.len]
 
 // x op y on one row, None on overflow.
-fn int_lane(op: Op, x: i64, y: i64) -> Option[i64] {
+fn int_lane(op: Op, x: i64, y: i64) -> i64? {
     return match op {
         Add => i64.checked_add(x, y)
         Sub => i64.checked_sub(x, y)
@@ -72,9 +66,9 @@ fn int_lane(op: Op, x: i64, y: i64) -> Option[i64] {
 
 // a op b into out for + - *, where valid says which rows are not
 // null. The first row that overflows, if one does.
-fn ints_kernel(op: Op, a: []i64, b: []i64, valid: []u64, out: mut []i64) -> Option[size] {
+fn ints_kernel(op: Op, a: []i64, b: []i64, valid: []u64, out: mut []i64) -> int? {
     let n = out.len()
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
         let x = Simd[i64, 4].load(a, i)
         let y = Simd[i64, 4].load(b, i)
@@ -109,19 +103,19 @@ fn ints_kernel(op: Op, a: []i64, b: []i64, valid: []u64, out: mut []i64) -> Opti
 }
 
 // a op b into out for + - * /, IEEE's in every lane.
-fn floats_kernel(op: Op, a: []f64, b: []f64, out: mut []f64) {
+fn floats_kernel(op: Op, a: []float, b: []float, out: mut []float) {
     let n = out.len()
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
-        let x = Simd[f64, 4].load(a, i)
-        let y = Simd[f64, 4].load(b, i)
+        let x = Simd[f64, 4].load(a as []f64, i)
+        let y = Simd[f64, 4].load(b as []f64, i)
         let r = match op {
             Add => x + y
             Sub => x - y
             Mul => x * y
             _   => x / y
         }
-        r.store(&out, i)
+        r.store(&(out as []f64), i)
         i += 4
     }
     while i < n && i < a.len() && i < b.len() {
@@ -159,9 +153,9 @@ fn float_mask(op: Op, x: Simd[f64, 4], y: Simd[f64, 4]) -> u64 {
 }
 
 // a op b for the comparisons, as a bitmap of n rows.
-fn ints_compare(op: Op, a: []i64, b: []i64, n: size) -> List[u64] {
+fn ints_compare(op: Op, a: []i64, b: []i64, n: int) -> List[u64] {
     let mut out = List.filled((n + 63) / 64, 0 as u64)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
         let m = int_mask(op, Simd[i64, 4].load(a, i), Simd[i64, 4].load(b, i))
         out[i / 64] = out[i / 64] | (m << (i % 64))
@@ -175,11 +169,11 @@ fn ints_compare(op: Op, a: []i64, b: []i64, n: size) -> List[u64] {
     return out
 }
 
-fn floats_compare(op: Op, a: []f64, b: []f64, n: size) -> List[u64] {
+fn floats_compare(op: Op, a: []float, b: []float, n: int) -> List[u64] {
     let mut out = List.filled((n + 63) / 64, 0 as u64)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
-        let m = float_mask(op, Simd[f64, 4].load(a, i), Simd[f64, 4].load(b, i))
+        let m = float_mask(op, Simd[f64, 4].load(a as []f64, i), Simd[f64, 4].load(b as []f64, i))
         out[i / 64] = out[i / 64] | (m << (i % 64))
         i += 4
     }
@@ -193,14 +187,14 @@ fn floats_compare(op: Op, a: []f64, b: []f64, n: size) -> List[u64] {
 // The sum of xs in the order the sketch fixes: four lanes summed as a
 // Simd[f64, 4], the four reduced as a tree, (s0 + s1) + (s2 + s3),
 // then the tail in order. The same bits on every target and backend.
-fn sum_f64(xs: []f64) -> f64 {
+fn sum_f64(xs: []float) -> float {
     let mut acc = Simd[f64, 4].splat(-0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= xs.len() {
-        acc = acc + Simd[f64, 4].load(xs, i)
+        acc = acc + Simd[f64, 4].load(xs as []f64, i)
         i += 4
     }
-    let mut total = acc.reduce_sum()
+    let mut total = acc.reduce_sum() as float
     while i < xs.len() {
         total += xs[i]
         i += 1
@@ -209,9 +203,9 @@ fn sum_f64(xs: []f64) -> f64 {
 }
 
 // The sum of xs, None when it does not fit an i64.
-fn sum_i64(xs: []i64) -> Option[i64] {
+fn sum_i64(xs: []i64) -> i64? {
     let mut acc = Simd[i64, 4].splat(0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= xs.len() {
         acc = Simd[i64, 4].checked_add(acc, Simd[i64, 4].load(xs, i)) or return sum_i64_slow(xs)
         i += 4
@@ -227,7 +221,7 @@ fn sum_i64(xs: []i64) -> Option[i64] {
 }
 
 // A sum whose partial sums overflow may still fit: added in 128 bits.
-fn sum_i64_slow(xs: []i64) -> Option[i64] {
+fn sum_i64_slow(xs: []i64) -> i64? {
     let mut t: i128 = 0
     for x in xs { t += x as i128 }
     if t < -9223372036854775808 || t > 9223372036854775807 { return None }
@@ -236,10 +230,10 @@ fn sum_i64_slow(xs: []i64) -> Option[i64] {
 
 // The sum of the values of an F64 column that are not null; nulls
 // add -0.0, which changes no sum.
-fn (c: Column) float_sum() -> f64 {
+fn (c: Column) float_sum() -> float {
     let xs = c.floats_view()
     if c.nulls == 0 { return sum_f64(xs) }
-    let mut ys = List[f64].with_capacity(xs.len())
+    let mut ys = List[float].with_capacity(xs.len())
     for i in 0..xs.len() { ys.push(if bit(c.buf.valid, c.start + i) { xs[i] } else { -0.0 }) }
     return sum_f64(ys)
 }
@@ -256,7 +250,7 @@ let dec_limit: i128 = 99999999999999999999999999999999999999
 
 // The coefficients of an I64 or Dec column at the given scale, at
 // most the column's own: None when one does not fit.
-fn (c: Column) coeffs_at(scale: u32) -> Option[List[i128]] {
+fn (c: Column) coeffs_at(scale: u32) -> List[i128]? {
     let mut out = List[i128].with_capacity(c.len)
     match c.kind {
         Dec(s) => {
@@ -276,7 +270,7 @@ fn (c: Column) coeffs_at(scale: u32) -> Option[List[i128]] {
 
 // a op b for + - * on decimals, as coefficients at the result's scale.
 // The first row that does not fit 38 digits, if one does.
-fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut List[i128]) -> Option[size] {
+fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut List[i128]) -> int? {
     let n = a.len
     let (xs, ys) = match op {
         Mul => (a.coeffs_at(dec_scale(a.kind)), b.coeffs_at(dec_scale(b.kind)))
@@ -303,10 +297,10 @@ fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut 
     return None
 }
 
-fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> Option[size] {
+fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> int? {
     for i in 0..a.len {
         if valid_at(valid, i) {
-            for c in [a.copy(), b.copy()] {
+            for c in [a, b] {
                 let x = match c.kind {
                     Dec(s) => i128.checked_mul(c.buf.coeffs[c.start + i], pow10(scale - s))
                     _      => i128.checked_mul(c.buf.ints[c.start + i] as i128, pow10(scale))
@@ -319,7 +313,7 @@ fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> Option[size] {
 }
 
 // Zeroes the slots of the nulls, as every column keeps them.
-fn zero_nulls_f64(xs: mut List[f64], valid: []u64) {
+fn zero_nulls_f64(xs: mut List[float], valid: []u64) {
     if valid.len() == 0 { return }
     for i in 0..xs.len() {
         if !bit(valid, i) { xs[i] = 0.0 }
@@ -339,7 +333,7 @@ fn zero_nulls_bits(bits: mut List[u64], valid: []u64) {
 }
 
 // The rows of c in keep, which is in order, copied a kind at a time.
-fn (c: Column) gather(keep: []size) -> Column {
+fn (c: Column) gather(keep: []int) -> Column {
     let n = keep.len()
     let mut buf = empty_buf()
     match c.kind {
@@ -348,7 +342,7 @@ fn (c: Column) gather(keep: []size) -> Column {
             for i in keep { buf.ints.push(c.buf.ints[c.start + i]) }
         }
         F64        => {
-            buf.floats = List[f64].with_capacity(n)
+            buf.floats = List[float].with_capacity(n)
             for i in keep { buf.floats.push(c.buf.floats[c.start + i]) }
         }
         Dec(_)     => {
@@ -362,23 +356,23 @@ fn (c: Column) gather(keep: []size) -> Column {
             }
         }
         Str        => {
-            let mut text = strbuf()
+            let mut text = ""
             buf.offsets = List[u32].with_capacity(n + 1)
             buf.offsets.push(0)
             for i in keep {
                 let j = c.start + i
-                text.push(c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size])
+                text.push(c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int])
                 buf.offsets.push(text.len() as u32)
             }
-            buf.text = text.into_string()
+            buf.text = text
         }
     }
-    if c.nulls == 0 { return column_of(c.name, c.kind, buf, List[u64](), n, 0) }
+    if c.nulls == 0 { return column_of(c.name, c.kind, buf, [u64][], n, 0) }
     let mut valid = List.filled((n + 63) / 64, 0 as u64)
-    let mut nulls: size = 0
+    let mut nulls: int = 0
     for k in 0..n {
         if bit(c.buf.valid, c.start + keep[k]) { valid[k / 64] = valid[k / 64] | ((1 as u64) << (k % 64)) } else { nulls += 1 }
     }
-    if nulls == 0 { valid = List[u64]() }
+    if nulls == 0 { valid = [u64][] }
     return column_of(c.name, c.kind, buf, valid, n, nulls)
 }

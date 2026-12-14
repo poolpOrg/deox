@@ -30,7 +30,7 @@ func TestJSON(t *testing.T) {
 		return string(b)
 	}
 	in := strings.Join([]string{
-		cell(dropper + "let d = D{n: 7}\nprint(\"hi\")\nd.n + 1\n"),
+		cell(dropper + "let d = D{n: 7}\nprintln(\"hi\")\nd.n + 1\n"),
 		cell("let x = 1 +\n"),
 		`{"command": ":type d"}`,
 		`[1]`,
@@ -63,7 +63,7 @@ func TestJSON(t *testing.T) {
 		{"error": "json: cannot unmarshal array into Go value of type repl.jsonRequest; a request is {\"input\": TEXT}, {\"command\": TEXT} or {\"interrupt\": true}"},
 		{"done": true, "input": 6.0},
 		{"shown": "s: string = \"x\""},
-		{"shown": "size = 1"},
+		{"shown": "int = 1"},
 		{"done": true, "input": 8.0},
 		{"stream": "stdout", "text": "drop 7\n"},
 		{"done": true, "quit": true},
@@ -99,7 +99,7 @@ func TestJSONDisplay(t *testing.T) {
 	}
 	picture := "struct Pic { n: int }\n" +
 		"fn (p: Pic) mime_bundle() -> Map[string, string] {\n" +
-		"    let mut m = Map[string, string]()\n" +
+		"    let mut m = [string, string]{}\n" +
 		"    m.insert(\"image/svg+xml\", f\"<svg n=\\\"{p.n}\\\"/>\")\n" +
 		"    m.insert(\"text/html\", \"<b>pic</b>\")\n" +
 		"    return m\n" +

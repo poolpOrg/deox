@@ -121,7 +121,7 @@ func TestLLVMDebugMetadata(t *testing.T) {
 		}
 	}
 	// Statements of show and of main, each on its own line.
-	for _, stmt := range []string{"let text = n.name()", "return text", "xs.push(1)", "print(show(Point{ x: 1, y: 2 }))", "fn show(n: Named) -> string {"} {
+	for _, stmt := range []string{"let text = n.name()", "return text", "xs.push(1)", "println(show(Point{ x: 1, y: 2 }))", "fn show(n: Named) -> string {"} {
 		at := strings.Index(debugProgram, stmt)
 		if at < 0 {
 			t.Fatalf("the program has no %q", stmt)
@@ -264,7 +264,7 @@ func keys(m map[string]string) []string {
 // followed it to the one before.
 func withoutStackCheck(ir string) string {
 	for _, re := range []*regexp.Regexp{
-		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = ptrtoint ptr %probe\.[0-9]+ to i64\n.*?stack\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
+		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = call ptr @llvm\.stacksave\.p0\(\)\n.*?stack\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
 		regexp.MustCompile(`(?s)\t%leaf\.p = ptrtoint ptr %leaf\.probe to i64\n.*?leaf\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
 		regexp.MustCompile(`(?m)^\tbr label %start(\.after)?\n(start(\.after)?:\n)`),
 		regexp.MustCompile(`(?m)^start(\.after)?:\n`),

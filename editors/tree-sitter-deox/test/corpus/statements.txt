@@ -527,6 +527,8 @@ fn f() {
                 options(nomem, nostack)
             }
             arm64 { "yield" }
+            386 { "pause" }
+            riscv32 { "nop" }
         }
     }
 }
@@ -571,6 +573,14 @@ fn f() {
                 (identifier)
                 (identifier)
                 (identifier)))
+            (asm_block
+              (identifier)
+              (string_literal
+                (string_content)))
+            (asm_block
+              (integer_literal)
+              (string_literal
+                (string_content)))
             (asm_block
               (identifier)
               (string_literal
@@ -661,3 +671,291 @@ fn f() {
                 (identifier)))
             (field_identifier))
           (arguments))))))
+
+====================
+a body of one statement after =>
+====================
+
+fn main() {
+    for x in xs => total += x
+    while n > 0 => n -= 1
+    if a => f() else if b => g() else => h()
+    if a => if b => f() else => g()
+    if done => out <- 1
+    else => return
+    let v = if c => 1 else => 2
+    for x in xs => for y in ys => g(x, y)
+    if a => while b => n -= 1 else => loop { break }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_statement
+        (binding_pattern)
+        (identifier)
+        (arrow_body
+          (assignment_statement
+            (identifier)
+            (identifier))))
+      (while_statement
+        (binary_expression
+          (identifier)
+          (integer_literal))
+        (arrow_body
+          (assignment_statement
+            (identifier)
+            (integer_literal))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (call_expression
+              (identifier)
+              (arguments)))
+          (else_clause
+            (if_expression
+              (identifier)
+              (arrow_body
+                (call_expression
+                  (identifier)
+                  (arguments)))
+              (else_clause
+                (arrow_body
+                  (call_expression
+                    (identifier)
+                    (arguments))))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (if_expression
+              (identifier)
+              (arrow_body
+                (call_expression
+                  (identifier)
+                  (arguments)))
+              (else_clause
+                (arrow_body
+                  (call_expression
+                    (identifier)
+                    (arguments))))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (send_statement
+              (identifier)
+              (integer_literal)))
+          (else_clause
+            (arrow_body
+              (return_expression)))))
+      (let_declaration
+        (binding_pattern)
+        (if_expression
+          (identifier)
+          (arrow_body
+            (integer_literal))
+          (else_clause
+            (arrow_body
+              (integer_literal)))))
+      (for_statement
+        (binding_pattern)
+        (identifier)
+        (arrow_body
+          (for_statement
+            (binding_pattern)
+            (identifier)
+            (arrow_body
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)
+                  (identifier)))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (while_statement
+              (identifier)
+              (arrow_body
+                (assignment_statement
+                  (identifier)
+                  (integer_literal)))))
+          (else_clause
+            (arrow_body
+              (loop_statement
+                (block
+                  (expression_statement
+                    (break_expression)))))))))))
+
+====================
+a loop after the => of a function, a closure or an arm
+====================
+
+fn pairs(xs: []int, ys: []int) => for a in xs => for b in ys => g(a, b)
+fn (g: G) each() => while let Some(x) = g.next() => f(x)
+fn f() => if a => for x in xs => x else => y
+fn main() {
+    let each = fn(xs: []int) => for x in xs => f(x)
+    match k {
+        0 => for i in xs => total += i
+        _ => loop { break }
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (slice_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (slice_type
+          (type_identifier))))
+    (for_statement
+      (binding_pattern)
+      (identifier)
+      (arrow_body
+        (for_statement
+          (binding_pattern)
+          (identifier)
+          (arrow_body
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)
+                (identifier))))))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (identifier)
+    (parameters)
+    (while_statement
+      (let_condition
+        (variant_pattern
+          (identifier)
+          (binding_pattern))
+        (call_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (arguments)))
+      (arrow_body
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (if_expression
+      (identifier)
+      (arrow_body
+        (for_statement
+          (binding_pattern)
+          (identifier)
+          (arrow_body
+            (identifier))))
+      (else_clause
+        (arrow_body
+          (identifier)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (closure_expression
+          (closure_parameters
+            (closure_parameter
+              (identifier)
+              (slice_type
+                (type_identifier))))
+          (for_statement
+            (binding_pattern)
+            (identifier)
+            (arrow_body
+              (call_expression
+                (identifier)
+                (arguments
+                  (identifier)))))))
+      (expression_statement
+        (match_expression
+          (identifier)
+          (match_block
+            (match_arm
+              (literal_pattern
+                (integer_literal))
+              (for_statement
+                (binding_pattern)
+                (identifier)
+                (arrow_body
+                  (assignment_statement
+                    (identifier)
+                    (identifier)))))
+            (match_arm
+              (wildcard_pattern)
+              (loop_statement
+                (block
+                  (expression_statement
+                    (break_expression)))))))))))
+
+====================
+select arms: a receive that binds, a send, a receive that keeps nothing, none ready
+====================
+
+fn f() {
+    select {
+        v = <-results => handle(v)
+        out <- v => sent()
+        <-done => return
+        _ => continue
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (select_statement
+        (select_arm
+          binding: (binding_pattern)
+          receive: (unary_expression
+            operand: (identifier))
+          body: (expression_statement
+            (call_expression
+              function: (identifier)
+              arguments: (arguments
+                (identifier)))))
+        (select_arm
+          (send_statement
+            channel: (identifier)
+            value: (identifier))
+          body: (expression_statement
+            (call_expression
+              function: (identifier)
+              arguments: (arguments))))
+        (select_arm
+          receive: (unary_expression
+            operand: (identifier))
+          body: (expression_statement
+            (return_expression)))
+        (select_arm
+          (wildcard_pattern)
+          body: (expression_statement
+            (continue_expression)))))))

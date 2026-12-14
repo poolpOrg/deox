@@ -1,0 +1,129 @@
+// OpenQASM 3.0 interchange for quantum.Circuit. Export uses stdgates.inc,
+// u3 and explicit global phase, preserving phases under quantum controls.
+// This is a documented circuit subset, not the entire OpenQASM language.
+
+import "math"
+import "math/complex"
+import "quantum"
+
+/// Why a circuit cannot be represented within the requested bounds.
+pub enum Error {
+    /// Unsupported or invalid source at a zero-based byte offset.
+    Syntax(int, string)
+    /// A register or matrix is not a valid input for this interchange.
+    Invalid(string)
+    /// The caller's text or operation limit would be exceeded.
+    Limit(string)
+}
+
+/// A description of the failed interchange operation.
+pub fn (e: Error) message() -> string {
+    return match e {
+        Syntax(at, reason) => f"qasm: byte {at}: {reason}"
+        Invalid(reason)    => f"qasm: {reason}"
+        Limit(reason)      => f"qasm: limit exceeded: {reason}"
+    }
+}
+
+struct Euler {
+    theta: float
+    phi: float
+    lambda: float
+    gamma: float
+}
+
+fn u3(theta: float, phi: float, lambda: float) -> quantum.Gate {
+    let co = math.cos(theta / 2.0)
+    let si = math.sin(theta / 2.0)
+    return quantum.Gate{
+        a: complex.of(co, 0.0),   b: complex.rect(-si, lambda),
+        c: complex.rect(si, phi), d: complex.rect(co, phi + lambda),
+    }
+}
+
+fn (e: Euler) gate() -> quantum.Gate {
+    let g = u3(e.theta, e.phi, e.lambda)
+    let phase = complex.rect(1.0, e.gamma)
+    return quantum.Gate{ a: phase * g.a, b: phase * g.b, c: phase * g.c, d: phase * g.d }
+}
+
+fn decompose(g: quantum.Gate) -> Result[Euler, Error] {
+    if !g.is_unitary(1e-12) { return Err(Invalid("a gate is not finite and unitary")) }
+    let co = complex.abs(g.a)
+    let si = complex.abs(g.c)
+    let theta = 2.0 * math.atan2(si, co)
+    let mut gamma = complex.arg(g.a)
+    let mut phi = 0.0
+    let mut lambda = 0.0
+    if co == 0.0 {
+        gamma = complex.arg(g.c)
+        lambda = complex.arg(-g.b) - gamma
+    } else if si == 0.0 {
+        lambda = complex.arg(g.d) - gamma
+    } else {
+        phi = complex.arg(g.c) - gamma
+        lambda = complex.arg(-g.b) - gamma
+    }
+    let e = Euler{ theta: theta, phi: phi, lambda: lambda, gamma: gamma }
+    let back = e.gate()
+    if complex.abs(back.a - g.a) > 2e-12 || complex.abs(back.b - g.b) > 2e-12 || complex.abs(back.c - g.c) > 2e-12 || complex.abs(back.d - g.d) > 2e-12 {
+        return Err(Invalid("gate decomposition exceeds 2e-12 absolute entry error"))
+    }
+    return Ok(e)
+}
+
+fn append_text(out: mut string, text: string, limit: int) -> Result[(), Error] {
+    if limit < 0 || text.len() > limit - out.len() { return Err(Limit("output bytes")) }
+    out.push(text)
+    return Ok(())
+}
+
+fn emit_gate(out: mut string, g: quantum.Gate, target: int, mask: int, indent: string, limit: int) -> Result[(), Error] {
+    let e = decompose(g)?
+    let mut controls = ""
+    let mut count = 0
+    for wire in 0..30 {
+        if mask & ((1 as int) << wire) != 0 {
+            if count > 0 { controls.push(", ") }
+            controls.push(f"q[{wire}]")
+            count += 1
+        }
+    }
+    let modifier = if count == 0 { "" } else { f"ctrl({count}) @ " }
+    if e.gamma != 0.0 {
+        let operands = if count == 0 { "" } else { f" {controls}" }
+        append_text(&out, f"{indent}{modifier}gphase({e.gamma:.17g}){operands};\n", limit)?
+    }
+    let operands = if count == 0 { f"q[{target}]" } else { f"{controls}, q[{target}]" }
+    append_text(&out, f"{indent}{modifier}u3({e.theta:.17g}, {e.phi:.17g}, {e.lambda:.17g}) {operands};\n", limit)?
+    return Ok(())
+}
+
+/// Export OpenQASM 3.0 with stdgates.inc, one q register and optional c
+/// register. Gate matrices become u3 plus gphase, including any controls.
+/// Measurement, reset and one-bit classical conditions retain their order.
+/// max_bytes bounds returned text; negative limits fail. Uses 17 significant
+/// digits and checks decomposition within 2e-12 absolute error per entry.
+/// This does not transpile to a device basis or certify hardware support.
+pub fn encode(c: quantum.Circuit, max_bytes: int) -> Result[string, Error] {
+    if c.qubits() < 1 || c.qubits() > 30 || c.classical_bits() < 0 || c.classical_bits() > 30 {
+        return Err(Invalid("register sizes must fit the native circuit"))
+    }
+    let mut out = ""
+    append_text(&out, f"OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[{c.qubits()}] q;\n", max_bytes)?
+    if c.classical_bits() > 0 { append_text(&out, f"bit[{c.classical_bits()}] c;\n", max_bytes)? }
+    for op in c.operations() {
+        match op {
+            Apply(g, target, mask)    => emit_gate(&out, g, target, mask, "", max_bytes)?
+            Measure(target, bit)      => append_text(&out, f"c[{bit}] = measure q[{target}];\n", max_bytes)?
+            Reset(target)             => append_text(&out, f"reset q[{target}];\n", max_bytes)?
+            If(g, target, bit, value) => {
+                let expected = if value { 1 } else { 0 }
+                append_text(&out, f"if (c[{bit}] == {expected}) {{\n", max_bytes)?
+                emit_gate(&out, g, target, 0, "  ", max_bytes)?
+                append_text(&out, "}\n", max_bytes)?
+            }
+        }
+    }
+    return Ok(out)
+}

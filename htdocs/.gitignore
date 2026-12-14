@@ -6,6 +6,7 @@
 !/README.md
 !/build.py
 !/check.py
+!/live.py
 !/index.html
 !/personas.html
 !/security.html
@@ -13,6 +14,10 @@
 !/targets.html
 !/compare.html
 !/for-you.html
+!/playground.html
+!/playground.js
+!/presets.json
+!/data.json
 !/main.js
 !/style.css
 !/404.html

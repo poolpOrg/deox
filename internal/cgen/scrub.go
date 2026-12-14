@@ -32,7 +32,9 @@ import (
 //
 // A function holds a secret when the type of its receiver, a parameter,
 // its result, a local or any expression in its body holds one
-// (types.HoldsSecret), with the instance's type arguments in place.
+// (types.StoresSecret, enum payloads included), with the instance's
+// type arguments in place; and when it reads a field marked @secret,
+// through a handle or a sync.Frozen's get(), whatever the field's type.
 
 // scrubs reports whether inst is emitted as a body behind a scrubbing
 // entry.
@@ -58,36 +60,126 @@ func (g *Gen) scrubs(inst *fnInst) bool {
 		if len(inst.binds) > 0 {
 			t = types.Subst(t, inst.binds)
 		}
-		return types.HoldsSecret(t)
+		return types.StoresSecret(t)
 	}
 	sig := inst.sig
 	found := sig.Recv != nil && holds(sig.Recv.Type) || holds(sig.Result)
 	for _, p := range sig.Params {
 		found = found || holds(p.Type)
 	}
-	if !found {
-		walkNodes(fn.Decl.Body, func(n any) {
-			if found {
-				return
-			}
-			switch x := n.(type) {
-			case *ast.BindPat:
-				if v := g.info.Defs[x]; v != nil && holds(v.Type) {
-					found = true
-				}
-			case *ast.LetStmt:
-				if v := g.info.Defs[x]; v != nil && holds(v.Type) {
-					found = true
-				}
-			case ast.Expr:
-				if holds(g.info.Types[x]) {
-					found = true
-				}
-			}
-		})
-	}
+	found = found || g.bodyHolds(fn.Decl.Body, holds)
 	g.scrubSet[key] = found
 	return found
+}
+
+// bodyHolds reports whether a local, a pattern's binding or any
+// expression in body has a type that holds says holds a secret.
+func (g *Gen) bodyHolds(body any, holds func(types.Type) bool) bool {
+	found := false
+	walkNodes(body, func(n any) {
+		if found {
+			return
+		}
+		switch x := n.(type) {
+		case *ast.BindPat:
+			if v := g.info.Defs[x]; v != nil && holds(v.Type) {
+				found = true
+			}
+		case *ast.LetStmt:
+			if v := g.info.Defs[x]; v != nil && holds(v.Type) {
+				found = true
+			}
+		case ast.Expr:
+			if holds(g.info.Types[x]) {
+				found = true
+			}
+			if sel, ok := x.(*ast.SelectorExpr); ok {
+				// A @secret field read, through a Frozen's get() or a
+				// handle, holds what it reads whatever its type: a key
+				// schedule in public lanes, which a kernel's frame
+				// spills (#1520; #608 step 12, part 9).
+				if si := g.info.Selections[sel]; si != nil && si.Kind == checker.SelField && si.Field != nil && si.Field.Secret {
+					found = true
+				}
+			}
+		}
+	})
+	return found
+}
+
+// closureScrubs reports whether a closure is emitted as a body behind a
+// scrubbing entry (#1699), as a function is (scrubs): it holds a secret
+// in what it captures, a parameter, its result, a local or an
+// expression of its body. Without one, a closure that returned to code
+// that holds no secret, a callback through a function value, a sort's
+// comparator or a task's body, left what it spilled where no scrub ran;
+// called from a function that holds one, it was under that caller's.
+func (g *Gen) closureScrubs(lit *ast.FuncLit, sig *types.Signature, captured []types.Type) bool {
+	if g.repl != nil {
+		return false
+	}
+	binds := g.currentBinds()
+	holds := func(t types.Type) bool {
+		if t == nil {
+			return false
+		}
+		if len(binds) > 0 {
+			t = types.Subst(t, binds)
+		}
+		return types.StoresSecret(t)
+	}
+	if holds(sig.Result) {
+		return true
+	}
+	for _, p := range sig.Params {
+		if holds(p.Type) {
+			return true
+		}
+	}
+	for _, t := range captured {
+		if holds(t) {
+			return true
+		}
+	}
+	if lit.Body != nil {
+		return g.bodyHolds(lit.Body, holds)
+	}
+	return lit.Expr != nil && g.bodyHolds(lit.Expr, holds)
+}
+
+// closureEntry writes the scrubbing entry of a closure's C function,
+// name, whose body is name_sb (closureScrubs): what a closure value
+// points at, as a function's entry is what a function value calls.
+func closureEntry(sb *strings.Builder, header, name string, args []string, result string) {
+	fmt.Fprintf(sb, "__attribute__((noinline)) %s {\n", header)
+	heldScrubCall(sb, name+"_sb", strings.Join(args, ", "), result, "")
+	sb.WriteString("}\n\n")
+}
+
+// heldScrubCall is a closure entry's scrubCall, after a test of whether
+// an entry is already active on this stack (DX_SCRUB_HELD): if one is,
+// the body, which marks, is called without a scrub of its own, as the
+// outer entry's reaches its frames (#1699). A closure called from a
+// function that holds a secret, or under one, a sort's comparator in a
+// cipher's method, so pays a load and a comparison, not a scrub. The
+// body is called through DX_SCRUB_CALL there too, so that it is not
+// inlined into the entry, whose frame the scrub does not reach.
+func heldScrubCall(sb *strings.Builder, fnName, args, result, after string) {
+	call := fmt.Sprintf("DX_SCRUB_CALL(%s)(%s)", fnName, args)
+	sb.WriteString("\tif (DX_SCRUB_HELD()) {\n")
+	switch result {
+	case "":
+		fmt.Fprintf(sb, "\t%s;\n\t__builtin_unreachable();\n", call)
+	case "void":
+		fmt.Fprintf(sb, "\t%s;\n%s", call, after)
+		if after == "" {
+			sb.WriteString("\treturn;\n")
+		}
+	default:
+		fmt.Fprintf(sb, "\t%s r_ = %s;\n%s\treturn r_;\n", result, call, after)
+	}
+	sb.WriteString("\t}\n")
+	scrubCall(sb, fnName, args, result, after)
 }
 
 // scrubLeaf is the most stack, by scrubLean's estimate, that a body
@@ -96,7 +188,10 @@ func (g *Gen) scrubs(inst *fnInst) bool {
 // 1024 bytes) covers it, with the red zone under that. A field
 // multiplication inlines a dozen helpers, and a mark in each, a load and
 // a store of a thread-local that the C compiler does not merge, costs a
-// quarter of the time of curve25519.
+// quarter of the time of curve25519. TestScrubLeanFrames compiles the
+// bodies this leaves unmarked and holds their real chains of frames,
+// with the red zone, within the slack: twice over at -O2, once at -O0,
+// whose frames run past the estimate.
 const scrubLeaf = 512
 
 // scrubMarks reports whether inst's body marks the stack it reaches:
@@ -109,16 +204,46 @@ func (g *Gen) scrubMarks(inst *fnInst) bool {
 	}
 	if g.uncheckedLeaf(inst) || g.noPanicFn(inst.fn) {
 		if n, ok := g.scrubLean(inst.fn, inst.binds); ok && n <= scrubLeaf {
+			if scrubLeanSink != nil {
+				scrubLeanSink(inst.name, n, g.scrubLeanGraph)
+			}
 			return false
 		}
 	}
 	return true
 }
 
+// scrubLeanSink, when set by a test (TestScrubLeanFrames), is told each
+// body that holds a secret and goes without a mark: its C name, what
+// scrubLean puts in its frame and the deepest chain under it, and the
+// graph of the calls scrubLean walked, to be asked once the program is
+// generated.
+var scrubLeanSink func(name string, total int, graph func() map[string][]string)
+
 type scrubLeanInfo struct {
 	n        int
+	calls    []string // the callees' instKeys, for scrubLeanGraph
 	ok       bool
 	visiting bool
+}
+
+// scrubLeanGraph maps the C name of every function scrubLean walked,
+// a secret's or not, to the C names of those it calls, for
+// TestScrubLeanFrames; a callee never emitted is left out.
+func (g *Gen) scrubLeanGraph() map[string][]string {
+	graph := map[string][]string{}
+	for key, li := range g.scrubLeans {
+		inst, ok := g.fnInsts[key]
+		if !ok {
+			continue
+		}
+		for _, k := range li.calls {
+			if ci, ok := g.fnInsts[k]; ok {
+				graph[inst.name] = append(graph[inst.name], ci.name)
+			}
+		}
+	}
+	return graph
 }
 
 // scrubLean estimates the stack an instance and the deepest chain of
@@ -186,6 +311,7 @@ func (g *Gen) scrubLean(fn *types.Func, binds map[*types.TypeParam]types.Type) (
 			for tp, t := range ci.Binds {
 				sub[tp] = types.Subst(t, binds)
 			}
+			li.calls = append(li.calls, g.instKey(ci.Fn, sub))
 			n, known := g.scrubLean(ci.Fn, sub)
 			ok = ok && known
 			deepest = max(deepest, n)
@@ -254,17 +380,23 @@ func (l *llGen) scrubMark() {
 	if l.g.info.Target.FreeRuntime() {
 		tls = ""
 	}
-	l.declare("dx_scrub_low", "@dx_scrub_low = external "+tls+"global i64")
+	// The runtime's mark is a uintptr_t (deox.c, deox_free.c): an
+	// address wide, 32 bits on riscv32, arm and wasm32. Written as 64
+	// bits there, its upper half went over the word after it, which on
+	// the freestanding runtime is dx_pads, the panic's chain of cleanups
+	// (#1629).
+	ip := l.intptr()
+	l.declare("dx_scrub_low", "@dx_scrub_low = external hidden "+tls+"global "+ip)
 	l.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
-	l.declare("llvm.umin.i64", "declare i64 @llvm.umin.i64(i64, i64)")
+	l.declare("llvm.umin."+ip, fmt.Sprintf("declare %s @llvm.umin.%s(%s, %s)", ip, ip, ip, ip))
 	sp, spi, low, m := l.tmp(), l.tmp(), l.tmp(), l.tmp()
 	l.emit("%s = call ptr @llvm.stacksave.p0()", sp)
-	l.emit("%s = ptrtoint ptr %s to i64", spi, sp)
-	l.emit("%s = load i64, ptr @dx_scrub_low", low)
+	l.emit("%s = ptrtoint ptr %s to %s", spi, sp, ip)
+	l.emit("%s = load %s, ptr @dx_scrub_low", low, ip)
 	// The lower of two addresses, which are public: the select it
 	// compiles to is no leak (TestSecretNoBranch takes it out).
-	l.emit("%s = call i64 @llvm.umin.i64(i64 %s, i64 %s)", m, spi, low)
-	l.emit("store i64 %s, ptr @dx_scrub_low", m)
+	l.emit("%s = call %s @llvm.umin.%s(%s %s, %s %s)", m, ip, ip, ip, spi, ip, low)
+	l.emit("store %s %s, ptr @dx_scrub_low", ip, m)
 }
 
 // scrubEntry reports whether an IR call of inst goes through its C

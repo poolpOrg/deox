@@ -37,7 +37,7 @@ pub enum Value {
     /// An integer that an i64 holds.
     Int(i64)
     /// A float, including .inf and .nan.
-    Float(f64)
+    Float(float)
     /// A string: a quoted or block scalar, or a plain one that is no
     /// other type. Parsed, it is valid UTF-8.
     String(string)
@@ -54,17 +54,17 @@ pub enum Value {
 pub struct Mapping {
     names: List[string]
     vals: List[Value]
-    lines: List[size]
-    index: Map[string, size]
+    lines: List[int]
+    index: Map[string, int]
 }
 
 /// An empty Mapping.
 pub fn mapping() -> Mapping {
-    return Mapping{ names: List[string](), vals: List[Value](), lines: List[size](), index: Map[string, size]() }
+    return Mapping{ names: [string][], vals: [Value][], lines: [int][], index: [string, int]{} }
 }
 
 /// Sets key to v: in its place when the mapping has it, else last.
-pub fn (m: mut Mapping) insert(key: string, v: own Value) {
+pub fn (m: mut Mapping) insert(key: string, v: Value) {
     match m.index.get(key) {
         Some(i) => {
             m.vals[i] = v
@@ -72,14 +72,14 @@ pub fn (m: mut Mapping) insert(key: string, v: own Value) {
         }
         None    => { }
     }
-    m.index.insert(key.copy(), m.names.len())
-    m.names.push(key.copy())
+    m.index.insert(key, m.names.len())
+    m.names.push(key)
     m.vals.push(v)
     m.lines.push(0)
 }
 
 /// The value of key, or None.
-pub fn (m: Mapping) get(key: string) -> borrow Option[Value] {
+pub fn (m: Mapping) get(key: string) -> Value? {
     return match m.index.get(key) {
         Some(i) => m.vals.get(i)
         None    => None
@@ -87,18 +87,14 @@ pub fn (m: Mapping) get(key: string) -> borrow Option[Value] {
 }
 
 /// The number of keys.
-pub fn (m: Mapping) len() -> size {
-    return m.names.len()
-}
+pub fn (m: Mapping) len() -> int => m.names.len()
 
 /// The keys, in order.
-pub fn (m: Mapping) keys() -> List[string] {
-    return m.names.copy()
-}
+pub fn (m: Mapping) keys() -> List[string] => m.names
 
 /// The line of the document that key is on, from 1; 0 when the mapping
 /// was not parsed or has no such key.
-pub fn (m: Mapping) line(key: string) -> size {
+pub fn (m: Mapping) line(key: string) -> int {
     return match m.index.get(key) {
         Some(i) => m.lines.get(i) or 0
         None    => 0
@@ -110,13 +106,13 @@ pub fn (m: Mapping) line(key: string) -> size {
 pub enum Error {
     /// What was wrong, and where it was noticed: the line and the column
     /// from 1, the column in characters, and the byte offset.
-    Syntax(line: size, column: size, at: size, msg: string)
+    Syntax(line: int, column: int, at: int, msg: string)
     /// A collection at that place would be nested deeper than limit.
-    TooDeep(line: size, column: size, at: size, limit: size)
+    TooDeep(line: int, column: int, at: int, limit: int)
     /// The text is YAML, and not of the type decode wants: the path of
     /// the key, "spec.containers[0].image", the line it is on (0 when
     /// not known), and what is wrong.
-    Mismatch(path: string, line: size, msg: string)
+    Mismatch(path: string, line: int, msg: string)
 }
 
 /// The error as one line: "yaml: line 3, column 7: MSG".
@@ -132,7 +128,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The value of key in a Map, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Option[Value] {
+pub fn (v: Value) get(key: string) -> Value? {
     return match v {
         Map(m) => m.get(key)
         _      => None
@@ -140,7 +136,7 @@ pub fn (v: Value) get(key: string) -> borrow Option[Value] {
 }
 
 /// The entry of a Seq, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Option[Value] {
+pub fn (v: Value) at(i: int) -> Value? {
     return match v {
         Seq(xs) => xs.get(i)
         _       => None
@@ -148,7 +144,7 @@ pub fn (v: Value) at(i: size) -> borrow Option[Value] {
 }
 
 /// The number of entries or keys; 0 for anything else.
-pub fn (v: Value) len() -> size {
+pub fn (v: Value) len() -> int {
     return match v {
         Seq(xs) => xs.len()
         Map(m)  => m.len()
@@ -158,15 +154,15 @@ pub fn (v: Value) len() -> size {
 
 /// A copy of the text of a String; None for anything else, a number
 /// included.
-pub fn (v: Value) as_string() -> Option[string] {
+pub fn (v: Value) as_string() -> string? {
     return match v {
-        String(s) => Some(s.copy())
+        String(s) => Some(s)
         _         => None
     }
 }
 
 /// The value of an Int; None for anything else.
-pub fn (v: Value) as_int() -> Option[i64] {
+pub fn (v: Value) as_int() -> i64? {
     return match v {
         Int(n) => Some(n)
         _      => None
@@ -175,16 +171,16 @@ pub fn (v: Value) as_int() -> Option[i64] {
 
 /// The value of a Float, or of an Int that an f64 holds exactly; None
 /// for anything else.
-pub fn (v: Value) as_float() -> Option[f64] {
+pub fn (v: Value) as_float() -> float? {
     return match v {
         Float(x) => Some(x)
-        Int(n)   => if n > -9007199254740992 as i64 && n < 9007199254740992 as i64 { Some(n as f64) } else { None }
+        Int(n)   => if n > -9007199254740992 as i64 && n < 9007199254740992 as i64 { Some(n as float) } else { None }
         _        => None
     }
 }
 
 /// The value of a Bool; None for anything else.
-pub fn (v: Value) as_bool() -> Option[bool] {
+pub fn (v: Value) as_bool() -> bool? {
     return match v {
         Bool(b) => Some(b)
         _       => None
@@ -203,7 +199,7 @@ pub fn (v: Value) is_null() -> bool {
 /// The deepest nesting of collections that parse accepts, the document
 /// counting as 0. Far more than configuration has, and shallow enough for
 /// the recursion that drops, copies and encodes a Value.
-pub let max_depth: size = 128
+pub let max_depth: int = 128
 
 // ---------------------------------------------------------------------
 // Tokens
@@ -233,29 +229,29 @@ struct Tok {
     text: string
     // A scalar's style: 0 plain, else the quote or the block indicator.
     style: u8
-    line: size
-    column: size
-    at: size
+    line: int
+    column: int
+    at: int
 }
 
 struct SimpleKey {
     // Whether the key starts its line after a tab, which a block key
     // may not.
     tabbed: bool
-    level: size
-    token: size
+    level: int
+    token: int
     required: bool
-    at: size
-    line: size
-    column: size
+    at: int
+    line: int
+    column: int
 }
 
 struct Scanner {
     s: string
-    pos: size
-    line: size
-    column: size
-    flow: size
+    pos: int
+    line: int
+    column: int
+    flow: int
     indent: int
     indents: List[int]
     allow_key: bool
@@ -267,19 +263,19 @@ struct Scanner {
     json_like: bool
     // The spaces that start the line, and whether a tab follows them
     // before its first token.
-    lead: size
+    lead: int
     tab_lead: bool
     // Whether no token has started on this line yet.
     fresh: bool
     // For each open flow collection, whether it is a mapping: a key in a
     // flow mapping may end on a later line, and in a sequence it may not.
     flows: List[bool]
-    err: Option[Error]
+    err: Error?
 }
 
-fn place(s: string, at: size) -> (size, size) {
-    let mut line: size = 1
-    let mut col: size = 1
+fn place(s: string, at: int) -> (int, int) {
+    let mut line: int = 1
+    let mut col: int = 1
     let end = if at < s.len() { at } else { s.len() }
     for i in 0..end {
         let b = s[i]
@@ -293,31 +289,25 @@ fn place(s: string, at: size) -> (size, size) {
     return (line, col)
 }
 
-fn syntax(s: string, at: size, msg: string) -> Error {
+fn syntax(s: string, at: int, msg: string) -> Error {
     let (line, col) = place(s, at)
-    return Syntax(line: line, column: col, at: at, msg: msg.copy())
+    return Syntax(line: line, column: col, at: at, msg: msg)
 }
 
-fn (sc: Scanner) peek(n: size) -> u8 {
+fn (sc: Scanner) peek(n: int) -> u8 {
     let i = sc.pos + n
     if i < sc.s.len() { return sc.s[i] }
     return 0
 }
 
-fn is_break(b: u8) -> bool {
-    return b == '\n' || b == '\r'
-}
+fn is_break(b: u8) -> bool => b == '\n' || b == '\r'
 
 // Space, a tab, a line break or the end of the text.
-fn is_blank(b: u8) -> bool {
-    return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0
-}
+fn is_blank(b: u8) -> bool => b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0
 
-fn is_flow_indicator(b: u8) -> bool {
-    return b == ',' || b == '[' || b == ']' || b == '{' || b == '}'
-}
+fn is_flow_indicator(b: u8) -> bool => b == ',' || b == '[' || b == ']' || b == '{' || b == '}'
 
-fn (sc: mut Scanner) forward(n: size) {
+fn (sc: mut Scanner) forward(n: int) {
     for _ in 0..n {
         if sc.pos >= sc.s.len() { return }
         let b = sc.s[sc.pos]
@@ -331,24 +321,20 @@ fn (sc: mut Scanner) forward(n: size) {
     }
 }
 
-fn (sc: mut Scanner) fail(at: size, msg: string) {
+fn (sc: mut Scanner) fail(at: int, msg: string) {
     if sc.err.is_none() { sc.err = Some(syntax(sc.s, at, msg)) }
 }
 
-fn (sc: Scanner) failed() -> bool {
-    return sc.err.is_some()
-}
+fn (sc: Scanner) failed() -> bool => sc.err.is_some()
 
-fn (sc: mut Scanner) add(kind: int, text: string, style: u8, at: size, line: size, column: size) {
+fn (sc: mut Scanner) add(kind: int, text: string, style: u8, at: int, line: int, column: int) {
     sc.fresh = false
-    sc.toks.push(Tok{ kind: kind, text: text.copy(), style: style, line: line + 1, column: column + 1, at: at })
+    sc.toks.push(Tok{ kind: kind, text: text, style: style, line: line + 1, column: column + 1, at: at })
 }
 
-fn (sc: mut Scanner) add_here(kind: int) {
-    sc.add(kind, "", 0, sc.pos, sc.line, sc.column)
-}
+fn (sc: mut Scanner) add_here(kind: int) => sc.add(kind, "", 0, sc.pos, sc.line, sc.column)
 
-fn (sc: mut Scanner) insert(i: size, kind: int, at: size, line: size, column: size) {
+fn (sc: mut Scanner) insert(i: int, kind: int, at: int, line: int, column: int) {
     sc.toks.insert(i, Tok{ kind: kind, text: "", style: 0, line: line + 1, column: column + 1, at: at })
     // The simple keys saved after i moved along with their tokens.
     for j in 0..sc.keys.len() {
@@ -383,7 +369,7 @@ fn (sc: mut Scanner) unwind(column: int) {
 
 // A deeper indentation at column: the start of a block collection,
 // inserted at token i, or added last when i is the number of tokens.
-fn (sc: mut Scanner) roll(column: int, i: size, kind: int, at: size, line: size) {
+fn (sc: mut Scanner) roll(column: int, i: int, kind: int, at: int, line: int) {
     if sc.flow > 0 { return }
     if sc.indent < column {
         sc.indents.push(sc.indent)
@@ -395,11 +381,11 @@ fn (sc: mut Scanner) roll(column: int, i: size, kind: int, at: size, line: size)
             }
             return
         }
-        if i >= sc.toks.len() { sc.add(kind, "", 0, at, line, column as size) } else { sc.insert(i, kind, at, line, column as size) }
+        if i >= sc.toks.len() { sc.add(kind, "", 0, at, line, column as int) } else { sc.insert(i, kind, at, line, column as int) }
     }
 }
 
-fn (sc: mut Scanner) key_here() -> Option[size] {
+fn (sc: mut Scanner) key_here() -> int? {
     for i in 0..sc.keys.len() {
         if sc.keys[i].level == sc.flow { return Some(i) }
     }
@@ -428,9 +414,9 @@ fn (sc: mut Scanner) save_key() {
 // A simple key that is not on this line, or is too long ago, can no
 // longer be one.
 fn (sc: mut Scanner) stale_keys() {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < sc.keys.len() {
-        let k = sc.keys[i].copy()
+        let k = sc.keys[i]
         // In a flow collection a key may end on a later line than it
         // starts; in a block, on the same one.
         let in_map = k.level > 0 && (sc.flows.get(k.level - 1) or false)
@@ -600,7 +586,7 @@ fn (sc: mut Scanner) next_token() {
 fn (sc: mut Scanner) value() {
     match sc.key_here() {
         Some(i) => {
-            let k = sc.keys[i].copy()
+            let k = sc.keys[i]
             discard sc.keys.remove(i)
             if sc.flow == 0 && k.tabbed { return sc.fail(k.at, "a tab before a key that starts its line: YAML indents with spaces") }
             sc.insert(k.token, t_key, k.at, k.line, k.column)
@@ -626,7 +612,7 @@ fn (sc: mut Scanner) directive() {
     sc.forward(1)
     let from = sc.pos
     while !is_blank(sc.peek(0)) { sc.forward(1) }
-    let name = sc.s[from..sc.pos].copy()
+    let name = sc.s[from..sc.pos]
     if name != "YAML" {
         if name == "TAG" { return sc.fail(at, "a %TAG directive is not supported: write tags as !! and a core schema name") }
         return sc.fail(at, f"the directive %{name} is not supported: %YAML is the only one")
@@ -634,7 +620,7 @@ fn (sc: mut Scanner) directive() {
     while sc.peek(0) == ' ' || sc.peek(0) == '\t' { sc.forward(1) }
     let vfrom = sc.pos
     while !is_blank(sc.peek(0)) { sc.forward(1) }
-    let version = sc.s[vfrom..sc.pos].copy()
+    let version = sc.s[vfrom..sc.pos]
     if !strings.starts_with(version, "1.") || version.len() < 3 || !all_digits(version, 2, 10) { return sc.fail(vfrom, f"%YAML {version}: the version is 1.x, read as 1.2") }
     while sc.peek(0) == ' ' || sc.peek(0) == '\t' { sc.forward(1) }
     if sc.peek(0) == '#' {
@@ -653,11 +639,12 @@ fn (sc: mut Scanner) anchor(c: u8) {
     let from = sc.pos
     while !is_blank(sc.peek(0)) && !is_flow_indicator(sc.peek(0)) { sc.forward(1) }
     if sc.pos == from { return sc.fail(at, f"{c as rune} needs a name after it") }
-    sc.add(if c == '*' { t_alias } else { t_anchor }, sc.s[from..sc.pos].copy(), 0, at, line, column)
+    let name = sc.s[from..sc.pos]
+    sc.add(if c == '*' { t_alias } else { t_anchor }, name, 0, at, line, column)
     sc.json_like = false
 }
 
-let core_tags = ["str", "int", "float", "bool", "null", "seq", "map"]
+let core_tags: [7]string = ["str", "int", "float", "bool", "null", "seq", "map"]
 
 fn (sc: mut Scanner) tag() {
     sc.save_key()
@@ -666,9 +653,9 @@ fn (sc: mut Scanner) tag() {
     let (line, column) = (sc.line, sc.column)
     let from = sc.pos
     while !is_blank(sc.peek(0)) && !(sc.flow > 0 && is_flow_indicator(sc.peek(0))) { sc.forward(1) }
-    let tag = sc.s[from..sc.pos].copy()
+    let tag = sc.s[from..sc.pos]
     if strings.starts_with(tag, "!!") {
-        let name = tag[2..].copy()
+        let name = tag[2..]
         for c in core_tags {
             if name == c {
                 sc.add(t_tag, name, 0, at, line, column)
@@ -709,8 +696,8 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
     }
     if !sc.line_break() && sc.pos < sc.s.len() { return sc.fail(sc.pos, "expected the end of the block scalar's line") }
     let base = if sc.indent < 0 { 0 } else { sc.indent + 1 }
-    let mut sb = strbuf()
-    let mut breaks = strbuf()
+    let mut sb = ""
+    let mut breaks = ""
     let mut indent: int = 0
     if increment > 0 {
         indent = (if sc.indent < 0 { 0 } else { sc.indent }) + increment
@@ -740,15 +727,15 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
         // Back to the start of the line, for the loop below to read it.
         if !(sc.pos >= sc.s.len()) && sc.column as int > indent {
             let extra = sc.column as int - indent
-            sc.pos -= extra as size
-            sc.column = indent as size
+            sc.pos -= extra as int
+            sc.column = indent as int
         }
     }
     let mut last_break = false
     let mut content = false
     while sc.column as int == indent && sc.pos < sc.s.len() && !(sc.column == 0 && (sc.document_marker('-') || sc.document_marker('.'))) {
-        sb.push(breaks.into_string())
-        breaks = strbuf()
+        sb.push(breaks)
+        breaks = ""
         let leading = sc.peek(0) != ' ' && sc.peek(0) != '\t'
         let from = sc.pos
         while sc.pos < sc.s.len() && !is_break(sc.peek(0)) { sc.forward(1) }
@@ -771,13 +758,13 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
     // The last line's break is kept, and taken to be there at the end
     // of the text.
     if chomp >= 0 && (last_break || content) { sb.push("\n") }
-    if chomp > 0 { sb.push(breaks.into_string()) }
-    sc.add(t_scalar, sb.into_string(), c, at, line, column)
+    if chomp > 0 { sb.push(breaks) }
+    sc.add(t_scalar, sb, c, at, line, column)
 }
 
 // The empty lines in a block scalar, as line breaks, and the
 // indentation before its next line.
-fn (sc: mut Scanner) block_breaks(indent: int, out: mut strbuf) {
+fn (sc: mut Scanner) block_breaks(indent: int, out: mut string) {
     loop {
         while (sc.column as int) < indent && sc.peek(0) == ' ' { sc.forward(1) }
         if !is_break(sc.peek(0)) { return }
@@ -793,7 +780,7 @@ fn hex(b: u8) -> int {
     return -1
 }
 
-fn push_utf8(sb: mut strbuf, code: int) {
+fn push_utf8(sb: mut string, code: int) {
     if code < 0x80 {
         sb.push_byte(code as u8)
     } else if code < 0x800 {
@@ -813,7 +800,7 @@ fn push_utf8(sb: mut strbuf, code: int) {
 
 // Line breaks inside a quoted scalar: one folds to a space, and each
 // more is a newline.
-fn (sc: mut Scanner) folding(out: mut strbuf) -> bool {
+fn (sc: mut Scanner) folding(out: mut string) -> bool {
     let mut n = 0
     loop {
         while sc.peek(0) == ' ' { sc.forward(1) }
@@ -840,7 +827,7 @@ fn (sc: mut Scanner) quoted(q: u8) {
     let (line, column) = (sc.line, sc.column)
     let double = q == '"'
     sc.forward(1)
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if sc.pos >= sc.s.len() { return sc.fail(at, "a quoted scalar is not closed") }
         let c = sc.peek(0)
@@ -899,7 +886,7 @@ fn (sc: mut Scanner) quoted(q: u8) {
             else if e == 'L' { push_utf8(&sb, 0x2028) }
             else if e == 'P' { push_utf8(&sb, 0x2029) }
             else if e == 'x' || e == 'u' || e == 'U' {
-                let n: size = if e == 'x' { 2 } else if e == 'u' { 4 } else { 8 }
+                let n: int = if e == 'x' { 2 } else if e == 'u' { 4 } else { 8 }
                 let mut code = 0
                 for k in 0..n {
                     let d = hex(sc.peek(k))
@@ -916,7 +903,7 @@ fn (sc: mut Scanner) quoted(q: u8) {
         sb.push_byte(c)
         sc.forward(1)
     }
-    sc.add(t_scalar, sb.into_string(), q, at, line, column)
+    sc.add(t_scalar, sb, q, at, line, column)
 }
 
 // Whether a plain scalar starts here: not an indicator, or one of - ? :
@@ -936,8 +923,8 @@ fn (sc: mut Scanner) plain() {
     let at = sc.pos
     let (line, column) = (sc.line, sc.column)
     let indent = sc.indent + 1
-    let mut sb = strbuf()
-    let mut spaces = strbuf()
+    let mut sb = ""
+    let mut spaces = ""
     loop {
         if sc.peek(0) == '#' { break }
         let from = sc.pos
@@ -952,8 +939,8 @@ fn (sc: mut Scanner) plain() {
             sc.forward(1)
         }
         if sc.pos == from { break }
-        sb.push(spaces.into_string())
-        spaces = strbuf()
+        sb.push(spaces)
+        spaces = ""
         sb.push(sc.s[from..sc.pos])
         // The white space and line breaks after it, which belong to the
         // scalar only if more of it follows.
@@ -980,15 +967,15 @@ fn (sc: mut Scanner) plain() {
         if sc.flow == 0 && (sc.column as int) < indent { break }
         if n == 0 { spaces.push(" ") } else { for _ in 0..n { spaces.push("\n") } }
     }
-    sc.add(t_scalar, sb.into_string(), 0, at, line, column)
+    sc.add(t_scalar, sb, 0, at, line, column)
 }
 
 // The whole text as tokens, or the first error.
-fn scan(s: string) -> Result[List[Tok], Error] {
-    let mut sc = Scanner{ s: s.copy(), pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: List[int](), allow_key: true, keys: List[SimpleKey](), toks: List[Tok](), json_like: false, lead: 0, tab_lead: false, fresh: true, flows: List[bool](), err: None }
+fn scan(s: string) -> List[Tok]! {
+    let mut sc = Scanner{ s: s, pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: [int][], allow_key: true, keys: [SimpleKey][], toks: [Tok][], json_like: false, lead: 0, tab_lead: false, fresh: true, flows: [bool][], err: None }
     loop {
         sc.next_token()
-        if let Some(e) = sc.err.copy() { return Err(e) }
+        if let Some(e) = sc.err { return Err(e) }
         let n = sc.toks.len()
         if n > 0 && (sc.toks.get(n - 1) or panic("no token")).kind == t_stream_end { break }
     }

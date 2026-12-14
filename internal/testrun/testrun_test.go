@@ -5,11 +5,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/target"
 )
 
@@ -71,13 +73,19 @@ func haveLibraries(libs []string) bool {
 }
 
 // hostCC is the C compiler the runner uses on this machine.
-func hostCC() string { return target.HostCC(target.OnPath) }
+func hostCC() string { return target.HostCCEnv(target.OnPath) }
 
 // stdPackages lists the packages under root, split into those with at
 // least one _test.dx file and those with none.
 func stdPackages(t *testing.T, root string) (tested, untested []string) {
 	t.Helper()
 	for _, name := range stdDirs(t, root) {
+		if !hostBuilds(t, filepath.Join(root, filepath.FromSlash(name))) {
+			// Not built for this machine (std/runtime/switch, a
+			// freestanding target's alone): tested by those that run
+			// it, as TestStdPackagesSkipsUnbuilt says.
+			continue
+		}
 		tests, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(name), "*_test.dx"))
 		if err != nil {
 			t.Fatal(err)
@@ -89,6 +97,120 @@ func stdPackages(t *testing.T, root string) (tested, untested []string) {
 		}
 	}
 	return tested, untested
+}
+
+// hostBuilds reports whether a file of dir that is not a test's is
+// for this machine by its name (SPEC §8.5, the suffixes).
+func hostBuilds(t *testing.T, dir string) bool {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		n := e.Name()
+		if strings.HasSuffix(n, ".dx") && !strings.HasSuffix(n, "_test.dx") && checker.FileSelectedFor(target.Host(), n) {
+			return true
+		}
+	}
+	return false
+}
+
+// TestStdPackagesSkipsUnbuilt: a std package none of whose files is
+// for this machine, std/runtime/switch on any hosted one, is left out
+// of TestStdPackages, neither run nor counted as untested (#1455); one
+// that is, std/strings, is in.
+func TestStdPackagesSkipsUnbuilt(t *testing.T) {
+	const root = "../../std"
+	tested, untested := stdPackages(t, root)
+	all := append(append([]string{}, tested...), untested...)
+	if slices.Contains(all, "runtime/switch") {
+		t.Errorf("runtime/switch, which no hosted target builds, is among the packages to test")
+	}
+	if !slices.Contains(tested, "strings") {
+		t.Errorf("strings is not among the packages to test")
+	}
+}
+
+// TestNotBuilt: a package none of whose files is for the target is no
+// failure under std's root, as std/runtime/switch on a hosted machine,
+// also when std is reached through a symbolic link, nor when a pattern
+// found it (Options.Matched, `deox test ./...`); a package named on its
+// own fails, and its output names each file left out and why (its
+// @build line, or its name's suffix). The same on a hosted target and
+// on a freestanding one, whose check comes first (Target.FreeRuntime).
+func TestNotBuilt(t *testing.T) {
+	const std = "../../std"
+	var out strings.Builder
+	link := filepath.Join(t.TempDir(), "std")
+	abs, err := filepath.Abs(std)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{std, link}
+	if err := os.Symlink(abs, link); err != nil {
+		// Windows without the right to make links: std as it is.
+		t.Logf("no symbolic link: %v", err)
+		roots, link = roots[:1], abs
+	}
+	for _, root := range roots {
+		out.Reset()
+		res, err := Run(Options{StdRoot: root}, filepath.Join(root, "runtime", "switch"), &out)
+		if err != nil || res == nil || !strings.Contains(out.String(), "no files for ") {
+			t.Errorf("std/runtime/switch on this machine, std at %s: %v\n%s", root, err, out.String())
+		}
+	}
+	// std named through the link, the package by its real path.
+	out.Reset()
+	if res, err := Run(Options{StdRoot: link}, filepath.Join(abs, "runtime", "switch"), &out); err != nil || res == nil {
+		t.Errorf("std/runtime/switch by its own path, std through a link: %v\n%s", err, out.String())
+	}
+
+	board, err := target.Parse("none/arm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		tg     target.Target
+		cond   string // a condition false for tg
+		suffix string // a name suffix not for tg
+	}{
+		{"hosted", target.Target{}, `os == "none"`, "_none_arm"},
+		{"freestanding", board, `os == "linux"`, "_windows"},
+	} {
+		dir := t.TempDir()
+		files := map[string]string{
+			"only.dx":                   "@build(" + tc.cond + ")\n\npub fn f() -> int => 1\n",
+			"only_test.dx":              "@build(" + tc.cond + ")\n\n@test fn t() { assert(f() == 1) }\n",
+			"board" + tc.suffix + ".dx": "pub fn g() -> int => 2\n",
+		}
+		for name, src := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out.Reset()
+		res, err := Run(Options{StdRoot: std, Target: tc.tg}, dir, &out)
+		if err == nil || res != nil {
+			t.Errorf("%s: a package outside std named, with no file for the target, passed:\n%s", tc.name, out.String())
+		}
+		for _, want := range []string{
+			"no .dx files in ",
+			"\tonly.dx: @build(" + tc.cond + ")\n",
+			"\tonly_test.dx: @build(" + tc.cond + ")\n",
+			"\tboard" + tc.suffix + ".dx: its name ends in " + tc.suffix + "\n",
+		} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s: output lacks %q:\n%s", tc.name, want, out.String())
+			}
+		}
+		out.Reset()
+		res, err = Run(Options{StdRoot: std, Target: tc.tg, Matched: true}, dir, &out)
+		if err != nil || res == nil || !strings.Contains(out.String(), "no files for ") {
+			t.Errorf("%s: the same package found by a pattern: %v\n%s", tc.name, err, out.String())
+		}
+	}
 }
 
 // TestStdPackages runs the @test functions of every standard library
@@ -398,7 +520,7 @@ func TestEffectsSanitizer(t *testing.T) {
 			t.Errorf("%s: want 2 passed, 2 failed; got %d, %d:\n%s", backend, res.Passed, res.Failed, out.String())
 		}
 		for _, want := range []string{"FAIL a_lying_builtin_aborts", "effects: List.push is @noalloc, but it allocates", "ok   an_honest_one_runs",
-			"FAIL a_failing_assert_is_a_panic", "panic: a plain failure", "ok   a_declared_c_function_runs"} {
+			"FAIL a_failing_assert_is_a_panic", "panic: assertion failed: a plain failure", "ok   a_declared_c_function_runs"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("%s: output lacks %q:\n%s", backend, want, out.String())
 			}
@@ -464,7 +586,7 @@ func TestStdPackagesEffects(t *testing.T) {
 	}
 	const root = "../../std"
 	tested, _ := stdPackages(t, root)
-	declares := map[string]bool{"prelude": true, "math": true, "strings": true, "encoding/binary": true, "sync": true, "atomic": true}
+	declares := map[string]bool{"prelude": true, "math": true, "strings": true, "encoding/binary": true, "sync": true, "atomic": true, "math/complex": true, "math/random": true, "quantum": true, "quantum/owned": true}
 	_, err := exec.LookPath("clang")
 	for _, pkg := range tested {
 		backends := []string{"c"}

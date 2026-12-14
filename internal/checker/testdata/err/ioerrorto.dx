@@ -1,0 +1,29 @@
+// io.Error gained a field, to, a rename's destination (#1480, step 5).
+// A literal or a pattern written before it leaves it out, and each is
+// refused with the fix that keeps its meaning: to: "" in a literal,
+// since only a call of two paths fills it, and to: _ in a pattern,
+// which matches whatever it holds. deox fix writes both (cmd/deox's
+// TestFixIoErrorTo).
+
+import "io"
+
+struct P {
+    x: int
+    y: int
+}
+
+fn made() -> io.Error => io.Error{ kind: io.Kind.NotFound, op: "open", path: "/a" }  // ERROR "missing field to in io.Error literal; every field must be given: to is the destination of a rename"
+
+fn kind_of(e: io.Error) -> string {
+    return match e {
+        io.Error{ kind: NotFound, op: _, path: _ } => "missing"  // ERROR "the pattern leaves out field to of io.Error; name it, or write to: _ to drop it"
+        _ => "other"
+    }
+}
+
+// Any struct's pattern gets the same fix.
+fn x_of(p: P) -> int {
+    return match p {
+        P{ x } => x  // ERROR "the pattern leaves out field y of P"
+    }
+}

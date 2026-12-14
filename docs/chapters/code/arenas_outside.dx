@@ -1,0 +1,10 @@
+import "arena"
+
+@arena struct Cell {
+    n: int
+}
+
+fn main() {
+    let c = Cell{ n: 1 }
+    println(f"{c.n}")
+}

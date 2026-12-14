@@ -3,6 +3,7 @@ package debugger
 import (
 	"bytes"
 	"debug/elf"
+	"github.com/poolpOrg/deox/internal/target"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,7 +96,7 @@ func TestScripts(t *testing.T) {
 		if err := os.WriteFile(src, []byte(GDBSectionC()), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if out, err := exec.Command("cc", "-std=gnu11", "-Wall", "-Werror", "-c", "-o", obj, src).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), "-std=gnu11", "-Wall", "-Werror", "-c", "-o", obj, src).CombinedOutput(); err != nil {
 			t.Fatalf("the C that carries gdb's script does not compile: %v\n%s", err, out)
 		}
 		f, err := elf.Open(obj)

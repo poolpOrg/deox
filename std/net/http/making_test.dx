@@ -1,0 +1,104 @@
+@build(os != "none" && os != "wasi")
+import "task"
+import "time"
+
+// Two tests of what a streaming response's producer keeps for its
+// copies (#1497, step 2): it is one, behind a lock, so that a piece
+// one copy takes is not made again for another, whatever a copy of an
+// interface value is, and a producer that holds a resource is never
+// copied.
+
+// A body of numbered pieces that holds a resource: a counter of its
+// own, with a drop, which a copy of the producer could not have.
+struct Tally {
+    n: int
+}
+
+fn (t: own Tally) drop() { }
+
+struct Numbered : Producer {
+    tally: Tally
+}
+
+fn (p: mut Numbered) next(stop: chan ()) -> string?! {
+    if p.tally.n == 4 { return Ok(None) }
+    p.tally.n = p.tally.n + 1
+    return Ok(Some(f"{p.tally.n}"))
+}
+
+@test fn copies_of_a_streaming_response_share_its_producer() -> ()! {
+    let stop = chan ()(0)
+    let a = streaming(200, "text/plain", Numbered{ tally: Tally{ n: 0 } })
+    let b = a.copy()
+    let mut got = ""
+    got.push(a.produce(stop)? or "-")
+    got.push(b.produce(stop)? or "-")
+    got.push(a.produce(stop)? or "-")
+    got.push(b.produce(stop)? or "-")
+    let end = b.produce(stop)?
+    assert(got == "1234", f"the copies took {got}, where they share one producer")
+    assert(end == None, "the body ends once, for every copy")
+    return Ok
+}
+
+// A body whose one piece waits for the test, once it has said that it
+// is in next, and whose trailers say how many pieces it made.
+struct Slow : Trailing {
+    inside: chan ()
+    gate: chan ()
+    made: int
+}
+
+fn (s: mut Slow) next(stop: chan ()) -> string?! {
+    if s.made == 1 { return Ok(None) }
+    s.inside <- ()
+    discard <-s.gate
+    s.made = 1
+    return Ok(Some("slow"))
+}
+
+fn (s: Slow) trailers() -> Headers {
+    let mut h = headers()
+    h.set("X-Made", f"{s.made}")
+    return h
+}
+
+@test fn a_producer_parked_in_next_holds_its_trailers_until_it_returns() -> ()! {
+    let stop = chan ()(0)
+    let inside = chan ()(1)
+    let gate = chan ()(1)
+    let r = streaming_trailed(200, "text/plain", Slow{ inside: inside, gate: gate, made: 0 })
+    let piece = chan string(1)
+    let made = chan string(1)
+    let mut early = false
+    with s = task.scope() {
+        let mine = r.copy()
+        s.start(fn() {
+            let got = mine.produce(stop) or Some("error")
+            piece <- got or "none"
+            return Ok
+        })
+        // The producer is in next, parked on the gate, holding the lock.
+        discard <-inside
+        let theirs = r.copy()
+        s.start(fn() {
+            made <- theirs.produced_trailers().get("x-made") or "?"
+            return Ok
+        })
+        // The trailers wait for the lock: nothing comes while the gate
+        // is shut, however long the other task has had to run.
+        time.sleep(20 * time.millisecond)
+        select {
+            <-made => early = true
+            _      => {}
+        }
+        gate <- ()
+        s.wait() or panic("the tasks failed")
+    }
+    let p = <-piece or "closed"
+    let m = <-made or "closed"
+    assert(!early, "the trailers were read while next was parked holding the producer")
+    assert(p == "slow", f"the piece: {p}")
+    assert(m == "1", f"the trailers, read after the piece was made: {m}")
+    return Ok
+}

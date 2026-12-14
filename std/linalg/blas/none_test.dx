@@ -1,5 +1,3 @@
 @build(!with("blas"))
 
-@test fn a_build_without_blas_has_none() {
-    assert(!linked(), "linked() in a build without -with blas")
-}
+@test fn a_build_without_blas_has_none() => assert(!linked(), "linked() in a build without -with blas")

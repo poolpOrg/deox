@@ -1,0 +1,20 @@
+// What a private function keeps written (SPEC §3.1, #608 step 14, the
+// user's decisions of 2026-12-14): a method called on a T needs an
+// interface bound, which is not inferred; a type parameter is
+// declared; and / alone asks field, so an integer is refused where a
+// function that divides integers too did not write numeric.
+
+fn show[T](x: T) -> string {
+    return x.name()  // ERROR "T has no method name"
+}
+
+fn first(xs: List[T]) -> T {  // ERROR "undefined type T"
+    return xs[0]
+}
+
+fn half[T](x: T, y: T) -> T => x / y
+
+fn main() {
+    discard half(7, 2)  // ERROR "half asks T: field at"
+    discard half(7.0, 2.0)
+}

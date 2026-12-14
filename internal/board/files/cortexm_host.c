@@ -57,10 +57,21 @@ void dx_host_write(int fd, const char *p, size_t len) {
  * its stack: free gives nothing back. */
 static char *heap_next = _heap_start;
 
+/* In the runtime's critical section: a program whose stacks an
+ * interrupt switches may be in here from two contexts at once
+ * (docs/freestanding.md, "Contexts"). */
+uintptr_t dx_host_critical_enter(void);
+void dx_host_critical_exit(uintptr_t saved);
+
 void *dx_host_alloc(size_t size, size_t align) {
+	uintptr_t s = dx_host_critical_enter();
 	uintptr_t p = ((uintptr_t)heap_next + align - 1) & ~(uintptr_t)(align - 1);
-	if (p + size < p || p + size > (uintptr_t)_heap_end) return 0;
+	if (p + size < p || p + size > (uintptr_t)_heap_end) {
+		dx_host_critical_exit(s);
+		return 0;
+	}
 	heap_next = (char *)(p + size);
+	dx_host_critical_exit(s);
 	return (void *)p;
 }
 
@@ -104,14 +115,22 @@ __attribute__((noreturn)) void board_reset(void) {
 	board_exit(0);
 }
 
+/* PendSV and SysTick, the two exceptions a program may take for its
+ * own: one that defines PendSV_Handler or SysTick_Handler, in C's
+ * names for them, has its function in the table, and one that does not
+ * has the fault. */
+__attribute__((weak, noreturn)) void PendSV_Handler(void) { board_fault(); }
+__attribute__((weak, noreturn)) void SysTick_Handler(void) { board_fault(); }
+
 /* The vector table: the initial stack pointer, then reset, NMI,
  * HardFault and the system exceptions of ARMv6-M and ARMv8-M, which
- * end in board_fault. No interrupt is enabled, so none has a vector. */
+ * end in board_fault but for the two above. No interrupt is enabled,
+ * so none has a vector. */
 __attribute__((section(".vectors"), used)) void *const board_vectors[16] = {
 	_stack_top,
 	board_reset,
 	board_fault, board_fault, board_fault, board_fault, board_fault, board_fault,
 	0, 0, 0,
 	board_fault, board_fault, 0,
-	board_fault, board_fault,
+	PendSV_Handler, SysTick_Handler,
 };

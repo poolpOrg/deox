@@ -9,6 +9,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/espimage"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -275,15 +276,34 @@ func freestandingCC(t target.Target) []string {
 
 // buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
 // a WASI runtime runs (internal/wasmbuild).
+// webJSPI is deox web's -jspi: a page's tasks park through the
+// browser's JSPI rather than through Asyncify (wasmbuild.Options.JSPI).
+var webJSPI bool
+
+// webNames is deox web's -names: the page's module keeps its name
+// section, which a page otherwise goes without (docs/web-page-size.md).
+// A build with -g keeps it too, and a page of tests always does.
+var webNames bool
+
 func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
-	info := check(name, src)
+	return buildWasmInfo(check(name, src), name, out, debug, page, false)
+}
+
+// buildWasmInfo builds a checked package as buildWasm does; with tests,
+// the package is checked with its tests, and the module is its tests,
+// which `--list` lists and `--run NAME` runs one of, as under wasmtime.
+func buildWasmInfo(info *checker.Info, name, out string, debug, page, tests bool) map[string]string {
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, which WebAssembly does not have\n", tgt, strings.Join(libs, ", "))
 		os.Exit(1)
 	}
 	var c, ll string
 	var err error
-	if backend == "llvm" && debug {
+	if tests && backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVMTests(info)
+	} else if tests {
+		c, err = cgen.GenerateTests(info)
+	} else if backend == "llvm" && debug {
 		// The IR carries its own debug metadata (llvmdebug.go).
 		c, ll, _, err = cgen.GenerateLLVMDebug(info)
 	} else if backend == "llvm" {
@@ -304,8 +324,15 @@ func buildWasm(name, out string, src []byte, debug, page bool) map[string]string
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
+	cflags := strings.Fields(os.Getenv("DEOX_CFLAGS"))
+	if tests {
+		// A page of tests reports what deox test does: a failed check
+		// with its values and place (deox_core.h, DX_SITES).
+		cflags = append(cflags, "-DDX_FAST")
+	}
 	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
-		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug, Page: page}); err != nil {
+		CFlags: cflags, Debug: debug, Page: page, JSPI: page && webJSPI,
+		StripNames: page && !tests && !debug && !webNames}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)
 	}

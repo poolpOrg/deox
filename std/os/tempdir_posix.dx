@@ -2,6 +2,4 @@
 
 // Where the system keeps temporary files when the environment does
 // not say.
-fn system_temp_dir() -> string {
-    return "/tmp"
-}
+fn system_temp_dir() -> string => "/tmp"

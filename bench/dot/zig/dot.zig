@@ -29,7 +29,7 @@ fn ofBf16(h: u16) f32 {
 }
 
 fn dotF16(a: *const [N]f16, b: *const [N]f16) f32 {
-    var acc = [_]f32{0} ** 8;
+    var acc: [8]f32 = @splat(0);
     var i: usize = 0;
     while (i < N) : (i += 8) {
         for (0..8) |j| acc[j] += @as(f32, a[i + j]) * @as(f32, b[i + j]);
@@ -40,7 +40,7 @@ fn dotF16(a: *const [N]f16, b: *const [N]f16) f32 {
 }
 
 fn dotBf16(a: *const [N]u16, b: *const [N]u16) f32 {
-    var acc = [_]f32{0} ** 8;
+    var acc: [8]f32 = @splat(0);
     var i: usize = 0;
     while (i < N) : (i += 8) {
         for (0..8) |j| acc[j] += ofBf16(a[i + j]) * ofBf16(b[i + j]);
@@ -51,7 +51,7 @@ fn dotBf16(a: *const [N]u16, b: *const [N]u16) f32 {
 }
 
 fn dotF32(a: *const [N]f32, b: *const [N]f32) f32 {
-    var acc = [_]f32{0} ** 8;
+    var acc: [8]f32 = @splat(0);
     var i: usize = 0;
     while (i < N) : (i += 8) {
         for (0..8) |j| acc[j] += a[i + j] * b[i + j];

@@ -262,6 +262,25 @@ func (b *indexer) visit(n any, parents []any) {
 	switch n := n.(type) {
 	case *ast.Ident:
 		tparams := b.tparams // of this declaration: the resolution runs later
+		if n.Name == "printed" {
+			// print(x, to: w) and println(x, to: w): the checker made
+			// the call one of the prelude's printed, a name no program
+			// writes, placed where the call is, at its parenthesis
+			// (internal/checker/printto.go). The name before it is
+			// still print's in the file, and it is the prelude's: a
+			// print of the program's own is not rewritten.
+			end := b.t.offsetOf(n.At)
+			for end > 0 && end <= len(b.t.src) && (b.t.src[end-1] == ' ' || b.t.src[end-1] == '\t') {
+				end--
+			}
+			for _, name := range []string{"println", "print"} {
+				lo := end - len(name)
+				if lo >= 0 && end <= len(b.t.src) && string(b.t.src[lo:end]) == name && (lo == 0 || !isIdentByte(b.t.src[lo-1])) {
+					b.add(lo, name, func() *target { return b.scopeTarget(name) })
+					return
+				}
+			}
+		}
 		b.add(b.t.offsetOf(n.At), n.Name, func() *target { return b.identTarget(n, tparams) })
 	case *ast.BasicLit:
 		if n.Kind != token.INT && n.Kind != token.TRUE && n.Kind != token.FALSE {
@@ -292,8 +311,6 @@ func (b *indexer) visit(n any, parents []any) {
 			b.local(n.At, n.Name, v, n, parents)
 		} else if vi := info.Patterns[n]; vi != nil {
 			b.add(b.t.offsetOf(n.At), n.Name, func() *target { return sn.variantTarget(vi.Enum, vi.Variant.Name) })
-		} else if id := info.PatConsts[n]; id != nil {
-			b.add(b.t.offsetOf(n.At), n.Name, func() *target { return b.identTarget(id, nil) })
 		}
 	case *ast.VariantPat:
 		offs := b.pathOffsets(n.At, n.Path)
@@ -302,6 +319,12 @@ func (b *indexer) visit(n any, parents []any) {
 		}
 		last := len(n.Path) - 1
 		b.add(offs[last], n.Path[last], func() *target {
+			switch use := info.PatConsts[n].(type) {
+			case *ast.Ident:
+				return b.identTarget(use, nil)
+			case *ast.SelectorExpr:
+				return b.selectorTarget(use)
+			}
 			if vi := info.Patterns[n]; vi != nil {
 				return sn.variantTarget(vi.Enum, vi.Variant.Name)
 			}
@@ -333,7 +356,7 @@ func (b *indexer) visit(n any, parents []any) {
 			})
 		}
 	case *ast.NamedType:
-		b.typePath(n.At, n.Path)
+		b.typePathUse(n.At, n.Path, b.typeUse(n))
 	case *ast.StructLit:
 		for _, f := range n.Fields {
 			name := f.Name
@@ -345,7 +368,9 @@ func (b *indexer) visit(n any, parents []any) {
 			})
 		}
 	case *ast.CallExpr:
-		// f(name: value): the name is the parameter's, in f's declaration.
+		// f(name: value): the name is the parameter's, in f's declaration;
+		// Variant(name: value), a variant built with its fields named, as
+		// the compiler takes it: the field's, in the enum's declaration.
 		for _, a := range n.Args {
 			if a.Name == "" {
 				continue
@@ -353,6 +378,9 @@ func (b *indexer) visit(n any, parents []any) {
 			name := a.Name
 			b.add(b.t.offsetOf(a.At), name, func() *target {
 				ci := info.Calls[n]
+				if ci != nil && ci.Kind == checker.CallVariant && ci.Variant != nil {
+					return sn.variantFieldTarget(ci.Variant, name)
+				}
 				if ci == nil || ci.Fn == nil || ci.Fn.Decl == nil {
 					return nil
 				}
@@ -504,17 +532,36 @@ func scopeOf(n any, parents []any) (lo, hi int, ok bool) {
 
 // typePath records the names of a type written as `Name` or `pkg.Name`.
 func (b *indexer) typePath(pos token.Pos, path []string) {
+	b.typePathUse(pos, path, nil)
+}
+
+// typePathUse is typePath with what the checker resolved a lone name
+// to, which goes where the declaration's type parameters and the
+// package's scope do not: a name a match type's arm binds.
+func (b *indexer) typePathUse(pos token.Pos, path []string, use types.Object) {
 	offs := b.pathOffsets(pos, path)
 	if offs == nil {
 		return
 	}
 	if len(path) == 1 {
-		name, tparams := path[0], b.tparams
+		name, tparams, sn, file := path[0], b.tparams, b.sn, b.fi.path
 		b.add(offs[0], name, func() *target {
 			if at, ok := tparams[name]; ok {
 				return b.typeParamTarget(name, at)
 			}
-			return b.scopeTarget(name)
+			if tg := b.scopeTarget(name); tg != nil || use == nil {
+				return tg
+			}
+			// Only where the declaration spells the name: an associated
+			// type or Self is placed at what declares it, not at a name.
+			tg := sn.objTarget(use, name, file)
+			if tg == nil || tg.file == "" {
+				return nil
+			}
+			if dt := sn.text(tg.file); dt == nil || !strings.HasPrefix(string(dt.src[dt.offsetOf(tg.pos):]), name) {
+				return nil
+			}
+			return tg
 		})
 		return
 	}
@@ -715,6 +762,18 @@ func (sn *snapshot) objTargetPlain(obj types.Object, name, cur string) *target {
 	return nil
 }
 
+// keptLine is the line that keeps v, a parameter kept with no mode
+// written; 0 when an interface says so, and -1 for any other variable.
+func (sn *snapshot) keptLine(v *types.Var) int {
+	if sn.info == nil {
+		return -1
+	}
+	if line, ok := sn.info.KeptVar(v); ok {
+		return line
+	}
+	return -1
+}
+
 // localTarget describes a local variable or a parameter.
 func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	typ := "?"
@@ -725,6 +784,13 @@ func (sn *snapshot) localTarget(v *types.Var, cur string) *target {
 	switch {
 	case v.MutBind:
 		code = v.Name() + ": mut " + typ + " // names a part of the subject of match mut"
+	case v.IsParam && sn.keptLine(v) >= 0:
+		// Kept with no mode written: the declaration is shown as it is
+		// written, and the mode read from the body is said beside it.
+		code = v.Name() + ": " + typ + " // parameter, kept"
+		if line := sn.keptLine(v); line > 0 {
+			code += fmt.Sprintf(" (line %d keeps it)", line)
+		}
 	case v.IsParam && v.Mode != ast.Borrow:
 		code = v.Name() + ": " + v.Mode.String() + " " + typ + " // parameter"
 	case v.IsParam:
@@ -816,6 +882,45 @@ func (sn *snapshot) fieldTarget(recv types.Type, name string) *target {
 			tg.std = sn.inStd(di.File)
 			if t := sn.text(di.File); t != nil {
 				tg.doc = docAbove(t, pos.Line)
+			}
+		}
+	}
+	return tg
+}
+
+// variantFieldTarget describes a named field of an enum's variant, at
+// its name in the variant's declaration: what the name of an argument
+// is in Variant(field: value).
+func (sn *snapshot) variantFieldTarget(vi *checker.VariantInfo, name string) *target {
+	tg := &target{name: name, code: vi.Enum.Obj.Name() + "." + vi.Variant.Name + "." + name, kind: "field"}
+	for _, f := range vi.Variant.Fields {
+		if f.Name == name && f.Type != nil {
+			tg.code += ": " + f.Type.String()
+			tg.typ = f.Type
+		}
+	}
+	di := sn.typeDecl[vi.Enum.Origin()]
+	if di == nil {
+		return tg
+	}
+	ed, ok := di.Decl.(*ast.EnumDecl)
+	if !ok {
+		return tg
+	}
+	for _, v := range ed.Variants {
+		if v.Name != vi.Variant.Name {
+			continue
+		}
+		for _, f := range v.Fields {
+			if f.Name != name {
+				continue
+			}
+			if pos, ok := fieldNamePos(sn.tokens(di.File), f); ok {
+				tg.file, tg.pos = di.File, pos
+				tg.std = sn.inStd(di.File)
+				if t := sn.text(di.File); t != nil {
+					tg.doc = docAbove(t, pos.Line)
+				}
 			}
 		}
 	}
@@ -1021,4 +1126,12 @@ func fieldNamePos(toks []token.Token, f *ast.Field) (token.Pos, bool) {
 		return toks[i].Pos, true
 	}
 	return token.Pos{}, false
+}
+
+// typeUse is what the checker resolved a type's name to, or nil.
+func (b *indexer) typeUse(n *ast.NamedType) types.Object {
+	if b.sn.info == nil {
+		return nil
+	}
+	return b.sn.info.TypeUses[n]
 }

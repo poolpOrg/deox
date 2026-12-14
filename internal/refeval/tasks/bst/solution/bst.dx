@@ -1,17 +1,17 @@
 struct Node {
     key: int
-    left: Option[ref mut Node]
-    right: Option[ref mut Node]
+    left: Option[shared Node]
+    right: Option[shared Node]
 }
 
 pub struct Tree {
-    root: Option[ref mut Node]
-    count: size
+    root: Option[shared Node]
+    count: int
 }
 
-pub fn Tree.new() -> Tree { return Tree{ root: None, count: 0 } }
+pub fn Tree.new() -> Tree => Tree{ root: None, count: 0 }
 
-fn leaf(k: int) -> Option[ref mut Node] { return Some(ref mut Node{ key: k, left: None, right: None }) }
+fn leaf(k: int) -> Option[shared Node] => Some(shared Node{ key: k, left: None, right: None })
 
 pub fn (t: mut Tree) insert(k: int) -> bool {
     let mut cur = match t.root {
@@ -20,13 +20,13 @@ pub fn (t: mut Tree) insert(k: int) -> bool {
             t.count = 1
             return true
         }
-        Some(n) => n.copy()
+        Some(n) => n
     }
     loop {
         if k == cur.key { return false }
         let next = if k < cur.key { cur.left.copy() } else { cur.right.copy() }
         match next {
-            Some(n) => cur = n.copy()
+            Some(n) => cur = n
             None    => {
                 if k < cur.key { cur.left = leaf(k) } else { cur.right = leaf(k) }
                 t.count += 1
@@ -45,9 +45,9 @@ pub fn (t: Tree) contains(k: int) -> bool {
     }
 }
 
-pub fn (t: Tree) len() -> size { return t.count }
+pub fn (t: Tree) len() -> int => t.count
 
-fn height_of(n: Option[ref mut Node]) -> size {
+fn height_of(n: Option[shared Node]) -> int {
     return match n {
         None    => 0
         Some(x) => {
@@ -58,9 +58,9 @@ fn height_of(n: Option[ref mut Node]) -> size {
     }
 }
 
-pub fn (t: Tree) height() -> size { return height_of(t.root.copy()) }
+pub fn (t: Tree) height() -> int => height_of(t.root.copy())
 
-fn walk(n: Option[ref mut Node], out: mut List[int]) {
+fn walk(n: Option[shared Node], out: mut List[int]) {
     if let Some(x) = n {
         walk(x.left.copy(), &out)
         out.push(x.key)
@@ -69,7 +69,7 @@ fn walk(n: Option[ref mut Node], out: mut List[int]) {
 }
 
 pub fn (t: Tree) in_order() -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     walk(t.root.copy(), &out)
     return out
 }

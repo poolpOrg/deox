@@ -1,0 +1,8 @@
+import s256 "crypto/sha256"
+
+// A MAC's state, from which tags can be made without the key, is not
+// written out by a debug print.
+@test fn the_state_is_not_written_out() {
+    let m = new(s256.hash, "the key")
+    assert(f"{m}" == "hmac.Mac{…}" && f"{m:?}" == "hmac.Mac{…}", f"{m:?}")
+}

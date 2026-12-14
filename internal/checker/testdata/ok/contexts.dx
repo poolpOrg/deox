@@ -25,27 +25,27 @@ fn main() -> Result[(), Error] {
     let a = context.with_cancel(team)
     let b = context.with_cancel(team)
     let tasks = task.group()
-    let (oa, ob) = (out.copy(), out.copy())
+    let (oa, ob) = (out, out)
     tasks.start(fn() { worker("a", a, oa) })
     tasks.start(fn() { worker("b", b, ob) })
     time.sleep(5 * time.millisecond)
     team.cancel()
     let first = <-out or "?"
     let second = <-out or "?"
-    print(if first < second { first.copy() } else { second.copy() })
-    print(if first < second { second } else { first })
+    println(if first < second { first } else { second })
+    println(if first < second { second } else { first })
     let quick = context.with_timeout(root, 10 * time.millisecond)
-    let (qc, oc) = (quick.copy(), out.copy())
+    let (qc, oc) = (quick.copy(), out)
     tasks.start(fn() { worker("c", qc, oc) })
-    print(<-out or "?")
-    print(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
-    let mut args = List[string]()
+    println(<-out or "?")
+    println(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
+    let mut args = [string][]
     args.push("hi")
     let r = process.command("echo", args).run_ctx(root)?
-    print(f"{r.status} {r.stdout}")
-    let mut sleeper = List[string]()
+    println(f"{r.status} {r.stdout}")
+    let mut sleeper = [string][]
     sleeper.push("5")
     let cut = process.command("sleep", sleeper).run_ctx(context.with_timeout(root, 20 * time.millisecond))?
-    print(f"{cut.status != 0}")
+    println(f"{cut.status != 0}")
     return Ok(())
 }

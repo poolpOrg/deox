@@ -7,7 +7,7 @@
 // tar is asked, which is safe and says something else.
 import "os"
 
-@test fn extraction_stays_inside() -> Result[(), Error] {
+@test fn extraction_stays_inside() -> ()! {
     let base = scratch("jail")?
     os.mkdir_all(base + "/beside")?
     os.write_file(base + "/beside/victim", "intact\n")?

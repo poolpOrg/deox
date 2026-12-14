@@ -1,0 +1,202 @@
+// Values are copied where they are taken (SPEC §2.1, #608 step 9c): a
+// variable, a field, a borrowed parameter or a package-level value given
+// away stays as it was; a let of an element stops freezing the list once
+// the list changes; a closure keeps a copy of what it captures.
+import "strings"
+import "task"
+
+let GREETING = "hello"
+let NUMS = [int][1, 2, 3]
+
+struct P { name: string, tags: List[string] }
+
+fn keep(s: string) -> string {
+    let k = s
+    return k
+}
+
+fn names(p: P) -> List[string] {
+    let t = p.tags
+    return t
+}
+
+fn make(prefix: string) -> fn(string) -> string => fn(s: string) -> string { return f"{prefix}{s}" }
+
+fn taken() {
+    let a = [string]["x", "y"]
+    let b = a
+    let mut c = a
+    c.push("z")
+    println(f"{a.len()} {b.len()} {c.len()}")
+    let p = P{ name: "n", tags: a }
+    let q = p
+    println(f"{p.name} {q.name} {p.tags.len()}")
+    let t = names(p)
+    let n = p.name
+    println(f"{t.len()} {n} {keep(n)} {n}")
+    let g = GREETING
+    let mut ns = NUMS
+    ns.push(4)
+    println(f"{g} {ns.len()} {NUMS.len()}")
+    let mut all = [List[string]][]
+    for i in 0..3 {
+        all.push(a)
+    }
+    println(f"{all.len()} {a.len()}")
+    let last = a
+    println(f"{last.len()}")
+}
+
+fn unfrozen() {
+    let mut xs = [string]["a", "b"]
+    let e = xs[0]
+    xs.push("c")
+    xs[0] = "changed"
+    println(f"{e} {xs[0]} {xs.len()}")
+    let mut p = P{ name: "n", tags: xs }
+    let t = p.tags
+    let nm = p.name
+    p.tags.push("d")
+    p.name = "m"
+    println(f"{t.len()} {p.tags.len()} {nm} {p.name}")
+    let mut m = [string, List[int]]{}
+    m.insert("k", [int][1])
+    let v = m["k"]
+    m["k"].push(2)
+    let _ = m.remove("k")
+    println(f"{v.len()} {m.len()}")
+    let s = "hello world"
+    let w = s[0..5]
+    println(f"{w}")
+}
+
+fn captured() -> Result[(), Error] {
+    let name = [string]["a", "b"]
+    let p = make("pre-")
+    let f = fn() -> int { return name.len() as int }
+    println(f"{p("x")} {f()} {name.len()}")
+    let g = task.group()
+    let out = chan int(4)
+    let to = out
+    let mut tags = [string]["t"]
+    g.start(fn() { to <- name.len() as int + tags.len() as int })
+    tags.push("u")
+    println(f"{<-out or 0} {tags.len()} {name[0]}")
+    with s = task.scope() {
+        let h = s.start(fn() { return Ok(name) })
+        s.wait()?
+        println(f"{h.take().len()} {name.len()}")
+    }
+    return Ok
+}
+
+// A for loop walks its collection as it was when it began: a copy, once
+// the body changes the collection.
+fn find(xs: mut List[int], n: int) -> int {
+    for x in xs {
+        if x == n { return x }
+        xs.push(x * 10)
+    }
+    return -1
+}
+
+fn walked() {
+    let mut xs = [int][1, 2]
+    for x in xs { xs.push(x) }
+    println(f"{xs.len()}")
+    let mut names = [string]["a", "b"]
+    for n in names {
+        names.push(f"{n}{n}")
+        if names.len() > 3 { break }
+    }
+    println(f"{names.len()} {names[3]}")
+    let mut m = [string, int]{}
+    m.insert("a", 1)
+    m.insert("b", 2)
+    for (k, v) in m { m.insert(f"{k}2", v + 10) }
+    println(f"{m.len()}")
+    let mut ys = [int][1, 2, 3]
+    println(f"{find(&ys, 2)} {ys.len()}")
+    let mut sum = 0
+    for x in xs { sum += x }
+    println(f"{sum}")
+}
+
+// A borrow from one branch of an if, taken into a tuple: the tuple holds
+// a copy, and the borrow is not dropped as if the if had made it. Run
+// fifty times, a double drop would crash.
+fn split_field(line: string) -> (string, string) {
+    let (field, value) = match strings.index(line, ":") {
+        Some(i) => {
+            let rest = line[i + 1..]
+            (line[..i], if strings.starts_with(rest, " ") { rest[1..] } else { rest })
+        }
+        None    => (line, "")
+    }
+    return (field, value)
+}
+
+fn branches() {
+    let mut n = 0
+    for k in 0..50 {
+        let line = f"key{k}: " + strings.repeat("v", 40)
+        let (a, b) = split_field(line)
+        let p = ("", if k % 2 == 0 { a[1..] } else { "" })
+        n += a.len() + b.len() + p.1.len()
+    }
+    println(f"{n}")
+}
+
+// A let of a match whose arm borrows an element, made a copy because
+// the list's owner changes before the let's last use (yaml's aliases).
+// Its fields are taken apart, fifty times: a missing copy would free the
+// list's strings.
+struct Anchor {
+    name: string
+    text: string?
+    nodes: int
+}
+
+struct Anchors {
+    list: List[Anchor]
+    made: int
+}
+
+fn (p: mut Anchors) made(n: int) -> bool {
+    p.made += n
+    return true
+}
+
+fn (p: mut Anchors) take(i: int) -> (string, string?)? {
+    let a = match p.list.get(i) {
+        Some(a) => a
+        None    => return None
+    }
+    if !p.made(a.nodes) { return None }
+    let Anchor{ name, text, nodes: _ } = a
+    return Some((name, text))
+}
+
+fn anchors() {
+    let mut p = Anchors{ list: [Anchor][], made: 0 }
+    for i in 0..4 { p.list.push(Anchor{ name: strings.repeat("n", 30 + i), text: Some(strings.repeat("t", 30)), nodes: i }) }
+    let mut n = 0
+    for k in 0..50 {
+        let (name, text) = p.take(k % 4) or panic("an anchor")
+        n += name.len() + (text or "").len()
+    }
+    println(f"{n} {p.list[0].name.len()} {p.made}")
+}
+
+fn main() -> Result[(), Error] {
+    anchors()
+    branches()
+    taken()
+    unfrozen()
+    captured()?
+    walked()
+    let mut me = f"self{1}"
+    me = me
+    println(me)
+    return Ok
+}

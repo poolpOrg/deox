@@ -2,8 +2,10 @@
 // on VAES, GHASH on VPCLMULQDQ, on 256- and 512-bit registers, the two
 // stitched in one loop for sealing and opening, where CTR's rounds for
 // sixteen blocks and GHASH's products of the sixteen before them run
-// together, and a four-block kernel on AES-NI and PCLMULQDQ for the rest
-// of a message, its lengths and its tag. std/crypto/aes's CTR and
+// together; on 512-bit registers a tail kernel for the 1 to 511 bytes
+// after them, in one pass with masked loads (#1248); and a four-block
+// kernel on AES-NI and PCLMULQDQ for the rest of a message, its lengths
+// and its tag. std/crypto/aes's CTR and
 // std/crypto/aesgcm's seal, open and GHASH call it, and nothing outside
 // std/crypto can: it is internal, so that what the two packages share
 // needs no public API.
@@ -18,10 +20,27 @@
 /// The round keys of an AES key as the kernels take them, each repeated
 /// in every 128-bit lane of the wide ones: made by keys.
 pub struct Keys {
-    rounds: size
+    rounds: int
+    // The round keys: secret storage (SPEC §3.8), wiped where a Keys
+    // ends, its box before it is freed.
+    @secret
     rk128: [15]Simd[u8, 16]
+    @secret
     rk256: [15]Simd[u8, 32]
+    @secret
     rk512: [15]Simd[u8, 64]
+}
+
+// One byte of secret storage (SPEC §3.8) that a kernel holds so that it
+// holds a secret (#1520): a function that holds one marks the stack
+// when it runs, and the scrub of docs/secrets.md step 11 zeroes the
+// stack down to its frame where the chain returns to code that holds
+// none. The 512-bit kernels' frames, with their copies of the round
+// keys and the spills of their lanes, lie deeper than the 1 KiB the
+// scrub keeps below the marks of their callers.
+struct Held {
+    @secret
+    b: u8
 }
 
 /// The powers of GCM's hash key H as the wide kernels take them: vector
@@ -31,12 +50,18 @@ pub struct Keys {
 /// then its low one, the order a block's bytes read as two big-endian
 /// words without moving them. Made by powers.
 pub struct Powers {
+    // H's powers, as secret as H: secret storage (SPEC §3.8), wiped where
+    // a Powers ends, its box before it is freed.
+    @secret
     p512: [4]Simd[u64, 8]
+    @secret
     s512: [8]Simd[u64, 8]
     // s512's powers with their two words xored, in both words of each
     // lane: the second factor of Karatsuba's middle product, which takes
     // three carry-less products a block where the schoolbook takes four.
+    @secret
     k512: [8]Simd[u64, 8]
+    @secret
     p256: [8]Simd[u64, 4]
 }
 
@@ -73,4 +98,23 @@ pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
     v2 = v2 ^ (v1 << 63) ^ (v1 << 62) ^ (v1 << 57)
     y[0] = v2
     y[1] = v3
+}
+
+/// The round keys as bytes, sixteen to a key, for a test that looks for
+/// them where they should not be (std/crypto/aesgcm, frames_test.dx,
+/// #1520). A copy of key material: for tests only.
+pub fn key_bytes(k: sync.Frozen[Keys]) -> string {
+    let mut s = ""
+    for i in 0..15 { s.push_bytes((k.get().rk128[i] as [16]u8)[..]) }
+    return s
+}
+
+/// H's powers as bytes, as each kernel holds them, for the same tests
+/// as key_bytes. A copy of key material: for tests only.
+pub fn power_bytes(p: sync.Frozen[Powers]) -> string {
+    let mut s = ""
+    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.get().s512[i]) as [64]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.get().k512[i]) as [64]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 32].from_bits(p.get().p256[i]) as [32]u8)[..]) }
+    return s
 }

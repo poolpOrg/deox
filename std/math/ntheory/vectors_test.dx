@@ -62,7 +62,7 @@ let edge_cases: [50]string = [
 ]
 
 // 600 drawn prime cases, seeded with 0x5554.
-let prime_count: size = 600
+let prime_count: int = 600
 let prime_sums: [12]u64 = [
     0xe33d834d3e742846,
     0xe58ad75ae20170e7,
@@ -79,7 +79,7 @@ let prime_sums: [12]u64 = [
 ]
 
 // 1000 drawn symbol cases, seeded with 0x5555.
-let symbol_count: size = 1000
+let symbol_count: int = 1000
 let symbol_sums: [20]u64 = [
     0xc893b7cdc657bbf8,
     0xa97cea3fac88057e,
@@ -104,7 +104,7 @@ let symbol_sums: [20]u64 = [
 ]
 
 // 400 drawn sqrt cases, seeded with 0x5556.
-let sqrt_count: size = 400
+let sqrt_count: int = 400
 let sqrt_sums: [8]u64 = [
     0xeeb2b649d575a870,
     0xa5919c3a6a099259,
@@ -117,7 +117,7 @@ let sqrt_sums: [8]u64 = [
 ]
 
 // 500 drawn crt cases, seeded with 0x5557.
-let crt_count: size = 500
+let crt_count: int = 500
 let crt_sums: [10]u64 = [
     0x49efcc5b6604499e,
     0xbdb580efeee627fc,
@@ -132,7 +132,7 @@ let crt_sums: [10]u64 = [
 ]
 
 // 300 drawn factor cases, seeded with 0x5558.
-let factor_count: size = 300
+let factor_count: int = 300
 let factor_sums: [6]u64 = [
     0xe179cb0799a285f7,
     0x6cd6143f5428fd8e,

@@ -10,7 +10,7 @@ import (
 // an editor shows while the type is being typed. The checker reports
 // it and goes on; it once read the missing argument and panicked.
 func TestOrOnBareOption(t *testing.T) {
-	src := "fn decode(s: string) -> Option {\n    return None\n}\n\nfn main() {\n    let v = decode(\"a\") or \"\"\n    print(v)\n}\n"
+	src := "fn decode(s: string) -> Option {\n    return None\n}\n\nfn main() {\n    let v = decode(\"a\") or \"\"\n    println(v)\n}\n"
 	for _, partial := range []bool{false, true} {
 		_, errs := Check(Config{StdRoot: stdRoot, Partial: partial}, "bare.dx", []byte(src))
 		found := false

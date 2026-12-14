@@ -14,7 +14,7 @@ func TestNoTrigraphs(t *testing.T) {
 	if got := cString("a??/b???"); strings.Contains(got, "??") {
 		t.Errorf("cString leaves a trigraph: %s", got)
 	}
-	src := []byte("fn main() {\n    print(\"/a/../??/a\")\n}\n")
+	src := []byte("fn main() {\n    println(\"/a/../??/a\")\n}\n")
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "trigraph.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])

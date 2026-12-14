@@ -1,22 +1,28 @@
 // The bindings of a match on a field read through a ref mut handle hold
 // every box on the way: replacing the inner object through a second
 // handle to the outer one traps (SPEC §2.9).
+struct Job {
+    name: string
+}
+
+fn (j: own Job) drop() { }
+
 struct Inner {
-    state: Option[string]
+    state: Option[Job]
 }
 
 struct Outer {
-    inner: ref mut Inner
+    inner: shared Inner
 }
 
 fn main() {
-    let a = ref mut Outer{ inner: ref mut Inner{ state: Some("running") } }
-    let b = a.copy()
+    let a = shared Outer{ inner: shared Inner{ state: Some(Job{ name: "running" }) } }
+    let b = a
     match a.inner.state {
         Some(s) => {
-            print(s)
-            b.inner = ref mut Inner{ state: None }  // drops the object s points into: trap
-            print("unreachable")
+            println(s.name)
+            b.inner = shared Inner{ state: None }  // drops the object s points into: trap
+            println("unreachable")
         }
         None    => { }
     }

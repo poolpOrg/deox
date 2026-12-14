@@ -1,0 +1,33 @@
+import "runtime"
+
+struct Sink {
+    held: List[shared Node]
+}
+
+struct Node {
+    id: string
+    next: Option[shared Node]
+    sink: shared Sink
+}
+
+fn (n: own Node) drop() {
+    if let Some(x) = n.next {
+        n.sink.held.push(x)
+    }
+    println(f"drop {n.id}")
+}
+
+fn main() {
+    let sink = shared Sink{ held: [] }
+    {
+        let a = shared Node{ id: "a", next: None, sink: sink }
+        let b = shared Node{ id: "b", next: None, sink: sink }
+        a.next = Some(b)
+        b.next = Some(a)
+    }
+    runtime.collect_cycles()
+    println(f"kept {sink.held.len()}")
+    for k in sink.held {
+        println(f"kept id {k.id}")
+    }
+}

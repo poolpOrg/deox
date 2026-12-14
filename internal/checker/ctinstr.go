@@ -21,11 +21,11 @@ func (c *Checker) checkCtAttr(d *ast.FuncDecl, fo *types.Func) {
 		return
 	}
 	if len(a.Args) > 0 {
-		c.errorf(a.At, "@ct takes no argument; write @ct")
+		c.chapterf(chapterSecrets, a.At, "@ct takes no argument; write @ct")
 		return
 	}
 	if fo.Pkg == nil || fo.Pkg.Path != "internal/cpu" || !hasAttr(d.Attrs, "builtin") || !hasAttr(d.Attrs, "cpu") {
-		c.errorf(a.At, "@ct is for an instruction of std/internal/cpu, a @builtin @cpu function, that runs in time that does not depend on its operands; code written in deox is held to that by Secret[T] (docs/secrets.md)")
+		c.chapterf(chapterSecrets, a.At, "@ct is for an instruction of std/internal/cpu, a @builtin @cpu function, that runs in time that does not depend on its operands; code written in deox is held to that by Secret[T]")
 		return
 	}
 	c.info.CtInstr[fo] = true

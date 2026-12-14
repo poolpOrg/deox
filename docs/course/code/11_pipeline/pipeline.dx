@@ -1,0 +1,14 @@
+import "task"
+
+/// count sends the numbers from 1 to limit on out, then closes it.
+fn count(limit: int, out: chan int) => panic("todo: count")
+
+/// keep_even passes on the even numbers it receives, then closes out.
+fn keep_even(from: chan int, out: chan int) => panic("todo: keep_even")
+
+/// even_numbers returns the even numbers from 1 to limit, in order.
+/// One task counts, a second keeps the even ones, and even_numbers
+/// collects what comes out of the second.
+fn even_numbers(limit: int) -> List[int]! {
+    panic("todo: even_numbers")
+}

@@ -35,42 +35,68 @@ var stdRoots = map[string]map[Cap]string{
 		0: `compare_swap fence fetch_add load store swap`,
 	},
 	"audio": {
-		// A sound device is the system's, named by ALSA or CoreAudio,
-		// not a file of the program's, as gpu's devices are; no
+		// A sound device is the system's, named by ALSA, CoreAudio or
+		// AAudio, not a file of the program's, as gpu's devices are; no
 		// capability covers a microphone yet (docs/audio.md).
-		0: `AudioComponentFindNext AudioComponentInstanceDispose
+		0: `AAudioStreamBuilder_delete AAudioStreamBuilder_openStream
+			AAudioStreamBuilder_setChannelCount
+			AAudioStreamBuilder_setDataCallback
+			AAudioStreamBuilder_setDirection
+			AAudioStreamBuilder_setErrorCallback
+			AAudioStreamBuilder_setFormat
+			AAudioStreamBuilder_setFramesPerDataCallback
+			AAudioStreamBuilder_setPerformanceMode
+			AAudioStreamBuilder_setSampleRate
+			AAudioStreamBuilder_setSharingMode AAudioStream_close
+			AAudioStream_getState AAudioStream_requestStart
+			AAudioStream_requestStop AAudioStream_waitForStateChange
+			AAudio_convertResultToText AAudio_createStreamBuilder
+			AudioComponentFindNext AudioComponentInstanceDispose
 			AudioComponentInstanceNew AudioOutputUnitStart
 			AudioOutputUnitStop AudioUnitInitialize AudioUnitSetProperty
-			AudioUnitUninitialize calloc free pthread_create pthread_join
-			pthread_self pthread_setschedparam sched_get_priority_max
-			snd_pcm_close snd_pcm_drop snd_pcm_open snd_pcm_readi
-			snd_pcm_recover snd_pcm_set_params snd_pcm_writei snd_strerror`,
+			AudioUnitUninitialize calloc free pthread_create pthread_detach
+			pthread_join pthread_self pthread_setschedparam
+			sched_get_priority_max sched_getscheduler snd_pcm_close
+			snd_pcm_drop snd_pcm_open snd_pcm_readi snd_pcm_recover
+			snd_pcm_set_params snd_pcm_writei snd_strerror usleep`,
 	},
 	"bytes": {
 		0: `common_prefix equal from_string index_of to_string`,
 	},
 	"crypto/pkey": {
+		// OpenSSL draws its own randomness inside these: a key, an
+		// ECDSA signature's nonce or RSA's blinding, OAEP's padding.
+		// i2d_PKCS8PrivateKey_bio draws an encrypted key's salt and IV
+		// only when it is given a cipher, which private_encrypted_der
+		// alone does: it is charged here, and the C function is not.
+		CapRandom: `EVP_DigestSign EVP_PKEY_encrypt EVP_PKEY_keygen
+			Key.private_encrypted_der`,
 		0: `BIO_free BIO_new BIO_new_mem_buf BIO_read BIO_s_mem CRYPTO_free
 			CRYPTO_malloc ERR_clear_error ERR_error_string_n ERR_get_error
-			EVP_DigestSign EVP_DigestSignInit EVP_DigestVerify
+			EVP_DigestSignInit EVP_DigestVerify
 			EVP_DigestVerifyInit EVP_MD_CTX_free EVP_MD_CTX_new
 			EVP_PKEY_CTX_ctrl EVP_PKEY_CTX_free EVP_PKEY_CTX_new
 			EVP_PKEY_CTX_new_id EVP_PKEY_CTX_set0_rsa_oaep_label
 			EVP_PKEY_check EVP_PKEY_decrypt EVP_PKEY_decrypt_init
 			EVP_PKEY_derive EVP_PKEY_derive_init EVP_PKEY_derive_set_peer
-			EVP_PKEY_encrypt EVP_PKEY_encrypt_init EVP_PKEY_free
-			EVP_PKEY_get1_encoded_public_key EVP_PKEY_keygen
+			EVP_PKEY_encrypt_init EVP_PKEY_free
+			EVP_PKEY_get1_encoded_public_key
 			EVP_PKEY_keygen_init EVP_PKEY_up_ref EVP_aes_256_cbc
 			EVP_get_digestbyname d2i_AutoPrivateKey d2i_PKCS8PrivateKey_bio
-			d2i_PUBKEY free i2d_PKCS8PrivateKey_bio i2d_PUBKEY malloc memcpy`,
+			d2i_PUBKEY free i2d_PUBKEY malloc memcpy i2d_PKCS8PrivateKey_bio`,
 	},
 	"crypto/rand": {
 		CapRandom: `bytes`,
 	},
 	"crypto/subtle": {
-		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_strbuf`,
+		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_string`,
 	},
 	"crypto/tls": {
+		// The handshake draws OpenSSL's randomness, the hellos' randoms
+		// and the key shares, and a read or a write may run it: a
+		// server's accepted connection shakes hands at its first. A key
+		// update derives its keys and draws none.
+		CapRandom: `SSL_do_handshake SSL_read SSL_write`,
 		CapFS: `SSL_CTX_load_verify_locations SSL_CTX_use_certificate_chain_file
 			SSL_CTX_use_PrivateKey_file`,
 		0: `ASN1_STRING_get0_data ASN1_STRING_length ASN1_TIME_to_tm
@@ -79,23 +105,26 @@ var stdRoots = map[string]map[Cap]string{
 			ERR_clear_error ERR_error_string_n ERR_get_error
 			GENERAL_NAMES_free GENERAL_NAME_get0_value OPENSSL_sk_num
 			OPENSSL_sk_value SSL_CIPHER_get_name SSL_CTX_check_private_key
-			SSL_CTX_ctrl SSL_CTX_free SSL_CTX_get_cert_store SSL_CTX_new
+			SSL_CTX_ctrl SSL_CTX_free SSL_CTX_get_cert_store SSL_CTX_get_security_level SSL_CTX_new
 			SSL_CTX_set_alpn_protos SSL_CTX_set_alpn_select_cb
-			SSL_CTX_set_default_verify_paths SSL_CTX_set_options
+			SSL_CTX_set_default_verify_paths SSL_CTX_set_options SSL_CTX_set_security_level
 			SSL_CTX_set_session_id_context SSL_CTX_set_verify SSL_ctrl
-			SSL_do_handshake SSL_free SSL_get0_alpn_selected SSL_get0_param
+			SSL_free SSL_get0_alpn_selected SSL_get0_param
 			SSL_get1_peer_certificate SSL_get_current_cipher SSL_get_error
-			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_key_update SSL_new
-			SSL_read SSL_select_next_proto SSL_set1_host
+			SSL_get_verify_result SSL_get_version SSL_group_to_name SSL_new
+			SSL_select_next_proto
 			SSL_set_accept_state SSL_set_bio SSL_set_connect_state
-			SSL_set_hostflags SSL_shutdown SSL_write TLS_client_method
+			SSL_shutdown TLS_client_method
 			TLS_server_method X509_NAME_print_ex X509_STORE_add_cert
-			X509_VERIFY_PARAM_set1_ip_asc X509_free X509_get0_notAfter
+			X509_VERIFY_PARAM_set1_host X509_VERIFY_PARAM_set1_ip_asc
+			X509_VERIFY_PARAM_set_hostflags X509_free X509_get0_notAfter
 			X509_get0_notBefore X509_get_ext_d2i X509_get_issuer_name
 			X509_get_subject_name X509_verify_cert_error_string d2i_X509
-			free malloc strlen`,
+			free malloc strlen X509_VERIFY_PARAM_set_time SSL_key_update`,
 	},
 	"crypto/x509": {
+		// OpenSSL draws an ECDSA or RSA-PSS signature's nonce itself.
+		CapRandom: `X509_REQ_sign X509_sign`,
 		0: `ASN1_OCTET_STRING_free ASN1_OCTET_STRING_new
 			ASN1_OCTET_STRING_set ASN1_STRING_get0_data ASN1_STRING_length
 			ASN1_STRING_set ASN1_STRING_to_UTF8 ASN1_STRING_type
@@ -112,14 +141,14 @@ var stdRoots = map[string]map[Cap]string{
 			X509_NAME_new X509_NAME_print_ex X509_REQ_add_extensions
 			X509_REQ_free X509_REQ_get_extensions X509_REQ_get_pubkey
 			X509_REQ_get_subject_name X509_REQ_new X509_REQ_set_pubkey
-			X509_REQ_set_subject_name X509_REQ_set_version X509_REQ_sign
+			X509_REQ_set_subject_name X509_REQ_set_version
 			X509_REQ_verify X509_STORE_CTX_free X509_STORE_CTX_get0_param
 			X509_STORE_CTX_get_error X509_STORE_CTX_init X509_STORE_CTX_new
 			X509_STORE_add_cert X509_STORE_free X509_STORE_new
 			X509_STORE_set_default_paths X509_VERIFY_PARAM_set1_host
 			X509_VERIFY_PARAM_set1_ip X509_VERIFY_PARAM_set_flags
 			X509_VERIFY_PARAM_set_hostflags X509_VERIFY_PARAM_set_purpose
-			X509_VERIFY_PARAM_set_time X509_add_ext X509_free
+			X509_VERIFY_PARAM_set_auth_level X509_VERIFY_PARAM_set_time X509_add_ext X509_check_host X509_check_ip X509_free
 			X509_get0_authority_key_id X509_get0_notAfter
 			X509_get0_notBefore X509_get0_serialNumber
 			X509_get0_subject_key_id X509_get_X509_PUBKEY X509_get_ext_d2i
@@ -128,7 +157,7 @@ var stdRoots = map[string]map[Cap]string{
 			X509_get_serialNumber X509_get_signature_nid
 			X509_get_subject_name X509_get_version X509_getm_notAfter
 			X509_getm_notBefore X509_new X509_set_issuer_name
-			X509_set_pubkey X509_set_subject_name X509_set_version X509_sign
+			X509_set_pubkey X509_set_subject_name X509_set_version
 			X509_verify_cert X509_verify_cert_error_string d2i_X509
 			d2i_X509_REQ free i2d_X509 i2d_X509_PUBKEY i2d_X509_REQ malloc`,
 	},
@@ -149,8 +178,12 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_reset sqlite3_step`,
 	},
 	"dom": {
-		// Through std/js's global, which is charged ffi.
-		0: `next_frame`,
+		// Through std/js's global, which is charged ffi. path_to reads
+		// the two nodes it is given, which came through it too.
+		0: `next_frame path_to`,
+	},
+	"internal/strbuf": {
+		0: `end free grew`,
 	},
 	"encoding/binary": {
 		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be
@@ -169,7 +202,7 @@ var stdRoots = map[string]map[Cap]string{
 		// dladdr and dlopen only keep the driver the loader opened
 		// loaded (keep_linux.dx): its path is dladdr's, and
 		// RTLD_NOLOAD opens nothing that is not loaded already.
-		0: `Device.run barrier fast_div fast_sqrt group_index local_index atomic_add atomic_and atomic_exchange atomic_load
+		0: `Device.run barrier fast_div fast_exp fast_log fast_sqrt group_index local_index atomic_add atomic_and atomic_exchange atomic_load
 			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
 			calloc dladdr dlopen free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer
@@ -186,7 +219,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkEnumeratePhysicalDevices vkFreeMemory
 			vkGetBufferMemoryRequirements vkGetDeviceProcAddr vkGetDeviceQueue
 			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
-			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit
+			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit vkResetDescriptorPool vkResetFences
 			vkUnmapMemory vkUpdateDescriptorSets vkWaitForFences`,
 	},
 	"hash": {
@@ -239,7 +272,7 @@ var stdRoots = map[string]map[Cap]string{
 		0:         `Rng.next seed`,
 	},
 	"net": {
-		CapNet: `listen dial dial_until bind_udp`,
+		CapNet: `listen dial dial_until bind_udp lookup`,
 		0: `Conn.close Conn.close_write Conn.read Conn.set_stop Conn.write
 			Listener.accept Listener.addr Listener.set_stop Udp.addr
 			Udp.close Udp.recv_from Udp.send_to Udp.set_stop`,
@@ -275,14 +308,14 @@ var stdRoots = map[string]map[Cap]string{
 			rt_set_echo rt_set_size`,
 	},
 	"prelude": {
-		0: `Simd.load Simd.store List.clear List.contains List.extend List.filled List.get
+		0: `Simd.load Simd.store Simd.load_first Simd.store_first Mask.prefix List.clear List.contains List.extend List.filled List.get
 			List.index_of List.len List.map List.pop List.push List.push_within List.remove
 			List.sort List.swap List.with_capacity Map.clear Map.contains
 			Map.get Map.insert Map.keys Map.len Map.remove Map.update
 			Map.upsert Map.values Map.with_capacity Mask.all Mask.any
 			Mask.bitand Mask.bitnot Mask.bitor Mask.bits Mask.bitxor
 			Mask.choose Mask.count Mask.equals Mask.first Mask.format
-			Mask.splat Result.wrap Simd.add Simd.bitand Simd.bitnot
+			Mask.splat Result.wrap Error.cause Simd.add Simd.bitand Simd.bitnot
 			Simd.bitor Simd.bitxor Simd.checked_add Simd.checked_mul
 			Simd.checked_sub Simd.div Simd.eq Simd.equals Simd.format
 			Simd.ge Simd.gt Simd.le Simd.lt Simd.mul Simd.ne Simd.neg
@@ -291,22 +324,34 @@ var stdRoots = map[string]map[Cap]string{
 			Simd.wrapping_mul Simd.wrapping_sub Simd.abs Simd.ceil
 			Simd.floor Simd.fma Simd.max Simd.min Simd.reduce_max
 			Simd.reduce_min Simd.reduce_sum Simd.reverse Simd.round
-			Simd.sqrt Simd.trunc assert close declassify
-			eprint panic print replace strbuf.as_bytes strbuf.copy_within
-			strbuf.get strbuf.into_string strbuf.len strbuf.push
-			strbuf.push_byte strbuf.push_bytes strbuf.push_repeat
-			strbuf.push_rune strbuf.remove_front strbuf.reserve
-			strbuf.substring strbuf.truncate swap`,
+			Simd.sqrt Simd.trunc assert close declassify drop
+			eprint eprintln panic print println replace string.as_bytes
+			string.copy_within string.get string.push string.push_byte
+			string.push_bytes string.push_repeat string.push_rune
+			string.remove_front string.reserve string.truncate swap`,
 	},
 	"runtime": {
 		CapFS: `start_cpu_profile write_heap_profile`,
-		0: `collect_cycles dump_tasks is_main_thread live_boxes
-			main_thread main_thread_get stack_remaining stop_cpu_profile
-			with_stack with_stack_get`,
+		// dx_context_switch, dx_context_margin and dx_context_state: a
+		// freestanding build's, the runtime's words for the running stack
+		// switched with a program's own stacks, its margin, and a
+		// context's roots and cells (#1057); they name nothing of the
+		// system.
+		0: `collect_cycles dump_tasks dx_context_margin dx_context_state
+			dx_context_switch is_main_thread live_boxes main_thread
+			main_thread_get stack_remaining stop_cpu_profile with_stack
+			with_stack_get`,
 	},
 	"runtime/sim": {
 		0: `buggify heal_all host_enter host_leave set_disk set_latency
 			set_net_faults set_partition`,
+	},
+	"runtime/switch": {
+		// The interrupt's and the timer's entries and the switch's
+		// helpers: the core's own timer and registers, on a
+		// freestanding target, and nothing a capability names (#1455).
+		0: `PendSV_Handler SysTick_Handler address irq_off irq_on
+			timer_entry timer_start timer_stop`,
 	},
 	"slices": {
 		0: `copy fill`,
@@ -323,8 +368,8 @@ var stdRoots = map[string]map[Cap]string{
 		0: `Node.cancel Node.expire_at Node.reason Node.stop child root`,
 	},
 	"sync": {
-		0: `AtomicInt.cell Mutex.get Mutex.lock Mutex.swap WaitGroup.add
-			WaitGroup.done WaitGroup.wait atomic mutex wait_group`,
+		0: `AtomicInt.cell Frozen.get Mutex.get Mutex.lock Mutex.swap WaitGroup.add
+			WaitGroup.done WaitGroup.wait atomic frozen mutex wait_group`,
 	},
 	"task": {
 		// Starting a task in a scope is free, as spawn is.
@@ -336,6 +381,24 @@ var stdRoots = map[string]map[Cap]string{
 		CapClock: `local_offset unix_nanos`,
 		0:        `now sleep_ns sleep_or_ns timer_start timer_stop`,
 	},
+	"ui": {
+		// Edits the document under the mount it is given, which came
+		// through std/js's global, charged ffi; the list it reads is
+		// the program's own. mark_rendered, frame_since and
+		// ring_at_frame keep a mark for that mount until its next
+		// animation frame, and ring the loop's own bell then. The
+		// listeners and the records hear the mount's and the window's
+		// events and queue them for the loop, as the program's own
+		// listeners did through std/js. element_after_patch queues what
+		// ui.focus, blur and scroll_into_view ask of an element of the
+		// mount's document, done when the next patch is applied.
+		// adopt_ops walks the nodes under the mount, ui.hydrate's,
+		// splitting texts and adding an empty one where the view has it;
+		// replay_adopted sends the input and change events of the fields
+		// under it that the person changed before.
+		0: `adopt_ops apply_ops element_after_patch frame_since listen_events listen_moved listen_window_events mark_rendered next_seq put_moved
+			record_at record_path_at record_path_len record_seq record_take record_text replay_adopted ring_at_frame stop_listening`,
+	},
 	"units": {
 		// name is a constant string the checker computes.
 		0: `name`,
@@ -344,7 +407,14 @@ var stdRoots = map[string]map[Cap]string{
 		0: `read write`,
 	},
 	"web": {
-		CapNet: `request`,
+		// The page's fetch and WebSocket, through web_wasi.js and
+		// websocket_wasi.js: starting one reaches the network; the rest
+		// only touch what it started.
+		CapNet: `web_start ws_open`,
+		// web_base is the page's address, which a relative URL is made
+		// absolute against.
+		0: `web_abort web_base web_wait ws_abort_open ws_close ws_closed ws_free
+			ws_next ws_opened ws_ready ws_send_bytes ws_send_text ws_wake`,
 	},
 }
 

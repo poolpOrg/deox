@@ -14,7 +14,7 @@ fn gain[F: fn(f32) -> f32 + realtime](buf: mut []f32, curve: F) {
 fn half(x: f32) -> f32 { return x * 0.5 }
 
 fn loud(x: f32) -> f32 {
-    print("loud")
+    println("loud")
     return x
 }
 
@@ -23,7 +23,7 @@ fn mixes(buf: mut []f32) {
     gain(&buf, fn(x: f32) -> f32 => x * 2.0)
     gain(&buf, loud)                                // ERROR "loud is passed to gain for F, which is bounded by realtime, and it does not keep @realtime; pass a function that keeps it, or take the bound off F"
     gain(&buf, fn(x: f32) -> f32 {                  // ERROR "the closure is passed to gain for F, which is bounded by realtime, and it does not keep @realtime"
-        print("in a closure")
+        println("in a closure")
         return x
     })
 }
@@ -37,21 +37,27 @@ fn sorts(xs: mut List[int]) {
 // An effect is a marker bound: dropping a T, comparing two, keeps what
 // the bounds name.
 @noalloc
-fn keep[T: noalloc](x: own T) -> size { return 1 }
+fn keep[T: noalloc](x: T) -> int {
+    drop(x)
+    return 1
+}
 
 @noalloc
-fn drops[T](x: own T) -> size { return 1 }          // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+pub fn drops[T](x: T) -> int {  // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+    drop(x)
+    return 1
+}
 
 @noalloc
 fn same[T: equatable + noalloc](a: T, b: T) -> bool { return a == b }
 
 @noalloc
-fn alike[T: equatable](a: T, b: T) -> bool {
+pub fn alike[T: equatable](a: T, b: T) -> bool {
     return a == b                                   // ERROR "alike is @noalloc, but it compares two T, whose equality or order may do what it refuses"
 }
 
 struct Noisy { n: int }
-fn (n: own Noisy) drop() { print("dropped") }
+fn (n: own Noisy) drop() { println("dropped") }
 
 fn instances() {
     let a = keep(3)
@@ -77,7 +83,7 @@ fn (q: mut Quiet) run(buf: mut []f32) {
 }
 
 struct Chatty { k: f32 }
-fn (c: mut Chatty) run(buf: mut []f32) { print("run") }
+fn (c: mut Chatty) run(buf: mut []f32) { println("run") }
 
 @realtime
 fn process(f: mut Filter, buf: mut []f32) {
@@ -103,7 +109,7 @@ fn each(xs: []int, f: fn(int)) {
 }
 
 fn shout(x: int) {
-    print("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 118), which calls print, a builtin that is not declared @noalloc"
+    println("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 124), which calls println, a builtin that is not declared @noalloc"
 }
 
 @noalloc
@@ -116,4 +122,58 @@ fn sums(xs: []int) -> int {
 @noalloc
 fn shouts(xs: []int) {
     each(xs, shout)
+}
+
+// A closure handed to an own parameter of fn type is not in the reach
+// of the function that writes it (#918): the function that takes it
+// owns it, and what runs during the call is what that function does.
+struct Later {
+    f: fn() -> int
+}
+
+// Stores what it is given, as its body says (#608 step 10): it keeps its effects.
+@noblock
+fn later(f: fn() -> int) -> Later => Later{ f: f }
+
+// Calls what it is given, so it keeps none: calling a function value
+// it owns.
+fn now(f: fn() -> int) -> int {
+    let n = f()                                     // ERROR "calls_it is @noblock, but it calls now" // ERROR "passed_on is @noblock, but it calls onward"
+    drop(f)
+    return n
+}
+
+// Passes it on to one that calls it.
+fn onward(f: fn() -> int) -> int => now(f)
+
+// The closure waits, and stores_it does not: it is handed over.
+@noblock
+fn stores_it(ch: chan int) -> Later => later(fn() => <-ch or 0)
+
+@noblock
+fn calls_it(ch: chan int) -> int => now(fn() => 1)
+
+@noblock
+fn passed_on(ch: chan int) -> int => onward(fn() => 1)
+
+// Lent to a borrowed parameter, it runs during the call, as before.
+fn lent(f: fn() -> int) -> int => f()
+
+@noblock
+fn lends_it(ch: chan int) -> int {
+    return lent(fn() => <-ch or 0)                  // ERROR "lends_it is @noblock, but it receives from a channel"
+}
+
+// Bound to a local first, it stays counted: the rule reads the
+// argument, not what becomes of a variable.
+@noblock
+fn binds_it(ch: chan int) -> Later {
+    let f = fn() => <-ch or 0                       // ERROR "binds_it is @noblock, but it receives from a channel"
+    return later(f)
+}
+
+// Put straight into a field, it stays counted too.
+@noblock
+fn fields_it(ch: chan int) -> Later {
+    return Later{ f: fn() => <-ch or 0 }            // ERROR "fields_it is @noblock, but it receives from a channel"
 }

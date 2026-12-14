@@ -1,0 +1,115 @@
+// Two contexts of compiled deox code switched by a timer's interrupt
+// (#1057, docs/freestanding.md "Contexts"): main, and a worker on a
+// stack of its own. Each does the runtime's work that an interrupt can
+// cut in two, over and over: a box released with a count left, which
+// the cycle collector's roots take (a root's push), and a chain of
+// cells dropped, which a release lists and frees one after another (a
+// cell's release). The entry records where it interrupted, and moves
+// its next interrupt by one more tick each time, so that over a run it
+// lands across the instructions of both (TestPreemptedContexts reads
+// them against the functions' symbols); each context checks every
+// answer it computes. The switch is std/runtime/switch's (#1455): its
+// entries save the interrupted context, call runtime.dx_context_switch
+// and load the other's stack, and its trace records where each
+// interrupt landed. Nothing of this program's runs in an interrupt.
+
+import "ffi"
+import "runtime/switch"
+import "volatile"
+
+/// Where each interrupt found the program: its first 4096.
+@export("hits") let mut hits: [4096]u32 = [4096]u32{}
+
+/// The worker's stack, above the runtime's margin.
+@align(16) let mut stack: [4096]u32 = [4096]u32{}
+
+/// The worker's rounds, and a wrong answer either context found.
+@export("worked") let mut worked: u32 = 0
+let mut wrong = 0
+
+/// A box that can be part of a cycle: its release with a count left
+/// is a root's push.
+struct Node {
+    v: int
+    next: Option[shared Node]
+}
+
+/// The nodes freed, all by the collector: each is in a cycle.
+let mut collected = 0
+
+fn (n: own Node) drop() => collected += 1
+
+/// A chain of cells: each Link holds the next by value.
+enum Chain {
+    End
+    Link(v: int, rest: Chain)
+}
+
+fn chain_sum(c: Chain) -> int {
+    let mut sum = 0
+    let mut at = c
+    loop {
+        match own at {
+            End           => return sum
+            Link(v, rest) => {
+                sum += v
+                at = rest
+            }
+        }
+    }
+}
+
+/// Two boxes that hold each other, released: each release leaves a
+/// count, so both are pushed on the roots, and only the collector frees
+/// them, from the roots of the context that pushed them.
+fn pushed(seed: int) -> int {
+    let a = shared Node{ v: seed, next: None }
+    let b = shared Node{ v: 1, next: Some(a) }
+    a.next = Some(b)
+    return a.v + b.v
+}
+
+/// One round: four roots' pushes and a release of four cells, and the
+/// sum they give, which the caller checks.
+fn round(seed: int) -> int {
+    let mut sum = 0
+    for k in 0..4 { sum += pushed(seed + k) }
+    let mut c = Chain.End
+    for i in 0..4 { c = Chain.Link(v: i + seed, rest: c) }
+    return sum + chain_sum(c)
+}
+
+fn want(seed: int) -> int => 4 * seed + 6 + 4 + 4 * seed + 6
+
+/// The second context: rounds for ever, and never returns or yields.
+@export("worker") fn worker() {
+    let mut i = 0
+    loop {
+        i += 1
+        if round(i) != want(i) { wrong += 1 }
+        unsafe { volatile.write(&worked, i as u32) }
+    }
+}
+
+fn main() {
+    unsafe {
+        discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker)
+        switch.trace(ffi.address(&hits[0]), 4096)
+    }
+    switch.run(tick_base, 63)
+    let mut i = 0
+    let mut rounds = 0
+    while switch.interrupts() < 600 {
+        i += 1
+        if round(i) != want(i) { wrong += 1 }
+        rounds += 1
+    }
+    switch.stop()
+    unsafe {
+        let did = volatile.read(&worked)
+        println(f"switched {switch.interrupts() >= 600}, both worked {rounds > 0 && did > 0}, wrong answers {wrong}")
+        println(f"collected {collected}")
+        let n = if switch.interrupts() > 4096 { 4096 } else { switch.interrupts() as int }
+        for k in 0..n { println(f"hit {hits[k]:x}") }
+    }
+}

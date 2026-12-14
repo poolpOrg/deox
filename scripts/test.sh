@@ -5,6 +5,9 @@
 #                                   every package, the quick part of each
 #   scripts/test.sh full            every Linux job of CI, one after another
 #   scripts/test.sh ci-job NAME     one job, as .github/workflows/ci.yml runs it
+#   scripts/test.sh pkg PKG... [go test flags]
+#                                   some packages, failing on a skip
+#                                   CI would refuse: before pushing a t.Skip
 #   scripts/test.sh list            the jobs
 #
 # A CI job is a few steps of the workflow that install tools, and then
@@ -29,13 +32,38 @@ cd "$(dirname "$0")/.."
 
 export GOFLAGS="${GOFLAGS:--buildvcs=false}"
 
+# How many C units the driver compiles at once ($DEOX_JOBS, which it
+# reads before the number of processors): in a container whose CPUs are
+# a quota (cgroup v2's cpu.max), the quota rounded up, not the host's
+# processors, which the driver would count. The local CI runners are
+# such containers, 6 or 8 CPUs of a 32-core host each: every driver there
+# ran 32 compilers against them, and the kernel throttled the runners 6
+# to 13% of the time. Go's own GOMAXPROCS already follows the quota.
+# Set, or without a quota (GitHub's runners), nothing changes.
+if [ -z "${DEOX_JOBS:-}" ] && [ -r /sys/fs/cgroup/cpu.max ]; then
+	read -r quota period < /sys/fs/cgroup/cpu.max || true
+	if [ "${quota:-max}" != max ] && [ "${period:-0}" -gt 0 ]; then
+		export DEOX_JOBS=$(((quota + period - 1) / period))
+	fi
+fi
+
+# No core files from the programs the tests crash on purpose, on the
+# local CI runners: their host pipes cores to systemd-coredump, which
+# then ran for every panic (about 4,000 a hour). A pipe ignores the core
+# limit but for exactly 1 byte, which shell's ulimit cannot say (its
+# unit is 1024 bytes); prlimit can. The tests' own TestMain does the
+# same (noCoreDumps); this covers what else the jobs run.
+if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ] && command -v prlimit > /dev/null 2>&1; then
+	prlimit --pid $$ --core=1: || true
+fi
+
 strict=${TEST_STRICT:-}
 if [ -z "$strict" ]; then
 	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -47,6 +75,12 @@ cgen_cross='^TestWindowsRuntimeWarnings$'
 # as the Windows ones do in theirs.
 driver_android='^TestAndroidExamples$'
 driver_ios='^TestIOSExamples$'
+# TestFixCleanTree, `deox fix -n -target all` over std and the
+# examples on every target: 439 s on a runner, a third of a driver
+# shard by itself, and the cross-targets job's kind of check, so it
+# runs there (job_cross_targets, its fix leg) and not in the driver's
+# shards.
+driver_fix='^TestFixCleanTree$'
 # SDL3 and llama.cpp have no Android build on the runner, so the
 # examples that import their headers are not built for android.
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
@@ -73,7 +107,7 @@ skips_fast="$skips_fast|$skips_sde"
 # wasmtime, a WASI sysroot, binaryen and node. No job installs zig, which
 # TestBuildWithoutCC builds with when it is there, and frameworks are
 # macOS's.
-skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^TestWebBrowser/safari: Safari runs where DEOX_SAFARI_DRIVER'
+skips_driver='^TestGDBCore: (the kernel does not write a core file|the panic left no core file)|^TestCrossObjects/(darwin|ios|iossimulator|android|openbsd|freebsd|netbsd|linux-musl)_(amd64|arm64|riscv64|wasm32|386|arm|riscv32): clang has no usable C library headers|^TestCrossBuildRuns/linux-musl/(arm64|riscv64): no cross toolchain for linux-musl/(arm64|riscv64)|^TestBuildWithoutCC: zig is not installed|^TestLinkFramework: frameworks are macOS|^Test(WebBrowser|UI[A-Za-z]*Browser|TodoBrowser|WebSocketBrowser)/safari: Safari runs where DEOX_SAFARI_DRIVER'
 # windows/arm64 is refused by the driver, which has no context switch
 # for it. There is no Windows build of OpenSSL or SQLite on the runner,
 # so the examples and the std packages that bind them are compiled for
@@ -93,7 +127,7 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
 
 usage() {
-	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 }
 
@@ -151,6 +185,26 @@ shard_pattern() {
 			END { print "^(" out ")$" }'
 }
 
+# warn_weights LOG WEIGHTS: a warning, never a failure, for each test of
+# a go test -v log whose time WEIGHTS no longer says: one it does not
+# name that took over 20 seconds, or one it names that took more than
+# twice or less than half its weight. The list is printed, and on
+# GitHub each is an annotation of the run.
+warn_weights() {
+	local log=$1 weights=$2 out
+	[ -f "$log" ] || return 0
+	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+		awk -v w="$weights" '
+			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			!($1 in weight) && $2 > 20 { printf "%s took %.0fs and has no weight\n", $1, $2 }
+			($1 in weight) && ($2 > 2 * weight[$1] || $2 < weight[$1] / 2) { printf "%s took %.0fs, weighted %s\n", $1, $2, weight[$1] }')
+	[ -n "$out" ] || return 0
+	echo "the shards' weights are out of date (scripts/test.sh, driver_weights):" >&2
+	printf '%s\n' "$out" | while IFS= read -r line; do
+		echo "::warning title=shard weights::$line"
+	done
+}
+
 build_driver() {
 	local exe=deox
 	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=deox.exe ;; esac
@@ -171,8 +225,12 @@ job_lint() {
 		return 1
 	fi
 	go vet ./...
+	# CI's shellcheck is the one the runner image carries (Ubuntu 24.04's
+	# package, probably older than a desk's 0.12.0: the line below prints
+	# it), not a pinned release: a script keeps to forms both pass.
 	if command -v shellcheck > /dev/null 2>&1; then
-		shellcheck install.sh scripts/*.sh
+		shellcheck --version | sed -n 's/^version: /shellcheck /p' >&2
+		shellcheck install.sh scripts/*.sh deploy/*.sh
 	elif [ "$strict" -eq 1 ]; then
 		echo "shellcheck is not installed" >&2
 		return 1
@@ -183,24 +241,48 @@ job_lint() {
 		actionlint
 	fi
 	check_paths
+	check_generated
+	# The playground server's update script, on a state directory of its
+	# own: offline, no root, under a second. A change to deploy/ alone
+	# runs prose.yml, whose job runs this one.
+	sh deploy/test-update-playground.sh
+}
+
+# The files a generator in scripts/ writes are what it would write now:
+# each generator that takes -check (std/fft's, today) compares them and
+# fails if one drifted. They need python3 alone, no build, and take
+# hundredths of a second; nothing else ran them.
+check_generated() {
+	local g failed=""
+	while read -r g; do
+		python3 "$g" -check || failed="$failed $g"
+	done < <(grep -l -F '== ["-check"]' scripts/*.py)
+	if [ -n "$failed" ]; then
+		echo "generated files differ from what these write (run each without -check):$failed" >&2
+		return 1
+	fi
 }
 
 # The pushes ci.yml ignores are the pushes prose.yml runs for, and the
 # list is the one scripts/ci-changes.sh decides by: a path in one and
-# not in another is a push that nothing tests.
+# not in another is a push that nothing tests. apple.yml, which runs
+# main's macOS and iOS jobs, ignores the same pushes as ci.yml.
 check_paths() {
-	local want got f
+	local want got f n
 	want=$(scripts/ci-changes.sh --paths | LC_ALL=C sort)
-	for f in .github/workflows/ci.yml .github/workflows/prose.yml; do
+	for f in .github/workflows/ci.yml:2 .github/workflows/prose.yml:2 .github/workflows/apple.yml:1; do
 		# The items of every `paths:` and `paths-ignore:` list of the
-		# file: on push and on pull_request, so each twice.
+		# file: on push and on pull_request, so each twice, but in
+		# apple.yml, which has a push only.
+		n=${f##*:}
+		f=${f%:*}
 		got=$(awk -v quote="'" '
 			/^    paths(-ignore)?:/ { inlist = 1; next }
 			inlist && /^      - / { line = $0; sub(/^      - /, "", line); gsub(quote, "", line); print line; next }
 			inlist && !/^ *#/ { inlist = 0 }
 		' "$f" | LC_ALL=C sort)
-		if [ "$got" != "$(printf '%s\n%s\n' "$want" "$want" | LC_ALL=C sort)" ]; then
-			echo "$f: its paths are not, on push and on pull_request, those of scripts/ci-changes.sh --paths:" >&2
+		if [ "$got" != "$(for _ in $(seq "$n"); do printf '%s\n' "$want"; done | LC_ALL=C sort)" ]; then
+			echo "$f: its paths are not, on each of its events, those of scripts/ci-changes.sh --paths:" >&2
 			diff <(printf '%s\n' "$want") <(printf '%s\n' "$got" | uniq) >&2 || true
 			return 1
 		fi
@@ -211,9 +293,7 @@ check_paths() {
 # (prose.yml): the guards over the tree, the generated lists, the pages
 # of docs/ against the programs they show, the grammar, and the
 # formatter over every file.
-# The website is not checked here for now: site.yml builds it from main
-# and publishes it, and `scripts/test.sh check-htdocs` runs the check
-# by hand.
+# The website has its own job, site, which prose.yml runs as well.
 job_prose() {
 	job_lint
 	run_tests prose "$skips_fast" . ./editors ./internal/tutorial ./internal/doc ./internal/format ./internal/lists
@@ -223,7 +303,7 @@ job_prose() {
 # error, and must touch none of the hand-written pages it is given. What
 # it writes is ignored by git and published from main by site.yml.
 check_htdocs() {
-	local driver tracked
+	local driver=${1:-} tracked
 	# Only the hand-written pages are committed: a generated one that a
 	# merge kept tracked would be rewritten by every build.
 	# An if, not `&&`: under set -e the loop must not end on the status
@@ -236,7 +316,7 @@ check_htdocs() {
 		echo "$tracked" >&2
 		return 1
 	fi
-	driver=$(build_driver)
+	[ -n "$driver" ] || driver=$(build_driver)
 	DEOX=$driver python3 -I htdocs/build.py > /dev/null
 	if [ -n "$(git status --porcelain -- htdocs)" ]; then
 		echo "htdocs/build.py changed files it should leave alone, or wrote files .gitignore does not cover:" >&2
@@ -245,16 +325,46 @@ check_htdocs() {
 	fi
 }
 
+# The website against the tree (ci.yml and prose.yml): htdocs/build.py
+# as above, which fails when a page's excerpt has left its file, and
+# htdocs/check.py, which holds every excerpt on a page to the file it
+# names and every snippet to `deox check` and `deox fmt`. A change to
+# examples/, std/ or the docs' programs moves what the pages show, and
+# nothing else ran these: the site drifted (#844's sizes, the home
+# page's samples) until a worker ran them by hand.
+job_site() {
+	local driver
+	driver=$(build_driver)
+	check_htdocs "$driver"
+	DEOX=$driver python3 -I htdocs/check.py
+}
+
 # Everything but the driver, the backends and the front end in deox.
 # internal/testrun builds and runs every std package's tests, which
 # takes more than go test's default 10 minutes on a runner. In three
 # shards: the std packages' tests (TestStdPackages), the same under the
 # effects sanitizer (TestStdPackagesEffects), which are two thirds of
-# the job, and the rest.
+# the job, and the rest. Or in four, where the rest is split in two:
+# internal/testrun's other tests and every other package. (From #945
+# to #1004 a fifth shard ran TestCpuKernels's std/crypto/mldsa runs
+# apart: unoptimised AVX2 builds took them to 510-670 s on GitHub's
+# runners. Since #1004 the kernels' tests run in release builds, and
+# those runs took 25 s.) The tests are the same either way.
 std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
+# TestCryptoFrames is out of the fast shards: it builds eight crypto
+# packages' frame tests under each CPU mask, backend and mode, 5 to 7
+# minutes (#1773), so with gcc as cc it runs in the crypto-frames job,
+# where the ct_msan filter selects a change, and with clang as cc in the
+# C half's clang-as-cc leg (frames_c_tests).
+crypto_frames='^TestCryptoFrames$'
+# TestCpuKernels, each kernel package under the masks that select its
+# paths one by one (-aes, -clmul, -avx2, -bmi2 and the rest): run by the
+# cpu-masks job on a local runner, which has every feature, and not by
+# the fast job, whose GitHub runners may lack AVX-512 (8 minutes).
+cpu_kernels='^TestCpuKernels$'
 job_fast() {
 	local pkgs part
 	pkgs=$(go list ./... | grep -v -e '/cmd/deox$' -e '/internal/cgen$' -e '/tools/frontend')
@@ -262,16 +372,24 @@ job_fast() {
 	case "$part" in
 	"")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan"
+		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels"
+		;;
+	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
+	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels" ;;
+	"4 4")
+		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
+		# shellcheck disable=SC2086 # one word per package
+		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames"
 		;;
 	*)
-		echo "the fast job has three shards, not SHARD=$SHARD" >&2
+		echo "the fast job has three or four shards, not SHARD=$SHARD" >&2
 		exit 2
 		;;
 	esac
@@ -303,9 +421,13 @@ job_frontend() {
 	fi
 }
 
-# The driver's longest tests, in seconds on the runner, which spread its
-# shards evenly (shard_pattern); the others count three.
-driver_weights='TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
+# The driver's tests of ten seconds or more, in seconds on a GitHub
+# runner (each the median of five green runs of main, 13 December),
+# which spread its shards evenly (shard_pattern); the others count
+# three (they average two). The old ones had gone stale: shard 2 held
+# 1056 of its 1200 seconds (#1617's run timed out there) against 835
+# and 762. warn_weights says when they go stale again.
+driver_weights='TestBackendsAgreeOnExamples=165 TestCrossBuildRuns=116 TestFreestanding=106 TestThreadSanitizerSeesTasks=102 TestCortexMBlink=71 TestWebJSPIBrowser=68 TestWasmExamples=56 TestDeadlock=56 TestWeb=53 TestWebBrowser=52 TestHostTargetIsIdentical=47 TestParallelUnits=45 TestUITodoServedBrowser=44 TestUIRouteBrowser=43 TestUISVGBrowser=43 TestTodoBrowser=38 TestUIInputsBrowser=37 TestUIBrowser=36 TestUIEventsBrowser=34 TestWebSocketBrowser=34 TestUIDropBrowser=33 TestUILinkBrowser=33 TestUIHydrateBrowser=33 TestUIDefaultsBrowser=33 TestUILiveBrowser=33 TestUIFocusBrowser=33 TestAllocFailure=33 TestUIOrderBrowser=32 TestUIBurstBrowser=32 TestUIFloodBrowser=28 TestWasmTests=27 TestCWords=26 TestWebSocket=25 TestWebJSPI=23 TestUIOpsBrowser=23 TestCoverLLVMBuild=21 TestUINestedBrowser=21 TestUIBench=20 TestOptionOrder=20 TestHandoffStress=19 TestWasmTasks=19 TestUnusedTablesAreDropped=19 TestJupyter=19 TestWasmSim=19 TestSimQuic=18 TestFreeAsm=18 TestRV32VirtBlink=17 TestCacheIsPerTarget=17 TestBoot=17 TestStreamNamedFields=17 TestWebPageBudget=16 TestCycleDropPhases=16 TestBuildCover=16 TestPlaygroundPage=14 TestLandingPads=14 TestBackendsAgree=13 TestWasmPageNoPrintf=13 TestSimdWasm=12 TestCPUProfileForeign=12 TestWebPageLoadsItsJS=11 TestFastCache=11 TestTypedJSON=11 TestHTTPSender=11 TestAudit=11 TestConstHeap=11 TestBuildValues=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
@@ -313,7 +435,8 @@ job_driver() {
 		read -r k n <<< "$part"
 		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
 	fi
-	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios"
+	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
+	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -331,7 +454,7 @@ job_windows_cross() {
 		echo "$probe"
 		# A desk without a C compiler for Windows skips the builds, as
 		# the tests above skip; CI installs one and fails without it.
-		if [ "$strict" -eq 0 ] && printf '%s\n' "$probe" | grep -q 'cannot build for windows/amd64'; then
+		if [ "$strict" -eq 0 ] && grep -q 'cannot build for windows/amd64' <<< "$probe"; then
 			echo "skipping the builds for windows/amd64: no C compiler for it here"
 			return 0
 		fi
@@ -381,19 +504,25 @@ android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlit
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
 job_android_emulator() {
-	local driver status=0 dir
+	local driver status=0 dir v
 	if ! command -v adb > /dev/null 2>&1 || [ "$(adb get-state 2> /dev/null)" != device ]; then
 		echo "adb reaches no device or emulator" >&2
 		return 1
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
-		if printf '%s\n' "${dir#std/}" | grep -Eq "^($android_emulator_skip)\$"; then
+		if grep -Eq "^($android_emulator_skip)\$" <<< "${dir#std/}"; then
 			echo "=== $dir: skipped (scripts/test.sh, android_emulator_skip)"
 			continue
 		fi
 		echo "=== $dir"
-		"$driver" test -target android/amd64 "$dir" || status=1
+		# std/audio under -v: an_input_stream_captures_or_says_it_may_not_record
+		# passes whether the emulator's microphone captured or refused,
+		# and says which on stderr, which a passing test prints only
+		# under -v.
+		v=
+		[ "$dir" = std/audio ] && v=-v
+		"$driver" test $v -target android/amd64 "$dir" || status=1
 	done
 	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
 	return $status
@@ -417,13 +546,13 @@ ios_simulator_skip='crypto/(ecdh|ecdsa|hpke|pkey|rsa|tls|x509)|net/(http3|https|
 # the booted simulator.
 job_ios_simulator() {
 	local driver status=0 dir
-	if ! xcrun simctl list devices booted 2> /dev/null | grep -q '(Booted)'; then
+	if ! grep -q '(Booted)' < <(xcrun simctl list devices booted 2> /dev/null); then
 		echo "no simulator is booted" >&2
 		return 1
 	fi
 	driver=$(build_driver)
 	for dir in $(find std -name '*_test.dx' -not -path '*/testdata/*' -exec dirname {} \; | LC_ALL=C sort -u); do
-		if printf '%s\n' "${dir#std/}" | grep -Eq "^($ios_simulator_skip)\$"; then
+		if grep -Eq "^($ios_simulator_skip)\$" <<< "${dir#std/}"; then
 			echo "=== $dir: skipped (scripts/test.sh, ios_simulator_skip)"
 			continue
 		fi
@@ -439,10 +568,27 @@ job_ios_simulator() {
 # tools, and the app's tests run on the device or emulator adb reaches,
 # or in the booted simulator.
 job_android_app() {
-	local driver
+	local driver attempt log
 	driver=$(build_driver)
 	"$driver" test examples/mobile/greet
-	examples/mobile/android/build.sh "$driver" test
+	# Maven Central answers 429 Too Many Requests to the runners' shared
+	# addresses at times, while Gradle resolves the build's plugins and
+	# dependencies. Gradle keeps what it did fetch, so a build that failed
+	# for that is tried again after a pause, three times in all; any
+	# other failure is the job's.
+	log=$(mktemp)
+	for attempt in 1 2 3; do
+		if examples/mobile/android/build.sh "$driver" test 2>&1 | tee "$log"; then
+			rm -f "$log"
+			return 0
+		fi
+		if [ "$attempt" = 3 ] || ! grep -q 'Received status code 429' "$log"; then
+			rm -f "$log"
+			return 1
+		fi
+		echo "Maven Central answered 429 Too Many Requests: trying again in $((attempt * 60)) s" >&2
+		sleep $((attempt * 60))
+	done
 }
 
 job_ios_app() {
@@ -451,9 +597,191 @@ job_ios_app() {
 	"$driver" test examples/mobile/greet
 	examples/mobile/ios/build.sh "$driver" test
 }
+# The app built for a device, and not tested in a simulator: what a
+# pull request runs. The library's C header and the Swift that calls it
+# are compiled together here, in a few minutes; the simulator's tests
+# take half an hour more and run on main.
+job_ios_app_build() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/ios/build.sh "$driver"
+}
+
+# The standard library type-checked for every target, against the
+# failures scripts/cross-targets.txt expects (scripts/ci-cross-targets.sh).
+# CROSS_TARGETS_PART=fix runs instead `deox fix -n -target all`, which
+# finds nothing to change in std and the examples (cmd/deox's
+# TestFixCleanTree, out of the driver job); unset, both run.
+job_cross_targets() {
+	local driver part=${CROSS_TARGETS_PART:-}
+	if [ "$part" != fix ]; then
+		driver=$(build_driver)
+		scripts/ci-cross-targets.sh "$driver"
+	fi
+	if [ "$part" != check ]; then
+		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 22m -run "$driver_fix"
+	fi
+}
+
+# std/crypto's frame tests beyond AES-GCM (internal/testrun's
+# TestCryptoFrames): what each package's kernels leave in the frames
+# below a call, under every CPU mask, backend and mode, asserted for
+# all eight packages. Out of the fast shards (crypto_frames).
+job_crypto_frames() {
+	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
+}
+
+# std/crypto's tests built at -O2, as deox build compiles a program
+# (deox test -release), with the backend CRYPTO_O2_BACKEND names, c (the
+# default) or llvm: std's tests otherwise run in the fast build, -O0 on
+# the C backend and -O1 on LLVM, so what the optimiser does to the
+# kernels and the code around them is seen by no other job. #1690's
+# crash, the AVX-512 kernels given their key schedule by value from the
+# LLVM backend's C bridges, is the LLVM leg's: its -release is -O2
+# since #1697, and the C backend passes them by address. Twice on a CPU
+# with AVX-512, VAES and VPCLMULQDQ: as it is (the 512-bit kernels) and
+# under DEOX_CPU=-avx512 (the 256-bit ones), with one line saying which
+# ("crypto at -O2 ... widths checked:"); on one without, once, and a
+# warning.
+job_crypto_o2() {
+	local driver flags f wide=1 backend=${CRYPTO_O2_BACKEND:-c} name
+	case "$backend" in
+	c) name=C ;;
+	llvm) name=LLVM ;;
+	*)
+		echo "CRYPTO_O2_BACKEND is c or llvm, not $backend" >&2
+		return 2
+		;;
+	esac
+	driver=$(build_driver)
+	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
+	for f in $ct_wide; do
+		grep -qw "$f" <<< "$flags" || wide=0
+	done
+	echo "+ $driver test -release -backend=$backend -p 4 std/crypto/..." >&2
+	"$driver" test -release -backend="$backend" -p 4 std/crypto/...
+	if [ "$wide" = 0 ]; then
+		echo "::warning title=crypto at -O2 ($name)::this runner's CPU lacks some of $ct_wide: one pass, the kernels it runs"
+		return
+	fi
+	echo "+ DEOX_CPU=-avx512 $driver test -release -backend=$backend -p 4 std/crypto/..." >&2
+	DEOX_CPU=-avx512 "$driver" test -release -backend="$backend" -p 4 std/crypto/...
+	echo "crypto at -O2, $name backend: widths checked: 512-bit (as the CPU is) and 256-bit (DEOX_CPU=-avx512)"
+}
+
+# The standard library's own tests built for wasi/wasm32 by the LLVM
+# backend and run under wasmtime (.github/actions/wasm), the packages
+# that need a JavaScript host (std/js) excepted, as the driver says.
+# Nothing else runs std for wasm: four packages whose errors there read
+# as "no files" (std/ui, std/net/sse, std/net/quic, std/ffi) and
+# std/task out of memory on wasm, reported as a deadlock (#1141), were
+# found by hand. About two minutes at four at once; the C backend took
+# longer and finds the same.
+job_wasi() {
+	local driver
+	driver=$(build_driver)
+	# -backend before -p: the flags of `deox test` are read in order.
+	echo "+ $driver test -target wasi/wasm32 -backend=llvm -p 4 std/..." >&2
+	"$driver" test -target wasi/wasm32 -backend=llvm -p 4 std/...
+}
 
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
+	secret_c_clang
+}
+
+# The C backend's secret tests whose -O2 subtests assert what is left
+# live in a frame (TestStackScrub's scan), again with clang as the C
+# compiler: the run above has gcc's. The tests compile with $CC when it
+# is set, else "cc" (target.HostCCEnv, #1718), so cc is clang through a
+# directory first on PATH and CC names that link, and neither a CC of
+# the caller's nor PATH order can make it gcc again; the runtime object
+# they share is keyed by which compiler cc is (#1637). Every TestSecret*
+# test is run with its C subtests, "c-O0" and "c-O2"
+# ("^TestSecret.../^c-O"), not a list: by 14 December the list named
+# four of the ten that have them (TestSecretCellsWiped,
+# TestSecretClosureScrubbed, TestSecretFlows, TestSecretLentLets,
+# TestSecretResultABI and TestSecretResultSlot were in none).
+# Each test that reports a c-O subtest must pass both levels, and at
+# least secret_c_min tests must report one, so a pattern that matches
+# nothing fails too.
+secret_c_min=10
+# Then the other tests that scan frames, whole, under the same clang:
+# their C halves are not c-O0/c-O2 (TestStackScrub's are "c" and
+# "llvm", TestScrubLeanFrames measures each target and backend), so a
+# run of their own, each test passing at the top and, where it has one,
+# its "c" subtest (#1747: TestStackScrub's control failed under clang;
+# #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
+# the other crypto packages', asserting since #1773). internal/cgen's
+# go in scrub_c_tests, internal/testrun's in frames_c_tests.
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
+frames_c_tests='TestAesGcmFrames TestCryptoFrames'
+scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
+secret_c_clang() {
+	local dir t missing="" tests n status=0 scrub=0 frames=0
+	dir=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$dir'" RETURN
+	ln -s "$(command -v clang)" "$dir/cc"
+	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
+	) 2>&1 | tee "$dir/out" || status=$?
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests cgen-c-clang-scrub "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$scrub_c_tests"))\$"
+	) 2>&1 | tee "$dir/scrub" || scrub=$?
+	for t in $scrub_c_tests; do
+		grep -q -- "^--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+	done
+	for t in $scrub_c_subtests; do
+		grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+	done
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
+	) 2>&1 | tee "$dir/frames" || frames=$?
+	for t in $frames_c_tests; do
+		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
+	done
+	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_c_tests" >&2
+	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
+	n=$(grep -c . <<< "$tests" || true)
+	for t in $tests; do
+		grep -q -- "--- PASS: $t/c-O0 " "$dir/out" || missing="$missing $t/c-O0"
+		grep -q -- "--- PASS: $t/c-O2 " "$dir/out" || missing="$missing $t/c-O2"
+	done
+	echo "secret tests' C frames with clang as cc: $n tests ($(paste -sd, <<< "$tests"))" >&2
+	if [ "$n" -lt "$secret_c_min" ]; then
+		echo "only $n TestSecret tests reported c-O subtests with clang as cc, fewer than $secret_c_min" >&2
+		return 1
+	fi
+	if [ -n "$missing" ]; then
+		echo "did not pass with clang as cc:$missing" >&2
+		return 1
+	fi
+	[ "$status" = 0 ] || return "$status"
+	[ "$scrub" = 0 ] || return "$scrub"
+	return "$frames"
+}
+
+# The C backend's programs (TestPrograms) built with AddressSanitizer
+# and UndefinedBehaviorSanitizer, the runtime's C included: the
+# compiler's own tests are where a use-after-free in what it emits
+# shows first. Today's two (#967) passed every other job, std's tests
+# under ASan included, which never reached them; here nestedarms.dx
+# fails with a heap-use-after-free without #967. About 3 minutes on
+# four cores.
+job_cgen_asan() {
+	# Leaks fail it too (LeakSanitizer, on with ASan on Linux), but for
+	# what GTK keeps of its display (scripts/lsan.supp).
+	export LSAN_OPTIONS="suppressions=$PWD/scripts/lsan.supp${LSAN_OPTIONS:+ $LSAN_OPTIONS}"
+	DEOX_CFLAGS="-fsanitize=address,undefined -g" run_tests cgen-asan "$skips_cgen" ./internal/cgen -run '^TestPrograms$' -timeout 20m
 }
 
 # The LLVM backend: the programs of the suite against the C backend's
@@ -480,8 +808,8 @@ job_sdl() {
 
 # The packages a build with -with blas changes, built with it on
 # OpenBLAS (docs/numerics.md): std/linalg on LAPACK against its own
-# deoxlang code, std/tensor's products on BLAS, and std/ode, whose LU
-# stays the deoxlang one; under both backends.
+# deox code, std/tensor's products on BLAS, and std/ode, whose LU
+# stays the deox one; under both backends.
 job_blas() {
 	local driver backend
 	driver=$(build_driver)
@@ -493,34 +821,172 @@ job_blas() {
 	done
 }
 
+# The pads' call form on real aarch64: Android arm64 takes it (deox.h
+# defines DX_PADS_INLINE on Linux but Android), and no Android arm64
+# machine runs in CI, while Linux arm64, which runs natively, takes the
+# inline form. -DDX_PADS_CALLS asks for the calls on Linux, from deox.h
+# for the C and from the compiler for the IR (cgen.PadsCallsIn, #1503):
+# internal/cgen's pad tests, which check which form each build took
+# (TestPadMigration on both backends, TestPadAsmAssembles), and
+# std/runtime and std/task on each backend clang is there for. A step
+# of the Linux arm64 job's first shard; it runs on any host. About a
+# minute.
+job_pads_calls() {
+	local driver b p failed=""
+	export DEOX_CFLAGS="-DDX_PADS_CALLS${DEOX_CFLAGS:+ $DEOX_CFLAGS}"
+	echo "+ DEOX_CFLAGS='$DEOX_CFLAGS' on $(uname -m)" >&2
+	go test -count=1 ./internal/cgen -run '^(TestPadMigration|TestPadAsmAssembles|TestPadsCallsIn)$' -v 2>&1 | tee test-pads-calls.log | grep -E -- '^\s*--- |^(ok|FAIL)\s' || true
+	grep -q -E '^ok\s' test-pads-calls.log || failed="$failed internal/cgen"
+	driver=$(build_driver)
+	for b in c llvm; do
+		if [ "$b" = llvm ] && ! command -v clang > /dev/null 2>&1; then
+			echo "no clang here: the LLVM backend is not run" >&2
+			continue
+		fi
+		for p in std/runtime std/task; do
+			echo "+ $driver test -backend=$b $p" >&2
+			"$driver" test -backend="$b" "$p" || failed="$failed $p($b)"
+		done
+	done
+	if [ -n "$failed" ]; then
+		echo "failed with the pads' calls:$failed" >&2
+		return 1
+	fi
+}
+
+# The kernels the CPU's features choose, each feature taken away in
+# turn (DEOX_CPU, SPEC 4261): a machine has one set of features, so the
+# fallbacks run only where a runner happens to lack one (a hosted
+# runner with no AVX-512 turned main red on 8 December, TestSimdFirstEdge).
+# Three masks, on a runner that has them all (the local ones: avx512f,
+# vaes, vpclmulqdq):
+#   -avx512                the VAES and VPCLMULQDQ paths at 256 bits,
+#                          what a hosted runner without AVX-512 takes;
+#   -avx512,-vaes,-vclmul  the AVX2 and AES-NI paths;
+#   none                   the portable code.
+# Each runs, four at once, the tests of every std package with a @cpu
+# function and of the packages of std/crypto and std/fft that import
+# one (aesgcmsiv, chacha20, x25519 and the like, which reach a kernel
+# through it), and internal/cgen's tests that run kernels;
+# std/internal/cpu's own test checks that the mask took (DEOX_CPU=none
+# leaves no feature). About a minute and a half a mask, two for none.
+#
+# CPU_MASKS_PART=kernels runs instead internal/testrun's TestCpuKernels,
+# the targeted masks (-aes alone, -clmul alone, -avx2, -bmi2, -adx) the
+# three whole-package masks do not reach: the job's second leg.
+job_cpu_masks() {
+	local driver mask p failed="" pkgs kernels
+	echo "this runner has: $(grep -o -w -E 'avx2|avx512f|vaes|vpclmulqdq|aes|pclmulqdq|sha_ni|bmi2|adx' /proc/cpuinfo | sort -u | tr '\n' ' ')" >&2
+	if [ "${CPU_MASKS_PART:-masks}" = kernels ]; then
+		run_tests cpu-kernels '' ./internal/testrun -run "$cpu_kernels" -timeout 25m
+		return
+	fi
+	driver=$(build_driver)
+	kernels=$(git grep -l '@cpu(' -- 'std/*.dx' | xargs -n1 dirname | sort -u)
+	pkgs=$({
+		echo "$kernels"
+		for p in $kernels; do
+			grep -rl --include='*.dx' -F "import \"${p#std/}\"" std/crypto std/fft | xargs -r -n1 dirname
+		done
+	} | sort -u)
+	for mask in -avx512 -avx512,-vaes,-vclmul none; do
+		echo "== DEOX_CPU=$mask: $(echo "$pkgs" | wc -l) std packages and internal/cgen's CPU tests" >&2
+		# The sh -c script is quoted for the child shell, which expands it.
+		# shellcheck disable=SC2016
+		for p in $(echo "$pkgs" | DEOX_CPU=$mask xargs -P 4 -I{} sh -c '"$1" test "$2" > "test-cpu-masks-$(echo "$2" | tr / _).log" 2>&1 || echo "$2"' sh "$driver" {}); do
+			echo "--- $p failed under DEOX_CPU=$mask:" >&2
+			cat "test-cpu-masks-$(echo "$p" | tr / _).log" >&2
+			failed="$failed $p($mask)"
+		done
+		# What each test did, the line of a test that ran without a
+		# feature included, then whether the package passed.
+		if ! DEOX_CPU=$mask go test -count=1 ./internal/cgen -run '^(TestSimdFirst|TestAesKernels|TestAesGcm|TestWideKernels|TestCpu)' -v > test-cpu-masks-go.log 2>&1; then
+			failed="$failed internal/cgen($mask)"
+		fi
+		grep -E '^\s*--- |^(ok|FAIL)\s|no avx512' test-cpu-masks-go.log || true
+	done
+	if [ -n "$failed" ]; then
+		echo "failed with features taken away:$failed" >&2
+		return 1
+	fi
+}
+
 # std/crypto's memcheck_ tests under MemorySanitizer, on the real CPU
 # (TestCtMsan, docs/secrets.md): what TestCtValgrind does on Valgrind's,
 # which has no VAES or AVX-512. A leak planted in the CTR kernel the
-# CPU runs must be reported: ctr256 where it has VAES and not AVX-512,
-# as GitHub's runners have, ctr512 where it has both. The plant of a
-# kernel the CPU does not run is a skip allowed only then.
+# CPU runs must be reported: ctr512 where it has AVX-512 and VAES,
+# ctr256 where it has VAES alone, or where DEOX_CPU=-avx512 takes
+# AVX-512 away. On a CPU with every wide feature, both AES-GCM widths
+# are checked on every run: TestCtMsan once as the CPU is (512-bit)
+# and once under DEOX_CPU=-avx512 (256-bit), and TestAesGcmFrames,
+# whose subtests run both. Each must show its PASS lines by name, and
+# the job says which widths ran in one line ("AES-GCM widths checked:").
+# CT_WIDE_REQUIRED (ci.yml, on the local runners, which run it for a
+# push to main and whose CPUs have them) makes a CPU without them a
+# failure; elsewhere (GitHub's runners, for a pull request) it is a
+# warning, and the one width that CPU runs is checked.
+ct_wide='avx512f avx512bw avx512vl vaes vpclmulqdq'
 job_ct_msan() {
-	local flags allowed=
+	local flags f wide=1 out allowed want missing=""
 	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
-	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E 'avx512f|avx512bw|avx512vl|vaes' | tr '\n' ' ')" >&2
-	if ! echo "$flags" | grep -qw avx512f || ! echo "$flags" | grep -qw avx512bw || ! echo "$flags" | grep -qw avx512vl || ! echo "$flags" | grep -qw vaes; then
+	for f in $ct_wide; do
+		grep -qw "$f" <<< "$flags" || wide=0
+	done
+	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E "$(echo "$ct_wide" | tr ' ' '|')" | tr '\n' ' ')" >&2
+	if [ "$wide" = 0 ]; then
+		if [ -n "${CT_WIDE_REQUIRED:-}" ]; then
+			echo "this runner cannot check the 512-bit kernels: its CPU lacks some of $ct_wide" >&2
+			return 1
+		fi
 		allowed='^TestCtMsan/planted: ctr512 runs only where'
-	else
-		allowed='^TestCtMsan/planted256: ctr256 runs only where'
+		if grep -qw vaes <<< "$flags"; then
+			echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here, the 256-bit ones are"
+		else
+			echo "::warning title=AES-GCM widths::this runner's CPU has no VAES: neither the 512-bit nor the 256-bit kernels are checked here"
+			allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+		fi
+		DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m
+		return
 	fi
-	if ! echo "$flags" | grep -qw vaes; then
-		allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+	out=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$out'" RETURN
+	DEOX_CT_MSAN=1 run_tests ct-msan '^TestCtMsan/planted256: ctr256 runs only where' \
+		./internal/testrun -run "$ct_msan|^TestAesGcmFrames\$" -timeout 15m 2>&1 | tee "$out/512"
+	DEOX_CPU=-avx512 DEOX_CT_MSAN=1 run_tests ct-msan-256 '^TestCtMsan/planted: ctr512 runs only where' \
+		./internal/testrun -run "$ct_msan" -timeout 15m 2>&1 | tee "$out/256"
+	for want in "512 TestCtMsan/planted" "256 TestCtMsan/planted256"; do
+		grep -q -- "--- PASS: ${want#* } " "$out/${want%% *}" || missing="$missing ${want#* }"
+	done
+	for f in c/fast c/release llvm/fast llvm/release; do
+		for want in "DEOX_CPU=" "DEOX_CPU=-avx512"; do
+			grep -q -- "--- PASS: TestAesGcmFrames/$f/$want " "$out/512" || missing="$missing TestAesGcmFrames/$f/$want"
+		done
+	done
+	if [ -n "$missing" ]; then
+		echo "did not pass, so a width went unchecked:$missing" >&2
+		return 1
 	fi
-	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 20m
+	echo "AES-GCM widths checked: 512-bit (TestCtMsan/planted; TestAesGcmFrames .../DEOX_CPU=) and 256-bit (TestCtMsan/planted256 under DEOX_CPU=-avx512; TestAesGcmFrames .../DEOX_CPU=-avx512)"
+}
+
+# The sanitizer job's run for a pull request: the std packages it
+# changed and their direct dependents (scripts/ci-asan-pr.sh), the
+# changed paths listed one a line in $ASAN_PR_FILES.
+job_asan_pr() {
+	local driver
+	driver=$(build_driver)
+	scripts/ci-asan-pr.sh "$driver" "${ASAN_PR_FILES:?the changed paths, one a line}"
 }
 
 # The standard library's tests under the address and undefined
-# behaviour sanitizers.
+# behaviour sanitizers, built by the backend $SANITIZER_BACKEND names
+# (c, the default, or llvm: asan-llvm.yml's daily run).
 job_sanitizer() {
-	local driver
+	local driver backend=${SANITIZER_BACKEND:-c}
 	driver=$(build_driver)
-	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
-	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
+	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -backend=$backend -p 4 std/..." >&2
+	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -backend="$backend" -p 4 std/...
 }
 
 # The packages of the standard library whose tests run tasks, under
@@ -530,13 +996,15 @@ job_sanitizer() {
 # std/runtime is left out: with_stack_makes_room recurses deeper than
 # the sanitizer's shadow call stack holds (64K frames, fixed). What
 # OpenSSL does under its own locks is suppressed (scripts/tsan.supp).
+# TSAN_PACKAGES names other packages of std instead (ci.yml's tsan-tasks
+# job: sync task context).
 tsan_packages="sync task context time os os/process os/pty net net/http net/https net/http2 net/http3 net/quic net/websocket net/sse net/wss crypto/tls crypto/mldsa database/sql database/sqlite encoding/json regex peg"
 job_sanitize_thread() {
 	local driver b p failed=""
 	driver=$(build_driver)
 	export TSAN_OPTIONS="suppressions=$PWD/scripts/tsan.supp${TSAN_OPTIONS:+ $TSAN_OPTIONS}"
 	for b in c llvm; do
-		for p in $tsan_packages; do
+		for p in ${TSAN_PACKAGES:-$tsan_packages}; do
 			echo "+ DEOX_CFLAGS='-fsanitize=thread -g' $driver test -backend=$b std/$p" >&2
 			DEOX_CFLAGS="-fsanitize=thread -g" "$driver" test -backend=$b "std/$p" || failed="$failed std/$p($b)"
 		done
@@ -614,16 +1082,25 @@ run_job() {
 	case "$1" in
 	lint) job_lint ;;
 	prose) job_prose ;;
+	site) job_site ;;
 	fast) job_fast ;;
 	driver) job_driver ;;
 	frontend) job_frontend ;;
 	windows-cross) job_windows_cross ;;
 	cgen-c) job_cgen_c ;;
+	cgen-asan) job_cgen_asan ;;
+	cross-targets) job_cross_targets ;;
+	wasi) job_wasi ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
+	crypto-o2) job_crypto_o2 ;;
+	crypto-frames) job_crypto_frames ;;
+	cpu-masks) job_cpu_masks ;;
+	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;
+	asan-pr) job_asan_pr ;;
 	sanitize-thread) job_sanitize_thread ;;
 	fuzz) job_fuzz ;;
 	native) job_native ;;
@@ -633,6 +1110,7 @@ run_job() {
 	ios) job_ios ;;
 	ios-simulator) job_ios_simulator ;;
 	ios-app) job_ios_app ;;
+	ios-app-build) job_ios_app_build ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2
@@ -676,6 +1154,30 @@ full)
 ci-job)
 	[ "$#" -eq 2 ] || usage
 	run_job "$2"
+	;;
+pkg)
+	# The packages given, held to the skips of the job that runs each
+	# in CI (TEST_STRICT=1): a new t.Skip whose reason that job does not
+	# list fails here as it would there. A skip for a tool this desk
+	# lacks fails too; the message names the tool, and CI installs it.
+	shift
+	[ "$#" -ge 1 ] || usage
+	pkgs=() flags=()
+	for a in "$@"; do
+		case "$a" in -*) flags+=("$a") ;; *) [ "${#flags[@]}" -eq 0 ] && pkgs+=("$a") || flags+=("$a") ;; esac
+	done
+	strict=1
+	status=0
+	for p in $(go list "${pkgs[@]}"); do
+		case "$p" in
+		*/cmd/deox) allowed=$skips_driver ;;
+		*/internal/cgen) allowed=$skips_cgen ;;
+		*/tools/frontend | */tools/frontend/*) allowed= ;;
+		*) allowed=$skips_fast ;;
+		esac
+		run_tests "pkg" "$allowed" "$p" "${flags[@]}" || status=1
+	done
+	exit "$status"
 	;;
 check-htdocs)
 	check_htdocs

@@ -1,0 +1,1 @@
+there is no bare ! type: a function that succeeds with nothing or fails returns ()!, as in -> ()!, and one that never returns is -> never

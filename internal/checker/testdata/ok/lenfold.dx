@@ -1,0 +1,61 @@
+// A call whose result is used only for the length of an array is made
+// (#1748): the length is known before it runs, and its effects are not.
+// Each callee says it ran; a value with a drop says when it is dropped.
+
+struct Words {
+    k: [4]u64
+}
+
+struct Held {
+    k: [4]u64
+    name: string
+}
+
+fn (h: own Held) drop() => println(f"drop {h.name}")
+
+fn mk(n: int) -> Words {
+    println(f"mk {n}")
+    return Words{ k: [4]u64{} }
+}
+
+fn arr(n: int) -> [4]u64 {
+    println(f"arr {n}")
+    return [4]u64{}
+}
+
+fn held(n: int) -> Held {
+    println(f"held {n}")
+    return Held{ k: [4]u64{}, name: f"h{n}" }
+}
+
+fn side(s: string, v: bool) -> bool {
+    println(s)
+    return v
+}
+
+fn take(a: int, b: int) -> int => a + b
+
+// A package-level value with only an array's length for initialiser:
+// its call runs at start-up, before main.
+let pkg = mk(0).k.len()
+
+fn idx(i: int) -> int {
+    println(f"idx {i}")
+    return i
+}
+
+fn main() {
+    if mk(1).k.len() == 4 { println("if") }
+    if side("and", true) && mk(2).k.len() == 4 { println("and taken") }
+    if side("or", false) || arr(3).len() == 4 { println("or taken") }
+    let mut j = 0
+    while j < 2 && mk(4).k.len() == 4 { j += 1 }
+    let n = take(mk(5).k.len(), arr(6).len())
+    let m = held(7).k.len()
+    let w = mk(8)
+    let p = w.k.len()
+    let e = if side("else", false) { mk(9).k.len() } else { 0 }
+    let grid = [2][3]int{}
+    let r = grid[idx(1)].len()
+    println(f"{j} {n} {m} {p} {e} {r} {pkg}")
+}

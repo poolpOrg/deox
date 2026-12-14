@@ -45,7 +45,23 @@
 // seed of 64 bytes (d and z) and the encapsulation key, and for
 // MLKEM768-X25519 a seed of 32 and a public key of 1216. A context's
 // sequence number is its own; a message opened out of order fails.
-// Nothing here is wiped from memory.
+//
+// What is wiped, each wipe asserted (it panics if another holder of
+// the bytes would keep them): a Context holds its key, base nonce and
+// exporter secret in arrays of its own, zeroed when it is dropped; the
+// key schedule's secret and the strings it expands are wiped once
+// copied into the Context; the copy of a key made for each seal, open
+// or export is wiped after it. Inside the KEM: the Diffie-Hellman
+// outputs, the extracted keys, the shared secret, the ephemeral
+// private key and the randomness `sender` and `generate` draw, the
+// hybrid's expanded seed, X25519 scalar and two shared secrets, and
+// the one-stage KDF's input, each once used and on an error too. What
+// is not: the keys, pre-shared key and plaintext the caller passes,
+// which are the caller's; the private keys derive_key_pair and
+// generate return, and what export returns; and what the AEAD, KDF,
+// X25519, P-256 and ML-KEM packages hold during a call, the hybrid's
+// ML-KEM decapsulation key among them (dropped unwiped), which waits
+// on the decision on how keyed types are wiped.
 
 import "crypto/aead"
 import "crypto/aesgcm"
@@ -55,6 +71,7 @@ import "crypto/sha256"
 import "crypto/sha3"
 import "crypto/sha512"
 import "crypto/x25519"
+import "crypto/subtle"
 
 /// A KEM of RFC 9180's registry, or of draft-ietf-hpke-pq-05's.
 pub enum Kem {
@@ -115,11 +132,13 @@ pub struct Suite {
 /// key pair authenticates it (`sender_private` for the sender,
 /// `sender_public` for the recipient).
 pub struct Options {
+    @secret
     /// A key both sides hold beforehand, of 32 bytes or more of
     /// entropy, or empty.
     pub psk: string
     /// The id of the pre-shared key, empty when there is none.
     pub psk_id: string
+    @secret
     /// The sender's private key, on the sender's side of the auth
     /// modes, or empty.
     pub sender_private: string
@@ -132,7 +151,7 @@ pub struct Options {
 pub enum Error {
     /// A key or an encapsulated key does not have the KEM's length;
     /// `want` is its length.
-    KeyLength(what: string, want: size, got: size)
+    KeyLength(what: string, want: int, got: int)
     /// The key is not one of the KEM's: a point not on the curve, or a
     /// scalar out of range.
     InvalidKey(detail: string)
@@ -145,7 +164,7 @@ pub enum Error {
     /// wrap.
     MessageLimit
     /// An export or a derived key longer than the KDF gives.
-    TooLong(asked: size)
+    TooLong(asked: int)
     /// The message is not authentic, or is not the next one of the
     /// context: no plaintext is returned.
     Open
@@ -205,7 +224,7 @@ pub fn (k: Kem) name() -> string {
 }
 
 /// The length of a public key: Npk.
-pub fn (k: Kem) public_size() -> size {
+pub fn (k: Kem) public_size() -> int {
     return match k {
         P256           => 65
         X25519         => 32
@@ -217,7 +236,7 @@ pub fn (k: Kem) public_size() -> size {
 }
 
 /// The length of an encapsulated key: Nenc.
-pub fn (k: Kem) enc_size() -> size {
+pub fn (k: Kem) enc_size() -> int {
     return match k {
         MlKem512       => 768
         MlKem768       => 1088
@@ -229,7 +248,7 @@ pub fn (k: Kem) enc_size() -> size {
 
 // The randomness an encapsulation takes: the ikm of the ephemeral key
 // pair of a DHKEM, ML-KEM's m, and EncapsDerand's of the hybrid.
-fn (k: Kem) nrandom() -> size {
+fn (k: Kem) nrandom() -> int {
     return match k {
         MlKem768X25519 => 64
         _              => 32
@@ -237,9 +256,7 @@ fn (k: Kem) nrandom() -> size {
 }
 
 /// The length of a private key: Nsk.
-pub fn (k: Kem) private_size() -> size {
-    return if k.is_mlkem() { 64 } else { 32 }
-}
+pub fn (k: Kem) private_size() -> int => if k.is_mlkem() { 64 } else { 32 }
 
 // Whether the KEM is ML-KEM alone.
 fn (k: Kem) is_mlkem() -> bool {
@@ -253,9 +270,7 @@ fn (k: Kem) is_mlkem() -> bool {
 
 // Whether the KEM has the auth modes: the DHKEMs do, the KEMs of
 // draft-ietf-hpke-pq-05 do not.
-fn (k: Kem) has_auth() -> bool {
-    return k == Kem.P256 || k == Kem.X25519
-}
+fn (k: Kem) has_auth() -> bool => k == Kem.P256 || k == Kem.X25519
 
 /// The KDF's identifier in the registry.
 pub fn (k: Kdf) id() -> u16 {
@@ -279,7 +294,7 @@ pub fn (a: Aead) id() -> u16 {
 }
 
 // Nh, the KDF's digest; Nk and Nn, the AEAD's key and nonce.
-fn (k: Kdf) nh() -> size {
+fn (k: Kdf) nh() -> int {
     return match k {
         Sha256   => 32
         Sha384   => 48
@@ -299,7 +314,7 @@ fn (k: Kdf) one_stage() -> bool {
     }
 }
 
-fn (a: Aead) nk() -> size {
+fn (a: Aead) nk() -> int {
     return match a {
         Aes128Gcm        => 16
         Aes256Gcm        => 32
@@ -308,32 +323,30 @@ fn (a: Aead) nk() -> size {
     }
 }
 
-let nn: size = 12
+let nn: int = 12
 
 // I2OSP(v, 2) and I2OSP(v, 1).
-fn two(v: size) -> string {
-    let mut sb = strbuf()
+fn two(v: int) -> string {
+    let mut sb = ""
     sb.push_byte(u8.truncate(v >> 8))
     sb.push_byte(u8.truncate(v))
-    return sb.into_string()
+    return sb
 }
 
-fn one(v: size) -> string {
-    let mut sb = strbuf()
+fn one(v: int) -> string {
+    let mut sb = ""
     sb.push_byte(v as u8)
-    return sb.into_string()
+    return sb
 }
 
 // --- Labeled HKDF (RFC 9180, 4) -------------------------------------
 
 // The suite_id of a KEM, "KEM" || I2OSP(kem_id, 2), or of the whole
 // suite, "HPKE" || the three ids.
-fn kem_suite(k: Kem) -> string {
-    return "KEM" + two(k.id() as size)
-}
+fn kem_suite(k: Kem) -> string => "KEM" + two(k.id() as int)
 
 fn hpke_suite(s: Suite) -> string {
-    return "HPKE" + two(s.kem.id() as size) + two(s.kdf.id() as size) + two(s.aead.id() as size)
+    return "HPKE" + two(s.kem.id() as int) + two(s.kdf.id() as int) + two(s.aead.id() as int)
 }
 
 // Extract and Expand of a two-stage KDF; Derive of a one-stage one.
@@ -345,7 +358,7 @@ fn extract(k: Kdf, salt: string, ikm: string) -> string {
     }
 }
 
-fn expand(k: Kdf, prk: string, info: string, n: size) -> Result[string, Error] {
+fn expand(k: Kdf, prk: string, info: string, n: int) -> string! {
     let r = match k {
         Sha384 => hkdf.expand(sha512.hash384, prk, info, n)
         Sha512 => hkdf.expand(sha512.hash, prk, info, n)
@@ -354,7 +367,7 @@ fn expand(k: Kdf, prk: string, info: string, n: size) -> Result[string, Error] {
     return Ok(r or return Err(TooLong(asked: n)))
 }
 
-fn derive(k: Kdf, ikm: string, n: size) -> string {
+fn derive(k: Kdf, ikm: string, n: int) -> string {
     return match k {
         Shake128 => sha3.shake128(ikm, n)
         _        => sha3.shake256(ikm, n)
@@ -363,22 +376,33 @@ fn derive(k: Kdf, ikm: string, n: size) -> string {
 
 // lengthPrefixed(x) of draft-ietf-hpke-hpke-03: its length in two bytes,
 // then x.
-fn prefixed(what: string, x: string) -> Result[string, Error] {
-    if x.len() > 0xFFFF { return Err(KeyLength(what: what.copy(), want: 0xFFFF, got: x.len())) }
+fn prefixed(what: string, x: string) -> string! {
+    if x.len() > 0xFFFF { return Err(KeyLength(what: what, want: 0xFFFF, got: x.len())) }
     return Ok(two(x.len()) + x)
 }
 
-// LabeledDerive (draft-ietf-hpke-hpke-03, 4.4).
-fn labeled_derive(k: Kdf, suite: string, ikm: string, label: string, context: string, n: size) -> Result[string, Error] {
+// LabeledDerive (draft-ietf-hpke-hpke-03, 4.4). The input holds ikm,
+// a secret, and is wiped once derived from.
+fn labeled_derive(k: Kdf, suite: string, ikm: string, label: string, context: string, n: int) -> string! {
     if n > 0xFFFF { return Err(TooLong(asked: n)) }
-    return Ok(derive(k, ikm + "HPKE-v1" + suite + prefixed("the label", label)? + two(n) + context, n))
+    let tail = "HPKE-v1" + suite + prefixed("the label", label)? + two(n) + context
+    let mut input = ikm + tail
+    let out = derive(k, input, n)
+    forget(&input)
+    return Ok(out)
 }
 
+// LabeledExtract. The input holds ikm, a secret where it is one (a
+// Diffie-Hellman output, a pre-shared key), and is wiped once
+// extracted from.
 fn labeled_extract(k: Kdf, suite: string, salt: string, label: string, ikm: string) -> string {
-    return extract(k, salt, "HPKE-v1" + suite + label + ikm)
+    let mut input = "HPKE-v1" + suite + label + ikm
+    let out = extract(k, salt, input)
+    forget(&input)
+    return out
 }
 
-fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: string, n: size) -> Result[string, Error] {
+fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: string, n: int) -> string! {
     if n > 0xFFFF { return Err(TooLong(asked: n)) }
     return expand(k, prk, two(n) + "HPKE-v1" + suite + label + info, n)
 }
@@ -388,10 +412,10 @@ fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: strin
 // Both DHKEMs here extract and expand with HKDF-SHA256, and their
 // shared secret is 32 bytes.
 let kem_kdf: Kdf = Kdf.Sha256
-let n_secret: size = 32
+let n_secret: int = 32
 
-fn check_length(what: string, s: string, want: size) -> Result[(), Error] {
-    if s.len() != want { return Err(KeyLength(what: what.copy(), want: want, got: s.len())) }
+fn check_length(what: string, s: string, want: int) -> ()! {
+    if s.len() != want { return Err(KeyLength(what: what, want: want, got: s.len())) }
     return Ok
 }
 
@@ -399,38 +423,82 @@ fn check_length(what: string, s: string, want: size) -> Result[(), Error] {
 /// (DeriveKeyPair): the same ikm gives the same pair. A key from
 /// `generate` is drawn so; this is for keys derived from a secret the
 /// caller holds, and for tests.
-pub fn derive_key_pair(kem: Kem, ikm: string) -> Result[(string, string), Error] {
+pub fn derive_key_pair(kem: Kem, ikm: string) -> (string, string)! {
     if ikm.len() < 32 { return Err(KeyLength(what: "the input keying material", want: 32, got: ikm.len())) }
     let suite = kem_suite(kem)
     if kem == Kem.MlKem768X25519 {
         // draft-ietf-hpke-pq-05, 4: a seed of 32 bytes by SHAKE256's
         // LabeledDerive, which is the private key.
-        let seed = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 32)?
-        return Ok((seed.copy(), hybrid_public(seed)?))
+        let mut seed = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 32)?
+        let pk = match hybrid_public(seed) {
+            Ok(pk) => pk
+            Err(e) => {
+                forget(&seed)
+                return Err(e)
+            }
+        }
+        return Ok((seed, pk))
     }
     if kem.is_mlkem() {
         // draft-ietf-hpke-pq-05, 3: the decapsulation key in the seed
         // format, d and z, by SHAKE256's LabeledDerive.
-        let dk = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 64)?
-        return Ok((dk.copy(), mlkem_public(kem, dk)?))
+        let mut dk = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 64)?
+        let pk = match mlkem_public(kem, dk) {
+            Ok(pk) => pk
+            Err(e) => {
+                forget(&dk)
+                return Err(e)
+            }
+        }
+        return Ok((dk, pk))
     }
-    let prk = labeled_extract(kem_kdf, suite, "", "dkp_prk", ikm)
+    // The extracted key is wiped on every way out, and so is a P-256
+    // candidate that is not taken.
+    let mut prk = labeled_extract(kem_kdf, suite, "", "dkp_prk", ikm)
     match kem {
         X25519 => {
-            let sk = labeled_expand(kem_kdf, suite, prk, "sk", "", 32)?
-            return Ok((sk.copy(), public_of(kem, sk)?))
+            let r = labeled_expand(kem_kdf, suite, prk, "sk", "", 32)
+            forget(&prk)
+            let mut sk = r?
+            let pk = match public_of(kem, sk) {
+                Ok(pk) => pk
+                Err(e) => {
+                    forget(&sk)
+                    return Err(e)
+                }
+            }
+            return Ok((sk, pk))
         }
         P256   => {
             for counter in 0..256 {
-                let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as size), 32)?
+                let mut sk = match labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as int), 32) {
+                    Ok(sk) => sk
+                    Err(e) => {
+                        forget(&prk)
+                        return Err(e)
+                    }
+                }
                 // The bitmask of P-256 is 0xff: the candidate is whole.
                 if below_order(sk) {
-                    return Ok((sk.copy(), public_of(kem, sk)?))
+                    forget(&prk)
+                    let pk = match public_of(kem, sk) {
+                        Ok(pk) => pk
+                        Err(e) => {
+                            forget(&sk)
+                            return Err(e)
+                        }
+                    }
+                    return Ok((sk, pk))
                 }
+                forget(&sk)
             }
+            forget(&prk)
             return Err(DeriveKeyPair)
         }
-        _      => return Err(DeriveKeyPair)
+        _      => {
+            forget(&prk)
+            return Err(DeriveKeyPair)
+        }
     }
 }
 
@@ -444,7 +512,7 @@ fn below_order(sk: string) -> bool {
     let mut lt: u32 = 0
     let mut gt: u32 = 0
     let mut nonzero: u32 = 0
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         let a = sk[i] as u32
         let b = p256_order[i] as u32
         let undecided = 1 ^ (lt | gt)
@@ -456,7 +524,7 @@ fn below_order(sk: string) -> bool {
 }
 
 /// The public key of a private key of the KEM.
-pub fn public_of(kem: Kem, sk: string) -> Result[string, Error] {
+pub fn public_of(kem: Kem, sk: string) -> string! {
     check_length("the private key", sk, kem.private_size())?
     return match kem {
         X25519         => Ok(x25519.public_key(sk) or return Err(InvalidKey(detail: "an X25519 key is 32 bytes")))
@@ -467,11 +535,11 @@ pub fn public_of(kem: Kem, sk: string) -> Result[string, Error] {
 }
 
 // DH(sk, pk) of the KEM.
-fn dh(kem: Kem, sk: string, pk: string) -> Result[string, Error] {
+fn dh(kem: Kem, sk: string, pk: string) -> string! {
     check_length("the public key", pk, kem.public_size())?
     return match kem {
         X25519 => {
-            match x25519.shared(sk, pk) {
+            match x25519.agree(sk, pk) {
                 Ok(s)  => Ok(s)
                 Err(e) => match e {
                     LowOrder => Err(LowOrder)
@@ -484,10 +552,25 @@ fn dh(kem: Kem, sk: string, pk: string) -> Result[string, Error] {
     }
 }
 
-fn extract_and_expand(kem: Kem, dh: string, kem_context: string) -> Result[string, Error] {
+// ExtractAndExpand: the shared secret of dh. The extracted key is wiped
+// once expanded from.
+fn extract_and_expand(kem: Kem, dh: string, kem_context: string) -> string! {
     let suite = kem_suite(kem)
-    let prk = labeled_extract(kem_kdf, suite, "", "eae_prk", dh)
-    return labeled_expand(kem_kdf, suite, prk, "shared_secret", kem_context, n_secret)
+    let mut prk = labeled_extract(kem_kdf, suite, "", "eae_prk", dh)
+    let r = labeled_expand(kem_kdf, suite, prk, "shared_secret", kem_context, n_secret)
+    forget(&prk)
+    return r
+}
+
+// a and b in one buffer reserved whole, so that no smaller one is left
+// behind holding a part of them: the caller wipes a and b, and the
+// result once used.
+fn joined(a: string, b: string) -> string {
+    let mut out = ""
+    out.reserve(a.len() + b.len())
+    out += a
+    out += b
+    return out
 }
 
 // Encap and AuthEncap from the randomness ikm_e, the KEM's Nrandom
@@ -495,110 +578,250 @@ fn extract_and_expand(kem: Kem, dh: string, kem_context: string) -> Result[strin
 // 9180's test vectors make it, and ML-KEM's and the hybrid's
 // EncapsDerand take it as it is. The shared secret and enc. sk_s is
 // empty for Encap.
-fn encap(kem: Kem, pk_r: string, ikm_e: string, sk_s: string) -> Result[(string, string), Error] {
+fn encap(kem: Kem, pk_r: string, ikm_e: string, sk_s: string) -> (string, string)! {
     if !kem.has_auth() && sk_s.len() > 0 { return Err(NoAuth(kem: kem.name())) }
     if kem == Kem.MlKem768X25519 { return hybrid_encap(pk_r, ikm_e) }
     if kem.is_mlkem() { return mlkem_encap(kem, pk_r, ikm_e) }
-    let (sk_e, pk_e) = derive_key_pair(kem, ikm_e)?
-    let mut d = dh(kem, sk_e, pk_r)?
+    // The ephemeral private key is wiped once its one DH is made; the
+    // DH outputs once the shared secret is made, and on an error.
+    let (sk, pk_e) = derive_key_pair(kem, ikm_e)?
+    let mut sk_e = sk
+    let first = dh(kem, sk_e, pk_r)
+    forget(&sk_e)
+    let mut d = first?
     let mut context = pk_e + pk_r
     if sk_s.len() > 0 {
-        d = d + dh(kem, sk_s, pk_r)?
-        context = context + public_of(kem, sk_s)?
+        let pk_s = match public_of(kem, sk_s) {
+            Ok(pk) => pk
+            Err(e) => {
+                forget(&d)
+                return Err(e)
+            }
+        }
+        let mut second = match dh(kem, sk_s, pk_r) {
+            Ok(x)  => x
+            Err(e) => {
+                forget(&d)
+                return Err(e)
+            }
+        }
+        let both = joined(d, second)
+        forget(&d)
+        forget(&second)
+        d = both
+        context = context + pk_s
     }
-    return Ok((extract_and_expand(kem, d, context)?, pk_e.copy()))
+    let shared_secret = extract_and_expand(kem, d, context)
+    forget(&d)
+    let secret = shared_secret?
+    return Ok((secret, pk_e))
 }
 
 // Decap and AuthDecap: the shared secret. pk_s is empty for Decap.
-fn decap(kem: Kem, enc: string, sk_r: string, pk_s: string) -> Result[string, Error] {
+fn decap(kem: Kem, enc: string, sk_r: string, pk_s: string) -> string! {
     if !kem.has_auth() && pk_s.len() > 0 { return Err(NoAuth(kem: kem.name())) }
     if kem == Kem.MlKem768X25519 { return hybrid_decap(enc, sk_r) }
     if kem.is_mlkem() { return mlkem_decap(kem, enc, sk_r) }
     check_length("the encapsulated key", enc, kem.enc_size())?
+    let pk_r = public_of(kem, sk_r)?
     let mut d = dh(kem, sk_r, enc)?
-    let mut context = enc + public_of(kem, sk_r)?
+    let mut context = enc + pk_r
     if pk_s.len() > 0 {
-        d = d + dh(kem, sk_r, pk_s)?
+        let mut second = match dh(kem, sk_r, pk_s) {
+            Ok(x)  => x
+            Err(e) => {
+                forget(&d)
+                return Err(e)
+            }
+        }
+        let both = joined(d, second)
+        forget(&d)
+        forget(&second)
+        d = both
         context = context + pk_s
     }
-    return extract_and_expand(kem, d, context)
+    let shared_secret = extract_and_expand(kem, d, context)
+    forget(&d)
+    return shared_secret
 }
 
 // --- The key schedule (RFC 9180, 5.1) ---------------------------------
 
 /// A context: the keys of one exchange, on the sender's side or the
-/// recipient's, and the sequence number of its next message.
+/// recipient's, and the sequence number of its next message. It cannot
+/// be copied: two copies would seal two messages under one nonce, which
+/// gives away both plaintexts' XOR and, with AES-GCM, the means to
+/// forge. A function that seals or opens through one takes it as
+/// `mut Context`, or keeps it; its keys are zeroed when it is dropped.
 pub struct Context {
     suite: Suite
-    key: string
-    base_nonce: string
     seq: u64
-    exporter: string
+    // The keys, in arrays the context alone holds, so that the drop
+    // reaches the bytes themselves: a string shares its buffer with
+    // every copy of it, and a wipe of one copy leaves the others.
+    @secret
+    key: [32]u8
+    key_len: int
+    @secret
+    base_nonce: [12]u8
+    @secret
+    exporter: [64]u8
+    exporter_len: int
+}
+
+fn (c: own Context) drop() {
+    // Wiped and emptied, the context dropped here again at the end of
+    // this function has nothing left to wipe, and stops.
+    if c.key_len == 0 && c.exporter_len == 0 { return }
+    let mut keys = c
+    subtle.wipe(&keys.key)
+    subtle.wipe(&keys.base_nonce)
+    subtle.wipe(&keys.exporter)
+    keys.key_len = 0
+    keys.exporter_len = 0
+}
+
+// The context of suite s over key, base_nonce and exporter, copied into
+// its arrays; the strings are wiped where they are this function's
+// alone (owned).
+fn context_of(s: Suite, key: string, base_nonce: string, exporter: string) -> Context {
+    let mut c = Context{ suite: s, seq: 0, key: [32]u8{}, key_len: key.len(), base_nonce: [12]u8{}, exporter: [64]u8{}, exporter_len: exporter.len() }
+    for i in 0..key.len() { c.key[i] = key[i] }
+    for i in 0..base_nonce.len() { c.base_nonce[i] = base_nonce[i] }
+    for i in 0..exporter.len() { c.exporter[i] = exporter[i] }
+    return c
+}
+
+// The first n bytes of xs as a string of its own, for a call that takes
+// a key as a string; the caller wipes it after the call (forget).
+fn secret_string(xs: []u8, n: int) -> string {
+    let mut out = ""
+    out.reserve(n)
+    for i in 0..n { out.push_byte(xs[i]) }
+    return out
+}
+
+// Wipes a secret this package made and holds alone: one still shared
+// would mean a copy escaped, which is a bug here.
+fn forget(s: mut string) {
+    if !subtle.wipe_string(&s) { panic("hpke: a copy of a secret is still held, so its wipe cannot reach it") }
 }
 
 // The mode: 0 base, 1 psk, 2 auth, 3 auth_psk.
-fn mode(psk: bool, auth: bool) -> size {
-    return (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
-}
+fn mode(psk: bool, auth: bool) -> int => (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
 
-fn key_schedule(s: Suite, m: size, shared: string, info: string, psk: string, psk_id: string) -> Result[Context, Error] {
+fn key_schedule(s: Suite, m: int, shared_secret: string, info: string, psk: string, psk_id: string) -> Context! {
     if (psk.len() == 0) != (psk_id.len() == 0) { return Err(PskInputs) }
     let suite = hpke_suite(s)
     if s.kdf.one_stage() {
-        // CombineSecrets_OneStage (draft-ietf-hpke-hpke-03, 5.1).
-        let secrets = prefixed("the pre-shared key", psk)? + prefixed("the shared secret", shared)?
+        // CombineSecrets_OneStage (draft-ietf-hpke-hpke-03, 5.1). The
+        // KDF's input, the pre-shared key and the shared secret, is
+        // wiped once derived from, and so are its two halves.
         let context = one(m) + prefixed("the pre-shared key's id", psk_id)? + prefixed("the info", info)?
+        let mut with_psk = prefixed("the pre-shared key", psk)?
+        let mut with_shared = match prefixed("the shared secret", shared_secret) {
+            Ok(x)  => x
+            Err(e) => {
+                forget(&with_psk)
+                return Err(e)
+            }
+        }
+        let mut secrets = with_psk + with_shared
+        forget(&with_psk)
+        forget(&with_shared)
         let nk = s.aead.nk()
         let n_nonce = if s.aead == Aead.ExportOnly { 0 } else { nn }
-        let secret = labeled_derive(s.kdf, suite, secrets, "secret", context, nk + n_nonce + s.kdf.nh())?
-        return Ok(Context{ suite: s, key: secret[0..nk].copy(), base_nonce: secret[nk..nk + n_nonce].copy(), seq: 0, exporter: secret[nk + n_nonce..secret.len()].copy() })
+        let derived = labeled_derive(s.kdf, suite, secrets, "secret", context, nk + n_nonce + s.kdf.nh())
+        forget(&secrets)
+        let mut secret = derived?
+        let c = context_of(s, secret[0..nk], secret[nk..nk + n_nonce], secret[nk + n_nonce..secret.len()])
+        forget(&secret)
+        return Ok(c)
     }
     let psk_id_hash = labeled_extract(s.kdf, suite, "", "psk_id_hash", psk_id)
     let info_hash = labeled_extract(s.kdf, suite, "", "info_hash", info)
     let context = one(m) + psk_id_hash + info_hash
-    let secret = labeled_extract(s.kdf, suite, shared, "secret", psk)
+    let mut secret = labeled_extract(s.kdf, suite, shared_secret, "secret", psk)
+    // The secret is wiped on every way out, an expansion's error too.
+    let keys = expand_keys(s, suite, secret, context)
+    forget(&secret)
+    let (k, n, x) = keys?
+    let mut key = k
+    let mut base_nonce = n
+    let mut exporter = x
+    let c = context_of(s, key, base_nonce, exporter)
+    forget(&key)
+    forget(&base_nonce)
+    forget(&exporter)
+    return Ok(c)
+}
+
+// The key, the base nonce and the exporter secret expanded from secret
+// (RFC 9180, 5.1). On an error, what was expanded before it is wiped
+// before the error goes up.
+fn expand_keys(s: Suite, suite: string, secret: string, context: string) -> (string, string, string)! {
     let mut key = ""
     let mut base_nonce = ""
     if s.aead != Aead.ExportOnly {
         key = labeled_expand(s.kdf, suite, secret, "key", context, s.aead.nk())?
-        base_nonce = labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn)?
+        base_nonce = match labeled_expand(s.kdf, suite, secret, "base_nonce", context, nn) {
+            Ok(b)  => b
+            Err(e) => {
+                forget(&key)
+                return Err(e)
+            }
+        }
     }
-    let exporter = labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh())?
-    return Ok(Context{ suite: s, key: key, base_nonce: base_nonce, seq: 0, exporter: exporter })
+    let exporter = match labeled_expand(s.kdf, suite, secret, "exp", context, s.kdf.nh()) {
+        Ok(x)  => x
+        Err(e) => {
+            forget(&key)
+            forget(&base_nonce)
+            return Err(e)
+        }
+    }
+    return Ok((key, base_nonce, exporter))
 }
 
 // The sender's side from the encapsulation's randomness: enc and the
 // context.
-fn sender_with(s: Suite, pk_r: string, info: string, opts: Options, ikm_e: string) -> Result[(string, Context), Error] {
+fn sender_with(s: Suite, pk_r: string, info: string, opts: Options, ikm_e: string) -> (string, Context)! {
     check_length("the recipient's public key", pk_r, s.kem.public_size())?
     let auth = opts.sender_private.len() > 0
     if auth && !s.kem.has_auth() { return Err(NoAuth(kem: s.kem.name())) }
     if auth { check_length("the sender's private key", opts.sender_private, s.kem.private_size())? }
-    let (shared, enc) = encap(s.kem, pk_r, ikm_e, opts.sender_private)?
-    let c = key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)?
-    return Ok((enc, c))
+    let (secret, enc) = encap(s.kem, pk_r, ikm_e, opts.sender_private)?
+    // The KEM's shared secret is wiped once the key schedule is made
+    // from it, whatever its outcome.
+    let mut shared_secret = secret
+    let c = key_schedule(s, mode(opts.psk.len() > 0, auth), shared_secret, info, opts.psk, opts.psk_id)
+    forget(&shared_secret)
+    // Bound before the tuple is built: a ? inside the tuple, after a
+    // value moved into it, leaves that value unfreed on its way out.
+    let ctx = c?
+    return Ok((enc, ctx))
 }
 
 /// The recipient's side of an exchange: the context that opens what
 /// the sender of enc seals, under the recipient's private key sk_r,
 /// in the mode `opts` names.
-pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -> Result[Context, Error] {
+pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -> Context! {
     check_length("the recipient's private key", sk_r, s.kem.private_size())?
     let auth = opts.sender_public.len() > 0
     if auth && !s.kem.has_auth() { return Err(NoAuth(kem: s.kem.name())) }
     if auth { check_length("the sender's public key", opts.sender_public, s.kem.public_size())? }
-    let shared = decap(s.kem, enc, sk_r, opts.sender_public)?
-    return key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)
+    let mut shared_secret = decap(s.kem, enc, sk_r, opts.sender_public)?
+    let c = key_schedule(s, mode(opts.psk.len() > 0, auth), shared_secret, info, opts.psk, opts.psk_id)
+    forget(&shared_secret)
+    return c
 }
 
 /// The base mode's options: no pre-shared key, no sender's key.
-pub fn base() -> Options {
-    return Options{ psk: "", psk_id: "", sender_private: "", sender_public: "" }
-}
+pub fn base() -> Options => Options{ psk: "", psk_id: "", sender_private: "", sender_public: "" }
 
 /// One message opened, under the recipient's private key: the base
 /// mode's single shot.
-pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, sealed: string) -> Result[string, Error] {
+pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, sealed: string) -> string! {
     let mut c = recipient(s, enc, sk_r, info, base())?
     return c.open(aad, sealed)
 }
@@ -607,16 +830,16 @@ pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, seal
 
 // base_nonce XOR I2OSP(seq, Nn).
 fn (c: Context) nonce() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..nn {
         let shift = 8 * (nn - 1 - i)
         let b: u8 = if shift < 64 { u8.truncate(c.seq >> (shift as u64)) } else { 0 }
         sb.push_byte(c.base_nonce[i] ^ b)
     }
-    return sb.into_string()
+    return sb
 }
 
-fn (c: mut Context) next() -> Result[(), Error] {
+fn (c: mut Context) next() -> ()! {
     if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
     c.seq += 1
     return Ok
@@ -625,16 +848,21 @@ fn (c: mut Context) next() -> Result[(), Error] {
 /// The next message sealed with aad, which is authenticated and not
 /// encrypted. The recipient opens messages in the order they were
 /// sealed.
-pub fn (c: mut Context) seal(aad: string, plaintext: string) -> Result[string, Error] {
+pub fn (c: mut Context) seal(aad: string, plaintext: string) -> string! {
     if c.suite.aead == Aead.ExportOnly { return Err(NoAead) }
     if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
     let n = c.nonce()
+    let mut key = secret_string(c.key[..], c.key_len)
     let r = match c.suite.aead {
-        Aes128Gcm        => aesgcm.seal(c.key, n, plaintext, aad)
-        Aes256Gcm        => aesgcm.seal(c.key, n, plaintext, aad)
-        ChaCha20Poly1305 => chacha20poly1305.seal(c.key, n, plaintext, aad)
-        ExportOnly       => return Err(NoAead)
+        Aes128Gcm        => aesgcm.seal(key, n, plaintext, aad)
+        Aes256Gcm        => aesgcm.seal(key, n, plaintext, aad)
+        ChaCha20Poly1305 => chacha20poly1305.seal(key, n, plaintext, aad)
+        ExportOnly       => {
+            forget(&key)
+            return Err(NoAead)
+        }
     }
+    forget(&key)
     let out = r or return Err(Seal(detail: "the AEAD refused the message"))
     c.next()?
     return Ok(out)
@@ -643,16 +871,21 @@ pub fn (c: mut Context) seal(aad: string, plaintext: string) -> Result[string, E
 /// The next message opened, with the aad it was sealed with. A
 /// message that is not authentic, or not the next, is `Open`, and the
 /// sequence number does not move.
-pub fn (c: mut Context) open(aad: string, sealed: string) -> Result[string, Error] {
+pub fn (c: mut Context) open(aad: string, sealed: string) -> string! {
     if c.suite.aead == Aead.ExportOnly { return Err(NoAead) }
     if c.seq == 0xFFFF_FFFF_FFFF_FFFF { return Err(MessageLimit) }
     let n = c.nonce()
+    let mut key = secret_string(c.key[..], c.key_len)
     let r: Result[string, aead.Error] = match c.suite.aead {
-        Aes128Gcm        => aesgcm.open(c.key, n, sealed, aad)
-        Aes256Gcm        => aesgcm.open(c.key, n, sealed, aad)
-        ChaCha20Poly1305 => chacha20poly1305.open(c.key, n, sealed, aad)
-        ExportOnly       => return Err(NoAead)
+        Aes128Gcm        => aesgcm.open(key, n, sealed, aad)
+        Aes256Gcm        => aesgcm.open(key, n, sealed, aad)
+        ChaCha20Poly1305 => chacha20poly1305.open(key, n, sealed, aad)
+        ExportOnly       => {
+            forget(&key)
+            return Err(NoAead)
+        }
     }
+    forget(&key)
     let out = r or return Err(Open)
     c.next()?
     return Ok(out)
@@ -661,16 +894,18 @@ pub fn (c: mut Context) open(aad: string, sealed: string) -> Result[string, Erro
 /// A secret of n bytes bound to the exchange and to exporter_context:
 /// both sides export the same. At most 255 digests of the KDF, or 65535
 /// bytes of a one-stage one.
-pub fn (c: Context) export(exporter_context: string, n: size) -> Result[string, Error] {
-    if c.suite.kdf.one_stage() {
-        return labeled_derive(c.suite.kdf, hpke_suite(c.suite), c.exporter, "sec", exporter_context, n)
+pub fn (c: Context) export(exporter_context: string, n: int) -> string! {
+    if !c.suite.kdf.one_stage() && n > 255 * c.suite.kdf.nh() { return Err(TooLong(asked: n)) }
+    let mut exporter = secret_string(c.exporter[..], c.exporter_len)
+    let r = if c.suite.kdf.one_stage() {
+        labeled_derive(c.suite.kdf, hpke_suite(c.suite), exporter, "sec", exporter_context, n)
+    } else {
+        labeled_expand(c.suite.kdf, hpke_suite(c.suite), exporter, "sec", exporter_context, n)
     }
-    if n > 255 * c.suite.kdf.nh() { return Err(TooLong(asked: n)) }
-    return labeled_expand(c.suite.kdf, hpke_suite(c.suite), c.exporter, "sec", exporter_context, n)
+    forget(&exporter)
+    return r
 }
 
 /// The context's sequence number: how many messages it has sealed or
 /// opened.
-pub fn (c: Context) sequence() -> u64 {
-    return c.seq
-}
+pub fn (c: Context) sequence() -> u64 => c.seq

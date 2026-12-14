@@ -1,6 +1,6 @@
 import "strings"
 
-fn order(c: Cache) -> string { return strings.join(c.keys(), " ") }
+fn order(c: Cache) -> string => strings.join(c.keys(), " ")
 
 @test fn evicts() {
     let mut c = Cache.new(2)

@@ -5,21 +5,21 @@ enum Node {
     Text(string)
     If(then: List[Node], otherwise: List[Node])
 }
-fn count(nodes: List[Node]) -> size {
-    let mut n: size = 0
+fn count(nodes: List[Node]) -> int {
+    let mut n: int = 0
     for node in nodes {
         match node {
-            Text(_)             => { n += 1 }
-            If(then, otherwise) => { n += count(if then.len() > 0 { then } else { otherwise }) }
+            Text(_)             => n += 1
+            If(then, otherwise) => n += count(if then.len() > 0 { then } else { otherwise })
         }
     }
     return n
 }
 fn main() {
-    let mut then = List[Node]()
+    let mut then = [Node][]
     then.push(Node.Text("yes"))
-    let mut tree = List[Node]()
-    tree.push(Node.If(then: then, otherwise: List[Node]()))
-    print(f"{count(tree)}")
-    print(f"{count(tree)}")
+    let mut tree = [Node][]
+    tree.push(Node.If(then: then, otherwise: [Node][]))
+    println(f"{count(tree)}")
+    println(f"{count(tree)}")
 }

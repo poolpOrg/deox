@@ -11,14 +11,14 @@ enum Value {
     Bool(bool)
     Nil
     Pair(ref Value, ref Value)
-    Lambda(params: ref Value, body: ref Value, env: ref mut Env)
+    Lambda(params: ref Value, body: ref Value, env: shared Env)
     Builtin(string)
     Fail(string)
 }
 
 struct Env {
     vars: Option[ref Binding]
-    parent: Option[ref mut Env]
+    parent: Option[shared Env]
 }
 
 struct Binding {
@@ -30,11 +30,11 @@ struct Binding {
 fn show(v: ref Value) -> string {
     return match v {
         Num(n)          => f"{n}"
-        Sym(s)          => s.copy()
+        Sym(s)          => s
         Bool(b)         => if b { "#t" } else { "#f" }
         Nil             => "()"
         Pair(_, _)      => {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             let mut at = v.copy()
             loop {
                 let next = match at {
@@ -55,15 +55,15 @@ fn show(v: ref Value) -> string {
 
 fn tokenize(src: string) -> List[string] {
     let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut it = strings.fields(spaced)
     while let Some(t) = it.next() { out.push(t) }
     return out
 }
 
-fn parse(tokens: List[string], pos: mut size) -> ref Value {
+fn parse(tokens: List[string], pos: mut int) -> ref Value {
     let tok = match tokens.get(pos) {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => return ref Value.Fail("unexpected end of input")
     }
     pos += 1
@@ -78,7 +78,7 @@ fn parse(tokens: List[string], pos: mut size) -> ref Value {
 }
 
 // The items up to the closing parenthesis, as a chain of pairs.
-fn parse_list(tokens: List[string], pos: mut size) -> ref Value {
+fn parse_list(tokens: List[string], pos: mut int) -> ref Value {
     match tokens.get(pos) {
         Some(t) => { if t == ")" { pos += 1; return ref Value.Nil } }
         None    => return ref Value.Fail("missing )")
@@ -92,7 +92,7 @@ fn parse_list(tokens: List[string], pos: mut size) -> ref Value {
 
 // ---- environments
 
-fn lookup(env: ref mut Env, name: string) -> Option[ref Value] {
+fn lookup(env: shared Env, name: string) -> Option[ref Value] {
     let mut b = env.vars.copy()
     loop {
         let next = match b {
@@ -105,24 +105,20 @@ fn lookup(env: ref mut Env, name: string) -> Option[ref Value] {
         b = next
     }
     return match env.parent {
-        Some(p) => lookup(p.copy(), name)
+        Some(p) => lookup(p, name)
         None    => None
     }
 }
 
-fn define(env: ref mut Env, name: string, v: ref Value) {
-    env.vars = Some(ref Binding{ name: name.copy(), value: v.copy(), next: env.vars.copy() })
+fn define(env: shared Env, name: string, v: ref Value) {
+    env.vars = Some(ref Binding{ name: name, value: v.copy(), next: env.vars.copy() })
 }
 
-fn child_env(parent: ref mut Env) -> ref mut Env {
-    return ref mut Env{ vars: None, parent: Some(parent.copy()) }
-}
+fn child_env(parent: shared Env) -> shared Env => shared Env{ vars: None, parent: Some(parent) }
 
 // ---- evaluation
 
-fn fail(msg: own string) -> ref Value {
-    return ref Value.Fail(msg)
-}
+fn fail(msg: string) -> ref Value => ref Value.Fail(msg)
 
 fn nth(v: ref Value, n: int) -> Option[ref Value] {
     let mut at = v.copy()
@@ -225,12 +221,12 @@ fn apply_builtin(name: string, args: ref Value) -> ref Value {
 }
 
 // The values of the items of a list, each evaluated in env, as a list.
-fn eval_list(items: ref Value, env: ref mut Env) -> ref Value {
+fn eval_list(items: ref Value, env: shared Env) -> ref Value {
     match items {
         Pair(x, rest) => {
-            let v = eval(x.copy(), env.copy())
+            let v = eval(x.copy(), env)
             if let Fail(_) = v { return v }
-            let vs = eval_list(rest.copy(), env.copy())
+            let vs = eval_list(rest.copy(), env)
             if let Fail(_) = vs { return vs }
             return ref Pair(v, vs)
         }
@@ -238,14 +234,14 @@ fn eval_list(items: ref Value, env: ref mut Env) -> ref Value {
     }
 }
 
-fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
+fn eval(expr: ref Value, env: shared Env) -> ref Value {
     match expr {
         Sym(name)        => return lookup(env, name) or fail(f"unbound symbol {name}")
         Pair(head, rest) => {
             if let Sym(form) = head {
                 if form == "quote" { return nth(rest.copy(), 0) or ref Value.Nil }
                 if form == "if" {
-                    let test = eval(nth(rest.copy(), 0) or return fail("if needs a test"), env.copy())
+                    let test = eval(nth(rest.copy(), 0) or return fail("if needs a test"), env)
                     if let Fail(_) = test { return test }
                     let branch = match test {
                         Bool(false) => 2
@@ -257,7 +253,7 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                     let target = nth(rest.copy(), 0) or return fail("bad define")
                     match target {
                         Sym(name)           => {
-                            let v = eval(nth(rest.copy(), 1) or return fail("bad define"), env.copy())
+                            let v = eval(nth(rest.copy(), 1) or return fail("bad define"), env)
                             if let Fail(_) = v { return v }
                             define(env, name, v)
                             return target.copy()
@@ -265,11 +261,11 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                         Pair(fname, params) => {
                             // (define (name params...) body)
                             let name = match fname {
-                                Sym(n) => n.copy()
+                                Sym(n) => n
                                 _      => return fail("define needs a name")
                             }
                             let body = nth(rest.copy(), 1) or return fail("define needs a body")
-                            define(env.copy(), name, ref Value.Lambda(params: params.copy(), body: body, env: env.copy()))
+                            define(env, name, ref Value.Lambda(params: params.copy(), body: body, env: env))
                             return fname.copy()
                         }
                         _                   => return fail("bad define")
@@ -278,7 +274,7 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                 if form == "lambda" {
                     let params = nth(rest.copy(), 0) or return fail("lambda needs a parameter list")
                     let body = nth(rest.copy(), 1) or return fail("lambda needs a body")
-                    return ref Value.Lambda(params: params, body: body, env: env.copy())
+                    return ref Value.Lambda(params: params, body: body, env: env)
                 }
                 if form == "begin" {
                     let mut last = ref Value.Nil
@@ -286,7 +282,7 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                     loop {
                         let next = match at {
                             Pair(x, more) => {
-                                last = eval(x.copy(), env.copy())
+                                last = eval(x.copy(), env)
                                 if let Fail(_) = last { return last }
                                 more.copy()
                             }
@@ -298,9 +294,9 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                 }
             }
             // A call: the operator, then the operands.
-            let op = eval(head.copy(), env.copy())
+            let op = eval(head.copy(), env)
             if let Fail(_) = op { return op }
-            let args = eval_list(rest.copy(), env.copy())
+            let args = eval_list(rest.copy(), env)
             if let Fail(_) = args { return args }
             match op {
                 Builtin(name) => return apply_builtin(name, args)
@@ -308,14 +304,14 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
                     if length(params.copy()) != length(args.copy()) {
                         return fail(f"expected {length(params.copy())} arguments, got {length(args.copy())}")
                     }
-                    let frame = child_env(closed.copy())
+                    let frame = child_env(closed)
                     let mut p = params.copy()
                     let mut v = args.copy()
                     loop {
                         let (np, nv) = match p {
                             Pair(name, more) => match v {
                                 Pair(x, vs) => {
-                                    if let Sym(s) = name { define(frame.copy(), s, x.copy()) }
+                                    if let Sym(s) = name { define(frame, s, x.copy()) }
                                     (more.copy(), vs.copy())
                                 }
                                 _           => break
@@ -334,10 +330,10 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
     }
 }
 
-fn global_env() -> ref mut Env {
-    let env = ref mut Env{ vars: None, parent: None }
+fn global_env() -> shared Env {
+    let env = shared Env{ vars: None, parent: None }
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
-        define(env.copy(), name, ref Value.Builtin(name.copy()))
+        define(env, name, ref Value.Builtin(name))
     }
     return env
 }
@@ -346,12 +342,12 @@ fn global_env() -> ref mut Env {
 fn run(src: string) -> string {
     let env = global_env()
     let tokens = tokenize(src)
-    let mut pos: size = 0
+    let mut pos: int = 0
     let mut last = ""
     while pos < tokens.len() {
         let expr = parse(tokens, &pos)
         if let Fail(_) = expr { return show(expr) }
-        let v = eval(expr, env.copy())
+        let v = eval(expr, env)
         last = show(v.copy())
         if let Fail(_) = v { return last }
     }
@@ -366,5 +362,5 @@ fn main() {
         f"(define (fib n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib {n})",
         f"(define (range a b) (if (< a b) (cons a (range (+ a 1) b)) (quote ()))) (define (map f xs) (if (null? xs) (quote ()) (cons (f (car xs)) (map f (cdr xs))))) (define (sum xs) (if (null? xs) 0 (+ (car xs) (sum (cdr xs))))) (sum (map (lambda (x) (* x x)) (range 0 {n * 100})))",
     ]
-    for p in programs { print(run(p)) }
+    for p in programs { println(run(p)) }
 }

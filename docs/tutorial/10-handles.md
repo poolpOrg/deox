@@ -41,7 +41,7 @@ struct Folder {
 }
 
 fn add_child(parent: ref mut Folder, name: string) -> ref mut Folder {
-    let child = ref mut Folder{ name: name.copy(), parent: Some(weak parent), children: List() }
+    let child = ref mut Folder{ name: name, parent: Some(weak parent), children: [] }
     parent.children.push(child.copy())
     return child
 }
@@ -53,7 +53,7 @@ fn path(f: ref mut Folder) -> string {
     }
     return match up {
         Some(p) => f"{path(p)}/{f.name}"
-        None    => f.name.copy()
+        None    => f.name
     }
 }
 
@@ -61,17 +61,17 @@ fn main() {
     let two = ref Expr.Num(value: 2)
     let sum = ref Expr.Add(left: two.copy(), right: ref Num(value: 3))
     let product = ref Expr.Mul(left: sum, right: two)  // two is shared by both nodes
-    print(f"(2 + 3) * 2 = {eval(product)}")
+    println(f"(2 + 3) * 2 = {eval(product)}")
 
-    let root = ref mut Folder{ name: "root", parent: None, children: List() }
+    let root = ref mut Folder{ name: "root", parent: None, children: [] }
     let src = add_child(root, "src")
     let std = add_child(src, "std")
     std.name = "lib"  // assignment through a ref mut
-    print(path(std))
-    print(f"{root.children.len()} child, {src.children.len()} grandchild")
+    println(path(std))
+    println(f"{root.children.len()} child, {src.children.len()} grandchild")
 
     let back = weak std
-    print(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
+    println(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
 }
 ```
 
@@ -84,10 +84,12 @@ still there
 
 ## Reading the example
 
-`Expr` is recursive, so its children must be behind a handle: an enum
-cannot contain itself by value. `two` is shared by two nodes, which
-plain ownership could not express; `two.copy()` copies the handle, not
-the number. `match e` on a `ref Expr` looks through the handle.
+`Expr` is recursive, and it could hold its children by value,
+`Add(left: Expr, right: Expr)`: the compiler keeps a recursive field
+in a counted cell of its own (SPEC §11.7). It holds them behind a
+handle here because a node is an object that several parents share:
+`two` is one node used by two, and `two.copy()` copies the handle, not
+the node. `match e` on a `ref Expr` looks through the handle.
 
 `Folder` is the classic parent and child shape. The way down is strong
 and the way up is weak. If both were strong the two objects would keep
@@ -98,8 +100,9 @@ cycles, but a weak back-pointer says what you mean and costs nothing.
 object can both do this, so the exclusivity the compiler proves for
 plain values is checked while the program runs: changing an object
 through one handle while a borrow taken through another is still alive
-panics. Keep borrows through handles short, or copy what you read
-(`h.name.copy()`).
+panics. A `let` of a value read through a handle is a copy from the
+start (`let name = h.name`) and is never in the way; the bindings of a
+`match` and a `for` loop through a handle are borrows, to keep short.
 
 ## When to reach for one
 

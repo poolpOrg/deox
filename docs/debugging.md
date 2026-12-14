@@ -45,7 +45,7 @@ echo "command script import $(deox lldb-script)" >> ~/.lldbinit
 (gdb) deox-locals
 s = "h\u{E9}llo\n\"q\""
 empty = ""
-sb = strbuf("abc")
+sb = "abc"
 xs = List[int] (len 3, cap 8) = {10, 20, 30}
 names = List[string] (len 2, cap 8) = {"ann", "bob"}
 arr = [4]int = {1, 2, 3, 4}
@@ -219,6 +219,19 @@ c = chan(len 0, cap 0, 1 task sending)
 Everything above works on a core except running. Where the core goes is
 the system's choice (`/proc/sys/kernel/core_pattern` on Linux; many
 distributions hand it to a collector such as `coredumpctl`).
+
+`deox test` is the exception: it runs its test binaries with the soft
+limit on core files at one byte, so a test that panics leaves no core.
+Tests panic on purpose by the thousand, and where the pattern is a
+pipe to a collector the kernel starts it for each abort, whatever the
+collector then keeps; a limit of zero does not stop a piped pattern,
+one byte does. To get the core of a test that crashes, leave the limit
+alone:
+
+```sh
+ulimit -c unlimited
+DEOX_TEST_CORES=1 deox test DIR
+```
 
 ## lldb
 

@@ -1,0 +1,14 @@
+firstchange.dx:14:17: a, a List[int], is copied to bind to b
+firstchange.dx:15:5: b's List[int], shared with a since line 14, is copied whole here, its first change, since a still holds it; a later change is made in place
+firstchange.dx:23:17: a, a List[int], is copied to bind to b
+firstchange.dx:25:5: b's List[int], shared with a since line 23, is copied whole here, its first change, since a still holds it; a later change is made in place
+firstchange.dx:33:17: a, a List[int], is copied to bind to b
+firstchange.dx:35:5: b's List[int], shared with a since line 33, is copied whole here, its first change, since c still holds it; a later change is made in place
+firstchange.dx:43:17: a, a List[int], is copied to bind to b
+firstchange.dx:54:17: a, a List[int], is copied to bind to b
+firstchange.dx:62:17: a, a List[int], is copied to bind to b
+firstchange.dx:73:17: a, a List[int], is copied to bind to b
+firstchange.dx:85:18: xs, a List[int], is copied to be bound to a variable
+firstchange.dx:86:5: ys's List[int], shared with xs since line 85, is copied whole here, its first change, since xs still holds it; a later change is made in place
+firstchange.dx:93:9: g is a copy of the handle f, an increment: both reach one Folder, so a change through either is seen through the other
+firstchange.dx:100:9: first is lent from xs: no count is taken, and xs may not change while first is used

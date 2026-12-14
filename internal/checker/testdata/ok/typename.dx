@@ -6,9 +6,9 @@ struct Pair {
     hi: u64
 }
 
-fn u64() -> u64 { return 7 }
+fn u64() -> u64 => 7
 
-fn string(n: u64) -> string { return f"<{n}>" }
+fn string(n: u64) -> string => f"<{n}>"
 
 fn total(xs: List[u64]) -> u64 {
     let mut sum: u64 = 0
@@ -26,8 +26,8 @@ fn main() {
     let yes: bool = bool > 2
     let p = Pair{ lo: u64(), hi: widen(1) }
     let name: string = string(p.lo)
-    let mut xs = List[u64]()
+    let mut xs = [u64][]
     xs.push(p.lo)
     xs.push(p.hi)
-    print(f"{name} {total(xs)} {p.hi} {yes}")
+    println(f"{name} {total(xs)} {p.hi} {yes}")
 }

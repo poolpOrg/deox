@@ -56,7 +56,7 @@ func TestBind(t *testing.T) {
 		"extern \"c\" fn demo_measure(h: *demo_holder, v: *mut demo_value, f: *mut demo_flags) -> ffi.c_ulong",
 		"// A union of C's: read a member through a pointer to it.\n@c @align(8) @size(8) struct demo_value {\n    @offset(0) bytes: [8]u8\n}",
 		"@bits(u32) struct demo_flags_bits0 {\n    a: u1\n    b: u3\n    _: u28\n}\n\n@c @size(4) struct demo_flags {\n    @offset(0) bits0: demo_flags_bits0\n}",
-		"// demo_precise is not bound: C's long double has no deoxlang type",
+		"// demo_precise is not bound: C's long double has no deox type",
 		"extern \"c\" fn demo_type_names(type: ffi.c_int, fn_: ffi.c_int, a2: *mut ffi.c_char) -> ffi.c_int",
 		"@c @size(16) struct demo_holder {\n    @offset(0) v: demo_value\n    @offset(8) n: ffi.c_int\n}",
 	} {
@@ -358,7 +358,7 @@ func TestBindVectors(t *testing.T) {
 		"@c @align(16) @size(32) struct with_vec {\n    @offset(0) a: [4]ffi.c_float\n    @offset(16) b: ffi.c_float\n}",
 		"@c @align(16) @size(16) struct with_ivec {\n    @offset(0) lanes: [4]ffi.c_int\n}",
 		"extern \"c\" fn vec_first(p: *with_vec) -> ffi.c_float",
-		"// vec_add is not bound: a SIMD vector of 4 elements is passed in a vector register, which deoxlang has no type for",
+		"// vec_add is not bound: a SIMD vector of 4 elements is passed in a vector register, which deox has no type for",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in:\n%s", want, text)

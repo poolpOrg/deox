@@ -3,11 +3,11 @@ import "strings"
 @test fn squares() -> Result[(), Error] {
     assert(check(3)? == 9, "3")
     assert(check(0)? == 0, "0")
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 1..=100 { xs.push(i) }
     let got = check_all(xs)?
     assert(got == 338350, f"sum of squares: {got}")
-    assert(check_all(List[int]())? == 0, "none")
+    assert(check_all([int][])? == 0, "none")
     return Ok
 }
 
@@ -16,7 +16,7 @@ import "strings"
         Ok(_)  => panic("-4")
         Err(e) => assert(e.message() == "negative: -4", e.message())
     }
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     xs.push(-2)
     xs.push(3)

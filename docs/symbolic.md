@@ -21,7 +21,7 @@ the REPL and the Jupyter kernel.
 ## Why
 
 The site says it outright (htdocs/for-you.html and
-htdocs/personas.html, the maths sections): deoxlang has no computer
+htdocs/personas.html, the maths sections): deox has no computer
 algebra or symbolic maths. A mathematician who wants the derivative of
 `x**2 * sin(x)`, the Taylor series of `exp(x) * cos(x)` to order 6, or
 `(x + y)**5` expanded, opens SymPy. Every numeric library in std
@@ -33,7 +33,7 @@ solving, limits and simplification heuristics. The core underneath
 them is small and well understood: expression trees in a canonical
 form, the rules of calculus, and polynomial algorithms. GiNaC and
 SymEngine are each that core, in C++, and are used for real work. This
-sketch is that core in deoxlang.
+sketch is that core in deox.
 
 ## How others do it
 
@@ -69,7 +69,7 @@ assumptions, rule bases, and pattern matching.
 
 ## The design
 
-One package, `std/math/sym`, in deoxlang, over `rational.Rational` and
+One package, `std/math/sym`, in deox, over `rational.Rational` and
 #554's polynomials. No compiler change is foreseen.
 
 ### The expression type
@@ -152,10 +152,13 @@ canonical form. The explicit operations, each promising what it says:
 
 - `expand(e)`: products and integer powers of sums multiplied out, and
   `exp(a + b)` left alone (an open question).
-- `factor(e)`: a polynomial in one symbol over the rationals factored
-  into irreducibles by #554's `factor`. A polynomial in several
-  symbols has its content and its square-free part taken out, but is
-  not fully factored, which is a later step if asked for.
+- `factor(e)`: a rational function's numerator and denominator
+  factored into irreducibles over the rationals. In one symbol that
+  is #554's `factor`; in several, `math/poly`'s `mfactor`
+  (docs/factoring.md), so `x**2*y**2 - 1` gives `(x*y - 1)*(x*y +
+  1)`. Each factor is signed as SymPy signs it: its leading
+  coefficient positive in lex order, over the generators in SymPy's
+  order (x, y and z first).
 - `cancel(e)`: a rational function as `p/q`, both expanded, with
   their gcd divided out and `q`'s leading coefficient 1.
 - `together(e)`: one fraction over a common denominator, not
@@ -192,10 +195,10 @@ multivariate type.
   #556's `exact.Matrix[Expr]` gives symbolic determinants and
   inverses through Bareiss and Gauss–Jordan, and `Poly[Expr]` is
   well-defined. `/` by zero panics; `checked_div` returns `None`.
-- `sym.parse(s: string) -> Result[Expr, Error]` reads deoxlang's
+- `sym.parse(s: string) -> Result[Expr, Error]` reads deox's
   expression syntax: `**`, `*`, `/`, `+`, `-`, parentheses, names,
   calls of the functions above, and decimal numbers read exactly
-  (`0.1` is `1/10`, as a deoxlang literal is). `Error` gives the byte
+  (`0.1` is `1/10`, as a deox literal is). `Error` gives the byte
   offset and what was expected.
 - `format()` writes the same syntax back, `x**2 + 2*x*y + y**2`, so
   `parse(e.format()) == e` holds for every expression. That property is
@@ -217,8 +220,8 @@ multivariate type.
   rewriting is left out.
 - `eval_exact(e) -> Option[Rational]`: the value of an expression of
   numbers only, without functions or irrational powers, else `None`.
-- `eval_f64(e, env: Map[string, f64]) -> Result[f64, Error]` and
-  `eval_c64` over `Complex[f64]`, the functions by std/math and
+- `eval_f64(e, env: Map[string, float]) -> Result[float, Error]` and
+  `eval_c64` over `Complex[float]`, the functions by std/math and
   std/math/complex. `lambdify(e, vars)` returns a closure for a hot
   loop, evaluating a tree flattened once into a stack program.
 - `series(e, x, at: Expr, n: u32) -> Series`: the Taylor or Laurent
@@ -254,7 +257,7 @@ does the same. Nothing in the REPL or the kernel changes.
 - `simplify` beyond `cancel` and `factor`: trigonometric, power and
   logarithm heuristics.
 - Pattern matching and rewriting rules, and SymPy's algebraic `subs`.
-- Floats in expressions, and evaluation to more digits than `f64`.
+- Floats in expressions, and evaluation to more digits than `float`.
 - Matrices of expressions beyond what `exact.Matrix[Expr]` gives.
 
 Each is an extension that could build on this core.
@@ -273,7 +276,7 @@ sym: series of log(x) about 0 needs a Puiseux series, which is not built
 
 - **Binding SymEngine or GiNaC.** C++ libraries through an FFI that
   speaks C, with their own builds on every target, and GiNaC is GPL.
-  std's numbers are deoxlang, and this would be the one that is not.
+  std's numbers are deox, and this would be the one that is not.
 - **Unevaluated trees, simplified on demand,** as Mathematica holds
   `HoldForm`. Equality would depend on when `simplify` ran; with a
   canonical form at construction it never does.
@@ -397,12 +400,12 @@ prints its version, in a scratchpad venv.
      y = -5/4, z = 5/2.
 
    Of the 4,000 values:
-   - **3,661 are real in f64.** Each is within its own first-order
+   - **3,661 are real in float.** Each is within its own first-order
      rounding-error bound of SymPy's 30-digit value: the bound carries
      every operand's error through each operation, in the order
      `eval_f64` computes, as the test computes it. 3,638 are within 4
      ulps. The rest lose digits to cancellation, as any evaluation in
-     f64 in that order does.
+     float in that order does.
    - **333 are complex.** `eval_c64` gives them to 1e-12.
    - **6 are real through a complex value,** `acos(3/2)**2` for one.
      `eval_f64` gives NaN for them, and `eval_c64` the value.
@@ -567,7 +570,7 @@ prints its version, in a scratchpad venv.
 ## Open questions
 
 - **Floats in expressions.** SymPy has `Float` nodes of any precision.
-  An `f64` node would make the canonical form depend on rounding:
+  A `float` node would make the canonical form depend on rounding:
   `0.1 + 0.2` and `0.3`. Leaving floats out keeps `==` exact; `eval_f64`
   is where floats enter.
 - **`exp(a + b)` and `log(a*b)`.** Expanding them is right for `exp`
@@ -582,6 +585,6 @@ prints its version, in a scratchpad venv.
   multiprecision float, which std does not have; `decimal.Decimal`
   covers `+ - * /` and none of the functions.
 - **Speed.** SymEngine is ten to a hundred times faster than SymPy, by
-  hashing, sharing and no interpretation overhead. Whether deoxlang's
+  hashing, sharing and no interpretation overhead. Whether deox's
   `ref` trees reach SymEngine's speed, and whether hash-consing (one
   node per distinct subtree) pays, is step 2's measurement.

@@ -13,9 +13,9 @@
 struct Rfc {
     password: string
     salt: string
-    n: size
-    r: size
-    p: size
+    n: int
+    r: int
+    p: int
     key: string
 }
 
@@ -28,12 +28,12 @@ let rfc: [3]Rfc = [
 let grid = "774ddefff203a3dbcf6b6e528c869a64f9b068ec99271790ebdcfc34c1dfa7b4"  // 81 keys
 
 struct Case {
-    password: size
-    salt: size
-    n: size
-    r: size
-    p: size
-    len: size
+    password: int
+    salt: int
+    n: int
+    r: int
+    p: int
+    len: int
     key: string
 }
 

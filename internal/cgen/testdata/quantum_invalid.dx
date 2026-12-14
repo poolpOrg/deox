@@ -1,0 +1,80 @@
+import "math"
+import "math/random"
+import "math/complex"
+import "os"
+import "quantum"
+
+fn main() {
+    let mode = os.args()[1]
+    if mode == "count-low" { let state = quantum.basis_zero(0, 32); println(state.qubits()); return }
+    if mode == "count-high" { let state = quantum.basis_zero(31, int.max); println(state.qubits()); return }
+    if mode == "budget" { let state = quantum.basis_zero(2, 63); println(state.qubits()); return }
+    if mode == "negative-budget" { let state = quantum.basis_zero(1, -1); println(state.qubits()); return }
+    let mut state = quantum.basis_zero(2, 64)
+    if mode == "target-low" { state.apply(quantum.x(), -1) }
+    if mode == "target-high" { state.apply(quantum.x(), 2) }
+    if mode == "control-low" { state.controlled(quantum.x(), -1, 0) }
+    if mode == "control-high" { state.controlled(quantum.x(), 2, 0) }
+    if mode == "equal" { state.controlled(quantum.x(), 0, 0) }
+    if mode == "sample-low" { println(state.measure(0, -0.1)) }
+    if mode == "sample-high" { println(state.measure(0, 1.0)) }
+    if mode == "sample-nan" { println(state.measure(0, math.nan())) }
+    if mode == "sample-inf" { println(state.measure(0, math.inf())) }
+    if mode == "measure-target" { println(state.measure(2, 0.5)) }
+    if mode == "amplitude-low" { println(state.amplitude(-1)) }
+    if mode == "amplitude-high" { println(state.amplitude(4)) }
+    let bad = quantum.Gate{ a: complex.of(2.0, 0.0), b: complex.of(0.0, 0.0), c: complex.of(0.0, 0.0), d: complex.of(2.0, 0.0) }
+    if mode == "gate" { state.apply(bad, 0) }
+    if mode == "controlled-gate" { state.controlled(bad, 0, 1) }
+    if mode == "circuit-count" { let c = quantum.circuit(31, 0); println(c.qubits()) }
+    if mode == "circuit-bits" { let c = quantum.circuit(1, 31); println(c.classical_bits()) }
+    let mut c = quantum.circuit(2, 1)
+    if mode == "circuit-wire" { c.apply(quantum.x(), 2) }
+    if mode == "circuit-bit" { c.measure(0, 1) }
+    if mode == "circuit-duplicate" { c.multi_controlled(quantum.x(), [0, 0], 1) }
+    if mode == "circuit-overlap" { c.multi_controlled(quantum.x(), [1], 1) }
+    if mode == "circuit-gate" { c.apply(bad, 0) }
+    if mode == "circuit-swap" { c.swap(0, 0) }
+    if mode == "circuit-append" { c.append(quantum.circuit(1, 1)) }
+    if mode == "circuit-size" { let mut small = quantum.basis_zero(1, 32); c.run_unitary(&small) }
+    if mode == "circuit-nonunitary" { c.measure(0, 0); c.run_unitary(&state) }
+    if mode == "circuit-shots" { println(c.shots(-1, 0, 64)) }
+    if mode == "qft-empty" { c.qft([]) }
+    if mode == "qft-repeat" { c.qft([0, 0]) }
+    if mode == "qft-wire" { c.qft([2]) }
+    if mode == "mark-basis" { c.mark_basis([0], 2) }
+    if mode == "phase-length" { c.phase_estimation([], [0]) }
+    let mut power = quantum.circuit(2, 1)
+    if mode == "phase-overlap" { power.apply(quantum.x(), 0); c.phase_estimation([power], [0]) }
+    if mode == "phase-nonunitary" { power.measure(1, 0); c.phase_estimation([power], [0]) }
+    if mode == "grover-count" { let result = quantum.grover(power, [0], -1); println(result.qubits()) }
+    if mode == "grover-oracle" { power.reset(0); let result = quantum.grover(power, [0], 1); println(result.qubits()) }
+    if mode == "modulus" { c.multiply_mod([0, 1], 1, 257) }
+    if mode == "mod-coprime" { c.multiply_mod([0, 1], 2, 4) }
+    if mode == "mod-fit" { c.multiply_mod([0], 2, 3) }
+    if mode == "mod-width" {
+        let mut wide = quantum.circuit(9, 0)
+        wide.multiply_mod([
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+        ], 2, 3)
+    }
+    if mode == "order-precision" { let order = quantum.order_circuit(2, 15, 27); println(order.qubits()) }
+    if mode == "recover-precision" { println(quantum.recover_order(1, 31, 2, 15)) }
+    if mode == "recover-sample" { println(quantum.recover_order(16, 4, 2, 15)) }
+    if mode == "shor-range" { println(quantum.shor_factor(256, 1, 0, 0)) }
+    if mode == "shor-count" { println(quantum.shor_factor(15, -1, 0, 0)) }
+    if mode == "shor-budget" {
+        for seed in 0..512 {
+            let mut rng = random.seed(seed as u64)
+            if rng.between(2, 15) == 2 { println(quantum.shor_factor(15, 1, seed as u64, 65535)); break }
+        }
+    }
+}

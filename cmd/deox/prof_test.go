@@ -477,7 +477,11 @@ func TestHeapProfile(t *testing.T) {
 			s.Reset()
 			p.WriteTop(&s, alloc, 12)
 			// churn builds 4000 strings of 2000 bytes, each through a
-			// buffer that doubles up to 2048: about 24 MB of 35.
+			// buffer that doubles up to 2048: about 24 MB of 35. Called
+			// once, it may be inlined into heap where keep is not.
+			if b.inlined && cum(p, alloc, churn) == 0 {
+				churn = b.fn("heap")
+			}
 			if c := cum(p, alloc, churn); c*10 < total*5 {
 				t.Errorf("%s allocated %d of %d bytes, want more than half:\n%s", churn, c, total, s.String())
 			}

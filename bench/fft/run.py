@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The FFT: std/fft against NumPy's and SciPy's pocketfft (docs/fft.md,
-step 3).
+steps 3 and 8).
 
 Builds bench/fft/deox/fft.dx with -O under both backends, checks that
 its transforms agree with numpy.fft's within 1e-9 of the largest
-magnitude printed, and only then times each case: the best of --runs
+magnitude printed (scipy.fft's for the cosine and sine transforms, which
+NumPy has not, in a table of their own), and only then times each case: the best of --runs
 processes, each timing one transform of its case over --ms
 milliseconds. The table goes to stdout and bench/out/fft.md.
 
@@ -64,9 +65,13 @@ def main():
     a = ap.parse_args()
     bins = build(a.python)
     ref = call(bins["NumPy"], "check")
+    for key, want in call(bins["SciPy"], "check").items():
+        ref.setdefault(key, want)
     for label in bins:
         got = call(bins[label], "check")
         for key, want in ref.items():
+            if label == "NumPy" and key not in got:
+                continue
             w = [float(x) for x in want]
             g = [float(x) for x in got[key]]
             scale = max(abs(x) for x in w)
@@ -91,9 +96,20 @@ def main():
     def fmt(s):
         return f"{s * 1e6:,.1f} µs" if s < 1e-3 else f"{s * 1e3:,.2f} ms"
 
+    trig = [k for k, t in times.items() if "NumPy" not in t]
     for key, t in times.items():
+        if key in trig:
+            continue
         cells = " | ".join(fmt(t[l]) for l in labels)
         report.append(f"| {key[0]} | {key[1]} | {cells} | {t['deox'] / t['NumPy']:.2f}× |")
+    if trig:
+        tl = [l for l in labels if l != "NumPy"]
+        report += ["", "| case | size | " + " | ".join(tl) + " | deox / SciPy |",
+                   "|---|---:|" + "---:|" * (len(tl) + 1)]
+        for key in trig:
+            t = times[key]
+            cells = " | ".join(fmt(t[l]) for l in tl)
+            report.append(f"| {key[0]} | {key[1]} | {cells} | {t['deox'] / t['SciPy']:.2f}× |")
     text = "\n".join(report) + "\n"
     with open(os.path.join(OUT, "fft.md"), "w") as f:
         f.write(text)

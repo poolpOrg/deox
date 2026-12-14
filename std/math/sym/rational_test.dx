@@ -6,7 +6,7 @@ import "math/rational"
 import "strings"
 
 @test fn expand_agrees_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in rational_cases {
         let fs = strings.split(line, "\t")
         let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
@@ -14,13 +14,13 @@ import "strings"
         let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
         if got != want || got.format() != fs[1] {
             bad += 1
-            if bad <= 15 { print(f"expand {fs[0]}: {got.format()}, SymPy's {fs[1]}") }
+            if bad <= 15 { println(f"expand {fs[0]}: {got.format()}, SymPy's {fs[1]}") }
         }
     }
     assert(bad == 0, f"{bad} of {rational_cases.len()} expansions differ from SymPy's")
 }
 
-fn rp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+fn rp(s: string) -> Expr => parse(s) or panic(f"parse {s}")
 
 @test fn rational_functions() {
     // SymPy's text where the conventions meet.
@@ -42,15 +42,15 @@ fn rp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
     }
 }
 
-fn zpoint() -> Map[string, complex.Complex[f64]] {
-    let mut m = Map[string, complex.Complex[f64]]()
+fn zpoint() -> Map[string, complex.Complex[float]] {
+    let mut m = [string, complex.Complex[float]]{}
     m["x"] = complex.of(0.3, 0.7)
     m["y"] = complex.of(-1.1, 0.4)
     m["z"] = complex.of(0.6, -1.3)
     return m
 }
 
-fn cval(s: string) -> complex.Complex[f64] {
+fn cval(s: string) -> complex.Complex[float] {
     let w = strings.split(s, " ")
     return complex.of((rational.parse(w[0]) or panic("re")).to_f64(), (rational.parse(w[1]) or panic("im")).to_f64())
 }
@@ -76,15 +76,15 @@ fn same_gens(a: Expr, b: Expr) -> bool {
 /// same generators makes cancel(expand(e - b)) zero, the page's
 /// promise. The share of texts that are SymPy's is printed.
 @test fn rational_functions_agree_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     let names: [4]string = ["cancel", "together", "factor", "collect"]
-    let mut same = List[size].filled(4, 0)
-    let mut other_atoms: size = 0
+    let mut same = List[int].filled(4, 0)
+    let mut other_atoms: int = 0
     for line in ratfunc_cases {
         let f = strings.split(line, "\t")
         let e = rp(f[0])
         let want = cval(f[1])
-        let mut outs = List[Expr]()
+        let mut outs = [Expr][]
         outs.push(cancel(e))
         outs.push(together(e))
         outs.push(factor(e))
@@ -115,23 +115,51 @@ fn same_gens(a: Expr, b: Expr) -> bool {
         if why == "" && together(outs[1]) != outs[1] { why = "together is not idempotent" }
         if why != "" {
             bad += 1
-            if bad <= 15 { print(f"{f[0]}: {why}") }
+            if bad <= 15 { println(f"{f[0]}: {why}") }
         }
     }
-    print(f"of {ratfunc_cases.len()}, SymPy's text: cancel {same[0]}, together {same[1]}, factor {same[2]}, collect {same[3]}; {other_atoms} of SymPy's results in other atoms")
+    println(f"of {ratfunc_cases.len()}, SymPy's text: cancel {same[0]}, together {same[1]}, factor {same[2]}, collect {same[3]}; {other_atoms} of SymPy's results in other atoms")
     assert(bad == 0, f"{bad} of {ratfunc_cases.len()} cases fail")
 }
 
 /// factor of a rational function in x alone is SymPy's, text and form.
 @test fn factor_in_one_symbol_agrees_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in factor1_cases {
         let f = strings.split(line, "\t")
         let got = factor(rp(f[0]))
         if got.format() != f[1] {
             bad += 1
-            if bad <= 15 { print(f"factor {f[0]}: {got.format()}, SymPy's {f[1]}") }
+            if bad <= 15 { println(f"factor {f[0]}: {got.format()}, SymPy's {f[1]}") }
         }
     }
     assert(bad == 0, f"{bad} of {factor1_cases.len()} factorizations differ from SymPy's")
+}
+
+// factor in several symbols factors completely (docs/factoring.md),
+// as SymPy's factor writes it.
+@test fn factor_in_several_symbols() {
+    for (s, want) in [
+        ("x**2*y**2 - 1", "(x*y - 1)*(x*y + 1)"),
+        ("x**4 - y**4", "(x - y)*(x + y)*(x**2 + y**2)"),
+        ("(x**2 - y**2)/(x*y + y**2)", "(x - y)/y"),
+    ] {
+        let got = factor(rp(s)).format()
+        assert(got == want, f"factor({s}) is {got}, not {want}")
+    }
+    let got = factor(expand(rp("(x + y + z)**2*(x*y + z**2)"))).format()
+    assert(got == "(x*y + z**2)*(x + y + z)**2", f"factor in three symbols is {got}")
+    // Signed as SymPy signs a factor: its leading coefficient positive
+    // in lex order, x, y and z before other names (SymPy 1.14's text,
+    // from the vectors).
+    for (s, want) in [
+        ("(3*2**y + 1)*(pi - x)/3", "-(3*2**y + 1)*(x - pi)/3"),
+        ("(-y + z**2)/z", "-(y - z**2)/z"),
+        ("2*(pi - x)", "-2*(x - pi)"),
+        ("x/(E - y)**2", "x/(y - E)**2"),
+        ("3*y**3/(E - y)", "-3*y**3/(y - E)"),
+    ] {
+        let g = factor(rp(s)).format()
+        assert(g == want, f"factor({s}) is {g}, not SymPy's {want}")
+    }
 }

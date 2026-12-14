@@ -1,0 +1,11 @@
+import "strings"
+
+/// is_palindrome says whether s reads the same from both ends, taking a
+/// capital letter and its small one as the same.
+fn is_palindrome(s: string) -> bool {
+    let low = strings.to_lower(s)
+    for i in 0..low.len() / 2 {
+        if low[i] != low[low.len() - 1 - i] { return false }
+    }
+    return true
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/poolpOrg/deox/internal/cgen"
@@ -26,6 +27,10 @@ type Options struct {
 	CFlags  []string // more flags for every unit ($DEOX_CFLAGS)
 	Debug   bool     // -O0 -g rather than -O2
 	Page    bool     // for a web page (deox web): a program that sleeps gets the scheduler
+	JSPI    bool     // deox web -jspi: tasks park through the page's JSPI, with no Asyncify
+	// StripNames cuts the name section from the finished module: a
+	// page's, which keeps it under -g or -names (docs/web-page-size.md).
+	StripNames bool
 }
 
 // Sysroot is where wasi-libc is found when nothing names it: named by
@@ -45,6 +50,76 @@ func Sysroot() string {
 
 // Build writes the module.
 func Build(o Options) error {
+	if err := build(o); err != nil {
+		return err
+	}
+	if !o.StripNames {
+		return nil
+	}
+	data, err := os.ReadFile(o.Out)
+	if err != nil {
+		return err
+	}
+	cut, err := stripNames(data)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(o.Out, cut, 0o755)
+}
+
+// stripNames is the module without its name section, the custom
+// section "name" that gives a trace its functions' names, and with
+// every other section as it was: nothing is optimised again, so the
+// code is the code that had the names (an optimisation without them
+// inlines differently, and a module built so was larger on the LLVM
+// backend, docs/web-page-size.md).
+func stripNames(data []byte) ([]byte, error) {
+	bad := fmt.Errorf("the module is not WebAssembly that can be read")
+	if len(data) < 8 || string(data[:4]) != "\x00asm" {
+		return nil, bad
+	}
+	out := append([]byte{}, data[:8]...)
+	for p := 8; p < len(data); {
+		start := p
+		id := data[p]
+		n, k := uvarint(data[p+1:])
+		if k == 0 {
+			return nil, bad
+		}
+		body := p + 1 + k
+		end := body + int(n)
+		if n > uint64(len(data)) || end > len(data) {
+			return nil, bad
+		}
+		p = end
+		if id == 0 {
+			l, k := uvarint(data[body:end])
+			if k == 0 || body+k+int(l) > end {
+				return nil, bad
+			}
+			if string(data[body+k:body+k+int(l)]) == "name" {
+				continue
+			}
+		}
+		out = append(out, data[start:end]...)
+	}
+	return out, nil
+}
+
+// uvarint reads an unsigned LEB128 number of at most 32 bits, and the
+// bytes it took; 0 bytes when there is none.
+func uvarint(b []byte) (uint64, int) {
+	var v uint64
+	for i := 0; i < len(b) && i < 5; i++ {
+		v |= uint64(b[i]&0x7f) << (7 * i)
+		if b[i] < 0x80 {
+			return v, i + 1
+		}
+	}
+	return 0, 0
+}
+
+func build(o Options) error {
 	t := target.Target{OS: "wasi", Arch: "wasm32"}
 	// $DEOX_WASM_CLANG names the compiler for this target alone: the
 	// sysroot is built for one LLVM, whose wasm-ld it may need (a newer
@@ -120,12 +195,17 @@ func Build(o Options) error {
 	}
 	// The host twice: without tasks, for a program that has none, which
 	// then needs no Asyncify and no binaryen; and with them, for one
-	// that has tasks or fetches (a fetch parks its task, and only the
-	// host with tasks defines it).
+	// that has tasks or waits on the page (a wait on a promise, std/web's
+	// fetch among them, parks its task, and only the host with tasks
+	// defines it).
 	if err := compile("host.c", "host_plain.o", false, "-DDX_WASM_NO_TASKS=1"); err != nil {
 		return err
 	}
-	if err := compile("host.c", "host_tasks.o", false); err != nil {
+	var tasksFlags []string
+	if o.JSPI {
+		tasksFlags = append(tasksFlags, "-DDX_WASM_JSPI=1")
+	}
+	if err := compile("host.c", "host_tasks.o", false, tasksFlags...); err != nil {
 		return err
 	}
 	// An 8 MiB stack, as the other systems give, at the bottom of
@@ -135,7 +215,16 @@ func Build(o Options) error {
 	// clang runs it only for a link given -O, which this one is not, and
 	// says so with --no-wasm-opt since clang 19; clang 18 refuses the
 	// flag, and needs none.
-	link := func(host, out string) ([]byte, error) {
+	// strip drops the debug information at the link: in a build that is
+	// not -g, the program and the runtime are compiled without it, so
+	// the only DWARF is the C library's, where its package was built
+	// with it (Arch's wasi-libc is), 178 KB of a page's 704
+	// (bench/RESULTS.md, a std/ui page). The names stay, for traces. A
+	// module that goes through binaryen keeps it until binaryen is done
+	// (asyncify): with no DWARF binaryen inlines more, and a page's
+	// trace then lost the program's main to the runtime's task, for 3
+	// KB gzipped.
+	link := func(host, out string, strip bool) ([]byte, error) {
 		args := []string{"--target=" + t.Triple(), "--sysroot=" + root}
 		if takesNoWasmOpt(clang) {
 			args = append(args, "--no-wasm-opt")
@@ -143,14 +232,17 @@ func Build(o Options) error {
 		args = append(args, "-o", out)
 		args = append(append(args, objs...), filepath.Join(tmp, host),
 			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
+		if strip {
+			args = append(args, "-Wl,--strip-debug")
+		}
 		return exec.Command(clang, args...).CombinedOutput()
 	}
 	// A page cannot block: a program for one that sleeps, even with no
 	// tasks, is linked with the scheduler, whose idle is the page's
-	// (docs/web-event-loop.md). One that fetches already is, since only
-	// the host with tasks defines the fetch.
+	// (docs/web-event-loop.md). One that waits on a promise already is,
+	// since only the host with tasks defines the wait.
 	plain := filepath.Join(tmp, "plain.wasm")
-	if _, err := link("host_plain.o", plain); err == nil {
+	if _, err := link("host_plain.o", plain, !o.Debug); err == nil {
 		data, err := os.ReadFile(plain)
 		if err != nil {
 			return err
@@ -164,17 +256,33 @@ func Build(o Options) error {
 		}
 	}
 	linked := filepath.Join(tmp, "linked.wasm")
-	if out, err := link("host_tasks.o", linked); err != nil {
+	if out, err := link("host_tasks.o", linked, false); err != nil {
 		return fmt.Errorf("linking for %s failed:\n%s", t, out)
 	}
-	return asyncify(linked, o.Out, tmp)
+	if o.JSPI {
+		return optimise(linked, o.Out, o.Debug)
+	}
+	return asyncify(linked, o.Out, tmp, o.Debug)
+}
+
+// optimise is asyncify's last step alone, for a -jspi build, whose
+// tasks the page's engine suspends (JSPI) where Asyncify would unwind
+// them: the module keeps dx.park as an import, the page's, which is how
+// a page knows the module is one (deox_host.js). Asyncify was 30 to 45
+// percent of a page's module, gzipped (docs/web-page-size.md).
+func optimise(in, out string, debug bool) error {
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		return fmt.Errorf("a -jspi build is optimised by binaryen's wasm-opt, and there is none")
+	}
+	return finish(in, out, debug)
 }
 
 // asyncify makes a module whose tasks park (it imports dx.park) one a
 // WASI runtime runs: binaryen's Asyncify instruments what can reach the
 // park, the scheduler excepted, then the park's module is merged in and
-// the whole optimised. The names are kept, for wasmtime's traces.
-func asyncify(in, out, tmp string) error {
+// the whole optimised. The names are kept, for wasmtime's traces; the
+// DWARF only in a build with -g, as the link keeps it (Build).
+func asyncify(in, out, tmp string, debug bool) error {
 	for _, tool := range []string{"wasm-opt", "wasm-as", "wasm-merge"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			return fmt.Errorf("the program has tasks, which WebAssembly runs through binaryen's Asyncify, and there is no %s (binaryen)", tool)
@@ -197,7 +305,41 @@ func asyncify(in, out, tmp string) error {
 	if o, err := exec.Command("wasm-merge", "-g", async, "prog", park, "dx", "-o", merged).CombinedOutput(); err != nil {
 		return fmt.Errorf("merging the park failed:\n%s", o)
 	}
-	if o, err := exec.Command("wasm-opt", "-g", "-O2", merged, "-o", out).CombinedOutput(); err != nil {
+	return finish(merged, out, debug)
+}
+
+// finish optimises the module whole, Asyncify's or -jspi's: -O2, and,
+// except under -g, the folding of functions alike (binaryen's
+// --duplicate-function-elimination). A generic function's instances
+// whose types do not change its code are such functions, as are a
+// tree's list helpers: folded, a page is about 1% smaller gzipped
+// (bench/RESULTS.md, docs/web-page-size.md). A folded
+// function keeps one of its names, which a trace then shows for the
+// others; a build with -g keeps every function, for its traces. A
+// wasm-opt without the pass builds the module unfolded.
+func finish(in, out string, debug bool) error {
+	opt := []string{"-g", "-O2"}
+	if debug {
+		return wasmOpt(opt, in, out)
+	}
+	opt = append(opt, "--strip-dwarf")
+	// Folded after -O2, and not optimised again: a second -O2 inlines
+	// the program's main into the runtime's task, and a trace loses the
+	// program's names (TestWasmTraceNames).
+	err := wasmOpt(append(opt, foldPass), in, out)
+	// A wasm-opt that does not know the pass says so, naming it; any
+	// other failure, a crash inside the pass among them, is the build's.
+	if err != nil && strings.Contains(err.Error(), "Unknown option") && strings.Contains(err.Error(), foldPass) {
+		return wasmOpt(opt, in, out)
+	}
+	return err
+}
+
+// foldPass is binaryen's pass that folds functions alike (finish).
+const foldPass = "--duplicate-function-elimination"
+
+func wasmOpt(opt []string, in, out string) error {
+	if o, err := exec.Command("wasm-opt", append(append([]string{}, opt...), in, "-o", out)...).CombinedOutput(); err != nil {
 		return fmt.Errorf("optimising failed:\n%s", o)
 	}
 	return nil
@@ -224,9 +366,32 @@ func takesNoWasmOpt(clang string) bool {
 // importsFunc reports whether a module imports the function mod.name,
 // from its import section.
 func importsFunc(data []byte, mod, name string) (bool, error) {
+	found := false
+	err := funcImports(data, func(m, f string) bool {
+		found = m == mod && f == name
+		return !found
+	})
+	return found, err
+}
+
+// ImportedModules is the set of modules a module imports a function
+// of: deox web copies a page the JavaScript modules it loads, and the
+// host loads one when the program imports a function of it.
+func ImportedModules(data []byte) (map[string]bool, error) {
+	mods := map[string]bool{}
+	err := funcImports(data, func(m, _ string) bool {
+		mods[m] = true
+		return true
+	})
+	return mods, err
+}
+
+// funcImports calls visit with the module and the name of each function
+// a module imports, from its import section, until visit says false.
+func funcImports(data []byte, visit func(mod, name string) bool) error {
 	bad := fmt.Errorf("the linked module is not WebAssembly that can be read")
 	if len(data) < 8 || string(data[:4]) != "\x00asm" {
-		return false, bad
+		return bad
 	}
 	p := data[8:]
 	uleb := func() (uint32, bool) {
@@ -270,7 +435,7 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 		p = p[1:]
 		size, ok := uleb()
 		if !ok || int(size) > len(p) {
-			return false, bad
+			return bad
 		}
 		if id != 2 {
 			p = p[size:]
@@ -279,18 +444,18 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 		p = p[:size]
 		count, ok := uleb()
 		if !ok {
-			return false, bad
+			return bad
 		}
 		for i := uint32(0); i < count; i++ {
 			m, ok1 := str()
 			f, ok2 := str()
 			if !ok1 || !ok2 || len(p) == 0 {
-				return false, bad
+				return bad
 			}
 			kind := p[0]
 			p = p[1:]
-			if kind == 0 && m == mod && f == name {
-				return true, nil
+			if kind == 0 && !visit(m, f) {
+				return nil
 			}
 			// What follows the kind: a function's type index, a table's
 			// element type and limits, a memory's limits, a global's
@@ -300,7 +465,7 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 				_, ok = uleb()
 			case 1:
 				if len(p) == 0 {
-					return false, bad
+					return bad
 				}
 				p = p[1:]
 				ok = limits()
@@ -308,23 +473,23 @@ func importsFunc(data []byte, mod, name string) (bool, error) {
 				ok = limits()
 			case 3:
 				if len(p) < 2 {
-					return false, bad
+					return bad
 				}
 				p = p[2:]
 			case 4:
 				if len(p) == 0 {
-					return false, bad
+					return bad
 				}
 				p = p[1:]
 				_, ok = uleb()
 			default:
-				return false, bad
+				return bad
 			}
 			if !ok {
-				return false, bad
+				return bad
 			}
 		}
-		return false, nil
+		return nil
 	}
-	return false, nil
+	return nil
 }

@@ -1,0 +1,7 @@
+import "strings"
+
+/// is_palindrome says whether s reads the same from both ends, taking a
+/// capital letter and its small one as the same.
+fn is_palindrome(s: string) -> bool {
+    panic("todo: is_palindrome")
+}

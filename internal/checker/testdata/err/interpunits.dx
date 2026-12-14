@@ -5,16 +5,16 @@ import "interp"
 import si "units/si"
 
 fn slope(s: interp.PiecewiseIn[si.s, si.m]) {
-    let v: f64[si.m] = s.deriv(1.0 * si.s)  // ERROR "cannot use a value of type f64[m/s] as f64[m] in let"
+    let v: float[si.m] = s.deriv(1.0 * si.s)  // ERROR "cannot use a value of type float[m/s] as float[m] in let"
 }
 
 fn area(s: interp.PiecewiseIn[si.s, si.m]) {
-    let a: f64[si.m] = s.integral(0.0 * si.s, 1.0 * si.s)  // ERROR "cannot use a value of type f64[m*s] as f64[m] in let"
+    let a: float[si.m] = s.integral(0.0 * si.s, 1.0 * si.s)  // ERROR "cannot use a value of type float[m*s] as float[m] in let"
 }
 
 fn main() {
-    let ts: [2]f64[si.s] = [0.0 * si.s, 1.0 * si.s]
-    let hs: [2]f64[si.m] = [0.0 * si.m, 2.0 * si.m]
+    let ts: [2]float[si.s] = [0.0 * si.s, 1.0 * si.s]
+    let hs: [2]float[si.m] = [0.0 * si.m, 2.0 * si.m]
     let s = interp.cubic_in(ts[..], hs[..]) or panic("cubic")
     slope(s)
     area(s)

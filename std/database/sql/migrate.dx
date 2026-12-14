@@ -30,7 +30,7 @@ pub struct Migration {
 
 /// The migration to version, called name, of this text.
 pub fn migration(version: int, name: string, text: string) -> Migration {
-    return Migration{ version: version, name: name.copy(), text: text.copy() }
+    return Migration{ version: version, name: name, text: text }
 }
 
 /// Applies, in order, each migration of the list that the database
@@ -41,7 +41,7 @@ pub fn migration(version: int, name: string, text: string) -> Migration {
 /// changed since it was applied, and a database at a version the list
 /// does not have, are errors of kind Arguments, before anything is
 /// applied.
-pub fn migrate(db: Conn, list: []Migration) -> Result[(), Error] {
+pub fn migrate(db: Conn, list: []Migration) -> ()! {
     for i in 1..list.len() {
         if list[i].version <= list[i - 1].version {
             return Err(error(Arguments, f"migration {list[i].version} ({list[i].name}) comes after migration {list[i - 1].version} ({list[i - 1].name}): list the migrations by increasing version, each once"))
@@ -64,8 +64,8 @@ pub fn migrate(db: Conn, list: []Migration) -> Result[(), Error] {
 }
 
 // The versions the database has had, each checked against the list.
-fn applied_versions(db: Conn, list: []Migration) -> Result[Set[int], Error] {
-    let mut out = Set[int]()
+fn applied_versions(db: Conn, list: []Migration) -> Set[int]! {
+    let mut out = [int]{}
     let mut rows = db.query("select version, name, sum from deox_migrations order by version", [])?
     while let Some(row) = rows.next()? {
         let version = row.int(0)? as int
@@ -80,14 +80,14 @@ fn applied_versions(db: Conn, list: []Migration) -> Result[Set[int], Error] {
     return Ok(out)
 }
 
-fn find(list: []Migration, version: int) -> Option[size] {
+fn find(list: []Migration, version: int) -> int? {
     for i in 0..list.len() {
         if list[i].version == version { return Some(i) }
     }
     return None
 }
 
-fn apply(db: Conn, m: Migration) -> Result[(), Error] {
+fn apply(db: Conn, m: Migration) -> ()! {
     let statements = db.state.driver.split(m.text)?
     let tx = db.begin()?
     for s in statements { discard tx.exec(s, [])? }

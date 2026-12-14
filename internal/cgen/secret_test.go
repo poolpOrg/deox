@@ -29,9 +29,8 @@ func secretOpsSource() (string, map[string]int) {
 	}
 	tys := []ty{
 		{"u8", false, "u128"}, {"u16", false, "u128"}, {"u32", false, "u128"}, {"u64", false, "u128"}, {"u128", false, "u128"},
-		{"uint", false, "u128"}, {"size", false, "u128"},
 		{"i8", true, "i128"}, {"i16", true, "i128"}, {"i32", true, "i128"}, {"i64", true, "i128"}, {"i128", true, "i128"},
-		{"int", true, "i128"}, {"offset", true, "i128"},
+		{"int", true, "i128"},
 	}
 	// The comparisons on secrets beside each other, and beside a public
 	// value on either side.
@@ -82,7 +81,7 @@ func secretOpsSource() (string, map[string]int) {
 		fmt.Fprintf(&b, "    return bad\n}\n")
 		fmt.Fprintf(&b, "fn run_%s() {\n    let vs: [%d]%s = [%s]\n    let mut bad = 0\n    let mut n = 0\n", t.name, len(vals), t.name, strings.Join(vals, ", "))
 		fmt.Fprintf(&b, "    for a in vs {\n        for b in vs {\n            bad += check_%s(a, b)\n            n += %d\n        }\n    }\n", t.name, n)
-		fmt.Fprintf(&b, "    print(f\"%s {n} {bad}\")\n}\n", t.name)
+		fmt.Fprintf(&b, "    println(f\"%s {n} {bad}\")\n}\n", t.name)
 		checks[t.name] = n * len(vals) * len(vals)
 	}
 	b.WriteString("fn main() {\n")
@@ -487,7 +486,7 @@ fn none(p: [4]Secret[u8], x: u64) -> u64 {
 // A List of secrets grows by dx_list_grow_wipe and is wiped when
 // dropped; a channel of them wipes the slot a value is received from.
 fn lists() -> u32 {
-    let mut l = List[Secret[u32]]()
+    let mut l = [Secret[u32]][]
     for i in 0..20 { l.push(i as u32) }
     return declassify(l[19])
 }
@@ -508,7 +507,7 @@ fn boxed() -> u32 {
 }
 
 fn main() {
-    print(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()} {boxed()}")
+    println(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()} {boxed()}")
 }
 `
 
@@ -592,7 +591,7 @@ func TestSecretWipe(t *testing.T) {
 	// The C of either backend: the list's drop and the channel's
 	// making, and the C backend's push; the LLVM backend's is IR.
 	containers := func(t *testing.T, c string, more ...string) {
-		for _, s := range append([]string{".cap * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new(", "dx_rt_wipe(&(*v)->val, sizeof (*v)->val); dx_box_dead("}, more...) {
+		for _, s := range append([]string{"(dx_size)b * sizeof(dxt_Secret_u32));", "dx_chan_wiping(dx_chan_new(", "dx_rt_wipe(&p->val, sizeof p->val); dx_box_dead(&p->hdr);"}, more...) {
 			if !strings.Contains(c, s) {
 				t.Errorf("the C has no %s", s)
 			}
@@ -645,7 +644,7 @@ fn squeezed(s: string) -> string {
 
 fn main() {
     let d = sha3.hash
-    print(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
+    println(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
 }
 `
 
@@ -660,7 +659,7 @@ fn main() {
     let mut rc: ffi.c_int = 0
     unsafe { rc = getentropy(&key[0], 32 as ffi.c_size_t) }
     let zeros = [32]Secret[u8]{}
-    print(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
+    println(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
 }
 `
 
@@ -778,7 +777,7 @@ fn main() {
     let s: [4]Secret[u8] = b
     b[0] = 0
     let w = wide()
-    print(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
+    println(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
 }
 `
 

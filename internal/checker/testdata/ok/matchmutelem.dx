@@ -4,7 +4,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 enum Inner {
     Leaf(x: string, y: string)
@@ -18,14 +18,14 @@ enum Msg {
     Num(n: int)
 }
 
-fn grow(s: mut string, by: string) { s = s + by }
+fn grow(s: mut string, by: string) => s = s + by
 
 fn both(x: mut string, y: mut string) {
     x = x + "!"
     y = y + "?"
 }
 
-fn exchange(a: mut Noisy, b: mut Noisy) { swap(&a, &b) }
+fn exchange(a: mut Noisy, b: mut Noisy) => swap(&a, &b)
 
 fn show(m: Msg) -> string {
     return match m {
@@ -37,7 +37,7 @@ fn show(m: Msg) -> string {
     }
 }
 
-fn step(xs: mut List[Msg], i: size) {
+fn step(xs: mut List[Msg], i: int) {
     match mut xs[i] {
         Pair(a, b)          => {
             grow(&a, "x")
@@ -64,7 +64,7 @@ fn step(xs: mut List[Msg], i: size) {
 }
 
 fn main() {
-    let mut xs = List[Msg]()
+    let mut xs = [Msg][]
     xs.push(Msg.Pair(f"a{1}", f"b{2}"))
     xs.push(Msg.Nest(inner: Inner.Leaf(x: f"x{1}", y: f"y{2}"), tag: f"t{3}"))
     xs.push(Msg.Nest(inner: Inner.Bare, tag: "bare"))
@@ -72,11 +72,11 @@ fn main() {
     xs.push(Msg.Num(41))
     for round in 0..2 {
         for i in 0..xs.len() { step(&xs, i) }
-        for m in xs { print(show(m)) }
-        print(f"round {round}")
+        for m in xs { println(show(m)) }
+        println(f"round {round}")
     }
 
-    let mut table = Map[string, Msg]()
+    let mut table = [string, Msg]{}
     table["k"] = Msg.Pair(f"c{1}", f"d{2}")
     match mut table["k"] {
         Pair(a, b) => {
@@ -88,7 +88,7 @@ fn main() {
     if let Pair(a, b) = mut table["k"] {
         grow(&b, a)
     }
-    print(show(table["k"]))
+    println(show(table["k"]))
 
     let mut left = 3
     while let Num(n) = mut xs[4] {
@@ -96,6 +96,6 @@ fn main() {
         n += left
         left -= 1
     }
-    print(show(xs[4]))
-    print("end")
+    println(show(xs[4]))
+    println("end")
 }

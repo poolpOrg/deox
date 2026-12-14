@@ -20,13 +20,9 @@
 import "strings"
 
 /// Whether c separates the elements of a path: a backslash or a slash.
-pub fn is_sep(c: u8) -> bool {
-    return c == '\\' || c == '/'
-}
+pub fn is_sep(c: u8) -> bool => c == '\\' || c == '/'
 
-fn is_letter(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
+fn is_letter(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 
 fn lower(c: u8) -> u8 {
     if c >= 'A' && c <= 'Z' { return c + 32 }
@@ -61,7 +57,7 @@ fn has_prefix_fold(p: string, prefix: string) -> bool {
 // unc_len is the length of a share's volume: p up to the second
 // separator at or after start, or all of p when it has not two
 // elements there.
-fn unc_len(p: string, start: size) -> size {
+fn unc_len(p: string, start: int) -> int {
     let mut count = 0
     for i in start..p.len() {
         if is_sep(p[i]) {
@@ -73,7 +69,7 @@ fn unc_len(p: string, start: size) -> size {
 }
 
 // volume_len is the length of the volume p begins with; 0 for none.
-fn volume_len(p: string) -> size {
+fn volume_len(p: string) -> int {
     if p.len() >= 2 && p[1] == ':' && is_letter(p[0]) { return 2 }
     if p.len() == 0 || !is_sep(p[0]) { return 0 }
     if has_prefix_fold(p, r"\\.\UNC") { return unc_len(p, 8) }
@@ -93,13 +89,11 @@ fn volume_len(p: string) -> size {
 /// The volume p begins with, with backslashes: `C:` of `C:\x`,
 /// `\\host\share` of `//host/share/x`, `\\?\C:` of `\\?\C:\x`; "" when
 /// p has none.
-pub fn volume(p: string) -> string {
-    return from_slash(p[..volume_len(p)])
-}
+pub fn volume(p: string) -> string => from_slash(p[..volume_len(p)])
 
 /// p with every slash made a backslash.
 pub fn from_slash(p: string) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..p.len() {
         if p[i] == '/' {
             b.push_byte('\\')
@@ -107,12 +101,12 @@ pub fn from_slash(p: string) -> string {
             b.push_byte(p[i])
         }
     }
-    return b.into_string()
+    return b
 }
 
 /// p with every backslash made a slash.
 pub fn to_slash(p: string) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..p.len() {
         if p[i] == '\\' {
             b.push_byte('/')
@@ -120,7 +114,7 @@ pub fn to_slash(p: string) -> string {
             b.push_byte(p[i])
         }
     }
-    return b.into_string()
+    return b
 }
 
 /// Whether p names the same file whatever the current directory and
@@ -153,8 +147,8 @@ pub fn clean(p: string) -> string {
     }
     let rooted = is_sep(rest[0])
     let n = rest.len()
-    let mut parts = List[string]()
-    let mut i: size = 0
+    let mut parts = [string][]
+    let mut i: int = 0
     while i < n {
         if is_sep(rest[i]) {
             i += 1
@@ -172,7 +166,7 @@ pub fn clean(p: string) -> string {
             }
             if rooted { continue }
         }
-        parts.push(part.copy())
+        parts.push(part)
     }
     let mut out = strings.join(parts, "\\")
     if rooted { out = "\\" + out }
@@ -198,8 +192,8 @@ fn first_has_colon(p: string) -> bool {
 
 // add_elem appends an element to a path being joined in b, whose last
 // byte so far is last.
-fn add_elem(b: mut strbuf, last: mut u8, e: string) {
-    let mut s: size = 0
+fn add_elem(b: mut string, last: mut u8, e: string) {
+    let mut s: int = 0
     if b.len() > 0 {
         if is_sep(last) {
             // No second separator: two would begin a share's name.
@@ -224,11 +218,11 @@ fn add_elem(b: mut strbuf, last: mut u8, e: string) {
 /// result; an empty element is ignored, and "" is returned when all
 /// are. A list is spread: join(..parts).
 pub fn join(elems: ..string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut last: u8 = 0
     for e in elems { add_elem(&sb, &last, e) }
     if sb.len() == 0 { return "" }
-    return clean(sb.into_string())
+    return clean(sb)
 }
 
 /// The last element of p, trailing separators and the volume set
@@ -241,7 +235,7 @@ pub fn base(p: string) -> string {
     let mut i = end
     while i > vl && !is_sep(p[i - 1]) { i -= 1 }
     if i == end { return "\\" }
-    return p[i..end].copy()
+    return p[i..end]
 }
 
 /// Everything but the last element, cleaned, with the volume in front
@@ -251,7 +245,7 @@ pub fn dir(p: string) -> string {
     let mut i = p.len()
     while i > vl && !is_sep(p[i - 1]) { i -= 1 }
     let d = clean(p[vl..i])
-    if d == "." && vl > 2 { return p[..vl].copy() }
+    if d == "." && vl > 2 { return p[..vl] }
     return p[..vl] + d
 }
 
@@ -262,7 +256,7 @@ pub fn split(p: string) -> (string, string) {
     let vl = volume_len(p)
     let mut i = p.len()
     while i > vl && !is_sep(p[i - 1]) { i -= 1 }
-    return (p[..i].copy(), p[i..].copy())
+    return (p[..i], p[i..])
 }
 
 /// The extension of the last element: from its last dot on; "" when
@@ -270,7 +264,7 @@ pub fn split(p: string) -> (string, string) {
 pub fn ext(p: string) -> string {
     let mut i = p.len()
     while i > 0 && !is_sep(p[i - 1]) {
-        if p[i - 1] == '.' { return p[i - 1..].copy() }
+        if p[i - 1] == '.' { return p[i - 1..] }
         i -= 1
     }
     return ""
@@ -278,7 +272,7 @@ pub fn ext(p: string) -> string {
 
 // elem_end is the index of the first backslash of p at or after from,
 // or the length of p.
-fn elem_end(p: string, from: size) -> size {
+fn elem_end(p: string, from: int) -> int {
     let mut i = from
     while i < p.len() && p[i] != '\\' { i += 1 }
     return i
@@ -289,13 +283,13 @@ fn elem_end(p: string, from: size) -> size {
 /// current directory or drive: one is rooted and the other is not, the
 /// volumes differ, or base_dir begins with a `..` that target does not
 /// share. Names are compared without regard to case.
-pub fn rel(base_dir: string, target: string) -> Option[string] {
+pub fn rel(base_dir: string, target: string) -> string? {
     let bvol = volume(base_dir)
     let tvol = volume(target)
     let bclean = clean(base_dir)
     let tclean = clean(target)
     if eq_fold(tclean, bclean) { return Some(".") }
-    let mut b = bclean[bvol.len()..].copy()
+    let mut b = bclean[bvol.len()..]
     let t = tclean[tvol.len()..]
     if b == "." {
         b = ""
@@ -309,10 +303,10 @@ pub fn rel(base_dir: string, target: string) -> Option[string] {
     // The first elements that differ: b[b0..bi] and t[t0..ti].
     let bl = b.len()
     let tl = t.len()
-    let mut b0: size = 0
-    let mut bi: size = 0
-    let mut t0: size = 0
-    let mut ti: size = 0
+    let mut b0: int = 0
+    let mut bi: int = 0
+    let mut t0: int = 0
+    let mut ti: int = 0
     while bi < bl && ti < tl {
         bi = elem_end(b, bi)
         ti = elem_end(t, ti)
@@ -325,9 +319,9 @@ pub fn rel(base_dir: string, target: string) -> Option[string] {
     // The next element of the base is a parent whose name nothing here
     // says, whether the target ran out before it or differs from it.
     if b[b0..elem_end(b, b0)] == ".." { return None }
-    if b0 == bl { return Some(t[t0..].copy()) }
+    if b0 == bl { return Some(t[t0..]) }
     // What is left of the base is climbed out of, an element at a time.
-    let mut out = strbuf()
+    let mut out = ""
     out.push("..")
     for k in b0..bl {
         if b[k] == '\\' { out.push("\\..") }
@@ -336,5 +330,5 @@ pub fn rel(base_dir: string, target: string) -> Option[string] {
         out.push_byte('\\')
         out.push(t[t0..])
     }
-    return Some(out.into_string())
+    return Some(out)
 }

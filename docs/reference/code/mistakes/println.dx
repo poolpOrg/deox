@@ -1,3 +1,1 @@
-fn main() {
-    fmt.Println("hi")
-}
+fn main() => fmt.Println("hi")

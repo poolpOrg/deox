@@ -127,7 +127,7 @@ func (g *Gen) noPanicFrame(fn *types.Func, binds map[*types.TypeParam]types.Type
 		if e, isExpr := n.(ast.Expr); isExpr {
 			own += leafPerNode
 			switch e.(type) {
-			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
+			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.CollectionLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
 				if t := g.info.Types[e]; t != nil {
 					own += 4 * size(t)
 				}
@@ -244,7 +244,7 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		return ""
 	}
 	ip := l.intptr()
-	l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
+	l.declare("dx_stack_mask", "@dx_stack_mask = external hidden global "+ip)
 	l.declare("dx_stack_remaining", "declare i64 @dx_stack_remaining()")
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
 	probe := l.allocaPlain("i8", 1, "np.probe")

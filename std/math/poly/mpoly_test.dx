@@ -1,9 +1,9 @@
 import "strings"
 import "math/rational"
 
-fn mq(n: int) -> rational.Rational { return rational.from_int(n) }
+fn mq(n: int) -> rational.Rational => rational.from_int(n)
 
-fn xyz() -> (MPoly, MPoly, MPoly) { return (mvar(3, 0), mvar(3, 1), mvar(3, 2)) }
+fn xyz() -> (MPoly, MPoly, MPoly) => (mvar(3, 0), mvar(3, 1), mvar(3, 2))
 
 @test fn mpoly_arithmetic() {
     let (x, y, z) = xyz()
@@ -36,7 +36,7 @@ fn read(s: string) -> MPoly {
     for t in strings.split(s, " ") {
         let ce = strings.split(t, ":")
         let es = strings.split(ce[1], ",")
-        let mut e = List[u32]()
+        let mut e = [u32][]
         for x in es { e.push((strings.parse_int(x) or panic("exponent")) as u32) }
         p = p + mterm(rational.parse(ce[0]) or panic("coefficient"), e[..])
     }
@@ -49,7 +49,7 @@ fn read(s: string) -> MPoly {
 /// primitive, over the rationals, and positive in graded reverse
 /// lexicographic order. And it divides both exactly.
 @test fn mpoly_gcd_agrees_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in mpoly_cases {
         let f = strings.split(line, "\t")
         let a = read(f[0])
@@ -59,7 +59,7 @@ fn read(s: string) -> MPoly {
         if g != want.primitive() || a.divide(g).is_none() || b.divide(g).is_none() {
             bad += 1
             if bad <= 10 {
-                print(f"gcd: {g.format_in([
+                println(f"gcd: {g.format_in([
                     "x",
                     "y",
                     "z",

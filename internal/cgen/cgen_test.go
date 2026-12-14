@@ -59,13 +59,22 @@ func TestModuleProgram(t *testing.T) {
 // is not built again: see main_test.go.
 func compileC(t *testing.T, c string, libs ...string) string {
 	t.Helper()
+	return compileCAt(t, nil, c, libs...)
+}
+
+// compileCAt is compileC with flags of its own after $DEOX_CFLAGS's: an
+// optimisation level, a link flag. nil is compileC.
+func compileCAt(t *testing.T, extra []string, c string, libs ...string) string {
+	t.Helper()
 	// What this machine's system asks of a build, as the driver passes
 	// it (internal/target): nothing on most, a few flags on Windows.
 	host := target.Host()
-	cc := target.HostCC(target.OnPath)
+	cc := target.HostCCEnv(target.OnPath)
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
+	flags = append(flags, envCFlags()...)
+	flags = append(flags, extra...)
 	key := sharedKey("c", cc, strings.Join(flags, " "), strings.Join(libs, " "), c)
 	return sharedBuild(t, key, func(dir, bin string) string {
 		rtObj, include, fail := sharedRuntimeObject(cc, flags)
@@ -97,8 +106,27 @@ func compileC(t *testing.T, c string, libs ...string) string {
 	})
 }
 
+// envCFlags are the flags $DEOX_CFLAGS adds to every C compilation of
+// these tests, the runtime's included, as it does to the driver's: a
+// run with DEOX_CFLAGS="-fsanitize=address,undefined" puts the programs
+// the tests build under the sanitizers.
+func envCFlags() []string { return strings.Fields(os.Getenv("DEOX_CFLAGS")) }
+
+// underASan reports whether $DEOX_CFLAGS puts the programs under
+// AddressSanitizer, whose runtime keeps the frames of instrumented
+// functions on a fake stack by default (detect_stack_use_after_return):
+// a test that scans the real stack for what a frame left sees nothing.
+func underASan() bool {
+	for _, f := range envCFlags() {
+		if strings.HasPrefix(f, "-fsanitize=") && strings.Contains(f, "address") {
+			return true
+		}
+	}
+	return false
+}
+
 func needCC(t *testing.T) {
-	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+	if _, err := exec.LookPath(target.HostCCEnv(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
 	}
 }
@@ -133,6 +161,23 @@ func TestWordcount(t *testing.T) {
 
 // TestPrograms compiles the checker's clean test programs and compares
 // their output with what they must print.
+// floatWant is what ok/float.dx prints: what it prints with f64 written
+// for float (#608 step 5d).
+const floatWant = "4.375 0.666667 -1.5 true true 2.25\n" +
+	"1.79769e+308 -1.79769e+308 2.22045e-16\n" +
+	"true true\n" +
+	"4609434218613702656 1.5 true\n" +
+	"4.375 4.375 4 4.375 7 3 1.5 1.5 1 4 255\n" +
+	"4.38        4.4| 4.375000e+00\n" +
+	"P{x: 1.5, y: 2.25} true\n" +
+	"6.75 [1, 2.5, 3.25] 4.5 3.75\n" +
+	"false nan inf 6.75 3.375\n" +
+	"{\"a\": 1} 2 Some(1.5) (1.5, 2.25)\n" +
+	"2 [1, 2, 3]\n" +
+	"12.5 12.5 12.5\n" +
+	"1500\n" +
+	"0.5\n"
+
 func TestPrograms(t *testing.T) {
 	needCC(t)
 	cases := []struct {
@@ -151,6 +196,20 @@ func TestPrograms(t *testing.T) {
 		gtk       bool // the program imports gtk/gtk.h, and is skipped without GTK 4 or a display
 	}{
 		{
+			// println(a, b, c): several things to print, joined by a
+			// space, to standard output, standard error and a writer.
+			file:    "printmany.dx",
+			wantOut: "x = 3 y = 4.5\n1 2 true c ada\n3\nada\n4.5\nPoint{x: 1, y: 2} [1, 2, 3] Some(7) 21\u00b0C\n003 and 4.50\nstep 1\nstep 2\nstep 3\n1 2 3\na   b \n \nto a writer 7\n1 2\n3 writes\nto standard output 3\nthree 3\n1 then 2\n",
+			wantErr: "on standard error 3 4.5\n3 ada\n3\n",
+		},
+		{
+			// print(x, to: w): a buffer, a failing writer, a handle,
+			// standard output and error, a socket and a file.
+			file:    "printto.dx",
+			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\none line of 3\n3 writes: 4 bytes\nabc\nto standard output, without a newline\n3 writes\nfrom a closure\nfrom an arm\n",
+			wantErr: "to standard error\na line for standard error\nand two eprints on one\n",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -162,6 +221,191 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "variantinst.dx",
 			wantOut: "e\n3\nnone\n0.5\n",
+		},
+		{
+			file:    "arrowstmt.dx",
+			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\nboth none not a\n",
+		},
+		{
+			file:    "looparrow.dx",
+			wantOut: "13 14 23 24 \n0\ngot 1 got 2 \nrow 0 of 3\nrow 1 of 3\n2 4 \n78none\n10 20 \n210\n",
+		},
+		{
+			file:    "looparrowmain.dx",
+			wantOut: strings.Repeat("test\n", 10),
+		},
+		{
+			file:    "assocbound.dx",
+			wantOut: "home\nerror: no /x\nno /y\nerror: no /z\n",
+		},
+		{
+			file:    "enumerate.dx",
+			wantOut: "0 10\n1 20\n2 30\n3 after\na 0 7\na 2 9\n80\nr 0 1\nr 1 2\np\nq\nit 0 10\nit 1 20\nit 2 30\na\n3\ny 0 1\ny 1 2\n3\nb 0 7\ndrop 7\ndrop 8\ndrop 9\nafter break\ndrop 1\ndrop 2\n",
+		},
+		{
+			file:    "ioerrpath.dx",
+			wantOut: "open /nope/missing.txt: not found\ncreate /nope/missing.txt: not found\nread /nope/missing.txt: not found\nwrite /nope/missing.txt: not found\nappend /nope/missing.txt: not found\nstat /nope/missing.txt: not found\nlstat /nope/missing.txt: not found\nread_dir /nope: not found\nremove /nope/missing.txt: not found\nmkdir /nope/dir: not found\nrename /nope/missing.txt /nope/b.txt: not found\nread_link /nope/missing.txt: not found\nchmod /nope/missing.txt: not found\nsymlink /nope/missing.txt: not found\nread | /nope/missing.txt | not found\nread \"/nope/a\\nb\\x1b[31m.txt\": not found | 18\n",
+		},
+		{
+			file:    "barebranch.dx",
+			wantOut: "A 1\nB\nC hi\nC own\nA 1.5\nB\nA 9\nC n=3\n2 3 4\ndrop 4\ndrop 3\ndrop 2\ndrop 2\ndrop 3\n0 0 4\ndrop 4\n",
+		},
+		{
+			file:    "selfconst.dx",
+			wantOut: "halt\nrun 0\nat the limit\nunder or over\n",
+		},
+		{
+			file:    "handover.dx",
+			wantOut: "nothing to do\n/todos.json: 3 items\n",
+		},
+		{
+			file:    "infermode.dx",
+			wantOut: "1 1\n4\nclose 4\nclose 5\n2 2\n1 2 true 6 9 10\nclose 10\nclose 9\nclose 7\nclose 8\nclose 6\nclose 3\nclose 2\nclose 1\n",
+		},
+		{
+			// A body checked twice, the second time owning what the
+			// first borrowed: no mark of the first check is left for
+			// the backends, and each Conn is closed once.
+			file:    "recheck.dx",
+			wantOut: "let 2\nclose 2\nafter let\nfull 4\nclose 4\nafter match\nused 6 6\nclose 6\nafter used\nwalk 8\nclose 8\nafter walk\nend 1 0 1 0 1 0\ntwo had 2\none two again 2 3\n5 4 6 7\n9 8\nclose 9\nclose 8\nclose 6\nclose 7\nclose 5\nclose 4\nclose 2\nclose 3\nclose 1\nclose 7\nclose 5\nclose 3\nclose 1\n",
+		},
+		{
+			// Package-level values checked in a check of a body that
+			// is undone are checked again, and a call's defaults are
+			// built once.
+			file:    "undonevalue.dx",
+			wantOut: "conn-1conn-4 x-7\nclose 1\n46 42 3 conn-4\nconn-5conn-4 x-7\nclose 5\n50\n",
+		},
+		{
+			// copyable inferred from an implicit copy of a T: the use is
+			// the copy.
+			file:    "infercopy.dx",
+			wantOut: "1 9 3 k a 6 6 2\nabab 12 3 7 x 34 10 4\n",
+		},
+		{
+			// A tuple that names a variable twice where nothing moves
+			// twice: values, a field read, a copied handle.
+			file:    "tupletwice.dx",
+			wantOut: "6 texttext 3 p text p\n6\n1 one 2 4\ntexts texts\n7\nclose 4 four\nclose 3 three\nclose 2 two!\nclose 1 one\n",
+		},
+		{
+			// drop(x): a resource ends at the call, and a body that
+			// drops its parameter takes it from the caller.
+			file:    "dropcall.dx",
+			wantOut: "1\nclosing 1\nclose 1\nafter close\nclose 2\nafter holder\ntext!\nclose 3\n6\nclose 4\n4\nclose 5\n0\nclose 6\nclose 7\nclose 8\nafter list\nclose 9\n6\nend\nclose 10\n",
+		},
+		{
+			// An interface value and a handle that are stored, returned
+			// or captured are kept, by their bodies.
+			file:    "inferhandle.dx",
+			wantOut: "12\n16\n90\n63\nclose 5\nclose 2\nclose 3\nclose 4\nclose 1\n",
+		},
+		{
+			// Methods' modes, read from their bodies and from the
+			// interfaces their types claim.
+			file:    "infermethod.dx",
+			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\nclose 11\ndrain 211\nclose 12\nsink 312\nclose 13\nopen 26\nclose 14\nafter take\ndrain 14\nclose 15\nclose 16\nsink 315 316\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
+		},
+		{
+			// The modes with no resource type to go by: a type
+			// parameter's, a function value's, a closure's parameter
+			// and capture, and a parameter a let names or takes apart.
+			file:    "inferfn.dx",
+			wantOut: "1 again again 7 3\nclose 3\nfirst 2\neither 11 12\n3 3 again again again\n7\n12\n22\n12\n6\nserver\n1\n10\nclose 10\nclose 9\nclose 8\nclose 7\nclose 6\nclose 5\nclose 4\nclose 12\nclose 11\nclose 2\nclose 1\n",
+		},
+		{
+			// A task's handle taken twice through a copy: the second
+			// take says the result was already taken, not that the
+			// task has not ended, and the value is dropped once.
+			file:      "taketwice.dx",
+			wantOut:   "took r\ndrop r\n",
+			wantExit:  -1,
+			wantPanic: "take of a task whose result was already taken",
+		},
+		{
+			// The adapter when the method panics: the value an
+			// interface keeps and the method borrowed is dropped by
+			// the method table entry's handler.
+			file:      "adapterpanic.dx",
+			args:      []string{"value"},
+			wantOut:   "close 1 conn number 1, on the heap\n21\nclose 100 conn number 100, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 100 is refused",
+		},
+		{
+			// And at the call in a generic instance, where it is
+			// still the local the panic drops.
+			file:      "adapterpanic.dx",
+			args:      []string{"generic"},
+			wantOut:   "close 1 conn number 1, on the heap\n21\nclose 200 conn number 200, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 200 is refused",
+		},
+		{
+			// The adapter for a receiver: an interface gives its
+			// value to a method that only borrows it, through an
+			// interface value and through a bound; a method that
+			// keeps its receiver has it, once.
+			file:    "adapterrecv.dx",
+			wantOut: "closing 1\nafter the call, in shut\nclose 1 conn number 1, on the heap\n1\nclosing 2\nclose 2 conn number 2, on the heap\n2\nafter the value's call\nclose 3 conn number 3, on the heap\n1\nclose 4 conn number 4, on the heap\nafter the call, in shut\n1\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n11\nclosing 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\n8\nend\n",
+		},
+		{
+			// When the method panics with the receiver it borrowed:
+			// dropped by the method table entry's handler.
+			file:      "adapterrecv.dx",
+			args:      []string{"value"},
+			wantOut:   "closing 1\nafter the call, in shut\nclose 1 conn number 1, on the heap\n1\nclosing 2\nclose 2 conn number 2, on the heap\n2\nafter the value's call\nclose 3 conn number 3, on the heap\n1\nclose 4 conn number 4, on the heap\nafter the call, in shut\n1\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n11\nclosing 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\n8\nclose 100 conn number 100, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 100 is refused",
+		},
+		{
+			// And through a bound, where it is the local the panic
+			// drops.
+			file:      "adapterrecv.dx",
+			args:      []string{"generic"},
+			wantOut:   "closing 1\nafter the call, in shut\nclose 1 conn number 1, on the heap\n1\nclosing 2\nclose 2 conn number 2, on the heap\n2\nafter the value's call\nclose 3 conn number 3, on the heap\n1\nclose 4 conn number 4, on the heap\nafter the call, in shut\n1\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n11\nclosing 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\n8\nclose 200 conn number 200, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 200 is refused",
+		},
+		{
+			// The adapter for a function: one that lends, where a
+			// function type keeps, is stood for by a closure whose
+			// parameter ends with it.
+			file:    "adapterfn.dx",
+			wantOut: "reading 1\nclose 1 conn number 1, on the heap\n1\nafter apply\nclose 2 conn number 2, on the heap\n4\nreading 3\nclose 3 conn number 3, on the heap\n3\nclose 4 conn number 4, on the heap\nreading 5\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n31\nreading 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\nclose 9 conn number 9, on the heap\n44\nclose 10 conn number 10, on the heap\nclose 11 conn number 11, on the heap\n21\nend\n",
+		},
+		{
+			// When the function panics with the value it borrowed.
+			file:      "adapterfn.dx",
+			args:      []string{"named"},
+			wantOut:   "reading 1\nclose 1 conn number 1, on the heap\n1\nafter apply\nclose 2 conn number 2, on the heap\n4\nreading 3\nclose 3 conn number 3, on the heap\n3\nclose 4 conn number 4, on the heap\nreading 5\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n31\nreading 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\nclose 9 conn number 9, on the heap\n44\nclose 10 conn number 10, on the heap\nclose 11 conn number 11, on the heap\n21\nclose 100 conn number 100, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 100 is refused",
+		},
+		{
+			// And given for a type parameter's bound.
+			file:      "adapterfn.dx",
+			args:      []string{"bound"},
+			wantOut:   "reading 1\nclose 1 conn number 1, on the heap\n1\nafter apply\nclose 2 conn number 2, on the heap\n4\nreading 3\nclose 3 conn number 3, on the heap\n3\nclose 4 conn number 4, on the heap\nreading 5\nclose 5 conn number 5, on the heap\nclose 6 conn number 6, on the heap\n31\nreading 7\nclose 7 conn number 7, on the heap\nclose 8 conn number 8, on the heap\nclose 9 conn number 9, on the heap\n44\nclose 10 conn number 10, on the heap\nclose 11 conn number 11, on the heap\n21\nclose 200 conn number 200, on the heap\n",
+			wantExit:  -1,
+			wantPanic: "conn 200 is refused",
+		},
+		{
+			// A body checked early, against a method whose modes
+			// were not yet read, is checked again: the Conn is
+			// closed once.
+			file:    "earlycheck.dx",
+			wantOut: "close 2 conn number 1, on the heap\n1\nend\n",
+		},
+		{
+			// X.command("...") in a body checked twice: the call it
+			// reads as is made.
+			file:    "recheckcmd.dx",
+			wantOut: "sent COMMIT\nclose 1: 1 commands\n1 sent\n",
+		},
+		{
+			file:    "shortforms.dx",
+			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
 		{
 			file:    "errclosure.dx",
@@ -305,7 +549,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "limits.dx",
-			wantOut: "0 255 -128 127\n65535 -32768 4294967295 -2147483648 2147483647\n18446744073709551615 -9223372036854775808 9223372036854775807\n-9223372036854775808 9223372036854775807 18446744073709551615 18446744073709551615 -9223372036854775808\n340282366920938463463374607431768211455 -170141183460469231731687303715884105728 170141183460469231731687303715884105727\n65535 0 4294967295 -32768 32767\n255 3\n1.79769e+308 -1.79769e+308 2.22045e-16\ntrue true true\ntrue false true\ntrue true\n-3 0 true\n",
+			wantOut: "0 255 -128 127\n65535 -32768 4294967295 -2147483648 2147483647\n18446744073709551615 -9223372036854775808 9223372036854775807\n-9223372036854775808 9223372036854775807 18446744073709551615 9223372036854775807 -9223372036854775808\n340282366920938463463374607431768211455 -170141183460469231731687303715884105728 170141183460469231731687303715884105727\n65535 0 4294967295 -32768 32767\n255 3\n1.79769e+308 -1.79769e+308 2.22045e-16\ntrue true true\ntrue false true\ntrue true\n-3 0 true\n",
 		},
 		{
 			file:    "temporder.dx",
@@ -313,29 +557,23 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "mixedints.dx",
-			wantOut: "y y y y\ny y n y\ny y n n\ny y y y\ny y\n20 2\n5 2 1 4\n3 20\n20\n0 9223372036854775808 y y\n",
+			wantOut: "y y y y\ny y n y\ny y n n\ny y y y\ny y\n20 2\n5 2 1 4\n3 20\n20\n-1 y\n",
 		},
 		{
-			file:     "offsettrap.dx",
+			file:     "negindex.dx",
 			wantExit: -1,
 		},
 		{
-			file:      "offsettrap.dx",
-			args:      []string{"sub"},
-			wantExit:  -1,
-			wantPanic: "integer overflow in -",
-		},
-		{
-			file:      "offsettrap.dx",
+			file:      "negindex.dx",
 			args:      []string{"add"},
 			wantExit:  -1,
 			wantPanic: "integer overflow in +",
 		},
 		{
-			file:      "offsettrap.dx",
-			args:      []string{"addneg"},
+			file:      "negindex.dx",
+			args:      []string{"sub"},
 			wantExit:  -1,
-			wantPanic: "integer overflow in +",
+			wantPanic: "integer overflow in -",
 		},
 		{
 			file:      "slicemax.dx",
@@ -426,6 +664,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: orbitWant,
 		},
 		{
+			file:    "ray.dx",
+			dir:     "../../examples",
+			args:    []string{"selftest"},
+			wantOut: "head on: t 4.000, normal 1.0, outside true\nfrom inside: t 1.000, outside false\npassing above: false\nreflected: 1.0 1.0 0.0\ninto glass: 28.13 degrees\nout of glass: false\nglass head on reflects 0.040\ntree over 480 spheres, 255 nodes: agrees on 2000 of 2000 rays, 982 hits\nrender 32x18: 576 pixels, mean 0.55 0.62 0.67\n",
+		},
+		{
 			file:    "orbit_plain.dx",
 			dir:     "testdata",
 			args:    []string{"selftest"},
@@ -446,12 +690,57 @@ func TestPrograms(t *testing.T) {
 			wantOut: halfWant,
 		},
 		{
+			file:    "float.dx",
+			wantOut: floatWant,
+		},
+		{
+			file:    "sliceas.dx",
+			wantOut: "8 6.5\n[3, 5, 8] 16\n[3, 10, 8]\n50 [2, 3, 4, 41]\n0.75 3\n3 8 13\n3 [1, -1, 3]\n",
+		},
+		{
+			// A const holding a default Option, folded to None and
+			// emitted as static data.
+			file:    "constoption.dx",
+			wantOut: "Some(7) 39 None 0 '' None\n",
+		},
+		{
+			// A default holding an Option is None at any depth, and its
+			// drop never runs on bytes nobody wrote (SPEC §11.2).
+			file:    "optdefault.dx",
+			wantOut: "None true 0 '' true None None\ntrue None None 0 true true\n100 of 100\n50 of 50\n4 of 5\na||0\nNone None None\ntrue\ndrop 9\ndrop 7\n",
+		},
+		{
+			file:    "sliceasarm.dx",
+			wantOut: "4 4 3 0.75\n[2, 2] [3, 3] [4, 4] [0.5, 1]\n2 3 0\n7 3\n",
+		},
+		{
 			file:    "simdhalf.dx",
 			wantOut: simdHalfWant,
 		},
 		{
 			file:    "halfparse.dx",
 			wantOut: "3c01 3c00\n3f81 3f800001\ntrue true true inf -0\nsame\n",
+		},
+		{
+			// A call used only for an array's length is made (#1748).
+			file:    "lenfold.dx",
+			wantOut: "mk 0\nmk 1\nif\nand\nmk 2\nand taken\nor\narr 3\nor taken\nmk 4\nmk 4\nmk 5\narr 6\nheld 7\ndrop h7\nmk 8\nelse\nidx 1\n2 8 4 4 0 3 4\n",
+		},
+		{
+			// A private function keeps a written interface bound, and
+			// numeric divides each instance as its own type (#608 step 14).
+			file:    "boundswritten.dx",
+			wantOut: "rex 3 3.5 3.5 0.25\n",
+		},
+		{
+			// An Option of a one-pointer handle is the handle (#1687).
+			file:    "optniche.dx",
+			wantOut: "kept none\n2 3 -1\n3 -1\ntrue false\ntrue true true true\nkept\nnone\nlisted\nkept 1\ndrop listed\ndrop kept\n",
+		},
+		{
+			// A constant given as an f16 or bf16 T (#1644).
+			file:    "halfconst.dx",
+			wantOut: "1 1 60000 59904 -2 -2 0.25 0.25\n",
 		},
 		{
 			file:    "floatbits.dx",
@@ -481,7 +770,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "closuremut.dx",
-			wantOut: "41\n80\n1 2 3 0\n",
+			wantOut: "41\n80\n1 2 3\n",
 		},
 		{
 			file:      "onexitborrow.dx",
@@ -538,6 +827,13 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "byaddress.dx",
 			wantOut: "43 43 64570064 129140128 59 193710192 91 99 290565288\n322850364 548845605 161425214\n10761672 1000 14359668672\n116 387420384 124 516560640\n43 255 43 255 43 140\ntrue false true 1 <state-1 1> state-3 1\ndeferred state-3\n59 93 64570064\n64570064\n59 <state-3 4>\n",
+		},
+		{
+			// An index past the length is refused, not appended.
+			file:      "listinsert.dx",
+			wantOut:   "[0, 1, 2, 3, 4]\n",
+			wantExit:  -1,
+			wantPanic: "insert: index 6 out of range for length 5",
 		},
 		{
 			file:      "boundsproof.dx",
@@ -657,7 +953,7 @@ func TestPrograms(t *testing.T) {
 			// openssl compute (scripts/hashgen/mkwant_passwords.py), not
 			// what this library printed.
 			file:    "passwords.dx",
-			wantOut: "blake2b a8add4bdddfd93e4877d2746e62817b116364a1fa7bc148d95090bc7333b3673f82401cf7aa2e4cb1ecd90296e3f14cb5413f8ed77be73045b13914cdcd6a918\nblake2b-256 01718cec35cd3d796dd00020e0bfecb473ad23457d063b75eff29c0ffa2e58a9\nblake2s 606beeec743ccbeff6cbcdf5d5302aa855c256c29b88c8ed331ea1a6bf3c8812\nblake2b-keyed 563c86fd8e37a1b4897b19d2a758680dda474ed5553a6b86\nblake2s-keyed c1f69ee49be45c6154bf15941c8aa8fc\nblake2: a digest of 65 bytes, where 1 to 64 can be asked for\nargon2id 0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659\nargon2i c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8\nargon2d 512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb\nargon2id 4a50daf03e4147bc5204eed6624561a36037ed2b2ec1d97cca25b720d19f5c29e622cdcd4a592fa0 true\nargon2: 7 KiB of memory for 1 lanes, where 8 KiB per lane to 4294967295 KiB can be asked for\nscrypt 27b418c674c769d12501fbb1f53bac32df6514c0f28d043872b148b348961a79\nscrypt f8704c6373807949c687b195f3a823685a23668a\nscrypt: N = 1000 is not a power of two above 1 and below 2^(16 r), with r = 8\nbcrypt $2b$04$KBCwKxOzLha2MUDgW0PjXehyC7kcbJmICs4eWpZZOlh/QJzfSPPHe true false\nbcrypt: a password of 73 bytes, of which bcrypt would use the first 72\nverify $argon2id$v=19$m=64,t=2,p=2$MDEyMzQ1Njc4OWFiY2RlZg$ZU7BdSwuAT2NJbDWfJmIGFAdzu32uX5r6jw2TuRMaj4 true false true\nverify $argon2i$v=19$m=37,t=1,p=1$MDEyMzQ1Njc$0l6m/1IFHIers8h3rDPsFQ true false true\nverify $argon2d$v=19$m=32,t=3,p=4$MDEyMzQ1Njc4OWFiY2RlZg$w0Sd8wwu3P6i+u12XML+T95UZbLt/pA1 true false true\nverify $scrypt$ln=4,r=8,p=1$MDEyMzQ1Njc4OWFiY2RlZg$0Pz6RuN9WCY6OfE3FYH5Myx0JqvNjul84VbFyWLBf4g true false true\nverify $2a$05$KBCwKxOzLha2MUDgW0PjXeqpiWLd8vAgzynRwMuRLijYkvm7iSsD2 true false true\nverify $2y$04$XkTiW0HfMRe1LhSyKxGvK.IjtY86cmd4gzvs3cO3iWHYh3RomLTRq true false true\nverify $pbkdf2-sha256$29$MDEyMzQ1Njc4OWFiY2RlZg$jDl5jUazUM3O/2b56OMIN3OFwUcyF2eu/6dUEcy/5fQ true false true\nverify $pbkdf2-sha512$7$MDEyMzQ$YF94TkIlwhAWmq01iWIbTPE.YbcT/BY87tC1zZhKTtAtr5XjAZ4YrIJFj9d5KExfVLSZKzvIoK.IcSf3y7yM7Q true false true\npassword: the stored hash asks for 4194304 KiB of memory, and the limit is 1048576\npassword: the stored hash asks for 31 as a bcrypt cost, and the limit is 16\npassword: not a stored hash: the parameters are not m=N,t=N,p=N in decimal\npassword: Argon2 version v=16, where only v=19 is read\npassword: the scheme $1$ is not one this package reads\npassword: not a stored hash: an Argon2 string has five fields after the first $, not 6\n$argon2id$v=19$m=64,t=1,p=2$ 94 true false false true\nwiped 0 0 0\n",
+			wantOut: "blake2b a8add4bdddfd93e4877d2746e62817b116364a1fa7bc148d95090bc7333b3673f82401cf7aa2e4cb1ecd90296e3f14cb5413f8ed77be73045b13914cdcd6a918\nblake2b-256 01718cec35cd3d796dd00020e0bfecb473ad23457d063b75eff29c0ffa2e58a9\nblake2s 606beeec743ccbeff6cbcdf5d5302aa855c256c29b88c8ed331ea1a6bf3c8812\nblake2b-keyed 563c86fd8e37a1b4897b19d2a758680dda474ed5553a6b86\nblake2s-keyed c1f69ee49be45c6154bf15941c8aa8fc\nblake2: a digest of 65 bytes, where 1 to 64 can be asked for\nargon2id 0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659\nargon2i c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8\nargon2d 512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb\nargon2id 4a50daf03e4147bc5204eed6624561a36037ed2b2ec1d97cca25b720d19f5c29e622cdcd4a592fa0 true\nargon2: 7 KiB of memory for 1 lanes, where 8 KiB per lane to 4294967295 KiB can be asked for\nscrypt 27b418c674c769d12501fbb1f53bac32df6514c0f28d043872b148b348961a79\nscrypt f8704c6373807949c687b195f3a823685a23668a\nscrypt: N = 1000 is not a power of two above 1 and below 2^(16 r), with r = 8\nbcrypt $2b$04$KBCwKxOzLha2MUDgW0PjXehyC7kcbJmICs4eWpZZOlh/QJzfSPPHe true false\nbcrypt: a password of 73 bytes, of which bcrypt would use the first 72\nverify $argon2id$v=19$m=64,t=2,p=2$MDEyMzQ1Njc4OWFiY2RlZg$ZU7BdSwuAT2NJbDWfJmIGFAdzu32uX5r6jw2TuRMaj4 true false true\nverify $argon2i$v=19$m=37,t=1,p=1$MDEyMzQ1Njc$0l6m/1IFHIers8h3rDPsFQ true false true\nverify $argon2d$v=19$m=32,t=3,p=4$MDEyMzQ1Njc4OWFiY2RlZg$w0Sd8wwu3P6i+u12XML+T95UZbLt/pA1 true false true\nverify $scrypt$ln=4,r=8,p=1$MDEyMzQ1Njc4OWFiY2RlZg$0Pz6RuN9WCY6OfE3FYH5Myx0JqvNjul84VbFyWLBf4g true false true\nverify $2a$05$KBCwKxOzLha2MUDgW0PjXeqpiWLd8vAgzynRwMuRLijYkvm7iSsD2 true false true\nverify $2y$04$XkTiW0HfMRe1LhSyKxGvK.IjtY86cmd4gzvs3cO3iWHYh3RomLTRq true false true\nverify $pbkdf2-sha256$29$MDEyMzQ1Njc4OWFiY2RlZg$jDl5jUazUM3O/2b56OMIN3OFwUcyF2eu/6dUEcy/5fQ true false true\nverify $pbkdf2-sha512$7$MDEyMzQ$YF94TkIlwhAWmq01iWIbTPE.YbcT/BY87tC1zZhKTtAtr5XjAZ4YrIJFj9d5KExfVLSZKzvIoK.IcSf3y7yM7Q true false true\npassword: the stored hash asks for 4194304 KiB of memory, and the limit is 1048576\npassword: the stored hash asks for 31 as a bcrypt cost, and the limit is 16\npassword: not a stored hash: the parameters are not m=N,t=N,p=N in decimal\npassword: Argon2 version v=16, where only v=19 is read\npassword: the scheme $1$ is not one this package reads\npassword: not a stored hash: an Argon2 string has five fields after the first $, not 6\n$argon2id$v=19$m=19456,t=2,p=2$ 97 true false false true\nwiped 0 0 0\n",
 		},
 		{
 			// The digests are the Rust library's, not this one's.
@@ -678,6 +974,246 @@ func TestPrograms(t *testing.T) {
 			wantOut: "zstd 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlz4 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nxz 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nlzma 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nbzip2 2003 e932fe9fbc39e010fe92b1a4178b7138424641c9b3566cf1289563eeb4a7ae68\nround trips: true; text shrinks: true\nzstd: the output passes the limit of 100 bytes\nbzip2: the file ends early, at byte 300, in stream 1 after 0 whole block(s)\nxxh32 e2293b2f xxh64 fbcea83c8a378bf1\ncrc64 995dc9bbdf1939fa crc32 cbf43926\n",
 		},
 		{
+			// x as? T: hit, miss, a type parameter, a kept copy dropped
+			// once, a value that cannot be copied read where it is, and
+			// a lent value (downcast.go).
+			file:    "downcast.dx",
+			dir:     "testdata",
+			wantOut: "square 2\nradius -1 sq true circle false\npeek -1\ncircle 3 c1\nradius 3 sq false circle true\npeek -1\nother\nradius -1 sq false circle false\npeek 7\nkept 1 c1\nnamed square 5\nnamed circle n2\ncircle 4 lent\nsquare 9\nparse error at 3\nother: reading: bad line 4\ndrop res 7\n",
+		},
+		{
+			// Two operands that may both trap stay in written order: the
+			// overflowing add, written first, panics first (pin, codeFree).
+			file:      "pinorder1.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "integer overflow",
+		},
+		{
+			// The other way round: the shift by a count of 64 panics first.
+			file:      "pinorder2.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "shift count out of range",
+		},
+		{
+			// A call that changes a global, beside a wrapping op and a
+			// constant shift that read it: the written order holds; and
+			// 128-bit wrapping ops, which stay pinned (codeFree).
+			file:    "pinkept.dx",
+			dir:     "testdata",
+			wantOut: "26 116 111 33\n9 18446744073709551614\n",
+		},
+		{
+			// A capture copied where a closure's body takes it, in each
+			// shape: Some(capture) lent, given and kept, returned, read
+			// through or, and a captured list returned and walked. The
+			// buffered Noisy drops once its channel's last count goes
+			// (TestLLVMBackend compares the backends line for line).
+			file:    "capturecopy.dx",
+			dir:     "testdata",
+			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
+		},
+		{
+			// A let of a trivial aggregate reads its local's place where
+			// it lies when nothing changes it while the let lives, and
+			// copies otherwise: each line what a copy would print
+			// (#1775, TestLetInPlace).
+			file:    "letinplace.dx",
+			dir:     "testdata",
+			wantOut: "loop 357 secret 0\nafter 502\nin loop 33 701\nthrough handle 2702\nlet through handle 1\nchained 9 captured 13\nreturned 21 given 51\n",
+		},
+		{
+			// An array element read through a shared, a ref and a Frozen
+			// where it lies, and an index that calls kept as a copy under
+			// the handle's hold: a change during it panics (#1632).
+			file:      "indexinplace.dx",
+			dir:       "testdata",
+			wantOut:   "shared 280 30\nouter 50 60\nwritten 1 241\nref 560 70\nfrozen 280 60\nread 20\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// A million conversions back and forth between interfaces, on
+			// a task: no box per conversion, so a call stays shallow, and
+			// as? and cause() read through (#1393).
+			file:    "ifaceloop.dx",
+			dir:     "testdata",
+			wantOut: "two-way: shallow, tom\nthree-way: shallow, tom\nas? tom\nerror: loading: bad line 7\ncause line 7\ndrop tom\nend\n",
+		},
+		{
+			// x as? J for an interface J: a hit, a miss, a lent value, a
+			// J kept past the value and dropped once, through a
+			// forwarding box, a layer that holds a J, and a wrap box,
+			// which implements nothing but Error (finderFn).
+			file:    "ifacedowncast.dx",
+			dir:     "testdata",
+			wantOut: "hello tom 3\nstone says nothing\nhello lent 4\nscope ends\nhello kept\nhello both 4\nlayer both hello both\nwrapped: loading: bad line 3 is no Named\nend\n",
+		},
+		{
+			// An interface value given where another interface is wanted
+			// (#1345): lent, kept, passed on twice, copied, a method that
+			// takes the value, and as? and cause() through the boxes.
+			file:    "ifaceconv.dx",
+			dir:     "testdata",
+			wantOut: "tom\ntom tom\nas? tom\ncopied tom\ndrop door front\nclosed front\ndrop door back\nlooked at back\nnoisy hi noisy\ndrop noisy\nloading: bad line 3\ncause line 3\nend\n",
+		},
+		{
+			// A for over a ref mut T iterates T's next on the object
+			// behind the handle (#1372): from a call, a let, a let mut,
+			// with a break, and with the body reaching the object
+			// between next() calls; each object dropped once.
+			file:    "refmutiter.dx",
+			dir:     "testdata",
+			wantOut: "call 2\ncall 1\ncall 0\ndrop from a call\nlet 0\nlet left 0\ndrop from a let\nlet mut 1\nlet mut 0\ndrop from a let mut\nbroken 4\nbroken 3\nbroken left 2\ndrop broken off\nitself 3 sees 3\nitself 1 sees 1\nitself 0 sees 0\ndrop itself\nsecond 2 sees 2\nsecond 1 sees 1\nsecond 0 sees 0\ndrop second\ncaptured 2 sees 2\ncaptured 1 sees 1\ncaptured 0 sees 0\ndrop captured\nend\n",
+		},
+		{
+			// v = wrap(v) of a type that holds a secret: never a value,
+			// so the old key moves and is wiped, and look(v) reads the
+			// real key after the loop (#608 step 12, part 5).
+			file:    "selfassignsecret.dx",
+			dir:     "testdata",
+			wantOut: "the key: 12 bytes, first 107\n",
+		},
+		{
+			// x = wrap(x): the copy of x in the value assigned to x is
+			// a move (#608 step 12, part 5), in a loop and with an early
+			// return through ? right after it.
+			file:    "selfassign.dx",
+			dir:     "testdata",
+			wantOut: "three rounds: depth 3\nsix rounds: returned early at the fifth\n",
+		},
+		{
+			// What a match, an if let and a for bind through a shared T
+			// is a copy (#608 step 12, part 3): the bodies change the
+			// object through any handle, and nothing traps.
+			file:    "sharedbind.dx",
+			dir:     "testdata",
+			wantOut: "was open a\nnow closed\npeer p, now false\nitem x\nitem y\n4 items\nseen k 1\n2 seen, last 4\nhandle was open b\nhandle now closed\nend\ndrop conn\n",
+		},
+		{
+			// A resource bound through a shared T stays a counted
+			// borrow: a change through another handle while it is
+			// live traps (#608 step 12, part 3).
+			file:      "sharedbindxl.dx",
+			dir:       "testdata",
+			wantOut:   "before f\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// Back-pointers as shared T (#608 step 12, part 4): a parent
+			// and child, a ring of three, a subject and its observers,
+			// each freed by collect_cycles() with one drop each.
+			file:    "sharedcycles.dx",
+			dir:     "testdata",
+			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
+		},
+		{
+			// A shared T copied where it is taken, as a value is (#608
+			// step 12, part 2): a let, a field, elements, a return, a
+			// capture, an argument kept, a loop, a struct holding one;
+			// each object dropped once.
+			file:    "sharedcopy.dx",
+			dir:     "testdata",
+			wantOut: "a 15 b 15 h 15 xs 15 r 15 k 15\nkept 2 15 15\ntag a 15 tag a 15 tag a 15\nmoved 7\nend\ndrop lone\ndrop a\n",
+		},
+		{
+			// shared T and shared x, read as ref mut T and ref mut x
+			// (#608 step 12, part 1): one object through every handle,
+			// dropped once.
+			file:    "sharedword.dx",
+			dir:     "testdata",
+			wantOut: "a 3 b 3\na 11 held 11 listed 11\nlone 7\narr kept\nend\ndrop lone\ndrop a\n",
+		},
+		{
+			// next() of a for over a ref mut T holds the object as a mut
+			// call through a handle does: a change inside it through
+			// another handle traps (#1372).
+			file:      "refmutiterxl.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
+			// The early-exit matrix (earlyexit_test.go): each shape, way
+			// out and kind of operand; its drops are compared with the
+			// LLVM backend's line for line in TestLLVMBackend.
+			file:    "earlyexitmatrix.dx",
+			dir:     "testdata",
+			wantOut: earlyExitMatrixWant,
+		},
+		{
+			// A value taken into a tuple, a struct, a variant, an array,
+			// an own argument or an f-string, then an operand after it
+			// that leaves early (?, or return, or continue, or break):
+			// the value is dropped once on the way out (inOrderMoved).
+			// The cgen-asan job's leak check fails the run if it is not,
+			// or if it is dropped twice; the drops a Noisy prints say once.
+			file:    "earlyexit.dx",
+			dir:     "testdata",
+			wantOut: "tuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 0\nown argument: no\ndrop tuple 0\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 1\nown argument: no\ndrop tuple 1\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\ntuple: no\ntemp in tuple: no\nnested: no\nliteral: no\nvariant: no\narray: no\nlist: no\ndrop own argument 2\nown argument: no\ndrop tuple 2\nnoisy tuple: no\nborrowed argument: no\nformatted: no\nor return: or return\nor continue: 0\nor break: 0\ndrop block continue 0\ndrop block continue 1\nblock continue: 0\ndrop block break 0\nblock break: 0\ndrop block return\nblock return: -1\nboxed: no\n",
+		},
+		{
+			// A shift by a constant count below the width is the helper's
+			// expression in line, a count in a variable keeps the helper:
+			// the same values for every integer kind at the counts 0, 1, 3
+			// and the width less one, signed operands negative and at
+			// their limits included (constShift).
+			file:    "constshifts.dx",
+			dir:     "testdata",
+			wantOut: "i8 -127 - 1 << 0 = -128 -128, >> 0 = -128 -128\ni8 -127 - 1 << 1 = 0 0, >> 1 = -64 -64\ni8 -127 - 1 << 3 = 0 0, >> 3 = -16 -16\ni8 -127 - 1 << 7 = 0 0, >> 7 = -1 -1\ni8 -5 << 0 = -5 -5, >> 0 = -5 -5\ni8 -5 << 1 = -10 -10, >> 1 = -3 -3\ni8 -5 << 3 = -40 -40, >> 3 = -1 -1\ni8 -5 << 7 = -128 -128, >> 7 = -1 -1\ni8 -1 << 0 = -1 -1, >> 0 = -1 -1\ni8 -1 << 1 = -2 -2, >> 1 = -1 -1\ni8 -1 << 3 = -8 -8, >> 3 = -1 -1\ni8 -1 << 7 = -128 -128, >> 7 = -1 -1\ni8 5 << 0 = 5 5, >> 0 = 5 5\ni8 5 << 1 = 10 10, >> 1 = 2 2\ni8 5 << 3 = 40 40, >> 3 = 0 0\ni8 5 << 7 = -128 -128, >> 7 = 0 0\ni8 127 << 0 = 127 127, >> 0 = 127 127\ni8 127 << 1 = -2 -2, >> 1 = 63 63\ni8 127 << 3 = -8 -8, >> 3 = 15 15\ni8 127 << 7 = -128 -128, >> 7 = 0 0\ni16 -32767 - 1 << 0 = -32768 -32768, >> 0 = -32768 -32768\ni16 -32767 - 1 << 1 = 0 0, >> 1 = -16384 -16384\ni16 -32767 - 1 << 3 = 0 0, >> 3 = -4096 -4096\ni16 -32767 - 1 << 15 = 0 0, >> 15 = -1 -1\ni16 -5 << 0 = -5 -5, >> 0 = -5 -5\ni16 -5 << 1 = -10 -10, >> 1 = -3 -3\ni16 -5 << 3 = -40 -40, >> 3 = -1 -1\ni16 -5 << 15 = -32768 -32768, >> 15 = -1 -1\ni16 -1 << 0 = -1 -1, >> 0 = -1 -1\ni16 -1 << 1 = -2 -2, >> 1 = -1 -1\ni16 -1 << 3 = -8 -8, >> 3 = -1 -1\ni16 -1 << 15 = -32768 -32768, >> 15 = -1 -1\ni16 5 << 0 = 5 5, >> 0 = 5 5\ni16 5 << 1 = 10 10, >> 1 = 2 2\ni16 5 << 3 = 40 40, >> 3 = 0 0\ni16 5 << 15 = -32768 -32768, >> 15 = 0 0\ni16 32767 << 0 = 32767 32767, >> 0 = 32767 32767\ni16 32767 << 1 = -2 -2, >> 1 = 16383 16383\ni16 32767 << 3 = -8 -8, >> 3 = 4095 4095\ni16 32767 << 15 = -32768 -32768, >> 15 = 0 0\ni32 -2147483647 - 1 << 0 = -2147483648 -2147483648, >> 0 = -2147483648 -2147483648\ni32 -2147483647 - 1 << 1 = 0 0, >> 1 = -1073741824 -1073741824\ni32 -2147483647 - 1 << 3 = 0 0, >> 3 = -268435456 -268435456\ni32 -2147483647 - 1 << 31 = 0 0, >> 31 = -1 -1\ni32 -5 << 0 = -5 -5, >> 0 = -5 -5\ni32 -5 << 1 = -10 -10, >> 1 = -3 -3\ni32 -5 << 3 = -40 -40, >> 3 = -1 -1\ni32 -5 << 31 = -2147483648 -2147483648, >> 31 = -1 -1\ni32 -1 << 0 = -1 -1, >> 0 = -1 -1\ni32 -1 << 1 = -2 -2, >> 1 = -1 -1\ni32 -1 << 3 = -8 -8, >> 3 = -1 -1\ni32 -1 << 31 = -2147483648 -2147483648, >> 31 = -1 -1\ni32 5 << 0 = 5 5, >> 0 = 5 5\ni32 5 << 1 = 10 10, >> 1 = 2 2\ni32 5 << 3 = 40 40, >> 3 = 0 0\ni32 5 << 31 = -2147483648 -2147483648, >> 31 = 0 0\ni32 2147483647 << 0 = 2147483647 2147483647, >> 0 = 2147483647 2147483647\ni32 2147483647 << 1 = -2 -2, >> 1 = 1073741823 1073741823\ni32 2147483647 << 3 = -8 -8, >> 3 = 268435455 268435455\ni32 2147483647 << 31 = -2147483648 -2147483648, >> 31 = 0 0\ni64 -9223372036854775807 - 1 << 0 = -9223372036854775808 -9223372036854775808, >> 0 = -9223372036854775808 -9223372036854775808\ni64 -9223372036854775807 - 1 << 1 = 0 0, >> 1 = -4611686018427387904 -4611686018427387904\ni64 -9223372036854775807 - 1 << 3 = 0 0, >> 3 = -1152921504606846976 -1152921504606846976\ni64 -9223372036854775807 - 1 << 63 = 0 0, >> 63 = -1 -1\ni64 -5 << 0 = -5 -5, >> 0 = -5 -5\ni64 -5 << 1 = -10 -10, >> 1 = -3 -3\ni64 -5 << 3 = -40 -40, >> 3 = -1 -1\ni64 -5 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = -1 -1\ni64 -1 << 0 = -1 -1, >> 0 = -1 -1\ni64 -1 << 1 = -2 -2, >> 1 = -1 -1\ni64 -1 << 3 = -8 -8, >> 3 = -1 -1\ni64 -1 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = -1 -1\ni64 5 << 0 = 5 5, >> 0 = 5 5\ni64 5 << 1 = 10 10, >> 1 = 2 2\ni64 5 << 3 = 40 40, >> 3 = 0 0\ni64 5 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = 0 0\ni64 9223372036854775807 << 0 = 9223372036854775807 9223372036854775807, >> 0 = 9223372036854775807 9223372036854775807\ni64 9223372036854775807 << 1 = -2 -2, >> 1 = 4611686018427387903 4611686018427387903\ni64 9223372036854775807 << 3 = -8 -8, >> 3 = 1152921504606846975 1152921504606846975\ni64 9223372036854775807 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = 0 0\nint -9223372036854775807 - 1 << 0 = -9223372036854775808 -9223372036854775808, >> 0 = -9223372036854775808 -9223372036854775808\nint -9223372036854775807 - 1 << 1 = 0 0, >> 1 = -4611686018427387904 -4611686018427387904\nint -9223372036854775807 - 1 << 3 = 0 0, >> 3 = -1152921504606846976 -1152921504606846976\nint -9223372036854775807 - 1 << 63 = 0 0, >> 63 = -1 -1\nint -5 << 0 = -5 -5, >> 0 = -5 -5\nint -5 << 1 = -10 -10, >> 1 = -3 -3\nint -5 << 3 = -40 -40, >> 3 = -1 -1\nint -5 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = -1 -1\nint -1 << 0 = -1 -1, >> 0 = -1 -1\nint -1 << 1 = -2 -2, >> 1 = -1 -1\nint -1 << 3 = -8 -8, >> 3 = -1 -1\nint -1 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = -1 -1\nint 5 << 0 = 5 5, >> 0 = 5 5\nint 5 << 1 = 10 10, >> 1 = 2 2\nint 5 << 3 = 40 40, >> 3 = 0 0\nint 5 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = 0 0\nint 9223372036854775807 << 0 = 9223372036854775807 9223372036854775807, >> 0 = 9223372036854775807 9223372036854775807\nint 9223372036854775807 << 1 = -2 -2, >> 1 = 4611686018427387903 4611686018427387903\nint 9223372036854775807 << 3 = -8 -8, >> 3 = 1152921504606846975 1152921504606846975\nint 9223372036854775807 << 63 = -9223372036854775808 -9223372036854775808, >> 63 = 0 0\nu8 0 << 0 = 0 0, >> 0 = 0 0\nu8 0 << 1 = 0 0, >> 1 = 0 0\nu8 0 << 3 = 0 0, >> 3 = 0 0\nu8 0 << 7 = 0 0, >> 7 = 0 0\nu8 1 << 0 = 1 1, >> 0 = 1 1\nu8 1 << 1 = 2 2, >> 1 = 0 0\nu8 1 << 3 = 8 8, >> 3 = 0 0\nu8 1 << 7 = 128 128, >> 7 = 0 0\nu8 5 << 0 = 5 5, >> 0 = 5 5\nu8 5 << 1 = 10 10, >> 1 = 2 2\nu8 5 << 3 = 40 40, >> 3 = 0 0\nu8 5 << 7 = 128 128, >> 7 = 0 0\nu8 255 << 0 = 255 255, >> 0 = 255 255\nu8 255 << 1 = 254 254, >> 1 = 127 127\nu8 255 << 3 = 248 248, >> 3 = 31 31\nu8 255 << 7 = 128 128, >> 7 = 1 1\nu16 0 << 0 = 0 0, >> 0 = 0 0\nu16 0 << 1 = 0 0, >> 1 = 0 0\nu16 0 << 3 = 0 0, >> 3 = 0 0\nu16 0 << 15 = 0 0, >> 15 = 0 0\nu16 1 << 0 = 1 1, >> 0 = 1 1\nu16 1 << 1 = 2 2, >> 1 = 0 0\nu16 1 << 3 = 8 8, >> 3 = 0 0\nu16 1 << 15 = 32768 32768, >> 15 = 0 0\nu16 5 << 0 = 5 5, >> 0 = 5 5\nu16 5 << 1 = 10 10, >> 1 = 2 2\nu16 5 << 3 = 40 40, >> 3 = 0 0\nu16 5 << 15 = 32768 32768, >> 15 = 0 0\nu16 65535 << 0 = 65535 65535, >> 0 = 65535 65535\nu16 65535 << 1 = 65534 65534, >> 1 = 32767 32767\nu16 65535 << 3 = 65528 65528, >> 3 = 8191 8191\nu16 65535 << 15 = 32768 32768, >> 15 = 1 1\nu32 0 << 0 = 0 0, >> 0 = 0 0\nu32 0 << 1 = 0 0, >> 1 = 0 0\nu32 0 << 3 = 0 0, >> 3 = 0 0\nu32 0 << 31 = 0 0, >> 31 = 0 0\nu32 1 << 0 = 1 1, >> 0 = 1 1\nu32 1 << 1 = 2 2, >> 1 = 0 0\nu32 1 << 3 = 8 8, >> 3 = 0 0\nu32 1 << 31 = 2147483648 2147483648, >> 31 = 0 0\nu32 5 << 0 = 5 5, >> 0 = 5 5\nu32 5 << 1 = 10 10, >> 1 = 2 2\nu32 5 << 3 = 40 40, >> 3 = 0 0\nu32 5 << 31 = 2147483648 2147483648, >> 31 = 0 0\nu32 4294967295 << 0 = 4294967295 4294967295, >> 0 = 4294967295 4294967295\nu32 4294967295 << 1 = 4294967294 4294967294, >> 1 = 2147483647 2147483647\nu32 4294967295 << 3 = 4294967288 4294967288, >> 3 = 536870911 536870911\nu32 4294967295 << 31 = 2147483648 2147483648, >> 31 = 1 1\nu64 0 << 0 = 0 0, >> 0 = 0 0\nu64 0 << 1 = 0 0, >> 1 = 0 0\nu64 0 << 3 = 0 0, >> 3 = 0 0\nu64 0 << 63 = 0 0, >> 63 = 0 0\nu64 1 << 0 = 1 1, >> 0 = 1 1\nu64 1 << 1 = 2 2, >> 1 = 0 0\nu64 1 << 3 = 8 8, >> 3 = 0 0\nu64 1 << 63 = 9223372036854775808 9223372036854775808, >> 63 = 0 0\nu64 5 << 0 = 5 5, >> 0 = 5 5\nu64 5 << 1 = 10 10, >> 1 = 2 2\nu64 5 << 3 = 40 40, >> 3 = 0 0\nu64 5 << 63 = 9223372036854775808 9223372036854775808, >> 63 = 0 0\nu64 18446744073709551615 << 0 = 18446744073709551615 18446744073709551615, >> 0 = 18446744073709551615 18446744073709551615\nu64 18446744073709551615 << 1 = 18446744073709551614 18446744073709551614, >> 1 = 9223372036854775807 9223372036854775807\nu64 18446744073709551615 << 3 = 18446744073709551608 18446744073709551608, >> 3 = 2305843009213693951 2305843009213693951\nu64 18446744073709551615 << 63 = 9223372036854775808 9223372036854775808, >> 63 = 1 1\n",
+		},
+		{
+			// A constant count at the width keeps the check.
+			file:      "constshift64.dx",
+			dir:       "testdata",
+			wantOut:   "before\n",
+			wantExit:  -1,
+			wantPanic: "shift count out of range",
+		},
+		{
+			// Values a later statement reads, kept across statements whose
+			// temps are in C blocks of their own: closures in a field, an
+			// Option and a tuple, interface values, a borrow returned on a
+			// named owner, slices and string views (stmtblock.go).
+			file:    "stmtblocks.dx",
+			dir:     "testdata",
+			wantOut: "closures 204 3 7 4 after 2574\noption closure 302\nsmall 500 small 6 after 2574\nborrows 10 11 1102 1104 after 2574\nviews bcd xyz12 after 2574\nloop 6366 match ok\n",
+		},
+		{
+			// A match, a ? and an `or` on a call read its result where it
+			// is, and a copy of a field or an element is made from where
+			// it lies, with the payload moved, read and ignored, values
+			// that print when dropped, nested matches and ? that
+			// propagates: as with the second copies they replace.
+			file:    "matchcalls.dx",
+			dir:     "testdata",
+			wantOut: "make moved (call 1)\nmoved moved\ndrop moved\nmake borrowed (call 2)\nread in place borrowed\ndrop borrowed\nmake ignored (call 3)\ndrop ignored\nignored it\nmake  (call 4)\nnone for an empty name\ncheck 1\nmake inner of checked 1 (call 5)\ncheck -2\ninner of checked 1 then negative -2\ndrop inner of checked 1\ndrop checked 1\ncheck 3\nmake or (call 6)\ndrop or\ndrop checked 3\nchain 3 done\nchecked 3 and or\ncheck -1\nchain -1 done\nchain failed: negative -1\ncheck 7\nmake  (call 7)\ndrop fallback\ndrop checked 7\nchain 7 done\nchecked 7 and fallback\ncopies first [1, 2, 5] 7, no second, picked [3]\nholder now replaced\n7 calls\n",
+		},
+		{
+			// A call matched in place that panics: no arm runs, and the
+			// unwinder drops what the frame holds once.
+			file:      "matchpanic.dx",
+			dir:       "testdata",
+			wantOut:   "got n1\ndrop n1\ngot n2\ndrop n2\ndrop held\n",
+			wantExit:  -1,
+			wantPanic: "boom at 3",
+		},
+		{
+			// A return's value is made before the exit's cleanups, which
+			// do not change it: a secret wiped at exit, a local an
+			// onexit overwrites, a field of a dropped local, and a ?
+			// (#1290). The secret read 0 0 0 0 when the return's
+			// literal copied the local after its wipe.
+			file:    "returnorder.dx",
+			dir:     "testdata",
+			wantOut: "key done\nkey 97 98 99 100\ncounted done, c is now -1\nok 42\ndrop noisy 3\nitem 3\ndrop noisy -2\nbad item -2\nkey done\ntotal done\nok 394\nkey done\ntotal failed\ntotal done\nshort 3 of 4\n",
+		},
+		{
 			// What OpenSSL and libsodium compute for the same inputs,
 			// not what this library printed.
 			file:    "ciphers.dx",
@@ -696,7 +1232,7 @@ func TestPrograms(t *testing.T) {
 			// the same bytes: scripts/pubkeygen/want_pubkeys.py.
 			file:      "pubkeys.dx",
 			libcrypto: true,
-			wantOut:   "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\n03e266ddfdc12668db30d4ca3e8f7749432c416044f2d2b8c10bf3d4012aeffa8a\n90223373f75e989ab8965d8cc88f01ceb4c622875861771da7bf1a0faccae374\nyes\n905b8f97a03235c5cb1752a7984727c2e978287ee1afbaafa89e5ca1d4c601702c1c5f5ed8f12ec243da8281f12932a8\nnot a point of P-256\n3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\nyes yes 64\nno no\n3026020101022100ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nno\n2048 bits, e = 010001\n516eb86335443fcbc3975f1dcc1206eac8718d8023e61d8526f234d132be50739fa62ea0e61dc09a80f785e37be8c8874282ae925a28feca637949b699e0ee3fe336463189c1636c95b334fd5dcc590c84bd59a38cbe03037cf13b972ca21a6d7f3cd1e71f73999954b0c36fae34e8602336e8263b5336575ff5c4c509dad63f557b2115d0d1c6f9c1566a5690700b71a7941f5d417830960d9b9e5cd63c286cbf601b83f9db37e73b8fd5ac38c9cdb8aba200f3a09b876d4e87c6e65ddeffb03719fc29ecf4626822b33224c312eeaff30ce74657e262c28535f877198a5f731633e54c0b25be1df47540fe464312be040034df7a7095eac970677f5d57a4f0\nyes yes no\na session key\ndecryption failed\nrsa keys below 2048 bits are refused; 1024 asked\nno hash named sha257 in the system's libcrypto\nthe key is an elliptic-curve key, not an RSA key\ncb529122d68e843bf548740a110b86cfeded24d2fb7d378c0adebf5824b3957b\n2d76dd4e2d8f3206bc714e2debb0c67ddb571fcdbbee8e6e51b871686e351d7d\n02 CN=www.example.test <- CN=Example Root, 2026-01-01T00:00:00Z to 2027-01-01T00:00:00Z, ED25519\nverified\nx509: name mismatch\nx509: expired\nx509: not yet valid\nx509: unknown issuer\n",
+			wantOut:   "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\n03e266ddfdc12668db30d4ca3e8f7749432c416044f2d2b8c10bf3d4012aeffa8a\n90223373f75e989ab8965d8cc88f01ceb4c622875861771da7bf1a0faccae374\nyes\n905b8f97a03235c5cb1752a7984727c2e978287ee1afbaafa89e5ca1d4c601702c1c5f5ed8f12ec243da8281f12932a8\nnot a point of P-256\n3059301306072a8648ce3d020106082a8648ce3d0301070342000460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299\nyes yes 64\nno no\n3026020101022100ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\nno\n2048 bits, e = 010001\n516eb86335443fcbc3975f1dcc1206eac8718d8023e61d8526f234d132be50739fa62ea0e61dc09a80f785e37be8c8874282ae925a28feca637949b699e0ee3fe336463189c1636c95b334fd5dcc590c84bd59a38cbe03037cf13b972ca21a6d7f3cd1e71f73999954b0c36fae34e8602336e8263b5336575ff5c4c509dad63f557b2115d0d1c6f9c1566a5690700b71a7941f5d417830960d9b9e5cd63c286cbf601b83f9db37e73b8fd5ac38c9cdb8aba200f3a09b876d4e87c6e65ddeffb03719fc29ecf4626822b33224c312eeaff30ce74657e262c28535f877198a5f731633e54c0b25be1df47540fe464312be040034df7a7095eac970677f5d57a4f0\nyes yes no\na session key\ndecryption failed\nrsa keys below 2048 bits are refused; 1024 asked\nsignatures are not made or checked with sha257: only sha256, sha384, sha512, sha512-256 and sha3-224, sha3-256, sha3-384, sha3-512 are\nthe key is an elliptic-curve key, not an RSA key\ncb529122d68e843bf548740a110b86cfeded24d2fb7d378c0adebf5824b3957b\n2d76dd4e2d8f3206bc714e2debb0c67ddb571fcdbbee8e6e51b871686e351d7d\n02 CN=www.example.test <- CN=Example Root, 2026-01-01T00:00:00Z to 2027-01-01T00:00:00Z, ED25519\nverified\nx509: name mismatch\nx509: expired\nx509: not yet valid\nx509: unknown issuer\n",
 		},
 		{
 			file:    "exits.dx",
@@ -863,7 +1399,7 @@ func TestPrograms(t *testing.T) {
 			// The named integer powers at every width's boundary, the
 			// compiler's values against the run time's.
 			file:    "powers.dx",
-			wantOut: "i8 -128 -128 127 -128 0 64\ni16 -32768 -32768 32767 -32768 0 16384\ni32 -2147483648 -2147483648 2147483647 -2147483648 0 1073741824\ni64 -9223372036854775808 -9223372036854775808 9223372036854775807 -9223372036854775808 0 4611686018427387904\nint -9223372036854775808 -9223372036854775808 9223372036854775807 0\noffset -9223372036854775808 9223372036854775807 0\ni128 true true true true true\nu8 128 243 0 217 255 0\nu16 32768 0 65535 0 65025\nu32 2147483648 0 4294967295 0 4294836225\nu64 9223372036854775808 10000000000000000000 0 18446744073709551615 0\nuint 9223372036854775808 18446744073709551615 size 9223372036854775808 0\nu128 true 0 true true\n1 0 -1 1 12297829382473034411 -6148914691236517205 1 -128\ntrue true true -420491770248316829 12297829382473034411\n",
+			wantOut: "i8 -128 -128 127 -128 0 64\ni16 -32768 -32768 32767 -32768 0 16384\ni32 -2147483648 -2147483648 2147483647 -2147483648 0 1073741824\ni64 -9223372036854775808 -9223372036854775808 9223372036854775807 -9223372036854775808 0 4611686018427387904\nint -9223372036854775808 -9223372036854775808 9223372036854775807 0\noffset -9223372036854775808 9223372036854775807 0\ni128 true true true true true\nu8 128 243 0 217 255 0\nu16 32768 0 65535 0 65025\nu32 2147483648 0 4294967295 0 4294836225\nu64 9223372036854775808 10000000000000000000 0 18446744073709551615 0\nuint 9223372036854775808 18446744073709551615 size 4611686018427387904 0\nu128 true 0 true true\n1 0 -1 1 12297829382473034411 -6148914691236517205 1 -128\ntrue true true -420491770248316829 12297829382473034411\n",
 		},
 		{
 			file:      "powers.dx",
@@ -1099,7 +1635,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "patconst.dx",
-			wantOut: "halt jump op 9\ngreeted\njump x\nbound 5\n",
+			wantOut: "halt jump op 9 3\ngreeted\njump x\nbound 5\nbig\n",
 		},
 		{
 			file:    "shortcircuit.dx",
@@ -1244,6 +1780,59 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A let of a value reached inside a temporary is a copy.
+			file:    "tempelem.dx",
+			wantOut: "2630 two\n",
+		},
+		{
+			// A value read from a temporary handle or resource is a copy.
+			file:    "tempowner.dx",
+			wantOut: "closed 7\nguard 7 after the guard\n1860 plain-3 noisy-4 pushed 5\n",
+		},
+		{
+			// A block's value read from a block local is a copy.
+			file:    "blockvalue.dx",
+			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
+		},
+		{
+			// A borrowed value kept as an interface value is copied.
+			file:    "boxcopy.dx",
+			wantOut: "cat t1m cat t2m 560 cat changed 3\n",
+		},
+		{
+			// A let a task of a scope captures becomes a copy.
+			file:    "tasklet.dx",
+			wantOut: "410\n",
+		},
+		{
+			// A let a match binding borrows through becomes a copy.
+			file:    "letvia.dx",
+			wantOut: "5 15 ctx 1\n",
+		},
+		{
+			// A mixed branch inside another, as a field, with a ?,
+			// and an arm that reads into a temporary it made.
+			file:    "nestedarms.dx",
+			wantOut: "1966 1 -3**2 true (7 + 8)\na: x a[1]: y a.b: z\n123456789 | dict inflated 123456789 | failed | short tiny\n2 one 1 odd 3 99 made 4 item 5\nlocal 0 10 small 4 t2\nt4 10\n123456789 2 99\n",
+		},
+		{
+			// A match one arm of which borrows a value and another
+			// makes one is copied where it is taken.
+			file:    "mixedarms.dx",
+			wantOut: "4 2 2\n1247\nkept! new 7 kept! other 2 p0 n3\nkept! p0 2\n",
+		},
+		{
+			// Cases that each hold several values of their own enum:
+			// the compiler once took exponential time to size it.
+			file:    "recwide.dx",
+			wantOut: "2 5 25 chosen 25\n1 18 216\n",
+		},
+		{
+			// A let of a value read through a handle is a copy.
+			file:    "xllet.dx",
+			wantOut: "first 2 first 0 a\nassigned 1 0\nchanged 50 51\n",
+		},
+		{
 			file:    "xlcount.dx",
 			wantOut: "noisy-1 item-1-a 1\nitem-1-a 2\nitem-1-b 3\nnoisy-1\nrestarted 13\nrenamed 14 2\nx\ny\nrestarted renamed 15\nindex asked 1\nnoisy-2\nnoisy-4 1\nnoisy-5\n",
 		},
@@ -1372,6 +1961,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "0 4 5\n3 1 false 9 3 2 9\n6 3 true 18 6 5 216\n",
 		},
 		{
+			file:    "stringgrow.dx",
+			wantOut: "ab abcd abcd[4]2\none;two;!\n0 zabcd\n[][x][y] [][g] [p0]\n",
+		},
+		{
 			file:    "carry.dx",
 			wantOut: "0 0 0 1 1\n2 18282773015276577824 1 1 0\n4294967295 1 4294967295 1\n3 0 1 1 4294967295 1\n18446744073709551615 1\n",
 		},
@@ -1446,6 +2039,17 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 there 2 bytes pong\n",
 		},
 		{
+			// A bare statement arm's call is made, its value dropped.
+			file:    "armcall.dx",
+			wantOut: "Some(5)\n3\n",
+		},
+		{
+			// What an or's fallback built for a parameter that only
+			// reads it is dropped on the fallback's path alone.
+			file:    "orfallback.dx",
+			wantOut: "1879\n3 11 4 13\nn7 nobody -7\n4 12\n3 9\n",
+		},
+		{
 			file:    "letown.dx",
 			wantOut: "5 0\ndrop unmatched\n0\ndrop held\nheld\nnone\ndrop else\nnot text\nafter if\nrun job 2\ndrop job\nrun job' 1\ndrop job'\nrun job'' 0\ndrop job''\nran\n3\ndrop loop\ndrop again\nend\n",
 		},
@@ -1487,7 +2091,7 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "http.dx",
 			dir:     "../../examples",
-			wantOut: "200 OK: hello from deoxlang\n200 OK: ping\n404 Not Found: not found\n200 OK: 4\n200 OK: QUIET WORDS (text/plain; charset=utf-8)\n",
+			wantOut: "200 OK: hello from deox\n200 OK: ping\n404 Not Found: not found\n200 OK: 4\n200 OK: QUIET WORDS (text/plain; charset=utf-8)\n",
 			workers: 1,
 		},
 		{
@@ -1509,6 +2113,22 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "cycles.dx",
 			wantOut: "0\n1225 50\n7\ngone\n51\n",
+		},
+		{
+			// #608 step 9c: values copied where they are taken.
+			file:    "values.dx",
+			wantOut: "3073 30 73\n2335\n2 2 3\nn n 2\n2 n n n\nhello 4 3\n3 2\n2\na changed 3\n3 4 n m\n1 0\nhello\npre-x 2 2\n3 2 a\n2 2\n4\n4 bb\n4\n2 4\n6\nself1\n",
+		},
+		{
+			// #608 step 11, part 2b-i: a result that lies in its argument,
+			// taken with no count, outlives a change to its source.
+			file:    "liesresult.dx",
+			wantOut: "first! t1 first! second changed\nother?\nloop0 gone\nloop1 gone\nloop2 gone\nb2 1\n",
+		},
+		{
+			// #608 step 9a: lists and maps share their buffers by count.
+			file:    "cowlists.dx",
+			wantOut: "push a: 1 2 3\npush b: 1 2 3 4\nstore a: 1 2 3\nstore c: 10 7 3\npop a: 1 2 3\nsort a: 1 2 3\nsort e: 3 2 1\nslice a: 1 2 3\nslice f: 99 2 3\nmisc a: 1 2 3\nextend h: 1 2 3 1 2 3\nextend a: 1 2 3\ntable: 1 2 3\nt: 7 2 3\ntable2: 1 2 3\nx 2 changed 3\n2 1 6 2\nloop xs: 10 11 12 10 11 12\nloop copy: 1 2 3\nloop copy: 10 2 3 10\nloop copy: 10 11 3 10 11\nkept: 0 6\nys: 0 0\nclosure saved: 1 8\nzs: 1 1\nfresh: 0 1 9\nfresh: 1 1 9\nbase: 1 1\ngrid0: 10 1\nbefore0: 1\nbumped: 6 7 5\nwcopy: 1 2\nm: a=1 k0=0 k1=1 k2=2\nm2: a=1\na: x=1 y=2\nb: x=10 y=7 z=3\na2: x=1 y=2\na3: x=1 y=2\nd: w=7 x=42 y=2\na4: x=1 y=2\nbig 102\nsets 1 2\nnested 2 1\ncycles 10 11 21\ncycles 0\n",
 		},
 		{
 			file:     "panics.dx",
@@ -1538,7 +2158,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:      "ifacecopy.dx",
-			wantOut:   "loud owned1\ndrop lou1\ndrop owned1\n",
+			wantOut:   "quiet owned1\ndrop lou1\n",
 			wantExit:  -1,
 			wantPanic: "copy of an interface value that borrows a value whose type cannot be copied",
 		},
@@ -1671,7 +2291,7 @@ func TestPrograms(t *testing.T) {
 			if !strings.HasPrefix(stdout.String(), tc.wantOut) {
 				t.Errorf("stdout:\n%s\nwant prefix:\n%s", stdout.String(), tc.wantOut)
 			}
-			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: not found") {
+			if tc.wantExit == 1 && !strings.Contains(stderr.String(), "reading x: open x: not found") {
 				t.Errorf("stderr lacks the wrapped error: %s", stderr.String())
 			}
 		})
@@ -1739,7 +2359,7 @@ func TestSeparateCompilation(t *testing.T) {
 			for _, l := range Links(info) {
 				args = append(args, "-l"+l)
 			}
-			if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 				t.Fatalf("cc: %v\n%s", err, out)
 			}
 			out, err := exec.Command(filepath.Join(dir, "prog")).Output()
@@ -1772,15 +2392,55 @@ func clangPath() string {
 	return "clang"
 }
 
+// macroFlags is the -D and -U of flags for the C compiler, each in one
+// word or two (-D NAME), as PadsCallsIn reads them: a lone one at the
+// end, with nothing to define, is left out.
+func macroFlags(flags []string) []string {
+	var out []string
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		switch {
+		case f == "-D" || f == "-U":
+			if i+1 < len(flags) {
+				out = append(out, f, flags[i+1])
+				i++
+			}
+		case strings.HasPrefix(f, "-D") || strings.HasPrefix(f, "-U"):
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // compileLLVM builds a program from its bridging C unit and its IR
 // unit, linking the given libraries. As with compileC, the runtime is
 // the one compiled for the run and the same texts are built once.
 func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 	t.Helper()
+	return compileLLVMAt(t, "", nil, c, ll, libs...)
+}
+
+// compileLLVMAt is compileLLVM with the IR and its C both at an
+// optimisation level of their own, "-O0" or "-O2", and the C with more
+// flags (a link flag); "" and nil are compileLLVM's (-O2 for the IR,
+// -O1 for the C).
+func compileLLVMAt(t *testing.T, level string, extra []string, c, ll string, libs ...string) string {
+	t.Helper()
+	irLevel := "-O2"
 	flags := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality"}
+	if level != "" {
+		irLevel = level
+		flags = append(flags, level)
+	}
+	flags = append(flags, extra...)
+	// $DEOX_CFLAGS's macros, which choose what deox.h builds
+	// (-DDX_PADS_CALLS: the C's pads then match the IR's PadsCalls), as
+	// the driver passes them; not its other flags, a sanitizer's, which
+	// the IR unit would not share.
+	flags = append(flags, macroFlags(envCFlags())...)
 	key := sharedKey("llvm", clangPath(), strings.Join(flags, " "), strings.Join(libs, " "), c, ll)
 	return sharedBuild(t, key, func(dir, bin string) string {
-		rtObj, include, fail := sharedRuntimeObject("cc", flags)
+		rtObj, include, fail := sharedRuntimeObject(target.HostCCEnv(target.OnPath), flags)
 		if fail != "" {
 			return fail
 		}
@@ -1790,7 +2450,7 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 			}
 		}
 		obj := filepath.Join(dir, "prog.ll.o")
-		if out, err := exec.Command(clangPath(), "-O2", "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
+		if out, err := exec.Command(clangPath(), irLevel, "-c", "-Wno-override-module", "-o", obj, filepath.Join(dir, "prog.ll")).CombinedOutput(); err != nil {
 			return fmt.Sprintf("clang: %v\n%s\n--- generated IR ---\n%s", err, out, ll)
 		}
 		args := append(append([]string{}, flags...), AsmFlags(target.Host(), c)...)
@@ -1809,7 +2469,7 @@ func compileLLVM(t *testing.T, c, ll string, libs ...string) string {
 				args = append(args, a)
 			}
 		}
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
 		}
 		return ""
@@ -1843,6 +2503,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/basics.dx", must: true},
 		{file: "../checker/testdata/ok/opborrows.dx", must: true},
 		{file: "../checker/testdata/ok/operators.dx", must: true},
+		{file: "../checker/testdata/ok/recursive.dx", must: true},
+		{file: "../checker/testdata/ok/derivedorder.dx", must: true},
+		{file: "../checker/testdata/ok/derivedformat.dx", must: true},
 		{file: "../checker/testdata/ok/ownerror.dx", must: true},
 		{file: "../checker/testdata/ok/nonetest.dx", must: true},
 		{file: "../checker/testdata/ok/slicemax.dx", must: true},
@@ -1852,6 +2515,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.dx", must: true},
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
+		{file: "../checker/testdata/ok/cowlists.dx", must: true},
+		{file: "../checker/testdata/ok/liesresult.dx", must: true},
+		{file: "../checker/testdata/ok/values.dx", must: true},
 		{file: "../../docs/tutorial/code/10_handles.dx", must: true},
 		{file: "../checker/testdata/ok/tartrunc.dx", must: true},
 		{file: "../checker/testdata/ok/intoinner.dx", must: true},
@@ -1875,10 +2541,38 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simd.dx", must: true},
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
+		{file: "testdata/earlyexit.dx", must: true},
+		{file: "testdata/ifaceconv.dx", must: true},
+		{file: "testdata/ifaceloop.dx", must: true},
+		{file: "testdata/refmutiter.dx", must: true},
+		{file: "testdata/sharedword.dx", must: true},
+		{file: "testdata/sharedcopy.dx", must: true},
+		{file: "testdata/selfassign.dx", must: true},
+		{file: "testdata/selfassignsecret.dx", must: true},
+		{file: "testdata/sharedbind.dx", must: true},
+		{file: "testdata/sharedbindxl.dx", must: true},
+		{file: "testdata/sharedcycles.dx", must: true},
+		{file: "testdata/refmutiterxl.dx", must: true},
+		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/letinplace.dx", must: true},
+		{file: "testdata/indexinplace.dx", must: true},
+		{file: "testdata/downcast.dx", must: true},
+		{file: "testdata/ifacedowncast.dx", must: true},
+		{file: "testdata/earlyexitmatrix.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/float.dx", must: true},
+		{file: "../checker/testdata/ok/sliceas.dx", must: true},
+		{file: "../checker/testdata/ok/sliceasarm.dx", must: true},
+		{file: "../checker/testdata/ok/optdefault.dx", must: true},
+		{file: "../checker/testdata/ok/constoption.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
+		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
+		{file: "../checker/testdata/ok/halfconst.dx", must: true},
+		{file: "../checker/testdata/ok/lenfold.dx", must: true},
+		{file: "../checker/testdata/ok/boundswritten.dx", must: true},
+		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
@@ -1907,6 +2601,32 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/swapreplace.dx", must: true},
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
+		{file: "../checker/testdata/ok/shortforms.dx", must: true},
+		{file: "../checker/testdata/ok/infermode.dx", must: true},
+		{file: "../checker/testdata/ok/infermethod.dx", must: true},
+		{file: "../checker/testdata/ok/inferfn.dx", must: true},
+		{file: "../checker/testdata/ok/infercopy.dx", must: true},
+		{file: "../checker/testdata/ok/recheck.dx", must: true},
+		{file: "../checker/testdata/ok/recheckcmd.dx", must: true},
+		{file: "../checker/testdata/ok/earlycheck.dx", must: true},
+		{file: "../checker/testdata/ok/dropcall.dx", must: true},
+		{file: "../checker/testdata/ok/inferhandle.dx", must: true},
+		{file: "../checker/testdata/ok/tupletwice.dx", must: true},
+		{file: "../checker/testdata/ok/undonevalue.dx", must: true},
+		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"value"}, must: true},
+		{file: "../checker/testdata/ok/adapterpanic.dx", args: []string{"generic"}, must: true},
+		{file: "../checker/testdata/ok/adapterrecv.dx", must: true},
+		{file: "../checker/testdata/ok/adapterrecv.dx", args: []string{"value"}, must: true},
+		{file: "../checker/testdata/ok/adapterrecv.dx", args: []string{"generic"}, must: true},
+		{file: "../checker/testdata/ok/adapterfn.dx", must: true},
+		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"named"}, must: true},
+		{file: "../checker/testdata/ok/adapterfn.dx", args: []string{"bound"}, must: true},
+		{file: "../checker/testdata/ok/handover.dx", must: true},
+		{file: "../checker/testdata/ok/ioerrpath.dx", must: true},
+		{file: "../checker/testdata/ok/assocbound.dx", must: true},
+		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
+		{file: "../checker/testdata/ok/looparrow.dx", must: true},
+		{file: "../checker/testdata/ok/looparrowmain.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
@@ -1932,9 +2652,21 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/stdio.dx", stdin: "first\nsecond\nlast", must: true},
 		{file: "../checker/testdata/ok/ownership.dx", files: map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"}, must: true},
 		{file: "../checker/testdata/ok/matchown.dx", must: true},
+		{file: "../checker/testdata/ok/armcall.dx", must: true},
+		{file: "../checker/testdata/ok/orfallback.dx", must: true},
 		{file: "../checker/testdata/ok/letown.dx", must: true},
 		{file: "../checker/testdata/ok/unmatched.dx", must: true},
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
+		{file: "../checker/testdata/ok/recwide.dx", must: true},
+		{file: "../checker/testdata/ok/xllet.dx", must: true},
+		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
+		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
+		{file: "../checker/testdata/ok/letvia.dx", must: true},
+		{file: "../checker/testdata/ok/boxcopy.dx", must: true},
+		{file: "../checker/testdata/ok/tasklet.dx", must: true},
+		{file: "../checker/testdata/ok/tempelem.dx", must: true},
+		{file: "../checker/testdata/ok/tempowner.dx", must: true},
+		{file: "../checker/testdata/ok/blockvalue.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
@@ -1981,6 +2713,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/fmtpad.dx", must: true},
 		{file: "../checker/testdata/ok/structpat.dx", must: true},
 		{file: "../checker/testdata/ok/placeborrow.dx", must: true},
+		{file: "../checker/testdata/ok/printto.dx", must: true},
+		{file: "../checker/testdata/ok/printmany.dx", must: true},
 		{file: "../checker/testdata/ok/branchborrow.dx", must: true},
 		{file: "../checker/testdata/ok/ifborrow.dx", must: true},
 		{file: "../checker/testdata/ok/letifborrow.dx", must: true},
@@ -2013,6 +2747,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../../examples/lru.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/sim.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/orbit.dx", args: []string{"selftest"}, must: true},
+		{file: "../../examples/ray.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/big.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/tar.dx", args: []string{"selftest"}, must: true},
 		{file: "../../examples/asm.dx", args: []string{"selftest"}, must: true},
@@ -2053,6 +2788,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/unrollnest.dx", must: true},
 		{file: "../checker/testdata/ok/constparam.dx", must: true},
 		{file: "../checker/testdata/ok/carry.dx", must: true},
+		{file: "../checker/testdata/ok/stringgrow.dx", must: true},
 		{file: "../checker/testdata/ok/wideconst.dx", must: true},
 		{file: "../checker/testdata/ok/numericparam.dx", must: true},
 		{file: "../checker/testdata/ok/matchtypeparam.dx", must: true},
@@ -2092,6 +2828,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ifacekinds.dx", must: true},
 		{file: "../checker/testdata/ok/ifacesites.dx", must: true},
 		{file: "../checker/testdata/ok/ifacelend.dx", must: true},
+		{file: "../checker/testdata/ok/selfconst.dx", must: true},
+		{file: "../checker/testdata/ok/enumerate.dx", must: true},
+		{file: "../checker/testdata/ok/barebranch.dx", must: true},
 	}
 	for _, tc := range cases {
 		t.Run(filepath.Base(tc.file), func(t *testing.T) {
@@ -2219,7 +2958,7 @@ func TestNopanicStack(t *testing.T) {
 	}
 	for _, name := range []string{"huge", "fold", "mix", "Biquad_m_run"} {
 		b := body(c, "_"+name+"_np(")
-		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "dx_pad_push") {
+		if strings.Contains(b, "DX_STACK_CHECK") || strings.Contains(b, "DX_PAD_PUSH") {
 			t.Errorf("C: the body of %s checks the stack or registers a frame:\n%s", name, b)
 		}
 		if e := body(c, "_"+name+"("); !strings.Contains(e, "DX_STACK_NEED(") {

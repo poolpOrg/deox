@@ -18,7 +18,7 @@ fn (p: Point) norm(k: own f64) -> f64 {
 //            ^ function.method
 //                 ^ variable.parameter
 //                    ^ keyword.modifier
-    let s = f"{p.x:08x} and {{braces}} \n"
+    let s = f"{p.x:08f} and {{braces}} \n"
     //  ^ variable
     //      ^ string
     //        ^ punctuation.special
@@ -34,7 +34,7 @@ fn (p: Point) norm(k: own f64) -> f64 {
     return match shape {
     // <- keyword.return
     //     ^ keyword.conditional
-        Circle(r) if r > 0.0 => r as u8 + size.max
+        Circle(r) if r > 0.0 => r as u8 + int.max
         // <- constructor
         //     ^ variable
         //        ^ keyword.conditional
@@ -70,8 +70,14 @@ fn Point.origin() -> Result[Point, prelude.Error] {
     //                ^ variable.parameter
     //                             ^ keyword.operator
     //                                       ^ constructor
-    print(r"raw", true)
+    println(r"raw", true)
     // <- function.builtin
-    //     ^ string
-    //            ^ boolean
+    //       ^ string
+    //              ^ boolean
+}
+
+fn half(x: float) -> float {
+//         ^ type.builtin
+//                   ^ type.builtin
+    return x / 2.0
 }

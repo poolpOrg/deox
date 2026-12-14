@@ -1,4 +1,4 @@
-// The host of a deoxlang WebAssembly program (-target wasi/wasm32) in a
+// The host of a deox WebAssembly program (-target wasi/wasm32) in a
 // web page, or in node: WASI preview 1 over what a page has, and the
 // browser's fetch (std/web). `deox web` writes it beside the module and
 // a page that runs it; anything else may import it:
@@ -54,6 +54,11 @@ class Exit extends Error {
 
 const now = () => BigInt(Date.now()) * 1000000n;
 const encoder = new TextEncoder();
+// One decoder for every string the module hands over: a wasm string
+// lowered for an extern "js" function, a path, an argument. Made once:
+// a decoder made for each string was a tenth of the time a std/ui page
+// took to make a thousand rows (docs/components.md).
+const decoder = new TextDecoder();
 
 let inode = 1;
 function dir() { return { type: "dir", entries: new Map(), ino: inode++, mtime: now() }; }
@@ -105,7 +110,7 @@ export async function start(wasm, opts = {}) {
   let memory, exports;
   const view = () => new DataView(memory.buffer);
   const u8 = () => new Uint8Array(memory.buffer);
-  const str = (ptr, len) => new TextDecoder().decode(u8().subarray(ptr, ptr + len));
+  const str = (ptr, len) => decoder.decode(u8().subarray(ptr, ptr + len));
 
   // Path lookup from a directory: the node, its parent and its last
   // name. Symbolic links are followed but for the last element when
@@ -221,39 +226,13 @@ export async function start(wasm, opts = {}) {
     return ERR.SUCCESS;
   }
 
-  // The fetches: each has a number, which the module's task parks on.
-  // A response that is in waits here, its status and body, until the
-  // task takes it; its settling waits in settled until the driver below
-  // tells the module, between two runs of its scheduler.
-  const responses = new Map();
+  // What the module's tasks wait on, std/js's promises: each has a
+  // number, which a task parks on, and its settling waits in settled
+  // until the driver below tells the module, between two runs of its
+  // scheduler.
   const settled = [];
-  let nextFetch = 1;
+  let nextWait = 1;
   let wake = null;
-  function webFetch(mPtr, mLen, uPtr, uLen, cPtr, cLen, bPtr, bLen) {
-    if (typeof fetch !== "function") return -ERR.NOTSUP;
-    const method = str(mPtr, mLen) || "GET";
-    const init = { method };
-    if (bLen > 0 || (method !== "GET" && method !== "HEAD")) {
-      init.body = u8().slice(bPtr, bPtr + bLen);
-      const type = str(cPtr, cLen);
-      if (type) init.headers = { "content-type": type };
-    }
-    const id = nextFetch++;
-    fetch(str(uPtr, uLen), init)
-      .then(async (r) => {
-        const body = new Uint8Array(await r.arrayBuffer());
-        responses.set(id, { status: r.status, body });
-        return body.length;
-      })
-      // What the page will not say (a refused connection, CORS): an
-      // error with no more than that.
-      .catch(() => -ERR.IO)
-      .then((len) => {
-        settled.push([id, len]);
-        wake?.();
-      });
-    return id;
-  }
 
   const wasi = {
     args_sizes_get(argcPtr, sizePtr) {
@@ -589,15 +568,6 @@ export async function start(wasm, opts = {}) {
     poll_oneoff: pollOneoff,
   };
 
-  const web = {
-    fetch: webFetch,
-    take(id, dst) {
-      const r = responses.get(id);
-      responses.delete(id);
-      u8().set(r.body, dst);
-      return r.status;
-    },
-  };
 
   // The page's values a program holds, std/js's js.Value (docs/js.md):
   // each is a slot of this table, which a value's drop releases and
@@ -659,13 +629,12 @@ export async function start(wasm, opts = {}) {
   let ended = false;
 
   // The promises the program holds, std/js's js.Promise: each is
-  // numbered as a fetch is, and settles as one does, which readies the
-  // task that waits on it; take_ gives the value it was resolved with,
+  // numbered, and each settles by readying the task that waits on it; take_ gives the value it was resolved with,
   // or throws the rejection, for the wrapper of the take_ import of the
   // promised type.
   const promises = new Map();
   const promise = (r) => {
-    const id = nextFetch++;
+    const id = nextWait++;
     const p = { done: false, js: Promise.resolve(r) };
     promises.set(id, p);
     p.js.then((v) => [true, v], (e) => [false, e]).then(([ok, v]) => {
@@ -755,8 +724,37 @@ export async function start(wasm, opts = {}) {
   // program's own JS (extern "js", from the files under js/ or the js
   // option), and ENOSYS for what this host does not have. A program's
   // JS function that is not there stops the module before it starts.
-  const module = await WebAssembly.compile(wasm);
-  const imports = { wasi_snapshot_preview1: {}, deox_web: {}, deox_js: {} };
+  // A module compiled once may be run many times, each in an instance
+  // of its own, as deox_test.js runs a package's tests.
+  const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
+  const imports = { wasi_snapshot_preview1: {}, deox_js: {} };
+  // A module built with deox web -jspi imports its park, dx.park, where
+  // one built with Asyncify has it merged in: that import is how this
+  // host knows to run its tasks through the browser's JSPI, each task a
+  // call of the module's that a park suspends alone (deox_tasks.c). A
+  // page with no such module runs as it always has.
+  //
+  // What only a -jspi module needs is between the lines "// jspi {" and
+  // "// jspi }": deox web writes it for a page built with -jspi, and
+  // the part after "// jspi } else {" for any other (cgen.WebHostFor),
+  // so that a page built without -jspi does not download the -jspi run
+  // loop.
+  const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");
+  // jspi {
+  if (jspi && (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")) {
+    throw new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137, Firefox 153 and Safari 27 or later have it, as does WebKitGTK 2.54.4; build the page without -jspi for any other");
+  }
+  // A parked task's resume, by the task's number, and the run loop's
+  // word that the task it resumed or started has parked again or ended.
+  const parked = new Map();
+  let segmentDone = null;
+  const jspiPark = (task) => new Promise((resume) => {
+    parked.set(task, resume);
+    segmentDone?.();
+  });
+  // jspi } else {
+  if (jspi) throw new Error("this module was built with deox web -jspi and this page's host without it: rebuild the page with deox web -jspi, or the module without -jspi");
+  // jspi }
   const loaded = new Map();
   const jsModule = async (name) => {
     if (opts.js?.[name]) return opts.js[name];
@@ -783,7 +781,9 @@ export async function start(wasm, opts = {}) {
     if (imp.kind !== "function") continue;
     let have;
     if (imp.module === "wasi_snapshot_preview1") have = wasi[imp.name];
-    else if (imp.module === "deox_web") have = web[imp.name];
+    // jspi {
+    else if (jspi && imp.module === "dx" && imp.name === "park") have = new WebAssembly.Suspending(jspiPark);
+    // jspi }
     else if (imp.module === "deox_js") {
       have = imp.name.startsWith("take_") ? take : imp.name.startsWith("resolve_") ? resolve : deoxJS[imp.name];
       const sig = sigs.get(imp.module + "\t" + imp.name);
@@ -866,6 +866,53 @@ export async function start(wasm, opts = {}) {
   const done = (async () => {
     let code = 0;
     try {
+      // jspi {
+      if (jspi) {
+        // The page drives the scheduler: each turn, the next ready task
+        // is resumed from its park, or started, and the loop waits until
+        // it parks again or ends; with none ready, it waits as the loop
+        // below does, for a sleeper's time or the page's settling.
+        const jspiRun = WebAssembly.promising(ex.dx_jspi_run);
+        let fault = null, mainEnded = false;
+        ex.dx_web_start();
+        for (;;) {
+          const task = ex.dx_jspi_pick();
+          if (task !== 0) {
+            const segment = new Promise((r) => { segmentDone = r; });
+            const resume = parked.get(task);
+            if (resume) {
+              parked.delete(task);
+              resume();
+            } else {
+              jspiRun(task).then((isMain) => {
+                if (isMain) mainEnded = true;
+                segmentDone?.();
+              }, (e) => {
+                fault ??= e;
+                segmentDone?.();
+              });
+            }
+            await segment;
+            segmentDone = null;
+            if (fault) throw fault;
+            if (mainEnded) ex.dx_jspi_exit();
+            continue;
+          }
+          first();
+          if (settled.length === 0) {
+            const wait = ex.dx_jspi_wait();
+            let timer;
+            await new Promise((r) => {
+              wake = r;
+              if (wait >= 0n) timer = setTimeout(r, Number(wait) / 1e6);
+            });
+            clearTimeout(timer);
+            wake = null;
+          }
+          for (const [id, len] of settled.splice(0)) ex.dx_web_settle(id, len);
+        }
+      }
+      // jspi }
       if (typeof ex.dx_web_start === "function") {
         // The scheduler's idle is the page's: it returns the nanoseconds
         // to wait, or -1 to wait on a fetch alone, and ends the program
@@ -889,6 +936,19 @@ export async function start(wasm, opts = {}) {
     } catch (e) {
       if (e instanceof Exit) code = e.code;
       else if (e instanceof WebAssembly.RuntimeError) code = 134; // a panic's abort, as on a system
+      else if ((e instanceof RangeError && /call stack/i.test(e.message)) || (e?.name === "InternalError" && /too much recursion/i.test(e.message))) {
+        // The engine's own call stack ran out before the program's check
+        // of its stack in linear memory did: on the C backend a
+        // recursion keeps its frames in WebAssembly's locals (#1431): a
+        // RangeError in V8 and JavaScriptCore, SpiderMonkey's
+        // InternalError "too much recursion" in Firefox. It
+        // ends as the panic the check would have made, with no cleanup:
+        // the engine threw the frames away, so no drop, onexit, guard's
+        // release or wipe of a secret ran, as none does where a native
+        // program dies of a signal.
+        write[2]("panic: stack overflow\n(the engine's call stack ran out: no cleanup ran)\n");
+        code = 134;
+      }
       else throw e;
     } finally {
       ended = true;

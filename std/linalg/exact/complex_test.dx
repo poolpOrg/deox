@@ -1,0 +1,67 @@
+import "math/complex"
+
+@test fn conjugate_transpose() {
+    let a = from[complex.Complex[int]](2, 3, [
+        complex.of(1, 2),
+        complex.of(3, -4),
+        complex.of(5, 6),
+        complex.of(-7, 8),
+        complex.of(9, 10),
+        complex.of(11, -12),
+    ])
+    let b = adjoint(a)
+    assert(b.rows() == 3 && b.cols() == 2, "adjoint exchanges a rectangular shape")
+    for i in 0..2 {
+        for j in 0..3 {
+            assert(b.at(j, i) == a.at(i, j).conj(), "each transposed entry is conjugated")
+        }
+    }
+    assert(adjoint(b) == a, "adjoint is an involution")
+    assert(b != a.transpose(), "transpose alone does not conjugate")
+    assert(a.at(0, 0) == complex.of(1, 2), "the input is unchanged")
+}
+
+@test fn adjoint_product() {
+    let a = from[complex.Complex[int]](2, 3, [
+        complex.of(1, 1),
+        complex.of(2, -1),
+        complex.of(0, 3),
+        complex.of(-1, 2),
+        complex.of(4, 0),
+        complex.of(1, -2),
+    ])
+    let b = from[complex.Complex[int]](3, 1, [
+        complex.of(2, 1),
+        complex.of(-1, 3),
+        complex.of(4, -2),
+    ])
+    assert(adjoint(a * b) == adjoint(b) * adjoint(a), "adjoint reverses a product")
+}
+
+fn unitary_adjoint[T: numeric]() {
+    let zero = T()
+    let one: T = 1
+    let phase = diagonal[complex.Complex[T]]([complex.of(one, zero), complex.of(zero, one)])
+    let id = identity[complex.Complex[T]](2)
+    assert(adjoint(phase) * phase == id && phase * adjoint(phase) == id, "a phase gate's adjoint is its inverse")
+    let y = from[complex.Complex[T]](2, 2, [
+        complex.of(zero, zero),
+        complex.of(zero, -one),
+        complex.of(zero, one),
+        complex.of(zero, zero),
+    ])
+    assert(adjoint(y) == y && y * y == id, "Pauli Y is Hermitian and unitary")
+}
+
+@test fn adjoint_float_parts() {
+    unitary_adjoint[f32]()
+    unitary_adjoint[f64]()
+}
+
+@test fn adjoint_empty_shapes() {
+    let a = zeros[complex.Complex[float]](0, 3)
+    let b = zeros[complex.Complex[float]](3, 0)
+    assert(adjoint(a) == b && adjoint(b) == a, "empty rectangular matrices retain their shape")
+    let empty = zeros[complex.Complex[float]](0, 0)
+    assert(adjoint(empty) == empty, "empty square matrix")
+}

@@ -21,7 +21,7 @@ let by_info_zip: string = "504b03040a0000000000aab16e570000000000000000000000000
 
 // Mem is where the archives written below go.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -32,31 +32,29 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 // Src reads a string as a file would be read.
 struct Src {
     data: string
-    pos: size
+    pos: int
 }
 
-fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
 
-fn digest(data: string) -> string {
-    return hex.encode(sha256.sum(data))
-}
+fn digest(data: string) -> string => hex.encode(sha256.sum(data))
 
 fn list_tar(data: string) -> Result[(), Error] {
-    let mut r = tar.reader(Src{ data: data.copy(), pos: 0 })
+    let mut r = tar.reader(Src{ data: data, pos: 0 })
     while let Some(h) = r.next().wrap("reading the archive")? {
         let name = strings.trim_right(h.name, "/")
         match h.kind {
-            Dir     => print(f"tar dir {name}")
-            Symlink => print(f"tar link {name} -> {h.link}")
+            Dir     => println(f"tar dir {name}")
+            Symlink => println(f"tar link {name} -> {h.link}")
             _       => {
                 let content = io.read_all(&r).wrap("reading a member")?
-                print(f"tar {h.mode:04o} {name} {h.size} {digest(content)}")
+                println(f"tar {h.mode:04o} {name} {h.size} {digest(content)}")
             }
         }
     }
@@ -69,11 +67,11 @@ fn list_zip(data: string) -> Result[(), Error] {
         let e = a.entries[i]
         let content = a.read_entry(i).wrap("reading a member")?
         if e.is_symlink {
-            print(f"zip link {e.name} -> {content}")
+            println(f"zip link {e.name} -> {content}")
         } else if e.is_dir {
-            print(f"zip dir {e.name}")
+            println(f"zip dir {e.name}")
         } else {
-            print(f"zip {e.mode:04o} {e.name} {e.size} {digest(content)}")
+            println(f"zip {e.mode:04o} {e.name} {e.size} {digest(content)}")
         }
     }
     return Ok(())
@@ -84,13 +82,13 @@ fn main() -> Result[(), Error] {
     let zipped = hex.decode(by_info_zip) or ""
     list_tar(tarball)?
     list_zip(zipped)?
-    print(f"{archive.detect(tarball).name()} {archive.detect(zipped).name()} {archive.detect(hex.decode(by_gnu_tar) or "").name()}")
+    println(f"{archive.detect(tarball).name()} {archive.detect(zipped).name()} {archive.detect(hex.decode(by_gnu_tar) or "").name()}")
 
     // The same members written here and read back: the listings are
     // the ones above, so they are not printed twice, only compared.
-    let mut tw = tar.writer(Mem{ sb: strbuf() })
-    let mut zw = zip.writer(Mem{ sb: strbuf() })
-    let mut tr = tar.reader(Src{ data: tarball.copy(), pos: 0 })
+    let mut tw = tar.writer(Mem{ sb: "" })
+    let mut zw = zip.writer(Mem{ sb: "" })
+    let mut tr = tar.reader(Src{ data: tarball, pos: 0 })
     let mut files = 0
     while let Some(h) = tr.next().wrap("reading the archive")? {
         let content = io.read_all(&tr).wrap("reading a member")?
@@ -109,19 +107,19 @@ fn main() -> Result[(), Error] {
     }
     tw.close().wrap("closing tar")?
     zw.close().wrap("closing zip")?
-    let again = tw.sink().sb.copy().into_string()
-    let mut names = strbuf()
-    let mut back = tar.reader(Src{ data: again.copy(), pos: 0 })
+    let again = tw.sink().sb
+    let mut names = ""
+    let mut back = tar.reader(Src{ data: again, pos: 0 })
     while let Some(h) = back.next().wrap("reading what was written")? { names.push(f"{h.name} ") }
-    let rezipped = zip.read(zw.sink().sb.copy().into_string()).wrap("reading what was written")?
-    print(f"written and read back: {files} files; tar {again.len()} bytes in whole blocks: {again.len() % 512 == 0}; zip members: {rezipped.entries.len()}")
-    print(strings.trim_space(names.into_string())[..40])
+    let rezipped = zip.read(zw.sink().sb).wrap("reading what was written")?
+    println(f"written and read back: {files} files; tar {again.len()} bytes in whole blocks: {again.len() % 512 == 0}; zip members: {rezipped.entries.len()}")
+    println(strings.trim_space(names)[..40])
 
     // Names an archive must not be allowed to write to.
     for name in ["ok/file", "../escape", "/etc/passwd", "a/../../b", "C:\\x"] {
         match archive.check_name(name) {
-            Ok(rel)  => print(f"{name}: extracted as {rel}")
-            Err(why) => print(f"{name}: refused, {why}")
+            Ok(rel)  => println(f"{name}: extracted as {rel}")
+            Err(why) => println(f"{name}: refused, {why}")
         }
     }
     return Ok(())

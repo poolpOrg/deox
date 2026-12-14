@@ -3,7 +3,7 @@
 Status: built. Every step of "How it would be built" is done, and its
 *Done* paragraph says what was built and how it is tested; the open
 questions at the end are still open. It was written to find out how a
-deoxlang program built for WebAssembly can call the page's JavaScript and be called by it, what
+deox program built for WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).
@@ -17,7 +17,9 @@ writes it beside a host, runtime/deox_host.js, that gives the module
 WASI over what a page has: memory files, the clocks, randomness, the
 standard streams. One thing of the page's own is there: `std/web`'s
 fetch, an import (`deox_web.fetch`) the runtime declares with clang's
-`import_module` and `import_name` and the host fills. That is the whole
+`import_module` and `import_name` and the host fills. (Since #1116
+std/web fetches through `extern "js"` itself, and that import is gone:
+docs/web-client.md.) That is the whole
 of what a program reaches of the browser. It cannot touch the
 document, listen to a click, draw on a canvas, read `localStorage`, or
 call a library the page already loaded; and nothing in the page can
@@ -46,7 +48,7 @@ The ways other languages offer this:
 - **AssemblyScript, Kotlin/Wasm**: typed imports and the GC proposal's
   references; strings converted at the boundary.
 
-deoxlang is placed between Rust's typed imports and Go's dynamic value,
+deox is placed between Rust's typed imports and Go's dynamic value,
 without a generator. The checker already holds foreign declarations
 (`extern "c" fn`, SPEC §9) to a set of representable types; the
 runtime already has tasks that park and a scheduler that knows what
@@ -77,7 +79,9 @@ export function now_ms() { return performance.now(); }
   file's path relative to the program's root (`app/app_wasi.js`, or
   `std/dom/dom_wasi.js`) and whose name is the function's.
   `deox web` copies each such file into the output, under `js/`, at
-  that path; the host imports every module the wasm module names and
+  that path: a program's own as written, the standard library's
+  without their comments unless the build is `-g`'s (internal/jsstrip,
+  which takes out comments and nothing else); the host imports every module the wasm module names and
   fills the imports from its exports. An export missing, or a file
   missing, stops the module before it starts, naming the function and
   the file, where today a missing import is filled with `ENOSYS`.
@@ -100,11 +104,11 @@ writes into a custom section of the module (`deox.js`), one entry per
 import and export. No glue is generated as JavaScript source and no
 second tool runs.
 
-| deoxlang | JavaScript | Cost |
+| deox | JavaScript | Cost |
 | --- | --- | --- |
 | `bool` | `boolean` | none |
 | `i8`…`i32`, `u8`…`u32`, `f32`, `f64` | `number` | none |
-| `i64`, `u64`, `int`, `uint` | `bigint` | none: the JS API maps wasm's i64 to BigInt |
+| `i64`, `u64`, `int` | `bigint` | none: the JS API maps wasm's i64 to BigInt |
 | `string` | `string` | a copy and a UTF-8 decode, O(n), each way |
 | `[]u8` | `Uint8Array` | none: a view of the slice in the module's memory |
 | `mut []u8` | `Uint8Array` | none; what JS writes into it is in the slice |
@@ -276,7 +280,7 @@ Each step is one pull request, with its tests:
 
 1. **`extern "js"` with numbers.** The ABI `"js"` in the checker: the
    signature's types limited to `bool`, the fixed-width integers,
-   `int`, `uint` and the floats; the declaration only in a file built
+   `int` and the floats; the declaration only in a file built
    for `wasi`; the call in `unsafe`; charged `ffi`. The C backend
    emits it as an import with `import_module` set to the paired file's
    path. `deox web` copies the paired `.js` files under `js/`, and the
@@ -364,7 +368,7 @@ Each step is one pull request, with its tests:
    `get`, `set`, `index`, `push`, `call` and `new`, whose Result holds
    what they throw, `kind`, and `as_f64`, `as_string`, `as_bool` and
    `bytes`, each `None` when the kind differs. A `js.Value.from(x)` of
-   any of those kinds would need an overload, which deoxlang does not
+   any of those kinds would need an overload, which deox does not
    have, hence one constructor per kind. `js_global` is charged `ffi`
    in caps_roots.go; a value handed over is used for free. `TestWeb`'s
    `js values` case runs the API under node, values across both ways,
@@ -476,7 +480,11 @@ Each step is one pull request, with its tests:
    client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
    it starts where there is none: the driver job installs Ubuntu's
    `webkit2gtk-driver` and `xvfb` and sets `DEOX_WEBKIT_DRIVER`, so
-   it requires that half as well. And in Safari, through safaridriver
+   it requires that half as well. Since #1102 it loads it in a
+   headless Firefox too, through geckodriver and the same client: the
+   test takes `DEOX_FIREFOX_DRIVER` or geckodriver on the PATH, which
+   GitHub's Ubuntu image has beside Firefox, and the driver job allows
+   no skip of it. And in Safari, through safaridriver
    and the same client, where `DEOX_SAFARI_DRIVER` names it: the
    driver job keeps the page it built (`DEOX_WEB_SITE_OUT`) as an
    artifact, and ci.yml's safari job, on a macOS runner when the macos
@@ -498,9 +506,11 @@ Each step is one pull request, with its tests:
   which is not a file or a socket; but setting an `img`'s `src` sends
   a request. Charging all of it `ffi`, as above, is safe and coarse;
   a `web` capability would need its own roots.
-- **Which browser in CI.** Chromium headless is in the runners'
-  images; Firefox, which has JSPI since 2025, would test a second
-  engine at the cost of a second job.
+- **Which browser in CI.** Answered: Chromium and Firefox headless,
+  WebKitGTK on a display of its own on every pull request, and Safari
+  on a macOS runner when the macos job runs. Only the first page,
+  examples/web, runs in all four: the component pages of
+  docs/components.md are driven over DevTools, Chromium alone.
 - **Typed records across.** A `@c` struct could cross as a JS object
   with its fields, read from memory by the wrapper; worth it when a
   user needs it, not before.

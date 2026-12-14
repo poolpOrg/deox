@@ -10,7 +10,7 @@ struct Fault {
 }
 
 fn (f: Fault) message() -> string {
-    return f.text.copy()
+    return f.text
 }
 
 // Cents: at most two digits after the point.
@@ -65,7 +65,7 @@ struct Noisy {
 }
 
 pub fn Noisy.from_literal(lit: literal.Integer) -> Result[Noisy, Fault] {   // ERROR "Noisy.from_literal cannot convert a literal when the program is built: it calls print"
-    print(lit.digits)
+    println(lit.digits)
     return Ok(Noisy{ n: 0 })
 }
 

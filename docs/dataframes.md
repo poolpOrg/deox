@@ -1,7 +1,7 @@
 # Dataframes: a design sketch
 
 Status: built. Steps 1 to 10 of "How it would be built" are done; their *Done* paragraphs say what was built and how it
-is tested. It is written to find out whether deoxlang can offer columnar
+is tested. It is written to find out whether deox can offer columnar
 tables, in the spirit of Polars rather than pandas, whose columns are
 typed, whose Decimal arithmetic is as exact as `math/decimal`'s, whose
 kernels run at the speed of loops written by hand, and whose edges are
@@ -46,7 +46,7 @@ The ways other languages offer this:
   neither CSV nor Parquet.
 - **SQL**: the model all of these approximate, with a planner.
 
-Polars is the right model for deoxlang. It has no index to align on,
+Polars is the right model for deox. It has no index to align on,
 its columns are typed buffers the program can borrow as slices, its
 expressions are values that an ordinary library can build, its nulls
 are a bitmap and not a float, and its sharing by count is what §2.3
@@ -117,7 +117,7 @@ let by_account = big
     .group_by(["account"])
     .agg([frame.col("notional").sum().alias("total"), frame.col("symbol").n_unique()])?
     .sort(["total"], descending: true)?
-print(f"{by_account.head(10)}")
+println(f"{by_account.head(10)}")
 ```
 
 ## Column types
@@ -125,7 +125,7 @@ print(f"{by_account.head(10)}")
 | Type tag | Buffer | From and to a field of type |
 | --- | --- | --- |
 | `I64` | `List[i64]` | `int`, `i64`, and `i32`, `i16`, `i8`, widened |
-| `F64` | `List[f64]` | `f64`, and `f32`, widened |
+| `F64` | `List[float]` | `float`, `f64`, and `f32`, widened |
 | `Bool` | a bitmap | `bool` |
 | `Str` | one byte buffer and `List[u32]` offsets | `string` |
 | `Dec(scale)` | `List[i128]` coefficients, one scale for the column | `decimal.Decimal` |
@@ -216,7 +216,7 @@ schema before computing anything (every name exists, every operand
 type fits), and then run a kernel per node over whole buffers. The
 interpretation is per column, so its cost is per call and not per row.
 
-Typing is Polars's, with what deoxlang already says about numbers:
+Typing is Polars's, with what deox already says about numbers:
 
 - An operation takes operands of one type, as everywhere (§3.1). `I64
   + F64` is an error that says to `cast_f64` one side; there are no
@@ -270,7 +270,7 @@ Typing is Polars's, with what deoxlang already says about numbers:
   Polars. A key of `I64` against one of `F64` is an error with the
   cast that fixes it.
 - `concat(frames)`: rows of frames of the same schema.
-- `format()`: the table as text, which `print(f"{f}")` reaches: a
+- `format()`: the table as text, which `println(f"{f}")` reaches: a
   header, the first and last rows, and the shape, aligned as Polars
   prints.
 
@@ -282,7 +282,7 @@ amount, symbol`.
 ## Kernels
 
 A kernel is a function from typed buffers to a typed buffer, written
-in deoxlang over slices: `add_i64(a: []i64, b: []i64, out: mut
+in deox over slices: `add_i64(a: []i64, b: []i64, out: mut
 List[i64]) -> Result[(), Error]`. The ones that carry the work, the
 arithmetic and comparisons on `I64`, `F64` and `Dec`, the sums and
 the filter's gather, are written with `Simd` loads (docs/simd.md,
@@ -404,7 +404,7 @@ Each step stands alone, with its own test:
    round trip of every record a fuzz test makes, and the typed decoder
    against a struct of every field type.
 
-   *Done.* `std/encoding/csv` is written in deoxlang. `Reader[R]` has
+   *Done.* `std/encoding/csv` is written in deox. `Reader[R]` has
    its options as pub fields (`delimiter`, `comment`, `fields`,
    `trim_leading_space`, `lazy_quotes`), reads a chunk of 64 KiB at a
    time, pushes each run of plain bytes at once, and skips a byte
@@ -436,9 +436,9 @@ Each step stands alone, with its own test:
    while the frame is alive and refused past it, in the checker's
    tests; `format` against Polars's layout.
 
-   *Done.* `std/frame` is written in deoxlang. A `Column` is a name, a
+   *Done.* `std/frame` is written in deox. A `Column` is a name, a
    `Type`, and a view, start and length, of a `ref` to its buffers: one
-   list of values by the type (`i64` for `I64` and `Time`, `f64`, a
+   list of values by the type (`i64` for `I64` and `Time`, `float`, a
    bitmap for `Bool`, one string and `u32` offsets for `Str`, `i128`
    coefficients for `Dec`), and a validity bitmap that is empty when
    no value is null. `pick` (the `select` of names), `without` (the
@@ -449,7 +449,7 @@ Each step stands alone, with its own test:
    integers checked on the way back (`Overflow`), and a field tagged
    `"-"`, which must be an `Option`, left out. `rows` lists every
    field that does not fit, each with the declaration that does:
-   `column "price" is decimal[38,3] where field price is f64; declare
+   `column "price" is decimal[38,3] where field price is float; declare
    the field decimal.Decimal`; the struct's name is not in the message,
    since reflection has no `T.name` yet. `schema[T]` gives a `Decimal`
    field `Dec` of scale 0, the scale being its values'. The values are

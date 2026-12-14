@@ -1,0 +1,97 @@
+// Single-qubit gate matrices, using complex amplitudes in the ordered
+// basis |0>, |1>. A gate acts on column vectors; entries are row-major.
+// A gate is a classical description, not a physical quantum resource.
+//
+// State simulates a register with a budgeted amplitude vector. Apply
+// gates and controlled gates directly, then measure with a caller-supplied
+// uniform sample. Qubit zero is the least significant basis bit; copies
+// are classical simulation values, not copies of physical qubits.
+// Circuit records validated gates, measurement, reset and classical
+// conditions, and executes repeatable shots with an explicit seed.
+
+import "math"
+import "math/complex"
+
+/// A two-by-two complex matrix. Public fields allow construction of
+/// arbitrary matrices; is_unitary checks whether one is a quantum gate.
+pub struct Gate {
+    /// Row 0, column 0.
+    pub a: complex.Complex[float]
+    /// Row 0, column 1.
+    pub b: complex.Complex[float]
+    /// Row 1, column 0.
+    pub c: complex.Complex[float]
+    /// Row 1, column 1.
+    pub d: complex.Complex[float]
+}
+
+fn real(x: float) -> complex.Complex[float] => complex.of(x, 0.0)
+
+/// The identity gate.
+@noalloc @noblock pub fn identity() -> Gate => Gate{ a: real(1.0), b: real(0.0), c: real(0.0), d: real(1.0) }
+
+/// Pauli X, the bit flip.
+@noalloc @noblock pub fn x() -> Gate => Gate{ a: real(0.0), b: real(1.0), c: real(1.0), d: real(0.0) }
+
+/// Pauli Y, with entries -i and i off the diagonal.
+@noalloc @noblock pub fn y() -> Gate {
+    return Gate{ a: real(0.0), b: complex.of(0.0, -1.0), c: complex.of(0.0, 1.0), d: real(0.0) }
+}
+
+/// Pauli Z, the phase flip.
+@noalloc @noblock pub fn z() -> Gate => Gate{ a: real(1.0), b: real(0.0), c: real(0.0), d: real(-1.0) }
+
+/// The Hadamard gate.
+@noalloc @noblock pub fn h() -> Gate {
+    let r = 1.0 / math.sqrt(2.0)
+    return Gate{ a: real(r), b: real(r), c: real(r), d: real(-r) }
+}
+
+/// A relative phase of pi/2 on |1>.
+@noalloc @noblock pub fn s() -> Gate => Gate{ a: real(1.0), b: real(0.0), c: real(0.0), d: complex.of(0.0, 1.0) }
+
+/// A relative phase of pi/4 on |1>.
+@noalloc @noblock pub fn t() -> Gate {
+    return Gate{ a: real(1.0), b: real(0.0), c: real(0.0), d: complex.rect(1.0, math.pi / 4.0) }
+}
+
+/// Rotation about X by theta radians, exp(-i theta X / 2).
+@noalloc @noblock pub fn rx(theta: float) -> Gate {
+    let a = real(math.cos(theta / 2.0))
+    let b = complex.of(0.0, -math.sin(theta / 2.0))
+    return Gate{ a: a, b: b, c: b, d: a }
+}
+
+/// Rotation about Y by theta radians, exp(-i theta Y / 2).
+@noalloc @noblock pub fn ry(theta: float) -> Gate {
+    let a = real(math.cos(theta / 2.0))
+    let b = real(math.sin(theta / 2.0))
+    return Gate{ a: a, b: -b, c: b, d: a }
+}
+
+/// Rotation about Z by theta radians, exp(-i theta Z / 2).
+@noalloc @noblock pub fn rz(theta: float) -> Gate {
+    return Gate{ a: complex.rect(1.0, -theta / 2.0), b: real(0.0), c: real(0.0), d: complex.rect(1.0, theta / 2.0) }
+}
+
+/// The conjugate transpose, equal to the inverse for a unitary gate.
+@noalloc @noblock pub fn (g: Gate) adjoint() -> Gate {
+    return Gate{ a: g.a.conj(), b: g.c.conj(), c: g.b.conj(), d: g.d.conj() }
+}
+
+/// Apply the matrix to a pair of amplitudes without allocating.
+/// Does not validate the matrix or normalize the result.
+@noalloc @noblock pub fn (g: Gate) apply_pair(a: complex.Complex[float], b: complex.Complex[float]) -> (complex.Complex[float], complex.Complex[float]) {
+    return (g.a * a + g.b * b, g.c * a + g.d * b)
+}
+
+/// Whether the columns are orthonormal within the absolute tolerance
+/// tol, which must be in [0, 1). Rejects nonfinite matrix entries.
+@noalloc @noblock pub fn (g: Gate) is_unitary(tol: float) -> bool {
+    if !(tol >= 0.0 && tol < 1.0) { return false }
+    if !complex.is_finite(g.a) || !complex.is_finite(g.b) || !complex.is_finite(g.c) || !complex.is_finite(g.d) { return false }
+    let n0 = g.a.norm() + g.c.norm()
+    let n1 = g.b.norm() + g.d.norm()
+    let cross = g.a.conj() * g.b + g.c.conj() * g.d
+    return math.abs(n0 - 1.0) <= tol && math.abs(n1 - 1.0) <= tol && complex.abs(cross) <= tol
+}

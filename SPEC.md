@@ -1,11 +1,11 @@
-# deoxlang — design specification
+# deox — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-28.
+Author: Gilles Chehade. Last updated: 2026-12-06.
 
 ## 1. Goals
 
-deoxlang is a compiled, statically typed, general-purpose language meant to
+deox is a compiled, statically typed, general-purpose language meant to
 cover the whole range from low-level system code to high-level programs such
 as network services and APIs.
 
@@ -56,11 +56,41 @@ Audience: the author, alone, until the design stabilises.
 
 This is the central design decision; everything else follows from it.
 
-Implementation status: the design of this section is #608's; the
-checker and the backends still implement the earlier one, with `own`,
-`.copy()`, `-> borrow T`, `ref`, `ref mut` and `weak`, until #608's
-steps 9 to 12. Where this section and the code disagree, this section
-is the target and the code is the debt.
+Implementation status: the design of this section is #608's. The
+checker and the backends implement it as far as #608's step 11, as
+below: values, `.copy()` and the modes read from bodies, and results
+read from bodies. `ref`, `ref mut` and `weak` are still the earlier
+design's, until step 12. A result that is a part of a parameter is
+read from the body with nothing written: a value result is read in
+place, not copied; a slice is returned as `-> []T`, with nothing else
+written; and a resource or a type parameter's result is lent.
+`-> borrow T`, and `from p`, are refused where the body says them, with
+the fix that takes the words out; they stay written only where a body
+cannot say them: a result read through a handle (step 12's), a hook, a
+function with no body, what an arena made (`borrow T` is its type), and
+a cycle of calls (docs/borrowed-results.md). Where this section and the
+code disagree, this section is the target and the code is the debt. Lists and maps already keep
+their buffers as §2.2 says, counted and copied on the first change
+through a shared one. Values are copied implicitly where they are
+taken, a last use moves, a `let` of an element or a field no longer
+freezes its source, and a closure keeps a copy of the values it
+captures, and a `for` walks its collection as it was when it began
+(step 9c), and a `let` of a value read through a handle, from a
+temporary or from a block is a copy from the start. `.copy()` and `own`
+are gone from the standard library, the examples and the tools where
+the type is a value (step 9d), and the checker refuses them there
+(step 9e): `.copy()` on a value, and `own` on a parameter of a value
+type of a function with a body. `.copy()` stays on a value whose type
+is a type parameter, which is how `copyable` is inferred until step
+14. Step 10 is done: the mode of a resource is inferred from the body, as §2.9
+says, for a function's parameter, a method's and its receiver; an
+interface that a type claims decides for the methods that stand for
+its own. `own` is written only where there is no body to read, a
+function type, a method of an interface, a declaration with no body, a
+builtin or a C function, on the receivers of the methods the language
+calls by name, and on a closure's parameter. On a parameter or a
+receiver of a function with a body the checker refuses it, and
+`deox fix` removes it.
 
 ### 2.1 Values, resources and shared objects
 
@@ -148,12 +178,25 @@ object is changed through any handle to it. Copying the handle is
 implicit and costs an increment; the object is dropped when its last
 handle is.
 
+A handle is to an object, never to another handle, since fields and
+methods are reached through one handle and nothing would be reached
+through two. `shared shared T` is refused where it is written, and
+`shared x` of a handle where it is made. A generic function or type
+that writes `shared T` makes one in an instance whose `T` is a handle,
+and that instance is refused where it is made, naming the type
+argument. Until #608 step 12 the compiler spells these `ref ref T` and
+`ref mut ref mut T`.
+
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
-under a reader. The object carries an **exclusivity count**: a borrow
-kept through the handle (`let a = n.name`, the bindings of a
-`match n.state`, a `for x in n.items`) counts itself in the object
-until its scope ends, and a change made through *another* handle while
+under a reader. A `let` of a value read through a handle is not such a
+reader: `let a = n.name` is a copy from the start, as a value is
+wherever it is taken (§2.1), so a later change of `n.name` through any
+handle leaves `a` as it was. The object carries an **exclusivity
+count** for the borrows that are kept through the handle: the bindings
+of a `match n.state`, a `for x in n.items` and a `let` of something
+that is not a value count themselves in the object
+until their scope ends, and a change made through *another* handle while
 such a borrow lives traps, with a message naming the rule. The checker
 removes the count wherever it can see that no other handle can be
 reached meanwhile, which is most code. This is Swift's run-time
@@ -190,6 +233,19 @@ synchronisation. There is no background collector thread, no idle
 trigger, and no stop-the-world anywhere in the runtime; that is a rule,
 not an optimisation.
 
+**Destructors in a collected cycle.** The collector ends a cycle in
+three steps. First every member's own `drop` runs, once, with the
+whole cycle intact: a destructor may read any other member through the
+handles it holds, and finds it whole, its fields not yet released. A
+`drop` that takes its receiver apart (`let T{ ... } = x`) releases its
+fields as it goes, and runs after the others. Then the members' fields
+are released, then their memory. A destructor that keeps a handle to a
+member, in something outside the cycle, keeps that member alive and
+what it reaches; such a member's `drop` has run, and it is not dropped
+a second time: when its last handle goes, its fields are released and
+nothing more. A weak handle to a member reads as gone from the moment
+the collection starts, unless a destructor has kept the member.
+
 There are no weak handles. A back-pointer is an ordinary `shared T`,
 and the collector reclaims the cycle it makes.
 
@@ -225,8 +281,6 @@ fail, which changes nothing a program can observe. The proofs are:
 - a constant index below the length of a fixed array, or one masked or
   reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
   on a `[16]T`;
-- `xs[xs.len() - k]` for a constant `k` of at least 1, since the
-  subtraction traps below zero;
 - an index variable `v`, or `v + j` for a constant `j`, that something
   known bounds where the index is evaluated: `v + k < c` with `c` no
   greater than the length of the fixed array, or `v + k < xs.len()` of
@@ -236,11 +290,41 @@ fail, which changes nothing a program can observe. The proofs are:
   `if v < xs.len()` and of `while v + 1 < xs.len()`, the right of
   `v < xs.len() && ..`, the code after `if v >= xs.len() { return }`.
   `v < xs.len() - k` says `v + k < xs.len()`, as
-  `for v in 0..xs.len() - k` does, since the subtraction traps when
-  `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
+  `for v in 0..xs.len() - k` does, whose range is empty when `xs` is
+  shorter than `k`; `v <= xs.len() - k` and `..=` say one
   less, and `v + k <= xs.len()` for `k` of at least 1 says
   `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
   known of `v` there.
+- **A product index**, `xs[v * k + w]` or `xs[v * k]` for a constant
+  `k` of at least 2, the operands of each in either order, of an
+  `int`: proven when `v`, at least zero, is below `xs.len() / d` for a
+  constant `d` of at least `k`, which `for v in 0..xs.len() / d` says
+  in its body, and `w` is a constant in `0..k` or a variable, at least
+  zero, below a constant of at most `k`. The index is then at most
+  `k * (xs.len() / k) - 1`, so neither its product nor its sum can
+  overflow, and neither has a check of its own: the body of
+  `for i in 0..xs.len() / 8 { for j in 0..8 { .. xs[i * 8 + j] } }`
+  has none.
+- **Two lengths that a test says are equal**, after
+  `if a.len() != b.len() { return }` or in the body of
+  `if a.len() == b.len()`: what is known below `a.len()` is known
+  below `b.len()`, until either length could change.
+- **An index is an `int`** (§4.1), and one below zero is out of range,
+  so each proof of an index variable also needs `v` at least zero
+  where the index is evaluated: `v` of an unsigned type, a test that
+  says so (`if v < 0 || v >= xs.len() { return }`, the right of
+  `v >= 0 && ..`), or a local that is never negative. A local is
+  never negative when every value it is given is at least zero, a
+  constant that is, a length, the values of a `for v in lo..hi` loop
+  from an `lo` that is, a sum, a product or a quotient of such values,
+  a remainder, a right shift or a `&` of one, a conversion of one, or
+  `v -= k` as the first change of `v` under an `if` or a `while` that
+  says `v >= k`, and nothing takes `&v` or changes `v` in a closure.
+  `xs[xs.len() - 1]` keeps its check, as `xs` may be empty. An index
+  `a + b` that keeps its check, with `a` or `b` at least zero in that
+  sense, can overflow only past `int.max`, to below zero, which the
+  check refuses: its trap says the index is out of range, and the sum
+  has no check of its own.
 - **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
   `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
   once, under the same facts: proven by `v + k < xs.len()` with `k` of
@@ -249,6 +333,11 @@ fail, which changes nothing a program can observe. The proofs are:
   array, or by a constant `v` of at most that length less `N`. The
   slice is `xs`, `&xs`, or a whole view of one, `xs[..]` or `&xs[..]`;
   a store's `&xs` changes `xs`'s elements and not its length.
+  `load_first(xs, v, n)` and `store_first(&xs, v, n)` reach `n` of the
+  lanes and always check `0 <= n <= N`; `v + n <= xs.len()` is proven by
+  a fact that would prove `N` lanes, by `n` written `xs.len() - v`, or
+  by constants on a fixed array, and a constant `n` outside `0..N` is an
+  error.
 
 What a test says holds from the test to the first statement that could
 change `v` or the length of `xs`: an assignment to either, `&v` or
@@ -260,10 +349,12 @@ slice parameter's length, which nothing but the function's own
 assignment of the whole slice or `&xs` can change. The same tests
 prove what `@nopanic` asks of a divisor, not zero after
 `if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
-and of a shift count below the width (§6.1); the checks of a division
-and a shift stay. An index computed
-from the variable otherwise (`a[i - 1]`, `a[2 * i]`), a bound that is
-another variable, a test on another collection: each keeps its check.
+and of a shift count below the width (§6.1), and that a conversion
+of an `int` at least zero to an unsigned type as wide,
+`xs.len() as u64`, fits; the checks of a division, a shift and a
+conversion stay. An index computed from the variable otherwise
+(`a[i - 1]`, `a[2 * i]`), a bound that is another variable, a test on
+another collection: each keeps its check.
 
 An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
@@ -316,14 +407,38 @@ block writes it, a block that reads a `Secret` writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
 A block may not name the stack, frame and instruction pointers, nor
-the registers LLVM keeps as a base pointer, `rbx` on amd64 and `x19`
-on arm64: a block that writes one, as `cpuid` writes `rbx`, saves it
-by hand in a register of its own. Without `options(nomem)` the
+the registers LLVM keeps as a base pointer, `rbx` on amd64, `x19`
+on arm64, `esi` on 386 and `r6` on arm, nor `ebx`, which
+position-independent code keeps on 386: a block that writes one, as
+`cpuid` writes `rbx`, saves it by hand in a register of its own. A
+register of the 32-bit CPUs, `386`, `arm` and `riscv32`, holds 32 bits:
+a 64-bit integer, `int` among them, goes in as two `u32` halves. Without `options(nomem)` the
 compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Both backends compile the amd64, arm64 and riscv64 blocks.
+Both backends compile every architecture's block: amd64, arm64,
+riscv64, `386`, `arm`, in Thumb state on `linux/arm` and on the
+Cortex-Ms, and `riscv32`. On `386` a byte is
+passed in a named register, `eax` to `edx`, since `reg` may be one
+with no byte part.
+
+A routine that cannot have a frame of the compiler's making, a context
+switch, a kernel's entry, an interrupt entry, is a whole function
+written in assembly: `extern "c" fn f(...) asm { blocks }`, or
+`extern "interrupt" fn f() asm { blocks }` for one the CPU enters
+(SYNTAX §12). The compiler emits its symbol and its template and
+nothing else, so the function owns its stack and its registers, and
+the checker holds the declaration to what it says: the convention, a
+block for the target, no operands, the names its template takes
+(`sym`, a symbol of the program; `const`, an integer the build knows),
+and the registers it lists as changed, which under C's convention are
+those a function may change unless the block says `switches`. An
+interrupt entry has no parameters and no result, and nothing calls
+it. A call of an `extern "c"` one is a plain call, made where the
+caller runs, in a hosted program too, and not on the thread's stack as
+a call into C is (§9): its author answers for the stack it uses and
+for not blocking. The checker cannot read the instructions.
 
 ### 2.8 Deterministic cleanup
 
@@ -415,7 +530,25 @@ part of the function's signature as the rest of the program sees it:
 it is written in the package's export data, so a caller in another
 package is checked against it, and `deox doc`, `deox explain` and the
 language server show it. A change to a `pub` function's body that
-changes the mode is a change of its API, and `deox doc` says so.
+changes the mode is a change of its API, and `deox doc` says so. A use
+of a value after the call it moved into names that call and the line
+of the callee that keeps it: "conn was moved into serve at line 9
+(line 3 keeps it)".
+
+**`drop(x)` ends x where it is written.** It is a builtin of the
+prelude, `drop[T](x: own T)`, and the way a body says that it consumes
+a parameter it does nothing else with: `fn close(c: Conn) { c.flush();
+drop(c) }` keeps `c`, where the same body without its last statement
+borrows it and the caller's `c` lives on. A resource is destroyed at
+the call, its `drop` method run, and not at the end of its scope. A
+value's name ends there too: the memory it shares with its copies is
+released when the last of them goes. A use of x after `drop(x)` is a
+use after a move, for a value as for a resource: "c was dropped at
+line 13 and cannot be used again". `drop` is not a reserved word: a
+function, a method (`c.drop()`, a type's destructor), a field or a
+variable of that name is what it was, and a program's own `drop` hides
+the prelude's as any name of its own does. A trivial value has nothing
+to end, and `drop(n)` of an integer does nothing.
 
 A function value, an interface method and a type parameter's
 `fn` bound have no body to infer from. There a resource parameter moves
@@ -429,10 +562,23 @@ it.
 
 #### Results
 
-A function returns a value or a resource, never a borrow. Reading an
-element out of a list, `xs.get(i)`, returns a value: semantically a
-copy, in practice an increment, which the compiler removes where the
-result is used before anything could change `xs`.
+A function returns a value or a resource, and never says it returns a
+borrow. Reading an element out of a list, `xs.get(i)`, returns a value:
+semantically a copy, in practice an increment, which the compiler
+removes where the result is used before anything could change `xs`. A
+result that is a part of a parameter the function borrows, and is a
+resource or of a type parameter, is lent to the caller for as long as
+it is used, the parameter unchanged meanwhile; the body says which
+parameter, as for a value. A slice or a resource is lent from one
+parameter: a body that returns a part of one on one path and of
+another on another is refused. A parameter returned whole is taken,
+not lent: `fn same(x: Res) -> Res => x` takes `x` from its caller and
+gives it back as the result. `-> borrow T` says nothing a body does
+not, and is refused, but on what an arena made, where it is the type,
+and where a call reads the function before its body says it (a cycle
+of calls). A function that means to lend returns a part, `fn
+res(b: Box) -> Res => b.r`; one that means to take a value and give it
+back returns it, and its caller writes `let r = same(r)`.
 
 The one exception is the place an assignment changes: `m[i] = x` and
 `m[i].field = x` on a type that defines `index_mut` (§3.1) reach a
@@ -446,9 +592,13 @@ A borrow is still made where it costs nothing to reason about:
 - **A slice** `[]T` is a view of contiguous elements of an array, a
   list or another slice: a pointer and a length. It is the type of a
   parameter that takes "any run of `T`s", and a local may hold one.
-  A slice cannot be a field, an element, a type argument, a result or
-  a package-level value: each would carry the view out of the scope
-  that made it. `xs[a..b]` is a slice of `xs` where a slice is wanted,
+  A slice cannot be a field, an element, a type argument or a
+  package-level value: each would carry the view out of the scope that
+  made it. A slice may be a result, `-> []T`: a view of what the
+  function borrows, its receiver or its one borrowed parameter, which
+  the caller holds as a slice local, the source unchanged while it
+  lives; a slice of a value the function made is refused, since it
+  does not outlive the call. `xs[a..b]` is a slice of `xs` where a slice is wanted,
   and a list, an array or a `[T][...]` literal passed to a `[]T`
   parameter is viewed whole. A substring `text[a..b]` is a `string`
   that shares `text`'s buffer, an ordinary value.
@@ -475,6 +625,29 @@ prefix of the other's. `f(&x.a, &x.b)` is allowed; `f(&x.a, &x.a)` and
 the path: `f(&xs[i], &xs[j])` is refused, since `i` and `j` may be
 equal, and `xs.swap(i, j)` is what exchanges two elements.
 
+#### Expression bodies
+
+A function, method or closure whose body is written `=> e` is the one
+whose body is `{ return e }`, or `{ e }` when it has no result: it is
+checked, compiled and debugged as that block, and nothing else differs
+(SYNTAX §3). The same holds for the body of an `if`, an `else`, a `for`
+or a `while` written `=> s`, which is the block `{ s }`: `s` is an
+expression, an assignment or a send, or a statement with a body of its
+own, an `if` or a loop, in either form, so that a loop in a loop, an
+`if` in a loop and a loop in an `if` each take one `=>` after another.
+An `if` so written is a value where one is wanted, as its braced form
+is. An `else` belongs to the nearest `if` that has none:
+`if a => if b => x else => y` is `if a { if b { x } else { y } }`, and
+the outer `if` takes it when the inner one is in braces,
+`if a { if b => x } else => y` (SYNTAX §8). A loop is
+a statement too, and follows the `=>` of a function, method or closure
+with no result, `fn main() => for i in 0..10 => println("test")`, and
+the arm of a `match` used as a statement: the body is the block of the
+loop. A loop is not an expression, so it does not follow the `=>` of a
+function, method or closure with a result, nor an arm of a `match`
+used as a value; a loop has no value, `let x = for ...` is an error,
+and `break` carries none.
+
 #### Closures
 
 A closure captures values by copy and resources by move, and a
@@ -485,6 +658,16 @@ captures where it lies instead, and may change a variable declared
 `let mut` outside it, as a `mut` argument would. The callee's parameter
 decides, and no annotation on the closure is written.
 
+A closure that outlives the call may change its own copy, a counter it
+keeps or a slot it takes a value out of once, and the tools show it
+("captures a copy of `x`"). What is refused is the shape that reads as
+if the variable outside had changed: a closure that outlives the call
+changes its copy of a variable, and the code outside reads that
+variable after the closure is made, not inside another closure (#1416).
+The message names the three ways out: pass the closure where it is
+called, to a borrowed `fn` parameter; keep the state in a `ref mut`
+value both read; or have the closure return what it computes.
+
 #### Iteration
 
 `for x in xs` walks `xs` as it was when the loop began: the loop holds a
@@ -492,6 +675,14 @@ copy, so the body may change `xs`, and the change is seen after the
 loop. The copy costs an increment, and a buffer copy only if the body
 changes `xs`. A loop that changes the elements it walks writes them by
 index, `for i in 0..xs.len() { xs[i] += 1 }`.
+
+`for (i, x) in enumerate(xs)`, over a `List`, a slice or an array,
+walks `xs` the same way, with the index of each element beside it, from
+0: the loop borrows `xs`, and `xs` is there after it. Over an iterator,
+`enumerate(it)` is the prelude's adapter, which takes the iterator.
+Elsewhere, as a value, `enumerate` takes an iterator only: a list's is
+`xs.into_iter()`, which consumes the list. `for i, x in xs`, with no
+parentheses, is refused, and `deox fix` writes the tuple (#1540).
 
 #### Pattern bindings
 
@@ -511,7 +702,10 @@ covers nothing.
 
 In a pattern, a bare name is a variant of the subject's enum when it
 has one of that name, and otherwise a new binding. A constant compared
-in a pattern is qualified, `config.LIMIT` or `Self.LIMIT`. A binding
+in a pattern is qualified: by its package, `config.LIMIT`, or by
+`Self` for a constant of this package, `Self.LIMIT`, in a method as in
+a function. `Self` names the package there, not a type: a type has no
+constants (§3.1). A binding
 that matches every value, alone in its arm, and is not used in the arm
 is an error that names the nearest variant and says to write `_`: so a
 misspelled variant is never silently a catch-all.
@@ -521,7 +715,8 @@ misspelled variant is never silently a catch-all.
 Operands are evaluated left to right, as written: the operands of an
 operator; the receiver of a call and then its arguments, named ones in
 the order they are written; the elements of a tuple or a collection
-literal and the fields of a struct literal, in the order written; the
+literal and the fields of a struct literal, in the order written, a
+`Map` literal's key before its value, pair by pair; the
 parts of an interpolated string, each formatted before the next is
 evaluated; the collection of an index before the index, and the lower
 bound of a range or a slice before the upper. `&&`, `||` and `or`
@@ -575,10 +770,12 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   function that succeeds with nothing or fails returns `()!`; a bare
   `-> !` is refused, since `never` is the type of a function that does
   not return. `Result[T, E]` with an
-  error type of its own is written in full. The suffixes bind tighter
-  than anything else in a type: `List[int]?` is an optional list,
-  `List[int?]` a list of optional ints, and `T?!` a `Result` of an
-  `Option`.
+  error type of its own is written in full. A suffix applies to the
+  whole type to its left, prefixes included: `List[int]?` is an
+  optional list and `List[int?]` a list of optional ints, `chan T?` an
+  optional channel and `chan Option[T]` a channel of optional values;
+  a function type's result takes it, `fn() -> int?`; and `T?!` is a
+  `Result` of an `Option`.
 - **Interfaces are structural**, as in Go: a type satisfies an interface by
   having the methods. A type may also declare that it implements an interface
   explicitly, so the compiler checks the intent and reports the mismatch at
@@ -589,12 +786,21 @@ subject of an `if let` or a `while let` live for the whole `if`, its
 - **Equality, hashing, ordering and formatting are derived.** A struct,
   an enum or a tuple whose fields all compare has `==`; one whose fields
   all hash is `hashable`; one whose fields are all ordered is ordered,
-  field by field in declaration order (an enum by variant first, then
-  payload); and one whose fields all format formats as
-  `Point{x: 1, y: 2}`. A type that declares `equals`, `hash`, `compare`
+  field by field in declaration order (an enum by variant first, in
+  declaration order, then payload; an `Option` with `None` first, as in
+  Rust), where a float field orders nothing, since a derived
+  comparison has no answer for NaN; and one whose fields all format formats as
+  `Point{x: 1, y: 2}`, an enum's variant as `Circle(1)`, a tuple as
+  `(1, "a")` and a `List`, a `Set` and a `Map` as `[1, 2]`, `{1, 2}` and
+  `{"a": 1}`, a string or a rune inside quoted and `bytes` in hex
+  (SYNTAX §19). The derived format belongs to the type, so it shows
+  every field, private ones too; a type that hides something declares
+  its own, and a `Secret`, or what holds one, does not format at all
+  (docs/secrets.md), nor does a type with an `@secret` field (§3.8). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
-  make ambiguous. Nothing is written to get the derived behaviour.
+  make ambiguous, nor so hashing, which goes with equality: a resource
+  that is a key declares `equals` and `hash`. Nothing is written to get the derived behaviour.
 
 ### 3.1 Generics
 
@@ -607,7 +813,26 @@ the escape hatch, not the norm.
 **Interfaces may have associated types.** An iterator names what it yields;
 a container names its element type. Without this every such interface needs
 a type parameter that every use site repeats; this is the corner Go is still
-working its way out of. `where` is what constrains them.
+working its way out of. `where` is what constrains them. Such an
+interface is a bound and a claim, `[I: Iterator]`, `where I: Iterator`,
+`struct Lines : Iterator`, and never a value's type: each type that
+implements it fixes its associated types, and a value whose static
+type were the interface would leave them open, so what its methods
+return would have no type and a list of such values could mix
+`Item`s. `let it: Iterator = ...`, a parameter, a field, a result, an
+element type and `x as? Iterator` are refused, with the bound as the
+fix: `fn f[I: Iterator](it: I)`. An interface fixes none of its own
+associated types; a type that implements it does.
+
+**An associated type may take a bound.** Written on the interface,
+`type Failure: Error`, it is met by the binding of every type that
+implements the interface, checked where the type is used for it, and
+every generic body over the interface has it: `S.Failure` is an
+`Error`, so `?` boxes one and `e.message()` calls through the bound,
+with no second type parameter. Written at a function, `where
+S.Failure: Error`, it is a bound that function alone asks, checked at
+each call against the type given for `S`. Markers bound one too:
+`type Msg: shareable + copyable`.
 
 **A `pub` declaration states its bounds; anything else has them
 inferred.** In a `pub` function, method or type, an unconstrained type
@@ -615,15 +840,28 @@ parameter can only be moved: generic code may store, move and drop a
 bare `T` and nothing else, no copy, no comparison, no hashing, no
 formatting, and everything else requires a bound. That is the contract
 a package's users are checked against, and a change to it is a change
-of the API. A function or a method that is not `pub` writes its type
-parameters bare, or not at all where its parameters' types name them,
-and the compiler infers each bound from what the body does with the
-parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
-`Map` asks `hashable + equatable`, a call of a method asks the method,
-an operator asks `ring` or `field`, a send asks `shareable`, and the
-checked effects (docs/effects.md) are inferred with the call graph. A
+of the API. A function or a method that is not `pub` declares its
+type parameters, `[T]`, as any function does (a name it does not
+declare is an undefined type, never a parameter by default), and
+writes them bare; the compiler infers each marker bound from what the
+body does with the parameter: a copy asks `copyable`, `==` asks
+`equatable`, a key of a `Map` asks `hashable + equatable`, an
+operator, `T.zero()` or `T.one()` asks `ring`, and `/` `field`, an
+integer constant given as a `T` or a conversion to or from one asks
+`numeric`, a float constant given as a `T` `floating`, a send asks
+`shareable`, a function's own effect attribute asks its marker of a
+`T` whose drop or comparison, or an `F` whose call, would break it, and
+the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. `deox explain`
+message naming the line of the body that asks for it. Two things stay
+written on a private function. A method called on a `T` needs an
+interface bound, `[T: Named]`: a bound with no name could not be shown
+or written out, and which methods a function needs of `T` is what an
+interface says; without one, `x.name()` is "T has no method name". And
+a function that divides keeps a written `numeric` or `field` bound:
+`/` alone asks `field`, since an integer's `/` truncates and is no
+inverse of `*`, so a function meant to divide integers too writes
+`numeric`, which `/` takes as each instance's own division. `deox explain`
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes
 `pub`.
@@ -632,7 +870,12 @@ server writes them out as an edit, which is how a function becomes
 and shareable across tasks are nameable as bounds. A channel of `T`
 requires `T` shareable; a function that copies its argument requires
 it copyable. Inferred for concrete types, checked for generic ones,
-declared nowhere.
+declared nowhere. An interface value is copyable, its copies sharing one
+box until a `mut` method is called through one of them, which takes a
+box of its own first (copy-on-write: the others do not see the
+change), unless a method of the interface takes its receiver (`fn
+close(own)`): taking the value out of its box needs the box's one
+owner.
 `numeric` implies the three, since every type that meets it is a
 built-in number or a named one over a number, and a `numeric` parameter
 is the one type parameter with a default value (§11.2): `T()` is its
@@ -640,7 +883,13 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
 `floating` narrows `numeric` to the float types, and gives all that
-`numeric` gives.
+`numeric` gives. A constant given as a `numeric` `T`, `return 300` or
+`let m: T = -1`, takes the type of each instance and is checked as a
+constant given as that type: an instance whose type cannot hold it is
+refused where it is made ("this instance of g has u8 for T, and the
+constant 300 ... does not fit in u8"). A fraction is given only to a
+`floating` `T`. In an arm of `match type T`, a constant is given as
+the type the arm names.
 
 **A generic body may branch on its type parameter.** `match type T`, on
 a type parameter of the function or its receiver, names in each arm
@@ -660,7 +909,11 @@ generation, so a describer, a field-wise equality or a serializer is
 written once and costs what the hand-written version costs. A bound may list
 alternatives, `fields[int | string | Encode]`, and `match type f.type`
 picks the arm a field takes, checked to cover them and compiled only for
-it. The marker `formattable` is what an f-string interpolates. A field
+it. The marker `formattable` is what an f-string interpolates. A type
+with a visible `@secret` field (§3.8) meets no `fields[...]` bound: one
+a `fields[...]` loop could read where it runs, a public field anywhere,
+a private one in its own package. Elsewhere a private `@secret` field is
+out of reach as any private field is. A field
 may carry tags, `@tag("json", "id")`, and so may an enum's variant,
 which the compiler does not interpret: `f.tag("json")` is an `Option[string]` the build fixes, read
 by the library the key is for. A literal `T{ for f in fields[T] { ...;
@@ -697,6 +950,18 @@ element; in an array with no wanted type the first element that has a
 type decides for the others, `[None, Some(2)]`. In a call of a generic
 function the other arguments decide, as in `pick(None, 7)`. Where
 nothing says, it is an error that asks for a type.
+
+**A bare variant names its enum's from what is wanted.** `B`, or
+`A(x)`, is a variant of `M` where an `M` is wanted (SYNTAX §6), and an
+`if` or a `match` with nothing wanted gives a branch that ends in one
+the enum of another branch that has a type, in either order:
+`if p { m0 } else { B }` and `if p { B } else { m0 }` are both `M`s
+when `m0` is. The arguments of `A(x)` are checked in its own branch.
+Where nothing gives an enum, a bare variant is an error that names the
+enum in scope that has it and qualifies it, `M.B`, through `deox fix`;
+when several enums have it, the error names them all and fixes nothing.
+Branches that end in variants of different enums are an error that
+names both.
 
 **A key is hashable and equatable.** `hashable` is a marker like the
 others, inferred for a concrete type and written as a bound for a type
@@ -735,7 +1000,7 @@ path of fields, since an element would be located twice. The operands
 have one type because that is what the built-in operators promise and
 what a reader assumes: `a * b` has the type of `a` and of `b`. The
 language has no overloading, so a type has one `mul`; were it free to
-take an `f64`, `*` would mean a product of two matrices in one library
+take a `float`, `*` would mean a product of two matrices in one library
 and a scaling in the next, and the left operand's type would have to
 be known to read either. **A number beside the type** is the one
 exception, and it has one meaning too: a type's single method `fn (v:
@@ -752,7 +1017,7 @@ its operands are still evaluated as written, `k` first. `k / v` and `v
 % k` are refused, since neither has one meaning. A value of another
 number type is refused with the conversion to write, `v * k as f32`; a
 literal takes the scalar's type as it takes any type wanted of it
-(§4.2). A `scale` of another shape, `fn (p: mut Point) scale(k: f64)`,
+(§4.2). A `scale` of another shape, `fn (p: mut Point) scale(k: float)`,
 is a method and no operator, and `p * 2.0` on its type says so. A
 method named `add` of another shape (a set's `add(x)`) is no
 operator, and using `+` on its type says so.
@@ -784,7 +1049,7 @@ the receiver and the indices borrowed, no type parameter and at least
 one index, makes `m[i, j]` the call `m.index(i, j)`, with as many
 indices as the method takes. Its result is a value, as any result is
 (§2.9), so `let e = m[i, j]` is a value as `let v = xs[i]` is, and
-`index` may return a row, a `List[f64]` among others, so that
+`index` may return a row, a `List[float]` among others, so that
 `m[i][j]` indexes the row. A range is refused there, since the method
 takes indices. **An element changed**, assigned (`m[i, j] = x`),
 changed by a compound assignment (`m[i, j] += x`), passed by `&`, the
@@ -838,6 +1103,68 @@ holds is known only at run time. A `mut` parameter of an
 interface type takes an interface value to change in place, not a
 plain one: that is what a type parameter is for, `fn fill[W:
 Writer](w: mut W)`.
+
+**Reading the concrete type back.** `x as? T`, for `x` an interface
+value and `T` a concrete type that implements its interface, is an
+`Option[T]`: `Some` when the box holds a `T`, `None` otherwise. It
+binds as `as` does, and `?` right after `as` is the operator's, so
+`x as? T?` is refused, since the result is an Option already, and
+`(x as? T)?` is a `?` on it. It moves nothing: the `T` is a borrow of
+the box's value (§2.9), which cannot outlive `x`, and a value kept past
+it is a copy, so a `T` that cannot be copied is read where it is.
+
+```
+if let Some(c) = shape as? Circle { ... }
+let c = shape as? Circle or return
+```
+
+The test is one comparison: every method table begins with the id of
+the type its box holds, a 64-bit hash of the type's canonical name (its
+package path, its name and its type arguments), the same in every
+package, build and backend, and two types of one program with the same
+id are a compile error. That check is the program's: two deox libraries
+built apart (`-buildmode=c-shared`) are two programs, whose ids are not
+checked against each other, so one does not downcast the other's
+boxes. Refused at compile time: `x` that is not an
+interface value, whose type is known already (a `match` or `as` says
+what is meant); a `T` that does not implement the interface, since no
+box holds one; the interface itself; a `T` whose type arguments carry
+units, which a box does not keep; and outside its own package a `T`
+with any field marked `@secret` (§3.8), private ones included: stricter
+than reflection, which reaches only the fields it could name, since a
+downcast hands over the whole value. A type
+parameter `T`, a function's or a generic type's, is checked in each
+instance where the instance is made.
+
+An interface value is given where another interface is wanted when its
+interface has the other's methods: a `Greeter` where a `Named` is
+wanted. It is boxed once more, in a box whose table calls each method
+through the value's own, and lent with no box where it is borrowed, as
+any value is. `as?` and `cause()` read through such boxes to the value
+first given.
+
+`x as? J`, for `J` an interface with a method `x`'s interface lacks,
+asks whether the concrete type in the box implements `J`. It is an
+`Option[J]` that borrows the box, as `as? T` does: `Some` is a `J`
+over the same value, lent when `x` is lent, and a `J` kept past `x` is
+a copy of the interface value. Through the boxes of conversions, a box
+that holds a `J` gives it. In a program that has an `as? J`, every
+method table carries a finder after its id, from an interface's id to
+the type's table for it, whose cases are the `J`s the program names;
+a program with none has no finder, and its tables are as they were.
+The finder is told which package's code asks: a type with a field
+marked `@secret` (§3.8) is found only by its own package's, where
+`as? T` is allowed, and code of any other package is answered `None`.
+Refused: a generic `J`, whose instances a type implements are known
+only where each is made; a `J` whose methods `x`'s interface has,
+since `x` is one already and is given where a `J` is wanted; and,
+for now, a type parameter bound to an interface. The finders, like the
+ids, are the program's: a deox library built apart
+(`-buildmode=c-shared`) is a program of its own, whose tables have a
+finder only if it has an `as? J`, and which answers only for the
+interfaces it names. Its interface values never reach another
+library's code, since an export takes and gives C's types alone
+(docs/mobile.md), so two layouts of one table never meet.
 
 **Constant parameters, integers only.** A fixed-size array needs its length
 as a parameter or arrays are second-class in generic code, so type
@@ -982,18 +1309,18 @@ m` declares a base unit, a dimension of its own; `unit N = kg * m /
 s**2` an alias, another name for a product of base units, and `unit
 rad = 1` an alias of no unit at all. A unit is a name of its package,
 exported with `pub` and named across packages as a type is. Any
-built-in number may carry one, `f64[m/s]`, `i64[eur_cent]`: the
+built-in number may carry one, `float[m/s]`, `i64[eur_cent]`: the
 bracket after a number's name holds a unit expression, names, `*`,
 `/`, `**` with an integer and parentheses, since no built-in number
 takes a type argument. A number with a unit is a type of its own:
-`f64[m]` and `f64[s]` are two types, `f64[N]` and `f64[kg*m/s**2]` one,
-and `type Speed = f64[m/s]` names one as §3.3 names any type. The
+`float[m]` and `float[s]` are two types, `float[N]` and `float[kg*m/s**2]` one,
+and `type Speed = float[m/s]` names one as §3.3 names any type. The
 operators keep their meaning and gain a rule on units: `+`, `-`, `%`
 and the comparisons need the same unit on both sides, and refuse two
 with the difference named, `the units differ by m/s`, which is what a
 missing factor looks like; `*` adds the vectors and `/` subtracts
-them, so `f64[m] / f64[s]` is an `f64[m/s]` and `f64[m] / f64[m]` a
-plain `f64`, which is the one departure from §3.1's rule that an
+them, so `float[m] / float[s]` is a `float[m/s]` and `float[m] / float[m]` a
+plain `float`, which is the one departure from §3.1's rule that an
 operator's operands have one type, for a meaning that is the
 language's and the same for every unit; `-x` keeps the unit, and a
 shift keeps the left operand's and takes a count with none. A literal
@@ -1003,14 +1330,14 @@ metres; beside `*` and `/` it is a scale and has none. A unit's name
 in an expression is the untyped constant one of that unit, so `x * m`
 attaches a unit to a plain `x` without a multiplication, `9.81 * m /
 (s * s)` is a constant with a unit that takes `f32` or `f64` from its
-context, and `(d / m) as f64` strips one. `x as T` is the conversion
-of §4.4 and never changes a unit into another: `x as f64[m]` attaches
-`m` to a plain `x`, `d as f64` strips it, `n as f64[m]` converts an
-`i32[m]` and keeps the unit, and `t as f64[m]` of an `f64[s]` is
+context, and `(d / m) as float` strips one. `x as T` is the conversion
+of §4.4 and never changes a unit into another: `x as float[m]` attaches
+`m` to a plain `x`, `d as float` strips it, `n as float[m]` converts an
+`i32[m]` and keeps the unit, and `t as float[m]` of a `float[s]` is
 refused. A number
 with a unit has the arithmetic but is not `numeric`: a generic body
 checked once could not tell that a square metre is not a metre.
-Units are erased before code generation: `f64[m]` is a `double` to
+Units are erased before code generation: `float[m]` is a `double` to
 both backends, so a program with units compiles to the code of the
 same program without them. An `extern "c"` declaration may give its
 parameters and result units, `extern "c" fn hypot(x: f64[m], y:
@@ -1025,46 +1352,46 @@ it.
 
 A **scaled unit**, `unit km = 1000 * m`, `unit eur_cent = EUR / 100`
 or `unit deg = (math.pi / 180.0) * rad`, is a symbol of its own:
-`f64[km]` and `f64[m]` are two types, and `+`, a comparison, an
+`float[km]` and `float[m]` are two types, and `+`, a comparison, an
 assignment or `as` between them is refused with how they relate, `1
-km is 1000 m`, and the edit, `f64[m].rescale(x)`. Its factor is
+km is 1000 m`, and the edit, `float[m].rescale(x)`. Its factor is
 positive and constant: number literals and package-level `let`s of
 constant numbers, joined by `*`, `/` and `**`; a number has no other
-place in a unit, so `f64[1000 * m]` is refused. `T.rescale(x)` changes
+place in a unit, so `float[1000 * m]` is refused. `T.rescale(x)` changes
 the scale: `x`'s unit and `T`'s are one dimension once every scaled
 unit is replaced by its definition, and the value is multiplied by the
 ratio of their factors, computed exactly and rounded once to `T`, so
-`f64[m / s].rescale(v)` of an `f64[km / h]` multiplies by 1000/3600.
+`float[m / s].rescale(v)` of a `float[km / h]` multiplies by 1000/3600.
 The number is not converted, `T` and `x` are one numeric type, and a
 constant `x` takes `T`'s. On an integer the ratio is an integer and the
 multiplication traps on overflow (§4.3); a ratio below one, the way
 from cents back to euros, is refused, since it would drop a remainder.
-A **unit parameter**, `fn mean[U: unit](xs: []f64[U]) -> f64[U]`, is
+A **unit parameter**, `fn mean[U: unit](xs: []float[U]) -> float[U]`, is
 a compile-time parameter bounded by `unit`. In the body `U` is a unit
-of its own, so the body is checked once: `sum + x` of two `f64[U]` is
+of its own, so the body is checked once: `sum + x` of two `float[U]` is
 accepted and `x + 1.0 * m` is refused, whatever `U` is. A call infers
-`U` by matching, not solving: an argument whose type is `f64[U**k]`
-times known units, against an `f64` with a unit, binds `U` to what is
+`U` by matching, not solving: an argument whose type is `float[U**k]`
+times known units, against a `float` with a unit, binds `U` to what is
 left once the known units are divided out, each exponent divided by
 `k`; an exponent that is not a multiple of `k` is refused, naming the
-unit whose exponent it is. A result wanted, `let z: f64[kg] =
+unit whose exponent it is. A result wanted, `let z: float[kg] =
 zero()`, binds `U` too. A constant with no unit binds nothing, and a
 `U` that only such constants were passed for is no unit, so
-`math.sqrt(2.0)` is the root of an `f64`. A `U` that nothing binds is
+`math.sqrt(2.0)` is the root of a `float`. A `U` that nothing binds is
 refused with the edit, `zero[m]()`, and is written in brackets as a
 unit expression of names, `*`, `/` and `1`: `mean[m / s](vs)`.
 Units are erased, so a function generic only in units has one
 instance, compiled as a function not generic; one generic in types as
 well has an instance for each binding of its type parameters alone.
-`math.sqrt` is `fn sqrt[U: unit](x: f64[U**2]) -> f64[U]`: the root
-of an `f64[m**2]` is an `f64[m]`, and of an `f64[m**3]` is refused.
+`math.sqrt` is `fn sqrt[U: unit](x: float[U**2]) -> float[U]`: the root
+of a `float[m**2]` is a `float[m]`, and of a `float[m**3]` is refused.
 A struct, an enum or a named type may have unit parameters,
-`struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }`. Its
+`struct Vec3[U: unit] { x: float[U], y: float[U], z: float[U] }`. Its
 argument is a unit expression, `Vec3[m / s]`, and `Vec3[m]` and
 `Vec3[s]` are two types: one is refused where the other is wanted,
-and a call infers `U` from a `Vec3[m]` as from an `f64[m]`. A receiver
+and a call infers `U` from a `Vec3[m]` as from a `float[m]`. A receiver
 `Vec3[U]` makes `U` a unit of the method, whose body is checked once
-and may return `f64[U**2]` or `Vec3[U / s]`. Units are erased, so
+and may return `float[U**2]` or `Vec3[U / s]`. Units are erased, so
 every `Vec3[...]` has the layout of a `Vec3` without units and a
 method of a type generic only in units has one instance.
 The package `units/si` declares the SI's base units, its derived
@@ -1088,7 +1415,7 @@ declaration and neither part of a function's type.
 argument out**, `fn connect(addr: string, timeout: Duration = 30 *
 time.second)`. It is not restricted to constants, and it is not
 evaluated once. A constant-only rule would refuse `time.second * 30`
-in a package that computes its durations, an empty `List[T]()`, a
+in a package that computes its durations, an empty `[T][]`, a
 `string.with_capacity(n)` or a configuration read from the environment, and would
 need a definition of "constant" that the language otherwise does
 without; a value computed once and shared by every call is Python's
@@ -1296,6 +1623,46 @@ Implementation status: in. A register's access is a load or a store
 through a volatile pointer of its width in C, `load volatile` and
 `store volatile` in the IR; a `@bits` register is its word.
 
+### 3.8 Secret fields
+
+`@secret` before a struct's field says the field holds a key or a
+secret: a password, a pre-shared key, the state of a keyed hash. Such a
+value is never written out by what the compiler derives. A type with an
+`@secret` field, public or private, has no derived format: an f-string
+of it, with or without `:?`, `println` of it, a value that holds it (a
+struct field, a `List`, a tuple), and a type argument bounded by
+`formattable` are compile errors that name the field. A type that
+declares its own `format()` is formatted by it, and says there what to
+show. Reflection does not reach the field either: a type with a visible
+`@secret` field meets no `fields[...]` bound (§3.1), so a serializer
+written over fields, as `json.encode` is, cannot write it, and the
+error names the field. Its storage is secret storage (§4.6), whatever
+the field's type: a value holding it is wiped where it ends as one
+holding a `Secret[T]` is (a local with nothing to drop, a box, a
+`List`'s buffer, a channel's slot), is zeroed where it lies once its
+drop has run when it has one, and is no `Map` key and no pointer for
+`ffi.as_void`. So a key schedule kept in public lanes, which the
+instructions that use it want, is wiped all the same. The attribute
+changes nothing else: the field is read, written, compared and copied
+as any other. A value read out of
+such a field is an ordinary value from there on: a panic that shows
+values (a fast or `-g` build's, which names a missing map key or the
+number a conversion could not hold) may show it, and so may anything
+the program formats it into. The REPL shows the field as `…`. A number
+that must also stay out of the program's timing is a `Secret[T]`
+(docs/secrets.md); `@secret` is for what is held, a string or an array
+of bytes most often.
+
+Only a struct's field takes `@secret`. A variant's field takes no
+attribute, and one written there is an error: a variant holds a struct
+that has the field instead.
+
+Implementation status: in. In std, the keys of `argon2.Params`,
+`blake2.Params`, `hpke.Options` and `hpke.Context` are `@secret`, and
+so are `hmac.Mac`'s two keyed states, which its `format()` shows none
+of, `aesgcm.Cipher`'s H and its powers, and the round keys and powers
+of the wide AES-GCM kernels (`aesgcm_hw.Keys`, `aesgcm_hw.Powers`).
+
 ## 4. Numerics
 
 The type names are settled (SYNTAX §4); §11.10 to §11.12 give the
@@ -1349,6 +1716,21 @@ operators, conversions and constants in full.
   and wasm32. A binding is written against them, and an `int` passed to
   C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
+
+Implementation status: #608 step 5. Lengths, capacities and indices
+are `int` in the checker, both backends and the runtime: an index
+below zero traps, `get` gives `None` for one, and a length, a capacity
+or a count below zero traps. `size`, `offset` and `uint` are gone: the
+checker refuses each by name and says what to write, `int` for a
+length, an index, a count or an offset, and `u64` for bits. `float` is
+a type in the checker and both backends, an `f64` in all it does and
+distinct from it: the two convert with `as`, exactly. It is no lane of
+a `Simd`, no field of a `@wire` struct, and `float[m]` carries a unit.
+A float literal with no type wanted is a `float`, and std's
+functions take and return `float` (step 5e). `f64` stays where the
+width is the point: a lane of a `Simd`, a field of a `@wire` struct, a
+C signature, a file format's field. The kernels of `fft`, `tensor` and
+`linalg` are reached by `float` and by `f64` data, with the same bits.
 
 ### 4.2 Literals
 
@@ -1424,8 +1806,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. Until then `[1, 2, 3]` is an
-array where nothing is wanted, and the other forms do not parse.
+Implementation status: #608 step 8 is done. The constructor calls
+`List[T]()`, `Set[T]()` and `Map[K, V]()` are gone, and the compiler's
+refusal of one carries the literal that replaces it.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).
@@ -1468,7 +1851,7 @@ literal, so that the copy is the program's own.
 is evaluated by the compiler, without rounding or overflow, in the
 arithmetic of the type it takes: an integer type divides as integers
 and a float type as rationals, so `7 / 2` is 3 as an `int` and 3.5 as
-an `f64`, and `0.1 + 0.2` as an `f64` is the double nearest 0.3. `%`,
+a `float`, and `0.1 + 0.2` as a `float` is the double nearest 0.3. `%`,
 the shifts and the bitwise operators take integers whatever the result
 becomes, and `~` flips the bits of the type it lands in, so `~0` is 255
 as a `u8`. Only the final value must fit: `(1 << 70) >> 68` is the
@@ -1567,7 +1950,12 @@ language pleasant to write.
   checked. `Simd[T, N].load(xs, i)` reads `xs[i..i + N]` from a slice of
   `T` and `v.store(&ys, i)` writes it, each with one check,
   `i + N <= len`, which traps as an index does and goes where the
-  source proves it (§2.6). `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
+  source proves it (§2.6). `Simd[T, N].load_first(xs, i, n)` reads
+  `xs[i..i + n]` into lanes `0..n` and zeroes the rest, and
+  `v.store_first(&ys, i, n)` writes lanes `0..n` to `ys[i..i + n]`;
+  neither touches an element past `i + n`. `n` outside `0..N` traps
+  with "lane count out of range". `Mask[T, N].prefix(n)` sets lanes
+  `0..n`. `arr as Simd[T, N]` converts from `[N]T` and `v as [N]T`
   back; `v as Simd[U, N]` converts each lane under §4.4, trapping where one
   does not fit, and `truncate` and `saturate` are named on the type. A
   number beside a vector is refused with the splat to write, `v *
@@ -1667,6 +2055,34 @@ first. `mixedints.dx` holds both backends to the results.
   converts to a `bool`; the way back is the comparison, `x != 0`. A
   `bool` has no `truncate` or `saturate` and no conversion to a float
   or a `rune`.
+- **A slice of the default type is viewed as a slice of its sized
+  twin.** `xs as []f64` of a `[]float`, and `xs as []i64` of a `[]int`,
+  is the same slice under the other name: the same storage, the same
+  length, nothing copied and nothing checked, since a `float` is an
+  `f64` in memory and an `int` an `i64`. It goes both ways, `[]f64` to
+  `[]float` and `[]i64` to `[]int`, so that a kernel written over
+  `f64` lanes (§4.3) takes a program's floats and hands them back. The
+  elements keep their unit: `[]float[m]` is viewed as `[]f64[m]` and as
+  nothing else. No other elements convert this way, `[]float` to
+  `[]f32` least of all, since that changes every element: such a
+  conversion is written element by element, into a new list. A `List`
+  or an array is viewed whole first, `xs[..] as []f64`.
+  - *A view borrows what it views*, as `xs[a..b]` does (§2.2): the
+    source cannot change while the view lives.
+  - *A mutable view aliases the slice.* `&(w as []f64)`, of a mutable
+    slice `w` that has a name, is passed to a `mut []f64` parameter as
+    `&w[..]` is to a `mut []float` one: the callee writes `w`'s own
+    elements, and if it narrows the slice it was given it narrows the
+    view, not `w`. A view of a view, `&(xs[a..b] as []f64)`, is not
+    taken: the slice is bound first, `let mut w = xs[a..b]`.
+  - *A slice of a type parameter is viewed where the parameter is one
+    type.* In an arm of `match type T` that names one type (§3.1),
+    `float => ...`, a `[]T` is a `[]float` and `xs as []f64` is its
+    view, as `&(out as []f64)` is of a mutable one; so a function
+    generic over `float` and `f64` reaches one kernel over `f64` from
+    two arms, viewing in the one and passing the slice as it is in the
+    other. Outside such an arm, in `_` and in an arm that names several
+    types, `T` is not one type and a `[]T` is not viewed.
 
 Implementation status: in. `x as T` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
@@ -1677,7 +2093,9 @@ source; it refuses a float, which has no bits to keep. `T.saturate(x)`
 clamps a number to `T`'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer `T` and nothing
 else, and both are plain C once the checker has sized them. `b as T` of
-a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
+a `bool` is a cast in C and a `zext` in the LLVM backend's IR. A view
+of a slice is its pointer and its length in the other slice's header,
+in both backends.
 
 ### 4.5 Byte order
 
@@ -1731,7 +2149,10 @@ the rules constant-time code is written by (docs/secrets.md):
   `*Secret[u8]`, and the C behind it is trusted to keep the rules as
   its signature is trusted. A pointer to secrets is not given where a
   pointer to public data is wanted, and `ffi.as_void` of one is an
-  error: C would read the secrets as plain bytes. A raw read through
+  error: C would read the secrets as plain bytes. A pointer to what
+  holds secrets anywhere, in an enum's payload included (an
+  `Option[[4]Secret[u8]]`, a struct with one), counts as one here, as
+  it does for a `Map` key. A raw read through
   a `*Secret[T]` gives a secret.
 - A `Simd` or a `Mask` (§4.3, docs/simd.md) may have secret lanes,
   `Simd[Secret[u32], 4]`, which have the representation of the lanes
@@ -1757,20 +2178,42 @@ the rules constant-time code is written by (docs/secrets.md):
   and no generic code can branch on one.
 - Storage that holds secrets is overwritten with zeros where it ends,
   through the runtime's wipe, which no optimiser may drop: a local
-  array, struct or tuple with a secret in it and nothing to drop, at
-  the end of its scope by every path out of it (the end of the block,
-  `return`, `?`, `break`, `continue`); the buffer a `List` of such
+  array, struct, tuple or enum value with a secret in it (in an enum,
+  in the payload of any of its variants: an `Option[[32]Secret[u8]]`,
+  a `Result` of a secret array) and nothing to drop, at the end of
+  its scope by every path out of it (the end of the block, `return`,
+  `?`, `break`, `continue`); the buffer a `List` of such
   elements leaves when it grows, and its whole capacity when it is
   dropped; and the slot of a channel of them once its value is
-  received, and its buffer when it is freed. A scalar secret, a
-  parameter and a value a panic leaves behind are not wiped: a panic
-  ends the process (§7.6), and the wipes are not the panic handler's.
+  received, and its buffer when it is freed; and a `ref` box of such a
+  value before it is freed. A value of a type with a drop (§2.8) that
+  holds secrets is zeroed where it lies once its drop has run: the drop
+  has its receiver by value, so what its body wipes is a copy in its
+  own frame, which the scrub below clears; the local, field, box or
+  `List` slot it was dropped from is zeroed by the drop's caller. An
+  `@secret` field (§3.8) is secret storage here whatever its type.
+  A scalar secret, a parameter and a value a
+  panic leaves behind are not wiped: a panic ends the process (§7.6),
+  and the wipes are not the panic handler's.
+- Two readings of "holds a secret". For the rules above that look at
+  a value itself (comparison, conversion), an array, a tuple or a
+  struct holds what is in it; an enum is held to them through the
+  types of its payloads, as any generic type is (an
+  `Option[Secret[u8]]` has no `==`), and its tag is public, so a match
+  on it, or `== None`, branches on nothing secret. Where a value's
+  bytes are handed on whole (`ffi.as_void`, a pointer given to C, a
+  `Map` key), and for the wipes and the scrub below, a value holds a
+  secret when it holds one by value anywhere, an enum's payloads
+  included. Neither reading
+  follows a `ref`: a value that holds a box of secrets does not hold
+  them itself, and the box is wiped when its last holder lets it go.
 - The stack a function that holds a secret used is zeroed when it
   returns to a caller that holds none: the frames of that call, and
   those of every function it called that holds secrets, with the
   registers a call may clobber. A function holds a secret when its
   receiver, a parameter, its result, a local or a value it computes
-  has a type that holds one. A call between two such functions is
+  has a type that holds one, an enum's payloads included. A call
+  between two such functions is
   not scrubbed; the caller's own return is.
 
 Implementation status: the type, its rules and the masks are in, in
@@ -1796,7 +2239,7 @@ and 10).
 The deciding question is whether `string` guarantees valid UTF-8. Rust says
 yes and pays with `OsStr`, `Path`, `CStr`, and the conversions between them,
 because file names and network data are not text. Go says no and treats a
-string as bytes that are usually UTF-8. deoxlang takes Go's side with one
+string as bytes that are usually UTF-8. deox takes Go's side with one
 correction for strong typing.
 
 ### 5.1 Types
@@ -1901,6 +2344,60 @@ each value interpolated there is a call of `process.quote`, directly
 or as an interpolation of an f-string all of whose interpolations
 are, nor for the host itself, nor for the words after a script, which
 the shell gives it as `$0`, `$1`, and so on.
+
+### 5.5 Printing
+
+`println(s)` writes the string `s` and a newline to standard output,
+in one piece: lines printed by different tasks do not interleave, and
+nothing is buffered. `print(s)` writes `s` alone, so that two calls
+write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
+standard error.
+
+Each of the four takes any number of things to print, joined by one
+space: `println("x =", x, "y =", y)` writes `x = 3 y = 4.5`. A thing
+to print is anything the braces of an f-string accept (SYNTAX §19), written
+as they write it, so the call is `println(f"{"x ="} {x} {"y ="} {y}")`
+and is compiled as that: the arguments are evaluated from left to
+right, the line is one string and one write, and what the call
+allocates or may do is what the f-string does. One argument that is a
+string is printed as it is, with nothing copied; `println()` writes
+the newline alone, and `print()` nothing. No space is added to what a
+string holds, and none after the last. This is the four builtins'
+own: a function of the program's has `xs: ..T`, of one element type
+(§3.4).
+
+`println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
+call of its `write`: with `s` and the newline as one string for
+`println`, with `s` alone for `print`. The destination is anything with a method `write(data:
+string)` that returns a `Result`, which is what an `io.Writer` has:
+`os.stderr()` and `os.stdout()`, a file, a socket, a buffer, a type of
+the program's own.
+
+```
+println("listening on", port)
+println("cannot bind", addr, to: os.stderr())
+println("hello", to: conn)
+println("a line of the report", to: &buffer)
+```
+
+- **The name is required and comes last.** An argument without it is
+  one more thing to print, so the destination is always named, after
+  everything that is printed.
+- **`&` says the destination changes**, as it does for any argument:
+  it is written `&w` when `w`'s `write` takes its receiver by `mut`,
+  as a buffer's does, and without it when the write changes nothing of
+  `w`, as a file's or a socket's does. The other spelling is refused.
+- **A failed write is dropped**, as one to standard output is:
+  neither function returns anything. This is their contract, not an
+  exception to §7.5: a program that must know whether the line went
+  out calls `w.write(...)` and handles its result.
+- **The call is the method call.** `println(s, to: w)` is `w.write(s +
+  "\n")` with its result dropped, and the compiler checks it as that:
+  `w` is evaluated before `s`, a write that parks parks the task, the
+  effects of the write are the call's, and the line is as whole as one
+  call of `write` makes it. It needs nothing of the system, so it
+  works on a freestanding target and in WebAssembly wherever the
+  destination does.
 
 ## 6. Concurrency
 
@@ -2056,8 +2553,8 @@ returns; a `select` takes its `<-task.done() =>` arm, else its first
 receive with `None`, else, with only sends, its first send, whose value
 is dropped; `time.sleep` returns early and `time.sleep_or` returns
 false; and a read, a write, an accept, a dial or a name lookup that has
-no stop channel of its own (`set_stop`, `dial_until`) returns
-`io.Error.Cancelled`. A `select` with a `_` arm or no arm at all,
+no stop channel of its own (`set_stop`, `dial_until`) returns an
+`io.Error` of kind `Cancelled`. A `select` with a `_` arm or no arm at all,
 `sync.WaitGroup.wait` and `Mutex.lock` are unchanged. What is ready is
 still taken: only the wait is cut short. `task.done()` is a channel
 closed when the task's scope is cancelled, one that never closes
@@ -2132,7 +2629,8 @@ function of another package, a builtin or a C function keeps the
 effect only when its declaration says `@noblock`, whatever its body
 does, so that a change to a dependency breaks its own package and not
 its users. A closure written in the body is part of the function's
-reach, called or not; what `s.start` starts is not. The drop of a
+reach, called or not, unless it is handed over (below); what `s.start`
+starts is not. The drop of a
 value the function owns is a call of its type's `drop`. A generic
 function is checked once, where it is written, so what it does with a
 `T` keeps an effect only when `T`'s bounds say so: the effects are
@@ -2146,7 +2644,20 @@ keeps what the interface declares on it, `@realtime fn run(...)`, and a
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain `fn` type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.9). A C function
+since a borrowed function value cannot be stored (§2.9). A closure
+written as the argument of an `own` parameter of plain `fn` type is
+handed over, and is not in the reach of the function that writes it:
+`ui.task(fn() => Loaded(r: web.get(url)))` in a `@noblock` function
+does not wait, the closure does, when it is run. What happens during
+the call is what the callee does, and a callee that calls a function
+value it owns, or passes it on to one that does, keeps no effect, so
+the caller keeps none either; only a callee that stores it keeps its
+own. This holds for a closure written at the call, given to a function
+or a method written in deox. A closure bound to a name first, one put
+into a field or a variant, sent or returned, and one given to a builtin
+or to a C function, stay in their writer's reach, as does making the
+closure: one that captures and outlives the call is boxed, which
+`@noalloc` refuses. A C function
 pointer type keeps what is written on it, `@noblock extern "c"
 fn(...)`: a call through a value of the type keeps those effects, a
 promise about C as a C function's declaration is, and a function
@@ -2282,8 +2793,10 @@ task made runnable is found by an idle worker however the two race.
 
 A foreign call that blocks takes its OS thread with it and not its
 worker. A worker is two things, as in Go: the queues its tasks are
-scheduled with, of which there are `DEOX_WORKERS` (the number of
-processors by default), and the thread that holds them and runs the
+scheduled with, of which there are `DEOX_WORKERS` (by default the
+processors the program may use: on Linux those of its affinity mask,
+and no more than its cgroup's CPU limit, as a container sets them), and
+the thread that holds them and runs the
 tasks. A thread that enters foreign code leaves its queues where a
 monitor can take them, and takes them back when the call returns: one
 compare-and-swap, about five nanoseconds a call. The monitor is the
@@ -2352,7 +2865,8 @@ something has listened or bound on it (`net.listen("a:7000")`) and
 stays known; `localhost` is 127.0.0.1 and then ::1; an address is
 itself, and a listener on every interface takes a dial to any of
 them. A dial to an address nobody listens on is refused
-(ECONNREFUSED), and one to a name nobody bound is `io.Error.NotFound`.
+(ECONNREFUSED), and one to a name nobody bound is an `io.Error` of kind
+`NotFound`.
 What one end of a connection writes reaches the other after a latency
 drawn from a fifth stream of the seed, in the order it was written; a
 datagram arrives after one of its own, so two may arrive out of order,
@@ -2449,7 +2963,10 @@ everything it contains is, and the compiler refuses to send or capture
 anything else. This is Rust's `Send` inference without the trait
 vocabulary.
 
-A function value is shareable when its captures are. A single buffer
+A function value is shareable when its captures are, and a `List[T]`
+or a `Map[K, V]` when what it holds is: a list of handles or of
+interface values is not shareable, and neither is a `Set` or a struct
+that holds one (#1504). A single buffer
 cannot have two count flavours, so the runtime uses **biased reference
 counting**: a buffer's header records the task that created it, and
 that task updates the count without atomics; the first time a value
@@ -2466,6 +2983,21 @@ whatever the type behind it. The walk stops at a buffer or an interface's box
 already marked, whose contents were marked with it. The cost of atomic
 counting is paid only by objects that actually cross, which the type system identifies statically; everything else keeps
 plain integer counts.
+
+Data that many tasks read and none changes is a `sync.Frozen[T]`, made
+by `sync.frozen(v)` and read by `f.get()`, a borrow of the value with no
+lock and no count. Its box and everything counted in the value are
+marked shared when it is made, and nothing changes them after, so a
+`Frozen` is a value: a copy is the same box, an atomic increment, and
+crosses tasks. The value is dropped with the last copy, on whichever
+task holds it. A package-level `Frozen` is frozen immortal at start-up,
+as any package-level value is (#1575), and its reads and copies move no
+count.
+
+A type marked `@shareable` is shareable because its author says so,
+whatever its fields: a C handle in a library that serialises itself is
+the usual case. Its destructor may then run on any task, the one that
+drops its last copy, and must not depend on the task it runs on.
 
 A `sync.Mutex` is not fair in the short run and is in the long run, as
 Go's is. A release frees the lock and wakes one waiter, and a task that
@@ -2510,7 +3042,11 @@ and returning nothing, whose first parameter is the invocation's index,
 an `int`; the others are numbers, `bool`s, `Simd` values and `@c`
 
 structs of those, and slices `[]T` and `mut []T` of them, the dispatch's
-buffers. `gpu.Device.run(kernel, n, args...)` calls it for each index
+buffers. None of them holds a secret (§3.8): a `Secret[T]`, a `Simd` of
+secret lanes, a struct with a `@secret` field, an array of them or a
+buffer of any of them is refused a kernel, since a device's memory is
+outside the secret model and a kernel's code is not held to constant
+time (#1636). `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
 `gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
 type. The checker types the call against the kernel's parameters, and
@@ -2589,8 +3125,10 @@ what it uses and which step brings it, and it runs on `gpu.cpu()`.
 round once and are never fused; `/` and `math.sqrt` are correctly
 rounded in software, since Vulkan lets a device's own be inexact, and
 `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
-program that asks for them by name; the rest of `math` does not run in
-a kernel on a GPU. A device may flush a subnormal operand or result to
+program that asks for them by name. `math.exp_f32` and `math.log_f32`,
+written with `+ - *` alone, give the processor's bits there too, and
+`gpu.fast_exp` and `gpu.fast_log` are the device's; the rest of `math`
+does not run in a kernel on a GPU. A device may flush a subnormal operand or result to
 zero, as most do: a float kernel runs only on a device opened with
 `gpu.open_flushing()`, which accepts that, and `run` on another is an
 `Error` that says so.
@@ -2609,17 +3147,18 @@ stack and costs nothing. An `errno` from a syscall becomes a typed variant
 in the FFI package, not an integer the caller must remember to check.
 
 One standard **structural interface, `Error`**, has a message method,
-`message() -> string`. Any type with it satisfies it. (A cause method for
-chaining was planned and is not built: the chain is kept inside the
-boxed value that `wrap` makes, §7.3.) It exists so that code which does not care about the specific error has
-a single type to name.
+`message() -> string`. Any type with it satisfies it. It exists so that
+code which does not care about the specific error has a single type to
+name. The chain of causes is kept inside the boxed value that `wrap`
+makes (§7.3), and `e.cause()`, a method of `Error` that no type has to
+write, reads one step of it (§7.2).
 
 ### 7.2 Composition
 
 Rust gives every function a precise error type and makes the programmer
 write the conversions between them by hand, which is why `thiserror` and
 `anyhow` exist outside the language. Go makes every error the same interface,
-which composes trivially but tells the caller nothing statically. deoxlang
+which composes trivially but tells the caller nothing statically. deox
 keeps Rust's precision and removes the boilerplate:
 
 - **Automatic lifting into variants.** When the caller's error type is a sum
@@ -2645,9 +3184,20 @@ exactly what it can fail with.
 
 Conversion only goes **upward**. A typed error becomes boxed through the
 operator; a boxed one never silently becomes typed. Recovering a concrete
-error from the interface is an explicit downcast through the cause chain,
-the equivalent of Go's `errors.As`. Not built yet: a boxed `Error`
-answers `message()` and nothing else.
+error from the interface is an explicit downcast: `err as? ParseError`
+reads the box it is given (§3.1). A box that `wrap` made is one of its
+own, so `as?` on it answers `None`, and `err.cause()` is the error it
+holds: a borrow, `Some` for a box of `wrap`'s and `None` for any other.
+`errors.find[T](err)` walks the chain, `err` first and then each cause
+outward in: the first `T` along it, as a copy, and `None` when there is
+none. It is Go's `errors.As`.
+
+```
+match errors.find[ParseError](err) {
+    Some(p) => println(f"bad input at line {p.line}")
+    None    => println(err.message())
+}
+```
 
 ### 7.3 Context
 
@@ -2676,7 +3226,7 @@ not compile. Discarding is a deliberate, visible operation.
 Operations the syntax must provide, as a checklist: propagate; match on the
 variants exhaustively; unwrap with a default; unwrap or return a different
 error; unwrap or panic, for when failure is a bug; wrap with context;
-downcast through the chain (not built, §7.2).
+downcast, of one box (`as?`) or through the chain (`errors.find`, §7.2).
 
 ### 7.6 Panics
 
@@ -2695,7 +3245,21 @@ mentions in a frame struct, and registers a cleanup handler for that
 frame on the task's handler stack at entry. A panic prints its message,
 runs every registered handler from the innermost frame outward, each
 guarded by the same flags a normal exit consults, then aborts. A function
-that owns nothing registers nothing. Temporaries of the statement that
+that owns nothing registers nothing, nor does one in which nothing can
+panic: its `onexit` runs at its exits alone (#1399). The registration
+is a push at entry and a pop at each exit. They are inline, a load and
+a store each, where the head of the handler stack can be reached so:
+in both backends on Linux x86-64 and aarch64 in a program, where each
+push and pop reads the thread pointer afresh (a task may resume on
+another thread), and in the C backend on the freestanding and
+WebAssembly builds, which have one thread. Elsewhere (macOS, Android,
+Windows, other architectures, a library, `-buildmode=c-archive` or
+`c-shared`) they are calls of the runtime. On x86-64 an
+`onexit subtle.wipe(&a)` of a `[64]u8` in a function that can panic
+costs, over the same wipe written before the return, 24 instructions
+and under a cycle a call inline in C, 22 and about two cycles inline in
+the LLVM backend, against 42 instructions and 16 cycles as calls.
+Temporaries of the statement that
 panicked are not released; the process is about to end.
 
 After the message, which stays the first line, a panic prints the stack
@@ -2776,7 +3340,17 @@ visibility, and import.
   directory rule in §8.4.
 - **One namespace, and types where types are written.** The functions,
   values, types and imports of a package share its names, and a local
-  declaration hides an outer one of the same name. Where the grammar
+  declaration hides a package-level or a prelude one of the same name.
+  A local does not hide another local or a parameter of its function,
+  a closure's enclosing functions included: a `let`, a loop variable, a
+  pattern's binding or a closure's parameter with the name of one in
+  scope is an error that names both, with a fix that renames the inner
+  one (#1479). One binding may: that of an `if let`, a `while let` or a
+  `match` whose subject is the local it names, written alone or
+  followed only by field reads, method calls, `?` or `as T` (`if let
+  Some(x) = x`, `match x.next() { Some(x) => ... }`); a subject that
+  names it otherwise, `other.x` or `f(x)`, does not, and the error says
+  so. `deox explain` shows each binding that takes the exception. Where the grammar
   asks for a type, though, only a type can stand: in a signature, a
   field, `let x: T`, a type argument. A name written there means the
   nearest type of that name, whatever hides it in expressions, so
@@ -2862,7 +3436,11 @@ visibility, and import.
   Every task can reach one, so its type is held to what may cross a task
   boundary. A package-level `let` must be shareable (§6.3), as what a
   task captures must be: a number, a string, a table of them, a
-  `sync.Mutex`. A `shared T` handle, an interface value or a closure
+  `sync.Mutex`. What it holds is frozen once it is initialised, as a
+  constant one is when it compiles: never counted, never freed, and a
+  change to a copy of it copies first; a `sync.Mutex`'s value and what
+  a channel carries change behind their own synchronisation and are not
+  frozen. A `shared T` handle, an interface value or a closure
   with captures is one task's object, and at package level it would be
   in every task's hands, with counts and an exclusivity count that are
   not atomic: the compiler
@@ -2946,7 +3524,7 @@ included, and the rest is grouped under `archive/`, `compress/`,
 `tensor/`, `time/` and `units/`, or stands at the top. A package is
 named by the last element of its path, so `import "crypto/sha256"` is
 used as `sha256`; where Go's name differs (`math/big`, `regexp`,
-`os/exec`, `math/rand`) the deoxlang one is kept. The packages, each
+`os/exec`, `math/rand`) the deox one is kept. The packages, each
 with the first sentence of its documentation:
 
 <!-- generated: packages, by go run ./internal/lists; do not edit -->
@@ -3010,7 +3588,7 @@ with the first sentence of its documentation:
 - `database/sqlite`: SQLite, as a driver for `sql`: a binding to the system's libsqlite3 through the FFI.
 - `dom`: The page's document, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md): elements found, made, changed and listened to, the page's address, its localStorage and its animation frames, so that a page program needs no JavaScript of its own.
 - `encoding/base64`: Base64 text for bytes, the standard alphabet with padding (RFC 4648).
-- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.
+- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a string, read from a string at an offset, read from and written to a slice of bytes.
 - `encoding/csv`: CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.
 - `encoding/hex`: Hexadecimal text for bytes.
 - `encoding/json`: JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.
@@ -3020,6 +3598,7 @@ with the first sentence of its documentation:
 - `encoding/protobuf`: Protocol buffers: the wire format, and a struct written as a message and read back from one, field by field, by code the compiler unrolls for each struct (docs/reflection.md), as json's typed codec is.
 - `encoding/toml`: TOML 1.0.0: a Value tree, a parser that accepts exactly the specification, and an encoder whose output parses back to the same Value (docs/config-formats.md).
 - `encoding/yaml`: YAML 1.2, the part configuration files are written in, read by the core schema only (docs/config-formats.md): a Value tree, a parser for text from anywhere, and an encoder whose output parses back to the same Value.
+- `errors`: The chain of causes that wrap(msg) makes, walked (SPEC §7.2): find is the first error of a type along it, Go's errors.As.
 - `ffi`: C's own types under C's names, and C strings, for declarations of `extern "c"` functions (SPEC §4.1, §9).
 - `fft`: The discrete Fourier transform of any length, complex and real, by mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 - `flag`: Command-line flags: declare them with a default and a help line, parse the arguments, read them by type, and print a usage text.
@@ -3030,13 +3609,13 @@ with the first sentence of its documentation:
 - `interp`: Interpolation in one dimension: linear, cubic splines with not-a-knot, natural or clamped ends, and PCHIP, each a piecewise polynomial with its value, derivatives, integral and roots, over f64 or over numbers with units (docs/numerics.md).
 - `io`: Reader and Writer, the two interfaces bytes move through, the error of the operating system's I/O calls, and buffering over either.
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
-- `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
+- `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deox, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
 - `linalg/exact`: Exact linear algebra (docs/exactlinalg.md): Matrix[T], a dense matrix over any ring, and the algorithms each ring allows.
 - `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
 - `literal`: The shapes a type takes a literal in.
 - `log`: Logging: lines with a level, a time and a prefix, to stderr through the package's functions or to any io.Writer through a Logger.
-- `math`: Mathematics: the floating-point functions of the C library on f64, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
+- `math`: Mathematics: the floating-point functions of the C library on float, which follow IEEE 754 and answer NaN or an infinity instead of failing, a few integer helpers, and bit counts.
 - `math/bigfloat`: Floats of any precision, correctly rounded: the precision is part of the type, Float[P], P bits of significand, and every operation gives the exact result rounded once, as MPFR does (docs/bigfloat.md).
 - `math/bigint`: Integers of any size: Int, a sign and as many limbs of 64 bits as the value needs.
 - `math/complex`: Complex numbers over any number type: Complex[T], a real and an imaginary part.
@@ -3045,7 +3624,7 @@ with the first sentence of its documentation:
 - `math/poly`: Polynomials in one variable over any ring: Poly[T], dense, its coefficients from the constant term up.
 - `math/random`: Pseudo-random numbers: a seeded generator (xoshiro256**) that is deterministic from its seed, and entropy from the operating system to seed it when reproducibility is not wanted.
 - `math/rational`: Exact rational numbers: Rational, a fraction of two bigint.Int in lowest terms.
-- `math/special`: Special functions over f64: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
+- `math/special`: Special functions over float: the gamma function and its relatives, the error function and its inverse, the Bessel functions of integer order, and the regularised incomplete gamma and beta functions with their inverses (docs/special.md).
 - `math/sym`: Symbolic expressions (docs/symbolic.md): Expr, an exact expression in symbols, rationals, π, e and i, and the elementary functions, always in a canonical form.
 - `net`: TCP and UDP sockets.
 - `net/http`: HTTP/1.1 over net: a client that follows redirects and reads Content-Length, chunked and close-delimited bodies, and a server that keeps connections alive and hands each request to a Handler.
@@ -3069,28 +3648,36 @@ with the first sentence of its documentation:
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
+- `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
+- `quantum/backend`: Provider-neutral shot execution of the deox OpenQASM 3 circuit profile, with capability checks, validated counts and a bounded local adapter.
+- `quantum/owned`: Move-only ownership of a simulated quantum register.
+- `quantum/qasm`: OpenQASM 3.0 interchange for quantum.Circuit.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
+- `runtime/switch`: Preemption, ready-made, for a freestanding program (#1455, docs/freestanding.md "A ready-made switch"): contexts of compiled deox code on stacks of their own, switched round-robin by a timer's interrupt, with no code of the program's in the interrupt.
 - `slices`: Whole-slice operations on elements that are plain bytes (`trivial`: numbers, bools, and structs and arrays of them), done as one memory operation instead of a loop of checked stores.
 - `stats`: Probability distributions, and the statistics of samples (docs/special.md).
 - `strings`: Strings as bytes and as UTF-8 text: searching, splitting and joining, trimming, case, parsing numbers, and runes.
 - `sync`: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
 - `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
+- `tensor/checkpoint`: Checkpoints: named tensors and a few strings in one file, written and read back bit for bit (docs/tensors.md, step 23).
+- `tensor/data`: Batches of a dataset, in an order a seed gives (docs/tensors.md, step 24).
 - `tensor/device`: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.
 - `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).
 - `time/business`: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.
 - `time/daycount`: Day count conventions: the fraction of a year between two days that interest accrues for, as ISDA's 2006 definitions (§4.16) fix it.
+- `ui`: Components for a front end (docs/components.md): a view describes the document for a state as a tree of nodes, whose handlers say which message of the program's each event sends.
 - `unicode`: Unicode character classes and case mappings, for every code point.
 - `units`: What a program says of its units (docs/units.md).
 - `units/si`: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.
 - `volatile`: Volatile access through a raw pointer: the reads and writes of a device register, of memory another agent changes behind the program's back (a DMA buffer, a page shared with another process, /dev/mem), which the compiler must neither merge, remove nor reorder against each other (docs/freestanding.md).
-- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch.
+- `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch, as an HTTP client of std/net/http's messages, as std/net/https's is: it sends an http.Request and returns an http.Response, so that code written against http's messages runs in a page and on a server alike.
 <!-- end generated: packages -->
 
-Implementation status: the library is small and written in deoxlang
+Implementation status: the library is small and written in deox
 where it can be, with `@builtin` bodies in the C runtime where it must
 be. `@builtin` is the standard library's alone: a package outside std
 that writes it is refused, since the runtime would otherwise be reached
@@ -3099,17 +3686,18 @@ binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-update, upsert, first, last, each and each_range in key order), strbuf,
-which #608 step 6 merges into a `string` that grows when it is `mut`
-(push, push_byte, push_rune and push_bytes; copy_within, which appends
-bytes read from the builder itself and repeats them when the range
-passes the end, the match copy of an LZ77 decoder; push_repeat,
-truncate, reserve, remove_front, substring, as_bytes, a borrowed view
-that keeps the builder from growing while it lives; into_string hands
-the builder's memory to the string and copies nothing),
+update, upsert, first, last, each and each_range in key order), the
+pushes of a `mut` string (push, which `s += t` is, push_byte, push_rune
+and push_bytes; copy_within, which appends bytes read from the string
+itself and repeats them when the range passes the end, the match copy
+of an LZ77 decoder; push_repeat, truncate, reserve and
+`string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
+that keeps the string from growing while it lives), and strbuf, the
+builder they replace, which #608 step 6 removes once std pushes to
+strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, eprintln, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 `keys` or `values`, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order
@@ -3331,8 +3919,17 @@ released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
 a JavaScript function of a closure; and `js.events`, the events of an
 `EventTarget` a for loop receives); `dom` (a page's document over
-`js`: elements found, made, changed and listened to, the page's
-address, its localStorage and its animation frames);
+`js`: elements and text nodes found, made, changed, moved and
+listened to, their attributes and properties, the page's address, its
+localStorage and its animation frames); `ui` (components for a front
+end: a view as a tree of nodes whose handlers send the program's
+messages, `Node[M]` and `Attr[M]`, builders for the common elements
+and attributes, `keyed`, `map` for a child component's tree, and
+`html`, which writes a tree as escaped HTML, natively as in a page;
+`App`, a state with a `@noblock` `update` that returns a `Cmd[M]` and
+a `view`; and in a page `run`, which shows a component in an element
+and patches the document with what each render changes;
+docs/components.md);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
@@ -3349,9 +3946,9 @@ Mac and a comparison in constant time); `hkdf` and `pbkdf2`; `subtle`;
 `blake3` (the same shape as `sha256`, with a keyed mode
 that is a MAC, key derivation from a context and key material, and an
 output of any length read as a stream; the portable scalar algorithm
-in deoxlang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
+in deox, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
 (authenticated encryption, `seal` and `open` with the errors and the
-run-time choice of `aead`; in deoxlang and in constant time, over
+run-time choice of `aead`; in deox and in constant time, over
 `chacha20`, `poly1305` and a bitsliced `aes` that also has CTR and CBC); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary` (fixed-width
 integers in either byte order, appended to a string, read from a string
@@ -3512,7 +4109,7 @@ malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+packet that does not open dropped; a TLS 1.3 handshake in deox
 without records, fed and polled by encryption level, on x25519 or
 P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
 `x509`, carrying ALPN and the transport parameters, a peer's mistake
@@ -3731,7 +4328,8 @@ invocations share a `mut []u32` or `mut []i32` through, each returning
 what the element held, the arithmetic wrapping. `open_flushing` is the
 device `open` takes, for float kernels, accepting that it may flush
 subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
-square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+square root, `fast_exp` and `fast_log` its exponential and logarithm
+on f32s, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
 correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,
@@ -3801,13 +4399,13 @@ abbreviation is a fact of the zone and the instant, so format_zone
 takes the zone. A blocking read, write, accept, dial or wait for a
 datagram in `net` and `os` watches a stop channel when one is set
 (`set_stop`, `Udp.set_stop`, `dial_until`, `dial_ctx`): the task parks on the descriptor and on the
-channel at once, as a select does, and the call fails with
-`io.Error.Cancelled` when the channel receives or closes first. An
+channel at once, as a select does, and the call fails with an
+`io.Error` of kind `Cancelled` when the channel receives or closes first. An
 accepted connection inherits its listener's channel, so `http.serve_ctx`
 and the client's `get_ctx`, `post_ctx` and `send_ctx` end with a
 context. An accept that fails for want of a file descriptor or of
 memory says nothing against the listener. The raw code under
-`io.Error.Other` differs between systems: the method
+the kind `Other` differs between systems: the method
 `is_temporary()` asks the runtime, which knows this system's numbers.
 `io.Error` kept its four variants for a long time, since every
 exhaustive match on it would have broken with a fifth, and paid for it:
@@ -3827,6 +4425,19 @@ and the frame (`zstd`, `lz4`), the member (`gzip`) or the stream and
 its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
+Since #1480 an `io.Error` is a struct, `Error{ kind: Kind, op: string,
+path: string, to: string }`: its kind is the enum above, `io.Kind`,
+and the operation and the path or address it went wrong on, as the
+call was given them, which `message()` puts before the kind's words,
+"open /nope/missing.txt: not found". A call of two paths, `rename` or
+`hard_link`, has its source in `path` and its destination in `to`,
+which is "" for every other call; the message shows both, quoting
+each when either holds a space or anything a path is quoted for. A
+match asks `e.kind`, two errors are compared by their kinds, and
+`io.Error.not_found()`, `permission()`, `cancelled()`, `other(code)`
+and `data(why)` make one that names neither. deox fix rewrites what
+was written against the enum, and a literal or a pattern written
+before `to` was added: `to: ""` in a literal, `to: _` in a pattern.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second
@@ -3837,7 +4448,7 @@ error, and within a pause of a stop channel that fires.
 Cryptography. The policy is that what is small, fixed and checkable
 against published answers is written in the language, and what is
 large and attacked through its edge cases is the system's: hashes,
-MACs, key derivation, AEADs and curve25519 are deoxlang; RSA, the
+MACs, key derivation, AEADs and curve25519 are deox; RSA, the
 NIST curves and X.509 go through the system's libcrypto, alongside
 `tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
 SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
@@ -4385,6 +4996,19 @@ of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 
+`deox test -json DIR` writes, in place of the report, one JSON object
+a line and nothing else. Each test has one, written when it has ended:
+`Action` is `"pass"` or `"fail"`, `Package` the directory as it was
+given, `Test` the test's name, `Elapsed` its time in seconds, and
+`Output`, present when the test failed or under `-v`, what it printed.
+The last object of a package has no `Test` and is the package's own:
+it fails when a test did or when the package does not build, in which
+case its `Output` holds the compiler's errors, and it is `"skip"` when
+no test was run. The names and the values of `Action` are those of
+`go test -json`. With `DIR/...` the objects of each package follow
+those of the one before, in the order of the directories. The exit
+status is what it is without `-json`.
+
 A fuzz function is a `@fuzz` function with one `string` parameter, the
 input, and no result; it fails by panicking. The tests run it on the
 empty input and on each file of its corpus, the package's
@@ -4568,7 +5192,7 @@ Calling C is a first-class, zero-marshalling operation:
   `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
-  A callback from C into deoxlang runs on that system stack with a
+  A callback from C into deox runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
   design, not this document.
 - Foreign calls are `unsafe`; the caller is responsible for the contract.
@@ -4579,7 +5203,7 @@ resource in an owned type with a destructor is how it becomes safe to use from
 safe code.
 
 Implementation status: in. A foreign function's prototype is generated
-from its deoxlang signature under a private name bound to the real
+from its deox signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
@@ -4624,7 +5248,7 @@ A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 `runtime.main_thread` (§6.2), where every call of the task is made from
 that thread. examples/grid is a game on SDL3 so written, whose rules
-are deoxlang tested without SDL and whose frames CI checks by their
+are deox tested without SDL and whose frames CI checks by their
 pixels, headless and in a Cocoa window (docs/games.md).
 A callback that needs a context gets it as C's `user_data`, an
 `ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `shared T`
@@ -4771,7 +5395,7 @@ no Rust generics), and a binding generator in the first version. Bindings are
 written by hand, in unsafe code, and wrapped in a safe package. A generator
 that reads C headers is a later tool, not a language feature.
 
-Going the other way, a deoxlang package can be built as a C-ABI library so
+Going the other way, a deox package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary. `@export("name")` gives a
 function or a value a C symbol of its own, which a freestanding build's
@@ -5004,19 +5628,31 @@ later steps.
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
-  figures are those of the program, and the LLVM backend's builds do
-  not change with the mode. The level is in the flags and so in every
+  figures are those of the program. The LLVM backend's `build` and
+  `run` are `-O2` in either mode; its `test` is `-O1`, or `-O2` for a
+  release test, so that a release test runs the code a release build
+  ships. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
-  build, nor the reverse. The units a build compiles, the runtime and
+  build, nor the reverse. A release build's panic names the fault;
+  a fast or `-g` build also gives the values and the place, as
+  "index out of range: 3 for length 3, at main.dx:4:19" (the index
+  and length, a slice's bounds, a shift's count), and a release
+  build's panic says once that it can. Carrying the values to the
+  failing branch keeps the index alive in the loop it checks, which
+  costs a tight indexed loop some 15%; the place costs only its
+  record. Under the LLVM backend `-g` gives them, for an index. The
+  units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
-  N` at a time (default `$DEOX_JOBS`, else the number of processors;
+  N` at a time (default `$DEOX_JOBS`, else the processors `deox` may
+  use, which a container's CPU quota and `GOMAXPROCS` lower;
   `build` and `run` take it). What the compilers say is printed in the
   units' order once all are done, and when several units fail, the
   first of them is the one reported, its C kept at
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
   `deox clean` removes the cached objects, executables, script keys,
-  debug sources and unpacked standard library, and with `-modcache` the fetched
+  debug sources, unpacked standard library and what a build learned of
+  the C compiler, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats
@@ -5071,7 +5707,10 @@ later steps.
   `@build`, without the tests; `-target OS/ARCH` documents another
   platform's. The text, the full and the `-brief` forms of one package
   also check it, and say after each function what it uses of the world
-  outside the program (`// uses fs`, `Uses fs.`, §8.3's capabilities);
+  outside the program (`// uses fs`, `Uses fs.`, §8.3's capabilities)
+  and which parameters it keeps where its body says so and no mode is
+  written (`// keeps conn`, `Keeps conn.`, §2.9): the declaration is
+  printed as it is written, and the mode beside it;
   a package that does not check is documented without them, and the
   site does not check.
   The standard library is documented throughout, and its tests keep it
@@ -5223,7 +5862,9 @@ later steps.
   workspace, when a use of it is, or when the document's package would
   no longer check as it did. Code actions are the edits the compiler's
   messages spell out, and no others. A hover on a function ends with
-  the capabilities it uses (§8.3). The setting `target` (`OS/ARCH`,
+  the capabilities it uses (§8.3) and the parameters it keeps where no
+  mode is written, each with the line of its body that keeps it
+  (§2.9); a hover on such a parameter says it is kept. The setting `target` (`OS/ARCH`,
   default `$DEOX_OS/$DEOX_ARCH`, else the host) is the platform
   packages are checked for (§8.5), as `-target` is for a build and for
   `deox doc`. Messages are read ahead of the handler, so a request
@@ -5235,8 +5876,28 @@ later steps.
   source (§2.2, §2.9), nor are a private function's bounds (§3.1), so
   the tools show them: where a copy-on-write value takes a count and
   where its buffer may be copied, each parameter's inferred mode, and
-  each private function's inferred bounds. Implementation status:
-  #608 step 15.
+  each private function's inferred bounds. Implementation status
+  (#608 step 15): `deox explain PATH` lists each copy that keeps its
+  source, with its place, its type and why, and the language server
+  hints it as `copy` before the value, the same line as its tooltip;
+  a copy that is the last use of its variable is a move and is not
+  shown. It lists each parameter a function keeps with no mode
+  written, hinted `own` before its type, and each bound a body asks
+  with none written, hinted `: copyable` after the type parameter,
+  each with the line of the body that decided it; and each function
+  or value that lends where a type that keeps is wanted (§2.9), hinted
+  `adapter` before it, whose adapter drops what it was given after
+  the call. And it lists each function whose result is a part of a
+  parameter by its body with nothing written (#608 step 11), hinted
+  `borrow` before its result type, the line saying `-> borrow T from
+  p` and the return that decided it. It shows what a `let` decides:
+  the first change of a list, a map, a set or a string copied from
+  a place that still holds it, where its shared buffer is copied
+  whole, hinted `copies` there (a mutable borrow passed on "may"
+  copy it, where the callee first writes); a `let` of a `shared T`
+  taken from another name, hinted `shares`, a copy of the handle that
+  reaches the one object; and a `let` of a call's lent result, hinted
+  `lent from`, for which no count is taken. Nothing written is shown.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,
@@ -5404,6 +6065,12 @@ later steps.
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
   it did so.
+  *The scheduler.* `DEOX_SCHED_STATS=1` makes the program print to
+  standard error, when it ends, by a panic too, each worker's yields
+  while it looks for work, its attempts to steal from another worker's
+  queue and the steals that took a task, its parks and the wake-ups that
+  ended them, and the wake signals sent. Off, as by default, each
+  counted event costs a load and a predicted branch.
 - **Valgrind.** A program runs under `valgrind` as any C program does,
   release or debug: the runtime registers every task stack with it
   (its client requests, a few instructions that do nothing outside
@@ -5737,15 +6404,28 @@ column of §11.1 gives one: the numbers are zero, `bool` is false, a
 `rune` is U+0000, a string, a `bytes` and a collection are
 empty, `Option[T]` is `None` whatever `T` is, and an array, a tuple or
 a struct has one when each of its elements or fields has one, made of
-theirs. Asking for the default of any other type is an error that
-names the element without one. A default is a valid value of its type
+theirs. A type that declares a `drop` has none, and neither has an
+array, a tuple or a struct that holds one where a default would put
+it: its drop would run on a value nobody wrote, closing descriptor 0
+or removing the path "". Such a value is written out, `Conn{ id: 1,
+name: "db" }`; an `Option` of it defaults to `None` and a collection of
+it to empty, which hold nothing to drop. Asking for the default of any
+other type is an error that names the element without one, and an
+array literal with fewer elements than its length needs a default for
+the rest. A default is a valid value of its type
 in every respect: dropping it, copying it and matching on it behave as
 for any other value.
 
-Implementation status: not yet. The default is emitted as zeroed
-memory, which is right for the scalars and wrong elsewhere: a zeroed
-`Option` reads as `Some(0)`, since `Some` is variant 0, and a zeroed
-string inside a struct, a tuple or an array is not a valid string.
+Implementation status: in, in both backends. A default is zero bits
+where zero bits are it, which a `memset` writes: the numbers, `bool`,
+`rune`, a collection, a raw pointer, and an `Option` whose `None` is a
+null pointer (of a `ref`, a `weak`, a channel or an arena pointer).
+Where they are not, a string and an `Option` with a tag (whose `None`
+is not variant 0), the default is written member by member, at any
+depth of fields, tuple members and array elements, an array's in a
+loop; the LLVM backend calls one function per such type that the C
+backend writes. An array literal with fewer elements than its length
+is the default first, its elements written over it.
 
 ### 11.3 Declarations and definite assignment
 
@@ -5871,9 +6551,13 @@ copying it copies a pointer. A resource may not contain itself by
 value; it may through a `shared T`, a `List`, a `Map`, a `Set` or a
 channel.
 
-Implementation status: #608 step 9. Until then a type that contains
-itself by value is accepted by the checker and refused by the C
-compiler.
+A recursive field that is an `Option` points, while it is `None`, at
+one shared immortal cell, so a list's last node allocates nothing; a
+change through any recursive field copies its cell first when another
+value shares it, and dropping releases the cells one after another
+rather than by recursion, so a chain of any length drops in constant
+stack. Such a type cannot cross to C by value: an `@export` signature
+that holds one is refused.
 
 ### 11.8 Method calls and interfaces
 
@@ -5914,7 +6598,17 @@ methods with the same name, parameter types and modes, and result, and
 a receiver that fits the mode the interface asks for: a borrowed
 receiver fits `fn m()` and `fn m(mut)`, a `mut` receiver fits only
 `fn m(mut)`, and a method that consumes its receiver fits only
-`fn m(own)`. A method that
+`fn m(own)`. A parameter's mode may differ in one way: where the
+interface keeps a parameter, `own`, a method that only borrows it fits.
+The caller gives the value up, as the interface says, and it is
+dropped once the method has returned, or if it panics: by the
+interface value's method table, or at the call where the type stands
+for a type parameter. That drop is part of the call: where the
+interface's method declares an effect, `@realtime fn run(...)`, the
+drop keeps it, or
+the type is not used as the interface. The same holds for a function
+an interface asks of `Self`. The reverse does not fit: an interface that lends a value
+is not met by a method that keeps it. A method that
 is not `pub` belongs to its package: it satisfies interfaces declared
 in that package and no other, so that a private method cannot be
 called from outside through an interface.
@@ -5940,6 +6634,10 @@ literal outside its package needs every field visible.
 
 A method with one of these names and another signature is not an
 operator method, and using the operator says which signature it needs.
+A type needs none of `equals`, `compare`, `hash` or `format` for its
+operator when its fields have them: it derives them (§3), and declares
+one only to mean something else, as a number type whose
+representation is not its value does.
 
 Implementation status: in, except that the checker only tests that
 `equals` and `compare` exist; another signature reaches the C compiler.
@@ -6079,16 +6777,44 @@ waits for its tasks. Written before it, it runs after that wait.
   has run; a tuple and an array drop their elements first to last; a
   `List` its elements first to last; an enum the fields of the variant
   it holds, in order.
+- A closure's environment drops what it captured in capture order: the
+  order in which the closure's body first names each capture, whatever
+  the order they were declared in. So `fn() => use(c) + use(a)` drops
+  `c`, then `a`.
 - An assignment drops the value it replaces when the assignment
   happens, after the right side is evaluated.
 - `let _ = e` and a `_` in a destructuring pattern drop what they match
   at once.
 - A temporary is dropped at the end of its statement (§2.9).
 - A value moved out is not dropped where it was.
+- **A structure deeper than the stack.** A drop that reaches a heap
+  object (a box, the buffer of a `List` or a `Map`, the box of an
+  interface value, a closure's environment) where less than a slack of
+  the stack is left, 32 KiB in a hosted build and half the stack's
+  margin in a freestanding one (`DX_DROP_SLACK`), or, on WebAssembly,
+  whose call stack a program cannot see, past 256 such drops nested in
+  each other (`DX_DROP_DEPTH`), drops it without recursing: what that
+  object's drop reaches in turn waits, and is dropped once the drop
+  that reached it is done with the rest, depth first, each one's in
+  their order, as they would have been, all before the drop that found
+  the stack low returns. So the order is the one above wherever the
+  stack has room; past the slack, an object waits for the rest of the
+  one that reached it. Where the slack begins is counted from where
+  the drop is, so the same program may drop in another order on a
+  task's stack (256 KiB) than on main's (8 MiB), and in a drop begun
+  deep in the stack sooner than in one begun near its top. When the
+  drop is done, the value and all it owned are gone, their secrets
+  wiped and their guards released, as for any drop. A chain needs no
+  memory for this. A tree waits with at most its depth times its
+  fan-out less one drops of 32 bytes each, on the heap, and so a deep
+  tree's drop may allocate; one that cannot panics for out of memory.
+  A panic in a drop leaves the drops that wait: the panic's cleanup
+  drops them first, then runs the frames' cleanups, whose drops
+  complete as any drop does (#1377).
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
-reached, so `let mut x = 1; onexit print(f"{x}"); x = 2` prints 2. This is
+reached, so `let mut x = 1; onexit println(f"{x}"); x = 2` prints 2. This is
 where deox departs from Go. What a pending `onexit` names is borrowed by
 it until it runs: such a variable may be assigned but not moved from.
 
@@ -6177,9 +6903,27 @@ that opens the report (§7.6):
 | memory exhausted | `out of memory` |
 | `panic(msg)`, `x or panic(msg)`, `assert(c, msg)` | the message given |
 
-Implementation status: in, except two: closing a closed channel does
-nothing, and a program whose only task is `main`, waiting on a channel
-no one else holds, hangs instead of reporting the deadlock. A frame
+A deadlock is reported when every task waits on another and nothing
+outside the tasks could wake one: no timer is armed (a sleep,
+`time.after`, a ticker, a scope's deadline), no task waits on a
+descriptor (a socket, a pipe, stdin, a child process, a signal), no task
+is inside a C call, the program gives C no way in (an exported
+function, a deox function passed as an `extern "c" fn`), since a
+thread of C's own may call it at any time, and the program never asked
+for a signal (`os.notify`), which may come at any time too. Where any of those may still
+wake a task the program waits, as it was told to; it is never reported
+by guess. The task dump of `runtime.dump_tasks()` is printed first.
+
+Two consequences, plainly. A program with one unit that gives C a way
+in, through an export or a trampoline, gets no deadlock report at all,
+anywhere in it: programs that use `std/audio`, `std/ui` or `std/gpu`
+never get one. And a program that parks every task and waits to be
+ended by a signal's default action (SIGINT, SIGTERM) is reported as
+deadlocked: a daemon that only waits for a signal says so with
+`os.notify`, which also lets it end cleanly.
+
+Implementation status: in, except that closing a closed channel does
+nothing. A frame
 larger than the stack's guard margin (64 KiB) is not probed, so it
 overflows the stack without the `stack overflow` panic.
 
@@ -6308,10 +7052,27 @@ The depth to which generic instantiations may nest is limited, and an
 implementation says what its limit is; going past it is an error at
 the call that does.
 
-Implementation status: not yet in full. Polymorphic recursion, `fn
-f[T](x: T) { f((x, 1)) }`, instantiates without end instead of
+Polymorphic recursion, a generic function that calls itself, or a cycle
+of them, with a type argument larger than the one it was given (`fn
+f[T](x: T) { f((x, 1)) }`), asks for instances without end and is an
+error at the call that grows the type. The error names the function
+and shows the first few types of the chain: "deep[T] instantiates
+itself with ever larger types: T becomes (T, int), then ((T, int),
+int), then ...". The checker decides it from the calls alone, as `deox
+check`, the editor and the build all run it: each type argument of a
+call is an edge from the caller's type parameters it mentions to the
+callee's parameter, and a cycle of edges with one whose type is more
+than the bare parameter is refused. A cycle that passes its type
+parameters on as they are, and a type that grows on a call outside any
+cycle, are accepted. The rule is conservative: an associated type
+(`T.Item`) passed round a cycle counts as growing, since it may be
+larger than `T`, and such a cycle is refused even where the
+instances would be finite.
 
-reporting the depth.
+Behind the checker, the compiler stops an instance whose type
+arguments nest more than 64 deep, a type within a type, with an
+internal error rather than compiling without end. The deepest
+instance in the library, the examples and the tests nests 4 deep.
 
 ### 11.22 What the language does not have
 

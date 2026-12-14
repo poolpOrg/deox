@@ -1,4 +1,4 @@
-; Highlights for deoxlang. Where two patterns match a node the later
+; Highlights for deox. Where two patterns match a node the later
 ; one wins, so the general ones come first.
 
 ; ---------------------------------------------------------------------
@@ -7,7 +7,7 @@
 (identifier) @variable
 
 ; A capitalised name in an expression is a type or a variant: Point{..},
-; Shape.Circle(..), List[int]().
+; Shape.Circle(..), List[int].with_capacity(n).
 ((identifier) @type
   (#match? @type "^[A-Z]"))
 
@@ -29,17 +29,17 @@
 ; The numeric and built-in types, also where they convert: u8(x), u32.max.
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "int" "uint" "size" "offset"
+    "int" "float"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
-    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes" "strbuf"))
+    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes"))
 
 ((identifier) @type.builtin
   (#any-of? @type.builtin
-    "int" "uint" "size" "offset"
+    "int" "float"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
-    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes" "strbuf"))
+    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes"))
 
 (qualified_type
   path: (identifier) @module)
@@ -55,6 +55,11 @@
 
 (struct_pattern
   type: (identifier) @type)
+
+; The types of a collection literal, [string, int]{...}, which the
+; grammar reads as names.
+(collection_types
+  (identifier) @type)
 
 (enum_variant
   name: (identifier) @constructor)
@@ -94,15 +99,15 @@
 
 ((call_expression
   function: (identifier) @function.builtin)
-  (#any-of? @function.builtin "print" "panic" "close" "swap" "replace"))
+  (#any-of? @function.builtin "print" "println" "eprint" "eprintln" "panic" "close" "swap" "replace"))
 
 ((call_expression
   function: (identifier) @type.builtin)
   (#any-of? @type.builtin
-    "int" "uint" "size" "offset"
+    "int" "float"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
-    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes" "strbuf"))
+    "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes"))
 
 (function_declaration
   name: (identifier) @function)
@@ -192,6 +197,7 @@
   "ref"
   "mut"
   "weak"
+  "shared"
   "with"
   "where"
   "from"
@@ -228,9 +234,9 @@
 
 (visibility_modifier) @keyword.modifier
 (mode) @keyword.modifier
-(shared_mode) @keyword.modifier
+(group_mode) @keyword.modifier
 (subject_mode) @keyword.modifier
-(borrow_modifier) @keyword.modifier
+(borrow_type "borrow" @keyword.modifier)
 
 (wildcard_pattern) @variable.builtin
 

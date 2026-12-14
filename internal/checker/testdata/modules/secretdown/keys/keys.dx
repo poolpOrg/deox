@@ -1,0 +1,44 @@
+pub interface Thing {
+    fn id() -> int
+}
+
+pub struct Key {
+    @secret
+    k: [4]u64
+    pub n: int
+}
+
+pub fn (k: Key) id() -> int => k.n
+
+pub struct Plain {
+    pub n: int
+}
+
+pub fn (p: Plain) id() -> int => p.n
+
+pub fn key(n: int) -> Thing => Key{ k: [1, 2, 3, 4], n: n }
+
+// In its own package, a Key is read out of the box.
+pub fn number(v: Thing) -> int {
+    return match v as? Key {
+        Some(k) => k.n
+        None    => -1
+    }
+}
+
+// A generic key: its @secret field stays secret in each instance.
+pub struct GKey[T] {
+    @secret
+    k: [4]u64
+    pub v: T
+}
+
+pub fn (k: GKey[T]) id() -> int => 1
+
+pub fn gkey(n: int) -> Thing => GKey[int]{ k: [1, 2, 3, 4], v: n }
+
+// A generic key that is an error too: errors.find's as? meets the same
+// rule in each instance.
+pub fn (k: GKey[T]) message() -> string => "a key"
+
+pub fn gkey_error(n: int) -> Error => GKey[int]{ k: [1, 2, 3, 4], v: n }

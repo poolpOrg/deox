@@ -16,5 +16,5 @@
 
 fn main() {
     let s = S{ n: 0 }
-    print(f"{a() + b() + c() + d() + e() + f() + s.n}")
+    println(f"{a() + b() + c() + d() + e() + f() + s.n}")
 }

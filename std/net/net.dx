@@ -6,7 +6,9 @@
 // as is anything else in brackets. The port is decimal, 0 to 65535.
 // Addresses come back in the same form, so what addr() prints can be
 // dialed. A malformed address fails with Other(EINVAL), "Invalid
-// argument"; a name that does not resolve is NotFound.
+// argument"; a name that does not resolve is NotFound. A host whose
+// last label is a number, as 256.1.1.1, 1.2.3 or 0x7f.0.0.1, is an IPv4
+// address of four decimal bytes or malformed, never a name to look up.
 //
 // Waiting for a connection or for data parks the task, never its
 // worker thread. A host name is looked up with the system's resolver,
@@ -31,19 +33,19 @@ import "time"
 /// no colon, an IPv6 address without brackets, brackets around
 /// something else, or a port that is not a number up to 65535. The
 /// port may be empty, which listen takes as 0.
-pub fn split_host_port(addr: string) -> Option[(string, string)] {
+pub fn split_host_port(addr: string) -> (string, string)? {
     let mut host = ""
     let mut port = ""
     if strings.starts_with(addr, "[") {
         let end = strings.index(addr, "]")?
-        host = addr[1..end].copy()
+        host = addr[1..end]
         if end + 1 >= addr.len() || addr[end + 1] != ':' { return None }
-        port = addr[end + 2..].copy()
+        port = addr[end + 2..]
         if !strings.contains(host, ":") { return None }
     } else {
         let colon = strings.last_index(addr, ":")?
-        host = addr[..colon].copy()
-        port = addr[colon + 1..].copy()
+        host = addr[..colon]
+        port = addr[colon + 1..]
         if strings.contains(host, ":") { return None }
     }
     if strings.contains(host, "[") || strings.contains(host, "]") { return None }
@@ -62,6 +64,73 @@ pub fn split_host_port(addr: string) -> Option[(string, string)] {
 pub fn join_host_port(host: string, port: int) -> string {
     if strings.contains(host, ":") { return f"[{host}]:{port}" }
     return f"{host}:{port}"
+}
+
+@builtin fn lookup(addr: string) -> Result[string, io.Error]
+
+/// The addresses host resolves to, in the order dial tries them: a name
+/// through the system's resolver, off the worker thread as dial looks
+/// one up, an address as itself. host is a name, an IPv4 address, or an
+/// IPv6 one, bare or in brackets; no port. A program that must not
+/// reach some addresses (docs/net-ip-classification.md) resolves, keeps
+/// those it allows (Ip.is_public, say), and dials them with dial_ip, so
+/// that no second lookup can give another address (DNS rebinding). An
+/// empty host, or one that is no name and no address, is Other(EINVAL);
+/// a name that does not resolve is NotFound.
+pub fn resolve(host: string) -> Result[List[Ip], io.Error] {
+    let addr = if strings.contains(host, ":") && !strings.starts_with(host, "[") { f"[{host}]:0" } else { f"{host}:0" }
+    let raw = lookup(addr)?
+    let mut out = [Ip][]
+    let mut at = 0
+    while at < raw.len() {
+        let n = raw[at] as int
+        out.push(ip_from_bytes(raw[at + 1..at + 1 + n]) or panic("net: an address of 4 or 16 bytes"))
+        at += 1 + n
+    }
+    return Ok(out)
+}
+
+/// A connection to ip at port, with no name looked up in between: the
+/// address resolve gave and a program checked is the one dialed. A port
+/// outside 0 to 65535 is Other(EINVAL), as dial has it.
+pub fn dial_ip(ip: Ip, port: int) -> Result[Conn, io.Error] {
+    return dial(join_host_port(ip.format(), port))
+}
+
+/// dial_ip, until stop fires, as dial_until.
+pub fn dial_ip_until(ip: Ip, port: int, stop: chan ()) -> Result[Conn, io.Error] {
+    return dial_until(join_host_port(ip.format(), port), stop)
+}
+
+/// The addresses host resolves to that the policy allows, in resolve's
+/// order: what a client with a policy dials, with dial_ips_until, and
+/// nothing else, so that no second lookup gives another address. An
+/// empty list is the policy's refusal, for the client to report with
+/// host's name; a host that does not resolve is resolve's error.
+pub fn (a: Allow) allowed(host: string) -> Result[List[Ip], io.Error] {
+    let mut kept = [Ip][]
+    for ip in resolve(host)? {
+        if a.allows(ip) { kept.push(ip) }
+    }
+    return Ok(kept)
+}
+
+/// A connection at port to the first of ips that takes one, each tried
+/// in turn as dial tries a name's addresses, until stop fires, which
+/// ends it with Cancelled. When none takes it, the last one's error;
+/// with no ips, NotFound.
+pub fn dial_ips_until(ips: List[Ip], port: int, stop: chan ()) -> Result[Conn, io.Error] {
+    let mut last = io.Error.not_found()
+    for ip in ips {
+        match dial_ip_until(ip, port, stop) {
+            Ok(conn) => return Ok(conn)
+            Err(e)   => match e.kind {
+                Cancelled => return Err(e)
+                _         => last = e
+            }
+        }
+    }
+    return Err(last)
 }
 
 /// A listening TCP socket; closed when dropped.
@@ -114,13 +183,13 @@ pub fn (l: Listener) accept_retry() -> Result[Conn, io.Error] {
 /// port when 0 was asked for and an IPv6 address in brackets, so it
 /// can be dialed as it is; "" if the system cannot tell.
 @builtin pub fn (l: Listener) addr() -> string
-/// From now on accept() fails with io.Error.Cancelled once stop
+/// From now on accept() fails with an io.Error of kind Cancelled once stop
 /// receives or closes; a context's done() is the usual channel.
 @builtin pub fn (l: mut Listener) set_stop(stop: chan ())
 
 /// Connects to "host:port", or "[v6]:port".
 @builtin pub fn dial(addr: string) -> Result[Conn, io.Error]
-/// Connects, giving up with io.Error.Cancelled once stop receives or
+/// Connects, giving up with an io.Error of kind Cancelled once stop receives or
 /// closes; the connection keeps watching stop (set_stop).
 @builtin pub fn dial_until(addr: string, stop: chan ()) -> Result[Conn, io.Error]
 /// dial_until with a context's done channel.
@@ -131,12 +200,12 @@ pub fn dial_ctx(addr: string, ctx: context.Context) -> Result[Conn, io.Error] {
 /// Reads up to max bytes, parking the task until some arrive; an
 /// empty string means the peer closed. A max of 0 reads nothing and
 /// returns "" at once, closed or not (io.Reader).
-@builtin pub fn (c: Conn) read(max: size) -> Result[string, io.Error]
+@builtin pub fn (c: Conn) read(max: int) -> Result[string, io.Error]
 /// Sends all of data, parking the task while the peer is slow to take
 /// it. An error leaves an unknown part of data sent.
 @builtin pub fn (c: Conn) write(data: string) -> Result[(), io.Error]
 /// From now on a read or write that would wait fails with
-/// io.Error.Cancelled once stop receives or closes.
+/// an io.Error of kind Cancelled once stop receives or closes.
 @builtin pub fn (c: mut Conn) set_stop(stop: chan ())
 /// Ends this side's sending and keeps the connection: the peer reads
 /// what was written and then the end, and what it still sends can be
@@ -164,7 +233,7 @@ pub struct Udp { }
 /// Receives one datagram of up to max bytes, with the sender's
 /// "ip:port", in the form send_to takes; a longer datagram is cut. A
 /// max of 0 is taken as 1: a datagram is always received.
-@builtin pub fn (u: Udp) recv_from(max: size) -> Result[(string, string), io.Error]
+@builtin pub fn (u: Udp) recv_from(max: int) -> Result[(string, string), io.Error]
 /// Has recv_from end with Cancelled when stop receives or closes, as
 /// Conn.set_stop has a read: a task that waits for datagrams can be
 /// told to stop.

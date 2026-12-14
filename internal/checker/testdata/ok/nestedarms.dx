@@ -1,0 +1,140 @@
+// A branch one arm of which borrows and another makes a value, used as
+// the value of a branch around it, as a constructor's field, with a ?
+// in an arm, or read from a block or a temporary inside an arm: each
+// yields a copy where it is taken, and what an arm made is dropped once.
+enum Leafy {
+    Num(string)
+    True
+    Neg(List[string])
+}
+
+enum Ast {
+    Binary(string, string, string)
+    Leaf(Leafy)
+}
+
+enum Fault {
+    Mismatch(path: string, msg: string)
+    Other(string)
+}
+
+struct P {
+    name: string
+    items: List[string]
+}
+
+fn all(xs: List[string]) -> string {
+    let mut s = ""
+    for x in xs {
+        s += x
+    }
+    return s
+}
+
+fn show(a: Ast) -> string {
+    return match a {
+        Binary(l, op, r) => f"({l} {op} {r})"
+        Leaf(o)          => match o {
+            Num(d)  => d
+            True    => "true"
+            Neg(xs) => f"-{all(xs)}"
+        }
+    }
+}
+
+fn within(path: string, e: Fault) -> Fault {
+    return match e {
+        Mismatch(inner, msg) => Fault.Mismatch(path: if inner == "" { path } else if inner[0] == '[' { path + inner } else { path + "." + inner }, msg: msg)
+        Other(text)          => Fault.Other(text)
+    }
+}
+
+fn place(f: Fault) -> string {
+    return match f {
+        Mismatch(path, msg) => f"{path}: {msg}"
+        Other(text)         => text
+    }
+}
+
+fn inflate(codec: int, rest: string) -> Result[string, string] {
+    if codec > 2 {
+        return Err(f"no codec {codec}")
+    }
+    return Ok(f"inflated {rest}")
+}
+
+fn page(kind: int, compressed: bool, codec: int, body: string) -> Result[string, string] {
+    let raw = if compressed && codec != 0 { inflate(codec, body)? } else { body }
+    return Ok(match kind {
+        0 => raw
+        1 => f"dict {raw}"
+        _ => if raw.len() > 12 { raw } else { f"short {raw}" }
+    })
+}
+
+fn list(n: int, xs: List[string]) -> List[string] {
+    return match n {
+        0 => xs
+        1 => [f"one {n}"]
+        _ => if n % 2 == 0 { xs } else { [f"odd {n}", "more"] }
+    }
+}
+
+fn person(n: int, p: P) -> P {
+    return if n == 0 { p } else {
+        match n % 3 {
+            0 => p
+            1 => P{ name: f"made {n}", items: p.items }
+            _ => P{ name: p.name, items: [f"item {n}"] }
+        }
+    }
+}
+
+fn inner_block(n: int, names: List[string]) -> string {
+    return match n % 3 {
+        0 => {
+            let made = [f"local {n}", "x"]
+            made[0]
+        }
+        1 => if n > 10 { names[0] } else { f"small {n}" }
+        _ => all([f"t{n}", "!"])[0..2]
+    }
+}
+
+fn either(n: int, names: List[string]) -> string {
+    return match n % 2 {
+        0 => all([f"t{n}", "!"])[0..2]
+        _ => names[0]
+    }
+}
+
+fn digits(n: int) -> string => f"{n}"
+
+fn main() {
+    let one = Ast.Leaf(Leafy.Num(digits(1)))
+    let neg = Ast.Leaf(Leafy.Neg([digits(3), "**", digits(2)]))
+    let t = Ast.Leaf(Leafy.True)
+    let b = Ast.Binary(digits(7), "+", digits(8))
+    let xs = [digits(10), digits(20)]
+    let p = P{ name: digits(99), items: xs }
+    let body = digits(123456789)
+    let mut n = 0
+    for i in 0..30 {
+        n += show(one).len() + show(neg).len() + show(t).len() + show(b).len()
+        n += place(within(digits(i), Fault.Mismatch(path: "", msg: "m"))).len()
+        n += place(within(digits(i), Fault.Mismatch(path: "[0]", msg: "m"))).len()
+        n += place(within(digits(i), Fault.Mismatch(path: "f", msg: "m"))).len()
+        n += place(within(digits(i), Fault.Other(digits(i)))).len()
+        n += (page(i % 3, i % 2 == 0, i % 4, body) or "failed").len()
+        n += list(i % 4, xs).len() + person(i % 5, p).name.len() + person(i % 5, p).items.len()
+        n += inner_block(i, xs).len()
+        n += either(i, xs).len()
+    }
+    println(f"{n} {show(one)} {show(neg)} {show(t)} {show(b)}")
+    println(f"{place(within("a", Fault.Mismatch(path: "", msg: "x")))} {place(within("a", Fault.Mismatch(path: "[1]", msg: "y")))} {place(within("a", Fault.Mismatch(path: "b", msg: "z")))}")
+    println(f"{page(0, false, 0, body) or "failed"} | {page(1, true, 1, body) or "failed"} | {page(2, true, 3, body) or "failed"} | {page(2, false, 0, "tiny") or "failed"}")
+    println(f"{list(0, xs).len()} {list(1, xs)[0]} {list(3, xs)[0]} {person(0, p).name} {person(4, p).name} {person(5, p).items[0]}")
+    println(f"{inner_block(0, xs)} {inner_block(13, xs)} {inner_block(4, xs)} {inner_block(2, xs)}")
+    println(f"{either(4, xs)} {either(5, xs)}")
+    println(f"{body} {xs.len()} {p.name}")
+}

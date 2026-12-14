@@ -12,15 +12,26 @@ import (
 
 // hostedStd are the standard packages a target with no system cannot
 // have at all: what they are is the system's (docs/freestanding.md).
+// net is not one: its sockets are the system's, but its IP addresses
+// (ip.dx) are plain code, built for every target. Nor is sync: its
+// locks, atomics and waits are the system's, but its Frozen is an
+// immutable counted box, in a file of its own built for every target,
+// since the crypto packages keep their key schedules in one (#608 step
+// 12, part 9).
 var hostedStd = []string{
 	"audio", "context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
-	"log", "net", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
-	"os/process", "os/pty", "os/term", "runtime", "runtime/sim", "sync", "task",
+	"log", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
+	"os/process", "os/pty", "os/term", "runtime/sim", "task",
+	// It reads and writes files, and takes a tape of tensor/grad.
+	"tensor/checkpoint",
 	// Its storage is std/gpu's.
 	"tensor/device",
 	// Its tapes take their identities from a sync.AtomicInt.
 	"tensor/grad",
+	// A page's fetch: a request waits in a task scope, until a context or
+	// a stop channel (docs/web-client.md).
+	"web",
 }
 
 // TestStdSortsForNone checks every standard package for none/amd64,
@@ -30,19 +41,32 @@ var hostedStd = []string{
 func TestStdSortsForNone(t *testing.T) {
 	pkgs := stdDirs(t, stdRoot)
 	// WASI has files, clocks, randomness and tasks on one thread, so the
-	// system's packages that need no more than those build there.
+	// system's packages that need no more than those build there. So do
+	// net/http's messages, its client and server being in files of
+	// their own (docs/http-one-client.md, step 1).
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/grad":
+		case "context", "flag", "log", "os", "crypto/rand", "task", "tensor/checkpoint", "tensor/grad", "web", "net/http":
 		default:
 			wasiStd = append(wasiStd, p)
 		}
 	}
+	// runtime is built for none, for the contexts of a program that
+	// switches its own stacks (#1057), and not for WASI, whose stacks
+	// are the runtime's tasks'.
+	wasiStd = append(wasiStd, "runtime")
+	// The ready-made switch has entries for the Cortex-M33 and riscv32
+	// alone (#1455): no file for any other target.
+	wasiStd = append(wasiStd, "runtime/switch")
+	sort.Strings(wasiStd)
 	for _, tg := range []target.Target{{OS: "none", Arch: "amd64"}, {OS: "none", Arch: "arm64"}, {OS: "none", Arch: "riscv64"}, {OS: "none", Arch: "arm"}, {OS: "none", Arch: "riscv32"}, {OS: "wasi", Arch: "wasm32"}} {
 		hosted := hostedStd
 		if tg.IsWasm() {
 			hosted = wasiStd
+		} else if tg.Arch != "arm" && tg.Arch != "riscv32" {
+			hosted = append(append([]string{}, hostedStd...), "runtime/switch")
+			sort.Strings(hosted)
 		}
 		var refused []string
 		for _, name := range pkgs {
@@ -70,18 +94,18 @@ func TestStdSortsForNone(t *testing.T) {
 // channel made, a send, a receive and a select are errors, a
 // channel type alone is not, and on a system they are all fine.
 func TestNoneRefusesTasks(t *testing.T) {
-	src := []byte(`fn work(c: own chan int) {
+	src := []byte(`fn work(c: chan int) {
     c <- 1
 }
 
 fn main() {
     let c = chan int(1)
-    work(c.copy())
+    work(c)
     let n = <-c or 0
     select {
         v = <-c => { discard v }
     }
-    print(f"{n}")
+    println(f"{n}")
 }
 `)
 	_, errs := Check(Config{StdRoot: stdRoot, Target: target.Target{OS: "none", Arch: "amd64"}}, "m.dx", src)

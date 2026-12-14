@@ -1,0 +1,115 @@
+// A match, a ? and an `or` on a call read the call's result where it is,
+// and a copy of a field or an element is made from where it lies: the
+// values, the order of evaluation and the drops are as they were with a
+// second named copy (stack-frames notes).
+struct Noisy {
+    name: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
+
+enum E {
+    Bad(msg: string)
+}
+
+// A secret makes Tag a type that is copied by .copy(), as quic's Keys
+// (which hold a cipher) are.
+struct Tag {
+    name: string
+    data: List[int]
+    key: Secret[u8]
+}
+
+struct Holder {
+    items: List[Tag?]
+    pick: Tag?
+}
+
+let mut calls = 0
+
+fn make(name: string) -> Noisy? {
+    calls += 1
+    println(f"make {name} (call {calls})")
+    if name == "" { return None }
+    return Some(Noisy{ name: name })
+}
+
+fn check(n: int) -> Result[Noisy, E] {
+    println(f"check {n}")
+    if n < 0 { return Err(E.Bad(msg: f"negative {n}")) }
+    return Ok(Noisy{ name: f"checked {n}" })
+}
+
+// The arms move the payload out, borrow it, and ignore it.
+fn arms() {
+    match make("moved") {
+        Some(n) => {
+            let kept = n
+            println(f"moved {kept.name}")
+        }
+        None    => println("none")
+    }
+    match make("borrowed") {
+        Some(n) => println(f"read in place {n.name}")
+        None    => println("none")
+    }
+    match make("ignored") {
+        Some(_) => println("ignored it")
+        None    => println("none")
+    }
+    match make("") {
+        Some(_) => println("some?")
+        None    => println("none for an empty name")
+    }
+}
+
+// Matches on calls inside the arms of a match on a call.
+fn nested() {
+    match check(1) {
+        Ok(a)  => match make(f"inner of {a.name}") {
+            Some(b) => match check(-2) {
+                Ok(_)           => println("ok?")
+                Err(E.Bad(msg)) => println(f"{b.name} then {msg}")
+            }
+            None    => println("none")
+        }
+        Err(_) => println("err?")
+    }
+}
+
+// ? and `or` on calls.
+fn chain(n: int) -> Result[string, E] {
+    onexit println(f"chain {n} done")
+    let a = check(n)?
+    let b = make(if n > 5 { "" } else { "or" }) or Noisy{ name: "fallback" }
+    return Ok(f"{a.name} and {b.name}")
+}
+
+// Copies of a field and of an element, made from where they lie; the
+// holder keeps its own.
+fn copies() {
+    let mut h = Holder{ items: [Tag?][Some(Tag{ name: "first", data: [1, 2], key: 7 }), None], pick: Some(Tag{ name: "picked", data: [
+        3,
+    ], key: 7 }) }
+    let mut a = h.items[0].copy() or Tag{ name: "no first", data: [], key: 7 }
+    let b = h.items[1].copy() or Tag{ name: "no second", data: [], key: 7 }
+    let c = h.pick.copy() or Tag{ name: "no pick", data: [], key: 7 }
+    a.data.push(5)
+    h.items[0] = None
+    h.pick = Some(Tag{ name: "replaced", data: [9], key: 7 })
+    println(f"copies {a.name} {a.data} {declassify(a.key)}, {b.name}, {c.name} {c.data}")
+    match h.pick { Some(t) => println(f"holder now {t.name}"), None => println("none") }
+}
+
+fn main() {
+    arms()
+    nested()
+    for n in [3, -1, 7] {
+        match chain(n) {
+            Ok(s)           => println(s)
+            Err(E.Bad(msg)) => println(f"chain failed: {msg}")
+        }
+    }
+    copies()
+    println(f"{calls} calls")
+}

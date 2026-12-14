@@ -28,8 +28,8 @@ struct Num {
     pub digits: string
 }
 
-fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+fn Term.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 const _ = peg.check[Sum](sums, "Sum")
 const _ = peg.check[Term](sums, "Term")
@@ -64,7 +64,7 @@ fn main() {
     for input in ["1 + 22 - 3", "7!", "4 +", "", "10 - 2 - 2 + 1 !"] {
         let a = show(sums, input)
         let b = show(run, input)
-        print(if a == b { a } else { f"differ: {a} / {b}" })
+        println(if a == b { a } else { f"differ: {a} / {b}" })
     }
-    print(f"{sums.rule_names().len()} rules")
+    println(f"{sums.rule_names().len()} rules")
 }

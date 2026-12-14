@@ -1,0 +1,16 @@
+/// A flat shape, with the lengths that make it.
+enum Shape {
+    Square(side: int)
+    Rect(width: int, height: int)
+    Triangle(a: int, b: int, c: int)
+}
+
+/// sides counts the sides of a shape.
+fn sides(s: Shape) -> int {
+    panic("todo: sides")
+}
+
+/// perimeter returns the length of the line around a shape.
+fn perimeter(s: Shape) -> int {
+    panic("todo: perimeter")
+}

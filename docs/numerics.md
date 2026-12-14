@@ -8,9 +8,9 @@ in "Large and sparse systems" below, and steps 11 to 15 added
 quadrature, roots, minimization and interpolation
 ([#560](https://github.com/poolpOrg/deox/issues/560)), in
 "Integrals, roots, minima and interpolants". It says which ODE
-solvers the standard library would have and how a program calls them over `f64` slices and over numbers with
+solvers the standard library would have and how a program calls them over `float` slices and over numbers with
 units, how BLAS and LAPACK would be reached through `bind` with
-deoxlang code in their place when the library is not there, and how
+deox code in their place when the library is not there, and how
 the results would be measured, before any of it is written.
 
 Issue: [#461](https://github.com/poolpOrg/deox/issues/461).
@@ -34,7 +34,7 @@ Two packages would close that:
 - **`std/ode`**: three solvers, a fixed-step RK4, an adaptive
   Dormand–Prince 5(4), and an implicit Radau IIA for stiff systems.
 - **`std/linalg`**: `gemm`, `gemv`, `solve`, `eigh` and `eig` over
-  `Tensor[f32]` and `Tensor[f64]`, in deoxlang, or on BLAS and LAPACK
+  `Tensor[f32]` and `Tensor[f64]`, in deox, or on BLAS and LAPACK
   when the program is built with them.
 
 ## How others do it
@@ -109,7 +109,7 @@ global the program sets.
 - `std/ode` imports `std/math` and, for Radau's linear systems,
   `std/linalg`. It knows nothing of BLAS.
 - `std/linalg` imports `std/tensor` and `std/math/complex`. Its
-  portable code is deoxlang, and for `gemm` it is std/tensor's
+  portable code is deox, and for `gemm` it is std/tensor's
   `matmul_f32` and `matmul_f64` kernels (std/tensor/kernels.dx),
   not a second copy of them. Its BLAS and LAPACK code is in files of
   its own with a build condition (below).
@@ -134,8 +134,8 @@ one, with the shape, as `matmul` does.
 import "ode"
 
 /// The Van der Pol oscillator, stiff for a large mu.
-fn vdp(mu: f64) -> fn(f64, []f64, mut []f64) {
-    return fn(t: f64, y: []f64, dy: mut []f64) {
+fn vdp(mu: float) -> fn(float, []float, mut []float) {
+    return fn(t: float, y: []float, dy: mut []float) {
         dy[0] = y[1]
         dy[1] = mu * (1.0 - y[0] * y[0]) * y[1] - y[0]
     }
@@ -143,21 +143,21 @@ fn vdp(mu: f64) -> fn(f64, []f64, mut []f64) {
 
 let sol = ode.solve(vdp(1000.0), 0.0, 3000.0, [2.0, 0.0],
                     ode.Options{ method: ode.Method.Radau, rtol: 1e-6, atol: 1e-9 })?
-print(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
-print(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")
+println(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
+println(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")
 ```
 
 - **The right-hand side writes into a slice.** `f(t, y, dy)` fills
   `dy`, as Hairer's codes and C's GSL do, rather than returning a new
   list as SciPy's `fun` does. A solver evaluates `f` six to twelve
   times a step, and a list per evaluation would be most of the time
-  of a small system. `dy` is `mut []f64`, so the borrow rules say
+  of a small system. `dy` is `mut []float`, so the borrow rules say
   that `f` writes only there.
 - **A closure captures by borrow.** `solve` takes `f` as a
   borrow-mode parameter and does not keep it (SPEC §2.9), so a
   closure can read the program's parameters in place, `mu` above,
   without a copy and without a struct of parameters threaded through.
-- **The state is `[]f64`.** `y0` is borrowed and copied once. The
+- **The state is `[]float`.** `y0` is borrowed and copied once. The
   solver keeps its stages in lists it allocates once at the start, so
   a step allocates nothing, and the solver is `@noalloc` between its
   first step and its last, the result list's growth aside.
@@ -165,9 +165,9 @@ print(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")
   `rtol: 1e-3`, `atol: 1e-6`, no maximum step, `max_steps: 100000`,
   a first step chosen by Hairer's rule. `atol` is one number or, by
   `atol_each`, one per component.
-- **The result** is a `Solution`: `t` as a `List[f64]`, the states in
-  one `List[f64]` of `n` per step, read by `sol.y(i)` as a borrowed
-  `[]f64`, `sol.last()`, `sol.len()`, and `stats` with the counts
+- **The result** is a `Solution`: `t` as a `List[float]`, the states in
+  one `List[float]` of `n` per step, read by `sol.y(i)` as a borrowed
+  `[]float`, `sol.last()`, `sol.len()`, and `stats` with the counts
   SciPy gives (`f_evals`, `jac_evals`, `lu`, `steps`, `rejected`).
   `t_eval` asks for the states at given times instead of at each
   step, from the dense output.
@@ -243,7 +243,7 @@ sparse Jacobians and sparse solvers, which "Large and sparse systems"
 below designs, as steps 5 to 8.
 
 **The Jacobian** is the program's, or a finite difference.
-`Options{ jac: some_fn }` gives `fn(t: f64, y: []f64, j: mut []f64)`,
+`Options{ jac: some_fn }` gives `fn(t: float, y: []float, j: mut []float)`,
 writing the `n × n` matrix row by row. Without one, Radau forms it by
 forward differences with Hairer's increments, `n` evaluations of `f`,
 and counts them in `stats.f_evals`. The Jacobian is recomputed only
@@ -251,9 +251,9 @@ when Newton converges slowly, as RADAU5 does.
 
 ### Determinism
 
-The solvers are deoxlang over `f64`, with no vector paths and no
+The solvers are deox over `float`, with no vector paths and no
 threads: a step is a few small loops, and the time is in `f`. Floating
-point in deoxlang is IEEE with no contraction unless `fma` is written
+point in deox is IEEE with no contraction unless `fma` is written
 (SPEC §4.3), so a solve gives the same bits on every target and under
 both backends, and the tests hold the C and LLVM backends to equal
 results, not a tolerance. Radau's linear systems use std/linalg's
@@ -263,12 +263,12 @@ portable LU, never BLAS, for the same reason (below).
 
 A function generic only in units is compiled once, whatever its units
 (docs/units.md, step 3). So the solver over units is the same machine
-code as over `f64`, with a signature the checker reads:
+code as over `float`, with a signature the checker reads:
 
 ```
 pub fn solve_in[U: unit, T: unit](
-    f: fn(f64[T], []f64[U], mut []f64[U / T]),
-    t0: f64[T], t1: f64[T], y0: []f64[U],
+    f: fn(float[T], []float[U], mut []float[U / T]),
+    t0: float[T], t1: float[T], y0: []float[U],
     opts: OptionsIn[U]) -> Result[SolutionIn[U, T], Error]
 ```
 
@@ -279,18 +279,18 @@ pub fn solve_in[U: unit, T: unit](
 - **`atol` has `y`'s unit and `rtol` none.** The error norm, each
   component's error over `atol + rtol * |y|`, is then a plain number,
   and the checker proves it rather than a comment saying so.
-- **`sol.at(t)` takes `f64[T]` and `sol.y(i)` is `[]f64[U]`.**
+- **`sol.at(t)` takes `float[T]` and `sol.y(i)` is `[]float[U]`.**
 - `solve_in` is a thin layer over `solve`: units are erased, so it
   casts nothing at run time and is one instance with `solve`'s body.
 
-One unit for the whole state is the limit of a slice: `[]f64[U]` has
+One unit for the whole state is the limit of a slice: `[]float[U]` has
 one `U`. Most real states mix them, a position and a velocity, a
 temperature and a concentration. Step 2 offers two ways, and leaves a
 third to the open questions:
 
 - **Scale to plain numbers at the boundary.** The program divides by
   its reference units, `x / (1.0 * si.m)`, which the checker accepts
-  as an `f64`, integrates over `[]f64`, and multiplies back. This is
+  as a `float`, integrates over `[]float`, and multiplies back. This is
   nondimensionalisation, what a numerical analyst does anyway to keep
   the components of a similar size for one `rtol`.
 - **A state of one unit per solve**, `solve_in`, for problems that
@@ -305,11 +305,11 @@ third to the open questions:
 import "linalg"
 import "tensor"
 
-let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
-let b = tensor.from[f64]([1.0, 2.0], [2])
+let a = tensor.from[float]([4.0, 1.0, 1.0, 3.0], [2, 2])
+let b = tensor.from[float]([1.0, 2.0], [2])
 let x = linalg.solve(a, b)?            // A x = b, by LU with partial pivoting
 let e = linalg.eigh(a)?                // symmetric: values ascending, vectors in columns
-let c = linalg.gemm(1.0, a, a, 0.0, tensor.full[f64]([2, 2], 0.0))  // alpha A B + beta C
+let c = linalg.gemm(1.0, a, a, 0.0, tensor.full[float]([2, 2], 0.0))  // alpha A B + beta C
 ```
 
 - **`gemm(alpha, a, b, beta, c)`** and **`gemv(alpha, a, x, beta,
@@ -321,7 +321,7 @@ let c = linalg.gemm(1.0, a, a, 0.0, tensor.full[f64]([2, 2], 0.0))  // alpha A B
   `Singular(k)` names the pivot that was zero.
 - **`eigh(a)`** for a symmetric `a`: real values and orthonormal
   vectors. **`eig(a)`** for any square `a`: values and vectors as
-  `Complex[f64]` (std/math/complex), since a real matrix has complex
+  `Complex[float]` (std/math/complex), since a real matrix has complex
   pairs. `NotConverged` if the QR iteration did not converge in its
   bound of sweeps.
 - Errors are a `Result`: a singular matrix is data, not a bug. A
@@ -335,7 +335,7 @@ follow the same pattern and are left until someone asks, except that
 
 ### The portable code
 
-Every function has a deoxlang implementation, which is the one a
+Every function has a deox implementation, which is the one a
 program gets unless it is built with BLAS, and the reference every
 BLAS test is compared with:
 
@@ -397,7 +397,7 @@ without libvulkan.
 Why at build time:
 
 - **No global to set.** gonum's `blas64.Use` is a global, and a
-  package-level `let mut` in deoxlang may hold only a trivially
+  package-level `let mut` in deox may hold only a trivially
   copyable value, unsynchronised (SPEC §8): an interface value with
   the implementation cannot be one. A choice made once, before the
   program exists, needs no synchronisation.
@@ -462,10 +462,10 @@ for i in 0..n {
     if i + 1 < n { b.push(i, i + 1, -1.0) }
 }
 let a = b.to_csr()                     // duplicates added, rows sorted
-let y = a.matvec(x[..])                // a List[f64]; matvec_into(x, &y)
+let y = a.matvec(x[..])                // a List[float]; matvec_into(x, &y)
 let at = a.transpose()                 // a Csr again, a copy
 let c = a.matmul(at)                   // sparse by sparse
-let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2
+let d = a.matmul_dense(t)              // by a Tensor[float] of rank 2
 ```
 
 - **Three formats, as SciPy has them.** `Coo`, the builder, takes
@@ -479,7 +479,7 @@ let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2
   the order they were pushed, as SciPy's `tocsr` adds them. A format is built and then read: there is no
   `a[i, j] = v` on a `Csr`, which would move every element after it;
   a program edits a `Coo` and converts again.
-- **The indices are `u32`, the row pointers `size`.** A product with
+- **The indices are `u32`, the row pointers `int`.** A product with
   a vector is bound by memory, not arithmetic: each element is a
   number and an index read once, and an index of four bytes instead
   of eight reads a quarter less memory. A dimension past 2³² - 1 is
@@ -503,7 +503,7 @@ let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2
 
 Where it lives: `std/linalg/sparse` imports std/tensor for the dense
 conversions and products and std/linalg for nothing; std/ode imports
-it for BDF. Like std/linalg's portable code, it is deoxlang only, with
+it for BDF. Like std/linalg's portable code, it is deox only, with
 the same bits on every target and backend. SuiteSparse and SuperLU,
 the libraries SciPy and Julia call, are an open question for a `-with`
 build, as BLAS was for std/linalg.
@@ -517,7 +517,7 @@ let f = sparse.lu(a.to_csc())?           // AMD ordering, then LU
 let x = f.solve(b[..])?
 let r = sparse.cg(a, b[..], sparse.Jacobi.of(a), sparse.tol(1e-10, 0.0))?
 let g = sparse.gmres(a, b[..], sparse.Ilu0.of(a)?, sparse.tol(1e-8, 0.0).restart(30))?
-print(f"{r.iterations} iterations, residual {r.residual}")
+println(f"{r.iterations} iterations, residual {r.residual}")
 ```
 
 - **A direct LU**, `sparse.lu(a)` on a `Csc`, left-looking with
@@ -629,11 +629,11 @@ is SciPy's `integrate` without its ODE half, which std/ode already is.
 ```
 import "quad"
 
-let r = quad.quad(fn(x: f64) => math.exp(-x * x), 0.0, math.inf())?
-print(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
+let r = quad.quad(fn(x: float) => math.exp(-x * x), 0.0, math.inf())?
+println(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
 
 let g = quad.gauss_legendre(8)
-let s = g.integrate(fn(x: f64) => x * x * x * x, -1.0, 1.0)  // 2/5, to rounding
+let s = g.integrate(fn(x: float) => x * x * x * x, -1.0, 1.0)  // 2/5, to rounding
 ```
 
 - **`quad(f, a, b, opts)` is QUADPACK's**, as SciPy's `quad` calls
@@ -665,7 +665,7 @@ let s = g.integrate(fn(x: f64) => x * x * x * x, -1.0, 1.0)  // 2/5, to rounding
   degree `2n - 1`, and no allocation per call, for an inner loop.
 - **`f` is called, not vectorised.** SciPy's `fixed_quad` calls `f`
   once on an array of nodes to save Python's per-call cost; a deox
-  closure costs a call, so `f` takes one `f64` and returns one.
+  closure costs a call, so `f` takes one `float` and returns one.
 
 ### Roots and minima
 
@@ -673,11 +673,11 @@ let s = g.integrate(fn(x: f64) => x * x * x * x, -1.0, 1.0)  // 2/5, to rounding
 import "optimize"
 
 // The root of cos x = x in [0, 1], by Brent's method.
-let r = optimize.root_scalar(fn(x: f64) => math.cos(x) - x, 0.0, 1.0)?
+let r = optimize.root_scalar(fn(x: float) => math.cos(x) - x, 0.0, 1.0)?
 
 // A minimum of Rosenbrock's function from (-1.2, 1), by BFGS.
 let m = optimize.minimize(rosen, [-1.2, 1.0], optimize.bfgs().grad(rosen_grad))?
-print(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")
+println(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")
 ```
 
 - **One variable.** `root_scalar(f, a, b, opts)` is Brent's method on
@@ -727,7 +727,7 @@ print(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")
 import "interp"
 
 let s = interp.cubic(xs[..], ys[..], interp.Bc.NotAKnot)?
-print(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
+println(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
 let p = interp.pchip(xs[..], ys[..])?          // no overshoot
 let l = interp.linear(xs[..], ys[..])?
 ```
@@ -740,7 +740,7 @@ let l = interp.linear(xs[..], ys[..])?
 - **Cubic splines** as SciPy's `CubicSpline`, with `Bc.NotAKnot` by
   default, `Bc.Natural` and `Bc.Clamped(d0, dn)` for the end slopes.
   The system is tridiagonal but for not-a-knot's two rows, solved by
-  a banded elimination in deoxlang where SciPy calls LAPACK's
+  a banded elimination in deox where SciPy calls LAPACK's
   `gbsv`, so the coefficients agree within a few ulps, not bits.
 - **PCHIP** as SciPy's `PchipInterpolator`: each node's slope the
   weighted harmonic mean of its neighbouring secants, zero where they
@@ -760,30 +760,30 @@ Each package has an `_in` form over units, as `solve_in` is std/ode's,
 generic only in units and so one instance with the plain code:
 
 ```
-pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y],
-    a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -> Result[QuadIn[Y * X], Error]
-pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y],
-    a: f64[X], b: f64[X]) -> Result[RootIn[X, Y], Error]
-pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], bc: BcIn[Y / X])
+pub fn quad_in[X: unit, Y: unit](f: fn(float[X]) -> float[Y],
+    a: float[X], b: float[X], opts: OptionsIn[Y * X]) -> Result[QuadIn[Y * X], Error]
+pub fn root_scalar_in[X: unit, Y: unit](f: fn(float[X]) -> float[Y],
+    a: float[X], b: float[X]) -> Result[RootIn[X, Y], Error]
+pub fn cubic_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], bc: BcIn[Y / X])
     -> Result[PiecewiseIn[X, Y], Error]
 ```
 
 - **An integral has the integrand's unit times the variable's.** A
   power in watts over seconds integrates to joules, and assigning it
-  to a `f64[si.W]` is a compile error. `epsabs` has the integral's
+  to a `float[si.W]` is a compile error. `epsabs` has the integral's
   unit and `epsrel` none.
 - **A root has the variable's unit**, and `xtol` with it; `f`'s unit
   is free, as only its sign is used. A minimum's `x` has the
   variable's unit and `f` the function's.
 - **An interpolant's slope is `Y / X`, its curvature `Y / X**2`, its
   integral `Y * X`**, and a clamped spline's end slopes are `Y / X`.
-- **Systems and minima in several variables are plain `f64`**, as
+- **Systems and minima in several variables are plain `float`**, as
   std/ode's state is: one unit for a slice is rare among a system's
   unknowns, and the program scales at the boundary. `Vec2[U]`-like
   states are the same open question as std/ode's.
 
 The plain forms stay because inference does not reach into a
-closure's body: `quad_in(fn(x: f64) => x * x, 0.0, 1.0)` cannot find
+closure's body: `quad_in(fn(x: float) => x * x, 0.0, 1.0)` cannot find
 `Y` from `x * x` and asks for `quad_in[1, 1]`, while a named function
 or a closure with its result type written infers both. The plain
 `quad` is that one instance with the units written for the program.
@@ -828,7 +828,7 @@ toolchains, the command, the best of five runs, and a table per kind.
 NumPy and C with CBLAS call the same OpenBLAS as `-with blas`, so
 those three columns measure what each language costs around one
 library call, and the portable column against the plain C one
-measures deoxlang's own loops. GFLOP/s are given for `gemm` and
+measures deox's own loops. GFLOP/s are given for `gemm` and
 `gemv`, time for the rest.
 
 **ODE solvers**, each to `rtol` `1e-6` and `1e-10`, with the error
@@ -842,7 +842,7 @@ against a reference solution at the end point:
   steps, beside bench/nbody's symplectic loop.
 
 Against `scipy.integrate.solve_ivp` (`RK45`, `Radau`) and a plain C
-transliteration of the deoxlang code in `bench/numerics/c`, written
+transliteration of the deox code in `bench/numerics/c`, written
 for this benchmark as bench/wordcount's versions are. The table gives
 time, steps and evaluations. The same method with the same controller
 takes about the same steps in SciPy and in deox, which checks the
@@ -921,7 +921,7 @@ a shape mismatch is in std/tensor.
    the *Done* paragraph of that step says so.
 
 2. **ODE solvers:** `std/ode` with `rk4`, `solve` and the stepper over
-   `[]f64`, Dormand–Prince and Radau IIA, dense output, the counts,
+   `[]float`, Dormand–Prince and Radau IIA, dense output, the counts,
    the errors, and `solve_in` over units. Radau's LU is a private
    portable one, moved into std/linalg by step 3. Tests on problems
    with known solutions: exponential decay, the harmonic oscillator
@@ -959,9 +959,9 @@ a shape mismatch is in std/tensor.
    - **A Jacobian by differences is forward differences** with
      Hairer's increments, not SciPy's adaptive `num_jac`, so the
      comparison with SciPy gives both sides the Jacobian.
-   - **`solve_in` copies.** The solvers are written over `f64`, and
+   - **`solve_in` copies.** The solvers are written over `float`, and
      `solve_in` calls `solve` with a closure that copies the state into
-     a list of `f64[U]` and the derivative out of one of `f64[U / T]`
+     a list of `float[U]` and the derivative out of one of `float[U / T]`
      at each call of f, n numbers each way: one instance whatever the
      units, as planned, but not free. `options_in[U, T](atol)` gives
      `OptionsIn` with `atol` in U and the times in T, and `SolutionIn`
@@ -1026,7 +1026,7 @@ a shape mismatch is in std/tensor.
      is taken only from a slice that may be written (SPEC §11.19), so
      what BLAS only reads is copied first: n² numbers against gemm's
      n³ operations.
-   - **`gemv`'s deoxlang code is a dot product per row in order**, not
+   - **`gemv`'s deox code is a dot product per row in order**, not
      the `Simd` kernels; `gemm`'s is std/tensor's `matmul`.
    - **An eigenvector of a complex eigenvalue** is defined up to a
      complex factor, which differs between the builds. `Eig.vector(k)`
@@ -1053,7 +1053,7 @@ a shape mismatch is in std/tensor.
    7 by 7 matrix of full rank with complex pairs, the residuals within
    1e-12 and the sum of the eigenvalues the trace. `blas_test.dx`,
    under `-with blas`, holds LAPACK's `solve`, `eigh` and `eig` to the
-   deoxlang code's answers in the same build, within 1e-10, 1e-13 and
+   deox code's answers in the same build, within 1e-10, 1e-13 and
    1e-12. std/linalg/blas's tests call each binding on a small
    matrix. std/tensor's `blas_test.dx` holds a 70 by 64 by 66 product
    on BLAS within `k ε` of the kernels', and different in some last
@@ -1104,7 +1104,7 @@ a shape mismatch is in std/tensor.
 
 6. **Sparse matrices:** `std/linalg/sparse` with `Coo`, `Csr` and
    `Csc`, the conversions between them and to and from a dense
-   `Tensor[f64]`, `transpose`, `matvec`, `matmul` of two sparse
+   `Tensor[float]`, `transpose`, `matvec`, `matmul` of two sparse
    matrices and `matmul_dense`. Tested against SciPy's results,
    written by a committed script into test data with its SciPy and
    NumPy versions: conversions with repeats and unsorted triplets,
@@ -1119,7 +1119,7 @@ a shape mismatch is in std/tensor.
    the conversion to the other; `Csr`'s `matvec_into`, `matmul` and
    `matmul_dense`; and `from_dense(t, drop)`. Where it differs from
    the sketch above:
-   - **The element type is named**, `sparse.builder[f64](n, n)`, as
+   - **The element type is named**, `sparse.builder[float](n, n)`, as
      the builder has no element to infer it from.
    - **The conversions are two stable counting sorts**, by the minor
      index and then the major, so each row's repeats are next to each
@@ -1160,7 +1160,7 @@ a shape mismatch is in std/tensor.
    `NotConverged` with their messages; timed against SciPy's `splu`.
 
    *Done.* `sparse.lu(a)` and `lu_with(a, ordering, threshold)` on a
-   `Csc[f64]` give an `Lu` with `solve`, `refactor`, `nnz` and
+   `Csc[float]` give an `Lu` with `solve`, `refactor`, `nnz` and
    `ordering`; `cg` and `gmres` take any `Operator` (`n()` and
    `apply(x, y)`, which `Csr` now has) and any `Preconditioner`
    (`solve(r, z)`): `none()`, `Jacobi.of(a)` and `Ilu0.of(a)`, with a
@@ -1223,7 +1223,7 @@ a shape mismatch is in std/tensor.
    grouped differences save.
 
    *Done.* `Method.Bdf`, `options().bdf()` and `sparse_jac(pattern)`,
-   an `Options.jac_pattern` of a `sparse.Csr[f64]` whose values are
+   an `Options.jac_pattern` of a `sparse.Csr[float]` whose values are
    ignored, with `solve`, `solve_jac`, the stepper and dense output as
    for the other methods. std/ode/bdf.dx is SciPy's `BDF` line for
    line: `compute_R` and `change_D`, `solve_bdf_system` with its four
@@ -1623,11 +1623,11 @@ a shape mismatch is in std/tensor.
   variables. Linear on a grid is small; splines in several
   dimensions are not.
 - **Inference of units through a closure's body.** The plain forms of
-  "With units" exist because `quad_in(fn(x: f64) => x * x, ...)`
+  "With units" exist because `quad_in(fn(x: float) => x * x, ...)`
   cannot find `Y`. If the checker inferred a unit parameter from a
   closure's result, one `_in` form would serve both, in std/ode too.
 - **Complex sparse matrices**, for frequency-domain circuits and
-  Helmholtz problems: `T: floating` becomes a bound that `Complex[f64]`
+  Helmholtz problems: `T: floating` becomes a bound that `Complex[float]`
   meets, which the dense std/linalg does not have either.
 - **A Newton–Krylov BDF**, CVODE's: GMRES on the Newton system with
   the Jacobian only as products by differences. For systems too large
@@ -1645,9 +1645,9 @@ a shape mismatch is in std/tensor.
   file says it another way, is for step 3 to settle, as std/gpu's
   step 8 settled Vulkan on macOS.
 - **The name of `-with`.** `-with blas` and `with("blas")` read well,
-  but `with` is a keyword in deoxlang's statements. `-feature` and
+  but `with` is a keyword in deox's statements. `-feature` and
   `feature("blas")` are the alternative, which Cargo's users know.
 - **Tensors with units.** `Tensor[T: numeric]` does not take
-  `f64[si.m]`, since a number with a unit is not `numeric`
-  (docs/units.md). A `Tensor[f64[U]]` whose `matmul` gives `U**2`
+  `float[si.m]`, since a number with a unit is not `numeric`
+  (docs/units.md). A `Tensor[float[U]]` whose `matmul` gives `U**2`
   needs a tensor generic in a unit, which std/tensor is not.

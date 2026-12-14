@@ -1,0 +1,59 @@
+// A list or a map is copied with its elements, so one that holds what
+// cannot be copied cannot be copied either: a copy shared one buffer,
+// and taking an element out through each copy dropped it once a copy,
+// a Conn three times here. Through a struct's field, a generic type's,
+// a nested list, an ordered map and a set alike. A list of values
+// stays copyable.
+struct Conn {
+    id: string
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+fn (c: Conn) equals(o: Conn) -> bool => c.id == o.id
+
+fn (c: Conn) hash() -> u64 => c.id.len() as u64
+
+interface Closer {
+    fn close(own) -> int
+}
+
+fn (c: Conn) close() -> int => c.id.len()
+
+fn dup[T](x: T) -> (T, T) {
+    let y = x
+    return (x, y)
+}
+
+struct Bag {
+    xs: List[Conn]
+}
+
+struct Box[T] {
+    xs: List[T]
+}
+
+fn main() {
+    let xs: List[Conn] = [Conn{ id: "a" }]
+    let (a, b) = dup(xs)  // ERROR "List[Conn] does not satisfy copyable"
+    let cs: List[Closer] = [Conn{ id: "c" }]
+    let (c, d) = dup(cs)  // ERROR "List[Closer] does not satisfy copyable"
+    let mut m = Map[string, Closer].with_capacity(1)
+    m["k"] = Conn{ id: "m" }
+    let (e, f) = dup(m)  // ERROR "Map[string, Closer] does not satisfy copyable"
+    let bag = Bag{ xs: [Conn{ id: "b" }] }
+    let (g, h) = dup(bag)  // ERROR "Bag does not satisfy copyable"
+    let bx = Box[Conn]{ xs: [Conn{ id: "x" }] }
+    let (i, j) = dup(bx)  // ERROR "Box[Conn] does not satisfy copyable"
+    let nested: List[List[Conn]] = [[Conn{ id: "n" }]]
+    let (k, l) = dup(nested)  // ERROR "List[List[Conn]] does not satisfy copyable"
+    let mut om = ordered_map[int, Conn]()
+    om.insert(1, Conn{ id: "o" })
+    let (n, o) = dup(om)  // ERROR "OrderedMap[int, Conn] does not satisfy copyable"
+    let mut s = Set[Conn].with_capacity(1)
+    s.insert(Conn{ id: "s" })
+    let (p, q) = dup(s)  // ERROR "Set[Conn] does not satisfy copyable"
+    let ns: List[int] = [1, 2]
+    let (r, t) = dup(ns)
+    println(f"{r.len()} {t.len()}")
+}

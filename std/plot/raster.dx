@@ -8,8 +8,8 @@ import "math"
 
 // A point, in pixels.
 struct Pt {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
 // An image: w by h pixels, three bytes each, row after row.
@@ -20,8 +20,8 @@ struct Image {
 }
 
 fn new_image(w: int, h: int) -> Image {
-    let mut pix = List[u8]()
-    for _ in 0..(w * h * 3) as size { pix.push(255) }
+    let mut pix = [u8][]
+    for _ in 0..(w * h * 3) as int { pix.push(255) }
     return Image{ w: w, h: h, pix: pix }
 }
 
@@ -54,9 +54,7 @@ struct Cross {
     dir: i64
 }
 
-fn sub(v: f64) -> i64 {
-    return math.round(v * 16.0) as i64
-}
+fn sub(v: float) -> i64 => math.round(v * 16.0) as i64
 
 // a / b rounded down, b above zero.
 fn floor_div(a: i64, b: i64) -> i64 {
@@ -65,18 +63,14 @@ fn floor_div(a: i64, b: i64) -> i64 {
     return q
 }
 
-fn imin(a: i64, b: i64) -> i64 {
-    return if a < b { a } else { b }
-}
+fn imin(a: i64, b: i64) -> i64 => if a < b { a } else { b }
 
-fn imax(a: i64, b: i64) -> i64 {
-    return if a > b { a } else { b }
-}
+fn imax(a: i64, b: i64) -> i64 => if a > b { a } else { b }
 
 // Fills the outlines, closed, in color at alpha (0 to 255) within
 // clip, the nonzero rule deciding what is inside.
 fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: Box) {
-    let mut edges = List[Edge]()
+    let mut edges = [Edge][]
     let mut bx = Box{ x0: clip.x1, y0: clip.y1, x1: clip.x0, y1: clip.y0 }
     for c in contours {
         let n = c.len()
@@ -105,9 +99,9 @@ fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: 
     if lim.x0 >= lim.x1 || lim.y0 >= lim.y1 { return }
     let px0 = lim.x0 / 16
     let px1 = (lim.x1 + 15) / 16
-    let mut cov = List[i64]()
+    let mut cov = [i64][]
     for _ in px0..px1 { cov.push(0) }
-    let mut crosses = List[Cross]()
+    let mut crosses = [Cross][]
     let mut py = lim.y0 / 16
     while py * 16 < lim.y1 {
         for k in 0..cov.len() { cov[k] = 0 }
@@ -133,13 +127,13 @@ fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: 
                 add_span(&cov, xa - px0 * 16, xb - px0 * 16)
             }
         }
-        let row = (py as size) * (img.w as size) * 3
+        let row = (py as int) * (img.w as int) * 3
         for k in 0..cov.len() {
             if cov[k] == 0 { continue }
             // 256 samples at most: a is 0 to 255.
             let c = if cov[k] > 255 { 255 } else { cov[k] }
             let a = (c as int * alpha + 127) / 255
-            let at = row + ((px0 as size) + k) * 3
+            let at = row + ((px0 as int) + k) * 3
             img.pix[at] = blend(img.pix[at], color.r, a)
             img.pix[at + 1] = blend(img.pix[at + 1], color.g, a)
             img.pix[at + 2] = blend(img.pix[at + 2], color.b, a)
@@ -154,22 +148,20 @@ fn add_span(cov: mut List[i64], xa: i64, xb: i64) {
     let pa = xa / 16
     let pb = (xb - 1) / 16
     if pa == pb {
-        cov[pa as size] += xb - xa
+        cov[pa as int] += xb - xa
         return
     }
-    cov[pa as size] += 16 - xa % 16
-    for p in pa + 1..pb { cov[p as size] += 16 }
-    cov[pb as size] += xb - pb * 16
+    cov[pa as int] += 16 - xa % 16
+    for p in pa + 1..pb { cov[p as int] += 16 }
+    cov[pb as int] += xb - pb * 16
 }
 
-fn blend(dst: u8, src: int, a: int) -> u8 {
-    return ((src * a + dst as int * (255 - a) + 127) / 255) as u8
-}
+fn blend(dst: u8, src: int, a: int) -> u8 => ((src * a + dst as int * (255 - a) + 127) / 255) as u8
 
 // The cosines of the first quarter of a circle in 32 steps; the rest
 // follow by symmetry. Written out, so that no libm stands between a
 // marker and its pixels.
-let quarter: [9]f64 = [
+let quarter: [9]float = [
     1.0,
     0.9807852804032304,
     0.9238795325112867,
@@ -181,7 +173,7 @@ let quarter: [9]f64 = [
     0.0,
 ]
 
-fn cos32(i: size) -> f64 {
+fn cos32(i: int) -> float {
     let k = i % 32
     if k <= 8 { return quarter[k] }
     if k <= 16 { return -quarter[16 - k] }
@@ -189,15 +181,13 @@ fn cos32(i: size) -> f64 {
     return quarter[32 - k]
 }
 
-fn sin32(i: size) -> f64 {
-    return cos32(i + 24)
-}
+fn sin32(i: int) -> float => cos32(i + 24)
 
 // A circle of radius r at (x, y), in n steps (a divisor of 32),
 // counterclockwise on the screen.
-fn circle(x: f64, y: f64, r: f64, n: size) -> List[Pt] {
+fn circle(x: float, y: float, r: float, n: int) -> List[Pt] {
     let step = 32 / n
-    let mut c = List[Pt]()
+    let mut c = [Pt][]
     for i in 0..n {
         c.push(Pt{ x: x + r * cos32(i * step), y: y - r * sin32(i * step) })
     }
@@ -206,7 +196,7 @@ fn circle(x: f64, y: f64, r: f64, n: size) -> List[Pt] {
 
 // Twice the signed area of a contour, positive counterclockwise on
 // the screen.
-fn area2(c: List[Pt]) -> f64 {
+fn area2(c: List[Pt]) -> float {
     let mut a = 0.0
     for i in 0..c.len() {
         let p = c[i]
@@ -216,9 +206,9 @@ fn area2(c: List[Pt]) -> f64 {
     return -a
 }
 
-fn oriented(c: own List[Pt]) -> List[Pt] {
+fn oriented(c: List[Pt]) -> List[Pt] {
     if area2(c) >= 0.0 { return c }
-    let mut r = List[Pt]()
+    let mut r = [Pt][]
     let mut i = c.len()
     while i > 0 {
         i -= 1
@@ -230,10 +220,10 @@ fn oriented(c: own List[Pt]) -> List[Pt] {
 // The outlines of a polyline of width w: a quadrilateral for each
 // segment, and with round a circle at each point, all turning the
 // same way so that the nonzero rule unites them.
-fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
+fn stroke(pts: List[Pt], w: float, round: bool) -> List[List[Pt]] {
     let h = w / 2.0
-    let mut out = List[List[Pt]]()
-    let steps: size = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }
+    let mut out = [List[Pt]][]
+    let steps: int = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }
     for i in 0..pts.len() {
         if round { out.push(circle(pts[i].x, pts[i].y, h, steps)) }
         if i + 1 == pts.len() { break }
@@ -245,7 +235,7 @@ fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
         if len == 0.0 { continue }
         let nx = -dy / len * h
         let ny = dx / len * h
-        let mut q = List[Pt]()
+        let mut q = [Pt][]
         q.push(Pt{ x: a.x + nx, y: a.y + ny })
         q.push(Pt{ x: b.x + nx, y: b.y + ny })
         q.push(Pt{ x: b.x - nx, y: b.y - ny })

@@ -25,12 +25,12 @@ fn exists(path: string) -> bool {
 // The case directories: an id, or an id and a number for a case of
 // several.
 fn cases() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let top = os.read_dir(suite) or panic(f"the yaml-test-suite cases are not in {suite}")
     for e in top {
         if e.name == "License" { continue }
         if exists(f"{suite}/{e.name}/in.yaml") {
-            out.push(e.name.copy())
+            out.push(e.name)
             continue
         }
         let subs = os.read_dir(f"{suite}/{e.name}") or continue
@@ -44,19 +44,19 @@ fn cases() -> List[string] {
 
 fn excluded() -> Map[string, string] {
     let text = os.read_file("testdata/excluded.txt") or panic("no testdata/excluded.txt")
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     for line in strings.split(text, "\n") {
         if line == "" || strings.starts_with(line, "#") { continue }
         let sp = strings.index(line, " ") or continue
-        m.insert(line[0..sp].copy(), line[sp + 1..].copy())
+        m.insert(line[0..sp], line[sp + 1..])
     }
     return m
 }
 
 // The JSON values of a stream of them, one after another.
 fn json_stream(text: string) -> Result[List[json.Value], json.Error] {
-    let mut out = List[json.Value]()
-    let mut i: size = 0
+    let mut out = [json.Value][]
+    let mut i: int = 0
     while i < text.len() {
         while i < text.len() && (text[i] == ' ' || text[i] == '\n' || text[i] == '\r' || text[i] == '\t') { i += 1 }
         if i >= text.len() { break }
@@ -87,10 +87,10 @@ fn json_stream(text: string) -> Result[List[json.Value], json.Error] {
 }
 
 // Why v is not the value j describes, at path, or None when it is.
-fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
-    let mut sb = strbuf()
+fn differ(v: Value, j: json.Value, path: string) -> string? {
+    let mut sb = ""
     write_flow(v, &sb)
-    let shown = sb.into_string()
+    let shown = sb
     match v {
         Null      => {
             if j.is_null() { return None }
@@ -99,7 +99,7 @@ fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
             if (j.as_bool() or !b) == b { return None }
         }
         Int(n)    => {
-            if (j.as_number() or 0.5) == n as f64 { return None }
+            if (j.as_number() or 0.5) == n as float { return None }
         }
         Float(x)  => {
             if (j.as_number() or 0.5) == x { return None }
@@ -137,7 +137,7 @@ fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
     return Some(f"{path}: {shown} where the JSON has {j.encode()}")
 }
 
-fn differ_docs(docs: List[Value], want: List[json.Value]) -> Option[string] {
+fn differ_docs(docs: List[Value], want: List[json.Value]) -> string? {
     if docs.len() != want.len() { return Some(f"{docs.len()} documents where the JSON has {want.len()}") }
     for i in 0..docs.len() {
         let d = docs.get(i) or return Some("lost")
@@ -149,7 +149,7 @@ fn differ_docs(docs: List[Value], want: List[json.Value]) -> Option[string] {
 
 @test fn every_case_of_yaml_test_suite() {
     let left_out = excluded()
-    let mut failed = List[string]()
+    let mut failed = [string][]
     let mut ok = 0
     let mut errors = 0
     let mut out = 0
@@ -163,7 +163,7 @@ fn differ_docs(docs: List[Value], want: List[json.Value]) -> Option[string] {
         if refuse || rule.is_some() {
             if refuse { errors += 1 } else { out += 1 }
             match parse_all(text) {
-                Ok(docs) => failed.push(f"{label}: read, as {encode_all(docs):?}, and it should be refused{if refuse { "" } else { f" ({rule.copy() or ""})" }}")
+                Ok(docs) => failed.push(f"{label}: read, as {encode_all(docs):?}, and it should be refused{if refuse { "" } else { f" ({rule or ""})" }}")
                 Err(_)   => { }
             }
             continue
@@ -195,12 +195,12 @@ fn differ_docs(docs: List[Value], want: List[json.Value]) -> Option[string] {
         }
     }
     assert(ok > 200 && errors > 80 && out > 50, f"{ok} in the subset, {errors} errors, {out} left out: the cases were not read")
-    let mut msg = strbuf()
+    let mut msg = ""
     for i in 0..failed.len() {
         if i < 60 {
             msg.push(failed.get(i) or "")
             msg.push("\n")
         }
     }
-    assert(failed.len() == 0, f"{failed.len()} of {ok + errors + out} cases fail ({ok} in the subset, {errors} errors, {out} left out):\n{msg.into_string()}")
+    assert(failed.len() == 0, f"{failed.len()} of {ok + errors + out} cases fail ({ok} in the subset, {errors} errors, {out} left out):\n{msg}")
 }

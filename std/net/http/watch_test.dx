@@ -1,3 +1,4 @@
+@build(os != "none" && os != "wasi")
 import "io"
 import "net"
 import "task"
@@ -27,7 +28,7 @@ import "time"
     assert(!open.arm(time.second) && !open.timed_out(), "stopped with its server")
 }
 
-fn nudge_soon(w: own Watch) {
+fn nudge_soon(w: Watch) {
     time.sleep(20 * time.millisecond)
     w.nudge()
 }
@@ -35,14 +36,14 @@ fn nudge_soon(w: own Watch) {
 fn ended(r: Result[string, io.Error]) -> bool {
     return match r {
         Ok(_)  => false
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Cancelled => true
             _         => false
         }
     }
 }
 
-@test fn a_nudge_ends_a_read_and_not_the_connection() -> Result[(), Error] {
+@test fn a_nudge_ends_a_read_and_not_the_connection() -> ()! {
     let mut srv = server()
     srv.header_timeout = 40 * time.millisecond
     let keeper = srv.keeper()

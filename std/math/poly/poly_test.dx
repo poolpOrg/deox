@@ -9,22 +9,22 @@ import "math/random"
 import "math/rational"
 
 /// x, under a name a local x does not hide.
-fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] { return x[T]() }
+fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] => x[T]()
 
 fn ints(r: mut random.Rng, deg: int) -> Poly[int] {
-    let mut v = List[int]()
+    let mut v = [int][]
     for _ in 0..(deg + 1) { v.push(r.between(-9, 9)) }
     return from_list(v)
 }
 
 fn mods(r: mut random.Rng, deg: int) -> Poly[ntheory.Mod[7]] {
-    let mut v = List[ntheory.Mod[7]]()
+    let mut v = [ntheory.Mod[7]][]
     for _ in 0..(deg + 1) { v.push(ntheory.from_int[7](r.between(0, 6))) }
     return from_list(v)
 }
 
 fn rats(r: mut random.Rng, deg: int) -> Poly[rational.Rational] {
-    let mut v = List[rational.Rational]()
+    let mut v = [rational.Rational][]
     for _ in 0..(deg + 1) {
         let q = rational.from_ratio(bigint.from_int(r.between(-9, 9)), bigint.from_int(r.between(1, 5))) or rational.Rational.zero()
         v.push(q)
@@ -33,7 +33,7 @@ fn rats(r: mut random.Rng, deg: int) -> Poly[rational.Rational] {
 }
 
 fn nested(r: mut random.Rng, deg: int) -> Poly[Poly[int]] {
-    let mut v = List[Poly[int]]()
+    let mut v = [Poly[int]][]
     for _ in 0..(deg + 1) { v.push(ints(&r, r.between(-1, 2))) }
     return from_list(v)
 }
@@ -81,9 +81,9 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
     assert(p.eval(2) == 5 && p.eval(0) == 1 && p.eval(-1) == 2, "p(2), p(0), p(-1)")
     assert(p.derivative() == x.pow(2).scale(3) - constant(2), "p'")
     assert(p.compose(x + constant(1)).eval(1) == p.eval(2), "p(x + 1) at 1")
-    assert(from_roots([1, 2, 3][..]) == of([-6, 11, -6, 1][..]), "from the roots")
+    assert(from_roots([1, 2, 3]) == of([-6, 11, -6, 1]), "from the roots")
     assert(Poly[int].zero().degree() == -1 && p.degree() == 3 && p.lead() == 1 && p.coeff(9) == 0, "degree and coefficients")
-    let m = x.map(fn(c: int) -> f64 { return c as f64 })
+    let m = x.map(fn(c: int) -> float { return c as float })
     assert(m.eval(0.5) == 0.5, "mapped to f64")
     // Over GF(7), the derivative of x^7 vanishes.
     let y = the_x[ntheory.Mod[7]]()
@@ -106,7 +106,7 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
         let mut lc = 1
         for _ in 0..n { lc = lc * bi.lead() }
         assert(ai.scale(lc) == pq * bi + pr && pr.degree() < bi.degree(), f"lc^k a == q*b + r, {ai} by {bi}")
-        let monic_b = bi + monomial(1, (bi.degree() + 1) as size)
+        let monic_b = bi + monomial(1, (bi.degree() + 1) as int)
         let (mq, mr) = div_rem_monic(ai, monic_b)
         assert(mq * monic_b + mr == ai && mr.degree() < monic_b.degree(), "by a monic divisor")
     }
@@ -135,7 +135,7 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
     let x = x[bigint.Int]()
     let two = bigint.from_int(2)
     let one = constant(bigint.one())
-    let a = (x + one).scale(two.copy()).mul(x - one)
+    let a = (x + one).scale(two).mul(x - one)
     let b = (x + one).scale(bigint.from_int(-4)).mul(x + one.scale(two))
     assert(gcd_int(a, b) == (x + one).scale(two), "gcd_int with contents")
     assert(content(a) == two && primitive_part(a.neg()).lead() == bigint.from_int(-1), "content and primitive part")

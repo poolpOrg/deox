@@ -3,9 +3,7 @@
 // the arguments so small that the result is a hair from a float, and
 // two identities at 256 bits.
 
-fn g(s: string) -> Float[53] {
-    return Float[53].parse(s) or panic(f"parse {s}")
-}
+fn g(s: string) -> Float[53] => Float[53].parse(s) or panic(f"parse {s}")
 
 @test fn as_python_gives() {
     let one = Float[53].one()

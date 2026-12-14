@@ -7,18 +7,16 @@
 import "strings"
 
 /// Whether p starts with a slash.
-pub fn is_abs(p: string) -> bool {
-    return strings.starts_with(p, "/")
-}
+pub fn is_abs(p: string) -> bool => strings.starts_with(p, "/")
 
-/// Joins elements with slashes, left to right: an empty one adds
-/// nothing, and an absolute one stands alone, what came before it
-/// dropped. A list is spread: join(root, ..parts).
+/// Joins elements with slashes: an empty one adds nothing, and an
+/// absolute one drops what came before it. A list is spread:
+/// join(root, ..parts).
 pub fn join(first: string, rest: ..string) -> string {
-    let mut out = first.copy()
+    let mut out = first
     for b in rest {
         if out.len() == 0 || is_abs(b) {
-            out = b.copy()
+            out = b
         } else if strings.ends_with(out, "/") {
             out = out + b
         } else {
@@ -30,7 +28,7 @@ pub fn join(first: string, rest: ..string) -> string {
 
 // trimmed_end is the length of p without its trailing slashes, keeping
 // a lone root slash.
-fn trimmed_end(p: string) -> size {
+fn trimmed_end(p: string) -> int {
     let mut end = p.len()
     while end > 1 && strings.ends_with(p[..end], "/") { end -= 1 }
     return end
@@ -41,8 +39,8 @@ pub fn base(p: string) -> string {
     let end = trimmed_end(p)
     let trimmed = p[..end]
     return match strings.last_index(trimmed, "/") {
-        Some(i) => if end == 1 { trimmed.copy() } else { trimmed[i + 1..].copy() }
-        None    => trimmed.copy()
+        Some(i) => if end == 1 { trimmed } else { trimmed[i + 1..] }
+        None    => trimmed
     }
 }
 
@@ -52,7 +50,7 @@ pub fn dir(p: string) -> string {
     let trimmed = p[..end]
     return match strings.last_index(trimmed, "/") {
         Some(0) => "/"
-        Some(i) => trimmed[..i].copy()
+        Some(i) => trimmed[..i]
         None    => "."
     }
 }
@@ -62,7 +60,7 @@ pub fn ext(p: string) -> string {
     let b = base(p)
     return match strings.last_index(b, ".") {
         Some(0) => ""
-        Some(i) => b[i..].copy()
+        Some(i) => b[i..]
         None    => ""
     }
 }
@@ -72,7 +70,7 @@ pub fn ext(p: string) -> string {
 pub fn clean(p: string) -> string {
     if p.len() == 0 { return "." }
     let rooted = is_abs(p)
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for part in strings.split(p, "/") {
         if part.len() == 0 || part == "." { continue }
         if part == ".." {
@@ -82,7 +80,7 @@ pub fn clean(p: string) -> string {
             }
             if rooted { continue }
         }
-        parts.push(part.copy())
+        parts.push(part)
     }
     let mut out = strings.join(parts, "/")
     if rooted { out = "/" + out }
@@ -91,27 +89,25 @@ pub fn clean(p: string) -> string {
 }
 
 /// The directory and the last element, as dir and base give them.
-pub fn split(p: string) -> (string, string) {
-    return (dir(p), base(p))
-}
+pub fn split(p: string) -> (string, string) => (dir(p), base(p))
 
 /// target relative to base, both cleaned; None when target cannot be
 /// reached from base without knowing the current directory.
-pub fn rel(base_dir: string, target: string) -> Option[string] {
+pub fn rel(base_dir: string, target: string) -> string? {
     let b = clean(base_dir)
     let t = clean(target)
     if is_abs(b) != is_abs(t) { return None }
     if b == t { return Some(".") }
-    let bp = if b == "." { List[string]() } else { strings.split(strings.trim_prefix(b, "/"), "/") }
-    let tp = if t == "." { List[string]() } else { strings.split(strings.trim_prefix(t, "/"), "/") }
-    let mut common: size = 0
+    let bp = if b == "." { [string][] } else { strings.split(strings.trim_prefix(b, "/"), "/") }
+    let tp = if t == "." { [string][] } else { strings.split(strings.trim_prefix(t, "/"), "/") }
+    let mut common: int = 0
     while common < bp.len() && common < tp.len() && (bp.get(common) or "") == (tp.get(common) or "") { common += 1 }
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for _ in common..bp.len() {
         if (bp.get(common) or "") == ".." { return None }
         parts.push("..")
     }
-    for i in common..tp.len() { parts.push((tp.get(i) or "").copy()) }
+    for i in common..tp.len() { parts.push((tp.get(i) or "")) }
     if parts.len() == 0 { return Some(".") }
     return Some(strings.join(parts, "/"))
 }

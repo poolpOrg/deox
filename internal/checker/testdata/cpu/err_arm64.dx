@@ -2,9 +2,7 @@
 // std/internal/cpu for linux/arm64 by TestCpuErrors, so that the
 // intrinsics are in scope.
 
-@cpu("aes") fn round(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
-    return aesmc(aese(s, k))
-}
+@cpu("aes") fn round(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] => aesmc(aese(s, k))
 
 fn no_attr(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
     return aese(s, k)  // ERROR "cpu.aese needs the aes feature, and no_attr is not compiled with it: add @cpu("
@@ -39,11 +37,11 @@ fn no_attr(s: Simd[u8, 16], k: Simd[u8, 16]) -> Simd[u8, 16] {
 
 @cpu("aes") @inline fn inlined() { }
 
-@cpu("aes", "clmul") fn inlines() { inlined() }
+@cpu("aes", "clmul") fn inlines() => inlined()
 
-fn lacks() { inlined() }  // ERROR "inlined is @inline and @cpu("
+fn lacks() => inlined()  // ERROR "inlined is @inline and @cpu("
 
-@cpu("clmul") fn lacks_aes() { inlined() }  // ERROR "it becomes part of lacks_aes, which is not compiled with it; add "
+@cpu("clmul") fn lacks_aes() => inlined()  // ERROR "it becomes part of lacks_aes, which is not compiled with it; add "
 
 @cpu("aes") @test fn tested() { }  // ERROR "@test and @cpu: a @test function is called through a pointer, which would not test the CPU; call a @cpu function from it"
 

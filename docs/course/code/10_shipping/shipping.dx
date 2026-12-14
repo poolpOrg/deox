@@ -1,0 +1,7 @@
+/// cost returns what a parcel costs to send, in cents: 500 up to one
+/// kilogram, and 200 more for each kilogram begun after the first.
+fn cost(grams: int) -> int {
+    if grams <= 1000 { return 500 }
+    let extra = (grams - 1000 + 999) / 1000
+    return 500 + 200 * extra
+}

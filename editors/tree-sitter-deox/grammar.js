@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for deoxlang, written from internal/lexer,
+ * Tree-sitter grammar for deox, written from internal/lexer,
  * internal/parser and SYNTAX.md.
  *
  * Statement terminators. The compiler's lexer inserts a terminator at a
@@ -15,7 +15,7 @@
  * The grammar is more lenient than the compiler where leniency costs
  * nothing: an editor's tree should survive what the compiler refuses.
  *
- * @file deoxlang grammar for tree-sitter
+ * @file deox grammar for tree-sitter
  * @license ISC
  */
 
@@ -77,6 +77,11 @@ function loopAttributes($) {
   return repeat(seq(field('attribute', $.attribute), optional($._line_break)));
 }
 
+// The three loops, each a statement that follows a => (SYNTAX §8).
+function loops($) {
+  return [$.for_statement, $.while_statement, $.loop_statement];
+}
+
 module.exports = grammar({
   name: 'deox',
 
@@ -101,8 +106,14 @@ module.exports = grammar({
     [$._expression, $._struct_type],
     // `[n]` is a one-element array literal, or the length of `[n]T{...}`.
     [$.array_literal, $.array_type],
-    // `[]` is the empty literal, or opens the slice type of `[]T{...}`.
+    // `[]` is the empty literal, or the empty types of `[]{...}`; and
+    // `[a, b]` is an array literal or the types of a collection literal.
+    [$.array_literal, $.collection_types],
+    // `[[]` begins an array literal of an empty one, or the slice type
+    // among a collection literal's types, `[[]u8][...]`.
     [$.array_literal, $.slice_type],
+    [$.array_type, $.array_literal, $.collection_types],
+    [$.slice_type, $.array_literal, $.collection_types],
     // A line break after an if block ends the statement, or precedes
     // the else that begins the next line.
     [$.if_expression],
@@ -115,6 +126,10 @@ module.exports = grammar({
     // `p.command(` begins a command literal, or the call of a method
     // command; the string after it decides, and the literal wins a tie.
     [$._expression, $.command_literal],
+    // `fn()` begins a closure, `fn() => x`, or a function type among a
+    // collection literal's types, `[fn() -> M][]`; what follows the
+    // result decides.
+    [$.closure_parameters, $.function_type],
   ],
 
   rules: {
@@ -275,10 +290,20 @@ module.exports = grammar({
         ),
       ),
       field('parameters', $.parameters),
-      optional(seq('->', optional($.borrow_modifier), field('result', $._type))),
+      // -> mut E is index_mut's place; -> borrow T is the type borrow T.
+      optional(seq('->', optional('mut'), field('result', $._type))),
       optional($.from_clause),
       optional($.where_clause),
-      optional(field('body', $.block)),
+      optional(choice(
+        field('body', $.block),
+        // fn area(r: f64) -> f64 => 3.14 * r * r: an expression body, or
+        // what a match arm takes, one assignment or send, or a loop with
+        // no result (#1466).
+        seq('=>', field('body', choice($._expression, $.assignment_statement, $.send_statement, ...loops($)))),
+        // extern "c" fn f(...) asm { amd64 { ... } }: a whole function
+        // in assembly (docs/asm.md).
+        field('body', $.asm_statement),
+      )),
     ),
 
     receiver: $ => seq('(', $.parameter, ')'),
@@ -299,15 +324,15 @@ module.exports = grammar({
     parameter: $ => seq(
       field('name', $.identifier),
       ':',
-      optional(choice($.mode, $.shared_mode)),
+      optional(choice($.mode, $.group_mode)),
       optional($.variadic_modifier),
       field('type', $._type),
       optional(seq('=', field('default', $._expression))),
     ),
 
-    // tile: shared [N]T, a kernel's workgroup memory; shared is a word
+    // tile: group [N]T, a kernel's workgroup memory; group is a word
     // only there.
-    shared_mode: _ => 'shared',
+    group_mode: _ => 'group',
 
     variadic_modifier: _ => '..',
 
@@ -315,8 +340,6 @@ module.exports = grammar({
 
     // The C variadic part of an extern function.
     variadic_marker: _ => '...',
-
-    borrow_modifier: _ => prec(1, seq('borrow', optional('mut'))),
 
     from_clause: $ => seq('from', field('source', $.identifier)),
 
@@ -398,7 +421,13 @@ module.exports = grammar({
       seq(repeat(seq($.attribute, optional($._line_break))), $.function_declaration),
     )),
 
-    associated_type: $ => seq('type', field('name', alias($.identifier, $.type_identifier))),
+    // type Failure: Error, a bound every implementer's binding meets
+    // (#1441).
+    associated_type: $ => seq(
+      'type',
+      field('name', alias($.identifier, $.type_identifier)),
+      optional(seq(':', field('bounds', $.bounds))),
+    ),
 
     type_declaration: $ => seq(
       optional($.visibility_modifier),
@@ -429,6 +458,8 @@ module.exports = grammar({
       $.pointer_type,
       $.borrow_type,
       $.function_type,
+      $.optional_type,
+      $.fallible_type,
     ),
 
     _type_name: $ => choice(alias($.identifier, $.type_identifier), $.qualified_type),
@@ -469,13 +500,21 @@ module.exports = grammar({
     // The argument of a fields[...] bound: int | string | equatable + Encode.
     bound_set: $ => prec.left(seq($._type, repeat1(seq(choice('|', '+'), $._type)))),
 
+    // T? is Option[T] and T! is Result[T, Error]. A suffix applies to
+    // the whole type to its left, so the prefix types below bind
+    // tighter than it (chan T? is an optional channel), and a function
+    // type's result takes it (fn() -> int? returns an int?).
+    optional_type: $ => prec.left(-1, seq(field('element', $._type), '?')),
+
+    fallible_type: $ => prec.left(-1, seq(field('element', $._type), '!')),
+
     slice_type: $ => seq('[', ']', field('element', $._type)),
 
     array_type: $ => seq('[', field('length', $._expression), ']', field('element', $._type)),
 
     tuple_type: $ => prec(1, seq('(', commaSep($._type), ')')),
 
-    ref_type: $ => seq('ref', optional('mut'), field('element', $._type)),
+    ref_type: $ => seq(choice(seq('ref', optional('mut')), 'shared'), field('element', $._type)),
 
     weak_type: $ => seq('weak', optional('mut'), field('element', $._type)),
 
@@ -488,7 +527,7 @@ module.exports = grammar({
 
     // A C function pointer type may carry the effects a call of it
     // keeps: @noblock extern "c" fn(...).
-    function_type: $ => prec.right(1, seq(
+    function_type: $ => prec.right(-2, seq(
       optional(seq(repeat(field('effect', $.attribute)), 'extern', field('abi', $.string_literal))),
       'fn',
       '(',
@@ -555,15 +594,27 @@ module.exports = grammar({
       field('pattern', $._pattern),
       'in',
       field('iterator', $._expression),
-      field('body', $.block),
+      field('body', choice($.block, $.arrow_body)),
     ),
 
     while_statement: $ => seq(
       loopAttributes($),
       'while',
       field('condition', choice($._expression, $.let_condition)),
-      field('body', $.block),
+      field('body', choice($.block, $.arrow_body)),
     ),
+
+    // The body of an if, an else, a for or a while written => stmt: one
+    // statement, what a match arm takes or a loop (SYNTAX §8).
+    arrow_body: $ => prec.right(seq(
+      '=>',
+      choice(
+        $._expression,
+        $.assignment_statement,
+        $.send_statement,
+        ...loops($),
+      ),
+    )),
 
     loop_statement: $ => seq(loopAttributes($), 'loop', field('body', $.block)),
 
@@ -588,16 +639,19 @@ module.exports = grammar({
     // the compiler tells them apart.
     asm_statement: $ => seq('asm', members($, $.asm_block)),
 
+    // 386 is a number, as in a file suffix: the 32-bit x86's block.
     asm_block: $ => seq(
-      field('architecture', $.identifier),
+      field('architecture', choice($.identifier, $.integer_literal)),
       members($, choice($.string_literal, $.asm_operand)),
     ),
 
     asm_operand: $ => seq(
       optional(seq(field('name', $.identifier), '=')),
-      field('kind', $.identifier),
+      // in, out, lateout, inout; sym and const in a whole function,
+      // whose argument is an expression and which take no value.
+      field('kind', choice($.identifier, alias('const', $.identifier))),
       '(',
-      commaSep(choice($.identifier, $.string_literal)),
+      commaSep($._expression),
       ')',
       optional(seq(
         field('value', $._expression),
@@ -653,6 +707,7 @@ module.exports = grammar({
       $.tuple_expression,
       $.array_literal,
       $.typed_array_literal,
+      $.collection_literal,
       $.struct_literal,
       $.closure_expression,
       $.if_expression,
@@ -690,11 +745,47 @@ module.exports = grammar({
 
     array_literal: $ => seq('[', commaSep($._expression), ']'),
 
-    // []u8{1, 2}, [4]u8{}, [2][3]u8{...}
+    // [4]u8{}, [2][3]u8{...}
     typed_array_literal: $ => seq(
-      field('type', choice($.slice_type, $.array_type)),
+      field('type', $.array_type),
       field('body', $.array_elements),
     ),
+
+    // [int][1, 2], [string]{"a"}, [string, int]{"a": 1}, and with the
+    // types left out []{"a"} and []{"a": 1} (SPEC §4.2). `[A][B]` at
+    // the start of an expression is a list, never an array literal
+    // indexed; but where an array literal reads as well before a brace,
+    // `for x in [a, b] {`, it is one: the brace opens the block.
+    collection_literal: $ => choice(
+      prec.dynamic(1, seq(field('types', $.collection_types), field('body', $.list_elements))),
+      prec.dynamic(-1, seq(field('types', $.collection_types), field('body', choice($.set_elements, $.map_entries)))),
+    ),
+
+    // The types are read as the expressions a name, pkg.T and List[T]
+    // also are, so that `[a, b]` stays an array literal until what
+    // follows says otherwise; the forms no expression has are types.
+    collection_types: $ => seq('[', commaSep(choice(
+      $._expression,
+      // [[256]u16][]: a list of arrays.
+      $.array_type,
+      $.slice_type,
+      $.ref_type,
+      $.chan_type,
+      $.function_type,
+      $.pointer_type,
+      // T!, which no expression is: T? reads as the expression x? does.
+      alias($._fallible_element, $.fallible_type),
+    )), ']'),
+
+    _fallible_element: $ => seq(field('element', $._expression), '!'),
+
+    list_elements: $ => seq('[', commaSep($._expression), ']'),
+
+    set_elements: $ => seq('{', commaSep1($._expression), '}'),
+
+    map_entries: $ => seq('{', commaSep($.map_entry), '}'),
+
+    map_entry: $ => seq(field('key', $._expression), ':', field('value', $._expression)),
 
     array_elements: $ => seq('{', commaSep($._expression), '}'),
 
@@ -734,12 +825,14 @@ module.exports = grammar({
       field('parameters', $.closure_parameters),
       optional(seq('->', field('result', $._type))),
       choice(
-        seq('=>', field('body', $._expression)),
+        seq('=>', field('body', choice($._expression, ...loops($)))),
         field('body', $.block),
       ),
     )),
 
-    closure_parameters: $ => seq('(', commaSep($.closure_parameter), ')'),
+    // At the precedence of function_type, so that `fn()` is tried as
+    // both (see conflicts).
+    closure_parameters: $ => prec(-2, seq('(', commaSep($.closure_parameter), ')')),
 
     closure_parameter: $ => seq(
       field('name', $.identifier),
@@ -749,7 +842,7 @@ module.exports = grammar({
     if_expression: $ => seq(
       'if',
       field('condition', choice($._expression, $.let_condition)),
-      field('consequence', $.block),
+      field('consequence', choice($.block, $.arrow_body)),
       optional(field('alternative', $.else_clause)),
     ),
 
@@ -768,7 +861,7 @@ module.exports = grammar({
     else_clause: $ => seq(
       optional($._line_break),
       'else',
-      choice($.block, $.if_expression),
+      choice($.block, $.arrow_body, $.if_expression),
     ),
 
     match_expression: $ => seq(
@@ -784,7 +877,7 @@ module.exports = grammar({
       field('pattern', $._pattern),
       optional(field('guard', $.match_guard)),
       '=>',
-      field('body', choice($._expression, $.assignment_statement, $.send_statement)),
+      field('body', choice($._expression, $.assignment_statement, $.send_statement, ...loops($))),
     ),
 
     match_guard: $ => seq('if', $._expression),
@@ -831,15 +924,17 @@ module.exports = grammar({
       field('operand', $._expression),
     )),
 
-    ref_expression: $ => prec(PREC.unary, seq('ref', optional('mut'), $._expression)),
+    ref_expression: $ => prec(PREC.unary, seq(choice(seq('ref', optional('mut')), 'shared'), $._expression)),
 
     weak_expression: $ => prec(PREC.unary, seq('weak', $._expression)),
 
     // x as T: a conversion. It binds tighter than * and looser than a
-    // prefix operator, so -x as u8 converts -x.
+    // prefix operator, so -x as u8 converts -x. x as? T is the downcast
+    // of an interface value: the ? right after as is the operator's.
     as_expression: $ => prec.left(PREC.as, seq(
       field('value', $._expression),
       'as',
+      optional(field('downcast', '?')),
       field('type', $._type),
     )),
 
@@ -913,7 +1008,12 @@ module.exports = grammar({
       $.pointer_type,
       $.function_type,
       $.chan_type,
+      alias($.fallible_argument, $.fallible_type),
     ),
+
+    // f[int!](x): T! where a type is parsed as an expression, and ! after
+    // one is no operator. (T? there is a try_expression.)
+    fallible_argument: $ => prec(PREC.postfix, seq(field('element', $._expression), '!')),
 
     try_expression: $ => prec(PREC.postfix, seq($._expression, '?')),
 
@@ -922,8 +1022,9 @@ module.exports = grammar({
 
     _pattern: $ => choice(
       $.wildcard_pattern,
-      // A bare name binds, unless it names a constant or a variant
-      // that carries nothing: only the checker can tell.
+      // A bare name binds, unless it names a variant that carries
+      // nothing: only the checker can tell. A constant is qualified,
+      // Self.LIMIT or config.LIMIT, a variant_pattern here.
       alias($.identifier, $.binding_pattern),
       $.variant_pattern,
       $.struct_pattern,

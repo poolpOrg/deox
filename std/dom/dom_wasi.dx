@@ -7,7 +7,7 @@ pub struct Element {
 
 /// The document's element called this, as js.Value calls it, its
 /// result kept when it is not null or undefined.
-fn element(r: Result[js.Value, js.Error]) -> Option[Element] {
+fn element(r: Result[js.Value, js.Error]) -> Element? {
     match r {
         Ok(v)  => {
             let k = v.kind()
@@ -20,25 +20,27 @@ fn element(r: Result[js.Value, js.Error]) -> Option[Element] {
     }
 }
 
-@noblock fn document() -> js.Value {
-    return js.global().get("document")
-}
+/// The node of the document that v is: an event's target, say. A value
+/// that is no node is a node whose every method fails.
+@noblock pub fn Element.of(v: js.Value) -> Element => Element{ v: v }
+
+@noblock fn document() -> js.Value => js.global().get("document")
 
 @noblock fn text_value(s: string) -> List[js.Value] {
-    let mut l = List[js.Value]()
+    let mut l = [js.Value][]
     l.push(js.Value.from_string(s))
     return l
 }
 
 /// The element whose id is id, or None.
-pub fn by_id(id: string) -> Option[Element] {
+pub fn by_id(id: string) -> Element? {
     let args = text_value(id)
     return element(document().call("getElementById", args[..]))
 }
 
 /// The first element the CSS selector sel matches, or None, as when sel
 /// is not a selector.
-pub fn query(sel: string) -> Option[Element] {
+pub fn query(sel: string) -> Element? {
     let args = text_value(sel)
     return element(document().call("querySelector", args[..]))
 }
@@ -49,23 +51,31 @@ pub fn create(tag: string) -> Element {
     return element(document().call("createElement", args[..])) or panic(f"dom: no element <{tag}> can be made")
 }
 
-/// The document's body.
-pub fn body() -> Element {
-    return Element{ v: document().get("body") }
+/// The namespace of SVG's elements, for create_in.
+pub let SVG = "http://www.w3.org/2000/svg"
+
+/// A new element of the tag in a namespace, in no place of the
+/// document yet: dom.create_in(dom.SVG, "circle"). An element made by
+/// create is HTML's, and a page draws no circle for one; its name and
+/// its attributes' names are also lowered there, where SVG's keep
+/// their case (viewBox, foreignObject).
+pub fn create_in(namespace: string, tag: string) -> Element {
+    let mut args = text_value(namespace)
+    args.push(js.Value.from_string(tag))
+    return element(document().call("createElementNS", args[..])) or panic(f"dom: no element <{tag}> can be made in {namespace}")
 }
+
+/// The document's body.
+pub fn body() -> Element => Element{ v: document().get("body") }
 
 /// The element's text: its textContent.
-pub fn (e: Element) text() -> string {
-    return e.v.get("textContent").as_string() or ""
-}
+pub fn (e: Element) text() -> string => e.v.get("textContent").as_string() or ""
 
 /// Replaces what the element holds with the text s.
-pub fn (e: Element) set_text(s: string) {
-    e.v.set("textContent", js.Value.from_string(s))
-}
+pub fn (e: Element) set_text(s: string) => e.v.set("textContent", js.Value.from_string(s))
 
 /// The element's attribute name, or None when it has none.
-pub fn (e: Element) attr(name: string) -> Option[string] {
+pub fn (e: Element) attr(name: string) -> string? {
     let args = text_value(name)
     match e.v.call("getAttribute", args[..]) {
         Ok(v)  => return v.as_string()
@@ -86,7 +96,7 @@ pub fn (e: Element) set_attr(name: string, value: string) {
 
 /// Puts child last in the element, moving it from where it was.
 pub fn (e: Element) append(child: Element) {
-    let mut args = List[js.Value]()
+    let mut args = [js.Value][]
     args.push(child.v.copy())
     match e.v.call("appendChild", args[..]) {
         Ok(_)    => { }
@@ -96,25 +106,233 @@ pub fn (e: Element) append(child: Element) {
 
 /// Takes the element out of the document.
 pub fn (e: Element) remove() {
-    let none = List[js.Value]()
+    let none = [js.Value][]
     let _ = e.v.call("remove", none[..])
+}
+
+/// A new text node holding s, in no place of the document yet. It is
+/// an Element here as a node of the document is: append and insert
+/// take it, text and set_text read and change it, and it has neither
+/// attributes nor children.
+pub fn create_text(s: string) -> Element {
+    let args = text_value(s)
+    return element(document().call("createTextNode", args[..])) or panic("dom: no text node can be made")
+}
+
+/// How many nodes the element holds: its child elements and the texts
+/// between them.
+pub fn (e: Element) len() -> int => (e.v.get("childNodes").get("length").as_f64() or 0.0) as int
+
+/// The element's node at index at, an element or a text, or None when
+/// it holds fewer.
+pub fn (e: Element) child(at: int) -> Element? {
+    if at < 0 { return None }
+    let v = e.v.get("childNodes").index(at)
+    let k = v.kind()
+    if k == "null" || k == "undefined" { return None }
+    return Some(Element{ v: v })
+}
+
+/// Puts child in the element so that it is its node at index at,
+/// moving it from where it was; last when the element holds no more
+/// than at nodes.
+pub fn (e: Element) insert(at: int, child: Element) {
+    let mut args = [js.Value][]
+    args.push(child.v.copy())
+    match e.child(at) {
+        Some(next) => args.push(next.v.copy())
+        None       => args.push(js.null())
+    }
+    match e.v.call("insertBefore", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: insert: {err.message()}")
+    }
+}
+
+/// Takes every node out of the element.
+pub fn (e: Element) clear() {
+    let none = [js.Value][]
+    let _ = e.v.call("replaceChildren", none[..])
+}
+
+/// Puts other where the element is, and takes the element out.
+pub fn (e: Element) replace_with(other: Element) {
+    let mut args = [js.Value][]
+    args.push(other.v.copy())
+    match e.v.call("replaceWith", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: replace_with: {err.message()}")
+    }
+}
+
+/// Removes the element's attribute name; nothing when it has none.
+pub fn (e: Element) remove_attr(name: string) {
+    let args = text_value(name)
+    let _ = e.v.call("removeAttribute", args[..])
+}
+
+/// The element's property name, as JavaScript reads it: e[name]. An
+/// input's value and a checkbox's checked are properties: what the
+/// page shows now, where the attribute is what the document began
+/// with.
+pub fn (e: Element) property(name: string) -> js.Value => e.v.get(name)
+
+/// Sets the element's property name: e[name] = value.
+pub fn (e: Element) set_property(name: string, value: js.Value) => e.v.set(name, value)
+
+/// The element's property name when it is a string, as e[name] is;
+/// None when it is not one, or there is none.
+pub fn (e: Element) string_property(name: string) -> string? => e.v.get(name).as_string()
+
+/// The element's property name when it is a number; None otherwise.
+pub fn (e: Element) float_property(name: string) -> float? {
+    let x = e.v.get(name).as_f64()?
+    return Some(x as float)
+}
+
+/// The element's property name when it is true or false; None
+/// otherwise.
+pub fn (e: Element) bool_property(name: string) -> bool? => e.v.get(name).as_bool()
+
+/// What a field holds now, its value property: an input's text, a text
+/// area's, the value of a select's chosen option. The attribute is what
+/// the document began with; this is what the person typed or chose
+/// since. "" for an element that has no value.
+pub fn (e: Element) input_value() -> string => e.string_property("value") or ""
+
+/// Sets what a field holds now, as a person typing it would leave it,
+/// but sending no event.
+pub fn (e: Element) set_input_value(s: string) => e.v.set("value", js.Value.from_string(s))
+
+/// Whether a checkbox or a radio button is ticked now; false for an
+/// element that is neither.
+pub fn (e: Element) checked() -> bool => e.bool_property("checked") or false
+
+/// Ticks or clears a checkbox or a radio button, sending no event.
+pub fn (e: Element) set_checked(on: bool) => e.v.set("checked", js.Value.from_bool(on))
+
+/// Whether a control is disabled now; false for an element that cannot
+/// be.
+pub fn (e: Element) disabled() -> bool => e.bool_property("disabled") or false
+
+/// Disables a control, or enables it again.
+pub fn (e: Element) set_disabled(on: bool) => e.v.set("disabled", js.Value.from_bool(on))
+
+/// The index of a select's chosen option, from 0; None when none is
+/// chosen or the element is no select.
+pub fn (e: Element) selected_index() -> int? {
+    let i = e.float_property("selectedIndex")?
+    if i < 0.0 { return None }
+    return Some(i as int)
+}
+
+/// Chooses a select's option at index i, sending no event; -1 chooses
+/// none.
+pub fn (e: Element) set_selected_index(i: int) {
+    e.v.set("selectedIndex", js.Value.from_f64(i as f64))
+}
+
+/// How far the element's content is scrolled down, in pixels.
+pub fn (e: Element) scroll_top() -> float => e.float_property("scrollTop") or 0.0
+
+/// Scrolls the element's content to top pixels down, as far as it
+/// goes.
+pub fn (e: Element) set_scroll_top(top: float) {
+    e.v.set("scrollTop", js.Value.from_f64(top as f64))
+}
+
+/// How far the element's content is scrolled across, in pixels.
+pub fn (e: Element) scroll_left() -> float => e.float_property("scrollLeft") or 0.0
+
+/// Scrolls the element's content to left pixels across, as far as it
+/// goes.
+pub fn (e: Element) set_scroll_left(left: float) {
+    e.v.set("scrollLeft", js.Value.from_f64(left as f64))
+}
+
+/// The element's name, in lower case for HTML's ("div", "input") and as
+/// written for SVG's ("linearGradient"): its localName. "" for a node
+/// that is not an element, text say.
+pub fn (e: Element) tag() -> string => e.string_property("localName") or ""
+
+/// The namespace the element is in: dom.SVG for an SVG element,
+/// "http://www.w3.org/1999/xhtml" for an HTML one. "" for a node that
+/// is not an element.
+pub fn (e: Element) namespace() -> string => e.string_property("namespaceURI") or ""
+
+/// The names of the files a file input holds now, in the order the
+/// person chose them; the empty list for any other element. Their
+/// contents are read through JavaScript, with the input's property
+/// "files".
+pub fn (e: Element) file_names() -> List[string] {
+    let mut names = [string][]
+    let files = e.v.get("files")
+    // null on an input that takes no files, undefined on the others.
+    if files.kind() != "object" { return names }
+    let n = (files.get("length").as_f64() or 0.0) as int
+    for i in 0..n { names.push(files.index(i).get("name").as_string() or "") }
+    return names
+}
+
+@noblock extern "js" fn path_to(root: js.Value, node: js.Value) -> js.Value
+
+/// The way from the element down to node, a node of the document: the
+/// index of each node to take, as child takes it, the empty list when
+/// node is the element itself, and None when node is not in it. An
+/// event's target is found in a tree of the program's own by it.
+@noblock pub fn (e: Element) path_to(node: js.Value) -> List[int]? {
+    let mut path = [int][]
+    unsafe {
+        let p = path_to(e.v, node)
+        if p.kind() != "array" { return None }
+        let n = (p.get("length").as_f64() or 0.0) as int
+        for i in 0..n { path.push((p.index(i).as_f64() or 0.0) as int) }
+    }
+    return Some(path)
 }
 
 /// The element's events named name, as js.events receives them: up to
 /// cap wait, the oldest dropped when more come.
-pub fn (e: Element) events(name: string, cap: int) -> js.Events {
-    return js.events(e.v, name, cap)
-}
+pub fn (e: Element) events(name: string, cap: int) -> js.Events => js.events(e.v, name, cap)
 
 /// The element as a JavaScript value, held a second time.
-pub fn (e: Element) value() -> js.Value {
-    return e.v.copy()
-}
+pub fn (e: Element) value() -> js.Value => e.v.copy()
 
 /// The page's address: location.href.
-pub fn location() -> string {
-    return js.global().get("location").get("href").as_string() or ""
+pub fn location() -> string => js.global().get("location").get("href").as_string() or ""
+
+/// The page's address without its origin: the path, the query and the
+/// fragment, "/todos?done=1#top". It is what push and replace take.
+pub fn path() -> string {
+    let l = js.global().get("location")
+    return (l.get("pathname").as_string() or "") + (l.get("search").as_string() or "") + (l.get("hash").as_string() or "")
 }
+
+fn history(method: string, url: string) {
+    let mut args = [js.Value][]
+    args.push(js.null())
+    args.push(js.Value.from_string(""))
+    args.push(js.Value.from_string(url))
+    match js.global().get("history").call(method, args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: {method} {url}: {err.message()}")
+    }
+}
+
+/// Makes url the page's address, with no page loaded: history's
+/// pushState. The address before stays in the history, and the back
+/// button returns to it. url is a path, or relative to the address; one
+/// of another site is a panic. No popstate is heard for it: the
+/// program knows what it asked.
+pub fn push(url: string) => history("pushState", url)
+
+/// push, in place of the address before, which the back button then
+/// passes over: history's replaceState.
+pub fn replace(url: string) => history("replaceState", url)
+
+/// The window's popstate events: one each time the reader goes back or
+/// forward among the addresses push made. path is the address then.
+pub fn popstates(cap: int) -> js.Events => js.events(js.global(), "popstate", cap)
 
 /// The page's localStorage, which outlives the page.
 pub struct Storage {
@@ -122,12 +340,10 @@ pub struct Storage {
 }
 
 /// The page's localStorage.
-pub fn storage() -> Storage {
-    return Storage{ v: js.global().get("localStorage") }
-}
+pub fn storage() -> Storage => Storage{ v: js.global().get("localStorage") }
 
 /// The value stored under key, or None.
-pub fn (s: Storage) get(key: string) -> Option[string] {
+pub fn (s: Storage) get(key: string) -> string? {
     let args = text_value(key)
     match s.v.call("getItem", args[..]) {
         Ok(v)  => return v.as_string()

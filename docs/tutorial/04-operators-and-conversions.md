@@ -5,36 +5,36 @@ fn main() {
     // Integer division truncates toward zero; % keeps the dividend's sign.
     let a = -7
     let b = 2
-    print(f"{a / b} {a % b} {7 / b} {7 % b}")
+    println(f"{a / b} {a % b} {7 / b} {7 % b}")
 
     // Bits.
     let m = 0b1100
-    print(f"{m & 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 << 4} {-16 >> 2}")
+    println(f"{m & 0b1010:04b} {m | 0b1010:04b} {m ^ 0b1010:04b} {~m} {1 << 4} {-16 >> 2}")
 
     // Comparison and logic give a bool.
-    print(f"{3 < 5 && !(2 == 3)} {false || 1 >= 1}")
+    println(f"{3 < 5 && !(2 == 3)} {false || 1 >= 1}")
 
     // Floats never trap.
     let one = 1.0
     let zero = 0.0
     let nan = zero / zero
-    print(f"{one / zero} {-one / zero} {nan == nan}")
+    println(f"{one / zero} {-one / zero} {nan == nan}")
 
     // Conversions are calls on the target type.
     let small: u8 = 200
     let big = 300
     let price = 2.9
-    print(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    print(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a < b) as u64}")
+    println(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
+    println(f"{price as int} {big as float / 7.0:.3f} {true as int} {(a < b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
-    print(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
+    println(f"{u8.wrapping_add(small, 100)} {u8.saturating_add(small, 100)} {sum == None}")
 
     // Constants are exact until they land in a type.
     let k: u8 = 200 + 100 - 100
     let w: int = (1 << 70) >> 68
-    print(f"{k} {w}")
+    println(f"{k} {w}")
 }
 ```
 
@@ -96,7 +96,7 @@ fn main() {
     for _ in 0..10 {
         x += 1
     }
-    print(f"{x}")
+    println(f"{x}")
 }
 ```
 
@@ -114,7 +114,7 @@ would have had to change the answer. Each comes in `add`, `sub` and
 
 ## Floats
 
-`f32` and `f64` follow IEEE 754 and never trap: dividing by zero gives
+`float`, `f32` and `f64` follow IEEE 754 and never trap: dividing by zero gives
 an infinity, `0.0 / 0.0` is NaN, and a NaN is not equal to anything,
 itself included, which is how `nan != nan` tests for one. There is no
 `%` on floats; `math.fmod` is the remainder. `math` has the rest:
@@ -122,28 +122,25 @@ itself included, which is how `nan != nan` tests for one. There is no
 
 ## Conversions
 
-Nothing converts by itself, not even a `size` to an `int`:
+Nothing converts by itself, not even a `u32` to an `int`:
 
 ```dx fails=code/04_convert.dx
 fn main() {
-    let count: size = 3
+    let count: u32 = 3
     let total: int = 10
-    print(f"{total / count}")
+    println(f"{total / count}")
 }
 ```
 
 ```text error
-code/04_convert.dx:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
+code/04_convert.dx:4:22: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
 1 error(s)
 ```
 
-Two exceptions need no conversion, because nothing is converted in
-them. A comparison takes any two integer types and compares the
-numbers: `i < xs.len()` works for an `int` or an `offset` `i`, and is
-true when `i` is negative. And `offset`, the signed partner of `size`,
-indexes and slices as a `size` does (a negative one is out of range)
-and moves one: `pos + delta` is a `size`, and traps if it would go
-below zero.
+One exception needs no conversion, because nothing is converted in
+it. A comparison takes any two integer types and compares the
+numbers: `i < n` works for an `int` `i` and a `u32` `n`, and is true
+when `i` is negative.
 
 A conversion names the type you want after `as`. It binds tighter than
 arithmetic, so `xs.len() as int - 1` converts the length and then
@@ -154,11 +151,11 @@ subtracts, and looser than a sign, so `-n as u8` converts `-n`:
 - `u8.truncate(x)` keeps the low bits of an integer, and
   `u8.saturate(x)` clamps to the range. Every integer type has both.
   They are calls, not conversions, because they change the value.
-- `x as f64` turns an integer into a float, rounding if it must.
+- `x as float` turns an integer into a float, rounding if it must.
 - `b as int` of a `bool` is 0 or 1. The way back is a comparison, `n != 0`.
 - `r as u32` is a rune's code point and `n as rune` the rune of one.
 - A named type converts to what it is declared over and back:
-  `t as f64`, `x as Celsius`.
+  `t as float`, `x as Celsius`.
 
 Text is not a conversion: `f"{n}"` makes a string of a number, and
 `strings.parse_int(s)` reads one back, as an `Option`.

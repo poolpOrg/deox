@@ -51,6 +51,7 @@ func (c *Checker) hasStatic(t types.Type, it *types.Interface, m *types.Method) 
 	if fn.Sig == nil {
 		return "", true // its declaration has its own error
 	}
+	c.ensureModes(fn)
 	have := fn.Sig
 	if len(have.TypeParams) != len(n.Args) {
 		return fmt.Sprintf("its function %s has type parameters of its own, and the interface's has none", m.Name), false
@@ -69,8 +70,11 @@ func (c *Checker) hasStatic(t types.Type, it *types.Interface, m *types.Method) 
 	}
 	binds := map[*types.TypeParam]types.Type{}
 	for i := range want.Params {
-		if want.Params[i].Mode != have.Params[i].Mode || !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
+		if !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
 			return wrong, false
+		}
+		if why := modeFits(want.Params[i], have.Params[i], "function"); why != "" {
+			return wrong + "; " + why, false
 		}
 	}
 	if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {

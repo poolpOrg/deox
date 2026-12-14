@@ -37,25 +37,25 @@ fn main() {
     let g = task.group()
     if mode == "sleep" {
         for _ in 0..3 {
-            let held = g.copy()
+            let held = g
             g.start(fn() { if !held.is_cancelled() { nap() } })
         }
     } else if mode == "spin" {
         for i in 0..3 {
-            let held = g.copy()
+            let held = g
             g.start(fn() { if !held.is_cancelled() { discard spin(i) } })
         }
     } else if mode == "code" {
         g.start(fn() {
-            print("leaving")
+            println("leaving")
             os.exit(7)
         })
         discard <-ready
     } else if mode == "both" {
-        let held = g.copy()
+        let held = g
         g.start(fn() { if !held.is_cancelled() { os.exit(9) } })
     }
     // Long enough for the tasks to be where they will stay.
     time.sleep(20 * time.millisecond)
-    print("main returns")
+    println("main returns")
 }

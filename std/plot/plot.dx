@@ -52,21 +52,21 @@ pub enum Bins {
     /// Freedman–Diaconis and Sturges widths.
     Auto
     /// n bins of one width from the least value to the greatest.
-    Count(n: size)
+    Count(n: int)
     /// Bins of width w from the least value.
-    Width(w: f64)
+    Width(w: float)
     /// The bins between consecutive edges, which must increase; a
     /// value outside them is not counted.
-    Edges(e: List[f64])
+    Edges(e: List[float])
 }
 
 /// What keeps a chart from being drawn, and the edit that fixes it.
 pub enum Error {
     /// A series whose xs and ys (or labels and values) differ in
     /// length; what is the call that made it.
-    Lengths(what: string, xs: size, ys: size)
+    Lengths(what: string, xs: int, ys: int)
     /// A value at or below zero on a log axis: the first in series.
-    LogAxis(axis: string, series: string, index: size)
+    LogAxis(axis: string, series: string, index: int)
     /// Nothing to draw: why says what is missing, the whole message.
     Empty(why: string)
     /// An argument that does not fit: why says which, and the fix,
@@ -83,17 +83,15 @@ pub fn (e: Error) message() -> string {
     return match e {
         Lengths(what, xs, ys)        => f"plot.{what}: xs has {xs} values and ys has {ys}: a {what} needs one y for each x"
         LogAxis(axis, series, index) => f"plot.Chart.{axis}_log: series \"{series}\" has a value at or below 0 at index {index}, which a log axis cannot show; drop the values at or below zero, or keep the axis linear"
-        Empty(why)                   => why.copy()
-        Invalid(why)                 => why.copy()
+        Empty(why)                   => why
+        Invalid(why)                 => why
         Extension(path)              => f"plot.Chart.write: {path}: plot writes .svg and .png"
         Write(path, why)             => f"plot.Chart.write: {path}: {why}"
     }
 }
 
 /// The message.
-pub fn (e: Error) format() -> string {
-    return e.message()
-}
+pub fn (e: Error) format() -> string => e.message()
 
 /// One series of a chart: its points, or its labels and values, and
 /// how it is drawn.
@@ -101,11 +99,11 @@ pub struct Series {
     kind: Kind
     label: string
     paint: string
-    xs: List[f64]
-    ys: List[f64]
+    xs: List[float]
+    ys: List[float]
     names: List[string]
     shape: Marker
-    radius: f64
+    radius: float
 }
 
 /// A chart: series on one pair of axes, with a title, axis labels and
@@ -119,59 +117,51 @@ pub struct Chart {
     yname: string
     xlog: bool
     ylog: bool
-    xlimits: Option[(f64, f64)]
-    ylimits: Option[(f64, f64)]
+    xlimits: (float, float)?
+    ylimits: (float, float)?
     w: int
     h: int
     piled: bool
-    nans: size
-    err: Option[Error]
+    nans: int
+    err: Error?
 }
 
 fn empty_chart() -> Chart {
-    return Chart{ series: List[Series](), heading: "", xname: "", yname: "", xlog: false, ylog: false, xlimits: None, ylimits: None, w: 640, h: 480, piled: false, nans: 0, err: None }
+    return Chart{ series: [Series][], heading: "", xname: "", yname: "", xlog: false, ylog: false, xlimits: None, ylimits: None, w: 640, h: 480, piled: false, nans: 0, err: None }
 }
 
-fn to_list(xs: []f64) -> List[f64] {
-    let mut out = List[f64]()
+fn to_list(xs: []float) -> List[float] {
+    let mut out = [float][]
     for x in xs { out.push(x) }
     return out
 }
 
-fn new_series(kind: Kind, xs: own List[f64], ys: own List[f64]) -> Series {
-    return Series{ kind: kind, label: "", paint: "", xs: xs, ys: ys, names: List[string](), shape: Circle, radius: 3.0 }
+fn new_series(kind: Kind, xs: List[float], ys: List[float]) -> Series {
+    return Series{ kind: kind, label: "", paint: "", xs: xs, ys: ys, names: [string][], shape: Circle, radius: 3.0 }
 }
 
 /// A chart of one line through the points (xs[i], ys[i]), in order.
-pub fn line(xs: []f64, ys: []f64) -> Chart {
-    return empty_chart().line(xs, ys)
-}
+pub fn line(xs: []float, ys: []float) -> Chart => empty_chart().line(xs, ys)
 
 /// A chart of one marker at each point (xs[i], ys[i]).
-pub fn scatter(xs: []f64, ys: []f64) -> Chart {
-    return empty_chart().scatter(xs, ys)
-}
+pub fn scatter(xs: []float, ys: []float) -> Chart => empty_chart().scatter(xs, ys)
 
 /// A chart of one bar for each label, as high as its value.
-pub fn bar(labels: []string, values: []f64) -> Chart {
-    return empty_chart().bar(labels, values)
-}
+pub fn bar(labels: []string, values: []float) -> Chart => empty_chart().bar(labels, values)
 
 /// A chart of the values counted into bins.
-pub fn histogram(values: []f64, bins: Bins) -> Chart {
-    return empty_chart().histogram(values, bins)
-}
+pub fn histogram(values: []float, bins: Bins) -> Chart => empty_chart().histogram(values, bins)
 
 // The chart, with err kept if it has none yet: the first error is the
 // one svg and write return.
-fn (c: own Chart) fail(e: own Error) -> Chart {
+fn (c: Chart) fail(e: Error) -> Chart {
     let mut d = c
     if d.err.is_none() { d.err = Some(e) }
     return d
 }
 
 /// The chart, with a line through (xs[i], ys[i]) added.
-pub fn (c: own Chart) line(xs: []f64, ys: []f64) -> Chart {
+pub fn (c: Chart) line(xs: []float, ys: []float) -> Chart {
     if xs.len() != ys.len() { return c.fail(Lengths(what: "line", xs: xs.len(), ys: ys.len())) }
     let mut d = c
     d.series.push(new_series(Line, to_list(xs), to_list(ys)))
@@ -179,7 +169,7 @@ pub fn (c: own Chart) line(xs: []f64, ys: []f64) -> Chart {
 }
 
 /// The chart, with a marker at each (xs[i], ys[i]) added.
-pub fn (c: own Chart) scatter(xs: []f64, ys: []f64) -> Chart {
+pub fn (c: Chart) scatter(xs: []float, ys: []float) -> Chart {
     if xs.len() != ys.len() { return c.fail(Lengths(what: "scatter", xs: xs.len(), ys: ys.len())) }
     let mut d = c
     d.series.push(new_series(Scatter, to_list(xs), to_list(ys)))
@@ -188,10 +178,10 @@ pub fn (c: own Chart) scatter(xs: []f64, ys: []f64) -> Chart {
 
 /// The chart, with a bar for each label added: beside the bars of the
 /// series before it, or on them once stacked is called.
-pub fn (c: own Chart) bar(labels: []string, values: []f64) -> Chart {
+pub fn (c: Chart) bar(labels: []string, values: []float) -> Chart {
     if labels.len() != values.len() { return c.fail(Invalid(f"plot.bar: labels has {labels.len()} values and values has {values.len()}: a bar needs one value for each label")) }
-    let mut s = new_series(Bar, List[f64](), to_list(values))
-    for l in labels { s.names.push(l.copy()) }
+    let mut s = new_series(Bar, [float][], to_list(values))
+    for l in labels { s.names.push(l) }
     let mut d = c
     d.series.push(s)
     return d
@@ -200,7 +190,7 @@ pub fn (c: own Chart) bar(labels: []string, values: []f64) -> Chart {
 /// The chart, with the values counted into bins added. A NaN is not
 /// counted, nor is a value outside Bins.Edges; dropped says how many
 /// were left out.
-pub fn (c: own Chart) histogram(values: []f64, bins: Bins) -> Chart {
+pub fn (c: Chart) histogram(values: []float, bins: Bins) -> Chart {
     let mut d = c
     match count_bins(values, bins) {
         Ok(hb) => {
@@ -215,17 +205,17 @@ pub fn (c: own Chart) histogram(values: []f64, bins: Bins) -> Chart {
 
 /// The chart, its last series named name, which is its entry in the
 /// legend.
-pub fn (c: own Chart) name(name: string) -> Chart {
+pub fn (c: Chart) name(name: string) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.name: the chart has no series to name")) }
-    d.series[n - 1].label = name.copy()
+    d.series[n - 1].label = name
     return d
 }
 
 /// The chart, its last series drawn in color, written #rrggbb. A
 /// series without one takes the next of the Okabe-Ito palette.
-pub fn (c: own Chart) color(color: string) -> Chart {
+pub fn (c: Chart) color(color: string) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.color: the chart has no series to color")) }
@@ -235,7 +225,7 @@ pub fn (c: own Chart) color(color: string) -> Chart {
 }
 
 /// The chart, its last series drawn with markers of shape m.
-pub fn (c: own Chart) marker(m: Marker) -> Chart {
+pub fn (c: Chart) marker(m: Marker) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.marker: the chart has no series")) }
@@ -245,7 +235,7 @@ pub fn (c: own Chart) marker(m: Marker) -> Chart {
 
 /// The chart, its last series' markers r pixels in radius (3 by
 /// default).
-pub fn (c: own Chart) radius(r: f64) -> Chart {
+pub fn (c: Chart) radius(r: float) -> Chart {
     let mut d = c
     let n = d.series.len()
     if n == 0 { return d.fail(Invalid("plot.Chart.radius: the chart has no series")) }
@@ -255,29 +245,29 @@ pub fn (c: own Chart) radius(r: f64) -> Chart {
 }
 
 /// The chart, with title above it.
-pub fn (c: own Chart) title(title: string) -> Chart {
+pub fn (c: Chart) title(title: string) -> Chart {
     let mut d = c
-    d.heading = title.copy()
+    d.heading = title
     return d
 }
 
 /// The chart, with label under its x axis.
-pub fn (c: own Chart) x_label(label: string) -> Chart {
+pub fn (c: Chart) x_label(label: string) -> Chart {
     let mut d = c
-    d.xname = label.copy()
+    d.xname = label
     return d
 }
 
 /// The chart, with label beside its y axis.
-pub fn (c: own Chart) y_label(label: string) -> Chart {
+pub fn (c: Chart) y_label(label: string) -> Chart {
     let mut d = c
-    d.yname = label.copy()
+    d.yname = label
     return d
 }
 
 /// The chart, its x axis in powers of ten. A value at or below zero
 /// on it is an error.
-pub fn (c: own Chart) x_log() -> Chart {
+pub fn (c: Chart) x_log() -> Chart {
     let mut d = c
     d.xlog = true
     return d
@@ -285,7 +275,7 @@ pub fn (c: own Chart) x_log() -> Chart {
 
 /// The chart, its y axis in powers of ten. A value at or below zero
 /// on it is an error.
-pub fn (c: own Chart) y_log() -> Chart {
+pub fn (c: Chart) y_log() -> Chart {
     let mut d = c
     d.ylog = true
     return d
@@ -293,7 +283,7 @@ pub fn (c: own Chart) y_log() -> Chart {
 
 /// The chart, its x axis from lo to hi whatever the data; what falls
 /// outside is clipped.
-pub fn (c: own Chart) x_range(lo: f64, hi: f64) -> Chart {
+pub fn (c: Chart) x_range(lo: float, hi: float) -> Chart {
     if !(lo < hi) { return c.fail(Invalid(f"plot.Chart.x_range: from {lo} to {hi}; give lo below hi")) }
     let mut d = c
     d.xlimits = Some((lo, hi))
@@ -302,7 +292,7 @@ pub fn (c: own Chart) x_range(lo: f64, hi: f64) -> Chart {
 
 /// The chart, its y axis from lo to hi whatever the data; what falls
 /// outside is clipped.
-pub fn (c: own Chart) y_range(lo: f64, hi: f64) -> Chart {
+pub fn (c: Chart) y_range(lo: float, hi: float) -> Chart {
     if !(lo < hi) { return c.fail(Invalid(f"plot.Chart.y_range: from {lo} to {hi}; give lo below hi")) }
     let mut d = c
     d.ylimits = Some((lo, hi))
@@ -310,7 +300,7 @@ pub fn (c: own Chart) y_range(lo: f64, hi: f64) -> Chart {
 }
 
 /// The chart, width by height pixels (640 by 480 by default).
-pub fn (c: own Chart) resize(width: int, height: int) -> Chart {
+pub fn (c: Chart) resize(width: int, height: int) -> Chart {
     if width < 100 || height < 100 { return c.fail(Invalid(f"plot.Chart.resize: {width}x{height} leaves no room to draw; give at least 100x100")) }
     let mut d = c
     d.w = width
@@ -320,7 +310,7 @@ pub fn (c: own Chart) resize(width: int, height: int) -> Chart {
 
 /// The chart, its bar series piled on each other in each category
 /// instead of side by side.
-pub fn (c: own Chart) stacked() -> Chart {
+pub fn (c: Chart) stacked() -> Chart {
     let mut d = c
     d.piled = true
     return d
@@ -328,9 +318,7 @@ pub fn (c: own Chart) stacked() -> Chart {
 
 /// How many values the chart's histograms left out: NaNs, and values
 /// outside Bins.Edges.
-pub fn (c: Chart) dropped() -> size {
-    return c.nans
-}
+pub fn (c: Chart) dropped() -> int => c.nans
 
 /// The chart as one line: its kind, its series and its size.
 pub fn (c: Chart) format() -> string {
@@ -339,13 +327,11 @@ pub fn (c: Chart) format() -> string {
 }
 
 /// The chart as an SVG 1.1 document, or why it cannot be drawn.
-pub fn (c: Chart) svg() -> Result[string, Error] {
-    return render(c)
-}
+pub fn (c: Chart) svg() -> string! => render(c)
 
 /// The chart as a PNG: 8-bit RGB, the SVG's pixels, drawn by plot
 /// itself so that the bytes depend on the chart alone.
-pub fn (c: Chart) png() -> Result[string, Error] {
+pub fn (c: Chart) png() -> string! {
     let svg = render(c)?
     let img = rasterize(svg, c.w, c.h)
     return Ok(encode_png(img.w, img.h, img.pix))
@@ -355,7 +341,7 @@ pub fn (c: Chart) png() -> Result[string, Error] {
 /// and format's line under text/plain. A chart that cannot be drawn
 /// is its error, as text.
 pub fn (c: Chart) mime_bundle() -> Map[string, string] {
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     m.insert("text/plain", c.format())
     match c.svg() {
         Ok(s)  => m.insert("image/svg+xml", s)
@@ -366,7 +352,7 @@ pub fn (c: Chart) mime_bundle() -> Map[string, string] {
 
 fn is_hex_color(s: string) -> bool {
     if s.len() != 7 || s[0] != '#' { return false }
-    for i in 1..7 as size {
+    for i in 1..7 as int {
         let b = s[i]
         let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
         if !ok { return false }
@@ -375,12 +361,12 @@ fn is_hex_color(s: string) -> bool {
 }
 
 fn strings_lower(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
         if b >= 'A' && b <= 'Z' { sb.push_byte(b + 32) } else { sb.push_byte(b) }
     }
-    return sb.into_string()
+    return sb
 }
 
 // The palette of Okabe and Ito, readable by the common forms of color
@@ -396,11 +382,9 @@ let palette: [8]string = [
     "#000000",
 ]
 
-fn (s: Series) color_at(i: size) -> string {
-    if s.paint != "" { return s.paint.copy() }
-    return palette[i % 8].copy()
+fn (s: Series) color_at(i: int) -> string {
+    if s.paint != "" { return s.paint }
+    return palette[i % 8]
 }
 
-fn finite(x: f64) -> bool {
-    return !math.is_nan(x) && !math.is_inf(x)
-}
+fn finite(x: float) -> bool => !math.is_nan(x) && !math.is_inf(x)

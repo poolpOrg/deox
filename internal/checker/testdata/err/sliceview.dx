@@ -20,32 +20,32 @@ enum Either {
 let mut kept: []int  // ERROR "cannot be kept in a package-level value"
 
 fn ints(n: int) -> List[int] {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 0..n { xs.push(i) }
     return xs
 }
 
-fn (b: Box) view() -> borrow []int { return b.items[..] }
+fn (b: Box) view() -> []int { return b.items[..] }
 
-fn tail(xs: []int) -> borrow []int { return xs[1..] }
+fn tail(xs: []int) -> []int { return xs[1..] }
 
 fn grow(xs: mut List[int]) { xs.push(1) }
 
-fn eat(xs: own List[int]) { discard xs }
+fn eat(xs: List[int]) { discard xs }
 
-fn pick[T](a: T, b: T) -> borrow T from a { return a }
+fn pick[T](a: T, b: T) -> borrow T from a { return a }  // ERROR "pick returns its parameter a whole"
 
-fn owned() -> []int {  // ERROR "declare it '-> borrow []int'"
+fn owned() -> []int {  // ERROR "owned returns a slice, which views what it is given, and it borrows nothing: return a List"
     let xs = ints(4)
-    return xs[..]  // ERROR "cannot return a borrow as an owned value"
+    return xs[..]
 }
 
-fn of_a_local(n: int) -> borrow []int {  // ERROR "has no borrowed parameter to borrow from"
+fn of_a_local(n: int) -> []int {  // ERROR "of_a_local returns a slice, which views what it is given, and it borrows nothing"
     let xs = ints(n)
     return xs[..]
 }
 
-fn not_from_it(a: []int) -> borrow []int {
+fn not_from_it(a: []int) -> []int {
     let ys = ints(3)
     let mut s = a
     s = ys[..]
@@ -62,8 +62,8 @@ fn in_a_local() {
     xs.push(3)    // ERROR "cannot call push on xs while s borrows from it"
     grow(&xs)     // ERROR "cannot borrow mutably xs while s borrows from it"
     xs = ints(5)  // ERROR "cannot assign to xs while s borrows from it"
-    eat(xs)       // ERROR "cannot move xs while s borrows from it"
-    print(f"{s[0]}")
+    eat(xs)
+    println(f"{s[0]}")
 }
 
 fn of_a_field() {
@@ -72,7 +72,7 @@ fn of_a_field() {
     let t = b.view()
     b.items.push(3)                  // ERROR "cannot call push on b.items while"
     b = Box{ items: ints(1), n: 1 }  // ERROR "cannot assign to b while"
-    print(f"{s[0]} {t[0]}")
+    println(f"{s[0]} {t[0]}")
 }
 
 fn of_a_slice() {
@@ -81,7 +81,7 @@ fn of_a_slice() {
     let t = tail(s)
     let u = t[1..]
     xs.clear()  // ERROR "cannot call clear on xs while"
-    print(f"{u[0]}")
+    println(f"{u[0]}")
 }
 
 fn reassigned() {
@@ -94,7 +94,7 @@ fn reassigned() {
     let mut late: []int
     late = xs[1..]
     xs.clear()  // ERROR "cannot call clear on xs while"
-    print(f"{s[0]} {late.len()}")
+    println(f"{s[0]} {late.len()}")
 }
 
 fn outlived() {
@@ -114,7 +114,7 @@ fn outlived() {
         let a = [1, 2, 3]
         a[..]  // ERROR "this value borrows from a, which is destroyed at the end of this block"
     }
-    print(f"{s.len()} {t.len()} {u.len()}")
+    println(f"{s.len()} {t.len()} {u.len()}")
 }
 
 fn joined() {
@@ -131,9 +131,9 @@ fn stored() {
     let mut xs = ints(4)
     let o = Some(xs[..])           // ERROR "cannot be kept in an enum value"
     let t = (xs[..], 1)            // ERROR "cannot be kept in a tuple"
-    let a = [xs[..]]               // ERROR "cannot be kept in an array"
+    let a = [xs[..]]               // ERROR "cannot be kept in a generic type"
     let r = ref xs[..]             // ERROR "cannot be kept in a counted object"
-    let mut all = List[[]int]()    // ERROR "cannot be kept in a generic type"
+    let mut all = [[]int][]    // ERROR "cannot be kept in a generic type"
     let ch = chan []int(1)         // ERROR "cannot be kept in a channel"
     let p = pick(xs[..], xs[1..])  // ERROR "cannot be kept in a generic type"
 }
@@ -154,8 +154,8 @@ fn spawned() {
 
 fn from_closure() {
     let xs = ints(4)
-    let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "cannot return a borrow of parameter v as an owned value"
-    print(f"{f(xs[..]).len()}")
+    let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "a closure's result cannot be a slice"
+    println(f"{f(xs[..]).len()}")
 }
 
 fn main() {
@@ -172,5 +172,5 @@ fn main() {
     let mut s = xs[..]
     let zs = ints(2)
     repoint(&s, zs[..])
-    print(f"{owned().len()} {of_a_local(2).len()} {not_from_it(xs).len()} {captured()()}")
+    println(f"{owned().len()} {of_a_local(2).len()} {not_from_it(xs).len()} {captured()()}")
 }

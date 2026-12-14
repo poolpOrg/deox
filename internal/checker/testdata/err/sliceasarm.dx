@@ -1,0 +1,23 @@
+// A []T is viewed only where T is one type (SPEC §4.4).
+fn takes(xs: []f64) -> int => xs.len()
+
+fn a[T: numeric](xs: []T) -> int {
+    return takes(xs as []f64)  // ERROR "cannot convert []T to []f64: a []T is viewed where T is one type: in an arm of match type T that names it alone, float => ... x as []f64"
+}
+
+fn b[T: numeric](xs: []T) -> int {
+    match type T {
+        float | f64 => return takes(xs as []f64)  // ERROR "a []T is viewed where T is one type"
+        f32         => return takes(xs as []f64)  // ERROR "cannot convert []T to []f64: a slice is viewed as another only between []float and []f64 and between []int and []i64"
+        _           => return takes(xs as []f64)  // ERROR "a []T is viewed where T is one type"
+    }
+}
+
+fn c[T: numeric, U: numeric](xs: []T, ys: []U) -> int {
+    match type T {
+        float => return takes(ys as []f64)  // ERROR "a []U is viewed where U is one type"
+        _     => return 0
+    }
+}
+
+fn main() { }

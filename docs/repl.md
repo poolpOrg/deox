@@ -14,7 +14,7 @@ Issue: [#82](https://github.com/poolpOrg/deox/issues/82).
 ## Why
 
 The website's page for mathematicians (htdocs/personas.html) says
-deoxlang is not yet a fit for anyone who needs a REPL. Exploring a
+deox is not yet a fit for anyone who needs a REPL. Exploring a
 formula, checking a library's answer on a few inputs, or learning the
 language a line at a time all want a loop that answers in well under
 a second, keeps what was defined, and says what type each thing is.
@@ -97,13 +97,13 @@ body, grown by an input at a time, and checked as a whole after each.
 
 ```text
 deox> import "math"
-deox> fn area(r: f64) -> f64 { return math.pi * r * r }
-fn area(r: f64) -> f64
+deox> fn area(r: float) -> float { return math.pi * r * r }
+fn area(r: float) -> float
 deox> let a = area(2.0)
-a: f64 = 12.5664
+a: float = 12.5664
 deox> a / 4.0
-f64 = 3.14159
-deox> let mut xs = List[int]()
+float = 3.14159
+deox> let mut xs = [int][]
 xs: List[int] = []
 deox> for i in 0..5 { xs.push(i * i) }
 deox> xs

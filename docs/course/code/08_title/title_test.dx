@@ -1,0 +1,18 @@
+@test fn changes_the_name() {
+    let mut name = "Hopper"
+    add_title(&name, "Dr")
+    assert(name == "Dr Hopper", name)
+}
+
+@test fn titles_stack_up() {
+    let mut name = "Lovelace"
+    add_title(&name, "Countess")
+    add_title(&name, "the")
+    assert(name == "the Countess Lovelace", name)
+}
+
+@test fn titled_returns_a_new_name() {
+    let name = "Hopper"
+    assert(titled(name, "Admiral") == "Admiral Hopper", titled(name, "Admiral"))
+    assert(name == "Hopper", name)
+}

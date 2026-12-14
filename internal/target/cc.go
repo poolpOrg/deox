@@ -184,6 +184,15 @@ func (t Target) ThreadFlags() []string {
 // out of line for a stack overflow are all alike, so every overflow
 // was reported in whichever function came first. On Android: liblog,
 // to which a panic's message is written as well.
+//
+// On every ELF system, whatever the build's hardening: every symbol
+// bound at start-up (-z now). Bound lazily, the first call into a
+// function of the C library goes through the dynamic linker's
+// resolver, which saves the vector registers in a frame of its own
+// some kilobytes under the caller, a secret's words among them, where
+// the stack scrub does not reach (docs/secrets.md, #1510). deox build,
+// deox run, deox test's test, bench and fuzz binaries and the REPL's
+// all link with these.
 func (t Target) LDFlags() []string {
 	switch t.Resolve().OS {
 	case "windows":
@@ -192,14 +201,17 @@ func (t Target) LDFlags() []string {
 		return []string{"-Wl,-no_deduplicate"}
 	case "android":
 		// A panic's message goes to logcat too (deox.c, dx_panic_log).
-		return []string{"-llog"}
+		return []string{"-llog", "-Wl,-z,now"}
+	}
+	if t.FreeRuntime() {
+		return nil
 	}
 	if t.Resolve().Arch == "386" {
 		// An 8-byte atomic on i386, whose 8-byte numbers are aligned to
 		// 4 in a struct, is libatomic's call (cmpxchg8b within).
-		return []string{"-latomic"}
+		return []string{"-latomic", "-Wl,-z,now"}
 	}
-	return nil
+	return []string{"-Wl,-z,now"}
 }
 
 // HardenFlags are the exploit mitigations every build of a hosted
@@ -292,6 +304,17 @@ func (t Target) GCFlags() []string {
 		return nil
 	}
 	return []string{"-Wl,--gc-sections"}
+}
+
+// HostCCEnv is the C compiler a host build uses, as the driver chooses
+// it (cmd/deox's selectToolchain): $CC when it is set, else HostCC. The
+// test harnesses take theirs from here, so that `CC=clang go test` runs
+// clang and not cc (#1708).
+func HostCCEnv(has func(string) bool) string {
+	if cc := os.Getenv("CC"); cc != "" {
+		return cc
+	}
+	return HostCC(has)
 }
 
 // HostCC is the C compiler of this machine when nothing names one: cc,

@@ -39,8 +39,8 @@ import "task"
     // worker before this one reads the clock.
     let again = now()
     let g = task.group()
-    let closer = stop.copy()
-    g.start(fn() { stop_after(milliseconds(20), closer.copy()) })
+    let closer = stop
+    g.start(fn() { stop_after(milliseconds(20), closer) })
     assert(!sleep_or(seconds(30), stop), "the channel ended it")
     let took = since(again).millis()
     assert(took >= 20 && took < 5000, f"when it closed, not at the time ({took} ms)")
@@ -62,8 +62,8 @@ import "task"
     let from = now()
     let g = task.group()
     for i in 0..64 {
-        let to = done.copy()
-        g.start(fn() { sleeper(from, milliseconds((i * 37) % 64 + 1), to.copy()) })
+        let to = done
+        g.start(fn() { sleeper(from, milliseconds((i * 37) % 64 + 1), to) })
     }
     let mut last = 0
     for _ in 0..64 {
@@ -95,12 +95,12 @@ import "task"
     slow.stop()
 }
 
-fn stop_after(d: Duration, stop: own chan ()) {
+fn stop_after(d: Duration, stop: chan ()) {
     sleep(d)
     close(stop)
 }
 
-fn sleeper(from: int, d: Duration, done: own chan int) {
+fn sleeper(from: int, d: Duration, done: chan int) {
     sleep(d)
     done <- since(from).millis()
 }

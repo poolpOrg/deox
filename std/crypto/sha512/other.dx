@@ -1,13 +1,9 @@
-// Where the CPU has no SHA-512 instructions deoxlang compiles for, the
+// Where the CPU has no SHA-512 instructions deox compiles for, the
 // portable compression is the only one. amd64 has a kernel of its own
 // on AVX2 and BMI2 (sha512_amd64.dx); Intel's SHA512 instructions
 // (VSHA512RNDS2) have no intrinsic yet.
 @build(arch != "arm64" && arch != "amd64")
 
-fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
-    return false
-}
+fn blocks_fast(st: mut [8]u64, data: string, at: int, n: int) -> bool => false
 
-fn compress1(st: mut [8]u64, m: [16]u64) {
-    compress(&st, m)
-}
+fn compress1(st: mut [8]u64, m: [16]u64) => compress(&st, m)

@@ -128,7 +128,7 @@ var basicC = map[types.BasicKind]string{
 	types.Bool: "bool", types.Int: "int64_t", types.Uint: "uint64_t", types.Size: "uint64_t", types.Offset: "int64_t",
 	types.I8: "int8_t", types.I16: "int16_t", types.I32: "int32_t", types.I64: "int64_t",
 	types.U8: "uint8_t", types.U16: "uint16_t", types.U32: "uint32_t", types.U64: "uint64_t",
-	types.F32: "float", types.F64: "double", types.Rune: "int32_t",
+	types.F32: "float", types.F64: "double", types.Float: "double", types.Rune: "int32_t",
 	types.F16: "_Float16", types.BF16: "__bf16",
 }
 

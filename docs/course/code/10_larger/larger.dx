@@ -1,0 +1,7 @@
+/// checks_larger tests a function that should return the larger of two
+/// numbers, and either one when they are equal. It returns true when
+/// the function passes every test you gave it, and false when it fails
+/// one.
+fn checks_larger(larger: fn(int, int) -> int) -> bool {
+    panic("todo: checks_larger")
+}

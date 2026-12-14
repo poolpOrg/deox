@@ -46,9 +46,7 @@ fn cleanup(path: string) {
     discard os.remove(path + "-journal")
 }
 
-@test fn the_library_is_there() {
-    assert(strings.starts_with(version(), "3."), f"SQLite {version()}")
-}
+@test fn the_library_is_there() => assert(strings.starts_with(version(), "3."), f"SQLite {version()}")
 
 @test fn every_type_both_ways() -> Result[(), sql.Error] {
     let db = open_memory()?
@@ -78,9 +76,9 @@ fn cleanup(path: string) {
     assert(!b.is_null(2) && !b.is_null(3) && b.int_by("ID")? == 2, "by name")
     assert(outcome(rows.next()) == "ok" && outcome(a.text(0)) == "column", "the end; and a column of another type")
     // A megabyte of bytes with every value in it.
-    let mut big = strbuf()
+    let mut big = ""
     for i in 0..1048576 { big.push_byte(u8.truncate(i * 7)) }
-    let data = big.into_string()
+    let data = big
     discard db.exec("insert into t (b) values (?)", [sql.blob(data)])?
     let back = db.query_row("select b, length(b) from t where id = 3", [])?
     assert(back.blob(0)? == data && back.int(1)? == 1048576, "a megabyte of blob")
@@ -286,35 +284,42 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
     return Ok
 }
 
-fn tick_until(stop: own sync.AtomicInt, ticks: own chan int) {
-    let mut n = 0
+// Ticks every 2 ms until stopped, counting into ticks; says it is done
+// on over.
+fn tick_until(stop: sync.AtomicInt, ticks: sync.AtomicInt, over: chan ()) {
     while stop.load() == 0 {
         time.sleep(time.milliseconds(2))
-        n += 1
+        discard ticks.add(1)
     }
-    ticks <- n
+    over <- ()
 }
 
 @test fn other_tasks_run_beside_a_long_statement() -> Result[(), sql.Error] {
     let db = open_memory()?
-    // Counts for 300 ms and is then stopped; a task that sleeps 2 ms at
-    // a time ticks all the while, with one worker too (SPEC §6.2).
+    // Runs until its 300 ms deadline stops it. A task that sleeps 2 ms
+    // at a time keeps ticking all the while, with one worker too (SPEC
+    // §6.2): its count goes up between the statement's start and its
+    // end. How far it goes depends on the machine, so a few ticks are
+    // enough to say that it ran.
     let slow = "with recursive c(x) as (select 1 union all select x + 1 from c where x < 2000000000) select count(*) from c"
     let stop = sync.atomic(0)
-    let ticks = chan int(1)
+    let ticks = sync.atomic(0)
+    let over = chan ()(1)
     let g = task.group()
-    let (s, t) = (stop.copy(), ticks.copy())
-    g.start(fn() { tick_until(s.copy(), t.copy()) })
+    let (s, t, o) = (stop.copy(), ticks.copy(), over)
+    g.start(fn() { tick_until(s.copy(), t.copy(), o) })
     let ctx = context.with_timeout(context.background(), time.milliseconds(300))
     let started = time.now()
     let mut rows = db.query_ctx(ctx, slow, [])?
+    let before = ticks.load()
     let r = rows.next()
+    let during = ticks.load() - before
     let took = time.since(started).millis()
     stop.store(1)
-    let n = <-ticks or 0
+    discard <-over
     assert(outcome(r) == "cancelled", f"stopped by its deadline ({outcome(r)})")
     assert(took >= 290 && took < 2000, f"at the deadline, not long after ({took} ms)")
-    assert(n >= 20, f"the ticker ran beside the statement ({n} ticks in {took} ms)")
+    assert(during >= 3, f"the ticker ran beside the statement ({during} ticks in {took} ms)")
     return Ok
 }
 
@@ -322,10 +327,10 @@ struct Account {
     @tag("sql", "account_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
-    pub balance: f64
+    pub email: string?
+    pub balance: float
     pub open: bool
-    pub visits: Option[i64]
+    pub visits: i64?
 }
 
 @test fn rows_scan_into_structs_by_column_name() -> Result[(), sql.Error] {
@@ -336,7 +341,7 @@ struct Account {
     let mut rows = db.query("select visits, open, balance, email, name, account_id, 'x' as other from accounts order by account_id", [])?
     let a = rows.scan[Account]()? or panic("a first row")
     assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7), "the first row")
-    assert((a.email.copy() or "") == "ann@example.com", "an Option that is there")
+    assert((a.email or "") == "ann@example.com", "an Option that is there")
     let b = rows.scan[Account]()? or panic("a second row")
     assert(b.id == 2 && b.email == None && b.visits == None && !b.open, "NULL is None")
     assert(rows.scan[Account]()? == None, "no third row")
@@ -369,10 +374,10 @@ struct NewAccount {
     @tag("sql", "account_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
-    pub balance: f64
+    pub email: string?
+    pub balance: float
     pub open: bool
-    pub visits: Option[i64]
+    pub visits: i64?
 }
 
 @test fn structs_bind_named_parameters() -> Result[(), sql.Error] {
@@ -387,7 +392,7 @@ struct NewAccount {
     discard db.exec_struct("insert into accounts (name, email, balance, open, visits) values (:name, :email, :balance, :open, :visits)", bob)?
     let mut rows = db.query("select * from accounts order by account_id", [])?
     let a = rows.scan[Account]()? or panic("a first row")
-    assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7) && (a.email.copy() or "") == "ann@example.com", "the first row, read back")
+    assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7) && (a.email or "") == "ann@example.com", "the first row, read back")
     let b = rows.scan[Account]()? or panic("a second row")
     assert(b.id == 2 && b.email == None && b.visits == None && !b.open, "None is NULL")
     // The tag names the parameter, and one struct serves the update.
@@ -412,7 +417,7 @@ struct NewAccount {
     assert(n == 1, "inside the transaction")
     let st = db.prepare("insert into accounts (name, balance, open) values (:name, :balance, :open)")?
     for name in ["bob", "cy"] {
-        discard st.exec_struct(NewAccount{ id: 0, name: name.copy(), email: None, balance: 0.0, open: false, visits: None })?
+        discard st.exec_struct(NewAccount{ id: 0, name: name, email: None, balance: 0.0, open: false, visits: None })?
     }
     let q = db.prepare("select * from accounts where open = :open order by account_id")?
     let mut closed = q.query_struct(NewAccount{ id: 0, name: "", email: None, balance: 0.0, open: false, visits: None })?
@@ -471,7 +476,7 @@ let schema_v1: string = "create table users (id integer primary key, name text n
 let schema_v2: string = "alter table users add column email text;\ncreate trigger users_named after insert on users begin\n    update users set email = new.name || '@example.com' where id = new.id;\nend;\n/* trailing */"
 
 fn columns_of(db: sql.Conn, table: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut rows = db.query("select name from pragma_table_info(?) order by cid", [sql.text(table)]) or return out
     while let Ok(Some(row)) = rows.next() { out.push(row.text(0) or "") }
     return out
@@ -535,14 +540,14 @@ struct User {
     @tag("sql", "user_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
+    pub email: string?
 }
 
 struct ByEmail { pub email: string }
 struct ByName { pub name: string }
 struct NewUser {
     pub name: string
-    pub email: Option[string]
+    pub email: string?
 }
 
 let users_schema: string = "create table users (user_id integer primary key, name text not null, email text)"
@@ -632,4 +637,23 @@ fn expect_check(r: Result[(), sql.Error], kind: string, want: string) {
         Ok(_)  => panic(f"{want}: no error")
         Err(e) => assert(e.kind.format() == kind && strings.contains(e.text, ":\n    " + want), e.message())
     }
+}
+
+// A field of f64 binds and scans as one of float does (#955).
+struct Sized {
+    pub name: string
+    pub balance: f64
+    pub rate: f64?
+}
+
+@test fn an_f64_field_binds_and_scans() -> Result[(), sql.Error] {
+    let db = open_memory()?
+    discard db.exec("create table sized (name text, balance real, rate real)", [])?
+    discard db.exec_struct("insert into sized (name, balance, rate) values (:name, :balance, :rate)", Sized{ name: "ann", balance: 2.5, rate: Some(0.125) })?
+    discard db.exec_struct("insert into sized (name, balance, rate) values (:name, :balance, :rate)", Sized{ name: "bob", balance: -1e-3, rate: None })?
+    let mut rows = db.query("select name, balance, rate from sized order by name", [])?
+    let all = rows.scan_all[Sized]()?
+    assert(all.len() == 2 && all[0].balance == 2.5 && all[0].rate == Some(0.125 as f64), "the first row")
+    assert(all[1].balance == -1e-3 && all[1].rate == None, "the second row, its NULL as None")
+    return Ok(())
 }

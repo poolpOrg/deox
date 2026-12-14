@@ -12,7 +12,7 @@ import (
 )
 
 // bindCommand is `deox bind`: the declarations of a C header as
-// deoxlang, written by internal/bind and formatted as deox fmt would.
+// deox, written by internal/bind and formatted as deox fmt would.
 func bindCommand(args []string, stdout, stderr io.Writer) int {
 	const use = "usage: deox bind [-l LIB] [-prefix NAME] [-all] [-effects] [-dir DIR] [-I DIR] [-D NAME[=VALUE]] [-o FILE] HEADER"
 	opts := bind.Options{Clang: os.Getenv("DEOX_CLANG")}

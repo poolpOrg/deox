@@ -7,14 +7,14 @@ import "task"
 
 fn main() -> Result[(), Error] {
     with f = os.open("/etc/hostname")? {  // ERROR "with binds a task scope or an arena, a region nothing may leave; f is a os.File: bind it with let f = ..."
-        print(f.read_all()?)
+        println(f.read_all()?)
     }
     with s = task.scope() {
         s.start(fn() { return Ok })
         s.wait()?
     }
     with a = arena.new() {
-        print("arena")
+        println("arena")
     }
     return Ok
 }

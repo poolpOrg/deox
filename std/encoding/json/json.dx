@@ -2,7 +2,7 @@
 // encoder that writes object keys in sorted order so output is stable.
 //
 //   let v = json.parse(text)?
-//   if let Some(name) = v.get("name") { print(name.as_string() or "") }
+//   if let Some(name) = v.get("name") { println(name.as_string() or "") }
 //   let out = v.encode()
 //
 // The parser is meant for text from anywhere. Whatever the input, it
@@ -43,7 +43,7 @@ pub enum Value {
     Bool(bool)
     /// Every number is an f64, so an integer beyond 2^53 loses its low
     /// digits. Parsed, it is finite.
-    Number(f64)
+    Number(float)
     /// A string, unescaped: the text itself, not its JSON spelling. Parsed,
     /// it is valid UTF-8.
     String(string)
@@ -57,10 +57,10 @@ pub enum Value {
 /// Why a text is not JSON, or not JSON this parser will take.
 pub enum Error {
     /// What was wrong and the byte offset in the text where it was noticed.
-    Syntax(at: size, msg: string)
+    Syntax(at: int, msg: string)
     /// The array or object opening at byte at would be nested deeper than
     /// limit, counting the outermost as 1.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
     /// The text is JSON, and not of the type decode was asked for: what
     /// is wrong with the member at path, "at.y", "tags[2]", or "" for
     /// the value itself.
@@ -77,7 +77,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The member of an object, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Option[Value] {
+pub fn (v: Value) get(key: string) -> Value? {
     return match v {
         Object(m) => m.get(key)
         _         => None
@@ -85,7 +85,7 @@ pub fn (v: Value) get(key: string) -> borrow Option[Value] {
 }
 
 /// The element of an array, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Option[Value] {
+pub fn (v: Value) at(i: int) -> Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None
@@ -93,7 +93,7 @@ pub fn (v: Value) at(i: size) -> borrow Option[Value] {
 }
 
 /// The number of elements or members; 0 for anything else.
-pub fn (v: Value) len() -> size {
+pub fn (v: Value) len() -> int {
     return match v {
         Array(xs) => xs.len()
         Object(m) => m.len()
@@ -103,16 +103,16 @@ pub fn (v: Value) len() -> size {
 
 /// A copy of the text of a String; None for any other kind of value,
 /// numbers included.
-pub fn (v: Value) as_string() -> Option[string] {
+pub fn (v: Value) as_string() -> string? {
     return match v {
-        String(s) => Some(s.copy())
+        String(s) => Some(s)
         _         => None
     }
 }
 
 /// The value of a Number; None for any other kind, including a String
 /// that holds digits.
-pub fn (v: Value) as_number() -> Option[f64] {
+pub fn (v: Value) as_number() -> float? {
     return match v {
         Number(n) => Some(n)
         _         => None
@@ -120,7 +120,7 @@ pub fn (v: Value) as_number() -> Option[f64] {
 }
 
 /// The value of a Bool; None for any other kind.
-pub fn (v: Value) as_bool() -> Option[bool] {
+pub fn (v: Value) as_bool() -> bool? {
     return match v {
         Bool(b) => Some(b)
         _       => None
@@ -139,19 +139,15 @@ pub fn (v: Value) is_null() -> bool {
 // ---------------------------------------------------------------------
 // Parsing
 
-fn is_space(b: u8) -> bool {
-    return b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
+fn is_space(b: u8) -> bool => b == ' ' || b == '\t' || b == '\n' || b == '\r'
 
-fn skip_space(s: string, pos: mut size) {
+fn skip_space(s: string, pos: mut int) {
     while pos < s.len() && is_space(s[pos]) { pos += 1 }
 }
 
-fn fail[T](at: size, msg: string) -> Result[T, Error] {
-    return Err(Syntax(at: at, msg: msg.copy()))
-}
+fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg))
 
-fn expect(s: string, pos: mut size, word: string) -> Result[(), Error] {
+fn expect(s: string, pos: mut int, word: string) -> ()! {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {
         pos += word.len()
         return Ok
@@ -166,7 +162,7 @@ fn hex_digit(b: u8) -> int {
     return -1
 }
 
-fn push_utf8(sb: mut strbuf, code: int) {
+fn push_utf8(sb: mut string, code: int) {
     if code < 0x80 {
         sb.push_byte(code as u8)
     } else if code < 0x800 {
@@ -184,10 +180,10 @@ fn push_utf8(sb: mut strbuf, code: int) {
     }
 }
 
-fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
+fn parse_hex4(s: string, pos: mut int) -> int! {
     if pos + 4 > s.len() { return fail(pos, "truncated \\u escape") }
     let mut code = 0
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         let d = hex_digit(s[pos + k])
         if d < 0 { return fail(pos + k, "bad hex digit in \\u escape") }
         code = code * 16 + d
@@ -196,15 +192,15 @@ fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
     return Ok(code)
 }
 
-fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
+fn parse_string(s: string, pos: mut int) -> string! {
     pos += 1
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if pos >= s.len() { return fail(pos, "unterminated string") }
         let c = s[pos]
         if c == '"' {
             pos += 1
-            return Ok(sb.into_string())
+            return Ok(sb)
         }
         if c < 32 { return fail(pos, "control character in string") }
         if c >= 0x80 {
@@ -254,11 +250,9 @@ fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
     }
 }
 
-fn is_digit(b: u8) -> bool {
-    return b >= '0' && b <= '9'
-}
+fn is_digit(b: u8) -> bool => b >= '0' && b <= '9'
 
-fn parse_number(s: string, pos: mut size) -> Result[Value, Error] {
+fn parse_number(s: string, pos: mut int) -> Value! {
     let start = pos
     if pos < s.len() && s[pos] == '-' { pos += 1 }
     if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit") }
@@ -299,7 +293,7 @@ struct Open {
 }
 
 // The key of an object's member and the colon after it.
-fn parse_key(s: string, pos: mut size) -> Result[string, Error] {
+fn parse_key(s: string, pos: mut int) -> string! {
     skip_space(s, &pos)
     if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
     let key = parse_string(s, &pos)?
@@ -309,7 +303,7 @@ fn parse_key(s: string, pos: mut size) -> Result[string, Error] {
 }
 
 // A value that is not an array or an object, starting at pos.
-fn parse_scalar(s: string, pos: mut size) -> Result[Value, Error] {
+fn parse_scalar(s: string, pos: mut int) -> Value! {
     let c = s[pos]
     if c == '"' {
         let str = parse_string(s, &pos)?
@@ -335,14 +329,12 @@ fn parse_scalar(s: string, pos: mut size) -> Result[Value, Error] {
 /// outermost counting as 1. Far more than data has, and shallow enough
 /// that a parsed Value can be dropped, copied and encoded, which all
 /// recurse, in well under half of a task's stack.
-pub let max_depth: size = 128
+pub let max_depth: int = 128
 
 /// Parses a whole JSON text: one value, with only white space around
 /// it. Never panics, whatever the text; nesting deeper than max_depth
 /// is the error TooDeep.
-pub fn parse(s: string) -> Result[Value, Error] {
-    return parse_depth(s, max_depth)
-}
+pub fn parse(s: string) -> Value! => parse_depth(s, max_depth)
 
 /// parse with a nesting limit of the caller's choosing: 1 allows an
 /// array of scalars, 0 scalars only. The parser itself has no need of
@@ -350,9 +342,9 @@ pub fn parse(s: string) -> Result[Value, Error] {
 /// whoever drops, copies or encodes it, and a task's stack holds a few
 /// hundred of encode's, so raise the limit only for a Value handled on
 /// a stack known to be large enough.
-pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
-    let mut pos: size = 0
-    let mut open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
+pub fn parse_depth(s: string, limit: int) -> Value! {
+    let mut pos: int = 0
+    let mut open = Open{ objects: [bool][], items: [List[Value]][], members: [Map[string, Value]][], keys: [string][] }
     loop {
         // A value starts here: the whole text's, an element's or a
         // member's.
@@ -367,20 +359,20 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
             if c == '[' {
                 if !(pos < s.len() && s[pos] == ']') {
                     open.objects.push(false)
-                    open.items.push(List[Value]())
+                    open.items.push([Value][])
                     continue
                 }
                 pos += 1
-                done = Array(List[Value]())
+                done = Array([Value][])
             } else {
                 if !(pos < s.len() && s[pos] == '}') {
                     open.keys.push(parse_key(s, &pos)?)
                     open.objects.push(true)
-                    open.members.push(Map[string, Value]())
+                    open.members.push([string, Value]{})
                     continue
                 }
                 pos += 1
-                done = Object(Map[string, Value]())
+                done = Object([string, Value]{})
             }
         } else {
             done = parse_scalar(s, &pos)?
@@ -407,7 +399,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
                     finished = None
                 } else if d == '}' {
                     discard open.objects.pop()
-                    finished = Some(Object(open.members.pop() or Map[string, Value]()))
+                    finished = Some(Object(open.members.pop() or [string, Value]{}))
                 } else {
                     return fail(pos - 1, "expected , or } in object")
                 }
@@ -420,7 +412,7 @@ pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
                     finished = None
                 } else if d == ']' {
                     discard open.objects.pop()
-                    finished = Some(Array(open.items.pop() or List[Value]()))
+                    finished = Some(Array(open.items.pop() or [Value][]))
                 } else {
                     return fail(pos - 1, "expected , or ] in array")
                 }
@@ -437,9 +429,9 @@ let hex_digits = "0123456789abcdef"
 // A string in its JSON spelling. Whole UTF-8 sequences go out as they
 // are, and a byte that is part of none as U+FFFD, so the output is
 // JSON whatever the string held.
-fn write_string(s: string, sb: mut strbuf) {
+fn write_string(s: string, sb: mut string) {
     sb.push_byte('"')
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let b = s[i]
         if b >= 0x80 {
@@ -455,8 +447,8 @@ fn write_string(s: string, sb: mut strbuf) {
         else if b == '\t' { sb.push("\\t") }
         else if b < 32 {
             sb.push("\\u00")
-            sb.push_byte(hex_digits[(b >> 4) as size])
-            sb.push_byte(hex_digits[(b & 15) as size])
+            sb.push_byte(hex_digits[(b >> 4) as int])
+            sb.push_byte(hex_digits[(b & 15) as int])
         }
         else { sb.push_byte(b) }
         i += 1
@@ -464,12 +456,12 @@ fn write_string(s: string, sb: mut strbuf) {
     sb.push_byte('"')
 }
 
-fn write_number(n: f64, sb: mut strbuf) {
+fn write_number(n: float, sb: mut string) {
     if n != n || n > 1.7976931348623157e308 || n < -1.7976931348623157e308 {
         sb.push("null")
         return
     }
-    if n > -9007199254740992.0 && n < 9007199254740992.0 && n == n as int as f64 {
+    if n > -9007199254740992.0 && n < 9007199254740992.0 && n == n as int as float {
         sb.push(f"{n as int}")
         return
     }
@@ -487,7 +479,7 @@ fn sorted_keys(m: Map[string, Value]) -> List[string] {
     return keys
 }
 
-fn write_items(items: List[Value], sb: mut strbuf) {
+fn write_items(items: List[Value], sb: mut string) {
     sb.push("[")
     for i in 0..items.len() {
         if i > 0 { sb.push(",") }
@@ -499,7 +491,7 @@ fn write_items(items: List[Value], sb: mut strbuf) {
     sb.push("]")
 }
 
-fn write_members(m: Map[string, Value], sb: mut strbuf) {
+fn write_members(m: Map[string, Value], sb: mut string) {
     sb.push("{")
     let keys = sorted_keys(m)
     for i in 0..keys.len() {
@@ -515,7 +507,7 @@ fn write_members(m: Map[string, Value], sb: mut strbuf) {
     sb.push("}")
 }
 
-fn write(v: Value, sb: mut strbuf) {
+fn write(v: Value, sb: mut string) {
     match v {
         Null         => sb.push("null")
         Bool(b)      => sb.push(if b { "true" } else { "false" })
@@ -531,7 +523,7 @@ fn write(v: Value, sb: mut strbuf) {
 /// are not UTF-8 as U+FFFD. It recurses once per level of nesting,
 /// which a Value from parse keeps within max_depth.
 pub fn (v: Value) encode() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write(v, &sb)
-    return sb.into_string()
+    return sb
 }

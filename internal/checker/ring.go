@@ -47,6 +47,12 @@ func (c *Checker) ringBinary(e *ast.BinaryExpr, x, y *operand) (*operand, bool) 
 	case ringOp(t, e.Op):
 	case e.Op == token.QUO:
 		c.errorf(e.At, "%s is a ring, which has no /: an integer's truncates, which is not the inverse of *; bound it by field, [%s: field]", tp.Name, tp.Name)
+		if c.infer.origins[tp]["ring"] != nil {
+			// A T whose ring was inferred, from T.one(), asks field of
+			// / as a bare T does. A written ring stays as written:
+			// whether / may widen it is #608 step 14's G3.
+			c.needsBare(tp, "field")
+		}
 		return c.invalidOp(e.At), true
 	default:
 		c.errorf(e.At, "%s is a %s, which has + - * and unary -, and no %s", tp.Name, ringName(t), e.Op)

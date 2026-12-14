@@ -1,0 +1,56 @@
+// What the receiver's adapter does not do (#608 step 10): an interface
+// that only lends its value is not met by a method that keeps it, and
+// where the interface's method declares an effect, the drop of the
+// value after a method that only borrowed it keeps the effect, or the
+// type is not used as the interface.
+
+struct Conn {
+    id: int
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Flag {
+    on: bool
+}
+
+struct Bin {
+    held: List[Conn]
+}
+
+interface Peeker {
+    fn peek() -> int
+}
+
+interface Closer {
+    @realtime fn close(own) -> int
+}
+
+interface Plain {
+    fn close(own) -> int
+}
+
+// Keeps its receiver, where Peeker only lends it.
+fn (c: Conn) peek() -> int {
+    let b = Bin{ held: [c] }
+    return b.held.len()
+}
+
+// Only reads its receiver, in real time; dropping a Conn prints and
+// frees its name, which is not.
+@realtime fn (c: Conn) close() -> int => c.id
+
+// A Flag has nothing to free: the drop after the call does nothing.
+@realtime fn (f: Flag) close() -> int => 1
+
+fn main() {
+    let p: Peeker = Conn{ id: 1, name: "a" }  // ERROR "cannot use a value of type Conn as Peeker in let"
+    let c: Closer = Conn{ id: 2, name: "b" }  // ERROR "Conn is used as Closer, whose close is @realtime and takes the Conn: Conn.close only borrows it, so the Conn is dropped after the call, which does not keep @realtime; make the method keep it, or take the effect off the interface"
+    let f: Closer = Flag{ on: true }
+    let q: Plain = Conn{ id: 3, name: "c" }
+    println(f"{c.close()} {f.close()} {q.close()}")
+    println(look(Conn{ id: 4, name: "d" }))  // ERROR "Conn does not satisfy Peeker: method peek takes its receiver by own, the interface wants borrow"
+}
+
+fn look[P: Peeker](p: P) -> int => p.peek()

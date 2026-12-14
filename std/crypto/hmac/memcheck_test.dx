@@ -6,7 +6,7 @@ import s256 "crypto/sha256"
 import s3 "crypto/sha3"
 import s512 "crypto/sha512"
 
-fn marked[H: hash.Hash + copyable](h: H, k: size, n: size) {
+fn marked[H: hash.Hash + copyable](h: H, k: int, n: int) {
     let key = ct.bytes(1, k)
     let msg = ct.bytes(3, n)
     ct.poison(key)
@@ -27,9 +27,9 @@ fn marked[H: hash.Hash + copyable](h: H, k: size, n: size) {
 @test fn memcheck_tags() {
     for k in [0, 16, 64, 65, 200] {
         for n in [0, 1, 64, 129] {
-            marked(s256.hash, k as size, n as size)
-            marked(s512.hash, k as size, n as size)
-            marked(s3.hash, k as size, n as size)
+            marked(s256.hash, k as int, n as int)
+            marked(s512.hash, k as int, n as int)
+            marked(s3.hash, k as int, n as int)
         }
     }
 }

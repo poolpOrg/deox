@@ -1,0 +1,1 @@
+t.dx:2:13: a list has one element type, and this one names 2; a map is written [K, V]{k: v}, and an array literal is indexed in parentheses, ([a, b])[i]

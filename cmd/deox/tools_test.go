@@ -29,7 +29,7 @@ fn main() {
     bump(c)
     let xs: List[int] = []
     let s = strings.trim("  x  ", " ")
-    print(f"{a} {xs.len()} {s}")
+    println(f"{a} {xs.len()} {s}")
 }
 `
 	const after = `import "strings"
@@ -43,9 +43,9 @@ fn main() {
     c = 4
     a += b + c
     bump(&c)
-    let xs: List[int] = List[int]()
+    let xs: List[int] = []
     let s = strings.trim("  x  ", " ")
-    print(f"{a} {xs.len()} {s}")
+    println(f"{a} {xs.len()} {s}")
 }
 `
 	const notes = `main.dx:2: Remove the unused import "math"
@@ -53,7 +53,6 @@ main.dx:7: Write let mut for var
 main.dx:8: Write let mut for mut
 main.dx:9: Declare c with let mut
 main.dx:12: Pass it as a mutable borrow: add &
-main.dx:13: Write List[int]()
 `
 	path := filepath.Join(dir, "main.dx")
 	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
@@ -82,16 +81,529 @@ main.dx:13: Write List[int]()
 	}
 }
 
+// TestCLIMistakes checks what deox says to the usual mistakes at the
+// command line (errors-firstrun): one line each, the command or file
+// it may have meant, the command's own usage when its PATH is missing,
+// and exit 2 for a usage mistake, 1 for a missing file or program.
+func TestCLIMistakes(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hello.dx"), []byte("fn main() {\n    println(\"hi\")\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"lib", "empty"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib", "add.dx"), []byte("fn add(a: int, b: int) -> int => a + b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		code int
+		want string // the whole of standard error
+	}{
+		{[]string{"rnu", "hello.dx"}, 2, "deox: there is no command \"rnu\"; did you mean run? `deox help` lists them\n"},
+		{[]string{"buidl", "hello.dx"}, 2, "deox: there is no command \"buidl\"; did you mean build? `deox help` lists them\n"},
+		{[]string{"zzz"}, 2, "deox: there is no command \"zzz\"; `deox help` lists them\n"},
+		{[]string{"help", "tset"}, 2, "deox help: there is no command \"tset\"; did you mean test? `deox help` lists them\n"},
+		{[]string{"fmt"}, 2, "usage: deox fmt [-l|-check|-d] PATH...\n       deox fmt -\n"},
+		{[]string{"run", "nofile.dx"}, 1, "deox run: nofile.dx: no such file or directory\n"},
+		{[]string{"run", "hello"}, 1, "deox run: hello: no such file or directory; did you mean hello.dx?\n"},
+		{[]string{"check", "helo.dx"}, 1, "deox check: helo.dx: no such file or directory; did you mean hello.dx?\n"},
+		{[]string{"fmt", "nofile.dx"}, 1, "deox fmt: nofile.dx: no such file or directory\n"},
+		{[]string{"check", "empty"}, 1, "deox check: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
+		{[]string{"run", "empty"}, 1, "deox run: no .dx files in empty for " + runtime.GOOS + "/" + runtime.GOARCH + "\n"},
+		{[]string{"build", "-target", "linux/amd65", "hello.dx"}, 2, "deox build: target \"linux/amd65\": unknown architecture \"amd65\"; did you mean amd64? (known: 386, amd64, arm, arm64, riscv32, riscv64, wasm32)\n"},
+		{[]string{"run", "lib"}, 1, "deox run: lib has no fn main: a program starts at fn main(); for a package of tests, deox test lib\n"},
+		{[]string{"test", "hello.dx"}, 2, "deox test: hello.dx is a file; deox test DIR runs the tests of the package in DIR: deox test .\n"},
+	} {
+		out, errs, code := cli(t, cache, dir, "", c.args...)
+		if code != c.code || errs != c.want {
+			t.Errorf("deox %s: exit %d, want %d\n%s%s--- want\n%s", strings.Join(c.args, " "), code, c.code, out, errs, c.want)
+		}
+	}
+	for _, cmd := range []string{"build", "test", "check"} {
+		_, errs, code := cli(t, cache, dir, "", cmd)
+		if code != 2 || !strings.HasPrefix(errs, "usage: deox "+cmd+" ") || strings.Count(errs, "\n") > 4 {
+			t.Errorf("deox %s alone: exit %d\n%s", cmd, code, errs)
+		}
+	}
+	if _, errs, code := cli(t, cache, dir, "", "build", "-target", "linux/amd65", "hello.dx"); code != 2 || !strings.Contains(errs, "; did you mean amd64?") {
+		t.Errorf("a mistyped target: exit %d\n%s", code, errs)
+	}
+}
+
+// TestFixNewcomer checks deox fix on what a newcomer from another
+// language writes (errors-newcomer): nil, null and True for None and
+// true, a struct built with parentheses, a method read where it was
+// meant to be called, and println given a format and its arguments,
+// which is valid and warned of, and written as the f-string.
+func TestFixNewcomer(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	const before = `struct P {
+    x: int
+    y: int
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return nil
+}
+
+fn main() {
+    let xs = [1, 2]
+    let n = 3
+    let s: string? = null
+    let ok = True
+    let p = P(x: 1, y: 2)
+    let m = xs.len
+    println("n = {} of {}", n, m)
+    println(f"{p.x} {ok} {s or "none"} {find(xs, 2) or 0} {xs.len}")
+}
+`
+	const after = `struct P {
+    x: int
+    y: int
+}
+
+fn find(xs: List[int], v: int) -> int? {
+    for x in xs {
+        if x == v { return Some(x) }
+    }
+    return None
+}
+
+fn main() {
+    let xs = [1, 2]
+    let n = 3
+    let s: string? = None
+    let ok = true
+    let p = P{ x: 1, y: 2 }
+    let m = xs.len()
+    println(f"n = {n} of {m}")
+    println(f"{p.x} {ok} {s or "none"} {find(xs, 2) or 0} {xs.len()}")
+}
+`
+	const notes = `main.dx:10: Write None for nil
+main.dx:16: Write None for null
+main.dx:17: Write true for True
+main.dx:18: Write the struct literal
+main.dx:19: Call len
+main.dx:20: Write the f-string
+main.dx:21: Call len
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || out != notes {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	if now, _ := os.ReadFile(path); string(now) != after {
+		t.Errorf("deox fix wrote:\n%s", now)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "n = 3 of 2\n1 true none 2 2\n" {
+		t.Errorf("the fixed file: exit %d\n%s%s", code, out, errs)
+	}
+}
+
 // TestFixKeepsImportsUsedInFStrings checks that a package used only
 // inside an f-string is not taken for an unused import.
 func TestFixKeepsImportsUsedInFStrings(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
-	src := "import \"strings\"\n\nfn main() {\n    print(f\"{strings.trim(\"  x  \", \" \")} {{ }}\")\n}\n"
+	src := "import \"strings\"\n\nfn main() {\n    println(f\"{strings.trim(\"  x  \", \" \")} {{ }}\")\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, errs, code := cli(t, cache, dir, "", "fix", "-n", "main.dx"); code != 0 || out != "" {
 		t.Errorf("deox fix -n: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixWrittenOwn checks that deox fix removes own written on a
+// parameter or a receiver of a function with a body (#608 step 10), and
+// leaves it on drop's receiver, in a function type and on a closure's
+// parameter.
+func TestFixWrittenOwn(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"drop {c.id}")
+
+fn (c: own Conn) close() -> int { return c.id }
+
+fn keep(c: own  Conn, n: own int) -> int => c.id + n
+
+fn sink[T](x: own T) { drop(x) }
+
+fn call(f: fn(own Conn) -> int, c: Conn) -> int => f(c)
+
+fn main() {
+    let f = fn(c: own Conn) -> int => c.id
+    println(f"{keep(Conn{ id: 1 }, 2)} {call(f, Conn{ id: 3 })} {Conn{ id: 4 }.close()}")
+    sink(Conn{ id: 5 })
+}
+`
+	want := strings.NewReplacer("fn (c: own Conn) close", "fn (c: Conn) close", "keep(c: own  Conn, n: own int)", "keep(c: Conn, n: int)", "sink[T](x: own T)", "sink[T](x: T)").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Remove own: the body says what it keeps") != 4 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestFixWrittenBorrow checks that deox fix takes out a written
+// `-> borrow T`, and its `from p`, where the body says the same (#608
+// step 11, part 3b; a method of a generic type since part 5), and
+// leaves it where the word is the only way: on a function that calls
+// itself. The program prints the same before and after.
+func TestFixWrittenBorrow(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Rec {
+    name: string
+    tags: List[string]
+}
+
+struct Box[T] {
+    label: string
+    item: T
+}
+
+fn name_of(r: Rec) -> borrow string => r.name
+
+fn pick(a: Rec, b: Rec) -> borrow string from b {
+    return b.name
+}
+
+fn (r: Rec) first() -> borrow string => r.tags[0]
+
+fn down(r: Rec, n: int) -> borrow string from r {
+    if n == 0 { return r.name }
+    return down(r, n - 1)
+}
+
+fn (b: Box[T]) label() -> borrow string => b.label
+
+fn main() {
+    let r = Rec{ name: "a", tags: ["x"] }
+    let b = Box[int]{ label: "l", item: 1 }
+    println(f"{name_of(r)} {pick(r, r)} {r.first()} {down(r, 2)} {b.label()}")
+}
+`
+	want := strings.NewReplacer("name_of(r: Rec) -> borrow string", "name_of(r: Rec) -> string", "-> borrow string from b {", "-> string {", "first() -> borrow string", "first() -> string", "label() -> borrow string", "label() -> string").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const printed = "a a x a l\n"
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "says it again") != 4 {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out the words the body says") != 4 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != printed {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixSliceResult checks that deox fix takes `borrow` out of a slice
+// result, -> borrow []T, whose type says it (#608 step 11, part 4), and
+// its `from p` where the body says which parameter it views (part 7).
+// The program prints the same before and after.
+func TestFixSliceResult(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Column {
+    buf: List[float]
+    n: int
+}
+
+fn (c: Column) values() -> borrow []float => c.buf[..c.n]
+
+fn tail(xs: []string) -> borrow []string {
+    return xs[1..]
+}
+
+fn shorter(a: []int, b: []int) -> borrow []int from a => a[..b.len()]
+
+fn main() {
+    let c = Column{ buf: [1.0, 2.0, 3.0], n: 2 }
+    let names = ["a", "b", "c"]
+    println(f"{c.values().len()} {tail(names)[0]} {shorter([1, 2, 3], [0])[0]}")
+}
+`
+	want := strings.NewReplacer("values() -> borrow []float", "values() -> []float", "tail(xs: []string) -> borrow []string", "tail(xs: []string) -> []string", "-> borrow []int from a =>", "-> []int =>").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const printed = "2 b 1\n"
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "a slice result is a borrow by its type") != 2 {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out borrow: the type says it") != 2 || strings.Count(out, "Take out the words the body says") != 1 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != printed {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestLentResult checks a result lent with nothing written (#608 step
+// 11, part 5): a resource that is a part of a borrowed parameter, of a
+// type that is not generic and of a type parameter, read by its caller
+// where it lies and dropped once, with its owner, on both backends. A
+// written -> borrow T the body says is refused, deox fix takes it out,
+// and the program prints the same. Run under DEOX_CFLAGS with the
+// sanitizers, a double drop is an error.
+func TestLentResult(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { println(f"drop {r.n}") }
+
+fn (r: Res) get() -> int => r.n
+
+struct Box {
+    r: Res
+}
+
+fn (b: Box) res() -> borrow Res => b.r
+
+struct Holder[W] {
+    w: W
+}
+
+fn (h: Holder[W]) sink() -> borrow W => h.w
+
+struct Bag[T] {
+    items: List[T]
+}
+
+fn (b: Bag[T]) first() -> T? => b.items.get(0)
+
+fn pick[T](xs: List[T], i: int) -> T => xs[i]
+
+fn main() {
+    {
+        let b = Box{ r: Res{ n: 1 } }
+        let held = b.res()
+        println(f"held {held.get()} {b.res().get()}")
+    }
+    {
+        let h = Holder[Res]{ w: Res{ n: 2 } }
+        println(f"sink {h.sink().get()}")
+        let hi = Holder[int]{ w: 3 }
+        println(f"int {hi.sink() + 1}")
+    }
+    {
+        let bag = Bag[Res]{ items: [Res{ n: 4 }] }
+        if let Some(r) = bag.first() { println(f"first {r.get()}") }
+        let rs = [Res{ n: 5 }, Res{ n: 6 }]
+        println(f"pick {pick(rs, 1).get()}")
+    }
+    println("end")
+}
+`
+	want := strings.NewReplacer("res() -> borrow Res", "res() -> Res", "sink() -> borrow W", "sink() -> W").Replace(src)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const printed = "held 1 1\ndrop 1\nsink 2\nint 4\ndrop 2\nfirst 4\npick 6\ndrop 5\ndrop 6\ndrop 4\nend\n"
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || strings.Count(errs, "says it again") != 2 {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || strings.Count(out, "Take out the words the body says") != 2 {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	backends := []string{"-backend=c"}
+	if _, err := exec.LookPath("clang"); err == nil {
+		backends = append(backends, "-backend=llvm")
+	}
+	for _, b := range backends {
+		if out, errs, code := cli(t, cache, dir, "", "run", b, "main.dx"); code != 0 || out != printed {
+			t.Errorf("deox run %s: exit %d\n%s%s", b, code, out, errs)
+		}
+	}
+}
+
+// TestFixHides checks that a local that hides another local of its
+// function is refused (#1479), and that deox fix renames it and exactly
+// its uses to a numbered name, the fallback where no better name was
+// written: the program prints what it printed before the rule, where
+// the outer i was read after the loop.
+func TestFixHides(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `fn main() {
+    let i = 42
+    for i in 0..3 {
+        println(f"foo {i}")
+    }
+    println(i)
+    let total = i + 1
+    let add = fn(total: int) -> int => total + 1
+    println(add(total))
+}
+`
+	want := `fn main() {
+    let i = 42
+    for i2 in 0..3 {
+        println(f"foo {i2}")
+    }
+    println(i)
+    let total = i + 1
+    let add = fn(total2: int) -> int => total2 + 1
+    println(add(total))
+}
+`
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "check", "main.dx"); code != 1 || !strings.Contains(errs, "i hides the local i declared at line 2 of the same function") || !strings.Contains(errs, "total hides the local total declared at line 7") {
+		t.Errorf("deox check: exit %d\n%s%s", code, out, errs)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || !strings.Contains(out, "Rename it i2 (a name that says what it holds is better)") {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "foo 0\nfoo 1\nfoo 2\n42\n44\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixHidesTwoFiles checks that the rename of a hidden local takes
+// its uses from its own file: two files of a package that each hide a
+// local at the same line and column are fixed each with its own uses,
+// and the package runs as before.
+func TestFixHidesTwoFiles(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	a := `fn a() {
+    let k = 1
+    if true {
+        let k = 2
+        println(f"{k}")
+    }
+    println(f"{k}")
+}
+`
+	b := `fn b() {
+    let k = 3
+    if true {
+        let k = 4
+        println(f"{k} {k}")
+    }
+    println(f"{k}")
+}
+
+fn main() {
+    a()
+    b()
+}
+`
+	for name, src := range map[string]string{"a.dx": a, "b.dx": b} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "."); code != 0 {
+		t.Fatalf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	for name, want := range map[string]string{
+		"a.dx": strings.Replace(strings.Replace(a, "let k = 2", "let k2 = 2", 1), `println(f"{k}")
+    }`, `println(f"{k2}")
+    }`, 1),
+		"b.dx": strings.Replace(strings.Replace(b, "let k = 4", "let k2 = 4", 1), `println(f"{k} {k}")`, `println(f"{k2} {k2}")`, 1),
+	} {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("deox fix wrote %s\n%s\nwant\n%s", name, got, want)
+		}
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "."); code != 0 || out != "2\n1\n4 4\n3\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestFixBorrowMut checks that deox fix rewrites index_mut's result,
+// written -> borrow mut E before #608 step 11's part 6, as -> mut E,
+// and that the program then runs.
+func TestFixBorrowMut(t *testing.T) {
+	cache, dir := t.TempDir(), t.TempDir()
+	src := `struct Grid {
+    cells: List[float]
+}
+
+fn (g: Grid) index(i: int) -> borrow float => g.cells[i]
+
+fn (g: mut Grid) index_mut(i: int) -> borrow mut float => g.cells[i]
+
+fn main() {
+    let mut g = Grid{ cells: [1.0, 2.0] }
+    g[0] += 2.0
+    println(g[0])
+}
+`
+	want := strings.Replace(src, "-> borrow mut float", "-> mut float", 1)
+	path := filepath.Join(dir, "main.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "fix", "main.dx"); code != 0 || !strings.Contains(out, "Write -> mut E") {
+		t.Errorf("deox fix: exit %d\n%s%s", code, out, errs)
+	}
+	if got, _ := os.ReadFile(path); string(got) != want {
+		t.Errorf("deox fix wrote\n%s\nwant\n%s", got, want)
+	}
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "3\n" {
+		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
 	}
 }
 
@@ -103,7 +615,7 @@ func TestScript(t *testing.T) {
 		t.Skip("no #! on Windows")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
-	src := "#!/usr/bin/env deox\n// greet says hello to each argument.\n\nimport \"os\"\n\nfn main() {\n    for a in os.args()[1..] {\n        print(f\"hello, {a}\")\n    }\n}\n"
+	src := "#!/usr/bin/env deox\n// greet says hello to each argument.\n\nimport \"os\"\n\nfn main() {\n    for a in os.args()[1..] {\n        println(f\"hello, {a}\")\n    }\n}\n"
 	path := filepath.Join(dir, "greet.dx")
 	if err := os.WriteFile(path, []byte(src), 0o755); err != nil {
 		t.Fatal(err)
@@ -134,7 +646,7 @@ func TestScript(t *testing.T) {
 // top-level let is refused with what to do instead.
 func testScriptStatements(t *testing.T, cache string) {
 	dir, bin := t.TempDir(), t.TempDir()
-	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string {\n    return f\"{s}!\"\n}\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
+	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string => f\"{s}!\"\n\nlet argv = os.args()\nfor a in argv[1..] {\n    println(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprintln(text)\n"
 	if err := os.WriteFile(filepath.Join(bin, "shout"), []byte(src), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +656,7 @@ func testScriptStatements(t *testing.T, cache string) {
 		out, errs  string
 		wantStatus int
 	}{
-		{args: []string{"ada"}, out: "ada!\n", errs: "error: not found\n", wantStatus: 1},
+		{args: []string{"ada"}, out: "ada!\n", errs: "error: read /nonexistent/x: not found\n", wantStatus: 1},
 		{args: []string{"ada", "bob"}, out: "ada!\nbob!\n"},
 	} {
 		cmd := exec.Command(filepath.Join(bin, "shout"), tc.args...)
@@ -171,11 +683,11 @@ func testScriptStatements(t *testing.T, cache string) {
 	if out, _, code := cli(t, cache, dir, "", "fmt", "-l", filepath.Join(bin, "shout")); code != 0 || out != "" {
 		t.Errorf("deox fmt -l shout: exit %d %s", code, out)
 	}
-	bad := "#!/usr/bin/env deox\nlet name = \"ada\"\n\nfn greet() {\n    print(name)\n}\n\ngreet()\n"
+	bad := "#!/usr/bin/env deox\nlet name = \"ada\"\n\nfn greet() {\n    println(name)\n}\n\ngreet()\n"
 	if err := os.WriteFile(filepath.Join(dir, "bad"), []byte(bad), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, errs, code := cli(t, cache, dir, "", "./bad"); code != 1 || !strings.Contains(errs, "bad:5:11: name is a let of the script's top level") || !strings.Contains(errs, "pass it to the function as a parameter") {
+	if _, errs, code := cli(t, cache, dir, "", "./bad"); code != 1 || !strings.Contains(errs, "bad:5:13: name is a let of the script's top level") || !strings.Contains(errs, "pass it to the function as a parameter") {
 		t.Errorf("deox ./bad: exit %d\n%s", code, errs)
 	}
 }
@@ -196,7 +708,7 @@ func TestEmbed(t *testing.T) {
 		}
 	}
 	write("data/blob.bin", "\x00\x01\xff\\x41\"{")
-	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = strbuf()\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb.into_string())\n}\n")
+	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = \"\"\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    println(sb)\n}\n")
 	const want = "0 1 255 92 120 52 49 34 123 \n"
 	backends := []string{"-backend=c"}
 	if _, err := exec.LookPath("clang"); err == nil {
@@ -286,13 +798,13 @@ func TestFieldsLoops(t *testing.T) {
     sides: int
 }
 
-pub fn count[T: fields[formattable]]() -> size {
-    let mut n: size = 0
+pub fn count[T: fields[formattable]]() -> int {
+    let mut n: int = 0
     for f in fields[T] { n += 1 }
     return n
 }
 
-pub fn own_count() -> size { return count[Shape]() }
+pub fn own_count() -> int { return count[Shape]() }
 
 pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 `,
@@ -300,7 +812,7 @@ pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 import "example.com/m/shape"
 
 fn describe[T: fields[formattable]](v: T) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -309,7 +821,7 @@ fn describe[T: fields[formattable]](v: T) -> string {
 
 fn differs[T: fields[equatable]](a: T, b: T) -> Option[string] {
     for f in fields[T] {
-        if f.get(a) != f.get(b) { return Some(f.name.copy()) }
+        if f.get(a) != f.get(b) { return Some(f.name) }
     }
     return None
 }
@@ -340,10 +852,10 @@ struct Pair[A, B] {
 
 fn main() {
     let p = Point{ x: 1, y: 2, label: "origin" }
-    print(describe(p))
-    print(f"{differs(p, Point{ x: 1, y: 3, label: "origin" }) or "none"} {differs(p, p) or "none"}")
-    print(until_stop(Pair[int, string]{ a: 7, b: "bee", c: 0.5, stop: true, d: 9 }))
-    print(f"{describe(shape.square())} {shape.count[shape.Shape]()} {shape.own_count()}")
+    println(describe(p))
+    println(f"{differs(p, Point{ x: 1, y: 3, label: "origin" }) or "none"} {differs(p, p) or "none"}")
+    println(until_stop(Pair[int, string]{ a: 7, b: "bee", c: 0.5, stop: true, d: 9 }))
+    println(f"{describe(shape.square())} {shape.count[shape.Shape]()} {shape.own_count()}")
 }
 `,
 	}
@@ -369,15 +881,15 @@ fn main() {
 	expanded := `fn differs_Point(a: Point, b: Point) -> Option[string] {
     // field x
     {
-        if a.x != b.x { return Some("x".copy()) }
+        if a.x != b.x { return Some("x") }
     }
     // field y
     {
-        if a.y != b.y { return Some("y".copy()) }
+        if a.y != b.y { return Some("y") }
     }
     // field label
     {
-        if a.label != b.label { return Some("label".copy()) }
+        if a.label != b.label { return Some("label") }
     }
     return None
 }
@@ -407,12 +919,12 @@ func TestMatchType(t *testing.T) {
 	src := `import "strings"
 
 interface Encode {
-    fn encode(out: mut strbuf)
+    fn encode(out: mut string)
 }
 
 fn quote(s: string) -> string { return "\"" + s + "\"" }
 
-fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
+fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut string) {
     out.push("{")
     for f in fields[T] {
         if f.index > 0 { out.push(",") }
@@ -432,7 +944,7 @@ struct Point {
     y: f64
 }
 
-fn (p: Point) encode(out: mut strbuf) { encode(p, &out) }
+fn (p: Point) encode(out: mut string) { encode(p, &out) }
 
 struct Place {
     name: string
@@ -455,10 +967,10 @@ fn size_of_field[T: fields[int | string]](v: T) -> int {
 struct Pair { a: int, b: string }
 
 fn main() {
-    let mut out = strbuf()
+    let mut out = ""
     encode(Place{ name: "home", at: Point{ x: 1.5, y: -2.0 }, visits: 3, open: true }, &out)
-    print(out.into_string())
-    print(f"{size_of_field(Pair{ a: 40, b: "ab" })}")
+    println(out)
+    println(f"{size_of_field(Pair{ a: 40, b: "ab" })}")
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -499,7 +1011,7 @@ struct User {
 }
 
 fn keys[T: fields[formattable]](v: T, key: string) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         let k = f.tag("json") or f.name
         if k == "-" { continue }
@@ -513,7 +1025,7 @@ fn keys[T: fields[formattable]](v: T, key: string) -> string {
 }
 
 fn main() {
-    print(keys(User{ id: 7, password_hash: "x", name: "bob" }, ","))
+    println(keys(User{ id: 7, password_hash: "x", name: "bob" }, ","))
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -592,8 +1104,8 @@ struct Place {
 fn show(text: string) {
     let raw = json.parse(text) or panic("bad json")
     match decode[Place](raw) {
-        Ok(p)  => print(f"{p.name} ({p.at.x}, {p.at.y}) {p.visits}")
-        Err(e) => print(f"error: {e}")
+        Ok(p)  => println(f"{p.name} ({p.at.x}, {p.at.y}) {p.visits}")
+        Err(e) => println(f"error: {e}")
     }
 }
 
@@ -672,7 +1184,7 @@ const made: (Point, Shape, [3]bool) = make()
 let later: int = 3
 
 fn main() {
-    print(made.0.name)
+    println(made.0.name)
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -704,7 +1216,7 @@ fn main() {
 	if code != 0 || !strings.HasPrefix(out, "const crc32_of: [256]u32 = [\n    0, 1996959894, 3993919788,") || !strings.Contains(out, " 755167117,\n]\n") {
 		t.Fatalf("deox expand std/hash crc32_of: exit %d\n%.300s%s", code, out, errs)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(out+"\nfn main() {\n    print(f\"{crc32_of[255]}\")\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(out+"\nfn main() {\n    println(f\"{crc32_of[255]}\")\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || got != "755167117\n" {
@@ -782,7 +1294,7 @@ enum Shape {
 fn describe[T: variants[formattable]](x: T) -> string {
     for v in variants[T] {
         if v.is(x) {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
             return f"{v.name}#{v.index}({strings.join(parts, ", ")})"
         }
@@ -807,17 +1319,17 @@ fn make[T: variants[int | string]](name: string, n: int) -> Option[T] {
 }
 
 fn main() {
-    print(describe(Shape.Circle(r: 2)))
-    print(describe(Shape.Rect(w: 3, h: 4)))
-    print(describe(Shape.Label("hi")))
-    print(describe(Shape.Empty))
+    println(describe(Shape.Circle(r: 2)))
+    println(describe(Shape.Rect(w: 3, h: 4)))
+    println(describe(Shape.Label("hi")))
+    println(describe(Shape.Empty))
     for name in ["Circle", "Rect", "Label", "Empty", "Nope"] {
         match make[Shape](name, 10) {
-            Some(s) => print(describe(s))
-            None    => print("none")
+            Some(s) => println(describe(s))
+            None    => println("none")
         }
     }
-    print(describe(Some(3)))
+    println(describe(Some(3)))
 }
 `
 	wrong := `enum Shape {
@@ -831,7 +1343,7 @@ fn sum[T: variants[int]](x: T) -> int {
     }
     return n
 }
-fn main() { print(f"{sum(Shape.Circle(r: 2))}") }
+fn main() { println(f"{sum(Shape.Circle(r: 2))}") }
 `
 	for name, text := range map[string]string{"main.dx": src, "wrong.dx": wrong} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -897,10 +1409,10 @@ fn number_of[T: variants[string | bytes]](x: T) -> string {
 const table: string = numbers[Body]()
 
 fn main() {
-    print(numbers[Body]())
-    print(table)
-    print(number_of(Body.Text("x")))
-    print(number_of(Body.Empty))
+    println(numbers[Body]())
+    println(table)
+    println(number_of(Body.Text("x")))
+    println(number_of(Body.Empty))
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -955,12 +1467,12 @@ fn main() {
     let a = N{ v: 40 }
     let mut s = a + a
     s += N{ v: 1 }
-    print(f"{s.v} {(-a).v} {(a * N{ v: 2 }).v} {seven.v}")
+    println(f"{s.v} {(-a).v} {(a * N{ v: 2 }).v} {seven.v}")
     match a.mul(a) {
-        Ok(_)  => print("ok")
-        Err(e) => print(e.message())
+        Ok(_)  => println("ok")
+        Err(e) => println(e.message())
     }
-    print(f"{(a * a).v}")
+    println(f"{(a * a).v}")
 }
 `
 	bad := `enum Oops { Big }
@@ -971,7 +1483,7 @@ struct N { v: int }
     return Ok(N{ v: a.v + b.v })
 }
 const big: N = N{ v: 99 } + N{ v: 2 }
-fn main() { print(f"{big.v}") }
+fn main() { println(f"{big.v}") }
 `
 	for name, text := range map[string]string{"main.dx": src, "bad.dx": bad} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -1000,10 +1512,10 @@ fn main() { print(f"{big.v}") }
 func TestDecimalOperatorsPanic(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	progs := map[string]string{
-		"add.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{most + 1}\")\n}\n",
-		"sub.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{-most - 1}\")\n}\n",
-		"mul.dx":   "import \"math/decimal\"\nfn main() {\n    let x: decimal.Decimal = 0.0000000000000000000001\n    let mut y = x\n    y *= x\n    print(f\"{y}\")\n}\n",
-		"const.dx": "import \"math/decimal\"\nconst most: decimal.Decimal = 99999999999999999999999999999999999999\nconst over: decimal.Decimal = most * 2\nfn main() { print(f\"{over}\") }\n",
+		"add.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    println(f\"{most + 1}\")\n}\n",
+		"sub.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    println(f\"{-most - 1}\")\n}\n",
+		"mul.dx":   "import \"math/decimal\"\nfn main() {\n    let x: decimal.Decimal = 0.0000000000000000000001\n    let mut y = x\n    y *= x\n    println(f\"{y}\")\n}\n",
+		"const.dx": "import \"math/decimal\"\nconst most: decimal.Decimal = 99999999999999999999999999999999999999\nconst over: decimal.Decimal = most * 2\nfn main() { println(f\"{over}\") }\n",
 	}
 	for name, text := range progs {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -1044,7 +1556,7 @@ struct Point {
     pub y: int
 }
 
-fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }
+fn (p: Point) encode_json(out: mut string) { json.encode_to(p, &out) }
 fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }
 
 struct Place {
@@ -1054,7 +1566,7 @@ struct Place {
     pub path: List[Point]
     pub home: Option[Point]
     pub visits: int
-    pub rating: f64
+    pub rating: float
     pub open: bool
     pub note: Option[string]
     pub tags: List[string]
@@ -1065,21 +1577,21 @@ struct Place {
 
 fn show(text: string) {
     match json.decode[Place](text) {
-        Ok(p)  => print(json.encode(p))
-        Err(e) => print(e.message())
+        Ok(p)  => println(json.encode(p))
+        Err(e) => println(e.message())
     }
 }
 
 fn main() {
-    let mut path = List[Point]()
+    let mut path = [Point][]
     path.push(Point{ x: 1, y: 2 })
     path.push(Point{ x: 3, y: 4 })
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("a\"b")
     let p = Place{ name: "home", at: Point{ x: 1, y: -2 }, path: path, home: None, visits: 3, rating: 4.5, open: true,
         note: Some("hi"), tags: tags, secret: Some("pw"), extra: json.Value.Null }
     let text = json.encode(p)
-    print(text)
+    println(text)
     show(text)
     show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [{\"x\": 1, \"y\": 2}, {\"x\": 1}], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": [1]}")
     show("{\"title\": \"x\", \"at\": {\"x\": 1.5, \"y\": 2}, \"path\": [], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": 1}")
@@ -1150,9 +1662,9 @@ link "m"
 
 fn main() {
     unsafe {
-        print(f"{c.abs(-42 as ffi.c_int)} {cm.sqrt(4.0)}")
-        print(f"{ffi.from_cstring(zlib.zlibVersion()).len() > 0}")
-        print(f"{zlib.crc32(0, nil, 0)}")
+        println(f"{c.abs(-42 as ffi.c_int)} {cm.sqrt(4.0)}")
+        println(f"{ffi.from_cstring(zlib.zlibVersion()).len() > 0}")
+        println(f"{zlib.crc32(0, nil, 0)}")
     }
 }
 `
@@ -1203,7 +1715,7 @@ func TestLinkPkgConfig(t *testing.T) {
 link "pkg-config:fake"
 
 fn main() {
-    unsafe { print(f"{fake.fake_answer()}") }
+    unsafe { println(f"{fake.fake_answer()}") }
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -1234,7 +1746,7 @@ link "framework:Foundation"
 extern "c" fn NSHomeDirectory() -> *ffi.c_void
 
 fn main() {
-    unsafe { print(f"{NSHomeDirectory() != nil}") }
+    unsafe { println(f"{NSHomeDirectory() != nil}") }
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -1257,7 +1769,7 @@ func TestEffectsCommands(t *testing.T) {
 import "strings"
 
 /// Renders.
-pub fn render(out: mut List[int], names: List[string]) -> size {
+pub fn render(out: mut List[int], names: List[string]) -> int {
     voice(&out)
     return strings.join(names, ",").len()
 }

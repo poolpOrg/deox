@@ -1,0 +1,324 @@
+drop tuple temp q 0
+tuple_temp_q: no
+drop tuple local q 0
+tuple_local_q: no
+drop tuple boxed q 0
+tuple_boxed_q: no
+tuple_copy_q: no
+tuple_borrow_q: no
+drop tuple temp ret 0
+tuple_temp_ret: pq
+drop tuple local ret 0
+tuple_local_ret: pq
+drop tuple boxed ret 0
+tuple_boxed_ret: pq
+tuple_copy_ret: pq
+tuple_borrow_ret: pq
+drop tuple temp bret 0
+tuple_temp_bret: pq
+drop tuple local bret 0
+tuple_local_bret: pq
+drop tuple boxed bret 0
+tuple_boxed_bret: pq
+tuple_copy_bret: pq
+tuple_borrow_bret: pq
+drop tuple temp cont 0
+drop tuple temp cont 1
+tuple_temp_cont: 0
+drop tuple local cont 0
+drop tuple local cont 1
+tuple_local_cont: 0
+drop tuple boxed cont 0
+drop tuple boxed cont 1
+tuple_boxed_cont: 0
+tuple_copy_cont: 0
+tuple_borrow_cont: 0
+drop tuple temp brk 0
+tuple_temp_brk: 0
+drop tuple local brk 0
+tuple_local_brk: 0
+drop tuple boxed brk 0
+tuple_boxed_brk: 0
+tuple_copy_brk: 0
+tuple_borrow_brk: 0
+drop tuple temp bcont 0
+drop tuple temp bcont 1
+tuple_temp_bcont: 0
+drop tuple local bcont 0
+drop tuple local bcont 1
+tuple_local_bcont: 0
+drop tuple boxed bcont 0
+drop tuple boxed bcont 1
+tuple_boxed_bcont: 0
+tuple_copy_bcont: 0
+tuple_borrow_bcont: 0
+drop tuple temp bbrk 0
+tuple_temp_bbrk: 0
+drop tuple local bbrk 0
+tuple_local_bbrk: 0
+drop tuple boxed bbrk 0
+tuple_boxed_bbrk: 0
+tuple_copy_bbrk: 0
+tuple_borrow_bbrk: 0
+drop struct temp q 0
+struct_temp_q: no
+drop struct local q 0
+struct_local_q: no
+drop struct boxed q 0
+struct_boxed_q: no
+struct_copy_q: no
+struct_borrow_q: no
+drop struct temp ret 0
+struct_temp_ret: pq
+drop struct local ret 0
+struct_local_ret: pq
+drop struct boxed ret 0
+struct_boxed_ret: pq
+struct_copy_ret: pq
+struct_borrow_ret: pq
+drop struct temp bret 0
+struct_temp_bret: pq
+drop struct local bret 0
+struct_local_bret: pq
+drop struct boxed bret 0
+struct_boxed_bret: pq
+struct_copy_bret: pq
+struct_borrow_bret: pq
+drop struct temp cont 0
+drop struct temp cont 1
+struct_temp_cont: 0
+drop struct local cont 0
+drop struct local cont 1
+struct_local_cont: 0
+drop struct boxed cont 0
+drop struct boxed cont 1
+struct_boxed_cont: 0
+struct_copy_cont: 0
+struct_borrow_cont: 0
+drop struct temp brk 0
+struct_temp_brk: 0
+drop struct local brk 0
+struct_local_brk: 0
+drop struct boxed brk 0
+struct_boxed_brk: 0
+struct_copy_brk: 0
+struct_borrow_brk: 0
+drop struct temp bcont 0
+drop struct temp bcont 1
+struct_temp_bcont: 0
+drop struct local bcont 0
+drop struct local bcont 1
+struct_local_bcont: 0
+drop struct boxed bcont 0
+drop struct boxed bcont 1
+struct_boxed_bcont: 0
+struct_copy_bcont: 0
+struct_borrow_bcont: 0
+drop struct temp bbrk 0
+struct_temp_bbrk: 0
+drop struct local bbrk 0
+struct_local_bbrk: 0
+drop struct boxed bbrk 0
+struct_boxed_bbrk: 0
+struct_copy_bbrk: 0
+struct_borrow_bbrk: 0
+drop variant temp q 0
+variant_temp_q: no
+drop variant local q 0
+variant_local_q: no
+drop variant boxed q 0
+variant_boxed_q: no
+variant_copy_q: no
+variant_borrow_q: no
+drop variant temp ret 0
+variant_temp_ret: pq
+drop variant local ret 0
+variant_local_ret: pq
+drop variant boxed ret 0
+variant_boxed_ret: pq
+variant_copy_ret: pq
+variant_borrow_ret: pq
+drop variant temp bret 0
+variant_temp_bret: pq
+drop variant local bret 0
+variant_local_bret: pq
+drop variant boxed bret 0
+variant_boxed_bret: pq
+variant_copy_bret: pq
+variant_borrow_bret: pq
+drop variant temp cont 0
+drop variant temp cont 1
+variant_temp_cont: 0
+drop variant local cont 0
+drop variant local cont 1
+variant_local_cont: 0
+drop variant boxed cont 0
+drop variant boxed cont 1
+variant_boxed_cont: 0
+variant_copy_cont: 0
+variant_borrow_cont: 0
+drop variant temp brk 0
+variant_temp_brk: 0
+drop variant local brk 0
+variant_local_brk: 0
+drop variant boxed brk 0
+variant_boxed_brk: 0
+variant_copy_brk: 0
+variant_borrow_brk: 0
+drop variant temp bcont 0
+drop variant temp bcont 1
+variant_temp_bcont: 0
+drop variant local bcont 0
+drop variant local bcont 1
+variant_local_bcont: 0
+drop variant boxed bcont 0
+drop variant boxed bcont 1
+variant_boxed_bcont: 0
+variant_copy_bcont: 0
+variant_borrow_bcont: 0
+drop variant temp bbrk 0
+variant_temp_bbrk: 0
+drop variant local bbrk 0
+variant_local_bbrk: 0
+drop variant boxed bbrk 0
+variant_boxed_bbrk: 0
+variant_copy_bbrk: 0
+variant_borrow_bbrk: 0
+drop array temp q 0
+array_temp_q: no
+drop array local q 0
+array_local_q: no
+drop array boxed q 0
+array_boxed_q: no
+array_copy_q: no
+array_borrow_q: no
+drop array temp ret 0
+array_temp_ret: pq
+drop array local ret 0
+array_local_ret: pq
+drop array boxed ret 0
+array_boxed_ret: pq
+array_copy_ret: pq
+array_borrow_ret: pq
+drop array temp bret 0
+array_temp_bret: pq
+drop array local bret 0
+array_local_bret: pq
+drop array boxed bret 0
+array_boxed_bret: pq
+array_copy_bret: pq
+array_borrow_bret: pq
+drop array temp cont 0
+drop array temp cont 1
+array_temp_cont: 0
+drop array local cont 0
+drop array local cont 1
+array_local_cont: 0
+drop array boxed cont 0
+drop array boxed cont 1
+array_boxed_cont: 0
+array_copy_cont: 0
+array_borrow_cont: 0
+drop array temp brk 0
+array_temp_brk: 0
+drop array local brk 0
+array_local_brk: 0
+drop array boxed brk 0
+array_boxed_brk: 0
+array_copy_brk: 0
+array_borrow_brk: 0
+drop array temp bcont 0
+drop array temp bcont 1
+array_temp_bcont: 0
+drop array local bcont 0
+drop array local bcont 1
+array_local_bcont: 0
+drop array boxed bcont 0
+drop array boxed bcont 1
+array_boxed_bcont: 0
+array_copy_bcont: 0
+array_borrow_bcont: 0
+drop array temp bbrk 0
+array_temp_bbrk: 0
+drop array local bbrk 0
+array_local_bbrk: 0
+drop array boxed bbrk 0
+array_boxed_bbrk: 0
+array_copy_bbrk: 0
+array_borrow_bbrk: 0
+drop own arg temp q 0
+own_arg_temp_q: no
+drop own arg local q 0
+own_arg_local_q: no
+drop own arg boxed q 0
+own_arg_boxed_q: no
+own_arg_copy_q: no
+own_arg_borrow_q: no
+drop own arg temp ret 0
+own_arg_temp_ret: pq
+drop own arg local ret 0
+own_arg_local_ret: pq
+drop own arg boxed ret 0
+own_arg_boxed_ret: pq
+own_arg_copy_ret: pq
+own_arg_borrow_ret: pq
+drop own arg temp bret 0
+own_arg_temp_bret: pq
+drop own arg local bret 0
+own_arg_local_bret: pq
+drop own arg boxed bret 0
+own_arg_boxed_bret: pq
+own_arg_copy_bret: pq
+own_arg_borrow_bret: pq
+drop own arg temp cont 0
+drop own arg temp cont 1
+own_arg_temp_cont: 0
+drop own arg local cont 0
+drop own arg local cont 1
+own_arg_local_cont: 0
+drop own arg boxed cont 0
+drop own arg boxed cont 1
+own_arg_boxed_cont: 0
+own_arg_copy_cont: 0
+own_arg_borrow_cont: 0
+drop own arg temp brk 0
+own_arg_temp_brk: 0
+drop own arg local brk 0
+own_arg_local_brk: 0
+drop own arg boxed brk 0
+own_arg_boxed_brk: 0
+own_arg_copy_brk: 0
+own_arg_borrow_brk: 0
+drop own arg temp bcont 0
+drop own arg temp bcont 1
+own_arg_temp_bcont: 0
+drop own arg local bcont 0
+drop own arg local bcont 1
+own_arg_local_bcont: 0
+drop own arg boxed bcont 0
+drop own arg boxed bcont 1
+own_arg_boxed_bcont: 0
+own_arg_copy_bcont: 0
+own_arg_borrow_bcont: 0
+drop own arg temp bbrk 0
+own_arg_temp_bbrk: 0
+drop own arg local bbrk 0
+own_arg_local_bbrk: 0
+drop own arg boxed bbrk 0
+own_arg_boxed_bbrk: 0
+own_arg_copy_bbrk: 0
+own_arg_borrow_bbrk: 0
+fstring_copy_q: no
+fstring_borrow_q: no
+fstring_copy_ret: pq
+fstring_borrow_ret: pq
+fstring_copy_bret: pq
+fstring_borrow_bret: pq
+fstring_copy_cont: 0
+fstring_borrow_cont: 0
+fstring_copy_brk: 0
+fstring_borrow_brk: 0
+fstring_copy_bcont: 0
+fstring_borrow_bcont: 0
+fstring_copy_bbrk: 0
+fstring_borrow_bbrk: 0

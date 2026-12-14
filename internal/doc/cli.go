@@ -26,7 +26,9 @@ sentence of its doc, a type with its methods below it.
 -all includes what is not exported. -target documents the files another
 platform builds (default: this machine, or $DEOX_OS/$DEOX_ARCH).
 A function is followed by the capabilities it uses (fs, net, ...;
-docs/capabilities.md) when the package checks; -html does not check.
+docs/capabilities.md) and by the parameters it keeps, which its body
+says and its declaration does not: the caller's value moves into the
+call. Both when the package checks; -html does not check.
 `
 
 // Main runs `deox doc` with the arguments after the subcommand and
@@ -96,7 +98,10 @@ func targetFor(name string, getenv func(string) string) (platform.Target, error)
 	}
 	o, a := getenv("DEOX_OS"), getenv("DEOX_ARCH")
 	if o == "" && a == "" {
-		return platform.Host(), nil
+		// The zero value, which is the host's, and lets a package with
+		// no files of the host's be documented for a freestanding
+		// target instead (freestandingDocs).
+		return platform.Target{}, nil
 	}
 	h := platform.Host()
 	if o == "" {
@@ -166,7 +171,12 @@ func (c *cli) stdPackages() ([]target, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") || !checker.FileSelectedFor(c.opts.Target, d.Name()) {
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".dx") {
+			return nil
+		}
+		// A package for freestanding targets alone is listed too, as
+		// Build documents it (freestandingDocs).
+		if !checker.FileSelectedFor(c.opts.Target, d.Name()) && (c.opts.Target != (platform.Target{}) || !checker.FileSelectedFor(freestandingDocs, d.Name())) {
 			return nil
 		}
 		dir := filepath.Dir(path)

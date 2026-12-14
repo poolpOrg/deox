@@ -16,9 +16,19 @@
 // does not in a way a program handles. They are methods, not
 // operators, since an operator returns its value alone.
 //
-// f32 elements, first: f64 needs a device with shaderFloat64, and f16
-// waits on docs/gpu.md's open question. upload refuses another type.
-// A buffer holds at least one element, so a device tensor does too.
+// The kernels are recorded, not waited for one by one (gpu.Device's
+// later()): the device runs them together, in order, when a tensor is
+// read, by to_host, or when 64 are recorded. An error the device has
+// while it runs them is that read's, and flush() submits them at once,
+// for a program that wants the error, or the time, at a point it
+// chose.
+//
+// f32, f16 and bf16 elements. A buffer holds words: an f32 each, or two
+// f16s or bf16s, which an operation widens to f32 exactly, computes on
+// with the f32 kernels and rounds back once, as tensor.Tensor's
+// arithmetic on them does, so that nothing of 16-bit floats is asked of
+// the device. upload refuses another type. A buffer holds at least one
+// element, so a device tensor does too.
 //
 // The results are the processor's bit for bit where the floats allow:
 // + - * are correctly rounded on both, and / is std/gpu's software
@@ -35,54 +45,99 @@
 // that grad.on(backend[f32](dev)) trains on dev with the rules the
 // host's tape runs; the operations with no kernel run on the host.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 import "gpu"
+import "math"
 import "tensor"
 import "tensor/grad"
 
 /// A tensor whose elements are in a buffer of a GPU, or of gpu.cpu().
 pub struct Tensor[T: numeric] {
-    dims: List[size]
-    buf: gpu.Buffer[T]
+    dims: List[int]
+    // The elements as words: an f32 each, its bits; or two f16s or
+    // bf16s, the first in the low half, and a pad after an odd count.
+    buf: gpu.Buffer[u32]
     dev: gpu.Device
 }
 
 /// A copy of t on dev. An Error when the device has no room, when t
-/// has no elements, which a buffer cannot hold, or when T is not f32.
+/// has no elements, which a buffer cannot hold, or when T is not f32,
+/// f16 or bf16. An f16 or bf16 tensor is kept two elements to a word
+/// and computed in f32, each result rounded once, as tensor.Tensor's
+/// is, so that it needs nothing of the device for 16-bit floats.
 pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    let mut words: List[u32] = []
     match type T {
-        f32 => { }
-        _   => return Err(gpu.Error.Unsupported(why: "a device tensor holds f32 elements: convert the tensor with t.to[f32]() first (docs/tensors.md, \"On a device\")"))
+        f32  => { for x in t.data() { words.push(f32.to_bits(x as f32)) } }
+        f16  => pack(&words, t.data(), fn(x: T) => f16.to_bits(x as f16) as u32)
+        bf16 => pack(&words, t.data(), fn(x: T) => bf16.to_bits(x as bf16) as u32)
+        f64  => {
+            if !dev.has_f64() {
+                return Err(gpu.Error.Unsupported(why: f"{dev.name()} has no f64s (shaderFloat64): keep the f64 tensor on the processor, or convert it with t.to[f32]() (docs/tensors.md, \"On a device\")"))
+            }
+            for x in t.data() {
+                let b = f64.to_bits(x as f64)
+                words.push(u32.truncate(b))
+                words.push(u32.truncate(b >> 32))
+            }
+        }
+        _    => return Err(gpu.Error.Unsupported(why: "a device tensor holds f32, f64, f16 or bf16 elements: convert the tensor with t.to[f32]() first (docs/tensors.md, \"On a device\")"))
     }
-    let buf = dev.upload(t.data())?
-    return Ok(Tensor[T]{ dims: to_list(t.shape()), buf: buf, dev: dev.copy() })
+    if words.len() == 0 { return Err(gpu.Error.Empty) }
+    let buf = dev.upload(words[..])?
+    // The tensor's operations are recorded, and submitted together at
+    // a read (docs/tensors.md, step 21).
+    return Ok(Tensor[T]{ dims: to_list(t.shape()), buf: buf, dev: dev.later() })
 }
 
-/// A copy of the tensor on the host.
+// The bits of each of xs, two to a word, the first in the low half.
+fn pack[T: numeric](words: mut List[u32], xs: []T, bits: fn(T) -> u32) {
+    let mut k: int = 0
+    while k < xs.len() {
+        let lo = bits(xs[k])
+        let hi = if k + 1 < xs.len() { bits(xs[k + 1]) } else { 0 }
+        words.push(lo | (hi << 16))
+        k += 2
+    }
+}
+
+/// Submits the operations recorded on the tensor's device and waits for
+/// them: an error of one of them is returned here. to_host does it
+/// too.
+pub fn (t: Tensor[T]) flush() -> Result[(), gpu.Error] => t.dev.flush()
+
+/// A copy of the tensor on the host, once the operations recorded on
+/// its device have run: an error of one of them is returned here.
 pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
-    let elems = t.buf.read()?
+    let words = t.buf.read()?
+    let n = count(t.dims[..])
+    let mut elems = List[T].with_capacity(n)
+    match type T {
+        f32  => { for w in words { elems.push(f32.from_bits(w) as T) } }
+        f16  => { for k in 0..n { elems.push(f16.from_bits(half_bits(words[..], k)) as T) } }
+        bf16 => { for k in 0..n { elems.push(bf16.from_bits(half_bits(words[..], k)) as T) } }
+        f64  => { for k in 0..n { elems.push(f64.from_bits((words[2 * k] as u64) | ((words[2 * k + 1] as u64) << 32)) as T) } }
+        _    => unsupported()
+    }
     return Ok(tensor.from_list(elems, t.dims[..]))
 }
 
+// Element k of words that hold two to a word.
+fn half_bits(words: []u32, k: int) -> u16 => u16.truncate(words[k / 2] >> (16 * (k % 2) as u32))
+
 /// The size of each axis.
-pub fn (t: Tensor[T]) shape() -> borrow []size {
-    return t.dims[..]
-}
+pub fn (t: Tensor[T]) shape() -> []int => t.dims[..]
 
 /// The shape as text, "[2, 3]".
-pub fn (t: Tensor[T]) shape_text() -> string {
-    return shape_string(t.dims[..])
-}
+pub fn (t: Tensor[T]) shape_text() -> string => shape_string(t.dims[..])
 
 /// The number of elements.
-pub fn (t: Tensor[T]) len() -> size {
-    return t.buf.len()
-}
+pub fn (t: Tensor[T]) len() -> int => count(t.dims[..])
 
 /// The same elements in another shape of as many, moved, not copied.
 /// Panics when the counts differ.
-pub fn (t: own Tensor[T]) reshape(shape: []size) -> Tensor[T] {
+pub fn (t: Tensor[T]) reshape(shape: []int) -> Tensor[T] {
     if count(shape) != count(t.dims[..]) {
         panic(f"reshape of {shape_string(t.dims[..])} ({count(t.dims[..])} elements) to {shape_string(shape)} ({count(shape)} elements)")
     }
@@ -94,38 +149,67 @@ pub fn (t: own Tensor[T]) reshape(shape: []size) -> Tensor[T] {
 
 /// a + b, element by element, the shapes broadcast by NumPy's rule as
 /// tensor.Tensor's +. Panics when they do not broadcast.
-pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("+", b, 0)
-}
+pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("+", b, 0)
 
 /// a - b, broadcast as add's.
-pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("-", b, 1)
-}
+pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("-", b, 1)
 
 /// a * b, element by element, broadcast as add's.
-pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("*", b, 2)
-}
+pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("*", b, 2)
 
 /// a / b, broadcast as add's, each quotient correctly rounded.
-pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("/", b, 3)
-}
+pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("/", b, 3)
 
 /// -a, each element's sign flipped.
-pub fn (a: Tensor[T]) neg() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(0, T())
-}
+pub fn (a: Tensor[T]) neg() -> Result[Tensor[T], gpu.Error] => a.unary(0, T())
 
 /// a * k: each element times k.
-pub fn (a: Tensor[T]) scale(k: T) -> Result[Tensor[T], gpu.Error] {
-    return a.unary(1, k)
-}
+pub fn (a: Tensor[T]) scale(k: T) -> Result[Tensor[T], gpu.Error] => a.unary(1, k)
 
 /// Each element, or 0 where it is below 0.
-pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(2, T())
+pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] => a.unary(2, T())
+
+/// e to the power of each element, math.exp_f32's: tensor.Tensor's exp
+/// bit for bit, but where the device flushes a subnormal result.
+pub fn (a: Tensor[T]) exp() -> Result[Tensor[T], gpu.Error] => a.unary(4, T())
+
+/// The natural logarithm of each element, math.log_f32's, as
+/// tensor.Tensor's log.
+pub fn (a: Tensor[T]) log() -> Result[Tensor[T], gpu.Error] => a.unary(5, T())
+
+/// The hyperbolic tangent of each element, math.tanh_f32's, as
+/// tensor.Tensor's tanh, bit for bit.
+pub fn (a: Tensor[T]) tanh() -> Result[Tensor[T], gpu.Error] => a.unary(6, T())
+
+/// The softmax along the last axis, as tensor.Tensor's softmax along
+/// it, bit for bit: one invocation a line takes the line's max and the
+/// sum of the exponentials of its elements less it, in the order
+/// tensor.Tensor's eight lanes add them, and one an element its
+/// exponential over the sum, computed again, to the same bits. Panics
+/// for another axis: transpose the tensor first, or bring it to the
+/// host.
+pub fn (a: Tensor[T]) softmax(axis: int) -> Result[Tensor[T], gpu.Error] {
+    let r = a.dims.len()
+    if axis != r - 1 {
+        panic(f"softmax along axis {axis} of a device tensor of rank {r}: the device's runs along the last axis, {r - 1}")
+    }
+    if a.kind() != 0 { return narrow[T](a.widen()?.softmax(axis)?) }
+    if a.wide() == 2 {
+        panic("softmax of an f64 device tensor: its exponentials are math.exp_f32's, f32 only; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
+    }
+    let n = a.dims[axis]
+    let lines = a.len() / n
+    let mut tops = a.dev.zeroed[u32](lines)?
+    let mut sums = a.dev.zeroed[u32](lines)?
+    let mut out = a.dev.zeroed[u32](a.len())?
+    match type T {
+        f32 => {
+            a.dev.run(softmax_lines, lines, n, a.buf, &tops, &sums)?
+            a.dev.run(softmax_elems, a.len(), n, a.buf, tops, sums, &out)?
+        }
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
 }
 
 // --- Sums -----------------------------------------------------------
@@ -133,7 +217,7 @@ pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] {
 /// The sums of t over the axes it has beyond shape, and over each axis
 /// where shape has 1 and t more, as tensor.Tensor's sum_to, in its
 /// order. Panics when shape does not broadcast to t's shape.
-pub fn (t: Tensor[T]) sum_to(shape: []size) -> Result[Tensor[T], gpu.Error] {
+pub fn (t: Tensor[T]) sum_to(shape: []int) -> Result[Tensor[T], gpu.Error] {
     if !fits(shape, t.dims[..]) {
         panic(f"sum_to of {shape_string(t.dims[..])} to {shape_string(shape)}: the target must broadcast to the tensor's shape, matched from the last axis, each axis the tensor's or 1")
     }
@@ -141,18 +225,31 @@ pub fn (t: Tensor[T]) sum_to(shape: []size) -> Result[Tensor[T], gpu.Error] {
         // A copy, as tensor.Tensor's: a sum from +0 would make -0 +0.
         return t.copy()
     }
+    let kind = t.kind()
+    if kind != 0 {
+        // tensor.Tensor's adds in T, each sum rounded: in f32, each
+        // rounded to T.
+        return narrow[T](t.widen()?.summed(shape, kind)?)
+    }
+    return t.summed(shape, 0)
+}
+
+// sum_to's sums of an f32 tensor, each rounded to f16 or bf16 when
+// kind is 1 or 2.
+fn (t: Tensor[T]) summed(shape: []int, kind: u32) -> Result[Tensor[T], gpu.Error] {
     let r = t.dims.len()
     // The tensor's dims, then the target's, padded to r with 1s.
-    let mut meta = List[u32]()
+    let mut meta = [u32][]
     for d in t.dims { meta.push(d as u32) }
     for k in 0..r {
         meta.push(if k + shape.len() < r { 1 } else { shape[k + shape.len() - r] as u32 })
     }
     let n = count(shape)
     let gm = t.dev.upload(meta[..])?
-    let mut out = t.dev.zeroed[T](n)?
+    let mut out = t.dev.zeroed[u32](n * t.wide())?
     match type T {
-        f32 => t.dev.run(sum_kernel, n, r, gm, t.buf, &out)?
+        f32 => t.dev.run(sum_kernel, n, r, kind, gm, t.buf, &out)?
+        f64 => t.dev.run(sum64, 2 * n, r, gm, t.buf, &out)?
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: to_list(shape), buf: out, dev: t.dev.copy() })
@@ -160,13 +257,13 @@ pub fn (t: Tensor[T]) sum_to(shape: []size) -> Result[Tensor[T], gpu.Error] {
 
 /// The sums along an axis, which the result does not have, as
 /// tensor.Tensor's sum_along, in its order.
-pub fn (t: Tensor[T]) sum_along(axis: size) -> Result[Tensor[T], gpu.Error] {
+pub fn (t: Tensor[T]) sum_along(axis: int) -> Result[Tensor[T], gpu.Error] {
     if axis >= t.dims.len() {
         panic(f"sum_along along axis {axis} of a tensor of rank {t.dims.len()}: the axes are 0 to {t.dims.len() as int - 1}")
     }
     let mut keep = to_list(t.dims[..])
     keep[axis] = 1
-    let mut drop = List[size]()
+    let mut drop = [int][]
     for k in 0..t.dims.len() {
         if k != axis { drop.push(t.dims[k]) }
     }
@@ -180,6 +277,8 @@ pub fn (t: Tensor[T]) sum_along(axis: size) -> Result[Tensor[T], gpu.Error] {
 /// sum of its k products in order, each product and each sum rounded,
 /// with no fma. Panics when the shapes do not multiply.
 pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    if a.kind() != 0 { return narrow[T](a.widen()?.matmul(b.widen()?)?) }
+    if a.wide() == 2 { return a.matmul64(b) }
     let vector = b.dims.len() == 1
     if a.dims.len() != 2 || b.dims.len() < 1 || b.dims.len() > 2 || a.dims[1] != b.dims[0] {
         panic(f"matmul of {shape_string(a.dims[..])} by {shape_string(b.dims[..])}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k], the inner sizes equal")
@@ -194,8 +293,8 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
     // another, and a second kernel puts the elements in row-major order.
     let rows = (m + 15) / 16
     let cols = (n + 15) / 16
-    let mut blocked = a.dev.zeroed[T](rows * cols * 256)?
-    let mut out = a.dev.zeroed[T](m * n)?
+    let mut blocked = a.dev.zeroed[u32](rows * cols * 256)?
+    let mut out = a.dev.zeroed[u32](m * n)?
     match type T {
         f32 => {
             a.dev.run(matmul_blocks, rows * cols * 256, m, k, n, a.buf, b.buf, &blocked)?
@@ -203,7 +302,7 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
         }
         _   => unsupported()
     }
-    let mut dims = List[size]()
+    let mut dims = [int][]
     dims.push(m)
     if !vector { dims.push(n) }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
@@ -212,39 +311,112 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
 // --- Copies and axes ------------------------------------------------
 
 /// A copy of the tensor, in a new buffer on its device.
-pub fn (t: Tensor[T]) copy() -> Result[Tensor[T], gpu.Error] {
-    return t.unary(3, T())
+pub fn (t: Tensor[T]) copy() -> Result[Tensor[T], gpu.Error] => t.unary(3, T())
+
+/// The square root of each element, correctly rounded, as
+/// tensor.Tensor's sqrt: std/gpu's sqrt_f32 and sqrt_f64, in software,
+/// since a device's own may be off by more than a rounding.
+pub fn (a: Tensor[T]) sqrt() -> Result[Tensor[T], gpu.Error] => a.unary(7, T())
+
+/// The part of t from start to end along an axis, as tensor.Tensor's
+/// slice: one invocation an element of the result, which is where it
+/// was in t. Panics as tensor.Tensor's does, for an axis t does not
+/// have or a range outside it. A slice of no elements is an Error, the
+/// device's: a buffer holds at least one.
+pub fn (t: Tensor[T]) slice(axis: int, start: int, end: int) -> Result[Tensor[T], gpu.Error] {
+    let r = t.dims.len()
+    if axis < 0 || axis >= r {
+        panic(f"slice along axis {axis} of a device tensor of shape {shape_string(t.dims[..])}: it has axes 0 to {r - 1}")
+    }
+    if start < 0 || start > end || end > t.dims[axis] {
+        panic(f"slice({axis}, {start}, {end}) of a device tensor of shape {shape_string(t.dims[..])}: axis {axis} has {t.dims[axis]} elements, and the range must be within them")
+    }
+    if t.kind() != 0 { return narrow[T](t.widen()?.slice(axis, start, end)?) }
+    let inner = count(t.dims[axis + 1..])
+    let mut dims = to_list(t.dims[..])
+    dims[axis] = end - start
+    // In words: an f64 element is two, which follow one another.
+    let w = t.wide()
+    let n = count(dims[..]) * w
+    let mut out = t.dev.zeroed[u32](n)?
+    t.dev.run(slice_kernel, n, (end - start) * inner * w, t.dims[axis] * inner * w, start * inner * w, t.buf, &out)?
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: t.dev.copy() })
+}
+
+/// The tensors joined along an axis, as tensor.concat: every axis but
+/// that one is the same in each. Two at a time, the result so far and
+/// the next, since a kernel reads a fixed number of buffers: one
+/// invocation an element of the result, taken from the one it falls
+/// in. Panics for no tensor, for an axis the first does not have, and
+/// for shapes that differ elsewhere.
+pub fn concat[T: numeric](ts: []Tensor[T], axis: int) -> Result[Tensor[T], gpu.Error] {
+    if ts.len() == 0 {
+        panic("concat of no device tensors: give at least one")
+    }
+    let first = ts[0].dims[..]
+    if axis < 0 || axis >= first.len() {
+        panic(f"concat along axis {axis} of device tensors of shape {shape_string(first)}: they have axes 0 to {first.len() - 1}")
+    }
+    for t in ts {
+        let mut same = t.dims.len() == first.len()
+        if same {
+            for k in 0..first.len() {
+                if k != axis && t.dims[k] != first[k] { same = false }
+            }
+        }
+        if !same {
+            panic(f"concat along axis {axis} of device tensors of shapes {shape_string(first)} and {shape_string(t.dims[..])}: every other axis is the same in each")
+        }
+    }
+    let mut acc = ts[0].copy()?
+    for k in 1..ts.len() { acc = acc.joined(ts[k], axis)? }
+    return Ok(acc)
+}
+
+// a then b along an axis, their other axes the same.
+fn (a: Tensor[T]) joined(b: Tensor[T], axis: int) -> Result[Tensor[T], gpu.Error] {
+    if a.kind() != 0 { return narrow[T](a.widen()?.joined(b.widen()?, axis)?) }
+    let inner = count(a.dims[axis + 1..])
+    let mut dims = to_list(a.dims[..])
+    dims[axis] = a.dims[axis] + b.dims[axis]
+    let w = a.wide()
+    let n = count(dims[..]) * w
+    let mut out = a.dev.zeroed[u32](n)?
+    a.dev.run(concat_kernel, n, a.dims[axis] * inner * w, b.dims[axis] * inner * w, a.buf, b.buf, &out)?
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
 }
 
 /// The tensor with its axes reversed, as tensor.Tensor's transpose: a
 /// matrix's rows become its columns.
 pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
+    if t.kind() != 0 { return narrow[T](t.widen()?.transpose()?) }
     let r = t.dims.len()
     if r < 2 {
         return t.copy()
     }
     // The result's dims, then the stride in t of each of the result's
     // axes, t's axes reversed.
-    let mut st = List[size]()
-    let mut acc: size = 1
+    let mut st = [int][]
+    let mut acc: int = 1
     let mut k = r
     while k > 0 {
         k -= 1
         st.push(acc)
         acc *= t.dims[k]
     }
-    let mut dims = List[size]()
-    let mut meta = List[u32]()
+    let mut dims = [int][]
+    let mut meta = [u32][]
     for ax in 0..r { dims.push(t.dims[r - 1 - ax]) }
     for d in dims { meta.push(d as u32) }
     // st holds t's strides from its last axis, which is the result's
     // first.
     for ax in 0..r { meta.push(st[ax] as u32) }
-    let n = t.buf.len()
+    let n = t.len()
     let gm = t.dev.upload(meta[..])?
-    let mut out = t.dev.zeroed[T](n)?
+    let mut out = t.dev.zeroed[u32](n * t.wide())?
     match type T {
         f32 => t.dev.run(transpose_kernel, n, r, gm, t.buf, &out)?
+        f64 => t.dev.run(transpose64, 2 * n, r, gm, t.buf, &out)?
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: t.dev.copy() })
@@ -255,19 +427,17 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
 /// The arrays of a std/tensor/grad tape on a device: a grad.Backend
 /// whose Array is a Tensor[T] on dev, so that grad.on(backend(dev))
 /// trains on the GPU with the rules the host's tape runs. The
-/// operations with a kernel run on the device; exp, log, tanh, the
-/// softmax, the cross entropy, concat and slice have none, std/gpu
-/// having no math functions, and run on the host, a copy each way,
-/// with tensor.Tensor's own; so do the scalars of the rules of sum,
-/// mean and mse.
+/// operations with a kernel run on the device, exp, log, tanh and the
+/// softmax along the last axis among them; a softmax along another
+/// axis, concat and slice have none and run on the host, a copy each
+/// way, with tensor.Tensor's own; so do the scalars of the rules of
+/// sum, mean and mse, and an f64 tensor's tanh.
 pub struct Backend[T: numeric] {
     dev: gpu.Device
 }
 
 /// The backend of tensors on dev.
-pub fn backend[T: numeric](dev: gpu.Device) -> Backend[T] {
-    return Backend[T]{ dev: dev.copy() }
-}
+pub fn backend[T: numeric](dev: gpu.Device) -> Backend[T] => Backend[T]{ dev: dev.later() }
 
 /// A copy of t on the backend's device.
 pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Error] {
@@ -275,44 +445,44 @@ pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Erro
 }
 
 /// The size of each axis of a.
-pub fn (b: Backend[T]) shape(a: Tensor[T]) -> List[size] { return to_list(a.dims[..]) }
+pub fn (b: Backend[T]) shape(a: Tensor[T]) -> List[int] => to_list(a.dims[..])
 /// a's shape as text, "[2, 3]".
-pub fn (b: Backend[T]) shape_text(a: Tensor[T]) -> string { return a.shape_text() }
+pub fn (b: Backend[T]) shape_text(a: Tensor[T]) -> string => a.shape_text()
 /// The number of elements of a.
-pub fn (b: Backend[T]) len(a: Tensor[T]) -> size { return a.len() }
+pub fn (b: Backend[T]) len(a: Tensor[T]) -> int => a.len()
 /// A copy of a.
-pub fn (b: Backend[T]) copy(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(a.copy()?) }
+pub fn (b: Backend[T]) copy(a: Tensor[T]) -> Tensor[T]! => Ok(a.copy()?)
 /// A new array of ones.
-pub fn (b: Backend[T]) ones(shape: []size) -> Result[Tensor[T], Error] { return Ok(upload(b.dev, tensor.ones[T](shape))?) }
+pub fn (b: Backend[T]) ones(shape: []int) -> Tensor[T]! => Ok(upload(b.dev, tensor.ones[T](shape))?)
 /// A new array of zeros.
-pub fn (b: Backend[T]) zeros(shape: []size) -> Result[Tensor[T], Error] { return Ok(upload(b.dev, tensor.zeros[T](shape))?) }
+pub fn (b: Backend[T]) zeros(shape: []int) -> Tensor[T]! { return Ok(upload(b.dev, tensor.zeros[T](shape))?) }
 /// a + b, broadcast.
-pub fn (b: Backend[T]) add(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(x.add(y)?) }
+pub fn (b: Backend[T]) add(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.add(y)?)
 /// a - b, broadcast.
-pub fn (b: Backend[T]) sub(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(x.sub(y)?) }
+pub fn (b: Backend[T]) sub(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.sub(y)?)
 /// a * b, broadcast.
-pub fn (b: Backend[T]) mul(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(x.mul(y)?) }
+pub fn (b: Backend[T]) mul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.mul(y)?)
 /// a / b, broadcast.
-pub fn (b: Backend[T]) div(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(x.div(y)?) }
+pub fn (b: Backend[T]) div(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.div(y)?)
 /// -a.
-pub fn (b: Backend[T]) neg(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(a.neg()?) }
+pub fn (b: Backend[T]) neg(a: Tensor[T]) -> Tensor[T]! => Ok(a.neg()?)
 /// a times k.
-pub fn (b: Backend[T]) scale(a: Tensor[T], k: T) -> Result[Tensor[T], Error] { return Ok(a.scale(k)?) }
+pub fn (b: Backend[T]) scale(a: Tensor[T], k: T) -> Tensor[T]! => Ok(a.scale(k)?)
 /// Each element, or zero where it is negative.
-pub fn (b: Backend[T]) relu(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(a.relu()?) }
+pub fn (b: Backend[T]) relu(a: Tensor[T]) -> Tensor[T]! => Ok(a.relu()?)
 /// The product of matrices, or of a matrix by a vector.
-pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(x.matmul(y)?) }
+pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.matmul(y)?)
 /// a with its axes reversed.
-pub fn (b: Backend[T]) transpose(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(a.transpose()?) }
+pub fn (b: Backend[T]) transpose(a: Tensor[T]) -> Tensor[T]! => Ok(a.transpose()?)
 /// a in another shape of as many elements, moved.
-pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []size) -> Tensor[T] { return a.reshape(shape) }
+pub fn (b: Backend[T]) reshape(a: Tensor[T], shape: []int) -> Tensor[T] => a.reshape(shape)
 /// a summed to a shape that broadcasts to its own.
-pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []size) -> Result[Tensor[T], Error] { return Ok(a.sum_to(shape)?) }
+pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -> Tensor[T]! => Ok(a.sum_to(shape)?)
 /// The sums along an axis, which the result does not have.
-pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: size) -> Result[Tensor[T], Error] { return Ok(a.sum_along(axis)?) }
+pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: int) -> Tensor[T]! => Ok(a.sum_along(axis)?)
 
 /// b, a vector, added to every row of x: x + b, broadcast.
-pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T], Error] {
+pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! {
     if x.dims.len() < 1 || y.dims.len() != 1 || y.dims[0] != x.dims[x.dims.len() - 1] {
         panic(f"add_rows of {x.shape_text()} and {y.shape_text()}: it adds a vector to each row, its length the last axis")
     }
@@ -320,81 +490,152 @@ pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -> Result[Tensor[T],
 }
 
 /// The sum of the elements, of shape [], in order.
-pub fn (b: Backend[T]) sum(a: Tensor[T]) -> Result[Tensor[T], Error] {
-    return Ok(a.sum_to([])?)
-}
+pub fn (b: Backend[T]) sum(a: Tensor[T]) -> Tensor[T]! => Ok(a.sum_to([])?)
 
 /// The mean of the elements, of shape []: the sum, in order, divided by
 /// their count.
-pub fn (b: Backend[T]) mean(a: Tensor[T]) -> Result[Tensor[T], Error] {
+pub fn (b: Backend[T]) mean(a: Tensor[T]) -> Tensor[T]! {
     let n = upload(b.dev, tensor.from[T]([a.len() as T], []))?
     return Ok(a.sum_to([])?.div(n)?)
 }
 
 /// The gradient of relu at a, from d the result's: d where a is above
 /// zero, d times zero elsewhere.
-pub fn (b: Backend[T]) relu_grad(a: Tensor[T], d: Tensor[T]) -> Result[Tensor[T], Error] {
+pub fn (b: Backend[T]) relu_grad(a: Tensor[T], d: Tensor[T]) -> Tensor[T]! {
     return Ok(a.zip("relu_grad", d, 4)?)
 }
 
 /// acc + t, into acc.
-pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: own Tensor[T]) -> Result[(), Error] {
+pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: Tensor[T]) -> ()! {
     acc = acc.add(t)?
+    // t is spent on the sum: its device memory goes now.
+    drop(t)
     return Ok(())
 }
 
 /// v - lr * d, into v.
-pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -> Result[(), Error] {
+pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -> ()! {
     v = v.sub(d.scale(lr)?)?
     return Ok(())
 }
 
+/// The square root of each element.
+pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -> Tensor[T]! => Ok(a.sqrt()?)
+
+/// x as an element, rounded to it.
+pub fn (b: Backend[T]) elem(x: float) -> T => x as T
+
+/// One step of Adam on an f32 parameter, in one dispatch: a kernel
+/// that writes the parameter and its two moments, each at its own
+/// index, with no buffer in between, where the rule over the other
+/// operations is a dozen dispatches and as many results. Its
+/// operations and their order are the rule's, so its bits are. False
+/// for another element type, which takes the rule.
+pub fn (b: Backend[T]) adam_step(p: mut Tensor[T], m: mut Tensor[T], v: mut Tensor[T], d: Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -> bool! {
+    match type T {
+        f32 => {
+            if m.len() != p.len() || v.len() != p.len() || d.len() != p.len() { return Ok(false) }
+            p.dev.run(adam_kernel, p.len(), b1, c1, b2, c2, root, eps, rate, d.buf, &p.buf, &m.buf, &v.buf)?
+            return Ok(true)
+        }
+        _   => return Ok(false)
+    }
+}
+
 // On the host, with tensor.Tensor's and grad.Host's own.
 
-/// The hyperbolic tangent of each element.
-pub fn (b: Backend[T]) tanh(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(b.upload(a.to_host()?.tanh())?) }
+/// The hyperbolic tangent of each element: on the device, but an f64
+/// tensor's on the host, in f64.
+pub fn (b: Backend[T]) tanh(a: Tensor[T]) -> Tensor[T]! {
+    match type T {
+        f64 => return Ok(b.upload(a.to_host()?.tanh())?)
+        _   => return Ok(a.tanh()?)
+    }
+}
 /// e to the power of each element.
-pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(b.upload(a.to_host()?.exp())?) }
+pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! => Ok(a.exp()?)
 /// The natural logarithm of each element.
-pub fn (b: Backend[T]) log(a: Tensor[T]) -> Result[Tensor[T], Error] { return Ok(b.upload(a.to_host()?.log())?) }
+pub fn (b: Backend[T]) log(a: Tensor[T]) -> Tensor[T]! => Ok(a.log()?)
 /// The softmax along an axis.
-pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: size) -> Result[Tensor[T], Error] { return Ok(b.upload(a.to_host()?.softmax(axis))?) }
+pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -> Tensor[T]! {
+    // Along the last axis on the device; along another, on the host.
+    if axis + 1 == a.dims.len() { return Ok(a.softmax(axis)?) }
+    return Ok(b.upload(a.to_host()?.softmax(axis))?)
+}
 /// The part of a from start to end along an axis.
-pub fn (b: Backend[T]) slice(a: Tensor[T], axis: size, start: size, end: size) -> Result[Tensor[T], Error] { return Ok(b.upload(a.to_host()?.slice(axis, start, end))?) }
+pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -> Tensor[T]! {
+    return Ok(a.slice(axis, start, end)?)
+}
 
 /// The arrays joined along an axis.
-pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: size) -> Result[Tensor[T], Error] {
-    let mut ts = List[tensor.Tensor[T]]()
-    for x in xs { ts.push(x.to_host()?) }
-    return Ok(b.upload(tensor.concat(ts[..], axis))?)
+pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -> Tensor[T]! => Ok(concat(xs, axis)?)
+
+/// The mean cross entropy of logits [m, c] with a class per row, of
+/// shape []: the softmax of each row on the device, then one invocation
+/// that sums -log of each row's at its label in order and divides by
+/// m, grad.Host's f32 cross entropy bit for bit.
+pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []int) -> Tensor[T]! {
+    let (m, c) = ce_shape(z.dims[..], labels)
+    let p = z.softmax(1)?
+    let gl = b.dev.upload(label_words(labels)[..])?
+    let mut out = b.dev.zeroed[u32](1)?
+    match type T {
+        f32 => b.dev.run(ce_kernel, 1, m, c, p.buf, gl, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: [int][], buf: out, dev: b.dev.copy() })
 }
 
-/// The mean cross entropy of logits [m, c] with a class per row, of shape [].
-pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []size) -> Result[Tensor[T], Error] {
-    let h = grad.Host[T]{}
-    return Ok(b.upload(h.cross_entropy(z.to_host()?, labels)?)?)
+/// The gradient of the cross entropy at z, times d, of shape []: each
+/// row's softmax less 1 at its label, times d over m, on the device,
+/// grad.Host's bit for bit.
+pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []int, d: Tensor[T]) -> Tensor[T]! {
+    let (m, c) = ce_shape(z.dims[..], labels)
+    let p = z.softmax(1)?
+    let gl = b.dev.upload(label_words(labels)[..])?
+    let mut out = b.dev.zeroed[u32](m * c)?
+    match type T {
+        f32 => b.dev.run(ce_grad_kernel, m * c, m, c, p.buf, gl, d.buf, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: to_list([m, c]), buf: out, dev: b.dev.copy() })
 }
 
-/// The gradient of the cross entropy at z, times d, of shape [].
-pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []size, d: Tensor[T]) -> Result[Tensor[T], Error] {
-    let h = grad.Host[T]{}
-    return Ok(b.upload(h.cross_entropy_grad(z.to_host()?, labels, d.to_host()?)?)?)
+// The rows and classes of logits of shape dims with labels, which must
+// be one a row and each below the classes, as grad.Host's checks.
+fn ce_shape(dims: []int, labels: []int) -> (int, int) {
+    if dims.len() != 2 || dims[0] != labels.len() {
+        panic(f"cross_entropy of logits of shape {shape_string(dims)} with {labels.len()} labels: it wants logits [m, c] and a class for each of the m rows")
+    }
+    let (m, c) = (dims[0], dims[1])
+    for i in 0..m {
+        if labels[i] >= c {
+            panic(f"cross_entropy: the label of row {i} is {labels[i]}, and the logits have {c} classes, 0 to {c - 1}")
+        }
+    }
+    return (m, c)
+}
+
+fn label_words(labels: []int) -> List[u32] {
+    let mut l: List[u32] = []
+    for x in labels { l.push(x as u32) }
+    return l
 }
 
 /// sum's gradient: d, of shape [], repeated to shape.
-pub fn (b: Backend[T]) sum_grad(shape: []size, d: Tensor[T]) -> Result[Tensor[T], Error] {
+pub fn (b: Backend[T]) sum_grad(shape: []int, d: Tensor[T]) -> Tensor[T]! {
     let h = grad.Host[T]{}
     return Ok(b.upload(h.sum_grad(shape, d.to_host()?)?)?)
 }
 
 /// mean's gradient: d, of shape [], over the count of shape, repeated to it.
-pub fn (b: Backend[T]) mean_grad(shape: []size, d: Tensor[T]) -> Result[Tensor[T], Error] {
+pub fn (b: Backend[T]) mean_grad(shape: []int, d: Tensor[T]) -> Tensor[T]! {
     let h = grad.Host[T]{}
     return Ok(b.upload(h.mean_grad(shape, d.to_host()?)?)?)
 }
 
 /// diff * (2 d / n), the factor computed on the host as grad.Host's is.
-pub fn (b: Backend[T]) mse_grad(diff: Tensor[T], d: Tensor[T]) -> Result[Tensor[T], Error] {
+pub fn (b: Backend[T]) mse_grad(diff: Tensor[T], d: Tensor[T]) -> Tensor[T]! {
     let two = (2 as u8) as T
     let k = two * d.to_host()?.data()[0] / (diff.len() as T)
     return Ok(diff.scale(k)?)
@@ -404,15 +645,17 @@ pub fn (b: Backend[T]) mse_grad(diff: Tensor[T], d: Tensor[T]) -> Result[Tensor[
 
 // a op b, op's code 0 to 3 for + - * /, 4 for relu's gradient.
 fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], gpu.Error] {
+    if a.kind() != 0 { return narrow[T](a.widen()?.zip(op, b.widen()?, code)?) }
     let dims = match tensor.broadcast_shape(a.dims[..], b.dims[..]) {
         Some(d) => d
         None    => panic(f"{op} of {shape_string(a.dims[..])} and {shape_string(b.dims[..])}: they do not broadcast; matched from the last axis, each pair of axes is equal or one of them 1")
     }
     let n = count(dims[..])
-    let mut out = a.dev.zeroed[T](n)?
+    let mut out = a.dev.zeroed[u32](n * a.wide())?
     if tensor.same_shape(a.dims[..], b.dims[..]) {
         match type T {
             f32 => a.dev.run(zip_same, n, code, a.buf, b.buf, &out)?
+            f64 => a.dev.run(zip_same64, 2 * n, code, a.buf, b.buf, &out)?
             _   => unsupported()
         }
         return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
@@ -420,40 +663,114 @@ fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], 
     // The result's dims, then each operand's stride along each of its
     // axes, 0 where the operand has 1 or lacks the axis.
     let r = dims.len()
-    let mut meta = List[u32]()
+    let mut meta = [u32][]
     for d in dims { meta.push(d as u32) }
     push_strides(&meta, a.dims[..], r)
     push_strides(&meta, b.dims[..], r)
     let gm = a.dev.upload(meta[..])?
     match type T {
         f32 => a.dev.run(zip_broadcast, n, code, r, gm, a.buf, b.buf, &out)?
+        f64 => a.dev.run(zip_broadcast64, 2 * n, code, r, gm, a.buf, b.buf, &out)?
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
 }
 
-// op of each element, op's code 0 to 3 for neg, scale by k, relu and
-// a copy.
+// op of each element, op's code 0 to 6 for neg, scale by k, relu, a
+// copy, exp, log and tanh.
 fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
-    let n = a.buf.len()
-    let mut out = a.dev.zeroed[T](n)?
+    if a.kind() != 0 {
+        if code == 3 {
+            // A copy moves the words as they are.
+            let words = a.buf.len()
+            let mut out = a.dev.zeroed[u32](words)?
+            a.dev.run(copy_words, words, a.buf, &out)?
+            return Ok(Tensor[T]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
+        }
+        return narrow[T](a.widen()?.unary(code, k as f32)?)
+    }
+    let n = a.len()
+    let mut out = a.dev.zeroed[u32](n * a.wide())?
     match type T {
         f32 => a.dev.run(map_kernel, n, code, k, a.buf, &out)?
+        f64 => {
+            if code >= 4 && code != 7 {
+                panic("exp, log and tanh of an f64 device tensor: the device's are f32's, math.exp_f32, math.log_f32 and math.tanh_f32; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
+            }
+            a.dev.run(map64, 2 * n, code, k as f64, a.buf, &out)?
+        }
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
 }
 
-// What an operation on another type than f32 meets, which upload never
-// makes.
+// The words an element takes: 2 for an f64, 1 for an f32. (An f16 or
+// bf16 tensor's operations run on its f32 widening.)
+fn (a: Tensor[T]) wide() -> int {
+    match type T {
+        f64 => return 2
+        _   => return 1
+    }
+}
+
+// The product of f64 matrices, or of one by a vector: each element its
+// k products added in order, one invocation a word of the result.
+fn (a: Tensor[T]) matmul64(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    let vector = b.dims.len() == 1
+    if a.dims.len() != 2 || b.dims.len() < 1 || b.dims.len() > 2 || a.dims[1] != b.dims[0] {
+        panic(f"matmul of {shape_string(a.dims[..])} by {shape_string(b.dims[..])}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k], the inner sizes equal")
+    }
+    let m = a.dims[0]
+    let k = a.dims[1]
+    let n = if vector { 1 } else { b.dims[1] }
+    let mut out = a.dev.zeroed[u32](2 * m * n)?
+    a.dev.run(matmul64_kernel, 2 * m * n, m, k, n, a.buf, b.buf, &out)?
+    let dims = if vector { to_list([m]) } else { to_list([m, n]) }
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
+}
+
+// 0 for an f32 tensor, 1 for an f16 and 2 for a bf16 one.
+fn (a: Tensor[T]) kind() -> u32 {
+    match type T {
+        f16  => return 1
+        bf16 => return 2
+        _    => return 0
+    }
+}
+
+// An f16 or bf16 tensor's elements as an f32 tensor, each exactly.
+fn (a: Tensor[T]) widen() -> Result[Tensor[f32], gpu.Error] {
+    let n = a.len()
+    let mut out = a.dev.zeroed[u32](n)?
+    a.dev.run(widen_kernel, n, a.kind(), a.buf, &out)?
+    return Ok(Tensor[f32]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
+}
+
+// An f32 tensor's elements rounded to T, f16 or bf16, each once, to
+// nearest even, as T's `as` rounds them.
+fn narrow[T: numeric](w: Tensor[f32]) -> Result[Tensor[T], gpu.Error] {
+    let kind = match type T {
+        f16  => 1 as u32
+        bf16 => 2 as u32
+        _    => 0 as u32
+    }
+    let n = w.len()
+    let words = (n + 1) / 2
+    let mut out = w.dev.zeroed[u32](words)?
+    w.dev.run(narrow_kernel, words, kind, n, w.buf, &out)?
+    return Ok(Tensor[T]{ dims: to_list(w.dims[..]), buf: out, dev: w.dev.copy() })
+}
+
+// What an operation on another type than f32, f16 and bf16 meets,
+// which upload never makes.
 fn unsupported() {
-    panic("a device tensor of another type than f32: upload makes none")
+    panic("a device tensor of another type than f32, f64, f16 and bf16: upload makes none")
 }
 
 // The strides of an operand of shape s, broadcast to rank r.
-fn push_strides(meta: mut List[u32], s: []size, r: size) {
-    let mut st = List[u32]()
-    let mut acc: size = 1
+fn push_strides(meta: mut List[u32], s: []int, r: int) {
+    let mut st = [u32][]
+    let mut acc: int = 1
     let mut k = s.len()
     while k > 0 {
         k -= 1
@@ -471,26 +788,100 @@ fn push_strides(meta: mut List[u32], s: []size, r: size) {
 
 // --- Kernels --------------------------------------------------------
 
-@kernel fn zip_same(i: size, code: u32, a: []f32, b: []f32, out: mut []f32) {
+// A word's f32, and an f32's word: a tensor's buffer holds words.
+fn fv(x: u32) -> f32 => f32.from_bits(x)
+fn fw(x: f32) -> u32 => f32.to_bits(x)
+
+@kernel fn copy_words(i: int, a: []u32, out: mut []u32) {
+    if i >= a.len() || i >= out.len() { return }
+    out[i] = a[i]
+}
+
+// Element i of words holding two f16s or bf16s a word, as an f32.
+@kernel fn widen_kernel(i: int, kind: u32, words: []u32, out: mut []u32) {
+    if i >= out.len() || i / 2 >= words.len() { return }
+    let h = (words[i / 2] >> (16 * (i % 2) as u32)) & 0xffff
+    out[i] = fw(to_f32(kind, h))
+}
+
+// Word i of the result: elements 2i and 2i + 1 of xs, f32s, rounded to
+// f16 or bf16, the second 0 past n.
+@kernel fn narrow_kernel(i: int, kind: u32, n: int, xs: []u32, out: mut []u32) {
+    if i >= out.len() || 2 * i >= xs.len() { return }
+    let lo = from_f32(kind, fv(xs[2 * i]))
+    let hi = if 2 * i + 1 < n && 2 * i + 1 < xs.len() { from_f32(kind, fv(xs[2 * i + 1])) } else { 0 as u32 }
+    out[i] = lo | (hi << 16)
+}
+
+// The bits h of an f16 (kind 1) or a bf16 (kind 2) as an f32, exactly,
+// a NaN of an f16 made quiet: the runtime's dx_f16_to_f32 and
+// dx_bf16_to_f32, in integers.
+fn to_f32(kind: u32, h: u32) -> f32 {
+    if kind == 2 { return f32.from_bits(h << 16) }
+    let s = (h & 0x8000) << 16
+    let e = (h >> 10) & 0x1f
+    let mut m = h & 0x3ff
+    if e == 0x1f { return f32.from_bits(s | 0x7f800000 | (m << 13) | (if m != 0 { 0x400000 as u32 } else { 0 as u32 })) }
+    if e != 0 { return f32.from_bits(s | ((e + 112) << 23) | (m << 13)) }
+    if m == 0 { return f32.from_bits(s) }
+    let mut sh: u32 = 0
+    while m & 0x400 == 0 {
+        m = m << 1
+        sh += 1
+    }
+    return f32.from_bits(s | ((113 - sh) << 23) | ((m & 0x3ff) << 13))
+}
+
+// x rounded to an f16 (kind 1) or a bf16 (kind 2), to nearest even,
+// its bits: the runtime's dx_f16_from_f32 and dx_bf16_from_f32, in
+// integers.
+fn from_f32(kind: u32, x: f32) -> u32 {
+    let u = f32.to_bits(x)
+    let a = u & 0x7fffffff
+    if kind == 2 {
+        if a > 0x7f800000 { return (u >> 16) | 0x40 }
+        return u32.wrapping_add(u32.wrapping_add(u, 0x7fff), (u >> 16) & 1) >> 16
+    }
+    let s = (u >> 16) & 0x8000
+    if a > 0x7f800000 { return s | 0x7e00 | ((a >> 13) & 0x3ff) }
+    if a >= 0x477ff000 { return s | 0x7c00 }
+    if a >= 0x38800000 {
+        let mut r = a - 0x38000000
+        r = r + 0xfff + ((r >> 13) & 1)
+        return s | (r >> 13)
+    }
+    let e = a >> 23
+    if e < 102 { return s }
+    let m = (a & 0x7fffff) | 0x800000
+    let sh = 126 - e
+    let mut q = m >> sh
+    let one: u32 = 1
+    let rem = m & ((one << sh) - 1)
+    let half = one << (sh - 1)
+    if rem > half || (rem == half && (q & 1) != 0) { q += 1 }
+    return s | q
+}
+
+@kernel fn zip_same(i: int, code: u32, a: []u32, b: []u32, out: mut []u32) {
     if i >= out.len() || i >= a.len() || i >= b.len() { return }
-    out[i] = apply(code, a[i], b[i])
+    out[i] = fw(apply(code, fv(a[i]), fv(b[i])))
 }
 
 // meta: the result's r dims, then a's r strides, then b's.
-@kernel fn zip_broadcast(i: size, code: u32, r: size, meta: []u32, a: []f32, b: []f32, out: mut []f32) {
+@kernel fn zip_broadcast(i: int, code: u32, r: int, meta: []u32, a: []u32, b: []u32, out: mut []u32) {
     if i >= out.len() { return }
     let mut rem = i
-    let mut ka: size = 0
-    let mut kb: size = 0
+    let mut ka: int = 0
+    let mut kb: int = 0
     for j in 0..r {
         let ax = r - 1 - j
-        let d = meta[ax] as size
+        let d = meta[ax] as int
         let idx = rem % d
         rem = rem / d
-        ka = ka + idx * (meta[r + ax] as size)
-        kb = kb + idx * (meta[2 * r + ax] as size)
+        ka = ka + idx * (meta[r + ax] as int)
+        kb = kb + idx * (meta[2 * r + ax] as int)
     }
-    out[i] = apply(code, a[ka], b[kb])
+    out[i] = fw(apply(code, fv(a[ka]), fv(b[kb])))
 }
 
 fn apply(code: u32, x: f32, y: f32) -> f32 {
@@ -505,33 +896,116 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
     }
 }
 
-@kernel fn map_kernel(i: size, code: u32, k: f32, a: []f32, out: mut []f32) {
+@kernel fn map_kernel(i: int, code: u32, k: f32, a: []u32, out: mut []u32) {
     if i >= out.len() || i >= a.len() { return }
-    let x = a[i]
+    let x = fv(a[i])
     match code {
-        0 => out[i] = -x
-        1 => out[i] = x * k
-        2 => out[i] = if x > 0.0 { x } else { 0.0 }
-        _ => out[i] = x
+        0 => out[i] = fw(-x)
+        1 => out[i] = fw(x * k)
+        2 => out[i] = fw(if x > 0.0 { x } else { 0.0 })
+        4 => out[i] = fw(math.exp_f32(x))
+        5 => out[i] = fw(math.log_f32(x))
+        6 => out[i] = fw(math.tanh_f32(x))
+        7 => out[i] = fw(gpu.sqrt_f32(x))
+        _ => out[i] = fw(x)
     }
+}
+
+// Line i of n elements of a, as tensor.Tensor's softmax_f32 takes it:
+// its max, and the sum of the exponentials of its elements less the
+// max, as eight lanes of +0 each added every eighth element, the lanes
+// added in a tree of adjacent pairs, then the tail one by one.
+@kernel fn softmax_lines(i: int, n: int, a: []u32, tops: mut []u32, sums: mut []u32) {
+    if n == 0 || i >= a.len() / n || i >= tops.len() || i >= sums.len() { return }
+    let o = i * n
+    let mut top = fv(a[o])
+    for k in 1..n { top = lane_max(top, fv(a[o + k])) }
+    let mut l0: f32 = 0.0
+    let mut l1: f32 = 0.0
+    let mut l2: f32 = 0.0
+    let mut l3: f32 = 0.0
+    let mut l4: f32 = 0.0
+    let mut l5: f32 = 0.0
+    let mut l6: f32 = 0.0
+    let mut l7: f32 = 0.0
+    let mut j: int = 0
+    while j + 8 <= n {
+        l0 = l0 + math.exp_f32(fv(a[o + j]) - top)
+        l1 = l1 + math.exp_f32(fv(a[o + j + 1]) - top)
+        l2 = l2 + math.exp_f32(fv(a[o + j + 2]) - top)
+        l3 = l3 + math.exp_f32(fv(a[o + j + 3]) - top)
+        l4 = l4 + math.exp_f32(fv(a[o + j + 4]) - top)
+        l5 = l5 + math.exp_f32(fv(a[o + j + 5]) - top)
+        l6 = l6 + math.exp_f32(fv(a[o + j + 6]) - top)
+        l7 = l7 + math.exp_f32(fv(a[o + j + 7]) - top)
+        j += 8
+    }
+    let mut s = ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7))
+    while j < n {
+        s = s + math.exp_f32(fv(a[o + j]) - top)
+        j += 1
+    }
+    tops[i] = fw(top)
+    sums[i] = fw(s)
+}
+
+// The mean of -log p at each row's label, the rows in order, in one
+// invocation: grad.Host's f32 cross entropy.
+@kernel fn ce_kernel(i: int, m: int, c: int, p: []u32, labels: []u32, out: mut []u32) {
+    if i != 0 || i >= out.len() || labels.len() < m || p.len() < m * c { return }
+    let mut t: f32 = 0.0
+    for r in 0..m { t = t - math.log_f32(fv(p[r * c + labels[r] as int])) }
+    out[i] = fw(t / (m as f32))
+}
+
+// Element i of the cross entropy's gradient: p less 1 at its row's
+// label, times d over m, as grad.Host's.
+@kernel fn ce_grad_kernel(i: int, m: int, c: int, p: []u32, labels: []u32, d: []u32, out: mut []u32) {
+    if i >= out.len() || i >= p.len() || d.len() == 0 { return }
+    let r = i / c
+    if r >= labels.len() { return }
+    let k = fv(d[0]) / (m as f32)
+    let x = if i % c == labels[r] as int { fv(p[i]) - 1.0 } else { fv(p[i]) }
+    out[i] = fw(x * k)
+}
+
+// Element i of the softmax: its exponential less its line's max, over
+// its line's sum, both from softmax_lines.
+@kernel fn softmax_elems(i: int, n: int, a: []u32, tops: []u32, sums: []u32, out: mut []u32) {
+    if i >= a.len() || i >= out.len() || n == 0 { return }
+    let line = i / n
+    if line >= tops.len() || line >= sums.len() { return }
+    out[i] = fw(math.exp_f32(fv(a[i]) - fv(tops[line])) / fv(sums[line]))
+}
+
+// The larger of x and y as a Simd lane's max takes it (SPEC §4.3): the
+// other where one is NaN, and 0.0 above -0.0. It is associative, so
+// the order in which a line's elements meet does not change the max.
+fn lane_max(x: f32, y: f32) -> f32 {
+    if x != x { return y }
+    if y != y { return x }
+    if x > y { return x }
+    if y > x { return y }
+    if f32.to_bits(x) >> 31 != 0 { return y }
+    return x
 }
 
 // meta: the tensor's r dims, then the target's padded to r. Each
 // invocation sums the elements that fall on its element of the target,
 // in the tensor's order.
-@kernel fn sum_kernel(i: size, r: size, meta: []u32, t: []f32, out: mut []f32) {
+@kernel fn sum_kernel(i: int, r: int, kind: u32, meta: []u32, t: []u32, out: mut []u32) {
     if i >= out.len() { return }
     // The target's index on each axis, from i, and how many elements of
     // the tensor fall on it: the product of the axes the target has as
     // 1 and the tensor more.
     let mut rem = i
-    let mut base: size = 0
-    let mut many: size = 1
-    let mut stride: size = 1
+    let mut base: int = 0
+    let mut many: int = 1
+    let mut stride: int = 1
     for j in 0..r {
         let ax = r - 1 - j
-        let d = meta[ax] as size
-        let o = meta[r + ax] as size
+        let d = meta[ax] as int
+        let o = meta[r + ax] as int
         if o == d {
             base = base + (rem % o) * stride
             rem = rem / o
@@ -546,26 +1020,27 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
         // the tensor's order.
         let mut q = e
         let mut off = base
-        let mut st: size = 1
+        let mut st: int = 1
         for j in 0..r {
             let ax = r - 1 - j
-            let d = meta[ax] as size
-            let o = meta[r + ax] as size
+            let d = meta[ax] as int
+            let o = meta[r + ax] as int
             if o != d {
                 off = off + (q % d) * st
                 q = q / d
             }
             st = st * d
         }
-        s = s + t[off]
+        s = s + fv(t[off])
+        if kind != 0 { s = to_f32(kind, from_f32(kind, s)) }
     }
-    out[i] = s
+    out[i] = fw(s)
 }
 
 // One block of 16 by 16 of the product a group: invocation l of group g
 // computes the element at row (g / cols) * 16 + l / 16 and column
 // (g % cols) * 16 + l % 16, and writes it at its own index.
-@kernel(workgroup: 256) fn matmul_blocks(i: size, m: size, k: size, n: size, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+@kernel(workgroup: 256) fn matmul_blocks(i: int, m: int, k: int, n: int, a: []u32, b: []u32, out: mut []u32, ta: group [256]f32, tb: group [256]f32) {
     let l = gpu.local_index()
     let g = gpu.group_index()
     let cols = (n + 15) / 16
@@ -575,59 +1050,218 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
     for t in 0..(k + 15) / 16 {
         let ka = t * 16 + l % 16
         let kb = t * 16 + l / 16
-        ta[l] = if row < m && ka < k { a[row * k + ka] } else { 0.0 }
-        tb[l] = if kb < k && col < n { b[kb * n + col] } else { 0.0 }
+        ta[l] = if row < m && ka < k { fv(a[row * k + ka]) } else { 0.0 }
+        tb[l] = if kb < k && col < n { fv(b[kb * n + col]) } else { 0.0 }
         gpu.barrier()
         for j in 0..16 {
-            let jj = j as size
+            let jj = j as int
             acc = acc + ta[(l / 16) * 16 + jj] * tb[jj * 16 + l % 16]
         }
         gpu.barrier()
     }
-    out[i] = acc
+    out[i] = fw(acc)
 }
 
 // The element at row-major index i of the [?, n] product, from the
 // blocks of matmul_blocks, cols of them a row of blocks.
-@kernel fn unblock(i: size, n: size, cols: size, blocked: []f32, out: mut []f32) {
+@kernel fn unblock(i: int, n: int, cols: int, blocked: []u32, out: mut []u32) {
     if i >= out.len() { return }
     let row = i / n
     let col = i % n
     let g = (row / 16) * cols + col / 16
-    out[i] = blocked[g * 256 + (row % 16) * 16 + col % 16]
+    out[i] = fw(fv(blocked[g * 256 + (row % 16) * 16 + col % 16]))
+}
+
+// Adam's step on element i (std/tensor/grad's rule, operation for
+// operation): the moments, then the parameter less the first moment
+// over the root of the second, scaled.
+@kernel fn adam_kernel(i: int, b1: f32, c1: f32, b2: f32, c2: f32, root: f32, eps: f32, rate: f32, d: []u32, p: mut []u32, m: mut []u32, v: mut []u32) {
+    if i >= p.len() || i >= m.len() || i >= v.len() || i >= d.len() { return }
+    let g = fv(d[i])
+    let m1 = fv(m[i]) * b1 + g * c1
+    let v1 = fv(v[i]) * b2 + (g * g) * c2
+    let by = m1 / (gpu.sqrt_f32(v1) * root + eps)
+    p[i] = fw(fv(p[i]) - by * rate)
+    m[i] = fw(m1)
+    v[i] = fw(v1)
+}
+
+// Word i of a slice: the words of the result come in blocks of
+// block_out, each from a block of block_in words of t, offset words
+// into it.
+@kernel fn slice_kernel(i: int, block_out: int, block_in: int, offset: int, t: []u32, out: mut []u32) {
+    if i >= out.len() || block_out == 0 { return }
+    let k = (i / block_out) * block_in + offset + i % block_out
+    if k >= t.len() { return }
+    out[i] = t[k]
+}
+
+// Word i of two tensors joined: the words of the result come in
+// blocks of block_a from a followed by block_b from b.
+@kernel fn concat_kernel(i: int, block_a: int, block_b: int, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() || block_a + block_b == 0 { return }
+    let o = i / (block_a + block_b)
+    let rem = i % (block_a + block_b)
+    if rem < block_a {
+        let k = o * block_a + rem
+        if k < a.len() { out[i] = a[k] }
+    } else {
+        let k = o * block_b + rem - block_a
+        if k < b.len() { out[i] = b[k] }
+    }
 }
 
 // meta: the result's r dims, then the stride in the source of each of
 // the result's axes.
-@kernel fn transpose_kernel(i: size, r: size, meta: []u32, t: []f32, out: mut []f32) {
+@kernel fn transpose_kernel(i: int, r: int, meta: []u32, t: []u32, out: mut []u32) {
     if i >= out.len() { return }
     let mut rem = i
-    let mut off: size = 0
+    let mut off: int = 0
     for j in 0..r {
         let ax = r - 1 - j
-        let d = meta[ax] as size
-        off = off + (rem % d) * (meta[r + ax] as size)
+        let d = meta[ax] as int
+        off = off + (rem % d) * (meta[r + ax] as int)
         rem = rem / d
     }
-    out[i] = t[off]
+    out[i] = fw(fv(t[off]))
+}
+
+// --- f64 kernels: an element is two words, the low first, and an
+// invocation computes its element and writes the half of it that is
+// its word.
+
+fn dv(lo: u32, hi: u32) -> f64 => f64.from_bits((lo as u64) | ((hi as u64) << 32))
+
+fn dw(x: f64, i: int) -> u32 {
+    let b = f64.to_bits(x)
+    return if i % 2 == 0 { u32.truncate(b) } else { u32.truncate(b >> 32) }
+}
+
+fn apply64(code: u32, x: f64, y: f64) -> f64 {
+    match code {
+        0 => return x + y
+        1 => return x - y
+        2 => return x * y
+        3 => return x / y
+        _ => return if x > 0.0 { y } else { y * 0.0 }
+    }
+}
+
+@kernel fn zip_same64(i: int, code: u32, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() || i >= a.len() || i >= b.len() { return }
+    out[i] = dw(apply64(code, dv(a[2 * (i / 2)], a[2 * (i / 2) + 1]), dv(b[2 * (i / 2)], b[2 * (i / 2) + 1])), i)
+}
+
+@kernel fn zip_broadcast64(i: int, code: u32, r: int, meta: []u32, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let mut rem = i / 2
+    let mut ka: int = 0
+    let mut kb: int = 0
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as int
+        let idx = rem % d
+        rem = rem / d
+        ka = ka + idx * (meta[r + ax] as int)
+        kb = kb + idx * (meta[2 * r + ax] as int)
+    }
+    if 2 * ka + 1 >= a.len() || 2 * kb + 1 >= b.len() { return }
+    out[i] = dw(apply64(code, dv(a[2 * (ka)], a[2 * (ka) + 1]), dv(b[2 * (kb)], b[2 * (kb) + 1])), i)
+}
+
+@kernel fn map64(i: int, code: u32, k: f64, a: []u32, out: mut []u32) {
+    if i >= out.len() || i >= a.len() { return }
+    let x = dv(a[2 * (i / 2)], a[2 * (i / 2) + 1])
+    match code {
+        0 => out[i] = dw(-x, i)
+        1 => out[i] = dw(x * k, i)
+        2 => out[i] = dw(if x > 0.0 { x } else { 0.0 }, i)
+        7 => out[i] = dw(gpu.sqrt_f64(x), i)
+        _ => out[i] = a[i]
+    }
+}
+
+// sum_kernel's sums, in the tensor's order, of f64s.
+@kernel fn sum64(i: int, r: int, meta: []u32, t: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let mut rem = i / 2
+    let mut base: int = 0
+    let mut many: int = 1
+    let mut stride: int = 1
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as int
+        let o = meta[r + ax] as int
+        if o == d {
+            base = base + (rem % o) * stride
+            rem = rem / o
+        } else {
+            many = many * d
+        }
+        stride = stride * d
+    }
+    let mut s: f64 = 0.0
+    for e in 0..many {
+        let mut q = e
+        let mut off = base
+        let mut st: int = 1
+        for j in 0..r {
+            let ax = r - 1 - j
+            let d = meta[ax] as int
+            let o = meta[r + ax] as int
+            if o != d {
+                off = off + (q % d) * st
+                q = q / d
+            }
+            st = st * d
+        }
+        if 2 * off + 1 < t.len() { s = s + dv(t[2 * (off)], t[2 * (off) + 1]) }
+    }
+    out[i] = dw(s, i)
+}
+
+@kernel fn matmul64_kernel(i: int, m: int, k: int, n: int, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let e = i / 2
+    let row = e / n
+    let col = e % n
+    if row >= m || 2 * (row * k + k) > a.len() { return }
+    let mut acc: f64 = 0.0
+    for j in 0..k {
+        if 2 * (j * n + col) + 1 < b.len() { acc = acc + dv(a[2 * (row * k + j)], a[2 * (row * k + j) + 1]) * dv(b[2 * (j * n + col)], b[2 * (j * n + col) + 1]) }
+    }
+    out[i] = dw(acc, i)
+}
+
+@kernel fn transpose64(i: int, r: int, meta: []u32, t: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let mut rem = i / 2
+    let mut off: int = 0
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as int
+        off = off + (rem % d) * (meta[r + ax] as int)
+        rem = rem / d
+    }
+    if 2 * off + 1 < t.len() { out[i] = t[2 * off + i % 2] }
 }
 
 // --- Shapes ---------------------------------------------------------
 
-fn count(shape: []size) -> size {
-    let mut n: size = 1
+fn count(shape: []int) -> int {
+    let mut n: int = 1
     for d in shape { n *= d }
     return n
 }
 
-fn to_list(shape: []size) -> List[size] {
-    let mut l = List[size].with_capacity(shape.len())
+fn to_list(shape: []int) -> List[int] {
+    let mut l = List[int].with_capacity(shape.len())
     for d in shape { l.push(d) }
     return l
 }
 
 // Whether s broadcasts to out without growing it.
-fn fits(s: []size, out: []size) -> bool {
+fn fits(s: []int, out: []int) -> bool {
     if s.len() > out.len() { return false }
     for k in 1..s.len() + 1 {
         let x = s[s.len() - k]
@@ -636,13 +1270,13 @@ fn fits(s: []size, out: []size) -> bool {
     return true
 }
 
-fn shape_string(shape: []size) -> string {
-    let mut s = strbuf()
+fn shape_string(shape: []int) -> string {
+    let mut s = ""
     s.push("[")
     for i in 0..shape.len() {
         if i > 0 { s.push(", ") }
         s.push(f"{shape[i]}")
     }
     s.push("]")
-    return s.into_string()
+    return s
 }

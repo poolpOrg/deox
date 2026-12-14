@@ -1,0 +1,7 @@
+@noalloc
+fn record(log: mut List[int], n: int) => log.push(n)
+
+fn main() {
+    let mut log = [int][]
+    record(&log, 1)
+}

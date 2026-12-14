@@ -1,4 +1,4 @@
-/* deoxlang runtime: the system's half for Windows (deox_os.h,
+/* deox runtime: the system's half for Windows (deox_os.h,
  * deox_os_windows.h). Included by deox.c; not a unit of its own.
  *
  * What is here: the table of descriptors and the POSIX calls deox.c
@@ -2903,6 +2903,7 @@ static BOOL WINAPI dx_w_ctrl_handler(DWORD event) {
 }
 
 void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
+	atomic_store(&dx_signals_heard, 1);
 	pthread_mutex_lock(&dx_sig_mu);
 	if (dx_sig_n < 64) {
 		dx_sig_subs[dx_sig_n].signo = signo;
@@ -2934,6 +2935,9 @@ void dx_memprof_alloc(void *p, size_t n) {
 void dx_memprof_free(void *p) { DX_UNUSED(p); }
 
 void *dx_malloc_ext(size_t n) { return dx_malloc(n); }
+/* The IR's allocation that cannot fail quietly (#1594): a closure's
+ * environment. */
+void *dx_xmalloc_ext(size_t n) { return dx_xmalloc(n); }
 void dx_free_ext(void *p) { dx_free(p); }
 
 static void dx_prof_init(void) {

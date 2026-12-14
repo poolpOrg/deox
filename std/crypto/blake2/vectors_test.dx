@@ -15,7 +15,7 @@
 // 6000 and the personalisation at 7000.
 
 struct Known {
-    n: size
+    n: int
     digest: string
 }
 
@@ -75,11 +75,11 @@ let salted_s = "ec6a270423cb347f44f73b6731e739580b3cb8d8ea7d81e1c900566e03051e13
 
 struct Case {
     variant: string
-    size: size
-    key: size
-    salt: size
-    person: size
-    n: size
+    size: int
+    key: int
+    salt: int
+    person: int
+    n: int
     digest: string
 }
 

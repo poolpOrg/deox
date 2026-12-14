@@ -1,19 +1,20 @@
 # Audio: a design sketch
 
-Status: built, in four steps: this page, `std/audio` on ALSA and
-CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in
-in examples/clap. Each *Done* paragraph says what was built and how it
-is tested. It was written to find out whether a deoxlang program can
+Status: built, in seven steps: this page, `std/audio` on ALSA and
+CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in
+examples/clap, output and input on Android through AAudio (#742), and
+examples/tone.dx, which plays on all three. Each *Done* paragraph says what was built and how it
+is tested. It was written to find out whether a deox program can
 make and take sound through the system's own API, with the audio
 callback checked by `@realtime` from its first line to the last, and
-whether a plug-in in deoxlang can run inside another program's audio
+whether a plug-in in deox can run inside another program's audio
 thread: both can.
 
 Issue: [#464](https://github.com/poolpOrg/deox/issues/464).
 
 ## Why
 
-The site tells an audio or DSP engineer two things deoxlang does not
+The site tells an audio or DSP engineer two things deox does not
 do yet (htdocs/for-you.html, htdocs/security.html): std has no audio
 I/O and no plug-in format, so a program binds PortAudio, CoreAudio or
 JACK through their C headers; and `@realtime` refused locks, system
@@ -60,7 +61,7 @@ dependency to install.
   parameter changes among them). VST3 is a C++ COM-like ABI under its
   own licence, and AU is Apple's.
 
-What deoxlang can add is what none of these check: that everything
+What deox can add is what none of these check: that everything
 the callback reaches keeps the audio thread's rules, through every
 call, std and C included, and that its loops end.
 
@@ -79,12 +80,12 @@ import "std/math"
 import "std/time"
 
 struct Sine : audio.Render {
-    phase: f64,
-    step: f64,
+    phase: float,
+    step: float,
 }
 
 @realtime
-fn (s: mut Sine) render(out: mut []f32, channels: size) {
+fn (s: mut Sine) render(out: mut []f32, channels: int) {
     for i in 0..out.len() {
         out[i] = (0.2 * math.sin(s.phase)) as f32
         s.phase += s.step
@@ -105,14 +106,14 @@ The names are the sketch's; step 2 settles them. What matters is the
 shape:
 
 - **The state is moved in.** `audio.output[R: Render + shareable](cfg,
-  r: own R) -> Result[Stream[R], Error]` takes the state as its owner
+  r: R) -> Result[Stream[R], Error]` takes the state as its owner
   and gives it to the audio thread, as a task group gives a task what
   its closure captures (SPEC §6.3). The callback borrows it, `mut`,
   for each buffer: a borrow moves no count, so `@realtime` keeps. `stop` waits
   for the device to stop and hands the state back, with whatever the
   callback left in it.
 - **The interface carries the effect.** `interface Render {
-  @realtime fn render(mut, out: mut []f32, channels: size) }`, so a
+  @realtime fn render(mut, out: mut []f32, channels: int) }`, so a
   type is a `Render` only if its method keeps `@realtime`, checked
   where it claims the interface (docs/effects.md, "Generics, function
   values and interfaces"). `Capture` takes `input: []f32` and `Duplex`
@@ -214,6 +215,28 @@ with macros and inline functions, which the FFI would have to reach
 through. It is the backend to add when ALSA's latency is not enough
 (open questions).
 
+**Android: AAudio.** AAudio is the NDK's C API for audio, in
+`libaaudio.so` from API 26; deox builds every Android target for API
+29 (docs/mobile.md), so `link "aaudio"` needs no `dlopen`. A stream
+comes from an `AAudioStreamBuilder`: a direction, `f32` samples
+(`AAUDIO_FORMAT_PCM_FLOAT`), the channels and the rate, the low-latency
+performance mode, and a data callback that AAudio calls on a thread of
+its own with room for a number of frames. That is CoreAudio's shape, so
+the backend is the CoreAudio one's: std's callback reaches the stream
+through its context and calls `render_step`, and asking for
+`Config.frames` frames per callback
+(`AAudioStreamBuilder_setFramesPerDataCallback`) keeps `render`'s
+blocks the same size on every system. Unlike CoreAudio's default
+output, an AAudio stream does not follow a device change: it is
+disconnected (`AAUDIO_ERROR_DISCONNECTED`, through its error callback)
+when headphones are plugged in, and has to be closed and opened again.
+std does that itself, so that a program sees what CoreAudio's default
+output gives it: the error callback hands the stream to a thread of
+std's, as the NDK's guide asks (a stream cannot be closed from its own
+callbacks), which closes it and opens one with the same configuration
+and the same `Render`. Oboe, Google's C++ library over AAudio and OpenSL ES,
+is not used: it is C++, and it adds only the older APIs below API 26.
+
 **Windows: WASAPI, later.** WASAPI is COM, through interface tables
 rather than functions, and Windows is out of this issue's scope for
 now (docs/windows.md). Its event-driven shared mode fits the ALSA
@@ -249,6 +272,12 @@ thread is no task of the plug-in's.
   there is not.
 - **On macOS.** The default output where the runner has one, and the
   same skip where it has not.
+- **On Android.** CI's Android job runs std's tests in an x86-64
+  emulator of API 29 (`scripts/test.sh ci-job android-emulator`), so a
+  stream test of AAudio runs there as the ALSA one runs on the `null`
+  device: open, render or capture some blocks, stop. The emulator is
+  started with audio for them (decided for #742; it was started with
+  `-no-audio`), so that AAudio has a device to open.
 - **Under `deox test -effects`.** The callback runs behind the
   sanitizer's entry, so an allocation, a lock, a system call or a
   round past a `@bound` on the audio thread aborts the test with the
@@ -328,7 +357,7 @@ thread is no task of the plug-in's.
      pointer and touch no memory.
    - Not done yet: `Duplex`, input on macOS, a device by name on macOS,
      the example that plays a tone, and a guest made before the device
-     starts. On Linux the thread std makes calls into deoxlang first
+     starts. On Linux the thread std makes calls into deox first
      with nothing due, so the guest is made before the first block.
      CoreAudio's first render callback still makes it, an allocation
      on the I/O thread once per stream (open questions).
@@ -363,13 +392,13 @@ thread is no task of the plug-in's.
    over an iterator break `@realtime` alone, and the error, at the
    loop, says to bound its rounds or loop over a range; a `for` over
    a range or a collection is bounded by it. `@bound(n)`, `n` a
-   constant size above 0 (a literal, a `const` or a package-level
+   constant int above 0 (a literal, a `const` or a package-level
    `let`), is the first attribute a statement takes: before a loop, on
    its line or the lines above and before its label, it promises at
    most `n` rounds; before a function, at most `n` calls of itself
    under one another, which `@nopanic` then allows, and the stack
    bound counts `n` frames. Mutual recursion stays refused. The
-   parser, the formatter, the front end in deoxlang and the
+   parser, the formatter, the front end in deox and the
    tree-sitter grammar read and write it. `deox test -effects` counts
    rounds and frames and aborts past the bound, in both backends
    (`dx_fx_bound`, `dx_fx_depth`). It is tested by
@@ -432,6 +461,110 @@ thread is no task of the plug-in's.
    it as a library of their targets, as they build examples/mobile.
    Not done: a macOS bundle (`gain.clap/Contents/MacOS`), a run under
    clap-validator, which is not installed here, and a GUI.
+
+5. **Output on Android through AAudio:** `aaudio_android.dx`, built
+   `os == "android"`, which `none_other.dx` then leaves out: `output`
+   opens an AAudio output stream of `f32` at the configuration's
+   channels, rate and frames per callback, in low-latency mode, and the
+   data callback renders through `render_step` as CoreAudio's does.
+   `Stream.stop` and a drop stop and close it; `realtime` reports
+   whether AAudio's callback thread is `SCHED_FIFO`, which it is on the
+   low-latency path where the device grants it. A device by name is
+   `Unsupported` for now. A disconnected stream is closed and opened
+   again by a thread of std's, with the same configuration and
+   `Render`. Tested by `stream_test_android.dx`, in CI's emulator,
+   once the Android job starts it with audio: an output stream renders
+   blocks until stopped, one stops when dropped, every block has
+   `Config.frames` frames, and a device by name is refused; the test
+   also runs under `deox test -effects`, so an allocation or a lock
+   reached from the callback aborts it. `TestAndroidExamples` keeps
+   building the package for both Android targets.
+
+   *Done.* `aaudio_android.dx` declares the
+   part of `aaudio/AAudio.h` it calls, as `alsa_linux.dx` does ALSA's,
+   with AAudio's documented values for its constants. `output` builds a
+   stream of `f32`, shared, in low-latency mode, with `Config.frames`
+   frames per data callback, and starts it. The data callback copies out
+   of the last block rendered, as CoreAudio's does, and on its first
+   block records whether its thread is `SCHED_FIFO`. Stopping requests a
+   stop, waits up to a second for the stream to be stopped, and closes
+   it. The error callback hands a disconnected stream to a detached
+   thread of std's, which closes it and opens another with the same
+   rate, channels and frames on the same `Driver`; stopping waits for
+   such a thread first. The backend's state (the stream, its rate,
+   whether it is being reopened) is a `@c` struct in C's memory, freed
+   when the stream stops. Input and a device by name return
+   `Unsupported`, and `none_other.dx` no longer builds for Android.
+   `stream_test_android.dx` also checks that input is refused until
+   step 6. The package and its tests type-check for `android/amd64` and
+   `android/arm64`, and they pass in CI's Android emulator, which has
+   a sound card since #759: on #774's run, the output stream rendered
+   its blocks in 149 ms. `internal/checker`'s table of std's roots lists
+   AAudio's functions under no capability, as ALSA's and CoreAudio's
+   are: a sound device is the system's.
+
+6. **Input on Android through AAudio:** `input` opens an AAudio input
+   stream and calls `Capture` with each block, as on Linux. Recording
+   needs the `RECORD_AUDIO` permission, which a test binary run by
+   `adb shell` may not hold: without it AAudio refuses to open the
+   stream, and `input` returns an `Error` that says so. Tested from the
+   shell in CI's emulator: an input stream that captures blocks of the
+   emulator's microphone where the shell may record, and the error
+   where it may not. Only if the shell can never record does the test
+   move to the sample app's instrumented test (examples/mobile), which
+   declares the permission and grants it.
+
+   *Done.* `aaudio_android.dx` opens an input stream as it does an
+   output one, in the same mode, with its own data callback, which
+   copies AAudio's frames into the block and calls `Capture` each time
+   the block is full; the callback also records whether its thread is
+   `SCHED_FIFO`, and a disconnected input stream is opened again as an
+   output one is. Where AAudio will not open or start an input stream,
+   `input`'s `Error` gives AAudio's reason and says that recording
+   needs the `RECORD_AUDIO` permission, which the process may not hold.
+   A device by name is `Unsupported`, as for output.
+   `stream_test_android.dx`'s input test takes either outcome: a stream
+   that captures at least four blocks of `Config.frames` frames, or
+   that error. In CI's emulator the shell may not record: on #831's
+   run, the test took 19 ms, against 17 ms for each test that opens no
+   stream and 149 ms for the output stream's four blocks. So the
+   capture test is the sample app's: examples/mobile's library exports
+   `record` on Android, which captures blocks from `input` and counts
+   them, the app's manifest declares `RECORD_AUDIO`, and its
+   instrumented test grants it through the shell, puts the activity in
+   front and asserts that four blocks are captured.
+
+7. **A tone everywhere, and the persona's line:** the example that
+   plays a tone, step 2's "not done", as `examples/tone`: a sine at a
+   `Param`'s frequency on the default output of Linux, macOS and
+   Android. Tested by its selftest, which plays a second of it on
+   ALSA's `null` device, and on Android by a run of it in CI's
+   emulator, whose exit code says whether the stream rendered its
+   blocks. This step updates `htdocs/personas.html`'s line on audio
+   for the games persona.
+
+   *Done.* `examples/tone.dx` plays each frequency it is given for
+   half a second on the default output, in stereo: its `Render` reads
+   the frequency from a `Param` the main task sets, and keeps its phase
+   from one block to the next and across a change of frequency, so a
+   new note starts where the last one stopped. Its selftest renders a
+   second at 440 Hz and a second at 880 Hz offline and checks that the
+   samples rise through zero 440 and 880 times, peak at 0.2, and never
+   step further than the faster sine does, at the change or anywhere;
+   it then plays a second where a device is sure to be there: ALSA's
+   `null` device on Linux, and AAudio's default output on Android,
+   where it fails unless a second's blocks are rendered within five
+   seconds. `scripts/selftests.sh` runs it on every system CI has,
+   Android's emulator among them (`scripts/test.sh ci-job
+   android-emulator`); on macOS, and on Windows and iOS, which have no
+   backend, it checks the samples only, since CI's machines there have
+   no output to count on. Two things in `std/audio` came with it.
+   `backend()` names the backend streams run on, `"alsa"`,
+   `"coreaudio"`, `"aaudio"` or `""`, which is how the selftest knows
+   that `null` is a device here. And `Config`'s fields are `pub`: until
+   now a program outside the package could build a `Config` only
+   through `config`, so it could choose neither the frames of a block
+   nor a device.
 
 ## Open questions
 

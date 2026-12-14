@@ -333,6 +333,13 @@ class DeoxFormatter(object):
             return v.native()
         kind = d["k"]
         if kind == "niche":
+            if not v.is_pointer() and v.has_field("p"):
+                # An Option of a one-pointer handle (sync.Frozen, Mutex,
+                # AtomicInt, WaitGroup): the handle's struct, None when
+                # its pointer is null (#1687).
+                if v.field("p").is_null():
+                    return "None"
+                return "Some(" + d.get("e", "") + ")"
             if v.is_null():
                 return "None"
             return "Some(" + self.pointer(v, depth, d.get("e")) + ")"
@@ -464,11 +471,6 @@ class DeoxFormatter(object):
 
     def opaque(self, v, d, depth):
         what = d.get("e")
-        if what == "strbuf":
-            sb = v.field("sb")
-            n = sb.field("len").to_int()
-            data = v.read(sb.field("data").to_int(), min(n, DEOX_MAX_STRING)) if n > 0 else b""
-            return "strbuf(" + deox_quote(data, n, self.ascii_only) + ")"
         if what == "List":
             return self.sequence(self.list_items(v), depth)
         if what == "Map":

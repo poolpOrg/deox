@@ -4,11 +4,16 @@
 // every product is exact in f32, and so is every partial sum, whatever
 // the order: each language's total is the same. Each repetition
 // negates one element of a, so no compiler hoists the products out of
-// the loop.
+// the loop. Each product is summed eight accumulators wide, as the C,
+// Rust and Zig programs sum it: the checker proves a[i * 8 + j] and
+// b[i * 8 + j] once the lengths are tested equal, so the loop has no
+// check in it (#1592): the C backend vectorizes it; the LLVM backend
+// does not yet, as the panic's message shares the frame that holds acc
+// (#1612).
 import "os"
 import "strings"
 
-const N: size = 4096
+const N: int = 4096
 
 fn noise(seed: u64) -> List[f32] {
     let mut s = seed
@@ -21,26 +26,44 @@ fn noise(seed: u64) -> List[f32] {
 }
 
 fn dot_f16(a: []f16, b: []f16) -> f32 {
-    let mut acc: f32 = 0.0
-    for i in 0..a.len() { acc += a[i] as f32 * b[i] as f32 }
-    return acc
+    if a.len() != b.len() { panic("dot: the vectors differ in length") }
+    let mut acc = [8]f32{}
+    for i in 0..a.len() / 8 {
+        for j in 0..8 { acc[j] += a[i * 8 + j] as f32 * b[i * 8 + j] as f32 }
+    }
+    let mut s: f32 = 0.0
+    for j in 0..8 { s += acc[j] }
+    for i in a.len() / 8 * 8..a.len() { s += a[i] as f32 * b[i] as f32 }
+    return s
 }
 
 fn dot_bf16(a: []bf16, b: []bf16) -> f32 {
-    let mut acc: f32 = 0.0
-    for i in 0..a.len() { acc += a[i] as f32 * b[i] as f32 }
-    return acc
+    if a.len() != b.len() { panic("dot: the vectors differ in length") }
+    let mut acc = [8]f32{}
+    for i in 0..a.len() / 8 {
+        for j in 0..8 { acc[j] += a[i * 8 + j] as f32 * b[i * 8 + j] as f32 }
+    }
+    let mut s: f32 = 0.0
+    for j in 0..8 { s += acc[j] }
+    for i in a.len() / 8 * 8..a.len() { s += a[i] as f32 * b[i] as f32 }
+    return s
 }
 
 fn dot_f32(a: []f32, b: []f32) -> f32 {
-    let mut acc: f32 = 0.0
-    for i in 0..a.len() { acc += a[i] * b[i] }
-    return acc
+    if a.len() != b.len() { panic("dot: the vectors differ in length") }
+    let mut acc = [8]f32{}
+    for i in 0..a.len() / 8 {
+        for j in 0..8 { acc[j] += a[i * 8 + j] * b[i * 8 + j] }
+    }
+    let mut s: f32 = 0.0
+    for j in 0..8 { s += acc[j] }
+    for i in a.len() / 8 * 8..a.len() { s += a[i] * b[i] }
+    return s
 }
 
 fn main() {
     let args = os.args()
-    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as size
+    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as int
     let mut a32 = noise(1)
     let b32 = noise(2)
     let mut a16 = List[f16].with_capacity(N)
@@ -65,5 +88,5 @@ fn main() {
         tbf += (dot_bf16(abf[..], bbf[..]) * 4096.0) as i64
         t32 += (dot_f32(a32[..], b32[..]) * 4096.0) as i64
     }
-    print(f"dot {N} x {reps}: f16 {t16} bf16 {tbf} f32 {t32}")
+    println(f"dot {N} x {reps}: f16 {t16} bf16 {tbf} f32 {t32}")
 }

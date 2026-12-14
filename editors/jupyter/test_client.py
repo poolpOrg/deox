@@ -1,4 +1,4 @@
-"""Tests of the deoxlang kernel: the client of `deox repl -json` with
+"""Tests of the deox kernel: the client of `deox repl -json` with
 nothing but Python, and the kernel through jupyter_client when it is
 installed. DEOX names the deox to run; cmd/deox's TestJupyter runs this
 file with the driver it built.
@@ -22,7 +22,7 @@ def kinds(replies, key):
 PICTURE = (
     "struct Pic { n: int }\n"
     "fn (p: Pic) mime_bundle() -> Map[string, string] {\n"
-    "    let mut m = Map[string, string]()\n"
+    "    let mut m = [string, string]{}\n"
     "    m.insert(\"image/svg+xml\", f\"<svg n=\\\"{p.n}\\\"/>\")\n"
     "    return m\n"
     "}\n"
@@ -40,7 +40,7 @@ class ClientTest(unittest.TestCase):
         self.s.close()
 
     def test_cell(self):
-        r = self.s.run('fn area(r: f64) -> f64 { return 3.0 * r * r }\nlet a = area(2.0)\nprint(f"a is {a}")\na / 4.0\n')
+        r = self.s.run('fn area(r: f64) -> f64 { return 3.0 * r * r }\nlet a = area(2.0)\nprintln(f"a is {a}")\na / 4.0\n')
         self.assertEqual(kinds(r, "shown"), ["fn area(r: f64) -> f64", "a: f64 = 12", "f64 = 3"])
         self.assertEqual(kinds(r, "text"), ["a is 12\n"])
         self.assertTrue(r[-1]["done"])
@@ -90,7 +90,7 @@ class ClientTest(unittest.TestCase):
         self.assertIn("n: int = 3", "".join(kinds(r, "text")))
 
     def test_drops_at_the_end(self):
-        self.s.run('struct D { n: int }\nfn (d: own D) drop() { print(f"drop {d.n}") }\nlet d = D{n: 7}\n')
+        self.s.run('struct D { n: int }\nfn (d: own D) drop() { println(f"drop {d.n}") }\nlet d = D{n: 7}\n')
         end = self.s.close()
         self.assertIn({"stream": "stdout", "text": "drop 7\n"}, end)
         self.s = Session()
@@ -109,19 +109,19 @@ class KernelTest(unittest.TestCase):
 
         class Specs(ks.KernelSpecManager):
             def get_kernel_spec(self, name):
-                return ks.KernelSpec.from_resource_dir(os.path.join(here, "kernelspec", "deoxlang"))
+                return ks.KernelSpec.from_resource_dir(os.path.join(here, "kernelspec", "deox"))
 
         # start_new_kernel would hand the spec manager to start_kernel,
-        # not to the manager, which then looks deoxlang up where it is
+        # not to the manager, which then looks deox up where it is
         # not installed.
-        km = KernelManager(kernel_name="deoxlang", kernel_spec_manager=Specs())
+        km = KernelManager(kernel_name="deox", kernel_spec_manager=Specs())
         km.start_kernel(env=env)
         kc = km.client()
         kc.start_channels()
         try:
             kc.wait_for_ready(timeout=60)
             outputs = []
-            reply = kc.execute_interactive("let a = 2\nprint(\"hi\")\na * 21\n", output_hook=outputs.append, timeout=120)
+            reply = kc.execute_interactive("let a = 2\nprintln(\"hi\")\na * 21\n", output_hook=outputs.append, timeout=120)
             self.assertEqual(reply["content"]["status"], "ok")
             texts = [m["content"].get("text") for m in outputs if m["msg_type"] == "stream"]
             results = [m["content"]["data"]["text/plain"] for m in outputs if m["msg_type"] == "execute_result"]

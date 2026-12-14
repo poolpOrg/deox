@@ -9,7 +9,7 @@ before: a package-level value whose initialiser is a constant
 expression is emitted as static data (below, "What exists today"). It
 is written to find out whether the generated tables
 of the standard library can be computed by the compiler from ordinary
-deoxlang functions, with one answer on every target, and what that
+deox functions, with one answer on every target, and what that
 would cost the checker.
 
 Issue: [#9](https://github.com/poolpOrg/deox/issues/9).
@@ -37,7 +37,7 @@ static data, as long as the evaluation succeeds; the other two remain:
 - **By a script in another language.** `scripts/curve25519_tables.py`
   writes `std/crypto/curve25519/tables.dx`, 838 lines of hex, from
   Python's integers. The numbers are right, but they are checked by
-  nobody who reads deoxlang, and the script rots apart from the
+  nobody who reads deox, and the script rots apart from the
   package: it wrote `std/curve25519/tables.dx`, a path the package left
   when it moved under `std/crypto`, until #24 fixed the path.
 - **By a Go program.** `internal/unicodegen` writes
@@ -56,8 +56,8 @@ decides in advance what may run at build time, and marking one later
 changes its API. All four evaluate floats on the build machine, which
 is where cross-compilation and SPEC §4.3 part ways.
 
-deoxlang is placed to do better for three reasons. Integers are 64
-bits on every target, `size` included, also on wasm32
+deox is placed to do better for three reasons. Integers are 64
+bits on every target, `int` included, also on wasm32
 (docs/freestanding.md), so the host and the target agree on every
 integer result without the evaluator modelling a target. Safe code
 cannot observe the target's byte order or pointer width, since those
@@ -103,7 +103,7 @@ The program asks with a declaration:
 // the CRC of the single byte n.
 fn crc32_table() -> [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
@@ -217,7 +217,7 @@ walked as the C generator walks it.
   C instance is generated: each frame carries the bindings, so
   `T.max`, a `fields[T]` loop and a `match type` resolve as they do in
   `internal/cgen/unroll.go`.
-- Values are Go values that carry their deoxlang type: integers of
+- Values are Go values that carry their deox type: integers of
   each width with the trapping, wrapping, saturating and checked forms
   of §4.3, IEEE floats, byte strings, arrays, structs, enums and boxes.
   Moves are copies, since the checker has proven a moved value is not
@@ -363,9 +363,9 @@ In order, each step shipping on its own:
    by `mut` (the caller's storage, changed in place) and by `own`,
    generic instances with their bindings, operators a type defines,
    and units erased. Reading another package-level value evaluates it
-   on its own budget, once. A struct's default is its fields'; an
-   enum's is left alone, since the backends still emit it as zeroed
-   memory (SPEC §11.2).
+   on its own budget, once. A default is made as the backends make
+   it (SPEC §11.2): a struct's of its fields', and an Option's None,
+   at any depth.
 
    Purity is not computed ahead: the interpreter implements only pure
    operations, and anything else ends the evaluation, which is sound
@@ -588,27 +588,26 @@ In order, each step shipping on its own:
    checker; a `Map` in a result refused; a map iterated during an
    evaluation refused.
 
-   *Done.* The evaluator holds strings, `strbuf`, `List[T]`, `Map[K, V]`
-   and `ref T` (`internal/checker/evalheap.go`). A string or a builder
-   is its bytes; a list its items, as an array is; a map its entries,
-   keyed by an encoding of the key's value; a `ref x` a box that the
-   copies of the handle share. They are made by literals, f-strings
-   (strings, integers, bools and runes, without a spec), `+`, the
-   defaults, `List.with_capacity` and `List.filled`, and read and
+   *Done.* The evaluator holds strings, `List[T]`, `Map[K, V]` and
+   `ref T` (`internal/checker/evalheap.go`). A string is its bytes,
+   which its pushes append to; a list its items, as an array is; a map
+   its entries, keyed by an encoding of the key's value; a `ref x` a box
+   that the copies of the handle share. They are made by literals,
+   f-strings (strings, integers, bools and runes, without a spec), `+`,
+   the defaults, `List.with_capacity` and `List.filled`, and read and
    changed by indexing (a string's byte or its slice, a list's item,
-   `m[k]` as a place, `m[k] = v`), the comparisons of strings, `len`
-   and `copy`, a loop over a list, fields and methods through a `ref`,
-   and the builtin methods of the three: `push`, `pop`, `get`,
-   `remove`, `swap`, `extend`, `clear`, `contains` and `index_of` on a
-   list of plain values; `insert`, `get`, `contains`, `remove`, `len`
-   and `clear` on a map keyed by one; `push`, `push_byte`,
-   `push_rune`, `push_repeat`, `get`, `truncate`, `substring`,
-   `copy_within`, `remove_front` and `into_string` on a builder. A
-   loop over a `Map` or a `Set`, and `keys()` and `values()`, are
-   refused, as their order is the table's, and so is a result that
-   holds a `Map`, with the sorted array as the fix. What takes a
-   closure (`sort`, `map`, `update`), a `ref mut` and a format spec are
-   left for later and say so.
+   `m[k]` as a place, `m[k] = v`), the comparisons of strings, `len` and
+   `copy`, a loop over a list, fields and methods through a `ref`, and
+   the builtin methods of the three: `push`, `pop`, `get`, `remove`,
+   `swap`, `extend`, `clear`, `contains` and `index_of` on a list of
+   plain values; `insert`, `get`, `contains`, `remove`, `len` and
+   `clear` on a map keyed by one; `push`, `push_byte`, `push_rune`,
+   `push_repeat`, `get`, `truncate`, `copy_within` and `remove_front` on
+   a `mut` string. A loop over a `Map` or a `Set`, and `keys()` and
+   `values()`, are refused, as their order is the table's, and so is a
+   result that holds a `Map`, with the sorted array as the fix. What
+   takes a closure (`sort`, `map`, `update`), a `ref mut` and a format
+   spec are left for later and say so.
 
    A result is frozen into static data by `Gen.constValue`: a string
    as a literal's immortal buffer, a list as an array of its items in

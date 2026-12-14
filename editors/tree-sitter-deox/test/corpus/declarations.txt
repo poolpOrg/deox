@@ -39,6 +39,7 @@ pub fn add(a: int, b: int) -> int { return a + b }
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
 fn consume(conn: own Connection)
 fn pick(a: Table, b: Table, k: Key) -> borrow Row from a
+fn (m: mut Grid) index_mut(i: int) -> mut f64 { }
 
 ---
 
@@ -101,10 +102,23 @@ fn pick(a: Table, b: Table, k: Key) -> borrow Row from a
       (parameter
         (identifier)
         (type_identifier)))
-    (borrow_modifier)
-    (type_identifier)
+    (borrow_type
+      (type_identifier))
     (from_clause
-      (identifier))))
+      (identifier)))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block)))
 
 ====================
 functions on a type
@@ -528,7 +542,7 @@ contextual keywords are names elsewhere
 
 struct Token { type: Kind, link: int, default: int }
 fn (t: Token) type() -> Kind { return t.type }
-fn parse(type: Kind, import: string, from: int, where: int) {
+fn parse(type: Kind, import: string, from: int, link: int) {
     let struct = type
     let enum = with + in
     interface(struct, enum, borrow)
@@ -711,7 +725,7 @@ a script's statements at the top level
 import "os"
 let n = 2
 if n > 1 {
-    print("many")
+    println("many")
 }
 os.remove("x")?
 
@@ -754,7 +768,7 @@ a fields loop with a union bound and match type
 fn encode[T: fields[int | string | equatable + Encode]](v: T) {
     for f in fields[T] {
         match type f.type {
-            int | string => print(f"{f.get(v)}")
+            int | string => println(f"{f.get(v)}")
             _            => { }
         }
     }
@@ -890,8 +904,8 @@ fn leftmost(n: borrow Node) -> borrow Node {
         (identifier)
         (borrow_type
           (type_identifier))))
-    (borrow_modifier)
-    (type_identifier)
+    (borrow_type
+      (type_identifier))
     (block
       (expression_statement
         (return_expression
@@ -1238,3 +1252,229 @@ pub interface Render {
         (identifier)
         (parameters
           (mode))))))
+
+====================
+expression bodies of functions and methods
+====================
+
+fn area(r: f64) -> f64 => 3.14 * r * r
+
+fn (c: Circle) d() -> f64 => 2.0 * c.r
+
+fn log(s: string) => println(s)
+
+fn (c: mut Circle) grow(by: f64) => c.r += by
+
+fn ping(c: chan int) => c <- 1
+
+fn twice(x: int) -> int => {
+    return x * 2
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (binary_expression
+      (binary_expression
+        (float_literal)
+        (identifier))
+      (identifier)))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (binary_expression
+      (float_literal)
+      (selector_expression
+        (identifier)
+        (field_identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (call_expression
+      (identifier)
+      (arguments
+        (identifier))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (assignment_statement
+      (selector_expression
+        (identifier)
+        (field_identifier))
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (chan_type
+          (type_identifier))))
+    (send_statement
+      (identifier)
+      (integer_literal)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (binary_expression
+            (identifier)
+            (integer_literal)))))))
+
+====================
+a whole function in assembly
+====================
+
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "ret"
+        clobber("rax")
+        options(switches)
+    }
+}
+
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "call {handler}"
+        "iretq"
+        handler = sym(on_timer)
+        frame = const(8 * 5)
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier))))
+    (asm_statement
+      (asm_block
+        (identifier)
+        (string_literal
+          (string_content))
+        (string_literal
+          (string_content))
+        (asm_operand
+          (identifier)
+          (string_literal
+            (string_content)))
+        (asm_operand
+          (identifier)
+          (identifier)))))
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters)
+    (asm_statement
+      (asm_block
+        (identifier)
+        (string_literal
+          (string_content))
+        (string_literal
+          (string_content))
+        (asm_operand
+          (identifier)
+          (identifier)
+          (identifier))
+        (asm_operand
+          (identifier)
+          (identifier)
+          (binary_expression
+            (integer_literal)
+            (integer_literal)))))))
+
+====================
+an associated type with a bound, and a where that bounds one
+====================
+
+interface Sender {
+    type Failure: Error
+    fn send(req: own Request) -> Result[Response, Failure]
+}
+
+fn status[S: Sender](s: S) -> int where S.Failure: Error + Formattable => 0
+
+---
+
+(source_file
+  (interface_declaration
+    (type_identifier)
+    (interface_body
+      (associated_type
+        (type_identifier)
+        (bounds
+          (type_identifier)))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (mode)
+            (type_identifier)))
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (type_identifier))))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (bounds
+          (type_identifier))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (where_clause
+      (constraint
+        (qualified_type
+          (identifier)
+          (type_identifier))
+        (bounds
+          (type_identifier)
+          (type_identifier))))
+    (integer_literal)))

@@ -12,7 +12,7 @@ fn mix(i: u64) -> u64 {
 // Polynomial n: uniform below q, or all at one of the edges.
 fn poly_n(n: u64) -> Poly {
     let mut a = zero()
-    for c in 0..256 as size {
+    for c in 0..256 as int {
         a.c[c] = match n % 8 {
             0 => 0
             1 => q - 1
@@ -24,7 +24,7 @@ fn poly_n(n: u64) -> Poly {
 }
 
 fn same(a: Poly, b: Poly, what: string) {
-    for c in 0..256 as size { assert(declassify(a.c[c]) == declassify(b.c[c]), f"{what}: coefficient {c}") }
+    for c in 0..256 as int { assert(declassify(a.c[c]) == declassify(b.c[c]), f"{what}: coefficient {c}") }
 }
 
 @test fn lanes_are_the_scalar_code() {
@@ -51,7 +51,7 @@ fn same(a: Poly, b: Poly, what: string) {
         let a = poly_n(n + 101)
         let b = poly_n(n + 7)
         let mut pub_a = [256]u32{}
-        for c in 0..256 as size { pub_a[c] = declassify(a.c[c]) }
+        for c in 0..256 as int { pub_a[c] = declassify(a.c[c]) }
         let mut x = poly_n(n + 13)
         let mut y = x
         mul_acc_public(&x, pub_a, b)

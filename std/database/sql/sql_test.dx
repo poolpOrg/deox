@@ -18,14 +18,14 @@ struct Log {
 }
 
 struct FakeConn {
-    log: ref mut Log
+    log: shared Log
 }
 
 // A statement that answers by its text: "echo ..." returns one row of
 // its arguments, "count N" returns N rows, "fail ..." fails when run,
 // anything else returns nothing. Parameters are `?` and `:name`.
 struct FakeStmt {
-    log: ref mut Log
+    log: shared Log
     query: string
     names: List[string]
     bound: List[Value]
@@ -34,53 +34,51 @@ struct FakeStmt {
     started: bool
 }
 
-fn (s: own FakeStmt) drop() {
-    s.log.freed += 1
-}
+fn (s: own FakeStmt) drop() => s.log.freed += 1
 
-fn (c: mut FakeConn) prepare(query: string) -> Result[DriverStmt, Error] {
+fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
     c.log.prepared += 1
-    let mut names = List[string]()
-    let mut i: size = 0
+    let mut names = [string][]
+    let mut i: int = 0
     while i < query.len() {
         if query[i] == '?' {
             names.push("")
         } else if query[i] == ':' {
             let mut j = i + 1
             while j < query.len() && query[j] >= 'a' && query[j] <= 'z' { j += 1 }
-            names.push(query[i + 1..j].copy())
+            names.push(query[i + 1..j])
         }
         i += 1
     }
     let mut total = 0
     if strings.starts_with(query, "echo") { total = 1 }
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
-    let mut bound = List[Value]()
+    let mut bound = [Value][]
     for _ in 0..names.len() { bound.push(Null) }
-    return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
+    return Ok(FakeStmt{ log: c.log, query: query, names: names, bound: bound, at: 0, total: total, started: false })
 }
 
-fn (c: FakeConn) split(text: string) -> Result[List[string], Error] {
-    let mut out = List[string]()
+fn (c: FakeConn) split(text: string) -> List[string]! {
+    let mut out = [string][]
     for piece in strings.split(text, ";") {
         let t = strings.trim(piece, " \t\n")
-        if t.len() > 0 { out.push(t.copy()) }
+        if t.len() > 0 { out.push(t) }
     }
     return Ok(out)
 }
 
-fn (s: FakeStmt) param_count() -> size { return s.names.len() }
+fn (s: FakeStmt) param_count() -> int => s.names.len()
 
-fn (s: FakeStmt) param_index(name: string) -> Option[size] {
+fn (s: FakeStmt) param_index(name: string) -> int? {
     for i in 0..s.names.len() {
         if s.names[i] == name { return Some(i) }
     }
     return None
 }
 
-fn (s: mut FakeStmt) bind(i: size, v: Value) -> Result[(), Error] {
-    s.bound[i] = v.copy()
+fn (s: mut FakeStmt) bind(i: int, v: Value) -> ()! {
+    s.bound[i] = v
     return Ok
 }
 
@@ -97,16 +95,16 @@ fn shown(v: Value) -> string {
     }
 }
 
-fn (s: mut FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error] {
+fn (s: mut FakeStmt) step(ctx: context.Context?) -> bool! {
     if let Some(c) = ctx {
         if c.is_done() { return Err(error(Cancelled, "cancelled")) }
     }
     if !s.started {
         s.started = true
-        let mut line = strbuf()
+        let mut line = ""
         line.push(s.query)
         for i in 0..s.bound.len() { line.push(f" {shown(s.bound[i])}") }
-        s.log.lines.push(line.into_string())
+        s.log.lines.push(line)
         if strings.starts_with(s.query, "fail") { return Err(Error{ kind: Constraint, code: 19, state: "23505", text: "duplicate key" }) }
     }
     if s.at < s.total {
@@ -116,19 +114,19 @@ fn (s: mut FakeStmt) step(ctx: Option[context.Context]) -> Result[bool, Error] {
     return Ok(false)
 }
 
-fn (s: FakeStmt) column_count() -> size {
+fn (s: FakeStmt) column_count() -> int {
     if strings.starts_with(s.query, "echo") { return s.bound.len() }
     if s.total > 0 { return 1 }
     return 0
 }
 
-fn (s: FakeStmt) column_name(i: size) -> string {
-    if strings.starts_with(s.query, "echo") && s.names[i].len() > 0 { return s.names[i].copy() }
+fn (s: FakeStmt) column_name(i: int) -> string {
+    if strings.starts_with(s.query, "echo") && s.names[i].len() > 0 { return s.names[i] }
     return f"C{i}"
 }
 
-fn (s: FakeStmt) column(i: size) -> Value {
-    if strings.starts_with(s.query, "echo") { return s.bound[i].copy() }
+fn (s: FakeStmt) column(i: int) -> Value {
+    if strings.starts_with(s.query, "echo") { return s.bound[i] }
     return Int(s.at as i64)
 }
 
@@ -142,23 +140,21 @@ fn (s: FakeStmt) result() -> ExecResult {
     return ExecResult{ rows_affected: s.bound.len() as i64, last_insert_id: 7 }
 }
 
-fn fake() -> (Conn, ref mut Log) {
-    let log = ref mut Log{ lines: List[string](), prepared: 0, freed: 0 }
-    return (connect(FakeConn{ log: log.copy() }), log)
+fn fake() -> (Conn, shared Log) {
+    let log = shared Log{ lines: [string][], prepared: 0, freed: 0 }
+    return (connect(FakeConn{ log: log }), log)
 }
 
-fn outcome[T](r: Result[T, Error]) -> string {
+fn outcome[T](r: T!) -> string {
     return match r {
         Ok(_)  => "ok"
         Err(e) => e.kind.format()
     }
 }
 
-fn joined(log: ref mut Log) -> string {
-    return strings.join(log.lines, "; ")
-}
+fn joined(log: shared Log) -> string => strings.join(log.lines, "; ")
 
-@test fn exec_binds_by_position() -> Result[(), Error] {
+@test fn exec_binds_by_position() -> ()! {
     let (db, log) = fake()
     let r = db.exec("insert ? ? ? ?", [int(1), text("a'b"), null(), float(1.5)])?
     assert(r.rows_affected == 4 && r.last_insert_id == 7, "what the driver reports comes back")
@@ -175,7 +171,7 @@ fn joined(log: ref mut Log) -> string {
     return Ok
 }
 
-@test fn parameters_by_name() -> Result[(), Error] {
+@test fn parameters_by_name() -> ()! {
     let (db, log) = fake()
     discard db.exec_named("update :name :id", [named("id", int(5)), named("name", text("x"))])?
     assert(joined(log) == "update :name :id 'x' 5", "each goes where its name is")
@@ -188,11 +184,11 @@ fn joined(log: ref mut Log) -> string {
     return Ok
 }
 
-@test fn rows_and_typed_columns() -> Result[(), Error] {
+@test fn rows_and_typed_columns() -> ()! {
     let (db, _) = fake()
     let mut rows = db.query("count 3", [])?
     assert(rows.columns().len() == 1 && rows.columns()[0] == "C0", "the names of the columns")
-    let mut seen = List[i64]()
+    let mut seen = [i64][]
     while let Some(row) = rows.next()? { seen.push(row.int(0)?) }
     assert(seen.len() == 3 && seen[0] == 1 && seen[2] == 3, "one row at a time")
     assert(outcome(rows.next()) == "ok", "and None for good after the last")
@@ -223,7 +219,7 @@ fn joined(log: ref mut Log) -> string {
     return Ok
 }
 
-@test fn statements_are_kept_and_shared_safely() -> Result[(), Error] {
+@test fn statements_are_kept_and_shared_safely() -> ()! {
     let (db, log) = fake()
     for i in 0..10 { discard db.exec("insert ?", [int(i)])? }
     assert(log.prepared == 1 && db.cached_statements() == 1, "prepared once, run ten times")
@@ -248,7 +244,7 @@ fn joined(log: ref mut Log) -> string {
     return Ok
 }
 
-@test fn everything_is_freed() -> Result[(), Error] {
+@test fn everything_is_freed() -> ()! {
     let (db, log) = fake()
     discard db.exec("insert ?", [int(1)])?
     let mut rows = db.query("count 2", [])?
@@ -262,12 +258,12 @@ fn joined(log: ref mut Log) -> string {
 
 @test fn a_closed_connection_is_an_error() {
     let (db, _) = fake()
-    let other = Conn{ state: db.state.copy() }
+    let other = Conn{ state: db.state }
     db.close()
     assert(outcome(other.exec("insert", [])) == "connection" && outcome(other.query("count 1", [])) == "connection" && outcome(other.begin()) == "connection", "every call says so")
 }
 
-fn transfer(db: Conn, fail: bool) -> Result[int, Error] {
+fn transfer(db: Conn, fail: bool) -> int! {
     // What the closure returns is what the transaction returns.
     return db.transaction(fn(tx) {
         discard tx.exec("debit ?", [int(10)])?
@@ -277,7 +273,7 @@ fn transfer(db: Conn, fail: bool) -> Result[int, Error] {
     })
 }
 
-fn nested_count(db: Conn) -> Result[size, Error] {
+fn nested_count(db: Conn) -> int! {
     // Neither call says its result type: each closure's Ok fixes it.
     let n = db.transaction(fn(tx) {
         let inner = tx.nested(fn(sp) {
@@ -289,7 +285,7 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     return Ok(n)
 }
 
-@test fn transactions_commit_or_roll_back() -> Result[(), Error] {
+@test fn transactions_commit_or_roll_back() -> ()! {
     let (db, log) = fake()
     assert(transfer(db, false)? == 10, "what the function worked out is the caller's")
     assert(joined(log) == "BEGIN; debit ? 10; credit ? 10; COMMIT", "Ok commits")
@@ -316,7 +312,7 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     return Ok
 }
 
-@test fn savepoints_nest() -> Result[(), Error] {
+@test fn savepoints_nest() -> ()! {
     let (db, log) = fake()
     let mut reached = 0
     db.transaction(fn(tx) {
@@ -339,7 +335,7 @@ fn nested_count(db: Conn) -> Result[size, Error] {
     return Ok
 }
 
-@test fn a_context_that_is_done_stops_the_call() -> Result[(), Error] {
+@test fn a_context_that_is_done_stops_the_call() -> ()! {
     let (db, _) = fake()
     let ctx = context.with_cancel(context.background())
     discard db.exec_ctx(ctx, "insert ?", [int(1)])?

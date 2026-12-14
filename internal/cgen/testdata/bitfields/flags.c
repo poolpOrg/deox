@@ -1,5 +1,5 @@
 /* What main.dx calls, linked with it: C sets the bit-fields that
-   deoxlang reads, and reads those it sets. */
+   deox reads, and reads those it sets. */
 #include "flags.h"
 
 struct bf_packet bf_make(int seed) {

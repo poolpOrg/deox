@@ -132,7 +132,7 @@ func TestEvalLeftToStartup(t *testing.T) {
 
 fn grow(n: u8) -> u8 { return n * 2 }
 fn noisy(n: int) -> int {
-    print("hi")
+    println("hi")
     return n
 }
 fn spin(n: u64) -> u64 {
@@ -141,7 +141,7 @@ fn spin(n: u64) -> u64 {
     return x
 }
 fn reads() -> int { return counter + 1 }
-fn index(i: size) -> u8 {
+fn index(i: int) -> u8 {
     let t: [3]u8 = [1, 2, 3]
     return t[i]
 }
@@ -173,7 +173,7 @@ fn main() {}
 	}
 	for name, want := range map[string]string{
 		"trapped": "a multiplication overflows",
-		"effect":  "it calls print, which asks the running program",
+		"effect":  "it calls println, which asks the running program",
 		"slow":    "more than 100000 steps",
 		"mutable": "it reads counter, a package-level let mut",
 		"outside": "an index out of bounds",
@@ -240,10 +240,10 @@ fn main() {}
 func TestEvalSecrets(t *testing.T) {
 	vals, why, _ := evalAll(t, `struct State {
     a: [3]Secret[u64]
-    n: size
+    n: int
 }
 
-fn fresh(n: size) -> State { return State{ a: [3]Secret[u64]{}, n: n } }
+fn fresh(n: int) -> State { return State{ a: [3]Secret[u64]{}, n: n } }
 fn seeded() -> State {
     let x: Secret[u64] = 7
     return State{ a: [x, 0, x], n: 1 }
@@ -378,6 +378,40 @@ fn main() {}
 	}
 }
 
+// TestEvalOptionDefault: a default that holds an Option is None at
+// build time, as the backends write it at run time (SPEC §11.2,
+// #1136): alone, a struct's field, an array's element, a tuple's
+// member, and the elements a partial array literal leaves out.
+func TestEvalOptionDefault(t *testing.T) {
+	vals, why, _ := evalAll(t, `struct Slot {
+    n: int
+    one: Option[int]
+    name: string
+}
+
+const alone: int = Option[int]() or -1
+const field: int = Slot().one or -2
+const elem: int = [3]Option[int]{}[2] or -3
+const given: int = [3]Option[int]{Some(5)}[0] or -4
+const left: int = [3]Option[int]{Some(5)}[1] or -5
+const member: int = [1](int, Option[int]){}[0].1 or -6
+const count: int = Slot().n + Slot().name.len()
+
+fn main() {}
+`)
+	want := map[string]int64{"alone": -1, "field": -2, "elem": -3, "given": 5, "left": -5, "member": -6, "count": 0}
+	for name, w := range want {
+		v := vals[name]
+		if v == nil {
+			t.Errorf("%s is not computed: %v", name, why[name])
+			continue
+		}
+		if int64(v.Bits) != w {
+			t.Errorf("%s = %d, want %d", name, int64(v.Bits), w)
+		}
+	}
+}
+
 // TestEvalBits: math's popcount, leading_zeros and trailing_zeros at
 // build time, which bigint's division calls.
 func TestEvalBits(t *testing.T) {
@@ -411,18 +445,18 @@ fn main() {}
 func TestEvalParseFloat(t *testing.T) {
 	vals, why, _ := evalAll(t, `import "strings"
 
-fn bits(s: string) -> f64 {
+fn bits(s: string) -> float {
     return strings.parse_float(s) or return 99.0
 }
 
-let a: f64 = bits("0.1")
-let b: f64 = bits("-2.5e10")
-let c: f64 = bits(".5")
-let d: f64 = bits("5.")
-let e: f64 = bits("2.2250738585072011e-308")
-let f: f64 = bits("1e")
-let g: f64 = bits("1..2")
-let h: f64 = bits("0x1p3")
+let a: float = bits("0.1")
+let b: float = bits("-2.5e10")
+let c: float = bits(".5")
+let d: float = bits("5.")
+let e: float = bits("2.2250738585072011e-308")
+let f: float = bits("1e")
+let g: float = bits("1..2")
+let h: float = bits("0x1p3")
 
 fn main() {}
 `)
@@ -447,7 +481,7 @@ fn main() {}
 	}
 }
 
-// TestEvalSizeParam evaluates a constant parameter, N in [N: size], as
+// TestEvalSizeParam evaluates a constant parameter, N in [N: int], as
 // the number the instance binds it to: in a generic function called
 // with it, and in a from_literal of a type generic over it (the
 // digits of 1234 times 5), which is how std/math/bigfloat's Float[P]
@@ -455,20 +489,20 @@ fn main() {}
 func TestEvalSizeParam(t *testing.T) {
 	vals, why, _ := evalAll(t, `import "literal"
 
-fn twice[N: size]() -> int { return N as int * 2 }
+fn twice[N: int]() -> int { return N as int * 2 }
 
 pub enum E { Bad }
 
 pub fn (e: E) message() -> string { return "bad" }
 
-struct Scaled[N: size] { v: int }
+struct Scaled[N: int] { v: int }
 
 fn Scaled[N].from_literal(lit: literal.Integer) -> Result[Scaled[N], E] {
     if lit.neg { return Err(E.Bad) }
     return Ok(Scaled[N]{ v: lit.digits.len() as int * N as int })
 }
 
-fn value[N: size](s: Scaled[N]) -> int { return s.v }
+fn value[N: int](s: Scaled[N]) -> int { return s.v }
 
 let a: int = twice[21]()
 let b: int = value[5](1234)

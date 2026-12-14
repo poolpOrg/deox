@@ -14,14 +14,14 @@ struct Operands[T: numeric] {
 }
 
 // Rows 0 to m of the product, in parts rows_f32 computes one task each.
-fn split_rows_f32(a: []f32, bt: own List[f32], k: size, n: size, m: size, parts: size) -> List[f32] {
-    let ops = ref Operands[f32]{ a: copied(a), bt: bt }
-    let mut hs = List[task.Handle[List[f32]]]()
+fn split_rows_f32(a: []f32, bt: List[f32], k: int, n: int, m: int, parts: int) -> List[f32] {
+    let ops = Operands[f32]{ a: copied(a), bt: bt }
+    let mut hs = [task.Handle[List[f32]]][]
     with s = task.scope() {
         for p in 0..parts {
             let lo = m * p / parts
             let hi = m * (p + 1) / parts
-            let o = ops.copy()
+            let o = ops
             hs.push(s.start(fn() { return Ok(rows_f32(o.a[..], o.bt[..], k, n, lo, hi)) }))
         }
         match s.wait() {
@@ -37,14 +37,14 @@ fn split_rows_f32(a: []f32, bt: own List[f32], k: size, n: size, m: size, parts:
 }
 
 // Rows 0 to m of the product, in parts rows_f64 computes one task each.
-fn split_rows_f64(a: []f64, bt: own List[f64], k: size, n: size, m: size, parts: size) -> List[f64] {
-    let ops = ref Operands[f64]{ a: copied(a), bt: bt }
-    let mut hs = List[task.Handle[List[f64]]]()
+fn split_rows_f64(a: []float, bt: List[float], k: int, n: int, m: int, parts: int) -> List[float] {
+    let ops = Operands[float]{ a: copied(a), bt: bt }
+    let mut hs = [task.Handle[List[float]]][]
     with s = task.scope() {
         for p in 0..parts {
             let lo = m * p / parts
             let hi = m * (p + 1) / parts
-            let o = ops.copy()
+            let o = ops
             hs.push(s.start(fn() { return Ok(rows_f64(o.a[..], o.bt[..], k, n, lo, hi)) }))
         }
         match s.wait() {
@@ -52,7 +52,7 @@ fn split_rows_f64(a: []f64, bt: own List[f64], k: size, n: size, m: size, parts:
             Err(e) => panic(f"matmul: a task of the product failed: {e}")
         }
     }
-    let mut out = List[f64].with_capacity(m * n)
+    let mut out = List[float].with_capacity(m * n)
     for h in hs.into_iter() {
         for x in h.take() { out.push(x) }
     }

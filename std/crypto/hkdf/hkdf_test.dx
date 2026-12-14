@@ -8,20 +8,18 @@ import "crypto/sha3"
 import "crypto/sha512"
 import "strings"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("the vector is hex")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("the vector is hex")
 
-fn must(r: Result[string, Error]) -> string {
+fn must(r: string!) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }
 
 // One case of the RFC over the hash it names: extract, expand, and
 // the two in one.
-fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
+fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: int) {
     let ikm = unhex(c.ikm)
     let salt = unhex(c.salt)
     let info = unhex(c.info)
@@ -40,22 +38,22 @@ fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
-    let mut sb = strbuf()
+fn input(n: int) -> string {
+    let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // The SHA-256 of the outputs over the lengths vectors_test.dx lists.
 fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
     let hlen = h.digest_size()
-    let keys: [4]size = [1, 22, 80, 200]
-    let salts: [4]size = [0, 13, 80, 200]
-    let infos: [3]size = [0, 10, 80]
+    let keys: [4]int = [1, 22, 80, 200]
+    let salts: [4]int = [0, 13, 80, 200]
+    let infos: [3]int = [0, 10, 80]
     let outs = [1, hlen - 1, hlen, hlen + 1, 2 * hlen, 5 * hlen + 7, 255 * hlen]
     let mut acc = sha256.new()
     // One loop over every combination, and not four nested ones: the C
@@ -75,7 +73,7 @@ fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
 
 fn expected(name: string) -> string {
     for g in grids {
-        if g.name == name { return g.digest.copy() }
+        if g.name == name { return g.digest }
     }
     panic(f"no grid for {name}")
 }
@@ -88,20 +86,21 @@ fn check[H: hash.Hash + copyable](h: H, name: string) {
     assert(got == expected(name), f"HKDF over {name}: the grid is {got}")
 }
 
-@test fn awkward_lengths_md5() { check(md5.hash, "md5") }
-@test fn awkward_lengths_sha1() { check(sha1.hash, "sha1") }
-@test fn awkward_lengths_sha224() { check(sha256.hash224, "sha224") }
-@test fn awkward_lengths_sha256() { check(sha256.hash, "sha256") }
-@test fn awkward_lengths_sha384() { check(sha512.hash384, "sha384") }
-@test fn awkward_lengths_sha512() { check(sha512.hash, "sha512") }
-@test fn awkward_lengths_sha512_256() { check(sha512.hash512_256, "sha512_256") }
-@test fn awkward_lengths_sha3_256() { check(sha3.hash, "sha3_256") }
-@test fn awkward_lengths_sha3_512() { check(sha3.hash512, "sha3_512") }
+@test fn awkward_lengths_md5() => check(md5.hash, "md5")
+@test fn awkward_lengths_sha1() => check(sha1.hash, "sha1")
+@test fn awkward_lengths_sha224() => check(sha256.hash224, "sha224")
+@test fn awkward_lengths_sha256() => check(sha256.hash, "sha256")
+@test fn awkward_lengths_sha384() => check(sha512.hash384, "sha384")
+@test fn awkward_lengths_sha512() => check(sha512.hash, "sha512")
+@test fn awkward_lengths_sha512_256() => check(sha512.hash512_256, "sha512_256")
+@test fn awkward_lengths_sha3_256() => check(sha3.hash, "sha3_256")
+@test fn awkward_lengths_sha3_512() => check(sha3.hash512, "sha3_512")
 
-fn too_long(r: Result[string, Error], asked: size, max: size) -> bool {
+fn too_long(r: string!, asked: int, max: int) -> bool {
     return match r {
         Ok(_)                    => false
         Err(OutputTooLong(a, m)) => a == asked && m == max
+        Err(_)                   => false
     }
 }
 
@@ -144,4 +143,15 @@ fn too_long(r: Result[string, Error], asked: size, max: size) -> bool {
 
 @bench fn derive_32_bytes_sha256(n: int) {
     for _ in 0..n { discard derive(sha256.hash, "input keying material", "salt", "info", 32) }
+}
+
+// expand takes a pseudorandom key at least as long as the digest (RFC
+// 5869 §2.3): a shorter one is a raw key, which goes through extract.
+@test fn expand_refuses_a_key_shorter_than_the_digest() {
+    match expand(sha256.hash, "short", "info", 32) {
+        Err(KeyTooShort(got, want)) => assert(got == 5 && want == 32, f"{got} of {want}")
+        _ => panic("a 5-byte key expanded")
+    }
+    let prk = extract(sha256.hash, "salt", "short")
+    assert(match expand(sha256.hash, prk, "info", 32) { Ok(_) => true, Err(_) => false }, "extract's output expands")
 }

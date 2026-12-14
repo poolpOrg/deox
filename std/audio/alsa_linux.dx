@@ -49,15 +49,23 @@ extern "c" fn pthread_self() -> u64
 extern "c" fn pthread_setschedparam(t: u64, policy: ffi.c_int, param: *sched_param) -> ffi.c_int
 extern "c" fn sched_get_priority_max(policy: ffi.c_int) -> ffi.c_int
 
+/// The backend streams run on here: "alsa", ALSA's libasound. A program asks
+/// to know which devices it may name: "null" is ALSA's.
+pub fn backend() -> string => "alsa"
+
 fn alsa_error(call: string, err: ffi.c_int) -> Error {
     unsafe {
-        return Error.Device(call: call.copy(), why: ffi.from_cstring(snd_strerror(err)))
+        return Error.Device(call: call, why: ffi.from_cstring(snd_strerror(err)))
     }
 }
 
 // Opens d's device as cfg asks and starts the thread that runs it.
-fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+fn start(d: *mut Driver, cfg: Config) -> ()! {
     let name = if cfg.device == "" { "default" } else { cfg.device }
+    // C would open the device named by the part before a NUL.
+    for i in 0..name.len() {
+        if name[i] == 0 { return Err(Unsupported(why: "a device name with a NUL in it")) }
+    }
     unsafe {
         let mut pcm: *mut snd_pcm_t = nil
         let dir = if d.output { SND_PCM_STREAM_PLAYBACK } else { SND_PCM_STREAM_CAPTURE }

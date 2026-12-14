@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode/utf16"
 
-	deoxlang "github.com/poolpOrg/deox"
+	"github.com/poolpOrg/deox"
 	"github.com/poolpOrg/deox/internal/format"
 )
 
@@ -347,8 +347,8 @@ func TestExitWithoutShutdown(t *testing.T) {
 
 // The line with the error carries a two-byte and a four-byte character
 // before it: 28 bytes precede `nope`, which are 25 UTF-16 code units.
-const broken = "fn main() {\n    let s = \"é𝄞\"; print(nope)\n    print(s)\n}\n"
-const fixed = "fn main() {\n    let s = \"é𝄞\"; print(\"ok\")\n    print(s)\n}\n"
+const broken = "fn main() {\n    let s = \"é𝄞\"; println(nope)\n    println(s)\n}\n"
+const fixed = "fn main() {\n    let s = \"é𝄞\"; println(\"ok\")\n    println(s)\n}\n"
 
 func TestDiagnostics(t *testing.T) {
 	dir := write(t, map[string]string{"main.dx": broken})
@@ -361,7 +361,7 @@ func TestDiagnostics(t *testing.T) {
 	if len(ds) != 1 {
 		t.Fatalf("diagnostics %+v, want one", ds)
 	}
-	want := Range{Start: Position{Line: 1, Character: 25}, End: Position{Line: 1, Character: 29}}
+	want := Range{Start: Position{Line: 1, Character: 27}, End: Position{Line: 1, Character: 31}}
 	if ds[0].Range != want {
 		t.Errorf("range %+v, want %+v: columns are UTF-16 code units", ds[0].Range, want)
 	}
@@ -431,7 +431,7 @@ func TestConcurrentSessions(t *testing.T) {
 // another, which is cleared when the change is undone.
 func TestPackageDiagnostics(t *testing.T) {
 	util := "fn helper() -> int {\n    return 1\n}\n"
-	main := "fn main() {\n    print(f\"{helper()}\")\n}\n"
+	main := "fn main() {\n    println(f\"{helper()}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": main, "util.dx": util})
 	mainPath, utilPath := filepath.Join(dir, "main.dx"), filepath.Join(dir, "util.dx")
 	c := start(t, stdRoot(t))
@@ -502,11 +502,11 @@ fn main() {
     let s = Shape.Circle(r: 2.0)
     let h = hex.encode("é𝄞")
     let pair = (d, "one")
-    print(f"é𝄞 {p.norm2()} {d} {h}")
-    print(f"{pair.1} {Point.origin().x} {u8.max}")
+    println(f"é𝄞 {p.norm2()} {d} {h}")
+    println(f"{pair.1} {Point.origin().x} {u8.max}")
     match s {
-        Circle(r) => print(f"{r}")
-        Empty => print("none")
+        Circle(r) => println(f"{r}")
+        Empty => println("none")
     }
 }
 `
@@ -585,7 +585,7 @@ func TestHover(t *testing.T) {
 
 func TestDefinition(t *testing.T) {
 	cache := t.TempDir()
-	std, err := deoxlang.StdRoot(cache) // the embedded library, unpacked as the binary does
+	std, err := deox.StdRoot(cache) // the embedded library, unpacked as the binary does
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -741,7 +741,7 @@ func TestCompletion(t *testing.T) {
 	// complete inserts a line after `let h = ...` and asks at its end.
 	complete := func(line string) map[string]CompletionItem {
 		t.Helper()
-		anchor := "    print(f"
+		anchor := "    println(f"
 		text := strings.Replace(prog, anchor, line+"\n"+anchor, 1)
 		c.change(mainPath, 2, text)
 		var list CompletionList
@@ -814,7 +814,7 @@ func TestCompletion(t *testing.T) {
 
 	// Inside a match arm the arm's binding is in scope; a local declared
 	// further down is not.
-	text := strings.Replace(prog, `print(f"{r}")`, "{\n            let q = r\n            print(f\"{q}\")\n        }", 1)
+	text := strings.Replace(prog, `println(f"{r}")`, "{\n            let q = r\n            println(f\"{q}\")\n        }", 1)
 	text = strings.Replace(text, "let d = double(21)", "let d = double(21)\n    let early = d", 1)
 	c.change(mainPath, 3, text)
 	var list CompletionList
@@ -867,7 +867,7 @@ func apply(t *testing.T, text string, e TextEdit) string {
 func TestFormatting(t *testing.T) {
 	// The second function is the one out of style; the first, with
 	// non-ASCII text, and the last are left alone.
-	messy := "fn first() {\n    print(\"é𝄞\")\n}\n\nfn second( ) {\nprint( \"é𝄞\" )\n      print(\"b\")\n}\n\nfn third() {\n    print(\"c\")\n}\n"
+	messy := "fn first() {\n    println(\"é𝄞\")\n    println(\"a\")\n}\n\nfn second( ) {\nprintln( \"é𝄞\" )\n      println(\"b\")\n}\n\nfn third() {\n    println(\"c\")\n    println(\"d\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": messy})
 	path := filepath.Join(dir, "main.dx")
 	want, err := format.Source(path, []byte(messy))
@@ -887,8 +887,8 @@ func TestFormatting(t *testing.T) {
 		t.Errorf("the edit gives:\n%s\nwant what deox fmt gives:\n%s", got, want)
 	}
 	// The edit is the lines that change, not the document.
-	if r := edits[0].Range; r.Start != (Position{Line: 4, Character: 0}) || r.End != (Position{Line: 7, Character: 0}) {
-		t.Errorf("edit range %+v, want lines 4 to 7", r)
+	if r := edits[0].Range; r.Start != (Position{Line: 5, Character: 0}) || r.End != (Position{Line: 8, Character: 0}) {
+		t.Errorf("edit range %+v, want lines 5 to 8", r)
 	}
 	// Canonical already: nothing to do.
 	c.change(path, 2, string(want))
@@ -897,7 +897,7 @@ func TestFormatting(t *testing.T) {
 		t.Errorf("edits for a canonical file %+v, want an empty list", edits)
 	}
 	// A syntax error: no edit, and no error either.
-	c.change(path, 3, "fn second( {\nprint( \"a\" )\n}\n")
+	c.change(path, 3, "fn second( {\nprintln( \"a\" )\n}\n")
 	c.must("textDocument/formatting", params, &edits)
 	if edits == nil || len(edits) != 0 {
 		t.Errorf("edits for a file with a syntax error %+v, want an empty list", edits)
@@ -1049,8 +1049,8 @@ func TestPanicRecovery(t *testing.T) {
 // TestOneFilePrograms checks that a directory of independent programs,
 // each with its own main, is not taken for one package.
 func TestOneFilePrograms(t *testing.T) {
-	a := "fn helper() -> int {\n    return 1\n}\n\nfn main() {\n    print(f\"{helper()}\")\n}\n"
-	b := "fn helper() -> string {\n    return \"b\"\n}\n\nfn main() {\n    print(helper())\n}\n"
+	a := "fn helper() -> int {\n    return 1\n}\n\nfn main() {\n    println(f\"{helper()}\")\n}\n"
+	b := "fn helper() -> string {\n    return \"b\"\n}\n\nfn main() {\n    println(helper())\n}\n"
 	dir := write(t, map[string]string{"a.dx": a, "b.dx": b})
 	path := filepath.Join(dir, "a.dx")
 	c := start(t, stdRoot(t))
@@ -1113,7 +1113,7 @@ func isBoundary(s string, off int) bool {
 // silence the rest of the file: only the syntax error is reported, and
 // the functions that parse still answer.
 func TestBrokenFile(t *testing.T) {
-	src := "fn half( {\n}\n\nfn double(n: int) -> int {\n    return n * 2\n}\n\nfn main() {\n    let d = double(21)\n    print(f\"{d}\")\n}\n"
+	src := "fn half( {\n}\n\nfn double(n: int) -> int {\n    return n * 2\n}\n\nfn main() {\n    let d = double(21)\n    println(f\"{d}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": src})
 	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
@@ -1136,6 +1136,120 @@ func TestBrokenFile(t *testing.T) {
 	c.finish()
 }
 
+// TestHoverKeeps checks that hovering a function says which
+// parameters it keeps when its body says so and its declaration does
+// not, with the line that keeps each; that a parameter's own hover
+// says it too; and that a function that only reads, and a mode that is
+// written, are shown as they are.
+func TestHoverKeeps(t *testing.T) {
+	const src = `struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"closed {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+fn holds(conn: Conn, n: int) -> Holder {
+    println(n)
+    return Holder{ c: conn }
+}
+
+fn reads(seen: Conn) -> int => seen.id
+
+fn (taken: Conn) held() -> Holder => Holder{ c: taken }
+
+fn main() {
+    let a = Conn{ id: 1 }
+    println(reads(a))
+    let h = holds(a, 2)
+    let k = Conn{ id: 3 }.held()
+    println(h.c.id + k.c.id)
+}
+`
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the program does not check: %+v", ds)
+	}
+	for _, tc := range []struct {
+		marker string
+		want   string
+		not    string
+	}{
+		{"holds(a", "Keeps `conn` (line 13): the caller's value moves into the call.", "own"},
+		{"held()", "Keeps `taken` (line 18): the caller's value moves into the call.", "own"},
+		{"reads(a", "", "Keeps"},
+		{"conn }", "conn: Conn // parameter, kept (line 13 keeps it)", "own"},
+		{"seen.id", "seen: Conn // parameter", "kept"},
+		{"c.id}", "c: own Conn // parameter", "kept"},
+	} {
+		var h *Hover
+		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)
+		if h == nil {
+			t.Fatalf("no hover at %q", tc.marker)
+		}
+		got := h.Contents.Value
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) {
+			t.Errorf("hover at %q: %q, want %q and no %q", tc.marker, got, tc.want, tc.not)
+		}
+	}
+	c.finish()
+}
+
+// TestHoverAsks checks that hovering a function that is not pub says
+// which marker bounds its body asks of its type parameters, with the
+// line that asks for each, beside a declaration shown as written; and
+// that a pub function, which states its bounds, has nothing added.
+func TestHoverAsks(t *testing.T) {
+	const src = `fn twice[T](x: T) -> (T, T) => (x, x)
+
+fn both[T](x: T, y: T) -> (T, T) {
+    if x == y { return (y, y) }
+    return (x, x)
+}
+
+pub fn two[T: copyable](x: T) -> (T, T) => twice(x)
+
+fn main() {
+    println(f"{two(1).0} {both(1, 2).0}")
+}
+`
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the program does not check: %+v", ds)
+	}
+	for _, tc := range []struct {
+		marker string
+		want   string
+		not    string
+	}{
+		{"twice(x)", "Asks `T: copyable` (line 1): read from the body, and a call's type must meet it.", "[T: copyable]"},
+		{"both(1", "Asks `T: equatable` (line 4), `T: copyable` (line 4): read from the body", "[T: "},
+		{"two(1)", "pub fn two[T: copyable]", "Asks"},
+	} {
+		var h *Hover
+		c.must("textDocument/hover", where(path, at(t, src, tc.marker, 0, 0)), &h)
+		if h == nil {
+			t.Fatalf("no hover at %q", tc.marker)
+		}
+		got := h.Contents.Value
+		if !strings.Contains(got, tc.want) || strings.Contains(got, tc.not) {
+			t.Errorf("hover at %q: %q, want %q and no %q", tc.marker, got, tc.want, tc.not)
+		}
+	}
+	c.finish()
+}
+
 // TestHoverUses checks that hovering a function says what it uses of
 // the world outside the program, its own or the standard library's,
 // and says nothing for one that uses nothing.
@@ -1154,7 +1268,7 @@ fn main() {
         Ok(s) => s
         Err(_) => ""
     }
-    print(f"{home()} {os.args().len()} {text}")
+    println(f"{home()} {os.args().len()} {text}")
 }
 `
 	dir := write(t, map[string]string{"main.dx": src})

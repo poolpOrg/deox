@@ -1,4 +1,4 @@
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 // The declarations of vulkan.h that this package uses, written by
 //
@@ -123,6 +123,8 @@ let VK_PIPELINE_BIND_POINT_COMPUTE: ffi.c_int = 1
 
 let VK_COMMAND_BUFFER_LEVEL_PRIMARY: ffi.c_int = 0
 
+let VK_ACCESS_SHADER_READ_BIT: ffi.c_int = 32
+
 let VK_ACCESS_SHADER_WRITE_BIT: ffi.c_int = 64
 
 let VK_ACCESS_HOST_READ_BIT: ffi.c_int = 8192
@@ -142,6 +144,8 @@ let VK_BUFFER_USAGE_STORAGE_BUFFER_BIT: ffi.c_int = 32
 let VK_SHADER_STAGE_COMPUTE_BIT: ffi.c_int = 32
 
 let VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT: ffi.c_int = 1
+
+let VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT: ffi.c_int = 2
 
 @c @size(12) struct VkExtent3D {
     @offset(0) width: u32
@@ -699,6 +703,8 @@ extern "c" fn vkCreateFence(device: *mut VkDevice_T, pCreateInfo: *VkFenceCreate
 
 extern "c" fn vkDestroyFence(device: *mut VkDevice_T, fence: *mut VkFence_T, pAllocator: *VkAllocationCallbacks)
 
+extern "c" fn vkResetFences(device: *mut VkDevice_T, fenceCount: u32, pFences: **mut VkFence_T) -> ffi.c_int
+
 extern "c" fn vkWaitForFences(device: *mut VkDevice_T, fenceCount: u32, pFences: **mut VkFence_T, waitAll: u32, timeout: u64) -> ffi.c_int
 
 extern "c" fn vkCreateBuffer(device: *mut VkDevice_T, pCreateInfo: *VkBufferCreateInfo, pAllocator: *VkAllocationCallbacks, pBuffer: *mut *mut VkBuffer_T) -> ffi.c_int
@@ -722,6 +728,8 @@ extern "c" fn vkCreateDescriptorSetLayout(device: *mut VkDevice_T, pCreateInfo: 
 extern "c" fn vkDestroyDescriptorSetLayout(device: *mut VkDevice_T, descriptorSetLayout: *mut VkDescriptorSetLayout_T, pAllocator: *VkAllocationCallbacks)
 
 extern "c" fn vkCreateDescriptorPool(device: *mut VkDevice_T, pCreateInfo: *VkDescriptorPoolCreateInfo, pAllocator: *VkAllocationCallbacks, pDescriptorPool: *mut *mut VkDescriptorPool_T) -> ffi.c_int
+
+extern "c" fn vkResetDescriptorPool(device: *mut VkDevice_T, descriptorPool: *mut VkDescriptorPool_T, flags: u32) -> ffi.c_int
 
 extern "c" fn vkDestroyDescriptorPool(device: *mut VkDevice_T, descriptorPool: *mut VkDescriptorPool_T, pAllocator: *VkAllocationCallbacks)
 

@@ -1,13 +1,16 @@
 import "task"
 
+struct Conn {
+    name: string
+}
+
+fn (c: own Conn) drop() => println(f"closed {c.name}")
+
 fn main() {
-    let jobs = chan int(4)
+    let conn = Conn{ name: "db" }
     let g = task.group()
     g.start(fn() {
-        for job in jobs {
-            print(f"job {job}")
-        }
+        println(f"using {conn.name}")
     })
-    jobs <- 1
-    close(jobs)
+    println(conn.name)
 }

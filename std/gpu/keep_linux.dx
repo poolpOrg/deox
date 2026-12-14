@@ -1,3 +1,5 @@
+@build(arch == "amd64" || arch == "arm64" || arch == "riscv64")
+
 // The driver a device was opened on stays loaded until the process
 // ends. The loader unloads it when the last instance is destroyed, and
 // a driver keeps what it sets up once (Mesa's, under a pthread_once)

@@ -1,0 +1,12 @@
+// List.insert takes an index from 0 to len(): at the front, in the
+// middle, at the end. Past the end is a panic, not an append.
+
+fn main() {
+    let mut xs = [1, 3]
+    xs.insert(1, 2)
+    xs.insert(0, 0)
+    xs.insert(4, 4)
+    println(f"{xs}")
+    xs.insert(6, 9)
+    println("not reached")
+}

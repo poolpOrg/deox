@@ -2,7 +2,7 @@
 //
 // The syntax tree, as internal/ast has it: a struct per node, with the
 // fields of the Go node, and an enum per interface, a variant per node
-// that implements it. A child is behind a ref, and a nil one is None.
+// that implements it. A child is a value of its own, and a nil one is None.
 // dump prints a tree as ast.Fprint does: the Go names, and no zero
 // field.
 
@@ -37,7 +37,7 @@ pub enum Decl {
     UnitDecl(UnitDecl)
 }
 
-fn (e: Decl) dump(depth: int, sb: mut strbuf) {
+fn (e: Decl) dump(depth: int, sb: mut string) {
     match e {
         ImportDecl(n)    => n.dump(depth, &sb)
         LinkDecl(n)      => n.dump(depth, &sb)
@@ -100,7 +100,7 @@ pub enum UnitExpr {
     UnitParen(UnitParen)
 }
 
-fn (e: UnitExpr) dump(depth: int, sb: mut strbuf) {
+fn (e: UnitExpr) dump(depth: int, sb: mut string) {
     match e {
         UnitName(n)  => n.dump(depth, &sb)
         UnitOne(n)   => n.dump(depth, &sb)
@@ -146,6 +146,7 @@ pub enum Type {
     ConstType(ConstType)
     UnitArgType(UnitArgType)
     NamedType(NamedType)
+    KnownType(KnownType)
     ArrayType(ArrayType)
     SliceType(SliceType)
     TupleType(TupleType)
@@ -153,47 +154,55 @@ pub enum Type {
     WeakType(WeakType)
     ChanType(ChanType)
     FuncType(FuncType)
+    OptionalType(OptionalType)
+    FallibleType(FallibleType)
     PtrType(PtrType)
     BorrowType(BorrowType)
     BoundSet(BoundSet)
     BoundParam(BoundParam)
 }
 
-fn (e: Type) dump(depth: int, sb: mut strbuf) {
+fn (e: Type) dump(depth: int, sb: mut string) {
     match e {
-        ConstType(n)   => n.dump(depth, &sb)
-        UnitArgType(n) => n.dump(depth, &sb)
-        NamedType(n)   => n.dump(depth, &sb)
-        ArrayType(n)   => n.dump(depth, &sb)
-        SliceType(n)   => n.dump(depth, &sb)
-        TupleType(n)   => n.dump(depth, &sb)
-        RefType(n)     => n.dump(depth, &sb)
-        WeakType(n)    => n.dump(depth, &sb)
-        ChanType(n)    => n.dump(depth, &sb)
-        FuncType(n)    => n.dump(depth, &sb)
-        PtrType(n)     => n.dump(depth, &sb)
-        BorrowType(n)  => n.dump(depth, &sb)
-        BoundSet(n)    => n.dump(depth, &sb)
-        BoundParam(n)  => n.dump(depth, &sb)
+        ConstType(n)    => n.dump(depth, &sb)
+        UnitArgType(n)  => n.dump(depth, &sb)
+        NamedType(n)    => n.dump(depth, &sb)
+        KnownType(n)    => n.dump(depth, &sb)
+        ArrayType(n)    => n.dump(depth, &sb)
+        SliceType(n)    => n.dump(depth, &sb)
+        TupleType(n)    => n.dump(depth, &sb)
+        RefType(n)      => n.dump(depth, &sb)
+        WeakType(n)     => n.dump(depth, &sb)
+        ChanType(n)     => n.dump(depth, &sb)
+        FuncType(n)     => n.dump(depth, &sb)
+        OptionalType(n) => n.dump(depth, &sb)
+        FallibleType(n) => n.dump(depth, &sb)
+        PtrType(n)      => n.dump(depth, &sb)
+        BorrowType(n)   => n.dump(depth, &sb)
+        BoundSet(n)     => n.dump(depth, &sb)
+        BoundParam(n)   => n.dump(depth, &sb)
     }
 }
 
 fn (e: Type) walk_lines(s: mut Span) {
     match e {
-        ConstType(n)   => n.walk_lines(&s)
-        UnitArgType(n) => n.walk_lines(&s)
-        NamedType(n)   => n.walk_lines(&s)
-        ArrayType(n)   => n.walk_lines(&s)
-        SliceType(n)   => n.walk_lines(&s)
-        TupleType(n)   => n.walk_lines(&s)
-        RefType(n)     => n.walk_lines(&s)
-        WeakType(n)    => n.walk_lines(&s)
-        ChanType(n)    => n.walk_lines(&s)
-        FuncType(n)    => n.walk_lines(&s)
-        PtrType(n)     => n.walk_lines(&s)
-        BorrowType(n)  => n.walk_lines(&s)
-        BoundSet(n)    => n.walk_lines(&s)
-        BoundParam(n)  => n.walk_lines(&s)
+        ConstType(n)    => n.walk_lines(&s)
+        UnitArgType(n)  => n.walk_lines(&s)
+        NamedType(n)    => n.walk_lines(&s)
+        KnownType(n)    => n.walk_lines(&s)
+        ArrayType(n)    => n.walk_lines(&s)
+        SliceType(n)    => n.walk_lines(&s)
+        TupleType(n)    => n.walk_lines(&s)
+        RefType(n)      => n.walk_lines(&s)
+        WeakType(n)     => n.walk_lines(&s)
+        ChanType(n)     => n.walk_lines(&s)
+        FuncType(n)     => n.walk_lines(&s)
+        OptionalType(n) => n.walk_lines(&s)
+        FallibleType(n) => n.walk_lines(&s)
+        PtrType(n)      => n.walk_lines(&s)
+        BorrowType(n)   => n.walk_lines(&s)
+        BoundSet(n)     => n.walk_lines(&s)
+        BoundParam(n)   => n.walk_lines(&s)
     }
 }
 
@@ -207,20 +216,23 @@ pub fn (e: Type) lines() -> Span {
 /// Where the node begins, as its Pos() says.
 pub fn (e: Type) pos() -> Pos {
     return match e {
-        ConstType(n)   => n.pos()
-        UnitArgType(n) => n.pos()
-        NamedType(n)   => n.pos()
-        ArrayType(n)   => n.pos()
-        SliceType(n)   => n.pos()
-        TupleType(n)   => n.pos()
-        RefType(n)     => n.pos()
-        WeakType(n)    => n.pos()
-        ChanType(n)    => n.pos()
-        FuncType(n)    => n.pos()
-        PtrType(n)     => n.pos()
-        BorrowType(n)  => n.pos()
-        BoundSet(n)    => n.pos()
-        BoundParam(n)  => n.pos()
+        ConstType(n)    => n.pos()
+        UnitArgType(n)  => n.pos()
+        NamedType(n)    => n.pos()
+        KnownType(n)    => n.pos()
+        ArrayType(n)    => n.pos()
+        SliceType(n)    => n.pos()
+        TupleType(n)    => n.pos()
+        RefType(n)      => n.pos()
+        WeakType(n)     => n.pos()
+        ChanType(n)     => n.pos()
+        FuncType(n)     => n.pos()
+        OptionalType(n) => n.pos()
+        FallibleType(n) => n.pos()
+        PtrType(n)      => n.pos()
+        BorrowType(n)   => n.pos()
+        BoundSet(n)     => n.pos()
+        BoundParam(n)   => n.pos()
     }
 }
 
@@ -247,7 +259,7 @@ pub enum Stmt {
     SelectStmt(SelectStmt)
 }
 
-fn (e: Stmt) dump(depth: int, sb: mut strbuf) {
+fn (e: Stmt) dump(depth: int, sb: mut string) {
     match e {
         Block(n)        => n.dump(depth, &sb)
         ExprStmt(n)     => n.dump(depth, &sb)
@@ -342,6 +354,7 @@ pub enum Expr {
     StructLit(StructLit)
     TupleLit(TupleLit)
     ArrayLit(ArrayLit)
+    CollectionLit(CollectionLit)
     ParenExpr(ParenExpr)
     FuncLit(FuncLit)
     IfExpr(IfExpr)
@@ -356,63 +369,65 @@ pub enum Expr {
     TypeExpr(TypeExpr)
 }
 
-fn (e: Expr) dump(depth: int, sb: mut strbuf) {
+fn (e: Expr) dump(depth: int, sb: mut string) {
     match e {
-        Ident(n)        => n.dump(depth, &sb)
-        BasicLit(n)     => n.dump(depth, &sb)
-        FString(n)      => n.dump(depth, &sb)
-        CmdLit(n)       => n.dump(depth, &sb)
-        UnaryExpr(n)    => n.dump(depth, &sb)
-        BinaryExpr(n)   => n.dump(depth, &sb)
-        RangeExpr(n)    => n.dump(depth, &sb)
-        CallExpr(n)     => n.dump(depth, &sb)
-        IndexExpr(n)    => n.dump(depth, &sb)
-        SelectorExpr(n) => n.dump(depth, &sb)
-        StructLit(n)    => n.dump(depth, &sb)
-        TupleLit(n)     => n.dump(depth, &sb)
-        ArrayLit(n)     => n.dump(depth, &sb)
-        ParenExpr(n)    => n.dump(depth, &sb)
-        FuncLit(n)      => n.dump(depth, &sb)
-        IfExpr(n)       => n.dump(depth, &sb)
-        MatchExpr(n)    => n.dump(depth, &sb)
-        BlockExpr(n)    => n.dump(depth, &sb)
-        TryExpr(n)      => n.dump(depth, &sb)
-        OrExpr(n)       => n.dump(depth, &sb)
-        ControlExpr(n)  => n.dump(depth, &sb)
-        RefExpr(n)      => n.dump(depth, &sb)
-        WeakExpr(n)     => n.dump(depth, &sb)
-        ChanExpr(n)     => n.dump(depth, &sb)
-        TypeExpr(n)     => n.dump(depth, &sb)
+        Ident(n)         => n.dump(depth, &sb)
+        BasicLit(n)      => n.dump(depth, &sb)
+        FString(n)       => n.dump(depth, &sb)
+        CmdLit(n)        => n.dump(depth, &sb)
+        UnaryExpr(n)     => n.dump(depth, &sb)
+        BinaryExpr(n)    => n.dump(depth, &sb)
+        RangeExpr(n)     => n.dump(depth, &sb)
+        CallExpr(n)      => n.dump(depth, &sb)
+        IndexExpr(n)     => n.dump(depth, &sb)
+        SelectorExpr(n)  => n.dump(depth, &sb)
+        StructLit(n)     => n.dump(depth, &sb)
+        TupleLit(n)      => n.dump(depth, &sb)
+        ArrayLit(n)      => n.dump(depth, &sb)
+        CollectionLit(n) => n.dump(depth, &sb)
+        ParenExpr(n)     => n.dump(depth, &sb)
+        FuncLit(n)       => n.dump(depth, &sb)
+        IfExpr(n)        => n.dump(depth, &sb)
+        MatchExpr(n)     => n.dump(depth, &sb)
+        BlockExpr(n)     => n.dump(depth, &sb)
+        TryExpr(n)       => n.dump(depth, &sb)
+        OrExpr(n)        => n.dump(depth, &sb)
+        ControlExpr(n)   => n.dump(depth, &sb)
+        RefExpr(n)       => n.dump(depth, &sb)
+        WeakExpr(n)      => n.dump(depth, &sb)
+        ChanExpr(n)      => n.dump(depth, &sb)
+        TypeExpr(n)      => n.dump(depth, &sb)
     }
 }
 
 fn (e: Expr) walk_lines(s: mut Span) {
     match e {
-        Ident(n)        => n.walk_lines(&s)
-        BasicLit(n)     => n.walk_lines(&s)
-        FString(n)      => n.walk_lines(&s)
-        CmdLit(n)       => n.walk_lines(&s)
-        UnaryExpr(n)    => n.walk_lines(&s)
-        BinaryExpr(n)   => n.walk_lines(&s)
-        RangeExpr(n)    => n.walk_lines(&s)
-        CallExpr(n)     => n.walk_lines(&s)
-        IndexExpr(n)    => n.walk_lines(&s)
-        SelectorExpr(n) => n.walk_lines(&s)
-        StructLit(n)    => n.walk_lines(&s)
-        TupleLit(n)     => n.walk_lines(&s)
-        ArrayLit(n)     => n.walk_lines(&s)
-        ParenExpr(n)    => n.walk_lines(&s)
-        FuncLit(n)      => n.walk_lines(&s)
-        IfExpr(n)       => n.walk_lines(&s)
-        MatchExpr(n)    => n.walk_lines(&s)
-        BlockExpr(n)    => n.walk_lines(&s)
-        TryExpr(n)      => n.walk_lines(&s)
-        OrExpr(n)       => n.walk_lines(&s)
-        ControlExpr(n)  => n.walk_lines(&s)
-        RefExpr(n)      => n.walk_lines(&s)
-        WeakExpr(n)     => n.walk_lines(&s)
-        ChanExpr(n)     => n.walk_lines(&s)
-        TypeExpr(n)     => n.walk_lines(&s)
+        Ident(n)         => n.walk_lines(&s)
+        BasicLit(n)      => n.walk_lines(&s)
+        FString(n)       => n.walk_lines(&s)
+        CmdLit(n)        => n.walk_lines(&s)
+        UnaryExpr(n)     => n.walk_lines(&s)
+        BinaryExpr(n)    => n.walk_lines(&s)
+        RangeExpr(n)     => n.walk_lines(&s)
+        CallExpr(n)      => n.walk_lines(&s)
+        IndexExpr(n)     => n.walk_lines(&s)
+        SelectorExpr(n)  => n.walk_lines(&s)
+        StructLit(n)     => n.walk_lines(&s)
+        TupleLit(n)      => n.walk_lines(&s)
+        ArrayLit(n)      => n.walk_lines(&s)
+        CollectionLit(n) => n.walk_lines(&s)
+        ParenExpr(n)     => n.walk_lines(&s)
+        FuncLit(n)       => n.walk_lines(&s)
+        IfExpr(n)        => n.walk_lines(&s)
+        MatchExpr(n)     => n.walk_lines(&s)
+        BlockExpr(n)     => n.walk_lines(&s)
+        TryExpr(n)       => n.walk_lines(&s)
+        OrExpr(n)        => n.walk_lines(&s)
+        ControlExpr(n)   => n.walk_lines(&s)
+        RefExpr(n)       => n.walk_lines(&s)
+        WeakExpr(n)      => n.walk_lines(&s)
+        ChanExpr(n)      => n.walk_lines(&s)
+        TypeExpr(n)      => n.walk_lines(&s)
     }
 }
 
@@ -426,31 +441,32 @@ pub fn (e: Expr) lines() -> Span {
 /// Where the node begins, as its Pos() says.
 pub fn (e: Expr) pos() -> Pos {
     return match e {
-        Ident(n)        => n.pos()
-        BasicLit(n)     => n.pos()
-        FString(n)      => n.pos()
-        CmdLit(n)       => n.pos()
-        UnaryExpr(n)    => n.pos()
-        BinaryExpr(n)   => n.pos()
-        RangeExpr(n)    => n.pos()
-        CallExpr(n)     => n.pos()
-        IndexExpr(n)    => n.pos()
-        SelectorExpr(n) => n.pos()
-        StructLit(n)    => n.pos()
-        TupleLit(n)     => n.pos()
-        ArrayLit(n)     => n.pos()
-        ParenExpr(n)    => n.pos()
-        FuncLit(n)      => n.pos()
-        IfExpr(n)       => n.pos()
-        MatchExpr(n)    => n.pos()
-        BlockExpr(n)    => n.pos()
-        TryExpr(n)      => n.pos()
-        OrExpr(n)       => n.pos()
-        ControlExpr(n)  => n.pos()
-        RefExpr(n)      => n.pos()
-        WeakExpr(n)     => n.pos()
-        ChanExpr(n)     => n.pos()
-        TypeExpr(n)     => n.pos()
+        Ident(n)         => n.pos()
+        BasicLit(n)      => n.pos()
+        FString(n)       => n.pos()
+        CmdLit(n)        => n.pos()
+        UnaryExpr(n)     => n.pos()
+        BinaryExpr(n)    => n.pos()
+        RangeExpr(n)     => n.pos()
+        CallExpr(n)      => n.pos()
+        IndexExpr(n)     => n.pos()
+        SelectorExpr(n)  => n.pos()
+        StructLit(n)     => n.pos()
+        TupleLit(n)      => n.pos()
+        ArrayLit(n)      => n.pos()
+        CollectionLit(n) => n.pos()
+        ParenExpr(n)     => n.pos()
+        FuncLit(n)       => n.pos()
+        IfExpr(n)        => n.pos()
+        MatchExpr(n)     => n.pos()
+        BlockExpr(n)     => n.pos()
+        TryExpr(n)       => n.pos()
+        OrExpr(n)        => n.pos()
+        ControlExpr(n)   => n.pos()
+        RefExpr(n)       => n.pos()
+        WeakExpr(n)      => n.pos()
+        ChanExpr(n)      => n.pos()
+        TypeExpr(n)      => n.pos()
     }
 }
 
@@ -468,7 +484,7 @@ pub enum Pattern {
     AtPat(AtPat)
 }
 
-fn (e: Pattern) dump(depth: int, sb: mut strbuf) {
+fn (e: Pattern) dump(depth: int, sb: mut string) {
     match e {
         WildcardPat(n) => n.dump(depth, &sb)
         TypePat(n)     => n.dump(depth, &sb)
@@ -535,17 +551,15 @@ pub struct File {
 pub fn File.empty() -> File {
     return File{
         name: "",
-        attrs: List[Attr](),
-        decls: List[Decl](),
+        attrs: [Attr][],
+        decls: [Decl][],
         script: false,
-        stmts: List[Stmt](),
+        stmts: [Stmt][],
     }
 }
 
 /// Where the File begins, as its Pos() says.
-pub fn (n: File) pos() -> Pos {
-    return Pos{ line: 1, col: 1, offset: 0 }
-}
+pub fn (n: File) pos() -> Pos => Pos{ line: 1, col: 1, offset: 0 }
 
 fn (n: File) walk_lines(s: mut Span) {
     for c in n.attrs { c.walk_lines(&s) }
@@ -560,7 +574,7 @@ pub fn (n: File) lines() -> Span {
     return s
 }
 
-fn (n: File) dump(depth: int, sb: mut strbuf) {
+fn (n: File) dump(depth: int, sb: mut string) {
     sb.push("(File")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -614,15 +628,13 @@ pub fn Attr.empty() -> Attr {
     return Attr{
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
-        args: List[Expr](),
-        arg_names: List[string](),
+        args: [Expr][],
+        arg_names: [string][],
     }
 }
 
 /// Where the Attr begins, as its Pos() says.
-pub fn (n: Attr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Attr) pos() -> Pos => n.at
 
 fn (n: Attr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -636,7 +648,7 @@ pub fn (n: Attr) lines() -> Span {
     return s
 }
 
-fn (n: Attr) dump(depth: int, sb: mut strbuf) {
+fn (n: Attr) dump(depth: int, sb: mut string) {
     sb.push("(Attr")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -683,13 +695,9 @@ pub fn ImportDecl.empty() -> ImportDecl {
 }
 
 /// Where the ImportDecl begins, as its Pos() says.
-pub fn (n: ImportDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ImportDecl) pos() -> Pos => n.at
 
-fn (n: ImportDecl) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: ImportDecl) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the ImportDecl spans.
 pub fn (n: ImportDecl) lines() -> Span {
@@ -698,7 +706,7 @@ pub fn (n: ImportDecl) lines() -> Span {
     return s
 }
 
-fn (n: ImportDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: ImportDecl) dump(depth: int, sb: mut string) {
     sb.push("(ImportDecl")
     if n.alias.len() > 0 {
         sb.push(" Alias=")
@@ -727,13 +735,9 @@ pub fn LinkDecl.empty() -> LinkDecl {
 }
 
 /// Where the LinkDecl begins, as its Pos() says.
-pub fn (n: LinkDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LinkDecl) pos() -> Pos => n.at
 
-fn (n: LinkDecl) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: LinkDecl) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the LinkDecl spans.
 pub fn (n: LinkDecl) lines() -> Span {
@@ -742,7 +746,7 @@ pub fn (n: LinkDecl) lines() -> Span {
     return s
 }
 
-fn (n: LinkDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: LinkDecl) dump(depth: int, sb: mut string) {
     sb.push("(LinkDecl")
     if n.lib.len() > 0 {
         sb.push(" Lib=")
@@ -760,8 +764,8 @@ pub struct ValueDecl {
     pub const: bool
     pub kw: Pos
     pub name: string
-    pub type: Option[ref Type]
-    pub value: Option[ref Expr]
+    pub type: Option[Type]
+    pub value: Option[Expr]
     pub embedded: bool
 }
 
@@ -770,7 +774,7 @@ pub struct ValueDecl {
 pub fn ValueDecl.empty() -> ValueDecl {
     return ValueDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         mutable: false,
         const: false,
@@ -783,9 +787,7 @@ pub fn ValueDecl.empty() -> ValueDecl {
 }
 
 /// Where the ValueDecl begins, as its Pos() says.
-pub fn (n: ValueDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ValueDecl) pos() -> Pos => n.at
 
 fn (n: ValueDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -802,7 +804,7 @@ pub fn (n: ValueDecl) lines() -> Span {
     return s
 }
 
-fn (n: ValueDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: ValueDecl) dump(depth: int, sb: mut string) {
     sb.push("(ValueDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -841,10 +843,10 @@ pub struct Param {
     pub at: Pos
     pub name: string
     pub mode: Mode
-    pub type: Option[ref Type]
+    pub type: Option[Type]
     pub variadic: bool
-    pub shared: bool
-    pub default: Option[ref Expr]
+    pub shared_: bool
+    pub default: Option[Expr]
 }
 
 /// A Param whose fields are all zero, nil or empty, for the parser to
@@ -856,15 +858,13 @@ pub fn Param.empty() -> Param {
         mode: Mode.Borrow,
         type: None,
         variadic: false,
-        shared: false,
+        shared_: false,
         default: None,
     }
 }
 
 /// Where the Param begins, as its Pos() says.
-pub fn (n: Param) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Param) pos() -> Pos => n.at
 
 fn (n: Param) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -879,7 +879,7 @@ pub fn (n: Param) lines() -> Span {
     return s
 }
 
-fn (n: Param) dump(depth: int, sb: mut strbuf) {
+fn (n: Param) dump(depth: int, sb: mut string) {
     sb.push("(Param")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -895,7 +895,7 @@ fn (n: Param) dump(depth: int, sb: mut strbuf) {
         x.dump(depth + 1, &sb)
     }
     if n.variadic { sb.push(" Variadic=true") }
-    if n.shared { sb.push(" Shared=true") }
+    if n.shared_ { sb.push(" Shared=true") }
     if let Some(x) = n.default {
         line(&sb, depth + 1)
         sb.push("Default: ")
@@ -904,7 +904,7 @@ fn (n: Param) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: size`.
+/// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: int`.
 pub struct TypeParam {
     pub at: Pos
     pub name: string
@@ -917,7 +917,7 @@ pub fn TypeParam.empty() -> TypeParam {
     return TypeParam{
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
-        bounds: List[Type](),
+        bounds: [Type][],
     }
 }
 
@@ -933,7 +933,7 @@ pub fn (n: TypeParam) lines() -> Span {
     return s
 }
 
-fn (n: TypeParam) dump(depth: int, sb: mut strbuf) {
+fn (n: TypeParam) dump(depth: int, sb: mut string) {
     sb.push("(TypeParam")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -955,9 +955,9 @@ fn (n: TypeParam) dump(depth: int, sb: mut strbuf) {
 /// Constraint is one clause of a `where`: `T: A + B` or `T.Item == U`.
 pub struct Constraint {
     pub at: Pos
-    pub left: Option[ref Type]
+    pub left: Option[Type]
     pub bounds: List[Type]
-    pub equal: Option[ref Type]
+    pub equal: Option[Type]
 }
 
 /// A Constraint whose fields are all zero, nil or empty, for the parser to
@@ -966,7 +966,7 @@ pub fn Constraint.empty() -> Constraint {
     return Constraint{
         at: Pos{ line: 0, col: 0, offset: 0 },
         left: None,
-        bounds: List[Type](),
+        bounds: [Type][],
         equal: None,
     }
 }
@@ -985,7 +985,7 @@ pub fn (n: Constraint) lines() -> Span {
     return s
 }
 
-fn (n: Constraint) dump(depth: int, sb: mut strbuf) {
+fn (n: Constraint) dump(depth: int, sb: mut string) {
     sb.push("(Constraint")
     if let Some(x) = n.left {
         line(&sb, depth + 1)
@@ -1017,20 +1017,23 @@ pub struct FuncDecl {
     pub attrs: List[Attr]
     pub pub_: bool
     pub extern_: string
-    pub receiver: Option[ref Param]
-    pub owner: Option[ref NamedType]
+    pub receiver: Option[Param]
+    pub owner: Option[NamedType]
     pub name: string
     pub type_params: List[TypeParam]
     pub params_at: Pos
     pub params: List[Param]
     pub variadic: bool
     pub params_end: Pos
-    pub result: Option[ref Type]
-    pub result_borrow: bool
+    pub result: Option[Type]
     pub result_mut: bool
     pub from: string
-    pub where: List[Constraint]
-    pub body: Option[ref Block]
+    pub from_at: Pos
+    pub from_end: Pos
+    pub where_: List[Constraint]
+    pub body: Option[Block]
+    pub asm_: Option[AsmStmt]
+    pub arrow: Pos
 }
 
 /// A FuncDecl whose fields are all zero, nil or empty, for the parser to
@@ -1038,30 +1041,31 @@ pub struct FuncDecl {
 pub fn FuncDecl.empty() -> FuncDecl {
     return FuncDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         extern_: "",
         receiver: None,
         owner: None,
         name: "",
-        type_params: List[TypeParam](),
+        type_params: [TypeParam][],
         params_at: Pos{ line: 0, col: 0, offset: 0 },
-        params: List[Param](),
+        params: [Param][],
         variadic: false,
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
-        result_borrow: false,
         result_mut: false,
         from: "",
-        where: List[Constraint](),
+        from_at: Pos{ line: 0, col: 0, offset: 0 },
+        from_end: Pos{ line: 0, col: 0, offset: 0 },
+        where_: [Constraint][],
         body: None,
+        asm_: None,
+        arrow: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the FuncDecl begins, as its Pos() says.
-pub fn (n: FuncDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FuncDecl) pos() -> Pos => n.at
 
 fn (n: FuncDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1073,8 +1077,12 @@ fn (n: FuncDecl) walk_lines(s: mut Span) {
     for c in n.params { c.walk_lines(&s) }
     s.see(n.params_end.line)
     if let Some(c) = n.result { c.walk_lines(&s) }
-    for c in n.where { c.walk_lines(&s) }
+    s.see(n.from_at.line)
+    s.see(n.from_end.line)
+    for c in n.where_ { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
+    if let Some(c) = n.asm_ { c.walk_lines(&s) }
+    s.see(n.arrow.line)
 }
 
 /// The first and last source lines the FuncDecl spans.
@@ -1084,7 +1092,7 @@ pub fn (n: FuncDecl) lines() -> Span {
     return s
 }
 
-fn (n: FuncDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: FuncDecl) dump(depth: int, sb: mut string) {
     sb.push("(FuncDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1141,17 +1149,16 @@ fn (n: FuncDecl) dump(depth: int, sb: mut strbuf) {
         sb.push("Result: ")
         x.dump(depth + 1, &sb)
     }
-    if n.result_borrow { sb.push(" ResultBorrow=true") }
     if n.result_mut { sb.push(" ResultMut=true") }
     if n.from.len() > 0 {
         sb.push(" From=")
         sb.push(go_quote(n.from))
     }
-    if n.where.len() > 0 {
+    if n.where_.len() > 0 {
         line(&sb, depth + 1)
         sb.push("Where: ")
         sb.push("[")
-        for e0 in n.where {
+        for e0 in n.where_ {
             line(&sb, (depth + 1) + 1)
             e0.dump((depth + 1) + 1, &sb)
         }
@@ -1160,6 +1167,11 @@ fn (n: FuncDecl) dump(depth: int, sb: mut strbuf) {
     if let Some(x) = n.body {
         line(&sb, depth + 1)
         sb.push("Body: ")
+        x.dump(depth + 1, &sb)
+    }
+    if let Some(x) = n.asm_ {
+        line(&sb, depth + 1)
+        sb.push("Asm: ")
         x.dump(depth + 1, &sb)
     }
     sb.push(")")
@@ -1172,7 +1184,7 @@ pub struct Field {
     pub pub_: bool
     pub mut_: bool
     pub name: string
-    pub type: Option[ref Type]
+    pub type: Option[Type]
 }
 
 /// A Field whose fields are all zero, nil or empty, for the parser to
@@ -1180,7 +1192,7 @@ pub struct Field {
 pub fn Field.empty() -> Field {
     return Field{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         mut_: false,
         name: "",
@@ -1201,7 +1213,7 @@ pub fn (n: Field) lines() -> Span {
     return s
 }
 
-fn (n: Field) dump(depth: int, sb: mut strbuf) {
+fn (n: Field) dump(depth: int, sb: mut string) {
     sb.push("(Field")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1244,20 +1256,18 @@ pub struct StructDecl {
 pub fn StructDecl.empty() -> StructDecl {
     return StructDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
-        implements: List[Type](),
-        fields: List[Field](),
+        type_params: [TypeParam][],
+        implements: [Type][],
+        fields: [Field][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the StructDecl begins, as its Pos() says.
-pub fn (n: StructDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: StructDecl) pos() -> Pos => n.at
 
 fn (n: StructDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1275,7 +1285,7 @@ pub fn (n: StructDecl) lines() -> Span {
     return s
 }
 
-fn (n: StructDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: StructDecl) dump(depth: int, sb: mut string) {
     sb.push("(StructDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1339,9 +1349,9 @@ pub struct Variant {
 pub fn Variant.empty() -> Variant {
     return Variant{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         name: "",
-        fields: List[Field](),
+        fields: [Field][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -1360,7 +1370,7 @@ pub fn (n: Variant) lines() -> Span {
     return s
 }
 
-fn (n: Variant) dump(depth: int, sb: mut strbuf) {
+fn (n: Variant) dump(depth: int, sb: mut string) {
     sb.push("(Variant")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1405,19 +1415,17 @@ pub struct EnumDecl {
 pub fn EnumDecl.empty() -> EnumDecl {
     return EnumDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
-        variants: List[Variant](),
+        type_params: [TypeParam][],
+        variants: [Variant][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the EnumDecl begins, as its Pos() says.
-pub fn (n: EnumDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: EnumDecl) pos() -> Pos => n.at
 
 fn (n: EnumDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1434,7 +1442,7 @@ pub fn (n: EnumDecl) lines() -> Span {
     return s
 }
 
-fn (n: EnumDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: EnumDecl) dump(depth: int, sb: mut string) {
     sb.push("(EnumDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1481,7 +1489,7 @@ pub struct InterfaceDecl {
     pub pub_: bool
     pub name: string
     pub type_params: List[TypeParam]
-    pub assoc_types: List[string]
+    pub assoc_types: List[TypeParam]
     pub methods: List[FuncDecl]
     pub end: Pos
 }
@@ -1491,25 +1499,24 @@ pub struct InterfaceDecl {
 pub fn InterfaceDecl.empty() -> InterfaceDecl {
     return InterfaceDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
-        assoc_types: List[string](),
-        methods: List[FuncDecl](),
+        type_params: [TypeParam][],
+        assoc_types: [TypeParam][],
+        methods: [FuncDecl][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the InterfaceDecl begins, as its Pos() says.
-pub fn (n: InterfaceDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: InterfaceDecl) pos() -> Pos => n.at
 
 fn (n: InterfaceDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
     for c in n.attrs { c.walk_lines(&s) }
     for c in n.type_params { c.walk_lines(&s) }
+    for c in n.assoc_types { c.walk_lines(&s) }
     for c in n.methods { c.walk_lines(&s) }
     s.see(n.end.line)
 }
@@ -1521,7 +1528,7 @@ pub fn (n: InterfaceDecl) lines() -> Span {
     return s
 }
 
-fn (n: InterfaceDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: InterfaceDecl) dump(depth: int, sb: mut string) {
     sb.push("(InterfaceDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1554,7 +1561,7 @@ fn (n: InterfaceDecl) dump(depth: int, sb: mut strbuf) {
         sb.push("[")
         for e0 in n.assoc_types {
             line(&sb, (depth + 1) + 1)
-            sb.push(go_quote(e0))
+            e0.dump((depth + 1) + 1, &sb)
         }
         sb.push("]")
     }
@@ -1578,7 +1585,7 @@ pub struct TypeDecl {
     pub pub_: bool
     pub name: string
     pub type_params: List[TypeParam]
-    pub type: Option[ref Type]
+    pub type: Option[Type]
 }
 
 /// A TypeDecl whose fields are all zero, nil or empty, for the parser to
@@ -1586,18 +1593,16 @@ pub struct TypeDecl {
 pub fn TypeDecl.empty() -> TypeDecl {
     return TypeDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
+        type_params: [TypeParam][],
         type: None,
     }
 }
 
 /// Where the TypeDecl begins, as its Pos() says.
-pub fn (n: TypeDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TypeDecl) pos() -> Pos => n.at
 
 fn (n: TypeDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1613,7 +1618,7 @@ pub fn (n: TypeDecl) lines() -> Span {
     return s
 }
 
-fn (n: TypeDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: TypeDecl) dump(depth: int, sb: mut string) {
     sb.push("(TypeDecl")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -1655,7 +1660,7 @@ pub struct UnitDecl {
     pub at: Pos
     pub pub_: bool
     pub name: string
-    pub expr: Option[ref UnitExpr]
+    pub expr: Option[UnitExpr]
 }
 
 /// A UnitDecl whose fields are all zero, nil or empty, for the parser to
@@ -1670,9 +1675,7 @@ pub fn UnitDecl.empty() -> UnitDecl {
 }
 
 /// Where the UnitDecl begins, as its Pos() says.
-pub fn (n: UnitDecl) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitDecl) pos() -> Pos => n.at
 
 fn (n: UnitDecl) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1686,7 +1689,7 @@ pub fn (n: UnitDecl) lines() -> Span {
     return s
 }
 
-fn (n: UnitDecl) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitDecl) dump(depth: int, sb: mut string) {
     sb.push("(UnitDecl")
     if n.pub_ { sb.push(" Pub=true") }
     if n.name.len() > 0 {
@@ -1712,18 +1715,14 @@ pub struct UnitName {
 pub fn UnitName.empty() -> UnitName {
     return UnitName{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
+        path: [string][],
     }
 }
 
 /// Where the UnitName begins, as its Pos() says.
-pub fn (n: UnitName) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitName) pos() -> Pos => n.at
 
-fn (n: UnitName) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: UnitName) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the UnitName spans.
 pub fn (n: UnitName) lines() -> Span {
@@ -1732,7 +1731,7 @@ pub fn (n: UnitName) lines() -> Span {
     return s
 }
 
-fn (n: UnitName) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitName) dump(depth: int, sb: mut string) {
     sb.push("(UnitName")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -1761,13 +1760,9 @@ pub fn UnitOne.empty() -> UnitOne {
 }
 
 /// Where the UnitOne begins, as its Pos() says.
-pub fn (n: UnitOne) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitOne) pos() -> Pos => n.at
 
-fn (n: UnitOne) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: UnitOne) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the UnitOne spans.
 pub fn (n: UnitOne) lines() -> Span {
@@ -1776,7 +1771,7 @@ pub fn (n: UnitOne) lines() -> Span {
     return s
 }
 
-fn (n: UnitOne) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitOne) dump(depth: int, sb: mut string) {
     sb.push("(UnitOne")
     sb.push(")")
 }
@@ -1800,13 +1795,9 @@ pub fn UnitNum.empty() -> UnitNum {
 }
 
 /// Where the UnitNum begins, as its Pos() says.
-pub fn (n: UnitNum) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitNum) pos() -> Pos => n.at
 
-fn (n: UnitNum) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: UnitNum) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the UnitNum spans.
 pub fn (n: UnitNum) lines() -> Span {
@@ -1815,7 +1806,7 @@ pub fn (n: UnitNum) lines() -> Span {
     return s
 }
 
-fn (n: UnitNum) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitNum) dump(depth: int, sb: mut string) {
     sb.push("(UnitNum")
     if n.kind != Kind.Eof {
         sb.push(" Kind=")
@@ -1832,8 +1823,8 @@ fn (n: UnitNum) dump(depth: int, sb: mut strbuf) {
 pub struct UnitOp {
     pub at: Pos
     pub op: Kind
-    pub x: Option[ref UnitExpr]
-    pub y: Option[ref UnitExpr]
+    pub x: Option[UnitExpr]
+    pub y: Option[UnitExpr]
 }
 
 /// A UnitOp whose fields are all zero, nil or empty, for the parser to
@@ -1848,9 +1839,7 @@ pub fn UnitOp.empty() -> UnitOp {
 }
 
 /// Where the UnitOp begins, as its Pos() says.
-pub fn (n: UnitOp) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitOp) pos() -> Pos => n.at
 
 fn (n: UnitOp) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1865,7 +1854,7 @@ pub fn (n: UnitOp) lines() -> Span {
     return s
 }
 
-fn (n: UnitOp) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitOp) dump(depth: int, sb: mut string) {
     sb.push("(UnitOp")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -1887,7 +1876,7 @@ fn (n: UnitOp) dump(depth: int, sb: mut strbuf) {
 /// UnitPow is `X ** N`.
 pub struct UnitPow {
     pub at: Pos
-    pub x: Option[ref UnitExpr]
+    pub x: Option[UnitExpr]
     pub n: int
     pub lit: string
 }
@@ -1904,9 +1893,7 @@ pub fn UnitPow.empty() -> UnitPow {
 }
 
 /// Where the UnitPow begins, as its Pos() says.
-pub fn (n: UnitPow) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitPow) pos() -> Pos => n.at
 
 fn (n: UnitPow) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1920,7 +1907,7 @@ pub fn (n: UnitPow) lines() -> Span {
     return s
 }
 
-fn (n: UnitPow) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitPow) dump(depth: int, sb: mut string) {
     sb.push("(UnitPow")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -1938,7 +1925,7 @@ fn (n: UnitPow) dump(depth: int, sb: mut strbuf) {
 /// UnitParen is `(X)`.
 pub struct UnitParen {
     pub at: Pos
-    pub x: Option[ref UnitExpr]
+    pub x: Option[UnitExpr]
 }
 
 /// A UnitParen whose fields are all zero, nil or empty, for the parser to
@@ -1951,9 +1938,7 @@ pub fn UnitParen.empty() -> UnitParen {
 }
 
 /// Where the UnitParen begins, as its Pos() says.
-pub fn (n: UnitParen) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitParen) pos() -> Pos => n.at
 
 fn (n: UnitParen) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -1967,7 +1952,7 @@ pub fn (n: UnitParen) lines() -> Span {
     return s
 }
 
-fn (n: UnitParen) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitParen) dump(depth: int, sb: mut string) {
     sb.push("(UnitParen")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -1978,7 +1963,7 @@ fn (n: UnitParen) dump(depth: int, sb: mut strbuf) {
 }
 
 /// ConstType is an integer constant written as a type argument, the 4 of
-/// `Simd[f32, 4]`: what a constant parameter `N: size` takes.
+/// `Simd[f32, 4]`: what a constant parameter `N: int` takes.
 pub struct ConstType {
     pub at: Pos
     pub lit: string
@@ -1994,13 +1979,9 @@ pub fn ConstType.empty() -> ConstType {
 }
 
 /// Where the ConstType begins, as its Pos() says.
-pub fn (n: ConstType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ConstType) pos() -> Pos => n.at
 
-fn (n: ConstType) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: ConstType) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the ConstType spans.
 pub fn (n: ConstType) lines() -> Span {
@@ -2009,7 +1990,7 @@ pub fn (n: ConstType) lines() -> Span {
     return s
 }
 
-fn (n: ConstType) dump(depth: int, sb: mut strbuf) {
+fn (n: ConstType) dump(depth: int, sb: mut string) {
     sb.push("(ConstType")
     if n.lit.len() > 0 {
         sb.push(" Lit=")
@@ -2024,7 +2005,7 @@ fn (n: ConstType) dump(depth: int, sb: mut strbuf) {
 /// unit where the parameter is one.
 pub struct UnitArgType {
     pub at: Pos
-    pub unit: Option[ref UnitExpr]
+    pub unit: Option[UnitExpr]
 }
 
 /// A UnitArgType whose fields are all zero, nil or empty, for the parser to
@@ -2037,9 +2018,7 @@ pub fn UnitArgType.empty() -> UnitArgType {
 }
 
 /// Where the UnitArgType begins, as its Pos() says.
-pub fn (n: UnitArgType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnitArgType) pos() -> Pos => n.at
 
 fn (n: UnitArgType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2053,7 +2032,7 @@ pub fn (n: UnitArgType) lines() -> Span {
     return s
 }
 
-fn (n: UnitArgType) dump(depth: int, sb: mut strbuf) {
+fn (n: UnitArgType) dump(depth: int, sb: mut string) {
     sb.push("(UnitArgType")
     if let Some(x) = n.unit {
         line(&sb, depth + 1)
@@ -2069,7 +2048,7 @@ pub struct NamedType {
     pub at: Pos
     pub path: List[string]
     pub args: List[Type]
-    pub unit: Option[ref UnitExpr]
+    pub unit: Option[UnitExpr]
     pub end: Pos
 }
 
@@ -2078,17 +2057,15 @@ pub struct NamedType {
 pub fn NamedType.empty() -> NamedType {
     return NamedType{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
-        args: List[Type](),
+        path: [string][],
+        args: [Type][],
         unit: None,
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the NamedType begins, as its Pos() says.
-pub fn (n: NamedType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: NamedType) pos() -> Pos => n.at
 
 fn (n: NamedType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2104,7 +2081,7 @@ pub fn (n: NamedType) lines() -> Span {
     return s
 }
 
-fn (n: NamedType) dump(depth: int, sb: mut strbuf) {
+fn (n: NamedType) dump(depth: int, sb: mut string) {
     sb.push("(NamedType")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -2134,11 +2111,43 @@ fn (n: NamedType) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
+/// KnownType is a type the checker resolves itself, standing in the
+/// code it builds for a literal (a CollectionLit's lowering), which no
+/// source spells.
+pub struct KnownType {
+    pub at: Pos
+}
+
+/// A KnownType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn KnownType.empty() -> KnownType {
+    return KnownType{
+        at: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the KnownType begins, as its Pos() says.
+pub fn (n: KnownType) pos() -> Pos => n.at
+
+fn (n: KnownType) walk_lines(s: mut Span) => s.see(n.at.line)
+
+/// The first and last source lines the KnownType spans.
+pub fn (n: KnownType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: KnownType) dump(depth: int, sb: mut string) {
+    sb.push("(KnownType")
+    sb.push(")")
+}
+
 /// ArrayType is `[N]T`.
 pub struct ArrayType {
     pub at: Pos
-    pub len: Option[ref Expr]
-    pub elem: Option[ref Type]
+    pub len: Option[Expr]
+    pub elem: Option[Type]
 }
 
 /// A ArrayType whose fields are all zero, nil or empty, for the parser to
@@ -2152,9 +2161,7 @@ pub fn ArrayType.empty() -> ArrayType {
 }
 
 /// Where the ArrayType begins, as its Pos() says.
-pub fn (n: ArrayType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ArrayType) pos() -> Pos => n.at
 
 fn (n: ArrayType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2169,7 +2176,7 @@ pub fn (n: ArrayType) lines() -> Span {
     return s
 }
 
-fn (n: ArrayType) dump(depth: int, sb: mut strbuf) {
+fn (n: ArrayType) dump(depth: int, sb: mut string) {
     sb.push("(ArrayType")
     if let Some(x) = n.len {
         line(&sb, depth + 1)
@@ -2187,7 +2194,7 @@ fn (n: ArrayType) dump(depth: int, sb: mut strbuf) {
 /// SliceType is `[]T`.
 pub struct SliceType {
     pub at: Pos
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A SliceType whose fields are all zero, nil or empty, for the parser to
@@ -2200,9 +2207,7 @@ pub fn SliceType.empty() -> SliceType {
 }
 
 /// Where the SliceType begins, as its Pos() says.
-pub fn (n: SliceType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SliceType) pos() -> Pos => n.at
 
 fn (n: SliceType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2216,7 +2221,7 @@ pub fn (n: SliceType) lines() -> Span {
     return s
 }
 
-fn (n: SliceType) dump(depth: int, sb: mut strbuf) {
+fn (n: SliceType) dump(depth: int, sb: mut string) {
     sb.push("(SliceType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -2238,15 +2243,13 @@ pub struct TupleType {
 pub fn TupleType.empty() -> TupleType {
     return TupleType{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        elems: List[Type](),
+        elems: [Type][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the TupleType begins, as its Pos() says.
-pub fn (n: TupleType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TupleType) pos() -> Pos => n.at
 
 fn (n: TupleType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2261,7 +2264,7 @@ pub fn (n: TupleType) lines() -> Span {
     return s
 }
 
-fn (n: TupleType) dump(depth: int, sb: mut strbuf) {
+fn (n: TupleType) dump(depth: int, sb: mut string) {
     sb.push("(TupleType")
     if n.elems.len() > 0 {
         line(&sb, depth + 1)
@@ -2280,7 +2283,8 @@ fn (n: TupleType) dump(depth: int, sb: mut strbuf) {
 pub struct RefType {
     pub at: Pos
     pub mut_: bool
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
+    pub shared_: bool
 }
 
 /// A RefType whose fields are all zero, nil or empty, for the parser to
@@ -2290,13 +2294,12 @@ pub fn RefType.empty() -> RefType {
         at: Pos{ line: 0, col: 0, offset: 0 },
         mut_: false,
         elem: None,
+        shared_: false,
     }
 }
 
 /// Where the RefType begins, as its Pos() says.
-pub fn (n: RefType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RefType) pos() -> Pos => n.at
 
 fn (n: RefType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2310,7 +2313,7 @@ pub fn (n: RefType) lines() -> Span {
     return s
 }
 
-fn (n: RefType) dump(depth: int, sb: mut strbuf) {
+fn (n: RefType) dump(depth: int, sb: mut string) {
     sb.push("(RefType")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.elem {
@@ -2318,6 +2321,7 @@ fn (n: RefType) dump(depth: int, sb: mut strbuf) {
         sb.push("Elem: ")
         x.dump(depth + 1, &sb)
     }
+    if n.shared_ { sb.push(" Shared=true") }
     sb.push(")")
 }
 
@@ -2325,7 +2329,7 @@ fn (n: RefType) dump(depth: int, sb: mut strbuf) {
 pub struct WeakType {
     pub at: Pos
     pub mut_: bool
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A WeakType whose fields are all zero, nil or empty, for the parser to
@@ -2339,9 +2343,7 @@ pub fn WeakType.empty() -> WeakType {
 }
 
 /// Where the WeakType begins, as its Pos() says.
-pub fn (n: WeakType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WeakType) pos() -> Pos => n.at
 
 fn (n: WeakType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2355,7 +2357,7 @@ pub fn (n: WeakType) lines() -> Span {
     return s
 }
 
-fn (n: WeakType) dump(depth: int, sb: mut strbuf) {
+fn (n: WeakType) dump(depth: int, sb: mut string) {
     sb.push("(WeakType")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.elem {
@@ -2369,7 +2371,7 @@ fn (n: WeakType) dump(depth: int, sb: mut strbuf) {
 /// ChanType is `chan T`.
 pub struct ChanType {
     pub at: Pos
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A ChanType whose fields are all zero, nil or empty, for the parser to
@@ -2382,9 +2384,7 @@ pub fn ChanType.empty() -> ChanType {
 }
 
 /// Where the ChanType begins, as its Pos() says.
-pub fn (n: ChanType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ChanType) pos() -> Pos => n.at
 
 fn (n: ChanType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2398,7 +2398,7 @@ pub fn (n: ChanType) lines() -> Span {
     return s
 }
 
-fn (n: ChanType) dump(depth: int, sb: mut strbuf) {
+fn (n: ChanType) dump(depth: int, sb: mut string) {
     sb.push("(ChanType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -2418,7 +2418,7 @@ pub struct FuncType {
     pub params: List[Param]
     pub variadic: bool
     pub params_end: Pos
-    pub result: Option[ref Type]
+    pub result: Option[Type]
 }
 
 /// A FuncType whose fields are all zero, nil or empty, for the parser to
@@ -2426,9 +2426,9 @@ pub struct FuncType {
 pub fn FuncType.empty() -> FuncType {
     return FuncType{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         extern_: "",
-        params: List[Param](),
+        params: [Param][],
         variadic: false,
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
@@ -2436,9 +2436,7 @@ pub fn FuncType.empty() -> FuncType {
 }
 
 /// Where the FuncType begins, as its Pos() says.
-pub fn (n: FuncType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FuncType) pos() -> Pos => n.at
 
 fn (n: FuncType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2455,7 +2453,7 @@ pub fn (n: FuncType) lines() -> Span {
     return s
 }
 
-fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
+fn (n: FuncType) dump(depth: int, sb: mut string) {
     sb.push("(FuncType")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -2490,11 +2488,99 @@ fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
+/// OptionalType is `T?`, Option[T]. The suffix applies to the whole
+/// type to its left: `chan T?` is an optional channel (SPEC §1).
+pub struct OptionalType {
+    pub elem: Option[Type]
+    pub end: Pos
+}
+
+/// A OptionalType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn OptionalType.empty() -> OptionalType {
+    return OptionalType{
+        elem: None,
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the OptionalType begins, as its Pos() says.
+pub fn (n: OptionalType) pos() -> Pos {
+    if let Some(c) = n.elem { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
+fn (n: OptionalType) walk_lines(s: mut Span) {
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the OptionalType spans.
+pub fn (n: OptionalType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: OptionalType) dump(depth: int, sb: mut string) {
+    sb.push("(OptionalType")
+    if let Some(x) = n.elem {
+        line(&sb, depth + 1)
+        sb.push("Elem: ")
+        x.dump(depth + 1, &sb)
+    }
+    sb.push(")")
+}
+
+/// FallibleType is `T!`, Result[T, Error] with Error as it is named
+/// where the type is written: the package's own, else the prelude's.
+pub struct FallibleType {
+    pub elem: Option[Type]
+    pub end: Pos
+}
+
+/// A FallibleType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn FallibleType.empty() -> FallibleType {
+    return FallibleType{
+        elem: None,
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the FallibleType begins, as its Pos() says.
+pub fn (n: FallibleType) pos() -> Pos {
+    if let Some(c) = n.elem { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
+fn (n: FallibleType) walk_lines(s: mut Span) {
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the FallibleType spans.
+pub fn (n: FallibleType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: FallibleType) dump(depth: int, sb: mut string) {
+    sb.push("(FallibleType")
+    if let Some(x) = n.elem {
+        line(&sb, depth + 1)
+        sb.push("Elem: ")
+        x.dump(depth + 1, &sb)
+    }
+    sb.push(")")
+}
+
 /// PtrType is `*T` or `*mut T`, unsafe only.
 pub struct PtrType {
     pub at: Pos
     pub mut_: bool
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A PtrType whose fields are all zero, nil or empty, for the parser to
@@ -2508,9 +2594,7 @@ pub fn PtrType.empty() -> PtrType {
 }
 
 /// Where the PtrType begins, as its Pos() says.
-pub fn (n: PtrType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: PtrType) pos() -> Pos => n.at
 
 fn (n: PtrType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2524,7 +2608,7 @@ pub fn (n: PtrType) lines() -> Span {
     return s
 }
 
-fn (n: PtrType) dump(depth: int, sb: mut strbuf) {
+fn (n: PtrType) dump(depth: int, sb: mut string) {
     sb.push("(PtrType")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.elem {
@@ -2541,6 +2625,7 @@ pub struct Block {
     pub at: Pos
     pub stmts: List[Stmt]
     pub end: Pos
+    pub arrow: bool
 }
 
 /// A Block whose fields are all zero, nil or empty, for the parser to
@@ -2548,15 +2633,14 @@ pub struct Block {
 pub fn Block.empty() -> Block {
     return Block{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        stmts: List[Stmt](),
+        stmts: [Stmt][],
         end: Pos{ line: 0, col: 0, offset: 0 },
+        arrow: false,
     }
 }
 
 /// Where the Block begins, as its Pos() says.
-pub fn (n: Block) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Block) pos() -> Pos => n.at
 
 fn (n: Block) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2571,7 +2655,7 @@ pub fn (n: Block) lines() -> Span {
     return s
 }
 
-fn (n: Block) dump(depth: int, sb: mut strbuf) {
+fn (n: Block) dump(depth: int, sb: mut string) {
     sb.push("(Block")
     if n.stmts.len() > 0 {
         line(&sb, depth + 1)
@@ -2583,12 +2667,13 @@ fn (n: Block) dump(depth: int, sb: mut strbuf) {
         }
         sb.push("]")
     }
+    if n.arrow { sb.push(" Arrow=true") }
     sb.push(")")
 }
 
 /// ExprStmt is an expression used as a statement.
 pub struct ExprStmt {
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A ExprStmt whose fields are all zero, nil or empty, for the parser to
@@ -2616,7 +2701,7 @@ pub fn (n: ExprStmt) lines() -> Span {
     return s
 }
 
-fn (n: ExprStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ExprStmt) dump(depth: int, sb: mut string) {
     sb.push("(ExprStmt")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -2630,9 +2715,9 @@ fn (n: ExprStmt) dump(depth: int, sb: mut strbuf) {
 pub struct LetStmt {
     pub at: Pos
     pub mutable: bool
-    pub pattern: Option[ref Pattern]
-    pub type: Option[ref Type]
-    pub value: Option[ref Expr]
+    pub pattern: Option[Pattern]
+    pub type: Option[Type]
+    pub value: Option[Expr]
 }
 
 /// A LetStmt whose fields are all zero, nil or empty, for the parser to
@@ -2648,9 +2733,7 @@ pub fn LetStmt.empty() -> LetStmt {
 }
 
 /// Where the LetStmt begins, as its Pos() says.
-pub fn (n: LetStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LetStmt) pos() -> Pos => n.at
 
 fn (n: LetStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2666,7 +2749,7 @@ pub fn (n: LetStmt) lines() -> Span {
     return s
 }
 
-fn (n: LetStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: LetStmt) dump(depth: int, sb: mut string) {
     sb.push("(LetStmt")
     if n.mutable { sb.push(" Mutable=true") }
     if let Some(x) = n.pattern {
@@ -2691,8 +2774,8 @@ fn (n: LetStmt) dump(depth: int, sb: mut strbuf) {
 pub struct AssignStmt {
     pub at: Pos
     pub op: Kind
-    pub lhs: Option[ref Expr]
-    pub rhs: Option[ref Expr]
+    pub lhs: Option[Expr]
+    pub rhs: Option[Expr]
 }
 
 /// A AssignStmt whose fields are all zero, nil or empty, for the parser to
@@ -2707,9 +2790,7 @@ pub fn AssignStmt.empty() -> AssignStmt {
 }
 
 /// Where the AssignStmt begins, as its Pos() says.
-pub fn (n: AssignStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: AssignStmt) pos() -> Pos => n.at
 
 fn (n: AssignStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2724,7 +2805,7 @@ pub fn (n: AssignStmt) lines() -> Span {
     return s
 }
 
-fn (n: AssignStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: AssignStmt) dump(depth: int, sb: mut string) {
     sb.push("(AssignStmt")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -2746,8 +2827,8 @@ fn (n: AssignStmt) dump(depth: int, sb: mut strbuf) {
 /// SendStmt is `ch <- v`.
 pub struct SendStmt {
     pub at: Pos
-    pub chan_: Option[ref Expr]
-    pub value: Option[ref Expr]
+    pub chan_: Option[Expr]
+    pub value: Option[Expr]
 }
 
 /// A SendStmt whose fields are all zero, nil or empty, for the parser to
@@ -2761,9 +2842,7 @@ pub fn SendStmt.empty() -> SendStmt {
 }
 
 /// Where the SendStmt begins, as its Pos() says.
-pub fn (n: SendStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SendStmt) pos() -> Pos => n.at
 
 fn (n: SendStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2778,7 +2857,7 @@ pub fn (n: SendStmt) lines() -> Span {
     return s
 }
 
-fn (n: SendStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: SendStmt) dump(depth: int, sb: mut string) {
     sb.push("(SendStmt")
     if let Some(x) = n.chan_ {
         line(&sb, depth + 1)
@@ -2796,7 +2875,7 @@ fn (n: SendStmt) dump(depth: int, sb: mut strbuf) {
 /// ReturnStmt is `return` or `return v`.
 pub struct ReturnStmt {
     pub at: Pos
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A ReturnStmt whose fields are all zero, nil or empty, for the parser to
@@ -2809,9 +2888,7 @@ pub fn ReturnStmt.empty() -> ReturnStmt {
 }
 
 /// Where the ReturnStmt begins, as its Pos() says.
-pub fn (n: ReturnStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ReturnStmt) pos() -> Pos => n.at
 
 fn (n: ReturnStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2825,7 +2902,7 @@ pub fn (n: ReturnStmt) lines() -> Span {
     return s
 }
 
-fn (n: ReturnStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ReturnStmt) dump(depth: int, sb: mut string) {
     sb.push("(ReturnStmt")
     if let Some(x) = n.value {
         line(&sb, depth + 1)
@@ -2840,7 +2917,7 @@ fn (n: ReturnStmt) dump(depth: int, sb: mut strbuf) {
 pub struct FillStmt {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A FillStmt whose fields are all zero, nil or empty, for the parser to
@@ -2854,9 +2931,7 @@ pub fn FillStmt.empty() -> FillStmt {
 }
 
 /// Where the FillStmt begins, as its Pos() says.
-pub fn (n: FillStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FillStmt) pos() -> Pos => n.at
 
 fn (n: FillStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -2870,7 +2945,7 @@ pub fn (n: FillStmt) lines() -> Span {
     return s
 }
 
-fn (n: FillStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: FillStmt) dump(depth: int, sb: mut string) {
     sb.push("(FillStmt")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -2900,13 +2975,9 @@ pub fn BreakStmt.empty() -> BreakStmt {
 }
 
 /// Where the BreakStmt begins, as its Pos() says.
-pub fn (n: BreakStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BreakStmt) pos() -> Pos => n.at
 
-fn (n: BreakStmt) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: BreakStmt) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the BreakStmt spans.
 pub fn (n: BreakStmt) lines() -> Span {
@@ -2915,7 +2986,7 @@ pub fn (n: BreakStmt) lines() -> Span {
     return s
 }
 
-fn (n: BreakStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: BreakStmt) dump(depth: int, sb: mut string) {
     sb.push("(BreakStmt")
     if n.label.len() > 0 {
         sb.push(" Label=")
@@ -2940,13 +3011,9 @@ pub fn ContinueStmt.empty() -> ContinueStmt {
 }
 
 /// Where the ContinueStmt begins, as its Pos() says.
-pub fn (n: ContinueStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ContinueStmt) pos() -> Pos => n.at
 
-fn (n: ContinueStmt) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: ContinueStmt) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the ContinueStmt spans.
 pub fn (n: ContinueStmt) lines() -> Span {
@@ -2955,7 +3022,7 @@ pub fn (n: ContinueStmt) lines() -> Span {
     return s
 }
 
-fn (n: ContinueStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ContinueStmt) dump(depth: int, sb: mut string) {
     sb.push("(ContinueStmt")
     if n.label.len() > 0 {
         sb.push(" Label=")
@@ -2968,12 +3035,12 @@ fn (n: ContinueStmt) dump(depth: int, sb: mut strbuf) {
 /// `if let pat = X` and Cond is the scrutinee. Else is a *Block or an *IfStmt.
 pub struct IfStmt {
     pub at: Pos
-    pub let_: Option[ref Pattern]
+    pub let_: Option[Pattern]
     pub own_: bool
     pub mut_: bool
-    pub cond: Option[ref Expr]
-    pub then: Option[ref Block]
-    pub else_: Option[ref Stmt]
+    pub cond: Option[Expr]
+    pub then: Option[Block]
+    pub else_: Option[Stmt]
 }
 
 /// A IfStmt whose fields are all zero, nil or empty, for the parser to
@@ -2991,9 +3058,7 @@ pub fn IfStmt.empty() -> IfStmt {
 }
 
 /// Where the IfStmt begins, as its Pos() says.
-pub fn (n: IfStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: IfStmt) pos() -> Pos => n.at
 
 fn (n: IfStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3010,7 +3075,7 @@ pub fn (n: IfStmt) lines() -> Span {
     return s
 }
 
-fn (n: IfStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: IfStmt) dump(depth: int, sb: mut string) {
     sb.push("(IfStmt")
     if let Some(x) = n.let_ {
         line(&sb, depth + 1)
@@ -3043,9 +3108,11 @@ pub struct ForStmt {
     pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
-    pub pattern: Option[ref Pattern]
-    pub iter: Option[ref Expr]
-    pub body: Option[ref Block]
+    pub pattern: Option[Pattern]
+    pub iter: Option[Expr]
+    pub body: Option[Block]
+    pub comma: Pos
+    pub enumerate: Option[CallExpr]
 }
 
 /// A ForStmt whose fields are all zero, nil or empty, for the parser to
@@ -3053,19 +3120,19 @@ pub struct ForStmt {
 pub fn ForStmt.empty() -> ForStmt {
     return ForStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         pattern: None,
         iter: None,
         body: None,
+        comma: Pos{ line: 0, col: 0, offset: 0 },
+        enumerate: None,
     }
 }
 
 /// Where the ForStmt begins, as its Pos() says.
-pub fn (n: ForStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ForStmt) pos() -> Pos => n.at
 
 fn (n: ForStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3074,6 +3141,8 @@ fn (n: ForStmt) walk_lines(s: mut Span) {
     if let Some(c) = n.pattern { c.walk_lines(&s) }
     if let Some(c) = n.iter { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
+    s.see(n.comma.line)
+    if let Some(c) = n.enumerate { c.walk_lines(&s) }
 }
 
 /// The first and last source lines the ForStmt spans.
@@ -3083,7 +3152,7 @@ pub fn (n: ForStmt) lines() -> Span {
     return s
 }
 
-fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ForStmt) dump(depth: int, sb: mut string) {
     sb.push("(ForStmt")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -3114,6 +3183,11 @@ fn (n: ForStmt) dump(depth: int, sb: mut strbuf) {
         sb.push("Body: ")
         x.dump(depth + 1, &sb)
     }
+    if let Some(x) = n.enumerate {
+        line(&sb, depth + 1)
+        sb.push("Enumerate: ")
+        x.dump(depth + 1, &sb)
+    }
     sb.push(")")
 }
 
@@ -3123,11 +3197,11 @@ pub struct WhileStmt {
     pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
-    pub let_: Option[ref Pattern]
+    pub let_: Option[Pattern]
     pub own_: bool
     pub mut_: bool
-    pub cond: Option[ref Expr]
-    pub body: Option[ref Block]
+    pub cond: Option[Expr]
+    pub body: Option[Block]
 }
 
 /// A WhileStmt whose fields are all zero, nil or empty, for the parser to
@@ -3135,7 +3209,7 @@ pub struct WhileStmt {
 pub fn WhileStmt.empty() -> WhileStmt {
     return WhileStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         let_: None,
@@ -3147,9 +3221,7 @@ pub fn WhileStmt.empty() -> WhileStmt {
 }
 
 /// Where the WhileStmt begins, as its Pos() says.
-pub fn (n: WhileStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WhileStmt) pos() -> Pos => n.at
 
 fn (n: WhileStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3167,7 +3239,7 @@ pub fn (n: WhileStmt) lines() -> Span {
     return s
 }
 
-fn (n: WhileStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: WhileStmt) dump(depth: int, sb: mut string) {
     sb.push("(WhileStmt")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -3209,7 +3281,7 @@ pub struct LoopStmt {
     pub attrs: List[Attr]
     pub label: string
     pub label_at: Pos
-    pub body: Option[ref Block]
+    pub body: Option[Block]
 }
 
 /// A LoopStmt whose fields are all zero, nil or empty, for the parser to
@@ -3217,7 +3289,7 @@ pub struct LoopStmt {
 pub fn LoopStmt.empty() -> LoopStmt {
     return LoopStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         body: None,
@@ -3225,9 +3297,7 @@ pub fn LoopStmt.empty() -> LoopStmt {
 }
 
 /// Where the LoopStmt begins, as its Pos() says.
-pub fn (n: LoopStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LoopStmt) pos() -> Pos => n.at
 
 fn (n: LoopStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3243,7 +3313,7 @@ pub fn (n: LoopStmt) lines() -> Span {
     return s
 }
 
-fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: LoopStmt) dump(depth: int, sb: mut string) {
     sb.push("(LoopStmt")
     if n.attrs.len() > 0 {
         line(&sb, depth + 1)
@@ -3271,7 +3341,7 @@ fn (n: LoopStmt) dump(depth: int, sb: mut strbuf) {
 pub struct ExitStmt {
     pub at: Pos
     pub on_err: bool
-    pub stmt: Option[ref Stmt]
+    pub stmt: Option[Stmt]
 }
 
 /// A ExitStmt whose fields are all zero, nil or empty, for the parser to
@@ -3285,9 +3355,7 @@ pub fn ExitStmt.empty() -> ExitStmt {
 }
 
 /// Where the ExitStmt begins, as its Pos() says.
-pub fn (n: ExitStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ExitStmt) pos() -> Pos => n.at
 
 fn (n: ExitStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3301,7 +3369,7 @@ pub fn (n: ExitStmt) lines() -> Span {
     return s
 }
 
-fn (n: ExitStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: ExitStmt) dump(depth: int, sb: mut string) {
     sb.push("(ExitStmt")
     if n.on_err { sb.push(" OnErr=true") }
     if let Some(x) = n.stmt {
@@ -3315,7 +3383,7 @@ fn (n: ExitStmt) dump(depth: int, sb: mut strbuf) {
 /// DiscardStmt is `discard expr`.
 pub struct DiscardStmt {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A DiscardStmt whose fields are all zero, nil or empty, for the parser to
@@ -3328,9 +3396,7 @@ pub fn DiscardStmt.empty() -> DiscardStmt {
 }
 
 /// Where the DiscardStmt begins, as its Pos() says.
-pub fn (n: DiscardStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: DiscardStmt) pos() -> Pos => n.at
 
 fn (n: DiscardStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3344,7 +3410,7 @@ pub fn (n: DiscardStmt) lines() -> Span {
     return s
 }
 
-fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: DiscardStmt) dump(depth: int, sb: mut string) {
     sb.push("(DiscardStmt")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -3358,7 +3424,7 @@ fn (n: DiscardStmt) dump(depth: int, sb: mut strbuf) {
 pub struct WithBinding {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A WithBinding whose fields are all zero, nil or empty, for the parser to
@@ -3372,9 +3438,7 @@ pub fn WithBinding.empty() -> WithBinding {
 }
 
 /// Where the WithBinding begins, as its Pos() says.
-pub fn (n: WithBinding) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WithBinding) pos() -> Pos => n.at
 
 fn (n: WithBinding) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3388,7 +3452,7 @@ pub fn (n: WithBinding) lines() -> Span {
     return s
 }
 
-fn (n: WithBinding) dump(depth: int, sb: mut strbuf) {
+fn (n: WithBinding) dump(depth: int, sb: mut string) {
     sb.push("(WithBinding")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -3406,7 +3470,7 @@ fn (n: WithBinding) dump(depth: int, sb: mut strbuf) {
 pub struct WithStmt {
     pub at: Pos
     pub bindings: List[WithBinding]
-    pub body: Option[ref Block]
+    pub body: Option[Block]
 }
 
 /// A WithStmt whose fields are all zero, nil or empty, for the parser to
@@ -3414,15 +3478,13 @@ pub struct WithStmt {
 pub fn WithStmt.empty() -> WithStmt {
     return WithStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        bindings: List[WithBinding](),
+        bindings: [WithBinding][],
         body: None,
     }
 }
 
 /// Where the WithStmt begins, as its Pos() says.
-pub fn (n: WithStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WithStmt) pos() -> Pos => n.at
 
 fn (n: WithStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3437,7 +3499,7 @@ pub fn (n: WithStmt) lines() -> Span {
     return s
 }
 
-fn (n: WithStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: WithStmt) dump(depth: int, sb: mut string) {
     sb.push("(WithStmt")
     if n.bindings.len() > 0 {
         line(&sb, depth + 1)
@@ -3460,7 +3522,7 @@ fn (n: WithStmt) dump(depth: int, sb: mut strbuf) {
 /// UnsafeStmt is `unsafe { }`.
 pub struct UnsafeStmt {
     pub at: Pos
-    pub body: Option[ref Block]
+    pub body: Option[Block]
 }
 
 /// A UnsafeStmt whose fields are all zero, nil or empty, for the parser to
@@ -3473,9 +3535,7 @@ pub fn UnsafeStmt.empty() -> UnsafeStmt {
 }
 
 /// Where the UnsafeStmt begins, as its Pos() says.
-pub fn (n: UnsafeStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnsafeStmt) pos() -> Pos => n.at
 
 fn (n: UnsafeStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3489,7 +3549,7 @@ pub fn (n: UnsafeStmt) lines() -> Span {
     return s
 }
 
-fn (n: UnsafeStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: UnsafeStmt) dump(depth: int, sb: mut string) {
     sb.push("(UnsafeStmt")
     if let Some(x) = n.body {
         line(&sb, depth + 1)
@@ -3512,15 +3572,13 @@ pub struct AsmStmt {
 pub fn AsmStmt.empty() -> AsmStmt {
     return AsmStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        blocks: List[AsmBlock](),
+        blocks: [AsmBlock][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the AsmStmt begins, as its Pos() says.
-pub fn (n: AsmStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: AsmStmt) pos() -> Pos => n.at
 
 fn (n: AsmStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3535,7 +3593,7 @@ pub fn (n: AsmStmt) lines() -> Span {
     return s
 }
 
-fn (n: AsmStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmStmt) dump(depth: int, sb: mut string) {
     sb.push("(AsmStmt")
     if n.blocks.len() > 0 {
         line(&sb, depth + 1)
@@ -3565,7 +3623,7 @@ pub fn AsmBlock.empty() -> AsmBlock {
     return AsmBlock{
         at: Pos{ line: 0, col: 0, offset: 0 },
         arch: "",
-        items: List[AsmItem](),
+        items: [AsmItem][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -3583,7 +3641,7 @@ pub fn (n: AsmBlock) lines() -> Span {
     return s
 }
 
-fn (n: AsmBlock) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmBlock) dump(depth: int, sb: mut string) {
     sb.push("(AsmBlock")
     if n.arch.len() > 0 {
         sb.push(" Arch=")
@@ -3618,9 +3676,7 @@ pub fn AsmWord.empty() -> AsmWord {
     }
 }
 
-fn (n: AsmWord) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: AsmWord) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the AsmWord spans.
 pub fn (n: AsmWord) lines() -> Span {
@@ -3629,7 +3685,7 @@ pub fn (n: AsmWord) lines() -> Span {
     return s
 }
 
-fn (n: AsmWord) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmWord) dump(depth: int, sb: mut string) {
     sb.push("(AsmWord")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -3641,18 +3697,19 @@ fn (n: AsmWord) dump(depth: int, sb: mut strbuf) {
 /// AsmItem is one line of an asm block. A template line has Text; an
 /// operand has Dir (in, out, lateout or inout), Class or Reg, X (the
 /// input, or the place written) and, for `inout(R) e => p`, Out; a
-/// clobber has Regs; an options line has Opts.
+/// clobber has Regs; an options line has Opts. With Dir sym or const,
+/// an operand names a symbol or a constant, X, and has no register.
 pub struct AsmItem {
     pub at: Pos
     pub kind: int
-    pub text: Option[ref BasicLit]
+    pub text: Option[BasicLit]
     pub name: string
     pub name_at: Pos
     pub dir: string
-    pub class: Option[ref AsmWord]
-    pub reg: Option[ref BasicLit]
-    pub x: Option[ref Expr]
-    pub out: Option[ref Expr]
+    pub class: Option[AsmWord]
+    pub reg: Option[BasicLit]
+    pub x: Option[Expr]
+    pub out: Option[Expr]
     pub regs: List[BasicLit]
     pub opts: List[AsmWord]
 }
@@ -3671,8 +3728,8 @@ pub fn AsmItem.empty() -> AsmItem {
         reg: None,
         x: None,
         out: None,
-        regs: List[BasicLit](),
-        opts: List[AsmWord](),
+        regs: [BasicLit][],
+        opts: [AsmWord][],
     }
 }
 
@@ -3695,7 +3752,7 @@ pub fn (n: AsmItem) lines() -> Span {
     return s
 }
 
-fn (n: AsmItem) dump(depth: int, sb: mut strbuf) {
+fn (n: AsmItem) dump(depth: int, sb: mut string) {
     sb.push("(AsmItem")
     if n.kind != 0 { sb.push(f" Kind={n.kind}") }
     if let Some(x) = n.text {
@@ -3759,9 +3816,9 @@ fn (n: AsmItem) dump(depth: int, sb: mut strbuf) {
 pub struct SelectCase {
     pub at: Pos
     pub default: bool
-    pub bind: Option[ref Pattern]
-    pub recv: Option[ref Expr]
-    pub send: Option[ref SendStmt]
+    pub bind: Option[Pattern]
+    pub recv: Option[Expr]
+    pub send: Option[SendStmt]
     pub body: List[Stmt]
     pub end: Pos
 }
@@ -3775,7 +3832,7 @@ pub fn SelectCase.empty() -> SelectCase {
         bind: None,
         recv: None,
         send: None,
-        body: List[Stmt](),
+        body: [Stmt][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -3796,7 +3853,7 @@ pub fn (n: SelectCase) lines() -> Span {
     return s
 }
 
-fn (n: SelectCase) dump(depth: int, sb: mut strbuf) {
+fn (n: SelectCase) dump(depth: int, sb: mut string) {
     sb.push("(SelectCase")
     if n.default { sb.push(" Default=true") }
     if let Some(x) = n.bind {
@@ -3839,15 +3896,13 @@ pub struct SelectStmt {
 pub fn SelectStmt.empty() -> SelectStmt {
     return SelectStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        cases: List[SelectCase](),
+        cases: [SelectCase][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the SelectStmt begins, as its Pos() says.
-pub fn (n: SelectStmt) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SelectStmt) pos() -> Pos => n.at
 
 fn (n: SelectStmt) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -3862,7 +3917,7 @@ pub fn (n: SelectStmt) lines() -> Span {
     return s
 }
 
-fn (n: SelectStmt) dump(depth: int, sb: mut strbuf) {
+fn (n: SelectStmt) dump(depth: int, sb: mut string) {
     sb.push("(SelectStmt")
     if n.cases.len() > 0 {
         line(&sb, depth + 1)
@@ -3893,13 +3948,9 @@ pub fn Ident.empty() -> Ident {
 }
 
 /// Where the Ident begins, as its Pos() says.
-pub fn (n: Ident) pos() -> Pos {
-    return n.at
-}
+pub fn (n: Ident) pos() -> Pos => n.at
 
-fn (n: Ident) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: Ident) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the Ident spans.
 pub fn (n: Ident) lines() -> Span {
@@ -3908,7 +3959,7 @@ pub fn (n: Ident) lines() -> Span {
     return s
 }
 
-fn (n: Ident) dump(depth: int, sb: mut strbuf) {
+fn (n: Ident) dump(depth: int, sb: mut string) {
     sb.push("(Ident")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -3935,13 +3986,9 @@ pub fn BasicLit.empty() -> BasicLit {
 }
 
 /// Where the BasicLit begins, as its Pos() says.
-pub fn (n: BasicLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BasicLit) pos() -> Pos => n.at
 
-fn (n: BasicLit) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: BasicLit) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the BasicLit spans.
 pub fn (n: BasicLit) lines() -> Span {
@@ -3950,7 +3997,7 @@ pub fn (n: BasicLit) lines() -> Span {
     return s
 }
 
-fn (n: BasicLit) dump(depth: int, sb: mut strbuf) {
+fn (n: BasicLit) dump(depth: int, sb: mut string) {
     sb.push("(BasicLit")
     if n.kind != Kind.Eof {
         sb.push(" Kind=")
@@ -3967,7 +4014,7 @@ fn (n: BasicLit) dump(depth: int, sb: mut strbuf) {
 /// Text or an interpolated expression with an optional format Spec.
 pub struct FStringPart {
     pub text: string
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub spec: string
 }
 
@@ -3992,7 +4039,7 @@ pub fn (n: FStringPart) lines() -> Span {
     return s
 }
 
-fn (n: FStringPart) dump(depth: int, sb: mut strbuf) {
+fn (n: FStringPart) dump(depth: int, sb: mut string) {
     sb.push("(FStringPart")
     if n.text.len() > 0 {
         sb.push(" Text=")
@@ -4021,14 +4068,12 @@ pub struct FString {
 pub fn FString.empty() -> FString {
     return FString{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        parts: List[FStringPart](),
+        parts: [FStringPart][],
     }
 }
 
 /// Where the FString begins, as its Pos() says.
-pub fn (n: FString) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FString) pos() -> Pos => n.at
 
 fn (n: FString) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4042,7 +4087,7 @@ pub fn (n: FString) lines() -> Span {
     return s
 }
 
-fn (n: FString) dump(depth: int, sb: mut strbuf) {
+fn (n: FString) dump(depth: int, sb: mut string) {
     sb.push("(FString")
     if n.parts.len() > 0 {
         line(&sb, depth + 1)
@@ -4064,7 +4109,7 @@ fn (n: FString) dump(depth: int, sb: mut strbuf) {
 pub struct CmdPart {
     pub off: int
     pub text: string
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub spread: bool
     pub spec: string
 }
@@ -4092,7 +4137,7 @@ pub fn (n: CmdPart) lines() -> Span {
     return s
 }
 
-fn (n: CmdPart) dump(depth: int, sb: mut strbuf) {
+fn (n: CmdPart) dump(depth: int, sb: mut string) {
     sb.push("(CmdPart")
     if n.off != 0 { sb.push(f" Off={n.off}") }
     if n.text.len() > 0 {
@@ -4121,12 +4166,12 @@ fn (n: CmdPart) dump(depth: int, sb: mut strbuf) {
 /// back as a plain string, and clears Recv and Parts.
 pub struct CmdLit {
     pub start: Pos
-    pub recv: Option[ref Expr]
+    pub recv: Option[Expr]
     pub at: Pos
     pub raw: string
     pub parts: List[CmdPart]
     pub end: Pos
-    pub call: Option[ref CallExpr]
+    pub call: Option[CallExpr]
 }
 
 /// A CmdLit whose fields are all zero, nil or empty, for the parser to
@@ -4137,16 +4182,14 @@ pub fn CmdLit.empty() -> CmdLit {
         recv: None,
         at: Pos{ line: 0, col: 0, offset: 0 },
         raw: "",
-        parts: List[CmdPart](),
+        parts: [CmdPart][],
         end: Pos{ line: 0, col: 0, offset: 0 },
         call: None,
     }
 }
 
 /// Where the CmdLit begins, as its Pos() says.
-pub fn (n: CmdLit) pos() -> Pos {
-    return n.start
-}
+pub fn (n: CmdLit) pos() -> Pos => n.start
 
 fn (n: CmdLit) walk_lines(s: mut Span) {
     s.see(n.start.line)
@@ -4164,7 +4207,7 @@ pub fn (n: CmdLit) lines() -> Span {
     return s
 }
 
-fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
+fn (n: CmdLit) dump(depth: int, sb: mut string) {
     sb.push("(CmdLit")
     if let Some(x) = n.recv {
         line(&sb, depth + 1)
@@ -4197,7 +4240,7 @@ fn (n: CmdLit) dump(depth: int, sb: mut strbuf) {
 pub struct UnaryExpr {
     pub at: Pos
     pub op: Kind
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A UnaryExpr whose fields are all zero, nil or empty, for the parser to
@@ -4211,9 +4254,7 @@ pub fn UnaryExpr.empty() -> UnaryExpr {
 }
 
 /// Where the UnaryExpr begins, as its Pos() says.
-pub fn (n: UnaryExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: UnaryExpr) pos() -> Pos => n.at
 
 fn (n: UnaryExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4227,7 +4268,7 @@ pub fn (n: UnaryExpr) lines() -> Span {
     return s
 }
 
-fn (n: UnaryExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: UnaryExpr) dump(depth: int, sb: mut string) {
     sb.push("(UnaryExpr")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -4245,8 +4286,8 @@ fn (n: UnaryExpr) dump(depth: int, sb: mut strbuf) {
 pub struct BinaryExpr {
     pub at: Pos
     pub op: Kind
-    pub x: Option[ref Expr]
-    pub y: Option[ref Expr]
+    pub x: Option[Expr]
+    pub y: Option[Expr]
 }
 
 /// A BinaryExpr whose fields are all zero, nil or empty, for the parser to
@@ -4261,9 +4302,7 @@ pub fn BinaryExpr.empty() -> BinaryExpr {
 }
 
 /// Where the BinaryExpr begins, as its Pos() says.
-pub fn (n: BinaryExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BinaryExpr) pos() -> Pos => n.at
 
 fn (n: BinaryExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4278,7 +4317,7 @@ pub fn (n: BinaryExpr) lines() -> Span {
     return s
 }
 
-fn (n: BinaryExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: BinaryExpr) dump(depth: int, sb: mut string) {
     sb.push("(BinaryExpr")
     if n.op != Kind.Eof {
         sb.push(" Op=")
@@ -4301,8 +4340,8 @@ fn (n: BinaryExpr) dump(depth: int, sb: mut strbuf) {
 /// index.
 pub struct RangeExpr {
     pub at: Pos
-    pub lo: Option[ref Expr]
-    pub hi: Option[ref Expr]
+    pub lo: Option[Expr]
+    pub hi: Option[Expr]
     pub inclusive: bool
 }
 
@@ -4318,9 +4357,7 @@ pub fn RangeExpr.empty() -> RangeExpr {
 }
 
 /// Where the RangeExpr begins, as its Pos() says.
-pub fn (n: RangeExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RangeExpr) pos() -> Pos => n.at
 
 fn (n: RangeExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4335,7 +4372,7 @@ pub fn (n: RangeExpr) lines() -> Span {
     return s
 }
 
-fn (n: RangeExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: RangeExpr) dump(depth: int, sb: mut string) {
     sb.push("(RangeExpr")
     if let Some(x) = n.lo {
         line(&sb, depth + 1)
@@ -4355,7 +4392,7 @@ fn (n: RangeExpr) dump(depth: int, sb: mut strbuf) {
 pub struct Arg {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
     pub spread: bool
 }
 
@@ -4382,7 +4419,7 @@ pub fn (n: Arg) lines() -> Span {
     return s
 }
 
-fn (n: Arg) dump(depth: int, sb: mut strbuf) {
+fn (n: Arg) dump(depth: int, sb: mut string) {
     sb.push("(Arg")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -4400,10 +4437,11 @@ fn (n: Arg) dump(depth: int, sb: mut strbuf) {
 /// CallExpr is `f(args)`.
 pub struct CallExpr {
     pub at: Pos
-    pub fun: Option[ref Expr]
+    pub fun: Option[Expr]
     pub args: List[Arg]
     pub end: Pos
-    pub as: bool
+    pub as_: bool
+    pub downcast: bool
     pub defaults: List[Expr]
 }
 
@@ -4413,17 +4451,16 @@ pub fn CallExpr.empty() -> CallExpr {
     return CallExpr{
         at: Pos{ line: 0, col: 0, offset: 0 },
         fun: None,
-        args: List[Arg](),
+        args: [Arg][],
         end: Pos{ line: 0, col: 0, offset: 0 },
-        as: false,
-        defaults: List[Expr](),
+        as_: false,
+        downcast: false,
+        defaults: [Expr][],
     }
 }
 
 /// Where the CallExpr begins, as its Pos() says.
-pub fn (n: CallExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: CallExpr) pos() -> Pos => n.at
 
 fn (n: CallExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4440,7 +4477,7 @@ pub fn (n: CallExpr) lines() -> Span {
     return s
 }
 
-fn (n: CallExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: CallExpr) dump(depth: int, sb: mut string) {
     sb.push("(CallExpr")
     if let Some(x) = n.fun {
         line(&sb, depth + 1)
@@ -4457,7 +4494,8 @@ fn (n: CallExpr) dump(depth: int, sb: mut strbuf) {
         }
         sb.push("]")
     }
-    if n.as { sb.push(" As=true") }
+    if n.as_ { sb.push(" As=true") }
+    if n.downcast { sb.push(" Downcast=true") }
     if n.defaults.len() > 0 {
         line(&sb, depth + 1)
         sb.push("Defaults: ")
@@ -4476,7 +4514,7 @@ fn (n: CallExpr) dump(depth: int, sb: mut strbuf) {
 /// types (TypeExpr).
 pub struct IndexExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub index: List[Expr]
     pub end: Pos
 }
@@ -4487,15 +4525,13 @@ pub fn IndexExpr.empty() -> IndexExpr {
     return IndexExpr{
         at: Pos{ line: 0, col: 0, offset: 0 },
         x: None,
-        index: List[Expr](),
+        index: [Expr][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the IndexExpr begins, as its Pos() says.
-pub fn (n: IndexExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: IndexExpr) pos() -> Pos => n.at
 
 fn (n: IndexExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4511,7 +4547,7 @@ pub fn (n: IndexExpr) lines() -> Span {
     return s
 }
 
-fn (n: IndexExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: IndexExpr) dump(depth: int, sb: mut string) {
     sb.push("(IndexExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -4534,7 +4570,7 @@ fn (n: IndexExpr) dump(depth: int, sb: mut strbuf) {
 /// SelectorExpr is `x.name`.
 pub struct SelectorExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub sel: string
 }
 
@@ -4549,9 +4585,7 @@ pub fn SelectorExpr.empty() -> SelectorExpr {
 }
 
 /// Where the SelectorExpr begins, as its Pos() says.
-pub fn (n: SelectorExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: SelectorExpr) pos() -> Pos => n.at
 
 fn (n: SelectorExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4565,7 +4599,7 @@ pub fn (n: SelectorExpr) lines() -> Span {
     return s
 }
 
-fn (n: SelectorExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: SelectorExpr) dump(depth: int, sb: mut string) {
     sb.push("(SelectorExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -4583,7 +4617,7 @@ fn (n: SelectorExpr) dump(depth: int, sb: mut strbuf) {
 pub struct FieldInit {
     pub at: Pos
     pub name: string
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
 }
 
 /// A FieldInit whose fields are all zero, nil or empty, for the parser to
@@ -4608,7 +4642,7 @@ pub fn (n: FieldInit) lines() -> Span {
     return s
 }
 
-fn (n: FieldInit) dump(depth: int, sb: mut strbuf) {
+fn (n: FieldInit) dump(depth: int, sb: mut string) {
     sb.push("(FieldInit")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -4625,9 +4659,9 @@ fn (n: FieldInit) dump(depth: int, sb: mut strbuf) {
 /// StructLit is `Type{ fields }`.
 pub struct StructLit {
     pub at: Pos
-    pub type: Option[ref Expr]
+    pub type: Option[Expr]
     pub fields: List[FieldInit]
-    pub fill: Option[ref ForStmt]
+    pub fill: Option[ForStmt]
     pub end: Pos
 }
 
@@ -4637,16 +4671,14 @@ pub fn StructLit.empty() -> StructLit {
     return StructLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
         type: None,
-        fields: List[FieldInit](),
+        fields: [FieldInit][],
         fill: None,
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the StructLit begins, as its Pos() says.
-pub fn (n: StructLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: StructLit) pos() -> Pos => n.at
 
 fn (n: StructLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4663,7 +4695,7 @@ pub fn (n: StructLit) lines() -> Span {
     return s
 }
 
-fn (n: StructLit) dump(depth: int, sb: mut strbuf) {
+fn (n: StructLit) dump(depth: int, sb: mut string) {
     sb.push("(StructLit")
     if let Some(x) = n.type {
         line(&sb, depth + 1)
@@ -4700,15 +4732,13 @@ pub struct TupleLit {
 pub fn TupleLit.empty() -> TupleLit {
     return TupleLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        elems: List[Expr](),
+        elems: [Expr][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the TupleLit begins, as its Pos() says.
-pub fn (n: TupleLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TupleLit) pos() -> Pos => n.at
 
 fn (n: TupleLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4723,7 +4753,7 @@ pub fn (n: TupleLit) lines() -> Span {
     return s
 }
 
-fn (n: TupleLit) dump(depth: int, sb: mut strbuf) {
+fn (n: TupleLit) dump(depth: int, sb: mut string) {
     sb.push("(TupleLit")
     if n.elems.len() > 0 {
         line(&sb, depth + 1)
@@ -4738,11 +4768,11 @@ fn (n: TupleLit) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
-/// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` / `[]T{a, b}` with an explicit
-/// type; `[N]T{}` is a zeroed array.
+/// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` with an explicit type;
+/// `[N]T{}` is a zeroed array.
 pub struct ArrayLit {
     pub at: Pos
-    pub type: Option[ref Type]
+    pub type: Option[Type]
     pub elems: List[Expr]
     pub end: Pos
 }
@@ -4753,15 +4783,13 @@ pub fn ArrayLit.empty() -> ArrayLit {
     return ArrayLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
         type: None,
-        elems: List[Expr](),
+        elems: [Expr][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the ArrayLit begins, as its Pos() says.
-pub fn (n: ArrayLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ArrayLit) pos() -> Pos => n.at
 
 fn (n: ArrayLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4777,7 +4805,7 @@ pub fn (n: ArrayLit) lines() -> Span {
     return s
 }
 
-fn (n: ArrayLit) dump(depth: int, sb: mut strbuf) {
+fn (n: ArrayLit) dump(depth: int, sb: mut string) {
     sb.push("(ArrayLit")
     if let Some(x) = n.type {
         line(&sb, depth + 1)
@@ -4797,10 +4825,93 @@ fn (n: ArrayLit) dump(depth: int, sb: mut strbuf) {
     sb.push(")")
 }
 
+/// CollectionLit is a list, set or map literal (SPEC §4.2): `[T][a, b]`,
+/// `[T]{a, b}` and `[K, V]{k: v}`, or `[]{a, b}` and `[]{k: v}` with the
+/// types left out, when Types is nil. Elems are a list's or a set's
+/// elements and a map's keys; Values are a map's values.
+pub struct CollectionLit {
+    pub at: Pos
+    pub kind: int
+    pub types: List[Type]
+    pub elems: List[Expr]
+    pub values: List[Expr]
+    pub open: Pos
+    pub end: Pos
+}
+
+/// A CollectionLit whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn CollectionLit.empty() -> CollectionLit {
+    return CollectionLit{
+        at: Pos{ line: 0, col: 0, offset: 0 },
+        kind: 0,
+        types: [Type][],
+        elems: [Expr][],
+        values: [Expr][],
+        open: Pos{ line: 0, col: 0, offset: 0 },
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the CollectionLit begins, as its Pos() says.
+pub fn (n: CollectionLit) pos() -> Pos => n.at
+
+fn (n: CollectionLit) walk_lines(s: mut Span) {
+    s.see(n.at.line)
+    for c in n.types { c.walk_lines(&s) }
+    for c in n.elems { c.walk_lines(&s) }
+    for c in n.values { c.walk_lines(&s) }
+    s.see(n.open.line)
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the CollectionLit spans.
+pub fn (n: CollectionLit) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: CollectionLit) dump(depth: int, sb: mut string) {
+    sb.push("(CollectionLit")
+    if n.kind != 0 { sb.push(f" Kind={n.kind}") }
+    if n.types.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Types: ")
+        sb.push("[")
+        for e0 in n.types {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
+    if n.elems.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Elems: ")
+        sb.push("[")
+        for e0 in n.elems {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
+    if n.values.len() > 0 {
+        line(&sb, depth + 1)
+        sb.push("Values: ")
+        sb.push("[")
+        for e0 in n.values {
+            line(&sb, (depth + 1) + 1)
+            e0.dump((depth + 1) + 1, &sb)
+        }
+        sb.push("]")
+    }
+    sb.push(")")
+}
+
 /// ParenExpr is `(x)`.
 pub struct ParenExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
     pub end: Pos
 }
 
@@ -4815,9 +4926,7 @@ pub fn ParenExpr.empty() -> ParenExpr {
 }
 
 /// Where the ParenExpr begins, as its Pos() says.
-pub fn (n: ParenExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ParenExpr) pos() -> Pos => n.at
 
 fn (n: ParenExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4832,7 +4941,7 @@ pub fn (n: ParenExpr) lines() -> Span {
     return s
 }
 
-fn (n: ParenExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: ParenExpr) dump(depth: int, sb: mut string) {
     sb.push("(ParenExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -4847,9 +4956,9 @@ pub struct FuncLit {
     pub at: Pos
     pub params: List[Param]
     pub params_end: Pos
-    pub result: Option[ref Type]
-    pub body: Option[ref Block]
-    pub expr: Option[ref Expr]
+    pub result: Option[Type]
+    pub body: Option[Block]
+    pub expr: Option[Expr]
 }
 
 /// A FuncLit whose fields are all zero, nil or empty, for the parser to
@@ -4857,7 +4966,7 @@ pub struct FuncLit {
 pub fn FuncLit.empty() -> FuncLit {
     return FuncLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        params: List[Param](),
+        params: [Param][],
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
         body: None,
@@ -4866,9 +4975,7 @@ pub fn FuncLit.empty() -> FuncLit {
 }
 
 /// Where the FuncLit begins, as its Pos() says.
-pub fn (n: FuncLit) pos() -> Pos {
-    return n.at
-}
+pub fn (n: FuncLit) pos() -> Pos => n.at
 
 fn (n: FuncLit) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -4886,7 +4993,7 @@ pub fn (n: FuncLit) lines() -> Span {
     return s
 }
 
-fn (n: FuncLit) dump(depth: int, sb: mut strbuf) {
+fn (n: FuncLit) dump(depth: int, sb: mut string) {
     sb.push("(FuncLit")
     if n.params.len() > 0 {
         line(&sb, depth + 1)
@@ -4918,7 +5025,7 @@ fn (n: FuncLit) dump(depth: int, sb: mut strbuf) {
 
 /// IfExpr wraps an IfStmt used in value position.
 pub struct IfExpr {
-    pub if_: Option[ref IfStmt]
+    pub if_: Option[IfStmt]
 }
 
 /// A IfExpr whose fields are all zero, nil or empty, for the parser to
@@ -4946,7 +5053,7 @@ pub fn (n: IfExpr) lines() -> Span {
     return s
 }
 
-fn (n: IfExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: IfExpr) dump(depth: int, sb: mut string) {
     sb.push("(IfExpr")
     if let Some(x) = n.if_ {
         line(&sb, depth + 1)
@@ -4959,9 +5066,9 @@ fn (n: IfExpr) dump(depth: int, sb: mut strbuf) {
 /// MatchArm is `pattern => body`, or `pattern if guard => body`.
 pub struct MatchArm {
     pub at: Pos
-    pub pattern: Option[ref Pattern]
-    pub guard: Option[ref Expr]
-    pub body: Option[ref Expr]
+    pub pattern: Option[Pattern]
+    pub guard: Option[Expr]
+    pub body: Option[Expr]
 }
 
 /// A MatchArm whose fields are all zero, nil or empty, for the parser to
@@ -4989,7 +5096,7 @@ pub fn (n: MatchArm) lines() -> Span {
     return s
 }
 
-fn (n: MatchArm) dump(depth: int, sb: mut strbuf) {
+fn (n: MatchArm) dump(depth: int, sb: mut string) {
     sb.push("(MatchArm")
     if let Some(x) = n.pattern {
         line(&sb, depth + 1)
@@ -5016,7 +5123,7 @@ pub struct MatchExpr {
     pub mut_: bool
     pub type: bool
     pub param: bool
-    pub subject: Option[ref Expr]
+    pub subject: Option[Expr]
     pub arms: List[MatchArm]
     pub end: Pos
 }
@@ -5031,15 +5138,13 @@ pub fn MatchExpr.empty() -> MatchExpr {
         type: false,
         param: false,
         subject: None,
-        arms: List[MatchArm](),
+        arms: [MatchArm][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the MatchExpr begins, as its Pos() says.
-pub fn (n: MatchExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: MatchExpr) pos() -> Pos => n.at
 
 fn (n: MatchExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5055,7 +5160,7 @@ pub fn (n: MatchExpr) lines() -> Span {
     return s
 }
 
-fn (n: MatchExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: MatchExpr) dump(depth: int, sb: mut string) {
     sb.push("(MatchExpr")
     if n.own_ { sb.push(" Own=true") }
     if n.mut_ { sb.push(" Mut=true") }
@@ -5082,7 +5187,7 @@ fn (n: MatchExpr) dump(depth: int, sb: mut strbuf) {
 /// BlockExpr is a block in value position. Bare marks a match arm that
 /// is one assignment or send written without braces: `pat => n += 1`.
 pub struct BlockExpr {
-    pub block: Option[ref Block]
+    pub block: Option[Block]
     pub bare: bool
 }
 
@@ -5112,7 +5217,7 @@ pub fn (n: BlockExpr) lines() -> Span {
     return s
 }
 
-fn (n: BlockExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: BlockExpr) dump(depth: int, sb: mut string) {
     sb.push("(BlockExpr")
     if let Some(x) = n.block {
         line(&sb, depth + 1)
@@ -5126,7 +5231,7 @@ fn (n: BlockExpr) dump(depth: int, sb: mut strbuf) {
 /// TryExpr is postfix `x?`.
 pub struct TryExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A TryExpr whose fields are all zero, nil or empty, for the parser to
@@ -5139,9 +5244,7 @@ pub fn TryExpr.empty() -> TryExpr {
 }
 
 /// Where the TryExpr begins, as its Pos() says.
-pub fn (n: TryExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TryExpr) pos() -> Pos => n.at
 
 fn (n: TryExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5155,7 +5258,7 @@ pub fn (n: TryExpr) lines() -> Span {
     return s
 }
 
-fn (n: TryExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: TryExpr) dump(depth: int, sb: mut string) {
     sb.push("(TryExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5169,8 +5272,8 @@ fn (n: TryExpr) dump(depth: int, sb: mut strbuf) {
 /// forms below.
 pub struct OrExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
-    pub fallback: Option[ref Expr]
+    pub x: Option[Expr]
+    pub fallback: Option[Expr]
 }
 
 /// A OrExpr whose fields are all zero, nil or empty, for the parser to
@@ -5184,9 +5287,7 @@ pub fn OrExpr.empty() -> OrExpr {
 }
 
 /// Where the OrExpr begins, as its Pos() says.
-pub fn (n: OrExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: OrExpr) pos() -> Pos => n.at
 
 fn (n: OrExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5201,7 +5302,7 @@ pub fn (n: OrExpr) lines() -> Span {
     return s
 }
 
-fn (n: OrExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: OrExpr) dump(depth: int, sb: mut string) {
     sb.push("(OrExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5221,7 +5322,7 @@ fn (n: OrExpr) dump(depth: int, sb: mut strbuf) {
 pub struct ControlExpr {
     pub at: Pos
     pub kind: Kind
-    pub value: Option[ref Expr]
+    pub value: Option[Expr]
     pub label: string
 }
 
@@ -5237,9 +5338,7 @@ pub fn ControlExpr.empty() -> ControlExpr {
 }
 
 /// Where the ControlExpr begins, as its Pos() says.
-pub fn (n: ControlExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ControlExpr) pos() -> Pos => n.at
 
 fn (n: ControlExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5253,7 +5352,7 @@ pub fn (n: ControlExpr) lines() -> Span {
     return s
 }
 
-fn (n: ControlExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: ControlExpr) dump(depth: int, sb: mut string) {
     sb.push("(ControlExpr")
     if n.kind != Kind.Eof {
         sb.push(" Kind=")
@@ -5275,7 +5374,8 @@ fn (n: ControlExpr) dump(depth: int, sb: mut strbuf) {
 pub struct RefExpr {
     pub at: Pos
     pub mut_: bool
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
+    pub shared_: bool
 }
 
 /// A RefExpr whose fields are all zero, nil or empty, for the parser to
@@ -5285,13 +5385,12 @@ pub fn RefExpr.empty() -> RefExpr {
         at: Pos{ line: 0, col: 0, offset: 0 },
         mut_: false,
         x: None,
+        shared_: false,
     }
 }
 
 /// Where the RefExpr begins, as its Pos() says.
-pub fn (n: RefExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RefExpr) pos() -> Pos => n.at
 
 fn (n: RefExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5305,7 +5404,7 @@ pub fn (n: RefExpr) lines() -> Span {
     return s
 }
 
-fn (n: RefExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: RefExpr) dump(depth: int, sb: mut string) {
     sb.push("(RefExpr")
     if n.mut_ { sb.push(" Mut=true") }
     if let Some(x) = n.x {
@@ -5313,13 +5412,14 @@ fn (n: RefExpr) dump(depth: int, sb: mut strbuf) {
         sb.push("X: ")
         x.dump(depth + 1, &sb)
     }
+    if n.shared_ { sb.push(" Shared=true") }
     sb.push(")")
 }
 
 /// WeakExpr is `weak x`: a non-owning handle on the box x refers to.
 pub struct WeakExpr {
     pub at: Pos
-    pub x: Option[ref Expr]
+    pub x: Option[Expr]
 }
 
 /// A WeakExpr whose fields are all zero, nil or empty, for the parser to
@@ -5332,9 +5432,7 @@ pub fn WeakExpr.empty() -> WeakExpr {
 }
 
 /// Where the WeakExpr begins, as its Pos() says.
-pub fn (n: WeakExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WeakExpr) pos() -> Pos => n.at
 
 fn (n: WeakExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5348,7 +5446,7 @@ pub fn (n: WeakExpr) lines() -> Span {
     return s
 }
 
-fn (n: WeakExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: WeakExpr) dump(depth: int, sb: mut string) {
     sb.push("(WeakExpr")
     if let Some(x) = n.x {
         line(&sb, depth + 1)
@@ -5361,8 +5459,8 @@ fn (n: WeakExpr) dump(depth: int, sb: mut strbuf) {
 /// ChanExpr is `chan T` or `chan T(cap)` constructing a channel.
 pub struct ChanExpr {
     pub at: Pos
-    pub elem: Option[ref Type]
-    pub cap: Option[ref Expr]
+    pub elem: Option[Type]
+    pub cap: Option[Expr]
 }
 
 /// A ChanExpr whose fields are all zero, nil or empty, for the parser to
@@ -5376,9 +5474,7 @@ pub fn ChanExpr.empty() -> ChanExpr {
 }
 
 /// Where the ChanExpr begins, as its Pos() says.
-pub fn (n: ChanExpr) pos() -> Pos {
-    return n.at
-}
+pub fn (n: ChanExpr) pos() -> Pos => n.at
 
 fn (n: ChanExpr) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5393,7 +5489,7 @@ pub fn (n: ChanExpr) lines() -> Span {
     return s
 }
 
-fn (n: ChanExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: ChanExpr) dump(depth: int, sb: mut string) {
     sb.push("(ChanExpr")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -5411,7 +5507,7 @@ fn (n: ChanExpr) dump(depth: int, sb: mut strbuf) {
 /// TypeExpr wraps a type that appears where an expression is syntactically
 /// allowed, such as a generic argument or a conversion target.
 pub struct TypeExpr {
-    pub t: Option[ref Type]
+    pub t: Option[Type]
 }
 
 /// A TypeExpr whose fields are all zero, nil or empty, for the parser to
@@ -5439,7 +5535,7 @@ pub fn (n: TypeExpr) lines() -> Span {
     return s
 }
 
-fn (n: TypeExpr) dump(depth: int, sb: mut strbuf) {
+fn (n: TypeExpr) dump(depth: int, sb: mut string) {
     sb.push("(TypeExpr")
     if let Some(x) = n.t {
         line(&sb, depth + 1)
@@ -5463,13 +5559,9 @@ pub fn WildcardPat.empty() -> WildcardPat {
 }
 
 /// Where the WildcardPat begins, as its Pos() says.
-pub fn (n: WildcardPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: WildcardPat) pos() -> Pos => n.at
 
-fn (n: WildcardPat) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: WildcardPat) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the WildcardPat spans.
 pub fn (n: WildcardPat) lines() -> Span {
@@ -5478,7 +5570,7 @@ pub fn (n: WildcardPat) lines() -> Span {
     return s
 }
 
-fn (n: WildcardPat) dump(depth: int, sb: mut strbuf) {
+fn (n: WildcardPat) dump(depth: int, sb: mut string) {
     sb.push("(WildcardPat")
     sb.push(")")
 }
@@ -5495,14 +5587,12 @@ pub struct TypePat {
 pub fn TypePat.empty() -> TypePat {
     return TypePat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        types: List[Type](),
+        types: [Type][],
     }
 }
 
 /// Where the TypePat begins, as its Pos() says.
-pub fn (n: TypePat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TypePat) pos() -> Pos => n.at
 
 fn (n: TypePat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5516,7 +5606,7 @@ pub fn (n: TypePat) lines() -> Span {
     return s
 }
 
-fn (n: TypePat) dump(depth: int, sb: mut strbuf) {
+fn (n: TypePat) dump(depth: int, sb: mut string) {
     sb.push("(TypePat")
     if n.types.len() > 0 {
         line(&sb, depth + 1)
@@ -5535,7 +5625,7 @@ fn (n: TypePat) dump(depth: int, sb: mut strbuf) {
 /// that an arena made (docs/arenas.md).
 pub struct BorrowType {
     pub at: Pos
-    pub elem: Option[ref Type]
+    pub elem: Option[Type]
 }
 
 /// A BorrowType whose fields are all zero, nil or empty, for the parser to
@@ -5548,9 +5638,7 @@ pub fn BorrowType.empty() -> BorrowType {
 }
 
 /// Where the BorrowType begins, as its Pos() says.
-pub fn (n: BorrowType) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BorrowType) pos() -> Pos => n.at
 
 fn (n: BorrowType) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5564,7 +5652,7 @@ pub fn (n: BorrowType) lines() -> Span {
     return s
 }
 
-fn (n: BorrowType) dump(depth: int, sb: mut strbuf) {
+fn (n: BorrowType) dump(depth: int, sb: mut string) {
     sb.push("(BorrowType")
     if let Some(x) = n.elem {
         line(&sb, depth + 1)
@@ -5586,14 +5674,12 @@ pub struct BoundSet {
 pub fn BoundSet.empty() -> BoundSet {
     return BoundSet{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        alts: List[List[Type]](),
+        alts: [List[Type]][],
     }
 }
 
 /// Where the BoundSet begins, as its Pos() says.
-pub fn (n: BoundSet) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BoundSet) pos() -> Pos => n.at
 
 fn (n: BoundSet) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5609,7 +5695,7 @@ pub fn (n: BoundSet) lines() -> Span {
     return s
 }
 
-fn (n: BoundSet) dump(depth: int, sb: mut strbuf) {
+fn (n: BoundSet) dump(depth: int, sb: mut string) {
     sb.push("(BoundSet")
     if n.alts.len() > 0 {
         line(&sb, depth + 1)
@@ -5644,14 +5730,12 @@ pub fn BoundParam.empty() -> BoundParam {
     return BoundParam{
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
-        bounds: List[Type](),
+        bounds: [Type][],
     }
 }
 
 /// Where the BoundParam begins, as its Pos() says.
-pub fn (n: BoundParam) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BoundParam) pos() -> Pos => n.at
 
 fn (n: BoundParam) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5665,7 +5749,7 @@ pub fn (n: BoundParam) lines() -> Span {
     return s
 }
 
-fn (n: BoundParam) dump(depth: int, sb: mut strbuf) {
+fn (n: BoundParam) dump(depth: int, sb: mut string) {
     sb.push("(BoundParam")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -5700,13 +5784,9 @@ pub fn BindPat.empty() -> BindPat {
 }
 
 /// Where the BindPat begins, as its Pos() says.
-pub fn (n: BindPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: BindPat) pos() -> Pos => n.at
 
-fn (n: BindPat) walk_lines(s: mut Span) {
-    s.see(n.at.line)
-}
+fn (n: BindPat) walk_lines(s: mut Span) => s.see(n.at.line)
 
 /// The first and last source lines the BindPat spans.
 pub fn (n: BindPat) lines() -> Span {
@@ -5715,7 +5795,7 @@ pub fn (n: BindPat) lines() -> Span {
     return s
 }
 
-fn (n: BindPat) dump(depth: int, sb: mut strbuf) {
+fn (n: BindPat) dump(depth: int, sb: mut string) {
     sb.push("(BindPat")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -5727,7 +5807,7 @@ fn (n: BindPat) dump(depth: int, sb: mut strbuf) {
 /// LitPat matches a literal.
 pub struct LitPat {
     pub at: Pos
-    pub lit: Option[ref BasicLit]
+    pub lit: Option[BasicLit]
     pub neg: bool
 }
 
@@ -5742,9 +5822,7 @@ pub fn LitPat.empty() -> LitPat {
 }
 
 /// Where the LitPat begins, as its Pos() says.
-pub fn (n: LitPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: LitPat) pos() -> Pos => n.at
 
 fn (n: LitPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5758,7 +5836,7 @@ pub fn (n: LitPat) lines() -> Span {
     return s
 }
 
-fn (n: LitPat) dump(depth: int, sb: mut strbuf) {
+fn (n: LitPat) dump(depth: int, sb: mut string) {
     sb.push("(LitPat")
     if let Some(x) = n.lit {
         line(&sb, depth + 1)
@@ -5772,8 +5850,8 @@ fn (n: LitPat) dump(depth: int, sb: mut strbuf) {
 /// RangePat is `a..b` or `a..=b` of literals.
 pub struct RangePat {
     pub at: Pos
-    pub lo: Option[ref LitPat]
-    pub hi: Option[ref LitPat]
+    pub lo: Option[LitPat]
+    pub hi: Option[LitPat]
     pub inclusive: bool
 }
 
@@ -5789,9 +5867,7 @@ pub fn RangePat.empty() -> RangePat {
 }
 
 /// Where the RangePat begins, as its Pos() says.
-pub fn (n: RangePat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: RangePat) pos() -> Pos => n.at
 
 fn (n: RangePat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5806,7 +5882,7 @@ pub fn (n: RangePat) lines() -> Span {
     return s
 }
 
-fn (n: RangePat) dump(depth: int, sb: mut strbuf) {
+fn (n: RangePat) dump(depth: int, sb: mut string) {
     sb.push("(RangePat")
     if let Some(x) = n.lo {
         line(&sb, depth + 1)
@@ -5834,15 +5910,13 @@ pub struct TuplePat {
 pub fn TuplePat.empty() -> TuplePat {
     return TuplePat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        elems: List[Pattern](),
+        elems: [Pattern][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the TuplePat begins, as its Pos() says.
-pub fn (n: TuplePat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: TuplePat) pos() -> Pos => n.at
 
 fn (n: TuplePat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5857,7 +5931,7 @@ pub fn (n: TuplePat) lines() -> Span {
     return s
 }
 
-fn (n: TuplePat) dump(depth: int, sb: mut strbuf) {
+fn (n: TuplePat) dump(depth: int, sb: mut string) {
     sb.push("(TuplePat")
     if n.elems.len() > 0 {
         line(&sb, depth + 1)
@@ -5889,16 +5963,14 @@ pub struct VariantPat {
 pub fn VariantPat.empty() -> VariantPat {
     return VariantPat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
-        args: List[Pattern](),
+        path: [string][],
+        args: [Pattern][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the VariantPat begins, as its Pos() says.
-pub fn (n: VariantPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: VariantPat) pos() -> Pos => n.at
 
 fn (n: VariantPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5913,7 +5985,7 @@ pub fn (n: VariantPat) lines() -> Span {
     return s
 }
 
-fn (n: VariantPat) dump(depth: int, sb: mut strbuf) {
+fn (n: VariantPat) dump(depth: int, sb: mut string) {
     sb.push("(VariantPat")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -5952,16 +6024,14 @@ pub struct StructPat {
 pub fn StructPat.empty() -> StructPat {
     return StructPat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
-        fields: List[FieldPat](),
+        path: [string][],
+        fields: [FieldPat][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
 
 /// Where the StructPat begins, as its Pos() says.
-pub fn (n: StructPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: StructPat) pos() -> Pos => n.at
 
 fn (n: StructPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -5976,7 +6046,7 @@ pub fn (n: StructPat) lines() -> Span {
     return s
 }
 
-fn (n: StructPat) dump(depth: int, sb: mut strbuf) {
+fn (n: StructPat) dump(depth: int, sb: mut string) {
     sb.push("(StructPat")
     if n.path.len() > 0 {
         line(&sb, depth + 1)
@@ -6006,7 +6076,7 @@ fn (n: StructPat) dump(depth: int, sb: mut strbuf) {
 pub struct FieldPat {
     pub at: Pos
     pub name: string
-    pub pat: Option[ref Pattern]
+    pub pat: Option[Pattern]
 }
 
 /// A FieldPat whose fields are all zero, nil or empty, for the parser to
@@ -6031,7 +6101,7 @@ pub fn (n: FieldPat) lines() -> Span {
     return s
 }
 
-fn (n: FieldPat) dump(depth: int, sb: mut strbuf) {
+fn (n: FieldPat) dump(depth: int, sb: mut string) {
     sb.push("(FieldPat")
     if n.name.len() > 0 {
         sb.push(" Name=")
@@ -6056,14 +6126,12 @@ pub struct OrPat {
 pub fn OrPat.empty() -> OrPat {
     return OrPat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        alts: List[Pattern](),
+        alts: [Pattern][],
     }
 }
 
 /// Where the OrPat begins, as its Pos() says.
-pub fn (n: OrPat) pos() -> Pos {
-    return n.at
-}
+pub fn (n: OrPat) pos() -> Pos => n.at
 
 fn (n: OrPat) walk_lines(s: mut Span) {
     s.see(n.at.line)
@@ -6077,7 +6145,7 @@ pub fn (n: OrPat) lines() -> Span {
     return s
 }
 
-fn (n: OrPat) dump(depth: int, sb: mut strbuf) {
+fn (n: OrPat) dump(depth: int, sb: mut string) {
     sb.push("(OrPat")
     if n.alts.len() > 0 {
         line(&sb, depth + 1)
@@ -6095,8 +6163,8 @@ fn (n: OrPat) dump(depth: int, sb: mut strbuf) {
 /// AtPat is `name @ pattern`: the value is matched against the pattern
 /// and, when it matches, bound whole to the name.
 pub struct AtPat {
-    pub bind: Option[ref BindPat]
-    pub pat: Option[ref Pattern]
+    pub bind: Option[BindPat]
+    pub pat: Option[Pattern]
 }
 
 /// A AtPat whose fields are all zero, nil or empty, for the parser to
@@ -6126,7 +6194,7 @@ pub fn (n: AtPat) lines() -> Span {
     return s
 }
 
-fn (n: AtPat) dump(depth: int, sb: mut strbuf) {
+fn (n: AtPat) dump(depth: int, sb: mut string) {
     sb.push("(AtPat")
     if let Some(x) = n.bind {
         line(&sb, depth + 1)
@@ -6152,16 +6220,16 @@ fn (s: mut Span) see(line: int) {
     if line > 0 && (s.first == 0 || line < s.first) { s.first = line }
 }
 
-fn line(sb: mut strbuf, depth: int) {
+fn line(sb: mut string, depth: int) {
     sb.push("\n")
-    sb.push(strings.repeat("  ", depth as size))
+    sb.push(strings.repeat("  ", depth as int))
 }
 
 /// The tree of f as ast.Fprint prints it, the final newline included:
 /// what deox parse prints.
 pub fn dump_file(f: File) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     f.dump(0, &sb)
     sb.push("\n")
-    return sb.into_string()
+    return sb
 }

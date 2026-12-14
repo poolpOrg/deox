@@ -1,11 +1,11 @@
 struct Bad { why: string }
 
-fn (b: Bad) message() -> string { return b.why.copy() }
+fn (b: Bad) message() -> string => b.why
 
 pub fn parse_line(line: string) -> Result[List[string], Error] {
-    let mut fields = List[string]()
-    let mut cur = strbuf()
-    let mut i: size = 0
+    let mut fields = [string][]
+    let mut cur = ""
+    let mut i: int = 0
     let n = line.len()
     loop {
         if i < n && line[i] == '"' {
@@ -31,7 +31,7 @@ pub fn parse_line(line: string) -> Result[List[string], Error] {
                 i += 1
             }
         }
-        fields.push(replace(&cur, strbuf()).into_string())
+        fields.push(replace(&cur, ""))
         if i >= n { break }
         i += 1
     }

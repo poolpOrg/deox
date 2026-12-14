@@ -1,0 +1,11 @@
+import "strings"
+
+fn age(text: string) -> Result[int, string] {
+    let n = strings.parse_int(text) or return Err("not a number")
+    return Ok(n)
+}
+
+fn main() {
+    age("forty")
+    println("done")
+}

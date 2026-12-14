@@ -46,7 +46,7 @@ the same with a virtual clock and storage faults. Both found the bugs
 that matter in a distributed database this way, before users did, at
 the price of putting every source of nondeterminism behind it.
 
-deoxlang is placed to pay less of that price. Tasks are the runtime's,
+deox is placed to pay less of that price. Tasks are the runtime's,
 not the operating system's, and they switch only where they park or
 yield (§6.1). Safe code cannot race on shared data (§1 goal 1): what
 two tasks share goes through a channel, a `sync.Mutex` or a

@@ -1,10 +1,10 @@
 // A name means its nearest declaration. When that is not what a call
 // needs, the error says what stands in the way and what it hides.
-fn at(i: size) -> size { return i + 1 }
+fn at(i: int) -> int { return i + 1 }
 
 fn u64() -> u64 { return 7 }
 
-fn local_hides_function(xs: List[size]) -> size {
+fn local_hides_function(xs: List[int]) -> int {
     let at = xs.len()
     return at(0)  // ERROR "at here is the variable declared at line 8:9, which hides the function at, declared at line 3:1; rename the variable"
 }

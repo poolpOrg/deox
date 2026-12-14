@@ -13,7 +13,7 @@ const boolProgram = `
 }
 
 fn main() {
-    print(f"{odd(3)}")
+    println(f"{odd(3)}")
 }
 `
 

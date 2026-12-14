@@ -34,7 +34,7 @@ type Try struct {
 	Note         string         `json:"note,omitempty"`   // why it stopped, when not by itself
 }
 
-const instructions = `You write deoxlang, a programming language you have not seen before.
+const instructions = `You write deox, a programming language you have not seen before.
 The reference below is all you have of it: no other documentation, no
 library source, no network. Write the files the task names with the
 write_file tool, each whole. %s When the files are done, answer without a

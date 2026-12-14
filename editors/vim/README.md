@@ -1,4 +1,4 @@
-# deoxlang for Vim and Neovim
+# deox for Vim and Neovim
 
 Filetype detection for `.dx`, syntax highlighting, indentation and the
 buffer settings that match `deox fmt` (four spaces, `//` comments).

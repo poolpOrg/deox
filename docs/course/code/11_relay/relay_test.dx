@@ -1,0 +1,46 @@
+import "task"
+
+@test fn what_is_sent_is_collected() -> ()! {
+    let ch = chan int()
+    let mut got = [int][]
+    with s = task.scope() {
+        s.start(fn() {
+            send_all([3, 1, 2], ch)
+            return Ok
+        })
+        got = collect(ch)
+        s.wait()?
+    }
+    assert(got == [3, 1, 2], f"{got}")
+    return Ok
+}
+
+@test fn nothing_sent_is_nothing_collected() -> ()! {
+    let ch = chan int()
+    let mut got = [9]
+    with s = task.scope() {
+        s.start(fn() {
+            send_all([int][], ch)
+            return Ok
+        })
+        got = collect(ch)
+        s.wait()?
+    }
+    assert(got.len() == 0, f"{got}")
+    return Ok
+}
+
+@test fn collect_reads_what_a_buffer_holds() {
+    let ch = chan int(3)
+    ch <- 7
+    ch <- 8
+    close(ch)
+    assert(collect(ch) == [7, 8], "collect of a closed channel that held 7 and 8")
+}
+
+@test fn send_all_closes_the_channel() {
+    let ch = chan int(2)
+    send_all([5, 6], ch)
+    assert((<-ch) == Some(5) && (<-ch) == Some(6), "the two numbers sent")
+    assert((<-ch) == None, "a third receive, which a closed channel answers with None")
+}

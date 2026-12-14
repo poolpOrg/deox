@@ -1,0 +1,17 @@
+import "strings"
+
+enum CalcError {
+    NotANumber(text: string)
+}
+
+fn number(text: string) -> Result[int, CalcError] {
+    let n = strings.parse_int(text) or return Err(NotANumber(text: text))
+    return Ok(n)
+}
+
+fn double(text: string) -> int {
+    let n = number(text)?
+    return n * 2
+}
+
+fn main() => println(f"{double("21")}")

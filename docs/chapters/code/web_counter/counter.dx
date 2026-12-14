@@ -1,0 +1,40 @@
+import "ui"
+
+struct Counter {
+    n: int
+    // The page's address, which chooses what is shown.
+    at: string
+}
+
+enum Msg {
+    More
+    Later
+    Open(path: string)
+    Went(to: string)
+}
+
+@noblock
+fn (c: mut Counter) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        More       => c.n += 1
+        Later      => return ui.after(1000, More)
+        Open(path) => return ui.push_url(path)
+        Went(to)   => c.at = to
+    }
+    return ui.none()
+}
+
+fn (c: Counter) view() -> ui.Node[Msg] {
+    if c.at == "/about" {
+        return ui.button([ui.on_click(Open(path: "/"))], [ui.text("back")])
+    }
+    return ui.div([ui.id("counter")], [
+        ui.p([], [ui.text(f"clicks: {c.n}")]),
+        ui.svg([ui.attr("viewBox", "0 0 100 4")], [
+            ui.el("rect", [ui.attr("width", f"{c.n}"), ui.attr("height", "4")], []),
+        ]),
+        ui.button([ui.on_click(More)], [ui.text("more")]),
+        ui.button([ui.on_click(Later)], [ui.text("more, in a second")]),
+        ui.button([ui.on_click(Open(path: "/about"))], [ui.text("about")]),
+    ])
+}

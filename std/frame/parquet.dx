@@ -3,12 +3,10 @@
 import "encoding/parquet"
 import "io"
 
-fn unreadable(e: parquet.Error) -> Error {
-    return Unreadable(why: e.message())
-}
+fn unreadable(e: parquet.Error) -> Error => Unreadable(why: e.message())
 
 // The column of a chunk read from a file.
-fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
+fn column_of_chunk(ch: parquet.Chunk) -> Column! {
     let c = ch.column
     let name = c.name
     let n = match ch.values {
@@ -18,8 +16,8 @@ fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
         Text(_, os) => os.len() - 1
         Wide(xs)    => xs.len()
     }
-    let valid = ch.valid.copy()
-    let ok = fn(i: size) -> bool { return valid.len() == 0 || valid[i] }
+    let valid = ch.valid
+    let ok = fn(i: int) -> bool { return valid.len() == 0 || valid[i] }
     let mut b = builder()
     let kind = match c.kind {
         Bool                => Type.Bool
@@ -40,11 +38,11 @@ fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
             for i in 0..n { b.float(xs[i], ok(i)) }
         }
         Text(text, offs) => {
-            for i in 0..n { b.str(text[offs[i] as size..offs[i + 1] as size], ok(i)) }
+            for i in 0..n { b.str(text[offs[i] as int..offs[i + 1] as int], ok(i)) }
         }
         Wide(xs)         => {
             for i in 0..n {
-                if xs[i] > dec_limit || xs[i] < -dec_limit { return Err(Overflow(column: name.copy(), row: i)) }
+                if xs[i] > dec_limit || xs[i] < -dec_limit { return Err(Overflow(column: name, row: i)) }
                 b.coeff(xs[i], ok(i))
             }
         }
@@ -62,7 +60,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
                         b.int(xs[i], ok(i))
                     }
                     _             => {
-                        let v = i64.checked_mul(xs[i], unit) or return Err(Overflow(column: name.copy(), row: i))
+                        let v = i64.checked_mul(xs[i], unit) or return Err(Overflow(column: name, row: i))
                         b.int(v, ok(i))
                     }
                 }
@@ -79,33 +77,33 @@ fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
 /// TIMESTAMP and INT96 to Time, a timestamp not adjusted to UTC read
 /// as if it were. A nested column is Unreadable, naming it; pick the
 /// others with read_parquet_columns.
-pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Result[Frame, Error] {
+pub fn read_parquet[R: io.ReaderAt](src: R, size: u64) -> Frame! {
     let f = match parquet.open(src, size) {
         Ok(f)  => f
         Err(e) => return Err(unreadable(e))
     }
-    let mut names = List[string]()
-    for c in f.columns() { names.push(c.name.copy()) }
+    let mut names = [string][]
+    for c in f.columns() { names.push(c.name) }
     return frame_of_file(f, names)
 }
 
 /// The frame of the columns named, in that order, of a Parquet file:
 /// only their chunks are read.
-pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -> Result[Frame, Error] {
+pub fn read_parquet_columns[R: io.ReaderAt](src: R, size: u64, columns: []string) -> Frame! {
     let f = match parquet.open(src, size) {
         Ok(f)  => f
         Err(e) => return Err(unreadable(e))
     }
-    let mut names = List[string]()
-    for c in columns { names.push(c.copy()) }
+    let mut names = [string][]
+    for c in columns { names.push(c) }
     return frame_of_file(f, names)
 }
 
-fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Result[Frame, Error] {
-    let mut cols = List[Column]()
+fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Frame! {
+    let mut cols = [Column][]
     for n in names {
         for c in cols {
-            if c.name == n { return Err(Duplicate(name: n.copy())) }
+            if c.name == n { return Err(Duplicate(name: n)) }
         }
         let ch = match f.read_column(n) {
             Ok(ch) => ch
@@ -113,13 +111,13 @@ fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Result[
         }
         cols.push(column_of_chunk(ch)?)
     }
-    let height = if cols.len() > 0 { cols[0].len } else { f.num_rows() as size }
+    let height = if cols.len() > 0 { cols[0].len } else { f.num_rows() as int }
     return Ok(Frame{ cols: cols, height: height })
 }
 
 // The column as a chunk to write.
 fn (c: Column) chunk() -> parquet.Chunk {
-    let mut valid = List[bool]()
+    let mut valid = [bool][]
     if c.nulls > 0 {
         for i in 0..c.len { valid.push(!c.null(i)) }
     }
@@ -135,7 +133,7 @@ fn (c: Column) chunk() -> parquet.Chunk {
             (parquet.Kind.Timestamp(unit: 1, utc: true), parquet.Values.Ints(xs: xs))
         }
         F64    => {
-            let mut xs = List[f64].with_capacity(c.len)
+            let mut xs = List[float].with_capacity(c.len)
             for i in 0..c.len { xs.push(c.fval(i)) }
             (parquet.Kind.Double, parquet.Values.Floats(xs: xs))
         }
@@ -145,14 +143,14 @@ fn (c: Column) chunk() -> parquet.Chunk {
             (parquet.Kind.Bool, parquet.Values.Bools(xs: xs))
         }
         Str    => {
-            let mut text = strbuf()
+            let mut text = ""
             let mut offs = List[u32].with_capacity(c.len + 1)
             offs.push(0)
             for i in 0..c.len {
                 text.push(c.str_at(i))
                 offs.push(text.len() as u32)
             }
-            (parquet.Kind.Text, parquet.Values.Text(text: text.into_string(), offsets: offs))
+            (parquet.Kind.Text, parquet.Values.Text(text: text, offsets: offs))
         }
         Dec(s) => {
             let mut xs = List[i128].with_capacity(c.len)
@@ -168,8 +166,8 @@ fn (c: Column) chunk() -> parquet.Chunk {
 /// STRING in a dictionary, Dec as a DECIMAL(38, scale) in 16 bytes,
 /// Time as a TIMESTAMP of nanoseconds in UTC; a row group per million
 /// rows. What read_parquet reads back as this frame.
-pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> Result[string, Error] {
-    let mut chunks = List[parquet.Chunk]()
+pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> string! {
+    let mut chunks = [parquet.Chunk][]
     for c in f.cols { chunks.push(c.chunk()) }
     return match parquet.encode(chunks, codec) {
         Ok(s)  => Ok(s)
@@ -178,7 +176,7 @@ pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> Res
 }
 
 /// Writes the frame to dst as to_parquet makes it.
-pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -> Result[(), Error] {
+pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -> ()! {
     let data = f.to_parquet(codec)?
     return match dst.write(data) {
         Ok(_)  => Ok(())

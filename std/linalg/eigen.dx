@@ -1,4 +1,4 @@
-// Eigenvalues and eigenvectors in deoxlang: EISPACK's tred2 and tql2
+// Eigenvalues and eigenvectors in deox: EISPACK's tred2 and tql2
 // for a symmetric matrix, Householder's reduction to a tridiagonal one
 // and the implicit QL algorithm, and orthes and hqr2 for any square
 // one, reduction to Hessenberg form and Francis's double-shift QR, as
@@ -14,87 +14,85 @@ import "linalg/blas"
 /// orthonormal eigenvectors.
 pub struct Eigh {
     /// The eigenvalues, ascending: a vector of n.
-    pub values: tensor.Tensor[f64]
+    pub values: tensor.Tensor[float]
     /// The eigenvectors, the k-th in column k: n by n.
-    pub vectors: tensor.Tensor[f64]
+    pub vectors: tensor.Tensor[float]
 }
 
 /// The eigenvalues of a square real matrix, complex in conjugate pairs,
 /// and its eigenvectors.
 pub struct Eig {
-    n: size
+    n: int
     /// The eigenvalues, a real one with a zero imaginary part, and a
     /// complex pair one after the other, the one with the positive
     /// imaginary part first.
-    pub values: List[complex.Complex[f64]]
-    vecs: List[complex.Complex[f64]]
+    pub values: List[complex.Complex[float]]
+    vecs: List[complex.Complex[float]]
 }
 
 /// The eigenvector of the k-th eigenvalue, of unit length.
-pub fn (e: Eig) vector(k: size) -> List[complex.Complex[f64]] {
-    let mut out = List[complex.Complex[f64]].with_capacity(e.n)
+pub fn (e: Eig) vector(k: int) -> List[complex.Complex[float]] {
+    let mut out = List[complex.Complex[float]].with_capacity(e.n)
     for i in 0..e.n { out.push(e.vecs[i * e.n + k]) }
     return out
 }
 
-fn ix(n: int, i: int, j: int) -> size {
-    return (i * n + j) as size
-}
+fn ix(n: int, i: int, j: int) -> int => (i * n + j) as int
 
 /// The eigenvalues and eigenvectors of a symmetric a: LAPACK's dsyev in
 /// a build with -with blas. Only a's lower triangle is read by dsyev,
-/// and all of it by the deoxlang code, so a should be symmetric.
+/// and all of it by the deox code, so a should be symmetric.
 ///
 /// Example:
-///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0][..], [2, 2][..])
+///     let a = tensor.from[float]([2.0, 1.0, 1.0, 2.0], [2, 2])
 ///     let e = linalg.eigh(a) or panic("eigh")
-///     assert(math.abs(e.values.at([0][..]) - 1.0) < 1e-12 && math.abs(e.values.at([1][..]) - 3.0) < 1e-12, "1 and 3")
-pub fn eigh(a: tensor.Tensor[f64]) -> Result[Eigh, Error] {
+///     assert(math.abs(e.values.at([0]) - 1.0) < 1e-12 && math.abs(e.values.at([1]) - 3.0) < 1e-12, "1 and 3")
+pub fn eigh(a: tensor.Tensor[float]) -> Eigh! {
     let n = want_square(a, "eigh's a")
     if blas.linked() {
-        let mut v = a.copy().into_list()
-        let mut w = List[f64].filled(n, 0.0)
+        let mut v = a.into_list()
+        let mut w = List[float].filled(n, 0.0)
         let info = blas.dsyev(true, n, &v[..], &w[..])
         if info != 0 { return Err(Error.NotConverged(info)) }
-        return Ok(Eigh{ values: tensor.from_list(w, [n][..]), vectors: tensor.from_list(v, [n, n][..]) })
+        return Ok(Eigh{ values: tensor.from_list(w, [n]), vectors: tensor.from_list(v, [n, n]) })
     }
     return portable_eigh(a)
 }
 
-fn portable_eigh(a: tensor.Tensor[f64]) -> Result[Eigh, Error] {
+fn portable_eigh(a: tensor.Tensor[float]) -> Eigh! {
     let n = a.shape()[0]
-    let mut v = a.copy().into_list()
-    let mut d = List[f64].filled(n, 0.0)
-    let mut e = List[f64].filled(n, 0.0)
+    let mut v = a.into_list()
+    let mut d = List[float].filled(n, 0.0)
+    let mut e = List[float].filled(n, 0.0)
     if n > 0 {
         tred2(n as int, &v, &d, &e)
         tql2(n as int, &v, &d, &e)?
     }
-    return Ok(Eigh{ values: tensor.from_list(d, [n][..]), vectors: tensor.from_list(v, [n, n][..]) })
+    return Ok(Eigh{ values: tensor.from_list(d, [n]), vectors: tensor.from_list(v, [n, n]) })
 }
 
 // Householder's reduction of the symmetric v to tridiagonal form: the
 // diagonal into d, the subdiagonal into e[1..], and the transformation
 // into v.
-fn tred2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) {
-    for j in 0..n { d[j as size] = v[ix(n, n - 1, j)] }
+fn tred2(n: int, v: mut List[float], d: mut List[float], e: mut List[float]) {
+    for j in 0..n { d[j as int] = v[ix(n, n - 1, j)] }
     let mut i = n - 1
     while i > 0 {
-        let iz = i as size
+        let iz = i as int
         let mut scale = 0.0
         let mut h = 0.0
-        for k in 0..i { scale = scale + math.abs(d[k as size]) }
+        for k in 0..i { scale = scale + math.abs(d[k as int]) }
         if scale == 0.0 {
             e[iz] = d[iz - 1]
             for j in 0..i {
-                d[j as size] = v[ix(n, i - 1, j)]
+                d[j as int] = v[ix(n, i - 1, j)]
                 v[ix(n, i, j)] = 0.0
                 v[ix(n, j, i)] = 0.0
             }
         } else {
             for k in 0..i {
-                d[k as size] = d[k as size] / scale
-                h = h + d[k as size] * d[k as size]
+                d[k as int] = d[k as int] / scale
+                h = h + d[k as int] * d[k as int]
             }
             let mut f = d[iz - 1]
             let mut g = math.sqrt(h)
@@ -102,29 +100,29 @@ fn tred2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) {
             e[iz] = scale * g
             h = h - f * g
             d[iz - 1] = f - g
-            for j in 0..i { e[j as size] = 0.0 }
+            for j in 0..i { e[j as int] = 0.0 }
             for j in 0..i {
-                f = d[j as size]
+                f = d[j as int]
                 v[ix(n, j, i)] = f
-                g = e[j as size] + v[ix(n, j, j)] * f
+                g = e[j as int] + v[ix(n, j, j)] * f
                 for k in j + 1..i {
-                    g = g + v[ix(n, k, j)] * d[k as size]
-                    e[k as size] = e[k as size] + v[ix(n, k, j)] * f
+                    g = g + v[ix(n, k, j)] * d[k as int]
+                    e[k as int] = e[k as int] + v[ix(n, k, j)] * f
                 }
-                e[j as size] = g
+                e[j as int] = g
             }
             f = 0.0
             for j in 0..i {
-                e[j as size] = e[j as size] / h
-                f = f + e[j as size] * d[j as size]
+                e[j as int] = e[j as int] / h
+                f = f + e[j as int] * d[j as int]
             }
             let hh = f / (h + h)
-            for j in 0..i { e[j as size] = e[j as size] - hh * d[j as size] }
+            for j in 0..i { e[j as int] = e[j as int] - hh * d[j as int] }
             for j in 0..i {
-                f = d[j as size]
-                g = e[j as size]
-                for k in j..i { v[ix(n, k, j)] = v[ix(n, k, j)] - (f * e[k as size] + g * d[k as size]) }
-                d[j as size] = v[ix(n, i - 1, j)]
+                f = d[j as int]
+                g = e[j as int]
+                for k in j..i { v[ix(n, k, j)] = v[ix(n, k, j)] - (f * e[k as int] + g * d[k as int]) }
+                d[j as int] = v[ix(n, i - 1, j)]
                 v[ix(n, i, j)] = 0.0
             }
         }
@@ -132,22 +130,22 @@ fn tred2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) {
         i -= 1
     }
     // Accumulate the transformations.
-    for i in 0..n - 1 {
-        v[ix(n, n - 1, i)] = v[ix(n, i, i)]
-        v[ix(n, i, i)] = 1.0
-        let h = d[(i + 1) as size]
+    for col in 0..n - 1 {
+        v[ix(n, n - 1, col)] = v[ix(n, col, col)]
+        v[ix(n, col, col)] = 1.0
+        let h = d[(col + 1) as int]
         if h != 0.0 {
-            for k in 0..i + 1 { d[k as size] = v[ix(n, k, i + 1)] / h }
-            for j in 0..i + 1 {
+            for k in 0..col + 1 { d[k as int] = v[ix(n, k, col + 1)] / h }
+            for j in 0..col + 1 {
                 let mut g = 0.0
-                for k in 0..i + 1 { g = g + v[ix(n, k, i + 1)] * v[ix(n, k, j)] }
-                for k in 0..i + 1 { v[ix(n, k, j)] = v[ix(n, k, j)] - g * d[k as size] }
+                for k in 0..col + 1 { g = g + v[ix(n, k, col + 1)] * v[ix(n, k, j)] }
+                for k in 0..col + 1 { v[ix(n, k, j)] = v[ix(n, k, j)] - g * d[k as int] }
             }
         }
-        for k in 0..i + 1 { v[ix(n, k, i + 1)] = 0.0 }
+        for k in 0..col + 1 { v[ix(n, k, col + 1)] = 0.0 }
     }
     for j in 0..n {
-        d[j as size] = v[ix(n, n - 1, j)]
+        d[j as int] = v[ix(n, n - 1, j)]
         v[ix(n, n - 1, j)] = 0.0
     }
     v[ix(n, n - 1, n - 1)] = 1.0
@@ -156,20 +154,20 @@ fn tred2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) {
 
 // The implicit QL algorithm on the tridiagonal d and e, accumulating
 // into v; the eigenvalues sorted ascending with their vectors.
-fn tql2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[(), Error] {
-    for i in 1..n { e[(i - 1) as size] = e[i as size] }
-    e[(n - 1) as size] = 0.0
+fn tql2(n: int, v: mut List[float], d: mut List[float], e: mut List[float]) -> ()! {
+    for i in 1..n { e[(i - 1) as int] = e[i as int] }
+    e[(n - 1) as int] = 0.0
     let mut f = 0.0
     let mut tst1 = 0.0
     let eps = math.pow(2.0, -52.0)
     let limit = 30 * n
     for l in 0..n {
-        let lz = l as size
+        let lz = l as int
         let t = math.abs(d[lz]) + math.abs(e[lz])
         if t > tst1 { tst1 = t }
         let mut m = l
         while m < n {
-            if math.abs(e[m as size]) <= eps * tst1 { break }
+            if math.abs(e[m as int]) <= eps * tst1 { break }
             m += 1
         }
         if m > l {
@@ -185,9 +183,9 @@ fn tql2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[
                 d[lz + 1] = e[lz] * (p + r)
                 let dl1 = d[lz + 1]
                 let mut h = g - d[lz]
-                for i in l + 2..n { d[i as size] = d[i as size] - h }
+                for i in l + 2..n { d[i as int] = d[i as int] - h }
                 f = f + h
-                p = d[m as size]
+                p = d[m as int]
                 let mut c = 1.0
                 let mut c2 = c
                 let mut c3 = c
@@ -196,7 +194,7 @@ fn tql2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[
                 let mut s2 = 0.0
                 let mut i = m - 1
                 while i >= l {
-                    let iz = i as size
+                    let iz = i as int
                     c3 = c2
                     c2 = c
                     s2 = s
@@ -227,16 +225,16 @@ fn tql2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[
     // Sort the eigenvalues ascending, and their vectors with them.
     for i in 0..n - 1 {
         let mut k = i
-        let mut p = d[i as size]
+        let mut p = d[i as int]
         for j in i + 1..n {
-            if d[j as size] < p {
+            if d[j as int] < p {
                 k = j
-                p = d[j as size]
+                p = d[j as int]
             }
         }
         if k != i {
-            d[k as size] = d[i as size]
-            d[i as size] = p
+            d[k as int] = d[i as int]
+            d[i as int] = p
             for j in 0..n {
                 let x = v[ix(n, j, i)]
                 v[ix(n, j, i)] = v[ix(n, j, k)]
@@ -253,16 +251,16 @@ fn tql2(n: int, v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[
 /// between the two builds.
 ///
 /// Example:
-///     let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0][..], [2, 2][..])
+///     let r = tensor.from[float]([0.0, -1.0, 1.0, 0.0], [2, 2])
 ///     let e = linalg.eig(r) or panic("eig")
 ///     assert(math.abs(e.values[0].im - 1.0) < 1e-12 && math.abs(e.values[1].im + 1.0) < 1e-12, "i and -i")
-pub fn eig(a: tensor.Tensor[f64]) -> Result[Eig, Error] {
+pub fn eig(a: tensor.Tensor[float]) -> Eig! {
     let n = want_square(a, "eig's a")
     if blas.linked() {
-        let mut wr = List[f64].filled(n, 0.0)
-        let mut wi = List[f64].filled(n, 0.0)
-        let mut v = List[f64].filled(n * n, 0.0)
-        let mut h = a.copy().into_list()
+        let mut wr = List[float].filled(n, 0.0)
+        let mut wi = List[float].filled(n, 0.0)
+        let mut v = List[float].filled(n * n, 0.0)
+        let mut h = a.into_list()
         let info = blas.dgeev(n, &h[..], &wr[..], &wi[..], &v[..])
         if info != 0 { return Err(Error.NotConverged(info)) }
         return Ok(unpack(n, wr[..], wi[..], v[..]))
@@ -270,13 +268,13 @@ pub fn eig(a: tensor.Tensor[f64]) -> Result[Eig, Error] {
     return portable_eig(a)
 }
 
-fn portable_eig(a: tensor.Tensor[f64]) -> Result[Eig, Error] {
+fn portable_eig(a: tensor.Tensor[float]) -> Eig! {
     let n = a.shape()[0]
-    let mut wr = List[f64].filled(n, 0.0)
-    let mut wi = List[f64].filled(n, 0.0)
-    let mut v = List[f64].filled(n * n, 0.0)
+    let mut wr = List[float].filled(n, 0.0)
+    let mut wi = List[float].filled(n, 0.0)
+    let mut v = List[float].filled(n * n, 0.0)
     if n > 0 {
-        let mut h = a.copy().into_list()
+        let mut h = a.into_list()
         let nn = n as int
         orthes(nn, &h, &v)
         hqr2(nn, &h, &v, &wr, &wi)?
@@ -287,11 +285,11 @@ fn portable_eig(a: tensor.Tensor[f64]) -> Result[Eig, Error] {
 // The eigenvalues and unit vectors from the packing LAPACK and EISPACK
 // share: a real eigenvalue's vector in its column, a pair's real and
 // imaginary parts in the columns of the pair, the first with wi > 0.
-fn unpack(n: size, wr: []f64, wi: []f64, v: []f64) -> Eig {
-    let mut values = List[complex.Complex[f64]].with_capacity(n)
-    let mut vecs = List[complex.Complex[f64]].filled(n * n, complex.of(0.0, 0.0))
+fn unpack(n: int, wr: []float, wi: []float, v: []float) -> Eig {
+    let mut values = List[complex.Complex[float]].with_capacity(n)
+    let mut vecs = List[complex.Complex[float]].filled(n * n, complex.of(0.0, 0.0))
     for k in 0..n { values.push(complex.of(wr[k], wi[k])) }
-    let mut k: size = 0
+    let mut k: int = 0
     while k < n {
         if wi[k] == 0.0 || k + 1 == n {
             let mut s = 0.0
@@ -317,46 +315,46 @@ fn unpack(n: size, wr: []f64, wi: []f64, v: []f64) -> Eig {
 
 // The reduction of h to upper Hessenberg form by orthogonal similarity
 // transformations, accumulated into v.
-fn orthes(n: int, h: mut List[f64], v: mut List[f64]) {
+fn orthes(n: int, h: mut List[float], v: mut List[float]) {
     let low = 0
     let high = n - 1
-    let mut ort = List[f64].filled(n as size, 0.0)
+    let mut ort = List[float].filled(n as int, 0.0)
     for m in low + 1..high {
         let mut scale = 0.0
         for i in m..high + 1 { scale = scale + math.abs(h[ix(n, i, m - 1)]) }
         if scale != 0.0 {
             let mut hh = 0.0
-            let mut i = high
-            while i >= m {
-                ort[i as size] = h[ix(n, i, m - 1)] / scale
-                hh = hh + ort[i as size] * ort[i as size]
-                i -= 1
+            let mut row = high
+            while row >= m {
+                ort[row as int] = h[ix(n, row, m - 1)] / scale
+                hh = hh + ort[row as int] * ort[row as int]
+                row -= 1
             }
             let mut g = math.sqrt(hh)
-            if ort[m as size] > 0.0 { g = 0.0 - g }
-            hh = hh - ort[m as size] * g
-            ort[m as size] = ort[m as size] - g
+            if ort[m as int] > 0.0 { g = 0.0 - g }
+            hh = hh - ort[m as int] * g
+            ort[m as int] = ort[m as int] - g
             for j in m..n {
                 let mut f = 0.0
-                let mut i = high
-                while i >= m {
-                    f = f + ort[i as size] * h[ix(n, i, j)]
-                    i -= 1
+                let mut r = high
+                while r >= m {
+                    f = f + ort[r as int] * h[ix(n, r, j)]
+                    r -= 1
                 }
                 f = f / hh
-                for i in m..high + 1 { h[ix(n, i, j)] = h[ix(n, i, j)] - f * ort[i as size] }
+                for i in m..high + 1 { h[ix(n, i, j)] = h[ix(n, i, j)] - f * ort[i as int] }
             }
             for i in 0..high + 1 {
                 let mut f = 0.0
-                let mut j = high
-                while j >= m {
-                    f = f + ort[j as size] * h[ix(n, i, j)]
-                    j -= 1
+                let mut c = high
+                while c >= m {
+                    f = f + ort[c as int] * h[ix(n, i, c)]
+                    c -= 1
                 }
                 f = f / hh
-                for j in m..high + 1 { h[ix(n, i, j)] = h[ix(n, i, j)] - f * ort[j as size] }
+                for j in m..high + 1 { h[ix(n, i, j)] = h[ix(n, i, j)] - f * ort[j as int] }
             }
-            ort[m as size] = scale * ort[m as size]
+            ort[m as int] = scale * ort[m as int]
             h[ix(n, m, m - 1)] = scale * g
         }
     }
@@ -366,30 +364,26 @@ fn orthes(n: int, h: mut List[f64], v: mut List[f64]) {
     let mut m = high - 1
     while m >= low + 1 {
         if h[ix(n, m, m - 1)] != 0.0 {
-            for i in m + 1..high + 1 { ort[i as size] = h[ix(n, i, m - 1)] }
+            for i in m + 1..high + 1 { ort[i as int] = h[ix(n, i, m - 1)] }
             for j in m..high + 1 {
                 let mut g = 0.0
-                for i in m..high + 1 { g = g + ort[i as size] * v[ix(n, i, j)] }
-                g = (g / ort[m as size]) / h[ix(n, m, m - 1)]
-                for i in m..high + 1 { v[ix(n, i, j)] = v[ix(n, i, j)] + g * ort[i as size] }
+                for i in m..high + 1 { g = g + ort[i as int] * v[ix(n, i, j)] }
+                g = (g / ort[m as int]) / h[ix(n, m, m - 1)]
+                for i in m..high + 1 { v[ix(n, i, j)] = v[ix(n, i, j)] + g * ort[i as int] }
             }
         }
         m -= 1
     }
 }
 
-fn imin(a: int, b: int) -> int {
-    return if a < b { a } else { b }
-}
+fn imin(a: int, b: int) -> int => if a < b { a } else { b }
 
-fn fmax(a: f64, b: f64) -> f64 {
-    return if a > b { a } else { b }
-}
+fn fmax(a: float, b: float) -> float => if a > b { a } else { b }
 
 // Francis's double-shift QR on the Hessenberg h, accumulating into v,
 // then the back-substitution for the eigenvectors: the eigenvalues into
 // wr and wi, the vectors into v, packed as LAPACK packs them.
-fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut List[f64]) -> Result[(), Error] {
+fn hqr2(nn: int, h: mut List[float], v: mut List[float], d: mut List[float], e: mut List[float]) -> ()! {
     let mut n = nn - 1
     let low = 0
     let high = nn - 1
@@ -424,8 +418,8 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
         if l == n {
             // One root found.
             h[ix(nn, n, n)] = h[ix(nn, n, n)] + exshift
-            d[n as size] = h[ix(nn, n, n)]
-            e[n as size] = 0.0
+            d[n as int] = h[ix(nn, n, n)]
+            e[n as int] = 0.0
             n -= 1
             iter = 0
         } else if l == n - 1 {
@@ -440,11 +434,11 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
             if q >= 0.0 {
                 // A real pair.
                 z = if p >= 0.0 { p + z } else { p - z }
-                d[(n - 1) as size] = x + z
-                d[n as size] = d[(n - 1) as size]
-                if z != 0.0 { d[n as size] = x - w / z }
-                e[(n - 1) as size] = 0.0
-                e[n as size] = 0.0
+                d[(n - 1) as int] = x + z
+                d[n as int] = d[(n - 1) as int]
+                if z != 0.0 { d[n as int] = x - w / z }
+                e[(n - 1) as int] = 0.0
+                e[n as int] = 0.0
                 x = h[ix(nn, n, n - 1)]
                 s = math.abs(x) + math.abs(z)
                 p = x / s
@@ -469,10 +463,10 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
                 }
             } else {
                 // A complex pair.
-                d[(n - 1) as size] = x + p
-                d[n as size] = x + p
-                e[(n - 1) as size] = z
-                e[n as size] = 0.0 - z
+                d[(n - 1) as int] = x + p
+                d[n as int] = x + p
+                e[(n - 1) as int] = z
+                e[n as int] = 0.0 - z
             }
             n = n - 2
             iter = 0
@@ -597,8 +591,8 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
     if norm == 0.0 { return Ok(()) }
     n = nn - 1
     while n >= 0 {
-        p = d[n as size]
-        q = e[n as size]
+        p = d[n as int]
+        q = e[n as int]
         if q == 0.0 {
             // A real vector.
             let mut l = n
@@ -608,18 +602,18 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
                 w = h[ix(nn, i, i)] - p
                 r = 0.0
                 for j in l..n + 1 { r = r + h[ix(nn, i, j)] * h[ix(nn, j, n)] }
-                if e[i as size] < 0.0 {
+                if e[i as int] < 0.0 {
                     z = w
                     s = r
                 } else {
                     l = i
-                    if e[i as size] == 0.0 {
+                    if e[i as int] == 0.0 {
                         h[ix(nn, i, n)] = if w != 0.0 { (0.0 - r) / w } else { (0.0 - r) / (eps * norm) }
                     } else {
                         // Solve the real equations.
                         x = h[ix(nn, i, i + 1)]
                         y = h[ix(nn, i + 1, i)]
-                        q = (d[i as size] - p) * (d[i as size] - p) + e[i as size] * e[i as size]
+                        q = (d[i as int] - p) * (d[i as int] - p) + e[i as int] * e[i as int]
                         t = (x * s - z * r) / q
                         h[ix(nn, i, n)] = t
                         h[ix(nn, i + 1, n)] = if math.abs(x) > math.abs(z) { (0.0 - r - w * t) / x } else { (0.0 - s - y * t) / z }
@@ -654,13 +648,13 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
                     sa = sa + h[ix(nn, i, j)] * h[ix(nn, j, n)]
                 }
                 w = h[ix(nn, i, i)] - p
-                if e[i as size] < 0.0 {
+                if e[i as int] < 0.0 {
                     z = w
                     r = ra
                     s = sa
                 } else {
                     l = i
-                    if e[i as size] == 0.0 {
+                    if e[i as int] == 0.0 {
                         let (cr, ci) = cdiv(0.0 - ra, 0.0 - sa, w, q)
                         h[ix(nn, i, n - 1)] = cr
                         h[ix(nn, i, n)] = ci
@@ -668,8 +662,8 @@ fn hqr2(nn: int, h: mut List[f64], v: mut List[f64], d: mut List[f64], e: mut Li
                         // Solve the complex equations.
                         x = h[ix(nn, i, i + 1)]
                         y = h[ix(nn, i + 1, i)]
-                        let mut vr = (d[i as size] - p) * (d[i as size] - p) + e[i as size] * e[i as size] - q * q
-                        let vi = (d[i as size] - p) * 2.0 * q
+                        let mut vr = (d[i as int] - p) * (d[i as int] - p) + e[i as int] * e[i as int] - q * q
+                        let vi = (d[i as int] - p) * 2.0 * q
                         if vr == 0.0 && vi == 0.0 {
                             vr = eps * norm * (math.abs(w) + math.abs(q) + math.abs(x) + math.abs(y) + math.abs(z))
                         }

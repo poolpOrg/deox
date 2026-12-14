@@ -12,7 +12,7 @@ const stdRoot = "../../std"
 
 func needCC(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+	if _, err := exec.LookPath(target.HostCCEnv(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
 	}
 }
@@ -116,7 +116,7 @@ func TestGraderFails(t *testing.T) {
 	}
 
 	g = grade("unchecked", nil)
-	if g.Checked || !strings.Contains(g.Output, "unchecked/add.dx:3:7: expected end of statement, found :=") {
+	if g.Checked || !strings.Contains(g.Output, "unchecked/add.dx:3:7: a binding is declared with let: let s = ..., or let mut s = ... to change it") {
 		t.Errorf("unchecked: want the checker's error, by the file's name; got %+v", g)
 	}
 

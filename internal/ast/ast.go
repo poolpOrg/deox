@@ -1,4 +1,4 @@
-// Package ast defines the syntax tree of deoxlang as produced by the
+// Package ast defines the syntax tree of deox as produced by the
 // parser. Nothing here is resolved or typed; names are strings and every
 // position refers back to the source.
 package ast
@@ -107,9 +107,10 @@ type Param struct {
 	// is T as written, the callee sees a []T, and a call packs what it
 	// passes there.
 	Variadic bool
-	// Shared marks `tile: shared [N]T`, a kernel's workgroup memory
+	// Shared marks `tile: group [N]T`, a kernel's workgroup memory
 	// (docs/gpu.md): Mode is Mut, and gpu.Device.run takes no argument
-	// for it.
+	// for it. It was written `shared [N]T` before #608 step 12 made
+	// shared the handle's keyword.
 	Shared bool
 	// Default is the expression of `p: T = expr`, evaluated for each
 	// call that leaves the argument out.
@@ -118,7 +119,7 @@ type Param struct {
 
 func (p *Param) Pos() token.Pos { return p.At }
 
-// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: size`.
+// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: int`.
 type TypeParam struct {
 	At     token.Pos
 	Name   string
@@ -143,19 +144,47 @@ type FuncDecl struct {
 	Receiver *Param // nil for a plain function
 	// Owner is the type an associated function is declared on, with the
 	// names it gives the type's parameters: `fn List[T].filled(...)`.
-	Owner        *NamedType
-	Name         string
-	TypeParams   []*TypeParam
-	ParamsAt     token.Pos // the parenthesis that opens the parameters
-	Params       []*Param
-	Variadic     bool      // extern only: a trailing `...`, C's variadic part
-	ParamsEnd    token.Pos // the parenthesis that closes the parameters
-	Result       Type      // nil: returns nothing, cannot fail
-	ResultBorrow bool      // `-> borrow T`: the result is a borrow (SPEC §2.9)
-	ResultMut    bool      // `-> borrow mut T`: a mutable borrow, of index_mut's receiver
-	From         string    // parameter the returned borrow derives from
-	Where        []*Constraint
-	Body         *Block
+	Owner      *NamedType
+	Name       string
+	TypeParams []*TypeParam
+	ParamsAt   token.Pos // the parenthesis that opens the parameters
+	Params     []*Param
+	Variadic   bool      // extern only: a trailing `...`, C's variadic part
+	ParamsEnd  token.Pos // the parenthesis that closes the parameters
+	Result     Type      // nil: returns nothing, cannot fail; -> borrow T is a *BorrowType
+	ResultMut  bool      // `-> mut E`: index_mut's place in its mut receiver
+	From       string    // parameter the returned borrow derives from
+
+	// A Result written `-> borrow T` is the type borrow T: what an arena
+	// made, or, of another type, a borrowed result until #608 step 11's
+	// part 7 (SPEC §2.9). FromAt is the word from, FromEnd the token
+	// after its parameter's name: where a fix that takes the words out
+	// edits.
+	FromAt, FromEnd token.Pos
+
+	Where []*Constraint
+	Body  *Block
+	// Asm is the body of a function written in assembly,
+	// extern "c" fn f(...) asm { blocks } (docs/asm.md): the blocks,
+	// with no Body.
+	Asm *AsmStmt
+	// Arrow is the => of a body written after it: `=> x`, whose Body the
+	// parser makes at Arrow as `{ return x }` in a function with a
+	// result, or as `{ x }` in one without, where x may also be one
+	// assignment or send, as in a match arm; so that it is checked and
+	// compiled as the block it stands for. Or `=> { ... }`, whose Body
+	// is the block written, opening after Arrow. It is not valid for a
+	// body written as a block alone.
+	Arrow token.Pos
+}
+
+// ArrowBody returns the one statement of d's body when it is written
+// => x: a return of x, or x as a statement.
+func (d *FuncDecl) ArrowBody() (Stmt, bool) {
+	if !d.Arrow.IsValid() || d.Body == nil || d.Body.At != d.Arrow || len(d.Body.Stmts) != 1 {
+		return nil, false
+	}
+	return d.Body.Stmts[0], true
 }
 
 // Field is a struct field or an enum variant payload field.
@@ -207,7 +236,10 @@ type InterfaceDecl struct {
 	Pub        bool
 	Name       string
 	TypeParams []*TypeParam
-	AssocTypes []string
+	// AssocTypes are the interface's associated types, `type Item` or
+	// with bounds every implementer's binding meets, `type Failure:
+	// Error` (#1441).
+	AssocTypes []*TypeParam
 	Methods    []*FuncDecl
 	End        token.Pos // the closing brace
 }
@@ -323,7 +355,7 @@ type Type interface {
 }
 
 // ConstType is an integer constant written as a type argument, the 4 of
-// `Simd[f32, 4]`: what a constant parameter `N: size` takes.
+// `Simd[f32, 4]`: what a constant parameter `N: int` takes.
 type ConstType struct {
 	At  token.Pos
 	Lit string
@@ -346,6 +378,13 @@ type NamedType struct {
 	Args []Type
 	Unit UnitExpr
 	End  token.Pos // the closing bracket, when there are arguments
+}
+
+// KnownType is a type the checker resolves itself, standing in the
+// code it builds for a literal (a CollectionLit's lowering), which no
+// source spells.
+type KnownType struct {
+	At token.Pos
 }
 
 // ArrayType is `[N]T`.
@@ -373,6 +412,9 @@ type RefType struct {
 	At   token.Pos
 	Mut  bool
 	Elem Type
+	// Shared is `shared T`, spelt so: the handle of #608 step 12, read
+	// as `ref mut T` while the tree moves to it (docs/shared.md).
+	Shared bool
 }
 
 // WeakType is `weak T` or `weak mut T`.
@@ -401,6 +443,20 @@ type FuncType struct {
 	Result    Type
 }
 
+// OptionalType is `T?`, Option[T]. The suffix applies to the whole
+// type to its left: `chan T?` is an optional channel (SPEC §1).
+type OptionalType struct {
+	Elem Type
+	End  token.Pos // the ?
+}
+
+// FallibleType is `T!`, Result[T, Error] with Error as it is named
+// where the type is written: the package's own, else the prelude's.
+type FallibleType struct {
+	Elem Type
+	End  token.Pos // the !
+}
+
 // PtrType is `*T` or `*mut T`, unsafe only.
 type PtrType struct {
 	At   token.Pos
@@ -408,32 +464,38 @@ type PtrType struct {
 	Elem Type
 }
 
-func (t *NamedType) Pos() token.Pos   { return t.At }
-func (t *ConstType) Pos() token.Pos   { return t.At }
-func (t *UnitArgType) Pos() token.Pos { return t.At }
-func (t *ArrayType) Pos() token.Pos   { return t.At }
-func (t *SliceType) Pos() token.Pos   { return t.At }
-func (t *TupleType) Pos() token.Pos   { return t.At }
-func (t *RefType) Pos() token.Pos     { return t.At }
-func (t *WeakType) Pos() token.Pos    { return t.At }
-func (t *ChanType) Pos() token.Pos    { return t.At }
-func (t *FuncType) Pos() token.Pos    { return t.At }
-func (t *PtrType) Pos() token.Pos     { return t.At }
+func (t *NamedType) Pos() token.Pos    { return t.At }
+func (t *ConstType) Pos() token.Pos    { return t.At }
+func (t *UnitArgType) Pos() token.Pos  { return t.At }
+func (t *ArrayType) Pos() token.Pos    { return t.At }
+func (t *KnownType) Pos() token.Pos    { return t.At }
+func (t *SliceType) Pos() token.Pos    { return t.At }
+func (t *TupleType) Pos() token.Pos    { return t.At }
+func (t *RefType) Pos() token.Pos      { return t.At }
+func (t *WeakType) Pos() token.Pos     { return t.At }
+func (t *ChanType) Pos() token.Pos     { return t.At }
+func (t *FuncType) Pos() token.Pos     { return t.At }
+func (t *PtrType) Pos() token.Pos      { return t.At }
+func (t *OptionalType) Pos() token.Pos { return t.Elem.Pos() }
+func (t *FallibleType) Pos() token.Pos { return t.Elem.Pos() }
 
-func (*NamedType) typeNode()   {}
-func (*ConstType) typeNode()   {}
-func (*UnitArgType) typeNode() {}
-func (*BoundSet) typeNode()    {}
-func (*BoundParam) typeNode()  {}
-func (*BorrowType) typeNode()  {}
-func (*ArrayType) typeNode()   {}
-func (*SliceType) typeNode()   {}
-func (*TupleType) typeNode()   {}
-func (*RefType) typeNode()     {}
-func (*WeakType) typeNode()    {}
-func (*ChanType) typeNode()    {}
-func (*FuncType) typeNode()    {}
-func (*PtrType) typeNode()     {}
+func (*NamedType) typeNode()    {}
+func (*ConstType) typeNode()    {}
+func (*UnitArgType) typeNode()  {}
+func (*BoundSet) typeNode()     {}
+func (*BoundParam) typeNode()   {}
+func (*BorrowType) typeNode()   {}
+func (*ArrayType) typeNode()    {}
+func (*KnownType) typeNode()    {}
+func (*SliceType) typeNode()    {}
+func (*TupleType) typeNode()    {}
+func (*RefType) typeNode()      {}
+func (*WeakType) typeNode()     {}
+func (*ChanType) typeNode()     {}
+func (*FuncType) typeNode()     {}
+func (*PtrType) typeNode()      {}
+func (*OptionalType) typeNode() {}
+func (*FallibleType) typeNode() {}
 
 // ---------------------------------------------------------------------------
 // Statements
@@ -450,6 +512,10 @@ type Block struct {
 	At    token.Pos
 	Stmts []Stmt
 	End   token.Pos
+	// Arrow marks the body of an if, an else, a for or a while written
+	// `=> stmt` (SYNTAX §8): At is the =>, and Stmts the one statement,
+	// the block it stands for. A function's is FuncDecl.Arrow.
+	Arrow bool
 }
 
 // ExprStmt is an expression used as a statement.
@@ -528,6 +594,14 @@ type ForStmt struct {
 	Pattern Pattern
 	Iter    Expr
 	Body    *Block
+	// Comma is set for for i, x in xs, Go's spelling, read as the tuple
+	// pattern (i, x) for the checker to say what deox writes (#1540).
+	Comma token.Pos
+	// Enumerate is set by the checker for for (i, x) in enumerate(xs)
+	// over a List, a slice or an array: the call as written, with Iter
+	// then xs itself, walked as for x in xs walks it, borrowed, the
+	// index beside each element (#1540).
+	Enumerate *CallExpr
 }
 
 // WhileStmt is `while cond { }` or `while let pat = cond { }`.
@@ -609,7 +683,7 @@ type AsmItemKind int
 
 const (
 	AsmTemplate AsmItemKind = iota // "instructions"
-	AsmOperand                     // [name =] dir(class or "reg") expr [=> place]
+	AsmOperand                     // [name =] dir(class or "reg") expr [=> place], or name = sym(f), name = const(e)
 	AsmClobber                     // clobber("rcx", ...)
 	AsmOptions                     // options(nomem, ...)
 )
@@ -624,7 +698,8 @@ type AsmWord struct {
 // AsmItem is one line of an asm block. A template line has Text; an
 // operand has Dir (in, out, lateout or inout), Class or Reg, X (the
 // input, or the place written) and, for `inout(R) e => p`, Out; a
-// clobber has Regs; an options line has Opts.
+// clobber has Regs; an options line has Opts. With Dir sym or const,
+// an operand names a symbol or a constant, X, and has no register.
 type AsmItem struct {
 	At     token.Pos
 	Kind   AsmItemKind
@@ -805,6 +880,9 @@ type CallExpr struct {
 	// As marks a conversion written x as T: Fun is T, a TypeExpr, and
 	// Args holds x alone.
 	As bool
+	// Downcast marks x as? T, with As set too: the interface value x
+	// read as the concrete type T, an Option[T] that borrows from x.
+	Downcast bool
 	// Defaults is filled in by the checker: one call per parameter the
 	// call leaves to its default, in parameter order, so that whatever
 	// walks the tree sees the code the call runs.
@@ -854,13 +932,36 @@ type TupleLit struct {
 	End   token.Pos // the closing parenthesis
 }
 
-// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` / `[]T{a, b}` with an explicit
-// type; `[N]T{}` is a zeroed array.
+// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` with an explicit type;
+// `[N]T{}` is a zeroed array.
 type ArrayLit struct {
 	At    token.Pos
 	Type  Type // nil for the untyped form
 	Elems []Expr
 	End   token.Pos // the closing bracket or brace
+}
+
+// CollKind says what a CollectionLit makes.
+type CollKind int
+
+const (
+	ListColl CollKind = iota // [T][a, b]
+	SetColl                  // [T]{a, b}
+	MapColl                  // [K, V]{k: v}
+)
+
+// CollectionLit is a list, set or map literal (SPEC §4.2): `[T][a, b]`,
+// `[T]{a, b}` and `[K, V]{k: v}`, or `[]{a, b}` and `[]{k: v}` with the
+// types left out, when Types is nil. Elems are a list's or a set's
+// elements and a map's keys; Values are a map's values.
+type CollectionLit struct {
+	At     token.Pos
+	Kind   CollKind
+	Types  []Type
+	Elems  []Expr
+	Values []Expr
+	Open   token.Pos // the bracket or brace that opens the elements
+	End    token.Pos // the closing bracket or brace
 }
 
 // ParenExpr is `(x)`.
@@ -942,6 +1043,8 @@ type RefExpr struct {
 	At  token.Pos
 	Mut bool
 	X   Expr
+	// Shared is `shared x`, read as `ref mut x` (RefType.Shared).
+	Shared bool
 }
 
 // WeakExpr is `weak x`: a non-owning handle on the box x refers to.
@@ -966,53 +1069,55 @@ type ChanExpr struct {
 // allowed, such as a generic argument or a conversion target.
 type TypeExpr struct{ T Type }
 
-func (e *Ident) Pos() token.Pos        { return e.At }
-func (e *BasicLit) Pos() token.Pos     { return e.At }
-func (e *FString) Pos() token.Pos      { return e.At }
-func (e *CmdLit) Pos() token.Pos       { return e.Start }
-func (e *UnaryExpr) Pos() token.Pos    { return e.At }
-func (e *BinaryExpr) Pos() token.Pos   { return e.At }
-func (e *RangeExpr) Pos() token.Pos    { return e.At }
-func (e *CallExpr) Pos() token.Pos     { return e.At }
-func (e *IndexExpr) Pos() token.Pos    { return e.At }
-func (e *SelectorExpr) Pos() token.Pos { return e.At }
-func (e *StructLit) Pos() token.Pos    { return e.At }
-func (e *TupleLit) Pos() token.Pos     { return e.At }
-func (e *ArrayLit) Pos() token.Pos     { return e.At }
-func (e *ParenExpr) Pos() token.Pos    { return e.At }
-func (e *FuncLit) Pos() token.Pos      { return e.At }
-func (e *IfExpr) Pos() token.Pos       { return e.If.At }
-func (e *MatchExpr) Pos() token.Pos    { return e.At }
-func (e *BlockExpr) Pos() token.Pos    { return e.Block.At }
-func (e *TryExpr) Pos() token.Pos      { return e.At }
-func (e *OrExpr) Pos() token.Pos       { return e.At }
-func (e *ControlExpr) Pos() token.Pos  { return e.At }
-func (e *ChanExpr) Pos() token.Pos     { return e.At }
-func (e *TypeExpr) Pos() token.Pos     { return e.T.Pos() }
+func (e *Ident) Pos() token.Pos         { return e.At }
+func (e *BasicLit) Pos() token.Pos      { return e.At }
+func (e *FString) Pos() token.Pos       { return e.At }
+func (e *CmdLit) Pos() token.Pos        { return e.Start }
+func (e *UnaryExpr) Pos() token.Pos     { return e.At }
+func (e *BinaryExpr) Pos() token.Pos    { return e.At }
+func (e *RangeExpr) Pos() token.Pos     { return e.At }
+func (e *CallExpr) Pos() token.Pos      { return e.At }
+func (e *IndexExpr) Pos() token.Pos     { return e.At }
+func (e *SelectorExpr) Pos() token.Pos  { return e.At }
+func (e *StructLit) Pos() token.Pos     { return e.At }
+func (e *TupleLit) Pos() token.Pos      { return e.At }
+func (e *ArrayLit) Pos() token.Pos      { return e.At }
+func (e *CollectionLit) Pos() token.Pos { return e.At }
+func (e *ParenExpr) Pos() token.Pos     { return e.At }
+func (e *FuncLit) Pos() token.Pos       { return e.At }
+func (e *IfExpr) Pos() token.Pos        { return e.If.At }
+func (e *MatchExpr) Pos() token.Pos     { return e.At }
+func (e *BlockExpr) Pos() token.Pos     { return e.Block.At }
+func (e *TryExpr) Pos() token.Pos       { return e.At }
+func (e *OrExpr) Pos() token.Pos        { return e.At }
+func (e *ControlExpr) Pos() token.Pos   { return e.At }
+func (e *ChanExpr) Pos() token.Pos      { return e.At }
+func (e *TypeExpr) Pos() token.Pos      { return e.T.Pos() }
 
-func (*Ident) exprNode()        {}
-func (*BasicLit) exprNode()     {}
-func (*FString) exprNode()      {}
-func (*CmdLit) exprNode()       {}
-func (*UnaryExpr) exprNode()    {}
-func (*BinaryExpr) exprNode()   {}
-func (*RangeExpr) exprNode()    {}
-func (*CallExpr) exprNode()     {}
-func (*IndexExpr) exprNode()    {}
-func (*SelectorExpr) exprNode() {}
-func (*StructLit) exprNode()    {}
-func (*TupleLit) exprNode()     {}
-func (*ArrayLit) exprNode()     {}
-func (*ParenExpr) exprNode()    {}
-func (*FuncLit) exprNode()      {}
-func (*IfExpr) exprNode()       {}
-func (*MatchExpr) exprNode()    {}
-func (*BlockExpr) exprNode()    {}
-func (*TryExpr) exprNode()      {}
-func (*OrExpr) exprNode()       {}
-func (*ControlExpr) exprNode()  {}
-func (*ChanExpr) exprNode()     {}
-func (*TypeExpr) exprNode()     {}
+func (*Ident) exprNode()         {}
+func (*BasicLit) exprNode()      {}
+func (*FString) exprNode()       {}
+func (*CmdLit) exprNode()        {}
+func (*UnaryExpr) exprNode()     {}
+func (*BinaryExpr) exprNode()    {}
+func (*RangeExpr) exprNode()     {}
+func (*CallExpr) exprNode()      {}
+func (*IndexExpr) exprNode()     {}
+func (*SelectorExpr) exprNode()  {}
+func (*StructLit) exprNode()     {}
+func (*TupleLit) exprNode()      {}
+func (*ArrayLit) exprNode()      {}
+func (*CollectionLit) exprNode() {}
+func (*ParenExpr) exprNode()     {}
+func (*FuncLit) exprNode()       {}
+func (*IfExpr) exprNode()        {}
+func (*MatchExpr) exprNode()     {}
+func (*BlockExpr) exprNode()     {}
+func (*TryExpr) exprNode()       {}
+func (*OrExpr) exprNode()        {}
+func (*ControlExpr) exprNode()   {}
+func (*ChanExpr) exprNode()      {}
+func (*TypeExpr) exprNode()      {}
 
 // ---------------------------------------------------------------------------
 // Patterns

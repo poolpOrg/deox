@@ -1,0 +1,10 @@
+// The debugger's view of an Option of a one-pointer handle (#1687): the
+// handle's struct, None when its pointer is null.
+import "sync"
+
+fn show(frz: Option[sync.Frozen[int]], nofrz: Option[sync.Frozen[int]], mu: Option[sync.Mutex[int]]) -> int {
+    let n = if frz.is_some() { 1 } else { 0 }
+    return n + (if nofrz.is_none() { 1 } else { 0 }) + (if mu.is_some() { 1 } else { 0 })  // stop: niche
+}
+
+fn main() => println(f"{show(Some(sync.frozen(3)), None, Some(sync.mutex(4)))}")

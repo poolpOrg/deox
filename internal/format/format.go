@@ -41,7 +41,7 @@ func Source(name string, src []byte) ([]byte, error) {
 	if err != nil {
 		return src, fmt.Errorf("%s: %w", name, err)
 	}
-	p := &printer{comments: comments, mk: mk, forced: map[ast.Node]bool{}}
+	p := &printer{comments: comments, mk: mk, forced: map[ast.Node]bool{}, inline: inlineComments(src, comments)}
 	p.file(f)
 	for p.ci < len(p.comments) {
 		p.flushCommentsBefore(1 << 30)
@@ -96,6 +96,13 @@ type printer struct {
 	// ones a too-long line has condemned to one element per line.
 	cands  []cand
 	forced map[ast.Node]bool
+
+	// peek makes lead read comments without taking them (matchExpr).
+	peek bool
+	// inline marks, by index, the block comments written before a token
+	// on their line that is not a closing delimiter: lead places them,
+	// and trailing leaves them alone.
+	inline []bool
 }
 
 type cand struct {
@@ -122,7 +129,7 @@ func (p *printer) line(text string, end int) {
 // trailing takes the next comment when it sits on source line n and
 // returns it as the end of an output line, marked for alignment.
 func (p *printer) trailing(n int) string {
-	if p.ci < len(p.comments) && p.comments[p.ci].Pos.Line == n {
+	if p.ci < len(p.comments) && p.comments[p.ci].Pos.Line == n && !(p.ci < len(p.inline) && p.inline[p.ci]) {
 		c := p.comments[p.ci]
 		p.ci++
 		return p.mk.comment + c.Text
@@ -236,6 +243,89 @@ func (p *printer) flushCommentsBefore(n int) {
 		p.lastLine = c.Pos.Line + strings.Count(c.Text, "\n")
 		p.ci++
 	}
+}
+
+// inlineComments marks the block comments, on one line, that have a
+// token after them on that line other than a closing delimiter.
+func inlineComments(src []byte, comments []lexer.Comment) []bool {
+	marks := make([]bool, len(comments))
+	var toks []token.Token
+	lx := lexer.New(src)
+	for {
+		tok := lx.Next()
+		if tok.Kind == token.EOF || tok.Kind == token.ILLEGAL {
+			break
+		}
+		if tok.Kind != token.NEWLINE {
+			toks = append(toks, tok)
+		}
+	}
+	k := 0
+	for i, c := range comments {
+		if !c.Block || strings.Contains(c.Text, "\n") {
+			continue
+		}
+		end := token.Pos{Line: c.Pos.Line, Col: c.Pos.Col + len(c.Text)}
+		for k < len(toks) && before(toks[k].Pos, end) {
+			k++
+		}
+		if k < len(toks) && toks[k].Pos.Line == end.Line {
+			switch toks[k].Kind {
+			case token.RPAREN, token.RBRACK, token.RBRACE:
+			default:
+				marks[i] = true
+			}
+		}
+	}
+	return marks
+}
+
+// lead takes the block comments written on pos's line before pos, not
+// yet printed, and returns them as they were, each followed by a space:
+// /* a */ b stays /* a */ b, where the comment would otherwise go to
+// the end of the line. A comment on an earlier line, or one that spans
+// lines, is not taken here; the line-level machinery places those.
+//
+// While p.peek is set, as when a match measures its patterns before it
+// prints them, the comments are read and not taken, and those on
+// earlier lines, which will be out by then, are passed over.
+func (p *printer) lead(pos token.Pos) string {
+	var sb strings.Builder
+	i := p.ci
+	for p.peek && i < len(p.comments) && p.comments[i].Pos.Line < pos.Line {
+		i++
+	}
+	for i < len(p.comments) {
+		c := p.comments[i]
+		if !c.Block || strings.Contains(c.Text, "\n") || c.Pos.Line != pos.Line || !before(c.Pos, pos) {
+			break
+		}
+		sb.WriteString(c.Text + " ")
+		i++
+	}
+	if !p.peek {
+		p.ci = i
+	}
+	return sb.String()
+}
+
+func (p *printer) expr(e ast.Expr) string { return p.lead(e.Pos()) + p.exprBare(e) }
+
+func (p *printer) pattern(pt ast.Pattern) string { return p.lead(pt.Pos()) + p.patternBare(pt) }
+
+func (p *printer) typ(t ast.Type) string { return p.lead(t.Pos()) + p.typBare(t) }
+
+func (p *printer) param(prm *ast.Param) string { return p.lead(prm.At) + p.paramBare(prm) }
+
+func (p *printer) stmt(s ast.Stmt) string { return p.lead(s.Pos()) + p.stmtBare(s) }
+
+// firstLine is the first source line of a member that may have
+// attributes above it: the comments before that line are its leads.
+func firstLine(at token.Pos, attrs []*ast.Attr) int {
+	if len(attrs) > 0 && attrs[0].At.Line < at.Line {
+		return attrs[0].At.Line
+	}
+	return at.Line
 }
 
 // item prints one line-level item (a declaration, a statement, a field):
@@ -440,7 +530,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		field := func(f *ast.Field) string {
-			s := p.attrs(f.Attrs, f.At.Line) + pub(f.Pub)
+			s := p.lead(f.At) + p.attrs(f.Attrs, f.At.Line) + pub(f.Pub)
 			if f.Mut {
 				s += "mut "
 			}
@@ -459,6 +549,7 @@ func (p *printer) decl(d ast.Decl) {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, f := range d.Fields {
+				p.flushCommentsBefore(firstLine(f.At, f.Attrs))
 				p.item(f.At.Line, endLine(f), field(f))
 			}
 			p.flushCommentsBefore(endLine(d))
@@ -474,7 +565,7 @@ func (p *printer) decl(d ast.Decl) {
 			return
 		}
 		variant := func(v *ast.Variant) string {
-			t := p.attrs(v.Attrs, v.At.Line) + v.Name
+			t := p.lead(v.At) + p.attrs(v.Attrs, v.At.Line) + v.Name
 			if len(v.Fields) > 0 {
 				var fs []string
 				for _, f := range v.Fields {
@@ -501,6 +592,9 @@ func (p *printer) decl(d ast.Decl) {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, v := range d.Variants {
+				// The comments on the lines above go out first, so that
+				// one written before the variant on its line is its own.
+				p.flushCommentsBefore(firstLine(v.At, v.Attrs))
 				p.item(v.At.Line, endLine(v), variant(v))
 			}
 			p.flushCommentsBefore(endLine(d))
@@ -528,7 +622,11 @@ func (p *printer) decl(d ast.Decl) {
 			p.indent++
 			p.lastLine = d.At.Line
 			for _, a := range d.AssocTypes {
-				p.item(d.At.Line+1, d.At.Line+1, "type "+a)
+				s := "type " + a.Name
+				if len(a.Bounds) > 0 {
+					s += ": " + p.boundList(a.Bounds)
+				}
+				p.item(d.At.Line+1, d.At.Line+1, s)
 			}
 			for _, m := range d.Methods {
 				p.begin(m.At.Line)
@@ -612,9 +710,7 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 	if d.Result != nil {
 		sb.WriteString(" -> ")
 		if d.ResultMut {
-			sb.WriteString("borrow mut ")
-		} else if d.ResultBorrow {
-			sb.WriteString("borrow ")
+			sb.WriteString("mut ")
 		}
 		sb.WriteString(p.typ(d.Result))
 		if d.From != "" {
@@ -632,16 +728,119 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 		}
 		sb.WriteString(" where " + strings.Join(cs, ", "))
 	}
+	if st, ok := p.shortBody(d); ok && !inInterface {
+		// One statement, and the whole declaration on one line: the body
+		// is written => x (#835).
+		ci, last, nc := p.ci, p.lastLine, len(p.cands)
+		text := sb.String() + " => " + p.shortText(st)
+		if !strings.Contains(text, "\n") && len(p.pad())+p.width(text) <= maxWidth {
+			return text
+		}
+		if first, _, _ := strings.Cut(text, "\n"); isLoop(st) && len(p.pad())+p.width(first) <= maxWidth {
+			// A loop written after => (#1466) keeps it when its
+			// braced body opens on the lines below.
+			return text
+		}
+		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
+		if _, written := d.ArrowBody(); written {
+			// Too long for one line: the block it stands for, opened.
+			body := p.capture(func() {
+				p.indent++
+				p.lastLine = startLine(st)
+				p.stmtItem(st)
+				p.indent--
+			})
+			sb.WriteString(" {\n" + body + p.pad() + "}")
+			return sb.String()
+		}
+	}
+	if d.Asm != nil {
+		sb.WriteString(" " + p.asmStmt(d.Asm))
+	}
 	if d.Body != nil {
 		sb.WriteString(" " + p.block(d.Body))
 	}
 	return sb.String()
 }
 
-func (p *printer) param(prm *ast.Param) string {
+// shortBody returns the statement d's body is, when it may be written
+// => x: one return of a value, or in a function with no result one
+// call, assignment or send, the statements a match arm takes without
+// braces; with no comment inside. A body already written so is one too.
+// An empty body and a bare return keep their block.
+func (p *printer) shortBody(d *ast.FuncDecl) (ast.Stmt, bool) {
+	if st, ok := d.ArrowBody(); ok {
+		return st, true
+	}
+	b := d.Body
+	if b == nil || len(b.Stmts) != 1 || p.commentWithin(b.At, b.End) {
+		return nil, false
+	}
+	st := b.Stmts[0]
+	switch s := st.(type) {
+	case *ast.ReturnStmt:
+		// A value that is itself a block, `return { }`, keeps the
+		// body's braces: after =>, a { opens the body's block, so
+		// => { } would be an empty body and not that value.
+		if _, block := s.Value.(*ast.BlockExpr); block {
+			return nil, false
+		}
+		return st, d.Result != nil && s.Value != nil
+	case *ast.ExprStmt:
+		_, call := s.X.(*ast.CallExpr)
+		return st, call && d.Result == nil
+	case *ast.AssignStmt, *ast.SendStmt:
+		return st, d.Result == nil
+	}
+	return nil, false
+}
+
+// isLoop reports whether st is a for, a while or a loop.
+func isLoop(st ast.Stmt) bool {
+	switch st.(type) {
+	case *ast.ForStmt, *ast.WhileStmt, *ast.LoopStmt:
+		return true
+	}
+	return false
+}
+
+// shortText is what follows => for a body shortBody gave: a return's
+// value, or the statement.
+func (p *printer) shortText(st ast.Stmt) string {
+	if r, ok := st.(*ast.ReturnStmt); ok {
+		return p.expr(r.Value)
+	}
+	return p.stmt(st)
+}
+
+// shortArms turns on the rule that writes a match arm's => { x } as
+// => x (#835). It waited on the C backend running a bare arm's call
+// that returns a value in a match used as a statement (#846).
+const shortArms = true
+
+// shortArm reports whether st, the one statement of an arm's block, is
+// written without the braces: an expression, an assignment or a send,
+// what an arm takes bare.
+func shortArm(st ast.Stmt) bool {
+	if !shortArms {
+		return false
+	}
+	switch s := st.(type) {
+	case *ast.ExprStmt:
+		// A block in the arm's block keeps the braces: bare, its {
+		// would be read as the arm's own.
+		_, block := s.X.(*ast.BlockExpr)
+		return !block
+	case *ast.AssignStmt, *ast.SendStmt:
+		return true
+	}
+	return false
+}
+
+func (p *printer) paramBare(prm *ast.Param) string {
 	mode := ""
 	if prm.Shared {
-		mode = "shared "
+		mode = "group "
 	} else if prm.Mode != ast.Borrow {
 		mode = prm.Mode.String() + " "
 	}
@@ -695,7 +894,7 @@ func (p *printer) typeList(ts []ast.Type) string {
 // ---------------------------------------------------------------------------
 // Types
 
-func (p *printer) typ(t ast.Type) string {
+func (p *printer) typBare(t ast.Type) string {
 	switch t := t.(type) {
 	case *ast.BorrowType:
 		return "borrow " + p.typ(t.Elem)
@@ -735,6 +934,9 @@ func (p *printer) typ(t ast.Type) string {
 	case *ast.TupleType:
 		return "(" + p.typeList(t.Elems) + ")"
 	case *ast.RefType:
+		if t.Shared {
+			return "shared " + p.typ(t.Elem)
+		}
 		if t.Mut {
 			return "ref mut " + p.typ(t.Elem)
 		}
@@ -746,6 +948,10 @@ func (p *printer) typ(t ast.Type) string {
 		return "weak " + p.typ(t.Elem)
 	case *ast.ChanType:
 		return "chan " + p.typ(t.Elem)
+	case *ast.OptionalType:
+		return p.typ(t.Elem) + "?"
+	case *ast.FallibleType:
+		return p.typ(t.Elem) + "!"
 	case *ast.PtrType:
 		if t.Mut {
 			return "*mut " + p.typ(t.Elem)
@@ -778,7 +984,7 @@ func (p *printer) typ(t ast.Type) string {
 // ---------------------------------------------------------------------------
 // Patterns
 
-func (p *printer) pattern(pt ast.Pattern) string {
+func (p *printer) patternBare(pt ast.Pattern) string {
 	switch pt := pt.(type) {
 	case *ast.WildcardPat:
 		return "_"
@@ -853,6 +1059,10 @@ func (p *printer) litPat(l *ast.LitPat) string {
 // had wrapped (see fit) opens, as it would on the next run, when the
 // source no longer has it on one line.
 func (p *printer) block(b *ast.Block) string {
+	if b.Arrow && len(b.Stmts) == 1 {
+		// A body written => stmt stays so, as a braced one stays braced.
+		return "=> " + p.stmt(b.Stmts[0])
+	}
 	if p.oneLine(b.At, b.End) {
 		if len(b.Stmts) == 0 {
 			return "{ }"
@@ -917,7 +1127,7 @@ func (p *printer) label(name string) string {
 	return name + ":\n" + p.pad()
 }
 
-func (p *printer) stmt(s ast.Stmt) string {
+func (p *printer) stmtBare(s ast.Stmt) string {
 	switch s := s.(type) {
 	case *ast.ExprStmt:
 		return p.expr(s.X)
@@ -958,7 +1168,19 @@ func (p *printer) stmt(s ast.Stmt) string {
 	case *ast.IfStmt:
 		return p.ifStmt(s)
 	case *ast.ForStmt:
-		return p.loopHead(s.Attrs, s.Label) + "for " + p.pattern(s.Pattern) + " in " + p.expr(s.Iter) + " " + p.block(s.Body)
+		pat := p.pattern(s.Pattern)
+		if tp, ok := s.Pattern.(*ast.TuplePat); ok && s.Comma.IsValid() && len(tp.Elems) == 2 {
+			// for i, x in xs stays as written: the checker refuses it,
+			// and deox fix, which knows the type walked, rewrites it
+			// (#1540).
+			pat = p.pattern(tp.Elems[0]) + ", " + p.pattern(tp.Elems[1])
+		}
+		var iter ast.Expr = s.Iter
+		if s.Enumerate != nil {
+			// A checked tree's enumerate(xs): printed as written.
+			iter = s.Enumerate
+		}
+		return p.loopHead(s.Attrs, s.Label) + "for " + pat + " in " + p.expr(iter) + " " + p.block(s.Body)
 	case *ast.WhileStmt:
 		out := p.loopHead(s.Attrs, s.Label) + "while "
 		if s.Let != nil {
@@ -1052,6 +1274,9 @@ func (p *printer) asmItem(it *ast.AsmItem) string {
 		out = it.Name + " = "
 	}
 	out += it.Dir + "("
+	if it.Reg == nil && it.Class == nil {
+		return out + p.expr(it.X) + ")" // sym(f), const(e)
+	}
 	if it.Reg != nil {
 		out += `"` + it.Reg.Lit + `"`
 	} else {
@@ -1176,7 +1401,7 @@ func (p *printer) lit(l *ast.BasicLit) string {
 	return l.Lit
 }
 
-func (p *printer) expr(e ast.Expr) string {
+func (p *printer) exprBare(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.Ident:
 		return e.Name
@@ -1255,7 +1480,11 @@ func (p *printer) expr(e ast.Expr) string {
 		return s
 	case *ast.CallExpr:
 		if e.As {
-			return p.expr(e.Args[0].Value) + " as " + p.expr(e.Fun)
+			op := " as "
+			if e.Downcast {
+				op = " as? "
+			}
+			return p.expr(e.Args[0].Value) + op + p.expr(e.Fun)
 		}
 		return p.expr(e.Fun) + p.args(e)
 	case *ast.IndexExpr:
@@ -1296,6 +1525,27 @@ func (p *printer) expr(e ast.Expr) string {
 			return p.typ(e.Type) + p.list("{", "}", true, endLine(e.Type), e.End, e, elems)
 		}
 		return p.list("[", "]", false, e.At.Line, e.End, e, elems)
+	case *ast.CollectionLit:
+		var elems []elem
+		for i, x := range e.Elems {
+			first, last := lines(x)
+			if e.Kind == ast.MapColl && i < len(e.Values) {
+				v := e.Values[i]
+				_, last = lines(v)
+				elems = append(elems, elem{first, last, func() string { return p.expr(x) + ": " + p.expr(v) }})
+				continue
+			}
+			elems = append(elems, elem{first, last, func() string { return p.expr(x) }})
+		}
+		var ts []string
+		for _, t := range e.Types {
+			ts = append(ts, p.typ(t))
+		}
+		head := "[" + strings.Join(ts, ", ") + "]"
+		if e.Kind == ast.ListColl {
+			return head + p.list("[", "]", false, e.Open.Line, e.End, e, elems)
+		}
+		return head + p.list("{", "}", false, e.Open.Line, e.End, e, elems)
 	case *ast.ParenExpr:
 		return "(" + p.expr(e.X) + ")"
 	case *ast.FuncLit:
@@ -1331,6 +1581,9 @@ func (p *printer) expr(e ast.Expr) string {
 		}
 		return s
 	case *ast.RefExpr:
+		if e.Shared {
+			return "shared " + p.expr(e.X)
+		}
 		if e.Mut {
 			return "ref mut " + p.expr(e.X)
 		}
@@ -1389,7 +1642,7 @@ func (p *printer) structFields(e *ast.StructLit) string {
 	var elems []elem
 	for _, f := range e.Fields {
 		first, last := lines(f)
-		elems = append(elems, elem{first, last, func() string { return f.Name + ": " + p.expr(f.Value) }})
+		elems = append(elems, elem{first, last, func() string { return p.lead(f.At) + f.Name + ": " + p.expr(f.Value) }})
 	}
 	return p.list("{", "}", true, endLine(e.Type), e.End, nil, elems)
 }
@@ -1429,6 +1682,10 @@ func (p *printer) list(open, close string, spaced bool, openLine int, closeAt to
 		var parts []string
 		for _, e := range elems {
 			parts = append(parts, e.text())
+		}
+		// A block comment written before the closer stays before it.
+		if tail := p.lead(closeAt); tail != "" {
+			parts[len(parts)-1] += " " + strings.TrimSuffix(tail, " ")
 		}
 		text := open + strings.Join(parts, ", ") + close
 		if spaced {
@@ -1546,9 +1803,20 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	}
 	head += " {"
 	armBody := func(arm *ast.MatchArm) string {
-		if be, ok := arm.Body.(*ast.BlockExpr); ok && be.Bare && len(be.Block.Stmts) == 1 {
+		be, ok := arm.Body.(*ast.BlockExpr)
+		if ok && be.Bare && len(be.Block.Stmts) == 1 {
 			return p.stmt(be.Block.Stmts[0])
-		} else if ok {
+		}
+		if ok && len(be.Block.Stmts) == 1 && shortArm(be.Block.Stmts[0]) && !p.commentWithin(be.Block.At, be.Block.End) {
+			// pattern => { x } is written pattern => x (#835), when x
+			// prints on one line.
+			ci, last, nc := p.ci, p.lastLine, len(p.cands)
+			if text := p.stmt(be.Block.Stmts[0]); !strings.Contains(text, "\n") {
+				return text
+			}
+			p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
+		}
+		if ok {
 			return p.block(be.Block)
 		}
 		return p.expr(arm.Body)
@@ -1585,19 +1853,26 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	head += p.openTrail(open, first)
 	// One arm to a line, the arrows aligned. A pattern much longer than
 	// the shortest does not push the others out: see columns.
-	pats := make([]string, len(e.Arms))
+	// The widths are measured with the comments each head will take
+	// once the comments above its arm are out (peek), and each head is
+	// then rendered in its turn, so that a block comment before a
+	// pattern is that pattern's and not an earlier arm's body's.
 	widths := make([]int, len(e.Arms))
+	ci, last, nc := p.ci, p.lastLine, len(p.cands)
+	p.peek = true
 	for i, arm := range e.Arms {
-		pats[i] = armHead(arm)
-		widths[i] = utf8.RuneCountInString(pats[i])
+		widths[i] = utf8.RuneCountInString(armHead(arm))
 	}
+	p.peek = false
+	p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
 	cols := columns(widths, alignSpan)
 	body := p.capture(func() {
 		p.indent++
 		p.lastLine = open
 		for i, arm := range e.Arms {
 			p.begin(arm.At.Line)
-			pat := pats[i] + strings.Repeat(" ", cols[i]-widths[i])
+			pat := armHead(arm)
+			pat += strings.Repeat(" ", max(0, cols[i]-utf8.RuneCountInString(pat)))
 			p.line(pat+" => "+armBody(arm), endLine(arm))
 		}
 		p.flushCommentsBefore(endLine(e))

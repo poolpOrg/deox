@@ -6,13 +6,13 @@
     let b = data[32..64]
     let pa = public_key(a) or panic("a secret of 32 bytes")
     let pb = public_key(b) or panic("a secret of 32 bytes")
-    assert(shared(a, pb) == shared(b, pa), "both ends compute the same secret")
+    assert(agree(a, pb) == agree(b, pa), "both ends compute the same secret")
 }
 
 // A peer's public key is any 32 bytes, and some are of low order.
-@fuzz fn shared_never_panics(data: string) {
+@fuzz fn agree_never_panics(data: string) {
     let peer = if data.len() >= 32 { data[..32] } else { data }
-    match shared("0123456789abcdef0123456789abcdef", peer) {
+    match agree("0123456789abcdef0123456789abcdef", peer) {
         Ok(s)  => {
             let mut any: u8 = 0
             for i in 0..s.len() { any |= s[i] }

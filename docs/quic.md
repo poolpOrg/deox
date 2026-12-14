@@ -1,12 +1,15 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: built. Steps 1 to 10 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested; what
-comes later is listed after them. It is
-written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
-and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
-or bound from C, how its streams meet tasks and `io`, and how its loss
-recovery is tested so that a failure can be replayed.
+Status: being built. Steps 1 to 15 of "How it would be built" are
+done: HTTP/3 bodies that stream, session resumption, 0-RTT, datagrams
+and connection migration among them, and their *Done* paragraphs say
+what was built and how it is tested
+([#737](https://github.com/poolpOrg/deox/issues/737)), and what comes
+later is listed after them. It is written to decide how deox
+should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
+QPACK, RFC 9204): written in the language or bound from C, how its
+streams meet tasks and `io`, and how its loss recovery is tested so
+that a failure can be replayed.
 
 Issue: [#66](https://github.com/poolpOrg/deox/issues/66).
 
@@ -31,9 +34,9 @@ of that design as much as a user of it.
 
 The first decision. Four ways are open:
 
-| | written in deoxlang | ngtcp2 + nghttp3 | quiche | msquic |
+| | written in deox | ngtcp2 + nghttp3 | quiche | msquic |
 |---|---|---|---|---|
-| language | deoxlang | C | Rust, with a C API | C |
+| language | deox | C | Rust, with a C API | C |
 | I/O | none: a machine fed datagrams and the time | none: the caller passes datagrams and the time | none, the same | its own threads and sockets |
 | TLS | the handshake from somewhere (below) | a crypto backend: OpenSSL ≥3.5, quictls, BoringSSL, wolfSSL, GnuTLS | BoringSSL, built with it | Schannel or quictls |
 | packaged | nothing to install | in Debian and Homebrew, not in every base system | built with cargo | packaged on few systems |
@@ -52,7 +55,7 @@ more than a protocol is worth. Between ngtcp2 and a native stack:
   that index into the same datagram, stream offsets that index into
   reassembly buffers, and ACK ranges that subtract from each other.
   That is where C stacks have had their memory bugs. Written in
-  deoxlang, each of those is a bounds check that panics (§2.6), and a
+  deox, each of those is a bounds check that panics (§2.6), and a
   fuzzer's crash is a trace, not an exploit. This is goal 1 of SPEC §1,
   and the reason `net/http2` and its HPACK are written in the language
   rather than bound from nghttp2.
@@ -73,7 +76,7 @@ more than a protocol is worth. Between ngtcp2 and a native stack:
   loss recovery and congestion, and QPACK. `net/http2` is about 2,800
   lines with HPACK, and is the template for most of it.
 
-**Decision: QUIC and HTTP/3 are written in deoxlang**, as
+**Decision: QUIC and HTTP/3 are written in deox**, as
 `std/net/quic` and `std/net/http3`, each a machine without I/O that the
 tasks owning a socket feed, as `net/http2/conn.dx` is. The packet
 protection uses the library's own `aes`, `aesgcm`, `chacha20poly1305`
@@ -98,7 +101,7 @@ ways give it:
   such interface, and BoringSSL's is a different one; QUIC would need
   a newer OpenSSL than the rest of the library, on systems that do not
   have it.
-- **A TLS 1.3 handshake in deoxlang**, for QUIC only: no records, no
+- **A TLS 1.3 handshake in deox**, for QUIC only: no records, no
   TLS 1.2, no renegotiation. The key exchange is `x25519` and `ecdh`,
   the schedule is `hkdf` over `sha256` and `sha384`, the signatures are
   `ecdsa`, `rsa` and `ed25519`, and the chain is verified by `x509`
@@ -109,7 +112,7 @@ ways give it:
 The step that needs it is step 3; steps 1 and 2 are the same either
 way.
 
-**Decision: the handshake is written in deoxlang**, for QUIC only, as
+**Decision: the handshake is written in deox**, for QUIC only, as
 the second way has it (#66). QUIC then needs no newer OpenSSL than the
 rest of the library, and the handshake is a machine without I/O like
 the rest of `std/net/quic`.
@@ -208,7 +211,7 @@ can name the controller it runs.
 These are tested two ways:
 
 - **Inside the machine**, a test wires two machines over a link in
-  deoxlang that drops, duplicates, delays and reorders datagrams by a
+  deox that drops, duplicates, delays and reorders datagrams by a
   seed, and advances a clock of its own to the next timeout of either.
   Nothing parks and nothing reads the real clock, so this runs today,
   before the simulator has a network, and a failing seed is a test of
@@ -386,7 +389,7 @@ Each step stands alone, with its own test:
    simple 1-RTT handshake as a known answer where the way taken allows
    one.
 
-   *Done.* `std/net/quic/handshake.dx`, TLS 1.3 in deoxlang as "The
+   *Done.* `std/net/quic/handshake.dx`, TLS 1.3 in deox as "The
    handshake" decided, with no records. `client_handshake` and
    `server_handshake` make a `Handshake`, which `feed` is given what
    the peer's CRYPTO frames carried at a level, in order, and `poll`
@@ -408,8 +411,9 @@ Each step stands alone, with its own test:
    legacy session ID with PROTOCOL_VIOLATION (RFC 9001 §8.4). A
    missing ALPN is no_application_protocol, missing transport
    parameters missing_extension, and the parameters are checked by
-   `decode_params`. A NewSessionTicket after the handshake is passed
-   over; resumption, 0-RTT and client certificates are later steps.
+   `decode_params`. At this step a NewSessionTicket after the
+   handshake was passed over; resumption and 0-RTT came at steps 12
+   and 13, and client certificates are a later step still.
    Since `x509`, `ecdh`, `ecdsa` and `rsa` are the system's libcrypto,
    the handshake is built on a system only: under `none` and `wasi`,
    `std/net/quic` is still the wire format and the protection. Tested by
@@ -591,7 +595,16 @@ Each step stands alone, with its own test:
    again with the token, retry_source_connection_id checked), and a
    retried client, a server's. A long header of another version is
    answered with a Version Negotiation. A client takes datagrams from
-   whatever address its name resolved to. Not yet: a stateless reset
+   whatever address its name resolved to. Since #1295 `dial` looks the
+   name up once and races its addresses as RFC 8305 has it: the first
+   at once, each next 250 ms after the one before or at once when it
+   failed, the first handshake to complete winning and the others
+   dropped. The connection then sends every datagram to the address
+   that answered, never to the name, which `send_to` would look up
+   again for each one. `dial_ip_until` dials an address a program
+   resolved and checked, with no lookup, and `dial_ips_until` (#1302)
+   races a list of them the same way; both need `cfg.name`, as there
+   is no host to take it from. Not yet: a stateless reset
    sent for a connection the listener no longer has, which needs reset
    tokens a listener can make again, and connection migration. Tested
    by `std/net/quic/endpoint_test.dx` over the loopback: an echo server
@@ -748,8 +761,12 @@ Each step stands alone, with its own test:
     for as long as the advertisement holds, which is what a network
     that drops UDP gets; `Client.http3` turns it off. A Config whose
     roots QUIC cannot read, a directory of them, or that carries a
-    client certificate, stays on TCP. `Client.open` stays on TCP too:
-    its body is read as it arrives, and HTTP/3's is whole. The client's
+    client certificate, stays on TCP. On the server's side, a Config
+    that requires client certificates is a Config error for
+    `listen_quic` and `listen_and_serve_all`: the QUIC handshake asks
+    for none yet, so HTTP/3 would serve, and TCP's Alt-Svc advertise,
+    what mutual TLS refuses; such a server is served over TCP alone. `Client.open` stayed on TCP
+    until step 11 streamed HTTP/3's bodies. The client's
     calls now use `random`, which a QUIC connection's IDs and handshake
     need. `net.Udp.send_to` now takes, of the addresses a name
     resolves to, the first of the socket's own family, where it took
@@ -762,16 +779,367 @@ Each step stands alone, with its own test:
     which waits out 300 ms once, answers over HTTP/2, and does not try
     again; and Alt-Svc values read.
 
-Later, each its own step once the above is used: 0-RTT and session
-resumption, connection migration and path validation (§9), datagrams
-(RFC 9221), QUIC version 2 (RFC 9369), CUBIC, ECN, and the socket
-options for segmentation offload and the don't-fragment bit that path
-MTU discovery needs, which `net.Udp` does not set today.
+Steps 11 to 15 are #737's: what the network persona needs of QUIC
+that step 10 left, 0-RTT, migration and datagrams, and HTTP/3 bodies
+that stream, so that `Client.open` need not stay on TCP. Each is tested
+against aioquic as steps 6 to 10 are: `TestQuicInterop` gains a case
+each way, and aioquic speaks every one of them.
+
+11. **HTTP/3 bodies that stream.** What HTTP/2 has (docs/streaming.md),
+    over `std/net/http3`: a streaming response's producer sent as
+    DATA frames as it makes them; a streaming request's the same from
+    the client; a `StreamHandler` given the request's body as it
+    arrives, an `io.Reader` over the DATA frames of its stream; and
+    the response's body to a client the same, so that `https.Client`'s
+    `open` speaks HTTP/3 to an origin that advertised it, as `send`
+    does. A body dropped before its end stops the stream with
+    H3_REQUEST_CANCELLED, as HTTP/2 resets it. Test: http2's
+    stream_test.dx cases over HTTP/3, a body of 64 MB in pieces that
+    neither end holds whole, and a reader that stops halfway; `open`
+    through an Alt-Svc origin over HTTP/3 and through a blocked one
+    over TCP; aioquic's HTTP/3 client sending a streamed POST and
+    reading a streamed response, and the other way; curl where it has
+    HTTP/3.
+
+    *Done.* `std/net/http3/body.dx`. `Body` reads one stream's DATA
+    frames as the caller reads, a frame a piece at a time, so neither
+    end holds a body whole and QUIC's stream window is the
+    back-pressure; it is an `io.Reader`, with `next`, `finished`,
+    `trailers` and, for a request's, `ended`. `ClientConn.open(req,
+    stop)` returns at the response's head with its Body, and `send` is
+    `open` read whole under `max_body`. A streaming request
+    (`http.streaming_request`) is sent from a task of the connection's,
+    each piece once the one before is written; a producer that fails
+    resets the request with H3_REQUEST_CANCELLED and fails the call. A
+    `StreamHandler` (`serve_streams`, `Server.serve_streams`,
+    `serve_stream_conn`) is given the request at its head and its Body;
+    a Handler's body is that Body read whole. A streaming response's
+    producer is given a stop that closes when the client stops the
+    stream, so a producer that waits hears it. A Body dropped before its
+    end stops its stream with H3_REQUEST_CANCELLED, and a response's
+    also resets what its request had left to send. `https.Client.open`
+    speaks HTTP/3 to an origin that advertised it, as `send` does, and
+    learns Alt-Svc as `send` does. Under them, `quic.Stream.split()`
+    makes a stream two halves, one that sends and one that reads, each
+    of which lets go of its own direction alone when dropped;
+    `on_drop(code)` says the code it does that with, `read_until(max,
+    stop)` gives up a read on a channel, and `SendStream.stopped()` is
+    a channel closed once the peer sent STOP_SENDING or the stream is
+    over. Tested by `std/net/http3/stream_test.dx`: http2's
+    stream_test and request_stream_test over HTTP/3, a body of 64 MiB
+    in pieces with the server never more than a few windows ahead of
+    its reader, a reader that takes one byte and drops the body, a
+    producer that waits stopped by the client, a message answered with
+    a message, a slow reader that holds only its stream, and a request
+    that ends short; by `TestHTTP3Interop`, where aioquic's client
+    sends a streamed POST a line at a time and reads each back before
+    sending the next, this client does the same against aioquic's
+    server, and curl reads a streamed body.
+
+12. **Session resumption.** The handshake's server sends a
+    NewSessionTicket once the handshake is done: the resumption
+    secret and the transport parameters 0-RTT needs, sealed with a
+    key of the listener's, random unless `ServerConfig.ticket_keys`
+    gives several to rotate through, good for a day. A client keeps
+    the last ticket of each server name in its `ClientConfig`, offers
+    it as a PSK with psk_dhe_ke, so a fresh ECDHE always runs, and
+    falls back to a full handshake when the server declines. Test:
+    RFC 8448's resumed handshake, its messages and secrets from the
+    trace, if the user approves its download; a resumption between this library's two ends, the
+    certificate not sent the second time; a ticket from a key that
+    rotated out declined and the full handshake done; aioquic's client
+    resuming against this library's server and the other way.
+
+    *Done, between this library's two ends.* `std/net/quic/ticket.dx`
+    and the PSK path of `handshake.dx`. A server whose handshake is
+    done sends one NewSessionTicket at the 1-RTT level: a lifetime of a
+    day, a random ticket_age_add, a nonce, and the ticket. A ticket is
+    the ID of the key that sealed it (the first 8 bytes of the key's
+    SHA-256), a random salt of 16 bytes, and under AES-256-GCM with a
+    key and a nonce of its own, made by HKDF from the ticket key and the
+    salt, with the ID and the salt as associated data: a version, the suite, the PSK (from the resumption master
+    secret and the nonce), the Unix second it was issued, the
+    server_name the client asked for and the protocol agreed; the
+    server keeps nothing. `ServerConfig.ticket_keys` gives keys of 32
+    bytes, the first sealing and every one opening; empty, a listener
+    makes one of its own, and a handshake made by `server_handshake`
+    alone sends no ticket. `ClientConfig.tickets` keeps the last ticket
+    of each name, shared by the copies of a configuration, with the
+    server's chain, which a resumption does not send again; a
+    ClientHello names psk_dhe_ke alone in psk_key_exchange_modes, a
+    ticket offered or not, and a server gives tickets only to a client
+    that names it (RFC 8446 §4.2.9), as aioquic's does; a
+    configuration offers the ticket of its name, under a suite it
+    offers, with pre_shared_key last, its binder made over the ClientHello cut
+    before it. A server takes the first ticket that one of its keys
+    opens, issued less than a day before and not after now, for the
+    name asked for now and the protocol agreed now, under a suite of
+    the same hash; then a binder that does not verify is a
+    decrypt_error, and anything else not taken is a full handshake. A
+    resumption runs a fresh key exchange, its early secret from the PSK,
+    and sends no Certificate or CertificateVerify; it gives a ticket of
+    its own. A client offers a ticket once: it leaves the store when
+    offered, and the server's next takes its place, so that two
+    connections never carry the same one (RFC 8446 Appendix C.4); a
+    server would take it again, as psk_dhe_ke makes keys of their own. The master secret, a server's resumption
+    secret and the PSKs are wiped (`subtle.wipe_string`) once used, as
+    far as a string can be, copies the program made along the way not;
+    a client keeps its resumption secret while the connection lives,
+    for the tickets that may come, and wipes it when it ends. The store
+    is shared by every configuration that holds it, keyed by name
+    alone: before a ticket is offered, the server's chain it keeps is
+    verified again with the offering configuration's roots, name and
+    time, as a full handshake would, and no ticket is offered where
+    that fails, past the leaf's expiry included. The server reads no
+    ticket's obfuscated_ticket_age: that is safe without 0-RTT, and
+    step 13 must check it before it takes early data (RFC 8446 §8.3).
+    Tested by
+    `std/net/quic/resume_test.dx`: a resumption without a certificate,
+    the chain kept and the next ticket in place of the first; a ticket
+    used again; another listener's key, a second before the day ends,
+    as it ends, and before it was issued; a key moved behind a new one
+    still taking its tickets, then dropped; a ticket cut short at each
+    part and a bit changed in each; another protocol and another name;
+    a wrong binder (decrypt_error); psk_ke alone (a full handshake);
+    pre_shared_key without its modes (missing_extension) and not last
+    (illegal_parameter); a client's ticket of a lifetime of 0 (not
+    kept), of seven days, and past (illegal_parameter); a ticket key not
+    of 32 bytes; strings that are not tickets; and over the loopback,
+    a second dial with the same configuration that resumes, and one to
+    another listener that does not. `Conn.resumed()` says whether a
+    connection's handshake resumed.
+
+    *Done, against aioquic.* `TestQuicInterop` gains a case each way:
+    aioquic's client keeps the ticket this library's server gives and
+    resumes with it, which aioquic's `session_resumed` confirms; and
+    the program's `quic resume` dials aioquic's server twice with one
+    configuration, the second connection resumed by the first's
+    ticket, which aioquic's server takes back once. RFC 8448's resumed
+    trace is not used: its download is not approved.
+13. **0-RTT.** A client with a ticket that allows it, and
+    `ClientConfig.early_data` set, sends STREAM frames in 0-RTT
+    packets before the handshake ends; a server with
+    `ServerConfig.early_data` set accepts them once a ticket, keeping
+    the tickets it has taken early data on until they expire, and
+    declines the rest, which the client then sends again in 1-RTT.
+    Both are off by default (RFC 8446 §8). `std/net/http3` hands a
+    handler an early request only for GET, HEAD and OPTIONS; any other
+    waits for the handshake to complete (RFC 8470). Test: RFC 8448's
+    0-RTT trace, with the same approval; a request answered in one round trip, counted on the
+    simulator's clock; the same ticket's early data offered twice and
+    refused the second time; a POST sent early held until the
+    handshake ends; aioquic both ways, with its 0-RTT on.
+
+    *Done, between this library's two ends.* The threat is a replay:
+    0-RTT data is keyed by the ticket's PSK alone, and whoever captured
+    a client's first flight (its ClientHello and 0-RTT packets) can
+    send it again, to this server or to another that opens its tickets
+    (RFC 8446 §8). What is done about it:
+
+    - *What early data carries.* STREAM frames, on streams the
+      application opened as early (`Conn.open_stream_early`,
+      `open_uni_early`), within the transport parameters of the server
+      that gave the ticket, which the ticket and the client's store
+      keep (RFC 9000 §7.4.1); no DATAGRAM. A 0-RTT packet that carries
+      a frame 0-RTT may not (ACK, CRYPTO, HANDSHAKE_DONE, NEW_TOKEN,
+      PATH_RESPONSE, RETIRE_CONNECTION_ID) closes the connection. A
+      ticket allows early data only where its NewSessionTicket carried
+      early_data of 0xffffffff, as QUIC requires (RFC 9001 §4.6.1),
+      which a server sends only with `early_data` set; any other size
+      closes the client's connection. Early data is taken only for the
+      ticket's name, protocol and suite (RFC 8446 §4.2.10).
+    - *Single use.* A ticket carries a random id of 16 bytes. A
+      listener keeps a store of the ids it took early data on, until
+      each ticket expires, at most 65,536; the id goes in before the
+      0-RTT keys exist, so no early byte reaches the application
+      before its ticket is recorded, on any path. A ticket already in
+      the store is declined. A full store declines too, and drops
+      nothing, since a dropped id would let its ticket's early data be
+      taken again.
+    - *The window* (RFC 8446 §8.3). The client's age of the ticket,
+      `obfuscated_ticket_age` less the `ticket_age_add` sealed in it,
+      must be within ten seconds of the server's own, its clock less
+      the second the ticket was issued; a clock stepped back before
+      that second refuses the ticket itself.
+    - *One listener.* The store sees one listener's tickets. Early data
+      is taken only under the listener's own key (`ticket_keys`
+      empty), whose tickets no other server opens; a listener given
+      `ticket_keys`, which may be shared, takes none. A server that
+      restarts has a new key, so a ticket from before does not open
+      and its early data is declined.
+    - *Limits.* The ticket keeps the server's transport parameters;
+      early data is declined where this server allows less now, and
+      early bytes past what it allows close the connection with
+      FLOW_CONTROL_ERROR.
+    - *Declined.* Early data declined, for any of these reasons, is
+      never an alert, since that would let a replayer end the real
+      connection: the handshake goes on as a resumption, or a full
+      handshake if the ticket did not open; the server says why in
+      `early_declined`; the client's 0-RTT packets are not read, and
+      what they carried goes again in 1-RTT, once (RFC 9001 §4.6.2).
+    - *Order.* A 0-RTT packet that comes before its ClientHello is
+      held, sixteen at most, until the ClientHello says whether early
+      data is taken; one after the handshake is dropped unread.
+    - *The application.* Both ends opt in (`ClientConfig.early_data`,
+      `ServerConfig.early_data`, off by default), and a client per
+      stream: `open_stream` never sends early. With early data
+      offered, `dial` returns once the ClientHello is sent, and a
+      server's `accept` hands over a connection once its early data is
+      taken; `Conn.handshake_done` and `wait_handshake` tell when the
+      handshake ends, and `Stream.early` whether a stream's data went or
+      came early.
+    - *HTTP/3* (RFC 8470, RFC 9114 §10.9). A client sends a request
+      early with `send_early` or `open_early`, and only GET, HEAD and
+      OPTIONS: any other method is refused before anything is sent. A
+      server hands an early GET, HEAD or OPTIONS to its handler at
+      once, with `Early-Data: 1`, and holds any other early request
+      until the handshake ends, then hands it over as an ordinary one;
+      a client's own Early-Data is not taken. A client's control and
+      QPACK streams go early, SETTINGS being safe to replay.
+
+    Tested by `std/net/quic/early_test.dx`, between two machines:
+    early data read before the handshake ends, once its ticket is in
+    the store; the same ticket's early data taken once, and a declined
+    request read exactly once, in 1-RTT; the same ClientHello replayed
+    byte for byte to another server of the listener, its early data
+    never read while the real connection completes; a full store that
+    declines and drops nothing; a ticket used early, then for a plain
+    resumption, which is taken, then early again, declined; the age 9 s
+    off taken, 11 s off and the client's 20 s off declined, and a clock
+    stepped back before the issue refusing the ticket; a restarted
+    server's new key, lower limits, and early data off, each declining;
+    early bytes past the server's limits closing with
+    FLOW_CONTROL_ERROR; a 0-RTT packet held before its ClientHello and
+    dropped after the handshake; and a ticket's early_data size other
+    than QUIC's closing. `std/net/quic/early_sim_test.dx`, under the
+    simulator with 10 ms each way: an early request answered in one
+    round trip, 20 ms, where a resumption without early data takes two;
+    and a listener of given ticket keys taking none.
+    `std/net/http3/early_test.dx`: an early GET answered before the
+    handshake ends, with Early-Data: 1, and an early POST, sent from a
+    client against the rules, held until it ends; a client refusing to
+    send POST, PUT, DELETE or PATCH early. `TestQuicInterop` gains
+    three cases: aioquic's client sending early data to the program's
+    `serve-early`, taken, then the same ticket's early flight sent again
+    and declined with its request answered; aioquic's client offering a
+    ticket to a server of another key, its early data rejected and its
+    request sent again in 1-RTT; and the program's `resume-early`
+    sending a stream in 0-RTT to aioquic's server. RFC 8448's 0-RTT
+    trace is not used, its download not approved.
+14. **Datagrams** (RFC 9221). The max_datagram_frame_size transport
+    parameter, set from `Config.max_datagram`, off unless it is, and
+    the DATAGRAM frame. `Conn.send_datagram(s)` sends one, refused
+    when it is longer than the peer allows or the peer did not offer
+    them, never retransmitted, counted by congestion control;
+    `Conn.recv_datagram()` waits for one. Each direction queues at
+    most 64, and a full queue drops its oldest. Test: datagrams
+    between this library's two ends, the refusals, and under the
+    simulator with loss, where some are lost and none is sent twice;
+    aioquic both ways.
+
+    *Done.* The max_datagram_frame_size parameter (0x20) and the
+    DATAGRAM frame, written with its length (0x31) and read either
+    way. A connection's Limits carry the largest DATAGRAM frame it
+    takes, 0 for none, and it announces that; a ClientConfig's or a
+    ServerConfig's `params.max_datagram_frame_size` sets it, the one
+    parameter of a config's a connection reads, where the plan said a
+    `Config.max_datagram`. `Conn.send_datagram(data)` queues one and
+    returns: `Unsupported` when the peer takes none, `TooLong(max)`
+    past what the peer takes or one packet of 1200 bytes holds;
+    `Conn.recv_datagram()` waits for one. A DATAGRAM to an end that
+    takes none, or past its size, closes with PROTOCOL_VIOLATION.
+    Datagrams go in 1-RTT packets after the control frames and before
+    the streams, so they are counted by congestion control and paced,
+    and a lost one is not sent again. Each way at most 64 wait, the
+    oldest dropped past them. Tested by `std/net/quic/datagram_test.dx`:
+    the parameter and both frame types; two machines that send each
+    way, the longest that goes, the refusals of a peer that takes none
+    or a smaller size and the PROTOCOL_VIOLATION of one sent anyway,
+    three lost and not sent again, the queues' 64 each way; two ends
+    over the loopback; and under the simulator, twenty seeds of a
+    network that loses a fifth, where some of a hundred arrive and
+    none twice. `TestQuicInterop`'s program and aioquic's client and
+    server each echo a datagram the other sends.
+
+15. **Connection migration** (RFC 9000 §9). A server accepts a known
+    connection ID from a new address: it validates the path with
+    PATH_CHALLENGE, sends at most three times what it received there
+    until it is validated, moves to the new path once it is, and
+    resets congestion control and the RTT estimate. A NAT that
+    rebinds a client's port is handled the same way on either end.
+    `Conn.migrate()` moves a client to a new socket, with a new
+    connection ID. disable_active_migration is no longer sent. Test: a
+    transfer that migrates halfway between this library's two ends,
+    over the loopback and under the simulator, where a host's address
+    changes; a path that never answers its challenge, the connection
+    staying on the old one; aioquic's server with this library's
+    client migrating, and aioquic's client rebound to a new socket by
+    the test against this library's server. This step also updates
+    the persona page's "not yet a fit if" line for the network.
+
+    *Done.* A server whose handshake is done takes a known connection
+    ID from a new address: when the packet is the newest, and carries
+    more than the frames that probe a path, it sends there, with a
+    spare connection ID of the peer's when it has one, at most three
+    times what came from there, and a PATH_CHALLENGE; the PATH_RESPONSE
+    validates the path. Congestion control and the RTT estimate start
+    again unless only the port changed. A path that does not answer
+    within three probe timeouts, 100 ms at least, is given up for the
+    old one. A NAT that rebinds a client's port is this same move.
+    `Conn.migrate()` gives a client a new socket, which its socket task
+    takes in place of the old one before it sends what the move
+    queued, another of the server's connection IDs, with the old one
+    retired, and a PATH_CHALLENGE; it is refused with
+    `ConnError.Refused` on a server's connection, before the handshake
+    is confirmed, when the server disabled active migration or issued
+    no spare connection ID. disable_active_migration is no longer
+    sent. Tested by `std/net/quic/migration_test.dx`: a client that
+    moves halfway through a transfer between two machines, a NAT
+    rebinding, a path whose answers never arrive, given up for the old
+    one while the server keeps to three times what it received there,
+    and the refusals; a migration over the loopback halfway through a
+    stream; and under the simulator, twenty seeds of a client that
+    moves halfway through a stream. In `TestQuicInterop`, this
+    library's client moves to a new socket and sends a stream through
+    aioquic's server, and aioquic's client, rebound to a new socket by
+    the test, sends one through this library's server. The persona
+    page's line is the site's to change.
+
+Later, each its own step once the above is used: QUIC version 2 (RFC
+9369), CUBIC, ECN, and the socket options for segmentation offload and
+the don't-fragment bit that path MTU discovery needs, which `net.Udp`
+does not set today.
 
 ## Open questions
 
+- **Steps 11 to 15, recommended, awaiting the user (#737).** The
+  steps are written to these; each changes if the answer differs.
+  - *Order*: streamed bodies first, which need no new wire format and
+    close `Client.open`'s gap, then resumption, 0-RTT, which needs it,
+    datagrams and migration; rather than the issue's order.
+  - *Tickets*: sealed with a random key per listener, so they die with
+    the process, unless `ServerConfig.ticket_keys` gives keys to
+    rotate; good for a day, where RFC 8446 allows seven; psk_dhe_ke
+    only, never a resumption without a fresh ECDHE.
+  - *0-RTT*: off on both ends unless `early_data` is set; a ticket's
+    early data accepted once, the server keeping the tickets it took
+    early data on until they expire; HTTP/3 early requests only for
+    GET, HEAD and OPTIONS, the rest held until the handshake is done.
+    Rather than single-use tickets alone with an Early-Data header for
+    the handler to judge, or 0-RTT on by default.
+  - *Migration*: always accepted by a server, explicit on a client
+    with `Conn.migrate()`, since std has no events for a network that
+    changes; a server's preferred_address left for later.
+  - *Datagrams*: off unless `Config.max_datagram` is set; queues of 64
+    each way that drop their oldest when full, rather than a send that
+    waits while congestion control is blocked; HTTP Datagrams (RFC
+    9297) and WebTransport left for later.
+  - *Test vectors*: RFC 8448's resumed and 0-RTT traces, kept in
+    testdata as RFC 9001's are, which is a download the user has not
+    approved yet; without it steps 12 and 13 test between this
+    library's two ends and against aioquic alone.
 - ~~**Where the handshake comes from**~~: settled, a TLS 1.3
-  handshake in deoxlang (see "The handshake").
+  handshake in deox (see "The handshake").
 - **The AEAD's speed.** Every packet is sealed and opened, and
   `aesgcm` and `chacha20poly1305` are software without vector
   instructions. Whether QUIC should call libcrypto's EVP for its AEAD

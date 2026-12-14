@@ -2,12 +2,12 @@
 // first byte, plus one, and an empty piece is fed before each piece
 // whose first byte is even.
 fn pieces_of(data: string) -> List[string] {
-    let mut out = List[string]()
-    let mut at: size = 0
+    let mut out = [string][]
+    let mut at: int = 0
     while at < data.len() {
         if data[at] % 2 == 0 { out.push("") }
-        let end = if at + data[at] as size + 1 < data.len() { at + data[at] as size + 1 } else { data.len() }
-        out.push(data[at..end].copy())
+        let end = if at + data[at] as int + 1 < data.len() { at + data[at] as int + 1 } else { data.len() }
+        out.push(data[at..end])
         at = end
     }
     return out
@@ -43,8 +43,8 @@ fn pieces_of(data: string) -> List[string] {
     assert(s128.sum_len(n) == whole, "SHAKE128 in pieces is SHAKE128 in one")
     assert(s256.sum_len(n) == shake256(data, n), "SHAKE256 in pieces is SHAKE256 in one")
     let mut out = s128.xof()
-    let mut read = strbuf()
+    let mut read = ""
     for p in ps { read.push(out.take(p.len())) }
     read.push(out.take(200))
-    assert(read.into_string() == whole, "SHAKE128's output taken in pieces is its output in one")
+    assert(read == whole, "SHAKE128's output taken in pieces is its output in one")
 }

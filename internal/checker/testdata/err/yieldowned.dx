@@ -19,13 +19,13 @@ fn opt(n: int) -> Option[Reply] {
 
 fn fresh(n: int) -> string { return f"fresh {n}" }
 
-fn show(s: string) -> size { return s.len() }
+fn show(s: string) -> int { return s.len() }
 
-fn keep(s: own string) -> size { return s.len() }
+fn keep(s: string) -> int { return s.len() }
 
 fn arm() -> string {
     return match make(7) {
-        Ok(r)  => r.body  // ERROR "cannot move a field out of r to be the value of this branch"
+        Ok(r)  => r.body
         Err(e) => e
     }
 }
@@ -33,8 +33,8 @@ fn arm() -> string {
 fn arm_block() -> string {
     let got = match make(7) {
         Ok(r)  => {
-            print(r.tag)
-            r.body  // ERROR "cannot move a field out of r"
+            println(r.tag)
+            r.body
         }
         Err(e) => e
     }
@@ -42,37 +42,37 @@ fn arm_block() -> string {
 }
 
 fn if_let() -> string {
-    return if let Some(x) = opt(3) { x.body } else { fresh(1) }  // ERROR "cannot move a field out of x"
+    return if let Some(x) = opt(3) { x.body } else { fresh(1) }
 }
 
 fn outer_field() -> string {
     let r = Reply{ status: 3, body: fresh(3), tag: fresh(4) }
-    let got = if r.status > 1 { r.body } else { fresh(1) }  // ERROR "cannot move a field out of r"
-    print(r.tag)
+    let got = if r.status > 1 { r.body } else { fresh(1) }
+    println(r.tag)
     return got
 }
 
-fn block_field() -> size {
+fn block_field() -> int {
     return show({
         let r = Reply{ status: 3, body: fresh(3), tag: fresh(4) }
-        r.body  // ERROR "cannot move a field out of r"
+        r.body
     })
 }
 
-fn as_argument() -> size {
+fn as_argument() -> int {
     return keep(match make(3) {
-        Ok(r)  => r.body  // ERROR "cannot move a field out of r"
+        Ok(r)  => r.body
         Err(e) => e
     })
 }
 
 fn in_literal() -> Reply {
-    return Reply{ status: 1, tag: fresh(1), body: if let Some(x) = opt(3) { x.body } else { fresh(1) } }  // ERROR "cannot move a field out of x"
+    return Reply{ status: 1, tag: fresh(1), body: if let Some(x) = opt(3) { x.body } else { fresh(1) } }
 }
 
 fn closure() -> string {
     let f = fn() -> string => match make(3) {
-        Ok(r)  => r.body  // ERROR "cannot move a field out of r"
+        Ok(r)  => r.body
         Err(e) => e
     }
     return f()
@@ -82,16 +82,16 @@ fn moved_by_branch() {
     let a = fresh(3)
     let b = fresh(4)
     let got = if a.len() > 1 { a } else { b }
-    print(got)
-    print(a)  // ERROR "a was moved at line"
-    print(b)  // ERROR "b was moved at line"
+    println(got)
+    println(a)
+    println(b)
 }
 
 fn moved_by_borrowed_branch() {
     let a = fresh(3)
     let b = fresh(4)
-    print(f"{show(if a.len() > 1 { a } else { b })}")
-    print(a)  // ERROR "a was moved at line"
+    println(f"{show(if a.len() > 1 { a } else { b })}")
+    println(a)
 }
 
 fn moved_by_arm() {
@@ -101,13 +101,13 @@ fn moved_by_arm() {
         true  => a
         false => b
     }
-    print(got)
-    print(b)  // ERROR "b was moved at line"
+    println(got)
+    println(b)
 }
 
 fn main() {
-    print(arm() + arm_block() + if_let() + outer_field() + closure())
-    print(f"{block_field()} {as_argument()} {in_literal().status}")
+    println(arm() + arm_block() + if_let() + outer_field() + closure())
+    println(f"{block_field()} {as_argument()} {in_literal().status}")
     moved_by_branch()
     moved_by_borrowed_branch()
     moved_by_arm()

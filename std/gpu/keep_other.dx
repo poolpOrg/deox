@@ -1,4 +1,4 @@
-@build(os != "linux" && os != "none" && os != "wasi")
+@build(os != "linux" && os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 // Elsewhere the driver is unloaded with the last instance, as the
 // loader does (keep_linux.dx says why Linux keeps it).

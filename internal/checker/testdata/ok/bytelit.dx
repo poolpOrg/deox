@@ -1,7 +1,7 @@
 // A rune literal of one byte is a u8 where one is wanted, so text can
 // be scanned by byte without writing character codes.
-fn count(s: string, c: u8) -> size {
-    let mut n: size = 0
+fn count(s: string, c: u8) -> int {
+    let mut n: int = 0
     for i in 0..s.len() {
         if s[i] == c { n += 1 }
     }
@@ -18,22 +18,20 @@ fn kind(c: u8) -> string {
     }
 }
 
-fn is_vowel(r: rune) -> bool {
-    return r == 'a' || r == 'e' || r == 'i' || r == 'o' || r == 'u'
-}
+fn is_vowel(r: rune) -> bool => r == 'a' || r == 'e' || r == 'i' || r == 'o' || r == 'u'
 
 fn main() {
     let s = "a b\t0Z\\"
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..s.len() {
         out.push(kind(s[i]))
         out.push(" ")
     }
-    print(out.into_string())
+    println(out)
     let b: u8 = 'x'
     let r = 'x'  // a rune when nothing asks for a byte
-    let mut bs = List[u8]()
+    let mut bs = [u8][]
     bs.push('!')
-    print(f"{count("a*b*c", '*')} {b} {r as int} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {'A' as u8 + 1} {bs.len()}")
-    print(f"{is_vowel('e')} {is_vowel('é')} {'\u{e9}' as int} {'a' as u32} {'z' as i64}")
+    println(f"{count("a*b*c", '*')} {b} {r as int} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {'A' as u8 + 1} {bs.len()}")
+    println(f"{is_vowel('e')} {is_vowel('é')} {'\u{e9}' as int} {'a' as u32} {'z' as i64}")
 }

@@ -4,7 +4,7 @@ Status: built. Steps 1 to 6 of "How it would be built" are done, and
 their *Done* paragraphs say what was built; step 6, the optional
 SLH-DSA, was built for #562. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
-can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
+can be written in deox under `Secret[T]` (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
 own vectors, as the library's other cryptography is checked against
 published answers (issue #71).
@@ -33,7 +33,7 @@ ML-DSA is in its FIPS module. Rust has the RustCrypto `ml-kem` and
 carry their own C; liboqs collects every candidate for experiments.
 Python's `cryptography` reaches them through OpenSSL.
 
-A cryptographer looking at deoxlang today finds the classical
+A cryptographer looking at deox today finds the classical
 algorithms and none of these: `htdocs/personas.html` says so in its
 "Not yet a fit" list.
 
@@ -54,11 +54,11 @@ Binding OpenSSL's instead, through `pkey`, would be less code and is
 the wrong trade. It needs OpenSSL 3.5, which no LTS distribution
 shipped until 2025 and LibreSSL does not have; it makes a program
 that only wants a KEM link libcrypto; and it gives up the one thing
-deoxlang can offer that the others cannot, a constant-time promise
+deox can offer that the others cannot, a constant-time promise
 the compiler checks. OpenSSL remains the reference the tests compare
 with.
 
-So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deoxlang, beside
+So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deox, beside
 `x25519` and `ed25519`. The hybrid in TLS is OpenSSL's, since `tls`
 is OpenSSL's; what `tls` needs is a way to name groups and to say
 which one was used. SLH-DSA came later, as step 6.
@@ -80,11 +80,11 @@ send(ek.bytes())                                    // 1184 bytes
 
 // The sender, with the receiver's encapsulation key.
 let ek = mlkem.encapsulation_key768(received)?      // checked, FIPS 203 §7.2
-let (shared, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
+let (secret, ct) = ek.encapsulate()                 // 32 bytes, 1088 bytes
 send(ct)
 
 // The receiver again.
-let shared = dk.decapsulate(ct)?                    // the same 32 bytes
+let secret = dk.decapsulate(ct)?                    // the same 32 bytes
 ```
 
 ```
@@ -100,7 +100,7 @@ assert(mldsa.verify65(pk.bytes(), msg, sig, ""))
 
 - **All three parameter sets**, 512, 768 and 1024, as three key types
   each (`DecapsulationKey768`, `EncapsulationKey768`, and so on) over
-  one implementation generic over `K: size`, the module's rank. Go
+  one implementation generic over `K: int`, the module's rank. Go
   leaves 512 out; here it costs a type and a table of vectors, and
   ACVP tests it.
 - **A decapsulation key is its seed**, `d || z`, 64 bytes, as FIPS 203
@@ -219,7 +219,7 @@ lacks is a way to choose the groups and to see the outcome:
 let mut cfg = tls.config()
 cfg.groups = ["X25519MLKEM768", "X25519"]   // OpenSSL's names, in order
 let conn = tls.dial("example.com:443", cfg)?
-print(conn.group())                          // "X25519MLKEM768"
+println(conn.group())                          // "X25519MLKEM768"
 ```
 
 `groups` empty means the library's default, as today.
@@ -279,7 +279,7 @@ commit:
   older systems.
 - **Generate the code** from the reference C or from a verified
   implementation (libcrux's, extracted from F*). It would bring
-  proofs, but of the C or Rust it was extracted to, not of deoxlang;
+  proofs, but of the C or Rust it was extracted to, not of deox;
   the checker's rules are the proof here, and vectors the rest.
 - **Kyber and Dilithium as submitted.** The round-3 versions differ
   from the standards in their hashing and their encodings, and
@@ -559,8 +559,16 @@ Each step is one pull request, and stands alone with its own tests.
    std's, with HMAC for PRF_msg. A WOTS+ chain's length is the digit it
    signs, which is public, as the tree indices are. The package
    declassifies in six places: the bytes that leave, the digest whose
-   indices pick the trees, and the verify answer. `keygen` and FORS's
-   signing are `@ct_test`s. `scripts/crypto_vectors.py slhdsa`
+   indices pick the trees, and the verify answer. `keygen`, FORS's
+   signing, an XMSS signature (WOTS+ and its authentication path) over
+   a fixed node and leaf with SK.seed the secret, and PRF_msg over a
+   fixed message with SK.prf the secret are `@ct_test`s, each on
+   SHAKE-128f and SHA2-128f (#1783). A whole signature is not: its time
+   follows the digest R picks and each layer's WOTS+ digits, derived
+   from SK.seed and public in the signature, so a zero seed and a
+   random one take different times by design. `sign_with`'s own body
+   reads only public values and those steps' outputs.
+   `scripts/crypto_vectors.py slhdsa`
    (scripts/slhdsa_vectors.py) writes the tables from ACVP's keyGen,
    sigGen and sigVer, 260 KB of 69 MB, as a sample: a test build takes
    most of a second to sign with a fast set and seconds with a small
@@ -583,7 +591,7 @@ Each step is one pull request, and stands alone with its own tests.
 
 - **Secrets at the boundary.** The shared secret of `decapsulate` and
   the seeds of `seed()` leave as strings, declassified, as
-  `x25519.shared` returns a string today. When docs/secrets.md's step
+  `x25519.agree` returns a string today. When docs/secrets.md's step
   7 settles how a migrated package hands a secret to its caller (a
   `[32]Secret[u8]` that `hkdf` takes, say), both packages follow; the
   functions here are written so that only their last line changes.

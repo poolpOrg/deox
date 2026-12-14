@@ -4,12 +4,12 @@ Status: built, whose steps are all in (below, "How
 it would be built"); what remains of constant evaluation is tracked by
 docs/consteval.md. It is written to
 find out how much of what macros are used for in other languages
-deoxlang can offer without macros, and without weakening anything in
+deox can offer without macros, and without weakening anything in
 SPEC §2.
 
 Issue: [#8](https://github.com/poolpOrg/deox/issues/8).
 
-Type arguments are written in brackets in deoxlang, so the bound is
+Type arguments are written in brackets in deox, so the bound is
 `fields[B]` and the loop `for f in fields[T]`, as `List[T]` and
 `count[T]()` are.
 
@@ -38,7 +38,7 @@ Other languages fill this gap in one of three ways:
   so the same declaration can be right for one type and wrong for the
   next, and the error appears at the use, in someone else's code.
 
-This sketch takes Zig's direction, then holds it to the rule deoxlang
+This sketch takes Zig's direction, then holds it to the rule deox
 already applies to generics: **a declaration is checked once, where it
 is written.**
 
@@ -78,7 +78,7 @@ import "strings"
 
 /// What a value of T looks like, for a debugger or a log.
 pub fn describe[T: fields[formattable]](v: T) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -100,7 +100,7 @@ describe(Point{ x: 1, y: 2, label: "origin" })   // Point{x: 1, y: 2, label: ori
 - `f.get(v)` is a borrow of that field of `v`, derived from `v` (§2.9),
   of type `f.type`. Inside the body `f.type` is a type parameter; the
   bound on `T` says what it can do.
-- `f.index` is the field's position, a constant `size`.
+- `f.index` is the field's position, a constant `int`.
 - Inside the body the field's type is named `f.type` in messages. It
   is a type parameter of its own, bounded as `fields[B]` says: `formattable`
   admits the built-in types, which no interface of the program can.
@@ -136,17 +136,17 @@ are declared in their type's package. A bound can be a union, and a
 
 ```
 pub interface Encode {
-    fn encode(out: mut strbuf)
+    fn encode(out: mut string)
 }
 
-pub fn encode[T: fields[int | f64 | bool | string | Encode]](v: T, out: mut strbuf) {
+pub fn encode[T: fields[int | float | bool | string | Encode]](v: T, out: mut string) {
     out.push("{")
     for f in fields[T] {
         if f.index > 0 { out.push(",") }
         out.push(quote(f.tag("json") or f.name))
         out.push(":")
         match type f.type {
-            int | f64 | bool => out.push(f"{f.get(v)}")
+            int | float | bool => out.push(f"{f.get(v)}")
             string           => out.push(quote(f.get(v)))
             Encode           => f.get(v).encode(&out)
         }
@@ -204,6 +204,12 @@ A variant takes `@tag` and `@deprecated`, and no other attribute, and
 `v.tag("proto")` reads its tag in a variants loop, as `f.tag` does a
 field's.
 
+
+A field that holds a key or a password is better marked `@secret`
+(SPEC §3.8) than tagged out of one library: a type with an `@secret`
+field meets no `fields[...]` bound, so no serializer written over
+fields writes it, whatever tags it reads.
+
 ## Building values
 
 A decoder must make a `T`. Inside a function that reflects, a struct
@@ -258,7 +264,7 @@ evaluates it at build time:
 - The evaluator is an interpreter over the checked program, not
   generated code run on the build machine, so it gives the same answer
   for every target: integers wrap or trap as the target's would,
-  `size` is the target's.
+  `int` is the same on every target.
 - Results are part of the unit's hash (SPEC §8.7), so a change to the
   function evaluated rebuilds what used its value.
 
@@ -281,14 +287,14 @@ check, and the test suite should treat it as one.
 ## Seeing the expansion
 
 `deox expand PATH NAME[TYPE]` prints a reflective function as it is for
-one type, as deoxlang source that `deox check` accepts. Each unrolled
+one type, as deox source that `deox check` accepts. Each unrolled
 iteration starts with a `// field NAME` line, and each `match type`
 shows only the arm it took:
 
 ```
 $ deox expand app describe[Point]
 pub fn describe_Point(v: Point) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     // field x
     {
         parts.push(f"x: {v.x}")
@@ -384,7 +390,7 @@ Each step stands alone, with its own test:
    alternative gives. An arm of `match type f.type` names types joined
    by `|`, as a pattern's alternatives are (a comma would be read as
    the end of an arm on one line), or is `_`; `f.get(v)` in it has the
-   type its types give, worked out the same way, so `int | f64 | bool`
+   type its types give, worked out the same way, so `int | float | bool`
    formats and compares. An arm for a type outside the bound, one
    after `_`, a guard, and a bound some alternative of which no arm
    takes are errors. The C generator keeps, in each round, the first

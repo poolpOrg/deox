@@ -1,0 +1,59 @@
+name: tree-sitter
+description: >-
+  The tree-sitter command, which go test ./editors generates and parses
+  the grammar under editors/ with, on PATH: from the cache, keyed by its
+  version and the runner's system and architecture, and only on a miss
+  from npm (scripts/ci-npm.sh). tree-sitter-cli's npm package downloads
+  its binary from GitHub's releases when installed, and that download
+  failed three times on #1745 (status 403), so a run that finds the
+  binary in the cache downloads nothing. Node, which tree-sitter
+  generate runs the grammar with, comes from setup-node, before this.
+
+inputs:
+  version:
+    description: tree-sitter-cli's version
+    default: 0.27.2
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/deox-ci/tree-sitter-${{ inputs.version }}
+        key: tree-sitter-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+    - name: Install tree-sitter-cli from npm, not in the cache
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -eu
+        scripts/ci-npm.sh "tree-sitter-cli@$VERSION"
+        # The package's bin, cli.js, runs the binary its install fetched,
+        # which lies beside it; that binary is what the cache keeps.
+        pkg="$(npm root -g)/tree-sitter-cli"
+        if [ ! -x "$pkg/tree-sitter" ]; then
+          echo "::error::no tree-sitter binary in $pkg"
+          ls -l "$pkg"
+          exit 1
+        fi
+        dir="$HOME/.cache/deox-ci/tree-sitter-$VERSION"
+        mkdir -p "$dir"
+        cp "$pkg/tree-sitter" "$dir/tree-sitter"
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/deox-ci/tree-sitter-${{ inputs.version }}
+        key: tree-sitter-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+    - name: tree-sitter on PATH
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        set -eu
+        dir="$HOME/.cache/deox-ci/tree-sitter-$VERSION"
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "tree-sitter $VERSION: $([ "$HIT" = true ] && echo 'from the cache' || echo 'from npm, now cached')"
+        "$dir/tree-sitter" --version

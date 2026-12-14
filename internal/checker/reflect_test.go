@@ -22,20 +22,20 @@ func TestFieldsLoops(t *testing.T) {
     sides: int
 }
 
-pub fn count[T: fields[formattable]]() -> size {
-    let mut n: size = 0
+pub fn count[T: fields[formattable]]() -> int {
+    let mut n: int = 0
     for f in fields[T] { n += 1 }
     return n
 }
 
-pub fn own_count() -> size { return count[Shape]() }
+pub fn own_count() -> int { return count[Shape]() }
 
 pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 `,
 		"cmd/main.dx": `import "example.com/m/shape"
 
 fn names[T: fields[formattable]](v: T) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for f in fields[T] { out.push(f"{f.name}={f.get(v)}") }
     return out
 }
@@ -43,17 +43,18 @@ fn loose[T](v: T) -> List[string] { return names(v) }
 fn handle[T: fields[formattable]](v: T) {
     for f in fields[T] {
         let k = f
-        let g = fn() -> size { return f.index }
+        let g = fn() -> int { return f.index }
         discard f.colour
         discard f.get(3)
     }
 }
 fn concrete() { for f in fields[shape.Shape] { } }
 fn unbounded[T](v: T) { for f in fields[T] { } }
-struct Inner { x: int }
+fn one() -> int { return 1 }
+struct Inner { f: fn() -> int }
 struct Outer { inner: Inner }
 fn main() {
-    discard names(Outer{ inner: Inner{ x: 1 } })
+    discard names(Outer{ inner: Inner{ f: one } })
     discard names(3)
     discard names(shape.square())
     discard shape.count[shape.Shape]()
@@ -78,8 +79,8 @@ fn main() {
 		14: "f is a field of T, and this is",
 		17: "walks the fields of a type parameter, and shape.Shape is not one",
 		18: "T has no fields[...] bound",
-		22: "Outer does not satisfy fields[formattable], which T asks of it: its field inner is Inner",
-		23: "int is not a struct",
+		23: "Outer does not satisfy fields[formattable], which T asks of it: its field inner is Inner",
+		24: "int is not a struct",
 	}
 	for _, e := range errs {
 		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {
@@ -105,7 +106,7 @@ fn enc[T: fields[int | string | Encode]](v: T) -> string {
     for f in fields[T] {
         out = out + match type f.type {
             int    => f"{f.get(v)}"
-            string => f.get(v).copy()
+            string => f.get(v)
             Encode => f.get(v).encode()
         }
     }
@@ -516,7 +517,7 @@ fn misuse[T: variants[int]](x: T, y: int) {
         discard v.is
         discard v.is(y)
         for p in fields[v] { discard p.get(y) }
-        let g = fn() -> size { return v.index }
+        let g = fn() -> int { return v.index }
     }
 }
 fn structs[T: fields[int]](x: T) { for v in variants[T] { } }
@@ -578,7 +579,7 @@ func TestPatterns(t *testing.T) {
 	dir := t.TempDir()
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 struct Point { x: int }
 fn shows[T: fields[List[E: Show + copyable] | Option[E: Show]]](v: T) -> int {
     let mut n = 0
@@ -606,8 +607,8 @@ fn notgeneric[T: fields[Point[E: Show]]](v: T) { }
 struct Good { tags: List[Tag], best: Option[Tag] }
 struct Bad { ints: List[int] }
 fn main() {
-    discard shows(Good{ tags: List[Tag](), best: None })
-    discard shows(Bad{ ints: List[int]() })
+    discard shows(Good{ tags: [Tag][], best: None })
+    discard shows(Bad{ ints: [int][] })
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {

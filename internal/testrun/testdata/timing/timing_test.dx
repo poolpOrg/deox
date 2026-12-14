@@ -6,7 +6,7 @@ import "crypto/subtle"
 @ct_test(256)
 fn compares_in_constant_time(input: string) -> Result[(), string] {
     let mut a = [256]Secret[u8]{}
-    for i in 0..256 as size { a[i] = input[i] }
+    for i in 0..256 as int { a[i] = input[i] }
     let key = [256]Secret[u8]{}
     let m = declassify(subtle.equal_secrets(a[..], key[..]))
     // The mask is all ones or zero, which this says without a branch
@@ -19,7 +19,7 @@ fn compares_in_constant_time(input: string) -> Result[(), string] {
 
 @ct_test(256)
 fn stops_at_the_first_difference(input: string) {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < 256 && input[i] == 0 { i += 1 }
     // Keeps the loop: it decides this, which a random input could
     // reach.

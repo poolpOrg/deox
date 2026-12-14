@@ -1,0 +1,10 @@
+/// split returns the whole minutes in seconds, and the seconds left over.
+fn split(seconds: int) -> (int, int) {
+    panic("todo: split")
+}
+
+/// clock says how long seconds is in minutes and seconds: 125 is
+/// "2 min 5 s".
+fn clock(seconds: int) -> string {
+    panic("todo: clock")
+}

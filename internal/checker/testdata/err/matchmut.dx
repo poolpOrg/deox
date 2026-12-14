@@ -13,7 +13,7 @@ enum Slot {
 
 fn make() -> Slot { return Slot.Empty }
 
-fn keep(b: own Buf) { }
+fn keep(b: Buf) { }
 
 fn both(a: mut Buf, s: Slot) { }
 
@@ -24,7 +24,7 @@ fn fixed(s: Slot) {
     }
 }
 
-fn through(h: ref mut Slot, m: ref mut Holder) {
+fn through(h: shared Slot, m: shared Holder) {
     match mut h {  // ERROR "match mut cannot reach through a handle: the subject is a ref mut Slot"
         One(_) => { }
         _      => { }
@@ -53,7 +53,7 @@ fn main() {
             b.grow()
         }
         Two(a, b) => {
-            keep(a)      // ERROR "cannot pass b by own with a borrow of a"
+            keep(a)
             both(&b, s)  // ERROR "s.Two.b is borrowed mutably and used again in the same call"
         }
         _         => { }
@@ -67,7 +67,7 @@ fn main() {
         _            => { }
     }
     while let Two(a, _) = mut s {
-        let t = s  // ERROR "cannot move s while a borrows s.Two.a"
+        let t = s
         a.grow()
     }
 }

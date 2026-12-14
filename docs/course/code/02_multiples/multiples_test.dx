@@ -1,0 +1,9 @@
+@test fn below_ten_is_23() => assert(sum_of_multiples(10) == 23, f"{sum_of_multiples(10)}")
+
+@test fn the_limit_is_left_out() => assert(sum_of_multiples(16) == 60, f"{sum_of_multiples(16)}")
+
+@test fn a_multiple_of_both_counts_once() {
+    assert(sum_of_multiples(31) == 225, f"{sum_of_multiples(31)}")
+}
+
+@test fn nothing_below_three() => assert(sum_of_multiples(3) == 0, f"{sum_of_multiples(3)}")

@@ -30,28 +30,28 @@ fn main() -> Result[(), Error] {
     // waits for.
     let tasks = task.group()
     for _ in 0..4 {
-        let (js, to) = (jobs.copy(), out.copy())
+        let (js, to) = (jobs, out)
         tasks.start(fn() { square(js, to) })
     }
-    let feed = jobs.copy()
+    let feed = jobs
     tasks.start(fn() {
         for n in 1..=40 { feed <- n }
         close(feed)
     })
     let mut sum = 0
-    let mut chars: size = 0
+    let mut chars: int = 0
     for _ in 0..40 {
         let (sq, text) = <-out or break
         sum += sq
         chars += text.len()
     }
-    print(f"{sum} {chars}")
+    println(f"{sum} {chars}")
 
     let tick = time.after(5 * time.millisecond)
     let never = chan int()
     select {
-        <-tick      => print("timer")
-        v = <-never => print(f"never {v or 0}")
+        <-tick      => println("timer")
+        v = <-never => println(f"never {v or 0}")
     }
 
     let l = net.listen("127.0.0.1:0")?
@@ -60,11 +60,11 @@ fn main() -> Result[(), Error] {
     tasks.start(fn() { echo(&listener) })
     let c = net.dial(addr)?
     c.write("hi")?
-    print(c.read(64)?)
+    println(c.read(64)?)
 
     if mode == "exit" {
         // A task that will never be woken is still there at the end.
-        let unwoken = never.copy()
+        let unwoken = never
         tasks.start(fn() {
             discard <-unwoken
         })

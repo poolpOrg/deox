@@ -44,7 +44,7 @@ func applyAll(t *testing.T, text string, edits []TextEdit) string {
 
 const (
 	modUtil = "/// Twice n.\n///\n///   util.twice(2)   // 4\npub fn twice(n: int) -> int {\n    return n * 2\n}\n\npub struct Timed {\n    pub at: int\n    pub seq: int\n}\n\npub fn stamp(t: Timed) -> int {\n    let Timed{ at, seq: _ } = t\n    return at\n}\n"
-	modMain = "import \"example.com/app/util\"\n\nfn main() {\n    let n = util.twice(21)\n    let t = util.Timed{ at: n, seq: 0 }\n    print(f\"{util.twice(n)} {t.at} {util.stamp(t)}\")\n}\n"
+	modMain = "import \"example.com/app/util\"\n\nfn main() {\n    let n = util.twice(21)\n    let t = util.Timed{ at: n, seq: 0 }\n    println(f\"{util.twice(n)} {t.at} {util.stamp(t)}\")\n}\n"
 	modTest = "import \"example.com/app/util\"\n\n@test fn doubles() {\n    assert(util.twice(2) == 4, \"twice\")\n}\n"
 )
 
@@ -192,7 +192,7 @@ func TestRename(t *testing.T) {
 // declares: the edit would reach files the session does not own.
 func TestRenameOutsideWorkspace(t *testing.T) {
 	lib := "pub fn twice(n: int) -> int {\n    return n * 2\n}\n"
-	main := "import \"example.com/lib/util\"\n\nfn main() {\n    print(f\"{util.twice(21)}\")\n}\n"
+	main := "import \"example.com/lib/util\"\n\nfn main() {\n    println(f\"{util.twice(21)}\")\n}\n"
 	dir := write(t, map[string]string{
 		"app/deox.mod":     "module example.com/app\nrequire example.com/lib ../lib\n",
 		"app/cmd/main.dx":  main,
@@ -237,7 +237,7 @@ func TestWorkspaceSymbols(t *testing.T) {
 }
 
 func TestSignatureHelp(t *testing.T) {
-	src := "/// The sum of the three.\nfn add3(a: int, b: own string, c: f64) -> int {\n    return a\n}\n\nfn main() {\n    let x = add3(1, \"two\", 3.0)\n    let y = add3(c: 1.0, a: 2, b: \"s\")\n}\n"
+	src := "/// The sum of the three.\nfn add3(a: int, b: string, c: f64) -> int {\n    return a\n}\n\nfn main() {\n    let x = add3(1, \"two\", 3.0)\n    let y = add3(c: 1.0, a: 2, b: \"s\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -254,10 +254,10 @@ func TestSignatureHelp(t *testing.T) {
 		t.Fatalf("signature help in a call: %+v", sh)
 	}
 	sig := sh.Signatures[0]
-	if sig.Label != "fn add3(a: int, b: own string, c: f64) -> int" || sh.ActiveParameter != 1 || len(sig.Parameters) != 3 {
+	if sig.Label != "fn add3(a: int, b: string, c: f64) -> int" || sh.ActiveParameter != 1 || len(sig.Parameters) != 3 {
 		t.Errorf("signature %+v active %d, want add3's with the second parameter active", sig, sh.ActiveParameter)
 	}
-	if got := sig.Label[sig.Parameters[1].Label[0]:sig.Parameters[1].Label[1]]; got != "b: own string" {
+	if got := sig.Label[sig.Parameters[1].Label[0]:sig.Parameters[1].Label[1]]; got != "b: string" {
 		t.Errorf("the second parameter's text is %q", got)
 	}
 	if sig.Documentation == nil || !strings.Contains(sig.Documentation.Value, "The sum of the three.") {
@@ -279,7 +279,7 @@ func TestSignatureHelp(t *testing.T) {
 	}
 	// A default and a variadic part are shown as they are declared, and
 	// every element of the variadic part is its parameter's.
-	opts := "fn dial(addr: string, timeout: int = 30 * 1000, retries: int = limit()) -> int {\n    return timeout\n}\n\nfn limit() -> int {\n    return 3\n}\n\nfn join(sep: string, parts: ..string) -> size {\n    return parts.len()\n}\n\nfn main() {\n    let a = dial(\"h\", 5)\n    let b = join(\", \", \"x\", \"y\", \"z\")\n}\n"
+	opts := "fn dial(addr: string, timeout: int = 30 * 1000, retries: int = limit()) -> int {\n    return timeout\n}\n\nfn limit() -> int {\n    return 3\n}\n\nfn join(sep: string, parts: ..string) -> int {\n    return parts.len()\n}\n\nfn main() {\n    let a = dial(\"h\", 5)\n    let b = join(\", \", \"x\", \"y\", \"z\")\n}\n"
 	c.change(path, 3, opts)
 	if sh := ask(opts, at(t, opts, "\"h\", 5", 0, 5)); sh == nil || len(sh.Signatures) != 1 ||
 		sh.Signatures[0].Label != "fn dial(addr: string, timeout: int = 30 * 1000, retries: int = limit()) -> int" || sh.ActiveParameter != 1 {
@@ -288,8 +288,42 @@ func TestSignatureHelp(t *testing.T) {
 		t.Errorf("the parameter with a default covers %q", sh.Signatures[0].Label[p[0]:p[1]])
 	}
 	if sh := ask(opts, at(t, opts, "\"z\"", 0, 1)); sh == nil || len(sh.Signatures) != 1 ||
-		sh.Signatures[0].Label != "fn join(sep: string, parts: ..string) -> size" || sh.ActiveParameter != 1 {
+		sh.Signatures[0].Label != "fn join(sep: string, parts: ..string) -> int" || sh.ActiveParameter != 1 {
 		t.Errorf("a signature with a variadic part: %+v", sh)
+	}
+	// println and its three kin take any number of things to print, and
+	// the first two a destination: each unnamed argument is the first
+	// parameter's, and to: selects the second. A function of the
+	// program's that has one of their names keeps its own signature.
+	prints := "import \"os\"\n\nfn main() {\n    let x = 3\n    println(\"x =\", x, \"y =\", 4.5)\n    print(\"cannot bind\", x, to: os.stderr())\n    eprintln(\"gone\", x)\n}\n"
+	c.change(path, 4, prints)
+	if sh := ask(prints, at(t, prints, "4.5", 0, 1)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn println(values..., to: writer)" || sh.ActiveParameter != 0 || len(sh.Signatures[0].Parameters) != 2 {
+		t.Errorf("println's fourth argument: %+v, want values... active", sh)
+	} else {
+		sig := sh.Signatures[0]
+		if got := sig.Label[sig.Parameters[0].Label[0]:sig.Parameters[0].Label[1]]; got != "values..." {
+			t.Errorf("println's first parameter covers %q", got)
+		}
+		if sig.Documentation == nil || !strings.Contains(sig.Documentation.Value, "joined by one space") {
+			t.Errorf("println's documentation: %+v", sig.Documentation)
+		}
+	}
+	if sh := ask(prints, at(t, prints, "os.stderr", 0, 2)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn print(values..., to: writer)" || sh.ActiveParameter != 1 {
+		t.Errorf("print's destination: %+v, want to: active", sh)
+	} else if p := sh.Signatures[0].Parameters[1].Label; sh.Signatures[0].Label[p[0]:p[1]] != "to: writer" {
+		t.Errorf("print's second parameter covers %q", sh.Signatures[0].Label[p[0]:p[1]])
+	}
+	if sh := ask(prints, at(t, prints, "\"gone\", x", 0, 8)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn eprintln(values...)" || sh.ActiveParameter != 0 || len(sh.Signatures[0].Parameters) != 1 {
+		t.Errorf("eprintln's second argument: %+v, want its one parameter", sh)
+	}
+	own := "fn print(a: int, b: int) -> int {\n    return a + b\n}\n\nfn main() {\n    let n = print(1, 2)\n}\n"
+	c.change(path, 5, own)
+	if sh := ask(own, at(t, own, "print(1, 2", 0, 9)); sh == nil || len(sh.Signatures) != 1 ||
+		sh.Signatures[0].Label != "fn print(a: int, b: int) -> int" || sh.ActiveParameter != 1 {
+		t.Errorf("a function named print: %+v, want its own signature", sh)
 	}
 	c.finish()
 }
@@ -356,25 +390,28 @@ func TestCodeActions(t *testing.T) {
 		name, src, marker, title, want string
 	}{
 		{"a mut argument",
-			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
+			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    println(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
+		// A ref is copied only by .copy() (a string would be a value,
+		// copied where it is returned). A function that returns a copy
+		// on one path lends on none (#608 step 11, part 5).
 		{"a borrow that must be owned",
-			"struct Box {\n    name: string\n}\n\nfn keep(b: Box) -> string {\n    return b.name\n}\n\nfn main() {\n    print(keep(Box{ name: \"a\" }))\n}\n",
+			"struct Box {\n    name: ref string\n}\n\nfn keep(a: Box, b: Box, left: bool) -> ref string {\n    if left { return a.name.copy() }\n    return b.name\n}\n\nfn main() {\n    let r = keep(Box{ name: ref \"a\" }, Box{ name: ref \"b\" }, false)\n    println(\"kept\")\n}\n",
 			"return b.name", ".copy()", "return b.name.copy()"},
 		{"a match that lacks arms",
-			"enum Light {\n    Red\n    Amber\n    Green\n}\n\nfn go(l: Light) -> bool {\n    return match l {\n        Red => false\n    }\n}\n\nfn main() {\n    print(f\"{go(Light.Green)}\")\n}\n",
+			"enum Light {\n    Red\n    Amber\n    Green\n}\n\nfn go(l: Light) -> bool {\n    return match l {\n        Red => false\n    }\n}\n\nfn main() {\n    println(f\"{go(Light.Green)}\")\n}\n",
 			"match l", "missing arms", "        Amber => panic(\"TODO: Amber\")\n        Green => panic(\"TODO: Green\")\n    }"},
 		{"a package used and not imported",
-			"/// Doc.\nfn main() {\n    print(strings.to_upper(\"a\"))\n}\n",
+			"/// Doc.\nfn main() {\n    println(strings.to_upper(\"a\"))\n}\n",
 			"strings", "Import \"strings\"", "import \"strings\"\n\n/// Doc.\nfn main()"},
 		{"an import nothing uses",
-			"import \"strings\"\nimport \"encoding/hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n",
+			"import \"strings\"\nimport \"encoding/hex\"\n\nfn main() {\n    println(hex.encode(\"a\"))\n}\n",
 			"import \"strings\"", "unused import \"strings\"", "import \"encoding/hex\"\n\nfn main()"},
 		{"var for mut",
-			"fn main() {\n    var x = 1\n    x += 1\n    print(f\"{x}\")\n}\n",
+			"fn main() {\n    var x = 1\n    x += 1\n    println(f\"{x}\")\n}\n",
 			"var x", "mut for var", "    let mut x = 1\n"},
 		{"a let that is changed",
-			"fn main() {\n    let x = 1\n    x = 2\n    print(f\"{x}\")\n}\n",
+			"fn main() {\n    let x = 1\n    x = 2\n    println(f\"{x}\")\n}\n",
 			"x = 2", "Declare x with let mut", "    let mut x = 1\n    x = 2\n"},
 	}
 	for _, tc := range cases {
@@ -419,7 +456,7 @@ func TestCodeActions(t *testing.T) {
 
 // TestOrganizeImports removes every unused import as one source action.
 func TestOrganizeImports(t *testing.T) {
-	src := "import \"strings\"\nimport \"encoding/hex\"\nimport \"os\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n"
+	src := "import \"strings\"\nimport \"encoding/hex\"\nimport \"os\"\n\nfn main() {\n    println(hex.encode(\"a\"))\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -433,14 +470,104 @@ func TestOrganizeImports(t *testing.T) {
 	if len(actions) != 1 || actions[0].Kind != "source.organizeImports" {
 		t.Fatalf("actions %+v, want the one source action", actions)
 	}
-	if got := applyAll(t, src, actions[0].Edit.Changes[uriOf(path)]); got != "import \"encoding/hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n" {
+	if got := applyAll(t, src, actions[0].Edit.Changes[uriOf(path)]); got != "import \"encoding/hex\"\n\nfn main() {\n    println(hex.encode(\"a\"))\n}\n" {
 		t.Errorf("after organising imports:\n%s", got)
 	}
 	c.finish()
 }
 
+// TestInlayHintsInferred checks the hints for what the checker read
+// from bodies (#608 step 15): "own" before the type of a parameter a
+// body keeps, ": copyable" after a type parameter a body asks it of,
+// "adapter" before a function that lends where a keeping type is
+// wanted, and "borrow" before the result type of a function whose
+// result is a part of a parameter (step 11), each with deox explain's
+// line as its tooltip; nothing for a mode written.
+func TestInlayHintsInferred(t *testing.T) {
+	src := "struct Conn {\n    id: int\n}\n\nfn (c: own Conn) drop() => println(f\"{c.id}\")\n\nstruct Pool {\n    held: List[Conn]\n}\n\nfn (p: mut Pool) add(c: Conn) {\n    p.held.push(c)\n}\n\nfn twice[T](x: T) -> List[T] {\n    let y = x\n    return [y, y]\n}\n\nfn reads(c: Conn) -> int => c.id\n\nstruct Tag {\n    name: string\n}\n\nfn name_of(t: Tag) -> string => t.name\n\nfn apply(f: fn(own Conn) -> int, c: Conn) -> int => f(c)\n\nfn main() {\n    let mut p = Pool{ held: [] }\n    p.add(Conn{ id: 1 })\n    let n = apply(reads, Conn{ id: 3 })\n    println(f\"{twice(n).len()} {name_of(Tag{ name: \"t\" })}\")\n}\n"
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("diagnostics %+v", ds)
+	}
+	var hints []InlayHint
+	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(src, "\n")}}}, &hints)
+	got := map[string]string{}
+	for _, h := range hints {
+		if h.Kind == 0 {
+			got[fmt.Sprintf("%d:%d %s", h.Position.Line, h.Position.Character, h.Label)] = h.Tooltip
+		}
+	}
+	p := func(marker string, delta int) string {
+		pos := at(t, src, marker, 0, delta)
+		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
+	}
+	want := map[string]string{
+		p("add(c: Conn", 7) + " own":     "keeps c, read from line 12",
+		p("twice[T]", 7) + " : copyable": "twice asks T: copyable, read from line",
+		p("apply(reads", 6) + " adapter": "reads lends c, a Conn, where fn(own Conn) -> int keeps it",
+		p("return [y, y]", 8) + " copy":  "is copied",
+		// #608 step 11: a result that is a part of a parameter by its
+		// body, hinted where borrow would be written.
+		p("string => t.name", 0) + " borrow": "name_of returns a part of t, read from line",
+	}
+	for k, tip := range want {
+		if !strings.Contains(got[k], tip) {
+			t.Errorf("hint %q: tooltip %q, want it to say %q; all: %v", k, got[k], tip, got)
+		}
+	}
+	for k := range got {
+		if strings.HasPrefix(k, p("own Conn) -> int", 4)) {
+			t.Errorf("hint %q for an own written", k)
+		}
+	}
+	c.finish()
+}
+
+// TestInlayHintsFirstChange: what a let decides (#608 step 15), as a
+// hint where it happens: the first change of a copy that still shares
+// its buffer, a shared handle that names the same object, a value a
+// call lends.
+func TestInlayHintsFirstChange(t *testing.T) {
+	src := "struct Folder {\n    kids: List[string]\n}\n\nfn grow() -> int {\n    let a = [1]\n    let mut b = a\n    b.push(2)\n    return a.len() + b.len()\n}\n\nfn same() -> int {\n    let f = shared Folder{ kids: [] }\n    let g = f\n    g.kids.push(\"x\")\n    return f.kids.len()\n}\n\nfn lent(xs: List[Folder]) -> int {\n    let first = xs.get(0) or return 0\n    return first.kids.len()\n}\n\nfn main() {\n    println(f\"{grow()} {same()} {lent([])}\")\n}\n"
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("diagnostics %+v", ds)
+	}
+	var hints []InlayHint
+	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(src, "\n")}}}, &hints)
+	got := map[string]string{}
+	for _, h := range hints {
+		if h.Kind == 0 {
+			got[fmt.Sprintf("%d:%d %s", h.Position.Line, h.Position.Character, h.Label)] = h.Tooltip
+		}
+	}
+	p := func(marker string, delta int) string {
+		pos := at(t, src, marker, 0, delta)
+		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
+	}
+	want := map[string]string{
+		p("b.push(2)", 0) + " copies b":      "b's List[int], shared with a since line 7, is copied whole here",
+		p("g = f", 0) + " shares f":          "g is a copy of the handle f, an increment: both reach one Folder",
+		p("first = xs", 0) + " lent from xs": "first is lent from xs: no count is taken, and xs may not change while first is used",
+	}
+	for k, tip := range want {
+		if !strings.Contains(got[k], tip) {
+			t.Errorf("hint %q: tooltip %q, want it to say %q; all: %v", k, got[k], tip, got)
+		}
+	}
+	c.finish()
+}
+
 func TestInlayHints(t *testing.T) {
-	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	// mix is generic, so that its result stays its own (#608 step 11):
+	// one that is not would return a part of second with no count.
+	src := "struct P {\n    x: int\n}\n\nfn mix[T](first: T, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -460,8 +587,9 @@ func TestInlayHints(t *testing.T) {
 		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
 	}
 	want := []string{
-		p("a = mix", 0, 1) + " : string", // the inferred type of a
-		p("mix(1", 0, 4) + " first:",     // the names of what a call passes by position
+		p("return second", 0, 7) + " copy", // a borrowed parameter returned: a copy nobody wrote
+		p("a = mix", 0, 1) + " : string",   // the inferred type of a
+		p("mix(1", 0, 4) + " first:",       // the names of what a call passes by position
 		p("\"s\"", 0, 0) + " second:",
 		p("c = mix", 0, 1) + " : string",
 		p("mix(3", 0, 4) + " first:", // and not second:, which the argument already says
@@ -478,7 +606,7 @@ func TestInlayHints(t *testing.T) {
 	}
 	// A parameter left to its default has no hint, the variadic part is
 	// named at its first element, and a spread says where it goes.
-	opts := "fn dial(addr: string, timeout: int = 30, retries: int = 3) -> int {\n    return timeout\n}\n\nfn join(sep: string, parts: ..string) -> size {\n    return parts.len()\n}\n\nfn main() {\n    let a: int = dial(\"h\", 5)\n    let b: size = join(\", \", \"x\", \"y\")\n    let c: size = join(\"-\", ..[\"p\", \"q\"])\n    let d: int = dial(\"k\")\n}\n"
+	opts := "fn dial(addr: string, timeout: int = 30, retries: int = 3) -> int {\n    return timeout\n}\n\nfn join(sep: string, parts: ..string) -> int {\n    return parts.len()\n}\n\nfn main() {\n    let a: int = dial(\"h\", 5)\n    let b: int = join(\", \", \"x\", \"y\")\n    let c: int = join(\"-\", ..[\"p\", \"q\"])\n    let d: int = dial(\"k\")\n}\n"
 	c.change(path, 2, opts)
 	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(opts, "\n")}}}, &hints)
 	got = nil
@@ -579,7 +707,7 @@ func TestSemanticTokens(t *testing.T) {
 }
 
 func TestFoldingRanges(t *testing.T) {
-	src := "// An overview\n// of two lines.\n\nimport \"encoding/hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { print(\"one line\") }\n}\n"
+	src := "// An overview\n// of two lines.\n\nimport \"encoding/hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { println(\"one line\") }\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -639,7 +767,7 @@ func TestHoverRendersDoc(t *testing.T) {
 }
 
 func TestRangeFormatting(t *testing.T) {
-	messy := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
+	messy := "fn first( ) {\nprintln( \"a\" )\nprintln( \"a\" )\n}\n\nfn second( ) {\nprintln( \"b\" )\n      println(\"c\")\n}\n\nfn third() {\n    println(\"d\")\n    println(\"e\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": messy}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -652,10 +780,10 @@ func TestRangeFormatting(t *testing.T) {
 		return applyAll(t, messy, edits)
 	}
 	// The second function only: the first stays as it was written.
-	got := format(Range{Start: Position{Line: 4}, End: Position{Line: 8}})
-	want := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second() {\n    print(\"b\")\n    print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
+	got := format(Range{Start: Position{Line: 5}, End: Position{Line: 9}})
+	want := "fn first( ) {\nprintln( \"a\" )\nprintln( \"a\" )\n}\n\nfn second() {\n    println(\"b\")\n    println(\"c\")\n}\n\nfn third() {\n    println(\"d\")\n    println(\"e\")\n}\n"
 	if got != want {
-		t.Errorf("formatting lines 4 to 7:\n%s\nwant:\n%s", got, want)
+		t.Errorf("formatting lines 5 to 8:\n%s\nwant:\n%s", got, want)
 	}
 	// The whole file as a range is the formatter's output.
 	whole := format(Range{End: Position{Line: 100}})
@@ -663,7 +791,7 @@ func TestRangeFormatting(t *testing.T) {
 		t.Errorf("formatting every line:\n%s", whole)
 	}
 	// Lines already in style: nothing to do.
-	if got := format(Range{Start: Position{Line: 9}, End: Position{Line: 11}}); got != messy {
+	if got := format(Range{Start: Position{Line: 10}, End: Position{Line: 13}}); got != messy {
 		t.Errorf("formatting the third function changed the file:\n%s", got)
 	}
 	c.finish()
@@ -674,7 +802,7 @@ func TestRangeFormatting(t *testing.T) {
 func TestTarget(t *testing.T) {
 	win := "fn sep() -> string {\n    return \"\\\\\"\n}\n"
 	unix := "@build(os != \"windows\")\n\nfn sep() -> string {\n    return \"/\"\n}\n"
-	main := "fn main() {\n    print(sep())\n}\n"
+	main := "fn main() {\n    println(sep())\n}\n"
 	dir := write(t, map[string]string{"main.dx": main, "sep_windows.dx": win, "sep_unix.dx": unix})
 	winPath := filepath.Join(dir, "sep_windows.dx")
 	mainPath := filepath.Join(dir, "main.dx")
@@ -741,7 +869,7 @@ func TestTarget(t *testing.T) {
 // held on an earlier message: the request is answered as cancelled and
 // is not run.
 func TestCancel(t *testing.T) {
-	src := "fn main() {\n    print(\"hi\")\n}\n"
+	src := "fn main() {\n    println(\"hi\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -945,7 +1073,7 @@ func TestLargeFile(t *testing.T) {
 	for i := 0; i < funcs; i++ {
 		fmt.Fprintf(&b, "/// Row number %d.\nfn row%d(n: int) -> Row {\n    let id = n + %d\n    return Row{ id: id, name: \"r%d\" }\n}\n\n", i, i, i, i)
 	}
-	b.WriteString("fn main() {\n    print(f\"{row7999(1).id}\")\n}\n")
+	b.WriteString("fn main() {\n    println(f\"{row7999(1).id}\")\n}\n")
 	src := b.String()
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
@@ -992,7 +1120,7 @@ func TestLargeFile(t *testing.T) {
 // TestDiagnosticsOnSave checks the other moment diagnostics are due: a
 // file written by something else is seen when a document is saved.
 func TestDiagnosticsOnSave(t *testing.T) {
-	main := "fn main() {\n    print(f\"{helper()}\")\n}\n"
+	main := "fn main() {\n    println(f\"{helper()}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": main, "util.dx": "fn helper() -> int {\n    return 1\n}\n"})
 	mainPath := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
@@ -1082,19 +1210,59 @@ func firstLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
+// TestDefinitionOfVariantField goes from the name of an argument in
+// Variant(field: value), a variant built with its field named, as the
+// compiler takes it, to that field in the enum's declaration, as from
+// a named argument of a function to its parameter; and the file's
+// every name resolves. The server resolved only a function's: in
+// std/web's stub, Io(err: ...) left err without a definition, and
+// internal/lsp's TestRepositorySources failed that small file (#1116).
+// The enum is declared in another file than the use, and the use is in
+// a file with a build condition, as there.
+func TestDefinitionOfVariantField(t *testing.T) {
+	errs := `pub enum Fault {
+    Io(err: string, code: int)
+    Gone
+}
+`
+	src := `@build(os != "wasi")
+
+fn fail(why: string) -> Fault => Io(err: why, code: 7)
+fn main() { discard fail("no") }
+`
+	dir := write(t, map[string]string{"fault.dx": errs, "main_other.dx": src})
+	path, decl := filepath.Join(dir, "main_other.dx"), filepath.Join(dir, "fault.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the test program does not check: %+v", ds)
+	}
+	for _, f := range []string{"err", "code"} {
+		var loc *Location
+		c.must("textDocument/definition", where(path, at(t, src, f+": ", 0, 0)), &loc)
+		start := at(t, errs, f+": ", 0, 0)
+		want := Location{URI: uriOf(decl), Range: Range{Start: start, End: Position{Line: start.Line, Character: start.Character + len(f)}}}
+		if loc == nil || *loc != want {
+			t.Errorf("definition of %s: %+v, want %+v", f, loc, want)
+		}
+	}
+	c.finish()
+}
+
 // TestDefinitionOfPatternParam goes from a use of E, in an arm
 // List[E: Show] => of a match type, to the E the arm names, not to the
 // start of the arm.
 func TestDefinitionOfPatternParam(t *testing.T) {
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 fn count[T: fields[List[E: Show]]](v: T) -> int {
     let mut n = 0
     for f in fields[T] {
         n += match type f.type {
             List[E: Show] => {
-                let xs = List[E]()
+                let xs = List[E].with_capacity(1)
                 xs.len() as int
             }
         }
@@ -1102,7 +1270,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     return n
 }
 struct Good { tags: List[Tag] }
-fn main() { discard count(Good{ tags: List[Tag]() }) }
+fn main() { discard count(Good{ tags: [Tag][] }) }
 `
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
@@ -1112,11 +1280,103 @@ fn main() { discard count(Good{ tags: List[Tag]() }) }
 		t.Fatalf("the test program does not check: %+v", ds)
 	}
 	var loc *Location
-	c.must("textDocument/definition", where(path, at(t, src, "E]()", 0, 0)), &loc)
+	c.must("textDocument/definition", where(path, at(t, src, "E].with", 0, 0)), &loc)
 	start := at(t, src, "E: Show] =>", 0, 0)
 	want := Location{URI: uriOf(path), Range: Range{Start: start, End: Position{Line: start.Line, Character: start.Character + 1}}}
 	if loc == nil || *loc != want {
 		t.Errorf("definition of E: %+v, want %+v", loc, want)
+	}
+	c.finish()
+}
+
+// TestDefinitionOfPatternParamInLiteral goes from E written as the type
+// of a collection literal, [E][], in an arm List[E: Show] => of a match
+// type, to the E the arm names: a type, not an expression, which the
+// index finds through what the checker resolved it to.
+func TestDefinitionOfPatternParamInLiteral(t *testing.T) {
+	src := `interface Show { fn show() -> string }
+struct Tag { name: string }
+fn (t: Tag) show() -> string { return t.name }
+fn count[T: fields[List[E: Show]]](v: T) -> int {
+    let mut n = 0
+    for f in fields[T] {
+        n += match type f.type {
+            List[E: Show] => {
+                let xs = [E][]
+                xs.len() as int
+            }
+        }
+    }
+    return n
+}
+struct Good { tags: List[Tag] }
+fn main() { discard count(Good{ tags: [Tag][] }) }
+`
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the test program does not check: %+v", ds)
+	}
+	var loc *Location
+	c.must("textDocument/definition", where(path, at(t, src, "E][]", 0, 0)), &loc)
+	start := at(t, src, "E: Show] =>", 0, 0)
+	want := Location{URI: uriOf(path), Range: Range{Start: start, End: Position{Line: start.Line, Character: start.Character + 1}}}
+	if loc == nil || *loc != want {
+		t.Errorf("definition of E: %+v, want %+v", loc, want)
+	}
+	c.finish()
+}
+
+// TestDefinitionOfPatternConstant goes from a constant compared in a
+// pattern, Self.halt, to its declaration (SPEC §2.9).
+func TestDefinitionOfPatternConstant(t *testing.T) {
+	src := `let halt: u8 = 3
+fn name(op: u8) -> string {
+    return match op {
+        Self.halt => "halt"
+        _         => "other"
+    }
+}
+fn main() { println(name(3)) }
+`
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("the test program does not check: %+v", ds)
+	}
+	var loc *Location
+	c.must("textDocument/definition", where(path, at(t, src, "halt =>", 0, 0)), &loc)
+	start := at(t, src, "halt: u8", 0, 0)
+	if loc == nil || loc.URI != uriOf(path) || loc.Range.Start != start {
+		t.Errorf("definition of Self.halt: %+v, want the let at %+v", loc, start)
+	}
+	c.finish()
+}
+
+// TestDiagnosticChapter checks that an error about a feature with a
+// chapter of the reference (docs/core-and-chapters.md) is a diagnostic
+// with the chapter as its code and a link to it an editor can show.
+func TestDiagnosticChapter(t *testing.T) {
+	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    println(f\"{c.n}\")\n}\n"
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	ds := c.diagnostics(path)
+	if len(ds) != 1 {
+		t.Fatalf("diagnostics %+v, want one", ds)
+	}
+	d := ds[0]
+	if d.Code != "arenas" || d.CodeDescription == nil || !strings.HasSuffix(d.CodeDescription.Href, "/docs/chapters/arenas.md") {
+		t.Errorf("diagnostic %+v, want the code arenas and a link to docs/chapters/arenas.md", d)
+	}
+	if strings.Contains(d.Message, "docs/") {
+		t.Errorf("message %q names the page as well as the link", d.Message)
 	}
 	c.finish()
 }

@@ -1,0 +1,3 @@
+fn main() {
+    let f = fn(xs: []int) -> int => for x in xs => println(f"{x}")
+}

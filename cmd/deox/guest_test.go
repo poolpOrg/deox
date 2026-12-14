@@ -10,7 +10,7 @@ import (
 )
 
 // TestGuestsGoWithTheirThreads holds the runtime to freeing a guest, the
-// worker and task a thread of C's own runs deoxlang under (SPEC §9),
+// worker and task a thread of C's own runs deox under (SPEC §9),
 // when that thread exits: eight threads call in once each, and
 // LeakSanitizer must find nothing left. Before, each left its guest,
 // which std/audio's input stream showed under ASan. LeakSanitizer runs
@@ -62,7 +62,7 @@ extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*m
 extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
 
 fn on_thread(arg: *mut ffi.c_void) -> *mut ffi.c_void {
-    let mut l = List[int]()
+    let mut l = [int][]
     for i in 0..100 { l.push(i) }
     return arg
 }
@@ -75,6 +75,6 @@ fn main() {
             discard pthread_join(t, nil)
         }
     }
-    print("joined 8")
+    println("joined 8")
 }
 `

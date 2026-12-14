@@ -34,7 +34,7 @@ fn checksum(xs: []u8) -> u32 {
 
 fn main() {
     let e = map(0x7654_3000)
-    print(f"{e.bits()} {e.frame} {checksum([1, 2, 3])}")
+    println(f"{e.bits()} {e.frame} {checksum([1, 2, 3])}")
 }
 
 /// The PL011 UART of qemu's arm64 virt machine: each register says how

@@ -56,11 +56,12 @@ func TestLLVMBackendIsSanitized(t *testing.T) {
 // TestPassSanitizer: which flags turn on a sanitizer that is a pass.
 func TestPassSanitizer(t *testing.T) {
 	for flags, want := range map[string]bool{
-		"-fsanitize=thread":                true,
-		"-O2 -fsanitize=address,undefined": true,
-		"-fsanitize=undefined":             false,
-		"-fsanitize-recover=address":       false,
-		"-O2":                              false,
+		"-fsanitize=thread":                        true,
+		"-O2 -fsanitize=address,undefined":         true,
+		"-fsanitize=undefined":                     false,
+		"-fsanitize-recover=address":               false,
+		"-fsanitize=address -fno-sanitize=address": false,
+		"-O2": false,
 	} {
 		if got := passSanitizer(strings.Fields(flags)); got != want {
 			t.Errorf("passSanitizer(%q) = %v, want %v", flags, got, want)
@@ -87,13 +88,13 @@ fn cells(n: int) -> *mut i64 {
 }
 
 @noinline fn poke(p: *mut i64, i: int) {
-    unsafe { *ffi.ptr_at[i64](ffi.address(p) + (i * 8) as size) = 7 }
+    unsafe { *ffi.ptr_at[i64](ffi.address(p) + (i * 8) as int) = 7 }
 }
 
 fn main() {
     let p = cells(2)
     poke(p, 1)
     poke(p, 2)
-    print("written")
+    println("written")
 }
 `

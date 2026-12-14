@@ -18,20 +18,18 @@ import "strings"
 struct Options {
     model: string
     prompt: string
-    count: size
-    temp: f64
+    count: int
+    temp: float
     seed: u64
     logits: bool
 }
 
-fn usage() -> string {
-    return "usage: llama MODEL.gguf PROMPT [-n COUNT] [-temp T -seed S] [-logits]"
-}
+fn usage() -> string => "usage: llama MODEL.gguf PROMPT [-n COUNT] [-temp T -seed S] [-logits]"
 
 fn parse(args: []string) -> Result[Options, string] {
     let mut o = Options{ model: "", prompt: "", count: 16, temp: 0.0, seed: 1, logits: false }
-    let mut plain = List[string]()
-    let mut i: size = 0
+    let mut plain = [string][]
+    let mut i: int = 0
     while i < args.len() {
         let a = args[i]
         if a == "-logits" {
@@ -51,21 +49,21 @@ fn parse(args: []string) -> Result[Options, string] {
                     None    => -1
                 }
                 if n < 0 { return Err(f"{a} {v} is not a count") }
-                if a == "-n" { o.count = n as size } else { o.seed = n as u64 }
+                if a == "-n" { o.count = n as int } else { o.seed = n as u64 }
             }
         } else {
-            plain.push(a.copy())
+            plain.push(a)
         }
         i += 1
     }
     if plain.len() != 2 { return Err(usage()) }
-    o.model = plain[0].copy()
-    o.prompt = plain[1].copy()
+    o.model = plain[0]
+    o.prompt = plain[1]
     return Ok(o)
 }
 
-fn argmax(xs: []f32) -> size {
-    let mut best: size = 0
+fn argmax(xs: []f32) -> int {
+    let mut best: int = 0
     for i in 1..xs.len() {
         if xs[i] > xs[best] { best = i }
     }
@@ -73,12 +71,12 @@ fn argmax(xs: []f32) -> size {
 }
 
 // A token drawn from the softmax of the logits over temp.
-fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -> size {
-    let top = xs[argmax(xs)] as f64
-    let mut ps = List[f64].with_capacity(xs.len())
+fn sample(xs: []f32, temp: float, rng: mut random.Rng) -> int {
+    let top = xs[argmax(xs)] as float
+    let mut ps = List[float].with_capacity(xs.len())
     let mut total = 0.0
     for x in xs {
-        let p = math.exp((x as f64 - top) / temp)
+        let p = math.exp((x as float - top) / temp)
         ps.push(p)
         total += p
     }
@@ -92,7 +90,7 @@ fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -> size {
 
 // Text with the bytes that are not printable ASCII escaped.
 fn escaped(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let c = s[i]
         if c == '\\' {
@@ -104,20 +102,20 @@ fn escaped(s: string) -> string {
         } else {
             let digits = "0123456789abcdef"
             sb.push("\\x")
-            sb.push_byte(digits[(c >> 4) as size])
-            sb.push_byte(digits[(c & 15) as size])
+            sb.push_byte(digits[(c >> 4) as int])
+            sb.push_byte(digits[(c & 15) as int])
         }
     }
-    return sb.into_string()
+    return sb
 }
 
-fn ids(xs: []size) -> string {
-    let mut sb = strbuf()
+fn ids(xs: []int) -> string {
+    let mut sb = ""
     for i in 0..xs.len() {
         if i > 0 { sb.push(" ") }
         sb.push(f"{xs[i]}")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn generate(o: Options) -> Result[(), string] {
@@ -129,21 +127,21 @@ fn generate(o: Options) -> Result[(), string] {
     let model = load_model(g)?
     let tok = load_tokenizer(g)?
     let prompt = tok.encode(o.prompt)
-    print(f"prompt: {ids(prompt[..])}")
+    println(f"prompt: {ids(prompt[..])}")
     let mut cache = new_cache(model)
     let mut rng = random.seed(o.seed)
-    let mut logits = List[f32]()
+    let mut logits = [f32][]
     for t in prompt { logits = model.step(&cache, t)? }
-    let mut made = List[size]()
-    let mut text = strbuf()
+    let mut made = [int][]
+    let mut text = ""
     for _ in 0..o.count {
         if o.logits {
-            let mut sb = strbuf()
+            let mut sb = ""
             for i in 0..logits.len() {
                 if i > 0 { sb.push(" ") }
                 sb.push(f"{logits[i]}")
             }
-            print(f"logits: {sb.into_string()}")
+            println(f"logits: {sb}")
         }
         let next = if o.temp > 0.0 { sample(logits[..], o.temp, &rng) } else { argmax(logits[..]) }
         made.push(next)
@@ -151,8 +149,8 @@ fn generate(o: Options) -> Result[(), string] {
         if tok.eos == Some(next) || cache.len == model.cfg.context { break }
         logits = model.step(&cache, next)?
     }
-    print(f"tokens: {ids(made[..])}")
-    print(f"text: {escaped(text.into_string())}")
+    println(f"tokens: {ids(made[..])}")
+    println(f"text: {escaped(text)}")
     return Ok(())
 }
 
@@ -161,14 +159,14 @@ fn main() {
     let o = match parse(args[1..]) {
         Ok(o)  => o
         Err(e) => {
-            eprint(e)
+            eprintln(e)
             os.exit(2)
         }
     }
     match generate(o) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"llama: {e}")
+            eprintln(f"llama: {e}")
             os.exit(1)
         }
     }

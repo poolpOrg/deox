@@ -5,17 +5,25 @@ struct Noisy {
     name: string
 }
 
+fn (n: own Noisy) drop() { }
+
 struct M {
     list: List[Noisy]
 }
 
 fn main() {
-    let mut list = List[Noisy]()
+    let mut list = [Noisy][]
     list.push(Noisy{ name: "kept-long-enough-for-the-heap" })
-    let h = ref mut M{ list: list }
-    let k = h.copy()
-    let b = k.list[0].name  // borrows through k until the end of main
-    print("assigning")
-    h.list[0].name = f"renamed-{b.len()}"  // changes the object through h: trap
-    print(b)
+    let h = shared M{ list: list }
+    let k = h
+    // A value read through a shared handle is bound as a copy (#608 step 12,
+    // part 3); what is bound here is a resource, which stays a counted
+    // borrow.
+    match k.list[0] {
+        b => {
+            println("assigning")
+            h.list[0].name = f"renamed-{b.name.len()}"  // changes the object through h: trap
+            println(b.name)
+        }
+    }
 }

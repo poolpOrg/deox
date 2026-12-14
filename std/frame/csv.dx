@@ -10,19 +10,19 @@ import "strings"
 import "time"
 
 // The text of a field that does not fit its column, and the fix.
-fn bad_field(line: size, column: string, text: string, want: string) -> Error {
+fn bad_field(line: int, column: string, text: string, want: string) -> Error {
     return Unreadable(why: f"line {line}, column \"{column}\": \"{text}\" is not {want}; read the column as str, with read_csv and a schema, and cast it")
 }
 
 // The next record into rec, false after the last.
-fn next[R: io.Reader](r: mut csv.Reader[R], rec: mut csv.Record) -> Result[bool, Error] {
+fn next[R: io.Reader](r: mut csv.Reader[R], rec: mut csv.Record) -> bool! {
     return match r.read_record(&rec) {
         Ok(more) => Ok(more)
         Err(e)   => Err(Unreadable(why: e.message()))
     }
 }
 
-fn put[W: io.Writer](dst: mut W, text: string) -> Result[(), Error] {
+fn put[W: io.Writer](dst: mut W, text: string) -> ()! {
     return match dst.write(text) {
         Ok(_)  => Ok(())
         Err(e) => Err(Unreadable(why: e.message()))
@@ -55,10 +55,10 @@ fn filler(name: string, kind: Type) -> Filler {
         Dec(s) => s > 0
         _      => false
     }
-    return Filler{ name: name.copy(), kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
+    return Filler{ name: name, kind: kind, fixed: fixed, scale: dec_scale(kind), b: builder() }
 }
 
-fn (f: mut Filler) push(t: string, line: size) -> Result[(), Error] {
+fn (f: mut Filler) push(t: string, line: int) -> ()! {
     if t.len() == 0 {
         match f.kind {
             I64 | Time => f.b.int(0, false)
@@ -93,12 +93,12 @@ fn (f: mut Filler) push(t: string, line: size) -> Result[(), Error] {
                 // A larger scale: the values read so far gain zeros.
                 let k = pow10(d.scale() - f.scale)
                 for i in 0..f.b.buf.coeffs.len() {
-                    f.b.buf.coeffs[i] = i128.checked_mul(f.b.buf.coeffs[i], k) or return Err(Overflow(column: f.name.copy(), row: i))
-                    if f.b.buf.coeffs[i] > dec_limit || f.b.buf.coeffs[i] < -dec_limit { return Err(Overflow(column: f.name.copy(), row: i)) }
+                    f.b.buf.coeffs[i] = i128.checked_mul(f.b.buf.coeffs[i], k) or return Err(Overflow(column: f.name, row: i))
+                    if f.b.buf.coeffs[i] > dec_limit || f.b.buf.coeffs[i] < -dec_limit { return Err(Overflow(column: f.name, row: i)) }
                 }
                 f.scale = d.scale()
             }
-            let q = d.quantize(f.scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: f.name.copy(), row: f.b.n))
+            let q = d.quantize(f.scale, decimal.Rounding.HalfEven) or return Err(Overflow(column: f.name, row: f.b.n))
             f.b.coeff(q.coefficient(), true)
         }
         Time   => {
@@ -109,7 +109,7 @@ fn (f: mut Filler) push(t: string, line: size) -> Result[(), Error] {
     return Ok(())
 }
 
-fn (f: own Filler) finish() -> Column {
+fn (f: Filler) finish() -> Column {
     let Filler{ name, kind, fixed: _, scale, b } = f
     let k = match kind {
         Dec(_) => Type.Dec(scale: scale)
@@ -119,18 +119,18 @@ fn (f: own Filler) finish() -> Column {
 }
 
 // Where each field of the schema is in the header.
-fn places(header: csv.Record, schema: []Field) -> Result[List[size], Error] {
-    let mut names = List[string]()
-    for i in 0..header.len() { names.push(header.field(i).copy()) }
-    let mut at = List[size]()
+fn places(header: csv.Record, schema: []Field) -> List[int]! {
+    let mut names = [string][]
+    for i in 0..header.len() { names.push(header.field(i)) }
+    let mut at = [int][]
     for s in schema {
-        let mut found: Option[size] = None
+        let mut found: int? = None
         for i in 0..names.len() {
             if names[i] == s.name && found.is_none() { found = Some(i) }
         }
-        let i = found or return Err(NoColumn(name: s.name.copy(), columns: strings.join(names, ", ")))
+        let i = found or return Err(NoColumn(name: s.name, columns: strings.join(names, ", ")))
         for c in at {
-            if c == i { return Err(Duplicate(name: s.name.copy())) }
+            if c == i { return Err(Duplicate(name: s.name)) }
         }
         at.push(i)
     }
@@ -144,21 +144,21 @@ fn places(header: csv.Record, schema: []Field) -> Result[List[size], Error] {
 /// of its values; one of another scale refuses a value with more
 /// digits. A Time is what time.parse reads. A field that does not fit
 /// is Unreadable, with its line and column.
-pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') -> Result[Frame, Error] {
+pub fn read_csv[R: io.Reader](src: R, schema: []Field, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()
     if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
     let at = places(header, schema)?
-    let mut fill = List[Filler]()
+    let mut fill = [Filler][]
     for s in schema { fill.push(filler(s.name, s.kind)) }
     let mut rec = csv.record()
-    let mut n: size = 0
+    let mut n: int = 0
     while next(&r, &rec)? {
         for k in 0..fill.len() { fill[k].push(rec.field(at[k]), r.line())? }
         n += 1
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for f in fill.into_iter() { cols.push(f.finish()) }
     return Ok(Frame{ cols: cols, height: n })
 }
@@ -214,14 +214,14 @@ fn widen(a: Guess, b: Guess) -> Guess {
 /// nan F64; true and false Bool; anything else Str; a column of empty
 /// fields Str. A later row that does not fit its column is Unreadable,
 /// with the edit: a schema, given to read_csv.
-pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = ',') -> Result[Frame, Error] {
+pub fn read_csv_infer[R: io.Reader](src: R, rows: int = 1000, delimiter: u8 = ',') -> Frame! {
     let mut r = csv.reader(src)
     r.delimiter = delimiter
     let mut header = csv.record()
     if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
-    let mut first = List[csv.Record]()
-    let mut lines = List[size]()
-    let mut guesses = List[Guess]()
+    let mut first = [csv.Record][]
+    let mut lines = [int][]
+    let mut guesses = [Guess][]
     for _ in 0..header.len() { guesses.push(Empty) }
     while first.len() < rows {
         let mut rec = csv.record()
@@ -230,7 +230,7 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8
         first.push(rec)
         lines.push(r.line())
     }
-    let mut fill = List[Filler]()
+    let mut fill = [Filler][]
     for k in 0..header.len() {
         let kind = match guesses[k] {
             Int        => Type.I64
@@ -258,20 +258,20 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8
         }
         n += 1
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for f in fill.into_iter() { cols.push(f.finish()) }
-    let mut names = List[string]()
+    let mut names = [string][]
     for c in cols {
         for m in names {
-            if m == c.name { return Err(Duplicate(name: c.name.copy())) }
+            if m == c.name { return Err(Duplicate(name: c.name)) }
         }
-        names.push(c.name.copy())
+        names.push(c.name)
     }
     return Ok(Frame{ cols: cols, height: n })
 }
 
 // The shortest text of x that reads back as x.
-fn float_field(x: f64) -> string {
+fn float_field(x: float) -> string {
     if x != x { return "NaN" }
     if x == 1.0 / 0.0 { return "inf" }
     if x == -1.0 / 0.0 { return "-inf" }
@@ -283,7 +283,7 @@ fn float_field(x: f64) -> string {
 }
 
 // The value at row i as a CSV field: empty for a null.
-fn (c: Column) field_text(i: size) -> string {
+fn (c: Column) field_text(i: int) -> string {
     if c.null(i) { return "" }
     return match c.kind {
         F64  => float_field(c.fval(i))
@@ -298,10 +298,10 @@ fn (c: Column) field_text(i: size) -> string {
 /// The frame as CSV, a header and a record for each row, a null an
 /// empty field: what read_csv reads back, floats to the last bit.
 pub fn (f: Frame) to_csv() -> string {
-    let mut recs = List[List[string]]()
+    let mut recs = [List[string]][]
     recs.push(f.columns())
     for i in 0..f.height {
-        let mut rec = List[string]()
+        let mut rec = [string][]
         for c in f.cols { rec.push(c.field_text(i)) }
         recs.push(rec)
     }
@@ -310,11 +310,11 @@ pub fn (f: Frame) to_csv() -> string {
 
 /// Writes the frame to dst as to_csv makes it, a thousand rows at a
 /// time.
-pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -> Result[(), Error] {
-    let mut recs = List[List[string]]()
+pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -> ()! {
+    let mut recs = [List[string]][]
     recs.push(f.columns())
     for i in 0..f.height {
-        let mut rec = List[string]()
+        let mut rec = [string][]
         for c in f.cols { rec.push(c.field_text(i)) }
         recs.push(rec)
         if recs.len() == 1000 || i + 1 == f.height {

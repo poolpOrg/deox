@@ -1,0 +1,49 @@
+@test fn plain_text_is_shown_as_given() {
+    assert(shown("/tmp/a b/c.txt") == "/tmp/a b/c.txt", shown("/tmp/a b/c.txt"))
+    assert(shown("C:\\Users\\ada") == "C:\\Users\\ada", "a Windows path's backslashes")
+    assert(shown("caf\u{e9}/\u{fffd}") == "caf\u{e9}/\u{fffd}", "accented text and a real U+FFFD")
+    // A zero-width joiner and non-joiner are part of names in many
+    // scripts, and reorder nothing.
+    assert(shown("a\u{200d}b\u{200c}c") == "a\u{200d}b\u{200c}c", "joiners")
+}
+
+@test fn controls_are_quoted() {
+    assert(shown("a\u{0}.txt") == "\"a\\x00.txt\"", shown("a\u{0}.txt"))
+    assert(shown("one\ntwo") == "\"one\\ntwo\"", shown("one\ntwo"))
+    assert(shown("t\tr\r") == "\"t\\tr\\r\"", shown("t\tr\r"))
+    assert(shown("\x1b[31mred") == "\"\\x1b[31mred\"", shown("\x1b[31mred"))
+    assert(shown("del\x7f") == "\"del\\x7f\"", shown("del\x7f"))
+    assert(shown("\u{9b}31m") == "\"\\u{9b}31m\"", shown("\u{9b}31m"))
+}
+
+@test fn bidirectional_controls_are_quoted() {
+    // A right-to-left override shows "txt.exe" as "exe.txt".
+    assert(shown("photo\u{202e}gpj.exe") == "\"photo\\u{202e}gpj.exe\"", shown("photo\u{202e}gpj.exe"))
+    for (c, h) in [
+        ('\u{61c}', "61c"),
+        ('\u{200e}', "200e"),
+        ('\u{200f}', "200f"),
+        ('\u{202a}', "202a"),
+        ('\u{202e}', "202e"),
+        ('\u{2066}', "2066"),
+        ('\u{2069}', "2069"),
+    ] {
+        let mut s = "a"
+        s.push_rune(c)
+        assert(shown(s) == f"\"a\\u{{{h}}}\"", shown(s))
+    }
+    // The neighbours of the ranges stay as they are.
+    assert(shown("a\u{2027}b\u{206a}c\u{202f}") == "a\u{2027}b\u{206a}c\u{202f}", "U+2027, U+206A and U+202F")
+}
+
+@test fn line_and_paragraph_separators_are_quoted() {
+    // Each ends a line in a JavaScript or JSON log viewer.
+    assert(shown("a\u{2028}b") == "\"a\\u{2028}b\"", shown("a\u{2028}b"))
+    assert(shown("a\u{2029}b") == "\"a\\u{2029}b\"", shown("a\u{2029}b"))
+}
+
+@test fn quotes_backslashes_and_invalid_bytes_read_back() {
+    assert(shown("say \"hi\"") == "\"say \\\"hi\\\"\"", shown("say \"hi\""))
+    assert(shown("C:\\d\n") == "\"C:\\\\d\\n\"", shown("C:\\d\n"))
+    assert(shown("bad\xff\u{fffd}\n") == "\"bad\\xff\u{fffd}\\n\"", shown("bad\xff\u{fffd}\n"))
+}

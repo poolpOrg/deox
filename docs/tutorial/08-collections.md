@@ -12,41 +12,41 @@ fn sum(xs: []int) -> int {
 fn main() {
     // A fixed array has its length in its type; a slice borrows part of one.
     let primes: [5]int = [2, 3, 5, 7, 11]
-    print(f"{sum(primes[1..4])} {sum(primes)} {primes.len()}")
+    println(f"{sum(primes[1..4])} {sum(primes)} {primes.len()}")
 
     // A List grows.
-    let mut names = List[string]()
-    for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
+    let mut names = [string][]
+    for n in ["grace", "ada", "edsger"] { names.push(n) }
     names.sort(fn(a, b) { return a < b })
-    print(strings.join(names, ", "))
+    println(strings.join(names, ", "))
     let lengths = names.map(fn(n) => n.len())
-    print(f"{lengths[0]} {lengths.get(7) or 0} {names.contains("ada")}")
+    println(f"{lengths[0]} {lengths.get(7) or 0} {names.contains("ada")}")
 
     // A Map is indexed by key; m[k] is a place once the key is there.
-    let mut count = Map[string, int]()
+    let mut count = [string, int]{}
     for w in strings.fields("the cat and the hat and the bat") {
         if count.contains(w) { count[w] += 1 } else { count[w] = 1 }
     }
     let mut words = count.keys()
     words.sort(fn(a, b) { return a < b })
-    for w in words { print(f"{w}: {count[w]}") }
-    print(f"{count.get("dog") or 0} dogs")
+    for w in words { println(f"{w}: {count[w]}") }
+    println(f"{count.get("dog") or 0} dogs")
 
-    let mut seen = Set[int]()
+    let mut seen = [int]{}
     for x in [3, 1, 3, 2, 1] { discard seen.insert(x) }
-    print(f"{seen.len()} distinct")
+    println(f"{seen.len()} distinct")
 
     // A string is bytes. Indexing gives a u8, slicing a substring.
     let s = "naïve café"
-    print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
-    if s[0] == 'n' { print("s[0] is the byte 'n'") }
-    let mut upper = strbuf()
+    println(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
+    if s[0] == 'n' { println("s[0] is the byte 'n'") }
+    let mut upper = ""
     for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
-    print(upper.into_string())
+    println(upper)
 
     // Iterator adapters are lazy; collect makes a List.
     let squares: List[int] = collect(map(filter(range(1, 10), fn(x) => x % 2 == 1), fn(x) => x * x))
-    print(f"{squares.len()} odd squares, the last is {squares.last() or 0}")
+    println(f"{squares.len()} odd squares, the last is {squares.last() or 0}")
 }
 ```
 
@@ -99,9 +99,9 @@ is the long form and `fn(n) => n.len()` the short one, for a body that
 is one expression. Parameter types are inferred from what the closure
 is passed to.
 
-The loop `for n in [...] { names.push(n.copy()) }` copies each string
-because `push` takes its argument by `own` and `n` is a borrow. The
-compiler says so if you forget.
+The loop `for n in [...] { names.push(n) }` gives the list a copy of
+each string: `push` keeps its argument, and a value is copied where it
+is taken. Nobody writes the copy, and for a string it costs a count.
 
 ## Taking out and putting back
 
@@ -123,19 +123,19 @@ fn main() {
     let old = replace(&w.name, "grace")
     let job = w.job.take()
     w.log.push(f"{old} left {job or "nothing"} to {w.name}")
-    print(f"{w.log[0]}; job is none: {w.job == None}")
+    println(f"{w.log[0]}; job is none: {w.job == None}")
 
     let mut a = "left"
     let mut b = "right"
     swap(&a, &b)
-    print(f"{a} {b}")
+    println(f"{a} {b}")
 
     // A view to write through: part of a list, passed with &.
     let mut xs = List.filled(6, 7)
     zero(&xs[1..4])
-    let mut text = strbuf.with_capacity(16)
+    let mut text = string.with_capacity(16)
     for x in xs { text.push(f"{x}") }
-    print(text.into_string())
+    println(text)
 }
 ```
 
@@ -156,8 +156,8 @@ the `Option` holds.
 through: `zero` takes a `mut []int` and never sees the list.
 
 `List[string].with_capacity(8)` is an empty list with room for eight
-pushes, and `strbuf.with_capacity(16)` a builder with room for sixteen
-bytes: nothing is allocated again until they are used up.
+pushes, and `string.with_capacity(16)` an empty string with room for
+sixteen bytes: nothing is allocated again until they are used up.
 
 ## Strings are bytes
 
@@ -169,15 +169,19 @@ byte to a character needs no conversion.
 Decoding into runes (code points) is explicit: `strings.runes(s)`
 iterates them and `strings.rune_count(s)` counts them.
 
-Text is assembled in a `strbuf`: `push`, `push_byte`, `push_rune`, then
-`into_string()`, which consumes the buffer. `+` concatenates two
-strings, and an f-string is often clearer than either.
+Text is assembled by pushing to a `let mut` string: `s += t`, which is
+`s.push(t)`, `push_byte` and `push_rune`. The string grows in place
+while it is the only one that holds its bytes, and is copied on its
+first push otherwise. `+` makes a new string of two, and an f-string
+is often clearer than either.
 
 ## Iterators
 
 `range`, `map`, `filter`, `take`, `enumerate` and `zip` are lazy
 adapters over anything with a `next` method; `collect` makes a `List`,
 and `fold`, `count`, `any` and `all` consume one. A plain `for` loop is
-just as good and often reads better.
+just as good and often reads better. In a `for` loop, `enumerate` also
+walks a list, a slice or an array where it lies, each element with its
+index: `for (i, x) in enumerate(xs)`.
 
 Next: [generics and interfaces](09-generics-and-interfaces.md).

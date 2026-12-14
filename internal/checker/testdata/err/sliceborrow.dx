@@ -1,11 +1,11 @@
 // A slice parameter is a borrowed parameter: a borrowed result may
 // derive from it, and from nothing else.
 
-fn first(xs: []string) -> borrow string {
+fn first(xs: []string) -> string {
     return xs[0]
 }
 
-fn tail(xs: []string) -> borrow []string {
+fn tail(xs: []string) -> []string {
     return xs[1..]
 }
 
@@ -14,9 +14,9 @@ fn made(xs: []string) -> borrow string {
     return own_one[0]  // ERROR "a borrowed result must derive from parameter xs, and this derives from own_one"
 }
 
-fn made_slice(xs: []string) -> borrow []string {
+fn made_slice(xs: []string) -> []string {
     let own_one = ["mine"]
-    return own_one[..]  // ERROR "a borrowed result must derive from parameter xs, and this derives from own_one"
+    return own_one[..]  // ERROR "a slice of own_one, made in this function, does not outlive it; return a List, or a slice of xs"
 }
 
 fn other(a: []string, b: []string) -> borrow string from b {
@@ -33,7 +33,7 @@ fn which(a: []string, b: []string) -> borrow string {  // ERROR "which returns a
 
 // A slice held in a local borrows what it was given: returned, it
 // derives from that, the parameter or something else.
-fn held(xs: []string) -> borrow []string {
+fn held(xs: []string) -> []string {
     let rest = xs[1..]
     return rest
 }
@@ -45,16 +45,16 @@ fn held_other(xs: []string, ys: List[string]) -> borrow []string from xs {
 }
 
 fn fresh() -> List[string] {
-    return List[string]()
+    return [string][]
 }
 
 fn main() {
-    let mut list = List[string]()
+    let mut list = [string][]
     list.push("x")
     let f = first(list)
-    list.push("y")  // ERROR "cannot call push on list while f borrows from it"
-    print(f)
-    let g = first(fresh())  // ERROR "this borrows a temporary that is destroyed at the end of the statement"
-    print(g)
-    print(first(tail(list)))
+    list.push("y")
+    println(f)
+    let g = first(fresh())  // a value: a copy, not a borrow (ok/tempowner.dx)
+    println(g)
+    println(first(tail(list)))
 }

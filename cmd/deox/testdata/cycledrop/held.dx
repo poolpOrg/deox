@@ -1,0 +1,36 @@
+import "runtime"
+
+// A cycle that a live object holds is not collected; once the object
+// lets it go, it is, and each drop reads its neighbour.
+struct Node {
+    id: string
+    next: Option[shared Node]
+}
+
+fn (n: own Node) drop() {
+    let other = match n.next {
+        Some(x) => x.id
+        None    => "-"
+    }
+    println(f"drop {n.id} -> {other}")
+}
+
+struct Owner {
+    held: Option[shared Node]
+}
+
+fn main() {
+    let mut o = Owner{ held: None }
+    {
+        let a = shared Node{ id: "a", next: None }
+        let b = shared Node{ id: "b", next: None }
+        a.next = Some(b)
+        b.next = Some(a)
+        o.held = Some(a)
+    }
+    runtime.collect_cycles()
+    println("collected while held")
+    o.held = None
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes()}")
+}

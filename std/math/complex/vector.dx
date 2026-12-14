@@ -1,0 +1,28 @@
+// Operations on complex vectors, without allocating intermediate vectors.
+
+import "math"
+
+/// The Hermitian inner product, sum(conj(a[i]) * b[i]), summed in
+/// index order. Panics when the vectors have different lengths.
+/// The result is linear in b and conjugate-linear in a.
+pub fn dotc[T: floating](a: []Complex[T], b: []Complex[T]) -> Complex[T] {
+    if a.len() != b.len() { panic("complex: dotc: different vector lengths") }
+    let mut sum = Complex[T].zero()
+    for i in 0..a.len() {
+        sum = sum + a[i].conj() * b[i]
+    }
+    return sum
+}
+
+/// The Euclidean norm of a complex vector, computed in float by
+/// successive hypot operations to avoid overflow or underflow from
+/// squaring the parts. The empty vector has norm zero. An infinite
+/// part takes precedence over a NaN, as in hypot.
+pub fn vector_norm[T: floating](a: []Complex[T]) -> float {
+    let mut n = 0.0
+    for z in a {
+        n = math.hypot(n, z.re as float)
+        n = math.hypot(n, z.im as float)
+    }
+    return n
+}

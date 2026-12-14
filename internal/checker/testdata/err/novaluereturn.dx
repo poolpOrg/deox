@@ -1,0 +1,20 @@
+// A match whose value is returned, with one arm that yields none: one
+// error at that arm, saying what the others yield, and none after it
+// (#1471).
+
+fn h(x: int) -> int {
+    return match x {
+        1 => for i in 0..3 => println(f"{i}")  // ERROR "this arm yields no value: it is a loop, which is not an expression, and the others yield int; used as a value in return, every arm must yield one"
+        _ => 0
+    }
+}
+
+fn g(x: int) -> int {
+    let mut n = 0
+    return match x {
+        1 => n += 1  // ERROR "this arm yields no value: it is an assignment, and the others yield int; used as a value in return, every arm must yield one"
+        _ => n
+    }
+}
+
+fn main() => println(f"{h(1)} {g(1)}")

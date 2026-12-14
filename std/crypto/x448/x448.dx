@@ -4,8 +4,8 @@
 // keys can.
 //
 //   let (secret, public) = x448.generate()
-//   let shared = x448.shared(secret, theirs)?           // theirs: the peer's 56 bytes
-//   let key = hkdf.derive(sha512.hash, shared, salt, "my protocol v1", 32)?
+//   let agreed = x448.agree(secret, theirs)?            // theirs: the peer's 56 bytes
+//   let key = hkdf.derive(sha512.hash, agreed, salt, "my protocol v1", 32)?
 //
 // X448 is the larger sibling of `x25519`, about 224 bits of security
 // against 128: use it where a protocol names it, or where the margin
@@ -14,12 +14,12 @@
 //
 // The shared secret is not a key: pass it through `hkdf` with the two
 // public keys or a transcript in the info. Nothing here authenticates
-// the peer: `ed448` signs. `shared` refuses a result of all zeros,
+// the peer: `ed448` signs. `agree` refuses a result of all zeros,
 // which a peer gets by sending a point of low order, as RFC 7748
 // section 6.2 tells a protocol to check. A public key of p or more is
 // reduced, as the RFC says.
 //
-// What is promised about time: `public_key` and `shared` take the same
+// What is promised about time: `public_key` and `agree` take the same
 // time whatever the secret and the peer's key hold; the arithmetic is
 // that of `curve448`, over secrets the checker holds to it. There are
 // two `declassify` calls: where a key leaves as a string, and the
@@ -38,13 +38,13 @@ import "encoding/pem"
 
 /// The size in bytes of a secret, of a public key and of a shared
 /// secret.
-pub let key_size: size = 56
+pub let key_size: int = 56
 
 /// What can be wrong with a key.
 pub enum Error {
     /// A secret or a public key is not 56 bytes long; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The shared secret is all zeros: the peer's public key is a
     /// point of low order, not a key.
     LowOrder
@@ -67,33 +67,33 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn array(s: string) -> Result[[56]Secret[u8], Error] {
+fn array(s: string) -> [56]Secret[u8]! {
     if s.len() != key_size { return Err(KeyLength(got: s.len())) }
     let mut out = [56]Secret[u8]{}
-    for i in 0..56 as size { out[i] = s[i] }
+    for i in 0..56 as int { out[i] = s[i] }
     return Ok(out)
 }
 
 // The bytes as a string, which is how a key leaves.
 fn text(b: [56]Secret[u8]) -> string {
-    let mut sb = strbuf()
-    for i in 0..56 as size { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    let mut sb = ""
+    for i in 0..56 as int { sb.push_byte(declassify(b[i])) }
+    return sb
 }
 
 /// The public key of a 56-byte secret. Constant time.
-pub fn public_key(secret: string) -> Result[string, Error] {
+pub fn public_key(secret: string) -> string! {
     let pk = curve448.x448_base(array(secret)?)
-    let mut sb = strbuf()
-    for i in 0..56 as size { sb.push_byte(pk[i]) }
-    return Ok(sb.into_string())
+    let mut sb = ""
+    for i in 0..56 as int { sb.push_byte(pk[i]) }
+    return Ok(sb)
 }
 
 /// The secret shared with the holder of peer_public: 56 bytes, the
 /// same that the peer computes from its secret and our public key.
 /// `LowOrder` when it would be all zeros. Constant time, the check
 /// included.
-pub fn shared(secret: string, peer_public: string) -> Result[string, Error] {
+pub fn agree(secret: string, peer_public: string) -> string! {
     let out = curve448.x448(array(secret)?, array(peer_public)?)
     let zeros = [56]Secret[u8]{}
     // Whether the result is refused is public; which bytes it holds is
@@ -110,52 +110,50 @@ let pkcs8_prefix = "\x30\x46\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x6f\x04\x3a\x04
 let spki_prefix = "\x30\x42\x30\x05\x06\x03\x2b\x65\x6f\x03\x39\x00"
 
 /// The secret as DER: PKCS #8, as RFC 8410 writes an X448 key.
-pub fn private_der(secret: string) -> Result[string, Error] {
+pub fn private_der(secret: string) -> string! {
     if secret.len() != key_size { return Err(KeyLength(got: secret.len())) }
     return Ok(pkcs8_prefix + secret)
 }
 
 /// The public key as DER: SubjectPublicKeyInfo.
-pub fn public_der(public: string) -> Result[string, Error] {
+pub fn public_der(public: string) -> string! {
     if public.len() != key_size { return Err(KeyLength(got: public.len())) }
     return Ok(spki_prefix + public)
 }
 
 /// The secret of a PKCS #8 encoding. Only the plain form is read:
 /// version 0, no attributes and no public key attached.
-pub fn private_from_der(der: string) -> Result[string, Error] {
+pub fn private_from_der(der: string) -> string! {
     if der.len() != pkcs8_prefix.len() + key_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
         return Err(Encoding)
     }
-    return Ok(der[pkcs8_prefix.len()..].copy())
+    return Ok(der[pkcs8_prefix.len()..])
 }
 
 /// The public key of a SubjectPublicKeyInfo encoding.
-pub fn public_from_der(der: string) -> Result[string, Error] {
+pub fn public_from_der(der: string) -> string! {
     if der.len() != spki_prefix.len() + key_size || der[0..spki_prefix.len()] != spki_prefix {
         return Err(Encoding)
     }
-    return Ok(der[spki_prefix.len()..].copy())
+    return Ok(der[spki_prefix.len()..])
 }
 
 /// The secret as PEM: a "PRIVATE KEY" block of `private_der`.
-pub fn private_pem(secret: string) -> Result[string, Error] {
+pub fn private_pem(secret: string) -> string! {
     return Ok(pem.encode("PRIVATE KEY", private_der(secret)?)?)
 }
 
 /// The public key as PEM: a "PUBLIC KEY" block of `public_der`.
-pub fn public_pem(public: string) -> Result[string, Error] {
-    return Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
-}
+pub fn public_pem(public: string) -> string! => Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
 
 /// The secret of the first "PRIVATE KEY" block of a PEM text.
-pub fn private_from_pem(text: string) -> Result[string, Error] {
+pub fn private_from_pem(text: string) -> string! {
     let der = pem.find(text, "PRIVATE KEY")? or return Err(Encoding)
     return private_from_der(der)
 }
 
 /// The public key of the first "PUBLIC KEY" block of a PEM text.
-pub fn public_from_pem(text: string) -> Result[string, Error] {
+pub fn public_from_pem(text: string) -> string! {
     let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding)
     return public_from_der(der)
 }

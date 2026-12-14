@@ -47,23 +47,23 @@ fn field(s: string) -> Result[string, string] {
     }
 }
 
-fn number(s: string) -> Result[size, string] {
+fn number(s: string) -> Result[int, string] {
     let n = strings.parse_int(s) or return Err(f"{s} is not a number")
     if n < 0 { return Err(f"{s} is negative") }
-    return Ok(n as size)
+    return Ok(n as int)
 }
 
 fn digest[H: hash.Hash + copyable](h: H, msg: string) -> string {
-    let mut x = h.copy()
+    let mut x = h
     x.update(msg)
     return x.sum()
 }
 
 fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, string] {
     let md = digest(h, msg)
-    let mut pieces = h.copy()
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut pieces = h
+    let mut at: int = 0
+    let mut step: int = 1
     while at < msg.len() {
         let end = if at + step > msg.len() { msg.len() } else { at + step }
         pieces.update(msg[at..end])
@@ -77,24 +77,24 @@ fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, str
 // The Monte Carlo test of SHA-1 and SHA-2: each message the last three
 // digests, which the alternate version cuts or pads with zeros to the
 // length of the first seed.
-fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) -> string {
+fn mct_sha2[H: hash.Hash + copyable](h: H, seed: string, alternate: bool) -> string {
     let n = seed.len()
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut s = seed
     for _ in 0..100 {
-        let mut a = s.copy()
-        let mut b = s.copy()
-        let mut c = s.copy()
+        let mut a = s
+        let mut b = s
+        let mut c = s
         for _ in 0..1000 {
-            let mut m = strbuf()
+            let mut m = ""
             m.push(a)
             m.push(b)
             m.push(c)
             if alternate {
                 while m.len() < n { m.push_byte(0) }
             }
-            let mut msg = m.into_string()
-            if alternate && msg.len() > n { msg = msg[..n].copy() }
+            let mut msg = m
+            if alternate && msg.len() > n { msg = msg[..n] }
             let md = digest(h, msg)
             a = b
             b = c
@@ -107,8 +107,8 @@ fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) ->
 }
 
 // The Monte Carlo test of SHA-3: each message the digest before it.
-fn mct_sha3[H: hash.Hash + copyable](h: H, seed: own string) -> string {
-    let mut out = List[string]()
+fn mct_sha3[H: hash.Hash + copyable](h: H, seed: string) -> string {
+    let mut out = [string][]
     let mut md = seed
     for _ in 0..100 {
         for _ in 0..1000 { md = digest(h, md) }
@@ -119,10 +119,10 @@ fn mct_sha3[H: hash.Hash + copyable](h: H, seed: own string) -> string {
 
 // The large data test: CONTENT repeated to `total` bytes, fed a mebibyte
 // at a time.
-fn ldt[H: hash.Hash + copyable](h: H, content: string, total: size) -> Result[string, string] {
+fn ldt[H: hash.Hash + copyable](h: H, content: string, total: int) -> Result[string, string] {
     if content.len() == 0 || (1 << 20) % content.len() != 0 { return Err("the content does not divide a mebibyte") }
     let chunk = strings.repeat(content, (1 << 20) / content.len())
-    let mut x = h.copy()
+    let mut x = h
     let mut left = total
     while left >= chunk.len() {
         x.update(chunk)
@@ -156,7 +156,7 @@ fn new_shake(op: string) -> sha3.Shake {
     return if strings.starts_with(op, "shake128") { sha3.new_shake128() } else { sha3.new_shake256() }
 }
 
-fn shake_sum(op: string, msg: string, n: size) -> string {
+fn shake_sum(op: string, msg: string, n: int) -> string {
     let mut x = new_shake(op)
     x.update(msg)
     return x.sum_len(n)
@@ -165,18 +165,18 @@ fn shake_sum(op: string, msg: string, n: size) -> string {
 // The Monte Carlo test of SHAKE: each message the first 16 bytes of the
 // output before it, padded with zeros, and each output's length taken
 // from the last two bytes of the one before, between MIN and MAX.
-fn mct_shake(op: string, seed: own string, min: size, max: size) -> string {
+fn mct_shake(op: string, seed: string, min: int, max: int) -> string {
     let range = max - min + 1
     let mut n = max
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut md = seed
     for _ in 0..100 {
         for _ in 0..1000 {
-            let mut m = strbuf()
+            let mut m = ""
             m.push(if md.len() > 16 { md[..16] } else { md })
             while m.len() < 16 { m.push_byte(0) }
-            md = shake_sum(op, m.into_string(), n)
-            let last = (md[md.len() - 2] as size << 8) | md[md.len() - 1] as size
+            md = shake_sum(op, m, n)
+            let last = (md[md.len() - 2] as int << 8) | md[md.len() - 1] as int
             n = min + last % range
         }
         out.push(hex.encode(md))
@@ -199,7 +199,7 @@ fn aes_error(e: aes.Error) -> string {
 fn cbc_encrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Error] {
     if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
     let ct = c.cbc_encrypt(iv, data)?
-    return Ok(ct[..data.len()].copy())
+    return Ok(ct[..data.len()])
 }
 
 fn cbc_decrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Error] {
@@ -207,31 +207,31 @@ fn cbc_decrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Er
     let last = if data.len() == 0 { iv } else { data[data.len() - aes.block_size..] }
     let pad = strings.repeat("\x10", aes.block_size)
     let extra = c.encrypt_block(subtle.xor(pad, last) or "")?
-    let mut ct = strbuf()
+    let mut ct = ""
     ct.push(data)
     ct.push(extra)
-    return c.cbc_decrypt(iv, ct.into_string())
+    return c.cbc_decrypt(iv, ct)
 }
 
 fn ecb(c: aes.Cipher, encrypting: bool, data: string) -> Result[string, aes.Error] {
     if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
-    let mut out = strbuf()
-    let mut at: size = 0
+    let mut out = ""
+    let mut at: int = 0
     while at < data.len() {
         let block = data[at..at + aes.block_size]
         out.push(if encrypting { c.encrypt_block(block)? } else { c.decrypt_block(block)? })
         at += aes.block_size
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // The key of the next round of an AES Monte Carlo test: the key XORed
 // with as many of the last output bytes as it is long.
 fn next_key(key: string, before: string, last: string) -> string {
-    let mut tail = strbuf()
+    let mut tail = ""
     tail.push(before)
     tail.push(last)
-    let t = tail.into_string()
+    let t = tail
     return subtle.xor(key, t[t.len() - key.len()..]) or ""
 }
 
@@ -239,8 +239,8 @@ fn next_key(key: string, before: string, last: string) -> string {
 // input is the IV after block 0 and block j - 1's output after that,
 // and the chaining carries on through the thousand blocks as one
 // message would; the next round starts from the last two outputs.
-fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data: own string) -> Result[string, aes.Error] {
-    let mut out = List[string]()
+fn aes_mct(mode: string, encrypting: bool, key: string, iv: string, data: string) -> Result[string, aes.Error] {
+    let mut out = [string][]
     let mut k = key
     let mut v = iv
     let mut input = data
@@ -248,7 +248,7 @@ fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data
         let c = aes.new(k)?
         let mut before = ""
         let mut last = ""
-        let mut chain = v.copy()
+        let mut chain = v
         for j in 0..1000 {
             let result = if mode == "ecb" {
                 ecb(c, encrypting, input)?
@@ -257,15 +257,15 @@ fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data
             } else {
                 cbc_decrypt(c, chain, input)?
             }
-            let next = if mode == "ecb" { result.copy() } else if j == 0 { v.copy() } else { last.copy() }
-            chain = if encrypting { result.copy() } else { input }
+            let next = if mode == "ecb" { result } else if j == 0 { v } else { last }
+            chain = if encrypting { result } else { input }
             before = last
             last = result
             input = next
         }
         out.push(hex.encode(last))
         k = next_key(k, before, last)
-        v = last.copy()
+        v = last
         input = if mode == "ecb" { last } else { before }
     }
     return Ok(strings.join(out, ","))
@@ -276,7 +276,7 @@ fn run_aes(f: List[string]) -> Result[string, string] {
     let encrypting = strings.ends_with(op, "encrypt")
     let mode = if strings.starts_with(op, "ecb") { "ecb" } else { "cbc" }
     let mct = strings.contains(op, "-mct-")
-    let want: size = if mode == "ecb" { 3 } else { 4 }
+    let want: int = if mode == "ecb" { 3 } else { 4 }
     if f.len() != want { return Err(f"{op} takes {want} fields") }
     let key = field(f.get(1) or "")?
     let iv = if mode == "ecb" { "" } else { field(f.get(2) or "")? }
@@ -299,9 +299,7 @@ fn run_aes(f: List[string]) -> Result[string, string] {
     }
 }
 
-fn ed_error(e: ed25519.Error) -> string {
-    return f"err {e.message()}"
-}
+fn ed_error(e: ed25519.Error) -> string => f"err {e.message()}"
 
 fn run_ed25519(f: List[string]) -> Result[string, string] {
     let op = f.get(0) or ""
@@ -388,11 +386,11 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"acvp: {e.message()}")
+            eprintln(f"acvp: {e.message()}")
             os.exit(1)
         }
     }
-    let mut out = strbuf()
+    let mut out = ""
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(line) {
@@ -401,15 +399,15 @@ fn main() {
                 out.push("\n")
             }
             Err(why) => {
-                eprint(f"acvp: {why}")
+                eprintln(f"acvp: {why}")
                 os.exit(1)
             }
         }
     }
-    match os.stdout().write(out.into_string()) {
+    match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"acvp: {e.message()}")
+            eprintln(f"acvp: {e.message()}")
             os.exit(1)
         }
     }

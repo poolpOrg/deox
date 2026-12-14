@@ -10,7 +10,7 @@ import (
 
 // Inline assembly in the IR (docs/asm.md, step 3): the block of the
 // target's architecture is a call of an asm value, sideeffect, in
-// Intel's dialect on amd64. Its constraints are the outputs, then the
+// Intel's dialect on amd64 and 386. Its constraints are the outputs, then the
 // inputs, then for each inout an input tied to its output; the outputs
 // come back as one value or a struct of them, and are stored in their
 // places in the order written, after all are taken out.
@@ -76,14 +76,18 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 	if !p.opts["preserves_flags"] {
 		// RISC-V has no flags.
 		switch p.arch {
-		case "amd64":
+		case "amd64", "386":
 			cons = append(cons, "~{dirflag}", "~{fpsr}", "~{flags}")
 		case "arm64":
 			cons = append(cons, "~{cc}")
+		case "arm":
+			cons = append(cons, "~{cpsr}")
 		}
 	}
 	template := p.redZone(asmText(p, func(c byte) string {
 		switch c {
+		case 0:
+			return "${:uid}"
 		case '$':
 			return "$$"
 		case '\n':
@@ -106,15 +110,17 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 		ret = "{ " + strings.Join(results, ", ") + " }"
 	}
 	dialect := ""
-	if p.arch == "amd64" {
+	if p.arch == "amd64" || p.arch == "386" {
 		dialect = "inteldialect "
 	}
+	// nomem is memory the program cannot see, and no more: a block
+	// that reads a register, mrs or csrr, is not a pure function of its
+	// inputs, and under memory(none) or memory(read) LLVM merges two
+	// such calls into one, whatever sideeffect says. So readonly says
+	// nothing here, as in C.
 	attrs := "nounwind"
-	switch {
-	case p.opts["nomem"]:
-		attrs += " memory(none)"
-	case p.opts["readonly"]:
-		attrs += " memory(read)"
+	if p.opts["nomem"] {
+		attrs += " memory(inaccessiblemem: readwrite)"
 	}
 	call := fmt.Sprintf("call %s asm sideeffect %s%s, %s(%s) %s", ret, dialect, llQuote(template), llQuote(strings.Join(cons, ",")), strings.Join(args, ", "), attrs)
 	if p.opts["noreturn"] {
@@ -167,7 +173,7 @@ func (l *llGen) asmCode(op *asmOp, arch string) string {
 // asmIR is the IR type of an operand's register.
 func (l *llGen) asmIR(op *asmOp) string {
 	if op.t == nil {
-		return "i64"
+		return l.scalar(asmBlankType(op, l.g.info.Target.Resolve().Arch))
 	}
 	return l.scalar(asmRegType(op.t))
 }

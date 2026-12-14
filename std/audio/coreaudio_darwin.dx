@@ -76,6 +76,10 @@ const kAudioUnitProperty_StreamFormat: u32 = 8
 const kAudioUnitProperty_SetRenderCallback: u32 = 23
 const kAudioUnitScope_Input: u32 = 1
 
+/// The backend streams run on here: "coreaudio", macOS's CoreAudio. A program asks
+/// to know which devices it may name: "null" is ALSA's.
+pub fn backend() -> string => "coreaudio"
+
 extern "c" fn AudioComponentFindNext(after: *mut OpaqueAudioComponent, desc: *AudioComponentDescription) -> *mut OpaqueAudioComponent
 extern "c" fn AudioComponentInstanceNew(comp: *mut OpaqueAudioComponent, out: *mut *mut ComponentInstanceRecord) -> i32
 extern "c" fn AudioComponentInstanceDispose(unit: *mut ComponentInstanceRecord) -> i32
@@ -86,11 +90,11 @@ extern "c" fn AudioOutputUnitStart(unit: *mut ComponentInstanceRecord) -> i32
 extern "c" fn AudioOutputUnitStop(unit: *mut ComponentInstanceRecord) -> i32
 
 fn ca_error(call: string, status: i32) -> Error {
-    return Error.Device(call: call.copy(), why: f"OSStatus {status}")
+    return Error.Device(call: call, why: f"OSStatus {status}")
 }
 
 // Opens the default output as cfg asks and starts it.
-fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+fn start(d: *mut Driver, cfg: Config) -> ()! {
     unsafe {
         if !d.output {
             return Err(Error.Unsupported(why: "input on macOS is not written yet (docs/audio.md, step 2)"))
@@ -180,9 +184,9 @@ fn ca_render(refcon: *mut ffi.c_void, flags: *mut u32, stamp: *ffi.c_void, bus: 
         let d = ffi.as_ptr[Driver](refcon)
         if data == nil || data.mNumberBuffers < 1 { return 0 }
         let out = ffi.address[ffi.c_void](data.mBuffers.mData)
-        let want = frames as size * d.channels
+        let want = frames as int * d.channels
         let block = ffi.address[f32](d.block)
-        let mut i: size = 0
+        let mut i: int = 0
         while i < want {
             if d.pos == d.samples {
                 d.run(d.state)

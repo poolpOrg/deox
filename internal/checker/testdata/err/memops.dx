@@ -29,7 +29,7 @@ fn main() {
         let d = atomic.fetch_add(&w, 1, atomic.Order.SeqCst) // ERROR "atomic.fetch_add cannot move a u128 in one access"
         let e = volatile.read(&w)                         // ERROR "volatile.read cannot move a u128 in one access"
         let g = atomic.swap(&n, 2, o)                     // ERROR "the order of atomic.swap is written as a variant at the call"
-        print(f"{a} {b} {c} {d} {e} {g}")
+        println(f"{a} {b} {c} {d} {e} {g}")
     }
     atomic.fence(atomic.Order.Relaxed)                    // ERROR "a Relaxed fence orders nothing"
     let fence = atomic.fence                              // ERROR "atomic.fence is compiled at each call"

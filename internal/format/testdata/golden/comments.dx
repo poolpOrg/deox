@@ -91,7 +91,7 @@ fn build(
         return q
     }  // done
     for i in 0..3 {
-        work(i)  /* inside */
+        /* inside */ work(i)
     }
     return p  /* block trailing */
 }

@@ -83,7 +83,7 @@ func runSessionFast(t *testing.T, in string, fast bool) (string, string, int) {
 }
 
 const dropper = `struct D { n: int }
-fn (d: own D) drop() { print(f"drop {d.n}") }
+fn (d: own D) drop() { println(f"drop {d.n}") }
 `
 
 // TestRunning runs sessions and compares what they print: the values
@@ -96,7 +96,7 @@ func TestRunning(t *testing.T) {
 let b = a * 21
 b
 `, "a: int = 2\nb: int = 42\nint = 42\n", ""},
-		{"a list built over three inputs", `let mut xs = List[int]()
+		{"a list built over three inputs", `let mut xs = [int][]
 xs.push(1)
 for i in 2..4 { xs.push(i * i) }
 xs
@@ -122,7 +122,7 @@ a
 		{"an import in the middle of a session", `let x = 2.0
 import "math"
 math.sqrt(x * 8.0)
-`, "x: f64 = 2\nf64 = 4\n", ""},
+`, "x: float = 2\nfloat = 4\n", ""},
 		{"a task scope in an input", `import "task"
 let mut total = 0
 with s = task.scope() {
@@ -132,15 +132,20 @@ with s = task.scope() {
 }
 total
 `, "total: int = 0\nint = 4\n", ""},
-		{"the program's output in its place", `print("one")
+		{"the program's output in its place", `println("one")
 let x = 1
-print(f"two {x}")
+println(f"two {x}")
 `, "one\nx: int = 1\ntwo 1\n", ""},
-		// ys is moved: it is shown with no value and not passed on.
-		{"a value moved in its own input is not passed on", `let xs = [1, 2]
-let ys = List[int](); let zs = ys
+		// b is moved: it is shown with no value, not passed on, and dropped once.
+		{"a resource moved in its own input is not passed on", dropper + `let a = D{n: 1}
+let b = D{n: 2}; let c = b
+c.n
+`, "struct D\nfn (d: own D) drop()\na: D = D{n: 1}\nb: D\nc: D = D{n: 2}\nint = 2\ndrop 2\ndrop 1\n", ""},
+		// A list is a value: zs is a copy, and ys is passed on too.
+		{"a value copied in its own input is passed on", `let xs = [1, 2]
+let ys = [int][]; let zs = ys
 zs
-`, "xs: [2]int = [1, 2]\nys: List[int]\nzs: List[int] = []\nList[int] = []\n", ""},
+`, "xs: List[int] = [1, 2]\nys: List[int] = []\nzs: List[int] = []\nList[int] = []\n", ""},
 		{"a let mut changed through a function", `fn bump(n: mut int) { n += 1 }
 let mut n = 1
 bump(&n)
@@ -148,10 +153,10 @@ n
 `, "fn bump(n: mut int)\nn: int = 1\nint = 2\n", ""},
 		{"a type is not redefined while a value holds one", `struct P { x: int }
 let p = P{x: 1}
-struct P { x: f64 }
+struct P { x: float }
 :reset
 struct P { x: int }
-struct P { x: f64 }
+struct P { x: float }
 let p = P{x: 1.5}
 `, "struct P\np: P = P{x: 1}\nstruct P\nstruct P\np: P = P{x: 1.5}\n",
 			"[3]: P cannot be redefined while p holds one: its bytes are laid out for the old P; choose another name, or :reset\n"},
@@ -211,25 +216,25 @@ i64.min
 `, 10},
 		{"a rune", `'é'
 `, 1},
-		{"aggregates", `struct P { x: int, y: f64 }
+		{"aggregates", `struct P { x: int, y: float }
 (1, 2.5, true)
 [1, 2, 3]
 P{x: 1, y: 0.5}
 [[[[[[1]]]]]]
-`, 4},
+`, 2},
 		{"a long array", `fn squares() -> [25]int {
     let mut a = [25]int{}
-    for i in 0..25 { a[i as size] = i * i }
+    for i in 0..25 { a[i as int] = i * i }
     return a
 }
 squares()
 `, 1},
-		{"session functions and lets, read by compiled inputs", `fn area(r: f64) -> f64 { return 3.14159 * r * r }
+		{"session functions and lets, read by compiled inputs", `fn area(r: float) -> float { return 3.14159 * r * r }
 let a = area(2.0)
 let b = a / 4.0; let n = 3
-struct P { x: int, y: f64 }
+struct P { x: int, y: float }
 let p = P{x: n, y: b}
-print(f"{a} {b} {n} {p.x}")
+println(f"{a} {b} {n} {p.x}")
 (a, p)
 let a = 1
 a
@@ -293,29 +298,29 @@ func TestRedefine(t *testing.T) {
 	cases := []struct {
 		name, in, out string
 	}{
-		{"a closure reaches the new body", `fn area(r: f64) -> f64 { return r }
-let f = fn(x: f64) -> f64 { return area(x) }
+		{"a closure reaches the new body", `fn area(r: float) -> float { return r }
+let f = fn(x: float) -> float { return area(x) }
 f(2.0)
-fn area(r: f64) -> f64 { return 3.0 * r * r }
+fn area(r: float) -> float { return 3.0 * r * r }
 f(2.0)
-`, "fn area(r: f64) -> f64\nf: fn(f64) -> f64 = <fn(f64) -> f64>\nf64 = 2\nfn area(r: f64) -> f64\nf64 = 12\n"},
+`, "fn area(r: float) -> float\nf: fn(float) -> float = <fn(float) -> float>\nfloat = 2\nfn area(r: float) -> float\nfloat = 12\n"},
 		{"a function value of a caller reaches the new callee", `fn inc(x: int) -> int { return x + 1 }
 fn twice(x: int) -> int { return inc(inc(x)) }
 let h = twice
 fn inc(x: int) -> int { return x + 10 }
 h(1)
 `, "fn inc(x: int) -> int\nfn twice(x: int) -> int\nh: fn(int) -> int = <fn(int) -> int>\nfn inc(x: int) -> int\nint = 21\n"},
-		{"a method table reaches the new method", `interface Shape { fn area() -> f64 }
-struct Sq { s: f64 }
-fn (q: Sq) area() -> f64 { return q.s }
+		{"a method table reaches the new method", `interface Shape { fn area() -> float }
+struct Sq { s: float }
+fn (q: Sq) area() -> float { return q.s }
 let sh: Shape = Sq{s: 3.0}
-fn (q: Sq) area() -> f64 { return q.s * q.s }
+fn (q: Sq) area() -> float { return q.s * q.s }
 sh.area()
-`, "interface Shape\nstruct Sq\nfn (q: Sq) area() -> f64\nsh: Shape = <Shape>\nfn (q: Sq) area() -> f64\nf64 = 9\n"},
+`, "interface Shape\nstruct Sq\nfn (q: Sq) area() -> float\nsh: Shape = <Shape>\nfn (q: Sq) area() -> float\nfloat = 9\n"},
 		{"a value made before a type was redefined keeps the old body", `struct P { x: int }
 fn px(p: P) -> int { return p.x as int }
 let g = fn() -> int { return px(P{x: 7}) }
-struct P { x: f64 }
+struct P { x: float }
 fn px(p: P) -> int { return (p.x * 2.0) as int }
 g()
 px(P{x: 1.5})
@@ -344,17 +349,17 @@ func TestRestart(t *testing.T) {
 	}{
 		{"a panic ends the values and keeps the declarations", `fn twice(x: int) -> int { return 2 * x }
 let a = 2
-let mut xs = List[int](); xs.push(1)
+let mut xs = [int][]; xs.push(1)
 xs[10]
 xs
 twice(4)
 let a = 5
 a
 `, "fn twice(x: int) -> int\na: int = 2\nxs: List[int] = [1]\nint = 8\na: int = 5\nint = 5\n",
-			"panic: index out of range\n" +
+			"panic: index out of range: 10 for length 1\n" +
 				"the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
 				"[5]:1:1: xs is gone: it was a value of input 3, lost when the session restarted; compute it again, or :replay\n"},
-		{":replay runs the lost inputs again, in order", `print("one")
+		{":replay runs the lost inputs again, in order", `println("one")
 let x = 1
 let y = x + 1
 panic("boom")
@@ -443,14 +448,14 @@ func (l *lockedBuffer) String() string {
 func TestShown(t *testing.T) {
 	slow(t, "the text of every kind of value, from a running session")
 	t.Parallel()
-	in := `struct Point { x: int, y: f64 }
-enum Shape { Dot, Circle(r: f64), Poly(List[Point]) }
+	in := `struct Point { x: int, y: float }
+enum Shape { Dot, Circle(r: float), Poly(List[Point]) }
 fn square() -> List[Point] {
-    let mut ps = List[Point]()
+    let mut ps = [Point][]
     ps.push(Point{x: 0, y: 0.0})
     return ps
 }
-struct Temp { c: f64 }
+struct Temp { c: float }
 fn (t: Temp) format() -> string { return f"{t.c} °C" }
 42
 -7 as i8
@@ -460,7 +465,7 @@ true
 "a \"quoted\"\n\tline"
 (1, "two", [3.0, 4.0])
 [1, 2, 3]
-List[string]()
+[string][]
 Point{x: 1, y: 2.5}
 Shape.Dot
 Shape.Circle(1.5)
@@ -469,7 +474,7 @@ Some(3)
 Option[int].None
 Result[int, string].Err("no")
 Temp{c: 21.5}
-let mut long = List[int]()
+let mut long = [int][]
 for i in 0..30 { long.push(i) }
 long
 [[[[[[1]]]]]]
@@ -486,24 +491,24 @@ struct Temp
 fn (t: Temp) format() -> string
 int = 42
 i8 = -7
-f64 = 3.5
+float = 3.5
 bool = true
 rune = é
 string = "a \"quoted\"\n\tline"
-(int, string, [2]f64) = (1, "two", [3, 4])
-[3]int = [1, 2, 3]
+(int, string, List[float]) = (1, "two", [3, 4])
+List[int] = [1, 2, 3]
 List[string] = []
 Point = Point{x: 1, y: 2.5}
 Shape = Shape.Dot
 Shape = Shape.Circle(r: 1.5)
 Shape = Shape.Poly([Point{x: 0, y: 0}])
-Option[int] = Some(3)
-Option[int] = None
+int? = Some(3)
+int? = None
 Result[int, string] = Err("no")
 Temp = 21.5 °C
 long: List[int] = []
 List[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, ...]
-[1][1][1][1][1][1]int = [[[[[...]]]]]
+List[List[List[List[List[List[int]]]]]] = [[[[[...]]]]]
 fn(int) -> int = <fn(int) -> int>
 `
 	if out != want {
@@ -528,7 +533,7 @@ fn small(x: int) -> Result[int, Big] {
 }
 
 let base = runtime.live_boxes()
-let mut xs = List[ref N]()
+let mut xs = [ref N][]
 for i in 0..10 { xs.push(ref N{v: i}) }
 xs.len()
 let xs = [ref N{v: 1}, ref N{v: 2}]
@@ -544,7 +549,7 @@ runtime.live_boxes() - base
 	lines := strings.Split(strings.TrimSpace(out), "\n")
 	// The ten of the first xs, hidden and alive, and the two of the
 	// second: not the one shown, nor the one of the input that failed.
-	if last := lines[len(lines)-1]; last != "size = 12" {
+	if last := lines[len(lines)-1]; last != "int = 12" {
 		t.Errorf("boxes alive at the end: %s, want 12\n%s", last, out)
 	}
 }
@@ -571,7 +576,7 @@ func TestInputTime(t *testing.T) {
 		t.Fatal(r.Errors)
 	}
 	var worst time.Duration
-	for i, in := range []string{"let b = a + 1\n", "let mut xs = List[int]()\n", "xs.push(b)\n", "xs.len()\n"} {
+	for i, in := range []string{"let b = a + 1\n", "let mut xs = [int][]\n", "xs.push(b)\n", "xs.len()\n"} {
 		start := time.Now()
 		r := s.Eval(in, true)
 		took := time.Since(start)
@@ -583,5 +588,34 @@ func TestInputTime(t *testing.T) {
 	}
 	if worst > 30*time.Second {
 		t.Errorf("an input took %v", worst)
+	}
+}
+
+// TestSecretFieldIsNotShown checks that a value with an @secret field is
+// shown with the field's place and not its contents (SPEC §3.8), by the
+// compiled path and with the fast path on, which leaves such a struct
+// to the compiled one.
+func TestSecretFieldIsNotShown(t *testing.T) {
+	slow(t, "values shown from a running session")
+	t.Parallel()
+	in := `struct Login { user: string, @secret password: string }
+Login{ user: "ann", password: "hunter2" }
+let l = Login{ user: "bob", password: "swordfish" }
+l
+[l]
+`
+	for _, fast := range []bool{false, true} {
+		out, errs, _ := runSessionFast(t, in, fast)
+		if errs != "" {
+			t.Errorf("fast=%v: errors:\n%s", fast, errs)
+		}
+		if strings.Contains(out, "hunter2") || strings.Contains(out, "swordfish") {
+			t.Errorf("fast=%v: a secret field was shown:\n%s", fast, out)
+		}
+		for _, want := range []string{`Login{user: "ann", password: …}`, `[Login{user: "bob", password: …}]`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("fast=%v: want %s in:\n%s", fast, want, out)
+			}
+		}
 	}
 }

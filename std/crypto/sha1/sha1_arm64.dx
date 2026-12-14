@@ -8,7 +8,7 @@ let k: [4]u32 = [0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6]
 
 // blocks_fast folds the n blocks from data[at] into st with the CPU's
 // instructions, if it has them, and says whether it did.
-fn blocks_fast(st: mut [5]u32, data: string, at: size, n: size) -> bool {
+fn blocks_fast(st: mut [5]u32, data: string, at: int, n: int) -> bool {
     if cpu.sha1() {
         blocks_ce(&st, data, at, n, k)
         return true
@@ -30,11 +30,11 @@ fn compress1(st: mut [5]u32, m: [16]u32) {
 }
 
 fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
-    for i in 0..4 as size { st[i] = abcd[i] }
+    for i in 0..4 as int { st[i] = abcd[i] }
     st[4] = e
 }
 
-@cpu("sha1") fn blocks_ce(st: mut [5]u32, data: string, at: size, n: size, kk: [4]u32) {
+@cpu("sha1") fn blocks_ce(st: mut [5]u32, data: string, at: int, n: int, kk: [4]u32) {
     let mut abcd: Simd[u32, 4] = [st[0], st[1], st[2], st[3]]
     let mut e = st[4]
     for b in 0..n {
@@ -55,7 +55,7 @@ fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
     let mut m: [4]Simd[u32, 4] = [w0, w1, w2, w3]
     let mut x = abcd
     let mut ee = e
-    for g in 0..20 as size {
+    for g in 0..20 as int {
         let c = g % 4
         let kv: Simd[u32, 4] = [kk[g / 5], kk[g / 5], kk[g / 5], kk[g / 5]]
         let wk = Simd[u32, 4].wrapping_add(m[c], kv)

@@ -70,7 +70,7 @@ func (l *llGen) bitsRead(bl *types.BitsLayout, bf *types.BitField, word string) 
 	case *types.Enum:
 		p := l.allocaFor(rt, "bf")
 		v := l.bitsNarrow(bits, n, types.Typ[types.U32])
-		l.emit("store i32 %s, ptr %s", v, p)
+		l.storeTagV(rt, v, p)
 		return llVal{t: rt, v: p}
 	case *types.Basic:
 		if u.Kind == types.Bool {

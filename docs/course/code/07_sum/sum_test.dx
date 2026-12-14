@@ -1,0 +1,13 @@
+@test fn reads_a_number() => assert(number("42") == Ok(42), "number(\"42\")")
+
+@test fn refuses_a_word() {
+    assert(number("many") == Err(SumError.NotANumber(text: "many")), "number(\"many\")")
+}
+
+@test fn adds_them_up() => assert(sum(["1", "20", "300"]) == Ok(321), "sum of 1, 20 and 300")
+
+@test fn nothing_adds_up_to_zero() => assert(sum([string][]) == Ok(0), "sum of nothing")
+
+@test fn stops_at_the_first_that_is_not_a_number() {
+    assert(sum(["1", "two", "3", "four"]) == Err(SumError.NotANumber(text: "two")), "sum of 1, two, 3 and four")
+}

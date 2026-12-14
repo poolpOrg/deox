@@ -5,12 +5,14 @@
 // as a known answer for the key schedule, the Finished values and the
 // CertificateVerify.
 
+@build(os != "none" && os != "wasi")
 import "crypto/ecdsa"
 import "crypto/ed25519"
 import "crypto/pkey"
 import "crypto/rsa"
 import "crypto/x25519"
 import "crypto/x509"
+import "strings"
 
 // A root on Ed25519 and a server's certificate under it, on the key
 // given.
@@ -20,7 +22,7 @@ struct Pki {
     key: pkey.Key
 }
 
-fn pki(key: own pkey.Key, name: string, days: int) -> Pki {
+fn pki(key: pkey.Key, name: string, days: int) -> Pki {
     let (seed, _) = ed25519.generate()
     let root_key = x509.ed25519_key(seed) or panic("the root's key")
     let root = x509.self_signed(x509.ca_template("Test Root", 3650), root_key) or panic("the root")
@@ -29,12 +31,10 @@ fn pki(key: own pkey.Key, name: string, days: int) -> Pki {
     return Pki{ root: root, leaf: leaf, key: key }
 }
 
-fn p256_key() -> pkey.Key {
-    return (ecdsa.generate(ecdsa.Curve.P256) or panic("a P-256 key")).pkey()
-}
+fn p256_key() -> pkey.Key => (ecdsa.generate(ecdsa.Curve.P256) or panic("a P-256 key")).pkey()
 
 fn h3() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("h3")
     return l
 }
@@ -63,9 +63,9 @@ fn client_for(p: Pki, name: string) -> Handshake {
 }
 
 fn server_for(p: Pki, alpn: List[string]) -> Handshake {
-    let mut chain = List[x509.Certificate]()
-    chain.push(p.leaf.copy())
-    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn.copy(), params: server_params() }
+    let mut chain = [x509.Certificate][]
+    chain.push(p.leaf)
+    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params(), ticket_keys: [string][], early_data: false }
     return server_handshake(config) or panic("the server")
 }
 
@@ -77,15 +77,17 @@ struct End {
     ap_write: string
     suite: Suite
     complete: bool
+    // The client's early traffic secret, as this end has it, and a
+    // client's outcome of its early data: "" none, "taken", "declined".
+    early: string
+    outcome: string
 }
 
 fn end() -> End {
-    return End{ hs_read: "", hs_write: "", ap_read: "", ap_write: "", suite: Suite.Aes128Gcm, complete: false }
+    return End{ hs_read: "", hs_write: "", ap_read: "", ap_write: "", suite: Suite.Aes128Gcm, complete: false, early: "", outcome: "" }
 }
 
-fn keep(level: Level, data: string) -> string {
-    return data.copy()
-}
+fn keep(level: Level, data: string) -> string => data
 
 // Moves what each end sends to the other until neither has more, the
 // server's flights through tamper first. An Error is the first feed
@@ -104,6 +106,8 @@ fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn
                         }
                         Secrets(level, suite, read, write) => record(&ce, level, suite, read, write)
                         Complete          => ce.complete = true
+                        Early(_, secret)  => ce.early = secret
+                        EarlyOutcome(ok)  => ce.outcome = if ok { "taken" } else { "declined" }
                     }
                 }
                 None     => break
@@ -120,6 +124,8 @@ fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn
                         }
                         Secrets(level, suite, read, write) => record(&se, level, suite, read, write)
                         Complete          => se.complete = true
+                        Early(_, secret)  => se.early = secret
+                        EarlyOutcome(_)   => { }
                     }
                 }
                 None     => break
@@ -129,16 +135,18 @@ fn pump(c: mut Handshake, s: mut Handshake, ce: mut End, se: mut End, tamper: fn
     }
 }
 
+// Copies of the secrets, so that the handshake stays their one holder
+// and wipes them where they lie.
 fn record(e: mut End, level: Level, suite: Suite, read: string, write: string) {
     e.suite = suite
     match level {
         Handshake   => {
-            e.hs_read = read.copy()
-            e.hs_write = write.copy()
+            e.hs_read = own_bytes(read)
+            e.hs_write = own_bytes(write)
         }
         Application => {
-            e.ap_read = read.copy()
-            e.ap_write = write.copy()
+            e.ap_read = own_bytes(read)
+            e.ap_write = own_bytes(write)
         }
         Initial     => assert(false, "no secrets at the Initial level")
     }
@@ -160,7 +168,7 @@ fn agree(p: Pki, what: string) {
     assert(ce.suite == Suite.Aes128Gcm && c.suite() == Suite.Aes128Gcm && s.suite() == Suite.Aes128Gcm, f"{what}: the suite")
     assert(c.alpn() == "h3" && s.alpn() == "h3", f"{what}: ALPN")
     assert(s.server_name() == "www.example.test", f"{what}: server_name {s.server_name()}")
-    assert(c.peer_certificates().len() == 1 && (c.peer_certificates().get(0).copy() or panic("a certificate")).der() == p.leaf.der(), f"{what}: the server's chain")
+    assert(c.peer_certificates().len() == 1 && (c.peer_certificates().get(0) or panic("a certificate")).der() == p.leaf.der(), f"{what}: the server's chain")
     let cp = c.peer_params() or panic("the server's parameters")
     let sp = s.peer_params() or panic("the client's parameters")
     assert(cp.initial_max_streams_bidi == 100 && cp.original_dcid == Some("\x83\x94\xc8\xf0\x3e\x51\x57\x08"), f"{what}: the server's parameters")
@@ -187,7 +195,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
     roots.add(p.root)
     let mut config = client_config("www.example.test", h3(), client_params())
     config.roots = roots
-    config.suites = List[u16]()
+    config.suites = [u16][]
     config.suites.push(suite)
     config.x25519_share = x25519_share
     let mut c = client_handshake(config) or panic("the client")
@@ -216,7 +224,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
     roots.add(p.root)
     let mut config = client_config("www.example.test", h3(), client_params())
     config.roots = roots
-    config.suites = List[u16]()
+    config.suites = [u16][]
     config.suites.push(0x1304)
     let (at_c, code) = refused(client_handshake(config) or panic("the client"), server_for(p, h3()), keep)
     assert(!at_c && code == crypto_error(handshake_failure), f"no suite in common: {code_name(code)}")
@@ -226,12 +234,12 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
     let p = pki(p256_key(), "www.example.test", 30)
     let mut c = client_for(p, "www.example.test")
     let mut s = server_for(p, h3())
-    let mut flights = List[Event]()
+    let mut flights = [Event][]
     let hello = match c.poll() {
         Some(ev) => match ev {
             Send(level, data) => {
                 assert(level == Level.Initial, "the ClientHello at Initial")
-                data.copy()
+                data
             }
             _                 => panic("the ClientHello first")
         }
@@ -282,7 +290,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
 }
 
 // The code an end refused a handshake with, and which end.
-fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> string) -> (bool, u64) {
+fn refused(c: Handshake, s: Handshake, tamper: fn(Level, string) -> string) -> (bool, u64) {
     let mut cc = c
     let mut ss = s
     let mut ce = end()
@@ -319,11 +327,11 @@ fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> stri
 
 @test fn no_application_protocol_in_common_is_refused() {
     let p = pki(p256_key(), "www.example.test", 30)
-    let mut other = List[string]()
+    let mut other = [string][]
     other.push("hq-interop")
     let (at_c, code) = refused(client_for(p, "www.example.test"), server_for(p, other), keep)
     assert(!at_c && code == crypto_error(no_application_protocol), f"no ALPN in common: {code_name(code)}")
-    match client_handshake(client_config("www.example.test", List[string](), client_params())) {
+    match client_handshake(client_config("www.example.test", [string][], client_params())) {
         Ok(_)  => assert(false, "a client that offers no protocol")
         Err(e) => assert(e.code == crypto_error(internal_alert), e.message())
     }
@@ -331,11 +339,11 @@ fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> stri
 
 // The messages of a flight, each with its header.
 fn messages(flight: string) -> List[string] {
-    let mut out = List[string]()
-    let mut at: size = 0
+    let mut out = [string][]
+    let mut at: int = 0
     while at + 4 <= flight.len() {
-        let n = (flight[at + 1] as size << 16) | (flight[at + 2] as size << 8) | flight[at + 3] as size
-        out.push(flight[at..at + 4 + n].copy())
+        let n = (flight[at + 1] as int << 16) | (flight[at + 2] as int << 8) | flight[at + 3] as int
+        out.push(flight[at..at + 4 + n])
         at += 4 + n
     }
     return out
@@ -343,8 +351,8 @@ fn messages(flight: string) -> List[string] {
 
 // The server's flight with one byte of the message of a kind flipped,
 // at an offset from its end.
-fn flip(data: string, kind: u8, from_end: size) -> string {
-    let mut sb = strbuf()
+fn flip(data: string, kind: u8, from_end: int) -> string {
+    let mut sb = ""
     for m in messages(data) {
         if m[0] == kind {
             let i = m.len() - from_end
@@ -355,21 +363,19 @@ fn flip(data: string, kind: u8, from_end: size) -> string {
             sb.push(m)
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 fn bad_finished(level: Level, data: string) -> string {
-    return if level == Level.Handshake { flip(data, finished, 1) } else { data.copy() }
+    return if level == Level.Handshake { flip(data, finished, 1) } else { data }
 }
 
 fn bad_signature(level: Level, data: string) -> string {
-    return if level == Level.Handshake { flip(data, certificate_verify, 1) } else { data.copy() }
+    return if level == Level.Handshake { flip(data, certificate_verify, 1) } else { data }
 }
 
 // The server's flight at the Initial level, where it does not belong.
-fn wrong_level(level: Level, data: string) -> string {
-    return data.copy()
-}
+fn wrong_level(level: Level, data: string) -> string => data
 
 @test fn what_a_peer_sends_wrong_is_refused_with_its_alert() {
     let p = pki(p256_key(), "www.example.test", 30)
@@ -468,12 +474,12 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     assert(hello.suites.len() == 3 && hello.suites.contains(0x1301) && hello.session_id == "", "its suites")
     assert(find_ext(hello.exts, ext_server_name) != None && find_ext(hello.exts, ext_alpn) == None, "its extensions")
     let groups = read_u16s(find_ext(hello.exts, ext_supported_groups) or panic("supported_groups"), "groups") or panic("the groups")
-    assert(groups.len() == 9 && groups.get(0).copy() == Some(group_x25519), "its groups")
+    assert(groups.len() == 9 && groups.get(0) == Some(group_x25519), "its groups")
 
     // The key exchange and the handshake secrets.
-    let shared = x25519.shared(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
-    assert(shared == hx("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"), "the shared secret")
-    let mut s = handshake_secrets(Suite.Aes128Gcm, shared, ch + sh)
+    let shared_secret = x25519.agree(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
+    assert(shared_secret == hx("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"), "the shared secret")
+    let mut s = handshake_secrets(Suite.Aes128Gcm, "", shared_secret, ch + sh)
     assert(s.handshake == hx("1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac"), "the handshake secret")
     assert(s.client_hs == hx("b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21"), "c hs traffic")
     assert(s.server_hs == hx("b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38"), "s hs traffic")
@@ -484,7 +490,7 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     let cert = hx(rfc8448_certificate)
     let ders = read_certificate(cert[4..]) or panic("RFC 8448's Certificate")
     assert(ders.len() == 1, "one certificate")
-    let leaf = x509.parse(ders.get(0).copy() or panic("the certificate")) or panic("its certificate parses")
+    let leaf = x509.parse(ders.get(0) or panic("the certificate")) or panic("its certificate parses")
     let key = leaf.public_key() or panic("its key")
     let cv = hx(rfc8448_certificate_verify)
     let mut r = reader(cv[4..])
@@ -509,8 +515,30 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     assert(expand_label(Suite.Aes128Gcm, s.server_ap, "iv", "", 12) == hx("cf782b88dd83549aadf1e984"), "the server's application iv")
 }
 
+@test fn a_psk_changes_every_secret_after_it() {
+    let shared_secret = zeros_of(32)
+    let psk = strings.repeat("p", 32)
+    let plain = handshake_secrets(Suite.Aes128Gcm, "", shared_secret, "hello")
+    let resumed = handshake_secrets(Suite.Aes128Gcm, psk, shared_secret, "hello")
+    // No PSK is the PSK of zeros (RFC 8446 §7.1).
+    assert(handshake_secrets(Suite.Aes128Gcm, zeros_of(32), shared_secret, "hello").handshake == plain.handshake, "no PSK is zeros")
+    assert(resumed.handshake != plain.handshake && resumed.client_hs != plain.client_hs && resumed.master != plain.master, "the PSK's secrets")
+    // A binder is the PSK's, over the ClientHello it is cut from.
+    let b = binder(Suite.Aes128Gcm, psk, "a ClientHello")
+    assert(b.len() == 32, f"a binder of {b.len()} bytes")
+    assert(b == binder(Suite.Aes128Gcm, psk, "a ClientHello"), "the same each time")
+    assert(b != binder(Suite.Aes128Gcm, strings.repeat("q", 32), "a ClientHello"), "another PSK's")
+    assert(b != binder(Suite.Aes128Gcm, psk, "a ClientHellp"), "another ClientHello's")
+    assert(binder(Suite.Aes256Gcm, strings.repeat("p", 48), "a ClientHello").len() == 48, "SHA-384's")
+    // The resumption secret, and a ticket's PSK by its nonce.
+    let res = resumption_secret(Suite.Aes128Gcm, resumed.master, "the transcript")
+    assert(res.len() == 32 && res != resumption_secret(Suite.Aes128Gcm, resumed.master, "another"), "the resumption secret")
+    let p0 = ticket_psk(Suite.Aes128Gcm, res, "\x00")
+    assert(p0.len() == 32 && p0 != ticket_psk(Suite.Aes128Gcm, res, "\x01"), "a PSK a nonce")
+}
+
 @test fn the_schedule_of_aes_256_gcm_is_over_sha_384() {
-    let s = handshake_secrets(Suite.Aes256Gcm, zeros_of(32), "hello")
+    let s = handshake_secrets(Suite.Aes256Gcm, "", zeros_of(32), "hello")
     assert(s.handshake.len() == 48 && s.client_hs.len() == 48 && s.server_hs.len() == 48 && s.master.len() == 48, "secrets of 48 bytes")
     let k = keys(Suite.Aes256Gcm, s.client_hs)
     assert(k.key.len() == 32, "a key of AES-256-GCM")

@@ -2,12 +2,20 @@
 
 Status: built. Steps 1 to 9 of "How it would be built" are done;
 their *Done* paragraphs say what was built and how it is tested. It is written to find out what it
-takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
+takes for deox to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
 and `offset` are 64 bits" survives a target whose pointers are 32.
 Issue #63.
 
 Issue: [#63](https://github.com/poolpOrg/deox/issues/63).
+
+This sketch was written when a length was a `size`, a position an
+`offset`, and the everyday unsigned integer a `uint`. #608 has since
+removed the three names: a length, an index, a count or a position is
+an `int`, and bits are a `u64`. Where the text below says `size` or
+`offset`, read `int`: what it decided, 64 bits on every target, holds
+for `int`. The text is kept as it was written, as the record of that
+decision.
 
 ## Why
 
@@ -325,7 +333,7 @@ Each step stands alone, with its own test:
    `fsqrt.d`. Tested by `TestBoot/riscv64`: the kernel boots under
    `qemu-system-riscv64 -M virt` through OpenSBI, in supervisor mode,
    turns the floating-point unit and Sv39 paging on over the root table
-   the deoxlang half exports (two gigapages, the devices and RAM),
+   the deox half exports (two gigapages, the devices and RAM),
    drives the 16550 at `0x1000_0000` through volatile, and ends qemu
    through the SiFive test device with the host's status for a panic;
    OpenSBI's banner, on the same port, is left out of the comparison.
@@ -358,7 +366,7 @@ Each step stands alone, with its own test:
    fit it (a sign test and an unsigned compare), and `i128`/`u128` as
    two words with the runtime's helpers where the C compiler has no
    `__int128` (`DX_NO_INT128`). The hash's product becomes two 64-bit
-   halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
+   halves. Test: mixedints.dx, negindex.dx and the 128-bit programs
    of `TestPrograms` built on the host with `-DDX_NO_INT128`, the same
    output and the same traps.
 
@@ -385,7 +393,7 @@ Each step stands alone, with its own test:
    the constant-time comparisons) and the LLVM backend's C side, which
    no 32-bit target uses before step 6.
    Tested by `TestProgramsWithoutInt128`: wide128.dx, mixedints.dx,
-   offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+   negindex.dx, powers.dx, convert.dx, limits.dx, intops.dx,
    corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
    backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
    `DX_NO_INT128` and `__int128` defined to a name nothing declares,

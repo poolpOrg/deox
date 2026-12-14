@@ -19,7 +19,7 @@ and `bigint.Int` has no `/` (SPEC §11.1).
 
 ## Why
 
-std/linalg solves, factors and finds eigenvalues over `f64`, which is
+std/linalg solves, factors and finds eigenvalues over `float`, which is
 what a physicist or a data scientist wants. A mathematician wants the
 other thing: the determinant of an integer matrix as an integer, the
 nullspace of a matrix over the rationals as rational vectors, the rank
@@ -27,9 +27,9 @@ of a matrix over GF(2), and a lattice's reduced basis. A float
 elimination gives a rank that depends on a tolerance, and a determinant
 of 10^30 to sixteen digits.
 
-Today a deoxlang program does this by hand. std/math/rational's
+Today a deox program does this by hand. std/math/rational's
 gauss_test.dx is one Gaussian elimination written once over `field`,
-which solves the same systems over `Rational`, `f64` and `Complex[f64]`.
+which solves the same systems over `Rational`, `float` and `Complex[float]`.
 So the generic code works, but it is a test, over lists of lists, with
 no rank, no nullspace, no determinant, and nothing for the integers.
 
@@ -83,8 +83,8 @@ broadcasting, and no BLAS call.
 
 ```
 pub struct Matrix[T: ring + equatable + copyable] {
-    rows: size
-    cols: size
+    rows: int
+    cols: int
     es: List[T]       // row-major, rows * cols entries
 }
 ```
@@ -110,7 +110,7 @@ matches the length.
   `[[1, 2], [3, 4]]`, each entry by its own `format`; LaTeX is #469's.
 
 `Matrix[T]` is no `ring` to the bound. `Matrix[T].zero()` has no shape
-to give, and a square size in the type, `Matrix[T, N: size]`, would
+to give, and a square size in the type, `Matrix[T, N: int]`, would
 make every rank, nullspace and submatrix change type with its size. A
 block matrix is written out as a matrix.
 
@@ -358,9 +358,25 @@ scratchpad venv.
 - **Exact matrices over `Complex[Rational]`.** Out while `Complex` is
   bounded by `numeric` (docs/rational-complex.md's last open question).
 - **Interop with `Tensor`.** `from_tensor` and `to_tensor` copy. A
-  float matrix solved exactly, by converting each `f64` to its exact
+  float matrix solved exactly, by converting each `float` to its exact
   `Rational`, is one line with `map`. Whether std/linalg should offer
   it as `solve_exact` is left to users' asking.
 - **Eigenvalues.** Exact eigenvalues are the roots of `charpoly`, so
   #554's `real_roots` gives the real ones isolated exactly. Wrapping
   that as `eigenvalues` is small once both are in.
+
+## Complex adjoints
+
+`exact.adjoint(m)` takes the conjugate transpose of a
+`Matrix[complex.Complex[T]]`: entry `(i, j)` becomes the conjugate at
+`(j, i)`. It preserves empty dimensions and returns a new matrix.
+`transpose()` only exchanges indices and does not conjugate.
+
+For complex matrices, `adjoint(a * b)` equals
+`adjoint(b) * adjoint(a)` up to floating-point rounding. A unitary
+matrix's adjoint is its inverse. This supplies a foundation for quantum
+gates without a separate complex or matrix representation
+([#1526](https://github.com/poolpOrg/deox/issues/1526)). It does not
+assert that an arbitrary matrix is unitary or model qubit ownership.
+Like `Complex.conj`, conjugation uses the part type's negation, including
+its overflow checks for integer types.

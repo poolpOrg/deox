@@ -53,7 +53,7 @@ type Value struct {
 	Elems []*Value
 	// Tag is the index of an enum value's variant.
 	Tag int
-	// S is a string's bytes, or a strbuf's (evalheap.go).
+	// S is a string's bytes (evalheap.go).
 	S string
 	// Map is a Map's entries; nil is the empty map.
 	Map *evalMap
@@ -282,6 +282,8 @@ func callsFunc(info *Info, e ast.Expr) bool {
 		return anyCalls(info, x.Elems)
 	case *ast.ArrayLit:
 		return anyCalls(info, x.Elems)
+	case *ast.CollectionLit:
+		return anyCalls(info, x.Elems) || anyCalls(info, x.Values)
 	case *ast.StructLit:
 		for _, f := range x.Fields {
 			if callsFunc(info, f.Value) {
@@ -407,7 +409,7 @@ func hostedBuiltin(fn *types.Func) bool {
 		"math/random", "crypto/rand", "internal/cpu", "hash", "runtime/sim":
 		return true
 	case "prelude":
-		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "eprint" || fn.Name() == "close")
+		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "println" || fn.Name() == "eprint" || fn.Name() == "eprintln" || fn.Name() == "close")
 	}
 	return strings.HasPrefix(fn.Pkg.Path, "os/")
 }
@@ -867,7 +869,7 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		if v, ok := ev.info.Uses[x].(*types.Var); ok {
 			return ev.varValue(x, v)
 		}
-		// A constant parameter, N in [N: size], is the number the
+		// A constant parameter, N in [N: int], is the number the
 		// instance binds it to, as the checker types it (SPEC §3.1).
 		if tn, ok := ev.info.Uses[x].(*types.TypeName); ok {
 			if tp, ok := tn.Type.(*types.TypeParam); ok && tp.IsConst() {
@@ -900,6 +902,9 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		}
 		return v
 	case *ast.ArrayLit:
+		if inner := ev.info.Erased[x]; inner != nil {
+			return ev.expr(inner, want) // [] where a List is wanted: [T][]
+		}
 		t, ok := ev.typeOf(x, want).(*types.Array)
 		if !ok {
 			return ev.fail(x, "only arrays are evaluated at build time yet")
@@ -925,6 +930,11 @@ func (ev *evaluator) expr(e ast.Expr, want types.Type) *Value {
 		return v
 	case *ast.StructLit:
 		return ev.structLit(x)
+	case *ast.CollectionLit:
+		if inner := ev.info.Erased[x]; inner != nil {
+			return ev.expr(inner, want) // the block that builds the collection
+		}
+		return ev.fail(x, "a collection literal that was not checked")
 	case *ast.FString:
 		return ev.fstring(x)
 	case *ast.RefExpr:
@@ -1233,17 +1243,6 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 		return ev.compare(x)
 	}
-	if ev.info.SizeOffsets[x] {
-		a, b := ev.expr(x.X, nil), ev.expr(x.Y, nil)
-		if a == nil || b == nil {
-			return nil
-		}
-		r, trap := sizeOffset(x.Op, a.Bits, b.Bits)
-		if trap != "" {
-			return ev.failAs(EvalTrap, x, "%s", trap)
-		}
-		return &Value{Bits: r}
-	}
 	if evalBool(t) && (x.Op == token.AND || x.Op == token.OR || x.Op == token.XOR) {
 		a, b := ev.expr(x.X, t), ev.expr(x.Y, t)
 		if a == nil || b == nil {
@@ -1329,27 +1328,6 @@ func (k intKind) shift(op token.Kind, a, c uint64, csigned bool) (uint64, string
 		return uint64(int64(a) >> c), ""
 	}
 	return a >> c, ""
-}
-
-// sizeOffset is s + o or s - o, a size moved by an offset (SPEC §4.3).
-func sizeOffset(op token.Kind, s, o uint64) (uint64, string) {
-	neg := int64(o) < 0
-	mag := o
-	if neg {
-		mag = -o
-	}
-	if (op == token.ADD) == !neg {
-		r, carry := bits.Add64(s, mag, 0)
-		if carry != 0 {
-			return 0, "a size moved past size.max"
-		}
-		return r, ""
-	}
-	r, borrow := bits.Sub64(s, mag, 0)
-	if borrow != 0 {
-		return 0, "a size moved below zero"
-	}
-	return r, ""
 }
 
 func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
@@ -1509,9 +1487,21 @@ func (ev *evaluator) structLit(x *ast.StructLit) *Value {
 	return v
 }
 
-// zero is the default value of t (SPEC §11.2), for the types it is
-// all zeros for.
+// zero is the default value of t (SPEC §11.2): zeros for the numbers,
+// an empty string or collection, None for an Option, and an array's,
+// a tuple's or a struct's made of its members'.
 func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
+	if nt, ok := t.(*types.Named); ok {
+		// An Option, the one enum with a default: None, as the backends
+		// write it (#1136).
+		if o := nt.Origin().Obj; o != nil && o.Name() == "Option" && o.Pkg != nil && o.Pkg.Name == "prelude" {
+			if en, ok := nt.Underlying().(*types.Enum); ok {
+				if vr := en.Lookup("None"); vr != nil {
+					return &Value{Tag: vr.Index}
+				}
+			}
+		}
+	}
 	switch u := types.Underlying(t).(type) {
 	case *types.Basic:
 		if _, ok := constKindOf(t); ok || evalBool(t) {
@@ -1536,7 +1526,7 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		return v
 	case *types.Opaque:
 		switch u.Name {
-		case "List", "Map", "strbuf":
+		case "List", "Map":
 			return &Value{}
 		}
 	case *types.Tuple:
@@ -1551,9 +1541,7 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		}
 		return v
 	case *types.Struct:
-		// Each field's default. An enum's is not made here: the
-		// backends emit it as zeroed memory (SPEC §11.2), which is not
-		// yet the value the language gives it.
+		// Each field's default, an Option's None among them.
 		v := &Value{Elems: ev.alloc(n, len(u.Fields))}
 		for i, f := range u.Fields {
 			if v.Elems == nil || ev.err != nil {
@@ -1601,7 +1589,10 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 	if len(ci.Args) != 1 {
 		return ev.fail(x, "a conversion of more than one value")
 	}
-	if ci.Conv == "rename" {
+	if ci.Conv == "downcast" {
+		return ev.fail(x, "a downcast reads a box, which is made at run time")
+	}
+	if ci.Conv == "rename" || ci.Conv == "view" {
 		return ev.expr(ci.Args[0], nil)
 	}
 	if r, done := ev.floatConversion(x, ci, t); done {
@@ -1842,7 +1833,12 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 		}
 		if fn.Builtin && fn.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
 			switch opaqueName(fn.Recv) {
-			case "List", "Map", "strbuf":
+			case "List", "Map":
+				return ev.preludeMethod(x, ci, fn)
+			}
+		}
+		if fn.Builtin && fn.Recv == nil && fn.Sig != nil && fn.Sig.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
+			if b, ok := fn.Sig.Recv.Type.(*types.Basic); ok && b.Kind == types.String && fn.Name() != "as_bytes" {
 				return ev.preludeMethod(x, ci, fn)
 			}
 		}
@@ -2104,7 +2100,7 @@ func (ev *evaluator) bind(p ast.Pattern, v *Value, t types.Type, own bool) bool 
 		return true
 	case *ast.BindPat:
 		vr := ev.info.Defs[p]
-		if vr == nil || ev.info.Patterns[p] != nil || ev.info.PatConsts[p] != nil {
+		if vr == nil || ev.info.Patterns[p] != nil {
 			ev.fail(p, "a pattern the evaluator does not bind")
 			return false
 		}
@@ -2159,6 +2155,10 @@ func (ev *evaluator) bind(p ast.Pattern, v *Value, t types.Type, own bool) bool 
 }
 
 func (ev *evaluator) assign(s *ast.AssignStmt) {
+	if call := ev.info.StrAppends[s]; call != nil {
+		ev.expr(call, nil) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := ev.info.OpAssigns[s]; plain != nil {
 		ev.assign(plain)
 		return
@@ -2192,19 +2192,6 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		token.SHR_ASSIGN: token.SHR, token.AND_ASSIGN: token.AND, token.OR_ASSIGN: token.OR,
 		token.XOR_ASSIGN: token.XOR,
 	}[s.Op]
-	if ev.info.SizeOffsets[s] {
-		o := ev.expr(s.RHS, nil)
-		if o == nil {
-			return
-		}
-		r, trap := sizeOffset(op, dst.Bits, o.Bits)
-		if trap != "" {
-			ev.failAs(EvalTrap, s, "%s", trap)
-			return
-		}
-		dst.Bits = r
-		return
-	}
 	if evalBool(t) && (op == token.AND || op == token.OR || op == token.XOR) {
 		v := ev.expr(s.RHS, t)
 		if v != nil {
@@ -2339,6 +2326,16 @@ func (ev *evaluator) while(s *ast.WhileStmt) {
 	}
 }
 
+// bindWalked binds the element el, the i-th of an array or a list a
+// loop walks, and, for enumerate's walk, its index before it.
+func (ev *evaluator) bindWalked(s *ast.ForStmt, it *IterInfo, i int, el *Value) bool {
+	if !it.Enumerated {
+		return ev.bind(s.Pattern, el, nil, !it.Borrowed)
+	}
+	tp := s.Pattern.(*ast.TuplePat)
+	return ev.bind(tp.Elems[0], &Value{Bits: uint64(i)}, nil, true) && ev.bind(tp.Elems[1], el, nil, !it.Borrowed)
+}
+
 func (ev *evaluator) forStmt(s *ast.ForStmt) {
 	it := ev.info.Iters[s]
 	if it == nil {
@@ -2380,8 +2377,8 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 		if a == nil {
 			return
 		}
-		for _, el := range a.Elems {
-			if !ev.step(s) || !ev.bind(s.Pattern, el, nil, !it.Borrowed) {
+		for i, el := range a.Elems {
+			if !ev.step(s) || !ev.bindWalked(s, it, i, el) {
 				return
 			}
 			ev.block(s.Body)
@@ -2395,8 +2392,8 @@ func (ev *evaluator) forStmt(s *ast.ForStmt) {
 			return
 		}
 		items := append([]*Value(nil), l.Elems...)
-		for _, el := range items {
-			if !ev.step(s) || !ev.bind(s.Pattern, el, nil, !it.Borrowed) {
+		for i, el := range items {
+			if !ev.step(s) || !ev.bindWalked(s, it, i, el) {
 				return
 			}
 			ev.block(s.Body)
@@ -2462,6 +2459,11 @@ func (ev *evaluator) subject(e ast.Expr) (*Value, types.Type) {
 	if !ok || v.Ref == nil {
 		return ev.fail(e, "a match through a handle the evaluator does not hold"), nil
 	}
+	if ev.info.DerefCopies[e] {
+		// A shared T of a value is matched on a copy of its object
+		// (#608 step 12, part 3), which the arms' changes do not reach.
+		return ev.copyOf(e, v.Ref), r.Elem
+	}
 	return v.Ref, r.Elem
 }
 
@@ -2476,15 +2478,6 @@ func (ev *evaluator) match1(p ast.Pattern, v *Value, t types.Type) bool {
 	case *ast.BindPat:
 		if vi := ev.info.Patterns[p]; vi != nil {
 			return v.Tag == vi.Variant.Index
-		}
-		if id := ev.info.PatConsts[p]; id != nil {
-			k, ok := intKindOf(t)
-			if !ok && !evalBool(t) {
-				ev.fail(p, "a pattern constant of type %s", t)
-				return false
-			}
-			c := ev.expr(id, t)
-			return c != nil && cmpInt(c.Bits, k.signed, v.Bits, k.signed) == 0
 		}
 		vr := ev.info.Defs[p]
 		if vr == nil || vr.MutBind {
@@ -2537,6 +2530,15 @@ func (ev *evaluator) match1(p ast.Pattern, v *Value, t types.Type) bool {
 		}
 		return true
 	case *ast.VariantPat:
+		if use := ev.info.PatConsts[p]; use != nil {
+			k, ok := intKindOf(t)
+			if !ok && !evalBool(t) {
+				ev.fail(p, "a pattern constant of type %s", t)
+				return false
+			}
+			c := ev.expr(use, t)
+			return c != nil && cmpInt(c.Bits, k.signed, v.Bits, k.signed) == 0
+		}
 		vi := ev.info.Patterns[p]
 		if vi == nil {
 			ev.fail(p, "an unresolved variant pattern")

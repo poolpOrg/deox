@@ -1,4 +1,4 @@
-/* deoxlang runtime: Windows, first half (deox_os.h includes it).
+/* deox runtime: Windows, first half (deox_os.h includes it).
  *
  * deox.c is written against POSIX, and on Windows it stays so: this file
  * gives it the POSIX calls it makes, over Win32. A descriptor is a
@@ -25,7 +25,7 @@
 #define DX_SYM(x) #x
 
 #if !defined(__x86_64__)
-#error "deoxlang runtime: on Windows only x86-64 is supported (the context switch for arm64 is not written)"
+#error "deox runtime: on Windows only x86-64 is supported (the context switch for arm64 is not written)"
 #endif
 
 /* What a task that is not running keeps: the registers the Windows x64

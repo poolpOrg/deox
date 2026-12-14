@@ -1,10 +1,10 @@
 example.com/app (the root)
   fs      main.dx:8:34   os.read_file
-  net     main.dx:14:24  fetch.ping
-  ffi     main.dx:12:22  fast.sum
-          main.dx:13:23  fast.clen
-  unsafe  main.dx:12:22  fast.sum
-          main.dx:13:23  fast.clen
+  net     main.dx:14:26  fetch.ping
+  ffi     main.dx:12:24  fast.sum
+          main.dx:13:25  fast.clen
+  unsafe  main.dx:12:24  fast.sum
+          main.dx:13:25  fast.clen
 
 example.com/fast ../fast
   ffi     fast.dx:4:1        extern "c" fn strlen

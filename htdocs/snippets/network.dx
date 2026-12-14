@@ -11,51 +11,49 @@ fn run_all(jobs: List[string]) {
     let done = chan string(jobs.len())
     let g = task.group()
     for j in jobs {
-        let (c, name, d) = (ctx.copy(), j.copy(), done.copy())
+        let (c, name, d) = (ctx.copy(), j, done)
         g.start(fn() { job(c, name, d) })
     }
     for _ in 0..jobs.len() {
         select {
             name = <-done => {
-                print(f"{name or ""} done")
+                println(f"{name or ""} done")
             }
             <-ctx.done() => {
-                print("deadline passed")
+                println("deadline passed")
                 return
             }
         }
     }
 }
 
-fn job(ctx: context.Context, name: string, done: chan string) {
-    done <- name.copy()
-}
+fn job(ctx: context.Context, name: string, done: chan string) => done <- name
 
 // Every task of a scope ends before its block does; the first to fail
 // cancels the others, and wait() returns its error.
-fn fetch_all(urls: List[string]) -> Result[List[size], Error] {
-    let mut sizes = List[task.Handle[size]]()
+fn fetch_all(urls: List[string]) -> List[int]! {
+    let mut sizes = [task.Handle[int]][]
     with s = task.scope() {
         for u in urls {
-            let url = u.copy()
+            let url = u
             sizes.push(s.start(fn() { return fetch(url) }))
         }
         s.wait()?
     }
-    let mut out = List[size]()
+    let mut out = [int][]
     for h in sizes.into_iter() {
         out.push(h.take())
     }
     return Ok(out)
 }
 
-fn fetch(url: string) -> Result[size, Error] {
+fn fetch(url: string) -> int! {
     task.check()?
     return Ok(url.len())
 }
 
 fn main() {
-    let mut jobs = List[string]()
+    let mut jobs = [string][]
     jobs.push("a")
     jobs.push("b")
     run_all(jobs)

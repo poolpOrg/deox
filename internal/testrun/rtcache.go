@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/poolpOrg/deox/internal/irharden"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The runtime is the larger half of every test binary and the same
@@ -58,8 +61,8 @@ func runtimeObject(cc string, flags []string, srcDir, h, rt string) string {
 // tcc did not compile the runtime. A failure is remembered for the run
 // as an object is.
 func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, error) {
-	sum := sha256.Sum256([]byte(cc + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + rt))
-	key := hex.EncodeToString(sum[:16])
+	// By which compiler cc is, not its name alone (target.CCIdentity).
+	key := target.RuntimeObjectKey(cc, flags, h, rt)
 	runtimeMu.Lock()
 	defer runtimeMu.Unlock()
 	if r, ok := runtimeObjs[key]; ok {
@@ -99,4 +102,16 @@ func runtimeObjectErr(cc string, flags []string, srcDir, h, rt string) (string, 
 type runtimeResult struct {
 	obj string
 	err error
+}
+
+// probeCacheFile is where the IR hardening probe of clang under flags
+// is kept (internal/irharden): beside the compiled runtimes, by the
+// clang and the arguments it is given; "" when there is no cache.
+func probeCacheFile(clang string, flags []string) string {
+	dir := runtimeCacheDir()
+	if dir == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(target.CCIdentity(clang) + "\x00" + strings.Join(irharden.Args([]string{clang}, flags), "\x00") + "\x00" + irharden.Source))
+	return filepath.Join(dir, "probe-"+hex.EncodeToString(sum[:16])+".ll")
 }

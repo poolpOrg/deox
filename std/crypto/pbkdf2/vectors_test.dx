@@ -14,8 +14,8 @@ struct Rfc {
     hash: string
     password: string
     salt: string
-    iterations: size
-    n: size
+    iterations: int
+    n: int
     key: string
 }
 

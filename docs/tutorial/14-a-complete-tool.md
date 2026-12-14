@@ -35,8 +35,8 @@ they are an enum and not a status code with magic values.
 ```dx part=code/14_urlcheck.dx
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
-    let text = os.read_file(path).wrap(f"reading {path}")?
-    let mut urls = List[string]()
+    let text = os.read_file(path).wrap("reading the list of URLs")?
+    let mut urls = [string][]
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
         if url.len() == 0 || strings.starts_with(url, "#") { continue }
@@ -46,11 +46,13 @@ fn read_list(path: string) -> Result[List[string], Error] {
 }
 ```
 
-`os.read_file` returns a `Result[string, io.Error]`. `.wrap(...)` turns
-the error into the boxed `Error` with a sentence of context, and `?`
-returns it. Run against a file that is not there, the program prints
-`error: reading urls.txt: not found` and exits with status 1, with no
-more code than this.
+`os.read_file` returns a `Result[string, io.Error]`, whose message
+already names the call and the path, `read urls.txt: not found`.
+`.wrap(...)` turns the error into the boxed `Error` with a sentence of
+context, what the read was for, and `?` returns it. Run against a file
+that is not there, the program prints `error: reading the list of
+URLs: read urls.txt: not found` and exits with status 1, with no more
+code than this.
 
 ## One check
 
@@ -63,7 +65,7 @@ fn check(url: string, timeout: time.Duration) -> Check {
         Ok(resp) => Outcome.Status(code: resp.status)
         Err(e)   => if http.is_timeout(e) { Outcome.TimedOut } else { Outcome.Failed(why: e.message()) }
     }
-    return Check{ url: url.copy(), outcome: outcome, millis: time.since(start).millis() }
+    return Check{ url: url, outcome: outcome, millis: time.since(start).millis() }
 }
 ```
 
@@ -76,11 +78,11 @@ the check, so it becomes an `Outcome`.
 ```dx part=code/14_urlcheck.dx
 /// Checks every URL, at most jobs at once, and returns them in the order given.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
-    let slots = chan ()(jobs as size)
-    let results = chan (size, Check)(urls.len())
-    let mut checks = List[Check]()
+    let slots = chan ()(jobs as int)
+    let results = chan (int, Check)(urls.len())
+    let mut checks = [Check][]
     for i in 0..urls.len() {
-        checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
+        checks.push(Check{ url: urls[i], outcome: TimedOut, millis: 0 })
     }
     with s = task.scope() {
         for i in 0..urls.len() {
@@ -114,24 +116,24 @@ finishes first.
 ```dx part=code/14_urlcheck.dx
 /// The report as JSON. with_times is off in the self-test, whose output is fixed.
 fn report(checks: List[Check], with_times: bool) -> json.Value {
-    let mut rows = List[json.Value]()
+    let mut rows = [json.Value][]
     let mut failed = 0
     for c in checks {
-        let mut row = Map[string, json.Value]()
-        row["url"] = json.Value.String(c.url.copy())
+        let mut row = [string, json.Value]{}
+        row["url"] = json.Value.String(c.url)
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
-            Status(code) => row["status"] = json.Value.Number(code as f64)
+            Status(code) => row["status"] = json.Value.Number(code as float)
             TimedOut     => row["error"] = json.Value.String("timeout")
-            Failed(why)  => row["error"] = json.Value.String(why.copy())
+            Failed(why)  => row["error"] = json.Value.String(why)
         }
-        if with_times { row["millis"] = json.Value.Number(c.millis as f64) }
+        if with_times { row["millis"] = json.Value.Number(c.millis as float) }
         if !c.outcome.ok() { failed += 1 }
         rows.push(json.Value.Object(row))
     }
-    let mut top = Map[string, json.Value]()
-    top["checked"] = json.Value.Number(checks.len() as f64)
-    top["failed"] = json.Value.Number(failed as f64)
+    let mut top = [string, json.Value]{}
+    top["checked"] = json.Value.Number(checks.len() as float)
+    top["failed"] = json.Value.Number(failed as float)
     top["results"] = json.Value.Array(rows)
     return json.Value.Object(top)
 }
@@ -155,7 +157,7 @@ fn main() -> Result[(), Error] {
     flags.parse_or_exit(args)
     let rest = flags.rest()
     if rest.len() != 1 || flags.get_int("jobs") < 1 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
 
@@ -164,7 +166,7 @@ fn main() -> Result[(), Error] {
     let text = report(checks, true).encode()
     let out = flags.get_string("out")
     if out.len() == 0 {
-        print(text)
+        println(text)
     } else {
         os.write_file(out, text + "\n").wrap(f"writing {out}")?
     }
@@ -202,7 +204,7 @@ echo 'http://127.0.0.1:1/' > urls.txt
 ```
 
 ```text
-{"checked":1,"failed":1,"results":[{"error":"http: Connection refused","millis":0,"ok":false,"url":"http://127.0.0.1:1/"}]}
+{"checked":1,"failed":1,"results":[{"error":"http: dial 127.0.0.1:1: Connection refused","millis":0,"ok":false,"url":"http://127.0.0.1:1/"}]}
 ```
 
 ## Testing it without the network
@@ -236,7 +238,7 @@ fn selftest() -> Result[(), Error] {
     let server = task.group()
     let mut slot = Some(l)
     server.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve(l, http.fn_handler(route)) }
+        if let Some(ln) = slot.take() { discard http.serve(ln, http.fn_handler(route)) }
     })
 
     let dir = f"{os.temp_dir()}/urlcheck-{os.pid()}"
@@ -260,10 +262,10 @@ fn selftest() -> Result[(), Error] {
             Some(s) => f"{(s.as_number() or 0.0) as int}"
             None    => (row.get("error") or break).as_string() or ""
         }
-        print(f"{url}: {verdict}")
+        println(f"{url}: {verdict}")
     }
     let failed = ((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0) as int
-    print(f"{results.len()} checked, {failed} failed")
+    println(f"{results.len()} checked, {failed} failed")
     return Ok
 }
 ```
@@ -273,7 +275,7 @@ http://site/: 200
 http://site/moved: 200
 http://site/missing: 404
 http://site/slow: timeout
-http://127.0.0.1:1/: http: Connection refused
+http://127.0.0.1:1/: http: dial 127.0.0.1:1: Connection refused
 5 checked, 3 failed
 ```
 

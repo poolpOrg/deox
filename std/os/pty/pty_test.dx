@@ -13,22 +13,20 @@ import "task"
 import "time"
 
 fn sh(script: string) -> process.Command {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
-    args.push(script.copy())
+    args.push(script)
     return process.command("sh", args)
 }
 
-fn standard() -> term.Size {
-    return term.Size{ rows: 24, cols: 80 }
-}
+fn standard() -> term.Size => term.Size{ rows: 24, cols: 80 }
 
 // Reads until the output so far ends with what is wanted, or ends.
-fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Error] {
+fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Error] {
     loop {
-        let mut have = strbuf()
+        let mut have = ""
         for i in 0..seen.len() { have.push_byte(seen.get(i) or 0) }
-        if strings.contains(have.into_string(), want) { return Ok(true) }
+        if strings.contains(have, want) { return Ok(true) }
         let chunk = s.read(4096)?
         if chunk.len() == 0 { return Ok(false) }
         seen.push(chunk)
@@ -39,14 +37,14 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
     let mut s = start(sh("tty; stty size; read x; echo got:$x"), standard())?
     let name = s.slave_name()
     assert(strings.starts_with(name, "/dev/"), f"the slave is a device: {name}")
-    let mut seen = strbuf()
+    let mut seen = ""
     assert(read_until(s, &seen, "24 80\r\n")?, "the child says where it is and how large")
     s.write("hello\n")?
     let rest = s.read_all()?
     seen.push(rest)
     // The whole transcript: the terminal's name, its size, the echo of
     // what was typed, the answer; line breaks as a terminal sends them.
-    let transcript = seen.into_string()
+    let transcript = seen
     assert(transcript == f"{name}\r\n24 80\r\nhello\r\ngot:hello\r\n", f"the transcript is {transcript}")
     assert(s.wait()? == 0, "and the child exits 0")
     assert(s.read(100)? == "", "after the end, the end again")
@@ -55,12 +53,12 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
 
 @test fn the_child_is_told_of_a_resize() -> Result[(), io.Error] {
     let mut s = start(sh("trap 'stty size; exit 3' WINCH; echo ready; while :; do sleep 0.02; done"), standard())?
-    let mut seen = strbuf()
+    let mut seen = ""
     assert(read_until(s, &seen, "ready\r\n")?, "the child is running")
     assert((s.size()?).rows == 24 && (s.size()?).cols == 80, "the size it was started with")
     s.resize(term.Size{ rows: 40, cols: 120 })?
     seen.push(s.read_all()?)
-    assert(strings.contains(seen.into_string(), "40 120\r\n"), "SIGWINCH arrived and the new size is the terminal's")
+    assert(strings.contains(seen, "40 120\r\n"), "SIGWINCH arrived and the new size is the terminal's")
     assert(s.wait()? == 3, "the child's own exit code")
     return Ok
 }
@@ -82,16 +80,16 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
 }
 
 @test fn a_command_that_cannot_run_is_an_error() {
-    match start(process.command("no-such-program-anywhere", List[string]()), standard()) {
-        Err(NotFound) => { }
-        Err(e)        => panic(f"want not found, got {e.message()}")
-        Ok(_)         => panic("want an error")
+    match start(process.command("no-such-program-anywhere", [string][]), standard()) {
+        Err(io.Error{ kind: NotFound, op: _, path: _, to: _ }) => { }
+        Err(e) => panic(f"want not found, got {e.message()}")
+        Ok(_)  => panic("want an error")
     }
     let mut c = sh("pwd")
     c.dir = "/no/such/directory"
     match start(c, standard()) {
-        Err(NotFound) => { }
-        _             => panic("a directory that is not there")
+        Err(io.Error{ kind: NotFound, op: _, path: _, to: _ }) => { }
+        _ => panic("a directory that is not there")
     }
 }
 
@@ -124,28 +122,43 @@ fn read_until(s: Session, seen: mut strbuf, want: string) -> Result[bool, io.Err
 @test fn a_read_can_be_stopped() -> Result[(), io.Error] {
     let mut s = start(sh("sleep 100"), standard())?
     let stop = chan ()()
-    s.set_stop(stop.copy())
-    let closer = stop.copy()
+    s.set_stop(stop)
+    let closer = stop
     let g = task.group()
     g.start(fn() {
         time.sleep(time.milliseconds(30))
-        close(closer.copy())
+        close(closer)
     })
     match s.read(100) {
-        Err(Cancelled) => { }
-        _              => panic("want the read cancelled")
+        Err(io.Error{ kind: Cancelled, op: _, path: _, to: _ }) => { }
+        _ => panic("want the read cancelled")
     }
     return Ok
 }
 
-fn open_descriptors() -> size {
-    let names = os.list_dir("/proc/self/fd") or return 0
-    return names.len()
+// The descriptors the process holds, each as its number and what it
+// is open on: empty where there is no /proc/self/fd. The one the
+// listing itself opens is in the list as "n -> /proc/<pid>/fd", and is
+// left out, as it is gone once the listing is.
+fn open_descriptors() -> Map[string, string] {
+    let mut fds = [string, string]{}
+    let names = os.list_dir("/proc/self/fd") or return fds
+    for n in names {
+        let target = os.read_link("/proc/self/fd/" + n) or continue
+        if strings.ends_with(target, "/fd") && strings.starts_with(target, "/proc/") { continue }
+        fds.insert(n, target)
+    }
+    return fds
 }
 
+// Nothing a session opens is left open: every descriptor open after
+// 200 sessions was open before them (#1421). Another may close in the
+// meantime (a runtime's or a sanitizer's, opened lazily), which is not
+// a leak, so the test asks for a subset, not an equal count, and says
+// what closed when one does.
 @test fn nothing_is_left_open() -> Result[(), io.Error] {
-    if open_descriptors() == 0 {
-        print("no /proc/self/fd here: descriptors are not counted")
+    if open_descriptors().len() == 0 {
+        println("no /proc/self/fd here: descriptors are not counted")
         return Ok
     }
     // Once before counting: the first start may open what stays open.
@@ -163,6 +176,12 @@ fn open_descriptors() -> size {
         // up, kills and reaps.
     }
     let after = open_descriptors()
-    assert(after == before, f"{before} descriptors before 200 sessions, {after} after")
+    for (n, target) in after {
+        let was = before.get(n) or ""
+        assert(was == target, f"descriptor {n} ({target}) is open after 200 sessions, and was {if was == "" { "not open" } else { "on " + was }} before")
+    }
+    for (n, target) in before {
+        if after.get(n) == None { println(f"descriptor {n} ({target}) closed during the sessions, by something else") }
+    }
     return Ok
 }

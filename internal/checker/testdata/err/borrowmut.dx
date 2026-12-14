@@ -1,0 +1,17 @@
+// index_mut's result was written -> borrow mut E until #608 step 11's
+// part 6: it is -> mut E, the place in the receiver that m[i] = x
+// assigns, and deox fix takes borrow out.
+
+struct Grid {
+    cells: List[float]
+}
+
+fn (g: Grid) index(i: int) -> borrow float => g.cells[i]
+
+fn (g: mut Grid) index_mut(i: int) -> borrow mut float => g.cells[i] // ERROR "index_mut's result is written -> mut E, without borrow"
+
+fn main() {
+    let mut g = Grid{ cells: [1.0, 2.0] }
+    g[0] = 3.0
+    println(g[0])
+}

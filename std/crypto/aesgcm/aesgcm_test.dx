@@ -11,27 +11,35 @@ fn unhex(s: string) -> string {
 }
 
 // n bytes that depend on the seed, the same on every run.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut x = seed * 2 + 1
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // s with one bit flipped.
-fn flip(s: string, bit: size) -> string {
-    let mut sb = strbuf()
+fn flip(s: string, bit: int) -> string {
+    let mut sb = ""
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
-    return sb.into_string()
+    return sb
+}
+
+// Whether seal_to or open_to did it.
+fn done(r: Result[(), aead.Error]) -> bool {
+    return match r {
+        Ok(_)  => true
+        Err(_) => false
+    }
 }
 
 fn must(r: Result[string, aead.Error]) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }
@@ -43,14 +51,15 @@ fn rejected(r: Result[string, aead.Error]) -> bool {
     }
 }
 
-fn wrong_nonce(r: Result[string, aead.Error], n: size) -> bool {
+fn wrong_nonce(r: Result[string, aead.Error], n: int) -> bool {
     return match r {
         Err(NonceLength(got)) => got == n
         _                     => false
     }
 }
 
-// Every case of the Wycheproof file. A valid one must seal to the
+// Every case of the Wycheproof file, through the short-nonce variants,
+// since its nonces run from one byte to 257. A valid one must seal to the
 // ciphertext and tag given and open to the plaintext; an invalid one
 // must not open: a modified tag is Authentication, and an empty nonce,
 // which the standard forbids, is NonceLength. The valid cases include
@@ -70,17 +79,17 @@ fn wrong_nonce(r: Result[string, aead.Error], n: size) -> bool {
         let sealed = unhex(f[7]) + unhex(f[8])
         if nonce.len() != nonce_size { other_nonce += 1 }
         if f[1] == "valid" {
-            assert(must(seal(key, nonce, msg, aad)) == sealed, f"case {id} ({f[2]}) seals to something else")
-            assert(must(open(key, nonce, sealed, aad)) == msg, f"case {id} ({f[2]}) does not open")
+            assert(must(seal_short_nonce(key, nonce, msg, aad)) == sealed, f"case {id} ({f[2]}) seals to something else")
+            assert(must(open_short_nonce(key, nonce, sealed, aad)) == msg, f"case {id} ({f[2]}) does not open")
             accepted += 1
             continue
         }
         assert(f[1] == "invalid", f"case {id} is neither valid nor invalid")
         if nonce.len() == 0 {
-            assert(wrong_nonce(open(key, nonce, sealed, aad), 0), f"case {id}: an empty nonce must be NonceLength")
-            assert(wrong_nonce(seal(key, nonce, msg, aad), 0), f"case {id}: an empty nonce must not seal")
+            assert(wrong_nonce(open_short_nonce(key, nonce, sealed, aad), 0), f"case {id}: an empty nonce must be NonceLength")
+            assert(wrong_nonce(seal_short_nonce(key, nonce, msg, aad), 0), f"case {id}: an empty nonce must not seal")
         } else {
-            assert(rejected(open(key, nonce, sealed, aad)), f"case {id} ({f[2]}) must not open")
+            assert(rejected(open_short_nonce(key, nonce, sealed, aad)), f"case {id} ({f[2]}) must not open")
         }
         refused += 1
     }
@@ -89,7 +98,8 @@ fn wrong_nonce(r: Result[string, aead.Error], n: size) -> bool {
 }
 
 // A line of key, nonce, aad, plaintext, ciphertext, tag, where the
-// plaintext FAIL marks a message that must not open.
+// plaintext FAIL marks a message that must not open. The vectors have
+// nonces of 8 bytes and more, so they go through the short-nonce forms.
 fn check(name: string, lines: []string) -> (int, int, int) {
     let mut accepted = 0
     let mut refused = 0
@@ -102,12 +112,12 @@ fn check(name: string, lines: []string) -> (int, int, int) {
         let sealed = unhex(f[4]) + unhex(f[5])
         if nonce.len() != nonce_size { other_nonce += 1 }
         if f[3] == "FAIL" {
-            assert(rejected(open(key, nonce, sealed, aad)), f"{name} vector {i} must not open")
+            assert(rejected(open_short_nonce(key, nonce, sealed, aad)), f"{name} vector {i} must not open")
             refused += 1
         } else {
             let msg = unhex(f[3])
-            assert(must(seal(key, nonce, msg, aad)) == sealed, f"{name} vector {i} seals to {hex.encode(must(seal(key, nonce, msg, aad)))}")
-            assert(must(open(key, nonce, sealed, aad)) == msg, f"{name} vector {i} does not open")
+            assert(must(seal_short_nonce(key, nonce, msg, aad)) == sealed, f"{name} vector {i} seals to {hex.encode(must(seal_short_nonce(key, nonce, msg, aad)))}")
+            assert(must(open_short_nonce(key, nonce, sealed, aad)) == msg, f"{name} vector {i} does not open")
             accepted += 1
         }
     }
@@ -128,8 +138,8 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 }
 
 @test fn every_length_round_trips() {
-    let key_sizes: [3]size = [16, 24, 32]
-    for n in 0..301 as size {
+    let key_sizes: [3]int = [16, 24, 32]
+    for n in 0..301 as int {
         let key = noise(n as u64 + 3000, key_sizes[n % 3])
         let msg = noise(n as u64, n)
         let aad = noise(n as u64 + 1000, n % 37)
@@ -144,12 +154,12 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 // Around the boundaries of the 16-byte blocks and of the four blocks
 // the cipher runs at once, up to a few megabytes.
 @test fn block_boundaries_round_trip() {
-    let around: [7]size = [1 << 10, 1 << 12, 1 << 14, 1 << 16, 1 << 18, 1 << 20, 3 << 20]
+    let around: [7]int = [1 << 10, 1 << 12, 1 << 14, 1 << 16, 1 << 18, 1 << 20, 3 << 20]
     let all = noise(77, (3 << 20) + 2)
     let aad = noise(78, 21)
     let c = new(noise(79, 32)) or panic("the key is 32 bytes")
     for i in 0..around.len() {
-        for d in 0..3 as size {
+        for d in 0..3 as int {
             let n = around[i] + d - 1
             let nonce = noise(n as u64, nonce_size)
             let sealed = must(c.seal(nonce, all[..n], aad))
@@ -166,7 +176,7 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     let msg = noise(1, 41)
     let aad = noise(2, 13)
     let nonce = noise(3, nonce_size)
-    let key_sizes: [3]size = [16, 24, 32]
+    let key_sizes: [3]int = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let key = noise(4, key_sizes[k])
         let sealed = must(seal(key, nonce, msg, aad))
@@ -195,7 +205,7 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     let key = noise(5, 32)
     let nonce = noise(6, nonce_size)
     let sealed = must(seal(key, nonce, "attack at dawn", "header"))
-    let key_lengths: [7]size = [0, 1, 15, 17, 31, 33, 64]
+    let key_lengths: [7]int = [0, 1, 15, 17, 31, 33, 64]
     for i in 0..key_lengths.len() {
         let n = key_lengths[i]
         match seal(noise(7, n), nonce, "text", "") {
@@ -216,15 +226,15 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     // its own cut short or padded with zeros.
     assert(wrong_nonce(seal(key, "", "text", ""), 0), "an empty nonce must be NonceLength")
     assert(wrong_nonce(open(key, "", sealed, "header"), 0), "an empty nonce must be NonceLength")
-    let nonce_lengths: [8]size = [1, 8, 11, 13, 16, 17, 24, 100]
+    let nonce_lengths: [8]int = [1, 8, 11, 13, 16, 17, 24, 100]
     for i in 0..nonce_lengths.len() {
         let n = nonce_lengths[i]
         let other = noise(8, n)
-        let s = must(seal(key, other, "text", "aad"))
-        assert(must(open(key, other, s, "aad")) == "text", f"a nonce of {n} bytes, there and back")
+        let s = must(seal_short_nonce(key, other, "text", "aad"))
+        assert(must(open_short_nonce(key, other, s, "aad")) == "text", f"a nonce of {n} bytes, there and back")
         assert(rejected(open(key, nonce, s, "aad")), f"a nonce of {n} bytes is not another nonce")
     }
-    assert(rejected(open(key, nonce[..11], sealed, "header")), "the nonce cut short")
+    assert(rejected(open_short_nonce(key, nonce[..11], sealed, "header")) && wrong_nonce(open(key, nonce[..11], sealed, "header"), 11), "the nonce cut short")
     assert(rejected(open(key, nonce + "\x00", sealed, "header")), "the nonce with a zero added")
     assert(rejected(open(key, nonce + "\x00\x00\x00\x01", sealed, "header")), "the nonce spelled as its counter block")
     for n in 0..overhead {
@@ -239,11 +249,11 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 }
 
 @test fn a_kept_cipher_agrees() {
-    let key_sizes: [3]size = [16, 24, 32]
+    let key_sizes: [3]int = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let key = noise(9, key_sizes[k])
         let c = new(key) or panic("the key has an AES length")
-        for n in 0..70 as size {
+        for n in 0..70 as int {
             let nonce = noise(n as u64 + 10, nonce_size)
             let msg = noise(n as u64 + 11, n)
             let sealed = must(c.seal(nonce, msg, "aad"))
@@ -348,6 +358,23 @@ fn a_cipher_refuses_a_forgery_in_the_same_time(x: string) {
     assert(refused, "a forged tag is refused")
 }
 
+// open_to on a forged tag, into a string that holds a header: refused
+// in the same time whichever byte of the tag is wrong, the wipe of
+// what was decrypted into out included. The message is long enough
+// for the stitched kernels and then the four-block one.
+@ct_test(15)
+fn a_cipher_refuses_a_forgery_into_out_in_the_same_time(x: string) {
+    let c = new("a key of thirty-two public bytes") or panic("the key is 32 bytes")
+    let sealed = c.seal("twelve bytes", strings.repeat("a message of public bytes. ", 60), "aad") or panic("seal")
+    let n = sealed.len() - 16
+    let mut out = "a header"
+    let refused = match c.open_to(&out, "twelve bytes", sealed[..n] + ct.forged(sealed[n..], x), "aad") {
+        Ok(_)  => false
+        Err(_) => true
+    }
+    assert(refused && out == "a header", "a forged tag is refused, and out is as it was")
+}
+
 // A seal long enough for the stitched kernels and then the four-block
 // one, 1,620 bytes, under a key that is zeros or random, and an open of
 // what it sealed: the kernels take the same time whatever the key,
@@ -360,4 +387,23 @@ fn a_long_seal_takes_the_same_time(k: string) {
 @ct_test(1100)
 fn a_long_seal_takes_the_same_time_whatever_the_plaintext(x: string) {
     discard seal("a key of thirty-two public bytes", "twelve bytes", x, "aad")
+}
+
+// seal and open refuse a nonce under 12 bytes, which repeats soon when
+// drawn at random; the variants named for it take one.
+@test fn a_short_nonce_needs_the_variant_named_for_it() {
+    let key = "0123456789abcdef"
+    let c = new(key) or panic("a 16-byte key")
+    for n in [1, 8, 11] {
+        let nonce = strings.repeat("n", n)
+        assert(wrong_nonce(c.seal(nonce, "msg", ""), n) && wrong_nonce(seal(key, nonce, "msg", ""), n), f"seal refuses {n} bytes")
+        let sealed = must(c.seal_short_nonce(nonce, "msg", ""))
+        assert(must(open_short_nonce(key, nonce, sealed, "")) == "msg", f"the variants take {n} bytes")
+        assert(wrong_nonce(c.open(nonce, sealed, ""), n) && wrong_nonce(open(key, nonce, sealed, ""), n), f"open refuses {n} bytes")
+    }
+    for n in [12, 16, 20] {
+        let nonce = strings.repeat("n", n)
+        assert(must(c.open(nonce, must(c.seal(nonce, "msg", "")), "")) == "msg", f"{n} bytes are taken")
+    }
+    assert(wrong_nonce(c.seal_short_nonce("", "msg", ""), 0), "no nonce at all is refused by every form")
 }

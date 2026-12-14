@@ -2,6 +2,7 @@ package doc
 
 import (
 	"fmt"
+	"github.com/poolpOrg/deox/internal/checker"
 	"io"
 	"strings"
 )
@@ -147,17 +148,17 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 		for _, it := range items {
 			switch it := it.(type) {
 			case *Value:
-				brief(&sb, "", it.Decl, it.Doc, "")
+				brief(&sb, "", it.Decl, it.Doc, "", "", nil)
 			case *Func:
-				brief(&sb, "", it.Decl, it.Doc, it.Uses)
+				brief(&sb, "", it.Decl, it.Doc, liesNote(it), it.Uses, it.Asks, it.Keeps...)
 			case *Type:
 				if it.Kind == "" {
 					sb.WriteString("// methods on " + it.Name + "\n")
 				} else {
-					brief(&sb, "", it.Summary, it.Doc, "")
+					brief(&sb, "", it.Summary, it.Doc, "", "", nil)
 				}
 				for _, m := range it.Methods {
-					brief(&sb, textIndent, m.Decl, m.Doc, m.Uses)
+					brief(&sb, textIndent, m.Decl, m.Doc, liesNote(m), m.Uses, m.Asks, m.Keeps...)
 				}
 			default:
 				return fmt.Errorf("doc: cannot print an item of type %T", it)
@@ -174,9 +175,18 @@ func WriteBrief(w io.Writer, p *Package, names []string) error {
 // brief writes a declaration on one line, without its attributes and
 // its pub, and the first sentence of its doc as a comment after it,
 // with what it uses.
-func brief(sb *strings.Builder, indent string, d Decl, doc, uses string) {
+func brief(sb *strings.Builder, indent string, d Decl, doc, lies, uses string, asks []string, keeps ...string) {
 	sb.WriteString(indent + strings.TrimPrefix(lastLine(d.String()), "pub "))
 	s := FirstSentence(doc)
+	if lies != "" {
+		s = strings.TrimSpace(s + " " + capital(lies) + ".")
+	}
+	if len(asks) > 0 {
+		s = strings.TrimSpace(s + " " + capital(checker.AsksWord) + " " + strings.Join(asks, ", ") + ".")
+	}
+	if len(keeps) > 0 {
+		s = strings.TrimSpace(s + " Keeps " + strings.Join(keeps, ", ") + ".")
+	}
 	if uses != "" {
 		s = strings.TrimSpace(s + " Uses " + uses + ".")
 	}
@@ -189,22 +199,110 @@ func brief(sb *strings.Builder, indent string, d Decl, doc, uses string) {
 // usesNote is what a listing writes after a function that uses
 // something.
 func usesNote(f *Func) string {
-	if f.Uses == "" {
+	var notes []string
+	if note := liesNote(f); note != "" {
+		notes = append(notes, note)
+	}
+	if len(f.Asks) > 0 {
+		notes = append(notes, checker.AsksWord+" "+strings.Join(f.Asks, ", "))
+	}
+	if len(f.Keeps) > 0 {
+		notes = append(notes, "keeps "+strings.Join(f.Keeps, ", "))
+	}
+	if f.Uses != "" {
+		notes = append(notes, "uses "+f.Uses)
+	}
+	if len(notes) == 0 {
 		return ""
 	}
-	return "  // uses " + f.Uses
+	return "  // " + strings.Join(notes, "; ")
+}
+
+// liesNote is what a listing says of a function whose result is a
+// part of a parameter by its body, beside a signature that says -> T
+// (#608 step 11): of a value, the cost `-> borrow T` used to tell; of
+// a resource or a type parameter's, that it is lent (part 5).
+func liesNote(f *Func) string {
+	switch {
+	case f.Lies == "":
+		return ""
+	case f.Lent:
+		return "lent from " + f.Lies + ": used while " + f.Lies + " stays, not kept"
+	}
+	return "a part of " + f.Lies + ": no copy unless kept"
+}
+
+// liesLine says it as a sentence of the function's doc.
+func liesLine(f *Func) string {
+	switch {
+	case f.Lies == "":
+		return ""
+	case f.Lent:
+		return "Its result is lent from " + f.Lies + ", read from its body: a caller uses it while " + f.Lies + " stays as it is, and does not keep or move it."
+	}
+	return "Its result is a part of " + f.Lies + ", read from its body: a caller reads it where it lies, with no copy unless it keeps it."
+}
+
+// keepsLine says which parameters a function keeps, as a sentence of
+// its doc: the declaration is printed as it is written, and a mode
+// read from the body is not written.
+func keepsLine(f *Func) string {
+	switch n := len(f.Keeps); n {
+	case 0:
+		return ""
+	case 1:
+		return "Keeps " + f.Keeps[0] + ": the caller's value moves into the call."
+	default:
+		return "Keeps " + strings.Join(f.Keeps[:n-1], ", ") + " and " + f.Keeps[n-1] + ": the caller's values move into the call."
+	}
+}
+
+// asksLine says which bounds a function's body asks of its type
+// parameters, as a sentence of its doc: the declaration is printed as
+// it is written, and a bound read from the body is not written.
+func asksLine(f *Func) string {
+	if len(f.Asks) == 0 {
+		return ""
+	}
+	return capital(checker.AsksWord) + " " + strings.Join(f.Asks, ", ") + ": read from the body, and a call's type must meet it."
+}
+
+// capital is s with its first letter in upper case.
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// withKeeps is a function's doc with what its body asks and what it
+// keeps as its last paragraphs.
+func withKeeps(f *Func) string {
+	doc := f.Doc
+	for _, line := range []string{liesLine(f), asksLine(f), keepsLine(f)} {
+		if line == "" {
+			continue
+		}
+		if doc == "" {
+			doc = line
+			continue
+		}
+		doc = strings.TrimRight(doc, "\n") + "\n\n" + line
+	}
+	return doc
 }
 
 // withUses is a function's doc with what it uses as its last paragraph.
 func withUses(f *Func) string {
+	doc := withKeeps(f)
 	if f.Uses == "" {
-		return f.Doc
+		return doc
 	}
 	line := "Uses " + f.Uses + " (docs/capabilities.md)."
-	if f.Doc == "" {
+	if doc == "" {
 		return line
 	}
-	return strings.TrimRight(f.Doc, "\n") + "\n\n" + line
+	return strings.TrimRight(doc, "\n") + "\n\n" + line
 }
 
 // FirstSentence is the doc text up to the first period that ends a

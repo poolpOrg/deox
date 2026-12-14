@@ -145,8 +145,8 @@ func (p *printer) funcSig(d *ast.FuncDecl, inInterface bool) {
 	p.text(")")
 	if d.Result != nil {
 		p.text(" -> ")
-		if d.ResultBorrow {
-			p.text("borrow ")
+		if d.ResultMut {
+			p.text("mut ")
 		}
 		p.typ(d.Result)
 		if d.From != "" {
@@ -277,6 +277,11 @@ func (p *printer) typ(t ast.Type) {
 		p.typeList(t.Elems, ", ")
 		p.text(")")
 	case *ast.RefType:
+		if t.Shared {
+			p.text("shared ")
+			p.typ(t.Elem)
+			break
+		}
 		p.text("ref ")
 		if t.Mut {
 			p.text("mut ")
@@ -291,6 +296,17 @@ func (p *printer) typ(t ast.Type) {
 	case *ast.ChanType:
 		p.text("chan ")
 		p.typ(t.Elem)
+	case *ast.OptionalType:
+		p.typ(t.Elem)
+		p.text("?")
+	case *ast.BorrowType:
+		// What an arena made, and (until #608 step 11's part 7) a
+		// borrowed result written -> borrow T.
+		p.text("borrow ")
+		p.typ(t.Elem)
+	case *ast.FallibleType:
+		p.typ(t.Elem)
+		p.text("!")
 	case *ast.PtrType:
 		p.text("*")
 		if t.Mut {
@@ -321,7 +337,8 @@ func (p *printer) typ(t ast.Type) {
 		}
 	default:
 		p.problem("%s: a type of a kind this generator does not know (%T)", p.where, t)
-		p.text("?")
+		// Not a bare ?, which is T?'s suffix.
+		p.text("<?>")
 	}
 }
 
@@ -373,6 +390,9 @@ func exprText(e ast.Expr) (string, bool) {
 			v, ok := exprText(e.Args[0].Value)
 			if !ok {
 				return "...", false
+			}
+			if e.Downcast {
+				return v + " as? " + fun, true
 			}
 			return v + " as " + fun, true
 		}

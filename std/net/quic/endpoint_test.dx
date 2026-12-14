@@ -4,6 +4,7 @@
 // with a Retry, the stop channel, closing, and a certificate the client
 // does not trust.
 
+@build(os != "none" && os != "wasi")
 import "crypto/x509"
 import "io"
 import "sync"
@@ -11,9 +12,9 @@ import "task"
 import "time"
 
 fn server_cfg(p: Pki) -> ServerConfig {
-    let mut chain = List[x509.Certificate]()
-    chain.push(p.leaf.copy())
-    return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
+    let mut chain = [x509.Certificate][]
+    chain.push(p.leaf)
+    return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params(), ticket_keys: [string][], early_data: false }
 }
 
 fn client_cfg(p: Pki) -> ClientConfig {
@@ -26,7 +27,7 @@ fn client_cfg(p: Pki) -> ClientConfig {
 }
 
 // Reads a stream to its end and sends it all back.
-fn echo(s: own Stream) -> Result[int, io.Error] {
+fn echo(s: Stream) -> Result[int, io.Error] {
     let mut st = s
     let data = io.read_all(&st)?
     st.write(data)?
@@ -36,7 +37,7 @@ fn echo(s: own Stream) -> Result[int, io.Error] {
 
 // Serves a connection: each stream the client opens echoed in a child
 // of a scope, which ends with the connection.
-fn serve_conn(c: own Conn) -> Result[int, prelude.Error] {
+fn serve_conn(c: Conn) -> Result[int, prelude.Error] {
     let mut served = 0
     with sc = task.scope() {
         loop {
@@ -60,23 +61,23 @@ fn serve_conn(c: own Conn) -> Result[int, prelude.Error] {
     return Ok(served)
 }
 
-fn accept_and_serve(l: own Listener) {
+fn accept_and_serve(l: Listener) {
     let conns = task.group()
     loop {
         match l.accept() {
-            Ok(c)  => { conns.start(fn() { serve_task(c.copy()) }) }
+            Ok(c)  => conns.start(fn() { serve_task(c.copy()) })
             Err(_) => return
         }
     }
 }
 
-fn serve_task(c: own Conn) {
+fn serve_task(c: Conn) {
     discard serve_conn(c)
 }
 
 fn round_trip(c: Conn, k: int) -> Result[int, io.Error] {
     let mut s = c.open_stream() or return Err(io.Error.data("no stream"))
-    let msg = pattern(k as u64, 20000 + 997 * k as size, false)
+    let msg = pattern(k as u64, 20000 + 997 * k as int, false)
     s.write(msg)?
     s.close_write()
     let back = io.read_all(&s)?
@@ -115,7 +116,7 @@ fn round_trip(c: Conn, k: int) -> Result[int, io.Error] {
 }
 
 // A server that reads a little of each stream and lets it go.
-fn drop_streams(l: own Listener) {
+fn drop_streams(l: Listener) {
     let c = l.accept() or return
     loop {
         match c.accept_stream() {
@@ -177,23 +178,28 @@ fn drop_streams(l: own Listener) {
     l.close()
 }
 
-fn close_after(stop: own chan (), ms: int) {
+fn close_after(stop: chan (), ms: int) {
     time.sleep(time.milliseconds(ms))
     close(stop)
 }
 
 @test fn the_stop_channel_and_closing() {
     let p = pki(p256_key(), "www.example.test", 30)
-    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    // A short idle timeout: the client's CONNECTION_CLOSE is one
+    // datagram, which may be lost, and then the server's wait ends
+    // with its idle timeout rather than the peer's code.
+    let mut lim = limits()
+    lim.idle_timeout = 2000
+    let l = listen_with("127.0.0.1:0", server_cfg(p), lim, 64) or panic("listen")
     let c = dial(l.addr(), client_cfg(p)) or panic("dial")
     let srv = l.accept() or panic("accept")
     // A wait for a stream the server never opens, ended by stop.
     let mut waiting = c.copy()
     let stop = chan ()(1)
-    waiting.set_stop(stop.copy())
+    waiting.set_stop(stop)
     let g = task.group()
-    let closer = stop.copy()
-    g.start(fn() { close_after(closer.copy(), 20) })
+    let closer = stop
+    g.start(fn() { close_after(closer, 20) })
     match waiting.accept_stream() {
         Ok(_)  => assert(false, "a stream nobody opened")
         Err(e) => assert(e.message() == "quic: cancelled", e.message())
@@ -204,7 +210,8 @@ fn close_after(stop: own chan (), ms: int) {
         Ok(_)  => assert(false, "a stream from a closed connection")
         Err(e) => match e {
             PeerClosed(code, reason, app) => assert(code == 7 && reason == "bye" && app, e.message())
-            _ => assert(false, e.message())
+            IdleTimeout => { }
+            _           => assert(false, e.message())
         }
     }
     match c.open_stream() {

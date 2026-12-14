@@ -1,0 +1,20 @@
+// The right function, and four that are wrong, each in its own way.
+fn right(n: int) -> int => if n < 0 { -n } else { n }
+fn unchanged(n: int) -> int => n
+fn negated(n: int) -> int => -n
+fn one_for_zero(n: int) -> int => if n == 0 { 1 } else { right(n) }
+fn wrong_past_a_hundred(n: int) -> int => if n > 100 || n < -100 { n } else { right(n) }
+
+@test fn accepts_the_right_one() => assert(checks_abs(right), "the right function was refused")
+
+@test fn catches_one_that_changes_nothing() => assert(!checks_abs(unchanged), "abs(n) = n was accepted")
+
+@test fn catches_one_that_always_negates() => assert(!checks_abs(negated), "abs(n) = -n was accepted")
+
+@test fn catches_one_that_is_wrong_for_zero() {
+    assert(!checks_abs(one_for_zero), "abs(0) = 1 was accepted")
+}
+
+@test fn catches_one_that_is_wrong_for_large_numbers() {
+    assert(!checks_abs(wrong_past_a_hundred), "abs(-500) = -500 was accepted")
+}

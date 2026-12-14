@@ -84,7 +84,7 @@ let ADD: [165]u32 = [
     0x00000018, 0x000100fd, 0x00010038,
 ]
 
-fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
+fn add(dev: Device, a: []u32, b: []u32, n: u32) -> List[u32]! {
     let xs = dev.upload(a)?
     let ys = dev.upload(b)?
     let zs = dev.zeroed[u32](a.len())?
@@ -95,7 +95,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return zs.read()
 }
 
-@test fn a_module_adds_two_buffers() -> Result[(), Error] {
+@test fn a_module_adds_two_buffers() -> ()! {
     let dev = open()?
     let a: [8]u32 = [0, 10, 20, 30, 40, 50, 60, 70]
     let b: [8]u32 = [1, 2, 3, 4, 5, 6, 7, 8]
@@ -106,7 +106,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn a_dispatch_covers_only_its_groups() -> Result[(), Error] {
+@test fn a_dispatch_covers_only_its_groups() -> ()! {
     // Four invocations over eight elements: the last four stay zero.
     let dev = open()?
     let a: [8]u32 = [1, 1, 1, 1, 1, 1, 1, 1]
@@ -117,7 +117,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn a_buffer_round_trips_its_elements() -> Result[(), Error] {
+@test fn a_buffer_round_trips_its_elements() -> ()! {
     let dev = open()?
     let xs: [3]f64 = [0.5, -1.25, 1e300]
     let mut b = dev.upload(xs[..])?
@@ -138,7 +138,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     id: u32
 }
 
-@test fn a_buffer_holds_c_structs() -> Result[(), Error] {
+@test fn a_buffer_holds_c_structs() -> ()! {
     let dev = open()?
     let ps: [2]Particle = [Particle{ x: 1.0, y: 2.0, id: 7 }, Particle{ x: -3.0, y: 4.5, id: 9 }]
     let b = dev.upload(ps[..])?
@@ -147,7 +147,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn a_buffer_frees_its_memory_when_dropped() -> Result[(), Error] {
+@test fn a_buffer_frees_its_memory_when_dropped() -> ()! {
     let dev = open()?
     assert(dev.allocated() == 0, "nothing yet")
     {
@@ -164,7 +164,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn a_buffer_outlives_the_device_value() -> Result[(), Error] {
+@test fn a_buffer_outlives_the_device_value() -> ()! {
     // The buffer holds the device, which is destroyed after it.
     let b = {
         let dev = open()?
@@ -175,7 +175,7 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn devices_names_the_one_opened() -> Result[(), Error] {
+@test fn devices_names_the_one_opened() -> ()! {
     let dev = open()?
     let names = devices()?
     assert(names.contains(dev.name()), f"{dev.name()} among {names.len()}")
@@ -184,14 +184,14 @@ fn add(dev: Device, a: []u32, b: []u32, n: u32) -> Result[List[u32], Error] {
     return Ok
 }
 
-fn message[T](r: Result[T, Error]) -> string {
+fn message[T](r: T!) -> string {
     return match r {
         Ok(_)  => "ok"
         Err(e) => e.message()
     }
 }
 
-@test fn the_errors_say_what_is_wrong() -> Result[(), Error] {
+@test fn the_errors_say_what_is_wrong() -> ()! {
     let dev = open()?
     let unnamed = message(open_named("no such device"))
     assert(strings.starts_with(unnamed, "gpu: no device is named no such device: there is ") && strings.contains(unnamed, dev.name()), unnamed)
@@ -207,14 +207,14 @@ fn message[T](r: Result[T, Error]) -> string {
 // there.
 @test fn without_a_driver_open_says_so() -> Result[(), io.Error] {
     let nowhere = "/nonexistent/deox-no-driver.json"
-    if os.env("VK_DRIVER_FILES") == Some(nowhere.copy()) {
+    if os.env("VK_DRIVER_FILES") == Some(nowhere) {
         let got = message(open())
         assert(strings.starts_with(got, "gpu: the Vulkan loader found no driver"), got)
         let listed = message(devices())
         assert(strings.starts_with(listed, "gpu: the Vulkan loader found no driver"), listed)
         return Ok
     }
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("--run")
     args.push("without_a_driver_open_says_so")
     let mut cmd = process.command(os.args()[0], args)
@@ -228,12 +228,12 @@ fn message[T](r: Result[T, Error]) -> string {
 // ---------------------------------------------------------------------
 // Kernels, on gpu.cpu()
 
-@kernel fn scale(i: size, k: i32, xs: []i32, ys: mut []i32) {
+@kernel fn scale(i: int, k: i32, xs: []i32, ys: mut []i32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = k * xs[i]
 }
 
-@kernel fn atomics(i: size, xs: mut []u32, ys: mut []i32) {
+@kernel fn atomics(i: int, xs: mut []u32, ys: mut []i32) {
     if i != 0 { return }
     discard atomic_add(&xs, 0, 5)
     discard atomic_sub(&xs, 1, 1)
@@ -248,14 +248,14 @@ fn message[T](r: Result[T, Error]) -> string {
     discard atomic_min(&ys, 1, -7)
 }
 
-@test fn an_atomic_returns_what_was_there() -> Result[(), Error] {
+@test fn an_atomic_returns_what_was_there() -> ()! {
     let mut xs: [2]u32 = [7, 1]
     assert(atomic_add(&xs[..], 0, 3) == 7 && xs[0] == 10, "add")
     assert(atomic_exchange(&xs[..], 1, 4) == 1 && xs[1] == 4, "exchange")
     return Ok
 }
 
-@test fn a_kernel_runs_on_the_cpu() -> Result[(), Error] {
+@test fn a_kernel_runs_on_the_cpu() -> ()! {
     let dev = cpu()
     assert(dev.name() == "cpu", dev.name())
     let x: [4]i32 = [1, -2, 3, 40]
@@ -267,7 +267,7 @@ fn message[T](r: Result[T, Error]) -> string {
     return Ok
 }
 
-@test fn the_atomics_return_and_wrap() -> Result[(), Error] {
+@test fn the_atomics_return_and_wrap() -> ()! {
     let dev = cpu()
     let x: [9]u32 = [10, 0, 5, 7, 0b1010, 0b1000, 0x0F, 1, 0]
     let mut xs = dev.upload(x[..])?
@@ -282,7 +282,7 @@ fn message[T](r: Result[T, Error]) -> string {
     return Ok
 }
 
-@test fn a_cpu_buffer_frees_its_memory() -> Result[(), Error] {
+@test fn a_cpu_buffer_frees_its_memory() -> ()! {
     let dev = cpu()
     {
         let a = dev.zeroed[u64](8)?
@@ -293,7 +293,7 @@ fn message[T](r: Result[T, Error]) -> string {
     return Ok
 }
 
-@test fn each_device_refuses_what_it_does_not_run() -> Result[(), Error] {
+@test fn each_device_refuses_what_it_does_not_run() -> ()! {
     let host = cpu()
     let xs = host.zeroed[u32](4)?
     let mut code = ADD
@@ -315,39 +315,39 @@ fn message[T](r: Result[T, Error]) -> string {
     return Ok
 }
 
-@kernel fn quick(i: size, xs: []f64, ys: mut []f64) {
+@kernel fn quick(i: int, xs: []f64, ys: mut []f64) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = fast_div(xs[i], 3.0) + fast_sqrt(xs[i]) - xs[i] / 3.0
 }
 
-@test fn the_fast_forms_are_near_the_exact_ones() -> Result[(), Error] {
+@test fn the_fast_forms_are_near_the_exact_ones() -> ()! {
     assert(fast_div(1.0, 4.0) == 0.25 && fast_sqrt(2.25 as f32) == 1.5, "on the processor, the hardware's")
     let dev = open_flushing()?
     if !dev.core.float64 {
         // Metal, under MoltenVK, has no f64 (docs/gpu.md, step 8).
         return Ok
     }
-    let mut x = List[f64]()
+    let mut x = [f64][]
     for k in 1..200 { x.push(k as f64 * 0.37) }
     let gx = dev.upload(x[..])?
     let mut gy = dev.zeroed[f64](x.len())?
     dev.run(quick, x.len(), gx, &gy)?
     let got = gy.read()?
     for k in 0..x.len() {
-        let want = math.sqrt(x[k])
+        let want = math.sqrt(x[k] as float) as f64
         assert(got[k] > want * 0.999999 && got[k] < want * 1.000001, f"{x[k]}: {got[k]}, near {want}")
     }
     return Ok
 }
 
-@kernel fn halve(i: size, xs: []f32, ys: mut []f32) {
+@kernel fn halve(i: int, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = xs[i] / 2.0
 }
 
-@test fn a_kernel_runs_on_the_device_as_on_the_cpu() -> Result[(), Error] {
+@test fn a_kernel_runs_on_the_device_as_on_the_cpu() -> ()! {
     let dev = open()?
-    let mut x = List[i32]()
+    let mut x = [i32][]
     for k in 0..130 { x.push(k as i32 * 1000 - 65000) }
     let gx = dev.upload(x[..])?
     let mut gy = dev.zeroed[i32](130)?
@@ -360,7 +360,7 @@ fn message[T](r: Result[T, Error]) -> string {
     return Ok
 }
 
-@kernel fn mul_add(i: size, xs: []f32, ys: []f32, zs: []f32, out: mut []f32) {
+@kernel fn mul_add(i: int, xs: []f32, ys: []f32, zs: []f32, out: mut []f32) {
     if i >= out.len() { return }
     out[i] = xs[i] * ys[i] + zs[i]
 }
@@ -370,11 +370,11 @@ fn message[T](r: Result[T, Error]) -> string {
 // 0 unfused and 2^-24 fused. The others are pseudo-random, each the
 // same as on the processor, bit for bit. What a translation to another
 // shading language (MoltenVK's to Metal) must keep (docs/gpu.md, step 8).
-@test fn a_float_kernel_rounds_each_operation() -> Result[(), Error] {
+@test fn a_float_kernel_rounds_each_operation() -> ()! {
     let near = f32.from_bits(0x3F80_0800)  // 1 + 2^-12
-    let mut xs = List[f32]()
-    let mut ys = List[f32]()
-    let mut zs = List[f32]()
+    let mut xs = [f32][]
+    let mut ys = [f32][]
+    let mut zs = [f32][]
     xs.push(near)
     ys.push(near)
     zs.push(-f32.from_bits(0x3F80_1000))  // -(1 + 2^-11)
@@ -387,7 +387,7 @@ fn message[T](r: Result[T, Error]) -> string {
         s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
         zs.push(((s >> 40) % 20001) as f32 / 1013.0 - 10.0)
     }
-    let mut got = List[List[f32]]()
+    let mut got = [List[f32]][]
     for dev in [cpu(), open_flushing()?] {
         let bx = dev.upload(xs[..])?
         let by = dev.upload(ys[..])?
@@ -401,5 +401,203 @@ fn message[T](r: Result[T, Error]) -> string {
     for k in 0..xs.len() {
         assert(f32.to_bits(got[0][k]) == f32.to_bits(got[1][k]), f"{xs[k]} * {ys[k]} + {zs[k]}: {got[1][k]} on the device, {got[0][k]} on the processor")
     }
+    return Ok
+}
+
+@kernel fn negate(i: int, xs: []i32, ys: mut []i32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = 0 - xs[i]
+}
+
+// A kernel's pipeline is built on its first run and kept by the device
+// (docs/tensors.md, step 18): the second run builds nothing, another
+// kernel builds its own, and each still computes what it did.
+@test fn a_device_keeps_the_pipelines_it_built() -> ()! {
+    let dev = open()?
+    let x: List[i32] = [1, -2, 3, 40000]
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](4)?
+    let before = dev.core.built
+    dev.run(scale, 4, 3, gx, &gy)?
+    let first = dev.core.built
+    assert(first >= before, "built goes up")
+    for k in [3 as i32, -5, 11] {
+        dev.run(scale, 4, k, gx, &gy)?
+        let got = gy.read()?
+        for j in 0..4 { assert(got[j] == x[j] * k, f"scale by {k}, element {j}: {got[j]}") }
+    }
+    assert(dev.core.built == first, f"{dev.core.built - first} pipelines built again for a kernel already run")
+    dev.run(negate, 4, gx, &gy)?
+    assert(dev.core.built == first + 1, "another kernel builds its own")
+    let got = gy.read()?
+    for j in 0..4 { assert(got[j] == 0 - x[j], f"negate, element {j}: {got[j]}") }
+    dev.run(negate, 4, gx, &gy)?
+    assert(dev.core.built == first + 1, "and keeps it")
+    return Ok
+}
+
+@kernel fn add3(i: int, xs: []i32, ys: []i32, zs: []i32, out: mut []i32) {
+    if i >= out.len() || i >= xs.len() || i >= ys.len() || i >= zs.len() { return }
+    out[i] = xs[i] + ys[i] + zs[i]
+}
+
+// A device makes its command pool, its fence and its descriptor pool
+// at its first dispatch and keeps them (docs/tensors.md, step 21): a
+// dispatch after it makes none, whatever its kernel and its buffers.
+@test fn a_device_keeps_what_its_dispatches_record_into() -> ()! {
+    let dev = open()?
+    let x: List[i32] = [1, -2, 3, 40000]
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](4)?
+    dev.run(scale, 4, 3, gx, &gy)?
+    let first = dev.core.made
+    assert(first == 3, f"the first dispatch makes a command pool, a fence and a descriptor pool: {first}")
+    for k in [3 as i32, -5, 11] {
+        dev.run(scale, 4, k, gx, &gy)?
+        let got = gy.read()?
+        for j in 0..4 { assert(got[j] == x[j] * k, f"scale by {k}, element {j}: {got[j]}") }
+        dev.run(negate, 4, gx, &gy)?
+        let neg = gy.read()?
+        for j in 0..4 { assert(neg[j] == 0 - x[j], f"negate, element {j}: {neg[j]}") }
+    }
+    assert(dev.core.made == first, f"{dev.core.made - first} made again for dispatches of as many buffers")
+    let mut gz = dev.zeroed[i32](4)?
+    dev.run(add3, 4, gx, gx, gx, &gz)?
+    assert(dev.core.made == first, f"a kernel of more buffers makes nothing: {dev.core.made - first}")
+    let sum = gz.read()?
+    for j in 0..4 { assert(sum[j] == 3 * x[j], f"add3, element {j}: {sum[j]}") }
+    for k in [2 as i32, 7] {
+        dev.run(scale, 4, k, gx, &gy)?
+        dev.run(add3, 4, gx, gy, gx, &gz)?
+        let got = gz.read()?
+        for j in 0..4 { assert(got[j] == x[j] * (k + 2), f"add3 after scale by {k}, element {j}: {got[j]}") }
+    }
+    assert(dev.core.made == first, "and neither does either after it")
+    return Ok
+}
+
+// Runs through later() are recorded and submitted together
+// (docs/tensors.md, step 21): none is submitted before a read, a write
+// or a flush, which submits them all once, in order; a buffer dropped
+// while they wait is not handed out again until they have run; the
+// sixty-fifth submits the sixty-four before it; and a run through the
+// device itself submits what was recorded, then itself.
+@test fn runs_through_later_are_submitted_together() -> ()! {
+    let dev = open()?
+    let ld = dev.later()
+    let x: List[i32] = [1, -2, 3, 40000]
+    let gx = dev.upload(x[..])?
+    let mut ga = dev.zeroed[i32](4)?
+    let mut gb = dev.zeroed[i32](4)?
+    let mut gc = dev.zeroed[i32](4)?
+    let before = dev.submissions()
+    ld.run(scale, 4, 3, gx, &ga)?
+    ld.run(negate, 4, ga, &gb)?
+    ld.run(add3, 4, gx, ga, gb, &gc)?
+    assert(dev.submissions() == before, f"{dev.submissions() - before} submissions before a read")
+    let got = gc.read()?
+    assert(dev.submissions() == before + 1, f"a read submits the three runs once: {dev.submissions() - before}")
+    for j in 0..4 { assert(got[j] == x[j], f"x + 3x - 3x, element {j}: {got[j]}") }
+    let a = ga.read()?
+    assert(dev.submissions() == before + 1, "a read with nothing recorded submits nothing")
+    for j in 0..4 { assert(a[j] == 3 * x[j], f"3x, element {j}: {a[j]}") }
+
+    // A buffer dropped while a run that reads it waits: the next buffer
+    // of its class is another, so the zeros asked for do not reach the
+    // run.
+    let ones: List[i32] = [1, 1, 1, 1]
+    let mut pooled: u64 = 0
+    {
+        let tmp = dev.upload(ones[..])?
+        ld.run(scale, 4, 7, tmp, &ga)?
+        pooled = dev.pooled()
+    }
+    assert(dev.pooled() == pooled, "a buffer a recorded run reads is not given back yet")
+    let fresh = dev.zeroed[i32](4)?
+    pooled = dev.pooled()
+    ld.flush()?
+    assert(dev.submissions() == before + 2, "flush submits")
+    assert(dev.pooled() > pooled, "and the buffers the runs held are given back")
+    let seven = ga.read()?
+    for j in 0..4 { assert(seven[j] == 7, f"7 * 1 from a dropped buffer, element {j}: {seven[j]}") }
+    let zeros = fresh.read()?
+    for j in 0..4 { assert(zeros[j] == 0, f"a zeroed buffer, element {j}: {zeros[j]}") }
+    ld.flush()?
+    assert(dev.submissions() == before + 2, "a flush with nothing recorded submits nothing")
+
+    // A write waits for the runs that read the buffer.
+    let mut gw = dev.upload(x[..])?
+    ld.run(scale, 4, 2, gw, &ga)?
+    gw.write(ones[..])?
+    assert(dev.submissions() == before + 3, "a write submits what was recorded")
+    let two = ga.read()?
+    for j in 0..4 { assert(two[j] == 2 * x[j], f"2x of what the buffer held at the run, element {j}: {two[j]}") }
+
+    // Seventy runs, each of the last one's result: sixty-four go
+    // together, and the read submits the six left.
+    let at = dev.submissions()
+    ld.run(scale, 4, 1, gx, &ga)?
+    for k in 0..69 {
+        if k % 2 == 0 {
+            ld.run(negate, 4, ga, &gb)?
+        } else {
+            ld.run(negate, 4, gb, &ga)?
+        }
+    }
+    assert(dev.submissions() == at + 1, f"sixty-four runs are one submission: {dev.submissions() - at}")
+    let last = gb.read()?
+    assert(dev.submissions() == at + 2, "and the read submits the rest")
+    for j in 0..4 { assert(last[j] == 0 - x[j], f"x negated 69 times, element {j}: {last[j]}") }
+
+    // A run through the device itself comes after those recorded.
+    let here = dev.submissions()
+    ld.run(scale, 4, 5, gx, &ga)?
+    dev.run(negate, 4, ga, &gb)?
+    assert(dev.submissions() == here + 1, "a run not recorded submits those that were, with itself")
+    let five = gb.read()?
+    for j in 0..4 { assert(five[j] == 0 - 5 * x[j], f"-5x, element {j}: {five[j]}") }
+    return Ok
+}
+
+// A dropped buffer is kept by its device and handed to the next of its
+// size class (docs/tensors.md, step 19): allocated() counts the live
+// ones alone, pooled() the kept ones, at most eight of a class, and a
+// zeroed buffer is zeros whatever its last owner wrote.
+@test fn a_device_reuses_the_buffers_dropped() -> ()! {
+    let dev = open()?
+    let live = dev.allocated()
+    let pooled = dev.pooled()
+    let ones: List[u32] = List.filled(1000, 1 as u32)
+    {
+        let b = dev.upload(ones[..])?
+        assert(dev.allocated() > live, "a live buffer is allocated")
+        assert(b.read()?[999] == 1, "its contents")
+    }
+    assert(dev.allocated() == live, f"allocated() is {dev.allocated()} once it is dropped, not {live}")
+    let kept = dev.pooled()
+    assert(kept > pooled, "and pooled() holds it")
+    {
+        // 3,000 bytes and 4,000 are one class, 4,096.
+        let z = dev.zeroed[u8](3000)?
+        assert(dev.pooled() == pooled, "the kept buffer is handed out again")
+        for x in z.read()? { assert(x == 0, "zeroed is zeros") }
+    }
+    assert(dev.pooled() == kept, "and kept again")
+    // Twelve of one large class at once, dropped: eight kept. A
+    // smaller class keeps as many as a submission may hold, at most
+    // 256.
+    let small = dev.pooled()
+    {
+        let mut many: List[Buffer[u32]] = []
+        for _ in 0..12 { many.push(dev.zeroed[u32](600000)?) }
+    }
+    assert(dev.allocated() == live, "every one dropped")
+    let per = (dev.pooled() - small) / 8
+    assert(per >= 2400000 && (dev.pooled() - small) == 8 * per, f"{dev.pooled() - small} bytes kept of a class of 4 MiB, not eight buffers")
+    {
+        let mut many: List[Buffer[u32]] = []
+        for _ in 0..12 { many.push(dev.zeroed[u32](1000)?) }
+    }
+    assert(dev.pooled() - small - 8 * per == 11 * (kept - pooled), "all twelve kept of a class of 4,096, one of them kept before")
     return Ok
 }

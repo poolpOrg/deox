@@ -19,7 +19,7 @@ import "time"
 extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
 extern "c" fn sleep(seconds: u32) -> u32
 extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 fn due(at: int, late: chan int) {
     time.sleep(time.milliseconds(50))
@@ -35,7 +35,7 @@ fn timer() {
             return Ok
         })
         unsafe { discard usleep(1000000 as ffi.c_uint) }
-        print(f"woke after {<-late or -1} ms, call returned after {time.since(from).millis()} ms")
+        println(f"woke after {<-late or -1} ms, call returned after {time.since(from).millis()} ms")
         s.wait() or panic("timer: a task failed")
     }
 }
@@ -68,7 +68,7 @@ fn many(n: int) {
         done.wait()
         s.wait() or panic("many: a task failed")
     }
-    print(f"{n} calls took {time.since(from).millis()} ms on {threads()} threads")
+    println(f"{n} calls took {time.since(from).millis()} ms on {threads()} threads")
 }
 
 fn long_nap() {
@@ -111,7 +111,7 @@ fn ticker(stop: sync.AtomicInt, worst: chan int) {
 }
 
 fn callback() {
-    let n = 2000000 as size
+    let n = 2000000 as int
     let stop = sync.atomic(0)
     let worst = chan int(2)
     with s = task.scope() {
@@ -119,7 +119,7 @@ fn callback() {
             ticker(stop, worst)
             return Ok
         })
-        let mut xs = List[ffi.c_int]()
+        let mut xs = [ffi.c_int][]
         let mut x: u32 = 12345
         for _ in 0..n {
             x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
@@ -133,7 +133,7 @@ fn callback() {
         stop.store(1)
         let late = <-worst or -1
         let ticks = <-worst or -1
-        print(f"sorted {sorted}, {compared / 65536} tasks started and {noted} ran, {ticks} ticks, the latest {late} ms late")
+        println(f"sorted {sorted}, {compared / 65536} tasks started and {noted} ran, {ticks} ticks, the latest {late} ms late")
         s.wait() or panic("callback: a task failed")
     }
 }
@@ -175,7 +175,7 @@ fn fsync() {
         s.wait() or panic("fsync: a task failed")
     }
     discard os.remove_all(dir)
-    print(f"{rounds} syncs in 300 ms, {ticks} ticks, the latest {late} ms late")
+    println(f"{rounds} syncs in 300 ms, {ticks} ticks, the latest {late} ms late")
 }
 
 fn calls(n: int) {
@@ -185,7 +185,7 @@ fn calls(n: int) {
         for i in 0..n { sum += abs((i & 1) as ffi.c_int - 1 as ffi.c_int) }
     }
     let took = time.since(from)
-    print(f"{n} calls, {took.nanos() / n} ns each ({sum})")
+    println(f"{n} calls, {took.nanos() / n} ns each ({sum})")
 }
 
 fn main() {
@@ -200,10 +200,10 @@ fn main() {
         // The task holds a copy of its group, so that main's is not the
         // last: main returns without cancelling it or waiting for it.
         let g = task.group()
-        let held = g.copy()
+        let held = g
         g.start(fn() { if !held.is_cancelled() { long_nap() } })
         time.sleep(time.milliseconds(20))
-        print("main returns")
+        println("main returns")
     } else if mode == "callback" {
         callback()
     } else if mode == "fsync" {

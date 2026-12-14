@@ -12,7 +12,7 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
     square(a, "det", "a determinant")
     let n = a.nr
     if n == 0 { return T.one() }
-    let mut m = a.es.copy()
+    let mut m = a.es
     let mut negate = false
     let mut prev = T.one()
     for k in 0..n - 1 {
@@ -23,9 +23,9 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
             swap_rows(&m, n, p, k)
             negate = !negate
         }
-        let pivot = m[k * n + k].copy()
+        let pivot = m[k * n + k]
         for i in k + 1..n {
-            let f = m[i * n + k].copy()
+            let f = m[i * n + k]
             for j in k + 1..n {
                 let v = (m[i * n + j] * pivot - f * m[k * n + j]) / prev
                 m[i * n + j] = v
@@ -33,14 +33,14 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
         }
         prev = pivot
     }
-    let d = m[n * n - 1].copy()
+    let d = m[n * n - 1]
     return if negate { -d } else { d }
 }
 
-fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: size, a: size, b: size) {
+fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: int, a: int, b: int) {
     for j in 0..cols {
-        let t = m[a * cols + j].copy()
-        m[a * cols + j] = m[b * cols + j].copy()
+        let t = m[a * cols + j]
+        m[a * cols + j] = m[b * cols + j]
         m[b * cols + j] = t
     }
 }
@@ -50,12 +50,12 @@ fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols:
 /// column, and each row's lies right of the row above's. Gauss and
 /// Jordan's elimination, the first entry not zero in a column its
 /// pivot. The form is unique, so it is SymPy's rref's.
-pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Matrix[T], List[size]) {
+pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Matrix[T], List[int]) {
     let nr = a.nr
     let nc = a.nc
-    let mut m = a.es.copy()
-    let mut pivots = List[size]()
-    let mut r: size = 0
+    let mut m = a.es
+    let mut pivots = [int][]
+    let mut r: int = 0
     for c in 0..nc {
         if r == nr { break }
         let mut p = r
@@ -70,7 +70,7 @@ pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Mat
         }
         for i in 0..nr {
             if i == r { continue }
-            let f = m[i * nc + c].copy()
+            let f = m[i * nc + c]
             if f == T.zero() { continue }
             m[i * nc + c] = T.zero()
             for j in c + 1..nc {
@@ -85,7 +85,7 @@ pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Mat
 }
 
 /// The rank: the number of pivots of the reduced row echelon form.
-pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> size {
+pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> int {
     let (_, pivots) = rref(a)
     return pivots.len()
 }
@@ -97,8 +97,8 @@ pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> size
 /// column rank.
 pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -> List[Matrix[T]] {
     let (r, pivots) = rref(a)
-    let mut out = List[Matrix[T]]()
-    let mut next: size = 0
+    let mut out = [Matrix[T]][]
+    let mut next: int = 0
     for f in 0..a.nc {
         if next < pivots.len() && pivots[next] == f {
             next += 1
@@ -106,7 +106,7 @@ pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) ->
         }
         let mut v = zeros[T](a.nc, 1)
         v.es[f] = T.one()
-        for i in 0..pivots.len() { v.es[pivots[i]] = -r.es[i * a.nc + f].copy() }
+        for i in 0..pivots.len() { v.es[pivots[i]] = -r.es[i * a.nc + f] }
         out.push(v)
     }
     return out
@@ -117,22 +117,22 @@ fn beside[T: ring + equatable + copyable + formattable](a: Matrix[T], b: Matrix[
     let nc = a.nc + b.nc
     let mut v = List[T].with_capacity(a.nr * nc)
     for i in 0..a.nr {
-        for j in 0..a.nc { v.push(a.es[i * a.nc + j].copy()) }
-        for j in 0..b.nc { v.push(b.es[i * b.nc + j].copy()) }
+        for j in 0..a.nc { v.push(a.es[i * a.nc + j]) }
+        for j in 0..b.nc { v.push(b.es[i * b.nc + j]) }
     }
     return shaped(a.nr, nc, v)
 }
 
 /// The inverse of a square matrix, or None when it is singular: the
 /// reduced row echelon form of [a | I] is [I | a⁻¹].
-pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> Option[Matrix[T]] {
+pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> Matrix[T]? {
     square(a, "inverse", "an inverse")
     let n = a.nr
     let (r, pivots) = rref(beside(a, identity[T](n)))
     if n > 0 && (pivots.len() < n || pivots[n - 1] != n - 1) { return None }
     let mut v = List[T].with_capacity(n * n)
     for i in 0..n {
-        for j in 0..n { v.push(r.es[i * 2 * n + n + j].copy()) }
+        for j in 0..n { v.push(r.es[i * 2 * n + n + j]) }
     }
     return Some(shaped(n, n, v))
 }
@@ -140,7 +140,7 @@ pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -> O
 /// An x with a x = b, b having as many rows as a and any number of
 /// columns, or None when there is none: the free variables are zero,
 /// and nullspace gives the rest of the solutions.
-pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Option[Matrix[T]] {
+pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Matrix[T]? {
     if a.nr != b.nr { panic(f"exact: solve of a {a.nr}x{a.nc} system with a {b.nr}x{b.nc} right side; both need the same rows") }
     let (r, pivots) = rref(beside(a, b))
     let w = a.nc + b.nc
@@ -148,7 +148,7 @@ pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Mat
     for i in 0..pivots.len() {
         // A pivot in b's columns is a row 0 = 1: no solution.
         if pivots[i] >= a.nc { return None }
-        for j in 0..b.nc { x.es[pivots[i] * b.nc + j] = r.es[i * w + a.nc + j].copy() }
+        for j in 0..b.nc { x.es[pivots[i] * b.nc + j] = r.es[i * w + a.nc + j] }
     }
     return Some(x)
 }

@@ -4,31 +4,31 @@ import "time"
 struct Package {
     name: string
     version: string
-    edition: Option[string]
+    edition: string?
     authors: List[string]
     @tag("toml", "rust-version")
-    rust_version: Option[string]
+    rust_version: string?
 }
 
-fn (p: Package) encode_toml(out: mut Writer) { encode_to(p, &out) }
-fn Package.decode_toml(v: Value) -> Result[Package, Error] { return from_value(v) }
+fn (p: Package) encode_toml(out: mut Writer) => encode_to(p, &out)
+fn Package.decode_toml(v: Value) -> Package! => from_value(v)
 
 struct Bin {
     name: string
     path: string
     @tag("toml", "-")
-    built: Option[bool]
-    test: Option[bool]
+    built: bool?
+    test: bool?
 }
 
-fn (b: Bin) encode_toml(out: mut Writer) { encode_to(b, &out) }
-fn Bin.decode_toml(v: Value) -> Result[Bin, Error] { return from_value(v) }
+fn (b: Bin) encode_toml(out: mut Writer) => encode_to(b, &out)
+fn Bin.decode_toml(v: Value) -> Bin! => from_value(v)
 
 struct Cargo {
     package: Package
     dependencies: Value
     bin: List[Bin]
-    released: Option[time.Day]
+    released: time.Day?
 }
 
 let cargo_toml = r"
@@ -53,10 +53,10 @@ path = 'src/helper.rs'
 test = false
 "
 
-@test fn a_cargo_manifest_is_read_into_structs() -> Result[(), Error] {
+@test fn a_cargo_manifest_is_read_into_structs() -> ()! {
     let c = decode[Cargo](cargo_toml)?
     assert(c.package.name == "deox-tool" && c.package.version == "0.3.1", "the package")
-    assert((c.package.edition.copy() or "") == "2021" && (c.package.rust_version.copy() or "") == "1.74", "an Option and a tagged key")
+    assert((c.package.edition or "") == "2021" && (c.package.rust_version or "") == "1.74", "an Option and a tagged key")
     assert(c.package.authors.len() == 2 && (c.package.authors.get(1) or "") == "Bo", "a List[string]")
     let toml_dep = match c.dependencies.get("toml") {
         Some(x) => x.as_string() or ""
@@ -71,7 +71,7 @@ test = false
     return Ok
 }
 
-@test fn a_struct_is_written_as_a_document() -> Result[(), Error] {
+@test fn a_struct_is_written_as_a_document() -> ()! {
     let c = decode[Cargo](cargo_toml)?
     let out = encode(c)
     let want = "[package]\nname = \"deox-tool\"\nversion = \"0.3.1\"\nedition = \"2021\"\nauthors = [\"Ann\", \"Bo\"]\nrust-version = \"1.74\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\ntoml = \"0.8\"\n\n[[bin]]\nname = \"tool\"\npath = \"src/main.rs\"\n\n[[bin]]\nname = \"helper\"\npath = \"src/helper.rs\"\ntest = false\n"
@@ -86,11 +86,11 @@ struct Event {
     at: time.Date
     on: time.Day
     when: Datetime
-    weights: List[f64]
+    weights: List[float]
     count: i64
 }
 
-@test fn dates_and_numbers_go_into_their_types() -> Result[(), Error] {
+@test fn dates_and_numbers_go_into_their_types() -> ()! {
     let e = decode[Event]("title = 'launch'\nat = 2026-11-29T10:00:00+01:00\non = 2026-11-30\nwhen = 07:30:00\nweights = [1, 2.5]\ncount = 3")?
     assert(e.at.hour == 10 && e.at.offset == 3600 && e.on.format() == "2026-11-30", "a time.Date and a time.Day")
     match e.when.kind {
@@ -109,7 +109,7 @@ struct Hidden {
 }
 
 // decode[T](text) is refused with exactly want.
-fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string, want: string) {
+fn mismatch[T: fields[int | i64 | float | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string, want: string) {
     match decode[T](text) {
         Ok(_)  => panic(f"{text:?} was decoded; want {want:?}")
         Err(e) => assert(e.message() == want, f"{text:?}: {e.message():?}, not {want:?}")
@@ -122,7 +122,34 @@ fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.
     mismatch[Cargo]("[package]\nname = 'x'\nversion = '1'\n[dependencies]\n[[bin]]\nname = 'a'\npath = 'p'\n[[bin]]\nname = 'b'", "toml: line 5: bin[1].path is missing")
     mismatch[Cargo]("dependencies = 1\n[package]\nname = 'x'\nversion = '1'\nauthors = ['a', 2]", "toml: line 5: package.authors[1] is an integer where a string was wanted")
     mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00\non = 2026-11-30\nwhen = 07:30:00\nweights = []\ncount = 1", "toml: line 2: at is a local date-time where an offset date-time was wanted")
-    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [9007199254740993]\ncount = 1", "toml: line 5: weights[0] is 9007199254740993, which an f64 does not hold exactly")
+    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [9007199254740993]\ncount = 1", "toml: line 5: weights[0] is 9007199254740993, which a float does not hold exactly")
     mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [1.5]\ncount = 1.0", "toml: line 6: count is a float where an integer was wanted")
     mismatch[Hidden]("secret = 1", "toml: - is a field left out by its toml tag, and only an Option or a List can be decoded without a key")
+}
+
+// A field of f64 is taken as one of float is (#955): the same text,
+// and the same numbers back.
+struct Floats {
+    one: float
+    maybe: float?
+    none: float?
+    many: List[float]
+}
+
+struct Sized {
+    one: f64
+    maybe: f64?
+    none: f64?
+    many: List[f64]
+}
+
+@test fn an_f64_field_is_a_float_field() -> ()! {
+    let f = Floats{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let s = Sized{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let text = encode(s)
+    assert(text == encode(f), f"an f64 struct is written as {text}, and the float one as {encode(f)}")
+    let back = decode[Sized](text)?
+    assert(back.one == 1.5 && back.maybe == Some(-0.25 as f64) && back.none == None, "the f64 fields decoded")
+    assert(back.many.len() == 3 && back.many[1] == 1e-3 && back.many[2] == 3.25, "the list of f64 decoded")
+    return Ok(())
 }

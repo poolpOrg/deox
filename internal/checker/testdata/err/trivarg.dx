@@ -22,7 +22,7 @@ fn setp(p: mut P) -> P {
     return P{ x: 5, y: 6 }
 }
 
-fn seta(a: mut [4]int) -> size {
+fn seta(a: mut [4]int) -> int {
     a[0] += 100
     return 0
 }
@@ -34,11 +34,11 @@ fn setc(c: mut Color) -> int {
 
 fn first(p: P, n: int) -> int { return p.x + n * 0 }
 
-fn first_own(p: own P, n: int) -> int { return p.x + n * 0 }
+fn first_own(p: P, n: int) -> int { return p.x + n * 0 }
 
 fn pair(t: (int, int), n: int) -> int { return t.0 + n * 0 }
 
-fn head(a: [4]int, n: size) -> int { return a[0] + n as int * 0 }
+fn head(a: [4]int, n: int) -> int { return a[0] + n as int * 0 }
 
 fn shade(c: Color, n: int) -> int { return c as int + n * 0 }
 
@@ -51,22 +51,24 @@ fn (p: P) equals(o: P) -> bool { return p.x == o.x && p.y == o.y }
 fn main() {
     let mut p = P{ x: 1, y: 2 }
     let mut t = (1, 2)
-    let mut a = [1, 2, 3, 4]
+    let mut a: [4]int = [1, 2, 3, 4]
     let mut c = Color.Red
-    print(f"{first(p, bump(&p.x))}")      // ERROR "p is changed here while another operand of the same call borrows from it"
-    print(f"{first_own(p, bump(&p.x))}")  // ERROR "p is changed here while another operand of the same call borrows from it"
-    print(f"{pair(t, bump(&t.0))}")       // ERROR "t is changed here while another operand of the same call borrows from it"
-    print(f"{head(a, seta(&a))}")         // ERROR "a is changed here while another operand of the same call borrows from it"
-    print(f"{shade(c, setc(&c))}")        // ERROR "c is changed here while another operand of the same call borrows from it"
-    print(f"{p.plus(bump(&p.x))}")        // ERROR "p is changed here while another operand of the same call borrows from it"
-    print(f"{p == setp(&p)}")             // ERROR "p is changed here while the left operand, evaluated before it, still reads from it"
-    print(f"{a[seta(&a)]}")               // ERROR "a is changed here while the collection being indexed, evaluated before it, still reads from it"
+    println(f"{first(p, bump(&p.x))}")      // ERROR "p is changed here while another operand of the same call borrows from it"
+    println(f"{first_own(p, bump(&p.x))}")  // ERROR "p is changed here while another operand of the same call borrows from it"
+    println(f"{pair(t, bump(&t.0))}")       // ERROR "t is changed here while another operand of the same call borrows from it"
+    println(f"{head(a, seta(&a))}")         // ERROR "a is changed here while another operand of the same call borrows from it"
+    println(f"{shade(c, setc(&c))}")        // ERROR "c is changed here while another operand of the same call borrows from it"
+    println(f"{p.plus(bump(&p.x))}")        // ERROR "p is changed here while another operand of the same call borrows from it"
+    println(f"{p == setp(&p)}")             // ERROR "p is changed here while the left operand, evaluated before it, still reads from it"
+    println(f"{a[seta(&a)]}")               // ERROR "a is changed here while the collection being indexed, evaluated before it, still reads from it"
     // A number is finished where it is read, the change may come
     // first, a sibling field is another place, and a copy is a value
     // of its own.
-    print(f"{num(p.x, bump(&p.x))}")
-    print(f"{first(setp(&p), p.x)}")
-    print(f"{first(p, bump(&t.0))}")
-    print(f"{first(p.copy(), bump(&p.x))}")
-    print(f"{p.x + bump(&p.x)}")
+    println(f"{num(p.x, bump(&p.x))}")
+    println(f"{first(setp(&p), p.x)}")
+    println(f"{first(p, bump(&t.0))}")
+    println(f"{first(p, bump(&p.x))}")      // ERROR "p is changed here while another operand of the same call borrows from it"
+    let p0 = p
+    println(f"{first(p0, bump(&p.x))}")
+    println(f"{p.x + bump(&p.x)}")
 }

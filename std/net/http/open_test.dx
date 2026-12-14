@@ -1,3 +1,4 @@
+@build(os != "none" && os != "wasi")
 import "context"
 import "io"
 import "net"
@@ -8,7 +9,7 @@ import "time"
 // A server of one chunked response, a line a chunk: each line is sent
 // once next has received, after a pause of pause, and the zero chunk
 // after the last.
-fn by_line(l: net.Listener, lines: List[string], next: own chan (), pause: time.Duration) {
+fn by_line(l: net.Listener, lines: List[string], next: chan (), pause: time.Duration) {
     let conn = l.accept() or return
     let mut r = io.buffered(conn)
     loop {
@@ -24,7 +25,7 @@ fn by_line(l: net.Listener, lines: List[string], next: own chan (), pause: time.
     discard io.write_source(&r, "0\r\n\r\n")
 }
 
-@test fn a_body_is_read_as_it_arrives() -> Result[(), Error] {
+@test fn a_body_is_read_as_it_arrives() -> ()! {
     let mut c = client()
     c.timeout = 100 * time.millisecond
     let l = net.listen("127.0.0.1:0")?
@@ -32,8 +33,8 @@ fn by_line(l: net.Listener, lines: List[string], next: own chan (), pause: time.
     let next = chan ()(1)
     let lines = strings.split("one two three", " ")
     let g = task.group()
-    let (sent, turn) = (lines.copy(), next.copy())
-    g.start(fn() { by_line(l, sent, turn.copy(), 200 * time.millisecond) })
+    let (sent, turn) = (lines, next)
+    g.start(fn() { by_line(l, sent, turn, 200 * time.millisecond) })
     let resp = c.open(request("GET", target, "")?)?
     assert(resp.ok() && resp.status == 200, f"{resp.status}")
     let mut body = io.buffered(resp.into_body())
@@ -54,8 +55,8 @@ fn open_canned(c: Client, reply: string) -> string {
     let l = net.listen("127.0.0.1:0") or return "listen failed"
     let target = "http://" + l.addr() + "/"
     let g = task.group()
-    let text = reply.copy()
-    g.start(fn() { canned(l, text.copy(), 0 as time.Duration) })
+    let text = reply
+    g.start(fn() { canned(l, text, 0 as time.Duration) })
     let req = request("GET", target, "") or return "request"
     let resp = match c.open(req) {
         Ok(r)  => r
@@ -63,12 +64,12 @@ fn open_canned(c: Client, reply: string) -> string {
     }
     let status = resp.status
     return match resp.text() {
-        Ok(text) => f"{status} {text}"
+        Ok(body) => f"{status} {body}"
         Err(e)   => e.message()
     }
 }
 
-@test fn every_framing_opens() -> Result[(), Error] {
+@test fn every_framing_opens() -> ()! {
     let mut c = client()
     let ok = "HTTP/1.1 200 OK\r\n"
     assert(open_canned(c, ok + "Content-Length: 5\r\n\r\nhello") == "200 hello", "a length")
@@ -86,8 +87,8 @@ fn open_canned(c: Client, reply: string) -> string {
     let g = task.group()
     let mut listener = Some(l)
     g.start(fn() {
-        if let Some(l) = listener.take() {
-            discard serve_fn(l, fn(req: Request) -> Response {
+        if let Some(ln) = listener.take() {
+            discard serve_fn(ln, fn(req: Request) -> Response {
                 if req.path() == "/old" { return redirect(302, "/new") }
                 return response(200, "at " + req.path())
             })
@@ -100,7 +101,7 @@ fn open_canned(c: Client, reply: string) -> string {
     return Ok
 }
 
-@test fn the_timeout_covers_the_head_only() -> Result[(), Error] {
+@test fn the_timeout_covers_the_head_only() -> ()! {
     let mut c = client()
     c.timeout = 100 * time.millisecond
     let l = net.listen("127.0.0.1:0")?
@@ -119,20 +120,20 @@ fn open_canned(c: Client, reply: string) -> string {
 
 // open_until on a server that sends a head and some of a body, then
 // holds the connection; stop is closed once a piece has been read.
-fn cancelled_mid_body(c: Client) -> Result[(), Error] {
+fn cancelled_mid_body(c: Client) -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let target = "http://" + l.addr() + "/"
     let g = task.group()
     g.start(fn() { stall(l) })
     let stop = chan ()(1)
-    let resp = c.open_until(request("GET", target, "")?, stop.copy())?
+    let resp = c.open_until(request("GET", target, "")?, stop)?
     let mut body = resp.into_body()
     let first = body.next(100)?
     assert(first == "some of it", first)
     // The read that waits now ends with the caller's stop.
     g.start(fn() {
         time.sleep(50 * time.millisecond)
-        close(stop.copy())
+        close(stop)
     })
     match body.next(100) {
         Ok(got) => panic(f"read {got} from a connection that sends nothing")
@@ -141,7 +142,7 @@ fn cancelled_mid_body(c: Client) -> Result[(), Error] {
     return Ok
 }
 
-@test fn a_stop_ends_a_body_that_waits() -> Result[(), Error] {
+@test fn a_stop_ends_a_body_that_waits() -> ()! {
     let mut c = client()
     c.timeout = 30 * time.millisecond
     cancelled_mid_body(c)?
@@ -174,7 +175,7 @@ fn closed(ch: chan ()) -> bool {
     }
 }
 
-@test fn a_dropped_body_leaves_nothing() -> Result[(), Error] {
+@test fn a_dropped_body_leaves_nothing() -> ()! {
     let mut c = client()
     c.timeout = 50 * time.millisecond
     let l = net.listen("127.0.0.1:0")?
@@ -186,7 +187,10 @@ fn closed(ch: chan ()) -> bool {
         let resp = c.open(request("GET", target, "")?)?
         let body = resp.into_body()
         match body.end {
-            Some(r) => watched = r.limit.stop()
+            Some(r) => {
+                let rel = r as? Release or panic("a body whose reads are not its call's deadline")
+                watched = rel.limit.stop()
+            }
             None    => panic("a body without its deadline")
         }
         // Past the timeout the connection still reads: the clock stopped.

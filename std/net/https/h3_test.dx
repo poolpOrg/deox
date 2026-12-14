@@ -11,11 +11,11 @@ import "os"
 import "task"
 import "time"
 
-fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
+fn serve_all_task(l: tls.Listener, q: quic.Listener, h: Versions) {
     discard serve_all(l, q, h)
 }
 
-@test fn one_server_answers_http1_http2_and_http3() -> Result[(), Error] {
+@test fn one_server_answers_http1_http2_and_http3() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
     let l = listen("127.0.0.1:0", cfg)?
@@ -24,8 +24,8 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
-    let h = site.copy()
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h.copy()) } })
+    let h = site
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
     let base = f"https://localhost:{port}"
 
     // HTTP/1.1, told where HTTP/3 is.
@@ -45,7 +45,15 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     assert(c.post(base + "/", "text/plain", "over three")?.body == f"HTTP/3 POST localhost:{port} [over three]", "a POST over HTTP/3")
     let trailed = c.get(base + "/trailers")?
     assert((trailed.trailers.get("x-proto") or "-") == "HTTP/3", "trailers over HTTP/3")
+    // open over HTTP/3 too: the head, then the body as it arrives.
+    let inc = c.open(http.request("GET", base + "/", "")?)?
+    assert(inc.status == 200 && inc.text()? == f"HTTP/3 GET localhost:{port} []", "open over HTTP/3")
     c.close()
+    // A client whose first call is open learns the Alt-Svc from it.
+    let c2 = trusting(dir)?
+    assert(c2.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/2 GET localhost:{port} []", "open's first over HTTP/2")
+    assert(c2.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/3 GET localhost:{port} []", "and its next over HTTP/3")
+    c2.close()
 
     // http3's own client, on the same port over UDP.
     let mut qc = quic.config(http3.alpn())
@@ -66,11 +74,115 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     return Ok
 }
 
-fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
+// Under a policy, HTTP/3 dials only the advertised authority's
+// addresses the policy allows, by address, and its connection is kept
+// under that policy (docs/net-ip-classification.md, step 6).
+@test fn http3_keeps_to_the_clients_policy() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = site
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
+    let base = f"https://localhost:{port}"
+    // The public internet, and this test's server as the one exception.
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    let mut c = trusting(dir)?
+    c.http.allow = Some(local)
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "the first request over HTTP/2")
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "the next over HTTP/3, to the allowed address")
+    // A copy under public_only shares the advertisement and both pools,
+    // and is refused: no HTTP/3 connection reused, none dialed.
+    let mut strict = c.copy()
+    strict.http.allow = Some(net.allow_public())
+    match strict.get(base + "/") {
+        Ok(resp) => panic(f"a policy that refuses loopback reached it: {resp.body}")
+        Err(e)   => assert(e.message() == "http: localhost: no address the client's policy allows", e.message())
+    }
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "the first policy keeps its HTTP/3 connection")
+    c.close()
+    discard os.remove_all(dir)
+    return Ok
+}
+
+// Under a policy, only "resolves, and nothing allowed" is Refused,
+// which keeps the advertisement for clients with other policies. An
+// authority that is not host:port or does not resolve is a failed
+// dial, which marks it broken as without a policy, so that it is not
+// resolved again on every request.
+@test fn an_authority_that_does_not_resolve_is_a_failed_dial() {
+    let mut cfg = quic.config(http3.alpn())
+    cfg.name = "localhost"
+    let never = chan ()(1)
+    for authority in [":443", "no-port", "host:port", "[::1:443"] {
+        match own quic_allowed(net.allow_any(), authority, cfg.copy(), never) {
+            Refused          => panic(f"{authority} was taken as refused by the policy")
+            Allowed(outcome) => match own outcome {
+                Ok(_)  => panic(f"{authority} was dialed")
+                Err(_) => { }
+            }
+        }
+    }
+    match own quic_allowed(net.allow_public(), "127.0.0.1:443", cfg.copy(), never) {
+        Refused => { }
+        _       => panic("a loopback authority under allow_public was not refused")
+    }
+}
+
+// Under a policy, the allowed addresses of the advertised authority
+// are raced as a dial by name races them (quic.dial_ips_until): a dead
+// first address does not take all of http3_timeout. localhost gives
+// ::1 first where it gives both, and ::1 at the server's port is a UDP
+// socket that takes every datagram and answers none. Where localhost
+// does not give ::1 first, or ::1 cannot be bound, there is nothing to
+// show.
+@test fn a_dead_first_address_does_not_take_the_whole_timeout() -> ()! {
+    let dir = pki() or return Ok
+    let order = match net.resolve("localhost") {
+        Ok(ips) => ips
+        Err(_)  => return Ok
+    }
+    if order.len() < 2 || (order.get(0) or return Ok).format() != "::1" { return Ok }
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let hole = match net.bind_udp(f"[::1]:{port}") {
+        Ok(h)  => h
+        Err(_) => return Ok
+    }
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()() }
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = site
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
+    let base = f"https://localhost:{port}"
+    let mut local = net.allow_public()
+    local.allow.push(net.parse_prefix("127.0.0.1") or panic("127.0.0.1"))
+    local.allow.push(net.parse_prefix("::1") or panic("::1"))
+    let mut c = trusting(dir)?
+    c.http.allow = Some(local)
+    c.http3_timeout = 2 * time.second
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "the first request over HTTP/2")
+    let t0 = time.now()
+    assert(c.get(base + "/")?.body == f"HTTP/3 GET localhost:{port} []", "over HTTP/3, to the address that answers")
+    assert(time.now() - t0 < 2000000000, "before http3_timeout, past the dead first address")
+    c.close()
+    discard hole
+    discard os.remove_all(dir)
+    return Ok
+}
+
+fn serve_alt(l: tls.Listener, h: AltSvc[Versions]) {
     discard serve(l, h)
 }
 
-@test fn a_client_goes_back_to_tcp_when_udp_goes_nowhere() -> Result[(), Error] {
+@test fn a_client_goes_back_to_tcp_when_udp_goes_nowhere() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
     let l = listen("127.0.0.1:0", cfg)?
@@ -79,10 +191,10 @@ fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
     // server's Alt-Svc names: what a network that drops UDP looks like.
     let hole = net.bind_udp("127.0.0.1:0") or panic("a UDP socket")
     let site = Versions{ arrived: chan int(64), release: chan ()() }
-    let alt = AltSvc[Versions]{ inner: site.copy(), value: alt_svc_value(hole.addr()) }
+    let alt = AltSvc[Versions]{ inner: site, value: alt_svc_value(hole.addr()) }
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_alt(ln, alt) } })
     let base = f"https://localhost:{port}"
     let mut c = trusting(dir)?
     c.http3_timeout = 300 * time.millisecond
@@ -96,6 +208,14 @@ fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
     assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "straight over HTTP/2")
     assert(time.now() - t1 < 300000000, "without waiting again")
     c.close()
+    // open does the same.
+    let mut o = trusting(dir)?
+    o.http3_timeout = 300 * time.millisecond
+    assert(o.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/2 GET localhost:{port} []", "open's first over HTTP/2")
+    let t2 = time.now()
+    assert(o.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/2 GET localhost:{port} []", "open over HTTP/2 after HTTP/3 failed")
+    assert(time.now() - t2 >= 300000000, "after the handshake's timeout")
+    o.close()
     discard hole
     return Ok
 }
@@ -105,4 +225,111 @@ fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
     assert(parse_alt_svc("h2=\"alt.example:443\", h3=\"alt.example:8443\"") == Some(("alt.example:8443", 86400)), "the h3 one, with the default lifetime")
     assert(parse_alt_svc("clear") == Some(("", 0)), "clear")
     assert(parse_alt_svc("h2=\":443\"") == None, "no h3")
+    // A lifetime of any length is held to 30 days: 20 digits overflowed
+    // as they were read, and 9223372036 when added to the clock, each a
+    // panic that ended the client (hunt-18, H18-1).
+    let month = 30 * 86400
+    for ma in [
+        "2592000",
+        "2592001",
+        "9223372036",
+        "99999999999999999999",
+        "1" + strings.repeat("0", 60),
+    ] {
+        assert(parse_alt_svc(f"h3=\":443\"; ma={ma}") == Some((":443", if ma == "2592000" { 2592000 } else { month })), f"ma={ma}")
+    }
+}
+
+// A server whose Alt-Svc says a lifetime past any clock is read as one
+// of 30 days, and the client goes on (hunt-18, H18-1).
+@test fn an_alt_svc_lifetime_past_the_clock_is_held() -> ()! {
+    let dir = pki() or return Ok
+    for value in ["h3=\":443\"; ma=99999999999999999999", "h3=\":443\"; ma=9223372036"] {
+        let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+        let l = listen("127.0.0.1:0", cfg)?
+        let port = port_of(l.addr())
+        let site = Versions{ arrived: chan int(64), release: chan ()() }
+        let alt = AltSvc[Versions]{ inner: site, value: value }
+        let g = task.group()
+        let mut listener = Some(l)
+        g.start(fn() { if let Some(ln) = listener.take() { serve_alt(ln, alt) } })
+        let mut c = trusting(dir)?
+        assert(c.get(f"https://localhost:{port}/")?.status == 200, value)
+        c.close()
+    }
+    return Ok
+}
+
+// HTTP/3 asks for no client certificate yet: a Config that requires one
+// is refused by listen_quic and by listen_and_serve_all, before either
+// listens, so that HTTP/3 cannot serve what TCP authenticates.
+@test fn http3_refuses_a_config_that_requires_client_certificates() -> ()! {
+    let dir = pki() or return Ok
+    let mut cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    cfg.require_client_cert = true
+    cfg.roots_file = dir + "/ca.pem"
+    let refused = fn(r: Result[(), Error]) -> bool {
+        return match r {
+            Err(Tls(err)) => match err {
+                tls.Error.Config(detail) => detail == "HTTP/3 cannot require client certificates yet: serve it over TCP only (listen_and_serve)"
+                _                        => false
+            }
+            _             => false
+        }
+    }
+    let q = match listen_quic("127.0.0.1:0", cfg) {
+        Ok(_)  => Ok(())
+        Err(e) => Err(e)
+    }
+    assert(refused(q), "listen_quic refuses it")
+    let site = Versions{ arrived: chan int(1), release: chan ()() }
+    assert(refused(listen_and_serve_all("127.0.0.1:0", cfg, site)), "listen_and_serve_all refuses it")
+    // Nor can a QUIC listener made without a tls.Config serve beside a
+    // TCP one that requires client certificates.
+    let l = listen("127.0.0.1:0", cfg)?
+    let qcfg = quic.load_server_config(dir + "/server.pem", dir + "/server.key", http3.alpn()) or panic("the server's config")
+    let ql = quic.listen("127.0.0.1:0", qcfg) or panic("a QUIC listener")
+    let other = Versions{ arrived: chan int(1), release: chan ()() }
+    assert(refused(serve_all(l, ql, other)), "serve_all refuses it")
+    return Ok
+}
+
+// Over HTTP/3, a request is held to the client's own timeout and
+// limits, as over HTTP/2: send used to wait on a stream with no stop,
+// past any timeout, and to read under HTTP/3's default limits whatever
+// the client's were (hunt-18, H18-4).
+@test fn http3_keeps_to_the_clients_timeout_and_limits() -> ()! {
+    let dir = pki() or return Ok
+    let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    let l = listen("127.0.0.1:0", cfg)?
+    let port = port_of(l.addr())
+    let q = listen_quic(f"127.0.0.1:{port}", cfg)?
+    let site = Versions{ arrived: chan int(64), release: chan ()(4) }
+    let g = task.group()
+    let mut listeners = Some((l, q))
+    let h = site
+    g.start(fn() { if let Some((ln, qln)) = listeners.take() { serve_all_task(ln, qln, h) } })
+    let base = f"https://localhost:{port}"
+    // The timeout: a request the server holds past it.
+    let mut c = trusting(dir)?
+    c.http.timeout = 500 * time.millisecond
+    assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "over HTTP/2 first")
+    let t0 = time.now()
+    match c.get(base + "/gate") {
+        Ok(r)  => panic(f"answered: {r.body}")
+        Err(e) => assert(e.message() == "http: timeout", e.message())
+    }
+    assert(time.now() - t0 < 3000000000, "within reach of the timeout")
+    site.release <- ()
+    c.close()
+    // The limits: a body past the client's max_body.
+    let mut small = trusting(dir)?
+    small.http.limits.max_body = 10
+    discard small.send(http.request("HEAD", base + "/", "")?)?
+    match small.get(base + "/") {
+        Ok(r)  => panic(f"a body of {r.body.len()} bytes under a max_body of 10: {r.body}")
+        Err(e) => assert(strings.contains(e.message(), "body larger than 10 bytes"), e.message())
+    }
+    small.close()
+    return Ok
 }

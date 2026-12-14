@@ -26,20 +26,20 @@ fn rep_of(c: Column) -> int {
 struct Vals {
     bools: List[bool]
     ints: List[i64]
-    floats: List[f64]
-    text: strbuf
+    floats: List[float]
+    text: string
     offsets: List[u32]
     wide: List[i128]
-    n: size
+    n: int
 }
 
 fn vals() -> Vals {
-    let mut offsets = List[u32]()
+    let mut offsets = [u32][]
     offsets.push(0)
-    return Vals{ bools: List[bool](), ints: List[i64](), floats: List[f64](), text: strbuf(), offsets: offsets, wide: List[i128](), n: 0 }
+    return Vals{ bools: [bool][], ints: [i64][], floats: [float][], text: "", offsets: offsets, wide: [i128][], n: 0 }
 }
 
-fn (v: mut Vals) push_bytes(s: string, at: size) -> Result[(), Error] {
+fn (v: mut Vals) push_bytes(s: string, at: int) -> ()! {
     v.text.push(s)
     if v.text.len() > 0xFFFFFFFF { return Err(Unsupported(why: "a column of more than 4 GiB of bytes in one file")) }
     v.offsets.push(v.text.len() as u32)
@@ -48,7 +48,7 @@ fn (v: mut Vals) push_bytes(s: string, at: size) -> Result[(), Error] {
 }
 
 // Entry j of src, onto v.
-fn (v: mut Vals) push_from(src: Vals, j: size, rep: int) {
+fn (v: mut Vals) push_from(src: Vals, j: int, rep: int) {
     if rep == rep_bools {
         v.bools.push(src.bools[j])
     } else if rep == rep_ints {
@@ -58,7 +58,7 @@ fn (v: mut Vals) push_from(src: Vals, j: size, rep: int) {
     } else if rep == rep_wide {
         v.wide.push(src.wide[j])
     } else {
-        v.text.push(src.text.substring(src.offsets[j] as size, src.offsets[j + 1] as size))
+        v.text.push(src.text[src.offsets[j] as int..src.offsets[j + 1] as int])
         v.offsets.push(v.text.len() as u32)
     }
     v.n += 1
@@ -81,7 +81,7 @@ fn (v: mut Vals) push_zero(rep: int) {
 }
 
 // A big-endian two's complement integer of at most 16 bytes.
-fn wide_of(s: string, at: size) -> Result[i128, Error] {
+fn wide_of(s: string, at: int) -> i128! {
     if s.len() == 0 { return Ok(0) }
     if s.len() > 16 { return corrupt(at, f"a decimal of {s.len()} bytes, past 16") }
     let mut x: i128 = if s[0] >= 128 { -1 } else { 0 }
@@ -89,14 +89,14 @@ fn wide_of(s: string, at: size) -> Result[i128, Error] {
     return Ok(x)
 }
 
-fn le(s: string, at: size, k: size) -> u64 {
+fn le(s: string, at: int, k: int) -> u64 {
     let mut x: u64 = 0
     for i in 0..k { x = x | ((s[at + i] as u64) << (8 * i)) }
     return x
 }
 
 // count values of column c, PLAIN, from data, onto v.
-fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size) -> Result[(), Error] {
+fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: int, at: int) -> ()! {
     let n = data.len()
     match c.physical {
         0             => {
@@ -107,7 +107,7 @@ fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size)
             }
         }
         1 | 2 | 4 | 5 => {
-            let k: size = if c.physical == 1 || c.physical == 4 { 4 } else { 8 }
+            let k: int = if c.physical == 1 || c.physical == 4 { 4 } else { 8 }
             if count > n / k { return corrupt(at, f"{count} values of {k} bytes in {n} bytes") }
             for i in 0..count {
                 let x = le(data, i * k, k)
@@ -120,8 +120,8 @@ fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size)
                         v.ints.push(if signed { i32.truncate(x) as i64 } else { x as i64 })
                     }
                     2 => v.ints.push(i64.truncate(x))
-                    4 => v.floats.push(f32.from_bits(x as u32) as f64)
-                    _ => v.floats.push(f64.from_bits(x))
+                    4 => v.floats.push(f32.from_bits(x as u32) as float)
+                    _ => v.floats.push(float.from_bits(x))
                 }
                 v.n += 1
             }
@@ -139,10 +139,10 @@ fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size)
             }
         }
         6             => {
-            let mut p: size = 0
+            let mut p: int = 0
             for _ in 0..count {
                 if n - p < 4 { return corrupt(at + p, "a byte array's length past the end of the page") }
-                let len = le(data, p, 4) as size
+                let len = le(data, p, 4) as int
                 p += 4
                 if len > n - p { return corrupt(at + p, f"a byte array of {len} bytes past the end of the page") }
                 if rep == rep_wide {
@@ -174,11 +174,11 @@ fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size)
 
 // count values of the RLE and bit-packed hybrid, of width bits, from
 // data, onto out.
-fn hybrid(data: string, width: u32, count: size, at: size, out: mut List[u32]) -> Result[(), Error] {
+fn hybrid(data: string, width: u32, count: int, at: int, out: mut List[u32]) -> ()! {
     if width > 32 { return corrupt(at, f"a bit width of {width}") }
     let n = data.len()
-    let bytes = ((width + 7) / 8) as size
-    let mut p: size = 0
+    let bytes = ((width + 7) / 8) as int
+    let mut p: int = 0
     let goal = out.len() + count
     while out.len() < goal {
         let mut h: u64 = 0
@@ -193,24 +193,24 @@ fn hybrid(data: string, width: u32, count: size, at: size, out: mut List[u32]) -
             if k == 5 { return corrupt(at + p, "a run header past 32 bits") }
         }
         if h & 1 == 0 {
-            let run = (h >> 1) as size
+            let run = (h >> 1) as int
             if n - p < bytes { return corrupt(at + p, "a run's value past the end") }
             let x = le(data, p, bytes) as u32
             p += bytes
             let take = if run > goal - out.len() { goal - out.len() } else { run }
             for _ in 0..take { out.push(x) }
         } else {
-            let groups = (h >> 1) as size
-            let len = groups * width as size
+            let groups = (h >> 1) as int
+            let len = groups * width as int
             if len > n - p { return corrupt(at + p, "bit-packed values past the end") }
             let total = groups * 8
             let mask: u64 = if width == 32 { 0xFFFFFFFF } else { ((1 as u64) << width) - 1 }
             for i in 0..total {
                 if out.len() == goal { break }
-                let bit = i * width as size
+                let bit = i * width as int
                 let mut x: u64 = 0
-                let mut got: size = 0
-                while got < width as size {
+                let mut got: int = 0
+                while got < width as int {
                     let b = bit + got
                     x = x | ((((data[p + b / 8] >> (b % 8)) & 1) as u64) << got)
                     got += 1
@@ -224,11 +224,11 @@ fn hybrid(data: string, width: u32, count: size, at: size, out: mut List[u32]) -
 }
 
 // The page body as it was before compression, exactly n bytes.
-fn inflate(codec: i64, body: string, n: i64, at: size) -> Result[string, Error] {
+fn inflate(codec: i64, body: string, n: i64, at: int) -> string! {
     if n < 0 || n > max_page { return corrupt(at, f"a page of {n} bytes") }
-    let want = n as size
+    let want = n as int
     let out = match codec {
-        0 => body.copy()
+        0 => body
         1 => match snappy.decode_max(body, want) {
             Ok(s)  => s
             Err(e) => return corrupt(at, e.message())
@@ -254,16 +254,16 @@ fn inflate(codec: i64, body: string, n: i64, at: size) -> Result[string, Error] 
 
 // The old LZ4 codec: Hadoop's frames of a big-endian decompressed and
 // compressed size, or a bare block as some writers made it.
-fn hadoop_lz4(body: string, want: size, at: size) -> Result[string, Error] {
-    let mut out = strbuf()
-    let mut p: size = 0
+fn hadoop_lz4(body: string, want: int, at: int) -> string! {
+    let mut out = ""
+    let mut p: int = 0
     let mut framed = true
     while p < body.len() && framed {
         if body.len() - p < 8 {
             framed = false
         } else {
-            let d = ((body[p] as size) << 24) | ((body[p + 1] as size) << 16) | ((body[p + 2] as size) << 8) | body[p + 3] as size
-            let c = ((body[p + 4] as size) << 24) | ((body[p + 5] as size) << 16) | ((body[p + 6] as size) << 8) | body[p + 7] as size
+            let d = ((body[p] as int) << 24) | ((body[p + 1] as int) << 16) | ((body[p + 2] as int) << 8) | body[p + 3] as int
+            let c = ((body[p + 4] as int) << 24) | ((body[p + 5] as int) << 16) | ((body[p + 6] as int) << 8) | body[p + 7] as int
             if c > body.len() - p - 8 || d > want - out.len() {
                 framed = false
             } else {
@@ -277,7 +277,7 @@ fn hadoop_lz4(body: string, want: size, at: size) -> Result[string, Error] {
             }
         }
     }
-    if framed && out.len() == want { return Ok(out.into_string()) }
+    if framed && out.len() == want { return Ok(out) }
     return match lz4.decompress_block(body, want) {
         Ok(s)  => Ok(s)
         Err(e) => corrupt(at, e.message())
@@ -312,18 +312,18 @@ struct Sink {
     dict: Vals
     has_dict: bool
     valid: List[bool]
-    nulls: size
-    n: size
+    nulls: int
+    n: int
 }
 
 fn sink(c: Column) -> Sink {
-    return Sink{ col: c.copy(), rep: rep_of(c), out: vals(), dict: vals(), has_dict: false, valid: List[bool](), nulls: 0, n: 0 }
+    return Sink{ col: c, rep: rep_of(c), out: vals(), dict: vals(), has_dict: false, valid: [bool][], nulls: 0, n: 0 }
 }
 
 // The values of a page: defs says, for each of its rows, whether it
 // has one, and data holds those it has, in encoding.
-fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> Result[(), Error] {
-    let mut present: size = 0
+fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: int) -> ()! {
+    let mut present: int = 0
     for d in defs {
         if d == 1 { present += 1 }
     }
@@ -333,18 +333,18 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> Res
     } else if encoding == 2 || encoding == 8 {
         if !s.has_dict { return corrupt(at, f"column \"{s.col.name}\" has a page of dictionary indices and no dictionary") }
         if data.len() == 0 && present > 0 { return corrupt(at, "the indices end early") }
-        let mut idx = List[u32]()
+        let mut idx = [u32][]
         if present > 0 { hybrid(data[1..], data[0] as u32, present, at + 1, &idx)? }
         for j in idx {
-            if j as size >= s.dict.n { return corrupt(at, f"index {j} in a dictionary of {s.dict.n}") }
-            page.push_from(s.dict, j as size, s.rep)
+            if j as int >= s.dict.n { return corrupt(at, f"index {j} in a dictionary of {s.dict.n}") }
+            page.push_from(s.dict, j as int, s.rep)
         }
     } else if encoding == 3 && s.rep == rep_bools {
         // Booleans as the hybrid of width 1, after its length.
         if data.len() < 4 { return corrupt(at, "the length of the values past the end of the page") }
-        let len = u32_at(data, 0) as size
+        let len = u32_at(data, 0) as int
         if len > data.len() - 4 { return corrupt(at, "values past the end of the page") }
-        let mut bits = List[u32]()
+        let mut bits = [u32][]
         hybrid(data[4..4 + len], 1, present, at + 4, &bits)?
         for b in bits {
             page.bools.push(b == 1)
@@ -353,7 +353,7 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> Res
     } else {
         return Err(Unsupported(why: f"column \"{s.col.name}\" is encoded as {encoding_name(encoding)}, which is not read; write it PLAIN or with a dictionary"))
     }
-    let mut k: size = 0
+    let mut k: int = 0
     for d in defs {
         if d == 1 {
             s.out.push_from(page, k, s.rep)
@@ -370,8 +370,8 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> Res
 }
 
 // The definition levels of n rows: all 1 for a required column.
-fn (s: Sink) levels(data: string, n: size, at: size) -> Result[List[u32], Error] {
-    let mut defs = List[u32]()
+fn (s: Sink) levels(data: string, n: int, at: int) -> List[u32]! {
+    let mut defs = [u32][]
     if !s.col.optional {
         for _ in 0..n { defs.push(1) }
         return Ok(defs)
@@ -384,8 +384,8 @@ fn (s: Sink) levels(data: string, n: size, at: size) -> Result[List[u32], Error]
 }
 
 // Reads the pages of one column chunk.
-fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -> Result[(), Error] {
-    let mut p: size = 0
+fn (s: mut Sink) read_chunk(data: string, base: int, codec: i64, values: i64) -> ()! {
+    let mut p: int = 0
     let mut seen: i64 = 0
     while seen < values {
         if p >= data.len() { return corrupt(base + p, f"column \"{s.col.name}\" ends after {seen} of its {values} values") }
@@ -396,9 +396,9 @@ fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -
         let usize = h.int(2) or return corrupt(at, "a page header without its size")
         let csize = h.int(3) or return corrupt(at, "a page header without its size")
         if csize < 0 || csize as u64 > (data.len() - p) as u64 { return corrupt(at, f"a page of {csize} bytes past the end of its column chunk") }
-        let body = data[p..p + csize as size]
+        let body = data[p..p + csize as int]
         let body_at = base + p
-        p += csize as size
+        p += csize as int
         match kind {
             2 => {
                 let dh = h.rec(7) or return corrupt(at, "a dictionary page without its header")
@@ -408,7 +408,7 @@ fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -
                 if n < 0 { return corrupt(at, "a dictionary of fewer than no values") }
                 let raw = inflate(codec, body, usize, body_at)?
                 let mut d = vals()
-                d.plain(s.col, s.rep, raw, n as size, body_at)?
+                d.plain(s.col, s.rep, raw, n as int, body_at)?
                 s.dict = d
                 s.has_dict = true
             }
@@ -417,16 +417,16 @@ fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -
                 let n = dh.int(1) or return corrupt(at, "a data page without its count")
                 if n < 0 || n > values - seen { return corrupt(at, f"a page of {n} values where {values - seen} are left") }
                 let raw = inflate(codec, body, usize, body_at)?
-                let mut q: size = 0
-                let mut defs = List[u32]()
+                let mut q: int = 0
+                let mut defs = [u32][]
                 if s.col.optional {
                     if raw.len() < 4 { return corrupt(body_at, "the levels' length past the end of the page") }
-                    let len = u32_at(raw, 0) as size
+                    let len = u32_at(raw, 0) as int
                     if len > raw.len() - 4 { return corrupt(body_at, "levels past the end of the page") }
-                    defs = s.levels(raw[4..4 + len], n as size, body_at + 4)?
+                    defs = s.levels(raw[4..4 + len], n as int, body_at + 4)?
                     q = 4 + len
                 } else {
-                    defs = s.levels("", n as size, body_at)?
+                    defs = s.levels("", n as int, body_at)?
                 }
                 s.page(defs, dh.int(2) or 0, raw[q..], body_at + q)?
                 seen += n
@@ -439,11 +439,11 @@ fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -
                 let rlen = dh.int(6) or 0
                 if rlen != 0 { return corrupt(at, "repetition levels in a flat column") }
                 if dlen < 0 || dlen > csize { return corrupt(at, "levels past the end of the page") }
-                let defs = s.levels(body[0..dlen as size], n as size, body_at)?
-                let rest = body[dlen as size..]
+                let defs = s.levels(body[0..dlen as int], n as int, body_at)?
+                let rest = body[dlen as int..]
                 let compressed = dh.flag(7) or true
-                let raw = if compressed && codec != 0 { inflate(codec, rest, usize - dlen, body_at + dlen as size)? } else { rest.copy() }
-                s.page(defs, dh.int(4) or 0, raw, body_at + dlen as size)?
+                let raw = if compressed && codec != 0 { inflate(codec, rest, usize - dlen, body_at + dlen as int)? } else { rest }
+                s.page(defs, dh.int(4) or 0, raw, body_at + dlen as int)?
                 seen += n
             }
             1 => { }
@@ -453,7 +453,7 @@ fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -
     return Ok(())
 }
 
-fn (s: own Sink) finish() -> Chunk {
+fn (s: Sink) finish() -> Chunk {
     let Sink{ col, rep, out, dict: _, has_dict: _, valid, nulls, n: _ } = s
     let Vals{ bools, ints, floats, text, offsets, wide, n: _ } = out
     let values = if rep == rep_bools {
@@ -465,7 +465,7 @@ fn (s: own Sink) finish() -> Chunk {
     } else if rep == rep_wide {
         Values.Wide(xs: wide)
     } else {
-        Values.Text(text: text.into_string(), offsets: offsets)
+        Values.Text(text: text, offsets: offsets)
     }
-    return Chunk{ column: col, valid: if nulls == 0 { List[bool]() } else { valid }, nulls: nulls, values: values }
+    return Chunk{ column: col, valid: if nulls == 0 { [bool][] } else { valid }, nulls: nulls, values: values }
 }

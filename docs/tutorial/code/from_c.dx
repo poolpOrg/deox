@@ -3,10 +3,10 @@ import "ffi"
 import "os"
 link "m"
 
-extern "c" fn sqrt(x: f64) -> f64
+extern "c" fn sqrt(x: float) -> float
 extern "c" fn puts(s: *ffi.c_char) -> ffi.c_int
 
-let max_users: size = 64
+let max_users: int = 64
 
 struct Point {
     x: i32
@@ -32,7 +32,7 @@ enum Token {
 
 type Port = u16
 
-fn add(a: int, b: int) -> int { return a + b }
+fn add(a: int, b: int) -> int => a + b
 
 fn swap(a: mut int, b: mut int) {
     let t = a
@@ -52,14 +52,14 @@ fn checksum(data: string) -> u8 {
     return c
 }
 
-fn find(xs: []int, want: int) -> Option[size] {
+fn find(xs: []int, want: int) -> Option[int] {
     for i in 0..xs.len() {
         if xs[i] == want { return Some(i) }
     }
     return None
 }
 
-fn apply(f: fn(int) -> int, x: int) -> int { return f(x) }
+fn apply(f: fn(int) -> int, x: int) -> int => f(x)
 
 fn describe(t: Token) -> string {
     return match t {
@@ -74,7 +74,7 @@ fn main() -> Result[(), Error] {
     let mut y = 7
     let big: u64 = 1 << 40
     let c: u8 = 'A'
-    let ratio = x as f64 / 2.0
+    let ratio = x as float / 2.0
     let low = u8.truncate(big + 300)
     let port: Port = 8080
 
@@ -87,17 +87,17 @@ fn main() -> Result[(), Error] {
 
     let mut p = Point{ x: 1, y: 2 }
     p.x += 1
-    let q = p.copy()
+    let q = p
     let code = Op.Jump as u8
     let op = Op.from_ordinal(code) or Halt
 
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("ada")
     let name = "grace"
-    let mut buf = strbuf()
+    let mut buf = ""
     buf.push(name)
     buf.push_byte('!')
-    let shout = buf.into_string()
+    let shout = buf
     let line = f"{name}: {x:5} 0x{big:x} {ratio:.2f}"
 
     let f = os.create("/tmp/deox-from-c.txt")?
@@ -107,15 +107,15 @@ fn main() -> Result[(), Error] {
 
     let twice = apply(fn(v) => v * 2, x)
     let mask = (x & 0x0f) | (1 << 4) ^ ~0
-    print(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {op as int} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
-    print(describe(Word(text: "hi")))
+    println(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {op as int} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
+    println(describe(Word(text: "hi")))
 
     unsafe {
         let msg = ffi.to_cstring("from C's puts")
         discard puts(msg.ptr())
         let mut tv = Timeval{ sec: 0, usec: 0 }
         let ptr = &tv
-        print(f"{sqrt(2.0):.3f} {ptr != nil}")
+        println(f"{sqrt(2.0):.3f} {ptr != nil}")
     }
     return Ok
 }

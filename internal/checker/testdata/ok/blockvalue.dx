@@ -1,0 +1,65 @@
+// A block whose value is read from a variable declared in the block
+// yields a copy of it, which outlives the variable.
+enum Event {
+    Send(level: int, data: string)
+    Name(text: string)
+    Quiet
+}
+
+struct Box {
+    items: List[string]
+}
+
+fn poll(i: int) -> Event? {
+    if i % 3 == 0 {
+        return Some(Event.Send(level: i, data: f"payload number {i}"))
+    }
+    if i % 3 == 1 {
+        return Some(Event.Name(text: f"name {i}"))
+    }
+    return None
+}
+
+fn hello(i: int) -> int {
+    let got = match poll(i) {
+        Some(ev) => match ev {
+            Send(level, data) => {
+                assert(level == i, "the level")
+                data
+            }
+            Name(text)        => {
+                let t = text
+                t
+            }
+            Quiet             => ""
+        }
+        None     => "none"
+    }
+    return got.len()
+}
+
+fn first(i: int) -> string {
+    let s = {
+        let box = Box{ items: [f"first {i}", "second"] }
+        box.items[0]
+    }
+    return s
+}
+
+fn pick(i: int) -> string {
+    return if i > 2 {
+        let made = f"made {i}"
+        made
+    } else {
+        let parts = [f"part {i}", "x"]
+        parts[0]
+    }
+}
+
+fn main() {
+    let mut total = 0
+    for i in 0..60 {
+        total += hello(i) + first(i).len() + pick(i).len()
+    }
+    println(f"{total} {first(7)} {pick(1)} {pick(9)} {hello(3)} {hello(4)} {hello(5)}")
+}

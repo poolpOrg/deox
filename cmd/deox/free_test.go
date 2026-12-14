@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"debug/elf"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +35,8 @@ name=deox tags=2 n_is_42_5=true
 {"n":42.5,"name":"deox","tags":["a","b"]}
 42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
+log: 2 lines, 15 bytes
+frozen: 7
 cleanup: the guard
 host: panic: integer overflow in +
 `
@@ -64,6 +69,19 @@ const lanesWant = "[11, 12, 13, 14] [10, 20, 30, 40] [3, 6, 9, 12] 4\n[49, 49, 4
 // Under -mgeneral-regs-only, lanes.dx's integer vectors must build and
 // print what they print anywhere. Each case is built by both backends
 // (docs/microcontrollers.md, step 3).
+// switchWant is what testdata/freestanding/switch.dx prints: a thousand
+// switches each way between main and a worker on a stack of its own,
+// what the worker summed, and what main kept across every switch.
+const switchWant = "1000 switches each way, worker sum 1501500, main total 499500, 1 2\n"
+
+// symConstWant is what testdata/freestanding/symconst.dx prints: a
+// handler written in deox called from assembly by its symbol, a value
+// of the program read by its symbol, and the numbers of two consts.
+const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
+
+// fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
+const fnValuesWant = "3 18 7 1\n"
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -73,6 +91,10 @@ func TestFreestanding(t *testing.T) {
 	pte, _ := filepath.Abs("testdata/freestanding/pte.dx")
 	lanes, _ := filepath.Abs("testdata/freestanding/lanes.dx")
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
+	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
+	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -181,9 +203,11 @@ func TestFreestanding(t *testing.T) {
 					buildErrs = errs
 					if re := noAtomicInsns[c.name]; re != nil {
 						// No instruction of the atomics the core lacks.
-						objdump := "riscv64-unknown-elf-objdump"
-						if p, err := exec.LookPath("llvm-objdump"); err == nil {
-							objdump = p
+						// A skip, not a log: scripts/test.sh fails the
+						// driver job on a skip it does not list.
+						objdump := objdumpFor(arch)
+						if objdump == "" {
+							t.Skipf("no objdump for %s to look for the atomics %s lacks", arch, c.name)
 						}
 						dis, err := exec.Command(objdump, "-d", obj).Output()
 						if err != nil {
@@ -275,8 +299,88 @@ func TestFreestanding(t *testing.T) {
 						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
 					}
 				}
+				if c.name == "no-cleanup" {
+					// A panic in a drop run from the list, its cleanups
+					// not run, on a host that goes on: the list it left is
+					// empty, and a second chain dropped through it after
+					// the panic is dropped whole (#1677).
+					out, err := build(noCleanup, c.name+"-nocleanup", hooks)
+					// The scrub's mark, which the holder's entry the panic
+					// left set, is clear after it, and a closure that holds
+					// a key scrubs for itself there and leaves it so
+					// (DX_SCRUB_HELD, #1699).
+					const want = "host: mark clear\nafter the panic: 100000 of 100000 dropped\na closure that holds a key: 1\nhost: mark clear\n"
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						// A clang without __builtin_setjmp for this
+						// architecture: not a skip, which scripts/test.sh
+						// fails the driver job on.
+						t.Logf("nocleanup.dx: %s", strings.TrimSpace(out))
+					} else if err != nil || !strings.HasPrefix(out, "host: panic: the drop of 50000 panics") || !strings.HasSuffix(out, want) || strings.Contains(out, "not reached") {
+						t.Errorf("nocleanup.dx ended with %v and printed:\n%s\nwant the panic, then %q", err, out, want)
+					}
+				}
 				if c.cflags != "" {
 					return
+				}
+				{
+					// A whole function in assembly (docs/asm.md, #963):
+					// two contexts on two stacks, switched by a function
+					// written in deox, with no .S file.
+					out, err := build(switchSrc, c.name+"-switch", hooks)
+					if err != nil || out != switchWant {
+						t.Errorf("switch.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, switchWant)
+					}
+					// Its template names a symbol and a constant.
+					out, err = build(symConst, c.name+"-symconst", hooks)
+					if err != nil || out != symConstWant {
+						t.Errorf("symconst.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, symConstWant)
+					}
+					// Function values and scrubbing entries across C and
+					// IR, whose objects left _GLOBAL_OFFSET_TABLE_ to the
+					// link under LLVM on amd64 (#1735): build checks
+					// they leave only the hooks.
+					out, err = build(fnValues, c.name+"-fnvalues", hooks)
+					if err != nil || out != fnValuesWant {
+						t.Errorf("fnvalues.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, fnValuesWant)
+					}
+				}
+				if native && c.cflags == "" {
+					// runtime.stack_context's refusals (#1057): a stack at
+					// 0, one not 16-aligned, one no larger than the margin,
+					// each a panic the host is given.
+					// The state a context's roots and cells are kept in
+					// is made by stack_context, its fifth word, so that its
+					// first switch, an interrupt entry's, allocates
+					// nothing; context(0) leaves it to that switch.
+					{
+						src := filepath.Join(dir, "state.dx")
+						text := "import \"ffi\"\nimport \"runtime\"\n\n@align(16) let mut stack: [8192]u64 = [8192]u64{}\n\n" +
+							"fn state(c: runtime.Context) -> u64 {\n    let mut k = c\n    let mut v: u64 = 0\n    unsafe { v = *ffi.ptr_at[u64](ffi.address(&k) + 32) }\n    return v\n}\n\n" +
+							"fn main() {\n    let mut made = runtime.context(0)\n    unsafe { made = runtime.stack_context(ffi.address(&stack[0]), 65536) }\n    println(f\"stack_context made its state: {state(made) != 0}; context(0): {state(runtime.context(0)) == 0}\")\n}\n"
+						if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+							t.Fatal(err)
+						}
+						const want = "stack_context made its state: true; context(0): true\n"
+						if out, err := build(src, c.name+"-state", hooks); err != nil || out != want {
+							t.Errorf("state.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, want)
+						}
+					}
+					for i, r := range []struct{ call, want string }{
+						{"runtime.stack_context(0, 65536)", "a stack at address 0"},
+						{"runtime.stack_context(ffi.address(&stack[0]) + 8, 65536)", "not a multiple of 16"},
+						{"runtime.stack_context(ffi.address(&stack[0]), runtime.stack_margin())", "not above the runtime's margin"},
+					} {
+						src := filepath.Join(dir, fmt.Sprintf("refuse%d.dx", i))
+						text := "import \"ffi\"\nimport \"runtime\"\n\n@align(16) let mut stack: [8192]u64 = [8192]u64{}\n\nfn main() {\n    unsafe { discard " + r.call + " }\n    println(\"made\")\n}\n"
+						if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+							t.Fatal(err)
+						}
+						out, err := build(src, fmt.Sprintf("%s-refuse%d", c.name, i), hooks)
+						ee, ok := err.(*exec.ExitError)
+						if !ok || ee.ExitCode() != 3 || !strings.Contains(out, "host: panic: runtime.stack_context: ") || !strings.Contains(out, r.want) {
+							t.Errorf("%s ended with %v and printed:\n%s\nwant the host's exit 3 for a panic that says %q", r.call, err, out, r.want)
+						}
+					}
 				}
 				out, err = build(pte, c.name+"-pte", hooks+" host_pte")
 				if err != nil || out != pteWant {
@@ -309,6 +413,35 @@ func wasmReady(t *testing.T) {
 	if probe.Run() != nil {
 		t.Skip("no clang for wasm32")
 	}
+}
+
+// llvmObjdump is the path of llvm-objdump, or of the newest
+// llvm-objdump-N where only the versioned name is installed, as on
+// GitHub's Ubuntu runners with the llvm-20 package; "" without either.
+func llvmObjdump() string {
+	if p, err := exec.LookPath("llvm-objdump"); err == nil {
+		return p
+	}
+	for v := 30; v >= 14; v-- {
+		if p, err := exec.LookPath("llvm-objdump-" + strconv.Itoa(v)); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// objdumpFor is a disassembler for objects of arch: llvm-objdump,
+// else the bare-metal binutils' of the architecture, which
+// TestFreestanding's 32-bit cases install for libgcc; "" without
+// either.
+func objdumpFor(arch string) string {
+	if p := llvmObjdump(); p != "" {
+		return p
+	}
+	if p, err := exec.LookPath(map[string]string{"arm": "arm-none-eabi-objdump", "riscv32": "riscv64-unknown-elf-objdump"}[arch]); err == nil {
+		return p
+	}
+	return ""
 }
 
 // noAtomicInsns are the atomic instructions a chip or core lacks, which
@@ -364,7 +497,7 @@ func TestRV32Atomics(t *testing.T) {
 					t.Fatalf("deox build -target %s: exit %d\n%s%s", isa.target, code, out, errs)
 				}
 				if isa.name == "esp32c3" {
-					if p, err := exec.LookPath("llvm-objdump"); err == nil {
+					if p := objdumpFor("riscv32"); p != "" {
 						dis, err := exec.Command(p, "-d", obj).Output()
 						if err != nil {
 							t.Fatal(err)
@@ -436,9 +569,9 @@ func TestArmAtomics(t *testing.T) {
 					t.Fatalf("deox build -target %s: exit %d\n%s%s", core.target, code, out, errs)
 				}
 				if re := noAtomicInsns[core.name]; re != nil {
-					p, err := exec.LookPath("llvm-objdump")
-					if err != nil {
-						t.Skip("no llvm-objdump")
+					p := objdumpFor("arm")
+					if p == "" {
+						t.Skip("no objdump for arm")
 					}
 					dis, err := exec.Command(p, "-d", obj).Output()
 					if err != nil {
@@ -477,9 +610,110 @@ func TestArmAtomics(t *testing.T) {
 	}
 }
 
-// blinkWant is what blink.dx prints before its panic, and the panic's
+// freeAsmWant is what testdata/freestanding/asm.dx prints: the lines of
+// internal/cgen/testdata/inlineasm.dx that hold no float.
+const freeAsmWant = `swap64 578437695752307201
+swap32 67305985
+clz 63 56 0
+popcount 0 16 64
+add 4 4 4 0
+modifiers 8590065664
+mulhi 3 18446744073709551614
+store 42
+bits 710 42
+machine true
+labels 105 100 103
+`
+
+// TestFreeAsm runs inline assembly on the microcontrollers (docs/asm.md,
+// step 9): asm.dx, whose arm blocks are written in what ARMv6-M has and
+// whose riscv32 blocks in rv32imc, built by both backends for each
+// Cortex-M core and each rv32 chip, prints under qemu's CPU of each what
+// inlineasm.dx prints on a host. asmfpu.dx, a float in an s register,
+// runs on the M4 and the M33, whose units are single-precision. As in
+// TestArmAtomics, a link that needs the compiler's helpers takes them
+// from the bare-metal gcc's libgcc: the M0+'s always does.
+func TestFreeAsm(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the host is written for Linux's system calls")
+	}
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	asm, _ := filepath.Abs("testdata/freestanding/asm.dx")
+	asmfpu, _ := filepath.Abs("testdata/freestanding/asmfpu.dx")
+	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
+	for _, c := range []struct {
+		name, target, emu, cpu string
+		fpu                    bool
+	}{
+		{"cortexm4", "none/arm", "arm", "cortex-m4", true},
+		{"cortexm33", "none-cortexm33/arm", "arm", "cortex-m33", true},
+		{"cortexm0p", "none-cortexm0p/arm", "arm", "cortex-m0", false},
+		{"rv32imac", "none/riscv32", "riscv32", "rv32", false},
+		{"esp32c3", "none-esp32c3/riscv32", "riscv32", "rv32,a=false,zawrs=false", false},
+		{"esp32c6", "none-esp32c6/riscv32", "riscv32", "rv32", false},
+		{"esp32h2", "none-esp32h2/riscv32", "riscv32", "rv32", false},
+	} {
+		emu := qemuUser(c.emu)
+		if emu == "" {
+			t.Skipf("no qemu-%s", c.emu)
+		}
+		tg, err := target.Parse(c.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := filepath.Join(dir, c.name+"-host.o")
+		args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+			"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-c", hostC, "-o", host)
+		if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+			t.Skipf("this clang does not build for %s: %v\n%s", c.target, err, out)
+		}
+		progs := []struct{ name, src, want string }{{"asm", asm, freeAsmWant}}
+		if c.fpu {
+			progs = append(progs, struct{ name, src, want string }{"asmfpu", asmfpu, "asmfpu true true\n"})
+		}
+		for _, backend := range []string{"c", "llvm"} {
+			for _, p := range progs {
+				t.Run(c.name+"/"+backend+"/"+p.name, func(t *testing.T) {
+					t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+					stem := filepath.Join(dir, c.name+"-"+backend+"-"+p.name)
+					obj, bin := stem+".o", stem+".elf"
+					if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", obj, p.src); code != 0 {
+						t.Fatalf("deox build -target %s: exit %d\n%s%s", c.target, code, out, errs)
+					}
+					link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
+					lib := freestandingLibgcc(tg)
+					if lib != "" {
+						link = append(link, lib)
+					} else if c.name == "cortexm0p" {
+						t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
+					}
+					if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+						if lib == "" && strings.Contains(string(out), "undefined symbol: __") {
+							t.Skipf("no bare-metal gcc for the libgcc this link needs:\n%s", out)
+						}
+						t.Fatalf("linking: %v\n%s", err, out)
+					}
+					cmd := exec.Command(emu, "-cpu", c.cpu, bin)
+					cmd.Dir = dir
+					out, err := cmd.CombinedOutput()
+					if err != nil || string(out) != p.want {
+						t.Errorf("under %s -cpu %s: %v\n%s\nwant:\n%s", filepath.Base(emu), c.cpu, err, out, p.want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// blinkWant is what blink.dx prints before its panic, the mask it set
+// in inline assembly among it (docs/asm.md, step 10), and the panic's
 // message, which the board host writes to the console too.
-const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow in +\n"
+const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic: integer overflow in +\n"
 
 // TestCortexMBlink builds blink.dx as firmware for each Cortex-M core
 // that has a board (internal/board), under both backends, and runs it
@@ -492,6 +726,152 @@ const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow 
 // unit, which the board turns on at reset, where they link without
 // libgcc, or with the bare-metal gcc's (docs/microcontrollers.md,
 // step 4).
+// irqSwitchWant is what testdata/freestanding/irqswitch prints: two
+// contexts were switched twenty times by a timer's interrupt, the
+// second counted meanwhile, and the first kept what it held.
+const irqSwitchWant = "switched true, the worker counted true, main kept its locals true\n"
+
+// switchPadsWant is what testdata/freestanding/switchpads.dx prints:
+// main and a second context hold values whose drops print across a
+// switch, and main then panics; only main's cleanups run, the later
+// guard's first, and the board host writes the panic.
+const switchPadsWant = "main is back, the worker holds its guard; main panics now\ncleanup: main's second guard\ncleanup: main's guard\npanic: integer overflow in +\n"
+
+// switchScrubWant is what testdata/freestanding/switchscrub.dx prints
+// (#1057 step 4): a pattern left in a dead frame under main's secrets,
+// seen before any wipe, and gone after main's wipe whether or not the
+// context it switched to held a secret too: the scrub's mark is the
+// stack's (runtime.dx_context_switch), so the worker's does not cut
+// main's short.
+const switchScrubWant = "control: the probe sees 32 words of the stain before any wipe\nwords of the deepest frame left unwiped: 0 when the worker holds no secret, 0 when it holds one\n"
+
+// withoutDiag is out without its "diag " lines, which a program prints
+// for a failing run to be read by, and the test leaves out of what it
+// compares.
+func withoutDiag(out string) string {
+	var keep []string
+	for _, l := range strings.SplitAfter(out, "\n") {
+		if !strings.HasPrefix(l, "diag ") {
+			keep = append(keep, l)
+		}
+	}
+	return strings.Join(keep, "")
+}
+
+// switchWordsWant is what testdata/freestanding/switchwords.dx prints: a
+// runtime.Context whose first word says it was made for a runtime of
+// another layout is refused at the switch, not read past.
+const switchWordsWant = "panic: a runtime.Context made for another runtime: 3 words, want 5\n"
+
+// preemptedWant is the first line testdata/freestanding/irqswitchdx
+// prints: two contexts of compiled code, switched by a timer's
+// interrupt 600 times, each found every answer right.
+const preemptedWant = "switched true, both worked true, wrong answers 0"
+
+// sharedGlobalWant is what testdata/freestanding/sharedglobal prints
+// when the package's box, copied by two preempted contexts, is never
+// freed (#1575).
+const sharedGlobalWant = "switched true, both worked true, drops 0\n"
+
+// checkPreempted holds irqswitchdx's run on machine to what #1057's
+// step 3 is for. Its first line says both contexts computed right
+// across 600 switches; the lines after it are where each interrupt
+// found the program (a "hit" a line), which the entry records and moves
+// a tick further each time, under qemu's -icount, so that the places
+// are the same on every run and step across the code rather than fall
+// where the host's timing puts them. The interrupts must have landed
+// inside dx_cell_release, a cell's release, and inside dx_cbox_release,
+// where a box released with a count left is pushed on the collector's
+// roots: the windows the runtime keeps per context for. Their count of
+// distinct places, each at least the minimum, is logged.
+func checkPreempted(t *testing.T, machine, elfPath, out string, code int) {
+	t.Helper()
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if code != 0 || len(lines) == 0 || lines[0] != preemptedWant {
+		head := out
+		if len(head) > 2000 {
+			head = head[:2000]
+		}
+		t.Errorf("irqswitchdx on %s: exit %d\n%s\nwant exit 0 and %q first", machine, code, head, preemptedWant)
+		return
+	}
+	f, err := elf.Open(elfPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	syms, err := f.Symbols()
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows := map[string][2]uint64{}
+	for _, s := range syms {
+		if s.Name == "dx_cell_release" || s.Name == "dx_cbox_release" {
+			windows[s.Name] = [2]uint64{s.Value &^ 1, s.Value&^1 + s.Size}
+		}
+	}
+	// The collection runs with interrupts masked (deox_free.c,
+	// DX_COLLECT_ENTER): no interrupt may land inside its walk, and
+	// the run must have collected, so that none landing there means
+	// something. dx_collect_cycles itself is left out: its first
+	// instructions run before the mask.
+	collector := map[string]bool{"dx_collect_cycles_masked": true, "dx_mark_gray": true, "dx_mark_gray_child": true,
+		"dx_scan": true, "dx_scan_child": true, "dx_scan_black": true, "dx_scan_black_child": true,
+		"dx_collect_white": true, "dx_collect_white_child": true, "dx_keep": true, "dx_keep_child": true}
+	var walk [][2]uint64
+	for _, s := range syms {
+		if collector[s.Name] && s.Size > 0 {
+			walk = append(walk, [2]uint64{s.Value &^ 1, s.Value&^1 + s.Size})
+		}
+	}
+	if len(walk) == 0 {
+		t.Errorf("irqswitchdx on %s: none of the collector's functions in the ELF", machine)
+	}
+	collected := -1
+	if len(lines) > 1 {
+		fmt.Sscanf(lines[1], "collected %d", &collected)
+	}
+	if collected <= 0 {
+		t.Errorf("irqswitchdx on %s: %q, want the collector to have freed nodes", machine, lines[min(1, len(lines)-1)])
+	}
+	inWalk, walkPlaces := 0, map[uint64]bool{}
+	places := map[string]map[uint64]bool{"dx_cell_release": {}, "dx_cbox_release": {}}
+	n := 0
+	for _, l := range lines[1:] {
+		var pc uint64
+		if _, err := fmt.Sscanf(l, "hit %x", &pc); err != nil {
+			continue
+		}
+		n++
+		for name, w := range windows {
+			if pc&^1 >= w[0] && pc&^1 < w[1] {
+				places[name][pc&^1] = true
+			}
+		}
+		for _, w := range walk {
+			if pc&^1 >= w[0] && pc&^1 < w[1] {
+				inWalk++
+				walkPlaces[pc&^1] = true
+			}
+		}
+	}
+	t.Logf("irqswitchdx on %s: the collector freed %d nodes; %d interrupts inside its walk", machine, collected, inWalk)
+	if inWalk != 0 {
+		t.Errorf("irqswitchdx on %s: %d interrupts landed inside the collector's walk, at %d places: the collection is not masked", machine, inWalk, len(walkPlaces))
+	}
+	for name, min := range map[string]int{"dx_cell_release": 16, "dx_cbox_release": 16} {
+		w, ok := windows[name]
+		if !ok {
+			t.Errorf("irqswitchdx on %s: no %s in the ELF", machine, name)
+			continue
+		}
+		t.Logf("irqswitchdx on %s: %d interrupts, %d distinct places in %s (%d bytes)", machine, n, len(places[name]), name, w[1]-w[0])
+		if len(places[name]) < min {
+			t.Errorf("irqswitchdx on %s: the interrupts landed at %d places in %s, want %d at least: the switch is not shown in the middle of it", machine, len(places[name]), name, min)
+		}
+	}
+}
+
 func TestCortexMBlink(t *testing.T) {
 	for _, tool := range []string{"clang", "ld.lld", "qemu-system-arm"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -502,6 +882,18 @@ func TestCortexMBlink(t *testing.T) {
 	blink, _ := filepath.Abs("testdata/freestanding/blink.dx")
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	fpu, _ := filepath.Abs("testdata/freestanding/fpu.dx")
+	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	asmSwitch, _ := filepath.Abs("testdata/asmswitch.dx")
+	irqSwitch, _ := filepath.Abs("testdata/freestanding/irqswitch")
+	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
+	switchPads, _ := filepath.Abs("testdata/freestanding/switchpads.dx")
+	switchWords, _ := filepath.Abs("testdata/freestanding/switchwords.dx")
+	switchScrub, _ := filepath.Abs("testdata/freestanding/switchscrub.dx")
+	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
+	irqSwitchFp, _ := filepath.Abs("testdata/freestanding/irqswitchfp")
+	sharedGlobal, _ := filepath.Abs("testdata/freestanding/sharedglobal")
+	scrubMark, _ := filepath.Abs("testdata/freestanding/scrubmark.dx")
+	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
 	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
@@ -515,7 +907,7 @@ func TestCortexMBlink(t *testing.T) {
 		}
 		for _, backend := range []string{"c", "llvm"} {
 			t.Run(core+"/"+backend, func(t *testing.T) {
-				run := func(src, name string) (string, int) {
+				run := func(src, name string, qemuArgs ...string) (string, int) {
 					t.Helper()
 					bin := filepath.Join(dir, core+"-"+backend+"-"+name+".elf")
 					if out, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, src); code != 0 {
@@ -546,8 +938,8 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 					defer cancel()
-					cmd := exec.CommandContext(ctx, "qemu-system-arm", "-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
-						"-semihosting-config", "enable=on,target=native", "-kernel", bin)
+					cmd := exec.CommandContext(ctx, "qemu-system-arm", append([]string{"-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
+						"-semihosting-config", "enable=on,target=native", "-kernel", bin}, qemuArgs...)...)
 					cmd.Dir = dir
 					out, err := cmd.CombinedOutput()
 					code := 0
@@ -561,6 +953,13 @@ func TestCortexMBlink(t *testing.T) {
 				if out, code := run(blink, "blink"); out != blinkWant || code != 1 {
 					t.Errorf("blink.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, blinkWant)
 				}
+				// Two contexts switched by the system timer through
+				// PendSV, whose handlers are interrupt entries written in
+				// assembly that the board's vector table names. It prints
+				// no integer, so the M0+ runs it without libgcc.
+				if out, code := run(irqSwitch, "irqswitch"); out != irqSwitchWant || code != 0 {
+					t.Errorf("irqswitch on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, irqSwitchWant)
+				}
 				if core == "cortexm0p" && freestandingLibgcc(tg) == "" {
 					t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, which atomics.dx's digits and fpu.dx's soft floats need")
 				}
@@ -570,8 +969,253 @@ func TestCortexMBlink(t *testing.T) {
 				if out, code := run(fpu, "fpu"); out != "fpu true true\n" || code != 0 {
 					t.Errorf("fpu.dx on %s: exit %d\n%s\nwant exit 0 and fpu true true", chip.Machine, code, out)
 				}
+				// Functions written in assembly, in Thumb (docs/asm.md,
+				// #963 step 5): one that calls a deox handler by its
+				// symbol, and, where the core has the instructions of
+				// the hosted program's arm blocks, two contexts switched
+				// by one, on the core itself and not under an emulated
+				// Linux.
+				if out, code := run(symConst, "symconst"); out != symConstWant || code != 0 {
+					t.Errorf("symconst.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, symConstWant)
+				}
+				if core == "cortexm33" {
+					const want = "1000 switches each way, counter 3000, main total 499500, 1 2\n"
+					if out, code := run(asmSwitch, "asmswitch"); out != want || code != 0 {
+						t.Errorf("asmswitch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, want)
+					}
+				}
+				// Two contexts whose second is compiled deox code, on a
+				// stack of the program's, on a board whose host sets the
+				// stack limit at reset: what the runtime keeps for a
+				// stack is switched with the registers
+				// (runtime.dx_context_switch, #1057), or the second
+				// context's first frame is "stack overflow". Then the
+				// cleanups: a panic in main runs main's and not the
+				// other context's, whose frame is live on its own stack.
+				// On the M33: the micro:bit's 16 KiB of RAM has no room
+				// for a second stack above the runtime's 8 KiB margin
+				// and the board's own.
+				if core == "cortexm33" {
+					if out, code := run(switchSrc, "switch"); out != switchWant || code != 0 {
+						t.Errorf("switch.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchWant)
+					}
+					if out, code := run(switchPads, "switchpads"); out != switchPadsWant || code != 1 {
+						t.Errorf("switchpads.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchPadsWant)
+					}
+					// The secret scrub's mark is switched with the stack.
+					if out, code := run(switchScrub, "switchscrub"); withoutDiag(out) != switchScrubWant || code != 0 {
+						t.Errorf("switchscrub.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, switchScrubWant)
+					}
+				}
+				if out, code := run(switchWords, "switchwords"); out != switchWordsWant || code != 1 {
+					t.Errorf("switchwords.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, switchWordsWant)
+				}
+				if core == "cortexm33" {
+					// A panic masks interrupts from its start: the timer
+					// counts before it and not during its cleanup.
+					const want = "ticks before the panic: true\nticks during the panic's cleanup: 0\npanic: integer overflow in +\n"
+					if out, code := run(panicMask, "panicmask", "-icount", "shift=0"); out != want || code != 1 {
+						t.Errorf("panicmask on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, want)
+					}
+					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
+					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
+					// The scrub's mark leaves dx_pads alone (#1629).
+					if out, code := run(scrubMark, "scrubmark"); out != "ab\n" || code != 0 {
+						t.Errorf("scrubmark.dx on %s: exit %d\n%s\nwant exit 0 and ab", chip.Machine, code, out)
+					}
+					// A package-level box both contexts copy keeps its
+					// count: it is frozen at init (#1575, #1455).
+					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
+						t.Errorf("sharedglobal on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, sharedGlobalWant)
+					}
+					// The freestanding runtime's allocations refused in
+					// turn, and every one after (#1594): the program
+					// panics "out of memory" and exits 1, never faults;
+					// with none refused it ends as it does.
+					// -DDX_TEST_ALLOC_FAIL=N is compiled in, one build
+					// for each N, a fourth of them and the last.
+					allocSrc, _ := filepath.Abs("testdata/allocfail/board.dx")
+					for _, n := range []int{0, 3, 6, 9, 12, 15, 18, 21, 23, 1000} {
+						bin := filepath.Join(dir, fmt.Sprintf("%s-%s-allocfail-%d.elf", core, backend, n))
+						allocBuild(t, cache, dir, fmt.Sprintf("-DDX_TEST_ALLOC_FAIL=%d", n), "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, allocSrc)
+						ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+						got, err := exec.CommandContext(ctx, "qemu-system-arm", "-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
+							"-semihosting-config", "enable=on,target=native", "-kernel", bin, "-icount", "shift=0").CombinedOutput()
+						cancel()
+						code := 0
+						if ee, ok := err.(*exec.ExitError); ok {
+							code = ee.ExitCode()
+						} else if err != nil {
+							t.Fatal(err)
+						}
+						want, wantCode := "panic: out of memory\n", 1
+						if n == 1000 {
+							want, wantCode = "made boxes 190 1\n", 0
+						}
+						if !strings.Contains(string(got), want) || code != wantCode {
+							t.Errorf("allocfail on %s, allocation %d on refused: exit %d\n%s\nwant exit %d and %q", chip.Machine, n, code, got, wantCode, want)
+						}
+					}
+					// Both contexts compute in floats: the entry saves
+					// s16 to s31 for code that used the FPU (#1057 step
+					// 5, docs/asm.md).
+					const fpWant = "switched true, both worked true, wrong answers 0\n"
+					if out, code := run(irqSwitchFp, "irqswitchfp", "-icount", "shift=0"); out != fpWant || code != 0 {
+						t.Errorf("irqswitchfp on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, fpWant)
+					}
+					// And the same program with the saving taken out of
+					// PendSV must go wrong: what shows that the sums are
+					// in s16 to s31, which a compiler that put them
+					// elsewhere would make the test above pass without.
+					// The entry is std/runtime/switch's (#1455): the
+					// program is built against a copy of std with the
+					// saving cut from it, and a cache of its own.
+					std := filepath.Join(dir, core+"-"+backend+"-std-bare")
+					copyTree(t, filepath.Join("..", "..", "std"), std)
+					entry := filepath.Join(std, "runtime", "switch", "entry_none_arm.dx")
+					text, err := os.ReadFile(entry)
+					if err != nil {
+						t.Fatal(err)
+					}
+					cut := regexp.MustCompile(`(?m)^\s*"tst lr, #0x10"\n\s*"it eq"\n\s*"vp(ush|op)eq \{\{s16-s31\}\}"\n`)
+					if n := len(cut.FindAllIndex(text, -1)); n != 2 {
+						t.Fatalf("std/runtime/switch's entry has %d of the saving's two places, want 2", n)
+					}
+					if err := os.WriteFile(entry, cut.ReplaceAll(text, nil), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					t.Setenv("DEOX_STD", std)
+					saved := cache
+					cache = t.TempDir()
+					out, code = run(irqSwitchFp, "irqswitchfp-bare", "-icount", "shift=0")
+					cache = saved
+					m := regexp.MustCompile(`wrong answers (\d+)`).FindStringSubmatch(out)
+					if code != 0 || m == nil || m[1] == "0" {
+						t.Errorf("irqswitchfp with no saving in PendSV on %s: exit %d\n%s\nwant wrong answers: the sums are not where the test means them to be", chip.Machine, code, out)
+					}
+				}
 			})
 		}
+	}
+}
+
+// TestRV32VirtBlink runs the ESP32-C3's firmware path on an emulated
+// machine: blink.dx and atomics.dx, built by both backends for
+// none-esp32c3/riscv32, linked under the C3's script with the C3's board
+// host, its figures those of qemu's riscv32 virt machine (board.Virt:
+// a 16550 for the UART, SiFive's test device to end it), and run by
+// qemu-system-riscv32 on a CPU without the A extension. The entry sets
+// the stack and zeroes .bss in machine mode, and the runtime's atomics
+// take its own critical section, mstatus.MIE, which user-mode qemu
+// never runs. blink.dx's panic must reach the UART and end the machine
+// with status 1; atomics.dx must print what a hosted build does and end
+// it with 0 (docs/microcontrollers.md, step 4).
+func TestRV32VirtBlink(t *testing.T) {
+	for _, tool := range []string{"clang", "ld.lld", "qemu-system-riscv32"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	tg, err := target.Parse("none-esp32c3/riscv32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chip := board.Virt()
+	cache, dir := t.TempDir(), t.TempDir()
+	script, hostC, host := filepath.Join(dir, "virt.ld"), filepath.Join(dir, "virt.c"), filepath.Join(dir, "virt.o")
+	if err := os.WriteFile(script, []byte(chip.Script()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hostC, []byte(chip.Host()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+		"-std=gnu11", "-O2", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-fdata-sections", "-c", hostC, "-o", host)
+	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+		t.Skipf("this clang does not build for riscv32: %v\n%s", err, out)
+	}
+	libgcc := freestandingLibgcc(tg)
+	for _, backend := range []string{"c", "llvm"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+			run := func(name string, qemuArgs ...string) (string, int) {
+				t.Helper()
+				src, _ := filepath.Abs("testdata/freestanding/" + name + ".dx")
+				if _, err := os.Stat(src); err != nil {
+					src = strings.TrimSuffix(src, ".dx") // a package
+				}
+				obj, bin := filepath.Join(dir, backend+"-"+name+".o"), filepath.Join(dir, backend+"-"+name+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tg.String(), "-o", obj, src); code != 0 {
+					t.Fatalf("deox build %s: exit %d\n%s%s", name, code, out, errs)
+				}
+				link := []string{"-static", "--gc-sections", "-T", script, "-o", bin, host, obj}
+				if libgcc != "" {
+					link = append(link, libgcc)
+				}
+				if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+					if libgcc == "" && strings.Contains(string(out), "undefined symbol: __") {
+						t.Skipf("no riscv64-unknown-elf-gcc for the libgcc this link needs:\n%s", out)
+					}
+					t.Fatalf("linking %s: %v\n%s", name, err, out)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "qemu-system-riscv32", append([]string{"-M", chip.Machine, "-cpu", "rv32,a=false,zawrs=false", "-bios", "none",
+					"-display", "none", "-serial", "stdio", "-monitor", "none", "-kernel", bin}, qemuArgs...)...)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				code := 0
+				if ee, ok := err.(*exec.ExitError); ok {
+					code = ee.ExitCode()
+				} else if err != nil {
+					t.Fatalf("qemu-system-riscv32 -M %s: %v\n%s", chip.Machine, err, out)
+				}
+				return string(out), code
+			}
+			if out, code := run("blink"); out != blinkWant || code != 1 {
+				t.Errorf("blink.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, blinkWant)
+			}
+			if out, code := run("atomics"); out != atomicsWant || code != 0 {
+				t.Errorf("atomics.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, atomicsWant)
+			}
+			// A function written in assembly that calls a deox handler
+			// by its symbol, in machine mode (docs/asm.md, #963 step 5).
+			if out, code := run("symconst"); out != symConstWant || code != 0 {
+				t.Errorf("symconst.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, symConstWant)
+			}
+			// Two contexts switched by the machine timer's interrupt,
+			// whose entry is written in assembly.
+			if out, code := run("irqswitch"); out != irqSwitchWant || code != 0 {
+				t.Errorf("irqswitch on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, irqSwitchWant)
+			}
+			// Two contexts whose second is compiled deox code, and a
+			// panic's cleanups with two, on a host that sets the stack
+			// limit (TestCortexMBlink says why).
+			if out, code := run("switch"); out != switchWant || code != 0 {
+				t.Errorf("switch.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchWant)
+			}
+			if out, code := run("switchpads"); out != switchPadsWant || code != 1 {
+				t.Errorf("switchpads.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchPadsWant)
+			}
+			if out, code := run("switchwords"); out != switchWordsWant || code != 1 {
+				t.Errorf("switchwords.dx on virt: exit %d\n%s\nwant exit 1 and\n%s", code, out, switchWordsWant)
+			}
+			if out, code := run("switchscrub"); withoutDiag(out) != switchScrubWant || code != 0 {
+				t.Errorf("switchscrub.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchScrubWant)
+			}
+			// A body that holds a secret lowers the scrub's mark, which
+			// must not reach the word after it, dx_pads (#1629).
+			if out, code := run("scrubmark"); out != "ab\n" || code != 0 {
+				t.Errorf("scrubmark.dx on virt: exit %d\n%s\nwant exit 0 and ab", code, out)
+			}
+			out, code := run("irqswitchdx", "-icount", "shift=0")
+			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
+			// A package-level box both contexts copy keeps its
+			// count: it is frozen at init (#1575, #1455).
+			if out, code := run("sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
+				t.Errorf("sharedglobal on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, sharedGlobalWant)
+			}
+		})
 	}
 }
 
@@ -798,7 +1442,7 @@ func TestWasmSim(t *testing.T) {
 	}
 	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "-sched=seeds:200", race)
 	m := regexp.MustCompile(`(?m)^FAIL keeps_every_increment \(seed ([0-9]+) of 200, `).FindStringSubmatch(out)
-	if code != 1 || m == nil || !strings.Contains(out, "panic: two tasks of fifty increments left ") ||
+	if code != 1 || m == nil || !strings.Contains(out, "panic: assertion failed: two tasks of fifty increments left ") ||
 		!strings.Contains(out, "rerun: deox test -sched=seed:"+m[1]+" -target wasi/wasm32 "+race+"\n") {
 		t.Errorf("-sched=seeds:200: exit %d\n%s%s", code, out, errs)
 	}
@@ -923,11 +1567,11 @@ fn main() {
     let slept = time.since(start) >= time.milliseconds(20)
     let a = rand.bytes(16)
     let b = rand.bytes(16)
-    print(f"args={os.args().len()} first={os.args()[1]} env={os.env("DEOX_WASI_TEST") or "none"}")
-    print(f"slept={slept} year_ok={time.now_utc().year >= 2024} random={a.len() == 16 && a != b}")
+    println(f"args={os.args().len()} first={os.args()[1]} env={os.env("DEOX_WASI_TEST") or "none"}")
+    println(f"slept={slept} year_ok={time.now_utc().year >= 2024} random={a.len() == 16 && a != b}")
     match os.read_file("/nowhere/at/all") {
-        Ok(_)  => print("read a file that is not there")
-        Err(e) => print(f"missing: {e.message()}")
+        Ok(_)  => println("read a file that is not there")
+        Err(e) => println(f"missing: {e.message()}")
     }
     os.exit(7)
 }
@@ -956,6 +1600,56 @@ fn main() {
 // sends and receives on buffered and unbuffered channels, selects,
 // sleeps, locks and waits, then panics in a task, does all of it on
 // one thread; a deadlock is said to be one.
+// TestParkDropNative runs testdata/parkdrop.dx natively on 4 and on 32
+// workers, under both backends, plainly and under ThreadSanitizer: a
+// drop that parks while drops wait on the list comes back, on another
+// thread as it may, with the list's first jobs where the drop that
+// drains it left them, on its task's stack (#1677). TestWasmTasks runs
+// it under Asyncify.
+func TestParkDropNative(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program four times")
+	}
+	std, _ := filepath.Abs(filepath.Join("..", "..", "std"))
+	src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+	dir := t.TempDir()
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		for _, cflags := range []string{"", "-fsanitize=thread -g"} {
+			name := backend
+			if cflags != "" {
+				if runtime.GOOS != "linux" {
+					continue
+				}
+				name += "/tsan"
+			}
+			t.Run(name, func(t *testing.T) {
+				bin := filepath.Join(dir, strings.ReplaceAll(name, "/", "-"))
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS="+cflags)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					if cflags != "" && (strings.Contains(string(out), "tsan") || strings.Contains(string(out), "sanitize")) {
+						t.Skipf("this C compiler has no ThreadSanitizer to link:\n%s", out)
+					}
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				for _, workers := range []string{"4", "32"} {
+					run := exec.Command(bin)
+					run.Env = append(os.Environ(), "DEOX_WORKERS="+workers)
+					out, err := run.CombinedOutput()
+					if err != nil || string(out) != "18000 items dropped, 12 parks came back\n" {
+						t.Errorf("on %s workers: %v\n%s", workers, err, out)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestWasmTasks(t *testing.T) {
 	wasmReady(t)
 	for _, backend := range wasmBackends {
@@ -1012,6 +1706,17 @@ func testWasmTasks(t *testing.T, backend string) {
 			t.Errorf("wordcount under wasmtime:\n%s\nwant (in any order):\n%s", got, want)
 		}
 	})
+	// A drop that parks while drops wait on the list (#1677): the list's
+	// first jobs are on the stack of the drop that drains it, which
+	// Asyncify unwinds and rewinds and the scheduler keeps the task's.
+	t.Run("parkdrop", func(t *testing.T) {
+		src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+		const want = "18000 items dropped, 12 parks came back\n"
+		got, err := exec.Command("wasmtime", "run", build(src, "parkdrop")).CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("parkdrop under wasmtime: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
 	t.Run("everything", func(t *testing.T) {
 		src := filepath.Join(dir, "tasks.dx")
 		text := `import "sync"
@@ -1022,7 +1727,7 @@ fn main() {
     let tasks = task.group()
     // An unbuffered channel: each send waits for its receiver.
     let c = chan int()
-    let tx = c.copy()
+    let tx = c
     tasks.start(fn() {
         for i in 0..5 { tx <- i * i }
         close(tx)
@@ -1038,7 +1743,7 @@ fn main() {
     let jobs = chan int(4)
     for w in 0..3 {
         done.add(1)
-        let rx = jobs.copy()
+        let rx = jobs
         let t = total.copy()
         let d = done.copy()
         tasks.start(fn() {
@@ -1061,13 +1766,13 @@ fn main() {
         v = <-quiet => { discard v }
         <-timeout => timed_out = true
     }
-    print(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
+    println(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
     let boom = chan ()()
-    let b = boom.copy()
+    let b = boom
     tasks.start(fn() {
         let xs = [1, 2, 3]
-        let i: size = 7
-        print(f"{xs[i]}")
+        let i: int = 7
+        println(f"{xs[i]}")
         b <- ()
     })
     discard <-boom
@@ -1132,7 +1837,7 @@ func TestLoop32(t *testing.T) {
 			t.Fatalf("deox build -target none/%s: exit %d\n%s%s", arch, code, out, errs)
 		}
 		for _, fn := range []string{"sum_size", "sum_u32"} {
-			out, err := exec.Command("llvm-objdump", "-d", "--no-show-raw-insn", "--disassemble-symbols="+fn, obj).Output()
+			out, err := exec.Command(cmp.Or(llvmObjdump(), "llvm-objdump"), "-d", "--no-show-raw-insn", "--disassemble-symbols="+fn, obj).Output()
 			if err != nil {
 				t.Logf("no llvm-objdump to count %s's instructions: %v", fn, err)
 				break
@@ -1144,6 +1849,32 @@ func TestLoop32(t *testing.T) {
 				}
 			}
 			t.Logf("none/%s %s: %d instructions", arch, fn, n)
+		}
+	}
+}
+
+// TestSwitchOtherArch: std/runtime/switch has entries for arm and
+// riscv32 alone (#1455), and no file for another architecture, as a
+// std package builds on a target or is refused there whole
+// (TestStdSortsForNone): a program that imports it, built for another
+// freestanding architecture, stops when it is checked, not when it is
+// linked.
+func TestSwitchOtherArch(t *testing.T) {
+	dir := t.TempDir()
+	src := "import \"ffi\"\nimport \"runtime/switch\"\n\n@align(16) let mut stack: [4096]u32 = [4096]u32{}\n\nfn worker() {\n    loop { }\n}\n\nfn main() {\n    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }\n    switch.run(1000, 0)\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range []string{"none-cortexm33/arm", "none/riscv32"} {
+		if out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx"); code != 0 {
+			t.Errorf("deox check -target %s: exit %d\n%s%s", tg, code, out, errs)
+		}
+	}
+	for _, tg := range []string{"none/riscv64", "none/arm64", "none/amd64"} {
+		out, errs, code := cli(t, t.TempDir(), dir, "", "check", "-target", tg, "main.dx")
+		arch := tg[strings.LastIndexByte(tg, '/')+1:]
+		if want := "cannot import \"runtime/switch\": no .dx files in "; code == 0 || !strings.Contains(out+errs, want) || !strings.Contains(out+errs, "for none/"+arch) {
+			t.Errorf("deox check -target %s: exit %d, want an error saying %q\n%s%s", tg, code, want, out, errs)
 		}
 	}
 }

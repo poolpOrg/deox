@@ -193,7 +193,7 @@ func assembleInput(decls []*decl, st *stmt, p *program) {
 		f.synth(a)
 	}
 	for _, c := range p.consts {
-		f.synth("let " + c.name + ": " + c.typ.String() + " = " + c.lit)
+		f.synth("let " + c.name + ": " + types.LongString(c.typ) + " = " + c.lit)
 	}
 	f.synth("{")
 	if p.never {

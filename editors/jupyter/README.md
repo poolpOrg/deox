@@ -1,4 +1,4 @@
-# A Jupyter kernel for deoxlang
+# A Jupyter kernel for deox
 
 `deox_kernel` is a wrapper kernel, written with `ipykernel`, around
 `deox repl -json` (docs/repl.md, "Notebooks"). The compiler stays a Go
@@ -14,9 +14,13 @@ To install it, with `deox` on the `PATH`:
 
 ```sh
 pip install ipykernel
-jupyter kernelspec install --user editors/jupyter/kernelspec/deoxlang
+jupyter kernelspec install --user editors/jupyter/kernelspec/deox
 export PYTHONPATH="$PWD/editors/jupyter:$PYTHONPATH"
 ```
+
+The kernel is named `deox`. One installed under its earlier name is
+not found any more: remove it with `jupyter kernelspec uninstall` and
+the name `jupyter kernelspec list` shows, then install this one.
 
 The kernel runs `deox repl -json` in the notebook's directory, so its
 imports resolve as those of a file there.

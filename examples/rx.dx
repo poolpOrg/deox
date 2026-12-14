@@ -7,12 +7,12 @@ import "io"
 import "os"
 import "regex"
 
-fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -> Result[int, Error] {
+fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -> int! {
     let mut hits = 0
     while let Some(line) = lines.read_line()? {
         if re.is_match(line) {
             hits += 1
-            if label.len() > 0 { print(f"{label}:{line}") } else { print(line) }
+            if label.len() > 0 { println(f"{label}:{line}") } else { println(line) }
         }
     }
     return Ok(hits)
@@ -21,7 +21,7 @@ fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -> Res
 fn show(re: regex.Regex, text: string) -> string {
     return match re.find(text) {
         Some(m) => {
-            let mut sb = strbuf()
+            let mut sb = ""
             let (s, e) = m.span()
             sb.push(f"[{s},{e}) \"{text[s..e]}\"")
             for g in 1..=re.group_count() {
@@ -33,14 +33,14 @@ fn show(re: regex.Regex, text: string) -> string {
                     None       => sb.push(f" {g}=-")
                 }
             }
-            sb.into_string()
+            sb
         }
         None    => "no match"
     }
 }
 
-fn selftest() -> Result[(), Error] {
-    let mut cases = List[(string, string)]()
+fn selftest() -> ()! {
+    let mut cases = [(string, string)][]
     cases.push(("abc", "xxabcxx"))
     cases.push(("a.c", "abc"))
     cases.push(("a*", "aaab"))
@@ -64,11 +64,11 @@ fn selftest() -> Result[(), Error] {
     for c in cases {
         let (pat, text) = c
         match regex.compile(pat) {
-            Ok(re) => print(f"{pat} ~ {text}: {show(re, text)}")
-            Err(e) => print(f"{pat} ~ {text}: {e.message()}")
+            Ok(re) => println(f"{pat} ~ {text}: {show(re, text)}")
+            Err(e) => println(f"{pat} ~ {text}: {e.message()}")
         }
     }
-    let mut bad = List[string]()
+    let mut bad = [string][]
     bad.push("(ab")
     bad.push("ab)")
     bad.push("[ab")
@@ -76,21 +76,21 @@ fn selftest() -> Result[(), Error] {
     bad.push("a\\")
     for pat in bad {
         match regex.compile(pat) {
-            Ok(_)  => print(f"{pat}: accepted")
-            Err(e) => print(f"{pat}: {e.message()}")
+            Ok(_)  => println(f"{pat}: accepted")
+            Err(e) => println(f"{pat}: {e.message()}")
         }
     }
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()?
         return Ok
     }
     if args.len() < 2 {
-        eprint("usage: rx PATTERN [FILE...] | rx selftest")
+        eprintln("usage: rx PATTERN [FILE...] | rx selftest")
         os.exit(2)
     }
     let re = regex.compile(args.get(1) or "")?
@@ -102,7 +102,7 @@ fn main() -> Result[(), Error] {
         for i in 2..args.len() {
             let name = args.get(i) or ""
             let mut lines = io.buffered(os.open(name)?)
-            hits += grep(re, &lines, if args.len() > 3 { name.copy() } else { "" })?
+            hits += grep(re, &lines, if args.len() > 3 { name } else { "" })?
         }
     }
     if hits == 0 { os.exit(1) }

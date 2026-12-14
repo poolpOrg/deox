@@ -1,0 +1,19 @@
+@test fn splits_whole_minutes() {
+    let (m, s) = split(120)
+    assert(m == 2 && s == 0, f"split(120) is ({m}, {s})")
+}
+
+@test fn splits_with_seconds_left() {
+    let (m, s) = split(125)
+    assert(m == 2 && s == 5, f"split(125) is ({m}, {s})")
+}
+
+@test fn splits_less_than_a_minute() {
+    let (m, s) = split(59)
+    assert(m == 0 && s == 59, f"split(59) is ({m}, {s})")
+}
+
+@test fn says_minutes_and_seconds() {
+    assert(clock(125) == "2 min 5 s", clock(125))
+    assert(clock(3600) == "60 min 0 s", clock(3600))
+}

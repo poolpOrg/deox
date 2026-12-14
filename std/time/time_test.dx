@@ -29,6 +29,12 @@
     assert((parse_duration("1.5s") or 0 as Duration) == 1500 * millisecond, "fraction")
     assert((parse_duration("-2m") or 0 as Duration) == (0 - (2 * minute) as int) as Duration, "negative")
     assert((parse_duration("3us") or 0 as Duration) == 3 * microsecond && (parse_duration("7ns") or 0 as Duration) == 7 * nanosecond, "small units")
+    // Totals that a float rounds to 2^63 exactly, the bound itself: no
+    // int holds them, and `as int` trapped (hunt-18).
+    for s in ["9223372036854775000ns", "9223372036854.775807ms", "9223372036854775.807us"] {
+        assert(parse_duration(s).is_none(), s)
+    }
+    assert((parse_duration("9223372036s") or 0 as Duration) == 9223372036 * second, "the most whole seconds")
     match parse_duration("12") {
         Some(_) => panic("accepted a bare number")
         None    => { }

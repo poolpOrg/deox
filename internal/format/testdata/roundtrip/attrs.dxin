@@ -1,0 +1,17 @@
+@inline
+fn twice(x: int) -> int => x * 2
+
+@noblock
+@noalloc
+fn quiet(x: int) -> int {
+    return x + 1
+}
+
+@test
+fn checks() {
+    assert(twice(2) == 4)
+}
+
+fn main() {
+    println(f"{twice(3)} {quiet(4)}")
+}

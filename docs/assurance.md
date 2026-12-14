@@ -91,7 +91,7 @@ what is outside.
 The pattern is the same everywhere: the published vectors, a fuzzer
 against a second implementation, Valgrind or MSan over the tests with
 secrets marked, a statistical test of time, and a scope document for
-the auditor. deoxlang has the pieces for all of them in tree: a C
+the auditor. deox has the pieces for all of them in tree: a C
 backend that Valgrind runs (CI installs it), `@fuzz` with an engine,
 libcrypto bound by `pkey` as a reference that is already linked in the
 tests, the `answers` harness of internal/cgen, and the `@ct_test` that
@@ -264,7 +264,7 @@ into the threat model page, and stops.
 
 - **Not formal verification.** HACL\* and fiat-crypto prove their
   code; every check here is a test, and a test shows the presence of
-  a bug, not its absence. Proving deoxlang's code would need a
+  a bug, not its absence. Proving deox's code would need a
   semantics of the language in a prover, which is a project of years.
   Generating C from a verified source (fiat-crypto emits C, Go and
   Rust) and binding it would trade "written in deox" for "proved",
@@ -281,9 +281,9 @@ into the threat model page, and stops.
 - **BoringSSL's `acvptool`, as Go does.** It brings the vectors with
   their expected answers and a protocol many modules speak. It is a
   Go program of another module, built at test time, and a wrapper in
-  deoxlang that speaks its pipe protocol; reading the server's JSON
+  deox that speaks its pipe protocol; reading the server's JSON
   directly is a few hundred lines of Go in a test and a driver in
-  deoxlang, and depends on nothing but the files. If ACVP's
+  deox, and depends on nothing but the files. If ACVP's
   JSON changes shape too often, the choice is revisited.
 - **Vendoring the vector files.** Wycheproof's directory is 109 MB and
   ACVP's larger; the tables in std hold the cases that must run
@@ -445,7 +445,7 @@ Each step is one pull request, with its tests:
    tests at -O2 with `-g` and `#line` directives (testrun's `Exec`,
    `Run` and `Lines`, and `cgen.GenerateTestsLines`), each under
    Memcheck, and fails on any report, naming the first frame of
-   deoxlang source: in a package it is a leak, in a test a missing
+   deox source: in a package it is a leak, in a test a missing
    mark. It ran clean on the sixteen after two changes in std, the two
    reports it made: AES-CBC's decryption branched on the padding's
    verdict and sliced by the length, which the result makes public and
@@ -469,10 +469,19 @@ Each step is one pull request, with its tests:
    the same marks as its own, on the real CPU (docs/secrets.md, "The
    wide kernels on the real CPU"). Against the alternative below, the
    C library needed no instrumenting: its interceptors were enough.
-   CI's `ct-msan` job runs it. Its runners have VAES and no AVX-512, so
-   they check the 256-bit kernels. The 512-bit ones are checked by
-   `@ct_test`, by review, and by `TestCtMsan` on a machine with
-   AVX-512.
+   CI's `ct-msan` job runs it as the CPU is and under
+   `DEOX_CPU=-avx512`. On every push to main (a prose-only push runs
+   no job of ci.yml), on the local runners,
+   whose CPUs have AVX-512, VAES and VPCLMULQDQ, it checks both widths
+   of the wide kernels, or fails. On a pull request that touches what it
+   checks, on GitHub's hosted
+   runners, it checks the 256-bit width on a CPU with VAES, which every
+   hosted runner sampled on 2026-12-14 had, and the 512-bit width when
+   the runner has AVX-512; its log says which, in its "AES-GCM widths
+   checked:" line or its warning (docs/threat-model.md, "The 512-bit
+   kernels in CI"). As code, the `cpu-masks` job runs both widths.
+   Both are checked too by `@ct_test`, by review, and by `TestCtMsan` on
+   a machine of each kind.
 
    The checker's rule for internal imports compared a package's
    absolute directory with a relative root and refused every internal
@@ -584,6 +593,13 @@ Each step is one pull request, with its tests:
    that changes the workflow runs it at ten seconds a function: that
    was the run by hand, on the pull request of this step, in eleven
    minutes, each function 1,024 to 308,224 runs and none failing.
+
+   Since #1091 it also runs after main's CI when its work last ran
+   more than a day ago, in two jobs, std/crypto's functions and the
+   rest of std's, each with a corpus of its own. #1091's way of
+   telling that a run was due counted a run that was not as one that
+   was, so from 7 December it did no work, until #1368 on 8 December
+   (`scripts/ci-due.sh`, a stamp of the last run that worked).
 
 ## Open questions
 

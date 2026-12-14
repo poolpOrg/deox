@@ -14,6 +14,7 @@ fn kind(e: pkey.Error) -> string {
         Encoding(what, _) => f"encoding: {what}"
         WrongKey(want, _) => f"wrong key: {want}"
         Hash(name)        => f"hash: {name}"
+        HashRefused(name) => f"hash refused: {name}"
         KeySize(bits)     => f"key size: {bits}"
         Passphrase        => "passphrase"
         Pem(err)          => err.message()
@@ -23,9 +24,7 @@ fn kind(e: pkey.Error) -> string {
 }
 
 // One key for the tests that need any key: making one takes a moment.
-fn test_key() -> PrivateKey {
-    return generate(2048) or panic("generating a key")
-}
+fn test_key() -> PrivateKey => generate(2048) or panic("generating a key")
 
 // Wycheproof's PKCS #1 v1.5 signatures: every valid one verifies and
 // every invalid one does not. The one "acceptable" case is a signature
@@ -35,7 +34,7 @@ fn test_key() -> PrivateKey {
     let mut counts = [0, 0, 0, 0]
     for line in pkcs1 {
         let f = strings.split(line, " ")
-        let key = public_from_der(raw(pkcs1_keys[(strings.parse_int(f[3]) or panic("an index")) as size]))?
+        let key = public_from_der(raw(pkcs1_keys[(strings.parse_int(f[3]) or panic("an index")) as int]))?
         let got = key.verify_pkcs1("sha256", raw(f[4]), raw(f[5]))?
         if f[1] == "valid" {
             assert(got, f"case {f[0]} ({f[2]}) does not verify")
@@ -108,7 +107,7 @@ fn test_key() -> PrivateKey {
     assert(public.bits()? == 2048 && public.size()? == 256, f"{public.bits()?} bits")
     assert(hex.encode(public.exponent()?) == "010001", hex.encode(public.exponent()?))
     let msg = "the quick brown fox"
-    for hash in ["sha256", "sha384", "sha512", "sha1", "sha3-256"] {
+    for hash in ["sha256", "sha384", "sha512", "sha512-256", "sha3-256"] {
         let pss = key.sign_pss(hash, msg)?
         assert(pss.len() == 256 && public.verify_pss(hash, msg, pss)?, f"PSS with {hash}")
         assert(key.sign_pss(hash, msg)? != pss, "PSS is randomized")
@@ -157,7 +156,7 @@ fn test_key() -> PrivateKey {
         }
     }
     let other = test_key()
-    for bad in [ct[0..255].copy(), ct + "\x00", "", strings.repeat("\x00", 256)] {
+    for bad in [ct[0..255], ct + "\x00", "", strings.repeat("\x00", 256)] {
         match key.decrypt_oaep_with("sha1", "", "label", bad) {
             Ok(_)  => panic("a malformed ciphertext decrypted")
             Err(e) => assert(kind(e) == "decryption", kind(e))
@@ -181,13 +180,15 @@ fn test_key() -> PrivateKey {
     let key = test_key()
     let public = key.public_key()?
     for hash in ["sha257", "", "md5-sha1x", "sha\x00256"] {
+        // A signature's hash is one of the few it may be: any other is
+        // refused before the library is asked (signatures_refuse_weak_hashes).
         match key.sign_pss(hash, "m") {
             Ok(_)  => panic(f"signed with {hash}")
-            Err(e) => assert(kind(e) == f"hash: {hash}", kind(e))
+            Err(e) => assert(kind(e) == f"hash refused: {hash}", kind(e))
         }
         match public.verify_pkcs1(hash, "m", "s") {
             Ok(_)  => panic(f"verified with {hash}")
-            Err(e) => assert(kind(e) == f"hash: {hash}", kind(e))
+            Err(e) => assert(kind(e) == f"hash refused: {hash}", kind(e))
         }
         match public.encrypt_oaep_with(hash, "", "", "m") {
             Ok(_)  => panic(f"encrypted with {hash}")
@@ -252,25 +253,25 @@ fn test_key() -> PrivateKey {
     assert(public_from_components("\x00\x00" + n, "\x00" + e)?.der()? == spki, "with leading zeros")
     assert(private_from_der(der)?.public_key()?.der()? == spki, "the public half of the private key")
     // Not keys.
-    for bad in ["", "junk", der[0..der.len() - 1].copy(), der + "\x00", spki.copy()] {
+    for bad in ["", "junk", der[0..der.len() - 1], der + "\x00", spki] {
         match private_from_der(bad) {
-            Ok(_)  => panic("a malformed private key was read")
-            Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
+            Ok(_)    => panic("a malformed private key was read")
+            Err(err) => assert(strings.starts_with(kind(err), "encoding: "), kind(err))
         }
     }
-    for bad in ["", spki[0..spki.len() - 1].copy(), spki + "\x00", der] {
+    for bad in ["", spki[0..spki.len() - 1], spki + "\x00", der] {
         match public_from_der(bad) {
-            Ok(_)  => panic("a malformed public key was read")
-            Err(e) => assert(strings.starts_with(kind(e), "encoding: "), kind(e))
+            Ok(_)    => panic("a malformed public key was read")
+            Err(err) => assert(strings.starts_with(kind(err), "encoding: "), kind(err))
         }
     }
     match private_from_pem(public.pem()?, "") {
-        Ok(_)  => panic("a public key read as private")
-        Err(e) => assert(e.message() == "not a PEM private key: no PRIVATE KEY block", e.message())
+        Ok(_)    => panic("a public key read as private")
+        Err(err) => assert(err.message() == "not a PEM private key: no PRIVATE KEY block", err.message())
     }
     match public_from_pem("nothing") {
-        Ok(_)  => panic("no PEM at all")
-        Err(e) => assert(e.message() == "pem: no BEGIN line", e.message())
+        Ok(_)    => panic("no PEM at all")
+        Err(err) => assert(err.message() == "pem: no BEGIN line", err.message())
     }
     return Ok
 }
@@ -285,4 +286,77 @@ fn test_key() -> PrivateKey {
     let public = key.public_key() or panic("the public key")
     let sig = key.sign_pss("sha256", "message") or panic("signing")
     for _ in 0..n { discard public.verify_pss("sha256", "message", sig) }
+}
+
+// A modulus of n bits, odd, with its top bit set: what an import
+// looks at, not a product of primes.
+fn modulus_of(bits: int) -> string {
+    let mut n = "\x80"
+    for _ in 1..bits / 8 { n.push_byte(0x5b) }
+    return n
+}
+
+// A key read from elsewhere is held to 1024 bits and to a public
+// exponent that is odd and 3 or more; generate's floor stays 2048.
+@test fn imports_refuse_small_moduli_and_exponents() {
+    for (bits, e, ok) in [
+        (512, "\x01\x00\x01", false),
+        (1016, "\x01\x00\x01", false),
+        (1024, "\x01\x00\x01", true),
+        (2048, "\x03", true),
+        (2048, "\x01", false),
+        (2048, "\x02", false),
+        (2048, "\x01\x00\x00", false),
+    ] {
+        let got = match public_from_components(modulus_of(bits), e) {
+            Ok(k)    => {
+                assert((k.bits() or 0) == bits, f"{bits} bits")
+                true
+            }
+            Err(err) => {
+                assert(match err { pkey.Error.WrongKey(_, _) => true, _ => false }, err.message())
+                false
+            }
+        }
+        assert(got == ok, f"{bits} bits, e of {e.len()} bytes: accepted {got}")
+    }
+    match public_from_components(modulus_of(512), "\x01\x00\x01") {
+        Err(e) => assert(e.message() == "the key is 512 bits long, not an RSA key of at least 1024 bits", e.message())
+        Ok(_)  => panic("a 512-bit key is refused")
+    }
+    match public_from_components(modulus_of(2048), "\x01") {
+        Err(e) => assert(e.message() == "the key is an RSA key with e = 1, not an RSA key whose public exponent is odd and 3 or more", e.message())
+        Ok(_)  => panic("e = 1 is refused")
+    }
+}
+
+// A signature is made and checked with SHA-256, SHA-384, SHA-512,
+// SHA-512/256 or SHA-3 only: a hash whose collisions are made at will,
+// or one with no use here, is HashRefused, signing and verifying, PSS
+// and PKCS #1 v1.5 alike, so that a verifier told which hash to use
+// cannot be pointed at MD5. MGF1 over SHA-1 stays: it needs no
+// collision resistance.
+@test fn signatures_refuse_weak_hashes() -> ()! {
+    let key = test_key()
+    let public = key.public_key()?
+    let good = key.sign_pss("sha256", "m")?
+    for hash in ["md5", "sha1", "md5-sha1", "ripemd160", "sm3", "SHA256", "sha224", ""] {
+        let refused = fn(r: Result[string, pkey.Error]) -> bool {
+            return match r {
+                Err(HashRefused(name)) => name == hash
+                _                      => false
+            }
+        }
+        let refused_v = fn(r: Result[bool, pkey.Error]) -> bool {
+            return match r {
+                Err(HashRefused(name)) => name == hash
+                _                      => false
+            }
+        }
+        assert(refused(key.sign_pss(hash, "m")) && refused(key.sign_pkcs1(hash, "m")), f"signing with {hash}")
+        assert(refused_v(public.verify_pss(hash, "m", good)) && refused_v(public.verify_pkcs1(hash, "m", good)), f"verifying with {hash}")
+    }
+    let odd = key.sign_pss_with("sha256", "m", 32, "sha1")?
+    assert(public.verify_pss_with("sha256", "m", odd, 32, "sha1")?, "MGF1 over SHA-1 stays")
+    return Ok
 }

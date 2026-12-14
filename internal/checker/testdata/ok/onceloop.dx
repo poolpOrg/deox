@@ -35,5 +35,5 @@ fn main() {
         if i > 5 { panic("unreachable") }
         sum += 10
     }
-    print(f"{sum} {first([7, 8, 9])} {pick(0)} {pick(2)}")
+    println(f"{sum} {first([7, 8, 9])} {pick(0)} {pick(2)}")
 }

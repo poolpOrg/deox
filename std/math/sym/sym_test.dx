@@ -3,11 +3,11 @@
 
 import "math/rational"
 
-fn x() -> Expr { return symbol("x") }
+fn x() -> Expr => symbol("x")
 
-fn y() -> Expr { return symbol("y") }
+fn y() -> Expr => symbol("y")
 
-fn p(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+fn p(s: string) -> Expr => parse(s) or panic(f"parse {s}")
 
 fn same(s: string, want: string) {
     let e = p(s)
@@ -162,7 +162,7 @@ fn same(s: string, want: string) {
     assert(apply(Atan, integer(1)) == pi() / 4, "apply")
 }
 
-fn ratio[T: field + equatable + copyable](a: T, b: T) -> T { return a / b }
+fn ratio[T: field + equatable + copyable](a: T, b: T) -> T => a / b
 
 @test fn a_field() {
     // Generic code over a field takes an Expr.

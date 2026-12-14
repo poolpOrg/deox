@@ -1,0 +1,24 @@
+/// A flat shape, with the lengths that make it.
+enum Shape {
+    Square(side: int)
+    Rect(width: int, height: int)
+    Triangle(a: int, b: int, c: int)
+}
+
+/// sides counts the sides of a shape.
+fn sides(s: Shape) -> int {
+    return match s {
+        Square(_)         => 4
+        Rect(_, _)        => 4
+        Triangle(_, _, _) => 3
+    }
+}
+
+/// perimeter returns the length of the line around a shape.
+fn perimeter(s: Shape) -> int {
+    return match s {
+        Square(side)        => 4 * side
+        Rect(width, height) => 2 * (width + height)
+        Triangle(a, b, c)   => a + b + c
+    }
+}

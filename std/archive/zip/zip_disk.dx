@@ -10,13 +10,13 @@ import "strings"
 
 /// Opens the archive in the file at path: reads and checks its
 /// directory, and leaves the members in the file until they are read.
-pub fn open(path: string) -> Result[Archive, Error] {
+pub fn open(path: string) -> Archive! {
     let f = os.open(path)?
     let n = f.size()?
     return read_from(f, n)
 }
 
-fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: mut List[(string, int, int)], touched: mut Set[string]) -> string {
+fn place(a: Archive, i: int, dest: string, o: Options, rep: mut Report, dirs: mut List[(string, int, int)], touched: mut Set[string]) -> string {
     let e = a.entries[i]
     let rel = match archive.check_name(e.name) {
         Ok(p)    => p
@@ -94,7 +94,7 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: m
     rep.bytes += content.len()
     if o.atomic {
         discard touched.insert(match strings.last_index(target, "/") {
-            Some(k) => if k == 0 { "/" } else { target[..k].copy() }
+            Some(k) => if k == 0 { "/" } else { target[..k] }
             None    => "."
         })
     }
@@ -116,28 +116,28 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: m
 /// that is refused (the rules are the archive package's), fails its
 /// checksum, is encrypted, or fails in the file system is listed in
 /// the Report with the reason, and the extraction goes on.
-pub fn extract(a: Archive, dest: string, o: Options) -> Result[Report, Error] {
+pub fn extract(a: Archive, dest: string, o: Options) -> Report! {
     if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
-    let mut total: size = 0
+    let mut total: int = 0
     for e in a.entries {
-        total = size.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
+        total = int.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
         if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
     }
     os.mkdir_all(dest)?
-    let mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    let mut dirs = List[(string, int, int)]()
-    let mut touched = Set[string]()
+    let mut rep = Report{ entries: 0, bytes: 0, failed: [Failure][] }
+    let mut dirs = [(string, int, int)][]
+    let mut touched = [string]{}
     for i in 0..a.entries.len() {
         let why = place(a, i, dest, o, &rep, &dirs, &touched)
         if why.len() == 0 {
             rep.entries += 1
         } else {
-            rep.failed.push(Failure{ name: a.entries[i].name.copy(), why: why })
+            rep.failed.push(Failure{ name: a.entries[i].name, why: why })
         }
     }
     while let Some((d, mode, when)) = dirs.pop() {
         if let Err(e) = os.chmod(d, mode) {
-            rep.failed.push(Failure{ name: d.copy(), why: f"cannot set the mode: {e.message()}" })
+            rep.failed.push(Failure{ name: d, why: f"cannot set the mode: {e.message()}" })
             continue
         }
         if o.set_times { discard os.set_modified(d, when) }

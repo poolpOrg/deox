@@ -15,7 +15,7 @@ import "net/websocket"
 
 fn openssl(dir: string, line: string) {
     let mut cmd = process.command("openssl", strings.split(line, " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     match cmd.run() {
         Ok(out) => assert(out.status == 0, f"openssl {line}: {out.stderr}")
         Err(e)  => panic(f"openssl {line}: {e.message()}")
@@ -25,16 +25,16 @@ fn openssl(dir: string, line: string) {
 // A directory with ca.pem, an authority made for the test, and
 // server.pem and server.key for localhost; None, with a line saying
 // so, when there is no openssl command to make them.
-fn pki() -> Option[string] {
+fn pki() -> string? {
     match process.run("openssl", strings.split("version", " ")) {
         Ok(out) => {
             if out.status != 0 {
-                print("skipped: the openssl command does not run")
+                println("skipped: the openssl command does not run")
                 return None
             }
         }
         Err(_)  => {
-            print("skipped: no openssl command to make certificates with")
+            println("skipped: no openssl command to make certificates with")
             return None
         }
     }
@@ -50,7 +50,7 @@ fn pki() -> Option[string] {
     return Some(dir)
 }
 
-fn echo(conn: own websocket.Conn) {
+fn echo(conn: websocket.Conn) {
     let mut c = conn
     loop {
         let m = c.read() or break
@@ -64,15 +64,13 @@ fn packed() -> websocket.Options {
     return o
 }
 
-fn handle(req: http.Request) -> http.Response {
-    return websocket.upgrade(req, packed(), echo)
-}
+fn handle(req: http.Request) -> http.Response => websocket.upgrade(req, packed(), echo)
 
-fn serve_tls(l: own tls.Listener, ctx: own context.Context) {
+fn serve_tls(l: tls.Listener, ctx: context.Context) {
     discard https.server().serve_ctx(l, http.fn_handler(handle), ctx)
 }
 
-fn serve_plain(l: own net.Listener, ctx: own context.Context) {
+fn serve_plain(l: net.Listener, ctx: context.Context) {
     discard http.serve_ctx(l, http.fn_handler(handle), ctx)
 }
 
@@ -83,12 +81,12 @@ fn text_of(m: websocket.Message) -> string {
     }
 }
 
-fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
+fn send_numbers(tx: websocket.Sender, n: int, wg: sync.WaitGroup) {
     for i in 0..n { discard tx.write_text(f"{i}:" + strings.repeat("p", 3000)) }
     wg.done()
 }
 
-@test fn wss_is_websocket_over_tls() -> Result[(), Error] {
+@test fn wss_is_websocket_over_tls() -> ()! {
     let dir = pki() or return Ok
     let l = match https.listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key")) {
         Ok(l)  => l
@@ -96,12 +94,12 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     }
     let addr = l.addr()
     let colon = strings.last_index(addr, ":") or 0
-    let port = addr[colon..].copy()
+    let port = addr[colon..]
     let ctx = context.with_cancel(context.background())
     let g = task.group()
     let mut listener = Some(l)
     let served = ctx.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_tls(l, served.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_tls(ln, served.copy()) } })
 
     let mut trusting = tls.config()
     trusting.roots_file = dir + "/ca.pem"
@@ -133,7 +131,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
         Ok(_)  => { }
         Err(e) => panic("the address is in the certificate: " + e.message())
     }
-    let mut other = trusting.copy()
+    let mut other = trusting
     other.server_name = "other.example"
     match dial_with(f"wss://localhost{port}/", websocket.options(), other) {
         Ok(_)  => panic("a name the certificate does not hold")
@@ -159,14 +157,14 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     return Ok
 }
 
-@test fn one_dial_takes_both_schemes() -> Result[(), Error] {
+@test fn one_dial_takes_both_schemes() -> ()! {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let ctx = context.with_cancel(context.background())
     let g = task.group()
     let mut listener = Some(l)
     let served = ctx.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_plain(l, served.copy()) } })
+    g.start(fn() { if let Some(ln) = listener.take() { serve_plain(ln, served.copy()) } })
     let mut c = dial(f"ws://{addr}/", websocket.options())?
     c.write_text("plain")?
     assert(text_of(c.read()?) == "T:plain", "ws:// through wss.dial")
@@ -179,6 +177,15 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     match dial("https://example.com/", websocket.options()) {
         Ok(_)  => panic("dialed https://")
         Err(e) => assert(e.message() == "websocket: scheme https: a WebSocket URL starts with ws:// or wss://", e.message())
+    }
+    // A policy is websocket's, for both schemes: refused before TLS.
+    let mut strict = websocket.options()
+    strict.allow = Some(net.allow_public())
+    for target in [f"ws://{addr}/", f"wss://{addr}/"] {
+        match dial(target, strict) {
+            Ok(_)  => panic(f"dialed {target} under public_only")
+            Err(e) => assert(e.message() == "websocket: 127.0.0.1: no address the policy allows", e.message())
+        }
     }
     match dial("wss:///nowhere", websocket.options()) {
         Ok(_)  => panic("dialed nowhere")

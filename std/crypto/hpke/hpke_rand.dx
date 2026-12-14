@@ -5,22 +5,34 @@
 import "crypto/rand"
 
 /// A new key pair of the KEM: the private key and the public key.
-pub fn generate(kem: Kem) -> Result[(string, string), Error] {
-    return derive_key_pair(kem, rand.bytes(32))
+pub fn generate(kem: Kem) -> (string, string)! {
+    // The randomness is wiped once the key pair is derived from it.
+    let mut ikm = rand.bytes(32)
+    let pair = derive_key_pair(kem, ikm)
+    forget(&ikm)
+    return pair
 }
 
 /// The sender's side of an exchange with the holder of pk_r: enc, the
 /// encapsulated key the recipient needs, and the context that seals
 /// for it, in the mode `opts` names. The ephemeral key is new each
 /// time.
-pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -> Result[(string, Context), Error] {
-    return sender_with(s, pk_r, info, opts, rand.bytes(s.kem.nrandom()))
+pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -> (string, Context)! {
+    // The encapsulation's randomness, which the ephemeral key is made
+    // from, is wiped once used.
+    let mut ikm_e = rand.bytes(s.kem.nrandom())
+    let out = sender_with(s, pk_r, info, opts, ikm_e)
+    forget(&ikm_e)
+    return out
 }
 
 /// One message sealed for the holder of pk_r, in the base mode: enc
 /// and the sealed message, which `open` takes.
-pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -> Result[(string, string), Error] {
+pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -> (string, string)! {
     let (enc, c) = sender(s, pk_r, info, base())?
     let mut ctx = c
-    return Ok((enc, ctx.seal(aad, plaintext)?))
+    // Bound before the tuple is built: a ? inside the tuple, after a
+    // value moved into it, leaves that value unfreed on its way out.
+    let sealed = ctx.seal(aad, plaintext)?
+    return Ok((enc, sealed))
 }

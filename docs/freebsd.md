@@ -1,4 +1,4 @@
-# deoxlang on FreeBSD
+# deox on FreeBSD
 
 Programs build for FreeBSD on x86-64 (`freebsd/amd64`), on the machine
 itself. The port is the newest and the least proven: this page says

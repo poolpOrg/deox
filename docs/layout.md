@@ -5,7 +5,7 @@ the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
 §16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
-and byte swapping deoxlang can replace with declarations the checker
+and byte swapping deox can replace with declarations the checker
 reads, and what that costs the type system.
 
 Issue: [#14](https://github.com/poolpOrg/deox/issues/14).
@@ -36,7 +36,7 @@ order is a call at each use. Erlang's bit syntax is a pattern language
 of its own. Go's `encoding/binary.Read` goes through reflection, a
 field at a time.
 
-deoxlang is placed to do better because a struct's layout is already
+deox is placed to do better because a struct's layout is already
 the compiler's to decide and check, the checker can evaluate sizes and
 offsets at the declaration (docs/consteval.md), and docs/reflection.md
 gives a way to derive code per field. What is missing is a way to say
@@ -83,7 +83,7 @@ which `deox bind` writes for C's bit-fields (step 3), and `@wire`,
     no_execute: bool
 }
 
-fn map_page(table: mut [512]Pte, i: size, phys: u64) {
+fn map_page(table: mut [512]Pte, i: int, phys: u64) {
     let mut e = Pte.from_bits(0)
     e.present = true
     e.writable = true
@@ -100,8 +100,8 @@ fn map_page(table: mut [512]Pte, i: size, phys: u64) {
   hardware set is written back as it was.
 - A field is `bool` (one bit), a width `u1` to `u127` or `i2` to
   `i127`, a fixed-width integer type (`u8` to `u128`, `i8` to `i128`:
-  not `int`, `uint`, `size` or `offset`, whose width is the
-  machine's), another `@bits` struct, or an enum without payloads whose
+  not `int`, which is an ordinary number and not a width), another
+  `@bits` struct, or an enum without payloads whose
   count is a power of two (SPEC §3.2), so that every pattern of its
   bits is a variant.
 - **Widths are not types.** `u40` is written only as the type of a
@@ -175,8 +175,8 @@ fn parse(packet: []u8) -> Option[Ipv4Header] {
   header of text fields.
 - A field is a fixed-width integer (`u8` to `u64`, `i8` to `i64`),
   `f32` or `f64` as its IEEE bits, a `@bits` struct as its backing
-  integer, another `@wire` struct, or an array of these. Not `int`,
-  `uint`, `size` or `offset`: they are 64 bits, but they mean an
+  integer, another `@wire` struct, or an array of these. Not `int`:
+  it is 64 bits, but it means an
   ordinary number and never a format's field (SPEC §4.1). Not `bool`,
   whose byte could be neither 0 nor 1, and nothing that owns memory.
 - In memory a `@wire` struct is an ordinary struct, laid out as the
@@ -185,12 +185,12 @@ fn parse(packet: []u8) -> Option[Ipv4Header] {
 
 The compiler derives, for a `@wire` struct `T`:
 
-- `T.wire_size`, a `size` constant;
-- `T.read(s: string, at: size) -> Option[T]` and `T.get(xs: []u8, at:
-  size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
+- `T.wire_size`, an `int` constant;
+- `T.read(s: string, at: int) -> Option[T]` and `T.get(xs: []u8, at:
+  int) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
   `at`;
-- `v.push(sb: mut strbuf)`, which appends the byte form, and `v.put(xs:
-  mut []u8, at: size)`, which writes it and, out of range, panics and
+- `v.push(sb: mut string)`, which appends the byte form, and `v.put(xs:
+  mut []u8, at: int)`, which writes it and, out of range, panics and
   writes nothing, as `binary.put_u16_be` does.
 
 The names are `std/encoding/binary`'s. One difference is deliberate: a
@@ -311,7 +311,7 @@ With this sketch, bind asks clang for the layout it reads
 (`-Xclang -fdump-record-layouts`, for the target), and:
 
 - writes `@size(n)` on every struct it binds and `@offset(n)` on every
-  field, so a layout deoxlang would get wrong is a compile error, not
+  field, so a layout deox would get wrong is a compile error, not
   a silent mismatch (step 1 does this);
 - writes each run of bit-fields that clang places in one unit as a
   `@bits` struct of that unit's width, at the unit's offset: `struct
@@ -407,7 +407,7 @@ In order, each step shipping on its own:
    WASI, where there is no host to define `host_pte`.
 3. **bind's bit-fields.** Units from clang's layout written as `@bits`
    structs. Test: `bind_ext_test.go`'s `demo_flags` is no longer
-   opaque; a C harness sets fields in C and reads them in deoxlang, and
+   opaque; a C harness sets fields in C and reads them in deox, and
    the other way.
 
    *Done.* clang's record layout gives each bit-field a byte and a
@@ -434,7 +434,7 @@ In order, each step shipping on its own:
    alignment and each opaque case, the bindings checking; and by
    `TestBitFieldHeader` in internal/cgen, which imports
    testdata/bitfields/flags.h under both backends and links its C:
-   deoxlang reads what C set, C reads what deoxlang set, and a struct
+   deox reads what C set, C reads what deox set, and a struct
    of bit-fields is passed by value each way.
 4. **`@wire` structs and their derived functions.** Files:
    `internal/checker/layout.go`; the functions generated as C beside

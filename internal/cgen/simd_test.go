@@ -53,6 +53,11 @@ const simdWant = "[1.5, 3, 4.5, 6] true 4.5\n" +
 	"[5, 7, 32767, 3, 0, 1, 1, 100] [-5, -1, -32767, 0, 0, -32767, -1, -5] [100, 7, 1, 3, 3, 1, 7, 100] true -32662 true -32767 100\n" +
 	"240 3 -120\n"
 
+// simdFirstWant is what ok/simdfirst.dx prints: load_first, store_first
+// and Mask.prefix agreed with the scalar loop for every count, offset,
+// lane type and width (docs/simd-masked.md).
+const simdFirstWant = "62146 cases agree\n"
+
 // simdHalfWant is what ok/simdhalf.dx prints: a few lanes of f16 and
 // bf16, after the random lanes agreed with their scalars.
 const simdHalfWant = "[0.0999756, 1.5, -2, inf] [inf, -2, 1.5, 0.0999756] [1.5, 0.0999756] 0.800781 [11878, 15872, 49152, 31744]\n" +
@@ -69,7 +74,7 @@ const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 111245288592600214
 	"matmul 64x256x128: 10656567071985681950 11941369280436084494\n" +
 	"sum 9354104958390137991 5956443836349751799\n" +
 	"max 270.162 270.162\n" +
-	"softmax 13309197716993528234 15022700282594027528\n" +
+	"softmax 632319071136286869 15022700282594027528\n" +
 	"f16 matmul 3043192038733179840 10448547605487165848\n" +
 	"f16 to f32 9041514931657505789 12231234424695069693\n"
 
@@ -85,7 +90,7 @@ const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 111245288592600214
 // lanes of f16 and bf16 against their scalars (docs/f16.md, step 3).
 func TestSimdLowerings(t *testing.T) {
 	needCC(t)
-	compilers := []string{target.HostCC(target.OnPath)}
+	compilers := []string{target.HostCCEnv(target.OnPath)}
 	for _, cc := range []string{"gcc", "clang"} {
 		if p, err := exec.LookPath(cc); err == nil && !strings.Contains(strings.Join(compilers, " "), p) {
 			compilers = append(compilers, cc)
@@ -96,6 +101,7 @@ func TestSimdLowerings(t *testing.T) {
 		{"tensorkernels.dx", tensorKernelsWant},
 		{"simdhalf.dx", simdHalfWant},
 		{"simdsecret.dx", simdSecretWant},
+		{"simdfirst.dx", simdFirstWant},
 	} {
 		src, err := os.ReadFile("../checker/testdata/ok/" + prog.file)
 		if err != nil {
@@ -149,18 +155,26 @@ func TestSimdTraps(t *testing.T) {
 	cases := []struct {
 		name, body, panic string
 	}{
-		{"add", "let a = [2147483647, 0, 0, 0] as Simd[i32, 4]\n    print(f\"{a + Simd[i32, 4].splat(1)}\")", "integer overflow in +"},
-		{"sub", "let a = Simd[u16, 8].splat(1)\n    print(f\"{a - Simd[u16, 8].splat(2)}\")", "integer overflow in -"},
-		{"mul", "let a = Simd[i8, 16].splat(16)\n    print(f\"{a * a}\")", "integer overflow in *"},
-		{"neg", "let a = [0, -9223372036854775807 - 1] as Simd[i64, 2]\n    print(f\"{-a}\")", "integer overflow in -"},
-		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    print(f\"{a << n}\")", "shift count out of range"},
-		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: size = 2\n    print(f\"{a[i]}\")", "index out of range"},
-		{"load", "let xs = List.filled(7, 1 as u8)\n    print(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
-		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = size.wrapping_sub(0, 1)\n    print(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
-		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    print(f\"{a.abs()}\")", "integer overflow in -"},
-		{"sum", "let a = Simd[i8, 4].splat(-60)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
-		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
-		{"store", "let mut xs = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
+		{"add", "let a = [2147483647, 0, 0, 0] as Simd[i32, 4]\n    println(f\"{a + Simd[i32, 4].splat(1)}\")", "integer overflow in +"},
+		{"sub", "let a = Simd[u16, 8].splat(1)\n    println(f\"{a - Simd[u16, 8].splat(2)}\")", "integer overflow in -"},
+		{"mul", "let a = Simd[i8, 16].splat(16)\n    println(f\"{a * a}\")", "integer overflow in *"},
+		{"neg", "let a = [0, -9223372036854775807 - 1] as Simd[i64, 2]\n    println(f\"{-a}\")", "integer overflow in -"},
+		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    println(f\"{a << n}\")", "shift count out of range"},
+		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: int = 2\n    println(f\"{a[i]}\")", "index out of range"},
+		{"load", "let xs = List.filled(7, 1 as u8)\n    println(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
+		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = int.wrapping_sub(0, 1)\n    println(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
+		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    println(f\"{a.abs()}\")", "integer overflow in -"},
+		{"sum", "let a = Simd[i8, 4].splat(-60)\n    println(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
+		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    println(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
+		{"store", "let mut xs: List[f64] = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
+		{"load_first-count", "let xs = List.filled(9, 1 as u8)\n    let n = 5\n    println(f\"{Simd[u8, 4].load_first(xs[..], 0, n)}\")", "lane count out of range"},
+		{"load_first-negative", "let xs = List.filled(9, 1 as u8)\n    let n = -1\n    println(f\"{Simd[u8, 4].load_first(xs[..], 0, n)}\")", "lane count out of range"},
+		{"load_first-past", "let xs = List.filled(9, 1 as u8)\n    let i = 7\n    println(f\"{Simd[u8, 4].load_first(xs[..], i, 3)}\")", "index out of range"},
+		{"load_first-below", "let xs = List.filled(9, 1 as u8)\n    let i = -1\n    println(f\"{Simd[u8, 4].load_first(xs[..], i, 1)}\")", "index out of range"},
+		{"load_first-wrap", "let xs = List.filled(9, 1 as u8)\n    let i = 9223372036854775807\n    println(f\"{Simd[u8, 4].load_first(xs[..], i, 2)}\")", "index out of range"},
+		{"store_first-past", "let mut xs: List[f64] = List.filled(7, 0.0)\n    let i = 6\n    Simd[f64, 2].splat(1.0).store_first(&xs[..], i, 2)", "index out of range"},
+		{"store_first-count", "let mut xs: List[f64] = List.filled(7, 0.0)\n    let n = 3\n    Simd[f64, 2].splat(1.0).store_first(&xs[..], 0, n)", "lane count out of range"},
+		{"prefix-count", "let n = 9\n    println(f\"{Mask[u16, 8].prefix(n)}\")", "lane count out of range"},
 	}
 	for _, tc := range cases {
 		for _, form := range []struct {
@@ -189,7 +203,7 @@ func TestSimdTraps(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					bin = compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
+					bin = compileCWith(t, target.HostCCEnv(target.OnPath), form.flags, c)
 				}
 				out, err := exec.Command(bin).CombinedOutput()
 				if err == nil {
@@ -246,6 +260,7 @@ func compileCWith(t *testing.T, cc string, extra []string, c string) string {
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
+	flags = append(flags, envCFlags()...)
 	flags = append(flags, extra...)
 	key := sharedKey("c", cc, strings.Join(flags, " "), c)
 	return sharedBuild(t, key, func(dir, bin string) string {

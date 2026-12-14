@@ -41,24 +41,24 @@ fn (e: LoadError) message() -> string {
 struct Config {
     host: string
     port: int
-    retries: Option[int]
+    retries: int?
 }
 
 fn number(s: string) -> Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
     let mut n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
+        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s)) }
         n = n * 10 + (s[i] - '0') as int
-        if n > 65535 { return Err(TooLarge(text: s.copy())) }
+        if n > 65535 { return Err(TooLarge(text: s)) }
     }
     return Ok(n)
 }
 
 fn load(text: string) -> Result[Config, LoadError] {
-    let mut host: Option[string] = None
-    let mut port: Option[int] = None
-    let mut retries: Option[int] = None
+    let mut host: string? = None
+    let mut port: int? = None
+    let mut retries: int? = None
     let mut n = 0
     for line in strings.split(text, "\n") {
         n += 1
@@ -67,12 +67,12 @@ fn load(text: string) -> Result[Config, LoadError] {
         let eq = strings.index(line, "=") or return Err(Syntax(line: n))
         let value = line[eq + 1..]
         match line[..eq] {
-            "host"    => { host = Some(value.copy()) }
+            "host"    => host = Some(value)
             // The ? lifts a NumError into LoadError.Num: the variant
             // whose payload is that type.
-            "port"    => { port = Some(number(value)?) }
-            "retries" => { retries = Some(number(value)?) }
-            other     => return Err(Unknown(key: other.copy()))
+            "port"    => port = Some(number(value)?)
+            "retries" => retries = Some(number(value)?)
+            other     => return Err(Unknown(key: other))
         }
     }
     return Ok(Config{
@@ -84,16 +84,16 @@ fn load(text: string) -> Result[Config, LoadError] {
 
 // The caller that does not care which error it was returns the boxed
 // Error: wrap attaches a sentence and boxes, ? propagates.
-fn report(name: string, text: string) -> Result[string, Error] {
-    onexit print(f"  {name}: done")
-    onerror print(f"  {name}: giving up")
+fn report(name: string, text: string) -> string! {
+    onexit println(f"  {name}: done")
+    onerror println(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
     // or with a value: the default.
     let retries = cfg.retries or 3
     return Ok(f"{cfg.host}:{cfg.port}, {retries} retries")
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let names = ["good", "defaults", "bad port", "big port", "no port", "typo", "junk"]
     let texts = [
         "host=example.org\nport=8080\nretries=5",
@@ -106,8 +106,8 @@ fn main() -> Result[(), Error] {
     ]
     for i in 0..names.len() {
         match report(names[i], texts[i]) {
-            Ok(line) => print(f"{names[i]}: {line}")
-            Err(e)   => print(f"{names[i]}: error: {e}")
+            Ok(line) => println(f"{names[i]}: {line}")
+            Err(e)   => println(f"{names[i]}: error: {e}")
         }
     }
 
@@ -122,14 +122,14 @@ fn main() -> Result[(), Error] {
                 Missing(key) => f"missing {key}"
             }
         }
-        print(f"{strings.replace(text, "\n", " / ")} => {verdict}")
+        println(f"{strings.replace(text, "\n", " / ")} => {verdict}")
     }
 
     // or with a panic: failure here would be a bug in this program.
     let answer = number("42") or panic("42 is a number")
     // A Result cannot be dropped on the floor; discard says it is meant.
     discard number("forty-two")
-    print(f"answer {answer}")
+    println(f"answer {answer}")
 
     // The first row with a bad cell ends the search for both loops.
     let rows = ["1 2 3", "4 x 6", "7 8 9"]
@@ -141,11 +141,11 @@ fn main() -> Result[(), Error] {
             sum += number(cell) or break outer
         }
     }
-    print(f"sum before the bad cell: {sum}")
+    println(f"sum before the bad cell: {sum}")
 
     // An error returned from main is printed with its chain, and the
     // program exits non-zero; this one ends well.
     let last = report("last", "host=::1\nport=22")?
-    print(f"last: {last}")
+    println(f"last: {last}")
     return Ok
 }

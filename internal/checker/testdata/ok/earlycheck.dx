@@ -1,0 +1,49 @@
+// A body checked while the package's declarations are being resolved
+// (#608 step 10): Proto claims Handler, the claim looks up handle, and
+// the package has a generic function whose bounds are inferred, so
+// handle's body is checked then for what it asks, and name's with it.
+// shut is pub, so its body is not read then, and shut seemed to lend
+// its receiver: name concluded that it lends conn, and was not checked
+// again when shut turned out to keep it. The Conn was then dropped by
+// shut and by handle, its name freed twice. A body checked against a
+// method whose modes could not be read is checked again once they can.
+// The Conn is closed once.
+
+interface Handler {
+    fn handle(n: int) -> int
+}
+
+struct Proto : Handler { }
+
+fn (p: Proto) handle(n: int) -> int {
+    name(Conn{ id: n, name: f"conn number {n}, on the heap" })
+    return n
+}
+
+// Keeps conn: shut keeps what it is called on.
+fn name(conn: Conn) {
+    let c = conn
+    discard c.shut(1)
+}
+
+fn ident[T](x: T) -> T => x
+
+pub struct Conn {
+    id: int
+    name: string
+}
+
+pub fn (c: own Conn) drop() => println(f"close {c.id} {c.name}")
+
+// Keeps its receiver: binds it to a let mut.
+pub fn (c: Conn) shut(code: int) -> ()! {
+    let mut conn = c
+    conn.id += code
+    return Ok
+}
+
+fn main() {
+    let p = Proto{}
+    println(p.handle(1))
+    println(ident("end"))
+}

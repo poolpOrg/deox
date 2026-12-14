@@ -1,10 +1,10 @@
-// Command deox is the deoxlang compiler driver.
+// Command deox is the deox compiler driver.
 //
 // Usage:
 //
 //	deox tokens FILE                 print the token stream
 //	deox parse FILE                  print the syntax tree
-//	deox check PATH                  type-check the package at PATH (a file or a directory)
+//	deox check PATH                  type-check the package at PATH (a file or a directory); DIR/... for every package below DIR
 //	deox emit PATH                   print the generated C
 //	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                 check, emit and build take -target OS/ARCH to work for another platform
@@ -18,14 +18,15 @@
 //	deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
 //	                                 -d prints what would change as a diff, and - formats standard input to standard output
 //	deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
-//	deox bind HEADER                 print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants
+//	deox explain PATH                list what the checker decided that the source does not write: copies, kept parameters, asked bounds, adapters, and why
+//	deox bind HEADER                 print the deox declarations of a C header, read by clang: functions, structs, types, constants
 //	deox expand PATH NAME[TYPE]      print a function that walks the fields of a type as it is for TYPE, unrolled, and check it
 //	deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 //	deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 //	deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
 //	                                 mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
 //	                                 mod allow writes an allow line for each dependency with what it uses
-//	deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
+//	deox audit DIR                   list what each module built for DIR uses: files, network, environment, processes, clock, randomness, C, unsafe; -json
 //	deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 //	deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 //	deox lsp                         serve the Language Server Protocol on standard input and output
@@ -58,6 +59,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,12 +70,13 @@ import (
 	"strings"
 	"sync"
 
-	deoxlang "github.com/poolpOrg/deox"
+	stdlib "github.com/poolpOrg/deox"
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
 	"github.com/poolpOrg/deox/internal/doc"
+	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/lsp"
 	"github.com/poolpOrg/deox/internal/modget"
@@ -102,6 +105,12 @@ func check(name string, src []byte) *checker.Info {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt, With: withNames}, name, src)
 	}
 	printWarnings(info)
+	if len(errs) == 1 && src == nil && strings.HasPrefix(errs[0].Msg, "no .dx files in ") {
+		// Not an error of the source: there is none.
+		// The words scripts/ci-cross-targets.sh looks for, after a colon.
+		fmt.Fprintf(os.Stderr, "deox %s: no .dx files in %s for %s\n", cmdName, name, tgt)
+		os.Exit(1)
+	}
 	for _, e := range errs {
 		fmt.Fprintln(os.Stderr, e)
 	}
@@ -109,6 +118,11 @@ func check(name string, src []byte) *checker.Info {
 		fmt.Fprintf(os.Stderr, "%d error(s)\n", len(errs))
 		os.Exit(1)
 	}
+	// The IR takes the pads' calls where $DEOX_CFLAGS asks the C for
+	// them (llvm3.go, padSlotAsm). $DEOX_CFLAGS is the one source read:
+	// a -DDX_PADS_CALLS among $CC's own words reaches the C alone,
+	// which is sound, since both forms reach the same dx_pads.
+	info.PadsCalls = cgen.PadsCallsIn(strings.Fields(os.Getenv("DEOX_CFLAGS")))
 	return info
 }
 
@@ -204,11 +218,58 @@ var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_PO
 // still names the function each sample was in, and nothing above it.
 var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DDX_FRAME_POINTERS"}
 
+// noFoldFlag keeps two functions whose code is the same apart. GCC
+// folds them at -O2 (identical code folding, -fipa-icf): one body is
+// kept and both names point at it, so a panic's trace, a task dump and
+// a profile name one function for the other ("at main.left" where
+// right panicked). An optimised build, -O and -profile, keeps them
+// apart: on four examples that costs at most 64 bytes of code (#1242).
+// clang folds no functions and refuses the flag, so it is given to a
+// compiler that takes it (foldsFunctions).
+const noFoldFlag = "-fno-ipa-icf"
+
+var (
+	foldsMu sync.Mutex
+	folds   = map[string]bool{}
+)
+
+// foldsFunctions reports whether the compiler cc takes noFoldFlag,
+// which is GCC's: asked once for each compiler and its arguments (a
+// cross compiler is asked for itself), by having it read a unit with
+// the flag and compile nothing, so that no object is made and nothing
+// counts as a unit compiled.
+func foldsFunctions(cc []string) bool {
+	key := strings.Join(cc, "\x00")
+	foldsMu.Lock()
+	defer foldsMu.Unlock()
+	if v, ok := folds[key]; ok {
+		return v
+	}
+	args := append(append([]string{}, cc[1:]...), noFoldFlag, "-fsyntax-only", "-x", "c", "-")
+	cmd := exec.Command(cc[0], args...)
+	cmd.Stdin = strings.NewReader("int dx_folds;\n")
+	v := cmd.Run() == nil
+	folds[key] = v
+	return v
+}
+
 // fatal reports err and exits.
 func fatal(err error) {
+	if err.Error() == "no main function" && buildPath != "" {
+		// A package with no main is a library, or its tests.
+		fmt.Fprintf(os.Stderr, "deox %s: %s has no fn main: a program starts at fn main(); for a package of tests, deox test %s\n", cmdName, buildPath, buildPath)
+		os.Exit(1)
+	}
 	fmt.Fprintln(os.Stderr, err)
 	os.Exit(1)
 }
+
+// buildPath is the PATH build was given, for fatal's words.
+var buildPath string
+
+// cmdName is the command deox was given, as "run", for the messages
+// that name it.
+var cmdName = "check"
 
 // buildMode is the mode a command builds in, "fast" or "release": what
 // its flags say (flag, "" for nothing), else $DEOX_MODE, else the
@@ -242,6 +303,7 @@ func buildMode(cmd, flag string) (string, error) {
 // itself, so that a program that did not change is the same file from
 // one run to the next. Otherwise build writes out and returns it.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
+	buildPath = name
 	if library {
 		libraryRefusal(cov != nil || profile)
 	}
@@ -323,8 +385,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	} else if backend == "llvm" {
 		c, ir, err := cgen.GenerateLLVM(info)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fatal(err)
 		}
 		units = []cgen.Unit{{Pkg: info.Packages[len(info.Packages)-1], C: c}}
 		ll = ir
@@ -339,8 +400,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			units, err = cgen.GeneratePackages(info, false)
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fatal(err)
 		}
 	}
 	if debug && trimPath {
@@ -408,6 +468,11 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 		level = target.FastLevel
 	}
 	cflags := append(append([]string{"-std=gnu11", level}, tc.target.ThreadFlags()...), "-Wno-unused", "-Wno-parentheses-equality")
+	if fast {
+		// A fast build's failed check names the values and the place
+		// (deox_core.h, DX_SITES); a release build's does not.
+		cflags = append(cflags, "-DDX_FAST")
+	}
 	cflags = append(cflags, tc.target.CFlags()...)
 	if debug {
 		// The flags are part of every object's cache key below, so a debug
@@ -422,6 +487,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				cflags = append(cflags, f)
 			}
 		}
+	}
+	if !debug && !fast && len(tc.cc) > 0 && foldsFunctions(tc.cc) {
+		cflags = append(cflags, noFoldFlag)
 	}
 	// A release build leaves out what the program does not reach: its
 	// objects are cut in sections and the link drops the unused ones.
@@ -511,10 +579,16 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	}
 	// A fast build compiles them with tcc when it can: ucc and uflags
 	// are the units' compiler and flags, tccRT the runtime it compiled.
-	// The units are deoxlang, whose accesses are checked: they get the
+	// The units are deox, whose accesses are checked: they get the
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
+	if needsLevel(unitFlags) && isClang(tc, cache) {
+		unitFlags = clangProtector(unitFlags)
+	}
+	// The IR's compiler is clang: the IR unit's attributes, read from
+	// its probe, and the C unit it links as bitcode.
+	irOwn := clangProtector(unitOwn)
 	unitFlags = append(unitFlags, pkgCFlags...)
 	ucc, uflags := cc, unitFlags
 	var tccLib, tccRT string
@@ -654,7 +728,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 			}
 			if whole {
-				bcFlags := append(append([]string{}, unitOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
+				bcFlags := append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
 				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
@@ -663,14 +737,18 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
 				}
 			}
-			attrs, modFlags := irHardening(tc, unitOwn, cache)
+			attrs, modFlags := irHardening(tc, irOwn, cache)
+			if irErr = irharden.Missing(tc.ir[0], irOwn, attrs); irErr != nil {
+				irOut = irErr.Error() + "\n"
+				return
+			}
 			if cpuLevel != "" {
 				// What clang gives the C unit's functions, which the IR's
 				// are inlined with.
 				attrs = append(attrs, `"target-cpu"="`+cpuLevel+`"`)
 			}
 			if wholeBC != "" {
-				attrs = append(attrs, builtinAttrs(unitOwn)...)
+				attrs = append(attrs, builtinAttrs(irOwn)...)
 			}
 			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
@@ -968,6 +1046,10 @@ func coverCommand(args []string) int {
 
 // objectKey names a cached object: the hash of the target, the
 // compiler, its flags, the runtime header and the text compiled. The
+// compiler is which program it is, not its name (target.CCIdentity,
+// the file the name resolves to, with its size and time): cc is gcc
+// one day and clang the next once PATH or an alternative changes, and
+// a link through -fuse-ld=lld adds which ld.lld runs (#1633). The
 // target is in it by name, not only through the flags, because a
 // compiler chosen with $CC may carry its target in nothing the driver
 // can see, and an object of one target must never be linked into a
@@ -988,7 +1070,15 @@ func objectKey(t target.Target, cc string, cflags []string, h, text string) stri
 			}
 		}
 	}
-	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + cc + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
+	// Which compiler cc is, not its name alone (target.CCIdentity), and
+	// which lld a link through -fuse-ld=lld runs.
+	tools := target.CCIdentity(cc)
+	for _, f := range flags {
+		if f == "-fuse-ld=lld" {
+			tools += "\x00" + target.CCIdentity("ld.lld")
+		}
+	}
+	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + tools + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -1101,11 +1191,89 @@ func unitProtector(flags []string) []string {
 	return out
 }
 
+// clangProtector is flags with the level of the stack protector for
+// arrays alone given to clang's compiler as well, when that is the
+// protector the flags ask for: the last of -fstack-protector, its
+// -strong and -all forms and -fno-stack-protector is -fstack-protector.
+// clang's driver takes -fstack-protector as the larger of it and its
+// own default, and a clang configured with the strong one as default
+// (clang 23 on Arch Linux) gave the IR and the units sspstrong, a
+// canary in every function that takes a local's address, where
+// unitProtector meant the one for arrays (#1658). -Xclang names the
+// level to clang's compiler, after the driver's, and the last wins.
+// Not for gcc, which has no -Xclang and keeps -fstack-protector as
+// asked.
+func clangProtector(flags []string) []string {
+	if !needsLevel(flags) {
+		return flags
+	}
+	return append(slices.Clone(flags), "-Xclang", "-stack-protector", "-Xclang", "1")
+}
+
+// needsLevel reports whether the last of the stack protector's flags
+// is -fstack-protector, the protector for arrays alone.
+func needsLevel(flags []string) bool {
+	last := ""
+	for _, f := range flags {
+		switch f {
+		case "-fstack-protector", "-fstack-protector-strong", "-fstack-protector-all", "-fno-stack-protector":
+			last = f
+		}
+	}
+	return last == "-fstack-protector"
+}
+
+// isClang reports whether the units' compiler, tc.cc, is clang. The
+// NDK's, Xcode's and the clang chosen for a target are; any other's
+// --version says, asked once per compiler: the answer is kept in the
+// cache under the compiler's identity (target.CCIdentity: its path,
+// size and time), so that a warm build pays a stat, not a run of the
+// compiler, and a compiler changed or upgraded is asked again (#1670).
+func isClang(tc toolchain, cache string) bool {
+	switch tc.kind {
+	case "clang", "ndk", "xcode":
+		return true
+	}
+	return ccIsClang(tc.cc, cache)
+}
+
+// ccIsClang is isClang's question put to cc, the compiler and its
+// leading arguments, its answer kept in cache's cc directory: a
+// directory of its own, so that obj holds what was compiled and no
+// more, as the tests that count it expect.
+func ccIsClang(cc []string, cache string) bool {
+	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00")))
+	dir := filepath.Join(cache, "cc")
+	saved := filepath.Join(dir, hex.EncodeToString(key[:16])+".isclang")
+	if b, err := os.ReadFile(saved); err == nil && (string(b) == "1" || string(b) == "0") {
+		return string(b) == "1"
+	}
+	out, err := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
+	if err != nil {
+		// Not kept: a compiler that does not answer now may later.
+		return false
+	}
+	yes := strings.Contains(string(out), "clang version")
+	answer := "0"
+	if yes {
+		answer = "1"
+	}
+	os.MkdirAll(dir, 0o755)
+	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
+	if os.WriteFile(tmp, []byte(answer), 0o644) == nil {
+		os.Rename(tmp, saved)
+	}
+	return yes
+}
+
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by
 // the IR's clang, from the cache or compiled into it, or "" when clang
 // does not take it; flags are the build's own, without those that pick
 // the C compiler's target, which the IR's clang has in tc.ir.
 func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
+	// GCC's flag that keeps functions apart is not clang's, which folds
+	// none (noFoldFlag).
+	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noFoldFlag })
 	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
 	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
 	if _, err := os.Stat(bc); err == nil {
@@ -1156,7 +1324,7 @@ func clangLinksBitcode(version string) bool {
 var clangVersion = regexp.MustCompile(`(Apple )?clang version (\d+)\.`)
 
 // compileJobs is how many compilers a build runs at once: -j, else
-// $DEOX_JOBS, else the number of processors.
+// $DEOX_JOBS, else the processors this process may use.
 func compileJobs() int {
 	if jobs > 0 {
 		return jobs
@@ -1164,8 +1332,16 @@ func compileJobs() int {
 	if n, err := strconv.Atoi(os.Getenv("DEOX_JOBS")); err == nil && n > 0 {
 		return n
 	}
-	return runtime.NumCPU()
+	return defaultJobs()
 }
+
+// defaultJobs is how many processes deox runs side by side when nothing
+// says: the processors this process may use, GOMAXPROCS. It is not
+// runtime.NumCPU, the machine's count: in a container held to 8 CPUs of
+// a host's 32 by a quota, NumCPU is 32, and 32 compilers on 8 CPUs are
+// throttled and slower than 8. GOMAXPROCS counts the quota, and is what
+// the user sets to hold deox to fewer.
+func defaultJobs() int { return runtime.GOMAXPROCS(0) }
 
 // tccRuntime returns the runtime compiled by tcc, from the cache as
 // runtimeObject's is, or why tcc cannot compile it. A failure is kept
@@ -1241,7 +1417,7 @@ func stdRoot() string {
 	if s := os.Getenv("DEOX_STD"); s != "" {
 		return s
 	}
-	root, err := deoxlang.StdRoot(cacheDir())
+	root, err := stdlib.StdRoot(cacheDir())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "cannot unpack the standard library: %v\n", err)
 		os.Exit(1)
@@ -1369,6 +1545,9 @@ func flagValue(args []string, name string) (string, int, bool) {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		cmdName = os.Args[1]
+	}
 	if code, ok := dispatch(os.Args[1:]); ok {
 		os.Exit(code)
 	}
@@ -1376,6 +1555,13 @@ func main() {
 		os.Exit(serveLSP())
 	}
 	if len(os.Args) < 3 {
+		if len(os.Args) == 2 {
+			if line := usageLine(os.Args[1]); line != "" {
+				// A command without its PATH: its own usage, not all.
+				fmt.Fprint(os.Stderr, line)
+				os.Exit(2)
+			}
+		}
 		usage()
 	}
 	cmd := os.Args[1]
@@ -1405,7 +1591,7 @@ func main() {
 		sysroot:   os.Getenv("DEOX_SYSROOT"),
 	}
 	if rest, err = parseBuildFlags(cmd, rest, &flags); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintf(os.Stderr, "deox %s: %v\n", cmd, err)
 		os.Exit(2)
 	}
 	backend, tgt, sysroot, trimPath, jobs = flags.backend, flags.target, flags.sysroot, flags.trimPath, flags.cjobs
@@ -1462,6 +1648,10 @@ func main() {
 		os.Exit(2)
 	}
 	if len(rest) != 1 {
+		if line := usageLine(cmd); line != "" {
+			fmt.Fprint(os.Stderr, line)
+			os.Exit(2)
+		}
 		usage()
 	}
 	name := rest[0]
@@ -1469,17 +1659,20 @@ func main() {
 		fmt.Fprintln(os.Stderr, "deox test: -fuzz and -sched do not go together: -sched runs the tests under the simulator, -fuzz runs one @fuzz function under the fuzzer; give one")
 		os.Exit(2)
 	}
+	if root, tree := treePattern(name); cmd == "check" && tree {
+		os.Exit(checkTree(root, os.Stdout, os.Stderr))
+	}
 	if root, tree := treePattern(name); cmd == "test" && tree {
 		if flags.fuzz != "" {
 			fmt.Fprintln(os.Stderr, "deox test: -fuzz fuzzes one function of one package; name its directory, not a tree")
 			os.Exit(2)
 		}
-		os.Exit(testTree(root, pkgJobs, verbose, bench, timing{on: flags.ct, time: flags.ctTime}, mode, flags.sched, cov, os.Stdout, os.Stderr))
+		os.Exit(testTree(root, pkgJobs, verbose, bench, flags.json, timing{on: flags.ct, time: flags.ctTime}, mode, flags.sched, cov, os.Stdout, os.Stderr))
 	}
 	var st os.FileInfo
 	st, err = os.Stat(name)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprint(os.Stderr, missingPath(cmd, name, err))
 		os.Exit(1)
 	}
 	var src []byte // nil for a directory
@@ -1502,12 +1695,17 @@ func main() {
 	}
 	if cmd == "test" {
 		if !st.IsDir() {
-			fmt.Fprintln(os.Stderr, "test takes a package directory")
+			dir := filepath.Dir(name)
+			fmt.Fprintf(os.Stderr, "deox test: %s is a file; deox test DIR runs the tests of the package in DIR: deox test %s\n", name, dir)
 			os.Exit(2)
 		}
 		opts := testrun.Options{StdRoot: stdRootFor(name), CC: os.Getenv("CC"), CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Verbose: verbose, Bench: bench,
 			Backend: backend, Clang: os.Getenv("DEOX_CLANG"), Mode: mode, With: withNames,
-			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects}
+			Fuzz: flags.fuzz, FuzzTime: flags.fuzzTime, CT: flags.ct, CTTime: flags.ctTime, FuzzCache: filepath.Join(cacheDir(), "fuzz"), Sched: flags.schedSeeds, SchedStrict: flags.schedStrict, Effects: flags.effects,
+			Matched: os.Getenv("DEOX_TEST_MATCHED") == "1"}
+		// testTree's word for this run alone: the tests it runs, and a
+		// deox test one of them runs, do not inherit it.
+		os.Unsetenv("DEOX_TEST_MATCHED")
 		if tgt.IsWasm() {
 			opts.Target, opts.Sysroot = tgt, sysroot
 		}
@@ -1528,7 +1726,18 @@ func main() {
 		if cov != nil {
 			opts.Cover, opts.CoverCount, opts.CoverPkg, opts.CoverProfile = true, cov.mode == "count", cov.pkgs, cov.profile
 		}
-		res, err := testrun.Run(opts, name, os.Stdout)
+		var report io.Writer = os.Stdout
+		var events *testrun.JSONWriter
+		if flags.json {
+			// One event a test and one for the package, in place of the
+			// report they are read from.
+			events = testrun.NewJSONWriter(os.Stdout, name)
+			report = events
+		}
+		res, err := testrun.Run(opts, name, report)
+		if events != nil {
+			events.Close(err)
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

@@ -1,0 +1,123 @@
+// The cosine and sine transforms along the axes of a real tensor, as
+// scipy.fft's dctn and dstn (docs/fft.md, step 7).
+//
+//   let c = fft.dct_axes(field, [0, 1][..], fft.Kind.II)   // dctn(x, 2, axes=(0, 1))
+//   let back = fft.idct_axes(c, [0, 1][..], fft.Kind.II)
+//
+// A transform along an axis is the one-dimensional plan applied to each
+// line of that axis, one line at a time, as the real FFTs along an axis
+// are: a real tensor in and a real tensor out. A large one splits its
+// lines across the tasks of a scope (nd_tasks.dx), each line computed as
+// one task would compute it, so the split never changes its bits.
+
+import "tensor"
+
+// The plan of a line: a DstPlan, whose DctPlan is the cosine's, and
+// whether the transform is the sine.
+struct Trig[T: floating] {
+    plan: DstPlan[T]
+    sine: bool
+}
+
+fn trig[T: floating](n: int, kind: Kind, norm: Norm, sine: bool) -> Trig[T] {
+    if n == 0 { panic("fft: a transform along an axis of length 0") }
+    return Trig[T]{ plan: DstPlan[T]{ dct: cos_plan[T](n, kind, sine).normalized(norm) }, sine: sine }
+}
+
+fn (t: Trig[T]) apply(buf: mut []T, scratch: mut []T, inverse: bool) {
+    if t.sine { t.plan.apply(&buf, &scratch, inverse) } else { t.plan.dct.apply(&buf, &scratch, inverse) }
+}
+
+// The transforms of lines k0 to k1 of g in data: for each line, its
+// values.
+fn trig_lines[T: floating](t: Trig[T], data: []T, g: Lines, k0: int, k1: int, inverse: bool) -> List[T] {
+    let mut out = List[T].with_capacity((k1 - k0) * g.l)
+    let mut line = List[T].filled(g.l, T())
+    let mut scratch = List[T].filled(t.plan.scratch_len(), T())
+    for k in k0..k1 {
+        let base = g.at(k, 0)
+        for j in 0..g.l { line[j] = data[base + j * g.inner] }
+        t.apply(&line[..], &scratch[..], inverse)
+        for j in 0..g.l { out.push(line[j]) }
+    }
+    return out
+}
+
+// x transformed along axis.
+fn trig_along[T: floating](x: tensor.Tensor[T], axis: int, kind: Kind, norm: Norm, sine: bool, inverse: bool) -> tensor.Tensor[T] {
+    let shape = x.shape()
+    let g = lines_of(shape, axis)
+    let t = trig[T](g.l, kind, norm, sine)
+    let mut out = List[T].filled(g.count * g.l, T())
+    let parts = line_parts(g)
+    let outs = if parts == 1 {
+        let mut one = [List[T]][]
+        one.push(trig_lines(t, x.data(), g, 0, g.count, inverse))
+        one
+    } else {
+        split_trig(t, x.data(), g, parts, inverse)
+    }
+    for i in 0..parts {
+        let k0 = g.count * i / parts
+        let k1 = g.count * (i + 1) / parts
+        let part = outs[i][..]
+        let mut at: int = 0
+        for k in k0..k1 {
+            let base = g.at(k, 0)
+            for j in 0..g.l { out[base + j * g.inner] = part[at + j] }
+            at += g.l
+        }
+    }
+    return tensor.from_list[T](out, shape)
+}
+
+fn trig_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm, sine: bool, inverse: bool) -> tensor.Tensor[T] {
+    check_axes(x.shape().len(), axes)
+    let mut z = x
+    for a in axes { z = trig_along(z, a, kind, norm, sine, inverse) }
+    return z
+}
+
+/// The discrete cosine transform of x of type kind along the axes named,
+/// in their order, as `scipy.fft.dctn(x, type, axes=axes)`. An axis past
+/// the rank, or one named twice, panics, and so does a DCT-I along an
+/// axis of length 1.
+pub fn dct_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, Norm.Backward, false, false)
+}
+
+/// The transform that undoes `dct_axes`, `scipy.fft.idctn`.
+pub fn idct_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, Norm.Backward, false, true)
+}
+
+/// The discrete sine transform of x of type kind along the axes named,
+/// `scipy.fft.dstn`.
+pub fn dst_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, Norm.Backward, true, false)
+}
+
+/// The transform that undoes `dst_axes`, `scipy.fft.idstn`.
+pub fn idst_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, Norm.Backward, true, true)
+}
+
+/// `dct_axes`, scaled as norm along each axis.
+pub fn dct_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, norm, false, false)
+}
+
+/// `idct_axes`, scaled as norm along each axis.
+pub fn idct_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, norm, false, true)
+}
+
+/// `dst_axes`, scaled as norm along each axis.
+pub fn dst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, norm, true, false)
+}
+
+/// `idst_axes`, scaled as norm along each axis.
+pub fn idst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[T] {
+    return trig_axes(x, axes, kind, norm, true, true)
+}

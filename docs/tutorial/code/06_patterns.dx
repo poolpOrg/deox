@@ -2,11 +2,11 @@ struct Money {
     cents: i64
 }
 
-fn (a: Money) add(b: Money) -> Money { return Money{ cents: a.cents + b.cents } }
+fn (a: Money) add(b: Money) -> Money => Money{ cents: a.cents + b.cents }
 
-fn (a: Money) neg() -> Money { return Money{ cents: -a.cents } }
+fn (a: Money) neg() -> Money => Money{ cents: -a.cents }
 
-fn (m: Money) format() -> string { return f"{m.cents / 100}.{m.cents % 100:02}" }
+fn (m: Money) format() -> string => f"{m.cents / 100}.{m.cents % 100:02}"
 
 enum Order {
     Open(items: int, total: Money)
@@ -30,22 +30,22 @@ fn add_item(o: mut Order, price: Money) {
             total += price
         }
         Paid(_)            => { }
-        Cancelled          => o = Open(items: 1, total: price.copy())
+        Cancelled          => o = Open(items: 1, total: price)
     }
 }
 
 fn main() {
-    print(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
+    println(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
 
     let coffee = Money{ cents: 350 }
     let tip = Money{ cents: 50 }
-    print(f"{coffee + tip} and back: {coffee + tip + -tip}")
+    println(f"{coffee + tip} and back: {coffee + tip + -tip}")
 
     let mut order = Order.Cancelled
     add_item(&order, coffee)
     add_item(&order, tip)
     if let Open(items, total) = order {
-        print(f"{items} items, {total}")
+        println(f"{items} items, {total}")
     }
-    print(f"an i8 holds {i8.min} to {i8.max}")
+    println(f"an i8 holds {i8.min} to {i8.max}")
 }

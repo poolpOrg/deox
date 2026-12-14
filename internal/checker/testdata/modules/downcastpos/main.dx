@@ -1,0 +1,14 @@
+import "example.com/downcastpos/lib"
+
+struct Sq {
+    s: int
+}
+
+fn (q: Sq) area() -> int => q.s * q.s
+
+struct Other { }
+
+fn main() {
+    let v: lib.Shape = Sq{ s: 2 }
+    discard lib.pick[Other](v)
+}

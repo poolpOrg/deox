@@ -155,6 +155,69 @@ void dx_rt_ct_unpoison(const void *p, dx_size n) {
 }
 #endif
 
+/* Under Valgrind, the blocks of the lists and maps that are alive, by
+ * their start (dx_list_track_hook). A list's handle points at its
+ * items, DX_LIST_HDR bytes into the block, and a block that only such a
+ * pointer reaches is "possibly lost" to Memcheck's leak check: a list a
+ * package-level value or a task still holds at exit would be reported,
+ * though it is as reachable as any. This set of the starts, which a
+ * global reaches, makes each one "still reachable", which is what it is.
+ * It is an open-addressed table, grown at half full, behind a spin
+ * lock: Valgrind runs one thread at a time, but takes them in turns at
+ * any instruction. Natively it is never used. */
+static struct {
+	void **slot;
+	size_t cap, n;
+	int lock;
+} dx_vg_lists;
+
+static size_t dx_vg_list_at(void **slot, size_t cap, void *b) {
+	size_t i = ((uintptr_t)b >> 4) & (cap - 1);
+	while (slot[i] != NULL && slot[i] != b) i = (i + 1) & (cap - 1);
+	return i;
+}
+
+static void dx_vg_list_track(void *old_block, void *new_block) {
+	while (__atomic_exchange_n(&dx_vg_lists.lock, 1, __ATOMIC_ACQUIRE)) {
+	}
+	if (old_block != NULL && dx_vg_lists.cap > 0) {
+		/* Removed by moving the rest of its cluster back, so that a
+		 * search never stops at the hole. */
+		size_t i = dx_vg_list_at(dx_vg_lists.slot, dx_vg_lists.cap, old_block);
+		if (dx_vg_lists.slot[i] == old_block) {
+			dx_vg_lists.slot[i] = NULL;
+			dx_vg_lists.n--;
+			for (size_t j = (i + 1) & (dx_vg_lists.cap - 1); dx_vg_lists.slot[j] != NULL; j = (j + 1) & (dx_vg_lists.cap - 1)) {
+				void *b = dx_vg_lists.slot[j];
+				dx_vg_lists.slot[j] = NULL;
+				dx_vg_lists.slot[dx_vg_list_at(dx_vg_lists.slot, dx_vg_lists.cap, b)] = b;
+			}
+		}
+	}
+	if (new_block != NULL) {
+		if ((dx_vg_lists.n + 1) * 2 > dx_vg_lists.cap) {
+			/* The C library's own: dx_malloc would count it. */
+			size_t cap = dx_vg_lists.cap ? dx_vg_lists.cap * 2 : 1024;
+			void **slot = (calloc)(cap, sizeof *slot);
+			if (slot != NULL) {
+				for (size_t i = 0; i < dx_vg_lists.cap; i++)
+					if (dx_vg_lists.slot[i] != NULL) slot[dx_vg_list_at(slot, cap, dx_vg_lists.slot[i])] = dx_vg_lists.slot[i];
+				(free)(dx_vg_lists.slot);
+				dx_vg_lists.slot = slot;
+				dx_vg_lists.cap = cap;
+			}
+		}
+		if (dx_vg_lists.cap > 0 && (dx_vg_lists.n + 1) * 2 <= dx_vg_lists.cap) {
+			size_t i = dx_vg_list_at(dx_vg_lists.slot, dx_vg_lists.cap, new_block);
+			if (dx_vg_lists.slot[i] == NULL) {
+				dx_vg_lists.slot[i] = new_block;
+				dx_vg_lists.n++;
+			}
+		}
+	}
+	__atomic_store_n(&dx_vg_lists.lock, 0, __ATOMIC_RELEASE);
+}
+
 /* Tells Valgrind of a stack, and returns the name it gives it; natively
  * nothing and 0. */
 static unsigned long dx_vg_stack_register(void *stack, dx_size size) {
@@ -698,6 +761,10 @@ static void dx_panic_log(const char *msg, int len) {
 #define dx_panic_log(msg, len) ((void)0)
 #endif
 
+#ifndef DX_SIM
+static void dx_sched_report_if(void);
+#endif
+
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_FX_CHECK(4, "panics");
 	DX_FX_PANICKING();
@@ -713,6 +780,9 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	fflush(stdout);
 	dx_cov_flush();
 	dx_prof_flush();
+#ifndef DX_SIM
+	dx_sched_report_if();
+#endif
 	abort();
 }
 
@@ -731,6 +801,9 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	fflush(stdout);
 	dx_cov_flush();
 	dx_prof_flush();
+#ifndef DX_SIM
+	dx_sched_report_if();
+#endif
 	abort();
 }
 
@@ -754,11 +827,13 @@ static void dx_block_end(uint32_t call);
 
 /* A write to a terminal, a pipe or a file may block (dx_block_begin):
  * the lock is taken and released in between, on one thread. */
-static void dx_print_fd(int fd, dx_string s) {
+static void dx_print_fd(int fd, dx_string s, bool line) {
 	char buf[4096];
 	uint32_t call = dx_block_begin();
 	pthread_mutex_lock(&dx_print_mu);
-	if (s.len < sizeof buf) {
+	if (!line) {
+		dx_write_raw(fd, dx_str_data(s), s.len);
+	} else if (s.len < sizeof buf) {
 		memcpy(buf, dx_str_data(s), s.len);
 		buf[s.len] = '\n';
 		dx_write_raw(fd, buf, s.len + 1);
@@ -770,13 +845,24 @@ static void dx_print_fd(int fd, dx_string s) {
 	dx_block_end(call);
 }
 
+/* println and eprintln, and the runtime's own lines: the text and a
+ * newline, in one piece. */
 void dx_print(dx_string s) {
 	DX_FX_CHECK(8, "writes to a file");
-	dx_print_fd(1, s);
+	dx_print_fd(1, s, true);
 }
 void dx_eprint(dx_string s) {
 	DX_FX_CHECK(8, "writes to a file");
-	dx_print_fd(2, s);
+	dx_print_fd(2, s, true);
+}
+/* print and eprint: the text alone (SPEC 5.5). */
+void dx_print_text(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(1, s, false);
+}
+void dx_eprint_text(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(2, s, false);
 }
 
 /* The memory of boxes (deox_core.h, dx_box_new). A box of up to 128
@@ -821,10 +907,7 @@ static inline dx_box_cache *dx_bcache_get(void) {
 	return __builtin_expect(c != NULL, 1) ? c : dx_bcache_make();
 }
 
-dx_hdr *dx_box_new(size_t n) {
-	DX_FX_CHECK(2, "allocates a box");
-	dx_box_cache *c = dx_bcache_get();
-	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+static inline dx_hdr *dx_box_mem(dx_box_cache *c, size_t n) {
 	dx_hdr *h;
 #ifndef DX_ASAN
 	if (__builtin_expect(n <= 16 * DX_BOX_STEPS && !dx_memprof_on, 1)) {
@@ -853,6 +936,20 @@ dx_hdr *dx_box_new(size_t n) {
 	return h;
 }
 
+dx_hdr *dx_box_new(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
+	dx_box_cache *c = dx_bcache_get();
+	__atomic_store_n(&c->live, c->live + 1, __ATOMIC_RELAXED);
+	return dx_box_mem(c, n);
+}
+
+/* The box of an interface value (deox_core.h): the cache's memory, not
+ * counted among the live boxes, which are the handles' (runtime.live_boxes). */
+dx_hdr *dx_box_raw(size_t n) {
+	DX_FX_CHECK(2, "allocates a box");
+	return dx_box_mem(dx_bcache_get(), n);
+}
+
 void dx_box_free(dx_hdr *h) {
 	DX_FX_CHECK(2, "frees a box");
 	unsigned k = (h->flags & DX_CLASS_MASK) >> DX_CLASS_SHIFT;
@@ -877,21 +974,16 @@ dx_size dx_box_live(void) {
 	return n < 0 ? 0 : (dx_size)n;
 }
 
+/* The core's cells of recursive values keep their release list per
+ * thread here (deox_core.c, dx_cell_release). */
+#define DX_CELL_TLS __thread
 #include "deox_core.c"
 
-/* Floats are formatted by the C library, which the core has none of,
- * but for a NaN: its sign is the target's, not the program's, so every
- * NaN is "nan" (SYNTAX §19), where glibc writes "-nan" for x86's
- * default NaN. */
-void dx_sb_push_f64(dx_sb *sb, dx_f64 v) {
-	if (v != v) {
-		dx_sb_push_bytes(sb, "nan", 3);
-		return;
-	}
-	char tmp[64];
-	int n = snprintf(tmp, sizeof tmp, "%g", v);
-	dx_sb_push_bytes(sb, tmp, (dx_size)n);
-}
+/* Floats are formatted exactly, as the freestanding build formats
+ * them, never by the C library into a buffer of a fixed size: the
+ * digits are the same on every backend and target, and every NaN is
+ * "nan" (SYNTAX §19), where glibc writes "-nan" for x86's default NaN. */
+#include "deox_float.c"
 
 /* ------------------------------------------------------------------ */
 /* Context switching                                                   */
@@ -950,6 +1042,16 @@ typedef struct dx_timer {
 
 struct dx_task {
 	dx_pad *pads; /* cleanup handlers of the live frames, innermost first */
+	/* The stack scrub's mark (dx_scrub_low) while the task is off its
+	 * thread, put back where it runs next (dx_pads_in): the task's own,
+	 * so that a task that parks inside a marked body keeps it, whichever
+	 * thread runs it next and whatever ran there meanwhile, and a stale
+	 * mark of another task never lies in its stack. 0, no entry active,
+	 * as calloc makes it. */
+	uintptr_t scrub;
+	/* Its drops in progress and those deferred (deox_core.h, #1377):
+	 * the task's, since a drop may park and go on on another thread. */
+	dx_drops drops;
 	/* Cycle-root buffer: candidate boxes whose count dropped without
 	 * reaching zero (SPEC §2.4). Per task, so no synchronisation. */
 	dx_roots gc;
@@ -1046,6 +1148,11 @@ typedef struct dx_proc {
 	uint32_t head, tail;
 	uint32_t rng;
 	bool spinning; /* counted in dx_sched.spinning */
+	/* What DEOX_SCHED_STATS counts (dx_sched_count): written by the
+	 * proc's holder alone, read at exit. */
+	struct {
+		_Atomic uint64_t yields, tries, steals, parks, woken;
+	} st;
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
@@ -1266,9 +1373,16 @@ static struct {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	dx_task *head, *tail; /* the global queue */
-	_Atomic int idle;     /* workers parked on cv */
+	_Atomic int idle;     /* workers that found nothing: parked on cv, or about to be */
+	/* Workers inside a wait on cv, under mu. One counted idle and not
+	 * waiting is in its last look for work, outside mu, and may hold a
+	 * task it took that no queue shows (dx_dl_check). */
+	int waiting;
 	_Atomic int spinning; /* workers looking for work after a wake-up */
 	int wakes;            /* wake-ups sent and not yet taken: never more than idle */
+	/* Counts the times a worker left the idle state, with or without
+	 * work: no task ran between two equal readings (dx_dl_check). */
+	uint64_t gen;
 	int nworkers; /* the number of procs */
 	dx_proc **procs;
 	dx_size stack_size; /* the default, a power of two */
@@ -1276,6 +1390,12 @@ static struct {
 	 * a few larger ones. */
 	void **free_stacks;
 	int nfree, cfree;
+	/* Those among them whose pages were given back to the system
+	 * (dx_stacks_trim), taken when no other is left; and whether a
+	 * worker is giving pages back now. */
+	void **cold_stacks;
+	int ncold, ccold;
+	bool trimming;
 	struct {
 		void *stack;
 		dx_size size;
@@ -1443,6 +1563,38 @@ static inline void dx_cpu_relax(void) {
 #endif
 }
 
+/* A hand-off: a task between "made runnable" and "running", held by a
+ * thread and in no queue (dx_dl_check's invariant). Built with
+ * -DDX_DL_INJECT, each pauses a while at random (a yield, or a sleep of
+ * up to 200 us), so that a stress test hits every window on a machine
+ * that is not slow; otherwise nothing. Never under the simulator, whose
+ * schedule must repeat. */
+#if defined(DX_DL_INJECT) && !defined(DX_SIM)
+static void dx_handoff_pause(void) {
+	static __thread uint32_t r;
+	if (r == 0) r = (uint32_t)(uintptr_t)&r | 1u;
+	r ^= r << 13;
+	r ^= r >> 17;
+	r ^= r << 5;
+	switch (r & 7u) {
+	case 0: {
+		struct timespec ts = { 0, (long)((r >> 8) % 200000u) };
+		nanosleep(&ts, NULL);
+		break;
+	}
+	case 1:
+	case 2:
+		sched_yield();
+		break;
+	default:
+		break;
+	}
+}
+#define DX_HANDOFF() dx_handoff_pause()
+#else
+#define DX_HANDOFF() ((void)0)
+#endif
+
 /* The global queue, under dx_sched.mu. */
 static void dx_global_push_locked(dx_task *t) {
 	t->next = NULL;
@@ -1459,6 +1611,19 @@ static dx_task *dx_global_pop_locked(void) {
 }
 
 static void dx_mon_kick(void);
+static void dx_dl_kick(void);
+
+/* DEOX_SCHED_STATS: each worker's yields while it looks for work, its
+ * steal attempts and the steals that took a task, its parks and the
+ * wake-ups that ended them, and the wake signals sent, printed to
+ * standard error when the program ends (#1689). Off, as by default, a
+ * counted event costs one load and one branch, which is predicted. */
+static bool dx_sched_stats;
+static _Atomic uint64_t dx_sched_signals;
+#define dx_sched_count(p, field) do { \
+	if (__builtin_expect(dx_sched_stats, 0)) \
+		atomic_store_explicit(&(p)->st.field, atomic_load_explicit(&(p)->st.field, memory_order_relaxed) + 1, memory_order_relaxed); \
+} while (0)
 
 /* Wakes one parked worker when nobody is already looking for work.
  * Called after the work is where a worker can find it. No wake-up is
@@ -1478,6 +1643,7 @@ static void dx_wake_one(void) {
 	if (dx_sched.idle > dx_sched.wakes && dx_sched.spinning == 0) {
 		dx_sched.spinning++;
 		dx_sched.wakes++;
+		if (__builtin_expect(dx_sched_stats, 0)) atomic_fetch_add_explicit(&dx_sched_signals, 1, memory_order_relaxed);
 		pthread_cond_signal(&dx_sched.cv);
 	}
 	pthread_mutex_unlock(&dx_sched.mu);
@@ -1494,6 +1660,7 @@ static void dx_stop_spinning(dx_proc *p) {
 }
 
 static void dx_global_push(dx_task *t) {
+	DX_HANDOFF();
 	pthread_mutex_lock(&dx_sched.mu);
 	dx_global_push_locked(t);
 	pthread_mutex_unlock(&dx_sched.mu);
@@ -1501,20 +1668,31 @@ static void dx_global_push(dx_task *t) {
 }
 
 /* Pushes onto the worker's ring; when it is full, half moves to the
- * global queue so stealers and idle workers can find it. */
+ * global queue so stealers and idle workers can find it. That half is
+ * taken out under the ring's lock and handed to the global queue once
+ * the lock is let go: the ring's lock is never held while the
+ * scheduler's is taken. dx_global_take holds them the other way round,
+ * the scheduler's and then the ring's, and though one worker does both
+ * and so cannot wait on itself, the two orders are a cycle to a tool
+ * that sees only the order of the locks (ThreadSanitizer, for which a
+ * task is a thread of its own). Only p's thread fills p's ring, so the
+ * room made stays. */
 static void dx_local_push(dx_proc *p, dx_task *t) {
+	dx_task *moved[DX_LOCAL_CAP / 2];
+	uint32_t n = 0;
 	pthread_mutex_lock(&p->mu);
 	if (p->tail - p->head == DX_LOCAL_CAP) {
-		uint32_t n = DX_LOCAL_CAP / 2;
-		pthread_mutex_lock(&dx_sched.mu);
-		for (uint32_t i = 0; i < n; i++) dx_global_push_locked(p->local[(p->head++) % DX_LOCAL_CAP]);
-		pthread_mutex_unlock(&dx_sched.mu);
-		pthread_mutex_unlock(&p->mu);
-		dx_wake_one();
-		pthread_mutex_lock(&p->mu);
+		n = DX_LOCAL_CAP / 2;
+		for (uint32_t i = 0; i < n; i++) moved[i] = p->local[(p->head++) % DX_LOCAL_CAP];
 	}
 	p->local[(p->tail++) % DX_LOCAL_CAP] = t;
 	pthread_mutex_unlock(&p->mu);
+	if (n == 0) return;
+	DX_HANDOFF();
+	pthread_mutex_lock(&dx_sched.mu);
+	for (uint32_t i = 0; i < n; i++) dx_global_push_locked(moved[i]);
+	pthread_mutex_unlock(&dx_sched.mu);
+	dx_wake_one();
 }
 
 static dx_task *dx_local_pop(dx_proc *p) {
@@ -1539,6 +1717,7 @@ static dx_task *dx_steal(dx_proc *p, dx_proc *victim) {
 	for (uint32_t i = 0; i < n; i++) took[i] = victim->local[(victim->head++) % DX_LOCAL_CAP];
 	pthread_mutex_unlock(&victim->mu);
 	if (n == 0) return NULL;
+	DX_HANDOFF();
 	if (n > 1) {
 		pthread_mutex_lock(&p->mu);
 		uint32_t i = 1;
@@ -1581,6 +1760,10 @@ static struct {
 	pthread_cond_t cv;
 	dx_task *head, *tail;
 	bool woken;
+	/* Whether the thread waits, with no task running on it, and how many
+	 * times it stopped waiting (dx_dl_check). */
+	bool asleep;
+	uint64_t gen;
 } dx_host = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 
@@ -1613,7 +1796,10 @@ static void dx_ready(dx_task *t) {
 		old = atomic_exchange(&p->runnext, t);
 		atomic_store_explicit(&p->next_seq, atomic_load_explicit(&p->next_seq, memory_order_relaxed) + 1, memory_order_release);
 	}
-	if (old != NULL) dx_local_push(p, old);
+	if (old != NULL) {
+		DX_HANDOFF();
+		dx_local_push(p, old);
+	}
 	/* Someone else can take the displaced task, or t itself if this
 	 * task runs on for long. */
 	dx_wake_one();
@@ -1689,8 +1875,12 @@ static dx_task *dx_steal_any(dx_proc *p) {
 	for (uint32_t i = 0; i < n; i++) {
 		dx_proc *v = dx_sched.procs[(first + i) % n];
 		if (v == p || dx_ring_seems_empty(v)) continue;
+		dx_sched_count(p, tries);
 		dx_task *t = dx_steal(p, v);
-		if (t != NULL) return t;
+		if (t != NULL) {
+			dx_sched_count(p, steals);
+			return t;
+		}
 	}
 	return NULL;
 }
@@ -1699,6 +1889,8 @@ static dx_task *dx_steal_any(dx_proc *p) {
 
 /* Finds the next task for w: its next slot, its ring, the global queue,
  * then other workers' rings and next slots; spins briefly, then parks. */
+static bool dx_stacks_trim(void);
+
 static dx_task *dx_next_task(dx_proc *p) {
 	int spins = 0;
 	/* Fairness, as Go keeps it: tasks that hand work to each other
@@ -1734,9 +1926,15 @@ static dx_task *dx_next_task(dx_proc *p) {
 		if (dx_stopping()) return NULL;
 		if (spins < DX_SPINS) {
 			spins++;
+			dx_sched_count(p, yields);
 			sched_yield();
 			continue;
 		}
+		/* Nothing to run: before it sleeps, the worker gives back some
+		 * of what a burst of tasks left in the pool of stacks, and
+		 * looks for work again. */
+		if (dx_stacks_trim()) continue;
+		DX_HANDOFF();
 		/* Nothing anywhere. The worker counts itself idle, so that a
 		 * push from here on sends a wake-up, and looks once more for
 		 * what was pushed before and woke nobody. */
@@ -1746,7 +1944,13 @@ static dx_task *dx_next_task(dx_proc *p) {
 			dx_sched.spinning--;
 		}
 		dx_sched.idle++;
+		dx_sched_count(p, parks);
+		/* The last worker to go idle: perhaps every task waits on
+		 * another (dx_dl_kick, off this path). */
+		bool last = dx_sched.idle == dx_sched.nworkers;
 		pthread_mutex_unlock(&dx_sched.mu);
+		if (last) dx_dl_kick();
+		DX_HANDOFF();
 		if (!dx_stopping()) {
 			if (!dx_global_seems_empty()) t = dx_global_take(p);
 			if (t == NULL) t = dx_steal_any(p);
@@ -1755,6 +1959,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 				t = dx_steal_next(p);
 			}
 		}
+		if (t != NULL) DX_HANDOFF();
 		pthread_mutex_lock(&dx_sched.mu);
 		if (t == NULL && p->noted_at != 0) {
 			/* A next slot was filled: the worker sleeps through the grace
@@ -1766,26 +1971,33 @@ static dx_task *dx_next_task(dx_proc *p) {
 				until.tv_sec++;
 				until.tv_nsec -= 1000000000L;
 			}
+			dx_sched.waiting++;
 			while (dx_sched.wakes == 0 && !dx_stopping()) {
 				if (pthread_cond_timedwait(&dx_sched.cv, &dx_sched.mu, &until) != 0) break;
 			}
+			dx_sched.waiting--;
 			if (dx_sched.wakes == 0 && !dx_stopping()) {
 				pthread_mutex_unlock(&dx_sched.mu);
 				while (p->noted_at != 0 && dx_now_ns() - p->noted_at < DX_NEXT_GRACE_NS) dx_cpu_relax();
 				if (p->noted_at != 0) t = dx_steal_next(p);
 				p->noted_at = 0;
+				if (t != NULL) DX_HANDOFF();
 				pthread_mutex_lock(&dx_sched.mu);
 			}
 		}
 		/* Set before the broadcast that is sent under this lock. */
+		dx_sched.waiting++;
 		while (t == NULL && dx_sched.wakes == 0 && !dx_stopping()) pthread_cond_wait(&dx_sched.cv, &dx_sched.mu);
+		dx_sched.waiting--;
 		dx_sched.idle--;
+		dx_sched.gen++;
 		/* A wake-up counted one spinning worker. This one takes it when
 		 * it was woken, and when it leaves with work and no idle worker
 		 * would be left for it. */
 		if (dx_sched.wakes > 0 && (t == NULL || dx_sched.wakes > dx_sched.idle)) {
 			dx_sched.wakes--;
 			p->spinning = true;
+			dx_sched_count(p, woken);
 		}
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (t != NULL) {
@@ -1863,6 +2075,12 @@ static void *dx_stack_alloc(dx_size size) {
 	dx_proc *p = w == NULL ? NULL : w->p;
 	if (p != NULL && p->nstacks > 0) return p->stacks[--p->nstacks];
 	pthread_mutex_lock(&dx_sched.mu);
+	if (dx_sched.nfree == 0 && dx_sched.ncold > 0) {
+		/* One whose pages were given back: they come back as it is used. */
+		void *s = dx_sched.cold_stacks[--dx_sched.ncold];
+		pthread_mutex_unlock(&dx_sched.mu);
+		return s;
+	}
 	if (dx_sched.nfree == 0) {
 		/* A slab is aligned to the stack size, so every stack in it is. */
 		char *m = size > SIZE_MAX / (DX_STACK_SLAB + 1) ? NULL : dx_os_stack_map(size * DX_STACK_SLAB, size);
@@ -1873,8 +2091,14 @@ static void *dx_stack_alloc(dx_size size) {
 		dx_prof_slab(m);
 		dx_lsan_stacks(m, size * DX_STACK_SLAB);
 		if (dx_sched.cfree < DX_STACK_SLAB) {
+			/* Out of memory: the lock released first, as above (#1594). */
+			void **v = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)DX_STACK_SLAB);
+			if (v == NULL) {
+				pthread_mutex_unlock(&dx_sched.mu);
+				dx_panic_cstr("out of memory");
+			}
+			dx_sched.free_stacks = v;
 			dx_sched.cfree = DX_STACK_SLAB;
-			dx_sched.free_stacks = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
 		}
 		for (int i = DX_STACK_SLAB - 1; i >= 0; i--) {
 			dx_sched.free_stacks[dx_sched.nfree++] = m + (dx_size)i * size;
@@ -1901,29 +2125,122 @@ static void dx_stack_free(void *stack, dx_size size) {
 	}
 	pthread_mutex_lock(&dx_sched.mu);
 	if (dx_sched.nfree == dx_sched.cfree) {
-		dx_sched.cfree = dx_sched.cfree ? dx_sched.cfree * 2 : 64;
-		dx_sched.free_stacks = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
+		int cap = dx_sched.cfree ? dx_sched.cfree * 2 : 64;
+		void **v = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)cap);
+		if (v == NULL) {
+			/* No room to keep it: its pages go back to the system and
+			 * the stack is not used again, rather than a panic in a
+			 * task's end (#1594). */
+			pthread_mutex_unlock(&dx_sched.mu);
+			dx_os_stack_release(stack, size);
+			return;
+		}
+		dx_sched.free_stacks = v;
+		dx_sched.cfree = cap;
 	}
 	dx_sched.free_stacks[dx_sched.nfree++] = stack;
+#ifdef DX_SIM
 	bool crowded = dx_sched.nfree > DX_STACK_POOL_KEEP;
 	pthread_mutex_unlock(&dx_sched.mu);
-	/* The pool holds more than a burst of tasks will need again: give
-	 * this stack's pages back to the OS while keeping the mapping, so
-	 * the peak of a spawn storm does not stay resident. */
+	/* One thread runs everything and is never idle between tasks: the
+	 * pages go back here. */
 	if (crowded) dx_os_stack_release(stack, size);
+#else
+	/* Its pages stay for now, however many the pool holds: a worker
+	 * with nothing to do gives them back (dx_stacks_trim). */
+	pthread_mutex_unlock(&dx_sched.mu);
+#endif
 }
 
-/* The first thing a new task runs. The worker it is on may change every
- * time it parks, so the current worker is re-read, never cached. */
-void dx_pad_push(dx_pad *p) {
-	dx_task *t = dx_current();
-	p->prev = t->pads;
-	t->pads = p;
+/* How many stacks a worker gives back before it looks for work again. */
+#define DX_STACK_TRIM 64
+
+/* Gives the pages of some of the pool's stacks back to the system,
+ * keeping their mappings, when the pool holds more than a burst of
+ * tasks will need again, so that the peak of a spawn storm does not
+ * stay resident. A worker calls it when it has found nothing to run,
+ * and one worker at a time: giving a stack's pages back is a system
+ * call that interrupts every processor running the program, and done
+ * as each task of a storm ended (100,000 tasks ending at once, 32
+ * workers) it was a third of the time they took to end and half the
+ * processor time in the kernel (bench/RESULTS.md, 2026-12-07). Reports
+ * whether it gave any back: the caller then looks for work before it
+ * calls again or sleeps. */
+static bool dx_stacks_trim(void) {
+	void *took[DX_STACK_TRIM];
+	int n = 0;
+	pthread_mutex_lock(&dx_sched.mu);
+	if (!dx_sched.trimming) {
+		while (n < DX_STACK_TRIM && dx_sched.nfree > DX_STACK_POOL_KEEP) took[n++] = dx_sched.free_stacks[--dx_sched.nfree];
+		if (n > 0) dx_sched.trimming = true;
+	}
+	pthread_mutex_unlock(&dx_sched.mu);
+	if (n == 0) return false;
+	/* Out of the pool while their pages go: nobody is handed one. */
+	for (int i = 0; i < n; i++) dx_os_stack_release(took[i], dx_sched.stack_size);
+	pthread_mutex_lock(&dx_sched.mu);
+	if (dx_sched.ncold + n > dx_sched.ccold) {
+		int cap = dx_sched.ccold ? dx_sched.ccold * 2 : 64;
+		while (cap < dx_sched.ncold + n) cap *= 2;
+		void **v = realloc(dx_sched.cold_stacks, sizeof(void *) * (dx_size)cap);
+		if (v == NULL) {
+			/* Their pages went back above; without room to list them
+			 * they are not used again (#1594). */
+			dx_sched.trimming = false;
+			pthread_mutex_unlock(&dx_sched.mu);
+			return true;
+		}
+		dx_sched.cold_stacks = v;
+		dx_sched.ccold = cap;
+	}
+	for (int i = 0; i < n; i++) dx_sched.cold_stacks[dx_sched.ncold++] = took[i];
+	dx_sched.trimming = false;
+	pthread_mutex_unlock(&dx_sched.mu);
+	return true;
 }
 
-void dx_pad_pop(void) {
-	dx_task *t = dx_current();
-	t->pads = t->pads->prev;
+/* The head of the running task's stack of pads, the thread's (deox.h):
+ * the scheduler loads it from the task where it switches to one and
+ * saves it back where the task switches out (dx_pads_in, dx_pads_out),
+ * so t->pads holds a task's head only while it is not running. Outside
+ * any task it is empty. */
+#ifdef DX_PADS_INLINE
+__thread dx_pad *dx_pads __attribute__((tls_model("initial-exec")));
+#else
+__thread dx_pad *dx_pads;
+#endif
+
+/* The out-of-line push and pop, which the IR calls, and the code made
+ * where the head is not reached inline: a call, so the thread's head is
+ * read afresh, whichever thread the task is on now. */
+__attribute__((noinline)) void dx_pad_push(dx_pad *p) {
+	p->prev = dx_pads;
+	dx_pads = p;
+}
+
+__attribute__((noinline)) void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
+
+/* Where a worker switches to task t, and where t has switched back: on
+ * the worker's own thread both times. The scrub's mark goes with the
+ * cleanup handlers: the thread's is the running task's, and 0, no entry
+ * active, between tasks (struct dx_task, scrub). */
+static inline void dx_pads_in(dx_task *t) {
+	dx_pads = t->pads;
+	dx_scrub_low = t->scrub;
+}
+static __attribute__((noinline)) dx_pad *dx_pads_now(void) {
+	__asm__ volatile("" ::: "memory");
+	return dx_pads;
+}
+static __attribute__((noinline)) void dx_pads_set(dx_pad *p) {
+	__asm__ volatile("" ::: "memory");
+	dx_pads = p;
+}
+static inline void dx_pads_out(dx_task *t) {
+	t->pads = dx_pads;
+	dx_pads = NULL;
+	t->scrub = dx_scrub_low;
+	dx_scrub_low = 0;
 }
 
 /* Runs every frame's cleanup handler, innermost first. Each handler is
@@ -1931,12 +2248,19 @@ void dx_pad_pop(void) {
  * with the frames above it. Outside any task (before dx_run) there is
  * nothing to run. */
 static void dx_unwind(void) {
+	/* The scrub's mark, which an entry the panic left set, in a frame
+	 * that will not return: a cleanup finds no entry active, so a
+	 * closure's entry scrubs for itself (DX_SCRUB_HELD). */
+	dx_scrub_low = 0;
+	dx_drop_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;
-	dx_task *t = w->current;
-	while (t->pads != NULL) {
-		dx_pad *p = t->pads;
-		t->pads = p->prev;
+	/* The running task's head is the thread's; each pad comes off it
+	 * before its handler runs. Read afresh each time round: a handler
+	 * that parks (a task group's drop) may come back on another thread,
+	 * which the scheduler gives the head. */
+	for (dx_pad *p; (p = dx_pads_now()) != NULL;) {
+		dx_pads_set(p->prev);
 		p->fn(p->frame);
 	}
 }
@@ -2235,8 +2559,29 @@ uintptr_t dx_scrub_floor(uintptr_t sp) {
 	return low + 4096;
 }
 
-/* The mark is the thread's, read afresh on every call: a task that
- * moved is seen where it is. */
+/* The running task's drops (deox_core.h, dx_drops): read afresh on
+ * every call, as the scrub's mark is, so that a task that moved is seen
+ * where it is; a thread outside any task has one of its own. */
+static __thread dx_drops dx_drops_off_task;
+__attribute__((noinline)) dx_drops *dx_drops_now(void) {
+	dx_worker *w = dx_worker_now();
+	dx_task *t = w == NULL ? NULL : w->current;
+	return t == NULL ? &dx_drops_off_task : &t->drops;
+}
+
+/* What a task takes, past the registers its context keeps, which are
+ * the processor's, and the fields only a sanitizer's, a simulation's or
+ * the effects' build adds: what a test pins (testdata/dropdone,
+ * #1677), so that it cannot grow unnoticed. A program with a hundred
+ * thousand tasks touches each byte of it a hundred thousand times. */
+uint64_t dx_task_size(void);
+uint64_t dx_task_size(void) {
+	return (uint64_t)(offsetof(struct dx_task, gpu) + sizeof(struct dx_gpu_group *) - sizeof(dx_ctx));
+}
+
+/* The mark is the running task's, switched with it (dx_pads_in), in a
+ * thread-local read afresh on every call: a task that moved is seen
+ * where it is. */
 __thread uintptr_t dx_scrub_low;
 __attribute__((noinline)) uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low; }
 
@@ -2463,8 +2808,13 @@ static void dx_callback_enter(void (*fn)(void *), void *arg, bool noblock) {
 #endif
 		return;
 	}
-	if (t->foreign == 0) {
-		/* Not called from C after all: already on the task's stack. */
+	uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+	if (t->foreign == 0 || here - (uintptr_t)t->stack < (uintptr_t)t->stack_size) {
+		/* Not called from C after all: already on the task's stack. A
+		 * function written in assembly is called where its caller
+		 * runs and may call an exported one, with a foreign call
+		 * open underneath when its caller is itself a callback: the
+		 * stack this runs on says it, and the count does not. */
 		fn(arg);
 		return;
 	}
@@ -2841,7 +3191,9 @@ static void dx_schedule(void) {
 		w->current = t;
 		t->state = DX_RUNNING;
 		dx_san_to_task(w, t);
+		dx_pads_in(t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
+		dx_pads_out(t);
 		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
@@ -2953,7 +3305,10 @@ static void dx_host_loop(void) {
 	dx_prof_thread_start(DX_THR_WORKER, w);
 	pthread_mutex_lock(&dx_host.mu);
 	for (;;) {
+		dx_host.asleep = true;
 		while (dx_host.head == NULL && !dx_stopping()) pthread_cond_wait(&dx_host.cv, &dx_host.mu);
+		dx_host.asleep = false;
+		dx_host.gen++;
 		if (dx_stopping()) break;
 		dx_task *t = dx_host.head;
 		dx_host.head = t->host_next;
@@ -2965,7 +3320,9 @@ static void dx_host_loop(void) {
 			w->current = t;
 			t->state = DX_RUNNING;
 			dx_san_to_task(w, t);
+			dx_pads_in(t);
 			dx_ctx_switch(&w->ctx, &t->ctx);
+			dx_pads_out(t);
 			dx_san_in_worker(w);
 			w->current = NULL;
 			bool released = t->host == 0;
@@ -2983,7 +3340,10 @@ static void dx_host_loop(void) {
 			}
 			/* It parked, or ended the process (dx_exit). */
 			pthread_mutex_lock(&dx_host.mu);
+			dx_host.asleep = true;
 			while (!dx_host.woken && !dx_stopping()) pthread_cond_wait(&dx_host.cv, &dx_host.mu);
+			dx_host.asleep = false;
+			dx_host.gen++;
 			dx_host.woken = false;
 			pthread_mutex_unlock(&dx_host.mu);
 			if (dx_stopping()) goto end;
@@ -3047,6 +3407,7 @@ bool dx_is_main_thread(void) {
  * a library's start (dx_lib_start) both need first. */
 static dx_size dx_stack_sizes(void) {
 	dx_valgrind = DX_VALGRIND_REQUEST(0, DX_VG_RUNNING_ON_VALGRIND, 0, 0) != 0;
+	if (dx_valgrind) dx_list_track_hook = dx_vg_list_track;
 	/* A power of two, at least twice the check margin: DEOX_STACK
 	 * rounds up. */
 	dx_sched.stack_size = 256 * 1024;
@@ -3074,6 +3435,36 @@ static dx_size dx_stack_sizes(void) {
 }
 
 #ifndef DX_SIM
+/* DEOX_SCHED_STATS's report, at exit, or at a panic, which ends in
+ * abort() and so runs no atexit handler: one line a worker and the
+ * sum. */
+static void dx_sched_report(void) {
+	uint64_t sum[5] = {0};
+	if (dx_sched.procs == NULL) return;
+	fprintf(stderr, "deox: scheduler, %d workers (DEOX_SCHED_STATS)\n", dx_sched.nworkers);
+	for (int i = 0; i < dx_sched.nworkers; i++) {
+		dx_proc *p = dx_sched.procs[i];
+		if (p == NULL) continue; /* a panic while the procs are made */
+		uint64_t v[5] = {
+			atomic_load_explicit(&p->st.yields, memory_order_relaxed),
+			atomic_load_explicit(&p->st.tries, memory_order_relaxed),
+			atomic_load_explicit(&p->st.steals, memory_order_relaxed),
+			atomic_load_explicit(&p->st.parks, memory_order_relaxed),
+			atomic_load_explicit(&p->st.woken, memory_order_relaxed),
+		};
+		for (int k = 0; k < 5; k++) sum[k] += v[k];
+		fprintf(stderr, "  worker %d: yields %llu, steal tries %llu, steals %llu, parks %llu, woken %llu\n", i,
+		        (unsigned long long)v[0], (unsigned long long)v[1], (unsigned long long)v[2], (unsigned long long)v[3], (unsigned long long)v[4]);
+	}
+	fprintf(stderr, "  all: yields %llu, steal tries %llu, steals %llu, parks %llu, woken %llu, wake signals %llu\n",
+	        (unsigned long long)sum[0], (unsigned long long)sum[1], (unsigned long long)sum[2], (unsigned long long)sum[3], (unsigned long long)sum[4],
+	        (unsigned long long)atomic_load_explicit(&dx_sched_signals, memory_order_relaxed));
+}
+
+static void dx_sched_report_if(void) {
+	if (dx_sched_stats) dx_sched_report();
+}
+
 /* The procs and their workers, the poller and the timer: the scheduler
  * with nothing to run yet. The workers are returned for the caller to
  * give threads to; none is running. */
@@ -3086,6 +3477,8 @@ static dx_worker **dx_sched_init(void) {
 		if (v > 0) n = v;
 	}
 	if (n < 1) n = 1;
+	env = getenv("DEOX_SCHED_STATS");
+	dx_sched_stats = env != NULL && env[0] != '\0' && strcmp(env, "0") != 0;
 	dx_sched.nworkers = n;
 	dx_sched.procs = calloc((dx_size)n, sizeof(dx_proc *));
 	dx_worker **workers = calloc((dx_size)n, sizeof(dx_worker *));
@@ -3114,13 +3507,14 @@ static dx_worker **dx_sched_init(void) {
 	env = getenv("DEOX_MAX_THREADS");
 	if (env != NULL && atoi(env) > 0) dx_mon.max_threads = atoi(env);
 	if (dx_mon.max_threads < n) dx_mon.max_threads = n;
-	dx_mon.seen = calloc((dx_size)n, sizeof *dx_mon.seen);
+	dx_mon.seen = dx_xcalloc((dx_size)n, sizeof *dx_mon.seen);
 	dx_mon.streak = calloc((dx_size)n, sizeof *dx_mon.streak);
 	dx_stop.n = n + 3;
 	dx_stop.threads = calloc((dx_size)dx_mon.max_threads + 3, sizeof(dx_rt_thread));
 	if (dx_mon.seen == NULL || dx_mon.streak == NULL || dx_stop.threads == NULL) dx_panic_cstr("out of memory");
 	dx_poll_init();
 	dx_timer_init();
+	if (dx_sched_stats) atexit(dx_sched_report);
 	return workers;
 }
 
@@ -3377,14 +3771,26 @@ static bool dx_bt_upper(char c) { return c >= 'A' && c <= 'Z'; }
  * two ways is given the likelier. Returns false for what is not a
  * function of the program: the runtime, the helpers, the handlers. */
 static bool dx_bt_demangle(const char *sym, dx_bt_buf *b) {
-	/* A compiler that moves the unlikely part of a function out of
-	 * line names the piece after it, f.cold or f.cold.1 (clang on
-	 * macOS does for the path that panics): it is still f. */
+	/* A compiler that makes a copy or a piece of a function names it
+	 * after the function and a suffix: f.cold or f.cold.1 for the
+	 * unlikely part moved out of line (clang on macOS does for the
+	 * path that panics), f.part.0 for what GCC's partial inlining
+	 * leaves, f.isra.0 and f.constprop.0 for its specialised copies,
+	 * f.llvm.N for LLVM's. A name of the generator's has no dot, so
+	 * all of it is still f. */
 	char whole[512];
-	const char *cold = strstr(sym, ".cold");
-	if (cold != NULL && (size_t)(cold - sym) < sizeof whole) {
-		memcpy(whole, sym, (size_t)(cold - sym));
-		whole[cold - sym] = '\0';
+	const char *dot = strchr(sym, '.');
+	if (dot != NULL && (size_t)(dot - sym) < sizeof whole) {
+		memcpy(whole, sym, (size_t)(dot - sym));
+		whole[dot - sym] = '\0';
+		sym = whole;
+	}
+	/* A drop method compiled to run where its value is, for the cycle
+	 * collector's first phase (gen.go, inPlaceDrop): it is the drop. */
+	const char *inplace = strstr(sym, "_inplace");
+	if (inplace != NULL && inplace[8] == '\0' && (size_t)(inplace - sym) < sizeof whole) {
+		memmove(whole, sym, (size_t)(inplace - sym));
+		whole[inplace - sym] = '\0';
 		sym = whole;
 	}
 	dx_bt_prefix(&sym, "ll_"); /* the LLVM backend's definitions */
@@ -3903,7 +4309,59 @@ static void dx_bt_lines(const dx_bt_image *im, dx_bt_frame *fr, int n, bool sort
 #include <dlfcn.h>
 #endif
 
+/* A run of the same frame, a recursion that overflowed the stack, is
+ * written once and counted: the frame just written at [mark, b->len)
+ * is taken back when it is the one before it, and the count is written
+ * when the run ends (dx_bt_fold_end). */
+typedef struct {
+	size_t at, len; /* the last frame written */
+	int more;       /* how many more of it were taken back */
+} dx_bt_fold;
+
+static void dx_bt_fold_end(dx_bt_buf *b, dx_bt_fold *f) {
+	if (f->more == 0) return;
+	char num[64];
+	snprintf(num, sizeof num, "  ... the frame above %d more time%s\n", f->more, f->more == 1 ? "" : "s");
+	dx_bt_puts(b, num);
+	f->more = 0;
+	f->len = 0;
+}
+
+static void dx_bt_folded(dx_bt_buf *b, dx_bt_fold *f, size_t mark) {
+	size_t len = b->len - mark;
+	/* The builtin assert is where its panic is raised, not where the
+	 * assertion is: its caller is the first frame to read. */
+	static const char builtin[] = "  at assert\n";
+	if (mark == 0 && len == sizeof builtin - 1 && memcmp(b->p, builtin, len) == 0) {
+		b->len = 0;
+		return;
+	}
+	if (f->len == len && f->more >= 0 && memcmp(b->p + f->at, b->p + mark, len) == 0) {
+		b->len = mark;
+		f->more++;
+		return;
+	}
+	if (f->more > 0) {
+		/* The new frame moves down past the count. */
+		char line[512];
+		if (len > sizeof line) len = sizeof line;
+		memcpy(line, b->p + mark, len);
+		b->len = mark;
+		dx_bt_fold_end(b, f);
+		mark = b->len;
+		dx_bt_put(b, line, len);
+	}
+	f->at = mark;
+	f->len = b->len - mark;
+}
+
+/* Set by the deadlock check (dx_dl_check) before it panics: the stack
+ * then is the timer thread's, which says nothing of the program; the
+ * task dump printed before the panic is what does. */
+static _Atomic int dx_bt_none;
+
 static void dx_backtrace(void) {
+	if (atomic_load(&dx_bt_none)) return;
 	const char *env = getenv("DEOX_BACKTRACE");
 	if (env != NULL && strcmp(env, "0") == 0) return;
 	void *pcs[DX_BT_MAX];
@@ -3916,6 +4374,7 @@ static void dx_backtrace(void) {
 	static char text[16384];
 	if (pthread_mutex_trylock(&mu) != 0) return;
 	dx_bt_buf b = { text, 0, sizeof text };
+	dx_bt_fold fold = { 0, 0, 0 };
 #if defined(DX_BT_ELF)
 	static dx_bt_frame fr[DX_BT_MAX];
 	static dx_bt_image im;
@@ -3955,6 +4414,7 @@ static void dx_backtrace(void) {
 				dx_bt_puts(&b, num);
 			}
 			dx_bt_puts(&b, "\n");
+			dx_bt_folded(&b, &fold, mark);
 		}
 	}
 	dx_bt_close(&im);
@@ -4000,8 +4460,10 @@ static void dx_backtrace(void) {
 		}
 #endif
 		dx_bt_puts(&b, "\n");
+		dx_bt_folded(&b, &fold, mark);
 	}
 #endif
+	dx_bt_fold_end(&b, &fold);
 	if (b.len > 0 && n == DX_BT_MAX) dx_bt_puts(&b, "  ...\n"); /* the innermost frames only */
 	if (b.len > 0) dx_write_raw(2, b.p, b.len);
 	pthread_mutex_unlock(&mu);
@@ -4025,36 +4487,42 @@ struct dx_waiter {
 	int index;
 	bool ok; /* set by the waker: a value arrived (false: closed) */
 	dx_waiter *next;
+	/* The queue is linked both ways, so that a select withdraws a waiter
+	 * without walking to it: a scope's stop channel has a waiter for
+	 * every task of the scope that is parked. queued says the waiter is
+	 * in a queue. */
+	dx_waiter *prev;
+	bool queued;
 };
 
 static void dx_wq_push(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
 	w->next = NULL;
+	w->prev = *tail;
+	w->queued = true;
 	if (*tail) (*tail)->next = w; else *head = w;
 	*tail = w;
 }
 
+/* dx_wq_remove takes w out of the queue it is in, if it is in one, in
+ * constant time. */
 static void dx_wq_remove(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
-	dx_waiter *prev = NULL;
-	for (dx_waiter *x = *head; x; prev = x, x = x->next) {
-		if (x != w) continue;
-		if (prev) prev->next = x->next; else *head = x->next;
-		if (*tail == x) *tail = prev;
-		return;
-	}
+	if (!w->queued) return;
+	if (w->prev) w->prev->next = w->next; else *head = w->next;
+	if (w->next) w->next->prev = w->prev; else *tail = w->prev;
+	w->next = w->prev = NULL;
+	w->queued = false;
 }
 
 /* dx_wq_claim pops the first waiter whose select (if any) has not fired. */
 static dx_waiter *dx_wq_claim(dx_waiter **head, dx_waiter **tail) {
-	dx_waiter *prev = NULL;
-	for (dx_waiter *w = *head; w; prev = w, w = w->next) {
+	for (dx_waiter *w = *head; w; w = w->next) {
 		if (w->sel) {
 			int expected = 0;
 			if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
 				continue;
 			w->sel->index = w->index;
 		}
-		if (prev) prev->next = w->next; else *head = w->next;
-		if (*tail == w) *tail = prev;
+		dx_wq_remove(head, tail, w);
 		return w;
 	}
 	return NULL;
@@ -4219,7 +4687,7 @@ void dx_chan_drop(dx_chan *c) {
 	if (c->drop_elem != NULL) {
 		while (c->len > 0) {
 			char tmp[256];
-			void *p = c->elem <= sizeof tmp ? (void *)tmp : malloc(c->elem);
+			void *p = c->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(c->elem);
 			dx_chan_take(c, p);
 			c->drop_elem(p);
 			if (p != (void *)tmp) free(p);
@@ -4268,7 +4736,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		return -1;
 	}
 	char tmp[64];
-	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	/* A few cases, as a receive or a send in a scope makes, need no
 	 * allocation. */
 	dx_chan *lbuf[4];
@@ -4277,7 +4745,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	bool small = nc <= 4;
 	/* Lock every channel once, in address order, so readiness is judged
 	 * atomically and the park cannot miss a wake-up. */
-	dx_chan **locks = small ? lbuf : malloc(sizeof(dx_chan *) * (dx_size)nc);
+	dx_chan **locks = small ? lbuf : dx_xmalloc(sizeof(dx_chan *) * (dx_size)nc);
 	int nl = 0;
 	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
 	if (stop != NULL) locks[nl++] = stop;
@@ -4330,7 +4798,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = small ? wbuf : calloc((dx_size)nc, sizeof *ws);
+	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
@@ -4342,7 +4810,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	pthread_mutex_t **mus = small ? mbuf : malloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
+	pthread_mutex_t **mus = small ? mbuf : dx_xmalloc(sizeof(pthread_mutex_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	/* A send or a receive in a task of a scope or a group waits on its
 	 * channel and on the task's stop: it is shown as the send or the
@@ -4398,14 +4866,15 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 /* ------------------------------------------------------------------ */
 /* os                                                                  */
 
+static char *dx_cstr(dx_string s); /* below, with the other file operations */
+
 int dx_rt_open(dx_string path, int *fd_out) {
 #ifdef DX_SIM
 	int fe = dx_sim_disk_fault(DX_DISK_OPEN, -1);
 	if (fe) return fe;
 #endif
-	char *cpath = malloc(path.len + 1);
-	memcpy(cpath, dx_str_data(path), path.len);
-	cpath[path.len] = 0;
+	char *cpath = dx_cstr(path);
+	if (cpath == NULL) return EINVAL;
 	int fd = open(cpath, O_RDONLY | O_CLOEXEC);
 	int e = errno;
 	free(cpath);
@@ -4716,6 +5185,7 @@ __attribute__((noreturn)) static void dx_sim_no_wait(void) {
 static int dx_sim_listen(dx_string addr, int *fd_out);
 static int dx_sim_accept(int lfd, int *fd_out, dx_chan *stop);
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop);
+static int dx_sim_lookup(dx_string addr, dx_string *out);
 static int dx_sim_read(int fd, dx_size max, dx_string *out, dx_chan *stop);
 static int dx_sim_write(int fd, dx_string data, dx_chan *stop);
 static void dx_sim_close(int fd);
@@ -4788,7 +5258,7 @@ int dx_wait_fd_or(int fd, int events, dx_chan *stop) {
 	if (stop == NULL) stop = dx_task_stop();
 	if (stop == NULL) return dx_wait_fd(fd, events);
 	char tmp[64];
-	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	pthread_mutex_lock(&stop->mu);
 	int r = dx_recv_now(stop, buf);
 	if (r != 0) {
@@ -5012,6 +5482,51 @@ static int dx_dns_lookup(char *buf, const char *host, const char *port, const st
 	return rc;
 }
 
+/* Whether host's last label, after a trailing dot if there is one, is
+ * a number, decimal or 0x hexadecimal, as the URL standard's host
+ * parser asks: such a host is an IPv4 address or invalid, never a name,
+ * since no top-level domain is a number. */
+static bool dx_ends_in_number(const char *host) {
+	size_t n = strlen(host);
+	if (n > 0 && host[n - 1] == '.') n--;
+	size_t start = n;
+	while (start > 0 && host[start - 1] != '.') start--;
+	const char *l = host + start;
+	size_t len = n - start;
+	if (len == 0) return false;
+	size_t i = 0;
+	bool hex = len >= 2 && l[0] == '0' && (l[1] == 'x' || l[1] == 'X');
+	if (hex) i = 2;
+	for (; i < len; i++) {
+		if (hex ? !isxdigit((unsigned char)l[i]) : !isdigit((unsigned char)l[i])) return false;
+	}
+	return true;
+}
+
+/* A host that ends in a number (dx_ends_in_number) is an IPv4 address
+ * or malformed (#1457): EINVAL unless it is four decimal bytes, each 0
+ * to 255 with no leading zero, with the one trailing dot a URL allows
+ * taken off here, in place. 0 for any other host, which is a name.
+ * Parsed here rather than by inet_pton, which bionic's lets take 01 as
+ * a byte and glibc's does not. */
+static int dx_check_ipv4_literal(char *host) {
+	if (!dx_ends_in_number(host)) return 0;
+	size_t n = strlen(host);
+	if (n > 0 && host[n - 1] == '.') host[n - 1] = 0;
+	const char *p = host;
+	for (int part = 0; part < 4; part++) {
+		if (part > 0 && *p++ != '.') return EINVAL;
+		int v = 0, digits = 0;
+		while (*p >= '0' && *p <= '9') {
+			if (digits > 0 && v == 0) return EINVAL;
+			v = v * 10 + (*p++ - '0');
+			if (++digits > 3 || v > 255) return EINVAL;
+		}
+		if (digits == 0) return EINVAL;
+	}
+	return *p == 0 ? 0 : EINVAL;
+}
+
 /* dx_resolve parses "host:port" into a socket address. An IPv6
  * address stands in brackets, "[::1]:80", as in a URL: without them
  * nothing says which colon ends the host, so a bare one is refused, and
@@ -5026,7 +5541,8 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 	if (s == NULL) dx_panic_cstr("out of memory");
 	memcpy(s, dx_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	const char *host, *port;
+	char *host;
+	const char *port;
 	bool v6 = s[0] == '[';
 	if (v6) {
 		char *end = strchr(s, ']');
@@ -5049,7 +5565,7 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 			return EINVAL;
 		}
 		*colon = 0;
-		host = s[0] ? s : "0.0.0.0";
+		host = s[0] ? s : (char *)"0.0.0.0";
 		port = colon + 1;
 	}
 	size_t nd = strspn(port, "0123456789");
@@ -5058,6 +5574,14 @@ static int dx_resolve_all(dx_string addr, struct addrinfo **out, dx_chan *stop) 
 		return EINVAL;
 	}
 	if (port[0] == 0) port = "0";
+	/* An IPv4 address or nothing: no name ends in a number, and the
+	 * resolver's parse takes 1.2.3, 127.1 and 0x7f.0.0.1 as inet_aton
+	 * does; the address is the dotted decimal of four bytes, and a
+	 * lookup is never asked. "0.0.0.0" is no buffer's, and passes. */
+	if (!v6 && s[0] != 0 && dx_check_ipv4_literal(host) != 0) {
+		free(s);
+		return EINVAL;
+	}
 	struct addrinfo hints = {0}, *res = NULL;
 	hints.ai_family = v6 ? AF_INET6 : AF_UNSPEC;
 	hints.ai_socktype = SOCK_STREAM;
@@ -5146,7 +5670,7 @@ static bool dx_stop_fired(dx_chan *stop) {
 	if (stop == NULL) stop = dx_task_stop();
 	if (stop == NULL) return false;
 	char tmp[64];
-	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *buf = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	pthread_mutex_lock(&stop->mu);
 	int r = dx_recv_now(stop, buf);
 	pthread_mutex_unlock(&stop->mu);
@@ -5242,6 +5766,51 @@ int dx_rt_dial(dx_string addr, int *fd_out, dx_chan *stop) {
 	}
 	freeaddrinfo(res);
 	return e == 0 || e == ECANCELED ? e : first;
+}
+
+/* net.lookup: the addresses dx_rt_dial would try for addr, in its
+ * order, each as its length, 4 or 16, then its bytes in network order.
+ * One address for each that getaddrinfo gives, the same one twice not
+ * repeated. */
+int dx_rt_lookup(dx_string addr, dx_string *out, dx_chan *stop) {
+	/* An empty host is every interface to listen on, and no host to
+	 * look up. */
+	if (addr.len == 0 || dx_str_data(addr)[0] == ':') return EINVAL;
+#ifdef DX_SIM
+	/* What the simulator's dial reaches, never the system's resolver. */
+	DX_UNUSED(stop);
+	return dx_sim_lookup(addr, out);
+#endif
+	struct addrinfo *res;
+	int e = dx_resolve_all(addr, &res, stop);
+	if (e) return e;
+	dx_sb sb = dx_sb_new();
+	for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
+		const unsigned char *b;
+		unsigned char n;
+		if (ai->ai_family == AF_INET) {
+			b = (const unsigned char *)&((struct sockaddr_in *)ai->ai_addr)->sin_addr;
+			n = 4;
+		} else if (ai->ai_family == AF_INET6) {
+			b = (const unsigned char *)&((struct sockaddr_in6 *)ai->ai_addr)->sin6_addr;
+			n = 16;
+		} else {
+			continue;
+		}
+		/* Already given, at the same length. */
+		bool seen = false;
+		for (dx_size at = 0; at + 1 + n <= sb.len && !seen; ) {
+			unsigned char m = (unsigned char)sb.data[at];
+			if (m == n && memcmp(sb.data + at + 1, b, n) == 0) seen = true;
+			at += 1 + m;
+		}
+		if (seen) continue;
+		dx_sb_push_byte(&sb, n);
+		for (int i = 0; i < n; i++) dx_sb_push_byte(&sb, b[i]);
+	}
+	freeaddrinfo(res);
+	*out = dx_sb_into_string(&sb);
+	return 0;
 }
 
 int dx_rt_read(int fd, dx_size max, dx_string *out, dx_chan *stop) {
@@ -5864,7 +6433,8 @@ static int dx_sim_parse(dx_string addr, dx_simaddr *a) {
 	char s[300];
 	memcpy(s, dx_str_data(addr), addr.len);
 	s[addr.len] = 0;
-	const char *host, *port;
+	char *host;
+	const char *port;
 	bool v6 = s[0] == '[';
 	if (v6) {
 		char *end = strchr(s, ']');
@@ -5876,11 +6446,13 @@ static int dx_sim_parse(dx_string addr, dx_simaddr *a) {
 		char *colon = strrchr(s, ':');
 		if (colon == NULL || strchr(s, ':') != colon) return EINVAL;
 		*colon = 0;
-		host = s[0] ? s : "0.0.0.0";
+		host = s[0] ? s : (char *)"0.0.0.0";
 		port = colon + 1;
 	}
 	size_t nd = strspn(port, "0123456789");
 	if (port[nd] != 0 || nd > 5 || atoi(port) > 65535) return EINVAL;
+	/* As dx_resolve_all: a host that ends in a number is an address. */
+	if (!v6 && s[0] != 0 && dx_check_ipv4_literal(host) != 0) return EINVAL;
 	a->port = atoi(port);
 	unsigned char bin[16];
 	if (v6) {
@@ -6062,6 +6634,35 @@ static void dx_ss_refuse(dx_simsock *c) {
 	dialer->reset = true;
 	dx_ss_kick(dialer);
 	dx_ss_unref(dialer);
+}
+
+/* net.lookup under the simulator: the hosts a dial of addr tries
+ * (dx_sim_hosts), "localhost" being the task's own host, encoded as
+ * dx_rt_lookup encodes them; a host that is a name the simulator knows
+ * and not an address has no bytes to give, and is left out. ENOENT when
+ * none is left, as dial has it for a name nobody bound. */
+static int dx_sim_lookup(dx_string addr, dx_string *out) {
+	dx_simaddr a;
+	int e = dx_sim_parse(addr, &a);
+	if (e) return e;
+	const char *hosts[2];
+	int nh = dx_sim_hosts(&a, hosts);
+	dx_sb sb = dx_sb_new();
+	for (int i = 0; i < nh; i++) {
+		unsigned char b[16];
+		int n = 0;
+		if (inet_pton(AF_INET, hosts[i], b) == 1) n = 4;
+		else if (inet_pton(AF_INET6, hosts[i], b) == 1) n = 16;
+		if (n == 0) continue;
+		dx_sb_push_byte(&sb, (char)n);
+		for (int j = 0; j < n; j++) dx_sb_push_byte(&sb, (char)b[j]);
+	}
+	if (sb.len == 0) {
+		free(sb.data);
+		return ENOENT;
+	}
+	*out = dx_sb_into_string(&sb);
+	return 0;
 }
 
 static int dx_sim_dial(dx_string addr, int *fd_out, dx_chan *stop) {
@@ -6619,12 +7220,214 @@ static void dx_mon_kick(void) {
 	pthread_mutex_unlock(&dx_timer_mu);
 }
 
+/* Deadlocks (SPEC §11.16): the program is ended, as a panic ends it,
+ * when every task waits on another and nothing outside the tasks can
+ * wake one. This is a proof, not a guess: whatever the check cannot see
+ * keeps it silent. The ways a parked task is woken are these, and each
+ * is read below:
+ *
+ *   another task                  every worker waiting on dx_sched.cv,
+ *                                 every queue empty, and no worker left
+ *                                 idle meanwhile (dx_sched.gen); a
+ *                                 worker counted idle that is not yet
+ *                                 waiting is in its last look and may
+ *                                 hold a task no queue shows, and the
+ *                                 check is made again later
+ *   a task back from C            no thread in a foreign call: every
+ *                                 worker thread idle or spare
+ *   the timer thread              no timer armed (a sleep, time.after, a
+ *                                 Ticker, a scope's deadline); the check
+ *                                 runs on that thread, so none is firing
+ *   the poller                    no task waits on a descriptor (sockets,
+ *                                 pipes, stdin, a child's pidfd, the
+ *                                 signal pipe), read under dx_poll_mu,
+ *                                 which the poller readies under
+ *   the resolver's threads        none left (dx_dns.threads)
+ *   the program's first thread    asleep, with nothing for it
+ *   a thread of C's own           never, once a unit gave C a way in
+ *                                 (dx_note_c_faces)
+ *   a signal                      never, once the program asked for one
+ *                                 (os.notify, dx_signals_heard), on every
+ *                                 platform
+ *
+ * The invariant. A task made runnable is somewhere until a worker runs
+ * it, and the check must see it wherever it is. Each place, and what
+ * the check reads that rules it out (every count under its lock):
+ *
+ *   the global queue              dx_sched.head, under dx_sched.mu
+ *   a worker's ring               p->tail != p->head, under p->mu
+ *   a worker's next slot          p->runnext
+ *   a proc in a foreign call      p->status
+ *   a worker's hand: after any    the worker is not idle (dx_sched.idle
+ *     take (its own slot or       < nworkers), or it is counted idle and
+ *     ring, the global queue, a   is in its last look or its grace look,
+ *     steal of a ring or a slot)  outside dx_sched.mu, and not waiting:
+ *                                 dx_sched.waiting < nworkers. A worker
+ *                                 enters and leaves the wait on cv only
+ *                                 under dx_sched.mu, and leaves it with
+ *                                 idle-- and gen++ in that same hold
+ *   a thief's other half          dx_steal's took[]: its thief's hand
+ *   a full ring's half moved      dx_local_push's moved[]: pushed by a
+ *     to the global queue         running task, so its worker is not idle
+ *   a next slot's task displaced  dx_ready's old: readied by a running
+ *                                 task, the same
+ *   the timer thread's hand       none during the check, which runs on
+ *                                 that thread between fires
+ *   the poller's hand             none: it readies under dx_poll_mu,
+ *                                 which the check takes
+ *   a thread back from C          counted in dx_mon.nthreads, neither
+ *                                 idle nor a spare
+ *   the first thread              dx_host.head and woken, under
+ *                                 dx_host.mu, with dx_host.gen read twice
+ *   a wake-up sent, not taken     dx_sched.wakes; a spinning worker,
+ *                                 dx_sched.spinning
+ *   the timer heap                dx_ntimers == 0, read by the caller
+ *                                 under dx_timer_mu, which is held until
+ *                                 the first read of dx_sched.gen: inside
+ *                                 the generation's window
+ *
+ * Each is read under its lock in turn; dx_sched.gen read first and last
+ * says no worker left the wait between. A worker counted idle and not
+ * waiting makes the check look again after the delay. Built with
+ * -DDX_DL_INJECT, every hand-off above that a thread can hold across a
+ * lock pauses at random (DX_HANDOFF), and TestDeadlock runs a busy
+ * program so on two and three workers: none may be reported.
+ *
+ * A new way to park or to wake a task from outside the tasks registers
+ * here: a condition in dx_dl_check that holds only while nothing of it
+ * is pending, read under the lock its waker readies under. A new place
+ * where a runnable task can be outside a queue registers in the
+ * invariant above, with its DX_HANDOFF.
+ *
+ * The check costs the tasks nothing: the last worker to go idle asks
+ * for it (dx_dl_kick), and it runs on the timer thread a moment later,
+ * once for any number of asks meanwhile. Under simulation, and in a
+ * library, whose host may call in, there is none. */
+static _Atomic int dx_c_faces;
+void dx_note_c_faces(void) { atomic_store(&dx_c_faces, 1); }
+
+/* Set for good by the first os.notify, on every platform: a signal may
+ * come at any time, and where it comes in on a thread of the system's
+ * own (a console handler on Windows) no wait of a task's shows it. */
+static _Atomic int dx_signals_heard;
+
+#define DX_DL_DELAY_NS 20000000 /* from the ask to the check */
+
+#if !defined(DX_SIM) && !defined(DX_LIB)
+static _Atomic int dx_dl_asked;
+
+static void dx_dl_kick(void) {
+	if (atomic_load(&dx_c_faces) || atomic_exchange(&dx_dl_asked, 1)) return;
+	pthread_mutex_lock(&dx_timer_mu);
+	pthread_cond_signal(&dx_timer_cv);
+	pthread_mutex_unlock(&dx_timer_mu);
+}
+
+static void dx_dump_run(void);
+
+/* On the timer thread, with dx_timer_mu held and no timer armed: ends
+ * the process when the tasks are deadlocked. Every lock is taken alone,
+ * in turn: what each reading proves holds until a task runs, and the
+ * generation read first and last says none did. */
+static void dx_dl_check(void) {
+	if (atomic_load(&dx_c_faces) || atomic_load(&dx_signals_heard) || dx_stopping() || dx_dump_active()) return;
+	bool dead = false;
+	/* Every worker idle, and one not yet waiting: it is in its last
+	 * look for work, outside dx_sched.mu, where a task it took is in no
+	 * queue and the generation has not moved. Looked at again later. */
+	bool again = false;
+	/* The generation is read before dx_timer_mu is let go, so that the
+	 * timer heap, found empty under it by the caller, is read inside the
+	 * window the generation closes: a task that arms a timer after this
+	 * runs on a worker that was not waiting here, or that left the wait
+	 * and moved the generation. Read after the unlock instead, a sleep
+	 * pushed in between, by a task whose worker then waits, went unseen
+	 * (the main lane's review of #1283). The order dx_timer_mu, then
+	 * dx_sched.mu, is the timer thread's already (dx_timer_fire,
+	 * dx_ready, dx_global_push). */
+	pthread_mutex_lock(&dx_sched.mu);
+	uint64_t gen = dx_sched.gen;
+	bool idle = dx_sched.idle == dx_sched.nworkers;
+	again = idle && dx_sched.waiting != dx_sched.nworkers;
+	pthread_mutex_unlock(&dx_sched.mu);
+	pthread_mutex_unlock(&dx_timer_mu);
+	DX_HANDOFF();
+	if (!idle || again) goto out;
+	/* Nothing waits on a descriptor. */
+	pthread_mutex_lock(&dx_poll_mu);
+	bool fds = false;
+	for (int fd = 0; fd < dx_nfds && !fds; fd++) fds = dx_fds[fd].q[0] != NULL || dx_fds[fd].q[1] != NULL;
+	pthread_mutex_unlock(&dx_poll_mu);
+	if (fds) goto out;
+	/* No lookup under way. */
+	pthread_mutex_lock(&dx_dns.mu);
+	int dns = dx_dns.threads;
+	pthread_mutex_unlock(&dx_dns.mu);
+	if (dns != 0) goto out;
+	/* The first thread waits, with nothing for it. */
+	pthread_mutex_lock(&dx_host.mu);
+	bool host = dx_host.asleep && dx_host.head == NULL && !dx_host.woken;
+	uint64_t hgen = dx_host.gen;
+	pthread_mutex_unlock(&dx_host.mu);
+	if (!host) goto out;
+	/* No thread in a foreign call: every worker thread is idle or a
+	 * spare, and no proc waits for one. */
+	pthread_mutex_lock(&dx_mon.mu);
+	int nspares = 0;
+	for (dx_worker *w = dx_mon.spares; w != NULL; w = w->spare_next) nspares++;
+	int nthreads = dx_mon.nthreads;
+	bool pending = dx_mon.pending != NULL;
+	pthread_mutex_unlock(&dx_mon.mu);
+	if (pending) goto out;
+	/* Nothing runnable, and still no worker has left the idle state. */
+	pthread_mutex_lock(&dx_sched.mu);
+	bool still = dx_sched.gen == gen && dx_sched.idle == dx_sched.nworkers && dx_sched.idle + nspares == nthreads &&
+		dx_sched.head == NULL && dx_sched.wakes == 0 && dx_sched.spinning == 0;
+	if (still && dx_sched.waiting != dx_sched.nworkers) {
+		still = false;
+		again = true;
+	}
+	for (int i = 0; i < dx_sched.nworkers && still; i++) {
+		dx_proc *p = dx_sched.procs[i];
+		pthread_mutex_lock(&p->mu);
+		if (p->tail != p->head) still = false;
+		pthread_mutex_unlock(&p->mu);
+		if (atomic_load(&p->runnext) != NULL || atomic_load(&p->status) != 0) still = false;
+	}
+	pthread_mutex_unlock(&dx_sched.mu);
+	if (!still) goto out;
+	pthread_mutex_lock(&dx_host.mu);
+	dead = dx_host.asleep && dx_host.gen == hgen && dx_host.head == NULL && !dx_host.woken;
+	pthread_mutex_unlock(&dx_host.mu);
+out:
+	if (again) atomic_store(&dx_dl_asked, 1);
+	/* The two flags set for good by running code, re-read after the
+	 * window: os.notify on Windows sets dx_signals_heard and waits on a
+	 * channel, with no descriptor for the poller to show, and its
+	 * worker can go idle with the generation unmoved (the main lane's
+	 * review of #1283). */
+	if (dead && !atomic_load(&dx_c_faces) && !atomic_load(&dx_signals_heard) && !dx_stopping()) {
+#if !defined(DX_OS_NO_PROFILER)
+		fflush(stdout);
+		dx_dump_run();
+#endif
+		/* The tasks are in the dump; this thread's stack is not theirs. */
+		atomic_store(&dx_bt_none, 1);
+		dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+	}
+	pthread_mutex_lock(&dx_timer_mu);
+}
+#else
+static void dx_dl_kick(void) { }
+#endif
+
 static void *dx_timer_main(void *p) {
 	DX_UNUSED(p);
 	dx_on_timer_thread = true;
 	dx_prof_thread_start(DX_THR_TIMER, NULL);
 	int64_t scan_at = 0; /* when the monitor looks next, or 0 */
 	bool lull = false;   /* the last look found nothing to watch */
+	int64_t dl_at = 0;   /* when to look for a deadlock, or 0 */
 	pthread_mutex_lock(&dx_timer_mu);
 	for (;;) {
 		if (dx_stopping()) break;
@@ -6635,6 +7438,17 @@ static void *dx_timer_main(void *p) {
 			dx_timer_fire(t, now);
 			continue;
 		}
+#if !defined(DX_SIM) && !defined(DX_LIB)
+		if (dl_at == 0 && atomic_load(&dx_dl_asked)) dl_at = now + DX_DL_DELAY_NS;
+		if (dl_at != 0 && dl_at <= now) {
+			/* Asked again from here on: a worker that goes idle after
+			 * this look asks for the next. */
+			dl_at = 0;
+			atomic_store(&dx_dl_asked, 0);
+			if (dx_ntimers == 0) dx_dl_check();
+			continue;
+		}
+#endif
 		if (atomic_exchange(&dx_mon.kicked, 0)) scan_at = now;
 		if (scan_at != 0 && scan_at <= now) {
 			/* The scan takes other locks and may start a thread. */
@@ -6661,11 +7475,12 @@ static void *dx_timer_main(void *p) {
 			scan_at = again == 0 ? 0 : dx_now_ns() + again;
 			continue;
 		}
-		if (dx_ntimers == 0 && scan_at == 0) {
+		if (dx_ntimers == 0 && scan_at == 0 && dl_at == 0) {
 			pthread_cond_wait(&dx_timer_cv, &dx_timer_mu);
 			continue;
 		}
-		int64_t wait = scan_at != 0 ? scan_at - now : dx_timers[0]->deadline - now;
+		int64_t wait = scan_at != 0 ? scan_at - now : dl_at != 0 ? dl_at - now : dx_timers[0]->deadline - now;
+		if (dl_at != 0 && dl_at - now < wait) wait = dl_at - now;
 		if (dx_ntimers > 0 && dx_timers[0]->deadline - now < wait) wait = dx_timers[0]->deadline - now;
 		struct timespec until;
 		clock_gettime(CLOCK_REALTIME, &until);
@@ -6737,7 +7552,7 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 	dx_chan *lo = nc == 2 && b < a ? b : a, *hi = nc == 2 ? (lo == a ? b : a) : NULL;
 	char tmp[2][64];
 	void *buf[2] = { NULL, NULL };
-	for (int i = 0; i < nc; i++) buf[i] = chs[i]->elem <= sizeof tmp[i] ? (void *)tmp[i] : malloc(chs[i]->elem);
+	for (int i = 0; i < nc; i++) buf[i] = chs[i]->elem <= sizeof tmp[i] ? (void *)tmp[i] : dx_xmalloc(chs[i]->elem);
 	pthread_mutex_lock(&lo->mu);
 	if (hi != NULL) pthread_mutex_lock(&hi->mu);
 	int fired = -1, r = 0;
@@ -6950,7 +7765,9 @@ __attribute__((noreturn)) static void dx_sim_schedule(dx_worker *w) {
 		w->current = t;
 		t->state = DX_RUNNING;
 		dx_san_to_task(w, t);
+		dx_pads_in(t);
 		dx_ctx_switch(&w->ctx, &t->ctx);
+		dx_pads_out(t);
 		dx_san_in_worker(w);
 		w->current = NULL;
 		int state = t->state;
@@ -7011,28 +7828,21 @@ __attribute__((noreturn)) static void dx_sim_run(void (*fn)(void *), void *arg, 
 #endif /* DX_SIM */
 
 /* ------------------------------------------------------------------ */
-/* Format specs: the core has the rest (deox_core.c); floats are the
- * C library's. */
-
-void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) {
-	dx_spec sp = dx_parse_spec(spec, speclen);
-	if (v != v) {
-		dx_pad_push_text(sb, "nan", 3, &sp, true);
-		return;
-	}
-	char fmt[16], buf[128];
-	char type = sp.type == 'e' ? 'e' : sp.type == 'f' ? 'f' : 'g';
-	if (sp.prec >= 0) snprintf(fmt, sizeof fmt, "%%.%d%c", sp.prec, type);
-	else snprintf(fmt, sizeof fmt, "%%%c", type);
-	dx_size n = (dx_size)snprintf(buf, sizeof buf, fmt, v);
-	dx_pad_push_text(sb, buf, n, &sp, true);
-}
-
-/* ------------------------------------------------------------------ */
 /* os helpers                                                          */
 
+/* Whether s holds a NUL byte, which a C string would end at: a path or
+ * a name that holds one would name another file, so it is refused. */
+static bool dx_str_holds_nul(dx_string s) {
+	return s.len > 0 && memchr(dx_str_data(s), 0, s.len) != NULL;
+}
+
+/* s as a C string to free, or NULL when s holds a NUL byte: "keep\0.txt"
+ * must not open, write or remove "keep". Every caller answers EINVAL to
+ * NULL, as a spawn does (dx_spawn_has_nul). */
 static char *dx_cstr(dx_string s) {
+	if (dx_str_holds_nul(s)) return NULL;
 	char *c = malloc(s.len + 1);
+	if (c == NULL) dx_panic_cstr("out of memory");
 	memcpy(c, dx_str_data(s), s.len);
 	c[s.len] = 0;
 	return c;
@@ -7040,6 +7850,7 @@ static char *dx_cstr(dx_string s) {
 
 int dx_rt_append(dx_string path, int *fd_out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 	int e = errno;
 	free(c);
@@ -7067,6 +7878,7 @@ int dx_rt_std_fd(int which) {
  * it lstat(2), which reports the link itself. */
 int dx_rt_stat(dx_string path, bool follow, dx_size *size, bool *is_dir, bool *is_file, bool *is_link, dx_int *mtime, dx_int *mode) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	struct stat st;
 	int r = follow ? stat(c, &st) : lstat(c, &st);
 	int e = errno;
@@ -7096,6 +7908,7 @@ static int dx_name_cmp(const void *a, const void *b) {
 /* The entries of a directory, without . and .., sorted by name. */
 int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	DIR *d = opendir(c);
 	int oe = errno;
 	free(c);
@@ -7118,21 +7931,29 @@ int dx_rt_list_dir(dx_string path, dx_list_raw *out) {
 		if (e->d_name[0] == '.' && (e->d_name[1] == 0 || (e->d_name[1] == '.' && e->d_name[2] == 0))) continue;
 		if (len == cap) {
 			cap = cap ? cap * 2 : 16;
-			items = realloc(items, cap * sizeof(dx_string));
+			items = dx_xrealloc(items, cap * sizeof(dx_string));
 		}
 		items[len++] = dx_str_from(e->d_name, strlen(e->d_name));
 	}
 	closedir(d);
 	if (len > 1) qsort(items, len, sizeof(dx_string), dx_name_cmp);
-	out->items = items;
+	/* A list's buffer is counted (dx_list_alloc). */
+	out->items = NULL;
+	if (len > 0) {
+		out->items = dx_list_alloc(len, sizeof(dx_string), false);
+		memcpy(out->items, items, len * sizeof(dx_string));
+	}
+	free(items);
 	out->len = len;
-	out->cap = cap;
+	out->cap = len;
+	(void)cap;
 	return 0;
 }
 
 /* mkdir, taking an existing directory as success. */
 int dx_rt_mkdir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = mkdir(c, 0777);
 	int e = r != 0 ? errno : 0;
 	if (e == EEXIST) {
@@ -7145,6 +7966,7 @@ int dx_rt_mkdir(dx_string path) {
 
 int dx_rt_chmod(dx_string path, dx_int mode) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int rc = chmod(c, (mode_t)(mode & 07777));
 	int e = errno;
 	free(c);
@@ -7156,6 +7978,7 @@ int dx_rt_chmod(dx_string path, dx_int mode) {
  * which is what restoring a tree needs. */
 int dx_rt_set_modified(dx_string path, dx_int ns) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	/* Floor division, so that a time before the epoch keeps a
 	 * nanosecond part in range. */
 	dx_int sec = ns / 1000000000LL, nsec = ns % 1000000000LL;
@@ -7194,6 +8017,11 @@ int dx_rt_set_modified(dx_string path, dx_int ns) {
 
 int dx_rt_symlink(dx_string target, dx_string link) {
 	char *a = dx_cstr(target), *b = dx_cstr(link);
+	if (a == NULL || b == NULL) {
+		free(a);
+		free(b);
+		return EINVAL;
+	}
 	int r = symlink(a, b);
 	int e = errno;
 	free(a);
@@ -7206,6 +8034,7 @@ int dx_rt_symlink(dx_string target, dx_string link) {
  * is a path, and anything past a megabyte is refused as too long. */
 int dx_rt_read_link(dx_string path, dx_string *out) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	size_t cap = 256;
 	for (;;) {
 		char *buf = malloc(cap);
@@ -7237,6 +8066,11 @@ int dx_rt_read_link(dx_string path, dx_string *out) {
 
 int dx_rt_link(dx_string from, dx_string to) {
 	char *a = dx_cstr(from), *b = dx_cstr(to);
+	if (a == NULL || b == NULL) {
+		free(a);
+		free(b);
+		return EINVAL;
+	}
 	int r = link(a, b);
 	int e = errno;
 	free(a);
@@ -7247,6 +8081,7 @@ int dx_rt_link(dx_string from, dx_string to) {
 int dx_rt_truncate(dx_string path, dx_size size) {
 	if (size > (dx_size)INT64_MAX) return EFBIG;
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = truncate(c, (off_t)size);
 	int e = errno;
 	free(c);
@@ -7255,6 +8090,7 @@ int dx_rt_truncate(dx_string path, dx_size size) {
 
 int dx_rt_rmdir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = rmdir(c);
 	int e = errno;
 	free(c);
@@ -7267,6 +8103,11 @@ int dx_rt_rename(dx_string from, dx_string to) {
 	if (fe) return fe;
 #endif
 	char *a = dx_cstr(from), *b = dx_cstr(to);
+	if (a == NULL || b == NULL) {
+		free(a);
+		free(b);
+		return EINVAL;
+	}
 	int r = rename(a, b);
 	int e = errno;
 	free(a);
@@ -7276,6 +8117,7 @@ int dx_rt_rename(dx_string from, dx_string to) {
 
 int dx_rt_chdir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = chdir(c);
 	int e = errno;
 	free(c);
@@ -7310,6 +8152,7 @@ int dx_rt_stat_full(dx_string path, int fd, bool follow, dx_stat_info *out) {
 		e = errno;
 	} else {
 		char *c = dx_cstr(path);
+		if (c == NULL) return EINVAL;
 		r = follow ? stat(c, &st) : lstat(c, &st);
 		e = errno;
 		free(c);
@@ -7355,6 +8198,7 @@ int dx_rt_open_with(dx_string path, bool rd, bool wr, bool append, bool create, 
 	else if (create) flags |= O_CREAT;
 	if (trunc) flags |= O_TRUNC;
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, flags, (mode_t)(mode & 07777));
 	int e = errno;
 	free(c);
@@ -7490,6 +8334,7 @@ int dx_rt_flock(int fd, int op, bool *got) {
 
 int dx_rt_chown(dx_string path, dx_int uid, dx_int gid, bool follow) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	uid_t u = uid < 0 ? (uid_t)-1 : (uid_t)uid;
 	gid_t g = gid < 0 ? (gid_t)-1 : (gid_t)gid;
 	int r = follow ? chown(c, u, g) : lchown(c, u, g);
@@ -7500,6 +8345,7 @@ int dx_rt_chown(dx_string path, dx_int uid, dx_int gid, bool follow) {
 
 int dx_rt_mkfifo(dx_string path, dx_int mode) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = mkfifo(c, (mode_t)(mode & 07777));
 	int e = errno;
 	free(c);
@@ -7508,6 +8354,7 @@ int dx_rt_mkfifo(dx_string path, dx_int mode) {
 
 int dx_rt_mkdir_new(dx_string path, dx_int mode) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int r = mkdir(c, (mode_t)(mode & 07777));
 	int e = errno;
 	free(c);
@@ -7543,6 +8390,7 @@ static uint8_t dx_mode_kind(mode_t m) {
  * with fstatat for the entries it left unknown, links not followed. */
 int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	DIR *d = opendir(c);
 	int oe = errno;
 	free(c);
@@ -7597,9 +8445,8 @@ int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
 		return 0;
 	}
 	if (len > 1) qsort(items, len, sizeof(dx_dirent), dx_dirent_cmp);
-	dx_string *ns = malloc(len * sizeof(dx_string));
-	uint8_t *ks = malloc(len);
-	if (ns == NULL || ks == NULL) dx_panic_cstr("out of memory");
+	dx_string *ns = dx_list_alloc(len, sizeof(dx_string), false);
+	uint8_t *ks = dx_list_alloc(len, 1, false);
 	for (dx_size i = 0; i < len; i++) {
 		ns[i] = items[i].name;
 		ks[i] = items[i].kind;
@@ -7616,6 +8463,7 @@ int dx_rt_read_dir(dx_string path, dx_list_raw *names, dx_list_raw *kinds) {
  * nothing more it could be asked. */
 int dx_rt_sync_dir(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 #if defined(O_DIRECTORY)
 	int fd = open(c, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 #else
@@ -7716,7 +8564,7 @@ static void dx_random_fill(unsigned char *buf, size_t n) {
 #elif defined(DX_OS_RANDOM)
 	dx_os_random(buf, n);
 #else
-#error "deoxlang runtime: no cryptographic random source for this system (getrandom on Linux, arc4random_buf on macOS and the BSDs)"
+#error "deox runtime: no cryptographic random source for this system (getrandom on Linux, arc4random_buf on macOS and the BSDs)"
 #endif
 }
 
@@ -7915,8 +8763,8 @@ int dx_ct_time(const char *name, int (*f)(dx_string), dx_size n, double seconds)
 	dx_ct_class k[2] = {{0, 0, 0}, {0, 0, 0}};
 	int round = n >= DX_CT_BYTES / DX_CT_ROUND ? (int)(DX_CT_BYTES / n) : DX_CT_ROUND;
 	if (round < 1) round = 1;
-	uint64_t *first = malloc(DX_CT_FIRST * sizeof *first);
-	unsigned char *first_c = malloc(DX_CT_FIRST);
+	uint64_t *first = dx_xmalloc(DX_CT_FIRST * sizeof *first);
+	unsigned char *first_c = dx_xmalloc(DX_CT_FIRST);
 	dx_string *in = malloc((size_t)round * sizeof *in);
 	unsigned char *cls = malloc((size_t)round);
 	uint64_t *took = malloc((size_t)round * sizeof *took);
@@ -8215,7 +9063,7 @@ void dx_mutex_destroy(dx_mutex *m) {
 }
 
 dx_wg *dx_wg_new(void) {
-	dx_wg *w = malloc(sizeof *w);
+	dx_wg *w = dx_xmalloc(sizeof *w);
 	dx_hdr_init(&w->hdr);
 	pthread_mutex_init(&w->mu, NULL);
 	w->count = 0;
@@ -8429,6 +9277,14 @@ int dx_rt_pty_name(int master_fd, dx_string *name) {
  * a child that exits 127. */
 int dx_rt_pty_spawn(dx_string slave, dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *env, int rows, int cols, int *pid) {
 	dx_string *items = args->items;
+	/* As dx_spawn_has_nul refuses for a spawn: no word, directory,
+	 * variable or terminal name is cut at a NUL. */
+	if (dx_str_holds_nul(cmd) || dx_str_holds_nul(dir) || dx_str_holds_nul(slave)) return EINVAL;
+	for (dx_size i = 0; i < args->len; i++)
+		if (dx_str_holds_nul(items[i])) return EINVAL;
+	dx_string *vars = env->items;
+	for (dx_size i = 0; i < env->len; i++)
+		if (dx_str_holds_nul(vars[i])) return EINVAL;
 	char **argv = calloc(args->len + 2, sizeof(char *));
 	if (argv == NULL) return ENOMEM;
 	argv[0] = dx_cstr(cmd);
@@ -8593,6 +9449,7 @@ int dx_rt_create(dx_string path, int *fd_out) {
 	if (fe) return fe;
 #endif
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int fd = open(c, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
 	int e = errno;
 	free(c);
@@ -8628,6 +9485,7 @@ int dx_rt_write_all(int fd, dx_string data) {
 
 int dx_rt_remove(dx_string path) {
 	char *c = dx_cstr(path);
+	if (c == NULL) return EINVAL;
 	int rc = unlink(c);
 	int e = errno;
 	free(c);
@@ -8635,7 +9493,9 @@ int dx_rt_remove(dx_string path) {
 }
 
 bool dx_rt_getenv(dx_string name, dx_string *out) {
+	/* A name with a NUL is no variable's: "PATH\0X" is not PATH. */
 	char *c = dx_cstr(name);
+	if (c == NULL) return false;
 	const char *v = getenv(c);
 	free(c);
 	if (v == NULL) return false;
@@ -10052,7 +10912,39 @@ __attribute__((noinline)) void dx_memprof_free(void *p) {
 	pthread_mutex_unlock(&dx_mem.mu);
 }
 
+#ifdef DX_TEST_ALLOC_FAIL
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+/* The count of allocations still allowed: -1 until the variable is read,
+ * then the variable's number, or INT64_MAX without one. getenv
+ * allocates nothing. */
+static int64_t dx_test_alloc_left = -1;
+bool dx_test_alloc_refused(void) {
+	int64_t left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_RELAXED);
+	if (left == -1) {
+#ifdef __linux__
+		/* Each refusal ends in a panic's abort: no core for each, which
+		 * systemd-coredump would keep whatever RLIMIT_CORE says. */
+		prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
+		const char *v = getenv("DEOX_TEST_ALLOC_FAIL");
+		int64_t n = v != NULL ? strtoll(v, NULL, 10) : INT64_MAX;
+		__atomic_compare_exchange_n(&dx_test_alloc_left, &left, n < 0 ? INT64_MAX : n, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+	}
+	for (;;) {
+		left = __atomic_load_n(&dx_test_alloc_left, __ATOMIC_RELAXED);
+		if (left <= 0) return true;
+		if (left == INT64_MAX) return false;
+		if (__atomic_compare_exchange_n(&dx_test_alloc_left, &left, left - 1, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return false;
+	}
+}
+#endif
+
 void *dx_malloc_ext(size_t n) { return dx_malloc(n); }
+/* The IR's allocation that cannot fail quietly (#1594): a closure's
+ * environment. */
+void *dx_xmalloc_ext(size_t n) { return dx_xmalloc(n); }
 void dx_free_ext(void *p) { dx_free(p); }
 
 /* Writes the heap profile: for every site, what was allocated there

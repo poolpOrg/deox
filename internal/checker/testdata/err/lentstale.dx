@@ -1,0 +1,55 @@
+// A lent result where an owned one is read (#608 step 11, part 5): a
+// call in a cycle reads it before its body settles, and the result is
+// not lent; a method that lends does not stand for an interface's that
+// gives, and a function that lends is not a value. A lent result does
+// not cross to a task or a channel.
+import "task"
+
+struct Res {
+    n: int
+}
+
+fn (r: own Res) drop() { discard r.n }
+
+fn (r: Res) get() -> int => r.n
+
+struct Box {
+    r: Res
+}
+
+interface Gives {
+    fn give() -> Res
+}
+
+fn (b: Box) give() -> Res => b.r
+
+fn as_gives(b: Box) -> int {
+    let g: Gives = b  // ERROR "its method give lends its result, a part of b, and the interface wants it as the caller's own"
+    return g.give().get()
+}
+
+fn part_of(b: Box) -> Res => b.r
+
+fn as_value(b: Box) -> int {
+    let f = part_of  // ERROR "part_of lends its result, a part of b, which no function value can"
+    return f(b).get()
+}
+
+// A cycle: the call reads it before its body settles, and nothing is
+// lent.
+fn down(b: Box, n: int) -> Res {
+    if n == 0 { return b.r }  // ERROR "cannot return a borrow of parameter b"
+    return down(b, n - 1)
+}
+
+fn (b: Box) lent() -> Res => b.r
+
+fn main() {
+    let b = Box{ r: Res{ n: 1 } }
+    let r = b.lent()
+    let g = task.group()
+    g.start(fn() { println(f"{r.get()}") })  // ERROR "closure captures r, which is a borrow"
+    let ch = chan Res(1)
+    ch <- b.lent()  // ERROR "cannot send a borrow"
+    println(f"{as_value(b)}")
+}

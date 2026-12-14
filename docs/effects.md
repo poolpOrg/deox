@@ -6,7 +6,8 @@ the attributes with the inference of `@noblock`, `@noalloc`,
 `@nopanic` and `@realtime`, the sanitizer, generics, function values
 and interfaces, foreign functions, `deox check -why` with `deox fix
 -effects`, and the standard library's computation packages annotated.
-The open questions below remain open. It is
+The open questions below remain open. A later change to how a closure
+counts, "A closure that is handed over" (#918), is built too. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -28,7 +29,7 @@ of a few kilobytes, or none.
 What these have in common is a rule about everything a function
 reaches: no allocation below this point, no panic, no wait. In C the
 rule is kept by reading the code, and by tools that look at the
-machine code afterwards. In deoxlang it is harder to keep by reading,
+machine code afterwards. In deox it is harder to keep by reading,
 because the compiler inserts operations the source does not spell out:
 
 - a box for `ref T{ ... }` and for an interface value that is kept
@@ -51,7 +52,7 @@ allocation visible by passing the allocator, and says nothing of
 panics or waits. SPARK proves the absence of run-time errors, with a
 separate prover and annotated loops.
 
-deoxlang is placed to do better for one reason: everything on the
+deox is placed to do better for one reason: everything on the
 list above is inserted by its own compiler, from facts the checker
 already has. It knows which counts are elided (§2.9), which types are
 cycle candidates (§2.4) and which shareable (§6.3), which indices are
@@ -106,7 +107,7 @@ stands.
 an interface value made by moving a value into it; a closure that
 outlives the call it is passed to, whose environment is boxed (§2.9,
 "Closures"); `List.push`, `insert`, `extend`, `Map` and `Set`
-insertion, `strbuf` pushes; an f-string; a string concatenation; a
+insertion, a string's pushes; an f-string; a string concatenation; a
 `?` that boxes its error; the start of a task; `chan`; an arena's `make`, which
 may take a chunk; the drop of an owned value that holds heap storage;
 the release of a count that may reach zero; the release of a cycle
@@ -141,6 +142,14 @@ loop or recursion that nothing bounds ("Bounded time" below). It
 allows explicit atomics (`AtomicInt`, and the orders of
 docs/freestanding.md), which a lock-free queue between the audio
 thread and the rest is built on.
+
+A copy moves a count whether or not it is written. A value is copied
+where it is taken (SPEC §2.1): a `return c.name`, a `let mut` of a
+string, an argument a function keeps. The checker records each one
+(`Info.ValueCopies`), and `@realtime` refuses them as it refuses a
+written `.copy()`, with the same message. A copy that is the last use
+of its variable is a move and costs nothing; a `let` that only reads
+borrows and copies nothing.
 
 ## `@nopanic` and the checks that cannot be disabled
 
@@ -249,6 +258,37 @@ A type parameter bounded by a `fn` type is instantiated with that
 type, so the call is indirect (`p_f.fn(p_f.env, ...)` in the C); the
 bound, checked at the instantiation, is what the checker trusts.
 
+A drop the checker cannot see is counted as a drop of something
+unknown. Where a value ends behind an interface, in a closure's
+environment, or as a value of a type parameter, the code its drop runs
+is the concrete type's, and nothing at that place says which: it may
+park (a `task.Group` waits for its tasks), allocate, panic or take
+unbounded time. Such a drop breaks every checked effect, except those
+a type parameter's bound says its drop keeps (`T: noblock`, or a value
+bound, `trivial` or `copyable`, whose drop runs no code of its own),
+and the error names the value: "drops a Named, an interface value
+whose drop is not known here; borrow it or hand it on". The same holds
+for an aggregate that holds one, for the drop after a call that an
+interface or a `fn` type keeps and the function only lends, and for a
+type argument bound to a type parameter bounded by the effect. The way
+out is to borrow the value, to hand it on, or to bound the type
+parameter. A function that is not `pub` has that bound inferred from
+its own attribute (#608 step 14): a `@noalloc fn keep[T](x: T)` that
+drops `x` asks `T: noalloc`, a `@realtime` function that calls its `F`
+asks `F: ... + realtime`, and a call is checked against it as against
+a written one ("keep asks T: noalloc at a.dx:5, and List[int] does not
+satisfy noalloc"). A private caller that passes its own `T` asks it
+too; a function with no attribute asks nothing of its `T` because a
+caller has one. A method's receiver type's parameter is narrowed as the
+method's `where` says, written or learned, for that method alone: a
+private `@noalloc fn (b: Box[T]) put(x: T)` that drops `x` is declared
+only where `T: noalloc`, and `Box[string]`'s call of it is refused once,
+naming that line. An interface or a `fn` type cannot yet promise anything
+about its drop: a `@noblock` drop declared on an interface, checked
+where a value is boxed or a closure made, is an option for later. When this was built (2026-12-07) no
+function of std, the examples, the tools or the tests was newly
+refused by it.
+
 ## Tasks
 
 Starting a task and `chan` allocate, and a send, a receive and a `select`
@@ -267,7 +307,7 @@ the declaration is trusted as its signature is (§9):
 
 ```
 @noalloc @nopanic @noblock
-extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: int) -> *ffi.c_void
 ```
 
 A C function pointer type carries effects the same way, written before
@@ -279,7 +319,7 @@ type NewStringUTF = @noblock extern "c" fn(*ffi.c_void, *ffi.c_char) -> *ffi.c_v
 ```
 
 A call of a value of the type is trusted to keep what the type says,
-as a declaration's is. A deoxlang function converted to the type by
+as a declaration's is. A deox function converted to the type by
 name is checked to keep it once its package's effects are inferred:
 `parks is converted to Unary, which is @noblock, and parks does not
 keep @noblock`. The effects are part of the type. This is what a JNI
@@ -294,7 +334,7 @@ keeps every effect. A callback C calls is checked as any function is.
 
 The standard library's 352 `@builtin` declarations are the runtime's
 foreign functions, annotated the same way by hand: `@noalloc @nopanic
-@builtin pub fn (l: List[T]) len() -> size`. A wrong one is a bug in
+@builtin pub fn (l: List[T]) len() -> int`. A wrong one is a bug in
 the runtime, which the sanitizer mode (below) is there to catch.
 
 ## Both backends
@@ -424,13 +464,26 @@ Each step stands alone, with its own test:
    or an aggregate holding one, `mayFree`), the result of a call
    dropped as a temporary, and the old value a plain assignment
    replaces; they are judged by type, not by count, and an error names
-   an allocation in the reach before any release. Operators on user
+   an allocation in the reach before any release. The destructor of
+   what the function owns is a call the source does not show, counted
+   for every effect: of a variable, of a call's result or a literal
+   that is a temporary, of the old value a plain assignment replaces
+   (a field, an element, a map's entry), and of an `own` parameter or
+   receiver the body moves nowhere, which the function drops at its
+   end. What leaves
+   the function whole where it is made, returned, stored, put in a
+   field or an element, or given to a parameter that keeps it, is not
+   dropped by it; the subject of a `?` or an `or` is, for the part the
+   function does not take. A parameter that only some path moves away
+   is not counted yet, and a variable is counted even when every path
+   moves it away: what a drop means there, and whether a panic's
+   unwinding counts, is not settled yet. Operators on user
    types are followed to their methods (`Info.OpCalls`), for
    `@noblock` too. `List.push_within(x) -> Result[(), T]` is a builtin
    of the C runtime, which both backends call. Declared `@noalloc`:
    the prelude's `assert`, `panic`, `close`, `swap`, `replace`,
    `List.get`, `len`, `pop`, `remove`, `swap`, `Map.len`,
-   `strbuf.len`, `get`, `truncate`, `as_bytes`, and every `Simd` and
+   a string's `get`, `truncate` and `as_bytes`, and every `Simd` and
 `Mask` builtin but `format`; strings' searches,
    `trim_space`, `fields` and its iterator, `parse_int`, `to_bytes` and
    `from_bytes`, whose results share the string's buffer; binary's
@@ -481,7 +534,7 @@ Each step stands alone, with its own test:
    assignment of the whole slice or a `&buf`, which ends the facts
    about it, so `Biquad.run` above is accepted as written. The prelude
    builtins that cannot panic (`List.len`, `get`, `pop`,
-   `push_within`, `Map.len`, `strbuf.len`, `get`, `as_bytes`, `swap`,
+   `push_within`, `Map.len`, a string's `get` and `as_bytes`, `swap`,
    `replace`) and every builtin of std/math are declared `@nopanic`.
    What a `@nopanic` function reaches is listed in
    `Info.NoPanicCalls`, with what each calls, and both backends emit
@@ -703,6 +756,344 @@ Each step stands alone, with its own test:
    `irq 78`; the test reads the bound the build reported. The
    annotated packages' tests pass, under `-effects` too.
 
+## A closure that is handed over
+
+Issue: [#918](https://github.com/poolpOrg/deox/issues/918). Designed
+here first, for the user's review; the user took every recommendation
+of "Choices for the user" below (2026-12-06), and the rule is built as
+"What was built" at the end says.
+
+### What is wrong today
+
+A closure written in a function is part of that function's reach,
+"whether or not the body calls it" (step 1). So a function that only
+makes a closure and gives it away is held to what the closure does:
+
+```
+@noblock
+fn (c: mut Counter) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Load => return ui.task(fn() => Loaded(r: web.get(c.url)))
+        ...
+    }
+}
+```
+
+`update` does not wait: it builds a command and returns. `web.get`
+runs later, in a task the runtime starts. The checker refuses it all
+the same, "update is `@noblock`, but it receives from a channel", and
+std/ui works around it with functions passed by name
+(docs/components.md, "Open questions"). The rule was right for the
+closures the effects were built for, those a function calls or lends
+to what calls them (`xs.sort(fn(a, b) => a < b)`), and wrong for one
+that leaves.
+
+Four places already had to say so by hand: what `js.promise`, std/js's
+`run`, a task scope's `start` and a task group's `start` are given is
+"not this function's reach" in the pass, a list of names in the
+checker. Each of them takes its function as an `own fn` parameter. The
+rule below is that list made general.
+
+### The rule
+
+**A closure written as the argument of an `own` parameter of `fn` type
+is not in the reach of the function it is written in.** The function
+that takes it owns it from there, and what happens during the call is
+what that function does, which the checker knows already.
+
+Nothing has to be proved about the callee to make this sound, and
+"never called there" is not a new analysis. It falls out of two rules
+the pass has:
+
+- A function that **calls** a function value it owns keeps no effect:
+  "calls a function value, whose effects are not known". Only a
+  borrowed `fn` parameter is transparent, and only because it cannot be
+  stored.
+- A caller keeps an effect only if its callee does.
+
+So there are two cases, and the checker tells them apart today:
+
+| The callee, given `f: own fn()` | What it keeps | The writer of the closure |
+| --- | --- | --- |
+| stores it: in a field, a variant, a list, a channel | its own effects, the closure's body not among them | keeps them too: the body does not run during the call |
+| calls it, or passes it to something that calls it | nothing | keeps nothing either, by the call, as now |
+
+Checked on main with a probe: `@noblock fn keep(f: own fn() -> int) ->
+Cmd => Cmd{ f: f }` is accepted, and `@noblock fn call_it(f: own fn()
+-> int) -> int => f()` is refused, as is a `@noblock` function that
+reaches `call_it` through a third. What changes is only that the
+closure's body stops being added to its writer a second time.
+
+The closure is still checked, by itself: the pass infers every
+closure's reach as a function's (step 6), and whoever calls a stored
+function value is the one that keeps nothing for it. No effect is lost;
+it is counted where the closure runs.
+
+### What "handed over" covers, and what it does not
+
+Covered by the rule as proposed:
+
+- a closure literal passed directly for an `own fn` parameter of a
+  function or a method written in deox, generic or not, in this
+  package or another: `ui.task(fn() => ...)`, `group.start(fn() => ...)`,
+  `ui.on_input(fn(s) => Typed(text: s))`, `ui.map(node, fn(a) => Wrap(a))`.
+
+Still in the writer's reach, as today:
+
+- **a closure passed for a borrowed `fn` parameter.** It runs during
+  the call; that is what transparent means. `xs.sort(less)`, `xs.map(f)`.
+- **a closure passed for a type parameter with an effect bound,**
+  `F: fn(f32) -> f32 + realtime`. It is checked against the bound by
+  its own reach, where the instance is made; nothing changes.
+- **a closure the function calls,** directly, `(fn() => x)()`, or
+  through a local, `let f = fn() => ...; f()`. A closure bound to a
+  local stays counted whatever is done with the local afterwards: the
+  rule reads the argument, not the flow of a variable (see choice 1).
+- **a closure given to C or to a builtin.** An `extern "c"` function
+  and a builtin have no body for the checker to read, so nothing shows
+  that they do not call it at once. They keep what their declaration
+  says, and the closure stays the writer's.
+- **what making the closure costs.** A closure that outlives the call
+  and captures is boxed: "makes a closure that outlives the call, whose
+  captures are boxed" stays an error under `@noalloc`, `@nopanic` and
+  `@realtime`. In practice the rule serves `@noblock` alone: a function
+  that owns a function value is itself refused under the three others
+  ("owns a fn() in f, and dropping it may free it"), so nothing that
+  takes an `own fn` keeps them, and its caller cannot either. So
+  std/ui's `update` gains from this and an audio callback does not,
+  which is as it should be: a callback that queues work allocates.
+
+Not decided by the rule, and listed as choices below: a closure put
+straight into a field or a variant, sent on a channel, or returned.
+Each is as much "only stored" as an argument is, and each is refused
+today.
+
+### What it costs the checker
+
+One condition in one place. `collect` (internal/checker/effects.go)
+already skips the closures it calls detached; the set is filled from
+four names. It would be filled instead from every call whose
+parameter is `own` and of `fn` type and whose callee is a deox
+function, read from the call's signature (`Info.Calls`), which the
+pass has. No new pass, no change to the fixed point over the call
+graph, and no change to the sanitizer: `deox test -effects` marks what
+runs inside a function that carries an effect, and a closure the
+runtime runs later is outside it. A closure that some `@noblock`
+function wrongly ran would trap there, which is the check behind the
+check.
+
+The stack bound of a `@nopanic` function (see "Stacks") is taken over
+its reach, so a handed-over closure leaves it too. That is right for
+the same reason: it runs on another call's stack.
+
+`deox check -why` is unchanged: it lists what breaks an effect in a
+function's reach, and a closure that is handed over is no longer in
+it, so there is nothing to list.
+
+### How std/ui then reads
+
+`update` stays `@noblock`, as the user decided, and the page's first
+example is accepted as written:
+
+```
+Load => return ui.task(fn() => Loaded(r: web.get(c.url)))
+```
+
+`ui.task` is `@noblock pub fn task[M](f: own fn() -> M) -> Cmd[M]`
+already, and it only stores `f` in the command; the runtime's loop
+starts it. A named function still works where it reads better,
+`ui.task(load)`.
+
+`ui.task_for(arg, f)` existed only because a closure could not carry
+the argument. With the rule it had no use a closure does not cover, and
+it was removed (choice 4, #960).
+
+### Tests the change would come with
+
+In internal/checker/testdata/err/fneffects.dx, beside step 6's: a
+closure that waits, handed to a function that stores it, accepted
+under `@noblock`; the same closure handed to a function that calls it,
+refused, with the chain through the callee; handed to a function that
+passes it on to one that calls it, refused; passed for a borrowed
+parameter, refused as now; bound to a local and then handed over,
+refused under choice 1's recommendation; a capturing closure handed
+over under `@noalloc`, refused for its box. And std/ui's example with
+a closure, run under `-effects`.
+
+### Choices for the user
+
+The user's answer (2026-12-06): "Yes, all five", the recommendation of
+each.
+
+1. **Which places hand a closure over.**
+   - (A, recommended) An argument for an `own fn` parameter, and
+     nothing else. It is #918's wording, it needs no flow analysis, and
+     it covers std/ui, tasks and std/js.
+   - (B) Also a closure written straight into a field or a variant of
+     `fn` type, `Cmd{ f: fn() => ... }`, and one sent on a channel.
+     Sound for the same reason (whoever calls a stored function value
+     keeps nothing), and it would let a package build its own commands
+     without a helper function. It is a second and third place to
+     explain.
+   - (C) Also a closure that is returned, `return fn() => ...`.
+   - (D) Any closure the function does not itself call, wherever it
+     goes, a local included. The most permissive, and the only one
+     that needs the checker to follow a local through the body.
+2. **Closures given to builtins and to C stay counted** (recommended),
+   since nothing shows they are not called at once. The alternative is
+   an attribute on the declaration that says a parameter is only
+   stored, which is a promise the checker cannot hold a C function to.
+3. **The names in the checker go where the rule covers them**
+   (recommended): `js.promise` and a scope's and a group's `start`, when
+   they are functions written in deox, since one rule is easier to
+   trust than a rule and a list. std/js's `run` is a builtin, which
+   choice 2 leaves counted, so it stays on the list, as the one
+   builtin known to run its function as a task. A spawned call is not
+   a closure argument and keeps its own treatment.
+4. **`ui.task_for` is removed** (recommended), since std/ui had no
+   users to break yet and a closure says the same with one function
+   fewer; or kept as a shorthand for the case of one text argument.
+   Taken: #960 removed it.
+5. **Where it is written down.** SPEC's effects section gains the rule
+   and the cases above, and docs/chapters/effects.md a paragraph and an
+   example, in the PR that builds it.
+
+### What was built
+
+`handsOver` (internal/checker/effects.go) says whether an argument of
+a call is given to an `own` parameter of plain `fn` type of a function
+written in deox, and `collect` leaves a closure written there out of
+the reach it walks, while still counting its box against `@noalloc`.
+`js.promise` and a scope's and a group's `start` are no longer named in
+the pass: the rule covers them. std/js's `run`, a builtin, stays named.
+Nothing else in the pass changed, and neither backend.
+
+Since #608's step 10 the mode of a function value's parameter is read
+from the callee's body where none is written: a function that stores
+`f`, returns it or passes it to one that keeps it is one that keeps
+it, and the rule reads that. `handsOver` takes the mode from the
+callee's declaration, which is final when the effects are judged, and
+not from the call as it was checked. It is the same set of functions,
+found instead of declared: `later` in the test below and `task` in
+handover.dx no longer write `own`.
+
+Tested by internal/checker/testdata/err/fneffects.dx: a closure that
+waits, handed to a function that stores it, accepted under `@noblock`;
+handed to a function that calls it, and to one that passes it on to
+that function, refused with the chain through the callee; lent to a
+borrowed parameter, bound to a local first, and put straight into a
+field, each refused as before. internal/checker/testdata/ok/handover.dx
+is std/ui's shape in small, a `@noblock` update that returns a command
+around a closure that waits: it runs under both backends
+(internal/cgen's `TestPrograms` and `TestLLVMBackend`). SPEC's effects
+section and docs/chapters/effects.md state the rule (#947). std/ui's
+own change followed in #960, by the main lane: `ui.task` is given a
+closure in an update, and `ui.task_for` is gone.
+
+## An effect on a plain function type (a sketch, #1102)
+
+Status: a sketch for the user's choice; nothing is built.
+
+### What is wrong today
+
+std/ui runs a component's handlers in the loop's task: `on_input`'s
+function maps a field's text to a message, `map`'s lifts a child's
+message, `on_address` and `on_window` make one from an event of the
+window. docs/components.md says a handler makes a message and nothing
+else. Nothing checks it. A handler that receives on a channel or calls
+a function that parks holds the page's loop, and every event after it
+waits.
+
+Only two things can promise an effect about a function value today: a
+C function pointer type, `@noblock extern "c" fn(...)`, and a type
+parameter bounded by one, `F: fn(f32) -> f32 + realtime`. Neither
+fits. The bound cannot be stored: `fn on_input[M, F: fn(string) -> M
++ noblock](f: own F)` cannot put `f` into `Handler.Text(f: fn(string)
+-> M)`, which is refused as "cannot use a value of type F as
+fn(string) -> M", and `M` cannot be inferred through the bound. A
+plain `fn` type refuses the attribute ("an attribute in a type is an
+effect of a C function pointer type").
+
+### The rule
+
+A plain function type may carry the checked effects, as a C function
+pointer type does: `@noblock fn(string) -> M`. The effects are part of
+the type (`types.Signature.Effects`, which C pointer types use already).
+
+- **Where a marked type is wanted**, a function named there is held to
+  its effects once its package's are known (the `fnPtrConvs` check of
+  C pointer types). A closure written there is checked as a function
+  declared with them, its callees inferred within its package as any
+  function's are. Across packages only what is written counts.
+- **A value of an unmarked type does not convert to a marked one.**
+  The error says where to write the effect. A marked value converts
+  to the unmarked type, and to a type marked with fewer effects: it
+  keeps more than either promises. (C pointer types stay as they are,
+  two types, since C sees no conversion.)
+- **A call through a marked value keeps its effects.** A call through
+  an unmarked one keeps none, as today.
+- **Handing over is unchanged.** A closure given to an `own @noblock
+  fn` parameter is still out of its writer's reach; it is checked
+  against the type in its place.
+
+It is not an effect system with variables (see "Alternatives not
+taken"): there is no effect polymorphism, only a fixed promise written
+on a type. A generic function over a function value keeps its bound,
+`F: fn(f32) -> f32 + realtime`, and is transparent as before.
+
+### How std/ui then reads
+
+`on_input[M](f: own @noblock fn(string) -> M)`,
+`map[A, B](node: own Node[A], f: own @noblock fn(A) -> B)`,
+`on_address[M](f: own @noblock fn(string) -> M)` and
+`on_window[M](event: string, f: own @noblock fn() -> M)`. The
+`Handler` and `Op` variants and the loop's lists hold the marked types.
+The events of #1102 (`on_event`, `on_pointer_down`) would be written
+the same way. `task` stays unmarked: its closure is the one that may
+wait. A handler that parks is refused where it is passed: "on_input's
+handler must not park: slow receives on a channel (line 12)".
+
+### What it costs, measured on main (2026-12-07)
+
+- **Programs.** Every function given to `on_input` (18 places in the
+  todo example, cmd/deox's pages and std/ui's tests; the docs show the
+  same shapes), `on_address` (4), `map` (4) and `on_window` (2) was
+  read. All but
+  one build a message from what they are given, or call `len()`.
+  The one, the todo example's `route`, reads `dom.location()`: std/dom
+  writes no effect on it, so it would be refused until it does.
+  Writing `@noblock` on `dom.location` and `dom.path` was tried, and
+  both keep it as written. So the cost is an annotation on the std/dom
+  getters a handler may call, and no change to a program.
+- **The checker.** The parser accepts the attributes on a plain `fn`
+  type. The assignment rule gains the conversion above. A closure is
+  checked against the type where one is wanted, and `valueCall` keeps
+  a marked type's effects (today it does so for C pointer types alone).
+- **The backends.** Nothing at run time: the effects are erased. The
+  type's mangled name carries them (`eff1.`), so a marked type and its
+  unmarked twin must name one C type, or the conversion must be a
+  cast. To settle in the PR.
+
+### Alternatives
+
+- **(B) Generic constructors with a marker bound,** `F: fn(string) ->
+  M + noblock`. They need a conversion of `F` to a plain `fn` type and
+  inference of `M` through a bound, two changes that serve only this.
+  The handler stays unmarked once stored, so the loop's call keeps
+  nothing.
+- **(C) Leave it.** A blocking handler blocks the loop's task; the docs
+  say so, and nothing checks it.
+
+### Choices for the user
+
+1. (A), (B) or (C). Recommended: (A).
+2. Which effects a plain function type may carry: all the checked ones
+   (`@noblock`, `@noalloc`, `@nopanic`, `@realtime`), as a C pointer
+   type may. Recommended: all, since the rule is the same for each.
+   Or `@noblock` alone for now.
+3. Whether a marked value converts to the unmarked type silently.
+   Recommended: yes, since it keeps more than the unmarked type asks.
+
 ## Bounded time
 
 Issue: [#464](https://github.com/poolpOrg/deox/issues/464), step 3.
@@ -721,7 +1112,7 @@ without a bound or recurse:
 - A function that calls itself is refused, as `@nopanic` refuses it,
   and so are two that call each other.
 
-`@bound(n)` is the way out, `n` a constant `size` above 0: a literal,
+`@bound(n)` is the way out, `n` a constant `int` above 0: a literal,
 or a package-level `const` or `let` that holds one. Before a loop, on
 its line or the lines above it and before its label, it promises at
 most `n` rounds:

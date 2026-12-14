@@ -37,7 +37,7 @@ pub let version1: u32 = 1
 pub let max_varint: u64 = 0x3fffffffffffffff
 
 /// The longest connection ID of version 1, in bytes.
-pub let max_cid_len: size = 20
+pub let max_cid_len: int = 20
 
 /// An endpoint closes with this when nothing went wrong.
 pub let no_error: u64 = 0x0
@@ -88,9 +88,7 @@ pub struct Error {
 }
 
 /// The error as one line starting with "quic: ".
-pub fn (e: Error) message() -> string {
-    return f"quic: {code_name(e.code)}: {e.reason}"
-}
+pub fn (e: Error) message() -> string => f"quic: {code_name(e.code)}: {e.reason}"
 
 /// The name of a transport error code as RFC 9000 §20.1 spells it,
 /// CRYPTO_ERROR(n) for TLS's alert n, or the number in hex.
@@ -118,12 +116,12 @@ pub fn code_name(code: u64) -> string {
     }
 }
 
-fn fail(code: u64, frame_type: u64, reason: own string) -> Error {
+fn fail(code: u64, frame_type: u64, reason: string) -> Error {
     return Error{ code: code, frame_type: frame_type, reason: reason }
 }
 
 /// How many bytes put_varint writes for v: 1, 2, 4 or 8.
-pub fn varint_len(v: u64) -> size {
+pub fn varint_len(v: u64) -> int {
     if v < 0x40 { return 1 }
     if v < 0x4000 { return 2 }
     if v < 0x40000000 { return 4 }
@@ -132,13 +130,11 @@ pub fn varint_len(v: u64) -> size {
 
 /// Appends v as a variable-length integer (RFC 9000 §16) in the fewest
 /// bytes. Panics past max_varint.
-pub fn put_varint(sb: mut strbuf, v: u64) {
-    put_varint_in(&sb, v, varint_len(v))
-}
+pub fn put_varint(sb: mut string, v: u64) => put_varint_in(&sb, v, varint_len(v))
 
 // v in n bytes, 1, 2, 4 or 8, which may be more than it needs: a
 // packet's Length is written in two so that it can be known late.
-fn put_varint_in(sb: mut strbuf, v: u64, n: size) {
+fn put_varint_in(sb: mut string, v: u64, n: int) {
     if v > max_varint { panic(f"quic: {v} is past the largest variable-length integer, 2^62 - 1") }
     if n < varint_len(v) { panic(f"quic: {v} does not fit a variable-length integer of {n} bytes") }
     if n == 1 {
@@ -155,9 +151,9 @@ fn put_varint_in(sb: mut strbuf, v: u64, n: size) {
 /// The variable-length integer at s[at] and where it ends, or None if
 /// s ends inside it. A value is taken in any of its lengths, as §16
 /// allows; a frame's type is the one place that must be shortest.
-pub fn read_varint(s: string, at: size) -> Option[(u64, size)] {
+pub fn read_varint(s: string, at: int) -> (u64, int)? {
     if at >= s.len() { return None }
-    let n = (1 as size) << (s[at] >> 6) as size
+    let n = (1 as int) << (s[at] >> 6) as int
     if n > s.len() - at { return None }
     let mut v = (s[at] & 0x3f) as u64
     for i in 1..n {
@@ -171,27 +167,23 @@ pub fn read_varint(s: string, at: size) -> Option[(u64, size)] {
 // what is being read.
 struct Cursor {
     buf: string
-    at: size
-    end: size
+    at: int
+    end: int
     code: u64
     frame_type: u64
 }
 
 fn cursor(buf: string, code: u64) -> Cursor {
-    return Cursor{ buf: buf.copy(), at: 0, end: buf.len(), code: code, frame_type: 0 }
+    return Cursor{ buf: buf, at: 0, end: buf.len(), code: code, frame_type: 0 }
 }
 
-fn (c: Cursor) fail(reason: own string) -> Error {
-    return fail(c.code, c.frame_type, reason)
-}
+fn (c: Cursor) fail(reason: string) -> Error => fail(c.code, c.frame_type, reason)
 
-fn (c: Cursor) left() -> size {
-    return c.end - c.at
-}
+fn (c: Cursor) left() -> int => c.end - c.at
 
-fn (c: mut Cursor) varint(what: string) -> Result[u64, Error] {
+fn (c: mut Cursor) varint(what: string) -> u64! {
     if c.at < c.end {
-        let n = (1 as size) << (c.buf[c.at] >> 6) as size
+        let n = (1 as int) << (c.buf[c.at] >> 6) as int
         if n <= c.end - c.at {
             let (v, next) = read_varint(c.buf, c.at) or (0, 0)
             c.at = next
@@ -201,21 +193,21 @@ fn (c: mut Cursor) varint(what: string) -> Result[u64, Error] {
     return Err(c.fail(f"it ends inside {what}"))
 }
 
-fn (c: mut Cursor) byte(what: string) -> Result[u8, Error] {
+fn (c: mut Cursor) byte(what: string) -> u8! {
     if c.at >= c.end { return Err(c.fail(f"it ends before {what}")) }
     let b = c.buf[c.at]
     c.at += 1
     return Ok(b)
 }
 
-fn (c: mut Cursor) bytes(n: u64, what: string) -> Result[string, Error] {
+fn (c: mut Cursor) bytes(n: u64, what: string) -> string! {
     if n > c.left() as u64 { return Err(c.fail(f"{what} is longer than what is left of it")) }
-    let s = c.buf[c.at..c.at + n as size].copy()
-    c.at += n as size
+    let s = c.buf[c.at..c.at + n as int]
+    c.at += n as int
     return Ok(s)
 }
 
-fn (c: mut Cursor) u32(what: string) -> Result[u32, Error] {
+fn (c: mut Cursor) u32(what: string) -> u32! {
     if c.left() < 4 { return Err(c.fail(f"it ends inside {what}")) }
     let v = binary.u32_be(c.buf, c.at)
     c.at += 4

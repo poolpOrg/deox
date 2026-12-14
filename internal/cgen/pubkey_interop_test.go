@@ -374,7 +374,7 @@ func TestPublicKeyInterop(t *testing.T) {
 			if io.py("load-pem-public %s", io.ours("rsa public-pem %s", public)) != public {
 				t.Errorf("the reference does not read our public PEM")
 			}
-			for _, hash := range []string{"sha256", "sha512", "sha1"} {
+			for _, hash := range []string{"sha256", "sha512", "sha384"} {
 				for _, msg := range msgs {
 					// PKCS #1 v1.5 is deterministic: the same bytes.
 					sig := io.ours("rsa sign-pkcs1 %s %s %s", hash, key, msg)

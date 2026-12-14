@@ -3,29 +3,29 @@
 // a nest of four around a call to a generic function is not 360 copies
 // of the function. What the loops compute is the same either way.
 struct Body {
-    x: f64
-    v: f64
-    mass: f64
+    x: float
+    v: float
+    mass: float
 }
 
-fn mix[T: copyable](seed: T, rounds: size, f: fn(T, size) -> T) -> T {
-    let mut acc = seed.copy()
+fn mix[T: copyable](seed: T, rounds: int, f: fn(T, int) -> T) -> T {
+    let mut acc = seed
     for i in 0..rounds { acc = f(acc, i) }
     return acc
 }
 
 // grid walks four small arrays around a generic call.
 fn grid() -> u64 {
-    let ps = [0, 1, 63, 64, 65, 131]
-    let ss: [3]size = [0, 8, 100]
-    let cs: [4]size = [1, 2, 3, 10]
-    let ns = [1, 31, 32, 33, 69]
+    let ps: [6]int = [0, 1, 63, 64, 65, 131]
+    let ss: [3]int = [0, 8, 100]
+    let cs: [4]int = [1, 2, 3, 10]
+    let ns: [5]int = [1, 31, 32, 33, 69]
     let mut total: u64 = 0
     for p in ps {
         for s in ss {
             for c in cs {
                 for n in ns {
-                    total += mix((p + n) as u64, c, fn(a: u64, i: size) -> u64 => u64.wrapping_mul(a ^ (i + s) as u64, 1099511628211) % 1000003)
+                    total += mix((p + n) as u64, c, fn(a: u64, i: int) -> u64 => u64.wrapping_mul(a ^ (i + s) as u64, 1099511628211) % 1000003)
                 }
             }
         }
@@ -35,20 +35,20 @@ fn grid() -> u64 {
 
 // advance is the nest that unrolling is for: two short loops over plain
 // arithmetic.
-fn advance(bodies: mut [5]Body, dt: f64) {
-    for i in 0..5 as size {
-        for j in (i + 1)..5 as size {
+fn advance(bodies: mut [5]Body, dt: float) {
+    for i in 0..5 as int {
+        for j in (i + 1)..5 as int {
             let d = bodies[i].x - bodies[j].x
             let mag = dt / (d * d + 1.0)
             bodies[i].v -= d * bodies[j].mass * mag
             bodies[j].v += d * bodies[i].mass * mag
         }
     }
-    for i in 0..5 as size { bodies[i].x += dt * bodies[i].v }
+    for i in 0..5 as int { bodies[i].x += dt * bodies[i].v }
 }
 
 fn main() {
-    print(f"{grid()}")
+    println(f"{grid()}")
     let mut bodies: [5]Body = [
         Body{ x: 0.0, v: 0.0, mass: 10.0 },
         Body{ x: 1.0, v: 0.5, mass: 1.0 },
@@ -59,5 +59,5 @@ fn main() {
     for _ in 0..100 { advance(&bodies, 0.01) }
     let mut e = 0.0
     for b in bodies { e += b.mass * b.v * b.v + b.x }
-    print(f"{e:.6f}")
+    println(f"{e:.6f}")
 }

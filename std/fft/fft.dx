@@ -1,7 +1,7 @@
 // The discrete Fourier transform of any length, complex and real, by
 // mixed radix Cooley-Tukey and Bluestein's algorithm (docs/fft.md).
 //
-//   let ys = fft.forward(xs[..])            // xs: List[complex.Complex[f64]]
+//   let ys = fft.forward(xs[..])            // xs: List[complex.Complex[float]]
 //   let back = fft.inverse(ys[..])          // xs, within the bound below
 //   let bins = fft.forward_real(samples[..]) // n/2 + 1 bins
 //
@@ -15,6 +15,9 @@
 // same bits on every target and under both backends: its twiddle
 // factors come from a polynomial of this package's own, not from the C
 // library, and its operations and their order are fixed.
+//
+// The vector kernels are reached by float, f64 and f32 data: a
+// Plan[f64] gives the bits of a Plan[float].
 
 import "math"
 import "math/complex"
@@ -32,31 +35,29 @@ pub enum Norm {
 }
 
 // The factor a transform of n is multiplied by, forward or not.
-fn factor[T: floating](norm: Norm, n: size, inverse: bool) -> T {
+fn factor[T: floating](norm: Norm, n: int, inverse: bool) -> T {
     match norm {
-        Norm.Ortho    => return (1.0 / math.sqrt(n as f64)) as T
+        Norm.Ortho    => return (1.0 / math.sqrt(n as float)) as T
         Norm.Backward => return if inverse { lit[T](1.0) / n as T } else { lit[T](1.0) }
         Norm.Forward  => return if inverse { lit[T](1.0) } else { lit[T](1.0) / n as T }
     }
 }
 
 // x as a T: a constant of a generic body.
-fn lit[T: floating](x: f64) -> T {
-    return x as T
-}
+fn lit[T: floating](x: float) -> T => x as T
 
 // ---- Twiddle factors ----
 
 // sin x and cos x for 0 ≤ x ≤ π/4, by their Taylor series to the terms
 // that still change a double there: x^19/19! and x^18/18! are below
 // 2^−60 of the result.
-fn sin_small(x: f64) -> f64 {
+fn sin_small(x: float) -> float {
     let z = x * x
     let p = -1.0 / 6.0 + z * (1.0 / 120.0 + z * (-1.0 / 5040.0 + z * (1.0 / 362880.0 + z * (-1.0 / 39916800.0 + z * (1.0 / 6227020800.0 + z * (-1.0 / 1307674368000.0 + z * (1.0 / 355687428096000.0 + z * (-1.0 / 121645100408832000.0))))))))
     return x + x * (z * p)
 }
 
-fn cos_small(x: f64) -> f64 {
+fn cos_small(x: float) -> float {
     let z = x * x
     let p = -0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40320.0 + z * (-1.0 / 3628800.0 + z * (1.0 / 479001600.0 + z * (-1.0 / 87178291200.0 + z * (1.0 / 20922789888000.0 + z * (-1.0 / 6402373705728000.0))))))))
     return 1.0 + z * p
@@ -66,7 +67,7 @@ fn cos_small(x: f64) -> f64 {
 // the circle's symmetries, in integers and so exactly, and the sine and
 // cosine computed there. The points of the circle on an axis are exact,
 // and those on a diagonal are √2/2 correctly rounded.
-fn root(a: u64, d: u64) -> complex.Complex[f64] {
+fn root(a: u64, d: u64) -> complex.Complex[float] {
     let mut e = 8 * a
     let mut neg_sin = false
     let mut neg_cos = false
@@ -83,7 +84,7 @@ fn root(a: u64, d: u64) -> complex.Complex[f64] {
         e = 2 * d - e
         swap = true
     }
-    let x = e as f64 / (8 * d) as f64 * (2.0 * math.pi)
+    let x = e as float / (8 * d) as float * (2.0 * math.pi)
     let mut s = sin_small(x)
     let mut c = cos_small(x)
     if e == 0 {
@@ -111,11 +112,26 @@ fn root_t[T: floating](a: u64, d: u64) -> complex.Complex[T] {
 
 // ---- Factoring and costs ----
 
-// The radices of n, in the order the passes take them: 4s, a 2, 3s, 5s,
-// then the other primes in increasing order.
-fn radices(n: size) -> List[size] {
-    let mut out = List[size]()
+// The longest transform that takes radix-8 passes. A radix-8 pass
+// does the work of one and a half radix-4 passes, reading and writing
+// the buffer once, and is faster up to here; past it, the 16 streams
+// it reads and the 16 it writes, a power of two apart, contend for the
+// same cache sets, and a transform of 2^18 took 1.7 times as long as
+// with radix 4 (docs/fft.md, step 5).
+let radix8_max: int = 4096
+
+// The radices of n, in the order the passes take them: 8s up to
+// radix8_max and otherwise 4s, then a 4 or a 2, 3s, 5s, then the other
+// primes in increasing order.
+fn radices(n: int) -> List[int] {
+    let mut out = [int][]
+    // Below 2 there is nothing to factor; 0 would divide by 8 forever.
+    if n < 2 { return out }
     let mut m = n
+    while n <= radix8_max && m % 8 == 0 {
+        out.push(8)
+        m /= 8
+    }
     while m % 4 == 0 {
         out.push(4)
         m /= 4
@@ -124,7 +140,7 @@ fn radices(n: size) -> List[size] {
         out.push(2)
         m /= 2
     }
-    let mut p: size = 3
+    let mut p: int = 3
     while p * p <= m {
         while m % p == 0 {
             out.push(p)
@@ -139,22 +155,22 @@ fn radices(n: size) -> List[size] {
 // pocketfft's estimate of a mixed radix transform's cost: n times the
 // sum of its radices, those without a butterfly of their own weighing
 // a tenth more.
-fn cost(n: size) -> f64 {
+fn cost(n: int) -> float {
     let mut sum = 0.0
     for r in radices(n) {
-        sum += if r <= 5 { r as f64 } else { 1.1 * r as f64 }
+        sum += if r <= 5 || r == 8 { r as float } else { 1.1 * r as float }
     }
-    return sum * n as f64
+    return sum * n as float
 }
 
 /// The smallest length of at least n whose only prime factors are 2, 3
 /// and 5, which the transforms are fastest at: what to pad a signal to
 /// when its length is free.
-pub fn good_size(n: size) -> size {
+pub fn good_size(n: int) -> int {
     if n <= 6 { return n }
-    let mut best: size = 1
+    let mut best: int = 1
     while best < n { best *= 2 }
-    let mut f5: size = 1
+    let mut f5: int = 1
     while f5 < best {
         let mut f35 = f5
         while f35 < best {
@@ -195,7 +211,7 @@ fn scl[T: floating](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
 // ---- Plans ----
 
 /// A plan for the transforms of one length n of `complex.Complex[T]`,
-/// T `f32` or `f64`: the factors of n and the twiddles, and for a length
+/// T `float`, `f32` or `f64`: the factors of n and the twiddles, and for a length
 /// with a large prime factor, Bluestein's chirp and the transform of the
 /// length it convolves at. It is made once, never changes, and can be
 /// shared by the tasks of a scope: the scratch a transform needs is the
@@ -203,11 +219,11 @@ fn scl[T: floating](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
 ///
 /// Example:
 ///
-///     let p = fft.Plan[f64].new(1000)
-///     let mut buf = List[complex.Complex[f64]].filled(1000, complex.of(1.0, 0.0))
+///     let p = fft.Plan[float].new(1000)
+///     let mut buf = List[complex.Complex[float]].filled(1000, complex.of(1.0, 0.0))
 ///     p.forward(&buf[..])               // 1000 at bin 0, and zeros
 pub struct Plan[T: floating] {
-    n: size
+    n: int
     norm: Norm
     // The transform of n, or of m for Bluestein.
     core: Core[T]
@@ -223,7 +239,7 @@ pub struct Plan[T: floating] {
 
 /// The plan for transforms of length n, scaled as Norm.Backward. A
 /// length of zero panics.
-pub fn Plan[T].new(n: size) -> Plan[T] {
+pub fn Plan[T].new(n: int) -> Plan[T] {
     if n == 0 { panic("fft: a transform of length 0") }
     let mut use_blue = false
     let mut m = n
@@ -235,10 +251,10 @@ pub fn Plan[T].new(n: size) -> Plan[T] {
         }
     }
     let c = core[T](m)
-    let mut chr = List[T]()
-    let mut chi = List[T]()
-    let mut kr = List[T]()
-    let mut ki = List[T]()
+    let mut chr = [T][]
+    let mut chi = [T][]
+    let mut kr = [T][]
+    let mut ki = [T][]
     if use_blue {
         // k² mod 2n, kept by adding 2k + 1 at each step, so that the
         // angle is small and exact for every k.
@@ -272,7 +288,7 @@ pub fn Plan[T].new(n: size) -> Plan[T] {
 }
 
 /// The plan, scaled as norm.
-pub fn (p: own Plan[T]) normalized(norm: Norm) -> Plan[T] {
+pub fn (p: Plan[T]) normalized(norm: Norm) -> Plan[T] {
     let mut q = p
     q.norm = norm
     return q
@@ -280,28 +296,22 @@ pub fn (p: own Plan[T]) normalized(norm: Norm) -> Plan[T] {
 
 // The plan with its vector passes off, for the tests that hold them to
 // the scalar ones.
-fn (p: own Plan[T]) scalar() -> Plan[T] {
+fn (p: Plan[T]) scalar() -> Plan[T] {
     let mut q = p
     q.core.vector = false
     return q
 }
 
 /// The length the plan transforms.
-pub fn (p: Plan[T]) len() -> size {
-    return p.n
-}
+pub fn (p: Plan[T]) len() -> int => p.n
 
 /// How many elements of T the scratch of `forward_with` and
 /// `inverse_with` must have at least: four times n, or for a length
 /// Bluestein transforms, four times the length it convolves at.
-pub fn (p: Plan[T]) scratch_len() -> size {
-    return 4 * p.core.n
-}
+pub fn (p: Plan[T]) scratch_len() -> int => 4 * p.core.n
 
 // Where the imaginary parts of b lines start in the work of raw.
-fn (p: Plan[T]) im_at(b: size) -> size {
-    return 2 * p.core.n * b
-}
+fn (p: Plan[T]) im_at(b: int) -> int => 2 * p.core.n * b
 
 fn (p: Plan[T]) check(buf: []complex.Complex[T], scratch: []T) {
     if buf.len() != p.n {
@@ -315,7 +325,7 @@ fn (p: Plan[T]) check(buf: []complex.Complex[T], scratch: []T) {
 // The forward transforms, unscaled, of b lines in w, which is
 // 4·b·core.n long: element j of line q has its real part at j·b + q and
 // its imaginary part im_at(b) after it.
-fn (p: Plan[T]) raw(w: mut []T, b: size) {
+fn (p: Plan[T]) raw(w: mut []T, b: int) {
     if !p.blue {
         run_core(p.core, &w, b)
         return
@@ -415,47 +425,64 @@ pub fn (p: Plan[T]) inverse(buf: mut []complex.Complex[T]) {
 /// is the n/2 + 1 bins that are not the conjugates of others, as
 /// `numpy.fft.rfft` returns them. An even n is a complex transform of
 /// n/2, the even values as real parts and the odd as imaginary, and one
-/// pass that separates them; an odd n is a complex transform of n.
+/// pass that separates them; an odd n is real passes over the n values
+/// (real_core.dx), or a complex transform of n where that transform
+/// would be Bluestein's.
 pub struct RealPlan[T: floating] {
-    n: size
+    n: int
     norm: Norm
     inner: Plan[T]
-    // e^(−2πi·k/n) for k ≤ n/2, for an even n.
+    // Whether an odd n takes the real passes of real, and not inner.
+    passes: bool
+    real: RCore[T]
+    // e^(−2πi·k/n) for k ≤ n/2, for an even n, and their real and
+    // imaginary parts apart, for the separating pass in lanes.
     tw: List[complex.Complex[T]]
+    twr: List[T]
+    twi: List[T]
 }
 
 /// The plan for real transforms of length n, scaled as Norm.Backward.
-pub fn RealPlan[T].new(n: size) -> RealPlan[T] {
+pub fn RealPlan[T].new(n: int) -> RealPlan[T] {
     if n == 0 { panic("fft: a transform of length 0") }
-    let mut tw = List[complex.Complex[T]]()
+    let mut tw = [complex.Complex[T]][]
+    let mut twr = [T][]
+    let mut twi = [T][]
     if n % 2 == 0 {
-        for k in 0..n / 2 + 1 { tw.push(root_t[T](k as u64, n as u64)) }
-        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw }
+        for k in 0..n / 2 + 1 {
+            let w = root_t[T](k as u64, n as u64)
+            tw.push(w)
+            twr.push(w.re)
+            twi.push(w.im)
+        }
+        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
     }
-    return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(n), tw: tw }
+    let inner = Plan[T].new(n)
+    // Where the transform of n would be Bluestein's, it is kept: the
+    // real passes are for the radices a plan factors n into.
+    if inner.blue {
+        return RealPlan[T]{ n: n, norm: Norm.Backward, inner: inner, tw: tw, twr: twr, twi: twi, passes: false, real: no_rcore[T]() }
+    }
+    return RealPlan[T]{ n: n, norm: Norm.Backward, inner: Plan[T].new(1), tw: tw, twr: twr, twi: twi, passes: true, real: rcore[T](n) }
 }
 
 /// The plan, scaled as norm.
-pub fn (p: own RealPlan[T]) normalized(norm: Norm) -> RealPlan[T] {
+pub fn (p: RealPlan[T]) normalized(norm: Norm) -> RealPlan[T] {
     let mut q = p
     q.norm = norm
     return q
 }
 
 /// The number of real values the plan transforms.
-pub fn (p: RealPlan[T]) len() -> size {
-    return p.n
-}
+pub fn (p: RealPlan[T]) len() -> int => p.n
 
 /// The number of bins of its spectrum, n/2 + 1.
-pub fn (p: RealPlan[T]) bins() -> size {
-    return p.n / 2 + 1
-}
+pub fn (p: RealPlan[T]) bins() -> int => p.n / 2 + 1
 
 /// How many elements the scratch of `forward_with` and `inverse_with`
 /// must have at least.
-pub fn (p: RealPlan[T]) scratch_len() -> size {
-    return p.inner.scratch_len()
+pub fn (p: RealPlan[T]) scratch_len() -> int {
+    return if p.passes { 2 * p.n } else { p.inner.scratch_len() }
 }
 
 fn (p: RealPlan[T]) check(xs: []T, bins: []complex.Complex[T], scratch: []T) {
@@ -477,7 +504,12 @@ pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], sc
     let n = p.n
     let h = p.inner.n
     let im = p.inner.im_at(1)
-    if n % 2 == 1 {
+    if p.passes {
+        for j in 0..n { scratch[j] = xs[j] }
+        rforward(p.real, &scratch)
+        bins[0] = complex.Complex[T]{ re: scratch[0], im: T() }
+        for k in 1..n / 2 + 1 { bins[k] = complex.Complex[T]{ re: scratch[2 * k - 1], im: scratch[2 * k] } }
+    } else if n % 2 == 1 {
         for j in 0..n {
             scratch[j] = xs[j]
             scratch[im + j] = T()
@@ -490,23 +522,53 @@ pub fn (p: RealPlan[T]) forward_with(xs: []T, bins: mut []complex.Complex[T], sc
             scratch[im + j] = xs[2 * j + 1]
         }
         p.inner.raw(&scratch, 1)
-        // With E and O the transforms of the even and the odd values,
-        // Z[k] = E[k] + i·O[k], E[k] = (Z[k] + conj(Z[h−k]))/2 and
-        // O[k] = (Z[k] − conj(Z[h−k]))/(2i); X[k] = E[k] + w^k·O[k].
-        for k in 0..h + 1 {
-            let a = complex.Complex[T]{ re: scratch[k % h], im: scratch[im + k % h] }
-            let j = (h - k) % h
-            let b = complex.Complex[T]{ re: scratch[j], im: -scratch[im + j] }
-            let e = scl(lit[T](0.5), add(a, b))
-            // (a − b)/(2i) = −i·(a − b)/2
-            let o = scl(lit[T](0.5), rot(sub(a, b)))
-            bins[k] = add(e, mul(o, p.tw[k]))
+        // The bins 1 to h − 1 go at h + k and im + h + k, a vector of
+        // them at a time where T has one, then into bins; 0 and h,
+        // which read Z[0] twice, go straight there.
+        let mut k1: int = 1
+        match type T {
+            float => {
+                k1 = 1 + (h - 1) / lanes_f64 * lanes_f64
+                separate_f64_on(p.inner.core.isa, p.twr[..] as []f64, p.twi[..] as []f64, &(scratch as []f64), h, im, 1, k1)
+            }
+            f64   => {
+                k1 = 1 + (h - 1) / lanes_f64 * lanes_f64
+                separate_f64_on(p.inner.core.isa, p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
+            }
+            f32   => {
+                k1 = 1 + (h - 1) / lanes_f32 * lanes_f32
+                separate_f32_on(p.inner.core.isa, p.twr[..], p.twi[..], &scratch, h, im, 1, k1)
+            }
+            _     => { }
         }
+        for k in k1..h {
+            let x = p.separated(scratch, h, im, k)
+            scratch[h + k] = x.re
+            scratch[im + h + k] = x.im
+        }
+        bins[0] = p.separated(scratch, h, im, 0)
+        bins[h] = p.separated(scratch, h, im, h)
+        for k in 1..h { bins[k] = complex.Complex[T]{ re: scratch[h + k], im: scratch[im + h + k] } }
     }
     let f = factor[T](p.norm, n, false)
     if f != lit[T](1.0) {
         for k in 0..n / 2 + 1 { bins[k] = scl(f, bins[k]) }
     }
+}
+
+// The bin k of an even n's spectrum from the transform Z of h = n/2 at
+// 0 and im of scratch. With E and O the transforms of the even and the
+// odd values, Z[k] = E[k] + i·O[k], E[k] = (Z[k] + conj(Z[h−k]))/2 and
+// O[k] = (Z[k] − conj(Z[h−k]))/(2i); X[k] = E[k] + w^k·O[k].
+// separate_f64 and separate_f32 compute the same in lanes.
+fn (p: RealPlan[T]) separated(scratch: []T, h: int, im: int, k: int) -> complex.Complex[T] {
+    let a = complex.Complex[T]{ re: scratch[k % h], im: scratch[im + k % h] }
+    let j = (h - k) % h
+    let b = complex.Complex[T]{ re: scratch[j], im: -scratch[im + j] }
+    let e = scl(lit[T](0.5), add(a, b))
+    // (a − b)/(2i) = −i·(a − b)/2
+    let o = scl(lit[T](0.5), rot(sub(a, b)))
+    return add(e, mul(o, p.tw[k]))
 }
 
 /// The inverse transform of the n/2 + 1 bins of a real spectrum into the
@@ -519,6 +581,17 @@ pub fn (p: RealPlan[T]) inverse_with(bins: []complex.Complex[T], xs: mut []T, sc
     let h = p.inner.n
     let im = p.inner.im_at(1)
     let f = factor[T](p.norm, n, true)
+    if p.passes {
+        // The half-complex spectrum, bin 0's imaginary part ignored.
+        scratch[0] = bins[0].re
+        for k in 1..n / 2 + 1 {
+            scratch[2 * k - 1] = bins[k].re
+            scratch[2 * k] = bins[k].im
+        }
+        rbackward(p.real, &scratch)
+        for j in 0..n { xs[j] = f * scratch[j] }
+        return
+    }
     if n % 2 == 1 {
         // The whole Hermitian spectrum, conjugated, transformed, and the
         // real part of the result: the conjugate of the forward
@@ -608,7 +681,7 @@ pub fn forward_real[T: floating](xs: []T) -> List[complex.Complex[T]] {
 /// The n real values whose spectrum's first n/2 + 1 bins are bins,
 /// `numpy.fft.irfft` with n: n/2 + 1 bins are the spectrum of 2m and of
 /// 2m + 1 values, so n says which.
-pub fn inverse_real[T: floating](bins: []complex.Complex[T], n: size) -> List[T] {
+pub fn inverse_real[T: floating](bins: []complex.Complex[T], n: int) -> List[T] {
     return inverse_real_norm(bins, n, Norm.Backward)
 }
 
@@ -621,7 +694,7 @@ pub fn forward_real_norm[T: floating](xs: []T, norm: Norm) -> List[complex.Compl
 }
 
 /// `inverse_real`, scaled as norm.
-pub fn inverse_real_norm[T: floating](bins: []complex.Complex[T], n: size, norm: Norm) -> List[T] {
+pub fn inverse_real_norm[T: floating](bins: []complex.Complex[T], n: int, norm: Norm) -> List[T] {
     let p = RealPlan[T].new(n).normalized(norm)
     let mut out = List[T].filled(n, T())
     p.inverse(bins, &out[..])
@@ -633,7 +706,7 @@ pub fn inverse_real_norm[T: floating](bins: []complex.Complex[T], n: size, norm:
 /// The frequency of each of the n bins of a transform of values spaced
 /// d apart, in the order the transform returns them: 0, 1, ... up to
 /// below n/2, then −n/2 to −1, each over n·d. `numpy.fft.fftfreq`.
-pub fn freqs[T: floating](n: size, d: T) -> List[T] {
+pub fn freqs[T: floating](n: int, d: T) -> List[T] {
     let v = lit[T](1.0) / (n as T * d)
     let mut out = List[T].with_capacity(n)
     let pos = (n - 1) / 2 + 1
@@ -644,7 +717,7 @@ pub fn freqs[T: floating](n: size, d: T) -> List[T] {
 
 /// The frequency of each of the n/2 + 1 bins of a real transform of n
 /// values spaced d apart. `numpy.fft.rfftfreq`.
-pub fn real_freqs[T: floating](n: size, d: T) -> List[T] {
+pub fn real_freqs[T: floating](n: int, d: T) -> List[T] {
     let v = lit[T](1.0) / (n as T * d)
     let mut out = List[T].with_capacity(n / 2 + 1)
     for k in 0..n / 2 + 1 { out.push(k as T * v) }
@@ -656,7 +729,7 @@ pub fn real_freqs[T: floating](n: size, d: T) -> List[T] {
 pub fn shift[T](xs: []T) -> List[T] where T: copyable {
     let n = xs.len()
     let mut out = List[T].with_capacity(n)
-    for j in 0..n { out.push(xs[(j + n - n / 2) % n].copy()) }
+    for j in 0..n { out.push(xs[(j + n - n / 2) % n]) }
     return out
 }
 
@@ -664,7 +737,7 @@ pub fn shift[T](xs: []T) -> List[T] where T: copyable {
 pub fn unshift[T](xs: []T) -> List[T] where T: copyable {
     let n = xs.len()
     let mut out = List[T].with_capacity(n)
-    for j in 0..n { out.push(xs[(j + n / 2) % n].copy()) }
+    for j in 0..n { out.push(xs[(j + n / 2) % n]) }
     return out
 }
 

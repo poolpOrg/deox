@@ -105,7 +105,7 @@ func TestCmdLiterals(t *testing.T) {
 		}
 	}
 
-	head := "import \"os\"\nimport \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let files = List[string]()\n    let log = \"build.log\"\n    let n = 3\n    let p = "
+	head := "import \"os\"\nimport \"os/process\"\n\nfn main() -> Result[(), Error] {\n    let files = [string][]\n    let log = \"build.log\"\n    let n = 3\n    let p = "
 	for _, c := range []struct{ lit, want string }{
 		{`process.command("ls *.log")`, "8:33: `*` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: '*.log'; to match files, interpolate them: {..os.glob(\"*.log\")?}"},
 		{`process.command("ls a?")`, "8:34: `?` in a command literal is not expanded, since no shell runs; to pass it as it is, quote it: 'a?'; to match files, interpolate them: {..os.glob(\"a?\")?}"},
@@ -127,7 +127,7 @@ func TestCmdLiterals(t *testing.T) {
 		{`process.command("tar {..files}x")`, "8:43: {..files} must be a word of its own; to prefix each element, build the list first"},
 		{`process.command("echo {..n}")`, "8:38: {..n} spreads a list, an array or a slice into arguments, and n is a int; write {n} for one argument"},
 		{`process.command("{..files} x")`, "8:30: {..files} cannot be the program: the program is one word; write it on its own before the arguments"},
-		{`process.command("echo {main}")`, "8:36: cannot pass a value of type fn() -> Result[(), Error] as an argument; an argument is a number, a string, or a value with a format() -> string method"},
+		{`process.command("echo {main}")`, "8:36: cannot pass a value of type fn() -> ()! as an argument; an argument is a number, a string, or a value with a format() -> string method"},
 		{`process.command("make 2>&1 > {log}")`, "8:35: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file"},
 		{`process.command("make 2>&1 2>&1")`, "8:40: standard error is redirected twice in this command; keep one of 2>&1 and 2>&1"},
 		{`process.command("make > a > b")`, "8:39: standard output is redirected twice in this command; keep one of > and >"},
@@ -176,16 +176,16 @@ func TestCmdLiteralChecks(t *testing.T) {
 
 struct Host { name: string }
 
-fn (h: Host) format() -> string { return h.name.copy() }
+fn (h: Host) format() -> string { return h.name }
 
 fn main() -> Result[(), Error] {
     let cmd = "ls"
     let xs = ["a", "b"]
-    let ns = List[int]()
+    let ns = [int][]
     let h = Host{ name: "backup" }
     let p: proc.Pipeline = proc.command("{cmd} -l {..xs} {..ns} {h}:/srv {1.5} {true} {'r'} {..xs[1..]}")
     p.run()?
-    print(cmd)
+    println(cmd)
     return Ok
 }
 `
@@ -244,10 +244,10 @@ func TestCmdShellLint(t *testing.T) {
 // process.command(cmd, args) is still a Command; and a method command
 // on another value is an ordinary call, its string a plain one.
 func TestCommandLiteralSpelling(t *testing.T) {
-	head := "import p \"os/process\"\n\nstruct Db { name: string }\n\nfn (d: Db) command(q: string) -> string { return q.copy() }\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    let d = Db{ name: \"db\" }\n    "
+	head := "import p \"os/process\"\n\nstruct Db { name: string }\n\nfn (d: Db) command(q: string) -> string { return q }\n\nfn main() -> Result[(), Error] {\n    let x = \"ls\"\n    let d = Db{ name: \"db\" }\n    "
 	for _, c := range []struct{ body, want string }{
 		{`let a: p.Pipeline = p.command("ls -l {x}")`, ""},
-		{`let a: p.Command = p.command("ls", List[string]())`, ""},
+		{`let a: p.Command = p.command("ls", [string][])`, ""},
 		{`let a: string = d.command("select '{x}' {{}}")`, ""},
 		{`let a: string = d.command("{x}")`, ""},
 		{`let a = p.command(x)`, "10:23: p.command with one argument is a command literal: the argument is a string literal written in place, which is split into words at compile time so that each value stays one argument; for a command built at run time, use p.command(cmd, args)"},

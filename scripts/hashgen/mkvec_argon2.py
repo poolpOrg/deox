@@ -83,9 +83,9 @@ def main():
         "",
         "struct Rfc {",
         "    kind: string",
-        "    time: size",
-        "    memory: size",
-        "    lanes: size",
+        "    time: int",
+        "    memory: int",
+        "    lanes: int",
         "    password: string",
         "    salt: string",
         "    secret: string",
@@ -143,14 +143,14 @@ def main():
     L.append("")
     L.append("struct Case {")
     L.append("    kind: string")
-    L.append("    time: size")
-    L.append("    memory: size")
-    L.append("    lanes: size")
-    L.append("    n: size")
-    L.append("    password: size")
-    L.append("    salt: size")
-    L.append("    secret: size")
-    L.append("    data: size")
+    L.append("    time: int")
+    L.append("    memory: int")
+    L.append("    lanes: int")
+    L.append("    n: int")
+    L.append("    password: int")
+    L.append("    salt: int")
+    L.append("    secret: int")
+    L.append("    data: int")
     L.append("    tag: string")
     L.append("}")
     L.append("")

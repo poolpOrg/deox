@@ -3,6 +3,6 @@ fn main() {
             .filter(fn(u) => u.active)
       .map(fn(u) => u.name)
     let n = xs.len()
-    onexit print("done")
-    onerror print("failed")
+    onexit println("done")
+    onerror println("failed")
 }

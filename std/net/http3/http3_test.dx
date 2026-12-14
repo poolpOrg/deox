@@ -13,13 +13,9 @@ import "sync"
 import "task"
 import "time"
 
-fn hx(s: string) -> string {
-    return hex.decode(s) or panic(f"hex {s}")
-}
+fn hx(s: string) -> string => hex.decode(s) or panic(f"hex {s}")
 
-fn field(n: string, v: string) -> Field {
-    return Field{ name: n.copy(), value: v.copy() }
-}
+fn field(n: string, v: string) -> Field => Field{ name: n, value: v }
 
 @test fn rfc_9204s_section_without_a_dynamic_table_decodes() {
     // Appendix B.1: :path=/index.html as a literal with a static name.
@@ -28,7 +24,7 @@ fn field(n: string, v: string) -> Field {
 }
 
 @test fn field_sections_round_trip() {
-    let mut fs = List[Field]()
+    let mut fs = [Field][]
     fs.push(field(":method", "GET"))
     fs.push(field(":path", "/index.html"))
     fs.push(field(":authority", "www.example.test"))
@@ -46,8 +42,8 @@ fn field(n: string, v: string) -> Field {
         assert(back[i].name == fs[i].name && back[i].value == fs[i].value, f"field {i}: {back[i].name}: {back[i].value}")
     }
     // Every entry of the static table by itself.
-    for i in 0..(99 as size) {
-        let mut one = List[Field]()
+    for i in 0..(99 as int) {
+        let mut one = [Field][]
         one.push(field(static_names[i], static_values[i]))
         let b = encode_section(one)
         let d = decode_section(huffman(), b, 4096) or panic("an entry")
@@ -57,17 +53,17 @@ fn field(n: string, v: string) -> Field {
 
 @test fn huffman_round_trips_every_byte() {
     let h = huffman()
-    let mut sb = strbuf()
-    for i in 0..(256 as size) { sb.push_byte(i as u8) }
-    let all = sb.into_string()
-    let mut enc = strbuf()
+    let mut sb = ""
+    for i in 0..(256 as int) { sb.push_byte(i as u8) }
+    let all = sb
+    let mut enc = ""
     huffman_encode(&enc, all)
-    let coded = enc.into_string()
+    let coded = enc
     assert(coded.len() == huffman_len(all), "huffman_len")
     assert((h.decode(coded) or "") == all, "every byte back")
 }
 
-fn refused(block: string, max: size, what: string) {
+fn refused(block: string, max: int, what: string) {
     match decode_section(huffman(), block, max) {
         Ok(_)  => assert(false, f"{what}: decoded")
         Err(_) => { }
@@ -92,30 +88,30 @@ fn refused(block: string, max: size, what: string) {
     let f = settings_frame(limits())
     let (kind, a) = quic.read_varint(f, 0) or panic("type")
     let (len, b) = quic.read_varint(f, a) or panic("length")
-    assert(kind == frame_settings && len as size == f.len() - b, "a SETTINGS frame")
+    assert(kind == frame_settings && len as int == f.len() - b, "a SETTINGS frame")
     let ps = read_settings(f[b..]) or panic("this side's SETTINGS")
     assert(ps.max_field_section == Some(65536) && ps.qpack_capacity == 4096 && ps.qpack_blocked == 16, "the field section limit and the dynamic table")
-    let mut twice = strbuf()
+    let mut twice = ""
     quic.put_varint(&twice, 6)
     quic.put_varint(&twice, 1)
     quic.put_varint(&twice, 6)
     quic.put_varint(&twice, 2)
-    match read_settings(twice.into_string()) {
+    match read_settings(twice) {
         Ok(_)          => assert(false, "a setting twice")
         Err((code, _)) => assert(code == h3_settings_error, code_name(code))
     }
-    let mut h2 = strbuf()
+    let mut h2 = ""
     quic.put_varint(&h2, 0x04)
     quic.put_varint(&h2, 65535)
-    match read_settings(h2.into_string()) {
+    match read_settings(h2) {
         Ok(_)          => assert(false, "HTTP/2's SETTINGS_INITIAL_WINDOW_SIZE")
         Err((code, _)) => assert(code == h3_settings_error, code_name(code))
     }
     // Unknown settings are passed over, as are reserved ones.
-    let mut other = strbuf()
+    let mut other = ""
     quic.put_varint(&other, 0x21)
     quic.put_varint(&other, 7)
-    let o = read_settings(other.into_string()) or panic("an unknown setting")
+    let o = read_settings(other) or panic("an unknown setting")
     assert(o.max_field_section == None && o.qpack_capacity == 0, "an unknown setting passed over")
     assert(reserved(0x21) && reserved(0x21 + 0x1f * 3) && !reserved(0x22), "reserved frame types")
 }
@@ -140,10 +136,10 @@ fn tls() -> Tls {
 }
 
 fn server_cfg(t: Tls) -> quic.ServerConfig {
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(x509.parse(t.leaf) or panic("the leaf"))
     let key = pkey.private_from_der(t.key) or panic("the key")
-    return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params() }
+    return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params(), ticket_keys: [string][], early_data: false }
 }
 
 fn client_cfg(t: Tls) -> quic.ClientConfig {
@@ -164,16 +160,16 @@ fn (e: Echo) handle(req: http.Request) -> http.Response {
     discard e.seen.add(1)
     if req.url.path == "/missing" { return http.response(404, "not here\n") }
     if req.url.path == "/big" {
-        let mut sb = strbuf()
-        for i in 0..(500000 as size) { sb.push_byte(u8.truncate(i * 31)) }
-        return http.typed(200, "application/octet-stream", sb.into_string())
+        let mut sb = ""
+        for i in 0..(500000 as int) { sb.push_byte(u8.truncate(i * 31)) }
+        return http.typed(200, "application/octet-stream", sb)
     }
     let mut resp = http.typed(200, "text/plain", f"{req.method} {req.url.request_uri()} {req.proto} host={req.headers.get("host") or ""} x={req.headers.get("x-test") or ""} body={req.body}")
     if req.url.path == "/trailed" { resp.trailers.add("x-checksum", "1234") }
     return resp
 }
 
-fn serve_task(l: own quic.Listener, h: own Echo) {
+fn serve_task(l: quic.Listener, h: Echo) {
     discard serve(l, h)
 }
 
@@ -188,9 +184,7 @@ fn start_server(t: Tls) -> (quic.Listener, Echo, task.Group) {
     return (l, h, g)
 }
 
-fn url_of(l: quic.Listener, path: string) -> string {
-    return f"https://{l.addr()}{path}"
-}
+fn url_of(l: quic.Listener, path: string) -> string => f"https://{l.addr()}{path}"
 
 @test fn requests_and_responses_between_two_ends() {
     let t = tls()
@@ -243,9 +237,7 @@ fn url_of(l: quic.Listener, path: string) -> string {
 }
 
 // A raw QUIC connection to a server, for what a peer sends wrong.
-fn raw(t: Tls, l: quic.Listener) -> quic.Conn {
-    return quic.dial(l.addr(), client_cfg(t)) or panic("dial")
-}
+fn raw(t: Tls, l: quic.Listener) -> quic.Conn => quic.dial(l.addr(), client_cfg(t)) or panic("dial")
 
 fn closed_with(c: quic.Conn, code: u64, what: string) {
     // The server's close comes in within a moment.
@@ -264,10 +256,10 @@ fn closed_with(c: quic.Conn, code: u64, what: string) {
 
 fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     let mut s = c.open_uni() or panic("a uni stream")
-    let mut sb = strbuf()
+    let mut sb = ""
     quic.put_varint(&sb, stream_control)
     sb.push(rest)
-    s.write(sb.into_string()) or panic("written")
+    s.write(sb) or panic("written")
     return s
 }
 
@@ -308,7 +300,7 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     // A request whose field name is in capitals: reset, H3_MESSAGE_ERROR.
     let c6 = raw(t, l)
     let mut r6 = c6.open_stream() or panic("a stream")
-    let mut fs = List[Field]()
+    let mut fs = [Field][]
     fs.push(field(":method", "GET"))
     fs.push(field(":scheme", "https"))
     fs.push(field(":authority", "www.example.test"))
@@ -359,7 +351,7 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     let h = Echo{ seen: sync.atomic(0) }
     let g = task.group()
     let (sl, sh) = (l.copy(), h.copy())
-    g.start(fn() { serve_limited(sl.copy(), sh.copy(), lim.copy()) })
+    g.start(fn() { serve_limited(sl.copy(), sh.copy(), lim) })
     // :method GET, :scheme https and :path / from the static table, and
     // :authority from entry 0 of the dynamic table, which is not there yet.
     let section = hx("0200d1d7c180")
@@ -371,11 +363,11 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     time.sleep(50 * time.millisecond)
     assert(h.seen.load() == 0, "a blocked request is not handled")
     let mut enc = c.open_uni() or panic("the encoder stream")
-    let mut ins = strbuf()
+    let mut ins = ""
     ins.push_byte(0x02)
     ins.push(hx("3fbd01c010"))
     ins.push("www.example.test")
-    enc.write(ins.into_string()) or panic("written")
+    enc.write(ins) or panic("written")
     let got = r.read(65536) or panic("the response")
     assert(got.len() > 0, "a response once the insertion came")
     assert(h.seen.load() == 1, "handled")
@@ -396,6 +388,59 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     l.close()
 }
 
-fn serve_limited(l: own quic.Listener, h: own Echo, lim: own Limits) {
+fn serve_limited(l: quic.Listener, h: Echo, lim: Limits) {
     discard Server{ limits: lim }.serve(l, h)
+}
+
+// :path is read by http.parse_target, as HTTP/1.1's request line is:
+// the targets HTTP/1.1 answers 400 are reset with H3_MESSAGE_ERROR,
+// and the ones that look close are served (hunt-17, H17-7 and H17-8;
+// http's dot_segments_and_nuls_are_refused_in_a_path has the lists).
+@test fn a_path_is_held_to_http1s_rule() {
+    let t = tls()
+    let (l, _, server) = start_server(t)
+    let c = raw(t, l)
+    let refused = [
+        "/a/../b",
+        "/a/./b",
+        "/..",
+        "/a/%2e%2E/b",
+        "/a/%2E/b",
+        "/a/..;x/b",
+        "/a/.;p",
+        "/a/%2e%2e;p/b",
+        "/a%00b",
+        "/a%2F..%2Fb",
+        "/%2e%2e",
+        "/a\\..\\..\\x",
+        "/a%5C..%5Cx",
+    ]
+    let passing = [
+        "/a/%252e%252e/b",
+        "/a/.../b",
+        "/a/.b",
+        "/a/..b",
+        "/a;../b",
+        "/a%2Fb",
+        "//admin/secret",
+    ]
+    let mut all = refused
+    for passed in passing { all.push(passed) }
+    for target in all {
+        let mut r = c.open_stream() or panic("a stream")
+        let mut fs = [Field][]
+        fs.push(field(":method", "GET"))
+        fs.push(field(":scheme", "https"))
+        fs.push(field(":authority", "www.example.test"))
+        fs.push(field(":path", target))
+        r.write(frame(frame_headers, encode_section(fs))) or panic("written")
+        r.close_write()
+        let refuses = refused.contains(target)
+        match r.read(100) {
+            Ok(d)  => assert(!refuses && d.len() > 0, f"{target}: a response of {d.len()} bytes")
+            Err(e) => assert(refuses && quic.reset_code(e) == Some(h3_message_error), f"{target}: {e.message()}")
+        }
+    }
+    c.close(0, "")
+    l.close()
 }

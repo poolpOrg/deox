@@ -1,0 +1,12 @@
+import "arena"
+import "os"
+
+@arena struct Log {
+    out: os.File
+}
+
+fn main() {
+    with a = arena.new() {
+        discard a
+    }
+}

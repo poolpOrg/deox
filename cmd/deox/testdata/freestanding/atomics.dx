@@ -16,6 +16,6 @@ fn main() {
         let d0 = atomic.fetch_add(&d, -1, atomic.Order.Acquire)
         atomic.store(&d, atomic.load(&d, atomic.Order.Acquire) * 2, atomic.Order.Release)
         atomic.fence(atomic.Order.SeqCst)
-        print(f"u8 {b0} {b}, i16 {h0} {h}, u32 {w_ok} {w_no} {w}, i64 {d0} {d}")
+        println(f"u8 {b0} {b}, i16 {h0} {h}, u32 {w_ok} {w_no} {w}, i64 {d0} {d}")
     }
 }

@@ -29,7 +29,8 @@
 #
 # With --jobs it prints, for a pull request, one line for each job that
 # tests what differs from one platform or architecture to another:
-# `android=`, `arm64=`, `windows_cross=`, `blas=` and `ct_msan=`, each
+# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=`,
+# `cpu_masks=` and `tsan=`, each
 # `true` when a path it tests changed and `false` when none did, and all
 # `true` when what changed is not known. ci.yml runs every job on a push
 # to main and in the merge queue, where a change that breaks one is
@@ -44,10 +45,15 @@ set -uo pipefail
 # (docs/**/code/*.dx) are inputs of the backends' suite and are not
 # here, nor are README.md and SPEC.md, which the driver's and the
 # backends' tests read. The website under htdocs/ is checked by
-# `scripts/test.sh ci-job prose`, which rebuilds it from the tree.
+# `scripts/test.sh ci-job prose`, which rebuilds it from the tree; the
+# server's scripts and configuration under deploy/ are run by no test,
+# nor are the agents' skills under .claude/ (gofmt_test.go and
+# mentions_test.go skip that directory, where agent worktrees live).
 patterns='docs/**/*.md
 editors/**
 htdocs/**
+deploy/**
+.claude/**
 CONTRIBUTING.md
 SYNTAX.md
 LICENSE
@@ -95,7 +101,7 @@ job_runs() {
 	local path=$2
 	matches "$path" "$shared_patterns" && return 0
 	case "$1" in
-	android | windows_cross)
+	android | ios | windows_cross)
 		[[ $path =~ ^std/.*_($system_suffix)(_test)?\.dx$ ]] && return 0
 		[[ $path == examples/* ]] && return 0
 		;;
@@ -111,11 +117,23 @@ job_runs() {
 	ct_msan)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
 		;;
+	cpu_masks)
+		# The packages with @cpu kernels and what chooses among them.
+		[[ $path == std/crypto/* || $path == std/fft/* || $path == std/internal/cpu/* || $path == std/internal/ct/* || $path == std/prelude/simd.dx ]] && return 0
+		;;
+	tsan)
+		# What tasks share: the packages that start and join them, what
+		# the checker lets them share (a loosened rule would let a race
+		# into these packages' tests), and what the sanitizer is told
+		# (its suppressions, the LLVM IR's attributes).
+		[[ $path == std/task/* || $path == std/sync/* || $path == std/context/* || $path == std/runtime/* ]] && return 0
+		[[ $path == internal/checker/* || $path == scripts/tsan.supp || $path == internal/irharden/* ]] && return 0
+		;;
 	esac
 	return 1
 }
 
-heavy_jobs='android arm64 windows_cross blas ct_msan'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan'
 
 frontend=0
 jobs=0

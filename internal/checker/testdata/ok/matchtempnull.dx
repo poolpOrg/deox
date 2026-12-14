@@ -9,9 +9,9 @@ struct Probe {
     name: string
 }
 
-fn (p: own Probe) drop() { print(f"drop {p.name}") }
+fn (p: own Probe) drop() => println(f"drop {p.name}")
 
-fn get(h: ref Probe) -> Option[ref Probe] { return Some(h.copy()) }
+fn get(h: ref Probe) -> Option[ref Probe] => Some(h.copy())
 
 fn take(h: ref Probe) -> ref Probe {
     let x = match get(h) {
@@ -22,19 +22,19 @@ fn take(h: ref Probe) -> ref Probe {
 }
 
 fn name(h: ref Probe) -> string {
-    if let Some(v) = get(h) { return v.name.copy() }
+    if let Some(v) = get(h) { return v.name }
     return "none"
 }
 
 fn main() {
-    let mut kept = List[ref Probe]()
+    let mut kept = [ref Probe][]
     {
         let h = ref Probe{ name: "a" }
         for i in 0..3 { kept.push(take(h)) }
-        print(f"kept {kept.len()} {name(h)}")
+        println(f"kept {kept.len()} {name(h)}")
     }
-    print("scope left")
-    for p in kept { print(p.name) }
+    println("scope left")
+    for p in kept { println(p.name) }
     kept.clear()
-    print("cleared")
+    println("cleared")
 }

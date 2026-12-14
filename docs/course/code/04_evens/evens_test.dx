@@ -1,0 +1,9 @@
+@test fn keeps_the_even_numbers() {
+    assert(evens([1, 2, 3, 4, 5, 6]) == [2, 4, 6], "evens([1, 2, 3, 4, 5, 6])")
+}
+
+@test fn keeps_their_order() => assert(evens([8, 3, 2, 10]) == [8, 2, 10], "evens([8, 3, 2, 10])")
+
+@test fn zero_is_even() => assert(evens([0, 1]) == [0], "evens([0, 1])")
+
+@test fn none_of_odd_numbers() => assert(evens([1, 3, 5]).len() == 0, "evens([1, 3, 5])")

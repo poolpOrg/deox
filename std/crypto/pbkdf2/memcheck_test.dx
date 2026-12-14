@@ -7,7 +7,7 @@ import "crypto/sha512"
 
 @test fn memcheck_derive() {
     for p in [0, 1, 64, 65, 200] {
-        let password = ct.bytes(1, p as size)
+        let password = ct.bytes(1, p as int)
         ct.poison(password)
         let a = derive(sha256.hash, password, "salt", 3, 40) or panic("sha256")
         let b = derive(sha512.hash, password, "salt", 2, 70) or panic("sha512")

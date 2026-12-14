@@ -36,7 +36,7 @@ fn (e: TarError) message() -> string {
     return match e {
         Io(err)  => err.message()
         Tar(err) => err.message()
-        Bad(msg) => msg.copy()
+        Bad(msg) => msg
     }
 }
 
@@ -47,12 +47,12 @@ struct Head {
     f: os.File
 }
 
-fn (h: mut Head) read(max: size) -> Result[string, io.Error] {
+fn (h: mut Head) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if h.first.len() > 0 {
         let n = if max < h.first.len() { max } else { h.first.len() }
-        let out = h.first[..n].copy()
-        h.first = h.first[n..].copy()
+        let out = h.first[..n]
+        h.first = h.first[n..]
         return Ok(out)
     }
     return h.f.read(max)
@@ -61,13 +61,13 @@ fn (h: mut Head) read(max: size) -> Result[string, io.Error] {
 // open_archive reads an archive whatever it is compressed with.
 fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
     let f = os.open(name)?
-    let mut first = strbuf()
+    let mut first = ""
     while first.len() < 512 {
         let piece = f.read(512 - first.len())?
         if piece.len() == 0 { break }
         first.push(piece)
     }
-    let head = Head{ first: first.into_string(), f: f }
+    let head = Head{ first: first, f: f }
     let src: io.Reader = match archive.detect(head.first) {
         Gzip  => gzip.reader(head)
         Zstd  => zstd.reader(head)
@@ -81,7 +81,7 @@ fn open_archive(name: string) -> Result[tar.Reader[io.Reader], TarError] {
 // pack writes the archive of paths to out, ends it, and gives out
 // back: a compressor in front of the file is then closed by the
 // caller, who sees whether its last bytes were written.
-fn pack[W: io.Writer](out: own W, paths: List[string]) -> Result[W, TarError] {
+fn pack[W: io.Writer](out: W, paths: List[string]) -> Result[W, TarError] {
     let mut w = tar.writer(out)
     // Each file's own time; the owner is whoever extracts.
     let mut o = tar.create_options()
@@ -107,9 +107,7 @@ fn create(name: string, paths: List[string]) -> Result[(), TarError] {
     return Ok
 }
 
-fn list(name: string) -> Result[List[string], TarError] {
-    return list_with(name, false)
-}
+fn list(name: string) -> Result[List[string], TarError] => list_with(name, false)
 
 // The listing; with pinned set, of the selftest's own tree, a mode is
 // shown as the selftest set it when the archive has what the system
@@ -118,7 +116,7 @@ fn list(name: string) -> Result[List[string], TarError] {
 // every system.
 fn list_with(name: string, pinned: bool) -> Result[List[string], TarError] {
     let mut r = open_archive(name)?
-    let mut lines = List[string]()
+    let mut lines = [string][]
     while let Some(h) = r.next()? {
         let mut mode = h.mode
         if pinned && h.kind != tar.Kind.Symlink {
@@ -210,11 +208,11 @@ fn selftest() -> Result[(), TarError] {
     os.mkdir_all(path.join(dir, path.dir(long)))?
     os.mkdir_all(path.join(dir, "src/sub/deep"))?
     os.chdir(dir)?
-    let mut every = strbuf()
+    let mut every = ""
     for i in 0..768 { every.push_byte(u8.truncate(i)) }
     os.write_file("src/hello.txt", "hello, tar\n")?
     os.write_file("src/empty", "")?
-    os.write_file("src/bytes.bin", every.into_string())?
+    os.write_file("src/bytes.bin", every)?
     os.write_file("src/sub/deep/block", strings.repeat("x", 512))?
     os.write_file("src/sub/run.sh", "#!/bin/sh\necho ran\n")?
     os.write_file(long, "deep\n")?
@@ -236,16 +234,16 @@ fn selftest() -> Result[(), TarError] {
     os.chmod("src/empty", 0o600)?
     discard os.set_modified("src", 1_700_000_000 * 1_000_000_000)
 
-    let mut roots = List[string]()
+    let mut roots = [string][]
     roots.push("src")
     create("a.tar", roots)?
     let plain = os.read_file("a.tar")?
-    print(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
-    for line in list_with("a.tar", true)? { print(line) }
-    print(verdict(extract("a.tar", "out")))
-    print(f"extracted tree matches: {same_tree("src", "out/src")?}")
-    print(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
-    print(f"a link restored: greeting -> {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
+    println(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
+    for line in list_with("a.tar", true)? { println(line) }
+    println(verdict(extract("a.tar", "out")))
+    println(f"extracted tree matches: {same_tree("src", "out/src")?}")
+    println(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
+    println(f"a link restored: greeting -> {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
 
     // Compressed, by the name on writing and by the first bytes on
     // reading: the last archive is gzip under a name that says nothing.
@@ -254,30 +252,30 @@ fn selftest() -> Result[(), TarError] {
         let packed = os.read_file(name)?
         let dest = "out-" + name
         let got = verdict(extract(name, dest))
-        print(f"{name}: {archive.detect(packed).name()}, smaller: {packed.len() < plain.len()}, {got}, tree matches: {same_tree("src", dest + "/src")?}")
+        println(f"{name}: {archive.detect(packed).name()}, smaller: {packed.len() < plain.len()}, {got}, tree matches: {same_tree("src", dest + "/src")?}")
     }
     os.write_file("renamed.bin", os.read_file("a.tar.gz")?)?
-    print(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
+    println(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
 
     // One flipped bit in the second header.
-    let mut bad = strbuf()
+    let mut bad = ""
     bad.push(plain[..512 + 2])
     bad.push_byte(plain[512 + 2] ^ 0x01)
     bad.push(plain[512 + 3..])
-    os.write_file("flipped.tar", bad.into_string())?
-    print(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
+    os.write_file("flipped.tar", bad)?
+    println(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
     os.write_file("short.tar", plain[..plain.len() - 2 * 512 - 100])?
-    print(f"cut short: {verdict(extract("short.tar", "out3"))}")
+    println(f"cut short: {verdict(extract("short.tar", "out3"))}")
     os.write_file("text.tar", strings.repeat("this is not an archive\n", 40))?
-    print(f"not an archive: {verdict(extract("text.tar", "out4"))}")
+    println(f"not an archive: {verdict(extract("text.tar", "out4"))}")
     let zst = os.read_file("a.tar.zst")?
     os.write_file("short.tar.zst", zst[..zst.len() / 2])?
-    print(f"a compressed archive cut short: {verdict(extract("short.tar.zst", "out5"))}")
+    println(f"a compressed archive cut short: {verdict(extract("short.tar.zst", "out5"))}")
 
     // Archives whose names try to leave the directory.
     for name in ["../escaped", "/tmp/deox-tar-absolute", "ok/../../escaped"] {
-        hostile("evil.tar", [('f', name.copy(), "")])?
-        print(f"{name}: {verdict(extract("evil.tar", "jail"))}")
+        hostile("evil.tar", [('f', name, "")])?
+        println(f"{name}: {verdict(extract("evil.tar", "jail"))}")
     }
     // Archives that plant a link and then write through it: to a
     // directory beside the jail, to an absolute path, and one level down.
@@ -287,11 +285,11 @@ fn selftest() -> Result[(), TarError] {
     for target in ["../beside", "/tmp", "../../beside"] {
         let planted = if target == "../../beside" { "ok/door" } else { "door" }
         hostile("evil.tar", [
-            ('l', planted.copy(), target.copy()),
+            ('l', planted, target),
             ('f', planted + "/deox-tar-through", ""),
         ])?
         os.remove_all("jail")?
-        print(f"{planted} -> {target}: {verdict(extract("evil.tar", "jail"))}")
+        println(f"{planted} -> {target}: {verdict(extract("evil.tar", "jail"))}")
     }
     // A link, then a directory of the same name whose mode would land
     // on the link's target, then a file of the same name, which takes
@@ -299,34 +297,34 @@ fn selftest() -> Result[(), TarError] {
     os.write_file("beside/victim", "intact\n")?
     hostile("evil.tar", [('l', "door", "../beside"), ('d', "door/", "")])?
     os.remove_all("jail")?
-    print(f"door -> ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
+    println(f"door -> ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
     hostile("evil.tar", [('l', "door", "../beside/victim"), ('f', "door", "")])?
     os.remove_all("jail")?
-    print(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
+    println(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
     let beside_mode = os.stat("beside")?.mode & 0o777
-    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode != beside_before}")
+    println(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode != beside_before}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     if cmd == "selftest" && args.len() == 2 {
         selftest()?
     } else if cmd == "c" && args.len() >= 4 {
-        let mut paths = List[string]()
-        for i in 3..args.len() { paths.push((args.get(i) or "").copy()) }
+        let mut paths = [string][]
+        for i in 3..args.len() { paths.push((args.get(i) or "")) }
         create(args.get(2) or "", paths)?
     } else if cmd == "t" && args.len() == 3 {
-        for line in list(args.get(2) or "")? { print(line) }
+        for line in list(args.get(2) or "")? { println(line) }
     } else if cmd == "x" && args.len() == 4 {
         let rep = extract(args.get(2) or "", args.get(3) or "")?
-        for f in rep.failed { eprint(f"tar: {f.name}: {f.why}") }
+        for f in rep.failed { eprintln(f"tar: {f.name}: {f.why}") }
         if rep.failed.len() > 0 { os.exit(1) }
     } else {
-        eprint("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
+        eprintln("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
         os.exit(2)
     }
     return Ok

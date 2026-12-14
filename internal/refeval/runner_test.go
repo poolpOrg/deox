@@ -143,7 +143,7 @@ func TestRunnerWritesNonsense(t *testing.T) {
 	needCC(t)
 	a, _ := newAgent(t, func(req Request) Response {
 		if len(req.Messages) == 1 {
-			return toolTurn(write("w1", "stack.dx", "this is not deoxlang\n"), write("w2", "../escape.dx", "x"))
+			return toolTurn(write("w1", "stack.dx", "this is not deox\n"), write("w2", "../escape.dx", "x"))
 		}
 		return done()
 	})
@@ -186,13 +186,13 @@ func TestRunnerChecks(t *testing.T) {
 	if !try.Pass || try.Turns != 4 {
 		t.Errorf("want a pass in 4 turns; got %+v", try)
 	}
-	if !strings.Contains(checked, "stack/stack.dx:2:7: expected end of statement, found :=") {
+	if !strings.Contains(checked, "stack/stack.dx:2:7: a binding is declared with let: let x = ..., or let mut x = ... to change it") {
 		t.Errorf("check gave %q", checked)
 	}
 	if !strings.Contains(formatted, "formatted own_test.dx") || !strings.Contains(tested, "ok   t") {
 		t.Errorf("fmt and test gave %q", tested)
 	}
-	if try.Errors["expected end of statement, found :="] != 1 {
+	if try.Errors["a binding is declared with let: let x = ..., or let mut x = ... to change it"] != 1 {
 		t.Errorf("the error met is not counted: %v", try.Errors)
 	}
 	if len(try.Files) != 1 {

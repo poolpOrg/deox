@@ -118,6 +118,10 @@ func bodyHeader(header string, inst *fnInst, suffix string) string {
 // (scrub.go).
 func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker.Effect, scrub bool) string {
 	var args []string
+	if g.resultByPtr(inst) {
+		// The caller's slot, passed on: no copy at the entry (#1624).
+		args = append(args, "r_out")
+	}
 	if inst.sig.Recv != nil {
 		args = append(args, "self")
 	}
@@ -125,11 +129,17 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 		args = append(args, "p_"+sanitize(p.Name))
 	}
 	call := fmt.Sprintf("%s%s(%s)", inst.name, suffix, strings.Join(args, ", "))
+	rt := g.resultCTypeOf(inst)
 	var sb strings.Builder
 	if scrub {
 		header = g.scrubEntryHeader(inst, header)
 	}
 	fmt.Fprintf(&sb, "%s {\n", header)
+	if g.fxPre != "" {
+		// Before the frame: what the caller is accountable for.
+		fmt.Fprintf(&sb, "\t%s\n", g.fxPre)
+		g.fxPre = ""
+	}
 	if need > 0 {
 		fmt.Fprintf(&sb, "\tDX_STACK_NEED(%d);\n", need)
 	}
@@ -144,19 +154,18 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 	}
 	switch {
 	case scrub:
-		rt := g.resultCType(inst.sig)
 		if isNever(inst.sig.Result) {
 			rt = ""
 		}
 		scrubCall(&sb, inst.name+suffix, strings.Join(args, ", "), rt, leave)
 	case isNever(inst.sig.Result):
 		fmt.Fprintf(&sb, "\t%s;\n\t__builtin_unreachable();\n", call)
-	case g.resultCType(inst.sig) == "void":
+	case rt == "void":
 		fmt.Fprintf(&sb, "\t%s;\n%s", call, leave)
 	case leave == "":
 		fmt.Fprintf(&sb, "\treturn %s;\n", call)
 	default:
-		fmt.Fprintf(&sb, "\t%s r_ = %s;\n%s\treturn r_;\n", g.resultCType(inst.sig), call, leave)
+		fmt.Fprintf(&sb, "\t%s r_ = %s;\n%s\treturn r_;\n", rt, call, leave)
 	}
 	sb.WriteString("}\n\n")
 	return sb.String()
@@ -166,6 +175,7 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 // sanitizer is to see it.
 func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 	header := g.signatureC(inst)
+	body = g.builtinPtrParams(inst, body)
 	mask := g.fxMask(inst.fn)
 	if mask == 0 {
 		fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
@@ -175,4 +185,35 @@ func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 	fmt.Fprintf(&g.protos, "%s;\n", bh)
 	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", bh, body)
 	g.funcs.WriteString(g.entryC(inst, header, "_fx", 0, mask, false))
+}
+
+// builtinPtrParams lets a builtin's template, written for parameters
+// passed by value, read those taken by address (byPtr, #1509 step 3)
+// where they lie: each such name stands for what it points at within
+// the body, a macro that does not expand inside its own expansion, so
+// p_v is (*p_v) and &p_v the caller's temporary. Every token of that
+// name in the body is rewritten, so a template never names a member, a
+// label or a local self or p_<name>, the parameters' names.
+func (g *Gen) builtinPtrParams(inst *fnInst, body string) string {
+	if !g.builtinBody(inst) {
+		return body
+	}
+	var names []string
+	if inst.sig.Recv != nil && g.byPtr(inst, inst.sig.Recv) {
+		names = append(names, "self")
+	}
+	for _, p := range inst.sig.Params {
+		if g.byPtr(inst, p) {
+			names = append(names, "p_"+sanitize(p.Name))
+		}
+	}
+	if len(names) == 0 {
+		return body
+	}
+	var pre, post strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&pre, "#define %s (*%s)\n\t", n, n)
+		fmt.Fprintf(&post, "\n#undef %s", n)
+	}
+	return pre.String() + body + post.String()
 }

@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // treePattern reports whether a test argument names a tree, `DIR/...` or
@@ -69,6 +69,23 @@ func packageDirs(root string) ([]string, error) {
 	return dirs, nil
 }
 
+// treeTargetArgs are the flags that give each package's run of a tree
+// the target the command was given (#1566): -target for any but this
+// machine, which a run without one tests for, and -sysroot when there is
+// one. Every target deox test accepts is one a package's run accepts;
+// before, only wasm's were passed on, and a tree for android or
+// iossimulator ran each package's tests on this machine.
+func treeTargetArgs(t target.Target, sysroot string) []string {
+	var args []string
+	if !t.IsHost() {
+		args = append(args, "-target", t.String())
+	}
+	if sysroot != "" {
+		args = append(args, "-sysroot", sysroot)
+	}
+	return args
+}
+
 // treeResult is what the tests of one package of a tree came to.
 type treeResult struct {
 	dir      string
@@ -86,7 +103,7 @@ var (
 	treeSummary = regexp.MustCompile(`(?m)^(?:ok|FAIL): (?:([0-9]+) passed)?(?:, )?(?:([0-9]+) failed)?(?:, (coverage: .*))?$`)
 	treeNoTests = regexp.MustCompile(`(?m)^no tests in `)
 	treeNoFiles = regexp.MustCompile(`(?m)^no files for (\S+) in `)
-	treeNeeds   = regexp.MustCompile(`(?m)^no tests run for (\S+) in `)
+	treeJSHost  = regexp.MustCompile(`(?m)^needs a JavaScript host for (\S+) in `)
 )
 
 // timing is -ct and -cttime, which each package's run is given.
@@ -102,7 +119,9 @@ type timing struct {
 // -v. With coverage the profiles are merged: the last line has the
 // figure of the whole tree, and -coverprofile keeps the merged profile.
 // With -ct the packages are timed one at a time unless -p says otherwise.
-func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched string, cov *coverFlags, stdout, stderr io.Writer) int {
+// With -json each package's run writes its events, and those are what is
+// written here, package after package, with nothing between or after.
+func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mode, sched string, cov *coverFlags, stdout, stderr io.Writer) int {
 	dirs, err := packageDirs(root)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -127,9 +146,7 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 	if len(withNames) > 0 {
 		args = append(args, "-with", strings.Join(withNames, ","))
 	}
-	if tgt.IsWasm() {
-		args = append(args, "-target", tgt.String())
-	}
+	args = append(args, treeTargetArgs(tgt, sysroot)...)
 	if mode == "release" {
 		args = append(args, "-O")
 	} else {
@@ -140,6 +157,9 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 	}
 	if bench {
 		args = append(args, "-bench")
+	}
+	if asJSON {
+		args = append(args, "-json")
 	}
 	if sched != "" {
 		args = append(args, "-sched="+sched)
@@ -164,7 +184,7 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 		}
 	}
 	if jobs < 1 {
-		jobs = runtime.NumCPU()
+		jobs = defaultJobs()
 	}
 	results := make([]*treeResult, len(dirs))
 	done := make([]chan struct{}, len(dirs))
@@ -186,8 +206,16 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 				run = append(run, "-coverprofile="+r.profile)
 			}
 			cmd := exec.Command(self, append(run, dir)...)
+			// Found by the pattern, not named: a package with no file
+			// for the target is skipped, not failed (testrun.Options.Matched).
+			cmd.Env = append(os.Environ(), "DEOX_TEST_MATCHED=1")
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
+			if asJSON {
+				// The events alone: what the run says on standard error,
+				// the count of a package's errors, is in its last event.
+				cmd.Stderr = io.Discard
+			}
 			if err := cmd.Run(); err != nil {
 				r.status = 1
 				if _, exited := err.(*exec.ExitError); !exited {
@@ -201,8 +229,8 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 				r.coverage = string(m[3])
 			} else if m := treeNoFiles.FindSubmatch(r.output); m != nil {
 				r.noTests, r.skipped = true, "not for "+string(m[1])
-			} else if m := treeNeeds.FindSubmatch(r.output); m != nil {
-				r.noTests, r.skipped = true, "its tests need what "+string(m[1])+" does not have"
+			} else if treeJSHost.Match(r.output) {
+				r.noTests, r.skipped = true, "needs a JavaScript host: run deox web -test"
 			} else if treeNoTests.Match(r.output) {
 				r.noTests = true
 			}
@@ -217,6 +245,13 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 	for i := range dirs {
 		<-done[i]
 		r := results[i]
+		if asJSON {
+			stdout.Write(r.output)
+			if r.status != 0 {
+				failedPkgs++
+			}
+			continue
+		}
 		if r.status != 0 || verbose {
 			stdout.Write(r.output)
 		}
@@ -265,6 +300,12 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 				return 1
 			}
 		}
+	}
+	if asJSON {
+		if failedPkgs > 0 {
+			return 1
+		}
+		return 0
 	}
 	if failedPkgs > 0 {
 		fmt.Fprintf(stdout, "FAIL: %d of %d packages failed, %d tests passed, %d failed%s\n", failedPkgs, tested, passed, failedTests, figure)

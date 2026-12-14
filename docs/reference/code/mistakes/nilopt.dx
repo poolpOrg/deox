@@ -1,4 +1,4 @@
 fn main() {
     let p: Option[int] = nil
-    print(f"{p or 0}")
+    println(f"{p or 0}")
 }

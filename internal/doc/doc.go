@@ -17,6 +17,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/poolpOrg/deox/internal/lexer"
 	"github.com/poolpOrg/deox/internal/parser"
 	platform "github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // maxSource bounds one source file: far above any real one, and enough
@@ -106,6 +108,27 @@ type Func struct {
 	// writes them (fs net); empty for none, or when the package was not
 	// checked.
 	Uses string
+	// Keeps names the parameters, the receiver among them, that the
+	// function keeps with no mode written: read from its body, or from
+	// an interface its type claims (SPEC §2.9). The caller's value moves
+	// into the call. Empty when the package was not checked.
+	Keeps []string
+	// Asks are the marker bounds the body of a function that is not
+	// pub asks of its type parameters, "T: copyable + equatable" for
+	// each: read from the body, since such a function writes none
+	// (SPEC §3.1). Empty when the package was not checked.
+	Asks []string
+	// Lies names the parameter, the receiver among them, whose part the
+	// function's value result is, by its body with nothing written
+	// (#608 step 11): a caller reads it where it lies, with no copy
+	// unless it keeps it. The signature says -> T either way; this is
+	// the cost the word used to tell. Empty when the result is written
+	// -> borrow T, is not such a part, or the package was not checked.
+	Lies string
+	// Lent says the result is a resource or a type parameter's, lent
+	// from Lies (#608 step 11, part 5): a caller uses it while that
+	// parameter stays as it is, and does not keep it.
+	Lent bool
 }
 
 // Type is a struct, an enum, an interface or a named type, with the
@@ -130,6 +153,10 @@ type Member struct {
 	Doc  string
 }
 
+// freestandingDocs is the platform a package with no files for the host
+// is documented for: a freestanding one, whose std packages it is.
+var freestandingDocs = platform.Target{OS: "none", Arch: "riscv32"}
+
 // Build documents the package at path: a directory, read as the compiler
 // reads it (the files selected for this platform, without its tests), or
 // a single file, a package of its own.
@@ -149,19 +176,40 @@ func Build(path string, opts Options) (*Package, error) {
 		if abs, err := filepath.Abs(path); err == nil {
 			base = filepath.Base(abs)
 		}
-		for _, e := range entries {
-			if !e.IsDir() && strings.HasSuffix(e.Name(), ".dx") && checker.FileSelectedFor(opts.Target, e.Name()) {
-				names = append(names, e.Name())
+		selected := func() {
+			names = nil
+			for _, e := range entries {
+				if !e.IsDir() && strings.HasSuffix(e.Name(), ".dx") && checker.FileSelectedFor(opts.Target, e.Name()) {
+					names = append(names, e.Name())
+				}
 			}
+		}
+		selected()
+		if len(names) == 0 && opts.Target == (platform.Target{}) {
+			// A package for freestanding targets alone, which the host
+			// has no files of (std/runtime/switch): documented as one
+			// of them builds it.
+			opts.Target = freestandingDocs
+			selected()
 		}
 		if len(names) == 0 {
 			return nil, fmt.Errorf("doc: no package at %s: no .dx file is selected there", path)
 		}
 		// The file named after the package leads, so its overview and its
-		// declarations come first; the rest follow in name order.
-		sort.SliceStable(names, func(i, j int) bool {
-			return names[i] == base+".dx" && names[j] != base+".dx"
-		})
+		// declarations come first, or, where there is none, one named
+		// after it with a platform's suffix (switch_none.dx); the rest
+		// follow in name order.
+		named := slices.Contains(names, base+".dx")
+		lead := func(n string) int {
+			switch {
+			case n == base+".dx":
+				return 0
+			case !named && strings.HasPrefix(n, base+"_"):
+				return 1
+			}
+			return 2
+		}
+		sort.SliceStable(names, func(i, j int) bool { return lead(names[i]) < lead(names[j]) })
 	} else {
 		if !strings.HasSuffix(path, ".dx") {
 			return nil, fmt.Errorf("doc: %s is not a .dx file or a package directory", path)
@@ -221,7 +269,8 @@ func Build(path string, opts Options) (*Package, error) {
 	return pkg, nil
 }
 
-// uses checks the package in dir and sets what each function uses.
+// uses checks the package in dir and sets what each function uses and
+// what it keeps.
 func (b *builder) uses(dir string) {
 	info, errs := checker.CheckDir(checker.Config{StdRoot: b.opts.StdRoot, Target: b.opts.Target}, dir)
 	if len(errs) > 0 || info.Caps == nil {
@@ -238,6 +287,11 @@ func (b *builder) uses(dir string) {
 	}
 	want := abs(dir)
 	sets := map[string]checker.Cap{}
+	keeps := map[string][]string{}
+	asks := map[string][]string{}
+	lies := map[string]string{}
+	lent := map[string]bool{}
+	unwritten := map[string]bool{}
 	for fn, fc := range info.Caps.Funcs {
 		if fn.Pkg == nil || fn.Decl == nil || abs(fn.Pkg.Dir) != want {
 			continue
@@ -249,6 +303,23 @@ func (b *builder) uses(dir string) {
 			key = fn.Decl.Owner.Path[len(fn.Decl.Owner.Path)-1] + "." + key
 		}
 		sets[key] = fc.Set
+		// The same function may be met twice: the prelude, checked as
+		// every package's and as the directory documented. Its names
+		// are said once.
+		var names []string
+		for _, k := range info.Keeps(fn) {
+			names = append(names, k.Name)
+		}
+		keeps[key] = names
+		asks[key] = info.Asks(fn)
+		if in, ok := info.Lies[fn]; ok && (fn.LiesInferred || fn.LiesLent) && fn.Sig != nil && in.Param == fn.Sig.From {
+			lies[key] = in.Param
+			lent[key] = fn.LiesLent
+		}
+		if lentBuiltin(fn) {
+			lies[key], lent[key] = fn.Sig.From, true
+			unwritten[key] = true
+		}
 	}
 	set := func(f *Func) {
 		key := f.Name
@@ -257,6 +328,13 @@ func (b *builder) uses(dir string) {
 		}
 		if c := sets[key]; c != 0 {
 			f.Uses = c.String()
+		}
+		f.Keeps = keeps[key]
+		f.Asks = asks[key]
+		f.Lies = lies[key]
+		f.Lent = lent[key]
+		if unwritten[key] {
+			f.Decl = unwriteBorrow(f.Decl)
 		}
 	}
 	for _, f := range b.pkg.Funcs {
@@ -267,6 +345,47 @@ func (b *builder) uses(dir string) {
 			set(m)
 		}
 	}
+}
+
+// lentBuiltin says whether fn is a builtin whose written -> borrow T
+// is a lent result: one with no body, which the word is the only way
+// to say, read by a caller as part 5 reads one with a body (#608 step
+// 11). deox doc prints it as the others are, -> T with the note, so
+// that a reader copies the spelling that is written: the prelude's
+// List.get and Map.get. What an arena made is a borrow by its type,
+// arena.make's, and stays printed as written.
+func lentBuiltin(fn *types.Func) bool {
+	if fn == nil || fn.Decl == nil || fn.Sig == nil || !fn.Sig.ResultBorrow || fn.Sig.ResultMut || fn.Sig.From == "" {
+		return false
+	}
+	if _, ok := fn.Decl.Result.(*ast.BorrowType); !ok {
+		return false
+	}
+	if fn.Pkg != nil && fn.Pkg.Path == "arena" {
+		return false
+	}
+	for _, a := range fn.Decl.Attrs {
+		if a.Name == "builtin" {
+			return true
+		}
+	}
+	return false
+}
+
+// unwriteBorrow is d with its result's written "-> borrow " printed
+// "-> ".
+func unwriteBorrow(d Decl) Decl {
+	out := make(Decl, len(d))
+	copy(out, d)
+	// The result's, the last: a parameter of a fn type before it may
+	// write one of its own.
+	for i := len(out) - 1; i >= 0; i-- {
+		if at := strings.LastIndex(out[i].Text, "-> borrow "); at >= 0 {
+			out[i].Text = out[i].Text[:at] + "-> " + out[i].Text[at+len("-> borrow "):]
+			break
+		}
+	}
+	return out
 }
 
 // buildSelected reports whether a file's @build conditions hold for t.
@@ -576,11 +695,13 @@ func (b *builder) structType(s *source, d *ast.StructDecl) {
 		if f.Pub {
 			members = append(members, &Member{Name: f.Name, Kind: "field", Doc: doc})
 		}
-		p.docLines(doc)
+		// A field's attributes go before its doc comment, which stands
+		// right above the field: what docAbove reads it from.
 		if len(f.Attrs) > 0 {
 			p.text("    ")
 			p.attrs(f.Attrs)
 		}
+		p.docLines(doc)
 		mut := ""
 		if f.Mut {
 			mut = "mut "
@@ -686,7 +807,7 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 	// An associated type is a name of the interface's own, not a type
 	// to link to.
 	for _, a := range d.AssocTypes {
-		p.tparams[a] = true
+		p.tparams[a.Name] = true
 	}
 	p.attrs(d.Attrs)
 	p.out = append(p.out, head...)
@@ -696,7 +817,12 @@ func (b *builder) interfaceType(s *source, d *ast.InterfaceDecl) {
 	} else {
 		p.text(" {\n")
 		for _, a := range d.AssocTypes {
-			p.text("    type " + a + "\n")
+			p.text("    type " + a.Name)
+			if len(a.Bounds) > 0 {
+				p.text(": ")
+				p.typeList(a.Bounds, " + ")
+			}
+			p.text("\n")
 		}
 		for _, m := range d.Methods {
 			doc := s.docAbove(m.At.Line)

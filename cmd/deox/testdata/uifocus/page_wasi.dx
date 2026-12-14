@@ -1,0 +1,139 @@
+// The commands on an element (cmd/deox's TestUIFocusBrowser,
+// docs/web-events.md step 3): ui.focus, as ui.start's first command,
+// gives the focus before any message; ui.focus gives the focus to a
+// field the same update makes, ui.blur takes it, an id not in the document is
+// passed over, the commands of a batch are done in order after the
+// patch, and ui.scroll_into_view scrolls a list to its last row. A task
+// clicks the buttons and reads where the focus and the scroll are.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+
+struct Page {
+    editing: bool
+    rows: int
+    verdict: string
+}
+
+enum Msg {
+    Edit
+    Leave
+    Ghost
+    Both
+    More
+    Verdict(text: string)
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Edit          => {
+            p.editing = true
+            return ui.focus("field")
+        }
+        Leave         => return ui.blur("field")
+        Ghost         => return ui.focus("nowhere")
+        Both          => return ui.batch([ui.focus("field"), ui.focus("other")])
+        More          => {
+            p.rows += 50
+            return ui.scroll_into_view(f"row-{p.rows - 1}")
+        }
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    let mut rows = [ui.Node[Msg]][]
+    for i in 0..p.rows { rows.push(ui.li([ui.id(f"row-{i}")], [ui.text(f"{i}")])) }
+    let mut kids = [ui.Node[Msg]][]
+    if p.editing { kids.push(ui.input([ui.id("field")])) }
+    kids.push(ui.input([ui.id("other")]))
+    kids.push(ui.button([ui.id("edit"), ui.on_click(Edit)], [ui.text("edit")]))
+    kids.push(ui.button([ui.id("leave"), ui.on_click(Leave)], [ui.text("leave")]))
+    kids.push(ui.button([ui.id("ghost"), ui.on_click(Ghost)], [ui.text("ghost")]))
+    kids.push(ui.button([ui.id("both"), ui.on_click(Both)], [ui.text("both")]))
+    kids.push(ui.button([ui.id("more"), ui.on_click(More)], [ui.text("more")]))
+    kids.push(ui.ul([ui.id("list"), ui.style("height", "100px"), ui.style("overflow", "auto")], rows))
+    kids.push(ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]))
+    kids.push(ui.p([ui.id("report")], [ui.text(p.verdict)]))
+    return ui.el("main", [ui.id("app")], kids)
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn click(id: string) {
+    let _ = element(id).value().call("click", [js.Value][][..])
+    settle()
+}
+
+// The id of the element that has the focus, or "" for none.
+fn focused() -> string {
+    let a = js.global().get("document").get("activeElement")
+    return a.get("id").as_string() or ""
+}
+
+// Notes in wrong what was found at step when it is not want. A
+// function of its own, not a closure: a closure keeps a copy of wrong,
+// and what it notes there would not be seen.
+fn expect(wrong: mut List[string], step: string, got: string, want: string) {
+    if got != want { wrong.push(f"{step}: {got}, not {want}") }
+}
+
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    // The first command, ui.start's, before any message.
+    expect(&wrong, "start", focused(), "other")
+    // The field is made by the update that asks for its focus.
+    click("edit")
+    expect(&wrong, "edit", focused(), "field")
+    click("leave")
+    expect(&wrong, "leave", focused(), "")
+    // An id not in the document is passed over, and the focus stays
+    // where it was.
+    click("edit")
+    click("ghost")
+    expect(&wrong, "ghost", focused(), "field")
+    // A batch's commands are done in order: the last one has it.
+    click("both")
+    expect(&wrong, "both", focused(), "other")
+    // The list scrolls to show the row just added, at its end.
+    let list = element("list").value()
+    let before = list.get("scrollTop").as_f64() or -1.0
+    if before != 0.0 { wrong.push(f"before: the list is scrolled to {before}, not 0") }
+    click("more")
+    let top = list.get("scrollTop").as_f64() or -1.0
+    if top <= 0.0 { wrong.push(f"more: the list is scrolled to {top}, not to its last row") }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        let mut name = [js.Value][]
+        name.push(js.Value.from_string("input"))
+        let mut args = [js.Value][]
+        args.push(js.global().get("Event").new(name[..]) or panic("no Event"))
+        let _ = element("verdict").value().call("dispatchEvent", args[..])
+        return Ok(())
+    })
+    // Started with the focus on #other: ui.start's first command is done
+    // once the first render is shown.
+    let page = ui.start(mount, Page{ editing: false, rows: 0, verdict: "" }, ui.focus[Msg]("other"))
+    println(f"the component stopped: {page.verdict}")
+}

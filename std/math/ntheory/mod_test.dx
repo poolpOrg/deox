@@ -1,6 +1,7 @@
 // Mod[M]: the ring and field laws over small and word-sized moduli,
 // prime and composite, inverses, literals, and generic code over it.
 
+import "hash"
 import "math/random"
 
 fn draw[M: u64](r: mut random.Rng) -> Mod[M] {
@@ -45,19 +46,19 @@ fn laws[M: u64](prime: bool) {
     }
 }
 
-@test fn ring_2() { laws[2](true) }
+@test fn ring_2() => laws[2](true)
 
-@test fn ring_7() { laws[7](true) }
+@test fn ring_7() => laws[7](true)
 
-@test fn ring_mersenne61() { laws[2305843009213693951](true) }
+@test fn ring_mersenne61() => laws[2305843009213693951](true)
 
-@test fn ring_below_2_63() { laws[9223372036854775783](true) }
+@test fn ring_below_2_63() => laws[9223372036854775783](true)
 
 // The largest prime below 2^64, and 2^64 − 1 = 3·5·17·257·641·65537·6700417:
 // moduli past 2^63, which a constant parameter of type u64 holds (#594).
-@test fn ring_below_2_64() { laws[18446744073709551557](true) }
+@test fn ring_below_2_64() => laws[18446744073709551557](true)
 
-@test fn ring_2_64_minus_1() { laws[18446744073709551615](false) }
+@test fn ring_2_64_minus_1() => laws[18446744073709551615](false)
 
 @test fn ring_composite() {
     laws[9](false)
@@ -78,8 +79,8 @@ fn laws[M: u64](prime: bool) {
     assert(from_bigint[7](bigint.from_int(-15)) == of[7](6), "from_bigint reduces a negative")
     assert(from_bigint[9223372036854775783](bigint.from_int(1).shl(100)) == of[9223372036854775783](0) ** 0 * of[9223372036854775783](powmod(2, 100, 9223372036854775783)), "from_bigint of 2^100")
     assert(of[7](3).modulus() == 7 && f"{of[7](10)}" == "3", "modulus and text")
-    let m = Map[Mod[7], string]()
-    assert(m.len() == 0 && of[7](3).hash() == of[7](10).hash(), "a Map key")
+    let m = [Mod[7], string]{}
+    assert(m.len() == 0 && hash.of(of[7](3)) == hash.of(of[7](10)), "a Map key")
 }
 
 @test fn literals() {
@@ -93,12 +94,12 @@ fn laws[M: u64](prime: bool) {
 
 /// x with a x = b by Gaussian elimination over any field, as
 /// std/math/rational's gauss_test.dx writes it.
-fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Option[List[T]] {
+fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[T]? {
     let n = b.len()
-    let mut m = List[List[T]]()
+    let mut m = [List[T]][]
     for i in 0..n {
-        let mut row = a[i].copy()
-        row.push(b[i].copy())
+        let mut row = a[i]
+        row.push(b[i])
         m.push(row)
     }
     for k in 0..n {
@@ -106,8 +107,8 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Optio
         while p < n && m[p][k] == T.zero() { p += 1 }
         if p == n { return None }
         if p != k {
-            let top = m[k].copy()
-            m[k] = m[p].copy()
+            let top = m[k]
+            m[k] = m[p]
             m[p] = top
         }
         for i in k + 1..n {
@@ -118,11 +119,11 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Optio
             }
         }
     }
-    let mut x = List[T]()
+    let mut x = [T][]
     for _ in 0..n { x.push(T.zero()) }
     for step in 0..n {
         let i = n - 1 - step
-        let mut s = m[i][n].copy()
+        let mut s = m[i][n]
         for j in i + 1..n { s = s - m[i][j] * x[j] }
         x[i] = s / m[i][i]
     }
@@ -133,16 +134,16 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Optio
     let mut r = random.seed(556)
     let mut solved = 0
     for _ in 0..200 {
-        let n = (r.below(6) + 1) as size
-        let mut a = List[List[Mod[1000000007]]]()
+        let n = (r.below(6) + 1) as int
+        let mut a = [List[Mod[1000000007]]][]
         for _ in 0..n {
-            let mut row = List[Mod[1000000007]]()
+            let mut row = [Mod[1000000007]][]
             for _ in 0..n { row.push(of[1000000007](r.next())) }
             a.push(row)
         }
-        let mut x = List[Mod[1000000007]]()
+        let mut x = [Mod[1000000007]][]
         for _ in 0..n { x.push(of[1000000007](r.next())) }
-        let mut b = List[Mod[1000000007]]()
+        let mut b = [Mod[1000000007]][]
         for i in 0..n {
             let mut s = Mod[1000000007].zero()
             for j in 0..n { s = s + a[i][j] * x[j] }

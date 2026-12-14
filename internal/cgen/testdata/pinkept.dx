@@ -1,0 +1,22 @@
+// Operands that cannot trap but are next to one that runs code keep
+// their written order: a wrapping add and a shift by a constant read the
+// global count before the call that changes it, or after it, as written
+// (pin). A 128-bit wrapping op is a call of the runtime's and keeps its
+// own order too.
+let mut count: u64 = 3
+
+fn bump() -> u64 {
+    count += 10
+    return count
+}
+
+fn main() {
+    let before = u64.wrapping_add(count << 2, 1) + bump()
+    let after = bump() + u64.wrapping_add(count << 2, 1)
+    let mixed = u64.wrapping_mul(count, 3) ^ (count >> 1) ^ bump()
+    println(f"{before} {after} {mixed} {count}")
+    let big: u128 = 340282366920938463463374607431768211455
+    let w = u128.wrapping_add(big, 2) + (u128.wrapping_mul(big, big) << 3)
+    let v = u128.wrapping_sub(0, big) ^ (big >> 64)
+    println(f"{w} {v}")
+}

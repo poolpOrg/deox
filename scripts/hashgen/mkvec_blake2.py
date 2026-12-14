@@ -55,7 +55,7 @@ def main():
         "// 6000 and the personalisation at 7000.",
         "",
         "struct Known {",
-        "    n: size",
+        "    n: int",
         "    digest: string",
         "}",
         "",
@@ -109,11 +109,11 @@ def main():
     # A few spelled out, so that a failure of a grid can be narrowed.
     L.append("struct Case {")
     L.append("    variant: string")
-    L.append("    size: size")
-    L.append("    key: size")
-    L.append("    salt: size")
-    L.append("    person: size")
-    L.append("    n: size")
+    L.append("    size: int")
+    L.append("    key: int")
+    L.append("    salt: int")
+    L.append("    person: int")
+    L.append("    n: int")
     L.append("    digest: string")
     L.append("}")
     L.append("")

@@ -1,0 +1,15 @@
+# LeakSanitizer's suppressions for scripts/test.sh's cgen-asan job
+# (LSAN_OPTIONS=suppressions=...): what libraries allocate when they
+# initialise and keep for the life of the process, not freeing it at
+# exit. Each line is a library's initialisation function, not the
+# library: an allocation of deox's own, even one made inside a GTK
+# callback, still counts as a leak.
+#
+# GTK 4 opening its display: gdk sets up EGL through Mesa, whose
+# allocations it keeps (gtkwindow.dx, 95 KB in 751 allocations, every
+# stack through gtk_init_check).
+leak:gtk_init_check
+leak:gdk_display_prepare_gl
+# Fontconfig's configuration, read once by FcInit from Pango's font
+# thread (gtkwindow.dx under Xvfb on a runner, 320 bytes).
+leak:FcInit

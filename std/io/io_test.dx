@@ -4,23 +4,23 @@ import "strings"
 // A Reader that hands out fixed pieces, so lines can straddle reads.
 struct Pieces {
     parts: List[string]
-    i: size
+    i: int
 }
 
-fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
+fn (p: mut Pieces) read(max: int) -> string! {
     if p.i >= p.parts.len() { return Ok("") }
-    let s = (p.parts.get(p.i) or "").copy()
+    let s = (p.parts.get(p.i) or "")
     p.i += 1
     return Ok(s)
 }
 
-@test fn lines_across_chunks() -> Result[(), Error] {
-    let mut parts = List[string]()
+@test fn lines_across_chunks() -> ()! {
+    let mut parts = [string][]
     parts.push("one\ntw")
     parts.push("o\n\nthr")
     parts.push("ee")
     let mut r = buffered(Pieces{ parts: parts, i: 0 })
-    let mut got = List[string]()
+    let mut got = [string][]
     while let Some(line) = r.read_line()? { got.push(line) }
     assert(got.len() == 4, f"{got.len()} lines")
     assert((got.get(0) or "") == "one" && (got.get(1) or "") == "two", "first two lines")
@@ -28,8 +28,8 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn buffered_read_and_rest() -> Result[(), Error] {
-    let mut parts = List[string]()
+@test fn buffered_read_and_rest() -> ()! {
+    let mut parts = [string][]
     parts.push("abcdef")
     parts.push("ghi")
     let mut r = buffered(Pieces{ parts: parts, i: 0 })
@@ -40,7 +40,7 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn files_stream_and_copy() -> Result[(), Error] {
+@test fn files_stream_and_copy() -> ()! {
     let tmp = os.env("TMPDIR") or "/tmp"
     let src = tmp + f"/deox_io_src_{os.pid()}.txt"
     let dst = tmp + f"/deox_io_dst_{os.pid()}.txt"
@@ -67,7 +67,7 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn buffered_writer_gathers_and_flushes() -> Result[(), Error] {
+@test fn buffered_writer_gathers_and_flushes() -> ()! {
     let path = (os.env("TMPDIR") or "/tmp") + f"/deox_io_bufw_{os.pid()}.txt"
     {
         let mut w = buffered_writer(os.create(path)?)
@@ -92,20 +92,20 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
 // A Reader that counts how often it is asked.
 struct Counted {
     data: string
-    pos: size
+    pos: int
     calls: int
 }
 
-fn (c: mut Counted) read(max: size) -> Result[string, Error] {
+fn (c: mut Counted) read(max: int) -> string! {
     c.calls += 1
     if max == 0 { return Ok("") }
     let n = if max < c.data.len() - c.pos { max } else { c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
-@test fn a_read_of_nothing_is_empty_and_is_not_the_end() -> Result[(), Error] {
+@test fn a_read_of_nothing_is_empty_and_is_not_the_end() -> ()! {
     let path = (os.env("TMPDIR") or "/tmp") + f"/deox_io_zero_{os.pid()}.txt"
     os.write_file(path, "data")?
     let mut f = os.open(path)?
@@ -124,8 +124,8 @@ fn (c: mut Counted) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn read_until_stops_at_the_delimiter_or_the_limit() -> Result[(), Error] {
-    let mut parts = List[string]()
+@test fn read_until_stops_at_the_delimiter_or_the_limit() -> ()! {
+    let mut parts = [string][]
     parts.push("one\ntw")
     parts.push("o\n")
     parts.push("a long line without an end")
@@ -144,7 +144,7 @@ fn (c: mut Counted) read(max: size) -> Result[string, Error] {
     assert(e == "last" && !found_e, "the end of the input")
     let (f, found_f) = r.read_until('\n', 100)?
     assert(f == "" && !found_f, "and nothing after it")
-    let mut z = buffered(Pieces{ parts: List[string](), i: 0 })
+    let mut z = buffered(Pieces{ parts: [string][], i: 0 })
     let (g, found_g) = z.read_until('\n', 0)?
     assert(g == "" && !found_g, "a limit of nothing reads nothing")
     return Ok
@@ -155,20 +155,20 @@ struct Loop {
     data: string
 }
 
-fn (l: mut Loop) read(max: size) -> Result[string, Error] {
+fn (l: mut Loop) read(max: int) -> string! {
     let mut n = l.data.len()
     if n > max { n = max }
-    let out = l.data[..n].copy()
-    l.data = l.data[n..].copy()
+    let out = l.data[..n]
+    l.data = l.data[n..]
     return Ok(out)
 }
 
-fn (l: mut Loop) write(data: string) -> Result[(), Error] {
+fn (l: mut Loop) write(data: string) -> ()! {
     l.data = l.data + data
     return Ok
 }
 
-@test fn buffer_gives_its_source_back() -> Result[(), Error] {
+@test fn buffer_gives_its_source_back() -> ()! {
     let mut r = buffered(Loop{ data: "first\n" })
     assert((r.read_line()? or "?") == "first", "a line through the buffer")
     write_source(&r, "second\n")?
@@ -179,7 +179,7 @@ fn (l: mut Loop) write(data: string) -> Result[(), Error] {
     return Ok
 }
 
-@test fn buffer_says_what_it_holds_unread() -> Result[(), Error] {
+@test fn buffer_says_what_it_holds_unread() -> ()! {
     let mut r = buffered(Loop{ data: "head\nrest of it" })
     assert(r.buffered() == "", "nothing before the first read")
     assert((r.read_line()? or "?") == "head", "a line")
@@ -190,17 +190,17 @@ fn (l: mut Loop) write(data: string) -> Result[(), Error] {
 }
 
 // Any ReaderAt, read at a few offsets.
-fn probe[R: ReaderAt](r: R) -> Result[string, Error] {
+fn probe[R: ReaderAt](r: R) -> string! {
     return Ok(r.read_at(3, 2)? + "|" + r.read_at(100, 8)? + "|" + r.read_at(5, 10)? + "|" + r.read_at(0, 0)?)
 }
 
 // Any Seeker that is a Reader: the last n bytes.
-fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
+fn tail[R: Reader + Seeker](r: mut R, n: int) -> string! {
     discard r.seek(-n, End)?
     return r.read(100)
 }
 
-@test fn a_string_and_a_file_are_read_at_offsets() -> Result[(), Error] {
+@test fn a_string_and_a_file_are_read_at_offsets() -> ()! {
     assert(probe(string_reader("0123456789"))? == "234|89||", "a string")
     let path = os.temp_dir() + f"/deox_io_at_{os.pid()}"
     os.write_file(path, "0123456789")?
@@ -219,7 +219,7 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     return Ok
 }
 
-@test fn a_section_is_a_source_of_its_own() -> Result[(), Error] {
+@test fn a_section_is_a_source_of_its_own() -> ()! {
     let mut sec = section(string_reader("0123456789abcdef"), 4, 6)
     assert(sec.size() == 6 && sec.read(4)? == "4567" && sec.read(4)? == "89" && sec.read(4)? == "", "read stops at the end of the window")
     assert(sec.read_at(10, 0)? == "456789" && sec.read_at(2, 5)? == "9" && sec.read_at(2, 6)? == "" && sec.read_at(2, 600)? == "", "read_at stays inside the window")
@@ -237,7 +237,7 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     return Ok
 }
 
-@test fn limit_tee_multi_and_discard() -> Result[(), Error] {
+@test fn limit_tee_multi_and_discard() -> ()! {
     let mut l = limit(string_reader("0123456789"), 4)
     assert(l.read(3)? == "012" && l.remaining() == 1 && l.read(3)? == "3" && l.read(3)? == "" && l.read(0)? == "", "limit ends the stream")
     let mut rest = l.into_source()
@@ -251,13 +251,13 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     let (_, sink) = t.into_parts()
     assert(sink.written == 11, "the parts come back")
 
-    let mut parts = List[StringReader]()
+    let mut parts = [StringReader][]
     parts.push(string_reader("ab"))
     parts.push(string_reader(""))
     parts.push(string_reader("cde"))
     let mut m = multi_reader(parts)
     assert(m.read(0)? == "" && m.read(1)? == "a" && m.read(10)? == "b" && m.read(10)? == "cde" && m.read(10)? == "" && m.read(10)? == "", "one after another")
-    let mut none = multi_reader(List[StringReader]())
+    let mut none = multi_reader([StringReader][])
     assert(none.read(5)? == "", "no readers is the end")
 
     let mut d = discard_writer()
@@ -268,4 +268,72 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     let mut big = string_reader(strings.repeat("x", 200000))
     assert(copy(&d, &big)? == 200000 && d.written == 200008, "copy to the end")
     return Ok
+}
+
+// The path in a message: as given when it is plain, a string literal
+// when it holds what a terminal or a log would read as more than text
+// (#1480, the user's choice). The path field keeps the bytes as given.
+fn shown(path: string) -> string {
+    return Error{ kind: Kind.NotFound, op: "open", path: path, to: "" }.message()
+}
+
+@test fn a_plain_path_is_shown_as_given() {
+    assert(shown("/tmp/a b/c.txt") == "open /tmp/a b/c.txt: not found", shown("/tmp/a b/c.txt"))
+    // A backslash alone is a Windows path's, shown as it is: the shown
+    // path is quoted only when it starts with a quote.
+    assert(shown("C:\\Users\\ada") == "open C:\\Users\\ada: not found", shown("C:\\Users\\ada"))
+    assert(shown("caf\u{e9}/\u{fffd}") == "open caf\u{e9}/\u{fffd}: not found", shown("caf\u{e9}/\u{fffd}"))
+}
+
+@test fn a_path_with_control_characters_is_quoted() {
+    assert(shown("a\u{0}.txt") == "open \"a\\x00.txt\": not found", shown("a\u{0}.txt"))
+    assert(shown("one\ntwo") == "open \"one\\ntwo\": not found", shown("one\ntwo"))
+    assert(shown("t\tr\r") == "open \"t\\tr\\r\": not found", shown("t\tr\r"))
+    // An escape sequence that would recolour a terminal.
+    assert(shown("\x1b[31mred") == "open \"\\x1b[31mred\": not found", shown("\x1b[31mred"))
+    assert(shown("del\x7f") == "open \"del\\x7f\": not found", shown("del\x7f"))
+    // C1 controls, which some terminals obey too: U+009B is a CSI.
+    assert(shown("\u{9b}31m") == "open \"\\u{9b}31m\": not found", shown("\u{9b}31m"))
+}
+
+@test fn a_quote_a_backslash_and_invalid_utf8_read_back() {
+    // A quote is quoted, so that a shown path that starts with one is
+    // always a literal; inside one, a backslash is doubled.
+    assert(shown("say \"hi\"") == "open \"say \\\"hi\\\"\": not found", shown("say \"hi\""))
+    assert(shown("C:\\d\n") == "open \"C:\\\\d\\n\": not found", shown("C:\\d\n"))
+    // A byte that is no UTF-8 is \xHH; a real U+FFFD stays one.
+    assert(shown("bad\xff\u{fffd}\n") == "open \"bad\\xff\u{fffd}\\n\": not found", shown("bad\xff\u{fffd}\n"))
+    // The field keeps the bytes.
+    let e = Error{ kind: Kind.NotFound, op: "open", path: "a\nb", to: "" }
+    assert(e.path == "a\nb", "the path as given")
+}
+
+// An error of two paths, rename's: the source in path, the destination
+// in to; each shown as given, or both quoted when either needs it or
+// holds a space, so that the text says where one ends (#1480, step 5).
+fn shown2(path: string, to: string) -> string {
+    return Error{ kind: Kind.NotFound, op: "rename", path: path, to: to }.message()
+}
+
+@test fn a_rename_shows_both_paths() {
+    assert(shown2("/a/x.txt", "/b/y.txt") == "rename /a/x.txt /b/y.txt: not found", shown2("/a/x.txt", "/b/y.txt"))
+    // A space in either: both quoted, each on its own.
+    assert(shown2("/a/my x.txt", "/b/y.txt") == "rename \"/a/my x.txt\" \"/b/y.txt\": not found", shown2("/a/my x.txt", "/b/y.txt"))
+    assert(shown2("/a/x.txt", "/b/my y") == "rename \"/a/x.txt\" \"/b/my y\": not found", shown2("/a/x.txt", "/b/my y"))
+    // A control character in one: both quoted.
+    assert(shown2("/a/x\n", "/b/y") == "rename \"/a/x\\n\" \"/b/y\": not found", shown2("/a/x\n", "/b/y"))
+    // An empty path of the two is shown as "", both quoted: a rename's
+    // two paths are its op's, whichever is empty.
+    assert(shown2("/a/x", "") == "rename \"/a/x\" \"\": not found", shown2("/a/x", ""))
+    assert(shown2("", "/b/y") == "rename \"\" \"/b/y\": not found", shown2("", "/b/y"))
+    let link = Error{ kind: Kind.NotFound, op: "hard_link", path: "", to: "" }
+    assert(link.message() == "hard_link \"\" \"\": not found", link.message())
+    // A one-path call given "": the path is shown, as "", not dropped.
+    let blank = Error{ kind: Kind.NotFound, op: "open", path: "", to: "" }
+    assert(blank.message() == "open \"\": not found", blank.message())
+    // One path: to is empty, and a space is no reason to quote it.
+    let one = Error{ kind: Kind.NotFound, op: "open", path: "/a/my x.txt", to: "" }
+    assert(one.message() == "open /a/my x.txt: not found", one.message())
+    // The constructors leave to empty.
+    assert(Error.not_found().to == "" && Error.data("x").to == "", "constructors")
 }

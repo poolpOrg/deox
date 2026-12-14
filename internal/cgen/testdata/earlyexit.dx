@@ -1,0 +1,192 @@
+// A value taken into an aggregate, a variant or an own argument, then an
+// operand after it that leaves the statement early: the value taken is
+// dropped on the way out, once (inOrderMoved). Each shape runs three
+// times, each time leaving early; under AddressSanitizer's leak check
+// (the cgen-asan job) a value left undropped fails the run, and one
+// dropped twice fails it too.
+struct Noisy {
+    name: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
+
+struct Pair {
+    a: string
+    n: int
+}
+
+enum Two {
+    Both(s: string, n: int)
+    None
+}
+
+fn made(n: int) -> string {
+    let mut a = ""
+    a.reserve(64)
+    for i in 0..n { a.push_byte(65) }
+    return a
+}
+
+fn fails() -> Result[int, string] => Err("no")
+
+fn fails_s() -> Result[string, string] => Err("no")
+
+fn keep(x: Noisy, n: int) -> int {
+    let l = x.name.len()
+    drop(x)
+    return l + n
+}
+
+fn look(s: string, n: int) -> int => s.len() + n
+
+fn tuple(n: int) -> Result[(string, int), string] {
+    let s = made(n)
+    return Ok((s, fails()?))
+}
+
+fn temp_in_tuple(n: int) -> Result[(string, int), string] => Ok((made(n), fails()?))
+
+fn nested(n: int) -> Result[(string, (string, int)), string] {
+    let s = made(n)
+    return Ok((s, (made(n), fails()?)))
+}
+
+fn literal(n: int) -> Result[Pair, string] {
+    let s = made(n)
+    return Ok(Pair{ a: s, n: fails()? })
+}
+
+fn variant(n: int) -> Result[Two, string] {
+    let s = made(n)
+    return Ok(Two.Both(s, fails()?))
+}
+
+fn array(n: int) -> Result[[2]string, string] {
+    let s = made(n)
+    return Ok([2]string{ s, fails_s()? })
+}
+
+fn list(n: int) -> Result[List[string], string] {
+    let s = made(n)
+    return Ok([string][s, fails_s()?])
+}
+
+fn own_arg(n: int) -> Result[int, string] {
+    let x = Noisy{ name: f"own argument {n}" }
+    return Ok(keep(x, fails()?))
+}
+
+fn noisy_tuple(n: int) -> Result[(Noisy, int), string] {
+    let x = Noisy{ name: f"tuple {n}" }
+    return Ok((x, fails()?))
+}
+
+fn borrowed_arg(n: int) -> Result[int, string] => Ok(look(made(n), fails()?))
+
+fn formatted(n: int) -> Result[string, string] {
+    let s = made(n)
+    return Ok(f"{s}{fails()?}")
+}
+
+fn or_return(n: int) -> Result[(string, int), string] {
+    let s = made(n)
+    let r = fails()
+    return Ok((s, r or return Err("or return")))
+}
+
+fn or_continue(n: int) -> int {
+    let mut got = 0
+    for i in 0..3 {
+        let s = made(n)
+        let t = (s, fails() or continue)
+        got += t.0.len()
+    }
+    return got
+}
+
+fn or_break(n: int) -> int {
+    let mut got = 0
+    for i in 0..3 {
+        let s = made(n)
+        let t = (s, fails() or break)
+        got += t.0.len()
+    }
+    return got
+}
+
+// A block fallback that leaves, or { continue }, or { break } and
+// or { return }, around a value from a call and a string built for
+// the tuple: the C backend once dropped neither on that path.
+fn block_continue(n: int) -> int {
+    let mut got = 0
+    for i in 0..2 {
+        let t = (Noisy{ name: f"block continue {i}" }, fails() or { continue })
+        got += t.1
+        let u = (made(n) + "!", fails() or { continue })
+        got += u.1
+    }
+    return got
+}
+
+fn block_break(n: int) -> int {
+    let mut got = 0
+    for i in 0..2 {
+        let t = (Noisy{ name: f"block break {i}" }, fails() or { break })
+        got += t.1
+    }
+    return got
+}
+
+fn block_return(n: int) -> int {
+    let t = (Noisy{ name: "block return" }, made(n) + "!", fails() or { return -1 })
+    return t.2
+}
+
+interface Named {
+    fn name() -> string
+}
+
+struct Who {
+    n: string
+}
+
+fn (w: Who) name() -> string => w.n
+
+// A local boxed into an interface as it is taken into the tuple: the
+// box is what is held, and it drops the local once (the LLVM backend
+// once held both and dropped it twice).
+fn boxed(n: int) -> Result[string, string] {
+    let w = Who{ n: made(n) }
+    let t: (Named, int) = (w, fails()?)
+    return Ok(t.0.name())
+}
+
+fn report(name: string, r: Result[int, string]) {
+    match r {
+        Ok(v)  => println(f"{name}: {v}")
+        Err(e) => println(f"{name}: {e}")
+    }
+}
+
+fn main() {
+    for i in 0..3 {
+        report("tuple", match tuple(32) { Ok(t) => Ok(t.1), Err(e) => Err(e) })
+        report("temp in tuple", match temp_in_tuple(32) { Ok(t) => Ok(t.1), Err(e) => Err(e) })
+        report("nested", match nested(32) { Ok(t) => Ok(t.1.1), Err(e) => Err(e) })
+        report("literal", match literal(32) { Ok(p) => Ok(p.n), Err(e) => Err(e) })
+        report("variant", match variant(32) { Ok(_) => Ok(0), Err(e) => Err(e) })
+        report("array", match array(32) { Ok(_) => Ok(0), Err(e) => Err(e) })
+        report("list", match list(32) { Ok(l) => Ok(l.len()), Err(e) => Err(e) })
+        report("own argument", own_arg(i))
+        report("noisy tuple", match noisy_tuple(i) { Ok(t) => Ok(t.1), Err(e) => Err(e) })
+        report("borrowed argument", borrowed_arg(32))
+        report("formatted", match formatted(32) { Ok(s) => Ok(s.len()), Err(e) => Err(e) })
+        report("or return", match or_return(32) { Ok(t) => Ok(t.1), Err(e) => Err(e) })
+        println(f"or continue: {or_continue(32)}")
+        println(f"or break: {or_break(32)}")
+        println(f"block continue: {block_continue(32)}")
+        println(f"block break: {block_break(32)}")
+        println(f"block return: {block_return(32)}")
+        report("boxed", match boxed(32) { Ok(s) => Ok(s.len()), Err(e) => Err(e) })
+    }
+}

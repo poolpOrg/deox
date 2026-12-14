@@ -11,7 +11,9 @@ import "crypto/hkdf"
 import "crypto/hmac"
 import "crypto/sha256"
 import "crypto/sha512"
+import "crypto/subtle"
 import "encoding/binary"
+import "sync"
 
 /// A TLS 1.3 cipher suite, which gives QUIC its AEAD, its header
 /// protection and the hash its keys are derived with.
@@ -27,7 +29,7 @@ pub enum Suite {
 /// The suite of TLS's code for it, such as 0x1301, or None for one
 /// QUIC does not use (TLS_AES_128_CCM_8_SHA256 is not allowed, §5.3,
 /// and TLS_AES_128_CCM_SHA256 is not offered).
-pub fn suite_of(code: u16) -> Option[Suite] {
+pub fn suite_of(code: u16) -> Suite? {
     return match code {
         0x1301 => Some(Suite.Aes128Gcm)
         0x1302 => Some(Suite.Aes256Gcm)
@@ -38,7 +40,7 @@ pub fn suite_of(code: u16) -> Option[Suite] {
 
 /// The length of the suite's AEAD key, which is also its header
 /// protection key's.
-pub fn (s: Suite) key_len() -> size {
+pub fn (s: Suite) key_len() -> int {
     return match s {
         Aes128Gcm => 16
         _         => 32
@@ -46,7 +48,7 @@ pub fn (s: Suite) key_len() -> size {
 }
 
 /// The length of the suite's hash, and so of the secrets made with it.
-pub fn (s: Suite) secret_len() -> size {
+pub fn (s: Suite) secret_len() -> int {
     return match s {
         Aes256Gcm => 48
         _         => 32
@@ -61,23 +63,23 @@ let retry_key = "\xbe\x0c\x69\x0b\x9f\x66\x57\x5a\x1d\x76\x6b\x54\xe3\x68\xc8\x4
 let retry_nonce = "\x46\x15\x99\xd3\x5d\x63\x2b\xf2\x23\x98\x25\xbb"
 
 // The tag of AES-GCM and of ChaCha20-Poly1305, what sealing adds.
-let tag_len: size = 16
+let tag_len: int = 16
 
 // The bytes of the header protection sample, which starts four bytes
 // after the packet number does, whatever its length (§5.4.2).
-let sample_len: size = 16
+let sample_len: int = 16
 
 /// TLS 1.3's HKDF-Expand-Label (RFC 8446 §7.1) over the suite's hash:
 /// n bytes from secret under the label "tls13 " + label and context.
-pub fn expand_label(suite: Suite, secret: string, label: string, context: string, n: size) -> string {
-    let mut info = strbuf()
+pub fn expand_label(suite: Suite, secret: string, label: string, context: string, n: int) -> string {
+    let mut info = ""
     binary.push_u16_be(&info, u16.truncate(n))
     info.push_byte(u8.truncate(6 + label.len()))
     info.push("tls13 ")
     info.push(label)
     info.push_byte(u8.truncate(context.len()))
     info.push(context)
-    let label_info = info.into_string()
+    let label_info = info
     let r = match suite {
         Aes256Gcm => hkdf.expand(sha512.hash384, secret, label_info, n)
         _         => hkdf.expand(sha256.hash, secret, label_info, n)
@@ -103,16 +105,18 @@ pub fn next_secret(suite: Suite, secret: string) -> string {
     return expand_label(suite, secret, "quic ku", "", suite.secret_len())
 }
 
-// The AEAD of a suite, under its key.
+// The AEAD of a suite, under its key: AES-GCM's expanded state, or
+// ChaCha20-Poly1305, which works from Keys.key itself.
 enum Seal {
-    Gcm(c: aesgcm.Cipher)
-    Chacha(key: string)
+    Gcm(c: sync.Frozen[aesgcm.Cipher])
+    Chacha
 }
 
-// The header protection of a suite, under its key.
+// The header protection of a suite, under its key: AES's expanded
+// state, or ChaCha20, which works from Keys.hp itself.
 enum Mask {
-    Aes(c: aes.Cipher)
-    Chacha(key: string)
+    Aes(c: sync.Frozen[aes.Cipher])
+    Chacha
 }
 
 /// What protects the packets of one direction at one level: the AEAD
@@ -130,15 +134,33 @@ pub struct Keys {
     pub iv: string
     /// The header protection key.
     pub hp: string
+    // The ciphers made from key and hp. An AES cipher is boxed on the
+    // heap, which copies of the Keys share: it holds its round keys
+    // inline, a kilobyte or more, and a Keys is a value in every frame
+    // that protects, opens or updates (Machine.update_keys, Keys.next,
+    // open_one_rtt), on a connection task's fixed stack. The box holds
+    // secrets (aes.Cipher's bitsliced round keys), so it is zeroed when
+    // its last holder lets it go; the wide instructions' keys, in boxes
+    // of their own inside the cipher, are not yet.
     seal: Seal
     mask: Mask
 }
 
+// The bytes of s in a buffer that no other string shares, which
+// subtle.wipe_string zeroes where it lies. A piece of a string, or a
+// copy of one, shares its buffer, and a wipe of either writes nothing
+// and returns false.
+fn own_bytes(s: string) -> string {
+    let mut o = ""
+    o.push(s)
+    return o
+}
+
 fn seal_of(suite: Suite, key: string) -> Seal {
     return match suite {
-        Chacha20Poly1305 => Seal.Chacha(key: key.copy())
+        Chacha20Poly1305 => Seal.Chacha
         _                => match aesgcm.new(key) {
-            Ok(c)  => Seal.Gcm(c: c)
+            Ok(c)  => Seal.Gcm(c: sync.frozen(c))
             Err(e) => panic(f"quic: {e.message()}")
         }
     }
@@ -146,9 +168,9 @@ fn seal_of(suite: Suite, key: string) -> Seal {
 
 fn mask_of(suite: Suite, hp: string) -> Mask {
     return match suite {
-        Chacha20Poly1305 => Mask.Chacha(key: hp.copy())
+        Chacha20Poly1305 => Mask.Chacha
         _                => match aes.new(hp) {
-            Ok(c)  => Mask.Aes(c: c)
+            Ok(c)  => Mask.Aes(c: sync.frozen(c))
             Err(e) => panic(f"quic: {e.message()}")
         }
     }
@@ -164,7 +186,9 @@ pub fn keys(suite: Suite, secret: string) -> Keys {
     let hp = expand_label(suite, secret, "quic hp", "", suite.key_len())
     let seal = seal_of(suite, key)
     let mask = mask_of(suite, hp)
-    return Keys{ suite: suite, secret: secret.copy(), key: key, iv: iv, hp: hp, seal: seal, mask: mask }
+    // The secret is a copy, so that these keys are its one holder and
+    // wipe() reaches it, whoever else holds the string given.
+    return Keys{ suite: suite, secret: own_bytes(secret), key: key, iv: iv, hp: hp, seal: seal, mask: mask }
 }
 
 /// The Initial keys of the client and of the server, in that order,
@@ -181,18 +205,38 @@ pub fn (k: Keys) next() -> Keys {
     let key = expand_label(k.suite, secret, "quic key", "", k.suite.key_len())
     let iv = expand_label(k.suite, secret, "quic iv", "", 12)
     let seal = seal_of(k.suite, key)
-    let mask = mask_of(k.suite, k.hp)
-    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: k.hp.copy(), seal: seal, mask: mask }
+    // The header protection key is the same, in a buffer of its own,
+    // since each phase's keys are wiped apart; its cipher, which holds
+    // no copy of it to wipe, is shared.
+    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: own_bytes(k.hp), seal: seal, mask: k.mask }
+}
+
+/// Wipes the strings these keys hold where they lie: the secret, the
+/// AEAD key, the IV and the header protection key, which are also all
+/// ChaCha20 works from in a ChaCha20 suite. Called once a level's keys
+/// are dropped (§4.9), and on a phase let go after a key update. Every
+/// string here is a buffer of its own, made by keys() or next(); a wipe
+/// that cannot reach one is a copy that escaped, and panics. The AES
+/// ciphers of an AES suite are not wiped here: each is in a box that
+/// copies of the Keys share, zeroed when its last holder lets it go,
+/// all but the wide instructions' schedule and GHASH's wide powers
+/// (aesgcm_hw), which wait on how std's keyed types are to be wiped
+/// (docs/threat-model.md).
+pub fn (k: mut Keys) wipe() {
+    assert(subtle.wipe_string(&k.secret), "quic: a packet protection secret has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&k.key), "quic: a packet protection key has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&k.iv), "quic: a packet protection IV has one holder, and is wiped where it lies")
+    assert(subtle.wipe_string(&k.hp), "quic: a header protection key has one holder, and is wiped where it lies")
 }
 
 /// The nonce of a packet number: the IV with the number XORed into
 /// its last eight bytes (§5.3).
 pub fn (k: Keys) nonce(pn: u64) -> string {
-    let mut sb = strbuf()
-    for i in 0..(4 as size) { sb.push_byte(k.iv[i]) }
+    let mut sb = ""
+    for i in 0..(4 as int) { sb.push_byte(k.iv[i]) }
     let low = binary.u64_be(k.iv, 4) ^ pn
     binary.push_u64_be(&sb, low)
-    return sb.into_string()
+    return sb
 }
 
 /// The five bytes of mask that a 16-byte sample of the protected
@@ -200,16 +244,16 @@ pub fn (k: Keys) nonce(pn: u64) -> string {
 pub fn (k: Keys) header_mask(sample: string) -> string {
     if sample.len() != sample_len { panic(f"quic: a header protection sample of {sample.len()} bytes, not 16") }
     let block = match k.mask {
-        Aes(c)      => c.encrypt_block(sample) or panic("quic: AES under the header protection key")
-        Chacha(key) => chacha20.block(key, sample[4..], binary.u32_le(sample, 0)) or panic("quic: ChaCha20 under the header protection key")
+        Aes(c) => c.get().encrypt_block(sample) or panic("quic: AES under the header protection key")
+        Chacha => chacha20.block(k.hp, sample[4..], binary.u32_le(sample, 0)) or panic("quic: ChaCha20 under the header protection key")
     }
-    return block[..5].copy()
+    return block[..5]
 }
 
 fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
     let r = match k.seal {
-        Gcm(c)      => c.seal(nonce, plaintext, aad)
-        Chacha(key) => chacha20poly1305.seal(key, nonce, plaintext, aad)
+        Gcm(c) => c.get().seal(nonce, plaintext, aad)
+        Chacha => chacha20poly1305.seal(k.key, nonce, plaintext, aad)
     }
     return match own r {
         Ok(s)  => s
@@ -217,10 +261,10 @@ fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
     }
 }
 
-fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> Option[string] {
+fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> string? {
     let r = match k.seal {
-        Gcm(c)      => c.open(nonce, sealed, aad)
-        Chacha(key) => chacha20poly1305.open(key, nonce, sealed, aad)
+        Gcm(c) => c.get().open(nonce, sealed, aad)
+        Chacha => chacha20poly1305.open(k.key, nonce, sealed, aad)
     }
     return match own r {
         Ok(p)  => Some(p)
@@ -232,13 +276,13 @@ fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> Option[string] 
 /// for twice the packets in flight, counted from the largest the peer
 /// acknowledged, or from 0 when it acknowledged none. RFC 9000's
 /// Appendix A.2.
-pub fn pn_len(pn: u64, largest_acked: Option[u64]) -> size {
+pub fn pn_len(pn: u64, largest_acked: u64?) -> int {
     let unacked = match largest_acked {
         Some(l) => if pn > l { pn - l } else { 1 }
         None    => pn + 1
     }
     // Bits for twice the range: those of unacked - 1, and one more.
-    let mut bits: size = 1
+    let mut bits: int = 1
     let mut v = unacked - 1
     while v > 0 {
         bits += 1
@@ -253,7 +297,7 @@ pub fn pn_len(pn: u64, largest_acked: Option[u64]) -> size {
 /// given the largest this side processed in the space, or None before
 /// the first (§17.1): the one nearest to the next expected. RFC 9000's
 /// Appendix A.3.
-pub fn decode_pn(largest: Option[u64], truncated: u64, pn_len: size) -> u64 {
+pub fn decode_pn(largest: u64?, truncated: u64, pn_len: int) -> u64 {
     let expected = match largest {
         Some(l) => l + 1
         None    => 0
@@ -273,19 +317,19 @@ pub fn decode_pn(largest: Option[u64], truncated: u64, pn_len: size) -> u64 {
 /// sender pads it with PADDING frames. For a long header, the Length
 /// must count the 16 bytes of tag.
 pub fn protect(k: Keys, header: string, pn: u64, payload: string) -> string {
-    let n = (header[0] & 0x03) as size + 1
+    let n = (header[0] & 0x03) as int + 1
     if header.len() < 1 + n { panic("quic: a header shorter than its packet number") }
     if payload.len() + n < 4 { panic(f"quic: a payload of {payload.len()} bytes after a packet number of {n} is too short to sample") }
     let pn_offset = header.len() - n
     let sealed = k.seal(k.nonce(pn), payload, header)
     let mask = k.header_mask(sealed[4 - n..4 - n + sample_len])
-    let mut sb = strbuf()
+    let mut sb = ""
     let bits: u8 = if header[0] & 0x80 != 0 { 0x0f } else { 0x1f }
     sb.push_byte(header[0] ^ (mask[0] & bits))
     sb.push(header[1..pn_offset])
     for i in 0..n { sb.push_byte(header[pn_offset + i] ^ mask[1 + i]) }
     sb.push(sealed)
-    return sb.into_string()
+    return sb
 }
 
 /// A packet whose protection is removed: what `unprotect` returns.
@@ -308,9 +352,7 @@ pub fn (p: Packet) reserved() -> u8 {
 }
 
 /// The key phase of a short header (RFC 9001 §6): which keys sealed it.
-pub fn (p: Packet) key_phase() -> bool {
-    return p.first & 0x80 == 0 && p.first & 0x04 != 0
-}
+pub fn (p: Packet) key_phase() -> bool => p.first & 0x80 == 0 && p.first & 0x04 != 0
 
 /// The packet that h, as parse_header read it, is the header of, with
 /// its header protection removed and its payload opened, given the
@@ -318,7 +360,7 @@ pub fn (p: Packet) key_phase() -> bool {
 /// reason to drop the packet, as RFC 9001 §5.5 has it, not to close
 /// the connection: one too short to sample, or one that does not open
 /// under k. A Retry or a Version Negotiation has no protection.
-pub fn unprotect(k: Keys, datagram: string, h: Header, largest: Option[u64]) -> Result[Packet, Error] {
+pub fn unprotect(k: Keys, datagram: string, h: Header, largest: u64?) -> Packet! {
     if h.kind == PacketType.Retry || h.kind == PacketType.VersionNegotiation || h.kind == PacketType.Unsupported {
         panic("quic: only an Initial, 0-RTT, Handshake or 1-RTT packet is protected")
     }
@@ -328,8 +370,8 @@ pub fn unprotect(k: Keys, datagram: string, h: Header, largest: Option[u64]) -> 
     let mask = k.header_mask(datagram[h.pn_offset + 4..h.pn_offset + 4 + sample_len])
     let bits: u8 = if h.first & 0x80 != 0 { 0x0f } else { 0x1f }
     let first = h.first ^ (mask[0] & bits)
-    let n = (first & 0x03) as size + 1
-    let mut header = strbuf()
+    let n = (first & 0x03) as int + 1
+    let mut header = ""
     header.push_byte(first)
     header.push(datagram[h.start + 1..h.pn_offset])
     let mut truncated: u64 = 0
@@ -339,7 +381,7 @@ pub fn unprotect(k: Keys, datagram: string, h: Header, largest: Option[u64]) -> 
         truncated = (truncated << 8) | b as u64
     }
     let pn = decode_pn(largest, truncated, n)
-    let aad = header.into_string()
+    let aad = header
     match k.open(k.nonce(pn), datagram[h.pn_offset + n..h.end], aad) {
         Some(payload) => return Ok(Packet{ first: first, pn: pn, header: aad, payload: payload })
         None          => return Err(fail(protocol_violation, 0, f"packet {pn} does not open under its keys"))
@@ -351,11 +393,11 @@ pub fn unprotect(k: Keys, datagram: string, h: Header, largest: Option[u64]) -> 
 /// Initial it answers.
 pub fn retry_tag(odcid: string, retry: string) -> string {
     if odcid.len() > max_cid_len { panic(f"quic: a connection ID of {odcid.len()} bytes, past 20") }
-    let mut pseudo = strbuf()
+    let mut pseudo = ""
     pseudo.push_byte(odcid.len() as u8)
     pseudo.push(odcid)
     pseudo.push(retry)
-    let aad = pseudo.into_string()
+    let aad = pseudo
     return match aesgcm.seal(retry_key, retry_nonce, "", aad) {
         Ok(tag) => tag
         Err(e)  => panic(f"quic: {e.message()}")

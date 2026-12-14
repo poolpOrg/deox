@@ -25,11 +25,30 @@ typedef int dx_lock_t;
 extern dx_pad *dx_pads;
 #define dx_lock_nop(m) ((void)(m))
 
+#ifdef DX_WASM_JSPI
+/* Built with -jspi (deox web): no Asyncify. A task is a call of
+ * dx_jspi_run that the page makes through WebAssembly.promising, and
+ * the park is the page's function dx.park, through
+ * WebAssembly.Suspending: called, it gives the page a promise and the
+ * engine keeps the task's frames, on a stack of the engine's own, until
+ * the page settles it. The page drives the scheduler (dx_jspi_pick),
+ * as it drives dx_web_resume in a build with Asyncify. */
+__attribute__((import_module("dx"), import_name("park"))) void dx_jspi_park_import(int32_t task);
+/* The module's own stack pointer, which the page's calls between two
+ * tasks' runs (dx_jspi_pick, dx_web_settle, a callback, the exit) use:
+ * set by dx_web_start, given back before each park and at each task's
+ * end. Without it they ran on the parked task's stack, or on one that
+ * had ended and been freed. */
+static uintptr_t dx_jspi_sp;
+#else
 __attribute__((import_module("dx"), import_name("park"))) void dx_wasm_park_import(void *data);
 __attribute__((import_module("asyncify"), import_name("stop_unwind"))) void dx_asyncify_stop_unwind(void);
 __attribute__((import_module("asyncify"), import_name("start_rewind"))) void dx_asyncify_start_rewind(void *data);
+#endif
 
+#ifndef DX_WASM_SP_DECLARED /* deox_core.h declares it where DX_SP() reads it */
 __asm__(".globaltype __stack_pointer, i32");
+#endif
 static inline uintptr_t dx_wasm_get_sp(void) {
 	uintptr_t sp;
 	__asm__ volatile("global.get __stack_pointer\n\tlocal.set %0" : "=r"(sp));
@@ -38,7 +57,11 @@ static inline uintptr_t dx_wasm_get_sp(void) {
 static inline void dx_wasm_set_sp(uintptr_t sp) { __asm__ volatile("local.get %0\n\tglobal.set __stack_pointer" ::"r"(sp)); }
 
 #define DX_WASM_STACK (256 * 1024)  /* a task's stack, as the hosted default */
+#ifdef DX_WASM_JSPI
+#define DX_WASM_FRAMES 0            /* the engine keeps a parked task's frames */
+#else
 #define DX_WASM_FRAMES (64 * 1024)  /* what Asyncify saves of a parked task's frames */
+#endif
 
 enum { DX_WAIT_NONE, DX_WAIT_CHAN_SEND, DX_WAIT_CHAN_RECV, DX_WAIT_SELECT, DX_WAIT_FOREVER, DX_WAIT_SLEEP, DX_WAIT_FD, DX_WAIT_WG, DX_WAIT_MUTEX };
 
@@ -47,10 +70,14 @@ typedef struct { void *start, *end; } dx_wasm_frames;
 struct dx_task {
 	void (*fn)(void *);
 	void *arg;
+	/* Its drops in progress and those deferred (deox_core.h, #1377),
+	 * made the running ones while it runs: a drop may park. */
+	dx_drops drops;
 	char *stack;            /* DX_WASM_STACK bytes */
 	dx_wasm_frames *frames; /* and DX_WASM_FRAMES after it */
 	uintptr_t sp;           /* where its stack pointer was when it parked */
 	dx_pad *pads;           /* its cleanups, while it is not running */
+	uintptr_t scrub;        /* its scrub mark, while it is not running (deox.c, struct dx_task) */
 	bool started, done;
 	int64_t wake;           /* a sleeper's deadline */
 	dx_task *next;          /* in the run queue or among the sleepers */
@@ -84,16 +111,32 @@ static void dx_ready(dx_task *t) {
 	dx_wasm_runq_tail = t;
 }
 
-static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
+/* What a task cannot start without: its stack and Asyncify's buffer,
+ * 320 KiB of a module's memory, which wasm32 holds 4 GiB of at most:
+ * some thirteen thousand tasks at once. */
+#define DX_WASM_NO_TASK "out of memory for a task's stack: a task of a wasm32 module takes 320 KiB of its memory, which holds 4 GiB at most"
+
+/* A task, or NULL when there is no memory for it, with nothing taken. */
+static dx_task *dx_task_try_new(void (*fn)(void *), void *arg) {
 	dx_task *t = calloc(1, sizeof *t);
 	char *mem = malloc(DX_WASM_STACK + sizeof(dx_wasm_frames) + DX_WASM_FRAMES);
-	if (t == NULL || mem == NULL) dx_panic_cstr("out of memory");
+	if (t == NULL || mem == NULL) {
+		free(t);
+		free(mem);
+		return NULL;
+	}
 	t->fn = fn;
 	t->arg = arg;
 	t->stack = mem;
 	t->frames = (dx_wasm_frames *)(mem + DX_WASM_STACK);
 	t->frames->start = (char *)t->frames + sizeof(dx_wasm_frames);
 	t->frames->end = (char *)t->frames->start + DX_WASM_FRAMES;
+	return t;
+}
+
+static dx_task *dx_task_new(void (*fn)(void *), void *arg) {
+	dx_task *t = dx_task_try_new(fn, arg);
+	if (t == NULL) dx_panic_cstr(DX_WASM_NO_TASK);
 	return t;
 }
 
@@ -107,9 +150,19 @@ static __attribute__((noinline)) void dx_wasm_park(void) {
 	if (dx_js_depth > 0) dx_panic_cstr("a function JavaScript called would park, which it cannot: JavaScript is below it on the stack; start a task, with js.promise, for what waits");
 	dx_task *t = dx_wasm_cur;
 	t->sp = dx_wasm_get_sp();
+#ifdef DX_WASM_JSPI
+	t->pads = dx_pads;
+	t->scrub = dx_scrub_low;
+	dx_wasm_set_sp(dx_jspi_sp);
+	dx_jspi_park_import((int32_t)(uintptr_t)t);
+	/* Resumed: dx_jspi_pick made it the running task again; its stack
+	 * pointer is its own once more. */
+	dx_wasm_set_sp(t->sp);
+#else
 	dx_wasm_unwinding = 1;
 	dx_wasm_park_import(t->frames);
 	dx_wasm_rewinding = 0;
+#endif
 }
 
 static void dx_park(int why, void *on, dx_lock_t **mus, int n) {
@@ -279,15 +332,26 @@ static void dx_task_closure_run(void *p) {
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
 }
 
+/* The caller has counted the task in running already (std/task: add(1),
+ * then launch). The task is made before anything else is taken, so that
+ * when there is no memory for it the count and the closure can be given
+ * back before the panic: a count left for a task that never runs kept
+ * the group's drop, in the panic's cleanup, waiting for it, and the
+ * panic came out as a deadlock. */
 void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 	dx_scoped *p = malloc(sizeof *p);
-	if (p == NULL) dx_panic_cstr("out of memory");
+	dx_task *t = p == NULL ? NULL : dx_task_try_new(dx_task_closure_run, p);
+	if (t == NULL) {
+		free(p);
+		dx_wg_add(running, -1);
+		if (f.drop) f.drop(f.env);
+		dx_panic_cstr(DX_WASM_NO_TASK);
+	}
 	p->f = f;
 	p->running = running;
 	dx_share(&running->hdr);
 	dx_inc(&running->hdr);
 	dx_scope_share(scope);
-	dx_task *t = dx_task_new(dx_task_closure_run, p);
 	t->scope = dx_scope_copy(scope);
 	t->stop = scope->stop;
 	dx_ready(t);
@@ -446,7 +510,7 @@ static bool dx_sleep_on(int64_t ns, dx_chan *a, dx_chan *b) {
 			dx_chan *stop = chs[i];
 			if (stop == NULL) continue;
 			char tmp[64];
-			void *p = stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+			void *p = stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 			int r = dx_chan_try_recv(stop, p);
 			if (r > 0 && stop->drop_elem) stop->drop_elem(p);
 			if (p != (void *)tmp) free(p);
@@ -474,36 +538,42 @@ struct dx_waiter {
 	int index;
 	bool ok; /* set by the waker: a value arrived (false: closed) */
 	dx_waiter *next;
+	/* The queue is linked both ways, so that a select withdraws a waiter
+	 * without walking to it: a scope's stop channel has a waiter for
+	 * every task of the scope that is parked. queued says the waiter is
+	 * in a queue. */
+	dx_waiter *prev;
+	bool queued;
 };
 
 static void dx_wq_push(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
 	w->next = NULL;
+	w->prev = *tail;
+	w->queued = true;
 	if (*tail) (*tail)->next = w; else *head = w;
 	*tail = w;
 }
 
+/* dx_wq_remove takes w out of the queue it is in, if it is in one, in
+ * constant time. */
 static void dx_wq_remove(dx_waiter **head, dx_waiter **tail, dx_waiter *w) {
-	dx_waiter *prev = NULL;
-	for (dx_waiter *x = *head; x; prev = x, x = x->next) {
-		if (x != w) continue;
-		if (prev) prev->next = x->next; else *head = x->next;
-		if (*tail == x) *tail = prev;
-		return;
-	}
+	if (!w->queued) return;
+	if (w->prev) w->prev->next = w->next; else *head = w->next;
+	if (w->next) w->next->prev = w->prev; else *tail = w->prev;
+	w->next = w->prev = NULL;
+	w->queued = false;
 }
 
 /* dx_wq_claim pops the first waiter whose select (if any) has not fired. */
 static dx_waiter *dx_wq_claim(dx_waiter **head, dx_waiter **tail) {
-	dx_waiter *prev = NULL;
-	for (dx_waiter *w = *head; w; prev = w, w = w->next) {
+	for (dx_waiter *w = *head; w; w = w->next) {
 		if (w->sel) {
 			int expected = 0;
 			if (!__atomic_compare_exchange_n(&w->sel->fired, &expected, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
 				continue;
 			w->sel->index = w->index;
 		}
-		if (prev) prev->next = w->next; else *head = w->next;
-		if (*tail == w) *tail = prev;
+		dx_wq_remove(head, tail, w);
 		return w;
 	}
 	return NULL;
@@ -666,7 +736,7 @@ void dx_chan_drop(dx_chan *c) {
 	if (c->drop_elem != NULL) {
 		while (c->len > 0) {
 			char tmp[256];
-			void *p = c->elem <= sizeof tmp ? (void *)tmp : malloc(c->elem);
+			void *p = c->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(c->elem);
 			dx_chan_take(c, p);
 			c->drop_elem(p);
 			if (p != (void *)tmp) free(p);
@@ -679,9 +749,23 @@ void dx_chan_drop(dx_chan *c) {
 }
 
 
-static int dx_cmp_chan(const void *a, const void *b) {
-	dx_chan *x = *(dx_chan *const *)a, *y = *(dx_chan *const *)b;
-	return x < y ? -1 : x > y ? 1 : 0;
+/* The channels of a select in address order, the one total order every
+ * select locks its channels in, so that two selects over the same ones
+ * never wait on each other; equal ones end up side by side, for the
+ * caller to take once. A select has the channels of its arms, which
+ * the program's text writes, and its stop channel: a handful, sorted in
+ * place by insertion, which links no qsort into a page (docs/web-page-
+ * size.md). */
+static void dx_sort_chans(dx_chan **a, int n) {
+	for (int i = 1; i < n; i++) {
+		dx_chan *c = a[i];
+		int j = i;
+		while (j > 0 && (uintptr_t)a[j - 1] > (uintptr_t)c) {
+			a[j] = a[j - 1];
+			j--;
+		}
+		a[j] = c;
+	}
 }
 
 /* dx_select_in chooses among the cases, and when stop is not NULL waits
@@ -696,7 +780,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		return -1;
 	}
 	char tmp[64];
-	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : malloc(stop->elem);
+	void *sbuf = stop == NULL || stop->elem <= sizeof tmp ? (void *)tmp : dx_xmalloc(stop->elem);
 	/* A few cases, as a receive or a send in a scope makes, need no
 	 * allocation. */
 	dx_chan *lbuf[4];
@@ -705,11 +789,11 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	bool small = nc <= 4;
 	/* Lock every channel once, in address order, so readiness is judged
 	 * atomically and the park cannot miss a wake-up. */
-	dx_chan **locks = small ? lbuf : malloc(sizeof(dx_chan *) * (dx_size)nc);
+	dx_chan **locks = small ? lbuf : dx_xmalloc(sizeof(dx_chan *) * (dx_size)nc);
 	int nl = 0;
 	for (int i = 0; i < n; i++) locks[nl++] = cases[i].c;
 	if (stop != NULL) locks[nl++] = stop;
-	if (nl > 1) qsort(locks, (dx_size)nl, sizeof(dx_chan *), dx_cmp_chan);
+	dx_sort_chans(locks, nl);
 	int m = 0;
 	for (int i = 0; i < nl; i++)
 		if (m == 0 || locks[m - 1] != locks[i]) locks[m++] = locks[i];
@@ -754,7 +838,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 	}
 	/* Nothing ready: wait on all of them. */
 	dx_sel sel = { 0, -1 };
-	dx_waiter *ws = small ? wbuf : calloc((dx_size)nc, sizeof *ws);
+	dx_waiter *ws = small ? wbuf : dx_xcalloc((dx_size)nc, sizeof *ws);
 	if (small) memset(wbuf, 0, sizeof wbuf);
 	dx_task *t = dx_current();
 	for (int i = 0; i < nc; i++) {
@@ -766,7 +850,7 @@ static int dx_select_in(dx_sel_case *cases, int n, bool has_default, dx_chan *st
 		if (i < n && cases[i].dir == 1) dx_wq_push(&c->sendq, &c->sendq_tail, &ws[i]);
 		else dx_wq_push(&c->recvq, &c->recvq_tail, &ws[i]);
 	}
-	dx_lock_t **mus = small ? mbuf : malloc(sizeof(dx_lock_t *) * (dx_size)nl);
+	dx_lock_t **mus = small ? mbuf : dx_xmalloc(sizeof(dx_lock_t *) * (dx_size)nl);
 	for (int j = 0; j < nl; j++) mus[j] = &locks[j]->mu;
 	dx_park(DX_WAIT_SELECT, (void *)(uintptr_t)n, mus, nl);
 	/* Woken: one case fired. Withdraw the other waiters. */
@@ -816,7 +900,7 @@ int dx_select(dx_sel_case *cases, int n, bool has_default) {
 }
 
 dx_wg *dx_wg_new(void) {
-	dx_wg *w = malloc(sizeof *w);
+	dx_wg *w = dx_xmalloc(sizeof *w);
 	dx_hdr_init(&w->hdr);
 	dx_lock_nop(&w->mu);
 	w->count = 0;
@@ -914,6 +998,97 @@ static int dx_wasm_on_page;
 #define DX_WASM_ENDED (-1)
 #define DX_WASM_PAGE (-2)
 
+/* Every task waits on another, and nothing from outside can come:
+ * WebAssembly here has no I/O to wait for. */
+static __attribute__((noreturn)) void dx_wasm_deadlock(void) {
+	if (dx_panic_unwinding_len > 0) {
+		/* A panic's cleanup waits (a task group's drop, for tasks that
+		 * cannot end): the panic is what to say. Put together by hand:
+		 * snprintf would link the C library's printf into every page,
+		 * 10 KB gzipped. */
+		static const char tail[] = " (and its cleanup waited: every task is waiting, and nothing can wake one)";
+		static char msg[sizeof dx_panic_unwinding + sizeof tail];
+		size_t n = dx_panic_unwinding_len;
+		__builtin_memcpy(msg, dx_panic_unwinding, n);
+		__builtin_memcpy(msg + n, tail, sizeof tail - 1);
+		dx_host_panic(msg, n + sizeof tail - 1);
+	}
+#ifdef DX_SIM
+	static char msg[128];
+	snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_wsim.seed);
+	dx_panic_cstr(msg);
+#endif
+	dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+}
+
+#ifdef DX_WASM_JSPI
+#ifdef DX_SIM
+#error "-jspi is for a page, which the simulator does not run"
+#endif
+/* The scheduler of a -jspi build, which the page drives (deox_host.js):
+ * dx_jspi_pick makes the next ready task the running one and gives it,
+ * or 0 when none is ready; the page then resumes its park, or starts it
+ * with dx_jspi_run, and waits until it parks again or ends. With none
+ * ready, dx_jspi_wait says how long to wait: as dx_web_resume does, the
+ * nanoseconds until the first sleeper's deadline, or -1 when tasks wait
+ * on the page alone. When the main task ends, dx_jspi_run says so, and
+ * the page calls dx_jspi_exit. */
+int32_t dx_jspi_pick(void) __attribute__((export_name("dx_jspi_pick")));
+int32_t dx_jspi_pick(void) {
+	/* The page calls in between two tasks' runs, on the module's own
+	 * stack: on a task's, its frames would land in that task's stack,
+	 * freed if it has ended (dx_jspi_sp). */
+	uintptr_t here = dx_wasm_get_sp();
+	if (here < (uintptr_t)&__stack_low || here > (uintptr_t)&__stack_high) dx_panic_cstr("the page called into the module on a task's stack, not its own: the stack pointer was not given back between two tasks' runs");
+	int64_t now = dx_wasm_sleepers || dx_wasm_ctimers ? dx_now_ns() : 0;
+	while (dx_wasm_sleepers && dx_wasm_sleepers->wake <= now) {
+		dx_task *s = dx_wasm_sleepers;
+		dx_wasm_sleepers = s->next;
+		dx_ready(s);
+	}
+	dx_wasm_fire_ctimers(now);
+	dx_task *t = dx_wasm_runq;
+	if (t == NULL) return 0;
+	dx_wasm_runq = t->next;
+	if (dx_wasm_runq == NULL) dx_wasm_runq_tail = NULL;
+	dx_wasm_cur = t;
+	dx_pads = t->pads;
+	dx_scrub_low = t->scrub;
+	dx_stack_limit = (uintptr_t)t->stack;
+	return (int32_t)(uintptr_t)t;
+}
+
+int64_t dx_jspi_wait(void) __attribute__((export_name("dx_jspi_wait")));
+int64_t dx_jspi_wait(void) {
+	if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
+		if (dx_wasm_on_page > 0) return -1;
+		dx_wasm_deadlock();
+	}
+	int64_t d = dx_wasm_next_wake() - dx_now_ns();
+	return d < 0 ? 0 : d;
+}
+
+/* Runs the task dx_jspi_pick gave, from its start, on its own stack in
+ * linear memory; the page calls it through WebAssembly.promising, so
+ * that each park suspends this call alone. 1 when it was the main task,
+ * whose end is the program's. */
+int32_t dx_jspi_run(int32_t task) __attribute__((export_name("dx_jspi_run")));
+int32_t dx_jspi_run(int32_t task) {
+	dx_task *t = (dx_task *)(uintptr_t)task;
+	t->started = true;
+	dx_wasm_set_sp(((uintptr_t)t->stack + DX_WASM_STACK) & ~(uintptr_t)15);
+	dx_wasm_enter(t);
+	/* The module's own, not what was current when this run began: that
+	 * may be another task's, since ended. */
+	dx_wasm_set_sp(dx_jspi_sp);
+	t->done = true;
+	if (t == dx_wasm_main) return 1;
+	free(t->stack);
+	free(t);
+	return 0;
+}
+
+#else
 /* The scheduler: runs the ready tasks in turn until the main task has
  * ended, then returns DX_WASM_ENDED, waking the sleepers whose time has
  * come, and sleeping the thread until the first of them when nothing
@@ -936,14 +1111,7 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		if (t == NULL) {
 			if (dx_wasm_sleepers == NULL && dx_wasm_ctimers == NULL) {
 				if (dx_wasm_in_page && dx_wasm_on_page > 0) return DX_WASM_PAGE;
-				/* Every task waits on another, and nothing from outside
-				 * can come: WebAssembly here has no I/O to wait for. */
-#ifdef DX_SIM
-				static char msg[128];
-				snprintf(msg, sizeof msg, "every task is waiting, and nothing can wake one: a deadlock (DEOX_SCHED=%llu)", (unsigned long long)dx_wsim.seed);
-				dx_panic_cstr(msg);
-#endif
-				dx_panic_cstr("every task is waiting, and nothing can wake one: a deadlock");
+				dx_wasm_deadlock();
 			}
 #ifdef DX_SIM
 			/* The virtual clock moves to the first sleeper, at once. */
@@ -982,6 +1150,9 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		}
 		dx_wasm_cur = t;
 		dx_pads = t->pads;
+		dx_scrub_low = t->scrub;
+		dx_drops *drops_before = dx_drops_cur;
+		dx_drops_cur = &t->drops;
 		dx_stack_limit = (uintptr_t)t->stack;
 		if (t->started) {
 			dx_wasm_set_sp(t->sp);
@@ -993,12 +1164,16 @@ static __attribute__((noinline)) int64_t dx_wasm_schedule(void) {
 		}
 		dx_wasm_enter(t);
 		dx_wasm_set_sp(sp);
+		dx_drops_cur = drops_before;
 		if (dx_wasm_unwinding) {
 			dx_asyncify_stop_unwind();
 			dx_wasm_unwinding = 0;
 			t->pads = dx_pads;
+			t->scrub = dx_scrub_low;
+			dx_scrub_low = 0;
 			continue;
 		}
+		dx_scrub_low = 0;
 		/* Ended. The main task's end is the program's. */
 		t->done = true;
 		if (t == dx_wasm_main) return DX_WASM_ENDED;
@@ -1014,3 +1189,4 @@ static void dx_wasm_run_main(void (*fn)(void *), void *arg) {
 	dx_ready(dx_wasm_main);
 	(void)dx_wasm_schedule();
 }
+#endif

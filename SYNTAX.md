@@ -1,9 +1,9 @@
-# deoxlang — syntax
+# deox — syntax
 
 Status: draft. Semantics are in SPEC.md; this document only decides how they
 are spelled. It describes the language after #608, whose steps bring the
 compiler to it one at a time; until a step lands, the compiler accepts the
-earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-11-28.
+earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-12-06.
 
 ## 1. Principles
 
@@ -101,15 +101,20 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   directly by its `)`, is a command (§19b).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue select chan onexit onerror unsafe asm extern
-  own shared discard or true false nil`. Using one
+  own shared discard or in as with where true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
-- Contextual keywords: `with in link where`, and
+  `in`, `as`, `with` and `where` each stand in one place of the grammar
+  and are reserved all the same: a word that reads as part of a
+  statement is not also a name in it, so `for in in xs` is an error and
+  not a loop over a variable `in`. Two forms keep their word: an `asm`
+  operand's direction, `in(reg) x` (§12), and a build condition's
+  `with("name")` (§16).
+- Contextual keywords: `link`, and
   the words that open a declaration, `type struct enum interface
   import unit const`. Each is a keyword in the one place the grammar expects it,
-  where no name can stand, and an ordinary name everywhere else: `with
-  x = ...` opening a statement, `where T: ...` after a result type,
-  `for x in xs`, `link "lib"` opening a declaration. A declaration stands at package level, where nothing
+  where no name can stand, and an ordinary name everywhere else:
+  `link "lib"` opening a declaration. A declaration stands at package level, where nothing
   begins with a name, so `type Port = u16` and `struct Token {` are
   declarations there (as `type Item` is in an interface) and `type` is
   a name in a struct's fields, a parameter list and a function body. So
@@ -123,8 +128,20 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select` is one of them: it opens a statement where a call
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
-  `close`, `print`, `panic` and the like are ordinary functions, not
-  keywords.
+  The two lists are the language after #608. Until its steps 11 and 12
+  land, the compiler differs in four words: it also reserves `ref` and
+  `weak`, which `shared` replaces (`shared T` is read as `ref mut T`
+  until then); and `from` and `borrow` are contextual, in a borrowed result,
+  `-> borrow T from p`, which step 11 refuses wherever the function's
+  body says it: what stays is a cycle of calls, a hook, a function
+  with no body and what an arena made (`borrow T` is its type).
+  `close`, `print`, `println`, `panic` and the like are ordinary
+  functions, not keywords. `println(s)` writes a line and `print(s)`
+  the text alone, each to standard output or, with `to: w`, to
+  anything with a `write` method (SPEC §5.5); `eprintln(s)` and
+  `eprint(s)` are the same pair for standard error. Each takes any
+  number of things to print, joined by one space and written as an
+  f-string writes them: `println("x =", x)`.
 
 A doc comment is one or more `///` lines directly above what it
 documents, with no blank line between: a declaration, above its
@@ -165,13 +182,18 @@ let limit = 10                    // immutable binding, inferred int
 let mut count: int = 0            // mutable binding, explicit type
 const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
-pub fn add(a: int, b: int) -> int {
-    return a + b
+pub fn abs(x: int) -> int {
+    if x < 0 { return -x }
+    return x
 }
 
 fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
+
+fn area(r: float) -> float => 3.14159 * r * r   // an expression body
+fn greet(name: string) => println(f"hello, {name}")
+fn count() => for i in 0..10 => println(f"{i}")   // a loop, with no result
 
 pub type Port = u16               // distinct named type, not an alias
 
@@ -182,10 +204,31 @@ unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
 unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants
 ```
 
+After a function's or a method's signature, the body is a block or
+`=> expression`, as a closure's is (§15). `=> e` is the block
+`{ return e }`, or `{ e }` in a function with no result, and is checked
+and compiled as that block; after `=>`, a `{` opens a block, as in a
+`match` arm. What follows `=>` is what an arm takes: an expression, or
+in a function with no result one assignment or one send,
+`fn inc() => n += 1`, or a loop, `fn count() => for i in 0..10 => f(i)`,
+which is the block `{ for i in 0..10 { f(i) } }`. A function with a
+result does not take a loop after `=>`: a loop is not an expression,
+and yields no value to return.
+
 A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in a `mut` parameter and
 `*mut T` as well. A bare `mut x = ...` is an error that says to
 write `let mut`, and `deox fix` writes it.
+
+A local does not take the name of another local or a parameter of the
+same function, a closure's enclosing ones included: a `let`, a `for`
+variable, a pattern's binding and a closure's parameter each have a
+name of their own (SPEC §8, #1479). A package-level or a prelude name
+may be hidden. The one exception is a binding of an `if let`, a
+`while let` or a `match` that takes the name of the local its subject
+is, `if let Some(x) = x`, `while let Some(it) = it.next()`. The error
+names both declarations, and `deox fix` renames the inner one `x2`
+where no better name is written.
 
 Package-level `let` and `let mut` are allowed and initialised in import order
 (SPEC §8). A package-level `const`, with or without `pub`, is a `let`
@@ -224,13 +267,14 @@ let q = Quad([1, 2, 3, 4]) as [4]u8
 ```
 int  float       // the defaults: 64 bits on every target; every length and index is an int
 i8 i16 i32 i64 i128  u8 u16 u32 u64 u128  f32 f64  f16 bf16
-f64[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
+float[m / s]  i64[eur_cent]   // a number with a unit of measure: a type of its own,
                  // erased before code generation (SPEC §3.3, docs/units.md);
                  // the brackets hold names of units, *, /, ** with an integer, 1
 bool  rune  string  bytes
 never            // no value: the type of return, break, continue, panic(...)
 
-[4]u8            // fixed array, length is part of the type: [3]int{1, 2, 3}, [4]u8{} zeroed
+[4]u8            // fixed array, length is part of the type: [3]int{1, 2, 3}, [4]u8{} zeroed;
+                 // not for a type with a drop, which has no default (SPEC §11.2)
 [block_size]u8   // the length a const of an integer type, computed by the compiler,
                  // of this package or another, [sizes.block]u8 (SPEC §4.2)
 []u8             // slice: a view of contiguous elements of an array or a list,
@@ -257,9 +301,12 @@ fn(int) -> bool  // function type; fn(own Conn) where a resource parameter is ke
 *T  *mut T       // raw pointers, unsafe regions only
 ```
 
-The suffixes bind tighter than anything else in a type: `List[int]?` is
-an optional list, `List[int?]` a list of optional ints, `T?!` a
-`Result` of an `Option`, and `shared Node?` an optional handle.
+A suffix applies to the whole type to its left, prefixes included:
+`List[int]?` is an optional list and `List[int?]` a list of optional
+ints, `chan T?` an optional channel and `chan Option[T]` a channel of
+optional values, `[]int?` an optional slice, and `shared Node?` an
+optional handle. A function type's result takes the suffix,
+`fn() -> int?`, and `T?!` is a `Result` of an `Option`.
 
 Collection literals put the element types in brackets before the
 elements (SPEC §4.2):
@@ -304,7 +351,9 @@ conn.close()                              // error: conn was moved into serve (l
 A value passed to a function that keeps it is copied, and the caller
 keeps its own (SPEC §2.2). A resource, a type with a `drop` or one that
 holds one, moves when the function keeps it, which the compiler infers
-from the body; `deox explain` and the editor show it. There is no
+from the body; `deox explain` and the editor show it. A body that
+only reads a resource and means to take it says `drop(x)`, which ends
+x there. There is no
 `.copy()` and no `own` on a parameter. A function type, an interface
 method and a `fn` bound have no body, so they say `own` for a resource
 they keep: `fn(own Connection)`.
@@ -323,7 +372,7 @@ signature says nothing about where its result comes from:
 
 ```
 fn (l: List[T]) get(i: int) -> T?         // a copy of the element, in practice a count
-fn (m: mut Matrix) index_mut(i: int, j: int) -> mut f64     // the place m[i, j] = x writes
+fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float     // the place m[i, j] = x writes
 ```
 
 ## 5b. Arguments by name, defaults, and a variadic part
@@ -377,13 +426,13 @@ anything. Field visibility is per field.
 
 ```
 pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 pub enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -392,11 +441,11 @@ pub enum Shape {
     mut parent: Option[borrow Node]    // mut: assigned through any borrow of the node
 }
 
-fn (p: Point) norm() -> f64 { return (p.x*p.x + p.y*p.y).sqrt() }
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
+fn (p: Point) norm() -> float => (p.x * p.x + p.y * p.y).sqrt()
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
+fn (p: Point) into_tuple() -> (float, float) => (p.x, p.y)
 
-fn (s: Shape) area() -> f64 {
+fn (s: Shape) area() -> float {
     match s {
         Circle(r)  => 3.14159 * r * r
         Rect(w, h) => w * h
@@ -413,8 +462,11 @@ A variant is written bare wherever the type wanted is its enum, as it
 is in a pattern: in an annotated `let`, an assignment, an argument, a
 field, a payload, a send, a `return` and an `or` fallback, and through
 `Some`, `Ok`, `Err` and `shared`. There the variant comes before any other
-name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. Where nothing is
-wanted, as in `let c = ...`, the enum is named.
+name, so `Ok` is `Reply.Ok` where a `Reply` is wanted. An `if` or a
+`match` with nothing wanted gives a bare variant one of its branches
+ends in the enum another branch has, `let s = if big { c } else {
+Square(1.0) }` (SPEC §3.1). Where nothing is wanted, as in `let c = ...`,
+the enum is named: the error says which, and `deox fix` writes it.
 
 A field and a method may share a name: `p.x` reads the field and
 `p.x()` calls the method. A call looks for the method first, then for a
@@ -425,7 +477,7 @@ has no receiver, the type stands before its name, and it is called the
 same way; a constructor is the usual one.
 
 ```
-fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 fn Shape.parse(text: string) -> Option[Shape] { ... }
 
 let o = Point.origin()
@@ -455,14 +507,14 @@ function take the name of a variant, or of what the language defines
 on the type itself: `E.count()` and `E.from_ordinal(n)` on an enum
 (§20), and on a type declared over a number the conversions and
 arithmetic of §14 and its limits. Every numeric type has those:
-`u32.max`, `i64.min`, `f64.max`, `f64.min` (the most negative finite
-value) and `f64.epsilon` are constants of the type.
+`u32.max`, `i64.min`, `float.max`, `float.min` (the most negative finite
+value) and `float.epsilon` are constants of the type.
 
 A destructor is a method with a reserved name, and a type that has one
 is a resource: it moves instead of being copied (SPEC §2.1).
 
 ```
-fn (f: File) drop() { close(f.fd) }
+fn (f: File) drop() => close(f.fd)
 ```
 
 Equality, hashing, ordering and formatting are derived for a struct or
@@ -475,7 +527,7 @@ own.
 
 ```
 pub interface Shape {
-    fn area() -> f64
+    fn area() -> float
 }
 
 pub interface Iterator {
@@ -483,16 +535,23 @@ pub interface Iterator {
     fn next(mut) -> Option[Item]
 }
 
-struct Circle : Shape { r: f64 }       // optional claim; compiler checks it
+pub interface Sender {
+    type Failure: Error                  // a bound each implementer's Failure meets
+    fn send(req: own Request) -> Result[Response, Failure]
+}
+
+struct Circle : Shape { r: float }       // optional claim; compiler checks it
 
 pub fn largest[T: Shape](xs: []T) -> T?
 pub fn collect[I, T](it: I) -> List[T] where I: Iterator, I.Item == T
+fn status[S: Sender](s: S) -> Result[int, Error]     // ? boxes an S.Failure: it is an Error
+fn show[I: Iterator](it: I) where I.Item: Formattable  // a bound this function alone asks
 fn zeroed[N: int]() -> [N]u8             // N is also an int in the body: for i in 0..N
-fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
+fn mean[U: unit](xs: []float[U]) -> float[U] // U is a unit in the body, inferred by matching (SPEC §3.3)
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
-struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
-fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] // U is a unit of the method
-let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
+struct Vec3[U: unit] { x: float[U], y: float[U], z: float[U] }
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> float[U**2] // U is a unit of the method
+let p: Vec3[m / s] = Vec3{ x: 1.0, y: 0.0, z: 0.0 }
 
 let xs = [int][]                       // an empty List[int]
 let ys: List[int] = []                 // inferred from the type wanted
@@ -529,7 +588,7 @@ interface Parse {
 
 fn Port.parse(s: string) -> Option[Port] { ... }
 
-fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
+fn read[T: Parse](s: string) -> Option[T] => T.parse(s)
 ```
 
 Marker bounds use the inferred property names: `T: copyable`,
@@ -683,7 +742,7 @@ variant, as a literal a loop fills makes a struct:
 fn describe[T: variants[formattable]](x: T) -> string {
     for v in variants[T] {
         if v.is(x) {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
             return f"{v.name}({strings.join(parts, ", ")})"
         }
@@ -703,13 +762,18 @@ if cond { } else if other { } else { }
 for x in xs { }                        // borrows xs for the loop
 for i in 0..n { }                      // i: int
 for (k, v) in m { }                   // a map's pairs, a set's members, borrowed; the order is not fixed (SPEC §8.2)
-for (i, x) in enumerate(xs.into_iter()) { }
+for (i, x) in enumerate(xs) { }       // each element with its index, xs borrowed as above
 while cond { }
 loop { break }
 @bound(64) while err > eps { }         // at most 64 rounds, which @realtime asks of a while (§16, SPEC §6.1)
 
 if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
+
+for x in xs => total += x              // a body of one statement
+while n > 0 => n -= 1
+if n < 0 => return "neg" else if n == 0 => return "zero" else => return "pos"
+let size = if total > 10 => "big" else => "small"
 
 match code {
     200 | 204         => ok()
@@ -719,6 +783,23 @@ match code {
     _                 => other()
 }
 ```
+
+The body of an `if`, an `else`, a `for` or a `while` is a block or
+`=> statement`, as a function's is (§3): the block of that one
+statement, checked and compiled as it. What follows `=>` is what a
+`match` arm takes, an expression (a call, a `return`, a `break`, a
+`continue`), one assignment or one send, or a statement that has a
+body of its own, an `if`, a `for`, a `while` or a `loop`:
+`for x in xs => for y in ys => f(x, y)`. A `let` does not follow `=>`:
+it is written in a block, and after `=>`, a `{` opens one. A function's
+`=>` takes a loop too where it has no result (§3), and so does an arm
+of a `match` used as a statement, where the arm is the block of the
+loop; an arm of a `match` used as a value does not, as a loop yields no
+value, and `let x = for ...` and `break v` are errors for the same
+reason. The two forms mix, `if c { ... } else => x`, and an
+`else` may begin the next line after either. An `else` belongs to the
+nearest `if` that has none: in `if a => if b => x else => y`, the inner
+one, and braces give it to the outer, `if a { if b => x } else => y`. `loop`, `with` and `unsafe` take a block only.
 
 An arm may carry a guard, `pattern if cond =>`: the arm is taken when
 the pattern matches and the condition holds, and the arms below are
@@ -879,7 +960,7 @@ let a = shared Node{ value: 1, next: None, prev: None }
 let b = shared Node{ value: 2, next: None, prev: Some(a) }
 a.next = Some(b)                        // a cycle: the collector reclaims it
 b.value = 3
-if let Some(n) = a.next { print(f"{n.value}") }   // 3: a.next and b are one object
+if let Some(n) = a.next { println(f"{n.value}") }   // 3: a.next and b are one object
 ```
 
 A `match`, `if let` or `while let` whose subject is a handle to an enum
@@ -935,7 +1016,7 @@ struct Server {
     conns: task.Group
 }
 
-fn (s: Server) accept_one(conn: own Conn) {
+fn (s: Server) accept_one(conn: Conn) {
     s.conns.start(fn() { serve(conn) })   // captures by move
 }
                                           // the last copy of conns dropped: its tasks are cancelled and joined
@@ -967,7 +1048,8 @@ select {
 
 An arm is a receive, `<-ch` or `name = <-ch` binding what it received,
 or a send, `ch <- v`; `_` is taken when no other arm is ready, and
-without it `select` waits. The bodies follow `=>` as a `match` arm's
+without it `select` waits. A receive that keeps nothing is `<-ch`:
+`_ = <-ch` is refused, and `deox fix` takes the `_ = ` out. The bodies follow `=>` as a `match` arm's
 do. `select` is not a loop: `break` and `continue` inside an arm refer
 to the enclosing loop.
 
@@ -1095,7 +1177,8 @@ a result `Result[T, js.Error]` catches a throw, `extern "js" fn
 parse(s: string) -> Result[f64, js.Error]` (SPEC §9, docs/js.md).
 
 Inline assembly is an `asm` statement, in `unsafe`, with a block per
-architecture, `amd64`, `arm64` or `riscv64` (docs/asm.md). A block is
+architecture, `amd64`, `arm64`, `riscv64`, `386`, `arm` or `riscv32`
+(docs/asm.md). A block is
 its template, one or more strings joined by newlines and written
 first, then a line per operand, a `clobber(...)` of the registers it
 changes and does not output, and its `options(...)`:
@@ -1132,7 +1215,46 @@ modifier, and `{{` for a brace. The options are `nomem`, `readonly`,
 taken to read and write memory, change the flags and use the stack.
 Every block is checked whatever the target; a target whose
 architecture has no block is an error. The instructions are Intel's
-on amd64. Labels are numeric, `1:` and `jnz 1b`.
+on amd64 and 386. Labels are numeric, `1:` and `jnz 1b`.
+
+A whole function is written in assembly as a declaration that states
+its convention and has `asm` blocks for a body: what a function with
+a frame cannot be, a context switch, an entry point, an interrupt
+entry.
+
+```
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "mov rsp, [rsi]"
+        "ret"
+        options(switches)
+    }
+}
+
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "push rax"
+        "call {handler}"
+        "pop rax"
+        "iretq"
+        handler = sym(on_timer)
+    }
+}
+```
+
+`extern "c"` is called like any C function, inside `unsafe`, with its
+arguments where C's convention puts them; `extern "interrupt"` takes
+none, returns nothing, is entered by the CPU and is never called. The
+compiler emits the symbol and the template and nothing else: no
+prologue, no stack check, no return. A block has no operands. It may
+end with `name = sym(f)`, the symbol of a function or a package-level
+value that `@export` names or of an `extern` function, and
+`name = const(e)`, an integer the build knows, each written `{name}`
+in the template. Its `clobber(...)` lists registers the convention
+lets a function change; one it must keep is refused unless the block
+says `options(switches)`, and an interrupt entry may list none. The
+other option is `noreturn`. `@section` places the function.
 
 A C header is imported as a package: its path ends in `.h`, and what it
 declares is read by clang when the program is built (SPEC §9), so no
@@ -1144,7 +1266,7 @@ import c "stdlib.h"                    // under an alias
 
 link "z"
 
-unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
+unsafe { println(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
 ```
 
 ## 13. A complete program
@@ -1196,11 +1318,11 @@ fn main() -> ()! {
     for h in counts {
         let (path, r) = h.take()
         match r {
-            Ok(n)  => { total += n; print(f"{path}: {n}") }
-            Err(e) => print(f"{path}: {e}")
+            Ok(n)  => { total += n; println(f"{path}: {n}") }
+            Err(e) => println(f"{path}: {e}")
         }
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }
 ```
@@ -1215,7 +1337,8 @@ left.
 postfix   x.f   t.0   x[i]   f(x)   x?
 unary     -x   !x   ~x   &x   *p   <-ch   shared x
                                         (& only at a call site; * only in unsafe)
-as        x as T                        (-x as u8 converts -x; a * b as f64 converts b)
+as        x as T                        (-x as u8 converts -x; a * b as float converts b)
+          x as? T                       (an interface value's concrete type: Option[T])
 power     **                            (-x ** 2 and a ** b ** c refused)
 mul       *   /   %   <<   >>   &
 add       +   -   |   ^
@@ -1236,10 +1359,10 @@ fallback  or
   read or to change in place (`m[k] += 1`, `m[k].items.push(x)`), and a
   panic on a key that is not; `m[k] = v` inserts or replaces
   (SPEC §8.2). On a type of the program's own, `m[i]` and `m[i, j]`
-  call its method `fn (m: Matrix) index(i: int, j: int) -> f64`, with
+  call its method `fn (m: Matrix) index(i: int, j: int) -> float`, with
   as many indices as it takes. Where the element is changed (`m[i, j]
   = x`, `m[i, j] += x`, `&m[i, j]`, a `mut` method on it) they call
-  `fn (m: mut Matrix) index_mut(i: int, j: int) -> mut f64` instead,
+  `fn (m: mut Matrix) index_mut(i: int, j: int) -> mut float` instead,
   whose result is the place to change (SPEC §3.1).
 - `t.0`, `t.1` select a tuple's elements by position, counted from
   zero: places to read, to assign through a mutable tuple (`t.0 = 1`),
@@ -1247,7 +1370,8 @@ fallback  or
   and work through a handle and on a named tuple type.
 - No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
   <<= >>= &= |= ^=`) are statements, not expressions. A match arm may be
-  one (§8); nothing else that takes an expression does.
+  one (§8); nothing else that takes an expression does. On a string,
+  `s += t` is `s.push(t)`: it appends to a `mut` string (SPEC §5.3).
 - `..` is exclusive, `..=` inclusive. A range binds looser than arithmetic,
   so `0..n+1` is `0..(n+1)`.
 - `or` is lowest and right-associative, so `a or b or c` tries each in
@@ -1279,7 +1403,7 @@ fallback  or
   unscale(k: f32) -> Vec` beside it, `v / k` and `v /= k` are
   `v.unscale(k)`. The operands are still evaluated as written, `k`
   before `v` in `k * v`. `k / v` and `v % k` are refused, and so is a
-  number of another type, `v * x as f64` says which to write; a literal
+  number of another type, `v * x as float` says which to write; a literal
   takes the scalar's type. A compound assignment is the assignment
   written out, so its target is a variable or a field. Nothing traps
   unless the method does (SPEC §3.1).
@@ -1288,9 +1412,9 @@ fallback  or
   the left operand's, a literal takes the unit wanted of it beside
   `+ - %` and a comparison and none beside `*` and `/`, and a unit's
   name is the constant one of that unit: `x * m` attaches a unit,
-  `(d / m) as f64` and `d as f64` strip one, `x as f64[m]` attaches one.
+  `(d / m) as float` and `d as float` strip one, `x as float[m]` attaches one.
   A change of scale is named on the type it goes to:
-  `f64[m].rescale(trip)` of an `f64[km]` multiplies by 1000, and
+  `float[m].rescale(trip)` of a `float[km]` multiplies by 1000, and
   `i64[eur_cent].rescale(price)` of an `i64[EUR]` by 100.
 - Arithmetic that does not trap is a call on the type (SPEC §4.3):
   `u64.wrapping_mul(a, b)`, `u8.saturating_add(a, b)`,
@@ -1310,19 +1434,28 @@ fallback  or
 - A conversion is written `x as T`, not as a call: `x as i32` widens
   or traps on narrowing (SPEC §4.4). The two that change the value are
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
-  and takes a float too; `x as f64` and `x as int` cross between integers
+  and takes a float too; `x as float` and `x as int` cross between integers
   and floats under the rules of §4.4. `b as u64` of a `bool` is 0 or 1;
-  the way back is `x != 0`.
+  the way back is `x != 0`. `xs as []f64` views a `[]float` as a
+  `[]f64`, and `xs as []i64` a `[]int`, either way and for free;
+  `&(w as []f64)` passes a mutable slice `w` to a `mut []f64`
+  parameter. In an arm of `match type T` that names one type, a `[]T`
+  is viewed as that type's slice is. No other slices convert.
+- `x as? T` reads the concrete type an interface value holds, an
+  `Option[T]` that borrows from the box (SPEC §3.1). The `?` right
+  after `as` is the operator's: `x as? T?` is refused, and `(x as? T)?`
+  is a `?` on the Option.
 
 ## 15. Closures
 
 One form, Go's `fn` literal, with an expression-bodied short form that
-reuses `=>` from `match`:
+reuses `=>` from `match`, as a named function's body may (§3):
 
 ```
 xs.sort(fn(a, b) { return a.key < b.key })
 xs.map(fn(x) => x * 2)
 s.start(fn() { return worker(jobs) })
+let show = fn(xs: []int) => for x in xs => println(f"{x}")   // a loop, with no result
 ```
 
 Parameter types are inferred from the parameter the closure is passed to
@@ -1384,6 +1517,7 @@ attribute goes before a statement: `@bound(n)` before a loop.
 @export("kernel_main") fn kmain() { }        // a C symbol of that name, which C calls
 struct User { @tag("json", "id") id: int }    // data on a field, for reflective code (§7)
 enum Body { @tag("proto", "4") Text(string) }  // and on a variant
+struct Login { user: string, @secret password: string }  // a key or a secret: never formatted, never reflected (SPEC §3.8)
 @c @size(24) struct point { @offset(8) weight: f64 }  // C's layout, asserted: an error with the real figures when it differs
 @bits(u64) struct Pte { present: bool, _: u11, frame: u40, _: u12 }  // one integer, its fields bits from bit 0 up
 @wire(be) @size(8) struct Udp { src: u16, dst: u16, len: u16, @le sum: u16 }  // a byte form: Udp.get(xs, at), u.put(&xs, at)
@@ -1476,6 +1610,20 @@ compiler does not read tags; a fields loop does, with `f.tag(KEY)`
 enum Body {
     @tag("proto", "4") Text(string)
     @tag("proto", "5") Blob(bytes)
+}
+```
+
+`@secret` goes before a struct's field, on its line or on one of its
+own, and takes no argument: the field holds a key or a secret (SPEC
+§3.8). A type with one has no derived format, so formatting it is an
+error that names the field unless the type declares `format()`, and it
+meets no `fields[...]` bound:
+
+```deox
+struct Login {
+    user: string
+    @secret
+    password: string
 }
 ```
 
@@ -1619,21 +1767,40 @@ are not escaped: `{f(\"a\")}` is an error that says so. A format spec follows a 
 [type]`, where `0` pads numbers with zeros after the sign, `-` aligns
 left, and the type is `x`, `X`, `o`, or `b` for integers in another base,
 `f`, `e`, or `g` for floats; `.prec` is digits for floats and a maximum
-length for strings. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
-`{"ab":-4}` is `ab  `. An interpolated value must be a number, a string,
-or satisfy `Formattable`; the compiler reports the type that does not.
+length for strings. A string's width and length count runes, as
+`strings.pad_left` does, and a length never cuts one; a byte that is
+not UTF-8 counts as one. `{255:08x}` is `000000ff`, `{3.14159:.2f}` is `3.14`,
+`{"ab":-4}` is `ab  `. Anything else in a spec is an error: an
+alignment other than `-` (`>`, `^`), a fill, a sign, a precision on an
+integer, zeros padding a string, a base on a float or `e`, `f`, `g`
+on an integer. A width or a precision is at most 1000000, and a
+larger one is an error. A float with a precision prints its digits
+exactly, the same on every backend and target, at any precision; the
+form of one without a spec is below. An interpolated value must be a number, a string,
+bytes, or satisfy `Formattable`, which a struct, an enum, a tuple, an
+array, a slice and a collection do when their parts do; the compiler
+reports the type that does not, and the part in the way.
 
 Without a spec: an integer is decimal; a `bool` is `true` or `false`; a
-`rune` is its character in UTF-8; a string is its bytes; a type with
-`format()` is what it returns. A float is the shortest decimal that
+`rune` is its character in UTF-8; a string is its bytes; `bytes` are
+lowercase hex; a type with `format()` is what it returns. A type without
+one derives its format from its parts (SPEC §3): `Point{x: 1, y: -2}`
+for a struct, its name without its type arguments and every field,
+private ones too; `Circle(1)` or `Dot` for an enum's variant, `Some(3)`
+and `None` for an `Option`; `(1, "a")` for a tuple; `[1, 2]` for a
+`List`, an array or a slice; `{1, 2}` for a `Set` and `{"a": 1}` for a
+`Map`, in the order they iterate. Inside one, a string or a rune is
+written as its literal is, quoted and escaped, `Person{name: "Ann",
+initial: 'A'}`, and a part with its own `format()` is that text. A float is the shortest decimal that
 reads back as the same value, as Go's `strconv` and Rust's `Display`
 print it, in plain notation when its exponent is between -4 and 20 and
 with `e` otherwise; `NaN`, `+Inf` and `-Inf` are spelled so. With
 `.prec`, rounding is to nearest, ties to even. (Implementation status:
-not yet. A float prints as C's `%g`, six significant digits, so
-`{1.0 / 3.0}` is `0.333333` and does not read back; the infinities are
-`inf` and `-inf`, and every NaN is `nan`, whatever its sign, which is
-the target's and not the program's.)
+not yet. Without a spec a float prints as C's `%g` would, six
+significant digits, so `{1.0 / 3.0}` is `0.333333` and does not read
+back; the infinities are `inf` and `-inf`, and every NaN is `nan`,
+whatever its sign, which is the target's and not the program's. The
+digits are the same on every backend and target, as with a precision.)
 
 ## 19b. Command literals
 
@@ -1888,6 +2055,23 @@ match e {
 }
 ```
 
+A function's or a method's body that is one `return` of a value, or in a
+function with no result one call, assignment or send, is written `=> x`
+when the whole declaration then fits in 100 columns; any other body is a
+block, and an expression body too long for one line opens into the
+block it stands for (§3). A comment inside the block keeps it. A
+`match` arm's `=> { x }`, with `x` an expression, an assignment or a
+send, loses its braces when `x` prints on one line. The body of an
+`if`, an `else`, a `for` or a `while` stays in the form it was written
+in, a block or `=> statement` (§8): neither is rewritten into the other.
+A closure's body stays as written too, `fn(x) { return x * 2 }` or
+`fn(x) => x * 2`.
+
+```
+fn area(r: float) -> float => 3.14159 * r * r
+fn log(s: string) => println(s)
+```
+
 A `select` arm whose body is a single statement that began on the
 arm's line keeps it there, unless the line would pass column 100; any
 other body is indented below the case. The bodies kept on adjacent arm
@@ -1899,7 +2083,9 @@ own stays above the declaration, statement, field, variant, arm, case or
 row that follows it. One that ends a line stays at the end of that line,
 two spaces after the code, including after an opening brace and after a
 block written on one line. Trailing comments on adjacent lines at the
-same indentation align on the longest of those lines.
+same indentation align on the longest of those lines. A block comment
+written before something on its line stays before it, a space between:
+`a + /* inside */ b`, `/* between */ Green`, `/* x */ Blue => 3`.
 
 ```
 struct Machine {

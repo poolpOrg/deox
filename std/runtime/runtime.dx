@@ -25,7 +25,7 @@ import "io"
 @builtin pub fn collect_cycles()
 
 /// The number of ref boxes currently alive in the program. For tests.
-@builtin pub fn live_boxes() -> size
+@builtin pub fn live_boxes() -> int
 
 /// The bytes left on the stack this task is running on before a call
 /// would be refused as a stack overflow: what a recursion may still
@@ -34,7 +34,7 @@ import "io"
 /// without optimisation spends more stack on each call, so a depth
 /// that is safe is the room divided by what one level is seen to cost,
 /// not a number that held elsewhere.
-@builtin pub fn stack_remaining() -> size
+@builtin pub fn stack_remaining() -> int
 
 /// Runs f on a fresh stack of at least bytes. A task's stack has a
 /// fixed size (256 KiB by default, 8 MiB for the main task; SPEC §6.1),
@@ -45,12 +45,12 @@ import "io"
 /// f returns. f borrows what it captures and may do anything a task
 /// may, waiting on a channel included; running out of the new stack is
 /// the same panic as running out of any other.
-@builtin pub fn with_stack(bytes: size, f: fn())
+@builtin pub fn with_stack(bytes: int, f: fn())
 
 /// Like with_stack, returning what f returns. A closure that returns
 /// nothing is accepted here too, as a `fn() -> ()`; with_stack stays
 /// for a named function of type `fn()`.
-@builtin pub fn with_stack_get[T](bytes: size, f: fn() -> T) -> T
+@builtin pub fn with_stack_get[T](bytes: int, f: fn() -> T) -> T
 
 /// Runs f on the program's first thread, the one the system started
 /// the process on, and returns when f does. A GUI toolkit wants it:

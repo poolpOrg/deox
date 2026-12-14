@@ -1,0 +1,68 @@
+// A loop follows => where no result is wanted (#1466): the body of a
+// function, method or closure with no result, which is the block of
+// that loop, and a match arm in statement position. A loop is still
+// not an expression.
+
+struct Grid {
+    w: int
+    h: int
+}
+
+fn g(a: int, b: int) => print(f"{a}{b} ")
+
+// A loop in a loop, each after a =>.
+fn pairs(xs: []int, ys: []int) => for a in xs => for b in ys => g(a, b)
+
+// A while, and a while let.
+fn down(n: mut int) => while n > 0 => n -= 1
+
+fn drain(ch: chan int) => while let Some(v) = <-ch => print(f"got {v} ")
+
+// A method.
+fn (gr: Grid) show() => for y in 0..gr.h => println(f"row {y} of {gr.w}")
+
+// A loop with a braced body, after =>.
+fn evens(xs: []int) => for x in xs {
+    if x % 2 == 1 => continue
+    print(f"{x} ")
+}
+
+// An if after =>, its then a loop: the else belongs to the if, which is
+// the nearest one with none (SYNTAX §8).
+fn either(a: bool, xs: []int) => if a => for x in xs => print(f"{x}") else => print("none")
+
+fn main() {
+    pairs([1, 2], [3, 4])
+    println("")
+    let mut n = 5
+    down(&n)
+    println(f"{n}")
+    let ch = chan int(3)
+    ch <- 1
+    ch <- 2
+    close(ch)
+    drain(ch)
+    println("")
+    Grid{ w: 3, h: 2 }.show()
+    evens([1, 2, 3, 4])
+    println("")
+    either(true, [7, 8])
+    either(false, [7, 8])
+    println("")
+    // A closure with no result.
+    let mut total = 0
+    let each = fn(xs: []int) => for x in xs => print(f"{x * 10} ")
+    each([1, 2])
+    println("")
+    // An arm in statement position, either body form.
+    for k in 0..3 {
+        match k {
+            0 => for i in 0..2 => total += i
+            1 => while total < 10 => total += 3
+            _ => for i in 0..2 {
+                total += 100
+            }
+        }
+    }
+    println(f"{total}")
+}

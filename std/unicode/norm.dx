@@ -44,7 +44,7 @@ fn (f: Form) compat() -> bool {
 // The number of the range of a prop table that holds c, or 0.
 fn prop_of(t: []u64, c: u32) -> u64 {
     let x = c as u64
-    let mut lo: size = 0
+    let mut lo: int = 0
     let mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
@@ -63,7 +63,7 @@ fn prop_of(t: []u64, c: u32) -> u64 {
 // The number a table of starts gives c: that of the last entry at or
 // below it.
 fn start_of(t: []u32, c: u32) -> u32 {
-    let mut lo: size = 0
+    let mut lo: int = 0
     let mut hi = t.len()
     while hi - lo > 1 {
         let mid = lo + (hi - lo) / 2
@@ -95,8 +95,8 @@ fn compose_pair(a: u32, b: u32) -> u32 {
         return 0
     }
     let key = (a as u64 << 21) | b as u64
-    let mut lo: size = 0
-    let mut hi: size = compose_pairs.len()
+    let mut lo: int = 0
+    let mut hi: int = compose_pairs.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = compose_pairs[mid]
@@ -115,7 +115,7 @@ fn compose_pair(a: u32, b: u32) -> u32 {
 // The entry of c in a decomposition table, or 0.
 fn decomp_entry(t: []u64, c: u32) -> u64 {
     let x = c as u64
-    let mut lo: size = 0
+    let mut lo: int = 0
     let mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
@@ -144,7 +144,7 @@ struct Run {
 }
 
 fn new_run(form: Form) -> Run {
-    return Run{ buf: List[u32](), composes: form.composes(), compat: form.compat(), ordered: true, last_class: 0 }
+    return Run{ buf: [u32][], composes: form.composes(), compat: form.compat(), ordered: true, last_class: 0 }
 }
 
 // Puts buf in canonical order: a stable sort by combining class of
@@ -152,7 +152,7 @@ fn new_run(form: Form) -> Run {
 // ones by counting, so that a hostile run of marks costs linear time.
 fn (r: mut Run) order() {
     let n = r.buf.len()
-    let mut i: size = 0
+    let mut i: int = 0
     while i < n {
         if r.buf[i] >> 21 == 0 {
             i += 1
@@ -171,13 +171,13 @@ fn (r: mut Run) order() {
                 r.buf[m] = e
             }
         } else {
-            let mut counts = List[size].filled(257, 0)
-            for k in i..j { counts[(r.buf[k] >> 21) as size + 1] += 1 }
-            let classes: size = 257
+            let mut counts = List[int].filled(257, 0)
+            for k in i..j { counts[(r.buf[k] >> 21) as int + 1] += 1 }
+            let classes: int = 257
             for c in 1..classes { counts[c] += counts[c - 1] }
             let mut sorted = List[u32].filled(j - i, 0)
             for k in i..j {
-                let cc = (r.buf[k] >> 21) as size
+                let cc = (r.buf[k] >> 21) as int
                 sorted[counts[cc]] = r.buf[k]
                 counts[cc] += 1
             }
@@ -191,9 +191,9 @@ fn (r: mut Run) order() {
 // Composes buf in place (the canonical composition algorithm).
 fn (r: mut Run) compose() {
     let n = r.buf.len()
-    let mut w: size = 0
+    let mut w: int = 0
     let mut have_starter = false
-    let mut starter: size = 0
+    let mut starter: int = 0
     // The class of the last element kept after the starter; none is
     // written as 256, and a starter kept after it as 0, which blocks.
     let mut last: u32 = 256
@@ -221,7 +221,7 @@ fn (r: mut Run) compose() {
 }
 
 // Writes the run out, normalised, and empties it.
-fn (r: mut Run) flush(out: mut strbuf) {
+fn (r: mut Run) flush(out: mut string) {
     if r.buf.len() == 0 { return }
     if !r.ordered { r.order() }
     if r.composes && r.buf.len() > 1 { r.compose() }
@@ -231,7 +231,7 @@ fn (r: mut Run) flush(out: mut strbuf) {
 }
 
 // Adds a code point that has no decomposition.
-fn (r: mut Run) add(c: u32, p: u64, out: mut strbuf) {
+fn (r: mut Run) add(c: u32, p: u64, out: mut string) {
     let cc = (p & 0xFF) as u32
     if cc == 0 {
         // A starter ends the run before it, unless it may compose with
@@ -247,7 +247,7 @@ fn (r: mut Run) add(c: u32, p: u64, out: mut strbuf) {
 }
 
 // Adds any code point, decomposed.
-fn (r: mut Run) add_rune(c: u32, out: mut strbuf) {
+fn (r: mut Run) add_rune(c: u32, out: mut string) {
     if c < 0xA0 {
         r.flush(&out)
         r.buf.push(c)
@@ -269,21 +269,21 @@ fn (r: mut Run) add_rune(c: u32, out: mut strbuf) {
         r.add(c, p, &out)
         return
     }
-    let at = ((e >> 8) & 0xFFFFFF) as size
+    let at = ((e >> 8) & 0xFFFFFF) as int
     if e & 0xFF == 1 {
         let d = at as u32
         r.add(d, norm_prop(d), &out)
         return
     }
-    for k in 0..(e & 0xFF) as size {
+    for k in 0..(e & 0xFF) as int {
         let d = decomp_pool[at + k]
         r.add(d, norm_prop(d), &out)
     }
 }
 
 // Feeds the whole of s through the run.
-fn (r: mut Run) feed(s: string, out: mut strbuf) {
-    let mut i: size = 0
+fn (r: mut Run) feed(s: string, out: mut string) {
+    let mut i: int = 0
     let n = s.len()
     while i < n {
         let b = s[i]
@@ -322,12 +322,12 @@ fn is_ascii(s: string) -> bool {
 /// equivalent comes out as the same bytes. Bytes that are not UTF-8
 /// pass through as they are.
 pub fn normalize(s: string, form: Form) -> string {
-    if is_ascii(s) { return s.copy() }
+    if is_ascii(s) { return s }
     let mut r = new_run(form)
-    let mut out = strbuf()
+    let mut out = ""
     r.feed(s, &out)
     r.flush(&out)
-    return out.into_string()
+    return out
 }
 
 /// Whether s is already in the given form: `normalize(s, form) == s`,
@@ -342,7 +342,7 @@ pub fn is_normalized(s: string, form: Form) -> bool {
     }
     let decomposed = !form.composes()
     let mut last: u64 = 0
-    let mut i: size = 0
+    let mut i: int = 0
     let n = s.len()
     while i < n {
         if s[i] < 0x80 {
@@ -391,19 +391,17 @@ pub struct Normalizer {
 }
 
 /// A Normalizer for the given form.
-pub fn normalizer(form: Form) -> Normalizer {
-    return Normalizer{ run: new_run(form), cut: "" }
-}
+pub fn normalizer(form: Form) -> Normalizer => Normalizer{ run: new_run(form), cut: "" }
 
 // How many bytes at the end of s begin a UTF-8 sequence that the next
 // piece may complete.
-fn cut_length(s: string) -> size {
+fn cut_length(s: string) -> int {
     let n = s.len()
-    let mut back: size = 1
+    let mut back: int = 1
     while back <= 3 && back <= n {
         let b = s[n - back]
         if b >= 0xC0 {
-            let mut need: size = 2
+            let mut need: int = 2
             if b >= 0xF0 {
                 need = 4
             } else if b >= 0xE0 {
@@ -422,22 +420,22 @@ fn cut_length(s: string) -> size {
 /// The last run stays inside until more text or finish shows where it
 /// ends.
 pub fn (z: mut Normalizer) write(piece: string) -> string {
-    let mut out = strbuf()
-    let text = if z.cut.len() > 0 { z.cut + piece } else { piece.copy() }
+    let mut out = ""
+    let text = if z.cut.len() > 0 { z.cut + piece } else { piece }
     let keep = cut_length(text)
     let whole = text.len() - keep
-    z.cut = text[whole..].copy()
+    z.cut = text[whole..]
     z.run.feed(text[..whole], &out)
-    return out.into_string()
+    return out
 }
 
 /// Ends the text and returns the rest of the output. The Normalizer is
 /// then ready for another text.
 pub fn (z: mut Normalizer) finish() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     z.run.flush(&out)
     // A sequence the text ended inside is not UTF-8: it passes through.
     out.push(z.cut)
     z.cut = ""
-    return out.into_string()
+    return out
 }

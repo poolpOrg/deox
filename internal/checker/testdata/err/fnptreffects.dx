@@ -66,5 +66,5 @@ fn flip(x: ffi.c_int) -> ffi.c_int {
 fn main() {
     let o = make()
     let ok = Ops{ neg: neg, quiet: flip, plain: neg }
-    print(f"{through(o, 1)} {through_plain(ok, 2)} {through_quiet(ok, 3)}")
+    println(f"{through(o, 1)} {through_plain(ok, 2)} {through_quiet(ok, 3)}")
 }

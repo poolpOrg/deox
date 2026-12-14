@@ -3,7 +3,7 @@
 Write one file, `race.dx`, a package with:
 
 ```
-pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[size]
+pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[int]
 ```
 
 It starts one task per delay; task `i` sleeps `delays_ms[i]`

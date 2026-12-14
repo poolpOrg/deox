@@ -5,19 +5,26 @@ import (
 	"html"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/jsstrip"
 	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
 
 // webCommand is `deox web`: the program built for wasi/wasm32, and
 // beside it the host that runs it in a page (runtime/deox_host.js) and
-// a page that does, into a directory any static server can serve.
+// a page that does, into a directory any static server can serve. With
+// -test, the package's tests are built in place of its program, and the
+// page runs each in a fresh instance of the module (runtime/deox_test.js).
 func webCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox web [-g] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
-	dir, debug, be := "web", false, "c"
+	const use = "usage: deox web [-g] [-test] [-jspi] [-names] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
+	dir, debug, tests, be := "web", false, false, "c"
 	sysroot = os.Getenv("DEOX_SYSROOT")
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
 		if v, n, ok := flagValue(args, "-o"); ok {
@@ -26,6 +33,12 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			sysroot, args = v, args[n:]
 		} else if args[0] == "-g" {
 			debug, args = true, args[1:]
+		} else if args[0] == "-test" {
+			tests, args = true, args[1:]
+		} else if args[0] == "-jspi" {
+			webJSPI, args = true, args[1:]
+		} else if args[0] == "-names" {
+			webNames, args = true, args[1:]
 		} else if v, ok := strings.CutPrefix(args[0], "-backend="); ok && (v == "c" || v == "llvm") {
 			be, args = v, args[1:]
 		} else {
@@ -43,6 +56,14 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	if tests && webJSPI {
+		fmt.Fprintln(stderr, "deox web: -jspi does not build a page of tests yet: build the tests without it")
+		return 2
+	}
+	if tests && !st.IsDir() {
+		fmt.Fprintln(stderr, "deox web -test takes a package directory, whose tests it builds")
+		return 2
+	}
 	var src []byte
 	if !st.IsDir() {
 		if src, err = os.ReadFile(name); err != nil {
@@ -55,11 +76,45 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	tgt, backend = target.Target{OS: "wasi", Arch: "wasm32"}, be
+	var jsFiles map[string]string
+	if tests {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Test: true, Target: tgt, With: withNames}, name)
+		printWarnings(info)
+		for _, e := range errs {
+			fmt.Fprintln(stderr, e)
+		}
+		if len(errs) > 0 {
+			fmt.Fprintf(stderr, "%d error(s)\n", len(errs))
+			return 1
+		}
+		if len(info.Tests) == 0 {
+			fmt.Fprintf(stderr, "deox web -test: no tests in %s\n", name)
+			return 1
+		}
+		jsFiles = buildWasmInfo(info, name, filepath.Join(dir, "tests.wasm"), debug, true, true)
+	} else {
+		jsFiles = buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug, true)
+	}
 	// The JS files of the program's extern "js" functions, at the path
-	// the module imports each from, under js/ (docs/js.md).
-	for mod, from := range buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug, true) {
+	// the module imports each from, under js/ (docs/js.md). The
+	// standard library's go without their comments, as the host does,
+	// unless the build is -g's (jsstrip); a program's own are as it
+	// wrote them.
+	std := stdRootFor(name)
+	module := filepath.Join(dir, "app.wasm")
+	if tests {
+		module = filepath.Join(dir, "tests.wasm")
+	}
+	if jsFiles, err = pageJS(module, jsFiles); err != nil {
+		fmt.Fprintf(stderr, "deox web: %v\n", err)
+		return 1
+	}
+	for mod, from := range jsFiles {
 		data, err := os.ReadFile(from)
 		if err == nil {
+			if rel, rerr := filepath.Rel(std, from); !debug && rerr == nil && !strings.HasPrefix(rel, "..") {
+				data = []byte(jsstrip.Strip(string(data)))
+			}
 			to := filepath.Join(dir, "js", filepath.FromSlash(mod))
 			if err = os.MkdirAll(filepath.Dir(to), 0o755); err == nil {
 				err = os.WriteFile(to, data, 0o644)
@@ -72,13 +127,23 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	abs, _ := filepath.Abs(name)
 	title := strings.TrimSuffix(filepath.Base(abs), ".dx")
-	for file, content := range map[string]string{"deox_host.js": cgen.WebHost(), "index.html": webPage(title)} {
+	host, runner := cgen.WebHostFor(webJSPI), cgen.WebTests()
+	if !debug {
+		host, runner = jsstrip.Strip(host), jsstrip.Strip(runner)
+	}
+	files := map[string]string{"deox_host.js": host, "index.html": webPage(title)}
+	what := "app.wasm, deox_host.js and index.html"
+	if tests {
+		files = map[string]string{"deox_host.js": host, "deox_test.js": runner, "index.html": webTestPage(title)}
+		what = "tests.wasm, deox_host.js, deox_test.js and index.html"
+	}
+	for file, content := range files {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
 			fmt.Fprintf(stderr, "deox web: %v\n", err)
 			return 1
 		}
 	}
-	fmt.Fprintf(stdout, "%s: app.wasm, deox_host.js and index.html; serve it, for one: python3 -m http.server -d %s\n", dir, dir)
+	fmt.Fprintf(stdout, "%s: %s; serve it, for one: python3 -m http.server -d %s\n", dir, what, dir)
 	return 0
 }
 
@@ -126,6 +191,7 @@ try {
   const r = await run(wasm, { args, stdout: show(""), stderr: show("err") });
   status.textContent = "exited with status " + r.code;
 } catch (e) {
+  console.error(e);
   status.textContent = "could not run: " + e;
   status.className = "err";
 }
@@ -133,3 +199,138 @@ try {
 </body>
 </html>
 `
+
+// webTestPage is the page `deox web -test` writes: the tests' report as
+// deox test prints it, and the total when they have run.
+func webTestPage(title string) string {
+	return strings.ReplaceAll(webTestPageTemplate, "{{TITLE}}", html.EscapeString(title))
+}
+
+const webTestPageTemplate = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}: tests</title>
+<style>
+  :root { --bg: #fbfbfa; --fg: #1f2328; --dim: #6a737d; --err: #b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #16181c; --fg: #e6e6e6; --dim: #8b949e; --err: #ff7b72; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  main { padding: 16px; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .err { color: var(--err); }
+  #status { color: var(--dim); margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+<pre id="out"></pre>
+<div id="status">running the tests…</div>
+</main>
+<script type="module">
+import { runTests } from "./deox_test.js";
+const out = document.getElementById("out");
+const status = document.getElementById("status");
+try {
+  const wasm = await (await fetch("tests.wasm")).arrayBuffer();
+  const r = await runTests(wasm, {
+    stdout: (text) => {
+      const s = document.createElement("span");
+      if (text.startsWith("FAIL") || text.startsWith("     ")) s.className = "err";
+      s.textContent = text;
+      out.append(s);
+    },
+  });
+  status.textContent = r.failed > 0 ? r.failed + " of " + r.names.length + " failed" : "all " + r.passed + " passed";
+} catch (e) {
+  console.error(e);
+  status.textContent = "could not run: " + e;
+  status.className = "err";
+}
+</script>
+</body>
+</html>
+`
+
+// jsImport is a relative module specifier of a JavaScript module: what
+// follows `from`, `import(` or a bare `import` that loads a module for
+// its effects alone.
+var jsImport = regexp.MustCompile(`(?:\bfrom|\bimport\s*\(|\bimport)\s*["'](\.\.?/[^"']+)["']`)
+
+// pageJS is the part of jsFiles, the modules of the extern "js"
+// functions of every package the program checked, that its page loads:
+// those whose functions the built module imports, for the host loads a
+// module when the program imports a function of it, and every module
+// they import in turn. A module is left out only where another of its
+// package's is on the page, so that the list still names every package
+// the program imports: the playground shows a page's frame when the
+// list holds std/dom's module (htdocs/playground.js), and a program
+// that draws with std/dom may call none of its JavaScript. A page that
+// never calls ui.hydrate is given no hydrate_wasi.js (docs/hydration.md).
+func pageJS(module string, jsFiles map[string]string) (map[string]string, error) {
+	data, err := os.ReadFile(module)
+	if err != nil {
+		return nil, err
+	}
+	mods, err := wasmbuild.ImportedModules(data)
+	if err != nil {
+		return nil, err
+	}
+	return loadedJS(mods, jsFiles)
+}
+
+// loadedJS is pageJS's choice, from the modules the program imports a
+// function of: those, every module they import in turn, and every
+// module of a package none of whose modules that leaves on the page,
+// with what those import in turn too.
+func loadedJS(imported map[string]bool, jsFiles map[string]string) (map[string]string, error) {
+	kept := map[string]string{}
+	closure := func(todo []string) error {
+		for len(todo) > 0 {
+			mod := todo[len(todo)-1]
+			todo = todo[:len(todo)-1]
+			if _, ok := kept[mod]; ok {
+				continue
+			}
+			from, ok := jsFiles[mod]
+			if !ok {
+				continue
+			}
+			kept[mod] = from
+			src, err := os.ReadFile(from)
+			if err != nil {
+				return err
+			}
+			for _, m := range jsImport.FindAllStringSubmatch(string(src), -1) {
+				todo = append(todo, path.Join(path.Dir(mod), m[1]))
+			}
+		}
+		return nil
+	}
+	var todo []string
+	for mod := range jsFiles {
+		if imported[mod] {
+			todo = append(todo, mod)
+		}
+	}
+	if err := closure(todo); err != nil {
+		return nil, err
+	}
+	// A package none of whose modules is on the page keeps them all,
+	// and what they import: a module of a package that is on the page
+	// may be one of those.
+	onPage := map[string]bool{}
+	for mod := range kept {
+		onPage[path.Dir(mod)] = true
+	}
+	todo = nil
+	for mod := range jsFiles {
+		if !onPage[path.Dir(mod)] {
+			todo = append(todo, mod)
+		}
+	}
+	if err := closure(todo); err != nil {
+		return nil, err
+	}
+	return kept, nil
+}

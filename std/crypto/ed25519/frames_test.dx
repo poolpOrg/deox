@@ -1,0 +1,56 @@
+// What a signature leaves in the stack below it, called from a function
+// that holds no secret (#1760): pieces of the seed, of the secret scalar
+// and the prefix SHA-512 expands it to, of the nonce's hash and of the
+// message, in the 64 KiB below. Printed for testrun's TestCryptoFrames,
+// which logs them for every build and CPU mask and holds them clean. The
+// control asserts that the read sees a plain function's frame at both
+// ends.
+
+import "crypto/internal/frames"
+import "crypto/sha512"
+import "os"
+import "strings"
+
+@test fn the_stack_below_a_signature_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let seed = frames.noise(0x17D0, 32)
+    let private = private_key(seed) or panic("private")
+    let sizes = [64, 1400]
+    let mut msgs: List[string] = []
+    for n in sizes { msgs.push(frames.noise(u32.truncate(n + 0x17D1), n)) }
+    let mut lefts: List[string] = []
+    for k in 0..sizes.len() {
+        frames.clear()
+        discard call(private, msgs[k])
+        frames.take(at)
+        lefts.push(frames.taken())
+    }
+    // RFC 8032, 5.1.6: the scalar is the first half of SHA-512(seed),
+    // clamped, the prefix its second half, and the nonce's hash
+    // SHA-512(prefix || message).
+    let h = sha512.sum(seed)
+    let mut scalar = ""
+    for i in 0..32 {
+        let mut b = h[i]
+        if i == 0 { b = b & 248 }
+        if i == 31 { b = (b & 127) | 64 }
+        scalar.push_byte(b)
+    }
+    let prefix = h[32..64]
+    for k in 0..sizes.len() {
+        let r = sha512.sum(prefix + msgs[k])
+        frames.row(f"ed25519 sign n={sizes[k]}", lefts[k], [
+            "seed",
+            "scalar",
+            "prefix",
+            "nonce",
+            "message",
+        ], [seed, scalar, prefix, r, msgs[k]])
+    }
+    frames.check(at)
+}
+
+// A signature, from a function that holds no secret.
+@noinline
+fn call(private: string, msg: string) -> string => sign(private, msg) or panic("sign")

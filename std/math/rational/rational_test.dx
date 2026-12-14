@@ -3,17 +3,14 @@
 // Python answers for cases this file draws again
 // (scripts/fractions_vectors.py).
 
+import "hash"
 import "literal"
 import "math"
 import "math/bigint"
 
-fn q(s: string) -> Rational {
-    return parse(s) or panic(f"not a rational: {s}")
-}
+fn q(s: string) -> Rational => parse(s) or panic(f"not a rational: {s}")
 
-fn b(n: int) -> bigint.Int {
-    return bigint.from_int(n)
-}
+fn b(n: int) -> bigint.Int => bigint.from_int(n)
 
 @test fn lowest_terms() {
     let r = from_ratio(b(6), b(-4)) or panic("4 is not 0")
@@ -65,7 +62,7 @@ fn b(n: int) -> bigint.Int {
     assert(t == q("10/11"), "a telescoping sum")
     assert(a < q("1/2") && q("-1/2") < a && a <= a && c > zero() && a != c, "order")
     assert(a.compare(q("2/6")) == 0 && q("-7/2").abs() == q("7/2") && q("-7/2").sign() == -1 && zero().sign() == 0, "compare, abs and sign")
-    let mut m = Map[Rational, int]()
+    let mut m = [Rational, int]{}
     m[q("2/4")] = 1
     assert(m.get(q("1/2")) == Some(1), "equal numbers are one key")
 }
@@ -190,11 +187,11 @@ fn (x: mut Xor) next() -> u64 {
     return x.s
 }
 
-let sizes: [8]size = [0, 1, 1, 1, 2, 2, 3, 4]
+let sizes: [8]int = [0, 1, 1, 1, 2, 2, 3, 4]
 
 // The generators of scripts/fractions_vectors.py.
 fn draw_int(r: mut Xor) -> bigint.Int {
-    let count = sizes[(r.next() % 8) as size]
+    let count = sizes[(r.next() % 8) as int]
     let mut v = bigint.zero()
     for i in 0..count {
         let k = r.next() % 6
@@ -222,16 +219,16 @@ fn draw(r: mut Xor) -> Rational {
     return x
 }
 
-fn draw_float(r: mut Xor) -> f64 {
+fn draw_float(r: mut Xor) -> float {
     let m = r.next() >> 11
     let e = (r.next() % 2060) as int - 1100
-    let x = m as f64 * math.pow(2.0, e as f64)
+    let x = m as float * math.pow(2.0, e as float)
     if r.next() & 1 == 1 { return -x }
     return x
 }
 
 fn draw_text(r: mut Xor) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if r.next() & 1 == 1 { sb.push("-") }
     let mut whole = r.next() % 6
     let frac = r.next() % 6
@@ -242,7 +239,7 @@ fn draw_text(r: mut Xor) -> string {
         for _ in 0..frac { sb.push(f"{r.next() % 10}") }
     }
     if r.next() % 3 == 0 { sb.push(f"e{(r.next() % 41) as int - 20}") }
-    return sb.into_string()
+    return sb
 }
 
 fn float_text(a: Rational) -> string {
@@ -255,8 +252,8 @@ fn float_text(a: Rational) -> string {
 }
 
 // The text of every result for one case, as the script writes it.
-fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
-    let mut sb = strbuf()
+fn case_text(a: Rational, c: Rational, x: float, t: string, k: u64) -> string {
+    let mut sb = ""
     sb.push(f"{a + c} {a - c} {a * c}")
     if c.is_zero() {
         sb.push(" div0")
@@ -270,9 +267,9 @@ fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
     sb.push(f" {a.limit_denominator(bigint.from_u64(k * k + 1))}")
     sb.push(f" {from_f64(x) or panic("finite")} {parse(t) or panic(f"text {t}")} {a}\n")
     // What needs no second opinion.
-    assert(parse(f"{a}") == Ok(a.copy()) && a + c - c == a && a - a == zero(), "text reads back, and a + c - c is a")
-    assert((a + c).hash() == (c + a).hash() && (a < c) == (a.compare(c) < 0), "hash and order")
-    return sb.into_string()
+    assert(parse(f"{a}") == Ok(a) && a + c - c == a && a - a == zero(), "text reads back, and a + c - c is a")
+    assert(hash.of(a + c) == hash.of(c + a) && (a < c) == (a.compare(c) < 0), "hash and order")
+    return sb
 }
 
 fn mix(x: u64, s: string) -> u64 {
@@ -282,12 +279,12 @@ fn mix(x: u64, s: string) -> u64 {
 }
 
 @test fn agrees_with_python() {
-    let mut edges = List[Rational]()
+    let mut edges = [Rational][]
     for i in 0..edge_values.len() { edges.push(q(edge_values[i])) }
     let mut sum: u64 = 0xcbf29ce484222325
-    let mut count: size = 0
-    let mut block: size = 0
-    let mut bad: size = 0
+    let mut count: int = 0
+    let mut block: int = 0
+    let mut bad: int = 0
     let e = edges.len()
     let mut r = Xor{ s: 0x9E3779B97F4A7C15 }
     while count < case_count {
@@ -307,7 +304,7 @@ fn mix(x: u64, s: string) -> u64 {
         count += 1
         if count % 50 == 0 || count == case_count {
             if sum != block_sums[block] {
-                print(f"cases {count - 50}..{count}: the results differ from Python's")
+                println(f"cases {count - 50}..{count}: the results differ from Python's")
                 bad += 1
             }
             block += 1

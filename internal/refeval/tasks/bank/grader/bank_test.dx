@@ -5,7 +5,7 @@ fn msg(r: Result[(), BankError]) -> string {
     }
 }
 
-fn bal(b: Bank, name: string) -> int { return b.balance(name) or -999 }
+fn bal(b: Bank, name: string) -> int => b.balance(name) or -999
 
 @test fn moves_money() -> Result[(), BankError] {
     let mut b = Bank.new()

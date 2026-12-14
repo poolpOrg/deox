@@ -60,6 +60,25 @@ func webkitDriver(t *testing.T) string {
 	return ""
 }
 
+// firefoxDriver is Firefox's WebDriver, geckodriver, for
+// TestWebBrowser: DEOX_FIREFOX_DRIVER, which the test then requires, or
+// geckodriver on the PATH, as GitHub's Ubuntu image has it beside
+// Firefox. The driver job allows no skip of it, so that a runner without
+// it fails rather than tests one browser fewer.
+func firefoxDriver(t *testing.T) string {
+	if d := os.Getenv("DEOX_FIREFOX_DRIVER"); d != "" {
+		if _, err := os.Stat(d); err != nil {
+			t.Fatalf("DEOX_FIREFOX_DRIVER is %s: %v", d, err)
+		}
+		return d
+	}
+	if p, err := exec.LookPath("geckodriver"); err == nil {
+		return p
+	}
+	t.Skip("no geckodriver: set DEOX_FIREFOX_DRIVER")
+	return ""
+}
+
 // safariDriver is Safari's WebDriver for TestWebBrowser, only where
 // DEOX_SAFARI_DRIVER names it: safaridriver answers only once
 // `safaridriver --enable` has allowed remote automation, which the
@@ -97,8 +116,8 @@ func copyTree(t *testing.T, from, to string) {
 }
 
 // TestWebBrowser builds examples/web with deox web, serves it with a
-// greeting beside it, and loads it in a headless Chromium, in WebKitGTK
-// and in Safari, which run it to its end with ?arg=selftest: it fetches
+// greeting beside it, and loads it in a headless Chromium, in WebKitGTK,
+// in a headless Firefox and in Safari, which run it to its end with ?arg=selftest: it fetches
 // the greeting and counts three clicks on its button, and the page's
 // final DOM is what that leaves (docs/js.md, step 6; #467).
 //
@@ -177,13 +196,24 @@ func TestWebBrowser(t *testing.T) {
 		defer report(t, logged)
 		checkPage(t, dom)
 	})
+	t.Run("firefox", func(t *testing.T) {
+		// Headless: Firefox needs no display, and the driver job has
+		// none of its own.
+		caps := map[string]any{"browserName": "firefox", "moz:firefoxOptions": map[string]any{"args": []string{"-headless"}}}
+		wd := startWebDriver(t, firefoxDriver(t), func(port int) []string { return []string{"--port", fmt.Sprint(port)} }, caps, false)
+		defer wd.stop()
+		dom, logged := driveWebDriver(t, wd, url)
+		defer report(t, logged)
+		checkPage(t, dom)
+	})
 }
 
 // checkPage holds the page's final DOM to what the selftest leaves: the
-// greeting fetched, three clicks counted, and the program's status 0.
+// greeting fetched with its Content-Type, a request on a cancelled
+// context refused, three clicks counted, and the program's status 0.
 func checkPage(t *testing.T, dom string) {
 	app := regexp.MustCompile(`<div id="app">.*?</div>`).FindString(dom)
-	want := `<div id="app"><h1>A counter</h1><p id="greeting">hello from the server</p><p id="count">3</p><button id="more">more</button></div>`
+	want := `<div id="app"><h1>A counter</h1><p id="greeting">hello from the server</p><p id="kind">text/plain; charset=utf-8</p><p id="count">3</p><button id="more">more</button></div>`
 	if app != want {
 		t.Errorf("the page's app:\n%s\nwant:\n%s\nthe whole DOM:\n%s", app, want, dom)
 	}

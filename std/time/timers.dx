@@ -11,9 +11,7 @@
 /// sleep that is cut short leaves nothing behind, so this is how a task
 /// waits for a deadline that may be called off: the done channel of a
 /// context, the stop channel of a server.
-pub fn sleep_or(d: Duration, stop: chan ()) -> bool {
-    return sleep_or_ns(d as int, stop)
-}
+pub fn sleep_or(d: Duration, stop: chan ()) -> bool => sleep_or_ns(d as int, stop)
 
 // timer_start starts a timer in the runtime that sends a unit on ch
 // after ns, then every period when it is not 0; no task is behind it.
@@ -44,18 +42,14 @@ pub struct Timer {
 /// A Timer whose channel receives after d.
 pub fn timer(d: Duration) -> Timer {
     let c = chan ()(1)
-    return Timer{ c: c.copy(), t: timer_start(d as int, 0, c, true) }
+    return Timer{ c: c, t: timer_start(d as int, 0, c, true) }
 }
 
 /// Calls the timer off: nothing is sent if nothing was yet. Dropping
 /// the Timer does the same.
-pub fn (t: Timer) stop() {
-    timer_stop(t.t, false)
-}
+pub fn (t: Timer) stop() => timer_stop(t.t, false)
 
-fn (t: own Timer) drop() {
-    timer_stop(t.t, true)
-}
+fn (t: own Timer) drop() => timer_stop(t.t, true)
 
 /// A channel that receives every d until the Ticker is stopped or
 /// dropped. A tick the receiver has not collected yet is skipped
@@ -70,14 +64,10 @@ pub struct Ticker {
 pub fn tick(d: Duration) -> Ticker {
     let c = chan ()(1)
     let period = if d as int > 0 { d as int } else { 1 }
-    return Ticker{ c: c.copy(), t: timer_start(period, period, c, true) }
+    return Ticker{ c: c, t: timer_start(period, period, c, true) }
 }
 
 /// Ends the ticks. Dropping the Ticker does the same.
-pub fn (t: Ticker) stop() {
-    timer_stop(t.t, false)
-}
+pub fn (t: Ticker) stop() => timer_stop(t.t, false)
 
-fn (t: own Ticker) drop() {
-    timer_stop(t.t, true)
-}
+fn (t: own Ticker) drop() => timer_stop(t.t, true)

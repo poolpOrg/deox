@@ -1,0 +1,135 @@
+// Gate-level algorithms, with register order independent of physical wires.
+
+import "math"
+import "math/complex"
+
+/// The relative phase diag(1, exp(i theta)), in radians. Unlike rz,
+/// it leaves |0> unchanged; this difference matters under a control.
+@noalloc @noblock pub fn phase(theta: float) -> Gate {
+    return Gate{ a: real(1.0), b: real(0.0), c: real(0.0), d: complex.rect(1.0, theta) }
+}
+
+// Validate a nonempty register and return its physical-wire mask.
+fn register_mask(n: int, wires: []int) -> int {
+    if wires.len() == 0 { panic("quantum: register must not be empty") }
+    let mut mask: int = 0
+    for wire in wires {
+        want_qubit(n, wire)
+        let bit = (1 as int) << wire
+        if mask & bit != 0 { panic("quantum: repeated register wire") }
+        mask |= bit
+    }
+    return mask
+}
+
+/// Append the positive-sign Fourier transform on wires, including final
+/// bit reversal: |x> maps to sum_y exp(2 pi i x y / 2^m)|y>/sqrt(2^m).
+/// wires[0] is the least significant register bit; other wires are untouched.
+/// Panics on empty, repeated or invalid wires before appending anything.
+pub fn (c: mut Circuit) qft(wires: []int) {
+    let _ = register_mask(c.n, wires)
+    let m = wires.len()
+    for k in 0..m {
+        let j = m - 1 - k
+        c.apply(h(), wires[j])
+        for i in 0..j {
+            c.controlled(phase(math.pi / ((1 as int) << (j - i)) as float), wires[i], wires[j])
+        }
+    }
+    for i in 0..m / 2 { c.swap(wires[i], wires[m - 1 - i]) }
+}
+
+/// Append the inverse Fourier transform, with the same wire order as qft.
+pub fn (c: mut Circuit) inverse_qft(wires: []int) {
+    let mut forward = circuit(c.n, c.bits)
+    forward.qft(wires)
+    let inverse = forward.adjoint() or panic("quantum: Fourier circuit must be unitary")
+    c.append(inverse)
+}
+
+/// Add a fresh quantum control to every gate. None if the circuit is
+/// non-unitary or uses that wire already as a target or control.
+/// Panics if control is not a wire of this circuit.
+pub fn (c: Circuit) with_control(control: int) -> Circuit? {
+    want_qubit(c.n, control)
+    if !c.is_unitary() { return None }
+    let bit = (1 as int) << control
+    let mut out = circuit(c.n, c.bits)
+    for op in c.ops {
+        match op {
+            Apply(g, target, mask) => {
+                if target == control || mask & bit != 0 { return None }
+                out.ops.push(Operation.Apply(g, target, mask | bit))
+            }
+            _                      => { return None }
+        }
+    }
+    return Some(out)
+}
+
+/// Append phase estimation without measurement. powers[k] must implement
+/// U^(2^k), and estimates[k] is the corresponding little-endian result bit.
+/// The caller prepares U's eigenstate on disjoint work wires and zero on
+/// the estimate wires. Each power must be unitary, have this circuit's
+/// register sizes, and leave all estimate wires unused. Invalid structure
+/// panics before appending. The mathematical relation between powers is
+/// the caller's responsibility; explicit powers avoid exponential repetition.
+pub fn (c: mut Circuit) phase_estimation(powers: []Circuit, estimates: []int) {
+    let estimate_mask = register_mask(c.n, estimates)
+    if powers.len() != estimates.len() { panic("quantum: one unitary power is needed per estimate wire") }
+    for power in powers {
+        if power.n != c.n || power.bits != c.bits { panic("quantum: circuit sizes differ") }
+        if !power.is_unitary() { panic("quantum: phase estimation needs unitary powers") }
+        for op in power.ops {
+            match op {
+                Apply(_, target, mask) => {
+                    if (mask | ((1 as int) << target)) & estimate_mask != 0 {
+                        panic("quantum: a unitary power uses an estimate wire")
+                    }
+                }
+                _                      => { }
+            }
+        }
+    }
+    for wire in estimates { c.apply(h(), wire) }
+    for k in 0..estimates.len() {
+        let controlled = powers[k].with_control(estimates[k]) or panic("quantum: estimate wire is not fresh")
+        c.append(controlled)
+    }
+    c.inverse_qft(estimates)
+}
+
+/// Append a phase oracle that negates exactly one basis value on wires,
+/// independent of all other wires. wires[0] is its least significant bit.
+/// Repeating a mark cancels it. Panics on invalid wires or basis value.
+pub fn (c: mut Circuit) mark_basis(wires: []int, basis: int) {
+    let _ = register_mask(c.n, wires)
+    if basis < 0 || basis >= (1 as int) << wires.len() { panic("quantum: marked basis value does not fit the register") }
+    for i in 0..wires.len() { if basis & ((1 as int) << i) == 0 { c.apply(x(), wires[i]) } }
+    c.multi_controlled(z(), wires[0..wires.len() - 1], wires[wires.len() - 1])
+    for i in 0..wires.len() { if basis & ((1 as int) << i) == 0 { c.apply(x(), wires[i]) } }
+}
+
+/// Build Grover amplitude amplification from a phase oracle and an
+/// explicit iteration count. Prepares uniform search wires from zero,
+/// then repeats oracle and 2|s><s|-I diffusion. Other wires may be oracle
+/// workspace but must be restored by each oracle call. The caller must
+/// supply a genuine phase oracle; unitarity alone cannot prove this.
+/// Panics on non-unitary oracles, invalid search wires or negative counts.
+pub fn grover(oracle: Circuit, search: []int, iterations: int) -> Circuit {
+    let _ = register_mask(oracle.n, search)
+    if !oracle.is_unitary() { panic("quantum: Grover needs a unitary phase oracle") }
+    if iterations < 0 { panic("quantum: Grover iterations must be nonnegative") }
+    let mut out = circuit(oracle.n, oracle.bits)
+    for wire in search { out.apply(h(), wire) }
+    for _ in 0..iterations {
+        out.append(oracle)
+        for wire in search { out.apply(h(), wire) }
+        out.mark_basis(search, 0)
+        for wire in search { out.apply(h(), wire) }
+        // mark_basis gives I-2|0><0|; the scalar -I fixes the global
+        // phase too, so the resulting circuit is safe to control later.
+        out.apply(Gate{ a: real(-1.0), b: real(0.0), c: real(0.0), d: real(-1.0) }, search[0])
+    }
+    return out
+}

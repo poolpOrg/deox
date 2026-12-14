@@ -1,0 +1,24 @@
+// A block comment written before something on its line stays before it.
+enum Color {
+    Red
+    /* between */   Green
+    Blue
+}
+
+fn add(a: int,   /* the second */ b: int) -> int {
+    return a + /* inside */b
+}
+
+fn pick(c: Color) -> int {
+    return match c {
+        Red => 1
+        Green => 2
+        /* x */ Blue => 3
+    }
+}
+
+fn main() {
+    let n = add(1, /* two */ 2)
+    let t: /* kind */ int = 3
+    println(f"{n} {pick(Color.Blue)} {t}") /* after, at the end */
+}

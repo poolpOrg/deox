@@ -12,7 +12,7 @@ import "os"
 import "strings"
 
 enum Block {
-    Heading(level: size, text: string)
+    Heading(level: int, text: string)
     Para(string)
     Code(lang: string, body: string)
     Items(ordered: bool, items: List[string])
@@ -20,7 +20,7 @@ enum Block {
     Rule
 }
 
-fn escape_into(out: mut strbuf, c: u8) {
+fn escape_into(out: mut string, c: u8) {
     match c {
         '<' => out.push("&lt;")
         '>' => out.push("&gt;")
@@ -31,13 +31,13 @@ fn escape_into(out: mut strbuf, c: u8) {
 }
 
 fn escape(s: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..s.len() { escape_into(&out, s[i]) }
-    return out.into_string()
+    return out
 }
 
 // find returns the offset of `mark` in s at or after `from`.
-fn find(s: string, mark: string, from: size) -> Option[size] {
+fn find(s: string, mark: string, from: int) -> int? {
     if from > s.len() { return None }
     let at = strings.index(s[from..], mark) or return None
     return Some(from + at)
@@ -45,8 +45,8 @@ fn find(s: string, mark: string, from: size) -> Option[size] {
 
 // inline renders the markup inside a line of text.
 fn inline(s: string) -> string {
-    let mut out = strbuf()
-    let mut i: size = 0
+    let mut out = ""
+    let mut i: int = 0
     while i < s.len() {
         let c = s[i]
         if c == '\\' && i + 1 < s.len() {
@@ -89,16 +89,16 @@ fn inline(s: string) -> string {
         escape_into(&out, c)
         i += 1
     }
-    return out.into_string()
+    return out
 }
 
 // item returns what follows a list marker, and whether the list is
 // numbered.
-fn item(line: string) -> Option[(bool, string)] {
+fn item(line: string) -> (bool, string)? {
     if strings.starts_with(line, "- ") || strings.starts_with(line, "* ") {
         return Some((false, strings.trim_space(line[2..])))
     }
-    let mut i: size = 0
+    let mut i: int = 0
     while i < line.len() && line[i] >= '0' && line[i] <= '9' { i += 1 }
     if i > 0 && i + 1 < line.len() && line[i] == '.' && line[i + 1] == ' ' {
         return Some((true, strings.trim_space(line[i + 2..])))
@@ -106,8 +106,8 @@ fn item(line: string) -> Option[(bool, string)] {
     return None
 }
 
-fn heading(line: string) -> Option[Block] {
-    let mut level: size = 0
+fn heading(line: string) -> Block? {
+    let mut level: int = 0
     while level < line.len() && line[level] == '#' { level += 1 }
     if level == 0 || level > 6 || level >= line.len() || line[level] != ' ' { return None }
     return Some(Heading(level: level, text: strings.trim_space(line[level..])))
@@ -125,8 +125,8 @@ fn starts_block(line: string) -> bool {
 
 fn parse(text: string) -> List[Block] {
     let lines = strings.lines(text)
-    let mut out = List[Block]()
-    let mut i: size = 0
+    let mut out = [Block][]
+    let mut i: int = 0
     while i < lines.len() {
         let raw = lines.get(i) or break
         let line = strings.trim_right(raw, " \t\r")
@@ -135,7 +135,7 @@ fn parse(text: string) -> List[Block] {
             continue
         }
         if strings.starts_with(line, "```") {
-            let mut body = strbuf()
+            let mut body = ""
             i += 1
             while i < lines.len() {
                 let l = lines.get(i) or break
@@ -144,7 +144,7 @@ fn parse(text: string) -> List[Block] {
                 body.push(l)
                 body.push("\n")
             }
-            out.push(Code(lang: strings.trim_space(line[3..]), body: body.into_string()))
+            out.push(Code(lang: strings.trim_space(line[3..]), body: body))
             continue
         }
         if line == "---" {
@@ -158,7 +158,7 @@ fn parse(text: string) -> List[Block] {
             continue
         }
         if let Some((ordered, first)) = item(line) {
-            let mut items = List[string]()
+            let mut items = [string][]
             items.push(first)
             i += 1
             while i < lines.len() {
@@ -173,7 +173,7 @@ fn parse(text: string) -> List[Block] {
         // A quote or a paragraph runs until a line that starts
         // something else.
         let quoted = strings.starts_with(line, ">")
-        let mut parts = List[string]()
+        let mut parts = [string][]
         while i < lines.len() {
             let l = strings.trim_right(lines.get(i) or "", " \t\r")
             if quoted {
@@ -191,8 +191,8 @@ fn parse(text: string) -> List[Block] {
     return out
 }
 
-fn render(blocks: own List[Block]) -> string {
-    let mut out = strbuf()
+fn render(blocks: List[Block]) -> string {
+    let mut out = ""
     let mut it = blocks.into_iter()
     while let Some(b) = it.next() {
         match own b {
@@ -215,22 +215,22 @@ fn render(blocks: own List[Block]) -> string {
             }
         }
     }
-    return out.into_string()
+    return out
 }
 
 fn selftest() {
     let doc = "# md, a *small* converter\n\nA paragraph that runs\nover two lines, with `a < b` in code,\n**strong *and nested* text** and a [link](https://example.org/?a=1&b=2).\n\n## Lists\n- one\n- two with **weight**\n* three\n1. first\n2. second\n\n> quoted & escaped,\n> on two lines\n\n```dx\nfn main() { print(\"<hi>\") }\n```\n---\n\\*Escaped\\* stars stay, as does one * alone and a [broken link(.\n####### seven hashes is a paragraph\n"
-    print(render(parse(doc)))
+    println(render(parse(doc)))
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()
         return Ok
     }
     if args.len() > 2 {
-        eprint("usage: md [FILE] | md selftest")
+        eprintln("usage: md [FILE] | md selftest")
         os.exit(2)
     }
     let text = if args.len() == 2 {

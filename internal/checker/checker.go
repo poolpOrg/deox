@@ -1,4 +1,4 @@
-// Package checker resolves names and types for deoxlang packages and
+// Package checker resolves names and types for deox packages and
 // enforces the ownership rules of SPEC.md §2: moves, borrows that stay in
 // scope, explicit copies, and what may cross a task boundary.
 //
@@ -29,12 +29,53 @@ type Error struct {
 	Pos  token.Pos
 	Msg  string
 	Fix  *token.Fix // the change the message spells out, if it is mechanical
+	// Chapter names the chapter of the reference that explains the
+	// feature the error is about, docs/chapters/NAME.md, or is "".
+	Chapter string
+	// needs are the markers a type parameter whose bounds are being
+	// inferred lacked for the check that failed (infer.go).
+	needs *needs
+	// keeps is the parameter the body would keep, when the check
+	// failed because it is still a borrow (modes.go).
+	keeps *keep
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg) }
+func (e *Error) Error() string {
+	if e.Chapter != "" {
+		return fmt.Sprintf("%s:%s: %s; see %s", e.File, e.Pos, e.Msg, ChapterPath(e.Chapter))
+	}
+	return fmt.Sprintf("%s:%s: %s", e.File, e.Pos, e.Msg)
+}
+
+// ChapterPath is the path, from the repository's root, of the chapter
+// of the reference called name (docs/core-and-chapters.md).
+func ChapterPath(name string) string { return "docs/chapters/" + name + ".md" }
+
+// The chapters of the reference that errors link to, by the name of
+// their page under docs/chapters/.
+const (
+	chapterArenas  = "arenas"
+	chapterUnits   = "units"
+	chapterLayout  = "layout"
+	chapterSecrets = "secrets"
+	chapterSimd    = "simd"
+	chapterKernels = "kernels"
+	chapterEffects = "effects"
+)
 
 // Config configures a check.
 type Config struct {
+	// keepProbes, a test's, leaves the bodies checked early as they
+	// were before probes (probe.go): for the tripwire's test.
+	keepProbes bool
+	// recheck, a test's, is given every function whose body was
+	// checked, with what a check of it recorded and what a second
+	// check, made after the first was undone, did (marks.go).
+	recheck func(fd *funcDecl, first, second []string)
+	// Session marks the REPL's session (internal/repl): its inputs are
+	// the statements of one main, and a later input's let hides an
+	// earlier input's, which a local of a function may not (#1479).
+	Session bool
 	// StdRoot is the directory holding the standard library packages.
 	StdRoot string
 	// Test selects the test build of the entry package: its _test.dx
@@ -63,6 +104,17 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// asBound counts the type expressions being read as a bound or a
+	// claim, [S: Source], where S: Source or struct X: Source, or a
+	// requirement of a fields[...] bound, fields[Source] and List[E:
+	// Source], which an interface with an associated type may be; the
+	// name at the top only, not its type arguments. Anywhere else a type
+	// is a value's, which such an interface cannot be (assocValue).
+	asBound int
+	// forcedAt is the change that is making a copy as it is checked
+	// (checkMutablePlaces), recorded with the copy (Info.CopyForcedAt).
+	forcedAt token.Pos
+	forcedOn string
 	// fnPtrConvs are the functions converted to a C function pointer
 	// type that declares effects, in the package being checked; its
 	// effects pass checks each keeps them (fneffects.go).
@@ -88,6 +140,18 @@ type Checker struct {
 	// writes for an operator whose method is `@trap` (trap.go), a
 	// function no program names.
 	trapIdents map[*ast.Ident]bool
+	// printCalls name the prelude's printed in the calls print(x, to:
+	// w) becomes, and printDests are those calls' w.write; printAmps
+	// are those whose w was written &w (printto.go).
+	printCalls map[*ast.Ident]bool
+	printDests map[*ast.SelectorExpr]bool
+	printAmps  map[*ast.SelectorExpr]bool
+	// printJoined are the calls of println and its three kin whose
+	// arguments printArgs has made one string.
+	printJoined map[*ast.CallExpr]bool
+	// printBad are the calls print(x, to: w) that were refused and
+	// rewritten to print what they print alone (printto.go).
+	printBad map[*ast.CallExpr]badPrint
 	// fills are the loops filling a struct literal whose bodies are
 	// being checked, innermost last; builds the type parameters such a
 	// literal makes, with the function that makes them; fieldArgs the
@@ -126,6 +190,20 @@ type Checker struct {
 	// literals are the constants that take a type through its
 	// from_literal, converted after the check (evallit.go).
 	literals []*Literal
+
+	// infer is the state of inferred bounds (infer.go), and
+	// recvLearned where a method's body asks what it was inferred to
+	// need of its receiver type's parameters.
+	infer       inferState
+	modes       modeState
+	lies        liesState
+	hides       hidesState
+	probes      probeState
+	recvLearned map[*types.Func]map[string]*boundOrigin
+	// catchAlls are the bindings that are a whole match arm's pattern
+	// while their arms are checked, each true once it is read
+	// (unused.go).
+	catchAlls map[*types.Var]bool
 
 	fn *funcState // current function, nil at package level
 
@@ -187,6 +265,15 @@ type Checker struct {
 	// patDerefs are the boxes the subject being matched was read
 	// through, for the bindings of its pattern to remember.
 	patDerefs []xlDeref
+	// prechecked holds an operand checked already, for expr to return
+	// once instead of checking its expression again (enumerateFor). An
+	// entry is put just before the call that holds the expression is
+	// checked, and that check takes it out: one left behind would stand
+	// for the expression in a later check of another instance.
+	prechecked map[ast.Expr]*operand
+	// bare is the if or match being checked with no expected type, and
+	// the bare variants its branches end in (barevariant.go).
+	bare *bareFrame
 	// xlChanges logs, in the order they are checked, the changes made
 	// through ref mut handles, and xlHolds what each operation that
 	// counts a borrow for its own duration marked (xl.go).
@@ -197,16 +284,28 @@ type Checker struct {
 	reach       map[types.Type]*mutReach
 	globalReach *mutReach
 
-	resultType      *types.Named  // prelude Result
-	optionType      *types.Named  // prelude Option
-	subjectTuple    *ast.TupleLit // the tuple being checked as the subject of a match
-	refutable       bool          // checking a pattern that may fail to match
-	patMut          bool          // checking the pattern of a match mut: bindings name parts of the subject
-	patPart         int           // and the number of that match, for the parts of an element (borrow.go)
-	partIDs         map[ast.Expr]int
-	listType        *types.Named // prelude List
-	secretType      *types.Named // prelude Secret
-	mapType         *types.Named // prelude Map
+	resultType   *types.Named  // prelude Result
+	optionType   *types.Named  // prelude Option
+	subjectTuple *ast.TupleLit // the tuple being checked as the subject of a match
+	refutable    bool          // checking a pattern that may fail to match
+	patMut       bool          // checking the pattern of a match mut: bindings name parts of the subject
+	patPart      int           // and the number of that match, for the parts of an element (borrow.go)
+	partIDs      map[ast.Expr]int
+	listType     *types.Named // prelude List
+	secretType   *types.Named // prelude Secret
+	mapType      *types.Named // prelude Map
+	setType      *types.Named // prelude Set
+	// collArgs names what each element of a collection literal is, for
+	// the messages of the call its lowering passes it to (collit.go).
+	collArgs map[ast.Expr]string
+	// knownTypes resolve the types a collection literal's lowering
+	// stands in for its collection (collit.go).
+	knownTypes map[*ast.KnownType]func() types.Type
+	// arrayArgs are the array literals that stay arrays though nothing
+	// wants one: passed for a generic parameter that is an array or a
+	// slice, while the call's type arguments are inferred, or walked by
+	// a for loop, where nothing tells the two apart.
+	arrayArgs       map[*ast.ArrayLit]bool
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 
@@ -214,14 +313,35 @@ type Checker struct {
 	// It belongs to the check, not the package: the functions are this
 	// check's objects, and two checks may run at once.
 	basicMethods map[types.BasicKind]map[string]*types.Func
+	// basicAssoc holds the prelude-declared functions on basic types:
+	// string.with_capacity.
+	basicAssoc map[types.BasicKind]map[string]*types.Func
 	// unitDecls maps each unit to its declaration, and unitResolving
 	// marks the aliases being resolved, to refuse a cycle (units.go).
 	unitDecls     map[*types.UnitSym]*ast.UnitDecl
 	unitResolving map[*types.UnitSym]bool
+	// downcastParams are the generic functions' x as? T for a type
+	// parameter T, and instCalls every call that makes an instance,
+	// which checkDowncastInstances matches (downcast.go).
+	downcastParams map[*types.Func][]downcastParam
+	instCalls      []instCall
+	// constParams are the integer constants a generic function gives
+	// as a type parameter, which checkConstInstances checks against
+	// each instance (constparam.go).
+	constParams map[*types.Func][]constParam
+
+	// refParams are the type parameters a generic function or type
+	// writes ref T for, and handleArgs the handles given to a generic
+	// type as its type arguments: checkHandleInstances refuses an
+	// instance that makes a handle to a handle (#1413).
+	refParams  map[*types.TypeParam]refWritten
+	handleArgs []handleArg
+	paramArgs  [][2]*types.TypeParam // a generic type's parameter, and the type parameter given for it
 }
 
 // pkg is a package during checking.
 type pkg struct {
+	bodies          bool             // its declarations are resolved: a body may be checked (modes.go)
 	deferredImports []deferredImport // a test build's test-file imports, loaded after pass 3
 	*types.Package
 	files  []*ast.File
@@ -245,6 +365,14 @@ type funcDecl struct {
 	// a const computed as an array length (evallen.go); checking while
 	// it is being checked.
 	checked, checking bool
+	// liesTaken is set once the signature took the result its body
+	// says (#608 step 11, lies.go).
+	liesTaken bool
+	// liesBoth are the two parameters the returns are parts of, and
+	// liesLocal a value the body made that one returns a slice of,
+	// from the last check of the body (part 7's messages).
+	liesBoth  [2]string
+	liesLocal string
 }
 
 type valueDecl struct {
@@ -329,11 +457,16 @@ func newChecker(cfg Config) *Checker {
 	cfg.Target = cfg.Target.Resolve()
 	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo(),
 		basicMethods: map[types.BasicKind]map[string]*types.Func{},
+		basicAssoc:   map[types.BasicKind]map[string]*types.Func{},
 		srcs:         map[string][]byte{}, tightConv: map[*ast.CallExpr]bool{}}
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
 	c.fieldNarrow = map[*types.Var]types.Type{}
 	c.trapIdents = map[*ast.Ident]bool{}
+	c.printCalls = map[*ast.Ident]bool{}
+	c.printDests = map[*ast.SelectorExpr]bool{}
+	c.printAmps = map[*ast.SelectorExpr]bool{}
+	c.printJoined = map[*ast.CallExpr]bool{}
 	c.builds = map[*types.TypeParam]builder{}
 	c.declareUniverse()
 	return c
@@ -365,6 +498,13 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.scriptMain(files)
 	c.checkPackage(p)
 	c.checkBuilds()
+	c.checkDowncastInstances()
+	c.checkConstInstances()
+	c.checkHandleInstances()
+	c.info.Implements = func(t types.Type, iface *types.Named) bool {
+		_, ok := c.implements(t, iface)
+		return ok
+	}
 	if c.cfg.Test {
 		c.collectTests(p)
 	}
@@ -525,6 +665,13 @@ func (c *Checker) warnf(pos token.Pos, format string, args ...any) {
 	c.info.Warnings = append(c.info.Warnings, w)
 }
 
+// chapterf records an error about a feature that has a chapter of the
+// reference (docs/core-and-chapters.md), which the error links to.
+func (c *Checker) chapterf(chapter string, pos token.Pos, format string, args ...any) {
+	c.errorf(pos, format, args...)
+	c.errors[len(c.errors)-1].Chapter = chapter
+}
+
 // fixf records an error with the fix it spells out; a nil fix records
 // the error alone.
 func (c *Checker) fixf(pos token.Pos, fix *token.Fix, format string, args ...any) {
@@ -563,12 +710,11 @@ func (c *Checker) mutFix(v *types.Var) *token.Fix {
 
 func (c *Checker) declareUniverse() {
 	for k, b := range types.Typ {
-		if b.IsUntyped() || k == types.Invalid {
+		if b.IsUntyped() || k == types.Invalid || intGone[b.Name] != "" {
 			continue
 		}
 		tn := types.NewTypeName(b.Name, token.Pos{}, nil)
 		tn.Type = b
-		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
@@ -759,6 +905,12 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
+	c.checkRecursiveTypes(p)
+	// The bounds of the non-pub generic functions are inferred from
+	// their bodies, which a call checks first (infer.go).
+	c.collectInferred(p)
+	p.bodies = true
+	c.bodiesBegin(p)
 	// Pass 4: package-level values, but those a length's const has
 	// checked already (evallen.go).
 	for _, vd := range p.values {
@@ -770,15 +922,31 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.checkValuePlacement(vd)
 	}
 	c.checkTraps(p)
-	// Pass 5: bodies.
-	for _, fd := range p.funcs {
-		c.file = fd.file
-		if !fd.checked {
-			fd.checked, fd.checking = true, true
-			c.checkBody(p, fd)
-			fd.checking = false
+	// Pass 5: bodies. A body checked again for what it learned (its
+	// bounds, its modes) undoes the bodies it had reached, which are
+	// checked again when reached; one that is not reached again is
+	// checked here, so the pass runs until none is left.
+	for again := true; again; {
+		again = false
+		for _, fd := range p.funcs {
+			c.file = fd.file
+			if !fd.checked {
+				fd.checked, fd.checking = true, true
+				c.checkBody(p, fd)
+				fd.checking = false
+				again = true
+			}
 		}
 	}
+	c.checkRecursive()
+	// A written borrow the body says (lies.go, part 3b).
+	c.writtenLies(p)
+	// A slice or a resource with no parameter to view (lies.go, part 7).
+	c.sayUnlent(p)
+	// A local that hides another (hides.go).
+	c.sayHides()
+	c.checkInstantiationCycles(p)
+	c.sayFaults()
 	// Pass 6: kernels and what they reach (kernel.go), and effects,
 	// over the package's call graph (effects.go).
 	c.checkKernels(p)
@@ -855,9 +1023,17 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 		c.resolveSignature(p, fd)
 	}
 	c.deferBounds = false
+	// A signature of a non-pub generic function may ask a bound of its
+	// parameters, -> Set[T]: that is learned as the body's are.
+	c.collectInferred(p)
+	savedActive := c.infer.active
+	c.infer.active = c.infer.owners
+	n := len(c.errors)
 	for _, check := range c.pendingBounds {
 		check()
 	}
+	c.infer.active = savedActive
+	c.learnFromSignatures(n)
 	c.pendingBounds = nil
 	for _, fd := range p.funcs {
 		if c.deferredFile(p, fd.file) == late && fd.decl.Receiver != nil && fd.decl.Name == "hash" {
@@ -928,6 +1104,9 @@ func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos
 	if name == "_" {
 		return
 	}
+	if v, ok := obj.(*types.Var); ok {
+		c.noteHide(scope, name, v, pos)
+	}
 	if prev := scope.Insert(name, obj); prev != nil {
 		if pn, ok := prev.(*types.PkgName); ok {
 			c.errorf(pos, "%s is the name of an import of this package; alias the import (import other \"%s\") or rename the declaration", name, pn.Pkg.Path)
@@ -937,8 +1116,12 @@ func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos
 	}
 }
 
-// importInto loads an import and declares its name in the package.
+// importInto loads an import and declares its name in the package. What
+// it reports is reported at the file that imports, a test file's too.
 func (c *Checker) importInto(p *pkg, f *ast.File, d *ast.ImportDecl) {
+	saved := c.file
+	c.file = f.Name
+	defer func() { c.file = saved }()
 	imp, err := c.loadPackage(d.Path, d.At, p.Path)
 	if err != nil {
 		return
@@ -1061,6 +1244,7 @@ var attrKinds = map[string]string{
 	"section":       "a function or a package-level value",
 	"export":        "a function or a package-level value",
 	"tag":           "a field or a variant",
+	"secret":        "a field",
 	"size":          "a struct",
 	"bits":          "a struct",
 	"wire":          "a struct",
@@ -1104,7 +1288,7 @@ func (c *Checker) checkAttrs(attrs []*ast.Attr, what string) {
 		kind, ok := attrKinds[a.Name]
 		switch {
 		case !ok:
-			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @bound, @cpu, @clones, @steps and @build", a.Name)
+			c.errorf(a.At, "unknown attribute @%s; the attributes are @inline, @noinline, @cold, @deprecated, @test, @bench, @fuzz, @ct_test, @c, @packed, @align, @section, @export, @arena, @nonexhaustive, @embed, @tag, @secret, @size, @offset, @bits, @wire, @be, @le, @mmio, @ro, @wo, @rw, @noalloc, @nopanic, @noblock, @realtime, @kernel, @trap, @bound, @cpu, @clones, @steps and @build", a.Name)
 		case kind != "" && kind != what && !strings.Contains(kind, " or "+what) && !strings.HasPrefix(kind, what+" or "):
 			c.errorf(a.At, "@%s belongs before %s, not before %s; remove it", a.Name, kind, what)
 		case seen[a.Name] && a.Name != "tag":
@@ -1305,21 +1489,32 @@ func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tp
 				tp.Bounds = append(tp.Bounds, fb)
 				continue
 			}
+			c.asBound++
 			bt := c.typeOf(b, scope)
+			c.asBound--
 			tp.Bounds = append(tp.Bounds, bt)
-			c.checkBound(tp, bt, b.Pos())
+			c.checkBound(tp, bt, b)
 		}
 	}
 	return scope
 }
 
-func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Pos) {
+func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, written ast.Type) {
+	pos := written.Pos()
 	switch b := bound.(type) {
 	case *types.Basic:
 		if b.Kind == types.Invalid {
 			return // reported where it was named
 		}
-		if !b.IsInteger() {
+		// While float names f64 itself (step 5e's window), the bound
+		// written float is an f64 to the checker: it is known by its
+		// spelling, so that [T: float] is told of floating all the same.
+		nt, _ := written.(*ast.NamedType)
+		spelledFloat := nt != nil && len(nt.Path) == 1 && nt.Path[0] == "float" && len(nt.Args) == 0
+		switch {
+		case (b.Kind == types.Float || spelledFloat) && len(b.Unit) == 0:
+			c.errorf(pos, "float is a type, not a bound: the bound of the float types is floating, [%s: floating]", tp.Name)
+		case !b.IsInteger():
 			c.errorf(pos, "a constant parameter must have an integer type, not %s", b)
 		}
 		if len(tp.Bounds) > 1 {
@@ -1348,6 +1543,9 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 	case *ast.StructDecl:
 		n := p.Scope.LookupLocal(d.Name).(*types.TypeName).Type.(*types.Named)
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
+		if p.Name == "prelude" && d.Name == "Set" {
+			c.setType = n
+		}
 		if n.Attrs["builtin"] {
 			// The prelude's vectors are plain bits, copied as a number
 			// is (docs/simd.md).
@@ -1379,18 +1577,18 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 			ft := c.typeOf(f.Type, scope)
 			switch {
 			case f.Mut && !n.Attrs["arena"]:
-				c.errorf(f.At, "field %s is declared mut, which only a field of an @arena struct may be: one assigned through a borrow of what an arena made. A field of %s is changed through a mut variable or parameter of it; remove the mut", f.Name, d.Name)
+				c.chapterf(chapterArenas, f.At, "field %s is declared mut, which only a field of an @arena struct may be: one assigned through a borrow of what an arena made. A field of %s is changed through a mut variable or parameter of it; remove the mut", f.Name, d.Name)
 			case n.Attrs["arena"] && f.Mut:
 				c.arenaMutField("struct "+d.Name, f.Name, ft, f.Type.Pos())
 			case n.Attrs["arena"]:
 				c.arenaField("struct "+d.Name, f.Name, ft, f.Type.Pos())
 			case isView(ft) && arenaView(ft):
-				c.errorf(f.Type.Pos(), "field %s is %s, a borrow of what an arena made; only an @arena struct, which an arena makes too, can hold one (docs/arenas.md)", f.Name, ft)
+				c.chapterf(chapterArenas, f.Type.Pos(), "field %s is %s, a borrow of what an arena made; only an @arena struct, which an arena makes too, can hold one", f.Name, ft)
 			case isView(ft):
 				c.errorf(f.Type.Pos(), "field %s is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name)
 			}
 			c.scopeField(n, f.Name, ft, f.At)
-			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"], Tags: c.fieldTags(f)})
+			st.Fields = append(st.Fields, &types.Field{Name: f.Name, Type: ft, Pub: f.Pub, Mut: f.Mut && n.Attrs["arena"], Tags: c.fieldTags(f), Secret: hasAttr(f.Attrs, "secret")})
 		}
 		n.SetUnderlying(st)
 		if n.Attrs["wire"] {
@@ -1417,7 +1615,7 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 					}
 					c.arenaField("enum "+d.Name+", variant "+v.Name+",", name, ft, f.Type.Pos())
 				case isView(ft) && arenaView(ft):
-					c.errorf(f.Type.Pos(), "a payload of variant %s is %s, a borrow of what an arena made; only an @arena struct or enum, which an arena makes too, can hold one (docs/arenas.md)", v.Name, ft)
+					c.chapterf(chapterArenas, f.Type.Pos(), "a payload of variant %s is %s, a borrow of what an arena made; only an @arena struct or enum, which an arena makes too, can hold one", v.Name, ft)
 				case isView(ft):
 					c.errorf(f.Type.Pos(), "%s of variant %s is a slice, which is a borrow; an enum cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead", f.Name, v.Name)
 				}
@@ -1443,12 +1641,24 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 		scope := c.typeParamScope(p.Scope, d.TypeParams, n.TypeParams)
 		it := &types.Interface{AssocParams: map[string]*types.TypeParam{}}
 		for _, a := range d.AssocTypes {
-			tp := &types.TypeParam{Name: a}
-			it.AssocParams[a] = tp
-			it.AssocOrder = append(it.AssocOrder, a)
-			tn := types.NewTypeName(a, d.At, nil)
+			tp := &types.TypeParam{Name: a.Name}
+			it.AssocParams[a.Name] = tp
+			it.AssocOrder = append(it.AssocOrder, a.Name)
+			tn := types.NewTypeName(a.Name, a.At, nil)
 			tn.Type = tp
-			c.declare(scope, a, tn, d.At)
+			c.declare(scope, a.Name, tn, a.At)
+		}
+		// type Failure: Error: every implementer's binding meets the
+		// bound, and a generic body has it on P.Failure (#1441).
+		for _, a := range d.AssocTypes {
+			tp := it.AssocParams[a.Name]
+			for _, b := range a.Bounds {
+				c.asBound++
+				bt := c.typeOf(b, scope)
+				c.asBound--
+				tp.Bounds = append(tp.Bounds, bt)
+				c.checkBound(tp, bt, b)
+			}
 		}
 		n.SetUnderlying(it)
 		for _, m := range d.Methods {
@@ -1496,10 +1706,59 @@ func (c *Checker) resolveTypeDecl(p *pkg, d ast.Decl) {
 // ---------------------------------------------------------------------------
 // Type expressions
 
+// assocValue says why t cannot be the type of a value, or "": t is an
+// interface with an associated type (#1440). A type that implements
+// it fixes the associated type, Iterator's Item, so a value whose
+// static type is the interface would leave it open: what its methods
+// return would have no type, and a list of such values could mix types
+// whose associated types differ. Such an interface is a bound, [S:
+// Source], which fixes it in each instance.
+func assocValue(t types.Type) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		return ""
+	}
+	it, ok := n.Underlying().(*types.Interface)
+	if !ok || it.Marker != "" || len(it.AssocParams) == 0 {
+		return ""
+	}
+	names := append([]string(nil), it.AssocOrder...)
+	if len(names) == 0 {
+		for name := range it.AssocParams {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+	}
+	what := "an associated type, " + names[0]
+	if len(names) > 1 {
+		what = "associated types, " + strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s has %s, which each type that implements it fixes, and a value whose type is %s would leave open; %s is a bound and not a value's type: take a type parameter bound by it, fn f[S: %s](s: S), or the concrete type", n, what, n, n, n)
+}
+
 func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
+	// A bound is the type read at the top, and only a name can be one:
+	// whatever this type holds, a name's arguments, a slice's element,
+	// a tuple's, is a value's type again (asBound).
+	bound := c.asBound
+	c.asBound = 0
+	defer func() { c.asBound = bound }()
 	switch t := t.(type) {
+	case *ast.KnownType:
+		// A type the checker resolves for a literal's lowering.
+		if f := c.knownTypes[t]; f != nil {
+			return f()
+		}
+		return types.Typ[types.Invalid]
 	case *ast.NamedType:
-		return c.namedTypeOf(t, scope)
+		nt := c.namedTypeOf(t, scope)
+		if bound == 0 {
+			if why := assocValue(nt); why != "" {
+				c.errorf(t.Pos(), "%s", why)
+				return types.Typ[types.Invalid]
+			}
+		}
+		return nt
 	case *ast.BorrowType:
 		return c.borrowType(t, scope)
 	case *ast.BoundSet:
@@ -1564,7 +1823,12 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 	case *ast.RefType:
 		elem := c.typeOf(t.Elem, scope)
 		c.noViewIn(elem, "a counted object", t.Elem.Pos())
-		return &types.Ref{Mut: t.Mut, Elem: elem}
+		r := &types.Ref{Mut: t.Mut, Elem: elem}
+		if c.handleOfHandle(r, t.At) {
+			return types.Typ[types.Invalid]
+		}
+		c.noteRefParam(elem, t.At)
+		return r
 	case *ast.WeakType:
 		return &types.Weak{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
@@ -1573,6 +1837,14 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		return &types.Chan{Elem: elem}
 	case *ast.PtrType:
 		return &types.Ptr{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+	case *ast.OptionalType:
+		return c.preludeInst(c.optionType, []types.Type{c.typeOf(t.Elem, scope)}, []token.Pos{t.Elem.Pos()})
+	case *ast.FallibleType:
+		e := c.fallibleError(scope, t.End)
+		if e == types.Typ[types.Invalid] {
+			return e
+		}
+		return c.preludeInst(c.resultType, []types.Type{c.typeOf(t.Elem, scope), e}, []token.Pos{t.Elem.Pos(), t.End})
 	case *ast.FuncType:
 		sig := &types.Signature{Extern: t.Extern, Variadic: t.Variadic}
 		if len(t.Attrs) > 0 {
@@ -1620,13 +1892,16 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if obj == nil {
 			if hidden != nil {
 				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
-			} else if t.Path[0] == "float" {
-				c.errorf(t.At, "undefined type float: the bound of the float types is floating, [T: floating]")
+			} else if t.Path[0] == "strbuf" {
+				c.errorf(t.At, "undefined type strbuf: %s", strbufGone)
+			} else if why := intGone[t.Path[0]]; why != "" {
+				c.errorf(t.At, "undefined type %s: %s", t.Path[0], why)
 			} else if !c.checkWidthType(t) {
 				c.errorf(t.At, "undefined type %s", t.Path[0])
 			}
 			return types.Typ[types.Invalid]
 		}
+		c.info.TypeUses[t] = obj
 	case 2:
 		first := scope.Lookup(t.Path[0])
 		switch f := first.(type) {
@@ -1692,12 +1967,81 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if !c.checkSimdShape(inst, t.At) {
 			return types.Typ[types.Invalid]
 		}
+		for i, tp := range typ.TypeParams {
+			c.noteHandleArg(tp, args[i], inst.String, t.At)
+		}
 		return inst
 	default:
 		if len(t.Args) > 0 {
 			c.errorf(t.At, "%s is not generic", tn.Name())
 		}
 		return tn.Type
+	}
+}
+
+// preludeInst is Option[T] or Result[T, E] as T? and T! write them:
+// the prelude's own, whatever a package names Option or Result, with
+// the arguments held to the parameters' bounds as Option[T]'s are.
+func (c *Checker) preludeInst(typ *types.Named, args []types.Type, at []token.Pos) types.Type {
+	if typ == nil {
+		return types.Typ[types.Invalid]
+	}
+	for i, a := range args {
+		if a == types.Typ[types.Invalid] {
+			return a
+		}
+		c.checkTypeArg(typ.TypeParams[i], a, at[i])
+	}
+	return typ.Instantiate(args)
+}
+
+// fallibleError is the Error of a T! written in scope: the package's
+// own type of that name where it declares one, else the prelude's
+// boxed error (SPEC §1).
+func (c *Checker) fallibleError(scope *types.Scope, at token.Pos) types.Type {
+	obj, hidden := typeNamed(scope, "Error")
+	if obj == nil {
+		if hidden != nil {
+			c.errorf(at, "T! is Result[T, Error], and Error here is the %s %s, not a type; write Result[T, E] in full", kindOf(hidden), c.declaredAt(hidden))
+		} else {
+			c.errorf(at, "T! is Result[T, Error], and no type Error is in scope")
+		}
+		return types.Typ[types.Invalid]
+	}
+	tn := obj.(*types.TypeName)
+	if n, ok := tn.Type.(*types.Named); ok && len(n.TypeParams) > 0 && n.Args == nil {
+		c.errorf(at, "T! is Result[T, Error], and Error here is generic, %s; write Result[T, Error[...]] in full", c.declaredAt(tn))
+		return types.Typ[types.Invalid]
+	}
+	return tn.Type
+}
+
+// checkAssocBounds checks, where arg is given for tp, each bound a
+// where puts on an associated type of tp, where tp.Failure: Error,
+// against arg's binding of it (#1441).
+func (c *Checker) checkAssocBounds(tp *types.TypeParam, arg types.Type, pos token.Pos) {
+	if len(tp.AssocBounds) == 0 {
+		return
+	}
+	names := make([]string, 0, len(tp.AssocBounds))
+	for name := range tp.AssocBounds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		b := types.Subst(&types.AssocRef{Param: tp, Name: name}, map[*types.TypeParam]types.Type{tp: arg})
+		if ar, ok := b.(*types.AssocRef); ok && ar.Param == tp {
+			continue // not known here: nothing to check
+		}
+		for _, bt := range tp.AssocBounds[name] {
+			bn, ok := bt.(*types.Named)
+			if !ok {
+				continue
+			}
+			if why, ok := c.implements(b, bn); !ok {
+				c.errorf(pos, "%s is given for %s, and its %s is %s, which does not meet where %s.%s: %s (%s)", arg, tp.Name, name, b, tp.Name, name, bn, why)
+			}
+		}
 	}
 }
 
@@ -1718,6 +2062,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		}
 		return
 	}
+	c.checkAssocBounds(tp, arg, pos)
 	if !c.optionOfArena(tp, arg) && !c.noViewIn(arg, "a generic type or passed as the type argument "+tp.Name, pos) {
 		return
 	}
@@ -1754,6 +2099,9 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		})
 		return
 	}
+	if !c.ensureOwner(tp, arg, pos) {
+		return
+	}
 	if fb := tp.FieldsBound(); fb != nil {
 		c.checkFieldsArg(tp, fb, arg, pos)
 	}
@@ -1766,11 +2114,16 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			continue
 		}
 		marker := iface.Underlying().(*types.Interface).Marker
+		asked := ""
+		if a := c.askedAt(tp, marker); a != "" {
+			asked = a + ", and "
+		}
+		before := len(c.errors)
 		switch {
 		case bare && marker != "":
 			markers = append(markers, marker)
 		case marker == "hashable":
-			c.errorf(pos, "%s", c.whyNotHashable(arg))
+			c.errorf(pos, "%s%s", asked, c.whyNotHashable(arg))
 			unhashable = true
 		case marker == "equatable" && (unhashable || !types.IsHashable(arg)) && hasMarkerBound(tp, "hashable"):
 			// One cause, one error: what cannot be hashed is reported
@@ -1782,11 +2135,16 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			}
 			c.errorf(pos, "gpu.Buffer[T] holds plain values: %s is not one; %s", arg, fix)
 		case marker == "floating" && types.HasUnit(arg):
-			c.errorf(pos, "%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s (docs/units.md)", arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
+			c.chapterf(chapterUnits, pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "floating":
-			c.errorf(pos, "%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", arg)
+			c.errorf(pos, "%s%s does not satisfy floating: floating is float, f16, bf16, f32, f64 and the types declared over them; convert the argument, x as float, or write a constant with a point, 3.0", asked, arg)
 		default:
-			c.errorf(pos, "%s does not satisfy %s: %s", arg, iface, missing)
+			c.errorf(pos, "%s%s does not satisfy %s: %s", asked, arg, iface, missing)
+		}
+		if marker != "" && len(c.errors) > before {
+			// A type that holds a parameter being inferred, List[T]
+			// for a hashable one: T is asked the marker too.
+			c.attachNeeds(arg, []string{marker}, tp)
 		}
 	}
 	if atp, ok := arg.(*types.TypeParam); ok && len(markers) > 0 {
@@ -1801,6 +2159,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		}
 		bounds = append(bounds, markers...)
 		c.errorf(pos, "%s may be any type here, and this needs it to be %s; bound it: [%s: %s]", atp.Name, strings.Join(markers, " and "), atp.Name, strings.Join(bounds, " + "))
+		c.attachNeeds(atp, markers, tp)
 	}
 	if sb := tp.SignatureBound(); sb != nil {
 		ok := types.Identical(arg, sb)
@@ -1827,13 +2186,16 @@ func hasMarkerBound(tp *types.TypeParam, marker string) bool {
 // whyNotHashable says what keeps a concrete type from being a map key
 // and what to do about it.
 func (c *Checker) whyNotHashable(t types.Type) string {
-	if types.HoldsSecret(t) {
+	if types.StoresSecret(t) {
 		return fmt.Sprintf("%s cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public", t)
 	}
 	if n, ok := t.(*types.Named); ok && n.Method("equals") != nil && n.Method("hash") == nil {
 		return fmt.Sprintf("%s cannot be hashed: it has an equals() method and no hash(), and values that are equal must hash alike; give it a hash() -> u64 method that agrees with equals", t)
 	}
-	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel or a handle); give it a hash() -> u64 method and an equals(), or key by something else", t)
+	if n, ok := t.(*types.Named); ok && n.Method("drop") != nil && n.Method("hash") == nil {
+		return fmt.Sprintf("%s cannot be hashed: it is a resource, which derives neither equality nor a hash, since two that own different things are not the same for having the same fields; give it equals() and a hash() -> u64 that agrees, or key by something else", t)
+	}
+	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel, a handle or a resource); give it a hash() -> u64 method and an equals(), or key by something else", t)
 }
 
 // checkIndexMutMethod checks an index_mut method where it is declared:
@@ -1847,7 +2209,7 @@ func (c *Checker) checkIndexMutMethod(fd *funcDecl) {
 	}
 	name := n.Obj.Name()
 	if d.Receiver.Mode != ast.Mut || len(sig.TypeParams) != 0 || len(sig.Params) == 0 || sig.Result == nil || !sig.ResultMut {
-		c.errorf(d.At, "index_mut is what m[i, j] calls to change an element of %s: declare it as fn (m: mut %s) index_mut(i: I) -> borrow mut E, with the indices of its index method", name, name)
+		c.errorf(d.At, "index_mut is what m[i, j] calls to change an element of %s: declare it as fn (m: mut %s) index_mut(i: I) -> mut E, with the indices of its index method", name, name)
 		return
 	}
 	for _, p := range sig.Params {
@@ -1901,23 +2263,33 @@ func (c *Checker) checkHashMethod(fd *funcDecl) {
 // Signatures
 
 func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.TypeParam) *types.Signature {
-	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultBorrow, ResultMut: d.ResultMut, From: d.From, Variadic: d.Variadic}
+	sig := &types.Signature{TypeParams: tps, ResultBorrow: d.ResultMut, ResultMut: d.ResultMut, From: d.From, Variadic: d.Variadic}
 	if d.Variadic && d.Extern == "" {
 		c.errorf(d.At, "only an extern \"c\" function can be variadic")
 	} else if d.Variadic && len(d.Params) == 0 {
 		c.errorf(d.At, "a variadic C function needs at least one fixed parameter")
 	}
 	for _, prm := range d.Params {
-		pt := c.typeOf(prm.Type, scope)
+		mode, shared, ptype := prm.Mode, prm.Shared, prm.Type
+		if rt, ok := prm.Type.(*ast.RefType); ok && rt.Shared && mode == ast.Borrow && hasAttr(d.Attrs, "kernel") {
+			if _, ok := rt.Elem.(*ast.ArrayType); ok {
+				// tile: shared [N]T in a kernel, its group's memory
+				// before #608 step 12 made shared the handle's word.
+				c.fixf(rt.At, c.edit("Write group", rt.At.Offset, rt.At.Offset+len("shared"), "group"),
+					"a kernel's workgroup memory is written group [N]T: shared is the handle's word (SPEC §2.3)")
+				mode, shared, ptype = ast.Mut, true, rt.Elem
+			}
+		}
+		pt := c.typeOf(ptype, scope)
 		if prm.Variadic {
 			if isView(pt) {
 				c.errorf(prm.At, "the variadic parameter %s cannot hold slices: a slice is a borrow and is no element of another (SPEC §2.2)", prm.Name)
 			}
 			pt = &types.Slice{Elem: pt}
 		}
-		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: prm.Mode, Type: pt, Variadic: prm.Variadic, Shared: prm.Shared})
-		if prm.Shared && !hasAttr(d.Attrs, "kernel") {
-			c.errorf(prm.At, "%s: shared is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has: write %s: mut %s, or make %s a kernel", prm.Name, prm.Name, pt, d.Name)
+		sig.Params = append(sig.Params, &types.Param{Name: prm.Name, Mode: mode, Type: pt, Variadic: prm.Variadic, Shared: shared})
+		if shared && !hasAttr(d.Attrs, "kernel") {
+			c.errorf(prm.At, "%s: group is a kernel's workgroup memory, which only a @kernel(workgroup: N) function has: write %s: mut %s, or make %s a kernel", prm.Name, prm.Name, pt, d.Name)
 		}
 		if isView(pt) && prm.Mode == ast.Own && !prm.Variadic {
 			c.errorf(prm.At, "parameter %s is a slice, which is a borrow; it cannot be passed by own", prm.Name)
@@ -1929,20 +2301,34 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 		}
 	}
 	if d.Result != nil {
-		sig.Result = c.typeOf(d.Result, scope)
+		if b, ok := d.Result.(*ast.BorrowType); ok {
+			// -> borrow T is the type borrow T, what an arena made, as
+			// anywhere else. Of another type it is a borrowed result,
+			// written until #608 step 11's part 7 (docs/borrowed-results.md).
+			if elem := c.typeOf(b.Elem, scope); types.IsArenaType(elem) {
+				sig.Result = &types.Ptr{Elem: elem, Arena: true}
+			} else {
+				sig.Result, sig.ResultBorrow = elem, true
+			}
+		} else {
+			sig.Result = c.typeOf(d.Result, scope)
+		}
 		if d.Extern != "" {
 			c.refuseHalfInC(d.Result.Pos(), sig.Result, "the result")
-		}
-		if sig.ResultBorrow && types.IsArenaType(sig.Result) {
-			// -> borrow Node: what an arena made, from a parameter.
-			sig.Result = &types.Ptr{Elem: sig.Result, Arena: true}
 		}
 		if arenaView(sig.Result) {
 			// -> Option[borrow Node]: a borrow, as its type says.
 			sig.ResultBorrow = true
 		}
-		if isView(sig.Result) && !sig.ResultBorrow {
-			c.errorf(d.Result.Pos(), "result is a slice, which is a borrow; declare it '-> borrow %s'", sig.Result)
+		if isSlice(sig.Result) {
+			// -> []T: a slice result views a borrowed parameter, as its
+			// type says (#608 step 11, part 4; docs/borrowed-results.md,
+			// question 1). checkBorrowResult finds which.
+			if b, ok := d.Result.(*ast.BorrowType); ok && d.From == "" && b.At.IsValid() {
+				fix := &token.Fix{Title: "Take out borrow: the type says it", Edits: []token.Edit{{File: c.file, Off: b.At.Offset, End: b.Elem.Pos().Offset}}}
+				c.fixf(b.At, fix, "a slice result is a borrow by its type: write -> %s", sig.Result)
+			}
+			sig.ResultBorrow = true
 		}
 	}
 	return sig
@@ -2056,6 +2442,15 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	d := fd.decl
 	own := d.Owner
 	tn, ok := p.Scope.LookupLocal(own.Path[0]).(*types.TypeName)
+	if !ok && p.Name == "prelude" && len(own.Args) == 0 {
+		// Functions on basic types live in the prelude.
+		if u, isType := c.universe.LookupLocal(own.Path[0]).(*types.TypeName); isType {
+			if b, isBasic := u.Type.(*types.Basic); isBasic {
+				c.resolveBasicAssoc(p, fd, b)
+				return
+			}
+		}
+	}
 	if !ok {
 		c.errorf(own.At, "%s is not a type declared in this package; a function is declared on a type, fn %s.%s(...), in the package that declares the type (SPEC §3.1)", own.Path[0], own.Path[0], d.Name)
 		return
@@ -2096,6 +2491,14 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 				tp.Assoc = map[string]types.Type{}
 			}
 			tp.Assoc[name] = types.Subst(t, renamed)
+		}
+		for name, bs := range orig.AssocBounds {
+			if tp.AssocBounds == nil {
+				tp.AssocBounds = map[string][]types.Type{}
+			}
+			for _, b := range bs {
+				tp.AssocBounds[name] = append(tp.AssocBounds[name], types.Subst(b, renamed))
+			}
 		}
 	}
 	for i, tp := range d.TypeParams {
@@ -2176,6 +2579,26 @@ func builtinAssoc(n *types.Named, name string) bool {
 	return false
 }
 
+// resolveBasicAssoc attaches a prelude function to a basic type, as
+// string.with_capacity.
+func (c *Checker) resolveBasicAssoc(p *pkg, fd *funcDecl, b *types.Basic) {
+	d := fd.decl
+	var tps []*types.TypeParam
+	for i, tp := range d.TypeParams {
+		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
+	}
+	scope := c.typeParamScope(p.Scope, d.TypeParams, tps)
+	sig := c.signatureOf(d, scope, tps)
+	c.paramForms(p, fd, d, sig, "")
+	c.checkBorrowResult(d, sig)
+	fd.obj.Sig = sig
+	fd.scope = scope
+	if c.basicAssoc[b.Kind] == nil {
+		c.basicAssoc[b.Kind] = map[string]*types.Func{}
+	}
+	c.basicAssoc[b.Kind][d.Name] = fd.obj
+}
+
 // resolveBasicMethod attaches a prelude method to a basic type.
 func (c *Checker) resolveBasicMethod(p *pkg, fd *funcDecl, b *types.Basic, tps []*types.TypeParam) {
 	d := fd.decl
@@ -2232,17 +2655,21 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 				// receiver's arguments meet these bounds (SPEC §11.8).
 				rb := types.RecvBound{Param: tp}
 				for _, b := range con.Bounds {
+					c.asBound++
 					bt := c.typeOf(b, scope)
-					c.checkBound(tp, bt, b.Pos())
+					c.asBound--
+					c.checkBound(tp, bt, b)
 					rb.Bounds = append(rb.Bounds, bt)
 				}
 				fn.RecvWhere = append(fn.RecvWhere, rb)
 				continue
 			}
 			for _, b := range con.Bounds {
+				c.asBound++
 				bt := c.typeOf(b, scope)
+				c.asBound--
 				tp.Bounds = append(tp.Bounds, bt)
-				c.checkBound(tp, bt, b.Pos())
+				c.checkBound(tp, bt, b)
 			}
 		case len(nt.Path) == 2 && con.Equal != nil:
 			if !c.boundHasAssoc(tp, nt.Path[1]) {
@@ -2253,8 +2680,24 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 				tp.Assoc = map[string]types.Type{}
 			}
 			tp.Assoc[nt.Path[1]] = c.typeOf(con.Equal, scope)
+		case len(nt.Path) == 2 && len(con.Bounds) > 0:
+			// where S.Failure: Error, a bound this function asks of
+			// an associated type (#1441).
+			if !c.boundHasAssoc(tp, nt.Path[1]) {
+				c.errorf(con.At, "%s has no associated type %s; constrain %s with an interface that declares it first", tp.Name, nt.Path[1], tp.Name)
+				continue
+			}
+			if tp.AssocBounds == nil {
+				tp.AssocBounds = map[string][]types.Type{}
+			}
+			for _, b := range con.Bounds {
+				c.asBound++
+				bt := c.typeOf(b, scope)
+				c.asBound--
+				tp.AssocBounds[nt.Path[1]] = append(tp.AssocBounds[nt.Path[1]], bt)
+			}
 		default:
-			c.errorf(con.At, "a where clause is T: Bound or T.Item == U")
+			c.errorf(con.At, "a where clause is T: Bound, T.Item: Bound or T.Item == U")
 		}
 	}
 }
@@ -2283,7 +2726,7 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 		// mut receiver, used where m[i, j] names a place and gone with
 		// the statement (docs/operators.md).
 		if d.Name != "index_mut" || d.Receiver == nil || d.Receiver.Mode != ast.Mut || d.From != "" {
-			c.errorf(d.At, "-> borrow mut is the result of index_mut only, a place in its mut receiver that m[i, j] assigns: fn (m: mut T) index_mut(i: I) -> borrow mut E; return a borrow, -> borrow %s, or take a fn(mut %s) to change it in place", sig.Result, sig.Result)
+			c.errorf(d.At, "-> mut is the result of index_mut only, a place in its mut receiver that m[i, j] assigns: fn (m: mut T) index_mut(i: I) -> mut E; return a borrow, -> borrow %s, or take a fn(mut %s) to change it in place", sig.Result, sig.Result)
 			return
 		}
 		sig.From = d.Receiver.Name
@@ -2319,9 +2762,33 @@ func (c *Checker) checkBorrowResult(d *ast.FuncDecl, sig *types.Signature) {
 			}
 		}
 	}
+	_, written := d.Result.(*ast.BorrowType)
+	slice := !written && isSlice(sig.Result)
 	switch {
 	case d.Receiver != nil && d.Receiver.Mode == ast.Borrow:
 		sig.From = d.Receiver.Name
+	case slice && len(borrowed) == 0:
+		var lent []string
+		if d.Receiver != nil && d.Receiver.Mode == ast.Mut {
+			lent = append(lent, d.Receiver.Name)
+		}
+		for _, prm := range sig.Params {
+			if prm.Mode == ast.Mut {
+				lent = append(lent, prm.Name)
+			}
+		}
+		if len(lent) > 0 {
+			// A slice of what is lent mut would let the caller change
+			// it while the slice views it.
+			c.errorf(d.At, "%s returns a slice, which views what the function borrows, and %s is lent to it mut: a slice result views a borrow that stays unchanged while the slice lives; return a List, or borrow %s without mut", d.Name, lent[0], lent[0])
+			break
+		}
+		c.errorf(d.At, "%s returns a slice, which views what it is given, and it borrows nothing: return a List", d.Name)
+	case slice && len(borrowed) > 1 && d.Body != nil:
+		// Which it views is read from the body (lies.go, part 7):
+		// sig.From is set once the body has said it.
+	case slice && len(borrowed) > 1:
+		c.errorf(d.At, "%s returns a slice and borrows %s; say which it views with '-> borrow %s from %s'", d.Name, strings.Join(borrowed[:len(borrowed)-1], ", ")+" and "+borrowed[len(borrowed)-1], sig.Result, borrowed[0])
 	case arenaView(sig.Result) && len(arenas) > 0:
 		// What an arena made, from what the function was given of
 		// arenas, which is one arena: the Arena itself if it is given.
@@ -2346,13 +2813,19 @@ type methodRef struct {
 	derefs  int              // ref auto-derefs applied to reach it
 }
 
-// lookupMethod finds a method by name on t. It looks through ref, through
-// a type parameter's bound, and at an interface's own methods.
+// lookupMethod finds a method by name on t. It looks through one ref,
+// through a type parameter's bound, and at an interface's own methods.
 func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 	derefs := 0
 	for {
 		switch x := t.(type) {
 		case *types.Ref:
+			// One handle deep, as a field is reached (#1388): a method
+			// through a handle of a handle is not found, and both
+			// backends reach a receiver through one.
+			if derefs == 1 {
+				return nil
+			}
 			t = x.Elem
 			derefs++
 			continue
@@ -2370,6 +2843,8 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 					// and the error that follows says why.
 					return nil
 				}
+				// Its body says its modes, which whoever asks reads.
+				c.ensureModes(f)
 				return &methodRef{fn: f, sig: x.MethodSig(f), derefs: derefs}
 			}
 			if it, ok := x.Underlying().(*types.Interface); ok {
@@ -2399,6 +2874,15 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 				return &methodRef{sig: types.Subst(m.Sig, sub).(*types.Signature), dynamic: true, derefs: derefs}
 			}
 			return nil
+		case *types.AssocRef:
+			// P.Failure with a bound: the bound's methods, as for a
+			// type parameter (#1441).
+			for _, bn := range x.InterfaceBounds() {
+				if m := bn.Underlying().(*types.Interface).Lookup(name); m != nil {
+					return &methodRef{sig: m.Sig, dynamic: true, derefs: derefs}
+				}
+			}
+			return nil
 		default:
 			return nil
 		}
@@ -2411,6 +2895,7 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 // checked meets a bound its own bounds imply; in the method's own body,
 // the type's parameter carries the where's bounds (checkBody).
 func (c *Checker) unmetWhere(n *types.Named, f *types.Func) string {
+	c.ensureMethod(f)
 	if len(f.RecvWhere) == 0 {
 		return ""
 	}
@@ -2432,6 +2917,11 @@ func (c *Checker) unmetWhere(n *types.Named, f *types.Func) string {
 			}
 			if why, ok := c.implements(arg, iface); !ok {
 				head := fmt.Sprintf("%s.%s is declared only where %s: %s", n.Obj.Name(), f.Name(), rb.Param.Name, b)
+				if it, ok := iface.Underlying().(*types.Interface); ok {
+					if asked := c.askedAtRecv(f, rb.Param, it.Marker); asked != "" {
+						head += " (" + asked + ")"
+					}
+				}
 				if why == "it is not "+b.String() {
 					return fmt.Sprintf("%s, and %s is not %s", head, arg, b)
 				}
@@ -2474,6 +2964,9 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		var sat bool
 		switch it.Marker {
 		case "copyable":
+			if m := types.ConsumingMethod(t); m != "" {
+				return m + " takes its receiver", false
+			}
 			sat = types.IsCopyable(t)
 		case "shareable":
 			sat = types.IsShareable(t)
@@ -2484,7 +2977,10 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		case "hashable":
 			sat = types.IsHashable(t)
 		case "ordered":
-			sat = types.IsOrdered(t)
+			if why := types.WhyNotOrdered(t); why != "" {
+				return "it is not ordered" + orderReason(t, why), false
+			}
+			sat = true
 		case "numeric":
 			// A secret has no operator a bound could promise; a number
 			// with a unit has them, but not as generic code reads them.
@@ -2498,6 +2994,11 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			sat = true
 		case "formattable":
 			sat = c.formattable(t)
+			if !sat {
+				if why := c.whyNotFormattable(t); why != "" {
+					return why, false
+				}
+			}
 		case "noblock", "noalloc", "nopanic", "realtime":
 			// What the type's own operations do is checked where the
 			// instance is made (effects.go, instantiation); here only
@@ -2524,9 +3025,21 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			}
 		}
 	}
+	if ar, ok := t.(*types.AssocRef); ok {
+		for _, bn := range ar.InterfaceBounds() {
+			if bn.Origin() == iface.Origin() {
+				return "", true
+			}
+		}
+	}
 	binds := map[*types.TypeParam]types.Type{}
 	for _, m := range it.Methods {
 		ref := c.lookupMethod(t, m.Name)
+		if ref != nil {
+			// Read here as the interface's method: a result it lends
+			// from now on would be read as owned (lies.go, part 5).
+			c.lendRead(ref.fn)
+		}
 		if ref == nil {
 			if why := c.unmetMethod(t, m.Name); why != "" {
 				return fmt.Sprintf("it has no method %s here: %s", m.Name, why), false
@@ -2534,27 +3047,56 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 			return fmt.Sprintf("it has no method %s", m.Name), false
 		}
 		want, have := m.Sig, ref.sig
-		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Mut && have.Recv.Mode == ast.Borrow) {
+		if want.Recv != nil && have.Recv != nil && want.Recv.Mode != have.Recv.Mode && !(want.Recv.Mode == ast.Mut && have.Recv.Mode == ast.Borrow) && !(want.Recv.Mode == ast.Own && have.Recv.Mode == ast.Borrow) {
 			// A method that only borrows satisfies an interface that
 			// offers exclusive access: the caller gives more than it
-			// needs. The reverse would let a borrow mutate.
+			// needs. The reverse would let a borrow mutate. One that
+			// only borrows satisfies an interface that gives the value
+			// up, too: the value is dropped once the method has
+			// returned (#608 step 10, the adapter, as for a parameter).
 			return fmt.Sprintf("method %s takes its receiver by %s, the interface wants %s", m.Name, have.Recv.Mode, want.Recv.Mode), false
 		}
 		if len(want.Params) != len(have.Params) {
 			return fmt.Sprintf("method %s has %d parameter(s), the interface wants %d", m.Name, len(have.Params), len(want.Params)), false
 		}
 		for i := range want.Params {
-			if want.Params[i].Mode != have.Params[i].Mode || !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
+			if !types.Unify(want.Params[i].Type, have.Params[i].Type, binds) {
 				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
 			}
+			if why := modeFits(want.Params[i], have.Params[i], "method"); why != "" {
+				return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s; %s", m.Name, have, want, why), false
+			}
 		}
-		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || want.ResultBorrow != have.ResultBorrow {
+		// A method whose result lies by its body stands for one that
+		// returns it owned: its entry in the interface's table copies
+		// it (#608 step 11, part 2b-ii), and a call through a bound
+		// copies it in each instance.
+		lies := ref.fn != nil && ref.fn.LiesInferred && have.ResultBorrow && !want.ResultBorrow
+		if ref.fn != nil && ref.fn.LiesLent && have.ResultBorrow && !want.ResultBorrow {
+			// A lent result has no owned form to stand for the
+			// interface's (lies.go, part 5).
+			return fmt.Sprintf("its method %s lends its result, a part of %s, and the interface wants it as the caller's own", m.Name, have.From), false
+		}
+		if (want.Result == nil) != (have.Result == nil) || (want.Result != nil && !types.Unify(want.Result, have.Result, binds)) || (want.ResultBorrow != have.ResultBorrow && !lies) {
 			return fmt.Sprintf("method %s has the wrong type: %s, the interface wants %s", m.Name, have, want), false
 		}
 	}
 	for _, m := range it.Statics {
 		if missing, ok := c.hasStatic(t, it, m); !ok {
 			return missing, false
+		}
+	}
+	// type Failure: Error: the binding meets the interface's bound.
+	for _, name := range it.AssocOrder {
+		ap := it.AssocParams[name]
+		b, ok := binds[ap]
+		if !ok {
+			continue
+		}
+		for _, bn := range ap.InterfaceBounds() {
+			if why, ok := c.implements(b, bn); !ok {
+				return fmt.Sprintf("its %s is %s, which does not meet %s's type %s: %s (%s)", name, b, iface.Obj.Name(), name, bn, why), false
+			}
 		}
 	}
 	if n, ok := t.(*types.Named); ok {
@@ -2565,6 +3107,27 @@ func (c *Checker) implements(t types.Type, iface *types.Named) (missing string, 
 		}
 	}
 	return "", true
+}
+
+// modeFits says why a method's parameter cannot stand for an
+// interface's, "" when it can: the modes are the same, or the
+// interface keeps the value, `own`, and the method only borrows it
+// (#608 step 10, "A, adapter"). The caller then gives the value up as
+// the interface says, and it is dropped after the call, by the
+// interface value's method table or at the call in a generic
+// instance (internal/cgen). The reverse is refused: an interface that
+// lends a value cannot be met by a method that keeps it.
+func modeFits(want, have *types.Param, what string) string {
+	if want.Mode == have.Mode {
+		return ""
+	}
+	if want.Mode == ast.Own && have.Mode == ast.Borrow {
+		return ""
+	}
+	if want.Mode == ast.Borrow && have.Mode == ast.Own {
+		return fmt.Sprintf("the interface only lends %s, and the %s keeps it", have.Name, what)
+	}
+	return fmt.Sprintf("%s is passed by %s there and by %s here", have.Name, want.Mode, have.Mode)
 }
 
 func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
@@ -2579,7 +3142,9 @@ func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
 		self = n.Instantiate(args)
 	}
 	for _, claim := range sd.Implements {
+		c.asBound++
 		it := c.typeOf(claim, scope)
+		c.asBound--
 		in, ok := it.(*types.Named)
 		if !ok {
 			c.errorf(claim.Pos(), "%s is not an interface", it)
@@ -2589,6 +3154,7 @@ func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
 			c.errorf(claim.Pos(), "%s is not an interface", it)
 			continue
 		}
+		c.claimModes(n, in.Underlying().(*types.Interface))
 		if missing, ok := c.implements(self, in); !ok {
 			c.errorf(claim.Pos(), "%s claims to implement %s but %s", sd.Name, in, missing)
 		}
@@ -2658,7 +3224,7 @@ func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 		return
 	}
 	if !types.IsTrivial(t) && !types.IsShareable(t) {
-		c.errorf(d.At, "package-level value %s has type %s, which is not shareable: every task can reach a package-level value, and a value of this type belongs to one task (SPEC §6.3). Put it behind a sync.Mutex, or make it a local and pass it to the code that needs it", d.Name, t)
+		c.errorf(d.At, "package-level value %s has type %s, which is not shareable: every task can reach a package-level value, and a value of this type belongs to one task (SPEC §6.3). Make it a sync.Frozen if it is only read, put it behind a sync.Mutex if it changes, or make it a local and pass it to the code that needs it", d.Name, t)
 	}
 }
 
@@ -2800,3 +3366,16 @@ func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
 	}
 	c.errorf(pos, "%s of a C function is %s by value, which C on %s cannot pass, having no _Float16 or __bf16 there: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], c.cfg.Target.Resolve(), b)
 }
+
+// strbufGone is the hint for a strbuf, the builder #608 step 6 merged
+// into string.
+// intGone says what replaced each integer type that step 5 of #608
+// removed: a length, an index, a count and an offset are int, and bits
+// are a fixed-width unsigned type.
+var intGone = map[string]string{
+	"size":   "size is gone, a length, an index or a count is an int",
+	"offset": "offset is gone, a position or a distance is an int",
+	"uint":   "uint is gone: write u64 for bits, int for a count",
+}
+
+const strbufGone = "strbuf is gone, a mut string grows: `let mut s = \"\"` then s.push(t), s += t, s.push_byte(b); string.with_capacity(n) reserves room"

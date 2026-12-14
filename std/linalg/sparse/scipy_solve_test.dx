@@ -10,51 +10,51 @@ import "strings"
 
 struct System {
     name: string
-    n: size
-    lines: Map[string, List[f64]]
+    n: int
+    lines: Map[string, List[float]]
 }
 
 fn systems() -> List[System] {
-    let mut out = List[System]()
-    let mut c = System{ name: "", n: 0, lines: Map[string, List[f64]]() }
+    let mut out = [System][]
+    let mut c = System{ name: "", n: 0, lines: [string, List[float]]{} }
     for line in strings.lines(solve_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as size, lines: Map[string, List[f64]]() }
+            c = System{ name: w[1], n: (strings.parse_int(w[2]) or 0) as int, lines: [string, List[float]]{} }
         } else if w[0] == "end" {
-            out.push(c.copy())
+            out.push(c)
         } else {
-            let mut xs = List[f64]()
+            let mut xs = [float][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"solve.txt: not a number: {s}"))
             }
-            c.lines.insert(w[0].copy(), xs)
+            c.lines.insert(w[0], xs)
         }
     }
     return out
 }
 
-fn (c: System) get(key: string) -> borrow List[f64] {
+fn (c: System) get(key: string) -> List[float] {
     match c.lines.get(key) {
         Some(xs) => return xs
         None     => panic(f"solve.txt: case {c.name} has no {key}")
     }
 }
 
-fn (c: System) matrix() -> Csr[f64] {
+fn (c: System) matrix() -> Csr[float] {
     let ptr = c.get("a_ptr")
     let idx = c.get("a_idx")
     let val = c.get("a_val")
-    let mut b = builder[f64](c.n, c.n)
+    let mut b = builder[float](c.n, c.n)
     for i in 0..c.n {
-        for p in (ptr[i] as size)..(ptr[i + 1] as size) { b.push(i, idx[p] as size, val[p]) }
+        for p in (ptr[i] as int)..(ptr[i + 1] as int) { b.push(i, idx[p] as int, val[p]) }
     }
     return b.to_csr()
 }
 
 // got is want within rel times the larger of 1 and want's largest.
-fn close(what: string, got: []f64, want: []f64, rel: f64) {
+fn close(what: string, got: []float, want: []float, rel: float) {
     let mut big = 1.0
     for v in want { big = math.fmax(big, math.abs(v)) }
     for i in 0..want.len() {
@@ -64,7 +64,7 @@ fn close(what: string, got: []f64, want: []f64, rel: f64) {
     }
 }
 
-fn iterations(what: string, got: size, want: f64) {
+fn iterations(what: string, got: int, want: float) {
     let w = want as int
     let g = got as int
     if g != w {
@@ -72,7 +72,7 @@ fn iterations(what: string, got: size, want: f64) {
     }
 }
 
-@test fn as_scipy_solves() -> Result[(), Error] {
+@test fn as_scipy_solves() -> ()! {
     let all = systems()
     assert(all.len() == 3, f"{all.len()} systems in solve.txt")
     for c in all {
@@ -80,8 +80,8 @@ fn iterations(what: string, got: size, want: f64) {
         let b = c.get("b")
         let f = lu(a.to_csc())?
         close(f"{c.name}: lu", f.solve(b[..])[..], c.get("x")[..], 1e-12)
-        let mmd = c.get("nnz_mmd")[0] as size
-        let colamd = c.get("nnz_colamd")[0] as size
+        let mmd = c.get("nnz_mmd")[0] as int
+        let colamd = c.get("nnz_colamd")[0] as int
         assert(f.nnz() * 100 <= mmd * 101, f"{c.name}: a fill of {f.nnz()}, more than 1% over SuperLU's {mmd}")
         let t = tol(1e-10, 0.0)
         let jac = Jacobi.of(a)?

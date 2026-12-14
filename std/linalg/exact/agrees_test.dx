@@ -24,10 +24,10 @@ fn (r: mut Xor) next() -> u64 {
     return s
 }
 
-fn (r: mut Xor) below(n: u64) -> u64 { return r.next() % n }
+fn (r: mut Xor) below(n: u64) -> u64 => r.next() % n
 
 /// A signed integer of up to bits bits, zero one time in four.
-fn (r: mut Xor) int(bits: size) -> bigint.Int {
+fn (r: mut Xor) int(bits: int) -> bigint.Int {
     if r.below(4) == 0 { return bigint.zero() }
     let mut x = bigint.zero()
     for _ in 0..(bits + 63) / 64 { x = x.shl(64).add(bigint.from_u64(r.next())) }
@@ -35,29 +35,29 @@ fn (r: mut Xor) int(bits: size) -> bigint.Int {
     return if r.next() & 1 == 1 { x.neg() } else { x }
 }
 
-let qq_bits: [4]size = [1, 2, 4, 8]
+let qq_bits: [4]int = [1, 2, 4, 8]
 
 fn qq_entry(r: mut Xor) -> rational.Rational {
-    let num = r.int(qq_bits[r.below(4) as size])
+    let num = r.int(qq_bits[r.below(4) as int])
     let den = bigint.from_u64(1 + r.below(12))
     return rational.from_ratio(num, den) or panic("a zero denominator")
 }
 
-fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] { return ntheory.of[M](r.next() % M) }
+fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] => ntheory.of[M](r.next() % M)
 
 /// A matrix of 1 to maxn rows, square one time in two, else of 1 to
 /// maxn columns; one time in three with two rows or more, its last row
 /// a combination of two others, so the rank falls short.
 fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, entry: fn(mut Xor) -> T) -> Matrix[T] {
-    let nr = (1 + r.below(maxn)) as size
-    let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as size }
-    let mut es = List[T]()
+    let nr = (1 + r.below(maxn)) as int
+    let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as int }
+    let mut es = [T][]
     for _ in 0..nr * nc { es.push(entry(&r)) }
     if nr >= 2 && r.below(3) == 0 {
         let a = entry(&r)
         let b = entry(&r)
-        let i = r.below((nr - 1) as u64) as size
-        let j = r.below((nr - 1) as u64) as size
+        let i = r.below((nr - 1) as u64) as int
+        let j = r.below((nr - 1) as u64) as int
         for k in 0..nc {
             let v = a * es[i * nc + k] + b * es[j * nc + k]
             es[(nr - 1) * nc + k] = v
@@ -67,7 +67,7 @@ fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, ent
 }
 
 fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a}")
     if a.is_square() {
         let d = det(a)
@@ -78,12 +78,12 @@ fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
     let (r, pivots) = rref(a)
     p.push(f"{pivots.len()}")
     p.push(f"{r}")
-    let mut ps = List[string]()
+    let mut ps = [string][]
     for c in pivots { ps.push(f"{c}") }
     p.push(strings.join(ps, " "))
     let ns = nullspace(a)
     assert(pivots.len() + ns.len() == a.cols(), f"{a}: rank and nullity")
-    let mut vs = List[string]()
+    let mut vs = [string][]
     for v in ns {
         assert((a * v).is_zero(), f"{a}: times {v} is not zero")
         vs.push(f"{v}")
@@ -105,19 +105,19 @@ fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
     return strings.join(p, " | ")
 }
 
-fn qq_case(r: mut Xor) -> string { return case(draw(&r, 5, qq_entry)) }
+fn qq_case(r: mut Xor) -> string => case(draw(&r, 5, qq_entry))
 
 fn gf_case[M: u64](r: mut Xor) -> string {
     return case(draw(&r, 6, fn(x: mut Xor) -> ntheory.Mod[M] { return gf_entry[M](&x) }))
 }
 
-fn gf2_case(r: mut Xor) -> string { return gf_case[2](&r) }
+fn gf2_case(r: mut Xor) -> string => gf_case[2](&r)
 
-fn gf7_case(r: mut Xor) -> string { return gf_case[7](&r) }
+fn gf7_case(r: mut Xor) -> string => gf_case[7](&r)
 
-fn gfbig_case(r: mut Xor) -> string { return gf_case[1000000007](&r) }
+fn gfbig_case(r: mut Xor) -> string => gf_case[1000000007](&r)
 
-fn gf61_case(r: mut Xor) -> string { return gf_case[2305843009213693951](&r) }
+fn gf61_case(r: mut Xor) -> string => gf_case[2305843009213693951](&r)
 
 fn mix(h: u64, s: string) -> u64 {
     let mut v = h
@@ -127,16 +127,16 @@ fn mix(h: u64, s: string) -> u64 {
 
 /// Draws count cases of one kind from seed and compares the checksum of
 /// each block of 50 with SymPy's.
-fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xor) -> string) {
+fn agree(name: string, seed: u64, count: int, sums: []u64, draw_case: fn(mut Xor) -> string) {
     let mut r = Xor{ s: seed }
     let mut h: u64 = 0xcbf29ce484222325
-    let mut block: size = 0
-    let mut bad: size = 0
+    let mut block: int = 0
+    let mut bad: int = 0
     for i in 0..count {
         h = mix(h, draw_case(&r) + "\n")
         if (i + 1) % 50 == 0 || i + 1 == count {
             if h != sums[block] {
-                print(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
+                println(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
                 bad += 1
             }
             block += 1
@@ -147,15 +147,15 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xo
     assert(bad == 0, f"{name}: {bad} blocks differ from SymPy's")
 }
 
-@test fn rationals_agree_with_sympy() { agree("qq", 0x5561, qq_count, qq_sums[..], qq_case) }
+@test fn rationals_agree_with_sympy() => agree("qq", 0x5561, qq_count, qq_sums[..], qq_case)
 
-@test fn gf2_agrees_with_sympy() { agree("gf2", 0x5562, gf2_count, gf2_sums[..], gf2_case) }
+@test fn gf2_agrees_with_sympy() => agree("gf2", 0x5562, gf2_count, gf2_sums[..], gf2_case)
 
-@test fn gf7_agrees_with_sympy() { agree("gf7", 0x5563, gf7_count, gf7_sums[..], gf7_case) }
+@test fn gf7_agrees_with_sympy() => agree("gf7", 0x5563, gf7_count, gf7_sums[..], gf7_case)
 
-@test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5564, gfbig_count, gfbig_sums[..], gfbig_case) }
+@test fn gf_large_agrees_with_sympy() => agree("gfbig", 0x5564, gfbig_count, gfbig_sums[..], gfbig_case)
 
-@test fn gf61_agrees_with_sympy() { agree("gf61", 0x5565, gf61_count, gf61_sums[..], gf61_case) }
+@test fn gf61_agrees_with_sympy() => agree("gf61", 0x5565, gf61_count, gf61_sums[..], gf61_case)
 
 // Over the integers: SymPy's det, hermite_normal_form, invariant_factors
 // and lll (with its floor made exact, scripts/exact_vectors.py), and
@@ -165,23 +165,21 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xo
 // unimodular, and an LLL basis is t * a for a unimodular t, spanning
 // the same lattice, its Hermite form unchanged.
 
-let zz_bits: [6]size = [1, 2, 4, 8, 16, 64]
+let zz_bits: [6]int = [1, 2, 4, 8, 16, 64]
 
-fn zz_entry(r: mut Xor) -> bigint.Int { return r.int(zz_bits[r.below(6) as size]) }
+fn zz_entry(r: mut Xor) -> bigint.Int => r.int(zz_bits[r.below(6) as int])
 
-fn unimodular(u: Matrix[bigint.Int]) -> bool {
-    return det_bareiss(u).abs() == bigint.one()
-}
+fn unimodular(u: Matrix[bigint.Int]) -> bool => det_bareiss(u).abs() == bigint.one()
 
 fn ints_text(xs: List[bigint.Int]) -> string {
-    let mut out = List[string]()
+    let mut out = [string][]
     for x in xs { out.push(f"{x}") }
     return strings.join(out, " ")
 }
 
 fn zz_case(r: mut Xor) -> string {
     let a = draw(&r, 5, zz_entry)
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a}")
     if a.is_square() {
         let d = det_int(a)
@@ -217,7 +215,7 @@ fn zz_case(r: mut Xor) -> string {
     let sat = s * a * t
     for i in 0..a.rows() {
         for j in 0..a.cols() {
-            let want = if i == j { ds[i].copy() } else { bigint.zero() }
+            let want = if i == j { ds[i] } else { bigint.zero() }
             assert(sat.at(i, j) == want, f"{a}: s * a * t is not diagonal")
         }
     }
@@ -245,9 +243,9 @@ fn zz_case(r: mut Xor) -> string {
 }
 
 fn zzdet_case(r: mut Xor) -> string {
-    let n = (12 + r.below(5)) as size
-    let bits = zz_bits[r.below(6) as size]
-    let mut es = List[bigint.Int]()
+    let n = (12 + r.below(5)) as int
+    let bits = zz_bits[r.below(6) as int]
+    let mut es = [bigint.Int][]
     for _ in 0..n * n { es.push(r.int(bits)) }
     let a = from_list(n, n, es)
     let d = det_int(a)
@@ -255,6 +253,6 @@ fn zzdet_case(r: mut Xor) -> string {
     return f"{a} | {d}"
 }
 
-@test fn integers_agree_with_sympy() { agree("zz", 0x5566, zz_count, zz_sums[..], zz_case) }
+@test fn integers_agree_with_sympy() => agree("zz", 0x5566, zz_count, zz_sums[..], zz_case)
 
 @test fn large_determinants_agree_with_sympy() { agree("zzdet", 0x5567, zzdet_count, zzdet_sums[..], zzdet_case) }

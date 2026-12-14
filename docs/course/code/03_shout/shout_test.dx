@@ -1,0 +1,5 @@
+@test fn shouts_a_word() => assert(shout("hello") == "HELLO!", shout("hello"))
+
+@test fn shouts_a_sentence() => assert(shout("mind the gap") == "MIND THE GAP!", shout("mind the gap"))
+
+@test fn capitals_stay_capitals() => assert(shout("Stop") == "STOP!", shout("Stop"))

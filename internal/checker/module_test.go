@@ -1,8 +1,10 @@
 package checker
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -69,6 +71,75 @@ func TestModuleErrors(t *testing.T) {
 	}
 }
 
+// TestKeptAcrossPackages checks that a mode read from a body reaches
+// the packages that import it, with no export data but the checked
+// package itself (SPEC §8.7), and that a use after the move names the
+// call the value moved into and the line of the callee that keeps it:
+// in another package's file, in this one, and for a receiver.
+func TestKeptAcrossPackages(t *testing.T) {
+	info, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/keeps")
+	var msgs []string
+	for _, e := range errs {
+		msgs = append(msgs, fmt.Sprintf("%d: %s", e.Pos.Line, e.Msg))
+	}
+	all := strings.Join(msgs, "\n")
+	for _, want := range []string{
+		"12: a was moved into serve at line 10 (store.dx:20 keeps it) and cannot be used again; serve keeps what it is given and store.Conn cannot be copied, so a can be used once: use it before the call, or make the call its last use",
+		"13: b was moved into keep at line 11 (line 3 keeps it) and cannot be used again",
+		"15: s was moved into stop at line 14 (store.dx:30 keeps it) and cannot be used again",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no error %q in:\n%s", want, all)
+		}
+	}
+	if len(errs) != 3 {
+		t.Errorf("%d errors, want 3:\n%s", len(errs), all)
+	}
+	// What each function of the module keeps, as deox doc and a hover
+	// say it; std's own are std's tests'.
+	kept := map[string]string{}
+	for fn := range info.Caps.Funcs {
+		if fn.Pkg == nil || !(fn.Pkg.Path == "main" || strings.HasPrefix(fn.Pkg.Path, "example.com/keeps")) {
+			continue
+		}
+		for _, k := range info.Keeps(fn) {
+			kept[fn.Name()] += fmt.Sprintf("%s:%d:%v ", k.Name, k.Line, k.Recv)
+		}
+	}
+	want := map[string]string{"serve": "c:20:false ", "keep": "c:3:false ", "stop": "s:30:true "}
+	if !reflect.DeepEqual(kept, want) {
+		t.Errorf("kept: %v, want %v", kept, want)
+	}
+}
+
+// TestEarlyProbe checks a package whose test file holds a claimed
+// method that calls a function that hands its parameter to a pub
+// method keeping its receiver (#608 step 10): the claim has the
+// method's body checked while the package's declarations are being
+// resolved, when the pub method's body cannot be read. That check is a
+// probe and is undone (probe.go), and the function is checked again
+// with every mode known: it keeps conn, at the line of close's call.
+func TestEarlyProbe(t *testing.T) {
+	info, errs := CheckDir(Config{StdRoot: stdRoot, Test: true}, "testdata/modules/earlyprobe")
+	for _, e := range errs {
+		t.Errorf("%s:%d: %s", filepath.Base(e.File), e.Pos.Line, e.Msg)
+	}
+	found := false
+	for fn := range info.Caps.Funcs {
+		if fn.Name() != "name" || fn.Recv != nil {
+			continue
+		}
+		found = true
+		keeps := info.Keeps(fn)
+		if len(keeps) != 1 || keeps[0].Name != "conn" || keeps[0].Line != 15 {
+			t.Errorf("name keeps %v, want conn at line 15", keeps)
+		}
+	}
+	if !found {
+		t.Errorf("no function name")
+	}
+}
+
 // TestNonexhaustive checks that another package's @nonexhaustive enum
 // needs a wildcard arm wherever it is matched, also inside a payload,
 // and that the declaring package does not; and that only the declaring
@@ -132,14 +203,21 @@ func TestStdInternal(t *testing.T) {
 	}
 	root := t.TempDir()
 	main := filepath.Join(root, "main.dx")
-	overlay[main] = []byte("import \"encoding/hex\"\n\nfn main() {\n    print(f\"{hex.probed()}\")\n}\n")
+	overlay[main] = []byte("import \"encoding/hex\"\n\nfn main() {\n    println(f\"{hex.probed()}\")\n}\n")
 	if _, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root); len(errs) != 0 {
 		t.Fatalf("a std package importing internal/probe: %v, want no errors", errs)
 	}
-	overlay[main] = []byte("import \"internal/probe\"\n\nfn main() {\n    print(f\"{probe.one()}\")\n}\n")
+	overlay[main] = []byte("import \"internal/probe\"\n\nfn main() {\n    println(f\"{probe.one()}\")\n}\n")
 	_, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root)
 	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
 		t.Fatalf("a program importing internal/probe: %v, want the internal rule", errs)
+	}
+	// std/internal/strbuf writes past a string's length (#1459): a
+	// program may not import it, or call room and commit itself.
+	overlay[main] = []byte("import \"internal/strbuf\"\n\nfn main() {\n    let mut s = \"\"\n    s.reserve(8)\n    let r = strbuf.room(&s, 8)\n    strbuf.commit(&s, r, 8)\n}\n")
+	_, errs = CheckDir(Config{StdRoot: std, Overlay: overlay}, root)
+	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
+		t.Fatalf("a program importing internal/strbuf: %v, want the internal rule", errs)
 	}
 	// The library named by a relative root, as testrun's tests name it,
 	// against its packages' absolute directories: a test file of
@@ -156,9 +234,9 @@ func TestStdInternal(t *testing.T) {
 func TestPrivateMethods(t *testing.T) {
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/private")
 	want := []string{
-		"6:15: method hidden of box.Box is not exported by package box",
+		"6:17: method hidden of box.Box is not exported by package box",
 		"7:6: method bump of box.Box is not exported by package box",
-		"8:24: method code of box.Kind is not exported by package box",
+		"8:26: method code of box.Kind is not exported by package box",
 		"9:20: Box.inner is not exported by package box",
 		"10:9: box.Guard has a destructor and is taken apart only in package box, which declares it",
 	}
@@ -188,7 +266,7 @@ func grantTree(t *testing.T, allow string) string {
 		"lib/store/store.dx":   "import \"os\"\n\npub fn save(path: string) -> bool {\n    return match os.write_file(path, \"x\") {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n",
 		"app/deox.mod":         "module example.com/app\nrequire example.com/lib ../lib\n" + allow,
 		"app/tools/tools.dx":   "import \"os\"\n\npub fn read(path: string) -> string {\n    return match os.read_file(path) {\n        Ok(s) => s\n        Err(_) => \"\"\n    }\n}\n",
-		"app/main.dx":          "import \"example.com/lib/remote\"\nimport \"example.com/lib/store\"\nimport \"example.com/app/tools\"\n\nfn main() {\n    print(f\"{remote.fetch(\"localhost:80\")} {store.save(\"out\")} {tools.read(\"in\")}\")\n}\n",
+		"app/main.dx":          "import \"example.com/lib/remote\"\nimport \"example.com/lib/store\"\nimport \"example.com/app/tools\"\n\nfn main() {\n    println(f\"{remote.fetch(\"localhost:80\")} {store.save(\"out\")} {tools.read(\"in\")}\")\n}\n",
 	}
 	for name, src := range files {
 		p := filepath.Join(root, filepath.FromSlash(name))
@@ -349,11 +427,11 @@ func TestTrustBoundary(t *testing.T) {
 			root := t.TempDir()
 			files := map[string]string{
 				"wrap/deox.mod": "module example.com/wrap\n",
-				"wrap/wrap.dx":  "import \"ffi\"\n\nextern \"c\" fn strlen(s: *ffi.c_char) -> ffi.c_size_t\n\npub fn clen(s: string) -> size {\n    unsafe {\n        let cs = ffi.to_cstring(s)\n        return strlen(cs.ptr()) as size\n    }\n}\n",
+				"wrap/wrap.dx":  "import \"ffi\"\n\nextern \"c\" fn strlen(s: *ffi.c_char) -> ffi.c_size_t\n\npub fn clen(s: string) -> int {\n    unsafe {\n        let cs = ffi.to_cstring(s)\n        return strlen(cs.ptr()) as int\n    }\n}\n",
 				"user/deox.mod": "module example.com/user\nrequire example.com/wrap ../wrap\n",
-				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> size {\n    return wrap.clen(s) + 1\n}\n",
+				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> int {\n    return wrap.clen(s) + 1\n}\n",
 				"app/deox.mod":  "module example.com/app\nrequire example.com/user ../user\n" + c.allow,
-				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    print(f\"{user.count(\"abc\")}\")\n}\n",
+				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    println(f\"{user.count(\"abc\")}\")\n}\n",
 			}
 			for name, src := range files {
 				p := filepath.Join(root, filepath.FromSlash(name))

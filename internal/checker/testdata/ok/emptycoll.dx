@@ -1,0 +1,27 @@
+// An empty collection literal is the collection's default value
+// (#608 step 8c): [T][], [T]{} and [K, V]{} allocate nothing until
+// something is added, so a @noalloc function may make one.
+
+@noalloc
+fn none() -> List[int] => [int][]
+
+@noalloc
+fn no_names() -> Set[string] => [string]{}
+
+@noalloc
+fn no_ages() -> Map[string, int] => [string, int]{}
+
+@noalloc
+fn wanted() -> List[u8] => []
+
+fn main() {
+    let mut l = none()
+    let mut s = no_names()
+    let mut m = no_ages()
+    let w = wanted()
+    println(f"{l.len()} {s.len()} {m.len()} {w.len()}")
+    l.push(1)
+    discard s.insert("a")
+    m["b"] = 2
+    println(f"{l.len()} {s.len()} {m.len()}")
+}

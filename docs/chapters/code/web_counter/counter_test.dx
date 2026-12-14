@@ -1,0 +1,6 @@
+@test fn a_click_counts_and_starts_nothing() {
+    let mut c = Counter{ n: 0, at: "/" }
+    assert(c.update(More).is_none(), "a click starts nothing")
+    assert(!c.update(Later).is_none(), "later is a command")
+    assert(c.n == 1, f"{c.n}")
+}

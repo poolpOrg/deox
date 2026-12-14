@@ -3,7 +3,7 @@
 Status: built. Every step of "How it would be built" is done, and of
 the WebAssembly steps all but stack switching in place of Asyncify,
 which is left until it is wanted. The sketch was written to find out
-what a kernel, a boot loader or firmware would need from deoxlang, and
+what a kernel, a boot loader or firmware would need from deox, and
 how much of that is a new build mode rather than new language; the
 *Done* paragraphs say what was built and how it is tested.
 
@@ -44,8 +44,9 @@ a scheduler.
 4. The hosted build is unchanged, and pays nothing for any of this.
 
 Non-goals, for the first version: tasks and channels in a freestanding
-build, a kernel written entirely in deoxlang (boot code and interrupt
-entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
+build, a kernel written entirely in deox (boot code and interrupt
+entry stayed in assembly files then; they are functions written in
+assembly in deox since docs/asm.md's #963), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
 
 ## The target
 
@@ -131,16 +132,32 @@ does. Under `os == "none"` the checker reports, as an error with its
 fix, a use of:
 
 - Starting a task, `chan`, `select`, receive and send. Concurrency is the
-  host's: it runs its own scheduler, and calls into deoxlang code from
+  host's: it runs its own scheduler, and calls into deox code from
   whichever context it likes.
-- Any standard package marked hosted. `os`, `net`, `process`, `time`
+- Any standard package marked hosted. `os`, `net`'s sockets (its IP
+  addresses are plain code, built everywhere), `process`, `time`
   (the clock half), `runtime`'s profiles and task dumps, `sync`'s
-  parking types. A package says so with `@build(os != "none")` on its
+  parking types (`sync.Frozen`, an immutable counted box, is not one:
+  it builds everywhere, below). A package says so with `@build(os != "none")` on its
   files, which §8.5 already supports, plus a check that a program does
   not import a package with no file for its target. The packages that
   are only computation (`strings`, `json`, `regex`, `zstd`, `sha256`,
   `aes`, ...) build unchanged. That is most of the library.
 - `runtime.with_stack`, which needs the stack allocator.
+
+`sync.Frozen` is in a file of its own, std/sync/frozen.dx, with no
+`@build`, since the crypto packages keep their key schedules in one
+and build here (#608 step 12, part 9). On a freestanding target it is
+what it is hosted: a cell from the allocator (`dx_xmalloc`, the host's
+`dx_host_alloc`), a count that `sync.frozen` marks shared
+(`dx_share`), and decrements that are atomic once it is (`dx_dec`).
+Where the core has no atomic instruction, the Cortex-M0+'s ARMv6-M
+and an rv32 without the A extension, the compiler calls `__atomic_*_N`,
+which the runtime defines as a load and a store inside the host's
+critical section (`dx_host_critical_enter`), atomic on a single core
+(deox_free.c). testdata/freestanding/prog.dx makes, copies, reads and
+drops one on every target TestFreestanding runs, the Cortex-M0+ among
+them.
 
 `print` stays, and writes through `dx_host_write`.
 
@@ -169,7 +186,12 @@ bound comes from the host. A freestanding build compiles the check as
 `dx_stack_limit` is a per-CPU variable the host sets when it switches
 stacks. That is one load and one compare, as now. The host decides what
 a stack is; the language decides only that overflow is a panic and not
-a silent write into the next page.
+a silent write into the next page. A host that switches between
+contexts of compiled code does not set it by hand:
+`runtime.dx_context_switch` loads the limit of the context it switches
+to, with the rest of what follows a stack ("Contexts: what follows a
+stack", below), and a context's limit is the bottom of the stack that
+`runtime.stack_context` was given.
 
 Leaves stay unchecked under the same 8 KiB rule (§6.1). An interrupt
 handler that runs on the interrupted stack needs room below it, so the
@@ -221,8 +243,14 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
   of this. docs/asm.md has since added it, and the boot test below
   uses it.
 - **No interrupt calling convention.** The entry stub is assembly that
-  saves the frame and calls a deoxlang function with C's
+  saves the frame and calls a deox function with C's
   representation (§9's callbacks already require that representation).
+  That stub is now written in deox: `extern "interrupt" fn f() asm
+  { ... }` is a whole function in assembly that the CPU enters, and the
+  boot test below has no assembly file; its kernels start, and take
+  timer interrupts, through functions written that way (docs/asm.md,
+  "A whole function in assembly", #963). The compiler still saves
+  nothing for it: the entry's template pushes and pops what it must.
 
 ## How it would be built
 
@@ -265,7 +293,8 @@ In order, each step shipping on its own:
    no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
    net, os, pkey, process, pty, rand, rsa, runtime, sql,
    sqlite, sync, task, term, tls, websocket, wss, x509; `task` came
-   later, with its scopes in #60). Others had a corner that asks the
+   later, with its scopes in #60; `sync` has had one file for it, its
+   Frozen, since #608 step 12, part 9). Others had a corner that asks the
    system, now in a file of its own: time's clock and local zone, the random half of
    bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of
    archive, tar and zip. `TestStdSortsForNone` holds the sort for both
@@ -339,7 +368,7 @@ In order, each step shipping on its own:
    refused. `fetch_add` wraps, as the instruction does.
    `sync.AtomicInt` is built on them: its cell's integer is reached by
    one builtin, and `load`, `store`, `add` and `compare_swap` are
-   deoxlang over `atomic` with `SeqCst`, as before. `&x` passed to a
+   deox over `atomic` with `SeqCst`, as before. `&x` passed to a
    generic raw pointer parameter now infers its type, and a `*mut T`
    is taken where a `*T` is asked. `ffi.ptr_at[T](addr)` and
    `ffi.address(p)` go between an address and a pointer, for a
@@ -387,7 +416,7 @@ In order, each step shipping on its own:
 5. **A boot test**: a multiboot2 kernel for x86-64 under
    `qemu-system-x86_64` and an arm64 `virt` one, with a few hundred lines
    of assembly and C for entry, a bump allocator, a serial port written
-   through `volatile.write`, and deoxlang code that parses a
+   through `volatile.write`, and deox code that parses a
    compressed initrd with `zstd` and prints its listing. If that boots
    and a panic in it reaches the serial port with its message, the
    design holds.
@@ -398,11 +427,11 @@ In order, each step shipping on its own:
    which is what qemu's `-kernel` loads (and only as a 32-bit ELF, so
    the 64-bit link is copied into one); its 32-bit entry identity-maps
    the first GiB and enters long mode. The arm64 one starts at EL1 on
-   `virt` and calls the deoxlang half's `mmu_on`, which turns the MMU
+   `virt` and calls the deox half's `mmu_on`, which turns the MMU
    on with inline assembly (docs/asm.md), without which RAM is device
    memory and an unaligned access faults. Both map memory over tables the
-   deoxlang half declares with `@align(4096) @export`, and the
-   deoxlang half drives the serial port: arm64's PL011 through
+   deox half declares with `@align(4096) @export`, and the
+   deox half drives the serial port: arm64's PL011 through
    `volatile.read` and `volatile.write` at its address from
    `ffi.ptr_at`, x86-64's 16550 through `in` and `out` in inline
    assembly, since port I/O is what no load or store reaches. Its `uart_init` is `@section(".text.boot")`, and the test
@@ -411,7 +440,7 @@ In order, each step shipping on its own:
    the hooks over a bump allocator, the initrd found where the boot
    loader put it (multiboot's first module; on arm64, qemu's generic
    loader at a fixed address), and an exit from qemu with a status
-   (`isa-debug-exit`, semihosting). The deoxlang half decompresses the
+   (`isa-debug-exit`, semihosting). The deox half decompresses the
    initrd, a tar archive made by the test and compressed by
    `compress/zstd` itself, prints its listing and a count of the bytes
    sent that an atomic kept, then overflows a u8: `panic: integer
@@ -443,9 +472,10 @@ What stands in the way, hardest first:
   randomness and `poll_oneoff`; sockets need preview 2. In a browser,
   everything is an import from JavaScript, declared as a foreign
   function whose import module and name an attribute gives.
-- **The size type.** `size` is C's `size_t`, 32 bits on `wasm32`, which
-  would be the first 32-bit target: wherever the checker, the backends
-  or the library take `size` to be 64 bits shows up there. `wasm64`
+- **The size type.** C's `size_t` is 32 bits on `wasm32`, which would be
+  the first 32-bit target: wherever the checker, the backends or the
+  library take a length to be 64 bits shows up there. (A length was a
+  `size` when this was written; it is an `int` since #608.) `wasm64`
   (memory64) avoids the question, in fewer runtimes.
 - **The LLVM backend.** Its IR assumes the System V conventions of
   x86-64 and arm64. WebAssembly is the C backend's alone at first.
@@ -462,8 +492,8 @@ As a target, `wasm32-wasi` is a host of the hooks above: allocation on
 the module's own heap, `dx_host_write` on `fd_write`, `dx_host_panic` on
 `proc_exit` after the message. The packages that are only computation
 (`json`, `regex`, `zstd`, the hashes and ciphers) work as soon as the
-core does; `os`'s files and `time` follow WASI; `net`, `process`, `pty`
-and `term` come last in WASI and never in a browser.
+core does; `os`'s files and `time` follow WASI; `net`'s sockets,
+`process`, `pty` and `term` come last in WASI and never in a browser.
 
 The steps, after the first three of the freestanding build:
 
@@ -489,8 +519,9 @@ The steps, after the first three of the freestanding build:
    file, a task, a random key), which are skipped and say so.
    `TestWasm` and `TestWasmTests` hold it.
 
-   The size question was answered by not asking it: `size` stays 64
-   bits on wasm32, a `uint64_t` wider than C's `size_t`, so a program
+   The size question was answered by not asking it: a length stays 64
+   bits on wasm32, wider than C's `size_t` (it was a `size` then, a
+   `uint64_t`, and is an `int` since #608), so a program
    means the same there as everywhere, and pointers are 32 bits
    (`target.PointerBits`, `SizeBits`). Calling C is refused for now,
    since ffi's C types are the 64-bit systems'. The LLVM backend was
@@ -587,10 +618,13 @@ The steps, after the first three of the freestanding build:
    without JSPI a sleep spins and a fetch fails. (Since then JSPI is
    gone: in a page the scheduler's idle is the event loop, a fetch
    parks its task alone, and a program that sleeps gets the scheduler
-   from `deox web` even without tasks, in any browser:
+   from `deox web` even without tasks, whether or not the browser
+   has JSPI:
    docs/web-event-loop.md.) A module imports
    `deox_web` only when its program fetches, so the others still run
-   under wasmtime. `deox web PATH` writes `app.wasm`, the host and an
+   under wasmtime. (Since #1116 a fetch is std/web's `extern "js"`
+   module, imported only by a program that fetches, and `deox_web` is
+   gone.) `deox web PATH` writes `app.wasm`, the host and an
    `index.html` that runs the program with `?arg=` for arguments.
    `TestWeb` runs `diff`'s selftest under node, where it prints what it
    prints under wasmtime, and a program that sleeps in tasks, reads and
@@ -606,6 +640,464 @@ The steps, after the first three of the freestanding build:
    and only where JSPI is (not wasmtime), so it would be a second
    scheduler beside the first. Left until one is wanted.
 
+## Contexts: what follows a stack (#1057)
+
+Status: built (#1057). Every step of "How it would be built" below is
+done: the runtime's operation, std's declaration, the tests of a
+compiled second context and of a panic's cleanups with two contexts,
+two compiled contexts switched by a timer's interrupt ("Preemption",
+below), a secret's scrub across a switch ("The scrub's mark"), the
+floating-point registers in an entry (docs/asm.md), and these docs, on
+the Cortex-M33 and riscv32 boards. What followed is #1455, closed: the
+ready-made switch for those two is std/runtime/switch (below, "A
+ready-made switch", #1528), and a package-level `let` is frozen when it
+is initialised, so contexts that copy one move no count (#1575, #1580;
+"Values two contexts both hold", below). Preemption on the 64-bit boot
+kernels (amd64, arm64, riscv64) was set aside by the user on
+2026-12-13: their entries exist, and none switches two compiled
+contexts.
+
+docs/asm.md's "A whole function in assembly" (#963) lets a program
+switch stacks: a context switch is an `extern "c"` function written in
+assembly, an interrupt entry an `extern "interrupt"` one, and its tests
+switch two contexts on six architectures, by a call and by a timer's
+interrupt. In every one of those tests the second context is itself
+written in assembly. This section is about why, and about what a
+kernel's tasks, compiled deox code on stacks of their own, need from
+the runtime.
+
+### What went wrong
+
+cmd/deox/testdata/freestanding/switch.dx has a second context that is
+compiled deox code, on an array of the program's. It ran in
+`TestFreestanding`, whose host leaves `dx_stack_limit` at 0, which
+turns the prologue's check off. Built as firmware for a board, whose
+host sets the limit to the bottom of the board's stack, it stopped at
+its first switch with "stack overflow": the second context's stack
+pointer is in the array, below the limit, and the check is right to
+refuse what it is told is the stack. With step 1 it switches the
+runtime's words with its registers and runs on the boards
+(`TestCortexMBlink`, `TestRV32VirtBlink`).
+
+"Stacks", above, already says whose job this is: the limit is "a
+per-CPU variable the host sets when it switches stacks". With #963 the
+code that switches is the program's own, in deox, and it has no way to
+name the variable.
+
+### What a stack carries, in the freestanding runtime
+
+Three words of internal/cgen/runtime/deox_free.c belong to the stack
+that is running, and a switch that leaves one of them behind is wrong
+in a different way for each:
+
+- **`dx_stack_limit`**, the bound of the prologue's check. Left
+  behind: a false "stack overflow", or, worse, a real overflow of the
+  new stack that is checked against the old one's bound and not seen.
+- **`dx_pads`**, the innermost frame's cleanup: the chain a panic
+  walks to run every frame's cleanup (SPEC §2.8). A frame with
+  something to clean up pushes itself on entry and pops on exit. Two
+  contexts that share the chain push and pop in each other's middle: a
+  frame's pop takes off the other context's frame, and a panic in one
+  context runs the other's cleanups, on frames that are still live.
+  The WebAssembly build's tasks save it at each switch
+  (deox_tasks.c), for this reason.
+- **`dx_scrub_low`**, how far down the stack a secret has been, which
+  the scrub at a function's end wipes to (docs/secrets.md). Left
+  behind: a scrub that wipes from one stack's address into another's,
+  or not far enough.
+
+A program that switches only where it calls a switch could keep one
+list of the cycle collector's roots, and one of the cells a release is
+freeing, for all its contexts. One whose switch an interrupt makes
+cannot: below, "Preemption".
+
+### The experiment
+
+A copy of switch.dx whose `arm` switch also saves `dx_stack_limit`
+into the context it leaves and loads the one of the context it enters
+(five instructions, the symbol written as text in the template), and
+whose main stores the bottom of the second stack in the second
+context before the first switch. Built as firmware for the Cortex-M33
+and run on qemu's machine for it, under both backends, it prints what
+it prints under the test host: a thousand switches each way, the sums
+right. So the mechanism is there. What is missing is a way to say it
+that the checker can hold, and the other two words: the program of
+the experiment keeps no frame with a cleanup across a switch and
+holds no secret, so it did not show their absence.
+
+Two more programs do, each the same copy with one thing added, run
+the same way under both backends. They are not in the tree: they are
+what steps 2 and 4 below turn into tests.
+
+- **The cleanups.** main and the second context each hold a value
+  whose destructor prints; main switches to the other, which takes its
+  value and switches back; main then overflows a `u8`. Today the
+  panic prints the other context's cleanup first, then main's: it ran
+  the cleanup of a frame that is live on the other stack. Right is
+  main's alone.
+- **The scrub's mark.** main calls a function that holds a secret,
+  which goes 18 KiB down through nine frames that each hold one, leaves
+  a pattern of 32 words in a dead frame at the bottom, and switches to
+  the other context and back before it returns; main then counts the
+  pattern's words under it. With a second context that only switches
+  back, none is left. With one that first calls a function holding a
+  secret, all 32 are: that function's leave gives back the lower of
+  two marks, the second stack's is the lower, and main's wipe, finding
+  a mark that is not on its stack, falls back to 16 KiB and stops
+  short. Frames that held secrets lie in what it did not reach, so in
+  a program with real secrets there it is a leak, of up to 32 words in
+  this one.
+
+### The design
+
+The runtime gives the three words one name and one operation, and std
+declares them, so that deox code calls the operation and an interrupt
+entry names it by `sym`.
+
+```
+// std/runtime, in a file built for os == "none"
+
+/// What the runtime keeps for the stack that is running: the bound
+/// its functions check their stack against, the cleanups a panic would
+/// run, and how far down a secret has been.
+@c pub struct Context {
+    limit: u64
+    pads: u64
+    scrub: u64
+}
+
+/// A context for a stack whose lowest address is low: nothing to
+/// clean up, no secret yet.
+pub fn context(low: int) -> Context
+
+/// Saves the running context's words into save and makes load's the
+/// running ones. Called just before or just after the registers are
+/// switched, with interrupts masked where an interrupt could switch.
+pub extern "c" fn dx_context_switch(save: *mut Context, load: *Context)
+```
+
+As built (std/runtime/context_none.dx, deox_free.c), `low` is an
+address as `ffi.address` gives one, and the operation's deox name is
+its C symbol: an `extern "c"` declaration's name is the symbol it
+calls, and a bare `context_switch` would take that name from every C
+file of a kernel it links with. The runtime's `dx_` is its namespace.
+
+- **A function of the runtime and not three symbols.** `sym` names a
+  function declared `extern "c"`, which this is, so an entry written
+  in assembly calls it between saving the registers and loading the
+  others, and compiled code calls it as any function. The words stay
+  the runtime's: it may add a fourth without a program changing. The
+  fields are `u64` on every target, the C struct's too: deox has no
+  integer of a pointer's width on the 32-bit `none` targets
+  (`ffi.c_uintptr_t` is 64 bits there), and one layout keeps the
+  declaration and the runtime in step.
+- **It does not switch the registers.** The convention's registers,
+  the stack pointer among them, are the program's assembly, as in
+  #963: what a context holds of them differs between a cooperative
+  switch, a preemptive one and an entry that returns to user mode, and
+  std does not choose. A ready-made switch per architecture could come
+  later, on top of this.
+- **Only for freestanding builds.** A hosted program's stacks are its
+  tasks', which the scheduler switches; the file is built for `none`
+  alone, and `runtime.dx_context_switch` in a hosted program is an
+  undefined name.
+- **Unsafe to call.** Loading a context whose stack is not the one
+  about to run makes every check after it wrong. It is an `extern "c"`
+  function, so the call is in `unsafe` already.
+
+With it, a kernel's task is its registers and a `runtime.Context`, and
+the tests' second contexts can be compiled code.
+
+### Preemption
+
+A switch that an interrupt makes can come between any two instructions
+of the context it interrupts, the runtime's own included. Step 3 gives
+each context what it may be in the middle of, and keeps the rest out
+of its way:
+
+- **Per context, in `Context`: the collector's roots and a release's
+  list of cells.** A box released with a count left is pushed on the
+  roots, and a cell freed while another is being freed is listed, in
+  a few instructions each; the other context, switched to in the
+  middle, pushes and lists on its own. Each context's are made when
+  `runtime.stack_context` makes its `Context`, so that the switch, an
+  interrupt entry's, allocates nothing (one made by `context` gets them
+  at its first switch instead), and its `Context` keeps them. A
+  `Context` is five words: the count of its words, the three above,
+  and these.
+- **Masked: a cycle collection and a panic.** A collection's working
+  list is one for the program, and its drops run code: on the cores
+  whose interrupts the runtime knows how to mask, the Cortex-Ms
+  (`none/arm`, by PRIMASK) and the 32-bit RISC-V ones (`none/riscv32`,
+  by mstatus.MIE), it runs with them masked. Preemption is supported
+  on those two alone for now: on the 64-bit `none` targets the runtime
+  masks nothing and has no critical section of its own, and a kernel
+  there that switches from an interrupt masks around these itself.
+  With interrupts masked, a collection's drops, a panic's cleanups and
+  the host's `dx_host_panic` run: none of them may wait for an
+  interrupt. A panic masks them from its
+  start and never unmasks them: the program ends in the host's
+  `dx_host_panic`, and the other context does not run, nor panic,
+  meanwhile. Its message is written into a buffer of the runtime's
+  before the mask (a failed check's, an assertion's): one interrupted
+  there may be garbled by the other context's, which is a message and
+  not a memory fault.
+- **The host's: its allocator.** `dx_host_alloc`, `dx_host_free` and
+  `dx_host_realloc` may be called from two contexts at once in a
+  program whose stacks an interrupt switches, and must be safe for it;
+  the board hosts take the runtime's critical section
+  (`dx_host_critical_enter`) around their bump allocator.
+- **The counters.** The count of live boxes is updated with atomics,
+  which on these cores are the critical section already.
+- **Not inside a drop, nor a panic's cleanup.** A switch made from a
+  drop, or from a cleanup a panic runs, leaves the release or the
+  unwinding half done in the context it leaves; a preemptive one
+  cannot happen there, since a panic masks interrupts, and a program
+  that switches cooperatively does not do it there.
+- **Values two contexts both hold.** A box's count is plain, not
+  atomic, unless the value crossed a task, which a freestanding
+  program has none of: two contexts that both hold one and both drop
+  handles to it can lose a count. A package-level `let` is the
+  exception: what it holds is frozen when it is initialised, before
+  any second context runs, so contexts copying one never move its
+  count (#1575; `testdata/freestanding/sharedglobal`, on the M33 and
+  riscv32, both backends). Otherwise each context's values are its
+  own, as in the tests; what two contexts share they share through
+  `unsafe` and the `atomic` package, which stays the programmer's.
+- **The stack's bounds.** `runtime.stack_context(low, size)` makes a
+  stack's `Context` and refuses one at 0, one not 16-aligned, and one
+  no larger than the runtime's margin (`runtime.stack_margin()`); what
+  it cannot check is that the stack that runs is that one.
+  `runtime.context(low)` checks nothing, for a context only saved
+  into.
+- **A `Context` of another layout** is refused at the switch with a
+  panic that says its count of words, not read past. It is a check of
+  the layout and nothing more: a stale copy, or five words forged
+  through `unsafe`, pass it.
+- **One `Context` per context, kept for as long as it runs.** A
+  context's roots and cell list are made the first time it is switched
+  to, and its `Context` names them from then on: a copy of it made
+  after that shares them, and two contexts switched with copies of one
+  `Context` share one list, the state step 3 exists to keep apart (the
+  test's mutation that faults). And a context that is given up keeps
+  them: its block, its roots and any cycles on them are never freed nor
+  collected, as nothing collects them but that context.
+
+The entry that calls `runtime.dx_context_switch` saves the interrupted
+context's registers first, those a function may change included (a
+Cortex-M's core has pushed r0 to r3, r12 and lr; an rv32's entry saves
+ra, t0 to t6 and a0 to a7 itself), and calls with the stack aligned as
+the convention asks: 8 bytes on a Cortex-M, where the core's frame
+leaves it so and nine pushed words would not, 16 on RISC-V
+(docs/asm.md, "Calling compiled code from an entry").
+
+The test, cmd/deox/testdata/freestanding/irqswitchdx, has two contexts
+of compiled code, each pushing roots (two boxes that hold each other,
+which only the collector frees) and releasing chains of cells, and
+checking every answer, switched by a timer's interrupt 600 times. The
+entry records where it interrupted and moves its next interrupt a tick
+further each time, under qemu's -icount, so that the places are the
+same on every run and step across the code: on the M33 and on
+riscv32's virt machine, under both backends, they land at 24 to 42
+distinct places of `dx_cell_release` and of `dx_cbox_release`, where
+the push is (`TestCortexMBlink`, `TestRV32VirtBlink`, which hold them
+to at least 16 each). With one state for both contexts, every one of
+the four runs fails (a fault, or a hang); with only the cells shared,
+all four; with only the roots, three of four.
+
+### Floating-point and vector registers in an entry
+
+The second half of #1057. A function written in assembly is emitted as
+written, so an interrupt entry saves what its template saves. Where
+the handler is compiled code it may use the floating-point and vector
+registers, and the entry saves those the convention lets a function
+change: the boot test's three entries do (`fxsave` on amd64, `q0` to
+`q7` and `q16` to `q31` on arm64, `ft0` to `ft11` and `fa0` to `fa7`
+on riscv64). A switch between contexts saves the ones a function
+keeps as well: irqswitchfp's PendSV on the M33 does (step 5);
+riscv32's targets are soft float, with no such registers.
+
+Recommended: this stays the author's, and the compiler adds nothing,
+which is what a function written in assembly is. What is owed is the
+recipe, written once per architecture in docs/asm.md, with a test that
+would fail without it: a handler and two contexts that compute with
+floats, checked after many interrupts. The part that is not obvious is
+the Cortex-M's lazy saving: the core leaves room for the registers on
+exception entry and saves them only if the handler touches one, so a
+switch in PendSV must save `s16` to `s31` itself when the word it
+returns with says the context had used the unit. The alternative, an
+option on the function that has the compiler emit the saving, makes
+the compiler write instructions into a function whose point is that it
+does not.
+
+### How it would be built
+
+1. **The runtime's operation and std's declaration.** *Done.*
+   `dx_context_switch` in deox_free.c, its struct there and not in the
+   header (the generated code has std's declaration, of std's type);
+   std/runtime/context_none.dx. switch.dx's second context is compiled
+   code and calls it around each switch; it runs as firmware on the
+   M33 (`TestCortexMBlink`) and on riscv32's virt machine
+   (`TestRV32VirtBlink`), under both backends, where it stopped with
+   "stack overflow" before; `TestFreestanding` runs it as before. Not on
+   the M0+: the micro:bit's 16 KiB of RAM has no room for a second stack
+   above the runtime's 8 KiB margin.
+2. **The cleanups.** *Done.* switchpads.dx: main and the second context
+   each hold a value whose drop prints across a switch, and main
+   panics; only main's cleanup runs. On the same boards. With the
+   operation not switching `dx_pads`, the board prints the second
+   context's cleanup first, as the notes' program did.
+3. **Preemption.** *Done.* irqswitchdx: two compiled contexts switched
+   by a timer's interrupt, whose entries call
+   `runtime.dx_context_switch` by `sym`, on the M33 and riscv32, under
+   both backends ("Preemption", above). Not on the M0+, where a second
+   compiled context does not fit; irqswitch keeps its assembly worker
+   there.
+4. **Secrets.** *Done.* switchscrub: a context that holds a `Secret`
+   across a switch, on the M33 and riscv32, under both backends.
+   main's chain goes nine 2 KiB frames down, past the 16 KiB a wipe
+   falls back to, and leaves a pattern about 600 bytes under its
+   deepest secret, written from that frame so that it is there
+   whatever the compiler makes of the frames, within the slack the
+   scrub reaches; main's wipe leaves none of it whether or not the
+   worker held a secret. With `dx_scrub_low` left out of
+   `runtime.dx_context_switch`, all 32 words are left when the worker
+   held one ("The scrub's mark", above).
+5. **The float recipe**, per architecture, and its test. *Done.*
+   docs/asm.md, "Floating point in an entry": the M33's PendSV keeps
+   `s16` to `s31` where the return word says the context used the
+   unit; riscv32's targets are soft float, with nothing more to save;
+   the boot kernels' entries already save theirs. irqswitchfp: two
+   contexts computing in floats, switched by the timer, on the M33
+   under both backends, wrong without the saving.
+6. **The docs**: this section's status, "Stacks" above, docs/asm.md's
+   limits, and the systems persona's "not yet" line. *Done.* The
+   persona's line named what was left, #1455, since closed.
+
+### Choices for the user
+
+1. **How a program reaches the runtime's words.** (A, recommended) a
+   function of the runtime that std declares, as above. (B) The three
+   symbols documented, written as text in a template, as the
+   experiment did: nothing to build, nothing the checker holds, and a
+   fourth word breaks every program. (C) `extern` values in the
+   language, so that `sym` and deox code name a C variable: new
+   syntax, for this one use so far.
+2. **Where it lives.** (A, recommended) std/runtime, in a file built
+   for `none`: `runtime.Context`, `runtime.dx_context_switch`. (B) A
+   package of its own, std/runtime/context, if more is expected there
+   (a ready-made switch per architecture).
+3. **The registers.** (A, recommended) They stay the program's
+   assembly. (B) std also offers a cooperative switch per
+   architecture now, so that a program writes no assembly for the
+   common case; it is #963's test programs moved into std, and six
+   architectures to keep right.
+4. **Floats in an entry.** (A, recommended) A recipe per architecture
+   and a test. (B) An option that has the compiler emit the saving.
+5. **The first user.** (A, recommended) The tests above, and nothing
+   else. (B) A small cooperative scheduler in the boot test's kernel,
+   two tasks printing in turn, as the thing #1057 exists for; larger,
+   and it shows whether the pieces are enough.
+
+## A ready-made switch (#1455)
+
+Status: built for the Cortex-M33 and riscv32 (#1455, the second of its
+three gaps). std/runtime/switch switches contexts of compiled deox code
+round-robin by a timer's interrupt, with no code of the program's in
+the interrupt:
+
+```
+import "ffi"
+import "runtime/switch"
+
+@align(16) let mut stack: [4096]u32 = [4096]u32{}
+
+fn worker() { ... }
+
+fn main() {
+    unsafe { discard switch.start(ffi.address(&stack[0]), 4096 * 4, worker) }
+    switch.run(1000, 0)
+    ...
+    switch.stop()
+}
+```
+
+**What it gives.** Each function says where it may be called from.
+
+| function | does | callable from |
+|---|---|---|
+| `start(low, size, entry)` | makes a context on a stack of the program's, ready, and returns its number | the program's own context, before `run` or with the timer stopped |
+| `ready(i, on)` | makes context `i` ready to run, or not | any context, the timer running or not: one word, stored atomically |
+| `current()`, `interrupts()` | the context running, the interrupts taken | any context |
+| `trace(at, n)` | records where each interrupt landed, its pc, into `n` words | the program's own context, before `run` |
+| `run(ticks, jitter)` | starts the timer: an interrupt every `ticks`, each later by the count's low bits under `jitter` | the program's own context, once the contexts are made |
+| `stop()` | stops the timer and the interrupts | any context |
+
+Context 0 is the program's own. A context whose entry returns is ready
+no more and never runs again. The package defines the entries itself:
+`PendSV_Handler` and `SysTick_Handler` on the M33, which the board's
+vector table names, and the machine timer's trap on riscv32, which
+`run` points `mtvec` at. A program that imports it defines neither.
+
+**The interrupt.** The entry saves the interrupted context's registers
+on its stack, the M33's s16 to s31 for code that used the FPU, and calls
+`pick`, a deox function of the package that is `@nopanic` and
+`@noalloc` and reads only the package's own words. It picks the next
+ready context after the running one, in order. An empty mask, or one
+with only the running context, keeps the running one: there is no
+number out of range to handle, since the package chooses. For another
+context, the entry calls `runtime.dx_context_switch` (the stack's
+limit, the cleanups, the cell and drop lists, the secret scrub's mark
+follow the stack), takes the other's stack pointer, and returns into
+it. The interrupt runs on the interrupted context's stack, inside the
+runtime's margin under it: `pick`'s bound, which the build prints, is
+6,384 bytes, below the 8 KiB margin.
+
+**What it does not do.**
+- **A policy of the program's own.** Priorities, or a task that sleeps
+  until an event, mean writing an entry of the program's own, as
+  irqswitchdx did before (#1057) and as entry_none_arm.dx and
+  entry_none_riscv32.dx are, the worked example (docs/asm.md, "A whole
+  function in assembly").
+- **A hook in the interrupt.** A function of the program's that the
+  entry calls, `@export("runtime_switch_next") @nopanic @noalloc fn
+  next(cur: int) -> int`, was considered (A in #1455) and is not built:
+  the checker holds the export's body to the effects it writes, but
+  nothing makes a program write them, and a missing one is an error of
+  the link, not of the check. It stays a possible later step.
+- **Other architectures.** The package has no file for them, as a std
+  package builds on a target or is refused there whole
+  (TestStdSortsForNone): a program that imports it there stops at the
+  check, `cannot import "runtime/switch": no .dx files in ... for
+  none/riscv64` (TestSwitchOtherArch), not at the link. The
+  Cortex-M0+, also `arm`, is not served: the entry is Thumb-2 with the
+  FPU's registers, and its assembler refuses it. riscv32's entry is for
+  an integer core, rv32imac; one with F or D has floating-point
+  registers it does not save.
+- **The scrub's reach, across an interrupt.** An interrupt that lands
+  in a function holding no secret, called by one that does and deeper
+  than the 1 KiB slack under that one's mark, saves the registers it
+  finds there, secret ones included, on that stack and out of the
+  scrub's reach. It is the scrub's known gap of reach (docs/secrets.md,
+  step 11; docs/threat-model.md), met by an interrupt instead of a
+  call.
+
+**Tests.** irqswitchdx and irqswitchfp are rewritten on the package,
+their own entries deleted: on the M33 and riscv32 under both backends,
+the boxes' and cells' releases cut by 600 interrupts at 26 to 52
+places each, with every answer right (checkPreempted), and on the M33
+the float sums right, and wrong in a copy of std whose entry has the
+saving cut. switchscrub, which switches by a call, still passes.
+
+**What the language does not say yet**, found building it, on file in
+the PR: a package-level `let mut` holds only scalars, so a package
+cannot keep a program's interface value or a `ref mut` for an
+interrupt; a method call through a `ref mut` is not `@nopanic`, its
+borrow count panics on a conflict; an assembly function cannot be
+`@nopanic`; and the checker proves no index of a package-level array
+in range, its suggested guards included, so `pick` stores through an
+address.
+
 ## Decided
 
 What this sketch left open, and how it was settled:
@@ -618,7 +1110,7 @@ What this sketch left open, and how it was settled:
   checks that 4 KiB is refused.
 - **No tasks in a freestanding build.** Concurrency is the host's: a
   kernel has its own scheduler, its own notion of a CPU and its own
-  locks, and calls into deoxlang code from whichever context it likes.
+  locks, and calls into deox code from whichever context it likes.
   Hooks for switching and parking (`dx_host_switch`, `dx_host_park`)
   would make the runtime's channels and select depend on how the host
   sleeps and wakes, which is exactly what differs from one kernel to
@@ -626,7 +1118,7 @@ What this sketch left open, and how it was settled:
   over a host that has none to lend (Asyncify, half again in code
   size). What a freestanding program shares across CPUs it shares
   through unsafe code and the `atomic` package, which builds there; a host
-  that wants deoxlang tasks is better served by the hosted runtime over
+  that wants deox tasks is better served by the hosted runtime over
   its own system interface.
 - **`none` is one target.** A kernel and a piece of firmware differ in
   one flag, whether floating point may use the vector registers, and

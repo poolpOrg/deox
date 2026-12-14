@@ -65,6 +65,29 @@ func TestSectionOnDarwin(t *testing.T) {
 
 var errorRe = regexp.MustCompile(`// ERROR "([^"]*)"`)
 
+// TestPartialErrors runs the programs under testdata/partial as the
+// editor checks a file, on past its syntax errors (Config.Partial):
+// what parsed must be checked without a crash, and its errors are
+// written as TestErrors' are.
+func TestPartialErrors(t *testing.T) {
+	files, _ := filepath.Glob("testdata/partial/*.dx")
+	if len(files) == 0 {
+		t.Fatal("no partial test files")
+	}
+	for _, name := range files {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			src, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			matchErrors(t, name, string(src), func() []*Error {
+				_, errs := Check(Config{StdRoot: stdRoot, Partial: true}, name, src)
+				return errs
+			}())
+		})
+	}
+}
+
 // TestErrors runs every program under testdata/err. Each line that must
 // produce an error carries a `// ERROR "substring"` comment; every error
 // must be expected and every expectation must be met.

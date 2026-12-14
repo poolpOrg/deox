@@ -1,0 +1,43 @@
+/// One of two operations.
+enum Op {
+    Add
+    Multiply
+}
+
+/// An expression, as a tree: a number, or an operation on two smaller
+/// expressions.
+enum Expr {
+    Literal(value: int)
+    Binary(op: Op, left: Expr, right: Expr)
+}
+
+/// show writes a tree with every operation in parentheses.
+fn show(e: Expr) -> string {
+    return match e {
+        Literal(value)                => f"{value}"
+        Binary(Add, left, right)      => f"({show(left)} + {show(right)})"
+        Binary(Multiply, left, right) => f"({show(left)} * {show(right)})"
+    }
+}
+
+/// eval computes a tree's value: the value of a number is the number,
+/// and the value of an operation comes from the values of its two sides.
+fn eval(e: Expr) -> int {
+    return match e {
+        Literal(value)                => value
+        Binary(Add, left, right)      => eval(left) + eval(right)
+        Binary(Multiply, left, right) => eval(left) * eval(right)
+    }
+}
+
+fn main() {
+    // 1 + 2 * 3: the multiplication is one side of the addition.
+    let product = Expr.Binary(op: Op.Multiply, left: Expr.Literal(value: 2), right: Expr.Literal(value: 3))
+    let sum = Expr.Binary(op: Op.Add, left: Expr.Literal(value: 1), right: product)
+    println(f"{show(sum)} = {eval(sum)}")
+
+    // (1 + 2) * 3: the addition is one side of the multiplication.
+    let first = Expr.Binary(op: Op.Add, left: Expr.Literal(value: 1), right: Expr.Literal(value: 2))
+    let other = Expr.Binary(op: Op.Multiply, left: first, right: Expr.Literal(value: 3))
+    println(f"{show(other)} = {eval(other)}")
+}

@@ -1,17 +1,29 @@
 // A modification through one ref mut handle while a borrow through
 // another handle is live traps (SPEC §2.9).
-struct Counter {
+struct Tag {
     name: string
+}
+
+fn (t: own Tag) drop() { }
+
+struct Counter {
+    tag: Tag
     n: int
 }
 
-fn (c: mut Counter) bump() { c.n += 1 }
+fn (c: mut Counter) bump() => c.n += 1
 
 fn main() {
-    let a = ref mut Counter{ name: "hits", n: 0 }
-    let b = a.copy()
-    let name = a.name  // borrows through a until the end of main
-    print(f"{name}")
-    b.bump()  // modifies through b: trap
-    print("unreachable")
+    let a = shared Counter{ tag: Tag{ name: "hits" }, n: 0 }
+    let b = a
+    // A value read through a shared handle is bound as a copy (#608 step 12,
+    // part 3); what is bound here is a resource, which stays a counted
+    // borrow.
+    match a.tag {
+        t => {
+            println(f"{t.name}")
+            b.bump()  // modifies through b: trap
+            println("unreachable")
+        }
+    }
 }

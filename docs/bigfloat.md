@@ -2,7 +2,7 @@
 
 Status: built, in four steps: this page, the arithmetic, the
 functions and the site. Each *Done* paragraph says what was built and
-how it is tested. It was written to find out what deoxlang needs so
+how it is tested. It was written to find out what deox needs so
 that a mathematician can compute with floats at any precision and know
 what each result means, as MPFR users do: which bits are right, and
 how the last one was rounded. It needed one change to the compiler, a
@@ -17,7 +17,7 @@ docs/operators.md and the literals of docs/literals.md.
 
 ## Why
 
-deoxlang has exact integers, rationals and decimals, which the site's
+deox has exact integers, rationals and decimals, which the site's
 pages for mathematicians list, and floats of 16 to 64 bits. That
 leaves out the computation in between: more digits than a double, of
 numbers that are not rational.
@@ -74,7 +74,7 @@ two taken, is left out as well: see "Precision" below.
 
 ## The design
 
-One package, `std/math/bigfloat`, written in deoxlang over
+One package, `std/math/bigfloat`, written in deox over
 `bigint.Int`, with no compiler change.
 
 ### Precision
@@ -82,7 +82,7 @@ One package, `std/math/bigfloat`, written in deoxlang over
 The precision is a type parameter, a number of bits:
 
 ```
-pub struct Float[P: size] {
+pub struct Float[P: int] {
     kind: Kind           // Zero, Finite, Inf or NaN
     neg: bool            // the sign, of a zero and an infinity too
     exp: i64             // the value is 0.m × 2^exp, for a Finite one
@@ -148,7 +148,7 @@ from one package to the other unchanged. The type is the package's own,
 so that bigfloat does not import decimal.
 
 The operators round to nearest, ties to even, the default of IEEE 754
-and of every float in deoxlang. Each operation also has a method that
+and of every float in deox. Each operation also has a method that
 takes a mode and returns the ternary value, the sign of the rounded
 result minus the exact one:
 
@@ -194,7 +194,7 @@ In the shapes of SPEC §3.1, so the operators work as they do for
 
 `Float[P]` is not `numeric` or `float`. Those markers are the
 built-in types and types declared over them (SPEC §11.1), and the
-generic functions of std/math, which are written for `f64`, would be
+generic functions of std/math, which are written for `float`, would be
 wrong at any other precision. There is no `scale`: as for
 `Rational`, a literal beside a value is converted by `from_literal`,
 and `x * 2` is `mul`. A variable of another number type is refused,
@@ -210,7 +210,7 @@ says what happens.
   tenth, and through docs/literals.md's step 5 `x * 0.1`, `1 - x` and
   `x == 0` convert the literal at the precision of `x`. It cannot
   fail: a constant is finite and within the exponent range.
-- `from_f64(x: f64) -> Float[P]`, exact when P ≥ 53, NaN, infinities
+- `from_f64(x: float) -> Float[P]`, exact when P ≥ 53, NaN, infinities
   and `−0` included; `from_f64_round(x, mode)` for a smaller P.
 - `to_f64()`, correctly rounded, ties to even, a subnormal rounded once
   at its own precision and not twice. `to_f64_round(mode)` returns the
@@ -287,7 +287,7 @@ bigfloat: NaN has no integer value
 - **Wrapping MPFR.** It would give step 3 for free and be fast. But it
   would put GMP and MPFR, both LGPL, under every program that uses the
   package, and they are not available on a freestanding or Wasm
-  target. A pure deoxlang package is also what tests the language: the
+  target. A pure deox package is also what tests the language: the
   same bigint routines, generics over a size, and literals at compile
   time. MPFR stays the reference the tests compare against.
 - **Base 10**, as Python's `decimal`. `decimal.Decimal` already covers
@@ -517,4 +517,4 @@ Each step stands alone, with its own test, run under both backends.
 - **Constants kept.** π, e and ln 2 are computed on each call. A cache
   per precision would need package state that tasks share.
 - **Units.** `Float[P]` carries no unit. Whether a user type may take
-  one, as `f64[U]` does, is a question for docs/units.md.
+  one, as `float[U]` does, is a question for docs/units.md.

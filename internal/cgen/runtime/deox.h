@@ -1,4 +1,4 @@
-/* deoxlang runtime, version 0.
+/* deox runtime, version 0.
  *
  * Reference counting with a per-object shared flag: an object is counted
  * without atomics until it first crosses a task boundary (SPEC §6.3).
@@ -90,20 +90,35 @@ void dx_fx_depth(const char *name, unsigned long long n);
 #define DX_FX_CHECK(eff, what) ((void)0)
 #endif
 
+/* A test build's refusal (#1594): built with -DDX_TEST_ALLOC_FAIL, the
+ * allocation numbered $DEOX_TEST_ALLOC_FAIL from the start, counting
+ * from 0, and every one after it, fail as the C library's would. No
+ * build the driver makes defines the macro (TestAllocChecked), so a
+ * program as shipped neither has the counter nor reads the variable. */
+#ifdef DX_TEST_ALLOC_FAIL
+bool dx_test_alloc_refused(void);
+#define DX_TEST_REFUSE(ret) do { if (dx_test_alloc_refused()) return (ret); } while (0)
+#else
+#define DX_TEST_REFUSE(ret) ((void)0)
+#endif
+
 static inline void *dx_malloc(size_t n) {
 	DX_FX_CHECK(2, "allocates");
+	DX_TEST_REFUSE(NULL);
 	void *p = malloc(n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
 	return p;
 }
 static inline void *dx_calloc(size_t count, size_t n) {
 	DX_FX_CHECK(2, "allocates");
+	DX_TEST_REFUSE(NULL);
 	void *p = calloc(count, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, count * n);
 	return p;
 }
 static inline void *dx_realloc(void *old, size_t n) {
 	DX_FX_CHECK(2, "allocates");
+	DX_TEST_REFUSE(NULL);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_free(old);
 	void *p = realloc(old, n);
 	if (__builtin_expect(dx_memprof_on, 0)) dx_memprof_alloc(p, n);
@@ -136,7 +151,64 @@ void dx_dump_tasks(void);
 #define DX_ASM_NAME(sym) __asm__(#sym)
 #endif
 
+/* The head of the stack of pads (deox_core.h) is the thread's,
+ * dx_pads: the running task's, which the scheduler loads where it
+ * switches to a task and saves where the task switches back, both on
+ * the worker's thread. A task that parks may resume on another thread,
+ * so the code made must never reach the head through a thread pointer
+ * read before a park (deox.c, dx_worker_now). Inline, each push and
+ * pop reads the thread pointer afresh in a volatile asm and adds the
+ * head's offset, initial-exec, then loads and stores through that
+ * address at once. The asm clobbers memory: GCC's manual lets even a
+ * volatile asm move relative to other code, a call included, and an
+ * asm with no inputs and no clobber has nothing else to hold it. With
+ * the clobber it stays after every call written before it, and its
+ * address is used at once and never kept (TestPadMigration, whose
+ * hazard is that address kept across the park).
+ *
+ * Only where that is sound and written: Linux on x86-64 and aarch64,
+ * in an executable (no -fPIC without -fPIE: a shared library, which a
+ * host may dlopen, has no initial-exec room to count on). Elsewhere,
+ * macOS whose TLS is Mach-O's, Android (whose NDK may emulate TLS, with
+ * no initial-exec symbol to reach), Windows, the other architectures, x32
+ * and aarch64's ILP32 (whose pointers are 32 bits), and a c-shared or
+ * c-archive build compiled -fPIC, push and pop stay calls
+ * of dx_pad_push and dx_pad_pop, as the IR's do there too (llvm3.go,
+ * padSlotAsm). DX_PADS_CALLS asks for the calls on any target; given
+ * in $DEOX_CFLAGS, it has the driver build the IR's with the calls as
+ * well (checker.Info.PadsCalls), so that both backends take one form. */
+#if defined(__linux__) && !defined(__ANDROID__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__ILP32__) && (!defined(__PIC__) || defined(__PIE__)) && !defined(DX_PADS_CALLS)
+#define DX_PADS_INLINE 1
+#if defined(__x86_64__)
+/* %fs:0 is the thread pointer (the x86-64 TLS ABI); in both dialects,
+ * as a unit with Intel-syntax asm is built -masm=intel. */
+#define DX_PADS_SLOT() ({ struct dx_pad **dx_slot_; __asm__ __volatile__( \
+	"{movq dx_pads@gottpoff(%%rip), %0\n\taddq %%fs:0, %0|mov %0, QWORD PTR [rip + dx_pads@gottpoff]\n\tadd %0, QWORD PTR fs:0}" \
+	: "=r"(dx_slot_) : : "memory"); dx_slot_; })
+#else
+#define DX_PADS_SLOT() ({ struct dx_pad **dx_slot_; uintptr_t dx_off_; __asm__ __volatile__( \
+	"mrs %0, tpidr_el0\n\tadrp %1, :gottprel:dx_pads\n\tldr %1, [%1, #:gottprel_lo12:dx_pads]\n\tadd %0, %0, %1" \
+	: "=&r"(dx_slot_), "=&r"(dx_off_) : : "memory"); dx_slot_; })
+#endif
+#ifdef DX_PADS_HAZARD
+/* For TestPadMigration alone: the slot read once at the push and kept
+ * to the pop, as a thread pointer the compiler hoisted across a park
+ * would be. The test must fail with it. */
+#define DX_PAD_PUSH(p) struct dx_pad **dx_pads_slot_ = DX_PADS_SLOT(); (p)->prev = *dx_pads_slot_; *dx_pads_slot_ = (p)
+#define DX_PAD_POP() do { *dx_pads_slot_ = (*dx_pads_slot_)->prev; } while (0)
+#else
+#define DX_PAD_PUSH(p) do { struct dx_pad *dx_pp_ = (p); struct dx_pad **dx_ps_ = DX_PADS_SLOT(); dx_pp_->prev = *dx_ps_; *dx_ps_ = dx_pp_; } while (0)
+#define DX_PAD_POP() do { struct dx_pad **dx_ps_ = DX_PADS_SLOT(); *dx_ps_ = (*dx_ps_)->prev; } while (0)
+#endif
+#endif
+
 #include "deox_core.h"
+
+#ifdef DX_PADS_INLINE
+extern __thread dx_pad *dx_pads __attribute__((tls_model("initial-exec")));
+#else
+extern __thread dx_pad *dx_pads;
+#endif
 
 /* The stack scrub's mark (deox_core.h): the thread's. */
 extern __thread uintptr_t dx_scrub_low;
@@ -253,6 +325,11 @@ void dx_callback_call(void (*fn)(void *), void *arg);
  * (@noblock, inferred): in a library a call from a thread of the
  * host's runs on that thread instead of becoming a task. */
 void dx_callback_noblock(void (*fn)(void *), void *arg);
+/* A unit that gives C a way into generated code (an exported function's
+ * C face, a deox function passed as an extern "c" fn) says so before
+ * main, from a constructor: from then on a C thread may call in at any
+ * time, and the runtime never reports a deadlock (dx_dl_check). */
+void dx_note_c_faces(void);
 /* Under AddressSanitizer a local whose address is taken may live in a
  * fake frame on the heap (its use-after-return check), so the address of
  * one says nothing of the stack: the frame's own address does. */
@@ -287,6 +364,31 @@ dx_size dx_stack_remaining(void);
 #else
 #define DX_STACK_NEED(need) do { char probe_; if (__builtin_expect(((uintptr_t)&probe_ & dx_stack_mask) < DX_STACK_MARGIN + (need), 0) && dx_stack_remaining() < (need)) dx_stack_overflow(); } while (0)
 #endif
+/* Where a drop runs without recursing (deox_core.h, DX_DROP_JOB): with
+ * less than DX_DROP_SLACK left above the margin, room for the frames of
+ * a drop method of the program's, which checks its stack. Where the
+ * stride says there is room, there is; near a stride's end the stack
+ * itself is asked. So the same program may defer on a task's stack
+ * (256 KiB) and not on main's (8 MiB). On a thread outside any task (a
+ * foreign thread calling in), dx_stack_remaining knows no stack's
+ * bounds and guesses by the stride, so a drop there may stop
+ * recursing sooner than it needed to: safe, and only the order among
+ * the objects that wait differs. */
+#define DX_DROP_SLACK (32 * 1024)
+/* DX_DROP_NEAR is the test every such drop makes: four instructions,
+ * the stack pointer masked by the stride and compared, with no frame
+ * pointer forced. The stack pointer is DX_SP()'s (deox_core.h), read
+ * as the scrub reads it: the builtin, or the register where a compiler
+ * has none (#1464). Only where it fires does dx_drop_near ask the
+ * stack itself (DX_DROP_LOW). */
+#define DX_DROP_NEAR() ((DX_SP() & dx_stack_mask) < DX_STACK_MARGIN + DX_DROP_SLACK)
+#define DX_DROP_LOW() (dx_stack_remaining() < DX_DROP_SLACK)
+/* The running task's list of drops that wait (deox_core.h): a call, as
+ * dx_scrub_slot is, since a task may have moved to another thread, and
+ * a thread outside any task has a list of its own. Only dx_drop_low,
+ * where the stack is low, asks for it. */
+dx_drops *dx_drops_now(void);
+#define DX_DROPS() dx_drops_now()
 /* Parks the task until ns nanoseconds have passed. */
 void dx_sleep_ns(int64_t ns);
 int64_t dx_now_ns(void);  /* monotonic */

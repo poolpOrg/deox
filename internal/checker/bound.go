@@ -40,10 +40,10 @@ func (c *Checker) checkLoopAttrs(attrs []*ast.Attr) {
 }
 
 // checkBoundAttr checks @bound's argument, in the scope it is written
-// in: one constant size above 0. what says what it bounds.
+// in: one constant int above 0. what says what it bounds.
 func (c *Checker) checkBoundAttr(a *ast.Attr, what string) {
 	if len(a.Args) != 1 || (a.ArgNames != nil && a.ArgNames[0] != "") {
-		c.errorf(a.At, "@bound takes one argument, the most %s, a constant size above 0: @bound(64)", what)
+		c.errorf(a.At, "@bound takes one argument, the most %s, a constant int above 0: @bound(64)", what)
 		return
 	}
 	x := a.Args[0]
@@ -52,7 +52,7 @@ func (c *Checker) checkBoundAttr(a *ast.Attr, what string) {
 		return
 	}
 	if !c.assignable(op, types.Typ[types.Size]) {
-		c.errorf(x.Pos(), "@bound takes a size, and this has type %s", op.typ)
+		c.errorf(x.Pos(), "@bound takes an int, and this has type %s", op.typ)
 		return
 	}
 	r, _ := c.constRat(x, c.fn.scope, 0)
@@ -62,7 +62,7 @@ func (c *Checker) checkBoundAttr(a *ast.Attr, what string) {
 	}
 	n := r.Num()
 	if n.Sign() <= 0 || !n.IsUint64() {
-		c.errorf(x.Pos(), "@bound(%s) bounds nothing: the most %s is a size above 0", n, what)
+		c.errorf(x.Pos(), "@bound(%s) bounds nothing: the most %s is an int above 0", n, what)
 		return
 	}
 	c.info.Consts[x] = &Folded{Int: n}

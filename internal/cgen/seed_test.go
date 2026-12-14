@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // seedShim stands in for a system with no random source at all:
@@ -79,7 +80,7 @@ func TestHashSeedSource(t *testing.T) {
 		"-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0",
 		"-Dgetrandom=dx_test_getrandom", "-Dopen=dx_test_open", "-o", bin,
 		filepath.Join(dir, "prog.c"), filepath.Join(dir, "deox.c"), filepath.Join(dir, "shim.c"), "-I", dir, "-lm"}
-	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
 	run := func(env ...string) (string, string, error) {

@@ -78,8 +78,8 @@ fn tokenize(m: Model, text: string) -> Result[List[i32], string] {
         // A first call with no room says how many tokens, negated.
         let n = -llama.llama_tokenize(vocab, ctext.ptr(), text.len() as i32, nil, 0, true, false)
         if n <= 0 { return Err(f"llama.cpp could not tokenize {text}") }
-        let mut toks = List[i32]()
-        for _ in 0..n as size { toks.push(0) }
+        let mut toks = [i32][]
+        for _ in 0..n as int { toks.push(0) }
         if llama.llama_tokenize(vocab, ctext.ptr(), text.len() as i32, &toks[0], n, true, false) != n {
             return Err(f"llama.cpp could not tokenize {text}")
         }
@@ -93,7 +93,7 @@ fn piece(m: Model, token: i32) -> string {
         let mut buf = [64]ffi.c_char{}
         let n = llama.llama_token_to_piece(vocab, token, &buf[0], 64, 0, false)
         if n <= 0 { return "" }
-        return ffi.string_from(ffi.as_void[ffi.c_char](&buf[0]), n as size)
+        return ffi.string_from(ffi.as_void[ffi.c_char](&buf[0]), n as int)
     }
 }
 
@@ -103,7 +103,7 @@ fn decode(c: Context, m: Model, toks: mut List[i32]) -> Result[List[f32], string
     unsafe {
         let batch = llama.llama_batch_get_one(&toks[0], toks.len() as i32)
         if llama.llama_decode(c.raw, batch) != 0 { return Err("llama.cpp could not decode") }
-        let n = llama.llama_vocab_n_tokens(llama.llama_model_get_vocab(m.raw)) as size
+        let n = llama.llama_vocab_n_tokens(llama.llama_model_get_vocab(m.raw)) as int
         let p = llama.llama_get_logits_ith(c.raw, -1)
         let mut out = List[f32].with_capacity(n)
         for i in 0..n { out.push(*ffi.ptr_at[f32](ffi.address[ffi.c_float](p) + i * 4) as f32) }
@@ -111,8 +111,8 @@ fn decode(c: Context, m: Model, toks: mut List[i32]) -> Result[List[f32], string
     }
 }
 
-fn argmax(xs: []f32) -> size {
-    let mut best: size = 0
+fn argmax(xs: []f32) -> int {
+    let mut best: int = 0
     for i in 1..xs.len() {
         if xs[i] > xs[best] { best = i }
     }
@@ -122,7 +122,7 @@ fn argmax(xs: []f32) -> size {
 // Text with the bytes that are not printable ASCII escaped, as
 // examples/llama writes it.
 fn escaped(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let c = s[i]
         if c == '\\' {
@@ -134,23 +134,23 @@ fn escaped(s: string) -> string {
         } else {
             let digits = "0123456789abcdef"
             sb.push("\\x")
-            sb.push_byte(digits[(c >> 4) as size])
-            sb.push_byte(digits[(c & 15) as size])
+            sb.push_byte(digits[(c >> 4) as int])
+            sb.push_byte(digits[(c & 15) as int])
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 fn ids(xs: []i32) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..xs.len() {
         if i > 0 { sb.push(" ") }
         sb.push(f"{xs[i]}")
     }
-    return sb.into_string()
+    return sb
 }
 
-fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
+fn generate(path: string, prompt: string, count: int) -> Result[(), string] {
     unsafe {
         llama.llama_log_set(quiet, nil)
         llama.llama_backend_init()
@@ -158,10 +158,10 @@ fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
     let model = load(path)?
     let mut toks = tokenize(model, prompt)?
     let ctx = context(model, 256)?
-    print(f"prompt: {ids(toks[..])}")
+    println(f"prompt: {ids(toks[..])}")
     let mut logits = decode(ctx, model, &toks)?
-    let mut made = List[i32]()
-    let mut text = strbuf()
+    let mut made = [i32][]
+    let mut text = ""
     for _ in 0..count {
         let next = argmax(logits[..]) as i32
         made.push(next)
@@ -169,42 +169,42 @@ fn generate(path: string, prompt: string, count: size) -> Result[(), string] {
         let mut end = false
         unsafe { end = llama.llama_vocab_is_eog(llama.llama_model_get_vocab(model.raw), next) }
         if end { break }
-        let mut one = List[i32]()
+        let mut one = [i32][]
         one.push(next)
         logits = decode(ctx, model, &one)?
     }
-    print(f"tokens: {ids(made[..])}")
-    print(f"text: {escaped(text.into_string())}")
+    println(f"tokens: {ids(made[..])}")
+    println(f"text: {escaped(text)}")
     return Ok(())
 }
 
 fn main() {
     let args = os.args()
-    let mut count: size = 16
-    let mut plain = List[string]()
-    let mut i: size = 1
+    let mut count: int = 16
+    let mut plain = [string][]
+    let mut i: int = 1
     while i < args.len() {
         if args[i] == "-n" && i + 1 < args.len() {
             match strings.parse_int(args[i + 1]) {
                 Some(n) => {
-                    if n > 0 { count = n as size }
+                    if n > 0 { count = n as int }
                 }
                 None    => { }
             }
             i += 1
         } else {
-            plain.push(args[i].copy())
+            plain.push(args[i])
         }
         i += 1
     }
     if plain.len() != 2 {
-        eprint("usage: llamacpp MODEL.gguf PROMPT [-n COUNT]")
+        eprintln("usage: llamacpp MODEL.gguf PROMPT [-n COUNT]")
         os.exit(2)
     }
     match generate(plain[0], plain[1], count) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"llamacpp: {e}")
+            eprintln(f"llamacpp: {e}")
             os.exit(1)
         }
     }

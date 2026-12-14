@@ -27,17 +27,17 @@ enum Fail {
 struct Holder { r: Reply }
 
 fn lookup(k: string) -> Result[Reply, Fail] {
-    if k == "" { return Err(Missing(name: k.copy())) }
+    if k == "" { return Err(Missing(name: k)) }
     if k == "closed" { return Err(Closed) }
-    return Ok(Str(k.copy()))
+    return Ok(Str(k))
 }
 
 fn show(r: Reply) -> string {
     return match r {
         Nil    => "nil"
-        Str(s) => s.copy()
+        Str(s) => s
         Ok     => "OK"
-        Err(m) => m.copy()
+        Err(m) => m
     }
 }
 
@@ -47,7 +47,7 @@ fn main() {
     ch <- Err("no")
     let mut r: Reply = Nil
     r = Str("set")
-    let mut xs = List[Reply]()
+    let mut xs = [Reply][]
     xs.push(Str("pushed"))
     let h = Holder{ r: Nil }
     let o: Option[Reply] = Some(Nil)
@@ -55,11 +55,11 @@ fn main() {
     let t: Tree[int] = Node(left: ref Leaf, val: 1, right: ref Leaf)
     let v: Reply = if xs.len() > 0 { Str("one") } else { Nil }
     let got = <-ch or Nil
-    print(show(got))
-    print(show(r))
-    print(show(h.r))
-    print(show(v))
-    print(show(Str("arg")))
+    println(show(got))
+    println(show(r))
+    println(show(h.r))
+    println(show(v))
+    println(show(Str("arg")))
     discard o
     discard s
     discard t

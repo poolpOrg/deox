@@ -1,0 +1,42 @@
+// A file system call that fails names its operation and the path it
+// was given (#1480): "open /nope/missing.txt: not found", rename its two
+// paths, the source in path and the destination in to. The error holds
+// a copy of each path, made on failure; under ASan none leaks.
+
+import "io"
+import "os"
+
+fn say[T](r: Result[T, io.Error]) {
+    match r {
+        Ok(_)  => println("ok")
+        Err(e) => println(e.message())
+    }
+}
+
+fn main() {
+    let p = "/nope/missing.txt"
+    say(os.open(p))
+    say(os.create(p))
+    say(os.read_file(p))
+    say(os.write_file(p, "x"))
+    say(os.append(p))
+    say(os.stat(p))
+    say(os.lstat(p))
+    say(os.read_dir("/nope"))
+    say(os.remove(p))
+    say(os.mkdir("/nope/dir"))
+    say(os.rename(p, "/nope/b.txt"))
+    say(os.read_link(p))
+    say(os.chmod(p, 0o644))
+    say(os.symlink("/target", p))
+    match os.read_file(p) {
+        Ok(_)  => { }
+        Err(e) => println(f"{e.op} | {e.path} | {e.kind.message()}")
+    }
+    // A path with a newline and an escape sequence is quoted in the
+    // message, and kept as given in the field.
+    match os.read_file("/nope/a\nb\x1b[31m.txt") {
+        Ok(_)  => { }
+        Err(e) => println(f"{e.message()} | {e.path.len()}")
+    }
+}

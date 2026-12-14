@@ -7,7 +7,7 @@ import "internal/ct"
 @test fn memcheck_streams() {
     for n in [0, 1, 63, 64, 65, 300, 600, 1100] {
         let key = ct.bytes(1, 32)
-        let msg = ct.bytes(3, n as size)
+        let msg = ct.bytes(3, n as int)
         ct.poison(key)
         ct.poison(msg)
         let a = xor(key, ct.bytes(2, 12), 1, msg) or panic("xor")

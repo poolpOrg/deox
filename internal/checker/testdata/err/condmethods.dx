@@ -27,9 +27,9 @@ fn (a: N[T]) neg() -> N[T] { return N[T]{ v: -a.v } }
 
 fn (a: N[T]) div(b: N[T]) -> N[T] where T: field { return N[T]{ v: a.v / b.v } }
 
-// Another method's body has T as the type declares it, without the
-// where: numeric, no field.
-fn (a: N[T]) halve() -> N[T] { return a / N[T].one() }  // ERROR "cannot apply / to values of type N[T]; N.div is declared only where T: field, and T does not satisfy field: it may be an integer, whose / truncates, which is not the inverse of *; bound it by floating"
+// Another pub method's body has T as the type declares it, without
+// the where: numeric, no field.
+pub fn (a: N[T]) halve() -> N[T] { return a / N[T].one() }  // ERROR "cannot apply / to values of type N[T]; N.div is declared only where T: field, and T does not satisfy field: it may be an integer, whose / truncates, which is not the inverse of *; bound it by floating"
 
 fn half[T: field](x: T) -> T { return x / x }
 

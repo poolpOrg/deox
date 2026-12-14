@@ -1,0 +1,197 @@
+@build(os == "none" && arch == "riscv32")
+
+// riscv32's entry (switch_none.dx), in machine mode on qemu's virt machine:
+// the machine timer's interrupt, which is the switch, with the timer's
+// compare register at 0x2004000 and its count at 0x200BFF8, each of 64
+// bits. For an integer core (rv32imac): a core with the F or D
+// extension has floating-point registers this does not save.
+
+import "ffi"
+import "volatile"
+
+/// The timer's entry, which mtvec points at. Every register but the
+/// stack pointer and the two no function changes goes on the stack of
+/// what was interrupted, with where it was (mepc), in a frame of 128
+/// bytes that keeps the stack 16-aligned as the calls ask; pick chooses
+/// the next context; for another one, dx_context_switch is called with
+/// the two contexts' runtime.Context and the other's stack pointer
+/// taken; the timer is set again, period plus the interrupts' count
+/// masked by dither from now, which takes the interrupt back; and mret
+/// goes on in the context whose frame is on the stack.
+extern "interrupt" fn timer_entry() asm {
+    riscv32 {
+        "addi sp, sp, -128"
+        "sw ra, 0(sp)"
+        "sw t0, 4(sp)"
+        "sw t1, 8(sp)"
+        "sw t2, 12(sp)"
+        "sw s0, 16(sp)"
+        "sw s1, 20(sp)"
+        "sw a0, 24(sp)"
+        "sw a1, 28(sp)"
+        "sw a2, 32(sp)"
+        "sw a3, 36(sp)"
+        "sw a4, 40(sp)"
+        "sw a5, 44(sp)"
+        "sw a6, 48(sp)"
+        "sw a7, 52(sp)"
+        "sw s2, 56(sp)"
+        "sw s3, 60(sp)"
+        "sw s4, 64(sp)"
+        "sw s5, 68(sp)"
+        "sw s6, 72(sp)"
+        "sw s7, 76(sp)"
+        "sw s8, 80(sp)"
+        "sw s9, 84(sp)"
+        "sw s10, 88(sp)"
+        "sw s11, 92(sp)"
+        "sw t3, 96(sp)"
+        "sw t4, 100(sp)"
+        "sw t5, 104(sp)"
+        "sw t6, 108(sp)"
+        "csrr a1, mepc"
+        "sw a1, 112(sp)"
+        "mv a0, sp"
+        "call {pick}"
+        "la s0, {prev}"
+        "lw s1, 0(s0)"
+        "beq a0, s1, 2f"
+        "mv s2, a0"
+        "la s3, {contexts}"
+        "li t0, {size}"
+        "mul a0, s1, t0"
+        "add a0, s3, a0"
+        "mul a1, s2, t0"
+        "add a1, s3, a1"
+        "call {switch}"
+        "la t0, {sps}"
+        "slli t3, s2, 2"
+        "add t3, t0, t3"
+        "lw sp, 0(t3)"
+        "2:"
+        "la t0, {count}"
+        "lw t1, 0(t0)"
+        "la t0, {dither}"
+        "lw t2, 0(t0)"
+        "and t1, t1, t2"
+        "la t0, {period}"
+        "lw t2, 0(t0)"
+        "add t1, t1, t2"
+        "li t0, 0x200BFF8"
+        "lw t2, 0(t0)"
+        "lw t4, 4(t0)"
+        "add t3, t2, t1"
+        "sltu t2, t3, t2"
+        "add t4, t4, t2"
+        "li t0, 0x2004000"
+        "li t1, -1"
+        "sw t1, 4(t0)"
+        "sw t3, 0(t0)"
+        "sw t4, 4(t0)"
+        "lw t0, 112(sp)"
+        "csrw mepc, t0"
+        "lw ra, 0(sp)"
+        "lw t0, 4(sp)"
+        "lw t1, 8(sp)"
+        "lw t2, 12(sp)"
+        "lw s0, 16(sp)"
+        "lw s1, 20(sp)"
+        "lw a0, 24(sp)"
+        "lw a1, 28(sp)"
+        "lw a2, 32(sp)"
+        "lw a3, 36(sp)"
+        "lw a4, 40(sp)"
+        "lw a5, 44(sp)"
+        "lw a6, 48(sp)"
+        "lw a7, 52(sp)"
+        "lw s2, 56(sp)"
+        "lw s3, 60(sp)"
+        "lw s4, 64(sp)"
+        "lw s5, 68(sp)"
+        "lw s6, 72(sp)"
+        "lw s7, 76(sp)"
+        "lw s8, 80(sp)"
+        "lw s9, 84(sp)"
+        "lw s10, 88(sp)"
+        "lw s11, 92(sp)"
+        "lw t3, 96(sp)"
+        "lw t4, 100(sp)"
+        "lw t5, 104(sp)"
+        "lw t6, 108(sp)"
+        "addi sp, sp, 128"
+        "mret"
+        pick = sym(pick)
+        switch = sym(runtime.dx_context_switch)
+        prev = sym(prev)
+        contexts = sym(contexts)
+        sps = sym(sps)
+        count = sym(count)
+        dither = sym(dither)
+        period = sym(period)
+        size = const(context_bytes)
+    }
+}
+
+/// Points mtvec at the entry, sets the timer ticks from now, and lets
+/// its interrupt in.
+extern "c" fn timer_start(ticks: u32) asm {
+    riscv32 {
+        "la t0, {entry}"
+        "csrw mtvec, t0"
+        "li t0, 0x200BFF8"
+        "lw t1, 0(t0)"
+        "lw t2, 4(t0)"
+        "add t3, t1, a0"
+        "sltu t1, t3, t1"
+        "add t2, t2, t1"
+        "li t0, 0x2004000"
+        "li t1, -1"
+        "sw t1, 4(t0)"
+        "sw t3, 0(t0)"
+        "sw t2, 4(t0)"
+        "li t0, 0x80"  // mie.MTIE
+        "csrs mie, t0"
+        "csrsi mstatus, 8"  // mstatus.MIE
+        "ret"
+        entry = sym(timer_entry)
+    }
+}
+
+/// Lets no interrupt in.
+extern "c" fn timer_stop() asm {
+    riscv32 {
+        "csrci mstatus, 8"
+        "li t0, 0x80"
+        "csrc mie, t0"
+        "ret"
+    }
+}
+
+/// A context's first frame, as the entry leaves one, at the top of the
+/// stack of size bytes from low: 32 words, zero but for ra (finished)
+/// and where to go on (the entry). Its address, for the context's stack
+/// pointer.
+fn first_frame(low: int, size: int, entry: u32, finished: u32) -> u32 {
+    let top = low + size - 32 * 4
+    unsafe {
+        for k in 0..32 { volatile.write(ffi.ptr_at[u32](top + 4 * k), 0 as u32) }
+        volatile.write(ffi.ptr_at[u32](top), finished)
+        volatile.write(ffi.ptr_at[u32](top + 4 * 28), entry)
+    }
+    return top as u32
+}
+
+fn timer_on(ticks: u32) {
+    unsafe { timer_start(ticks) }
+}
+
+fn timer_off() {
+    unsafe { timer_stop() }
+}
+
+/// The address of a function, for a first frame.
+extern "c" fn address(f: extern "c" fn()) -> u32 asm {
+    riscv32 {
+        "ret"
+    }
+}

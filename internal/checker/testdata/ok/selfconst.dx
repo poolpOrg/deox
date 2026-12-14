@@ -1,0 +1,35 @@
+// A constant compared in a pattern is qualified: by its package, or by
+// Self for one of this package, in a method as in a function (SPEC §2,
+// SYNTAX §20, #1508). Self names the package there: a type has no
+// constants, and a function without parameters gives a type's fixed
+// value.
+
+const HALT: u8 = 3
+const LIMIT: int = 10
+
+struct Vm {
+    op: u8
+}
+
+fn Vm.idle() -> Vm => Vm{ op: 0 }
+
+fn (v: Vm) step() -> string {
+    return match v.op {
+        Self.HALT => "halt"
+        other     => f"run {other}"
+    }
+}
+
+fn size(n: int) -> string {
+    return match n {
+        Self.LIMIT => "at the limit"
+        _          => "under or over"
+    }
+}
+
+fn main() {
+    println(Vm{ op: 3 }.step())
+    println(Vm.idle().step())
+    println(size(10))
+    println(size(4))
+}

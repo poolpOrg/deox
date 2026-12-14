@@ -1,0 +1,31 @@
+// A slice result of a function that borrows several parameters and no
+// receiver views the one its body returns parts of, with nothing
+// written (#608 step 11, part 7): the caller holds it as a slice local
+// of that parameter alone, and may change the other.
+
+fn shorter(a: []int, b: []int) -> []int => a[..b.len()]
+
+fn tail_of(n: int, xs: []string, ys: []string) -> []string {
+    if n > xs.len() { return xs[xs.len()..] }
+    return xs[n..]
+}
+
+// A cycle of calls says it with from: the word is the only way there.
+fn down(a: []int, b: []int, n: int) -> borrow []int from a {
+    if n == 0 { return a }
+    return down(a, b, n - 1)
+}
+
+fn main() {
+    let mut xs = [1, 2, 3, 4]
+    let mut ys = [9]
+    {
+        let s = shorter(xs, ys)
+        ys.push(10)  // ys is not what s views
+        println(f"{s.len()} {s[0]}")
+    }
+    xs.push(5)
+    let names = ["a", "b", "c"]
+    let other = ["z"]
+    println(f"{tail_of(1, names, other)[0]} {down(xs, ys, 2).len()}")
+}

@@ -4,7 +4,7 @@ let digits = "0123456789abcdef"
 
 // The bytes that hex spells, spaces between them ignored.
 fn hx(text: string) -> bytes {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut hi = -1
     for i in 0..text.len() {
         let c = text[i]
@@ -17,17 +17,17 @@ fn hx(text: string) -> bytes {
             hi = -1
         }
     }
-    return strings.to_bytes(sb.into_string())
+    return strings.to_bytes(sb)
 }
 
 fn to_hex(b: bytes) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..b.len() {
         if i > 0 { sb.push(" ") }
-        sb.push_byte(digits[(b[i] >> 4) as size])
-        sb.push_byte(digits[(b[i] & 15) as size])
+        sb.push_byte(digits[(b[i] >> 4) as int])
+        sb.push_byte(digits[(b[i] & 15) as int])
     }
-    return sb.into_string()
+    return sb
 }
 
 // A value, shown as the tests compare it.
@@ -39,20 +39,20 @@ fn show(v: Value) -> string {
         Uint(n)             => f"u{n}"
         Float32(x)          => f"f32 {x}"
         Float64(x)          => f"{x:.17g}"
-        Str(s)              => f"str {s.len()} {strings.from_bytes(strings.to_bytes(s)[0..if s.len() < 8 { s.len() } else { 8 }].copy())}"
+        Str(s)              => f"str {s.len()} {strings.from_bytes(strings.to_bytes(s)[0..if s.len() < 8 { s.len() } else { 8 }])}"
         Bin(b)              => f"bin {b.len()}"
         Array(xs)           => {
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push("[")
             for i in 0..xs.len() {
                 if i > 0 { sb.push(", ") }
                 sb.push(show(xs.get(i) or Value.Nil))
             }
             sb.push("]")
-            sb.into_string()
+            sb
         }
         Map(keys, vals)     => {
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push("{")
             for i in 0..keys.len() {
                 if i > 0 { sb.push(", ") }
@@ -61,7 +61,7 @@ fn show(v: Value) -> string {
                 sb.push(show(vals.get(i) or Value.Nil))
             }
             sb.push("}")
-            sb.into_string()
+            sb
         }
         Ext(kind, data)     => f"ext {kind} {to_hex(data)}"
         Timestamp(s, nanos) => f"ts {s} {nanos}"
@@ -77,7 +77,7 @@ fn reads(h: string, want: string, enc: string) {
     }
     assert(show(v) == want, f"{h} reads as {show(v)}, not {want}")
     let back = to_hex(encode(v))
-    let expect = if enc == "" { to_hex(hx(h)) } else { enc.copy() }
+    let expect = if enc == "" { to_hex(hx(h)) } else { enc }
     assert(back == expect, f"{h} encodes back as {back}, not {expect}")
 }
 
@@ -135,30 +135,30 @@ fn refuses(h: string, want: string) {
 }
 
 @test fn lengths_at_each_boundary() {
-    let mut s31 = strbuf()
+    let mut s31 = ""
     for _ in 0..31 { s31.push("61 ") }
-    reads("bf " + s31.into_string(), "str 31 aaaaaaaa", "")
-    let mut s32 = strbuf()
+    reads("bf " + s31, "str 31 aaaaaaaa", "")
+    let mut s32 = ""
     for _ in 0..32 { s32.push("61 ") }
-    reads("d9 20 " + s32.into_string(), "str 32 aaaaaaaa", "")
-    let mut s256 = strbuf()
+    reads("d9 20 " + s32, "str 32 aaaaaaaa", "")
+    let mut s256 = ""
     for _ in 0..256 { s256.push("61 ") }
-    reads("da 01 00 " + s256.into_string(), "str 256 aaaaaaaa", "")
-    let mut b256 = strbuf()
+    reads("da 01 00 " + s256, "str 256 aaaaaaaa", "")
+    let mut b256 = ""
     for _ in 0..256 { b256.push("00 ") }
-    reads("c5 01 00 " + b256.into_string(), "bin 256", "")
-    let mut a15 = strbuf()
+    reads("c5 01 00 " + b256, "bin 256", "")
+    let mut a15 = ""
     for _ in 0..15 { a15.push("01 ") }
-    reads("9f " + a15.into_string(), "[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", "")
-    let mut a16 = strbuf()
+    reads("9f " + a15, "[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", "")
+    let mut a16 = ""
     for _ in 0..16 { a16.push("01 ") }
-    reads("dc 00 10 " + a16.into_string(), "[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", "")
+    reads("dc 00 10 " + a16, "[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", "")
     reads("db 00 00 00 01 61", "str 1 a", "a1 61")
     reads("dd 00 00 00 00", "[]", "90")
     reads("df 00 00 00 01 a1 6b 01", "{str 1 k: 1}", "81 a1 6b 01")
 }
 
-@test fn collections() -> Result[(), Error] {
+@test fn collections() -> ()! {
     reads("90", "[]", "")
     reads("80", "{}", "")
     reads("93 01 a1 61 c0", "[1, str 1 a, nil]", "")
@@ -213,26 +213,26 @@ fn refuses(h: string, want: string) {
 }
 
 @test fn nesting_is_limited() {
-    let mut deep = strbuf()
+    let mut deep = ""
     for _ in 0..200 { deep.push("91 ") }
     deep.push("c0")
-    match decode(hx(deep.into_string())) {
+    match decode(hx(deep)) {
         Err(TooDeep(at, limit)) => assert(at == max_depth && limit == max_depth, f"at {at}")
         _                       => panic("not refused")
     }
-    let mut ok = strbuf()
+    let mut ok = ""
     for _ in 0..max_depth { ok.push("91 ") }
     ok.push("c0")
-    match decode(hx(ok.into_string())) {
+    match decode(hx(ok)) {
         Ok(_)  => { }
         Err(e) => panic(f"max_depth levels are not read: {e.message()}")
     }
 }
 
-@test fn a_stream_is_read_value_by_value() -> Result[(), Error] {
+@test fn a_stream_is_read_value_by_value() -> ()! {
     let data = hx("01 a1 61 92 c3 c2 c0")
-    let mut pos: size = 0
-    let mut seen = List[string]()
+    let mut pos: int = 0
+    let mut seen = [string][]
     while pos < data.len() {
         let (v, end) = decode_prefix(data, pos)?
         seen.push(show(v))
@@ -242,16 +242,16 @@ fn refuses(h: string, want: string) {
     return Ok
 }
 
-@test fn encode_writes_what_decode_reads_back() -> Result[(), Error] {
-    let mut keys = List[Value]()
-    let mut vals = List[Value]()
+@test fn encode_writes_what_decode_reads_back() -> ()! {
+    let mut keys = [Value][]
+    let mut vals = [Value][]
     keys.push(Str("version"))
     vals.push(Int(65536 as i64))
     keys.push(Int(-1 as i64))
     vals.push(Bin(strings.to_bytes("\u{0}\u{1}")))
     keys.push(Str("when"))
     vals.push(Timestamp(seconds: 1764460800 as i64, nanos: 5 as u32))
-    let mut xs = List[Value]()
+    let mut xs = [Value][]
     xs.push(Float32(0.25 as f32))
     xs.push(Float64(-0.0))
     xs.push(Uint(18446744073709551615 as u64))

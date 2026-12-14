@@ -25,8 +25,8 @@ import "strings"
 import "sync"
 import "task"
 
-let queue_len: size = 32
-let max_line: size = 1024
+let queue_len: int = 32
+let max_line: int = 1024
 
 enum Cmd {
     Attach(id: int, out: chan string, ctx: context.Context)
@@ -51,7 +51,7 @@ struct Broker {
 fn (b: mut Broker) send(id: int, line: string) {
     let m = b.members.get(id) or return
     select {
-        m.out <- line.copy() => {}
+        m.out <- line => {}
         _ => {
             // m borrows b.members only, so b.slow is free to change.
             if !b.slow.contains(id) { b.slow.push(id) }
@@ -60,13 +60,13 @@ fn (b: mut Broker) send(id: int, line: string) {
 }
 
 fn (b: mut Broker) broadcast(room: string, line: string) {
-    let ids = (b.rooms.get(room) or return).copy()
+    let ids = (b.rooms.get(room) or return)
     for id in ids { b.send(id, line) }
 }
 
 fn (b: Broker) nick(id: int) -> string {
     return match b.members.get(id) {
-        Some(m) => m.nick.copy()
+        Some(m) => m.nick
         None    => "?"
     }
 }
@@ -80,9 +80,9 @@ fn (b: Broker) in_room(id: int, room: string) -> bool {
 
 // rooms_of lists a member's rooms, sorted: the map's order must not show.
 fn (b: Broker) rooms_of(id: int) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for room in b.rooms.keys() {
-        if b.in_room(id, room) { out.push(room.copy()) }
+        if b.in_room(id, room) { out.push(room) }
     }
     out.sort(fn(x, y) => x < y)
     return out
@@ -91,11 +91,11 @@ fn (b: Broker) rooms_of(id: int) -> List[string] {
 // leave takes a member out of a room; an empty room is forgotten.
 fn (b: mut Broker) leave(id: int, room: string) {
     let mut members = b.rooms.remove(room) or return
-    let mut kept = List[int]()
+    let mut kept = [int][]
     for m in members {
         if m != id { kept.push(m) }
     }
-    if kept.len() > 0 { b.rooms.insert(room.copy(), kept) }
+    if kept.len() > 0 { b.rooms.insert(room, kept) }
 }
 
 // remove forgets a member and tells its rooms. Closing the queue lets the
@@ -128,12 +128,12 @@ fn (b: mut Broker) rename(id: int, name: string) -> string {
         if b.nick(other) == name { return f"ERR nick {name} is taken" }
     }
     let m = b.members.remove(id) or return "ERR not attached"
-    let old = m.nick.copy()
-    b.members.insert(id, Member{ nick: name.copy(), out: m.out.copy(), ctx: m.ctx.copy() })
+    let old = m.nick
+    b.members.insert(id, Member{ nick: name, out: m.out, ctx: m.ctx.copy() })
     // Everyone who shares a room hears of it, once.
-    let mut told = List[int]()
+    let mut told = [int][]
     for room in b.rooms_of(id) {
-        for other in (b.rooms.get(room) or continue).copy() {
+        for other in (b.rooms.get(room) or continue) {
             if !told.contains(other) { told.push(other) }
         }
     }
@@ -152,9 +152,9 @@ fn (b: mut Broker) run(id: int, line: string) -> string {
         "JOIN"  => {
             if !valid_name(arg) { return "ERR JOIN needs a room name" }
             if b.in_room(id, arg) { return f"ERR already in {arg}" }
-            let mut members = b.rooms.remove(arg) or List[int]()
+            let mut members = b.rooms.remove(arg) or [int][]
             members.push(id)
-            b.rooms.insert(arg.copy(), members)
+            b.rooms.insert(arg, members)
             b.broadcast(arg, f"JOIN {arg} {b.nick(id)}")
             return f"OK joined {arg}"
         }
@@ -174,7 +174,7 @@ fn (b: mut Broker) run(id: int, line: string) -> string {
     }
 }
 
-fn (b: mut Broker) apply(cmd: own Cmd) {
+fn (b: mut Broker) apply(cmd: Cmd) {
     match own cmd {
         Attach(id, out, ctx) => {
             b.members.insert(id, Member{ nick: f"guest{id}", out: out, ctx: ctx })
@@ -196,7 +196,7 @@ fn (b: mut Broker) apply(cmd: own Cmd) {
 }
 
 fn broker(cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
-    let mut b = Broker{ members: Map[int, Member](), rooms: Map[string, List[int]](), slow: List[int]() }
+    let mut b = Broker{ members: [int, Member]{}, rooms: [string, List[int]]{}, slow: [int][] }
     loop {
         select {
             c = <-cmds => {
@@ -211,7 +211,7 @@ fn broker(cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
 }
 
 // post hands the broker a command unless the context is done first.
-fn post(cmds: chan Cmd, cmd: own Cmd, ctx: context.Context) -> bool {
+fn post(cmds: chan Cmd, cmd: Cmd, ctx: context.Context) -> bool {
     let mut sent = false
     select {
         cmds <- cmd => {
@@ -234,8 +234,8 @@ fn reader(id: int, conn: ref net.Conn, cmds: chan Cmd, ctx: context.Context, wg:
         pending = pending + chunk
         loop {
             let nl = strings.index(pending, "\n") or break
-            let line = pending[..nl].copy()
-            pending = pending[nl + 1..].copy()
+            let line = pending[..nl]
+            pending = pending[nl + 1..]
             if !post(cmds, Line(id: id, text: line), ctx) { break more }
         }
         if pending.len() > max_line { break }
@@ -285,13 +285,13 @@ fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sy
         let mine = context.with_cancel(ctx)
         conn.set_stop(mine.done())
         let out = chan string(queue_len)
-        if !post(cmds, Attach(id: id, out: out.copy(), ctx: mine.copy()), ctx) { break }
+        if !post(cmds, Attach(id: id, out: out, ctx: mine.copy()), ctx) { break }
         wg.add(2)
-        let shared = ref conn
-        let (rc, rcmds, rctx, rwg) = (shared.copy(), cmds.copy(), mine.copy(), wg.copy())
+        let handle = ref conn
+        let (rc, rcmds, rctx, rwg) = (handle.copy(), cmds, mine.copy(), wg.copy())
         conns.start(fn() { reader(id, rc, rcmds, rctx, rwg) })
         let wwg = wg.copy()
-        conns.start(fn() { writer(shared, out, mine, wwg) })
+        conns.start(fn() { writer(handle, out, mine, wwg) })
     }
     wg.done()
 }
@@ -299,15 +299,15 @@ fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sy
 // start runs a broker on the listener until ctx is done, its tasks in
 // the group tasks. The wait group counts every task, so wait() returns
 // once all of them have stopped.
-fn start(tasks: task.Group, l: own net.Listener, ctx: context.Context) -> (chan Cmd, sync.WaitGroup) {
+fn start(tasks: task.Group, l: net.Listener, ctx: context.Context) -> (chan Cmd, sync.WaitGroup) {
     let cmds = chan Cmd(64)
     let wg = sync.wait_group()
     let mut stopping = l
     stopping.set_stop(ctx.done())
     wg.add(2)
-    let (bcmds, bctx, bwg) = (cmds.copy(), ctx.copy(), wg.copy())
+    let (bcmds, bctx, bwg) = (cmds, ctx.copy(), wg.copy())
     tasks.start(fn() { broker(bcmds, bctx, bwg) })
-    let (acmds, actx, awg) = (cmds.copy(), ctx.copy(), wg.copy())
+    let (acmds, actx, awg) = (cmds, ctx.copy(), wg.copy())
     tasks.start(fn() { accept_loop(&stopping, acmds, actx, awg) })
     return (cmds, wg)
 }
@@ -338,34 +338,34 @@ fn (c: mut Client) call(line: string) -> Result[(), io.Error] {
 }
 
 fn connect(addr: string, name: string) -> Result[Client, io.Error] {
-    let mut c = Client{ name: name.copy(), conn: io.buffered(net.dial(addr)?), got: List[string]() }
+    let mut c = Client{ name: name, conn: io.buffered(net.dial(addr)?), got: [string][] }
     c.listen()
     c.call(f"NICK {name}")?
     return Ok(c)
 }
 
 // play runs a script: each step is a client's number and its command.
-fn play[N: size](clients: mut List[Client], script: [N](int, string)) -> Result[(), io.Error] {
+fn play[N: int](clients: mut List[Client], script: [N](int, string)) -> Result[(), io.Error] {
     for (who, line) in script {
-        let mut c = clients.remove(who as size)
+        let mut c = clients.remove(who as int)
         c.call(line)?
-        clients.insert(who as size, c)
+        clients.insert(who as int, c)
     }
     return Ok
 }
 
-fn selftest() -> Result[(), Error] {
+fn selftest() -> ()! {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let tasks = task.group()
     let (cmds, wg) = start(tasks, l, ctx)
-    let mut clients = List[Client]()
+    let mut clients = [Client][]
     for name in ["bob", "alice", "carol"] { clients.push(connect(addr, name)?) }
     // Nobody reads for this member: the fifth line due overflows its queue.
     let mute_ctx = context.with_cancel(ctx)
     let mute = chan string(4)
-    cmds <- Attach(id: 99, out: mute.copy(), ctx: mute_ctx.copy())
+    cmds <- Attach(id: 99, out: mute, ctx: mute_ctx.copy())
     cmds <- Line(id: 99, text: "JOIN lobby")
     play(&clients, [
         (1, "JOIN lobby"),
@@ -400,33 +400,33 @@ fn selftest() -> Result[(), Error] {
     clients.push(carol)
     clients.sort(fn(a, b) => a.name < b.name)
     for c in clients {
-        print(f"== {c.name}")
-        for line in c.got { print(f"  {line}") }
+        println(f"== {c.name}")
+        for line in c.got { println(f"  {line}") }
     }
     let mut queued = 0
     while let Some(_) = <-mute { queued += 1 }
-    print(f"slow member: {queued} lines queued, then dropped: {mute_ctx.is_done()}")
-    print("after shutdown: every task stopped")
+    println(f"slow member: {queued} lines queued, then dropped: {mute_ctx.is_done()}")
+    println("after shutdown: every task stopped")
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
-    let mode = (args.get(1) or "").copy()
+    let mode = (args.get(1) or "")
     if args.len() == 2 && mode == "selftest" { return selftest() }
     if args.len() != 3 || mode != "serve" {
-        eprint("usage: chat serve PORT | chat selftest")
+        eprintln("usage: chat serve PORT | chat selftest")
         os.exit(2)
     }
     let ctx = context.with_cancel(context.background())
     let l = net.listen(f"127.0.0.1:{args.get(2) or "0"}")?
-    print(f"chat: serving on {l.addr()}")
+    println(f"chat: serving on {l.addr()}")
     let tasks = task.group()
     let (_, wg) = start(tasks, l, ctx)
     let interrupt = os.notify(os.Signal.Interrupt)
     discard <-interrupt
     ctx.cancel()
     wg.wait()
-    print("chat: stopped")
+    println("chat: stopped")
     return Ok
 }

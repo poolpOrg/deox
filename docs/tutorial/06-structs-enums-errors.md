@@ -34,7 +34,7 @@ fn (e: BankError) message() -> string {
     }
 }
 
-fn (a: Account) describe() -> string { return f"{a.owner}: {a.balance}" }
+fn (a: Account) describe() -> string => f"{a.owner}: {a.balance}"
 
 fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
     match c {
@@ -45,15 +45,15 @@ fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
             }
             a.balance -= amount
         }
-        Rename(to)       => a.owner = to.copy()
+        Rename(to)       => a.owner = to
         Close            => return Err(Closed)
     }
     return Ok
 }
 
 fn amount(text: string) -> Result[int, BankError] {
-    let n = strings.parse_int(text) or return Err(BadAmount(text: text.copy()))
-    if n <= 0 { return Err(BadAmount(text: text.copy())) }
+    let n = strings.parse_int(text) or return Err(BadAmount(text: text))
+    if n <= 0 { return Err(BadAmount(text: text)) }
     return Ok(n)
 }
 
@@ -64,9 +64,9 @@ fn Command.parse(line: string) -> Result[Command, BankError] {
     return match verb {
         "deposit"  => Ok(Deposit(amount: amount(arg)?))
         "withdraw" => Ok(Withdraw(amount: amount(arg)?))
-        "rename"   => Ok(Rename(to: arg.copy()))
+        "rename"   => Ok(Rename(to: arg))
         "close"    => Ok(Close)
-        other      => Err(UnknownCommand(word: other.copy()))
+        other      => Err(UnknownCommand(word: other))
     }
 }
 
@@ -80,15 +80,15 @@ fn main() {
     let mut acct = Account{ owner: "ada", balance: 100 }
     for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
         match run(&acct, line) {
-            Ok(_)  => print(f"{line}: ok, {acct.describe()}")
-            Err(e) => print(f"{line}: {e.message()}")
+            Ok(_)  => println(f"{line}: ok, {acct.describe()}")
+            Err(e) => println(f"{line}: {e.message()}")
         }
     }
 
     let missing: Option[int] = None
     let n = missing or 7
     if let Some(v) = strings.parse_int("42") {
-        print(f"parsed {v}, default {n}")
+        println(f"parsed {v}, default {n}")
     }
 }
 ```
@@ -156,11 +156,11 @@ struct Money {
     cents: i64
 }
 
-fn (a: Money) add(b: Money) -> Money { return Money{ cents: a.cents + b.cents } }
+fn (a: Money) add(b: Money) -> Money => Money{ cents: a.cents + b.cents }
 
-fn (a: Money) neg() -> Money { return Money{ cents: -a.cents } }
+fn (a: Money) neg() -> Money => Money{ cents: -a.cents }
 
-fn (m: Money) format() -> string { return f"{m.cents / 100}.{m.cents % 100:02}" }
+fn (m: Money) format() -> string => f"{m.cents / 100}.{m.cents % 100:02}"
 
 enum Order {
     Open(items: int, total: Money)
@@ -184,24 +184,24 @@ fn add_item(o: mut Order, price: Money) {
             total += price
         }
         Paid(_)            => { }
-        Cancelled          => o = Open(items: 1, total: price.copy())
+        Cancelled          => o = Open(items: 1, total: price)
     }
 }
 
 fn main() {
-    print(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
+    println(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
 
     let coffee = Money{ cents: 350 }
     let tip = Money{ cents: 50 }
-    print(f"{coffee + tip} and back: {coffee + tip + -tip}")
+    println(f"{coffee + tip} and back: {coffee + tip + -tip}")
 
     let mut order = Order.Cancelled
     add_item(&order, coffee)
     add_item(&order, tip)
     if let Open(items, total) = order {
-        print(f"{items} items, {total}")
+        println(f"{items} items, {total}")
     }
-    print(f"an i8 holds {i8.min} to {i8.max}")
+    println(f"an i8 holds {i8.min} to {i8.max}")
 }
 ```
 
@@ -229,8 +229,15 @@ of the type, borrowed, and a new value of it returned. `-tip` is
 `neg`, and `total += price` is `total = total + price`. Arithmetic
 that can fail, a method that returns a `Result`, stays a method call.
 
+Equality, ordering, hashing and formatting need no method: a struct or
+an enum whose fields have them has them too. Without its `format()`,
+`f"{total}"` would print `Money{cents: 400}`, and `Order` values
+compare with `==` and `<`, variant by variant and then field by field.
+`Money` declares `format()` because a price reads better as `4.00`;
+a declared method replaces the derived one.
+
 Every numeric type has its limits as constants: `i8.min`, `u32.max`,
-`f64.epsilon`.
+`float.epsilon`.
 
 ## There is no null
 
@@ -275,7 +282,9 @@ payload is that type, so no conversion is written. And when the caller
 does not care which error it was, the function returns
 `Result[T, Error]`: `Error` is the boxed interface that anything with a
 `message()` satisfies, and `.wrap("while loading")` adds context on the
-way out. `fn main() -> Result[(), Error]` prints the error and exits
+way out. A caller that does care reads it back: `err as? ParseError`
+is the error itself when it is one, and `errors.find[ParseError](err)`
+looks through the wraps for it. `fn main() -> Result[(), Error]` prints the error and exits
 with a non-zero status. The last chapter uses all of this;
 [`examples/errors.dx`](../../examples/errors.dx) is a tour of it.
 

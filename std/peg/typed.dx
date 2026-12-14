@@ -10,8 +10,8 @@
 //   struct Sum { first: Num, rest: List[Term] }
 //   struct Term { op: string, num: Num }
 //   struct Num { digits: string }
-//   fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-//   fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+//   fn Term.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+//   fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 //
 //   let sum = peg.decode[Sum](tree, input)?
 //
@@ -47,14 +47,14 @@
 // change the field.
 
 /// A type that makes itself from a node, which decode then takes as a
-/// field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }.
+/// field: fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }.
 pub interface Decode {
     /// The value node n of t describes, or a Mismatch whose path is from n.
-    fn Self.decode_peg(t: Tree, n: size, input: string) -> Result[Self, Error]
+    fn Self.decode_peg(t: Tree, n: int, input: string) -> Self!
 }
 
 /// The T that the tree's root describes: from_node at the root.
-pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -> Result[T, Error] {
+pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -> T! {
     return from_node(t, t.root(), input)
 }
 
@@ -62,12 +62,12 @@ pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] |
 /// labelled with its peg tag or its own name. A child that is missing,
 /// or given more times than the field takes, is a Mismatch that names
 /// it as a path from n: "rest[1].op".
-pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -> Result[T, Error] {
+pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: int, input: string) -> T! {
     return Ok(T{
         for f in fields[T] {
             let key = f.tag("peg") or f.name
-            let ns = if key == "-" { List[size]() } else { t.children_labelled(n, key) }
-            let path = if key == "-" { f.name.copy() } else { key.copy() }
+            let ns = if key == "-" { [int][] } else { t.children_labelled(n, key) }
+            let path = if key == "-" { f.name } else { key }
             f: match type f.type {
                 string            => t.text(single(t, n, path, key, ns)?, input)
                 bool              => ns.len() > 0
@@ -75,12 +75,12 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
                     Ok(x)  => x
                     Err(e) => return Err(within(path, e))
                 }
-                Option[string]    => match optional(t, n, path, key, ns)? {
+                string?           => match optional(t, n, path, key, ns)? {
                     Some(c) => Some(t.text(c, input))
                     None    => None
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for c in ns { out.push(t.text(c, input)) }
                     out
                 }
@@ -92,7 +92,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
                     None    => None
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, c) in enumerate(ns.into_iter()) {
                         match E.decode_peg(t, c, input) {
                             Ok(x)  => out.push(x)
@@ -111,7 +111,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
 /// a named field from the child's children with its name, an unnamed
 /// one from the child itself. A node with no such child is a Mismatch
 /// that lists the labels it wants.
-pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -> Result[T, Error] {
+pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: int, input: string) -> T! {
     for c in t.children(n) {
         let l = t.label(c)
         for v in variants[T] {
@@ -119,8 +119,8 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                 return Ok(v{
                     for p in fields[v] {
                         let unnamed = is_unnamed(p.name)
-                        let path = if unnamed { v.name.copy() } else { f"{v.name}.{p.name}" }
-                        let mut ns = List[size]()
+                        let path = if unnamed { v.name } else { f"{v.name}.{p.name}" }
+                        let mut ns = [int][]
                         if unnamed { ns.push(c) } else { ns = t.children_labelled(c, p.name) }
                         p: match type p.type {
                             string            => t.text(single(t, c, path, p.name, ns)?, input)
@@ -129,12 +129,12 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                                 Ok(x)  => x
                                 Err(e) => return Err(within(path, e))
                             }
-                            Option[string]    => match optional(t, c, path, p.name, ns)? {
+                            string?           => match optional(t, c, path, p.name, ns)? {
                                 Some(x) => Some(t.text(x, input))
                                 None    => None
                             }
                             List[string]      => {
-                                let mut out = List[string]()
+                                let mut out = [string][]
                                 for x in ns { out.push(t.text(x, input)) }
                                 out
                             }
@@ -146,7 +146,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                                 None    => None
                             }
                             List[E: Decode]   => {
-                                let mut out = List[E]()
+                                let mut out = [E][]
                                 for (i, x) in enumerate(ns.into_iter()) {
                                     match E.decode_peg(t, x, input) {
                                         Ok(y)  => out.push(y)
@@ -161,14 +161,14 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
             }
         }
     }
-    let mut names = List[string]()
-    for v in variants[T] { names.push(v.name.copy()) }
-    let mut alts = strbuf()
+    let mut names = [string][]
+    for v in variants[T] { names.push(v.name) }
+    let mut alts = ""
     for i in 0..names.len() {
         if i > 0 { alts.push(" / ") }
         alts.push(f"{names.get(i) or ""}:...")
     }
-    return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts.into_string()}"))
+    return Err(Mismatch(path: "", msg: f"is {what(t, n)}, with no child labelled {one_of(names)}; label each alternative of its rule with a variant's name, {alts}"))
 }
 
 /// For a node that %prec made for an operator, the left operand, the
@@ -177,11 +177,11 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
 /// own way. An AST holds its operands behind a ref, which decode cannot
 /// make, so E's decode_peg is written by hand around this:
 ///
-///   fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Expr, peg.Error] {
+///   fn Expr.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Expr, peg.Error] {
 ///       if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
 ///       return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
 ///   }
-pub fn from_binary[E: Decode](t: Tree, n: size, input: string) -> Result[Option[(E, string, E)], Error] {
+pub fn from_binary[E: Decode](t: Tree, n: int, input: string) -> (E, string, E)?! {
     let op = t.child(n, "op") or return Ok(None)
     let l = single(t, n, "left", "left", t.children_labelled(n, "left"))?
     let r = single(t, n, "right", "right", t.children_labelled(n, "right"))?
@@ -203,7 +203,7 @@ fn is_unnamed(name: string) -> bool {
 }
 
 // What node n is, for a message: its rule, or its label.
-fn what(t: Tree, n: size) -> string {
+fn what(t: Tree, n: int) -> string {
     let r = t.rule(n)
     if r != "" { return r }
     let l = t.label(n)
@@ -213,31 +213,31 @@ fn what(t: Tree, n: size) -> string {
 
 // The one child in ns, the children of n labelled key, for the field
 // at path that takes exactly one.
-fn single(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Result[size, Error] {
+fn single(t: Tree, n: int, path: string, key: string, ns: List[int]) -> int! {
     if ns.len() == 1 { return Ok(ns.get(0) or 0) }
     if ns.len() == 0 {
         if key == "-" {
-            return Err(Mismatch(path: path.copy(), msg: "is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node"))
+            return Err(Mismatch(path: path, msg: "is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node"))
         }
-        return Err(Mismatch(path: path.copy(), msg: f"is missing: {what(t, n)} has no child labelled {key}; label one in the grammar, {key}:..., or make the field an Option"))
+        return Err(Mismatch(path: path, msg: f"is missing: {what(t, n)} has no child labelled {key}; label one in the grammar, {key}:..., or make the field an Option"))
     }
     return Err(many(t, n, path, key, ns))
 }
 
 // The child in ns, if there is one, for an Option field at path.
-fn optional(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Result[Option[size], Error] {
+fn optional(t: Tree, n: int, path: string, key: string, ns: List[int]) -> int?! {
     if ns.len() > 1 { return Err(many(t, n, path, key, ns)) }
     return Ok(ns.get(0))
 }
 
-fn many(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Error {
-    return Mismatch(path: path.copy(), msg: f"is given {ns.len()} times: {what(t, n)} has {ns.len()} children labelled {key}, and the field takes one; make it a List")
+fn many(t: Tree, n: int, path: string, key: string, ns: List[int]) -> Error {
+    return Mismatch(path: path, msg: f"is given {ns.len()} times: {what(t, n)} has {ns.len()} children labelled {key}, and the field takes one; make it a List")
 }
 
 // The error e, met at path inside a node.
-fn within(path: string, e: own Error) -> Error {
+fn within(path: string, e: Error) -> Error {
     return match own e {
-        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if inner[0] == '[' { path + inner } else { path + "." + inner }, msg: msg)
+        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path } else if inner[0] == '[' { path + inner } else { path + "." + inner }, msg: msg)
         other                => other
     }
 }
@@ -259,7 +259,7 @@ pub fn check[T: fields[string | bool | Decode | Option[string] | List[string] | 
         let takes: int = match type f.type {
             string            => 1
             Decode            => 1
-            Option[string]    => 2
+            string?           => 2
             Option[E: Decode] => 2
             _                 => 0
         }
@@ -292,7 +292,7 @@ fn check_field(shapes: List[Shape], rule: string, field: string, key: string, ta
     if i < 0 {
         panic(f"peg: {rule} gives no child labelled {key}, which the field {field} reads; label one in the grammar, {key}:..., or tag the field @tag(\"peg\", \"-\")")
     }
-    let (lo, hi) = match shapes.get(i as size) {
+    let (lo, hi) = match shapes.get(i as int) {
         Some(s) => (s.min, s.max)
         None    => (0, 0)
     }

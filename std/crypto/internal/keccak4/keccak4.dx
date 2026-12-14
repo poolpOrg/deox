@@ -24,9 +24,9 @@
 // one block, which every caller's is.
 
 /// The rate of SHAKE128 in bytes.
-pub let shake128_rate: size = 168
+pub let shake128_rate: int = 168
 /// The rate of SHAKE256 in bytes.
-pub let shake256_rate: size = 136
+pub let shake256_rate: int = 136
 
 // The constant xored into the first lane at the end of each round.
 let round_constants: [24]u64 = [
@@ -42,17 +42,17 @@ let round_constants: [24]u64 = [
 /// in turn.
 pub struct State {
     a: [25]Simd[Secret[u64], 4]
-    rate: size
+    rate: int
 }
 
 /// The four streams SHAKE(seed ‖ suffixes[k][0..n]) for k in 0..4, of
 /// SHAKE128 for a rate of 168 and SHAKE256 for 136. The seed and a
 /// suffix fit one block with the padding: seed.len() + n < rate.
-pub fn absorb(rate: size, seed: []Secret[u8], suffixes: [4][2]u8, n: size) -> State {
+pub fn absorb(rate: int, seed: []Secret[u8], suffixes: [4][2]u8, n: int) -> State {
     let mut a = [25]Simd[Secret[u64], 4]{}
     let len = seed.len() + n
     assert(len < rate, "the seed and its suffix fit one block")
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         let mut block = [168]Secret[u8]{}
         for i in 0..seed.len() { block[i] = seed[i] }
         for i in 0..n { block[seed.len() + i] = suffixes[k][i] }
@@ -61,7 +61,7 @@ pub fn absorb(rate: size, seed: []Secret[u8], suffixes: [4][2]u8, n: size) -> St
         block[rate - 1] = block[rate - 1] | 0x80
         for i in 0..rate / 8 {
             let mut w: Secret[u64] = 0
-            for j in 0..8 as size { w = w | (block[8 * i + j] as u64 << (8 * j) as u64) }
+            for j in 0..8 as int { w = w | (block[8 * i + j] as u64 << (8 * j) as u64) }
             a[i][k] = w
         }
     }
@@ -73,9 +73,9 @@ pub fn (s: mut State) squeeze(out: mut [4][168]Secret[u8]) {
     permute(&s.a)
     for i in 0..s.rate / 8 {
         let v = s.a[i]
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let w = v[k]
-            for j in 0..8 as size { out[k][8 * i + j] = u8.truncate(w >> (8 * j) as u64) }
+            for j in 0..8 as int { out[k][8 * i + j] = u8.truncate(w >> (8 * j) as u64) }
         }
     }
 }
@@ -85,9 +85,9 @@ pub fn (s: mut State) squeeze_public(out: mut [4][168]u8) {
     permute(&s.a)
     for i in 0..s.rate / 8 {
         let v = s.a[i]
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let w = declassify(v[k])
-            for j in 0..8 as size { out[k][8 * i + j] = u8.truncate(w >> (8 * j) as u64) }
+            for j in 0..8 as int { out[k][8 * i + j] = u8.truncate(w >> (8 * j) as u64) }
         }
     }
 }

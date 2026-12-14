@@ -6,25 +6,25 @@ import "encoding/yaml"
 import "os"
 import "os/process"
 
-fn head() -> Result[string, Error] {
-    let mut args = List[string]()
+fn head() -> string! {
+    let mut args = [string][]
     args.push("rev-parse")
     args.push("--short")
     args.push("HEAD")
     let out = process.run("git", args)?  // no shell: each argument is one argument
-    if out.status != 0 { eprint(out.stderr) }
-    return Ok(out.stdout.copy())
+    if out.status != 0 { eprintln(out.stderr) }
+    return Ok(out.stdout)
 }
 
 // Command literals: split into words when built, each {x} exactly one
 // argument, whatever it holds. No shell runs.
-fn backup(out: string, dir: string, files: List[string]) -> Result[string, Error] {
+fn backup(out: string, dir: string, files: List[string]) -> string! {
     process.command("tar -czf {out} -C {dir} {..files}").run()?
     let head = process.command("git rev-parse --short HEAD").output()?
     return Ok(head)
 }
 
-fn unpack(path: string) -> Result[(), Error] {
+fn unpack(path: string) -> ()! {
     let f = os.open(path)?
     let mut r = tar.reader(f)
     discard tar.extract(&r, "dest", tar.options())?  // refuses ../ and absolute names
@@ -33,8 +33,8 @@ fn unpack(path: string) -> Result[(), Error] {
 
 // journalctl -u app | grep -c ERROR > count.txt, with no shell: a stage
 // that fails is the error, its status and its last line of stderr.
-fn errors_today() -> Result[(), Error] {
-    let mut stages = List[process.Command]()
+fn errors_today() -> ()! {
+    let mut stages = [process.Command][]
     stages.push(process.command("journalctl", argv(["-u", "app", "--since", "today"])))
     let mut grep = process.command("grep", argv(["-c", "ERROR"]))
     grep.stdout = process.Stream.File("count.txt")
@@ -44,15 +44,15 @@ fn errors_today() -> Result[(), Error] {
 }
 
 fn argv(xs: []string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for x in xs {
-        out.push(x.copy())
+        out.push(x)
     }
     return out
 }
 
-fn main() -> Result[(), Error] {
-    print(head()?)
+fn main() -> ()! {
+    println(head()?)
     unpack("backup.tar")?
     errors_today()?
     return Ok
@@ -65,17 +65,15 @@ struct Server {
     pub host: string
     pub port: int
     @tag("toml", "max-conns")
-    pub max_conns: Option[int]
+    pub max_conns: int?
 }
 
-fn server(path: string) -> Result[Server, Error] {
-    return Ok(toml.decode[Server](os.read_file(path)?)?)
-}
+fn server(path: string) -> Server! => Ok(toml.decode[Server](os.read_file(path)?)?)
 
 // The kind of each document of a manifest, as kubectl apply reads them.
 // YAML 1.2's core schema: yes, on and NO are strings, not booleans.
-fn kinds(text: string) -> Result[List[string], Error] {
-    let mut out = List[string]()
+fn kinds(text: string) -> List[string]! {
+    let mut out = [string][]
     for doc in yaml.parse_all(text)? {
         match doc.get("kind") {
             Some(k) => out.push(k.as_string() or "?")

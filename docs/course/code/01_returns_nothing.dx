@@ -1,0 +1,5 @@
+fn double(n: int) -> int {
+    n * 2
+}
+
+fn main() => println(f"{double(21)}")

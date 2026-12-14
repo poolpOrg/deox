@@ -22,6 +22,15 @@ func isView(t types.Type) bool {
 	return arenaView(t)
 }
 
+// isSlice reports whether t is a slice, []T, and not what an arena made.
+func isSlice(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := types.Underlying(t).(*types.Slice)
+	return ok
+}
+
 // arenaView reports whether t is `borrow T` or `Option[borrow T]`.
 func arenaView(t types.Type) bool { return types.IsArenaView(t) }
 
@@ -68,7 +77,7 @@ func (c *Checker) noViewIn(t types.Type, where string, pos token.Pos) bool {
 		return true
 	}
 	if !holdsSlice(t) {
-		c.errorf(pos, "%s holds a borrow of what an arena made and cannot be kept in %s (SPEC §2.2): only a value of the same arena may hold one, and only the arena's scope may use it (docs/arenas.md)", t, where)
+		c.chapterf(chapterArenas, pos, "%s holds a borrow of what an arena made and cannot be kept in %s (SPEC §2.2): only a value of the same arena may hold one, and only the arena's scope may use it", t, where)
 		return false
 	}
 	c.errorf(pos, "a slice is a borrow of the storage it views and cannot be kept in %s (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used", where)

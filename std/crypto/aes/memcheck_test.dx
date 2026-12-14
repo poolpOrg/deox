@@ -8,9 +8,9 @@ import "internal/ct"
 @test fn memcheck_modes() {
     for k in [16, 24, 32] {
         for n in [0, 1, 16, 17, 64, 256, 300] {
-            let key = ct.bytes(1, k as size)
+            let key = ct.bytes(1, k as int)
             let iv = ct.bytes(2, 16)
-            let msg = ct.bytes(3, n as size)
+            let msg = ct.bytes(3, n as int)
             ct.poison(key)
             ct.poison(msg)
             let c = new(key) or panic("a key")

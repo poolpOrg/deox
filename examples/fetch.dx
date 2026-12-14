@@ -82,9 +82,7 @@ fn (g: Gauge) enter() {
     }
 }
 
-fn (g: Gauge) leave() {
-    g.now.add(-1)
-}
+fn (g: Gauge) leave() => g.now.add(-1)
 
 // attempt is one GET under its own deadline.
 fn attempt(url: string, timeout: time.Duration) -> Verdict {
@@ -106,7 +104,7 @@ fn check(url: string, opts: Options) -> Row {
     let mut tries = 1
     loop {
         let verdict = attempt(url, opts.timeout)
-        if !verdict.retryable() || tries >= opts.tries { return Row{ url: url.copy(), verdict: verdict, tries: tries } }
+        if !verdict.retryable() || tries >= opts.tries { return Row{ url: url, verdict: verdict, tries: tries } }
         time.sleep(wait)
         wait = wait * 2
         tries += 1
@@ -114,7 +112,7 @@ fn check(url: string, opts: Options) -> Row {
 }
 
 // checker waits for a slot, checks, and gives the slot back.
-fn checker(url: own string, opts: own Options, slots: own chan (), gauge: own Gauge, rows: own chan Row) {
+fn checker(url: string, opts: Options, slots: chan (), gauge: Gauge, rows: chan Row) {
     slots <- ()
     gauge.enter()
     let row = check(url, opts)
@@ -126,15 +124,15 @@ fn checker(url: own string, opts: own Options, slots: own chan (), gauge: own Ga
 // check_all checks every URL with at most opts.jobs in flight and
 // returns the rows sorted by URL, with the most that were in flight.
 fn check_all(urls: List[string], opts: Options) -> (List[Row], int) {
-    let slots = chan ()(opts.jobs as size)
+    let slots = chan ()(opts.jobs as int)
     let rows = chan Row(urls.len())
     let gauge = Gauge{ now: sync.atomic(0), peak: sync.atomic(0) }
-    let mut out = List[Row]()
+    let mut out = [Row][]
     with s = task.scope() {
         for u in urls {
-            let url = u.copy()
+            let url = u
             s.start(fn() {
-                checker(url.copy(), opts.copy(), slots.copy(), gauge.copy(), rows.copy())
+                checker(url, opts, slots, gauge.copy(), rows)
                 return Ok
             })
         }
@@ -150,14 +148,14 @@ fn check_all(urls: List[string], opts: Options) -> (List[Row], int) {
 
 // table renders the rows in columns as wide as their widest cell.
 fn table(rows: List[Row]) -> List[string] {
-    let mut w_url: size = 3
-    let mut w_result: size = 6
+    let mut w_url: int = 3
+    let mut w_result: int = 6
     for r in rows {
         if r.url.len() > w_url { w_url = r.url.len() }
         let result = r.verdict.format()
         if result.len() > w_result { w_result = result.len() }
     }
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push(f"{strings.pad_right("URL", w_url, " ")}  {strings.pad_right("RESULT", w_result, " ")}  TRIES")
     let mut good = 0
     for r in rows {
@@ -198,7 +196,7 @@ fn (s: Site) handle(req: http.Request) -> http.Response {
     return http.response(404, "not found")
 }
 
-fn selftest() -> Result[(), Error] {
+fn selftest() -> ()! {
     let ctx = context.with_cancel(context.background())
     let site = Site{ flaky: sync.atomic(0) }
     let l = net.listen("127.0.0.1:0")?
@@ -210,21 +208,21 @@ fn selftest() -> Result[(), Error] {
     let served = site.copy()
     let stop = ctx.copy()
     server.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve_ctx(l, served.copy(), stop.copy()) }
+        if let Some(ln) = slot.take() { discard http.serve_ctx(ln, served.copy(), stop.copy()) }
     })
 
-    let mut urls = List[string]()
+    let mut urls = [string][]
     for path in ["/slow", "/fast/c", "/missing", "/flaky", "/fast/a", "/fast/b", "/fast/d"] { urls.push(base + path) }
     urls.push("ftp://files.invalid/readme")
     urls.push("http://")
     let opts = Options{ jobs: 3, timeout: 80 * time.millisecond, tries: 3, backoff: 10 * time.millisecond }
     let (rows, peak) = check_all(urls, opts)
     // The port differs from run to run; the table is printed without it.
-    let mut shown = List[Row]()
-    for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict.copy(), tries: r.tries }) }
-    for line in table(shown) { print(line) }
-    print(f"all ok: {all_ok(rows)}")
-    print(f"3 at a time: never more than 3 in flight: {peak >= 1 && peak <= 3}, /flaky was asked {site.flaky.load()} times")
+    let mut shown = [Row][]
+    for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict, tries: r.tries }) }
+    for line in table(shown) { println(line) }
+    println(f"all ok: {all_ok(rows)}")
+    println(f"3 at a time: never more than 3 in flight: {peak >= 1 && peak <= 3}, /flaky was asked {site.flaky.load()} times")
 
     // One at a time must find the same, and never overlap.
     site.flaky.store(0)
@@ -236,19 +234,19 @@ fn selftest() -> Result[(), Error] {
         let verdicts_agree = a.verdict.format() == b.verdict.format()
         if a.url != b.url || a.tries != b.tries || !verdicts_agree { same = false }
     }
-    print(f"1 at a time: the same table: {same}, most in flight: {alone}")
+    println(f"1 at a time: the same table: {same}, most in flight: {alone}")
 
     // Two tries are not enough for /flaky, and nothing is retried when one is all there is.
     site.flaky.store(0)
-    let mut one = List[string]()
+    let mut one = [string][]
     one.push(base + "/flaky")
     let (short, _) = check_all(one, Options{ jobs: 1, timeout: opts.timeout, tries: 2, backoff: opts.backoff })
-    for r in short { print(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }
+    for r in short { println(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }
     ctx.cancel()
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" { return selftest() }
     let mut flags = flag.set("fetch", "check URLs over HTTP, several at a time")
@@ -259,11 +257,11 @@ fn main() -> Result[(), Error] {
     flags.parse_or_exit(args)
     let opts = Options{ jobs: flags.get_int("jobs"), timeout: flags.get_duration("timeout"), tries: flags.get_int("tries"), backoff: flags.get_duration("backoff") }
     if opts.jobs < 1 || opts.tries < 1 || flags.rest().len() == 0 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
     let (rows, _) = check_all(flags.rest(), opts)
-    for line in table(rows) { print(line) }
+    for line in table(rows) { println(line) }
     if !all_ok(rows) { os.exit(1) }
     return Ok
 }

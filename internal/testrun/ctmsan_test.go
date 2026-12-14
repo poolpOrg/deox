@@ -37,7 +37,7 @@ var msanFrame = regexp.MustCompile(`#\d+ 0x[0-9a-f]+ in \S+ (\S+\.dx):(\d+)`)
 
 // ctMsan runs the tests of the package at dir whose names match run,
 // built with clang under MemorySanitizer at the release level, with
-// lines. It returns, for each test, the place in deoxlang source of
+// lines. It returns, for each test, the place in deox source of
 // each report (the innermost frame that is one, or "" when none is),
 // and the tests that failed.
 func ctMsan(t *testing.T, std, dir, run string) (map[string][]string, []string) {
@@ -181,7 +181,7 @@ func TestCtMsan(t *testing.T) {
 				t.Errorf("%s: nothing reported in ct_test.dx: %v", test, reports[test])
 			}
 		}
-		for _, test := range []string{"marks_change_no_value", "masked_is_quiet"} {
+		for _, test := range []string{"marks_change_no_value", "masked_is_quiet", "masked_lanes_are_quiet", "masked_moves_are_quiet"} {
 			if len(reports[test]) > 0 {
 				t.Errorf("%s: %v, want no report", test, reports[test])
 			}
@@ -190,6 +190,24 @@ func TestCtMsan(t *testing.T) {
 			if test != "leaks_by_branch" && test != "leaks_by_index" {
 				t.Errorf("%s failed", test)
 			}
+		}
+	})
+	// std/internal/strbuf's room poisons the bytes it gives (#1459): a
+	// byte committed without having been written is reported where it
+	// is read, and bytes written in full are quiet. open512 stores its
+	// turns through it, so this is what holds a byte it failed to write.
+	t.Run("strbuf", func(t *testing.T) {
+		t.Parallel()
+		reports, _ := ctMsan(t, std, filepath.Join(std, "internal/strbuf"), "^memcheck_")
+		found := false
+		for _, at := range reports["memcheck_room_unwritten_is_reported"] {
+			found = found || strings.Contains(at, "internal/strbuf/memcheck_test.dx:")
+		}
+		if !found {
+			t.Errorf("memcheck_room_unwritten_is_reported: nothing reported in memcheck_test.dx: %v", reports["memcheck_room_unwritten_is_reported"])
+		}
+		if r := reports["memcheck_room_written_is_quiet"]; len(r) > 0 {
+			t.Errorf("memcheck_room_written_is_quiet: %v, want no report", r)
 		}
 	})
 	// What the kernels see: the CPU's features less what DEOX_CPU takes
@@ -305,8 +323,8 @@ func plantedStd(t *testing.T, std, fn string) string {
 		t.Fatalf("no loop in %s of %s", fn, kernel)
 	}
 	in += at + len(loop)
-	s = s[:at] + "let mut PLANTED = [256]u8{}\n\n" + s[at:in] + "        PLANTED[rk[1][5] as size] = 1\n" + s[in:]
-	s += "\npub fn planted() -> u64 {\n    let mut n: u64 = 0\n    for i in 0..256 as size { n += PLANTED[i] as u64 }\n    return n\n}\n"
+	s = s[:at] + "let mut PLANTED = [256]u8{}\n\n" + s[at:in] + "        PLANTED[rk[1][5] as int] = 1\n" + s[in:]
+	s += "\npub fn planted() -> u64 {\n    let mut n: u64 = 0\n    for i in 0..256 as int { n += PLANTED[i] as u64 }\n    return n\n}\n"
 	if err := os.WriteFile(kernel, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +338,7 @@ func plantedStd(t *testing.T, std, fn string) string {
 	if !strings.Contains(s, "crypto/internal/aesgcm_hw") || end < 0 {
 		t.Fatalf("cannot read the planted array from %s", test)
 	}
-	s = s[:end] + "    print(f\"planted {aesgcm_hw.planted()}\")\n}\n"
+	s = s[:end] + "    println(f\"planted {aesgcm_hw.planted()}\")\n}\n"
 	if err := os.WriteFile(test, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}

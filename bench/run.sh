@@ -87,13 +87,13 @@ set -- $(measure "$OUT/wc_go")
 row "Go (go build)" "$g_t" "$(size_of "$OUT/wc_go")" "$(size_of "$OUT/wc_go.stripped")" "$1" "$2"
 cp "$OUT/last.out" "$OUT/go.out"
 
-# deoxlang: the compiler itself is built untimed; the timed step is
+# deox: the compiler itself is built untimed; the timed step is
 # check + C generation + cc, which is what a user waits for.
 (cd .. && go build -o "$OUT/deox" ./cmd/deox)
 a_t=$(wall "$OUT/deox" build -o "$OUT/wc_dx" wordcount/deox/wordcount.dx)
 cp "$OUT/wc_dx" "$OUT/wc_dx.stripped" && strip "$OUT/wc_dx.stripped"
 set -- $(measure "$OUT/wc_dx")
-row "deoxlang (deox build)" "$a_t" "$(size_of "$OUT/wc_dx")" "$(size_of "$OUT/wc_dx.stripped")" "$1" "$2"
+row "deox (deox build)" "$a_t" "$(size_of "$OUT/wc_dx")" "$(size_of "$OUT/wc_dx.stripped")" "$1" "$2"
 cp "$OUT/last.out" "$OUT/deox.out"
 
 # Every implementation must agree on the total.

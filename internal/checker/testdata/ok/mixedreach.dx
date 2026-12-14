@@ -7,23 +7,23 @@ struct P {
 }
 
 fn strs(n: int) -> List[string] {
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for i in 0..n { xs.push(f"made-{n}-{i}") }
     return xs
 }
 
-fn mk(n: int) -> P { return P{ name: f"p{n}", items: strs(n) } }
+fn mk(n: int) -> P => P{ name: f"p{n}", items: strs(n) }
 
-fn first(xs: List[string]) -> borrow string { return xs[0] }
+fn first(xs: List[string]) -> string => xs[0]
 
 fn reach(xs: List[string], p: P, c: bool) {
-    print((if c { xs } else { strs(3) })[0])
-    print(first(if c { xs } else { strs(4) }))
+    println((if c { xs } else { strs(3) })[0])
+    println(first(if c { xs } else { strs(4) }))
     let n = (if c { p } else { mk(3) }).items.len()
-    let name = (if c { p } else { mk(5) }).name.copy()
-    let last = (if c { xs } else { strs(3) })[1..][0].copy()
+    let name = (if c { p } else { mk(5) }).name
+    let last = (if c { xs } else { strs(3) })[1..][0]
     let both = if c { xs[0] } else { xs[1] }  // two borrows of one source: no temporary
-    print(f"{n} {name} {last} {both}")
+    println(f"{n} {name} {last} {both}")
 }
 
 fn main() {

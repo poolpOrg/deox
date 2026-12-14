@@ -1,0 +1,5 @@
+/// sum_of_multiples adds the numbers from 1 up to, and not including,
+/// limit that are multiples of 3 or of 5.
+fn sum_of_multiples(limit: int) -> int {
+    panic("todo: sum_of_multiples")
+}

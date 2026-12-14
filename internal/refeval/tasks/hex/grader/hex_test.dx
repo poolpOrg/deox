@@ -16,9 +16,9 @@ fn err(text: string) -> string {
     assert(decode("6869")? == "hi", "hi")
     assert(decode("C3A9")? == "é", "upper case")
     assert(decode("")? == "", "empty")
-    let mut all = strbuf()
+    let mut all = ""
     for i in 0..256 { all.push_byte(i as u8) }
-    let s = all.into_string()
+    let s = all
     assert(decode(encode(s))? == s, "every byte")
     return Ok
 }

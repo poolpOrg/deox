@@ -1,0 +1,16 @@
+copies.dx:14:25: Conn.label returns a part of its receiver c, read from line 14 of its body: -> borrow string from c, with no count taken; a caller reads it where it lies
+copies.dx:16:68: xs, a List[string], is copied to pass x, which the call keeps
+copies.dx:18:24: name_of returns a part of c, read from line 18 of its body: -> borrow string from c, with no count taken; a caller reads it where it lies
+copies.dx:20:31: first returns a part of xs, read from line 22 of its body: -> borrow string from xs, with no count taken; a caller reads it where it lies
+copies.dx:26:15: xs[0], a string, is copied since line 27 would call push on xs
+copies.dx:32:14: the loop walks a copy of xs, since line 33 would call push on xs
+copies.dx:37:31: c, a Conn, is copied to be the result, kept as a Named
+copies.dx:43:47: xs, a List[string], is copied to initialize field tags
+copies.dx:44:14: h.name, a string, is copied to be bound to a variable
+copies.dx:45:18: xs, a List[string], is copied to bind to ys
+copies.dx:46:5: ys's List[string], shared with xs since line 45, is copied whole here, its first change, since xs still holds it; a later change is made in place
+copies.dx:47:34: ys, a List[string], is copied to initialize field tags
+copies.dx:48:17: xs, a List[string], is copied to build a tuple
+copies.dx:63:21: t, a string, is copied since a task reads it at line 65
+copies.dx:71:18: xs, a List[string], is copied to bind to zs
+copies.dx:72:10: zs's List[string], shared with xs since line 71, is copied whole by its first change, which this call may make, since xs still holds it; a later change is made in place

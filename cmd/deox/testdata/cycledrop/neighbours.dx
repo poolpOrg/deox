@@ -1,0 +1,25 @@
+import "runtime"
+
+struct Node {
+    id: string
+    next: Option[shared Node]
+}
+
+fn (n: own Node) drop() {
+    let other = match n.next {
+        Some(x) => x.id
+        None    => "-"
+    }
+    println(f"drop {n.id} -> {other}")
+}
+
+fn main() {
+    {
+        let a = shared Node{ id: "a", next: None }
+        let b = shared Node{ id: "b", next: None }
+        a.next = Some(b)
+        b.next = Some(a)
+    }
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes()}")
+}

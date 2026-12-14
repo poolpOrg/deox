@@ -84,7 +84,7 @@ the [README](../README.md) and the [tutorial](tutorial/README.md).
   rules of safe extraction), `runtime`, `arena` (values made and released
   together, docs/arenas.md),
   `ffi`, `tls`, `https`, `http2`, `websocket`, `wss`, `bigint`, `decimal`, `sql`, `sqlite`, `term`, `pty`. Written in
-  deoxlang where it can be, with `@builtin` bodies in the C runtime
+  deox where it can be, with `@builtin` bodies in the C runtime
   where it must be (SPEC §8.2); each package's `_test.dx` files are its
   tests. `time` has named time zones, read from the system's IANA
   database (`time.load_zone("Europe/Paris")`). `tls` is a binding to
@@ -359,7 +359,13 @@ The `deox` binary is self-contained: the standard library is embedded
 in it and unpacked once per version into `~/.cache/deox` (or
 `$XDG_CACHE_HOME/deox`, or `$DEOX_CACHE`), where the compiled C
 runtime, one object per package and every built executable are cached
-as well, keyed by their inputs. Packages are compiled separately: a
+as well, keyed by their inputs. The compiler among them is the program
+its name resolves to, with that file's size and time, so that switching
+what `cc` is (PATH, an alternative, an upgrade) builds afresh (#1633).
+A change the file does not show is not seen: a wrapper such as ccache
+in front of another compiler, Xcode's clang behind `xcrun`, or new
+headers or libraries in a `-sysroot` directory; run `deox clean`
+then. Packages are compiled separately: a
 change to one package recompiles that package and relinks, the standard
 library's objects are shared by every program, and a rebuild with
 nothing changed is a copy. `DEOX_STD` points the compiler at a source

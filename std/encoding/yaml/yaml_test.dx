@@ -2,9 +2,9 @@ import "strings"
 
 // A value on one line, in flow style.
 fn show(v: Value) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_flow(v, &sb)
-    return sb.into_string()
+    return sb
 }
 
 // The text parses, and shows as want.
@@ -28,15 +28,15 @@ fn refuses(text: string, want: string) {
 
 // The value at a dotted path of keys and indexes, which must be there.
 fn dig(v: Value, path: string) -> Value {
-    let mut cur = v.copy()
+    let mut cur = v
     for k in strings.split(path, ".") {
         let next = match strings.parse_int(k) {
-            Some(i) => match cur.at(i as size) {
-                Some(x) => x.copy()
+            Some(i) => match cur.at(i as int) {
+                Some(x) => x
                 None    => panic(f"no {k} in {path}")
             }
             None    => match cur.get(k) {
-                Some(x) => x.copy()
+                Some(x) => x
                 None    => panic(f"no {k} in {path}")
             }
         }
@@ -72,7 +72,7 @@ spec:
             done
 "
 
-@test fn a_kubernetes_manifest() -> Result[(), Error] {
+@test fn a_kubernetes_manifest() -> ()! {
     let v = parse(deployment)?
     assert((dig(v, "kind").as_string() or "") == "Deployment", "kind")
     assert((dig(v, "spec.replicas").as_int() or 0 as i64) == 3 as i64, "replicas")
@@ -126,18 +126,18 @@ spec:
 
 @test fn aliases_of_aliases_are_bounded() {
     // The billion laughs: each level holds nine of the one before.
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("a: &a [x, x, x, x, x, x, x, x, x]\n")
     let names = ["b", "c", "d", "e", "f", "g", "h", "i"]
-    let mut prev = "a".copy()
+    let mut prev = "a"
     for n in names {
         sb.push(f"{n}: &{n} [*{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}]\n")
-        prev = n.copy()
+        prev = n
     }
-    refuses(sb.into_string(), "the aliases expand to more than")
+    refuses(sb, "the aliases expand to more than")
 }
 
-@test fn documents_of_a_stream() -> Result[(), Error] {
+@test fn documents_of_a_stream() -> ()! {
     let docs = parse_all("a: 1\n---\nb: 2\n...\n%YAML 1.2\n---\n- c\n--- # empty\n")?
     assert(docs.len() == 4 && show(docs.get(2) or Value.Null) == "[\"c\"]" && (docs.get(3) or Value.Int(1 as i64)).is_null(), encode_all(docs))
     assert(parse_all("")?.len() == 0 && parse_all("# only a comment\n")?.len() == 0, "no documents")
@@ -184,19 +184,19 @@ spec:
 }
 
 @test fn nesting_is_limited() {
-    let mut flow = strbuf()
+    let mut flow = ""
     for _ in 0..200 { flow.push("[") }
     for _ in 0..200 { flow.push("]") }
-    match parse(flow.into_string()) {
+    match parse(flow) {
         Err(TooDeep(_, _, _, limit)) => assert(limit == max_depth, "the limit")
         _ => panic("deep flow nesting was not refused")
     }
-    let mut block = strbuf()
+    let mut block = ""
     for i in 0..200 {
         for _ in 0..i { block.push(" ") }
         block.push("- \n")
     }
-    match parse(block.into_string()) {
+    match parse(block) {
         Err(_) => { }
         Ok(_)  => panic("deep block nesting was not refused")
     }
@@ -227,7 +227,7 @@ fn round_trips(text: string) {
     for d in docs { round_trips(d) }
 }
 
-@test fn encode_lays_a_document_out() -> Result[(), Error] {
+@test fn encode_lays_a_document_out() -> ()! {
     let v = parse("name: web\nports: [80, 443]\nenv: {DEBUG: 'no'}\nscript: \"a\\nb\\n\"\ncontainers:\n  - name: x\n    args: []")?
     let want = "name: web\nports:\n  - 80\n  - 443\nenv:\n  DEBUG: \"no\"\nscript: |\n  a\n  b\ncontainers:\n  - name: x\n    args: []\n"
     let got = v.encode()

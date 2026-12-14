@@ -6,5 +6,5 @@ fn main() {
     let (e, f) = u64.sub_borrow(x, 2, 0) // ERROR "cannot use a value of type u32 as u64 in operand of u64.sub_borrow"
     let s: Secret[u32] = 7
     discard u64.add_carry(s, 2, 0) // ERROR "cannot use Secret[u32] as an operand of u64.add_carry: the operands are u64, or Secret[u64]"
-    print(f"{a} {b} {c} {d} {e} {f}")
+    println(f"{a} {b} {c} {d} {e} {f}")
 }

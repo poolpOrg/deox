@@ -50,7 +50,7 @@ struct Task {
 
 // strings_of reads an array of strings under key, or nothing.
 fn strings_of(v: json.Value, key: string) -> Result[List[string], MkError] {
-    let mut out = List[string]()
+    let mut out = [string][]
     match v.get(key) {
         Some(arr) => {
             for i in 0..arr.len() {
@@ -71,7 +71,7 @@ fn strings_of(v: json.Value, key: string) -> Result[List[string], MkError] {
 fn load(dir: string) -> Result[List[Task], MkError] {
     let text = os.read_file(path.join(dir, "mk.json"))?
     let cfg = json.parse(text)?
-    let mut tasks = List[Task]()
+    let mut tasks = [Task][]
     match cfg.get("tasks") {
         Some(t) => {
             match t {
@@ -85,7 +85,7 @@ fn load(dir: string) -> Result[List[Task], MkError] {
                                     Some(c) => c.as_string() or return Err(Config(msg: f"task {name}: cmd must be a string"))
                                     None    => return Err(Config(msg: f"task {name} has no cmd"))
                                 }
-                                tasks.push(Task{ name: name.copy(), cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
+                                tasks.push(Task{ name: name, cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
                             }
                             None       => { }
                         }
@@ -110,14 +110,14 @@ fn load(dir: string) -> Result[List[Task], MkError] {
 // The cache: task name to the hash of its inputs when it last succeeded.
 
 fn load_cache(dir: string) -> Map[string, string] {
-    let mut cache = Map[string, string]()
-    let text = os.read_file(path.join(dir, ".mk-cache.json")) or return Map[string, string]()
-    let v = json.parse(text) or return Map[string, string]()
+    let mut cache = [string, string]{}
+    let text = os.read_file(path.join(dir, ".mk-cache.json")) or return [string, string]{}
+    let v = json.parse(text) or return [string, string]{}
     match v {
         Object(m) => {
             for k in m.keys() {
                 match m.get(k) {
-                    Some(x) => { if let Some(s) = x.as_string() { cache.insert(k.copy(), s) } }
+                    Some(x) => { if let Some(s) = x.as_string() { cache.insert(k, s) } }
                     None    => { }
                 }
             }
@@ -128,9 +128,9 @@ fn load_cache(dir: string) -> Map[string, string] {
 }
 
 fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
-    let mut members = Map[string, json.Value]()
+    let mut members = [string, json.Value]{}
     for k in cache.keys() {
-        members.insert(k.copy(), json.Value.String((cache.get(k) or "").copy()))
+        members.insert(k, json.Value.String((cache.get(k) or "")))
     }
     os.write_file(path.join(dir, ".mk-cache.json"), json.Value.Object(members).encode())?
     return Ok
@@ -138,14 +138,14 @@ fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
 
 // input_hash hashes the contents of every input, or None when one is
 // missing or the task has none.
-fn input_hash(dir: string, t: Task) -> Option[string] {
+fn input_hash(dir: string, t: Task) -> string? {
     if t.inputs.len() == 0 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     for name in t.inputs {
         let data = os.read_file(path.join(dir, name)) or return None
         sb.push(f"{hash.fnv64(data):016x}\n")
     }
-    return Some(f"{hash.fnv64(sb.into_string()):016x}")
+    return Some(f"{hash.fnv64(sb):016x}")
 }
 
 // ---------------------------------------------------------------------
@@ -170,30 +170,30 @@ struct Shared {
     cancelled: bool
 }
 
-fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report) {
+fn run_task(dir: string, t: Task, common: sync.Mutex[Shared], done: chan Report) {
     let fresh = input_hash(dir, t)
     if let Some(h) = fresh {
-        let same = shared.get(fn(s) => (s.cache.get(t.name) or "") == h)
+        let same = common.get(fn(s) => (s.cache.get(t.name) or "") == h)
         if same {
-            done <- Report{ name: t.name.copy(), outcome: UpToDate }
+            done <- Report{ name: t.name, outcome: UpToDate }
             return
         }
     }
     let start = time.now()
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
-    args.push(t.cmd.copy())
+    args.push(t.cmd)
     let mut command = process.command("sh", args)
-    command.dir = dir.copy()
+    command.dir = dir
     let mut child = match command.start() {
         Ok(c)  => c
         Err(e) => {
-            done <- Report{ name: t.name.copy(), outcome: Failed(status: -1, stderr: e.message()) }
+            done <- Report{ name: t.name, outcome: Failed(status: -1, stderr: e.message()) }
             return
         }
     }
     let pid = child.pid()
-    shared.lock(fn(s) { s.pids.push(pid) })
+    common.lock(fn(s) { s.pids.push(pid) })
     let stdin = child.stdin()
     stdin.close()
     let mut out = io.buffered(child.stdout())
@@ -204,43 +204,41 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     with s = task.scope() {
         let mut pipe = child.stderr()
         s.start(fn() {
-            drain(&pipe, errs.copy())
+            drain(&pipe, errs)
             return Ok
         })
         while let Some(line) = out.read_line() or None {
-            print(f"  {t.name} | {line}")
+            println(f"  {t.name} | {line}")
         }
         s.wait() or panic("mk: draining standard error failed")
     }
     let stderr = <-errs or ""
     let status = child.wait() or -1
-    shared.lock(fn(s) {
-        let mut i: size = 0
+    common.lock(fn(s) {
+        let mut i: int = 0
         while i < s.pids.len() {
             if (s.pids.get(i) or 0) == pid { discard s.pids.remove(i) } else { i += 1 }
         }
     })
     let took = time.since(start)
     if status == 0 {
-        if let Some(h) = fresh { shared.lock(fn(s) { s.cache.insert(t.name.copy(), h.copy()) }) }
-        done <- Report{ name: t.name.copy(), outcome: Ran(took: took) }
-    } else if shared.get(fn(s) => s.cancelled) {
-        done <- Report{ name: t.name.copy(), outcome: Killed }
+        if let Some(h) = fresh { common.lock(fn(s) { s.cache.insert(t.name, h) }) }
+        done <- Report{ name: t.name, outcome: Ran(took: took) }
+    } else if common.get(fn(s) => s.cancelled) {
+        done <- Report{ name: t.name, outcome: Killed }
     } else {
-        done <- Report{ name: t.name.copy(), outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
+        done <- Report{ name: t.name, outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
     }
 }
 
-fn drain(f: mut os.File, out: chan string) {
-    out <- (io.read_all(&f) or "")
-}
+fn drain(f: mut os.File, out: chan string) => out <- (io.read_all(&f) or "")
 
 // watch_interrupt turns Ctrl-C into a cancellation: the children are
 // killed and no new task starts.
 // A cancelled watch, once the tasks have run, does nothing.
-fn watch_interrupt(signals: chan os.Signal, shared: sync.Mutex[Shared]) {
+fn watch_interrupt(signals: chan os.Signal, common: sync.Mutex[Shared]) {
     let _ = <-signals or return
-    shared.lock(fn(s) {
+    common.lock(fn(s) {
         s.cancelled = true
         for pid in s.pids { discard os.kill(pid, os.Signal.Terminate) }
     })
@@ -248,16 +246,16 @@ fn watch_interrupt(signals: chan os.Signal, shared: sync.Mutex[Shared]) {
 
 // wanted is the closure of the requested tasks over their dependencies.
 fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError] {
-    let mut want = Set[string]()
+    let mut want = [string]{}
     let mut queue = Deque[string]()
-    for n in names { queue.push_back(n.copy()) }
+    for n in names { queue.push_back(n) }
     while let Some(n) = queue.pop_front() {
         if want.contains(n) { continue }
         let mut found = false
         for t in tasks {
             if t.name == n {
                 found = true
-                for d in t.deps { queue.push_back(d.copy()) }
+                for d in t.deps { queue.push_back(d) }
             }
         }
         if !found { return Err(Config(msg: f"no task named {n}")) }
@@ -268,11 +266,11 @@ fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError
 
 /// Runs the wanted tasks in dependency order and returns one report
 /// per task, sorted by name.
-fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Shared]) -> List[Report] {
+fn run(dir: string, tasks: List[Task], want: Set[string], common: sync.Mutex[Shared]) -> List[Report] {
     let done = chan Report(tasks.len())
-    let mut finished = Map[string, bool]()  // true: succeeded or up to date
-    let mut running = Set[string]()
-    let mut reports = List[Report]()
+    let mut finished = [string, bool]{}  // true: succeeded or up to date
+    let mut running = [string]{}
+    let mut reports = [Report][]
     let mut left = want.len()
     // Every task of the project runs in a task of the scope runs, and
     // reports on done.
@@ -285,27 +283,27 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 let mut blocker = ""
                 for d in t.deps {
                     match finished.get(d) {
-                        Some(ok) => { if !ok { blocker = d.copy() } }
-                        None     => { ready = false }
+                        Some(ok) => { if !ok { blocker = d } }
+                        None     => ready = false
                     }
                 }
                 if blocker.len() > 0 {
-                    finished.insert(t.name.copy(), false)
-                    reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: blocker) })
+                    finished.insert(t.name, false)
+                    reports.push(Report{ name: t.name, outcome: Blocked(by: blocker) })
                     left -= 1
                     continue
                 }
                 if !ready { continue }
-                if shared.get(fn(s) => s.cancelled) {
-                    finished.insert(t.name.copy(), false)
-                    reports.push(Report{ name: t.name.copy(), outcome: Killed })
+                if common.get(fn(s) => s.cancelled) {
+                    finished.insert(t.name, false)
+                    reports.push(Report{ name: t.name, outcome: Killed })
                     left -= 1
                     continue
                 }
-                running.insert(t.name.copy())
-                let job = Task{ name: t.name.copy(), cmd: t.cmd.copy(), deps: t.deps.copy(), inputs: t.inputs.copy() }
+                running.insert(t.name)
+                let job = Task{ name: t.name, cmd: t.cmd, deps: t.deps, inputs: t.inputs }
                 runs.start(fn() {
-                    run_task(dir, job, shared, done)
+                    run_task(dir, job, common, done)
                     return Ok
                 })
             }
@@ -313,8 +311,8 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 // Nothing running and nothing startable: a dependency cycle.
                 for t in tasks {
                     if want.contains(t.name) && !finished.contains(t.name) {
-                        finished.insert(t.name.copy(), false)
-                        reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: "a cycle") })
+                        finished.insert(t.name, false)
+                        reports.push(Report{ name: t.name, outcome: Blocked(by: "a cycle") })
                         left -= 1
                     }
                 }
@@ -327,7 +325,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 UpToDate => true
                 _        => false
             }
-            finished.insert(r.name.copy(), ok)
+            finished.insert(r.name, ok)
             reports.push(r)
             left -= 1
         }
@@ -349,20 +347,20 @@ fn describe(r: Report, times: bool) -> string {
 
 fn mk(dir: string, names: List[string]) -> Result[List[Report], MkError] {
     let tasks = load(dir)?
-    let mut requested = names.copy()
+    let mut requested = names
     if requested.len() == 0 {
-        for t in tasks { requested.push(t.name.copy()) }
+        for t in tasks { requested.push(t.name) }
     }
     let want = wanted(tasks, requested)?
-    let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: List[int](), cancelled: false })
+    let common = sync.mutex(Shared{ cache: load_cache(dir), pids: [int][], cancelled: false })
     // Ctrl-C is watched for in a group, which is cancelled when mk
     // returns.
     let watch = task.group()
     let signals = os.notify(os.Signal.Interrupt)
-    let guarded = shared.copy()
+    let guarded = common.copy()
     watch.start(fn() { watch_interrupt(signals, guarded) })
-    let reports = run(dir, tasks, want, shared.copy())
-    save_cache(dir, shared.get(fn(s) => s.cache.copy()))?
+    let reports = run(dir, tasks, want, common.copy())
+    save_cache(dir, common.get(fn(s) => s.cache))?
     return Ok(reports)
 }
 
@@ -390,11 +388,11 @@ fn summary(reports: List[Report]) -> string {
     let mut blocked = 0
     for r in reports {
         match r.outcome {
-            Ran(_)       => { ran += 1 }
-            UpToDate     => { same += 1 }
-            Failed(_, _) => { failed += 1 }
-            Killed       => { killed += 1 }
-            Blocked(_)   => { blocked += 1 }
+            Ran(_)       => ran += 1
+            UpToDate     => same += 1
+            Failed(_, _) => failed += 1
+            Killed       => killed += 1
+            Blocked(_)   => blocked += 1
         }
     }
     return f"ran {ran}, up to date {same}, failed {failed}, killed {killed}, blocked {blocked}"
@@ -409,50 +407,50 @@ fn selftest() -> Result[(), MkError] {
     let dir = path.join(os.temp_dir(), f"deox-mk-{os.pid()}")
     os.remove_all(dir)?
     write_project(dir, false)?
-    print("== run 1: everything")
-    let first = mk(dir, List[string]())?
-    for r in first { print(describe(r, false)) }
-    print(summary(first))
-    print("== run 2: the same project")
-    let second = mk(dir, List[string]())?
-    for r in second { print(describe(r, false)) }
-    print(summary(second))
-    print("== run 3: only report, after the seed changed")
+    println("== run 1: everything")
+    let first = mk(dir, [string][])?
+    for r in first { println(describe(r, false)) }
+    println(summary(first))
+    println("== run 2: the same project")
+    let second = mk(dir, [string][])?
+    for r in second { println(describe(r, false)) }
+    println(summary(second))
+    println("== run 3: only report, after the seed changed")
     os.write_file(path.join(dir, "seed.txt"), "other data!\n")?
-    let mut only = List[string]()
+    let mut only = [string][]
     only.push("report")
     let third = mk(dir, only)?
-    for r in third { print(describe(r, false)) }
-    print(summary(third))
-    print("== run 4: interrupted")
+    for r in third { println(describe(r, false)) }
+    println(summary(third))
+    println("== run 4: interrupted")
     let slow_dir = path.join(dir, "slow")
     write_project(slow_dir, true)?
     let killer = task.group()
     killer.start(fn() { interrupt_soon() })
-    let fourth = mk(slow_dir, List[string]())?
+    let fourth = mk(slow_dir, [string][])?
     killer.wait()
-    for r in fourth { print(describe(r, false)) }
-    print(summary(fourth))
+    for r in fourth { println(describe(r, false)) }
+    println(summary(fourth))
     os.remove_all(dir)?
     return Ok
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() >= 2 && (args.get(1) or "") == "selftest" {
         selftest()?
         return Ok
     }
-    let mut names = List[string]()
-    for i in 1..args.len() { names.push((args.get(i) or "").copy()) }
+    let mut names = [string][]
+    for i in 1..args.len() { names.push((args.get(i) or "")) }
     let reports = mk(os.cwd(), names)?
     let mut failed = false
     for r in reports {
-        print(describe(r, true))
+        println(describe(r, true))
         match r.outcome {
             Ran(_)   => { }
             UpToDate => { }
-            _        => { failed = true }
+            _        => failed = true
         }
     }
     if failed { os.exit(1) }

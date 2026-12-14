@@ -5,8 +5,19 @@
  * channels, which the checker has refused, and no C library. */
 #ifndef DX_H
 #define DX_H
+/* One thread: what the core keeps per thread is plain static here. */
+#define DX_FREESTANDING 1
+
+/* The head of the stack of pads (deox_core.h): one thread, a global,
+ * which a context switch saves and loads (dx_context_switch, and the
+ * task switch of deox_tasks.c), so a push and a pop are a load and a
+ * store. */
+#define DX_PAD_PUSH(p) do { dx_pad *dx_pp_ = (p); dx_pp_->prev = dx_pads; dx_pads = dx_pp_; } while (0)
+#define DX_PAD_POP() do { dx_pads = dx_pads->prev; } while (0)
 
 #include "deox_core.h"
+
+extern dx_pad *dx_pads;
 
 /* The stack scrub's mark (deox_core.h): one context, a global. */
 extern uintptr_t dx_scrub_low;
@@ -24,6 +35,13 @@ void dx_host_free(void *p, size_t size);
 void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len);
 void dx_host_write(int fd, const char *p, size_t len);
+/* The message of the panic whose frames' cleanups are running, its
+ * first bytes, and its length; 0 while none is. A cleanup can wait
+ * (a task group's drop waits for its tasks), and a scheduler that then
+ * finds every task waiting says it was that panic's cleanup, not a
+ * deadlock of the program's own (deox_tasks.c). */
+extern char dx_panic_unwinding[256];
+extern size_t dx_panic_unwinding_len;
 
 #if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
 /* A critical section, which the runtime's atomics on rv32 and the
@@ -49,6 +67,11 @@ extern uintptr_t dx_stack_limit;
 #ifndef DX_STACK_MARGIN
 #define DX_STACK_MARGIN (8 * 1024)
 #endif
+/* dx_context_switch (deox_free.c) switches what the runtime keeps for
+ * the running stack, for a program that switches stacks itself; std's
+ * runtime package declares it, and the generated code has that
+ * declaration alone (docs/freestanding.md, "Contexts"). */
+
 /* The host may want more room below a checked frame (an interrupt that
  * runs on the stack it interrupts), through $DEOX_CFLAGS; never less
  * than a leaf, which is not checked, may use (SPEC §6.1). */
@@ -64,6 +87,17 @@ __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_FX_ENTER(mask, name) ((void)0)
 #define DX_FX_LEAVE() ((void)0)
 #define DX_STACK_NEED(need) do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + (need), 0)) dx_stack_overflow(); } while (0)
+/* Where a drop runs without recursing (deox_core.h, DX_DROP_JOB):
+ * within half the margin above the limit. A limit of 0 checks nothing, as the prologue's check
+ * does not. */
+#define DX_DROP_SLACK (DX_STACK_MARGIN / 2)
+#define DX_DROP_NEAR() (dx_stack_limit != 0 && (uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN + DX_DROP_SLACK)
+#define DX_DROP_LOW() 1
+/* The running context's drops (deox_core.h): the program's first, a
+ * context's own once it is switched to (dx_context_switch), a WASI
+ * task's own while it runs (deox_tasks.c). */
+extern dx_drops *dx_drops_cur;
+#define DX_DROPS() dx_drops_cur
 
 #if defined(__clang__)
 #define DX_UNROLL_FULL _Pragma("clang loop unroll(full)")
@@ -96,6 +130,8 @@ static inline void dx_callback_call(void (*fn)(void *), void *arg) { fn(arg); }
 
 void dx_print(dx_string s);
 void dx_eprint(dx_string s);
+void dx_print_text(dx_string s);
+void dx_eprint_text(dx_string s);
 
 /* What a C compiler calls on its own, and generated code by name; the
  * runtime defines them weakly, for a host that has none. */

@@ -27,7 +27,7 @@
 // value; a select that would park takes its case <-task.done(), else its
 // first receive with None; time.sleep returns early and time.sleep_or
 // false; and a read, a write, an accept or a dial with no stop channel
-// of its own returns io.Error.Cancelled. A loop that computes without
+// of its own returns an io.Error of kind Cancelled. A loop that computes without
 // parking asks: check()? ends it with Cancelled, and cancelled() says
 // the same as a bool. sync.WaitGroup.wait and Mutex.lock still wait.
 //
@@ -107,7 +107,7 @@ struct Shared[E] {
     running: sync.WaitGroup
     node: Node
     helpers: sync.WaitGroup
-    first: sync.Mutex[Option[E]]
+    first: sync.Mutex[E?]
 }
 
 /// A set of tasks that ends at a brace. Bind one with with:
@@ -119,13 +119,20 @@ pub struct Scope[E] {
 /// The result of one task of a scope, read by take() once the scope
 /// has waited.
 pub struct Handle[T] {
-    slot: sync.Mutex[Option[T]]
+    slot: sync.Mutex[Slot[T]]
+}
+
+// Slot is where a task's result waits for take: Empty until the task
+// returns Ok, Done with the value until it is taken, and Taken after,
+// so that a second take, through a copy of the handle, says so.
+enum Slot[T] {
+    Empty
+    Done(T)
+    Taken
 }
 
 /// A scope whose tasks return any error, boxed: Scope[Error].new().
-pub fn scope() -> Scope[prelude.Error] {
-    return Scope[prelude.Error].new()
-}
+pub fn scope() -> Scope[prelude.Error] => Scope[prelude.Error].new()
 
 /// A scope whose tasks return Result[T, E] for any T. Made in a task
 /// of another scope, it is a child of that scope: cancelled when it is,
@@ -152,17 +159,15 @@ pub fn Scope[E].new() -> Scope[E] {
 /// comes back through. f is a closure, which captures what it uses by
 /// move. When f returns an error, the scope's other tasks are
 /// cancelled and wait() returns it, unless another task failed first.
-pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
-    let slot = cell[Option[T]](None)
+pub fn (s: Scope[E]) start[T](f: fn() -> Result[T, E]) -> Handle[T] {
+    let slot = cell[Slot[T]](Slot.Empty)
     let out = slot.copy()
     let node = s.sh.node.copy()
     let first = s.sh.first.copy()
     s.sh.running.add(1)
     launch(s.sh.running, s.sh.node, fn() {
         match f() {
-            Ok(v)  => {
-                out.swap(Some(v))
-            }
+            Ok(v)  => { discard out.swap(Slot.Done(v)) }
             Err(e) => {
                 if node.cancel(1) { first.swap(Some(e)) }
             }
@@ -176,7 +181,7 @@ pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
 /// cancelled by its deadline, or by the scope it was made in, returns
 /// DeadlineExceeded or Cancelled as its error type holds them. It
 /// consumes the scope: after it, the handles' results may be taken.
-pub fn (s: own Scope[E]) wait() -> Result[(), E] {
+pub fn (s: Scope[E]) wait() -> Result[(), E] {
     let Scope{ sh } = s
     sh.running.wait()
     let reason = sh.node.reason()
@@ -186,15 +191,16 @@ pub fn (s: own Scope[E]) wait() -> Result[(), E] {
         Some(err) => return Err(err)
         None      => { }
     }
+    // The scope is over: it is taken from the caller, and its state
+    // goes now.
+    drop(sh)
     if reason == 0 { return Ok }
     return Err(lift[E](why(reason)))
 }
 
 /// Whether the scope has been cancelled: one of its tasks failed, its
 /// deadline passed or the scope it was made in was cancelled.
-pub fn (s: Scope[E]) is_cancelled() -> bool {
-    return s.sh.node.reason() != 0
-}
+pub fn (s: Scope[E]) is_cancelled() -> bool => s.sh.node.reason() != 0
 
 /// Gives the scope a deadline d from now: when it passes, the scope and
 /// the scopes made in its tasks are cancelled with DeadlineExceeded. A
@@ -208,7 +214,7 @@ pub fn (s: Scope[E]) within(d: time.Duration) {
 
 // follow cancels node when ctx is done, for the reason ctx gives,
 // unless node is cancelled or ends first.
-fn follow(node: own Node, ctx: own ctxs.Context) {
+fn follow(node: Node, ctx: ctxs.Context) {
     select {
         <-ctx.done() => {
             let reason = match ctx.err() {
@@ -265,7 +271,7 @@ fn (s: own Scope[E]) drop() {
 /// tasks, the others are cancelled and not waited for, since the task
 /// that drops it is one of them.
 pub struct Group {
-    st: ref GroupState
+    st: sync.Frozen[GroupState]
 }
 
 struct GroupState {
@@ -275,32 +281,28 @@ struct GroupState {
 
 /// A new group, a child of the current task's scope.
 pub fn group() -> Group {
-    return Group{ st: ref GroupState{ running: sync.wait_group(), node: node() } }
+    return Group{ st: sync.frozen(GroupState{ running: sync.wait_group(), node: node() }) }
 }
 
 /// Starts f as a task of the group.
-pub fn (g: Group) start(f: own fn()) {
-    g.st.running.add(1)
-    launch(g.st.running, g.st.node, f)
+pub fn (g: Group) start(f: fn()) {
+    g.st.get().running.add(1)
+    launch(g.st.get().running, g.st.get().node, f)
 }
 
 /// Cancels the group's tasks without waiting for them: each one's next
 /// wait ends at once, as in a cancelled scope.
 pub fn (g: Group) cancel() {
-    discard g.st.node.cancel(1)
+    discard g.st.get().node.cancel(1)
 }
 
 /// Whether the group has been cancelled, by cancel() or with the scope
 /// it was made in.
-pub fn (g: Group) is_cancelled() -> bool {
-    return g.st.node.reason() != 0
-}
+pub fn (g: Group) is_cancelled() -> bool => g.st.get().node.reason() != 0
 
 /// Parks until every task started in the group so far has ended,
 /// without cancelling them. The group may start more afterwards.
-pub fn (g: Group) wait() {
-    g.st.running.wait()
-}
+pub fn (g: Group) wait() => g.st.get().running.wait()
 
 /// The last copy is gone: cancel the tasks and wait for them, unless
 /// this is one of them.
@@ -316,8 +318,15 @@ fn (g: own GroupState) drop() {
 /// every task has then succeeded. The checker refuses a take before
 /// the wait where it sees which scope the handle is of; a handle of a
 /// task that failed, or that has not ended, panics.
-pub fn (h: own Handle[T]) take() -> T {
-    return h.slot.swap(None) or panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
+pub fn (h: Handle[T]) take() -> T {
+    let v = match h.slot.swap(Slot.Taken) {
+        Done(v) => v
+        Taken   => panic("take of a task whose result was already taken: a handle's result is taken once, and a copy of the handle shares it")
+        Empty   => panic("take of a task that has not ended or returned an error: take a handle after s.wait()?, which waits for every task and returns the first error")
+    }
+    // The handle is used up: a second take of it is a compile error.
+    drop(h)
+    return v
 }
 
 /// Whether the scope the current task belongs to has been cancelled;
@@ -332,7 +341,7 @@ pub fn (h: own Handle[T]) take() -> T {
 /// Err(Cancelled), or Err(DeadlineExceeded), when the scope the current
 /// task belongs to has been cancelled, for a loop that computes without
 /// parking: task.check()? ends the task there.
-pub fn check() -> Result[(), Error] {
+pub fn check() -> ()! {
     let reason = current().reason()
     if reason == 0 { return Ok }
     return Err(why(reason))
@@ -341,7 +350,7 @@ pub fn check() -> Result[(), Error] {
 // bridge cancels ctx when node is cancelled or ends, so that nothing of
 // ctx outlives the scope; a deadline is left to ctx's own, which says
 // DeadlineExceeded at the same time.
-fn bridge(node: own Node, ctx: own ctxs.Context) {
+fn bridge(node: Node, ctx: ctxs.Context) {
     select {
         <-node.stop() => if node.reason() != 2 { ctx.cancel() }
         <-ctx.done()  => {}
@@ -352,7 +361,7 @@ fn bridge(node: own Node, ctx: own ctxs.Context) {
 /// or its own, as Unix nanoseconds: None outside a scope, or in a
 /// scope without one. A library reads it to say how long the caller
 /// will wait, as a gRPC client sends it as grpc-timeout.
-pub fn deadline() -> Option[int] {
+pub fn deadline() -> int? {
     if !in_scope() { return None }
     let at = current().deadline()
     if at == 0 { return None }

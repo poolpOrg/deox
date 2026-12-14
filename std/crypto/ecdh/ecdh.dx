@@ -4,7 +4,7 @@
 //
 //   let key = ecdh.generate(ecdh.Curve.P256)?
 //   let mine = key.public_key()?                    // 65 bytes to send
-//   let shared = key.shared(theirs)?                // 32 bytes
+//   let secret = key.agree(theirs)?                 // 32 bytes
 //
 // Choose it when the protocol does: TLS, JOSE's ECDH-ES, a peer in a
 // browser or a hardware token. For a protocol of your own, `x25519` is
@@ -14,7 +14,7 @@
 // A public key travels as a point in the forms of SEC 1: uncompressed,
 // 0x04 then x and y (65, 97 or 133 bytes), which is what `public_key`
 // gives and every protocol takes, or compressed, 0x02 or 0x03 then x.
-// `shared` takes the peer's point in either form and refuses, with the
+// `agree` takes the peer's point in either form and refuses, with the
 // library's reason, one that is not on the curve: a point elsewhere is
 // how an attacker extracts a private key bit by bit.
 //
@@ -63,15 +63,11 @@ fn curve_of(c: pkey.Curve) -> Curve {
 }
 
 /// The name of the curve: "P-256".
-pub fn (c: Curve) name() -> string {
-    return c.of().name()
-}
+pub fn (c: Curve) name() -> string => c.of().name()
 
 /// The size in bytes of a coordinate, of a scalar and of a shared
 /// secret: 32, 48 or 66.
-pub fn (c: Curve) size() -> size {
-    return c.of().size()
-}
+pub fn (c: Curve) size() -> int => c.of().size()
 
 /// A private key for key agreement.
 pub struct PrivateKey {
@@ -86,7 +82,7 @@ pub fn generate(curve: Curve) -> Result[PrivateKey, pkey.Error] {
 
 /// The PrivateKey of a key of the library, which must be a private
 /// key on one of the three curves.
-pub fn private_from_key(key: own pkey.Key) -> Result[PrivateKey, pkey.Error] {
+pub fn private_from_key(key: pkey.Key) -> Result[PrivateKey, pkey.Error] {
     let on = curve_of(key.curve()?)
     if !key.is_private() { return Err(pkey.Error.WrongKey(want: "an EC private key", got: "a public key")) }
     return Ok(PrivateKey{ key: key, on: on })
@@ -113,20 +109,14 @@ pub fn private_from_scalar(curve: Curve, scalar: string) -> Result[PrivateKey, p
 }
 
 /// The curve the key is on.
-pub fn (k: PrivateKey) curve() -> Curve {
-    return k.on
-}
+pub fn (k: PrivateKey) curve() -> Curve => k.on
 
 /// The scalar of the private key, as big-endian bytes of the curve's
 /// size.
-pub fn (k: PrivateKey) scalar() -> Result[string, pkey.Error] {
-    return k.key.scalar()
-}
+pub fn (k: PrivateKey) scalar() -> Result[string, pkey.Error] => k.key.scalar()
 
 /// The private key as DER: PKCS #8, not encrypted.
-pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] {
-    return k.key.private_der()
-}
+pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] => k.key.private_der()
 
 /// The private key as PEM: a "PRIVATE KEY" block, or an "ENCRYPTED
 /// PRIVATE KEY" block under the passphrase when it is not empty.
@@ -136,9 +126,7 @@ pub fn (k: PrivateKey) pem(passphrase: string) -> Result[string, pkey.Error] {
 
 /// The public key to send to the peer: the point in the uncompressed
 /// form of SEC 1, 0x04 then x and y.
-pub fn (k: PrivateKey) public_key() -> Result[string, pkey.Error] {
-    return k.key.point()
-}
+pub fn (k: PrivateKey) public_key() -> Result[string, pkey.Error] => k.key.point()
 
 /// The public key in the compressed form of SEC 1: 0x02 or 0x03, then
 /// x.
@@ -149,12 +137,10 @@ pub fn (k: PrivateKey) public_key_compressed() -> Result[string, pkey.Error] {
 
 /// The public key as DER, a SubjectPublicKeyInfo, for the protocols
 /// and tools that carry one.
-pub fn (k: PrivateKey) public_der() -> Result[string, pkey.Error] {
-    return k.key.public_der()
-}
+pub fn (k: PrivateKey) public_der() -> Result[string, pkey.Error] => k.key.public_der()
 
 /// The point of a public key in SubjectPublicKeyInfo DER, in the
-/// uncompressed form, and its curve: what `shared` takes, from what
+/// uncompressed form, and its curve: what `agree` takes, from what
 /// `openssl pkey -pubout` writes.
 pub fn point_from_der(der: string) -> Result[(Curve, string), pkey.Error] {
     let key = pkey.public_from_der(der)?
@@ -166,7 +152,7 @@ pub fn point_from_der(der: string) -> Result[(Curve, string), pkey.Error] {
 /// of the same curve in either form of SEC 1: the x coordinate of the
 /// shared point, at the size of the curve. A point that is not on the
 /// curve is an error.
-pub fn (k: PrivateKey) shared(peer_public: string) -> Result[string, pkey.Error] {
+pub fn (k: PrivateKey) agree(peer_public: string) -> Result[string, pkey.Error] {
     let peer = pkey.public_from_point(k.on.of(), peer_public)?
     return k.key.derive(peer)
 }

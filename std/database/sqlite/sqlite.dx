@@ -71,7 +71,7 @@ extern "c" fn sqlite3_bind_parameter_count(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_bind_parameter_index(stmt: *mut sqlite3_stmt, name: *ffi.c_char) -> ffi.c_int
 extern "c" fn sqlite3_bind_null(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int
 extern "c" fn sqlite3_bind_int64(stmt: *mut sqlite3_stmt, i: ffi.c_int, v: i64) -> ffi.c_int
-extern "c" fn sqlite3_bind_double(stmt: *mut sqlite3_stmt, i: ffi.c_int, v: f64) -> ffi.c_int
+extern "c" fn sqlite3_bind_double(stmt: *mut sqlite3_stmt, i: ffi.c_int, v: float) -> ffi.c_int
 extern "c" fn sqlite3_bind_zeroblob(stmt: *mut sqlite3_stmt, i: ffi.c_int, n: ffi.c_int) -> ffi.c_int
 
 // The last argument of these two is a pointer to a destructor, or one
@@ -79,20 +79,20 @@ extern "c" fn sqlite3_bind_zeroblob(stmt: *mut sqlite3_stmt, i: ffi.c_int, n: ff
 // statement", and -1, "copy them now" (SQLITE_TRANSIENT), which is the
 // one used here. It is declared as the integer of a pointer's size so
 // that -1 can be written.
-extern "c" fn sqlite3_bind_text(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: offset) -> ffi.c_int
-extern "c" fn sqlite3_bind_blob(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: offset) -> ffi.c_int
+extern "c" fn sqlite3_bind_text(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: int) -> ffi.c_int
+extern "c" fn sqlite3_bind_blob(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: int) -> ffi.c_int
 extern "c" fn sqlite3_column_count(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_column_name(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_char
 extern "c" fn sqlite3_column_type(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int
 extern "c" fn sqlite3_column_int64(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> i64
-extern "c" fn sqlite3_column_double(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> f64
+extern "c" fn sqlite3_column_double(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> float
 extern "c" fn sqlite3_column_text(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_void
 extern "c" fn sqlite3_column_blob(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_void
 extern "c" fn sqlite3_column_bytes(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int
 
 let sqlite_row: int = 100
 let sqlite_done: int = 101
-let transient: offset = -1
+let transient: int = -1
 
 let open_readonly: int = 0x1
 let open_readwrite: int = 0x2
@@ -146,11 +146,11 @@ fn (d: Db) error() -> sql.Error {
 }
 
 struct Connection {
-    db: ref Db
+    db: shared Db
 }
 
 struct Statement {
-    db: ref Db
+    db: shared Db
     raw: *mut sqlite3_stmt
     changes: i64
     last_id: i64
@@ -165,7 +165,7 @@ fn (s: own Statement) drop() {
 // Whether what follows a statement in its text is nothing: spaces,
 // semicolons and comments.
 fn only_trivia(rest: string) -> bool {
-    let mut i: size = 0
+    let mut i: int = 0
     let n = rest.len()
     while i < n {
         let b = rest[i]
@@ -202,7 +202,7 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
         let rc = sqlite3_prepare_v2(c.db.raw, text.ptr(), -1 as ffi.c_int, &raw, &tail)
         if rc as int != 0 { return Err(c.db.error()) }
         // The statement owns raw from here: an early return frees it.
-        let st = Statement{ db: c.db.copy(), raw: raw, changes: 0, last_id: 0 }
+        let st = Statement{ db: c.db, raw: raw, changes: 0, last_id: 0 }
         if raw == nil { return Err(sql.error(sql.Kind.Arguments, "the query holds no statement")) }
         if tail != nil && !only_trivia(ffi.from_cstring(tail)) {
             return Err(sql.error(sql.Kind.Arguments, "the query holds more than one statement; run them one at a time"))
@@ -217,8 +217,8 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
 // statement too, unless it is only trivia.
 fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
     if has_nul(text) { return Err(sql.error(sql.Kind.Arguments, "the text holds a NUL byte")) }
-    let mut out = List[string]()
-    let mut start: size = 0
+    let mut out = [string][]
+    let mut start: int = 0
     for i in 0..text.len() {
         if text[i] != ';' { continue }
         let piece = text[start..i + 1]
@@ -228,28 +228,28 @@ fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
             complete = sqlite3_complete(raw.ptr()) as int != 0
         }
         if complete {
-            if !only_trivia(piece) { out.push(text[start..i].copy()) }
+            if !only_trivia(piece) { out.push(text[start..i]) }
             start = i + 1
         }
     }
-    if !only_trivia(text[start..]) { out.push(text[start..].copy()) }
+    if !only_trivia(text[start..]) { out.push(text[start..]) }
     return Ok(out)
 }
 
-fn (s: Statement) param_count() -> size {
+fn (s: Statement) param_count() -> int {
     unsafe {
-        return sqlite3_bind_parameter_count(s.raw) as size
+        return sqlite3_bind_parameter_count(s.raw) as int
     }
 }
 
-fn (s: Statement) param_index(name: string) -> Option[size] {
+fn (s: Statement) param_index(name: string) -> int? {
     if has_nul(name) { return None }
     let prefixes = ":@$"
     for k in 0..prefixes.len() {
         let full = ffi.to_cstring(prefixes[k..k + 1] + name)
         unsafe {
             let i = sqlite3_bind_parameter_index(s.raw, full.ptr()) as int
-            if i > 0 { return Some(i as size - 1) }
+            if i > 0 { return Some(i as int - 1) }
         }
     }
     return None
@@ -269,7 +269,7 @@ fn (s: mut Statement) bind_bytes(at: ffi.c_int, data: string, text: bool) -> ffi
     }
 }
 
-fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
+fn (s: mut Statement) bind(i: int, v: sql.Value) -> Result[(), sql.Error] {
     let at = (i + 1) as ffi.c_int
     match v {
         Text(t) => {
@@ -318,7 +318,7 @@ fn on_progress(arg: *ffi.c_void) -> ffi.c_int {
     return 0 as ffi.c_int
 }
 
-fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
+fn (s: mut Statement) step(ctx: context.Context?) -> Result[bool, sql.Error] {
     let mut rc = 0
     match ctx {
         Some(c) => {
@@ -351,13 +351,13 @@ fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Err
     return Err(e)
 }
 
-fn (s: Statement) column_count() -> size {
+fn (s: Statement) column_count() -> int {
     unsafe {
-        return sqlite3_column_count(s.raw) as size
+        return sqlite3_column_count(s.raw) as int
     }
 }
 
-fn (s: Statement) column_name(i: size) -> string {
+fn (s: Statement) column_name(i: int) -> string {
     unsafe {
         let p = sqlite3_column_name(s.raw, i as ffi.c_int)
         if p == nil { return "" }
@@ -365,7 +365,7 @@ fn (s: Statement) column_name(i: size) -> string {
     }
 }
 
-fn (s: Statement) column(i: size) -> sql.Value {
+fn (s: Statement) column(i: int) -> sql.Value {
     let at = i as ffi.c_int
     unsafe {
         let kind = sqlite3_column_type(s.raw, at) as int
@@ -375,13 +375,13 @@ fn (s: Statement) column(i: size) -> sql.Value {
             // The pointer first: asking for the size before it may be
             // answered for another encoding.
             let p = sqlite3_column_text(s.raw, at)
-            let n = sqlite3_column_bytes(s.raw, at) as size
+            let n = sqlite3_column_bytes(s.raw, at) as int
             if p == nil || n == 0 { return sql.Value.Text("") }
             return sql.Value.Text(ffi.string_from(p, n))
         }
         if kind == 4 {
             let p = sqlite3_column_blob(s.raw, at)
-            let n = sqlite3_column_bytes(s.raw, at) as size
+            let n = sqlite3_column_bytes(s.raw, at) as int
             if p == nil || n == 0 { return sql.Value.Blob("") }
             return sql.Value.Blob(ffi.string_from(p, n))
         }
@@ -430,9 +430,7 @@ pub fn options() -> Options {
 
 /// Opens the database file at path, creating it when it does not
 /// exist.
-pub fn open(path: string) -> Result[sql.Conn, sql.Error] {
-    return open_with(path, options())
-}
+pub fn open(path: string) -> Result[sql.Conn, sql.Error] => open_with(path, options())
 
 /// Opens a new, empty database in memory.
 pub fn open_memory() -> Result[sql.Conn, sql.Error] {
@@ -471,7 +469,7 @@ pub fn open_with(path: string, o: Options) -> Result[sql.Conn, sql.Error] {
         if ms < 0 { ms = 0 }
         if ms > 0x7FFFFFFF { ms = 0x7FFFFFFF }
         discard sqlite3_busy_timeout(raw, ms as ffi.c_int)
-        let conn = sql.connect(Connection{ db: ref db })
+        let conn = sql.connect(Connection{ db: shared db })
         if o.foreign_keys { discard conn.exec("PRAGMA foreign_keys = ON", [])? }
         return Ok(conn)
     }

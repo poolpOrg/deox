@@ -256,7 +256,7 @@ func (c *Checker) checkHeldAcross(first *operand, what string, later ...ast.Expr
 			continue
 		}
 		if pos, q, ok := c.mutationOf(e, places); ok {
-			c.errorf(pos, "%s is changed here while %s, evaluated before it, still reads from it; evaluate one of the two into a variable first, or call .copy() on what is read", q.root.Name(), what)
+			c.errorf(pos, "%s is changed here while %s, evaluated before it, still reads from it; evaluate one of the two into a variable first", q.root.Name(), what)
 			return
 		}
 	}

@@ -40,7 +40,7 @@ func TestCLAPPlugin(t *testing.T) {
 	}
 	const want = "clap 1.2.0\n" +
 		"no other factory=1\n" +
-		"plugins=1 id=org.deoxlang.example.gain name=deox gain feature=audio-effect end=1\n" +
+		"plugins=1 id=cc.deox.example.gain name=deox gain feature=audio-effect end=1\n" +
 		"unknown id refused=1\n" +
 		"same descriptor=1\n" +
 		"ports in=1 out=1 name=in channels=2 type=stereo main=1\n" +

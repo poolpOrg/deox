@@ -30,15 +30,13 @@ pub struct Rng {
 @builtin pub fn entropy() -> u64
 
 /// A generator whose sequence is fixed by s.
-@builtin pub fn seed(s: u64) -> Rng
+@realtime @builtin pub fn seed(s: u64) -> Rng
 
 /// A generator seeded from the operating system.
-pub fn new() -> Rng {
-    return seed(entropy())
-}
+pub fn new() -> Rng => seed(entropy())
 
 /// The next 64 random bits.
-@builtin pub fn (r: mut Rng) next() -> u64
+@realtime @builtin pub fn (r: mut Rng) next() -> u64
 
 /// A number in 0..n; n must be positive.
 pub fn (r: mut Rng) below(n: int) -> int {
@@ -53,33 +51,29 @@ pub fn (r: mut Rng) between(lo: int, hi: int) -> int {
 }
 
 /// A number in [0, 1).
-pub fn (r: mut Rng) float() -> f64 {
-    return (r.next() >> 11) as f64 * (1.0 / 9007199254740992.0)
-}
+@realtime pub fn (r: mut Rng) float() -> float => (r.next() >> 11) as float * (1.0 / 9007199254740992.0)
 
 /// True with probability p.
-pub fn (r: mut Rng) chance(p: f64) -> bool {
-    return r.float() < p
-}
+pub fn (r: mut Rng) chance(p: float) -> bool => r.float() < p
 
 /// Puts xs in a uniformly random order.
 pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
     let mut i = xs.len()
     while i > 1 {
-        let j = r.below(i as int) as size
+        let j = r.below(i as int) as int
         i -= 1
         xs.swap(i, j)
     }
 }
 
 /// A uniformly chosen element of xs, or None when it is empty.
-pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow Option[T] from xs {
+pub fn (r: mut Rng) pick[T](xs: List[T]) -> T? {
     if xs.len() == 0 { return None }
-    return xs.get(r.below(xs.len() as int) as size)
+    return xs.get(r.below(xs.len() as int) as int)
 }
 
 /// A normally distributed number with mean 0 and deviation 1.
-pub fn (r: mut Rng) gaussian() -> f64 {
+pub fn (r: mut Rng) gaussian() -> float {
     let mut u1 = r.float()
     while u1 == 0.0 { u1 = r.float() }
     let u2 = r.float()
@@ -87,12 +81,12 @@ pub fn (r: mut Rng) gaussian() -> f64 {
 }
 
 /// n random bytes from the generator.
-pub fn (r: mut Rng) bytes(n: size) -> bytes {
-    let mut sb = strbuf()
+pub fn (r: mut Rng) bytes(n: int) -> bytes {
+    let mut sb = ""
     let mut left = n
     while left > 0 {
         let mut word = r.next()
-        let mut k: size = 0
+        let mut k: int = 0
         while k < 8 && left > 0 {
             sb.push_byte(u8.truncate(word))
             word >>= 8
@@ -100,29 +94,27 @@ pub fn (r: mut Rng) bytes(n: size) -> bytes {
             k += 1
         }
     }
-    return strings.to_bytes(sb.into_string())
+    return strings.to_bytes(sb)
 }
 
 let hexdigits = "0123456789abcdef"
 
 /// A version 4 UUID from the generator, such as
 /// 7f1e9c3a-4b2d-4e8f-9a1c-0d2e3f4a5b6c.
-pub fn (r: mut Rng) uuid() -> string {
-    return uuid_of(r.bytes(16))
-}
+pub fn (r: mut Rng) uuid() -> string => uuid_of(r.bytes(16))
 
 // The version 4 UUID of 16 random bytes: the version in the high half
 // of the seventh, the variant in the top two bits of the ninth, and
 // the other 122 bits as they came.
 fn uuid_of(raw: bytes) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..raw.len() {
         let mut b = raw[i]
         if i == 6 { b = (b & 0x0F) | 0x40 }
         if i == 8 { b = (b & 0x3F) | 0x80 }
         if i == 4 || i == 6 || i == 8 || i == 10 { sb.push("-") }
-        sb.push_byte(hexdigits[(b >> 4) as size])
-        sb.push_byte(hexdigits[(b & 0x0F) as size])
+        sb.push_byte(hexdigits[(b >> 4) as int])
+        sb.push_byte(hexdigits[(b & 0x0F) as int])
     }
-    return sb.into_string()
+    return sb
 }

@@ -10,9 +10,9 @@ pub enum Shape {
     Empty
 }
 
-fn (p: Point) norm() -> f64 { return p.x * p.x + p.y * p.y }
+fn (p: Point) norm() -> f64 => p.x * p.x + p.y * p.y
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: own Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
+fn (p: Point) into_tuple() -> (f64, f64) => (p.x, p.y)
 
 fn (s: Shape) area() -> f64 {
     return match s {
@@ -30,8 +30,8 @@ fn classify(code: int) -> string {
     }
 }
 
-fn loops(n: size) -> size {
-    let mut total: size = 0
+fn loops(n: int) -> int {
+    let mut total: int = 0
     for i in 0..n { total += i }
     let mut k = 0
     while k < 10 { k += 1 }
@@ -65,11 +65,11 @@ fn values() {
     let flag = n > 1.0 && label.len() > 0
     let bits = (1 << 4) | 0xf0 ^ ~0
     let s = f"{p.x} and {label} and {flag} and {bits}"
-    print(s)
+    println(s)
 }
 
 fn main() {
     values()
-    print(classify(200))
+    println(classify(200))
     discard loops(3)
 }

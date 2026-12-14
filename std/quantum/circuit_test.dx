@@ -1,0 +1,103 @@
+import "math"
+import "math/complex"
+import "math/random"
+
+@test fn circuit_bell_shots() {
+    let mut c = circuit(2, 2)
+    c.apply(h(), 0)
+    c.controlled(x(), 0, 1)
+    c.measure(0, 0)
+    c.measure(1, 1)
+    assert(c.qubits() == 2 && c.classical_bits() == 2 && c.operations().len() == 4, "register sizes and instructions")
+    let results = c.shots(128, 42, 64)
+    assert(results == c.shots(128, 42, 64), "seeded reproducibility")
+    let mut zero = 0
+    let mut one = 0
+    for result in results {
+        assert(result == 0 || result == 3, "Bell correlations")
+        if result == 0 { zero += 1 } else { one += 1 }
+    }
+    assert(zero > 0 && one > 0, "fixed seed exercises both outcomes")
+    assert(c.shots(0, 42, 0).len() == 0, "zero shots allocate no state")
+}
+
+@test fn circuit_adjoint_and_copy() {
+    let mut c = circuit(3, 0)
+    c.apply(ry(0.7), 2)
+    c.apply(h(), 0)
+    c.multi_controlled(y(), [0, 2], 1)
+    c.swap(0, 2)
+    let original = c
+    let inverse = c.adjoint() or panic("unitary circuit has an adjoint")
+    c.append(inverse)
+    assert(original.operations().len() == 6 && c.operations().len() == 12, "append preserves value copies")
+    for basis in 0..8 {
+        let mut state = basis_zero(3, 128)
+        for q in 0..3 { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+        c.run_unitary(&state)
+        for i in 0..8 { near_amplitude(state.amplitude(i), real(if i == basis { 1.0 } else { 0.0 })) }
+    }
+    let mut twice = circuit(1, 0)
+    twice.apply(x(), 0)
+    let snapshot = twice
+    twice.append(snapshot)
+    let mut state = basis_zero(1, 32)
+    twice.run_unitary(&state)
+    near_amplitude(state.amplitude(0), real(1.0))
+}
+
+@test fn circuit_toffoli_truth_table() {
+    for basis in 0..8 {
+        let mut state = basis_zero(3, 128)
+        for q in 0..3 { if basis & ((1 as int) << q) != 0 { state.apply(x(), q) } }
+        state.multi_controlled(x(), [0, 2], 1)
+        let want = if basis & 5 == 5 { basis ^ 2 } else { basis }
+        near_amplitude(state.amplitude(want), real(1.0))
+    }
+}
+
+@test fn circuit_reset_and_classical_overwrite() {
+    let mut c = circuit(1, 1)
+    c.if_apply(x(), 0, 0, false)
+    c.measure(0, 0)
+    c.reset(0)
+    c.measure(0, 0)
+    assert(!c.is_unitary() && c.adjoint() == None, "measurement and conditions have no unitary adjoint")
+    for result in c.shots(8, 7, 32) { assert(result == 0, "reset and overwrite an earlier one") }
+    let mut reset_only = circuit(1, 0)
+    reset_only.reset(0)
+    assert(reset_only.adjoint() == None, "reset alone has no adjoint")
+    let mut conditional = circuit(1, 1)
+    conditional.if_apply(x(), 0, 0, true)
+    assert(conditional.adjoint() == None, "conditions are conservatively nonunitary")
+    let mut rng = random.seed(9)
+    let mut expected = random.seed(9)
+    let mut state = basis_zero(1, 32)
+    let _ = c.run(&state, &rng)
+    for _ in 0..3 { let _ = expected.float() }
+    assert(rng.next() == expected.next(), "one sample per measurement or reset, even when certain")
+}
+
+@test fn circuit_teleportation() {
+    let mut c = circuit(3, 2)
+    c.apply(ry(2.0 * math.acos(math.sqrt(0.3))), 0)
+    c.apply(s(), 0)
+    c.apply(h(), 1)
+    c.controlled(x(), 1, 2)
+    c.controlled(x(), 0, 1)
+    c.apply(h(), 0)
+    c.measure(0, 0)
+    c.measure(1, 1)
+    c.if_apply(x(), 2, 1, true)
+    c.if_apply(z(), 2, 0, true)
+    let mut rng = random.seed(123)
+    let mut seen: int = 0
+    for _ in 0..64 {
+        let mut state = basis_zero(3, 128)
+        let result = c.run(&state, &rng)
+        seen |= (1 as int) << result
+        near_amplitude(state.amplitude(result), complex.of(math.sqrt(0.3), 0.0))
+        near_amplitude(state.amplitude(result + 4), complex.of(0.0, math.sqrt(0.7)))
+    }
+    assert(seen == 15, "all four feed-forward branches")
+}

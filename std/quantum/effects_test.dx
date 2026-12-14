@@ -1,0 +1,16 @@
+// Cross-package effect promises must remain usable by ordinary callers.
+@noalloc @noblock fn gate_step(theta: float) -> float {
+    let g = rx(theta)
+    let inverse = g.adjoint()
+    let a = complex.of(1.0, 0.0)
+    let b = complex.of(0.0, 0.0)
+    let (x, y) = g.apply_pair(a, b)
+    let (z, _) = inverse.apply_pair(x, y)
+    return z.re
+}
+
+@test fn gate_effect_contracts() {
+    for angle in [0.0, 0.1, -0.5, 1.7, math.pi] {
+        assert(math.abs(gate_step(angle) - 1.0) < 1e-12, "allocation-free gate pair and adjoint")
+    }
+}

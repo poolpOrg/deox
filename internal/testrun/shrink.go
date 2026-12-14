@@ -199,7 +199,15 @@ func replayCorpus(bin, dir, name string, files []string, strict bool, env []stri
 	}
 	for _, f := range files {
 		seed, _ := strconv.ParseUint(filepath.Base(f), 10, 64)
-		r := runSeed(bin, dir, name, seed, strict, append(append([]string{}, env...), "DEOX_SCHED_REPLAY="+f), timeout)
+		// The binary runs in dir (runSeed), and f is relative to where
+		// deox was started, with dir in it: given to it as it is, a
+		// package named relative to that place would not find its own
+		// file. Absolute, it finds it from any directory.
+		abs, err := filepath.Abs(f)
+		if err != nil {
+			abs = f
+		}
+		r := runSeed(bin, dir, name, seed, strict, append(append([]string{}, env...), "DEOX_SCHED_REPLAY="+abs), timeout)
 		if !r.failed && !r.timedOut {
 			continue
 		}

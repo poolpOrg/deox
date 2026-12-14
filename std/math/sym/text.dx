@@ -28,13 +28,13 @@ fn paren(e: Expr, level: int) -> string {
 
 /// The expression in SymPy's str: x**2 + 2*x*y + y**2, sqrt(2)/2,
 /// exp(x), pi, E, I. parse reads it back as the same expression.
-pub fn (e: Expr) format() -> string { return str_of(e) }
+pub fn (e: Expr) format() -> string => str_of(e)
 
 fn str_of(e: Expr) -> string {
     match e.node {
         Pow(ps)  => {
-            let b = ps[0].copy()
-            let x = ps[1].copy()
+            let b = ps[0]
+            let x = ps[1]
             if x == half() { return "sqrt(" + str_of(b) + ")" }
             if x == num(qq(-1, 2)) { return "1/sqrt(" + str_of(b) + ")" }
             if is_numi(x, -1) { return "1/" + paren(b, 60) }
@@ -48,7 +48,7 @@ fn str_of(e: Expr) -> string {
                 let minus = s.len() > 0 && s[0] == '-' as u8
                 let body = if minus { s[1..] } else { s[..] }
                 if first {
-                    out = if minus { "-" + body } else { body.copy() }
+                    out = if minus { "-" + body } else { body }
                     first = false
                 } else {
                     out = out + (if minus { " - " } else { " + " }) + body
@@ -66,7 +66,7 @@ fn str_of(e: Expr) -> string {
 /// printer flips it: -2 to 2, -2*y to 2*y, -y to y.
 fn flip(x: Expr) -> Expr {
     match x.node {
-        Num(r) => return num(-r.copy())
+        Num(r) => return num(-r)
         _      => { }
     }
     let (c, rest) = split_coeff(x)
@@ -78,11 +78,11 @@ fn str_mul(e: Expr) -> string {
     let (c0, rest) = split_coeff(e)
     let sign = if c0.sign() < 0 { "-" } else { "" }
     let c = c0.abs()
-    let mut a = List[string]()
-    let mut b = List[string]()
-    let mut items = List[Expr]()
+    let mut a = [string][]
+    let mut b = [string][]
+    let mut items = [Expr][]
     if c != q(1) { items.push(num(c)) }
-    for f in factors(rest) { items.push(f.copy()) }
+    for f in factors(rest) { items.push(f) }
     for it in items {
         match it.node {
             Pow(ps) => {
@@ -113,19 +113,19 @@ fn str_mul(e: Expr) -> string {
 
 /// The expression in SymPy's LaTeX: x^{2} + \frac{x}{3}, \sqrt{2},
 /// \sin{\left(x \right)}, e^{x}, \pi, i.
-pub fn (e: Expr) latex() -> string { return tex(e) }
+pub fn (e: Expr) latex() -> string => tex(e)
 
 /// What a notebook shows the expression as: its LaTeX between $$, as
 /// text/latex, which Jupyter renders with MathJax. The REPL and the
 /// Jupyter kernel call it for a shown value, as they call a chart's
 /// (docs/plotting.md, step 4), and show its text beside it.
 pub fn (e: Expr) mime_bundle() -> Map[string, string] {
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     m.insert("text/latex", "$$" + tex(e) + "$$")
     return m
 }
 
-fn tex(e: Expr) -> string { return tex_exp(e, "") }
+fn tex(e: Expr) -> string => tex_exp(e, "")
 
 fn tex_paren(e: Expr, level: int) -> string {
     if prec(e) <= level { return "\\left(" + tex(e) + "\\right)" }
@@ -148,7 +148,7 @@ fn tex_exp(e: Expr, exp: string) -> string {
             let sign = if r.sign() < 0 { "- " } else { "" }
             return sign + "\\frac{" + r.num().abs().format() + "}{" + r.den().format() + "}"
         }
-        Sym(s)   => return s.copy()
+        Sym(s)   => return s
         Const(c) => {
             return match c {
                 Pi => "\\pi"
@@ -196,8 +196,8 @@ fn tex_exp(e: Expr, exp: string) -> string {
 fn tex_pow(b: Expr, x: Expr) -> string {
     match x.node {
         Num(r) => {
-            let p = r.num().copy()
-            let qd = r.den().copy()
+            let p = r.num()
+            let qd = r.den()
             if p.abs() == bigint.one() && qd != bigint.one() {
                 let root = if qd == bigint.from_int(2) { "\\sqrt{" + tex(b) + "}" } else { "\\sqrt[" + qd.format() + "]{" + tex(b) + "}" }
                 if r.sign() < 0 { return "\\frac{1}{" + root + "}" }
@@ -205,7 +205,7 @@ fn tex_pow(b: Expr, x: Expr) -> string {
             }
             if r.sign() < 0 {
                 // SymPy prints it as the product it is: 1 over the power.
-                let den = if is_numi(x, -1) { tex(b) } else { tex_pow(b, num(-r.copy())) }
+                let den = if is_numi(x, -1) { tex(b) } else { tex_pow(b, num(-r)) }
                 return "\\frac{1}{" + den + "}"
             }
         }
@@ -226,7 +226,7 @@ fn digit_start(s: string) -> bool {
     // (\d|\\frac{\d+}{\d+}) at the start
     if s.len() > 0 && s[0] >= '0' as u8 && s[0] <= '9' as u8 { return true }
     if !strings.starts_with(s, "\\frac{") { return false }
-    let mut i: size = 6
+    let mut i: int = 6
     let d0 = i
     while i < s.len() && s[i] >= '0' as u8 && s[i] <= '9' as u8 { i += 1 }
     if i == d0 || i + 1 >= s.len() || s[i] != '}' as u8 || s[i + 1] != '{' as u8 { return false }
@@ -243,7 +243,7 @@ fn tex_factors(fs: []Expr) -> string {
     let mut out = ""
     let mut last = ""
     for i in 0..sorted.len() {
-        let f = sorted[i].copy()
+        let f = sorted[i]
         let mut t = tex(f)
         let brackets = if is_mul(f) { i > 0 && minus_first(f) } else { prec(f) < 50 }
         if brackets { t = "\\left(" + t + "\\right)" }
@@ -274,16 +274,16 @@ fn tex_mul(e: Expr) -> string {
 fn tex_mul_body(e: Expr) -> string {
     let fs = if is_mul(e) { parts(e) } else { factors(e) }
     // SymPy's fraction(exact=True): numerators and denominators.
-    let mut top = List[Expr]()
-    let mut bottom = List[Expr]()
+    let mut top = [Expr][]
+    let mut bottom = [Expr][]
     for f in fs {
         match f.node {
             Num(r) => {
                 if r.is_integer() {
-                    top.push(f.copy())
+                    top.push(f)
                 } else {
-                    if r.num() != bigint.one() { top.push(num(rational.from_bigint(r.num().copy()))) }
-                    bottom.push(num(rational.from_bigint(r.den().copy())))
+                    if r.num() != bigint.one() { top.push(num(rational.from_bigint(r.num()))) }
+                    bottom.push(num(rational.from_bigint(r.den())))
                 }
                 continue
             }
@@ -294,14 +294,14 @@ fn tex_mul_body(e: Expr) -> string {
             match x.node {
                 Num(r) => {
                     if r.sign() < 0 {
-                        if is_numi(x, -1) { bottom.push(b) } else { bottom.push(make_pow(b, num(-r.copy()))) }
+                        if is_numi(x, -1) { bottom.push(b) } else { bottom.push(make_pow(b, num(-r))) }
                         continue
                     }
                 }
                 _      => { }
             }
         }
-        top.push(f.copy())
+        top.push(f)
     }
     if bottom.len() == 0 { return if is_mul(e) { tex_factors(fs[..]) } else { tex(e) } }
     return "\\frac{" + tex_part(top[..]) + "}{" + tex_part(bottom[..]) + "}"
@@ -312,7 +312,7 @@ fn tex_mul_body(e: Expr) -> string {
 
 struct Parser {
     s: string
-    at: size
+    at: int
 }
 
 fn (p: mut Parser) skip() {
@@ -330,11 +330,11 @@ fn (p: mut Parser) eat(t: string) -> bool {
     return false
 }
 
-fn is_digit(b: u8) -> bool { return b >= '0' as u8 && b <= '9' as u8 }
+fn is_digit(b: u8) -> bool => b >= '0' as u8 && b <= '9' as u8
 
 fn is_letter(b: u8) -> bool { return (b >= 'a' as u8 && b <= 'z' as u8) || (b >= 'A' as u8 && b <= 'Z' as u8) || b == '_' as u8 }
 
-fn func_named(name: string) -> Option[Func] {
+fn func_named(name: string) -> Func? {
     let all: [14]Func = [
         Exp,
         Log,
@@ -359,8 +359,8 @@ fn func_named(name: string) -> Option[Func] {
 
 /// The terms of a sum, each the list of its factors, not yet
 /// multiplied: term (('+' | '-') term)*.
-fn (p: mut Parser) terms() -> Result[List[List[Expr]], Error] {
-    let mut ts = List[List[Expr]]()
+fn (p: mut Parser) terms() -> List[List[Expr]]! {
+    let mut ts = [List[Expr]][]
     ts.push(p.factors(false)?)
     while true {
         if p.eat("+") {
@@ -375,17 +375,17 @@ fn (p: mut Parser) terms() -> Result[List[List[Expr]], Error] {
 }
 
 fn product(fs: []Expr) -> Expr {
-    if fs.len() == 1 { return fs[0].copy() }
+    if fs.len() == 1 { return fs[0] }
     return make_mul(fs)
 }
 
 /// expr := term (('+' | '-') term)*, each term's factors multiplied at
 /// once, and the terms added at once.
-fn (p: mut Parser) expr() -> Result[Expr, Error] {
+fn (p: mut Parser) expr() -> Expr! {
     let ts = p.terms()?
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     for fs in ts { v.push(product(fs[..])) }
-    if v.len() == 1 { return Ok(v[0].copy()) }
+    if v.len() == 1 { return Ok(v[0]) }
     return Ok(make_add(v[..]))
 }
 
@@ -396,7 +396,7 @@ fn (p: mut Parser) expr() -> Result[Expr, Error] {
 /// -(x - 1)*y and y/(2*(x + 1)) the sums keep their parentheses, as
 /// they do in SymPy's tree, where -(x - 1) or 2*(x + 1) alone would
 /// distribute.
-fn (p: mut Parser) factors(minus: bool) -> Result[List[Expr], Error] {
+fn (p: mut Parser) factors(minus: bool) -> List[Expr]! {
     let mut negative = minus
     while true {
         if p.eat("-") {
@@ -405,7 +405,7 @@ fn (p: mut Parser) factors(minus: bool) -> Result[List[Expr], Error] {
             break
         }
     }
-    let mut fs = List[Expr]()
+    let mut fs = [Expr][]
     if negative { fs.push(numi(-1)) }
     fs.push(p.power()?)
     while true {
@@ -440,14 +440,14 @@ fn (p: mut Parser) peek(t: string) -> bool {
 }
 
 /// unary := ('-' | '+') unary | power
-fn (p: mut Parser) unary() -> Result[Expr, Error] {
+fn (p: mut Parser) unary() -> Expr! {
     if p.eat("-") { return Ok(neg(p.unary()?)) }
     if p.eat("+") { return p.unary() }
     return p.power()
 }
 
 /// power := primary ('**' unary)?, so 2**-1 and x**y**z = x**(y**z).
-fn (p: mut Parser) power() -> Result[Expr, Error] {
+fn (p: mut Parser) power() -> Expr! {
     let b = p.primary()?
     if p.eat("**") {
         let x = p.unary()?
@@ -458,7 +458,7 @@ fn (p: mut Parser) power() -> Result[Expr, Error] {
 }
 
 /// primary := number | name | name '(' expr ')' | '(' expr ')'
-fn (p: mut Parser) primary() -> Result[Expr, Error] {
+fn (p: mut Parser) primary() -> Expr! {
     p.skip()
     let start = p.at
     if p.eat("(") {
@@ -477,7 +477,7 @@ fn (p: mut Parser) primary() -> Result[Expr, Error] {
     }
     if p.at < p.s.len() && is_letter(p.s[p.at]) {
         while p.at < p.s.len() && (is_letter(p.s[p.at]) || is_digit(p.s[p.at])) { p.at += 1 }
-        let name = p.s[start..p.at].copy()
+        let name = p.s[start..p.at]
         if p.eat("(") {
             let at = p.at
             let a = p.expr()?
@@ -502,14 +502,14 @@ fn (p: mut Parser) primary() -> Result[Expr, Error] {
     return Err(Syntax(start, "a name, a number or ("))
 }
 
-/// The expression the text writes, in deoxlang's syntax, which is
+/// The expression the text writes, in deox's syntax, which is
 /// SymPy's: + - * / and ** with Python's precedence, so -x**2 is
 /// -(x**2) and 2**-1 a half; parentheses; names, which are symbols
 /// except pi, E and I; the functions sqrt, exp, log, sin, cos, tan,
 /// asin, acos, atan, sinh, cosh, tanh, asinh, acosh and atanh; and
 /// decimal numbers, read exactly, 0.1 being 1/10.
-pub fn parse(s: string) -> Result[Expr, Error] {
-    let mut p = Parser{ s: s.copy(), at: 0 }
+pub fn parse(s: string) -> Expr! {
+    let mut p = Parser{ s: s, at: 0 }
     let e = p.expr()?
     p.skip()
     if p.at != s.len() { return Err(Syntax(p.at, "an operator or the end")) }

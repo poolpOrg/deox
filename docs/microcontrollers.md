@@ -4,7 +4,7 @@ Status: being built. Steps 1 to 3 of "How it would be built" are
 done: the LLVM backend builds for every 32-bit target the C backend
 builds for, and for every `none/ARCH`. Each step's *Done* paragraph
 says what was built and how it is tested. It is written to find out
-what deoxlang needs to be a fit for more microcontrollers than the
+what deox needs to be a fit for more microcontrollers than the
 Cortex-M4 and the `rv32imac` it builds for today, and for the LLVM
 backend to build for every 32-bit target the C backend builds for.
 
@@ -60,9 +60,9 @@ What assumed 64-bit pointers sat beside that convention:
 - **The allocator.** A closure's environment came from
   `dx_malloc_ext(i64)`, which only the hosted runtime defines.
 
-`size`, `int` and `offset` are 64 bits on every target (docs/targets.md,
-"32-bit: what `size` and `offset` are"), so every `i64` that is one of
-them stays as it is. Only what is a pointer's width changes.
+`int` is 64 bits on every target (docs/targets.md, "32-bit: what `size`
+and `offset` are", the names lengths and positions had then), so every
+`i64` that is one stays as it is. Only what is a pointer's width changes.
 
 ## How it would be built
 
@@ -84,7 +84,7 @@ them stays as it is. Only what is a pointer's width changes.
      wasm32's figures.
    - **Records.** The words of the builtin records are found by two
      helpers:
-     - `lenOff()` is the first `size` after a pointer: 8 on wasm32,
+     - `lenOff()` is the first length after a pointer: 8 on wasm32,
        where an `i64` is aligned to 8, and 4 on i386.
      - `ptrBytes()` strides the closure's words, an interface value's
        table, a map's second pointer, an interface's slots and
@@ -385,6 +385,30 @@ them stays as it is. Only what is a pointer's width changes.
    and of the magic, and `TestESP32Link` reads the image of each build.
    That the bootloader accepts the image, and that the app it loads
    runs, waits for a board (step 5).
+
+   The C3's firmware path on an emulated machine. Upstream qemu has no
+   ESP32, but its riscv32 `virt` machine runs the same ISA, so
+   `board.Virt` puts virt's figures under the C3's own script and host:
+   the script's four regions carved out of virt's RAM in the C3's
+   order, a 16550 for the UART (`UART_16550`), and SiFive's test device
+   to end the machine (`EXIT_BASE`), which the host writes the program's
+   status to where a chip would wait for an interrupt. The figures are
+   virt's own device tree (`-M virt,dumpdtb=`, qemu 11.1.1): RAM at
+   `0x8000_0000`, the ns16550a at `0x1000_0000`, the test device at
+   `0x10_0000`. No target names virt: it is the C3's board with
+   another machine's addresses, for the test.
+
+   Tested by `TestRV32VirtBlink`: blink.dx and atomics.dx, built by both
+   backends for `none-esp32c3/riscv32`, linked with that board and run
+   by `qemu-system-riscv32 -M virt -bios none` on a CPU without the A
+   extension. The C3's entry sets the stack in machine mode and its
+   host zeroes `.bss` and calls `dx_start`. atomics.dx takes the
+   runtime's own critical section, `mstatus.MIE`, which the user-mode
+   tests replace, and must end the machine with status 0. blink.dx's
+   panic must reach the UART and end it with 1. Making every exit a
+   pass fails it, and so does leaving the stack unset, by the test's
+   timeout. What virt cannot show is the ESP32's own memory map and
+   UART, and its bootloader: those wait for a board.
 
    Part 5 is built. `none-cortexm0p/arm` is the Cortex-M0+: ARMv6-M
    (`thumbv6m-unknown-none-eabi`, `-mcpu=cortex-m0plus`), with no

@@ -3,8 +3,8 @@
 import "math"
 
 // The five-point Laplacian of an m by m grid.
-fn laplacian(m: size) -> Csr[f64] {
-    let mut b = builder[f64](m * m, m * m)
+fn laplacian(m: int) -> Csr[float] {
+    let mut b = builder[float](m * m, m * m)
     for r in 0..m {
         for c in 0..m {
             let k = r * m + c
@@ -18,20 +18,20 @@ fn laplacian(m: size) -> Csr[f64] {
     return b.to_csr()
 }
 
-fn residual(a: Csr[f64], x: []f64, b: []f64) -> f64 {
+fn residual(a: Csr[float], x: []float, b: []float) -> float {
     let ax = a.matvec(x)
     let mut big = 0.0
     for i in 0..b.len() { big = math.fmax(big, math.abs(ax[i] - b[i])) }
     return big
 }
 
-fn ramp(n: size) -> List[f64] {
-    let mut b = List[f64]()
-    for i in 0..n { b.push(((i * 7) % 11) as f64 - 5.0) }
+fn ramp(n: int) -> List[float] {
+    let mut b = [float][]
+    for i in 0..n { b.push(((i * 7) % 11) as float - 5.0) }
     return b
 }
 
-@test fn a_laplacian_solves_and_the_ordering_saves_fill() -> Result[(), Error] {
+@test fn a_laplacian_solves_and_the_ordering_saves_fill() -> ()! {
     let a = laplacian(30)
     let b = ramp(900)
     let f = lu(a.to_csc())?
@@ -46,9 +46,9 @@ fn ramp(n: size) -> List[f64] {
     return Ok(())
 }
 
-@test fn pivoting_off_the_diagonal() -> Result[(), Error] {
+@test fn pivoting_off_the_diagonal() -> ()! {
     // [[0, 2], [3, 1]]: the first column's diagonal is zero.
-    let mut b = builder[f64](2, 2)
+    let mut b = builder[float](2, 2)
     b.push(0, 1, 2.0)
     b.push(1, 0, 3.0)
     b.push(1, 1, 1.0)
@@ -59,9 +59,9 @@ fn ramp(n: size) -> List[f64] {
     return Ok(())
 }
 
-@test fn a_threshold_keeps_or_leaves_the_diagonal() -> Result[(), Error] {
+@test fn a_threshold_keeps_or_leaves_the_diagonal() -> ()! {
     // [[1, 2], [4, 1]]: the diagonal 1 is a quarter of the column's 4.
-    let mut b = builder[f64](2, 2)
+    let mut b = builder[float](2, 2)
     b.push(0, 0, 1.0)
     b.push(0, 1, 2.0)
     b.push(1, 0, 4.0)
@@ -75,15 +75,15 @@ fn ramp(n: size) -> List[f64] {
     return Ok(())
 }
 
-@test fn refactor_with_new_values() -> Result[(), Error] {
+@test fn refactor_with_new_values() -> ()! {
     let a = laplacian(10)
     let mut f = lu(a.to_csc())?
     let order = f.ordering()[0]
     // The same pattern, the diagonal doubled.
-    let mut b = builder[f64](100, 100)
-    for i in 0..(100 as size) {
+    let mut b = builder[float](100, 100)
+    for i in 0..(100 as int) {
         for p in a.indptr()[i]..a.indptr()[i + 1] {
-            let j = a.indices()[p] as size
+            let j = a.indices()[p] as int
             b.push(i, j, if i == j { 8.0 } else { a.values()[p] })
         }
     }
@@ -96,7 +96,7 @@ fn ramp(n: size) -> List[f64] {
 }
 
 @test fn a_singular_matrix() {
-    let mut b = builder[f64](3, 3)
+    let mut b = builder[float](3, 3)
     b.push(0, 0, 1.0)
     b.push(1, 1, 1.0)
     b.push(2, 0, 1.0)
@@ -104,7 +104,7 @@ fn ramp(n: size) -> List[f64] {
         Ok(_)  => panic("a matrix with an empty column factored")
         Err(e) => assert(e.message() == "sparse: the matrix is singular: column 2 has no pivot that is not zero", e.message())
     }
-    let mut d = builder[f64](2, 2)
+    let mut d = builder[float](2, 2)
     d.push(0, 1, 1.0)
     d.push(1, 0, 1.0)
     match Jacobi.of(d.to_csr()) {
@@ -119,9 +119,9 @@ fn ramp(n: size) -> List[f64] {
 
 // ILU(0) of a tridiagonal matrix is its LU, which has no fill: GMRES
 // preconditioned by it is done in one iteration.
-@test fn ilu0_of_a_tridiagonal_matrix_is_exact() -> Result[(), Error] {
-    let mut b = builder[f64](50, 50)
-    for i in 0..(50 as size) {
+@test fn ilu0_of_a_tridiagonal_matrix_is_exact() -> ()! {
+    let mut b = builder[float](50, 50)
+    for i in 0..(50 as int) {
         b.push(i, i, 3.0)
         if i > 0 { b.push(i, i - 1, -1.0) }
         if i + 1 < 50 { b.push(i, i + 1, -1.5) }
@@ -139,28 +139,22 @@ fn ramp(n: size) -> List[f64] {
     let rhs = ramp(100)
     match cg(a, rhs[..], none(), tol(1e-12, 0.0).max_iter(5)) {
         Ok(_)  => panic("five iterations converged")
-        Err(e) => {
-            assert(strings_start(e.message(), "sparse: no convergence in 5 iterations: the residual's norm is "), e.message())
-        }
+        Err(e) => assert(strings_start(e.message(), "sparse: no convergence in 5 iterations: the residual's norm is "), e.message())
     }
     let z = cg(a, zeros(100)[..], none(), tol(1e-12, 0.0)) or panic("b = 0")
     assert(z.iterations == 0 && z.x[7] == 0.0, "b = 0 is x = 0")
 }
 
-fn strings_start(s: string, p: string) -> bool {
-    return s.len() >= p.len() && s[..p.len()] == p
-}
+fn strings_start(s: string, p: string) -> bool => s.len() >= p.len() && s[..p.len()] == p
 
 // The 1-D Laplacian of n, given only by its product.
 struct Rod {
-    len: size
+    len: int
 }
 
-fn (r: Rod) n() -> size {
-    return r.len
-}
+fn (r: Rod) n() -> int => r.len
 
-fn (r: Rod) apply(x: []f64, y: mut []f64) {
+fn (r: Rod) apply(x: []float, y: mut []float) {
     for i in 0..r.len {
         let mut v = 2.0 * x[i]
         if i > 0 { v = v - x[i - 1] }
@@ -169,7 +163,7 @@ fn (r: Rod) apply(x: []f64, y: mut []f64) {
     }
 }
 
-@test fn a_matrix_free_operator() -> Result[(), Error] {
+@test fn a_matrix_free_operator() -> ()! {
     let rod = Rod{ len: 64 }
     let rhs = ramp(64)
     let r = cg(rod, rhs[..], none(), tol(1e-12, 0.0))?
@@ -177,13 +171,13 @@ fn (r: Rod) apply(x: []f64, y: mut []f64) {
     assert(r.iterations <= 64, f"{r.iterations} iterations")
     let mut y = zeros(64)
     rod.apply(r.x[..], &y[..])
-    for i in 0..(64 as size) { assert(math.abs(y[i] - rhs[i]) < 1e-9, f"row {i}") }
+    for i in 0..(64 as int) { assert(math.abs(y[i] - rhs[i]) < 1e-9, f"row {i}") }
     return Ok(())
 }
 
-fn is_permutation(p: []size, n: size) -> bool {
+fn is_permutation(p: []int, n: int) -> bool {
     if p.len() != n { return false }
-    let mut seen = List[bool]()
+    let mut seen = [bool][]
     for _ in 0..n { seen.push(false) }
     for k in p {
         if k >= n || seen[k] { return false }
@@ -197,8 +191,8 @@ fn is_permutation(p: []size, n: size) -> bool {
 // does here.
 @test fn amd_compacts_without_changing_the_order() {
     let grid = laplacian(30).to_csc()
-    let mut b = builder[f64](300, 300)
-    for i in 0..(300 as size) {
+    let mut b = builder[float](300, 300)
+    for i in 0..(300 as int) {
         b.push(i, i, 10.0)
         b.push(i, (i * 37 + 11) % 300, 1.0)
         b.push((i * 53 + 7) % 300, i, -1.0)
@@ -218,9 +212,9 @@ fn is_permutation(p: []size, n: size) -> bool {
 
 // Rows of no neighbours, a dense row and column, and two components:
 // the order is a permutation, the dense node last, and the LU solves.
-@test fn amd_on_empty_dense_and_split_graphs() -> Result[(), Error] {
-    let n: size = 400
-    let mut b = builder[f64](n, n)
+@test fn amd_on_empty_dense_and_split_graphs() -> ()! {
+    let n: int = 400
+    let mut b = builder[float](n, n)
     for i in 0..n {
         b.push(i, i, 1000.0)
         // Node 7 is joined to all, more than AMD's dense threshold of

@@ -2,25 +2,25 @@ import "strings"
 
 fn key(w: string) -> string {
     let lower = strings.to_lower(w)
-    let mut bs = List[u8]()
+    let mut bs = [u8][]
     for i in 0..lower.len() { bs.push(lower[i]) }
     bs.sort(fn(a, b) { return a < b })
-    let mut b = strbuf()
+    let mut b = ""
     for c in bs { b.push_byte(c) }
-    return b.into_string()
+    return b
 }
 
 pub fn groups(words: List[string]) -> List[List[string]] {
-    let mut index = Map[string, size]()
-    let mut out = List[List[string]]()
+    let mut index = [string, int]{}
+    let mut out = [List[string]][]
     for w in words {
         let k = key(w)
         match index.get(k) {
-            Some(i) => out[i].push(w.copy())
+            Some(i) => out[i].push(w)
             None    => {
-                index.insert(k.copy(), out.len())
-                let mut g = List[string]()
-                g.push(w.copy())
+                index.insert(k, out.len())
+                let mut g = [string][]
+                g.push(w)
                 out.push(g)
             }
         }

@@ -1,6 +1,4 @@
 // Elsewhere than amd64 the portable permutation is the only one.
 @build(arch != "amd64")
 
-fn permute(a: mut [25]Simd[Secret[u64], 4]) {
-    permute_portable(&a)
-}
+fn permute(a: mut [25]Simd[Secret[u64], 4]) => permute_portable(&a)

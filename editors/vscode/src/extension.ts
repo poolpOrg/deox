@@ -22,11 +22,11 @@ function start(): LanguageClient {
     // A change under "deox" is sent as workspace/didChangeConfiguration.
     synchronize: { configurationSection: "deox" },
   };
-  const c = new LanguageClient("deox", "deoxlang", server, options);
+  const c = new LanguageClient("deox", "deox", server, options);
   // start() rejects when the command cannot be run; say how to fix it.
   c.start().catch((err: unknown) => {
     void vscode.window.showErrorMessage(
-      `deoxlang: could not start "${command} lsp" (${String(err)}). Install deox or set deox.path.`,
+      `deox: could not start "${command} lsp" (${String(err)}). Install deox or set deox.path.`,
     );
   });
   return c;

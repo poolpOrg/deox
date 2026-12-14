@@ -17,19 +17,19 @@ fn main() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let done = chan int(1)
-    let dc = done.copy()
+    let dc = done
     let tasks = task.group()
     let mut listener = l
     tasks.start(fn() { serve(&listener, dc) })
     let c = net.dial(addr)?
     c.write("ping")?
     let reply = c.read(1024)?
-    print(reply)
+    println(reply)
     c.write("pong")?
     let again = c.read(1024)?
-    print(again)
+    println(again)
     c.close()
     let _ = <-done or panic("server died")
-    print("done")
+    println("done")
     return Ok(())
 }

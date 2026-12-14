@@ -2,20 +2,14 @@
 // through them, as they do for a named string.
 type Mod3 = int
 
-fn (a: Mod3) equals(b: Mod3) -> bool {
-    return a as int % 3 == b as int % 3
-}
+fn (a: Mod3) equals(b: Mod3) -> bool => a as int % 3 == b as int % 3
 
-fn (a: Mod3) hash() -> u64 {
-    return (a as int % 3) as u64
-}
+fn (a: Mod3) hash() -> u64 => (a as int % 3) as u64
 
 // Ordered backwards, so that the method is seen to decide.
 type Desc = u8
 
-fn (a: Desc) compare(b: Desc) -> int {
-    return b as u8 as int - a as u8 as int
-}
+fn (a: Desc) compare(b: Desc) -> int => b as u8 as int - a as u8 as int
 
 // Without a method the number itself is compared.
 type Plain = i32
@@ -25,35 +19,33 @@ struct Cell {
     tag: string
 }
 
-fn same[T: equatable](a: T, b: T) -> bool {
-    return a == b
-}
+fn same[T: equatable](a: T, b: T) -> bool => a == b
 
 fn least[T: ordered + copyable](a: T, b: T) -> T {
-    if a < b { return a.copy() }
-    return b.copy()
+    if a < b { return a }
+    return b
 }
 
 fn main() {
     let a = 1 as Mod3
     let b = 4 as Mod3
     let c = 5 as Mod3
-    print(f"{a == b} {a != b} {a == c} {a.equals(b)} {a == 7} {same(a, b)} {same(a, c)}")
+    println(f"{a == b} {a != b} {a == c} {a.equals(b)} {a == 7} {same(a, b)} {same(a, c)}")
 
     let x = 1 as Desc
     let y = 9 as Desc
-    print(f"{x < y} {x > y} {y <= x} {x >= x} {least(x, y) as u8}")
+    println(f"{x < y} {x > y} {y <= x} {x >= x} {least(x, y) as u8}")
 
     let p = 3 as Plain
-    print(f"{p == 3} {p < 4} {same(p, 6 as Plain)}")
+    println(f"{p == 3} {p < 4} {same(p, 6 as Plain)}")
 
-    print(f"{Cell{ m: 2, tag: "t" } == Cell{ m: 8, tag: "t" }} {[a, b] == [b, c]} {(a, 1) == (b, 1)}")
-    let mut seen = Map[Mod3, string]()
+    println(f"{Cell{ m: 2, tag: "t" } == Cell{ m: 8, tag: "t" }} {[a, b] == [b, c]} {(a, 1) == (b, 1)}")
+    let mut seen = [Mod3, string]{}
     seen[a] = "one"
-    let mut ds = List[Desc]()
+    let mut ds = [Desc][]
     ds.push(3)
     ds.push(7)
     ds.push(5)
     ds.sort(fn(l, r) => l < r)
-    print(f"{seen.contains(b)} {seen.contains(c)} {ds[0] as u8} {ds[2] as u8}")
+    println(f"{seen.contains(b)} {seen.contains(c)} {ds[0] as u8} {ds[2] as u8}")
 }

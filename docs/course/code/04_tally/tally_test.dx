@@ -1,0 +1,16 @@
+@test fn counts_each_word() {
+    let t = tally(["tea", "milk", "tea", "tea"])
+    assert((t.get("tea") or 0) == 3, f"tea: {t.get("tea") or 0}")
+    assert((t.get("milk") or 0) == 1, f"milk: {t.get("milk") or 0}")
+}
+
+@test fn has_one_key_a_word() {
+    let t = tally(["a", "b", "a", "c", "b", "a"])
+    assert(t.len() == 3, f"{t.len()} keys")
+}
+
+@test fn a_word_not_there_is_not_a_key() {
+    let t = tally(["tea"])
+    assert(!t.contains("coffee"), "coffee is a key")
+    assert(t.contains("tea"), "tea is not a key")
+}

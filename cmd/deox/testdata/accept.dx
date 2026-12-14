@@ -19,7 +19,7 @@ fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello\n")
 }
 
-fn run(l: own net.Listener, ctx: context.Context, done: chan string) {
+fn run(l: net.Listener, ctx: context.Context, done: chan string) {
     match http.serve_ctx(l, http.fn_handler(hello), ctx.copy()) {
         Ok(_)  => done <- "server stopped"
         Err(e) => done <- f"server failed: {e.message()}"
@@ -37,15 +37,15 @@ fn main() -> Result[(), Error] {
     // captured out, so the listener is handed over in a slot.
     let server = task.group()
     let mut slot = Some(l)
-    let (stop, said) = (ctx.copy(), done.copy())
+    let (stop, said) = (ctx.copy(), done)
     server.start(fn() {
-        if let Some(l) = slot.take() { run(l, stop, said) }
+        if let Some(ln) = slot.take() { run(ln, stop, said) }
     })
 
     // One descriptor kept back, so that the last connection is made
     // when the server has none left to accept it with.
     let mut spare = Some(os.open("/dev/null")?)
-    let mut held = List[net.Conn]()
+    let mut held = [net.Conn][]
     let mut refused = 0
     let mut again = 0
     loop {
@@ -83,7 +83,7 @@ fn main() -> Result[(), Error] {
         }
         if held.len() > 10000 { panic("the descriptor limit was not lowered") }
     }
-    print(f"exhausted: {held.len() > 4} {refused}")
+    println(f"exhausted: {held.len() > 4} {refused}")
     // Long enough for accept to fail and for a first pause to pass, on
     // a machine that is busy too: at 100 ms the server's task had once
     // not run before the descriptors were given back, and no accept
@@ -92,23 +92,23 @@ fn main() -> Result[(), Error] {
     if mode == "stop" {
         ctx.cancel()
         let before = time.now()
-        let said = <-done or "nothing"
-        print(f"{said}, within two seconds: {time.since(before) < 2 * time.second}")
+        let heard = <-done or "nothing"
+        println(f"{heard}, within two seconds: {time.since(before) < 2 * time.second}")
         return Ok
     }
     select {
-        said = <-done => print(said or "nothing")
-        _             => print("server still up")
+        heard = <-done => println(heard or "nothing")
+        _             => println("server still up")
     }
     while let Some(c) = held.pop() { c.close() }
     time.sleep(100 * time.millisecond)
     for _ in 0..3 {
         match http.get(f"http://{addr}/") {
-            Ok(resp) => print(f"{resp.status} {resp.body}")
-            Err(e)   => print(f"get: {e.message()}")
+            Ok(resp) => println(f"{resp.status} {resp.body}")
+            Err(e)   => println(f"get: {e.message()}")
         }
     }
     ctx.cancel()
-    print(<-done or "nothing")
+    println(<-done or "nothing")
     return Ok
 }

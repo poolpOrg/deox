@@ -1,0 +1,31 @@
+// What a match through a shared T binds is copied when it is a value
+// (sharedbind.dx); a resource is not copied, so its bindings stay a
+// counted borrow, and a change of the object through another handle
+// while one is live traps (#608 step 12, part 3).
+struct File {
+    name: string
+}
+
+fn (f: own File) drop() => println(f"drop {f.name}")
+
+enum Slot {
+    Held(f: File)
+    Empty
+}
+
+struct Box {
+    slot: Slot
+}
+
+fn main() {
+    let b = shared Box{ slot: Slot.Held(f: File{ name: "f" }) }
+    let other = b
+    match b.slot {
+        Held(f) => {
+            println(f"before {f.name}")
+            other.slot = Slot.Empty
+            println("not reached")
+        }
+        Empty   => println("empty")
+    }
+}

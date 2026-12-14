@@ -1,0 +1,113 @@
+// A value read out of a collection, changed and written back in one
+// loop: the copy shares its buffers with the collection's until the
+// change, which then copies them all, on every turn. deox explain says
+// so, and where it does not happen, says nothing more.
+
+struct Node {
+    kids: List[int]
+    names: Map[string, int]
+}
+
+struct Point {
+    x: int
+    y: int
+}
+
+fn by_index(nodes: mut List[Node], n: int) {
+    for i in 0..n {
+        let mut x = nodes[0]
+        x.kids.push(i)
+        nodes[0] = x
+    }
+}
+
+fn by_get(nodes: mut List[Node], n: int) {
+    for i in 0..n {
+        let mut x = nodes.get(0) or panic("no node")
+        x.kids.push(i)
+        nodes[0] = x
+    }
+}
+
+fn in_a_map(m: mut Map[string, List[int]], n: int) {
+    for i in 0..n {
+        let mut xs = m["a"]
+        xs.push(i)
+        m["a"] = xs
+    }
+}
+
+fn get_and_insert(m: mut Map[string, List[int]], n: int) {
+    for i in 0..n {
+        let mut xs = m.get("a") or [int][]
+        xs.push(i)
+        m.insert("a", xs)
+    }
+}
+
+fn nested(nodes: mut List[Node], n: int) {
+    for i in 0..n {
+        for j in 0..nodes.len() {
+            let mut x = nodes[j]
+            x.kids.push(i)
+            nodes[j] = x
+        }
+    }
+}
+
+// Written back once, after the loop.
+fn after(nodes: mut List[Node], n: int) {
+    let mut x = nodes[0]
+    for i in 0..n { x.kids.push(i) }
+    nodes[0] = x
+}
+
+// Written back to another element: a copy that moves, not one that
+// returns.
+fn elsewhere(nodes: mut List[Node], n: int) {
+    for i in 0..n {
+        let mut x = nodes[0]
+        x.kids.push(i)
+        nodes[1] = x
+    }
+}
+
+// A struct of numbers holds no buffer: the copy is its fields.
+fn points(ps: mut List[Point], n: int) {
+    for i in 0..n {
+        let mut p = ps[0]
+        p.x += i
+        ps[0] = p
+    }
+}
+
+// Read and changed, never written back: a copy of its own, made once a
+// turn by design.
+fn kept(nodes: List[Node], n: int) -> int {
+    let mut total = 0
+    for i in 0..n {
+        let mut x = nodes[0]
+        x.kids.push(i)
+        total += x.kids.len()
+    }
+    return total
+}
+
+fn main() {
+    let mut nodes = [Node][]
+    nodes.push(Node{ kids: [int][], names: [string, int]{} })
+    nodes.push(Node{ kids: [int][], names: [string, int]{} })
+    let mut m = [string, List[int]]{}
+    m.insert("a", [int][])
+    let mut ps = [Point][]
+    ps.push(Point{ x: 0, y: 0 })
+    by_index(&nodes, 2)
+    by_get(&nodes, 2)
+    in_a_map(&m, 2)
+    get_and_insert(&m, 2)
+    nested(&nodes, 2)
+    after(&nodes, 2)
+    elsewhere(&nodes, 2)
+    points(&ps, 2)
+    println(f"{kept(nodes, 2)} {nodes[0].kids.len()} {ps[0].x}")
+}

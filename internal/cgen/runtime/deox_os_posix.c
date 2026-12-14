@@ -1,4 +1,4 @@
-/* deoxlang runtime: the system's half for Linux, macOS and the BSDs
+/* deox runtime: the system's half for Linux, macOS and the BSDs
  * (deox_os.h). Included by deox.c; not a unit of its own. */
 
 /* A write to a closed pipe or socket reports EPIPE instead of ending
@@ -27,8 +27,122 @@ static void dx_os_lib_threads(bool begin) {
 }
 #endif
 
+#if defined(__linux__)
+#include <sched.h>
+#include <limits.h>
+
+/* The processors a cgroup's CPU limit allows, from the text of its
+ * limit: cgroup v2's cpu.max, "QUOTA PERIOD" in microseconds, where the
+ * quota is "max" when there is none. The quota over the period, rounded
+ * up, so that 1.5 CPUs are two workers; 0 for no limit, and for a text
+ * that is not one. */
+static int dx_cgroup_cpus(const char *max) {
+	char *end;
+	if (strncmp(max, "max", 3) == 0) return 0;
+	long long quota = strtoll(max, &end, 10);
+	if (end == max || quota <= 0) return 0;
+	long long period = strtoll(end, &end, 10);
+	if (period <= 0) return 0;
+	long long n = (quota + period - 1) / period;
+	return n > INT_MAX ? INT_MAX : (int)n;
+}
+
+/* Reads the start of a small file of /proc or /sys into buf as a
+ * string; false when there is none. */
+static bool dx_os_read_small(const char *path, char *buf, size_t size) {
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	size_t n = 0;
+	for (;;) {
+		ssize_t r = read(fd, buf + n, size - 1 - n);
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) break;
+		n += (size_t)r;
+		if (n == size - 1) break;
+	}
+	close(fd);
+	buf[n] = 0;
+	return n > 0;
+}
+
+/* The limit of the cgroup at dir under /sys/fs/cgroup, v2's cpu.max or
+ * v1's cpu.cfs_quota_us over cpu.cfs_period_us; 0 for none. */
+static int dx_cgroup_limit_at(const char *dir, bool v2) {
+	char path[512], text[128];
+	if (v2) {
+		if (snprintf(path, sizeof path, "/sys/fs/cgroup%s/cpu.max", dir) >= (int)sizeof path) return 0;
+		return dx_os_read_small(path, text, sizeof text) ? dx_cgroup_cpus(text) : 0;
+	}
+	char period[64];
+	if (snprintf(path, sizeof path, "/sys/fs/cgroup%s/cpu.cfs_quota_us", dir) >= (int)sizeof path) return 0;
+	if (!dx_os_read_small(path, text, sizeof text - sizeof period)) return 0;
+	if (snprintf(path, sizeof path, "/sys/fs/cgroup%s/cpu.cfs_period_us", dir) >= (int)sizeof path) return 0;
+	if (!dx_os_read_small(path, period, sizeof period)) return 0;
+	/* v1 writes -1 for no quota, which dx_cgroup_cpus reads as none. */
+	size_t n = strlen(text);
+	text[n] = ' ';
+	memcpy(text + n + 1, period, strlen(period) + 1);
+	return dx_cgroup_cpus(text);
+}
+
+/* The CPU limit of the cgroup this process is in, in processors, or 0
+ * for none. /proc/self/cgroup names the cgroup: "0::/PATH" under v2,
+ * "N:cpu,cpuacct:/PATH" under v1. In a container the path is often the
+ * host's while /sys/fs/cgroup holds the container's own cgroup at its
+ * root, so a path with no limit file falls back to the root. Only this
+ * cgroup is read, not its parents, and once: a limit changed while the
+ * program runs is not seen. */
+static int dx_cgroup_limit(void) {
+	char cg[4096];
+	if (!dx_os_read_small("/proc/self/cgroup", cg, sizeof cg)) return 0;
+	for (char *line = cg; line != NULL && *line != 0;) {
+		char *next = strchr(line, '\n');
+		if (next != NULL) *next++ = 0;
+		char *ctl = strchr(line, ':');
+		char *dir = ctl != NULL ? strchr(ctl + 1, ':') : NULL;
+		if (dir != NULL) {
+			*dir++ = 0;
+			ctl++;
+			if (strcmp(dir, "/") == 0) dir = "";
+			int n = 0;
+			if (*ctl == 0) {
+				n = dx_cgroup_limit_at(dir, true);
+				if (n == 0 && *dir != 0) n = dx_cgroup_limit_at("", true);
+			} else if (strcmp(ctl, "cpu") == 0 || strncmp(ctl, "cpu,", 4) == 0 || strstr(ctl, ",cpu") != NULL) {
+				/* The controller's hierarchy is mounted under its
+				 * names, as /proc/self/cgroup writes them, or under cpu. */
+				char at[512];
+				const char *mounts[] = {ctl, "cpu"};
+				for (int i = 0; i < 2 && n == 0; i++) {
+					if (snprintf(at, sizeof at, "/%s%s", mounts[i], dir) < (int)sizeof at) n = dx_cgroup_limit_at(at, false);
+					if (n == 0 && snprintf(at, sizeof at, "/%s", mounts[i]) < (int)sizeof at) n = dx_cgroup_limit_at(at, false);
+				}
+			}
+			if (n > 0) return n;
+		}
+		line = next;
+	}
+	return 0;
+}
+#endif
+
+/* The processors the program may use. On Linux, the smaller of those
+ * its affinity mask holds (taskset, a container's cpuset) and those its
+ * cgroup's CPU limit allows (a container's --cpus), since workers past
+ * either only take turns on the same processors; elsewhere, those that
+ * are online. */
 static int dx_os_ncpu(void) {
-	return (int)sysconf(_SC_NPROCESSORS_ONLN);
+	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+#if defined(__linux__)
+	cpu_set_t set;
+	if (sched_getaffinity(0, sizeof set, &set) == 0) {
+		int in = CPU_COUNT(&set);
+		if (in > 0 && (n < 1 || in < n)) n = in;
+	}
+	int limit = dx_cgroup_limit();
+	if (limit > 0 && (n < 1 || limit < n)) n = limit;
+#endif
+	return n;
 }
 
 static void dx_os_pause(void) {
@@ -652,7 +766,7 @@ static char **dx_child_env(dx_list_raw *env) {
 	dx_string *items = env->items;
 	dx_size n = 0;
 	while (environ[n] != NULL) n++;
-	char **out = calloc(env->len + n + 1, sizeof(char *));
+	char **out = dx_xcalloc(env->len + n + 1, sizeof(char *));
 	dx_size k = 0;
 	for (dx_size i = 0; i < env->len; i++) out[k++] = dx_cstr(items[i]);
 	for (dx_size j = 0; j < n; j++) {
@@ -704,7 +818,7 @@ static int dx_spawn_find(const char *cmd, char **path) {
 	for (const char *d = dirs;; d++) {
 		const char *end = strchr(d, ':');
 		size_t n = end ? (size_t)(end - d) : strlen(d);
-		char *full = malloc(n + strlen(cmd) + 3);
+		char *full = dx_xmalloc(n + strlen(cmd) + 3);
 		snprintf(full, n + strlen(cmd) + 3, "%.*s/%s", (int)n, n > 0 ? d : ".", cmd);
 		if (access(full, X_OK) == 0) {
 			*path = full;
@@ -811,7 +925,7 @@ int dx_rt_spawn(dx_string cmd, dx_list_raw *args, dx_string dir, dx_list_raw *en
 #endif
 	if (dx_spawn_has_nul(cmd, args, dir, env)) return EINVAL;
 	dx_string *items = args->items;
-	char **argv = calloc(args->len + 2, sizeof(char *));
+	char **argv = dx_xcalloc(args->len + 2, sizeof(char *));
 	argv[0] = dx_cstr(cmd);
 	for (dx_size i = 0; i < args->len; i++) argv[i + 1] = dx_cstr(items[i]);
 	char **envp = env->len > 0 ? dx_child_env(env) : environ;
@@ -1042,6 +1156,7 @@ static void dx_sig_pump(void *ctx) {
 }
 
 void dx_rt_signal_notify(int signo, dx_chan *c, uint32_t tag) {
+	atomic_store(&dx_signals_heard, 1);
 	pthread_mutex_lock(&dx_sig_mu);
 	if (dx_sig_pipe[0] < 0) {
 		if (pipe(dx_sig_pipe) != 0) dx_panic_cstr("cannot create the signal pipe");

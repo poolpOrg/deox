@@ -2,20 +2,30 @@ interface Named {
     fn title() -> string
 }
 
+// A copyable value: an interface value that owns its box is copied by
+// sharing it.
+struct Quiet {
+    name: string
+}
+
+fn (q: Quiet) title() -> string => f"quiet {q.name}"
+
+// A resource: lent, it cannot be copied into a box of its own (and
+// owned, its interface value cannot be copied at all, SPEC §3).
 struct Loud {
     name: string
 }
 
-fn (l: Loud) title() -> string { return f"loud {l.name}" }
-fn (l: own Loud) drop() { print(f"drop {l.name}") }
+fn (l: Loud) title() -> string => f"loud {l.name}"
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
-fn keep(x: Named) -> Named { return x.copy() }
+fn keep(x: Named) -> Named => x.copy()
 
 fn main() {
-    let owned: Named = Loud{ name: f"owned{1}" }
-    let shared = keep(owned)
-    print(shared.title())
+    let owned: Named = Quiet{ name: f"owned{1}" }
+    let kept = keep(owned)
+    println(kept.title())
     let l = Loud{ name: f"lou{1}" }
     let k = keep(l)
-    print(k.title())
+    println(k.title())
 }

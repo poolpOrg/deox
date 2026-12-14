@@ -16,13 +16,11 @@ let by_zip_encrypted: string = "504b0304140009000800aab16e57e1c525f91c000000dc00
 let by_python: string = "504b0304140000080000aab16e578984c9c90a0000000a00000010000000636166c3a92f6e61c3af76652e74787475746638206e616d650a504b0304140000000000aab16e57000000000000000000000000040000006469722f504b03042d0000000800000021007d9511d4ffffffffffffffff0300140062696701001000a0860100000000007200000000000000edc13101000000c2a0f54f6d0d0fa0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000805703504b01021403140000080000aab16e578984c9c90a0000000a000000100000000000000000000000800100000000636166c3a92f6e61c3af76652e747874504b01021403140000000000aab16e57000000000000000000000000040000000000000000001000ed41380000006469722f504b01022d032d0000000800000021007d9511d472000000a086010003000000000000000000000080015a000000626967504b05060000000003000300a1000000010100000900627920707974686f6e"
 let with_prefix: string = "23212f62696e2f73680a6578697420300a504b03040a0000000000aab16e57e1c525f9dc000000dc0000000b001c00742f68656c6c6f2e747874555409000300f153654ceafe6a75780b00010400000000040000000068656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a68656c6c6f2c207a69700a504b01021e030a0000000000aab16e57e1c525f9dc000000dc0000000b0018000000000000000000a08100000000742f68656c6c6f2e747874555405000300f1536575780b000104000000000400000000504b0506000000000100010051000000210100000000"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("bad hex in a test")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("bad hex in a test")
 
 // Mem gathers what is written to it.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -30,13 +28,9 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     return Ok
 }
 
-fn built(w: Writer[Mem]) -> string {
-    return w.sink().sb.copy().into_string()
-}
+fn built(w: Writer[Mem]) -> string => w.sink().sb
 
-fn same(got: string, want: string) {
-    assert(got == want, got)
-}
+fn same(got: string, want: string) => assert(got == want, got)
 
 // sum is a short fingerprint of a member's bytes.
 fn sum(data: string) -> string {
@@ -52,7 +46,7 @@ fn listing(data: string) -> string {
         Ok(a)  => a
         Err(e) => return e.message() + "\n"
     }
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..a.entries.len() {
         let e = a.entries[i]
         let kind = if e.is_dir { "d" } else if e.is_symlink { "l" } else { "-" }
@@ -72,7 +66,7 @@ fn listing(data: string) -> string {
         out.push("\n")
     }
     if a.comment.len() > 0 { out.push(f"comment: {a.comment}") }
-    return out.into_string()
+    return out
 }
 
 @test fn reads_info_zip() {
@@ -88,8 +82,8 @@ fn listing(data: string) -> string {
     same(listing(unhex(by_python)), "-0600 0 10/10 1700000000 café/naïve.txt utf8 sum 10:4259\nd0755 0 0/0 1700000000 dir/\n-0600 8 114/100000 315532800 big sum 100000:0\ncomment: by python")
 }
 
-fn sample() -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+fn sample() -> string! {
+    let mut w = writer(Mem{ sb: "" })
     let mut dated = member("top/hello.txt")
     dated.modified = 1700000000
     dated.mode = 0o640
@@ -117,7 +111,7 @@ fn sample() -> Result[string, Error] {
 
 let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment) sum 220:2105250\nd0755 0 0/0 315532800 top/sub/\n-0644 0 0/0 315532800 top/sub/empty\n-0644 0 3/3 315532800 top/noise sum 3:14\nl0777 0 9/9 315532800 top/link -> hello.txt\n-0644 0 5/5 315532800 top/naïve utf8 sum 5:929\n-0644 0 100/100 315532800 top/stored sum 100:580750\n-0644 8 30/1000 315532800 top/streamed sum 1000:42909400\n-0644 0 13/13 315532800 top/streamed-stored sum 13:8124\ncomment: the archive's comment"
 
-@test fn writes_what_it_reads() -> Result[(), Error] {
+@test fn writes_what_it_reads() -> ()! {
     let archive = sample()?
     same(listing(archive), sample_listing)
     assert(sample()? == archive, "the same members give the same bytes")
@@ -127,8 +121,8 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
     return Ok
 }
 
-@test fn writes_zip64_for_many_members() -> Result[(), Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+@test fn writes_zip64_for_many_members() -> ()! {
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..70000 { w.add(member(f"m{i}"), "")? }
     w.close()?
     let archive = built(w)
@@ -138,15 +132,15 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
     return Ok
 }
 
-fn refusal(r: Result[(), Error]) -> string {
+fn refusal(r: ()!) -> string {
     return match r {
         Ok(_)  => "accepted"
         Err(e) => e.message()
     }
 }
 
-@test fn a_writer_refuses_misuse() -> Result[(), Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+@test fn a_writer_refuses_misuse() -> ()! {
+    let mut w = writer(Mem{ sb: "" })
     same(refusal(w.add(member(""), "x")), "zip: a member without a name")
     let mut odd = member("o")
     odd.method = 12
@@ -162,11 +156,11 @@ fn refusal(r: Result[(), Error]) -> string {
 }
 
 // patched is data with the bytes at `at` replaced.
-fn patched(data: string, at: size, with: string) -> string {
-    return data[..at] + with + data[at + with.len()..]
+fn patched(data: string, at: int, patch: string) -> string {
+    return data[..at] + patch + data[at + patch.len()..]
 }
 
-@test fn a_reader_refuses_bad_archives() -> Result[(), Error] {
+@test fn a_reader_refuses_bad_archives() -> ()! {
     let good = unhex(by_zip_stored)
     same(listing(""), "zip: too short to be a zip file (at byte 0)\n")
     same(listing(strings.repeat("not a zip file, only text. ", 20)), "zip: not a zip file: no end of central directory (at byte 0)\n")
@@ -199,12 +193,12 @@ fn twice() -> string {
     let cd = strings.index(good, "PK\x01\x02") or 0
     let eocd = good.len() - 22
     let entry = good[cd..eocd]
-    let mut end = strbuf()
+    let mut end = ""
     end.push("PK\x05\x06\x00\x00\x00\x00\x02\x00\x02\x00")
     binary.push_u32_le(&end, (2 * entry.len()) as u32)
     binary.push_u32_le(&end, cd as u32)
     end.push("\x00\x00")
-    return good[..cd] + entry + entry + end.into_string()
+    return good[..cd] + entry + entry + end
 }
 
 @test fn overlapping_members_are_refused() {
@@ -219,15 +213,15 @@ fn scratch(name: string) -> Result[string, io.Error] {
 }
 
 fn failures(rep: Report) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for f in rep.failed { out.push(f"{f.name}: {f.why}\n") }
-    return out.into_string()
+    return out
 }
 
 // tree describes a directory: every path below it with its kind, mode,
 // time and content, and where each link points.
 fn tree(root: string) -> Result[string, io.Error] {
-    let mut out = strbuf()
+    let mut out = ""
     for p in os.walk(root)? {
         let info = os.lstat(p)?
         let rel = p[root.len() + 1..]
@@ -239,13 +233,13 @@ fn tree(root: string) -> Result[string, io.Error] {
             out.push(f"-{info.mode & 0o7777:04o} {info.modified / 1000000000} {rel} {sum(os.read_file(p)?)}\n")
         }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // hostile is an archive of the given members: ('f' file, 'd'
 // directory, 'l' link; name; link target).
-fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
-    let mut w = writer(Mem{ sb: strbuf() })
+fn hostile(members: [](u8, string, string)) -> string! {
+    let mut w = writer(Mem{ sb: "" })
     for (kind, name, link) in members {
         if kind == 'd' {
             let mut m = member(name)
@@ -261,7 +255,7 @@ fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
     return Ok(built(w))
 }
 
-fn attempt(base: string, members: [](u8, string, string)) -> Result[string, Error] {
+fn attempt(base: string, members: [](u8, string, string)) -> string! {
     os.remove_all(base + "/jail")?
     let rep = extract(read(hostile(members)?)?, base + "/jail", options())?
     let mut names = os.list_dir(base)?
@@ -269,16 +263,16 @@ fn attempt(base: string, members: [](u8, string, string)) -> Result[string, Erro
     return Ok(f"{rep.entries} written; {failures(rep)}beside: {strings.join(names, " ")}")
 }
 
-fn refusal_of(r: Result[Report, Error]) -> string {
+fn refusal_of(r: Report!) -> string {
     return match r {
         Ok(rep) => f"accepted, {rep.entries} members; {failures(rep)}"
         Err(e)  => e.message()
     }
 }
 
-@test fn extraction_is_capped() -> Result[(), Error] {
+@test fn extraction_is_capped() -> ()! {
     let base = scratch("caps")?
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..5 { w.add(member(f"f{i}"), strings.repeat("z", 1000))? }
     w.close()?
     let a = read(built(w))?
@@ -304,20 +298,20 @@ fn refusal_of(r: Result[Report, Error]) -> string {
 
 // survive reads a possibly broken archive and every member of it; it
 // only has to return.
-fn survive(data: string) -> size {
+fn survive(data: string) -> int {
     let a = match read(data) {
         Ok(a)  => a
         Err(_) => return 0
     }
-    let mut n: size = 0
+    let mut n: int = 0
     for i in 0..a.entries.len() {
         if let Ok(_) = a.read_entry_max(i, 1 << 20) { n += 1 }
     }
     return n
 }
 
-fn fuzz_inputs() -> Result[List[string], Error] {
-    let mut out = List[string]()
+fn fuzz_inputs() -> List[string]! {
+    let mut out = [string][]
     out.push(sample()?)
     out.push(unhex(by_zip))
     out.push(unhex(by_zip_zip64))
@@ -327,17 +321,17 @@ fn fuzz_inputs() -> Result[List[string], Error] {
     return Ok(out)
 }
 
-@test fn every_smashed_byte_and_every_truncation_is_survived() -> Result[(), Error] {
-    let mut runs: size = 0
+@test fn every_smashed_byte_and_every_truncation_is_survived() -> ()! {
+    let mut runs: int = 0
     for good in fuzz_inputs()? {
         assert(survive(good) > 0, "the input itself reads")
         for i in 0..good.len() {
             for flip in [0xFF, 0x80, 0x01] {
-                let mut bad = strbuf()
+                let mut bad = ""
                 bad.push(good[..i])
                 bad.push_byte(good[i] ^ flip as u8)
                 bad.push(good[i + 1..])
-                discard survive(bad.into_string())
+                discard survive(bad)
                 runs += 1
             }
         }
@@ -356,15 +350,15 @@ struct Rng {
     state: u64
 }
 
-fn (g: mut Rng) next(n: size) -> size {
+fn (g: mut Rng) next(n: int) -> int {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return (g.state >> 33) as size % n
+    return (g.state >> 33) as int % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -379,7 +373,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            let mut bytes = List[u8]()
+            let mut bytes = [u8][]
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
                 // The directory and the end record are at the back:
@@ -396,10 +390,10 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
-@test fn random_mutations_are_survived() -> Result[(), Error] {
+@test fn random_mutations_are_survived() -> ()! {
     let mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()?
     for _ in 0..4000 {
@@ -408,7 +402,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     return Ok
 }
 
-@test fn mutated_archives_extract_inside() -> Result[(), Error] {
+@test fn mutated_archives_extract_inside() -> ()! {
     let base = scratch("fuzz")?
     let mut g = Rng{ state: 7 }
     let good = hostile([
@@ -431,31 +425,31 @@ fn mutate(g: mut Rng, good: string) -> string {
 
 // What an archive lists and holds, as one string.
 fn summary(a: Archive) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"[{a.comment}]")
     for i in 0..a.entries.len() {
         let e = a.entries[i]
         sb.push(f" {e.name}:{e.size}:{e.method}:{e.mode:o}")
         match a.read_entry(i) {
             Ok(data) => sb.push(f"={hex.encode(data[..if data.len() < 6 { data.len() } else { 6 }])}")
-            Err(e)   => sb.push(f"!{e.message()}")
+            Err(err) => sb.push(f"!{err.message()}")
         }
     }
-    return sb.into_string()
+    return sb
 }
 
-@test fn a_file_is_read_where_it_lies() -> Result[(), Error] {
+@test fn a_file_is_read_where_it_lies() -> ()! {
     // Every archive of the tests above, from a file through open and
     // from memory through read: the same members with the same bytes.
     let dir = os.mkdir_temp("", "deox-zip-*")?
     let all = [
-        by_zip.copy(),
-        by_zip_stored.copy(),
-        by_zip_zip64.copy(),
-        by_zip_streamed.copy(),
-        by_zip_encrypted.copy(),
-        by_python.copy(),
-        with_prefix.copy(),
+        by_zip,
+        by_zip_stored,
+        by_zip_zip64,
+        by_zip_streamed,
+        by_zip_encrypted,
+        by_python,
+        with_prefix,
     ]
     for i in 0..all.len() {
         let data = unhex(all[i])
@@ -496,21 +490,21 @@ fn summary(a: Archive) -> string {
 
 @test fn io_writer_carries_the_reason() {
     // Bytes written through io.Writer with no member begun: the
-    // refusal is an io.Error.Data that says so.
-    let mut w = writer(Mem{ sb: strbuf() })
+    // refusal is an io.Error of kind Data that says so.
+    let mut w = writer(Mem{ sb: "" })
     match w.write("stray") {
-        Err(Data(why)) => {
+        Err(io.Error{ kind: Data(why), op: _, path: _, to: _ }) => {
             assert(strings.starts_with(why, "zip: "), why)
             same(why, w.failure())
         }
-        _              => assert(false, "a misuse through io.Writer is an io.Error.Data")
+        _ => assert(false, "a misuse through io.Writer is an io.Error.Data")
     }
 }
 
 // A central directory of count members, for the benchmarks, which
 // time what they set up too: written directly, as it costs little.
 fn directory_of(count: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..count {
         let name = f"dir/member-{i}.txt"
         CentralHeader{
@@ -520,7 +514,7 @@ fn directory_of(count: int) -> string {
         }.push(&sb)
         sb.push(name)
     }
-    return sb.into_string()
+    return sb
 }
 
 // The directory walked as parse walks it, its headers read as @wire
@@ -529,11 +523,11 @@ fn directory_of(count: int) -> string {
     let cd = directory_of(1000)
     let mut sum: u64 = 0
     for _ in 0..n {
-        let mut p: size = 0
+        let mut p: int = 0
         while p < cd.len() {
             let h = CentralHeader.read(cd, p) or panic("cut short")
             sum += h.crc as u64 + h.csize as u64 + h.usize as u64 + h.offset as u64 + h.external as u64 + h.made_by as u64 + h.flags as u64 + h.method as u64 + h.clock as u64 + h.date as u64
-            p += CentralHeader.wire_size + h.name_len as size + h.extra_len as size + h.comment_len as size
+            p += CentralHeader.wire_size + h.name_len as int + h.extra_len as int + h.comment_len as int
         }
     }
     discard sum
@@ -545,11 +539,11 @@ fn directory_of(count: int) -> string {
     let cd = directory_of(1000)
     let mut sum: u64 = 0
     for _ in 0..n {
-        let mut p: size = 0
+        let mut p: int = 0
         while p < cd.len() {
             if cd.len() - p < 46 || binary.u32_le(cd, p) != 0x02014b50 { panic("cut short") }
             sum += binary.u32_le(cd, p + 16) as u64 + binary.u32_le(cd, p + 20) as u64 + binary.u32_le(cd, p + 24) as u64 + binary.u32_le(cd, p + 42) as u64 + binary.u32_le(cd, p + 38) as u64 + binary.u16_le(cd, p + 4) as u64 + binary.u16_le(cd, p + 8) as u64 + binary.u16_le(cd, p + 10) as u64 + binary.u16_le(cd, p + 12) as u64 + binary.u16_le(cd, p + 14) as u64
-            p += 46 + binary.u16_le(cd, p + 28) as size + binary.u16_le(cd, p + 30) as size + binary.u16_le(cd, p + 32) as size
+            p += 46 + binary.u16_le(cd, p + 28) as int + binary.u16_le(cd, p + 30) as int + binary.u16_le(cd, p + 32) as int
         }
     }
     discard sum
@@ -557,7 +551,7 @@ fn directory_of(count: int) -> string {
 
 // A whole archive of a thousand members opened from memory.
 @bench fn read_directory(n: int) {
-    let mut w = writer(Mem{ sb: strbuf() })
+    let mut w = writer(Mem{ sb: "" })
     for i in 0..1000 { w.add(member(f"dir/member-{i}.txt"), "x") or panic("cannot add") }
     w.close() or panic("cannot close")
     let data = built(w)

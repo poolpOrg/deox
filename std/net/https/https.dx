@@ -8,13 +8,18 @@
 //   let c = https.client_with(cfg)?          // other roots, a client certificate
 //   https.listen_and_serve_fn(":8443", tls.server_config("cert.pem", "key.pem"), hello)?
 //
-// The client fetches http:// URLs too, and follows a redirect from one
-// scheme to the other; the scheme is part of the origin, so such a
-// redirect goes without the request's credentials, as one to another
-// host does. It verifies the server's chain and name, and takes the
-// end of an HTTP/1.1 body from the peer's close_notify: a server that
-// just hangs up in the middle of a body without a length is an error,
-// as it has to be.
+// The client fetches http:// URLs too. It follows a redirect from
+// http to https, and refuses one from https to http unless
+// Client.downgrade is set, since what the request carries would leave
+// TLS for a redirect its caller never sees. A redirect to another
+// origin (scheme, host or port) goes without Authorization,
+// Proxy-Authorization and Cookie; the request's other headers and a
+// 307's or 308's body go along, as they do in Go's client, so a token
+// in a header of the caller's own goes to wherever the server
+// redirects on the same scheme. It verifies the server's chain and
+// name, and takes the end of an HTTP/1.1 body from the peer's
+// close_notify: a server that just hangs up in the middle of a body
+// without a length is an error, as it has to be.
 //
 // Both ends speak HTTP/2 (`http2`) when the other does, by ALPN, and
 // HTTP/1.1 otherwise; nothing in a handler or a call says which. A
@@ -32,8 +37,8 @@
 //
 // HTTP/3 (h3.dx): serve_all answers over QUIC too, on the same port,
 // and says so in Alt-Svc; the client sends to an origin that said so
-// over HTTP/3, and over TCP when the QUIC handshake does not finish in
-// time.
+// over HTTP/3, send and open alike, and over TCP when the QUIC
+// handshake does not finish in time.
 //
 // Everything http bounds is bounded here by the same code: the
 // client's limits and timeout, the server's limits and its header,
@@ -42,6 +47,10 @@
 // accepted, so it covers the handshake: a client that connects and
 // says nothing, or half of a ClientHello, is closed like one that
 // sends half a request line.
+//
+// A handler's panic ends the process here as in http, whose overview
+// says why, which forms read request data without one, and how a
+// server is restarted from outside.
 
 @build(os != "none" && os != "wasi")
 import "context"
@@ -86,10 +95,13 @@ pub fn (e: Error) message() -> string {
 /// client's own timeout.
 pub fn (e: Error) is_cancelled() -> bool {
     return match e {
-        Http(err) => http.is_cancelled(err)
-        Tls(err)  => err.is_cancelled()
-        Http2(_)  => false
-        Http3(_)  => false
+        Http(err)  => http.is_cancelled(err)
+        Tls(err)   => err.is_cancelled()
+        Http2(_)   => false
+        Http3(err) => match err {
+            Http(inner) => http.is_cancelled(inner)
+            _           => false
+        }
     }
 }
 
@@ -103,7 +115,7 @@ pub fn (e: Error) is_timeout() -> bool {
 
 // An error of http2's as this package reports it: what is http's own
 // stays http's.
-fn from_h2(e: own http2.Error) -> Error {
+fn from_h2(e: http2.Error) -> Error {
     return match own e {
         Http(err) => Http(err: err)
         other     => Http2(err: other)
@@ -121,7 +133,8 @@ pub struct Client {
     /// http's client has them and with its defaults.
     pub http: http.Client
     ctx: tls.Context
-    // The HTTP/2 connections that are open, by "host:port".
+    // The HTTP/2 connections that are open, by pool_key: "host:port",
+    // and the policy they were made under.
     pool: sync.Mutex[Map[string, http2.ClientConn]]
     // Whether HTTP/1.1 is among the protocols offered: when it is
     // not, a server that does not agree on "h2" is not spoken to.
@@ -129,23 +142,32 @@ pub struct Client {
     /// Whether a request goes over HTTP/3 to an origin that advertised
     /// it (Alt-Svc): true by default, for a Config whose roots QUIC can
     /// read (roots_file, or the system's) and that has no certificate
-    /// of the client's.
+    /// of the client's. A client with an http.allow dials, over
+    /// HTTP/3, only the addresses of the advertised authority its
+    /// policy allows, by address; when it allows none, the origin stays
+    /// on TCP, under the same policy.
     pub http3: bool
     /// How long the QUIC handshake to an advertised origin has before
     /// the request goes over TCP, and HTTP/3 is not tried there again
     /// for as long as the advertisement holds: UDP may be blocked on
     /// the way.
     pub http3_timeout: time.Duration
-    // What origins advertised, and the HTTP/3 connections to them.
+    /// Whether a redirect from https to http is followed: false by
+    /// default, and such a redirect fails with http's Unsupported,
+    /// naming it. Set, it is followed as any other, the request's
+    /// credentials left behind.
+    pub downgrade: bool
+    // What origins advertised, and the HTTP/3 connections to them, by
+    // pool_key as the HTTP/2 ones.
     alts: sync.Mutex[Map[string, Alt]]
     h3pool: sync.Mutex[Map[string, http3.ClientConn]]
-    quic: Option[quic.ClientConfig]
+    quic: quic.ClientConfig?
 }
 
 // The protocols this package speaks, most wanted first, for a Config
 // that names none.
 fn with_alpn(config: tls.Config) -> tls.Config {
-    let mut c = config.copy()
+    let mut c = config
     if c.alpn.len() == 0 {
         c.alpn.push("h2")
         c.alpn.push("http/1.1")
@@ -154,22 +176,20 @@ fn with_alpn(config: tls.Config) -> tls.Config {
 }
 
 /// A client that trusts the system's roots.
-pub fn client() -> Result[Client, Error] {
-    return client_with(tls.config())
-}
+pub fn client() -> Client! => client_with(tls.config())
 
 /// A client with its own Config: other roots, a client certificate. The
 /// name verified is always the URL's host. "h2" and "http/1.1" are
 /// offered, in that order, when the Config names no protocol; one that
 /// names "http/1.1" alone, or "h2" alone, keeps the client to that
 /// version.
-pub fn client_with(config: tls.Config) -> Result[Client, Error] {
+pub fn client_with(config: tls.Config) -> Client! {
     let offered = with_alpn(config)
     let ctx = tls.client_context(offered)?
     return Ok(Client{
-        http: http.client(),       ctx: ctx,                   pool: sync.mutex(Map[string, http2.ClientConn]()), http1: offered.alpn.contains("http/1.1"),
-        http3: true,               http3_timeout: time.second, alts: sync.mutex(Map[string, Alt]()),              h3pool: sync.mutex(Map[string, http3.ClientConn]()),
-        quic: quic_config(config),
+        http: http.client(),       ctx: ctx,                   pool: sync.mutex([string, http2.ClientConn]{}), http1: offered.alpn.contains("http/1.1"),
+        http3: true,               http3_timeout: time.second, alts: sync.mutex([string, Alt]{}),              h3pool: sync.mutex([string, http3.ClientConn]{}),
+        quic: quic_config(config), downgrade: false,
     })
 }
 
@@ -181,19 +201,30 @@ pub fn (c: Client) close() {
     // outside Map.clear, which is @noblock: the last copy of a
     // connection holds the group of its tasks, whose drop waits for
     // them.
-    let open = c.pool.swap(Map[string, http2.ClientConn]())
+    let open = c.pool.swap([string, http2.ClientConn]{})
     for (_, cc) in open { cc.close() }
-    let open3 = c.h3pool.swap(Map[string, http3.ClientConn]())
+    let open3 = c.h3pool.swap([string, http3.ClientConn]{})
     for (_, cc) in open3 { cc.close() }
 }
 
-// The HTTP/2 connection to an origin, if one is open and has not been
-// told to go away.
-fn (c: Client) pooled(origin: string) -> Option[http2.ClientConn] {
-    return c.pool.get(fn(open) -> Option[http2.ClientConn] {
-        let cc = (open.get(origin) or return None).copy()
+// What the pool keeps an origin's connection under: the origin, and
+// the policy the connection was made under, so that a copy of the
+// client given another http.allow, which shares the pool, never reuses
+// a connection the policy it has now would not have made.
+fn (c: Client) pool_key(origin: string) -> string {
+    return match c.http.allow {
+        Some(a) => f"{origin} {a.format()}"
+        None    => origin
+    }
+}
+
+// The HTTP/2 connection kept under key, if one is open and has not
+// been told to go away.
+fn (c: Client) pooled(key: string) -> http2.ClientConn? {
+    return c.pool.get(fn(open) -> http2.ClientConn? {
+        let cc = (open.get(key) or return None).copy()
         if cc.usable() { return Some(cc) }
-        discard open.remove(origin)
+        discard open.remove(key)
         return None
     })
 }
@@ -201,15 +232,15 @@ fn (c: Client) pooled(origin: string) -> Option[http2.ClientConn] {
 // One exchange, over TLS or not as the scheme says: on the origin's
 // HTTP/2 connection when there is one, or on a fresh connection, which
 // becomes the origin's when the server takes "h2".
-fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Response, Error] {
+fn (c: Client) exchange(req: http.Request, stop: chan ()) -> http.Response! {
     if req.url.scheme != "https" { return Ok(c.http.exchange(req, stop)?) }
     if req.url.host.len() == 0 { return Err(Http(err: http.Error.Malformed(what: "request without a host"))) }
     // Before the connection: a request that cannot be sent reaches nobody.
     let out = c.http.outgoing(req)?
     let origin = req.url.host_port()
     // Over HTTP/3 where the origin said so, unless that failed.
-    if let Some(result) = c.over_h3(origin, req.url.host, out) { return result }
-    if let Some(cc) = c.pooled(origin) {
+    if let Some(result) = c.over_h3(origin, req.url.host, out, stop) { return result }
+    if let Some(cc) = c.pooled(c.pool_key(origin)) {
         match cc.send(out, stop) {
             Ok(resp) => return Ok(resp)
             Err(e)   => match e {
@@ -220,19 +251,25 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
             }
         }
     }
-    let tcp = match net.dial_until(origin, stop.copy()) {
+    let tcp = match c.http.connect(req.url, stop) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
+        Err(e)  => return Err(Http(err: e))
     }
     let conn = c.ctx.client(tcp, req.url.host)?
     if (conn.alpn() or "") == "h2" {
         let mut settings = http2.client()
-        settings.limits = c.http.limits.copy()
+        settings.limits = c.http.limits
+        // HTTP/2's own clocks are off: the call's deadline holds every
+        // protocol alike, to the client's timeout and read_timeout, and
+        // spares the body that open_stream asks it to.
+        settings.head_timeout = 0 as time.Duration
+        settings.read_timeout = 0 as time.Duration
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
+        let key = c.pool_key(origin)
         c.pool.lock(fn(open) {
-            if let Some(old) = open.get(origin) { old.close() }
-            open.insert(origin.copy(), fresh.copy())
+            if let Some(old) = open.get(key) { old.close() }
+            open.insert(key, fresh.copy())
         })
         return match cc.send(out, stop) {
             Ok(resp) => Ok(resp)
@@ -259,39 +296,54 @@ fn (c: Client) exchange(req: http.Request, stop: chan ()) -> Result[http.Respons
     }
 }
 
+// Whether the client follows a redirect from req to next: not from
+// https to http unless downgrade is set (hunt-18, H18-6).
+fn (c: Client) may_follow(req: http.Request, next: http.Request) -> ()! {
+    if req.url.scheme == "https" && next.url.scheme == "http" && !c.downgrade {
+        return Err(Http(err: http.Error.Unsupported(what: f"a redirect from https to {next.url.to_string()}, which would send the request in clear: set Client.downgrade to follow it")))
+    }
+    return Ok
+}
+
 // The exchanges of one call: the request, then each redirect, by
 // http's rules.
-fn (c: Client) follow(req: own http.Request, stop: chan ()) -> Result[http.Response, Error] {
+fn (c: Client) follow(req: http.Request, stop: chan ()) -> http.Response! {
     let mut current = req
     let mut hops = 0
     loop {
-        let resp = c.exchange(current, stop)?
+        let mut resp = c.exchange(current, stop)?
+        // As a page's fetch gives it (r.url): without the user and
+        // password, which are never sent, and without the fragment.
+        let mut answered = current.url
+        answered.user = ""
+        answered.fragment = ""
+        resp.url = answered.to_string()
         if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok(resp)
+        c.may_follow(current, next)?
         if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
         current = next
     }
 }
 
-/// Sends the request and follows redirects by http's rules, across
-/// schemes as well: a redirect to another scheme, host or port goes
-/// without the request's Authorization, Proxy-Authorization, Cookie
-/// and Host. The whole call ends with http's Timeout once the client's
-/// timeout has passed. Inside a task scope it ends with Cancelled when
-/// the scope is cancelled, by its deadline or a sibling's error
-/// (task.done()).
-pub fn (c: Client) send(req: own http.Request) -> Result[http.Response, Error] {
-    return c.send_until(req, task.done())
-}
+/// Sends the request and follows redirects by http's rules, from http
+/// to https as well, and from https to http only with downgrade set: a
+/// redirect to another scheme, host or port goes without the request's
+/// Authorization, Proxy-Authorization, Cookie and Host, and with its
+/// other headers and a 307's or 308's body. The whole call ends with
+/// http's Timeout once the client's timeout has passed. Inside a task
+/// scope it ends with Cancelled when the scope is cancelled, by its
+/// deadline or a sibling's error (task.done()).
+pub fn (c: Client) send(req: http.Request) -> http.Response! => c.send_until(req, task.done())
 
 /// send, given up once ctx is done.
-pub fn (c: Client) send_ctx(ctx: context.Context, req: own http.Request) -> Result[http.Response, Error] {
+pub fn (c: Client) send_ctx(ctx: context.Context, req: http.Request) -> http.Response! {
     return c.send_until(req, ctx.done())
 }
 
 /// send, given up once stop receives or closes.
-pub fn (c: Client) send_until(req: own http.Request, stop: own chan ()) -> Result[http.Response, Error] {
+pub fn (c: Client) send_until(req: http.Request, stop: chan ()) -> http.Response! {
     let limit = c.http.deadline(stop)
     let out = c.follow(req, limit.stop())
     let late = limit.finish()
@@ -303,30 +355,28 @@ pub fn (c: Client) send_until(req: own http.Request, stop: own chan ()) -> Resul
 
 /// Sends a GET for an absolute URL and follows redirects. Every call
 /// opens a connection and closes it after the response.
-pub fn (c: Client) get(target: string) -> Result[http.Response, Error] {
-    return c.send(http.request("GET", target, "")?)
-}
+pub fn (c: Client) get(target: string) -> http.Response! => c.send(http.request("GET", target, "")?)
 
 /// GET, given up once ctx is done.
-pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> Result[http.Response, Error] {
+pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> http.Response! {
     return c.send_ctx(ctx, http.request("GET", target, "")?)
 }
 
 /// Sends a HEAD and follows redirects.
-pub fn (c: Client) head(target: string) -> Result[http.Response, Error] {
+pub fn (c: Client) head(target: string) -> http.Response! {
     return c.send(http.request("HEAD", target, "")?)
 }
 
 /// Sends a POST of body under the given Content-Type and follows
 /// redirects.
-pub fn (c: Client) post(target: string, content_type: string, body: string) -> Result[http.Response, Error] {
+pub fn (c: Client) post(target: string, content_type: string, body: string) -> http.Response! {
     let mut req = http.request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
     return c.send(req)
 }
 
 /// POST, given up once ctx is done.
-pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -> Result[http.Response, Error] {
+pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: string, body: string) -> http.Response! {
     let mut req = http.request("POST", target, body)?
     req.headers.set("Content-Type", content_type)
     return c.send_ctx(ctx, req)
@@ -334,16 +384,22 @@ pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: 
 
 /// GET with a client that trusts the system's roots. The roots are
 /// loaded and a connection made on every call: for more than a few,
-/// make a client(), which also keeps its HTTP/2 connections.
-pub fn get(target: string) -> Result[http.Response, Error] {
+/// make a client(), which also keeps its HTTP/2 connections. It has no
+/// http.allow: it dials any address a name resolves to. A program that
+/// must not reach some addresses makes a client() of its own and sets
+/// its http.allow.
+pub fn get(target: string) -> http.Response! {
     let c = client()?
     let outcome = c.get(target)
     c.close()
     return outcome
 }
 
-/// POST with a client that trusts the system's roots.
-pub fn post(target: string, content_type: string, body: string) -> Result[http.Response, Error] {
+/// POST with a client that trusts the system's roots. It has no
+/// http.allow: it dials any address a name resolves to. A program that
+/// must not reach some addresses makes a client() of its own and sets
+/// its http.allow.
+pub fn post(target: string, content_type: string, body: string) -> http.Response! {
     let c = client()?
     let outcome = c.post(target, content_type, body)
     c.close()
@@ -351,8 +407,10 @@ pub fn post(target: string, content_type: string, body: string) -> Result[http.R
 }
 
 /// GET with a client that trusts the system's roots, given up once ctx
-/// is done.
-pub fn get_ctx(ctx: context.Context, target: string) -> Result[http.Response, Error] {
+/// is done. It has no http.allow: it dials any address a name resolves
+/// to. A program that must not reach some addresses makes a client() of
+/// its own and sets its http.allow.
+pub fn get_ctx(ctx: context.Context, target: string) -> http.Response! {
     let c = client()?
     let outcome = c.get_ctx(ctx, target)
     c.close()
@@ -367,6 +425,7 @@ enum Source {
     Tls(body: http.Body[tls.Conn])
     Plain(body: http.Body[net.Conn])
     Two(body: http2.Body)
+    Three(body: http3.Body)
 }
 
 // Finishes the deadline of the call that opened a body, with it.
@@ -379,19 +438,42 @@ fn (e: own Ender) drop() {
 }
 
 /// The body of a response that open returned, read as it arrives:
-/// over HTTP/1.1, framed as http frames it, or over HTTP/2, one
-/// stream's DATA, whose window comes back as it is read. It is an
+/// over HTTP/1.1, framed as http frames it, or over HTTP/2 or HTTP/3,
+/// one stream's DATA, whose window comes back as it is read. It is an
 /// io.Reader. Dropping it closes its connection, or resets its HTTP/2
-/// stream.
+/// stream, or stops its HTTP/3 one.
 pub struct Body {
     src: Source
-    end: Option[Ender]
+    end: Ender?
 }
 
 /// Up to max bytes of the body, waiting for at least one; "" at its
 /// end. The errors are those of its protocol: http's for a body cut
-/// short or framed wrong, http2's for a stream reset.
-pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
+/// short or framed wrong, http2's or http3's for a stream reset.
+pub fn (b: mut Body) next(max: int) -> string! {
+    // The call's deadline watches how long a reader waits, on every
+    // protocol alike (http.Client.read_timeout).
+    match b.end {
+        Some(e) => e.limit.waits()
+        None    => { }
+    }
+    let got = b.next_piece(max)
+    match b.end {
+        Some(e) => {
+            e.limit.got()
+            match got {
+                Err(err) => {
+                    if e.limit.stalled() { return Err(Http(err: http.Error.Timeout)) }
+                }
+                Ok(_)    => { }
+            }
+        }
+        None    => { }
+    }
+    return got
+}
+
+fn (b: mut Body) next_piece(max: int) -> string! {
     return match mut b.src {
         Tls(body)   => Ok(body.next(max)?)
         Plain(body) => Ok(body.next(max)?)
@@ -399,16 +481,25 @@ pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
             Ok(piece) => Ok(piece)
             Err(e)    => Err(from_h2(e))
         }
+        Three(body) => match own body.next(max) {
+            Ok(piece) => Ok(piece)
+            Err(e)    => Err(Http3(err: e))
+        }
     }
 }
 
 /// next as an io.Reader: an Io error is the stream's, any other is
-/// io.Error.Data with the message.
-pub fn (b: mut Body) read(max: size) -> Result[string, io.Error] {
-    return match mut b.src {
-        Tls(body)   => body.read(max)
-        Plain(body) => body.read(max)
-        Two(body)   => body.read(max)
+/// an io.Error of kind Data with the message.
+pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
+    return match own b.next(max) {
+        Ok(piece) => Ok(piece)
+        Err(e)    => Err(match e {
+            Http(err) => match err {
+                Io(io_err) => io_err
+                _          => io.Error.data(e.message())
+            }
+            _         => io.Error.data(e.message())
+        })
     }
 }
 
@@ -418,6 +509,7 @@ pub fn (b: Body) finished() -> bool {
         Tls(body)   => body.finished()
         Plain(body) => body.finished()
         Two(body)   => body.finished()
+        Three(body) => body.finished()
     }
 }
 
@@ -427,12 +519,13 @@ pub fn (b: Body) trailers() -> http.Headers {
         Tls(body)   => body.trailers()
         Plain(body) => body.trailers()
         Two(body)   => body.trailers()
+        Three(body) => body.trailers()
     }
 }
 
 /// A response whose body is read as it arrives: what open returns once
-/// the head is in, over HTTP/1.1 or HTTP/2, which http's Incoming
-/// cannot both be.
+/// the head is in, over HTTP/1.1, HTTP/2 or HTTP/3, which http's
+/// Incoming cannot all be.
 pub struct Incoming {
     /// The status code: 200, 404.
     pub status: int
@@ -444,16 +537,14 @@ pub struct Incoming {
     /// The body, unread; its trailers() once it is finished.
     pub body: Body
     // The client's Limits.max_body, for text.
-    max_body: size
+    max_body: int
 }
 
 /// Whether the status is 2xx.
-pub fn (r: Incoming) ok() -> bool {
-    return r.status >= 200 && r.status < 300
-}
+pub fn (r: Incoming) ok() -> bool => r.status >= 200 && r.status < 300
 
 /// The body, to read on its own: `io.buffered(resp.into_body())`.
-pub fn (r: own Incoming) into_body() -> Body {
+pub fn (r: Incoming) into_body() -> Body {
     let Incoming{ status: _, reason: _, headers: _, body, max_body: _ } = r
     return body
 }
@@ -461,51 +552,56 @@ pub fn (r: own Incoming) into_body() -> Body {
 /// What is left of the body, read whole under the client's
 /// Limits.max_body as send reads it: http's BodyTooLarge past it,
 /// before a byte is read when the Content-Length says so.
-pub fn (r: own Incoming) text() -> Result[string, Error] {
+pub fn (r: Incoming) text() -> string! {
     let max = r.max_body
     if let Some(declared) = r.headers.get("Content-Length") {
-        if declared.len() > 19 || (declared.len() > 0 && parse_size(declared) > max) { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
+        if declared.len() > 18 || (declared.len() > 0 && parse_size(declared) > max) { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
     }
     let mut b = r.into_body()
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = b.next(65536)?
         if piece.len() == 0 { break }
         if sb.len() + piece.len() > max { return Err(Http(err: http.Error.BodyTooLarge(limit: max))) }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
-// The digits of s as a number; size.max for what is not digits, which
-// the response's head was already refused for.
-fn parse_size(s: string) -> size {
-    let mut n: size = 0
+// The digits of s as a number; int.max for what is not digits, and for
+// what would pass it. A response whose framing was not read (HEAD, 204,
+// 304) has had no Content-Length checked, so any text reaches here
+// (hunt-18: 19 digits overflowed, and the panic ended the client).
+fn parse_size(s: string) -> int {
+    let mut n: int = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return size.max }
-        n = n * 10 + (s[i] - '0') as size
+        if s[i] < '0' || s[i] > '9' { return int.max }
+        if n > (int.max - 9) / 10 { return int.max }
+        n = n * 10 + (s[i] - '0') as int
     }
     return n
 }
 
 // One exchange up to the end of the response's head, as exchange
 // makes it: the head, and the body on whatever carries it.
-fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> Result[(http.Response, Body), Error] {
+fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
     if req.url.host.len() == 0 { return Err(Http(err: http.Error.Malformed(what: "request without a host"))) }
     if req.url.scheme != "https" && req.url.scheme != "http" { return Err(Http(err: http.Error.Unsupported(what: f"scheme {req.url.scheme}"))) }
     let out = c.http.outgoing(req)?
     let head_only = out.method == "HEAD"
     let origin = req.url.host_port()
     if req.url.scheme == "http" {
-        let mut tcp = match net.dial_until(origin, stop.copy()) {
+        let mut tcp = match c.http.connect(req.url, stop) {
             Ok(tcp) => tcp
-            Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
+            Err(e)  => return Err(Http(err: e))
         }
         http.write_request(&tcp, out)?
         let (resp, body) = http.read_response_head(io.buffered(tcp), head_only, c.http.limits)?
         return Ok((resp, Body{ src: Plain(body: body), end: None }))
     }
-    if let Some(cc) = c.pooled(origin) {
+    // Over HTTP/3 where the origin said so, unless that failed.
+    if let Some(result) = c.open_h3(origin, req.url.host, out, stop) { return result }
+    if let Some(cc) = c.pooled(c.pool_key(origin)) {
         match own cc.open(out, stop) {
             Ok(pair) => {
                 let (resp, body) = pair
@@ -517,19 +613,25 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> Result[(http.R
             }
         }
     }
-    let tcp = match net.dial_until(origin, stop.copy()) {
+    let tcp = match c.http.connect(req.url, stop) {
         Ok(tcp) => tcp
-        Err(e)  => return Err(Http(err: http.Error.Io(err: e)))
+        Err(e)  => return Err(Http(err: e))
     }
     let mut conn = c.ctx.client(tcp, req.url.host)?
     if (conn.alpn() or "") == "h2" {
         let mut settings = http2.client()
-        settings.limits = c.http.limits.copy()
+        settings.limits = c.http.limits
+        // HTTP/2's own clocks are off: the call's deadline holds every
+        // protocol alike, to the client's timeout and read_timeout, and
+        // spares the body that open_stream asks it to.
+        settings.head_timeout = 0 as time.Duration
+        settings.read_timeout = 0 as time.Duration
         let cc = http2.connect(conn, settings)
         let fresh = cc.copy()
+        let key = c.pool_key(origin)
         c.pool.lock(fn(open) {
-            if let Some(old) = open.get(origin) { old.close() }
-            open.insert(origin.copy(), fresh.copy())
+            if let Some(old) = open.get(key) { old.close() }
+            open.insert(key, fresh.copy())
         })
         return match own cc.open(out, stop) {
             Ok(pair) => {
@@ -550,12 +652,14 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> Result[(http.R
 
 // follow up to the head of the last response. The body of a redirect
 // is not read: it goes with its connection, or its stream.
-fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> Result[(http.Response, Body), Error] {
+fn (c: Client) follow_head(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
     let mut current = req
     let mut hops = 0
     loop {
         let (resp, body) = c.exchange_head(current, stop)?
+        if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok((resp, body))
+        c.may_follow(current, next)?
         if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
         current = next
@@ -563,26 +667,52 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> Result[(http
 }
 
 /// send that returns once the head of the last response is in, with
-/// the body to read as it arrives (Body), over HTTP/1.1 or HTTP/2 as
-/// send would speak it. Redirects are followed as send follows them.
+/// the body to read as it arrives (Body), over HTTP/1.1, HTTP/2 or
+/// HTTP/3 as send would speak it. Redirects are followed as send follows them.
 /// The client's timeout covers the connections, the redirects and the
-/// head, and not the body, which ends with the server or when it is
-/// dropped. Inside a task scope the call and a read of the body that
+/// head, and not the body, which ends with the server, when it is
+/// dropped, or when its reader has waited the client's
+/// http.read_timeout for a byte (60 seconds), over HTTP/1.1, HTTP/2 and
+/// HTTP/3 alike; a body that may stay silent for longer is opened with
+/// open_stream. Inside a task scope the call and a read of the body that
 /// waits end with Cancelled when the scope is cancelled, by its
 /// deadline or a sibling's error (task.done()).
-pub fn (c: Client) open(req: own http.Request) -> Result[Incoming, Error] {
-    return c.open_until(req, task.done())
-}
+pub fn (c: Client) open(req: http.Request) -> Incoming! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
-/// that waits then ends with io.Error.Cancelled.
-pub fn (c: Client) open_ctx(ctx: context.Context, req: own http.Request) -> Result[Incoming, Error] {
+/// that waits then ends with an io.Error of kind Cancelled.
+pub fn (c: Client) open_ctx(ctx: context.Context, req: http.Request) -> Incoming! {
     return c.open_until(req, ctx.done())
 }
 
 /// open, given up with Cancelled once stop receives or closes, during
 /// the head or the body.
-pub fn (c: Client) open_until(req: own http.Request, stop: own chan ()) -> Result[Incoming, Error] {
+pub fn (c: Client) open_until(req: http.Request, stop: chan ()) -> Incoming! {
+    return c.opened(req, stop, c.http.read_timeout)
+}
+
+/// open for a body that may rightly stay silent for longer than the
+/// client's http.read_timeout: an event stream (std/net/sse), a long
+/// poll, a server's stream of messages, as http.Client.open_stream.
+/// Only this body is spared. Over HTTP/3, QUIC's idle timeout (30
+/// seconds with no packet) still ends a connection on which nothing at
+/// all arrives.
+pub fn (c: Client) open_stream(req: http.Request) -> Incoming! {
+    return c.opened(req, task.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once ctx is done.
+pub fn (c: Client) open_stream_ctx(ctx: context.Context, req: http.Request) -> Incoming! {
+    return c.opened(req, ctx.done(), 0 as time.Duration)
+}
+
+/// open_stream, given up with Cancelled once stop receives or closes.
+pub fn (c: Client) open_stream_until(req: http.Request, stop: chan ()) -> Incoming! {
+    return c.opened(req, stop, 0 as time.Duration)
+}
+
+// open's call, its body's reads held to idle (none at zero or less).
+fn (c: Client) opened(req: http.Request, stop: chan (), idle: time.Duration) -> Incoming! {
     let limit = c.http.deadline(stop)
     let got = c.follow_head(req, limit.stop())
     match own got {
@@ -592,9 +722,10 @@ pub fn (c: Client) open_until(req: own http.Request, stop: own chan ()) -> Resul
                 discard limit.finish()
                 return Err(Http(err: http.Error.Timeout))
             }
+            limit.watch_reads(idle)
             let mut b = body
             b.end = Some(Ender{ limit: limit })
-            return Ok(Incoming{ status: resp.status, reason: resp.reason.copy(), headers: resp.headers.copy(), body: b, max_body: c.http.limits.max_body })
+            return Ok(Incoming{ status: resp.status, reason: resp.reason, headers: resp.headers, body: b, max_body: c.http.limits.max_body })
         }
         Err(e)   => {
             let late = limit.finish()
@@ -621,15 +752,13 @@ pub struct Server {
 
 /// The settings serve uses: those of http.server() and
 /// http2.limits().
-pub fn server() -> Server {
-    return Server{ http: http.server(), http2: http2.limits() }
-}
+pub fn server() -> Server => Server{ http: http.server(), http2: http2.limits() }
 
 // One connection: the handshake, the requests in the protocol the
 // handshake agreed on, and a goodbye. The session waits on the channel
 // of its Watch, which is the channel of the connection under it: a
 // deadline that passes ends the handshake or the request in progress.
-fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own H, cfg: own Server, w: own http.Watch) {
+fn connection[H: http.Handler + shareable + copyable](conn: tls.Conn, h: H, cfg: Server, w: http.Watch) {
     let mut c = conn
     c.set_stop(w.stop())
     // The handshake first, within the time a request's head has: what
@@ -646,7 +775,7 @@ fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own
         return
     }
     if (c.alpn() or "") == "h2" {
-        let h2 = http2.Server{ http: cfg.http.copy(), limits: cfg.http2.copy() }
+        let h2 = http2.Server{ http: cfg.http, limits: cfg.http2 }
         h2.serve_conn(c, h, w, "")
     } else {
         cfg.http.serve_conn(c, h, w)
@@ -655,7 +784,7 @@ fn connection[H: http.Handler + shareable + copyable](conn: own tls.Conn, h: own
 
 /// Listens on "host:port" for HTTPS: tls.listen, with "h2" and
 /// "http/1.1" as the protocols when the Config names none.
-pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
+pub fn listen(addr: string, config: tls.Config) -> tls.Listener! {
     return Ok(tls.listen(addr, with_alpn(config))?)
 }
 
@@ -667,7 +796,7 @@ pub fn listen(addr: string, config: tls.Config) -> Result[tls.Listener, Error] {
 /// fires, every connection's next wait ends too. The connections are
 /// tasks of a group (std/task) serve owns: it returns once they have
 /// wound down, and cancelling the scope serve is called in cancels them.
-pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
+pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: tls.Listener, h: H) -> ()! {
     let keeper = s.http.keeper()
     let mut pause = 0 as time.Duration
     let conns = task.group()
@@ -692,18 +821,18 @@ pub fn (s: Server) serve[H: http.Handler + shareable + copyable](l: own tls.List
         // The task's closure cannot move what it captured out, so the
         // connection is handed over in a slot it is taken from.
         let mut slot = Some(conn)
-        let handler = h.copy()
-        let settings = s.copy()
+        let handler = h
+        let settings = s
         let watch = keeper.watch()
         conns.start(fn() {
-            if let Some(c) = slot.take() { connection(c, handler.copy(), settings.copy(), watch.copy()) }
+            if let Some(c) = slot.take() { connection(c, handler, settings, watch.copy()) }
         })
     }
 }
 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
-pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
+pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: tls.Listener, h: H, ctx: context.Context) -> ()! {
     let mut stopping = l
     stopping.set_stop(ctx.done())
     return match s.serve(stopping, h) {
@@ -714,29 +843,29 @@ pub fn (s: Server) serve_ctx[H: http.Handler + shareable + copyable](l: own tls.
 
 /// Accepts connections until accept fails, with the limits and
 /// timeouts of server().
-pub fn serve[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H) -> Result[(), Error] {
+pub fn serve[H: http.Handler + shareable + copyable](l: tls.Listener, h: H) -> ()! {
     return server().serve(l, h)
 }
 
 /// Listens on "host:port" with the Config's certificate and serves.
-pub fn listen_and_serve[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> Result[(), Error] {
+pub fn listen_and_serve[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: H) -> ()! {
     let l = listen(addr, config)?
     return serve(l, h)
 }
 
 /// serve until ctx is done: accept stops, the listener closes, and
 /// every connection's next wait ends. Returns Ok then.
-pub fn serve_ctx[H: http.Handler + shareable + copyable](l: own tls.Listener, h: own H, ctx: own context.Context) -> Result[(), Error] {
+pub fn serve_ctx[H: http.Handler + shareable + copyable](l: tls.Listener, h: H, ctx: context.Context) -> ()! {
     return server().serve_ctx(l, h, ctx)
 }
 
 /// serve with a function as the handler.
-pub fn serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](l: own tls.Listener, f: own F) -> Result[(), Error] {
+pub fn serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](l: tls.Listener, f: F) -> ()! {
     return serve(l, http.fn_handler(f))
 }
 
 /// listen_and_serve with a function as the handler.
-pub fn listen_and_serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](addr: string, config: tls.Config, f: own F) -> Result[(), Error] {
+pub fn listen_and_serve_fn[F: fn(http.Request) -> http.Response + shareable + copyable](addr: string, config: tls.Config, f: F) -> ()! {
     let l = listen(addr, config)?
     return serve_fn(l, f)
 }

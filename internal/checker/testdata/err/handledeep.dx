@@ -1,0 +1,23 @@
+// A method is found through one handle, as a field is (#1388). A call
+// through two compiled to wrong code (LLVM) or did not compile (C), and
+// was then refused at the call (#1408); a handle to a handle is now
+// refused where it is made (#1413), so its uses say nothing more.
+struct Counter {
+    n: int
+}
+
+fn (c: mut Counter) bump() => c.n += 1
+
+fn (c: Counter) get() -> int => c.n
+
+fn main() {
+    let one = shared Counter{ n: 1 }
+    one.bump()
+    println(f"{one.get()} {one.n}")
+    let two = shared (shared Counter{ n: 2 })  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself"
+    two.bump()
+    discard two.get()
+    discard two.n
+    let three = shared (shared (shared Counter{ n: 3 }))  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle"
+    discard three.get()
+}

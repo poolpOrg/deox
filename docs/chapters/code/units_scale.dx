@@ -1,0 +1,7 @@
+import si "units/si"
+
+fn main() {
+    let run: float[si.km] = 5.0
+    let walk: float[si.m] = 800.0
+    println(f"{run + walk}")
+}

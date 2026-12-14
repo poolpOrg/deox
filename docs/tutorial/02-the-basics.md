@@ -14,27 +14,23 @@ let greeting = "hello"
 /// A package-level let mut is shared by every function of the package.
 let mut calls = 0
 
-fn add(a: int, b: int) -> int {
-    return a + b
-}
+fn add(a: int, b: int) -> int => a + b
 
-fn divmod(a: int, b: int) -> (int, int) {
-    return (a / b, a % b)
-}
+fn divmod(a: int, b: int) -> (int, int) => (a / b, a % b)
 
 fn shout(text: string) {
     calls += 1
-    print(f"{text}!")
+    println(f"{text}!")
 }
 
 fn main() {
     let x = 40     // let: bound once
     let mut y = 1  // let mut: may be assigned again
     y = y + 1
-    print(f"{greeting}: {add(x, y)}")
+    println(f"{greeting}: {add(x, y)}")
 
     let (q, r) = divmod(17, 5)
-    print(f"17 = 5 * {q} + {r}")
+    println(f"17 = 5 * {q} + {r}")
 
     let mut size_word: string  // declared here, assigned on every path below
     if x > 10 {
@@ -42,18 +38,18 @@ fn main() {
     } else {
         size_word = "small"
     }
-    print(size_word)
+    println(size_word)
 
     let n = 1
     {
-        let n = "inner"  // hides the outer n until the block ends
-        print(n)
+        let label = "inner"  // a name of its own: n is still in scope
+        println(label)
     }
-    print(f"{n}")
+    println(f"{n}")
 
     shout("hey")
     shout("ho")
-    print(f"shout ran {calls} times")
+    println(f"shout ran {calls} times")
 }
 ```
 
@@ -95,7 +91,7 @@ inferred from the value.
 
 ```dx fragment
 let limit = 10           // an int, never reassigned
-let ratio: f64 = 0.5     // the type written out
+let ratio: float = 0.5     // the type written out
 let mut count = 0        // a variable
 count += 1
 ```
@@ -110,17 +106,20 @@ empty (next chapter).
 
 ## Scope
 
-A name lives until the end of the block that declares it. A block may
-declare a name that an outer one has, and hides it until the block
-ends, as `n` shows above. Two declarations of one name in the same
-block are refused, so a value is never silently replaced by another of
-the same name:
+A name lives until the end of the block that declares it. A local
+does not take the name of another local of its function, even in an
+inner block: it gets a name of its own, as `label` does above, and a
+reader never has to work out which `n` a line means. The one exception
+is a pattern that narrows the local it matches, `if let Some(x) = x`
+(chapter 5). Two declarations of one name in the same block are
+refused too, so a value is never silently replaced by another of the
+same name:
 
 ```dx fails=code/02_redeclare.dx
 fn main() {
     let total = 10
     let total = total + 1
-    print(f"{total}")
+    println(f"{total}")
 }
 ```
 
@@ -141,20 +140,42 @@ every task of the program can reach it.
 ## Functions
 
 `fn name(param: Type, ...) -> Result` declares a function, and one with
-no arrow returns nothing. A value is returned with `return`, which is
-always written. Several values come back as a tuple, `-> (int, int)`,
-which the caller takes apart with `let (q, r) = ...`.
+no arrow returns nothing. In a block, a value is returned with
+`return`, which is always written. A body that is one expression may be
+written `=> expression` instead, as `add` is above: it is the block
+`{ return a + b }`, and `deox fmt` writes it that way when the
+declaration fits on one line. Several values come back as a tuple,
+`-> (int, int)`, which the caller takes apart with `let (q, r) = ...`.
 
 Parameters are borrowed by default: the function reads them and the
-caller keeps them. Chapter 7 covers the two other modes, `mut` and
-`own`, and chapter 6 covers methods.
+caller keeps them. Chapter 7 covers `mut`, which lets a function change
+the caller's value, and what happens when a body keeps a parameter, and
+chapter 6 covers methods.
 
 ## Printing
 
-`print(s)` writes a string and a newline to standard output, and
-`eprint(s)` writes them to standard error. Both take a string, so
-anything else goes through an f-string: `print(f"{n}")`. The braces
-hold any expression, followed by a format after a colon if you want
-one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
+`println(s)` writes a string and a newline to standard output, and
+`eprintln(s)` writes them to standard error. `print(s)` and
+`eprint(s)` write the string alone, for a line made of several pieces.
+All four take as many things to print as you give them and put one
+space between them: `println("total:", n, "of", max)`. A number, a
+bool, a list or a struct of yours is written as an f-string writes
+it. An f-string is for the rest: text without the spaces, or a format,
+`println(f"{n}/{max}")`. The braces hold any expression, followed by a
+format after a colon if you want one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
+
+`println` and `print` take a destination too, by name: `to:` is
+anything with a `write` method, as a file, a socket and standard error
+have. The line is written there by one call of it.
+
+```dx fragment
+println("listening on 8080")
+println("cannot bind 8080", to: os.stderr())    // import "os"
+println("hello", to: conn)                      // a net.Conn
+println("a line of the report", to: &buffer)    // & when write changes it
+```
+
+A write that fails is dropped, as one to standard output is. Where
+that matters, call `write` and read its result (chapter 6).
 
 Next: [types](03-types.md).

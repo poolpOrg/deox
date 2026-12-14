@@ -1,0 +1,49 @@
+/// A traffic light is one of three colours, and nothing else.
+enum Light {
+    Red
+    Amber
+    Green
+}
+
+/// after returns the colour that follows.
+fn after(l: Light) -> Light {
+    return match l {
+        Red   => Green
+        Green => Amber
+        Amber => Red
+    }
+}
+
+/// A case can carry values: a shape is a circle with its radius, or a
+/// rectangle with its sides.
+enum Shape {
+    Circle(radius: int)
+    Rect(width: int, height: int)
+}
+
+/// describe says what a shape is, with the values its case carries.
+fn describe(s: Shape) -> string {
+    return match s {
+        Circle(radius)      => f"a circle of radius {radius}"
+        Rect(width, height) => f"a {width} by {height} rectangle"
+    }
+}
+
+/// corners counts a shape's corners. The _ takes a value and leaves it.
+fn corners(s: Shape) -> int {
+    return match s {
+        Circle(_)  => 0
+        Rect(_, _) => 4
+    }
+}
+
+fn main() {
+    let mut light = Light.Red
+    for _ in 0..4 {
+        println(f"{light}")
+        light = after(light)
+    }
+    for s in [Shape.Circle(radius: 2), Shape.Rect(width: 3, height: 5)] {
+        println(f"{describe(s)} has {corners(s)} corners")
+    }
+}

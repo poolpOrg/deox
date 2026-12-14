@@ -459,6 +459,10 @@ func isEnvWord(it *cmdItem) bool {
 // ordinary call it reads as, with its text a plain string.
 func (c *Checker) cmdLit(e *ast.CmdLit, want types.Type) *operand {
 	if e.Call != nil {
+		// Read as a call by an earlier check of this body, which a
+		// rollback undid (marks.go): the tree keeps the call, and the
+		// backends are told again where it is.
+		c.info.Erased[e] = e.Call
 		return c.expr(e.Call, want)
 	}
 	at := func(off int) token.Pos {
@@ -567,10 +571,10 @@ func (c *Checker) lowerCmd(e *ast.CmdLit, pkg string, stages []*cmdStage) *ast.B
 		return fmt.Sprintf("cmd__x%d", len(repl)-1)
 	}
 	word := func(it *cmdItem) string { return hole(c.cmdWord(e, it)) }
-	fmt.Fprintf(&src, "fn f() {\nlet p = {\nlet mut cmd__s = List[%s.Command]()\n", pkg)
+	fmt.Fprintf(&src, "fn f() {\nlet p = {\nlet mut cmd__s = [%s.Command][]\n", pkg)
 	for i, st := range stages {
 		v := fmt.Sprintf("cmd__c%d", i)
-		fmt.Fprintf(&src, "let mut %s = %s.command(\"\", List[string]())\n", v, pkg)
+		fmt.Fprintf(&src, "let mut %s = %s.command(\"\", [string][])\n", v, pkg)
 		for _, it := range st.env {
 			fmt.Fprintf(&src, "%s.env.push(%s)\n", v, word(it))
 		}

@@ -1,0 +1,16 @@
+/// position returns where wanted is in names, counting from 0, and None
+/// when it is not there.
+fn position(names: []string, wanted: string) -> int? {
+    for i in 0..names.len() {
+        if names[i] == wanted { return Some(i) }
+    }
+    return None
+}
+
+/// after returns the name that follows wanted in names, and None when
+/// wanted is not there or is the last.
+fn after(names: []string, wanted: string) -> string? {
+    let at = position(names, wanted)?
+    if at + 1 == names.len() { return None }
+    return Some(names[at + 1])
+}

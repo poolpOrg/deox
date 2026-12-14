@@ -6,20 +6,20 @@ import "encoding/base64"
 import "encoding/hex"
 import "strings"
 
-fn noise(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+fn noise(seed: u64, n: int) -> string {
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn public_of(b: []Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..b.len() { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 let all_sets: [12]Set = [
@@ -32,7 +32,7 @@ let all_sets: [12]Set = [
 // first block too.
 @test fn sha2_agrees_with_std() {
     for n in [0, 1, 55, 56, 63, 64, 65, 111, 112, 127, 128, 129, 300] {
-        let m = noise(n as u64 + 1, n as size)
+        let m = noise(n as u64 + 1, n as int)
         let mut a = s256()
         a.update_str(m)
         let d = a.finish()
@@ -44,7 +44,7 @@ let all_sets: [12]Set = [
         let first = noise(99, 64)
         let mut st: [8]Secret[u32] = iv256
         let mut blk = [64]Secret[u8]{}
-        for i in 0..64 as size { blk[i] = first[i] }
+        for i in 0..64 as int { blk[i] = first[i] }
         block256(&st, blk)
         let mut c = s256_from(st, 1)
         c.update_str(m)
@@ -53,7 +53,7 @@ let all_sets: [12]Set = [
         let first2 = noise(98, 128)
         let mut st2: [8]Secret[u64] = iv512
         let mut blk2 = [128]Secret[u8]{}
-        for i in 0..128 as size { blk2[i] = first2[i] }
+        for i in 0..128 as int { blk2[i] = first2[i] }
         block512(&st2, blk2)
         let mut g = s512_from(st2, 1)
         g.update_str(m)
@@ -87,7 +87,7 @@ fn round_trip(set: Set) {
     assert(pk.verify(msg, sig, "ctx"), f"{set.name()}: verifies")
     assert(!pk.verify(msg, sig, "other"), f"{set.name()}: another context")
     assert(!pk.verify("another message", sig, "ctx"), f"{set.name()}: another message")
-    let mut b = List[u8]()
+    let mut b = [u8][]
     for i in 0..sig.len() { b.push(sig[i]) }
     b[sig.len() / 2] = b[sig.len() / 2] ^ 1
     assert(!pk.verify(msg, bytes_of(b), "ctx"), f"{set.name()}: a flipped bit")
@@ -126,14 +126,14 @@ fn round_trip(set: Set) {
         _                         => panic("a short seed is refused")
     }
     let sk = keygen_internal(set, noise(1, 16), noise(2, 16), noise(3, 16)) or panic("keygen")
-    let mut long = strbuf()
+    let mut long = ""
     long.push_repeat(0, 256)
-    match sk.sign_deterministic("msg", long.into_string()) {
+    match sk.sign_deterministic("msg", long) {
         Err(ContextLength(got)) => assert(got == 256, "the context's length")
         _                       => panic("a long context is refused")
     }
     let b = sk.bytes()
-    let mut bad = List[u8]()
+    let mut bad = [u8][]
     for i in 0..b.len() { bad.push(b[i]) }
     bad[63] = bad[63] ^ 1
     match private_key(set, bytes_of(bad)) {
@@ -155,24 +155,57 @@ fn round_trip(set: Set) {
 // it signs, which are public; FORS's does not, and is timed over a
 // fixed digest.
 @ct_test(16)
-fn keygen_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn keygen_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     discard keygen_internal(Set.Shake128f, seed, "sixteen bytes...", "public seed.....")?
     discard keygen_internal(Set.Sha2_128f, seed, "sixteen bytes...", "public seed.....")?
     return Ok
 }
 
 @ct_test(16)
-fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     let md = noise(11, 25)
     for set in [Set.Shake128f, Set.Sha2_128f] {
         let p = params(set)
         let c = ctx(p, node_of(seed, 0, 16), node_of(seed, 0, 16), seed_of("public seed.....", 0, 16))
         let mut adrs = Adrs{ b: [32]u8{} }
         adrs.kind(fors_tree)
-        let mut sig = List[Node]()
-        let mut b = List[u8]()
+        let mut sig = [Node][]
+        let mut b = [u8][]
         for i in 0..md.len() { b.push(md[i]) }
         c.fors_sign(b[..], &adrs, &sig)
+    }
+    return Ok
+}
+
+// A whole signature is not timed: its time follows the digest, which
+// R = PRF_msg(SK.prf, ...) picks, and each layer's WOTS+ chain lengths,
+// the digits of a node derived from SK.seed, all of them public in the
+// signature (FIPS 205). What handles a secret is timed instead, its
+// public inputs held fixed (#1783): an XMSS signature, WOTS+ and its
+// authentication path, over a fixed node and leaf, and PRF_msg over a
+// fixed message. With key generation's and FORS's above, every step of
+// sign_with that reads SK.seed or SK.prf is timed.
+@ct_test(16)
+fn xmss_sign_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
+    let m = node_of(noise(13, 16), 0, 16)
+    for set in [Set.Shake128f, Set.Sha2_128f] {
+        let p = params(set)
+        let c = ctx(p, node_of(seed, 0, 16), node_of("sixteen bytes...", 0, 16), seed_of("public seed.....", 0, 16))
+        let mut adrs = Adrs{ b: [32]u8{} }
+        adrs.layer(1)
+        adrs.tree(5)
+        let mut sig = [Node][]
+        c.xmss_sign(m, 3, &adrs, &sig)
+    }
+    return Ok
+}
+
+@ct_test(16)
+fn prf_msg_takes_the_same_time_whatever_the_key(prf: string) -> ()! {
+    for set in [Set.Shake128f, Set.Sha2_128f] {
+        let p = params(set)
+        let c = ctx(p, node_of("sixteen bytes...", 0, 16), node_of(prf, 0, 16), seed_of("public seed.....", 0, 16))
+        discard c.prf_msg(node_of("optional random.", 0, 16), "a message of a few words")
     }
     return Ok
 }
@@ -197,13 +230,11 @@ fn b64(s: string) -> string {
     return base64.decode(s) or panic(f"not base64: {s}")
 }
 
-fn hashed(s: string) -> string {
-    return hex.encode(sha3.sum(s))
-}
+fn hashed(s: string) -> string => hex.encode(sha3.sum(s))
 
-fn num(s: string) -> size {
+fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
-    return n as size
+    return n as int
 }
 
 fn set_of(name: string) -> Set {
@@ -213,20 +244,20 @@ fn set_of(name: string) -> Set {
     panic(f"no set {name}")
 }
 
-fn addrnd(f: string) -> Option[string] {
+fn addrnd(f: string) -> string? {
     if f == "-" { return None }
     return Some(raw(f))
 }
 
 // M' of a case: the message, framed with the context for ext.
-fn message_of(f: List[string], kind: size, ctx: size, msg: size) -> Result[string, Error] {
+fn message_of(f: List[string], kind: int, ctx: int, msg: int) -> string! {
     if f[kind] == "ext" { return framed(b64(f[msg]), b64(f[ctx])) }
     return Ok(b64(f[msg]))
 }
 
 // base with the changes of a acvp_verify line.
 fn changed(base: string, changes: string) -> string {
-    let mut b = List[u8]()
+    let mut b = [u8][]
     for i in 0..base.len() { b.push(base[i]) }
     if changes == "-" { return bytes_of(b) }
     if strings.starts_with(changes, "all:") { return b64(strings.trim_prefix(changes, "all:")) }
@@ -245,7 +276,7 @@ fn changed(base: string, changes: string) -> string {
     return bytes_of(b)
 }
 
-@test fn acvp_key_generation() -> Result[(), Error] {
+@test fn acvp_key_generation() -> ()! {
     for line in acvp_keygen {
         let f = strings.split(line, " ")
         let set = set_of(f[0])
@@ -259,7 +290,7 @@ fn changed(base: string, changes: string) -> string {
     return Ok
 }
 
-@test fn acvp_signing() -> Result[(), Error] {
+@test fn acvp_signing() -> ()! {
     for line in acvp_sign {
         let f = strings.split(line, " ")
         let set = set_of(f[0])
@@ -275,7 +306,7 @@ fn changed(base: string, changes: string) -> string {
     return Ok
 }
 
-@test fn acvp_verification() -> Result[(), Error] {
+@test fn acvp_verification() -> ()! {
     for line in acvp_verify {
         let f = strings.split(line, " ")
         let set = set_of(f[0])

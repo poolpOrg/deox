@@ -58,14 +58,14 @@ let tapes = sync.atomic(0)
 /// the node, which rewind ends. Trivial, so it is copied freely.
 pub struct Var {
     tape: u64
-    index: size
+    index: int
     epoch: u64
 }
 
 /// A place on a tape, from mark(), that rewind returns to.
 pub struct Mark {
     tape: u64
-    len: size
+    len: int
     epoch: u64
 }
 
@@ -78,75 +78,86 @@ pub interface Backend {
     type Array
 
     /// The size of each axis of a.
-    fn shape(a: Array) -> List[size]
+    fn shape(a: Array) -> List[int]
     /// a's shape as text, "[2, 3]".
     fn shape_text(a: Array) -> string
     /// The number of elements of a.
-    fn len(a: Array) -> size
+    fn len(a: Array) -> int
     /// A copy of a.
-    fn copy(a: Array) -> Result[Array, Error]
+    fn copy(a: Array) -> Array!
     /// A new array of ones.
-    fn ones(shape: []size) -> Result[Array, Error]
+    fn ones(shape: []int) -> Array!
     /// A new array of zeros.
-    fn zeros(shape: []size) -> Result[Array, Error]
+    fn zeros(shape: []int) -> Array!
     /// a + b, broadcast as tensor.Tensor's.
-    fn add(a: Array, b: Array) -> Result[Array, Error]
+    fn add(a: Array, b: Array) -> Array!
     /// a - b, broadcast.
-    fn sub(a: Array, b: Array) -> Result[Array, Error]
+    fn sub(a: Array, b: Array) -> Array!
     /// a * b, broadcast.
-    fn mul(a: Array, b: Array) -> Result[Array, Error]
+    fn mul(a: Array, b: Array) -> Array!
     /// a / b, broadcast.
-    fn div(a: Array, b: Array) -> Result[Array, Error]
+    fn div(a: Array, b: Array) -> Array!
     /// -a.
-    fn neg(a: Array) -> Result[Array, Error]
+    fn neg(a: Array) -> Array!
     /// a times k.
-    fn scale(a: Array, k: Elem) -> Result[Array, Error]
+    fn scale(a: Array, k: Elem) -> Array!
     /// Each element, or zero where it is negative.
-    fn relu(a: Array) -> Result[Array, Error]
+    fn relu(a: Array) -> Array!
     /// The hyperbolic tangent of each element.
-    fn tanh(a: Array) -> Result[Array, Error]
+    fn tanh(a: Array) -> Array!
     /// e to the power of each element.
-    fn exp(a: Array) -> Result[Array, Error]
+    fn exp(a: Array) -> Array!
     /// The natural logarithm of each element.
-    fn log(a: Array) -> Result[Array, Error]
+    fn log(a: Array) -> Array!
     /// The softmax along an axis.
-    fn softmax(a: Array, axis: size) -> Result[Array, Error]
+    fn softmax(a: Array, axis: int) -> Array!
     /// The product of matrices, or of a matrix by a vector.
-    fn matmul(a: Array, b: Array) -> Result[Array, Error]
+    fn matmul(a: Array, b: Array) -> Array!
     /// b, a vector, added to every row of a.
-    fn add_rows(a: Array, b: Array) -> Result[Array, Error]
+    fn add_rows(a: Array, b: Array) -> Array!
     /// a with its axes reversed.
-    fn transpose(a: Array) -> Result[Array, Error]
+    fn transpose(a: Array) -> Array!
     /// The elements in another shape of as many, moved.
-    fn reshape(a: own Array, shape: []size) -> Array
+    fn reshape(a: own Array, shape: []int) -> Array
     /// The arrays joined along an axis.
-    fn concat(xs: []Array, axis: size) -> Result[Array, Error]
+    fn concat(xs: []Array, axis: int) -> Array!
     /// The part of a from start to end along an axis.
-    fn slice(a: Array, axis: size, start: size, end: size) -> Result[Array, Error]
+    fn slice(a: Array, axis: int, start: int, end: int) -> Array!
     /// The sum of the elements, of shape [].
-    fn sum(a: Array) -> Result[Array, Error]
+    fn sum(a: Array) -> Array!
     /// The mean of the elements, of shape [].
-    fn mean(a: Array) -> Result[Array, Error]
+    fn mean(a: Array) -> Array!
     /// a summed to a shape that broadcasts to its own.
-    fn sum_to(a: Array, shape: []size) -> Result[Array, Error]
+    fn sum_to(a: Array, shape: []int) -> Array!
     /// The sums along an axis, which the result does not have.
-    fn sum_along(a: Array, axis: size) -> Result[Array, Error]
+    fn sum_along(a: Array, axis: int) -> Array!
     /// The mean cross entropy of logits [m, c] with a class per row, of shape [].
-    fn cross_entropy(z: Array, labels: []size) -> Result[Array, Error]
+    fn cross_entropy(z: Array, labels: []int) -> Array!
     /// The gradient of the cross entropy at z, times d, of shape [].
-    fn cross_entropy_grad(z: Array, labels: []size, d: Array) -> Result[Array, Error]
+    fn cross_entropy_grad(z: Array, labels: []int, d: Array) -> Array!
     /// sum's gradient: d, of shape [], repeated to shape.
-    fn sum_grad(shape: []size, d: Array) -> Result[Array, Error]
+    fn sum_grad(shape: []int, d: Array) -> Array!
     /// mean's gradient: d, of shape [], over the count of shape, repeated to it.
-    fn mean_grad(shape: []size, d: Array) -> Result[Array, Error]
+    fn mean_grad(shape: []int, d: Array) -> Array!
     /// mse's gradient from diff, pred - target, and d of shape []: diff * 2d / n.
-    fn mse_grad(diff: Array, d: Array) -> Result[Array, Error]
+    fn mse_grad(diff: Array, d: Array) -> Array!
     /// relu's gradient at a from d: d where a is above zero, d times zero elsewhere.
-    fn relu_grad(a: Array, d: Array) -> Result[Array, Error]
+    fn relu_grad(a: Array, d: Array) -> Array!
     /// acc + t, into acc.
-    fn add_into(acc: mut Array, t: own Array) -> Result[(), Error]
+    fn add_into(acc: mut Array, t: own Array) -> ()!
     /// v - lr * d, into v.
-    fn step(v: mut Array, d: Array, lr: Elem) -> Result[(), Error]
+    fn step(v: mut Array, d: Array, lr: Elem) -> ()!
+    /// The square root of each element.
+    fn sqrt(a: Array) -> Array!
+    /// x as an element, rounded to it.
+    fn elem(x: float) -> Elem
+    /// One step of Adam on a parameter p with its moments m and v and
+    /// its gradient d, in one operation, if the backend has one, and
+    /// whether it had: m = m * b1 + d * c1, v = v * b2 + (d * d) * c2,
+    /// then p = p - m / (sqrt(v) * root + eps) * rate, each element
+    /// with the operations and in the order the rule over the others
+    /// has. A backend with none returns false and changes nothing.
+    fn adam_step(p: mut Array, m: mut Array, v: mut Array, d: Array, b1: Elem, c1: Elem, b2: Elem, c2: Elem, root: Elem, eps: Elem, rate: Elem) -> bool!
 }
 
 /// The gradient of a custom operation's inputs, from the inputs, its
@@ -183,18 +194,18 @@ enum Op {
 struct Node[B: Backend] {
     // None once an operation of the tape failed: this one or one
     // before it.
-    value: Option[B.Array]
-    grad: Option[B.Array]
+    value: B.Array?
+    grad: B.Array?
     op: Op
-    inputs: List[size]
+    inputs: List[int]
     // Scale's factor.
-    k: Option[B.Elem]
+    k: B.Elem?
     // Softmax's and Concat's axis.
-    axis: size
+    axis: int
     // CrossEntropy's labels, the class of each row.
-    labels: List[size]
+    labels: List[int]
     // Custom's rule.
-    rule: Option[Backward[B.Array]]
+    rule: Backward[B.Array]?
     epoch: u64
 }
 
@@ -205,41 +216,31 @@ pub struct Tape[B: Backend] {
     b: B
     nodes: List[Node[B]]
     // The first error of an operation since the last rewind.
-    err: Option[Error]
+    err: Error?
 }
 
 /// A new, empty tape over b's arrays.
-pub fn on[B: Backend](b: own B) -> Tape[B] {
-    return Tape[B]{ id: tapes.add(1) as u64, epoch: 0, b: b, nodes: List[Node[B]](), err: None }
+pub fn on[B: Backend](b: B) -> Tape[B] {
+    return Tape[B]{ id: tapes.add(1) as u64, epoch: 0, b: b, nodes: [Node[B]][], err: None }
 }
 
 /// A new, empty tape over tensor.Tensor[T] on the processor.
-pub fn host[T: numeric]() -> Tape[Host[T]] {
-    return on(Host[T]{})
-}
+pub fn host[T: numeric]() -> Tape[Host[T]] => on(Host[T]{})
 
 /// The tape's backend, to make arrays of its kind.
-pub fn (g: Tape[B]) backend() -> borrow B {
-    return g.b
-}
+pub fn (g: Tape[B]) backend() -> B => g.b
 
 // --- Nodes and places -----------------------------------------------
 
 /// A parameter: a node whose value step_sgd changes, made before
 /// mark() so that rewind keeps it.
-pub fn (g: mut Tape[B]) param(value: own B.Array) -> Var {
-    return g.push(Some(value), Op.Param, List[size]())
-}
+pub fn (g: mut Tape[B]) param(value: B.Array) -> Var => g.push(Some(value), Op.Param, [int][])
 
 /// An input: a node with no gradient wanted, a batch or a target.
-pub fn (g: mut Tape[B]) input(value: own B.Array) -> Var {
-    return g.push(Some(value), Op.Input, List[size]())
-}
+pub fn (g: mut Tape[B]) input(value: B.Array) -> Var => g.push(Some(value), Op.Input, [int][])
 
 /// The place after the last node, for rewind.
-pub fn (g: Tape[B]) mark() -> Mark {
-    return Mark{ tape: g.id, len: g.nodes.len(), epoch: g.epoch }
-}
+pub fn (g: Tape[B]) mark() -> Mark => Mark{ tape: g.id, len: g.nodes.len(), epoch: g.epoch }
 
 /// Drops the nodes after the mark, every gradient and the error kept.
 /// A Var of a dropped node panics if used again. Panics on a mark of
@@ -257,15 +258,37 @@ pub fn (g: mut Tape[B]) rewind(m: Mark) {
     g.epoch += 1
 }
 
+/// The parameters, in the order they were made.
+pub fn (g: Tape[B]) params() -> List[Var] {
+    let mut out = [Var][]
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].op == Op.Param { out.push(Var{ tape: g.id, index: i, epoch: g.nodes[i].epoch }) }
+    }
+    return out
+}
+
+/// Gives a parameter another value of its shape, a checkpoint's.
+/// Panics for a Var that is not a parameter of this tape, or for a
+/// value of another shape.
+pub fn (g: mut Tape[B]) set_value(v: Var, value: B.Array) {
+    let i = g.check(v, "set_value")
+    if g.nodes[i].op != Op.Param {
+        panic(f"set_value of node {i}, which is not a parameter: only what g.param made is set")
+    }
+    let (has, given) = (g.b.shape_text(g.at(i)), g.b.shape_text(value))
+    if has != given {
+        panic(f"set_value of a parameter of shape {has} to a value of shape {given}")
+    }
+    g.nodes[i].value = Some(value)
+}
+
 /// The value of a node. Panics for a node that has none, since an
 /// operation of the tape failed: backward returns the error.
-pub fn (g: Tape[B]) value(v: Var) -> borrow B.Array {
-    return g.at(g.check(v, "value"))
-}
+pub fn (g: Tape[B]) value(v: Var) -> B.Array => g.at(g.check(v, "value"))
 
 /// The gradient of the last backward's loss with respect to a node.
 /// Panics before backward, or for a node after the loss.
-pub fn (g: Tape[B]) grad(v: Var) -> borrow B.Array {
+pub fn (g: Tape[B]) grad(v: Var) -> B.Array {
     let i = g.check(v, "grad")
     match g.nodes[i].grad {
         Some(t) => return t
@@ -275,7 +298,7 @@ pub fn (g: Tape[B]) grad(v: Var) -> borrow B.Array {
 
 /// Subtracts lr times its gradient from each parameter's value. The
 /// error kept since the last rewind, or the first a step meets.
-pub fn (g: mut Tape[B]) step_sgd(lr: B.Elem) -> Result[(), Error] {
+pub fn (g: mut Tape[B]) step_sgd(lr: B.Elem) -> ()! {
     g.failed()?
     for i in 0..g.nodes.len() {
         if g.nodes[i].op != Op.Param { continue }
@@ -331,7 +354,7 @@ pub fn (g: mut Tape[B]) neg(a: Var) -> Var {
 }
 
 /// a scaled by k.
-pub fn (g: mut Tape[B]) scale(a: Var, k: own B.Elem) -> Var {
+pub fn (g: mut Tape[B]) scale(a: Var, k: B.Elem) -> Var {
     let i = g.check(a, "scale")
     let r = if g.ok(i) { Some(g.b.scale(g.at(i), k)) } else { None }
     let v = g.done(r, Op.Scale, ins1(i))
@@ -397,7 +420,7 @@ pub fn (g: mut Tape[B]) log(a: Var) -> Var {
 }
 
 /// The softmax along an axis, as tensor.softmax.
-pub fn (g: mut Tape[B]) softmax(a: Var, axis: size) -> Var {
+pub fn (g: mut Tape[B]) softmax(a: Var, axis: int) -> Var {
     let i = g.check(a, "softmax")
     let r = if g.ok(i) { Some(g.b.softmax(g.at(i), axis)) } else { None }
     let v = g.done(r, Op.Softmax, ins1(i))
@@ -409,11 +432,11 @@ pub fn (g: mut Tape[B]) softmax(a: Var, axis: size) -> Var {
 /// each row's softmax with its class in labels: -log of the softmax at
 /// the class. A tensor of shape []. Panics unless there is a class in
 /// 0..c for every row.
-pub fn (g: mut Tape[B]) cross_entropy(logits: Var, labels: []size) -> Var {
+pub fn (g: mut Tape[B]) cross_entropy(logits: Var, labels: []int) -> Var {
     let i = g.check(logits, "cross_entropy")
     let r = if g.ok(i) { Some(g.b.cross_entropy(g.at(i), labels)) } else { None }
     let v = g.done(r, Op.CrossEntropy, ins1(i))
-    let mut kept = List[size].with_capacity(labels.len())
+    let mut kept = List[int].with_capacity(labels.len())
     for l in labels { kept.push(l) }
     g.nodes[v.index].labels = kept
     return v
@@ -436,19 +459,19 @@ pub fn (g: mut Tape[B]) mse(pred: Var, target: Var) -> Var {
     return g.done(Some(r), Op.Mse, ins2(i, j))
 }
 
-fn mse_of[B: Backend](b: B, pred: B.Array, target: B.Array) -> Result[B.Array, Error] {
+fn mse_of[B: Backend](b: B, pred: B.Array, target: B.Array) -> B.Array! {
     let d = b.sub(pred, target)?
     return b.mean(b.mul(d, d)?)
 }
 
 /// a in another shape of as many elements, as tensor.reshape.
-pub fn (g: mut Tape[B]) reshape(a: Var, shape: []size) -> Var {
+pub fn (g: mut Tape[B]) reshape(a: Var, shape: []int) -> Var {
     let i = g.check(a, "reshape")
     let r = if g.ok(i) { Some(reshaped(g.b, g.at(i), shape)) } else { None }
     return g.done(r, Op.Reshape, ins1(i))
 }
 
-fn reshaped[B: Backend](b: B, a: B.Array, shape: []size) -> Result[B.Array, Error] {
+fn reshaped[B: Backend](b: B, a: B.Array, shape: []int) -> B.Array! {
     return Ok(b.reshape(b.copy(a)?, shape))
 }
 
@@ -460,8 +483,8 @@ pub fn (g: mut Tape[B]) transpose(a: Var) -> Var {
 }
 
 /// The values joined along an axis, as tensor.concat.
-pub fn (g: mut Tape[B]) concat(vs: []Var, axis: size) -> Var {
-    let mut inputs = List[size]()
+pub fn (g: mut Tape[B]) concat(vs: []Var, axis: int) -> Var {
+    let mut inputs = [int][]
     let mut all = true
     for v in vs {
         let i = g.check(v, "concat")
@@ -469,7 +492,7 @@ pub fn (g: mut Tape[B]) concat(vs: []Var, axis: size) -> Var {
         inputs.push(i)
     }
     let r = if all { Some(g.copies(inputs[..])) } else { None }
-    let joined: Option[Result[B.Array, Error]] = match own r {
+    let joined: B.Array!? = match own r {
         Some(Ok(ts)) => Some(g.b.concat(ts[..], axis))
         Some(Err(e)) => Some(Err(e))
         None         => None
@@ -483,8 +506,8 @@ pub fn (g: mut Tape[B]) concat(vs: []Var, axis: size) -> Var {
 /// from the inputs' values, and backward the gradient of each input
 /// from the inputs' values, the value and its gradient, one array per
 /// input, each of its input's shape.
-pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array, backward: own Backward[B.Array]) -> Var {
-    let mut idx = List[size]()
+pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array, backward: Backward[B.Array]) -> Var {
+    let mut idx = [int][]
     let mut all = true
     for v in inputs {
         let i = g.check(v, "custom")
@@ -492,7 +515,7 @@ pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array,
         idx.push(i)
     }
     let r = if all { Some(g.copies(idx[..])) } else { None }
-    let made: Option[Result[B.Array, Error]] = match own r {
+    let made: B.Array!? = match own r {
         Some(Ok(ts)) => Some(Ok(forward(ts[..])))
         Some(Err(e)) => Some(Err(e))
         None         => None
@@ -508,7 +531,7 @@ pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array,
 /// node at or before it, replacing the last backward's. The error an
 /// operation kept since the last rewind, or the first the rules meet.
 /// Panics on a loss of more than one element.
-pub fn (g: mut Tape[B]) backward(loss: Var) -> Result[(), Error] {
+pub fn (g: mut Tape[B]) backward(loss: Var) -> ()! {
     let last = g.check(loss, "backward")
     g.failed()?
     if g.b.len(g.at(last)) != 1 {
@@ -536,10 +559,10 @@ pub fn (g: mut Tape[B]) backward(loss: Var) -> Result[(), Error] {
 }
 
 // The gradients node i passes to its inputs, from its own gradient d.
-fn (g: Tape[B]) rule(i: size, d: B.Array) -> Result[List[(size, B.Array)], Error] {
+fn (g: Tape[B]) rule(i: int, d: B.Array) -> List[(int, B.Array)]! {
     let b = g.b
     let n = g.nodes[i]
-    let mut out: List[(size, B.Array)] = List()
+    let mut out: List[(int, B.Array)] = []
     let y = g.at(i)
     match n.op {
         Op.Param | Op.Input => { }
@@ -613,7 +636,7 @@ fn (g: Tape[B]) rule(i: size, d: B.Array) -> Result[List[(size, B.Array)], Error
             // dx = y * (d - the sum along the axis of d * y), the sum
             // kept as an axis of 1 and broadcast back.
             let shape = b.shape(y)
-            let mut kept = List[size]()
+            let mut kept = [int][]
             for a in 0..shape.len() { kept.push(if a == n.axis { 1 } else { shape[a] }) }
             let s = b.reshape(b.sum_along(b.mul(d, y)?, n.axis)?, kept[..])
             out.push((n.inputs[0], b.mul(y, b.sub(d, s)?)?))
@@ -629,7 +652,7 @@ fn (g: Tape[B]) rule(i: size, d: B.Array) -> Result[List[(size, B.Array)], Error
         Op.Reshape          => out.push((n.inputs[0], b.reshape(b.copy(d)?, b.shape(g.at(n.inputs[0]))[..])))
         Op.Transpose        => out.push((n.inputs[0], b.transpose(d)?))
         Op.Concat           => {
-            let mut at: size = 0
+            let mut at: int = 0
             for j in n.inputs {
                 let w = b.shape(g.at(j))[n.axis]
                 out.push((j, b.slice(d, n.axis, at, at + w)?))
@@ -646,7 +669,7 @@ fn (g: Tape[B]) rule(i: size, d: B.Array) -> Result[List[(size, B.Array)], Error
             if parts.len() != n.inputs.len() {
                 panic(f"the backward of a custom operation of {n.inputs.len()} inputs gave {parts.len()} gradients: give one for each input, in order")
             }
-            let mut k: size = 0
+            let mut k: int = 0
             for t in parts.into_iter() {
                 let j = n.inputs[k]
                 if b.shape_text(t) != b.shape_text(g.at(j)) {
@@ -661,8 +684,8 @@ fn (g: Tape[B]) rule(i: size, d: B.Array) -> Result[List[(size, B.Array)], Error
 }
 
 // The shape without its leading axes of 1.
-fn unpadded(shape: []size) -> borrow []size {
-    let mut i: size = 0
+fn unpadded(shape: []int) -> []int {
+    let mut i: int = 0
     while i < shape.len() && shape[i] == 1 { i += 1 }
     return shape[i..]
 }
@@ -673,16 +696,16 @@ fn loss_message(shape: string) -> string {
 
 // --- The tape's own -------------------------------------------------
 
-fn (g: mut Tape[B]) push(value: own Option[B.Array], op: Op, inputs: own List[size]) -> Var {
+fn (g: mut Tape[B]) push(value: B.Array?, op: Op, inputs: List[int]) -> Var {
     let i = g.nodes.len()
-    g.nodes.push(Node[B]{ value: value, grad: None, op: op, inputs: inputs, k: None, axis: 0, labels: List[size](), rule: None, epoch: g.epoch })
+    g.nodes.push(Node[B]{ value: value, grad: None, op: op, inputs: inputs, k: None, axis: 0, labels: [int][], rule: None, epoch: g.epoch })
     return Var{ tape: g.id, index: i, epoch: g.epoch }
 }
 
 // A node from what an operation gave: its value, the error it met,
 // which the tape keeps if it is the first, or nothing, as an input had
 // no value.
-fn (g: mut Tape[B]) done(r: own Option[Result[B.Array, Error]], op: Op, inputs: own List[size]) -> Var {
+fn (g: mut Tape[B]) done(r: B.Array!?, op: Op, inputs: List[int]) -> Var {
     let value = match own r {
         Some(Ok(v))  => Some(v)
         Some(Err(e)) => {
@@ -694,26 +717,24 @@ fn (g: mut Tape[B]) done(r: own Option[Result[B.Array, Error]], op: Op, inputs: 
     return g.push(value, op, inputs)
 }
 
-fn ins1(i: size) -> List[size] {
-    let mut l = List[size]()
+fn ins1(i: int) -> List[int] {
+    let mut l = [int][]
     l.push(i)
     return l
 }
 
-fn ins2(i: size, j: size) -> List[size] {
-    let mut l = List[size]()
+fn ins2(i: int, j: int) -> List[int] {
+    let mut l = [int][]
     l.push(i)
     l.push(j)
     return l
 }
 
 // Whether node i has a value.
-fn (g: Tape[B]) ok(i: size) -> bool {
-    return g.nodes[i].value != None
-}
+fn (g: Tape[B]) ok(i: int) -> bool => g.nodes[i].value != None
 
 // The value of node i, which has one.
-fn (g: Tape[B]) at(i: size) -> borrow B.Array {
+fn (g: Tape[B]) at(i: int) -> B.Array {
     match g.nodes[i].value {
         Some(v) => return v
         None    => panic(f"the value of node {i}, which has none: an operation of the tape failed, and backward(loss) returns its error")
@@ -721,14 +742,14 @@ fn (g: Tape[B]) at(i: size) -> borrow B.Array {
 }
 
 // Copies of the values of nodes is.
-fn (g: Tape[B]) copies(is: []size) -> Result[List[B.Array], Error] {
-    let mut ts: List[B.Array] = List()
+fn (g: Tape[B]) copies(is: []int) -> List[B.Array]! {
+    let mut ts: List[B.Array] = []
     for i in is { ts.push(g.b.copy(g.at(i))?) }
     return Ok(ts)
 }
 
 // The error an operation kept, if one did.
-fn (g: Tape[B]) failed() -> Result[(), Error] {
+fn (g: Tape[B]) failed() -> ()! {
     match g.err {
         Some(e) => return Err(e.copy())
         None    => return Ok(())
@@ -736,7 +757,7 @@ fn (g: Tape[B]) failed() -> Result[(), Error] {
 }
 
 // The index of a Var's node, or the panic that says why it has none.
-fn (g: Tape[B]) check(v: Var, op: string) -> size {
+fn (g: Tape[B]) check(v: Var, op: string) -> int {
     if let Some(msg) = g.refusal(v, op) {
         panic(msg)
     }
@@ -745,7 +766,7 @@ fn (g: Tape[B]) check(v: Var, op: string) -> size {
 
 // Why op cannot take v, if it cannot: a Var of another tape, or of a
 // node a rewind dropped.
-fn (g: Tape[B]) refusal(v: Var, op: string) -> Option[string] {
+fn (g: Tape[B]) refusal(v: Var, op: string) -> string? {
     if v.tape != g.id {
         return Some(f"{op} of a Var of another tape: each tape's operations take the Vars it made")
     }
@@ -756,7 +777,7 @@ fn (g: Tape[B]) refusal(v: Var, op: string) -> Option[string] {
 }
 
 // Adds t to the gradient of node j.
-fn (g: mut Tape[B]) accumulate(j: size, t: own B.Array) -> Result[(), Error] {
+fn (g: mut Tape[B]) accumulate(j: int, t: B.Array) -> ()! {
     match mut g.nodes[j].grad {
         Some(acc) => return g.b.add_into(&acc, t)
         None      => { }
@@ -772,85 +793,95 @@ fn (g: mut Tape[B]) accumulate(j: size, t: own B.Array) -> Result[(), Error] {
 pub struct Host[T: numeric] { }
 
 /// The size of each axis of a.
-pub fn (h: Host[T]) shape(a: tensor.Tensor[T]) -> List[size] {
-    let mut l = List[size]()
+pub fn (h: Host[T]) shape(a: tensor.Tensor[T]) -> List[int] {
+    let mut l = [int][]
     for d in a.shape() { l.push(d) }
     return l
 }
 
 /// a's shape as text, "[2, 3]".
-pub fn (h: Host[T]) shape_text(a: tensor.Tensor[T]) -> string { return a.shape_text() }
+pub fn (h: Host[T]) shape_text(a: tensor.Tensor[T]) -> string => a.shape_text()
 /// The number of elements of a.
-pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -> size { return a.len() }
+pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -> int => a.len()
 /// A copy of a.
-pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.copy()) }
+pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a)
 /// A new array of ones.
-pub fn (h: Host[T]) ones(shape: []size) -> Result[tensor.Tensor[T], Error] { return Ok(tensor.ones[T](shape)) }
+pub fn (h: Host[T]) ones(shape: []int) -> tensor.Tensor[T]! => Ok(tensor.ones[T](shape))
 /// A new array of zeros.
-pub fn (h: Host[T]) zeros(shape: []size) -> Result[tensor.Tensor[T], Error] { return Ok(tensor.zeros[T](shape)) }
+pub fn (h: Host[T]) zeros(shape: []int) -> tensor.Tensor[T]! => Ok(tensor.zeros[T](shape))
 /// a + b, broadcast.
-pub fn (h: Host[T]) add(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a + b) }
+pub fn (h: Host[T]) add(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a + b)
 /// a - b, broadcast.
-pub fn (h: Host[T]) sub(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a - b) }
+pub fn (h: Host[T]) sub(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a - b)
 /// a * b, broadcast.
-pub fn (h: Host[T]) mul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a * b) }
+pub fn (h: Host[T]) mul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a * b)
 /// a / b, broadcast.
-pub fn (h: Host[T]) div(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a / b) }
+pub fn (h: Host[T]) div(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a / b)
 /// -a.
-pub fn (h: Host[T]) neg(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(-a) }
+pub fn (h: Host[T]) neg(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(-a)
 /// a times k.
-pub fn (h: Host[T]) scale(a: tensor.Tensor[T], k: T) -> Result[tensor.Tensor[T], Error] { return Ok(a * k) }
+pub fn (h: Host[T]) scale(a: tensor.Tensor[T], k: T) -> tensor.Tensor[T]! => Ok(a * k)
 /// Each element, or zero where it is negative.
-pub fn (h: Host[T]) relu(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.relu()) }
+pub fn (h: Host[T]) relu(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.relu())
 /// The hyperbolic tangent of each element.
-pub fn (h: Host[T]) tanh(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.tanh()) }
+pub fn (h: Host[T]) tanh(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.tanh())
 /// e to the power of each element.
-pub fn (h: Host[T]) exp(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.exp()) }
+pub fn (h: Host[T]) exp(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.exp())
 /// The natural logarithm of each element.
-pub fn (h: Host[T]) log(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.log()) }
+pub fn (h: Host[T]) log(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.log())
 /// The softmax along an axis.
-pub fn (h: Host[T]) softmax(a: tensor.Tensor[T], axis: size) -> Result[tensor.Tensor[T], Error] { return Ok(a.softmax(axis)) }
+pub fn (h: Host[T]) softmax(a: tensor.Tensor[T], axis: int) -> tensor.Tensor[T]! { return Ok(a.softmax(axis)) }
 /// The product of matrices, or of a matrix by a vector.
-pub fn (h: Host[T]) matmul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.matmul(b)) }
+pub fn (h: Host[T]) matmul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.matmul(b)) }
 /// b, a vector, added to every row of a.
-pub fn (h: Host[T]) add_rows(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.add_rows(b)) }
+pub fn (h: Host[T]) add_rows(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.add_rows(b)) }
 /// a with its axes reversed.
-pub fn (h: Host[T]) transpose(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(a.transpose()) }
+pub fn (h: Host[T]) transpose(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.transpose())
 /// a in another shape of as many elements, moved.
-pub fn (h: Host[T]) reshape(a: own tensor.Tensor[T], shape: []size) -> tensor.Tensor[T] { return a.reshape(shape) }
+pub fn (h: Host[T]) reshape(a: tensor.Tensor[T], shape: []int) -> tensor.Tensor[T] { return a.reshape(shape) }
 /// The arrays joined along an axis.
-pub fn (h: Host[T]) concat(xs: []tensor.Tensor[T], axis: size) -> Result[tensor.Tensor[T], Error] { return Ok(tensor.concat(xs, axis)) }
+pub fn (h: Host[T]) concat(xs: []tensor.Tensor[T], axis: int) -> tensor.Tensor[T]! { return Ok(tensor.concat(xs, axis)) }
 /// The part of a from start to end along an axis.
-pub fn (h: Host[T]) slice(a: tensor.Tensor[T], axis: size, start: size, end: size) -> Result[tensor.Tensor[T], Error] { return Ok(a.slice(axis, start, end)) }
+pub fn (h: Host[T]) slice(a: tensor.Tensor[T], axis: int, start: int, end: int) -> tensor.Tensor[T]! { return Ok(a.slice(axis, start, end)) }
 /// The sum of the elements, of shape [].
-pub fn (h: Host[T]) sum(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(tensor.from([a.sum()], [])) }
+pub fn (h: Host[T]) sum(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(tensor.from([a.sum()], []))
 /// The mean of the elements, of shape [].
-pub fn (h: Host[T]) mean(a: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] { return Ok(tensor.from([a.mean()], [])) }
+pub fn (h: Host[T]) mean(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(tensor.from([a.mean()], [])) }
 /// a summed to a shape that broadcasts to its own.
-pub fn (h: Host[T]) sum_to(a: tensor.Tensor[T], shape: []size) -> Result[tensor.Tensor[T], Error] { return Ok(a.sum_to(shape)) }
+pub fn (h: Host[T]) sum_to(a: tensor.Tensor[T], shape: []int) -> tensor.Tensor[T]! { return Ok(a.sum_to(shape)) }
 /// The sums along an axis, which the result does not have.
-pub fn (h: Host[T]) sum_along(a: tensor.Tensor[T], axis: size) -> Result[tensor.Tensor[T], Error] { return Ok(a.sum_along(axis)) }
+pub fn (h: Host[T]) sum_along(a: tensor.Tensor[T], axis: int) -> tensor.Tensor[T]! { return Ok(a.sum_along(axis)) }
 
 /// The mean cross entropy of logits [m, c] with a class per row, of shape [].
-pub fn (h: Host[T]) cross_entropy(z: tensor.Tensor[T], labels: []size) -> Result[tensor.Tensor[T], Error] {
+pub fn (h: Host[T]) cross_entropy(z: tensor.Tensor[T], labels: []int) -> tensor.Tensor[T]! {
     let shape = z.shape()
     if shape.len() != 2 || shape[0] != labels.len() {
         panic(f"cross_entropy of logits of shape {z.shape_text()} with {labels.len()} labels: it wants logits [m, c] and a class for each of the m rows")
     }
     let (m, c) = (shape[0], shape[1])
     let p = z.softmax(1)
-    let mut total = 0.0
     for i in 0..m {
         if labels[i] >= c {
             panic(f"cross_entropy: the label of row {i} is {labels[i]}, and the logits have {c} classes, 0 to {c as int - 1}")
         }
-        total -= math.log(p.data()[i * c + labels[i]] as f64)
     }
-    return Ok(tensor.from([(total / (m as f64)) as T], []))
+    match type T {
+        f32 => {
+            // In f32 with math.log_f32, the rows in order, as
+            // std/tensor/device's ce_kernel sums them.
+            let mut t: f32 = 0.0
+            for i in 0..m { t = t - math.log_f32(p.data()[i * c + labels[i]] as f32) }
+            return Ok(tensor.from([(t / (m as f32)) as T], []))
+        }
+        _   => { }
+    }
+    let mut total = 0.0
+    for i in 0..m { total -= math.log(p.data()[i * c + labels[i]] as float) }
+    return Ok(tensor.from([(total / (m as float)) as T], []))
 }
 
 /// The gradient of the cross entropy at z, times d, of shape [].
-pub fn (h: Host[T]) cross_entropy_grad(z: tensor.Tensor[T], labels: []size, d: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
+pub fn (h: Host[T]) cross_entropy_grad(z: tensor.Tensor[T], labels: []int, d: tensor.Tensor[T]) -> tensor.Tensor[T]! {
     let shape = z.shape()
     let (m, c) = (shape[0], shape[1])
     let mut p = z.softmax(1).into_list()
@@ -861,38 +892,50 @@ pub fn (h: Host[T]) cross_entropy_grad(z: tensor.Tensor[T], labels: []size, d: t
 }
 
 /// sum's gradient: d, of shape [], repeated to shape.
-pub fn (h: Host[T]) sum_grad(shape: []size, d: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
+pub fn (h: Host[T]) sum_grad(shape: []int, d: tensor.Tensor[T]) -> tensor.Tensor[T]! {
     return Ok(tensor.full(shape, d.data()[0]))
 }
 
 /// mean's gradient: d, of shape [], over the count of shape, repeated to it.
-pub fn (h: Host[T]) mean_grad(shape: []size, d: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
-    let mut n: size = 1
+pub fn (h: Host[T]) mean_grad(shape: []int, d: tensor.Tensor[T]) -> tensor.Tensor[T]! {
+    let mut n: int = 1
     for x in shape { n *= x }
     return Ok(tensor.full(shape, d.data()[0] / (n as T)))
 }
 
 /// mse's gradient from diff, pred - target, and d of shape []: diff * 2d / n.
-pub fn (h: Host[T]) mse_grad(diff: tensor.Tensor[T], d: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
+pub fn (h: Host[T]) mse_grad(diff: tensor.Tensor[T], d: tensor.Tensor[T]) -> tensor.Tensor[T]! {
     let two = (2 as u8) as T
     return Ok(diff * (two * d.data()[0] / (diff.len() as T)))
 }
 
 /// relu's gradient at a from d: d where a is above zero, d times zero elsewhere.
-pub fn (h: Host[T]) relu_grad(a: tensor.Tensor[T], d: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
+pub fn (h: Host[T]) relu_grad(a: tensor.Tensor[T], d: tensor.Tensor[T]) -> tensor.Tensor[T]! {
     let mut m = List[T].with_capacity(a.len())
     for x in a.data() { m.push(if x > T() { 1 as u8 as T } else { T() }) }
     return Ok(d * tensor.from_list(m, a.shape()))
 }
 
 /// acc + t, into acc.
-pub fn (h: Host[T]) add_into(acc: mut tensor.Tensor[T], t: own tensor.Tensor[T]) -> Result[(), Error] {
+pub fn (h: Host[T]) add_into(acc: mut tensor.Tensor[T], t: tensor.Tensor[T]) -> ()! {
     acc.add_from(t)
     return Ok(())
 }
 
 /// v - lr * d, into v.
-pub fn (h: Host[T]) step(v: mut tensor.Tensor[T], d: tensor.Tensor[T], lr: T) -> Result[(), Error] {
+pub fn (h: Host[T]) step(v: mut tensor.Tensor[T], d: tensor.Tensor[T], lr: T) -> ()! {
     v.sub_from(d * lr)
     return Ok(())
+}
+
+/// The square root of each element.
+pub fn (h: Host[T]) sqrt(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.sqrt())
+
+/// x as an element, rounded to it.
+pub fn (h: Host[T]) elem(x: float) -> T => x as T
+
+/// The processor has no fused step of Adam: the rule over its other
+/// operations is the step.
+pub fn (h: Host[T]) adam_step(p: mut tensor.Tensor[T], m: mut tensor.Tensor[T], v: mut tensor.Tensor[T], d: tensor.Tensor[T], b1: T, c1: T, b2: T, c2: T, root: T, eps: T, rate: T) -> bool! {
+    return Ok(false)
 }

@@ -14,4 +14,4 @@ for _ in 0..n {
     process.command("true").run()?
 }
 let d = time.since(start)
-print(f"{n} runs of true: {d.millis()} ms, {d.nanos() / n / 1000} us each")
+println(f"{n} runs of true: {d.millis()} ms, {d.nanos() / n / 1000} us each")

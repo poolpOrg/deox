@@ -13,7 +13,7 @@ fn main() {
             let kind = *ffi.as_ptr[u32](ffi.as_void[game.Game_Event](&ev))
             if kind == game.GAME_EVENT_KEY {
                 let key = ffi.as_ptr[game.Game_KeyEvent](ffi.as_void[game.Game_Event](&ev))
-                print(f"key {(*key).key}")
+                println(f"key {(*key).key}")
             }
         }
         let mut q = game.Game_Queued{ n: 1 as ffi.c_int, ev: game.Game_Event() }
@@ -23,9 +23,9 @@ fn main() {
         (*m).y = -2.0
         let mut back = game.Game_Echo(q.ev)
         let moved = ffi.as_ptr[game.Game_MoveEvent](ffi.as_void[game.Game_Event](&back))
-        print(f"move {(*moved).x} {(*moved).y} {q.n}")
+        println(f"move {(*moved).x} {(*moved).y} {q.n}")
         let mut b = game.Game_Binding{ kind: 2 as ffi.c_int, input: game.Game_Binding_input() }
         *ffi.as_ptr[ffi.c_int](ffi.as_void[game.Game_Binding_input](&b.input)) = 7 as ffi.c_int
-        print(f"bound {game.Game_Bound(&b)} {game.GAME_INIT_ALL} {game.GAME_WINDOW_HIGH}")
+        println(f"bound {game.Game_Bound(&b)} {game.GAME_INIT_ALL} {game.GAME_WINDOW_HIGH}")
     }
 }

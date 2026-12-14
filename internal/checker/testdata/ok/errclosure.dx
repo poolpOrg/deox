@@ -2,22 +2,18 @@
 // T comes from the call, an annotation, the generic function the call
 // is written in, whose own T is a type there like any other, or a later
 // return of the closure, Err("e") then Ok(1.5).
-fn run[T](f: fn() -> Result[T, string]) -> Result[T, string] { return f() }
+fn run[T](f: fn() -> Result[T, string]) -> Result[T, string] => f()
 
 fn again[T](n: int, f: fn() -> Result[T, string]) -> Result[T, string] {
     if n == 0 { return f() }
     return again(n - 1, f)
 }
 
-fn fails[T]() -> Result[T, string] {
-    return run(fn() { return Err("inner") })
-}
+fn fails[T]() -> Result[T, string] => run(fn() { return Err("inner") })
 
 struct Box[T] { v: T }
 
-fn (b: Box[T]) map_err() -> Result[T, string] {
-    return run(fn() { return Err("boxed") })
-}
+fn (b: Box[T]) map_err() -> Result[T, string] => run(fn() { return Err("boxed") })
 
 fn parse(s: string) -> Result[int, string] {
     if s == "" { return Err("empty") }
@@ -32,27 +28,27 @@ fn main() {
     let e: Result[int, string] = fails()
     let f = Box[int]{ v: 1 }.map_err()
     match a {
-        Ok(n) => print(f"{n}")
+        Ok(n) => println(f"{n}")
         _     => { }
     }
     match b {
-        Err(s) => print(s)
+        Err(s) => println(s)
         _      => { }
     }
     match c {
-        Ok(s) => print(s)
+        Ok(s) => println(s)
         _     => { }
     }
     match g {
-        Err(s) => print(s)
+        Err(s) => println(s)
         _      => { }
     }
     match e {
-        Err(s) => print(s)
+        Err(s) => println(s)
         _      => { }
     }
     match f {
-        Err(s) => print(s)
+        Err(s) => println(s)
         _      => { }
     }
     let d = run(fn() {
@@ -60,7 +56,7 @@ fn main() {
         return Ok(1.5)
     })
     match d {
-        Ok(x) => print(f"{x}")
+        Ok(x) => println(f"{x}")
         _     => { }
     }
     let h = fn(n: int) {
@@ -69,11 +65,11 @@ fn main() {
         return Ok(n * 2)
     }
     match h(0) {
-        Err(s) => print(s)
+        Err(s) => println(s)
         _      => { }
     }
     match h(4) {
-        Ok(v) => print(f"{v + 1}")
+        Ok(v) => println(f"{v + 1}")
         _     => { }
     }
     let q = fn(s: string) {
@@ -82,11 +78,11 @@ fn main() {
         return Ok(v)
     }
     match q("") {
-        Err(e) => print(e)
-        _      => { }
+        Err(err) => println(err)
+        _        => { }
     }
     match q("a") {
-        Ok(v) => print(f"{v}")
+        Ok(v) => println(f"{v}")
         _     => { }
     }
     let o = fn(n: int) {
@@ -94,7 +90,7 @@ fn main() {
         return Some(n)
     }
     match o(3) {
-        Some(v) => print(f"{v}")
+        Some(v) => println(f"{v}")
         None    => { }
     }
 }

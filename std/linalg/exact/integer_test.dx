@@ -5,19 +5,19 @@
 import "math/bigint"
 import "math/rational"
 
-fn zm(rows: size, cols: size, es: []int) -> Matrix[bigint.Int] {
-    let mut v = List[bigint.Int]()
+fn zm(rows: int, cols: int, es: []int) -> Matrix[bigint.Int] {
+    let mut v = [bigint.Int][]
     for e in es { v.push(bigint.from_int(e)) }
     return from_list(rows, cols, v)
 }
 
 fn factors(a: Matrix[bigint.Int]) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for d in snf(a) {
         if out.len() > 0 { out.push(" ") }
         out.push(f"{d}")
     }
-    return out.into_string()
+    return out
 }
 
 @test fn sympy_examples() {
@@ -46,8 +46,8 @@ fn factors(a: Matrix[bigint.Int]) -> string {
 @test fn a_hilbert_like_matrix() {
     // L/(i + j + 1), L = lcm(1..15), the Hilbert matrix of order 8
     // scaled to integers: SymPy's determinant, factors and Hermite form.
-    let n: size = 8
-    let mut es = List[bigint.Int]()
+    let n: int = 8
+    let mut es = [bigint.Int][]
     for i in 0..n {
         for j in 0..n { es.push(bigint.from_int(360360 / (i + j + 1) as int)) }
     }
@@ -63,9 +63,9 @@ fn factors(a: Matrix[bigint.Int]) -> string {
 @test fn a_large_determinant() {
     // 40 rows of 32-bit entries: det_int works modulo some twenty
     // primes, and agrees with Bareiss.
-    let n: size = 40
+    let n: int = 40
     let mut s: u64 = 2463534242
-    let mut es = List[bigint.Int]()
+    let mut es = [bigint.Int][]
     for _ in 0..n * n {
         s = s ^ (s << 13)
         s = s ^ (s >> 7)

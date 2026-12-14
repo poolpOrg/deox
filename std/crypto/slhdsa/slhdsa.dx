@@ -79,9 +79,9 @@ pub enum Set {
 pub enum Error {
     /// A key or a seed is not the length its set wants; `want` is that
     /// length and `got` the one given.
-    KeyLength(want: size, got: size)
+    KeyLength(want: int, got: int)
     /// A context string of more than 255 bytes.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// A private key whose PK.root is not the root its seeds make.
     Inconsistent
 }
@@ -101,15 +101,15 @@ pub fn (e: Error) message() -> string {
 // for SHA2, the category, which picks SHA-256 or SHA-512 for H, T,
 // H_msg and PRF_msg.
 struct Params {
-    n: size
-    h: size
-    d: size
-    hp: size
-    a: size
-    k: size
-    m: size
+    n: int
+    h: int
+    d: int
+    hp: int
+    a: int
+    k: int
+    m: int
     shake: bool
-    cat: size
+    cat: int
 }
 
 fn params(s: Set) -> Params {
@@ -149,19 +149,19 @@ pub fn (s: Set) name() -> string {
 
 // WOTS+ with w = 16: len1 = 2n digits of the message, len2 = 3 of the
 // checksum.
-fn wots_len(p: Params) -> size { return 2 * p.n + 3 }
+fn wots_len(p: Params) -> int => 2 * p.n + 3
 
 /// The size in bytes of a public key of the set, 2n.
-pub fn (s: Set) public_key_size() -> size { return 2 * params(s).n }
+pub fn (s: Set) public_key_size() -> int => 2 * params(s).n
 
 /// The size in bytes of a private key of the set, 4n.
-pub fn (s: Set) private_key_size() -> size { return 4 * params(s).n }
+pub fn (s: Set) private_key_size() -> int => 4 * params(s).n
 
 /// The size in bytes of a seed, n: each of SK.seed, SK.prf and PK.seed.
-pub fn (s: Set) seed_size() -> size { return params(s).n }
+pub fn (s: Set) seed_size() -> int => params(s).n
 
 /// The size in bytes of a signature of the set.
-pub fn (s: Set) signature_size() -> size {
+pub fn (s: Set) signature_size() -> int {
     let p = params(s)
     return p.n * (1 + p.k * (1 + p.a) + p.h + p.d * wots_len(p))
 }
@@ -180,28 +180,28 @@ struct Adrs {
     b: [32]u8
 }
 
-fn (a: mut Adrs) word(at: size, v: u32) {
-    for i in 0..4 as size { a.b[at + i] = u8.truncate(v >> (24 - 8 * i) as u32) }
+fn (a: mut Adrs) word(at: int, v: u32) {
+    for i in 0..4 as int { a.b[at + i] = u8.truncate(v >> (24 - 8 * i) as u32) }
 }
 
-fn (a: mut Adrs) layer(l: u32) { a.word(0, l) }
+fn (a: mut Adrs) layer(l: u32) => a.word(0, l)
 
 fn (a: mut Adrs) tree(t: u64) {
-    for i in 0..4 as size { a.b[4 + i] = 0 }
-    for i in 0..8 as size { a.b[8 + i] = u8.truncate(t >> (56 - 8 * i) as u64) }
+    for i in 0..4 as int { a.b[4 + i] = 0 }
+    for i in 0..8 as int { a.b[8 + i] = u8.truncate(t >> (56 - 8 * i) as u64) }
 }
 
 // setTypeAndClear: the type, and the three words after it zero.
 fn (a: mut Adrs) kind(t: u32) {
     a.word(16, t)
-    for i in 20..32 as size { a.b[i] = 0 }
+    for i in 20..32 as int { a.b[i] = 0 }
 }
 
-fn (a: mut Adrs) keypair(i: u32) { a.word(20, i) }
-fn (a: mut Adrs) chain(i: u32) { a.word(24, i) }
-fn (a: mut Adrs) hash_at(i: u32) { a.word(28, i) }
-fn (a: mut Adrs) height(z: u32) { a.word(24, z) }
-fn (a: mut Adrs) index(i: u32) { a.word(28, i) }
+fn (a: mut Adrs) keypair(i: u32) => a.word(20, i)
+fn (a: mut Adrs) chain(i: u32) => a.word(24, i)
+fn (a: mut Adrs) hash_at(i: u32) => a.word(28, i)
+fn (a: mut Adrs) height(z: u32) => a.word(24, z)
+fn (a: mut Adrs) index(i: u32) => a.word(28, i)
 
 fn (a: Adrs) keypair_of() -> u32 {
     return (a.b[20] as u32 << 24) | (a.b[21] as u32 << 16) | (a.b[22] as u32 << 8) | a.b[23] as u32
@@ -215,9 +215,9 @@ fn (a: Adrs) index_of() -> u32 {
 // type and the last three words, each cut to its low bytes.
 fn (a: Adrs) compressed(out: mut [22]u8) {
     out[0] = a.b[3]
-    for i in 0..8 as size { out[1 + i] = a.b[8 + i] }
+    for i in 0..8 as int { out[1 + i] = a.b[8 + i] }
     out[9] = a.b[19]
-    for i in 0..12 as size { out[10 + i] = a.b[20 + i] }
+    for i in 0..12 as int { out[10 + i] = a.b[20 + i] }
 }
 
 // A hash value: n bytes at the front of 32.
@@ -225,9 +225,7 @@ struct Node {
     v: [32]Secret[u8]
 }
 
-fn zero_node() -> Node {
-    return Node{ v: [32]Secret[u8]{} }
-}
+fn zero_node() -> Node => Node{ v: [32]Secret[u8]{} }
 
 // A key in use: its set's numbers, its seeds, and for the SHA2 sets
 // the states of SHA-256 and SHA-512 after PK.seed's block.
@@ -331,12 +329,12 @@ fn (c: Ctx) prf_msg(opt_rand: Node, m: string) -> Node {
         let mut pad = [64]Secret[u8]{}
         for i in 0..n { pad[i] = c.sk_prf.v[i] }
         let mut inner = s256()
-        for i in 0..64 as size { inner.byte(pad[i] ^ 0x36) }
+        for i in 0..64 as int { inner.byte(pad[i] ^ 0x36) }
         inner.update(opt_rand.v[0..n])
         inner.update_str(m)
         let ih = inner.finish()
         let mut outer = s256()
-        for i in 0..64 as size { outer.byte(pad[i] ^ 0x5c) }
+        for i in 0..64 as int { outer.byte(pad[i] ^ 0x5c) }
         outer.update(ih[..])
         let d = outer.finish()
         for i in 0..n { out.v[i] = d[i] }
@@ -345,12 +343,12 @@ fn (c: Ctx) prf_msg(opt_rand: Node, m: string) -> Node {
     let mut pad = [128]Secret[u8]{}
     for i in 0..n { pad[i] = c.sk_prf.v[i] }
     let mut inner = s512()
-    for i in 0..128 as size { inner.byte(pad[i] ^ 0x36) }
+    for i in 0..128 as int { inner.byte(pad[i] ^ 0x36) }
     inner.update(opt_rand.v[0..n])
     inner.update_str(m)
     let ih = inner.finish()
     let mut outer = s512()
-    for i in 0..128 as size { outer.byte(pad[i] ^ 0x5c) }
+    for i in 0..128 as int { outer.byte(pad[i] ^ 0x5c) }
     outer.update(ih[..])
     let d = outer.finish()
     for i in 0..n { out.v[i] = d[i] }
@@ -361,7 +359,7 @@ fn (c: Ctx) prf_msg(opt_rand: Node, m: string) -> Node {
 // SHA2, MGF1 over R || PK.seed || SHA-X(R || PK.seed || PK.root || M).
 fn (c: Ctx) h_msg(r: Node, m: string) -> List[Secret[u8]] {
     let n = c.p.n
-    let mut out = List[Secret[u8]]()
+    let mut out = [Secret[u8]][]
     if c.p.shake {
         let mut x = sha3.new_shake256()
         x.update_secret(r.v[0..n])
@@ -387,9 +385,9 @@ fn (c: Ctx) h_msg(r: Node, m: string) -> List[Secret[u8]] {
             g.update(r.v[0..n])
             g.update_pub(c.pk_seed[0..n])
             g.update(inner[..])
-            for i in 0..4 as size { g.byte(u8.truncate(ctr >> (24 - 8 * i) as u32)) }
+            for i in 0..4 as int { g.byte(u8.truncate(ctr >> (24 - 8 * i) as u32)) }
             let d = g.finish()
-            for i in 0..32 as size {
+            for i in 0..32 as int {
                 if out.len() < c.p.m { out.push(d[i]) }
             }
             ctr += 1
@@ -408,9 +406,9 @@ fn (c: Ctx) h_msg(r: Node, m: string) -> List[Secret[u8]] {
         g.update(r.v[0..n])
         g.update_pub(c.pk_seed[0..n])
         g.update(inner[..])
-        for i in 0..4 as size { g.byte(u8.truncate(ctr >> (24 - 8 * i) as u32)) }
+        for i in 0..4 as int { g.byte(u8.truncate(ctr >> (24 - 8 * i) as u32)) }
         let d = g.finish()
-        for i in 0..64 as size {
+        for i in 0..64 as int {
             if out.len() < c.p.m { out.push(d[i]) }
         }
         ctr += 1
@@ -420,15 +418,15 @@ fn (c: Ctx) h_msg(r: Node, m: string) -> List[Secret[u8]] {
 
 // The first n bytes of a node, made public: a signature's or a key's
 // bytes as they leave.
-fn reveal(x: Node, n: size, out: mut List[u8]) {
+fn reveal(x: Node, n: int, out: mut List[u8]) {
     for i in 0..n { out.push(declassify(x.v[i])) }
 }
 
 // base_2b (Algorithm 4) of public bytes: out_len numbers of b bits.
-fn base_2b(x: []u8, b: size, out_len: size) -> List[u32] {
-    let mut out = List[u32]()
-    let mut at: size = 0
-    let mut bits: size = 0
+fn base_2b(x: []u8, b: int, out_len: int) -> List[u32] {
+    let mut out = [u32][]
+    let mut at: int = 0
+    let mut bits: int = 0
     let mut total: u64 = 0
     for _ in 0..out_len {
         while bits < b {
@@ -447,7 +445,7 @@ fn base_2b(x: []u8, b: size, out_len: size) -> List[u32] {
 // is a FORS public key or an XMSS root, public by the algorithm.
 fn digits(c: Ctx, m: Node) -> List[u32] {
     let n = c.p.n
-    let mut b = List[u8]()
+    let mut b = [u8][]
     for i in 0..n { b.push(declassify(m.v[i])) }
     let mut msg = base_2b(b[..], 4, 2 * n)
     let mut csum: u32 = 0
@@ -455,7 +453,7 @@ fn digits(c: Ctx, m: Node) -> List[u32] {
     csum = csum << 4
     let cb: [2]u8 = [u8.truncate(csum >> 8), u8.truncate(csum)]
     let tail = base_2b(cb[..], 4, 3)
-    for i in 0..3 as size { msg.push(tail[i]) }
+    for i in 0..3 as int { msg.push(tail[i]) }
     return msg
 }
 
@@ -476,7 +474,7 @@ fn (c: Ctx) wots_pk(adrs: mut Adrs) -> Node {
     let mut sk_adrs = adrs
     sk_adrs.kind(wots_prf)
     sk_adrs.keypair(adrs.keypair_of())
-    let mut tmp = List[Node]()
+    let mut tmp = [Node][]
     for i in 0..l {
         sk_adrs.chain(i as u32)
         let sk = c.prf(sk_adrs)
@@ -506,7 +504,7 @@ fn (c: Ctx) wots_sign(m: Node, adrs: mut Adrs, sig: mut List[Node]) {
 // wots_pkFromSig (Algorithm 8): sig holds the len values from at.
 fn (c: Ctx) wots_pk_from_sig(sig: []Node, m: Node, adrs: mut Adrs) -> Node {
     let msg = digits(c, m)
-    let mut tmp = List[Node]()
+    let mut tmp = [Node][]
     for i in 0..msg.len() {
         adrs.chain(i as u32)
         tmp.push(c.chain(sig[i], msg[i], 15 - msg[i], &adrs))
@@ -536,7 +534,7 @@ fn (c: Ctx) xmss_node(i: u32, z: u32, adrs: mut Adrs) -> Node {
 // xmss_sign (Algorithm 10): the WOTS+ signature of m by leaf idx, then
 // the authentication path, appended to sig.
 fn (c: Ctx) xmss_sign(m: Node, idx: u32, adrs: mut Adrs, sig: mut List[Node]) {
-    let mut auth = List[Node]()
+    let mut auth = [Node][]
     for j in 0..c.p.hp as u32 {
         let k = (idx >> j) ^ 1
         auth.push(c.xmss_node(k, j, &adrs))
@@ -658,7 +656,7 @@ fn (c: Ctx) fors_sign(md: []u8, adrs: mut Adrs, sig: mut List[Node]) {
 fn (c: Ctx) fors_pk_from_sig(sig: []Node, md: []u8, adrs: mut Adrs) -> Node {
     let a = c.p.a
     let indices = base_2b(md, a, c.p.k)
-    let mut roots = List[Node]()
+    let mut roots = [Node][]
     for i in 0..c.p.k {
         let at = i * (a + 1)
         adrs.height(0)
@@ -699,7 +697,7 @@ fn public_digest(p: Params, d: List[Secret[u8]]) -> Digest {
     let ka = (p.k * p.a + 7) / 8
     let ht = (p.h - p.h / p.d + 7) / 8
     let hl = (p.h / p.d + 7) / 8
-    let mut md = List[u8]()
+    let mut md = [u8][]
     for i in 0..ka { md.push(declassify(d[i])) }
     let mut t: u64 = 0
     for i in 0..ht { t = (t << 8) | declassify(d[ka + i]) as u64 }
@@ -711,13 +709,13 @@ fn public_digest(p: Params, d: List[Secret[u8]]) -> Digest {
 }
 
 // The seeds and root of a key, as nodes.
-fn node_of(s: string, at: size, n: size) -> Node {
+fn node_of(s: string, at: int, n: int) -> Node {
     let mut x = zero_node()
     for i in 0..n { x.v[i] = s[at + i] }
     return x
 }
 
-fn seed_of(s: string, at: size, n: size) -> [32]u8 {
+fn seed_of(s: string, at: int, n: int) -> [32]u8 {
     let mut x = [32]u8{}
     for i in 0..n { x[i] = s[at + i] }
     return x
@@ -737,7 +735,7 @@ pub struct PublicKey {
 
 /// slh_keygen_internal (Algorithm 18): the key of three n-byte seeds,
 /// SK.seed, SK.prf and PK.seed, as NIST's tests give them.
-pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -> Result[PrivateKey, Error] {
+pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -> PrivateKey! {
     let p = params(set)
     if sk_seed.len() != p.n { return Err(KeyLength(want: p.n, got: sk_seed.len())) }
     if sk_prf.len() != p.n { return Err(KeyLength(want: p.n, got: sk_prf.len())) }
@@ -757,11 +755,11 @@ fn keygen(set: Set, sk_seed: Node, sk_prf: Node, pk_seed: [32]u8) -> PrivateKey 
 /// The private key of its 4n bytes, SK.seed || SK.prf || PK.seed ||
 /// PK.root. `Inconsistent` when PK.root is not the root the seeds
 /// make, which takes as long as key generation.
-pub fn private_key(set: Set, b: string) -> Result[PrivateKey, Error] {
+pub fn private_key(set: Set, b: string) -> PrivateKey! {
     let p = params(set)
     if b.len() != 4 * p.n { return Err(KeyLength(want: 4 * p.n, got: b.len())) }
     let sk = keygen(set, node_of(b, 0, p.n), node_of(b, p.n, p.n), seed_of(b, 2 * p.n, p.n))
-    let mut root = List[u8]()
+    let mut root = [u8][]
     reveal(sk.c.pk_root, p.n, &root)
     for i in 0..p.n {
         if root[i] != b[3 * p.n + i] { return Err(Inconsistent) }
@@ -770,22 +768,22 @@ pub fn private_key(set: Set, b: string) -> Result[PrivateKey, Error] {
 }
 
 /// The public key of its 2n bytes, PK.seed || PK.root.
-pub fn public_key(set: Set, b: string) -> Result[PublicKey, Error] {
+pub fn public_key(set: Set, b: string) -> PublicKey! {
     let p = params(set)
     if b.len() != 2 * p.n { return Err(KeyLength(want: 2 * p.n, got: b.len())) }
-    return Ok(PublicKey{ set: set, b: b.copy() })
+    return Ok(PublicKey{ set: set, b: b })
 }
 
 /// The key's set.
-pub fn (sk: PrivateKey) set() -> Set { return sk.set }
+pub fn (sk: PrivateKey) set() -> Set => sk.set
 
 /// The key's set.
-pub fn (pk: PublicKey) set() -> Set { return pk.set }
+pub fn (pk: PublicKey) set() -> Set => pk.set
 
 /// The public half.
 pub fn (sk: PrivateKey) public_key() -> PublicKey {
     let n = sk.c.p.n
-    let mut out = List[u8]()
+    let mut out = [u8][]
     for i in 0..n { out.push(sk.c.pk_seed[i]) }
     reveal(sk.c.pk_root, n, &out)
     return PublicKey{ set: sk.set, b: bytes_of(out) }
@@ -794,7 +792,7 @@ pub fn (sk: PrivateKey) public_key() -> PublicKey {
 /// The 4n bytes of the key, SK.seed || SK.prf || PK.seed || PK.root.
 pub fn (sk: PrivateKey) bytes() -> string {
     let n = sk.c.p.n
-    let mut out = List[u8]()
+    let mut out = [u8][]
     reveal(sk.c.sk_seed, n, &out)
     reveal(sk.c.sk_prf, n, &out)
     for i in 0..n { out.push(sk.c.pk_seed[i]) }
@@ -803,19 +801,19 @@ pub fn (sk: PrivateKey) bytes() -> string {
 }
 
 /// The 2n bytes of the key, PK.seed || PK.root.
-pub fn (pk: PublicKey) bytes() -> string { return pk.b.copy() }
+pub fn (pk: PublicKey) bytes() -> string => pk.b
 
 fn bytes_of(b: List[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..b.len() { sb.push_byte(b[i]) }
-    return sb.into_string()
+    return sb
 }
 
 /// slh_sign_internal (Algorithm 19): the signature of m as it is, with
 /// addrnd, n bytes, for the hedged form, or None for the deterministic
 /// one, which uses PK.seed. NIST's tests call it; a program signs with
 /// `sign` or `sign_deterministic`.
-pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: Option[string]) -> Result[string, Error] {
+pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: string?) -> string! {
     let n = sk.c.p.n
     let mut opt = zero_node()
     match addrnd {
@@ -834,13 +832,13 @@ fn sign_with(c: Ctx, m: string, opt: Node) -> string {
     let p = c.p
     let r = c.prf_msg(opt, m)
     let d = public_digest(p, c.h_msg(r, m))
-    let mut out = List[u8]()
+    let mut out = [u8][]
     reveal(r, p.n, &out)
     let mut adrs = Adrs{ b: [32]u8{} }
     adrs.tree(d.idx_tree)
     adrs.kind(fors_tree)
     adrs.keypair(d.idx_leaf)
-    let mut sig = List[Node]()
+    let mut sig = [Node][]
     c.fors_sign(d.md[..], &adrs, &sig)
     let pk_fors = c.fors_pk_from_sig(sig[..], d.md[..], &adrs)
     c.ht_sign(pk_fors, d.idx_tree, d.idx_leaf, &sig)
@@ -858,7 +856,7 @@ pub fn (pk: PublicKey) verify_internal(m: string, sig: string) -> bool {
     c.pk_root = node_of(pk.b, n, n)
     let r = node_of(sig, 0, n)
     let d = public_digest(p, c.h_msg(r, m))
-    let mut nodes = List[Node]()
+    let mut nodes = [Node][]
     let mut at = n
     while at < sig.len() {
         nodes.push(node_of(sig, at, n))
@@ -878,21 +876,21 @@ pub fn (pk: PublicKey) verify_internal(m: string, sig: string) -> bool {
 
 // M' of Algorithms 22 and 24: a zero byte, the context's length and the
 // context before the message.
-fn framed(msg: string, ctx: string) -> Result[string, Error] {
+fn framed(msg: string, ctx: string) -> string! {
     if ctx.len() > 255 { return Err(ContextLength(got: ctx.len())) }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(0)
     sb.push_byte(ctx.len() as u8)
     sb.push(ctx)
     sb.push(msg)
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// The signature of msg in the context ctx with no randomness: PK.seed
 /// takes the place of addrnd (FIPS 205 §9.2), so a key and a message
 /// give one signature. `ContextLength` for a context of more than 255
 /// bytes.
-pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -> Result[string, Error] {
+pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -> string! {
     let m = framed(msg, ctx)?
     return sk.sign_internal(m, None)
 }

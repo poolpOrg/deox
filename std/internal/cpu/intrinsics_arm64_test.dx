@@ -37,7 +37,7 @@ fn sha256_rounds(x0: Simd[u32, 4], y0: Simd[u32, 4], w: Simd[u32, 4]) -> (Simd[u
     let mut x = x0 as [4]u32
     let mut y = y0 as [4]u32
     let wl = w as [4]u32
-    for e in 0 as size..4 {
+    for e in 0 as int..4 {
         let t = add(add(add(y[3], big1(y[0])), ch(y[0], y[1], y[2])), wl[e])
         let a = add(add(t, big0(x[0])), maj(x[0], x[1], x[2]))
         let new_e = add(t, x[3])
@@ -81,7 +81,7 @@ fn sha1_rounds(group: u8, abcd: Simd[u32, 4], e0: u32, wk: Simd[u32, 4]) -> Simd
     let mut x = abcd as [4]u32
     let mut e = e0
     let w = wk as [4]u32
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         let a = add(add(add(e, rotl(x[0], 5)), sha1f(group, x[1], x[2], x[3])), w[i])
         e = x[3]
         x = [a, x[0], rotl(x[1], 30), x[2]]

@@ -6,16 +6,16 @@ import "math/complex"
 import "math/rational"
 import "strings"
 
-fn point() -> Map[string, f64] {
-    let mut m = Map[string, f64]()
+fn point() -> Map[string, float] {
+    let mut m = [string, float]{}
     m["x"] = 0.75
     m["y"] = -1.25
     m["z"] = 2.5
     return m
 }
 
-fn cpoint() -> Map[string, complex.Complex[f64]] {
-    let mut m = Map[string, complex.Complex[f64]]()
+fn cpoint() -> Map[string, complex.Complex[float]] {
+    let mut m = [string, complex.Complex[float]]{}
     m["x"] = complex.of(0.75, 0.0)
     m["y"] = complex.of(-1.25, 0.0)
     m["z"] = complex.of(2.5, 0.0)
@@ -23,17 +23,17 @@ fn cpoint() -> Map[string, complex.Complex[f64]] {
 }
 
 fn swap() -> Map[string, Expr] {
-    let mut m = Map[string, Expr]()
+    let mut m = [string, Expr]{}
     m["x"] = symbol("y") + 1
     m["y"] = 2 * symbol("x")
     return m
 }
 
-fn real(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: {s}")).to_f64() }
+fn real(s: string) -> float => (rational.parse(s) or panic(f"not a number: {s}")).to_f64()
 
-let unit_roundoff: f64 = 1.1102230246251565e-16
+let unit_roundoff: float = 1.1102230246251565e-16
 
-fn dfunc(f: Func, z: f64) -> f64 {
+fn dfunc(f: Func, z: float) -> float {
     return match f {
         Exp   => math.exp(z)
         Log   => 1.0 / z
@@ -56,7 +56,7 @@ fn dfunc(f: Func, z: f64) -> f64 {
 /// rounding error: each operation's own rounding, half a unit in the
 /// last place, or one for a library function, and its operands' errors
 /// carried through its derivatives.
-fn bound(e: Expr, env: Map[string, f64]) -> (f64, f64) {
+fn bound(e: Expr, env: Map[string, float]) -> (float, float) {
     let u = unit_roundoff
     match e.node {
         Num(r)   => {
@@ -107,7 +107,7 @@ fn bound(e: Expr, env: Map[string, f64]) -> (f64, f64) {
 }
 
 /// The error of got against want, in units of want's last place.
-fn ulps(got: f64, want: f64) -> f64 {
+fn ulps(got: float, want: float) -> float {
     if got == want { return 0.0 }
     let u = math.abs(want) * 2.220446049250313e-16
     let unit = if u > 0.0 { u } else { 4.9e-324 }
@@ -115,12 +115,12 @@ fn ulps(got: f64, want: f64) -> f64 {
 }
 
 @test fn calculus_agrees_with_sympy() {
-    let mut bad: size = 0
-    let mut over: size = 0
-    let mut evals: size = 0
-    let mut within: size = 0
-    let mut through: size = 0
-    let mut complexes: size = 0
+    let mut bad: int = 0
+    let mut over: int = 0
+    let mut evals: int = 0
+    let mut within: int = 0
+    let mut through: int = 0
+    let mut complexes: int = 0
     for line in calculus_cases {
         let fs = strings.split(line, "\t")
         let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
@@ -128,7 +128,7 @@ fn ulps(got: f64, want: f64) -> f64 {
         let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
         if de != want || de.format() != fs[1] {
             bad += 1
-            if bad <= 15 { print(f"diff {fs[0]}: {de.format()}, SymPy's {fs[1]}") }
+            if bad <= 15 { println(f"diff {fs[0]}: {de.format()}, SymPy's {fs[1]}") }
         }
         if fs[5] != "-" {
             let k = (strings.parse_int(fs[5][..1]) or panic("k")) as u32
@@ -136,73 +136,73 @@ fn ulps(got: f64, want: f64) -> f64 {
             let dk = diff_n(e, symbol("x"), k)
             if dk.format() != want_k || dk != (parse(want_k) or panic(f"{want_k}: does not parse")) {
                 bad += 1
-                if bad <= 15 { print(f"diff {k} {fs[0]}: {dk.format()}, SymPy's {want_k}") }
+                if bad <= 15 { println(f"diff {k} {fs[0]}: {dk.format()}, SymPy's {want_k}") }
             }
         }
         if fs[2] != "-" {
             let s = subs(e, swap())
             if s.format() != fs[2] {
                 bad += 1
-                if bad <= 15 { print(f"subs {fs[0]}: {s.format()}, SymPy's {fs[2]}") }
+                if bad <= 15 { println(f"subs {fs[0]}: {s.format()}, SymPy's {fs[2]}") }
             }
         }
-        for k in 0..(2 as size) {
-            let ex = if k == 0 { e.copy() } else { de.copy() }
+        for k in 0..(2 as int) {
+            let ex = if k == 0 { e } else { de }
             let v = fs[3 + k]
             if v == "-" { continue }
             evals += 1
             if strings.starts_with(v, "c ") {
                 complexes += 1
                 let ri = strings.split(v, " ")
-                let want = complex.of(real(ri[1]), real(ri[2]))
+                let expect = complex.of(real(ri[1]), real(ri[2]))
                 let got = eval_c64(ex, cpoint()) or panic("eval_c64")
-                let err = complex.abs(got - want)
-                if err > 1e-12 * (1.0 + complex.abs(want)) {
+                let err = complex.abs(got - expect)
+                if err > 1e-12 * (1.0 + complex.abs(expect)) {
                     over += 1
-                    if over <= 10 { print(f"complex value {ex.format()}: {got.re} {got.im}, SymPy's {v}") }
+                    if over <= 10 { println(f"complex value {ex.format()}: {got.re} {got.im}, SymPy's {v}") }
                 }
                 continue
             }
-            let want = real(v)
+            let expect = real(v)
             let got = eval_f64(ex, point()) or panic("eval")
             if got != got {
                 // A real value through a complex one, acos(3/2)**2:
                 // NaN in f64, and eval_c64's.
                 through += 1
                 let c = eval_c64(ex, cpoint()) or panic("eval_c64")
-                if complex.abs(c - complex.of(want, 0.0)) > 1e-12 * (1.0 + math.abs(want)) {
+                if complex.abs(c - complex.of(expect, 0.0)) > 1e-12 * (1.0 + math.abs(expect)) {
                     over += 1
-                    if over <= 10 { print(f"value {ex.format()} through C: {c.re} {c.im}, SymPy's {v}") }
+                    if over <= 10 { println(f"value {ex.format()} through C: {c.re} {c.im}, SymPy's {v}") }
                 }
                 continue
             }
             let (bv, b) = bound(ex, point())
             assert(bv == got || (bv != bv && got != got), "bound evaluates as eval_f64 does")
             // SymPy's value rounded to f64 is half an ulp off at most.
-            let slack = b + 2.0 * math.abs(want) * unit_roundoff
-            if !(math.abs(got - want) <= slack) {
+            let slack = b + 2.0 * math.abs(expect) * unit_roundoff
+            if !(math.abs(got - expect) <= slack) {
                 over += 1
-                if over <= 10 { print(f"value {ex.format()}: {got}, SymPy's {v}, beyond the bound {b}") }
+                if over <= 10 { println(f"value {ex.format()}: {got}, SymPy's {v}, beyond the bound {b}") }
             }
-            if ulps(got, want) <= 4.0 { within += 1 }
+            if ulps(got, expect) <= 4.0 { within += 1 }
             let free = lambdify(ex, ["x", "y", "z"])
             let lv = free([0.75, -1.25, 2.5])
             if !(lv == got || (lv != lv && got != got)) {
                 over += 1
-                if over <= 10 { print(f"lambdify {ex.format()}: {lv}, eval_f64 {got}") }
+                if over <= 10 { println(f"lambdify {ex.format()}: {lv}, eval_f64 {got}") }
             }
         }
     }
-    print(f"{evals} values: {complexes} complex, {through} real through C, and {within} of the other {evals - complexes - through} within 4 ulps")
+    println(f"{evals} values: {complexes} complex, {through} real through C, and {within} of the other {evals - complexes - through} within 4 ulps")
     assert(bad == 0, f"{bad} cases differ from SymPy's")
     assert(over == 0, f"{over} values beyond their bound")
 }
 
-fn sx() -> Expr { return symbol("x") }
+fn sx() -> Expr => symbol("x")
 
-fn sy() -> Expr { return symbol("y") }
+fn sy() -> Expr => symbol("y")
 
-fn pp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+fn pp(s: string) -> Expr => parse(s) or panic(f"parse {s}")
 
 fn derives(s: string, want: string) {
     let got = diff(pp(s), sx())
@@ -245,7 +245,7 @@ fn derives(s: string, want: string) {
         Err(e) => assert(e.message() == "sym: eval_f64 met i; a complex value needs eval_c64", e.message())
     }
     // On the cuts, the side SymPy takes: asin(2) = pi/2 - 1.3169...i.
-    let cuts: [3](string, f64, f64) = [
+    let cuts: [3](string, float, float) = [
         ("asin(2)", 1.5707963267948966, -1.3169578969248166),
         ("acos(-2)", 3.141592653589793, -1.3169578969248166),
         ("atanh(-2)", -0.5493061443340548, 1.5707963267948966),

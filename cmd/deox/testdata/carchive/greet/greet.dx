@@ -6,7 +6,7 @@ import "task"
 import "time"
 
 fn squares(n: int) -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     for i in 0..n {
         out.push(i * i)
     }
@@ -31,7 +31,7 @@ fn add(a: ffi.c_int, b: ffi.c_int) -> ffi.c_int {
 
 @export("greet_square")
 fn square(i: int) -> int {
-    return table[i as size]
+    return table[i as int]
 }
 
 @export("greet_norm2")
@@ -78,11 +78,11 @@ fn sum(n: int) -> int {
 // released there, as on a worker.
 @export("greet_where")
 fn where_here(n: int) -> u64 {
-    let mut parts = List[int]()
+    let mut parts = [int][]
     for i in 0..n {
         parts.push(i)
     }
-    if parts.len() != n as size {
+    if parts.len() != n as int {
         return 0
     }
     unsafe {

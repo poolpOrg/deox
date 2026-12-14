@@ -1,0 +1,80 @@
+// Written by scripts/fftisa.py: edit the kernel files it reads and
+// run it.
+//
+// The entry points of isa_amd64.dx where there are no variants: the
+// baseline kernels.
+@build(arch != "amd64")
+
+fn isa_now() -> int => 0
+
+fn pass_f64_on(isa: int, n: int, twr: []f64, twi: []f64, w: mut []f64, g: Pass, r: int, l: int) {
+    pass_f64(n, twr, twi, &w, g, r, l)
+}
+
+fn separate_f64_on(isa: int, twr: []f64, twi: []f64, w: mut []f64, h: int, im: int, k0: int, k1: int) {
+    separate_f64(twr, twi, &w, h, im, k0, k1)
+}
+
+fn first_f64_on(isa: int, n: int, twr: []f64, twi: []f64, ftr: []f64, fti: []f64, w: mut []f64, g: Pass, r: int, p0: int, p1: int) {
+    first_f64(n, twr, twi, ftr, fti, &w, g, r, p0, p1)
+}
+
+fn rpass3_f64_on(isa: int, twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, s: int, m: int, tv: int) {
+    rpass3_f64(twr, twi, n, &w, xo, yo, s, m, tv)
+}
+
+fn rpass_back3_f64_on(isa: int, twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, t: int, m: int, tv: int) {
+    rpass_back3_f64(twr, twi, n, &w, xo, yo, t, m, tv)
+}
+
+fn rpass5_f64_on(isa: int, twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, s: int, m: int, tv: int) {
+    rpass5_f64(twr, twi, n, &w, xo, yo, s, m, tv)
+}
+
+fn rpass_back5_f64_on(isa: int, twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, t: int, m: int, tv: int) {
+    rpass_back5_f64(twr, twi, n, &w, xo, yo, t, m, tv)
+}
+
+fn rpass_f64_on(isa: int, twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, s: int, m: int, p: int, tv: int) {
+    rpass_f64(twr, twi, n, &w, xo, yo, s, m, p, tv)
+}
+
+fn rpass_back_f64_on(isa: int, twr: []f64, twi: []f64, n: int, w: mut []f64, xo: int, yo: int, t: int, m: int, p: int, tv: int) {
+    rpass_back_f64(twr, twi, n, &w, xo, yo, t, m, p, tv)
+}
+
+fn pass_f32_on(isa: int, n: int, twr: []f32, twi: []f32, w: mut []f32, g: Pass, r: int, l: int) {
+    pass_f32(n, twr, twi, &w, g, r, l)
+}
+
+fn separate_f32_on(isa: int, twr: []f32, twi: []f32, w: mut []f32, h: int, im: int, k0: int, k1: int) {
+    separate_f32(twr, twi, &w, h, im, k0, k1)
+}
+
+fn first_f32_on(isa: int, n: int, twr: []f32, twi: []f32, ftr: []f32, fti: []f32, w: mut []f32, g: Pass, r: int, p0: int, p1: int) {
+    first_f32(n, twr, twi, ftr, fti, &w, g, r, p0, p1)
+}
+
+fn rpass3_f32_on(isa: int, twr: []f32, twi: []f32, n: int, w: mut []f32, xo: int, yo: int, s: int, m: int, tv: int) {
+    rpass3_f32(twr, twi, n, &w, xo, yo, s, m, tv)
+}
+
+fn rpass_back3_f32_on(isa: int, twr: []f32, twi: []f32, n: int, w: mut []f32, xo: int, yo: int, t: int, m: int, tv: int) {
+    rpass_back3_f32(twr, twi, n, &w, xo, yo, t, m, tv)
+}
+
+fn rpass5_f32_on(isa: int, twr: []f32, twi: []f32, n: int, w: mut []f32, xo: int, yo: int, s: int, m: int, tv: int) {
+    rpass5_f32(twr, twi, n, &w, xo, yo, s, m, tv)
+}
+
+fn rpass_back5_f32_on(isa: int, twr: []f32, twi: []f32, n: int, w: mut []f32, xo: int, yo: int, t: int, m: int, tv: int) {
+    rpass_back5_f32(twr, twi, n, &w, xo, yo, t, m, tv)
+}
+
+fn rpass_f32_on(isa: int, twr: []f32, twi: []f32, n: int, w: mut []f32, xo: int, yo: int, s: int, m: int, p: int, tv: int) {
+    rpass_f32(twr, twi, n, &w, xo, yo, s, m, p, tv)
+}
+
+fn rpass_back_f32_on(isa: int, twr: []f32, twi: []f32, n: int, w: mut []f32, xo: int, yo: int, t: int, m: int, p: int, tv: int) {
+    rpass_back_f32(twr, twi, n, &w, xo, yo, t, m, p, tv)
+}

@@ -28,7 +28,7 @@ func TestOverlay(t *testing.T) {
 	}
 	write("deox.mod", "module example.com/app\n")
 	lib := write("lib/lib.dx", "pub fn one() -> int {\n    return 1\n}\n")
-	write("main.dx", "import \"example.com/app/lib\"\n\nfn main() {\n    print(f\"{lib.one() + extra()}\")\n}\n")
+	write("main.dx", "import \"example.com/app/lib\"\n\nfn main() {\n    println(f\"{lib.one() + extra()}\")\n}\n")
 	extra := filepath.Join(root, "extra.dx")
 
 	// On disk the package does not check: extra is declared nowhere.
@@ -49,7 +49,7 @@ func TestOverlay(t *testing.T) {
 	}
 	// A directory that exists only in the overlay is a package.
 	ghost := filepath.Join(root, "ghost", "ghost.dx")
-	_, errs = CheckDir(Config{StdRoot: std, Overlay: map[string][]byte{ghost: []byte("fn main() {\n    print(nope)\n}\n")}}, filepath.Dir(ghost))
+	_, errs = CheckDir(Config{StdRoot: std, Overlay: map[string][]byte{ghost: []byte("fn main() {\n    println(nope)\n}\n")}}, filepath.Dir(ghost))
 	if len(errs) != 1 || errs[0].Msg != "undefined: nope" || errs[0].File != ghost {
 		t.Fatalf("a package only in the overlay: %v, want undefined: nope in %s", errs, ghost)
 	}
@@ -59,7 +59,7 @@ func TestOverlay(t *testing.T) {
 // in a single file: the syntax error is reported, and so is what the
 // checker finds in the declarations that parsed.
 func TestPartial(t *testing.T) {
-	src := []byte("fn broken( {\n}\n\nfn main() {\n    let n: int = \"text\"\n    print(f\"{n}\")\n}\n")
+	src := []byte("fn broken( {\n}\n\nfn main() {\n    let n: int = \"text\"\n    println(f\"{n}\")\n}\n")
 	_, errs := Check(Config{StdRoot: stdRoot}, "t.dx", src)
 	if len(errs) != 1 || errs[0].Pos.Line != 1 {
 		t.Fatalf("without Partial: %v, want the syntax error alone", errs)

@@ -1,0 +1,119 @@
+import "task"
+
+// A call whose type argument lacks a bound a non-pub function's body
+// asks is refused at the call, naming the line of the body that asks
+// (SPEC §3.1, #608 step 14).
+
+struct Conn {
+    fd: int
+}
+
+fn (c: own Conn) drop() {}
+
+struct Opaque {
+    f: fn() -> int
+}
+
+struct Bag {
+    xs: List[int]
+}
+
+struct Box[T] {
+    items: List[T]
+}
+
+fn (b: Box[T]) has(x: T) -> bool {
+    for y in b.items {
+        if y == x { return true }
+    }
+    return false
+}
+
+fn twice[T](x: T) -> (T, T) { return (x, x) }
+
+fn same[T](a: T, b: T) -> bool { return a == b }
+
+fn first[T](xs: []T) -> T {
+    let mut m = xs[0]
+    for x in xs {
+        if x < m { m = x }
+    }
+    return m
+}
+
+fn set_of[T](x: T) -> Set[T] {
+    let mut s = [T]{}
+    s.insert(x)
+    return s
+}
+
+fn sum[T](a: T, b: T) -> T { return a + b }
+
+fn shown[T](x: T) -> string { return f"{x}" }
+
+// The bound comes through a call.
+fn pair[T](x: T) -> (T, T) { return twice(x) }
+
+// A pub function states its bounds: one too weak for the private
+// function it calls is refused in its body.
+pub fn too_weak[T: copyable](x: T) -> bool {
+    return same(x, x)                               // ERROR "T may be any type here, and this needs it to be equatable; bound it: [T: copyable + equatable]"
+}
+
+// A pub function's bare T can only be moved.
+pub fn bare[T](a: T, b: T) -> bool {
+    return a == b                                   // ERROR "cannot compare values of type T with =="
+}
+
+// An integer constant or a conversion asks numeric, a float constant
+// floating, -x and T.zero() ring; % asks nothing, since no bound gives
+// a T one.
+fn start[T]() -> T => 1
+
+fn half[T]() -> T => 0.5
+
+fn widen[T](x: T) -> f64 => x as f64
+
+fn negated[T](x: T) -> T => -x
+
+fn zero[T]() -> T => T.zero()
+
+fn rem[T](a: T, b: T) -> T => a % b                // ERROR "cannot apply % to values of type T"
+
+// A copy a task keeps asks shareable (G7).
+fn fan[T](x: T) -> int {
+    let g = task.group()
+    let y = x
+    g.start(fn() { println(f"fanned {y}") })
+    return 1
+}
+
+// A move each time round a loop asks copyable (G5).
+fn full[T](n: int, x: T) -> List[T] {
+    let mut out = [T][]
+    for _ in 0..n { out.push(x) }
+    return out
+}
+
+fn main() {
+    let c = Conn{ fd: 1 }
+    let o = Opaque{ f: fn() -> int { return 1 } }
+    let bags = [Bag{ xs: [int][] }]
+    discard twice(c)                                // ERROR "twice asks T: copyable at inferbounds.dx:32, and Conn does not satisfy copyable"
+    discard pair(Conn{ fd: 2 })                     // ERROR "pair asks T: copyable at inferbounds.dx:55, passing it to twice, which asks it at inferbounds.dx:32, and Conn does not satisfy copyable"
+    discard same(o, o)                              // ERROR "same asks T: equatable at inferbounds.dx:34, and Opaque does not satisfy equatable"
+    discard first(bags[..])                         // ERROR "first asks T: ordered at inferbounds.dx:39, and Bag does not satisfy ordered"
+    discard set_of(Bag{ xs: [int][] })          // ERROR "set_of asks T: hashable at inferbounds.dx:44"
+    discard sum("a", "b")                           // ERROR "sum asks T: ring at inferbounds.dx:50"
+    discard shown(o)                                // ERROR "shown asks T: formattable at inferbounds.dx:52"
+    discard start[string]()                         // ERROR "start asks T: numeric at inferbounds.dx:71"
+    discard half[int]()                             // ERROR "half asks T: floating at inferbounds.dx:73"
+    discard widen(true)                             // ERROR "widen asks T: numeric at inferbounds.dx:75"
+    discard negated("a")                            // ERROR "negated asks T: ring at inferbounds.dx:77"
+    discard zero[string]()                          // ERROR "zero asks T: ring at inferbounds.dx:79"
+    let mut items = [Opaque][]
+    let b = Box[Opaque]{ items: items }
+    discard b.has(o)                                // ERROR "Box.has is declared only where T: equatable (its body asks T: equatable at inferbounds.dx:27)"
+    discard fan(shared Bag{ xs: [int][] })          // ERROR "fan asks T: shareable at inferbounds.dx:87"
+    discard full(2, Conn{ fd: 3 })                  // ERROR "full asks T: copyable at inferbounds.dx:94"
+}

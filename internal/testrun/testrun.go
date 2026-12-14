@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -21,6 +22,7 @@ import (
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 	"github.com/poolpOrg/deox/internal/cover"
+	"github.com/poolpOrg/deox/internal/irharden"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/types"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -53,6 +55,12 @@ type Options struct {
 	// (SPEC §10). Clang compiles the IR; "clang" when empty.
 	Backend string
 	Clang   string
+
+	// Matched is set when a pattern found the package, as each of
+	// `deox test ./...`'s runs is (DEOX_TEST_MATCHED=1 in its
+	// environment), and not when it was named: a package with no file
+	// for the target is skipped then, and is a failure when named.
+	Matched bool
 
 	// With are the names of -with, which @build(with("NAME")) asks for
 	// (SPEC §8.5).
@@ -142,6 +150,164 @@ type BenchResult struct {
 	NsPerOp int64
 }
 
+// notBuiltFor reports whether errs is the checker's one error for a
+// package directory none of whose files is for the target: the package
+// is not built there. An import of such a package from a file of dir is
+// another error, and not this.
+func notBuiltFor(dir string, errs []*checker.Error) bool {
+	if len(errs) != 1 {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	return errs[0].File == abs && strings.HasPrefix(errs[0].Msg, "no .dx files in "+abs+" for ")
+}
+
+// notBuilt is the end of a run of a package none of whose files is for
+// the target. Under std's root, as std/runtime/switch is for
+// freestanding targets alone (#1455), or reached through a pattern
+// (opts.Matched, as `deox test ./...` runs each package), it is not
+// built here and that is no failure: one line says so, and a tree of
+// packages for several targets is tested on each. A package named on
+// its own is a mistake, the wrong target or a condition that drops
+// every file, and fails with a line for each file left out and why.
+func notBuilt(opts Options, dir string, errs []*checker.Error, out io.Writer) (*Result, error) {
+	if inStd(opts.StdRoot, dir) || opts.Matched {
+		fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
+		return &Result{}, nil
+	}
+	fmt.Fprintln(out, errs[0])
+	for _, why := range excluded(dir, opts.Target.Resolve()) {
+		fmt.Fprintf(out, "\t%s\n", why)
+	}
+	return nil, fmt.Errorf("%d error(s)", len(errs))
+}
+
+// inStd reports whether dir is a package under the standard library's
+// root std.
+func inStd(std, dir string) bool {
+	if std == "" {
+		return false
+	}
+	root, err := filepath.Abs(std)
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	// Through links on either side: std reached by a symbolic link is
+	// still std.
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		root = r
+	}
+	if a, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = a
+	}
+	rel, err := filepath.Rel(root, abs)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// excluded says, for each .dx file of dir, why a build for t leaves it
+// out: "name.dx: @build(...)" for its build conditions, or
+// "name.dx: its name ends in _none_arm" for its suffix. It is for a
+// package none of whose files is for t, so each file is one or the
+// other.
+func excluded(dir string, t target.Target) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".dx") {
+			continue
+		}
+		plain := strings.TrimSuffix(name, "_test.dx")
+		if plain != name {
+			plain += ".dx"
+		}
+		if !checker.FileSelectedFor(t, plain) {
+			out = append(out, fmt.Sprintf("%s: its name ends in %s", name, nameSuffix(plain)))
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		var conds []string
+		for line := range strings.Lines(string(src)) {
+			if l := strings.TrimSpace(line); strings.HasPrefix(l, "@build(") {
+				conds = append(conds, l)
+			}
+		}
+		if len(conds) > 0 {
+			out = append(out, fmt.Sprintf("%s: %s", name, strings.Join(conds, ", ")))
+		}
+	}
+	return out
+}
+
+// nameSuffix is the system and architecture part of a file's name:
+// "_none_arm" of "entry_none_arm.dx", "_linux" of "fs_linux.dx".
+func nameSuffix(name string) string {
+	parts := strings.Split(strings.TrimSuffix(name, ".dx"), "_")
+	n := len(parts)
+	if n >= 3 && target.KnownArch(parts[n-1]) && target.KnownOS(parts[n-2]) {
+		return "_" + parts[n-2] + "_" + parts[n-1]
+	}
+	return "_" + parts[n-1]
+}
+
+// needsJSHost reports whether a module failed to start under wasmtime
+// because it imports JavaScript's functions (the deox_js module of
+// std/js), which only a page or node gives it.
+func needsJSHost(err error) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && bytes.Contains(ee.Stderr, []byte("unknown import: `deox_js::"))
+}
+
+// diedOf is the line that says how a test's process ended where a
+// signal ended it, "the test's process died: signal: segmentation
+// fault", and "" otherwise. A test killed by a signal often wrote
+// nothing (a fault in C, an abort before the output was flushed), and
+// its FAIL line then had nothing under it. A panic ends in abort()
+// after its message: there the message says it, and the abort is not
+// repeated, unless the test wrote nothing.
+func diedOf(err error, wrote []byte) string {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ProcessState == nil || ee.Exited() {
+		return ""
+	}
+	if strings.HasPrefix(ee.Error(), "signal: aborted") && len(bytes.TrimSpace(wrote)) > 0 {
+		return ""
+	}
+	how := ee.Error()
+	if strings.HasPrefix(how, "signal: killed") {
+		// The runner kills a test only at its timeout, which says so on
+		// its own: a SIGKILL from elsewhere is most often the kernel's
+		// out-of-memory killer (as on 7 December, when one did).
+		how += " (out of memory?)"
+	}
+	return "the test's process died: " + how
+}
+
+// listingError is the failure of a test binary asked for its tests'
+// names: with what it wrote on its standard error, which says why (a
+// panic before the first test, a trap of the module), and which an
+// exit status alone does not.
+func listingError(err error) error {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && len(bytes.TrimSpace(ee.Stderr)) > 0 {
+		return fmt.Errorf("listing tests: %v\n%s", err, bytes.TrimSpace(ee.Stderr))
+	}
+	return fmt.Errorf("listing tests: %v", err)
+}
+
 // simulated reports whether -sched asked for every test to run under
 // the simulator.
 func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
@@ -149,15 +315,19 @@ func (o Options) simulated() bool { return o.Sched != nil || o.SchedStrict }
 // Run builds the test binary for the package at dir and runs its tests,
 // reporting to out. It returns the summary and any build error.
 func Run(opts Options, dir string, out io.Writer) (*Result, error) {
+	limitCores()
 	if opts.Target.FreeRuntime() {
-		// A package of the system's has no file for this target; one
-		// whose tests ask the system for what it does not have (a file,
-		// a task, a random key) is skipped, saying why, rather than
-		// failed: what it builds is checked, its tests are not run.
+		// A package with no file for this target is not built there:
+		// notBuilt says whether that fails (named, outside std) or not
+		// (std's, or matched by a pattern). Any other error is
+		// one, its tests' as its own: a test that needs what the
+		// target has not says so with a build condition on its file,
+		// and an error that is not that is what a run is for to find.
+		// Each of these used to be reported as "no tests run", which no
+		// run counted.
 		if _, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Target: opts.Target, With: opts.With}, dir); len(errs) > 0 {
-			if len(errs) == 1 && strings.Contains(errs[0].Msg, "no .dx files in") {
-				fmt.Fprintf(out, "no files for %s in %s\n", opts.Target, dir)
-				return &Result{}, nil
+			if notBuiltFor(dir, errs) {
+				return notBuilt(opts, dir, errs, out)
 			}
 			for _, e := range errs {
 				fmt.Fprintln(out, e)
@@ -166,9 +336,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 	}
 	info, errs := checker.CheckDir(checker.Config{StdRoot: opts.StdRoot, Test: true, Target: opts.Target, With: opts.With}, dir)
-	if len(errs) > 0 && opts.Target.FreeRuntime() {
-		fmt.Fprintf(out, "no tests run for %s in %s: they need what it does not have (%s)\n", opts.Target, dir, errs[0])
-		return &Result{}, nil
+	if notBuiltFor(dir, errs) {
+		return notBuilt(opts, dir, errs, out)
 	}
 	if len(errs) > 0 {
 		for _, e := range errs {
@@ -176,6 +345,8 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		}
 		return nil, fmt.Errorf("%d error(s)", len(errs))
 	}
+	// The IR takes the pads' calls where the C does (llvm3.go, padSlotAsm).
+	info.PadsCalls = cgen.PadsCallsIn(opts.CFlags)
 	if opts.Effects && (opts.Cover || opts.Fuzz != "" || opts.Target.IsWasm() || opts.simulated()) {
 		return nil, fmt.Errorf("-effects builds the tests for this machine on their own: it does not combine with -cover, -fuzz, -sched or another target")
 	}
@@ -239,10 +410,21 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 			clang = "clang"
 		}
 		src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog.o")
-		if err := os.WriteFile(src, []byte(ll), 0o644); err != nil {
+		// The attributes and module flags clang writes on C compiled
+		// with the test's flags, $DEOX_CFLAGS's, on the IR's functions
+		// too, as deox build does (internal/irharden): a sanitizer's
+		// pass instruments only the functions they mark for it, and
+		// without them the IR's functions, the package's own code, were
+		// left out of -fsanitize=address and thread.
+		attrs, modFlags := irharden.Probe([]string{clang}, opts.CFlags, probeCacheFile(clang, opts.CFlags))
+		if err := irharden.Missing(clang, opts.CFlags, attrs); err != nil {
 			return nil, err
 		}
-		if irOut, err := exec.Command(clang, optLevel(opts), "-c", "-Wno-override-module", "-o", obj, src).CombinedOutput(); err != nil {
+		if err := os.WriteFile(src, []byte(cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)), 0o644); err != nil {
+			return nil, err
+		}
+		irArgs := append(append([]string{optLevel(opts)}, irharden.IRFlags(opts.CFlags)...), "-c", "-Wno-override-module", "-o", obj, src)
+		if irOut, err := exec.Command(clang, irArgs...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("compiling the IR failed:\n%s", irOut)
 		}
 		irObj = obj
@@ -261,6 +443,11 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		// The libraries come after the sources: GNU ld resolves a library
 		// only for the objects named before it.
 		args := append(append(append([]string{}, opts.CFlags...), extra...), "-std=gnu11", level)
+		if level == target.FastLevel {
+			// A fast test binary's failed check names the values and
+			// the place (deox_core.h, DX_SITES).
+			args = append(args, "-DDX_FAST")
+		}
 		args = append(args, host.ThreadFlags()...)
 		args = append(args, host.CFlags()...)
 		args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
@@ -325,7 +512,7 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 	}
 	list, err := exec.Command(bin, "--list").Output()
 	if err != nil {
-		return nil, fmt.Errorf("listing tests: %v", err)
+		return nil, listingError(err)
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
@@ -399,6 +586,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				}
 			}
 		}
+		if d := diedOf(runErr, output.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
+		}
 	}
 	// Each @fuzz function goes through its corpus, a process of its own.
 	for _, f := range info.Fuzzes {
@@ -454,6 +644,9 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 				}
 				fmt.Fprintf(out, "     %s\n", line)
 			}
+		}
+		if d := diedOf(runErr, output.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
 	if opts.CT {
@@ -511,17 +704,16 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 }
 
 // optLevel is the optimisation level of the test binary: that of a
-// fast build, or of a release build (deox build) when that is asked
-// for or benchmarks are timed. The LLVM backend's test binary is built
-// at -O1 in either mode, as it always was.
+// release build (deox build), -O2, when release is asked for or
+// benchmarks or constant time are measured, on both backends, so that
+// a release test runs the code a release build ships; else that of a
+// fast build, which is -O1 for the LLVM backend's IR.
 func optLevel(opts Options) string {
 	switch {
-	case opts.Bench || opts.CT:
+	case opts.Bench || opts.CT || mode(opts) == "release":
 		return "-O2"
 	case opts.Backend == "llvm":
 		return "-O1"
-	case mode(opts) == "release":
-		return "-O2"
 	}
 	return target.FastLevel
 }
@@ -625,6 +817,9 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 					fmt.Fprintf(out, "     %s\n", line)
 				}
 			}
+		}
+		if d := diedOf(runErr, stderr.Bytes()); d != "" && ctx.Err() != context.DeadlineExceeded {
+			fmt.Fprintf(out, "     %s\n", d)
 		}
 	}
 	return nil
@@ -934,11 +1129,24 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	}
 	list, err := exec.Command(wasmtime, "run", bin, "--list").Output()
 	if err != nil {
-		return nil, fmt.Errorf("listing tests: %v", err)
+		if needsJSHost(err) {
+			// Its tests call JavaScript (std/js), which a page gives the
+			// module and wasmtime does not: they run under deox web -test.
+			// That alone is not a failure; any other is.
+			fmt.Fprintf(out, "needs a JavaScript host for %s in %s: run deox web -test\n", opts.Target, dir)
+			return &Result{}, nil
+		}
+		return nil, listingError(err)
 	}
+	// Three minutes, not defaultTimeout's one: under wasmtime a test
+	// takes about twice its native time (std/math/poly's
+	// hard_real_roots, 12 s natively and 22 to 28 s under wasmtime on
+	// one machine), and on GitHub's four-core runners, four packages at
+	// once, it passed the minute and failed two pull requests (7
+	// December). The limit stops a test that hangs; it does not time one.
 	timeout := opts.Timeout
 	if timeout == 0 {
-		timeout = 60 * time.Second
+		timeout = 3 * time.Minute
 	}
 	abs, _ := filepath.Abs(dir)
 	// The simulator (docs/simulation.md, step 8): the same tests over

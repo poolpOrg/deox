@@ -9,8 +9,8 @@
 //   extern "js" fn parse(s: string) -> Result[f64, js.Error]
 //
 //   match unsafe { parse(text) } {
-//       Ok(x)  => print(f"{x}")
-//       Err(e) => print(e.message())   // "SyntaxError: ..."
+//       Ok(x)  => println(f"{x}")
+//       Err(e) => println(e.message())   // "SyntaxError: ..."
 //   }
 //
 // A function whose result is not a Result panics with the exception's
@@ -23,6 +23,4 @@ pub struct Error {
 }
 
 /// The exception as text: `String(e)` of what was thrown.
-pub fn (e: Error) message() -> string {
-    return e.msg.copy()
-}
+pub fn (e: Error) message() -> string => e.msg

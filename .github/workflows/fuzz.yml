@@ -1,11 +1,15 @@
 name: fuzz
 
-# std/crypto's `@fuzz` functions, each fuzzed for a few minutes once a
-# week, the inputs that reach new code kept between runs
+# std's `@fuzz` functions, each fuzzed for a few minutes once a
+# day at most (see the due job), the inputs that reach new code kept between runs
 # (docs/assurance.md, step 8). What runs is `scripts/test.sh ci-job
 # fuzz`, the same on a desk. Linux only, one runner: some seventy
 # minutes a week of the free minutes of a public repository.
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   schedule:
     # Mondays, 04:17 UTC.
     - cron: '17 4 * * 1'
@@ -28,10 +32,91 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Whether this run is due. GitHub fires this repository's schedules
+  # late or not at all (on 7 December none of site-live's, pools.yml's
+  # or platforms.yml's fired, and fuzz.yml's one run in a week started
+  # 11 hours late), so the workflow also runs after each run of ci.yml
+  # for main; that run goes on only when the workflow's work last ran
+  # more than a day ago (scripts/ci-due.sh, which the work jobs' last step
+  # gives the time). Any other trigger is due.
+  due:
+    name: is a run due
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      # The legs that are due, as a JSON list for the fuzz job's matrix:
+      # each leg is decided on its own, so a leg that timed out does not
+      # make the others run again.
+      legs: ${{ steps.due.outputs.legs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-due.sh
+          sparse-checkout-cone-mode: false
+      - id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PERIODIC: ${{ vars.CI_PERIODIC }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          THIS_REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow_ref }}
+        run: |
+          # The repository variable CI_PERIODIC set to off stops the periodic
+          # work (fuzz.yml, pools.yml, platforms.yml, asan-llvm.yml) but for a
+          # run asked by hand or a pull request's.
+          if [ "$PERIODIC" = off ] && { [ "$EVENT" = workflow_run ] || [ "$EVENT" = schedule ]; }; then
+            echo "not due: CI_PERIODIC is off"
+            echo "legs=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          all='["crypto-a","crypto-b","std"]'
+          if [ "$EVENT" != workflow_run ]; then
+            echo "legs=$all" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only main's own pushes: workflow_run's branch filter matches the
+          # head branch's name, and a fork's pull request from a branch called
+          # main would start this run in this repository too.
+          if [ "$RUN_EVENT" != push ] || [ "$RUN_REPO" != "$THIS_REPO" ]; then
+            echo "not due: started by a $RUN_EVENT run of $RUN_REPO, not a push to this repository's main"
+            echo "legs=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          legs=
+          for leg in crypto-a crypto-b std; do
+            due=$(scripts/ci-due.sh "fuzz-$leg" 24)
+            if [ "$due" = true ]; then legs="$legs${legs:+,}\"$leg\""; fi
+          done
+          echo "legs=[$legs]" >> "$GITHUB_OUTPUT"
+
+
+  # Three legs at once, each about 2.2 minutes a fuzz function (two of
+  # fuzzing and its build): std/crypto took 91 of its 100 minutes in one
+  # leg (41 functions, 8 December), so it is cut by package in two:
+  #   crypto-a: pkey, x509, internal, ed25519, x25519 (21 functions,
+  #             about 47 minutes), the public-key and certificate code;
+  #   crypto-b: the rest of std/crypto (20, about 44 minutes), ciphers,
+  #             MACs, hashes and password hashing;
+  #   std:      every other directory of std (74 minutes on 8 December).
+  # A package that gains a fuzz function in crypto-b's or std's part is
+  # fuzzed without a change here; crypto-a's list is named. Each leg
+  # keeps a corpus of its own and is due on its own.
   fuzz:
-    name: fuzz std/crypto
+    name: fuzz ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.due.outputs.legs) }}
+    needs: due
     # A fork's schedule would spend its own minutes on this.
-    if: ${{ github.event_name != 'schedule' || github.repository == 'poolpOrg/deox' }}
+    if: ${{ needs.due.outputs.legs != '[]' && needs.due.outputs.legs != '' && (github.event_name != 'schedule' || github.repository == 'poolpOrg/deox') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:
@@ -41,6 +126,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Started, for scripts/ci-due.sh: a leg that never finishes (a
+      # timeout) is then tried again after six hours, not at every push.
+      - if: ${{ github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-fuzz-${{ matrix.part }}-start-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: ./.github/actions/go
         with:
           name: fuzz
@@ -54,9 +145,34 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEOX_CACHE }}/fuzz
-          key: fuzz-corpus-${{ github.run_id }}
-          restore-keys: fuzz-corpus-
-      - run: scripts/test.sh ci-job fuzz
+          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
+          # A crypto leg with no corpus of its own yet takes the newest
+          # crypto corpus: at first the one of before the split, which
+          # holds both legs' inputs; after that maybe the other leg's,
+          # whose inputs for packages this leg does not fuzz do no harm.
+          restore-keys: |
+            fuzz-corpus-${{ matrix.part }}-
+            ${{ matrix.part == 'std' && 'fuzz-corpus-std-' || 'fuzz-corpus-crypto-' }}
+      - name: scripts/test.sh ci-job fuzz
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          crypto_a="pkey x509 internal ed25519 x25519"
+          case "$PART" in
+          crypto-a)
+            FUZZ_PACKAGES=$(for d in $crypto_a; do printf 'std/crypto/%s ' "$d"; done) ;;
+          crypto-b)
+            FUZZ_PACKAGES=$(find std/crypto -mindepth 1 -maxdepth 1 -type d | sort | while read -r d; do
+              case " $crypto_a " in *" ${d#std/crypto/} "*) ;; *) printf '%s ' "$d" ;; esac
+            done) ;;
+          std)
+            FUZZ_PACKAGES=$(find std -mindepth 1 -maxdepth 1 -type d ! -name crypto | sort | tr '\n' ' ') ;;
+          *)
+            echo "no leg $PART" >&2
+            exit 1 ;;
+          esac
+          export FUZZ_PACKAGES
+          scripts/test.sh ci-job fuzz
       # Kept whether or not an input failed, since what the run found is
       # where the next one starts; not from a pull request, whose
       # ten-second run would replace a week's corpus.
@@ -64,7 +180,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.DEOX_CACHE }}/fuzz
-          key: fuzz-corpus-${{ github.run_id }}
+          key: fuzz-corpus-${{ matrix.part }}-${{ github.run_id }}
       # An input that fails is written to its package's testdata/fuzz,
       # where `deox test` runs it from then on: committing it is what
       # keeps the bug fixed.
@@ -80,7 +196,14 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-failures
+          name: fuzz-failures-${{ matrix.part }}
           path: ${{ runner.temp }}/fuzz-failures
           if-no-files-found: ignore
           retention-days: 30
+      # Done, for scripts/ci-due.sh: saved on main whether the leg passed
+      # or failed, and not when it was cancelled or ran out of time (no
+      # step runs then).
+      - if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: ./.github/actions/due-stamp
+        with:
+          key: due-fuzz-${{ matrix.part }}-done-${{ github.run_id }}-${{ github.run_attempt }}

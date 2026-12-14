@@ -1,0 +1,18 @@
+import "strings"
+
+/// What reading a port number can fail with.
+enum PortError {
+    NotANumber(text: string)
+    OutOfRange(port: int)
+}
+
+/// port reads a port number from text: a whole number from 1 to 65535.
+fn port(text: string) -> Result[int, PortError] {
+    panic("todo: port")
+}
+
+/// port_or reads a port number from text, and returns fallback when
+/// text does not hold one.
+fn port_or(text: string, fallback: int) -> int {
+    panic("todo: port_or")
+}

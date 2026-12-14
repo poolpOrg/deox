@@ -4,9 +4,7 @@
 // compares (internal/unicodegen/main_test.go).
 import "unicode"
 
-fn mix(h: u64, v: u32) -> u64 {
-    return u64.wrapping_mul(h ^ v as u64, 0x100000001b3)
-}
+fn mix(h: u64, v: u32) -> u64 => u64.wrapping_mul(h ^ v as u64, 0x100000001b3)
 
 fn bit(b: bool, n: u32) -> u32 {
     if b { return 1 << n }
@@ -18,7 +16,7 @@ fn classes(r: rune) -> u32 {
 }
 
 @test fn sums() {
-    print(f"version {unicode.version}")
+    println(f"version {unicode.version}")
     let mut block: u32 = 0
     while block < 0x110000 {
         let mut up: u64 = 0xcbf29ce484222325
@@ -36,7 +34,7 @@ fn classes(r: rune) -> u32 {
             fo = mix(fo, unicode.simple_fold(r) as u32)
             cl = mix(cl, classes(r))
         }
-        print(f"sum {block:06x} {up:016x} {lo:016x} {ti:016x} {fo:016x} {cl:016x}")
+        println(f"sum {block:06x} {up:016x} {lo:016x} {ti:016x} {fo:016x} {cl:016x}")
         block += 256
     }
 }

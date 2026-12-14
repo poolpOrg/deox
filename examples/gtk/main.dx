@@ -23,7 +23,7 @@ struct Model {
     answers: int
 }
 
-fn fetch(url: own string, mbox: own gtk.Mailbox) {
+fn fetch(url: string, mbox: gtk.Mailbox) {
     match http.get(url) {
         Ok(resp) => mbox.post(f"{resp.status} {resp.body}")
         Err(e)   => mbox.post(f"error: {e.message()}")
@@ -55,11 +55,11 @@ fn main() {
         let mut slot = Some(l)
         let stop = ctx.copy()
         tasks.start(fn() {
-            if let Some(l) = slot.take() { discard http.serve_ctx(l, Site{}, stop.copy()) }
+            if let Some(ln) = slot.take() { discard http.serve_ctx(ln, Site{}, stop.copy()) }
         })
     }
-    let model = ref mut Model{ clicks: 0, answers: 0 }
-    let status = gtk.app("org.deoxlang.Counter", fn(a: gtk.App) {
+    let model = shared Model{ clicks: 0, answers: 0 }
+    let status = gtk.app("cc.deox.Counter", fn(a: gtk.App) {
         let w = a.window("deox counter")
         let col = gtk.vbox(6)
         let count = gtk.label("0 clicks")
@@ -73,24 +73,24 @@ fn main() {
         }
         w.set_child(col.widget())
 
-        let m = model.copy()
+        let m = model
         let shown = count.copy()
         plus.on_click(fn() {
             m.clicks += 1
             shown.set_text(f"{m.clicks} clicks")
         })
-        let m2 = model.copy()
+        let m2 = model
         let to = answer.copy()
         let mbox = gtk.mailbox(fn(s: string) {
             m2.answers += 1
             to.set_text(s)
         })
         let typed = url.copy()
-        let fetches = tasks.copy()
+        let fetches = tasks
         go.on_click(fn() {
             let u = typed.text()
-            let to = mbox.copy()
-            fetches.start(fn() { fetch(u.copy(), to.copy()) })
+            let inbox = mbox
+            fetches.start(fn() { fetch(u, inbox) })
         })
         w.present()
 
@@ -99,12 +99,12 @@ fn main() {
                 plus.activate()
                 gtk.run_until(fn() -> bool { return model.clicks > i })
             }
-            print(f"count: {count.text()}")
+            println(f"count: {count.text()}")
             url.set_text(base + "/deox")
             go.activate()
             gtk.run_until(fn() -> bool { return model.answers > 0 })
-            print(f"answer: {answer.text()}")
-            print(f"title: {w.title()}")
+            println(f"answer: {answer.text()}")
+            println(f"title: {w.title()}")
             a.quit()
         }
     })

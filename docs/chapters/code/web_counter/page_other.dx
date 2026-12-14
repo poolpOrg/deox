@@ -1,0 +1,10 @@
+@build(os != "wasi")
+
+import "ui"
+
+fn main() {
+    let mut c = Counter{ n: 0, at: "/" }
+    discard c.update(More)
+    discard c.update(More)
+    println(ui.html(c.view()))
+}

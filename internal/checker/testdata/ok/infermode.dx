@@ -1,0 +1,85 @@
+// Whether a function keeps a resource it is given is read from its
+// body (#608 step 10): a parameter written with no mode is kept when
+// some path stores it, returns it, sends it, binds it or passes it to a
+// parameter that keeps, and is a borrow when the body only reads it.
+// Each Conn below is closed once, by whoever ends up with it.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+struct Chain {
+    c: Conn
+    rest: List[Chain]
+}
+
+fn reads(c: Conn) -> int => c.id
+
+fn stores(c: Conn) -> Holder => Holder{ c: c }
+
+fn returns(c: Conn) -> Conn => c
+
+fn passes(c: Conn) -> Holder => stores(c)
+
+fn sends(c: Conn, ch: chan Conn) => ch <- c
+
+fn binds(c: Conn) -> int {
+    let d = c
+    return d.id
+}
+
+// Kept on one path: it is kept, and dropped here on the other.
+fn sometimes(c: Conn, keep: bool) -> Holder? {
+    if keep { return Some(stores(c)) }
+    return None
+}
+
+// Declared before the function whose mode it depends on.
+fn before(c: Conn) -> Holder => after(c)
+
+fn after(c: Conn) -> Holder => Holder{ c: c }
+
+// Reads all the way down: a borrow, though it calls itself.
+fn count(ch: Chain) -> int {
+    let mut n = 1
+    for r in ch.rest { n += count(r) }
+    return n
+}
+
+// Two functions that call each other and keep what they pass on.
+fn ping(c: Conn, n: int) -> Holder {
+    if n == 0 { return Holder{ c: c } }
+    return pong(c, n - 1)
+}
+
+fn pong(c: Conn, n: int) -> Holder => ping(c, n)
+
+// Calls itself, and keeps on the last round.
+fn last(c: Conn, n: int) -> Holder {
+    if n > 0 { return last(c, n - 1) }
+    return Holder{ c: c }
+}
+
+fn main() {
+    let a = Conn{ id: 1 }
+    println(f"{reads(a)} {reads(a)}")
+    let h = stores(a)
+    let b = returns(Conn{ id: 2 })
+    let h2 = passes(b)
+    let ch = chan Conn(1)
+    sends(Conn{ id: 3 }, ch)
+    println(f"{binds(Conn{ id: 4 })}")
+    let s = sometimes(Conn{ id: 5 }, false)
+    let t = before(Conn{ id: 6 })
+    let chain = Chain{ c: Conn{ id: 7 }, rest: [Chain{ c: Conn{ id: 8 }, rest: [] }] }
+    println(f"{count(chain)} {count(chain)}")
+    let p = ping(Conn{ id: 9 }, 3)
+    let l = last(Conn{ id: 10 }, 2)
+    println(f"{h.c.id} {h2.c.id} {s.is_none()} {t.c.id} {p.c.id} {l.c.id}")
+}

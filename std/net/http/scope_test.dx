@@ -1,3 +1,4 @@
+@build(os != "none" && os != "wasi")
 // Calls inside a task scope end with it: open and send take the
 // scope's stop, task.done(), when they are given none.
 import "net"
@@ -30,7 +31,7 @@ fn quiet(l: net.Listener) {
     }
 }
 
-fn quiet_one(conn: own net.Conn) {
+fn quiet_one(conn: net.Conn) {
     let mut r = io.buffered(conn)
     loop {
         let (line, found) = r.read_until('\n', 4096) or return
@@ -53,7 +54,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     if (first or "") != "first" { return Err(Broke) }
     match body.read_line() {
         Ok(_)  => return Err(Broke)
-        Err(e) => match e {
+        Err(e) => match e.kind {
             Cancelled => { discard ended.add(1) }
             _         => return Err(Broke)
         }
@@ -61,7 +62,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     return Ok(0)
 }
 
-@test fn a_scopes_deadline_ends_a_body_that_waits() -> Result[(), Error] {
+@test fn a_scopes_deadline_ends_a_body_that_waits() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let target = f"http://{l.addr()}/"
     let server = task.group()
@@ -71,7 +72,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     with s = task.Scope[Fail].new() {
         s.within(300 * time.millisecond)
         for _ in 0..2 {
-            let t = target.copy()
+            let t = target
             let n = ended.copy()
             s.start(fn() { return read_on(t, n) })
         }
@@ -86,7 +87,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     return Ok
 }
 
-@test fn a_siblings_error_ends_a_body_that_waits() -> Result[(), Error] {
+@test fn a_siblings_error_ends_a_body_that_waits() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let target = f"http://{l.addr()}/"
     let server = task.group()
@@ -94,7 +95,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     let ended = sync.atomic(0)
     let t0 = time.now()
     with s = task.Scope[Fail].new() {
-        let t = target.copy()
+        let t = target
         let n = ended.copy()
         s.start(fn() { return read_on(t, n) })
         s.start(fn() -> Result[int, Fail] {
@@ -113,7 +114,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     let l2 = net.listen("127.0.0.1:0")?
     let outside = f"http://{l2.addr()}/"
     let mut listener = Some(l2)
-    server.start(fn() { if let Some(l) = listener.take() { discard serve_fn(l, fn(req) => response(200, "outside")) } })
+    server.start(fn() { if let Some(ln) = listener.take() { discard serve_fn(ln, fn(req) => response(200, "outside")) } })
     assert(get(outside)?.body == "outside", "outside a scope")
     return Ok
 }

@@ -6,21 +6,21 @@ fn raw(h: string) -> string {
     return hex.decode(h) or panic(f"not hex: {h}")
 }
 
-@test fn rfc7748_vectors() -> Result[(), Error] {
+@test fn rfc7748_vectors() -> ()! {
     for line in rfc_vectors {
         let f = strings.split(line, " ")
-        assert(shared(raw(f[0]), raw(f[1]))? == raw(f[2]), f"RFC 7748 5.2: {f[0]}")
+        assert(agree(raw(f[0]), raw(f[1]))? == raw(f[2]), f"RFC 7748 5.2: {f[0]}")
     }
     return Ok
 }
 
 // The loop of RFC 7748 5.2 to 1,000: k becomes X448(k, u) and u the
 // old k.
-@test fn rfc7748_iterated() -> Result[(), Error] {
+@test fn rfc7748_iterated() -> ()! {
     let mut k = raw(strings.split(rfc_vectors[2], " ")[0])
-    let mut u = k.copy()
+    let mut u = k
     for _ in 0..1000 {
-        let next = shared(k, u)?
+        let next = agree(k, u)?
         u = k
         k = next
     }
@@ -28,12 +28,12 @@ fn raw(h: string) -> string {
     return Ok
 }
 
-@test fn rfc7748_dh() -> Result[(), Error] {
+@test fn rfc7748_dh() -> ()! {
     let f = strings.split(rfc_dh[0], " ")
     assert(public_key(raw(f[0]))? == raw(f[1]), "Alice's public key")
     assert(public_key(raw(f[2]))? == raw(f[3]), "Bob's public key")
-    assert(shared(raw(f[0]), raw(f[3]))? == raw(f[4]), "Alice's shared secret")
-    assert(shared(raw(f[2]), raw(f[1]))? == raw(f[4]), "Bob's shared secret")
+    assert(agree(raw(f[0]), raw(f[3]))? == raw(f[4]), "Alice's shared secret")
+    assert(agree(raw(f[2]), raw(f[1]))? == raw(f[4]), "Bob's shared secret")
     return Ok
 }
 
@@ -46,7 +46,7 @@ fn raw(h: string) -> string {
     for line in wycheproof {
         let f = strings.split(line, " ")
         let what = f"Wycheproof case {f[0]} ({f[2]})"
-        match shared(raw(f[3]), raw(f[4])) {
+        match agree(raw(f[3]), raw(f[4])) {
             Ok(s)               => {
                 assert(f[1] != "invalid", f"{what} is invalid")
                 assert(s == raw(f[5]), f"{what}: the shared secret")
@@ -62,12 +62,12 @@ fn raw(h: string) -> string {
     assert(refused == 11, f"{refused} refused as LowOrder")
 }
 
-@test fn generate_makes_keys_that_agree() -> Result[(), Error] {
+@test fn generate_makes_keys_that_agree() -> ()! {
     let (a, pa) = generate()
     let (b, pb) = generate()
     assert(a != b && pa.len() == 56, "two fresh keys")
-    assert(shared(a, pb)? == shared(b, pa)?, "both sides agree")
-    match shared("short", pb) {
+    assert(agree(a, pb)? == agree(b, pa)?, "both sides agree")
+    match agree("short", pb) {
         Err(KeyLength(got)) => assert(got == 5, "the length")
         _                   => panic("a short secret")
     }
@@ -77,23 +77,23 @@ fn raw(h: string) -> string {
 // public_key and shared take the same time whatever the secret and the
 // peer's key hold (deox test -ct).
 @ct_test(56)
-fn public_key_takes_the_same_time(secret: string) -> Result[(), Error] {
+fn public_key_takes_the_same_time(secret: string) -> ()! {
     discard public_key(secret)?
     return Ok
 }
 
 @ct_test(56)
-fn shared_takes_the_same_time_whatever_the_secret(secret: string) -> Result[(), Error] {
+fn agree_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
     // Bob's public key of RFC 7748 6.2: a point of the curve, so that
     // the ladder runs in full.
     let peer = raw("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")
-    discard shared(secret, peer)?
+    discard agree(secret, peer)?
     return Ok
 }
 
 // RFC 8410's PKCS #8 and SubjectPublicKeyInfo, and their PEM: there and
 // back, and what is not one refused.
-@test fn keys_in_der_and_pem() -> Result[(), Error] {
+@test fn keys_in_der_and_pem() -> ()! {
     let (secret, _) = generate()
     let public = public_key(secret)?
     assert(private_from_der(private_der(secret)?)? == secret, "PKCS #8 and back")

@@ -5,7 +5,7 @@ Status: built. Every step of "How it would be built" is done, and its
 starts with how to write a GTK program; the rest is the sketch it was
 built from, kept as the record of what was chosen and why. It was
 written to find out what a desktop program with windows, buttons and
-text fields needs from deoxlang, which of it belongs in the language,
+text fields needs from deox, which of it belongs in the language,
 the runtime and the driver, and which in a library outside std, and
 to pick the first toolkit to bind.
 
@@ -82,7 +82,7 @@ then read. CI runs that under Xvfb.
 
 ## Why
 
-The website lists desktop GUIs among the things deoxlang does not
+The website lists desktop GUIs among the things deox does not
 cover. Nothing stops a program from calling a toolkit through the FFI
 (SPEC §9): `import "gtk/gtk.h"` reads the header, and a top-level
 function with C's types is a callback. Three things stop it from
@@ -91,7 +91,7 @@ working:
 - **The main thread.** Cocoa refuses to make a window anywhere but on
   the process's first thread, and AppKit asserts on it. GTK and Win32
   are less strict, but a toolkit's objects belong to the thread that
-  made them, and its event loop must run there. A deoxlang task runs
+  made them, and its event loop must run there. A deox task runs
   on whichever worker takes it from a queue and may be on another after
   any park or long foreign call (SPEC §6.2: "What a task may assume
   about threads"), and the main task is pushed to the global queue like
@@ -108,7 +108,7 @@ working:
 And one thing makes it awkward: every toolkit hands a callback a `void
 *user_data` and nothing else, while a callback here is a top-level
 function. The binding needs a way to get from that pointer back to a
-deoxlang value it owns.
+deox value it owns.
 
 ## How others do it
 
@@ -151,11 +151,11 @@ Three shapes, then:
 
 ## The decision
 
-**No GUI in std, and no toolkit of deoxlang's own.** A toolkit is
+**No GUI in std, and no toolkit of deox's own.** A toolkit is
 larger than the compiler and is not what the compiler or the runtime
-needs (SPEC §1, non-goals); a deoxlang toolkit that draws its own
+needs (SPEC §1, non-goals); a deox toolkit that draws its own
 widgets would be years of work behind Fyne and egui, and would not have
-accessibility. What deoxlang owes a GUI program is what no library can
+accessibility. What deox owes a GUI program is what no library can
 add: a thread that is the first thread, linking a library that
 pkg-config or a framework describes, and a program without a console.
 Those are the first four steps, and they serve #80 (games: SDL and
@@ -291,7 +291,7 @@ opaque pointer that names it, a number, never the value's address, so C
 holding it longer than the program does finds nothing rather than freed
 memory. `get` checks the number against a table and the type against
 `T`, and panics on a handle that was dropped or made for another type.
-It is deoxlang over a `Map` and a lock, in `std/ffi`; the toolkit's
+It is deox over a `Map` and a lock, in `std/ffi`; the toolkit's
 destroy notify (`GClosureNotify`) is where a binding drops it.
 
 Settled on #85 when step 4 was built: a `ref mut T` cannot sit in a
@@ -335,7 +335,7 @@ seen here; it skips, saying so, where GTK 4 is not installed.
 
 ## Alternatives not taken
 
-- **A toolkit of deoxlang's own** (Fyne, egui): above. Not now and
+- **A toolkit of deox's own** (Fyne, egui): above. Not now and
   likely never in this repository.
 - **Dear ImGui first**: C++ under cimgui, a GPU backend to choose and
   bind, no accessibility or input methods. It suits tools and games,

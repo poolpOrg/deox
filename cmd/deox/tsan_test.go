@@ -22,8 +22,10 @@ import (
 // as a deadlock in waiting, on Linux: on the macOS runner it reported
 // none, though the race of the second is seen there. A fourth makes foreign calls long enough
 // for the monitor to hand their procs to other threads, and must run
-// with nothing reported. Last, the tests of std/sync run under it
-// and pass with nothing reported. All of it under either backend: the
+// with nothing reported. A fifth shares lists and maps between tasks
+// by copying them. Then the tests of std/sync run under it
+// and pass with nothing reported, and last the deadlock check's stress
+// (testdata/deadlock.dx busy, with -DDX_DL_INJECT). All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
 func TestThreadSanitizerSeesTasks(t *testing.T) {
 	if testing.Short() {
@@ -66,6 +68,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	quiet, racy, order := build("quiet", tsanQuietProgram), build("racy", tsanRacyProgram), build("order", tsanLockOrderProgram)
 	handoff := build("handoff", tsanHandoffProgram)
 	deadline := build("deadline", tsanDeadlineProgram)
+	cow := build("cow", tsanCowProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -96,6 +99,16 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			t.Fatalf("deadlines fired beside their contexts' drops, run %d: %v\n%s", i+1, err, out)
 		}
 	}
+	// Lists and maps copied into tasks share their buffers, whose counts
+	// turn atomic as they cross; a change on either side copies the
+	// buffer first, and the drops on both sides race only on the count
+	// (#608 step 9a).
+	for i := 0; i < 3; i++ {
+		out, err := exec.Command(cow).CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "16 64 64 s0") {
+			t.Fatalf("lists and maps shared by tasks, run %d: %v\n%s", i+1, err, out)
+		}
+	}
 	out, err := exec.Command(racy).CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
@@ -122,7 +135,58 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "ok: ") {
 		t.Errorf("std/sync under ThreadSanitizer: %v\n%s", err, out)
 	}
+	// The deadlock check's stress (TestDeadlock's busy) under the
+	// sanitizer, with a pause at every hand-off (-DDX_DL_INJECT): the
+	// counts the check reads are read under their locks, so nothing is
+	// reported, and the busy program is not taken for a deadlock. Its
+	// own cache: its runtime is built with other flags.
+	busy := buildFile(t, t.TempDir(), "deadlock.dx", []string{"DEOX_CFLAGS=-fsanitize=thread -g -DDX_DL_INJECT"}, "-backend="+backend)
+	for _, workers := range []string{"2", "3"} {
+		cmd := exec.Command(busy, "busy", "5")
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS="+workers)
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || strings.Contains(string(out), "deadlock") || !strings.Contains(string(out), "ok\n") {
+			t.Errorf("the deadlock check's stress under ThreadSanitizer, %s workers: %v\n%s", workers, err, out)
+		}
+	}
 }
+
+const tsanCowProgram = `import "task"
+import "time"
+
+fn main() {
+    let mut xs = [string][]
+    for i in 0..64 { xs.push(f"s{i}") }
+    let mut m = [int, string]{}
+    for i in 0..64 { m.insert(i, f"v{i}") }
+    let out = chan int(8)
+    let g = task.group()
+    for t in 0..32 {
+        let mine = xs
+        let table = m
+        let to = out
+        g.start(fn() {
+            let mut a = mine
+            let mut b = table
+            if t % 2 == 0 {
+                a.push("more")
+                a[0] = "changed"
+                b.insert(1000, "new")
+                b[0] = "zero"
+            }
+            if t % 5 == 0 { time.sleep(time.millisecond) }
+            to <- if a.len() > 64 && b.len() > 64 { 1 } else { 0 }
+        })
+        if t % 3 == 0 {
+            xs[1] = f"main{t}"
+            m[1] = "main"
+        }
+    }
+    let mut total = 0
+    for _ in 0..32 { total += <-out or 0 }
+    println(f"{total} {xs.len()} {m.len()} {xs[0]}")
+}
+`
 
 const tsanQuietProgram = `import "task"
 import "time"
@@ -141,15 +205,15 @@ fn worker(id: int, n: int, out: chan int) {
 
 fn main() {
     let first = chan int()
-    let mut last = first.copy()
+    let mut last = first
     let g = task.group()
     for _ in 0..20 {
         let next = chan int()
-        let (from, to) = (last.copy(), next.copy())
+        let (from, to) = (last, next)
         g.start(fn() { relay(from, to) })
         last = next
     }
-    let feed = first.copy()
+    let feed = first
     g.start(fn() {
         for i in 0..200 {
             feed <- i
@@ -162,12 +226,12 @@ fn main() {
     let tasks = 200
     let out = chan int(4)
     for i in 0..tasks {
-        let to = out.copy()
+        let to = out
         g.start(fn() { worker(i, 1000, to) })
     }
     let mut total = 0
     for _ in 0..tasks { total += <-out or 0 }
-    print(f"{relayed} {total}")
+    println(f"{relayed} {total}")
 }
 `
 
@@ -183,7 +247,7 @@ fn main() {
         if c.is_done() { fired += 1 }
     }
     time.sleep(time.milliseconds(5))
-    print(f"done {fired > 0}")
+    println(f"done {fired > 0}")
 }
 `
 
@@ -220,12 +284,12 @@ fn main() {
     let gate = cell()
     let done = chan ()(2)
     let g = task.group()
-    let (d1, d2) = (done.copy(), done.copy())
+    let (d1, d2) = (done, done)
     g.start(fn() { bump(p, gate, d1) })
     g.start(fn() { bump(p, gate, d2) })
     discard <-done
     discard <-done
-    print("done")
+    println("done")
 }
 `
 
@@ -247,12 +311,12 @@ fn main() {
     let done = chan int(16)
     let g = task.group()
     for _ in 0..16 {
-        let d = done.copy()
+        let d = done
         g.start(fn() { caller(300, d) })
     }
     let mut calls = 0
     for _ in 0..16 { calls += <-done or 0 }
-    print(f"{calls}")
+    println(f"{calls}")
 }
 `
 
@@ -263,6 +327,6 @@ fn main() {
     let b = sync.mutex(0)
     a.lock(fn(x: mut int) { b.lock(fn(y: mut int) { y += 1 }) })
     b.lock(fn(y: mut int) { a.lock(fn(x: mut int) { x += 1 }) })
-    print("done")
+    println("done")
 }
 `

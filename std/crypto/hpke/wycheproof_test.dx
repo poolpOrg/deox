@@ -23,7 +23,7 @@ fn wy_name(f: List[string]) -> string {
     return f"Wycheproof hpke_{f[0]}, case {f[1]} ({f[2]}, {f[f.len() - 1]})"
 }
 
-@test fn wycheproof_decrypt_cases() -> Result[(), Error] {
+@test fn wycheproof_decrypt_cases() -> ()! {
     for line in wycheproof_decrypt {
         let f = strings.split(line, " ")
         let suite = wy_suite(f)
@@ -39,7 +39,7 @@ fn wy_name(f: List[string]) -> string {
     return Ok
 }
 
-@test fn wycheproof_encap_cases() -> Result[(), Error] {
+@test fn wycheproof_encap_cases() -> ()! {
     for line in wycheproof_encap {
         let f = strings.split(line, " ")
         let suite = wy_suite(f)
@@ -57,9 +57,9 @@ fn wy_name(f: List[string]) -> string {
     return Ok
 }
 
-@test fn wycheproof_sequence_cases() -> Result[(), Error] {
+@test fn wycheproof_sequence_cases() -> ()! {
     let mut at = wycheproof_sequence.len()
-    let mut ctx: Option[Context] = None
+    let mut ctx: Context? = None
     for line in wycheproof_sequence_open {
         let o = strings.split(line, " ")
         let n = num(o[0])

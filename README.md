@@ -40,19 +40,19 @@ fn (e: CountError) format() -> string {
     }
 }
 
-fn count_words(path: string) -> Result[size, CountError] {
+fn count_words(path: string) -> Result[int, CountError] {
     let f = os.open(path)?
     onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    let mut n: size = 0
+    let mut n: int = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    let mut counts = [task.Handle[(string, Result[int, CountError])]][]
     with s = task.scope() {
         for p in args[1..] {
             let path = p.copy()
@@ -66,15 +66,15 @@ fn main() -> Result[(), Error] {
         s.wait()?
     }
 
-    let mut total: size = 0
+    let mut total: int = 0
     for h in counts.into_iter() {
         let (path, r) = h.take()
         match r {
-            Ok(n)  => { total += n; print(f"{path}: {n}") }
-            Err(e) => print(f"{path}: {e}")
+            Ok(n)  => { total += n; println(f"{path}: {n}") }
+            Err(e) => println(f"{path}: {e}")
         }
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }
 ```
@@ -181,8 +181,9 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code; `js` for a page's
-  JavaScript, called from a program built for WebAssembly, and `dom`
-  for its document.
+  JavaScript, called from a program built for WebAssembly, `dom`
+  for its document, and `ui` for components: a state, an update and a
+  view, which a page keeps its document in step with.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, HTTP/3, TLS (through
   OpenSSL 3), WebSocket, and QUIC; gRPC is a module of its own,
   [deox-grpc](https://github.com/poolpOrg/deox-grpc).
@@ -202,6 +203,12 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `linalg`, `linalg/sparse`, `ode` and `fft`, held to NumPy's and SciPy's results,
   `units/si`, the SI units that numbers carry and the compiler checks
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
+- **Quantum:** `quantum`, single-qubit gates and adjoints, state-vector simulation,
+  controlled operations, circuits, seeded shots, QFT, phase estimation,
+  Grover search, bounded Shor factoring and computational-basis measurement;
+  `quantum/qasm` imports and exports a bounded, phase-preserving OpenQASM 3 circuit subset,
+  and `quantum/backend` checks provider-neutral shot requests and counts, with
+  a local adapter that executes the serialized circuit.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
   on it that the gradient tape trains (docs/tensors.md).
@@ -216,7 +223,7 @@ As `deox help` lists them; `deox help COMMAND` prints the flags of one:
 ```
 deox tokens FILE                 print the token stream
 deox parse FILE                  print the syntax tree
-deox check PATH                  type-check the package at PATH (a file or a directory)
+deox check PATH                  type-check the package at PATH (a file or a directory); DIR/... for every package below DIR
 deox emit PATH                   print the generated C
 deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
                                  check, emit and build take -target OS/ARCH to work for another platform
@@ -230,14 +237,15 @@ deox cover -html=FILE -o OUT     write a page of the sources with what ran and w
 deox fmt PATH...                 rewrite the .dx files at PATH (files or directories) in the canonical style; -l lists instead,
                                  -d prints what would change as a diff, and - formats standard input to standard output
 deox fix PATH...                 make the fixes the errors of the packages at PATH spell out; DIR/... for every package below DIR
-deox bind HEADER                 print the deoxlang declarations of a C header, read by clang: functions, structs, types, constants
+deox explain PATH                list what the checker decided that the source does not write: copies, kept parameters, asked bounds, adapters, and why
+deox bind HEADER                 print the deox declarations of a C header, read by clang: functions, structs, types, constants
 deox expand PATH NAME[TYPE]      print a function that walks the fields of a type as it is for TYPE, unrolled, and check it
 deox web PATH                    build the program for wasi/wasm32 into a directory with a page that runs it in a browser: app.wasm, deox_host.js, index.html
 deox get DIR                     fetch the git dependencies of the module above DIR and write deox.lock and deox.sum
 deox mod tidy DIR                drop the requirements nothing imports, then fetch; mod verify DIR checks deox.sum;
                                  mod download fetches what deox.lock pins, mod vendor copies it under vendor/, mod graph and mod why PKG explain it,
                                  mod allow writes an allow line for each dependency with what it uses
-deox audit DIR                   list what each module of the build of the package at DIR uses: files, network, processes, C, unsafe; -json
+deox audit DIR                   list what each module built for DIR uses: files, network, environment, processes, clock, randomness, C, unsafe; -json
 deox doc PATH                    print the documentation of the package at PATH, or of one NAME in it; -html -o DIR writes a site
 deox prof FILE                   print a profile the program wrote (DEOX_CPUPROFILE, DEOX_MEMPROFILE): -tree, -collapsed, -html OUT
 deox lsp                         serve the Language Server Protocol on standard input and output
@@ -265,6 +273,9 @@ tree-sitter grammar, are in [`editors/`](editors/README.md). They use
 `deox lsp`.
 
 ## More
+
+- [docs/quantum-safety.md](docs/quantum-safety.md): `quantum/owned` provides
+  move-only simulated registers, unitary program capabilities and checked effects.
 
 - [docs/implementation.md](docs/implementation.md): the layout of the
   repository and the status of each part, plus debugging, profiling,

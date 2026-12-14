@@ -33,7 +33,7 @@ func (g *Gen) staticFuncs(p *types.Package) map[*types.Func]bool {
 			}
 			if v.Kind() == reflect.Ptr && v.Elem().Kind() == reflect.Struct {
 				switch x := v.Interface().(type) {
-				case *ast.FuncLit, *ast.SendStmt, *ast.SelectStmt, *ast.CmdLit:
+				case *ast.FuncLit, *ast.SendStmt, *ast.SelectStmt, *ast.CmdLit, *ast.CollectionLit:
 					leaf = false
 				case *ast.UnaryExpr:
 					if x.Op == token.LARROW {

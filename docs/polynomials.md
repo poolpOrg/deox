@@ -89,12 +89,12 @@ variables as polynomials of polynomials, as PARI and SymPy's `dmp_` do;
 BPSW as the primality test whose answer is the same on every machine;
 SymPy's and PARI's results as the references. What does not: a
 modulus that lives in a global (NTL) or only in values (PARI, Nemo),
-since deoxlang's `ring` asks for `T.zero()` and `T.one()`, which have
+since deox's `ring` asks for `T.zero()` and `T.one()`, which have
 no value to read a modulus from.
 
 ## The design
 
-Two new packages, written in deoxlang over bigint, with no compiler
+Two new packages, written in deox over bigint, with no compiler
 change foreseen:
 
 - `std/math/ntheory`: the integers modulo n, `Mod[M]`, and the number
@@ -178,7 +178,7 @@ the common case and much faster:
   chooses the number cannot predict its bases, where BPSW's are public.
   Each says when to use the other.
 - `next_prime(n)`, `prev_prime(n)`; `primes_below(n: u64) -> List[u64]`
-  by a segmented sieve of Eratosthenes; `random_prime(bits: size) ->
+  by a segmented sieve of Eratosthenes; `random_prime(bits: int) ->
   bigint.Int`, drawn by bigint's `random_bits` from the operating
   system's generator and tested by `is_prime`.
 - `factor(n: bigint.Int) -> List[(bigint.Int, u32)]`: the prime
@@ -223,12 +223,12 @@ entries. A trial of this shape builds and runs today: `(x + 1)(x - 1)`
 over `bigint.Int`, `x^3` over `Rational`, and `x^2` over `Poly[int]`.
 
 - Construction: `poly.of[T](cs: []T)` (trailing zeros dropped),
-  `poly.x[T]()`, `constant(c: T)`, `monomial(c: T, n: size)`,
+  `poly.x[T]()`, `constant(c: T)`, `monomial(c: T, n: int)`,
   `from_roots(rs: []T)`.
 - Reading: `degree() -> int`, -1 for the zero polynomial, as PARI's
   and FLINT's are, so that `deg(p * q) == deg(p) + deg(q)` holds when
   neither is zero and loops bound by the degree need no `Option`;
-  `coeff(i: size) -> T`, zero past the degree; `lead() -> T`;
+  `coeff(i: int) -> T`, zero past the degree; `lead() -> T`;
   `is_zero()`, `is_monic()`.
 - Arithmetic: `+`, `-`, `*`, unary `-`, `pow(n: u64)` for `**`, and
   `scale(c: T)` for a coefficient beside a polynomial. Multiplication
@@ -237,7 +237,7 @@ over `bigint.Int`, `x^3` over `Rational`, and `x^2` over `Poly[int]`.
 - `eval(x: T) -> T` by Horner, `compose(q: Poly[T])`, `derivative()`,
   and `map[U](f)` to change the coefficient ring, reducing a
   polynomial over the integers modulo p, or evaluating one over the
-  rationals in `f64`. A ring has no conversion from `int`, so the
+  rationals in `float`. A ring has no conversion from `int`, so the
   derivative's `i * c` is `c` added to itself by doubling.
 - Division by functions bounded by `field`, not by methods:
   `div_rem[T: field](a, b) -> (Poly[T], Poly[T])`, Euclid's division by
@@ -250,7 +250,7 @@ over `bigint.Int`, `x^3` over `Rational`, and `x^2` over `Poly[int]`.
   subresultant remainder sequence, whose divisions are exact; a modular
   gcd if step 3 finds the subresultants too slow. `resultant` and
   `discriminant` from the same sequence.
-- `format()` writes `x**3 - 2*x + 1`: deoxlang's `**`, as SymPy's `str`
+- `format()` writes `x**3 - 2*x + 1`: deox's `**`, as SymPy's `str`
   writes it, so a printed polynomial pastes back into a program.
   `format_in(var: string)` names the variable. The coefficients are
   written with their own `format`. One whose text starts with `-` gives
@@ -325,7 +325,7 @@ poly: factor_mod needs a prime modulus, and 15 is not one
 - **Binding PARI or FLINT through the FFI.** PARI is GPL and FLINT
   LGPL, both assume a C toolchain and GMP on every target, and the
   results would not be the same bits under both backends and on every
-  target. std's other numbers are deoxlang; these are too.
+  target. std's other numbers are deox; these are too.
 - **A sparse univariate type.** It wins for `x^1000000 + 1`, which is
   rare outside cryptography, whose rings Z_q[x]/(x^n + 1) are dense
   anyway. Several variables are `Poly[Poly[T]]`, or `MPoly`, the
@@ -510,11 +510,17 @@ cleared before it is made. Every test runs under both backends.
    - **The factors' order.** Factors come by degree, then by their
      coefficients from the highest down, an order of this package's.
      The tests sort SymPy's lists the same way.
-   - **Real roots.** One Descartes test, on any rational interval
-     through the Möbius map, serves both isolation (bisection from
-     Cauchy's bound) and refinement. So an endpoint that is another
-     root, a midpoint met earlier, needs no care. `real_roots` gives
-     the distinct roots, without multiplicities.
+   - **Real roots.** A Descartes test, on any rational interval
+     through the Möbius map, isolates them (bisection from Cauchy's
+     bound). Refinement needs less: an isolating interval of the
+     square-free part holds one simple root, so the half whose ends
+     differ in sign holds it, and the sign of h(p/q) is that of
+     q^n h(p/q), Horner's rule in integers. An end that is another
+     root, a midpoint met earlier, has sign zero, and the other end is
+     compared then. The Descartes test, at each step, made refining
+     Wilkinson's ten roots to 10^-25 take 47 s; the sign takes 47 ms,
+     with the same intervals. `real_roots` gives the distinct roots,
+     without multiplicities.
 
    The tests:
    - std/math/poly/factor_test.dx holds known answers: the
@@ -576,7 +582,7 @@ cleared before it is made. Every test runs under both backends.
   and a ring of the program's own may not. Step 3 adds it where the
   evaluator allows, and `scale` and `constant` otherwise.
 - **Complex roots.** All roots of a polynomial over the floats, by
-  Aberth's iteration over `Complex[f64]`, as NumPy's `roots` gives (by
+  Aberth's iteration over `Complex[float]`, as NumPy's `roots` gives (by
   eigenvalues). Small, numeric, and unlike the rest of this page not
   exact.
 - **`bigint.Int.is_prime` and `ntheory.is_prime`.** Two primality tests

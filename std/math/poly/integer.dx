@@ -17,14 +17,14 @@ pub fn content(p: Poly[bigint.Int]) -> bigint.Int {
 /// SymPy's primitive().
 pub fn primitive_part(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
     let g = content(p)
-    if g.is_zero() || g == bigint.one() { return p.copy() }
-    let mut v = List[bigint.Int]()
+    if g.is_zero() || g == bigint.one() { return p }
+    let mut v = [bigint.Int][]
     for c in p.cs { v.push(c.div_trunc(g)) }
     return from_list(v)
 }
 
 fn positive_lead(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
-    return if p.lead().sign() < 0 { p.neg() } else { p.copy() }
+    return if p.lead().sign() < 0 { p.neg() } else { p }
 }
 
 /// The greatest common divisor of a and b over the integers, its
@@ -54,7 +54,7 @@ pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -> Poly[bigint.Int] {
             return constant(c)
         }
         let d = g.mul(h.pow(delta))
-        let mut v = List[bigint.Int]()
+        let mut v = [bigint.Int][]
         for k in r.cs { v.push(k.div_trunc(d)) }
         x = y
         y = from_list(v)
@@ -75,7 +75,7 @@ fn rationals(p: Poly[bigint.Int]) -> Poly[rational.Rational] {
 
 fn integer(r: rational.Rational) -> bigint.Int {
     if !r.is_integer() { panic(f"poly: {r} is not an integer") }
-    return r.num().copy()
+    return r.num()
 }
 
 /// The resultant of a and b over the integers, an integer: computed
@@ -85,6 +85,4 @@ pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -> bigint.Int {
 }
 
 /// The discriminant of p over the integers, an integer.
-pub fn discriminant_int(p: Poly[bigint.Int]) -> bigint.Int {
-    return integer(discriminant(rationals(p)))
-}
+pub fn discriminant_int(p: Poly[bigint.Int]) -> bigint.Int => integer(discriminant(rationals(p)))

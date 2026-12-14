@@ -1,0 +1,36 @@
+// A let of a value reached inside a temporary, an element of a call's
+// result or a field of one, takes a copy, and the temporary is dropped
+// with the statement.
+import "strings"
+
+struct P {
+    name: string
+    items: List[string]
+}
+
+fn inputs() -> List[string] {
+    let mut xs = [string][]
+    for i in 0..6 {
+        xs.push(f"input number {i}")
+    }
+    return xs
+}
+
+fn mk(n: int) -> P => P{ name: f"p{n}", items: inputs() }
+
+fn field(k: string) -> string {
+    let f = strings.split(k, " ")[1]
+    return f
+}
+
+fn main() {
+    let mut total = 0
+    for i in 0..50 {
+        let data = inputs()[5]
+        let name = mk(i).name
+        let item = mk(i).items[2]
+        let (a, b) = (inputs()[0], mk(i).name)
+        total += data.len() + name.len() + item.len() + a.len() + b.len() + field("left right").len()
+    }
+    println(f"{total} {field("one two three")}")
+}

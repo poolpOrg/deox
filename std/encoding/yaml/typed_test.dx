@@ -1,25 +1,27 @@
 import "strings"
 
 struct Step {
-    name: Option[string]
-    uses: Option[string]
-    run: Option[string]
-    with: Value
+    name: string?
+    uses: string?
+    run: string?
+    // with is a keyword, so the key is a tag's.
+    @tag("yaml", "with")
+    inputs: Value
 }
 
-fn (s: Step) to_yaml() -> Value { return to_value(s) }
-fn Step.decode_yaml(v: Value) -> Result[Step, Error] { return from_value(v) }
+fn (s: Step) to_yaml() -> Value => to_value(s)
+fn Step.decode_yaml(v: Value) -> Step! => from_value(v)
 
 struct Job {
     @tag("yaml", "runs-on")
     runs_on: string
     @tag("yaml", "timeout-minutes")
-    timeout: Option[int]
+    timeout: int?
     steps: List[Step]
 }
 
-fn (j: Job) to_yaml() -> Value { return to_value(j) }
-fn Job.decode_yaml(v: Value) -> Result[Job, Error] { return from_value(v) }
+fn (j: Job) to_yaml() -> Value => to_value(j)
+fn Job.decode_yaml(v: Value) -> Job! => from_value(v)
 
 struct Workflow {
     name: string
@@ -27,7 +29,7 @@ struct Workflow {
     on: Value
     jobs: Value
     @tag("yaml", "-")
-    path: Option[string]
+    path: string?
 }
 
 let workflow = r"
@@ -47,29 +49,29 @@ jobs:
           go test ./...
 "
 
-@test fn a_github_actions_workflow() -> Result[(), Error] {
+@test fn a_github_actions_workflow() -> ()! {
     let w = decode[Workflow](workflow)?
     assert(w.name == "ci" && w.path.is_none(), "the name, and a field the tag leaves out")
     let branches = match w.on.get("push") {
-        Some(p) => p.copy()
+        Some(p) => p
         None    => panic("no push")
     }
     assert(show(branches) == "{\"branches\": [\"main\"]}", "on is the string key on")
     let test = match w.jobs.get("test") {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => panic("no test job")
     }
     let job = from_value[Job](test)?
     assert(job.runs_on == "ubuntu-latest" && (job.timeout or 0) == 30 && job.steps.len() == 2, "a tagged key, an Option and a List of structs")
     let second = job.steps.get(1) or panic("no second step")
-    assert((second.run.copy() or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.with.is_null(), "an Option absent, and a Value that is null")
+    assert((second.run or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.inputs.is_null(), "an Option absent, and a Value that is null")
     return Ok
 }
 
-@test fn a_struct_is_written_and_read_back() -> Result[(), Error] {
-    let mut steps = List[Step]()
-    steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), with: Value.Null })
-    steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, with: parse("path: ~/.cache\nkey: 'on'")? })
+@test fn a_struct_is_written_and_read_back() -> ()! {
+    let mut steps = [Step][]
+    steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), inputs: Value.Null })
+    steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, inputs: parse("path: ~/.cache\nkey: 'on'")? })
     let job = Job{ runs_on: "ubuntu-latest", timeout: None, steps: steps }
     let out = encode(job)
     let want = "runs-on: ubuntu-latest\nsteps:\n  - name: lint\n    run: |\n      make lint\n    with: null\n  - uses: actions/cache@v4\n    with:\n      path: ~/.cache\n      key: \"on\"\n"
@@ -80,7 +82,7 @@ jobs:
 }
 
 struct Limits {
-    cpu: f64
+    cpu: float
     replicas: i64
     names: List[string]
     enabled: bool
@@ -92,14 +94,14 @@ struct Hidden {
 }
 
 // decode[T](text) is refused with exactly want.
-fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string, want: string) {
+fn mismatch[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string, want: string) {
     match decode[T](text) {
         Ok(_)  => panic(f"{text} was decoded; want {want}")
         Err(e) => assert(e.message() == want, f"{text}: {e.message()}, not {want}")
     }
 }
 
-@test fn an_error_names_the_key_and_its_line() -> Result[(), Error] {
+@test fn an_error_names_the_key_and_its_line() -> ()! {
     let l = decode[Limits]("cpu: 2\nreplicas: 3\nnames: [a]\nenabled: true")?
     assert(l.cpu == 2.0 && l.replicas == 3 as i64, "an Int is taken as an f64")
     mismatch[Limits]("cpu: 1.5\nreplicas: 2.5\nnames: []\nenabled: true", "yaml: line 2: replicas is a float where an integer was wanted")
@@ -111,4 +113,31 @@ fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[
     mismatch[Limits]("- 1", "yaml: the document is a sequence where a mapping was wanted")
     mismatch[Hidden]("secret: 1", "yaml: - is a field left out by its yaml tag, and only an Option or a List can be decoded without a key")
     return Ok
+}
+
+// A field of f64 is taken as one of float is (#955): the same text,
+// and the same numbers back.
+struct Floats {
+    one: float
+    maybe: float?
+    none: float?
+    many: List[float]
+}
+
+struct Sized {
+    one: f64
+    maybe: f64?
+    none: f64?
+    many: List[f64]
+}
+
+@test fn an_f64_field_is_a_float_field() -> ()! {
+    let f = Floats{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let s = Sized{ one: 1.5, maybe: Some(-0.25), none: None, many: [2.0, 1e-3, 3.25] }
+    let text = encode(s)
+    assert(text == encode(f), f"an f64 struct is written as {text}, and the float one as {encode(f)}")
+    let back = decode[Sized](text)?
+    assert(back.one == 1.5 && back.maybe == Some(-0.25 as f64) && back.none == None, "the f64 fields decoded")
+    assert(back.many.len() == 3 && back.many[1] == 1e-3 && back.many[2] == 3.25, "the list of f64 decoded")
+    return Ok(())
 }

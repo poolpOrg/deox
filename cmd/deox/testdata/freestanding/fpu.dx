@@ -16,5 +16,5 @@ fn main() {
         sum += x
         x = x * 1.5
     }
-    print(f"fpu {sum > 56.0} {sum < 57.0}")
+    println(f"fpu {sum > 56.0} {sum < 57.0}")
 }

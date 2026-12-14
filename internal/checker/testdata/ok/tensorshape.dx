@@ -7,11 +7,11 @@ fn main() {
     let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
     let w = tensor.full[f32]([3, 2], 0.5)
     let y = x.matmul(w)
-    print(f"{y.shape_text()} {y.at([1, 0])}")
-    print(f"{y}")
+    println(f"{y.shape_text()} {y.at([1, 0])}")
+    println(f"{y}")
     let b = tensor.ones[f32]([3])
-    print(f"{x + b}")
+    println(f"{x + b}")
     let c = tensor.ones[f32]([2])
     let z = x + c
-    print(f"{z}")
+    println(f"{z}")
 }

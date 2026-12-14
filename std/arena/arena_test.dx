@@ -78,7 +78,7 @@ fn chain(a: Arena, n: int) -> Option[borrow Named] {
     if n == 0 { return None }
     let next = chain(a, n - 1)
     let i = n - 1
-    return Some(a.make(Named{ name: f"node {i}", tags: List.filled((i % 4) as size, i), next: next }))
+    return Some(a.make(Named{ name: f"node {i}", tags: List.filled((i % 4) as int, i), next: next }))
 }
 
 fn tag_sum(n: Option[borrow Named]) -> int {
@@ -122,9 +122,7 @@ fn root_of(v: borrow Vertex) -> int {
     }
 }
 
-fn visit(v: borrow Vertex) {
-    v.seen += 1
-}
+fn visit(v: borrow Vertex) => v.seen += 1
 
 @test fn mut_fields_make_cycles() {
     with a = new() {
@@ -180,7 +178,7 @@ fn value(e: borrow Expr, x: int) -> int {
 }
 
 fn names(e: borrow Expr) -> string {
-    if let Var(name) = e { return name.copy() }
+    if let Var(name) = e { return name }
     if let Add(l, r) = e { return names(l) + names(r) }
     if let Mul(l, r) = e { return names(l) + names(r) }
     return ""
