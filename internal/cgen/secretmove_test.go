@@ -258,6 +258,12 @@ func secretMoveProbe(t *testing.T, c string) string {
 	// its CFA, the stage's stack pointer at the call, for scan to count
 	// live from (#1771), and keeps a frame of its own for it.
 	bridge := regexp.MustCompile(`(?m)^(\S+ dxb_\d+_dxf_scan__[A-Za-z0-9_]*\([^)\n]*\)) \{ (.*) \}$`)
+	if strings.Contains(c, "DX_IR_FN ") && !bridge.MatchString(c) {
+		// The LLVM backend's C, with no bridge of scan's that the
+		// pattern knows: scan would count live from its own CFA, and
+		// the bridge's frame as live, without a word of it.
+		t.Fatalf("no C bridge of scan's in the LLVM backend's C: the pattern no longer matches bridgeFor's")
+	}
 	c = bridge.ReplaceAllString(c, "__attribute__((noinline)) $1 { sm_bridge_cfa = (uintptr_t)__builtin_dwarf_cfa(); $2 }")
 	at := strings.Index(c, "\nstatic ")
 	return c[:at] + "\n" + secretMoveC + c[at:]
