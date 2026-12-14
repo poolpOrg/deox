@@ -843,7 +843,7 @@ func (info *Info) holderAt(d ast.Decl, v *types.Var, from, pos token.Pos) *types
 // itself, which copied the buffer away from it. A change of v before
 // from shared nothing yet.
 func (info *Info) releasedBefore(d ast.Decl, v *types.Var, from, pos token.Pos) bool {
-	for _, ch := range info.Changes[v] {
+	for ch := range info.Changes[v] {
 		if ch.Offset > from.Offset && ch.Offset < pos.Offset {
 			return true
 		}
