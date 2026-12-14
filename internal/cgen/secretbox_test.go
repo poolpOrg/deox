@@ -67,10 +67,10 @@ fn words_of(b: u64) -> [60]Secret[u64] {
 
 // An element read out of a call's result, a trivial secret array
 // (curve25519's fe_is_negative reads fe_bytes(x)[0]): the copy it is
-// read from holds all of it, and is wiped (#1624). Two copies stay in
-// the live frames on both backends, the ones the array is returned by
-// value through; the test does not hold this stage's frames to clean
-// yet (#1624).
+// read from holds all of it, and is wiped where the statement ends
+// (#1624). Under C that leaves the live frames clean at -O2; under LLVM
+// the array's way back through the return keeps copies, and the test
+// holds this stage and the next to clean frames under C alone (#1624).
 @noinline fn index_call_stage(b: u64) -> (u64, int, u64) {
     let mut c = mk(b)
     discard note(&c)
@@ -91,7 +91,7 @@ fn sum_from(s: []Secret[u64], b: u64, at: int) -> int {
 // A slice of a call's result, used within its statement: passed to a
 // call, and walked by a for, whose statement ends after the loop. The
 // copy it is a view of is wiped where that statement ends, as an
-// element's is; the return slots stay (#1624).
+// element's is: clean under C at -O2, and under LLVM not yet (#1624).
 @noinline fn slice_call_stage(b: u64) -> (u64, int, u64) {
     let mut c = mk(b)
     discard note(&c)
@@ -206,7 +206,9 @@ func TestSecretBoxMoves(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^(\w+) source (\d+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^(\w+) returned (\d+) (\d+) (\d+)$`)
-	check := func(t *testing.T, bin string, framesClean bool) {
+	// llvm says the build is the LLVM backend's: the index and slice
+	// stages' frames are held under C alone (below).
+	check := func(t *testing.T, bin string, framesClean, llvm bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
@@ -223,7 +225,7 @@ func TestSecretBoxMoves(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
 				}
-				if framesClean && live != 0 && m[1] != "index" && m[1] != "slice" {
+				if framesClean && live != 0 && !(llvm && (m[1] == "index" || m[1] == "slice")) {
 					t.Errorf("%s: once what held it is dropped, %d of the key's words are left in the live frames", m[1], live)
 				}
 				seen++
@@ -249,7 +251,7 @@ func TestSecretBoxMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2")
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2", false)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -260,7 +262,7 @@ func TestSecretBoxMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2")
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2", true)
 		})
 	}
 }

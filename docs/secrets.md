@@ -1311,9 +1311,11 @@ Each step stands alone, with its own test:
       compiler may keep that argument's area; the compilers above do
       not, and step 3 is to pass these by address too. And a
       secret-holding value returned by value goes through return
-      slots the compilers make, one in the caller's frame, which
-      both backends keep (#1624: `curve25519`'s `fe_is_negative`
-      reads an element of the array a call returns). At `-O0` every C
+      slots the compilers make: under C at `-O2` those of an element
+      or a slice read out of a call's result leave nothing once the
+      copy read from is wiped, but under LLVM they stay in the
+      caller's frame (#1624: `curve25519`'s `fe_is_negative` reads an
+      element of the array a call returns). At `-O0` every C
       compiler keeps copies of its own. All of these are the scrub's,
       when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
