@@ -3,6 +3,7 @@ package cgen
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -24,9 +25,11 @@ struct Cipher {
 
 fn mk(name: string) -> Cipher => Cipher{ keys: Keys{ k: [4]u64{} }, name: name }
 
+@nopanic fn low(x: u8) -> u8 => x & 1
+
 fn main() {
     let c = mk("a")
-    println(c.name)
+    println(f"{c.name} {low(3)}")
 }
 `
 
@@ -86,10 +89,14 @@ func TestScrubMarkWidth(t *testing.T) {
 
 // runtimeExtern is a runtime global's declaration in its headers:
 // extern [__thread] [const] TYPE[ *] NAME;
-var runtimeExtern = regexp.MustCompile(`extern\s+(?:__thread\s+)?(?:const\s+)?([A-Za-z_]\w*)\s*(\*?)\s*(dx_\w+)\s*;`)
+var runtimeExtern = regexp.MustCompile(`extern\s+(__thread\s+)?(?:const\s+)?([A-Za-z_]\w*)\s*(\*?)\s*(dx_\w+)\s*;`)
+
+// irDeclared is a runtime global's declaration in the backend's Go
+// source, "@dx_NAME = external ...".
+var irDeclared = regexp.MustCompile(`"@(dx_\w+) = external`)
 
 // irExtern is the IR's declaration of an external global.
-var irExtern = regexp.MustCompile(`(?m)^@(dx_\w+) = external (?:thread_local )?(?:global|constant) (\S+)$`)
+var irExtern = regexp.MustCompile(`(?m)^@(dx_\w+) = external (thread_local )?(?:global|constant) (\S+)$`)
 
 // TestRuntimeGlobalWidths holds every runtime global the LLVM backend
 // declares, on every target it builds for, to the width of its C
@@ -99,19 +106,54 @@ var irExtern = regexp.MustCompile(`(?m)^@(dx_\w+) = external (?:thread_local )?(
 // neighbour on every 32-bit target; nothing compared the two sides. A
 // runtime global the headers do not declare fails too.
 func TestRuntimeGlobalWidths(t *testing.T) {
-	decls := map[string]string{}
-	for _, h := range []string{"runtime/deox_core.h", "runtime/deox.h", "runtime/deox_free.h"} {
-		src, err := os.ReadFile(h)
+	// What a target's C sees: deox.h for a hosted runtime, deox_free.h
+	// for the freestanding one that wasm and none build with; each with
+	// its C type and whether it is __thread, which a name can be in one
+	// and not the other (dx_scrub_low).
+	type cdecl struct {
+		ctype string
+		tls   bool
+	}
+	read := func(headers ...string) map[string]cdecl {
+		decls := map[string]cdecl{}
+		for _, h := range headers {
+			src, err := os.ReadFile(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range runtimeExtern.FindAllStringSubmatch(string(src), -1) {
+				d := cdecl{ctype: m[2], tls: m[1] != ""}
+				if m[3] == "*" {
+					d.ctype = "ptr"
+				}
+				decls[m[4]] = d
+			}
+		}
+		return decls
+	}
+	hosted := read("runtime/deox_core.h", "runtime/deox.h")
+	free := read("runtime/deox_core.h", "runtime/deox_free.h")
+	// The runtime globals the backend can declare, from its own source:
+	// each must be seen on some target, so that none goes unchecked.
+	required := map[string]bool{}
+	gens, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range gens {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range runtimeExtern.FindAllStringSubmatch(string(src), -1) {
-			if m[2] == "*" {
-				decls[m[3]] = "ptr"
-			} else {
-				decls[m[3]] = m[1]
-			}
+		for _, m := range irDeclared.FindAllStringSubmatch(string(src), -1) {
+			required[m[1]] = true
 		}
+	}
+	if len(required) < 4 {
+		t.Fatalf("only %d runtime globals found in the backend's source: the scan no longer reads it", len(required))
 	}
 	width := func(ctype string, ptrBits int) string {
 		switch ctype {
@@ -146,25 +188,32 @@ func TestRuntimeGlobalWidths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tgt, err)
 		}
+		decls := hosted
+		if tg.FreeRuntime() {
+			decls = free
+		}
 		for _, m := range irExtern.FindAllStringSubmatch(ll, -1) {
-			name, ir := m[1], m[2]
+			name, tls, ir := m[1], m[2] != "", m[3]
 			if strings.HasPrefix(ir, "[") {
 				continue // an array whose length the IR does not know: the coverage counters
 			}
 			seen[name] = true
-			ctype, ok := decls[name]
+			d, ok := decls[name]
 			if !ok {
 				t.Errorf("%s: @%s is declared %s in the IR and nowhere in the runtime's headers", tgt, name, ir)
 				continue
 			}
-			if want := width(ctype, tg.PointerBits()); ir != want {
-				t.Errorf("%s: @%s is %s in the IR, and %s (%s) in the runtime", tgt, name, ir, ctype, want)
+			if want := width(d.ctype, tg.PointerBits()); ir != want {
+				t.Errorf("%s: @%s is %s in the IR, and %s (%s) in the runtime", tgt, name, ir, d.ctype, want)
+			}
+			if tls != d.tls {
+				t.Errorf("%s: @%s is thread_local %v in the IR, and __thread %v in the runtime", tgt, name, tls, d.tls)
 			}
 		}
 	}
-	// The program reaches the stack check and the scrub on some target
-	// at least: an empty sweep would pass every target unseen.
-	for _, name := range []string{"dx_scrub_low", "dx_stack_mask", "dx_stack_limit"} {
+	// Every runtime global the backend can declare is declared on some
+	// target: an empty sweep would pass every target unseen.
+	for name := range required {
 		if !seen[name] {
 			t.Errorf("no target's IR declares @%s: the test no longer sees what it checks", name)
 		}
