@@ -52,13 +52,15 @@ var operandForms = []operandForm{
 // %[2]s for its condition and %[3]d for the case's number; pkg places
 // it at package level instead of in a case function; twice runs the
 // case twice (a generic at two types); prints says the position prints
-// "t N" when the condition holds.
+// "t N" when the condition holds; ret makes the case function return
+// the condition, which main tests.
 type operandPosition struct {
 	name   string
 	body   string
 	pkg    bool
 	twice  bool
 	prints bool
+	ret    bool
 }
 
 var operandPositions = []operandPosition{
@@ -69,6 +71,8 @@ var operandPositions = []operandPosition{
 	{name: "an argument", body: "    discard take(%[1]s)\n"},
 	{name: "a short-circuit operand", body: "    if true && %[2]s { println(\"t %[3]d\") }\n", prints: true},
 	{name: "a closure's body", body: "    let c = fn() -> bool => %[2]s\n    if c() { println(\"t %[3]d\") }\n", prints: true},
+	{name: "an assignment's right side", body: "    let mut v = false\n    v = %[2]s\n    if v { println(\"t %[3]d\") }\n", prints: true},
+	{name: "a return", body: "    return %[2]s\n", prints: true, ret: true},
 	{name: "a package-level let", pkg: true},
 	{name: "a generic at two types", twice: true},
 }
@@ -146,6 +150,9 @@ func operandsProgram(only func(form, pos int) bool) (src, want string, names map
 				fmt.Fprintf(&decls, "fn case_%d[T](v: T) {\n    discard take(v)\n    discard take(%s)\n}\n\n", n, e)
 				fmt.Fprintf(&body, "    println(\"case %d\")\n    case_%d(1)\n    case_%d(\"s\")\n", n, n, n)
 				runs *= 2
+			case pos.ret:
+				fmt.Fprintf(&decls, "fn case_%d() -> bool {\n%s}\n\n", n, fmt.Sprintf(pos.body, e, cond, n))
+				fmt.Fprintf(&body, "    println(\"case %d\")\n    if case_%d() { println(\"t %d\") }\n", n, n, n)
 			default:
 				fmt.Fprintf(&decls, "fn case_%d() {\n%s}\n\n", n, fmt.Sprintf(pos.body, e, cond, n))
 				fmt.Fprintf(&body, "    println(\"case %d\")\n    case_%d()\n", n, n)
