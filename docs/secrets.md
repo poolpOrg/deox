@@ -581,8 +581,8 @@ the plaintext in freed heap blocks.
 | iterated | none | LentLets keys: returned, live; BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
 | matched, destructured | none | LentLets array: returned, live | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
 | `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
-| an interface method | none | Flows iface: live at -O2 | Flows cipher_iface: live at -O2 | none |
-| a generic at the type | none | Flows generic: live at -O2 | GenericWipes: the wipe log | none |
+| an interface method | none | Flows iface: live | Flows cipher_iface: live at -O2 | none |
+| a generic at the type | none | Flows generic: live | GenericWipes: the wipe log | none |
 | a List, a Map | none | CellsWiped list: returned; CollectionWipes: the wipe log | MoveLeavesNothing list, LentLets map: returned, live | none |
 | a tuple | none | ResultSlot tuple: returned, live | none | none |
 | an array element | none | BoxMoves index: returned; live under C | none | none |
@@ -1579,8 +1579,10 @@ Each step stands alone, with its own test:
       since #1743, whose source slot the capture now wipes as a move
       does, an owned parameter's among them. A plain struct of secrets
       passed through an interface method, as its argument and as its
-      result, is held to it on both backends at `-O2`, as a cipher is,
-      since #1762: the copy an argument
+      result, is held to it on both backends since #1762, at `-O2`
+      and, since the scan counts the live frames from its caller's
+      (#1769, #1780), at `-O0` too; a cipher at `-O2`: the copy an
+      argument
       is pinned in for the call (`pinNow`), the by-value wrapper's
       borrowed parameter and the method table's entry's own copy of
       it are wiped once the call has returned, and under LLVM the slot
