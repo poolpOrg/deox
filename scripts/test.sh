@@ -923,9 +923,11 @@ job_ct_msan() {
 			echo "this runner cannot check the 512-bit kernels: its CPU lacks some of $ct_wide" >&2
 			return 1
 		fi
-		echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here"
 		allowed='^TestCtMsan/planted: ctr512 runs only where'
-		if ! grep -qw vaes <<< "$flags"; then
+		if grep -qw vaes <<< "$flags"; then
+			echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here, the 256-bit ones are"
+		else
+			echo "::warning title=AES-GCM widths::this runner's CPU has no VAES: neither the 512-bit nor the 256-bit kernels are checked here"
 			allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
 		fi
 		DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m

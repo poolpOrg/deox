@@ -821,6 +821,16 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		t := g.subst(v.Type)
 		cv, pre := g.fn.letVar, g.fn.letVar != nil
 		g.fn.letVar = nil
+		if !pre && s.Value != nil && g.letInPlace(v, t, s.Value) {
+			// A borrow of a trivial aggregate that nothing changes while
+			// it lives, as the checker found (#1775): the address of
+			// what it reads, read through, with no copy to make or wipe.
+			g.fn.varN++
+			cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN), typ: t, ptr: true}
+			g.w("%s *%s = &%s;", g.cType(t), cv.name, g.readPlace(s.Value))
+			g.fn.vars[v] = cv
+			return
+		}
 		if !pre {
 			cv = g.newLocal(v, t)
 		}
@@ -4191,6 +4201,21 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 
 // variantValue builds an enum value.
 func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool) string {
+	v := g.variantValue0(vi, args, consume)
+	if en := g.subst(vi.Enum); consume && len(args) > 0 && wipesPassedCopy(en) {
+		// A variant built around a large secret payload, Some(words(b)),
+		// is built in a temporary and copied where it goes: gcc 16 kept
+		// that temporary at -O2 beside the variable it was copied into.
+		// Wiped where the statement ends, as a moved value's is (#1725).
+		// Only enums: a struct or an array literal of secrets, a field
+		// element returned by its arithmetic, keeps today's code, which
+		// a wipe per operation would cost the curves (#1725, group 3).
+		g.moveWipeTemp(v, en)
+	}
+	return v
+}
+
+func (g *Gen) variantValue0(vi *checker.VariantInfo, args []string, consume bool) string {
 	en := g.subst(vi.Enum).(*types.Named)
 	v := vi.Variant
 	ct := g.cType(en)
@@ -6087,6 +6112,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if v != nil {
 			g.declareParam(v, cname, p)
 		}
+		if p.Mode == ast.Borrow && wipesPassedCopy(g.subst(p.Type)) {
+			// A closure takes its parameters by value, through a
+			// function value: one that holds a secret in a large
+			// aggregate is the C ABI's copy, in the caller's argument
+			// area, wiped where the closure ends; clang 23 kept it at
+			// -O2 (#1725).
+			g.addLentWipe(cname, g.subst(p.Type))
+		}
 	}
 	if lit.Expr != nil {
 		g.at(lit.Expr.Pos())
@@ -6961,4 +6994,68 @@ func (g *Gen) makesCall(e ast.Expr) bool {
 		}
 	})
 	return found
+}
+
+// letInPlace reports whether the let of v, of type t, binds the address
+// of what value reads rather than a copy of it (#1775). The checker
+// decides whether the let may borrow: v.Borrowed stays set only where
+// nothing this function does changes the place while v lives, and a
+// trivial aggregate falls back to a copy otherwise (copyBorrow). The
+// place is then reached from a local or a parameter, never a global,
+// which a callee may change unseen, nor through a handle or a pointer;
+// v lives in no frame slot and no closure captures it. Whether to use
+// the address is a matter of size alone: a copy reads the same, and is
+// cheaper under a pointer's size (ptrThreshold).
+func (g *Gen) letInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
+	if !v.Borrowed || !isTrivial(t) || sizeAtLeast(t) <= ptrThreshold || g.fn.frameVars[v] || g.captured(v) {
+		return false
+	}
+	e := value
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.Ident:
+			u, ok := g.info.Uses[x].(*types.Var)
+			return ok && u != nil && g.fn.vars[u] != nil && g.globalVar(u) == nil
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil || sel.Kind != checker.SelField || sel.Bits != nil || sel.Raw || sel.Derefs != 0 {
+				return false
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if g.info.IndexMuts[x] != nil || g.info.OpCalls[x] != nil {
+				return false
+			}
+			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
+				return false
+			}
+			switch u := types.Underlying(g.typeOf(x.X)).(type) {
+			case *types.Array:
+			case *types.Opaque:
+				if u.Name != "List" {
+					return false
+				}
+			default:
+				return false
+			}
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// captured reports whether a closure of the program captures v.
+func (g *Gen) captured(v *types.Var) bool {
+	if g.capturedVars == nil {
+		g.capturedVars = map[*types.Var]bool{}
+		for _, ci := range g.info.Closures {
+			for _, c := range ci.Captures {
+				g.capturedVars[c] = true
+			}
+		}
+	}
+	return g.capturedVars[v]
 }

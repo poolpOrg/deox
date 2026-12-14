@@ -288,10 +288,12 @@ fn main() {
 // into a temporary of the statement's, wiped where the statement ends;
 // that the C compiler builds the result there and keeps no copy of its
 // own is held by this test under the compilers it runs with, not by
-// construction (#1624). At -O0 a word is left that is no result's: the
-// last word a stage's check read, in the index stage's declassified
-// local under C, and under LLVM in a dead frame's slot that the scan's
-// frames cover and do not write. Linux only, as TestStackScrub.
+// construction (#1624). Under C at -O0 a word is left that is no
+// result's: the last word a stage's check read, in the index stage's
+// declassified local. Under LLVM every level is held: the word -O0 left
+// lay in the frame of the C bridge the IR calls scan through, a slot it
+// never writes, which the scan counts as its own since #1771. Linux
+// only, as TestStackScrub.
 func TestSecretResultSlot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -361,7 +363,7 @@ func TestSecretResultSlot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2")
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), true)
 		})
 	}
 }

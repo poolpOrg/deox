@@ -351,9 +351,11 @@ fn main() {
 // (secretFlowStages), on both backends at -O0 and -O2, under the C
 // compiler the run has, whose --version line it logs. It holds that the
 // words arrived whole and that the control's scan finds the words left
-// on purpose; what each stage leaves, live at its end and anywhere once
-// it has returned, is logged, not held, until the fixes it routes land.
-// Linux only, as TestStackScrub.
+// on purpose; that nothing of the key is left anywhere once each stage
+// has returned; and that the flows #1725 fixed leave nothing in the live
+// frames at the stage's end (heldFlows, heldAtO2). The scalar flows'
+// counts at the stage's end are logged: a Secret of a number is left to
+// the scrub. Linux only, as TestStackScrub.
 func TestSecretFlows(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -395,8 +397,21 @@ func TestSecretFlows(t *testing.T) {
 	// 1.3 KiB higher; closure_arg's word 58 lies in the same slot.
 	// Holding it at -O0 would take the scan not counting its own
 	// bridge's frame (sm_scan, #1754).
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true}
-	heldAtO2 := map[string]bool{"iface": true, "cipher_iface": true}
+	// An Option of one passed to a function, a builtin or a channel,
+	// and an enum's payload, are held at every level since group 4,
+	// and a closure's argument and a generic at the type at -O2: at
+	// -O0, clang keeps a copy of a closure's argument, and the LLVM
+	// build under clang leaves one word of each in the same dead slot
+	// as iface's. The scalar flows stay logged: a Secret of a number
+	// travels in registers and is not wiped copy by copy, the scrub
+	// taking it when the holder returns. The one word scalar_chan
+	// leaves at -O2, located on 2026-12-14, is key word 59, the last
+	// scalar the stage received, 96 to 552 bytes over sm_scan's frame
+	// pointer and above the scan's bridge: a copy in the holder's own
+	// frame or a register it saved, under gcc and clang on both
+	// backends, not a slot of the scan's (#1725).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true}
+	heldAtO2 := map[string]bool{"iface": true, "cipher_iface": true, "closure_arg": true, "generic": true}
 	const stages = 18
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
@@ -425,6 +440,13 @@ func TestSecretFlows(t *testing.T) {
 			}
 			if (heldFlows[m[1]] || (heldAtO2[m[1]] && strings.HasSuffix(t.Name(), "-O2"))) && live != 0 {
 				t.Errorf("%s: %s: %d of the key's words left in the live frames at the stage's end", t.Name(), m[1], live)
+			}
+			if m[4] != "0" || m[5] != "0" || m[6] != "0" {
+				// Once the stage has returned, its scrub has zeroed the
+				// frames it held the key in: nothing is left anywhere,
+				// a scalar's last copy, which the flows above log,
+				// included (#1725).
+				t.Errorf("%s: %s: once returned, %s of the key's words left in the live frames, %s in the dead stack and %s elsewhere", t.Name(), m[1], m[4], m[5], m[6])
 			}
 			t.Logf("%s: %s: live %d; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[1], live, m[4], m[5], m[6])
 		}
