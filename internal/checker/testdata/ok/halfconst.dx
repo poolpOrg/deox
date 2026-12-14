@@ -1,0 +1,18 @@
+// A constant given as a T that is f16 or bf16 in an instance is that
+// type's constant (#1644): a half float is no C scalar on every
+// target, and is not cast.
+
+pub fn one[T: numeric]() -> T => 1
+
+pub fn big[T: numeric]() -> T => 60000
+
+pub fn neg[T: numeric]() -> T {
+    let m: T = -2
+    return m
+}
+
+pub fn quarter[T: floating]() -> T => 0.25
+
+fn main() {
+    println(f"{one[f16]()} {one[bf16]()} {big[f16]()} {big[bf16]()} {neg[f16]()} {neg[bf16]()} {quarter[f16]()} {quarter[bf16]()}")
+}

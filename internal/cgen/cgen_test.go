@@ -722,6 +722,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3c01 3c00\n3f81 3f800001\ntrue true true inf -0\nsame\n",
 		},
 		{
+			// A constant given as an f16 or bf16 T (#1644).
+			file:    "halfconst.dx",
+			wantOut: "1 1 60000 59904 -2 -2 0.25 0.25\n",
+		},
+		{
 			file:    "floatbits.dx",
 			wantOut: "13835058055282163712 4607182418800017408 3217031168 0\n-2 -1.5\n-123.25\n9223372036854775808 3217031168 1\n",
 		},
@@ -2527,6 +2532,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
+		{file: "../checker/testdata/ok/halfconst.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},
