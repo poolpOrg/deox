@@ -273,7 +273,7 @@ func (e *effectsPass) instances() {
 				}
 				continue
 			}
-			e.typeArg(in.call, arg, want, tp, e.name(fn))
+			withWhere(in.ef.fd.obj, func() { e.typeArg(in.call, arg, want, tp, e.name(fn)) })
 		}
 	}
 }
