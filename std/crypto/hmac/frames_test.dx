@@ -3,7 +3,7 @@
 // and XORed with ipad and with opad as the inner and outer hashes
 // absorb it, and of the message, in the 64 KiB below, under SHA-256 and
 // SHA-512. Printed for testrun's TestCryptoFrames, which logs them for
-// every build and CPU mask; not asserted yet. The control
+// every build and CPU mask and holds them clean. The control
 // (frames.check) asserts that the read sees a plain function's frame.
 
 import "crypto/internal/frames"

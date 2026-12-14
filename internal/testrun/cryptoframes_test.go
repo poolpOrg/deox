@@ -22,20 +22,20 @@ var cryptoFrames = []struct {
 	pkg   string
 	rows  int
 	masks []string
-	// held: every row must be clean. poly1305's are since #1761, whose
-	// marks took the message's pieces its lanes left in the C fast
-	// build out of the dead stack; the rest are logged until #1760's
-	// step 3.
+	// held: every row must be clean. Every package's is, on every path,
+	// in both backends and builds, under gcc 16 and clang 23; poly1305's
+	// since #1761, whose marks took the message's pieces its lanes left
+	// in the C fast build out of the dead stack.
 	held bool
 }{
-	{"chacha20poly1305", 8, []string{"", "-avx512", "-avx512,-avx2", "none"}, false},
+	{"chacha20poly1305", 8, []string{"", "-avx512", "-avx512,-avx2", "none"}, true},
 	{"poly1305", 4, []string{"", "-avx512", "-avx512,-avx2", "none"}, true},
-	{"aesgcmsiv", 16, []string{"", "-avx512", "-vaes,-vclmul", "none"}, false},
-	{"hmac", 8, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, false},
-	{"hkdf", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, false},
-	{"pbkdf2", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, false},
-	{"x25519", 1, []string{"", "-adx,-bmi2", "none"}, false},
-	{"ed25519", 2, []string{"", "-adx,-bmi2", "none"}, false},
+	{"aesgcmsiv", 16, []string{"", "-avx512", "-vaes,-vclmul", "none"}, true},
+	{"hmac", 8, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, true},
+	{"hkdf", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, true},
+	{"pbkdf2", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, true},
+	{"x25519", 1, []string{"", "-adx,-bmi2", "none"}, true},
+	{"ed25519", 2, []string{"", "-adx,-bmi2", "none"}, true},
 }
 
 // TestCryptoFrames runs the frame tests of the cryptography other than
@@ -46,9 +46,9 @@ var cryptoFrames = []struct {
 // control must see a plain function's frame, deep and within 512 bytes
 // of the caller's frame (frames.check, its blind zone logged). Each package
 // in both backends, fast and release, under each CPU mask that moves it
-// between kernels. The rows are logged, and asserted clean for the
-// packages marked held, poly1305 since #1761: the rest are the table
-// the scrub's marks are chosen from (#1760, step 2). The C
+// between kernels. Every row is logged and asserted clean: a kernel
+// that leaves a key, a keyed state or an input in the dead stack below
+// the call fails it (#1760). The C
 // compiler is $CC, else cc: a cc first on PATH names clang.
 func TestCryptoFrames(t *testing.T) {
 	if testing.Short() {

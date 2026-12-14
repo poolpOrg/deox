@@ -1,8 +1,8 @@
 // What an agreement leaves in the stack below it, called from a function
 // that holds no secret (#1760): pieces of the secret scalar and of the
 // agreed secret, in the 64 KiB below. Printed for testrun's
-// TestCryptoFrames, which logs them for every build and CPU mask; not
-// asserted yet. The control (frames.check) asserts that the read sees
+// TestCryptoFrames, which logs them for every build and CPU mask
+// and holds them clean. The control (frames.check) asserts that the read sees
 // a plain function's frame.
 
 import "crypto/internal/frames"

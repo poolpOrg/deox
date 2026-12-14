@@ -2,8 +2,8 @@
 // function that holds no secret (#1760): pieces of the key, of the
 // message authentication and encryption keys derived for the nonce,
 // and of the plaintext, in the 64 KiB below. Printed for testrun's
-// TestCryptoFrames, which logs them for every build and CPU mask; not
-// asserted yet. The control (frames.check) asserts that the read sees
+// TestCryptoFrames, which logs them for every build and CPU mask
+// and holds them clean. The control (frames.check) asserts that the read sees
 // a plain function's frame.
 
 import "crypto/internal/frames"

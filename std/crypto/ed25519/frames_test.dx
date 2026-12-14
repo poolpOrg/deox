@@ -2,7 +2,7 @@
 // that holds no secret (#1760): pieces of the seed, of the secret scalar
 // and the prefix SHA-512 expands it to, of the nonce's hash and of the
 // message, in the 64 KiB below. Printed for testrun's TestCryptoFrames,
-// which logs them for every build and CPU mask; not asserted yet. The
+// which logs them for every build and CPU mask and holds them clean. The
 // control asserts that the read sees a plain function's frame at both
 // ends.
 

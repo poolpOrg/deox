@@ -3,7 +3,7 @@
 // Poly1305's one-time key (the first 32 bytes of ChaCha20's block 0),
 // and of the plaintext, in the 64 KiB below, for each size class the
 // kernels split on. Printed for testrun's TestCryptoFrames, which logs
-// them for every build and CPU mask; not asserted yet. The control
+// them for every build and CPU mask and holds them clean. The control
 // (frames.check) asserts that the read sees a plain function's frame.
 
 import "crypto/chacha20"
