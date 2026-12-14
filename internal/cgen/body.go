@@ -99,6 +99,10 @@ type fnState struct {
 	slotType           types.Type
 	// slotTemps are the temporaries calls wrote their results into.
 	slotTemps map[string]bool
+	// pinWipes is set while an interface call pins its arguments: a
+	// pinned copy of one that holds a secret is wiped where the
+	// statement ends (pinNow, #1725).
+	pinWipes bool
 	// noCheck says the function is emitted without a stack check: a
 	// leaf that runs in its caller's margin (leaf.go).
 	noCheck bool
@@ -2503,6 +2507,17 @@ func (g *Gen) pinNow(v string, e ast.Expr) string {
 	}
 	name := g.tmp("o")
 	g.w("__auto_type %s = %s;", name, v)
+	if g.fn.pinWipes && wipesLentCopy(t) {
+		// An interface call's argument that holds a secret, a struct of
+		// @secret fields, an array of secrets or a value with something
+		// to drop that holds one (a Cipher): the C compiler keeps this
+		// copy of it beside the one it passes by value (gcc 16 a
+		// trivial one's at -O0 and -O2, gcc 13 a Cipher's at -O2),
+		// wiped where the statement ends (#1725). One with something to
+		// drop is a bitwise copy of a value the statement drops after
+		// this wipe, so nothing reads it once wiped.
+		g.moveWipeTemp(name, t)
+	}
 	return name
 }
 
@@ -4873,13 +4888,20 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 			recv = g.pinNow(recv, ci.Recv)
 		}
 	}
+	savedPin := g.fn.pinWipes
+	g.fn.pinWipes = true
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+		// The argument's own operands are pinned as any call's are;
+		// the flag is this call's, for the pin inOrder makes of it.
+		g.fn.pinWipes = savedPin
+		defer func() { g.fn.pinWipes = true }()
 		p := sig.Params[i]
 		if p.Mode == ast.Mut {
 			return g.genExpr(ci.Args[i], false)
 		}
 		return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
 	})...)
+	g.fn.pinWipes = savedPin
 	g.xlExclBegin(x, args)
 	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
 	if sig.Result == nil {
@@ -5227,7 +5249,21 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			rt := g.subst(inst.sig.Result)
 			call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
 		}
+		// A parameter whose value holds a secret, taken by value: the
+		// C ABI's copy of it, in this wrapper's argument area, is wiped
+		// once the call has returned (#1725). The method, or the entry
+		// it is called through, has taken or read it by then.
+		var wipe strings.Builder
+		for i, p := range m.Sig.Params {
+			if p.Mode != ast.Mut && wipesLentCopy(g.subst(p.Type)) {
+				fmt.Fprintf(&wipe, " dx_ct_wipe(&a%d, sizeof a%d);", i, i)
+			}
+		}
 		switch {
+		case len(kept) == 0 && !lends && m.Sig.Result != nil && wipe.Len() > 0:
+			fmt.Fprintf(&sb, "%s r_ = %s;%s return r_; }\n", g.resultCType(m.Sig), call, wipe.String())
+		case len(kept) == 0 && !lends && wipe.Len() > 0:
+			fmt.Fprintf(&sb, "%s;%s }\n", call, wipe.String())
 		case len(kept) == 0 && !lends && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)
 		case len(kept) == 0 && !lends:
@@ -5257,9 +5293,9 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			g.funcs.WriteString(ub.String())
 			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; DX_PAD_PUSH(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
 			if m.Sig.Result != nil {
-				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s%s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "), wipe.String())
 			} else {
-				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s }\n", call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s%s }\n", call, strings.Join(drops, " "), wipe.String())
 			}
 		}
 		entries = append(entries, wrapper)

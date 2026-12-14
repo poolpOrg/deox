@@ -573,7 +573,7 @@ the plaintext in freed heap blocks.
 | passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: logged |
 | passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: logged |
 | a closure's argument | none | Flows closure_arg: logged | MoveInExpressions, a closure's body: source | none |
-| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure: live | none |
+| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure, cipher_param: live | none |
 | captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: live | none |
 | sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: logged |
 | received | Flows scalar_chan: logged | Flows recv: live | MoveLeavesNothing channel: returned, live | Flows option_chan: logged |
@@ -581,7 +581,7 @@ the plaintext in freed heap blocks.
 | iterated | none | LentLets keys: returned, live; BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
 | matched, destructured | none | LentLets array: returned, live | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
 | `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
-| an interface method | none | Flows iface: logged | Flows cipher_iface: logged | none |
+| an interface method | none | Flows iface: live at -O2 | Flows cipher_iface: live at -O2 | none |
 | a generic at the type | none | Flows generic: logged | GenericWipes: the wipe log | none |
 | a List, a Map | none | CellsWiped list: returned; CollectionWipes: the wipe log | MoveLeavesNothing list, LentLets map: returned, live | none |
 | a tuple | none | ResultSlot tuple: returned, live | none | none |
@@ -600,12 +600,12 @@ had #1713, #1716, #1722 and #1723: nothing is left anywhere once the
 holder has returned, in any flow above, under gcc or clang as cc. Live
 at the end of the function at -O2, a value received from a channel or
 in a select left whole copies until #1738, a closure's capture of a
-value with something to drop until #1743, and a result through a
-function value, a closure or an interface method until #1744; all are
-held now. Still logged: an interface method's argument leaves a copy
-on both backends, and under C an Option passed to a function (gcc) and
-a closure's argument and a generic (clang). The scrub takes them when
-the function returns.
+value with something to drop until #1743, a result through a function
+value, a closure or an interface method until #1744, and an interface
+method's argument (C) or its result's slot passed on as one (LLVM)
+until #1725's third group; all are held now. Still logged, under C
+only: an Option passed to a function (gcc) and a closure's argument and
+a generic (clang). The scrub takes them when the function returns.
 
 One stage is left out of the live-frames assertion, as its test's
 comment says, without its output logging it: TestSecretBoxMoves' index
@@ -1557,15 +1557,23 @@ Each step stands alone, with its own test:
       (#1725), whose Option, slot and binding were left before, and a
       value with something to drop captured by a closure or a task
       since #1743, whose source slot the capture now wipes as a move
-      does.
+      does, an owned parameter's among them. A plain struct of secrets
+      passed through an interface method, as its argument and as its
+      result, is held to it on both backends at `-O2`, as a cipher is,
+      since #1725's third group: the copy an argument
+      is pinned in for the call (`pinNow`), the by-value wrapper's
+      borrowed parameter and the method table's entry's own copy of
+      it are wiped once the call has returned, and under LLVM the slot
+      a call through a method table or a function value returns its
+      result in is wiped where the statement ends, as a direct call's
+      is (`resultVal`). On 2026-12-14 that left 118 of a 60-word key's
+      words in the holder's live frames on the C backend and 59 under
+      LLVM.
     - Still open, found on 2026-12-14 (#1725), each zeroed when the
-      holder returns: at `-O2`, a plain struct of secrets passed
-      through an interface method leaves 118 of a 60-word key's words
-      in the holder's live frames on the C backend and 59 under LLVM;
-      and single copies under one C compiler, 59 words each, an
-      `Option` passed by value under gcc 16, and a closure's argument, a
-      generic at a secret type and a cipher through an interface method
-      under clang 23 (`TestSecretFlows`, which logs them).
+      holder returns: single copies under one C compiler at `-O2`, 59
+      words each, an `Option` passed by value under gcc 16, and a
+      closure's argument and a generic at a secret type under clang 23
+      (`TestSecretFlows`, which logs them).
     - A builtin whose body the generator writes from a template
       (`List.push`, `Map.insert`, `sync.frozen`, `sync.mutex`, a
       `Mutex`'s `swap`, `drop`) takes such an owned value by address
