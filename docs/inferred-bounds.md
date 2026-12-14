@@ -27,10 +27,16 @@ Read from internal/checker/infer.go and probed with small programs on
   and the body is checked again, until it asks for nothing new. The
   needs tagged today: `copyable` (a `.copy()` call), `equatable`
   (`==`, `!=`), `ordered` (`<` and its kin), `ring` and `field` (the
-  arithmetic operators), `numeric` (a default value), `formattable`
+  arithmetic operators, `+=` and its kin, unary `-`, `T.zero()` and
+  `T.one()`), `numeric` (a default value, an integer constant given as
+  a `T`, a conversion to or from a `T`), `floating` (a float constant
+  given as a `T`), `formattable`
   (an f-string), `shareable` (a channel's element, a task's capture or
   argument), and whatever a callee's own bounds ask of an argument,
-  `hashable` among them, passed on with the callee named.
+  `hashable` among them, passed on with the callee named. A constant
+  beside a `T` in `x * 2` asks nothing, since no bound takes one there
+  (a written `numeric` neither), nor does `%`, which no bound gives a
+  `T`.
 - **A private method infers for its receiver type's parameters too**:
   what it learns narrows the method, as a `where` on it would, and
   not the type. The methods the language calls by name are exempt.

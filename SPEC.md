@@ -844,7 +844,10 @@ parameters bare, or not at all where its parameters' types name them,
 and the compiler infers each bound from what the body does with the
 parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
 `Map` asks `hashable + equatable`, a call of a method asks the method,
-an operator asks `ring` or `field`, a send asks `shareable`, and the
+an operator, `T.zero()` or `T.one()` asks `ring` or `field`, an
+integer constant given as a `T` or a conversion to or from one asks
+`numeric`, a float constant given as a `T` `floating`, a send asks
+`shareable`, and the
 checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
 message naming the line of the body that asks for it. `deox explain`

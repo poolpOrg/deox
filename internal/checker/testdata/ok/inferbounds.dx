@@ -78,6 +78,33 @@ fn ping[T](n: int, x: T) -> bool {
 
 fn pong[T](n: int, x: T) -> bool => ping(n, x)
 
+// An integer constant given as a T, and a conversion to or from one,
+// ask numeric, a float constant floating; -x, x += y, T.zero() and
+// T.one() ask ring.
+fn double[T](x: T) -> T {
+    let two: T = 2
+    return x * two
+}
+
+fn start[T]() -> T => 1
+
+fn half[T]() -> T => 0.5
+
+fn widen[T](x: T) -> f64 => x as f64
+
+fn narrowed[T](n: i64) -> T => n as T
+
+fn negated[T](x: T) -> T => -x
+
+fn summed[T](xs: []T) -> T {
+    let mut s = T.zero()
+    for x in xs { s += x }
+    return s * T.one()
+}
+
+// T.one() asks ring before / asks field.
+fn halved[T](x: T) -> T => x / (T.one() + T.one())
+
 // A pub function states its bounds, and passes them on.
 pub fn distinct[T: hashable + equatable + copyable](xs: []T) -> int => uniq(xs)
 
@@ -90,4 +117,5 @@ fn main() {
     println(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])}")
     let words = ["b", "a", "b"]
     println(f"{uniq(words[..])} {largest(words[..])}")
+    println(f"{double(4)} {double(1.5)} {start[i8]()} {half[f32]()} {widen(3)} {narrowed[u16](7)} {negated(2.5)} {summed(a[..])} {halved(3.0)}")
 }

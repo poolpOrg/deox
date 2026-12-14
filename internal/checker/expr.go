@@ -667,6 +667,7 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 		}
 	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
+	c.needsLiteral(op, want)
 	return want
 }
 
@@ -1701,6 +1702,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if !types.IsNumeric(x.typ) {
 			c.errorf(e.At, "cannot negate %s%s", x.typ, c.operatorHint(x.typ, "neg", "-"))
+			c.needsBare(x.typ, "ring")
 		}
 		if b, ok := x.typ.(*types.Basic); ok && b.IsUnsigned() {
 			c.errorf(e.At, "cannot negate an unsigned %s", x.typ)
@@ -1893,7 +1895,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			c.needf(t, "ring", e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
 		}
 	case token.SUB, token.MUL, token.QUO, token.REM:
-		if !types.IsNumeric(t) {
+		if !types.IsNumeric(t) && e.Op == token.REM {
+			// No bound gives a T %: a ring and a field have none, and a
+			// numeric T may be a float (#608 step 14).
+			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
+		} else if !types.IsNumeric(t) {
 			c.needf(t, arithMarker(e.Op), e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
 		} else if e.Op == token.REM && !types.IsInteger(t) {
 			c.errorf(e.At, "%% needs integers, not %s%s", t, fmodHint(t))
@@ -2525,6 +2531,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		if tp, ok := x.typ.(*types.TypeParam); ok {
 			c.errorf(e.At, "%s.%s calls a function %s declares on itself, and none of %s's bounds asks for one; bound it by an interface that declares fn Self.%s(...)", tp.Name, e.Sel, tp.Name, tp.Name, e.Sel)
+			if e.Sel == "zero" || e.Sel == "one" {
+				// A ring's T.zero() and T.one() (docs/operators.md).
+				c.needsBare(tp, "ring")
+			}
 			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
@@ -3948,6 +3958,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		c.errorf(x.pos, "cannot convert bool to %s; a bool converts to an integer type only, 0 for false and 1 for true: b as %s", t, intOf(t))
 	case !types.IsNumeric(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
+		c.needsConversion(t, x.typ)
 	case isRuneType(x.typ) && !types.IsInteger(t) && !isRuneType(t), isRuneType(t) && !types.IsInteger(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s; a rune converts to and from an integer", x.typ, t)
 	}
