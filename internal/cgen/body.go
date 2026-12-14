@@ -4383,6 +4383,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.w("%s;", call)
 			return ""
 		}
+		if rt := g.subst(sig.Result); !sig.ResultBorrow && isTrivial(rt) && wipesLentCopy(rt) {
+			// A secret aggregate returned by value through a function
+			// value, a closure's or a named function's thunk: into a
+			// temporary of the statement's, which the C compiler builds
+			// it in, wiped where the statement ends (#1624).
+			r := g.tmp("rv")
+			g.w("%s %s = %s;", g.cType(rt), r, call)
+			return g.slotTemp(r, rt, true, consume)
+		}
 		if isTrivial(sig.Result) {
 			return call
 		}
@@ -4606,6 +4615,16 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.afterCall(posts)
 		return r
 	}
+	if rt := g.subst(inst.sig.Result); !inst.sig.ResultBorrow && isTrivial(rt) && wipesLentCopy(rt) {
+		// A secret aggregate returned by value, by a builtin or a C
+		// function (no slot of its own, resultByPtr): taken into a
+		// temporary of the statement's, which the C compiler builds it
+		// in, and wiped where the statement ends (#1624).
+		r := g.tmp("rv")
+		g.w("%s %s = %s;", g.cType(rt), r, call)
+		g.afterCall(posts)
+		return g.slotTemp(r, rt, true, consume)
+	}
 	if isTrivial(inst.sig.Result) || inst.sig.ResultBorrow {
 		if len(g.fn.posts) > posts {
 			// The call is made now, so that what follows it does.
@@ -4628,18 +4647,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []string, xlHandle string, posts int, consume bool) string {
 	rt := g.subst(inst.sig.Result)
 	liesOwned := g.liesOwned(g.info.Calls[x].Sig, inst.sig)
-	var dest, addr string
-	given := g.fn.slotFor == ast.Expr(x) && !liesOwned && types.Identical(rt, g.fn.slotType)
-	if g.fn.slotFor == ast.Expr(x) {
-		g.fn.slotFor = nil
-	}
-	if given {
-		dest, addr = g.fn.slotDest, g.fn.slotAddr
-	} else {
-		dest = g.tmp("rs")
-		addr = "&" + dest
-		g.w("%s %s;", g.cType(rt), dest)
-	}
+	dest, addr, given := g.slotDest(x, rt, !liesOwned)
 	g.w("%s(%s);", callee, strings.Join(append([]string{addr}, args...), ", "))
 	if xlHandle != "" {
 		// The exclusive access ends with the call; its result survives it.
@@ -4649,21 +4657,44 @@ func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []stri
 	if given {
 		return dest
 	}
-	// The temporary holds the secret until the statement ends, where it
-	// is wiped once whatever its value went to has taken it; one that
-	// is not consumed is dropped there first.
-	if slotTempWiped(inst) {
+	if liesOwned {
+		g.slotTemp(dest, rt, slotTempWiped(inst), true)
+		// Checked against a bound whose method gives its result owned
+		// (genCall): copied here, and the copy is the caller's.
+		return g.ownedTemp(rt, fmt.Sprintf("%s(&%s)", g.copyFn(rt), dest), consume)
+	}
+	return g.slotTemp(dest, rt, slotTempWiped(inst), consume)
+}
+
+// slotDest is where a call x writes its result through a slot: the
+// let's variable or the return's slot it was written for (slotFor),
+// when may and the types agree, with given true; else a temporary of
+// the statement's, declared here, whose address is addr.
+func (g *Gen) slotDest(x ast.Expr, rt types.Type, may bool) (dest, addr string, given bool) {
+	given = may && g.fn.slotFor == x && types.Identical(rt, g.fn.slotType)
+	if g.fn.slotFor == x {
+		g.fn.slotFor = nil
+	}
+	if given {
+		return g.fn.slotDest, g.fn.slotAddr, true
+	}
+	dest = g.tmp("rs")
+	g.w("%s %s;", g.cType(rt), dest)
+	return dest, "&" + dest, false
+}
+
+// slotTemp registers a statement's temporary a call wrote its result
+// into (slotDest): it holds the secret until the statement ends, where
+// it is wiped once whatever its value went to has taken it; one that is
+// not consumed is dropped there first.
+func (g *Gen) slotTemp(dest string, rt types.Type, wiped, consume bool) string {
+	if wiped {
 		g.moveWipeTemp(dest, rt)
 	}
 	if g.fn.slotTemps == nil {
 		g.fn.slotTemps = map[string]bool{}
 	}
 	g.fn.slotTemps[dest] = true
-	if liesOwned {
-		// Checked against a bound whose method gives its result owned
-		// (genCall): copied here, and the copy is the caller's.
-		return g.ownedTemp(rt, fmt.Sprintf("%s(&%s)", g.copyFn(rt), dest), consume)
-	}
 	if !consume && !isTrivial(rt) {
 		g.fn.temps = append(g.fn.temps, &cvar{name: dest, typ: rt, owned: true})
 	}
@@ -4854,6 +4885,14 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 	if sig.Result == nil {
 		g.w("%s;", call)
 		return ""
+	}
+	if rt := g.subst(sig.Result); !sig.ResultBorrow && isTrivial(rt) && wipesLentCopy(rt) {
+		// A secret aggregate returned by value through the table: into
+		// a temporary of the statement's, which the C compiler builds
+		// it in, wiped where the statement ends (#1624).
+		r := g.tmp("rv")
+		g.w("%s %s = %s;", g.cType(rt), r, call)
+		return g.slotTemp(r, rt, true, consume)
 	}
 	if isTrivial(sig.Result) {
 		return call
