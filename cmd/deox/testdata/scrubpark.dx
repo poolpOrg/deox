@@ -1,0 +1,54 @@
+// A task that holds a key parks inside the function that holds it, and
+// is woken while other tasks run scrubbed functions of their own; it
+// says whether the stack scrub's mark it finds when it resumes is the
+// one it left (#1699). With the mark the thread's, a task that came back
+// on another worker found that thread's, and its scrub zeroed 16 KiB
+// instead of down to where it had been; the mark is now switched with
+// the task. 32 rounds, run on one worker and on four (TestScrubMarkFollowsTask).
+import "task"
+
+extern "c" fn dx_scrub_slot() -> *u64
+
+fn mark() -> u64 {
+    let mut m: u64 = 0
+    unsafe { m = *dx_scrub_slot() }
+    return m
+}
+
+fn arr_of(b: u64) -> [60]Secret[u64] {
+    let mut a: [60]Secret[u64] = [60]Secret[u64]{}
+    for i in 0..60 { a[i] = (b | (i as u64)) as Secret[u64] }
+    return a
+}
+
+@noinline fn hold(b: u64, parked: chan int, wake: chan int) -> u64 {
+    let a = arr_of(b)
+    let before = mark()
+    parked <- 1
+    let _ = <-wake or 0
+    let after = mark()
+    println(f"same {if before == after { 1 } else { 0 }}")
+    return declassify(a[3]) & 1
+}
+
+@noinline fn other(b: u64) -> u64 {
+    let a = arr_of(b)
+    return declassify(a[5]) & 1
+}
+
+fn main() {
+    for _ in 0..32 {
+        let parked = chan int(1)
+        let wake = chan int(1)
+        let go = chan int(8)
+        with s = task.scope() {
+            for _ in 0..3 { s.start(fn() { let _ = <-go or 0; discard other(7); return Ok }) }
+            s.start(fn() { discard hold(5, parked, wake); return Ok })
+            for _ in 0..3 { s.start(fn() { let _ = <-go or 0; discard other(9); return Ok }) }
+            let _ = <-parked or 0
+            for _ in 0..6 { go <- 1 }
+            wake <- 1
+            s.wait() or panic("failed")
+        }
+    }
+}

@@ -1157,8 +1157,26 @@ Each step stands alone, with its own test:
    the deepest mark (`dx_scrub_leave`). The registers come first
    because the dynamic linker, binding the C library's wipe on its
    first call, saves them all below the area wiped: the test found the
-   one secret left there. A mark outside the stack the entry runs on,
-   left by a task that moved to another thread, is replaced by 16 KiB.
+   one secret left there.
+
+   **The mark follows the task**, so a function that parked scrubs
+   its full depth at its return. The scheduler switches the mark with
+   the running task, so a task that parks inside a body keeps its own
+   wherever it resumes and whatever ran meanwhile (#1699).
+   `TestScrubMarkFollowsTask` holds it: the mark is read before such a
+   park and after it, on one worker and on four, under ThreadSanitizer
+   too. A residue scan cannot show it reliably, because a finished
+   task's stack may have its pages given back before the scan reads
+   them.
+   - **Before:** the mark was the thread's, and such a task could find
+     another's, its scrub zeroing only the 16 KiB below itself instead
+     of down to where it had been (#1659).
+   - **A finished task's stack** so holds nothing of a secret that a
+     function of the task handled: each one scrubs at its return, a
+     parked one included, and no scrub is needed at the task's end.
+   - **The 16 KiB fallback** still applies to a mark outside the stack
+     the entry runs on, which only a foreign thread calling in leaves
+     now.
    The mark compares two addresses, which are public, and may compile
    to a branch or a select; `TestSecretNoBranch` compiles its
    functions without it.

@@ -1042,6 +1042,13 @@ typedef struct dx_timer {
 
 struct dx_task {
 	dx_pad *pads; /* cleanup handlers of the live frames, innermost first */
+	/* The stack scrub's mark (dx_scrub_low) while the task is off its
+	 * thread, put back where it runs next (dx_pads_in): the task's own,
+	 * so that a task that parks inside a marked body keeps it, whichever
+	 * thread runs it next and whatever ran there meanwhile, and a stale
+	 * mark of another task never lies in its stack. 0, no entry active,
+	 * as calloc makes it. */
+	uintptr_t scrub;
 	/* Its drops in progress and those deferred (deox_core.h, #1377):
 	 * the task's, since a drop may park and go on on another thread. */
 	dx_drops drops;
@@ -2214,8 +2221,13 @@ __attribute__((noinline)) void dx_pad_push(dx_pad *p) {
 __attribute__((noinline)) void dx_pad_pop(void) { dx_pads = dx_pads->prev; }
 
 /* Where a worker switches to task t, and where t has switched back: on
- * the worker's own thread both times. */
-static inline void dx_pads_in(dx_task *t) { dx_pads = t->pads; }
+ * the worker's own thread both times. The scrub's mark goes with the
+ * cleanup handlers: the thread's is the running task's, and 0, no entry
+ * active, between tasks (struct dx_task, scrub). */
+static inline void dx_pads_in(dx_task *t) {
+	dx_pads = t->pads;
+	dx_scrub_low = t->scrub;
+}
 static __attribute__((noinline)) dx_pad *dx_pads_now(void) {
 	__asm__ volatile("" ::: "memory");
 	return dx_pads;
@@ -2227,6 +2239,8 @@ static __attribute__((noinline)) void dx_pads_set(dx_pad *p) {
 static inline void dx_pads_out(dx_task *t) {
 	t->pads = dx_pads;
 	dx_pads = NULL;
+	t->scrub = dx_scrub_low;
+	dx_scrub_low = 0;
 }
 
 /* Runs every frame's cleanup handler, innermost first. Each handler is
@@ -2561,8 +2575,9 @@ uint64_t dx_task_size(void) {
 	return (uint64_t)(offsetof(struct dx_task, gpu) + sizeof(struct dx_gpu_group *) - sizeof(dx_ctx));
 }
 
-/* The mark is the thread's, read afresh on every call: a task that
- * moved is seen where it is. */
+/* The mark is the running task's, switched with it (dx_pads_in), in a
+ * thread-local read afresh on every call: a task that moved is seen
+ * where it is. */
 __thread uintptr_t dx_scrub_low;
 __attribute__((noinline)) uintptr_t *dx_scrub_slot(void) { return &dx_scrub_low; }
 
