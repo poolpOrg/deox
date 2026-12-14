@@ -202,6 +202,19 @@ a store the backends emit where storage that holds a secret ends:
   where it was: the move wipes the place it left, a local, a parameter
   or a field of one, and the temporary it went through, at once
   (step 12). What the C compiler copies on its own is the scrub's.
+- **A package-level `let`** that holds a secret is never wiped. It
+  lives in static storage for the whole run of the program, and no
+  scope of it ends before the process does, so key material does not
+  belong in one: a type that holds a secret does not stop it, and the
+  checker does not refuse it (#1795). std has four, `sha3.hash`,
+  `hash224`, `hash384` and `hash512`: fresh hashers passed as a hash
+  value to `hmac`, `hkdf` and `pbkdf2`, whose state is secret-typed for
+  when it absorbs a key. Callers copy them and never change them, so
+  the static holds the zero starting state and nothing else. One test,
+  `mldsa_test.dx`'s `no_rnd`, is FIPS 204's all-zero randomness for
+  deterministic signing. examples, bench, tools and the documentation
+  have none. A kernel body run on `gpu.cpu()` that reads such a `let`
+  is a separate question, still open with the user.
 
 The store is `dx_rt_wipe` (`deox.c`: `explicit_bzero` where the C
 library has it, else `memset` through a volatile pointer; in the
@@ -588,7 +601,7 @@ the plaintext in freed heap blocks.
 | an array element | none | BoxMoves index: returned; live under C | none | none |
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
-| a package-level let | none | none | none | none |
+| a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
 | `@export`, `extern` | none | none | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 
@@ -629,7 +642,8 @@ TestSecretMoveInExpressions checks the place a value was moved from
 and that it arrived whole, not the frames after. A task that parks
 while it holds a secret keeps its scrub mark across parks and workers
 (TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
-words it leaves. No test measures a package-level let, the `@export` and
+words it leaves. A package-level let is never wiped, by rule (#1795),
+so no test measures it; nor does one measure the `@export` and
 `extern` boundary, or a gpu kernel's frames.
 
 ## Alternatives not taken
