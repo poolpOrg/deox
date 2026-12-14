@@ -182,6 +182,48 @@ struct Words {
     return (bad, scan(b))
 }
 
+@noinline fn closure_stage(b: u64) -> (int, u64) {
+    let f = fn(x: u64) -> Words => words(x)
+    let mut bad = 0
+    {
+        let w = f(b)
+        bad = w.bad(b)
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn mutex_get_stage(b: u64) -> (int, u64) {
+    let m = sync.mutex(b)
+    let mut bad = 0
+    {
+        let w = m.get(fn(v: mut u64) -> Words => words(v))
+        bad = w.bad(b)
+    }
+    return (bad, scan(b))
+}
+
+interface Source {
+    fn get(b: u64) -> Words
+}
+
+struct Maker {
+    n: int
+}
+
+fn (m: Maker) get(b: u64) -> Words => words(b)
+
+@noinline fn source(n: int) -> Source => Maker{ n: n }
+
+@noinline fn iface_stage(b: u64) -> (int, u64) {
+    let s = source(1)
+    let mut bad = 0
+    {
+        let w = s.get(b)
+        bad = w.bad(b)
+    }
+    return (bad, scan(b))
+}
+
 @noinline fn value_stage(b: u64) -> (int, u64) {
     let f = words
     let mut bad = 0
@@ -204,8 +246,8 @@ struct Words {
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     probe(b)
-    let names = ["let", "assign", "alias", "nested", "index", "receiver", "passed", "or", "tuple", "iflet", "try", "value"]
-    for k in 0..12 {
+    let names = ["let", "assign", "alias", "nested", "index", "receiver", "passed", "or", "tuple", "iflet", "try", "closure", "mutexget", "iface", "value"]
+    for k in 0..15 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (bad, live) = match k {
             0 => let_stage(bk)
@@ -219,6 +261,9 @@ fn main() {
             8 => tuple_stage(bk)
             9 => iflet_stage(bk)
             10 => try_stage(bk)
+            11 => closure_stage(bk)
+            12 => mutex_get_stage(bk)
+            13 => iface_stage(bk)
             _ => value_stage(bk)
         }
         println(f"{names[k]} wrong {bad} live {live / 1000000}")
@@ -238,10 +283,15 @@ fn main() {
 // the let's adopted slot or a slot of the statement's (resultVal); the
 // statement's is wiped where the statement ends, or where the scope
 // does when bindings read it in place; under C a tuple let's copy and
-// its parts are wiped where the scope ends. The exception, logged and
-// not held, is a function value, which calls the by-value entry
-// (entryV): its copy is past the C boundary (part B of #1624). Linux
-// only, as TestStackScrub.
+// its parts are wiped where the scope ends. A call through a function
+// value, a closure, an interface method or a builtin takes its result
+// into a temporary of the statement's, wiped where the statement ends;
+// that the C compiler builds the result there and keeps no copy of its
+// own is held by this test under the compilers it runs with, not by
+// construction (#1624). At -O0 a word is left that is no result's: the
+// last word a stage's check read, in the index stage's declassified
+// local under C, and under LLVM in a dead frame's slot that the scan's
+// frames cover and do not write. Linux only, as TestStackScrub.
 func TestSecretResultSlot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -252,7 +302,7 @@ func TestSecretResultSlot(t *testing.T) {
 	needCC(t)
 	t.Parallel()
 	decls := secretMoveSource[:strings.Index(secretMoveSource, "struct Keys")]
-	src := decls + resultSlotStages
+	src := "import \"sync\"\n" + decls + resultSlotStages
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "resultslot.dx", []byte(src))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs)
@@ -272,7 +322,7 @@ func TestSecretResultSlot(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
 				}
-				if framesClean && live != 0 && m[1] != "value" {
+				if framesClean && live != 0 {
 					t.Errorf("%s: once the value's holder is gone, %d of the key's words are left in the live frames", m[1], live)
 				} else if live != 0 {
 					t.Logf("%s: %d of the key's words left in the live frames (not held here)", m[1], live)
@@ -289,8 +339,8 @@ func TestSecretResultSlot(t *testing.T) {
 			}
 			t.Fatalf("unexpected line %q in:\n%s", l, out)
 		}
-		if seen != 24 {
-			t.Fatalf("%d lines of 24:\n%s", seen, out)
+		if seen != 30 {
+			t.Fatalf("%d lines of 30:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {
