@@ -187,3 +187,65 @@ func TestSecretBoxMoves(t *testing.T) {
 		})
 	}
 }
+
+// frozenGetSource reads a Frozen of each kind of value through get: the
+// scalars, which the LLVM backend loads from the box, a bool among them
+// (i1 in a register, a byte in memory), and an aggregate it reads where
+// it lies (#1618).
+const frozenGetSource = `import "sync"
+
+struct P {
+    x: int
+    y: f64
+}
+
+fn main() {
+    let i = sync.frozen(5)
+    let b = sync.frozen(true)
+    let f = sync.frozen(2.5)
+    let u = sync.frozen(7 as u8)
+    let p = sync.frozen(P{ x: 3, y: 1.5 })
+    let s = sync.frozen("frozen")
+    let n = i.get() + 1
+    if b.get() { println(f"{n} {i.get()} {f.get() * 2.0} {u.get()} {p.get().x} {p.get().y} {s.get()}") }
+}
+`
+
+// TestFrozenGetValues holds f.get() on a sync.Frozen to giving its
+// value on both backends, whatever the value's type: the LLVM backend
+// gave a scalar's address where its value was wanted, an IR that does
+// not assemble (TestAllocFailure's hosted program, #1622).
+func TestFrozenGetValues(t *testing.T) {
+	needCC(t)
+	t.Parallel()
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "frozenget.dx", []byte(frozenGetSource))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs)
+	}
+	const want = "6 5 5 7 3 1.5 frozen\n"
+	run := func(t *testing.T, bin string) {
+		got, err := exec.Command(bin).CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("run: %v\n%s\nwant %s", err, got, want)
+		}
+	}
+	t.Run("c", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileC(t, c))
+	})
+	t.Run("llvm", func(t *testing.T) {
+		t.Parallel()
+		if _, err := exec.LookPath(clangPath()); err != nil {
+			t.Skip("no clang")
+		}
+		bc, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, compileLLVM(t, bc, ll))
+	})
+}

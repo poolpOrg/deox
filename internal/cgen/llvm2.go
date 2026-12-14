@@ -1136,6 +1136,10 @@ func (l *llGen) frozenGet(ci *checker.CallInfo) llVal {
 	base := l.exprBase(ci.Recv)
 	p := l.tmp()
 	l.emit("%s = call ptr @%s(ptr %s)", p, name, base)
+	if l.isScalar(vt) {
+		// A scalar is a value, not a place: loaded, as a payload is.
+		return llVal{t: vt, v: l.load(vt, p)}
+	}
 	return llVal{t: vt, v: p, place: true}
 }
 
