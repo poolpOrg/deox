@@ -185,6 +185,18 @@ a store the backends emit where storage that holds a secret ends:
 - **A channel slot** that held a secret is wiped when the value is
   received. A secret is shareable, like the integer it is, and crosses
   tasks by copy (§6.3).
+- **A `Mutex`'s or a `Frozen`'s cell** (`task.cell`'s is a `Mutex`'s)
+  and **a closure's environment**, a task's among them, that hold a
+  secret are wiped before they are freed, as a box is: a trivial value,
+  a struct with a `@secret` field or an array of secrets, has no drop
+  to wipe it, and went back to the allocator as it was until #1618's
+  fix. `TestSecretCellsWiped` (internal/cgen/secretcells_test.go)
+  drops each runtime box that can hold one and finds none of the key
+  anywhere once the holder has returned.
+- **A copy of a lent value** that holds a secret, the local a
+  `let x = l.get(i)` or a pattern binds and the copies the compiler
+  makes on the way, is overwritten with zeros at the end of its scope,
+  as a local that holds a secret is (step 4).
 - **A moved value** that holds a secret in its own bytes (a resource
   with a `@secret` field, a value that cannot be copied) leaves nothing
   where it was: the move wipes the place it left, a local, a parameter
@@ -336,7 +348,7 @@ computed from one.
 - *It costs* a reader of textual IR and a points-to analysis. The
   kernels take public types (`Simd[u8, 64]`, `u64`, `[5]u64`), because
   `Secret` stops at their parameters, and their keys cross the heap (the
-  `ref Keys` of `aesgcm_hw`, a `mut string`). So secrecy has to be seeded at
+  `Keys` of `aesgcm_hw` in a `sync.Frozen`, a `mut string`). So secrecy has to be seeded at
   the callers and followed through memory across functions. A pass
   that is imprecise there refuses public lengths stored beside secrets,
   and one that is precise is a large piece of work. In CI it costs a
@@ -453,45 +465,60 @@ in a 512-bit kernel. The work, in order:
   round-key byte, which must be reported. Without the early pass, it is
   not. The test runs when `DEOX_CT_MSAN` is set.
 
-**In CI** (step 3 of #561). The `ct-msan` job of ci.yml runs
-`TestCtMsan` with clang 18, the `ubuntu-24.04` image's, on every pull
-request and every push to main, beside `TestCtValgrind`. A probe of
-the runner found an AMD EPYC 7763: AES-NI, PCLMULQDQ, AVX2, VAES and
-VPCLMULQDQ, and no AVX-512. So, plainly:
+**In CI** (step 3 of #561). The `ct-msan` job of ci.yml (scripts/test.sh,
+`job_ct_msan`) runs `TestCtMsan` with clang 18, beside `TestCtValgrind`,
+on every push to main (a push that changes only prose runs no job of
+ci.yml) and on the pull requests that touch what it checks (its path
+filter, ci.yml's `changes`), twice: as the CPU is, and under
+`DEOX_CPU=-avx512`, which takes the 512-bit kernels away, so that a CPU
+with AVX-512, VAES and VPCLMULQDQ checks both widths. On a CPU with
+those features it runs `TestAesGcmFrames` too, whose subtests run both
+(the frames test also runs in the fast job on every run, whatever the
+CPU), and it says which widths it checked in one line of its log,
+"AES-GCM widths checked:".
 
-- CI's runners check the 256-bit kernels on the real CPU: `ctr256`,
-  `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's `blocks8` and
-  Poly1305's `poly4`. The `memcheck_` tests reach them: `chacha20`'s
-  now goes to 600 and 1100 bytes, and `poly1305`'s and
-  `chacha20poly1305`'s to 1100, which reach the 16-block kernels on a
-  machine with AVX-512 too. Valgrind runs none of the VAES ones. The
-  self-check that must fire there is a leak planted in `ctr256` by a
-  round key (`TestCtMsan/planted256`).
-- CI's runners do not run the 512-bit kernels: `ctr512`, `seal512`,
-  `ghash512` and `ctrle512`, `blocks16` and `poly8`. Those are checked
-  by `@ct_test`, by review, and by `TestCtMsan` on any machine with
-  AVX-512 and VAES, with clang and its MemorySanitizer runtime, from
-  the repository's root:
+- On a push to main, the job runs on the local runners, whose CPUs
+  have those features: both widths are checked, and a runner without
+  them fails the job.
+- On a pull request it runs on GitHub's hosted `ubuntu-24.04` runners,
+  whose CPU is whichever host the job lands on: the 256-bit width is
+  checked on a CPU with VAES, which every hosted runner sampled on
+  2026-12-14 had, and the 512-bit width when the runner has AVX-512, as
+  eleven of twelve sampled had (Xeon 6975P-C, Xeon Platinum 8573C, EPYC
+  9V45 and 9V74; the twelfth an EPYC 7763, with VAES and no AVX-512).
+  Without the features, the job warns, and checks the width that CPU
+  runs.
 
-  ```
-  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
-  ```
+What each width is:
 
-  There `TestCtMsan/planted`, the leak planted in `ctr512`, must pass
-  and not skip: it is reported, so the 512-bit kernels ran under the
-  instrument. The job allows that plant's skip only on a CPU without
-  AVX-512.
+- The 512-bit kernels: `ctr512`, `seal512`, `ghash512` and `ctrle512`,
+  `blocks16` and `poly8`. The self-check that must fire is the leak
+  planted in `ctr512` (`TestCtMsan/planted`).
+- The 256-bit kernels: `ctr256`, `ctrle256` and `ghash256` of
+  `aesgcm_hw`, ChaCha20's `blocks8` and Poly1305's `poly4`. The
+  self-check is the leak planted in `ctr256` by a round key
+  (`TestCtMsan/planted256`).
+- The `memcheck_` tests reach both: `chacha20`'s goes to 600 and 1100
+  bytes, and `poly1305`'s and `chacha20poly1305`'s to 1100, which reach
+  the 16-block kernels on a machine with AVX-512 too. Valgrind runs none
+  of the VAES ones.
 
-The 512-bit kernels are left out of CI by choice, and documented so
-here and in docs/threat-model.md. A self-hosted runner with AVX-512,
-Intel's SDE (an emulator, and a download) under the tests, or the
-taint pass over the IR would each close the gap; none is planned.
+As code, without the sanitizer, both widths run on every change that
+touches the kernels and on every push to main: the `cpu-masks` job
+(scripts/test.sh, `job_cpu_masks`) runs on the local runners and takes
+AVX-512 away, then VAES and VPCLMULQDQ, then every feature, over the
+packages with kernels. Both are checked too by `@ct_test`, by review,
+and by `TestCtMsan` on a machine with AVX-512, VAES and VPCLMULQDQ, with
+clang and its MemorySanitizer runtime, from the repository's root:
 
-If the runners lack AVX-512, the 512-bit kernels need a machine that
-has it (a self-hosted runner, the author's call) or the IR taint pass,
-which needs no particular CPU, as a second check. The trace tools are
-not proposed: they catch what MemorySanitizer catches, slower, behind a
-download.
+```
+DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+DEOX_CPU=-avx512 DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+```
+
+where `TestCtMsan/planted` must pass, not skip, in the first, and
+`TestCtMsan/planted256` in the second: each plant is reported, so its
+width's kernels ran under the instrument.
 
 ## Generics, tasks and foreign code
 
@@ -512,6 +539,98 @@ download.
   pointer is declassified first, which `grep` finds.
 - **Unsafe code.** A raw read through `*Secret[T]` gives a secret.
   `unsafe` changes what is memory-safe, not what is secret.
+
+## What the residue tests cover
+
+The residue tests in internal/cgen compile a small program, let a
+value that holds a key flow one way, and read the process's memory
+(/proc/self/mem) for the key's words. "Returned" is what is left
+anywhere, live frames, the stack below them and the heap, once the
+function that held the value has returned and its scrub has run;
+"live" is what is left in the frames still running once the value's
+last holder is gone, held at -O2 where it is held. Each runs both
+backends at -O0 and -O2. The table is the map of which test holds which
+flow, by the value's shape: a scalar `Secret[T]`; a trivial aggregate
+(an array of secrets, a struct of `@secret` words with nothing to
+drop); a value with something to drop; an Option or a Result of one.
+"logged" is a stage whose count is logged and not yet held; "none" is
+a flow no test measures. The map is of these flow tests; beside it, two
+tests hold one package's code whole: TestAesGcmFrames (internal/testrun)
+scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
+powers and the plaintext, under every CPU mask, on both backends in
+fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
+the plaintext in freed heap blocks.
+
+| flow | scalar | trivial aggregate | with a drop | Option / Result |
+|---|---|---|---|---|
+| bound by let | StackScrub (dead stack) | ResultSlot let: returned, live | MoveLeavesNothing drop: returned, live | ResultSlot or, iflet: returned, live |
+| assigned over an old value | none | ResultSlot assign, alias: returned, live | none | DropWipesInPlace field, payload: the place |
+| moved | none | (a copy) | MoveLeavesNothing, eight moves: returned, live, source | MoveLeavesNothing option: returned, live, source |
+| lent, a borrow bound by let | none | LentLets keys, array: returned, live | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
+| returned | none | ResultSlot, eleven shapes: returned, live | MoveLeavesNothing return: returned, live | ResultSlot or, try, iflet: returned, live |
+| returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | none | none |
+| a user enum's payload | none | Flows enum: live | none | none |
+| passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: live |
+| passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: live |
+| a closure's argument | none | Flows closure_arg: live at -O2 | MoveInExpressions, a closure's body: source | none |
+| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure, cipher_param: live | none |
+| captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: live | none |
+| sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: live |
+| received | Flows scalar_chan: logged | Flows recv: live | MoveLeavesNothing channel: returned, live | Flows option_chan: live |
+| received in a select | none | Flows select: live | Flows cipher_select: live | none |
+| iterated | none | LentLets keys: returned, live; BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
+| matched, destructured | none | LentLets array: returned, live | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
+| `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
+| an interface method | none | Flows iface: live | Flows cipher_iface: live at -O2 | none |
+| a generic at the type | none | Flows generic: live | GenericWipes: the wipe log | none |
+| a List, a Map | none | CellsWiped list: returned; CollectionWipes: the wipe log | MoveLeavesNothing list, LentLets map: returned, live | none |
+| a tuple | none | ResultSlot tuple: returned, live | none | none |
+| an array element | none | BoxMoves index: returned; live under C | none | none |
+| a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
+| a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
+| a package-level let | none | none | none | none |
+| `@export`, `extern` | none | none | (not representable in C) | |
+| a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
+
+"Flows" is TestSecretFlows, which measures the flows the others left
+out and logs both counts, and holds the live count where the cell
+says live (#1725); "ByValue" TestSecretByValue; "ClosureScrubbed"
+TestSecretClosureScrubbed. What they found on 2026-12-14, once main
+had #1713, #1716, #1722 and #1723: nothing is left anywhere once the
+holder has returned, in any flow above, under gcc or clang as cc. Live
+at the end of the function at -O2, a value received from a channel or
+in a select left whole copies until #1738, a closure's capture of a
+value with something to drop until #1743, a result through a function
+value, a closure or an interface method until #1744, and an interface
+method's argument (C) or its result's slot passed on as one (LLVM)
+until #1762, and under C an Option passed to a function (gcc 16), a
+closure's argument and a generic (clang 23) until #1725's fourth group;
+all are held now. Still logged: the scalar flows, under one rule: a
+Secret of a number is not wiped copy by copy; its frame is, by the
+scrub, once the function returns, which every one of these tests
+holds. Three rows leave a word by that rule, each located on
+2026-12-14, under gcc 16 and clang 23 as cc:
+
+- **Flows scalar_chan**, at -O2 on both backends: the last scalar the
+  stage received, in its own frame or a register it saved.
+- **Flows scalar_fn**, under LLVM at -O0: the stage's own local `s`, a
+  `Secret[u64]`, the last iteration's, at 0x38(%rsp) of the stage.
+- **ResultSlot index**, under C at -O0: a scalar temporary of the
+  stage's own check, the value declassify returned (rbp-0x440 of the
+  stage's body); with the xor declassified instead, the element's copy,
+  which C at -O0 still makes. TestSecretResultSlot holds every other
+  stage at every level on both backends.
+
+One stage is left out of the live-frames assertion, as its test's
+comment says, without its output logging it: TestSecretBoxMoves' index
+and slice under LLVM (return slots, #1624). TestSecretLentLets holds
+every stage under both backends since #1742.
+TestSecretMoveInExpressions checks the place a value was moved from
+and that it arrived whole, not the frames after. A task that parks
+while it holds a secret keeps its scrub mark across parks and workers
+(TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
+words it leaves. No test measures a package-level let, the `@export` and
+`extern` boundary, or a gpu kernel's frames.
 
 ## Alternatives not taken
 
@@ -686,7 +805,9 @@ Each step stands alone, with its own test:
    the buffer when the channel is freed, in both of the runtime's
    channels (deox.c and deox_tasks.c). Not wiped: a scalar secret, a parameter,
    the pieces of a destructuring `let`, a string, and an aggregate
-   that also owns something to drop, whose drop would read the zeros.
+   that also owns something to drop, whose drop would read the zeros,
+   unless the local is a copy of a borrowed value, which nothing drops
+   (below).
    Tests: `TestSecretWipe` (internal/cgen/secret_test.go, beside the
    other tests of secrets rather than in cgen_test.go) reads the C and
    the IR of functions left by the end of a block, a return and an
@@ -700,6 +821,56 @@ Each step stands alone, with its own test:
    1000 elements over the core alone, with an allocator behind its
    hooks that counts the bytes still set in each buffer it frees:
    seven buffers, none with a byte set, and every element kept.
+
+   *A copy of what is lent (#1623).* A `let`, a pattern or a `for`
+   bound to what a container lends (`l.get(i)`, `m.get(k)`, a
+   `Frozen`'s `get()`) took a copy of a value that holds a secret, a
+   resource with a `@secret` field, a trivial struct with one or an
+   array of secrets, and since the binding borrows, nothing dropped or
+   wiped it, nor the copies the compiler made on the way: they stayed
+   in the frame until the holder returned and the scrub ran. Each such
+   copy the generator makes (`wipesLentCopy`) is now wiped: in C a
+   `let`'s local, a pattern's bindings, a `for`'s variable, the copy a
+   `match` or an `if let` takes of its subject and a destructuring
+   `let` of its value, at the end of the scope, after the bindings
+   that read it; a borrowed `or`'s `Option` and result, and the copy
+   made to lend a value that is not a place, at the end of the
+   statement. Under LLVM, a `let`'s copy, the `Option` a `List`'s or a
+   `Map`'s `get` builds of what it lends, and a borrowed `or`'s
+   result, at the end of the scope. In C, a `Frozen`'s `get` through
+   a handle reads the value where it lies, as a direct one does
+   (#1618). `TestSecretLentLets` (internal/cgen/secretlet_test.go)
+   binds such a value ten ways, beside a control that only moves it,
+   and a trivial struct and an array of secrets by `let`, `if let`,
+   `for`, `match` and a `Frozen`'s get, on both backends at `-O0` and
+   `-O2`: it arrives whole, nothing is left once the holder returns,
+   and at `-O2` nothing is left in the live frames once the binding's
+   scope has ended, but for the trivial values under C, which `push`
+   took by value: the C compiler's copy of that argument is #1624's.
+
+   *The price.* The wipe is paid each time the binding's scope ends,
+   on every iteration of a loop, and it keeps the copy the compiler
+   could otherwise leave out. A 488-byte `Cipher` (480 bytes of key)
+   bound by `let x = l.get(i % 4) or panic(...)` in a loop that reads
+   only `x.id` cost 10.9 instructions an iteration under C (gcc 16, `-O2`,
+   which dropped the copy) and now costs 206.0; under LLVM it cost
+   117.0 and now costs 206.0. In the standard library the wipes fall
+   on the C backend's copies of trivial secret values lent to a call
+   (a field element of curve25519 or curve448 passed from an
+   expression, AES's round keys read through the cipher's handle,
+   chacha20poly1305's state), in crypto packages alone; the LLVM
+   backend lends most of those in place, and the operations below
+   cost it the same as before. Measured on
+   2026-12-14 (C backend, `deox build -release`, instructions an
+   operation): X25519, Ed25519, X448, ML-KEM, ML-DSA,
+   chacha20poly1305, AES-GCM and AES in CTR cost under 1 per cent
+   more, but AES pays two wiped 240-byte copies of its round keys at
+   each call of its decryption: one block decrypted costs 611
+   instructions then 672 (+10 per cent), CBC decryption 3.4 to 4.0 per
+   cent more at 64 to 1408 bytes, and one block encrypted 622 then 653
+   (+5 per cent). Lending the round keys where they lie, which removes
+   the copies and the wipes with them, is #1632.
+
 5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
    `Info` beside `Benches`, the runner in internal/testrun with
    `--list-ct` and `--ct NAME` in the test binary, and the cycle
@@ -997,6 +1168,37 @@ Each step stands alone, with its own test:
    clears its frame on return, in both backends, tested by reading
    the stack after a call in a test-only build.
 
+   A closure is scrubbed as a function is (#1699): one that holds a
+   secret, captured, as a parameter or as its result, has a body that
+   marks and an entry, what its value points at, that scrubs, so a
+   callback through a function value, a sort's comparator or a task's
+   body leaves nothing when it returns to code that holds none. Until
+   #1699, on 2026-12-14, the scrub covered declared functions only.
+   Called under a function that holds a secret, whose entry has not
+   returned, a closure's entry calls the body without a scrub of its
+   own (`DX_SCRUB_HELD`): the body marks, and the outer entry's scrub
+   reaches its frames. What the closure spilled then waits for the
+   outer entry's return, not the closure's own, as a holder's callees'
+   does: a closure called in a loop that holds a connection's key is
+   scrubbed when that loop's function returns, once a connection, not
+   at each call. The test is the mark, set by an entry and only
+   by one, near the stack the closure runs on; it is the running
+   task's (below), 0 when a task, a thread or a context starts, and
+   cleared when a panic unwinds, so that a cleanup, or a freestanding
+   host that goes on, finds no entry the panic left set.
+   `TestSecretClosureScrubbed` holds both cases to leaving none: a
+   holder that calls the closure 64 frames down, and a holder that
+   starts a task whose body calls it.
+   Until #1723, on 2026-12-14 (#1659), a task that parked inside a
+   function that holds a secret, at a channel receive, a sleep or any
+   wait, in the function or below it, lost that function's scrub mark,
+   one slot per thread, whether or not the task moved to another
+   worker; at its return the function zeroed only 16 KiB below itself,
+   or less. In a test of 32 rounds the mark was lost in 1 on one
+   worker, under C and LLVM alike, and in 17 under C and 25 under LLVM
+   on four workers. Since #1723 the mark follows the task (below) and
+   none is lost.
+
    *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
    secret when its receiver, a parameter, its result, a local or any
    value it computes has a type that holds one. Each such function is
@@ -1060,8 +1262,26 @@ Each step stands alone, with its own test:
    the deepest mark (`dx_scrub_leave`). The registers come first
    because the dynamic linker, binding the C library's wipe on its
    first call, saves them all below the area wiped: the test found the
-   one secret left there. A mark outside the stack the entry runs on,
-   left by a task that moved to another thread, is replaced by 16 KiB.
+   one secret left there.
+
+   **The mark follows the task**, so a function that parked scrubs
+   its full depth at its return. The scheduler switches the mark with
+   the running task, so a task that parks inside a body keeps its own
+   wherever it resumes and whatever ran meanwhile (#1699).
+   `TestScrubMarkFollowsTask` holds it: the mark is read before such a
+   park and after it, on one worker and on four, under ThreadSanitizer
+   too. A residue scan cannot show it reliably, because a finished
+   task's stack may have its pages given back before the scan reads
+   them.
+   - **Before:** the mark was the thread's, and such a task could find
+     another's, its scrub zeroing only the 16 KiB below itself instead
+     of down to where it had been (#1659).
+   - **A finished task's stack** so holds nothing of a secret that a
+     function of the task handled: each one scrubs at its return, a
+     parked one included, and no scrub is needed at the task's end.
+   - **The 16 KiB fallback** still applies to a mark outside the stack
+     the entry runs on, which only a foreign thread calling in leaves
+     now.
    The mark compares two addresses, which are public, and may compile
    to a branch or a select; `TestSecretNoBranch` compiles its
    functions without it.
@@ -1103,11 +1323,30 @@ Each step stands alone, with its own test:
      gap.
    - *The holder's lifetime.* The scrub runs at the return of a
      function that holds a secret to one that holds none. A function
-     that holds a cipher by value is such a holder, so the calls it
-     makes are scrubbed when it returns, not one by one: a loop that
-     holds one keeps what they left below it for as long as it runs
-     (docs/threat-model.md). Held by `ref`, as QUIC holds it, each call
-     is scrubbed.
+     that holds a cipher by value is such a holder itself: what the
+     cipher's own methods leave in its frame and theirs waits for its
+     return, not one by one, and a loop that holds one keeps it for as
+     long as it runs (docs/threat-model.md). AES-GCM's main kernels
+     (`seal512`, `open512`, `seal256`, `open256`) are zeroed after each
+     call either way, as the dispatch that calls them holds no secret
+     (#1520). The tail kernel, `tail512`, which runs once a message on
+     its last 1 to 511 bytes, is called by a dispatch that holds one:
+     it marks, and its frame is zeroed with its caller's, after each
+     call when the caller holds no cipher, and when that caller returns
+     when it holds one. Held in a `sync.Frozen`, as QUIC holds it, each
+     call is scrubbed whole.
+     A closure that holds a secret is a holder too (#1699): until it,
+     on 2026-12-14, a closure got no scrub of its own, and one that
+     captured 60 secret words, called through a function value from
+     code that holds none, left 2 of them in dead stack at `-O0`; run as
+     a task's body it left 1 to 2 on the task's stack at `-O0`, and one
+     shape 10 at `-O2` under gcc 16, all in the closure's own frames.
+     `TestSecretClosureScrubbed` holds the three shapes to leaving none,
+     on both backends at `-O0` and `-O2`, and with clang 23 as the C
+     compiler.
+     Until #1723 a task that parked inside such a function lost its
+     scrub mark and was scrubbed only 16 KiB deep at its return
+     (#1659, above); since #1723 the mark follows the task.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
      the C library, and the resolver saves the vector registers in a
@@ -1118,44 +1357,184 @@ Each step stands alone, with its own test:
      `deox run`, `-hardening=off` too, the test, bench and fuzz
      binaries of `deox test`, and the REPL's host (`TestBindNow`,
      `TestHardenedELF`, `TestHostBindsNow`).
-   - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
-     `open512` and the 256-bit kernels lie deeper under their callers
-     than the slack, so they hold a byte of secret storage (`Held`):
-     they mark the stack, and the scrub reaches their frames. Every
-     build of both backends then leaves no key material and no
-     plaintext below a call, on every kernel, but the C backend's fast
-     build on the 512-bit kernels, after a seal or a forged open of 511
-     bytes, from the tail kernel, which does not mark: key material
-     from both, every whole block of the seal's plaintext and 4 pieces
-     of the forged open's (docs/threat-model.md, the known gaps;
-     `TestAesGcmFrames`).
+   - *AES-GCM's open and the heap (#1387).* A stack scrub reaches no
+     freed block, so a plaintext the caller did not get must never lie
+     in one. `open` and `open_to` reserve `out`'s room for the whole
+     plaintext before the first block is decrypted: no append
+     reallocates it with plaintext in it, and a forged open gives
+     nothing back to the heap that holds any. The portable path, which
+     decrypts only once the tag is right, decrypted into a string of
+     its own and appended it to `out`, and that string went back to
+     the heap unwiped, a copy of the plaintext the caller got; it is
+     zeroed where it lies once it is appended. So are the two halves
+     `ctr32` joins when the count wraps in a message, which only a
+     nonce that is not 12 bytes makes happen, and the strings that held
+     the tag's mask, E(K, J0), in the seal's and the open's string
+     code, which a CPU without carry-less multiplication runs: with the
+     tag it gives GHASH's output, from which H follows. Each wipe
+     asserts that it reached the buffer's one holder. With the CPU's
+     carry-less multiplication the mask is never a string: the
+     four-block kernel `gcm128` keeps it in a vector local, which the
+     scrub zeroes with that kernel's frame where the chain returns to
+     code that holds no secret, since #1761 marks it (`Held`, below). The wipes run on the string code only, yet #1647
+     cost the instruction path: measured on 2026-12-14 in instructions
+     an operation (`deox build -O`, AES-128, `DEOX_WORKERS=1`, the C
+     backend, the 512-bit kernels, a caller that holds the cipher), a
+     seal of 1400 bytes 34 more (1.1 per cent) and an open 5, at #1647
+     against the commit before it (bisected on #1520). No wipe runs
+     there. All 34 are in `seal_into`'s entry, before its first call:
+     the strings #1647 added to the function enlarged the frame it
+     zeroes on the way in (48 bytes more), which the C compiler now
+     zeroes in a three-turn loop with more moves around it, 117
+     instructions where there were 83, on every path.
+     `TestAesGcmHeap`
+     (internal/cgen) holds the open's side, on both backends and every
+     dispatch path, a nonce that wraps included, through a shim that
+     interposes the C library's allocator.
+   - *AES-GCM below a call (#1520).* `seal512`, `open512` and the
+     256-bit kernels lie deeper under their callers than the slack, so
+     they hold a byte of secret storage (`Held`): they mark the stack,
+     and the scrub reaches their frames. Every build of both backends
+     leaves no key material and no plaintext below a call, on every
+     kernel, under gcc and, since #1752 (below), under clang as cc. The C backend's fast build on the 512-bit kernels was the
+     exception, from the tail kernel, which read the schedule and the
+     powers through their box and so made no mark, until reading a
+     `@secret` field through a handle or a `sync.Frozen`'s `get()`
+     counted as holding a secret (#608 step 12, part 9;
+     docs/threat-model.md, `TestAesGcmFrames`). That made the tail
+     kernel's dispatch, which takes the boxes and reads no field, call
+     it through its scrubbing entry, a scrub at each call, which cost
+     AES-GCM on the 512-bit kernels 9 to 19 per cent more instructions
+     at 511 to 1400 bytes on both backends (12 to 49 per cent in
+     cycles at 511), from 2026-12-14 until the dispatch held a secret
+     again (`Held`): its scrub is now its caller's, and the cost is
+     back to within 0.7 per cent of before the boxes from a caller
+     that holds the cipher, 3 to 4 per cent at 511 bytes from one that
+     holds none, whose scrub now reaches the tail kernel's frame
+     (#1520).
 
-     What the marks cost, in instructions a call, exact (one runtime
-     worker, the difference between 2000 and 4000 calls), AES-128,
-     from a caller that holds the cipher by `ref`, against the release
-     build before them; cycles to follow, measured under the load gate:
+     *Kernels that take key material in public lane types (#1752).*
+     A kernel that takes the round keys, H's powers or Poly1305's
+     powers of r as `Simd` values, or as arrays of plain words, holds
+     no secret by type, so it makes no mark, and its frame was covered
+     only where it lay within the slack under its caller's mark. Under
+     clang as cc, the C backend's fast build gives them large frames
+     (`gcm128` 14.7 KB, `ctr512` 10.3, `ghash512` 11.3 by
+     `-fstack-usage`, against 3.0 and 4.0 for the first two under gcc
+     16), and
+     `TestAesGcmFrames` found on 2026-12-14, with clang 23.1 as cc
+     where it had been measured with gcc, a piece of the round keys,
+     four of the powers and four or five of the plaintext about 11 KB
+     down after a seal or an open of 64 or 255 bytes, on every path
+     with the AES instructions, in the fast build that `deox test` and
+     `deox run` make; clang's release builds, the LLVM backend and
+     gcc's builds left none. That was so before #1690 as well. CI
+     runs `TestAesGcmFrames` with gcc only so far. Each such kernel
+     now holds a byte of secret storage (`Held`) and marks its own
+     depth: AES-GCM's `gcm128`, `ctr256`, `ctr512`, `ghash256` and
+     `ghash512`; AES-GCM-SIV's CTR kernels (`ctrle128`, `ctrle256`,
+     `ctrle512`, and arm64's `ctrle_ce`); Poly1305's `poly4`, `poly8`,
+     `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
+     `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
+     gcc 16, on both backends, fast and release, on every path. Only
+     AES-GCM has a frame test of this kind: the other kernels' marks
+     rest on their frame sizes, not on a scan. Still unmarked, with
+     frames over the slack in that build: the SHA family's compression
+     functions, curve25519's `fe_mul_np` and `fe_sq_np`, and POLYVAL's
+     `reduce`. Their frame tests, and the marks those show are needed,
+     are #1760.
 
-     | | 255 | 511 | 1400 | 16 KiB |
+     Their price, in instructions an operation (`deox build -O`,
+     AES-128, `DEOX_WORKERS=1`, `perf stat` over 2,000 operations),
+     against the build before them, on every path and both backends:
+     AES-GCM from a caller that holds the cipher 4 to 6 instructions
+     more, 0.40 to 0.72 per cent at 64 bytes and 0.31 or less from 255;
+     from one that holds none, its scrub now reaching those frames,
+     1.38 to 1.82 per cent at 64 bytes, 0.63 to 0.93 at 255 and 0.63
+     or less from 511. ChaCha20-Poly1305's seal under 0.25 per cent but 0.65
+     at 16 KiB on the C backend, Poly1305 under 0.6 and AES-GCM-SIV's
+     seal 0.79 to 1.45 per cent from 511 bytes on the paths with the
+     CPU's instructions, each called whole, its
+     scrub now reaching those frames.
+
+     What the marks cost, in cycles a call (`seal_to` and `open_to`,
+     AES-128, `deox build -O`, from a caller that holds the cipher by
+     `ref`), against the release build before them (#1554's parent),
+     median of five runs on a quiet machine (1-minute load under 2,
+     no other build or test; AMD Ryzen AI MAX+ 395, gcc 16.2):
+
+     | | 64 | 511 | 1400 | 16 KiB |
      |---|---:|---:|---:|---:|
-     | 512-bit kernels, C, seal / open | 0 / 0 | −10% / −12% | +9% / +9% | +4% / +2.5% |
-     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −14% | +8% / +8% | +2% / +2% |
-     | 256-bit kernels, C, seal / open | 0 / 0 | +11% / +11% | +9% / +9% | +1% / +1% |
-     | 256-bit kernels, LLVM, seal / open | 0 / 0 | +13% / +12% | +10% / +10% | +2% / +2% |
+     | 512-bit kernels, C, seal / open | 0 / 0 | −18% / −16% | +16% / +8% | +6% / +2% |
+     | 512-bit kernels, LLVM, seal / open | 0 / 0 | −13% / −13% | +11% / +1% | +3% / +2% |
+     | 256-bit kernels, C, seal / open | 0 / 0 | +22% / +20% | +16% / +15% | +2% / +1% |
+     | 256-bit kernels, LLVM, seal / open | 0 / 0 | +7% / +5% | +4% / +1% | +2% / +1% |
+
+     The same build timed against #1554 itself and against the
+     branch it landed on puts the whole difference in #1554. Where the
+     caller holds the cipher itself, the 256-bit kernels under C cost
+     +13 to +16% at 511 bytes and +5 to +11% at 1400: the scrub runs
+     there too, where the kernel's dispatch, which holds no secret,
+     calls it.
 
      The 512-bit kernels gain at 511 bytes: a message with no whole
      turn of 512 bytes no longer enters them, and `seal512` and
      `open512` read H's powers through the reference, at constant
      indices, rather than copying 1 KB of them. The 256-bit ones,
      which a CPU with VAES and no AVX-512 runs, now take the keys and
-     the powers by reference too, and pay the scrub of their frames;
-     they still copy the round keys and the eight powers they use into
-     locals, which the scrub clears and nothing wipes before.
+     the powers by reference too, and pay the scrub of their frames.
+     Their difference is a cost per call, some 160 to 180 cycles under
+     C, not per byte; under C it is past the 10 per cent these kernels
+     are allowed. It is the scrub's: each call zeroes the kernel's whole
+     frame, 2,944 bytes under C where it was 2,208 before #1554, the
+     736 more being the round keys and the powers, which moved from the
+     caller's arguments into the kernel.
+
+     The frames are now smaller (#1520). The kernels read H's powers
+     through the reference where they use them, read the round keys
+     each group uses once a call, and append each 256-byte group as it
+     is made rather than four at once: 1,856 bytes under C and 984
+     under LLVM. In cycles a call, against the build before #1554, on
+     a quiet machine on 2026-12-14:
+
+     | | 511 | 1400 | 16 KiB |
+     |---|---:|---:|---:|
+     | 256-bit kernels, C, by-`ref` caller, seal / open | +16% / +11.5% | +12% / +7% | +0.5% / +2% |
+     | 256-bit kernels, C, caller that holds the cipher, seal / open | +8% / +4% | +5% / −1% | 0 / +1% |
+     | 256-bit kernels, LLVM, by-`ref` caller, seal / open | −4% / −5% | −6% / −5% | −6% / −6% |
+
+     Under LLVM and at 16 KiB the cost is gone. Under C it is still
+     past the 10 per cent at 511 bytes for a caller that holds the
+     cipher by `ref`, as QUIC does: open's +11.5 per cent is a real
+     difference; seal's figures lie within the noise of these cells,
+     where two builds of the same code differ by up to 8 per cent. What
+     is left is the scrub of a 1.9 KB frame and of the 1 KiB of slack
+     under it, at each call.
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
      pays it once if the function holding the loop holds the key or
-     the cipher, as the 0.9 per cent above against 4.3 shows. There is
-     no attribute to turn the scrub off.
+     the cipher, as the 0.9 per cent above against 4.3 shows; AES-GCM's
+     marked kernels pay the scrub of their own frames at each call
+     either way, as AES-GCM below a call (#1520, above) measures. There is no attribute
+     to turn the scrub off. A closure that holds a secret pays it at
+     each call through its value (#1699): measured on 2026-12-14 in
+     instructions an operation (`deox build -O`, the median of three),
+     a call of one through a function value costs 291 before and 532
+     after on the C backend, 885 and 1122 under LLVM, and a sort of 16
+     values with such a comparator 6123 and 11479 on C, 4402 and 4462
+     under LLVM; the cryptography, which calls none in its loops, moves
+     by less than 0.3 per cent. Switching the mark with the task (#1723)
+     costs 0.44 per cent of the instructions of `bench/tasks` on one
+     worker. Called under a holder, a closure skips its own scrub
+     (`DX_SCRUB_HELD`): measured on 2026-12-14 the same way, in a
+     program of its own, a call through a function value from a holder
+     costs 257 instructions before and 52 after on the C backend, 257
+     and 55 under LLVM, and a sort of 16 values with such a comparator
+     23735 and 5545 on C, 23211 and 5956 under LLVM; from code that
+     holds none, the test adds 2 to 4 a call and up to 1.5 per cent a
+     sort. Argon2id of 1 MiB, whose lanes lock their pieces through
+     closures, moves by less than 0.003 per cent on one lane or four.
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with
@@ -1179,10 +1558,14 @@ Each step stands alone, with its own test:
     out of (an `or` on a call's `Option`) and the slot a channel send
     copies from are wiped as well.
 
-    What is promised, held by `TestSecretMoveLeavesNothing` and, for a
+    What is promised, held by `TestSecretMoveLeavesNothing`, for a
     move inside an expression (both sides of an `or`, the arms of an
-    `if` or a `match`, a closure's body, a `?` operand, nested), by
-    `TestSecretMoveInExpressions`, on both backends:
+    `if` or a `match`, a closure's body, a `?` operand, nested) by
+    `TestSecretMoveInExpressions`, and for a move into a `sync.Frozen`,
+    a `sync.Mutex` (its `swap` too) or through a channel by
+    `TestSecretBoxMoves`, on both backends. A `Frozen`'s `get` reads
+    the value where it lies in the box, and the builtins that box a
+    value wipe the parameter they moved it from (#1618):
     - Right after each move, none of the key's bytes is left where the
       value was, at `-O0` and `-O2`, and the value arrives whole.
     - Once the holder has returned, none is left anywhere: what a
@@ -1190,14 +1573,95 @@ Each step stands alone, with its own test:
     - Under LLVM at `-O2`, once the last owner is dropped, none is left
       in the live frames of the stack: the temporaries are the IR's,
       and wiped.
-    - On the C backend the C compiler's own copies are its: clang at
-      `-O2`, a compound literal (`Some(c)`), a channel send's value and
-      a by-value argument's area, the drop's receiver among them, may
-      keep a copy in the holder's frame until it returns; at `-O0`
-      every compiler does; gcc 16 at `-O2` keeps none. So the C backend
-      does not promise clean frames once the last owner is dropped:
-      those copies are the scrub's, when the holder returns (#1509 stays
-      open for them).
+    - On the C backend at `-O2`, the same holds of the moves tested: an owned
+      parameter whose type holds a secret is passed by address
+      (below, step 1), and the temporary a compound literal
+      (`Some(c)`, a struct literal), a channel receive or a call's
+      result is built in is wiped where the statement ends once its
+      value has moved on (step 2, `ownedTemp` and `resultTemp` in
+      body.go). `TestSecretMoveLeavesNothing` and `TestSecretBoxMoves`
+      hold their eight moves and every box to it under C at `-O2`, on
+      CI's gcc 13 and its clang leg, and here with gcc 16 and clang 23;
+      `TestSecretFlows` holds a value received from a channel or picked
+      by `select` to it on both backends at `-O0` and `-O2` since #1738
+      (#1725), whose Option, slot and binding were left before, and a
+      value with something to drop captured by a closure or a task
+      since #1743, whose source slot the capture now wipes as a move
+      does, an owned parameter's among them. A plain struct of secrets
+      passed through an interface method, as its argument and as its
+      result, is held to it on both backends since #1762, at `-O2`
+      and, since the scan counts the live frames from its caller's
+      (#1769, #1780), at `-O0` too; a cipher at `-O2`: the copy an
+      argument
+      is pinned in for the call (`pinNow`), the by-value wrapper's
+      borrowed parameter and the method table's entry's own copy of
+      it are wiped once the call has returned, and under LLVM the slot
+      a call through a method table or a function value returns its
+      result in is wiped where the statement ends, as a direct call's
+      is (`resultVal`). On 2026-12-14 that left 118 of a 60-word key's
+      words in the holder's live frames on the C backend and 59 under
+      LLVM.
+    - The single copies under one C compiler at `-O2`, 59 words each,
+      found on 2026-12-14, are gone since #1725's fourth group: an
+      `Option` passed by value under gcc 16, the temporary `Some(...)`
+      was built in, now wiped where the statement ends when its payload
+      is a secret aggregate over 32 bytes; and a closure's argument and
+      a generic at a secret type under clang 23, the caller's copy of a
+      by-value parameter, now wiped where the closure or the function
+      with that owned parameter ends. A borrowed parameter taken by
+      value, where a function takes no parameter by address (the LLVM
+      backend's C, a kernel's CPU clones), is not: a wipe per call cost
+      ML-KEM's and ML-DSA's lane kernels 1.2 to 1.9 per cent under
+      LLVM. A field element is returned and passed as before. A cipher
+      through an interface method under clang went with #1762.
+    - A builtin whose body the generator writes from a template
+      (`List.push`, `Map.insert`, `sync.frozen`, `sync.mutex`, a
+      `Mutex`'s `swap`, `drop`) takes such an owned value by address
+      as well since step 3 (`byPtr`, `builtinBody` in conv.go): it
+      reads it from the caller's temporary, which the caller wipes
+      once the call has returned, so no argument's area is left for a
+      C compiler to keep. The builtin no longer wipes its parameter
+      itself; `TestSecretOwnABI` holds each to agreeing with its
+      callers on both backends, under AddressSanitizer and UBSan when
+      the run is. Measured on 2026-12-14 in instructions an operation
+      (`deox build -O`, the median of three): `List.push` of such a
+      value 14.5 per cent cheaper on the C backend, `sync.frozen` 17.6,
+      a `Mutex`'s `swap` 16.5, one wipe fewer each; X25519, X448,
+      Ed25519, ML-KEM-768, ML-DSA-65, ChaCha20-Poly1305 and AES-GCM's
+      seal within 0.03 per cent of before, AES-GCM's key setup 0.3 per
+      cent more; the LLVM backend, whose bridged C keeps the by-value
+      form, unchanged. An aggregate that holds a secret and has nothing
+      to drop, an array of secrets or a struct of `@secret` words, goes
+      by address as well (#1698, `builtinOwnByPtr`): passed by value to
+      `List.push` it left 59 of its 59 countable words in the caller's
+      live frames at `-O2` under gcc 13.3 and 16.2 and clang 18.1 and
+      23.1, and 57 at `-O0` under both clangs, which `TestSecretByValue`
+      now holds to none.
+      Its price, measured the same way on 2026-12-14: a push of a
+      480-byte one 30 instructions more on the C backend, the wipe of
+      the caller's temporary, and the cryptography within 0.12 per
+      cent, ML-DSA-65's key setup, which pushes its secret
+      polynomials, 0.05 per cent more.
+    - Outside the temporaries, a secret-holding value returned by
+      value goes through return slots: on both backends there are none left for a direct call,
+      the result being written into a slot the caller owns and wipes
+      (below), and for a call through a function value, a method table
+      or a closure the by-value wrapper's, which the caller takes
+      into a temporary of the statement's, wiped where it ends
+      (#1624). Under the
+      C backend a tuple `let` of a call's result, `let (x, y) =
+      pair(b)`, copies the tuple into a temporary and then its parts
+      into the bindings. Found on 2026-12-14 to leave, of the 240
+      words two such values hold, 236 at `-O0` under gcc 16.2 and
+      clang 23.1 and, at `-O2`, 234 under gcc and 118 under clang,
+      both are now wiped where the scope ends, as a `let`'s variable
+      is, and `TestSecretResultSlot` finds none at either level under
+      either compiler. That costs X448's agreement 0.90 per cent
+      more instructions on the C backend (`deox build -O`), the
+      curve's ladder doing such a `let` at each step, and X25519 and
+      Ed25519 0.02 per cent at most.
+      At `-O0` every C compiler keeps copies of its own. All of these
+      are the scrub's, when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
       `List`'s buffer at its drop (step 4).
 
@@ -1209,10 +1673,166 @@ Each step stands alone, with its own test:
     form keeps that elision safely when this code is generated: whether
     LLVM forwards the source is decided later, and a wipe the optimiser
     may drop where it forwards is one it may drop where it does not.
-    What would keep it is a convention, a value that holds secrets
-    passed as an owned argument by its address, to be dropped and
-    wiped where it lies, as a borrowed one is passed; that is not
-    built. In std such moves are a cipher's construction, once per key;
+
+    *Passed by address (#1509, step 1).* On the C backend, an owned
+    parameter whose type holds a secret in a value that is not trivial
+    is now passed by its address, as a large borrowed one is: the
+    caller moves the value into a temporary of its own, passes that
+    temporary's address and wipes it once the call has returned; the
+    callee reads and drops the value where it lies. One predicate
+    decides it (`byPtr` in internal/cgen/conv.go) for every call the
+    generator emits: a direct call, a receiver, the drop helper's call
+    of a drop method, and the by-value wrapper that method tables,
+    function values and closures call, which wipes its own parameters
+    after the call. A generic function is decided per instance, at the
+    type it is instantiated at. `TestSecretOwnABI` holds every kind of
+    call to agreeing with its callee, on both backends and under
+    AddressSanitizer.
+
+    *Its price* is negative on the C backend: the by-value argument's
+    copy is gone. Measured on 2026-12-14 (C backend, `deox build
+    -release`, gcc 16.2, AMD Ryzen AI MAX+ 395, one CPU, median of 5
+    runs), cycles an operation before and after: a 480-byte value moved
+    into a function and back, 177 then 163 (-8.2 per cent);
+    chacha20poly1305's seal of 64, 1400 and 16384 bytes, 1844 then 1824,
+    5476 then 5405 and 16088 then 16029; its open, 2098 then 2044, 6264
+    then 6210 and 26142 then 26012 (-0.4 to -2.6 per cent). AES-GCM, which
+    moves no such value, is unchanged (317, 319). The LLVM backend's
+    code is unchanged. The figures and their spread are on #1509.
+
+    *Step 2's price*, the wipes of the temporaries a literal or a
+    call's result is built in, measured on 2026-12-14 against the
+    build before it (`deox build -release`, instructions an
+    operation): on the C backend chacha20poly1305's seal and open 1.6
+    to 1.7 per cent more at 64 bytes and 0.5 to 0.6 at 511 and 1400,
+    HMAC-SHA256 1.3, HKDF-SHA256 1.6, HPKE's open 0.2; PBKDF2, ML-KEM,
+    AES and AES-GCM the same. Under LLVM, whose temporaries were wiped
+    already, only what the C helpers it links do: HMAC 0.8 and HKDF
+    1.1 per cent more.
+
+    *Returned through the caller's slot (#1624).* On the C backend, a
+    function whose result holds a secret and is an aggregate (an
+    array, a struct, a tuple, an enum with such a payload, an `Option`
+    or a `Result` of one; not a `Secret[T]` of a number or its lanes,
+    which come back in registers) writes its result into a slot of its
+    caller's, whose address it takes first (`r_out`), and returns
+    nothing. Returned by value, the C compiler built it in a return
+    temporary of the callee and copied it into a slot of the caller's
+    that nothing wiped, which stayed in the holder's live frame until
+    it returned. Now the caller owns the one slot: for `let v = f(..)`
+    it is `v`, wiped where `v`'s scope ends; for `return f(..)` it is
+    the caller's own `r_out`, passed on; the scrubbing entry passes it
+    through. For anything else (an assignment, an argument, an index,
+    a receiver, an operand) it is a temporary of the statement's,
+    wiped where the statement ends, after whatever its value went to
+    has taken it. An assignment whose place is also an argument,
+    `v = fe_mul(v, w)`, goes through that temporary too, so the slot
+    never points at what the callee reads. One predicate decides it
+    (`resultByPtr` in internal/cgen/conv.go), and the by-value wrapper
+    that method tables, function values and closures call returns the
+    result by value from a slot of its own: what reaches a function
+    without seeing the call is past the C boundary. The caller of such
+    a wrapper, of a builtin or of a C function takes the result into a
+    named temporary of the statement's (`T rv = call;`), wiped where
+    the statement ends; the C compiler builds the result in it, the
+    temporary being the call's return slot, and keeps no copy of its
+    own. That last is the C compiler's choice, not the language's: it
+    is held by `TestSecretResultSlot` under the compilers it runs
+    with (gcc 16 and clang 23 here, CI's gcc and clang), not by
+    construction, and a compiler that kept a copy would leave it to
+    the scrub. The C boundary, `@export` and `extern "c"`, and the
+    LLVM backend are as before. The slot is the backend's, not the
+    language's: effects,
+    declared or inferred, and the signature `deox doc` prints are
+    unchanged (`TestSecretResultEffects`, `TestSecretResultSignature`).
+    `TestSecretResultSlot` takes such a result each of those ways, on
+    both backends at `-O0` and `-O2`: it arrives whole, nothing is left
+    once the holder returns, and under C at `-O2` nothing is left in
+    the live frames once its holder is gone, where main left 59 of the
+    60 words for a `let`, an assignment, an assignment whose place is
+    an argument, a call returned by its caller and an `or`; so it is
+    for a result taken through a function value, a closure, a
+    `Mutex`'s `get` and an interface method. At `-O0` it may log a word in a stage that is
+    no result's: the last a stage's check read, in the index
+    stage's declassified local under C and, under LLVM, in a dead
+    frame's slot that the scan's frames cover and do not write.
+    `TestSecretResultABI`
+    holds every kind of call to agreeing with its callee, under
+    AddressSanitizer and UBSan when the run is.
+
+    The LLVM backend returns every aggregate through an out pointer of
+    its own, `%ret.out`, which the caller passes; the slot it pointed
+    at, a fresh one for each call, was not wiped for a value with
+    nothing to drop, a struct with a `@secret` field or an array of
+    secrets, and stayed in the holder's live frames until the scrub
+    (59 of the 60 words after an assignment, a nested argument, a
+    receiver or an `or`, 119 after the assignment whose place is an
+    argument, done twice). Now the slot is wiped where the statement
+    ends (`resultVal` in llvm2.go), by a volatile memset
+    (`slotWipe`): a `let` adopts it as its variable, which is wiped
+    where its scope ends; `return f(..)` passes its own `%ret.out` on
+    (`resultSlot`); and where what the statement binds reads the slot
+    in place, an `if let`'s payload or a tuple `let`'s parts, the slot
+    is the scope's and wiped where it ends (`keepResult`), since a
+    wipe at the statement's end gave the parts zeros. `%ret.out` is
+    `noalias` by the rule above. `TestSecretResultSlot` holds both
+    backends at `-O2` to clean live frames, an `if let` and a `?`
+    among its shapes, and a tuple `let`.
+
+    *Its price*, measured on 2026-12-14 against the build before it
+    (`deox build -O`, instructions an operation, `perf stat` over 40
+    operations): X25519 the same, Ed25519's sign 1.78 per cent more and
+    its verify 0.82 per cent less, X448 1.04 per cent less, ML-KEM-768's
+    decapsulation 0.11 per cent less, ML-DSA-65's deterministic sign
+    0.45 and its verify 0.38 per cent less. Where
+    the price is paid is the temporaries of the field operations
+    `curve25519` nests, `fe_mul(fe_add(a, b), c)`, which are inlined:
+    the wipe needs the value in memory, where it lived in registers.
+    Two alternatives were measured. Leaving the temporaries of
+    `@inline` callees to the scrub, wiped when the enclosing marked
+    body returns rather than at the statement's end, costs Ed25519's
+    sign 0.27 per cent and makes its verify 3.20 per cent cheaper.
+    Wiping them where the enclosing scope ends, as a `let`'s variable
+    is (the nested calls rewritten as lets), costs as much as the
+    statement's end (sign 1.71 per cent): what costs is the value
+    living in memory, not when the wipe runs. The rule kept is the
+    one with no exception: every temporary is wiped at its
+    statement's end (`slotTempWiped` in body.go is where the first
+    alternative would go). The figures are on #1624.
+
+    *Its price under LLVM*, measured the same way against the build
+    before it: X25519 the same, Ed25519's sign 3.61 per cent more and
+    its verify 1.55, X448 1.03, ML-KEM-768's decapsulation 0.09; ML-DSA-65
+    the same. Here too the price is the slot living in memory where,
+    the callee inlined, LLVM kept it in registers. The wipe is a
+    volatile memset, which LLVM keeps whole; with the barrier the other
+    wipes use (`moveWipe`: the memset, then an empty assembly statement
+    that takes the pointer and clobbers memory), the same rule cost
+    Ed25519's sign 4.91 per cent, its verify 4.75 and X448 9.97, since
+    every value in memory was stored and reloaded around each wipe.
+    Leaving the slots of `@inline` callees to the scrub costs, with the
+    volatile memset, sign 2.16 per cent and verify 0.20 per cent less,
+    and does nothing for X448, whose field operations LLVM inlines
+    without the attribute. The same rule as C is kept, on both
+    backends.
+
+    *The price of the indirect calls' temporaries*, measured the same
+    way on 2026-12-14 against the build before it: on the C backend
+    X25519, Ed25519, X448, ML-KEM-768 and ML-DSA-65 within 0.01 per
+    cent; under LLVM X25519, Ed25519 and X448 the same, ML-KEM-768's
+    decapsulation 0.14 per cent more and ML-DSA-65's sign 0.23 and
+    its verify 0.18.
+
+    The C boundary keeps the C ABI. An `@export` function's C symbol and
+    an `extern "c"` function take their parameters by value: there only
+    a `@c` struct can hold a secret, a `@secret` field of one, since a
+    resource cannot cross. A builtin and the LLVM backend's C bridges
+    take theirs by value as well, and the LLVM backend's own functions
+    are as before (step 12's price). A secret passed by value across
+    the C boundary is the C compiler's to copy, and only the scrub
+    reaches what it leaves.
+
+    In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
     message, is taken by `mut` instead.
 

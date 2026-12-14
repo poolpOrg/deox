@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -183,6 +183,26 @@ shard_pattern() {
 			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
 			  load[best] += $1; if (best == k) out = out (out == "" ? "" : "|") $2 }
 			END { print "^(" out ")$" }'
+}
+
+# warn_weights LOG WEIGHTS: a warning, never a failure, for each test of
+# a go test -v log whose time WEIGHTS no longer says: one it does not
+# name that took over 20 seconds, or one it names that took more than
+# twice or less than half its weight. The list is printed, and on
+# GitHub each is an annotation of the run.
+warn_weights() {
+	local log=$1 weights=$2 out
+	[ -f "$log" ] || return 0
+	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+		awk -v w="$weights" '
+			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			!($1 in weight) && $2 > 20 { printf "%s took %.0fs and has no weight\n", $1, $2 }
+			($1 in weight) && ($2 > 2 * weight[$1] || $2 < weight[$1] / 2) { printf "%s took %.0fs, weighted %s\n", $1, $2, weight[$1] }')
+	[ -n "$out" ] || return 0
+	echo "the shards' weights are out of date (scripts/test.sh, driver_weights):" >&2
+	printf '%s\n' "$out" | while IFS= read -r line; do
+		echo "::warning title=shard weights::$line"
+	done
 }
 
 build_driver() {
@@ -334,6 +354,12 @@ std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
+# TestCryptoFrames is out of the fast shards: it builds eight crypto
+# packages' frame tests under each CPU mask, backend and mode, 5 to 7
+# minutes (#1773), so with gcc as cc it runs in the crypto-frames job,
+# where the ct_msan filter selects a change, and with clang as cc in the
+# C half's clang-as-cc leg (frames_c_tests).
+crypto_frames='^TestCryptoFrames$'
 # TestCpuKernels, each kernel package under the masks that select its
 # paths one by one (-aes, -clmul, -avx2, -bmi2 and the rest): run by the
 # cpu-masks job on a local runner, which has every feature, and not by
@@ -346,21 +372,21 @@ job_fast() {
 	case "$part" in
 	"")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$cpu_kernels"
+		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
-	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels" ;;
 	"4 4")
 		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames"
 		;;
 	*)
 		echo "the fast job has three or four shards, not SHARD=$SHARD" >&2
@@ -395,9 +421,13 @@ job_frontend() {
 	fi
 }
 
-# The driver's longest tests, in seconds on the runner, which spread its
-# shards evenly (shard_pattern); the others count three.
-driver_weights='TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
+# The driver's tests of ten seconds or more, in seconds on a GitHub
+# runner (each the median of five green runs of main, 13 December),
+# which spread its shards evenly (shard_pattern); the others count
+# three (they average two). The old ones had gone stale: shard 2 held
+# 1056 of its 1200 seconds (#1617's run timed out there) against 835
+# and 762. warn_weights says when they go stale again.
+driver_weights='TestBackendsAgreeOnExamples=165 TestCrossBuildRuns=116 TestFreestanding=106 TestThreadSanitizerSeesTasks=102 TestCortexMBlink=71 TestWebJSPIBrowser=68 TestWasmExamples=56 TestDeadlock=56 TestWeb=53 TestWebBrowser=52 TestHostTargetIsIdentical=47 TestParallelUnits=45 TestUITodoServedBrowser=44 TestUIRouteBrowser=43 TestUISVGBrowser=43 TestTodoBrowser=38 TestUIInputsBrowser=37 TestUIBrowser=36 TestUIEventsBrowser=34 TestWebSocketBrowser=34 TestUIDropBrowser=33 TestUILinkBrowser=33 TestUIHydrateBrowser=33 TestUIDefaultsBrowser=33 TestUILiveBrowser=33 TestUIFocusBrowser=33 TestAllocFailure=33 TestUIOrderBrowser=32 TestUIBurstBrowser=32 TestUIFloodBrowser=28 TestWasmTests=27 TestCWords=26 TestWebSocket=25 TestWebJSPI=23 TestUIOpsBrowser=23 TestCoverLLVMBuild=21 TestUINestedBrowser=21 TestUIBench=20 TestOptionOrder=20 TestHandoffStress=19 TestWasmTasks=19 TestUnusedTablesAreDropped=19 TestJupyter=19 TestWasmSim=19 TestSimQuic=18 TestFreeAsm=18 TestRV32VirtBlink=17 TestCacheIsPerTarget=17 TestBoot=17 TestStreamNamedFields=17 TestWebPageBudget=16 TestCycleDropPhases=16 TestBuildCover=16 TestPlaygroundPage=14 TestLandingPads=14 TestBackendsAgree=13 TestWasmPageNoPrintf=13 TestSimdWasm=12 TestCPUProfileForeign=12 TestWebPageLoadsItsJS=11 TestFastCache=11 TestTypedJSON=11 TestHTTPSender=11 TestAudit=11 TestConstHeap=11 TestBuildValues=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
@@ -406,6 +436,7 @@ job_driver() {
 		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
 	fi
 	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
+	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
@@ -589,8 +620,54 @@ job_cross_targets() {
 		scripts/ci-cross-targets.sh "$driver"
 	fi
 	if [ "$part" != check ]; then
-		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
+		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 22m -run "$driver_fix"
 	fi
+}
+
+# std/crypto's frame tests beyond AES-GCM (internal/testrun's
+# TestCryptoFrames): what each package's kernels leave in the frames
+# below a call, under every CPU mask, backend and mode, asserted for
+# all eight packages. Out of the fast shards (crypto_frames).
+job_crypto_frames() {
+	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
+}
+
+# std/crypto's tests built at -O2, as deox build compiles a program
+# (deox test -release), with the backend CRYPTO_O2_BACKEND names, c (the
+# default) or llvm: std's tests otherwise run in the fast build, -O0 on
+# the C backend and -O1 on LLVM, so what the optimiser does to the
+# kernels and the code around them is seen by no other job. #1690's
+# crash, the AVX-512 kernels given their key schedule by value from the
+# LLVM backend's C bridges, is the LLVM leg's: its -release is -O2
+# since #1697, and the C backend passes them by address. Twice on a CPU
+# with AVX-512, VAES and VPCLMULQDQ: as it is (the 512-bit kernels) and
+# under DEOX_CPU=-avx512 (the 256-bit ones), with one line saying which
+# ("crypto at -O2 ... widths checked:"); on one without, once, and a
+# warning.
+job_crypto_o2() {
+	local driver flags f wide=1 backend=${CRYPTO_O2_BACKEND:-c} name
+	case "$backend" in
+	c) name=C ;;
+	llvm) name=LLVM ;;
+	*)
+		echo "CRYPTO_O2_BACKEND is c or llvm, not $backend" >&2
+		return 2
+		;;
+	esac
+	driver=$(build_driver)
+	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
+	for f in $ct_wide; do
+		grep -qw "$f" <<< "$flags" || wide=0
+	done
+	echo "+ $driver test -release -backend=$backend -p 4 std/crypto/..." >&2
+	"$driver" test -release -backend="$backend" -p 4 std/crypto/...
+	if [ "$wide" = 0 ]; then
+		echo "::warning title=crypto at -O2 ($name)::this runner's CPU lacks some of $ct_wide: one pass, the kernels it runs"
+		return
+	fi
+	echo "+ DEOX_CPU=-avx512 $driver test -release -backend=$backend -p 4 std/crypto/..." >&2
+	DEOX_CPU=-avx512 "$driver" test -release -backend="$backend" -p 4 std/crypto/...
+	echo "crypto at -O2, $name backend: widths checked: 512-bit (as the CPU is) and 256-bit (DEOX_CPU=-avx512)"
 }
 
 # The standard library's own tests built for wasi/wasm32 by the LLVM
@@ -611,6 +688,86 @@ job_wasi() {
 
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
+	secret_c_clang
+}
+
+# The C backend's secret tests whose -O2 subtests assert what is left
+# live in a frame (TestStackScrub's scan), again with clang as the C
+# compiler: the run above has gcc's. The tests compile with $CC when it
+# is set, else "cc" (target.HostCCEnv, #1718), so cc is clang through a
+# directory first on PATH and CC names that link, and neither a CC of
+# the caller's nor PATH order can make it gcc again; the runtime object
+# they share is keyed by which compiler cc is (#1637). Every TestSecret*
+# test is run with its C subtests, "c-O0" and "c-O2"
+# ("^TestSecret.../^c-O"), not a list: by 14 December the list named
+# four of the ten that have them (TestSecretCellsWiped,
+# TestSecretClosureScrubbed, TestSecretFlows, TestSecretLentLets,
+# TestSecretResultABI and TestSecretResultSlot were in none).
+# Each test that reports a c-O subtest must pass both levels, and at
+# least secret_c_min tests must report one, so a pattern that matches
+# nothing fails too.
+secret_c_min=10
+# Then the other tests that scan frames, whole, under the same clang:
+# their C halves are not c-O0/c-O2 (TestStackScrub's are "c" and
+# "llvm", TestScrubLeanFrames measures each target and backend), so a
+# run of their own, each test passing at the top and, where it has one,
+# its "c" subtest (#1747: TestStackScrub's control failed under clang;
+# #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
+# the other crypto packages', asserting since #1773). internal/cgen's
+# go in scrub_c_tests, internal/testrun's in frames_c_tests.
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
+frames_c_tests='TestAesGcmFrames TestCryptoFrames'
+scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
+secret_c_clang() {
+	local dir t missing="" tests n status=0 scrub=0 frames=0
+	dir=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$dir'" RETURN
+	ln -s "$(command -v clang)" "$dir/cc"
+	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
+	) 2>&1 | tee "$dir/out" || status=$?
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests cgen-c-clang-scrub "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$scrub_c_tests"))\$"
+	) 2>&1 | tee "$dir/scrub" || scrub=$?
+	for t in $scrub_c_tests; do
+		grep -q -- "^--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+	done
+	for t in $scrub_c_subtests; do
+		grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+	done
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
+	) 2>&1 | tee "$dir/frames" || frames=$?
+	for t in $frames_c_tests; do
+		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
+	done
+	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_c_tests" >&2
+	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
+	n=$(grep -c . <<< "$tests" || true)
+	for t in $tests; do
+		grep -q -- "--- PASS: $t/c-O0 " "$dir/out" || missing="$missing $t/c-O0"
+		grep -q -- "--- PASS: $t/c-O2 " "$dir/out" || missing="$missing $t/c-O2"
+	done
+	echo "secret tests' C frames with clang as cc: $n tests ($(paste -sd, <<< "$tests"))" >&2
+	if [ "$n" -lt "$secret_c_min" ]; then
+		echo "only $n TestSecret tests reported c-O subtests with clang as cc, fewer than $secret_c_min" >&2
+		return 1
+	fi
+	if [ -n "$missing" ]; then
+		echo "did not pass with clang as cc:$missing" >&2
+		return 1
+	fi
+	[ "$status" = 0 ] || return "$status"
+	[ "$scrub" = 0 ] || return "$scrub"
+	return "$frames"
 }
 
 # The C backend's programs (TestPrograms) built with AddressSanitizer
@@ -757,22 +914,60 @@ job_cpu_masks() {
 # std/crypto's memcheck_ tests under MemorySanitizer, on the real CPU
 # (TestCtMsan, docs/secrets.md): what TestCtValgrind does on Valgrind's,
 # which has no VAES or AVX-512. A leak planted in the CTR kernel the
-# CPU runs must be reported: ctr256 where it has VAES and not AVX-512,
-# as GitHub's runners have, ctr512 where it has both. The plant of a
-# kernel the CPU does not run is a skip allowed only then.
+# CPU runs must be reported: ctr512 where it has AVX-512 and VAES,
+# ctr256 where it has VAES alone, or where DEOX_CPU=-avx512 takes
+# AVX-512 away. On a CPU with every wide feature, both AES-GCM widths
+# are checked on every run: TestCtMsan once as the CPU is (512-bit)
+# and once under DEOX_CPU=-avx512 (256-bit), and TestAesGcmFrames,
+# whose subtests run both. Each must show its PASS lines by name, and
+# the job says which widths ran in one line ("AES-GCM widths checked:").
+# CT_WIDE_REQUIRED (ci.yml, on the local runners, which run it for a
+# push to main and whose CPUs have them) makes a CPU without them a
+# failure; elsewhere (GitHub's runners, for a pull request) it is a
+# warning, and the one width that CPU runs is checked.
+ct_wide='avx512f avx512bw avx512vl vaes vpclmulqdq'
 job_ct_msan() {
-	local flags allowed=
+	local flags f wide=1 out allowed want missing=""
 	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
-	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E 'avx512f|avx512bw|avx512vl|vaes' | tr '\n' ' ')" >&2
-	if ! grep -qw avx512f <<< "$flags" || ! grep -qw avx512bw <<< "$flags" || ! grep -qw avx512vl <<< "$flags" || ! grep -qw vaes <<< "$flags"; then
+	for f in $ct_wide; do
+		grep -qw "$f" <<< "$flags" || wide=0
+	done
+	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E "$(echo "$ct_wide" | tr ' ' '|')" | tr '\n' ' ')" >&2
+	if [ "$wide" = 0 ]; then
+		if [ -n "${CT_WIDE_REQUIRED:-}" ]; then
+			echo "this runner cannot check the 512-bit kernels: its CPU lacks some of $ct_wide" >&2
+			return 1
+		fi
 		allowed='^TestCtMsan/planted: ctr512 runs only where'
-	else
-		allowed='^TestCtMsan/planted256: ctr256 runs only where'
+		if grep -qw vaes <<< "$flags"; then
+			echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here, the 256-bit ones are"
+		else
+			echo "::warning title=AES-GCM widths::this runner's CPU has no VAES: neither the 512-bit nor the 256-bit kernels are checked here"
+			allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+		fi
+		DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m
+		return
 	fi
-	if ! grep -qw vaes <<< "$flags"; then
-		allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+	out=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$out'" RETURN
+	DEOX_CT_MSAN=1 run_tests ct-msan '^TestCtMsan/planted256: ctr256 runs only where' \
+		./internal/testrun -run "$ct_msan|^TestAesGcmFrames\$" -timeout 15m 2>&1 | tee "$out/512"
+	DEOX_CPU=-avx512 DEOX_CT_MSAN=1 run_tests ct-msan-256 '^TestCtMsan/planted: ctr512 runs only where' \
+		./internal/testrun -run "$ct_msan" -timeout 15m 2>&1 | tee "$out/256"
+	for want in "512 TestCtMsan/planted" "256 TestCtMsan/planted256"; do
+		grep -q -- "--- PASS: ${want#* } " "$out/${want%% *}" || missing="$missing ${want#* }"
+	done
+	for f in c/fast c/release llvm/fast llvm/release; do
+		for want in "DEOX_CPU=" "DEOX_CPU=-avx512"; do
+			grep -q -- "--- PASS: TestAesGcmFrames/$f/$want " "$out/512" || missing="$missing TestAesGcmFrames/$f/$want"
+		done
+	done
+	if [ -n "$missing" ]; then
+		echo "did not pass, so a width went unchecked:$missing" >&2
+		return 1
 	fi
-	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 20m
+	echo "AES-GCM widths checked: 512-bit (TestCtMsan/planted; TestAesGcmFrames .../DEOX_CPU=) and 256-bit (TestCtMsan/planted256 under DEOX_CPU=-avx512; TestAesGcmFrames .../DEOX_CPU=-avx512)"
 }
 
 # The sanitizer job's run for a pull request: the std packages it
@@ -900,6 +1095,8 @@ run_job() {
 	sdl) job_sdl ;;
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
+	crypto-o2) job_crypto_o2 ;;
+	crypto-frames) job_crypto_frames ;;
 	cpu-masks) job_cpu_masks ;;
 	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;

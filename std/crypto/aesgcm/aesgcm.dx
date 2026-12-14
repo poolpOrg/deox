@@ -68,8 +68,10 @@ import "crypto/aead"
 import "crypto/aes"
 import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
+import "crypto/subtle"
 import "encoding/binary"
 import "internal/ct"
+import "sync"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
@@ -115,10 +117,10 @@ pub struct Cipher {
     // H^16 down to H for the 512- and 256-bit carry-less
     // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
     // #456), None where it has not.
-    wide: ref aesgcm_hw.Powers?
+    wide: sync.Frozen[aesgcm_hw.Powers]?
     // The round keys of the same, for sealing with CTR and GHASH in one
     // loop.
-    keys: ref aesgcm_hw.Keys?
+    keys: sync.Frozen[aesgcm_hw.Keys]?
 }
 
 // A drop of its own: a Cipher moves, and is never copied, so its key
@@ -314,9 +316,25 @@ fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.E
     let before = 16 * ((1 << 32) - (low & 0xFFFF_FFFF))
     if data.len() as u64 <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
     let cut = before as int
-    let head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
-    let tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
-    return Ok(head + tail)
+    let mut head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
+    let mut tail = match convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..])) {
+        Ok(t)  => t
+        Err(e) => {
+            discard subtle.wipe_string(&head)
+            return Err(e)
+        }
+    }
+    // Joined into a string reserved for both, so that no append moves
+    // a buffer that holds the first half (#1387).
+    let mut whole = ""
+    whole.reserve(head.len() + tail.len())
+    whole.push(head)
+    whole.push(tail)
+    // The halves of what may be a plaintext, which goes no further than
+    // whole: zeroed where they lie before their buffers go back to the
+    // heap (#1387). Only a nonce that is not 12 bytes wraps the count.
+    assert(subtle.wipe_string(&head) && subtle.wipe_string(&tail), "aesgcm: the halves have one holder, and are wiped where they lie")
+    return Ok(whole)
 }
 
 /// Encrypts plaintext under a nonce of 12 bytes, or more where a format
@@ -401,13 +419,26 @@ fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad:
         // Under a group: one pass of CTR from the first counter block
         // gives the mask of the tag and then the ciphertext, which is
         // short, and copying it costs less than a call more.
-        let stream = c.ctr32(high, low, zero_block + plaintext)?
-        let ciphertext = stream[16..]
-        out.push(ciphertext)
-        out.push(c.tag(stream[..16], ciphertext, aad))
+        // stream's first block is the tag's mask, E(K, J0), which with
+        // the tag gives GHASH's output and from that H: wiped once used
+        // (#1387). The pieces of it below are views that end with their
+        // statements, so that stream is the buffer's one holder.
+        // The input, the plaintext behind a zero block, is a string of
+        // its own, wiped once encrypted: built with +, it went back to
+        // the heap holding the whole plaintext (#1387).
+        let mut input = ""
+        input.reserve(16 + plaintext.len())
+        input.push(zero_block)
+        input.push(plaintext)
+        let streamed = c.ctr32(high, low, input)
+        assert(subtle.wipe_string(&input), "aesgcm: the plaintext's copy has one holder, and is wiped where it lies")
+        let mut stream = streamed?
+        out.push(stream[16..])
+        out.push(c.tag(stream[..16], stream[16..], aad))
+        assert(subtle.wipe_string(&stream), "aesgcm: the key stream has one holder, and is wiped where it lies")
         return Ok(())
     }
-    let mask = convert(c.block.encrypt_block(block_bytes(high, low)))?
+    let mut mask = convert(c.block.encrypt_block(block_bytes(high, low)))?
     let next = next_block(low)
     out.reserve(n + overhead)
     let mut y: [2]u64 = [0, 0]
@@ -421,6 +452,7 @@ fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad:
         Ok(r)  => r
         Err(e) => {
             out.truncate(start)
+            discard subtle.wipe_string(&mask)
             return Err(e)
         }
     }
@@ -428,6 +460,8 @@ fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad:
     out.push(rest)
     c.mix(&y, aad.len() as u64 << 3, n as u64 << 3)
     out.push(finish(y, mask))
+    // The tag's mask, E(K, J0): with the tag, GHASH's output (#1387).
+    assert(subtle.wipe_string(&mask), "aesgcm: the tag's mask has one holder, and is wiped where it lies")
     return Ok(())
 }
 
@@ -518,9 +552,22 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
     }
     // Elsewhere the tag is checked first, over the ciphertext, and
     // nothing is decrypted unless the message is authentic.
-    let mask = c.ctr32(high, low, zero_block)?
-    if !hmac.equal(c.tag(mask, ciphertext, aad), sealed[n..]) { return Err(aead.Error.Authentication) }
-    out.push(c.ctr32(high, next_block(low), ciphertext)?)
+    // The tag's mask, E(K, J0), which with the tag gives GHASH's output:
+    // wiped once the tag is checked, either way (#1387).
+    let mut mask = c.ctr32(high, low, zero_block)?
+    // The tag computed here is the right tag for this ciphertext: on a
+    // forgery, read later it would make the forgery good. Wiped with the
+    // mask, either way.
+    let mut want = c.tag(mask, ciphertext, aad)
+    let authentic = hmac.equal(want, sealed[n..])
+    assert(subtle.wipe_string(&mask) && subtle.wipe_string(&want), "aesgcm: the tag's mask and the tag have one holder, and are wiped where they lie")
+    if !authentic { return Err(aead.Error.Authentication) }
+    // ctr32's string holds the plaintext and goes no further than out:
+    // zeroed where it lies, before its buffer goes back to the heap
+    // (#1387). Its only other copy is the one appended to out.
+    let mut plain = c.ctr32(high, next_block(low), ciphertext)?
+    out.push(plain)
+    assert(subtle.wipe_string(&plain), "aesgcm: the decrypted string has one holder, and is wiped where it lies")
     return Ok(())
 }
 

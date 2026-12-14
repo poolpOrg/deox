@@ -295,6 +295,14 @@ func TestEnvAndClean(t *testing.T) {
 	if err := os.WriteFile(keep, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The test runner's compiled runtimes (internal/testrun), which
+	// nothing else removes.
+	if err := os.MkdirAll(filepath.Join(cache, "rt-test"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "rt-test", "k.o"), []byte("o"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	listed, _, code := cli(t, cache, dir, "", "clean", "-n")
 	if code != 0 || !strings.Contains(listed, filepath.Join(cache, "obj")+"\n") || strings.Contains(listed, "mod") {
 		t.Errorf("deox clean -n: exit %d\n%s", code, listed)
@@ -305,7 +313,7 @@ func TestEnvAndClean(t *testing.T) {
 	if _, errs, code := cli(t, cache, dir, "", "clean"); code != 0 {
 		t.Fatalf("deox clean: exit %d: %s", code, errs)
 	}
-	for _, d := range []string{"obj", "bin", "rt", "std"} {
+	for _, d := range []string{"obj", "bin", "rt", "rt-test", "std"} {
 		if _, err := os.Stat(filepath.Join(cache, d)); err == nil {
 			t.Errorf("deox clean left %s", d)
 		}
@@ -871,7 +879,7 @@ fn wait_long(names: List[string], done: sync.WaitGroup) {
     // The task holds a copy of its group, so that the test's is not the
     // last: the test returns and leaves it parked.
     let g = task.group()
-    let (held, d) = (g.copy(), done.copy())
+    let (held, d) = (g, done.copy())
     g.start(fn() {
         if !held.is_cancelled() { wait_long(names, d) }
     })

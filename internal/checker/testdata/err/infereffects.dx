@@ -1,0 +1,51 @@
+// What a function's own effect attribute asks of its type parameters is
+// learned as a bound, and checked at each call (#608 step 14, part 5).
+
+@noalloc
+fn keep[T](x: T) -> int {
+    drop(x)
+    return 1
+}
+
+@realtime
+fn gain[F: fn(f32) -> f32](buf: mut []f32, curve: F) {
+    for i in 0..buf.len() { buf[i] = curve(buf[i]) }
+}
+
+fn loud(x: f32) -> f32 {
+    println("loud")
+    return x
+}
+
+// A pub function states its bounds.
+@noalloc
+pub fn bare[T](x: T) -> int {  // ERROR "bare is @noalloc, but it owns a T in x, and dropping it may free it"
+    drop(x)
+    return 1
+}
+
+// A private caller that passes its own T asks it too.
+fn wrap[T](x: T) -> int => keep(x)
+
+struct Box[T] {
+    items: List[T]
+}
+
+@noalloc
+fn (b: Box[T]) put(x: T) -> int => keep(x)
+
+fn (b: Box[T]) hand(x: T) -> int => keep(x)
+
+// Through another method: the message names the hop.
+fn (b: Box[T]) outer(x: T) -> int => b.put(x)
+
+fn main() {
+    let mut buf = [1.0 as f32]
+    discard keep([1, 2])                            // ERROR "keep asks T: noalloc at infereffects.dx:5, and List[int] does not satisfy noalloc: dropping a List[int] may free memory, which noalloc refuses"
+    discard wrap("text")                            // ERROR "wrap asks T: noalloc at infereffects.dx:28"
+    gain(&buf[..], loud)                            // ERROR "loud is passed to gain for F, which is bounded by realtime, and it does not keep @realtime"
+    let sb = Box[string]{ items: [] }
+    discard sb.put("a")                             // ERROR "Box.put is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:35"
+    discard sb.hand("b")                            // ERROR "Box.hand is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:37, passing it to keep"
+    discard sb.outer("c")                           // ERROR "Box.outer is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:40, passing it to Box.put, which asks it at infereffects.dx:35"
+}

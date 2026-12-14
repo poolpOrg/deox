@@ -20,25 +20,43 @@ var (
 	runDuration = regexp.MustCompile(`[0-9.]+ *(?:ms|µs|ns|s)\b`)
 )
 
-// runForComparison runs bin in dir with no arguments and no input for
-// at most ten seconds, and returns what it printed, both streams, cut
-// to 200 lines and without addresses and durations, and how it ended.
-func runForComparison(t *testing.T, bin, dir string) string {
+// comparisonArgs are the arguments a program is compared with: a
+// smaller run it already takes, for one that computes for long with
+// none. examples/ray.dx renders 1200 by 675 at 64 samples by default,
+// past ten seconds on one worker, and 160 by 90 at 8 in well under one;
+// so its default render is not exercised here. scripts/backends.sh's
+// args_for holds the same.
+var comparisonArgs = map[string][]string{
+	"examples/ray.dx": {"160", "90", "8"},
+}
+
+// comparisonWaits are the programs that wait by design (a server for a
+// connection): stopped under both backends with the same output, they
+// agree. Any other program stopped at the limit fails as timed out: two
+// stopped runs print the same and compare nothing (examples/ray.dx
+// passed so, #1635, #1674). scripts/backends.sh's waits holds the same.
+// None today: run with no argument, every example that serves prints
+// its usage and ends.
+var comparisonWaits = map[string]bool{}
+
+// runForComparison runs bin in dir with args and no input for at most
+// ten seconds, and returns what it printed, both streams, cut to 200
+// lines and without addresses and durations, and how it ended, and
+// whether it was stopped at the limit.
+func runForComparison(t *testing.T, bin, dir string, args ...string) (string, bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin)
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DEOX_WORKERS=1")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	end := "exit 0"
+	end, stopped := "exit 0", false
 	if err := cmd.Run(); err != nil {
 		end = err.Error()
 		if ctx.Err() != nil {
-			// A server, or a program that waits for input: both builds
-			// are stopped at the same point.
-			end = "stopped after ten seconds"
+			end, stopped = "stopped after ten seconds", true
 		}
 	}
 	text := runDuration.ReplaceAllString(runAddress.ReplaceAllString(out.String(), "0x"), "T")
@@ -46,7 +64,7 @@ func runForComparison(t *testing.T, bin, dir string) string {
 	if len(lines) > 200 {
 		lines = lines[:200]
 	}
-	return strings.Join(lines, "") + "\n" + end
+	return strings.Join(lines, "") + "\n" + end, stopped
 }
 
 // TestBackendsAgreeOnExamples builds every example and every program
@@ -104,7 +122,16 @@ func TestBackendsAgreeOnExamples(t *testing.T) {
 			t.Errorf("%s builds under the C backend and not under LLVM:\n%s", rel, errs)
 			continue
 		}
-		if c, ll := runForComparison(t, cBin, dir), runForComparison(t, llBin, dir); c != ll {
+		args := comparisonArgs[filepath.ToSlash(rel)]
+		c, cStopped := runForComparison(t, cBin, dir, args...)
+		ll, llStopped := runForComparison(t, llBin, dir, args...)
+		name := strings.TrimSuffix(filepath.Base(rel), ".dx")
+		if (cStopped || llStopped) && !(cStopped && llStopped && comparisonWaits[name]) {
+			which := map[[2]bool]string{{true, false}: "C", {false, true}: "LLVM", {true, true}: "C and the LLVM"}[[2]bool{cStopped, llStopped}]
+			t.Errorf("%s: timed out after ten seconds under the %s backend", rel, which)
+			continue
+		}
+		if c != ll {
 			t.Errorf("%s: the two backends' programs differ.\nC:\n%s\nLLVM:\n%s", rel, c, ll)
 			continue
 		}
@@ -114,4 +141,41 @@ func TestBackendsAgreeOnExamples(t *testing.T) {
 		t.Errorf("only %d of %d programs build under the C backend", built, len(programs))
 	}
 	t.Logf("%d programs, %d built by both backends, %d with the same output", len(programs), built, same)
+}
+
+// TestBackendsListsAgree holds scripts/backends.sh to the lists of the
+// test above: its waits (the programs stopped under both that agree)
+// and its args_for (the smaller runs) are comparisonWaits and
+// comparisonArgs, so the two comparisons of the backends treat every
+// program the same.
+func TestBackendsListsAgree(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "scripts/backends.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(b)
+	m := regexp.MustCompile(`(?m)^waits=\$\{BACKENDS_WAITS:-([^}]*)\}$`).FindStringSubmatch(script)
+	if m == nil {
+		t.Fatal("scripts/backends.sh has no waits=${BACKENDS_WAITS:-...} line")
+	}
+	waits := map[string]bool{}
+	for _, name := range strings.Split(m[1], "|") {
+		if name != "" {
+			waits[name] = true
+		}
+	}
+	if fmt.Sprint(waits) != fmt.Sprint(comparisonWaits) {
+		t.Errorf("scripts/backends.sh waits %v, comparisonWaits %v", waits, comparisonWaits)
+	}
+	args := map[string][]string{}
+	for _, c := range regexp.MustCompile(`(?m)^\t(\S+)\) echo "([^"]*)" ;;$`).FindAllStringSubmatch(script, -1) {
+		args[c[1]] = strings.Fields(c[2])
+	}
+	if fmt.Sprint(args) != fmt.Sprint(comparisonArgs) {
+		t.Errorf("scripts/backends.sh args_for %v, comparisonArgs %v", args, comparisonArgs)
+	}
 }

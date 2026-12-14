@@ -502,7 +502,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		cT, irT := l.bridgeScalar(p.Type)
 		cParams = append(cParams, fmt.Sprintf("%s a%d", cT, i))
 		irParams = append(irParams, irT)
-		cInits = append(cInits, fmt.Sprintf("(%s)a%d", ct, i))
+		cInits = append(cInits, l.fromBridge(p.Type, fmt.Sprintf("a%d", i)))
 	}
 	extra := fixed
 	for i, e := range ci.Extra {
@@ -611,6 +611,16 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 	}
 	l.emitReturn(rv, rt)
 	l.block(okb)
+	if types.IsRecordNiche(inner) {
+		// The payload is a struct of one pointer, held in memory: a
+		// slot holding the pointer is it (#1687).
+		slot := l.allocaFor(inner, "got")
+		l.emit("store ptr %s, ptr %s", xv.v, slot)
+		if !moved {
+			return llVal{t: inner, v: slot, place: true}
+		}
+		return llVal{t: inner, v: slot, tmp: l.newTemp(inner, slot)}
+	}
 	if !moved {
 		return llVal{t: inner, v: xv.v, place: true}
 	}
@@ -962,10 +972,9 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		check := "\tbr label %start\n"
 		if 2*int(size) > fn.leafNeed || hasPad {
 			var sb strings.Builder
-			sb.WriteString("\t%leaf.probe = alloca i8, align 1\n")
 			emit := func(format string, args ...any) { fmt.Fprintf(&sb, "\t"+format+"\n", args...) }
 			block := func(name string) { fmt.Fprintf(&sb, "%s:\n", name) }
-			l.stackCheck("%leaf.probe", "start", emit, block)
+			l.stackCheck("start", emit, block)
 			check = sb.String()
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)

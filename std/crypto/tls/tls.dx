@@ -26,6 +26,7 @@ import "ffi"
 import "io"
 import "net"
 import "strings"
+import "sync"
 import "time"
 
 link "ssl"
@@ -561,7 +562,7 @@ struct Shared {
 /// once, for any number of connections. A Context copies and crosses
 /// tasks; every copy is the same context.
 pub struct Context {
-    inner: ref Shared
+    inner: sync.Frozen[Shared]
 }
 
 fn build(config: Config, server: bool) -> Context! {
@@ -652,7 +653,7 @@ fn build(config: Config, server: bool) -> Context! {
                 return Err(config_error("setting the ALPN protocols"))
             }
         }
-        return Ok(Context{ inner: ref Shared{ ctx: ctx, alpn: alpn, server: server, verify: verify } })
+        return Ok(Context{ inner: sync.frozen(Shared{ ctx: ctx, alpn: alpn, server: server, verify: verify }) })
     }
 }
 
@@ -736,18 +737,18 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
         // name has no leading dot either (#1484).
         return Err(Config(detail: f"server name {given_name} begins with a dot, which a host name does not; OpenSSL would take it for any name under the rest"))
     }
-    let ssl = new_ssl(ctx.inner.ctx)?
+    let ssl = new_ssl(ctx.inner.get().ctx)?
     let buf = scratch() or return Err(Config(detail: "out of memory"))
     // The time the peer's certificate is checked at, read here: left
     // unset, OpenSSL would read the clock inside C, where the capability
     // audit does not see it.
-    if ctx.inner.verify {
+    if ctx.inner.get().verify {
         unsafe { X509_VERIFY_PARAM_set_time(SSL_get0_param(ssl.raw), time.unix() as ffi.c_time_t) }
     }
-    if ctx.inner.server {
+    if ctx.inner.get().server {
         unsafe { SSL_set_accept_state(ssl.raw) }
     } else {
-        if ctx.inner.verify && server_name.len() == 0 {
+        if ctx.inner.get().verify && server_name.len() == 0 {
             return Err(Config(detail: "no server name to verify the certificate against"))
         }
         for i in 0..server_name.len() {
@@ -761,14 +762,14 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
                 // names and is not sent as a server name (RFC 6066).
                 // SSL_set1_host does this itself since 3.0; before, it
                 // would look for the address among the DNS names.
-                if ctx.inner.verify && X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl.raw), name.ptr()) != 1 as ffi.c_int {
+                if ctx.inner.get().verify && X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl.raw), name.ptr()) != 1 as ffi.c_int {
                     return Err(config_error(f"server address {server_name}"))
                 }
             } else if server_name.len() > 0 {
                 if SSL_ctrl(ssl.raw, ssl_ctrl_set_tlsext_hostname as ffi.c_int, 0 as ffi.c_long, ffi.as_void[ffi.c_char](name.ptr())) != 1 as ffi.c_long {
                     return Err(config_error(f"server name {server_name}"))
                 }
-                if ctx.inner.verify {
+                if ctx.inner.get().verify {
                     // Through the SSL's verify parameters, as an address
                     // is: SSL_set1_host is deprecated in OpenSSL 4.0.
                     // OpenSSL 4 refuses a name no certificate can carry
@@ -789,7 +790,7 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
             }
         }
     }
-    return Ok(Conn{ ssl: ssl, conn: conn, ctx: ctx.copy(), buf: buf, shaken: false, eof: false, err: None, werr: None })
+    return Ok(Conn{ ssl: ssl, conn: conn, ctx: ctx, buf: buf, shaken: false, eof: false, err: None, werr: None })
 }
 
 /// A client's session over conn, the handshake done: the server's
@@ -801,7 +802,7 @@ fn attach(ctx: Context, conn: net.Conn, given_name: string) -> Conn! {
 /// under example.com. conn's stop channel, if it has one, ends the
 /// handshake.
 pub fn (ctx: Context) client(conn: net.Conn, server_name: string) -> Conn! {
-    if ctx.inner.server { return Err(Config(detail: "a server's context cannot make a client")) }
+    if ctx.inner.get().server { return Err(Config(detail: "a server's context cannot make a client")) }
     let mut c = attach(ctx, conn, server_name)?
     c.handshake()?
     return Ok(c)
@@ -819,7 +820,7 @@ pub fn (ctx: Context) server(conn: net.Conn) -> Conn! {
 /// hands the connection to a task, which a slow client must not hold
 /// up.
 pub fn (ctx: Context) accepted(conn: net.Conn) -> Conn! {
-    if !ctx.inner.server { return Err(Config(detail: "a client's context cannot make a server")) }
+    if !ctx.inner.get().server { return Err(Config(detail: "a client's context cannot make a server")) }
     return attach(ctx, conn, "")
 }
 
@@ -957,7 +958,7 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> bool! {
     }
     if code == ssl_error_zero_return { return Ok(false) }
     let mut e = Error.Protocol(detail: if detail.len() > 0 { detail } else { f"the library failed with code {code}" })
-    if !c.shaken && c.ctx.inner.verify && verdict != 0 {
+    if !c.shaken && c.ctx.inner.get().verify && verdict != 0 {
         unsafe { e = Certificate(reason: ffi.from_cstring(X509_verify_cert_error_string(verdict as ffi.c_long))) }
     }
     let dead = c.fail(e)
@@ -982,7 +983,7 @@ pub fn (c: mut Conn) handshake() -> ()! {
         if !c.after(rc)? { return Err(c.fail(Closed)) }
     }
     c.flush()?
-    if c.ctx.inner.verify {
+    if c.ctx.inner.get().verify {
         // The library has already refused a chain or a name that does
         // not verify; this is the same question asked once more, so
         // that no path through it ends in an unverified session.
@@ -1345,7 +1346,9 @@ pub struct Listener {
 /// Whether the listener's servers require a client certificate
 /// (Config.require_client_cert): a program that serves the same site
 /// another way, over HTTP/3 say, must not serve it there without one.
-pub fn (l: Listener) requires_client_cert() -> bool => l.ctx.inner.server && l.ctx.inner.verify
+pub fn (l: Listener) requires_client_cert() -> bool {
+    return l.ctx.inner.get().server && l.ctx.inner.get().verify
+}
 
 /// Listens on "host:port" for TLS clients; config names the server's
 /// certificate and key.
@@ -1356,7 +1359,7 @@ pub fn listen(addr: string, config: Config) -> Listener! {
 }
 
 /// A net.Listener as a TLS one.
-pub fn (ctx: Context) listener(l: net.Listener) -> Listener => Listener{ l: l, ctx: ctx.copy() }
+pub fn (ctx: Context) listener(l: net.Listener) -> Listener => Listener{ l: l, ctx: ctx }
 
 /// Waits for a connection. The handshake is not done here but by the
 /// connection's handshake(), or its first read or write, so that the

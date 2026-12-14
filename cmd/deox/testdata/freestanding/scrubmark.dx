@@ -1,0 +1,23 @@
+// Two values that hold a secret, made in main (#1629): each body that
+// holds a secret lowers the scrub's mark, dx_scrub_low, a uintptr_t.
+// The LLVM backend wrote it as 64 bits on a 32-bit target, and its
+// upper half cleared dx_pads, the word after it, so main's cleanup was
+// lost and its pop read address 8: a fault on riscv32's virt, which
+// hung there, and a silent read of flash on the Cortex-M33.
+
+struct Keys {
+    @secret k: [4]u64
+}
+
+struct Cipher {
+    keys: Keys
+    name: string
+}
+
+fn mk(name: string) -> Cipher => Cipher{ keys: Keys{ k: [4]u64{} }, name: name }
+
+fn main() {
+    let c = mk("a")
+    let d = mk("b")
+    println(f"{c.name}{d.name}")
+}

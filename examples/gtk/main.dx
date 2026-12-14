@@ -58,7 +58,7 @@ fn main() {
             if let Some(ln) = slot.take() { discard http.serve_ctx(ln, Site{}, stop.copy()) }
         })
     }
-    let model = ref mut Model{ clicks: 0, answers: 0 }
+    let model = shared Model{ clicks: 0, answers: 0 }
     let status = gtk.app("cc.deox.Counter", fn(a: gtk.App) {
         let w = a.window("deox counter")
         let col = gtk.vbox(6)
@@ -73,20 +73,20 @@ fn main() {
         }
         w.set_child(col.widget())
 
-        let m = model.copy()
+        let m = model
         let shown = count.copy()
         plus.on_click(fn() {
             m.clicks += 1
             shown.set_text(f"{m.clicks} clicks")
         })
-        let m2 = model.copy()
+        let m2 = model
         let to = answer.copy()
         let mbox = gtk.mailbox(fn(s: string) {
             m2.answers += 1
             to.set_text(s)
         })
         let typed = url.copy()
-        let fetches = tasks.copy()
+        let fetches = tasks
         go.on_click(fn() {
             let u = typed.text()
             let inbox = mbox

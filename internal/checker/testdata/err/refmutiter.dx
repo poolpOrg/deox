@@ -39,11 +39,11 @@ fn main() {
     for i in shared_counter() {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
         println(f"{i}")
     }
-    let twice = ref mut (ref mut Counter{ n: 2 })  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused"
+    let twice = shared (shared Counter{ n: 2 })  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused"
     for i in twice {
         println(f"{i}")
     }
-    let thrice = ref mut (ref mut (ref mut Counter{ n: 2 }))  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle"
+    let thrice = shared (shared (shared Counter{ n: 2 }))  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle"
     for i in thrice {
         println(f"{i}")
     }

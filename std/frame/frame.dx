@@ -160,7 +160,7 @@ fn empty_buf() -> Buf {
 pub struct Column {
     name: string
     kind: Type
-    buf: ref Buf
+    buf: Buf
     start: int
     len: int
     nulls: int
@@ -236,7 +236,7 @@ pub fn (c: Column) str_at(i: int) -> string {
 
 // The same column under another name, sharing the buffers.
 fn (c: Column) named(name: string) -> Column {
-    return Column{ name: name, kind: c.kind, buf: c.buf.copy(), start: c.start, len: c.len, nulls: c.nulls }
+    return Column{ name: name, kind: c.kind, buf: c.buf, start: c.start, len: c.len, nulls: c.nulls }
 }
 
 // The n values from start, sharing the buffers.
@@ -247,7 +247,7 @@ fn (c: Column) view(start: int, n: int) -> Column {
             if !bit(c.buf.valid, i) { nulls += 1 }
         }
     }
-    return Column{ name: c.name, kind: c.kind, buf: c.buf.copy(), start: c.start + start, len: n, nulls: nulls }
+    return Column{ name: c.name, kind: c.kind, buf: c.buf, start: c.start + start, len: n, nulls: nulls }
 }
 
 fn same_kind(a: Type, b: Type) -> bool {
@@ -315,7 +315,7 @@ fn (f: Frame) no_column(name: string) -> Error {
 /// The column named name, sharing its buffers with the frame.
 pub fn (f: Frame) column(name: string) -> Column! {
     let i = f.index_of(name) or return Err(f.no_column(name))
-    return Ok(f.cols[i].copy())
+    return Ok(f.cols[i])
 }
 
 /// The columns named, in the order named.
@@ -326,7 +326,7 @@ pub fn (f: Frame) pick(names: []string) -> Frame! {
         for c in cols {
             if c.name == n { return Err(Duplicate(name: n)) }
         }
-        cols.push(f.cols[i].copy())
+        cols.push(f.cols[i])
     }
     return Ok(Frame{ cols: cols, height: f.height })
 }
@@ -342,7 +342,7 @@ pub fn (f: Frame) without(names: []string) -> Frame! {
         for n in names {
             if c.name == n { gone = true }
         }
-        if !gone { cols.push(c.copy()) }
+        if !gone { cols.push(c) }
     }
     return Ok(Frame{ cols: cols, height: f.height })
 }
@@ -353,7 +353,7 @@ pub fn (f: Frame) rename(from: string, to: string) -> Frame! {
     if from != to && f.index_of(to).is_some() { return Err(Duplicate(name: to)) }
     let mut cols = [Column][]
     for i in 0..f.cols.len() {
-        if i == at { cols.push(f.cols[i].named(to)) } else { cols.push(f.cols[i].copy()) }
+        if i == at { cols.push(f.cols[i].named(to)) } else { cols.push(f.cols[i]) }
     }
     return Ok(Frame{ cols: cols, height: f.height })
 }
@@ -386,7 +386,7 @@ pub fn concat(frames: []Frame) -> Frame! {
             if !same_type(a.kind, b.kind) { return Err(Mismatch(why: f"column \"{a.name}\" is {b.kind.name()} in frame {k} of concat and {a.kind.name()} in frame 0; give them one type")) }
         }
     }
-    if frames.len() == 1 { return Ok(first.copy()) }
+    if frames.len() == 1 { return Ok(first) }
     let mut cols = [Column][]
     let mut height: int = 0
     for g in frames { height += g.height }
@@ -470,7 +470,7 @@ fn (b: Builder) finish(name: string, kind: Type) -> Column {
     let mut out = buf
     out.text = text
     if nulls == 0 { out.valid = [u64][] }
-    return Column{ name: name, kind: kind, buf: ref out, start: 0, len: n, nulls: nulls }
+    return Column{ name: name, kind: kind, buf: out, start: 0, len: n, nulls: nulls }
 }
 
 /// The frame as text, as Polars prints it: the shape, then a box of

@@ -15,13 +15,13 @@ struct Operands[T: numeric] {
 
 // Rows 0 to m of the product, in parts rows_f32 computes one task each.
 fn split_rows_f32(a: []f32, bt: List[f32], k: int, n: int, m: int, parts: int) -> List[f32] {
-    let ops = ref Operands[f32]{ a: copied(a), bt: bt }
+    let ops = Operands[f32]{ a: copied(a), bt: bt }
     let mut hs = [task.Handle[List[f32]]][]
     with s = task.scope() {
         for p in 0..parts {
             let lo = m * p / parts
             let hi = m * (p + 1) / parts
-            let o = ops.copy()
+            let o = ops
             hs.push(s.start(fn() { return Ok(rows_f32(o.a[..], o.bt[..], k, n, lo, hi)) }))
         }
         match s.wait() {
@@ -38,13 +38,13 @@ fn split_rows_f32(a: []f32, bt: List[f32], k: int, n: int, m: int, parts: int) -
 
 // Rows 0 to m of the product, in parts rows_f64 computes one task each.
 fn split_rows_f64(a: []float, bt: List[float], k: int, n: int, m: int, parts: int) -> List[float] {
-    let ops = ref Operands[float]{ a: copied(a), bt: bt }
+    let ops = Operands[float]{ a: copied(a), bt: bt }
     let mut hs = [task.Handle[List[float]]][]
     with s = task.scope() {
         for p in 0..parts {
             let lo = m * p / parts
             let hi = m * (p + 1) / parts
-            let o = ops.copy()
+            let o = ops
             hs.push(s.start(fn() { return Ok(rows_f64(o.a[..], o.bt[..], k, n, lo, hi)) }))
         }
         match s.wait() {

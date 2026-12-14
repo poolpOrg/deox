@@ -14,8 +14,8 @@ struct Counter {
 fn (c: mut Counter) bump() => c.n += 1
 
 fn main() {
-    let a = ref mut Counter{ tag: Tag{ name: "hits" }, n: 0 }
-    let b = a.copy()
+    let a = shared Counter{ tag: Tag{ name: "hits" }, n: 0 }
+    let b = a
     // A value read through a shared handle is bound as a copy (#608 step 12,
     // part 3); what is bound here is a resource, which stays a counted
     // borrow.

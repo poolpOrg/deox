@@ -254,7 +254,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     assert(pos.null_count() == 1 && pos.is_null(1) && pos.bool_at(0) && !pos.bool_at(2), "n > 0")
     let mp = g.cols[2]
     assert(mp.null_count() == 2 && mp.is_null(1) && mp.is_null(3) && mp.dval(0)?.format() == "29.9850", "m * p")
-    let neg = f.project([col("n").gt(lit_i64(0)).not()])?.cols[0].copy()
+    let neg = f.project([col("n").gt(lit_i64(0)).not()])?.cols[0]
     assert(neg.null_count() == 1 && neg.is_null(1) && !neg.bool_at(1) && neg.bool_at(2), "not keeps the nulls")
     let none = g.cols[3]
     assert(none.null_count() == 0 && none.bool_at(1) && !none.bool_at(0), "is_null")
@@ -318,7 +318,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     assert(g.cols[2].i64s()[0] == 1 && g.cols[2].i64s()[1] == 0, "ok as i64")
     assert(g.cols[3].i64s()[1] == 1751241600000000000, "at as nanoseconds")
     assert(g.cols[4].f64s()[1] == -7.0 && g.cols[5].f64s()[0] == 19.99, "to f64")
-    let xd = f.project([col("x").cast_dec(2, decimal.Rounding.HalfEven)])?.cols[0].copy()
+    let xd = f.project([col("x").cast_dec(2, decimal.Rounding.HalfEven)])?.cols[0]
     assert(xd.dval(0)?.format() == "0.10" && xd.dval(1)?.format() == "-1.50", "x as a decimal")
     assert(g.cols[6].dval(0)?.format() == "0.1" && g.cols[6].dval(1)?.format() == "-3.1", "q rounded half even")
     assert(g.cols[7].dval(1)?.format() == "-7.0", "a as a decimal")

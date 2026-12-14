@@ -161,9 +161,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Install tree-sitter
-        if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
-        run: scripts/ci-npm.sh tree-sitter-cli@0.27.2
+      - if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
+        uses: ./.github/actions/tree-sitter
       - if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
         run: scripts/test.sh ci-job prose
       # The website against the tree: htdocs/build.py and htdocs/check.py.

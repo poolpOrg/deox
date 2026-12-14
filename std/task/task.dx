@@ -271,7 +271,7 @@ fn (s: own Scope[E]) drop() {
 /// tasks, the others are cancelled and not waited for, since the task
 /// that drops it is one of them.
 pub struct Group {
-    st: ref GroupState
+    st: sync.Frozen[GroupState]
 }
 
 struct GroupState {
@@ -280,27 +280,29 @@ struct GroupState {
 }
 
 /// A new group, a child of the current task's scope.
-pub fn group() -> Group => Group{ st: ref GroupState{ running: sync.wait_group(), node: node() } }
+pub fn group() -> Group {
+    return Group{ st: sync.frozen(GroupState{ running: sync.wait_group(), node: node() }) }
+}
 
 /// Starts f as a task of the group.
 pub fn (g: Group) start(f: fn()) {
-    g.st.running.add(1)
-    launch(g.st.running, g.st.node, f)
+    g.st.get().running.add(1)
+    launch(g.st.get().running, g.st.get().node, f)
 }
 
 /// Cancels the group's tasks without waiting for them: each one's next
 /// wait ends at once, as in a cancelled scope.
 pub fn (g: Group) cancel() {
-    discard g.st.node.cancel(1)
+    discard g.st.get().node.cancel(1)
 }
 
 /// Whether the group has been cancelled, by cancel() or with the scope
 /// it was made in.
-pub fn (g: Group) is_cancelled() -> bool => g.st.node.reason() != 0
+pub fn (g: Group) is_cancelled() -> bool => g.st.get().node.reason() != 0
 
 /// Parks until every task started in the group so far has ended,
 /// without cancelling them. The group may start more afterwards.
-pub fn (g: Group) wait() => g.st.running.wait()
+pub fn (g: Group) wait() => g.st.get().running.wait()
 
 /// The last copy is gone: cancel the tasks and wait for them, unless
 /// this is one of them.

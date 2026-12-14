@@ -189,13 +189,20 @@ type llGen struct {
 	strs     map[string]string // private byte constants by text
 	layouts  map[string]*llLayout
 	bridges  map[string]string // bridge key -> name and IR signature
-	bridgeN  int
-	errs     []string
-	fn       *llFn
+	// bridgeCalls counts the calls of each instance's bridge
+	// (bridgeCall), whose marks unit() turns into alwaysinline where a
+	// bridge has one.
+	bridgeCalls map[string]int
+	bridgeN     int
+	errs        []string
+	fn          *llFn
 	// lastClosureBody is the IR body of the closure closureValue built last.
 	lastClosureBody string
-	sortN           int
-	dbg             *llDebug // a debug build's metadata (llvmdebug.go)
+	// closureScrub says the closure body emitClosureBody writes next
+	// holds a secret (closureScrubs): it marks, behind its C thunk's scrub.
+	closureScrub bool
+	sortN        int
+	dbg          *llDebug // a debug build's metadata (llvmdebug.go)
 	// meta is the metadata of a build without debug information: the
 	// loop nodes of backEdge and the type-based alias classes of tbaa,
 	// numbered from 0; metaIDs numbers each shared node once.
@@ -209,7 +216,49 @@ type llGen struct {
 }
 
 func newLLGen(g *Gen) *llGen {
-	return &llGen{g: g, decls: map[string]string{}, strs: map[string]string{}, layouts: map[string]*llLayout{}, bridges: map[string]string{}}
+	return &llGen{g: g, decls: map[string]string{}, strs: map[string]string{}, layouts: map[string]*llLayout{}, bridges: map[string]string{}, bridgeCalls: map[string]int{}}
+}
+
+// bridgeMark is the mark a call of an instance's bridge carries after
+// its arguments, which unit() replaces.
+const bridgeMark = "\x01inline:"
+
+// bridgeCall counts a call of name, an instance's bridge, and returns
+// the mark that follows its arguments.
+//
+// A bridge's instance is C, in the C unit, which the IR unit links as
+// bitcode in an optimised build (cmd/deox, unitBitcode): LLVM's
+// inliner could take it there, but the bridge is external, so it has
+// none of the bonus a function called once gets, and Map's insert or
+// get is over its threshold. gcc, compiling the same instance static
+// in the C backend's unit, inlines it into its one caller: hashmap's
+// map calls were 7.6% of its instructions more under LLVM (#1656). So
+// a bridge called once in the module is called alwaysinline, which
+// costs no code, the bridge and its instance being small or inlined
+// once; one called more than once is left to the inliner, where
+// inlining every call grew a program's code by up to 2.8%. Where the
+// C unit is not linked as bitcode the attribute names a declaration
+// and does nothing.
+func (l *llGen) bridgeCall(name string) string {
+	l.bridgeCalls[name]++
+	return bridgeMark + name + "\x01"
+}
+
+// bridgeInlines replaces the marks of bridgeCall in text: alwaysinline
+// for a bridge called once, nothing for the rest.
+func (l *llGen) bridgeInlines(text string) string {
+	if !strings.Contains(text, bridgeMark) {
+		return text
+	}
+	var pairs []string
+	for name, n := range l.bridgeCalls {
+		attr := ""
+		if n == 1 {
+			attr = " alwaysinline"
+		}
+		pairs = append(pairs, bridgeMark+name+"\x01", attr)
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 func (l *llGen) errorf(format string, args ...any) {
@@ -226,7 +275,7 @@ func (l *llGen) unit() string {
 		out.WriteString("\n")
 	}
 	out.WriteString("\n")
-	out.WriteString(l.funcs.String())
+	out.WriteString(l.bridgeInlines(l.funcs.String()))
 	out.WriteString(l.dbgMetadata())
 	for i, n := range l.meta {
 		fmt.Fprintf(&out, "!%d = %s\n", i, n)
@@ -567,8 +616,8 @@ func (l *llGen) allocFn(name string) string {
 // returns the sum.
 func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
 	ip := l.intptr()
-	l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
-	l.declare("dx_stack_margin", "@dx_stack_margin = external constant "+ip)
+	l.declare("dx_stack_limit", "@dx_stack_limit = external hidden global "+ip)
+	l.declare("dx_stack_margin", "@dx_stack_margin = external hidden constant "+ip)
 	lim, mar, sum := l.tmp(), l.tmp(), l.tmp()
 	emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
 	emit("%s = load %s, ptr @dx_stack_margin", mar, ip)
@@ -576,25 +625,39 @@ func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
 	return sum
 }
 
-// stackCheck writes the prologue's check (SPEC §6.1) at probe, the
-// address of an alloca of the frame, going on at label start: deox.h's
+// stackCheck writes the prologue's check (SPEC §6.1) of the stack
+// pointer, going on at label start: deox.h's
 // DX_STACK_CHECK on a hosted target, the stack's mask and the strip
 // check behind it, and deox_free.h's on wasi/wasm32 and none/ARCH,
 // where the host sets the stack's limit and its margin is the one the
 // runtime was compiled with (dx_stack_margin). emit and block write an
 // instruction and start a block, so that the leaf's check, built as
 // text, writes the same.
-func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block func(string)) {
+//
+// The stack pointer is llvm.stacksave's, as the C backend's is
+// __builtin_frame_address(0), not an alloca's address: an alloca whose
+// address is taken is captured, and in the frame it captured every slot
+// with it, which LLVM then kept in memory, stores the panic handler
+// never reads included; and the strong stack protector guards every
+// function with one (#1654).
+func (l *llGen) stackCheck(start string, emit func(string, ...any), block func(string)) {
 	ip := l.intptr()
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
-	p, c := l.tmp(), l.tmp()
-	emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+	l.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
+	sp, p, c := l.tmp(), l.tmp(), l.tmp()
+	emit("%s = call ptr @llvm.stacksave.p0()", sp)
+	emit("%s = ptrtoint ptr %s to %s", p, sp, ip)
 	if l.g.info.Target.FreeRuntime() {
 		floor := l.freeStackFloor(emit)
 		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
 		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
 	} else {
-		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
+		// Hidden, as every runtime global the IR declares: the runtime is
+		// linked into the same image, a program's or a library's, so
+		// LLVM reads it directly and not through the GOT, an instruction
+		// more in every prologue of a PIE; and a c-shared library loaded
+		// beside another reaches its own runtime's (#1655).
+		l.declare("dx_stack_mask", "@dx_stack_mask = external hidden global "+ip)
 		// preserve_most where deox.h declares it so, on x86-64 and
 		// arm64; an ordinary call on the 32-bit targets, where it is one.
 		cc := ""
@@ -757,6 +820,11 @@ func (l *llGen) fromBridge(t types.Type, v string) string {
 	if b := basicOf(t); b != nil && b.IsHalf() {
 		return fmt.Sprintf("((%s){ (uint16_t)(%s) })", ct, v)
 	}
+	if pt, ok := l.g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		// An Option of a one-pointer handle is that handle's struct
+		// in C, and its pointer here (#1687).
+		return fmt.Sprintf("((%s){ .p = (void *)(%s) })", ct, v)
+	}
 	return fmt.Sprintf("(%s)%s", ct, v)
 }
 
@@ -764,6 +832,9 @@ func (l *llGen) fromBridge(t types.Type, v string) string {
 func (l *llGen) toBridge(t types.Type, cT, v string) string {
 	if b := basicOf(t); b != nil && b.IsHalf() {
 		return fmt.Sprintf("(%s)(%s).bits", cT, v)
+	}
+	if pt, ok := l.g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		return fmt.Sprintf("(%s)(%s).p", cT, v)
 	}
 	return fmt.Sprintf("(%s)%s", cT, v)
 }
@@ -957,6 +1028,10 @@ type llTemp struct {
 	// overwritten with zeros where the statement ends, the value gone
 	// where it was moved (moveWiped).
 	wipe int64
+	// result says the temporary is a call's result slot whose type
+	// holds a secret and has nothing to drop (resultVal, #1624): an if
+	// let's subject keeps it to the scope's end (keepTemps).
+	result bool
 }
 
 type llVar struct {
@@ -1005,6 +1080,9 @@ type llFn struct {
 	term        bool
 	retT        types.Type
 	retOut      string
+	// outFor is the call a return statement is writing, whose result
+	// goes straight into retOut (resultSlot).
+	outFor      ast.Expr
 	retIR       string              // the IR type a scalar result is returned as (widened in closure bodies)
 	retBorrow   bool                // the result is a borrow: returned as bits, never consumed
 	borrowRes   map[string]string   // result slots that may receive a borrow, and the i8 flag set when a branch stores a value it owns instead
@@ -1124,10 +1202,15 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
-	if lanesOnly(t) {
-		// Vectors, which have nothing to drop and which the panic
-		// handler never reads: kept out of the frame, where LLVM
-		// could not hold them in registers (llvmsimd.go).
+	if lanesOnly(t) || (isTrivial(t) && !types.StoresSecret(t) && len(l.fn.deferVars) == 0) {
+		// Vectors, and any aggregate with nothing to drop and no
+		// secret, which the panic handler never reads: kept out of the
+		// frame, where LLVM could not hold them in registers once a
+		// panic's message or a pad makes the frame escape (llvmsimd.go,
+		// #1612). A secret stays in the frame, where the wipes and the
+		// scrub expect it. So does everything in a function with a
+		// defer or an onexit, whose handler reaches what it names, a
+		// variable or the place a binding of it borrows from.
 		return l.allocaPlain(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 	}
 	return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
@@ -1172,7 +1255,10 @@ func (l *llGen) emitFunc(inst *fnInst) {
 			fn.retIR = ret
 		} else {
 			fn.retOut = "%ret.out"
-			params = append(params, "ptr %ret.out")
+			// noalias: every caller passes a slot of its own, a fresh
+			// alloca or a let's adopted one, or its own %ret.out for a
+			// call it returns, which no argument reaches (#1624).
+			params = append(params, "ptr noalias %ret.out")
 		}
 	}
 	// The stack check of every prologue (SPEC §6.1), but for a leaf
@@ -1189,8 +1275,7 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		fn.inlineExits = true
 		l.emit("@LEAF@")
 	} else {
-		probe := l.alloca("i8", 1, "probe")
-		l.stackCheck(probe, "start", l.emit, l.block)
+		l.stackCheck("start", l.emit, l.block)
 	}
 	if !fn.inlineExits {
 		// What a deferred statement reads lives in the frame, where
@@ -1362,7 +1447,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && l.isScalar(sig.Result) {
 		irRet = l.thunkScalar(sig.Result)
 	}
-	fmt.Fprintf(&l.g.protos, "%s ll_%s(%s);\n", irRet, inst.name, ps)
+	fmt.Fprintf(&l.g.protos, "DX_IR_FN %s ll_%s(%s);\n", irRet, inst.name, ps)
 	call := fmt.Sprintf("ll_%s(%s)", inst.name, strings.Join(args, ", "))
 	var body string
 	switch {
@@ -1406,7 +1491,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
 		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), body)
 	}
-	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
+	proto := fmt.Sprintf("DX_IR_FN %s ll_%s(%s);\n", irRet, inst.name, ps)
 	// The entry stays a frame of its own: the build may link the C unit
 	// into the IR's module (cmd/deox, unitBitcode), where it would
 	// otherwise be inlined into its C caller, main's into dx_main_task,
@@ -1539,6 +1624,38 @@ func (l *llGen) newTemp(t types.Type, ptr string) *llTemp {
 	return tmp
 }
 
+// slotWipe overwrites size bytes at p with zeros, the wipe of a call's
+// result slot (resultVal, #1624), by a volatile memset. LLVM neither
+// removes nor shortens a volatile store, so the zeros are written, as
+// moveWipe's are. What it does not do is moveWipe's empty assembly
+// statement, which takes p and clobbers memory: that barrier made p
+// escape, so that an inlined callee's slot could no longer live in
+// registers, and every value LLVM kept in memory was stored and
+// reloaded around it. In Ed25519's and X448's ladders, with a wipe per
+// field operation, it cost up to ten per cent more instructions, the
+// volatile memset one to four (#1624). What the barrier promised
+// besides, that LLVM assume nothing of any memory afterwards and move
+// no other access across it, the slot does not need: nothing reads it
+// after its wipe, and an access to other memory moved across the
+// zeros does not change that they are written.
+func (l *llGen) slotWipe(p string, size int64) {
+	l.declare("llvm.memset", "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
+	l.emit("call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %d, i1 true)", p, size)
+}
+
+// keepResult hands a call's result slot that holds a secret (resultVal)
+// to the innermost scope, when what the statement binds reads it where
+// it lies, an if let's payload or a tuple let's parts: wiped where the
+// scope ends, not where the statement does (#1624).
+func (l *llGen) keepResult(v llVal) {
+	t := v.tmp
+	if t == nil || !t.result || t.wipe == 0 || t.adopted {
+		return
+	}
+	l.scopeAdd(&llVar{t: t.t, ptr: t.ptr, wipe: true})
+	t.adopted, t.wipe = true, 0
+}
+
 // flushTemps drops the statement's owned temporaries not consumed, at
 // the end of the statement.
 func (l *llGen) flushTemps() {
@@ -1563,6 +1680,12 @@ func (l *llGen) keepTemps() {
 			// The bindings may read a literal for as long.
 			t.adopted = true
 		}
+		if t.result && t.wipe != 0 && !t.adopted {
+			// A call's result that holds a secret, which the bindings
+			// read where it lies (keepResult).
+			l.keepResult(llVal{t: t.t, v: t.ptr, tmp: t})
+			continue
+		}
 		if !t.live || t.dropFn != "" || l.dropBridge(t.t) == "" {
 			// A builder held for an early exit stays a temporary.
 			continue
@@ -1585,10 +1708,20 @@ func (l *llGen) dropTemps() {
 	temps := l.fn.temps
 	for i := len(temps) - 1; i >= 0; i-- {
 		t := temps[i]
-		if t.wipe != 0 && !t.adopted && !l.fn.term {
-			l.moveWipe(t.ptr, t.wipe)
+		// Wiped once dropped, never before: a value not consumed is
+		// dropped first, and its wipe zeroes what the drop has done
+		// with (a received Option's, #1725).
+		wipe := func() {
+			if t.wipe != 0 && !t.adopted && !l.fn.term {
+				if t.result {
+					l.slotWipe(t.ptr, t.wipe)
+				} else {
+					l.moveWipe(t.ptr, t.wipe)
+				}
+			}
 		}
 		if !t.live || l.fn.term {
+			wipe()
 			continue
 		}
 		fn := t.dropFn
@@ -1596,10 +1729,12 @@ func (l *llGen) dropTemps() {
 			fn = l.dropBridge(t.t)
 		}
 		if fn == "" {
+			wipe()
 			continue
 		}
 		if t.cond == "" {
 			l.emit("call void @%s(ptr %s)", fn, t.ptr)
+			wipe()
 			continue
 		}
 		flag := l.tmp()
@@ -1613,6 +1748,7 @@ func (l *llGen) dropTemps() {
 		l.emit("store i8 0, ptr %s", t.cond)
 		l.emit("br label %%%s", done)
 		l.block(done)
+		wipe()
 	}
 }
 
@@ -2026,6 +2162,9 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 		if owned {
 			val = l.consume(val, s.Value)
 		}
+		// Bindings that are not owned read their parts where they lie:
+		// a call's result slot is theirs to the scope's end.
+		l.keepResult(val)
 		l.bindPattern(p, t, val.v, owned)
 		return
 	default:
@@ -2087,6 +2226,16 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 			lv.owned = true
 		}
 		l.store(want, lv.ptr, l.coerce(val, want).v)
+	case val.place && val.tmp == nil && v.Borrowed && isTrivial(want) && sizeAtLeast(want) > ptrThreshold && !l.fn.deferVars[v] && !l.g.captured(v):
+		// A borrow of a trivial aggregate that nothing changes while it
+		// lives, as the checker found (#1775): the variable is where the
+		// value lies, with no copy to make or wipe. The C backend binds
+		// the same lets the same way (letInPlace).
+		lv.ptr = val.v
+		lv.wipe = false
+		l.fn.vars[v] = lv
+		l.dbgVar(v, lv, false)
+		return
 	case val.tmp != nil && !val.place && val.tmp.cond == "":
 		// A fresh temporary: the variable adopts its memory.
 		val.tmp.live = false
@@ -2104,6 +2253,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 			// copy when the source stays.
 			val = l.consume(val, value)
 			lv.owned = true
+		} else if wipesLentCopy(want) {
+			// A copy of a borrowed value that holds secrets, which
+			// nothing drops: wiped where its scope ends (#1623).
+			lv.wipe = true
 		}
 		l.memcpy(lv.ptr, val.v, want)
 	}
@@ -2251,7 +2404,13 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 			val = llVal{t: l.fn.retT, v: l.place(s.Value)}
 			l.fn.placing--
 		} else {
+			if !l.isScalar(l.fn.retT) && !l.fn.retBorrow {
+				// A call whose result is this one's writes it into
+				// retOut itself (resultSlot).
+				l.fn.outFor = unparen(s.Value)
+			}
 			val = l.expr(s.Value, l.fn.retT)
+			l.fn.outFor = nil
 		}
 		if l.isScalar(l.fn.retT) {
 			v := l.coerce(val, l.fn.retT)
@@ -2268,7 +2427,9 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 			if !l.fn.retBorrow {
 				val = l.consume(val, s.Value)
 			}
-			l.memcpy(l.fn.retOut, val.v, l.fn.retT)
+			if val.v != l.fn.retOut {
+				l.memcpy(l.fn.retOut, val.v, l.fn.retT)
+			}
 			// A return of an Err leaves through an error (SPEC §7.7).
 			switch l.errExitKind(s.Value) {
 			case errExitDynamic:
@@ -3609,6 +3770,10 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 		l.emit("br label %%%s", done)
 	} else {
 		res = l.allocaFor(inner, "or")
+		if !owned {
+			// A copy of what the subject lends.
+			l.wipeLentCopy(res, inner)
+		}
 		l.block(some)
 		l.memcpy(res, payload, inner)
 		l.emit("br label %%%s", done)
@@ -3860,6 +4025,15 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		cmp := map[token.Kind]string{token.LSS: "slt", token.LEQ: "sle", token.GTR: "sgt", token.GEQ: "sge"}[x.Op]
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
+	}
+	if l.g.info.IndexArith[x] && (x.Op == token.MUL || x.Op == token.ADD) {
+		// A product index's * or + that the bounds pass proves below
+		// the collection's length (Info.IndexArith): it cannot
+		// overflow, which nsw tells the vectorizer.
+		r := l.tmp()
+		op := map[token.Kind]string{token.MUL: "mul", token.ADD: "add"}[x.Op]
+		l.emit("%s = %s nsw %s %s, %s", r, op, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
 	}
 	if l.g.info.IndexAdds[x] {
 		// An index the bounds check that follows refuses if this
@@ -4649,6 +4823,11 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		rt := l.typeOf(recv)
 		switch u := types.Underlying(rt).(type) {
 		case *types.Array:
+			if !plainPlace(recv) {
+				// The length is known, and what the receiver runs to be
+				// reached is not: a call, an index's check (#1748).
+				_ = l.expr(recv, nil)
+			}
 			return llVal{t: types.Typ[types.Size], v: strconv.FormatInt(int64(u.Len), 10)}
 		case *types.Basic:
 			base := l.exprBase(recv)
@@ -4771,6 +4950,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.emit("%s = call double @llvm.sqrt.f64(double %s)", r, a.v)
 		return llVal{t: types.Typ[types.F64], v: r}
 	}
+	// f.get() on a sync.Frozen: the value where it lies in the box, a
+	// borrow, as the C backend gives it (#1618), not a copy returned.
+	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "sync" && fn.Recv != nil && fn.Recv.Obj.Name() == "Frozen" && fn.Name() == "get" && ci.Derefs == 0 {
+		return l.frozenGet(ci)
+	}
 	var inst *fnInst
 	if ci.Kind == checker.CallMethod && ci.Recv != nil {
 		inst = l.g.methodInstance(l.typeOf(ci.Recv), fn.Name(), fn, ci.Binds)
@@ -4869,8 +5053,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		// A direct call in IR.
 		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
-			out := l.allocaFor(rt, "ret")
+			out, given := l.resultSlot(x, ci, sig, rt)
 			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
+			if given {
+				return llVal{t: rt, v: out}
+			}
 			return l.callResult(ci, sig, rt, out)
 		}
 		if hasResult {
@@ -4925,13 +5112,16 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		bargs = append(bargs, want+" "+v)
 	}
 	if hasResult && !l.isScalar(rt) {
-		out := l.allocaFor(rt, "ret")
-		l.emit("call void @%s(%s)", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "))
+		out, given := l.resultSlot(x, ci, sig, rt)
+		l.emit("call void @%s(%s)%s", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "), l.bridgeCall(name))
+		if given {
+			return llVal{t: rt, v: out}
+		}
 		return l.callResult(ci, sig, rt, out)
 	}
 	if hasResult {
 		r := l.tmp()
-		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(bargs, ", "))
+		l.emit("%s = call %s @%s(%s)%s", r, irRet, name, strings.Join(bargs, ", "), l.bridgeCall(name))
 		want := l.scalar(rt)
 		if want == irRet {
 			return l.scalarResult(rt, r, sig.ResultBorrow)
@@ -4947,7 +5137,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 		return l.scalarResult(rt, n, sig.ResultBorrow)
 	}
-	l.emit("call void @%s(%s)", name, strings.Join(bargs, ", "))
+	l.emit("call void @%s(%s)%s", name, strings.Join(bargs, ", "), l.bridgeCall(name))
 	if rt != nil && isNeverT(rt) {
 		l.emit("unreachable")
 		l.deadBlock("after.never")

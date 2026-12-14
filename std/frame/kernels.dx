@@ -48,7 +48,7 @@ fn valid_at(valid: []u64, i: int) -> bool => valid.len() == 0 || bit(valid, i)
 fn column_of(name: string, kind: Type, buf: Buf, valid: List[u64], n: int, nulls: int) -> Column {
     let mut b = buf
     b.valid = valid
-    return Column{ name: name, kind: kind, buf: ref b, start: 0, len: n, nulls: nulls }
+    return Column{ name: name, kind: kind, buf: b, start: 0, len: n, nulls: nulls }
 }
 
 fn (c: Column) ints_view() -> []i64 => c.buf.ints[c.start..c.start + c.len]
@@ -300,7 +300,7 @@ fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut 
 fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> int? {
     for i in 0..a.len {
         if valid_at(valid, i) {
-            for c in [a.copy(), b.copy()] {
+            for c in [a, b] {
                 let x = match c.kind {
                     Dec(s) => i128.checked_mul(c.buf.coeffs[c.start + i], pow10(scale - s))
                     _      => i128.checked_mul(c.buf.ints[c.start + i] as i128, pow10(scale))

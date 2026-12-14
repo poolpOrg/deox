@@ -1,0 +1,12 @@
+import "quantum"
+import "quantum/owned"
+
+fn hand_over(r: owned.Register) -> owned.Register => r
+
+fn main() {
+    let prepared = owned.zero(2, 17, 64)
+    let mut r = hand_over(prepared)
+    r.apply(quantum.x(), 1)
+    let bits = owned.readout(r)
+    println(bits)
+}

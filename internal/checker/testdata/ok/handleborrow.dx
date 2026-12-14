@@ -15,35 +15,35 @@ fn (n: Noisy) label() -> string => n.name
 
 fn (n: mut Noisy) hit() => n.hits += 1
 
-fn mk(n: int) -> ref mut Noisy {
+fn mk(n: int) -> shared Noisy {
     let mut items = [string][]
     items.push(f"item-{n}")
-    return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0 }
+    return shared Noisy{ name: f"noisy-{n}", items: items, hits: 0 }
 }
 
 struct Node {
     name: string
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
-fn node(n: int, next: Option[ref mut Node]) -> ref mut Node {
-    return ref mut Node{ name: f"node-{n}", next: next }
+fn node(n: int, next: Option[shared Node]) -> shared Node {
+    return shared Node{ name: f"node-{n}", next: next }
 }
 
 struct Holder {
-    h: ref mut Noisy
-    other: ref mut Noisy
+    h: shared Noisy
+    other: shared Noisy
     n: int
 }
 
 fn bump(n: mut int, by: string) => n += by.len() as int
 
 // The walk copies the next handle before it lets go of the current one.
-fn last(head: ref mut Node) -> string {
-    let mut cur = head.copy()
+fn last(head: shared Node) -> string {
+    let mut cur = head
     loop {
         let next = match cur.next {
-            Some(n) => n.copy()
+            Some(n) => n
             None    => break
         }
         cur = next
@@ -53,7 +53,7 @@ fn last(head: ref mut Node) -> string {
 
 // A binding that is itself a handle may be assigned through: it holds
 // where the handle is stored, not the object.
-fn rename_next(head: ref mut Node, name: string) {
+fn rename_next(head: shared Node, name: string) {
     match head.next {
         Some(n) => n.name = name
         None    => { }
@@ -90,7 +90,7 @@ fn main() {
     println(last(head))
     if let Some(n) = head.next { println(n.name) }
 
-    let mut all = [ref mut Noisy][]
+    let mut all = [shared Noisy][]
     all.push(mk(8))
     all.push(mk(9))
     for x in all {

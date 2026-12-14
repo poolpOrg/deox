@@ -38,21 +38,92 @@ import (
 // through its by-value entry (entryV), a wrapper the C compiler
 // inlines into them: function values and the thunks around them,
 // interface method tables, spawned calls, the equals, compare, hash
-// and format helpers, C callbacks. Builtins, C functions and closures
-// keep parameters by value: their bodies are not generated from a
-// declaration. The LLVM backend passes every aggregate by address
+// and format helpers, C callbacks. C functions and closures keep
+// parameters by value: their bodies are not generated from a
+// declaration. Builtins keep them too, but for an owned one that holds
+// a secret (byPtr, builtinBody). The LLVM backend passes every aggregate by address
 // already, in its own functions and through its bridges, and in a
 // bridged build the C functions keep the by-value form the bridges
 // were written for.
 const ptrThreshold = 32
 
 // byPtr reports whether the instance takes the parameter p (its
-// receiver or one of its parameters) by address.
+// receiver or one of its parameters) by address. It is the one place
+// that says so: the signature, the callee's binding of the parameter,
+// a direct call's arguments and receiver, the by-value entry and the
+// drop helpers all ask it, so that a caller and its callee never
+// disagree.
+//
+// An owned parameter whose type holds a secret goes by address too
+// (#1509): passed by value, the C compiler copies it into an
+// argument's area in the caller's frame, which nothing wipes and which
+// stays there until the holder returns. By address, the callee reads
+// it from a temporary of the caller's that the caller wipes once the
+// call has returned (ownArgAddr), and copies it into its own frame,
+// which is dead once it returns and the scrub's.
+//
+// A builtin whose C body this unit writes from a template (emitBuiltin)
+// takes such an owned parameter by address too (#1509 step 3): List's
+// push, sync.frozen and sync.mutex, a Mutex's swap, drop. Its other
+// parameters keep the by-value form the templates were written for.
 func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
-	if p == nil || p.Mode != ast.Borrow || !g.ptrImpl(inst) {
+	if p == nil {
+		return false
+	}
+	if g.builtinBody(inst) {
+		return p.Mode == ast.Own && builtinOwnByPtr(p.Type)
+	}
+	if !g.ptrImpl(inst) {
+		return false
+	}
+	if p.Mode == ast.Own {
+		return wipesMoveSource(p.Type)
+	}
+	if p.Mode != ast.Borrow {
 		return false
 	}
 	return sizeAtLeast(p.Type) > ptrThreshold
+}
+
+// wipesPassedCopy reports whether a copy of a value of type t that the
+// C compiler passes or keeps in memory is wiped once it has been used:
+// t holds a secret in a trivial aggregate, a struct of @secret fields,
+// an array of secrets or an Option of one, larger than the threshold
+// under which a by-value aggregate travels in registers (ptrThreshold).
+// A smaller one, a field element, is left to the scrub: wiping every
+// such copy cost the curves' arithmetic up to 1.2 per cent (#1725).
+func wipesPassedCopy(t types.Type) bool {
+	return isTrivial(t) && wipesLentCopy(t) && sizeAtLeast(t) > ptrThreshold
+}
+
+// builtinOwnByPtr reports whether a builtin takes an owned parameter
+// of type t by address (byPtr): t holds a secret in a value that is
+// not trivial, which the caller's move wipes (wipesMoveSource), or in
+// an aggregate that is, an array of secrets or a struct with a @secret
+// field (wipesLentCopy; #1698). A Secret[T] of a number and secret
+// lanes, which travel in registers, keep the by-value form. Passed by
+// value, the C compiler copied such an aggregate into an argument's
+// area of the caller's frame, and gcc 16 and clang 23 at -O2 kept it
+// there for List.push (TestSecretByValue).
+func builtinOwnByPtr(t types.Type) bool {
+	return wipesMoveSource(t) || wipesLentCopy(t)
+}
+
+// builtinBody reports whether the instance is a builtin whose C body
+// this unit writes from a template (emitBuiltin), with the parameter
+// names of signatureC: not a vector's operation (simd.go) or a derived
+// wire function (wire.go), whose bodies are written otherwise, and not
+// in a bridged build, whose C keeps the by-value form its bridges call.
+func (g *Gen) builtinBody(inst *fnInst) bool {
+	if g.bridge || inst == nil || inst.fn == nil || inst.sig == nil {
+		return false
+	}
+	fn := inst.fn
+	if !fn.Builtin || inst.sig.Variadic || types.WireDerived(fn) != nil {
+		return false
+	}
+	_, _, simd := isSimdKey(builtinKey(inst))
+	return !simd
 }
 
 // ptrImpl reports whether the instance is a function generated from a
@@ -66,11 +137,58 @@ func (g *Gen) ptrImpl(inst *fnInst) bool {
 	return !fn.Builtin && fn.Extern == "" && fn.Decl != nil && fn.Decl.Body != nil && !inst.sig.Variadic
 }
 
-// anyByPtr reports whether the instance takes at least one parameter
-// by address, and so has a by-value entry beside it.
-func (g *Gen) anyByPtr(inst *fnInst) bool {
-	if !g.ptrImpl(inst) {
+// resultByPtr reports whether the instance writes its result into a
+// slot of the caller's, whose address it takes as its first
+// parameter, r_out, and returns nothing (#1624). It is so for a result
+// that holds a secret and is an aggregate (an array, a struct, a
+// tuple, an enum with such a payload; not a Secret[T] of a number,
+// which returns in registers): returned by value, the C compiler
+// builds it in a return temporary of the callee and copies it into a
+// slot of the caller's that nothing wipes, which stays in the live
+// frame of the holder until it returns. Through r_out, the caller
+// owns the one slot: a let's own variable, which is wiped as the
+// variable is, the caller's own r_out for a call it returns, or a
+// temporary it wipes where the statement ends.
+//
+// Like byPtr, it is the one place that says so, and the C boundary
+// keeps the C ABI: what reaches the function without seeing the call
+// goes through its by-value entry (entryV), as for byPtr.
+func (g *Gen) resultByPtr(inst *fnInst) bool {
+	if !g.ptrImpl(inst) || g.repl != nil {
 		return false
+	}
+	r := inst.sig.Result
+	if r == nil || isNever(r) || inst.sig.ResultBorrow || !wipesLentCopy(g.subst(r)) {
+		return false
+	}
+	fn := inst.fn
+	// Called in forms of their own, with values: the function an asm
+	// body is, the copies a function is cloned into per CPU level, a
+	// CPU intrinsic.
+	if isAsmFunc(fn) || len(g.info.Clones[fn]) > 0 || g.cpuIntrinsic(fn) {
+		return false
+	}
+	return true
+}
+
+// resultCTypeOf is the C result type of the instance's functions: void
+// when the result goes through r_out (resultByPtr).
+func (g *Gen) resultCTypeOf(inst *fnInst) string {
+	if g.resultByPtr(inst) {
+		return "void"
+	}
+	return g.resultCType(inst.sig)
+}
+
+// anyByPtr reports whether the instance takes at least one parameter
+// by address, or gives its result through r_out, and so has a by-value
+// entry beside it.
+func (g *Gen) anyByPtr(inst *fnInst) bool {
+	if !g.ptrImpl(inst) && !g.builtinBody(inst) {
+		return false
+	}
+	if g.resultByPtr(inst) {
+		return true
 	}
 	if g.byPtr(inst, inst.sig.Recv) {
 		return true
@@ -112,14 +230,71 @@ func (g *Gen) entryV(inst *fnInst) string {
 	for i, p := range sig.Params {
 		add(p, fmt.Sprintf("a%d", i))
 	}
-	ret := "return "
-	if sig.Result == nil {
-		ret = ""
+	// An owned parameter taken by address (one that holds a secret)
+	// arrives here by value, a copy in this wrapper's frame, or in its
+	// caller's once inlined: wiped once the call has taken it (#1509).
+	// So is a borrowed one whose value holds a secret, the copy the C
+	// ABI made of it for this wrapper, which the callee only read
+	// (#1725).
+	wiped := func(p *types.Param) bool {
+		if !g.byPtr(inst, p) {
+			return false
+		}
+		return p.Mode == ast.Own || (p.Mode == ast.Borrow && wipesLentCopy(g.subst(p.Type)))
+	}
+	var wipes []string
+	if sig.Recv != nil && wiped(sig.Recv) {
+		wipes = append(wipes, "self")
+	}
+	for i, p := range sig.Params {
+		if wiped(p) {
+			wipes = append(wipes, fmt.Sprintf("a%d", i))
+		}
 	}
 	header := fmt.Sprintf("static inline %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.protos, "%s;\n", header)
-	fmt.Fprintf(&g.funcs, "%s { %s%s(%s); }\n\n", header, ret, inst.name, strings.Join(args, ", "))
+	var wipe strings.Builder
+	for _, w := range wipes {
+		fmt.Fprintf(&wipe, " dx_ct_wipe(&%s, sizeof %s);", w, w)
+	}
+	if g.resultByPtr(inst) {
+		// The result through r_out, into this wrapper's r_, which it
+		// returns by value: the C ABI of what calls it, whose copy
+		// is past the boundary (docs/secrets.md).
+		call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(append([]string{"&r_"}, args...), ", "))
+		fmt.Fprintf(&g.funcs, "%s { %s r_; %s;%s return r_; }\n\n", header, g.resultCType(sig), call, wipe.String())
+		return name
+	}
+	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	switch {
+	case len(wipes) == 0 && sig.Result == nil:
+		fmt.Fprintf(&g.funcs, "%s { %s; }\n\n", header, call)
+	case len(wipes) == 0:
+		fmt.Fprintf(&g.funcs, "%s { return %s; }\n\n", header, call)
+	case sig.Result == nil:
+		fmt.Fprintf(&g.funcs, "%s { %s;%s }\n\n", header, call, wipe.String())
+	default:
+		fmt.Fprintf(&g.funcs, "%s { %s r_ = %s;%s return r_; }\n\n", header, g.resultCType(sig), call, wipe.String())
+	}
 	return name
+}
+
+// ownArgAddr renders an owned argument taken by address (byPtr): the
+// address of a temporary the statement wipes once the call has
+// returned, never the caller's own storage, since the callee takes
+// the value. A move out of a place is one already (moveWiped); any
+// other value, a call's result or a literal, is put in one here. Each
+// argument has its own: two never share a temporary.
+func (g *Gen) ownArgAddr(v string, t types.Type) string {
+	for _, cv := range g.fn.temps {
+		if cv.moveWipe && cv.name == v {
+			return "&" + v
+		}
+	}
+	mv := g.tmp("mv")
+	g.w("%s %s = %s;", g.cType(t), mv, v)
+	g.fn.temps = append(g.fn.temps, &cvar{name: mv, typ: t, moveWipe: true})
+	return "&" + mv
 }
 
 // addrArg renders the argument e of a parameter taken by address: the
@@ -131,6 +306,13 @@ func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
 	if !coerced && g.stablePlace(e) {
 		return "&" + g.readPlace(e)
 	}
+	if !coerced && g.frozenPlace(e) {
+		// f.get(), or a field of it, lent to a borrowed parameter: its
+		// address in the box, which f holds unchanged for as long as
+		// the call runs. A copy would be a whole key schedule each
+		// call, and its wipe another (#608 step 12, part 9).
+		return "&" + g.genExpr(e, false)
+	}
 	v := g.lend(g.genExpr(e, false), g.typeOf(e), t)
 	if !coerced && cName(v) && !g.rootedAtGlobalVar(e) {
 		// Already in a C local of this function, a temporary the
@@ -140,7 +322,28 @@ func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
 	}
 	tmp := g.tmp("a")
 	g.w("%s %s = %s;", g.cType(t), tmp, v)
+	if wipesLentCopy(t) {
+		// A copy of what is lent, a value with a secret in it, which
+		// nothing drops (f.get() through a handle, #1623): wiped where
+		// the statement ends, as a moved value's temporary is.
+		g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: t, moveWipe: true})
+	}
 	return "&" + tmp
+}
+
+// frozenPlace reports whether e is f.get() on a sync.Frozen held by
+// value, or a field of what it lends: storage in the box, which nothing
+// changes, and which f keeps while the statement runs.
+func (g *Gen) frozenPlace(e ast.Expr) bool {
+	switch x := unparen(e).(type) {
+	case *ast.CallExpr:
+		ci := g.info.Calls[x]
+		return isFrozenGet(ci) && ci.Derefs == 0
+	case *ast.SelectorExpr:
+		sel := g.info.Selections[x]
+		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.frozenPlace(x.X)
+	}
+	return false
 }
 
 // cName reports whether s is a plain C identifier.

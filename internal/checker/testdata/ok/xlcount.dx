@@ -20,11 +20,11 @@ fn (n: Noisy) label() -> string => n.name
 
 fn (n: mut Noisy) hit() => n.hits += 1
 
-fn mk(n: int) -> ref mut Noisy {
+fn mk(n: int) -> shared Noisy {
     let mut items = [string][]
     items.push(f"item-{n}-a")
     items.push(f"item-{n}-b")
-    return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0, state: State.Running(job: f"job-{n}") }
+    return shared Noisy{ name: f"noisy-{n}", items: items, hits: 0, state: State.Running(job: f"job-{n}") }
 }
 
 fn next(i: mut int) -> int {
@@ -34,13 +34,13 @@ fn next(i: mut int) -> int {
 }
 
 struct Pair {
-    inner: ref mut Noisy
+    inner: shared Noisy
     n: int
 }
 
 fn main() {
     let h = mk(1)
-    let k = h.copy()
+    let k = h
 
     // Sibling fields through the same handle, while borrows are kept.
     {
@@ -112,8 +112,8 @@ fn main() {
         let name = ps[next(&at)].inner.name
         println(name)
     }
-    let p = ref mut Pair{ inner: mk(4), n: 0 }
-    let other = p.copy()
+    let p = shared Pair{ inner: mk(4), n: 0 }
+    let other = p
     {
         let name = p.inner.name
         p.n += 1

@@ -273,7 +273,9 @@ fn tail[R: Reader + Seeker](r: mut R, n: int) -> string! {
 // The path in a message: as given when it is plain, a string literal
 // when it holds what a terminal or a log would read as more than text
 // (#1480, the user's choice). The path field keeps the bytes as given.
-fn shown(path: string) -> string => Error{ kind: Kind.NotFound, op: "open", path: path }.message()
+fn shown(path: string) -> string {
+    return Error{ kind: Kind.NotFound, op: "open", path: path, to: "" }.message()
+}
 
 @test fn a_plain_path_is_shown_as_given() {
     assert(shown("/tmp/a b/c.txt") == "open /tmp/a b/c.txt: not found", shown("/tmp/a b/c.txt"))
@@ -302,6 +304,36 @@ fn shown(path: string) -> string => Error{ kind: Kind.NotFound, op: "open", path
     // A byte that is no UTF-8 is \xHH; a real U+FFFD stays one.
     assert(shown("bad\xff\u{fffd}\n") == "open \"bad\\xff\u{fffd}\\n\": not found", shown("bad\xff\u{fffd}\n"))
     // The field keeps the bytes.
-    let e = Error{ kind: Kind.NotFound, op: "open", path: "a\nb" }
+    let e = Error{ kind: Kind.NotFound, op: "open", path: "a\nb", to: "" }
     assert(e.path == "a\nb", "the path as given")
+}
+
+// An error of two paths, rename's: the source in path, the destination
+// in to; each shown as given, or both quoted when either needs it or
+// holds a space, so that the text says where one ends (#1480, step 5).
+fn shown2(path: string, to: string) -> string {
+    return Error{ kind: Kind.NotFound, op: "rename", path: path, to: to }.message()
+}
+
+@test fn a_rename_shows_both_paths() {
+    assert(shown2("/a/x.txt", "/b/y.txt") == "rename /a/x.txt /b/y.txt: not found", shown2("/a/x.txt", "/b/y.txt"))
+    // A space in either: both quoted, each on its own.
+    assert(shown2("/a/my x.txt", "/b/y.txt") == "rename \"/a/my x.txt\" \"/b/y.txt\": not found", shown2("/a/my x.txt", "/b/y.txt"))
+    assert(shown2("/a/x.txt", "/b/my y") == "rename \"/a/x.txt\" \"/b/my y\": not found", shown2("/a/x.txt", "/b/my y"))
+    // A control character in one: both quoted.
+    assert(shown2("/a/x\n", "/b/y") == "rename \"/a/x\\n\" \"/b/y\": not found", shown2("/a/x\n", "/b/y"))
+    // An empty path of the two is shown as "", both quoted: a rename's
+    // two paths are its op's, whichever is empty.
+    assert(shown2("/a/x", "") == "rename \"/a/x\" \"\": not found", shown2("/a/x", ""))
+    assert(shown2("", "/b/y") == "rename \"\" \"/b/y\": not found", shown2("", "/b/y"))
+    let link = Error{ kind: Kind.NotFound, op: "hard_link", path: "", to: "" }
+    assert(link.message() == "hard_link \"\" \"\": not found", link.message())
+    // A one-path call given "": the path is shown, as "", not dropped.
+    let blank = Error{ kind: Kind.NotFound, op: "open", path: "", to: "" }
+    assert(blank.message() == "open \"\": not found", blank.message())
+    // One path: to is empty, and a space is no reason to quote it.
+    let one = Error{ kind: Kind.NotFound, op: "open", path: "/a/my x.txt", to: "" }
+    assert(one.message() == "open /a/my x.txt: not found", one.message())
+    // The constructors leave to empty.
+    assert(Error.not_found().to == "" && Error.data("x").to == "", "constructors")
 }

@@ -440,6 +440,34 @@ static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *), uint6
 	return h;
 }
 
+/* dx_iface_unique is the box a mut method changes, through an interface
+ * value whose box h may be shared with copies (#1497, step 3): h itself
+ * when nothing else holds it, or when it lends a plain value, which the
+ * call changes in place; otherwise a new box of its own over a copy of
+ * the value (clone), and the caller gives one count of h up, which its
+ * other holders keep (the generated unique helper, gen.go). A frozen
+ * box is never held alone. clone is NULL only for a value that cannot
+ * be copied, whose box is never shared (dx_iface_copy panics). */
+/* dx_iface_alone is dx_iface_unique's common case, tested where a mut
+ * method is called before calling it: a box neither shared, frozen nor
+ * lent, held once, is the value's own already. */
+static inline bool dx_iface_alone(const dx_hdr *h) {
+	return (h->flags & (DX_SHARED | DX_IMMORTAL | DX_LENT)) == 0 && h->count == 1;
+}
+
+static inline dx_hdr *dx_iface_unique(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
+	if (h->flags & DX_LENT) return h;
+	if (!(h->flags & DX_IMMORTAL)) {
+		if (__builtin_expect(h->flags & DX_SHARED, 0)) {
+			if (__atomic_load_n(&h->count, __ATOMIC_ACQUIRE) == 1) return h;
+		} else if (h->count == 1) {
+			return h;
+		}
+	}
+	if (clone == NULL) return h;
+	return clone(h);
+}
+
 static inline void dx_share(dx_hdr *h) {
 	if (h->flags & DX_IMMORTAL) return;
 	/* Setting the flag is a plain store: the object is still owned by one
@@ -1834,23 +1862,26 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
  * returns, as before; only an object deferred is dropped after the
  * rest of the object that reached it, rather than in its middle. The
  * list is per task (per context, in a freestanding build), since a
- * drop may park: a task group's drop joins its tasks. It starts in the
- * task's own storage and grows on the heap only for a structure deeper
- * than the stack, by at most its depth times its fan-out; where that
- * fails, the drop panics for out of memory. A dx_drops is never copied:
- * jobs may point into its own inline_jobs. */
+ * drop may park: a task group's drop joins its tasks. Its first
+ * DX_DROP_INLINE jobs are kept on the stack of the dx_drop_low that
+ * started draining it, which lives as long as the list is used, and is
+ * the task's own stack, which a parked task keeps; the task keeps only
+ * the list's head (#1677: 256 bytes more a task, a hundred thousand of
+ * them, were pages a program touched). It grows on the heap only for a
+ * structure deeper than the stack, by at most its depth times its
+ * fan-out; where that fails, the drop panics for out of memory. */
 typedef void (*dx_drop_fn)(void *obj, uintptr_t a, uintptr_t b);
 typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
 #define DX_DROP_INLINE 8
 typedef struct dx_drops {
 	dx_size draining; /* a dx_drop_low is running the list: defer onto it */
 	dx_size depth;    /* on WebAssembly, drops in progress (dx_drop_out) */
-	dx_drop_job *jobs;
+	dx_drop_job *jobs; /* NULL, a draining frame's DX_DROP_INLINE, or the heap's */
 	dx_size n, cap;
-	dx_drop_job inline_jobs[DX_DROP_INLINE];
 } dx_drops;
 void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 void dx_drop_unwound(void);
+void dx_drop_abandoned(void);
 /* fn(obj, a, b): the drop of one heap object, at once, or, where the
  * stack is low, through the list. On WebAssembly each such drop is one
  * call of dx_drop_out, which counts how deep drops are nested, the
@@ -2681,11 +2712,15 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
  * whose frame the scrub cannot reach. Before the scrub, dx_scrub_regs
  * zeroes the registers a call may clobber, which the body may have left
  * secrets in: the first call through a lazily bound symbol (the C
- * library's wipe) saves them all on the stack, below the scrub. dx_scrub_low is the thread's in
- * the hosted runtime; a task that parks in a body and wakes on another
- * thread leaves a mark that dx_scrub_leave finds outside the stack it
- * runs on, and it then zeroes DX_SCRUB_FALLBACK bytes instead. In the
- * freestanding runtime, which has one thread, it is a global. */
+ * library's wipe) saves them all on the stack, below the scrub.
+ * dx_scrub_low is a thread-local in the hosted runtime, a global in the
+ * freestanding one, and in both the running task's or context's: the
+ * scheduler switches it with the task (deox.c, dx_pads_in; deox_tasks.c
+ * on WebAssembly; deox_free.c's contexts), so that a task that parks
+ * in a body keeps its mark wherever it resumes and whatever ran
+ * meanwhile (#1699). dx_scrub_leave's DX_SCRUB_FALLBACK, zeroing that
+ * many bytes when the mark is not of the stack it runs on, is left for
+ * what the switch does not cover: a foreign thread calling in. */
 /* dx_scrub_low is declared by deox.h and deox_free.h, since the core
  * holds no thread-local: the core reaches it through dx_scrub_slot, a
  * hook, which the hosted runtime and the freestanding one define. */
@@ -2790,6 +2825,20 @@ __asm__(".globaltype __stack_pointer, i32");
 #define DX_SP() ((uintptr_t)__builtin_frame_address(0))
 #endif
 #endif
+/* A function of the LLVM backend's IR, as the generated C declares it:
+ * hidden where the object format has visibility, as it is defined in
+ * the same program or library. The C's -fPIE then takes its address
+ * directly, PC-relative, where a symbol of default visibility, which
+ * could be another module's, goes through the GOT: a scrub's entry,
+ * which takes its body's address (DX_SCRUB_CALL), had GNU as name
+ * _GLOBAL_OFFSET_TABLE_ in a freestanding object, which no host's
+ * link is told to define (#1735). Hidden, it is not exported from a
+ * shared library either, which it never needed to be. */
+#if defined(__ELF__)
+#define DX_IR_FN __attribute__((visibility("hidden")))
+#else
+#define DX_IR_FN
+#endif
 #define DX_SCRUB_PAD 512
 #define DX_SCRUB_SLACK 1024
 #define DX_SCRUB_FALLBACK (16 * 1024)
@@ -2814,6 +2863,17 @@ uintptr_t dx_scrub_floor(uintptr_t sp);
 #define DX_SCRUB_MARK() do { uintptr_t sp_ = DX_SP(); if (sp_ < dx_scrub_low) dx_scrub_low = sp_; } while (0)
 #endif
 #define DX_SCRUB_ENTER() uintptr_t scrub_outer_ = dx_scrub_low; dx_scrub_low = DX_SP() - DX_SCRUB_PAD
+/* Whether an entry is active on the stack the caller runs on, whose
+ * scrub will reach whatever a body that marks leaves under it: the mark
+ * is set, which only an entry does, and within 1 GiB of the stack
+ * pointer, as dx_scrub_leave takes a mark of its own stack to be. A
+ * closure's entry (#1699) then calls its body, which marks, without a
+ * scrub of its own. The mark is the running task's (dx_pads_in), 0 when
+ * a task, a thread or a context starts and once a panic unwinds
+ * (dx_unwind), so a set one is an entry of this task that has not
+ * returned. Two addresses compared, which are public. */
+#define DX_SCRUB_NEAR ((uintptr_t)1 << 30)
+#define DX_SCRUB_HELD() ({ uintptr_t held_ = dx_scrub_low; held_ != 0 && held_ - (DX_SP() - DX_SCRUB_NEAR) < 2 * DX_SCRUB_NEAR; })
 #if defined(__TINYC__)
 /* tcc inlines nothing, and has no assembly on arm64. */
 #define DX_SCRUB_BELOW() dx_size scrub_n_ = DX_SCRUB_PAD; volatile char scrub_pad_[scrub_n_]; scrub_pad_[0] = 0

@@ -24,7 +24,7 @@ fn fixed(s: Slot) {
     }
 }
 
-fn through(h: ref mut Slot, m: ref mut Holder) {
+fn through(h: shared Slot, m: shared Holder) {
     match mut h {  // ERROR "match mut cannot reach through a handle: the subject is a ref mut Slot"
         One(_) => { }
         _      => { }

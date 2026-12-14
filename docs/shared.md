@@ -6,11 +6,14 @@ group memory is written `group [N]T`, and std's names `shared` are
 renamed. Part 2 is built: a shared T, and a struct made of values and
 shared T handles, is copied where it is taken as a value is, and its
 last use is a move. Part 3 is built: what a match or a for binds
-through a handle is a copy when it is a value. The user answered
-questions 1 to 5 on 2026-12-13 (see "Decisions"); question 6 was step
-11's, settled there. The page says what the step is, what main had,
-what a `shared T` is and is not, the migration with its numbers, the
-errors, the parts in order and the prose that moves with them.
+through a handle is a copy when it is a value. Part 4 needed nothing:
+the collector frees cycles of shared T handles. Part 5 is built: the
+recursive trees of std/peg, std/regex, std/frame and tools/frontend
+are values. The user answered questions 1 to 5 on 2026-12-13 (see
+"Decisions"); question 6 was step 11's, settled there. The page says
+what the step is, what main had, what a `shared T` is and is not, the
+migration with its numbers, the errors, the parts in order and the
+prose that moves with them.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -97,9 +100,12 @@ What std's 125 `ref` are for, read one by one:
   std/frame's column buffers, std/database/sql's column names,
   std/ui's `Lift`.
 - **A resource reached from several owners, across tasks** (7):
-  std/task's `Group{ st: ref GroupState }`, std/database/sqlite's
-  `Connection{ db: ref Db }`, std/crypto/tls's `Context{ inner: ref
-  Shared }`. These are the hard ones (question 1).
+  std/task's `Group{ st: ref GroupState }`, std/crypto/tls's
+  `Context{ inner: ref Shared }`. These are the hard ones (question
+  1). (std/database/sqlite's `Connection{ db: ref Db }` was counted
+  here; it does not cross tasks: `Db` holds a raw `*mut sqlite3` and
+  is not shareable, so the handle is shared by a connection and its
+  statements within one task, and is a `shared Db` in part 7.)
 
 And the 25 `ref mut`: std/database/sql's connection state and its
 cache of prepared statements (16), std/gpu's device core (5),
@@ -249,8 +255,8 @@ files; 9 refuses; 10 is the prose.
    taken is a copy of the handle, and its last use a move, through
    the path a value takes in internal/checker/valuecopy.go; the
    backends copy a handle there as they do for `.copy()`. `deox
-   explain` does not list it: it is not a buffer copy (it may list it
-   later, with the modes). Tests: ok programs for each way a handle
+   explain` does not list it: it is not a buffer copy (a `let` of one
+   is shown as `shares` since step 15). Tests: ok programs for each way a handle
    is kept (a let, a field, an element, a return, a capture, an
    argument kept), with a destructor that prints, so that one drop
    and no leak is what the output shows; both backends; the
@@ -301,8 +307,26 @@ files; 9 refuses; 10 is the prose.
    to measure: bench/binarytrees and the front end's own timings
    before and after, in the PR. Waits for question 5 on what is done
    with the ones whose sharing was the point.
+
+   *Done.* #1579. std/peg's, std/regex's and std/frame's expression
+   trees and tools/frontend's syntax tree are values; std/frame's
+   column buffer, shared by a column's views, stays a handle, and so do
+   bench/lisp and bench/binarytrees/deox, whose subject is counted
+   boxes. The user accepted the front end's cost (choice A, all
+   values, 2026-12-13). Cycles in user mode, `perf stat -r 5`, before
+   (7325d48cc) and after (43da6c919), on a quiet machine: the front
+   end parsing the tree's 2,095 files 2,257,240,151 to 2,432,393,685
+   (+7.8%), parsing and formatting them 5,001,383,745 to 5,444,071,621
+   (+8.9%), each within 0.3% over the repeats; bench/binarytrees at
+   depth 16 within 0.7%, its instructions identical: 390,166,284 to
+   389,477,742 with counted boxes (-0.2%, spread 0.7% and 0.5%) and
+   1,643,888,182 to 1,655,361,649 as values (+0.7%, spread 0.5% and
+   0.3%). Of the front end's cost, what remains is a value handed
+   to a function that keeps it (a copy, since a value parameter is
+   never own) and the allocation and count of each node; v = wrap(v)
+   moves (the checker's selfAssignMove).
 6. **Across tasks**, as question 1 decides: std/task's group state,
-   std/database/sqlite's connection, std/crypto/tls's context, and
+   std/crypto/tls's context, and
    the six `ref` of values in std/fft and std/tensor, which become
    captured values whatever the answer. Tests: each package's own,
    and the race tests of std/task.
@@ -376,7 +400,10 @@ And what else names today's handles: 98 lines in 32 files of prose.
   bare `T` instantiated with a `shared T` is copied implicitly once
   its first part lands; part 2 here makes the handle's own copy
   agree with it.
-- **Step 15** (`deox explain`): shows nothing of a handle today.
+- **Step 15** (`deox explain`): a `let` of a handle taken from
+  another name is shown as `shares`, the two names reaching one
+  object; the handle's copy itself, a count, is still not listed as a
+  copy.
 
 ## Alternatives not taken
 
@@ -397,8 +424,9 @@ The user's answers, 2026-12-13, to the questions below:
 
 1. **Across tasks**: a library type, `sync.Frozen[T]`: an immutable,
    atomically counted box, read without a lock (question 1's (b),
-   under that name). Part 6 builds it and moves std/task's,
-   std/database/sqlite's and std/crypto/tls's `ref T` to it.
+   under that name). Part 6 builds it and moves std/task's and
+   std/crypto/tls's `ref T` to it (sqlite's does not cross tasks:
+   part 7).
 2. **Bindings through a handle copy**, as a `let` does (a): part 3.
 3. **`shared` is a keyword** (a). std's names `shared` are renamed in
    part 1; the method and function `shared` of std/crypto/ecdh,

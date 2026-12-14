@@ -174,6 +174,11 @@ type Info struct {
 	// bounds check refuses as it refuses a length's worth past the end:
 	// a backend may add without its own check.
 	IndexAdds map[*ast.BinaryExpr]bool
+	// IndexArith marks the v * k and v * k + w of a product index that
+	// the bounds pass proves within its collection (productIndex): both
+	// are below the collection's length, so neither can overflow, and a
+	// backend emits them without a check, as operations that do not wrap.
+	IndexArith map[*ast.BinaryExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -209,6 +214,16 @@ type Info struct {
 	// the copy costs a whole copy of what it holds only where the change
 	// writes inside it.
 	CopyForcedOn map[ast.Node]string
+	// FirstChange is where each variable is first changed inside, by a
+	// method that changes it, an assignment through it, a mutable borrow
+	// or a match mut: where a buffer it shares with a copy is copied
+	// whole (deox explain, #608 step 15). Replacing the whole variable
+	// is no such change.
+	FirstChange map[*types.Var]Change
+	// Changes are every such change of each variable, as a set: a
+	// copy's source that changes between the copy and the copy's own
+	// first change has copied its buffer away by then.
+	Changes map[*types.Var]map[token.Pos]bool
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -626,6 +641,8 @@ func newInfo() *Info {
 		CopyWhy:        map[ast.Node]string{},
 		CopyForcedAt:   map[ast.Node]token.Pos{},
 		CopyForcedOn:   map[ast.Node]string{},
+		FirstChange:    map[*types.Var]Change{},
+		Changes:        map[*types.Var]map[token.Pos]bool{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},
@@ -651,6 +668,7 @@ func newInfo() *Info {
 		modeVars:       map[*types.Var]keep{},
 		SafeOps:        map[ast.Node]bool{},
 		IndexAdds:      map[*ast.BinaryExpr]bool{},
+		IndexArith:     map[*ast.BinaryExpr]bool{},
 		IfaceBoxes:     map[ast.Expr]*types.Named{},
 		Boxes:          map[ast.Expr]*types.Named{},
 		JS:             map[*types.Func]JSImport{},
@@ -759,4 +777,11 @@ func (info *Info) Keeps(fn *types.Func) []KeptParam {
 		}
 	}
 	return out
+}
+
+// Change is where a variable is changed inside, and whether that is a
+// mutable borrow passed on, which may change it or not.
+type Change struct {
+	Pos    token.Pos
+	Borrow bool
 }

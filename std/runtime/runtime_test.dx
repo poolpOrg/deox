@@ -3,14 +3,14 @@ import "task"
 
 struct Node {
     value: int
-    next: ref mut Node?
+    next: shared Node?
 }
 
 @test fn live_boxes_counts_handles() {
     let before = live_boxes()
     {
-        let a = ref mut Node{ value: 1, next: None }
-        let b = a.copy()
+        let a = shared Node{ value: 1, next: None }
+        let b = a
         assert(live_boxes() == before + 1, "a copy of a handle is the same box")
         assert(b.value == 1, "the copy reads the object")
     }
@@ -20,9 +20,9 @@ struct Node {
 @test fn collect_cycles_frees_a_ring() {
     let before = live_boxes()
     for i in 0..10 {
-        let a = ref mut Node{ value: i, next: None }
-        let b = ref mut Node{ value: i + 1, next: Some(a.copy()) }
-        a.next = Some(b.copy())
+        let a = shared Node{ value: i, next: None }
+        let b = shared Node{ value: i + 1, next: Some(a) }
+        a.next = Some(b)
     }
     collect_cycles()
     assert(live_boxes() == before, f"{live_boxes()} boxes after the collection, {before} before the rings")

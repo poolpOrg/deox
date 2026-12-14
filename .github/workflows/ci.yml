@@ -259,15 +259,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Install tree-sitter, and look at what is there
-        # The grammar under editors/ is generated and parsed over every
-        # .dx file in the tree by go test ./editors.
-        # Each command is printed as it runs (-x), and npm says what
-        # went wrong: --silent hid the failures of the install, which
-        # come and go, so it is tried three times.
+      # The grammar under editors/ is generated and parsed over every
+      # .dx file in the tree by go test ./editors: tree-sitter from the
+      # cache, from npm only on a miss (.github/actions/tree-sitter).
+      - uses: ./.github/actions/tree-sitter
+      - name: Look at what is there
+        # Each command is printed as it runs (-x).
         run: |
           set -x
-          scripts/ci-npm.sh tree-sitter-cli@0.27.2
           tree-sitter --version
           cc --version
           git --version
@@ -556,13 +555,27 @@ jobs:
         env:
           DEOX_WEB_SITE: ${{ runner.temp }}/web-site
           DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
+        # TestUITodoServedBrowser builds its own site with deox web
+        # instead of taking DEOX_WEB_SITE, and asks first for the
+        # WebAssembly toolchain (wasmtime, wasi-libc, clang for wasm32,
+        # binaryen), which this macOS runner has not: it skips ("no
+        # wasmtime") and shows no safari subtest, so it is left out here
+        # until it runs from DEOX_WEB_SITE or the runner has the
+        # toolchain (main red, 13 December).
         run: |
-          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test')
+          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test' | grep -vx 'TestUITodoServedBrowser')
           [ -n "$tests" ]
           go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
           for t in $tests; do
             grep -q -- "--- PASS: $t/safari" safari.log || { echo "$t/safari did not pass"; exit 1; }
           done
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-safari-log
+          path: safari.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
@@ -755,14 +768,23 @@ jobs:
     name: constant time on the real CPU (MemorySanitizer)
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LOCAL_RUNNER == '1' && github.event_name == 'push' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
-    # (docs/secrets.md), with the image's clang 18, which runs them
-    # clean; from Ubuntu's archive where the image has none. The
-    # runners have VAES and no AVX-512: the 256-bit kernels are checked
-    # here, and a leak planted in ctr256 must be reported; the 512-bit
-    # ones are not run.
+    # (docs/secrets.md), with clang 18, which runs them clean; from
+    # Ubuntu's archive where the image has none. scripts/test.sh's
+    # job_ct_msan: on a CPU with AVX-512, VAES and VPCLMULQDQ, TestCtMsan
+    # as the CPU is (512-bit, the leak planted in ctr512 reported) and
+    # under DEOX_CPU=-avx512 (256-bit, the one in ctr256), and
+    # TestAesGcmFrames, whose subtests run both; its log says which in
+    # one line, "AES-GCM widths checked:". A push to main runs on the
+    # local runners, whose CPUs have all three, so every commit of main
+    # is checked at both widths, and a local runner without them fails
+    # (CT_WIDE_REQUIRED). A pull request runs on GitHub's runners and
+    # starts at once, since the local ones' queue is long (median 854 s,
+    # 14 December): most have AVX-512, and one without it (an EPYC 7763,
+    # one in twelve sampled) checks the 256-bit width and warns that the
+    # 512-bit one was not reached. About 3 to 4 minutes.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -777,7 +799,17 @@ jobs:
           ln -sf "$(command -v clang-18)" "$RUNNER_TEMP/clang/clang"
           echo "$RUNNER_TEMP/clang" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/clang/clang" --version
+      # TestAesGcmFrames builds std/crypto/aesgcm's tests with each
+      # backend: gcc for the C one.
+      - uses: ./.github/actions/apt
+        with:
+          name: ct-msan
+          packages: gcc
       - run: scripts/test.sh ci-job ct-msan
+        env:
+          # A local runner's CPU has every wide feature: one without them
+          # fails rather than checking one width.
+          CT_WIDE_REQUIRED: ${{ runner.environment == 'self-hosted' && '1' || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -790,6 +822,84 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
+  crypto-o2:
+    name: std/crypto's tests at -O2 (${{ matrix.backend }})
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    needs: changes
+    # deox test -release -backend=B std/crypto/... (scripts/test.sh,
+    # job_crypto_o2): the crypto packages' tests at -O2, which std's
+    # tests elsewhere are not (the fast build is -O0 on C, -O1 on LLVM),
+    # as the CPU is and under DEOX_CPU=-avx512 where the runner has
+    # AVX-512, one leg per backend. The LLVM one builds its test
+    # binaries at -O2 since #1697 (internal/testrun's optLevel): the
+    # build where #1690's C bridges, passing the AVX-512 kernels their
+    # key schedule by value, read garbage. The same pull requests as
+    # ct-msan (ct_msan: std/crypto, its kernels, the compiler) and every
+    # push to main, on GitHub's runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [c, llvm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: crypto-o2-${{ matrix.backend }}
+      - uses: ./.github/actions/apt
+        with:
+          name: crypto-o2
+          packages: gcc clang libssl-dev
+      - run: scripts/test.sh ci-job crypto-o2 2>&1 | tee test-crypto-o2.log
+        shell: bash -e -o pipefail {0}
+        env:
+          CRYPTO_O2_BACKEND: ${{ matrix.backend }}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-crypto-o2-${{ matrix.backend }}-log
+          path: test-crypto-o2.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  crypto-frames:
+    name: std/crypto's frames (TestCryptoFrames)
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    needs: changes
+    # internal/testrun's TestCryptoFrames (scripts/test.sh,
+    # job_crypto_frames): eight crypto packages' frame tests, each built
+    # under its CPU masks, both backends and both modes, 5 to 7 minutes,
+    # with gcc as cc (#1773; with clang as cc it is in the C half's
+    # clang-as-cc leg). It ran in the fast job's third
+    # shard on every pull request; here it runs for the ones the ct_msan
+    # filter selects (std/crypto, std/crypto/internal/frames, the compiler
+    # and internal/testrun) and on every push to main, at the same time
+    # as the other jobs, on GitHub's runners.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: crypto-frames
+      - uses: ./.github/actions/apt
+        with:
+          name: crypto-frames
+          packages: gcc clang libssl-dev
+      - run: scripts/test.sh ci-job crypto-frames
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-crypto-frames-log
+          path: test-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   cpu-masks:
     name: the CPU's kernels with features taken away (${{ matrix.part }})
@@ -978,13 +1088,17 @@ jobs:
     #          shards: 8.2 to 14 minutes.
     # One job held both until 13 December, 11 minutes on a fast GitHub
     # runner and 17 to 18 on a slow one; a slow one's 5.6 + 14 passed
-    # its 20-minute limit on #1552.
+    # its 20-minute limit on #1552. go test's -timeout (22m) is under
+    # the job's (30), so a stall ends in go's dump of what each goroutine
+    # was doing, kept below, and not in a cancel with no log: on #1608
+    # the fix leg, 8 to 13 minutes otherwise, passed the job's 20
+    # minutes and its log was gone.
     strategy:
       fail-fast: false
       matrix:
         part: [check, fix]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -995,6 +1109,15 @@ jobs:
       - run: scripts/test.sh ci-job cross-targets
         env:
           CROSS_TARGETS_PART: ${{ matrix.part }}
+      # Also when the job was cancelled: its time limit cancels it, and
+      # the log, written as the tests run, is then all there is.
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cross-targets-${{ matrix.part }}-log
+          path: test-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   wasi:
     name: std's tests on wasi/wasm32 (LLVM)
@@ -1470,7 +1593,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

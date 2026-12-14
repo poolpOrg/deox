@@ -1,0 +1,149 @@
+// A let of a trivial aggregate read from a local's place reads it where
+// it lies when nothing changes the place while the let lives, and is a
+// copy otherwise, as the checker decides (#1775). Each line prints what
+// a copy taken at the let would print. Both backends give this output
+// (TestLLVMBackend).
+struct Plain {
+    k: [8]u64
+}
+
+struct Words {
+    @secret k: [8]u64
+}
+
+struct Box {
+    xs: List[Plain]
+}
+
+fn plain(b: u64) -> Plain {
+    let mut p = Plain{ k: [8]u64{} }
+    for j in 0..8 { p.k[j] = b + (j as u64) }
+    return p
+}
+
+fn list_of(n: int) -> List[Plain] {
+    let mut xs: List[Plain] = []
+    for i in 0..n { xs.push(plain((i * 10) as u64)) }
+    return xs
+}
+
+@noinline fn sum(w: [8]u64) -> u64 {
+    let mut s: u64 = 0
+    for i in 0..8 { s = s + w[i] }
+    return s
+}
+
+// In place: nothing changes xs while p lives.
+@noinline fn loop_list(xs: List[Plain]) -> u64 {
+    let mut s: u64 = 0
+    for i in 0..xs.len() {
+        let p = xs[i]
+        s = s + p.k[1] + sum(p.k)
+    }
+    return s
+}
+
+// In place, and no copy of the secret to wipe.
+@noinline fn secret_list(ws: List[Words]) -> u64 {
+    let mut s: u64 = 0
+    for i in 0..ws.len() {
+        let w = ws[i]
+        s = s + w.k[2]
+    }
+    return s
+}
+
+// A copy: the place changes after the let.
+@noinline fn changed_after(xs: mut List[Plain]) -> u64 {
+    let p = xs[0]
+    xs[0] = plain(500)
+    return p.k[1] + xs[0].k[1]
+}
+
+// A copy: the place changes in the loop the let is in.
+@noinline fn changed_in_loop(xs: mut List[Plain]) -> u64 {
+    let mut s: u64 = 0
+    for i in 0..xs.len() {
+        let p = xs[i]
+        xs[i] = plain(700)
+        s = s + p.k[1]
+    }
+    return s
+}
+
+// The list the let reads is shared with a handle's, which changes
+// through the handle while the let lives: the handle's write takes a
+// buffer of its own, and the let reads what it read.
+@noinline fn through_handle(h: shared Box) -> u64 {
+    let ys = h.xs
+    let p = ys[0]
+    h.xs[0] = plain(900)
+    poke(h)
+    return p.k[1] * 1000 + h.xs[0].k[1] + h.xs[1].k[1]
+}
+
+@noinline fn poke(h: shared Box) => h.xs[1] = plain(800)
+
+// Through a handle the let copies (SPEC §2.3).
+@noinline fn let_through_handle(h: shared Box) -> u64 {
+    let p = h.xs[0]
+    poke(h)
+    h.xs[0] = plain(600)
+    return p.k[1]
+}
+
+// An array element and a field of it, chained.
+@noinline fn chained(a: [4]Plain) -> u64 {
+    let p = a[2]
+    let k = p.k
+    return k[1] + p.k[2]
+}
+
+// A closure captures the let: a copy.
+@noinline fn captured(xs: List[Plain]) -> u64 {
+    let p = xs[1]
+    let f = fn() -> u64 => p.k[3]
+    return f()
+}
+
+// The let given away: returned, kept by a callee, stored, pushed,
+// sent. Each a copy where it is taken.
+@noinline fn returned(xs: List[Plain]) -> Plain {
+    let p = xs[2]
+    return p
+}
+
+struct Holder {
+    p: Plain
+}
+
+@noinline fn keep(p: Plain) -> Holder => Holder{ p: p }
+
+@noinline fn given(xs: List[Plain]) -> u64 {
+    let p = xs[1]
+    let h = keep(p)
+    let st = Holder{ p: p }
+    let mut out: List[Plain] = []
+    out.push(p)
+    let ch = chan Plain(1)
+    ch <- p
+    let got = <-ch or plain(0)
+    return h.p.k[1] + st.p.k[2] + out[0].k[3] + got.k[5]
+}
+
+fn main() {
+    let xs = list_of(3)
+    let ws = [Words{ k: [8]u64{} }, Words{ k: [8]u64{} }]
+    println(f"loop {loop_list(xs)} secret {secret_list(ws)}")
+    let mut ys = list_of(2)
+    println(f"after {changed_after(&ys)}")
+    let mut zs = list_of(3)
+    println(f"in loop {changed_in_loop(&zs)} {zs[2].k[1]}")
+    let h = shared Box{ xs: list_of(2) }
+    println(f"through handle {through_handle(h)}")
+    let g = shared Box{ xs: list_of(2) }
+    println(f"let through handle {let_through_handle(g)}")
+    let a: [4]Plain = [plain(1), plain(2), plain(3), plain(4)]
+    println(f"chained {chained(a)} captured {captured(xs)}")
+    println(f"returned {returned(xs).k[1]} given {given(xs)}")
+}

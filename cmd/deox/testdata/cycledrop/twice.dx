@@ -6,7 +6,7 @@ import "runtime"
 // segmentation fault, the drop reading nothing of the other.
 struct D {
     id: int
-    next: Option[ref mut D]
+    next: Option[shared D]
 }
 
 fn (d: own D) drop() {
@@ -16,10 +16,10 @@ fn (d: own D) drop() {
 fn main() {
     for round in 0..2 {
         for i in 0..1 {
-            let a = ref mut D{ id: i, next: None }
-            let b = ref mut D{ id: i, next: None }
-            a.next = Some(b.copy())
-            b.next = Some(a.copy())
+            let a = shared D{ id: i, next: None }
+            let b = shared D{ id: i, next: None }
+            a.next = Some(b)
+            b.next = Some(a)
         }
         runtime.collect_cycles()
     }

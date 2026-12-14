@@ -1,0 +1,69 @@
+// Move-only ownership of a simulated quantum register. Gates borrow it
+// exclusively; terminal readout consumes it. Classical State and Circuit
+// values remain copyable. This package does not allocate physical qubits.
+
+import "quantum"
+import "math/random"
+
+/// One owner of a simulated register and its sampling stream. The private
+/// state cannot be copied out. Assigning or returning this resource moves
+/// it; the compiler rejects reuse after a move and conflicting borrows.
+/// Ownership is affine: dropping an unread register is permitted.
+pub struct Register {
+    state: quantum.State
+    rng: random.Rng
+}
+
+// Deliberately a resource even though its fields are classical values.
+// Generated field cleanup releases the state after this destructor runs.
+@noblock fn (r: own Register) drop() { }
+
+/// Prepare an owned zero register with a reproducible sampling stream.
+/// Uses quantum.basis_zero's 1..30 qubit and raw-amplitude byte bounds;
+/// invalid sizes/budgets panic before allocating a state vector.
+@noblock pub fn zero(qubits: int, seed: u64, max_bytes: int) -> Register {
+    return Register{ state: quantum.basis_zero(qubits, max_bytes), rng: random.seed(seed) }
+}
+
+/// The width, read without transferring ownership.
+@noblock pub fn (r: Register) qubits() -> int => r.state.qubits()
+
+/// Apply a unitary gate with an exclusive borrow of the register.
+@noblock pub fn (r: mut Register) apply(g: quantum.Gate, target: int) => r.state.apply(g, target)
+
+/// Apply a gate controlled by a distinct wire, with an exclusive borrow.
+@noblock pub fn (r: mut Register) controlled(g: quantum.Gate, control: int, target: int) {
+    r.state.controlled(g, control, target)
+}
+
+/// Apply a gate controlled by all listed wires. Native gate and operand
+/// validation runs before changing amplitudes. Empty controls are allowed.
+@noblock pub fn (r: mut Register) multi_controlled(g: quantum.Gate, controls: []int, target: int) {
+    r.state.multi_controlled(g, controls, target)
+}
+
+/// Measure one wire in place, consuming one sample. Measurement collapses
+/// the state but does not deallocate a qubit; later gates and measurements
+/// are valid. Use readout when ownership must end at measurement.
+@noblock pub fn (r: mut Register) measure(target: int) -> bool => r.state.measure(target, r.rng.float())
+
+/// Measure and prepare one wire in zero, consuming one sample.
+@noblock pub fn (r: mut Register) reset(target: int) {
+    let _ = r.state.reset(target, r.rng.float())
+}
+
+/// Consume the whole register, measuring wires in ascending order and
+/// returning packed little-endian classical bits. The compiler rejects
+/// using the register afterwards. One sample is consumed per wire.
+@noblock pub fn readout(register: Register) -> int {
+    let mut r = register
+    let mut result: int = 0
+    for wire in 0..r.qubits() {
+        if r.measure(wire) { result |= (1 as int) << wire }
+    }
+    return result
+}
+
+/// Execute a gate-only program, borrowing this owner exclusively. A general
+/// Circuit must be checked with as_unitary before it can reach this API.
+@noblock pub fn (r: mut Register) execute(program: quantum.Unitary) => program.run(&r.state)

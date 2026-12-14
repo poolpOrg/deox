@@ -1,0 +1,76 @@
+fn transfer(r: Register) -> Register => r
+
+@test fn move_and_terminal_readout() {
+    let original = zero(3, 10, 128)
+    let mut r = transfer(original)
+    r.apply(quantum.x(), 0)
+    r.apply(quantum.x(), 2)
+    assert(r.qubits() == 3 && r.qubits() == 3, "repeated immutable borrows")
+    assert(readout(r) == 5, "terminal little-endian readout")
+}
+
+@test fn entangled_measurement_and_reset() {
+    let mut zeros = 0
+    let mut ones = 0
+    for seed in 0..100 {
+        let mut r = zero(2, seed as u64, 64)
+        r.apply(quantum.h(), 0)
+        r.controlled(quantum.x(), 0, 1)
+        let first = r.measure(0)
+        assert(r.measure(1) == first, "Bell correlation")
+        if first { ones += 1 } else { zeros += 1 }
+        r.reset(0)
+        r.reset(1)
+        assert(readout(r) == 0, "reset preserves a live usable register")
+    }
+    assert(zeros > 20 && ones > 20, "both outcomes exercised")
+}
+
+@test fn same_seed_and_multi_control() {
+    for seed in 0..30 {
+        let mut a = zero(3, seed as u64, 128)
+        let mut b = zero(3, seed as u64, 128)
+        a.apply(quantum.h(), 0)
+        b.apply(quantum.h(), 0)
+        a.apply(quantum.x(), 2)
+        b.apply(quantum.x(), 2)
+        a.multi_controlled(quantum.y(), [0, 2], 1)
+        b.multi_controlled(quantum.y(), [0, 2], 1)
+        assert(readout(a) == readout(b), "independent preparations, reproducible samples")
+    }
+}
+
+@test fn owner_in_container() {
+    let mut registers = [Register][]
+    registers.push(zero(1, 0, 32))
+    registers.push(zero(1, 1, 32))
+    let r = registers.pop() or panic("register")
+    assert(readout(r) == 0, "a resource moves out of a container")
+    // The remaining owner is released by normal container cleanup.
+}
+
+@test fn typed_unitary_execution() {
+    let mut program = quantum.unitary(2)
+    program.apply(quantum.h(), 0)
+    program.controlled(quantum.x(), 0, 1)
+    let mut r = zero(2, 17, 64)
+    r.execute(program)
+    r.execute(program.adjoint())
+    assert(readout(r) == 0, "typed reversible composition on an owner")
+}
+
+@noblock fn nonblocking_readout(seed: u64) -> int {
+    let mut r = zero(2, seed, 64)
+    let mut u = quantum.unitary(2)
+    u.apply(quantum.h(), 0)
+    u.controlled(quantum.x(), 0, 1)
+    r.execute(u)
+    return readout(r)
+}
+
+@test fn sampling_effect_contract() {
+    for seed in 0..50 {
+        let bits = nonblocking_readout(seed as u64)
+        assert(bits == 0 || bits == 3, "nonblocking owned preparation, sampling and cleanup")
+    }
+}

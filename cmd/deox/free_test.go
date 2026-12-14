@@ -36,6 +36,7 @@ name=deox tags=2 n_is_42_5=true
 42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
 log: 2 lines, 15 bytes
+frozen: 7
 cleanup: the guard
 host: panic: integer overflow in +
 `
@@ -78,6 +79,9 @@ const switchWant = "1000 switches each way, worker sum 1501500, main total 49950
 // of the program read by its symbol, and the numbers of two consts.
 const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
 
+// fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
+const fnValuesWant = "3 18 7 1\n"
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -89,6 +93,8 @@ func TestFreestanding(t *testing.T) {
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
+	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -293,6 +299,26 @@ func TestFreestanding(t *testing.T) {
 						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
 					}
 				}
+				if c.name == "no-cleanup" {
+					// A panic in a drop run from the list, its cleanups
+					// not run, on a host that goes on: the list it left is
+					// empty, and a second chain dropped through it after
+					// the panic is dropped whole (#1677).
+					out, err := build(noCleanup, c.name+"-nocleanup", hooks)
+					// The scrub's mark, which the holder's entry the panic
+					// left set, is clear after it, and a closure that holds
+					// a key scrubs for itself there and leaves it so
+					// (DX_SCRUB_HELD, #1699).
+					const want = "host: mark clear\nafter the panic: 100000 of 100000 dropped\na closure that holds a key: 1\nhost: mark clear\n"
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						// A clang without __builtin_setjmp for this
+						// architecture: not a skip, which scripts/test.sh
+						// fails the driver job on.
+						t.Logf("nocleanup.dx: %s", strings.TrimSpace(out))
+					} else if err != nil || !strings.HasPrefix(out, "host: panic: the drop of 50000 panics") || !strings.HasSuffix(out, want) || strings.Contains(out, "not reached") {
+						t.Errorf("nocleanup.dx ended with %v and printed:\n%s\nwant the panic, then %q", err, out, want)
+					}
+				}
 				if c.cflags != "" {
 					return
 				}
@@ -308,6 +334,14 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(symConst, c.name+"-symconst", hooks)
 					if err != nil || out != symConstWant {
 						t.Errorf("symconst.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, symConstWant)
+					}
+					// Function values and scrubbing entries across C and
+					// IR, whose objects left _GLOBAL_OFFSET_TABLE_ to the
+					// link under LLVM on amd64 (#1735): build checks
+					// they leave only the hooks.
+					out, err = build(fnValues, c.name+"-fnvalues", hooks)
+					if err != nil || out != fnValuesWant {
+						t.Errorf("fnvalues.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, fnValuesWant)
 					}
 				}
 				if native && c.cflags == "" {
@@ -858,6 +892,7 @@ func TestCortexMBlink(t *testing.T) {
 	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
 	irqSwitchFp, _ := filepath.Abs("testdata/freestanding/irqswitchfp")
 	sharedGlobal, _ := filepath.Abs("testdata/freestanding/sharedglobal")
+	scrubMark, _ := filepath.Abs("testdata/freestanding/scrubmark.dx")
 	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
@@ -984,6 +1019,10 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
 					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
+					// The scrub's mark leaves dx_pads alone (#1629).
+					if out, code := run(scrubMark, "scrubmark"); out != "ab\n" || code != 0 {
+						t.Errorf("scrubmark.dx on %s: exit %d\n%s\nwant exit 0 and ab", chip.Machine, code, out)
+					}
 					// A package-level box both contexts copy keeps its
 					// count: it is frozen at init (#1575, #1455).
 					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
@@ -1163,6 +1202,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			if out, code := run("switchscrub"); withoutDiag(out) != switchScrubWant || code != 0 {
 				t.Errorf("switchscrub.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchScrubWant)
+			}
+			// A body that holds a secret lowers the scrub's mark, which
+			// must not reach the word after it, dx_pads (#1629).
+			if out, code := run("scrubmark"); out != "ab\n" || code != 0 {
+				t.Errorf("scrubmark.dx on virt: exit %d\n%s\nwant exit 0 and ab", code, out)
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")
 			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)
@@ -1556,6 +1600,56 @@ fn main() {
 // sends and receives on buffered and unbuffered channels, selects,
 // sleeps, locks and waits, then panics in a task, does all of it on
 // one thread; a deadlock is said to be one.
+// TestParkDropNative runs testdata/parkdrop.dx natively on 4 and on 32
+// workers, under both backends, plainly and under ThreadSanitizer: a
+// drop that parks while drops wait on the list comes back, on another
+// thread as it may, with the list's first jobs where the drop that
+// drains it left them, on its task's stack (#1677). TestWasmTasks runs
+// it under Asyncify.
+func TestParkDropNative(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program four times")
+	}
+	std, _ := filepath.Abs(filepath.Join("..", "..", "std"))
+	src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+	dir := t.TempDir()
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		for _, cflags := range []string{"", "-fsanitize=thread -g"} {
+			name := backend
+			if cflags != "" {
+				if runtime.GOOS != "linux" {
+					continue
+				}
+				name += "/tsan"
+			}
+			t.Run(name, func(t *testing.T) {
+				bin := filepath.Join(dir, strings.ReplaceAll(name, "/", "-"))
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS="+cflags)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					if cflags != "" && (strings.Contains(string(out), "tsan") || strings.Contains(string(out), "sanitize")) {
+						t.Skipf("this C compiler has no ThreadSanitizer to link:\n%s", out)
+					}
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				for _, workers := range []string{"4", "32"} {
+					run := exec.Command(bin)
+					run.Env = append(os.Environ(), "DEOX_WORKERS="+workers)
+					out, err := run.CombinedOutput()
+					if err != nil || string(out) != "18000 items dropped, 12 parks came back\n" {
+						t.Errorf("on %s workers: %v\n%s", workers, err, out)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestWasmTasks(t *testing.T) {
 	wasmReady(t)
 	for _, backend := range wasmBackends {
@@ -1610,6 +1704,17 @@ func testWasmTasks(t *testing.T, backend string) {
 		}
 		if sorted(got) != sorted(want) {
 			t.Errorf("wordcount under wasmtime:\n%s\nwant (in any order):\n%s", got, want)
+		}
+	})
+	// A drop that parks while drops wait on the list (#1677): the list's
+	// first jobs are on the stack of the drop that drains it, which
+	// Asyncify unwinds and rewinds and the scheduler keeps the task's.
+	t.Run("parkdrop", func(t *testing.T) {
+		src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+		const want = "18000 items dropped, 12 parks came back\n"
+		got, err := exec.Command("wasmtime", "run", build(src, "parkdrop")).CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("parkdrop under wasmtime: %v\n%s\nwant:\n%s", err, got, want)
 		}
 	})
 	t.Run("everything", func(t *testing.T) {

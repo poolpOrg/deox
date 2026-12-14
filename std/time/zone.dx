@@ -24,7 +24,8 @@ pub fn (e: ZoneError) message() -> string {
     return match e {
         BadName(name)  => f"time: bad zone name \"{name}\""
         NotFound(name) => f"time: unknown zone \"{name}\""
-        Io(path, err)  => f"time: reading {path}: {err.message()}"
+        // An io error that names the path already says it once.
+        Io(path, err)  => if err.path == path => f"time: {err.message()}" else => f"time: reading {path}: {err.message()}"
         Malformed(why) => f"time: malformed zone: {why}"
     }
 }

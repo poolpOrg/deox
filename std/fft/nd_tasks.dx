@@ -24,13 +24,13 @@ fn copied[T: floating](xs: []T) -> List[T] {
 // The groups 0 to groups of g, in parts transform_groups computes one
 // task each: part i is groups·i/parts to groups·(i + 1)/parts.
 fn split_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, groups: int, parts: int, inverse: bool) -> List[List[T]] {
-    let sh = ref Shared[T]{ plan: p, re: copied(re), im: copied(im) }
+    let sh = Shared[T]{ plan: p, re: copied(re), im: copied(im) }
     let mut hs = [task.Handle[List[T]]][]
     with s = task.scope() {
         for i in 0..parts {
             let g0 = groups * i / parts
             let g1 = groups * (i + 1) / parts
-            let o = sh.copy()
+            let o = sh
             hs.push(s.start(fn() { return Ok(transform_groups(o.plan, o.re[..], o.im[..], g, g0, g1, inverse)) }))
         }
         match s.wait() {
@@ -54,13 +54,13 @@ struct SharedReal[T: floating] {
 // computes one task each: part i is lines count·i/parts to
 // count·(i + 1)/parts.
 fn split_real[T: floating](p: RealPlan[T], data: []T, g: Lines, parts: int) -> List[List[T]] {
-    let sh = ref SharedReal[T]{ plan: p, re: copied(data), im: [T][] }
+    let sh = SharedReal[T]{ plan: p, re: copied(data), im: [T][] }
     let mut hs = [task.Handle[List[T]]][]
     with s = task.scope() {
         for i in 0..parts {
             let k0 = g.count * i / parts
             let k1 = g.count * (i + 1) / parts
-            let o = sh.copy()
+            let o = sh
             hs.push(s.start(fn() { return Ok(real_lines(o.plan, o.re[..], g, k0, k1)) }))
         }
         match s.wait() {
@@ -76,13 +76,13 @@ fn split_real[T: floating](p: RealPlan[T], data: []T, g: Lines, parts: int) -> L
 // The real inverse transforms of the lines of g, in parts
 // real_inverse_lines computes one task each.
 fn split_real_inverse[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, parts: int) -> List[List[T]] {
-    let sh = ref SharedReal[T]{ plan: p, re: copied(re), im: copied(im) }
+    let sh = SharedReal[T]{ plan: p, re: copied(re), im: copied(im) }
     let mut hs = [task.Handle[List[T]]][]
     with s = task.scope() {
         for i in 0..parts {
             let k0 = g.count * i / parts
             let k1 = g.count * (i + 1) / parts
-            let o = sh.copy()
+            let o = sh
             hs.push(s.start(fn() { return Ok(real_inverse_lines(o.plan, o.re[..], o.im[..], g, k0, k1)) }))
         }
         match s.wait() {
@@ -105,13 +105,13 @@ struct SharedTrig[T: floating] {
 // trig_lines computes one task each: part i is lines count·i/parts to
 // count·(i + 1)/parts.
 fn split_trig[T: floating](t: Trig[T], data: []T, g: Lines, parts: int, inverse: bool) -> List[List[T]] {
-    let sh = ref SharedTrig[T]{ trig: t, data: copied(data) }
+    let sh = SharedTrig[T]{ trig: t, data: copied(data) }
     let mut hs = [task.Handle[List[T]]][]
     with s = task.scope() {
         for i in 0..parts {
             let k0 = g.count * i / parts
             let k1 = g.count * (i + 1) / parts
-            let o = sh.copy()
+            let o = sh
             hs.push(s.start(fn() { return Ok(trig_lines(o.trig, o.data[..], g, k0, k1, inverse)) }))
         }
         match s.wait() {

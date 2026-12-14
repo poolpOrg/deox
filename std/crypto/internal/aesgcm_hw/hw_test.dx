@@ -28,7 +28,7 @@ fn last_round_key(key: string, want: string) {
     let k = keys(hex.decode(key) or panic("hex")) or return
     let w = hex.decode(want) or panic("hex")
     for i in 0..16 as int {
-        assert(k.rk128[k.rounds][i] == w[i], f"the last round key of {key}")
+        assert(k.get().rk128[k.get().rounds][i] == w[i], f"the last round key of {key}")
     }
 }
 

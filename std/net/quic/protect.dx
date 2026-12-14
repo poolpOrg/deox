@@ -13,6 +13,7 @@ import "crypto/sha256"
 import "crypto/sha512"
 import "crypto/subtle"
 import "encoding/binary"
+import "sync"
 
 /// A TLS 1.3 cipher suite, which gives QUIC its AEAD, its header
 /// protection and the hash its keys are derived with.
@@ -107,14 +108,14 @@ pub fn next_secret(suite: Suite, secret: string) -> string {
 // The AEAD of a suite, under its key: AES-GCM's expanded state, or
 // ChaCha20-Poly1305, which works from Keys.key itself.
 enum Seal {
-    Gcm(c: ref aesgcm.Cipher)
+    Gcm(c: sync.Frozen[aesgcm.Cipher])
     Chacha
 }
 
 // The header protection of a suite, under its key: AES's expanded
 // state, or ChaCha20, which works from Keys.hp itself.
 enum Mask {
-    Aes(c: ref aes.Cipher)
+    Aes(c: sync.Frozen[aes.Cipher])
     Chacha
 }
 
@@ -159,7 +160,7 @@ fn seal_of(suite: Suite, key: string) -> Seal {
     return match suite {
         Chacha20Poly1305 => Seal.Chacha
         _                => match aesgcm.new(key) {
-            Ok(c)  => Seal.Gcm(c: ref c)
+            Ok(c)  => Seal.Gcm(c: sync.frozen(c))
             Err(e) => panic(f"quic: {e.message()}")
         }
     }
@@ -169,7 +170,7 @@ fn mask_of(suite: Suite, hp: string) -> Mask {
     return match suite {
         Chacha20Poly1305 => Mask.Chacha
         _                => match aes.new(hp) {
-            Ok(c)  => Mask.Aes(c: ref c)
+            Ok(c)  => Mask.Aes(c: sync.frozen(c))
             Err(e) => panic(f"quic: {e.message()}")
         }
     }
@@ -207,7 +208,7 @@ pub fn (k: Keys) next() -> Keys {
     // The header protection key is the same, in a buffer of its own,
     // since each phase's keys are wiped apart; its cipher, which holds
     // no copy of it to wipe, is shared.
-    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: own_bytes(k.hp), seal: seal, mask: k.mask.copy() }
+    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: own_bytes(k.hp), seal: seal, mask: k.mask }
 }
 
 /// Wipes the strings these keys hold where they lie: the secret, the
@@ -243,7 +244,7 @@ pub fn (k: Keys) nonce(pn: u64) -> string {
 pub fn (k: Keys) header_mask(sample: string) -> string {
     if sample.len() != sample_len { panic(f"quic: a header protection sample of {sample.len()} bytes, not 16") }
     let block = match k.mask {
-        Aes(c) => c.encrypt_block(sample) or panic("quic: AES under the header protection key")
+        Aes(c) => c.get().encrypt_block(sample) or panic("quic: AES under the header protection key")
         Chacha => chacha20.block(k.hp, sample[4..], binary.u32_le(sample, 0)) or panic("quic: ChaCha20 under the header protection key")
     }
     return block[..5]
@@ -251,7 +252,7 @@ pub fn (k: Keys) header_mask(sample: string) -> string {
 
 fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
     let r = match k.seal {
-        Gcm(c) => c.seal(nonce, plaintext, aad)
+        Gcm(c) => c.get().seal(nonce, plaintext, aad)
         Chacha => chacha20poly1305.seal(k.key, nonce, plaintext, aad)
     }
     return match own r {
@@ -262,7 +263,7 @@ fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
 
 fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> string? {
     let r = match k.seal {
-        Gcm(c) => c.open(nonce, sealed, aad)
+        Gcm(c) => c.get().open(nonce, sealed, aad)
         Chacha => chacha20poly1305.open(k.key, nonce, sealed, aad)
     }
     return match own r {

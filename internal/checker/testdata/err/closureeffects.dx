@@ -1,0 +1,14 @@
+// A closure written for a type parameter with an effect bound keeps
+// what its body does, the => form as the block form (#1650).
+
+pub fn apply[F: fn(int) -> int + nopanic](f: F, x: int) -> int => f(x)
+
+pub fn show[F: fn(int) -> string + noalloc](f: F, x: int) -> int => f(x).len() as int
+
+fn main() {
+    let xs = [1, 2, 3]
+    discard apply(fn(i: int) -> int => xs[i], 1)    // ERROR "the closure is passed to apply for F, which is bounded by nopanic, and it does not keep @nopanic"
+    discard apply(fn(i: int) -> int => i / 0, 1)    // ERROR "the closure is passed to apply for F, which is bounded by nopanic, and it does not keep @nopanic"
+    discard apply(fn(i: int) -> int { return xs[i] }, 1)  // ERROR "the closure is passed to apply for F, which is bounded by nopanic, and it does not keep @nopanic"
+    discard show(fn(i: int) -> string => f"{i}", 1) // ERROR "the closure is passed to show for F, which is bounded by noalloc, and it does not keep @noalloc"
+}

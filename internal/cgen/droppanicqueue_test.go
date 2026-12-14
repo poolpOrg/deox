@@ -1,7 +1,9 @@
 package cgen
 
 import (
+	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -30,7 +32,7 @@ struct Slot {
     kind: int
     @secret
     k: [4]u64
-    more: Option[ref mut Slot]
+    more: Option[shared Slot]
 }
 
 fn (s: own Slot) drop() {
@@ -44,16 +46,16 @@ fn (s: own Slot) drop() {
 
 struct Link {
     next: Option[ref Link]
-    slots: List[ref mut Slot]
+    slots: List[shared Slot]
 }
 
 fn chain(n: int) -> int {
-    let first = ref mut Slot{ kind: 0, k: [1, 1, 1, 1], more: None }
-    let key = ref mut Slot{ kind: 1, k: [7, 7, 7, 7], more: None }
+    let first = shared Slot{ kind: 0, k: [1, 1, 1, 1], more: None }
+    let key = shared Slot{ kind: 1, k: [7, 7, 7, 7], more: None }
     unsafe { at = ffi.address(&key.k) as u64 }
-    let guard = ref mut Slot{ kind: 2, k: [2, 2, 2, 2], more: None }
+    let guard = shared Slot{ kind: 2, k: [2, 2, 2, 2], more: None }
     let mut head: Option[ref Link] = Some(ref Link{ next: None, slots: [first, key, guard] })
-    for i in 0..n { head = Some(ref Link{ next: head, slots: [ref mut Slot][] }) }
+    for i in 0..n { head = Some(ref Link{ next: head, slots: [shared Slot][] }) }
     return n
 }
 
@@ -76,6 +78,12 @@ fn main() {
 // task and on main: the panic of the first waiting drop ends the
 // program with its message, and before that its cleanup drops the two
 // that wait after it, the key wiped and the guard released.
+//
+// The two wait on the stack of the dx_drop_low that started the list,
+// and the panic's cleanup drains them from a second one above it
+// (#1677): so under AddressSanitizer as well, on Linux, with a frame's
+// stack kept apart once it returns, where a read of one gone would be
+// reported.
 func TestDropQueuePanics(t *testing.T) {
 	needCC(t)
 	t.Parallel()
@@ -85,34 +93,47 @@ func TestDropQueuePanics(t *testing.T) {
 	}
 	run := func(t *testing.T, bin string) {
 		for _, on := range []string{"task", "main"} {
-			got, err := exec.Command(bin, on).CombinedOutput()
+			cmd := exec.Command(bin, on)
+			cmd.Env = append(os.Environ(), "ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=1")
+			got, err := cmd.CombinedOutput()
 			out := string(got)
 			if err == nil || !strings.Contains(out, "panic: the first waiting drop panics") ||
 				strings.Count(out, "the guard is released, the key wiped true") != 1 ||
-				strings.Contains(out, "not reached") || strings.Contains(out, "signal") {
+				strings.Contains(out, "not reached") || strings.Contains(out, "signal") || strings.Contains(out, "AddressSanitizer") {
 				t.Errorf("on %s: want the panic, then the guard released and the key wiped once (err %v):\n%s", on, err, out)
 			}
 		}
 	}
-	t.Run("c", func(t *testing.T) {
-		t.Parallel()
-		c, err := Generate(info)
-		if err != nil {
-			t.Fatal(err)
+	for _, asan := range []bool{false, true} {
+		var extra []string
+		suffix := ""
+		if asan {
+			if runtime.GOOS != "linux" {
+				continue
+			}
+			extra = []string{"-fsanitize=address", "-g"}
+			suffix = "/asan"
 		}
-		run(t, compileC(t, wipeLogged(c), Links(info)...))
-	})
-	t.Run("llvm", func(t *testing.T) {
-		t.Parallel()
-		if _, err := exec.LookPath(clangPath()); err != nil {
-			t.Skip("no clang")
-		}
-		bc, ll, err := GenerateLLVM(info)
-		if err != nil {
-			t.Fatal(err)
-		}
-		run(t, compileLLVM(t, wipeLogged(bc), ll, Links(info)...))
-	})
+		t.Run("c"+suffix, func(t *testing.T) {
+			t.Parallel()
+			c, err := Generate(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run(t, compileCAt(t, extra, wipeLogged(c), Links(info)...))
+		})
+		t.Run("llvm"+suffix, func(t *testing.T) {
+			t.Parallel()
+			if _, err := exec.LookPath(clangPath()); err != nil {
+				t.Skip("no clang")
+			}
+			bc, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run(t, compileLLVMAt(t, "", extra, wipeLogged(bc), ll, Links(info)...))
+		})
+	}
 }
 
 // dropNestSource has a box, a List and a Map of types whose drops

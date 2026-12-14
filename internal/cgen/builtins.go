@@ -9,6 +9,45 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
+// wipeMovedParam wipes the parameter p of a builtin once its value has
+// moved where it goes (a lock's or a Frozen's box), when the value holds
+// a secret: the parameter is a copy in the builtin's frame, or in its
+// caller's once the C compiler inlines it, that nothing else wipes
+// (#1618), as moveWiped wipes a move's source. A parameter taken by
+// address (byPtr, #1509 step 3) is the caller's temporary, which the
+// caller wipes once the call has returned: nothing to wipe here.
+func (g *Gen) wipeMovedParam(t types.Type, p string) string {
+	if !types.StoresSecret(t) || !g.bridge && builtinOwnByPtr(t) {
+		return ""
+	}
+	return fmt.Sprintf(" dx_ct_wipe(&%s, sizeof %s);", p, p)
+}
+
+// builtinKey names a builtin as emitBuiltin's cases do: its package,
+// its receiver's type and its name, "prelude.List.push".
+func builtinKey(inst *fnInst) string {
+	_, _, key := builtinParts(inst)
+	return key
+}
+
+// builtinParts gives a builtin's package, the type of its receiver and
+// its key (builtinKey).
+func builtinParts(inst *fnInst) (pkg, recv, key string) {
+	fn, sig := inst.fn, inst.sig
+	if fn.Pkg != nil {
+		pkg = fn.Pkg.Name
+	}
+	if fn.Recv != nil {
+		recv = fn.Recv.Obj.Name()
+	} else if sig.Recv != nil {
+		// A prelude method on a basic type: prelude.string.push.
+		if b, ok := sig.Recv.Type.(*types.Basic); ok {
+			recv = b.Name
+		}
+	}
+	return pkg, recv, pkg + "." + recv + "." + fn.Name()
+}
+
 // emitBuiltin writes the C body of a @builtin function from the standard
 // library. The layouts come from the generator, so the glue always agrees
 // with the generated types.
@@ -19,20 +58,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.emitWire(inst, wl)
 		return
 	}
-	pkg := ""
-	if fn.Pkg != nil {
-		pkg = fn.Pkg.Name
-	}
-	recv := ""
-	if fn.Recv != nil {
-		recv = fn.Recv.Obj.Name()
-	} else if sig.Recv != nil {
-		// A prelude method on a basic type: prelude.string.push.
-		if b, ok := sig.Recv.Type.(*types.Basic); ok {
-			recv = b.Name
-		}
-	}
-	key := pkg + "." + recv + "." + fn.Name()
+	pkg, recv, key := builtinParts(inst)
 	if r, op, ok := isSimdKey(key); ok {
 		// The prelude's vectors (simd.go).
 		g.writeBuiltin(inst, g.simdBuiltin(inst, r, op))
@@ -575,22 +601,23 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	return (%s){ .tag = DX_OPT_NONE };`, rt, rt, rt)
 	case "net..listen", "net..dial", "net..dial_until":
+		// A failure names the operation and the address it was given
+		// (#1480, part 4), as a file system call names its path.
 		rt := sig.Result.(*types.Named)
-		call, stop, keep := "dx_rt_listen(p_addr, &fd)", "", "NULL"
+		call, op, keep := "dx_rt_listen(p_addr, &fd)", "listen", "NULL"
 		switch fn.Name() {
 		case "dial":
-			call = "dx_rt_dial(p_addr, &fd, NULL)"
+			call, op = "dx_rt_dial(p_addr, &fd, NULL)", "dial"
 		case "dial_until":
 			// The connection keeps watching the channel it dialed under.
-			call, keep = "dx_rt_dial(p_addr, &fd, p_stop)", "dx_chan_copy(p_stop)"
+			call, op, keep = "dx_rt_dial(p_addr, &fd, p_stop)", "dial", "dx_chan_copy(p_stop)"
 		}
-		_ = stop
 		body = fmt.Sprintf("int fd; int e = %s;\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd, %s } } };",
-			call, g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]), keep)
+			call, g.cType(rt), g.ioErrorAt(rt.Args[1], "e", op, "p_addr"), g.cType(rt), g.cType(rt.Args[0]), keep)
 	case "net..lookup":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_string s; int e = dx_rt_lookup(p_addr, &s, NULL);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = s } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "lookup", "p_addr"), g.cType(rt))
 	case "net.Listener.accept":
 		// An accepted connection watches the listener's stop channel.
 		rt := sig.Result.(*types.Named)
@@ -603,10 +630,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "net..bind_udp":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_bind_udp(p_addr, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };",
-			g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
+			g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "bind", "p_addr"), g.cType(rt), g.cType(rt.Args[0]))
 	case "net.Udp.send_to":
 		rt := sig.Result.(*types.Named)
-		body = fmt.Sprintf("int e = dx_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
+		body = fmt.Sprintf("int e = dx_rt_send_to(self.fd, p_data, p_addr);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioErrorAt(rt.Args[1], "e", "send", "p_addr"), g.cType(rt))
 	case "net.Udp.recv_from":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("dx_string s, from; int e = dx_rt_recv_from(self.fd, p_max, &s, &from, self.stop);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ ._0 = s, ._1 = from } } };",
@@ -619,23 +646,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// what it is made with, what lock and get leave in it, what get
 		// hands out of it and what swap puts in.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s%s return (%s){ c };", rt, g.wipeMovedParam(mutexElem(sig.Result), "p_v"), g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync..frozen":
 		// The value moves into the box, the box is shared, and then
 		// everything counted in the value is (#608 step 12, part 6): any
 		// task may hold a copy and read it, so every count moves
 		// atomically from here on.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v; dx_share(&c->hdr);%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v;%s dx_share(&c->hdr);%s return (%s){ c };", rt, g.wipeMovedParam(mutexElem(sig.Result), "p_v"), g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync.Frozen.get":
-		// A borrow of the value where it lies, as long as f is.
+		// A borrow of the value where it lies, as long as f is. A call
+		// site reads it in place (genCall, llvm's frozenGet); this body
+		// is only for what is not a call site.
 		body = "return self.p->val;"
 	case "sync.Mutex.lock":
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val);%s dx_mutex_unlock(&self.p->mu);", g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"))
 	case "sync.Mutex.get":
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val);%s%s dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result), g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"), g.shareCall(sig.Result, "&r"))
 	case "sync.Mutex.swap":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result))
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v;%s dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result), g.wipeMovedParam(sig.Result, "p_v"))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = dx_xmalloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
 	case "atomic..fence":
@@ -1066,7 +1095,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 				// before it (hoist.go).
 				header := strings.Replace(g.signatureC(inst), inst.name+"(", inst.name+"_u(", 1)
 				fmt.Fprintf(&g.protos, "%s __attribute__((unused));\n", header)
-				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
+				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, g.builtinPtrParams(inst, body))
 			}
 			body = m + "\n\t" + body
 			// The copy of a shared buffer is the cost of the copy that
@@ -1303,47 +1332,43 @@ func (g *Gen) ioError(t types.Type, errnoVar string) string {
 // a password in it, would keep the whole string alive as long as the
 // error. op is a literal, immortal.
 func (g *Gen) ioErrorAt(t types.Type, errnoVar, op, path string) string {
-	return g.ioErrorPath(t, errnoVar, op, path, false)
-}
-
-// ioErrorTwo is ioErrorAt for a call of two paths, rename's: the error
-// holds the two joined, a new string it takes.
-func (g *Gen) ioErrorTwo(t types.Type, errnoVar, op, a, b string) string {
-	return g.ioErrorPath(t, errnoVar, op, g.ioTwoPaths(a, b), true)
-}
-
-// ioErrorPath builds the io.Error of op on path, which it holds by a
-// copy of the caller's bytes, or takes when owned.
-func (g *Gen) ioErrorPath(t types.Type, errnoVar, op, path string, owned bool) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
 		return "0"
 	}
-	key, held := "ioerror_at:"+g.typeKey(n), "dx_str_from(dx_str_data(path), path.len)"
-	if owned {
-		key, held = "ioerror_owned:"+g.typeKey(n), "path"
-	}
+	key := "ioerror_at:" + g.typeKey(n)
 	name, ok := g.helpers[key]
 	if !ok {
 		name = g.uniqueName("dxh_ioerror_at_" + g.mangle(n))
 		g.helpers[key] = name
 		ct := g.cType(n)
 		fmt.Fprintf(&g.protos, "static %s %s(int e, dx_string op, dx_string path);\n", ct, name)
-		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string path) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct, g.ioErrorFields(n, "e", "op", held))
+		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string path) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct, g.ioErrorFields(n, "e", "op", "dx_str_from(dx_str_data(path), path.len)", ""))
 	}
 	return fmt.Sprintf("%s(%s, %s, %s)", name, errnoVar, g.stringLit(op), path)
 }
 
-// ioTwoPaths is the C of the two paths of a call, rename's, joined by a
-// space for its error: a new string, made only when the call failed.
-func (g *Gen) ioTwoPaths(a, b string) string {
-	if _, ok := g.helpers["io_two_paths"]; !ok {
-		g.helpers["io_two_paths"] = "dxh_io_two_paths"
-		g.protos.WriteString("static dx_string dxh_io_two_paths(dx_string a, dx_string b);\n")
-		g.funcs.WriteString("static dx_string dxh_io_two_paths(dx_string a, dx_string b) {\n\tdx_string sp = dx_str_from(\" \", 1);\n\tdx_string ab = dx_str_concat(a, sp);\n\tdx_str_drop(sp);\n\tdx_string r = dx_str_concat(ab, b);\n\tdx_str_drop(ab);\n\treturn r;\n}\n\n")
+// ioErrorTwo is ioErrorAt for a call of two paths, rename's: the
+// error's path is the source, a, and its to the destination, b, each a
+// copy of the caller's bytes made on failure only.
+func (g *Gen) ioErrorTwo(t types.Type, errnoVar, op, a, b string) string {
+	n, ok := t.(*types.Named)
+	if !ok {
+		g.unsupported("io.Error layout")
+		return "0"
 	}
-	return "dxh_io_two_paths(" + a + ", " + b + ")"
+	key := "ioerror_two:" + g.typeKey(n)
+	name, ok := g.helpers[key]
+	if !ok {
+		name = g.uniqueName("dxh_ioerror_two_" + g.mangle(n))
+		g.helpers[key] = name
+		ct := g.cType(n)
+		fmt.Fprintf(&g.protos, "static %s %s(int e, dx_string op, dx_string a, dx_string b);\n", ct, name)
+		fmt.Fprintf(&g.funcs, "static %s %s(int e, dx_string op, dx_string a, dx_string b) {\n\t%s r;\n\tmemset(&r, 0, sizeof r);\n\tr = %s;\n\treturn r;\n}\n\n", ct, name, ct,
+			g.ioErrorFields(n, "e", "op", "dx_str_from(dx_str_data(a), a.len)", "dx_str_from(dx_str_data(b), b.len)"))
+	}
+	return fmt.Sprintf("%s(%s, %s, %s, %s)", name, errnoVar, g.stringLit(op), a, b)
 }
 
 // errReturnAt is errReturn for a builtin that failed doing op on path.
@@ -1359,12 +1384,12 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 		g.unsupported("io.Error layout")
 		return "0"
 	}
-	return g.ioErrorFields(n, errnoVar, "", "")
+	return g.ioErrorFields(n, errnoVar, "", "", "")
 }
 
 // ioErrorFields is the io.Error of errno value errnoVar with op and path
 // the C expressions given, the empty literal for "".
-func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr string) string {
+func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr, toExpr string) string {
 	n, ok := t.(*types.Named)
 	if !ok {
 		g.unsupported("io.Error layout")
@@ -1394,6 +1419,8 @@ func (g *Gen) ioErrorFields(t types.Type, errnoVar, opExpr, pathExpr string) str
 			v = opExpr
 		case f.Name == "path" && pathExpr != "":
 			v = pathExpr
+		case f.Name == "to" && toExpr != "":
+			v = toExpr
 		}
 		inits = append(inits, "."+fieldC(f.Name)+" = "+v)
 	}

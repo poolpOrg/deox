@@ -1,0 +1,39 @@
+// A constant given as a numeric T is checked as one given as the type
+// of each instance (#1634): a fraction asks a floating T, and an integer
+// that an instance's type cannot hold is refused where the instance is
+// made.
+
+pub fn half[T: numeric]() -> T => 0.5               // ERROR "cannot use untyped float constant as T in return: T may be an integer type, which a fraction does not fit; bound it by floating, [T: floating]"
+
+pub fn wide[T: numeric]() -> T => 300
+
+pub fn minus[T: numeric]() -> T {
+    let m: T = -1
+    return m
+}
+
+// Through a caller's T.
+pub fn via[T: numeric]() -> T => wide[T]()
+
+struct Box[T] {
+    v: T
+}
+
+pub fn (b: Box[T]) big() -> T where T: numeric => 1000
+
+// In an arm, the constant is checked as the arm's type.
+pub fn arm[T: numeric]() -> T {
+    let w: T = match type T {
+        u8  => 300                                  // ERROR "the constant 300 does not fit in u8, which holds 0 to 255"
+        i32 => 0.5                                  // ERROR "cannot use untyped float constant as T in the value of the arm"
+        _   => T()
+    }
+    return w
+}
+
+fn main() {
+    discard wide[u8]()                              // ERROR "this instance of wide has u8 for T, and the constant 300 given as T at numericconst.dx:8:35 does not fit in u8, which holds 0 to 255"
+    discard minus[u32]()                            // ERROR "this instance of minus has u32 for T, and the constant -1 given as T at numericconst.dx:11:17 does not fit in u32, which holds 0 to 4294967295"
+    discard via[i8]()                               // ERROR "this instance of via has i8 for T, and the constant 300 given as T at numericconst.dx:8:35 does not fit in i8, which holds -128 to 127"
+    discard Box[u8]{ v: 1 }.big()                   // ERROR "this instance of big has u8 for T, and the constant 1000 given as T at numericconst.dx:22:51 does not fit in u8, which holds 0 to 255"
+}

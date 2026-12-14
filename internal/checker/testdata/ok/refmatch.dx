@@ -30,7 +30,7 @@ fn main() {
         Leaf(v)    => v
     }
     println(f"{n}")
-    let s = ref mut Slot.Full(name: "pear")
+    let s = shared Slot.Full(name: "pear")
     if let Full(name) = s { println(f"full of {name}") }
     let label = match s {
         Empty      => "empty"

@@ -46,7 +46,7 @@ func TestProgramsWithoutInt128(t *testing.T) {
 		"bignum.dx":  {nil},
 		"ciphers.dx": {nil},
 	}
-	cc := target.HostCC(target.OnPath)
+	cc := target.HostCCEnv(target.OnPath)
 	for file, runs := range cases {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
@@ -179,7 +179,7 @@ func TestWideOpsWithoutInt128(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	cc := target.HostCC(target.OnPath)
+	cc := target.HostCCEnv(target.OnPath)
 	for _, flags := range [][]string{nil, no128Flags} {
 		out, code := runFor(t, compileCWith(t, cc, flags, c), nil)
 		if out != wideOpsWant || code != 0 {

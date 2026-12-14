@@ -1,0 +1,76 @@
+// A drop that panics while drops wait on the runtime's list, built with
+// -DDX_PANIC_NO_CLEANUP, on a host that goes on after the panic (#1677):
+// the panic leaves the frames as they are, and the list's head, which
+// pointed into one of them, empty. The host then calls after_panic,
+// whose frames take that stack over, and which drops a second chain as
+// deep through the list: every link of it is dropped, and no drop
+// writes into its frames. host.c sets the stack's limit so that a deep
+// drop runs from the list on its own stack.
+//
+// The chain is dropped under a function that holds a key, whose entry
+// sets the stack scrub's mark and never returns: after the panic the
+// mark is clear, and a closure that holds a key, called from
+// after_panic, which holds none, scrubs for itself and leaves it clear
+// (DX_SCRUB_HELD, #1699): the host says so before and after it.
+
+struct Guard {
+    id: int
+}
+
+/// The drops so far, and whether the next drop of 50000 panics.
+let mut dropped = 0
+let mut boom = true
+
+fn (g: own Guard) drop() {
+    dropped += 1
+    if boom && g.id == 50000 {
+        boom = false
+        panic(f"the drop of {g.id} panics, after {dropped} drops")
+    }
+}
+
+struct Link {
+    g: Guard
+    next: Option[ref Link]
+}
+
+fn chain(n: int) -> int {
+    let mut head: Option[ref Link] = None
+    for i in 0..n { head = Some(ref Link{ g: Guard{ id: n - 1 - i }, next: head }) }
+    return n
+}
+
+@noinline fn held(n: int) -> int {
+    let k: Secret[u64] = 11 as Secret[u64]
+    return chain(n) + ((declassify(k) & 0) as int)
+}
+
+@noinline fn call(f: fn() -> u64) -> u64 => f()
+
+// Holds the key while it makes the closure, and has returned before the
+// closure is called.
+@noinline fn make_c() -> fn() -> u64 {
+    let k: [4]Secret[u64] = [4]Secret[u64]{
+        1 as Secret[u64],
+        2 as Secret[u64],
+        3 as Secret[u64],
+        4 as Secret[u64],
+    }
+    return fn() -> u64 => declassify(k[0] ^ k[3]) & 1
+}
+
+fn main() {
+    discard held(100000)
+    println("not reached")
+}
+
+/// What the host calls once the panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    dropped = 0
+    discard chain(100000)
+    println(f"after the panic: {dropped} of 100000 dropped")
+    let f = make_c()
+    println(f"a closure that holds a key: {call(f)}")
+    drop(f)
+}

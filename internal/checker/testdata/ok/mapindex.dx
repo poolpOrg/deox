@@ -70,7 +70,7 @@ fn index_forms() {
     println(f"{r.by_id[5].served} {r.by_id[5].names[1]}")
 
     // Through a counted handle: a number in place, the rest by method.
-    let h = ref mut Registry{ by_id: [int, Stats]{} }
+    let h = shared Registry{ by_id: [int, Stats]{} }
     h.by_id.insert(1, Stats{ served: 1, names: [string][] })
     h.by_id[1].served += 1
     discard h.by_id.update(1, fn(entry) { entry.names.push("via handle") })

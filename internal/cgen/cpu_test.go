@@ -115,7 +115,7 @@ fn main() {
 		env   string
 	}{{"vectors", nil, ""}, {"none", nil, "DEOX_CPU=none"}, {"portable", []string{"-DDX_SIMD_PORTABLE"}, ""}} {
 		t.Run(form.name, func(t *testing.T) {
-			bin := compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
+			bin := compileCWith(t, target.HostCCEnv(target.OnPath), form.flags, c)
 			cmd := exec.Command(bin)
 			cmd.Env = os.Environ()
 			if form.env != "" {

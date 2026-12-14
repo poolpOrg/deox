@@ -7,6 +7,17 @@
 import "encoding/binary"
 import "ffi"
 import "internal/cpu"
+import "sync"
+
+// One byte of secret storage (SPEC §3.8) that a kernel holds so that it
+// holds a secret: a function that holds one marks the stack when it
+// runs, and the scrub of docs/secrets.md step 11 zeroes the stack down
+// to its frame where the chain returns to code that holds none
+// (aesgcm_hw's Held, #1752).
+struct Held {
+    @secret
+    b: u8
+}
 
 // H to H^4 as dot makes them, low word first, where the CPU has the
 // instructions; zeros elsewhere.
@@ -25,9 +36,9 @@ fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
     let mut s: [2]u64 = [p.s0, p.s1]
     if let Some(w) = p.wide {
         if cpu.vclmul() && cpu.avx512() {
-            done = blocks512(w.p512, &s, data, n)
+            done = blocks512(w.get().p512, &s, data, n)
         } else if cpu.vclmul() {
-            done = blocks256(w.p256, &s, data, n)
+            done = blocks256(w.get().p256, &s, data, n)
         }
     }
     p.s0 = s[0]
@@ -88,7 +99,12 @@ fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
 
 // H^1 to H^16 in Wide's order, where the CPU has the wide carry-less
 // multiplication.
-fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
+fn powers_wide(h0: u64, h1: u64) -> sync.Frozen[Wide]? {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes H's powers in public lane
+    // types, and its frame, over 1 KiB in a C fast build, lay below the
+    // reach of its caller's mark (Held, #1752).
+    let held = Held{ b: 0 }
     if !(cpu.clmul() && cpu.vclmul()) { return None }
     let mut q = [16]Simd[u64, 2]{}
     powers16(h0, h1, &q)
@@ -107,7 +123,7 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
         let b = q[14 - 2 * v]
         w.p256[v] = [a[0], a[1], b[0], b[1]]
     }
-    return Some(ref w)
+    return Some(sync.frozen(w))
 }
 
 // H^(i + 1) in q[i], as dot makes them, for i from 0 to 15.
@@ -133,6 +149,11 @@ type Bytes64 = [64]u8
 type Bytes32 = [32]u8
 
 @cpu("clmul", "vclmul", "avx512") fn blocks512(w: [4]Simd[u64, 8], st: mut [2]u64, data: string, n: int) -> int {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes H's powers in public lane
+    // types, and its frame, over 1 KiB in a C fast build, lay below the
+    // reach of its caller's mark (Held, #1752).
+    let held = Held{ b: 0 }
     let groups = n / 16
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut s: Simd[u64, 2] = [st[0], st[1]]
@@ -165,6 +186,11 @@ type Bytes32 = [32]u8
 }
 
 @cpu("clmul", "vclmul") fn blocks256(w: [8]Simd[u64, 4], st: mut [2]u64, data: string, n: int) -> int {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes H's powers in public lane
+    // types, and its frame, over 1 KiB in a C fast build, lay below the
+    // reach of its caller's mark (Held, #1752).
+    let held = Held{ b: 0 }
     let groups = n / 16
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut s: Simd[u64, 2] = [st[0], st[1]]

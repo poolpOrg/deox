@@ -9,7 +9,7 @@ fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 struct Opaque {
@@ -29,15 +29,15 @@ fn make(n: int) -> Option[Noisy] {
     return Some(Noisy{ name: f"made-{n}" })
 }
 
-fn length(head: ref mut Node) -> int {
+fn length(head: shared Node) -> int {
     let mut n = 1
-    let mut cur = head.copy()
+    let mut cur = head
     loop {
         if cur.next == None {
             return n
         }
         let next = match cur.next {
-            Some(x) => x.copy()
+            Some(x) => x
             None    => return n
         }
         cur = next
@@ -48,8 +48,8 @@ fn length(head: ref mut Node) -> int {
 fn unset[T](o: Option[T]) -> bool => o == None
 
 fn main() {
-    let tail = ref mut Node{ value: 2, next: None }
-    let head = ref mut Node{ value: 1, next: Some(tail.copy()) }
+    let tail = shared Node{ value: 2, next: None }
+    let head = shared Node{ value: 1, next: Some(tail) }
     println(f"{length(head)} {head.next == None} {tail.next == None} {None != head.next}")
     let f: Option[fn(int) -> int] = Some(fn(x) => x + 1)
     let g: Option[fn(int) -> int] = None

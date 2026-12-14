@@ -123,7 +123,7 @@ func TestScrubLeanFrames(t *testing.T) {
 				where := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s", file, b.target, b.backend, level, b.flag)), " ")
 				dir := t.TempDir()
 				files := map[string]string{"deox.h": h, "prog.c": c}
-				compiler, unit := target.HostCC(target.OnPath), "prog.c"
+				compiler, unit := target.HostCCEnv(target.OnPath), "prog.c"
 				args := append([]string{"-std=gnu11", level, "-fstack-usage", "-Wno-unused", "-Wno-parentheses-equality", "-I", dir}, AsmFlags(info.Target, c)...)
 				if b.flag != "" {
 					args = append(args, b.flag)

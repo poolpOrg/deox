@@ -13,6 +13,507 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-14, the whole suite after the bench causes (#1654 to #1658)
+
+The suite again, after the five fixes the asm lane's instruction counts
+found for the LLVM backend's lag in binarytrees, hashmap and matmul,
+and for nbody against Rust (#1662, #1669, #1670, #1671 with #1673,
+#1672). Each fix was measured in instructions when it landed; this
+entry gives the run times.
+
+Machine: the one of 2026-12-07, AMD Ryzen AI MAX+ 395, Arch Linux
+(kernel 7.2.8). Toolchains: gcc 16.2.1 as `cc -O2`, rustc 1.100.1
+`-O`, go 1.27.5 (1.27.1 on 2026-12-07), clang 23.1.5 for the LLVM
+backend, deox at e7d578b50, release builds for baseline x86-64. Zig
+and V are not installed on the machine this time, and fetching them
+is a download not made: their columns keep the figures of 2026-12-07,
+marked †, pending a run that has them.
+
+Method. Three steps in a window the leader held quiet, 07:39:38 to
+07:42:23 local time, every other lane's builds and pushes stopped. The
+1-minute load was 0.89 at the start and 1.11 at the end; it read 1.22
+after the first step, from the suite's own `tasks`, and nothing else
+on the machine took more than 6% of a core.
+
+- `python3 bench/suite.py --reuse --runs 5` over the binaries a pass
+  under load had built from e7d578b50 and whose outputs it had checked
+  (all agree): the run times, each the best of 5 wall-clock runs of
+  the whole process, and the peak RSS, the worst of 5, from `wait4`.
+- `python3 bench/suite.py --runs 1`: the compile times, one cold build
+  each, and the stripped sizes. Its run times are not used.
+- dot in cycles, as the 2026-12-14 entry below measured it, as a
+  control: none of the five fixes is in its loop.
+
+### Summary (run time, ms)
+
+| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | deox arenas | deox Simd, C backend | deox Simd, LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| wordcount | 60.4 | 63.0 | 174.7 | 47.9 † | 2526.3 † | 16.5 | 17.5 | — | — | — | 0.27× | 0.29× | 1.06× |
+| binarytrees | 729.3 | 1109.3 | 687.8 | 909.4 † | 784.0 † | 378.2 | 375.3 | 161.3 | — | — | 0.52× | 0.51× | 0.99× |
+| nbody | 199.2 | 141.3 | 274.2 | 126.5 † | 1106.3 † | 199.4 | 145.7 | — | 237.5 | 197.9 | 1.00× | 0.73× | 0.73× |
+| mandelbrot | 163.7 | 160.4 | 160.9 | 159.0 † | 163.1 † | 163.9 | 162.7 | — | 323.2 | 100.3 | 1.00× | 0.99× | 0.99× |
+| sieve | 110.4 | 124.9 | 140.1 | 121.4 † | 238.4 † | 128.8 | 132.4 | — | — | — | 1.17× | 1.20× | 1.03× |
+| hashmap | 176.2 | 315.9 | 310.3 | 162.6 † | 288.5 † | 206.0 | 241.7 | — | — | — | 1.17× | 1.37× | 1.17× |
+| strings | 242.5 | 88.5 | 231.8 | 524.4 † | 1119.9 † | 114.0 | 125.0 | — | — | — | 0.47× | 0.52× | 1.10× |
+| dispatch | 148.0 | 68.4 | 164.4 | 83.2 † | 169.6 † | 71.2 | 83.7 | — | — | — | 0.48× | 0.57× | 1.18× |
+| tasks | 1807.1 | 1409.5 | 92.9 | 552.6 † | 17164.3 † | 539.9 | 579.7 | — | — | — | 0.30× | 0.32× | 1.07× |
+| matmul | 12.8 | — | — | — | — | 50.0 | 27.1 | — | — | — | 3.91× | 2.12× | 0.54× |
+| lisp | — | — | — | — | — | 148.4 | 139.9 | 55.2 | — | — | — | — | 0.94× |
+| dot | 3063.7 | 477.7 | — | 65.9 † | — | 612.4 | 662.4 | — | 1246.4 | 751.3 | 0.20× | 0.22× | 1.08× |
+| lists | — | — | — | — | — | 217.3 | 200.5 | — | — | — | — | — | 0.92× |
+
+† Zig 0.17.1 and V 0.5.3, 2026-12-07, not run this time; the Zig
+figures are of builds for the host's processor (the dot entry below,
+#1593) and not comparable with the others'.
+
+### What the five fixes did
+
+- **binarytrees**: the LLVM backend 375.3 ms, was 456.6; the C backend
+  378.2, was 388.0. The LLVM backend went from 1.18 times the C
+  backend's time to 0.99. Two causes, both in every function:
+  - **The stack check's probe was a slot of the frame (#1654,
+    #1662).** `ptrtoint` on it captured the whole frame, so every slot
+    the panic handler might read stayed in memory, four dead stores per
+    call of `make` among them, and the frame, an `[N x i8]` array, got
+    a stack protector's canary. The check reads `llvm.stacksave` now,
+    as the C backend's reads `__builtin_frame_address(0)`.
+  - **The runtime's globals were declared with default visibility
+    (#1655, #1669),** so in a PIE each prologue read `dx_stack_mask`
+    through the GOT, an instruction more than gcc's rip-relative
+    read. They are declared hidden.
+  - In instructions: 10.50G to 9.31G, against the C backend's 8.69G.
+- **nbody**: the LLVM backend 145.7 ms, was 153.7; Rust 141.3. The
+  same probe (#1654): `advance` saved its pointer to the bodies in the
+  captured frame, so once inlined into `main` the 35 doubles were
+  loaded and stored at every step. In instructions 2.577G to 2.242G,
+  below Rust's 2.275G on the same LLVM; in time 3% behind Rust, where
+  it was 9%.
+- **hashmap**: the LLVM backend 241.7 ms, was 271.3; the C backend
+  206.0, was 220.6. **Calls into the C unit went through bridges LLVM
+  would not inline (#1656, #1672).** `Map.insert` and `get` are kept
+  in C and called through `dxb_` bridges, linked in as bitcode but
+  external, so with none of the bonus a function called once gets. A
+  bridge called once in the module is now called `alwaysinline`, as
+  gcc inlines the same static instance on the C backend. In
+  instructions 0.843G to 0.779G, level with the C backend's 0.782G;
+  in time the LLVM backend is still 1.17 times the C backend's in this
+  table, which is the best of 5 and not the code: interleaved in a
+  later quiet window, the two take the same time (below, "measured
+  again").
+- **matmul**: the step 2 loop 29 ms on the C backend, was 41; 8 ms
+  under LLVM, was 59. **Not the IR (#1657, #1671, #1673).** The loop
+  is std/tensor's generic `matmul_any`, C under both backends,
+  compiled by gcc for the C backend and by clang for the LLVM one: the
+  41 and 59 ms were gcc's and clang's code for the same C, 11 and 14
+  instructions an element. The loop now goes over row slices, its
+  bounds deox's own proof: 7 instructions an element in gcc's, and
+  clang vectorizes it. In instructions 4.31G to 3.65G (C backend) and
+  4.10G to 2.45G (LLVM). The program still makes the product twice
+  and C's once, so its 50.0 and 27.1 ms are not C's 12.8.
+- **The stack protector's level (#1658, #1670)** moves none of these
+  figures: the suite compiles its C with gcc, which takes
+  `-fstack-protector` as asked. A clang whose default is the strong
+  protector, this one, raised it for the IR and for a unit of
+  `CC=clang`; the level is now named to clang's compiler. binarytrees
+  built with `CC=clang` went from 10.74G to 10.06G instructions.
+
+### The LLVM backend against the C one
+
+Faster in `matmul` (0.54 times), `nbody` (0.73), `lists` (0.92) and
+`lisp` (0.94); level in `binarytrees` (0.99), `mandelbrot` (0.99) and
+`sieve` (1.03); slower in `hashmap` (1.17), `dispatch` (1.18),
+`strings` (1.10), `dot` (1.08), `tasks` (1.07) and `wordcount`
+(1.06). On 2026-12-07 it was slower in `binarytrees` (1.18), `hashmap`
+(1.23) and `matmul` (1.27).
+
+### Against 2026-12-07, by more than 15%
+
+- From the five fixes: binarytrees and matmul under LLVM, and matmul
+  on the C backend, as above.
+- From changes made between the two runs: `strings` and `dispatch`,
+  which that entry measured again later that night, after #1066 and
+  #1067, at 123.4 and 116.3 ms on the C backend; and `dot`, now summed
+  eight accumulators wide with its checks proven (#1592, #1614,
+  #1625, the entries below).
+- From changes between the two runs not studied here: `lists`, `lisp`
+  under LLVM and `wordcount` on the C backend, all faster.
+- **Not explained here**: deox's `tasks`, 539.9 and 579.7 ms where it
+  read 417 and 464, both halves slower in what it prints (200,000
+  round trips 43 and 46 ms where they took 30, the storm of 100,000
+  tasks 323 and 691 ms where it took 206 to 528), filed as #1677 and
+  found below to be the spread a best of 5 has on `tasks`, not a change
+  in deox's code; and Go's
+  `wordcount`, 174.7 ms where it read 99.2, under go 1.27.5 where that
+  run had 1.27.1.
+
+**`tasks`, measured again (#1677).** In a second quiet window the same
+day (08:59 to 09:00, load 0.81 to 2.36, every other lane's builds
+stopped), `bench/tasks` ran five times under each of six builds: the
+runtime of the 2026-12-07 figures (1d9723805, #1049), the commits
+either side of #1394, main at e7d578b50, main with #1394's per-task
+drop list shrunk, and #1686.
+
+- **Two modes, under every build, the 2026-12-07 runtime included.**
+  In the fast one the storm of 100,000 tasks takes 203 to 334 ms and
+  3.1 to 5.0G cycles; in the slow one 599 to 739 ms and 9.5 to 10.9G,
+  twice the cycles. The 2026-12-07 runtime was slow in three runs of
+  five. The suite's best of 5 takes the fast mode, as it did on
+  2026-12-07, so the two figures compare fast modes.
+- **The 200,000 round trips take 41 to 46 ms,** under every build,
+  the 2026-12-07 runtime included (41 to 44 ms), but for three runs of
+  #1394's that took 39, 32 and 33. The 30 ms of that entry, taken two
+  hours after its window at a load of 4.9, is not reproduced by its
+  own code today, so that half is not a change in deox's code.
+- **#1394's larger task** (552 bytes where it was 256) is 7,000 more
+  page faults in the storm (107,500 to 114,500, the commits either
+  side of it); #1686, still open, brings the task to 296 bytes and the
+  faults back to 108,300. In cycles it does not show above the spread
+  of the two modes.
+- **The slow mode** is idle workers searching: each yields up to 50
+  times, scanning every other worker's queue between yields, before
+  it parks. Counted from the process's rusage, outside the window at
+  a load of about 25, where the slow mode appears as well, its runs
+  have 307,000 to 1,050,000 involuntary context switches where the
+  fast runs have 21,000 to 138,000, and one to two seconds of system
+  time where they have half of one. It grows with the workers: no slow
+  run in ten on 2 workers (182 to 252 ms), five in ten on 32. Filed as
+  #1689. Every run of the window and of these counts is in a comment
+  on #1689 (issuecomment-7692143654).
+
+**`tasks` and `hashmap`, measured a third time.** A third quiet window
+(10:50 to 10:56, load 0.86 to 1.32, every other lane's builds stopped)
+ran the open points interleaved, round by round:
+
+- **`tasks`, eb78bc69e (#1394) against main, 20 rounds each:** the
+  storm's fast mode takes 203 to 339 ms (median 322) and 238 to 346
+  (median 323), the same; each has slow runs too (5 and 4 of 20). The
+  fast mode alone spans 140 ms, so a best of 5 moves by about 100 ms
+  from one run of the suite to the next, which is about `tasks`'
+  difference from 2026-12-07: it is that spread, not a change in
+  deox's code (#1677, closed). In this quiet machine the slow runs have
+  as few involuntary context switches as the fast ones, 4,000 to
+  24,000: the counts above separate the two modes only under load.
+- **`hashmap`, the C backend against LLVM, 10 rounds each:** elapsed
+  248.6 and 247.4 ms (medians), user 236 and 233 ms, system 19 and 17,
+  page faults and cycles equal. Both have runs near 205 ms and most
+  near 250; the suite's best of 5 found the low case for the C backend
+  (206.0) and not for LLVM (241.7). The LLVM backend's 1.17 is that,
+  not the code (#1678, closed).
+- **The slow mode, against the scheduler's settings (#1689):** on 32
+  workers, 20 rounds each, the slow mode is rare in a quiet machine
+  (2 runs of 20 as the runtime is, 13 of 20 at a load of 25 to 36),
+  and none of three changes tried removes it. Searching 10 rounds
+  instead of 50 before a worker parks saves about a third of the CPU
+  (1.6 s of user and system time against 2.4) and costs about 30% on
+  the round trips (57 to 59 ms against 44) and 6 to 10% on the storm;
+  allowing at most half the workers to search changes neither. The
+  choice between idle CPU and hand-off latency is put to the user
+  before any change; #1689 stays open for it.
+
+### dot in cycles
+
+| | 2026-12-14, after #1625 | this run |
+|---|---:|---:|
+| C backend | 2.48 | 2.49 |
+| LLVM backend | 2.71 | 2.71 |
+
+Cycles per element, the mean of the three products, the median of five
+whole runs of 30,000 repetitions: the window reads as the one of that
+entry.
+
+### Details
+
+#### wordcount
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 60.4 | 257 |
+| Rust (rustc -O) | 0.17 | 370 | 63.0 | 257 |
+| Go (go build) | 1.99 | 1577 | 174.7 | 1033 |
+| deox (C backend) | 0.12 | 159 | 16.5 | 258 |
+| deox (LLVM backend) | 0.13 | 147 | 17.5 | 258 |
+
+outputs agree: `total: 35799047`
+
+#### binarytrees
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.09 | 18 | 729.3 | 34 |
+| Rust (rustc -O) | 0.08 | 333 | 1109.3 | 33 |
+| Go (go build) | 0.09 | 1496 | 687.8 | 41 |
+| deox (C backend) | 0.10 | 110 | 378.2 | 34 |
+| deox (LLVM backend) | 0.10 | 110 | 375.3 | 34 |
+| deox, arenas (C backend) | 0.10 | 110 | 161.3 | 20 |
+
+outputs agree: `long lived tree of depth 18	 check: 524287`
+
+#### nbody
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 199.2 | 17 |
+| Rust (rustc -O) | 0.10 | 360 | 141.3 | 17 |
+| Go (go build) | 0.07 | 1496 | 274.2 | 17 |
+| deox (C backend) | 0.11 | 118 | 199.4 | 17 |
+| deox (LLVM backend) | 0.11 | 118 | 145.7 | 17 |
+| deox, Simd (C backend) | 0.10 | 122 | 237.5 | 17 |
+| deox, Simd (LLVM backend) | 0.12 | 122 | 197.9 | 17 |
+
+outputs agree: `-0.169083134`
+
+#### mandelbrot
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.03 | 14 | 163.7 | 17 |
+| Rust (rustc -O) | 0.07 | 332 | 160.4 | 17 |
+| Go (go build) | 0.07 | 1492 | 160.9 | 17 |
+| deox (C backend) | 0.09 | 106 | 163.9 | 17 |
+| deox (LLVM backend) | 0.10 | 106 | 162.7 | 17 |
+| deox, Simd (C backend) | 0.09 | 110 | 323.2 | 17 |
+| deox, Simd (LLVM backend) | 0.10 | 106 | 100.3 | 17 |
+
+outputs agree: `2000x2000 iterations: 97631088`
+
+#### sieve
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.04 | 14 | 110.4 | 49 |
+| Rust (rustc -O) | 0.09 | 332 | 124.9 | 49 |
+| Go (go build) | 0.08 | 1492 | 140.1 | 122 |
+| deox (C backend) | 0.12 | 110 | 128.8 | 50 |
+| deox (LLVM backend) | 0.10 | 106 | 132.4 | 50 |
+
+outputs agree: `primes up to 50000000: 3001134`
+
+#### hashmap
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.07 | 14 | 176.2 | 145 |
+| Rust (rustc -O) | 0.16 | 351 | 315.9 | 104 |
+| Go (go build) | 0.08 | 1496 | 310.3 | 130 |
+| deox (C backend) | 0.11 | 114 | 206.0 | 110 |
+| deox (LLVM backend) | 0.12 | 110 | 241.7 | 110 |
+
+outputs agree: `strings: 250000 hits 31249875000`
+
+#### strings
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 242.5 | 140 |
+| Rust (rustc -O) | 0.15 | 348 | 88.5 | 78 |
+| Go (go build) | 0.09 | 1514 | 231.8 | 82 |
+| deox (C backend) | 0.12 | 123 | 114.0 | 91 |
+| deox (LLVM backend) | 0.09 | 123 | 125.0 | 92 |
+
+outputs agree: `14888890 2000001 12888890 14888890 14888890 100`
+
+#### dispatch
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 148.0 | 55 |
+| Rust (rustc -O) | 0.19 | 364 | 68.4 | 64 |
+| Go (go build) | 0.12 | 1512 | 164.4 | 74 |
+| deox (C backend) | 0.11 | 122 | 71.2 | 64 |
+| deox (LLVM backend) | 0.12 | 118 | 83.7 | 64 |
+
+outputs agree: `34962334951.7 181 2147482401 431054001`
+
+#### tasks
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 1807.1 | 808 |
+| Rust (rustc -O) | 0.21 | 406 | 1409.5 | 17 |
+| Go (go build) | 0.08 | 1496 | 92.9 | 264 |
+| deox (C backend) | 0.15 | 118 | 539.9 | 447 |
+| deox (LLVM backend) | 0.14 | 114 | 579.7 | 447 |
+
+C (cc -O2):
+
+```
+pingpong 200000 round trips: 717 ms
+spawn storm 100000 tasks: 1257 ms (sum 100000)
+```
+
+Rust (rustc -O):
+
+```
+pingpong 200000 round trips: 554 ms
+spawn storm 100000 tasks: 972 ms (sum 100000)
+```
+
+Go (go build):
+
+```
+pingpong 200000 round trips: 41 ms
+spawn storm 100000 tasks: 79 ms (sum 100000)
+```
+
+deox (C backend):
+
+```
+pingpong 200000 round trips: 43 ms
+spawn storm 100000 tasks: 323 ms (sum 100000)
+```
+
+deox (LLVM backend):
+
+```
+pingpong 200000 round trips: 46 ms
+spawn storm 100000 tasks: 691 ms (sum 100000)
+```
+
+#### matmul
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.06 | 14 | 12.8 | 17 |
+| deox (C backend) | 0.20 | 172 | 50.0 | 17 |
+| deox (LLVM backend) | 0.18 | 155 | 27.1 | 17 |
+
+C (cc -O2):
+
+```
+matmul 512x512 f32: 13 ms
+checksum 2266.95
+```
+
+deox (C backend):
+
+```
+matmul 512x512 f32: kernel 17 ms, step 2 loop 29 ms
+checksum 2266.93 2266.95
+```
+
+deox (LLVM backend):
+
+```
+matmul 512x512 f32: kernel 16 ms, step 2 loop 8 ms
+checksum 2266.93 2266.95
+```
+
+#### lisp
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| deox (C backend) | 0.10 | 157 | 148.4 | 78 |
+| deox (LLVM backend) | 0.14 | 148 | 139.9 | 78 |
+| deox, arenas (C backend) | 0.09 | 149 | 55.2 | 176 |
+
+outputs agree: `5205208750`
+
+#### dot
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| C (cc -O2) | 0.05 | 14 | 3063.7 | 17 |
+| Rust (rustc -O) | 0.14 | 335 | 477.7 | 17 |
+| deox (C backend) | 0.12 | 119 | 612.4 | 17 |
+| deox (LLVM backend) | 0.13 | 114 | 662.4 | 17 |
+| deox, Simd (C backend) | 0.11 | 114 | 1246.4 | 17 |
+| deox, Simd (LLVM backend) | 0.11 | 114 | 751.3 | 17 |
+
+outputs agree: `dot 4096 x 100000: f16 -30646056 bf16 -30646056 f32 -30646056`
+
+#### lists
+
+| language | compile (s) | stripped (KiB) | run (ms, best of 5) | peak RSS (MiB) |
+|---|---:|---:|---:|---:|
+| deox (C backend) | 0.11 | 119 | 217.3 | 265 |
+| deox (LLVM backend) | 0.12 | 114 | 200.5 | 265 |
+
+outputs agree: `grid: 49995000000`
+
+
+## 2026-12-14, dot in cycles: before #1614, after it, after #1625
+
+The two entries below gave instruction counts. These are cycles, from a quiet machine on 2026-12-14: the load under 2, no other build or test, the three builds of each backend run back to back. Each figure is cycles per element, the mean of the three products (f16, bf16 and f32), the median of five whole runs of 30,000 repetitions.
+
+| | before #1614 | after #1614 | after #1625 |
+|---|---:|---:|---:|
+| C backend | 4.19 | 2.48 | 2.48 |
+| LLVM backend | 3.94 | 3.34 | 2.71 |
+
+- **C:** the eight-accumulator loop with its checks proven away (#1614) takes 41% fewer cycles.
+- **LLVM:** #1614 took 15% off, and keeping `acc` out of the frame (#1625) another 19%: 31% in all. Both backends' `dot_f32` and `dot_bf16` now run packed.
+- **The noise floor:** in the same window, two builds of the AES-GCM kernels whose code differs by at most one instruction differed by up to 8% in some cells, from code layout alone. Read a difference of a few per cent here with that in mind. These are 41 and 31.
+
+## 2026-12-14, dot under the LLVM backend: the accumulators out of the frame (#1612)
+
+The entry below left the LLVM backend scalar on bench/dot's eight-accumulator loop: `acc` lived in the function's one frame, which the panic for unequal lengths makes escape. The LLVM backend now gives an alloca of its own to an aggregate the panic handler never reads: trivial, holding no secret, in a function with no `defer` or `onexit`. A vector already had one. `acc` then stays in registers, and `dot_f32` and `dot_bf16` run packed `mulps` and `addps` under LLVM as under C. A secret stays in the frame, where the wipes and the scrub expect it.
+
+Measured the same way as the table below (exact instructions per element, the mean of the three products, one worker, 4,000 less 2,000 repetitions, `-O`, baseline x86-64):
+
+| | before | after |
+|---|---:|---:|
+| C backend | 15.84 | 15.84 |
+| LLVM backend | 18.08 | 15.5 |
+
+Stack, `clang -O2 -fstack-usage` on the IR:
+- nbody's `energy` goes from 120 bytes to 56, and its `main` from 1,784 to 1,544.
+- binarytrees' `main` goes from 312 to 360.
+- dot's `main`, into which the three products are inlined, goes from 712 to 936: the vectorized loops' own spill space.
+
+## 2026-12-13, dot with eight accumulators: the checks out of the loop (#1592)
+
+The deox program's three dot products are now summed eight accumulators wide, as the C, Rust and Zig programs sum them, `acc[j] += a[i * 8 + j] * b[i * 8 + j]`, with a tail for a length that is not a multiple of eight and a test that the lengths are equal. Every deox `dot` figure above this entry's date, in every table, is of the single-accumulator program it replaces. The printed totals do not change: every product and every partial sum is exact, whatever the order.
+
+The checker now proves that loop's indices (SPEC §2.6, a product index and two lengths tested equal), so its body has no bounds check and no checked multiply or add on either backend.
+
+- **The C backend vectorizes it:** `dot_f32` and `dot_bf16` run packed `mulps` and `addps`.
+- **The LLVM backend does not yet.** The function's locals share one frame with the panic for unequal lengths. Passing the address of the panic's message makes the whole frame escape, `acc` with it, so `acc` stays in memory, out of the vectorizer's reach. With that panic replaced by a return, the same loop runs packed. #1612 keeps such arrays out of the frame.
+- **`dot_f16` stays scalar on both,** at baseline, where each conversion is the runtime's portable code (the entry below, cause 2).
+
+Exact instructions per element, the mean of the three products, one runtime worker, the difference between 4,000 and 2,000 repetitions, `-O`, baseline x86-64:
+
+| | single accumulator | eight accumulators |
+|---|---:|---:|
+| C backend | 23.3 | 15.8 |
+| LLVM backend | 18.6 | 18.1 |
+
+Cycles: the entry "dot in cycles" above.
+
+## 2026-12-13, a native binary's size: what a hello world carries
+
+#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is `println("hello")`, built `-O` on linux/amd64, with `-ffunction-sections -fdata-sections -Wl,-Map` added through `DEOX_CFLAGS` so that the link map names every function. Built, the file is 118,264 bytes, 13,328 of them the symbol table and its strings; stripped, as the suite measures, it is 104,936:
+
+| section, stripped | bytes |
+|---|---:|
+| `.text` | 64,787 |
+| `.eh_frame` and its header | 6,972 |
+| `.data` | 4,264 |
+| `.rodata` | 3,424 |
+| dynamic linking (`.dynsym`, `.dynstr`, `.plt`, `.got`, relocations, versions) | 12,158 |
+| the ELF and section headers, and alignment between the segments | about 13,300 |
+
+C's hello (`cc -O2`, stripped) is 14,472 bytes, with 629 of dynamic linking: it calls `puts` alone, where the runtime calls the C library's threads, memory, files and clock. Most of the difference is the runtime's 71 KB of code and data, nearly all of it one object, the runtime compiled with the program. By subsystem, from the link map:
+
+| what | bytes | share | when it runs |
+|---|---:|---:|---|
+| the profiler: CPU, heap and memory (`dx_prof_*`, `dx_memprof_*`) | 16,011 | 22% | when `DEOX_CPUPROFILE` or `DEOX_MEMPROFILE` is set, in any binary (docs/implementation.md: "profiling needs no other tool", SPEC §10) |
+| the scheduler: workers, stealing, the timer, the poller, task stacks | 15,221 | 21% | always: `main` is a task |
+| backtraces: DWARF lines, demangling (`dx_bt_*`, `dx_dw_*`) | 13,020 | 18% | on a panic, and for the profiler's symbols |
+| the CPU probe's table and cgroup limits | 8,375 | 12% | at start-up: the features `@cpu` dispatches on, and the worker count a container allows |
+| the task dump and the monitor (`dx_dump_*`, `dx_mon_scan`) | 6,414 | 9% | `DEOX_TASKDUMP`, and the monitor that finds a stuck worker |
+| the cycle collector and deferred drops | 3,366 | 5% | always |
+| start, exit, print, panic | 1,311 | 2% | always |
+| coverage's flush | 752 | 1% | under `-cover` |
+| the rest, by name not in a group above: the scheduler's `dx_steal*` (1.1 KB, which belong with it), scopes' cancels, the memory interval, random bytes, the profile's protobuf | 6,853 | 10% | |
+
+**The cause.** A deox binary carries a runtime that C's doesn't: a scheduler, a cycle collector, and panics that print where they happened. It also carries, in every binary, tools that are switched on at run time and not at build time: the profiler and the task dump. Those two are 22 KB, about a fifth of the file. The design asks for them (docs/implementation.md, citing SPEC §10): any shipped binary can be profiled by setting an environment variable.
+
+**What was considered, and declined by the user on 2026-12-13.**
+- **A build flag that leaves out the profiler and the task dump:** about 22 KB off each binary, a fifth of hello's, at the cost of profiling a binary that was not built for it.
+- **Address-only backtraces,** printing addresses where the runtime now reads DWARF and demangles: about 10 KB, at the cost of a panic's trace naming no lines.
+
+Neither is made. The size is what the runtime ships: a scheduler, a collector, panics that say where they happened, and tools any shipped binary can switch on.
+
 ## 2026-12-13, dot: where the time goes, by instruction counts
 
 #1038's follow-up asks why `dot` is the suite's largest loss: Zig takes 65.9 ms and Rust 481.6, against deox's 1038.8 (C backend) and 964.5 (LLVM). Timing runs are held while CI is busy, so this entry counts user-mode instructions (`perf stat -e instructions:u`). Each figure is the difference between 4,000 and 2,000 repetitions, divided by the elements: the loop alone, without start-up. Each program keeps one of the three dot products, built `-O`.
@@ -48,7 +549,7 @@ C's own program (`cc -O2`) runs about 291,000 instructions a repetition, deox's 
 **What follows.**
 - **For 1:** the suite builds Zig with `-mcpu=baseline` from now on, and Go with `GOAMD64=v1` written out. C's `cc -O2` (`-march=x86-64` on this machine) and `rustc -O` (SSE2 alone on x86_64) were baseline already. V's `-prod` was not checked: V isn't installed here.
 - **Every Zig figure measured before this entry, in every benchmark, was built for the host's processor,** on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.
-- **For 2:** the portable conversion tests for a normal number first, in its own change.
+- **For 2:** reordering the portable conversion to test for a normal number first was measured and gains nothing (47.0 instructions an element before and after on the C backend, 41.9 and 41.0 under LLVM): both compilers lay the branches out that way already, and the cost is the bit work itself. The change is not made; what stays is a test that holds the portable conversion to the processor's, bit for bit, over every f16 (#1597).
 - **For 3:** a bounds check made once before such a loop is #1592. Until then, a dot product that should run at vector speed is written over `Simd`.
 
 ## 2026-12-13, a page without its name section: −3.3 KB
@@ -1710,12 +2211,23 @@ Where deox loses:
   LLVM) and through the plain loop a tensor of a named `f32` takes (41
   ms; 59), where C's makes it once, in 11 ms, with an i-k-j loop that
   `-O2` vectorizes. Kernel against loop, deox takes 1.5 times C's time
-  at 512 by 512.
+  at 512 by 512. The loop is C under both backends: a tensor of a
+  named `f32` takes std/tensor's generic `matmul_any`, which the LLVM
+  backend leaves to its C unit, compiled by clang, where the C
+  backend's is compiled by gcc. So its 41 and 59 ms are gcc's and
+  clang's code for the same C: 11 instructions an element for gcc's
+  loop, 14 for clang's, which kept the overflow check of `p * n` and
+  both bounds checks in it (a C-backend build with `CC=clang` gives
+  the same loop). Since #1657 the loop goes over row slices, with no
+  check in it: in instructions, gcc's build goes from 4.31G to 3.78G,
+  and clang vectorizes it, 4.10G to 2.45G under LLVM; the times are
+  in the entry of 2026-12-14, the whole suite after the bench causes.
 - **Size**: a stripped deox binary is 102 to 156 KiB where C's is 14
   to 18. Rust's are 332 to 406 KiB, Zig's 560 to 617, V's 939 to 1253
   and Go's 1.5 MiB.
 - **The LLVM backend against the C one**: slower in `binarytrees`
-  (1.18 times), `hashmap` (1.23) and `matmul` (1.27), faster in
+  (1.18 times), `hashmap` (1.23) and `matmul` (1.27; clang against gcc
+  on the same C, as said under matmul), faster in
   `nbody` (0.78), `lists` (0.81), `wordcount` (0.92) and `dot` (0.93),
   within 6% elsewhere but for `tasks` (1.11).
 
