@@ -704,17 +704,16 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 }
 
 // optLevel is the optimisation level of the test binary: that of a
-// fast build, or of a release build (deox build) when that is asked
-// for or benchmarks are timed. The LLVM backend's test binary is built
-// at -O1 in either mode, as it always was.
+// release build (deox build), -O2, when release is asked for or
+// benchmarks or constant time are measured, on both backends, so that
+// a release test runs the code a release build ships; else that of a
+// fast build, which is -O1 for the LLVM backend's IR.
 func optLevel(opts Options) string {
 	switch {
-	case opts.Bench || opts.CT:
+	case opts.Bench || opts.CT || mode(opts) == "release":
 		return "-O2"
 	case opts.Backend == "llvm":
 		return "-O1"
-	case mode(opts) == "release":
-		return "-O2"
 	}
 	return target.FastLevel
 }
