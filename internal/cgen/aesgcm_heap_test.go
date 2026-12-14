@@ -92,7 +92,7 @@ func TestAesGcmHeap(t *testing.T) {
 			for _, mask := range masks {
 				t.Run(fmt.Sprintf("DEOX_CPU=%s", mask), func(t *testing.T) {
 					base := held(t, mask, "none")
-					for what, more := range map[string]int{"open_to": 0, "open": 0, "genuine": 1} {
+					for what, more := range map[string]int{"open_to": 0, "open": 0, "genuine": 1, "seal_short": 0} {
 						if got := held(t, mask, what); got != base+more {
 							t.Errorf("%s: %d blocks given back hold the plaintext, %d with the setup alone: want %d more", what, got, base, more)
 						}

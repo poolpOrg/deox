@@ -316,7 +316,13 @@ fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.E
     if data.len() as u64 <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
     let cut = before as int
     let mut head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
-    let mut tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
+    let mut tail = match convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..])) {
+        Ok(t)  => t
+        Err(e) => {
+            discard subtle.wipe_string(&head)
+            return Err(e)
+        }
+    }
     // Joined into a string reserved for both, so that no append moves
     // a buffer that holds the first half (#1387).
     let mut whole = ""
@@ -416,7 +422,16 @@ fn (c: Cipher) seal_into(out: mut string, nonce: string, plaintext: string, aad:
         // the tag gives GHASH's output and from that H: wiped once used
         // (#1387). The pieces of it below are views that end with their
         // statements, so that stream is the buffer's one holder.
-        let mut stream = c.ctr32(high, low, zero_block + plaintext)?
+        // The input, the plaintext behind a zero block, is a string of
+        // its own, wiped once encrypted: built with +, it went back to
+        // the heap holding the whole plaintext (#1387).
+        let mut input = ""
+        input.reserve(16 + plaintext.len())
+        input.push(zero_block)
+        input.push(plaintext)
+        let streamed = c.ctr32(high, low, input)
+        assert(subtle.wipe_string(&input), "aesgcm: the plaintext's copy has one holder, and is wiped where it lies")
+        let mut stream = streamed?
         out.push(stream[16..])
         out.push(c.tag(stream[..16], stream[16..], aad))
         assert(subtle.wipe_string(&stream), "aesgcm: the key stream has one holder, and is wiped where it lies")
@@ -539,8 +554,12 @@ fn (c: Cipher) open_into(out: mut string, nonce: string, sealed: string, aad: st
     // The tag's mask, E(K, J0), which with the tag gives GHASH's output:
     // wiped once the tag is checked, either way (#1387).
     let mut mask = c.ctr32(high, low, zero_block)?
-    let authentic = hmac.equal(c.tag(mask, ciphertext, aad), sealed[n..])
-    assert(subtle.wipe_string(&mask), "aesgcm: the tag's mask has one holder, and is wiped where it lies")
+    // The tag computed here is the right tag for this ciphertext: on a
+    // forgery, read later it would make the forgery good. Wiped with the
+    // mask, either way.
+    let mut want = c.tag(mask, ciphertext, aad)
+    let authentic = hmac.equal(want, sealed[n..])
+    assert(subtle.wipe_string(&mask) && subtle.wipe_string(&want), "aesgcm: the tag's mask and the tag have one holder, and are wiped where they lie")
     if !authentic { return Err(aead.Error.Authentication) }
     // ctr32's string holds the plaintext and goes no further than out:
     // zeroed where it lies, before its buffer goes back to the heap
