@@ -19,7 +19,7 @@ fn (t: mut Tag) rename(s: string) => t = Tag.Named(name: s)
 
 fn main() {
     let a = shared Counter{ name: "hits", n: 0 }
-    let b = a.copy()
+    let b = a
     a.bump()
     b.bump()
     {
@@ -30,7 +30,7 @@ fn main() {
     a.n = 10  // an assignment through a handle: no live borrow
     b.rename("count")
     let t = shared Tag.Named(name: "first")
-    let u = t.copy()
+    let u = t
     if let Named(name) = t { println(f"{name} {a.n}") }
     u.rename("second")  // fine: the if-let's borrow ended with the if
     let shown = match u {

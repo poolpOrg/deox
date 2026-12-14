@@ -202,7 +202,7 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
         let rc = sqlite3_prepare_v2(c.db.raw, text.ptr(), -1 as ffi.c_int, &raw, &tail)
         if rc as int != 0 { return Err(c.db.error()) }
         // The statement owns raw from here: an early return frees it.
-        let st = Statement{ db: c.db.copy(), raw: raw, changes: 0, last_id: 0 }
+        let st = Statement{ db: c.db, raw: raw, changes: 0, last_id: 0 }
         if raw == nil { return Err(sql.error(sql.Kind.Arguments, "the query holds no statement")) }
         if tail != nil && !only_trivia(ffi.from_cstring(tail)) {
             return Err(sql.error(sql.Kind.Arguments, "the query holds more than one statement; run them one at a time"))

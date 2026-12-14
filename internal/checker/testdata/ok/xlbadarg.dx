@@ -16,7 +16,7 @@ fn use_both(s: string, k: shared Noisy) -> string {
 
 fn main() {
     let h = mk(1)
-    let k = h.copy()
+    let k = h
     println(use_both(h.name, k))
     println("unreachable")
 }

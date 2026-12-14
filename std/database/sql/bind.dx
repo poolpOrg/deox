@@ -110,5 +110,5 @@ pub fn (s: Stmt) exec_struct[T: fields[int | i64 | float | f64 | bool | string |
 pub fn (s: Stmt) query_struct[T: fields[int | i64 | float | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[f64] | Option[bool] | Option[string]]](v: T) -> Rows! {
     if s.cached.busy { return Err(error(Arguments, "the statement is still being read through a Rows")) }
     bind_struct(s.cached, v)?
-    return Ok(rows_of(s.cached.copy(), None))
+    return Ok(rows_of(s.cached, None))
 }

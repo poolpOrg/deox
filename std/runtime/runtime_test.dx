@@ -10,7 +10,7 @@ struct Node {
     let before = live_boxes()
     {
         let a = shared Node{ value: 1, next: None }
-        let b = a.copy()
+        let b = a
         assert(live_boxes() == before + 1, "a copy of a handle is the same box")
         assert(b.value == 1, "the copy reads the object")
     }
@@ -21,8 +21,8 @@ struct Node {
     let before = live_boxes()
     for i in 0..10 {
         let a = shared Node{ value: i, next: None }
-        let b = shared Node{ value: i + 1, next: Some(a.copy()) }
-        a.next = Some(b.copy())
+        let b = shared Node{ value: i + 1, next: Some(a) }
+        a.next = Some(b)
     }
     collect_cycles()
     assert(live_boxes() == before, f"{live_boxes()} boxes after the collection, {before} before the rings")

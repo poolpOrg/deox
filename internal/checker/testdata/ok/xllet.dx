@@ -21,7 +21,7 @@ fn first(node: shared Node) -> string {
 
 fn main() {
     let node = shared Node{ value: "first", hits: 0, tags: ["a", "b"] }
-    let other = node.copy()
+    let other = node
     let value = node.value
     let tags = node.tags
     let (v, n) = (node.value, node.hits)

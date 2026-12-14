@@ -12,7 +12,7 @@ struct Node {
 
 fn (n: own Node) drop() {
     if let Some(x) = n.next {
-        n.sink.held.push(x.copy())
+        n.sink.held.push(x)
     }
     println(f"drop {n.id}")
 }
@@ -20,10 +20,10 @@ fn (n: own Node) drop() {
 fn main() {
     let sink = shared Sink{ held: [] }
     {
-        let a = shared Node{ id: "a", next: None, sink: sink.copy() }
-        let b = shared Node{ id: "b", next: None, sink: sink.copy() }
-        a.next = Some(b.copy())
-        b.next = Some(a.copy())
+        let a = shared Node{ id: "a", next: None, sink: sink }
+        let b = shared Node{ id: "b", next: None, sink: sink }
+        a.next = Some(b)
+        b.next = Some(a)
     }
     runtime.collect_cycles()
     println(f"kept {sink.held.len()}")

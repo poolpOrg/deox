@@ -29,7 +29,7 @@ fn set_keep(x: mut Noisy, k: shared M) {
 
 fn main() {
     let h = shared M{ a: noisy(1) }
-    let k = h.copy()
+    let k = h
     set_keep(&h.a, k)
     println("unreachable")
 }

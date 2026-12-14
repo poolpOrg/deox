@@ -72,7 +72,7 @@ fn itself() {
 // A second handle made before the loop.
 fn second() {
     let c = counter(3, "second")
-    let d = c.copy()
+    let d = c
     for i in c {
         println(f"second {i} sees {d.n}")
         d.n = d.n
@@ -82,7 +82,7 @@ fn second() {
 // The handle captured by a closure the body calls.
 fn captured() {
     let c = counter(3, "captured")
-    let seen = c.copy()
+    let seen = c
     let peek = fn() -> int {
         seen.n += 0
         return seen.n

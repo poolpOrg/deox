@@ -50,7 +50,7 @@ fn main() {
     let h = shared Count{ n: 2 }
     let s: Shape = Conn{ id: 1 }
     println(peek(s, h))
-    let held = hold(s, h.copy())
+    let held = hold(s, h)
     h.n += 1
     println(held.s.area() + held.h.n + h.n)
     let mut ss = Shapes{ all: [] }
@@ -60,7 +60,7 @@ fn main() {
     let mut total = 0
     for x in ss.all { total += x.area() }
     println(total)
-    let f = later(Conn{ id: 5 }, h.copy())
+    let f = later(Conn{ id: 5 }, h)
     h.n += 10
     println(f())
 }

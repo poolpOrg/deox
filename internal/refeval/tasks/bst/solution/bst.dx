@@ -20,13 +20,13 @@ pub fn (t: mut Tree) insert(k: int) -> bool {
             t.count = 1
             return true
         }
-        Some(n) => n.copy()
+        Some(n) => n
     }
     loop {
         if k == cur.key { return false }
         let next = if k < cur.key { cur.left.copy() } else { cur.right.copy() }
         match next {
-            Some(n) => cur = n.copy()
+            Some(n) => cur = n
             None    => {
                 if k < cur.key { cur.left = leaf(k) } else { cur.right = leaf(k) }
                 t.count += 1
