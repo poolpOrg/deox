@@ -448,6 +448,15 @@ pub fn open(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: m
 /// It returns how many bytes it did, all of them or none: none where
 /// the CPU has not AVX-512's, or the counter would wrap within them.
 pub fn tail(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
+    // A secret held (Held), so that this dispatch calls tail512's body,
+    // which marks, and not its scrubbing entry: the scrub is the one its
+    // caller's chain takes where it returns to code that holds none
+    // (#1520). seal and open keep a dispatch that holds none, so that the
+    // two main kernels are zeroed after each call whoever holds the
+    // cipher; the tail kernel runs once a message, on its last 1 to 511
+    // bytes, and its scrub at each call cost 9 to 19 per cent of a
+    // message of 511 to 1400 bytes (#608 step 12, part 9).
+    let held = Held{ b: 0 }
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return tail512(k, p, hi, lo, &y, data, at, &out, seal) }
     return 0
 }

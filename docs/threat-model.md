@@ -248,9 +248,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   function that holds a cipher by value, in a local or a parameter, is
   a holder itself, so what the cipher's own methods leave below it, in
   its frame and theirs, stays until that function returns. AES-GCM's
-  marked kernels (`seal512`, `open512`, `seal256`, `open256`) are the
+  main kernels (`seal512`, `open512`, `seal256`, `open256`) are the
   exception: the dispatch that calls them holds no secret, so their
   frames are zeroed after each call whoever holds the cipher (#1520).
+  The tail kernel (`tail512`, a message's last 1 to 511 bytes) is not:
+  its dispatch holds a secret, so its frame waits, as the cipher
+  methods' do, for the holder's return.
   A loop that keeps a cipher for a connection's life keeps the rest of
   that residue as long. A moved secret leaves no copy behind it: the
   move wipes its source on both backends, and on the C backend at -O2
