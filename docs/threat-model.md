@@ -295,6 +295,14 @@ By promise, the timing tests in the table. Beyond them, by kind:
   a test of 32 rounds the mark was lost in 1 on one worker and in 17
   under C and 25 under LLVM on four. Since #1723 the mark follows the
   task and none is lost (docs/secrets.md, step 11).
+- **A package-level secret `let` is never wiped.** It lives in static
+  storage for the program's whole run (docs/secrets.md, "Ownership,
+  and the wipe"), and the checker accepts it, so a program that keeps a
+  key in one keeps it in memory until the process ends. std's four,
+  `sha3.hash` and its three widths, hold a fresh hasher's zero state
+  and never a key; one test holds FIPS 204's all-zero signing
+  randomness (#1795). Whether a kernel body run on `gpu.cpu()` may read
+  such a `let` is still open with the user.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting
