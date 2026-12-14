@@ -107,10 +107,14 @@ func TestAesGcmFrames(t *testing.T) {
 }
 
 // TestAesGcmO2 runs std/crypto/aesgcm's and aesgcm_hw's tests whole at
-// -O2, on both backends and on each kernel width the machine has, as
-// -ct builds them (optLevel): the LLVM backend's test binary was -O1 in
-// either mode until #1697, and is in a fast build still, so a fault
-// that only -O2 shows went unseen. The LLVM backend's bridges once
+// -O2, on both backends and on each kernel width the machine has: a
+// release build, which is -O2 on both since #1697 (optLevel). The LLVM
+// backend's test binary was -O1 in either mode until then, and is in a
+// fast build still, so a fault that only -O2 shows went unseen. It
+// takes no constant-time verdict, which -ct would: a timing read on a
+// shared runner is noise (|t| = 10.1 against 10 on CI's arm64 runner,
+// failing #1761), and those verdicts stay with the -ct runs made in a
+// quiet window. The LLVM backend's bridges once
 // passed the 512-bit kernels' Keys and Powers by value, structs of
 // 64-byte vectors from a function without AVX-512 into one with it,
 // and eighteen of the package's tests crashed (#608 step 12, part 9).
@@ -140,7 +144,7 @@ func TestAesGcmO2(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%s/DEOX_CPU=%s", backend, pkg, mask), func(t *testing.T) {
 					t.Setenv("DEOX_CPU", mask)
 					var out strings.Builder
-					res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, CT: true, Backend: backend}, filepath.Join(std, pkg), &out)
+					res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, Mode: "release", Backend: backend}, filepath.Join(std, pkg), &out)
 					if err != nil {
 						t.Fatalf("%v\n%s", err, out.String())
 					}
