@@ -1296,20 +1296,26 @@ Each step stands alone, with its own test:
     - Under LLVM at `-O2`, once the last owner is dropped, none is left
       in the live frames of the stack: the temporaries are the IR's,
       and wiped.
-    - On the C backend at `-O2`, the same holds of a move into `drop`,
-      into a function and by a return: an owned parameter whose type
-      holds a secret is passed by address (below), so no by-value
-      argument's area is left to copy into. This is checked with gcc 13
-      (CI's) and with gcc 16 and clang 23, neither of which kept these
-      copies before; clang 18 and 20 as the C compiler are not (no CI
-      job builds the C backend with clang).
-    - The C compiler's other copies are its own: clang at `-O2`, a
-      compound literal (`Some(c)`, a struct literal) and a channel
-      send's value may keep a copy in the holder's frame until it
-      returns; at `-O0` every compiler does; gcc 16 at `-O2` keeps
-      none. So for those moves the C backend does not promise clean
-      frames once the last owner is dropped: those copies are the
-      scrub's, when the holder returns (#1509 stays open for them).
+    - On the C backend at `-O2`, the same holds of every move: an owned
+      parameter whose type holds a secret is passed by address
+      (below, step 1), and the temporary a compound literal
+      (`Some(c)`, a struct literal), a channel receive or a call's
+      result is built in is wiped where the statement ends once its
+      value has moved on (step 2, `ownedTemp` and `resultTemp` in
+      body.go). `TestSecretMoveLeavesNothing` and `TestSecretBoxMoves`
+      hold every move and every box to it under C at `-O2`, on CI's
+      gcc 13 and its clang leg, and here with gcc 16 and clang 23.
+    - Outside the temporaries, two kinds of copy are the compilers'
+      own. A builtin takes the value by value (`List.push`,
+      `sync.frozen`, `sync.mutex`, a `Mutex`'s `swap`), and a C
+      compiler may keep that argument's area; the compilers above do
+      not, and step 3 is to pass these by address too. And a
+      secret-holding value returned by value goes through return
+      slots the compilers make, one in the caller's frame, which
+      both backends keep (#1624: `curve25519`'s `fe_is_negative`
+      reads an element of the array a call returns). At `-O0` every C
+      compiler keeps copies of its own. All of these are the scrub's,
+      when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
       `List`'s buffer at its drop (step 4).
 
@@ -1347,6 +1353,16 @@ Each step stands alone, with its own test:
     then 6210 and 26142 then 26012 (-0.4 to -2.6 per cent). AES-GCM, which
     moves no such value, is unchanged (317, 319). The LLVM backend's
     code is unchanged. The figures and their spread are on #1509.
+
+    *Step 2's price*, the wipes of the temporaries a literal or a
+    call's result is built in, measured on 2026-12-14 against the
+    build before it (`deox build -release`, instructions an
+    operation): on the C backend chacha20poly1305's seal and open 1.6
+    to 1.7 per cent more at 64 bytes and 0.5 to 0.6 at 511 and 1400,
+    HMAC-SHA256 1.3, HKDF-SHA256 1.6, HPKE's open 0.2; PBKDF2, ML-KEM,
+    AES and AES-GCM the same. Under LLVM, whose temporaries were wiped
+    already, only what the C helpers it links do: HMAC 0.8 and HKDF
+    1.1 per cent more.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
     an `extern "c"` function take their parameters by value: there only
