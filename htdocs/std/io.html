@@ -245,8 +245,12 @@ A match asks e.kind.</p>
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as text: &#34;open /nope/missing.txt: not found&#34;, the
 operation and the path before the kind&#39;s text, or the kind&#39;s text
-alone when the error names neither. A call of two paths shows both,
-&#34;rename /a/x /b/y: not found&#34;.</p>
+alone when the error names no operation. A call of two paths shows
+both, &#34;rename /a/x /b/y: not found&#34;. An operation with an empty path
+shows it as &#34;&#34;, open &#34;&#34;: not found: every call std makes that names
+its operation names a path, so an empty one was given as &#34;&#34;. An
+error a program makes for something that has no path, a stream
+read say, leaves op empty too, and is shown as its kind alone.</p>
 <p>The path is shown as given when it is plain text, and as a deox
 string literal when it holds a control character (C0, DEL, C1, or a
 bidirectional control that reorders a line as shown), a byte that
