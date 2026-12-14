@@ -540,6 +540,82 @@ width's kernels ran under the instrument.
 - **Unsafe code.** A raw read through `*Secret[T]` gives a secret.
   `unsafe` changes what is memory-safe, not what is secret.
 
+## What the residue tests cover
+
+The residue tests in internal/cgen compile a small program, let a
+value that holds a key flow one way, and read the process's memory
+(/proc/self/mem) for the key's words. "Returned" is what is left
+anywhere, live frames, the stack below them and the heap, once the
+function that held the value has returned and its scrub has run;
+"live" is what is left in the frames still running once the value's
+last holder is gone, held at -O2 where it is held. Each runs both
+backends at -O0 and -O2. The table is the map of which test holds which
+flow, by the value's shape: a scalar `Secret[T]`; a trivial aggregate
+(an array of secrets, a struct of `@secret` words with nothing to
+drop); a value with something to drop; an Option or a Result of one.
+"logged" is a stage whose count is logged and not yet held; "none" is
+a flow no test measures. The map is of these flow tests; beside it, two
+tests hold one package's code whole: TestAesGcmFrames (internal/testrun)
+scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
+powers and the plaintext, under every CPU mask, on both backends in
+fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
+the plaintext in freed heap blocks.
+
+| flow | scalar | trivial aggregate | with a drop | Option / Result |
+|---|---|---|---|---|
+| bound by let | StackScrub (dead stack) | ResultSlot let: returned, live | MoveLeavesNothing drop: returned, live | ResultSlot or, iflet: returned, live |
+| assigned over an old value | none | ResultSlot assign, alias: returned, live | none | DropWipesInPlace field, payload: the place |
+| moved | none | (a copy) | MoveLeavesNothing, eight moves: returned, live, source | MoveLeavesNothing option: returned, live, source |
+| lent, a borrow bound by let | none | LentLets keys, array: returned; live under LLVM | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
+| returned | none | ResultSlot, eleven shapes: returned, live | MoveLeavesNothing return: returned, live | ResultSlot or, try, iflet: returned, live |
+| returned through a fn value | none | ResultSlot value: returned; live logged | none | none |
+| a user enum's payload | none | Flows enum: logged | none | none |
+| passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: logged |
+| passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: logged |
+| a closure's argument | none | Flows closure_arg: logged | MoveInExpressions, a closure's body: source | none |
+| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure: logged | none |
+| captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: logged | none |
+| sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: logged |
+| received | Flows scalar_chan: logged | Flows recv: logged | MoveLeavesNothing channel: returned, live | Flows option_chan: logged |
+| received in a select | none | Flows select: logged | Flows cipher_select: logged | none |
+| iterated | none | LentLets keys, BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
+| matched, destructured | none | LentLets array: returned | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
+| `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
+| an interface method | none | Flows iface: logged | Flows cipher_iface: logged | none |
+| a generic at the type | none | Flows generic: logged | GenericWipes: the wipe log | none |
+| a List, a Map | none | CellsWiped list: returned; CollectionWipes: the wipe log | MoveLeavesNothing list, LentLets map: returned, live | none |
+| a tuple | none | ResultSlot tuple: returned, live | none | none |
+| an array element | none | BoxMoves index: returned; live under C | none | none |
+| a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
+| a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
+| a package-level let | none | none | none | none |
+| `@export`, `extern` | none | none | (not representable in C) | |
+| a gpu kernel's argument | | KernelEnvWiped: the heap | | |
+
+"Flows" is TestSecretFlows, which measures the flows the others left
+out and logs both counts; "ByValue" TestSecretByValue; "ClosureScrubbed"
+TestSecretClosureScrubbed. What they found
+on 2026-12-14, once main had #1713, #1716, #1722 and #1723: nothing is
+left anywhere once the holder has returned, in any flow above, under gcc
+or clang as cc. Live at the end of the function at -O2, whole copies
+are left by a value received (from a channel, in a select), by a
+closure that captures a value with something to drop, and by an
+interface method's argument, on both backends; under C, by an Option
+passed to a function (gcc) and by a closure's argument and a generic
+(clang). The scrub takes them when the function returns.
+
+Two stages are left out of the live-frames assertion, as their tests'
+comments say, without their output logging it: TestSecretLentLets'
+keys and array under C at -O2 (push's by-value argument for a trivial
+value stays in the frame, which #1722 since removed), and
+TestSecretBoxMoves' index and slice under LLVM (return slots, #1624).
+TestSecretMoveInExpressions checks the place a value was moved from
+and that it arrived whole, not the frames after. A task that parks
+while it holds a secret keeps its scrub mark across parks and workers
+(TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
+words it leaves. No test measures a package-level let, the `@export` and
+`extern` boundary, or a gpu kernel's frames.
+
 ## Alternatives not taken
 
 - **Operators that wrap on secrets.** `+` on a `Secret[u64]` could
@@ -1406,15 +1482,27 @@ Each step stands alone, with its own test:
     - Under LLVM at `-O2`, once the last owner is dropped, none is left
       in the live frames of the stack: the temporaries are the IR's,
       and wiped.
-    - On the C backend at `-O2`, the same holds of every move: an owned
+    - On the C backend at `-O2`, the same holds of the moves tested: an owned
       parameter whose type holds a secret is passed by address
       (below, step 1), and the temporary a compound literal
       (`Some(c)`, a struct literal), a channel receive or a call's
       result is built in is wiped where the statement ends once its
       value has moved on (step 2, `ownedTemp` and `resultTemp` in
       body.go). `TestSecretMoveLeavesNothing` and `TestSecretBoxMoves`
-      hold every move and every box to it under C at `-O2`, on CI's
-      gcc 13 and its clang leg, and here with gcc 16 and clang 23.
+      hold their eight moves and every box to it under C at `-O2`, on
+      CI's gcc 13 and its clang leg, and here with gcc 16 and clang 23;
+      `TestSecretFlows` holds a value received from a channel or picked
+      by `select` to it on both backends at `-O0` and `-O2` since #1738
+      (#1725), whose Option, slot and binding were left before.
+    - Still open, found on 2026-12-14 (#1725), each zeroed when the
+      holder returns: at `-O2`, a value with something to drop captured
+      by a closure leaves 59 of a 60-word key's words in the holder's
+      live frames on both backends; a plain struct of secrets passed
+      through an interface method 118 on the C backend and 59 under
+      LLVM; and single copies under one C compiler, 59 words each, an
+      `Option` passed by value under gcc 16, and a closure's argument, a
+      generic at a secret type and a cipher through an interface method
+      under clang 23 (`TestSecretFlows`, which logs them).
     - A builtin whose body the generator writes from a template
       (`List.push`, `Map.insert`, `sync.frozen`, `sync.mutex`, a
       `Mutex`'s `swap`, `drop`) takes such an owned value by address
