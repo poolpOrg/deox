@@ -16,9 +16,7 @@ import (
 // on both backends at -O0 and -O2. Where TestOperandsEvaluated asks
 // whether an operand runs, this asks when. Each operand and each drop
 // prints a tag; a case's expected tags are written from the rule that
-// orders them, not read from a run. A case the SPEC leaves open is
-// marked open: its output is logged per backend and not held, and
-// the backends must still agree with each other.
+// orders them, not read from a run.
 //
 // In a case, # stands for the case's number, so #1 is the tag of its
 // first operand: case 12's #1 is 121. Tags are "e N" for an operand
@@ -210,13 +208,12 @@ func orderExprs() []orderExpr {
 
 // orderStmt is a case of statements: decls go at package level, ret is
 // the case function's result type, its body is body, and want is its
-// tags. open marks an order the SPEC does not fix.
+// tags.
 type orderStmt struct {
 	name string
 	ret  string
 	body string
 	want []string
-	open bool
 }
 
 func orderStmts() []orderStmt {
@@ -258,9 +255,10 @@ func orderStmts() []orderStmt {
 		{name: "an if let subject's temporaries through the if", body: "if let Some(_) = opt(use1(mk(#1))) {\n    discard t(#2)\n}\ndiscard t(#3)", want: ordCat(ordMk(1), ordE(2), ordDrop(1), ordE(3))},
 		{name: "a match guard's temporaries", body: "match t(#1) {\n    _ if use1(mk(#2)) > 0 => {\n        discard t(#3)\n    }\n    _ => {}\n}", want: ordCat(ordE(1), ordMk(2), ordDrop(2), ordE(3))},
 
-		// Open: the SPEC says a closure's environment drops what it
-		// captured, not in what order.
-		{name: "a closure's captures", body: "let a = mk(#1)\nlet c2 = mk(#2)\nlet f = fn() -> int => use1(a) + use1(c2)\ndiscard f()\ndiscard t(#3)", want: ordCat(ordMk(1, 2), ordE(3)), open: true},
+		// A closure's environment drops its captures in the order its
+		// body first names them, whatever their declaration order.
+		{name: "a closure's captures", body: "let a = mk(#1)\nlet c2 = mk(#2)\nlet f = fn() -> int => use1(a) + use1(c2)\ndiscard f()\ndiscard t(#3)", want: ordCat(ordMk(1, 2), ordE(3), ordDrop(1, 2))},
+		{name: "a closure's captures, named out of declaration order", body: "let a = mk(#1)\nlet b2 = mk(#2)\nlet c3 = mk(#3)\nlet f = fn() -> int => use1(c3) + use1(a) + use1(b2) + use1(c3)\ndiscard f()\ndiscard t(#4)", want: ordCat(ordMk(1, 2, 3), ordE(4), ordDrop(3, 1, 2))},
 	}
 }
 
@@ -281,7 +279,6 @@ var orderPositions = []struct {
 type orderCase struct {
 	name string
 	want []string
-	open bool
 }
 
 func ordIndent(s string) string {
@@ -340,7 +337,7 @@ func orderProgram() (src string, pkgWant []string, cases map[int]orderCase) {
 		}
 		fmt.Fprintf(&decls, "fn case_%d()%s {\n%s}\n\n", n, ret, ordIndent(num(s.body)))
 		call(s.ret)
-		cases[n] = orderCase{name: s.name, want: nums(s.want), open: s.open}
+		cases[n] = orderCase{name: s.name, want: nums(s.want)}
 	}
 	body.WriteString("}\n")
 	return decls.String() + body.String(), pkgWant, cases
@@ -403,59 +400,31 @@ func TestEvaluationOrder(t *testing.T) {
 	needCC(t)
 	t.Parallel()
 	src, pkgWant, cases := orderProgram()
-	// Each build's output of the open cases, to compare across builds.
-	type openRun struct{ build, out string }
-	opens := make(chan openRun, 64)
-	t.Run("builds", func(t *testing.T) {
-		orderBuilds(t, src, func(t *testing.T, build, out string, err error) {
-			if err != nil {
-				t.Fatalf("run: %v\n%s", err, out)
+	orderBuilds(t, src, func(t *testing.T, build, out string, err error) {
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, out)
+		}
+		parts := ordSplitCases(out)
+		if g := strings.Join(parts[0], "\n"); g != strings.Join(pkgWant, "\n") {
+			t.Errorf("start-up (the package-level lets): want\n%s\ngot\n%s", strings.Join(pkgWant, "\n"), g)
+		}
+		keys := make([]int, 0, len(cases))
+		for k := range cases {
+			keys = append(keys, k)
+		}
+		sort.Ints(keys)
+		for _, k := range keys {
+			c := cases[k]
+			g, ok := parts[k]
+			if !ok {
+				t.Errorf("case %d, %s: never ran", k, c.name)
+				continue
 			}
-			parts := ordSplitCases(out)
-			if g := strings.Join(parts[0], "\n"); g != strings.Join(pkgWant, "\n") {
-				t.Errorf("start-up (the package-level lets): want\n%s\ngot\n%s", strings.Join(pkgWant, "\n"), g)
-			}
-			keys := make([]int, 0, len(cases))
-			for k := range cases {
-				keys = append(keys, k)
-			}
-			sort.Ints(keys)
-			for _, k := range keys {
-				c := cases[k]
-				g, ok := parts[k]
-				if !ok {
-					t.Errorf("case %d, %s: never ran", k, c.name)
-					continue
-				}
-				if c.open {
-					t.Logf("case %d, %s (open in the SPEC): %q", k, c.name, g)
-					opens <- openRun{build, fmt.Sprintf("%d %q", k, g)}
-					if !strings.HasPrefix(strings.Join(g, "\n"), strings.Join(c.want, "\n")) {
-						t.Errorf("case %d, %s: want it to start %q, got %q", k, c.name, c.want, g)
-					}
-					continue
-				}
-				if strings.Join(g, "\n") != strings.Join(c.want, "\n") {
-					t.Errorf("case %d, %s: want %q, got %q", k, c.name, c.want, g)
-				}
-			}
-		})
-	})
-	close(opens)
-	byCase := map[string][]string{}
-	for r := range opens {
-		k := strings.SplitN(r.out, " ", 2)[0]
-		byCase[k] = append(byCase[k], r.build+" "+r.out)
-	}
-	for k, runs := range byCase {
-		first := strings.SplitN(runs[0], " ", 2)[1]
-		for _, r := range runs[1:] {
-			if strings.SplitN(r, " ", 2)[1] != first {
-				t.Errorf("open case %s: the builds disagree: %q", k, runs)
-				break
+			if strings.Join(g, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("case %d, %s: want %q, got %q", k, c.name, c.want, g)
 			}
 		}
-	}
+	})
 }
 
 // TestPanicOrder: a panic in the middle of an expression. What ran

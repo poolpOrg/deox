@@ -866,6 +866,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  crypto-frames:
+    name: std/crypto's frames (TestCryptoFrames)
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    needs: changes
+    # internal/testrun's TestCryptoFrames (scripts/test.sh,
+    # job_crypto_frames): eight crypto packages' frame tests, each built
+    # under its CPU masks, both backends and both modes, 5 to 7 minutes,
+    # with gcc as cc (#1773; with clang as cc it is in the C half's
+    # clang-as-cc leg). It ran in the fast job's third
+    # shard on every pull request; here it runs for the ones the ct_msan
+    # filter selects (std/crypto, std/crypto/internal/frames, the compiler
+    # and internal/testrun) and on every push to main, at the same time
+    # as the other jobs, on GitHub's runners.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: crypto-frames
+      - uses: ./.github/actions/apt
+        with:
+          name: crypto-frames
+          packages: gcc clang libssl-dev
+      - run: scripts/test.sh ci-job crypto-frames
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-crypto-frames-log
+          path: test-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   cpu-masks:
     name: the CPU's kernels with features taken away (${{ matrix.part }})
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.cpu_masks != 'false' }}
@@ -1558,7 +1593,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

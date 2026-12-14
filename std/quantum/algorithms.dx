@@ -5,7 +5,7 @@ import "math/complex"
 
 /// The relative phase diag(1, exp(i theta)), in radians. Unlike rz,
 /// it leaves |0> unchanged; this difference matters under a control.
-pub fn phase(theta: float) -> Gate {
+@noalloc @noblock pub fn phase(theta: float) -> Gate {
     return Gate{ a: real(1.0), b: real(0.0), c: real(0.0), d: complex.rect(1.0, theta) }
 }
 

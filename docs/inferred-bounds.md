@@ -194,7 +194,8 @@ Each is a PR that only accepts what was refused, until the last two.
 
 ## Open questions, for the user
 
-1. **Is a method call on a bare `T` inferred?** SPEC §3.1 says so; the
+1. **Is a method call on a bare `T` inferred?** *Decided (A), 2026-12-14:
+   SPEC §3.1 corrected, ok/err boundswritten.dx.* SPEC §3.1 said so; the
    checker's own note says an interface bound stays written.
    (A, recommended) An interface bound stays written, on private
    functions too, and SPEC is corrected: a bound with no name cannot
@@ -202,8 +203,9 @@ Each is a PR that only accepts what was refused, until the last two.
    methods does this function need of T" is the question an interface
    answers. (B) Inferred, as SPEC has it: part 3.
 2. **May a private function leave `[T]` out** where its parameters'
-   types name it (`fn first(xs: List[T]) -> T`)? SPEC says so and it
-   is not built. (A, recommended) No, and SPEC is corrected: a name
+   types name it (`fn first(xs: List[T]) -> T`)? *Decided (A),
+   2026-12-14: SPEC §3.1 corrected, err/boundswritten.dx.* SPEC said so
+   and it is not built. (A, recommended) No, and SPEC is corrected: a name
    that is a type parameter because nothing else is called that is
    one typo from an "undefined type" becoming a generic function.
    (B) Yes: part 4.

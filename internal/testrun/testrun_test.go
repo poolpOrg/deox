@@ -586,7 +586,7 @@ func TestStdPackagesEffects(t *testing.T) {
 	}
 	const root = "../../std"
 	tested, _ := stdPackages(t, root)
-	declares := map[string]bool{"prelude": true, "math": true, "strings": true, "encoding/binary": true, "sync": true, "atomic": true}
+	declares := map[string]bool{"prelude": true, "math": true, "strings": true, "encoding/binary": true, "sync": true, "atomic": true, "math/complex": true, "math/random": true, "quantum": true, "quantum/owned": true}
 	_, err := exec.LookPath("clang")
 	for _, pkg := range tested {
 		backends := []string{"c"}

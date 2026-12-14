@@ -1,0 +1,26 @@
+// The bounds a private function keeps written (SPEC §3.1, #608 step
+// 14): an interface bound for a method called on a T, and numeric or
+// field on a function that divides, numeric dividing each instance as
+// its own type does.
+
+interface Named {
+    fn name() -> string
+}
+
+struct Dog {
+    n: string
+}
+
+fn (d: Dog) name() -> string => d.n
+
+fn show[T: Named](x: T) -> string => x.name()
+
+fn half[T: numeric](x: T, y: T) -> T => x / y
+
+fn ratio[T: field](x: T, y: T) -> T => x / y
+
+fn halved[T](x: T, y: T) -> T => x / y
+
+fn main() {
+    println(f"{show(Dog{ n: "rex" })} {half(7, 2)} {half(7.0, 2.0)} {ratio(7.0, 2.0)} {halved(1.0, 4.0)}")
+}

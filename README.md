@@ -275,7 +275,7 @@ tree-sitter grammar, are in [`editors/`](editors/README.md). They use
 ## More
 
 - [docs/quantum-safety.md](docs/quantum-safety.md): `quantum/owned` provides
-  move-only simulated registers with exclusive operations and consuming readout.
+  move-only simulated registers, unitary program capabilities and checked effects.
 
 - [docs/implementation.md](docs/implementation.md): the layout of the
   repository and the status of each part, plus debugging, profiling,

@@ -22,6 +22,9 @@ func (g *Gen) genKernelRun(x *ast.CallExpr, kr *checker.KernelRun, consume bool)
 	ci := g.info.Calls[x]
 	kinst := g.instance(kr.Kernel, nil)
 	ks := kinst.sig
+	if err := kernelNoSecret(kr.Kernel.Name(), ks); err != nil {
+		g.errorf("internal: %v", err)
+	}
 	dev := g.tmp("kd")
 	g.w("%s %s = %s;", g.cType(g.typeOf(ci.Recv)), dev, g.genExpr(ci.Recv, false))
 	n := g.tmp("kn")
@@ -187,18 +190,25 @@ func (g *Gen) cpuGroups(kr *checker.KernelRun, kinst *fnInst, dev, n, r string, 
 	g.w("}")
 	g.w("dx_gpu_group_run(%d, %s, %s, sizeof *%s);", size, thunk, e, e)
 	// The environment holds a copy of each argument a lane is given by
-	// value, a Secret[T] or a struct with a @secret field among them,
-	// which the checker allows a kernel (kernelScalar): wiped before it
-	// goes back to the allocator, as a closure's is (#1636).
-	for i := 1; i < len(ks.Params); i++ {
-		if tiles[i] == "" && types.StoresSecret(ks.Params[i].Type) {
-			g.w("dx_rt_wipe(%s, %d * sizeof *%s);", e, size, e)
-			break
-		}
-	}
+	// value, and is freed as it is: no argument holds a secret, which
+	// the checker refuses a kernel (#1636) and kernelNoSecret asserts.
 	g.w("free(%s);", e)
 	g.w("}")
 	g.w("}")
+}
+
+// kernelNoSecret asserts what the checker holds a kernel to: none of
+// its parameters holds a secret (checker.KernelParamSecret, #1636). The
+// arguments are copied where nothing wipes them, an environment on the
+// heap on gpu.cpu() and a device's memory, so a hole in the checker
+// fails the build here rather than compiling.
+func kernelNoSecret(name string, sig *types.Signature) error {
+	for _, p := range sig.Params {
+		if checker.KernelParamSecret(p.Type) {
+			return fmt.Errorf("the kernel %s's parameter %s, a %s, holds a secret, which the checker refuses a kernel (#1636)", name, p.Name, p.Type)
+		}
+	}
+	return nil
 }
 
 // groupThunk writes, once a kernel, what a task of gpu.cpu()'s group

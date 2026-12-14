@@ -60,6 +60,23 @@ fn var_free(i: int) -> int {
 @kernel fn returns(i: int) -> f32 { return 1.0 }             // ERROR "a kernel returns nothing, and returns returns a value of type f32"
 @kernel fn generic[T](i: int, xs: []T) { }                   // ERROR "a kernel is not generic"
 @kernel fn named(i: int, s: string) { }                      // ERROR "s is a string, and a kernel's parameters are numbers"
+
+// A secret is never a kernel's argument (#1636): a Secret, a lane type
+// of them, a @c struct with a @secret field, an array of them, a buffer
+// of any of them, a group workspace of them.
+@c struct SecretPair {
+    @secret
+    k: u32
+    n: u32
+}
+
+@kernel fn sec_scalar(i: int, k: Secret[u32], ys: mut []u32) { }                // ERROR "k is a Secret[u32], which holds a secret, and a secret is never a kernel's argument"
+@kernel fn sec_lanes(i: int, k: Simd[Secret[u8], 16], ys: mut []u32) { }        // ERROR "k is a Simd[Secret[u8], 16], which holds a secret"
+@kernel fn sec_struct(i: int, k: SecretPair, ys: mut []u32) { }                 // ERROR "k is a SecretPair, which holds a secret"
+@kernel fn sec_array(i: int, k: [4]Secret[u8], ys: mut []u32) { }               // ERROR "k is a [4]Secret[u8], which holds a secret"
+@kernel fn sec_buffer(i: int, ks: []Secret[u32], ys: mut []u32) { }             // ERROR "ks is a []Secret[u32], which holds a secret"
+@kernel fn sec_out(i: int, ks: mut []SecretPair) { }                            // ERROR "ks is a mut []SecretPair, which holds a secret"
+@kernel(workgroup: 4) fn sec_group(i: int, ys: mut []u32, t: group [4]Secret[u32]) { } // ERROR "which holds a secret, and a secret is never a kernel's argument"
 @kernel fn mut_scalar(i: int, x: mut f32) { }                // ERROR "a kernel's mut parameter is a buffer, a mut []T"
 @kernel fn strings_buffer(i: int, xs: []string) { }          // ERROR "xs is a []string, and a kernel's buffer holds numbers"
 struct Holder { k: int }

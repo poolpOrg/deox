@@ -288,12 +288,17 @@ fn main() {
 // into a temporary of the statement's, wiped where the statement ends;
 // that the C compiler builds the result there and keeps no copy of its
 // own is held by this test under the compilers it runs with, not by
-// construction (#1624). Under C at -O0 a word is left that is no
-// result's: the last word a stage's check read, in the index stage's
-// declassified local. Under LLVM every level is held: the word -O0 left
-// lay in the frame of the C bridge the IR calls scan through, a slot it
-// never writes, which the scan counts as its own since #1771. Linux
-// only, as TestStackScrub.
+// construction (#1624). Every stage is held at every level on both
+// backends but one: under C at -O0 the index stage leaves one word that
+// is no result's, key word 59, the last its check read, in a scalar
+// temporary of the check's own (a Secret of a number is not wiped copy
+// by copy; its frame is, once the stage returns, which is held). Found
+// at rbp-0x440 of index_stage's body under gcc 16 and clang 23: the
+// value declassify returned; with the xor declassified instead, the
+// element's copy, which C at -O0 still makes. Under LLVM, the word -O0
+// left lay in the frame of the C bridge the IR calls scan through, a
+// slot it never writes, which the scan counts as its own since #1771.
+// Linux only, as TestStackScrub.
 func TestSecretResultSlot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -311,7 +316,9 @@ func TestSecretResultSlot(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^(\w+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^(\w+) returned (\d+) (\d+) (\d+)$`)
-	check := func(t *testing.T, bin string, framesClean bool) {
+	// held says which stages' live frames must be clean at the stage's
+	// end: every one, but the index stage under C at -O0 (above).
+	check := func(t *testing.T, bin string, held func(stage string) bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
@@ -324,10 +331,10 @@ func TestSecretResultSlot(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
 				}
-				if framesClean && live != 0 {
+				if held(m[1]) && live != 0 {
 					t.Errorf("%s: once the value's holder is gone, %d of the key's words are left in the live frames", m[1], live)
 				} else if live != 0 {
-					t.Logf("%s: %d of the key's words left in the live frames (not held here)", m[1], live)
+					t.Logf("%s: %d of the key's words left in the live frames, in a scalar temporary of the check (not wiped copy by copy; held once returned)", m[1], live)
 				}
 				seen++
 				continue
@@ -352,7 +359,7 @@ func TestSecretResultSlot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2")
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), func(stage string) bool { return level == "-O2" || stage != "index" })
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -363,7 +370,7 @@ func TestSecretResultSlot(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), true)
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), func(string) bool { return true })
 		})
 	}
 }
