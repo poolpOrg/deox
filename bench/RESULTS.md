@@ -13,6 +13,19 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-14, dot in cycles: before #1614, after it, after #1625
+
+The two entries below gave instruction counts. These are cycles, from a quiet machine on 2026-12-14: the load under 2, no other build or test, the three builds of each backend run back to back. Each figure is cycles per element, the mean of the three products (f16, bf16 and f32), the median of five whole runs of 30,000 repetitions.
+
+| | before #1614 | after #1614 | after #1625 |
+|---|---:|---:|---:|
+| C backend | 4.19 | 2.48 | 2.48 |
+| LLVM backend | 3.94 | 3.34 | 2.71 |
+
+- **C:** the eight-accumulator loop with its checks proven away (#1614) takes 41% fewer cycles.
+- **LLVM:** #1614 took 15% off, and keeping `acc` out of the frame (#1625) another 19%: 31% in all. Both backends' `dot_f32` and `dot_bf16` now run packed.
+- **The noise floor:** in the same window, two builds of the AES-GCM kernels whose code differs by at most one instruction differed by up to 8% in some cells, from code layout alone. Read a difference of a few per cent here with that in mind. These are 41 and 31.
+
 ## 2026-12-14, dot under the LLVM backend: the accumulators out of the frame (#1612)
 
 The entry below left the LLVM backend scalar on bench/dot's eight-accumulator loop: `acc` lived in the function's one frame, which the panic for unequal lengths makes escape. The LLVM backend now gives an alloca of its own to an aggregate the panic handler never reads: trivial, holding no secret, in a function with no `defer` or `onexit`. A vector already had one. `acc` then stays in registers, and `dot_f32` and `dot_bf16` run packed `mulps` and `addps` under LLVM as under C. A secret stays in the frame, where the wipes and the scrub expect it.
@@ -46,7 +59,7 @@ Exact instructions per element, the mean of the three products, one runtime work
 | C backend | 23.3 | 15.8 |
 | LLVM backend | 18.6 | 18.1 |
 
-Cycles are to be measured on a quiet machine.
+Cycles: the entry "dot in cycles" above.
 
 ## 2026-12-13, a native binary's size: what a hello world carries
 

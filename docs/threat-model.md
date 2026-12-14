@@ -237,11 +237,15 @@ By promise, the timing tests in the table. Beyond them, by kind:
   no promise about the stack. The scrub runs where a function that holds a secret
   returns to one that holds none, not after each call it makes: a
   function that holds a cipher by value, in a local or a parameter, is
-  a holder itself, so what each `seal` or `open` it calls leaves below
-  it stays until that function returns. A loop that keeps one for a
-  connection's life keeps that residue as long, as it keeps a moved
-  secret's copies (#1509); one that holds the cipher by `ref`, as QUIC
-  does, is scrubbed after each call.
+  a holder itself, so what the cipher's own methods leave below it, in
+  its frame and theirs, stays until that function returns. AES-GCM's
+  marked kernels (`seal512`, `open512`, `seal256`, `open256`) are the
+  exception: the dispatch that calls them holds no secret, so their
+  frames are zeroed after each call whoever holds the cipher (#1520).
+  A loop that keeps a cipher for a connection's life keeps the rest of
+  that residue as long, as it keeps a moved secret's copies (#1509);
+  one that holds the cipher by `ref`, as QUIC does, is scrubbed after
+  each call.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting
