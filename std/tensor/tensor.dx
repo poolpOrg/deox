@@ -757,10 +757,14 @@ fn matmul_any[T: numeric](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
 }
 
 // row[j] + x * by[j] into row[j], for each j of row; by is as long.
+// The test of the lengths is what proves by[j] in bounds to deox's
+// checker (SPEC §2.6, two lengths tested equal), so the loop carries no
+// check in the C either backend compiles, whatever that compiler
+// proves itself (#1671).
 fn add_scaled[T: numeric](row: mut []T, x: T, by: []T) {
-    let ys = by[..row.len()]
+    if by.len() != row.len() { panic("add_scaled: the rows differ in length") }
     for j in 0..row.len() {
-        row[j] = row[j] + x * ys[j]
+        row[j] = row[j] + x * by[j]
     }
 }
 
