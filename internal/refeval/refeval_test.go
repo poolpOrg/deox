@@ -12,7 +12,7 @@ const stdRoot = "../../std"
 
 func needCC(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+	if _, err := exec.LookPath(target.HostCCEnv(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
 	}
 }

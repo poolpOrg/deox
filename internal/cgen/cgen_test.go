@@ -69,7 +69,7 @@ func compileCAt(t *testing.T, extra []string, c string, libs ...string) string {
 	// What this machine's system asks of a build, as the driver passes
 	// it (internal/target): nothing on most, a few flags on Windows.
 	host := target.Host()
-	cc := target.HostCC(target.OnPath)
+	cc := target.HostCCEnv(target.OnPath)
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
@@ -126,7 +126,7 @@ func underASan() bool {
 }
 
 func needCC(t *testing.T) {
-	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
+	if _, err := exec.LookPath(target.HostCCEnv(target.OnPath)); err != nil {
 		t.Skip("no C compiler")
 	}
 }
@@ -2324,7 +2324,7 @@ func TestSeparateCompilation(t *testing.T) {
 			for _, l := range Links(info) {
 				args = append(args, "-l"+l)
 			}
-			if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+			if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 				t.Fatalf("cc: %v\n%s", err, out)
 			}
 			out, err := exec.Command(filepath.Join(dir, "prog")).Output()
@@ -2405,7 +2405,7 @@ func compileLLVMAt(t *testing.T, level string, extra []string, c, ll string, lib
 	flags = append(flags, macroFlags(envCFlags())...)
 	key := sharedKey("llvm", clangPath(), strings.Join(flags, " "), strings.Join(libs, " "), c, ll)
 	return sharedBuild(t, key, func(dir, bin string) string {
-		rtObj, include, fail := sharedRuntimeObject("cc", flags)
+		rtObj, include, fail := sharedRuntimeObject(target.HostCCEnv(target.OnPath), flags)
 		if fail != "" {
 			return fail
 		}
@@ -2434,7 +2434,7 @@ func compileLLVMAt(t *testing.T, level string, extra []string, c, ll string, lib
 				args = append(args, a)
 			}
 		}
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			return fmt.Sprintf("cc: %v\n%s\n--- generated C ---\n%s", err, out, c)
 		}
 		return ""

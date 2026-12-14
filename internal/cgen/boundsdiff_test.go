@@ -131,7 +131,7 @@ func build(t *testing.T, backend string, info *checker.Info) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return compileCWith(t, target.HostCC(target.OnPath), nil, c)
+		return compileCWith(t, target.HostCCEnv(target.OnPath), nil, c)
 	}
 	c, ll, err := GenerateLLVM(info)
 	if err != nil {

@@ -88,7 +88,7 @@ func TestNegativeIndices(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					bin = compileCWith(t, target.HostCC(target.OnPath), nil, c)
+					bin = compileCWith(t, target.HostCCEnv(target.OnPath), nil, c)
 				}
 				out, err := exec.Command(bin).CombinedOutput()
 				if tc.panic == "" {

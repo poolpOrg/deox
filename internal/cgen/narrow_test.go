@@ -84,7 +84,7 @@ func TestNarrowNeedsNo128(t *testing.T) {
 	if string(out) != narrowWant {
 		t.Errorf("got:\n%s\nwant:\n%s", out, narrowWant)
 	}
-	no128 := compileCWith(t, target.HostCC(target.OnPath), no128Flags, c)
+	no128 := compileCWith(t, target.HostCCEnv(target.OnPath), no128Flags, c)
 	out, err = exec.Command(no128).CombinedOutput()
 	if err != nil || string(out) != narrowWant {
 		t.Errorf("without __int128: %v\n%s\nwant:\n%s", err, out, narrowWant)
@@ -125,7 +125,7 @@ func TestMulFold(t *testing.T) {
 		if def != "" {
 			args = append(args, def)
 		}
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			t.Fatalf("cc %s: %v\n%s", def, err, out)
 		}
 		out, err := exec.Command(bin).CombinedOutput()
