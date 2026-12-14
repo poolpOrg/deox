@@ -1407,7 +1407,8 @@ Each step stands alone, with its own test:
      rest on their frame sizes, not on a scan. Still unmarked, with
      frames over the slack in that build: the SHA family's compression
      functions, curve25519's `fe_mul_np` and `fe_sq_np`, and POLYVAL's
-     `reduce`.
+     `reduce`. Their frame tests, and the marks those show are needed,
+     are #1760.
 
      Their price, in instructions an operation (`deox build -O`,
      AES-128, `DEOX_WORKERS=1`, `perf stat` over 2,000 operations),
