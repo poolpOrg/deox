@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -354,6 +354,12 @@ std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
+# TestCryptoFrames is out of the fast shards: it builds eight crypto
+# packages' frame tests under each CPU mask, backend and mode, 5 to 7
+# minutes (#1773), so with gcc as cc it runs in the crypto-frames job,
+# where the ct_msan filter selects a change, and with clang as cc in the
+# C half's clang-as-cc leg (frames_c_tests).
+crypto_frames='^TestCryptoFrames$'
 # TestCpuKernels, each kernel package under the masks that select its
 # paths one by one (-aes, -clmul, -avx2, -bmi2 and the rest): run by the
 # cpu-masks job on a local runner, which has every feature, and not by
@@ -366,21 +372,21 @@ job_fast() {
 	case "$part" in
 	"")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$cpu_kernels"
+		run_tests fast "$skips_fast" $pkgs -timeout 25m -skip "$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 3") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 3") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
 	"3 3")
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels"
+		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels"
 		;;
 	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
 	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
-	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$cpu_kernels" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames|$cpu_kernels" ;;
 	"4 4")
 		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
 		# shellcheck disable=SC2086 # one word per package
-		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan|$crypto_frames"
 		;;
 	*)
 		echo "the fast job has three or four shards, not SHARD=$SHARD" >&2
@@ -618,6 +624,14 @@ job_cross_targets() {
 	fi
 }
 
+# std/crypto's frame tests beyond AES-GCM (internal/testrun's
+# TestCryptoFrames): what each package's kernels leave in the frames
+# below a call, under every CPU mask, backend and mode, asserted for
+# all eight packages. Out of the fast shards (crypto_frames).
+job_crypto_frames() {
+	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
+}
+
 # std/crypto's tests built at -O2, as deox build compiles a program
 # (deox test -release), with the backend CRYPTO_O2_BACKEND names, c (the
 # default) or llvm: std's tests otherwise run in the fast build, -O0 on
@@ -698,10 +712,11 @@ secret_c_min=10
 # "llvm", TestScrubLeanFrames measures each target and backend), so a
 # run of their own, each test passing at the top and, where it has one,
 # its "c" subtest (#1747: TestStackScrub's control failed under clang;
-# #1752: AES-GCM's frames and heap under clang, c/fast). internal/cgen's
+# #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
+# the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
 scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
-frames_c_tests='TestAesGcmFrames'
+frames_c_tests='TestAesGcmFrames TestCryptoFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 secret_c_clang() {
 	local dir t missing="" tests n status=0 scrub=0 frames=0
@@ -1081,6 +1096,7 @@ run_job() {
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
 	crypto-o2) job_crypto_o2 ;;
+	crypto-frames) job_crypto_frames ;;
 	cpu-masks) job_cpu_masks ;;
 	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;
