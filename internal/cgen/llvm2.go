@@ -1546,8 +1546,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	}
 	params = append(params, "ptr %env")
 	// Prologue: the stack check.
-	probe := l.alloca("i8", 1, "probe")
-	l.stackCheck(probe, "start", l.emit, l.block)
+	l.stackCheck("start", l.emit, l.block)
 	l.block("start")
 	l.emit("@PUSH@")
 	l.savePtr("%env")

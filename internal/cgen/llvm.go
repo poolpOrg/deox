@@ -576,19 +576,28 @@ func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
 	return sum
 }
 
-// stackCheck writes the prologue's check (SPEC §6.1) at probe, the
-// address of an alloca of the frame, going on at label start: deox.h's
+// stackCheck writes the prologue's check (SPEC §6.1) of the stack
+// pointer, going on at label start: deox.h's
 // DX_STACK_CHECK on a hosted target, the stack's mask and the strip
 // check behind it, and deox_free.h's on wasi/wasm32 and none/ARCH,
 // where the host sets the stack's limit and its margin is the one the
 // runtime was compiled with (dx_stack_margin). emit and block write an
 // instruction and start a block, so that the leaf's check, built as
 // text, writes the same.
-func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block func(string)) {
+//
+// The stack pointer is llvm.stacksave's, as the C backend's is
+// __builtin_frame_address(0), not an alloca's address: an alloca whose
+// address is taken is captured, and in the frame it captured every slot
+// with it, which LLVM then kept in memory, stores the panic handler
+// never reads included; and the strong stack protector guards every
+// function with one (#1654).
+func (l *llGen) stackCheck(start string, emit func(string, ...any), block func(string)) {
 	ip := l.intptr()
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
-	p, c := l.tmp(), l.tmp()
-	emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+	l.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
+	sp, p, c := l.tmp(), l.tmp(), l.tmp()
+	emit("%s = call ptr @llvm.stacksave.p0()", sp)
+	emit("%s = ptrtoint ptr %s to %s", p, sp, ip)
 	if l.g.info.Target.FreeRuntime() {
 		floor := l.freeStackFloor(emit)
 		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
@@ -1194,8 +1203,7 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		fn.inlineExits = true
 		l.emit("@LEAF@")
 	} else {
-		probe := l.alloca("i8", 1, "probe")
-		l.stackCheck(probe, "start", l.emit, l.block)
+		l.stackCheck("start", l.emit, l.block)
 	}
 	if !fn.inlineExits {
 		// What a deferred statement reads lives in the frame, where
