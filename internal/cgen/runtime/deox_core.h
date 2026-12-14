@@ -1862,23 +1862,26 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *));
  * returns, as before; only an object deferred is dropped after the
  * rest of the object that reached it, rather than in its middle. The
  * list is per task (per context, in a freestanding build), since a
- * drop may park: a task group's drop joins its tasks. It starts in the
- * task's own storage and grows on the heap only for a structure deeper
- * than the stack, by at most its depth times its fan-out; where that
- * fails, the drop panics for out of memory. A dx_drops is never copied:
- * jobs may point into its own inline_jobs. */
+ * drop may park: a task group's drop joins its tasks. Its first
+ * DX_DROP_INLINE jobs are kept on the stack of the dx_drop_low that
+ * started draining it, which lives as long as the list is used, and is
+ * the task's own stack, which a parked task keeps; the task keeps only
+ * the list's head (#1677: 256 bytes more a task, a hundred thousand of
+ * them, were pages a program touched). It grows on the heap only for a
+ * structure deeper than the stack, by at most its depth times its
+ * fan-out; where that fails, the drop panics for out of memory. */
 typedef void (*dx_drop_fn)(void *obj, uintptr_t a, uintptr_t b);
 typedef struct { dx_drop_fn fn; void *obj; uintptr_t a, b; } dx_drop_job;
 #define DX_DROP_INLINE 8
 typedef struct dx_drops {
 	dx_size draining; /* a dx_drop_low is running the list: defer onto it */
 	dx_size depth;    /* on WebAssembly, drops in progress (dx_drop_out) */
-	dx_drop_job *jobs;
+	dx_drop_job *jobs; /* NULL, a draining frame's DX_DROP_INLINE, or the heap's */
 	dx_size n, cap;
-	dx_drop_job inline_jobs[DX_DROP_INLINE];
 } dx_drops;
 void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 void dx_drop_unwound(void);
+void dx_drop_abandoned(void);
 /* fn(obj, a, b): the drop of one heap object, at once, or, where the
  * stack is low, through the list. On WebAssembly each such drop is one
  * call of dx_drop_out, which counts how deep drops are nested, the

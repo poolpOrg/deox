@@ -1,0 +1,54 @@
+// Two chains 3000 long, dropped on two tasks, past the depth at which a
+// WebAssembly drop goes through the list (DX_DROP_DEPTH): each link's
+// items nest, so their drops wait on the list, and every 500th link
+// has an item whose drop parks on a channel that a third task fills.
+// Every drop runs once and every park comes back (#1677). Natively a
+// parked drop may come back on another thread: the counts are atomic.
+import "atomic"
+import "task"
+
+let mut dropped: u64 = 0
+let mut got: u64 = 0
+
+struct Item {
+    park: bool
+    ch: chan int
+    more: Option[ref Item]
+}
+
+fn (i: own Item) drop() {
+    if i.park {
+        let v = (<-i.ch) or 0
+        unsafe { discard atomic.fetch_add(&got, v as u64, atomic.Order.Relaxed) }
+    }
+    unsafe { discard atomic.fetch_add(&dropped, 1, atomic.Order.Relaxed) }
+}
+
+struct Link {
+    next: Option[ref Link]
+    items: List[ref Item]
+}
+
+fn chain(n: int, ch: chan int) -> int {
+    let mut head: Option[ref Link] = None
+    for i in 0..n {
+        let mut items = List[ref Item].with_capacity(3)
+        for k in 0..3 {
+            items.push(ref Item{ park: k == 1 && i % 500 == 0, ch: ch, more: None })
+        }
+        head = Some(ref Link{ next: head, items: items })
+    }
+    return n
+}
+
+fn main() {
+    let ch = chan int(1)
+    let g = task.group()
+    g.start(fn() { discard chain(3000, ch) })
+    g.start(fn() { discard chain(3000, ch) })
+    g.start(fn() {
+        for _ in 0..12 { ch <- 1 }
+    })
+    g.wait()
+    println(f"{dropped} items dropped, {got} parks came back")
+}

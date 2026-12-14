@@ -643,8 +643,8 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 }
 #endif
 
-/* How often a list of deferred drops grew past a task's own storage,
- * in the whole process: what a test reads, through dx_drop_growths, to
+/* How often a list of deferred drops grew past the jobs the drop that
+ * drains it keeps on its stack, in the whole process: what a test reads, through dx_drop_growths, to
  * show that a chain's drop, however deep, allocates nothing. */
 static dx_size dx_drop_grew;
 uint64_t dx_drop_growths(void);
@@ -655,10 +655,7 @@ uint64_t dx_drop_growths(void) { return (uint64_t)__atomic_load_n(&dx_drop_grew,
  * compiled alone. */
 #ifdef DX_DROP_LOW
 static void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
-	if (d->jobs == NULL) {
-		d->jobs = d->inline_jobs;
-		d->cap = DX_DROP_INLINE;
-	}
+	/* jobs is set: a dx_drop_low is draining (dx_drop_low). */
 	if (d->n == d->cap) {
 		/* A structure deeper than the stack, and wide where it is: by
 		 * its depth times its fan-out at most, which is less than the
@@ -668,7 +665,9 @@ static void dx_drop_defer(dx_drops *d, dx_drop_fn fn, void *obj, uintptr_t a, ui
 		dx_drop_job *j = dx_malloc(cap * sizeof *j);
 		if (j == NULL) dx_panic_cstr("out of memory: a drop deeper than the stack had no room to wait");
 		__builtin_memcpy(j, d->jobs, d->n * sizeof *j);
-		if (d->jobs != d->inline_jobs) dx_free(d->jobs);
+		/* The draining frame's own jobs, or a block of the heap's:
+		 * heap blocks are at least twice as large. */
+		if (d->cap != DX_DROP_INLINE) dx_free(d->jobs);
 		d->jobs = j;
 		d->cap = cap;
 	}
@@ -692,12 +691,36 @@ static void dx_drop_reverse(dx_drop_job *j, dx_size n) {
  * (SPEC §2.8); none runs twice, as each is taken off before it runs.
  * With fn NULL (dx_drop_unwound), it runs only what waits. One
  * function, as on WebAssembly each one that calls a drop is
- * instrumented by Asyncify, which a page pays for. */
+ * instrumented by Asyncify, which a page pays for.
+ *
+ * The list's first jobs are this frame's: the frame that finds the list
+ * with none (jobs NULL) lends it local, and takes it back, with any
+ * block the list grew to, when it ends. Every job deferred is deferred
+ * under it, while it drains. dx_drop_unwound, after a panic in a job,
+ * calls here again with the list as the panic left it: its jobs are
+ * still the outer frame's, alive below the panic, which unwinds no
+ * frame before the program ends; that call drains them, and
+ * dx_drop_unwound lets the list go. On WebAssembly a job that parks
+ * keeps local where it is: the task's stack in linear memory, which
+ * the scheduler keeps the task's (deox_tasks.c).
+ *
+ * local is 256 bytes on a 64-bit target, 128 on a 32-bit one, taken
+ * once a list, by its first drop, never by those it defers: well under
+ * the room a low drop runs in, DX_DROP_SLACK above the stack's margin
+ * (32 KiB on a hosted build; 4 KiB above the 8 KiB margin of a
+ * freestanding one, deox_free.h), which is there for a drop method's
+ * frames. */
 static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
 	dx_drops *d = DX_DROPS();
 	if (d->draining) {
 		dx_drop_defer(d, fn, obj, a, b);
 		return;
+	}
+	dx_drop_job local[DX_DROP_INLINE];
+	int lent = d->jobs == NULL;
+	if (lent) {
+		d->jobs = local;
+		d->cap = DX_DROP_INLINE;
 	}
 	d->draining = 1;
 	dx_size mark = fn != NULL ? d->n : 0;
@@ -708,10 +731,11 @@ static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
 		j.fn(j.obj, j.a, j.b);
 		dx_drop_reverse(d->jobs + top, d->n - top);
 	}
-	if (d->n == 0 && d->jobs != d->inline_jobs && d->jobs != NULL) {
-		dx_free(d->jobs);
-		d->jobs = d->inline_jobs;
-		d->cap = DX_DROP_INLINE;
+	if (lent) {
+		/* n is 0: what this frame started, it drained. */
+		if (d->cap != DX_DROP_INLINE) dx_free(d->jobs);
+		d->jobs = NULL;
+		d->cap = 0;
 	}
 	d->draining = 0;
 }
@@ -786,6 +810,29 @@ void dx_drop_unwound(void) {
 	if (!d->draining) return;
 	d->draining = 0;
 	dx_drop_low(NULL, NULL, 0, 0);
+	/* Drained, the list is let go of here: the frame that lent it its
+	 * jobs never returns, and nothing is left pointing into it for the
+	 * frames' cleanups, whose drops lend their own, or for a host that
+	 * goes on after the panic (deox_free.c). */
+	if (d->cap != DX_DROP_INLINE) dx_free(d->jobs);
+	d->jobs = NULL;
+	d->cap = 0;
+}
+
+/* A panic whose cleanups do not run (-DDX_PANIC_NO_CLEANUP, deox_free.c):
+ * what waits on the list is left as the panic left every frame, not
+ * dropped, but the list is let go of, so that a host that goes on after
+ * the panic finds it empty and not draining. Its first jobs were on the
+ * stack of a frame the panic left, which the host's next calls take
+ * over: a drop then deferred onto them would write into those calls'
+ * frames (#1677). A block it grew to is freed. */
+void dx_drop_abandoned(void) {
+	dx_drops *d = DX_DROPS();
+	if (d->jobs != NULL && d->cap != DX_DROP_INLINE) dx_free(d->jobs);
+	d->jobs = NULL;
+	d->n = 0;
+	d->cap = 0;
+	d->draining = 0;
 }
 #endif
 

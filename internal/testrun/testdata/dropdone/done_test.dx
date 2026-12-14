@@ -5,8 +5,9 @@
 // main.
 import "task"
 
-// How often the runtime's list of deferred drops grew past a task's own
-// storage, in the whole process (deox_core.c).
+// How often the runtime's list of deferred drops grew past the jobs the
+// drop draining it keeps on its stack, in the whole process
+// (deox_core.c).
 extern "c" fn dx_drop_growths() -> u64
 
 /// The links dropped so far, and whether the deepest link's guard still
@@ -60,8 +61,8 @@ fn after(n: int) -> string {
 }
 
 // A chain's drop, however deep, defers one link at a time: the list
-// never grows past a task's own storage, so the drop path allocates
-// nothing (#1377).
+// never grows past the jobs on the draining drop's stack, so the drop
+// path allocates nothing (#1377, #1677).
 @test fn a_chain_a_million_deep_allocates_nothing_to_drop() {
     let mut before: u64 = 0
     unsafe { before = dx_drop_growths() }
