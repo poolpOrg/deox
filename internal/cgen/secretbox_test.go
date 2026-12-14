@@ -34,6 +34,77 @@ const secretBoxStages = `
     return (src, bad, scan(b))
 }
 
+@noinline fn frozen_call_stage(b: u64) -> (u64, int, u64) {
+    let mut c = mk(b)
+    discard note(&c)
+    drop(c)
+    let mut bad = 0
+    {
+        let f = sync.frozen(mk(b))
+        bad = wrong(f.get(), b)
+    }
+    return (0, bad, scan(b))
+}
+
+@noinline fn push_call_stage(b: u64) -> (u64, int, u64) {
+    let mut c = mk(b)
+    discard note(&c)
+    drop(c)
+    let mut bad = 0
+    {
+        let mut l: List[Cipher] = []
+        l.push(mk(b))
+        bad = wrong(l.get(0) or panic("none"), b)
+    }
+    return (0, bad, scan(b))
+}
+
+fn words_of(b: u64) -> [60]Secret[u64] {
+    let mut w: [60]Secret[u64] = [60]Secret[u64]{}
+    for i in 0..60 { w[i] = (b | (i as u64)) as Secret[u64] }
+    return w
+}
+
+// An element read out of a call's result, a trivial secret array
+// (curve25519's fe_is_negative reads fe_bytes(x)[0]): the copy it is
+// read from holds all of it, and is wiped where the statement ends
+// (#1624). Under C that leaves the live frames clean at -O2; under LLVM
+// the array's way back through the return keeps copies, and the test
+// holds this stage and the next to clean frames under C alone (#1624).
+@noinline fn index_call_stage(b: u64) -> (u64, int, u64) {
+    let mut c = mk(b)
+    discard note(&c)
+    drop(c)
+    let mut bad = 0
+    for i in 1..60 {
+        if declassify(words_of(b)[i]) != (b | (i as u64)) { bad += 1 }
+    }
+    return (0, bad, scan(b))
+}
+
+fn sum_from(s: []Secret[u64], b: u64, at: int) -> int {
+    let mut bad = 0
+    for i in 0..s.len() { if declassify(s[i]) != (b | ((i + at) as u64)) { bad += 1 } }
+    return bad
+}
+
+// A slice of a call's result, used within its statement: passed to a
+// call, and walked by a for, whose statement ends after the loop. The
+// copy it is a view of is wiped where that statement ends, as an
+// element's is: clean under C at -O2, and under LLVM not yet (#1624).
+@noinline fn slice_call_stage(b: u64) -> (u64, int, u64) {
+    let mut c = mk(b)
+    discard note(&c)
+    drop(c)
+    let mut bad = sum_from(words_of(b)[1..60], b, 1)
+    let mut i = 1
+    for w in words_of(b)[1..60] {
+        if declassify(w) != (b | (i as u64)) { bad += 1 }
+        i += 1
+    }
+    return (0, bad, scan(b))
+}
+
 @noinline fn mutex_stage(b: u64) -> (u64, int, u64) {
     let mut c = mk(b)
     discard note(&c)
@@ -86,14 +157,18 @@ fn mk(b: u64) -> Cipher {
 
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
-    let names = ["frozen", "mutex", "swap", "chan"]
-    for k in 0..4 {
+    let names = ["frozen", "mutex", "swap", "chan", "call", "push", "index", "slice"]
+    for k in 0..8 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (src, bad, live) = match k {
             0 => frozen_stage(bk)
             1 => mutex_stage(bk)
             2 => swap_stage(bk)
-            _ => chan_stage(bk)
+            3 => chan_stage(bk)
+            4 => frozen_call_stage(bk)
+            5 => push_call_stage(bk)
+            6 => index_call_stage(bk)
+            _ => slice_call_stage(bk)
         }
         println(f"{names[k]} source {src} wrong {bad} live {live / 1000000}")
         println(f"{names[k]} returned {scan(bk) / 1000000} {scan(bk) / 1000 % 1000} {scan(bk) % 1000}")
@@ -106,12 +181,14 @@ fn main() {
 // TestSecretMoveLeavesNothing holds the language's own moves to
 // (#1618, #1509): right after the move nothing of the key is left where
 // the value was and it arrives whole, at -O0 and -O2 on both backends;
-// once the holder has returned nothing is left anywhere; and under LLVM
-// at -O2 nothing is left in the live frames once what held it is
-// dropped. A Frozen's get gave a copy of the whole value back by value,
-// and the builtins' parameter was a copy nothing wiped: both left the
-// key in the holder's live frames on every build. Linux only, as
-// TestStackScrub.
+// once the holder has returned nothing is left anywhere; and at -O2, on
+// both backends, nothing is left in the live frames once what held it
+// is dropped. A Frozen's get gave a copy of the whole value back by
+// value, and the builtins' parameter was a copy nothing wiped: both
+// left the key in the holder's live frames on every build (#1618). The
+// value swap returns, a call's result taken by a let, kept a copy under
+// C in the temporary it came back in, until #1509 step 2 wiped it.
+// Linux only, as TestStackScrub.
 func TestSecretBoxMoves(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -129,7 +206,9 @@ func TestSecretBoxMoves(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^(\w+) source (\d+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^(\w+) returned (\d+) (\d+) (\d+)$`)
-	check := func(t *testing.T, bin string, framesClean bool) {
+	// llvm says the build is the LLVM backend's: the index and slice
+	// stages' frames are held under C alone (below).
+	check := func(t *testing.T, bin string, framesClean, llvm bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
@@ -146,7 +225,7 @@ func TestSecretBoxMoves(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
 				}
-				if framesClean && live != 0 {
+				if framesClean && live != 0 && !(llvm && (m[1] == "index" || m[1] == "slice")) {
 					t.Errorf("%s: once what held it is dropped, %d of the key's words are left in the live frames", m[1], live)
 				}
 				seen++
@@ -161,8 +240,8 @@ func TestSecretBoxMoves(t *testing.T) {
 			}
 			t.Fatalf("unexpected line %q in:\n%s", l, out)
 		}
-		if seen != 8 {
-			t.Fatalf("%d lines of 8:\n%s", seen, out)
+		if seen != 16 {
+			t.Fatalf("%d lines of 16:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {
@@ -172,7 +251,7 @@ func TestSecretBoxMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), false)
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2", false)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -183,7 +262,7 @@ func TestSecretBoxMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2")
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2", true)
 		})
 	}
 }

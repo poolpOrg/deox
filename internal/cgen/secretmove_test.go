@@ -237,12 +237,12 @@ func secretMoveProbe(t *testing.T, c string) string {
 // compiler copies on its own is the scrub's, and the test holds only the
 // backend whose temporaries are the IR's to it: under LLVM at -O2
 // nothing of the key is left in the live frames once the last owner is
-// dropped. Under C at -O2 the same holds of a drop, a function's
-// argument and a return, whose value is passed by address (#1509 step
-// 1). The C compiler's other copies are its own: clang at -O2, a
-// compound literal (Some(c)) and a channel send's value may keep a copy
-// in the holder's frame until it returns, at -O0 every compiler does,
-// and gcc 16 at -O2 none (docs/secrets.md, step 12). Linux only, as TestStackScrub; linked
+// dropped, and under C at -O2 as well: an owned argument that holds a
+// secret is passed by address (#1509 step 1), and the temporary a
+// compound literal (Some(c), a struct) or a call's result is built in
+// is wiped once its value has moved on (step 2). At -O0 every C
+// compiler keeps copies of its own until the holder returns, which the
+// scrub takes (docs/secrets.md, step 12). Linux only, as TestStackScrub; linked
 // with -z now, the default link, since lazy binding leaves words of its
 // own (#1510).
 func TestSecretMoveLeavesNothing(t *testing.T) {
@@ -262,15 +262,9 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 	back := regexp.MustCompile(`^mode (\d) returned (\d+) (\d+) (\d+)$`)
 	names := []string{"drop", "function", "struct", "option", "channel", "return", "list", "or's fallback"}
 	// framesClean says which modes' live frames must hold none of the
-	// key once the last owner is dropped. Under LLVM at -O2, all of
-	// them. Under C at -O2, the modes whose only copies were a by-value
-	// argument's area: drop, a function and a return, now that an owned
-	// parameter holding a secret is passed by address (#1509 step 1,
-	// conv.go's byPtr). A struct, an Option, a channel, a List and an
-	// or's fallback build a compound value the C compiler may still
-	// copy (step 2).
+	// key once the last owner is dropped: at -O2, all of them, on both
+	// backends.
 	all := func(int) bool { return true }
-	byAddress := func(mode int) bool { return mode == 0 || mode == 1 || mode == 5 }
 	none := func(int) bool { return false }
 	check := func(t *testing.T, bin string, framesClean func(int) bool) {
 		out, err := exec.Command(bin).CombinedOutput()
@@ -319,7 +313,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			}
 			clean := none
 			if level == "-O2" {
-				clean = byAddress
+				clean = all
 			}
 			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), clean)
 		})

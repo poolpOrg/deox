@@ -604,6 +604,14 @@ func (g *Gen) ownedTemp(t types.Type, init string, consume bool) string {
 	if !consume && !isTrivial(t) {
 		cv := &cvar{name: name, typ: t, owned: true}
 		g.fn.temps = append(g.fn.temps, cv)
+	} else if consume && wipesMoveSource(t) {
+		// Consumed, its value moves on: a literal into the variable or
+		// the place it builds, a call's result into a container. The
+		// temporary keeps the bytes, a secret's among them, which the C
+		// compiler may leave in the frame: wiped where the statement
+		// ends, as a moved value's temporary is (moveWiped; #1509 step
+		// 2, #1624).
+		g.moveWipeTemp(name, t)
 	}
 	return name
 }
@@ -2855,8 +2863,22 @@ func (g *Gen) plainThunk(inst *fnInst, f *types.Func, sig *types.Signature, stat
 func (g *Gen) resultTemp(name string, t types.Type, consume bool) string {
 	if !consume && !isTrivial(t) {
 		g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, owned: true})
+	} else if consume && wipesMoveSource(t) {
+		// Consumed: wiped where the statement ends (ownedTemp).
+		g.moveWipeTemp(name, t)
 	}
 	return name
+}
+
+// moveWipeTemp registers a temporary whose value moved on, a secret's
+// bytes among it, to be wiped where the statement ends (moveWiped), once.
+func (g *Gen) moveWipeTemp(name string, t types.Type) {
+	for _, cv := range g.fn.temps {
+		if cv.moveWipe && cv.name == name {
+			return
+		}
+	}
+	g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, moveWipe: true})
 }
 
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
@@ -3881,6 +3903,14 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		base := g.genExpr(x.X, false)
 		bt = g.tmp("b")
 		g.w("%s %s = %s;", g.cType(xt), bt, base)
+		if wipesLentCopy(xt) {
+			// An element or a slice read out of a copy, a call's result
+			// among them (fe_bytes(x)[0]): the copy holds every element,
+			// a secret's, and is wiped where the statement ends (#1624).
+			// A slice of it cannot outlive the statement: the checker
+			// refuses a borrow of a temporary past its end.
+			g.moveWipeTemp(bt, xt)
+		}
 	}
 	if r, ok := x.Index[0].(*ast.RangeExpr); ok {
 		lo, hi := "0", ""
