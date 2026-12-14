@@ -160,7 +160,11 @@ fn main() {
 // the scan's own: a slot of scan's frame it never writes held a word a
 // returned callee left at that depth (TestSecretFlows' iface stage at
 // llvm -O0 under clang 23, key word 55), which a boundary at sm_scan's
-// frame counted as live. It counts as dead stack now, which it is. A
+// frame counted as live. It counts as dead stack now, which it is.
+// Under LLVM the stage reaches scan through an IR bridge
+// (dxb_2_dxf_scan.u64), whose frame lies above that CFA and still
+// counts as live: TestSecretResultSlot's rows at llvm -O0 under clang
+// 23 log one word each there, not asserted. A
 // key's words are the base with an index of 1 to 59 in the low byte;
 // the base itself, a plain u64 the program holds, is not counted.
 const secretMoveC = `
