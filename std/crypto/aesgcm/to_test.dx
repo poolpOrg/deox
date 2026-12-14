@@ -180,10 +180,13 @@ fn clean(s: string, at: int, n: int) -> bool {
 
 // The 64 KiB of the stack below an address, the frames of the calls
 // that have returned, as a test reads them: into this array, by a loop
-// in the test's own body, with no call, so that nothing is written
-// under its frame before it is read (#1747); a copy made by a call,
-// as below once was, had that call's frames, and malloc's, lie over
-// the top of what it read. snapped then makes them a string.
+// in the test's own body, so that next to nothing is written under its
+// frame before it is read (#1747); a copy made by a call, as below once
+// was, had that call's frames, and malloc's, lie over the top of what
+// it read. In a fast build ffi.ptr_at is a call of its own, a leaf that
+// writes a few dozen bytes under the test's frame at each read: the
+// frames test's shallow mark, a few hundred bytes down, is seen under
+// it. snapped then makes them a string.
 let mut below_snap: [8192]u64 = [8192]u64{}
 
 fn snapped() -> string {
