@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	ccIdentMu sync.Mutex
-	ccIdents  = map[string]string{}
+	ccPathMu sync.Mutex
+	ccPaths  = map[string]string{}
 )
 
 // CCIdentity names which compiler cc is, for a cache of what it
@@ -24,37 +24,44 @@ var (
 // replaces the file under the same path; an object one compiled is not
 // the other's. The file is read by a stat, not by running the compiler
 // (`cc --version` costs clang about 20 ms, which every build and every
-// cached script would pay). Asked once per name in a process; a
+// cached script would pay). Only the search of PATH is remembered, once
+// per name in a process; the links are followed and the file is read
+// on each call, a few microseconds, so that a compiler switched or
+// replaced while a process runs (a long REPL session) is seen. A
 // compiler that cannot be found gives its name alone.
 func CCIdentity(cc string) string {
-	ccIdentMu.Lock()
-	defer ccIdentMu.Unlock()
-	if id, ok := ccIdents[cc]; ok {
-		return id
+	ccPathMu.Lock()
+	path, ok := ccPaths[cc]
+	if !ok {
+		if p, err := exec.LookPath(cc); err == nil {
+			if abs, err := filepath.Abs(p); err == nil {
+				p = abs
+			}
+			path = p
+		}
+		ccPaths[cc] = path
 	}
-	id := cc
-	if path, err := exec.LookPath(cc); err == nil {
-		if real, err := filepath.EvalSymlinks(path); err == nil {
-			path = real
-		}
-		id = path
-		if abs, err := filepath.Abs(path); err == nil {
-			id = abs
-		}
-		if st, err := os.Stat(path); err == nil {
-			id += fmt.Sprintf("\x00%d\x00%d", st.Size(), st.ModTime().UnixNano())
-		}
+	ccPathMu.Unlock()
+	if path == "" {
+		return cc
 	}
-	ccIdents[cc] = id
+	id := path
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		id = real
+	}
+	if st, err := os.Stat(id); err == nil {
+		id += fmt.Sprintf("\x00%d\x00%d", st.Size(), st.ModTime().UnixNano())
+	}
 	return id
 }
 
-// ForgetCCIdentities drops what CCIdentity has found, as a new process
-// starts without it: for a test that changes PATH between two keys.
+// ForgetCCIdentities drops the paths CCIdentity has found on PATH, as a
+// new process starts without them: for a test that changes PATH
+// between two keys.
 func ForgetCCIdentities() {
-	ccIdentMu.Lock()
-	clear(ccIdents)
-	ccIdentMu.Unlock()
+	ccPathMu.Lock()
+	clear(ccPaths)
+	ccPathMu.Unlock()
 }
 
 // RuntimeObjectKey is the key of the runtime compiled by cc with flags

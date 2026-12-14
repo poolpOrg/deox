@@ -49,6 +49,33 @@ func TestRuntimeObjectKeyByCompiler(t *testing.T) {
 	if a3 := key(gcc); a3 == a {
 		t.Errorf("a compiler replaced where it lies keeps its key: %s", a)
 	}
+	// Within one process, as a long REPL session: the file replaced, and
+	// then the link switched, between two calls with nothing forgotten.
+	t.Setenv("PATH", gcc)
+	ForgetCCIdentities()
+	first := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt")
+	if err := os.WriteFile(filepath.Join(gcc, "cc"), []byte("#!/bin/sh\necho 'cc (GCC) 14.2.0, a longer line'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if again := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); again == first {
+		t.Errorf("a compiler replaced during the process keeps its key")
+	}
+	alt := t.TempDir()
+	if err := os.Symlink(filepath.Join(gcc, "cc"), filepath.Join(alt, "cc")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", alt)
+	ForgetCCIdentities()
+	viaGcc := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt")
+	if err := os.Remove(filepath.Join(alt, "cc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(clang, "cc"), filepath.Join(alt, "cc")); err != nil {
+		t.Fatal(err)
+	}
+	if viaClang := RuntimeObjectKey("cc", []string{"-O2"}, "h", "rt"); viaClang == viaGcc {
+		t.Errorf("a link switched to another compiler during the process keeps its key, as an alternative switched would")
+	}
 	// A link to a compiler is that compiler.
 	linked := t.TempDir()
 	if err := os.Symlink(filepath.Join(clang, "cc"), filepath.Join(linked, "cc")); err != nil {
