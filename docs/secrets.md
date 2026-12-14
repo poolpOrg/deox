@@ -1243,17 +1243,34 @@ Each step stands alone, with its own test:
      `open512` read H's powers through the reference, at constant
      indices, rather than copying 1 KB of them. The 256-bit ones,
      which a CPU with VAES and no AVX-512 runs, now take the keys and
-     the powers by reference too, and pay the scrub of their frames;
-     they still copy the round keys and the eight powers they use into
-     locals, which the scrub clears and nothing wipes before. Their
-     difference is a cost per call, some 160 to 180 cycles under C,
-     not per byte; under C it is past the 10 per cent these kernels
-     are allowed. It is the scrub's: each call now zeroes the kernel's
-     whole frame, 2,944 bytes under C where it was 2,208 before #1554,
-     the 736 more being that copy, which moved from the caller's
-     arguments into the kernel. The frames are being made smaller,
-     the copy first: the kernels are to read through the reference,
-     as `seal512` and `open512` do (#1520).
+     the powers by reference too, and pay the scrub of their frames.
+     Their difference is a cost per call, some 160 to 180 cycles under
+     C, not per byte; under C it is past the 10 per cent these kernels
+     are allowed. It is the scrub's: each call zeroes the kernel's whole
+     frame, 2,944 bytes under C where it was 2,208 before #1554, the
+     736 more being the round keys and the powers, which moved from the
+     caller's arguments into the kernel.
+
+     The frames are now smaller (#1520). The kernels read H's powers
+     through the reference where they use them, read the round keys
+     each group uses once a call, and append each 256-byte group as it
+     is made rather than four at once: 1,856 bytes under C and 984
+     under LLVM. In cycles a call, against the build before #1554, on
+     a quiet machine on 2026-12-14:
+
+     | | 511 | 1400 | 16 KiB |
+     |---|---:|---:|---:|
+     | 256-bit kernels, C, by-`ref` caller, seal / open | +16% / +11.5% | +12% / +7% | +0.5% / +2% |
+     | 256-bit kernels, C, caller that holds the cipher, seal / open | +8% / +4% | +5% / −1% | 0 / +1% |
+     | 256-bit kernels, LLVM, by-`ref` caller, seal / open | −4% / −5% | −6% / −5% | −6% / −6% |
+
+     Under LLVM and at 16 KiB the cost is gone. Under C it is still
+     past the 10 per cent at 511 bytes for a caller that holds the
+     cipher by `ref`, as QUIC does: open's +11.5 per cent is a real
+     difference; seal's figures lie within the noise of these cells,
+     where two builds of the same code differ by up to 8 per cent. What
+     is left is the scrub of a 1.9 KB frame and of the 1 KiB of slack
+     under it, at each call.
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
