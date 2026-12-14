@@ -177,6 +177,39 @@ fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     return Ok
 }
 
+// A whole signature is not timed: its time follows the digest, which
+// R = PRF_msg(SK.prf, ...) picks, and each layer's WOTS+ chain lengths,
+// the digits of a node derived from SK.seed, all of them public in the
+// signature (FIPS 205). What handles a secret is timed instead, its
+// public inputs held fixed (#1783): an XMSS signature, WOTS+ and its
+// authentication path, over a fixed node and leaf, and PRF_msg over a
+// fixed message. With key generation's and FORS's above, every step of
+// sign_with that reads SK.seed or SK.prf is timed.
+@ct_test(16)
+fn xmss_sign_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
+    let m = node_of(noise(13, 16), 0, 16)
+    for set in [Set.Shake128f, Set.Sha2_128f] {
+        let p = params(set)
+        let c = ctx(p, node_of(seed, 0, 16), node_of("sixteen bytes...", 0, 16), seed_of("public seed.....", 0, 16))
+        let mut adrs = Adrs{ b: [32]u8{} }
+        adrs.layer(1)
+        adrs.tree(5)
+        let mut sig = [Node][]
+        c.xmss_sign(m, 3, &adrs, &sig)
+    }
+    return Ok
+}
+
+@ct_test(16)
+fn prf_msg_takes_the_same_time_whatever_the_key(prf: string) -> ()! {
+    for set in [Set.Shake128f, Set.Sha2_128f] {
+        let p = params(set)
+        let c = ctx(p, node_of("sixteen bytes...", 0, 16), node_of(prf, 0, 16), seed_of("public seed.....", 0, 16))
+        discard c.prf_msg(node_of("optional random.", 0, 16), "a message of a few words")
+    }
+    return Ok
+}
+
 @test fn generate_and_sign_are_hedged() {
     let sk = generate(Set.Shake128f)
     let a = sk.sign("msg", "") or panic("sign")
