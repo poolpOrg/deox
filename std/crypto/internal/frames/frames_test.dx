@@ -1,0 +1,30 @@
+// The parts of the frame tests' read that need no stack: the noise is
+// the same for the same seed, and pieces counts the 16-byte pieces of
+// a value found in what was read, how deep the deepest lies, and none
+// that is all zero, which a cleared stack holds everywhere.
+
+import "strings"
+
+@test fn noise_is_the_same_for_the_same_seed() {
+    assert(noise(7, 40) == noise(7, 40), "the same seed, the same bytes")
+    assert(noise(7, 40) != noise(8, 40), "another seed, other bytes")
+    assert(noise(7, 40).len() == 40, "n bytes")
+}
+
+@test fn pieces_counts_what_is_found_and_how_deep() {
+    let what = noise(1, 48)
+    // Pieces 0 and 2 of what, with 32 bytes of zeros under the first
+    // and 64 above the second: the deep end of left is its start.
+    let left = strings.repeat("\x00", 32) + what[0..16] + strings.repeat("\x00", 8) + what[32..48] + strings.repeat("\x00", 64)
+    let (n, deep) = pieces(left, what)
+    assert(n == 2, f"2 of the 3 pieces are there, not {n}")
+    assert(deep == left.len() - 32, f"the deepest piece is {left.len() - 32} bytes down, not {deep}")
+    let (none, at) = pieces(strings.repeat("\x00", 256), what)
+    assert(none == 0 && at == 0, "nothing of what is in zeros")
+}
+
+@test fn a_piece_of_zeros_is_not_counted() {
+    let what = strings.repeat("\x00", 16) + noise(2, 16)
+    let (n, _) = pieces(strings.repeat("\x00", 64), what)
+    assert(n == 0, f"a piece of zeros found in zeros is not a piece left: {n}")
+}

@@ -1,0 +1,62 @@
+// What an HMAC leaves in the stack below it, called from a function
+// that holds no secret (#1760): pieces of the key, of the key padded
+// and XORed with ipad and with opad as the inner and outer hashes
+// absorb it, and of the message, in the 64 KiB below, under SHA-256 and
+// SHA-512. Printed for testrun's TestCryptoFrames, which logs them for
+// every build and CPU mask and holds them clean. The control
+// (frames.check) asserts that the read sees a plain function's frame.
+
+import "crypto/internal/frames"
+import h256 "crypto/sha256"
+import h512 "crypto/sha512"
+import "os"
+import "strings"
+
+@test fn the_stack_below_a_mac_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = frames.noise(0x1790, 32)
+    let sizes = [64, 255, 1400, 16384]
+    let mut msgs: List[string] = []
+    for n in sizes { msgs.push(frames.noise(u32.truncate(n + 0x1791), n)) }
+    for wide in [false, true] {
+        let mut lefts: List[string] = []
+        for k in 0..sizes.len() {
+            frames.clear()
+            discard call(wide, key, msgs[k])
+            frames.take(at)
+            lefts.push(frames.taken())
+        }
+        // The key's bytes of the padded blocks: the rest is the pad
+        // alone, which says nothing.
+        let mut ipad = ""
+        let mut opad = ""
+        for i in 0..key.len() {
+            ipad.push_byte(key[i] ^ 0x36)
+            opad.push_byte(key[i] ^ 0x5c)
+        }
+        let h = if wide { "sha512" } else { "sha256" }
+        for k in 0..sizes.len() {
+            frames.row(f"hmac-{h} mac n={sizes[k]}", lefts[k], ["key", "ipad", "opad", "message"], [
+                key,
+                ipad,
+                opad,
+                msgs[k],
+            ])
+        }
+    }
+    frames.check(at)
+}
+
+// A MAC, from a function that holds no secret.
+@noinline
+fn call(wide: bool, key: string, msg: string) -> string {
+    if wide {
+        let mut m = new(h512.new(), key)
+        m.update(msg)
+        return m.sum()
+    }
+    let mut m = new(h256.new(), key)
+    m.update(msg)
+    return m.sum()
+}

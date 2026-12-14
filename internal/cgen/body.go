@@ -4204,6 +4204,21 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 
 // variantValue builds an enum value.
 func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool) string {
+	v := g.variantValue0(vi, args, consume)
+	if en := g.subst(vi.Enum); consume && len(args) > 0 && wipesPassedCopy(en) {
+		// A variant built around a large secret payload, Some(words(b)),
+		// is built in a temporary and copied where it goes: gcc 16 kept
+		// that temporary at -O2 beside the variable it was copied into.
+		// Wiped where the statement ends, as a moved value's is (#1725).
+		// Only enums: a struct or an array literal of secrets, a field
+		// element returned by its arithmetic, keeps today's code, which
+		// a wipe per operation would cost the curves (#1725, group 3).
+		g.moveWipeTemp(v, en)
+	}
+	return v
+}
+
+func (g *Gen) variantValue0(vi *checker.VariantInfo, args []string, consume bool) string {
 	en := g.subst(vi.Enum).(*types.Named)
 	v := vi.Variant
 	ct := g.cType(en)
@@ -6082,6 +6097,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		args = append(args, cname)
 		if v != nil {
 			g.declareParam(v, cname, p)
+		}
+		if p.Mode == ast.Borrow && wipesPassedCopy(g.subst(p.Type)) {
+			// A closure takes its parameters by value, through a
+			// function value: one that holds a secret in a large
+			// aggregate is the C ABI's copy, in the caller's argument
+			// area, wiped where the closure ends; clang 23 kept it at
+			// -O2 (#1725).
+			g.addLentWipe(cname, g.subst(p.Type))
 		}
 	}
 	if lit.Expr != nil {

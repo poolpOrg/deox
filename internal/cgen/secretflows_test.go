@@ -351,9 +351,11 @@ fn main() {
 // (secretFlowStages), on both backends at -O0 and -O2, under the C
 // compiler the run has, whose --version line it logs. It holds that the
 // words arrived whole and that the control's scan finds the words left
-// on purpose; what each stage leaves, live at its end and anywhere once
-// it has returned, is logged, not held, until the fixes it routes land.
-// Linux only, as TestStackScrub.
+// on purpose; that nothing of the key is left anywhere once each stage
+// has returned; and that the flows #1725 fixed leave nothing in the live
+// frames at the stage's end (heldFlows, heldAtO2). The scalar flows'
+// counts at the stage's end are logged: a Secret of a number is left to
+// the scrub. Linux only, as TestStackScrub.
 func TestSecretFlows(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -381,22 +383,36 @@ func TestSecretFlows(t *testing.T) {
 	line := regexp.MustCompile(`^(\w+) wrong (-?\d+) live (\d+) returned (\d+) (\d+) (\d+)$`)
 	// The flows held to leaving none of the key in the live frames at the
 	// stage's end, not only once it has returned: a value received from a
-	// channel, picked by select, a Cipher's included (#1725, group 1), and
-	// a Cipher captured by a closure or a task's (group 2, #1743), an
-	// owned parameter's among them. A struct of secrets or a Cipher
-	// through an interface method, its result and its argument (group
-	// 3), is held at -O2: at -O0 the C compilers keep a copy of a
-	// Cipher's, as the threat model says, and with clang as cc the
-	// LLVM build at -O0 leaves one word, located on 2026-12-14: key
-	// word 55, 16 bytes over sm_scan's frame pointer, in the frame of
-	// the C bridge that calls it, a slot the bridge never writes. It
-	// is a dead callee's word, the check's chain having run at that
-	// depth, not the argument's or the result's in the stage's frame,
-	// 1.3 KiB higher; closure_arg's word 58 lies in the same slot.
-	// Holding it at -O0 would take the scan not counting its own
-	// bridge's frame (sm_scan, #1754).
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true}
-	heldAtO2 := map[string]bool{"iface": true, "cipher_iface": true}
+	// channel, picked by select, a Cipher's included (#1725, group 1); a
+	// Cipher captured by a closure or a task's (group 2, #1743), an owned
+	// parameter's among them; a struct of secrets through an interface
+	// method, its result and its argument (group 3, #1762); an Option of
+	// one passed to a function, a builtin or a channel, an enum's payload
+	// and a generic at the type (group 4, #1774). The scan counts the
+	// live frames from its caller's since #1769, and from its C bridge's
+	// caller under LLVM since #1780: the one word iface left at llvm -O0
+	// under clang (key word 55) and generic's lay in slots of the scan's
+	// own frames, and are held at every level now.
+	//
+	// Held at -O2 only: a Cipher through an interface method and a
+	// closure's argument, of which the C compilers keep a copy of their
+	// own at -O0 (59 words), as the threat model says.
+	//
+	// The scalar flows stay logged: a Secret of a number travels in
+	// registers and is not wiped copy by copy, the scrub taking the
+	// holder's frame when it returns, which the "once returned" check
+	// below holds. Located on 2026-12-14:
+	//   - scalar_fn at llvm -O0, under gcc 16 and clang 23 as cc: key word
+	//     59 at the live boundary +56, 0x38(%rsp) of
+	//     ll_dxe_main_f_scalar_fn_stage (no frame pointer, rsp fixed
+	//     after `sub $0x78,%rsp`), the slot the stage stores sec's return
+	//     into: its own local s of `let s = sec(b, i)`, from the last
+	//     iteration (the asm lane's reading);
+	//   - scalar_chan at -O2, both backends, both compilers: key word 59,
+	//     the last scalar the stage received, in its own frame or a
+	//     register it saved (#1725).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true}
+	heldAtO2 := map[string]bool{"cipher_iface": true, "closure_arg": true}
 	const stages = 18
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
@@ -425,6 +441,13 @@ func TestSecretFlows(t *testing.T) {
 			}
 			if (heldFlows[m[1]] || (heldAtO2[m[1]] && strings.HasSuffix(t.Name(), "-O2"))) && live != 0 {
 				t.Errorf("%s: %s: %d of the key's words left in the live frames at the stage's end", t.Name(), m[1], live)
+			}
+			if m[4] != "0" || m[5] != "0" || m[6] != "0" {
+				// Once the stage has returned, its scrub has zeroed the
+				// frames it held the key in: nothing is left anywhere,
+				// a scalar's last copy, which the flows above log,
+				// included (#1725).
+				t.Errorf("%s: %s: once returned, %s of the key's words left in the live frames, %s in the dead stack and %s elsewhere", t.Name(), m[1], m[4], m[5], m[6])
 			}
 			t.Logf("%s: %s: live %d; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[1], live, m[4], m[5], m[6])
 		}

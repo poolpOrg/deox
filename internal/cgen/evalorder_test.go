@@ -137,8 +137,9 @@ fn take[T](x: T) -> int => 1
 
 `
 
-// e, mk and drop write expected tags: e(1, 2) is "e #1", "e #2".
-func tags(kind string, ks ...int) []string {
+// ordE, ordMk and ordDrop write expected tags: ordE(1, 2) is "e #1",
+// "e #2". The ord prefix keeps the helpers off cgen's own names.
+func ordTags(kind string, ks ...int) []string {
 	var out []string
 	for _, k := range ks {
 		out = append(out, fmt.Sprintf("%s #%d", kind, k))
@@ -146,24 +147,24 @@ func tags(kind string, ks ...int) []string {
 	return out
 }
 
-func e(ks ...int) []string    { return tags("e", ks...) }
-func mks(ks ...int) []string  { return tags("mk", ks...) }
-func drop(ks ...int) []string { return tags("drop", ks...) }
+func ordE(ks ...int) []string    { return ordTags("e", ks...) }
+func ordMk(ks ...int) []string   { return ordTags("mk", ks...) }
+func ordDrop(ks ...int) []string { return ordTags("drop", ks...) }
 
-// written is the rule of §2.9: operands in the order written.
-func written(ks ...int) []string { return e(ks...) }
+// ordWritten is the rule of §2.9: operands in the order written.
+func ordWritten(ks ...int) []string { return ordE(ks...) }
 
-// reversed is the rule of §11.14 for a scope's locals and a statement's
+// ordReversed is the rule of §11.14 for a scope's locals and a statement's
 // temporaries: dropped in the reverse of the order they were made.
-func reversed(ks ...int) []string {
+func ordReversed(ks ...int) []string {
 	r := make([]int, len(ks))
 	for i, k := range ks {
 		r[len(ks)-1-i] = k
 	}
-	return drop(r...)
+	return ordDrop(r...)
 }
 
-func cat(parts ...[]string) []string {
+func ordCat(parts ...[]string) []string {
 	var out []string
 	for _, p := range parts {
 		out = append(out, p...)
@@ -171,7 +172,7 @@ func cat(parts ...[]string) []string {
 	return out
 }
 
-func lit(s ...string) []string { return s }
+func ordLit(s ...string) []string { return s }
 
 // orderExpr is an expression whose operands' order the SPEC fixes: it
 // is placed in every expression position, its tags in want.
@@ -183,26 +184,26 @@ type orderExpr struct {
 
 func orderExprs() []orderExpr {
 	x := []orderExpr{
-		{"a call's arguments", "add3(t(#1), t(#2), t(#3))", written(1, 2, 3)},
-		{"nested calls' arguments", "add3(t(#1), add3(t(#2), t(#3), t(#4)), t(#5))", written(1, 2, 3, 4, 5)},
-		{"a method's receiver and its argument", "mv(#1).plus(t(#2))", written(1, 2)},
-		{"a struct literal written against declared order", "S3{ z: t(#1), x: t(#2), y: t(#3) }.y", written(1, 2, 3)},
-		{"a List literal's elements", "ll([t(#1), t(#2), t(#3)])", written(1, 2, 3)},
-		{"an array literal's elements", "([t(#1), t(#2), t(#3)])[0]", written(1, 2, 3)},
-		{"a Map literal's keys and values", "ml([int, int]{t(#1): t(#2), t(#3): t(#4)})", written(1, 2, 3, 4)},
-		{"a tuple's elements", "(t(#1), t(#2), t(#3)).1", written(1, 2, 3)},
-		{"a match subject and its guards", "match t(#1) { w if nb(#2) => w, w if b(#3) => w, _ => 0 }", written(1, 2, 3)},
-		{"an interpolation's parts", `f"{t(#1)}-{t(#2)}".len()`, written(1, 2)},
-		{"an or that falls back, beside other operands", "add3(t(#1), none(#2) or t(#3), t(#4))", written(1, 2, 3, 4)},
-		{"an or that does not, beside other operands", "add3(t(#1), some(#2) or t(#3), t(#4))", written(1, 2, 4)},
-		{"a collection and its index", "fa(#1)[u(#2)]", written(1, 2)},
-		{"a slice's collection and bounds", "fl(#1)[u(#2)..u(#3)].len()", written(1, 2, 3)},
-		{"arguments, then defaults", "d2(t(#1))", cat(written(1), lit("e -1", "e -2"))},
-		{"&& with both sides", "take(b(#1) && b(#2))", written(1, 2)},
-		{"|| with both sides", "take(nb(#1) || b(#2))", written(1, 2)},
+		{"a call's arguments", "add3(t(#1), t(#2), t(#3))", ordWritten(1, 2, 3)},
+		{"nested calls' arguments", "add3(t(#1), add3(t(#2), t(#3), t(#4)), t(#5))", ordWritten(1, 2, 3, 4, 5)},
+		{"a method's receiver and its argument", "mv(#1).plus(t(#2))", ordWritten(1, 2)},
+		{"a struct literal written against declared order", "S3{ z: t(#1), x: t(#2), y: t(#3) }.y", ordWritten(1, 2, 3)},
+		{"a List literal's elements", "ll([t(#1), t(#2), t(#3)])", ordWritten(1, 2, 3)},
+		{"an array literal's elements", "([t(#1), t(#2), t(#3)])[0]", ordWritten(1, 2, 3)},
+		{"a Map literal's keys and values", "ml([int, int]{t(#1): t(#2), t(#3): t(#4)})", ordWritten(1, 2, 3, 4)},
+		{"a tuple's elements", "(t(#1), t(#2), t(#3)).1", ordWritten(1, 2, 3)},
+		{"a match subject and its guards", "match t(#1) { w if nb(#2) => w, w if b(#3) => w, _ => 0 }", ordWritten(1, 2, 3)},
+		{"an interpolation's parts", `f"{t(#1)}-{t(#2)}".len()`, ordWritten(1, 2)},
+		{"an or that falls back, beside other operands", "add3(t(#1), none(#2) or t(#3), t(#4))", ordWritten(1, 2, 3, 4)},
+		{"an or that does not, beside other operands", "add3(t(#1), some(#2) or t(#3), t(#4))", ordWritten(1, 2, 4)},
+		{"a collection and its index", "fa(#1)[u(#2)]", ordWritten(1, 2)},
+		{"a slice's collection and bounds", "fl(#1)[u(#2)..u(#3)].len()", ordWritten(1, 2, 3)},
+		{"arguments, then defaults", "d2(t(#1))", ordCat(ordWritten(1), ordLit("e -1", "e -2"))},
+		{"&& with both sides", "take(b(#1) && b(#2))", ordWritten(1, 2)},
+		{"|| with both sides", "take(nb(#1) || b(#2))", ordWritten(1, 2)},
 	}
 	for _, op := range []string{"+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>"} {
-		x = append(x, orderExpr{"the operands of " + op, "take(t(#1) " + op + " u(#2))", written(1, 2)})
+		x = append(x, orderExpr{"the operands of " + op, "take(t(#1) " + op + " u(#2))", ordWritten(1, 2)})
 	}
 	return x
 }
@@ -221,45 +222,45 @@ type orderStmt struct {
 func orderStmts() []orderStmt {
 	return []orderStmt{
 		// Assignment: the value, then the target (§2.9).
-		{name: "a[i()] = v()", body: "let mut a = [0, 0, 0]\na[u(#1)] = t(#2)", want: written(2, 1)},
-		{name: "a[i()].f = v()", body: "let mut qs = [Q{ f: 0 }, Q{ f: 0 }]\nqs[u(#1)].f = t(#2)", want: written(2, 1)},
-		{name: "a[i()] += v()", body: "let mut a = [0, 0, 0]\na[u(#1)] += t(#2)", want: written(2, 1)},
-		{name: "a range's bounds", body: "for _ in t(#1)..t(#2) { }", want: written(1, 2)},
-		{name: "? beside other operands, Some", ret: "Option[int]", body: "discard add3(t(#1), some(#2)?, t(#3))\nreturn None", want: written(1, 2, 3)},
-		{name: "? beside other operands, None", ret: "Option[int]", body: "discard add3(t(#1), none(#2)?, t(#3))\nreturn None", want: written(1, 2)},
+		{name: "a[i()] = v()", body: "let mut a = [0, 0, 0]\na[u(#1)] = t(#2)", want: ordWritten(2, 1)},
+		{name: "a[i()].f = v()", body: "let mut qs = [Q{ f: 0 }, Q{ f: 0 }]\nqs[u(#1)].f = t(#2)", want: ordWritten(2, 1)},
+		{name: "a[i()] += v()", body: "let mut a = [0, 0, 0]\na[u(#1)] += t(#2)", want: ordWritten(2, 1)},
+		{name: "a range's bounds", body: "for _ in t(#1)..t(#2) { }", want: ordWritten(1, 2)},
+		{name: "? beside other operands, Some", ret: "Option[int]", body: "discard add3(t(#1), some(#2)?, t(#3))\nreturn None", want: ordWritten(1, 2, 3)},
+		{name: "? beside other operands, None", ret: "Option[int]", body: "discard add3(t(#1), none(#2)?, t(#3))\nreturn None", want: ordWritten(1, 2)},
 
 		// x.f = v() with x a call is refused (the target must be a
 		// variable, a field or an element), so a[i()].f = v() above
 		// stands for it.
 
 		// Drops (§11.14). deox has no defer; onexit is its cleanup.
-		{name: "locals at a scope's end", body: "let a = mk(#1)\nlet b = mk(#2)\nlet c = mk(#3)", want: cat(mks(1, 2, 3), reversed(1, 2, 3))},
-		{name: "locals on return", body: "let a = mk(#1)\nlet b = mk(#2)\nif t(#3) > 0 {\n    return\n}\nlet c = mk(#4)", want: cat(mks(1, 2), e(3), reversed(1, 2))},
-		{name: "locals on break", body: "for i in 0..3 {\n    let a = mk(#1)\n    let b = mk(#2)\n    if i == 0 {\n        break\n    }\n}\ndiscard t(#3)", want: cat(mks(1, 2), reversed(1, 2), e(3))},
-		{name: "locals on continue", body: "for i in 0..2 {\n    let a = mk(#1)\n    if i == 0 {\n        continue\n    }\n    let b = mk(#2)\n}\ndiscard t(#3)", want: cat(mks(1), drop(1), mks(1, 2), reversed(1, 2), e(3))},
-		{name: "locals on ?", ret: "Option[int]", body: "let a = mk(#1)\nlet x = none(#2)?\nlet b = mk(#3)\nreturn Some(x)", want: cat(mks(1), e(2), drop(1))},
-		{name: "a statement's temporaries against the next statement", body: "discard use2(mk(#1), mk(#2))\ndiscard t(#3)", want: cat(mks(1, 2), reversed(1, 2), e(3))},
-		{name: "a temporary between locals", body: "let a = mk(#1)\ndiscard use1(mk(#2))\nlet c = mk(#3)", want: cat(mks(1, 2), drop(2), mks(3), reversed(1, 3))},
-		{name: "a value moved by let", body: "let a = mk(#1)\nlet c = a\ndiscard t(#2)", want: cat(mks(1), e(2), drop(1))},
-		{name: "a value moved into a call", body: "let a = mk(#1)\nconsume(a)\ndiscard t(#2)", want: cat(mks(1), lit("take #1"), drop(1), e(2))},
-		{name: "onexit between drops", body: "let a = mk(#1)\nonexit println(\"ox #\")\nlet c = mk(#2)", want: cat(mks(1, 2), drop(2), lit("ox #"), drop(1))},
-		{name: "onexit reads at exit", body: "let mut x = #1\nonexit discard t(x)\nx = #2", want: e(2)},
-		{name: "onexit on return", body: "let a = mk(#1)\nonexit println(\"ox #\")\nif t(#2) > 0 {\n    return\n}\nlet c = mk(#3)", want: cat(mks(1), e(2), lit("ox #"), drop(1))},
-		{name: "a struct's own drop, then its fields in declared order", body: "let s = Two{ y: mk(#2), x: mk(#1) }", want: cat(mks(2, 1), lit("two"), drop(1, 2))},
-		{name: "a struct's fields in declared order", body: "let s = Pair{ y: mk(#2), x: mk(#1) }", want: cat(mks(2, 1), drop(1, 2))},
-		{name: "a List's elements first to last", body: "let xs: List[R] = [mk(#1), mk(#2), mk(#3)]", want: cat(mks(1, 2, 3), drop(1, 2, 3))},
-		{name: "an array's elements first to last", body: "let xs = [mk(#1), mk(#2), mk(#3)]", want: cat(mks(1, 2, 3), drop(1, 2, 3))},
-		{name: "a tuple's elements first to last", body: "let p = (mk(#1), mk(#2))", want: cat(mks(1, 2), drop(1, 2))},
-		{name: "an assignment drops the old value after the new is made", body: "let mut a = mk(#1)\na = mk(#2)\ndiscard t(#3)", want: cat(mks(1, 2), drop(1), e(3), drop(2))},
-		{name: "let _ drops at once", body: "let _ = mk(#1)\ndiscard t(#2)", want: cat(mks(1), drop(1), e(2))},
-		{name: "an if condition's temporaries before its body", body: "if use1(mk(#1)) > 0 {\n    discard t(#2)\n}", want: cat(mks(1), drop(1), e(2))},
-		{name: "a while condition's temporaries each round", body: "let mut k = 0\nwhile use1(mk(#1)) > k {\n    k += 1000000\n    discard t(#2)\n}", want: cat(mks(1), drop(1), e(2), mks(1), drop(1))},
-		{name: "an if let subject's temporaries through the if", body: "if let Some(_) = opt(use1(mk(#1))) {\n    discard t(#2)\n}\ndiscard t(#3)", want: cat(mks(1), e(2), drop(1), e(3))},
-		{name: "a match guard's temporaries", body: "match t(#1) {\n    _ if use1(mk(#2)) > 0 => {\n        discard t(#3)\n    }\n    _ => {}\n}", want: cat(e(1), mks(2), drop(2), e(3))},
+		{name: "locals at a scope's end", body: "let a = mk(#1)\nlet b = mk(#2)\nlet c = mk(#3)", want: ordCat(ordMk(1, 2, 3), ordReversed(1, 2, 3))},
+		{name: "locals on return", body: "let a = mk(#1)\nlet b = mk(#2)\nif t(#3) > 0 {\n    return\n}\nlet c = mk(#4)", want: ordCat(ordMk(1, 2), ordE(3), ordReversed(1, 2))},
+		{name: "locals on break", body: "for i in 0..3 {\n    let a = mk(#1)\n    let b = mk(#2)\n    if i == 0 {\n        break\n    }\n}\ndiscard t(#3)", want: ordCat(ordMk(1, 2), ordReversed(1, 2), ordE(3))},
+		{name: "locals on continue", body: "for i in 0..2 {\n    let a = mk(#1)\n    if i == 0 {\n        continue\n    }\n    let b = mk(#2)\n}\ndiscard t(#3)", want: ordCat(ordMk(1), ordDrop(1), ordMk(1, 2), ordReversed(1, 2), ordE(3))},
+		{name: "locals on ?", ret: "Option[int]", body: "let a = mk(#1)\nlet x = none(#2)?\nlet b = mk(#3)\nreturn Some(x)", want: ordCat(ordMk(1), ordE(2), ordDrop(1))},
+		{name: "a statement's temporaries against the next statement", body: "discard use2(mk(#1), mk(#2))\ndiscard t(#3)", want: ordCat(ordMk(1, 2), ordReversed(1, 2), ordE(3))},
+		{name: "a temporary between locals", body: "let a = mk(#1)\ndiscard use1(mk(#2))\nlet c = mk(#3)", want: ordCat(ordMk(1, 2), ordDrop(2), ordMk(3), ordReversed(1, 3))},
+		{name: "a value moved by let", body: "let a = mk(#1)\nlet c = a\ndiscard t(#2)", want: ordCat(ordMk(1), ordE(2), ordDrop(1))},
+		{name: "a value moved into a call", body: "let a = mk(#1)\nconsume(a)\ndiscard t(#2)", want: ordCat(ordMk(1), ordLit("take #1"), ordDrop(1), ordE(2))},
+		{name: "onexit between drops", body: "let a = mk(#1)\nonexit println(\"ox #\")\nlet c = mk(#2)", want: ordCat(ordMk(1, 2), ordDrop(2), ordLit("ox #"), ordDrop(1))},
+		{name: "onexit reads at exit", body: "let mut x = #1\nonexit discard t(x)\nx = #2", want: ordE(2)},
+		{name: "onexit on return", body: "let a = mk(#1)\nonexit println(\"ox #\")\nif t(#2) > 0 {\n    return\n}\nlet c = mk(#3)", want: ordCat(ordMk(1), ordE(2), ordLit("ox #"), ordDrop(1))},
+		{name: "a struct's own drop, then its fields in declared order", body: "let s = Two{ y: mk(#2), x: mk(#1) }", want: ordCat(ordMk(2, 1), ordLit("two"), ordDrop(1, 2))},
+		{name: "a struct's fields in declared order", body: "let s = Pair{ y: mk(#2), x: mk(#1) }", want: ordCat(ordMk(2, 1), ordDrop(1, 2))},
+		{name: "a List's elements first to last", body: "let xs: List[R] = [mk(#1), mk(#2), mk(#3)]", want: ordCat(ordMk(1, 2, 3), ordDrop(1, 2, 3))},
+		{name: "an array's elements first to last", body: "let xs = [mk(#1), mk(#2), mk(#3)]", want: ordCat(ordMk(1, 2, 3), ordDrop(1, 2, 3))},
+		{name: "a tuple's elements first to last", body: "let p = (mk(#1), mk(#2))", want: ordCat(ordMk(1, 2), ordDrop(1, 2))},
+		{name: "an assignment drops the old value after the new is made", body: "let mut a = mk(#1)\na = mk(#2)\ndiscard t(#3)", want: ordCat(ordMk(1, 2), ordDrop(1), ordE(3), ordDrop(2))},
+		{name: "let _ drops at once", body: "let _ = mk(#1)\ndiscard t(#2)", want: ordCat(ordMk(1), ordDrop(1), ordE(2))},
+		{name: "an if condition's temporaries before its body", body: "if use1(mk(#1)) > 0 {\n    discard t(#2)\n}", want: ordCat(ordMk(1), ordDrop(1), ordE(2))},
+		{name: "a while condition's temporaries each round", body: "let mut k = 0\nwhile use1(mk(#1)) > k {\n    k += 1000000\n    discard t(#2)\n}", want: ordCat(ordMk(1), ordDrop(1), ordE(2), ordMk(1), ordDrop(1))},
+		{name: "an if let subject's temporaries through the if", body: "if let Some(_) = opt(use1(mk(#1))) {\n    discard t(#2)\n}\ndiscard t(#3)", want: ordCat(ordMk(1), ordE(2), ordDrop(1), ordE(3))},
+		{name: "a match guard's temporaries", body: "match t(#1) {\n    _ if use1(mk(#2)) > 0 => {\n        discard t(#3)\n    }\n    _ => {}\n}", want: ordCat(ordE(1), ordMk(2), ordDrop(2), ordE(3))},
 
 		// Open: the SPEC says a closure's environment drops what it
 		// captured, not in what order.
-		{name: "a closure's captures", body: "let a = mk(#1)\nlet c2 = mk(#2)\nlet f = fn() -> int => use1(a) + use1(c2)\ndiscard f()\ndiscard t(#3)", want: cat(mks(1, 2), e(3)), open: true},
+		{name: "a closure's captures", body: "let a = mk(#1)\nlet c2 = mk(#2)\nlet f = fn() -> int => use1(a) + use1(c2)\ndiscard f()\ndiscard t(#3)", want: ordCat(ordMk(1, 2), ordE(3)), open: true},
 	}
 }
 
@@ -283,7 +284,7 @@ type orderCase struct {
 	open bool
 }
 
-func indent(s string) string {
+func ordIndent(s string) string {
 	return "    " + strings.ReplaceAll(s, "\n", "\n    ") + "\n"
 }
 
@@ -325,7 +326,7 @@ func orderProgram() (src string, pkgWant []string, cases map[int]orderCase) {
 				fmt.Fprintf(&body, "    println(\"case %d\")\n    case_%d(1)\n    case_%d(\"s\")\n", n, n, n)
 				want = append(want, want...)
 			default:
-				fmt.Fprintf(&decls, "fn case_%d() {\n%s}\n\n", n, indent(fmt.Sprintf(pos.body, ex)))
+				fmt.Fprintf(&decls, "fn case_%d() {\n%s}\n\n", n, ordIndent(fmt.Sprintf(pos.body, ex)))
 				call("")
 			}
 			cases[n] = orderCase{name: name, want: want}
@@ -337,7 +338,7 @@ func orderProgram() (src string, pkgWant []string, cases map[int]orderCase) {
 		if s.ret != "" {
 			ret = " -> " + s.ret
 		}
-		fmt.Fprintf(&decls, "fn case_%d()%s {\n%s}\n\n", n, ret, indent(num(s.body)))
+		fmt.Fprintf(&decls, "fn case_%d()%s {\n%s}\n\n", n, ret, ordIndent(num(s.body)))
 		call(s.ret)
 		cases[n] = orderCase{name: s.name, want: nums(s.want), open: s.open}
 	}
@@ -345,9 +346,9 @@ func orderProgram() (src string, pkgWant []string, cases map[int]orderCase) {
 	return decls.String() + body.String(), pkgWant, cases
 }
 
-// splitCases splits a run's output at its "case N" headers; case 0 is
+// ordSplitCases splits a run's output at its "case N" headers; case 0 is
 // what ran before main's first.
-func splitCases(out string) map[int][]string {
+func ordSplitCases(out string) map[int][]string {
 	parts := map[int][]string{}
 	cur := 0
 	for _, l := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
@@ -410,7 +411,7 @@ func TestEvaluationOrder(t *testing.T) {
 			if err != nil {
 				t.Fatalf("run: %v\n%s", err, out)
 			}
-			parts := splitCases(out)
+			parts := ordSplitCases(out)
 			if g := strings.Join(parts[0], "\n"); g != strings.Join(pkgWant, "\n") {
 				t.Errorf("start-up (the package-level lets): want\n%s\ngot\n%s", strings.Join(pkgWant, "\n"), g)
 			}

@@ -85,6 +85,17 @@ func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
 	return sizeAtLeast(p.Type) > ptrThreshold
 }
 
+// wipesPassedCopy reports whether a copy of a value of type t that the
+// C compiler passes or keeps in memory is wiped once it has been used:
+// t holds a secret in a trivial aggregate, a struct of @secret fields,
+// an array of secrets or an Option of one, larger than the threshold
+// under which a by-value aggregate travels in registers (ptrThreshold).
+// A smaller one, a field element, is left to the scrub: wiping every
+// such copy cost the curves' arithmetic up to 1.2 per cent (#1725).
+func wipesPassedCopy(t types.Type) bool {
+	return isTrivial(t) && wipesLentCopy(t) && sizeAtLeast(t) > ptrThreshold
+}
+
 // builtinOwnByPtr reports whether a builtin takes an owned parameter
 // of type t by address (byPtr): t holds a secret in a value that is
 // not trivial, which the caller's move wipes (wipesMoveSource), or in
