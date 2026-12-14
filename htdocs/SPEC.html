@@ -3384,6 +3384,7 @@ with the first sentence of its documentation:</p>
 <li><code>quad</code>: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).</li>
 <li><code>quantum</code>: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0&gt;, |1&gt;.</li>
 <li><code>quantum/backend</code>: Provider-neutral shot execution of the deox OpenQASM 3 circuit profile, with capability checks, validated counts and a bounded local adapter.</li>
+<li><code>quantum/owned</code>: Move-only ownership of a simulated quantum register.</li>
 <li><code>quantum/qasm</code>: OpenQASM 3.0 interchange for quantum.Circuit.</li>
 <li><code>regex</code>: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).</li>
 <li><code>runtime</code>: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).</li>
