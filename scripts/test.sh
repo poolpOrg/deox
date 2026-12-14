@@ -815,22 +815,58 @@ job_cpu_masks() {
 # std/crypto's memcheck_ tests under MemorySanitizer, on the real CPU
 # (TestCtMsan, docs/secrets.md): what TestCtValgrind does on Valgrind's,
 # which has no VAES or AVX-512. A leak planted in the CTR kernel the
-# CPU runs must be reported: ctr256 where it has VAES and not AVX-512,
-# as GitHub's runners have, ctr512 where it has both. The plant of a
-# kernel the CPU does not run is a skip allowed only then.
+# CPU runs must be reported: ctr512 where it has AVX-512 and VAES,
+# ctr256 where it has VAES alone, or where DEOX_CPU=-avx512 takes
+# AVX-512 away. On a CPU with every wide feature, both AES-GCM widths
+# are checked on every run: TestCtMsan once as the CPU is (512-bit)
+# and once under DEOX_CPU=-avx512 (256-bit), and TestAesGcmFrames,
+# whose subtests run both. Each must show its PASS lines by name, and
+# the job says which widths ran in one line ("AES-GCM widths checked:").
+# CT_WIDE_REQUIRED (ci.yml, on the local runners, which run it for a
+# push to main and whose CPUs have them) makes a CPU without them a
+# failure; elsewhere (GitHub's runners, for a pull request) it is a
+# warning, and the one width that CPU runs is checked.
+ct_wide='avx512f avx512bw avx512vl vaes vpclmulqdq'
 job_ct_msan() {
-	local flags allowed=
+	local flags f wide=1 out allowed want missing=""
 	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
-	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E 'avx512f|avx512bw|avx512vl|vaes' | tr '\n' ' ')" >&2
-	if ! grep -qw avx512f <<< "$flags" || ! grep -qw avx512bw <<< "$flags" || ! grep -qw avx512vl <<< "$flags" || ! grep -qw vaes <<< "$flags"; then
+	for f in $ct_wide; do
+		grep -qw "$f" <<< "$flags" || wide=0
+	done
+	echo "+ the CPU's flags: $(echo "$flags" | tr ' ' '\n' | grep -x -E "$(echo "$ct_wide" | tr ' ' '|')" | tr '\n' ' ')" >&2
+	if [ "$wide" = 0 ]; then
+		if [ -n "${CT_WIDE_REQUIRED:-}" ]; then
+			echo "this runner cannot check the 512-bit kernels: its CPU lacks some of $ct_wide" >&2
+			return 1
+		fi
+		echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here"
 		allowed='^TestCtMsan/planted: ctr512 runs only where'
-	else
-		allowed='^TestCtMsan/planted256: ctr256 runs only where'
+		if ! grep -qw vaes <<< "$flags"; then
+			allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+		fi
+		DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m
+		return
 	fi
-	if ! grep -qw vaes <<< "$flags"; then
-		allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
+	out=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$out'" RETURN
+	DEOX_CT_MSAN=1 run_tests ct-msan '^TestCtMsan/planted256: ctr256 runs only where' \
+		./internal/testrun -run "$ct_msan|^TestAesGcmFrames\$" -timeout 15m 2>&1 | tee "$out/512"
+	DEOX_CPU=-avx512 DEOX_CT_MSAN=1 run_tests ct-msan-256 '^TestCtMsan/planted: ctr512 runs only where' \
+		./internal/testrun -run "$ct_msan" -timeout 15m 2>&1 | tee "$out/256"
+	for want in "512 TestCtMsan/planted" "256 TestCtMsan/planted256"; do
+		grep -q -- "--- PASS: ${want#* } " "$out/${want%% *}" || missing="$missing ${want#* }"
+	done
+	for f in c/fast c/release llvm/fast llvm/release; do
+		for want in "DEOX_CPU=" "DEOX_CPU=-avx512"; do
+			grep -q -- "--- PASS: TestAesGcmFrames/$f/$want " "$out/512" || missing="$missing TestAesGcmFrames/$f/$want"
+		done
+	done
+	if [ -n "$missing" ]; then
+		echo "did not pass, so a width went unchecked:$missing" >&2
+		return 1
 	fi
-	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m
+	echo "AES-GCM widths checked: 512-bit (TestCtMsan/planted; TestAesGcmFrames .../DEOX_CPU=) and 256-bit (TestCtMsan/planted256 under DEOX_CPU=-avx512; TestAesGcmFrames .../DEOX_CPU=-avx512)"
 }
 
 # The sanitizer job's run for a pull request: the std packages it
