@@ -280,7 +280,11 @@ asks <code>F: ... + realtime</code>, and a call is checked against it as against
 a written one ("keep asks T: noalloc at a.dx:5, and List[int] does not
 satisfy noalloc"). A private caller that passes its own <code>T</code> asks it
 too; a function with no attribute asks nothing of its <code>T</code> because a
-caller has one. An interface or a <code>fn</code> type cannot yet promise anything
+caller has one. A method's receiver type's parameter is narrowed as the
+method's <code>where</code> says, written or learned, for that method alone: a
+private <code>@noalloc fn (b: Box[T]) put(x: T)</code> that drops <code>x</code> is declared
+only where <code>T: noalloc</code>, and <code>Box[string]</code>'s call of it is refused once,
+naming that line. An interface or a <code>fn</code> type cannot yet promise anything
 about its drop: a <code>@noblock</code> drop declared on an interface, checked
 where a value is boxed or a closure made, is an option for later. When this was built (2026-12-07) no
 function of std, the examples, the tools or the tests was newly
