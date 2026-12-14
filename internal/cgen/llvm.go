@@ -567,8 +567,8 @@ func (l *llGen) allocFn(name string) string {
 // returns the sum.
 func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
 	ip := l.intptr()
-	l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
-	l.declare("dx_stack_margin", "@dx_stack_margin = external constant "+ip)
+	l.declare("dx_stack_limit", "@dx_stack_limit = external hidden global "+ip)
+	l.declare("dx_stack_margin", "@dx_stack_margin = external hidden constant "+ip)
 	lim, mar, sum := l.tmp(), l.tmp(), l.tmp()
 	emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
 	emit("%s = load %s, ptr @dx_stack_margin", mar, ip)
@@ -594,7 +594,12 @@ func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block
 		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
 		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
 	} else {
-		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
+		// Hidden, as every runtime global the IR declares: the runtime is
+		// linked into the same image, a program's or a library's, so
+		// LLVM reads it directly and not through the GOT, an instruction
+		// more in every prologue of a PIE; and a c-shared library loaded
+		// beside another reaches its own runtime's (#1655).
+		l.declare("dx_stack_mask", "@dx_stack_mask = external hidden global "+ip)
 		// preserve_most where deox.h declares it so, on x86-64 and
 		// arm64; an ordinary call on the 32-bit targets, where it is one.
 		cc := ""
