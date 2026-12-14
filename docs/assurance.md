@@ -469,13 +469,17 @@ Each step is one pull request, with its tests:
    the same marks as its own, on the real CPU (docs/secrets.md, "The
    wide kernels on the real CPU"). Against the alternative below, the
    C library needed no instrumenting: its interceptors were enough.
-   CI's `ct-msan` job runs it, on whatever CPU its runner has, and so
-   checks the kernels that CPU runs: the 512-bit ones on a CPU with
-   AVX-512 and VAES, as most of GitHub's hosted runners sampled on
-   2026-12-14 were, the 256-bit ones on one with VAES and no AVX-512.
-   Under MemorySanitizer neither width is promised for a given run (as
-   code, the `cpu-masks` job runs both); its log's "this CPU has:"
-   line says which (docs/threat-model.md, "The 512-bit kernels in CI").
+   CI's `ct-msan` job runs it as the CPU is and under
+   `DEOX_CPU=-avx512`. On every push to main (a prose-only push runs
+   no job of ci.yml), on the local runners,
+   whose CPUs have AVX-512, VAES and VPCLMULQDQ, it checks both widths
+   of the wide kernels, or fails. On a pull request that touches what it
+   checks, on GitHub's hosted
+   runners, it checks the 256-bit width on a CPU with VAES, which every
+   hosted runner sampled on 2026-12-14 had, and the 512-bit width when
+   the runner has AVX-512; its log says which, in its "AES-GCM widths
+   checked:" line or its warning (docs/threat-model.md, "The 512-bit
+   kernels in CI"). As code, the `cpu-masks` job runs both widths.
    Both are checked too by `@ct_test`, by review, and by `TestCtMsan` on
    a machine of each kind.
 
