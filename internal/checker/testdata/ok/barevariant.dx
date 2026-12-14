@@ -16,7 +16,7 @@ enum Shape {
 
 enum Tree[T] {
     Leaf
-    Node(left: ref Tree[T], val: T, right: ref Tree[T])
+    Node(left: shared Tree[T], val: T, right: shared Tree[T])
 }
 
 enum Fail {
@@ -52,7 +52,7 @@ fn main() {
     let h = Holder{ r: Nil }
     let o: Option[Reply] = Some(Nil)
     let s: Shape = Circle(Circle{ r: 1.0 })
-    let t: Tree[int] = Node(left: ref Leaf, val: 1, right: ref Leaf)
+    let t: Tree[int] = Node(left: shared Leaf, val: 1, right: shared Leaf)
     let v: Reply = if xs.len() > 0 { Str("one") } else { Nil }
     let got = <-ch or Nil
     println(show(got))

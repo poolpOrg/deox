@@ -32,9 +32,9 @@ fn main() {
     }
     println(f"{xs.get(1).is_some()} {xs.get(2).is_none()} {xs.len()}")
 
-    let mut hs = [ref Noisy][]
-    hs.push(ref Noisy{ name: "r0" })
-    hs.push(ref Noisy{ name: "r1" })
+    let mut hs = [shared Noisy][]
+    hs.push(shared Noisy{ name: "r0" })
+    hs.push(shared Noisy{ name: "r1" })
     match hs.get(1) {
         Some(h) => println(f"ref {h.name}")
         None    => println("ref none")

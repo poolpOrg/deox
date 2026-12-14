@@ -50,7 +50,7 @@ fn main() {
     let h = shared (1, "h")
     h.0 = 5
     h.1 = h.1 + "i"
-    let r = ref (2, "r")
+    let r = shared (2, "r")
     println(f"{h.0} {h.1} {r.0} {r.1}")
 
     let xs = [(1, "one"), (2, "two")]

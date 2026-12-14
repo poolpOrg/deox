@@ -109,7 +109,7 @@ fn main() {
     let cats = [Cat{ name: f"e{0}" }, Cat{ name: f"e{1}" }]
     println(show(cats[1]))
     for x in cats { println(show(x)) }
-    let h = ref Node{ cat: Cat{ name: f"handle{1}" }, n: 1 }
+    let h = shared Node{ cat: Cat{ name: f"handle{1}" }, n: 1 }
     println(show(h.cat))
     let hm = shared Node{ cat: Cat{ name: f"handle{2}" }, n: 2 }
     println(show(hm.cat))

@@ -26,14 +26,14 @@ fn (g: own Guard) drop() {
 
 struct Link {
     g: Guard
-    next: Option[ref Link]
+    next: Option[shared Link]
 }
 
 // Builds the chain, its first link the deepest, holding the lock; the
 // chain is dropped when it goes out of scope here.
 fn build_and_drop(n: int) {
-    let mut head: Option[ref Link] = None
-    for i in 0..n { head = Some(ref Link{ g: Guard{ lock: i == 0 }, next: head }) }
+    let mut head: Option[shared Link] = None
+    for i in 0..n { head = Some(shared Link{ g: Guard{ lock: i == 0 }, next: head }) }
     locked = true
     dropped = 0
 }
@@ -77,8 +77,8 @@ fn after(n: int) -> string {
 }
 
 struct Tree {
-    l: Option[ref Tree]
-    r: Option[ref Tree]
+    l: Option[shared Tree]
+    r: Option[shared Tree]
 }
 
 // A tree a million deep down its left, a leaf box to the right of each
@@ -86,8 +86,8 @@ struct Tree {
 // it is waiting under, which is where the list grows, by the depth
 // times the fan-out less one at most.
 fn deep_tree(n: int) -> int {
-    let mut t: Option[ref Tree] = None
-    for i in 0..n { t = Some(ref Tree{ l: t, r: Some(ref Tree{ l: None, r: None }) }) }
+    let mut t: Option[shared Tree] = None
+    for i in 0..n { t = Some(shared Tree{ l: t, r: Some(shared Tree{ l: None, r: None }) }) }
     return n
 }
 

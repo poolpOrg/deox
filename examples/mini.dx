@@ -63,7 +63,7 @@ struct WhileStmt {
 }
 
 enum Expr {
-    Binary(left: ref Expr, op: string, right: ref Expr)
+    Binary(left: shared Expr, op: string, right: shared Expr)
     Leaf(Operand)
 }
 
@@ -88,7 +88,7 @@ fn WhileStmt.decode_peg(t: peg.Tree, n: int, input: string) -> Result[WhileStmt,
 
 // An operator's node, or an operand.
 fn Expr.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Expr, peg.Error] {
-    if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
+    if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: shared l, op: op, right: shared r)) }
     return Ok(Leaf(peg.from_choice[Operand](t, n, input)?))
 }
 
@@ -161,7 +161,7 @@ fn (env: Env) eval(e: Expr) -> Result[Val, string] {
 // one: e.value(env) is env.eval(e).
 fn (e: Expr) value(env: Env) -> Result[Val, string] => env.eval(e)
 
-fn (env: Env) binary(l: ref Expr, op: string, r: ref Expr) -> Result[Val, string] {
+fn (env: Env) binary(l: shared Expr, op: string, r: shared Expr) -> Result[Val, string] {
     let a = l.value(env)?
     // && and || do not evaluate their right operand when the left one
     // decides.

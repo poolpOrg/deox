@@ -65,25 +65,25 @@ fn lists(n: int) -> int {
 }
 
 struct Box {
-    next: Option[ref Box]
+    next: Option[shared Box]
 }
 
 fn boxes(n: int) -> int {
-    let mut b: Option[ref Box] = None
-    for i in 0..n { b = Some(ref Box{ next: b }) }
+    let mut b: Option[shared Box] = None
+    for i in 0..n { b = Some(shared Box{ next: b }) }
     return if b.is_some() { 1 } else { 0 }
 }
 
 struct Keyed {
     k: Secret[u64]
-    next: Option[ref Keyed]
+    next: Option[shared Keyed]
 }
 
 // A chain of boxes holding secrets: each is wiped before it is freed,
 // where it is deferred too.
 fn keyed(n: int) -> int {
-    let mut b: Option[ref Keyed] = None
-    for i in 0..n { b = Some(ref Keyed{ k: i as u64, next: b }) }
+    let mut b: Option[shared Keyed] = None
+    for i in 0..n { b = Some(shared Keyed{ k: i as u64, next: b }) }
     return if b.is_some() { 1 } else { 0 }
 }
 

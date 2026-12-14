@@ -224,12 +224,12 @@ fn post(cmds: chan Cmd, cmd: Cmd, ctx: context.Context) -> bool {
 
 // reader turns the bytes of one connection into command lines. A line
 // longer than max_line ends the connection rather than being buffered.
-fn reader(id: int, conn: ref net.Conn, cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
+fn reader(id: int, conn: sync.Frozen[net.Conn], cmds: chan Cmd, ctx: context.Context, wg: sync.WaitGroup) {
     let mut pending = ""
 
     more:
     loop {
-        let chunk = conn.read(4096) or break
+        let chunk = conn.get().read(4096) or break
         if chunk.len() == 0 { break }
         pending = pending + chunk
         loop {
@@ -246,7 +246,7 @@ fn reader(id: int, conn: ref net.Conn, cmds: chan Cmd, ctx: context.Context, wg:
 
 // writer sends what the broker queued. When the queue is closed or the
 // context is done it cancels the context, which stops the reader too.
-fn writer(conn: ref net.Conn, out: chan string, ctx: context.Context, wg: sync.WaitGroup) {
+fn writer(conn: sync.Frozen[net.Conn], out: chan string, ctx: context.Context, wg: sync.WaitGroup) {
     loop {
         let mut batch = ""
         select {
@@ -268,7 +268,7 @@ fn writer(conn: ref net.Conn, out: chan string, ctx: context.Context, wg: sync.W
                 }
             }
         }
-        conn.write(batch) or break
+        conn.get().write(batch) or break
     }
     ctx.cancel()
     wg.done()
@@ -287,8 +287,8 @@ fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sy
         let out = chan string(queue_len)
         if !post(cmds, Attach(id: id, out: out, ctx: mine.copy()), ctx) { break }
         wg.add(2)
-        let handle = ref conn
-        let (rc, rcmds, rctx, rwg) = (handle.copy(), cmds, mine.copy(), wg.copy())
+        let handle = sync.frozen(conn)
+        let (rc, rcmds, rctx, rwg) = (handle, cmds, mine.copy(), wg.copy())
         conns.start(fn() { reader(id, rc, rcmds, rctx, rwg) })
         let wwg = wg.copy()
         conns.start(fn() { writer(handle, out, mine, wwg) })

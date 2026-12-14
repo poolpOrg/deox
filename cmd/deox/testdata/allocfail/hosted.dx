@@ -11,7 +11,7 @@ struct Node {
 }
 
 fn main() {
-    let b = ref Node{ v: 1 }
+    let b = shared Node{ v: 1 }
     let mut l = List[int].with_capacity(1)
     for i in 0..100 { l.push(i) }
     let s = f"made {l.len()} and {b.v}"

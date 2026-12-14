@@ -41,7 +41,7 @@ fn list() {
 }
 
 fn boxed() {
-    let r = ref Pair{ a: Guard{ id: 1 }, b: Guard{ id: 2 } }
+    let r = shared Pair{ a: Guard{ id: 1 }, b: Guard{ id: 2 } }
     let s = r
 }
 
@@ -57,10 +57,10 @@ fn closure() {
 }
 
 fn nested() {
-    let mut outer = [List[ref Pair]][]
+    let mut outer = [List[shared Pair]][]
     for i in 0..2 {
-        let mut inner = [ref Pair][]
-        for j in 0..2 { inner.push(ref Pair{ a: Guard{ id: 4 * i + 2 * j + 1 }, b: Guard{ id: 4 * i + 2 * j + 2 } }) }
+        let mut inner = [shared Pair][]
+        for j in 0..2 { inner.push(shared Pair{ a: Guard{ id: 4 * i + 2 * j + 1 }, b: Guard{ id: 4 * i + 2 * j + 2 } }) }
         outer.push(inner)
     }
 }

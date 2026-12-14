@@ -70,11 +70,11 @@ fn read_kicked(c: Conn, kick: chan (), over: sync.AtomicInt, tally: chan (int, i
     return Ok
 }
 
-fn read_some(c: ref Conn, got: chan string) => got <- (c.read(10) or "error")
+fn read_some(c: sync.Frozen[Conn], got: chan string) => got <- (c.get().read(10) or "error")
 
-fn write_much(c: ref Conn, done: chan bool) {
+fn write_much(c: sync.Frozen[Conn], done: chan bool) {
     // More than the socket's buffers hold: the write parks.
-    match c.write(strings.repeat("w", 8 << 20)) {
+    match c.get().write(strings.repeat("w", 8 << 20)) {
         Ok(_)  => done <- true
         Err(_) => done <- false
     }
@@ -98,15 +98,15 @@ fn drain(c: Conn, want: int) {
 @test fn a_reader_and_a_writer_wait_on_one_connection() -> ()! {
     let l = listen("127.0.0.1:0")?
     let far = dial(l.addr())?
-    let near = ref l.accept()?
+    let near = sync.frozen(l.accept()?)
     let got = chan string(1)
     let done = chan bool(1)
     let tasks = task.group()
-    let (reader, out) = (near.copy(), got)
-    tasks.start(fn() { read_some(reader.copy(), out) })
+    let (reader, out) = (near, got)
+    tasks.start(fn() { read_some(reader, out) })
     time.sleep(20 * time.millisecond)
-    let (writer, wrote) = (near.copy(), done)
-    tasks.start(fn() { write_much(writer.copy(), wrote) })
+    let (writer, wrote) = (near, done)
+    tasks.start(fn() { write_much(writer, wrote) })
     time.sleep(100 * time.millisecond)
     select {
         <-done => panic("8 MiB went into the buffers of a peer that reads nothing")
@@ -140,8 +140,8 @@ fn drain(c: Conn, want: int) {
     return Ok
 }
 
-fn accept_one(l: ref Listener, got: chan bool) {
-    match l.accept() {
+fn accept_one(l: sync.Frozen[Listener], got: chan bool) {
+    match l.get().accept() {
         Ok(_)  => got <- true
         Err(_) => got <- false
     }
@@ -151,17 +151,17 @@ fn accept_one(l: ref Listener, got: chan bool) {
 // are woken when it is ready and each tries again, so every
 // connection finds an accept, whichever task that is.
 @test fn four_tasks_accept_on_one_listener() -> ()! {
-    let l = ref listen("127.0.0.1:0")?
+    let l = sync.frozen(listen("127.0.0.1:0")?)
     let got = chan bool(4)
     let tasks = task.group()
     for _ in 0..4 {
-        let (lc, gc) = (l.copy(), got)
-        tasks.start(fn() { accept_one(lc.copy(), gc) })
+        let (lc, gc) = (l, got)
+        tasks.start(fn() { accept_one(lc, gc) })
     }
     time.sleep(20 * time.millisecond)
     let mut peers = [Conn][]
     for i in 0..4 {
-        peers.push(dial(l.addr())?)
+        peers.push(dial(l.get().addr())?)
         select {
             ok = <-got => {
                 assert(ok or false, "an accept failed")

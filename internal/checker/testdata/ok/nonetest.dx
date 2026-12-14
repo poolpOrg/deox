@@ -61,7 +61,7 @@ fn main() {
     println(f"{kept != None} {kept.is_none()}")
     let s = Slot.Held(Opaque{ f: fn(x) => x * 2 })
     println(f"{s == Slot.Empty} {s != Slot.Taken} {Slot.Taken == Slot.Taken}")
-    let r: Option[ref Noisy] = Some(ref Noisy{ name: "shared" })
+    let r: Option[shared Noisy] = Some(shared Noisy{ name: "shared" })
     println(f"{r == None} {r.is_some()}")
     println("end")
 }

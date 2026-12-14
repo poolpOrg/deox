@@ -18,13 +18,13 @@ fn (g: own Guard) drop() {
 
 struct Link {
     g: Guard
-    next: Option[ref Link]
+    next: Option[shared Link]
 }
 
 // A chain of n links, ids from base, dropped when it is returned from.
 fn chain(n: int, base: int) -> int {
-    let mut head: Option[ref Link] = None
-    for i in 0..n { head = Some(ref Link{ g: Guard{ id: base + i }, next: head }) }
+    let mut head: Option[shared Link] = None
+    for i in 0..n { head = Some(shared Link{ g: Guard{ id: base + i }, next: head }) }
     return n
 }
 

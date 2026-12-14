@@ -27,7 +27,7 @@ struct Outer {
     inner: Slot
     many: [3]Option[int]
     pair: (int, Option[Conn])
-    link: Option[ref Node]
+    link: Option[shared Node]
 }
 
 let table = [4]Option[int]{}

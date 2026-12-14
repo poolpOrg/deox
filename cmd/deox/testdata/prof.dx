@@ -184,10 +184,10 @@ struct Node {
 }
 
 // The dominant allocation site of what stays in use.
-fn keep(n: int) -> List[ref Node] {
-    let mut out = [ref Node][]
+fn keep(n: int) -> List[shared Node] {
+    let mut out = [shared Node][]
     for i in 0..n {
-        out.push(ref Node{ id: i, payload: strings.repeat("x", 1000) })
+        out.push(shared Node{ id: i, payload: strings.repeat("x", 1000) })
     }
     return out
 }

@@ -2,18 +2,18 @@
 // ref or ref mut, and the bindings borrow through it.
 enum Tree {
     Leaf(int)
-    Node(l: ref Tree, r: ref Tree)
+    Node(l: shared Tree, r: shared Tree)
 }
 
-fn sum(t: ref Tree) -> int {
+fn sum(t: shared Tree) -> int {
     return match t {
         Leaf(v)    => v
         Node(l, r) => sum(l) + sum(r)
     }
 }
 
-fn make() -> ref Tree {
-    return ref Tree.Node(l: ref Tree.Leaf(1), r: ref Tree.Node(l: ref Tree.Leaf(2), r: ref Tree.Leaf(3)))
+fn make() -> shared Tree {
+    return shared Tree.Node(l: shared Tree.Leaf(1), r: shared Tree.Node(l: shared Tree.Leaf(2), r: shared Tree.Leaf(3)))
 }
 
 enum Slot {
@@ -43,11 +43,11 @@ fn main() {
     let mut depth = 0
     loop {
         let next = match cur {
-            Node(l, _) => Some(l.copy())
+            Node(l, _) => Some(l)
             Leaf(_)    => None
         }
         match next {
-            Some(next) => { cur = next.copy(); depth += 1 }
+            Some(next) => { cur = next; depth += 1 }
             None       => break
         }
     }

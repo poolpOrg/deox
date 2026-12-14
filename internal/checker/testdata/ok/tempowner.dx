@@ -16,7 +16,7 @@ fn (g: own Guard) drop() => println(f"closed {g.fd}")
 
 fn mk(n: int) -> shared Noisy => shared Noisy{ name: f"noisy-{n}", items: [f"item {n}", "second"] }
 
-fn imk(n: int) -> ref Noisy => ref Noisy{ name: f"plain-{n}", items: [string][] }
+fn imk(n: int) -> shared Noisy => shared Noisy{ name: f"plain-{n}", items: [string][] }
 
 fn guard(n: int) -> Guard => Guard{ name: f"guard {n}", fd: n }
 

@@ -11,25 +11,25 @@ struct Probe {
 
 fn (p: own Probe) drop() => println(f"drop {p.name}")
 
-fn get(h: ref Probe) -> Option[ref Probe] => Some(h.copy())
+fn get(h: shared Probe) -> Option[shared Probe] => Some(h)
 
-fn take(h: ref Probe) -> ref Probe {
+fn take(h: shared Probe) -> shared Probe {
     let x = match get(h) {
         Some(v) => v
-        None    => return h.copy()
+        None    => return h
     }
     return x
 }
 
-fn name(h: ref Probe) -> string {
+fn name(h: shared Probe) -> string {
     if let Some(v) = get(h) { return v.name }
     return "none"
 }
 
 fn main() {
-    let mut kept = [ref Probe][]
+    let mut kept = [shared Probe][]
     {
-        let h = ref Probe{ name: "a" }
+        let h = shared Probe{ name: "a" }
         for i in 0..3 { kept.push(take(h)) }
         println(f"kept {kept.len()} {name(h)}")
     }

@@ -50,9 +50,9 @@ struct Token {
 enum Expr {
     Num(float)
     Var(name: string, pos: int)
-    Neg(ref Expr)
-    Bin(op: Op, lhs: ref Expr, rhs: ref Expr, pos: int)
-    Call(name: string, args: List[ref Expr], pos: int)
+    Neg(shared Expr)
+    Bin(op: Op, lhs: shared Expr, rhs: shared Expr, pos: int)
+    Call(name: string, args: List[shared Expr], pos: int)
 }
 
 enum CalcError {
@@ -169,13 +169,13 @@ fn power(op: Op) -> (int, int) {
     }
 }
 
-fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
+fn (p: mut Parser) primary() -> Result[shared Expr, CalcError] {
     let pos = p.peek().pos
     let tok = p.tok()
     match own tok {
-        Num(v)     => { p.at += 1; return Ok(ref Num(v)) }
+        Num(v)     => { p.at += 1; return Ok(shared Num(v)) }
         // Unary minus binds tighter than * and looser than ^: -2^2 is -4.
-        Oper(Sub)  => { p.at += 1; return Ok(ref Neg(p.expr(7)?)) }
+        Oper(Sub)  => { p.at += 1; return Ok(shared Neg(p.expr(7)?)) }
         Open       => {
             p.at += 1
             let inner = p.expr(0)?
@@ -189,10 +189,10 @@ fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
             p.at += 1
             match p.tok() {
                 Open => { }
-                _    => return Ok(ref Var(name: name, pos: pos))
+                _    => return Ok(shared Var(name: name, pos: pos))
             }
             p.at += 1
-            let mut args = [ref Expr][]
+            let mut args = [shared Expr][]
             loop {
                 match p.tok() {
                     Close => break
@@ -202,13 +202,13 @@ fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
                 args.push(p.expr(0)?)
             }
             p.at += 1
-            return Ok(ref Call(name: name, args: args, pos: pos))
+            return Ok(shared Call(name: name, args: args, pos: pos))
         }
         _          => return Err(p.unexpected("a value"))
     }
 }
 
-fn (p: mut Parser) expr(min: int) -> Result[ref Expr, CalcError] {
+fn (p: mut Parser) expr(min: int) -> Result[shared Expr, CalcError] {
     let mut lhs = p.primary()?
     loop {
         let pos = p.peek().pos
@@ -220,7 +220,7 @@ fn (p: mut Parser) expr(min: int) -> Result[ref Expr, CalcError] {
         if left < min { break }
         p.at += 1
         let rhs = p.expr(right)?
-        lhs = ref Bin(op: op, lhs: lhs, rhs: rhs, pos: pos)
+        lhs = shared Bin(op: op, lhs: lhs, rhs: rhs, pos: pos)
     }
     return Ok(lhs)
 }
@@ -229,7 +229,7 @@ fn (p: mut Parser) expr(min: int) -> Result[ref Expr, CalcError] {
 
 struct Func {
     params: List[string]
-    body: ref Expr
+    body: shared Expr
 }
 
 struct Session {
@@ -280,7 +280,7 @@ let max_depth = 64
 
 // eval walks the tree. A name is a parameter of the function being
 // applied before it is a variable of the session.
-fn eval(e: ref Expr, s: Session, locals: Map[string, float], depth: int) -> Result[float, CalcError] {
+fn eval(e: shared Expr, s: Session, locals: Map[string, float], depth: int) -> Result[float, CalcError] {
     match e {
         Num(v)                 => return Ok(v)
         Neg(x)                 => return Ok(-eval(x, s, locals, depth)?)
