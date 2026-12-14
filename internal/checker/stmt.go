@@ -1243,6 +1243,9 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 			continue
 		}
 		c.errorf(p, "%s is moved inside a loop; the next iteration would use a moved value. Move it outside the loop, or: %s", v.Name(), c.secondUse(v, "here"))
+		// Moved each time round: a T being inferred is asked to be a
+		// value, copied where it is taken (#608 step 14, G5).
+		c.needsCopy(v.Type)
 	}
 	if mayskip {
 		for v, p := range f.before.moved {
