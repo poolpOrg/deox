@@ -1,0 +1,17 @@
+import "quantum"
+import "quantum/owned"
+
+fn inverse(program: quantum.Unitary) -> quantum.Unitary => program.adjoint()
+fn main() {
+    let mut u = quantum.unitary(2)
+    u.apply(quantum.h(), 0)
+    u.controlled(quantum.x(), 0, 1)
+    let copied = u
+    let mut r = owned.zero(2, 1, 64)
+    r.execute(copied)
+    r.execute(inverse(u))
+    let _ = owned.readout(r)
+    let c = copied.circuit(0)
+    let checked = c.as_unitary() or panic("gate program")
+    let _ = inverse(checked)
+}

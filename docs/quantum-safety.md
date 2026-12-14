@@ -66,3 +66,38 @@ state, not physical qubits. The hardware-facing shot interface describes
 whole circuit submissions, not live qubit leases; provider-specific physical
 allocation, release and failure handling require a live-device API before
 those lifetimes can be enforced. No such hardware availability is claimed.
+
+
+## Unitary program capability
+
+`quantum.Unitary` is a sealed, copyable gate-only description. Construct it
+with `quantum.unitary(width)`, append gates, controls, swaps and Fourier
+transforms, then compose it with another `Unitary`. It exposes no measurement,
+reset or classical-condition builder. The compiler rejects those operations,
+passing a general `Circuit` to its `append`, or passing one directly to an
+owned register's `execute` method. An inverse returns another `Unitary`
+directly; it cannot fail because the description contains a measurement.
+
+`Circuit.as_unitary()` explicitly validates a general description and returns
+an optional capability. It refuses every measurement, reset or classical
+condition, including conditions that would be unreachable at runtime. It
+removes unused classical-register declarations. Once admitted, every public
+builder preserves the gate-only invariant. `Unitary.circuit(bits)` returns a
+classical copy with the requested classical width for interchange or later
+measurement; changing that copy
+cannot mutate the original capability. Existing algorithms that produce a
+`Circuit` can enter through the same checked conversion without a second
+algorithm implementation.
+
+`owned.Register.execute(program)` accepts only a `Unitary`, borrowing the
+owner exclusively. Dynamic measurement and reset remain explicit methods on
+the register. This is a type-enforced restriction on the operations stored
+in a program, not a claim that every function accepting a `Unitary` is pure:
+it may still perform unrelated I/O or act on another register. The existing
+runtime effects and quantum reversibility are different properties.
+
+Matrix unitarity, dynamic wire bounds, distinct controls and equal register
+widths retain their existing runtime validation. The type does not prove a
+symbolic matrix identity or a relation between algorithmic powers. Its
+invariant is that only gates admitted by native unitarity validation can
+occur, and no irreversible instruction is representable through its API.
