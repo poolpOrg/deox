@@ -739,19 +739,29 @@ fn matmul_blas_f32(a: []f32, b: []f32, m: int, k: int, n: int) -> List[f32] {
 }
 
 // The product written once over T, scalar, each element's k products
-// summed in order.
+// summed in order. Over rows: the rows of the product and of b are
+// sliced once each and added to in add_scaled, whose loop indexes two
+// slices of the same length by j, which a compiler proves in bounds.
+// Indexed i * n + j, the loop kept an overflow check and two bounds
+// checks an element, three tests in clang's loop (#1657).
 fn matmul_any[T: numeric](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
     let mut elems = List[T].with_capacity(m * n)
     for _ in 0..m * n { elems.push(T()) }
     for i in 0..m {
+        let ar = a[i * k..(i + 1) * k]
         for p in 0..k {
-            let x = a[i * k + p]
-            for j in 0..n {
-                elems[i * n + j] = elems[i * n + j] + x * b[p * n + j]
-            }
+            add_scaled(&elems[i * n..(i + 1) * n], ar[p], b[p * n..(p + 1) * n])
         }
     }
     return elems
+}
+
+// row[j] + x * by[j] into row[j], for each j of row; by is as long.
+fn add_scaled[T: numeric](row: mut []T, x: T, by: []T) {
+    let ys = by[..row.len()]
+    for j in 0..row.len() {
+        row[j] = row[j] + x * ys[j]
+    }
 }
 
 // --- Reductions -----------------------------------------------------
