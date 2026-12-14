@@ -24,7 +24,7 @@ func haveLibrary(t *testing.T, lib string) bool {
 		t.Fatal(err)
 	}
 	args := append([]string{"-o", filepath.Join(dir, "probe"+target.Host().ExeSuffix()), src}, target.HostLibraryFlags([]string{lib})...)
-	return exec.Command(target.HostCC(target.OnPath), append(args, "-l"+lib)...).Run() == nil
+	return exec.Command(target.HostCCEnv(target.OnPath), append(args, "-l"+lib)...).Run() == nil
 }
 
 const sqliteDemoWant = `inserted 1 and 2, 1 row each

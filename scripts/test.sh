@@ -685,7 +685,7 @@ job_cgen_c() {
 # by the compiler's name, "cc", and must not be gcc's (#1633). Each test
 # named in secret_c_tests must show its c-O0 and c-O2 subtests passed,
 # so none drops out unseen; a test is added there when it lands.
-secret_c_tests='TestSecretMoveLeavesNothing TestSecretMoveInExpressions TestSecretBoxMoves'
+secret_c_tests='TestSecretMoveLeavesNothing TestSecretMoveInExpressions TestSecretBoxMoves TestSecretByValue'
 secret_c_clang() {
 	local dir t level missing=""
 	dir=$(mktemp -d)

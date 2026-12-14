@@ -73,7 +73,7 @@ func haveLibraries(libs []string) bool {
 }
 
 // hostCC is the C compiler the runner uses on this machine.
-func hostCC() string { return target.HostCC(target.OnPath) }
+func hostCC() string { return target.HostCCEnv(target.OnPath) }
 
 // stdPackages lists the packages under root, split into those with at
 // least one _test.dx file and those with none.

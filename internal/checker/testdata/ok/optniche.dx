@@ -1,0 +1,66 @@
+// An Option of a one-pointer handle uses the null pointer for None, as
+// an Option of a ref T does (#1687): each Option below is the handle's
+// size, and the struct holding them five pointers and an int.
+import "sync"
+
+struct Box {
+    n: int
+}
+
+struct Noisy {
+    name: string
+}
+
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
+
+struct Holder {
+    f: Option[sync.Frozen[Noisy]]
+    m: Option[sync.Mutex[int]]
+    a: Option[sync.AtomicInt]
+    w: Option[sync.WaitGroup]
+    s: Option[shared Box]
+    n: int
+}
+
+fn read_frozen(o: Option[sync.Frozen[Noisy]]) -> string {
+    match o {
+        Some(f) => return f.get().name
+        None    => return "none"
+    }
+}
+
+fn bump(o: Option[sync.Mutex[int]]) -> int {
+    let m = o or return -1
+    m.lock(fn(v) { v += 1 })
+    return m.get(fn(v) => v)
+}
+
+fn count(o: Option[sync.AtomicInt]) -> Option[int] {
+    let a = o?
+    discard a.add(2)
+    return Some(a.load())
+}
+
+fn wait_on(o: Option[sync.WaitGroup]) -> bool {
+    match o {
+        Some(w) => { w.wait(); return true }
+        None    => return false
+    }
+}
+
+fn main() {
+    let some = Holder{ f: Some(sync.frozen(Noisy{ name: "kept" })), m: Some(sync.mutex(1)), a: Some(sync.atomic(1)), w: Some(sync.wait_group()), s: Some(shared Box{ n: 4 }), n: 1 }
+    let none = Holder{ f: None, m: None, a: None, w: None, s: None, n: 0 }
+    println(f"{read_frozen(some.f)} {read_frozen(none.f)}")
+    println(f"{bump(some.m)} {bump(some.m)} {bump(none.m)}")
+    println(f"{count(some.a) or -1} {count(none.a) or -1}")
+    println(f"{wait_on(some.w)} {wait_on(none.w)}")
+    println(f"{some.s.is_some()} {none.s.is_none()} {some.f.is_some()} {none.f.is_none()}")
+    let mut frozen = [Option[sync.Frozen[Noisy]]][]
+    frozen.push(some.f)
+    frozen.push(None)
+    frozen.push(Some(sync.frozen(Noisy{ name: "listed" })))
+    for o in frozen { println(read_frozen(o)) }
+    let copy = some.f
+    println(f"{read_frozen(copy)} {some.n + none.n}")
+}

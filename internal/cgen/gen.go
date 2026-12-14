@@ -1684,7 +1684,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if types.CanCycle(pt) {
-				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s, visit, ctx);\n", path, g.traceFn(pt), path)
+				fmt.Fprintf(sb, "\tif %s %s(&%s, visit, ctx);\n", g.optIsSome(x, path), g.traceFn(pt), path)
 			}
 			return
 		}
@@ -1981,7 +1981,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		}
 		g.structuralTop = false
 		if pt, ok := g.optNiche(x); ok {
-			fmt.Fprintf(sb, "\tif (%s != NULL) { %s }\n", path, g.dropStmt(pt, path))
+			fmt.Fprintf(sb, "\tif %s { %s }\n", g.optIsSome(x, path), g.dropStmt(pt, path))
 			return
 		}
 		switch u := x.Underlying().(type) {
@@ -2193,7 +2193,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		// has no environment, so the struct copy already made is whole.
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
-			fmt.Fprintf(sb, "\tif (%s != NULL) {\n", src)
+			fmt.Fprintf(sb, "\tif %s {\n", g.optIsSome(x, src))
 			g.copyBody(sb, pt, src, dst)
 			sb.WriteString("\t}\n")
 			return
@@ -2473,7 +2473,7 @@ func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bo
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if fn := g.markFn(pt, freeze); fn != "" {
-				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s);\n", path, fn, path)
+				fmt.Fprintf(sb, "\tif %s %s(&%s);\n", g.optIsSome(x, path), fn, path)
 			}
 			return
 		}
@@ -3412,7 +3412,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			return "(" + strings.Join(parts, " && ") + ")"
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
-				return fmt.Sprintf("(%s == NULL ? %s == NULL : (%s != NULL && %s))", a, b, b, g.eqExpr(pt, a, b))
+				return fmt.Sprintf("(%s ? %s : (%s && %s))", g.optIsNone(x, a), g.optIsNone(x, b), g.optIsSome(x, b), g.eqExpr(pt, a, b))
 			}
 			var sb strings.Builder
 			fmt.Fprintf(&sb, "({ bool r_ = %s.tag == %s.tag; if (r_) switch (%s.tag) {", a, b, a)
@@ -3557,8 +3557,8 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 			}
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
-				mix("(" + path + " == NULL)")
-				fmt.Fprintf(sb, "\tif (%s != NULL) {\n", path)
+				mix(g.optIsNone(x, path))
+				fmt.Fprintf(sb, "\tif %s {\n", g.optIsSome(x, path))
 				g.hashBody(sb, pt, path)
 				sb.WriteString("\t}\n")
 				return

@@ -259,22 +259,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   at -O0, and the return slots of a secret-holding value returned by
   value under LLVM (#1624), stay as long as the rest. One that holds
   the cipher by `ref`, as QUIC does, is scrubbed after each call.
-  A known gap, found on 2026-12-14 (#1699): the scrub covers declared
-  functions, not closures, so a closure that holds a secret and returns
-  to code that holds none, a callback through a function value, a sort's
-  comparator or a task's body, gets no scrub of its own; one called from
-  a function that holds a secret is covered by its caller's scrub.
-  Residue at `-O2` has been seen on the task route in one shape (#1659).
-  A known gap, found on 2026-12-14 (#1659): a task that parks inside a
+  A closure that holds a secret is scrubbed where it returns, as a
+  function is (#1699): until it, on 2026-12-14, the scrub covered
+  declared functions only, and a callback through a function value, a
+  sort's comparator or a task's body left what it spilled when it
+  returned to code that holds none.
+  Until #1723, on 2026-12-14 (#1659), a task that parked inside a
   function that holds a secret, at a channel receive, a sleep or any
-  wait, in the function or below it, loses that function's scrub mark,
-  one slot per thread, whether or not the task moves to another worker;
-  at its return the function zeroes only 16 KiB below itself, or less,
-  and what was spilled deeper stays in the task's stack until it is
-  overwritten or its pages are given back. In a test of 32 rounds the
-  mark was lost in 1 on one worker, under C and LLVM alike, and in 17
-  under C and 25 under LLVM on four workers; no residue was counted. The
-  fix, the mark kept per task, is in progress.
+  wait, lost that function's scrub mark, one slot per thread, and at
+  its return the function zeroed only 16 KiB below itself, or less; in
+  a test of 32 rounds the mark was lost in 1 on one worker and in 17
+  under C and 25 under LLVM on four. Since #1723 the mark follows the
+  task and none is lost (docs/secrets.md, step 11).
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting

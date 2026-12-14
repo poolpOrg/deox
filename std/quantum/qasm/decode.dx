@@ -1,0 +1,397 @@
+// A bounded parser for the circuit interchange profile. Includes are names,
+// never filesystem reads; unsupported language constructs fail explicitly.
+
+import "strings"
+
+struct Parser {
+    source: string
+    pos: int
+    at: int
+    token: string
+    qname: string
+    cname: string
+    standard: bool
+    out: quantum.Circuit
+    limit: int
+}
+
+fn syntax[T](at: int, reason: string) -> Result[T, Error] => Err(Syntax(at, reason))
+fn digit(b: u8) -> bool => b >= '0' && b <= '9'
+fn letter(b: u8) -> bool => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_'
+
+fn (p: mut Parser) next() -> Result[(), Error] {
+    let s = p.source
+    while p.pos < s.len() {
+        let b = s[p.pos]
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' { p.pos += 1; continue }
+        if p.pos + 1 < s.len() && s[p.pos..p.pos + 2] == "//" {
+            while p.pos < s.len() && s[p.pos] != '\n' { p.pos += 1 }
+            continue
+        }
+        if p.pos + 1 < s.len() && s[p.pos..p.pos + 2] == "/*" {
+            let start = p.pos
+            p.pos += 2
+            while p.pos + 1 < s.len() && s[p.pos..p.pos + 2] != "*/" { p.pos += 1 }
+            if p.pos + 1 >= s.len() { return syntax(start, "unterminated comment") }
+            p.pos += 2
+            continue
+        }
+        break
+    }
+    p.at = p.pos
+    if p.pos == s.len() { p.token = ""; return Ok(()) }
+    let b = s[p.pos]
+    p.pos += 1
+    if letter(b) {
+        while p.pos < s.len() && (letter(s[p.pos]) || digit(s[p.pos])) { p.pos += 1 }
+    } else if digit(b) || b == '.' {
+        while p.pos < s.len() && digit(s[p.pos]) { p.pos += 1 }
+        if b != '.' && p.pos < s.len() && s[p.pos] == '.' {
+            p.pos += 1
+            while p.pos < s.len() && digit(s[p.pos]) { p.pos += 1 }
+        }
+        if p.pos < s.len() && (s[p.pos] == 'e' || s[p.pos] == 'E') {
+            p.pos += 1
+            if p.pos < s.len() && (s[p.pos] == '+' || s[p.pos] == '-') { p.pos += 1 }
+            let start = p.pos
+            while p.pos < s.len() && digit(s[p.pos]) { p.pos += 1 }
+            if p.pos == start { return syntax(p.at, "missing exponent digits") }
+        }
+    } else if b == '"' {
+        while p.pos < s.len() && s[p.pos] != '"' {
+            if s[p.pos] == '\\' || s[p.pos] < 32 { return syntax(p.at, "unsupported include string") }
+            p.pos += 1
+        }
+        if p.pos == s.len() { return syntax(p.at, "unterminated string") }
+        p.pos += 1
+    } else if p.pos < s.len() && ((b == '=' && s[p.pos] == '=') || (b == '-' && s[p.pos] == '>')) {
+        p.pos += 1
+    }
+    p.token = s[p.at..p.pos]
+    return Ok(())
+}
+
+fn (p: mut Parser) expect(want: string) -> Result[(), Error] {
+    if p.token != want { return syntax(p.at, f"expected {want}, found {p.token}") }
+    return p.next()
+}
+
+fn (p: mut Parser) integer() -> Result[int, Error] {
+    if p.token == "" { return syntax(p.at, "expected unsigned decimal integer") }
+    for i in 0..p.token.len() {
+        if !digit(p.token[i]) { return syntax(p.at, "expected unsigned decimal integer") }
+    }
+    let value = strings.parse_int(p.token) or return syntax(p.at, "integer overflow")
+    p.next()?
+    return Ok(value)
+}
+
+fn (p: mut Parser) identifier() -> Result[string, Error] {
+    if p.token == "" || !letter(p.token[0]) { return syntax(p.at, "expected ASCII register identifier") }
+    for word in [
+        "OPENQASM",
+        "include",
+        "qubit",
+        "bit",
+        "if",
+        "else",
+        "reset",
+        "measure",
+        "gate",
+        "def",
+        "const",
+        "input",
+        "output",
+        "int",
+        "uint",
+        "float",
+        "angle",
+        "bool",
+        "array",
+        "duration",
+        "stretch",
+        "barrier",
+        "delay",
+        "for",
+        "while",
+        "switch",
+        "return",
+        "ctrl",
+        "negctrl",
+        "inv",
+        "pow",
+        "gphase",
+        "U",
+        "pi",
+        "true",
+        "false", "break", "continue", "end", "in", "box", "let", "extern",
+        "readonly", "mutable", "sizeof", "durationof", "defcal", "cal",
+        "defcalgrammar", "complex", "void", "default", "case", "qreg", "creg",
+        "tau", "euler", "u3", "x", "y", "z", "h", "s", "sdg", "t", "tdg",
+        "rx", "ry", "rz", "p", "cx", "cy", "cz", "ccx", "swap", "ch", "crx",
+        "cry", "crz", "cp", "cswap", "cu", "CX",
+    ] {
+        if p.token == word { return syntax(p.at, "reserved register identifier") }
+    }
+    let value = p.token
+    p.next()?
+    return Ok(value)
+}
+
+fn finite(value: float) -> bool => !math.is_nan(value) && !math.is_inf(value)
+
+fn (p: mut Parser) atom(depth: int) -> Result[float, Error] {
+    if depth > 32 { return Err(Limit("expression depth")) }
+    let mut value = 0.0
+    if p.token == "+" || p.token == "-" {
+        let minus = p.token == "-"
+        p.next()?
+        value = p.atom(depth + 1)?
+        if minus { value = -value }
+    } else if p.token == "(" {
+        p.next()?
+        value = p.expression(0, depth + 1)?
+        p.expect(")")?
+    } else if p.token == "pi" {
+        value = math.pi
+        p.next()?
+    } else {
+        if p.token == "" || !(digit(p.token[0]) || p.token[0] == '.') { return syntax(p.at, "expected angle expression") }
+        value = strings.parse_float(p.token) or return syntax(p.at, "invalid floating-point literal")
+        p.next()?
+    }
+    if !finite(value) { return syntax(p.at, "nonfinite angle") }
+    return Ok(value)
+}
+
+fn precedence(token: string) -> int {
+    if token == "+" || token == "-" { return 1 }
+    if token == "*" || token == "/" { return 2 }
+    return 0
+}
+
+fn (p: mut Parser) expression(minimum: int, depth: int) -> Result[float, Error] {
+    let mut value = p.atom(depth)?
+    while precedence(p.token) > minimum {
+        let op = p.token
+        let rank = precedence(op)
+        p.next()?
+        let right = p.expression(rank, depth + 1)?
+        if op == "+" { value += right }
+        else if op == "-" { value -= right }
+        else if op == "*" { value *= right }
+        else {
+            if right == 0.0 { return syntax(p.at, "division by zero") }
+            value /= right
+        }
+        if !finite(value) { return syntax(p.at, "nonfinite angle expression") }
+    }
+    return Ok(value)
+}
+
+fn (p: mut Parser) wire(classical: bool) -> Result[int, Error] {
+    let name = if classical { p.cname } else { p.qname }
+    let count = if classical { p.out.classical_bits() } else { p.out.qubits() }
+    if name == "" { return syntax(p.at, "missing register") }
+    p.expect(name)?
+    p.expect("[")?
+    let index = p.integer()?
+    p.expect("]")?
+    if index < 0 || index >= count { return syntax(p.at, "wire index out of range") }
+    return Ok(index)
+}
+
+fn (p: Parser) room(count: int) -> Result[(), Error] {
+    if count > p.limit - p.out.operations().len() { return Err(Limit("native operation count")) }
+    return Ok(())
+}
+
+fn named_gate(name: string, args: []float, at: int) -> Result[quantum.Gate, Error] {
+    let count = if name == "U" || name == "u3" { 3 } else if name == "rx" || name == "ry" || name == "rz" || name == "p" || name == "gphase" { 1 } else { 0 }
+    if args.len() != count { return syntax(at, "wrong gate parameter count") }
+    match name {
+        "U"      => {
+            let phase = complex.rect(1.0, args[0] / 2.0)
+            let g = u3(args[0], args[1], args[2])
+            return Ok(quantum.Gate{ a: phase * g.a, b: phase * g.b, c: phase * g.c, d: phase * g.d })
+        }
+        "u3"     => return Ok(u3(args[0], args[1], args[2]))
+        "gphase" => {
+            let z = complex.of(0.0, 0.0)
+            let phase = complex.rect(1.0, args[0])
+            return Ok(quantum.Gate{ a: phase, b: z, c: z, d: phase })
+        }
+
+        "x"      => return Ok(quantum.x())
+        "cx"     => return Ok(quantum.x())
+        "ccx"    => return Ok(quantum.x())
+        "y"      => return Ok(quantum.y())
+        "cy"     => return Ok(quantum.y())
+        "z"      => return Ok(quantum.z())
+        "cz"     => return Ok(quantum.z())
+        "h"      => return Ok(quantum.h())
+        "s"      => return Ok(quantum.s())
+        "sdg"    => return Ok(quantum.s().adjoint())
+        "t"      => return Ok(quantum.t())
+        "tdg"    => return Ok(quantum.t().adjoint())
+        "rx"     => return Ok(quantum.rx(args[0]))
+        "ry"     => return Ok(quantum.ry(args[0]))
+        "rz"     => return Ok(quantum.rz(args[0]))
+        "p"      => return Ok(quantum.phase(args[0]))
+        _        => return syntax(at, f"unsupported gate {name}")
+    }
+}
+
+fn (p: mut Parser) gate(condition: int, expected: bool) -> Result[(), Error] {
+    let start = p.at
+    let mut controls = 0
+    let mut inverse = false
+    while p.token == "ctrl" || p.token == "inv" {
+        if p.token == "inv" { inverse = !inverse; p.next()? }
+        else {
+            p.next()?
+            let mut count = 1
+            if p.token == "(" { p.next()?; count = p.integer()?; p.expect(")")? }
+            if count < 1 || count > 30 - controls { return syntax(p.at, "invalid control count") }
+            controls += count
+        }
+        p.expect("@")?
+    }
+    let name = p.token
+    p.next()?
+    if name != "U" && name != "gphase" && !p.standard { return syntax(start, "standard gate requires stdgates.inc") }
+    if name == "cx" || name == "cy" || name == "cz" { controls += 1 }
+    if name == "ccx" { controls += 2 }
+    if controls > 30 { return syntax(start, "too many controls") }
+    let mut args = [float][]
+    if p.token == "(" {
+        p.next()?
+        if p.token != ")" {
+            while true {
+                if args.len() >= 3 { return syntax(p.at, "too many parameters") }
+                args.push(p.expression(0, 0)?)
+                if p.token != "," { break }
+                p.next()?
+            }
+        }
+        p.expect(")")?
+    }
+    let mut wires = [int][]
+    let mut mask: int = 0
+    if p.token != ";" {
+        while true {
+            let wire = p.wire(false)?
+            let bit = (1 as int) << wire
+            if mask & bit != 0 { return syntax(p.at, "repeated operand") }
+            mask |= bit
+            wires.push(wire)
+            if p.token != "," { break }
+            p.next()?
+        }
+    }
+    p.expect(";")?
+    if name == "swap" {
+        if controls != 0 || condition >= 0 || args.len() != 0 || wires.len() != 2 { return syntax(start, "unsupported swap operands or modifiers") }
+        p.room(3)?
+        p.out.swap(wires[0], wires[1])
+        return Ok(())
+    }
+    let mut g = named_gate(name, args[..], start)?
+    let count = controls + if name == "gphase" { 0 } else { 1 }
+    if wires.len() != count { return syntax(start, "wrong gate operand count") }
+    if inverse { g = g.adjoint() }
+    // Phase of a controlled scalar becomes a phase gate on its last control.
+    let mut target = 0
+    if name == "gphase" {
+        if controls > 0 {
+            controls -= 1
+            target = wires[controls]
+            g = quantum.Gate{ a: complex.of(1.0, 0.0), b: complex.of(0.0, 0.0), c: complex.of(0.0, 0.0), d: g.d }
+        }
+    } else { target = wires[controls] }
+    if !g.is_unitary(1e-12) { return syntax(start, "angle cannot produce a finite unitary matrix") }
+    p.room(1)?
+    if condition >= 0 {
+        if controls != 0 || (name == "gphase" && wires.len() != 0) { return syntax(start, "conditional quantum controls are unsupported") }
+        p.out.if_apply(g, target, condition, expected)
+    } else { p.out.multi_controlled(g, wires[..controls], target) }
+    return Ok(())
+}
+
+/// Parse a bounded OpenQASM 3.0 circuit subset. Requires one qubit register
+/// and permits one bit register, standard gates, positive controls, inverse,
+/// measurement, reset and one-bit conditions. Unsupported syntax fails with
+/// a byte offset; no includes are read. max_operations counts lowered native
+/// operations. Input bytes and expression nesting are bounded (depth 32).
+pub fn decode(source: string, max_bytes: int, max_operations: int) -> Result[quantum.Circuit, Error] {
+    if max_bytes < 0 || source.len() > max_bytes || max_operations < 0 { return Err(Limit("input bytes or operations")) }
+    let mut p = Parser{ source: source, pos: 0, at: 0, token: "", qname: "", cname: "", standard: false, out: quantum.circuit(1, 0), limit: max_operations }
+    p.next()?
+    p.expect("OPENQASM")?
+    if p.token != "3" && p.token != "3.0" { return syntax(p.at, "expected OpenQASM version 3.0") }
+    p.next()?
+    p.expect(";")?
+    if p.token == "include" {
+        p.next()?
+        p.expect("\"stdgates.inc\"")?
+        p.expect(";")?
+        p.standard = true
+    }
+    p.expect("qubit")?
+    p.expect("[")?
+    let qubits = p.integer()?
+    if qubits < 1 || qubits > 30 { return syntax(p.at, "qubit count must be 1..30") }
+    p.expect("]")?
+    p.qname = p.identifier()?
+    p.expect(";")?
+    let mut bits = 0
+    if p.token == "bit" {
+        p.next()?
+        p.expect("[")?
+        bits = p.integer()?
+        if bits < 1 || bits > 30 { return syntax(p.at, "bit count must be 1..30") }
+        p.expect("]")?
+        p.cname = p.identifier()?
+        if p.cname == p.qname { return syntax(p.at, "register names must differ") }
+        p.expect(";")?
+    }
+    p.out = quantum.circuit(qubits, bits)
+    while p.token != "" {
+        if p.token == "reset" {
+            p.next()?
+            let target = p.wire(false)?
+            p.expect(";")?
+            p.room(1)?
+            p.out.reset(target)
+        } else if p.token == "measure" || (p.cname != "" && p.token == p.cname) {
+            let mut target = 0
+            let mut bit = 0
+            if p.token == "measure" {
+                p.next()?
+                target = p.wire(false)?
+                p.expect("->")?
+                bit = p.wire(true)?
+            } else {
+                bit = p.wire(true)?
+                p.expect("=")?
+                p.expect("measure")?
+                target = p.wire(false)?
+            }
+            p.expect(";")?
+            p.room(1)?
+            p.out.measure(target, bit)
+        } else if p.token == "if" {
+            p.next()?
+            p.expect("(")?
+            let bit = p.wire(true)?
+            p.expect("==")?
+            let value = p.integer()?
+            if value > 1 { return syntax(p.at, "expected bit value 0 or 1") }
+            p.expect(")")?
+            p.expect("{")?
+            while p.token != "}" { p.gate(bit, value == 1)? }
+            p.next()?
+        } else { p.gate(-1, false)? }
+    }
+    return Ok(p.out)
+}

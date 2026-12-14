@@ -277,7 +277,7 @@ func TestHalfConversions(t *testing.T) {
 	case "amd64":
 		forms = append(forms, form{"integer", nil, 0}, form{"f16c", []string{"-mf16c"}, 1})
 	}
-	compilers := []string{target.HostCC(target.OnPath)}
+	compilers := []string{target.HostCCEnv(target.OnPath)}
 	for _, cc := range []string{"gcc", "clang"} {
 		if p, err := exec.LookPath(cc); err == nil && p != compilers[0] {
 			compilers = append(compilers, cc)
@@ -454,7 +454,7 @@ int main(void) {
 		t.Fatal(err)
 	}
 	args := append([]string{"-std=gnu11", "-O2", "-DDX_HALF_PORTABLE", "-I", include, "-o", bin, c}, flags...)
-	if out, err := exec.Command(target.HostCC(target.OnPath), args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	out, err := exec.Command(bin).Output()
