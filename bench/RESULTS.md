@@ -62,7 +62,9 @@ on the machine took more than 6% of a core.
 | dot | 3063.7 | 477.7 | — | 65.9 † | — | 612.4 | 662.4 | — | 1246.4 | 751.3 | 0.20× | 0.22× | 1.08× |
 | lists | — | — | — | — | — | 217.3 | 200.5 | — | — | — | — | — | 0.92× |
 
-† Zig 0.17.1 and V 0.5.3, 2026-12-07; not run this time.
+† Zig 0.17.1 and V 0.5.3, 2026-12-07, not run this time; the Zig
+figures are of builds for the host's processor (the dot entry below,
+#1593) and not comparable with the others'.
 
 ### What the five fixes did
 
