@@ -1,0 +1,134 @@
+fn parse(source: string) -> quantum.Circuit => decode(source, 65536, 1000) or panic("parse circuit")
+
+fn prefix() -> string => "OPENQASM 3.0; include \"stdgates.inc\"; qubit[3] q; bit[2] c; "
+
+fn same_state(a: quantum.Circuit, b: quantum.Circuit) {
+    for input in 0..8 {
+        let mut sa = quantum.basis_zero(3, 4096)
+        let mut sb = quantum.basis_zero(3, 4096)
+        for wire in 0..3 {
+            if input & ((1 as int) << wire) != 0 { sa.apply(quantum.x(), wire); sb.apply(quantum.x(), wire) }
+        }
+        a.run_unitary(&sa)
+        b.run_unitary(&sb)
+        for i in 0..8 { assert(complex.abs(sa.amplitude(i) - sb.amplitude(i)) < 2e-11, "matrix equality including global phase") }
+    }
+}
+
+@test fn import_export_unitary() {
+    let c = fixture()
+    same_state(c, parse(encode(c, 65536) or panic("encode")))
+    same_state(c, parse(reference_source))
+    let mut rng = random.seed(711)
+    let mut generated = quantum.circuit(3, 0)
+    for i in 0..50 {
+        let g = Euler{ theta: rng.float() * 3.0, phi: rng.float() * 6.0, lambda: rng.float() * 6.0, gamma: rng.float() * 6.0 }.gate()
+        if i % 3 == 0 { generated.multi_controlled(g, [0, 2], 1) }
+        else { generated.apply(g, i % 3) }
+    }
+    same_state(generated, parse(encode(generated, 65536) or panic("random export")))
+}
+
+@test fn import_gates_and_modifiers() {
+    let source = prefix() + "h q[0]; cx q[0], q[1]; inv @ inv @ x q[2]; ctrl @ inv @ rz(pi / 3) q[2], q[1]; swap q[0], q[2]; gphase(-pi/7); ctrl(2) @ gphase(pi/5) q[0], q[1];"
+    let mut want = quantum.circuit(3, 2)
+    want.apply(quantum.h(), 0)
+    want.controlled(quantum.x(), 0, 1)
+    want.apply(quantum.x(), 2)
+    want.controlled(quantum.rz(-math.pi / 3.0), 2, 1)
+    want.swap(0, 2)
+    want.apply(Euler{ theta: 0.0, phi: 0.0, lambda: 0.0, gamma: -math.pi / 7.0 }.gate(), 0)
+    want.controlled(quantum.phase(math.pi / 5.0), 0, 1)
+    same_state(parse(source), want)
+    let a = parse(prefix() + "U(pi/2, 0, 0) q[0];")
+    let b = parse(prefix() + "u3(pi/2, 0, 0) q[0]; gphase(pi/4);")
+    same_state(a, b)
+    let angles = parse(prefix() + "rx(-(1+2)*pi/6) q[1]; ry(.25e+1 - 2.) q[0];")
+    let mut expected = quantum.circuit(3, 2)
+    expected.apply(quantum.rx(-math.pi / 2.0), 1)
+    expected.apply(quantum.ry(0.5), 0)
+    same_state(angles, expected)
+}
+
+@test fn import_dynamic_roundtrip() {
+    let source = prefix() + "/* initialization */ if (c[1] == 0) { y q[2]; } h q[0]; c[0] = measure q[0]; if (c[0] == 1) { y q[1]; } reset q[0]; measure q[1] -> c[1]; // end\n"
+    let a = parse(source)
+    let b = parse(encode(a, 65536) or panic("dynamic export"))
+    assert(a.shots(100, 92, 4096) == b.shots(100, 92, 4096), "seeded dynamic execution")
+    let shots = a.shots(100, 92, 4096)
+    let mut ones = 0
+    for shot in shots {
+        assert(shot == 0 || shot == 3, "feed-forward correlation")
+        if shot == 3 { ones += 1 }
+    }
+    assert(ones > 20 && ones < 80, "measurement exercised both branches")
+}
+
+fn rejected(source: string) {
+    match decode(source, 65536, 1000) {
+        Err(Syntax(at, _)) => assert(at >= 0 && at <= source.len(), "bounded error offset")
+        Err(_)             => { }
+        Ok(_)              => panic(f"accepted invalid source: {source}")
+    }
+}
+
+@test fn import_rejects_unsupported_and_invalid() {
+    for body in [
+        "x q[3];", "cx q[0], q[0];", "ctrl(0) @ x q[0];",
+        "ctrl(31) @ x q[0];", "ctrl(30) @ ccx q[0];", "negctrl @ x q[0], q[1];",
+        "rx(1/0) q[0];", "rx(1e999) q[0];", "rx(1e+) q[0];", "rx(.) q[0];",
+        "rx(1e308*1e308) q[0];", "rx(1,2) q[0];", "rx q[0];", "x(1) q[0];",
+        "x q[-1];", "x q[999999999999999999999999];", "x other[0];",
+        "c[2] = measure q[0];", "measure q[0];", "reset q;", "barrier q;",
+        "if (c[0] == 2) { x q[0]; }", "if (c[0] == 1) { ctrl @ x q[0],q[1]; }",
+        "if (c[0] == 1) { reset q[0]; }", "if (c[0] == 1) {", "if (c[0] == 1) {} else {}",
+        "gate custom a { x a; }", "delay[1ns] q[0];", "for int i in [0:2] {}",
+        "include \"other.inc\";", "qubit[1] second;", "x q[0]", "/* unfinished",
+    ] { rejected(prefix() + body) }
+    for source in [
+        "",
+        "OPENQASM 2.0;",
+        "OPENQASM 3.1;",
+        "OPENQASM 3; qubit[0] q;", "OPENQASM 3; qubit[1] break;", "OPENQASM 3; include \"stdgates.inc\"; qubit[1] x; x x[0];",
+        "OPENQASM 3; qubit[31] q;",
+        "OPENQASM 3; qubit[1] q; bit[1] q;",
+        "OPENQASM 3; qubit[1] q; x q[0];",
+        "OPENQASM 3; include \"/tmp/file\"; qubit[1] q;",
+    ] { rejected(source) }
+    let mut nested = ""
+    for _ in 0..40 { nested.push("(") }
+    nested.push("1")
+    for _ in 0..40 { nested.push(")") }
+    rejected(prefix() + "rx(" + nested + ") q[0];")
+}
+
+@test fn import_limits_and_malformed_bytes() {
+    let empty = "OPENQASM 3; qubit[1] q;"
+    assert(accepted(decode(empty, empty.len(), 0)), "empty circuit with exact limits")
+    assert(!accepted(decode(empty, empty.len() - 1, 0)), "byte bound")
+    assert(!accepted(decode(empty, 100, -1)), "negative operations")
+    assert(!accepted(decode(prefix() + "swap q[0], q[1];", 4096, 2)), "lowered operation limit")
+    assert(accepted(decode(prefix() + "swap q[0], q[1];", 4096, 3)), "exact lowered operation limit")
+    let text = encode(fixture(), 65536) or panic("fixture")
+    // Every truncated prefix and every possible byte replacement must either
+    // parse or return an error, never reach a panicking native builder.
+    for i in 0..text.len() { let _ = decode(text[..i], 65536, 1000) }
+    for byte in 0..256 {
+        let mut bad = prefix()
+        bad.push_byte(byte as u8)
+        bad.push(" q[0];")
+        let _ = decode(bad, 65536, 1000)
+    }
+}
+
+fn accepted(result: Result[quantum.Circuit, Error]) -> bool {
+    return match result {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}
+
+@test fn reserved_register_names() {
+    rejected("OPENQASM 3; qubit[1] break;")
+    rejected("OPENQASM 3; include \"stdgates.inc\"; qubit[1] x; x x[0];")
+}

@@ -1395,8 +1395,9 @@ Each step stands alone, with its own test:
       to drop, an array of secrets or a struct of `@secret` words, goes
       by address as well (#1698, `builtinOwnByPtr`): passed by value to
       `List.push` it left 59 of its 59 countable words in the caller's
-      live frames at `-O2` under gcc 16.2 and clang 23.1, and 57 at
-      `-O0` under clang, which `TestSecretByValue` now holds to none.
+      live frames at `-O2` under gcc 13.3 and 16.2 and clang 18.1 and
+      23.1, and 57 at `-O0` under both clangs, which `TestSecretByValue`
+      now holds to none.
       Its price, measured the same way on 2026-12-14: a push of a
       480-byte one 30 instructions more on the C backend, the wipe of
       the caller's temporary, and the cryptography within 0.12 per

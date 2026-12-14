@@ -144,9 +144,9 @@ fn main() {
 // words arrived whole and that the control's scan finds the words left
 // there on purpose, and that List.push, a builtin, which takes such an
 // aggregate by address since step 2, leaves none of it (it left 59 at
-// -O2 under gcc 16 and clang 23, and 57 at -O0 under clang 23); what a
-// function of the program's leaves is logged. Linux only, as
-// TestStackScrub.
+// -O2 under gcc 13 and 16 and clang 18 and 23, and 57 at -O0 under both
+// clangs); what a function of the program's leaves is logged. Linux
+// only, as TestStackScrub.
 func TestSecretByValue(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
