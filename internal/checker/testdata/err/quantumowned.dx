@@ -1,0 +1,36 @@
+import "quantum"
+import "quantum/owned"
+
+fn reuse_after_readout() {
+    let r = owned.zero(1, 0, 32)
+    let _ = owned.readout(r)
+    let _ = r.qubits()  // ERROR "moved"
+}
+
+fn reuse_after_transfer() {
+    let a = owned.zero(1, 0, 32)
+    let b = a
+    let _ = owned.readout(b)
+    let _ = a.qubits()  // ERROR "moved"
+}
+
+fn duplicate[T: copyable](value: T) -> (T, T) => (value, value)
+fn copy_bound() {
+    let r = owned.zero(1, 0, 32)
+    let _ = duplicate(r)  // ERROR "copyable"
+}
+
+fn both(a: mut owned.Register, b: mut owned.Register) {
+    a.apply(quantum.x(), 0)
+    b.apply(quantum.x(), 0)
+}
+fn overlapping_borrows() {
+    let mut r = owned.zero(1, 0, 32)
+    both(&r, &r)  // ERROR "borrow"
+}
+
+fn hidden_state(r: owned.Register) {
+    let _ = r.state  // ERROR "not exported"
+}
+
+fn main() { }
