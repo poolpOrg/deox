@@ -869,7 +869,13 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
 `floating` narrows `numeric` to the float types, and gives all that
-`numeric` gives.
+`numeric` gives. A constant given as a `numeric` `T`, `return 300` or
+`let m: T = -1`, takes the type of each instance and is checked as a
+constant given as that type: an instance whose type cannot hold it is
+refused where it is made ("this instance of g has u8 for T, and the
+constant 300 ... does not fit in u8"). A fraction is given only to a
+`floating` `T`. In an arm of `match type T`, a constant is given as
+the type the arm names.
 
 **A generic body may branch on its type parameter.** `match type T`, on
 a type parameter of the function or its receiver, names in each arm

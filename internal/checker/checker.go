@@ -325,6 +325,10 @@ type Checker struct {
 	// which checkDowncastInstances matches (downcast.go).
 	downcastParams map[*types.Func][]downcastParam
 	instCalls      []instCall
+	// constParams are the integer constants a generic function gives
+	// as a type parameter, which checkConstInstances checks against
+	// each instance (constparam.go).
+	constParams map[*types.Func][]constParam
 
 	// refParams are the type parameters a generic function or type
 	// writes ref T for, and handleArgs the handles given to a generic
@@ -495,6 +499,7 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 	c.checkPackage(p)
 	c.checkBuilds()
 	c.checkDowncastInstances()
+	c.checkConstInstances()
 	c.checkHandleInstances()
 	c.info.Implements = func(t types.Type, iface *types.Named) bool {
 		_, ok := c.implements(t, iface)
