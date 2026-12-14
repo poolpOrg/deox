@@ -1343,8 +1343,10 @@ Each step stands alone, with its own test:
       compiler may keep that argument's area; the compilers above do
       not, and step 3 is to pass these by address too. And a
       secret-holding value returned by value goes through return
-      slots the compiler makes: on the C backend there are none, the
-      result being written into a slot the caller owns (below), but
+      slots the compiler makes: on the C backend there are none for a
+      direct call, the result being written into a slot the caller
+      owns, and one, the by-value wrapper's, for a call through a
+      function value, a method table or a closure (below); but
       under LLVM they stay in the caller's frame (#1624: `curve25519`'s
       `fe_is_negative` reads an element of the array a call returns).
       At `-O0` every C compiler keeps copies of its own. All of these
