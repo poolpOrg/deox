@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quantum/qasm · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package qasm</h1>
+<p><code>import &quot;quantum/qasm&quot;</code></p>
+<p>OpenQASM 3.0 interchange for quantum.Circuit. Export uses stdgates.inc,
+u3 and explicit global phase, preserving phases under quantum controls.
+This is a documented circuit subset, not the entire OpenQASM language.</p>
+<p>A bounded parser for the circuit interchange profile. Includes are names,
+never filesystem reads; unsupported language constructs fail explicitly.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#encode"><code>pub fn encode(c: quantum.Circuit, max_bytes: int) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#decode"><code>pub fn decode(source: string, max_bytes: int, max_operations: int) -&gt; Result[quantum.Circuit, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="encode"><a href="#encode">fn encode</a></h3>
+<pre>pub fn encode(c: <a href="quantum.html#Circuit">quantum.Circuit</a>, max_bytes: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>Export OpenQASM 3.0 with stdgates.inc, one q register and optional c
+register. Gate matrices become u3 plus gphase, including any controls.
+Measurement, reset and one-bit classical conditions retain their order.
+max_bytes bounds returned text; negative limits fail. Uses 17 significant
+digits and checks decomposition within 2e-12 absolute error per entry.
+This does not transpile to a device basis or certify hardware support.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode(source: string, max_bytes: int, max_operations: int) -&gt; <a href="prelude.html#Result">Result</a>[quantum.Circuit, <a href="#Error">Error</a>]</pre>
+<p>Parse a bounded OpenQASM 3.0 circuit subset. Requires one qubit register
+and permits one bit register, standard gates, positive controls, inverse,
+measurement, reset and one-bit conditions. Unsupported syntax fails with
+a byte offset; no includes are read. max_operations counts lowered native
+operations. Input bytes and expression nesting are bounded (depth 32).</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// Unsupported or invalid source at a zero-based byte offset.
+    Syntax(int, string)
+    /// A register or matrix is not a valid input for this interchange.
+    Invalid(string)
+    /// The caller&#39;s text or operation limit would be exceeded.
+    Limit(string)
+}</pre>
+<p>Why a circuit cannot be represented within the requested bounds.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>A description of the failed interchange operation.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

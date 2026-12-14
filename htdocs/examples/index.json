@@ -594,6 +594,13 @@
   "kind": "snippet"
  },
  {
+  "name": "quantum_backend",
+  "file": "docs/code/quantum_backend.dx",
+  "title": "Quantum computing",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "basics",
   "file": "docs/reference/code/basics.dx",
   "title": "deox: a reference for agents",

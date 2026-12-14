@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quantum/backend · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package backend</h1>
+<p><code>import &quot;quantum/backend&quot;</code></p>
+<p>Provider-neutral shot execution of the deox OpenQASM 3 circuit profile,
+with capability checks, validated counts and a bounded local adapter.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#profile"><code>pub const profile: string = &#34;deox.openqasm3.v1&#34;</code></a></li>
+<li><a href="#validate_request"><code>pub fn validate_request(r: Request, c: Capabilities) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#prepare"><code>pub fn prepare(circuit: quantum.Circuit, shots: int, seed: u64?, caps: Capabilities) -&gt; Result[Request, Error]</code></a></li>
+<li><a href="#validate_counts"><code>pub fn validate_counts(r: Request, counts: []Count) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#execute"><code>pub fn execute[T: Driver](driver: mut T, circuit: quantum.Circuit, shots: int, seed: u64?) -&gt; Result[List[Count], Error]</code></a></li>
+<li><a href="#simulator"><code>pub fn simulator(caps: Capabilities, max_state_bytes: int) -&gt; Result[Simulator, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Capabilities"><code>pub struct Capabilities { ... }</code></a></li>
+<li><a href="#Request"><code>pub struct Request { ... }</code></a>
+<ul>
+<li><a href="#Request.source"><code>pub fn (r: Request) source() -&gt; string</code></a></li>
+<li><a href="#Request.profile"><code>pub fn (r: Request) profile() -&gt; string</code></a></li>
+<li><a href="#Request.qubits"><code>pub fn (r: Request) qubits() -&gt; int</code></a></li>
+<li><a href="#Request.classical_bits"><code>pub fn (r: Request) classical_bits() -&gt; int</code></a></li>
+<li><a href="#Request.shots"><code>pub fn (r: Request) shots() -&gt; int</code></a></li>
+<li><a href="#Request.seed"><code>pub fn (r: Request) seed() -&gt; u64?</code></a></li>
+<li><a href="#Request.operations"><code>pub fn (r: Request) operations() -&gt; int</code></a></li>
+</ul>
+</li>
+<li><a href="#Count"><code>pub struct Count { ... }</code></a></li>
+<li><a href="#Driver"><code>pub interface Driver { ... }</code></a></li>
+<li><a href="#Simulator"><code>pub struct Simulator { ... }</code></a>
+<ul>
+<li><a href="#Simulator.capabilities"><code>pub fn (s: Simulator) capabilities() -&gt; Capabilities</code></a></li>
+<li><a href="#Simulator.run"><code>pub fn (s: mut Simulator) run(request: Request) -&gt; Result[List[Count], Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Constants</h2>
+<h3 id="profile"><a href="#profile">let profile</a></h3>
+<pre>pub const profile: string = &#34;deox.openqasm3.v1&#34;</pre>
+<p>The exact interchange profile required from adapters: arbitrary u3 and
+gphase, positive controls on any wires, indexed measurement, and the
+optional dynamic features advertised in Capabilities. See docs/quantum.md.</p>
+<h2>Functions</h2>
+<h3 id="validate_request"><a href="#validate_request">fn validate_request</a></h3>
+<pre>pub fn validate_request(r: <a href="#Request">Request</a>, c: <a href="#Capabilities">Capabilities</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Check a prepared request against this target, including its text bound.
+This does not submit, transpile, or contact a service.</p>
+<h3 id="prepare"><a href="#prepare">fn prepare</a></h3>
+<pre>pub fn prepare(circuit: <a href="quantum.html#Circuit">quantum.Circuit</a>, shots: int, seed: u64?, caps: <a href="#Capabilities">Capabilities</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Request">Request</a>, <a href="#Error">Error</a>]</pre>
+<p>Validate native circuit requirements before encoding an immutable QASM
+request. No operation contacts a provider. None leaves seed selection to
+the adapter; an explicit seed requires advertised support.</p>
+<h3 id="validate_counts"><a href="#validate_counts">fn validate_counts</a></h3>
+<pre>pub fn validate_counts(r: <a href="#Request">Request</a>, counts: []<a href="#Count">Count</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Validate counts before returning them to a caller. Reject duplicates,
+zero/negative counts, out-of-range outcomes, and totals unequal to shots.
+Sums are checked by subtraction, without overflowing on hostile counts.</p>
+<h3 id="execute"><a href="#execute">fn execute</a></h3>
+<pre>pub fn execute[T: <a href="#Driver">Driver</a>](driver: mut T, circuit: <a href="quantum.html#Circuit">quantum.Circuit</a>, shots: int, seed: u64?) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Count">Count</a>], <a href="#Error">Error</a>]</pre>
+<p>Check capabilities, prepare QASM, invoke the adapter exactly once, then
+validate its complete histogram. There is no implicit measurement,
+retry, network call or remote credential handling in this wrapper.</p>
+<h3 id="simulator"><a href="#simulator">fn simulator</a></h3>
+<pre>pub fn simulator(caps: <a href="#Capabilities">Capabilities</a>, max_state_bytes: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Simulator">Simulator</a>, <a href="#Error">Error</a>]</pre>
+<p>Construct a local adapter with caller-selected limits. The raw amplitude
+budget must fit max_qubits; allocator, QASM, circuit and histogram storage
+are additional. Absent a seed, this adapter uses zero reproducibly.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A malformed argument or inconsistent advertised limits.
+    Invalid(string)
+    /// The target cannot implement a requested feature or resource bound.
+    Unsupported(string)
+    /// OpenQASM interchange failed.
+    Interchange(<a href="quantum.qasm.html#Error">qasm.Error</a>)
+    /// Adapter-specific execution failure. No automatic retry is performed.
+    Execution(string)
+    /// The response violates the shot-count contract.
+    Response(string)
+}</pre>
+<p>Failure before execution, from an adapter, or in its returned counts.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>A description of the failed operation.</p>
+</div>
+<h3 id="Capabilities"><a href="#Capabilities">struct Capabilities</a></h3>
+<pre>pub struct Capabilities {
+    /// Must equal profile; other versions are rejected.
+    pub profile: string
+    /// Maximum quantum wires, from 1 through 30.
+    pub max_qubits: int
+    /// Maximum classical bits, from 0 through 30.
+    pub max_bits: int
+    /// Maximum positive shot count per execution.
+    pub max_shots: int
+    /// Maximum native input operations (export may emit twice as many).
+    pub max_operations: int
+    /// Maximum encoded source bytes.
+    pub max_source_bytes: int
+    /// Maximum positive controls on a native gate, from 0 through 29.
+    pub max_controls: int
+    /// Whether reset is supported.
+    pub reset: bool
+    /// Whether any non-measurement operation may follow a measurement.
+    pub mid_measurement: bool
+    /// Whether one-bit classical gate conditions are supported.
+    pub feed_forward: bool
+    /// Whether an explicit reproducible simulator seed is accepted.
+    pub seeded: bool
+}</pre>
+<p>An adapter&#39;s promises, including any transpilation it performs. The
+profile requires arbitrary supported controls on any wires; advertising
+it is not merely a claim that the device accepts some OpenQASM syntax.</p>
+<h3 id="Request"><a href="#Request">struct Request</a></h3>
+<pre>pub struct Request {
+    // private fields omitted
+}</pre>
+<p>Immutable request prepared after checking capabilities. Adapters get
+QASM and metadata, not a simulator state or physical qubit handles.</p>
+<h4 id="Request.source"><a href="#Request.source">fn (Request) source</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) source() -&gt; string</pre>
+<p>The OpenQASM source to submit or transpile.</p>
+</div>
+<h4 id="Request.profile"><a href="#Request.profile">fn (Request) profile</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) profile() -&gt; string</pre>
+<p>The interchange profile version.</p>
+</div>
+<h4 id="Request.qubits"><a href="#Request.qubits">fn (Request) qubits</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) qubits() -&gt; int</pre>
+<p>Number of input quantum wires.</p>
+</div>
+<h4 id="Request.classical_bits"><a href="#Request.classical_bits">fn (Request) classical_bits</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) classical_bits() -&gt; int</pre>
+<p>Number of little-endian classical output bits.</p>
+</div>
+<h4 id="Request.shots"><a href="#Request.shots">fn (Request) shots</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) shots() -&gt; int</pre>
+<p>Number of independent executions from zero.</p>
+</div>
+<h4 id="Request.seed"><a href="#Request.seed">fn (Request) seed</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) seed() -&gt; u64?</pre>
+<p>Optional reproducible simulator seed; never silently ignored.</p>
+</div>
+<h4 id="Request.operations"><a href="#Request.operations">fn (Request) operations</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Request">Request</a>) operations() -&gt; int</pre>
+<p>Number of native input operations, before QASM decomposition.</p>
+</div>
+<h3 id="Count"><a href="#Count">struct Count</a></h3>
+<pre>pub struct Count {
+    /// Packed classical outcome, in 0..2^classical_bits.
+    pub outcome: int
+    /// Positive number of shots with this outcome.
+    pub count: int
+}</pre>
+<p>One nonzero histogram entry. outcome is packed classical bits, with
+c[0] least significant. Counts are integers, not quasi-probabilities.</p>
+<h3 id="Driver"><a href="#Driver">interface Driver</a></h3>
+<pre>pub interface Driver {
+    /// Current limits and supported semantics; must not submit a job.
+    fn capabilities() -&gt; <a href="#Capabilities">Capabilities</a>
+    /// Execute a prepared request, returning one entry per observed outcome.
+    /// Direct callers should use execute; adapters can call validate_request
+    /// to defend against requests prepared for a different target.
+    fn run(mut, request: <a href="#Request">Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Count">Count</a>], <a href="#Error">Error</a>]
+}</pre>
+<p>A synchronous adapter. Its implementation owns authentication, device
+selection, routing, native gate synthesis, timeout and job lifecycle.
+execute calls run once and does not retry failures or submit extra shots.</p>
+<h3 id="Simulator"><a href="#Simulator">struct Simulator</a></h3>
+<pre>pub struct Simulator {
+    // private fields omitted
+}</pre>
+<p>Local reference adapter which parses the transmitted QASM before each
+execution. It models ideal states only, without noise or device routing.</p>
+<h4 id="Simulator.capabilities"><a href="#Simulator.capabilities">fn (Simulator) capabilities</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Simulator">Simulator</a>) capabilities() -&gt; <a href="#Capabilities">Capabilities</a></pre>
+<p>The configured limits.</p>
+</div>
+<h4 id="Simulator.run"><a href="#Simulator.run">fn (Simulator) run</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Simulator">Simulator</a>) run(request: <a href="#Request">Request</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Count">Count</a>], <a href="#Error">Error</a>]</pre>
+<p>Parse the request&#39;s QASM and accumulate a sparse histogram. Input
+operations may expand during export, so decoding is bounded by source
+bytes (every instruction requires at least one byte), not input count.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
