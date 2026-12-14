@@ -55,7 +55,8 @@ loop that step 10's modes later borrowed: the body is checked with
 the parameter bare; a check that fails because the parameter lacks a
 marker puts that need on its error; the needs are learned as bounds
 and the body is checked again, until it asks for nothing new. The
-needs tagged today: <code>copyable</code> (a <code>.copy()</code> call), <code>equatable</code>
+needs tagged today: <code>copyable</code> (a <code>.copy()</code> call, a move each time
+round a loop), <code>equatable</code>
 (<code>==</code>, <code>!=</code>), <code>ordered</code> (<code>&lt;</code> and its kin), <code>ring</code> and <code>field</code> (the
 arithmetic operators, <code>+=</code> and its kin, unary <code>-</code>, <code>T.zero()</code> and
 <code>T.one()</code>), <code>numeric</code> (a default value, an integer constant given as
