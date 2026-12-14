@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/irharden"
 )
 
 // TestHardenedELF checks, on Linux, that a program is built with the
@@ -193,4 +195,52 @@ func hasFeature(t *testing.T, path string, typ uint32) bool {
 		}
 	}
 	return false
+}
+
+// TestClangProtector checks that the protector for arrays reaches
+// clang's compiler as that level whatever clang's default (#1658): the
+// level is named when -fstack-protector is the last of the protector's
+// flags, and not when a later one, $DEOX_CFLAGS' -fno-stack-protector
+// say, takes it back. Then, with the clang here, that the probe's
+// attribute is ssp: a clang whose default is the strong protector gives
+// sspstrong for -fstack-protector alone, which the test logs.
+func TestClangProtector(t *testing.T) {
+	named := []string{"-Xclang", "-stack-protector", "-Xclang", "1"}
+	for _, c := range []struct {
+		flags []string
+		named bool
+	}{
+		{[]string{"-fPIE", "-fstack-protector", "-O2"}, true},
+		{[]string{"-fstack-protector", "-fno-stack-protector"}, false},
+		{[]string{"-fstack-protector", "-fstack-protector-strong"}, false},
+		{[]string{"-fstack-protector-strong", "-fstack-protector"}, true},
+		{[]string{"-fstack-protector-all"}, false},
+		{[]string{"-O2"}, false},
+	} {
+		got := clangProtector(c.flags)
+		if has := len(got) == len(c.flags)+4 && slices.Equal(got[len(c.flags):], named); has != c.named {
+			t.Errorf("clangProtector(%q) = %q: the level named %v, want %v", c.flags, got, has, c.named)
+		}
+		if !slices.Equal(got[:len(c.flags)], c.flags) {
+			t.Errorf("clangProtector(%q) = %q: the flags changed", c.flags, got)
+		}
+	}
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("no clang")
+	}
+	plain, _ := irharden.Probe([]string{clang}, []string{"-fstack-protector"}, "")
+	attrs, _ := irharden.Probe([]string{clang}, clangProtector([]string{"-fstack-protector"}), "")
+	if attrs == nil {
+		t.Skip("clang gave no probe")
+	}
+	if slices.Contains(plain, "sspstrong") {
+		t.Logf("this clang's default is the strong protector: -fstack-protector alone gives %q", plain)
+	}
+	if !slices.Contains(attrs, "ssp") || slices.Contains(attrs, "sspstrong") {
+		t.Errorf("the probe's attributes with the level named are %q, want ssp", attrs)
+	}
+	if !isClang([]string{clang}) {
+		t.Errorf("isClang(%s) is false", clang)
+	}
 }

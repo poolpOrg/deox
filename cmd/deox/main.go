@@ -583,6 +583,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
+	if needsLevel(unitFlags) && isClang(tc.cc) {
+		unitFlags = clangProtector(unitFlags)
+	}
+	// The IR's compiler is clang: the IR unit's attributes, read from
+	// its probe, and the C unit it links as bitcode.
+	irOwn := clangProtector(unitOwn)
 	unitFlags = append(unitFlags, pkgCFlags...)
 	ucc, uflags := cc, unitFlags
 	var tccLib, tccRT string
@@ -722,7 +728,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 			}
 			if whole {
-				bcFlags := append(append([]string{}, unitOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
+				bcFlags := append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
 				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
@@ -731,8 +737,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
 				}
 			}
-			attrs, modFlags := irHardening(tc, unitOwn, cache)
-			if irErr = irharden.Missing(tc.ir[0], unitOwn, attrs); irErr != nil {
+			attrs, modFlags := irHardening(tc, irOwn, cache)
+			if irErr = irharden.Missing(tc.ir[0], irOwn, attrs); irErr != nil {
 				irOut = irErr.Error() + "\n"
 				return
 			}
@@ -742,7 +748,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				attrs = append(attrs, `"target-cpu"="`+cpuLevel+`"`)
 			}
 			if wholeBC != "" {
-				attrs = append(attrs, builtinAttrs(unitOwn)...)
+				attrs = append(attrs, builtinAttrs(irOwn)...)
 			}
 			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
@@ -1183,6 +1189,45 @@ func unitProtector(flags []string) []string {
 	out := slices.Clone(flags)
 	out[i] = "-fstack-protector"
 	return out
+}
+
+// clangProtector is flags with the level of the stack protector for
+// arrays alone given to clang's compiler as well, when that is the
+// protector the flags ask for: the last of -fstack-protector, its
+// -strong and -all forms and -fno-stack-protector is -fstack-protector.
+// clang's driver takes -fstack-protector as the larger of it and its
+// own default, and a clang configured with the strong one as default
+// (clang 23 on Arch Linux) gave the IR and the units sspstrong, a
+// canary in every function that takes a local's address, where
+// unitProtector meant the one for arrays (#1658). -Xclang names the
+// level to clang's compiler, after the driver's, and the last wins.
+// Not for gcc, which has no -Xclang and keeps -fstack-protector as
+// asked.
+func clangProtector(flags []string) []string {
+	if !needsLevel(flags) {
+		return flags
+	}
+	return append(slices.Clone(flags), "-Xclang", "-stack-protector", "-Xclang", "1")
+}
+
+// needsLevel reports whether the last of the stack protector's flags
+// is -fstack-protector, the protector for arrays alone.
+func needsLevel(flags []string) bool {
+	last := ""
+	for _, f := range flags {
+		switch f {
+		case "-fstack-protector", "-fstack-protector-strong", "-fstack-protector-all", "-fno-stack-protector":
+			last = f
+		}
+	}
+	return last == "-fstack-protector"
+}
+
+// isClang reports whether the compiler of cc, the compiler and its
+// leading arguments, is clang: its --version says so.
+func isClang(cc []string) bool {
+	out, err := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
+	return err == nil && strings.Contains(string(out), "clang version")
 }
 
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by
