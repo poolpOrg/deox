@@ -172,9 +172,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   `x25519`. Valgrind's CPU has no VAES and no AVX-512, so
   `TestCtMsan` runs the same tests under MemorySanitizer on the real
   CPU, with a leak planted in a wide AES kernel that must be reported.
-  CI's `ct-msan` job runs it on runners with VAES and no AVX-512: it
-  checks the 256-bit kernels of AES-GCM, ChaCha20 and Poly1305
-  (docs/secrets.md, "The wide kernels on the real CPU").
+  CI's `ct-msan` job runs it on whatever CPU its runner has, and checks
+  the kernels that CPU runs (docs/secrets.md, "The wide kernels on the
+  real CPU"): on one with AVX-512 and VAES, as most of GitHub's hosted
+  runners sampled on 2026-12-14 were and as the self-hosted one is, the
+  512-bit kernels, the plant in `ctr256` skipped; on one with VAES and
+  no AVX-512, the 256-bit ones. The job's log says which: `TestCtMsan`
+  prints "this CPU has:" and the features it found.
 - **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of
   thirteen packages, with their corpora under `testdata/fuzz`: the
   parsers of `x509`, `pkey`, `password` and `bcrypt` never panic and
@@ -316,19 +320,31 @@ By promise, the timing tests in the table. Beyond them, by kind:
   holds every build to this on amd64, logs what that one build leaves,
   and fails once it leaves nothing, so that this exception is taken out
   with it; on arm64 it logs its rows without asserting them.
-- **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
-  the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
-  `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
-  there. They are checked by `@ct_test`, by review, and by `TestCtMsan`
-  on any machine with AVX-512 and VAES, with clang and its
-  MemorySanitizer runtime, from the repository's root:
+- **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
+  `ubuntu-24.04` runners (some, when the repository says so, on a
+  self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
+  whichever host the job lands on. Of twelve runs of one test job
+  sampled on 2026-12-14, eleven had AVX-512 and VAES (Xeon 6975P-C, Xeon
+  Platinum 8573C, EPYC 9V45 and 9V74) and one had neither AVX-512 (an
+  EPYC 7763). So the 512-bit kernels of AES-GCM (`ctr512`, `seal512`,
+  `ghash512`, `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`)
+  run in CI on most pull requests, and the 256-bit ones, which a CPU
+  with VAES and no AVX-512 runs, on few: neither is promised for a given
+  one. A run's log says which ran: `TestAesGcmFrames` has a
+  `DEOX_CPU=-avx512` subtest only on a CPU with AVX-512 and VAES, and
+  `TestCtMsan` prints "this CPU has:". Both widths are checked too by
+  `@ct_test`, by review, and by `TestCtMsan` on a machine with the
+  width's CPU, with clang and its MemorySanitizer runtime, from the
+  repository's root:
 
   ```
   DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
   ```
 
-  where `TestCtMsan/planted` must pass, not skip. This is left out of CI
-  by choice.
+  where `TestCtMsan/planted`, the plant in `ctr512`, must pass, not
+  skip, on a CPU with AVX-512, and `TestCtMsan/planted256`, in
+  `ctr256`, on one with VAES and no AVX-512. CI's `ct-msan` job runs
+  the one its runner's CPU reaches.
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.

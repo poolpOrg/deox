@@ -469,10 +469,14 @@ Each step is one pull request, with its tests:
    the same marks as its own, on the real CPU (docs/secrets.md, "The
    wide kernels on the real CPU"). Against the alternative below, the
    C library needed no instrumenting: its interceptors were enough.
-   CI's `ct-msan` job runs it. Its runners have VAES and no AVX-512, so
-   they check the 256-bit kernels. The 512-bit ones are checked by
-   `@ct_test`, by review, and by `TestCtMsan` on a machine with
-   AVX-512.
+   CI's `ct-msan` job runs it, on whatever CPU its runner has, and so
+   checks the kernels that CPU runs: the 512-bit ones on a CPU with
+   AVX-512 and VAES, as most of GitHub's hosted runners sampled on
+   2026-12-14 were, the 256-bit ones on one with VAES and no AVX-512.
+   Neither width is promised for a given run; its log's "this CPU has:"
+   line says which (docs/threat-model.md, "The 512-bit kernels in CI").
+   Both are checked too by `@ct_test`, by review, and by `TestCtMsan` on
+   a machine of each kind.
 
    The checker's rule for internal imports compared a package's
    absolute directory with a relative root and refused every internal
