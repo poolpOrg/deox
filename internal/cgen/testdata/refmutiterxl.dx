@@ -4,7 +4,7 @@
 // (refmutiter.dx, #1372).
 struct Counter {
     n: int
-    other: Option[ref mut Counter]
+    other: Option[shared Counter]
 }
 
 fn (c: mut Counter) next() -> int? {
@@ -19,7 +19,7 @@ fn (c: mut Counter) next() -> int? {
 }
 
 fn main() {
-    let c = ref mut Counter{ n: 2, other: None }
+    let c = shared Counter{ n: 2, other: None }
     c.other = Some(c.copy())
     println("before")
     for i in c {

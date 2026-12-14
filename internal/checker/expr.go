@@ -666,6 +666,9 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			}
 		}
 	}
+	if tp, ok := want.(*types.TypeParam); ok && hint == "" && types.IsNumeric(tp) && op.isUntyped() && op.typ.(*types.Basic).Kind == types.UntypedFloat {
+		hint = fmt.Sprintf(": %s may be an integer type, which a fraction does not fit; bound it by floating, [%s: floating]", tp.Name, tp.Name)
+	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
 	c.needsLiteral(op, want)
 	return want
@@ -947,7 +950,15 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 				return c.secretConstFits(op, want)
 			}
 			if tp, ok := want.(*types.TypeParam); ok {
-				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune
+				if tp.Narrow != nil {
+					// In an arm of match type T, T is the type the arm
+					// names, and the constant is given as that type.
+					return types.Representable(b, tp.Narrow)
+				}
+				// A float constant is no integer's: it is given to a
+				// floating T only (#1634).
+				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune &&
+					(b.Kind != types.UntypedFloat || types.IsFloatMarker(tp))
 			}
 			return types.Representable(b, want)
 		}
@@ -1038,6 +1049,12 @@ func (c *Checker) recordType(op *operand, t types.Type) {
 	if op.expr != nil && t != nil {
 		if op.isUntyped() {
 			c.checkConstant(op.expr, t)
+			if tp, ok := t.(*types.TypeParam); ok && tp.Narrow != nil {
+				// An arm of match type T: checked as its own type.
+				c.checkConstant(op.expr, tp.Narrow)
+			} else if ok && op.typ.(*types.Basic).Kind == types.UntypedInt {
+				c.recordConstParam(op.expr, tp)
+			}
 		}
 		c.info.Types[op.expr] = t
 		op.typ = t

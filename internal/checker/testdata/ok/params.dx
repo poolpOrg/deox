@@ -211,8 +211,8 @@ fn main() {
     counter.add(..arr)
     println(f"{counter.hits}")
 
-    let h = ref mut Counter{ hits: 1, name: f"h{1}" }
-    let h2 = ref mut Counter{ hits: 2, name: f"h{2}" }
+    let h = shared Counter{ hits: 1, name: f"h{1}" }
+    let h2 = shared Counter{ hits: 2, name: f"h{2}" }
     println(f"{total(h.name, h2.name, h.name)} {sum(h.hits, h2.hits)}")
     h.add(h2.hits, 5)
     println(f"{h.hits}")

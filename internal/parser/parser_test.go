@@ -1077,4 +1077,9 @@ func TestTypeConstRefused(t *testing.T) {
 	if d, ok := f.Decls[0].(*ast.ValueDecl); !ok || d.Name != "ORIGIN" || !d.Const {
 		t.Fatalf("read as %s", ast.Sprint(f.Decls[0]))
 	}
+	// A let says a value, not a constant.
+	_, perr = ParseFile("t.dx", []byte("let mut Pt.count = 0\n"))
+	if errs, _ := perr.(ErrorList); len(errs) != 1 || !strings.Contains(errs[0].Msg, "Pt.count: a type has no values of its own (SPEC §3.1); a package-level let, count, or a function without parameters, fn Pt.count(), says the same") {
+		t.Fatalf("let: %v", perr)
+	}
 }

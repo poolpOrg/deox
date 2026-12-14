@@ -36,7 +36,7 @@ fn (s: own Sleeper) drop() {
 }
 
 // A value of a type parameter with no bound that says otherwise.
-@noblock fn let_go[T](x: T) -> int {
+@noblock pub fn let_go[T](x: T) -> int {
     drop(x)  // ERROR "let_go is @noblock, but it drops a value of T, whose type's drop is not known here; borrow it, hand it on or bound T by the effect"
     return 1
 }
@@ -44,7 +44,7 @@ fn (s: own Sleeper) drop() {
 // A bound says what it says: a drop that keeps @noalloc may still
 // panic. (Where the value may free memory, @noalloc, @nopanic and
 // @realtime name that first.)
-@nopanic fn half[T: noalloc](x: T) -> int {
+@nopanic pub fn half[T: noalloc](x: T) -> int {
     drop(x)  // ERROR "half is @nopanic, but it drops a value of T, whose type's drop is not known here"
     return 1
 }

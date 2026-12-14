@@ -1451,6 +1451,10 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 				}
 			}
 		}
+		if llCapsHoldSecret(caps) {
+			// As the C backend's (#1618).
+			d.WriteString(" dx_rt_wipe(env, sizeof *env);")
+		}
 		d.WriteString(" free(env); }\n")
 		l.g.funcs.WriteString(d.String())
 		l.declare(dropName, fmt.Sprintf("declare void @%s(ptr)", dropName))
@@ -2594,7 +2598,32 @@ func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.
 
 func (l *llGen) resultVal(rt types.Type, out string, borrowed bool) llVal {
 	if borrowed {
+		l.wipeLentCopy(out, rt)
 		return llVal{t: rt, v: out, place: true}
 	}
 	return llVal{t: rt, v: out, tmp: l.newTemp(rt, out)}
+}
+
+// llCapsHoldSecret is capsHoldSecret over the LLVM backend's captures.
+func llCapsHoldSecret(caps []llCapture) bool {
+	for _, c := range caps {
+		if !c.ref && types.StoresSecret(c.t) {
+			return true
+		}
+	}
+	return false
+}
+
+// wipeLentCopy wipes, where the innermost scope ends, memory of the
+// function's own that holds a copy of a borrowed value with a secret in
+// it (wipesLentCopy), which nothing drops (#1623): the Option a
+// List's or a Map's get builds of the element it lends, and the result
+// of an or over it. The scope's end comes after every use: a binding a
+// match or an if let makes reads the copy where it lies until its
+// scope ends.
+func (l *llGen) wipeLentCopy(ptr string, t types.Type) {
+	if !wipesLentCopy(t) || l.fn.handler {
+		return
+	}
+	l.scopeAdd(&llVar{t: t, ptr: ptr, wipe: true})
 }

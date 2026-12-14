@@ -1901,6 +1901,19 @@ func (g *Gen) dropCall(nests bool, job, obj, a, b string) string {
 }
 
 // dropBody writes statements dropping the value at the C lvalue path.
+// wipeCellVal is the wipe of the value in a Mutex's or a Frozen's cell
+// (task.cell's is a Mutex's) before the cell is freed, when the value
+// holds a secret: a drop wipes a value that has one (dropBody), but a
+// trivial one, a struct with a @secret field or an array of secrets,
+// has none, and its bytes went back to the allocator as they were
+// (#1618), where a box's are wiped before it is freed.
+func (g *Gen) wipeCellVal(t types.Type, path string) string {
+	if !types.StoresSecret(t) {
+		return ""
+	}
+	return fmt.Sprintf(" dx_rt_wipe(&%s.p->val, sizeof %s.p->val);", path, path)
+}
+
 func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	if isTrivial(t) {
 		return
@@ -2042,11 +2055,11 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				})
 				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) %s\n", path, g.dropCall(g.dropMayNest(kt) || g.dropMayNest(vt), job, path+".ents", path+".cap", path+".used"))
 			case "Mutex":
-				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
+				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s%s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), g.wipeCellVal(x.Args[0], path), path, path)
 			case "Frozen":
 				// The last copy drops the value, on whichever task holds
 				// it: the count is atomic, so it sees every write.
-				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path)
+				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s%s free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), g.wipeCellVal(x.Args[0], path), path)
 			case "AtomicInt":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) free(%s.p);\n", path, path)
 			case "WaitGroup":

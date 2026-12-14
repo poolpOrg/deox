@@ -23,22 +23,22 @@ struct Count {
 
 struct Holds {
     s: Shape
-    h: ref mut Count
+    h: shared Count
 }
 
 struct Shapes {
     all: List[Shape]
 }
 
-fn hold(s: Shape, h: ref mut Count) -> Holds => Holds{ s: s, h: h }
+fn hold(s: Shape, h: shared Count) -> Holds => Holds{ s: s, h: h }
 
-fn peek(s: Shape, h: ref mut Count) -> int => s.area() + h.n
+fn peek(s: Shape, h: shared Count) -> int => s.area() + h.n
 
 fn (ss: mut Shapes) add(s: Shape) => ss.all.push(s)
 
 fn back(s: Shape) -> Shape => s
 
-fn later(s: Shape, h: ref mut Count) -> fn() -> int => fn() => s.area() + h.n
+fn later(s: Shape, h: shared Count) -> fn() -> int => fn() => s.area() + h.n
 
 // A type parameter that an interface value is given for.
 fn boxed[R: Shape](r: R) -> Shape {
@@ -47,7 +47,7 @@ fn boxed[R: Shape](r: R) -> Shape {
 }
 
 fn main() {
-    let h = ref mut Count{ n: 2 }
+    let h = shared Count{ n: 2 }
     let s: Shape = Conn{ id: 1 }
     println(peek(s, h))
     let held = hold(s, h.copy())

@@ -36,7 +36,11 @@ Read from internal/checker/infer.go and probed with small programs on
   `hashable` among them, passed on with the callee named. A constant
   beside a `T` in `x * 2` asks nothing, since no bound takes one there
   (a written `numeric` neither), nor does `%`, which no bound gives a
-  `T`.
+  `T`. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
+  are learned in the effect pass, from the function's own effect
+  attribute: a body whose own operation on a `T` or a call of its `F`
+  breaks the effect it promises asks that effect's marker of it, and a
+  private caller passing its own `T` asks it too (docs/effects.md).
 - **A private method infers for its receiver type's parameters too**:
   what it learns narrows the method, as a `where` on it would, and
   not the type. The methods the language calls by name are exempt.

@@ -461,6 +461,7 @@ func (info *Info) NotesIn(d ast.Decl) []Note {
 	for _, cp := range info.CopiesIn(d) {
 		out = append(out, Note{Pos: cp.Pos, Hint: "copy", PadRight: true, Text: cp.String()})
 	}
+	out = append(out, info.letNotes(d)...)
 	if fd, ok := d.(*ast.FuncDecl); ok {
 		if fn := info.Funcs[fd]; fn != nil {
 			out = append(out, info.keepNotes(fd, fn)...)
@@ -710,4 +711,184 @@ func (info *Info) ifaceAdapterNotes(e ast.Expr, iface *types.Named) []Note {
 		out = append(out, Note{Pos: e.Pos(), Hint: "adapter", PadRight: true, Text: fmt.Sprintf("%s.%s lends %s where %s keeps it: an adapter drops it after each call through %s", n.Obj.Name(), m.Name, strings.Join(lent, " and "), iface, iface)})
 	}
 	return out
+}
+
+// letNotes are what a let decided that its source does not write
+// (#608 step 15): a shared handle that names the same object as the
+// one it was taken from, a borrow of what was lent, and the first
+// change of a copy, where the buffer it still shares with its source
+// is copied whole.
+func (info *Info) letNotes(d ast.Decl) []Note {
+	var out []Note
+	walkChildren(d, func(n any) bool {
+		let, ok := n.(*ast.LetStmt)
+		if !ok || let.Value == nil {
+			return true
+		}
+		bp, ok := let.Pattern.(*ast.BindPat)
+		if !ok || bp.Name == "_" {
+			return true
+		}
+		v := info.Defs[bp]
+		if v == nil {
+			return true
+		}
+		e := let.Value
+		t := info.Types[e]
+		src := copyName(e)
+		copied := info.ValueCopies[e] && !info.ValueMoves[e]
+		switch {
+		case copied && isSharedHandle(t) && src != "":
+			// A handle's copy is a count, not listed as a copy: what
+			// it means is that the two names reach one object.
+			out = append(out, Note{Pos: bp.At, Hint: "shares " + src, PadRight: true, Text: fmt.Sprintf("%s is a copy of the handle %s, an increment: both reach one %s, so a change through either is seen through the other", bp.Name, src, t.(*types.Ref).Elem)})
+		case v.Borrowed && v.Root != nil && !v.IsParam && info.lentCall(e):
+			// A call's lent result bound by a let (#1623's case): a read
+			// of an element or a field is a borrow too, one that a later
+			// change turns into a copy, and says nothing here.
+			out = append(out, Note{Pos: bp.At, Hint: "lent from " + v.Root.Name(), PadRight: true, Text: fmt.Sprintf("%s is lent from %s: no count is taken, and %s may not change while %s is used", bp.Name, v.Root.Name(), v.Root.Name(), bp.Name)})
+		case let.Mutable && copied && isBuffer(t):
+			// A List, a Map, a Set or a string: any change inside it
+			// writes into its buffer. A struct's change may write a field
+			// that is no buffer, and copies nothing; its copies are the
+			// loop and read-and-write-back notes'.
+			ch, ok := info.FirstChange[v]
+			root := info.rootVar(e)
+			if !ok || root == nil {
+				return true
+			}
+			holder := info.holderAt(d, root, let.At, ch.Pos)
+			if holder == nil || holder == v {
+				return true
+			}
+			from := src
+			if from == "" {
+				from = root.Name()
+			}
+			where := "here, its first change"
+			if ch.Borrow {
+				// Lent mutably: the copy is made where the callee first
+				// writes into it, if it does.
+				where = "by its first change, which this call may make"
+			}
+			out = append(out, Note{Pos: ch.Pos, Hint: "copies " + bp.Name, PadRight: true, Text: fmt.Sprintf("%s's %s, shared with %s since line %d, is copied whole %s, since %s still holds it; a later change is made in place", bp.Name, t, from, let.At.Line, where, holder.Name())})
+		}
+		return true
+	})
+	return out
+}
+
+// rootVar is the variable a name or a path of fields and indexes is
+// read from, or nil.
+func (info *Info) rootVar(e ast.Expr) *types.Var {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			e = x.X
+		case *ast.IndexExpr:
+			e = x.X
+		case *ast.Ident:
+			v, _ := info.Uses[x].(*types.Var)
+			return v
+		default:
+			return nil
+		}
+	}
+}
+
+// holderAt is the variable that holds v's value at pos in d, or nil
+// when it is not known: v itself when it is a parameter, whose caller
+// holds it, or a local not moved before pos, which holds its value
+// until its scope ends, after its last use too; the local a let moved
+// it into, followed the same way; nil when it was moved elsewhere.
+func (info *Info) holderAt(d ast.Decl, v *types.Var, from, pos token.Pos) *types.Var {
+	for range 16 {
+		if v.IsParam {
+			return v
+		}
+		var move *ast.Ident
+		walkChildren(d, func(n any) bool {
+			if id, ok := n.(*ast.Ident); ok && id.At.Offset < pos.Offset && info.Uses[id] == types.Object(v) && info.ValueMoves[id] {
+				move = id
+			}
+			return move == nil
+		})
+		if move == nil {
+			if info.releasedBefore(d, v, from, pos) {
+				return nil
+			}
+			return v
+		}
+		var into *types.Var
+		walkChildren(d, func(n any) bool {
+			if let, ok := n.(*ast.LetStmt); ok && let.Value != nil && unparenExpr(let.Value) == ast.Expr(move) {
+				if bp, ok := let.Pattern.(*ast.BindPat); ok {
+					into = info.Defs[bp]
+				}
+			}
+			return into == nil
+		})
+		if into == nil {
+			return nil
+		}
+		v = into
+	}
+	return nil
+}
+
+// releasedBefore reports whether the local v let go of the buffer it
+// shared from from on, before pos: it was assigned whole, or changed
+// itself first, which copied the buffer away from it. A change of v
+// before from shared nothing yet.
+func (info *Info) releasedBefore(d ast.Decl, v *types.Var, from, pos token.Pos) bool {
+	if ch, ok := info.FirstChange[v]; ok && ch.Pos.Offset > from.Offset && ch.Pos.Offset < pos.Offset {
+		return true
+	}
+	released := false
+	walkChildren(d, func(n any) bool {
+		if as, ok := n.(*ast.AssignStmt); ok && as.Op == token.ASSIGN && as.At.Offset > from.Offset && as.At.Offset < pos.Offset {
+			if id, ok := as.LHS.(*ast.Ident); ok && info.Uses[id] == types.Object(v) {
+				released = true
+			}
+		}
+		return !released
+	})
+	return released
+}
+
+// lentCall reports whether e, under an or and parentheses, is a call
+// whose result is lent: -> borrow T, written or read from its body.
+func (info *Info) lentCall(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.OrExpr:
+			e = x.X
+		case *ast.CallExpr:
+			ci := info.Calls[x]
+			return ci != nil && ci.Sig != nil && ci.Sig.ResultBorrow
+		default:
+			return false
+		}
+	}
+}
+
+// isBuffer reports whether t is itself a buffer: a List, a Map, a Set,
+// a string or bytes, whose every change inside writes into it.
+func isBuffer(t types.Type) bool {
+	switch x := t.(type) {
+	case *types.Basic:
+		return x.Kind == types.String || x.Kind == types.Bytes
+	case *types.Named:
+		if x.Obj != nil && x.Obj.Pkg != nil && x.Obj.Pkg.Name == "prelude" {
+			switch x.Obj.Name() {
+			case "List", "Map", "Set":
+				return true
+			}
+		}
+	}
+	return false
 }

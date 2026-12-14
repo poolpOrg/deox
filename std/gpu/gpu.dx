@@ -235,7 +235,7 @@ fn (c: own Core) drop() {
 
 /// A Vulkan device and one of its compute queues, or gpu.cpu().
 pub struct Device {
-    core: ref mut Core
+    core: shared Core
     // Whether a run through this handle is recorded and submitted
     // later (later()), or submitted and waited for at once.
     later: bool
@@ -490,7 +490,7 @@ fn open_device(name: string?) -> Device! {
         vkGetPhysicalDeviceMemoryProperties(core.phys, &core.memory)
         keep_driver(core.device)
     }
-    return Ok(Device{ core: ref mut core, later: false })
+    return Ok(Device{ core: shared core, later: false })
 }
 
 /// The processor as a device: a kernel runs as a loop over its
@@ -501,7 +501,7 @@ pub fn cpu() -> Device {
     unsafe {
         let mut core = core_of(nil)
         core.name = "cpu"
-        return Device{ core: ref mut core, later: false }
+        return Device{ core: shared core, later: false }
     }
 }
 
@@ -688,7 +688,7 @@ extern "c" fn free(p: *mut ffi.c_void)
 /// n elements of T in memory the device and the host both see. T is a
 /// plain value: a number, or a struct of numbers.
 pub struct Buffer[T: trivial] {
-    core: ref mut Core
+    core: shared Core
     raw: *mut VkBuffer_T
     mem: *mut VkDeviceMemory_T
     data: int
@@ -838,7 +838,7 @@ fn (d: Device) take(used: u64) -> Spare! {
 
 // Gives sp back to its device: kept for the next buffer of its class,
 // unless the device has enough of them, and then freed.
-fn release(core: ref mut Core, sp: Spare) {
+fn release(core: shared Core, sp: Spare) {
     core.allocated = core.allocated - sp.bytes
     let mut have: int = 0
     for other in core.spares {

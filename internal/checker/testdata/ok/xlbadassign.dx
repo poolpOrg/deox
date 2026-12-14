@@ -14,7 +14,7 @@ struct M {
 fn main() {
     let mut list = [Noisy][]
     list.push(Noisy{ name: "kept-long-enough-for-the-heap" })
-    let h = ref mut M{ list: list }
+    let h = shared M{ list: list }
     let k = h.copy()
     // A value read through a shared handle is bound as a copy (#608 step 12,
     // part 3); what is bound here is a resource, which stays a counted

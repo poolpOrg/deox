@@ -691,7 +691,7 @@ fn read_all[R: Reader](r: mut R) -> string!  // Reads a Reader to its end.
 fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> int!  // Copies src to dst until src ends; returns the byte count.
 fn buffered[R: Reader](r: R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading. Keeps r.
 fn (b: mut BufReader[R]) read_line() -> string?!  // The next line without its newline, or None at the end.
-fn (e: Error) message() -> string  // The error as text: "open /nope/missing.txt: not found", the operation and the path before the kind's text, or the kind's text alone when the error names neither.
+fn (e: Error) message() -> string  // The error as text: "open /nope/missing.txt: not found", the operation and the path before the kind's text, or the kind's text alone when the error names no operation.
 ```
 
 <!-- std path -->

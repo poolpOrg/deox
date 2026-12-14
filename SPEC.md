@@ -847,8 +847,9 @@ parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
 an operator, `T.zero()` or `T.one()` asks `ring` or `field`, an
 integer constant given as a `T` or a conversion to or from one asks
 `numeric`, a float constant given as a `T` `floating`, a send asks
-`shareable`, and the
-checked effects (docs/effects.md) are inferred with the call graph. A
+`shareable`, a function's own effect attribute asks its marker of a
+`T` whose drop or comparison, or an `F` whose call, would break it, and
+the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
 message naming the line of the body that asks for it. `deox explain`
 and the language server show the inferred bounds, and the language
@@ -872,7 +873,13 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
 `floating` narrows `numeric` to the float types, and gives all that
-`numeric` gives.
+`numeric` gives. A constant given as a `numeric` `T`, `return 300` or
+`let m: T = -1`, takes the type of each instance and is checked as a
+constant given as that type: an instance whose type cannot hold it is
+refused where it is made ("this instance of g has u8 for T, and the
+constant 300 ... does not fit in u8"). A fraction is given only to a
+`floating` `T`. In an arm of `match type T`, a constant is given as
+the type the arm names.
 
 **A generic body may branch on its type parameter.** `match type T`, on
 a type parameter of the function or its receiver, names in each arm
@@ -5863,8 +5870,14 @@ later steps.
   the call. And it lists each function whose result is a part of a
   parameter by its body with nothing written (#608 step 11), hinted
   `borrow` before its result type, the line saying `-> borrow T from
-  p` and the return that decided it. Nothing written is shown. The copy of a shared buffer on
-  its first change is not shown yet.
+  p` and the return that decided it. It shows what a `let` decides:
+  the first change of a list, a map, a set or a string copied from
+  a place that still holds it, where its shared buffer is copied
+  whole, hinted `copies` there (a mutable borrow passed on "may"
+  copy it, where the callee first writes); a `let` of a `shared T`
+  taken from another name, hinted `shares`, a copy of the handle that
+  reaches the one object; and a `let` of a call's lent result, hinted
+  `lent from`, for which no count is taken. Nothing written is shown.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,

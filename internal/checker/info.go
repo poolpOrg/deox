@@ -214,6 +214,12 @@ type Info struct {
 	// the copy costs a whole copy of what it holds only where the change
 	// writes inside it.
 	CopyForcedOn map[ast.Node]string
+	// FirstChange is where each variable is first changed inside, by a
+	// method that changes it, an assignment through it, a mutable borrow
+	// or a match mut: where a buffer it shares with a copy is copied
+	// whole (deox explain, #608 step 15). Replacing the whole variable
+	// is no such change.
+	FirstChange map[*types.Var]Change
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -631,6 +637,7 @@ func newInfo() *Info {
 		CopyWhy:        map[ast.Node]string{},
 		CopyForcedAt:   map[ast.Node]token.Pos{},
 		CopyForcedOn:   map[ast.Node]string{},
+		FirstChange:    map[*types.Var]Change{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},
@@ -765,4 +772,11 @@ func (info *Info) Keeps(fn *types.Func) []KeptParam {
 		}
 	}
 	return out
+}
+
+// Change is where a variable is changed inside, and whether that is a
+// mutable borrow passed on, which may change it or not.
+type Change struct {
+	Pos    token.Pos
+	Borrow bool
 }

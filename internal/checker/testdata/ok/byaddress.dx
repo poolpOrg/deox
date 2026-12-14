@@ -109,7 +109,7 @@ fn main() {
     println(f"{fold_after_bump(counter)} {counter.w[0]} {counter.fold()}")
     // Through handles.
     let r = ref state(10)
-    let m = ref mut Holder{ s: state(11), b: block(12) }
+    let m = shared Holder{ s: state(11), b: block(12) }
     println(f"{r.total()} {m.b.fold()} {sum(m.s)} {two(m.b, b, m.s, 4)}")
     // Function values, method values, an interface, a closure.
     let f = sum

@@ -198,6 +198,12 @@ func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
 	}
 	tmp := g.tmp("a")
 	g.w("%s %s = %s;", g.cType(t), tmp, v)
+	if wipesLentCopy(t) {
+		// A copy of what is lent, a value with a secret in it, which
+		// nothing drops (f.get() through a handle, #1623): wiped where
+		// the statement ends, as a moved value's temporary is.
+		g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: t, moveWipe: true})
+	}
 	return "&" + tmp
 }
 

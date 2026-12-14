@@ -1,9 +1,14 @@
 // The program TestAesGcmHeap runs under its allocator shim
-// (testdata/heapscan.c): `aesgcm_heap N WHAT`, where WHAT is none (the
+// (testdata/heapscan.c): `aesgcm_heap N WHAT [wrap]`, where WHAT is none (the
 // setup alone), open_to (a forged open into a string that holds a
 // header), open (a forged open into a fresh string) or genuine (open_to
 // of the genuine message). The plaintext is a marker repeated, which the
-// shim looks for in every block given back to the heap.
+// shim looks for in every block given back to the heap. seal_short seals
+// the plaintext's first 64 bytes once more: under a group, which the
+// portable path encrypts in one pass with the tag's mask. With wrap, the
+// nonce is 16 bytes whose J0, under this key, ends in ffffffe6, so that
+// the count wraps 25 blocks into the message, and ctr32 joins two halves
+// (found by search; GCM's J0 for a nonce not 12 bytes is its GHASH).
 import "crypto/aesgcm"
 import "os"
 import "strings"
@@ -11,14 +16,16 @@ import "strings"
 fn main() {
     let n = strings.parse_int(os.args()[1]) or panic("N")
     let what = os.args()[2]
+    let nonce = if os.args().len() > 3 && os.args()[3] == "wrap" { "nonce-0007842549" } else { "twelve bytes" }
     let pt = strings.repeat("PLAINTEXT-MARKER", n / 16)
     let c = aesgcm.new("a key of thirty-two public bytes") or panic("key")
-    let sealed = c.seal("twelve bytes", pt, "aad") or panic("seal")
+    let sealed = c.seal(nonce, pt, "aad") or panic("seal")
     let mut forged = sealed[..sealed.len() - 1]
     forged.push_byte(sealed[sealed.len() - 1] ^ 1)
     let mut out = "a header"
-    if what == "open_to" { discard c.open_to(&out, "twelve bytes", forged, "aad") }
-    if what == "open" { discard c.open("twelve bytes", forged, "aad") }
-    if what == "genuine" { discard c.open_to(&out, "twelve bytes", sealed, "aad") }
+    if what == "open_to" { discard c.open_to(&out, nonce, forged, "aad") }
+    if what == "open" { discard c.open(nonce, forged, "aad") }
+    if what == "genuine" { discard c.open_to(&out, nonce, sealed, "aad") }
+    if what == "seal_short" { discard c.seal(nonce, pt[..64], "aad") }
     println(f"{what} {out.len()}")
 }

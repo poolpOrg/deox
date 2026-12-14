@@ -255,8 +255,8 @@ files; 9 refuses; 10 is the prose.
    taken is a copy of the handle, and its last use a move, through
    the path a value takes in internal/checker/valuecopy.go; the
    backends copy a handle there as they do for `.copy()`. `deox
-   explain` does not list it: it is not a buffer copy (it may list it
-   later, with the modes). Tests: ok programs for each way a handle
+   explain` does not list it: it is not a buffer copy (a `let` of one
+   is shown as `shares` since step 15). Tests: ok programs for each way a handle
    is kept (a let, a field, an element, a return, a capture, an
    argument kept), with a destructor that prints, so that one drop
    and no leak is what the output shows; both backends; the
@@ -400,7 +400,10 @@ And what else names today's handles: 98 lines in 32 files of prose.
   bare `T` instantiated with a `shared T` is copied implicitly once
   its first part lands; part 2 here makes the handle's own copy
   agree with it.
-- **Step 15** (`deox explain`): shows nothing of a handle today.
+- **Step 15** (`deox explain`): a `let` of a handle taken from
+  another name is shown as `shares`, the two names reaching one
+  object; the handle's copy itself, a count, is still not listed as a
+  copy.
 
 ## Alternatives not taken
 

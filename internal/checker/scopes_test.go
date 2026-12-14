@@ -73,7 +73,7 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         s.wait()?
     }
     println(borrowed)`, ""},
-		{"what is captured is shareable", `let counter = ref mut [int][]
+		{"what is captured is shareable", `let counter = shared [int][]
     with s = task.scope() {
         s.start(fn() -> Result[int, Error] { return Ok(1) })
         s.start(fn() -> Result[int, Error] { return Ok(counter.len() as int) })

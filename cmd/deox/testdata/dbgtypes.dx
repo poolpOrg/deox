@@ -24,7 +24,7 @@ enum Color {
 
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 interface Named {
@@ -91,7 +91,7 @@ fn values() -> int {
     let pair = (7, "seven")
     let counted = ref Point{ x: 5, y: 6 }
     let counted2 = counted.copy()
-    let node = ref mut Node{ value: 9, next: None }
+    let node = shared Node{ value: 9, next: None }
     let w = weak counted
     let c = chan int(4)
     c <- 11

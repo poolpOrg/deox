@@ -636,6 +636,39 @@ job_wasi() {
 
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
+	secret_c_clang
+}
+
+# The C backend's secret tests whose -O2 subtests assert what is left
+# live in a frame (TestStackScrub's scan), again with clang as the C
+# compiler: the run above has gcc's. The tests compile with "cc"
+# (target.HostCC), not $CC, so cc is clang through a directory first on
+# PATH. DEOX_CACHE is unset: the tests' cached runtime object is keyed
+# by the compiler's name, "cc", and must not be gcc's (#1633). Each test
+# named in secret_c_tests must show its c-O0 and c-O2 subtests passed,
+# so none drops out unseen; a test is added there when it lands.
+secret_c_tests='TestSecretMoveLeavesNothing TestSecretMoveInExpressions TestSecretBoxMoves'
+secret_c_clang() {
+	local dir t level missing=""
+	dir=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory is known now
+	trap "rm -rf '$dir'" RETURN
+	ln -s "$(command -v clang)" "$dir/cc"
+	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
+	(
+		export PATH="$dir:$PATH"
+		unset DEOX_CACHE
+		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run "^($(echo "$secret_c_tests" | tr ' ' '|'))\$/^c-"
+	) 2>&1 | tee "$dir/out"
+	for t in $secret_c_tests; do
+		for level in O0 O2; do
+			grep -q -- "--- PASS: $t/c-$level " "$dir/out" || missing="$missing $t/c-$level"
+		done
+	done
+	if [ -n "$missing" ]; then
+		echo "did not pass with clang as cc:$missing" >&2
+		return 1
+	fi
 }
 
 # The C backend's programs (TestPrograms) built with AddressSanitizer

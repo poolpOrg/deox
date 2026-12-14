@@ -214,8 +214,22 @@ func (g *Gen) popScope() {
 // holds secrets (docs/secrets.md). A panic ends the process, so the
 // wipe is the scope's alone and not the panic handler's, and a
 // function that holds only secrets keeps the frame it had.
+// addLentWipe wipes, where the innermost scope ends, a C local holding
+// a copy of a borrowed value with a secret in it and something to drop,
+// which nothing drops (wipesLentCopy, #1623): a binding of a pattern
+// over what is lent, the subject of a match or an if let, the value a
+// let takes apart. The scope's end comes after the bindings that read
+// it where it lies.
+func (g *Gen) addLentWipe(name string, t types.Type) {
+	if !wipesLentCopy(t) {
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.cleanups = append(s.cleanups, cleanup{wipe: name})
+}
+
 func (g *Gen) addWipe(cv *cvar) {
-	if !wipesLocal(cv.typ) {
+	if !wipesLocal(cv.typ) && !(!cv.owned && !cv.ptr && wipesLentCopy(cv.typ)) {
 		return
 	}
 	s := g.fn.scopes[len(g.fn.scopes)-1]
@@ -231,6 +245,17 @@ func (g *Gen) addWipe(cv *cvar) {
 // too, which an AES round key in a loop is.
 func wipesLocal(t types.Type) bool {
 	return types.StoresSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t) && isTrivial(t)
+}
+
+// wipesLentCopy reports whether memory of the function's own that holds
+// a copy of a borrowed value, which nothing drops, is wiped (#1623): a
+// value with a secret in it, a resource with a @secret field or a
+// trivial struct or array of secrets alike, but not a scalar secret or
+// a vector of secret lanes, which live in registers (wipesLocal). let x
+// = l.get(i) or f.get() binds such a copy, and the Option a get builds,
+// an or's result, a match's subject and a pattern's bindings are more.
+func wipesLentCopy(t types.Type) bool {
+	return types.StoresSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t)
 }
 
 func (g *Gen) addCleanup(c cleanup) {
@@ -757,6 +782,9 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		val := g.genExpr(s.Value, owned)
 		tmp := g.tmp("d")
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
+		if !owned {
+			g.addLentWipe(tmp, t)
+		}
 		g.bindPattern(p, t, tmp, owned)
 	case *ast.WildcardPat:
 		g.genExprStmt(s.Value)
@@ -813,6 +841,9 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		if cv.owned && owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
+		} else if !owned && !cv.owned {
+			// A copy of a part of what is lent (#1623).
+			g.addLentWipe(cv.name, t)
 		}
 	case *ast.AtPat:
 		// The name takes the whole value; what the pattern beside it
@@ -4231,8 +4262,17 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// a copy of the whole value in the caller's frame on each call that
 	// nothing wiped, a secret's bytes included (#1618).
 	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
-		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get" && ci.Derefs == 0 {
-		return fmt.Sprintf("(%s).p->val", g.genExpr(ci.Recv, false))
+		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get" {
+		if ci.Derefs == 0 {
+			return fmt.Sprintf("(%s).p->val", g.genExpr(ci.Recv, false))
+		}
+		if _, ok := g.typeOf(ci.Recv).(*types.Ref); ok && ci.Derefs == 1 {
+			// Through a handle to the Frozen: the handle is held as
+			// long as what it lends, as for any method's result
+			// (xlHold), and the value read where it lies (#1623).
+			h := g.pin(g.genExpr(ci.Recv, false), ci.Recv)
+			return fmt.Sprintf("(%s->val).p->val", g.xlHold(x, g.typeOf(ci.Recv), h))
+		}
 	}
 	// Function or method.
 	var inst *fnInst
@@ -5101,6 +5141,13 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		g.fn.body.WriteString(text[mark:])
 	}
 	if borrowed {
+		if wipesLentCopy(inner) {
+			// Copies of what is lent, the Option and its payload,
+			// which nothing drops (#1623): wiped where the statement
+			// ends, after a fallback in res is dropped (the list is
+			// run last first).
+			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, moveWipe: true}, &cvar{name: tmp, typ: xt, moveWipe: true})
+		}
 		if fbFlag != "" && !consume {
 			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
 		}
@@ -5212,10 +5259,17 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 	}
 	val := g.genExpr(e, owned)
 	if g.freshTemp(e, t, val) {
+		if !owned {
+			g.addLentWipe(val, t)
+		}
 		return val, owned
 	}
 	tmp := g.tmp("m")
 	g.w("%s %s = %s;", g.cType(t), tmp, val)
+	if !owned {
+		// A copy of what is lent, read where it lies by the bindings.
+		g.addLentWipe(tmp, t)
+	}
 	return tmp, owned
 }
 
@@ -5637,6 +5691,16 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				if ds := g.dropStmt(c.t, "env->"+c.name); ds != "" {
 					d.WriteString(" " + ds)
 				}
+			}
+		}
+		for _, c := range caps {
+			if !c.ref && types.StoresSecret(c.t) {
+				// What it captured of a secret by value, a trivial
+				// value that no drop wipes among it, does not go back
+				// to the allocator (#1618); a capture by reference
+				// holds a pointer.
+				d.WriteString(" dx_rt_wipe(env, sizeof *env);")
+				break
 			}
 		}
 		d.WriteString(" free(env); }\n")

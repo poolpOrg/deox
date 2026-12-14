@@ -7,3 +7,4 @@ loopcopy.dx:99:26: queue[0], a Node, is copied since line 100 would call remove 
 loopcopy.dx:111:24: nodes[0], a Node, is copied since line 112 would assign through nodes
 loopcopy.dx:129:26: a string is copied since line 130 would call take on r
 loopcopy.dx:142:21: nodes, a List[Node], is copied to bind to queue
+loopcopy.dx:145:23: queue's List[Node], shared with nodes since line 142, is copied whole by its first change, which this call may make, since nodes still holds it; a later change is made in place

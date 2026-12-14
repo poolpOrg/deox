@@ -30,7 +30,7 @@ struct Slot {
     kind: int
     @secret
     k: [4]u64
-    more: Option[ref mut Slot]
+    more: Option[shared Slot]
 }
 
 fn (s: own Slot) drop() {
@@ -44,16 +44,16 @@ fn (s: own Slot) drop() {
 
 struct Link {
     next: Option[ref Link]
-    slots: List[ref mut Slot]
+    slots: List[shared Slot]
 }
 
 fn chain(n: int) -> int {
-    let first = ref mut Slot{ kind: 0, k: [1, 1, 1, 1], more: None }
-    let key = ref mut Slot{ kind: 1, k: [7, 7, 7, 7], more: None }
+    let first = shared Slot{ kind: 0, k: [1, 1, 1, 1], more: None }
+    let key = shared Slot{ kind: 1, k: [7, 7, 7, 7], more: None }
     unsafe { at = ffi.address(&key.k) as u64 }
-    let guard = ref mut Slot{ kind: 2, k: [2, 2, 2, 2], more: None }
+    let guard = shared Slot{ kind: 2, k: [2, 2, 2, 2], more: None }
     let mut head: Option[ref Link] = Some(ref Link{ next: None, slots: [first, key, guard] })
-    for i in 0..n { head = Some(ref Link{ next: head, slots: [ref mut Slot][] }) }
+    for i in 0..n { head = Some(ref Link{ next: head, slots: [shared Slot][] }) }
     return n
 }
 

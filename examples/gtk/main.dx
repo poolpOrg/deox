@@ -58,7 +58,7 @@ fn main() {
             if let Some(ln) = slot.take() { discard http.serve_ctx(ln, Site{}, stop.copy()) }
         })
     }
-    let model = ref mut Model{ clicks: 0, answers: 0 }
+    let model = shared Model{ clicks: 0, answers: 0 }
     let status = gtk.app("cc.deox.Counter", fn(a: gtk.App) {
         let w = a.window("deox counter")
         let col = gtk.vbox(6)

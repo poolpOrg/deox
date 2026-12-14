@@ -9,9 +9,9 @@ struct Cell {
     v: int
 }
 
-fn cells(n: int) -> List[ref mut Cell] {
-    let mut out = [ref mut Cell][]
-    for i in 0..n { out.push(ref mut Cell{ v: i }) }
+fn cells(n: int) -> List[shared Cell] {
+    let mut out = [shared Cell][]
+    for i in 0..n { out.push(shared Cell{ v: i }) }
     return out
 }
 

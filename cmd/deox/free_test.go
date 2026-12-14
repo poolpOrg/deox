@@ -858,6 +858,7 @@ func TestCortexMBlink(t *testing.T) {
 	irqSwitchDx, _ := filepath.Abs("testdata/freestanding/irqswitchdx")
 	irqSwitchFp, _ := filepath.Abs("testdata/freestanding/irqswitchfp")
 	sharedGlobal, _ := filepath.Abs("testdata/freestanding/sharedglobal")
+	scrubMark, _ := filepath.Abs("testdata/freestanding/scrubmark.dx")
 	panicMask, _ := filepath.Abs("testdata/freestanding/panicmask")
 	// Where each machine's core finds its vector table at reset (qemu's
 	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
@@ -984,6 +985,10 @@ func TestCortexMBlink(t *testing.T) {
 					}
 					out, code := run(irqSwitchDx, "irqswitchdx", "-icount", "shift=0")
 					checkPreempted(t, chip.Machine, filepath.Join(dir, core+"-"+backend+"-irqswitchdx.elf"), out, code)
+					// The scrub's mark leaves dx_pads alone (#1629).
+					if out, code := run(scrubMark, "scrubmark"); out != "ab\n" || code != 0 {
+						t.Errorf("scrubmark.dx on %s: exit %d\n%s\nwant exit 0 and ab", chip.Machine, code, out)
+					}
 					// A package-level box both contexts copy keeps its
 					// count: it is frozen at init (#1575, #1455).
 					if out, code := run(sharedGlobal, "sharedglobal", "-icount", "shift=0"); out != sharedGlobalWant || code != 0 {
@@ -1163,6 +1168,11 @@ func TestRV32VirtBlink(t *testing.T) {
 			}
 			if out, code := run("switchscrub"); withoutDiag(out) != switchScrubWant || code != 0 {
 				t.Errorf("switchscrub.dx on virt: exit %d\n%s\nwant exit 0 and\n%s", code, out, switchScrubWant)
+			}
+			// A body that holds a secret lowers the scrub's mark, which
+			// must not reach the word after it, dx_pads (#1629).
+			if out, code := run("scrubmark"); out != "ab\n" || code != 0 {
+				t.Errorf("scrubmark.dx on virt: exit %d\n%s\nwant exit 0 and ab", code, out)
 			}
 			out, code := run("irqswitchdx", "-icount", "shift=0")
 			checkPreempted(t, chip.Machine, filepath.Join(dir, backend+"-irqswitchdx.elf"), out, code)

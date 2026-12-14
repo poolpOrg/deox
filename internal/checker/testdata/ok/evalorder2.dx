@@ -36,7 +36,7 @@ fn bump_global() -> int {
     return global
 }
 
-fn bump_box(b: ref mut Box) -> int {
+fn bump_box(b: shared Box) -> int {
     b.n += 10
     return b.n
 }
@@ -113,7 +113,7 @@ fn main() {
     println(f"{global}")
     global *= bump_global() - 30
     println(f"{global}")
-    let h = ref mut Box{ n: 1, items: List.filled(3, 1) }
+    let h = shared Box{ n: 1, items: List.filled(3, 1) }
     h.n += bump_box(h.copy())
     println(f"{h.n}")
     let mut xs = List.filled(3, 1)
