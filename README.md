@@ -205,7 +205,8 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
 - **Quantum:** `quantum`, single-qubit gates and adjoints, state-vector simulation,
   controlled operations, circuits, seeded shots, QFT, phase estimation,
-  Grover search, bounded Shor factoring and computational-basis measurement.
+  Grover search, bounded Shor factoring and computational-basis measurement;
+  `quantum/qasm` exports phase-preserving OpenQASM 3 circuits with bounded text.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
   on it that the gradient tape trains (docs/tensors.md).

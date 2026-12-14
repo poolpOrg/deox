@@ -193,3 +193,33 @@ to an independent modular-exponentiation table and direct Fourier sum.
 Continued-fraction tests cover reduced phases for moduli through 32.
 End-to-end factoring tests deliberately choose coprime bases, forcing the
 quantum path rather than accepting only classical preprocessing successes.
+
+## OpenQASM 3 export
+
+`quantum/qasm.encode(circuit, max_bytes)` returns `Result[string, Error]`.
+It exports the native circuit as OpenQASM 3.0 with one `q` register, an
+optional `c` register, and `include "stdgates.inc"`. The byte limit is
+inclusive; negative limits and insufficient space return an error.
+There is no filesystem access, device submission or implicit measurement.
+
+Every matrix is decomposed into the standard library's `u3` and an explicit
+`gphase`. Both carry the same positive controls. In particular a controlled
+global phase acts on the controls alone: dropping it changes interference.
+The output uses 17 significant digits and checks reconstructed matrix
+entries within 2e-12 absolute error. This is floating-point interchange,
+not symbolic or bit-exact equivalence. The standard library's `u3` convention
+differs from the built-in `U` by a global phase; see the
+[OpenQASM 3.0 gate specification](https://openqasm.com/versions/3.0/language/gates.html).
+
+Measurement assignments, resets and one-bit classical conditions preserve
+instruction order, including conditions on initially zero classical bits.
+Controls use `ctrl(k)` modifiers; all indices retain the native little-endian
+meaning. A gate can produce two OpenQASM instructions. The exporter does
+not lower controls to a hardware basis, route connectivity or guarantee that
+a provider implements this subset.
+
+The checked-in export fixture is parsed and evaluated independently with
+`openqasm3[parser]==1.0.2` by `scripts/qasm_vectors.py`; native tests compare
+the resulting complex amplitudes with the simulator, including controlled
+rotations and global phases. Regenerate its state file by passing
+`std/quantum/qasm/testdata/export.qasm` to that script.
