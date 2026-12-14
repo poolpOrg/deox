@@ -158,7 +158,7 @@ func (c *Checker) reassignView(v *types.Var, rhs *operand, pos token.Pos) {
 		return
 	}
 	if len(rhs.derefs) > 0 {
-		c.errorf(pos, "cannot make %s view %s here: it is read through a ref mut handle, and the object counts a borrow only where a variable is declared. Declare a new variable for this view", v.Name(), fresh[0])
+		c.errorf(pos, "cannot make %s view %s here: it is read through a shared handle, and the object counts a borrow only where a variable is declared. Declare a new variable for this view", v.Name(), fresh[0])
 		return
 	}
 	if v.IsParam {

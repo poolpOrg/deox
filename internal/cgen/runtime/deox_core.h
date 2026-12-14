@@ -340,19 +340,19 @@ typedef int32_t dx_count;
 typedef struct dx_hdr {
 	dx_count count;
 	uint16_t flags;
-	uint16_t xl;   /* exclusivity: live borrows through ref mut handles, or DX_XL_EXCL */
+	uint16_t xl;   /* exclusivity: live borrows through shared handles, or DX_XL_EXCL */
 	uint32_t weak; /* number of weak handles */
 } dx_hdr;
 
 static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 0; h->weak = 0; }
 
 /* The dynamic exclusivity flag of SPEC §2.9: an object reached through
- * ref mut handles may be borrowed through one handle while another
+ * shared handles may be borrowed through one handle while another
  * modifies it, which no static check sees. A borrow through a handle
  * counts itself in xl for its lifetime; a modification through a handle
  * needs xl to be zero and, for the duration of a mut method call,
  * holds DX_XL_EXCL so that a borrow taken meanwhile traps. Objects a
- * ref mut can reach never cross tasks, so none of this is atomic. */
+ * a shared handle can reach never cross tasks, so none of this is atomic. */
 #define DX_XL_EXCL 0x8000u
 __attribute__((noreturn)) void dx_xl_panic(void);
 static inline void dx_xl_borrow(dx_hdr *h) {
@@ -575,7 +575,7 @@ typedef struct dx_roots {
 } dx_roots;
 dx_roots *dx_current_roots(void);
 
-/* What ffi.into_raw keeps of a ref mut handle for C (docs/gui.md): its
+/* What ffi.into_raw keeps of a shared handle for C (docs/gui.md): its
  * box, whose count it holds, and the task the count belongs to, by the
  * task's roots. ffi.from_raw takes the count back in that task only. */
 typedef struct dx_raw_ref {

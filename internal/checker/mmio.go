@@ -360,6 +360,6 @@ func (c *Checker) checkFromRaw(fn *types.Func, binds map[*types.TypeParam]types.
 	}
 	if c.fn.unsafe == 0 {
 		t := binds[fn.Sig.TypeParams[0]]
-		c.chapterf(chapterLayout, at, "ffi.from_raw[%s] claims that the address is what ffi.into_raw gave for a ref mut %s, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[%s](addr) }, or keep the value with ffi.Handle, which checks", t, t, t)
+		c.chapterf(chapterLayout, at, "ffi.from_raw[%s] claims that the address is what ffi.into_raw gave for a shared %s, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[%s](addr) }, or keep the value with ffi.Handle, which checks", t, t, t)
 	}
 }

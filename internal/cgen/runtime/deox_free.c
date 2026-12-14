@@ -333,7 +333,7 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 __attribute__((noreturn)) void dx_stack_overflow(void) { dx_panic_cstr("stack overflow"); }
 
 __attribute__((noreturn)) void dx_xl_panic(void) {
-	dx_panic_cstr("exclusivity violation: the object is modified through a ref mut handle while a borrow through another handle is live");
+	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");
 }
 
 /* ------------------------------------------------------------------ */

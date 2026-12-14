@@ -293,7 +293,7 @@ func (ev *evaluator) builtinCall(x *ast.CallExpr, ci *CallInfo) *Value {
 // share.
 func (ev *evaluator) refExpr(x *ast.RefExpr) *Value {
 	if x.Mut {
-		return ev.fail(x, "a ref mut is not evaluated at build time yet")
+		return ev.fail(x, "a shared handle is not evaluated at build time yet")
 	}
 	v := ev.expr(x.X, nil)
 	if v == nil {

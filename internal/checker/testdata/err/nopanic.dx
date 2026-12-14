@@ -192,7 +192,7 @@ struct Cell { v: u64 }
 
 @nopanic
 fn handle(c: shared Cell) -> u64 {
-    return c.v                                      // ERROR "handle is @nopanic, but it reaches c.v through a ref mut handle, whose borrow count panics on a conflict"
+    return c.v                                      // ERROR "handle is @nopanic, but it reaches c.v through a shared handle, whose borrow count panics on a conflict"
 }
 
 @nopanic

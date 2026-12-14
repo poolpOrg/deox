@@ -16,7 +16,7 @@ fn twice(f: fn()) {
 fn main() {
     // The pages' shape: the closure is stored, wrong is read after it.
     let mut wrong = [string][]
-    let mut expect = fn(s: string) { wrong.push(s) }  // ERROR "wrong is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 21 after it, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a ref mut value both read, or have the closure return what it computes"
+    let mut expect = fn(s: string) { wrong.push(s) }  // ERROR "wrong is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line 21 after it, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a shared value both read, or have the closure return what it computes"
     check("a", "b", expect)
     if wrong.len() > 0 => println("failed")
 

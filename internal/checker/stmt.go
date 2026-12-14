@@ -1404,7 +1404,7 @@ func (c *Checker) iterElem(iter *operand, pos token.Pos) *IterInfo {
 					if isRef {
 						elem = r.Elem
 					}
-					c.errorf(pos, "cannot iterate %s: next() takes the object by mut, and ref %s makes it immutable; use ref mut", iter.typ, elem)
+					c.errorf(pos, "cannot iterate %s: next() takes the object by mut, and ref %s makes it immutable; use shared", iter.typ, elem)
 					return nil
 				}
 			}
