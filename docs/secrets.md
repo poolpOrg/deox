@@ -573,11 +573,11 @@ the plaintext in freed heap blocks.
 | passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: logged |
 | passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: logged |
 | a closure's argument | none | Flows closure_arg: logged | MoveInExpressions, a closure's body: source | none |
-| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure: logged | none |
-| captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: logged | none |
+| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure: live | none |
+| captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: live | none |
 | sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: logged |
-| received | Flows scalar_chan: logged | Flows recv: logged | MoveLeavesNothing channel: returned, live | Flows option_chan: logged |
-| received in a select | none | Flows select: logged | Flows cipher_select: logged | none |
+| received | Flows scalar_chan: logged | Flows recv: live | MoveLeavesNothing channel: returned, live | Flows option_chan: logged |
+| received in a select | none | Flows select: live | Flows cipher_select: live | none |
 | iterated | none | LentLets keys, BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
 | matched, destructured | none | LentLets array: returned | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
 | `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
@@ -593,13 +593,15 @@ the plaintext in freed heap blocks.
 | a gpu kernel's argument | | KernelEnvWiped: the heap | | |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
-out and logs both counts; "ByValue" TestSecretByValue; "ClosureScrubbed"
+out and logs both counts, and holds the live count where the cell
+says live (#1725); "ByValue" TestSecretByValue; "ClosureScrubbed"
 TestSecretClosureScrubbed. What they found
 on 2026-12-14, once main had #1713, #1716, #1722 and #1723: nothing is
 left anywhere once the holder has returned, in any flow above, under gcc
 or clang as cc. Live at the end of the function at -O2, whole copies
-are left by a value received (from a channel, in a select), by a
-closure that captures a value with something to drop, and by an
+were left by a value received (from a channel, in a select), which
+#1738 removed, by a closure that captures a value with something to
+drop, which #1743 removed, and are left by an
 interface method's argument, on both backends; under C, by an Option
 passed to a function (gcc) and by a closure's argument and a generic
 (clang). The scrub takes them when the function returns.
@@ -1493,13 +1495,15 @@ Each step stands alone, with its own test:
       CI's gcc 13 and its clang leg, and here with gcc 16 and clang 23;
       `TestSecretFlows` holds a value received from a channel or picked
       by `select` to it on both backends at `-O0` and `-O2` since #1738
-      (#1725), whose Option, slot and binding were left before.
+      (#1725), whose Option, slot and binding were left before, and a
+      value with something to drop captured by a closure or a task
+      since #1743, whose source slot the capture now wipes as a move
+      does.
     - Still open, found on 2026-12-14 (#1725), each zeroed when the
-      holder returns: at `-O2`, a value with something to drop captured
-      by a closure leaves 59 of a 60-word key's words in the holder's
-      live frames on both backends; a plain struct of secrets passed
-      through an interface method 118 on the C backend and 59 under
-      LLVM; and single copies under one C compiler, 59 words each, an
+      holder returns: at `-O2`, a plain struct of secrets passed
+      through an interface method leaves 118 of a 60-word key's words
+      in the holder's live frames on the C backend and 59 under LLVM;
+      and single copies under one C compiler, 59 words each, an
       `Option` passed by value under gcc 16, and a closure's argument, a
       generic at a secret type and a cipher through an interface method
       under clang 23 (`TestSecretFlows`, which logs them).

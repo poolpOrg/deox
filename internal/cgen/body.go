@@ -5934,6 +5934,11 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.w("%s->%s = %s;", e, c.name, src)
 			if c.src.owned && !c.v.Borrowed {
 				g.w("%s = 0;", c.src.live)
+				if wipesMoveSource(c.t) {
+					// Moved into the environment: the variable it left
+					// is wiped, as a moved place is (moveWiped; #1725).
+					g.w("dx_ct_wipe(&%s, sizeof %s);", src, src)
+				}
 			}
 		}
 		if fn := g.shareFn(c.t); fn != "" && ci.Task {
