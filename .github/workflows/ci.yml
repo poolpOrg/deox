@@ -769,21 +769,23 @@ jobs:
     name: constant time on the real CPU (MemorySanitizer)
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
     needs: changes
-    runs-on: ${{ vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LOCAL_RUNNER == '1' && github.event_name == 'push' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
     # (docs/secrets.md), with clang 18, which runs them clean; from
-    # Ubuntu's archive where the image has none. On the local runners,
-    # as cpu-masks is, whose CPUs have AVX-512, VAES and VPCLMULQDQ, so
-    # that both AES-GCM widths are checked on every run (scripts/test.sh,
-    # job_ct_msan): TestCtMsan as the CPU is (512-bit, the leak planted
-    # in ctr512 reported) and under DEOX_CPU=-avx512 (256-bit, the one in
-    # ctr256), and TestAesGcmFrames, whose subtests run both. Its log
-    # says which in one line, "AES-GCM widths checked:". GitHub's runners,
-    # for a fork's pull request, may lack AVX-512 (one EPYC 7763 in
-    # twelve runs sampled on 14 December): there the 512-bit width is a
-    # warning, not a failure. About 2 minutes on one width; about 4 to 5
-    # with the second pass and the frames.
+    # Ubuntu's archive where the image has none. scripts/test.sh's
+    # job_ct_msan: on a CPU with AVX-512, VAES and VPCLMULQDQ, TestCtMsan
+    # as the CPU is (512-bit, the leak planted in ctr512 reported) and
+    # under DEOX_CPU=-avx512 (256-bit, the one in ctr256), and
+    # TestAesGcmFrames, whose subtests run both; its log says which in
+    # one line, "AES-GCM widths checked:". A push to main runs on the
+    # local runners, whose CPUs have all three, so every commit of main
+    # is checked at both widths, and a local runner without them fails
+    # (CT_WIDE_REQUIRED). A pull request runs on GitHub's runners and
+    # starts at once, since the local ones' queue is long (median 854 s,
+    # 14 December): most have AVX-512, and one without it (an EPYC 7763,
+    # one in twelve sampled) checks the 256-bit width and warns that the
+    # 512-bit one was not reached. About 3 to 4 minutes.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

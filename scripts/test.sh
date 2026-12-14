@@ -822,10 +822,10 @@ job_cpu_masks() {
 # and once under DEOX_CPU=-avx512 (256-bit), and TestAesGcmFrames,
 # whose subtests run both. Each must show its PASS lines by name, and
 # the job says which widths ran in one line ("AES-GCM widths checked:").
-# CT_WIDE_REQUIRED (ci.yml, on the local runners, whose CPUs have
-# them) makes a CPU without them a failure; elsewhere (GitHub's
-# runners, for a fork's pull request) it is a warning, and the one
-# width that CPU runs is checked.
+# CT_WIDE_REQUIRED (ci.yml, on the local runners, which run it for a
+# push to main and whose CPUs have them) makes a CPU without them a
+# failure; elsewhere (GitHub's runners, for a pull request) it is a
+# warning, and the one width that CPU runs is checked.
 ct_wide='avx512f avx512bw avx512vl vaes vpclmulqdq'
 job_ct_msan() {
 	local flags f wide=1 out allowed want missing=""
