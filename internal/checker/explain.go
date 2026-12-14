@@ -840,11 +840,13 @@ func (info *Info) holderAt(d ast.Decl, v *types.Var, from, pos token.Pos) *types
 
 // releasedBefore reports whether the local v let go of the buffer it
 // shared from from on, before pos: it was assigned whole, or changed
-// itself first, which copied the buffer away from it. A change of v
-// before from shared nothing yet.
+// itself, which copied the buffer away from it. A change of v before
+// from shared nothing yet.
 func (info *Info) releasedBefore(d ast.Decl, v *types.Var, from, pos token.Pos) bool {
-	if ch, ok := info.FirstChange[v]; ok && ch.Pos.Offset > from.Offset && ch.Pos.Offset < pos.Offset {
-		return true
+	for _, ch := range info.Changes[v] {
+		if ch.Offset > from.Offset && ch.Offset < pos.Offset {
+			return true
+		}
 	}
 	released := false
 	walkChildren(d, func(n any) bool {
