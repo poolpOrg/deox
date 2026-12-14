@@ -308,6 +308,14 @@ its return the function zeroed only 16 KiB below itself, or less; in
 a test of 32 rounds the mark was lost in 1 on one worker and in 17
 under C and 25 under LLVM on four. Since #1723 the mark follows the
 task and none is lost (docs/secrets.md, step 11).</li>
+<li>**A package-level secret <code>let</code> is never wiped.** It lives in static
+storage for the program's whole run (docs/secrets.md, "Ownership,
+and the wipe"), and the checker accepts it, so a program that keeps a
+key in one keeps it in memory until the process ends. std's four,
+<code>sha3.hash</code> and its three widths, hold a fresh hasher's zero state
+and never a key; one test holds FIPS 204's all-zero signing
+randomness (#1795). Whether a kernel body run on <code>gpu.cpu()</code> may read
+such a <code>let</code> is still open with the user.</li>
 <li>
 <p><strong>Keyed BLAKE2 is not wiped.</strong> <code>blake2.Blake2b</code> and <code>blake2.Blake2s</code>
 are both the unkeyed hashers and, made with a key, the keyed MAC:
