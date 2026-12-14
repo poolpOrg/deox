@@ -2926,6 +2926,16 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 		lt := hint
 		if lt == nil {
 			lt = g.typeOf(x)
+		} else {
+			lt = g.subst(lt)
+		}
+		if b := basicOf(lt); b != nil && b.IsHalf() {
+			// An integer given as a T that is a half float here (#1644):
+			// the type's constant, as a float literal's, not a C cast
+			// to what is a struct where the target has no half type.
+			if n, ok := new(big.Int).SetString(strings.ReplaceAll(x.Lit, "_", ""), 0); ok {
+				return halfLit(b, types.RoundHalf(b.Kind, new(big.Rat).SetInt(n)))
+			}
 		}
 		if k := wideKind(lt); k != "" {
 			if n, ok := new(big.Int).SetString(x.Lit, 0); ok {
