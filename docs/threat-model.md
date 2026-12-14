@@ -261,6 +261,16 @@ By promise, the timing tests in the table. Beyond them, by kind:
   comparator or a task's body, gets no scrub of its own; one called from
   a function that holds a secret is covered by its caller's scrub.
   Residue at `-O2` has been seen on the task route in one shape (#1659).
+  A known gap, found on 2026-12-14 (#1659): a task that parks inside a
+  function that holds a secret, at a channel receive, a sleep or any
+  wait, in the function or below it, loses that function's scrub mark,
+  one slot per thread, whether or not the task moves to another worker;
+  at its return the function zeroes only 16 KiB below itself, and what
+  was spilled deeper stays in the task's stack until it is overwritten
+  or its pages are given back. In a test of 32 rounds the mark was lost
+  in 31 on one worker under C (31 of 31 under LLVM), and in 15 under C
+  and 7 under LLVM on four; no residue was counted. The fix, the mark
+  kept per task, is in progress.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting
