@@ -259,11 +259,15 @@ the scrub does not reach: sanitizer builds are for testing, and make
 no promise about the stack. The scrub runs where a function that holds a secret
 returns to one that holds none, not after each call it makes: a
 function that holds a cipher by value, in a local or a parameter, is
-a holder itself, so what each <code>seal</code> or <code>open</code> it calls leaves below
-it stays until that function returns. A loop that keeps one for a
-connection's life keeps that residue as long, as it keeps a moved
-secret's copies (#1509); one that holds the cipher by <code>ref</code>, as QUIC
-does, is scrubbed after each call.</li>
+a holder itself, so what the cipher's own methods leave below it, in
+its frame and theirs, stays until that function returns. AES-GCM's
+marked kernels (<code>seal512</code>, <code>open512</code>, <code>seal256</code>, <code>open256</code>) are the
+exception: the dispatch that calls them holds no secret, so their
+frames are zeroed after each call whoever holds the cipher (#1520).
+A loop that keeps a cipher for a connection's life keeps the rest of
+that residue as long, as it keeps a moved secret's copies (#1509);
+one that holds the cipher by <code>ref</code>, as QUIC does, is scrubbed after
+each call.</li>
 <li>
 <p><strong>Keyed BLAKE2 is not wiped.</strong> <code>blake2.Blake2b</code> and <code>blake2.Blake2s</code>
 are both the unkeyed hashers and, made with a key, the keyed MAC:
