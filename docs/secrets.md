@@ -1218,14 +1218,17 @@ Each step stands alone, with its own test:
     - Under LLVM at `-O2`, once the last owner is dropped, none is left
       in the live frames of the stack: the temporaries are the IR's,
       and wiped.
-    - On the C backend the C compiler's own copies are its: clang at
-      `-O2`, a compound literal (`Some(c)`), a channel send's value and
-      a by-value argument's area, the drop's receiver among them, may
-      keep a copy in the holder's frame until it returns; at `-O0`
-      every compiler does; gcc 16 at `-O2` keeps none. So the C backend
-      does not promise clean frames once the last owner is dropped:
-      those copies are the scrub's, when the holder returns (#1509 stays
-      open for them).
+    - On the C backend at `-O2`, the same holds of a move into `drop`,
+      into a function and by a return: an owned parameter whose type
+      holds a secret is passed by address (below), so no by-value
+      argument's area is left to copy into.
+    - The C compiler's other copies are its own: clang at `-O2`, a
+      compound literal (`Some(c)`, a struct literal) and a channel
+      send's value may keep a copy in the holder's frame until it
+      returns; at `-O0` every compiler does; gcc 16 at `-O2` keeps
+      none. So for those moves the C backend does not promise clean
+      frames once the last owner is dropped: those copies are the
+      scrub's, when the holder returns (#1509 stays open for them).
     - The heap holds none: a channel's slot is wiped on receive, a
       `List`'s buffer at its drop (step 4).
 
@@ -1237,10 +1240,31 @@ Each step stands alone, with its own test:
     form keeps that elision safely when this code is generated: whether
     LLVM forwards the source is decided later, and a wipe the optimiser
     may drop where it forwards is one it may drop where it does not.
-    What would keep it is a convention, a value that holds secrets
-    passed as an owned argument by its address, to be dropped and
-    wiped where it lies, as a borrowed one is passed; that is not
-    built. In std such moves are a cipher's construction, once per key;
+    *Passed by address (#1509, step 1).* On the C backend, an owned
+    parameter whose type holds a secret in a value that is not trivial
+    is now passed by its address, as a large borrowed one is: the
+    caller moves the value into a temporary of its own, passes that
+    temporary's address and wipes it once the call has returned; the
+    callee reads and drops the value where it lies. One predicate
+    decides it (`byPtr` in internal/cgen/conv.go) for every call the
+    generator emits: a direct call, a receiver, the drop helper's call
+    of a drop method, and the by-value wrapper that method tables,
+    function values and closures call, which wipes its own parameters
+    after the call. A generic function is decided per instance, at the
+    type it is instantiated at. `TestSecretOwnABI` holds every kind of
+    call to agreeing with its callee, on both backends and under
+    AddressSanitizer.
+
+    The C boundary keeps the C ABI. An `@export` function's C symbol and
+    an `extern "c"` function take their parameters by value: there only
+    a `@c` struct can hold a secret, a `@secret` field of one, since a
+    resource cannot cross. A builtin and the LLVM backend's C bridges
+    take theirs by value as well, and the LLVM backend's own functions
+    are as before (step 12's price). A secret passed by value across
+    the C boundary is the C compiler's to copy, and only the scrub
+    reaches what it leaves.
+
+    In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
     message, is taken by `mut` instead.
 
