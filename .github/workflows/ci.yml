@@ -835,7 +835,9 @@ jobs:
     # requests as ct-msan (ct_msan: std/crypto, its kernels, the
     # compiler) and every push to main, on GitHub's runners. The LLVM
     # backend's leg comes once its -release is -O2 (internal/testrun's
-    # optLevel), so no leg claims -O2 while building -O1.
+    # optLevel), so no leg claims -O2 while building -O1: until then no
+    # job builds an LLVM test binary at -O2, which is where #1690's
+    # by-value bridges went wrong.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

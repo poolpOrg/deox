@@ -620,9 +620,11 @@ job_cross_targets() {
 
 # std/crypto's tests built at -O2, as deox build compiles a program
 # (deox test -release), on the C backend: std's tests otherwise run in
-# the fast build, -O0, so an optimiser's reading of the kernels and
-# their bridges (#1690: AVX-512 kernels given their key schedule by
-# value, garbage at -O2) is seen by no other job. Twice on a CPU with
+# the fast build, -O0, so what the optimiser does to the kernels and
+# the code around them is seen by no other job. (#1690's crash, AVX-512
+# kernels given their key schedule by value from the LLVM backend's C
+# bridges, is the LLVM leg's to catch: the C backend passes them by
+# address, and this leg passes at #1690's head.) Twice on a CPU with
 # AVX-512, VAES and VPCLMULQDQ: as it is (the 512-bit kernels) and
 # under DEOX_CPU=-avx512 (the 256-bit ones), with one line saying
 # which ("crypto at -O2 ... widths checked:"); on one without, once,
