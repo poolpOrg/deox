@@ -373,7 +373,13 @@ two-module example.</p>
 in it and unpacked once per version into <code>~/.cache/deox</code> (or
 <code>$XDG_CACHE_HOME/deox</code>, or <code>$DEOX_CACHE</code>), where the compiled C
 runtime, one object per package and every built executable are cached
-as well, keyed by their inputs. Packages are compiled separately: a
+as well, keyed by their inputs. The compiler among them is the program
+its name resolves to, with that file's size and time, so that switching
+what <code>cc</code> is (PATH, an alternative, an upgrade) builds afresh (#1633).
+A change the file does not show is not seen: a wrapper such as ccache
+in front of another compiler, Xcode's clang behind <code>xcrun</code>, or new
+headers or libraries in a <code>-sysroot</code> directory; run <code>deox clean</code>
+then. Packages are compiled separately: a
 change to one package recompiles that package and relinks, the standard
 library's objects are shared by every program, and a rebuild with
 nothing changed is a copy. <code>DEOX_STD</code> points the compiler at a source
