@@ -754,7 +754,11 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 			// loop and read-and-write-back notes'.
 			ch, ok := info.FirstChange[v]
 			root := info.rootVar(e)
-			if !ok || root == nil || !info.heldAfter(d, root, ch.Pos) {
+			if !ok || root == nil {
+				return true
+			}
+			holder := info.holderAt(d, root, ch.Pos)
+			if holder == nil || holder == v {
 				return true
 			}
 			from := src
@@ -767,7 +771,7 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 				// writes into it, if it does.
 				where = "by its first change, which this call may make"
 			}
-			out = append(out, Note{Pos: ch.Pos, Hint: "copies " + bp.Name, PadRight: true, Text: fmt.Sprintf("%s's %s, shared with %s since line %d, is copied whole %s, since %s still holds it; a later change is made in place", bp.Name, t, from, let.At.Line, where, root.Name())})
+			out = append(out, Note{Pos: ch.Pos, Hint: "copies " + bp.Name, PadRight: true, Text: fmt.Sprintf("%s's %s, shared with %s since line %d, is copied whole %s, since %s still holds it; a later change is made in place", bp.Name, t, from, let.At.Line, where, holder.Name())})
 		}
 		return true
 	})
@@ -794,20 +798,41 @@ func (info *Info) rootVar(e ast.Expr) *types.Var {
 	}
 }
 
-// heldAfter reports whether v still holds its value at pos in d: it is
-// a parameter, whose caller holds it, or d uses it after pos.
-func (info *Info) heldAfter(d ast.Decl, v *types.Var, pos token.Pos) bool {
-	if v.IsParam {
-		return true
-	}
-	held := false
-	walkChildren(d, func(n any) bool {
-		if id, ok := n.(*ast.Ident); ok && id.At.Offset > pos.Offset && info.Uses[id] == types.Object(v) {
-			held = true
+// holderAt is the variable that holds v's value at pos in d, or nil
+// when it is not known: v itself when it is a parameter, whose caller
+// holds it, or a local not moved before pos, which holds its value
+// until its scope ends, after its last use too; the local a let moved
+// it into, followed the same way; nil when it was moved elsewhere.
+func (info *Info) holderAt(d ast.Decl, v *types.Var, pos token.Pos) *types.Var {
+	for range 16 {
+		if v.IsParam {
+			return v
 		}
-		return !held
-	})
-	return held
+		var move *ast.Ident
+		walkChildren(d, func(n any) bool {
+			if id, ok := n.(*ast.Ident); ok && id.At.Offset < pos.Offset && info.Uses[id] == types.Object(v) && info.ValueMoves[id] {
+				move = id
+			}
+			return move == nil
+		})
+		if move == nil {
+			return v
+		}
+		var into *types.Var
+		walkChildren(d, func(n any) bool {
+			if let, ok := n.(*ast.LetStmt); ok && let.Value != nil && unparenExpr(let.Value) == ast.Expr(move) {
+				if bp, ok := let.Pattern.(*ast.BindPat); ok {
+					into = info.Defs[bp]
+				}
+			}
+			return into == nil
+		})
+		if into == nil {
+			return nil
+		}
+		v = into
+	}
+	return nil
 }
 
 // lentCall reports whether e, under an or and parentheses, is a call

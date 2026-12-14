@@ -16,14 +16,38 @@ fn held() -> int {
     return a.len() + b.len()
 }
 
-// The source's last use is before the change: the buffer is b's alone
-// by then, changed in place, and nothing is said.
-fn released() -> int {
+// The source's last read is before the change, but a local holds its
+// value until its scope ends: still copied whole.
+fn read_before() -> int {
     let a = [1, 2, 3]
     let mut b = a
     let n = a.len()
     b.push(4)
     return n + b.len()
+}
+
+// The source is moved to another name before the change, which holds
+// the buffer then.
+fn moved_on() -> int {
+    let a = [1, 2, 3]
+    let mut b = a
+    let c = a
+    b.push(4)
+    return c.len() + b.len()
+}
+
+// The source is moved into a field before the change: the note follows
+// a move from name to name only, and says nothing here.
+fn into_field() -> int {
+    let a = [1, 2, 3]
+    let mut b = a
+    let w = Wrap{ xs: a }
+    b.push(4)
+    return w.xs.len() + b.len()
+}
+
+struct Wrap {
+    xs: List[int]
 }
 
 // From a parameter: the caller holds it.
@@ -49,5 +73,5 @@ fn lent(xs: List[Folder]) -> int {
 
 fn main() {
     let folders = [Folder{ name: "a", kids: [] }]
-    println(f"{held()} {released()} {from_param([1])} {handles()} {lent(folders)}")
+    println(f"{held()} {read_before()} {moved_on()} {into_field()} {from_param([1])} {handles()} {lent(folders)}")
 }
