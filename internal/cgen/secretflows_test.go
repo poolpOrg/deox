@@ -383,12 +383,15 @@ func TestSecretFlows(t *testing.T) {
 	// stage's end, not only once it has returned: a value received from a
 	// channel, picked by select, a Cipher's included (#1725, group 1), and
 	// a Cipher captured by a closure or a task's (group 2, #1743), an
-	// owned parameter's among them, and a struct of secrets through an
-	// interface method, its result and its argument (group 3). A
-	// Cipher through an interface method is held at -O2: at -O0 the C
-	// compilers keep a copy of their own, as the threat model says.
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "iface": true}
-	heldAtO2 := map[string]bool{"cipher_iface": true}
+	// owned parameter's among them. A struct of secrets or a Cipher
+	// through an interface method, its result and its argument (group
+	// 3), is held at -O2: at -O0 the C compilers keep a copy of a
+	// Cipher's, as the threat model says, and with clang as cc the
+	// LLVM build's last read of the key sits in a dead callee's slot
+	// that the scan's frames cover, one word, as scalar_fn's,
+	// closure_arg's and generic's do (#1744's review).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true}
+	heldAtO2 := map[string]bool{"iface": true, "cipher_iface": true}
 	const stages = 18
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
