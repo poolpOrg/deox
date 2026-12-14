@@ -1017,6 +1017,10 @@ type llTemp struct {
 	// overwritten with zeros where the statement ends, the value gone
 	// where it was moved (moveWiped).
 	wipe int64
+	// result says the temporary is a call's result slot whose type
+	// holds a secret and has nothing to drop (resultVal, #1624): an if
+	// let's subject keeps it to the scope's end (keepTemps).
+	result bool
 }
 
 type llVar struct {
@@ -1065,6 +1069,9 @@ type llFn struct {
 	term        bool
 	retT        types.Type
 	retOut      string
+	// outFor is the call a return statement is writing, whose result
+	// goes straight into retOut (resultSlot).
+	outFor      ast.Expr
 	retIR       string              // the IR type a scalar result is returned as (widened in closure bodies)
 	retBorrow   bool                // the result is a borrow: returned as bits, never consumed
 	borrowRes   map[string]string   // result slots that may receive a borrow, and the i8 flag set when a branch stores a value it owns instead
@@ -1237,7 +1244,10 @@ func (l *llGen) emitFunc(inst *fnInst) {
 			fn.retIR = ret
 		} else {
 			fn.retOut = "%ret.out"
-			params = append(params, "ptr %ret.out")
+			// noalias: every caller passes a slot of its own, a fresh
+			// alloca or a let's adopted one, or its own %ret.out for a
+			// call it returns, which no argument reaches (#1624).
+			params = append(params, "ptr noalias %ret.out")
 		}
 	}
 	// The stack check of every prologue (SPEC §6.1), but for a leaf
@@ -1603,6 +1613,38 @@ func (l *llGen) newTemp(t types.Type, ptr string) *llTemp {
 	return tmp
 }
 
+// slotWipe overwrites size bytes at p with zeros, the wipe of a call's
+// result slot (resultVal, #1624), by a volatile memset. LLVM neither
+// removes nor shortens a volatile store, so the zeros are written, as
+// moveWipe's are. What it does not do is moveWipe's empty assembly
+// statement, which takes p and clobbers memory: that barrier made p
+// escape, so that an inlined callee's slot could no longer live in
+// registers, and every value LLVM kept in memory was stored and
+// reloaded around it. In Ed25519's and X448's ladders, with a wipe per
+// field operation, it cost up to ten per cent more instructions, the
+// volatile memset one to four (#1624). What the barrier promised
+// besides, that LLVM assume nothing of any memory afterwards and move
+// no other access across it, the slot does not need: nothing reads it
+// after its wipe, and an access to other memory moved across the
+// zeros does not change that they are written.
+func (l *llGen) slotWipe(p string, size int64) {
+	l.declare("llvm.memset", "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)")
+	l.emit("call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 %d, i1 true)", p, size)
+}
+
+// keepResult hands a call's result slot that holds a secret (resultVal)
+// to the innermost scope, when what the statement binds reads it where
+// it lies, an if let's payload or a tuple let's parts: wiped where the
+// scope ends, not where the statement does (#1624).
+func (l *llGen) keepResult(v llVal) {
+	t := v.tmp
+	if t == nil || !t.result || t.wipe == 0 || t.adopted {
+		return
+	}
+	l.scopeAdd(&llVar{t: t.t, ptr: t.ptr, wipe: true})
+	t.adopted, t.wipe = true, 0
+}
+
 // flushTemps drops the statement's owned temporaries not consumed, at
 // the end of the statement.
 func (l *llGen) flushTemps() {
@@ -1627,6 +1669,12 @@ func (l *llGen) keepTemps() {
 			// The bindings may read a literal for as long.
 			t.adopted = true
 		}
+		if t.result && t.wipe != 0 && !t.adopted {
+			// A call's result that holds a secret, which the bindings
+			// read where it lies (keepResult).
+			l.keepResult(llVal{t: t.t, v: t.ptr, tmp: t})
+			continue
+		}
 		if !t.live || t.dropFn != "" || l.dropBridge(t.t) == "" {
 			// A builder held for an early exit stays a temporary.
 			continue
@@ -1650,7 +1698,11 @@ func (l *llGen) dropTemps() {
 	for i := len(temps) - 1; i >= 0; i-- {
 		t := temps[i]
 		if t.wipe != 0 && !t.adopted && !l.fn.term {
-			l.moveWipe(t.ptr, t.wipe)
+			if t.result {
+				l.slotWipe(t.ptr, t.wipe)
+			} else {
+				l.moveWipe(t.ptr, t.wipe)
+			}
 		}
 		if !t.live || l.fn.term {
 			continue
@@ -2090,6 +2142,9 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 		if owned {
 			val = l.consume(val, s.Value)
 		}
+		// Bindings that are not owned read their parts where they lie:
+		// a call's result slot is theirs to the scope's end.
+		l.keepResult(val)
 		l.bindPattern(p, t, val.v, owned)
 		return
 	default:
@@ -2319,7 +2374,13 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 			val = llVal{t: l.fn.retT, v: l.place(s.Value)}
 			l.fn.placing--
 		} else {
+			if !l.isScalar(l.fn.retT) && !l.fn.retBorrow {
+				// A call whose result is this one's writes it into
+				// retOut itself (resultSlot).
+				l.fn.outFor = unparen(s.Value)
+			}
 			val = l.expr(s.Value, l.fn.retT)
+			l.fn.outFor = nil
 		}
 		if l.isScalar(l.fn.retT) {
 			v := l.coerce(val, l.fn.retT)
@@ -2336,7 +2397,9 @@ func (l *llGen) returnStmt(s *ast.ReturnStmt) {
 			if !l.fn.retBorrow {
 				val = l.consume(val, s.Value)
 			}
-			l.memcpy(l.fn.retOut, val.v, l.fn.retT)
+			if val.v != l.fn.retOut {
+				l.memcpy(l.fn.retOut, val.v, l.fn.retT)
+			}
 			// A return of an Err leaves through an error (SPEC §7.7).
 			switch l.errExitKind(s.Value) {
 			case errExitDynamic:
@@ -4955,8 +5018,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		// A direct call in IR.
 		np := l.noPanicCall(fn)
 		if hasResult && !l.isScalar(rt) {
-			out := l.allocaFor(rt, "ret")
+			out, given := l.resultSlot(x, ci, sig, rt)
 			l.emit("call void @ll_%s(%s)%s", inst.name, strings.Join(append([]string{"ptr " + out}, args...), ", "), np)
+			if given {
+				return llVal{t: rt, v: out}
+			}
 			return l.callResult(ci, sig, rt, out)
 		}
 		if hasResult {
@@ -5011,8 +5077,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		bargs = append(bargs, want+" "+v)
 	}
 	if hasResult && !l.isScalar(rt) {
-		out := l.allocaFor(rt, "ret")
+		out, given := l.resultSlot(x, ci, sig, rt)
 		l.emit("call void @%s(%s)%s", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "), l.bridgeCall(name))
+		if given {
+			return llVal{t: rt, v: out}
+		}
 		return l.callResult(ci, sig, rt, out)
 	}
 	if hasResult {

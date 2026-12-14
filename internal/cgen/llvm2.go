@@ -2600,7 +2600,33 @@ func (l *llGen) resultVal(rt types.Type, out string, borrowed bool) llVal {
 		l.wipeLentCopy(out, rt)
 		return llVal{t: rt, v: out, place: true}
 	}
-	return llVal{t: rt, v: out, tmp: l.newTemp(rt, out)}
+	tmp := l.newTemp(rt, out)
+	if isTrivial(rt) && wipesLentCopy(rt) && !l.fn.handler {
+		// A result that holds a secret and has nothing to drop, a
+		// struct with a @secret field or an array of secrets: its slot
+		// is wiped where the statement ends, once its value has gone
+		// where it was going, unless a let adopts the slot as its
+		// variable, which is wiped where its scope ends (#1624).
+		tmp.wipe, tmp.result = l.layoutOf(rt).size, true
+		l.fn.temps = append(l.fn.temps, tmp)
+	}
+	return llVal{t: rt, v: out, tmp: tmp}
+}
+
+// resultSlot is where a call x of sig writes its aggregate result: the
+// function's own retOut when x is the value it returns (outFor) and
+// the result is the same type, owned and as the call was checked, or a
+// fresh alloca. The first is no temporary of the statement's: given
+// says so (#1624).
+func (l *llGen) resultSlot(x *ast.CallExpr, ci *checker.CallInfo, sig *types.Signature, rt types.Type) (string, bool) {
+	if l.fn.outFor == nil || l.fn.outFor != ast.Expr(x) {
+		return l.allocaFor(rt, "ret"), false
+	}
+	l.fn.outFor = nil
+	if sig.ResultBorrow || (ci != nil && l.g.liesOwned(ci.Sig, sig)) || !types.Identical(l.g.subst(rt), l.g.subst(l.fn.retT)) {
+		return l.allocaFor(rt, "ret"), false
+	}
+	return l.fn.retOut, true
 }
 
 // llCapsHoldSecret is capsHoldSecret over the LLVM backend's captures.
