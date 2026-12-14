@@ -824,6 +824,41 @@ jobs:
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
+  crypto-o2:
+    name: std/crypto's tests at -O2 (C)
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    needs: changes
+    # deox test -release -backend=c std/crypto/... (scripts/test.sh,
+    # job_crypto_o2): the crypto packages' tests at -O2, which std's
+    # tests elsewhere are not (the fast build is -O0), as the CPU is and
+    # under DEOX_CPU=-avx512 where the runner has AVX-512. The same pull
+    # requests as ct-msan (ct_msan: std/crypto, its kernels, the
+    # compiler) and every push to main, on GitHub's runners. The LLVM
+    # backend's leg comes once its -release is -O2 (internal/testrun's
+    # optLevel), so no leg claims -O2 while building -O1.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: crypto-o2
+      - uses: ./.github/actions/apt
+        with:
+          name: crypto-o2
+          packages: gcc libssl-dev
+      - run: scripts/test.sh ci-job crypto-o2 2>&1 | tee test-crypto-o2.log
+        shell: bash -e -o pipefail {0}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-crypto-o2-log
+          path: test-crypto-o2.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   cpu-masks:
     name: the CPU's kernels with features taken away (${{ matrix.part }})
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.cpu_masks != 'false' }}
@@ -1516,7 +1551,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not
