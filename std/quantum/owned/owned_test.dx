@@ -48,3 +48,13 @@ fn transfer(r: Register) -> Register => r
     assert(readout(r) == 0, "a resource moves out of a container")
     // The remaining owner is released by normal container cleanup.
 }
+
+@test fn typed_unitary_execution() {
+    let mut program = quantum.unitary(2)
+    program.apply(quantum.h(), 0)
+    program.controlled(quantum.x(), 0, 1)
+    let mut r = zero(2, 17, 64)
+    r.execute(program)
+    r.execute(program.adjoint())
+    assert(readout(r) == 0, "typed reversible composition on an owner")
+}
