@@ -2712,11 +2712,15 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
  * whose frame the scrub cannot reach. Before the scrub, dx_scrub_regs
  * zeroes the registers a call may clobber, which the body may have left
  * secrets in: the first call through a lazily bound symbol (the C
- * library's wipe) saves them all on the stack, below the scrub. dx_scrub_low is the thread's in
- * the hosted runtime; a task that parks in a body and wakes on another
- * thread leaves a mark that dx_scrub_leave finds outside the stack it
- * runs on, and it then zeroes DX_SCRUB_FALLBACK bytes instead. In the
- * freestanding runtime, which has one thread, it is a global. */
+ * library's wipe) saves them all on the stack, below the scrub.
+ * dx_scrub_low is a thread-local in the hosted runtime, a global in the
+ * freestanding one, and in both the running task's or context's: the
+ * scheduler switches it with the task (deox.c, dx_pads_in; deox_tasks.c
+ * on WebAssembly; deox_free.c's contexts), so that a task that parks
+ * in a body keeps its mark wherever it resumes and whatever ran
+ * meanwhile (#1699). dx_scrub_leave's DX_SCRUB_FALLBACK, zeroing that
+ * many bytes when the mark is not of the stack it runs on, is left for
+ * what the switch does not cover: a foreign thread calling in. */
 /* dx_scrub_low is declared by deox.h and deox_free.h, since the core
  * holds no thread-local: the core reaches it through dx_scrub_slot, a
  * hook, which the hosted runtime and the freestanding one define. */

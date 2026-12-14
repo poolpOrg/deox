@@ -870,7 +870,11 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		val := g.genExpr(s.Value, owned)
 		tmp := g.tmp("d")
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
-		if !owned {
+		if !owned || isTrivial(t) {
+			// A copy nothing drops: of what is lent, or of a value
+			// with nothing to drop, a call's tuple of secrets among
+			// them, which the bindings copy their parts out of. Wiped
+			// where the scope ends (#1623, #1624).
 			g.addLentWipe(tmp, t)
 		}
 		g.bindPattern(p, t, tmp, owned)
@@ -932,6 +936,11 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		} else if !owned && !cv.owned {
 			// A copy of a part of what is lent (#1623).
 			g.addLentWipe(cv.name, t)
+		} else if !cv.owned {
+			// A part with nothing to drop that holds a secret, a
+			// tuple let's from a call among them: wiped where its
+			// scope ends, as a let's variable is (#1624).
+			g.addWipe(cv)
 		}
 	case *ast.AtPat:
 		// The name takes the whole value; what the pattern beside it

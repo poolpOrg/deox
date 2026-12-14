@@ -285,8 +285,11 @@ uint64_t dx_context_margin(void) { return DX_STACK_MARGIN; }
 static void dx_unwind(void) {
 #if defined(DX_PANIC_NO_CLEANUP)
 	/* The frames are left as they are, the list of drops that wait too,
-	 * but not its head, which points into one of them (#1677). */
+	 * but not its head, which points into one of them (#1677); nor the
+	 * scrub's mark, which an entry the panic left set, in one of those
+	 * frames: a host that goes on finds no entry active. */
 	dx_drop_abandoned();
+	dx_scrub_low = 0;
 	return;
 #endif
 	dx_drop_unwound();
