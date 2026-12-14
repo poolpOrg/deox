@@ -346,6 +346,15 @@ By promise, the timing tests in the table. Beyond them, by kind:
   the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds every build to this on
   amd64; on arm64 it logs its rows without asserting them.
+  A known gap, found on 2026-12-14 (#1752): this was measured with gcc
+  as the C compiler. With clang 23.1 as the C compiler, the C backend's
+  fast build, which `deox test` and `deox run` make, leaves 1 piece of
+  the round keys, 4 of H's powers and 4 to 5 of the plaintext about 11
+  KB down after a seal or a forged open of 64 or 255 bytes, on every
+  path that uses the AES instructions; clang's release builds, the LLVM
+  backend and gcc's builds leave none. clang 18 is not measured, and CI
+  runs `TestAesGcmFrames` with gcc only. The cause is not yet known, and
+  the fix is not started.
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
   `ubuntu-24.04` runners (some, when the repository says so, on a
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
