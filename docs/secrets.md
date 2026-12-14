@@ -1424,14 +1424,18 @@ Each step stands alone, with its own test:
       value goes through return slots: on both backends there are none left for a direct call,
       the result being written into a slot the caller owns and wipes
       (below), and one, the by-value wrapper's, for a call through a
-      function value, a method table or a closure (#1624). One
-      exception, found on 2026-12-14: under the C backend a tuple
-      `let` of a call's result, `let (x, y) = pair(b)`, copies the
-      tuple into a temporary and then its parts into the bindings, and
-      nothing wipes them. `TestSecretResultSlot` finds 236 of the 240
-      words two such values hold left in the live frames at `-O0` and
-      234 at `-O2`, under gcc 16.2 and clang 23.1 alike; it logs them
-      and does not hold them (listed on #1624).
+      function value, a method table or a closure (#1624). Under the
+      C backend a tuple `let` of a call's result, `let (x, y) =
+      pair(b)`, copies the tuple into a temporary and then its parts
+      into the bindings. Found on 2026-12-14 to leave, of the 240
+      words two such values hold, 236 at `-O0` under gcc 16.2 and
+      clang 23.1 and, at `-O2`, 234 under gcc and 118 under clang,
+      both are now wiped where the scope ends, as a `let`'s variable
+      is, and `TestSecretResultSlot` finds none at either level under
+      either compiler. That costs X448's agreement 0.90 per cent
+      more instructions on the C backend (`deox build -O`), the
+      curve's ladder doing such a `let` at each step, and X25519 and
+      Ed25519 0.02 per cent at most.
       At `-O0` every C compiler keeps copies of its own. All of these
       are the scrub's, when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
@@ -1535,8 +1539,7 @@ Each step stands alone, with its own test:
     wipe at the statement's end gave the parts zeros. `%ret.out` is
     `noalias` by the rule above. `TestSecretResultSlot` holds both
     backends at `-O2` to clean live frames, an `if let` and a `?`
-    among its shapes, and a tuple `let` under LLVM; under C the tuple
-    `let` is the exception named above.
+    among its shapes, and a tuple `let`.
 
     *Its price*, measured on 2026-12-14 against the build before it
     (`deox build -O`, instructions an operation, `perf stat` over 40
