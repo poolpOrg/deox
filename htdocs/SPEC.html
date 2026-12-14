@@ -786,8 +786,9 @@ parameters bare, or not at all where its parameters' types name them,
 and the compiler infers each bound from what the body does with the
 parameter: a copy asks <code>copyable</code>, <code>==</code> asks <code>equatable</code>, a key of a
 <code>Map</code> asks <code>hashable + equatable</code>, a call of a method asks the method,
-an operator asks <code>ring</code> or <code>field</code>, a send asks <code>shareable</code>, and the
-checked effects (docs/effects.md) are inferred with the call graph. A
+an operator asks <code>ring</code> or <code>field</code>, a send asks <code>shareable</code>, a function's own effect attribute asks its marker of a
+<code>T</code> whose drop or comparison, or an <code>F</code> whose call, would break it, and
+the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
 message naming the line of the body that asks for it. <code>deox explain</code>
 and the language server show the inferred bounds, and the language
