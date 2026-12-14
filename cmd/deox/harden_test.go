@@ -2,11 +2,14 @@ package main
 
 import (
 	"debug/elf"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/poolpOrg/deox/internal/irharden"
 )
@@ -240,7 +243,60 @@ func TestClangProtector(t *testing.T) {
 	if !slices.Contains(attrs, "ssp") || slices.Contains(attrs, "sspstrong") {
 		t.Errorf("the probe's attributes with the level named are %q, want ssp", attrs)
 	}
-	if !isClang([]string{clang}) {
-		t.Errorf("isClang(%s) is false", clang)
+	if !ccIsClang([]string{clang}, cacheWithObj(t)) {
+		t.Errorf("ccIsClang(%s) is false", clang)
+	}
+}
+
+func cacheWithObj(t *testing.T) string {
+	t.Helper()
+	cache := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(cache, "obj"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return cache
+}
+
+// TestIsClangAsksOnce checks that the units' compiler is asked whether
+// it is clang once, not at every build (#1670): a compiler that counts
+// its --version calls is asked once for two answers, and again once it
+// has changed, its time moved as an upgrade would; a toolchain whose
+// kind says clang is not asked at all.
+func TestIsClangAsksOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the counting compiler is a shell script")
+	}
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	cc := filepath.Join(dir, "cc")
+	script := "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = --version ] && echo asked >> " + count + "; done\necho 'fake clang version 99.0.0'\n"
+	if err := os.WriteFile(cc, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	asked := func() int {
+		b, _ := os.ReadFile(count)
+		return strings.Count(string(b), "asked")
+	}
+	cache := cacheWithObj(t)
+	for i := 0; i < 2; i++ {
+		if !ccIsClang([]string{cc}, cache) {
+			t.Fatalf("answer %d: not clang", i)
+		}
+	}
+	if n := asked(); n != 1 {
+		t.Errorf("asked %d times for two answers, want 1", n)
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(cc, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !ccIsClang([]string{cc}, cache) {
+		t.Fatal("the changed compiler: not clang")
+	}
+	if n := asked(); n != 2 {
+		t.Errorf("asked %d times once the compiler changed, want 2", n)
+	}
+	if !isClang(toolchain{kind: "ndk", cc: []string{cc}}, cache) || asked() != 2 {
+		t.Errorf("a toolchain of kind ndk was asked, or not taken for clang (asked %d times)", asked())
 	}
 }

@@ -583,7 +583,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
-	if needsLevel(unitFlags) && isClang(tc.cc) {
+	if needsLevel(unitFlags) && isClang(tc, cache) {
 		unitFlags = clangProtector(unitFlags)
 	}
 	// The IR's compiler is clang: the IR unit's attributes, read from
@@ -1223,11 +1223,43 @@ func needsLevel(flags []string) bool {
 	return last == "-fstack-protector"
 }
 
-// isClang reports whether the compiler of cc, the compiler and its
-// leading arguments, is clang: its --version says so.
-func isClang(cc []string) bool {
+// isClang reports whether the units' compiler, tc.cc, is clang. The
+// NDK's, Xcode's and the clang chosen for a target are; any other's
+// --version says, asked once per compiler: the answer is kept in the
+// cache under the compiler's identity (target.CCIdentity: its path,
+// size and time), so that a warm build pays a stat, not a run of the
+// compiler, and a compiler changed or upgraded is asked again (#1670).
+func isClang(tc toolchain, cache string) bool {
+	switch tc.kind {
+	case "clang", "ndk", "xcode":
+		return true
+	}
+	return ccIsClang(tc.cc, cache)
+}
+
+// ccIsClang is isClang's question put to cc, the compiler and its
+// leading arguments, its answer kept in cache's obj directory.
+func ccIsClang(cc []string, cache string) bool {
+	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00")))
+	saved := filepath.Join(cache, "obj", hex.EncodeToString(key[:16])+".isclang")
+	if b, err := os.ReadFile(saved); err == nil && (string(b) == "1" || string(b) == "0") {
+		return string(b) == "1"
+	}
 	out, err := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
-	return err == nil && strings.Contains(string(out), "clang version")
+	if err != nil {
+		// Not kept: a compiler that does not answer now may later.
+		return false
+	}
+	yes := strings.Contains(string(out), "clang version")
+	answer := "0"
+	if yes {
+		answer = "1"
+	}
+	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
+	if os.WriteFile(tmp, []byte(answer), 0o644) == nil {
+		os.Rename(tmp, saved)
+	}
+	return yes
 }
 
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by
