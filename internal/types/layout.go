@@ -61,9 +61,15 @@ func IsNiche(t Type) bool {
 // pointer, never null while it is held, whose Option uses that pointer's
 // null for None (#1687): std/sync's Frozen, Mutex, AtomicInt and
 // WaitGroup, whose copy and drop go through the pointer unchecked. A
-// scope's Node is not: it may be null.
+// scope's Node is not: it may be null. The package is checked as well
+// as the name: a @builtin or @mmio struct of a program's own is an
+// Opaque under its own name too.
 func IsRecordNiche(t Type) bool {
-	o, ok := Underlying(t).(*Opaque)
+	n, ok := t.(*Named)
+	if !ok || n.Obj == nil || n.Obj.Pkg == nil || n.Obj.Pkg.Path != "sync" {
+		return false
+	}
+	o, ok := n.Underlying().(*Opaque)
 	if !ok {
 		return false
 	}

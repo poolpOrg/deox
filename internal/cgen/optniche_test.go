@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/token"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // TestOptionNicheHandles: an Option of a one-pointer handle, a
@@ -45,5 +47,23 @@ func TestOptionNicheHandles(t *testing.T) {
 				t.Log(line)
 			}
 		}
+	}
+}
+
+// TestRecordNicheIsSyncs: a handle of std/sync is a record niche, and an
+// Opaque of another package under the same name (a @builtin or @mmio
+// struct of a program's own) is not.
+func TestRecordNicheIsSyncs(t *testing.T) {
+	mk := func(path string) types.Type {
+		obj := types.NewTypeName("Mutex", token.Pos{}, &types.Package{Path: path, Name: path})
+		n := types.NewNamed(obj, nil)
+		n.SetUnderlying(&types.Opaque{Name: "Mutex"})
+		return n
+	}
+	if !types.IsRecordNiche(mk("sync")) {
+		t.Errorf("sync.Mutex is not a record niche")
+	}
+	if types.IsRecordNiche(mk("main")) {
+		t.Errorf("main.Mutex, an Opaque of the program's own, is a record niche")
 	}
 }
