@@ -856,12 +856,18 @@ Each step stands alone, with its own test:
    2026-12-14 (C backend, `deox build -release`, instructions an
    operation): X25519, Ed25519, X448, ML-KEM, ML-DSA,
    chacha20poly1305, AES-GCM and AES in CTR cost under 1 per cent
-   more, but AES pays two wiped 240-byte copies of its round keys at
-   each call of its decryption: one block decrypted costs 611
+   more, but AES paid two wiped 240-byte copies of its round keys at
+   each call of its decryption: one block decrypted cost 611
    instructions then 672 (+10 per cent), CBC decryption 3.4 to 4.0 per
    cent more at 64 to 1408 bytes, and one block encrypted 622 then 653
-   (+5 per cent). Lending the round keys where they lie, which removes
-   the copies and the wipes with them, is #1632.
+   (+5 per cent). #1690 removed those copies and their wipes: the
+   kernels are given the round keys' address in the cipher's
+   `sync.Frozen` box, where they lie. On main at b426b5540 (2026-12-14,
+   `encrypt_block` and `decrypt_block`, `DEOX_WORKERS=1`, the median of
+   5, setup subtracted) one block costs 615 instructions to encrypt and
+   558 to decrypt on the C backend at `-O`, and 549 and 529 under LLVM
+   at `-O`. The figures before came from #1651's harness, a different
+   program, so the two sets are not compared cell for cell.
 
 5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
    `Info` beside `Benches`, the runner in internal/testrun with
