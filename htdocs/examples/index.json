@@ -594,6 +594,13 @@
   "kind": "snippet"
  },
  {
+  "name": "quantum_owned",
+  "file": "docs/code/quantum_owned.dx",
+  "title": "Quantum ownership and effects",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "quantum_backend",
   "file": "docs/code/quantum_backend.dx",
   "title": "Quantum computing",

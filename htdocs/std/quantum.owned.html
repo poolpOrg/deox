@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quantum/owned · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package owned</h1>
+<p><code>import &quot;quantum/owned&quot;</code></p>
+<p>Move-only ownership of a simulated quantum register. Gates borrow it
+exclusively; terminal readout consumes it. Classical State and Circuit
+values remain copyable. This package does not allocate physical qubits.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#zero"><code>pub fn zero(qubits: int, seed: u64, max_bytes: int) -&gt; Register</code></a></li>
+<li><a href="#readout"><code>pub fn readout(register: Register) -&gt; int</code></a></li>
+<li><a href="#Register"><code>pub struct Register { ... }</code></a>
+<ul>
+<li><a href="#Register.qubits"><code>pub fn (r: Register) qubits() -&gt; int</code></a></li>
+<li><a href="#Register.apply"><code>pub fn (r: mut Register) apply(g: quantum.Gate, target: int)</code></a></li>
+<li><a href="#Register.controlled"><code>pub fn (r: mut Register) controlled(g: quantum.Gate, control: int, target: int)</code></a></li>
+<li><a href="#Register.multi_controlled"><code>pub fn (r: mut Register) multi_controlled(g: quantum.Gate, controls: []int, target: int)</code></a></li>
+<li><a href="#Register.measure"><code>pub fn (r: mut Register) measure(target: int) -&gt; bool</code></a></li>
+<li><a href="#Register.reset"><code>pub fn (r: mut Register) reset(target: int)</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="zero"><a href="#zero">fn zero</a></h3>
+<pre>pub fn zero(qubits: int, seed: u64, max_bytes: int) -&gt; <a href="#Register">Register</a></pre>
+<p>Prepare an owned zero register with a reproducible sampling stream.
+Uses quantum.basis_zero&#39;s 1..30 qubit and raw-amplitude byte bounds;
+invalid sizes/budgets panic before allocating a state vector.</p>
+<h3 id="readout"><a href="#readout">fn readout</a></h3>
+<pre>pub fn readout(register: <a href="#Register">Register</a>) -&gt; int</pre>
+<p>Consume the whole register, measuring wires in ascending order and
+returning packed little-endian classical bits. The compiler rejects
+using the register afterwards. One sample is consumed per wire.</p>
+<h2>Types</h2>
+<h3 id="Register"><a href="#Register">struct Register</a></h3>
+<pre>pub struct Register {
+    // private fields omitted
+}</pre>
+<p>One owner of a simulated register and its sampling stream. The private
+state cannot be copied out. Assigning or returning this resource moves
+it; the compiler rejects reuse after a move and conflicting borrows.
+Ownership is affine: dropping an unread register is permitted.</p>
+<h4 id="Register.qubits"><a href="#Register.qubits">fn (Register) qubits</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Register">Register</a>) qubits() -&gt; int</pre>
+<p>The width, read without transferring ownership.</p>
+</div>
+<h4 id="Register.apply"><a href="#Register.apply">fn (Register) apply</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Register">Register</a>) apply(g: <a href="quantum.html#Gate">quantum.Gate</a>, target: int)</pre>
+<p>Apply a unitary gate with an exclusive borrow of the register.</p>
+</div>
+<h4 id="Register.controlled"><a href="#Register.controlled">fn (Register) controlled</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Register">Register</a>) controlled(g: <a href="quantum.html#Gate">quantum.Gate</a>, control: int, target: int)</pre>
+<p>Apply a gate controlled by a distinct wire, with an exclusive borrow.</p>
+</div>
+<h4 id="Register.multi_controlled"><a href="#Register.multi_controlled">fn (Register) multi_controlled</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Register">Register</a>) multi_controlled(g: <a href="quantum.html#Gate">quantum.Gate</a>, controls: []int, target: int)</pre>
+<p>Apply a gate controlled by all listed wires. Native gate and operand
+validation runs before changing amplitudes. Empty controls are allowed.</p>
+</div>
+<h4 id="Register.measure"><a href="#Register.measure">fn (Register) measure</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Register">Register</a>) measure(target: int) -&gt; bool</pre>
+<p>Measure one wire in place, consuming one sample. Measurement collapses
+the state but does not deallocate a qubit; later gates and measurements
+are valid. Use readout when ownership must end at measurement.</p>
+</div>
+<h4 id="Register.reset"><a href="#Register.reset">fn (Register) reset</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Register">Register</a>) reset(target: int)</pre>
+<p>Measure and prepare one wire in zero, consuming one sample.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

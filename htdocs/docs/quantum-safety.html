@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum ownership and effects · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>quantum-safety.md</b></nav>
+<main>
+<h1 id="quantum-ownership-and-effects"><a href="#quantum-ownership-and-effects">Quantum ownership and effects</a></h1>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/1526">#1526</a>.</p>
+<p>Quantum gate matrices, circuits and state-vector arrays are classical data.
+The existing <code>quantum.Gate</code>, <code>Circuit</code> and <code>State</code> remain copyable. Copying
+a simulation is a classical operation; it is not a way to clone a physical
+unknown quantum state. Making every circuit or matrix a resource would
+incorrectly prohibit ordinary algorithm construction and repeated shots.</p>
+<h2 id="an-owned-register"><a href="#an-owned-register">An owned register</a></h2>
+<p><code>quantum/owned.Register</code> adds an opt-in, move-only owner of a simulated
+register and a seeded sampling stream. Its private fields cannot be read
+outside the package, and it has no state-vector extraction or clone method.
+A destructor makes it a resource under the existing compiler rules; generated
+field cleanup releases its storage. No new keyword, builtin or special-case
+quantum ownership checker is needed.</p>
+<p>Assignment, return, container insertion and terminal readout transfer the
+resource. Its width may be borrowed repeatedly. Gates, partial measurement
+and reset require an exclusive mutable borrow, so the checker rejects two
+simultaneous mutable arguments naming the same register. The checker also
+rejects use after transfer, use after terminal readout, copying through a
+<code>copyable</code> generic bound, and access to the private state. These cases are
+compiler regressions, not checks deferred until execution.</p>
+<pre class="code" data-lang="dx">import "quantum"
+import "quantum/owned"
+
+fn hand_over(r: owned.Register) -&gt; owned.Register =&gt; r
+
+fn main() {
+    let prepared = owned.zero(2, 17, 64)
+    let mut r = hand_over(prepared)
+    r.apply(quantum.x(), 1)
+    let bits = owned.readout(r)
+    println(bits)
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/code/quantum_owned.dx">Run in the playground</a></p>
+<pre class="code">2</pre>
+<p><code>zero(qubits, seed, max_bytes)</code> inherits the native simulator's width and
+raw-amplitude budget checks. The budget excludes allocator overhead and
+other objects. <code>readout(register)</code> consumes the entire owner, measuring
+wires in ascending order into a little-endian integer. A subsequent use of
+that register is a compile-time error. It returns classical data that can
+be copied freely.</p>
+<p>In contrast, <code>register.measure(target)</code> measures in place and retains
+ownership. Measurement collapses a state; it does not physically deallocate
+a qubit. Reset and subsequent operations are meaningful, so treating every
+measurement as a mandatory lifetime end would reject valid dynamic circuits.
+Each measurement or reset consumes one sample, including deterministic
+outcomes. Separately prepared registers with the same seed repeat samples;
+this reproducibility does not duplicate an existing owned register.</p>
+<p>Ownership is affine: an unused register may be dropped, including through
+container cleanup. There is no obligation to measure every allocated wire.
+Unsafe foreign code is outside these guarantees. This package owns simulated
+state, not physical qubits. The hardware-facing shot interface describes
+whole circuit submissions, not live qubit leases; provider-specific physical
+allocation, release and failure handling require a live-device API before
+those lifetimes can be enforced. No such hardware availability is claimed.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
