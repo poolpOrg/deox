@@ -99,6 +99,10 @@ type fnState struct {
 	slotType           types.Type
 	// slotTemps are the temporaries calls wrote their results into.
 	slotTemps map[string]bool
+	// pinWipes is set while an interface call pins its arguments: a
+	// pinned copy of one that holds a secret is wiped where the
+	// statement ends (pinNow, #1725).
+	pinWipes bool
 	// noCheck says the function is emitted without a stack check: a
 	// leaf that runs in its caller's margin (leaf.go).
 	noCheck bool
@@ -2513,6 +2517,17 @@ func (g *Gen) pinNow(v string, e ast.Expr) string {
 	}
 	name := g.tmp("o")
 	g.w("__auto_type %s = %s;", name, v)
+	if g.fn.pinWipes && wipesLentCopy(t) {
+		// An interface call's argument that holds a secret, a struct of
+		// @secret fields, an array of secrets or a value with something
+		// to drop that holds one (a Cipher): the C compiler keeps this
+		// copy of it beside the one it passes by value (gcc 16 a
+		// trivial one's at -O0 and -O2, gcc 13 a Cipher's at -O2),
+		// wiped where the statement ends (#1725). One with something to
+		// drop is a bitwise copy of a value the statement drops after
+		// this wipe, so nothing reads it once wiped.
+		g.moveWipeTemp(name, t)
+	}
 	return name
 }
 
@@ -3989,6 +4004,12 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		// Index the storage itself: no copy of the aggregate, and an
 		// element written through the result is the original.
 		bt = g.readPlace(x.X)
+	} else if g.indexInPlace(x) {
+		// An array read through a handle or a Frozen's get(), indexed
+		// where it lies: a copy of the whole array for one element was
+		// 256 to 512 bytes an index in AES-GCM's kernels, kept by a fast
+		// build and never wiped (#1632).
+		bt = "(" + g.genExpr(x.X, false) + ")"
 	} else {
 		base := g.genExpr(x.X, false)
 		bt = g.tmp("b")
@@ -4883,13 +4904,20 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 			recv = g.pinNow(recv, ci.Recv)
 		}
 	}
+	savedPin := g.fn.pinWipes
+	g.fn.pinWipes = true
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+		// The argument's own operands are pinned as any call's are;
+		// the flag is this call's, for the pin inOrder makes of it.
+		g.fn.pinWipes = savedPin
+		defer func() { g.fn.pinWipes = true }()
 		p := sig.Params[i]
 		if p.Mode == ast.Mut {
 			return g.genExpr(ci.Args[i], false)
 		}
 		return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
 	})...)
+	g.fn.pinWipes = savedPin
 	g.xlExclBegin(x, args)
 	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
 	if sig.Result == nil {
@@ -5237,7 +5265,21 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			rt := g.subst(inst.sig.Result)
 			call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
 		}
+		// A parameter whose value holds a secret, taken by value: the
+		// C ABI's copy of it, in this wrapper's argument area, is wiped
+		// once the call has returned (#1725). The method, or the entry
+		// it is called through, has taken or read it by then.
+		var wipe strings.Builder
+		for i, p := range m.Sig.Params {
+			if p.Mode != ast.Mut && wipesLentCopy(g.subst(p.Type)) {
+				fmt.Fprintf(&wipe, " dx_ct_wipe(&a%d, sizeof a%d);", i, i)
+			}
+		}
 		switch {
+		case len(kept) == 0 && !lends && m.Sig.Result != nil && wipe.Len() > 0:
+			fmt.Fprintf(&sb, "%s r_ = %s;%s return r_; }\n", g.resultCType(m.Sig), call, wipe.String())
+		case len(kept) == 0 && !lends && wipe.Len() > 0:
+			fmt.Fprintf(&sb, "%s;%s }\n", call, wipe.String())
 		case len(kept) == 0 && !lends && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)
 		case len(kept) == 0 && !lends:
@@ -5267,9 +5309,9 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			g.funcs.WriteString(ub.String())
 			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; DX_PAD_PUSH(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
 			if m.Sig.Result != nil {
-				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s%s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "), wipe.String())
 			} else {
-				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s }\n", call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s%s }\n", call, strings.Join(drops, " "), wipe.String())
 			}
 		}
 		entries = append(entries, wrapper)
@@ -6850,6 +6892,85 @@ func plainPlace(e ast.Expr) bool {
 			return false
 		}
 	}
+}
+
+// indexInPlace reports whether x, an element read of an array, may read
+// its base where it lies rather than from a copy (#1632): the base is a
+// field chain reached through a handle, or through a Frozen's get(),
+// from a variable. Through a Frozen or a `ref` the object never changes,
+// so in place reads what a copy would. Through a `shared` handle, another
+// handle may change the object while the index is computed, and a copy
+// taken first, as today, reads it as it was; in place does too only when
+// the index makes no call, which is then what is required.
+func (g *Gen) indexInPlace(x *ast.IndexExpr) bool {
+	if _, ok := types.Underlying(g.typeOf(x.X)).(*types.Array); !ok {
+		return false
+	}
+	if _, ranged := x.Index[0].(*ast.RangeExpr); ranged {
+		return false
+	}
+	reached, mutable := false, false
+	e := x.X
+loop:
+	for {
+		switch y := e.(type) {
+		case *ast.ParenExpr:
+			e = y.X
+		case *ast.CallExpr:
+			ci := g.info.Calls[y]
+			if !isFrozenGet(ci) || ci.Derefs != 0 {
+				return false
+			}
+			reached = true
+			e = ci.Recv
+			if !g.isPlace(e) {
+				return false
+			}
+			break loop
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[y]
+			if sel == nil || sel.Kind != checker.SelField || sel.Raw {
+				return false
+			}
+			if sel.Derefs > 0 {
+				r, ok := g.typeOf(y.X).(*types.Ref)
+				if !ok {
+					return false
+				}
+				reached = true
+				mutable = mutable || r.Mut
+			}
+			e = y.X
+		case *ast.Ident:
+			break loop
+		default:
+			return false
+		}
+	}
+	if !reached {
+		return false
+	}
+	if mutable && g.makesCall(x.Index[0]) {
+		return false
+	}
+	return true
+}
+
+// makesCall reports whether evaluating e may call a function: a call,
+// or an operator a type of its own implements.
+func (g *Gen) makesCall(e ast.Expr) bool {
+	found := false
+	walkNodes(e, func(n any) {
+		switch y := n.(type) {
+		case *ast.CallExpr:
+			found = true
+		case ast.Expr:
+			if g.info.OpCalls[y] != nil {
+				found = true
+			}
+		}
+	})
+	return found
 }
 
 // letInPlace reports whether the let of v, of type t, binds the address

@@ -1,0 +1,78 @@
+// An element of an array read through a handle or a Frozen's get() is
+// read where the array lies, with no copy of the array (#1632): through
+// a Frozen or a `ref` always, through a `shared` when the index makes no
+// call. An index that calls keeps the copy, taken under the handle's
+// hold before the call: a call that changes the object through another
+// handle (the checker refuses the same one) panics, as it did before.
+// Both backends give this output (TestLLVMBackend).
+import "sync"
+
+struct Table {
+    a: [8]int
+}
+
+struct Outer {
+    name: string
+    inner: Table
+}
+
+fn table() -> Table {
+    let mut t = Table{ a: [8]int{} }
+    for i in 0..8 { t.a[i] = i * 10 }
+    return t
+}
+
+// Changes the object through its own handle, and gives an index.
+fn bump(t: shared Table, i: int) -> int {
+    t.a[i] = 99
+    return i
+}
+
+fn peek(t: shared Table, i: int) -> int => t.a[i] / 10
+
+fn sum_shared(t: shared Table) -> int {
+    let mut s = 0
+    for i in 0..8 { s += t.a[i] }
+    return s
+}
+
+fn sum_ref(t: ref Table) -> int {
+    let mut s = 0
+    for i in 0..8 { s += t.a[i] + t.a[(i + 1) % 8] }
+    return s
+}
+
+fn sum_frozen(f: sync.Frozen[Table]) -> int {
+    let mut s = 0
+    for i in 0..8 { s += f.get().a[i] }
+    return s
+}
+
+fn main() {
+    let t = shared table()
+    println(f"shared {sum_shared(t)} {t.a[3]}")
+
+    let o = shared Outer{ name: "o", inner: table() }
+    let p = o
+    println(f"outer {o.inner.a[5]} {p.inner.a[6]}")
+
+    // A write through the handle, then a read: the read sees it.
+    t.a[4] = 1
+    println(f"written {t.a[4]} {sum_shared(t)}")
+
+    let r = ref table()
+    println(f"ref {sum_ref(r)} {r.a[7]}")
+
+    let f = sync.frozen(table())
+    let g = f
+    println(f"frozen {sum_frozen(f)} {g.get().a[6]}")
+
+    // An index that calls, through another handle, a function that
+    // reads only: the copy, which reads what lies there.
+    let u = t
+    println(f"read {t.a[peek(u, 2)]}")
+
+    // A call that changes the object while the index is computed.
+    println(f"old {t.a[bump(u, 2)]}")
+    println("not reached")
+}

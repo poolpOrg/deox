@@ -30,11 +30,26 @@ const secretScanControl = `
     return left(b)
 }
 
+// Holds eight words of the key's pattern live while it calls scan, in
+// the frame right above the scan's own, and reads them again after:
+// scan counts them as live, though the live range now starts at scan's
+// caller, not at sm_scan's frame.
+@noinline fn near(b: u64) -> u64 {
+    // 64 words, as left reads 60 from where note points.
+    let mut a = [64]u64{}
+    for i in 0..8 { a[i] = b | ((i + 1) as u64) }
+    discard note(&a)
+    let s = scan(b)
+    discard left(b)
+    return s / 1000000
+}
+
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     discard stain(b)
     let s = scan(b)
-    println(f"dead {s / 1000 % 1000} live {s / 1000000} there {s % 1000}")
+    let n = near(b ^ (0x1000 as u64))
+    println(f"dead {s / 1000 % 1000} live {s / 1000000} there {s % 1000} near {n}")
 }
 `
 
@@ -44,8 +59,10 @@ fn main() {
 // stack pointer before any call; before that, its open, read and sscanf
 // overwrote the first 2,424 bytes, and this read 0 in three of the four
 // builds under gcc 16 and under clang 23 (all but C at -O0, whose
-// frames lie deeper). Both backends at -O0 and -O2, Linux only, as
-// TestStackScrub.
+// frames lie deeper). And the other side of the live range, which
+// starts at scan's caller: what that caller holds live across the call,
+// right above the scan's own frames, is counted as live. Both backends
+// at -O0 and -O2, Linux only, as TestStackScrub.
 func TestSecretScanSeesShallowDeadStack(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -60,7 +77,7 @@ func TestSecretScanSeesShallowDeadStack(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
-	line := regexp.MustCompile(`^dead (\d+) live (\d+) there (\d+)$`)
+	line := regexp.MustCompile(`^dead (\d+) live (\d+) there (\d+) near (\d+)$`)
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
@@ -69,6 +86,11 @@ func TestSecretScanSeesShallowDeadStack(t *testing.T) {
 		m := line.FindStringSubmatch(strings.TrimSpace(string(out)))
 		if m == nil {
 			t.Fatalf("unexpected output:\n%s", out)
+		}
+		// The live range starts at scan's caller: the words its caller
+		// holds live across the call, right above that, are counted.
+		if n, _ := strconv.Atoi(m[4]); n < 8 {
+			t.Errorf("of the 8 words a caller holds live across scan, right above the scan's own frames, %d are counted as live (%s)", n, m[0])
 		}
 		// A ninth word, where one is seen, is a register's spill of one.
 		if n, _ := strconv.Atoi(m[1]); n == 0 {
