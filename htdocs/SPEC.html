@@ -5299,8 +5299,10 @@ code use <code>__int128</code>, which tcc lacks. <code>build</code> is a release
 <code>run</code> and <code>test</code> fast ones; <code>-fast</code> and <code>-O</code> (or <code>-release</code>) choose,
 and <code>$DEOX_MODE</code> (<code>fast</code> or <code>release</code>) sets the default of all
 three. <code>test -bench</code> builds for release in either mode, so that the
-figures are those of the program, and the LLVM backend's builds do
-not change with the mode. The level is in the flags and so in every
+figures are those of the program. The LLVM backend's <code>build</code> and
+<code>run</code> are <code>-O2</code> in either mode; its <code>test</code> is <code>-O1</code>, or <code>-O2</code> for a
+release test, so that a release test runs the code a release build
+ships. The level is in the flags and so in every
 object's cache key: a fast object is never linked into a release
 build, nor the reverse. A release build's panic names the fault;
 a fast or <code>-g</code> build also gives the values and the place, as
