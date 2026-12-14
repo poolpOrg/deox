@@ -191,7 +191,9 @@ func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 // passed by value, read those taken by address (byPtr, #1509 step 3)
 // where they lie: each such name stands for what it points at within
 // the body, a macro that does not expand inside its own expansion, so
-// p_v is (*p_v) and &p_v the caller's temporary.
+// p_v is (*p_v) and &p_v the caller's temporary. Every token of that
+// name in the body is rewritten, so a template never names a member, a
+// label or a local self or p_<name>, the parameters' names.
 func (g *Gen) builtinPtrParams(inst *fnInst, body string) string {
 	if !g.builtinBody(inst) {
 		return body
