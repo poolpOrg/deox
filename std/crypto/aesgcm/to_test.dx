@@ -266,7 +266,7 @@ fn tail_runs(c: Cipher) -> bool {
         if let Some(p) = c.wide {
             let mut y: [2]u64 = [0, 0]
             let mut out = ""
-            return aesgcm_hw.tail(k, p, 0, 1, &y, "sixteen bytes...", 0, &out, true) > 0
+            return aesgcm_hw.tail(k.get(), p.get(), 0, 1, &y, "sixteen bytes...", 0, &out, true) > 0
         }
     }
     return false

@@ -21,7 +21,7 @@ fn float_key(x: float) -> u64 {
 // A number for each row of c, the same for rows of the same value, in
 // the order the values are first seen; a null is 0.
 fn (c: Column) ids() -> List[u64] {
-    let mut out = ids_of([c.copy()])
+    let mut out = ids_of([c])
     return out.remove(0)
 }
 
@@ -188,7 +188,7 @@ pub struct GroupBy {
 pub fn (f: Frame) group_by(keys: []string) -> GroupBy {
     let mut ks = [string][]
     for k in keys { ks.push(k) }
-    return GroupBy{ frame: f.copy(), keys: ks }
+    return GroupBy{ frame: f, keys: ks }
 }
 
 /// A frame of a row for each group, in the order of the group's first
@@ -205,7 +205,7 @@ pub fn (g: GroupBy) agg(exprs: []Expr) -> Frame! {
         for m in names {
             if m == k { return Err(Duplicate(name: k)) }
         }
-        keys.push(f.cols[i].copy())
+        keys.push(f.cols[i])
         names.push(k)
     }
     let mut kinds = [Type][]
@@ -472,7 +472,7 @@ pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: boo
     let mut cols = [Column][]
     for k in keys {
         let i = f.index_of(k) or return Err(f.no_column(k))
-        cols.push(f.cols[i].copy())
+        cols.push(f.cols[i])
     }
     let mut rows = List[int].with_capacity(f.height)
     for i in 0..f.height { rows.push(i) }

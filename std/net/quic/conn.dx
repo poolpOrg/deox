@@ -973,7 +973,7 @@ fn (m: mut Machine) packet(datagram: string, h: Header, from: string) -> bool {
     }
     let largest = m.spaces[i].largest_recv()
     let opened = if i == 2 { m.open_one_rtt(datagram, h, largest) } else {
-        let keys = m.spaces[i].read.copy() or panic("quic: read keys")
+        let keys = m.spaces[i].read or panic("quic: read keys")
         match unprotect(keys, datagram, h, largest) {
             Ok(p)  => Some(p)
             Err(_) => None
@@ -1071,7 +1071,7 @@ fn (m: mut Machine) early_packet(datagram: string, h: Header, from: string) -> b
     if m.is_client || m.complete { return true }
     if m.started && !m.dcid_is_ours(h) && h.dcid != m.initial_dcid { return true }
     let keys = match m.early_keys.get(0) {
-        Some(k) => k.copy()
+        Some(k) => k
         None    => {
             // Before the ClientHello's keys: held, a few, to be read
             // once it says whether early data is taken.
@@ -1214,7 +1214,7 @@ fn (m: Machine) dcid_is_ours(h: Header) -> bool {
 // A 1-RTT packet opened under the keys of the current phase, of the
 // one before, or of the next, which is the peer's key update.
 fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: u64?) -> Packet? {
-    let cur = m.spaces[2].read.copy() or panic("quic: 1-RTT keys")
+    let cur = m.spaces[2].read or panic("quic: 1-RTT keys")
     match unprotect(cur, datagram, h, largest) {
         Ok(p)  => {
             if p.key_phase() == m.phase { return Some(p) }
@@ -1250,10 +1250,10 @@ fn (m: mut Machine) open_one_rtt(datagram: string, h: Header, largest: u64?) -> 
 // before the last is let go, wiped; the read keys of the last are kept
 // for packets late in it, and its write keys are wiped.
 fn (m: mut Machine) update_keys() {
-    let next_read = (m.spaces[2].read.copy() or panic("quic: 1-RTT keys")).next()
-    let next_write = (m.spaces[2].write.copy() or panic("quic: 1-RTT keys")).next()
+    let next_read = (m.spaces[2].read or panic("quic: 1-RTT keys")).next()
+    let next_write = (m.spaces[2].write or panic("quic: 1-RTT keys")).next()
     m.wipe_read_prev()
-    m.read_prev.push(m.spaces[2].read.copy() or panic("quic: 1-RTT keys"))
+    m.read_prev.push(m.spaces[2].read or panic("quic: 1-RTT keys"))
     m.spaces[2].read = Some(next_read)
     wipe_keys(&m.spaces[2].write)
     m.spaces[2].write = Some(next_write)
@@ -2525,7 +2525,7 @@ fn (m: mut Machine) seal(at: int, frames: List[Frame], eliciting: bool) -> strin
         long_header(kind, version1, m.dcid, m.local_cids[0].cid, if i == 0 { m.token } else { "" }, pn, n, payload.len() + seal_len)
     }
     // The keys as a temporary, gone before a key update below wipes them.
-    let packet = protect(if early { (m.early_keys.get(0) or panic("quic: early keys")).copy() } else { m.spaces[i].write.copy() or panic("quic: write keys") }, header, pn, payload)
+    let packet = protect(if early { (m.early_keys.get(0) or panic("quic: early keys")) } else { m.spaces[i].write or panic("quic: write keys") }, header, pn, payload)
     if eliciting {
         m.spaces[i].sent.push(Sent{ pn: pn, time: m.now, size: packet.len(), frames: frames, eliciting: true, phase: m.phase, early: early })
         m.in_flight += packet.len() as u64

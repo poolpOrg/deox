@@ -4343,8 +4343,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	// borrow as long as f is. Called, the builtin returned it by value,
 	// a copy of the whole value in the caller's frame on each call that
 	// nothing wiped, a secret's bytes included (#1618).
-	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
-		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get" {
+	if isFrozenGet(ci) {
 		if ci.Derefs == 0 {
 			return fmt.Sprintf("(%s).p->val", g.genExpr(ci.Recv, false))
 		}
@@ -6599,4 +6598,11 @@ func siteFile(path string) string {
 		}
 	}
 	return filepath.Base(path)
+}
+
+// isFrozenGet reports whether ci is f.get() on a sync.Frozen, which a
+// call site reads where the value lies in the box (genCall, addrArg).
+func isFrozenGet(ci *checker.CallInfo) bool {
+	return ci != nil && ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
+		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get"
 }

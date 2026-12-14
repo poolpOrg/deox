@@ -85,17 +85,12 @@ func TestAesGcmFrames(t *testing.T) {
 					if len(rows) != 10 {
 						t.Fatalf("%d rows, want 10:\n%s", len(rows), out.String())
 					}
-					// The one build that leaves key material, named as
-					// docs/threat-model.md names it (#1520): the C fast build
-					// on the 512-bit kernels.
-					recorded := backend == "c" && mode == "fast" && mask == "" && avx512
 					if arm64 {
 						for _, r := range rows {
 							t.Logf("arm64, not asserted: %s", r[0])
 						}
 						return
 					}
-					left := 0
 					for _, r := range rows {
 						k, _ := strconv.Atoi(r[3])
 						p, _ := strconv.Atoi(r[4])
@@ -103,15 +98,7 @@ func TestAesGcmFrames(t *testing.T) {
 						if k+p+x == 0 {
 							continue
 						}
-						left++
-						if recorded {
-							t.Logf("left, as the known gap says: %s", r[0])
-							continue
-						}
 						t.Errorf("left below the call: %s", r[0])
-					}
-					if recorded && left == 0 {
-						t.Errorf("the C fast build on the 512-bit kernels leaves nothing now: take its exception out of this test and out of docs/threat-model.md's known gaps (#1520)")
 					}
 				})
 			}

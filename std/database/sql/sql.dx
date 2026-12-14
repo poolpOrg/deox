@@ -318,7 +318,7 @@ fn rows_of(c: shared Cached, ctx: context.Context?) -> Rows {
     c.busy = true
     let mut names = [string][]
     for i in 0..c.stmt.column_count() { names.push(c.stmt.column_name(i)) }
-    return Rows{ stmt: c, names: ref Names{ list: names }, ctx: ctx, done: false }
+    return Rows{ stmt: c, names: Names{ list: names }, ctx: ctx, done: false }
 }
 
 /// Runs a statement that returns no rows: `?` in its text takes the
@@ -440,7 +440,7 @@ pub fn (s: Stmt) param_count() -> int => s.cached.stmt.param_count()
 /// query.
 pub struct Rows {
     stmt: shared Cached
-    names: ref Names
+    names: Names
     ctx: context.Context?
     done: bool
 }
@@ -466,7 +466,7 @@ pub fn (r: mut Rows) next() -> Row?! {
     }
     let mut values = [Value][]
     for i in 0..r.names.list.len() { values.push(r.stmt.stmt.column(i)) }
-    return Ok(Some(Row{ values: values, names: r.names.copy() }))
+    return Ok(Some(Row{ values: values, names: r.names }))
 }
 
 /// The names of the columns, in order.
@@ -486,7 +486,7 @@ pub fn (r: mut Rows) collect() -> List[Row]! {
 /// One row: its values, with the names of the columns.
 pub struct Row {
     values: List[Value]
-    names: ref Names
+    names: Names
 }
 
 fn kind_name(v: Value) -> string {

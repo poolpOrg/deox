@@ -348,7 +348,7 @@ computed from one.
 - *It costs* a reader of textual IR and a points-to analysis. The
   kernels take public types (`Simd[u8, 64]`, `u64`, `[5]u64`), because
   `Secret` stops at their parameters, and their keys cross the heap (the
-  `ref Keys` of `aesgcm_hw`, a `mut string`). So secrecy has to be seeded at
+  `Keys` of `aesgcm_hw` in a `sync.Frozen`, a `mut string`). So secrecy has to be seeded at
   the callers and followed through memory across functions. A pass
   that is imprecise there refuses public lengths stored beside secrets,
   and one that is precise is a large piece of work. In CI it costs a
@@ -1187,7 +1187,7 @@ Each step stands alone, with its own test:
      return, not one by one, and a loop that holds one keeps it for as
      long as it runs (docs/threat-model.md). AES-GCM's marked kernels
      are zeroed after each call either way, as the dispatch that calls
-     them holds no secret (#1520). Held by `ref`, as QUIC holds it,
+     them holds no secret (#1520). Held in a `sync.Frozen`, as QUIC holds it,
      each call is scrubbed whole.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
@@ -1217,16 +1217,15 @@ Each step stands alone, with its own test:
      (internal/cgen) holds the open's side, on both backends and every
      dispatch path, a nonce that wraps included, through a shim that
      interposes the C library's allocator.
-   - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
-     `open512` and the 256-bit kernels lie deeper under their callers
-     than the slack, so they hold a byte of secret storage (`Held`):
-     they mark the stack, and the scrub reaches their frames. Every
-     build of both backends then leaves no key material and no
-     plaintext below a call, on every kernel, but the C backend's fast
-     build on the 512-bit kernels, after a seal or a forged open of 511
-     bytes, from the tail kernel, which does not mark: key material
-     from both, every whole block of the seal's plaintext and 4 pieces
-     of the forged open's (docs/threat-model.md, the known gaps;
+   - *AES-GCM below a call (#1520).* `seal512`, `open512` and the
+     256-bit kernels lie deeper under their callers than the slack, so
+     they hold a byte of secret storage (`Held`): they mark the stack,
+     and the scrub reaches their frames. Every build of both backends
+     leaves no key material and no plaintext below a call, on every
+     kernel. The C backend's fast build on the 512-bit kernels was the
+     exception, from the tail kernel's copies of the schedule and the
+     powers, until those were lent by their address in their
+     `sync.Frozen` box (#608 step 12, part 9; docs/threat-model.md,
      `TestAesGcmFrames`).
 
      What the marks cost, in cycles a call (`seal_to` and `open_to`,

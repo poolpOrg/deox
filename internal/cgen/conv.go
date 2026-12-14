@@ -189,6 +189,13 @@ func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
 	if !coerced && g.stablePlace(e) {
 		return "&" + g.readPlace(e)
 	}
+	if !coerced && g.frozenPlace(e) {
+		// f.get(), or a field of it, lent to a borrowed parameter: its
+		// address in the box, which f holds unchanged for as long as
+		// the call runs. A copy would be a whole key schedule each
+		// call, and its wipe another (#608 step 12, part 9).
+		return "&" + g.genExpr(e, false)
+	}
 	v := g.lend(g.genExpr(e, false), g.typeOf(e), t)
 	if !coerced && cName(v) && !g.rootedAtGlobalVar(e) {
 		// Already in a C local of this function, a temporary the
@@ -205,6 +212,21 @@ func (g *Gen) addrArg(e ast.Expr, t types.Type, coerced bool) string {
 		g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: t, moveWipe: true})
 	}
 	return "&" + tmp
+}
+
+// frozenPlace reports whether e is f.get() on a sync.Frozen held by
+// value, or a field of what it lends: storage in the box, which nothing
+// changes, and which f keeps while the statement runs.
+func (g *Gen) frozenPlace(e ast.Expr) bool {
+	switch x := unparen(e).(type) {
+	case *ast.CallExpr:
+		ci := g.info.Calls[x]
+		return isFrozenGet(ci) && ci.Derefs == 0
+	case *ast.SelectorExpr:
+		sel := g.info.Selections[x]
+		return sel != nil && sel.Kind == checker.SelField && !sel.Raw && sel.Derefs == 0 && g.frozenPlace(x.X)
+	}
+	return false
 }
 
 // cName reports whether s is a plain C identifier.

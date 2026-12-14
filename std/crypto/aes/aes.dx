@@ -74,6 +74,7 @@
 
 import "crypto/internal/aesgcm_hw"
 import "encoding/binary"
+import "sync"
 import marks "internal/ct"
 
 /// The size of a block in bytes, which is also the size of an IV.
@@ -507,11 +508,11 @@ pub struct Cipher {
     // them (aes_amd64.dx, aes_arm64.dx), and None where it has not. They
     // are on the heap: a Cipher is often held in a task's frame, and
     // in the frames of what holds it, which they would grow by a third.
-    hw: ref Keys?
+    hw: sync.Frozen[Keys]?
     // The round keys of the 256- and 512-bit instructions, where the
     // CPU has them (std/crypto/internal/aesgcm_hw, #456), and None where
     // it has not.
-    wide: ref aesgcm_hw.Keys?
+    wide: sync.Frozen[aesgcm_hw.Keys]?
 }
 
 // A drop of its own: a Cipher moves, and is never copied, so its key
@@ -578,14 +579,14 @@ pub fn new(key: string) -> Cipher! {
 }
 
 // The round keys as blocks, on the heap, from the key schedule's words.
-fn block_keys(w: [60]Secret[u32], rounds: int) -> ref Keys {
+fn block_keys(w: [60]Secret[u32], rounds: int) -> sync.Frozen[Keys] {
     let mut k = Keys()
     for r in 0..rounds + 1 {
         let v: Simd[Secret[u32], 4] = [w[4 * r], w[4 * r + 1], w[4 * r + 2], w[4 * r + 3]]
         k.rk[r] = Simd[Secret[u8], 16].from_bits(v)
     }
     hw_keys(&k, rounds)
-    return ref k
+    return sync.frozen(k)
 }
 
 // Encrypts the four blocks of a bitsliced state.
@@ -742,7 +743,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     // Groups of sixteen blocks on the wide instructions, where the CPU
     // has them; the counter moves on past them.
     let mut at: int = 0
-    if let Some(k) = c.wide { at = aesgcm_hw.ctr(k, hi, lo, data, &out) }
+    if let Some(k) = c.wide { at = aesgcm_hw.ctr(k.get(), hi, lo, data, &out) }
     let blocks = (at / 16) as u64
     let next = u64.wrapping_add(lo, blocks)
     if next < lo { hi = u64.wrapping_add(hi, 1) }

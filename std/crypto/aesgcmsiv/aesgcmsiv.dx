@@ -45,6 +45,7 @@ import "crypto/hmac"
 import "crypto/internal/aesgcm_hw"
 import "crypto/internal/polyval"
 import "encoding/binary"
+import "sync"
 
 /// The size of a key in bytes for AES-256-GCM-SIV; `seal` and `new`
 /// also take keys of 16 bytes, for AES-128-GCM-SIV.
@@ -65,7 +66,7 @@ pub struct Cipher {
     kgk: aes.Cipher
     // The same on the CPU's AES instructions, where it has them
     // (std/crypto/internal/aesgcm_hw).
-    kgk_hw: ref aesgcm_hw.Keys?
+    kgk_hw: sync.Frozen[aesgcm_hw.Keys]?
     // 16 or 32: the length of the encryption keys derived, AES-128's or
     // AES-256's.
     key_len: int
@@ -97,7 +98,7 @@ fn (c: Cipher) derive(nonce: string) -> (string, string) {
     let mut first = ""
     binary.push_u32_le(&first, 0)
     first.push(nonce)
-    let done = if let Some(k) = c.kgk_hw { aesgcm_hw.ctr32le(k, first, zero, &stream) } else { false }
+    let done = if let Some(k) = c.kgk_hw { aesgcm_hw.ctr32le(k.get(), first, zero, &stream) } else { false }
     if !done {
         for i in 0..blocks as u32 {
             let mut b = ""
@@ -118,7 +119,7 @@ fn (c: Cipher) derive(nonce: string) -> (string, string) {
 // The encryption key of a message: on the CPU's AES instructions where
 // it has them, in aes otherwise.
 struct Enc {
-    hw: ref aesgcm_hw.Keys?
+    hw: sync.Frozen[aesgcm_hw.Keys]?
     soft: aes.Cipher?
 }
 
@@ -133,7 +134,7 @@ fn enc_of(key: string) -> Enc {
 fn (e: Enc) block(b: string) -> string {
     if let Some(k) = e.hw {
         let mut out = ""
-        if aesgcm_hw.ctr32le(k, b, zeros, &out) { return out }
+        if aesgcm_hw.ctr32le(k.get(), b, zeros, &out) { return out }
     }
     if let Some(c) = e.soft { return encrypt(c, b) }
     return ""
@@ -177,7 +178,7 @@ fn (e: Enc) ctr_into(tag: string, data: string, out: mut string) {
         let mut block = ""
         block.push(tag[0..15])
         block.push_byte(tag[15] | 0x80)
-        if aesgcm_hw.ctr32le(k, block, data, &out) { return }
+        if aesgcm_hw.ctr32le(k.get(), block, data, &out) { return }
     }
     if let Some(c) = e.soft { ctr_blocks(c, tag, data, &out) }
 }
