@@ -2,6 +2,9 @@
 // database when it is there, and the two ways a wall clock can fail to
 // name one instant. Nothing here looks at the machine's own zone.
 
+import "io"
+import "os"
+
 fn put32(sb: mut string, v: int) {
     sb.push_byte(u8.truncate(v >> 24))
     sb.push_byte(u8.truncate(v >> 16))
@@ -687,4 +690,20 @@ fn system_zone(name: string) -> Zone? {
     let tokyo = system_zone("Asia/Tokyo") or return
     expect(tokyo, -315619200, 32400, "JST", false)
     expect(tokyo, -2840140800, 33539, "LMT", false)
+}
+
+@test fn a_zone_file_that_cannot_be_read_is_named_once() {
+    // os's error names the call and the path (#1480): ZoneError says it
+    // once, not "reading PATH: read PATH: ...".
+    match os.read_file("/nope/zoneinfo/Mars/Olympus") {
+        Ok(_)  => panic("read a zone file that is not there")
+        Err(e) => {
+            let z = ZoneError.Io(path: "/nope/zoneinfo/Mars/Olympus", err: e)
+            assert(z.message() == "time: read /nope/zoneinfo/Mars/Olympus: not found", z.message())
+            // An error that names another path, or none, keeps the
+            // path beside it.
+            let other = ZoneError.Io(path: "/zi/x", err: io.Error.not_found())
+            assert(other.message() == "time: reading /zi/x: not found", other.message())
+        }
+    }
 }

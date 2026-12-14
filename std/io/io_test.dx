@@ -322,6 +322,15 @@ fn shown2(path: string, to: string) -> string {
     assert(shown2("/a/x.txt", "/b/my y") == "rename \"/a/x.txt\" \"/b/my y\": not found", shown2("/a/x.txt", "/b/my y"))
     // A control character in one: both quoted.
     assert(shown2("/a/x\n", "/b/y") == "rename \"/a/x\\n\" \"/b/y\": not found", shown2("/a/x\n", "/b/y"))
+    // An empty path of the two is shown as "", both quoted: a rename's
+    // two paths are its op's, whichever is empty.
+    assert(shown2("/a/x", "") == "rename \"/a/x\" \"\": not found", shown2("/a/x", ""))
+    assert(shown2("", "/b/y") == "rename \"\" \"/b/y\": not found", shown2("", "/b/y"))
+    let link = Error{ kind: Kind.NotFound, op: "hard_link", path: "", to: "" }
+    assert(link.message() == "hard_link \"\" \"\": not found", link.message())
+    // A one-path call given "": the path is shown, as "", not dropped.
+    let blank = Error{ kind: Kind.NotFound, op: "open", path: "", to: "" }
+    assert(blank.message() == "open \"\": not found", blank.message())
     // One path: to is empty, and a space is no reason to quote it.
     let one = Error{ kind: Kind.NotFound, op: "open", path: "/a/my x.txt", to: "" }
     assert(one.message() == "open /a/my x.txt: not found", one.message())

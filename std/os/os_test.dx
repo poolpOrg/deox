@@ -324,3 +324,11 @@ fn whole(s: string) -> bool {
         Err(e) => assert(e.op == "hard_link" && e.path == "/nope/x" && e.to == "/nope/y" && e.message() == "hard_link /nope/x /nope/y: not found", e.message())
     }
 }
+
+@test fn a_call_on_an_empty_path_shows_it() {
+    // "" names no file: the message says which path that was, "".
+    match read_file("") {
+        Ok(_)  => panic("read a file named nothing")
+        Err(e) => assert(e.op == "read" && e.path == "" && strings.starts_with(e.message(), "read \"\": "), e.message())
+    }
+}

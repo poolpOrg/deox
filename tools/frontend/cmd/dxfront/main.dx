@@ -26,7 +26,7 @@ fn main() {
     let src = match os.read_file(name) {
         Ok(s)  => s
         Err(e) => {
-            discard os.stderr().write(f"{name}: {e.message()}\n")
+            discard os.stderr().write(f"{e.message()}\n")
             os.exit(1)
         }
     }
@@ -93,7 +93,7 @@ fn all(args: List[string]) {
         let src = match os.read_file(name) {
             Ok(s)  => s
             Err(e) => {
-                discard os.stderr().write(f"{name}: {e.message()}\n")
+                discard os.stderr().write(f"{e.message()}\n")
                 os.exit(1)
             }
         }
