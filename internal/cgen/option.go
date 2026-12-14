@@ -20,15 +20,21 @@ func (g *Gen) optNiche(t types.Type) (types.Type, bool) {
 	if !ok || g.optionType == nil || n.Origin() != g.optionType || len(n.Args) != 1 {
 		return nil, false
 	}
-	switch n.Args[0].(type) {
-	case *types.Ref, *types.Weak, *types.Chan:
+	if types.IsNiche(n) {
 		return n.Args[0], true
-	case *types.Ptr:
-		if types.ArenaPtr(n.Args[0]) != nil {
-			return n.Args[0], true
-		}
 	}
 	return nil, false
+}
+
+// optNull is what of a niche Option's payload is null for None: the
+// payload itself, a pointer, or its field p, for a handle that is a
+// struct of one pointer (sync.Frozen, Mutex, AtomicInt, WaitGroup;
+// #1687). expr is the Option, or the payload, which is the same value.
+func (g *Gen) optNull(t types.Type, expr string) string {
+	if pt, ok := g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		return expr + ".p"
+	}
+	return expr
 }
 
 // optSome builds an Option holding val.
@@ -59,7 +65,10 @@ func (g *Gen) optSome(t types.Type, val string) string {
 
 // optNone builds an empty Option.
 func (g *Gen) optNone(t types.Type) string {
-	if _, ok := g.optNiche(t); ok {
+	if pt, ok := g.optNiche(t); ok {
+		if types.IsRecordNiche(pt) {
+			return fmt.Sprintf("((%s){ .p = NULL })", g.cType(t))
+		}
 		return fmt.Sprintf("((%s)NULL)", g.cType(t))
 	}
 	return fmt.Sprintf("(%s){ .tag = DX_OPT_NONE }", g.cType(t))
@@ -68,14 +77,14 @@ func (g *Gen) optNone(t types.Type) string {
 // optIsSome and optIsNone are C conditions on the Option at expr.
 func (g *Gen) optIsSome(t types.Type, expr string) string {
 	if _, ok := g.optNiche(t); ok {
-		return fmt.Sprintf("(%s != NULL)", expr)
+		return fmt.Sprintf("(%s != NULL)", g.optNull(t, expr))
 	}
 	return fmt.Sprintf("(%s.tag == DX_OPT_SOME)", expr)
 }
 
 func (g *Gen) optIsNone(t types.Type, expr string) string {
 	if _, ok := g.optNiche(t); ok {
-		return fmt.Sprintf("(%s == NULL)", expr)
+		return fmt.Sprintf("(%s == NULL)", g.optNull(t, expr))
 	}
 	return fmt.Sprintf("(%s.tag == DX_OPT_NONE)", expr)
 }
@@ -100,7 +109,7 @@ func (g *Gen) optSetSome(t types.Type, o, val string) string {
 
 func (g *Gen) optSetNone(t types.Type, o string) string {
 	if _, ok := g.optNiche(t); ok {
-		return fmt.Sprintf("%s = NULL;", o)
+		return fmt.Sprintf("%s = NULL;", g.optNull(t, o))
 	}
 	return fmt.Sprintf("%s.tag = DX_OPT_NONE;", o)
 }

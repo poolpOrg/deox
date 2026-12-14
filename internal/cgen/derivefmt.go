@@ -127,7 +127,7 @@ func (g *Gen) fmtBody(sb *strings.Builder, t types.Type) {
 			lit("}")
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
-				fmt.Fprintf(sb, "\tif (*v == NULL) { dx_sb_push_cstr(sb, \"None\"); return; }\n\tdx_sb_push_cstr(sb, \"Some(\");\n\t%s\n\tdx_sb_push_cstr(sb, \")\");\n", g.pushQuoted("sb", pt, "(*v)"))
+				fmt.Fprintf(sb, "\tif %s { dx_sb_push_cstr(sb, \"None\"); return; }\n\tdx_sb_push_cstr(sb, \"Some(\");\n\t%s\n\tdx_sb_push_cstr(sb, \")\");\n", g.optIsNone(x, "(*v)"), g.pushQuoted("sb", pt, "(*v)"))
 				return
 			}
 			sb.WriteString("\tswitch (v->tag) {\n")

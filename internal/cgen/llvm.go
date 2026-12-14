@@ -817,6 +817,11 @@ func (l *llGen) fromBridge(t types.Type, v string) string {
 	if b := basicOf(t); b != nil && b.IsHalf() {
 		return fmt.Sprintf("((%s){ (uint16_t)(%s) })", ct, v)
 	}
+	if pt, ok := l.g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		// An Option of a one-pointer handle is that handle's struct
+		// in C, and its pointer here (#1687).
+		return fmt.Sprintf("((%s){ .p = (void *)(%s) })", ct, v)
+	}
 	return fmt.Sprintf("(%s)%s", ct, v)
 }
 
@@ -824,6 +829,9 @@ func (l *llGen) fromBridge(t types.Type, v string) string {
 func (l *llGen) toBridge(t types.Type, cT, v string) string {
 	if b := basicOf(t); b != nil && b.IsHalf() {
 		return fmt.Sprintf("(%s)(%s).bits", cT, v)
+	}
+	if pt, ok := l.g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		return fmt.Sprintf("(%s)(%s).p", cT, v)
 	}
 	return fmt.Sprintf("(%s)%s", cT, v)
 }

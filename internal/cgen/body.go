@@ -3433,7 +3433,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		o := g.tmp("o")
 		g.w("%s %s;", g.cType(optT), o)
 		if _, ok := g.optNiche(optT); ok {
-			g.w("if (!dx_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
+			g.w("if (!dx_chan_recv(%s, &%s)) %s", ch, o, g.optSetNone(optT, o))
 		} else {
 			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
