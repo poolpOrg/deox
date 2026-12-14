@@ -95,6 +95,7 @@ func TestFreestanding(t *testing.T) {
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
+	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -297,6 +298,25 @@ func TestFreestanding(t *testing.T) {
 					out, err := build(atomics, c.name+"-atomics", hooks)
 					if err != nil || out != atomicsWant {
 						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
+					}
+				}
+				if c.name == "no-cleanup" || c.name == runtime.GOARCH {
+					// A host that goes on after a panic under a holder, with
+					// cleanups and without (#1792): once it has called
+					// dx_panic_scrub, none of the key the holder's frame held
+					// is left below it, and the control after_panic leaves is
+					// seen where it reads. Without the scrub, all 32 words
+					// were there.
+					out, err := build(panicScan, c.name+"-panicscan", hooks)
+					switch {
+					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
+						t.Logf("panicscan.dx: %s", strings.TrimSpace(out))
+					case err != nil || !strings.Contains(out, "host: panic: boom, with a key held above\n"):
+						t.Errorf("panicscan.dx ended with %v and printed:\n%s", err, out)
+					case !strings.Contains(out, "host: residue 0\n"):
+						t.Errorf("panicscan.dx: words of the key are left below a host that went on after the panic and called dx_panic_scrub:\n%s", out)
+					case !regexp.MustCompile(`host: control [1-9]`).MatchString(out):
+						t.Errorf("panicscan.dx: the control's words are not seen, so the count reads nothing:\n%s", out)
 					}
 				}
 				if c.name == "no-cleanup" {

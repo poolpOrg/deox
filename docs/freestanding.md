@@ -178,6 +178,23 @@ at once, every frame left as the panic found it. It is the host's
 choice, made once for the build like `-mgeneral-regs-only`, and not
 the program's: the same code runs either way.
 
+**A host that goes on after a panic** (a longjmp out of
+`dx_host_panic`, or a return to a scheduler) calls `dx_panic_scrub()`
+first thing where control comes back, from that frame. The functions
+the panic left never returned: neither their stack scrub (docs/secrets.md,
+step 11) nor the wipe of a secret local at the end of its scope ran, so
+their frames, now dead stack below the host's, keep what they held.
+`dx_panic_scrub` zeroes the stack from the caller's frame down to where
+the panic was (the panic records it), less the scrub's slack, and the
+registers, with cleanups run or not. A host that does not call it is
+left with them: on 2026-12-14, before the call existed, a holder that
+panicked with a 32-word key in its frame left all 32 words below the
+host, on both backends, with cleanups or without (#1792).
+`TestFreestanding` holds it: testdata/freestanding/panicscan.dx panics
+under such a holder, and its host, once it has called `dx_panic_scrub`,
+finds none of the key below its frame, and finds the control it leaves
+there.
+
 ## Stacks
 
 The prologue check is kept, with its global mask and margin, but its

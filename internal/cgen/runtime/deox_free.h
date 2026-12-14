@@ -59,6 +59,16 @@ void dx_host_critical_exit(uintptr_t saved);
  * panic does not return from it: it ends in dx_host_panic. */
 void dx_start(void);
 
+/* For a host that goes on after a panic, as a kernel built with
+ * -DDX_PANIC_NO_CLEANUP may: call it first thing where control comes
+ * back (after the longjmp out of dx_host_panic), from that frame. It
+ * zeroes the stack below the caller down to where the panic was. The
+ * functions the panic left never returned, so neither their scrub nor
+ * the wipe of a secret local at the end of its scope ran, and their
+ * frames keep what they held (docs/freestanding.md, #1792). */
+void dx_panic_scrub(void);
+extern uintptr_t dx_panic_low;
+
 /* The lowest address the current stack may grow to, which the host
  * sets whenever it switches stacks; 0, until it does, checks nothing.
  * A function's prologue panics when its frame is within

@@ -283,6 +283,10 @@ uint64_t dx_context_margin(void) { return DX_STACK_MARGIN; }
  * -DDX_PANIC_NO_CLEANUP through $DEOX_CFLAGS: the host is told at once,
  * with every frame as the panic found it. */
 static void dx_unwind(void) {
+	/* How deep the panic's frames go, for a host that goes on and calls
+	 * dx_panic_scrub: here, or the scrub's mark where it is deeper. */
+	uintptr_t sp = DX_SP();
+	dx_panic_low = dx_scrub_low != 0 && dx_scrub_low < sp ? dx_scrub_low : sp;
 	/* The scrub's mark, which an entry the panic left set, in a frame
 	 * that will not return: a cleanup, or a host that goes on, finds no
 	 * entry active, so a closure's entry scrubs for itself

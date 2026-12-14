@@ -139,6 +139,39 @@ unsigned long long host_pte(unsigned long long raw) {
  * -DDX_PANIC_NO_CLEANUP may: dx_host_panic jumps back to host_main,
  * which calls it. The others have none. */
 __attribute__((weak)) void after_panic(void);
+/* A program that exports residue_base (panicscan.dx) has the host count,
+ * once a panic has come back to it and dx_panic_scrub has run, the
+ * words of its key in the stack below the host's frame, the base with
+ * an index of 1 to 32 in the low byte; then its own control's, 33 to
+ * 64, which residue_plant leaves there (#1792). */
+__attribute__((weak)) unsigned long long residue_base(void);
+static unsigned long long residue_words[16384];
+void dx_panic_scrub(void);
+
+/* Leaves the control's 32 words, the base with 33 to 64 in the low
+ * byte, at the deep end of a 4 KiB array of its frame: volatile, so
+ * that they are stored, and left as the function returns. */
+__attribute__((noinline)) static void residue_plant(unsigned long long base) {
+	volatile unsigned long long a[512];
+	for (int i = 0; i < 32; i++) a[i] = base | (unsigned long long)(33 + i);
+	a[511] = 0;
+}
+
+/* How many words of the residue's base, with a low byte from lo to hi,
+ * are in the 128 KiB below the caller's frame: copied first, with no
+ * call, then compared. Inlined, so that it adds no frame of its own
+ * over what it reads. */
+__attribute__((always_inline)) static inline unsigned long long residue_count(unsigned lo, unsigned hi) {
+	unsigned long sp = (unsigned long)__builtin_frame_address(0);
+	volatile const unsigned long long *w = (volatile const unsigned long long *)(sp - sizeof residue_words);
+	for (int j = 0; j < 16384; j++) residue_words[j] = w[j];
+	unsigned long long base = residue_base(), n = 0;
+	for (int j = 0; j < 16384; j++) {
+		unsigned long long v = residue_words[j];
+		n += (v & ~0xFFULL) == base && (v & 0xFF) >= lo && (v & 0xFF) <= hi;
+	}
+	return n;
+}
 /* __builtin_setjmp and __builtin_longjmp: gcc has them on every target,
  * clang on x86-64 and not on riscv or arm, where the host does not go
  * on and says so (the no-cleanup case is built for this machine). */
@@ -182,10 +215,27 @@ __attribute__((noreturn)) void host_main(void) {
 		dx_stack_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
 		if (__builtin_setjmp(resume) == 0) dx_start();
 		else {
+			/* First: the panic's dead frames below this one zeroed
+			 * (deox_free.h, #1792). */
+			dx_panic_scrub();
+			if (residue_base) {
+				put("host: residue ");
+				put_u(residue_count(1, 32));
+				put("\n");
+			}
 			/* The stack scrub's mark, which the entry the panic left
 			 * set: clear after the panic, and after a closure that
 			 * holds a key has run (nocleanup.dx, #1699). */
 			put(dx_scrub_low == 0 ? "host: mark clear\n" : "host: mark set\n");
+			if (residue_base) {
+				/* The control: words a returned function left where the
+				 * panic's frames were, which nothing scrubs, seen by the
+				 * same count. */
+				residue_plant(residue_base());
+				put("host: control ");
+				put_u(residue_count(33, 64));
+				put("\n");
+			}
 			after_panic();
 			put(dx_scrub_low == 0 ? "host: mark clear\n" : "host: mark set\n");
 		}

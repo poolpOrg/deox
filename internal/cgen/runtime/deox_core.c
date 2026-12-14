@@ -1637,6 +1637,36 @@ __attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
 	dx_scrub_below(low);
 }
 
+#ifdef DX_FREESTANDING
+/* How deep the stack was where the last panic began, its stack pointer
+ * or, deeper, the scrub's mark it found: recorded by dx_unwind before it
+ * clears the mark, for dx_panic_scrub. 0 when no panic is pending. */
+uintptr_t dx_panic_low;
+
+/* For a host that goes on after a panic (deox_free.h): zeroes the stack
+ * from the caller's frame down to where the panic was, less the slack
+ * the scrub keeps, as the scrub of the functions the panic left would
+ * have. Those never returned, so neither their scrub nor the wipe of a
+ * local at the end of its scope ran, and they kept whatever secret they
+ * held (#1792). The registers too, as at a scrub. Called once, first
+ * thing where the host regains control: below that, everything is the
+ * panic's dead frames. */
+__attribute__((noinline)) void dx_panic_scrub(void) {
+	uintptr_t low = dx_panic_low;
+	dx_panic_low = 0;
+	if (low == 0) return;
+	uintptr_t sp = DX_SP();
+	uintptr_t floor = dx_scrub_floor(sp);
+	if (low >= sp || low < floor || sp - low > ((uintptr_t)1 << 30)) {
+		/* Not of this stack: the host went on on another one. */
+		low = sp - floor > DX_SCRUB_FALLBACK ? sp - DX_SCRUB_FALLBACK : floor;
+	}
+	low = low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor;
+	dx_scrub_regs();
+	dx_scrub_below(low);
+}
+#endif
+
 /* Nothing, and then every register a call may clobber zeroed on the way
  * out, where the compiler can be told to. */
 __attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
