@@ -2309,9 +2309,12 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     // k0 to k9 and the last, are read once, here: read through k in the
     // group loop, they cost the C backend 8 to 11% at 16 KiB, a reload
     // of k's pointer at each. The rounds past the ninth are written out,
-    // read through k at a constant index: a variable one, rk[r], copies
-    // the whole array under the C backend. rounds is public, 10, 12 or
-    // 14.
+    // read through k at a constant index. A read through k copies the
+    // whole array in the C the backend emits, at any index; the C
+    // compiler removes that copy at -O2 for a constant index and not
+    // for a variable one, rk[r], and at -O0 and in the fast build it is
+    // made, in this frame, which the scrub zeroes. rounds is public, 10,
+    // 12 or 14.
     let k0 = k.rk256[0]
     let k1 = k.rk256[1]
     let k2 = k.rk256[2]
@@ -2686,9 +2689,12 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
     // k0 to k9 and the last, are read once, here: read through k in the
     // group loop, they cost the C backend 8 to 11% at 16 KiB, a reload
     // of k's pointer at each. The rounds past the ninth are written out,
-    // read through k at a constant index: a variable one, rk[r], copies
-    // the whole array under the C backend. rounds is public, 10, 12 or
-    // 14.
+    // read through k at a constant index. A read through k copies the
+    // whole array in the C the backend emits, at any index; the C
+    // compiler removes that copy at -O2 for a constant index and not
+    // for a variable one, rk[r], and at -O0 and in the fast build it is
+    // made, in this frame, which the scrub zeroes. rounds is public, 10,
+    // 12 or 14.
     let k0 = k.rk256[0]
     let k1 = k.rk256[1]
     let k2 = k.rk256[2]
