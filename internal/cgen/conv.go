@@ -84,11 +84,58 @@ func (g *Gen) ptrImpl(inst *fnInst) bool {
 	return !fn.Builtin && fn.Extern == "" && fn.Decl != nil && fn.Decl.Body != nil && !inst.sig.Variadic
 }
 
+// resultByPtr reports whether the instance writes its result into a
+// slot of the caller's, whose address it takes as its first
+// parameter, r_out, and returns nothing (#1624). It is so for a result
+// that holds a secret and is an aggregate (an array, a struct, a
+// tuple, an enum with such a payload; not a Secret[T] of a number,
+// which returns in registers): returned by value, the C compiler
+// builds it in a return temporary of the callee and copies it into a
+// slot of the caller's that nothing wipes, which stays in the live
+// frame of the holder until it returns. Through r_out, the caller
+// owns the one slot: a let's own variable, which is wiped as the
+// variable is, the caller's own r_out for a call it returns, or a
+// temporary it wipes where the statement ends.
+//
+// Like byPtr, it is the one place that says so, and the C boundary
+// keeps the C ABI: what reaches the function without seeing the call
+// goes through its by-value entry (entryV), as for byPtr.
+func (g *Gen) resultByPtr(inst *fnInst) bool {
+	if !g.ptrImpl(inst) || g.repl != nil {
+		return false
+	}
+	r := inst.sig.Result
+	if r == nil || isNever(r) || inst.sig.ResultBorrow || !wipesLentCopy(g.subst(r)) {
+		return false
+	}
+	fn := inst.fn
+	// Called in forms of their own, with values: the function an asm
+	// body is, the copies a function is cloned into per CPU level, a
+	// CPU intrinsic.
+	if isAsmFunc(fn) || len(g.info.Clones[fn]) > 0 || g.cpuIntrinsic(fn) {
+		return false
+	}
+	return true
+}
+
+// resultCTypeOf is the C result type of the instance's functions: void
+// when the result goes through r_out (resultByPtr).
+func (g *Gen) resultCTypeOf(inst *fnInst) string {
+	if g.resultByPtr(inst) {
+		return "void"
+	}
+	return g.resultCType(inst.sig)
+}
+
 // anyByPtr reports whether the instance takes at least one parameter
-// by address, and so has a by-value entry beside it.
+// by address, or gives its result through r_out, and so has a by-value
+// entry beside it.
 func (g *Gen) anyByPtr(inst *fnInst) bool {
 	if !g.ptrImpl(inst) {
 		return false
+	}
+	if g.resultByPtr(inst) {
+		return true
 	}
 	if g.byPtr(inst, inst.sig.Recv) {
 		return true
@@ -144,11 +191,19 @@ func (g *Gen) entryV(inst *fnInst) string {
 	}
 	header := fmt.Sprintf("static inline %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.protos, "%s;\n", header)
-	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
 	var wipe strings.Builder
 	for _, w := range wipes {
 		fmt.Fprintf(&wipe, " dx_ct_wipe(&%s, sizeof %s);", w, w)
 	}
+	if g.resultByPtr(inst) {
+		// The result through r_out, into this wrapper's r_, which it
+		// returns by value: the C ABI of what calls it, whose copy
+		// is past the boundary (docs/secrets.md).
+		call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(append([]string{"&r_"}, args...), ", "))
+		fmt.Fprintf(&g.funcs, "%s { %s r_; %s;%s return r_; }\n\n", header, g.resultCType(sig), call, wipe.String())
+		return name
+	}
+	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
 	switch {
 	case len(wipes) == 0 && sig.Result == nil:
 		fmt.Fprintf(&g.funcs, "%s { %s; }\n\n", header, call)

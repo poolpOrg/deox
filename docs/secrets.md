@@ -1343,13 +1343,12 @@ Each step stands alone, with its own test:
       compiler may keep that argument's area; the compilers above do
       not, and step 3 is to pass these by address too. And a
       secret-holding value returned by value goes through return
-      slots the compilers make: under C at `-O2` those of an element
-      or a slice read out of a call's result leave nothing once the
-      copy read from is wiped, but under LLVM they stay in the
-      caller's frame (#1624: `curve25519`'s `fe_is_negative` reads an
-      element of the array a call returns). At `-O0` every C
-      compiler keeps copies of its own. All of these are the scrub's,
-      when the holder returns.
+      slots the compiler makes: on the C backend there are none, the
+      result being written into a slot the caller owns (below), but
+      under LLVM they stay in the caller's frame (#1624: `curve25519`'s
+      `fe_is_negative` reads an element of the array a call returns).
+      At `-O0` every C compiler keeps copies of its own. All of these
+      are the scrub's, when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
       `List`'s buffer at its drop (step 4).
 
@@ -1397,6 +1396,63 @@ Each step stands alone, with its own test:
     AES and AES-GCM the same. Under LLVM, whose temporaries were wiped
     already, only what the C helpers it links do: HMAC 0.8 and HKDF
     1.1 per cent more.
+
+    *Returned through the caller's slot (#1624).* On the C backend, a
+    function whose result holds a secret and is an aggregate (an
+    array, a struct, a tuple, an enum with such a payload, an `Option`
+    or a `Result` of one; not a `Secret[T]` of a number or its lanes,
+    which come back in registers) writes its result into a slot of its
+    caller's, whose address it takes first (`r_out`), and returns
+    nothing. Returned by value, the C compiler built it in a return
+    temporary of the callee and copied it into a slot of the caller's
+    that nothing wiped, which stayed in the holder's live frame until
+    it returned. Now the caller owns the one slot: for `let v = f(..)`
+    it is `v`, wiped where `v`'s scope ends; for `return f(..)` it is
+    the caller's own `r_out`, passed on; the scrubbing entry passes it
+    through. For anything else (an assignment, an argument, an index,
+    a receiver, an operand) it is a temporary of the statement's,
+    wiped where the statement ends, after whatever its value went to
+    has taken it. An assignment whose place is also an argument,
+    `v = fe_mul(v, w)`, goes through that temporary too, so the slot
+    never points at what the callee reads. One predicate decides it
+    (`resultByPtr` in internal/cgen/conv.go), and the by-value wrapper
+    that method tables, function values and closures call returns the
+    result by value from a slot of its own: what reaches a function
+    without seeing the call is past the C boundary. The C boundary,
+    `@export` and `extern "c"`, builtins and the LLVM backend are as
+    before. The slot is the backend's, not the language's: effects,
+    declared or inferred, and the signature `deox doc` prints are
+    unchanged (`TestSecretResultEffects`, `TestSecretResultSignature`).
+    `TestSecretResultSlot` takes such a result each of those ways, on
+    both backends at `-O0` and `-O2`: it arrives whole, nothing is left
+    once the holder returns, and under C at `-O2` nothing is left in
+    the live frames once its holder is gone, where main left 59 of the
+    60 words for a `let`, an assignment, an assignment whose place is
+    an argument, a call returned by its caller and an `or`; a function
+    value is the exception, past the boundary. `TestSecretResultABI`
+    holds every kind of call to agreeing with its callee, under
+    AddressSanitizer and UBSan when the run is.
+
+    *Its price*, measured on 2026-12-14 against the build before it
+    (`deox build -O`, instructions an operation, `perf stat` over 40
+    operations): X25519 the same, Ed25519's sign 1.78 per cent more and
+    its verify 0.82 per cent less, X448 1.04 per cent less, ML-KEM-768's
+    decapsulation 0.11 per cent less, ML-DSA-65's deterministic sign
+    0.45 and its verify 0.38 per cent less; under LLVM the same. Where
+    the price is paid is the temporaries of the field operations
+    `curve25519` nests, `fe_mul(fe_add(a, b), c)`, which are inlined:
+    the wipe needs the value in memory, where it lived in registers.
+    Two alternatives were measured. Leaving the temporaries of
+    `@inline` callees to the scrub, wiped when the enclosing marked
+    body returns rather than at the statement's end, costs Ed25519's
+    sign 0.27 per cent and makes its verify 3.20 per cent cheaper.
+    Wiping them where the enclosing scope ends, as a `let`'s variable
+    is (the nested calls rewritten as lets), costs as much as the
+    statement's end (sign 1.71 per cent): what costs is the value
+    living in memory, not when the wipe runs. The rule kept is the
+    one with no exception: every temporary is wiped at its
+    statement's end (`slotTempWiped` in body.go is where the first
+    alternative would go). The figures are on #1624.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
     an `extern "c"` function take their parameters by value: there only
