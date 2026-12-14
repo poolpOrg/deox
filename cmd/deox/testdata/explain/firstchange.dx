@@ -48,5 +48,6 @@ fn lent(xs: List[Folder]) -> int {
 }
 
 fn main() {
-    println(f"{held()} {released()} {from_param([1])} {handles()} {lent([Folder{ name: "a", kids: [] }])}")
+    let folders = [Folder{ name: "a", kids: [] }]
+    println(f"{held()} {released()} {from_param([1])} {handles()} {lent(folders)}")
 }
