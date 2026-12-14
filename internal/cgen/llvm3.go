@@ -962,10 +962,9 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		check := "\tbr label %start\n"
 		if 2*int(size) > fn.leafNeed || hasPad {
 			var sb strings.Builder
-			sb.WriteString("\t%leaf.probe = alloca i8, align 1\n")
 			emit := func(format string, args ...any) { fmt.Fprintf(&sb, "\t"+format+"\n", args...) }
 			block := func(name string) { fmt.Fprintf(&sb, "%s:\n", name) }
-			l.stackCheck("%leaf.probe", "start", emit, block)
+			l.stackCheck("start", emit, block)
 			check = sb.String()
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
