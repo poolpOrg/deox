@@ -81,7 +81,7 @@ fn (l: mut Lru[K, V]) push_front(node: shared Node[K, V]) {
 }
 
 // find is a handle of its own on the node holding k.
-fn (l: Lru[K, V]) find(k: K) -> shared Node[K, V]? => Some((l.index.get(k) or return None).copy())
+fn (l: Lru[K, V]) find(k: K) -> shared Node[K, V]? => Some((l.index.get(k) or return None))
 
 fn (l: mut Lru[K, V]) get(k: K) -> V? {
     let node = l.find(k) or return None
@@ -100,7 +100,7 @@ fn (l: mut Lru[K, V]) put(k: K, v: V) {
     }
     if l.index.len() >= l.cap { l.evict() }
     let node = shared Node[K, V]{ key: k, value: v, next: None, prev: None }
-    l.index.insert(k, node.copy())
+    l.index.insert(k, node)
     l.push_front(node)
 }
 
