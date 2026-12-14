@@ -722,6 +722,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "3c01 3c00\n3f81 3f800001\ntrue true true inf -0\nsame\n",
 		},
 		{
+			// An Option of a one-pointer handle is the handle (#1687).
+			file:    "optniche.dx",
+			wantOut: "kept none\n2 3 -1\n3 -1\ntrue false\ntrue true true true\nkept\nnone\nlisted\nkept 1\ndrop listed\ndrop kept\n",
+		},
+		{
 			// A constant given as an f16 or bf16 T (#1644).
 			file:    "halfconst.dx",
 			wantOut: "1 1 60000 59904 -2 -2 0.25 0.25\n",
@@ -2533,6 +2538,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/simdfirst.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/halfconst.dx", must: true},
+		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
 		{file: "../checker/testdata/ok/mathsame.dx", must: true},

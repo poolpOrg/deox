@@ -766,7 +766,15 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 		// one below: dropped with the statement unless a consumer
 		// takes it, as the C backend's compound literal is.
 		v := l.consume(l.expr(args[0], pt), args[0])
-		return l.scalarResult(en, l.coerce(v, pt).v, false)
+		h := l.coerce(v, pt).v
+		if types.IsRecordNiche(pt) {
+			// A handle that is a struct of one pointer, in memory: the
+			// Option is that pointer (#1687).
+			p := l.tmp()
+			l.emit("%s = load ptr, ptr %s", p, h)
+			h = p
+		}
+		return l.scalarResult(en, h, false)
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")

@@ -333,6 +333,13 @@ class DeoxFormatter(object):
             return v.native()
         kind = d["k"]
         if kind == "niche":
+            if not v.is_pointer() and v.has_field("p"):
+                # An Option of a one-pointer handle (sync.Frozen, Mutex,
+                # AtomicInt, WaitGroup): the handle's struct, None when
+                # its pointer is null (#1687).
+                if v.field("p").is_null():
+                    return "None"
+                return "Some(" + d.get("e", "") + ")"
             if v.is_null():
                 return "None"
             return "Some(" + self.pointer(v, depth, d.get("e")) + ")"
