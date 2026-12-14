@@ -605,11 +605,21 @@ value, a closure or an interface method until #1744, and an interface
 method's argument (C) or its result's slot passed on as one (LLVM)
 until #1762, and under C an Option passed to a function (gcc 16), a
 closure's argument and a generic (clang 23) until #1725's fourth group;
-all are held now. Still logged: the scalar flows. A Secret of a number
-travels in registers and is not wiped copy by copy, the scrub taking it
-when the function returns, and scalar_chan leaves one word at -O2 on
-both backends under both compilers: the last scalar the stage received,
-in its own frame or a register it saved, located on 2026-12-14.
+all are held now. Still logged: the scalar flows, under one rule: a
+Secret of a number is not wiped copy by copy; its frame is, by the
+scrub, once the function returns, which every one of these tests
+holds. Three rows leave a word by that rule, each located on
+2026-12-14, under gcc 16 and clang 23 as cc:
+
+- **Flows scalar_chan**, at -O2 on both backends: the last scalar the
+  stage received, in its own frame or a register it saved.
+- **Flows scalar_fn**, under LLVM at -O0: the stage's own local `s`, a
+  `Secret[u64]`, the last iteration's, at 0x38(%rsp) of the stage.
+- **ResultSlot index**, under C at -O0: a scalar temporary of the
+  stage's own check, the value declassify returned (rbp-0x440 of the
+  stage's body); with the xor declassified instead, the element's copy,
+  which C at -O0 still makes. TestSecretResultSlot holds every other
+  stage at every level on both backends.
 
 One stage is left out of the live-frames assertion, as its test's
 comment says, without its output logging it: TestSecretBoxMoves' index
