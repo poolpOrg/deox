@@ -344,11 +344,10 @@ func TestSecretLentLets(t *testing.T) {
 	}
 	line := regexp.MustCompile(`^([\w ]+): wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^([\w ]+): returned (\d+) (\d+) (\d+)$`)
-	// The trivial values, Keys and the array, are copied into the List,
-	// by push's by-value parameter: under C the compiler's copy of that
-	// argument stays in the frame (#1509's remainder), so the C build
-	// at -O2 holds only the other stages' frames clean.
-	cClean := func(name string) bool { return name != "keys" && name != "array" }
+	// Every stage, the trivial values Keys and the array among them:
+	// push takes them by address since #1722, so no copy of its argument
+	// is left in the frame, under C as under LLVM.
+	cClean := func(name string) bool { return true }
 	check := func(t *testing.T, bin string, framesClean func(string) bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
