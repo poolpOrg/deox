@@ -1355,9 +1355,14 @@ Each step stands alone, with its own test:
      zeroed where it lies once it is appended. So are the two halves
      `ctr32` joins when the count wraps in a message, which only a
      nonce that is not 12 bytes makes happen, and the strings that held
-     the tag's mask, E(K, J0), in the portable seal and open: with the
-     tag it gives GHASH's output, from which H follows. Each wipe
-     asserts that it reached the buffer's one holder. `TestAesGcmHeap`
+     the tag's mask, E(K, J0), in the seal and the open, on every path,
+     the AES instructions' included: with the tag it gives GHASH's
+     output, from which H follows. Each wipe asserts that it reached
+     the buffer's one holder. That costs the instruction paths too,
+     measured on 2026-12-14 in instructions an operation (`deox build
+     -O`, AES-128, `DEOX_WORKERS=1`, the C backend, the 512-bit kernels,
+     a caller that holds the cipher): a seal of 1400 bytes 34 more
+     (1.1 per cent), an open 5 (#1647; bisected on #1520). `TestAesGcmHeap`
      (internal/cgen) holds the open's side, on both backends and every
      dispatch path, a nonce that wraps included, through a shim that
      interposes the C library's allocator.
