@@ -1121,7 +1121,11 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
-		return llVal{t: sig.Result, v: out, tmp: l.newTemp(sig.Result, out)}
+		// The result's slot as a direct call's (resultVal): one that
+		// holds a secret and has nothing to drop is wiped where the
+		// statement ends, so that a result passed straight on as an
+		// argument, c.check(c.words(b), b), leaves nothing (#1725).
+		return l.resultVal(sig.Result, out, false)
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
@@ -1815,7 +1819,11 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
-		return llVal{t: sig.Result, v: out, tmp: l.newTemp(sig.Result, out)}
+		// The result's slot as a direct call's (resultVal): one that
+		// holds a secret and has nothing to drop is wiped where the
+		// statement ends, so that a result passed straight on as an
+		// argument, c.check(c.words(b), b), leaves nothing (#1725).
+		return l.resultVal(sig.Result, out, false)
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))

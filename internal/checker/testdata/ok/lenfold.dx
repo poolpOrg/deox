@@ -35,6 +35,10 @@ fn side(s: string, v: bool) -> bool {
 
 fn take(a: int, b: int) -> int => a + b
 
+// A package-level value with only an array's length for initialiser:
+// its call runs at start-up, before main.
+let pkg = mk(0).k.len()
+
 fn idx(i: int) -> int {
     println(f"idx {i}")
     return i
@@ -53,5 +57,5 @@ fn main() {
     let e = if side("else", false) { mk(9).k.len() } else { 0 }
     let grid = [2][3]int{}
     let r = grid[idx(1)].len()
-    println(f"{j} {n} {m} {p} {e} {r}")
+    println(f"{j} {n} {m} {p} {e} {r} {pkg}")
 }

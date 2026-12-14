@@ -17,12 +17,29 @@ repo=${GITHUB_REPOSITORY:-poolpOrg/deox}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# api ARGS...: gh api, tried three times a few seconds apart, since
+# GitHub answers 5xx now and then for a moment (a 503 failed #1757's
+# lint job); a 4xx, such as a missing pull request, is not retried.
+api() {
+	local try err
+	for try in 1 2 3; do
+		if gh api "$@" 2> "$tmp/err"; then
+			return 0
+		fi
+		err=$(cat "$tmp/err")
+		echo "gh api $1 failed (try $try of 3): $err" >&2
+		grep -qE 'HTTP 5[0-9][0-9]|timeout|connection' <<< "$err" || return 1
+		[ "$try" = 3 ] || sleep $((try * 5))
+	done
+	return 1
+}
+
 if [ "${1:-}" = - ]; then
 	cat > "$tmp/text"
 elif [ -n "${1:-}" ]; then
 	{
-		gh api "repos/$repo/pulls/$1" --jq '.title'
-		gh api --paginate "repos/$repo/pulls/$1/commits?per_page=100" --jq '.[] | .commit.message'
+		api "repos/$repo/pulls/$1" --jq '.title'
+		api "repos/$repo/pulls/$1/commits?per_page=100" --paginate --jq '.[] | .commit.message'
 	} > "$tmp/text"
 else
 	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2

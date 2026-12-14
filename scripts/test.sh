@@ -693,15 +693,18 @@ job_cgen_c() {
 # least secret_c_min tests must report one, so a pattern that matches
 # nothing fails too.
 secret_c_min=10
-# Then the scrub tests that scan frames, whole, under the same clang:
+# Then the other tests that scan frames, whole, under the same clang:
 # their C halves are not c-O0/c-O2 (TestStackScrub's are "c" and
 # "llvm", TestScrubLeanFrames measures each target and backend), so a
 # run of their own, each test passing at the top and, where it has one,
-# its "c" subtest (#1747: TestStackScrub's control failed under clang).
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames'
+# its "c" subtest (#1747: TestStackScrub's control failed under clang;
+# #1752: AES-GCM's frames and heap under clang, c/fast). internal/cgen's
+# go in scrub_c_tests, internal/testrun's in frames_c_tests.
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
+frames_c_tests='TestAesGcmFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 secret_c_clang() {
-	local dir t missing="" tests n status=0 scrub=0
+	local dir t missing="" tests n status=0 scrub=0 frames=0
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
@@ -723,7 +726,15 @@ secret_c_clang() {
 	for t in $scrub_c_subtests; do
 		grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
 	done
-	echo "scrub tests with clang as cc: $scrub_c_tests" >&2
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
+	) 2>&1 | tee "$dir/frames" || frames=$?
+	for t in $frames_c_tests; do
+		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
+	done
+	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_c_tests" >&2
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
 	n=$(grep -c . <<< "$tests" || true)
 	for t in $tests; do
@@ -740,7 +751,8 @@ secret_c_clang() {
 		return 1
 	fi
 	[ "$status" = 0 ] || return "$status"
-	return "$scrub"
+	[ "$scrub" = 0 ] || return "$scrub"
+	return "$frames"
 }
 
 # The C backend's programs (TestPrograms) built with AddressSanitizer
@@ -911,9 +923,11 @@ job_ct_msan() {
 			echo "this runner cannot check the 512-bit kernels: its CPU lacks some of $ct_wide" >&2
 			return 1
 		fi
-		echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here"
 		allowed='^TestCtMsan/planted: ctr512 runs only where'
-		if ! grep -qw vaes <<< "$flags"; then
+		if grep -qw vaes <<< "$flags"; then
+			echo "::warning title=AES-GCM widths::this runner's CPU lacks some of $ct_wide: the 512-bit kernels are not checked here, the 256-bit ones are"
+		else
+			echo "::warning title=AES-GCM widths::this runner's CPU has no VAES: neither the 512-bit nor the 256-bit kernels are checked here"
 			allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
 		fi
 		DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m

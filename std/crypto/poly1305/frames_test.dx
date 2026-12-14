@@ -1,0 +1,48 @@
+// What a MAC leaves in the stack below it, called from a function that
+// holds no secret (#1760): pieces of the key as given, of its clamped r
+// half, and of the message, in the 64 KiB below, for each size class
+// the lanes split on. Printed for testrun's TestCryptoFrames, which logs
+// them for every build and CPU mask and holds them clean: #1761's
+// marks took the message's pieces the lanes left out of the dead
+// stack. The control (frames.check) asserts that the read sees a plain
+// function's frame.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_a_mac_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = frames.noise(0x1780, 32)
+    let sizes = [64, 255, 1400, 16384]
+    let mut msgs: List[string] = []
+    for n in sizes { msgs.push(frames.noise(u32.truncate(n + 0x1781), n)) }
+    let mut lefts: List[string] = []
+    for k in 0..sizes.len() {
+        frames.clear()
+        discard call(key, msgs[k])
+        frames.take(at)
+        lefts.push(frames.taken())
+    }
+    // r as the MAC clamps it (RFC 8439, 2.5).
+    let mut r = ""
+    for i in 0..16 {
+        let mut b = key[i]
+        if i == 3 || i == 7 || i == 11 || i == 15 { b = b & 15 }
+        if i == 4 || i == 8 || i == 12 { b = b & 252 }
+        r.push_byte(b)
+    }
+    for k in 0..sizes.len() {
+        frames.row(f"poly1305 mac n={sizes[k]}", lefts[k], ["key", "r", "message"], [
+            key,
+            r,
+            msgs[k],
+        ])
+    }
+    frames.check(at)
+}
+
+// A MAC, from a function that holds no secret.
+@noinline
+fn call(key: string, msg: string) -> string => sum(key, msg) or panic("mac")

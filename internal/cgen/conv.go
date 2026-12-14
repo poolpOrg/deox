@@ -85,6 +85,17 @@ func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
 	return sizeAtLeast(p.Type) > ptrThreshold
 }
 
+// wipesPassedCopy reports whether a copy of a value of type t that the
+// C compiler passes or keeps in memory is wiped once it has been used:
+// t holds a secret in a trivial aggregate, a struct of @secret fields,
+// an array of secrets or an Option of one, larger than the threshold
+// under which a by-value aggregate travels in registers (ptrThreshold).
+// A smaller one, a field element, is left to the scrub: wiping every
+// such copy cost the curves' arithmetic up to 1.2 per cent (#1725).
+func wipesPassedCopy(t types.Type) bool {
+	return isTrivial(t) && wipesLentCopy(t) && sizeAtLeast(t) > ptrThreshold
+}
+
 // builtinOwnByPtr reports whether a builtin takes an owned parameter
 // of type t by address (byPtr): t holds a secret in a value that is
 // not trivial, which the caller's move wipes (wipesMoveSource), or in
@@ -222,12 +233,21 @@ func (g *Gen) entryV(inst *fnInst) string {
 	// An owned parameter taken by address (one that holds a secret)
 	// arrives here by value, a copy in this wrapper's frame, or in its
 	// caller's once inlined: wiped once the call has taken it (#1509).
+	// So is a borrowed one whose value holds a secret, the copy the C
+	// ABI made of it for this wrapper, which the callee only read
+	// (#1725).
+	wiped := func(p *types.Param) bool {
+		if !g.byPtr(inst, p) {
+			return false
+		}
+		return p.Mode == ast.Own || (p.Mode == ast.Borrow && wipesLentCopy(g.subst(p.Type)))
+	}
 	var wipes []string
-	if sig.Recv != nil && sig.Recv.Mode == ast.Own && g.byPtr(inst, sig.Recv) {
+	if sig.Recv != nil && wiped(sig.Recv) {
 		wipes = append(wipes, "self")
 	}
 	for i, p := range sig.Params {
-		if p.Mode == ast.Own && g.byPtr(inst, p) {
+		if wiped(p) {
 			wipes = append(wipes, fmt.Sprintf("a%d", i))
 		}
 	}

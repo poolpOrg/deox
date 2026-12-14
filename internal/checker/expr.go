@@ -6411,6 +6411,11 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			ci.Copies[v] = true
 			continue
 		}
+		if v.Borrowed && types.IsTrivial(v.Type) && !isView(v.Type) {
+			// A let of a trivial value read where it lies (#1775): a
+			// copy for a closure that outlives it, never a refusal.
+			c.copyLet(v, "to be captured by a closure that outlives this scope")
+		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {
 			if arenaView(v.Type) {
 				c.chapterf(chapterArenas, pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure", v.Name(), v.Name())

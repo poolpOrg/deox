@@ -2226,6 +2226,16 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 			lv.owned = true
 		}
 		l.store(want, lv.ptr, l.coerce(val, want).v)
+	case val.place && val.tmp == nil && v.Borrowed && isTrivial(want) && sizeAtLeast(want) > ptrThreshold && !l.fn.deferVars[v] && !l.g.captured(v):
+		// A borrow of a trivial aggregate that nothing changes while it
+		// lives, as the checker found (#1775): the variable is where the
+		// value lies, with no copy to make or wipe. The C backend binds
+		// the same lets the same way (letInPlace).
+		lv.ptr = val.v
+		lv.wipe = false
+		l.fn.vars[v] = lv
+		l.dbgVar(v, lv, false)
+		return
 	case val.tmp != nil && !val.place && val.tmp.cond == "":
 		// A fresh temporary: the variable adopts its memory.
 		val.tmp.live = false

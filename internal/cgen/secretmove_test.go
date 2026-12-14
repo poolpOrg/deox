@@ -153,8 +153,18 @@ fn main() {
 // secretMoveC: note keeps where the value was; left counts the key's
 // words there (the 480 bytes of Keys, at the start of a Cipher); scan
 // counts them in every writable mapping, read through /proc/self/mem,
-// as live frames (at or above the stack pointer), dead stack (below
-// it) and the rest: millions, thousands and units of its result. A
+// as live frames, dead stack and the rest: millions, thousands and
+// units of its result. The live frames are those of scan's caller and
+// above: from scan's CFA, its caller's stack pointer at the call, which
+// scan's C body passes. The frames of scan and sm_scan, under it, are
+// the scan's own: a slot of scan's frame it never writes held a word a
+// returned callee left at that depth (TestSecretFlows' iface stage at
+// llvm -O0 under clang 23, key word 55), which a boundary at sm_scan's
+// frame counted as live. It counts as dead stack now, which it is.
+// Under LLVM the stage reaches scan through an IR bridge
+// (dxb_2_dxf_scan.u64), whose frame lies above that CFA and still
+// counts as live: TestSecretResultSlot's rows at llvm -O0 under clang
+// 23 log one word each there, not asserted. A
 // key's words are the base with an index of 1 to 59 in the low byte;
 // the base itself, a plain u64 the program holds, is not counted.
 const secretMoveC = `
@@ -162,6 +172,10 @@ const secretMoveC = `
 #include <fcntl.h>
 #include <unistd.h>
 static volatile const void *sm_src;
+/* Under LLVM, the CFA of the C bridge the IR calls scan through, which
+ * the probe has it set: the stage's stack pointer at that call. 0 under
+ * the C backend, which calls scan directly. */
+static uintptr_t sm_bridge_cfa;
 static char sm_maps[65536];
 static uint64_t sm_buf[8192];
 static uint64_t sm_snap[2048];
@@ -173,7 +187,7 @@ __attribute__((noinline)) static uint64_t sm_left(uint64_t base) {
 	for (int i = 0; i < 60; i++) n += sm_key(((volatile const uint64_t *)sm_src)[i], base);
 	return n;
 }
-__attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
+__attribute__((noinline)) static uint64_t sm_scan(uint64_t base, uintptr_t live) {
 	uintptr_t snap_hi = DX_SP(), snap_lo = snap_hi - sizeof sm_snap;
 	{
 		volatile const uint64_t *w = (volatile const uint64_t *)snap_lo;
@@ -204,7 +218,7 @@ __attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
 					uint64_t v = a >= snap_lo && a < snap_hi ? sm_snap[(a - snap_lo) / 8] : sm_buf[i / 8];
 					if (!sm_key(v, base)) continue;
 					if (!stack) there++;
-					else if (p + (unsigned long)i >= sp) above++;
+					else if (a >= live) above++;
 					else below++;
 				}
 			}
@@ -223,7 +237,7 @@ func secretMoveProbe(t *testing.T, c string) string {
 	t.Helper()
 	for _, f := range []struct{ name, params, body string }{
 		{"seed", `dx_u64 p_x`, "volatile uint64_t v = p_x; return v;"},
-		{"scan", `dx_u64 p_x`, "return sm_scan(p_x);"},
+		{"scan", `dx_u64 p_x`, "uintptr_t live = sm_bridge_cfa ? sm_bridge_cfa : (uintptr_t)__builtin_dwarf_cfa(); sm_bridge_cfa = 0; return sm_scan(p_x, live);"},
 		{"left", `dx_u64 p_x`, "return sm_left(p_x);"},
 		{"note", `[^)\n]*`, "sm_src = (const void *)p_c; return 0;"},
 	} {
@@ -231,8 +245,26 @@ func secretMoveProbe(t *testing.T, c string) string {
 		if !re.MatchString(c) {
 			t.Fatalf("no C function for %s", f.name)
 		}
-		c = re.ReplaceAllString(c, "$1 { "+f.body+" }\n")
+		head := "$1"
+		if f.name == "scan" {
+			// Its own frame, so that its CFA is its caller's stack
+			// pointer at the call: inlined, it would be the caller's.
+			head = "__attribute__((noinline)) $1"
+		}
+		c = re.ReplaceAllString(c, head+" { "+f.body+" }\n")
 	}
+	// Under LLVM the IR calls scan through a C bridge (llvm.go,
+	// bridgeFor), whose frame is the scan's machinery too: it records
+	// its CFA, the stage's stack pointer at the call, for scan to count
+	// live from (#1771), and keeps a frame of its own for it.
+	bridge := regexp.MustCompile(`(?m)^(\S+ dxb_\d+_dxf_scan__[A-Za-z0-9_]*\([^)\n]*\)) \{ (.*) \}$`)
+	if strings.Contains(c, "DX_IR_FN ") && !bridge.MatchString(c) {
+		// The LLVM backend's C, with no bridge of scan's that the
+		// pattern knows: scan would count live from its own CFA, and
+		// the bridge's frame as live, without a word of it.
+		t.Fatalf("no C bridge of scan's in the LLVM backend's C: the pattern no longer matches bridgeFor's")
+	}
+	c = bridge.ReplaceAllString(c, "__attribute__((noinline)) $1 { sm_bridge_cfa = (uintptr_t)__builtin_dwarf_cfa(); $2 }")
 	at := strings.Index(c, "\nstatic ")
 	return c[:at] + "\n" + secretMoveC + c[at:]
 }

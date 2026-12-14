@@ -1,0 +1,60 @@
+// What a seal and an open leave in the stack below them, called from a
+// function that holds no secret (#1760): pieces of the key, of
+// Poly1305's one-time key (the first 32 bytes of ChaCha20's block 0),
+// and of the plaintext, in the 64 KiB below, for each size class the
+// kernels split on. Printed for testrun's TestCryptoFrames, which logs
+// them for every build and CPU mask and holds them clean. The control
+// (frames.check) asserts that the read sees a plain function's frame.
+
+import "crypto/chacha20"
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_a_seal_and_an_open_is_scanned() {
+    // Under AddressSanitizer reading below the stack pointer is an
+    // underflow, by design.
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = frames.noise(0x1760, 32)
+    let nonce = frames.noise(0x1761, 12)
+    let sizes = [64, 255, 1400, 16384]
+    let mut pts: List[string] = []
+    let mut sealed: List[string] = []
+    for n in sizes {
+        let pt = frames.noise(u32.truncate(n + 0x1762), n)
+        pts.push(pt)
+        sealed.push(call(key, nonce, pt, false))
+    }
+    // Every row's stack read first, and the one-time key made after.
+    let mut lefts: List[string] = []
+    for k in 0..sizes.len() {
+        for opening in [false, true] {
+            frames.clear()
+            discard call(key, nonce, if opening { sealed[k] } else { pts[k] }, opening)
+            frames.take(at)
+            lefts.push(frames.taken())
+        }
+    }
+    let otk = (chacha20.block(key, nonce, 0) or panic("block"))[..32]
+    let mut row = 0
+    for k in 0..sizes.len() {
+        for opening in [false, true] {
+            let op = if opening { "open" } else { "seal" }
+            frames.row(f"chacha20poly1305 {op} n={sizes[k]}", lefts[row], [
+                "key",
+                "otk",
+                "plaintext",
+            ], [key, otk, pts[k]])
+            row += 1
+        }
+    }
+    frames.check(at)
+}
+
+// A seal or an open, from a function that holds no secret.
+@noinline
+fn call(key: string, nonce: string, data: string, opening: bool) -> string {
+    if opening { return open(key, nonce, data, "aad") or panic("open") }
+    return seal(key, nonce, data, "aad") or panic("seal")
+}

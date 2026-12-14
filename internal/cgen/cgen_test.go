@@ -724,7 +724,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// A call used only for an array's length is made (#1748).
 			file:    "lenfold.dx",
-			wantOut: "mk 1\nif\nand\nmk 2\nand taken\nor\narr 3\nor taken\nmk 4\nmk 4\nmk 5\narr 6\nheld 7\ndrop h7\nmk 8\nelse\nidx 1\n2 8 4 4 0 3\n",
+			wantOut: "mk 0\nmk 1\nif\nand\nmk 2\nand taken\nor\narr 3\nor taken\nmk 4\nmk 4\nmk 5\narr 6\nheld 7\ndrop h7\nmk 8\nelse\nidx 1\n2 8 4 4 0 3 4\n",
 		},
 		{
 			// An Option of a one-pointer handle is the handle (#1687).
@@ -1009,6 +1009,25 @@ func TestPrograms(t *testing.T) {
 			file:    "capturecopy.dx",
 			dir:     "testdata",
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
+		},
+		{
+			// A let of a trivial aggregate reads its local's place where
+			// it lies when nothing changes it while the let lives, and
+			// copies otherwise: each line what a copy would print
+			// (#1775, TestLetInPlace).
+			file:    "letinplace.dx",
+			dir:     "testdata",
+			wantOut: "loop 357 secret 0\nafter 502\nin loop 33 701\nthrough handle 2702\nlet through handle 1\nchained 9 captured 13\nreturned 21 given 51\n",
+		},
+		{
+			// An array element read through a shared, a ref and a Frozen
+			// where it lies, and an index that calls kept as a copy under
+			// the handle's hold: a change during it panics (#1632).
+			file:      "indexinplace.dx",
+			dir:       "testdata",
+			wantOut:   "shared 280 30\nouter 50 60\nwritten 1 241\nref 560 70\nfrozen 280 60\nread 20\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
 		},
 		{
 			// A million conversions back and forth between interfaces, on
@@ -2529,6 +2548,8 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/letinplace.dx", must: true},
+		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},
 		{file: "testdata/earlyexitmatrix.dx", must: true},
