@@ -1433,6 +1433,16 @@ Each step stands alone, with its own test:
     holds every kind of call to agreeing with its callee, under
     AddressSanitizer and UBSan when the run is.
 
+    Until a second change does the same for the LLVM backend, this
+    holds on the C backend only. Under LLVM a function returns such a
+    value as before, through return slots the compiler makes, and they
+    stay in the holder's live frames until the scrub: at `-O2`
+    `TestSecretResultSlot` finds 59 of the 60 words left after an
+    assignment, a nested argument, a receiver and an `or`, 60 after an
+    index, and 119 after the assignment whose place is an argument,
+    done twice; none after a `let`, a call returned by its caller or a
+    function value. It logs these and does not hold them.
+
     *Its price*, measured on 2026-12-14 against the build before it
     (`deox build -O`, instructions an operation, `perf stat` over 40
     operations): X25519 the same, Ed25519's sign 1.78 per cent more and

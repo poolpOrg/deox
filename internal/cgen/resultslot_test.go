@@ -186,7 +186,8 @@ fn main() {
 // left in either frame. The exception is a function value, which
 // calls the by-value entry (entryV): its copy is past the C boundary,
 // and the scrub's. The LLVM backend passes results as it did, and its
-// live frames are not held here. Linux only, as TestStackScrub.
+// live frames are logged, not held (docs/secrets.md). Linux only, as
+// TestStackScrub.
 func TestSecretResultSlot(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -219,6 +220,8 @@ func TestSecretResultSlot(t *testing.T) {
 				}
 				if framesClean && live != 0 && m[1] != "value" {
 					t.Errorf("%s: once the value's holder is gone, %d of the key's words are left in the live frames", m[1], live)
+				} else if live != 0 {
+					t.Logf("%s: %d of the key's words left in the live frames (not held here)", m[1], live)
 				}
 				seen++
 				continue
