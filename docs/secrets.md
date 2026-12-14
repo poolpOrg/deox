@@ -840,7 +840,13 @@ Each step stands alone, with its own test:
    bound by `let x = l.get(i % 4) or panic(...)` in a loop that reads
    only `x.id` cost 10.9 instructions an iteration under C (gcc 16, `-O2`,
    which dropped the copy) and now costs 206.0; under LLVM it cost
-   117.0 and now costs 206.0. In the standard library the wipes fall
+   117.0 and now costs 206.0. Since #1776 that `let`, of `l.get(i)`
+   with a fallback that never comes back, over a `List` a variable of
+   the function holds, binds the element where it lies when the checker
+   keeps it a borrow: no `Option`, no copy and nothing to wipe, and the
+   loop costs 10.0 on both backends at `-O2`. A `let` of a trivial
+   aggregate read from such a place does the same since #1775. In the
+   standard library the wipes fall
    on the C backend's copies of trivial secret values lent to a call
    (a field element of curve25519 or curve448 passed from an
    expression, AES's round keys read through the cipher's handle,
