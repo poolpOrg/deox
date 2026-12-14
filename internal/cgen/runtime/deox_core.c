@@ -702,7 +702,14 @@ static void dx_drop_reverse(dx_drop_job *j, dx_size n) {
  * frame before the program ends; that call drains them, and
  * dx_drop_unwound lets the list go. On WebAssembly a job that parks
  * keeps local where it is: the task's stack in linear memory, which
- * the scheduler keeps the task's (deox_tasks.c). */
+ * the scheduler keeps the task's (deox_tasks.c).
+ *
+ * local is 256 bytes on a 64-bit target, 128 on a 32-bit one, taken
+ * once a list, by its first drop, never by those it defers: well under
+ * the room a low drop runs in, DX_DROP_SLACK above the stack's margin
+ * (32 KiB on a hosted build; 4 KiB above the 8 KiB margin of a
+ * freestanding one, deox_free.h), which is there for a drop method's
+ * frames. */
 static void dx_drop_low(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b) {
 	dx_drops *d = DX_DROPS();
 	if (d->draining) {
@@ -810,6 +817,22 @@ void dx_drop_unwound(void) {
 	if (d->cap != DX_DROP_INLINE) dx_free(d->jobs);
 	d->jobs = NULL;
 	d->cap = 0;
+}
+
+/* A panic whose cleanups do not run (-DDX_PANIC_NO_CLEANUP, deox_free.c):
+ * what waits on the list is left as the panic left every frame, not
+ * dropped, but the list is let go of, so that a host that goes on after
+ * the panic finds it empty and not draining. Its first jobs were on the
+ * stack of a frame the panic left, which the host's next calls take
+ * over: a drop then deferred onto them would write into those calls'
+ * frames (#1677). A block it grew to is freed. */
+void dx_drop_abandoned(void) {
+	dx_drops *d = DX_DROPS();
+	if (d->jobs != NULL && d->cap != DX_DROP_INLINE) dx_free(d->jobs);
+	d->jobs = NULL;
+	d->n = 0;
+	d->cap = 0;
+	d->draining = 0;
 }
 #endif
 

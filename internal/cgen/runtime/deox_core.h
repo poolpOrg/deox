@@ -1881,6 +1881,7 @@ typedef struct dx_drops {
 } dx_drops;
 void dx_drop_near(dx_drop_fn fn, void *obj, uintptr_t a, uintptr_t b);
 void dx_drop_unwound(void);
+void dx_drop_abandoned(void);
 /* fn(obj, a, b): the drop of one heap object, at once, or, where the
  * stack is low, through the list. On WebAssembly each such drop is one
  * call of dx_drop_out, which counts how deep drops are nested, the

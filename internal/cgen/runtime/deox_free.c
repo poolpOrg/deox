@@ -284,6 +284,9 @@ uint64_t dx_context_margin(void) { return DX_STACK_MARGIN; }
  * with every frame as the panic found it. */
 static void dx_unwind(void) {
 #if defined(DX_PANIC_NO_CLEANUP)
+	/* The frames are left as they are, the list of drops that wait too,
+	 * but not its head, which points into one of them (#1677). */
+	dx_drop_abandoned();
 	return;
 #endif
 	dx_drop_unwound();
