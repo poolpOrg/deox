@@ -71,9 +71,9 @@ func TestAesGcmHeap(t *testing.T) {
 				}
 				bin = compileLLVM(t, c, ll, Links(info)...)
 			}
-			held := func(t *testing.T, mask, what string) int {
+			held := func(t *testing.T, mask, what string, extra ...string) int {
 				t.Helper()
-				cmd := exec.Command(bin, "2048", what)
+				cmd := exec.Command(bin, append([]string{"2048", what}, extra...)...)
 				cmd.Env = append(os.Environ(), "LD_PRELOAD="+shim, "DEOX_CPU="+mask)
 				out, err := cmd.CombinedOutput()
 				if err != nil {
@@ -95,6 +95,14 @@ func TestAesGcmHeap(t *testing.T) {
 					for what, more := range map[string]int{"open_to": 0, "open": 0, "genuine": 1} {
 						if got := held(t, mask, what); got != base+more {
 							t.Errorf("%s: %d blocks given back hold the plaintext, %d with the setup alone: want %d more", what, got, base, more)
+						}
+					}
+					// A nonce that is not 12 bytes, whose count wraps in the
+					// message: ctr32's two halves, on the portable path.
+					wbase := held(t, mask, "none", "wrap")
+					for what, more := range map[string]int{"open_to": 0, "open": 0, "genuine": 1} {
+						if got := held(t, mask, what, "wrap"); got != wbase+more {
+							t.Errorf("%s, a wrapping nonce: %d blocks given back hold the plaintext, %d with the setup alone: want %d more", what, got, wbase, more)
 						}
 					}
 				})
