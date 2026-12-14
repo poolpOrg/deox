@@ -1223,10 +1223,11 @@ Each step stands alone, with its own test:
      and the scrub reaches their frames. Every build of both backends
      leaves no key material and no plaintext below a call, on every
      kernel. The C backend's fast build on the 512-bit kernels was the
-     exception, from the tail kernel's copies of the schedule and the
-     powers, until those were lent by their address in their
-     `sync.Frozen` box (#608 step 12, part 9; docs/threat-model.md,
-     `TestAesGcmFrames`).
+     exception, from the tail kernel, which read the schedule and the
+     powers through their box and so made no mark, until reading a
+     `@secret` field through a handle or a `sync.Frozen`'s `get()`
+     counted as holding a secret (#608 step 12, part 9;
+     docs/threat-model.md, `TestAesGcmFrames`).
 
      What the marks cost, in cycles a call (`seal_to` and `open_to`,
      AES-128, `deox build -O`, from a caller that holds the cipher by

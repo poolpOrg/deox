@@ -11,30 +11,30 @@ pub fn keys(key: string) -> sync.Frozen[Keys]? => None
 pub fn powers(h1: u64, h0: u64) -> sync.Frozen[Powers]? => None
 
 /// Nothing done.
-pub fn ctr(k: Keys, hi: u64, lo: u64, data: string, out: mut string) -> int => 0
+pub fn ctr(k: sync.Frozen[Keys], hi: u64, lo: u64, data: string, out: mut string) -> int => 0
 
 /// Nothing done.
-pub fn ghash(p: Powers, y: mut [2]u64, data: string, at: int, n: int) -> int => 0
+pub fn ghash(p: sync.Frozen[Powers], y: mut [2]u64, data: string, at: int, n: int) -> int => 0
 
 /// Nothing done.
-pub fn seal(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+pub fn seal(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     return 0
 }
 
 /// Nothing done.
-pub fn open(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+pub fn open(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     return 0
 }
 
 /// Nothing done.
-pub fn tail(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
+pub fn tail(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
     return 0
 }
 
 /// false: the caller's portable code does it all.
-pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -> bool {
+pub fn gcm(k: sync.Frozen[Keys], h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -> bool {
     return false
 }
 
 /// false: no AES instructions here.
-pub fn ctr32le(k: Keys, block: string, data: string, out: mut string) -> bool => false
+pub fn ctr32le(k: sync.Frozen[Keys], block: string, data: string, out: mut string) -> bool => false

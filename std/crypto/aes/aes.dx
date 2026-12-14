@@ -743,7 +743,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     // Groups of sixteen blocks on the wide instructions, where the CPU
     // has them; the counter moves on past them.
     let mut at: int = 0
-    if let Some(k) = c.wide { at = aesgcm_hw.ctr(k.get(), hi, lo, data, &out) }
+    if let Some(k) = c.wide { at = aesgcm_hw.ctr(k, hi, lo, data, &out) }
     let blocks = (at / 16) as u64
     let next = u64.wrapping_add(lo, blocks)
     if next < lo { hi = u64.wrapping_add(hi, 1) }

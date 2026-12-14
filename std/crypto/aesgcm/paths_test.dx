@@ -31,7 +31,7 @@ fn hw_path(c: Cipher, start: [2]u64, data: string, at: int) -> [2]u64 {
     let mut y = start
     let n = (data.len() - at) / 16
     let mut wide: int = 0
-    if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p.get(), &y, data, at, n) }
+    if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p, &y, data, at, n) }
     ghash_hw(c.hp, &y, data, at + 16 * wide, n - wide)
     return y
 }
@@ -183,7 +183,7 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
             let low = 0x1111_1111_FFFF_FFE0 as u64
             let mut y: [2]u64 = [0, 0]
             let mut out = ""
-            let done = aesgcm_hw.seal(k.get(), p.get(), high, low, &y, data, &out)
+            let done = aesgcm_hw.seal(k, p, high, low, &y, data, &out)
             assert(done == 0 || done == 512, f"{done} bytes before the wrap of 32 blocks")
             if done > 0 {
                 let want = c.ctr32(high, low, data[..done]) or panic("ctr32")
@@ -217,17 +217,17 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
                     let mut y: [2]u64 = [0, 0]
                     let mut out = ""
                     let mut done: int = 0
-                    if let Some(p) = c.wide { done = aesgcm_hw.seal(k.get(), p.get(), high, next_block(low), &y, data, &out) }
+                    if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) }
                     // Where there is no four-block kernel (arm64 for now, and
                     // the other architectures) gcm does nothing and says so.
-                    if !aesgcm_hw.gcm(k.get(), c.hp, high, low, &y, data, done, &out, true, 0, len as u64 << 3) { return }
+                    if !aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, true, 0, len as u64 << 3) { return }
                     assert(out == want, f"seal of {len} bytes from {low} under a key of {kl}")
                     let mut y2: [2]u64 = [0, 0]
                     let mut plain = ""
                     plain.reserve(ct.len())
                     done = 0
-                    if let Some(p) = c.wide { done = aesgcm_hw.open(k.get(), p.get(), high, next_block(low), &y2, ct, &plain) }
-                    assert(aesgcm_hw.gcm(k.get(), c.hp, high, low, &y2, ct, done, &plain, false, 0, len as u64 << 3), "and opens")
+                    if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y2, ct, &plain) }
+                    assert(aesgcm_hw.gcm(k, c.hp, high, low, &y2, ct, done, &plain, false, 0, len as u64 << 3), "and opens")
                     assert(plain == data, f"open of {len} bytes from {low}")
                     assert(y2[1] == word(want, len) && y2[0] == word(want, len + 8), "and its tag")
                 }
@@ -301,10 +301,10 @@ fn full_hw_path(c: Cipher, high: u64, low: u64, data: string, seal: bool) -> (st
     if let Some(k) = c.keys {
         let mut done: int = 0
         if let Some(p) = c.wide {
-            done = if seal { aesgcm_hw.seal(k.get(), p.get(), high, next_block(low), &y, data, &out) } else { aesgcm_hw.open(k.get(), p.get(), high, next_block(low), &y, data, &out) }
-            if done < data.len() { done += aesgcm_hw.tail(k.get(), p.get(), high, blocks_on(next_block(low), done / 16), &y, data, done, &out, seal) }
+            done = if seal { aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) } else { aesgcm_hw.open(k, p, high, next_block(low), &y, data, &out) }
+            if done < data.len() { done += aesgcm_hw.tail(k, p, high, blocks_on(next_block(low), done / 16), &y, data, done, &out, seal) }
         }
-        let ok = aesgcm_hw.gcm(k.get(), c.hp, high, low, &y, data, done, &out, seal, 0, data.len() as u64 << 3)
+        let ok = aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, seal, 0, data.len() as u64 << 3)
         return (out, y, ok)
     }
     return (out, y, false)
@@ -363,7 +363,7 @@ fn full_hw_path(c: Cipher, high: u64, low: u64, data: string, seal: bool) -> (st
                         let at_edge = 0x3333_3333_0000_0000 as u64 | (0x1_0000_0000 - nb as u64)
                         let mut y = y0
                         let mut out = "x"
-                        let done = aesgcm_hw.tail(k.get(), p.get(), high, at_edge, &y, data, 0, &out, seal)
+                        let done = aesgcm_hw.tail(k, p, high, at_edge, &y, data, 0, &out, seal)
                         if done == 0 { return }
                         let stream = reference_ctr(c, high, at_edge, data)
                         let mut yw = y0
@@ -375,7 +375,7 @@ fn full_hw_path(c: Cipher, high: u64, low: u64, data: string, seal: bool) -> (st
                         if nb > 1 {
                             let mut y2 = y0
                             let mut out2 = "x"
-                            let none = aesgcm_hw.tail(k.get(), p.get(), high, at_edge + 1, &y2, data, 0, &out2, seal)
+                            let none = aesgcm_hw.tail(k, p, high, at_edge + 1, &y2, data, 0, &out2, seal)
                             assert(none == 0 && out2 == "x" && y2[0] == y0[0] && y2[1] == y0[1], f"a tail of {nb} blocks past the wrap does nothing, seal {seal}, key {kl}")
                         }
                     }

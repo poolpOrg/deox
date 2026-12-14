@@ -311,11 +311,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   256-bit ones (VAES without AVX-512), the four-block one (AES-NI
   alone) and the portable code. Every build of both backends leaves
   none of the round keys, of H's powers or of the plaintext. The C
-  backend's fast build on the 512-bit kernels was the exception until
-  the boxes moved from `ref` to `sync.Frozen` (#608 step 12, part 9):
-  the schedule and the powers are now lent to the kernels by their
-  address in the box, where they were copied into the caller's frame
-  for each call, and nothing of them is left below it.
+  backend's fast build on the 512-bit kernels was the exception, from
+  the tail kernel, which held the schedule only through its box and so
+  made no mark, until a function that reads a `@secret` field, through
+  a handle or a `sync.Frozen`'s `get()`, counted as one that holds a
+  secret (#608 step 12, part 9): every kernel now marks the stack, and
+  the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds every build to this on
   amd64; on arm64 it logs its rows without asserting them.
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted

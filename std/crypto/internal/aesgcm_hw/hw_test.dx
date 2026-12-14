@@ -65,18 +65,18 @@ fn siv_block(first: u32, rest: string) -> string {
         for first in [0 as u32, 0xFFFF_FFF5] {
             let data = bytes_of(first as u64 + 3, 1100)
             let mut whole = ""
-            assert(ctr32le(k.get(), siv_block(first, rest), data, &whole), "ctr32le where keys gave keys")
+            assert(ctr32le(k, siv_block(first, rest), data, &whole), "ctr32le where keys gave keys")
             let all = whole
             let mut zeros = ""
             for _ in 0..1100 { zeros.push_byte(0) }
             let mut ks = ""
-            discard ctr32le(k.get(), siv_block(first, rest), zeros, &ks)
+            discard ctr32le(k, siv_block(first, rest), zeros, &ks)
             let stream = ks
             for i in 0..1100 as int { assert(all[i] == data[i] ^ stream[i], "the keystream does not depend on the data") }
             for split in [0, 16, 256, 272, 512, 768, 1024, 1088] {
                 let mut a = ""
-                discard ctr32le(k.get(), siv_block(first, rest), data[..split], &a)
-                discard ctr32le(k.get(), siv_block(u32.wrapping_add(first, u32.truncate(split / 16)), rest), data[split..], &a)
+                discard ctr32le(k, siv_block(first, rest), data[..split], &a)
+                discard ctr32le(k, siv_block(u32.wrapping_add(first, u32.truncate(split / 16)), rest), data[split..], &a)
                 assert(a == all, f"a split at {split} from {first}")
             }
         }

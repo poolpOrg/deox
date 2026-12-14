@@ -1,0 +1,21 @@
+// sync.Frozen, apart from the rest of the package: a freestanding build
+// has no tasks, and none of the locks, atomics and waits the rest is
+// for, but the crypto packages, which build there, keep their key
+// schedules in a Frozen (#608 step 12, part 9). On such a build it is an
+// immutable counted box, as it is everywhere.
+
+/// A value made once and then only read, by any task (#608 step 12,
+/// part 6): an immutable box whose count moves atomically. A copy is
+/// the same box, so a Frozen is copied where it is taken, as a value
+/// is, and crosses tasks. A value that changes is a Mutex instead.
+@builtin @shareable @copyable
+pub struct Frozen[T] { }
+
+/// Freezes v: from here on nothing changes it, and every task may read
+/// it. The value must be shareable, as a Mutex's; its destructor, if it
+/// has one, runs where the last copy goes, on whichever task that is.
+@builtin pub fn frozen[T: shareable](v: own T) -> Frozen[T]
+
+/// What f holds, borrowed for as long as f is: read with no lock and no
+/// count, never changed.
+@builtin pub fn (f: Frozen[T]) get() -> borrow T from f

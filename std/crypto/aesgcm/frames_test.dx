@@ -69,7 +69,7 @@ fn the_key() -> string => noise_bytes(80, 16)
 // portable code, which keeps its own schedule, the key itself, which is
 // the first round key.
 fn key_bytes_of(c: ref Cipher) -> string {
-    if let Some(k) = c.keys { return aesgcm_hw.key_bytes(k.get()) }
+    if let Some(k) = c.keys { return aesgcm_hw.key_bytes(k) }
     return the_key()
 }
 
@@ -79,7 +79,7 @@ fn key_bytes_of(c: ref Cipher) -> string {
 fn power_bytes_of(c: ref Cipher) -> string {
     let mut s = ""
     for i in 0..4 { s.push_bytes((Simd[u8, 16].from_bits(c.hp[i]) as [16]u8)[..]) }
-    if let Some(p) = c.wide { s.push(aesgcm_hw.power_bytes(p.get())) }
+    if let Some(p) = c.wide { s.push(aesgcm_hw.power_bytes(p)) }
     return s
 }
 

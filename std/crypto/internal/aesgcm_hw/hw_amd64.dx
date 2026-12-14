@@ -74,9 +74,9 @@ let rcon: [10]u32 = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
 /// CTR from the counter hi:lo, sixteen blocks at a time on the widest
 /// instructions the CPU has, as many groups as data holds: the bytes it
 /// did, which the caller goes on from.
-pub fn ctr(k: Keys, hi: u64, lo: u64, data: string, out: mut string) -> int {
-    if cpu.aes() && cpu.vaes() && cpu.avx512() { return ctr512(k.rk512, k.rounds, hi, lo, data, &out) }
-    if cpu.aes() && cpu.vaes() { return ctr256(k.rk256, k.rounds, hi, lo, data, &out) }
+pub fn ctr(k: sync.Frozen[Keys], hi: u64, lo: u64, data: string, out: mut string) -> int {
+    if cpu.aes() && cpu.vaes() && cpu.avx512() { return ctr512(k.get().rk512, k.get().rounds, hi, lo, data, &out) }
+    if cpu.aes() && cpu.vaes() { return ctr256(k.get().rk256, k.get().rounds, hi, lo, data, &out) }
     return 0
 }
 
@@ -297,9 +297,9 @@ pub fn powers(h1: u64, h0: u64) -> sync.Frozen[Powers]? {
 /// The whole groups of sixteen blocks of the n blocks of data from at, folded into
 /// y on the wide instructions where the CPU has them: how many blocks it
 /// did, which the four-block kernel goes on from.
-pub fn ghash(p: Powers, y: mut [2]u64, data: string, at: int, n: int) -> int {
-    if cpu.clmul() && cpu.vclmul() && cpu.avx512() { return ghash512(p.p512, &y, data, at, n) }
-    if cpu.clmul() && cpu.vclmul() { return ghash256(p.p256, &y, data, at, n) }
+pub fn ghash(p: sync.Frozen[Powers], y: mut [2]u64, data: string, at: int, n: int) -> int {
+    if cpu.clmul() && cpu.vclmul() && cpu.avx512() { return ghash512(p.get().p512, &y, data, at, n) }
+    if cpu.clmul() && cpu.vclmul() { return ghash256(p.get().p256, &y, data, at, n) }
     return 0
 }
 
@@ -413,7 +413,7 @@ pub fn ghash(p: Powers, y: mut [2]u64, data: string, at: int, n: int) -> int {
 /// state y. It does no more turns than the low 32 bits of the counter
 /// take without wrapping, and the bytes it did come back, which the
 /// caller goes on from with gcm. Elsewhere it does nothing.
-pub fn seal(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+pub fn seal(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // No whole turn of 512 bytes: the 512-bit kernel has nothing to do,
     // and is not entered (it holds a secret, so it marks the stack,
     // #1520). The 256-bit one's turns are of 256 bytes.
@@ -429,7 +429,7 @@ pub fn seal(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, o
 /// folded into y, and its plaintext is appended to out, which must have
 /// room reserved for the whole turns of data: the 512-bit kernel writes
 /// them in place (std/internal/strbuf) and panics where out has not.
-pub fn open(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+pub fn open(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // No whole turn of 512 bytes: the 512-bit kernel has nothing to do,
     // and is not entered (it holds a secret, so it marks the stack,
     // #1520). The 256-bit one's turns are of 256 bytes.
@@ -447,7 +447,7 @@ pub fn open(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, o
 /// move, appended to out, and GHASH over the ciphertext, folded into y.
 /// It returns how many bytes it did, all of them or none: none where
 /// the CPU has not AVX-512's, or the counter would wrap within them.
-pub fn tail(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
+pub fn tail(k: sync.Frozen[Keys], p: sync.Frozen[Powers], hi: u64, lo: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
     if cpu.aes() && cpu.vaes() && cpu.clmul() && cpu.vclmul() && cpu.avx512() { return tail512(k, p, hi, lo, &y, data, at, &out, seal) }
     return 0
 }
@@ -462,9 +462,9 @@ pub fn tail(k: Keys, p: Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, a
 /// eight bytes big-endian and y[0] the last eight, and sealing appends
 /// it to out too. h holds H to H^4, each as its low and high words.
 /// false, and nothing done, where the CPU has not the instructions.
-pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -> bool {
+pub fn gcm(k: sync.Frozen[Keys], h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -> bool {
     if !(cpu.aes() && cpu.clmul()) { return false }
-    gcm128(k.rk128, k.rounds, h, hi, j0, &y, data, at, &out, seal, aad_bits, bits)
+    gcm128(k.get().rk128, k.get().rounds, h, hi, j0, &y, data, at, &out, seal, aad_bits, bits)
     return true
 }
 
@@ -491,7 +491,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
 // and the folds and the reduction run on all four lanes at once: held
 // as two words, it went through a general register and the stack
 // between turns under gcc.
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(k: Keys, pw: Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn seal512(k: sync.Frozen[Keys], pw: sync.Frozen[Powers], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // No whole turn, a message of 256 to 511 bytes, which the tail
     // kernel takes: nothing to do, so no copy of the keys and the
     // powers to make, or to wipe (#1459).
@@ -507,8 +507,8 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     // internal/cgen): not by onexit, which cost 260 to 290 instructions
     // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
     // bounds check, aborts the process (SPEC §7.6).
-    let mut rk = k.rk512
-    let rounds = k.rounds
+    let mut rk = k.get().rk512
+    let rounds = k.get().rounds
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 32) as int
@@ -648,9 +648,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k1)
         b6 = cpu.aesenc512(b6, k1)
         b7 = cpu.aesenc512(b7, k1)
-        glo = glo ^ cpu.clmul512(c1, pw.s512[1], 0x11)
-        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[1], 0x00)
-        ghi = ghi ^ cpu.clmul512(c1, pw.s512[1], 0x00)
+        glo = glo ^ cpu.clmul512(c1, pw.get().s512[1], 0x11)
+        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[1], 0x00)
+        ghi = ghi ^ cpu.clmul512(c1, pw.get().s512[1], 0x00)
         let k2 = rk[2]
         b0 = cpu.aesenc512(b0, k2)
         b1 = cpu.aesenc512(b1, k2)
@@ -660,9 +660,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k2)
         b6 = cpu.aesenc512(b6, k2)
         b7 = cpu.aesenc512(b7, k2)
-        glo = glo ^ cpu.clmul512(c2, pw.s512[2], 0x11)
-        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[2], 0x00)
-        ghi = ghi ^ cpu.clmul512(c2, pw.s512[2], 0x00)
+        glo = glo ^ cpu.clmul512(c2, pw.get().s512[2], 0x11)
+        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[2], 0x00)
+        ghi = ghi ^ cpu.clmul512(c2, pw.get().s512[2], 0x00)
         let k3 = rk[3]
         b0 = cpu.aesenc512(b0, k3)
         b1 = cpu.aesenc512(b1, k3)
@@ -672,9 +672,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k3)
         b6 = cpu.aesenc512(b6, k3)
         b7 = cpu.aesenc512(b7, k3)
-        glo = glo ^ cpu.clmul512(c3, pw.s512[3], 0x11)
-        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[3], 0x00)
-        ghi = ghi ^ cpu.clmul512(c3, pw.s512[3], 0x00)
+        glo = glo ^ cpu.clmul512(c3, pw.get().s512[3], 0x11)
+        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[3], 0x00)
+        ghi = ghi ^ cpu.clmul512(c3, pw.get().s512[3], 0x00)
         let k4 = rk[4]
         b0 = cpu.aesenc512(b0, k4)
         b1 = cpu.aesenc512(b1, k4)
@@ -684,9 +684,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k4)
         b6 = cpu.aesenc512(b6, k4)
         b7 = cpu.aesenc512(b7, k4)
-        glo = glo ^ cpu.clmul512(c4, pw.s512[4], 0x11)
-        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[4], 0x00)
-        ghi = ghi ^ cpu.clmul512(c4, pw.s512[4], 0x00)
+        glo = glo ^ cpu.clmul512(c4, pw.get().s512[4], 0x11)
+        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[4], 0x00)
+        ghi = ghi ^ cpu.clmul512(c4, pw.get().s512[4], 0x00)
         let k5 = rk[5]
         b0 = cpu.aesenc512(b0, k5)
         b1 = cpu.aesenc512(b1, k5)
@@ -696,9 +696,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k5)
         b6 = cpu.aesenc512(b6, k5)
         b7 = cpu.aesenc512(b7, k5)
-        glo = glo ^ cpu.clmul512(c5, pw.s512[5], 0x11)
-        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[5], 0x00)
-        ghi = ghi ^ cpu.clmul512(c5, pw.s512[5], 0x00)
+        glo = glo ^ cpu.clmul512(c5, pw.get().s512[5], 0x11)
+        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[5], 0x00)
+        ghi = ghi ^ cpu.clmul512(c5, pw.get().s512[5], 0x00)
         let k6 = rk[6]
         b0 = cpu.aesenc512(b0, k6)
         b1 = cpu.aesenc512(b1, k6)
@@ -708,9 +708,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k6)
         b6 = cpu.aesenc512(b6, k6)
         b7 = cpu.aesenc512(b7, k6)
-        glo = glo ^ cpu.clmul512(c6, pw.s512[6], 0x11)
-        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[6], 0x00)
-        ghi = ghi ^ cpu.clmul512(c6, pw.s512[6], 0x00)
+        glo = glo ^ cpu.clmul512(c6, pw.get().s512[6], 0x11)
+        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[6], 0x00)
+        ghi = ghi ^ cpu.clmul512(c6, pw.get().s512[6], 0x00)
         let k7 = rk[7]
         b0 = cpu.aesenc512(b0, k7)
         b1 = cpu.aesenc512(b1, k7)
@@ -720,9 +720,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k7)
         b6 = cpu.aesenc512(b6, k7)
         b7 = cpu.aesenc512(b7, k7)
-        glo = glo ^ cpu.clmul512(c7, pw.s512[7], 0x11)
-        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[7], 0x00)
-        ghi = ghi ^ cpu.clmul512(c7, pw.s512[7], 0x00)
+        glo = glo ^ cpu.clmul512(c7, pw.get().s512[7], 0x11)
+        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[7], 0x00)
+        ghi = ghi ^ cpu.clmul512(c7, pw.get().s512[7], 0x00)
         let k8 = rk[8]
         b0 = cpu.aesenc512(b0, k8)
         b1 = cpu.aesenc512(b1, k8)
@@ -733,9 +733,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b6 = cpu.aesenc512(b6, k8)
         b7 = cpu.aesenc512(b7, k8)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 8, 8, 8, 8, 8, 8])
-        glo = glo ^ cpu.clmul512(x0, pw.s512[0], 0x11)
-        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[0], 0x00)
-        ghi = ghi ^ cpu.clmul512(x0, pw.s512[0], 0x00)
+        glo = glo ^ cpu.clmul512(x0, pw.get().s512[0], 0x11)
+        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[0], 0x00)
+        ghi = ghi ^ cpu.clmul512(x0, pw.get().s512[0], 0x00)
         for r in 9..rounds {
             let kk = rk[r]
             b0 = cpu.aesenc512(b0, kk)
@@ -1330,31 +1330,31 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         let mut glo = Simd[u64, 8].splat(0)
         let mut gmid = Simd[u64, 8].splat(0)
         let mut ghi = Simd[u64, 8].splat(0)
-        glo = glo ^ cpu.clmul512(c1, pw.s512[1], 0x11)
-        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[1], 0x00)
-        ghi = ghi ^ cpu.clmul512(c1, pw.s512[1], 0x00)
-        glo = glo ^ cpu.clmul512(c2, pw.s512[2], 0x11)
-        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[2], 0x00)
-        ghi = ghi ^ cpu.clmul512(c2, pw.s512[2], 0x00)
-        glo = glo ^ cpu.clmul512(c3, pw.s512[3], 0x11)
-        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[3], 0x00)
-        ghi = ghi ^ cpu.clmul512(c3, pw.s512[3], 0x00)
-        glo = glo ^ cpu.clmul512(c4, pw.s512[4], 0x11)
-        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[4], 0x00)
-        ghi = ghi ^ cpu.clmul512(c4, pw.s512[4], 0x00)
-        glo = glo ^ cpu.clmul512(c5, pw.s512[5], 0x11)
-        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[5], 0x00)
-        ghi = ghi ^ cpu.clmul512(c5, pw.s512[5], 0x00)
-        glo = glo ^ cpu.clmul512(c6, pw.s512[6], 0x11)
-        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[6], 0x00)
-        ghi = ghi ^ cpu.clmul512(c6, pw.s512[6], 0x00)
-        glo = glo ^ cpu.clmul512(c7, pw.s512[7], 0x11)
-        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[7], 0x00)
-        ghi = ghi ^ cpu.clmul512(c7, pw.s512[7], 0x00)
+        glo = glo ^ cpu.clmul512(c1, pw.get().s512[1], 0x11)
+        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[1], 0x00)
+        ghi = ghi ^ cpu.clmul512(c1, pw.get().s512[1], 0x00)
+        glo = glo ^ cpu.clmul512(c2, pw.get().s512[2], 0x11)
+        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[2], 0x00)
+        ghi = ghi ^ cpu.clmul512(c2, pw.get().s512[2], 0x00)
+        glo = glo ^ cpu.clmul512(c3, pw.get().s512[3], 0x11)
+        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[3], 0x00)
+        ghi = ghi ^ cpu.clmul512(c3, pw.get().s512[3], 0x00)
+        glo = glo ^ cpu.clmul512(c4, pw.get().s512[4], 0x11)
+        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[4], 0x00)
+        ghi = ghi ^ cpu.clmul512(c4, pw.get().s512[4], 0x00)
+        glo = glo ^ cpu.clmul512(c5, pw.get().s512[5], 0x11)
+        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[5], 0x00)
+        ghi = ghi ^ cpu.clmul512(c5, pw.get().s512[5], 0x00)
+        glo = glo ^ cpu.clmul512(c6, pw.get().s512[6], 0x11)
+        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[6], 0x00)
+        ghi = ghi ^ cpu.clmul512(c6, pw.get().s512[6], 0x00)
+        glo = glo ^ cpu.clmul512(c7, pw.get().s512[7], 0x11)
+        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[7], 0x00)
+        ghi = ghi ^ cpu.clmul512(c7, pw.get().s512[7], 0x00)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 8, 8, 8, 8, 8, 8])
-        glo = glo ^ cpu.clmul512(x0, pw.s512[0], 0x11)
-        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[0], 0x00)
-        ghi = ghi ^ cpu.clmul512(x0, pw.s512[0], 0x00)
+        glo = glo ^ cpu.clmul512(x0, pw.get().s512[0], 0x11)
+        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[0], 0x00)
+        ghi = ghi ^ cpu.clmul512(x0, pw.get().s512[0], 0x00)
         let l4 = glo ^ glo.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
         let fl = l4 ^ l4.shuffle([2, 3, 0, 1, 6, 7, 4, 5])
         let m4 = gmid ^ gmid.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
@@ -1381,7 +1381,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     return 512 * turns
 }
 
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(k: Keys, pw: Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn open512(k: sync.Frozen[Keys], pw: sync.Frozen[Powers], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // No whole turn, a message of 256 to 511 bytes, which the tail
     // kernel takes: nothing to do, so no copy of the keys and the
     // powers to make, or to wipe (#1459).
@@ -1397,8 +1397,8 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     // internal/cgen): not by onexit, which cost 260 to 290 instructions
     // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
     // bounds check, aborts the process (SPEC §7.6).
-    let mut rk = k.rk512
-    let rounds = k.rounds
+    let mut rk = k.get().rk512
+    let rounds = k.get().rounds
     // The turns of 32 blocks the low 32 bits of the counter take from
     // here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 32) as int
@@ -1543,9 +1543,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k1)
         b6 = cpu.aesenc512(b6, k1)
         b7 = cpu.aesenc512(b7, k1)
-        glo = glo ^ cpu.clmul512(c1, pw.s512[1], 0x11)
-        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[1], 0x00)
-        ghi = ghi ^ cpu.clmul512(c1, pw.s512[1], 0x00)
+        glo = glo ^ cpu.clmul512(c1, pw.get().s512[1], 0x11)
+        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[1], 0x00)
+        ghi = ghi ^ cpu.clmul512(c1, pw.get().s512[1], 0x00)
         let k2 = rk[2]
         b0 = cpu.aesenc512(b0, k2)
         b1 = cpu.aesenc512(b1, k2)
@@ -1555,9 +1555,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k2)
         b6 = cpu.aesenc512(b6, k2)
         b7 = cpu.aesenc512(b7, k2)
-        glo = glo ^ cpu.clmul512(c2, pw.s512[2], 0x11)
-        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[2], 0x00)
-        ghi = ghi ^ cpu.clmul512(c2, pw.s512[2], 0x00)
+        glo = glo ^ cpu.clmul512(c2, pw.get().s512[2], 0x11)
+        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[2], 0x00)
+        ghi = ghi ^ cpu.clmul512(c2, pw.get().s512[2], 0x00)
         let k3 = rk[3]
         b0 = cpu.aesenc512(b0, k3)
         b1 = cpu.aesenc512(b1, k3)
@@ -1567,9 +1567,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k3)
         b6 = cpu.aesenc512(b6, k3)
         b7 = cpu.aesenc512(b7, k3)
-        glo = glo ^ cpu.clmul512(c3, pw.s512[3], 0x11)
-        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[3], 0x00)
-        ghi = ghi ^ cpu.clmul512(c3, pw.s512[3], 0x00)
+        glo = glo ^ cpu.clmul512(c3, pw.get().s512[3], 0x11)
+        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[3], 0x00)
+        ghi = ghi ^ cpu.clmul512(c3, pw.get().s512[3], 0x00)
         let k4 = rk[4]
         b0 = cpu.aesenc512(b0, k4)
         b1 = cpu.aesenc512(b1, k4)
@@ -1579,9 +1579,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k4)
         b6 = cpu.aesenc512(b6, k4)
         b7 = cpu.aesenc512(b7, k4)
-        glo = glo ^ cpu.clmul512(c4, pw.s512[4], 0x11)
-        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[4], 0x00)
-        ghi = ghi ^ cpu.clmul512(c4, pw.s512[4], 0x00)
+        glo = glo ^ cpu.clmul512(c4, pw.get().s512[4], 0x11)
+        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[4], 0x00)
+        ghi = ghi ^ cpu.clmul512(c4, pw.get().s512[4], 0x00)
         let k5 = rk[5]
         b0 = cpu.aesenc512(b0, k5)
         b1 = cpu.aesenc512(b1, k5)
@@ -1591,9 +1591,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k5)
         b6 = cpu.aesenc512(b6, k5)
         b7 = cpu.aesenc512(b7, k5)
-        glo = glo ^ cpu.clmul512(c5, pw.s512[5], 0x11)
-        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[5], 0x00)
-        ghi = ghi ^ cpu.clmul512(c5, pw.s512[5], 0x00)
+        glo = glo ^ cpu.clmul512(c5, pw.get().s512[5], 0x11)
+        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[5], 0x00)
+        ghi = ghi ^ cpu.clmul512(c5, pw.get().s512[5], 0x00)
         let k6 = rk[6]
         b0 = cpu.aesenc512(b0, k6)
         b1 = cpu.aesenc512(b1, k6)
@@ -1603,9 +1603,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k6)
         b6 = cpu.aesenc512(b6, k6)
         b7 = cpu.aesenc512(b7, k6)
-        glo = glo ^ cpu.clmul512(c6, pw.s512[6], 0x11)
-        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[6], 0x00)
-        ghi = ghi ^ cpu.clmul512(c6, pw.s512[6], 0x00)
+        glo = glo ^ cpu.clmul512(c6, pw.get().s512[6], 0x11)
+        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[6], 0x00)
+        ghi = ghi ^ cpu.clmul512(c6, pw.get().s512[6], 0x00)
         let k7 = rk[7]
         b0 = cpu.aesenc512(b0, k7)
         b1 = cpu.aesenc512(b1, k7)
@@ -1615,9 +1615,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc512(b5, k7)
         b6 = cpu.aesenc512(b6, k7)
         b7 = cpu.aesenc512(b7, k7)
-        glo = glo ^ cpu.clmul512(c7, pw.s512[7], 0x11)
-        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[7], 0x00)
-        ghi = ghi ^ cpu.clmul512(c7, pw.s512[7], 0x00)
+        glo = glo ^ cpu.clmul512(c7, pw.get().s512[7], 0x11)
+        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[7], 0x00)
+        ghi = ghi ^ cpu.clmul512(c7, pw.get().s512[7], 0x00)
         let k8 = rk[8]
         b0 = cpu.aesenc512(b0, k8)
         b1 = cpu.aesenc512(b1, k8)
@@ -1628,9 +1628,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b6 = cpu.aesenc512(b6, k8)
         b7 = cpu.aesenc512(b7, k8)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 8, 8, 8, 8, 8, 8])
-        glo = glo ^ cpu.clmul512(x0, pw.s512[0], 0x11)
-        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[0], 0x00)
-        ghi = ghi ^ cpu.clmul512(x0, pw.s512[0], 0x00)
+        glo = glo ^ cpu.clmul512(x0, pw.get().s512[0], 0x11)
+        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[0], 0x00)
+        ghi = ghi ^ cpu.clmul512(x0, pw.get().s512[0], 0x00)
         for r in 9..rounds {
             let kk = rk[r]
             b0 = cpu.aesenc512(b0, kk)
@@ -2235,31 +2235,31 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         let mut glo = Simd[u64, 8].splat(0)
         let mut gmid = Simd[u64, 8].splat(0)
         let mut ghi = Simd[u64, 8].splat(0)
-        glo = glo ^ cpu.clmul512(c1, pw.s512[1], 0x11)
-        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[1], 0x00)
-        ghi = ghi ^ cpu.clmul512(c1, pw.s512[1], 0x00)
-        glo = glo ^ cpu.clmul512(c2, pw.s512[2], 0x11)
-        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[2], 0x00)
-        ghi = ghi ^ cpu.clmul512(c2, pw.s512[2], 0x00)
-        glo = glo ^ cpu.clmul512(c3, pw.s512[3], 0x11)
-        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[3], 0x00)
-        ghi = ghi ^ cpu.clmul512(c3, pw.s512[3], 0x00)
-        glo = glo ^ cpu.clmul512(c4, pw.s512[4], 0x11)
-        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[4], 0x00)
-        ghi = ghi ^ cpu.clmul512(c4, pw.s512[4], 0x00)
-        glo = glo ^ cpu.clmul512(c5, pw.s512[5], 0x11)
-        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[5], 0x00)
-        ghi = ghi ^ cpu.clmul512(c5, pw.s512[5], 0x00)
-        glo = glo ^ cpu.clmul512(c6, pw.s512[6], 0x11)
-        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[6], 0x00)
-        ghi = ghi ^ cpu.clmul512(c6, pw.s512[6], 0x00)
-        glo = glo ^ cpu.clmul512(c7, pw.s512[7], 0x11)
-        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[7], 0x00)
-        ghi = ghi ^ cpu.clmul512(c7, pw.s512[7], 0x00)
+        glo = glo ^ cpu.clmul512(c1, pw.get().s512[1], 0x11)
+        gmid = gmid ^ cpu.clmul512(c1 ^ c1.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[1], 0x00)
+        ghi = ghi ^ cpu.clmul512(c1, pw.get().s512[1], 0x00)
+        glo = glo ^ cpu.clmul512(c2, pw.get().s512[2], 0x11)
+        gmid = gmid ^ cpu.clmul512(c2 ^ c2.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[2], 0x00)
+        ghi = ghi ^ cpu.clmul512(c2, pw.get().s512[2], 0x00)
+        glo = glo ^ cpu.clmul512(c3, pw.get().s512[3], 0x11)
+        gmid = gmid ^ cpu.clmul512(c3 ^ c3.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[3], 0x00)
+        ghi = ghi ^ cpu.clmul512(c3, pw.get().s512[3], 0x00)
+        glo = glo ^ cpu.clmul512(c4, pw.get().s512[4], 0x11)
+        gmid = gmid ^ cpu.clmul512(c4 ^ c4.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[4], 0x00)
+        ghi = ghi ^ cpu.clmul512(c4, pw.get().s512[4], 0x00)
+        glo = glo ^ cpu.clmul512(c5, pw.get().s512[5], 0x11)
+        gmid = gmid ^ cpu.clmul512(c5 ^ c5.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[5], 0x00)
+        ghi = ghi ^ cpu.clmul512(c5, pw.get().s512[5], 0x00)
+        glo = glo ^ cpu.clmul512(c6, pw.get().s512[6], 0x11)
+        gmid = gmid ^ cpu.clmul512(c6 ^ c6.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[6], 0x00)
+        ghi = ghi ^ cpu.clmul512(c6, pw.get().s512[6], 0x00)
+        glo = glo ^ cpu.clmul512(c7, pw.get().s512[7], 0x11)
+        gmid = gmid ^ cpu.clmul512(c7 ^ c7.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[7], 0x00)
+        ghi = ghi ^ cpu.clmul512(c7, pw.get().s512[7], 0x00)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 8, 8, 8, 8, 8, 8])
-        glo = glo ^ cpu.clmul512(x0, pw.s512[0], 0x11)
-        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.k512[0], 0x00)
-        ghi = ghi ^ cpu.clmul512(x0, pw.s512[0], 0x00)
+        glo = glo ^ cpu.clmul512(x0, pw.get().s512[0], 0x11)
+        gmid = gmid ^ cpu.clmul512(x0 ^ x0.shuffle([1, 0, 3, 2, 5, 4, 7, 6]), pw.get().k512[0], 0x00)
+        ghi = ghi ^ cpu.clmul512(x0, pw.get().s512[0], 0x00)
         let l4 = glo ^ glo.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
         let fl = l4 ^ l4.shuffle([2, 3, 0, 1, 6, 7, 4, 5])
         let m4 = gmid ^ gmid.shuffle([4, 5, 6, 7, 0, 1, 2, 3])
@@ -2286,10 +2286,10 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     return 512 * turns
 }
 
-@cpu("aes", "vaes", "clmul", "vclmul") fn seal256(k: Keys, pw: Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul") fn seal256(k: sync.Frozen[Keys], pw: sync.Frozen[Powers], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // A secret held, so that the scrub zeroes this frame (Held, #1520).
     let held = Held{ b: 0 }
-    let rounds = k.rounds
+    let rounds = k.get().rounds
     // The groups the low 32 bits of the counter take from here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 16) as int
     let mut groups = data.len() / 256
@@ -2316,17 +2316,17 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     // for a variable one, rk[r], and at -O0 and in the fast build it is
     // made, in this frame, which the scrub zeroes. rounds is public, 10,
     // 12 or 14.
-    let k0 = k.rk256[0]
-    let k1 = k.rk256[1]
-    let k2 = k.rk256[2]
-    let k3 = k.rk256[3]
-    let k4 = k.rk256[4]
-    let k5 = k.rk256[5]
-    let k6 = k.rk256[6]
-    let k7 = k.rk256[7]
-    let k8 = k.rk256[8]
-    let k9 = k.rk256[9]
-    let kl = if rounds == 10 { k.rk256[10] } else if rounds == 12 { k.rk256[12] } else { k.rk256[14] }
+    let k0 = k.get().rk256[0]
+    let k1 = k.get().rk256[1]
+    let k2 = k.get().rk256[2]
+    let k3 = k.get().rk256[3]
+    let k4 = k.get().rk256[4]
+    let k5 = k.get().rk256[5]
+    let k6 = k.get().rk256[6]
+    let k7 = k.get().rk256[7]
+    let k8 = k.get().rk256[8]
+    let k9 = k.get().rk256[9]
+    let kl = if rounds == 10 { k.get().rk256[10] } else if rounds == 12 { k.get().rk256[12] } else { k.get().rk256[14] }
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut c0 = Simd[u64, 4].splat(0)
     let mut c1 = Simd[u64, 4].splat(0)
@@ -2405,9 +2405,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k1)
         b6 = cpu.aesenc256(b6, k1)
         b7 = cpu.aesenc256(b7, k1)
-        glo = glo ^ cpu.clmul256(x0, pw.p256[0], 0x11)
-        gmid = gmid ^ cpu.clmul256(x0, pw.p256[0], 0x01) ^ cpu.clmul256(x0, pw.p256[0], 0x10)
-        ghi = ghi ^ cpu.clmul256(x0, pw.p256[0], 0x00)
+        glo = glo ^ cpu.clmul256(x0, pw.get().p256[0], 0x11)
+        gmid = gmid ^ cpu.clmul256(x0, pw.get().p256[0], 0x01) ^ cpu.clmul256(x0, pw.get().p256[0], 0x10)
+        ghi = ghi ^ cpu.clmul256(x0, pw.get().p256[0], 0x00)
         b0 = cpu.aesenc256(b0, k2)
         b1 = cpu.aesenc256(b1, k2)
         b2 = cpu.aesenc256(b2, k2)
@@ -2416,9 +2416,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k2)
         b6 = cpu.aesenc256(b6, k2)
         b7 = cpu.aesenc256(b7, k2)
-        glo = glo ^ cpu.clmul256(c1, pw.p256[1], 0x11)
-        gmid = gmid ^ cpu.clmul256(c1, pw.p256[1], 0x01) ^ cpu.clmul256(c1, pw.p256[1], 0x10)
-        ghi = ghi ^ cpu.clmul256(c1, pw.p256[1], 0x00)
+        glo = glo ^ cpu.clmul256(c1, pw.get().p256[1], 0x11)
+        gmid = gmid ^ cpu.clmul256(c1, pw.get().p256[1], 0x01) ^ cpu.clmul256(c1, pw.get().p256[1], 0x10)
+        ghi = ghi ^ cpu.clmul256(c1, pw.get().p256[1], 0x00)
         b0 = cpu.aesenc256(b0, k3)
         b1 = cpu.aesenc256(b1, k3)
         b2 = cpu.aesenc256(b2, k3)
@@ -2427,9 +2427,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k3)
         b6 = cpu.aesenc256(b6, k3)
         b7 = cpu.aesenc256(b7, k3)
-        glo = glo ^ cpu.clmul256(c2, pw.p256[2], 0x11)
-        gmid = gmid ^ cpu.clmul256(c2, pw.p256[2], 0x01) ^ cpu.clmul256(c2, pw.p256[2], 0x10)
-        ghi = ghi ^ cpu.clmul256(c2, pw.p256[2], 0x00)
+        glo = glo ^ cpu.clmul256(c2, pw.get().p256[2], 0x11)
+        gmid = gmid ^ cpu.clmul256(c2, pw.get().p256[2], 0x01) ^ cpu.clmul256(c2, pw.get().p256[2], 0x10)
+        ghi = ghi ^ cpu.clmul256(c2, pw.get().p256[2], 0x00)
         b0 = cpu.aesenc256(b0, k4)
         b1 = cpu.aesenc256(b1, k4)
         b2 = cpu.aesenc256(b2, k4)
@@ -2438,9 +2438,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k4)
         b6 = cpu.aesenc256(b6, k4)
         b7 = cpu.aesenc256(b7, k4)
-        glo = glo ^ cpu.clmul256(c3, pw.p256[3], 0x11)
-        gmid = gmid ^ cpu.clmul256(c3, pw.p256[3], 0x01) ^ cpu.clmul256(c3, pw.p256[3], 0x10)
-        ghi = ghi ^ cpu.clmul256(c3, pw.p256[3], 0x00)
+        glo = glo ^ cpu.clmul256(c3, pw.get().p256[3], 0x11)
+        gmid = gmid ^ cpu.clmul256(c3, pw.get().p256[3], 0x01) ^ cpu.clmul256(c3, pw.get().p256[3], 0x10)
+        ghi = ghi ^ cpu.clmul256(c3, pw.get().p256[3], 0x00)
         b0 = cpu.aesenc256(b0, k5)
         b1 = cpu.aesenc256(b1, k5)
         b2 = cpu.aesenc256(b2, k5)
@@ -2449,9 +2449,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k5)
         b6 = cpu.aesenc256(b6, k5)
         b7 = cpu.aesenc256(b7, k5)
-        glo = glo ^ cpu.clmul256(c4, pw.p256[4], 0x11)
-        gmid = gmid ^ cpu.clmul256(c4, pw.p256[4], 0x01) ^ cpu.clmul256(c4, pw.p256[4], 0x10)
-        ghi = ghi ^ cpu.clmul256(c4, pw.p256[4], 0x00)
+        glo = glo ^ cpu.clmul256(c4, pw.get().p256[4], 0x11)
+        gmid = gmid ^ cpu.clmul256(c4, pw.get().p256[4], 0x01) ^ cpu.clmul256(c4, pw.get().p256[4], 0x10)
+        ghi = ghi ^ cpu.clmul256(c4, pw.get().p256[4], 0x00)
         b0 = cpu.aesenc256(b0, k6)
         b1 = cpu.aesenc256(b1, k6)
         b2 = cpu.aesenc256(b2, k6)
@@ -2460,9 +2460,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k6)
         b6 = cpu.aesenc256(b6, k6)
         b7 = cpu.aesenc256(b7, k6)
-        glo = glo ^ cpu.clmul256(c5, pw.p256[5], 0x11)
-        gmid = gmid ^ cpu.clmul256(c5, pw.p256[5], 0x01) ^ cpu.clmul256(c5, pw.p256[5], 0x10)
-        ghi = ghi ^ cpu.clmul256(c5, pw.p256[5], 0x00)
+        glo = glo ^ cpu.clmul256(c5, pw.get().p256[5], 0x11)
+        gmid = gmid ^ cpu.clmul256(c5, pw.get().p256[5], 0x01) ^ cpu.clmul256(c5, pw.get().p256[5], 0x10)
+        ghi = ghi ^ cpu.clmul256(c5, pw.get().p256[5], 0x00)
         b0 = cpu.aesenc256(b0, k7)
         b1 = cpu.aesenc256(b1, k7)
         b2 = cpu.aesenc256(b2, k7)
@@ -2471,9 +2471,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k7)
         b6 = cpu.aesenc256(b6, k7)
         b7 = cpu.aesenc256(b7, k7)
-        glo = glo ^ cpu.clmul256(c6, pw.p256[6], 0x11)
-        gmid = gmid ^ cpu.clmul256(c6, pw.p256[6], 0x01) ^ cpu.clmul256(c6, pw.p256[6], 0x10)
-        ghi = ghi ^ cpu.clmul256(c6, pw.p256[6], 0x00)
+        glo = glo ^ cpu.clmul256(c6, pw.get().p256[6], 0x11)
+        gmid = gmid ^ cpu.clmul256(c6, pw.get().p256[6], 0x01) ^ cpu.clmul256(c6, pw.get().p256[6], 0x10)
+        ghi = ghi ^ cpu.clmul256(c6, pw.get().p256[6], 0x00)
         b0 = cpu.aesenc256(b0, k8)
         b1 = cpu.aesenc256(b1, k8)
         b2 = cpu.aesenc256(b2, k8)
@@ -2482,9 +2482,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k8)
         b6 = cpu.aesenc256(b6, k8)
         b7 = cpu.aesenc256(b7, k8)
-        glo = glo ^ cpu.clmul256(c7, pw.p256[7], 0x11)
-        gmid = gmid ^ cpu.clmul256(c7, pw.p256[7], 0x01) ^ cpu.clmul256(c7, pw.p256[7], 0x10)
-        ghi = ghi ^ cpu.clmul256(c7, pw.p256[7], 0x00)
+        glo = glo ^ cpu.clmul256(c7, pw.get().p256[7], 0x11)
+        gmid = gmid ^ cpu.clmul256(c7, pw.get().p256[7], 0x01) ^ cpu.clmul256(c7, pw.get().p256[7], 0x10)
+        ghi = ghi ^ cpu.clmul256(c7, pw.get().p256[7], 0x00)
         b0 = cpu.aesenc256(b0, k9)
         b1 = cpu.aesenc256(b1, k9)
         b2 = cpu.aesenc256(b2, k9)
@@ -2494,7 +2494,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b6 = cpu.aesenc256(b6, k9)
         b7 = cpu.aesenc256(b7, k9)
         if rounds > 10 {
-            let k10 = k.rk256[10]
+            let k10 = k.get().rk256[10]
             b0 = cpu.aesenc256(b0, k10)
             b1 = cpu.aesenc256(b1, k10)
             b2 = cpu.aesenc256(b2, k10)
@@ -2503,7 +2503,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
             b5 = cpu.aesenc256(b5, k10)
             b6 = cpu.aesenc256(b6, k10)
             b7 = cpu.aesenc256(b7, k10)
-            let k11 = k.rk256[11]
+            let k11 = k.get().rk256[11]
             b0 = cpu.aesenc256(b0, k11)
             b1 = cpu.aesenc256(b1, k11)
             b2 = cpu.aesenc256(b2, k11)
@@ -2514,7 +2514,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
             b7 = cpu.aesenc256(b7, k11)
         }
         if rounds > 12 {
-            let k12 = k.rk256[12]
+            let k12 = k.get().rk256[12]
             b0 = cpu.aesenc256(b0, k12)
             b1 = cpu.aesenc256(b1, k12)
             b2 = cpu.aesenc256(b2, k12)
@@ -2523,7 +2523,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
             b5 = cpu.aesenc256(b5, k12)
             b6 = cpu.aesenc256(b6, k12)
             b7 = cpu.aesenc256(b7, k12)
-            let k13 = k.rk256[13]
+            let k13 = k.get().rk256[13]
             b0 = cpu.aesenc256(b0, k13)
             b1 = cpu.aesenc256(b1, k13)
             b2 = cpu.aesenc256(b2, k13)
@@ -2626,30 +2626,30 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         let mut gmid = Simd[u64, 4].splat(0)
         let mut ghi = Simd[u64, 4].splat(0)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 2, 2])
-        glo = glo ^ cpu.clmul256(x0, pw.p256[0], 0x11)
-        gmid = gmid ^ cpu.clmul256(x0, pw.p256[0], 0x01) ^ cpu.clmul256(x0, pw.p256[0], 0x10)
-        ghi = ghi ^ cpu.clmul256(x0, pw.p256[0], 0x00)
-        glo = glo ^ cpu.clmul256(c1, pw.p256[1], 0x11)
-        gmid = gmid ^ cpu.clmul256(c1, pw.p256[1], 0x01) ^ cpu.clmul256(c1, pw.p256[1], 0x10)
-        ghi = ghi ^ cpu.clmul256(c1, pw.p256[1], 0x00)
-        glo = glo ^ cpu.clmul256(c2, pw.p256[2], 0x11)
-        gmid = gmid ^ cpu.clmul256(c2, pw.p256[2], 0x01) ^ cpu.clmul256(c2, pw.p256[2], 0x10)
-        ghi = ghi ^ cpu.clmul256(c2, pw.p256[2], 0x00)
-        glo = glo ^ cpu.clmul256(c3, pw.p256[3], 0x11)
-        gmid = gmid ^ cpu.clmul256(c3, pw.p256[3], 0x01) ^ cpu.clmul256(c3, pw.p256[3], 0x10)
-        ghi = ghi ^ cpu.clmul256(c3, pw.p256[3], 0x00)
-        glo = glo ^ cpu.clmul256(c4, pw.p256[4], 0x11)
-        gmid = gmid ^ cpu.clmul256(c4, pw.p256[4], 0x01) ^ cpu.clmul256(c4, pw.p256[4], 0x10)
-        ghi = ghi ^ cpu.clmul256(c4, pw.p256[4], 0x00)
-        glo = glo ^ cpu.clmul256(c5, pw.p256[5], 0x11)
-        gmid = gmid ^ cpu.clmul256(c5, pw.p256[5], 0x01) ^ cpu.clmul256(c5, pw.p256[5], 0x10)
-        ghi = ghi ^ cpu.clmul256(c5, pw.p256[5], 0x00)
-        glo = glo ^ cpu.clmul256(c6, pw.p256[6], 0x11)
-        gmid = gmid ^ cpu.clmul256(c6, pw.p256[6], 0x01) ^ cpu.clmul256(c6, pw.p256[6], 0x10)
-        ghi = ghi ^ cpu.clmul256(c6, pw.p256[6], 0x00)
-        glo = glo ^ cpu.clmul256(c7, pw.p256[7], 0x11)
-        gmid = gmid ^ cpu.clmul256(c7, pw.p256[7], 0x01) ^ cpu.clmul256(c7, pw.p256[7], 0x10)
-        ghi = ghi ^ cpu.clmul256(c7, pw.p256[7], 0x00)
+        glo = glo ^ cpu.clmul256(x0, pw.get().p256[0], 0x11)
+        gmid = gmid ^ cpu.clmul256(x0, pw.get().p256[0], 0x01) ^ cpu.clmul256(x0, pw.get().p256[0], 0x10)
+        ghi = ghi ^ cpu.clmul256(x0, pw.get().p256[0], 0x00)
+        glo = glo ^ cpu.clmul256(c1, pw.get().p256[1], 0x11)
+        gmid = gmid ^ cpu.clmul256(c1, pw.get().p256[1], 0x01) ^ cpu.clmul256(c1, pw.get().p256[1], 0x10)
+        ghi = ghi ^ cpu.clmul256(c1, pw.get().p256[1], 0x00)
+        glo = glo ^ cpu.clmul256(c2, pw.get().p256[2], 0x11)
+        gmid = gmid ^ cpu.clmul256(c2, pw.get().p256[2], 0x01) ^ cpu.clmul256(c2, pw.get().p256[2], 0x10)
+        ghi = ghi ^ cpu.clmul256(c2, pw.get().p256[2], 0x00)
+        glo = glo ^ cpu.clmul256(c3, pw.get().p256[3], 0x11)
+        gmid = gmid ^ cpu.clmul256(c3, pw.get().p256[3], 0x01) ^ cpu.clmul256(c3, pw.get().p256[3], 0x10)
+        ghi = ghi ^ cpu.clmul256(c3, pw.get().p256[3], 0x00)
+        glo = glo ^ cpu.clmul256(c4, pw.get().p256[4], 0x11)
+        gmid = gmid ^ cpu.clmul256(c4, pw.get().p256[4], 0x01) ^ cpu.clmul256(c4, pw.get().p256[4], 0x10)
+        ghi = ghi ^ cpu.clmul256(c4, pw.get().p256[4], 0x00)
+        glo = glo ^ cpu.clmul256(c5, pw.get().p256[5], 0x11)
+        gmid = gmid ^ cpu.clmul256(c5, pw.get().p256[5], 0x01) ^ cpu.clmul256(c5, pw.get().p256[5], 0x10)
+        ghi = ghi ^ cpu.clmul256(c5, pw.get().p256[5], 0x00)
+        glo = glo ^ cpu.clmul256(c6, pw.get().p256[6], 0x11)
+        gmid = gmid ^ cpu.clmul256(c6, pw.get().p256[6], 0x01) ^ cpu.clmul256(c6, pw.get().p256[6], 0x10)
+        ghi = ghi ^ cpu.clmul256(c6, pw.get().p256[6], 0x00)
+        glo = glo ^ cpu.clmul256(c7, pw.get().p256[7], 0x11)
+        gmid = gmid ^ cpu.clmul256(c7, pw.get().p256[7], 0x01) ^ cpu.clmul256(c7, pw.get().p256[7], 0x10)
+        ghi = ghi ^ cpu.clmul256(c7, pw.get().p256[7], 0x00)
         let fl = glo.shuffle([0, 1]) ^ glo.shuffle([2, 3])
         let fm = gmid.shuffle([0, 1]) ^ gmid.shuffle([2, 3])
         let fh = ghi.shuffle([0, 1]) ^ ghi.shuffle([2, 3])
@@ -2666,10 +2666,10 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     return 256 * groups
 }
 
-@cpu("aes", "vaes", "clmul", "vclmul") fn open256(k: Keys, pw: Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul") fn open256(k: sync.Frozen[Keys], pw: sync.Frozen[Powers], hi: u64, lo0: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     // A secret held, so that the scrub zeroes this frame (Held, #1520).
     let held = Held{ b: 0 }
-    let rounds = k.rounds
+    let rounds = k.get().rounds
     // The groups the low 32 bits of the counter take from here.
     let room = ((0x1_0000_0000 - (lo0 & 0xFFFF_FFFF)) / 16) as int
     let mut groups = data.len() / 256
@@ -2696,17 +2696,17 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
     // for a variable one, rk[r], and at -O0 and in the fast build it is
     // made, in this frame, which the scrub zeroes. rounds is public, 10,
     // 12 or 14.
-    let k0 = k.rk256[0]
-    let k1 = k.rk256[1]
-    let k2 = k.rk256[2]
-    let k3 = k.rk256[3]
-    let k4 = k.rk256[4]
-    let k5 = k.rk256[5]
-    let k6 = k.rk256[6]
-    let k7 = k.rk256[7]
-    let k8 = k.rk256[8]
-    let k9 = k.rk256[9]
-    let kl = if rounds == 10 { k.rk256[10] } else if rounds == 12 { k.rk256[12] } else { k.rk256[14] }
+    let k0 = k.get().rk256[0]
+    let k1 = k.get().rk256[1]
+    let k2 = k.get().rk256[2]
+    let k3 = k.get().rk256[3]
+    let k4 = k.get().rk256[4]
+    let k5 = k.get().rk256[5]
+    let k6 = k.get().rk256[6]
+    let k7 = k.get().rk256[7]
+    let k8 = k.get().rk256[8]
+    let k9 = k.get().rk256[9]
+    let kl = if rounds == 10 { k.get().rk256[10] } else if rounds == 12 { k.get().rk256[12] } else { k.get().rk256[14] }
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut c0 = Simd[u64, 4].splat(0)
     let mut c1 = Simd[u64, 4].splat(0)
@@ -2785,9 +2785,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k1)
         b6 = cpu.aesenc256(b6, k1)
         b7 = cpu.aesenc256(b7, k1)
-        glo = glo ^ cpu.clmul256(x0, pw.p256[0], 0x11)
-        gmid = gmid ^ cpu.clmul256(x0, pw.p256[0], 0x01) ^ cpu.clmul256(x0, pw.p256[0], 0x10)
-        ghi = ghi ^ cpu.clmul256(x0, pw.p256[0], 0x00)
+        glo = glo ^ cpu.clmul256(x0, pw.get().p256[0], 0x11)
+        gmid = gmid ^ cpu.clmul256(x0, pw.get().p256[0], 0x01) ^ cpu.clmul256(x0, pw.get().p256[0], 0x10)
+        ghi = ghi ^ cpu.clmul256(x0, pw.get().p256[0], 0x00)
         b0 = cpu.aesenc256(b0, k2)
         b1 = cpu.aesenc256(b1, k2)
         b2 = cpu.aesenc256(b2, k2)
@@ -2796,9 +2796,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k2)
         b6 = cpu.aesenc256(b6, k2)
         b7 = cpu.aesenc256(b7, k2)
-        glo = glo ^ cpu.clmul256(c1, pw.p256[1], 0x11)
-        gmid = gmid ^ cpu.clmul256(c1, pw.p256[1], 0x01) ^ cpu.clmul256(c1, pw.p256[1], 0x10)
-        ghi = ghi ^ cpu.clmul256(c1, pw.p256[1], 0x00)
+        glo = glo ^ cpu.clmul256(c1, pw.get().p256[1], 0x11)
+        gmid = gmid ^ cpu.clmul256(c1, pw.get().p256[1], 0x01) ^ cpu.clmul256(c1, pw.get().p256[1], 0x10)
+        ghi = ghi ^ cpu.clmul256(c1, pw.get().p256[1], 0x00)
         b0 = cpu.aesenc256(b0, k3)
         b1 = cpu.aesenc256(b1, k3)
         b2 = cpu.aesenc256(b2, k3)
@@ -2807,9 +2807,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k3)
         b6 = cpu.aesenc256(b6, k3)
         b7 = cpu.aesenc256(b7, k3)
-        glo = glo ^ cpu.clmul256(c2, pw.p256[2], 0x11)
-        gmid = gmid ^ cpu.clmul256(c2, pw.p256[2], 0x01) ^ cpu.clmul256(c2, pw.p256[2], 0x10)
-        ghi = ghi ^ cpu.clmul256(c2, pw.p256[2], 0x00)
+        glo = glo ^ cpu.clmul256(c2, pw.get().p256[2], 0x11)
+        gmid = gmid ^ cpu.clmul256(c2, pw.get().p256[2], 0x01) ^ cpu.clmul256(c2, pw.get().p256[2], 0x10)
+        ghi = ghi ^ cpu.clmul256(c2, pw.get().p256[2], 0x00)
         b0 = cpu.aesenc256(b0, k4)
         b1 = cpu.aesenc256(b1, k4)
         b2 = cpu.aesenc256(b2, k4)
@@ -2818,9 +2818,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k4)
         b6 = cpu.aesenc256(b6, k4)
         b7 = cpu.aesenc256(b7, k4)
-        glo = glo ^ cpu.clmul256(c3, pw.p256[3], 0x11)
-        gmid = gmid ^ cpu.clmul256(c3, pw.p256[3], 0x01) ^ cpu.clmul256(c3, pw.p256[3], 0x10)
-        ghi = ghi ^ cpu.clmul256(c3, pw.p256[3], 0x00)
+        glo = glo ^ cpu.clmul256(c3, pw.get().p256[3], 0x11)
+        gmid = gmid ^ cpu.clmul256(c3, pw.get().p256[3], 0x01) ^ cpu.clmul256(c3, pw.get().p256[3], 0x10)
+        ghi = ghi ^ cpu.clmul256(c3, pw.get().p256[3], 0x00)
         b0 = cpu.aesenc256(b0, k5)
         b1 = cpu.aesenc256(b1, k5)
         b2 = cpu.aesenc256(b2, k5)
@@ -2829,9 +2829,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k5)
         b6 = cpu.aesenc256(b6, k5)
         b7 = cpu.aesenc256(b7, k5)
-        glo = glo ^ cpu.clmul256(c4, pw.p256[4], 0x11)
-        gmid = gmid ^ cpu.clmul256(c4, pw.p256[4], 0x01) ^ cpu.clmul256(c4, pw.p256[4], 0x10)
-        ghi = ghi ^ cpu.clmul256(c4, pw.p256[4], 0x00)
+        glo = glo ^ cpu.clmul256(c4, pw.get().p256[4], 0x11)
+        gmid = gmid ^ cpu.clmul256(c4, pw.get().p256[4], 0x01) ^ cpu.clmul256(c4, pw.get().p256[4], 0x10)
+        ghi = ghi ^ cpu.clmul256(c4, pw.get().p256[4], 0x00)
         b0 = cpu.aesenc256(b0, k6)
         b1 = cpu.aesenc256(b1, k6)
         b2 = cpu.aesenc256(b2, k6)
@@ -2840,9 +2840,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k6)
         b6 = cpu.aesenc256(b6, k6)
         b7 = cpu.aesenc256(b7, k6)
-        glo = glo ^ cpu.clmul256(c5, pw.p256[5], 0x11)
-        gmid = gmid ^ cpu.clmul256(c5, pw.p256[5], 0x01) ^ cpu.clmul256(c5, pw.p256[5], 0x10)
-        ghi = ghi ^ cpu.clmul256(c5, pw.p256[5], 0x00)
+        glo = glo ^ cpu.clmul256(c5, pw.get().p256[5], 0x11)
+        gmid = gmid ^ cpu.clmul256(c5, pw.get().p256[5], 0x01) ^ cpu.clmul256(c5, pw.get().p256[5], 0x10)
+        ghi = ghi ^ cpu.clmul256(c5, pw.get().p256[5], 0x00)
         b0 = cpu.aesenc256(b0, k7)
         b1 = cpu.aesenc256(b1, k7)
         b2 = cpu.aesenc256(b2, k7)
@@ -2851,9 +2851,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k7)
         b6 = cpu.aesenc256(b6, k7)
         b7 = cpu.aesenc256(b7, k7)
-        glo = glo ^ cpu.clmul256(c6, pw.p256[6], 0x11)
-        gmid = gmid ^ cpu.clmul256(c6, pw.p256[6], 0x01) ^ cpu.clmul256(c6, pw.p256[6], 0x10)
-        ghi = ghi ^ cpu.clmul256(c6, pw.p256[6], 0x00)
+        glo = glo ^ cpu.clmul256(c6, pw.get().p256[6], 0x11)
+        gmid = gmid ^ cpu.clmul256(c6, pw.get().p256[6], 0x01) ^ cpu.clmul256(c6, pw.get().p256[6], 0x10)
+        ghi = ghi ^ cpu.clmul256(c6, pw.get().p256[6], 0x00)
         b0 = cpu.aesenc256(b0, k8)
         b1 = cpu.aesenc256(b1, k8)
         b2 = cpu.aesenc256(b2, k8)
@@ -2862,9 +2862,9 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b5 = cpu.aesenc256(b5, k8)
         b6 = cpu.aesenc256(b6, k8)
         b7 = cpu.aesenc256(b7, k8)
-        glo = glo ^ cpu.clmul256(c7, pw.p256[7], 0x11)
-        gmid = gmid ^ cpu.clmul256(c7, pw.p256[7], 0x01) ^ cpu.clmul256(c7, pw.p256[7], 0x10)
-        ghi = ghi ^ cpu.clmul256(c7, pw.p256[7], 0x00)
+        glo = glo ^ cpu.clmul256(c7, pw.get().p256[7], 0x11)
+        gmid = gmid ^ cpu.clmul256(c7, pw.get().p256[7], 0x01) ^ cpu.clmul256(c7, pw.get().p256[7], 0x10)
+        ghi = ghi ^ cpu.clmul256(c7, pw.get().p256[7], 0x00)
         b0 = cpu.aesenc256(b0, k9)
         b1 = cpu.aesenc256(b1, k9)
         b2 = cpu.aesenc256(b2, k9)
@@ -2874,7 +2874,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         b6 = cpu.aesenc256(b6, k9)
         b7 = cpu.aesenc256(b7, k9)
         if rounds > 10 {
-            let k10 = k.rk256[10]
+            let k10 = k.get().rk256[10]
             b0 = cpu.aesenc256(b0, k10)
             b1 = cpu.aesenc256(b1, k10)
             b2 = cpu.aesenc256(b2, k10)
@@ -2883,7 +2883,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
             b5 = cpu.aesenc256(b5, k10)
             b6 = cpu.aesenc256(b6, k10)
             b7 = cpu.aesenc256(b7, k10)
-            let k11 = k.rk256[11]
+            let k11 = k.get().rk256[11]
             b0 = cpu.aesenc256(b0, k11)
             b1 = cpu.aesenc256(b1, k11)
             b2 = cpu.aesenc256(b2, k11)
@@ -2894,7 +2894,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
             b7 = cpu.aesenc256(b7, k11)
         }
         if rounds > 12 {
-            let k12 = k.rk256[12]
+            let k12 = k.get().rk256[12]
             b0 = cpu.aesenc256(b0, k12)
             b1 = cpu.aesenc256(b1, k12)
             b2 = cpu.aesenc256(b2, k12)
@@ -2903,7 +2903,7 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
             b5 = cpu.aesenc256(b5, k12)
             b6 = cpu.aesenc256(b6, k12)
             b7 = cpu.aesenc256(b7, k12)
-            let k13 = k.rk256[13]
+            let k13 = k.get().rk256[13]
             b0 = cpu.aesenc256(b0, k13)
             b1 = cpu.aesenc256(b1, k13)
             b2 = cpu.aesenc256(b2, k13)
@@ -3006,30 +3006,30 @@ pub fn gcm(k: Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: s
         let mut gmid = Simd[u64, 4].splat(0)
         let mut ghi = Simd[u64, 4].splat(0)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 2, 2])
-        glo = glo ^ cpu.clmul256(x0, pw.p256[0], 0x11)
-        gmid = gmid ^ cpu.clmul256(x0, pw.p256[0], 0x01) ^ cpu.clmul256(x0, pw.p256[0], 0x10)
-        ghi = ghi ^ cpu.clmul256(x0, pw.p256[0], 0x00)
-        glo = glo ^ cpu.clmul256(c1, pw.p256[1], 0x11)
-        gmid = gmid ^ cpu.clmul256(c1, pw.p256[1], 0x01) ^ cpu.clmul256(c1, pw.p256[1], 0x10)
-        ghi = ghi ^ cpu.clmul256(c1, pw.p256[1], 0x00)
-        glo = glo ^ cpu.clmul256(c2, pw.p256[2], 0x11)
-        gmid = gmid ^ cpu.clmul256(c2, pw.p256[2], 0x01) ^ cpu.clmul256(c2, pw.p256[2], 0x10)
-        ghi = ghi ^ cpu.clmul256(c2, pw.p256[2], 0x00)
-        glo = glo ^ cpu.clmul256(c3, pw.p256[3], 0x11)
-        gmid = gmid ^ cpu.clmul256(c3, pw.p256[3], 0x01) ^ cpu.clmul256(c3, pw.p256[3], 0x10)
-        ghi = ghi ^ cpu.clmul256(c3, pw.p256[3], 0x00)
-        glo = glo ^ cpu.clmul256(c4, pw.p256[4], 0x11)
-        gmid = gmid ^ cpu.clmul256(c4, pw.p256[4], 0x01) ^ cpu.clmul256(c4, pw.p256[4], 0x10)
-        ghi = ghi ^ cpu.clmul256(c4, pw.p256[4], 0x00)
-        glo = glo ^ cpu.clmul256(c5, pw.p256[5], 0x11)
-        gmid = gmid ^ cpu.clmul256(c5, pw.p256[5], 0x01) ^ cpu.clmul256(c5, pw.p256[5], 0x10)
-        ghi = ghi ^ cpu.clmul256(c5, pw.p256[5], 0x00)
-        glo = glo ^ cpu.clmul256(c6, pw.p256[6], 0x11)
-        gmid = gmid ^ cpu.clmul256(c6, pw.p256[6], 0x01) ^ cpu.clmul256(c6, pw.p256[6], 0x10)
-        ghi = ghi ^ cpu.clmul256(c6, pw.p256[6], 0x00)
-        glo = glo ^ cpu.clmul256(c7, pw.p256[7], 0x11)
-        gmid = gmid ^ cpu.clmul256(c7, pw.p256[7], 0x01) ^ cpu.clmul256(c7, pw.p256[7], 0x10)
-        ghi = ghi ^ cpu.clmul256(c7, pw.p256[7], 0x00)
+        glo = glo ^ cpu.clmul256(x0, pw.get().p256[0], 0x11)
+        gmid = gmid ^ cpu.clmul256(x0, pw.get().p256[0], 0x01) ^ cpu.clmul256(x0, pw.get().p256[0], 0x10)
+        ghi = ghi ^ cpu.clmul256(x0, pw.get().p256[0], 0x00)
+        glo = glo ^ cpu.clmul256(c1, pw.get().p256[1], 0x11)
+        gmid = gmid ^ cpu.clmul256(c1, pw.get().p256[1], 0x01) ^ cpu.clmul256(c1, pw.get().p256[1], 0x10)
+        ghi = ghi ^ cpu.clmul256(c1, pw.get().p256[1], 0x00)
+        glo = glo ^ cpu.clmul256(c2, pw.get().p256[2], 0x11)
+        gmid = gmid ^ cpu.clmul256(c2, pw.get().p256[2], 0x01) ^ cpu.clmul256(c2, pw.get().p256[2], 0x10)
+        ghi = ghi ^ cpu.clmul256(c2, pw.get().p256[2], 0x00)
+        glo = glo ^ cpu.clmul256(c3, pw.get().p256[3], 0x11)
+        gmid = gmid ^ cpu.clmul256(c3, pw.get().p256[3], 0x01) ^ cpu.clmul256(c3, pw.get().p256[3], 0x10)
+        ghi = ghi ^ cpu.clmul256(c3, pw.get().p256[3], 0x00)
+        glo = glo ^ cpu.clmul256(c4, pw.get().p256[4], 0x11)
+        gmid = gmid ^ cpu.clmul256(c4, pw.get().p256[4], 0x01) ^ cpu.clmul256(c4, pw.get().p256[4], 0x10)
+        ghi = ghi ^ cpu.clmul256(c4, pw.get().p256[4], 0x00)
+        glo = glo ^ cpu.clmul256(c5, pw.get().p256[5], 0x11)
+        gmid = gmid ^ cpu.clmul256(c5, pw.get().p256[5], 0x01) ^ cpu.clmul256(c5, pw.get().p256[5], 0x10)
+        ghi = ghi ^ cpu.clmul256(c5, pw.get().p256[5], 0x00)
+        glo = glo ^ cpu.clmul256(c6, pw.get().p256[6], 0x11)
+        gmid = gmid ^ cpu.clmul256(c6, pw.get().p256[6], 0x01) ^ cpu.clmul256(c6, pw.get().p256[6], 0x10)
+        ghi = ghi ^ cpu.clmul256(c6, pw.get().p256[6], 0x00)
+        glo = glo ^ cpu.clmul256(c7, pw.get().p256[7], 0x11)
+        gmid = gmid ^ cpu.clmul256(c7, pw.get().p256[7], 0x01) ^ cpu.clmul256(c7, pw.get().p256[7], 0x10)
+        ghi = ghi ^ cpu.clmul256(c7, pw.get().p256[7], 0x00)
         let fl = glo.shuffle([0, 1]) ^ glo.shuffle([2, 3])
         let fm = gmid.shuffle([0, 1]) ^ gmid.shuffle([2, 3])
         let fh = ghi.shuffle([0, 1]) ^ ghi.shuffle([2, 3])
@@ -3441,7 +3441,7 @@ let ones_then_zeros: [32]u8 = [
 /// encrypted and appended to out, its last block partial, on the widest
 /// instructions the CPU has; false, and nothing done, where it has no
 /// AES instructions at all.
-pub fn ctr32le(k: Keys, block: string, data: string, out: mut string) -> bool {
+pub fn ctr32le(k: sync.Frozen[Keys], block: string, data: string, out: mut string) -> bool {
     if !cpu.aes() { return false }
     let mut c = binary.u32_le(block, 0)
     let r1 = binary.u32_le(block, 4)
@@ -3449,12 +3449,12 @@ pub fn ctr32le(k: Keys, block: string, data: string, out: mut string) -> bool {
     let r3 = binary.u32_le(block, 12)
     let mut at: int = 0
     if cpu.vaes() && cpu.avx512() {
-        at = ctrle512(k.rk512, k.rounds, c, r1, r2, r3, data, &out)
+        at = ctrle512(k.get().rk512, k.get().rounds, c, r1, r2, r3, data, &out)
     } else if cpu.vaes() {
-        at = ctrle256(k.rk256, k.rounds, c, r1, r2, r3, data, &out)
+        at = ctrle256(k.get().rk256, k.get().rounds, c, r1, r2, r3, data, &out)
     }
     c = u32.wrapping_add(c, u32.truncate(at / 16))
-    ctrle128(k.rk128, k.rounds, c, r1, r2, r3, data, at, &out)
+    ctrle128(k.get().rk128, k.get().rounds, c, r1, r2, r3, data, at, &out)
     return true
 }
 
@@ -3660,7 +3660,7 @@ let ones64: [64]u8 = [
 // its length comes back; nothing is done, and 0 comes back, where the
 // low 32 bits of the counter would wrap within it. The length, which is
 // public, chooses everything that differs between two tails.
-@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn tail512(k: Keys, pw: Powers, hi: u64, lo0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
+@cpu("aes", "vaes", "clmul", "vclmul", "avx512") fn tail512(k: sync.Frozen[Keys], pw: sync.Frozen[Powers], hi: u64, lo0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool) -> int {
     let r = data.len() - at
     if at < 0 || r <= 0 || r >= 512 { return 0 }
     let nb = (r + 15) / 16
@@ -3690,10 +3690,10 @@ let ones64: [64]u8 = [
     // internal/cgen): not by onexit, which cost 260 to 290 instructions
     // a call, a fifth of a 511-byte seal (#1381). A panic between, from a
     // bounds check, aborts the process (SPEC §7.6).
-    let mut ps = pw.s512
-    let mut pk = pw.k512
-    let mut rk = k.rk512
-    let rounds = k.rounds
+    let mut ps = pw.get().s512
+    let mut pk = pw.get().k512
+    let mut rk = k.get().rk512
+    let rounds = k.get().rounds
     let k0 = rk[0]
     let kl = rk[rounds]
     // All eight vectors go through the rounds, written out so that the

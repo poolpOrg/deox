@@ -33,7 +33,8 @@ import (
 // A function holds a secret when the type of its receiver, a parameter,
 // its result, a local or any expression in its body holds one
 // (types.StoresSecret, enum payloads included), with the instance's
-// type arguments in place.
+// type arguments in place; and when it reads a field marked @secret,
+// through a handle or a sync.Frozen's get(), whatever the field's type.
 
 // scrubs reports whether inst is emitted as a body behind a scrubbing
 // entry.
@@ -83,6 +84,15 @@ func (g *Gen) scrubs(inst *fnInst) bool {
 			case ast.Expr:
 				if holds(g.info.Types[x]) {
 					found = true
+				}
+				if sel, ok := x.(*ast.SelectorExpr); ok {
+					// A @secret field read, through a Frozen's get() or a
+					// handle, holds what it reads whatever its type: a
+					// key schedule in public lanes, which a kernel's
+					// frame spills (#1520).
+					if si := g.info.Selections[sel]; si != nil && si.Kind == checker.SelField && si.Field != nil && si.Field.Secret {
+						found = true
+					}
 				}
 			}
 		})
