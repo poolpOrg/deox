@@ -1,0 +1,17 @@
+import "math/random"
+import "quantum"
+import "quantum/owned"
+
+@noalloc fn allocate_register() -> owned.Register {
+    return owned.zero(1, 0, 32)  // ERROR "not declared @noalloc"
+}
+
+@noalloc fn grow_program(u: mut quantum.Unitary) {
+    u.apply(quantum.x(), 0)  // ERROR "not declared @noalloc"
+}
+
+@realtime fn sample_from_system() -> u64 {
+    return random.entropy()  // ERROR "not declared"
+}
+
+fn main() { }
