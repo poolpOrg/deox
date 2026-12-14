@@ -2516,6 +2516,16 @@ __attribute__((noinline)) dx_drops *dx_drops_now(void) {
 	return t == NULL ? &dx_drops_off_task : &t->drops;
 }
 
+/* What a task takes, past the registers its context keeps, which are
+ * the processor's, and the fields only a sanitizer's, a simulation's or
+ * the effects' build adds: what a test pins (testdata/dropdone,
+ * #1677), so that it cannot grow unnoticed. A program with a hundred
+ * thousand tasks touches each byte of it a hundred thousand times. */
+uint64_t dx_task_size(void);
+uint64_t dx_task_size(void) {
+	return (uint64_t)(offsetof(struct dx_task, gpu) + sizeof(struct dx_gpu_group *) - sizeof(dx_ctx));
+}
+
 /* The mark is the thread's, read afresh on every call: a task that
  * moved is seen where it is. */
 __thread uintptr_t dx_scrub_low;

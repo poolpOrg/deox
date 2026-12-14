@@ -1622,6 +1622,17 @@ func testWasmTasks(t *testing.T, backend string) {
 			t.Errorf("wordcount under wasmtime:\n%s\nwant (in any order):\n%s", got, want)
 		}
 	})
+	// A drop that parks while drops wait on the list (#1677): the list's
+	// first jobs are on the stack of the drop that drains it, which
+	// Asyncify unwinds and rewinds and the scheduler keeps the task's.
+	t.Run("parkdrop", func(t *testing.T) {
+		src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+		const want = "18000 items dropped, 12 parks came back\n"
+		got, err := exec.Command("wasmtime", "run", build(src, "parkdrop")).CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("parkdrop under wasmtime: %v\n%s\nwant:\n%s", err, got, want)
+		}
+	})
 	t.Run("everything", func(t *testing.T) {
 		src := filepath.Join(dir, "tasks.dx")
 		text := `import "sync"
