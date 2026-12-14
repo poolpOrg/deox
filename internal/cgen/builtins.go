@@ -17,7 +17,7 @@ import (
 // address (byPtr, #1509 step 3) is the caller's temporary, which the
 // caller wipes once the call has returned: nothing to wipe here.
 func (g *Gen) wipeMovedParam(t types.Type, p string) string {
-	if !types.StoresSecret(t) || !g.bridge && wipesMoveSource(t) {
+	if !types.StoresSecret(t) || !g.bridge && builtinOwnByPtr(t) {
 		return ""
 	}
 	return fmt.Sprintf(" dx_ct_wipe(&%s, sizeof %s);", p, p)

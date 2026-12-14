@@ -71,7 +71,7 @@ func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
 		return false
 	}
 	if g.builtinBody(inst) {
-		return p.Mode == ast.Own && wipesMoveSource(p.Type)
+		return p.Mode == ast.Own && builtinOwnByPtr(p.Type)
 	}
 	if !g.ptrImpl(inst) {
 		return false
@@ -83,6 +83,19 @@ func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
 		return false
 	}
 	return sizeAtLeast(p.Type) > ptrThreshold
+}
+
+// builtinOwnByPtr reports whether a builtin takes an owned parameter
+// of type t by address (byPtr): t holds a secret in a value that is
+// not trivial, which the caller's move wipes (wipesMoveSource), or in
+// an aggregate that is, an array of secrets or a struct with a @secret
+// field (wipesLentCopy; #1698). A Secret[T] of a number and secret
+// lanes, which travel in registers, keep the by-value form. Passed by
+// value, the C compiler copied such an aggregate into an argument's
+// area of the caller's frame, and gcc 16 and clang 23 at -O2 kept it
+// there for List.push (TestSecretByValue).
+func builtinOwnByPtr(t types.Type) bool {
+	return wipesMoveSource(t) || wipesLentCopy(t)
 }
 
 // builtinBody reports whether the instance is a builtin whose C body

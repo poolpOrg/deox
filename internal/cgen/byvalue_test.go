@@ -142,8 +142,11 @@ fn main() {
 // leaves in its caller's live frames (#1698, step 1): on both backends
 // at -O0 and -O2, under the C compiler the run has. It holds that the
 // words arrived whole and that the control's scan finds the words left
-// there on purpose; what the by-value stages leave is logged, not held,
-// until step 2 decides. Linux only, as TestStackScrub.
+// there on purpose, and that List.push, a builtin, which takes such an
+// aggregate by address since step 2, leaves none of it (it left 59 at
+// -O2 under gcc 13 and 16 and clang 18 and 23, and 57 at -O0 under both
+// clangs); what a function of the program's leaves is logged. Linux
+// only, as TestStackScrub.
 func TestSecretByValue(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the scan reads /proc/self (TestStackScrub)")
@@ -194,6 +197,13 @@ func TestSecretByValue(t *testing.T) {
 			}
 			if bad != 0 {
 				t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
+			}
+			if strings.HasSuffix(m[1], "_push") && live != 0 {
+				// A builtin takes such an aggregate by address since
+				// #1698's step 2 (builtinOwnByPtr): its argument's area
+				// is gone.
+				t.Errorf("%s: %s: %d of the key's words left in the live frames", t.Name(), m[1], live)
+				continue
 			}
 			t.Logf("%s: %s: %d of the key's words left in the live frames", t.Name(), m[1], live)
 		}
