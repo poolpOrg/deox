@@ -1383,13 +1383,25 @@ Each step stands alone, with its own test:
       body.go). `TestSecretMoveLeavesNothing` and `TestSecretBoxMoves`
       hold every move and every box to it under C at `-O2`, on CI's
       gcc 13 and its clang leg, and here with gcc 16 and clang 23.
-    - Outside the temporaries, two kinds of copy are the compilers'
-      own. A builtin takes the value by value (`List.push`,
-      `sync.frozen`, `sync.mutex`, a `Mutex`'s `swap`), and a C
-      compiler may keep that argument's area; the compilers above do
-      not, and step 3 is to pass these by address too. And a
-      secret-holding value returned by value goes through return
-      slots: on both backends there are none left for a direct call,
+    - A builtin whose body the generator writes from a template
+      (`List.push`, `Map.insert`, `sync.frozen`, `sync.mutex`, a
+      `Mutex`'s `swap`, `drop`) takes such an owned value by address
+      as well since step 3 (`byPtr`, `builtinBody` in conv.go): it
+      reads it from the caller's temporary, which the caller wipes
+      once the call has returned, so no argument's area is left for a
+      C compiler to keep. The builtin no longer wipes its parameter
+      itself; `TestSecretOwnABI` holds each to agreeing with its
+      callers on both backends, under AddressSanitizer and UBSan when
+      the run is. Measured on 2026-12-14 in instructions an operation
+      (`deox build -O`, the median of three): `List.push` of such a
+      value 14.5 per cent cheaper on the C backend, `sync.frozen` 17.6,
+      a `Mutex`'s `swap` 16.5, one wipe fewer each; X25519, X448,
+      Ed25519, ML-KEM-768, ML-DSA-65, ChaCha20-Poly1305 and AES-GCM's
+      seal within 0.03 per cent of before, AES-GCM's key setup 0.3 per
+      cent more; the LLVM backend, whose bridged C keeps the by-value
+      form, unchanged.
+    - Outside the temporaries, a secret-holding value returned by
+      value goes through return slots: on both backends there are none left for a direct call,
       the result being written into a slot the caller owns and wipes
       (below), and one, the by-value wrapper's, for a call through a
       function value, a method table or a closure (#1624). One

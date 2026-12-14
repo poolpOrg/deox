@@ -13,12 +13,39 @@ import (
 // moved where it goes (a lock's or a Frozen's box), when the value holds
 // a secret: the parameter is a copy in the builtin's frame, or in its
 // caller's once the C compiler inlines it, that nothing else wipes
-// (#1618), as moveWiped wipes a move's source.
+// (#1618), as moveWiped wipes a move's source. A parameter taken by
+// address (byPtr, #1509 step 3) is the caller's temporary, which the
+// caller wipes once the call has returned: nothing to wipe here.
 func (g *Gen) wipeMovedParam(t types.Type, p string) string {
-	if !types.StoresSecret(t) {
+	if !types.StoresSecret(t) || !g.bridge && wipesMoveSource(t) {
 		return ""
 	}
 	return fmt.Sprintf(" dx_ct_wipe(&%s, sizeof %s);", p, p)
+}
+
+// builtinKey names a builtin as emitBuiltin's cases do: its package,
+// its receiver's type and its name, "prelude.List.push".
+func builtinKey(inst *fnInst) string {
+	_, _, key := builtinParts(inst)
+	return key
+}
+
+// builtinParts gives a builtin's package, the type of its receiver and
+// its key (builtinKey).
+func builtinParts(inst *fnInst) (pkg, recv, key string) {
+	fn, sig := inst.fn, inst.sig
+	if fn.Pkg != nil {
+		pkg = fn.Pkg.Name
+	}
+	if fn.Recv != nil {
+		recv = fn.Recv.Obj.Name()
+	} else if sig.Recv != nil {
+		// A prelude method on a basic type: prelude.string.push.
+		if b, ok := sig.Recv.Type.(*types.Basic); ok {
+			recv = b.Name
+		}
+	}
+	return pkg, recv, pkg + "." + recv + "." + fn.Name()
 }
 
 // emitBuiltin writes the C body of a @builtin function from the standard
@@ -31,20 +58,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.emitWire(inst, wl)
 		return
 	}
-	pkg := ""
-	if fn.Pkg != nil {
-		pkg = fn.Pkg.Name
-	}
-	recv := ""
-	if fn.Recv != nil {
-		recv = fn.Recv.Obj.Name()
-	} else if sig.Recv != nil {
-		// A prelude method on a basic type: prelude.string.push.
-		if b, ok := sig.Recv.Type.(*types.Basic); ok {
-			recv = b.Name
-		}
-	}
-	key := pkg + "." + recv + "." + fn.Name()
+	pkg, recv, key := builtinParts(inst)
 	if r, op, ok := isSimdKey(key); ok {
 		// The prelude's vectors (simd.go).
 		g.writeBuiltin(inst, g.simdBuiltin(inst, r, op))
@@ -1081,7 +1095,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 				// before it (hoist.go).
 				header := strings.Replace(g.signatureC(inst), inst.name+"(", inst.name+"_u(", 1)
 				fmt.Fprintf(&g.protos, "%s __attribute__((unused));\n", header)
-				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
+				fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, g.builtinPtrParams(inst, body))
 			}
 			body = m + "\n\t" + body
 			// The copy of a shared buffer is the cost of the copy that

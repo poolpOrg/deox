@@ -252,9 +252,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   exception: the dispatch that calls them holds no secret, so their
   frames are zeroed after each call whoever holds the cipher (#1520).
   A loop that keeps a cipher for a connection's life keeps the rest of
-  that residue as long, as it keeps a moved secret's copies (#1509);
-  one that holds the cipher by `ref`, as QUIC does, is scrubbed after
-  each call.
+  that residue as long. A moved secret leaves no copy behind it: the
+  move wipes its source on both backends, and on the C backend at -O2
+  the temporaries and argument areas it went through are wiped or
+  never made (#1509, docs/secrets.md step 12); what a C compiler copies
+  at -O0, and the return slots of a secret-holding value returned by
+  value under LLVM (#1624), stay as long as the rest. One that holds
+  the cipher by `ref`, as QUIC does, is scrubbed after each call.
   A closure that holds a secret is scrubbed where it returns, as a
   function is (#1699): until it, on 2026-12-14, the scrub covered
   declared functions only, and a callback through a function value, a

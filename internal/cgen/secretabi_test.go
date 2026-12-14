@@ -22,7 +22,8 @@ import (
 // keeps the value in a place that outlives the call. Each call checks
 // what arrived and prints it; an ABI split between a caller and its
 // callee reads garbage or crashes.
-const secretABISource = `
+const secretABISource = `import "sync"
+
 struct Keys {
     @secret k: [60]u64
 }
@@ -98,6 +99,15 @@ fn (s: Counter) put(c: Cipher, b: u64) -> string {
 
 fn pass[T](x: T) -> T => x
 
+// A builtin's owned parameter in a generic function, instantiated at a
+// type that holds a secret, taken by address (#1509 step 3), and at a
+// plain one, by value.
+fn pushed[T](x: T) -> int {
+    let mut l: List[T] = []
+    l.push(x)
+    return l.len()
+}
+
 struct Wrap[T] {
     v: T
 }
@@ -135,6 +145,22 @@ fn main() {
     let mut h = Holder{ c: None }
     keep(&h, mk(b, "j"))
     if let Some(k) = h.c { println(f"kept {ok(k, b)} {k.name}") }
+    // The builtins whose owned parameter is taken by address (#1509
+    // step 3).
+    let mut l: List[Cipher] = []
+    l.push(mk(b, "k"))
+    if let Some(k) = l.get(0) { println(f"push {ok(k, b)} {k.name}") }
+    let fz = sync.frozen(mk(b, "l"))
+    println(f"frozen {ok(fz.get(), b)} {fz.get().name}")
+    let m = sync.mutex(mk(b, "m"))
+    let old = m.swap(mk(b, "n"))
+    let now = m.get(fn(x: mut Cipher) -> string => f"{ok(x, b)} {x.name}")
+    println(f"swap {ok(old, b)} {old.name} {now}")
+    drop(old)
+    println(f"generic push {pushed(mk(b, "o"))} {pushed(7)}")
+    let mut mp = [string, Cipher]{}
+    mp.insert("p", mk(b, "p"))
+    if let Some(k) = mp.get("p") { println(f"map {ok(k, b)} {k.name}") }
     println("end")
 }
 `
@@ -151,6 +177,11 @@ const secretABIWant = "direct true a\n" +
 	"generic field true i\n" +
 	"two copies true\n" +
 	"kept true j\n" +
+	"push true k\n" +
+	"frozen true l\n" +
+	"swap true m true n\n" +
+	"generic push 1 1\n" +
+	"map true p\n" +
 	"end\n"
 
 // TestSecretOwnABI holds every kind of call to agreeing with its callee
