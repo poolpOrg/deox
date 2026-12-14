@@ -1082,6 +1082,17 @@ Each step stands alone, with its own test:
    callback through a function value, a sort's comparator or a task's
    body leaves nothing when it returns to code that holds none. Until
    #1699, on 2026-12-14, the scrub covered declared functions only.
+   Called under a function that holds a secret, whose entry has not
+   returned, a closure's entry calls the body without a scrub of its
+   own (`DX_SCRUB_HELD`): the body marks, and the outer entry's scrub
+   reaches its frames. The test is the mark, set by an entry and only
+   by one, near the stack the closure runs on; it is the running
+   task's (below), 0 when a task, a thread or a context starts, and
+   cleared when a panic unwinds, so that a cleanup, or a freestanding
+   host that goes on, finds no entry the panic left set.
+   `TestSecretClosureScrubbed` holds both cases to leaving none: a
+   holder that calls the closure 64 frames down, and a holder that
+   starts a task whose body calls it.
    Until #1723, on 2026-12-14 (#1659), a task that parked inside a
    function that holds a secret, at a channel receive, a sleep or any
    wait, in the function or below it, lost that function's scrub mark,
@@ -1344,7 +1355,15 @@ Each step stands alone, with its own test:
      under LLVM; the cryptography, which calls none in its loops, moves
      by less than 0.3 per cent. Switching the mark with the task (#1723)
      costs 0.44 per cent of the instructions of `bench/tasks` on one
-     worker.
+     worker. Called under a holder, a closure skips its own scrub
+     (`DX_SCRUB_HELD`): measured on 2026-12-14 the same way, in a
+     program of its own, a call through a function value from a holder
+     costs 257 instructions before and 52 after on the C backend, 257
+     and 55 under LLVM, and a sort of 16 values with such a comparator
+     23735 and 5545 on C, 23211 and 5956 under LLVM; from code that
+     holds none, the test adds 2 to 4 a call and up to 1.5 per cent a
+     sort. Argon2id of 1 MiB, whose lanes lock their pieces through
+     closures, moves by less than 0.003 per cent on one lane or four.
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with

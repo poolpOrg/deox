@@ -99,6 +99,37 @@ fn arr_of(b: u64) -> [60]Secret[u64] {
     return <-got or panic("closed")
 }
 
+// A function that holds a secret calls the closure 64 frames down,
+// through run, which holds none: the closure's entry finds the holder's
+// active and calls its body, which marks, without a scrub of its own
+// (DX_SCRUB_HELD); the holder's scrub, where it returns to main, reaches
+// the closure's frames.
+@noinline fn held_stage(b: u64) -> u64 {
+    let k: Secret[u64] = 7 as Secret[u64]
+    let f = make_f(b)
+    let x = run(f, 64)
+    drop(f)
+    return x ^ (declassify(k) & 0)
+}
+
+// A function that holds a secret starts a task whose body calls the
+// closure: the task's mark starts at 0, so the closure's entry there
+// scrubs for itself, the holder's scrub being on another stack.
+@noinline fn spawned_stage(b: u64) -> u64 {
+    let k: Secret[u64] = 7 as Secret[u64]
+    let got = chan u64(1)
+    with s = task.scope() {
+        s.start(fn() {
+            let f = make_f(b)
+            got <- run(f, 16)
+            drop(f)
+            return Ok
+        })
+        s.wait() or panic("the task failed")
+    }
+    return (<-got or panic("closed")) ^ (declassify(k) & 0)
+}
+
 // note and left, which the probe gives bodies, instantiated.
 @noinline fn uses(b: u64) -> u64 {
     let mut c = Cipher{ keys: Keys{ k: [60]u64{} }, id: 1 }
@@ -110,13 +141,15 @@ fn arr_of(b: u64) -> [60]Secret[u64] {
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     discard uses(b)
-    let names = ["value", "task", "taskmix"]
-    for k in 0..3 {
+    let names = ["value", "task", "taskmix", "held", "spawned"]
+    for k in 0..5 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let x = match k {
             0 => value_stage(bk)
             1 => task_stage(bk)
-            _ => task_mix_stage(bk)
+            2 => task_mix_stage(bk)
+            3 => held_stage(bk)
+            _ => spawned_stage(bk)
         }
         discard x
         println(f"{names[k]} returned {scan(bk) / 1000000} {scan(bk) / 1000 % 1000} {scan(bk) % 1000}")
@@ -127,7 +160,9 @@ fn main() {
 // TestSecretClosureScrubbed holds a closure that holds a secret to
 // leaving none of it once it has returned to code that holds none
 // (#1699): through a function value, and as a task's body, two shapes
-// (#1659), on both backends at -O0 and -O2. Without its scrub, one left
+// (#1659), on both backends at -O0 and -O2; and under a function that
+// holds one, which scrubs for it (DX_SCRUB_HELD), or that starts the
+// task it runs in, which does not. Without its scrub, one left
 // 2 key words in dead stack at -O0, and a task's body 1 to 2 at -O0 and
 // one shape 10 at C -O2 under gcc 16. Linux only, as TestStackScrub.
 func TestSecretClosureScrubbed(t *testing.T) {
@@ -162,8 +197,8 @@ func TestSecretClosureScrubbed(t *testing.T) {
 			}
 			seen++
 		}
-		if seen != 3 {
-			t.Fatalf("%d lines of 3:\n%s", seen, out)
+		if seen != 5 {
+			t.Fatalf("%d lines of 5:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {
