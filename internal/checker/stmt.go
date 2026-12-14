@@ -463,6 +463,10 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		}
 		if v.Borrowed && s.Mutable {
 			c.errorf(s.At, "%s holds a borrow and cannot be mut; a borrow is read-only", bp.Name)
+			// let mut s = a[i] of a T read in place: a T being inferred
+			// is asked to be a value, which the let copies (#608 step
+			// 14, G8).
+			c.needsCopy(t)
 			if !op.field {
 				// A parameter bound to a variable that changes is
 				// kept: the variable owns it.
