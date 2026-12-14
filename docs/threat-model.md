@@ -260,6 +260,16 @@ By promise, the timing tests in the table. Beyond them, by kind:
   declared functions only, and a callback through a function value, a
   sort's comparator or a task's body left what it spilled when it
   returned to code that holds none.
+  A known gap, found on 2026-12-14 (#1659): a task that parks inside a
+  function that holds a secret, at a channel receive, a sleep or any
+  wait, in the function or below it, loses that function's scrub mark,
+  one slot per thread, whether or not the task moves to another worker;
+  at its return the function zeroes only 16 KiB below itself, or less,
+  and what was spilled deeper stays in the task's stack until it is
+  overwritten or its pages are given back. In a test of 32 rounds the
+  mark was lost in 1 on one worker, under C and LLVM alike, and in 17
+  under C and 25 under LLVM on four workers; no residue was counted. The
+  fix, the mark kept per task, is in progress.
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting

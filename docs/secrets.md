@@ -1082,6 +1082,16 @@ Each step stands alone, with its own test:
    callback through a function value, a sort's comparator or a task's
    body leaves nothing when it returns to code that holds none. Until
    #1699, on 2026-12-14, the scrub covered declared functions only.
+   A known gap, found on 2026-12-14 (#1659): a task that parks inside a
+   function that holds a secret, at a channel receive, a sleep or any
+   wait, in the function or below it, loses that function's scrub mark,
+   one slot per thread, whether or not the task moves to another worker;
+   at its return the function zeroes only 16 KiB below itself, or less,
+   and what was spilled deeper stays in the task's stack until it is
+   overwritten or its pages are given back. In a test of 32 rounds the
+   mark was lost in 1 on one worker, under C and LLVM alike, and in 17
+   under C and 25 under LLVM on four workers; no residue was counted.
+   The fix, the mark kept per task, is in progress.
 
    *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
    secret when its receiver, a parameter, its result, a local or any
@@ -1205,6 +1215,17 @@ Each step stands alone, with its own test:
      `TestSecretClosureScrubbed` holds the three shapes to leaving none,
      on both backends at `-O0` and `-O2`, and with clang 23 as the C
      compiler.
+     A known gap, found on 2026-12-14 (#1659): a task that parks inside
+     a function that holds a secret, at a channel receive, a sleep or
+     any wait, in the function or below it, loses that function's scrub
+     mark, one slot per thread, whether or not the task moves to another
+     worker; at its return the function zeroes only 16 KiB below itself,
+     or less, and what was spilled deeper stays in the task's stack
+     until it is overwritten or its pages are given back. In a test of
+     32 rounds the mark was lost in 1 on one worker, under C and LLVM
+     alike, and in 17 under C and 25 under LLVM on four workers; no
+     residue was counted. The fix, the mark kept per task, is in
+     progress.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
      the C library, and the resolver saves the vector registers in a
@@ -1312,7 +1333,9 @@ Each step stands alone, with its own test:
      after on the C backend, 885 and 1122 under LLVM, and a sort of 16
      values with such a comparator 6123 and 11479 on C, 4402 and 4462
      under LLVM; the cryptography, which calls none in its loops, moves
-     by less than 0.3 per cent.
+     by less than 0.3 per cent. A task that parks inside a marked
+     function is scrubbed only 16 KiB deep, or less, at its return
+     (#1659, above).
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with
