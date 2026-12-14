@@ -1383,6 +1383,11 @@ func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, b
 		}
 		if move && c.src.owned && !c.v.Borrowed {
 			l.emit("store i8 0, ptr %s", c.src.live)
+			if !l.isScalar(c.t) && wipesMoveSource(c.t) && !l.fn.handler {
+				// Moved into the environment: the variable it left is
+				// wiped, as a moved place is (moveWiped; #1725).
+				l.moveWipe(c.src.ptr, l.layoutOf(c.t).size)
+			}
 		}
 	}
 }

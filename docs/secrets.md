@@ -1417,13 +1417,15 @@ Each step stands alone, with its own test:
       CI's gcc 13 and its clang leg, and here with gcc 16 and clang 23;
       `TestSecretFlows` holds a value received from a channel or picked
       by `select` to it on both backends at `-O0` and `-O2` since #1738
-      (#1725), whose Option, slot and binding were left before.
+      (#1725), whose Option, slot and binding were left before, and a
+      value with something to drop captured by a closure or a task
+      (#1725, group 2), whose source slot the capture now wipes as a move
+      does.
     - Still open, found on 2026-12-14 (#1725), each zeroed when the
-      holder returns: at `-O2`, a value with something to drop captured
-      by a closure leaves 59 of a 60-word key's words in the holder's
-      live frames on both backends; a plain struct of secrets passed
-      through an interface method 118 on the C backend and 59 under
-      LLVM; and single copies under one C compiler, 59 words each, an
+      holder returns: at `-O2`, a plain struct of secrets passed
+      through an interface method leaves 118 of a 60-word key's words
+      in the holder's live frames on the C backend and 59 under LLVM;
+      and single copies under one C compiler, 59 words each, an
       `Option` passed by value under gcc 16, and a closure's argument, a
       generic at a secret type and a cipher through an interface method
       under clang 23 (`TestSecretFlows`, which logs them).

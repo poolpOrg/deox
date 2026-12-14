@@ -360,8 +360,9 @@ func TestSecretFlows(t *testing.T) {
 	line := regexp.MustCompile(`^(\w+) wrong (-?\d+) live (\d+) returned (\d+) (\d+) (\d+)$`)
 	// The flows held to leaving none of the key in the live frames at the
 	// stage's end, not only once it has returned: a value received from a
-	// channel, picked by select, a Cipher's included (#1725, group 1).
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true}
+	// channel, picked by select, a Cipher's included (#1725, group 1), and
+	// a Cipher captured by a closure or a task's (group 2).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true}
 	const stages = 17
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
