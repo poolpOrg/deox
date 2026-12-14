@@ -2846,7 +2846,11 @@ an absence rather than a value. Sending on a closed channel panics.</p>
 and returning nothing, whose first parameter is the invocation's index,
 an <code>int</code>; the others are numbers, <code>bool</code>s, <code>Simd</code> values and <code>@c</code></p>
 <p>structs of those, and slices <code>[]T</code> and <code>mut []T</code> of them, the dispatch's
-buffers. <code>gpu.Device.run(kernel, n, args...)</code> calls it for each index
+buffers. None of them holds a secret (§3.8): a <code>Secret[T]</code>, a <code>Simd</code> of
+secret lanes, a struct with a <code>@secret</code> field, an array of them or a
+buffer of any of them is refused a kernel, since a device's memory is
+outside the secret model and a kernel's code is not held to constant
+time (#1636). <code>gpu.Device.run(kernel, n, args...)</code> calls it for each index
 from 0 to <code>n</code>, and waits for the last: a <code>[]T</code> parameter takes a
 <code>gpu.Buffer[T]</code>, a <code>mut []T</code> one <code>&amp;b</code> of one, and any other its own
 type. The checker types the call against the kernel's parameters, and

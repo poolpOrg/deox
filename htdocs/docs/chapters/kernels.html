@@ -47,7 +47,9 @@ matrices, images, simulations, the layers of a model.</p>
 <ul>
 <li>**<code>@kernel fn name(i: int, ...)</code>**: the first parameter is the
 invocation's index. The others are numbers, <code>bool</code>, <code>Simd</code>, <code>@c</code>
-structs of those, and slices: <code>[]T</code> is read, <code>mut []T</code> written.</li>
+structs of those, and slices: <code>[]T</code> is read, <code>mut []T</code> written.
+None of them holds a secret: a secret is never a kernel's argument
+(#1636).</li>
 <li><strong>No races.</strong> A <code>mut []T</code> is indexed only at the invocation's own
 index, <code>ys[i]</code>, so each element has one writer; or it is a <code>u32</code> or
 <code>i32</code> buffer used only through <code>gpu.atomic_add</code> and its kin. A <code>[]T</code>

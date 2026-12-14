@@ -185,7 +185,11 @@ which is the reference every test compares the GPU with and what a
 program falls back to without a GPU.</p>
 <p><strong>What a kernel may contain.</strong> Parameters after the index are numbers,
 <code>bool</code>, <code>Simd</code>, <code>@c</code> structs of those, and slices <code>[]T</code> and <code>mut []T</code>
-of those, which are the dispatch's buffers. The body has <code>let</code>, <code>var</code>,
+of those, which are the dispatch's buffers. None holds a secret: a
+<code>Secret[T]</code>, a struct with a <code>@secret</code> field and the rest are refused a
+kernel at check time, on a device and on <code>gpu.cpu()</code> alike, since a
+device's memory is outside the secret model and nothing wipes it
+(#1636). The body has <code>let</code>, <code>var</code>,
 <code>if</code>, <code>while</code>, <code>for</code> over a range, <code>match</code> over integers and enums
 without payloads, arithmetic, the casts of §4.4, <code>math</code>'s functions on
 one number, and calls of other functions that keep the same rules,
