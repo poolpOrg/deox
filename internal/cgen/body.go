@@ -4277,6 +4277,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			} else {
 				recv = "&" + g.genPlace(ci.Recv)
 			}
+		case recvParam.Mode == ast.Own && g.byPtr(inst, recvParam):
+			// By address, from a temporary wiped after the call
+			// (conv.go, byPtr): the receiver holds a secret.
+			recv = g.ownArgAddr(g.genExpr(ci.Recv, true), recvParam.Type)
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
 		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
@@ -4483,6 +4487,9 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+			if g.byPtr(inst, p) {
+				a, ct = g.ownArgAddr(a, p.Type), g.cType(p.Type)+" *"
+			}
 		default:
 			if g.byPtr(inst, p) {
 				coerced := !types.Identical(g.subst(g.typeOf(ci.Args[i])), g.subst(p.Type))

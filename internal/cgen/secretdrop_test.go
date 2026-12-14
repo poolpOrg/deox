@@ -168,15 +168,18 @@ func TestSecretFieldWipes(t *testing.T) {
 	}
 	// The C of either backend: the List's drop, the channel's making,
 	// the box's drop, and the keyed type's drop helper, which zeroes the
-	// value once the drop method has run.
-	containers := func(t *testing.T, c string) {
+	// value once the drop method has run. drop is how the helper calls
+	// the drop method: by address in the C backend (#1509, byPtr), by
+	// value from the LLVM backend's C, whose methods are LLVM functions.
+	containers := func(t *testing.T, c, drop string) {
+		after := drop + "\n\tdx_rt_wipe(&(*v), sizeof (*v));"
 		for _, s := range []string{
 			"(dx_size)b * sizeof(dxt_Sched));",
 			"dx_chan_wiping(dx_chan_new(",
 			// The box's drop, by its job helper (dropJob, #1377): its
 			// value wiped, then the box let go.
 			"dx_rt_wipe(&p->val, sizeof p->val); dx_box_dead(&p->hdr);",
-			"_drop((*v));\n\tdx_rt_wipe(&(*v), sizeof (*v));",
+			after,
 			"dx_rt_wipe(&b->val, sizeof b->val); }",
 		} {
 			if !strings.Contains(c, s) {
@@ -185,7 +188,7 @@ func TestSecretFieldWipes(t *testing.T) {
 		}
 		// Keyed's and GKeyed[u64]'s drop helpers both zero the value
 		// after the drop: the generic instance's @secret is kept (Subst).
-		if n := strings.Count(c, "_drop((*v));\n\tdx_rt_wipe(&(*v), sizeof (*v));"); n < 2 {
+		if n := strings.Count(c, after); n < 2 {
 			t.Errorf("%d drop helpers wipe after the drop, want Keyed's and GKeyed's", n)
 		}
 	}
@@ -196,7 +199,7 @@ func TestSecretFieldWipes(t *testing.T) {
 			t.Fatal(err)
 		}
 		count(t, c, "dxe_main_f_", "dx_ct_wipe(&")
-		containers(t, c)
+		containers(t, c, "_drop(&(*v));")
 		if !strings.Contains(c, "dx_list_grow_wipe((dx_list_raw *)") {
 			t.Errorf("the C's push does not grow by dx_list_grow_wipe")
 		}
@@ -212,7 +215,7 @@ func TestSecretFieldWipes(t *testing.T) {
 			t.Fatal(err)
 		}
 		count(t, ll, "@ll_dxe_main_f_", "i1 true)")
-		containers(t, bc)
+		containers(t, bc, "_drop((*v));")
 		if !strings.Contains(ll, "call void @dx_list_grow_wipe(") {
 			t.Errorf("the IR's push does not grow by dx_list_grow_wipe")
 		}

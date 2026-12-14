@@ -47,9 +47,27 @@ import (
 const ptrThreshold = 32
 
 // byPtr reports whether the instance takes the parameter p (its
-// receiver or one of its parameters) by address.
+// receiver or one of its parameters) by address. It is the one place
+// that says so: the signature, the callee's binding of the parameter,
+// a direct call's arguments and receiver, the by-value entry and the
+// drop helpers all ask it, so that a caller and its callee never
+// disagree.
+//
+// An owned parameter whose type holds a secret goes by address too
+// (#1509): passed by value, the C compiler copies it into an
+// argument's area in the caller's frame, which nothing wipes and which
+// stays there until the holder returns. By address, the callee reads
+// it from a temporary of the caller's that the caller wipes once the
+// call has returned (ownArgAddr), and copies it into its own frame,
+// which is dead once it returns and the scrub's.
 func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
-	if p == nil || p.Mode != ast.Borrow || !g.ptrImpl(inst) {
+	if p == nil || !g.ptrImpl(inst) {
+		return false
+	}
+	if p.Mode == ast.Own {
+		return wipesMoveSource(p.Type)
+	}
+	if p.Mode != ast.Borrow {
 		return false
 	}
 	return sizeAtLeast(p.Type) > ptrThreshold
@@ -112,14 +130,54 @@ func (g *Gen) entryV(inst *fnInst) string {
 	for i, p := range sig.Params {
 		add(p, fmt.Sprintf("a%d", i))
 	}
-	ret := "return "
-	if sig.Result == nil {
-		ret = ""
+	// An owned parameter taken by address (one that holds a secret)
+	// arrives here by value, a copy in this wrapper's frame, or in its
+	// caller's once inlined: wiped once the call has taken it (#1509).
+	var wipes []string
+	if sig.Recv != nil && sig.Recv.Mode == ast.Own && g.byPtr(inst, sig.Recv) {
+		wipes = append(wipes, "self")
+	}
+	for i, p := range sig.Params {
+		if p.Mode == ast.Own && g.byPtr(inst, p) {
+			wipes = append(wipes, fmt.Sprintf("a%d", i))
+		}
 	}
 	header := fmt.Sprintf("static inline %s %s(%s)", g.resultCType(sig), name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.protos, "%s;\n", header)
-	fmt.Fprintf(&g.funcs, "%s { %s%s(%s); }\n\n", header, ret, inst.name, strings.Join(args, ", "))
+	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(args, ", "))
+	var wipe strings.Builder
+	for _, w := range wipes {
+		fmt.Fprintf(&wipe, " dx_ct_wipe(&%s, sizeof %s);", w, w)
+	}
+	switch {
+	case len(wipes) == 0 && sig.Result == nil:
+		fmt.Fprintf(&g.funcs, "%s { %s; }\n\n", header, call)
+	case len(wipes) == 0:
+		fmt.Fprintf(&g.funcs, "%s { return %s; }\n\n", header, call)
+	case sig.Result == nil:
+		fmt.Fprintf(&g.funcs, "%s { %s;%s }\n\n", header, call, wipe.String())
+	default:
+		fmt.Fprintf(&g.funcs, "%s { %s r_ = %s;%s return r_; }\n\n", header, g.resultCType(sig), call, wipe.String())
+	}
 	return name
+}
+
+// ownArgAddr renders an owned argument taken by address (byPtr): the
+// address of a temporary the statement wipes once the call has
+// returned, never the caller's own storage, since the callee takes
+// the value. A move out of a place is one already (moveWiped); any
+// other value, a call's result or a literal, is put in one here. Each
+// argument has its own: two never share a temporary.
+func (g *Gen) ownArgAddr(v string, t types.Type) string {
+	for _, cv := range g.fn.temps {
+		if cv.moveWipe && cv.name == v {
+			return "&" + v
+		}
+	}
+	mv := g.tmp("mv")
+	g.w("%s %s = %s;", g.cType(t), mv, v)
+	g.fn.temps = append(g.fn.temps, &cvar{name: mv, typ: t, moveWipe: true})
+	return "&" + mv
 }
 
 // addrArg renders the argument e of a parameter taken by address: the

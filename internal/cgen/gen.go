@@ -1948,7 +1948,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		// method's receiver is then dropped structurally (SPEC §2.8).
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
-			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if g.byPtr(inst, inst.sig.Recv) {
+				// Taken by address (conv.go, byPtr): the value where
+				// it lies, wiped below once the drop has run.
+				fmt.Fprintf(sb, "\t%s(&%s);\n", inst.name, path)
+			} else {
+				fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			}
 			if types.StoresSecret(x) {
 				// The drop method has its receiver by value, a copy
 				// in its own frame: what it wipes is that copy. The
@@ -3116,11 +3122,18 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	case ast.Own:
 		if !isTrivial(cv.typ) {
 			// Owned: moved into the frame so the panic handler can drop it.
+			// One that holds a secret arrives by address, from a
+			// temporary of the caller's, which the caller wipes once
+			// the call has returned (conv.go, byPtr).
+			src := cname
+			if g.fn.ptrParams && g.byPtr(g.fn.inst, p) {
+				src = "*" + cname
+			}
 			cv.inFrame = true
 			cv.name = g.frameSlot(g.cType(cv.typ), cname)
 			cv.owned = true
 			cv.live = g.frameSlot("bool", cname+"_live")
-			g.w("%s = %s; %s = 1;", cv.name, cname, cv.live)
+			g.w("%s = %s; %s = 1;", cv.name, src, cv.live)
 			g.addCleanup(cleanup{v: cv})
 		}
 	}
