@@ -2303,13 +2303,25 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         [0, 12, 0, 13],
         [0, 14, 0, 15],
     ]
-    // The round keys and H's powers are read through k and pw where
-    // they are used, each at a constant index, and not copied into
-    // locals: the scrub zeroes this frame at each call, and the copies
-    // were 736 bytes of it (#1520). A variable index, rk[r], copies the
-    // whole array under the C backend, so the rounds past the ninth are
-    // written out; rounds is public, 10, 12 or 14.
+    // The scrub zeroes this frame at each call, so what it holds is a
+    // cost per call (#1520). H's powers are read through pw where they
+    // are used, at constant indices. The round keys a group always uses,
+    // k0 to k9 and the last, are read once, here: read through k in the
+    // group loop, they cost the C backend 8 to 11% at 16 KiB, a reload
+    // of k's pointer at each. The rounds past the ninth are written out,
+    // read through k at a constant index: a variable one, rk[r], copies
+    // the whole array under the C backend. rounds is public, 10, 12 or
+    // 14.
     let k0 = k.rk256[0]
+    let k1 = k.rk256[1]
+    let k2 = k.rk256[2]
+    let k3 = k.rk256[3]
+    let k4 = k.rk256[4]
+    let k5 = k.rk256[5]
+    let k6 = k.rk256[6]
+    let k7 = k.rk256[7]
+    let k8 = k.rk256[8]
+    let k9 = k.rk256[9]
     let kl = if rounds == 10 { k.rk256[10] } else if rounds == 12 { k.rk256[12] } else { k.rk256[14] }
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut c0 = Simd[u64, 4].splat(0)
@@ -2381,7 +2393,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         let mut gmid = Simd[u64, 4].splat(0)
         let mut ghi = Simd[u64, 4].splat(0)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 2, 2])
-        let k1 = k.rk256[1]
         b0 = cpu.aesenc256(b0, k1)
         b1 = cpu.aesenc256(b1, k1)
         b2 = cpu.aesenc256(b2, k1)
@@ -2393,7 +2404,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(x0, pw.p256[0], 0x11)
         gmid = gmid ^ cpu.clmul256(x0, pw.p256[0], 0x01) ^ cpu.clmul256(x0, pw.p256[0], 0x10)
         ghi = ghi ^ cpu.clmul256(x0, pw.p256[0], 0x00)
-        let k2 = k.rk256[2]
         b0 = cpu.aesenc256(b0, k2)
         b1 = cpu.aesenc256(b1, k2)
         b2 = cpu.aesenc256(b2, k2)
@@ -2405,7 +2415,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c1, pw.p256[1], 0x11)
         gmid = gmid ^ cpu.clmul256(c1, pw.p256[1], 0x01) ^ cpu.clmul256(c1, pw.p256[1], 0x10)
         ghi = ghi ^ cpu.clmul256(c1, pw.p256[1], 0x00)
-        let k3 = k.rk256[3]
         b0 = cpu.aesenc256(b0, k3)
         b1 = cpu.aesenc256(b1, k3)
         b2 = cpu.aesenc256(b2, k3)
@@ -2417,7 +2426,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c2, pw.p256[2], 0x11)
         gmid = gmid ^ cpu.clmul256(c2, pw.p256[2], 0x01) ^ cpu.clmul256(c2, pw.p256[2], 0x10)
         ghi = ghi ^ cpu.clmul256(c2, pw.p256[2], 0x00)
-        let k4 = k.rk256[4]
         b0 = cpu.aesenc256(b0, k4)
         b1 = cpu.aesenc256(b1, k4)
         b2 = cpu.aesenc256(b2, k4)
@@ -2429,7 +2437,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c3, pw.p256[3], 0x11)
         gmid = gmid ^ cpu.clmul256(c3, pw.p256[3], 0x01) ^ cpu.clmul256(c3, pw.p256[3], 0x10)
         ghi = ghi ^ cpu.clmul256(c3, pw.p256[3], 0x00)
-        let k5 = k.rk256[5]
         b0 = cpu.aesenc256(b0, k5)
         b1 = cpu.aesenc256(b1, k5)
         b2 = cpu.aesenc256(b2, k5)
@@ -2441,7 +2448,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c4, pw.p256[4], 0x11)
         gmid = gmid ^ cpu.clmul256(c4, pw.p256[4], 0x01) ^ cpu.clmul256(c4, pw.p256[4], 0x10)
         ghi = ghi ^ cpu.clmul256(c4, pw.p256[4], 0x00)
-        let k6 = k.rk256[6]
         b0 = cpu.aesenc256(b0, k6)
         b1 = cpu.aesenc256(b1, k6)
         b2 = cpu.aesenc256(b2, k6)
@@ -2453,7 +2459,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c5, pw.p256[5], 0x11)
         gmid = gmid ^ cpu.clmul256(c5, pw.p256[5], 0x01) ^ cpu.clmul256(c5, pw.p256[5], 0x10)
         ghi = ghi ^ cpu.clmul256(c5, pw.p256[5], 0x00)
-        let k7 = k.rk256[7]
         b0 = cpu.aesenc256(b0, k7)
         b1 = cpu.aesenc256(b1, k7)
         b2 = cpu.aesenc256(b2, k7)
@@ -2465,7 +2470,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c6, pw.p256[6], 0x11)
         gmid = gmid ^ cpu.clmul256(c6, pw.p256[6], 0x01) ^ cpu.clmul256(c6, pw.p256[6], 0x10)
         ghi = ghi ^ cpu.clmul256(c6, pw.p256[6], 0x00)
-        let k8 = k.rk256[8]
         b0 = cpu.aesenc256(b0, k8)
         b1 = cpu.aesenc256(b1, k8)
         b2 = cpu.aesenc256(b2, k8)
@@ -2477,7 +2481,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c7, pw.p256[7], 0x11)
         gmid = gmid ^ cpu.clmul256(c7, pw.p256[7], 0x01) ^ cpu.clmul256(c7, pw.p256[7], 0x10)
         ghi = ghi ^ cpu.clmul256(c7, pw.p256[7], 0x00)
-        let k9 = k.rk256[9]
         b0 = cpu.aesenc256(b0, k9)
         b1 = cpu.aesenc256(b1, k9)
         b2 = cpu.aesenc256(b2, k9)
@@ -2677,13 +2680,25 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         [0, 12, 0, 13],
         [0, 14, 0, 15],
     ]
-    // The round keys and H's powers are read through k and pw where
-    // they are used, each at a constant index, and not copied into
-    // locals: the scrub zeroes this frame at each call, and the copies
-    // were 736 bytes of it (#1520). A variable index, rk[r], copies the
-    // whole array under the C backend, so the rounds past the ninth are
-    // written out; rounds is public, 10, 12 or 14.
+    // The scrub zeroes this frame at each call, so what it holds is a
+    // cost per call (#1520). H's powers are read through pw where they
+    // are used, at constant indices. The round keys a group always uses,
+    // k0 to k9 and the last, are read once, here: read through k in the
+    // group loop, they cost the C backend 8 to 11% at 16 KiB, a reload
+    // of k's pointer at each. The rounds past the ninth are written out,
+    // read through k at a constant index: a variable one, rk[r], copies
+    // the whole array under the C backend. rounds is public, 10, 12 or
+    // 14.
     let k0 = k.rk256[0]
+    let k1 = k.rk256[1]
+    let k2 = k.rk256[2]
+    let k3 = k.rk256[3]
+    let k4 = k.rk256[4]
+    let k5 = k.rk256[5]
+    let k6 = k.rk256[6]
+    let k7 = k.rk256[7]
+    let k8 = k.rk256[8]
+    let k9 = k.rk256[9]
     let kl = if rounds == 10 { k.rk256[10] } else if rounds == 12 { k.rk256[12] } else { k.rk256[14] }
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut c0 = Simd[u64, 4].splat(0)
@@ -2755,7 +2770,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         let mut gmid = Simd[u64, 4].splat(0)
         let mut ghi = Simd[u64, 4].splat(0)
         let x0 = c0 ^ yv.shuffle_with(z, [1, 0, 2, 2])
-        let k1 = k.rk256[1]
         b0 = cpu.aesenc256(b0, k1)
         b1 = cpu.aesenc256(b1, k1)
         b2 = cpu.aesenc256(b2, k1)
@@ -2767,7 +2781,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(x0, pw.p256[0], 0x11)
         gmid = gmid ^ cpu.clmul256(x0, pw.p256[0], 0x01) ^ cpu.clmul256(x0, pw.p256[0], 0x10)
         ghi = ghi ^ cpu.clmul256(x0, pw.p256[0], 0x00)
-        let k2 = k.rk256[2]
         b0 = cpu.aesenc256(b0, k2)
         b1 = cpu.aesenc256(b1, k2)
         b2 = cpu.aesenc256(b2, k2)
@@ -2779,7 +2792,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c1, pw.p256[1], 0x11)
         gmid = gmid ^ cpu.clmul256(c1, pw.p256[1], 0x01) ^ cpu.clmul256(c1, pw.p256[1], 0x10)
         ghi = ghi ^ cpu.clmul256(c1, pw.p256[1], 0x00)
-        let k3 = k.rk256[3]
         b0 = cpu.aesenc256(b0, k3)
         b1 = cpu.aesenc256(b1, k3)
         b2 = cpu.aesenc256(b2, k3)
@@ -2791,7 +2803,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c2, pw.p256[2], 0x11)
         gmid = gmid ^ cpu.clmul256(c2, pw.p256[2], 0x01) ^ cpu.clmul256(c2, pw.p256[2], 0x10)
         ghi = ghi ^ cpu.clmul256(c2, pw.p256[2], 0x00)
-        let k4 = k.rk256[4]
         b0 = cpu.aesenc256(b0, k4)
         b1 = cpu.aesenc256(b1, k4)
         b2 = cpu.aesenc256(b2, k4)
@@ -2803,7 +2814,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c3, pw.p256[3], 0x11)
         gmid = gmid ^ cpu.clmul256(c3, pw.p256[3], 0x01) ^ cpu.clmul256(c3, pw.p256[3], 0x10)
         ghi = ghi ^ cpu.clmul256(c3, pw.p256[3], 0x00)
-        let k5 = k.rk256[5]
         b0 = cpu.aesenc256(b0, k5)
         b1 = cpu.aesenc256(b1, k5)
         b2 = cpu.aesenc256(b2, k5)
@@ -2815,7 +2825,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c4, pw.p256[4], 0x11)
         gmid = gmid ^ cpu.clmul256(c4, pw.p256[4], 0x01) ^ cpu.clmul256(c4, pw.p256[4], 0x10)
         ghi = ghi ^ cpu.clmul256(c4, pw.p256[4], 0x00)
-        let k6 = k.rk256[6]
         b0 = cpu.aesenc256(b0, k6)
         b1 = cpu.aesenc256(b1, k6)
         b2 = cpu.aesenc256(b2, k6)
@@ -2827,7 +2836,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c5, pw.p256[5], 0x11)
         gmid = gmid ^ cpu.clmul256(c5, pw.p256[5], 0x01) ^ cpu.clmul256(c5, pw.p256[5], 0x10)
         ghi = ghi ^ cpu.clmul256(c5, pw.p256[5], 0x00)
-        let k7 = k.rk256[7]
         b0 = cpu.aesenc256(b0, k7)
         b1 = cpu.aesenc256(b1, k7)
         b2 = cpu.aesenc256(b2, k7)
@@ -2839,7 +2847,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c6, pw.p256[6], 0x11)
         gmid = gmid ^ cpu.clmul256(c6, pw.p256[6], 0x01) ^ cpu.clmul256(c6, pw.p256[6], 0x10)
         ghi = ghi ^ cpu.clmul256(c6, pw.p256[6], 0x00)
-        let k8 = k.rk256[8]
         b0 = cpu.aesenc256(b0, k8)
         b1 = cpu.aesenc256(b1, k8)
         b2 = cpu.aesenc256(b2, k8)
@@ -2851,7 +2858,6 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
         glo = glo ^ cpu.clmul256(c7, pw.p256[7], 0x11)
         gmid = gmid ^ cpu.clmul256(c7, pw.p256[7], 0x01) ^ cpu.clmul256(c7, pw.p256[7], 0x10)
         ghi = ghi ^ cpu.clmul256(c7, pw.p256[7], 0x00)
-        let k9 = k.rk256[9]
         b0 = cpu.aesenc256(b0, k9)
         b1 = cpu.aesenc256(b1, k9)
         b2 = cpu.aesenc256(b2, k9)
