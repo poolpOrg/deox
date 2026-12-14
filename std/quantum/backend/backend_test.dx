@@ -1,0 +1,142 @@
+fn limits() -> Capabilities {
+    return Capabilities{ profile: profile, max_qubits: 3, max_bits: 3, max_shots: 1000, max_operations: 100, max_source_bytes: 65536, max_controls: 2, reset: true, mid_measurement: true, feed_forward: true, seeded: true }
+}
+
+fn bell() -> quantum.Circuit {
+    let mut c = quantum.circuit(2, 2)
+    c.apply(quantum.h(), 0)
+    c.controlled(quantum.x(), 0, 1)
+    c.measure(0, 0)
+    c.measure(1, 1)
+    return c
+}
+
+fn ok[T](r: Result[T, Error]) -> bool {
+    return match r {
+        Ok(_)  => true
+        Err(_) => false
+    }
+}
+
+struct Fake {
+    caps: Capabilities
+    calls: int
+    answer: List[Count]
+    fail: bool
+}
+
+fn (f: Fake) capabilities() -> Capabilities => f.caps
+fn (f: mut Fake) run(r: Request) -> Result[List[Count], Error] {
+    f.calls += 1
+    assert(r.source().len() > 0 && r.profile() == profile && r.shots() > 0, "prepared payload")
+    if f.fail { return Err(Execution("offline")) }
+    return Ok(f.answer)
+}
+
+@test fn simulator_serialized_execution() {
+    let mut sim = simulator(limits(), 4096) or panic("simulator")
+    let c = bell()
+    let result = execute(&sim, c, 200, Some(93)) or panic("execute")
+    let repeat = execute(&sim, c, 200, Some(93)) or panic("repeat")
+    assert(result == repeat && result.len() == 2, "reproducible Bell histogram")
+    let native = c.shots(200, 93, 4096)
+    for entry in result {
+        let mut count = 0
+        for shot in native { if shot == entry.outcome { count += 1 } }
+        assert(entry.count == count && (entry.outcome == 0 || entry.outcome == 3), "serialized adapter equals native shots")
+    }
+    let mut dynamic = quantum.circuit(3, 3)
+    dynamic.if_apply(quantum.y(), 2, 0, false)
+    dynamic.apply(quantum.h(), 0)
+    dynamic.measure(0, 0)
+    dynamic.if_apply(quantum.x(), 1, 0, true)
+    dynamic.reset(0)
+    dynamic.measure(1, 1)
+    dynamic.measure(2, 2)
+    let counts = execute(&sim, dynamic, 200, Some(62)) or panic("dynamic")
+    for entry in counts { assert(entry.outcome == 4 || entry.outcome == 7, "bit ordering and feed-forward") }
+    let empty = quantum.circuit(1, 0)
+    let zero = execute(&sim, empty, 3, None) or panic("no measurement")
+    assert(zero == [Count{ outcome: 0, count: 3 }], "no implicit measurement, zero classical bits")
+}
+
+@test fn capabilities_reject_before_execution() {
+    let c = bell()
+    let mut fake = Fake{ caps: limits(), calls: 0, answer: [Count{ outcome: 0, count: 10 }], fail: false }
+    fake.caps.max_qubits = 1
+    assert(!ok(execute(&fake, c, 10, None)) && fake.calls == 0, "qubit rejection before run")
+    fake.caps = limits()
+    fake.caps.max_bits = 1
+    assert(!ok(execute(&fake, c, 10, None)) && fake.calls == 0, "classical bound")
+    fake.caps = limits()
+    fake.caps.max_controls = 0
+    assert(!ok(execute(&fake, c, 10, None)) && fake.calls == 0, "control bound")
+    fake.caps = limits()
+    fake.caps.max_operations = 3
+    assert(!ok(execute(&fake, c, 10, None)) && fake.calls == 0, "operation bound")
+    fake.caps = limits()
+    fake.caps.max_source_bytes = 1
+    assert(!ok(execute(&fake, c, 10, None)) && fake.calls == 0, "source bound")
+    fake.caps = limits()
+    fake.caps.seeded = false
+    assert(!ok(execute(&fake, c, 10, Some(1))) && fake.calls == 0, "seed never ignored")
+    fake.caps = limits()
+    for count in [-1, 0, 1001] { assert(!ok(execute(&fake, c, count, None)) && fake.calls == 0, "shot bounds") }
+    assert(ok(execute(&fake, c, 10, None)) && fake.calls == 1, "single successful invocation")
+    fake.fail = true
+    assert(!ok(execute(&fake, c, 10, None)) && fake.calls == 2, "failure never retried")
+}
+
+@test fn dynamic_capabilities_and_request_reuse() {
+    let mut caps = limits()
+    let mut c = quantum.circuit(2, 2)
+    c.reset(0)
+    caps.reset = false
+    assert(!ok(prepare(c, 1, None, caps)), "reset capability")
+    caps = limits()
+    c.measure(0, 0)
+    c.apply(quantum.x(), 1)
+    caps.mid_measurement = false
+    assert(!ok(prepare(c, 1, None, caps)), "gate after measurement")
+    caps = limits()
+    c.if_apply(quantum.x(), 1, 0, true)
+    caps.feed_forward = false
+    assert(!ok(prepare(c, 1, None, caps)), "condition capability")
+    let r = prepare(c, 1, None, limits()) or panic("prepare")
+    assert(r.qubits() == 2 && r.classical_bits() == 2 && r.operations() == 4 && r.seed() == None, "request metadata")
+    assert(!ok(validate_request(r, caps)), "request prepared for a more capable target")
+    let mut sim = simulator(caps, 4096) or panic("restricted simulator")
+    assert(!ok(sim.run(r)), "direct local adapter validates reused request")
+    caps = limits()
+    caps.profile = "unknown"
+    assert(!ok(prepare(c, 1, None, caps)), "version mismatch")
+    caps = limits()
+    caps.max_qubits = 31
+    assert(!ok(simulator(caps, 4096)), "invalid capability")
+    assert(!ok(simulator(limits(), 127)), "raw state budget")
+    assert(ok(simulator(limits(), 128)), "exact raw state budget")
+}
+
+@test fn invalid_provider_histograms() {
+    let request = prepare(bell(), 10, None, limits()) or panic("request")
+    let mut fake = Fake{ caps: limits(), calls: 0, answer: [Count][], fail: false }
+    for entries in [
+        [Count][],
+        [Count{ outcome: 0, count: 9 }],
+        [Count{ outcome: 0, count: 11 }],
+        [Count{ outcome: 4, count: 10 }],
+        [Count{ outcome: -1, count: 10 }],
+        [Count{ outcome: 0, count: -10 }],
+        [Count{ outcome: 0, count: 0 }, Count{ outcome: 3, count: 10 }],
+        [Count{ outcome: 0, count: 5 }, Count{ outcome: 0, count: 5 }],
+        [Count{ outcome: 0, count: 1 }, Count{ outcome: 3, count: 9223372036854775807 }],
+    ] {
+        assert(!ok(validate_counts(request, entries[..])), "invalid histogram")
+        fake.answer = entries
+        assert(!ok(execute(&fake, bell(), 10, None)), "wrapper rejects provider response")
+    }
+    assert(ok(validate_counts(request, [
+        Count{ outcome: 3, count: 6 },
+        Count{ outcome: 0, count: 4 },
+    ])), "arbitrary response order")
+}

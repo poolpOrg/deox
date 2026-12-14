@@ -3,9 +3,20 @@
 
 Each benchmark lives in bench/<name>/<lang>/ with one source file (a
 package directory for Go). Per language it measures the compile wall
-time, the stripped binary size, the best-of-N run wall time and the
-peak resident set, checks that every implementation prints the same
-thing, and writes a Markdown report to bench/out/report.md.
+time, the stripped binary size, the run wall time and the peak
+resident set, checks that every implementation prints the same thing,
+and writes a Markdown report to bench/out/report.md.
+
+The runs are interleaved: every binary is built first, then each round
+runs every (benchmark, language) once, in an order rotated from round
+to round, so that a drift of the machine or a passing load falls on
+every column alike rather than on one. The report gives the median of
+the runs, with the min and the max beside it. A benchmark one of whose
+languages spread over more than NOISY of its median (max less min) is
+given EXTRA rounds more, of it alone, every language of it, and is
+marked noisy: one whose runs fall in two modes, as tasks' and
+hashmap's did on 2026-12-14, so that a best of 5 had picked a
+different one from one run of the suite to the next.
 
     python3 suite.py [--runs N] [--only a,b,c] [--micro] [--reuse]
 
@@ -26,6 +37,7 @@ import os
 import platform
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -71,6 +83,10 @@ LABEL = {"c": "C (cc -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "z
 TOOL = {"rust": "rustc", "zig": os.environ.get("ZIG", "zig"), "v": os.environ.get("V", "v")}
 # A run longer than this is stopped and reported as a timeout.
 TIMEOUT = 120
+# A benchmark whose spread, (max - min) / median, in any of its
+# languages, is over NOISY after the first rounds gets EXTRA rounds more.
+NOISY = 0.15
+EXTRA = 10
 # The two deox backends build the same source.
 SRC_LANG = {"llvm": "deox", "simd-llvm": "simd"}
 # What is left out, and why: (benchmark, language) pairs.
@@ -140,35 +156,74 @@ def build(name, lang, gocache, reuse=False):
     return binary, t, os.path.getsize(stripped)
 
 
-def measure(binary, args, runs):
-    """Best-of-runs wall seconds, worst peak RSS in bytes, and stdout; a
-    time of None when a run took longer than TIMEOUT. The peak is the
-    child's own, from wait4, as /usr/bin/time would report it."""
-    best, rss, out = float("inf"), 0, ""
-    for _ in range(runs):
-        with tempfile.TemporaryFile() as so, tempfile.TemporaryFile() as se:
-            t0 = time.perf_counter()
-            p = subprocess.Popen([binary, *args], stdout=so, stderr=se)
-            timer = threading.Timer(TIMEOUT, p.kill)
-            timer.start()
-            _, status, usage = os.wait4(p.pid, 0)
-            t = time.perf_counter() - t0
-            timed_out = not timer.is_alive()
-            timer.cancel()
-            p.returncode = os.waitstatus_to_exitcode(status)
-            if timed_out:
-                return None, 0, ""
-            so.seek(0)
-            se.seek(0)
-            stdout, stderr = so.read().decode(), se.read().decode()
-        if p.returncode != 0:
-            sys.exit(f"{binary} failed:\n{stdout}{stderr}")
-        best = min(best, t)
-        # ru_maxrss is in KiB on Linux, in bytes on macOS.
-        peak = usage.ru_maxrss if platform.system() == "Darwin" else usage.ru_maxrss * 1024
-        rss = max(rss, peak)
-        out = stdout
-    return best, rss, out
+def measure(binary, args):
+    """One run: wall seconds, peak RSS in bytes, and stdout; a time of
+    None when the run took longer than TIMEOUT. The peak is the child's
+    own, from wait4, as /usr/bin/time would report it."""
+    with tempfile.TemporaryFile() as so, tempfile.TemporaryFile() as se:
+        t0 = time.perf_counter()
+        p = subprocess.Popen([binary, *args], stdout=so, stderr=se)
+        timer = threading.Timer(TIMEOUT, p.kill)
+        timer.start()
+        _, status, usage = os.wait4(p.pid, 0)
+        t = time.perf_counter() - t0
+        timed_out = not timer.is_alive()
+        timer.cancel()
+        p.returncode = os.waitstatus_to_exitcode(status)
+        if timed_out:
+            return None, 0, ""
+        so.seek(0)
+        se.seek(0)
+        stdout, stderr = so.read().decode(), se.read().decode()
+    if p.returncode != 0:
+        sys.exit(f"{binary} failed:\n{stdout}{stderr}")
+    # ru_maxrss is in KiB on Linux, in bytes on macOS.
+    peak = usage.ru_maxrss if platform.system() == "Darwin" else usage.ru_maxrss * 1024
+    return t, peak, stdout
+
+
+def spread(times):
+    """(max - min) / median of a list of run times."""
+    m = statistics.median(times)
+    return (max(times) - min(times)) / m if m > 0 else 0.0
+
+
+def noisy_benchmarks(samples, threshold=NOISY):
+    """The benchmarks with a language whose spread is over threshold:
+    samples maps (benchmark, language) to its run times."""
+    out = []
+    for (name, lang), times in samples.items():
+        if len(times) > 1 and spread(times) > threshold and name not in out:
+            out.append(name)
+    return out
+
+
+def rounds(cells, n, runner, samples, timed_out):
+    """n interleaved rounds over cells, the order rotated each round: one
+    run a cell a round through runner(cell), which returns its seconds,
+    or None for a run over the limit, after which the cell runs no more.
+    Times go to samples[cell]; timed-out cells to timed_out."""
+    for r in range(n):
+        k = r % len(cells) if cells else 0
+        for cell in cells[k:] + cells[:k]:
+            if cell in timed_out:
+                continue
+            t = runner(cell)
+            if t is None:
+                timed_out.add(cell)
+                continue
+            samples.setdefault(cell, []).append(t)
+
+
+def measure_all(cells, runs, runner, extra=EXTRA, threshold=NOISY):
+    """runs interleaved rounds over cells, then extra rounds more over
+    every cell of each noisy benchmark (noisy_benchmarks): the samples,
+    the cells that timed out, and the noisy benchmarks."""
+    samples, timed_out = {}, set()
+    rounds(cells, runs, runner, samples, timed_out)
+    noisy = noisy_benchmarks(samples, threshold)
+    rounds([c for c in cells if c[0] in noisy], extra, runner, samples, timed_out)
+    return samples, timed_out, noisy
 
 
 def micro_report():
@@ -208,16 +263,9 @@ def main():
     if not a.reuse:
         subprocess.run(["go", "build", "-o", os.path.join(OUT, "deox"), "./cmd/deox"], cwd=os.path.dirname(ROOT), check=True)
     gocache = tempfile.mkdtemp()
-    lines = []
-    summary = []
-    timeouts = []
+    # Every binary first, then the runs, interleaved (the module doc).
+    built = {}
     for name in names:
-        args, compare = BENCHES[name]
-        lines.append(f"\n### {name}\n")
-        lines.append(f"| language | compile (s) | stripped (KiB) | run (ms, best of {a.runs}) | peak RSS (MiB) |")
-        lines.append("|---|---:|---:|---:|---:|")
-        outs = {}
-        times = {}
         for lang in LANGS:
             if not os.path.isdir(os.path.join(ROOT, name, SRC_LANG.get(lang, lang))):
                 continue
@@ -225,48 +273,87 @@ def main():
                 continue
             if (name, lang) in SKIP:
                 continue
-            binary, ct, size = build(name, lang, gocache, a.reuse)
-            t, rss, out = measure(binary, args, a.runs)
-            if t is None:
-                lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | over {TIMEOUT} s | — |")
-                print(f"{name:12} {lang:7} over {TIMEOUT} s", file=sys.stderr)
-                timeouts.append((name, lang))
-                continue
-            outs[lang] = out
-            times[lang] = t
-            lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | {t * 1000:.1f} | {rss // (1 << 20)} |")
-            print(f"{name:12} {lang:7} {t * 1000:9.1f} ms  {rss // (1 << 20):5} MiB", file=sys.stderr)
-        if compare:
-            # Against C's, or the first there is for a benchmark C has none of.
-            first = "c" if "c" in outs else next(iter(outs))
-            ref = sorted(outs[first].splitlines())
-            for lang, out in outs.items():
-                if sorted(out.splitlines()) != ref:
-                    sys.exit(f"{name}: {lang} output differs from {LABEL[first]}:\n{out}\n--- {LABEL[first]} ---\n{outs[first]}")
-            lines.append(f"\noutputs agree: `{outs[first].splitlines()[-1].strip()}`")
-        else:
-            for lang, out in outs.items():
-                lines.append(f"\n{LABEL[lang]}:\n")
-                lines.append("```\n" + out.strip() + "\n```")
-        summary.append((name, times))
+            built[(name, lang)] = build(name, lang, gocache, a.reuse)
     shutil.rmtree(gocache, ignore_errors=True)
     if not a.reuse:
         with open(os.path.join(OUT, "build.json"), "w") as f:
             json.dump(BUILT, f)
-    head = ["| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | deox arenas | deox Simd, C backend | deox Simd, LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
-    for name, times in summary:
-        row = f"| {name} |"
+    cells = list(built)
+    rss, outs = {}, {}
+
+    def runner(cell):
+        t, peak, out = measure(built[cell][0], BENCHES[cell[0]][0])
+        if t is None:
+            print(f"{cell[0]:12} {cell[1]:7} over {TIMEOUT} s", file=sys.stderr)
+            return None
+        rss[cell] = max(rss.get(cell, 0), peak)
+        outs[cell] = out
+        return t
+
+    samples, timed_out, noisy = measure_all(cells, a.runs, runner)
+    lines = []
+    summary = []
+    for name in names:
+        args, compare = BENCHES[name]
+        n = a.runs + (EXTRA if name in noisy else 0)
+        lines.append(f"\n### {name}\n")
+        if name in noisy:
+            lines.append(f"Noisy: a language spread over {NOISY:.0%} of its median in {a.runs} rounds, so {EXTRA} more were run.\n")
+        lines.append(f"| language | compile (s) | stripped (KiB) | run (ms, median of {n}) | min | max | peak RSS (MiB) |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|")
+        times, best, outs_n = {}, {}, {}
+        for lang in LANGS:
+            cell = (name, lang)
+            if cell not in built:
+                continue
+            binary, ct, size = built[cell]
+            if cell in timed_out:
+                lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | over {TIMEOUT} s | — | — | — |")
+                continue
+            ts = samples[cell]
+            times[lang], best[lang], outs_n[lang] = statistics.median(ts), min(ts), outs[cell]
+            lines.append(f"| {LABEL[lang]} | {ct:.2f} | {size // 1024} | {times[lang] * 1000:.1f} | {min(ts) * 1000:.1f} | {max(ts) * 1000:.1f} | {rss[cell] // (1 << 20)} |")
+            print(f"{name:12} {lang:7} {times[lang] * 1000:9.1f} ms (min {min(ts) * 1000:.1f}, max {max(ts) * 1000:.1f}, {len(ts)} runs)  {rss[cell] // (1 << 20):5} MiB", file=sys.stderr)
+        if compare and outs_n:
+            # Against C's, or the first there is for a benchmark C has none of.
+            first = "c" if "c" in outs_n else next(iter(outs_n))
+            ref = sorted(outs_n[first].splitlines())
+            for lang, out in outs_n.items():
+                if sorted(out.splitlines()) != ref:
+                    sys.exit(f"{name}: {lang} output differs from {LABEL[first]}:\n{out}\n--- {LABEL[first]} ---\n{outs_n[first]}")
+            lines.append(f"\noutputs agree: `{outs_n[first].splitlines()[-1].strip()}`")
+        else:
+            for lang, out in outs_n.items():
+                lines.append(f"\n{LABEL[lang]}:\n")
+                lines.append("```\n" + out.strip() + "\n```")
+        summary.append((name, times, best))
+    langs_head = "| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | deox arenas | deox Simd, C backend | deox Simd, LLVM backend |"
+    head = [langs_head + " C backend / C | LLVM backend / C | LLVM / C backend |", "|---|" + "---:|" * 13]
+    lows = [langs_head, "|---|" + "---:|" * 10]
+    for name, times, best in summary:
+        row, low = f"| {name} |", f"| {name} |"
         for lang in LANGS:
             if lang in times:
                 row += f" {times[lang] * 1000:.1f} |"
-            elif (name, lang) in timeouts:
+                low += f" {best[lang] * 1000:.1f} |"
+            elif (name, lang) in timed_out:
                 row += f" >{TIMEOUT} s |"
+                low += f" >{TIMEOUT} s |"
             else:
                 row += " — |"
+                low += " — |"
         for num, den in (("deox", "c"), ("llvm", "c"), ("llvm", "deox")):
             row += f" {times[num] / times[den]:.2f}× |" if num in times and den in times else " — |"
         head.append(row)
-    report = "## Summary (run time, ms)\n\n" + "\n".join(head) + "\n\n## Details\n" + "\n".join(lines) + "\n"
+        lows.append(low)
+    method = (f"Run times are the median of {a.runs} interleaved rounds, {a.runs + EXTRA} for a benchmark marked noisy "
+              f"(a language spread over {NOISY:.0%} of its median); the details give the min and the max. "
+              "Entries of bench/RESULTS.md before 2026-12-14's method change give the best of 5 run back to back; "
+              "the second table gives each one's best run, which compares with them.")
+    noisy_line = f"\n\nNoisy, so run {a.runs + EXTRA} times: {', '.join(noisy)}." if noisy else ""
+    report = ("## Summary (run time, ms, median)\n\n" + method + noisy_line + "\n\n" + "\n".join(head)
+              + "\n\n### Best run (ms), as entries before the method change give it\n\n" + "\n".join(lows)
+              + "\n\n## Details\n" + "\n".join(lines) + "\n")
     if not names:
         report = ""
     if micro:

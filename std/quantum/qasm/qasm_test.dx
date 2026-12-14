@@ -1,0 +1,100 @@
+import "math"
+import "math/complex"
+import "math/random"
+import "quantum"
+import "strings"
+
+fn near(a: quantum.Gate, b: quantum.Gate) {
+    assert(complex.abs(a.a - b.a) < 3e-12 && complex.abs(a.b - b.b) < 3e-12 && complex.abs(a.c - b.c) < 3e-12 && complex.abs(a.d - b.d) < 3e-12, "matrix including its global phase")
+}
+
+@test fn euler_known_and_random() {
+    for gate in [
+        quantum.identity(),
+        quantum.x(),
+        quantum.y(),
+        quantum.z(),
+        quantum.h(),
+        quantum.s(),
+        quantum.t(),
+        quantum.rx(math.pi),
+        quantum.ry(0.7),
+        quantum.rz(-1.3),
+    ] {
+        let e = decompose(gate) or panic("unitary gate")
+        near(e.gate(), gate)
+    }
+    let mut rng = random.seed(924)
+    for _ in 0..500 {
+        let e = Euler{ theta: rng.float() * math.pi, phi: rng.float() * 12.0 - 6.0, lambda: rng.float() * 12.0 - 6.0, gamma: rng.float() * 12.0 - 6.0 }
+        let g = e.gate()
+        let back = decompose(g) or panic("random unitary")
+        near(back.gate(), g)
+    }
+    for angle in [0.0, 1e-200, math.pi, -math.pi] {
+        let gate = quantum.rx(angle)
+        let back = decompose(gate) or panic("singular Euler chart")
+        near(back.gate(), gate)
+    }
+}
+
+@test fn export_structure_and_global_phase() {
+    let mut c = quantum.circuit(3, 2)
+    c.apply(quantum.h(), 0)
+    c.multi_controlled(quantum.rz(0.8), [0, 2], 1)
+    c.measure(1, 0)
+    c.reset(2)
+    c.if_apply(quantum.y(), 1, 0, false)
+    let text = encode(c, 4096) or panic("export")
+    assert(strings.starts_with(text, "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nbit[2] c;\n"), "version and declarations")
+    assert(strings.contains(text, "ctrl(2) @ gphase(") && strings.contains(text, " q[0], q[2];"), "controlled global phase has only control operands")
+    assert(strings.contains(text, "q[0], q[2], q[1];"), "controls precede target")
+    assert(strings.contains(text, "c[0] = measure q[1];\nreset q[2];\nif (c[0] == 0) {"), "classical instructions")
+    assert(encode(c, 4096) == Ok(text), "stable output")
+}
+
+@test fn export_limits_and_no_classical_register() {
+    let c = quantum.circuit(1, 0)
+    let text = encode(c, 4096) or panic("empty circuit")
+    assert(!strings.contains(text, "\nbit["), "no zero-length classical declaration")
+    assert(encode(c, text.len()) == Ok(text), "exact byte limit")
+    for limit in [-1, 0, text.len() - 1] {
+        match encode(c, limit) {
+            Err(_) => { }
+            Ok(_)  => panic("text limit must fail")
+        }
+    }
+}
+
+@embed("testdata/export.qasm") let reference_source: string
+@embed("testdata/export-state.txt") let reference_state: string
+
+fn fixture() -> quantum.Circuit {
+    let mut c = quantum.circuit(3, 0)
+    for i in 0..3 { c.apply(quantum.h(), i) }
+    c.apply(quantum.y(), 1)
+    c.controlled(quantum.rz(0.37), 0, 2)
+    c.multi_controlled(quantum.rx(1.23), [0, 2], 1)
+    c.apply(quantum.t().adjoint(), 0)
+    c.apply(quantum.ry(-0.2), 2)
+    return c
+}
+
+@test fn reference_parser_and_state() {
+    let c = fixture()
+    let text = encode(c, 16384) or panic("export")
+    // Floating point formatting can vary by a final digit across platforms.
+    assert(strings.lines(text).len() == strings.lines(reference_source).len(), "reference statement count")
+    let mut state = quantum.basis_zero(3, 4096)
+    c.run_unitary(&state)
+    let mut i = 0
+    for line in strings.lines(reference_state) {
+        if line == "" { continue }
+        let fields = strings.split(line, " ")
+        let re = strings.parse_float(fields[0]) or panic("reference real")
+        let im = strings.parse_float(fields[1]) or panic("reference imaginary")
+        assert(complex.abs(state.amplitude(i) - complex.of(re, im)) < 3e-12, "independent OpenQASM evaluation including controlled phase")
+        i += 1
+    }
+    assert(i == 8, "complete reference state")
+}

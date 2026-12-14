@@ -33,7 +33,7 @@ func TestCryptoBenchAgrees(t *testing.T) {
 	}
 	bin := filepath.Join(t.TempDir(), "crypto")
 	args := append([]string{"-std=gnu11", "-O1", "-o", bin, "../../bench/crypto/c/crypto.c"}, flags...)
-	if out, err := exec.Command(target.HostCC(target.OnPath), append(args, "-lcrypto")...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), append(args, "-lcrypto")...).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
 	want, err := exec.Command(bin, "check").Output()

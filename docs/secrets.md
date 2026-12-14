@@ -1076,13 +1076,21 @@ Each step stands alone, with its own test:
    clears its frame on return, in both backends, tested by reading
    the stack after a call in a test-only build.
 
-   A known gap, found on 2026-12-14 (#1699): the scrub covers declared
-   functions, not closures, so a closure that holds a secret and returns
-   to code that holds none, a callback through a function value, a
-   sort's comparator or a task's body, gets no scrub of its own; one
-   called from a function that holds a secret is covered by its caller's
-   scrub. Residue at `-O2` has been seen on the task route in one shape
-   (#1659).
+   A closure is scrubbed as a function is (#1699): one that holds a
+   secret, captured, as a parameter or as its result, has a body that
+   marks and an entry, what its value points at, that scrubs, so a
+   callback through a function value, a sort's comparator or a task's
+   body leaves nothing when it returns to code that holds none. Until
+   #1699, on 2026-12-14, the scrub covered declared functions only.
+   Until #1723, on 2026-12-14 (#1659), a task that parked inside a
+   function that holds a secret, at a channel receive, a sleep or any
+   wait, in the function or below it, lost that function's scrub mark,
+   one slot per thread, whether or not the task moved to another
+   worker; at its return the function zeroed only 16 KiB below itself,
+   or less. In a test of 32 rounds the mark was lost in 1 on one
+   worker, under C and LLVM alike, and in 17 under C and 25 under LLVM
+   on four workers. Since #1723 the mark follows the task (below) and
+   none is lost.
 
    *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
    secret when its receiver, a parameter, its result, a local or any
@@ -1147,8 +1155,26 @@ Each step stands alone, with its own test:
    the deepest mark (`dx_scrub_leave`). The registers come first
    because the dynamic linker, binding the C library's wipe on its
    first call, saves them all below the area wiped: the test found the
-   one secret left there. A mark outside the stack the entry runs on,
-   left by a task that moved to another thread, is replaced by 16 KiB.
+   one secret left there.
+
+   **The mark follows the task**, so a function that parked scrubs
+   its full depth at its return. The scheduler switches the mark with
+   the running task, so a task that parks inside a body keeps its own
+   wherever it resumes and whatever ran meanwhile (#1699).
+   `TestScrubMarkFollowsTask` holds it: the mark is read before such a
+   park and after it, on one worker and on four, under ThreadSanitizer
+   too. A residue scan cannot show it reliably, because a finished
+   task's stack may have its pages given back before the scan reads
+   them.
+   - **Before:** the mark was the thread's, and such a task could find
+     another's, its scrub zeroing only the 16 KiB below itself instead
+     of down to where it had been (#1659).
+   - **A finished task's stack** so holds nothing of a secret that a
+     function of the task handled: each one scrubs at its return, a
+     parked one included, and no scrub is needed at the task's end.
+   - **The 16 KiB fallback** still applies to a mark outside the stack
+     the entry runs on, which only a foreign thread calling in leaves
+     now.
    The mark compares two addresses, which are public, and may compile
    to a branch or a select; `TestSecretNoBranch` compiles its
    functions without it.
@@ -1197,13 +1223,18 @@ Each step stands alone, with its own test:
      are zeroed after each call either way, as the dispatch that calls
      them holds no secret (#1520). Held in a `sync.Frozen`, as QUIC holds it,
      each call is scrubbed whole.
-     A known gap, found on 2026-12-14 (#1699): the scrub covers declared
-     functions, not closures, so a closure that holds a secret and
-     returns to code that holds none, a callback through a function
-     value, a sort's comparator or a task's body, gets no scrub of its
-     own; one called from a function that holds a secret is covered by
-     its caller's scrub. Residue at `-O2` has been seen on the task
-     route in one shape (#1659).
+     A closure that holds a secret is a holder too (#1699): until it,
+     on 2026-12-14, a closure got no scrub of its own, and one that
+     captured 60 secret words, called through a function value from
+     code that holds none, left 2 of them in dead stack at `-O0`; run as
+     a task's body it left 1 to 2 on the task's stack at `-O0`, and one
+     shape 10 at `-O2` under gcc 16, all in the closure's own frames.
+     `TestSecretClosureScrubbed` holds the three shapes to leaving none,
+     on both backends at `-O0` and `-O2`, and with clang 23 as the C
+     compiler.
+     Until #1723 a task that parked inside such a function lost its
+     scrub mark and was scrubbed only 16 KiB deep at its return
+     (#1659, above); since #1723 the mark follows the task.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
      the C library, and the resolver saves the vector registers in a
@@ -1304,7 +1335,16 @@ Each step stands alone, with its own test:
      the cipher, as the 0.9 per cent above against 4.3 shows; AES-GCM's
      marked kernels pay the scrub of their own frames at each call
      either way, as the known gap above measures. There is no attribute
-     to turn the scrub off. A closure pays none today (#1699, above).
+     to turn the scrub off. A closure that holds a secret pays it at
+     each call through its value (#1699): measured on 2026-12-14 in
+     instructions an operation (`deox build -O`, the median of three),
+     a call of one through a function value costs 291 before and 532
+     after on the C backend, 885 and 1122 under LLVM, and a sort of 16
+     values with such a comparator 6123 and 11479 on C, 4402 and 4462
+     under LLVM; the cryptography, which calls none in its loops, moves
+     by less than 0.3 per cent. Switching the mark with the task (#1723)
+     costs 0.44 per cent of the instructions of `bench/tasks` on one
+     worker.
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with
@@ -1352,18 +1392,50 @@ Each step stands alone, with its own test:
       body.go). `TestSecretMoveLeavesNothing` and `TestSecretBoxMoves`
       hold every move and every box to it under C at `-O2`, on CI's
       gcc 13 and its clang leg, and here with gcc 16 and clang 23.
-    - Outside the temporaries, two kinds of copy are the compilers'
-      own. A builtin takes the value by value (`List.push`,
-      `sync.frozen`, `sync.mutex`, a `Mutex`'s `swap`), and a C
-      compiler may keep that argument's area; the compilers above do
-      not, and step 3 is to pass these by address too. And a
-      secret-holding value returned by value goes through return
-      slots the compiler makes: on the C backend there are none for a
-      direct call, the result being written into a slot the caller
-      owns, and one, the by-value wrapper's, for a call through a
-      function value, a method table or a closure (below); but
-      under LLVM they stay in the caller's frame (#1624: `curve25519`'s
-      `fe_is_negative` reads an element of the array a call returns).
+    - A builtin whose body the generator writes from a template
+      (`List.push`, `Map.insert`, `sync.frozen`, `sync.mutex`, a
+      `Mutex`'s `swap`, `drop`) takes such an owned value by address
+      as well since step 3 (`byPtr`, `builtinBody` in conv.go): it
+      reads it from the caller's temporary, which the caller wipes
+      once the call has returned, so no argument's area is left for a
+      C compiler to keep. The builtin no longer wipes its parameter
+      itself; `TestSecretOwnABI` holds each to agreeing with its
+      callers on both backends, under AddressSanitizer and UBSan when
+      the run is. Measured on 2026-12-14 in instructions an operation
+      (`deox build -O`, the median of three): `List.push` of such a
+      value 14.5 per cent cheaper on the C backend, `sync.frozen` 17.6,
+      a `Mutex`'s `swap` 16.5, one wipe fewer each; X25519, X448,
+      Ed25519, ML-KEM-768, ML-DSA-65, ChaCha20-Poly1305 and AES-GCM's
+      seal within 0.03 per cent of before, AES-GCM's key setup 0.3 per
+      cent more; the LLVM backend, whose bridged C keeps the by-value
+      form, unchanged. An aggregate that holds a secret and has nothing
+      to drop, an array of secrets or a struct of `@secret` words, goes
+      by address as well (#1698, `builtinOwnByPtr`): passed by value to
+      `List.push` it left 59 of its 59 countable words in the caller's
+      live frames at `-O2` under gcc 13.3 and 16.2 and clang 18.1 and
+      23.1, and 57 at `-O0` under both clangs, which `TestSecretByValue`
+      now holds to none.
+      Its price, measured the same way on 2026-12-14: a push of a
+      480-byte one 30 instructions more on the C backend, the wipe of
+      the caller's temporary, and the cryptography within 0.12 per
+      cent, ML-DSA-65's key setup, which pushes its secret
+      polynomials, 0.05 per cent more.
+    - Outside the temporaries, a secret-holding value returned by
+      value goes through return slots: on both backends there are none left for a direct call,
+      the result being written into a slot the caller owns and wipes
+      (below), and one, the by-value wrapper's, for a call through a
+      function value, a method table or a closure (#1624). Under the
+      C backend a tuple `let` of a call's result, `let (x, y) =
+      pair(b)`, copies the tuple into a temporary and then its parts
+      into the bindings. Found on 2026-12-14 to leave, of the 240
+      words two such values hold, 236 at `-O0` under gcc 16.2 and
+      clang 23.1 and, at `-O2`, 234 under gcc and 118 under clang,
+      both are now wiped where the scope ends, as a `let`'s variable
+      is, and `TestSecretResultSlot` finds none at either level under
+      either compiler. That costs X448's agreement 0.90 per cent
+      more instructions on the C backend (`deox build -O`), the
+      curve's ladder doing such a `let` at each step, and X25519 and
+      Ed25519 0.02 per cent at most.
       At `-O0` every C compiler keeps copies of its own. All of these
       are the scrub's, when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
@@ -1450,22 +1522,31 @@ Each step stands alone, with its own test:
     holds every kind of call to agreeing with its callee, under
     AddressSanitizer and UBSan when the run is.
 
-    Until a second change does the same for the LLVM backend, this
-    holds on the C backend only. Under LLVM a function returns such a
-    value as before, through return slots the compiler makes, and they
-    stay in the holder's live frames until the scrub: at `-O2`
-    `TestSecretResultSlot` finds 59 of the 60 words left after an
-    assignment, a nested argument, a receiver and an `or`, 60 after an
-    index, and 119 after the assignment whose place is an argument,
-    done twice; none after a `let`, a call returned by its caller or a
-    function value. It logs these and does not hold them.
+    The LLVM backend returns every aggregate through an out pointer of
+    its own, `%ret.out`, which the caller passes; the slot it pointed
+    at, a fresh one for each call, was not wiped for a value with
+    nothing to drop, a struct with a `@secret` field or an array of
+    secrets, and stayed in the holder's live frames until the scrub
+    (59 of the 60 words after an assignment, a nested argument, a
+    receiver or an `or`, 119 after the assignment whose place is an
+    argument, done twice). Now the slot is wiped where the statement
+    ends (`resultVal` in llvm2.go), by a volatile memset
+    (`slotWipe`): a `let` adopts it as its variable, which is wiped
+    where its scope ends; `return f(..)` passes its own `%ret.out` on
+    (`resultSlot`); and where what the statement binds reads the slot
+    in place, an `if let`'s payload or a tuple `let`'s parts, the slot
+    is the scope's and wiped where it ends (`keepResult`), since a
+    wipe at the statement's end gave the parts zeros. `%ret.out` is
+    `noalias` by the rule above. `TestSecretResultSlot` holds both
+    backends at `-O2` to clean live frames, an `if let` and a `?`
+    among its shapes, and a tuple `let`.
 
     *Its price*, measured on 2026-12-14 against the build before it
     (`deox build -O`, instructions an operation, `perf stat` over 40
     operations): X25519 the same, Ed25519's sign 1.78 per cent more and
     its verify 0.82 per cent less, X448 1.04 per cent less, ML-KEM-768's
     decapsulation 0.11 per cent less, ML-DSA-65's deterministic sign
-    0.45 and its verify 0.38 per cent less; under LLVM the same. Where
+    0.45 and its verify 0.38 per cent less. Where
     the price is paid is the temporaries of the field operations
     `curve25519` nests, `fe_mul(fe_add(a, b), c)`, which are inlined:
     the wipe needs the value in memory, where it lived in registers.
@@ -1480,6 +1561,22 @@ Each step stands alone, with its own test:
     one with no exception: every temporary is wiped at its
     statement's end (`slotTempWiped` in body.go is where the first
     alternative would go). The figures are on #1624.
+
+    *Its price under LLVM*, measured the same way against the build
+    before it: X25519 the same, Ed25519's sign 3.61 per cent more and
+    its verify 1.55, X448 1.03, ML-KEM-768's decapsulation 0.09; ML-DSA-65
+    the same. Here too the price is the slot living in memory where,
+    the callee inlined, LLVM kept it in registers. The wipe is a
+    volatile memset, which LLVM keeps whole; with the barrier the other
+    wipes use (`moveWipe`: the memset, then an empty assembly statement
+    that takes the pointer and clobbers memory), the same rule cost
+    Ed25519's sign 4.91 per cent, its verify 4.75 and X448 9.97, since
+    every value in memory was stored and reloaded around each wipe.
+    Leaving the slots of `@inline` callees to the scrub costs, with the
+    volatile memset, sign 2.16 per cent and verify 0.20 per cent less,
+    and does nothing for X448, whose field operations LLVM inlines
+    without the attribute. The same rule as C is kept, on both
+    backends.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
     an `extern "c"` function take their parameters by value: there only

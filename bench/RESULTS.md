@@ -96,9 +96,10 @@ figures are of builds for the host's processor (the dot entry below,
   bridge called once in the module is now called `alwaysinline`, as
   gcc inlines the same static instance on the C backend. In
   instructions 0.843G to 0.779G, level with the C backend's 0.782G;
-  in time the LLVM backend is still 1.17 times the C backend's, so
-  what is left of the gap is not instructions, and is not explained
-  here (#1678).
+  in time the LLVM backend is still 1.17 times the C backend's in this
+  table, which is the best of 5 and not the code: interleaved in a
+  later quiet window, the two take the same time (below, "measured
+  again").
 - **matmul**: the step 2 loop 29 ms on the C backend, was 41; 8 ms
   under LLVM, was 59. **Not the IR (#1657, #1671, #1673).** The loop
   is std/tensor's generic `matmul_any`, C under both backends,
@@ -139,8 +140,9 @@ Faster in `matmul` (0.54 times), `nbody` (0.73), `lists` (0.92) and
 - **Not explained here**: deox's `tasks`, 539.9 and 579.7 ms where it
   read 417 and 464, both halves slower in what it prints (200,000
   round trips 43 and 46 ms where they took 30, the storm of 100,000
-  tasks 323 and 691 ms where it took 206 to 528), filed as #1677;
-  and Go's
+  tasks 323 and 691 ms where it took 206 to 528), filed as #1677 and
+  found below to be the spread a best of 5 has on `tasks`, not a change
+  in deox's code; and Go's
   `wordcount`, 174.7 ms where it read 99.2, under go 1.27.5 where that
   run had 1.27.1.
 
@@ -177,6 +179,36 @@ drop list shrunk, and #1686.
   run in ten on 2 workers (182 to 252 ms), five in ten on 32. Filed as
   #1689. Every run of the window and of these counts is in a comment
   on #1689 (issuecomment-7692143654).
+
+**`tasks` and `hashmap`, measured a third time.** A third quiet window
+(10:50 to 10:56, load 0.86 to 1.32, every other lane's builds stopped)
+ran the open points interleaved, round by round:
+
+- **`tasks`, eb78bc69e (#1394) against main, 20 rounds each:** the
+  storm's fast mode takes 203 to 339 ms (median 322) and 238 to 346
+  (median 323), the same; each has slow runs too (5 and 4 of 20). The
+  fast mode alone spans 140 ms, so a best of 5 moves by about 100 ms
+  from one run of the suite to the next, which is about `tasks`'
+  difference from 2026-12-07: it is that spread, not a change in
+  deox's code (#1677, closed). In this quiet machine the slow runs have
+  as few involuntary context switches as the fast ones, 4,000 to
+  24,000: the counts above separate the two modes only under load.
+- **`hashmap`, the C backend against LLVM, 10 rounds each:** elapsed
+  248.6 and 247.4 ms (medians), user 236 and 233 ms, system 19 and 17,
+  page faults and cycles equal. Both have runs near 205 ms and most
+  near 250; the suite's best of 5 found the low case for the C backend
+  (206.0) and not for LLVM (241.7). The LLVM backend's 1.17 is that,
+  not the code (#1678, closed).
+- **The slow mode, against the scheduler's settings (#1689):** on 32
+  workers, 20 rounds each, the slow mode is rare in a quiet machine
+  (2 runs of 20 as the runtime is, 13 of 20 at a load of 25 to 36),
+  and none of three changes tried removes it. Searching 10 rounds
+  instead of 50 before a worker parks saves about a third of the CPU
+  (1.6 s of user and system time against 2.4) and costs about 30% on
+  the round trips (57 to 59 ms against 44) and 6 to 10% on the storm;
+  allowing at most half the workers to search changes neither. The
+  choice between idle CPU and hand-off latency is put to the user
+  before any change; #1689 stays open for it.
 
 ### dot in cycles
 

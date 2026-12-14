@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"github.com/poolpOrg/deox/internal/target"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,7 +56,7 @@ int main(void) {
 	}
 	bin := filepath.Join(dir, "ncpu")
 	args := []string{"-std=gnu11", "-O1", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-o", bin, filepath.Join(dir, "ncpu.c"), "-I", dir, "-lm"}
-	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
 	if out, err := exec.Command(bin).CombinedOutput(); err != nil {

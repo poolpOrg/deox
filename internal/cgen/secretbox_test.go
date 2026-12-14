@@ -77,14 +77,14 @@ fn words_of(b: u64) -> [60]Secret[u64] {
     drop(c)
     let mut bad = 0
     for i in 1..60 {
-        if declassify(words_of(b)[i]) != (b | (i as u64)) { bad += 1 }
+        if (declassify(words_of(b)[i]) ^ b) != (i as u64) { bad += 1 }
     }
     return (0, bad, scan(b))
 }
 
-fn sum_from(s: []Secret[u64], b: u64, at: int) -> int {
+@noinline fn sum_from(s: []Secret[u64], b: u64, at: int) -> int {
     let mut bad = 0
-    for i in 0..s.len() { if declassify(s[i]) != (b | ((i + at) as u64)) { bad += 1 } }
+    for i in 0..s.len() { if (declassify(s[i]) ^ b) != ((i + at) as u64) { bad += 1 } }
     return bad
 }
 
@@ -99,7 +99,7 @@ fn sum_from(s: []Secret[u64], b: u64, at: int) -> int {
     let mut bad = sum_from(words_of(b)[1..60], b, 1)
     let mut i = 1
     for w in words_of(b)[1..60] {
-        if declassify(w) != (b | (i as u64)) { bad += 1 }
+        if (declassify(w) ^ b) != (i as u64) { bad += 1 }
         i += 1
     }
     return (0, bad, scan(b))

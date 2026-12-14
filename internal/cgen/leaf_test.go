@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // TestLeafFrames holds the frame bound of every function emitted
@@ -20,7 +21,7 @@ import (
 // it and the hashes, whose inner functions are what the rule is for.
 func TestLeafFrames(t *testing.T) {
 	needCC(t)
-	if out, err := exec.Command("cc", "--version").Output(); err != nil || !strings.Contains(string(out), "Free Software Foundation") {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), "--version").Output(); err != nil || !strings.Contains(string(out), "Free Software Foundation") {
 		t.Skip("-fstack-usage is gcc's")
 	}
 	for _, file := range []string{"../checker/testdata/ok/leafstack.dx", "testdata/hashes.dx", "testdata/pubkey.dx"} {
@@ -51,7 +52,7 @@ func TestLeafFrames(t *testing.T) {
 			}
 		}
 		args := append([]string{"-std=gnu11", "-O0", "-g", "-fstack-usage", "-Wno-unused", "-Wno-parentheses-equality", "-I", dir}, AsmFlags(info.Target, c)...)
-		cmd := exec.Command("cc", append(args, "-c", "prog.c", "-o", "prog.o")...)
+		cmd := exec.Command(target.HostCCEnv(target.OnPath), append(args, "-c", "prog.c", "-o", "prog.o")...)
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: cc: %v\n%s", file, err, out)

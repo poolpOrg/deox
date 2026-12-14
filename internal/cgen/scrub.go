@@ -67,38 +67,93 @@ func (g *Gen) scrubs(inst *fnInst) bool {
 	for _, p := range sig.Params {
 		found = found || holds(p.Type)
 	}
-	if !found {
-		walkNodes(fn.Decl.Body, func(n any) {
-			if found {
-				return
-			}
-			switch x := n.(type) {
-			case *ast.BindPat:
-				if v := g.info.Defs[x]; v != nil && holds(v.Type) {
-					found = true
-				}
-			case *ast.LetStmt:
-				if v := g.info.Defs[x]; v != nil && holds(v.Type) {
-					found = true
-				}
-			case ast.Expr:
-				if holds(g.info.Types[x]) {
-					found = true
-				}
-				if sel, ok := x.(*ast.SelectorExpr); ok {
-					// A @secret field read, through a Frozen's get() or a
-					// handle, holds what it reads whatever its type: a
-					// key schedule in public lanes, which a kernel's
-					// frame spills (#1520).
-					if si := g.info.Selections[sel]; si != nil && si.Kind == checker.SelField && si.Field != nil && si.Field.Secret {
-						found = true
-					}
-				}
-			}
-		})
-	}
+	found = found || g.bodyHolds(fn.Decl.Body, holds)
 	g.scrubSet[key] = found
 	return found
+}
+
+// bodyHolds reports whether a local, a pattern's binding or any
+// expression in body has a type that holds says holds a secret.
+func (g *Gen) bodyHolds(body any, holds func(types.Type) bool) bool {
+	found := false
+	walkNodes(body, func(n any) {
+		if found {
+			return
+		}
+		switch x := n.(type) {
+		case *ast.BindPat:
+			if v := g.info.Defs[x]; v != nil && holds(v.Type) {
+				found = true
+			}
+		case *ast.LetStmt:
+			if v := g.info.Defs[x]; v != nil && holds(v.Type) {
+				found = true
+			}
+		case ast.Expr:
+			if holds(g.info.Types[x]) {
+				found = true
+			}
+			if sel, ok := x.(*ast.SelectorExpr); ok {
+				// A @secret field read, through a Frozen's get() or a
+				// handle, holds what it reads whatever its type: a key
+				// schedule in public lanes, which a kernel's frame
+				// spills (#1520; #608 step 12, part 9).
+				if si := g.info.Selections[sel]; si != nil && si.Kind == checker.SelField && si.Field != nil && si.Field.Secret {
+					found = true
+				}
+			}
+		}
+	})
+	return found
+}
+
+// closureScrubs reports whether a closure is emitted as a body behind a
+// scrubbing entry (#1699), as a function is (scrubs): it holds a secret
+// in what it captures, a parameter, its result, a local or an
+// expression of its body. Without one, a closure that returned to code
+// that holds no secret, a callback through a function value, a sort's
+// comparator or a task's body, left what it spilled where no scrub ran;
+// called from a function that holds one, it was under that caller's.
+func (g *Gen) closureScrubs(lit *ast.FuncLit, sig *types.Signature, captured []types.Type) bool {
+	if g.repl != nil {
+		return false
+	}
+	binds := g.currentBinds()
+	holds := func(t types.Type) bool {
+		if t == nil {
+			return false
+		}
+		if len(binds) > 0 {
+			t = types.Subst(t, binds)
+		}
+		return types.StoresSecret(t)
+	}
+	if holds(sig.Result) {
+		return true
+	}
+	for _, p := range sig.Params {
+		if holds(p.Type) {
+			return true
+		}
+	}
+	for _, t := range captured {
+		if holds(t) {
+			return true
+		}
+	}
+	if lit.Body != nil {
+		return g.bodyHolds(lit.Body, holds)
+	}
+	return lit.Expr != nil && g.bodyHolds(lit.Expr, holds)
+}
+
+// closureEntry writes the scrubbing entry of a closure's C function,
+// name, whose body is name_sb (closureScrubs): what a closure value
+// points at, as a function's entry is what a function value calls.
+func closureEntry(sb *strings.Builder, header, name string, args []string, result string) {
+	fmt.Fprintf(sb, "__attribute__((noinline)) %s {\n", header)
+	scrubCall(sb, name+"_sb", strings.Join(args, ", "), result, "")
+	sb.WriteString("}\n\n")
 }
 
 // scrubLeaf is the most stack, by scrubLean's estimate, that a body

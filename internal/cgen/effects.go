@@ -175,6 +175,7 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 // sanitizer is to see it.
 func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 	header := g.signatureC(inst)
+	body = g.builtinPtrParams(inst, body)
 	mask := g.fxMask(inst.fn)
 	if mask == 0 {
 		fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", header, body)
@@ -184,4 +185,35 @@ func (g *Gen) writeBuiltin(inst *fnInst, body string) {
 	fmt.Fprintf(&g.protos, "%s;\n", bh)
 	fmt.Fprintf(&g.funcs, "%s {\n\t%s\n}\n\n", bh, body)
 	g.funcs.WriteString(g.entryC(inst, header, "_fx", 0, mask, false))
+}
+
+// builtinPtrParams lets a builtin's template, written for parameters
+// passed by value, read those taken by address (byPtr, #1509 step 3)
+// where they lie: each such name stands for what it points at within
+// the body, a macro that does not expand inside its own expansion, so
+// p_v is (*p_v) and &p_v the caller's temporary. Every token of that
+// name in the body is rewritten, so a template never names a member, a
+// label or a local self or p_<name>, the parameters' names.
+func (g *Gen) builtinPtrParams(inst *fnInst, body string) string {
+	if !g.builtinBody(inst) {
+		return body
+	}
+	var names []string
+	if inst.sig.Recv != nil && g.byPtr(inst, inst.sig.Recv) {
+		names = append(names, "self")
+	}
+	for _, p := range inst.sig.Params {
+		if g.byPtr(inst, p) {
+			names = append(names, "p_"+sanitize(p.Name))
+		}
+	}
+	if len(names) == 0 {
+		return body
+	}
+	var pre, post strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&pre, "#define %s (*%s)\n\t", n, n)
+		fmt.Fprintf(&post, "\n#undef %s", n)
+	}
+	return pre.String() + body + post.String()
 }
