@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -618,6 +618,36 @@ job_cross_targets() {
 	fi
 }
 
+# std/crypto's tests built at -O2, as deox build compiles a program
+# (deox test -release), on the C backend: std's tests otherwise run in
+# the fast build, -O0, so what the optimiser does to the kernels and
+# the code around them is seen by no other job. (#1690's crash, AVX-512
+# kernels given their key schedule by value from the LLVM backend's C
+# bridges, is the LLVM leg's to catch: the C backend passes them by
+# address, and this leg passes at #1690's head.) Twice on a CPU with
+# AVX-512, VAES and VPCLMULQDQ: as it is (the 512-bit kernels) and
+# under DEOX_CPU=-avx512 (the 256-bit ones), with one line saying
+# which ("crypto at -O2 ... widths checked:"); on one without, once,
+# and a warning. The LLVM backend's -release is still -O1 (testrun's
+# optLevel); its leg comes with the switch that makes it -O2.
+job_crypto_o2() {
+	local driver flags f wide=1
+	driver=$(build_driver)
+	flags=$(grep -m1 '^flags' /proc/cpuinfo || true)
+	for f in $ct_wide; do
+		grep -qw "$f" <<< "$flags" || wide=0
+	done
+	echo "+ $driver test -release -backend=c -p 4 std/crypto/..." >&2
+	"$driver" test -release -backend=c -p 4 std/crypto/...
+	if [ "$wide" = 0 ]; then
+		echo "::warning title=crypto at -O2::this runner's CPU lacks some of $ct_wide: one pass, the kernels it runs"
+		return
+	fi
+	echo "+ DEOX_CPU=-avx512 $driver test -release -backend=c -p 4 std/crypto/..." >&2
+	DEOX_CPU=-avx512 "$driver" test -release -backend=c -p 4 std/crypto/...
+	echo "crypto at -O2, C backend: widths checked: 512-bit (as the CPU is) and 256-bit (DEOX_CPU=-avx512)"
+}
+
 # The standard library's own tests built for wasi/wasm32 by the LLVM
 # backend and run under wasmtime (.github/actions/wasm), the packages
 # that need a JavaScript host (std/js) excepted, as the driver says.
@@ -994,6 +1024,7 @@ run_job() {
 	sdl) job_sdl ;;
 	blas) job_blas ;;
 	ct-msan) job_ct_msan ;;
+	crypto-o2) job_crypto_o2 ;;
 	cpu-masks) job_cpu_masks ;;
 	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;
