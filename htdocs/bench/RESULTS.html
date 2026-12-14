@@ -44,6 +44,24 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-14-dot-under-the-llvm-backend-the-accumulators-out-of-the-frame-1612"><a href="#2026-12-14-dot-under-the-llvm-backend-the-accumulators-out-of-the-frame-1612">2026-12-14, dot under the LLVM backend: the accumulators out of the frame (#1612)</a></h2>
+<p>The entry below left the LLVM backend scalar on bench/dot's eight-accumulator loop: <code>acc</code> lived in the function's one frame, which the panic for unequal lengths makes escape. The LLVM backend now gives an alloca of its own to an aggregate the panic handler never reads: trivial, holding no secret, in a function with no <code>defer</code> or <code>onexit</code>. A vector already had one. <code>acc</code> then stays in registers, and <code>dot_f32</code> and <code>dot_bf16</code> run packed <code>mulps</code> and <code>addps</code> under LLVM as under C. A secret stays in the frame, where the wipes and the scrub expect it.</p>
+<p>Measured the same way as the table below (exact instructions per element, the mean of the three products, one worker, 4,000 less 2,000 repetitions, <code>-O</code>, baseline x86-64):</p>
+<table>
+<thead>
+<tr><th></th><th style="text-align:right">before</th><th style="text-align:right">after</th></tr>
+</thead>
+<tbody>
+<tr><td>C backend</td><td style="text-align:right">15.84</td><td style="text-align:right">15.84</td></tr>
+<tr><td>LLVM backend</td><td style="text-align:right">18.08</td><td style="text-align:right">15.5</td></tr>
+</tbody>
+</table>
+<p>Stack, <code>clang -O2 -fstack-usage</code> on the IR:</p>
+<ul>
+<li>nbody's <code>energy</code> goes from 120 bytes to 56, and its <code>main</code> from 1,784 to 1,544.</li>
+<li>binarytrees' <code>main</code> goes from 312 to 360.</li>
+<li>dot's <code>main</code>, into which the three products are inlined, goes from 712 to 936: the vectorized loops' own spill space.</li>
+</ul>
 <h2 id="2026-12-13-dot-with-eight-accumulators-the-checks-out-of-the-loop-1592"><a href="#2026-12-13-dot-with-eight-accumulators-the-checks-out-of-the-loop-1592">2026-12-13, dot with eight accumulators: the checks out of the loop (#1592)</a></h2>
 <p>The deox program's three dot products are now summed eight accumulators wide, as the C, Rust and Zig programs sum them, <code>acc[j] += a[i * 8 + j] * b[i * 8 + j]</code>, with a tail for a length that is not a multiple of eight and a test that the lengths are equal. Every deox <code>dot</code> figure above this entry's date, in every table, is of the single-accumulator program it replaces. The printed totals do not change: every product and every partial sum is exact, whatever the order.</p>
 <p>The checker now proves that loop's indices (SPEC §2.6, a product index and two lengths tested equal), so its body has no bounds check and no checked multiply or add on either backend.</p>
