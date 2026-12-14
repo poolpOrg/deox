@@ -59,7 +59,7 @@ func (e *effectsPass) learnEffectBounds() {
 					fd.obj.RecvWhere = fd.obj.RecvWhere[:len(fd.obj.RecvWhere)-1]
 					continue
 				}
-				c.learnedRecvEffect(fd, tp, m, fd.file, gone, nil)
+				c.learnedRecvEffect(fd, tp, m, fd.file, gone, nil, nil)
 				recv[recvParam{fd.obj, tp}] = append(recv[recvParam{fd.obj, tp}], m)
 				before = after
 			}
@@ -77,7 +77,7 @@ func (e *effectsPass) learnEffectBounds() {
 					tp.Bounds = tp.Bounds[:len(tp.Bounds)-1]
 					continue
 				}
-				c.learnedEffect(fd, tp, m, gone, nil)
+				c.learnedEffect(fd, tp, m, gone, nil, nil)
 				learned[tp] = append(learned[tp], m)
 				before = after
 			}
@@ -109,7 +109,7 @@ func (e *effectsPass) learnEffectBounds() {
 							continue
 						}
 						btp.Bounds = append(btp.Bounds, c.markerType(m))
-						c.learnedEffectAt(op.fd, btp, m, ic.file, ic.at, tp)
+						c.learnedEffectAt(op.fd, btp, m, ic.file, ic.at, tp, ic.fn)
 						learned[btp] = append(learned[btp], m)
 						changed = true
 						continue
@@ -119,7 +119,7 @@ func (e *effectsPass) learnEffectBounds() {
 						continue
 					}
 					ic.caller.RecvWhere = append(ic.caller.RecvWhere, types.RecvBound{Param: btp, Bounds: []types.Type{c.markerType(m)}})
-					c.learnedRecvEffect(cfd, btp, m, ic.file, ic.at, tp)
+					c.learnedRecvEffect(cfd, btp, m, ic.file, ic.at, tp, ic.fn)
 					recv[recvParam{ic.caller, btp}] = append(recv[recvParam{ic.caller, btp}], m)
 					changed = true
 				}
@@ -225,8 +225,8 @@ func (e *effectsPass) declOf(fn *types.Func) *funcDecl {
 
 // learnedRecvEffect records marker as learned for the method fd's
 // receiver type's parameter tp, as learn does for a where.
-func (c *Checker) learnedRecvEffect(fd *funcDecl, tp *types.TypeParam, marker, file string, pos token.Pos, via *types.TypeParam) {
-	c.recvOrigins(fd)[recvKey(tp, marker)] = &boundOrigin{file: file, pos: pos, via: via}
+func (c *Checker) learnedRecvEffect(fd *funcDecl, tp *types.TypeParam, marker, file string, pos token.Pos, via *types.TypeParam, viaFn *types.Func) {
+	c.recvOrigins(fd)[recvKey(tp, marker)] = &boundOrigin{file: file, pos: pos, via: via, viaFn: viaFn}
 	c.info.Asked[fd.obj] = append(c.info.Asked[fd.obj], AskedBound{Param: tp.Name, Marker: marker, Recv: true, File: file, Line: pos.Line})
 }
 
@@ -291,15 +291,15 @@ func firstGone(before, after []token.Pos) (token.Pos, bool) {
 // learnedEffect records marker as learned for tp, asked by the
 // operation at pos of fd's body, as learn does for the other bounds;
 // via is the callee's parameter it is passed to, or nil.
-func (c *Checker) learnedEffect(fd *funcDecl, tp *types.TypeParam, marker string, pos token.Pos, via *types.TypeParam) {
-	c.learnedEffectAt(fd, tp, marker, fd.file, pos, via)
+func (c *Checker) learnedEffect(fd *funcDecl, tp *types.TypeParam, marker string, pos token.Pos, via *types.TypeParam, viaFn *types.Func) {
+	c.learnedEffectAt(fd, tp, marker, fd.file, pos, via, viaFn)
 }
 
-func (c *Checker) learnedEffectAt(fd *funcDecl, tp *types.TypeParam, marker, file string, pos token.Pos, via *types.TypeParam) {
+func (c *Checker) learnedEffectAt(fd *funcDecl, tp *types.TypeParam, marker, file string, pos token.Pos, via *types.TypeParam, viaFn *types.Func) {
 	c.inferInit()
 	if c.infer.origins[tp] == nil {
 		c.infer.origins[tp] = map[string]*boundOrigin{}
 	}
-	c.infer.origins[tp][marker] = &boundOrigin{file: file, pos: pos, via: via}
+	c.infer.origins[tp][marker] = &boundOrigin{file: file, pos: pos, via: via, viaFn: viaFn}
 	c.info.Asked[fd.obj] = append(c.info.Asked[fd.obj], AskedBound{Param: tp.Name, Marker: marker, File: file, Line: pos.Line})
 }

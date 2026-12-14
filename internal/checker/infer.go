@@ -40,11 +40,14 @@ type needs []need
 
 // boundOrigin is where a body asks for a marker it was inferred to
 // need: the error the bare parameter met there, and the callee's
-// parameter that asked for it, if the body passed it on.
+// parameter that asked for it, if the body passed it on; viaFn is the
+// callee, where via is its receiver type's parameter, whose bound is
+// that method's where.
 type boundOrigin struct {
-	file string
-	pos  token.Pos
-	via  *types.TypeParam
+	file  string
+	pos   token.Pos
+	via   *types.TypeParam
+	viaFn *types.Func
 }
 
 // ownedParam is a type parameter whose bounds are inferred, and the
@@ -598,7 +601,15 @@ func (c *Checker) through(o *boundOrigin, marker string) string {
 	}
 	op, ok := c.infer.owners[o.via]
 	if !ok {
-		return ""
+		if o.viaFn == nil || o.viaFn.Recv == nil {
+			return ""
+		}
+		// A method's where, learned (infereffects.go).
+		name := o.viaFn.Recv.Obj.Name() + "." + o.viaFn.Name()
+		if inner := c.recvLearned[o.viaFn][recvKey(o.via, marker)]; inner != nil {
+			return fmt.Sprintf(", passing it to %s, which asks it at %s", name, inner.where())
+		}
+		return fmt.Sprintf(", passing it to %s", name)
 	}
 	if inner := c.infer.origins[o.via][marker]; inner != nil {
 		return fmt.Sprintf(", passing it to %s, which asks it at %s", op.fd.obj.Name(), inner.where())

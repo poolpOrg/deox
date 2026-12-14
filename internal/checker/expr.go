@@ -6401,7 +6401,9 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			// A value: the closure keeps a copy, and v stays.
 			c.checkNotMoved(v, pos)
 			if spawning && !types.IsShareable(v.Type) {
-				c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
+				// A copy the task keeps asks shareable of a T being
+				// inferred, as a borrow it keeps does (#608 step 14, G7).
+				c.needf(v.Type, "shareable", pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
 			}
 			if ci.Copies == nil {
 				ci.Copies = map[*types.Var]bool{}
