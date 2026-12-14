@@ -299,8 +299,22 @@ func TestFreestanding(t *testing.T) {
 					// not run, on a host that goes on: the list it left is
 					// empty, and a second chain dropped through it after
 					// the panic is dropped whole (#1677).
-					out, err := build(noCleanup, c.name+"-nocleanup", hooks)
-					const want = "after the panic: 100000 of 100000 dropped\n"
+					// Under LLVM the object takes the addresses of the
+					// closure's and the holder's bodies, defined in the IR,
+					// from the C through the GOT, as any function value
+					// across the two does there: _GLOBAL_OFFSET_TABLE_ is
+					// left to the link, which defines it (#1735, found with
+					// #1699's closure scrub; not this test's subject).
+					undefined := hooks
+					if backend == "llvm" {
+						undefined = "_GLOBAL_OFFSET_TABLE_ " + hooks
+					}
+					out, err := build(noCleanup, c.name+"-nocleanup", undefined)
+					// The scrub's mark, which the holder's entry the panic
+					// left set, is clear after it, and a closure that holds
+					// a key scrubs for itself there and leaves it so
+					// (DX_SCRUB_HELD, #1699).
+					const want = "host: mark clear\nafter the panic: 100000 of 100000 dropped\na closure that holds a key: 1\nhost: mark clear\n"
 					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
 						// A clang without __builtin_setjmp for this
 						// architecture: not a skip, which scripts/test.sh
