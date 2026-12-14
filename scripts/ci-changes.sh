@@ -115,7 +115,14 @@ job_runs() {
 		[[ $path == std/linalg/* || $path == std/tensor/* || $path == std/ode/* ]] && return 0
 		;;
 	ct_msan)
+		# std/crypto and what holds its secrets constant-time, and the
+		# parts of the compiler outside the shared list that change what a
+		# frame holds or what MemorySanitizer sees: the checker, which
+		# decides which lets are bound in place (#1782), the types'
+		# layouts, and the LLVM IR's hardening. ct-msan, crypto-o2 and
+		# crypto-frames run on it.
 		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
+		[[ $path == internal/checker/* || $path == internal/types/* || $path == internal/irharden/* ]] && return 0
 		;;
 	cpu_masks)
 		# The packages with @cpu kernels and what chooses among them.
