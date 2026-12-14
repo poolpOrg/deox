@@ -44,11 +44,17 @@
 //                       the filter
 //
 // The cache keeps its entries on a doubly linked list, most recently
-// used first. Each node owns the one after it through a `ref mut` and
-// knows the one before it through a `weak`, so the list is no cycle;
-// a map from key to node finds an entry without walking. The bounded
-// cache and the unbounded one satisfy one interface, Cache, and the
-// replay is a generic function over it.
+// used first. Each node holds the one after it and the one before it
+// through a `shared` handle, so neighbours hold each other: the list is
+// a cycle, and its back links are what the counts alone cannot free. An
+// evicted node is unlinked first, both ways, and freed as soon as its
+// last handle goes; but when a whole cache is dropped, its nodes still
+// hold each other, and they are freed only when the cycle collector
+// runs: at its threshold, when the task ends, or at
+// runtime.collect_cycles() (SPEC §2.4). A map from key to node finds an
+// entry without walking. The bounded cache and the unbounded one
+// satisfy one interface, Cache, and the replay is a generic function
+// over it.
 import "flag"
 import "hash"
 import "os"
@@ -68,41 +74,31 @@ interface Cache {
 struct Node[K, V] {
     key: K
     value: V
-    next: ref mut Node[K, V]?   // the next older entry
-    prev: weak mut Node[K, V]?  // the next newer one
+    next: shared Node[K, V]?  // the next older entry
+    prev: shared Node[K, V]?  // the next newer one
 }
 
 struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
     cap: int
-    index: Map[K, ref mut Node[K, V]]
-    newest: ref mut Node[K, V]?
-    oldest: weak mut Node[K, V]?
+    index: Map[K, shared Node[K, V]]
+    newest: shared Node[K, V]?
+    oldest: shared Node[K, V]?
     evicted: int
 }
 
 fn lru[K: hashable + equatable + copyable, V: copyable](cap: int) -&gt; Lru[K, V] {
-    return Lru[K, V]{ cap: cap, index: [K, ref mut Node[K, V]]{}, newest: None, oldest: None, evicted: 0 }
-}
-
-fn weaken[K, V](node: ref mut Node[K, V]?) -&gt; weak mut Node[K, V]? {
-    return match node {
-        Some(n) =&gt; Some(weak n)
-        None    =&gt; None
-    }
+    return Lru[K, V]{ cap: cap, index: [K, shared Node[K, V]]{}, newest: None, oldest: None, evicted: 0 }
 }
 
 // unlink takes a node out of the list, joining its neighbours.
-fn (l: mut Lru[K, V]) unlink(node: ref mut Node[K, V]) {
-    let before = match node.prev {
-        Some(w) =&gt; w.upgrade()
-        None    =&gt; None
-    }
+fn (l: mut Lru[K, V]) unlink(node: shared Node[K, V]) {
+    let before = node.prev.copy()
     let after = node.next.copy()
     node.next = None
     node.prev = None
     match after {
-        Some(a) =&gt; a.prev = weaken(before)
-        None    =&gt; l.oldest = weaken(before)
+        Some(a) =&gt; a.prev = before.copy()
+        None    =&gt; l.oldest = before.copy()
     }
     match before {
         Some(b) =&gt; b.next = after
@@ -111,17 +107,17 @@ fn (l: mut Lru[K, V]) unlink(node: ref mut Node[K, V]) {
 }
 
 // push_front makes a node the newest.
-fn (l: mut Lru[K, V]) push_front(node: ref mut Node[K, V]) {
+fn (l: mut Lru[K, V]) push_front(node: shared Node[K, V]) {
     match l.newest {
-        Some(first) =&gt; first.prev = Some(weak node)
-        None        =&gt; l.oldest = Some(weak node)
+        Some(first) =&gt; first.prev = Some(node)
+        None        =&gt; l.oldest = Some(node)
     }
     node.next = l.newest.copy()
     l.newest = Some(node)
 }
 
 // find is a handle of its own on the node holding k.
-fn (l: Lru[K, V]) find(k: K) -&gt; ref mut Node[K, V]? =&gt; Some((l.index.get(k) or return None).copy())
+fn (l: Lru[K, V]) find(k: K) -&gt; shared Node[K, V]? =&gt; Some((l.index.get(k) or return None).copy())
 
 fn (l: mut Lru[K, V]) get(k: K) -&gt; V? {
     let node = l.find(k) or return None
@@ -139,17 +135,14 @@ fn (l: mut Lru[K, V]) put(k: K, v: V) {
         return
     }
     if l.index.len() &gt;= l.cap { l.evict() }
-    let node = ref mut Node[K, V]{ key: k, value: v, next: None, prev: None }
+    let node = shared Node[K, V]{ key: k, value: v, next: None, prev: None }
     l.index.insert(k, node.copy())
     l.push_front(node)
 }
 
 // evict drops the oldest entry.
 fn (l: mut Lru[K, V]) evict() {
-    let last = match l.oldest {
-        Some(w) =&gt; w.upgrade() or return
-        None    =&gt; return
-    }
+    let last = l.oldest.copy() or return
     l.unlink(last)
     discard l.index.remove(last.key)
     l.evicted += 1
@@ -345,6 +338,10 @@ fn selftest() -&gt; Result[(), string] {
     println(f"newest first:  {strings.join(small.keys(), " ")}; a is {small.get("a") or "gone"}, b is {small.get("b") or "gone"}")
     println(f"boxes alive: {runtime.live_boxes()}")
     small = lru[string, string](1)
+    // The old cache's nodes hold each other both ways: a cycle, freed
+    // only by the collector. Collected here, so that the count below is
+    // what the drop left.
+    runtime.collect_cycles()
     println(f"boxes alive after the cache is dropped: {runtime.live_boxes()}")
 
     let mut memo = lru[int, int](64)

@@ -51,7 +51,7 @@ fn main() {
         let order = apply(by_value, first, second)
         println(f"{xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]} {comparisons > 0} {order}")
     }
-    let h = ffi.Handle[Clicks].new(ref mut Clicks{ n: 0 })
+    let h = ffi.Handle[Clicks].new(shared Clicks{ n: 0 })
     for _ in 0..3 {
         emit(on_click, h.ptr())
     }

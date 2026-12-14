@@ -64,8 +64,8 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#ptr_at"><code>pub fn ptr_at[T](addr: int) -&gt; *mut T</code></a></li>
 <li><a href="#address"><code>pub fn address[T](p: *T) -&gt; int</code></a></li>
 <li><a href="#type_key"><code>pub fn type_key[T]() -&gt; u64</code></a></li>
-<li><a href="#into_raw"><code>pub fn into_raw[T](h: own ref mut T) -&gt; int</code></a></li>
-<li><a href="#from_raw"><code>pub fn from_raw[T](addr: int) -&gt; ref mut T</code></a></li>
+<li><a href="#into_raw"><code>pub fn into_raw[T](h: own shared T) -&gt; int</code></a></li>
+<li><a href="#from_raw"><code>pub fn from_raw[T](addr: int) -&gt; shared T</code></a></li>
 <li><a href="#c_char"><code>pub type c_char = i8</code></a></li>
 <li><a href="#c_uchar"><code>pub type c_uchar = u8</code></a></li>
 <li><a href="#c_short"><code>pub type c_short = i16</code></a></li>
@@ -88,9 +88,9 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#c_suseconds_t"><code>pub type c_suseconds_t = i64</code></a></li>
 <li><a href="#Handle"><code>pub struct Handle[T] { ... }</code></a>
 <ul>
-<li><a href="#Handle.new"><code>pub fn Handle[T].new(v: ref mut T) -&gt; Handle[T]</code></a></li>
+<li><a href="#Handle.new"><code>pub fn Handle[T].new(v: shared T) -&gt; Handle[T]</code></a></li>
 <li><a href="#Handle.ptr"><code>pub fn (h: Handle[T]) ptr() -&gt; *c_void</code></a></li>
-<li><a href="#Handle.get"><code>pub fn Handle[T].get(p: *c_void) -&gt; ref mut T</code></a></li>
+<li><a href="#Handle.get"><code>pub fn Handle[T].get(p: *c_void) -&gt; shared T</code></a></li>
 <li><a href="#Handle.from_ptr"><code>pub fn Handle[T].from_ptr(p: *c_void) -&gt; Handle[T]</code></a></li>
 <li><a href="#Handle.release"><code>pub fn (h: Handle[T]) release()</code></a></li>
 </ul>
@@ -148,12 +148,12 @@ pub fn address[T](p: *T) -&gt; int</pre>
 <p>A number for the type T, the same in every package of a program
 and from one build to the next: a hash of the type&#39;s full name.</p>
 <h3 id="into_raw"><a href="#into_raw">fn into_raw</a></h3>
-<pre>pub fn into_raw[T](h: own ref mut T) -&gt; int</pre>
+<pre>pub fn into_raw[T](h: own shared T) -&gt; int</pre>
 <p>The address of a record that holds the handle&#39;s count, and the task
 that made it: h is not dropped, so what it points at lives until
 from_raw takes the count back.</p>
 <h3 id="from_raw"><a href="#from_raw">fn from_raw</a></h3>
-<pre>pub fn from_raw[T](addr: int) -&gt; ref mut T</pre>
+<pre>pub fn from_raw[T](addr: int) -&gt; shared T</pre>
 <p>Takes back the count into_raw kept at addr, and frees the record.
 Unsafe: addr must come from into_raw of a ref mut T, once. It panics
 in a task other than the one that called into_raw, since the count
@@ -226,7 +226,7 @@ handle is a number: nothing is released when one goes out of scope,
 since C may still hold it.</p>
 <h4 id="Handle.new"><a href="#Handle.new">fn Handle.new</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Handle">Handle</a>[T].new(v: ref mut T) -&gt; <a href="#Handle">Handle</a>[T]</pre>
+<pre>pub fn <a href="#Handle">Handle</a>[T].new(v: shared T) -&gt; <a href="#Handle">Handle</a>[T]</pre>
 <p>Keeps v for C and returns the handle that names it.</p>
 </div>
 <h4 id="Handle.ptr"><a href="#Handle.ptr">fn (Handle) ptr</a></h4>
@@ -237,7 +237,7 @@ address.</p>
 </div>
 <h4 id="Handle.get"><a href="#Handle.get">fn Handle.get</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Handle">Handle</a>[T].get(p: *<a href="#c_void">c_void</a>) -&gt; ref mut T</pre>
+<pre>pub fn <a href="#Handle">Handle</a>[T].get(p: *<a href="#c_void">c_void</a>) -&gt; shared T</pre>
 <p>The value a pointer from ptr() names, as another count of it. It
 panics on a pointer whose handle was released or that no handle gave,
 on one made for a type other than T, and in a task other than the
