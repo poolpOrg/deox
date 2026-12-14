@@ -220,6 +220,10 @@ type Info struct {
 	// whole (deox explain, #608 step 15). Replacing the whole variable
 	// is no such change.
 	FirstChange map[*types.Var]Change
+	// Changes are every such change of each variable, as a set: a
+	// copy's source that changes between the copy and the copy's own
+	// first change has copied its buffer away by then.
+	Changes map[*types.Var]map[token.Pos]bool
 	// MatchDeref marks a match, if-let or while-let subject that is a
 	// handle to an enum: the patterns apply to the object behind it and
 	// the bindings borrow through the handle.
@@ -638,6 +642,7 @@ func newInfo() *Info {
 		CopyForcedAt:   map[ast.Node]token.Pos{},
 		CopyForcedOn:   map[ast.Node]string{},
 		FirstChange:    map[*types.Var]Change{},
+		Changes:        map[*types.Var]map[token.Pos]bool{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},

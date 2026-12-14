@@ -579,4 +579,10 @@ func (c *Checker) noteFirstChange(v *types.Var, what string, pos token.Pos) {
 	if at, ok := c.info.FirstChange[v]; !ok || pos.Offset < at.Pos.Offset {
 		c.info.FirstChange[v] = Change{Pos: pos, Borrow: what == "borrow mutably" || what == "return a mutable borrow of"}
 	}
+	// A set: a body checked again after its bounds were learned
+	// records the same changes again.
+	if c.info.Changes[v] == nil {
+		c.info.Changes[v] = map[token.Pos]bool{}
+	}
+	c.info.Changes[v][pos] = true
 }
