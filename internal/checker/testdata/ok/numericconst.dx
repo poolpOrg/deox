@@ -1,0 +1,28 @@
+// A constant given as a numeric T fits each instance's type (#1634):
+// an integer in range, a fraction for a floating T.
+
+pub fn half[T: floating]() -> T => 0.5
+
+pub fn wide[T: numeric]() -> T => 300
+
+pub fn minus[T: numeric]() -> T {
+    let m: T = -1
+    return m
+}
+
+pub fn via[T: numeric]() -> T => wide[T]()
+
+// In an arm of match type T, a constant is given as the arm's type, and
+// is no constant of the other instances.
+pub fn top[T: numeric]() -> T {
+    let w: T = match type T {
+        u16 => 60000
+        f64 => 0.25
+        _   => T()
+    }
+    return w
+}
+
+fn main() {
+    println(f"{half[f32]()} {half[f64]()} {wide[u16]()} {wide[i32]()} {wide[f32]()} {minus[i8]()} {minus[f64]()} {via[int]()} {top[u8]()} {top[u16]()} {top[f64]()}")
+}
