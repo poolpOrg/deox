@@ -349,15 +349,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds every build to this on
   amd64; on arm64 it logs its rows without asserting them.
-  A known gap, found on 2026-12-14 (#1752): this was measured with gcc
-  as the C compiler. With clang 23.1 as the C compiler, the C backend's
-  fast build, which `deox test` and `deox run` make, leaves 1 piece of
-  the round keys, 4 of H's powers and 4 to 5 of the plaintext about 11
-  KB down after a seal or a forged open of 64 or 255 bytes, on every
-  path that uses the AES instructions; clang's release builds, the LLVM
-  backend and gcc's builds leave none. No clang but 23.1 is measured,
-  and CI runs `TestAesGcmFrames` with gcc only. The cause is not yet
-  known, and the fix is not started.
+  With clang 23.1 as the C compiler, the C backend's fast build, which
+  `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
+  H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
+  or a forged open of 64 or 255 bytes, found on 2026-12-14 where gcc
+  had been measured (#1752): the kernels that take key material in
+  public lane types, `gcm128` first, made no mark, and their frames
+  lay below the scrub's reach. They hold a secret now and mark their
+  own depth (#1761), and `TestAesGcmFrames` passes under clang 23 and
+  gcc 16 on both backends, fast and release; no clang but 23.1 is
+  measured, and CI runs it with gcc only so far. The same kernels of
+  Poly1305, POLYVAL and AES-GCM-SIV are marked on their frame sizes,
+  with no frame test yet (#1760).
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
   `ubuntu-24.04` runners (some, when the repository says so, on a
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is

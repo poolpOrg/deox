@@ -15,6 +15,16 @@
 // address that depends on them, and by the `@ct_test`s.
 import "internal/cpu"
 
+// One byte of secret storage (SPEC §3.8) that a kernel holds so that it
+// holds a secret: a function that holds one marks the stack when it
+// runs, and the scrub of docs/secrets.md step 11 zeroes the stack down
+// to its frame where the chain returns to code that holds none
+// (aesgcm_hw's Held, #1752).
+struct Held {
+    @secret
+    b: u8
+}
+
 // Whether the vector kernel will take n whole blocks: where the CPU has
 // AVX2, and from sixteen on, below which the powers of r cost more than
 // the lanes save.
@@ -114,6 +124,11 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 }
 
 @cpu("avx512") fn sum8(v: Simd[u64, 8]) -> u64 {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes the accumulator's lanes in public lane
+    // types, and its frame, over 1 KiB in a C fast build, lay below the
+    // reach of its caller's mark (Held, #1752).
+    let held = Held{ b: 0 }
     let a = u64.wrapping_add(u64.wrapping_add(v[0], v[1]), u64.wrapping_add(v[2], v[3]))
     let b = u64.wrapping_add(u64.wrapping_add(v[4], v[5]), u64.wrapping_add(v[6], v[7]))
     return u64.wrapping_add(a, b)
@@ -123,6 +138,12 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 // and the accumulator after the groups, in limbs below 2^26 but the
 // last.
 @cpu("avx2") fn poly4(h: [5]u64, r: [4][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes the key's powers r and the
+    // accumulator in public lane types, and its frame, over 1 KiB in a
+    // C fast build, lay below the reach of its caller's mark (Held,
+    // #1752).
+    let held = Held{ b: 0 }
     let mask = Simd[u64, 4].splat(0x3FF_FFFF)
     let top = Simd[u64, 4].splat(1 << 24)
     // r^4 in every lane, and five times its limbs: 2^130 = 5.
@@ -250,6 +271,12 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 // poly4 on eight lanes, for AVX-512: groups of eight blocks, each lane
 // multiplied by r^8, and at the end lane j by r^(8 - j).
 @cpu("avx512") fn poly8(h: [5]u64, r: [8][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes the key's powers r and the
+    // accumulator in public lane types, and its frame, over 1 KiB in a
+    // C fast build, lay below the reach of its caller's mark (Held,
+    // #1752).
+    let held = Held{ b: 0 }
     let mask = Simd[u64, 8].splat(0x3FF_FFFF)
     let top = Simd[u64, 8].splat(1 << 24)
     // r^8 in every lane, and five times its limbs.
@@ -381,6 +408,12 @@ fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
 // independent, so that each one's latency hides behind the other's
 // work: one set waited on its own carries most of each turn.
 @cpu("avx512") fn poly16(h: [5]u64, r: [16][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
+    // A secret held, so that this kernel marks its own depth and the
+    // scrub reaches its frame: it takes the key's powers r and the
+    // accumulator in public lane types, and its frame, over 1 KiB in a
+    // C fast build, lay below the reach of its caller's mark (Held,
+    // #1752).
+    let held = Held{ b: 0 }
     let mask = Simd[u64, 8].splat(0x3FF_FFFF)
     let top = Simd[u64, 8].splat(1 << 24)
     // r^16 in every lane, and five times its limbs.
