@@ -77,6 +77,16 @@ func refuse(format string, args ...any) {
 // Generate writes the module of the kernel fn, or says why it cannot
 // be written yet.
 func Generate(info *checker.Info, fn *types.Func) (mod *Module, err error) {
+	// A device's memory is outside the secret model: the checker refuses
+	// a kernel a parameter that holds a secret (#1636), and a hole in it
+	// fails the build here rather than putting a secret on a device.
+	if fn.Sig != nil {
+		for _, p := range fn.Sig.Params {
+			if checker.KernelParamSecret(p.Type) {
+				return nil, fmt.Errorf("internal: the kernel %s's parameter %s, a %s, holds a secret, which the checker refuses a kernel (#1636)", fn.Name(), p.Name, p.Type)
+			}
+		}
+	}
 	g := &gen{info: info, m: newModule(), kernel: fn, out: &Module{}, files: map[*types.Func]string{},
 		funcs: map[*types.Func]uint32{}, bufs: map[*types.Var]*buffer{}, args: map[*types.Var]int{}}
 	for _, ds := range info.Decls {

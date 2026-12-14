@@ -323,6 +323,9 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 		}
 		st, isSlice := p.Type.(*types.Slice)
 		switch {
+		case KernelParamSecret(p.Type):
+			c.chapterf(chapterKernels, at, "%s is a %s%s, which holds a secret, and a secret is never a kernel's argument: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#1636); compute on it on the CPU", p.Name, modeText(p.Mode), p.Type)
+			ok = false
 		case p.Shared:
 			if !k.sharedParam(fd, p, at) {
 				ok = false
@@ -343,6 +346,20 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 		}
 	}
 	return ok
+}
+
+// KernelParamSecret reports whether a kernel's parameter of type t
+// holds a secret: a Secret[T], a Simd of Secret lanes, a struct with a
+// @secret field, or an array, a tuple or a struct of those, or a buffer
+// ([]T, mut []T) of any of them. The checker refuses such a parameter
+// (#1636), and the generators assert it never reaches them (cgen's
+// gpu.cpu() dispatch, gpugen), so that a hole in the checker fails the
+// build rather than copying a secret where nothing wipes it.
+func KernelParamSecret(t types.Type) bool {
+	if st, ok := t.(*types.Slice); ok {
+		t = st.Elem
+	}
+	return types.StoresSecret(t)
 }
 
 // kernelScalar reports whether t is a value a kernel takes alone or in a
