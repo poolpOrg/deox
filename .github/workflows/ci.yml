@@ -259,15 +259,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Install tree-sitter, and look at what is there
-        # The grammar under editors/ is generated and parsed over every
-        # .dx file in the tree by go test ./editors.
-        # Each command is printed as it runs (-x), and npm says what
-        # went wrong: --silent hid the failures of the install, which
-        # come and go, so it is tried three times.
+      # The grammar under editors/ is generated and parsed over every
+      # .dx file in the tree by go test ./editors: tree-sitter from the
+      # cache, from npm only on a miss (.github/actions/tree-sitter).
+      - uses: ./.github/actions/tree-sitter
+      - name: Look at what is there
+        # Each command is printed as it runs (-x).
         run: |
           set -x
-          scripts/ci-npm.sh tree-sitter-cli@0.27.2
           tree-sitter --version
           cc --version
           git --version

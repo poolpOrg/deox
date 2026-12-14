@@ -63,3 +63,7 @@ pub fn readout(register: Register) -> int {
     }
     return result
 }
+
+/// Execute a gate-only program, borrowing this owner exclusively. A general
+/// Circuit must be checked with as_unitary before it can reach this API.
+pub fn (r: mut Register) execute(program: quantum.Unitary) => program.run(&r.state)
