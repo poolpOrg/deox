@@ -1447,7 +1447,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 	if sig.Result != nil && !isUnit(sig.Result) && !isNeverT(sig.Result) && l.isScalar(sig.Result) {
 		irRet = l.thunkScalar(sig.Result)
 	}
-	fmt.Fprintf(&l.g.protos, "%s ll_%s(%s);\n", irRet, inst.name, ps)
+	fmt.Fprintf(&l.g.protos, "DX_IR_FN %s ll_%s(%s);\n", irRet, inst.name, ps)
 	call := fmt.Sprintf("ll_%s(%s)", inst.name, strings.Join(args, ", "))
 	var body string
 	switch {
@@ -1491,7 +1491,7 @@ func (l *llGen) cThunkFor(inst *fnInst) {
 		// The entry of a @nopanic body checks its bound (nopanic.go).
 		body = fmt.Sprintf("DX_STACK_NEED(%d); %s", l.g.noPanicNeed(inst.fn, inst.binds), body)
 	}
-	proto := fmt.Sprintf("%s ll_%s(%s);\n", irRet, inst.name, ps)
+	proto := fmt.Sprintf("DX_IR_FN %s ll_%s(%s);\n", irRet, inst.name, ps)
 	// The entry stays a frame of its own: the build may link the C unit
 	// into the IR's module (cmd/deox, unitBitcode), where it would
 	// otherwise be inlined into its C caller, main's into dx_main_task,

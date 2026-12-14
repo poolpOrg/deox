@@ -78,6 +78,9 @@ const switchWant = "1000 switches each way, worker sum 1501500, main total 49950
 // of the program read by its symbol, and the numbers of two consts.
 const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
 
+// fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
+const fnValuesWant = "3 18 7 1\n"
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -89,6 +92,7 @@ func TestFreestanding(t *testing.T) {
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
@@ -325,6 +329,14 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(symConst, c.name+"-symconst", hooks)
 					if err != nil || out != symConstWant {
 						t.Errorf("symconst.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, symConstWant)
+					}
+					// Function values and scrubbing entries across C and
+					// IR, whose objects left _GLOBAL_OFFSET_TABLE_ to the
+					// link under LLVM on amd64 (#1735): build checks
+					// they leave only the hooks.
+					out, err = build(fnValues, c.name+"-fnvalues", hooks)
+					if err != nil || out != fnValuesWant {
+						t.Errorf("fnvalues.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, fnValuesWant)
 					}
 				}
 				if native && c.cflags == "" {
