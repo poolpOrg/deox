@@ -673,13 +673,16 @@ job_cgen_c() {
 # live in a frame (TestStackScrub's scan), again with clang as the C
 # compiler: the run above has gcc's. The tests compile with "cc"
 # (target.HostCC), not $CC, so cc is clang through a directory first on
-# PATH. DEOX_CACHE is unset: the tests' cached runtime object is keyed
-# by the compiler's name, "cc", and must not be gcc's (#1633). Each test
-# named in secret_c_tests must show its c-O0 and c-O2 subtests passed,
-# so none drops out unseen; a test is added there when it lands.
-secret_c_tests='TestSecretMoveLeavesNothing TestSecretMoveInExpressions TestSecretBoxMoves'
+# PATH; the runtime object they share is keyed by which compiler cc is
+# (#1637). Every TestSecret* test is run with its C subtests,
+# "c-O0" and "c-O2" ("^TestSecret.../^c-O"), not a list: a list left out
+# four of seven (TestSecretCellsWiped, TestSecretLentLets,
+# TestSecretResultABI, TestSecretResultSlot). Each test that reports a
+# c-O subtest must pass both levels, and at least secret_c_min tests
+# must report one, so a pattern that matches nothing fails too.
+secret_c_min=7
 secret_c_clang() {
-	local dir t level missing=""
+	local dir t missing="" tests n status=0
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
@@ -687,18 +690,24 @@ secret_c_clang() {
 	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
 	(
 		export PATH="$dir:$PATH"
-		unset DEOX_CACHE
-		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run "^($(echo "$secret_c_tests" | tr ' ' '|'))\$/^c-"
-	) 2>&1 | tee "$dir/out"
-	for t in $secret_c_tests; do
-		for level in O0 O2; do
-			grep -q -- "--- PASS: $t/c-$level " "$dir/out" || missing="$missing $t/c-$level"
-		done
+		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
+	) 2>&1 | tee "$dir/out" || status=$?
+	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
+	n=$(grep -c . <<< "$tests" || true)
+	for t in $tests; do
+		grep -q -- "--- PASS: $t/c-O0 " "$dir/out" || missing="$missing $t/c-O0"
+		grep -q -- "--- PASS: $t/c-O2 " "$dir/out" || missing="$missing $t/c-O2"
 	done
+	echo "secret tests' C frames with clang as cc: $n tests ($(paste -sd, <<< "$tests"))" >&2
+	if [ "$n" -lt "$secret_c_min" ]; then
+		echo "only $n TestSecret tests reported c-O subtests with clang as cc, fewer than $secret_c_min" >&2
+		return 1
+	fi
 	if [ -n "$missing" ]; then
 		echo "did not pass with clang as cc:$missing" >&2
 		return 1
 	fi
+	return "$status"
 }
 
 # The C backend's programs (TestPrograms) built with AddressSanitizer
