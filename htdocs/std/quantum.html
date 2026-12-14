@@ -136,37 +136,48 @@ replaced by an arbitrary Circuit outside this package.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="identity"><a href="#identity">fn identity</a></h3>
-<pre>pub fn identity() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn identity() -&gt; <a href="#Gate">Gate</a></pre>
 <p>The identity gate.</p>
 <h3 id="x"><a href="#x">fn x</a></h3>
-<pre>pub fn x() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn x() -&gt; <a href="#Gate">Gate</a></pre>
 <p>Pauli X, the bit flip.</p>
 <h3 id="y"><a href="#y">fn y</a></h3>
-<pre>pub fn y() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn y() -&gt; <a href="#Gate">Gate</a></pre>
 <p>Pauli Y, with entries -i and i off the diagonal.</p>
 <h3 id="z"><a href="#z">fn z</a></h3>
-<pre>pub fn z() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn z() -&gt; <a href="#Gate">Gate</a></pre>
 <p>Pauli Z, the phase flip.</p>
 <h3 id="h"><a href="#h">fn h</a></h3>
-<pre>pub fn h() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn h() -&gt; <a href="#Gate">Gate</a></pre>
 <p>The Hadamard gate.</p>
 <h3 id="s"><a href="#s">fn s</a></h3>
-<pre>pub fn s() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn s() -&gt; <a href="#Gate">Gate</a></pre>
 <p>A relative phase of pi/2 on |1&gt;.</p>
 <h3 id="t"><a href="#t">fn t</a></h3>
-<pre>pub fn t() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn t() -&gt; <a href="#Gate">Gate</a></pre>
 <p>A relative phase of pi/4 on |1&gt;.</p>
 <h3 id="rx"><a href="#rx">fn rx</a></h3>
-<pre>pub fn rx(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn rx(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>Rotation about X by theta radians, exp(-i theta X / 2).</p>
 <h3 id="ry"><a href="#ry">fn ry</a></h3>
-<pre>pub fn ry(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn ry(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>Rotation about Y by theta radians, exp(-i theta Y / 2).</p>
 <h3 id="rz"><a href="#rz">fn rz</a></h3>
-<pre>pub fn rz(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn rz(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>Rotation about Z by theta radians, exp(-i theta Z / 2).</p>
 <h3 id="phase"><a href="#phase">fn phase</a></h3>
-<pre>pub fn phase(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn phase(theta: float) -&gt; <a href="#Gate">Gate</a></pre>
 <p>The relative phase diag(1, exp(i theta)), in radians. Unlike rz,
 it leaves |0&gt; unchanged; this difference matters under a control.</p>
 <h3 id="grover"><a href="#grover">fn grover</a></h3>
@@ -178,7 +189,8 @@ workspace but must be restored by each oracle call. The caller must
 supply a genuine phase oracle; unitarity alone cannot prove this.
 Panics on non-unitary oracles, invalid search wires or negative counts.</p>
 <h3 id="circuit"><a href="#circuit">fn circuit</a></h3>
-<pre>pub fn circuit(qubits: int, bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
+<pre>@noblock
+pub fn circuit(qubits: int, bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
 <p>An empty circuit on 1..30 qubits and 0..30 classical bits. Panics
 outside those bounds; constructing a circuit allocates no state vector.</p>
 <h3 id="order_circuit"><a href="#order_circuit">fn order_circuit</a></h3>
@@ -214,13 +226,15 @@ bounds raw state storage, checked before synthesizing a quantum attempt;
 it does not bound circuit storage. Exponential gate synthesis and state
 storage make this an educational reference, not a practical factorizer.</p>
 <h3 id="basis_zero"><a href="#basis_zero">fn basis_zero</a></h3>
-<pre>pub fn basis_zero(n: int, max_bytes: int) -&gt; <a href="#State">State</a></pre>
+<pre>@noblock
+pub fn basis_zero(n: int, max_bytes: int) -&gt; <a href="#State">State</a></pre>
 <p>Initialize |0...0&gt;. max_bytes bounds the raw amplitude storage
 (16 bytes per amplitude), not allocator or runtime overhead or
 buffers allocated later by copying and modifying a shared state.
 Panics for n outside 1..30 or if the budget is insufficient.</p>
 <h3 id="unitary"><a href="#unitary">fn unitary</a></h3>
-<pre>pub fn unitary(qubits: int) -&gt; <a href="#Unitary">Unitary</a></pre>
+<pre>@noblock
+pub fn unitary(qubits: int) -&gt; <a href="#Unitary">Unitary</a></pre>
 <p>An empty unitary program on 1..30 wires, with no classical register.</p>
 <h2>Types</h2>
 <h3 id="Gate"><a href="#Gate">struct Gate</a></h3>
@@ -238,18 +252,21 @@ Panics for n outside 1..30 or if the budget is insufficient.</p>
 arbitrary matrices; is_unitary checks whether one is a quantum gate.</p>
 <h4 id="Gate.adjoint"><a href="#Gate.adjoint">fn (Gate) adjoint</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Gate">Gate</a>) adjoint() -&gt; <a href="#Gate">Gate</a></pre>
+<pre>@noalloc @noblock
+pub fn (g: <a href="#Gate">Gate</a>) adjoint() -&gt; <a href="#Gate">Gate</a></pre>
 <p>The conjugate transpose, equal to the inverse for a unitary gate.</p>
 </div>
 <h4 id="Gate.apply_pair"><a href="#Gate.apply_pair">fn (Gate) apply_pair</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Gate">Gate</a>) apply_pair(a: <a href="math.complex.html#Complex">complex.Complex</a>[float], b: <a href="math.complex.html#Complex">complex.Complex</a>[float]) -&gt; (<a href="math.complex.html#Complex">complex.Complex</a>[float], <a href="math.complex.html#Complex">complex.Complex</a>[float])</pre>
+<pre>@noalloc @noblock
+pub fn (g: <a href="#Gate">Gate</a>) apply_pair(a: <a href="math.complex.html#Complex">complex.Complex</a>[float], b: <a href="math.complex.html#Complex">complex.Complex</a>[float]) -&gt; (<a href="math.complex.html#Complex">complex.Complex</a>[float], <a href="math.complex.html#Complex">complex.Complex</a>[float])</pre>
 <p>Apply the matrix to a pair of amplitudes without allocating.
 Does not validate the matrix or normalize the result.</p>
 </div>
 <h4 id="Gate.is_unitary"><a href="#Gate.is_unitary">fn (Gate) is_unitary</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Gate">Gate</a>) is_unitary(tol: float) -&gt; bool</pre>
+<pre>@noalloc @noblock
+pub fn (g: <a href="#Gate">Gate</a>) is_unitary(tol: float) -&gt; bool</pre>
 <p>Whether the columns are orthonormal within the absolute tolerance
 tol, which must be in [0, 1). Rejects nonfinite matrix entries.</p>
 </div>
@@ -313,91 +330,107 @@ Repeating a mark cancels it. Panics on invalid wires or basis value.</p>
 </div>
 <h4 id="Circuit.qubits"><a href="#Circuit.qubits">fn (Circuit) qubits</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) qubits() -&gt; int</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) qubits() -&gt; int</pre>
 <p>The number of quantum wires.</p>
 </div>
 <h4 id="Circuit.classical_bits"><a href="#Circuit.classical_bits">fn (Circuit) classical_bits</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) classical_bits() -&gt; int</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) classical_bits() -&gt; int</pre>
 <p>The number of classical result bits.</p>
 </div>
 <h4 id="Circuit.operations"><a href="#Circuit.operations">fn (Circuit) operations</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) operations() -&gt; []<a href="#Operation">Operation</a></pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) operations() -&gt; []<a href="#Operation">Operation</a></pre>
 <p>The instructions in execution order, as a read-only view.</p>
 </div>
 <h4 id="Circuit.apply"><a href="#Circuit.apply">fn (Circuit) apply</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
 <p>Append an unconditional gate, validating its target and unitarity.</p>
 </div>
 <h4 id="Circuit.controlled"><a href="#Circuit.controlled">fn (Circuit) controlled</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
 <p>Append a gate controlled by one distinct wire.</p>
 </div>
 <h4 id="Circuit.multi_controlled"><a href="#Circuit.multi_controlled">fn (Circuit) multi_controlled</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
 <p>Append a gate controlled by all listed wires. Empty controls are
 unconditional. Panics on invalid/repeated wires or a non-unitary gate.</p>
 </div>
 <h4 id="Circuit.swap"><a href="#Circuit.swap">fn (Circuit) swap</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) swap(a: int, b: int)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) swap(a: int, b: int)</pre>
 <p>Exchange two distinct wires, decomposed into three controlled X gates.</p>
 </div>
 <h4 id="Circuit.measure"><a href="#Circuit.measure">fn (Circuit) measure</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) measure(target: int, bit: int)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) measure(target: int, bit: int)</pre>
 <p>Append measurement into a classical bit, overwriting its old value.</p>
 </div>
 <h4 id="Circuit.reset"><a href="#Circuit.reset">fn (Circuit) reset</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) reset(target: int)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) reset(target: int)</pre>
 <p>Append a reset to zero, discarding the measured value.</p>
 </div>
 <h4 id="Circuit.if_apply"><a href="#Circuit.if_apply">fn (Circuit) if_apply</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) if_apply(g: <a href="#Gate">Gate</a>, target: int, bit: int, value: bool)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) if_apply(g: <a href="#Gate">Gate</a>, target: int, bit: int, value: bool)</pre>
 <p>Append a gate conditional on one classical bit. Unwritten bits are
 zero. Panics on invalid operands before modifying the circuit.</p>
 </div>
 <h4 id="Circuit.append"><a href="#Circuit.append">fn (Circuit) append</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) append(other: <a href="#Circuit">Circuit</a>)</pre>
+<pre>@noblock
+pub fn (c: mut <a href="#Circuit">Circuit</a>) append(other: <a href="#Circuit">Circuit</a>)</pre>
 <p>Append another circuit using the same wire and classical bit numbers.
 Counts must match. To append a circuit to itself, first assign it to
 another variable: the checker forbids reading c in the call c.append(c).</p>
 </div>
 <h4 id="Circuit.is_unitary"><a href="#Circuit.is_unitary">fn (Circuit) is_unitary</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) is_unitary() -&gt; bool</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) is_unitary() -&gt; bool</pre>
 <p>Whether every operation is a unitary gate, without measurement,
 reset or classical conditions. An empty circuit is unitary.</p>
 </div>
 <h4 id="Circuit.adjoint"><a href="#Circuit.adjoint">fn (Circuit) adjoint</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) adjoint() -&gt; <a href="#Circuit">Circuit</a>?</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) adjoint() -&gt; <a href="#Circuit">Circuit</a>?</pre>
 <p>Reverse the order and adjoint each gate; None for a circuit with
 measurement, reset or classical conditions. Keeps both register sizes.</p>
 </div>
 <h4 id="Circuit.run_unitary"><a href="#Circuit.run_unitary">fn (Circuit) run_unitary</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) run_unitary(state: mut <a href="#State">State</a>)</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) run_unitary(state: mut <a href="#State">State</a>)</pre>
 <p>Execute unitary operations on an existing state. Panics on a size
 mismatch or a non-unitary instruction before changing the state.</p>
 </div>
 <h4 id="Circuit.run"><a href="#Circuit.run">fn (Circuit) run</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) run(state: mut <a href="#State">State</a>, rng: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; int</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) run(state: mut <a href="#State">State</a>, rng: mut <a href="math.random.html#Rng">random.Rng</a>) -&gt; int</pre>
 <p>Execute on an existing state and return packed classical bits. Each
 measurement/reset consumes one RNG float, even for a certain outcome;
 gates consume none. Classical bits are cleared before each run.</p>
 </div>
 <h4 id="Circuit.shots"><a href="#Circuit.shots">fn (Circuit) shots</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) shots(count: int, seed: u64, max_bytes: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) shots(count: int, seed: u64, max_bytes: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>Execute count independent shots from zero, using one seeded RNG stream.
 Returns packed classical results in shot order; measures only explicit
 instructions. count must be nonnegative. max_bytes has basis_zero&#39;s
@@ -416,7 +449,8 @@ Invalid operands panic before appending. wires[0] is the low bit.</p>
 </div>
 <h4 id="Circuit.as_unitary"><a href="#Circuit.as_unitary">fn (Circuit) as_unitary</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Circuit">Circuit</a>) as_unitary() -&gt; <a href="#Unitary">Unitary</a>?</pre>
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) as_unitary() -&gt; <a href="#Unitary">Unitary</a>?</pre>
 <p>Check a general circuit once at a capability boundary. None if it
 contains measurement, reset or conditions, even an unreachable one.
 Unused classical declarations are removed from the resulting program.</p>
@@ -431,43 +465,50 @@ qubit handle, and does not model noise or hardware constraints.
 Copies are classical values; mutating a shared copy can allocate.</p>
 <h4 id="State.multi_controlled"><a href="#State.multi_controlled">fn (State) multi_controlled</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#State">State</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<pre>@noblock
+pub fn (s: mut <a href="#State">State</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
 <p>Apply a gate when every control is one. Empty controls mean an
 unconditional gate. Panics on invalid, repeated or overlapping wires,
 or a non-unitary gate, before modifying the state.</p>
 </div>
 <h4 id="State.reset"><a href="#State.reset">fn (State) reset</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#State">State</a>) reset(target: int, sample: float) -&gt; bool</pre>
+<pre>@noblock
+pub fn (s: mut <a href="#State">State</a>) reset(target: int, sample: float) -&gt; bool</pre>
 <p>Measure and prepare a wire in zero. Returns its measured value.
 The sample and collapse have the same contract as measure.</p>
 </div>
 <h4 id="State.qubits"><a href="#State.qubits">fn (State) qubits</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#State">State</a>) qubits() -&gt; int</pre>
+<pre>@noblock
+pub fn (s: <a href="#State">State</a>) qubits() -&gt; int</pre>
 <p>The number of simulated qubits.</p>
 </div>
 <h4 id="State.amplitude"><a href="#State.amplitude">fn (State) amplitude</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#State">State</a>) amplitude(index: int) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[float]</pre>
+<pre>@noblock
+pub fn (s: <a href="#State">State</a>) amplitude(index: int) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[float]</pre>
 <p>The amplitude of the indexed computational basis state.
 Panics if the index is outside the state.</p>
 </div>
 <h4 id="State.apply"><a href="#State.apply">fn (State) apply</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#State">State</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<pre>@noblock
+pub fn (s: mut <a href="#State">State</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
 <p>Apply a unitary single-qubit gate in place, with no full-system
 matrix. Panics for an invalid target or a non-unitary matrix.</p>
 </div>
 <h4 id="State.controlled"><a href="#State.controlled">fn (State) controlled</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#State">State</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
+<pre>@noblock
+pub fn (s: mut <a href="#State">State</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
 <p>Apply g to target only when the distinct control qubit is 1.
 Panics for invalid or equal indices or a non-unitary matrix.</p>
 </div>
 <h4 id="State.measure"><a href="#State.measure">fn (State) measure</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#State">State</a>) measure(target: int, sample: float) -&gt; bool</pre>
+<pre>@noblock
+pub fn (s: mut <a href="#State">State</a>) measure(target: int, sample: float) -&gt; bool</pre>
 <p>Measure a qubit in the computational basis, collapse the state,
 and return true for outcome 1. sample must be uniform in [0, 1);
 pass a sample from the caller&#39;s RNG or a fixed sample for testing.
@@ -482,66 +523,78 @@ builders validate matrices and wires; it has no measurement, reset or
 classical-condition operation. Descriptions may be copied freely.</p>
 <h4 id="Unitary.qubits"><a href="#Unitary.qubits">fn (Unitary) qubits</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Unitary">Unitary</a>) qubits() -&gt; int</pre>
+<pre>@noblock
+pub fn (u: <a href="#Unitary">Unitary</a>) qubits() -&gt; int</pre>
 <p>The number of quantum wires.</p>
 </div>
 <h4 id="Unitary.circuit"><a href="#Unitary.circuit">fn (Unitary) circuit</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Unitary">Unitary</a>) circuit(bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
+<pre>@noblock
+pub fn (u: <a href="#Unitary">Unitary</a>) circuit(bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
 <p>A general description with 0..30 classical bits for interchange or
 later measurement. Mutating it does not change this unitary program.</p>
 </div>
 <h4 id="Unitary.apply"><a href="#Unitary.apply">fn (Unitary) apply</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
 <p>Append a validated unitary single-wire gate.</p>
 </div>
 <h4 id="Unitary.controlled"><a href="#Unitary.controlled">fn (Unitary) controlled</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
 <p>Append a validated gate with one distinct control.</p>
 </div>
 <h4 id="Unitary.multi_controlled"><a href="#Unitary.multi_controlled">fn (Unitary) multi_controlled</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
 <p>Append a validated gate with distinct positive controls.</p>
 </div>
 <h4 id="Unitary.swap"><a href="#Unitary.swap">fn (Unitary) swap</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) swap(a: int, b: int)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) swap(a: int, b: int)</pre>
 <p>Exchange two distinct wires.</p>
 </div>
 <h4 id="Unitary.append"><a href="#Unitary.append">fn (Unitary) append</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) append(other: <a href="#Unitary">Unitary</a>)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) append(other: <a href="#Unitary">Unitary</a>)</pre>
 <p>Compose two unitary programs of equal width. A general Circuit cannot
 be passed here; use as_unitary to check it explicitly first.</p>
 </div>
 <h4 id="Unitary.adjoint"><a href="#Unitary.adjoint">fn (Unitary) adjoint</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Unitary">Unitary</a>) adjoint() -&gt; <a href="#Unitary">Unitary</a></pre>
+<pre>@noblock
+pub fn (u: <a href="#Unitary">Unitary</a>) adjoint() -&gt; <a href="#Unitary">Unitary</a></pre>
 <p>The inverse program. Unlike Circuit.adjoint, no optional result is
 needed: the private representation always contains unitary operations.</p>
 </div>
 <h4 id="Unitary.with_control"><a href="#Unitary.with_control">fn (Unitary) with_control</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Unitary">Unitary</a>) with_control(control: int) -&gt; <a href="#Unitary">Unitary</a>?</pre>
+<pre>@noblock
+pub fn (u: <a href="#Unitary">Unitary</a>) with_control(control: int) -&gt; <a href="#Unitary">Unitary</a>?</pre>
 <p>Add a fresh quantum control. None only if the chosen wire is already
 used; an out-of-range wire panics, as for Circuit.with_control.</p>
 </div>
 <h4 id="Unitary.qft"><a href="#Unitary.qft">fn (Unitary) qft</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) qft(wires: []int)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) qft(wires: []int)</pre>
 <p>Append the existing register-ordered Fourier transform.</p>
 </div>
 <h4 id="Unitary.inverse_qft"><a href="#Unitary.inverse_qft">fn (Unitary) inverse_qft</a></h4>
 <div class="method">
-<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) inverse_qft(wires: []int)</pre>
+<pre>@noblock
+pub fn (u: mut <a href="#Unitary">Unitary</a>) inverse_qft(wires: []int)</pre>
 <p>Append the existing inverse Fourier transform.</p>
 </div>
 <h4 id="Unitary.run"><a href="#Unitary.run">fn (Unitary) run</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Unitary">Unitary</a>) run(state: mut <a href="#State">State</a>)</pre>
+<pre>@noblock
+pub fn (u: <a href="#Unitary">Unitary</a>) run(state: mut <a href="#State">State</a>)</pre>
 <p>Execute on a classical simulation value with matching width. This
 borrows state exclusively and preserves the program for reuse.</p>
 </div>

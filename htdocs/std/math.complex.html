@@ -140,10 +140,12 @@ digits near the branch cuts, near 1 and at the ends of the range.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="of"><a href="#of">fn of</a></h3>
-<pre>pub fn of[T: numeric](re: T, im: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn of[T: numeric](re: T, im: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The complex number re + im·i.</p>
 <h3 id="abs"><a href="#abs">fn abs</a></h3>
-<pre>pub fn abs[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; T</pre>
+<pre>@noalloc @noblock
+pub fn abs[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; T</pre>
 <p>The modulus |z|, by hypot, so without overflow in the squares; an
 infinity when a part is one, even beside a NaN.</p>
 <h3 id="arg"><a href="#arg">fn arg</a></h3>
@@ -155,7 +157,8 @@ reals.</p>
 <pre>pub fn polar[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; (T, T)</pre>
 <p>The modulus and the argument, (abs(z), arg(z)).</p>
 <h3 id="rect"><a href="#rect">fn rect</a></h3>
-<pre>pub fn rect[T: floating](r: T, phi: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn rect[T: floating](r: T, phi: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The complex number of modulus r and argument phi.</p>
 <h3 id="is_nan"><a href="#is_nan">fn is_nan</a></h3>
 <pre>pub fn is_nan[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
@@ -164,7 +167,8 @@ reals.</p>
 <pre>pub fn is_inf[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
 <p>Whether either part is an infinity, the other a NaN or not.</p>
 <h3 id="is_finite"><a href="#is_finite">fn is_finite</a></h3>
-<pre>pub fn is_finite[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
+<pre>@noalloc @noblock
+pub fn is_finite[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; bool</pre>
 <p>Whether both parts are finite.</p>
 <h3 id="exp"><a href="#exp">fn exp</a></h3>
 <pre>pub fn exp[T: floating](z: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
@@ -251,12 +255,14 @@ part takes precedence over a NaN, as in hypot.</p>
 <p>A complex number re + im·i, with parts of the number type T.</p>
 <h4 id="Complex.zero"><a href="#Complex.zero">fn Complex.zero</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Complex">Complex</a>[T].zero() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn <a href="#Complex">Complex</a>[T].zero() -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>Zero, 0+0i.</p>
 </div>
 <h4 id="Complex.one"><a href="#Complex.one">fn Complex.one</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Complex">Complex</a>[T].one() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn <a href="#Complex">Complex</a>[T].one() -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>One, 1+0i.</p>
 </div>
 <h4 id="Complex.from_literal"><a href="#Complex.from_literal">fn Complex.from_literal</a></h4>
@@ -271,32 +277,38 @@ fraction; over f64 it is the double nearest it, as <code>let x: f64 =
 </div>
 <h4 id="Complex.add"><a href="#Complex.add">fn (Complex) add</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) add(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) add(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The sum, a + b.</p>
 </div>
 <h4 id="Complex.sub"><a href="#Complex.sub">fn (Complex) sub</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) sub(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) sub(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The difference, a - b.</p>
 </div>
 <h4 id="Complex.mul"><a href="#Complex.mul">fn (Complex) mul</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) mul(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) mul(b: <a href="#Complex">Complex</a>[T]) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The product, a * b: (ac - bd) + (ad + bc)i.</p>
 </div>
 <h4 id="Complex.neg"><a href="#Complex.neg">fn (Complex) neg</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) neg() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) neg() -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The negation, -a.</p>
 </div>
 <h4 id="Complex.conj"><a href="#Complex.conj">fn (Complex) conj</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) conj() -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) conj() -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>The conjugate, re - im·i.</p>
 </div>
 <h4 id="Complex.norm"><a href="#Complex.norm">fn (Complex) norm</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) norm() -&gt; T</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) norm() -&gt; T</pre>
 <p>The squared magnitude, re² + im², which takes no square root.</p>
 </div>
 <h4 id="Complex.div"><a href="#Complex.div">fn (Complex) div</a></h4>
@@ -337,7 +349,8 @@ integers, with norm(r) at most norm(b) / 2.</p>
 </div>
 <h4 id="Complex.unscale"><a href="#Complex.unscale">fn (Complex) unscale</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) unscale(k: T) -&gt; <a href="#Complex">Complex</a>[T] where T: field</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) unscale(k: T) -&gt; <a href="#Complex">Complex</a>[T] where T: field</pre>
 <p>Both parts divided by k, which is <code>a / k</code>, where T is a field: over
 an integer type the parts would truncate, which div_round by of(k,
 0) says.</p>

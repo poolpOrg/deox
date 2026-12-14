@@ -292,10 +292,12 @@ test for one with is_nan.</p>
 pub fn inf() -&gt; float</pre>
 <p>Positive infinity; 0.0 - inf() is the negative one.</p>
 <h3 id="is_nan"><a href="#is_nan">fn is_nan</a></h3>
-<pre>pub fn is_nan(x: float) -&gt; bool</pre>
+<pre>@realtime
+pub fn is_nan(x: float) -&gt; bool</pre>
 <p>Whether x is not a number.</p>
 <h3 id="is_inf"><a href="#is_inf">fn is_inf</a></h3>
-<pre>pub fn is_inf(x: float) -&gt; bool</pre>
+<pre>@realtime
+pub fn is_inf(x: float) -&gt; bool</pre>
 <p>Whether x is positive or negative infinity.</p>
 <h3 id="fclamp"><a href="#fclamp">fn fclamp</a></h3>
 <pre>pub fn fclamp(x: float, lo: float, hi: float) -&gt; float</pre>

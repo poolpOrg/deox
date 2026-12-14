@@ -76,7 +76,8 @@ generator, <code>uuid</code> and <code>entropy_bytes</code>, do the same.</p>
 <p>Random bits from the operating system&#39;s cryptographic generator;
 the program ends with the reason if the system gives none.</p>
 <h3 id="seed"><a href="#seed">fn seed</a></h3>
-<pre>pub fn seed(s: u64) -&gt; <a href="#Rng">Rng</a></pre>
+<pre>@realtime
+pub fn seed(s: u64) -&gt; <a href="#Rng">Rng</a></pre>
 <p>A generator whose sequence is fixed by s.</p>
 <h3 id="new"><a href="#new">fn new</a></h3>
 <pre>pub fn new() -&gt; <a href="#Rng">Rng</a></pre>
@@ -99,7 +100,8 @@ pub struct Rng {
 <p>A generator; copy it to fork the sequence.</p>
 <h4 id="Rng.next"><a href="#Rng.next">fn (Rng) next</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) next() -&gt; u64</pre>
+<pre>@realtime
+pub fn (r: mut <a href="#Rng">Rng</a>) next() -&gt; u64</pre>
 <p>The next 64 random bits.</p>
 </div>
 <h4 id="Rng.below"><a href="#Rng.below">fn (Rng) below</a></h4>
@@ -114,7 +116,8 @@ pub struct Rng {
 </div>
 <h4 id="Rng.float"><a href="#Rng.float">fn (Rng) float</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) float() -&gt; float</pre>
+<pre>@realtime
+pub fn (r: mut <a href="#Rng">Rng</a>) float() -&gt; float</pre>
 <p>A number in [0, 1).</p>
 </div>
 <h4 id="Rng.chance"><a href="#Rng.chance">fn (Rng) chance</a></h4>

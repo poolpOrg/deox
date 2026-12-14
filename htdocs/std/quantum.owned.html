@@ -56,12 +56,14 @@ values remain copyable. This package does not allocate physical qubits.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="zero"><a href="#zero">fn zero</a></h3>
-<pre>pub fn zero(qubits: int, seed: u64, max_bytes: int) -&gt; <a href="#Register">Register</a></pre>
+<pre>@noblock
+pub fn zero(qubits: int, seed: u64, max_bytes: int) -&gt; <a href="#Register">Register</a></pre>
 <p>Prepare an owned zero register with a reproducible sampling stream.
 Uses quantum.basis_zero&#39;s 1..30 qubit and raw-amplitude byte bounds;
 invalid sizes/budgets panic before allocating a state vector.</p>
 <h3 id="readout"><a href="#readout">fn readout</a></h3>
-<pre>pub fn readout(register: <a href="#Register">Register</a>) -&gt; int</pre>
+<pre>@noblock
+pub fn readout(register: <a href="#Register">Register</a>) -&gt; int</pre>
 <p>Consume the whole register, measuring wires in ascending order and
 returning packed little-endian classical bits. The compiler rejects
 using the register afterwards. One sample is consumed per wire.</p>
@@ -76,40 +78,47 @@ it; the compiler rejects reuse after a move and conflicting borrows.
 Ownership is affine: dropping an unread register is permitted.</p>
 <h4 id="Register.qubits"><a href="#Register.qubits">fn (Register) qubits</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Register">Register</a>) qubits() -&gt; int</pre>
+<pre>@noblock
+pub fn (r: <a href="#Register">Register</a>) qubits() -&gt; int</pre>
 <p>The width, read without transferring ownership.</p>
 </div>
 <h4 id="Register.apply"><a href="#Register.apply">fn (Register) apply</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Register">Register</a>) apply(g: <a href="quantum.html#Gate">quantum.Gate</a>, target: int)</pre>
+<pre>@noblock
+pub fn (r: mut <a href="#Register">Register</a>) apply(g: <a href="quantum.html#Gate">quantum.Gate</a>, target: int)</pre>
 <p>Apply a unitary gate with an exclusive borrow of the register.</p>
 </div>
 <h4 id="Register.controlled"><a href="#Register.controlled">fn (Register) controlled</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Register">Register</a>) controlled(g: <a href="quantum.html#Gate">quantum.Gate</a>, control: int, target: int)</pre>
+<pre>@noblock
+pub fn (r: mut <a href="#Register">Register</a>) controlled(g: <a href="quantum.html#Gate">quantum.Gate</a>, control: int, target: int)</pre>
 <p>Apply a gate controlled by a distinct wire, with an exclusive borrow.</p>
 </div>
 <h4 id="Register.multi_controlled"><a href="#Register.multi_controlled">fn (Register) multi_controlled</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Register">Register</a>) multi_controlled(g: <a href="quantum.html#Gate">quantum.Gate</a>, controls: []int, target: int)</pre>
+<pre>@noblock
+pub fn (r: mut <a href="#Register">Register</a>) multi_controlled(g: <a href="quantum.html#Gate">quantum.Gate</a>, controls: []int, target: int)</pre>
 <p>Apply a gate controlled by all listed wires. Native gate and operand
 validation runs before changing amplitudes. Empty controls are allowed.</p>
 </div>
 <h4 id="Register.measure"><a href="#Register.measure">fn (Register) measure</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Register">Register</a>) measure(target: int) -&gt; bool</pre>
+<pre>@noblock
+pub fn (r: mut <a href="#Register">Register</a>) measure(target: int) -&gt; bool</pre>
 <p>Measure one wire in place, consuming one sample. Measurement collapses
 the state but does not deallocate a qubit; later gates and measurements
 are valid. Use readout when ownership must end at measurement.</p>
 </div>
 <h4 id="Register.reset"><a href="#Register.reset">fn (Register) reset</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Register">Register</a>) reset(target: int)</pre>
+<pre>@noblock
+pub fn (r: mut <a href="#Register">Register</a>) reset(target: int)</pre>
 <p>Measure and prepare one wire in zero, consuming one sample.</p>
 </div>
 <h4 id="Register.execute"><a href="#Register.execute">fn (Register) execute</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Register">Register</a>) execute(program: <a href="quantum.html#Unitary">quantum.Unitary</a>)</pre>
+<pre>@noblock
+pub fn (r: mut <a href="#Register">Register</a>) execute(program: <a href="quantum.html#Unitary">quantum.Unitary</a>)</pre>
 <p>Execute a gate-only program, borrowing this owner exclusively. A general
 Circuit must be checked with as_unitary before it can reach this API.</p>
 </div>

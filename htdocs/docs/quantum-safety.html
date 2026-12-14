@@ -117,6 +117,35 @@ widths retain their existing runtime validation. The type does not prove a
 symbolic matrix identity or a relation between algorithmic powers. Its
 invariant is that only gates admitted by native unitarity validation can
 occur, and no irreversible instruction is representable through its API.</p>
+<h2 id="checked-runtime-effects"><a href="#checked-runtime-effects">Checked runtime effects</a></h2>
+<p>The existing compiler effect system now checks the quantum computation
+boundary across imports. Gate constructors, adjoints, matrix-pair application
+and unitarity checks declare <code>@noalloc</code> and <code>@noblock</code>. Core state/circuit
+operations, unitary programs and owned registers declare <code>@noblock</code> only:
+preparation, storage growth, cleanup and state copy-on-write can allocate or
+free memory, and invalid operands can panic. Nonblocking does not mean fast,
+constant-time, allocation-free or suitable for a real-time deadline.</p>
+<p>The supporting scalar complex operations expose matching conservative
+contracts. Generic integer arithmetic can still overflow, so those operations
+do not acquire a general <code>@nopanic</code> promise. Math's floating-point NaN and
+infinity predicates expose <code>@realtime</code>. Seeded RNG initialization, stepping
+and floating sampling are also <code>@realtime</code>: inspection of their existing
+builtins shows fixed-size integer operations without OS access. Entropy from
+the operating system remains unannotated and cannot be called from a
+real-time function. No random algorithm or quantum arithmetic was replaced.</p>
+<p>A caller can now promise nonblocking preparation, gates and terminal readout,
+or allocation-free gate arithmetic, and have the compiler validate those
+claims through every call. It rejects allocation-free register preparation
+and program growth, and real-time OS entropy. Interface constraints retain
+these promises: an owned register satisfies a gate-operation interface that
+requires <code>@noblock</code>, using the existing interface effect checker.</p>
+<p>The native effect sanitizer runs these declarations under C and LLVM. The
+standard-library harness includes complex arithmetic, seeded RNG, quantum
+and owned-register packages in its LLVM effect coverage as well as C.
+These are runtime resource effects; a unitary program's reversibility is
+separately guaranteed by its restricted representation. Neither property
+claims physical device access, error correction or formal proof of a quantum
+algorithm.</p>
 </main>
 </div>
 
