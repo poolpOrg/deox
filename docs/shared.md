@@ -223,7 +223,7 @@ two changes, marked:
   for `ref mut`, reworded: "cannot send a value of type Job to
   another task: its field cache is a shared Cache, which stays in the
   task that made it (SPEC §6.3)".
-- The runtime's panic: "exclusivity violation: the object is changed
+- The runtime's panic: "exclusivity violation: the object is modified
   through a shared handle while a borrow through another handle is
   live".
 - `tile: shared [N]T` in a kernel: "a kernel's group memory is written
