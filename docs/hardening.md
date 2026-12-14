@@ -347,7 +347,9 @@ Each step stands alone, with its own test:
    level is also named to clang's compiler, `-Xclang -stack-protector
    -Xclang 1`, wherever clang compiles them: the IR, the C unit it
    links as bitcode, and a unit of `CC=clang` (`clangProtector`,
-   #1658); gcc keeps `-fstack-protector` as asked, and a later
+   #1658), whose `--version` is asked once per compiler, the answer
+   kept in the cache's `cc` directory under the compiler's path, size
+   and time (`isClang`); gcc keeps `-fstack-protector` as asked, and a later
    `-fno-stack-protector` or `-fstack-protector-strong` still wins.
    `TestClangProtector` checks both. Not checked here:
    a link for every other hosted target, left to CI's cross jobs, and
