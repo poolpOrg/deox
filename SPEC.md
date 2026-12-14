@@ -5867,8 +5867,14 @@ later steps.
   the call. And it lists each function whose result is a part of a
   parameter by its body with nothing written (#608 step 11), hinted
   `borrow` before its result type, the line saying `-> borrow T from
-  p` and the return that decided it. Nothing written is shown. The copy of a shared buffer on
-  its first change is not shown yet.
+  p` and the return that decided it. It shows what a `let` decides:
+  the first change of a list, a map, a set or a string copied from
+  a place that still holds it, where its shared buffer is copied
+  whole, hinted `copies` there (a mutable borrow passed on "may"
+  copy it, where the callee first writes); a `let` of a `shared T`
+  taken from another name, hinted `shares`, a copy of the handle that
+  reaches the one object; and a `let` of a call's lent result, hinted
+  `lent from`, for which no count is taken. Nothing written is shown.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,

@@ -526,6 +526,44 @@ func TestInlayHintsInferred(t *testing.T) {
 	c.finish()
 }
 
+// TestInlayHintsFirstChange: what a let decides (#608 step 15), as a
+// hint where it happens: the first change of a copy that still shares
+// its buffer, a shared handle that names the same object, a value a
+// call lends.
+func TestInlayHintsFirstChange(t *testing.T) {
+	src := "struct Folder {\n    kids: List[string]\n}\n\nfn grow() -> int {\n    let a = [1]\n    let mut b = a\n    b.push(2)\n    return a.len() + b.len()\n}\n\nfn same() -> int {\n    let f = shared Folder{ kids: [] }\n    let g = f\n    g.kids.push(\"x\")\n    return f.kids.len()\n}\n\nfn lent(xs: List[Folder]) -> int {\n    let first = xs.get(0) or return 0\n    return first.kids.len()\n}\n\nfn main() {\n    println(f\"{grow()} {same()} {lent([])}\")\n}\n"
+	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	if ds := c.diagnostics(path); len(ds) != 0 {
+		t.Fatalf("diagnostics %+v", ds)
+	}
+	var hints []InlayHint
+	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(src, "\n")}}}, &hints)
+	got := map[string]string{}
+	for _, h := range hints {
+		if h.Kind == 0 {
+			got[fmt.Sprintf("%d:%d %s", h.Position.Line, h.Position.Character, h.Label)] = h.Tooltip
+		}
+	}
+	p := func(marker string, delta int) string {
+		pos := at(t, src, marker, 0, delta)
+		return fmt.Sprintf("%d:%d", pos.Line, pos.Character)
+	}
+	want := map[string]string{
+		p("b.push(2)", 0) + " copies b":      "b's List[int], shared with a since line 7, is copied whole here",
+		p("g = f", 0) + " shares f":          "g is a copy of the handle f, an increment: both reach one Folder",
+		p("first = xs", 0) + " lent from xs": "first is lent from xs: no count is taken, and xs may not change while first is used",
+	}
+	for k, tip := range want {
+		if !strings.Contains(got[k], tip) {
+			t.Errorf("hint %q: tooltip %q, want it to say %q; all: %v", k, got[k], tip, got)
+		}
+	}
+	c.finish()
+}
+
 func TestInlayHints(t *testing.T) {
 	// mix is generic, so that its result stays its own (#608 step 11):
 	// one that is not would return a part of second with no count.
