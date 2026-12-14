@@ -2865,6 +2865,22 @@ func (g *Gen) genVariadicCall(sig *types.Signature, args []string, extra []ast.E
 		call = fromCABI(sig.Result, call)
 	}
 	fmt.Fprintf(&g.protos, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
+	carried := []types.Type{sig.Result}
+	for _, p := range sig.Params {
+		carried = append(carried, p.Type)
+	}
+	for _, e := range extra {
+		carried = append(carried, g.typeOf(e))
+	}
+	if wipe := g.boundaryWipes("a_", nil, carried); wipe != "" {
+		// What carried a secret into C is wiped once the call has
+		// returned, the result read out first (#1793).
+		if sig.Result != nil {
+			result = fmt.Sprintf(" %s r_ = a_.r;%s r_;", g.cType(sig.Result), wipe)
+		} else {
+			result = wipe
+		}
+	}
 	return fmt.Sprintf("({ struct %s_args a_ = { %s }; dx_foreign_call(%s_thunk, &a_);%s })", name, strings.Join(vals, ", "), name, result)
 }
 
@@ -2917,6 +2933,22 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 	}
 	g.cbProtos[name] = proto
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, g.entryV(inst), strings.Join(args, ", "))
+	named := map[string]types.Type{}
+	carried := []types.Type{sig.Result}
+	for i, p := range sig.Params {
+		named[fmt.Sprintf("a%d", i)] = p.Type
+		carried = append(carried, p.Type)
+	}
+	if wipe := g.boundaryWipes("a", named, carried); wipe != "" {
+		// What C handed in, or is handed back, with a secret: this
+		// wrapper's copies, on the C caller's stack where no scrub
+		// reaches, are wiped before it returns (#1793).
+		if sig.Result != nil {
+			ret = fmt.Sprintf(" %s r_ = %s;%s return r_;", rt, toCABI(sig.Result, "a.r"), wipe)
+		} else {
+			ret = wipe
+		}
+	}
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) { struct %s_args a = { 0%s }; dx_callback_call(%s_thunk, &a);%s }\n",
 		rt, name, strings.Join(params, ", "), st, strings.Join(inits, ""), name, ret)
 	return name

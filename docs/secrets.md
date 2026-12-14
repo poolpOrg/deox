@@ -589,7 +589,7 @@ the plaintext in freed heap blocks.
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | none | none | none | none |
-| `@export`, `extern` | none | none | (not representable in C) | |
+| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live | (not representable in C) | |
 | a gpu kernel's argument | | KernelEnvWiped: the heap | | |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
@@ -619,8 +619,8 @@ TestSecretMoveInExpressions checks the place a value was moved from
 and that it arrived whole, not the frames after. A task that parks
 while it holds a secret keeps its scrub mark across parks and workers
 (TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
-words it leaves. No test measures a package-level let, the `@export` and
-`extern` boundary, or a gpu kernel's frames.
+words it leaves. No test measures a package-level let or a gpu kernel's
+frames.
 
 ## Alternatives not taken
 
@@ -1812,13 +1812,39 @@ Each step stands alone, with its own test:
     its verify 0.18.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
-    an `extern "c"` function take their parameters by value: there only
-    a `@c` struct can hold a secret, a `@secret` field of one, since a
-    resource cannot cross. A builtin and the LLVM backend's C bridges
-    take theirs by value as well, and the LLVM backend's own functions
-    are as before (step 12's price). A secret passed by value across
-    the C boundary is the C compiler's to copy, and only the scrub
-    reaches what it leaves.
+    an `extern "c"` function take their parameters by value, and what
+    holds a secret crosses so as any trivial value does: a `Secret` of a
+    number, an array of secrets and a `@c` struct with a `@secret`
+    field, each way, a parameter and a result; a resource cannot cross.
+    A builtin and the LLVM backend's C bridges take theirs by value as
+    well, and the LLVM backend's own functions are as before (step 12's
+    price).
+
+    *Corrected on 2026-12-14 (#1793).* This said that only a `@c`
+    struct could hold a secret there and that only the scrub reached
+    what a secret passed by value left. Measured that day with a 60-word
+    `@c` struct of secrets, the generated code's own copies were left
+    on the deox side of the call: an extern call's carrier, the struct
+    in which its arguments travel to the system stack, held 59 to 118
+    of the key's words in the live frames at `-O2` under C, and 1 to
+    106 in the dead stack once the holder had returned, where the
+    scrub did not reach; and an `@export`'s wrapper, on its C caller's
+    stack, with the entry its body is reached through, left 59 to 177
+    for good, under gcc 16 and clang 23 on both backends. Each is now
+    wiped once the call has returned: an extern helper's carrier and
+    its by-value parameters, an `@export`'s or a C callback's wrapper's,
+    and a scrubbing entry's parameter that a large aggregate of secrets
+    arrives in by value. `TestSecretForeignBoundary` holds each way to
+    leaving none in the live frames at the stage's end and none
+    anywhere once it has returned (the dead stack at `-O2`, where C at
+    `-O0` leaves one word of its own). A call that carries no secret
+    is unchanged; one that does pays the wipes: an extern call with a
+    480-byte struct of secrets 227 to 287 instructions under C, 242 to
+    304 under LLVM, and an `@export` called with one 453 to 534 and 470
+    to 575 (`DEOX_WORKERS=1`, `-O2`). What the C side copies, its
+    callee's parameter and its caller's argument area, is the C
+    compiler's and the C code's; and a `Secret` of a number is left to
+    the scrub, as everywhere.
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
