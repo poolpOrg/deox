@@ -3032,7 +3032,11 @@ and returning nothing, whose first parameter is the invocation's index,
 an `int`; the others are numbers, `bool`s, `Simd` values and `@c`
 
 structs of those, and slices `[]T` and `mut []T` of them, the dispatch's
-buffers. `gpu.Device.run(kernel, n, args...)` calls it for each index
+buffers. None of them holds a secret (§3.8): a `Secret[T]`, a `Simd` of
+secret lanes, a struct with a `@secret` field, an array of them or a
+buffer of any of them is refused a kernel, since a device's memory is
+outside the secret model and a kernel's code is not held to constant
+time (#1636). `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
 `gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
 type. The checker types the call against the kernel's parameters, and

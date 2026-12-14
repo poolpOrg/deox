@@ -590,7 +590,7 @@ the plaintext in freed heap blocks.
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | none | none | none | none |
 | `@export`, `extern` | none | none | (not representable in C) | |
-| a gpu kernel's argument | | KernelEnvWiped: the heap | | |
+| a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
 out and logs both counts, and holds the live count where the cell
