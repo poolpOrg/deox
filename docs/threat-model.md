@@ -271,11 +271,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   Still not wiped: the copies of round keys and H's powers that the
   kernels other than the tail and the stitched ones take by value
   (`ctr512`, `ctr256`, the GHASH kernels, `gcm128`), until they take
-  `ref Keys` and `ref Powers` as those do; the round keys and the eight
-  powers that `seal256` and `open256`, which take both by reference,
-  copy into locals of their own, which nothing wipes and the scrub
-  clears, as they mark the stack, once the call returns to code that
-  holds no secret (#1520);
+  `ref Keys` and `ref Powers` as those do; the round keys that `seal256`
+  and `open256`, which take both by reference, read once a call into
+  locals of their own, which nothing wipes and the scrub clears, as they
+  mark the stack, once the call returns to code that holds no secret
+  (#1520);
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
 - **AES-GCM's open after a forged tag can leave plaintext on the
