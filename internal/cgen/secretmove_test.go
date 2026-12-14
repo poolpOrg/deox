@@ -153,8 +153,14 @@ fn main() {
 // secretMoveC: note keeps where the value was; left counts the key's
 // words there (the 480 bytes of Keys, at the start of a Cipher); scan
 // counts them in every writable mapping, read through /proc/self/mem,
-// as live frames (at or above the stack pointer), dead stack (below
-// it) and the rest: millions, thousands and units of its result. A
+// as live frames, dead stack and the rest: millions, thousands and
+// units of its result. The live frames are those of scan's caller and
+// above: from scan's CFA, its caller's stack pointer at the call, which
+// scan's C body passes. The frames of scan and sm_scan, under it, are
+// the scan's own: a slot of scan's frame it never writes held a word a
+// returned callee left at that depth (TestSecretFlows' iface stage at
+// llvm -O0 under clang 23, key word 55), which a boundary at sm_scan's
+// frame counted as live. It counts as dead stack now, which it is. A
 // key's words are the base with an index of 1 to 59 in the low byte;
 // the base itself, a plain u64 the program holds, is not counted.
 const secretMoveC = `
@@ -173,7 +179,7 @@ __attribute__((noinline)) static uint64_t sm_left(uint64_t base) {
 	for (int i = 0; i < 60; i++) n += sm_key(((volatile const uint64_t *)sm_src)[i], base);
 	return n;
 }
-__attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
+__attribute__((noinline)) static uint64_t sm_scan(uint64_t base, uintptr_t live) {
 	uintptr_t snap_hi = DX_SP(), snap_lo = snap_hi - sizeof sm_snap;
 	{
 		volatile const uint64_t *w = (volatile const uint64_t *)snap_lo;
@@ -204,7 +210,7 @@ __attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
 					uint64_t v = a >= snap_lo && a < snap_hi ? sm_snap[(a - snap_lo) / 8] : sm_buf[i / 8];
 					if (!sm_key(v, base)) continue;
 					if (!stack) there++;
-					else if (p + (unsigned long)i >= sp) above++;
+					else if (a >= live) above++;
 					else below++;
 				}
 			}
@@ -223,7 +229,7 @@ func secretMoveProbe(t *testing.T, c string) string {
 	t.Helper()
 	for _, f := range []struct{ name, params, body string }{
 		{"seed", `dx_u64 p_x`, "volatile uint64_t v = p_x; return v;"},
-		{"scan", `dx_u64 p_x`, "return sm_scan(p_x);"},
+		{"scan", `dx_u64 p_x`, "return sm_scan(p_x, (uintptr_t)__builtin_dwarf_cfa());"},
 		{"left", `dx_u64 p_x`, "return sm_left(p_x);"},
 		{"note", `[^)\n]*`, "sm_src = (const void *)p_c; return 0;"},
 	} {
@@ -231,7 +237,13 @@ func secretMoveProbe(t *testing.T, c string) string {
 		if !re.MatchString(c) {
 			t.Fatalf("no C function for %s", f.name)
 		}
-		c = re.ReplaceAllString(c, "$1 { "+f.body+" }\n")
+		head := "$1"
+		if f.name == "scan" {
+			// Its own frame, so that its CFA is its caller's stack
+			// pointer at the call: inlined, it would be the caller's.
+			head = "__attribute__((noinline)) $1"
+		}
+		c = re.ReplaceAllString(c, head+" { "+f.body+" }\n")
 	}
 	at := strings.Index(c, "\nstatic ")
 	return c[:at] + "\n" + secretMoveC + c[at:]
