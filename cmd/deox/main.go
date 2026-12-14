@@ -1238,10 +1238,13 @@ func isClang(tc toolchain, cache string) bool {
 }
 
 // ccIsClang is isClang's question put to cc, the compiler and its
-// leading arguments, its answer kept in cache's obj directory.
+// leading arguments, its answer kept in cache's cc directory: a
+// directory of its own, so that obj holds what was compiled and no
+// more, as the tests that count it expect.
 func ccIsClang(cc []string, cache string) bool {
 	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00")))
-	saved := filepath.Join(cache, "obj", hex.EncodeToString(key[:16])+".isclang")
+	dir := filepath.Join(cache, "cc")
+	saved := filepath.Join(dir, hex.EncodeToString(key[:16])+".isclang")
 	if b, err := os.ReadFile(saved); err == nil && (string(b) == "1" || string(b) == "0") {
 		return string(b) == "1"
 	}
@@ -1255,6 +1258,7 @@ func ccIsClang(cc []string, cache string) bool {
 	if yes {
 		answer = "1"
 	}
+	os.MkdirAll(dir, 0o755)
 	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
 	if os.WriteFile(tmp, []byte(answer), 0o644) == nil {
 		os.Rename(tmp, saved)

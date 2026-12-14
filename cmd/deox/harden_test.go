@@ -243,18 +243,14 @@ func TestClangProtector(t *testing.T) {
 	if !slices.Contains(attrs, "ssp") || slices.Contains(attrs, "sspstrong") {
 		t.Errorf("the probe's attributes with the level named are %q, want ssp", attrs)
 	}
-	if !ccIsClang([]string{clang}, cacheWithObj(t)) {
+	if !ccIsClang([]string{clang}, emptyCache(t)) {
 		t.Errorf("ccIsClang(%s) is false", clang)
 	}
 }
 
-func cacheWithObj(t *testing.T) string {
+func emptyCache(t *testing.T) string {
 	t.Helper()
-	cache := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(cache, "obj"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return cache
+	return t.TempDir()
 }
 
 // TestIsClangAsksOnce checks that the units' compiler is asked whether
@@ -277,7 +273,7 @@ func TestIsClangAsksOnce(t *testing.T) {
 		b, _ := os.ReadFile(count)
 		return strings.Count(string(b), "asked")
 	}
-	cache := cacheWithObj(t)
+	cache := emptyCache(t)
 	for i := 0; i < 2; i++ {
 		if !ccIsClang([]string{cc}, cache) {
 			t.Fatalf("answer %d: not clang", i)
