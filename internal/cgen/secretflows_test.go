@@ -387,9 +387,14 @@ func TestSecretFlows(t *testing.T) {
 	// through an interface method, its result and its argument (group
 	// 3), is held at -O2: at -O0 the C compilers keep a copy of a
 	// Cipher's, as the threat model says, and with clang as cc the
-	// LLVM build's last read of the key sits in a dead callee's slot
-	// that the scan's frames cover, one word, as scalar_fn's,
-	// closure_arg's and generic's do (#1744's review).
+	// LLVM build at -O0 leaves one word, located on 2026-12-14: key
+	// word 55, 16 bytes over sm_scan's frame pointer, in the frame of
+	// the C bridge that calls it, a slot the bridge never writes. It
+	// is a dead callee's word, the check's chain having run at that
+	// depth, not the argument's or the result's in the stage's frame,
+	// 1.3 KiB higher; closure_arg's word 58 lies in the same slot.
+	// Holding it at -O0 would take the scan not counting its own
+	// bridge's frame (sm_scan, #1754).
 	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true}
 	heldAtO2 := map[string]bool{"iface": true, "cipher_iface": true}
 	const stages = 18
