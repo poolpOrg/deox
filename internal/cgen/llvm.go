@@ -4813,6 +4813,11 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		rt := l.typeOf(recv)
 		switch u := types.Underlying(rt).(type) {
 		case *types.Array:
+			if !plainPlace(recv) {
+				// The length is known, and what the receiver runs to be
+				// reached is not: a call, an index's check (#1748).
+				_ = l.expr(recv, nil)
+			}
 			return llVal{t: types.Typ[types.Size], v: strconv.FormatInt(int64(u.Len), 10)}
 		case *types.Basic:
 			base := l.exprBase(recv)
