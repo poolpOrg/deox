@@ -43,7 +43,7 @@ fn keep[T: noalloc](x: T) -> int {
 }
 
 @noalloc
-fn drops[T](x: T) -> int {  // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
+pub fn drops[T](x: T) -> int {  // ERROR "drops is @noalloc, but it owns a T in x, and dropping it may free it"
     drop(x)
     return 1
 }
@@ -52,7 +52,7 @@ fn drops[T](x: T) -> int {  // ERROR "drops is @noalloc, but it owns a T in x, a
 fn same[T: equatable + noalloc](a: T, b: T) -> bool { return a == b }
 
 @noalloc
-fn alike[T: equatable](a: T, b: T) -> bool {
+pub fn alike[T: equatable](a: T, b: T) -> bool {
     return a == b                                   // ERROR "alike is @noalloc, but it compares two T, whose equality or order may do what it refuses"
 }
 

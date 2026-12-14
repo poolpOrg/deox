@@ -272,7 +272,14 @@ for an aggregate that holds one, for the drop after a call that an
 interface or a `fn` type keeps and the function only lends, and for a
 type argument bound to a type parameter bounded by the effect. The way
 out is to borrow the value, to hand it on, or to bound the type
-parameter. An interface or a `fn` type cannot yet promise anything
+parameter. A function that is not `pub` has that bound inferred from
+its own attribute (#608 step 14): a `@noalloc fn keep[T](x: T)` that
+drops `x` asks `T: noalloc`, a `@realtime` function that calls its `F`
+asks `F: ... + realtime`, and a call is checked against it as against
+a written one ("keep asks T: noalloc at a.dx:5, and List[int] does not
+satisfy noalloc"). A private caller that passes its own `T` asks it
+too; a function with no attribute asks nothing of its `T` because a
+caller has one. An interface or a `fn` type cannot yet promise anything
 about its drop: a `@noblock` drop declared on an interface, checked
 where a value is boxed or a closure made, is an option for later. When this was built (2026-12-07) no
 function of std, the examples, the tools or the tests was newly

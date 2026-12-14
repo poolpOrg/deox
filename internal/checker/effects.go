@@ -155,6 +155,7 @@ func (ef *effectFunc) fileOf() string { return ef.fd.file }
 // function whose attributes promise what its reach does not keep.
 func (c *Checker) checkEffects(p *pkg) {
 	e := &effectsPass{c: c, p: p, funcs: map[*types.Func]*effectFunc{}, drops: map[types.Type][]*types.Func{}, closures: map[*ast.FuncLit]*effectFunc{}}
+	e.learnEffectBounds()
 	var order []*effectFunc
 	for _, fd := range append(append([]*funcDecl{}, p.funcs...), p.defaults...) {
 		if fd.obj == nil || fd.decl == nil {
