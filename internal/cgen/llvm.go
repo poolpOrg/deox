@@ -1124,10 +1124,15 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
-	if lanesOnly(t) {
-		// Vectors, which have nothing to drop and which the panic
-		// handler never reads: kept out of the frame, where LLVM
-		// could not hold them in registers (llvmsimd.go).
+	if lanesOnly(t) || (isTrivial(t) && !types.HoldsSecret(t) && len(l.fn.deferVars) == 0) {
+		// Vectors, and any aggregate with nothing to drop and no
+		// secret, which the panic handler never reads: kept out of the
+		// frame, where LLVM could not hold them in registers once a
+		// panic's message or a pad makes the frame escape (llvmsimd.go,
+		// #1612). A secret stays in the frame, where the wipes and the
+		// scrub expect it. So does everything in a function with a
+		// defer or an onexit, whose handler reaches what it names, a
+		// variable or the place a binding of it borrows from.
 		return l.allocaPlain(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 	}
 	return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
