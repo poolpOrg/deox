@@ -73,13 +73,13 @@ fn main() {
         }
         w.set_child(col.widget())
 
-        let m = model.copy()
+        let m = model
         let shown = count.copy()
         plus.on_click(fn() {
             m.clicks += 1
             shown.set_text(f"{m.clicks} clicks")
         })
-        let m2 = model.copy()
+        let m2 = model
         let to = answer.copy()
         let mbox = gtk.mailbox(fn(s: string) {
             m2.answers += 1

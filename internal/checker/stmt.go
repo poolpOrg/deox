@@ -421,14 +421,17 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
-	if op.borrowed && (s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) && !op.mixed && !isView(t) {
+	if op.borrowed && !op.mixed && !isView(t) && ((s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) || s.Mutable && isSharedHandle(op.typ)) {
 		// A value bound to a variable that changes is copied: the
 		// variable owns its copy (valuecopy.go). Bound to a let, it
 		// stays a borrow until something would change what it reads
 		// (copyBorrow). A value read through a handle is copied from
 		// the start (SPEC §2.3): another handle may change the object
 		// where the checker cannot see it, and the let would otherwise
-		// count itself in the object and make that change trap.
+		// count itself in the object and make that change trap. A
+		// shared handle bound to a variable that changes is copied as
+		// well, an increment, as it is where it is taken (#608 step
+		// 12, part 8): let mut cur = head, then cur = cur.next.
 		c.consume(op, "bind")
 	}
 	bp, isBind := s.Pattern.(*ast.BindPat)
@@ -685,7 +688,8 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
 			c.fixOpen(rhs, v.Type)
 			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
-			if rhs.borrowed && !v.Borrowed && types.IsValue(v.Type) {
+			if rhs.borrowed && !v.Borrowed && types.IsCopiedWhereTaken(v.Type) {
+				// A value, or a shared handle (#608 step 12, part 8).
 				c.consume(rhs, "assign to "+id.Name) // copied
 			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
@@ -851,7 +855,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	if sel := c.bitsSelection(s.LHS); sel != nil {
 		c.checkBitsConst(s.RHS, sel.Bits, sel.Recv)
 	}
-	if rhs.borrowed && types.IsValue(lhs.typ) {
+	if rhs.borrowed && types.IsCopiedWhereTaken(lhs.typ) {
 		c.consume(rhs, "assign") // copied
 	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {

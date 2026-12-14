@@ -40,10 +40,10 @@ fn bump(n: mut int, by: string) => n += by.len() as int
 
 // The walk copies the next handle before it lets go of the current one.
 fn last(head: shared Node) -> string {
-    let mut cur = head.copy()
+    let mut cur = head
     loop {
         let next = match cur.next {
-            Some(n) => n.copy()
+            Some(n) => n
             None    => break
         }
         cur = next

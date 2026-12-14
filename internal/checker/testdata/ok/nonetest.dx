@@ -31,13 +31,13 @@ fn make(n: int) -> Option[Noisy] {
 
 fn length(head: shared Node) -> int {
     let mut n = 1
-    let mut cur = head.copy()
+    let mut cur = head
     loop {
         if cur.next == None {
             return n
         }
         let next = match cur.next {
-            Some(x) => x.copy()
+            Some(x) => x
             None    => return n
         }
         cur = next
@@ -49,7 +49,7 @@ fn unset[T](o: Option[T]) -> bool => o == None
 
 fn main() {
     let tail = shared Node{ value: 2, next: None }
-    let head = shared Node{ value: 1, next: Some(tail.copy()) }
+    let head = shared Node{ value: 1, next: Some(tail) }
     println(f"{length(head)} {head.next == None} {tail.next == None} {None != head.next}")
     let f: Option[fn(int) -> int] = Some(fn(x) => x + 1)
     let g: Option[fn(int) -> int] = None

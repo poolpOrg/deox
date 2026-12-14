@@ -31,20 +31,20 @@ fn keep_array(buf: shared [4]int) -> shared [4]int => buf
 
 fn main() {
     let a = make("a")
-    let b = a.copy()
-    bump_twice(a.copy())
+    let b = a
+    bump_twice(a)
     b.bump()
     println(f"a {a.n} b {b.n}")
-    let h = Holder{ c: b.copy() }
+    let h = Holder{ c: b }
     h.c.n = 10
     let mut xs = [shared Counter][]
-    xs.push(as_ref_mut(a.copy()))
+    xs.push(as_ref_mut(a))
     xs[0].bump()
     println(f"a {a.n} held {h.c.n} listed {xs[0].n}")
     let lone = shared Counter{ n: 7, name: "lone" }
     println(f"lone {lone.n}")
     let arr = shared [4]int{ 1, 2, 3, 4 }
-    discard keep_array(arr.copy())
+    discard keep_array(arr)
     println("arr kept")
     println("end")
 }

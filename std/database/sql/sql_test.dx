@@ -56,7 +56,7 @@ fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
     let mut bound = [Value][]
     for _ in 0..names.len() { bound.push(Null) }
-    return Ok(FakeStmt{ log: c.log.copy(), query: query, names: names, bound: bound, at: 0, total: total, started: false })
+    return Ok(FakeStmt{ log: c.log, query: query, names: names, bound: bound, at: 0, total: total, started: false })
 }
 
 fn (c: FakeConn) split(text: string) -> List[string]! {
@@ -142,7 +142,7 @@ fn (s: FakeStmt) result() -> ExecResult {
 
 fn fake() -> (Conn, shared Log) {
     let log = shared Log{ lines: [string][], prepared: 0, freed: 0 }
-    return (connect(FakeConn{ log: log.copy() }), log)
+    return (connect(FakeConn{ log: log }), log)
 }
 
 fn outcome[T](r: T!) -> string {
@@ -258,7 +258,7 @@ fn joined(log: shared Log) -> string => strings.join(log.lines, "; ")
 
 @test fn a_closed_connection_is_an_error() {
     let (db, _) = fake()
-    let other = Conn{ state: db.state.copy() }
+    let other = Conn{ state: db.state }
     db.close()
     assert(outcome(other.exec("insert", [])) == "connection" && outcome(other.query("count 1", [])) == "connection" && outcome(other.begin()) == "connection", "every call says so")
 }

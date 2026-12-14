@@ -98,7 +98,7 @@ fn into(s: string) -> int => s.len()
 fn of_guard(log: shared List[string]) -> string {
     // A type with a destructor is not taken apart: its field is a
     // borrow of the temporary, copied to be kept.
-    return Guard{ name: "g", log: log.copy() }.name
+    return Guard{ name: "g", log: log }.name
 }
 
 fn main() {
@@ -136,6 +136,6 @@ fn main() {
     let q = make(5).body.len() + make(1).status as int
     println(f"{body} {n} {xs[0]} {o.name} {o.tags[0]} {p} {count} {q}")
     let log = shared [string][]
-    let r = of_guard(log.copy())
+    let r = of_guard(log)
     println(f"{r} {log.len()} {log.get(0) or "-"}")
 }
