@@ -1,0 +1,33 @@
+// The program TestKernelEnvWiped runs under testdata/heapscan.c: `kenv_wipe
+// WHAT`, where WHAT is none (the setup alone) or run, a @kernel(workgroup:
+// 4) dispatched on gpu.cpu() with a K whose two @secret words are the
+// shim's marker, "PLAINTEXT-MARKER" as two little-endian u64s. gpu.cpu()
+// gives each lane of a group a copy of the kernel's arguments in an
+// environment on the heap (#1636).
+import "gpu"
+import "os"
+
+@c struct K {
+    @secret
+    a: u64
+    @secret
+    b: u64
+}
+
+@kernel(workgroup: 4) fn mix(i: int, k: K, out: mut []u64, tile: group [4]u64) {
+    let l = gpu.local_index()
+    tile[l] = (k.a ^ k.b) & 1
+    gpu.barrier()
+    out[i] = tile[(l + 1) % 4]
+}
+
+fn main() -> ()! {
+    let what = os.args()[1]
+    let k = K{ a: 0x5845544E49414C50, b: 0x52454B52414D2D54 }
+    let dev = gpu.cpu()
+    let mut out = dev.zeroed[u64](8)?
+    if what == "run" { dev.run(mix, 8, k, &out)? }
+    let got = out.read()?
+    println(f"{what} {got.len()}")
+    return Ok
+}
