@@ -3861,11 +3861,12 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		base := g.genExpr(x.X, false)
 		bt = g.tmp("b")
 		g.w("%s %s = %s;", g.cType(xt), bt, base)
-		if _, ranged := x.Index[0].(*ast.RangeExpr); !ranged && wipesLentCopy(xt) {
-			// An element read out of a copy, a call's result among
-			// them (fe_bytes(x)[0]): the copy holds every element, a
-			// secret's, and is wiped where the statement ends (#1624).
-			// A slice of it, which may outlive the statement, is not.
+		if wipesLentCopy(xt) {
+			// An element or a slice read out of a copy, a call's result
+			// among them (fe_bytes(x)[0]): the copy holds every element,
+			// a secret's, and is wiped where the statement ends (#1624).
+			// A slice of it cannot outlive the statement: the checker
+			// refuses a borrow of a temporary past its end.
 			g.moveWipeTemp(bt, xt)
 		}
 	}

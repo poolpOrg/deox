@@ -82,6 +82,29 @@ fn words_of(b: u64) -> [60]Secret[u64] {
     return (0, bad, scan(b))
 }
 
+fn sum_from(s: []Secret[u64], b: u64, at: int) -> int {
+    let mut bad = 0
+    for i in 0..s.len() { if declassify(s[i]) != (b | ((i + at) as u64)) { bad += 1 } }
+    return bad
+}
+
+// A slice of a call's result, used within its statement: passed to a
+// call, and walked by a for, whose statement ends after the loop. The
+// copy it is a view of is wiped where that statement ends, as an
+// element's is; the return slots stay (#1624).
+@noinline fn slice_call_stage(b: u64) -> (u64, int, u64) {
+    let mut c = mk(b)
+    discard note(&c)
+    drop(c)
+    let mut bad = sum_from(words_of(b)[1..60], b, 1)
+    let mut i = 1
+    for w in words_of(b)[1..60] {
+        if declassify(w) != (b | (i as u64)) { bad += 1 }
+        i += 1
+    }
+    return (0, bad, scan(b))
+}
+
 @noinline fn mutex_stage(b: u64) -> (u64, int, u64) {
     let mut c = mk(b)
     discard note(&c)
@@ -134,8 +157,8 @@ fn mk(b: u64) -> Cipher {
 
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
-    let names = ["frozen", "mutex", "swap", "chan", "call", "push", "index"]
-    for k in 0..7 {
+    let names = ["frozen", "mutex", "swap", "chan", "call", "push", "index", "slice"]
+    for k in 0..8 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (src, bad, live) = match k {
             0 => frozen_stage(bk)
@@ -144,7 +167,8 @@ fn main() {
             3 => chan_stage(bk)
             4 => frozen_call_stage(bk)
             5 => push_call_stage(bk)
-            _ => index_call_stage(bk)
+            6 => index_call_stage(bk)
+            _ => slice_call_stage(bk)
         }
         println(f"{names[k]} source {src} wrong {bad} live {live / 1000000}")
         println(f"{names[k]} returned {scan(bk) / 1000000} {scan(bk) / 1000 % 1000} {scan(bk) % 1000}")
@@ -199,7 +223,7 @@ func TestSecretBoxMoves(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", m[1], bad)
 				}
-				if framesClean && live != 0 && m[1] != "index" {
+				if framesClean && live != 0 && m[1] != "index" && m[1] != "slice" {
 					t.Errorf("%s: once what held it is dropped, %d of the key's words are left in the live frames", m[1], live)
 				}
 				seen++
@@ -214,8 +238,8 @@ func TestSecretBoxMoves(t *testing.T) {
 			}
 			t.Fatalf("unexpected line %q in:\n%s", l, out)
 		}
-		if seen != 14 {
-			t.Fatalf("%d lines of 14:\n%s", seen, out)
+		if seen != 16 {
+			t.Fatalf("%d lines of 16:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {
