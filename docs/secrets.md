@@ -1358,12 +1358,17 @@ Each step stands alone, with its own test:
       compiler may keep that argument's area; the compilers above do
       not, and step 3 is to pass these by address too. And a
       secret-holding value returned by value goes through return
-      slots the compiler makes: on the C backend there are none for a
-      direct call, the result being written into a slot the caller
-      owns, and one, the by-value wrapper's, for a call through a
-      function value, a method table or a closure (below); but
-      under LLVM they stay in the caller's frame (#1624: `curve25519`'s
-      `fe_is_negative` reads an element of the array a call returns).
+      slots: on both backends there are none left for a direct call,
+      the result being written into a slot the caller owns and wipes
+      (below), and one, the by-value wrapper's, for a call through a
+      function value, a method table or a closure (#1624). One
+      exception, found on 2026-12-14: under the C backend a tuple
+      `let` of a call's result, `let (x, y) = pair(b)`, copies the
+      tuple into a temporary and then its parts into the bindings, and
+      nothing wipes them. `TestSecretResultSlot` finds 236 of the 240
+      words two such values hold left in the live frames at `-O0` and
+      234 at `-O2`, under gcc 16.2 and clang 23.1 alike; it logs them
+      and does not hold them (listed on #1624).
       At `-O0` every C compiler keeps copies of its own. All of these
       are the scrub's, when the holder returns.
     - The heap holds none: a channel's slot is wiped on receive, a
@@ -1450,22 +1455,32 @@ Each step stands alone, with its own test:
     holds every kind of call to agreeing with its callee, under
     AddressSanitizer and UBSan when the run is.
 
-    Until a second change does the same for the LLVM backend, this
-    holds on the C backend only. Under LLVM a function returns such a
-    value as before, through return slots the compiler makes, and they
-    stay in the holder's live frames until the scrub: at `-O2`
-    `TestSecretResultSlot` finds 59 of the 60 words left after an
-    assignment, a nested argument, a receiver and an `or`, 60 after an
-    index, and 119 after the assignment whose place is an argument,
-    done twice; none after a `let`, a call returned by its caller or a
-    function value. It logs these and does not hold them.
+    The LLVM backend returns every aggregate through an out pointer of
+    its own, `%ret.out`, which the caller passes; the slot it pointed
+    at, a fresh one for each call, was not wiped for a value with
+    nothing to drop, a struct with a `@secret` field or an array of
+    secrets, and stayed in the holder's live frames until the scrub
+    (59 of the 60 words after an assignment, a nested argument, a
+    receiver or an `or`, 119 after the assignment whose place is an
+    argument, done twice). Now the slot is wiped where the statement
+    ends (`resultVal` in llvm2.go), by a volatile memset
+    (`slotWipe`): a `let` adopts it as its variable, which is wiped
+    where its scope ends; `return f(..)` passes its own `%ret.out` on
+    (`resultSlot`); and where what the statement binds reads the slot
+    in place, an `if let`'s payload or a tuple `let`'s parts, the slot
+    is the scope's and wiped where it ends (`keepResult`), since a
+    wipe at the statement's end gave the parts zeros. `%ret.out` is
+    `noalias` by the rule above. `TestSecretResultSlot` holds both
+    backends at `-O2` to clean live frames, an `if let` and a `?`
+    among its shapes, and a tuple `let` under LLVM; under C the tuple
+    `let` is the exception named above.
 
     *Its price*, measured on 2026-12-14 against the build before it
     (`deox build -O`, instructions an operation, `perf stat` over 40
     operations): X25519 the same, Ed25519's sign 1.78 per cent more and
     its verify 0.82 per cent less, X448 1.04 per cent less, ML-KEM-768's
     decapsulation 0.11 per cent less, ML-DSA-65's deterministic sign
-    0.45 and its verify 0.38 per cent less; under LLVM the same. Where
+    0.45 and its verify 0.38 per cent less. Where
     the price is paid is the temporaries of the field operations
     `curve25519` nests, `fe_mul(fe_add(a, b), c)`, which are inlined:
     the wipe needs the value in memory, where it lived in registers.
@@ -1480,6 +1495,22 @@ Each step stands alone, with its own test:
     one with no exception: every temporary is wiped at its
     statement's end (`slotTempWiped` in body.go is where the first
     alternative would go). The figures are on #1624.
+
+    *Its price under LLVM*, measured the same way against the build
+    before it: X25519 the same, Ed25519's sign 3.61 per cent more and
+    its verify 1.55, X448 1.03, ML-KEM-768's decapsulation 0.09; ML-DSA-65
+    the same. Here too the price is the slot living in memory where,
+    the callee inlined, LLVM kept it in registers. The wipe is a
+    volatile memset, which LLVM keeps whole; with the barrier the other
+    wipes use (`moveWipe`: the memset, then an empty assembly statement
+    that takes the pointer and clobbers memory), the same rule cost
+    Ed25519's sign 4.91 per cent, its verify 4.75 and X448 9.97, since
+    every value in memory was stored and reloaded around each wipe.
+    Leaving the slots of `@inline` callees to the scrub costs, with the
+    volatile memset, sign 2.16 per cent and verify 0.20 per cent less,
+    and does nothing for X448, whose field operations LLVM inlines
+    without the attribute. The same rule as C is kept, on both
+    backends.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
     an `extern "c"` function take their parameters by value: there only
