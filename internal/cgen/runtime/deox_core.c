@@ -825,7 +825,10 @@ void dx_drop_unwound(void) {
  * the panic finds it empty and not draining. Its first jobs were on the
  * stack of a frame the panic left, which the host's next calls take
  * over: a drop then deferred onto them would write into those calls'
- * frames (#1677). A block it grew to is freed. */
+ * frames (#1677). A block it grew to is freed. On WebAssembly the count
+ * of drops in progress starts again too: those it counted are in the
+ * frames the panic left, and would send every later drop through the
+ * list. */
 void dx_drop_abandoned(void) {
 	dx_drops *d = DX_DROPS();
 	if (d->jobs != NULL && d->cap != DX_DROP_INLINE) dx_free(d->jobs);
@@ -833,6 +836,7 @@ void dx_drop_abandoned(void) {
 	d->n = 0;
 	d->cap = 0;
 	d->draining = 0;
+	d->depth = 0;
 }
 #endif
 
