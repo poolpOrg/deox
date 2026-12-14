@@ -9,6 +9,18 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
+// wipeMovedParam wipes the parameter p of a builtin once its value has
+// moved where it goes (a lock's or a Frozen's box), when the value holds
+// a secret: the parameter is a copy in the builtin's frame, or in its
+// caller's once the C compiler inlines it, that nothing else wipes
+// (#1618), as moveWiped wipes a move's source.
+func (g *Gen) wipeMovedParam(t types.Type, p string) string {
+	if !types.StoresSecret(t) {
+		return ""
+	}
+	return fmt.Sprintf(" dx_ct_wipe(&%s, sizeof %s);", p, p)
+}
+
 // emitBuiltin writes the C body of a @builtin function from the standard
 // library. The layouts come from the generator, so the glue always agrees
 // with the generated types.
@@ -620,23 +632,25 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// what it is made with, what lock and get leave in it, what get
 		// hands out of it and what swap puts in.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); dx_mutex_init(&c->mu); c->val = p_v;%s%s return (%s){ c };", rt, g.wipeMovedParam(mutexElem(sig.Result), "p_v"), g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync..frozen":
 		// The value moves into the box, the box is shared, and then
 		// everything counted in the value is (#608 step 12, part 6): any
 		// task may hold a copy and read it, so every count moves
 		// atomically from here on.
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v; dx_share(&c->hdr);%s return (%s){ c };", rt, g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
+		body = fmt.Sprintf("%s_cell *c = dx_xmalloc(sizeof *c); dx_hdr_init(&c->hdr); c->val = p_v;%s dx_share(&c->hdr);%s return (%s){ c };", rt, g.wipeMovedParam(mutexElem(sig.Result), "p_v"), g.shareCall(mutexElem(sig.Result), "&c->val"), rt)
 	case "sync.Frozen.get":
-		// A borrow of the value where it lies, as long as f is.
+		// A borrow of the value where it lies, as long as f is. A call
+		// site reads it in place (genCall, llvm's frozenGet); this body
+		// is only for what is not a call site.
 		body = "return self.p->val;"
 	case "sync.Mutex.lock":
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); p_f.fn(p_f.env, &self.p->val);%s dx_mutex_unlock(&self.p->mu);", g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"))
 	case "sync.Mutex.get":
 		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu); %s r = p_f.fn(p_f.env, &self.p->val);%s%s dx_mutex_unlock(&self.p->mu); return r;", g.cType(sig.Result), g.shareCall(mutexElem(sig.Recv.Type), "&self.p->val"), g.shareCall(sig.Result, "&r"))
 	case "sync.Mutex.swap":
-		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v; dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result))
+		body = fmt.Sprintf("dx_mutex_lock(&self.p->mu);%s %s old = self.p->val; self.p->val = p_v;%s dx_mutex_unlock(&self.p->mu); return old;", g.shareCall(sig.Result, "&p_v"), g.cType(sig.Result), g.wipeMovedParam(sig.Result, "p_v"))
 	case "sync..atomic":
 		body = fmt.Sprintf("dx_atomic *a = dx_xmalloc(sizeof *a); dx_hdr_init(&a->hdr); __atomic_store_n(&a->v, p_v, __ATOMIC_SEQ_CST); return (%s){ a };", g.cType(sig.Result))
 	case "atomic..fence":

@@ -4785,6 +4785,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		l.emit("%s = call double @llvm.sqrt.f64(double %s)", r, a.v)
 		return llVal{t: types.Typ[types.F64], v: r}
 	}
+	// f.get() on a sync.Frozen: the value where it lies in the box, a
+	// borrow, as the C backend gives it (#1618), not a copy returned.
+	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "sync" && fn.Recv != nil && fn.Recv.Obj.Name() == "Frozen" && fn.Name() == "get" && ci.Derefs == 0 {
+		return l.frozenGet(ci)
+	}
 	var inst *fnInst
 	if ci.Kind == checker.CallMethod && ci.Recv != nil {
 		inst = l.g.methodInstance(l.typeOf(ci.Recv), fn.Name(), fn, ci.Binds)

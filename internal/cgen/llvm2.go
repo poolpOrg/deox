@@ -1118,6 +1118,31 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	return llVal{t: types.Unit, v: "undef"}
 }
 
+// frozenGet is f.get() on a sync.Frozen: the address of the value in
+// its box, through a C bridge that knows the box's layout on the
+// target, as a place the call's result borrows (#1618).
+func (l *llGen) frozenGet(ci *checker.CallInfo) llVal {
+	ft := l.typeOf(ci.Recv)
+	vt := mutexElem(ft)
+	key := "frozenget:" + l.g.typeKey(ft)
+	name, ok := l.bridges[key]
+	if !ok {
+		name = "dxb_frozen_val_" + l.g.mangle(ft)
+		l.bridges[key] = name
+		ct := l.g.cType(ft)
+		fmt.Fprintf(&l.g.funcs, "void *%s(%s const *f) { return &f->p->val; }\n", name, ct)
+		l.declare(name, fmt.Sprintf("declare ptr @%s(ptr)", name))
+	}
+	base := l.exprBase(ci.Recv)
+	p := l.tmp()
+	l.emit("%s = call ptr @%s(ptr %s)", p, name, base)
+	if l.isScalar(vt) {
+		// A scalar is a value, not a place: loaded, as a payload is.
+		return llVal{t: vt, v: l.load(vt, p)}
+	}
+	return llVal{t: vt, v: p, place: true}
+}
+
 // ifaceUnique gives the interface value at base a box of its own
 // before a mut method changes it (#1497, step 3): a box neither shared,
 // frozen nor lent, held once, is tested here (dx_iface_alone), and only
