@@ -63,6 +63,21 @@ pub fn bare[T](a: T, b: T) -> bool {
     return a == b                                   // ERROR "cannot compare values of type T with =="
 }
 
+// An integer constant or a conversion asks numeric, a float constant
+// floating, -x and T.zero() ring; % asks nothing, since no bound gives
+// a T one.
+fn start[T]() -> T => 1
+
+fn half[T]() -> T => 0.5
+
+fn widen[T](x: T) -> f64 => x as f64
+
+fn negated[T](x: T) -> T => -x
+
+fn zero[T]() -> T => T.zero()
+
+fn rem[T](a: T, b: T) -> T => a % b                // ERROR "cannot apply % to values of type T"
+
 fn main() {
     let c = Conn{ fd: 1 }
     let o = Opaque{ f: fn() -> int { return 1 } }
@@ -74,6 +89,11 @@ fn main() {
     discard set_of(Bag{ xs: [int][] })          // ERROR "set_of asks T: hashable at inferbounds.dx:42"
     discard sum("a", "b")                           // ERROR "sum asks T: ring at inferbounds.dx:48"
     discard shown(o)                                // ERROR "shown asks T: formattable at inferbounds.dx:50"
+    discard start[string]()                         // ERROR "start asks T: numeric at inferbounds.dx:69"
+    discard half[int]()                             // ERROR "half asks T: floating at inferbounds.dx:71"
+    discard widen(true)                             // ERROR "widen asks T: numeric at inferbounds.dx:73"
+    discard negated("a")                            // ERROR "negated asks T: ring at inferbounds.dx:75"
+    discard zero[string]()                          // ERROR "zero asks T: ring at inferbounds.dx:77"
     let mut items = [Opaque][]
     let b = Box[Opaque]{ items: items }
     discard b.has(o)                                // ERROR "Box.has is declared only where T: equatable (its body asks T: equatable at inferbounds.dx:25)"

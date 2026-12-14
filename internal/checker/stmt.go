@@ -831,6 +831,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if !types.IsNumeric(lhs.typ) {
 			c.errorf(s.At, "%s needs a numeric target, not %s%s", s.Op, lhs.typ, c.operatorHint(lhs.typ, OperatorMethod(s.Op), opOfAssign(s.Op).String()))
+			if op := opOfAssign(s.Op); op == token.ADD || op == token.SUB || op == token.MUL || op == token.QUO {
+				// x += y on a T asks what x + y does.
+				c.needsBare(lhs.typ, arithMarker(op))
+			}
 		} else if s.Op >= token.REM_ASSIGN && !types.IsInteger(lhs.typ) {
 			// %=, <<=, >>=, &=, |= and ^= are the integer operators,
 			// as % and the others are in an expression.
