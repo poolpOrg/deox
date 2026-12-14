@@ -1062,3 +1062,19 @@ func TestSelectDiscardArm(t *testing.T) {
 		parseOK(t, src)
 	}
 }
+
+// TestTypeConstRefused: a type has no constants (SPEC §3.1, #1508), so
+// const Pt.ORIGIN = ... is refused saying what to write, a package
+// constant or a function without parameters, and read as the package's
+// constant so that nothing else is said.
+func TestTypeConstRefused(t *testing.T) {
+	src := "const Pt.ORIGIN: int = 0\n"
+	f, perr := ParseFile("t.dx", []byte(src))
+	errs, _ := perr.(ErrorList)
+	if len(errs) != 1 || !strings.Contains(errs[0].Msg, "Pt.ORIGIN: a type has no constants (SPEC §3.1); a package-level constant, ORIGIN, or a function without parameters, fn Pt.origin(), says the same") {
+		t.Fatalf("want one error naming the forms, got %v", perr)
+	}
+	if d, ok := f.Decls[0].(*ast.ValueDecl); !ok || d.Name != "ORIGIN" || !d.Const {
+		t.Fatalf("read as %s", ast.Sprint(f.Decls[0]))
+	}
+}

@@ -617,6 +617,14 @@ fn (p: mut Parser) parse_decl(attrs: List[Attr]) -> Result[Decl, Bail] {
         d.const = is_const
         d.kw = kw
         d.name = p.expect_ident()?
+        if p.is(Kind.Period) {
+            // const Pt.ORIGIN: a type has no constants (SPEC §3.1, #1508).
+            let at = p.tok.pos
+            p.next()
+            let typ = d.name
+            d.name = p.expect_ident()?
+            p.error(at, f"{typ}.{d.name}: a type has no constants (SPEC §3.1); a package-level constant, {d.name}, or a function without parameters, fn {typ}.{strings.to_lower(d.name)}(), says the same")
+        }
         if p.got(Kind.Colon) { d.type = Some(p.parse_type()?) }
         if p.got(Kind.Assign) { d.value = Some(p.parse_expr()?) }
         return Ok(Decl.ValueDecl(d))
