@@ -8,6 +8,8 @@ import "quantum"
 
 /// Why a circuit cannot be represented within the requested bounds.
 pub enum Error {
+    /// Unsupported or invalid source at a zero-based byte offset.
+    Syntax(int, string)
     /// A register or matrix is not a valid input for this interchange.
     Invalid(string)
     /// The caller's text or operation limit would be exceeded.
@@ -17,8 +19,9 @@ pub enum Error {
 /// A description of the failed interchange operation.
 pub fn (e: Error) message() -> string {
     return match e {
-        Invalid(reason) => f"qasm: {reason}"
-        Limit(reason)   => f"qasm: limit exceeded: {reason}"
+        Syntax(at, reason) => f"qasm: byte {at}: {reason}"
+        Invalid(reason)    => f"qasm: {reason}"
+        Limit(reason)      => f"qasm: limit exceeded: {reason}"
     }
 }
 
