@@ -1382,15 +1382,6 @@ Each step stands alone, with its own test:
      that holds the cipher, 3 to 4 per cent at 511 bytes from one that
      holds none, whose scrub now reaches the tail kernel's frame
      (#1520).
-     A known gap, found on 2026-12-14 (#1752): this was measured with
-     gcc as the C compiler. With clang 23.1 as the C compiler, the C
-     backend's fast build, which `deox test` and `deox run` make, leaves
-     1 piece of the round keys, 4 of H's powers and 4 to 5 of the
-     plaintext about 11 KB down after a seal or a forged open of 64 or
-     255 bytes, on every path that uses the AES instructions; clang's
-     release builds, the LLVM backend and gcc's builds leave none. No
-     clang but 23.1 is measured, and CI runs `TestAesGcmFrames` with gcc
-     only. The cause is not yet known, and the fix is not started.
 
      *Kernels that take key material in public lane types (#1752).*
      A kernel that takes the round keys, H's powers or Poly1305's
@@ -1401,10 +1392,14 @@ Each step stands alone, with its own test:
      (`gcm128` 14.7 KB, `ctr512` 10.3, `ghash512` 11.3 by
      `-fstack-usage`, against 3.0 and 4.0 for the first two under gcc
      16), and
-     `TestAesGcmFrames` found a piece of the round keys, four of the
-     powers and four or five of the plaintext about 11 KB down after
-     a seal or an open of 64 or 255 bytes, on every path with the AES
-     instructions. That was so before #1690 as well. Each such kernel
+     `TestAesGcmFrames` found on 2026-12-14, with clang 23.1 as cc
+     where it had been measured with gcc, a piece of the round keys,
+     four of the powers and four or five of the plaintext about 11 KB
+     down after a seal or an open of 64 or 255 bytes, on every path
+     with the AES instructions, in the fast build that `deox test` and
+     `deox run` make; clang's release builds, the LLVM backend and
+     gcc's builds left none. That was so before #1690 as well. CI
+     runs `TestAesGcmFrames` with gcc only so far. Each such kernel
      now holds a byte of secret storage (`Held`) and marks its own
      depth: AES-GCM's `gcm128`, `ctr256`, `ctr512`, `ghash256` and
      `ghash512`; AES-GCM-SIV's CTR kernels (`ctrle128`, `ctrle256`,
@@ -1491,7 +1486,7 @@ Each step stands alone, with its own test:
      pays it once if the function holding the loop holds the key or
      the cipher, as the 0.9 per cent above against 4.3 shows; AES-GCM's
      marked kernels pay the scrub of their own frames at each call
-     either way, as the known gap above measures. There is no attribute
+     either way, as AES-GCM below a call (#1520, above) measures. There is no attribute
      to turn the scrub off. A closure that holds a secret pays it at
      each call through its value (#1699): measured on 2026-12-14 in
      instructions an operation (`deox build -O`, the median of three),
