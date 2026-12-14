@@ -589,7 +589,7 @@ the plaintext in freed heap blocks.
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | none | none | none | none |
-| @export, extern | none | none | (not representable in C) | |
+| `@export`, `extern` | none | none | (not representable in C) | |
 | a gpu kernel's argument | | KernelEnvWiped: the heap | | |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
@@ -613,8 +613,8 @@ TestSecretMoveInExpressions checks the place a value was moved from
 and that it arrived whole, not the frames after. A task that parks
 while it holds a secret keeps its scrub mark across parks and workers
 (TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
-words it leaves. No test measures a package-level let, the @export and
-extern boundary, or a gpu kernel's frames.
+words it leaves. No test measures a package-level let, the `@export` and
+`extern` boundary, or a gpu kernel's frames.
 
 ## Alternatives not taken
 
