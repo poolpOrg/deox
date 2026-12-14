@@ -6046,6 +6046,12 @@ later steps.
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
   it did so.
+  *The scheduler.* `DEOX_SCHED_STATS=1` makes the program print to
+  standard error, when it ends, each worker's yields while it looks
+  for work, its attempts to steal from another worker's queue and the
+  steals that took a task, its parks and the wake-ups that ended them,
+  and the wake signals sent. Off, as by default, each counted event
+  costs a load and a predicted branch.
 - **Valgrind.** A program runs under `valgrind` as any C program does,
   release or debug: the runtime registers every task stack with it
   (its client requests, a few instructions that do nothing outside

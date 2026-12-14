@@ -1131,6 +1131,11 @@ typedef struct dx_proc {
 	uint32_t head, tail;
 	uint32_t rng;
 	bool spinning; /* counted in dx_sched.spinning */
+	/* What DEOX_SCHED_STATS counts (dx_sched_count): written by the
+	 * proc's holder alone, read at exit. */
+	struct {
+		_Atomic uint64_t yields, tries, steals, parks, woken;
+	} st;
 	/* A few stacks of finished tasks, reused without the global lock. */
 	void *stacks[16];
 	int nstacks;
@@ -1591,6 +1596,18 @@ static dx_task *dx_global_pop_locked(void) {
 static void dx_mon_kick(void);
 static void dx_dl_kick(void);
 
+/* DEOX_SCHED_STATS: each worker's yields while it looks for work, its
+ * steal attempts and the steals that took a task, its parks and the
+ * wake-ups that ended them, and the wake signals sent, printed to
+ * standard error when the program ends (#1689). Off, as by default, a
+ * counted event costs one load and one branch, which is predicted. */
+static bool dx_sched_stats;
+static _Atomic uint64_t dx_sched_signals;
+#define dx_sched_count(p, field) do { \
+	if (__builtin_expect(dx_sched_stats, 0)) \
+		atomic_store_explicit(&(p)->st.field, atomic_load_explicit(&(p)->st.field, memory_order_relaxed) + 1, memory_order_relaxed); \
+} while (0)
+
 /* Wakes one parked worker when nobody is already looking for work.
  * Called after the work is where a worker can find it. No wake-up is
  * lost to the unlocked reads: a worker counts itself idle before its
@@ -1609,6 +1626,7 @@ static void dx_wake_one(void) {
 	if (dx_sched.idle > dx_sched.wakes && dx_sched.spinning == 0) {
 		dx_sched.spinning++;
 		dx_sched.wakes++;
+		if (__builtin_expect(dx_sched_stats, 0)) atomic_fetch_add_explicit(&dx_sched_signals, 1, memory_order_relaxed);
 		pthread_cond_signal(&dx_sched.cv);
 	}
 	pthread_mutex_unlock(&dx_sched.mu);
@@ -1840,8 +1858,12 @@ static dx_task *dx_steal_any(dx_proc *p) {
 	for (uint32_t i = 0; i < n; i++) {
 		dx_proc *v = dx_sched.procs[(first + i) % n];
 		if (v == p || dx_ring_seems_empty(v)) continue;
+		dx_sched_count(p, tries);
 		dx_task *t = dx_steal(p, v);
-		if (t != NULL) return t;
+		if (t != NULL) {
+			dx_sched_count(p, steals);
+			return t;
+		}
 	}
 	return NULL;
 }
@@ -1887,6 +1909,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		if (dx_stopping()) return NULL;
 		if (spins < DX_SPINS) {
 			spins++;
+			dx_sched_count(p, yields);
 			sched_yield();
 			continue;
 		}
@@ -1904,6 +1927,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 			dx_sched.spinning--;
 		}
 		dx_sched.idle++;
+		dx_sched_count(p, parks);
 		/* The last worker to go idle: perhaps every task waits on
 		 * another (dx_dl_kick, off this path). */
 		bool last = dx_sched.idle == dx_sched.nworkers;
@@ -1956,6 +1980,7 @@ static dx_task *dx_next_task(dx_proc *p) {
 		if (dx_sched.wakes > 0 && (t == NULL || dx_sched.wakes > dx_sched.idle)) {
 			dx_sched.wakes--;
 			p->spinning = true;
+			dx_sched_count(p, woken);
 		}
 		pthread_mutex_unlock(&dx_sched.mu);
 		if (t != NULL) {
@@ -3374,6 +3399,28 @@ static dx_size dx_stack_sizes(void) {
 /* The procs and their workers, the poller and the timer: the scheduler
  * with nothing to run yet. The workers are returned for the caller to
  * give threads to; none is running. */
+/* DEOX_SCHED_STATS's report, at exit: one line a worker and the sum. */
+static void dx_sched_report(void) {
+	uint64_t sum[5] = {0};
+	fprintf(stderr, "deox: scheduler, %d workers (DEOX_SCHED_STATS)\n", dx_sched.nworkers);
+	for (int i = 0; i < dx_sched.nworkers; i++) {
+		dx_proc *p = dx_sched.procs[i];
+		uint64_t v[5] = {
+			atomic_load_explicit(&p->st.yields, memory_order_relaxed),
+			atomic_load_explicit(&p->st.tries, memory_order_relaxed),
+			atomic_load_explicit(&p->st.steals, memory_order_relaxed),
+			atomic_load_explicit(&p->st.parks, memory_order_relaxed),
+			atomic_load_explicit(&p->st.woken, memory_order_relaxed),
+		};
+		for (int k = 0; k < 5; k++) sum[k] += v[k];
+		fprintf(stderr, "  worker %d: yields %llu, steal tries %llu, steals %llu, parks %llu, woken %llu\n", i,
+		        (unsigned long long)v[0], (unsigned long long)v[1], (unsigned long long)v[2], (unsigned long long)v[3], (unsigned long long)v[4]);
+	}
+	fprintf(stderr, "  all: yields %llu, steal tries %llu, steals %llu, parks %llu, woken %llu, wake signals %llu\n",
+	        (unsigned long long)sum[0], (unsigned long long)sum[1], (unsigned long long)sum[2], (unsigned long long)sum[3], (unsigned long long)sum[4],
+	        (unsigned long long)atomic_load_explicit(&dx_sched_signals, memory_order_relaxed));
+}
+
 static dx_worker **dx_sched_init(void) {
 	const char *env;
 	int n = dx_os_ncpu();
@@ -3383,6 +3430,8 @@ static dx_worker **dx_sched_init(void) {
 		if (v > 0) n = v;
 	}
 	if (n < 1) n = 1;
+	env = getenv("DEOX_SCHED_STATS");
+	dx_sched_stats = env != NULL && env[0] != '\0' && strcmp(env, "0") != 0;
 	dx_sched.nworkers = n;
 	dx_sched.procs = calloc((dx_size)n, sizeof(dx_proc *));
 	dx_worker **workers = calloc((dx_size)n, sizeof(dx_worker *));
@@ -3418,6 +3467,7 @@ static dx_worker **dx_sched_init(void) {
 	if (dx_mon.seen == NULL || dx_mon.streak == NULL || dx_stop.threads == NULL) dx_panic_cstr("out of memory");
 	dx_poll_init();
 	dx_timer_init();
+	if (dx_sched_stats) atexit(dx_sched_report);
 	return workers;
 }
 
