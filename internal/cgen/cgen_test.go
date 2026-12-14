@@ -1011,6 +1011,15 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
 		},
 		{
+			// A let of a trivial aggregate reads its local's place where
+			// it lies when nothing changes it while the let lives, and
+			// copies otherwise: each line what a copy would print
+			// (#1775, TestLetInPlace).
+			file:    "letinplace.dx",
+			dir:     "testdata",
+			wantOut: "loop 357 secret 0\nafter 502\nin loop 33 701\nthrough handle 2702\nlet through handle 1\nchained 9 captured 13\nreturned 21 given 51\n",
+		},
+		{
 			// An array element read through a shared, a ref and a Frozen
 			// where it lies, and an index that calls kept as a copy under
 			// the handle's hold: a change during it panics (#1632).
@@ -2539,6 +2548,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/letinplace.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},
