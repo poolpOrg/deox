@@ -1382,6 +1382,15 @@ Each step stands alone, with its own test:
      that holds the cipher, 3 to 4 per cent at 511 bytes from one that
      holds none, whose scrub now reaches the tail kernel's frame
      (#1520).
+     A known gap, found on 2026-12-14 (#1752): this was measured with
+     gcc as the C compiler. With clang 23.1 as the C compiler, the C
+     backend's fast build, which `deox test` and `deox run` make, leaves
+     1 piece of the round keys, 4 of H's powers and 4 to 5 of the
+     plaintext about 11 KB down after a seal or a forged open of 64 or
+     255 bytes, on every path that uses the AES instructions; clang's
+     release builds, the LLVM backend and gcc's builds leave none. No
+     clang but 23.1 is measured, and CI runs `TestAesGcmFrames` with gcc
+     only. The cause is not yet known, and the fix is not started.
 
      What the marks cost, in cycles a call (`seal_to` and `open_to`,
      AES-128, `deox build -O`, from a caller that holds the cipher by
