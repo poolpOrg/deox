@@ -1312,10 +1312,15 @@ Each step stands alone, with its own test:
      that holds a cipher by value is such a holder itself: what the
      cipher's own methods leave in its frame and theirs waits for its
      return, not one by one, and a loop that holds one keeps it for as
-     long as it runs (docs/threat-model.md). AES-GCM's marked kernels
-     are zeroed after each call either way, as the dispatch that calls
-     them holds no secret (#1520). Held in a `sync.Frozen`, as QUIC holds it,
-     each call is scrubbed whole.
+     long as it runs (docs/threat-model.md). AES-GCM's main kernels
+     (`seal512`, `open512`, `seal256`, `open256`) are zeroed after each
+     call either way, as the dispatch that calls them holds no secret
+     (#1520). The tail kernel, `tail512`, which runs once a message on
+     its last 1 to 511 bytes, is called by a dispatch that holds one:
+     it marks, and its frame is zeroed with its caller's, after each
+     call when the caller holds no cipher, and when that caller returns
+     when it holds one. Held in a `sync.Frozen`, as QUIC holds it, each
+     call is scrubbed whole.
      A closure that holds a secret is a holder too (#1699): until it,
      on 2026-12-14, a closure got no scrub of its own, and one that
      captured 60 secret words, called through a function value from
@@ -1366,7 +1371,17 @@ Each step stands alone, with its own test:
      powers through their box and so made no mark, until reading a
      `@secret` field through a handle or a `sync.Frozen`'s `get()`
      counted as holding a secret (#608 step 12, part 9;
-     docs/threat-model.md, `TestAesGcmFrames`).
+     docs/threat-model.md, `TestAesGcmFrames`). That made the tail
+     kernel's dispatch, which takes the boxes and reads no field, call
+     it through its scrubbing entry, a scrub at each call, which cost
+     AES-GCM on the 512-bit kernels 9 to 19 per cent more instructions
+     at 511 to 1400 bytes on both backends (12 to 49 per cent in
+     cycles at 511), from 2026-12-14 until the dispatch held a secret
+     again (`Held`): its scrub is now its caller's, and the cost is
+     back to within 0.7 per cent of before the boxes from a caller
+     that holds the cipher, 3 to 4 per cent at 511 bytes from one that
+     holds none, whose scrub now reaches the tail kernel's frame
+     (#1520).
 
      What the marks cost, in cycles a call (`seal_to` and `open_to`,
      AES-128, `deox build -O`, from a caller that holds the cipher by

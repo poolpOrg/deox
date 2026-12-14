@@ -42,6 +42,12 @@ queue, the claims, the messages and the rules.
   when you changed Go, shell or a path list.
 - Commit one change that stands on its own at a time, with its tests
   and its docs.
+- A change that can move a cryptographic kernel's cost measures it, in
+  the PR's cost table, at the sizes where each of its paths starts (the
+  four-block path, the tail, the wide loop: for AES-GCM 64, 255, 511,
+  1400 and 16384 bytes, seal and open, each kernel width, both
+  backends), not only at the smallest and the largest: #1690 measured
+  64 B and 16 KiB and missed +9 to 19% at 511 and 1400.
 - If yours is an area's last step, close the area in the same PR: set
   the design doc's `Status:` to done, update its persona's claim or
   "not yet a fit if" line in `htdocs/personas.html`, and write
