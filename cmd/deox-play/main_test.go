@@ -23,8 +23,15 @@ import (
 // writes a module of known bytes; `web -test -o DIR ex` does the same
 // over the package's files and writes the names it was given as its
 // module; `fmt -` echoes its input. Enough to drive every answer the
-// service gives without a toolchain.
+// service gives without a toolchain. A program's page is built with
+// -asyncify, one module, which every browser runs: the fake wants it,
+// and refuses a page build without it.
 const fakeDeox = `#!/bin/sh
+if [ "$1" = web ] && [ "$2" != -test ]; then
+	[ "$2" = -asyncify ] || { echo "fake deox: a page is built with -asyncify, not: $*" >&2; exit 2; }
+	shift 2
+	set -- web "$@"
+fi
 case "$1 $2" in
 "web -test")
 	all=$(cat "$5"/*.dx)
