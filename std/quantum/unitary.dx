@@ -1,0 +1,76 @@
+// A closed capability for gate-only programs. Its contents cannot be
+// replaced by an arbitrary Circuit outside this package.
+
+/// A classical description known to contain only unitary gates. Its
+/// builders validate matrices and wires; it has no measurement, reset or
+/// classical-condition operation. Descriptions may be copied freely.
+pub struct Unitary {
+    body: Circuit
+}
+
+/// An empty unitary program on 1..30 wires, with no classical register.
+pub fn unitary(qubits: int) -> Unitary => Unitary{ body: circuit(qubits, 0) }
+
+/// Check a general circuit once at a capability boundary. None if it
+/// contains measurement, reset or conditions, even an unreachable one.
+/// Unused classical declarations are removed from the resulting program.
+pub fn (c: Circuit) as_unitary() -> Unitary? {
+    if !c.is_unitary() { return None }
+    let mut body = c
+    body.bits = 0
+    return Some(Unitary{ body: body })
+}
+
+/// The number of quantum wires.
+pub fn (u: Unitary) qubits() -> int => u.body.qubits()
+
+/// A general description with 0..30 classical bits for interchange or
+/// later measurement. Mutating it does not change this unitary program.
+pub fn (u: Unitary) circuit(bits: int) -> Circuit {
+    let mut out = circuit(u.qubits(), bits)
+    out.ops = u.body.ops
+    return out
+}
+
+/// Append a validated unitary single-wire gate.
+pub fn (u: mut Unitary) apply(g: Gate, target: int) => u.body.apply(g, target)
+
+/// Append a validated gate with one distinct control.
+pub fn (u: mut Unitary) controlled(g: Gate, control: int, target: int) {
+    u.body.controlled(g, control, target)
+}
+
+/// Append a validated gate with distinct positive controls.
+pub fn (u: mut Unitary) multi_controlled(g: Gate, controls: []int, target: int) {
+    u.body.multi_controlled(g, controls, target)
+}
+
+/// Exchange two distinct wires.
+pub fn (u: mut Unitary) swap(a: int, b: int) => u.body.swap(a, b)
+
+/// Compose two unitary programs of equal width. A general Circuit cannot
+/// be passed here; use as_unitary to check it explicitly first.
+pub fn (u: mut Unitary) append(other: Unitary) => u.body.append(other.body)
+
+/// The inverse program. Unlike Circuit.adjoint, no optional result is
+/// needed: the private representation always contains unitary operations.
+pub fn (u: Unitary) adjoint() -> Unitary {
+    return Unitary{ body: u.body.adjoint() or panic("quantum: invalid unitary representation") }
+}
+
+/// Add a fresh quantum control. None only if the chosen wire is already
+/// used; an out-of-range wire panics, as for Circuit.with_control.
+pub fn (u: Unitary) with_control(control: int) -> Unitary? {
+    let body = u.body.with_control(control) or return None
+    return Some(Unitary{ body: body })
+}
+
+/// Append the existing register-ordered Fourier transform.
+pub fn (u: mut Unitary) qft(wires: []int) => u.body.qft(wires)
+
+/// Append the existing inverse Fourier transform.
+pub fn (u: mut Unitary) inverse_qft(wires: []int) => u.body.inverse_qft(wires)
+
+/// Execute on a classical simulation value with matching width. This
+/// borrows state exclusively and preserves the program for reuse.
+pub fn (u: Unitary) run(state: mut State) => u.body.run_unitary(&state)

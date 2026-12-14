@@ -1,0 +1,60 @@
+@test fn unitary_conversion_and_classical_boundaries() {
+    let mut c = circuit(2, 2)
+    c.apply(h(), 0)
+    c.controlled(x(), 0, 1)
+    let u = c.as_unitary() or panic("gate-only circuit")
+    assert(u.qubits() == 2 && u.circuit(0).classical_bits() == 0, "unused classical bits stripped")
+    let mut exported = u.circuit(2)
+    exported.measure(0, 0)
+    assert(!exported.is_unitary() && u.circuit(0).is_unitary(), "measurement on an exported copy preserves the unitary capability")
+    let mut measured = c
+    measured.measure(0, 0)
+    assert(measured.as_unitary() == None, "measurement rejected")
+    let mut reset = c
+    reset.reset(0)
+    assert(reset.as_unitary() == None, "reset rejected")
+    let mut conditional = c
+    conditional.if_apply(x(), 1, 0, true)
+    assert(conditional.as_unitary() == None, "even an unreachable classical condition is rejected")
+    assert(c.is_unitary() && u.circuit(0).is_unitary(), "general copies do not invalidate existing capability")
+}
+
+@test fn unitary_composition_inverse_and_control() {
+    let mut u = unitary(3)
+    u.apply(h(), 0)
+    u.controlled(phase(0.7), 0, 1)
+    u.multi_controlled(ry(-0.2), [0, 1], 2)
+    u.swap(0, 2)
+    let inverse = u.adjoint()
+    u.append(inverse)
+    for input in 0..8 {
+        let mut s = basis_zero(3, 128)
+        for wire in 0..3 { if input & ((1 as int) << wire) != 0 { s.apply(x(), wire) } }
+        u.run(&s)
+        for i in 0..8 {
+            let expected = if i == input { 1.0 } else { 0.0 }
+            assert(complex.abs(s.amplitude(i) - complex.of(expected, 0.0)) < 1e-12, "unitary and inverse")
+        }
+    }
+    let mut v = unitary(3)
+    v.apply(x(), 1)
+    let controlled = v.with_control(2) or panic("fresh control")
+    assert(v.with_control(1) == None, "used control rejected")
+    let mut s = basis_zero(3, 128)
+    s.apply(x(), 2)
+    controlled.run(&s)
+    assert(complex.abs(s.amplitude(6) - complex.of(1.0, 0.0)) < 1e-12, "controlled program")
+}
+
+@test fn unitary_fourier_and_copy() {
+    let mut u = unitary(3)
+    u.qft([2, 0, 1])
+    let original = u
+    u.inverse_qft([2, 0, 1])
+    let mut s = basis_zero(3, 128)
+    u.run(&s)
+    assert(complex.abs(s.amplitude(0) - complex.of(1.0, 0.0)) < 1e-12, "QFT inverse")
+    let mut t = basis_zero(3, 128)
+    original.run(&t)
+    for i in 0..8 { assert(math.abs(t.amplitude(i).norm() - 0.125) < 1e-12, "copy retains forward Fourier transform") }
+}
