@@ -127,11 +127,15 @@ func TestSecretEnumWipes(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
+	// wipes is the IR's count, the local's alone; cwipes the C's, which
+	// also wipes the copy a match takes of its subject and the payload
+	// a pattern binds out of it, each a copy that holds the secret
+	// (#1623): res_ and one_ bind k, many_ binds only n, a number.
 	want := []struct {
-		fn    string
-		wipes int
+		fn            string
+		wipes, cwipes int
 	}{
-		{"opt_", 1}, {"res_", 1}, {"one_", 1}, {"many_", 1}, {"nested", 1}, {"none_", 0},
+		{"opt_", 1, 1}, {"res_", 1, 3}, {"one_", 1, 3}, {"many_", 1, 2}, {"nested", 1, 1}, {"none_", 0, 0},
 	}
 	const out = "7 8 9 5 5 4 19 6 5\n"
 	count := func(t *testing.T, unit, prefix, call string) {
@@ -141,8 +145,12 @@ func TestSecretEnumWipes(t *testing.T) {
 				t.Errorf("%s%s is not in the code made", prefix, w.fn)
 				continue
 			}
-			if n := strings.Count(text, call); n != w.wipes {
-				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, w.wipes, text)
+			wipes := w.wipes
+			if prefix == "dxe_main_f_" {
+				wipes = w.cwipes
+			}
+			if n := strings.Count(text, call); n != wipes {
+				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, wipes, text)
 			}
 		}
 	}

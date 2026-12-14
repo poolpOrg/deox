@@ -2109,6 +2109,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 			// copy when the source stays.
 			val = l.consume(val, value)
 			lv.owned = true
+		} else if wipesLentCopy(want) {
+			// A copy of a borrowed value that holds secrets, which
+			// nothing drops: wiped where its scope ends (#1623).
+			lv.wipe = true
 		}
 		l.memcpy(lv.ptr, val.v, want)
 	}
@@ -3614,6 +3618,10 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 		l.emit("br label %%%s", done)
 	} else {
 		res = l.allocaFor(inner, "or")
+		if !owned {
+			// A copy of what the subject lends.
+			l.wipeLentCopy(res, inner)
+		}
 		l.block(some)
 		l.memcpy(res, payload, inner)
 		l.emit("br label %%%s", done)

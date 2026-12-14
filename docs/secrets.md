@@ -193,6 +193,10 @@ a store the backends emit where storage that holds a secret ends:
   fix. `TestSecretCellsWiped` (internal/cgen/secretcells_test.go)
   drops each runtime box that can hold one and finds none of the key
   anywhere once the holder has returned.
+- **A copy of a lent value** that holds a secret, the local a
+  `let x = l.get(i)` or a pattern binds and the copies the compiler
+  makes on the way, is overwritten with zeros at the end of its scope,
+  as a local that holds a secret is (step 4).
 - **A moved value** that holds a secret in its own bytes (a resource
   with a `@secret` field, a value that cannot be copied) leaves nothing
   where it was: the move wipes the place it left, a local, a parameter
@@ -694,7 +698,9 @@ Each step stands alone, with its own test:
    the buffer when the channel is freed, in both of the runtime's
    channels (deox.c and deox_tasks.c). Not wiped: a scalar secret, a parameter,
    the pieces of a destructuring `let`, a string, and an aggregate
-   that also owns something to drop, whose drop would read the zeros.
+   that also owns something to drop, whose drop would read the zeros,
+   unless the local is a copy of a borrowed value, which nothing drops
+   (below).
    Tests: `TestSecretWipe` (internal/cgen/secret_test.go, beside the
    other tests of secrets rather than in cgen_test.go) reads the C and
    the IR of functions left by the end of a block, a return and an
@@ -708,6 +714,56 @@ Each step stands alone, with its own test:
    1000 elements over the core alone, with an allocator behind its
    hooks that counts the bytes still set in each buffer it frees:
    seven buffers, none with a byte set, and every element kept.
+
+   *A copy of what is lent (#1623).* A `let`, a pattern or a `for`
+   bound to what a container lends (`l.get(i)`, `m.get(k)`, a
+   `Frozen`'s `get()`) took a copy of a value that holds a secret, a
+   resource with a `@secret` field, a trivial struct with one or an
+   array of secrets, and since the binding borrows, nothing dropped or
+   wiped it, nor the copies the compiler made on the way: they stayed
+   in the frame until the holder returned and the scrub ran. Each such
+   copy the generator makes (`wipesLentCopy`) is now wiped: in C a
+   `let`'s local, a pattern's bindings, a `for`'s variable, the copy a
+   `match` or an `if let` takes of its subject and a destructuring
+   `let` of its value, at the end of the scope, after the bindings
+   that read it; a borrowed `or`'s `Option` and result, and the copy
+   made to lend a value that is not a place, at the end of the
+   statement. Under LLVM, a `let`'s copy, the `Option` a `List`'s or a
+   `Map`'s `get` builds of what it lends, and a borrowed `or`'s
+   result, at the end of the scope. In C, a `Frozen`'s `get` through
+   a handle reads the value where it lies, as a direct one does
+   (#1618). `TestSecretLentLets` (internal/cgen/secretlet_test.go)
+   binds such a value ten ways, beside a control that only moves it,
+   and a trivial struct and an array of secrets by `let`, `if let`,
+   `for`, `match` and a `Frozen`'s get, on both backends at `-O0` and
+   `-O2`: it arrives whole, nothing is left once the holder returns,
+   and at `-O2` nothing is left in the live frames once the binding's
+   scope has ended, but for the trivial values under C, which `push`
+   took by value: the C compiler's copy of that argument is #1624's.
+
+   *The price.* The wipe is paid each time the binding's scope ends,
+   on every iteration of a loop, and it keeps the copy the compiler
+   could otherwise leave out. A 488-byte `Cipher` (480 bytes of key)
+   bound by `let x = l.get(i % 4) or panic(...)` in a loop that reads
+   only `x.id` cost 10.9 instructions an iteration under C (gcc 16, `-O2`,
+   which dropped the copy) and now costs 206.0; under LLVM it cost
+   117.0 and now costs 206.0. In the standard library the wipes fall
+   on the C backend's copies of trivial secret values lent to a call
+   (a field element of curve25519 or curve448 passed from an
+   expression, AES's round keys read through the cipher's handle,
+   chacha20poly1305's state), in crypto packages alone; the LLVM
+   backend lends most of those in place, and the operations below
+   cost it the same as before. Measured on
+   2026-12-14 (C backend, `deox build -release`, instructions an
+   operation): X25519, Ed25519, X448, ML-KEM, ML-DSA,
+   chacha20poly1305, AES-GCM and AES in CTR cost under 1 per cent
+   more, but AES pays two wiped 240-byte copies of its round keys at
+   each call of its decryption: one block decrypted costs 611
+   instructions then 672 (+10 per cent), CBC decryption 3.4 to 4.0 per
+   cent more at 64 to 1408 bytes, and one block encrypted 622 then 653
+   (+5 per cent). Lending the round keys where they lie, which removes
+   the copies and the wipes with them, is #1632.
+
 5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
    `Info` beside `Benches`, the runner in internal/testrun with
    `--list-ct` and `--ct NAME` in the test binary, and the cycle
@@ -1243,7 +1299,10 @@ Each step stands alone, with its own test:
     - On the C backend at `-O2`, the same holds of a move into `drop`,
       into a function and by a return: an owned parameter whose type
       holds a secret is passed by address (below), so no by-value
-      argument's area is left to copy into.
+      argument's area is left to copy into. This is checked with gcc 13
+      (CI's) and with gcc 16 and clang 23, neither of which kept these
+      copies before; clang 18 and 20 as the C compiler are not (no CI
+      job builds the C backend with clang).
     - The C compiler's other copies are its own: clang at `-O2`, a
       compound literal (`Some(c)`, a struct literal) and a channel
       send's value may keep a copy in the holder's frame until it
@@ -1262,6 +1321,7 @@ Each step stands alone, with its own test:
     form keeps that elision safely when this code is generated: whether
     LLVM forwards the source is decided later, and a wipe the optimiser
     may drop where it forwards is one it may drop where it does not.
+
     *Passed by address (#1509, step 1).* On the C backend, an owned
     parameter whose type holds a secret in a value that is not trivial
     is now passed by its address, as a large borrowed one is: the
@@ -1276,6 +1336,17 @@ Each step stands alone, with its own test:
     type it is instantiated at. `TestSecretOwnABI` holds every kind of
     call to agreeing with its callee, on both backends and under
     AddressSanitizer.
+
+    *Its price* is negative on the C backend: the by-value argument's
+    copy is gone. Measured on 2026-12-14 (C backend, `deox build
+    -release`, gcc 16.2, AMD Ryzen AI MAX+ 395, one CPU, median of 5
+    runs), cycles an operation before and after: a 480-byte value moved
+    into a function and back, 177 then 163 (-8.2 per cent);
+    chacha20poly1305's seal of 64, 1400 and 16384 bytes, 1844 then 1824,
+    5476 then 5405 and 16088 then 16029; its open, 2098 then 2044, 6264
+    then 6210 and 26142 then 26012 (-0.4 to -2.6 per cent). AES-GCM, which
+    moves no such value, is unchanged (317, 319). The LLVM backend's
+    code is unchanged. The figures and their spread are on #1509.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
     an `extern "c"` function take their parameters by value: there only
