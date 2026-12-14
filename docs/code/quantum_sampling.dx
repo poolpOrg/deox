@@ -1,0 +1,12 @@
+import "quantum"
+
+fn main() {
+    let mut c = quantum.circuit(2, 2)
+    c.apply(quantum.h(), 0)
+    c.controlled(quantum.x(), 0, 1)
+    c.measure(0, 0)
+    c.measure(1, 1)
+    let outcomes = c.fused().sample_shots(1024, 42, 64)
+    for value in outcomes { assert(value == 0 || value == 3, "Bell correlation") }
+    println(outcomes.len())
+}

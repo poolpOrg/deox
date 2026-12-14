@@ -95,4 +95,10 @@ fn main() {
     if mode == "density-reduced-wire" { println(density.reduced(1).qubits()) }
     if mode == "density-sample-nan" { println(density.measure(0, math.nan())) }
     if mode == "density-sample-high" { println(density.measure(0, 1.0)) }
+    let mut circuit = quantum.circuit(2, 2)
+    if mode == "sampling-count" { println(circuit.sample_shots(-1, 0, 64).len()) }
+    if mode == "sampling-budget" { println(circuit.sample_shots(1, 0, 63).len()) }
+    if mode == "sampling-negative-budget" { println(circuit.sample_shots(1, 0, -1).len()) }
+    if mode == "sampling-fallback-budget" { circuit.reset(0); println(circuit.sample_shots(1, 0, 63).len()) }
+    if mode == "sampling-normalization" { let mut drift = quantum.circuit(1, 1); let mut g = quantum.identity(); g.a = complex.of(1.0 + 4e-13, 0.0); for _ in 0..3000 { drift.apply(g, 0) }; drift.measure(0, 0); println(drift.sample_shots(1, 0, 32).len()) }
 }

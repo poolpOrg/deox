@@ -34,6 +34,12 @@ func TestQuantumInvalidInputs(t *testing.T) {
 				bin = compileLLVM(t, c, ll, Links(info)...)
 			}
 			cases := map[string]string{
+				"sampling-count":           "quantum: shot count must be nonnegative",
+				"sampling-budget":          "quantum: state exceeds byte budget",
+				"sampling-negative-budget": "quantum: state exceeds byte budget",
+				"sampling-fallback-budget": "quantum: state exceeds byte budget",
+				"sampling-normalization":   "quantum: state not normalized",
+
 				"density-count-low":       "quantum: density needs 1..15 qubits",
 				"density-count-high":      "quantum: density needs 1..15 qubits",
 				"density-budget":          "quantum: state exceeds byte budget",
