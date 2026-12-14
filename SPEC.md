@@ -844,8 +844,9 @@ parameters bare, or not at all where its parameters' types name them,
 and the compiler infers each bound from what the body does with the
 parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
 `Map` asks `hashable + equatable`, a call of a method asks the method,
-an operator asks `ring` or `field`, a send asks `shareable`, and the
-checked effects (docs/effects.md) are inferred with the call graph. A
+an operator asks `ring` or `field`, a send asks `shareable`, a function's own effect attribute asks its marker of a
+`T` whose drop or comparison, or an `F` whose call, would break it, and
+the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
 message naming the line of the body that asks for it. `deox explain`
 and the language server show the inferred bounds, and the language
