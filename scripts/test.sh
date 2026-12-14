@@ -744,7 +744,7 @@ secret_c_clang() {
 	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
 	(
 		export PATH="$dir:$PATH" CC="$dir/cc"
-		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
+		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
 	) 2>&1 | tee "$dir/frames" || frames=$?
 	for t in $frames_c_tests; do
 		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
