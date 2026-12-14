@@ -2248,6 +2248,10 @@ static inline void dx_pads_out(dx_task *t) {
  * with the frames above it. Outside any task (before dx_run) there is
  * nothing to run. */
 static void dx_unwind(void) {
+	/* The scrub's mark, which an entry the panic left set, in a frame
+	 * that will not return: a cleanup finds no entry active, so a
+	 * closure's entry scrubs for itself (DX_SCRUB_HELD). */
+	dx_scrub_low = 0;
 	dx_drop_unwound();
 	dx_worker *w = dx_worker_now();
 	if (w == NULL || w->current == NULL) return;

@@ -13,7 +13,11 @@ import (
 // the scrub's mark it left (#1699). The mark is the task's, switched
 // with it at every switch, so it holds on four workers too, where the
 // task comes back on another thread: with the mark the thread's, all
-// eight there found another. Both backends, and under ThreadSanitizer,
+// eight there found another. A closure that holds the key, called from
+// a function that holds it, parks too, 32 times: its entry did not
+// scrub (DX_SCRUB_HELD), and the mark it finds is set and its own. A
+// task a holder starts finds no mark, 32 times, so a closure's entry
+// there scrubs for itself. Both backends, and under ThreadSanitizer,
 // where the switch's two loads and two stores must race with nothing.
 func TestScrubMarkFollowsTask(t *testing.T) {
 	src, err := filepath.Abs(filepath.Join("testdata", "scrubpark.dx"))
@@ -59,8 +63,18 @@ func TestScrubMarkFollowsTask(t *testing.T) {
 					if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
 						t.Fatalf("%s workers: %v\n%s", w, err, out)
 					}
-					if got := strings.Count(string(out), "same 1\n"); got != 32 {
+					lines := map[string]int{}
+					for _, l := range strings.Split(string(out), "\n") {
+						lines[l]++
+					}
+					if got := lines["same 1"]; got != 32 {
 						t.Errorf("%s workers: the mark was the task's own after %d parks of 32:\n%s", w, got, out)
+					}
+					if got := lines["closure same 1"]; got != 32 {
+						t.Errorf("%s workers: in a closure under a holder, the mark was the task's own and set after %d parks of 32:\n%s", w, got, out)
+					}
+					if got := lines["fresh 1"]; got != 32 {
+						t.Errorf("%s workers: a task a holder started began with no mark %d times of 32:\n%s", w, got, out)
 					}
 				}
 			})

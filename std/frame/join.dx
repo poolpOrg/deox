@@ -30,7 +30,7 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
     for k in on {
         let i = f.index_of(k) or return Err(f.no_column(k))
         let j = other.index_of(k) or return Err(other.no_column(k))
-        let (a, b) = (f.cols[i].copy(), other.cols[j].copy())
+        let (a, b) = (f.cols[i], other.cols[j])
         if !same_type(a.kind, b.kind) {
             let fix = match b.kind {
                 Dec(s) => f"col(\"{k}\").cast_dec({s}, decimal.Rounding.HalfEven)"
@@ -109,7 +109,7 @@ fn key_ids(mine: []Column, theirs: []Column, n: int, m: int) -> (List[u64], List
     let mut left = [u64][]
     let mut right = [u64][]
     for k in 0..mine.len() {
-        let mut both = ids_of([mine[k].copy(), theirs[k].copy()])
+        let mut both = ids_of([mine[k], theirs[k]])
         let b = both.remove(1)
         let a = both.remove(0)
         if k == 0 {

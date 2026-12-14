@@ -71,6 +71,7 @@ import "crypto/internal/aesgcm_hw"
 import "crypto/subtle"
 import "encoding/binary"
 import "internal/ct"
+import "sync"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
@@ -116,10 +117,10 @@ pub struct Cipher {
     // H^16 down to H for the 512- and 256-bit carry-less
     // multiplication where the CPU has it (std/crypto/internal/aesgcm_hw,
     // #456), None where it has not.
-    wide: ref aesgcm_hw.Powers?
+    wide: sync.Frozen[aesgcm_hw.Powers]?
     // The round keys of the same, for sealing with CTR and GHASH in one
     // loop.
-    keys: ref aesgcm_hw.Keys?
+    keys: sync.Frozen[aesgcm_hw.Keys]?
 }
 
 // A drop of its own: a Cipher moves, and is never copied, so its key

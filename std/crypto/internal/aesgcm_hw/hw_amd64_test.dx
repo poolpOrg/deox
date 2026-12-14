@@ -11,10 +11,10 @@ fn last_key(key: string, want: string) {
         let w = unhex(want)
         for lane in 0..4 as int {
             for i in 0..16 as int {
-                assert(k.rk512[k.rounds][16 * lane + i] == w[i], f"the last round key of {key}, lane {lane}")
+                assert(k.get().rk512[k.get().rounds][16 * lane + i] == w[i], f"the last round key of {key}, lane {lane}")
             }
         }
-        for i in 0..16 as int { assert(k.rk256[k.rounds][16 + i] == w[i], f"the 256-bit form of {key}") }
+        for i in 0..16 as int { assert(k.get().rk256[k.get().rounds][16 + i] == w[i], f"the 256-bit form of {key}") }
     }
 }
 

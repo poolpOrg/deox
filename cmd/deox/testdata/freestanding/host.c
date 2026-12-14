@@ -162,7 +162,9 @@ void dx_start(void);
 /* The runtime's stack limit (deox_free.h), which this host sets, for a
  * program it goes on with, 128 KiB under its own frame: the program's
  * deep drops then run from the runtime's list, as on a context's stack. */
-extern unsigned long dx_stack_limit; /* a uintptr_t: a long is pointer-wide on every target this host builds for */
+extern unsigned long dx_stack_limit;
+/* The stack scrub's mark (deox_free.h), pointer-wide as the limit. */
+extern unsigned long dx_scrub_low; /* a uintptr_t: a long is pointer-wide on every target this host builds for */
 
 /* prog.dx's interrupt handler, @nopanic @noblock: called first, before
  * the program has started, as an interrupt may be. The other programs
@@ -179,7 +181,14 @@ __attribute__((noreturn)) void host_main(void) {
 #ifdef HOST_GOES_ON
 		dx_stack_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
 		if (__builtin_setjmp(resume) == 0) dx_start();
-		else after_panic();
+		else {
+			/* The stack scrub's mark, which the entry the panic left
+			 * set: clear after the panic, and after a closure that
+			 * holds a key has run (nocleanup.dx, #1699). */
+			put(dx_scrub_low == 0 ? "host: mark clear\n" : "host: mark set\n");
+			after_panic();
+			put(dx_scrub_low == 0 ? "host: mark clear\n" : "host: mark set\n");
+		}
 		quit(0);
 #else
 		put("host: this compiler cannot go on after a panic\n");
