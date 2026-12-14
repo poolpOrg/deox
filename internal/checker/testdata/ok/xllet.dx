@@ -7,20 +7,20 @@ struct Node {
     tags: List[string]
 }
 
-fn bump(node: ref mut Node) {
+fn bump(node: shared Node) {
     node.hits += 1
     node.value = f"changed {node.hits}"
     node.tags.push("late")
 }
 
-fn first(node: ref mut Node) -> string {
+fn first(node: shared Node) -> string {
     let value = node.value
     bump(node)
     return value
 }
 
 fn main() {
-    let node = ref mut Node{ value: "first", hits: 0, tags: ["a", "b"] }
+    let node = shared Node{ value: "first", hits: 0, tags: ["a", "b"] }
     let other = node.copy()
     let value = node.value
     let tags = node.tags

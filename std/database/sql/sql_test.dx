@@ -18,14 +18,14 @@ struct Log {
 }
 
 struct FakeConn {
-    log: ref mut Log
+    log: shared Log
 }
 
 // A statement that answers by its text: "echo ..." returns one row of
 // its arguments, "count N" returns N rows, "fail ..." fails when run,
 // anything else returns nothing. Parameters are `?` and `:name`.
 struct FakeStmt {
-    log: ref mut Log
+    log: shared Log
     query: string
     names: List[string]
     bound: List[Value]
@@ -140,8 +140,8 @@ fn (s: FakeStmt) result() -> ExecResult {
     return ExecResult{ rows_affected: s.bound.len() as i64, last_insert_id: 7 }
 }
 
-fn fake() -> (Conn, ref mut Log) {
-    let log = ref mut Log{ lines: [string][], prepared: 0, freed: 0 }
+fn fake() -> (Conn, shared Log) {
+    let log = shared Log{ lines: [string][], prepared: 0, freed: 0 }
     return (connect(FakeConn{ log: log.copy() }), log)
 }
 
@@ -152,7 +152,7 @@ fn outcome[T](r: T!) -> string {
     }
 }
 
-fn joined(log: ref mut Log) -> string => strings.join(log.lines, "; ")
+fn joined(log: shared Log) -> string => strings.join(log.lines, "; ")
 
 @test fn exec_binds_by_position() -> ()! {
     let (db, log) = fake()

@@ -8,7 +8,7 @@ struct Counter {
 }
 
 fn main() {
-    let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
+    let h = ffi.Handle[Counter].new(shared Counter{ n: 1 })
     let done = chan bool(1)
     println("made")
     let tx = done

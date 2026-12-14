@@ -40,7 +40,7 @@ fn main() -> Result[(), Error] {
     let xs = ["a", f"b{1}"]
     let mut all = [List[string]][]
     keep(&all, xs)
-    let h = ref mut Conn{ name: f"n{2}", tags: xs }
+    let h = shared Conn{ name: f"n{2}", tags: xs }
     let n = h.name
     let mut ys = xs
     ys.push("c")

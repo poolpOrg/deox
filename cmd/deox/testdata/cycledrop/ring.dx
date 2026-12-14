@@ -5,7 +5,7 @@ import "runtime"
 struct Node {
     id: int
     name: string
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 fn (n: own Node) drop() {
@@ -18,10 +18,10 @@ fn (n: own Node) drop() {
 
 fn main() {
     {
-        let head = ref mut Node{ id: 0, name: f"n{0}", next: None }
+        let head = shared Node{ id: 0, name: f"n{0}", next: None }
         let mut tail = head.copy()
         for i in 1..100 {
-            let node = ref mut Node{ id: i, name: f"n{i}", next: None }
+            let node = shared Node{ id: i, name: f"n{i}", next: None }
             tail.next = Some(node.copy())
             tail = node
         }

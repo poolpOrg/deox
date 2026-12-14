@@ -36,13 +36,13 @@ fn (w: Wrap[T]) title() -> string => f"wrap {w.label}"
 
 struct Link {
     name: string
-    next: Option[ref mut Link]
+    next: Option[shared Link]
 }
 
 fn (l: Link) title() -> string => f"link {l.name}"
 
 struct Shared {
-    items: ref mut List[string]
+    items: shared List[string]
     tag: string
 }
 
@@ -101,14 +101,14 @@ fn main() {
     println(keep(w).title())
 
     // Handles inside the value.
-    let tail = ref mut Link{ name: f"tail{1}", next: None }
+    let tail = shared Link{ name: f"tail{1}", next: None }
     let head = Link{ name: f"head{1}", next: Some(tail.copy()) }
     println(show(head))
     let kept = keep(head)
     println(kept.title())
     let boxed: Named = Link{ name: f"boxed{1}", next: Some(tail.copy()) }
     println(show(boxed))
-    let items = ref mut [string][]
+    let items = shared [string][]
     items.push(f"item{1}")
     let sh = Shared{ items: items.copy(), tag: f"s{1}" }
     println(show(sh))

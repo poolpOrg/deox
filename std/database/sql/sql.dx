@@ -229,7 +229,7 @@ struct Cached {
 
 struct State {
     driver: DriverConn
-    cache: Map[string, ref mut Cached]
+    cache: Map[string, shared Cached]
     cache_limit: int
     // How many transactions and savepoints are open, one inside
     // another.
@@ -239,26 +239,26 @@ struct State {
 
 /// A connection to a database.
 pub struct Conn {
-    state: ref mut State
+    state: shared State
 }
 
 /// The Conn over a driver's connection: what a driver's `open` calls.
 pub fn connect(driver: DriverConn) -> Conn {
-    return Conn{ state: ref mut State{ driver: driver, cache: [string, ref mut Cached]{}, cache_limit: 64, depth: 0, closed: false } }
+    return Conn{ state: shared State{ driver: driver, cache: [string, shared Cached]{}, cache_limit: 64, depth: 0, closed: false } }
 }
 
 fn closed_error() -> Error => error(Connection, "the connection is closed")
 
 // The statement for a query: the cached one when it is free, else a
 // new one, cached when there is room.
-fn (s: mut State) statement(query: string) -> ref mut Cached! {
+fn (s: mut State) statement(query: string) -> shared Cached! {
     if s.closed { return Err(closed_error()) }
     if let Some(c) = s.cache.get(query) {
         if !c.busy { return Ok(c.copy()) }
         // A Rows is still on it: this run gets a statement of its own.
-        return Ok(ref mut Cached{ stmt: s.driver.prepare(query)?, busy: false })
+        return Ok(shared Cached{ stmt: s.driver.prepare(query)?, busy: false })
     }
-    let made = ref mut Cached{ stmt: s.driver.prepare(query)?, busy: false }
+    let made = shared Cached{ stmt: s.driver.prepare(query)?, busy: false }
     if s.cache_limit > 0 {
         // Full: start over. The statements a Rows or a Stmt still holds
         // live on until it lets go.
@@ -268,7 +268,7 @@ fn (s: mut State) statement(query: string) -> ref mut Cached! {
     return Ok(made)
 }
 
-fn bind_all(c: ref mut Cached, args: []Value) -> ()! {
+fn bind_all(c: shared Cached, args: []Value) -> ()! {
     c.stmt.reset()
     let want = c.stmt.param_count()
     if args.len() != want { return Err(error(Arguments, f"the statement takes {want} parameters and {args.len()} were given")) }
@@ -276,7 +276,7 @@ fn bind_all(c: ref mut Cached, args: []Value) -> ()! {
     return Ok
 }
 
-fn bind_named(c: ref mut Cached, args: []Named) -> ()! {
+fn bind_named(c: shared Cached, args: []Named) -> ()! {
     c.stmt.reset()
     let want = c.stmt.param_count()
     let mut bound = List[bool].filled(want, false)
@@ -292,7 +292,7 @@ fn bind_named(c: ref mut Cached, args: []Named) -> ()! {
     return Ok
 }
 
-fn run(c: ref mut Cached, ctx: context.Context?) -> ExecResult! {
+fn run(c: shared Cached, ctx: context.Context?) -> ExecResult! {
     loop {
         // A statement that returns rows may be run for its effect.
         let more = match c.stmt.step(ctx) {
@@ -314,7 +314,7 @@ struct Names {
     list: List[string]
 }
 
-fn rows_of(c: ref mut Cached, ctx: context.Context?) -> Rows {
+fn rows_of(c: shared Cached, ctx: context.Context?) -> Rows {
     c.busy = true
     let mut names = [string][]
     for i in 0..c.stmt.column_count() { names.push(c.stmt.column_name(i)) }
@@ -377,7 +377,7 @@ pub fn (c: Conn) query_row(query: string, args: []Value) -> Row! {
 /// Prepares a statement to keep and run many times.
 pub fn (c: Conn) prepare(query: string) -> Stmt! {
     if c.state.closed { return Err(closed_error()) }
-    return Ok(Stmt{ cached: ref mut Cached{ stmt: c.state.driver.prepare(query)?, busy: false } })
+    return Ok(Stmt{ cached: shared Cached{ stmt: c.state.driver.prepare(query)?, busy: false } })
 }
 
 /// How many statements the connection keeps prepared, by their text;
@@ -405,7 +405,7 @@ pub fn (c: Conn) close() {
 /// A statement prepared once, to run many times with different
 /// arguments.
 pub struct Stmt {
-    cached: ref mut Cached
+    cached: shared Cached
 }
 
 /// Runs the statement for its effect.
@@ -439,7 +439,7 @@ pub fn (s: Stmt) param_count() -> int => s.cached.stmt.param_count()
 /// The rows of a query, read one at a time. Dropping it ends the
 /// query.
 pub struct Rows {
-    stmt: ref mut Cached
+    stmt: shared Cached
     names: ref Names
     ctx: context.Context?
     done: bool
@@ -667,7 +667,7 @@ pub fn (r: Row) is_null_by(name: string) -> bool {
 /// A transaction, or a savepoint inside one. It ends by commit or
 /// rollback; dropped without either, it is rolled back.
 pub struct Tx {
-    state: ref mut State
+    state: shared State
     // 0 for the transaction; the number of the savepoint otherwise.
     level: int
     finished: bool

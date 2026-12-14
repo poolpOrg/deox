@@ -79,7 +79,7 @@ fn keyed(x: u64) -> u64 {
 struct Ring {
     @secret
     k: [4]u64
-    next: ref mut Ring?
+    next: shared Ring?
 }
 
 fn (r: own Ring) drop() {
@@ -87,7 +87,7 @@ fn (r: own Ring) drop() {
 }
 
 fn rings(x: u64) -> u64 {
-    let a = ref mut Ring{ k: [x, 0, 0, 0], next: None }
+    let a = shared Ring{ k: [x, 0, 0, 0], next: None }
     discard a
     return x
 }

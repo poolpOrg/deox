@@ -31,7 +31,7 @@ let mut wrong = 0
 /// is a root's push.
 struct Node {
     v: int
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 /// The nodes freed, all by the collector: each is in a cycle.
@@ -63,8 +63,8 @@ fn chain_sum(c: Chain) -> int {
 /// count, so both are pushed on the roots, and only the collector frees
 /// them, from the roots of the context that pushed them.
 fn pushed(seed: int) -> int {
-    let a = ref mut Node{ v: seed, next: None }
-    let b = ref mut Node{ v: 1, next: Some(a.copy()) }
+    let a = shared Node{ v: seed, next: None }
+    let b = shared Node{ v: 1, next: Some(a.copy()) }
     a.next = Some(b.copy())
     return a.v + b.v
 }

@@ -14,9 +14,7 @@ struct Guard {
 
 fn (g: own Guard) drop() => println(f"closed {g.fd}")
 
-fn mk(n: int) -> ref mut Noisy {
-    return ref mut Noisy{ name: f"noisy-{n}", items: [f"item {n}", "second"] }
-}
+fn mk(n: int) -> shared Noisy => shared Noisy{ name: f"noisy-{n}", items: [f"item {n}", "second"] }
 
 fn imk(n: int) -> ref Noisy => ref Noisy{ name: f"plain-{n}", items: [string][] }
 

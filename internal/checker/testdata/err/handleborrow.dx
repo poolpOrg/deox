@@ -11,45 +11,45 @@ fn (n: Noisy) label() -> string { return n.name }
 
 fn (n: mut Noisy) rename(s: string) { n.name = s }
 
-fn mk(n: int) -> ref mut Noisy {
+fn mk(n: int) -> shared Noisy {
     let mut items = [string][]
     items.push(f"item-{n}")
-    return ref mut Noisy{ name: f"noisy-{n}", items: items }
+    return shared Noisy{ name: f"noisy-{n}", items: items }
 }
 
 fn imk(n: int) -> ref Noisy { return ref Noisy{ name: f"noisy-{n}", items: [string][] } }
 
 struct Node {
     name: string
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
-fn node(n: int, next: Option[ref mut Node]) -> ref mut Node {
-    return ref mut Node{ name: f"node-{n}", next: next }
+fn node(n: int, next: Option[shared Node]) -> shared Node {
+    return shared Node{ name: f"node-{n}", next: next }
 }
 
 struct Holder {
-    h: ref mut Noisy
+    h: shared Noisy
     i: ref Noisy
 }
 
 struct Pair {
-    inner: ref mut Noisy
+    inner: shared Noisy
 }
 
-fn eat(h: ref mut Noisy) { discard h }
+fn eat(h: shared Noisy) { discard h }
 
-fn swap_in(h: mut ref mut Noisy, s: string) -> int {
+fn swap_in(h: mut shared Noisy, s: string) -> int {
     h = mk(77)
     return s.len()
 }
 
-fn use_both(s: string, k: ref mut Noisy) -> int {
+fn use_both(s: string, k: shared Noisy) -> int {
     k.name = f"renamed-{s.len()}"
     return s.len()
 }
 
-fn (n: Noisy) poke(k: ref mut Noisy) -> int {
+fn (n: Noisy) poke(k: shared Noisy) -> int {
     k.name = "poked"
     return n.name.len()
 }
@@ -146,11 +146,11 @@ fn stored_in_a_struct() {
 }
 
 fn stored_in_a_collection() {
-    let mut xs = [ref mut Noisy][]
+    let mut xs = [shared Noisy][]
     xs.push(mk(1))
     let a = xs[0].name
     xs.clear()
-    let mut m = [string, ref mut Noisy]{}
+    let mut m = [string, shared Noisy]{}
     m.insert("k", mk(2))
     let b = m["k"].name
     discard m.remove("k")
@@ -158,7 +158,7 @@ fn stored_in_a_collection() {
 }
 
 fn stored_in_an_object() {
-    let p = ref mut Pair{ inner: mk(1) }
+    let p = shared Pair{ inner: mk(1) }
     let a = p.inner.name
     p.inner = mk(3)
     println(a)
@@ -174,7 +174,7 @@ fn same_handle() {
     println(a + b)
 }
 
-fn parameter(h: mut ref mut Noisy) {
+fn parameter(h: mut shared Noisy) {
     let a = h.name
     h = mk(2)
     println(a)

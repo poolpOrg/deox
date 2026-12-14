@@ -19,7 +19,7 @@ fn call_back(cb: extern "c" fn(*c_void), data: *c_void) {
 }
 
 @test fn handle_round_trip_through_c() {
-    let h = Handle[Counter].new(ref mut Counter{ n: 0, name: "clicks" })
+    let h = Handle[Counter].new(shared Counter{ n: 0, name: "clicks" })
     for _ in 0..3 {
         call_back(bump, h.ptr())
     }
@@ -31,8 +31,8 @@ fn call_back(cb: extern "c" fn(*c_void), data: *c_void) {
 }
 
 @test fn handles_are_numbers() {
-    let h = Handle[Counter].new(ref mut Counter{ n: 7, name: "" })
-    let other = Handle[Counter].new(ref mut Counter{ n: 8, name: "" })
+    let h = Handle[Counter].new(shared Counter{ n: 7, name: "" })
+    let other = Handle[Counter].new(shared Counter{ n: 8, name: "" })
     assert(address[c_void](h.ptr()) != address[c_void](other.ptr()), "two handles, two numbers")
     assert(Handle[Counter].from_ptr(h.ptr()).ptr() == h.ptr(), "from_ptr finds the handle again")
     Handle[Counter].from_ptr(other.ptr()).release()
@@ -41,7 +41,7 @@ fn call_back(cb: extern "c" fn(*c_void), data: *c_void) {
 
 @test fn handle_releases_its_value() {
     let before = runtime.live_boxes()
-    let h = Handle[Counter].new(ref mut Counter{ n: 1, name: "boxed" })
+    let h = Handle[Counter].new(shared Counter{ n: 1, name: "boxed" })
     assert(runtime.live_boxes() > before, "the table keeps the value")
     h.release()
     assert(runtime.live_boxes() == before, "release drops the table's count")

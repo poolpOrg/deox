@@ -47,7 +47,7 @@ fn main() {
     b.at.1 = b.pair.1.0 + "z"
     println(f"{b.pair.0} {b.pair.1.0} {b.pair.1.1.len()} {b.at.1}")
 
-    let h = ref mut (1, "h")
+    let h = shared (1, "h")
     h.0 = 5
     h.1 = h.1 + "i"
     let r = ref (2, "r")

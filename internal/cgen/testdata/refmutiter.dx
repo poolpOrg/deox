@@ -21,7 +21,7 @@ fn (c: mut Counter) next() -> int? {
     return Some(c.n)
 }
 
-fn counter(n: int, name: string) -> ref mut Counter => ref mut Counter{ n: n, name: name }
+fn counter(n: int, name: string) -> shared Counter => shared Counter{ n: n, name: name }
 
 fn from_call() {
     for i in counter(3, "from a call") {

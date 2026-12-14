@@ -24,7 +24,7 @@ fn bump_twice(c: shared Counter) {
     c.n += 1
 }
 
-fn as_ref_mut(c: ref mut Counter) -> shared Counter => c
+fn as_ref_mut(c: shared Counter) -> shared Counter => c
 
 // shared [N]T outside a kernel is a handle to an array.
 fn keep_array(buf: shared [4]int) -> shared [4]int => buf

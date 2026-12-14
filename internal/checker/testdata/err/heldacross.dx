@@ -51,7 +51,7 @@ fn eat_res(r: Res) -> string {
     return "eaten"
 }
 
-fn wipe(b: ref mut Bag) -> string {
+fn wipe(b: shared Bag) -> string {
     b.items.clear()
     return "wiped"
 }
@@ -77,7 +77,7 @@ fn main() {
         (Some(a), n) => println(f"{a} {n}")
         (None, n)    => println("none")
     }
-    let h = ref mut Bag{ items: strs(2) }
+    let h = shared Bag{ items: strs(2) }
     println(f"{h.items[0] == wipe(h)}")  // ERROR "h is changed here while the left operand"
     // A value is not moved into a call any more; what has a destructor is.
     let rs = Res{ name: "r" }
