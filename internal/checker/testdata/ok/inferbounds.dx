@@ -64,6 +64,15 @@ fn send[T](x: T) -> int {
     return 1
 }
 
+// A copy a task's closure keeps is shareable too (G7): copied into a
+// local, then captured by value.
+fn fan[T](x: T) -> int {
+    let g = task.group()
+    let y = x
+    g.start(fn() { println(f"fanned {y}") })
+    return 1
+}
+
 // Recursion, and calls of each other, find the same bounds.
 fn depth[T](xs: []T, x: T) -> int {
     if xs.len() == 0 { return 0 }
@@ -114,7 +123,7 @@ fn main() {
     for v in [1, 2, 1] { items.push(v) }
     let b = Box[int]{ items: items }
     println(f"{dedup(a[..]).len()} {keys(a[..]).len()} {uniq(a[..])} {total(a[..])} {largest(a[..])}")
-    println(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])}")
+    println(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])} {fan(6)}")
     let words = ["b", "a", "b"]
     println(f"{uniq(words[..])} {largest(words[..])}")
     println(f"{double(4)} {double(1.5)} {start[i8]()} {half[f32]()} {widen(3)} {narrowed[u16](7)} {negated(2.5)} {summed(a[..])} {halved(3.0)}")
