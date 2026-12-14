@@ -761,6 +761,10 @@ static void dx_panic_log(const char *msg, int len) {
 #define dx_panic_log(msg, len) ((void)0)
 #endif
 
+#ifndef DX_SIM
+static void dx_sched_report_if(void);
+#endif
+
 __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	DX_FX_CHECK(4, "panics");
 	DX_FX_PANICKING();
@@ -776,6 +780,9 @@ __attribute__((noreturn)) void dx_panic_cstr(const char *msg) {
 	fflush(stdout);
 	dx_cov_flush();
 	dx_prof_flush();
+#ifndef DX_SIM
+	dx_sched_report_if();
+#endif
 	abort();
 }
 
@@ -794,6 +801,9 @@ __attribute__((noreturn)) void dx_panic(dx_string msg) {
 	fflush(stdout);
 	dx_cov_flush();
 	dx_prof_flush();
+#ifndef DX_SIM
+	dx_sched_report_if();
+#endif
 	abort();
 }
 
@@ -3396,15 +3406,16 @@ static dx_size dx_stack_sizes(void) {
 }
 
 #ifndef DX_SIM
-/* The procs and their workers, the poller and the timer: the scheduler
- * with nothing to run yet. The workers are returned for the caller to
- * give threads to; none is running. */
-/* DEOX_SCHED_STATS's report, at exit: one line a worker and the sum. */
+/* DEOX_SCHED_STATS's report, at exit, or at a panic, which ends in
+ * abort() and so runs no atexit handler: one line a worker and the
+ * sum. */
 static void dx_sched_report(void) {
 	uint64_t sum[5] = {0};
+	if (dx_sched.procs == NULL) return;
 	fprintf(stderr, "deox: scheduler, %d workers (DEOX_SCHED_STATS)\n", dx_sched.nworkers);
 	for (int i = 0; i < dx_sched.nworkers; i++) {
 		dx_proc *p = dx_sched.procs[i];
+		if (p == NULL) continue; /* a panic while the procs are made */
 		uint64_t v[5] = {
 			atomic_load_explicit(&p->st.yields, memory_order_relaxed),
 			atomic_load_explicit(&p->st.tries, memory_order_relaxed),
@@ -3421,6 +3432,13 @@ static void dx_sched_report(void) {
 	        (unsigned long long)atomic_load_explicit(&dx_sched_signals, memory_order_relaxed));
 }
 
+static void dx_sched_report_if(void) {
+	if (dx_sched_stats) dx_sched_report();
+}
+
+/* The procs and their workers, the poller and the timer: the scheduler
+ * with nothing to run yet. The workers are returned for the caller to
+ * give threads to; none is running. */
 static dx_worker **dx_sched_init(void) {
 	const char *env;
 	int n = dx_os_ncpu();

@@ -85,6 +85,27 @@ func TestSchedStats(t *testing.T) {
 	if sum[2] > sum[1] {
 		t.Errorf("more steals (%d) than steal tries (%d)", sum[2], sum[1])
 	}
+
+	// A program that ends in a panic, here the deadlock check's, prints
+	// the report too: a panic ends in abort(), which runs no atexit
+	// handler, so the panic paths print it themselves.
+	dead := filepath.Join(dir, "dead.dx")
+	const deadSource = `fn main() {
+    let c = chan int()
+    let v = <-c or 0
+    println(f"{v}")
+}
+`
+	if err := os.WriteFile(dead, []byte(deadSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errs, code = cli(t, cache, dir, "", "run", dead)
+	if code == 0 || !strings.Contains(errs, "a deadlock") {
+		t.Fatalf("the deadlock: exit %d\n%s", code, errs)
+	}
+	if !strings.Contains(errs, "deox: scheduler, 4 workers (DEOX_SCHED_STATS)\n") || !regexp.MustCompile(`(?m)^  all: `).MatchString(errs) {
+		t.Errorf("no report after a panic:\n%s", errs)
+	}
 }
 
 // TestSchedStatsThreadSanitizer runs the same program with the switch
