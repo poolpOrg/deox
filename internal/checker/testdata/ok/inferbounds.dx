@@ -73,6 +73,13 @@ fn fan[T](x: T) -> int {
     return 1
 }
 
+// A T moved each time round a loop asks copyable (G5).
+fn full[T](n: int, x: T) -> List[T] {
+    let mut out = [T][]
+    for _ in 0..n { out.push(x) }
+    return out
+}
+
 // Recursion, and calls of each other, find the same bounds.
 fn depth[T](xs: []T, x: T) -> int {
     if xs.len() == 0 { return 0 }
@@ -123,7 +130,7 @@ fn main() {
     for v in [1, 2, 1] { items.push(v) }
     let b = Box[int]{ items: items }
     println(f"{dedup(a[..]).len()} {keys(a[..]).len()} {uniq(a[..])} {total(a[..])} {largest(a[..])}")
-    println(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])} {fan(6)}")
+    println(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])} {fan(6)} {full(2, 5).len()}")
     let words = ["b", "a", "b"]
     println(f"{uniq(words[..])} {largest(words[..])}")
     println(f"{double(4)} {double(1.5)} {start[i8]()} {half[f32]()} {widen(3)} {narrowed[u16](7)} {negated(2.5)} {summed(a[..])} {halved(3.0)}")

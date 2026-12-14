@@ -88,6 +88,13 @@ fn fan[T](x: T) -> int {
     return 1
 }
 
+// A move each time round a loop asks copyable (G5).
+fn full[T](n: int, x: T) -> List[T] {
+    let mut out = [T][]
+    for _ in 0..n { out.push(x) }
+    return out
+}
+
 fn main() {
     let c = Conn{ fd: 1 }
     let o = Opaque{ f: fn() -> int { return 1 } }
@@ -108,4 +115,5 @@ fn main() {
     let b = Box[Opaque]{ items: items }
     discard b.has(o)                                // ERROR "Box.has is declared only where T: equatable (its body asks T: equatable at inferbounds.dx:27)"
     discard fan(shared Bag{ xs: [int][] })          // ERROR "fan asks T: shareable at inferbounds.dx:87"
+    discard full(2, Conn{ fd: 3 })                  // ERROR "full asks T: copyable at inferbounds.dx:94"
 }
