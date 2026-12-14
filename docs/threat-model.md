@@ -352,9 +352,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   the round keys, 4 of H's powers and 4 to 5 of the plaintext about 11
   KB down after a seal or a forged open of 64 or 255 bytes, on every
   path that uses the AES instructions; clang's release builds, the LLVM
-  backend and gcc's builds leave none. clang 18 is not measured, and CI
-  runs `TestAesGcmFrames` with gcc only. The cause is not yet known, and
-  the fix is not started.
+  backend and gcc's builds leave none. No clang but 23.1 is measured,
+  and CI runs `TestAesGcmFrames` with gcc only. The cause is not yet
+  known, and the fix is not started.
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
   `ubuntu-24.04` runners (some, when the repository says so, on a
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
