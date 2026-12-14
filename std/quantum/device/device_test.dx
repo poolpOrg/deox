@@ -36,6 +36,7 @@ fn exercise(dev: gpu.Device) -> ()! {
         for q in 0..n { wires.push(q) }
         u.qft(wires[..])
         compare(dev, u)?
+        compare(dev, u.fused())?
         let inverse = u.adjoint()
         u.append(inverse)
         compare(dev, u)?

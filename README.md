@@ -274,6 +274,9 @@ tree-sitter grammar, are in [`editors/`](editors/README.md). They use
 
 ## More
 
+- [docs/quantum-execution.md](docs/quantum-execution.md): explicit gate fusion
+  with phase-preserving composition and native execution benchmarks.
+
 - [docs/quantum-performance.md](docs/quantum-performance.md): portable SIMD
   state-vector execution, explicit `quantum/device` GPU simulation and
   reproducible native kernel benchmarks, plus bounded density-matrix noise simulation.
