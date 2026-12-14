@@ -1247,3 +1247,24 @@ func TestDocUses(t *testing.T) {
 		t.Errorf("os documented without a check says what it uses")
 	}
 }
+
+// TestSecretResultSignature holds deox doc to the signature the source
+// wrote for a function whose result holds a secret: the slot its
+// caller passes the result through is the C backend's (#1624, cgen's
+// resultByPtr), not a parameter of the language.
+func TestSecretResultSignature(t *testing.T) {
+	dir := t.TempDir()
+	src := "/// The words.\npub fn keys(b: u64) -> Keys => Keys{ k: [4]u64{} }\n\n/// Words.\npub struct Keys {\n    @secret k: [4]u64\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "keys.dx"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := mustBuild(t, filepath.Join(dir, "keys.dx"), Options{})
+	var sb strings.Builder
+	if err := WriteText(&sb, p); err != nil {
+		t.Fatal(err)
+	}
+	out := sb.String()
+	if !strings.Contains(out, "fn keys(b: u64) -> Keys") || strings.Contains(out, "r_out") {
+		t.Errorf("deox doc prints:\n%s\nwant fn keys(b: u64) -> Keys, and no slot", out)
+	}
+}

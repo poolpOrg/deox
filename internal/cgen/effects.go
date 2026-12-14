@@ -118,6 +118,10 @@ func bodyHeader(header string, inst *fnInst, suffix string) string {
 // (scrub.go).
 func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker.Effect, scrub bool) string {
 	var args []string
+	if g.resultByPtr(inst) {
+		// The caller's slot, passed on: no copy at the entry (#1624).
+		args = append(args, "r_out")
+	}
 	if inst.sig.Recv != nil {
 		args = append(args, "self")
 	}
@@ -125,6 +129,7 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 		args = append(args, "p_"+sanitize(p.Name))
 	}
 	call := fmt.Sprintf("%s%s(%s)", inst.name, suffix, strings.Join(args, ", "))
+	rt := g.resultCTypeOf(inst)
 	var sb strings.Builder
 	if scrub {
 		header = g.scrubEntryHeader(inst, header)
@@ -149,19 +154,18 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 	}
 	switch {
 	case scrub:
-		rt := g.resultCType(inst.sig)
 		if isNever(inst.sig.Result) {
 			rt = ""
 		}
 		scrubCall(&sb, inst.name+suffix, strings.Join(args, ", "), rt, leave)
 	case isNever(inst.sig.Result):
 		fmt.Fprintf(&sb, "\t%s;\n\t__builtin_unreachable();\n", call)
-	case g.resultCType(inst.sig) == "void":
+	case rt == "void":
 		fmt.Fprintf(&sb, "\t%s;\n%s", call, leave)
 	case leave == "":
 		fmt.Fprintf(&sb, "\treturn %s;\n", call)
 	default:
-		fmt.Fprintf(&sb, "\t%s r_ = %s;\n%s\treturn r_;\n", g.resultCType(inst.sig), call, leave)
+		fmt.Fprintf(&sb, "\t%s r_ = %s;\n%s\treturn r_;\n", rt, call, leave)
 	}
 	sb.WriteString("}\n\n")
 	return sb.String()
