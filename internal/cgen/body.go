@@ -73,6 +73,12 @@ type fnState struct {
 	varN   int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
+	// orFallback is the flag a borrowed or whose fallback is owned
+	// leaves for the let that consumes it (genOr, genLet, #1652), and
+	// orFallbackOf that or, so that the let takes it only when the or
+	// is its whole value.
+	orFallback   string
+	orFallbackOf ast.Expr
 	// ptrParams says the parameters are those of a declared function,
 	// whose large borrowed ones arrive by address (conv.go); a
 	// closure's and a thunk's are values.
@@ -234,6 +240,33 @@ func (g *Gen) addWipe(cv *cvar) {
 	}
 	s := g.fn.scopes[len(g.fn.scopes)-1]
 	s.cleanups = append(s.cleanups, cleanup{wipe: cv.name})
+}
+
+// dropFallback makes a let bound to a borrowed or, l.get(i) or mk(i),
+// drop at its scope's end what the fallback made, when the fallback
+// was the path taken (flag, genOr): the binding borrows, so nothing
+// else drops it, and it reads it until its scope ends (#1652). The
+// flag is copied to one that lives as long as the binding: the
+// statement may be in a block of its own. Where the binding is in the
+// frame, the panic handler drops it too; else the drop is the scope's
+// alone, and a panic, which ends the process, leaves it.
+func (g *Gen) dropFallback(cv *cvar, flag string) {
+	base := strings.TrimPrefix(cv.name, "f_.")
+	var live string
+	if cv.inFrame {
+		live = g.frameSlot("bool", base+"_fb")
+	} else {
+		live = base + "_fb"
+		fmt.Fprintf(&g.fn.decls, "\tbool %s = 0;\n", live)
+	}
+	g.w("%s = %s;", live, flag)
+	c := cleanup{v: &cvar{name: cv.name, typ: cv.typ, owned: true, live: live}}
+	if cv.inFrame {
+		g.addCleanup(c)
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.cleanups = append(s.cleanups, c)
 }
 
 // wipesLocal reports whether a local of type t is wiped at the end of
@@ -762,12 +795,21 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 			g.addWipe(cv)
 			return
 		}
+		g.fn.orFallback, g.fn.orFallbackOf = "", nil
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
+		fallback := ""
+		if g.fn.orFallbackOf != nil && g.fn.orFallbackOf == unparen(s.Value) {
+			fallback = g.fn.orFallback
+		}
+		g.fn.orFallback, g.fn.orFallbackOf = "", nil
 		if pre {
 			// Declared before the statement's block (predeclare).
 			g.w("%s = %s;", cv.name, val)
 		} else {
 			g.declLocal(cv, val)
+		}
+		if fallback != "" && !cv.owned && !cv.ptr {
+			g.dropFallback(cv, fallback)
 		}
 		g.addWipe(cv)
 		if cv.owned {
@@ -5160,6 +5202,11 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		}
 		if fbFlag != "" && !consume {
 			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
+		}
+		if fbFlag != "" && consume {
+			// A let takes the result (genLet): it drops what the
+			// fallback made, when that was the path taken (#1652).
+			g.fn.orFallback, g.fn.orFallbackOf = fbFlag, x
 		}
 		return res
 	}
