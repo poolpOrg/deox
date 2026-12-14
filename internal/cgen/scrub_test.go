@@ -58,23 +58,27 @@ func scrubWant() string {
 }
 
 // scrubScanC is the test's C: seed's body returns its argument through
-// a volatile, and probe's counts the words of the 16 KiB below its frame
-// that are one of the chain's secrets, computed again from the seed.
-// The array is read through a pointer the compiler cannot see the value
-// of, so that it reads what the stack holds.
+// a volatile, and probe's counts the words of the 16 KiB below its
+// stack pointer that are one of the chain's secrets, computed again
+// from the seed. The scan keeps nothing in its frame: it first copies
+// those 16 KiB into a static array, through a volatile pointer and with
+// no call, then computes the secrets into another static array and
+// compares. A scan that held the secrets in a local array (#1747) laid
+// its own frame over the chain's dead one before it read anything:
+// under clang 23 the chain spills 32 to 296 bytes under the scan's
+// stack pointer, where that array went, and the control found none.
 const scrubScanC = `
+static uint64_t scrub_snap[2048];
+static uint64_t scrub_k[%d];
 __attribute__((noinline)) static uint64_t scrub_scan(uint64_t s) {
-	enum { N = 16384 };
-	uint64_t k[%d];
-	k[0] = s ^ 0x5ca1ab1e0ddba11ULL;
-	for (int i = 1; i < %d; i++) k[i] = k[i - 1] * 0x9e3779b97f4a7c15ULL + 1;
-	unsigned char *p = __builtin_alloca(N);
-	__asm__ __volatile__("" : "+r"(p));
-	volatile const uint64_t *w = (volatile const uint64_t *)p;
+	uintptr_t sp = DX_SP();
+	volatile const uint64_t *w = (volatile const uint64_t *)(sp - sizeof scrub_snap);
+	for (int i = 0; i < 2048; i++) scrub_snap[i] = w[i];
+	scrub_k[0] = s ^ 0x5ca1ab1e0ddba11ULL;
+	for (int i = 1; i < %d; i++) scrub_k[i] = scrub_k[i - 1] * 0x9e3779b97f4a7c15ULL + 1;
 	uint64_t found = 0;
-	for (int i = 0; i < N / 8; i++) {
-		uint64_t v = w[i];
-		for (int j = 0; j < %d; j++) found += v == k[j];
+	for (int i = 0; i < 2048; i++) {
+		for (int j = 0; j < %d; j++) found += scrub_snap[i] == scrub_k[j];
 	}
 	return found;
 }
