@@ -583,6 +583,12 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 	// stack protector for arrays alone, the runtime the strong one
 	// (docs/hardening.md, step 1).
 	unitFlags, unitOwn := unitProtector(cflags), unitProtector(ownFlags)
+	if needsLevel(unitFlags) && isClang(tc, cache) {
+		unitFlags = clangProtector(unitFlags)
+	}
+	// The IR's compiler is clang: the IR unit's attributes, read from
+	// its probe, and the C unit it links as bitcode.
+	irOwn := clangProtector(unitOwn)
 	unitFlags = append(unitFlags, pkgCFlags...)
 	ucc, uflags := cc, unitFlags
 	var tccLib, tccRT string
@@ -722,7 +728,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				}
 			}
 			if whole {
-				bcFlags := append(append([]string{}, unitOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
+				bcFlags := append(append([]string{}, irOwn...), cgen.AsmFlags(tc.target, units[0].C)...)
 				if wholeBC = unitBitcode(tc, bcFlags, dir, cache, h, units[0].C); wholeBC == "" {
 					compileUnit(0)
 				} else {
@@ -731,8 +737,8 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 					irFlags = append(irFlags, "-Wno-pass-failed", "-Xclang", "-mlink-bitcode-file", "-Xclang", wholeBC)
 				}
 			}
-			attrs, modFlags := irHardening(tc, unitOwn, cache)
-			if irErr = irharden.Missing(tc.ir[0], unitOwn, attrs); irErr != nil {
+			attrs, modFlags := irHardening(tc, irOwn, cache)
+			if irErr = irharden.Missing(tc.ir[0], irOwn, attrs); irErr != nil {
 				irOut = irErr.Error() + "\n"
 				return
 			}
@@ -742,7 +748,7 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				attrs = append(attrs, `"target-cpu"="`+cpuLevel+`"`)
 			}
 			if wholeBC != "" {
-				attrs = append(attrs, builtinAttrs(unitOwn)...)
+				attrs = append(attrs, builtinAttrs(irOwn)...)
 			}
 			text := cgen.ModuleFlags(cgen.FunctionAttrs(ll, attrs), modFlags)
 			irObj = filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], append(append([]string{}, tc.ir[1:]...), irFlags...), "", text)+".o")
@@ -1040,6 +1046,10 @@ func coverCommand(args []string) int {
 
 // objectKey names a cached object: the hash of the target, the
 // compiler, its flags, the runtime header and the text compiled. The
+// compiler is which program it is, not its name (target.CCIdentity,
+// the file the name resolves to, with its size and time): cc is gcc
+// one day and clang the next once PATH or an alternative changes, and
+// a link through -fuse-ld=lld adds which ld.lld runs (#1633). The
 // target is in it by name, not only through the flags, because a
 // compiler chosen with $CC may carry its target in nothing the driver
 // can see, and an object of one target must never be linked into a
@@ -1060,7 +1070,15 @@ func objectKey(t target.Target, cc string, cflags []string, h, text string) stri
 			}
 		}
 	}
-	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + cc + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
+	// Which compiler cc is, not its name alone (target.CCIdentity), and
+	// which lld a link through -fuse-ld=lld runs.
+	tools := target.CCIdentity(cc)
+	for _, f := range flags {
+		if f == "-fuse-ld=lld" {
+			tools += "\x00" + target.CCIdentity("ld.lld")
+		}
+	}
+	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + tools + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -1171,6 +1189,81 @@ func unitProtector(flags []string) []string {
 	out := slices.Clone(flags)
 	out[i] = "-fstack-protector"
 	return out
+}
+
+// clangProtector is flags with the level of the stack protector for
+// arrays alone given to clang's compiler as well, when that is the
+// protector the flags ask for: the last of -fstack-protector, its
+// -strong and -all forms and -fno-stack-protector is -fstack-protector.
+// clang's driver takes -fstack-protector as the larger of it and its
+// own default, and a clang configured with the strong one as default
+// (clang 23 on Arch Linux) gave the IR and the units sspstrong, a
+// canary in every function that takes a local's address, where
+// unitProtector meant the one for arrays (#1658). -Xclang names the
+// level to clang's compiler, after the driver's, and the last wins.
+// Not for gcc, which has no -Xclang and keeps -fstack-protector as
+// asked.
+func clangProtector(flags []string) []string {
+	if !needsLevel(flags) {
+		return flags
+	}
+	return append(slices.Clone(flags), "-Xclang", "-stack-protector", "-Xclang", "1")
+}
+
+// needsLevel reports whether the last of the stack protector's flags
+// is -fstack-protector, the protector for arrays alone.
+func needsLevel(flags []string) bool {
+	last := ""
+	for _, f := range flags {
+		switch f {
+		case "-fstack-protector", "-fstack-protector-strong", "-fstack-protector-all", "-fno-stack-protector":
+			last = f
+		}
+	}
+	return last == "-fstack-protector"
+}
+
+// isClang reports whether the units' compiler, tc.cc, is clang. The
+// NDK's, Xcode's and the clang chosen for a target are; any other's
+// --version says, asked once per compiler: the answer is kept in the
+// cache under the compiler's identity (target.CCIdentity: its path,
+// size and time), so that a warm build pays a stat, not a run of the
+// compiler, and a compiler changed or upgraded is asked again (#1670).
+func isClang(tc toolchain, cache string) bool {
+	switch tc.kind {
+	case "clang", "ndk", "xcode":
+		return true
+	}
+	return ccIsClang(tc.cc, cache)
+}
+
+// ccIsClang is isClang's question put to cc, the compiler and its
+// leading arguments, its answer kept in cache's cc directory: a
+// directory of its own, so that obj holds what was compiled and no
+// more, as the tests that count it expect.
+func ccIsClang(cc []string, cache string) bool {
+	key := sha256.Sum256([]byte(target.CCIdentity(cc[0]) + "\x00" + strings.Join(cc[1:], "\x00")))
+	dir := filepath.Join(cache, "cc")
+	saved := filepath.Join(dir, hex.EncodeToString(key[:16])+".isclang")
+	if b, err := os.ReadFile(saved); err == nil && (string(b) == "1" || string(b) == "0") {
+		return string(b) == "1"
+	}
+	out, err := exec.Command(cc[0], append(append([]string{}, cc[1:]...), "--version")...).Output()
+	if err != nil {
+		// Not kept: a compiler that does not answer now may later.
+		return false
+	}
+	yes := strings.Contains(string(out), "clang version")
+	answer := "0"
+	if yes {
+		answer = "1"
+	}
+	os.MkdirAll(dir, 0o755)
+	tmp := fmt.Sprintf("%s.%d", saved, os.Getpid())
+	if os.WriteFile(tmp, []byte(answer), 0o644) == nil {
+		os.Rename(tmp, saved)
+	}
+	return yes
 }
 
 // unitBitcode returns the LLVM backend's C unit compiled to bitcode by

@@ -200,7 +200,7 @@ fn main() {
         // The task holds a copy of its group, so that main's is not the
         // last: main returns without cancelling it or waiting for it.
         let g = task.group()
-        let held = g.copy()
+        let held = g
         g.start(fn() { if !held.is_cancelled() { long_nap() } })
         time.sleep(time.milliseconds(20))
         println("main returns")

@@ -1,0 +1,108 @@
+// What a let decides that its source does not write (#608 step 15):
+// the first change of a copy, where the buffer it still shares is
+// copied whole; a shared handle that names the same object; a value
+// lent to a let.
+
+struct Folder {
+    name: string
+    kids: List[string]
+}
+
+// The source still holds the buffer at the change: copied whole there.
+fn held() -> int {
+    let a = [1, 2, 3]
+    let mut b = a
+    b.push(4)
+    return a.len() + b.len()
+}
+
+// The source's last read is before the change, but a local holds its
+// value until its scope ends: still copied whole.
+fn read_before() -> int {
+    let a = [1, 2, 3]
+    let mut b = a
+    let n = a.len()
+    b.push(4)
+    return n + b.len()
+}
+
+// The source is moved to another name before the change, which holds
+// the buffer then.
+fn moved_on() -> int {
+    let a = [1, 2, 3]
+    let mut b = a
+    let c = a
+    b.push(4)
+    return c.len() + b.len()
+}
+
+// The source is moved into a field before the change: the note follows
+// a move from name to name only, and says nothing here.
+fn into_field() -> int {
+    let a = [1, 2, 3]
+    let mut b = a
+    let w = Wrap{ xs: a }
+    b.push(4)
+    return w.xs.len() + b.len()
+}
+
+// The source is given another buffer before the change, or changes
+// itself first and copies its own away: the buffer is b's alone by then,
+// and nothing is said.
+fn reassigned() -> int {
+    let mut a = [1, 2, 3]
+    let mut b = a
+    a = [9]
+    b.push(4)
+    return a.len() + b.len()
+}
+
+fn cleared() -> int {
+    let mut a = [1, 2, 3]
+    let mut b = a
+    a.clear()
+    b.push(4)
+    return a.len() + b.len()
+}
+
+// The source changed before the copy too: its change after the copy is
+// what lets go, and nothing is said.
+fn changed_again() -> int {
+    let mut a = [1, 2, 3]
+    a.push(0)
+    let mut b = a
+    a.push(5)
+    b.push(4)
+    return a.len() + b.len()
+}
+
+struct Wrap {
+    xs: List[int]
+}
+
+// From a parameter: the caller holds it.
+fn from_param(xs: List[int]) -> int {
+    let mut ys = xs
+    ys[0] = 9
+    return ys[0] + xs[0]
+}
+
+// Two names for one object.
+fn handles() -> int {
+    let f = shared Folder{ name: "root", kids: [] }
+    let g = f
+    g.kids.push("x")
+    return f.kids.len()
+}
+
+// Lent, not copied.
+fn lent(xs: List[Folder]) -> int {
+    let first = xs.get(0) or return 0
+    return first.kids.len()
+}
+
+fn main() {
+    let folders = [Folder{ name: "a", kids: [] }]
+    println(f"{held()} {read_before()} {moved_on()} {into_field()} {reassigned()} {cleared()} {changed_again()}")
+    println(f"{from_param([1])} {handles()} {lent(folders)}")
+}

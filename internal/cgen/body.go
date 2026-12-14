@@ -23,6 +23,11 @@ import (
 // Function state
 
 type fnState struct {
+	// closureMark says the function is a closure's body behind a
+	// scrubbing entry (closureScrubs), which marks the stack it reaches:
+	// its inst is the enclosing function's, whose scrubMarks says
+	// nothing of it.
+	closureMark bool
 	// letVar is the variable of the let being written, declared before
 	// the statement's block (predeclare).
 	letVar *cvar
@@ -73,10 +78,31 @@ type fnState struct {
 	varN   int
 	// keepTemps is set while emitting an early exit inside an expression.
 	keepTemps bool
+	// orFallback is the flag a borrowed or whose fallback is owned
+	// leaves for the let that consumes it (genOr, genLet, #1652), and
+	// orFallbackOf that or, so that the let takes it only when the or
+	// is its whole value.
+	orFallback   string
+	orFallbackOf ast.Expr
 	// ptrParams says the parameters are those of a declared function,
 	// whose large borrowed ones arrive by address (conv.go); a
 	// closure's and a thunk's are values.
 	ptrParams bool
+	// outSlot says the function writes its result into the caller's
+	// slot, r_out, and returns nothing (conv.go, resultByPtr).
+	outSlot bool
+	// slotFor is the call whose result goes straight into slotDest,
+	// at the address slotAddr: a let's fresh variable, or a return's
+	// own slot (conv.go, resultByPtr).
+	slotFor            ast.Expr
+	slotDest, slotAddr string
+	slotType           types.Type
+	// slotTemps are the temporaries calls wrote their results into.
+	slotTemps map[string]bool
+	// pinWipes is set while an interface call pins its arguments: a
+	// pinned copy of one that holds a secret is wiped where the
+	// statement ends (pinNow, #1725).
+	pinWipes bool
 	// noCheck says the function is emitted without a stack check: a
 	// leaf that runs in its caller's margin (leaf.go).
 	noCheck bool
@@ -214,12 +240,53 @@ func (g *Gen) popScope() {
 // holds secrets (docs/secrets.md). A panic ends the process, so the
 // wipe is the scope's alone and not the panic handler's, and a
 // function that holds only secrets keeps the frame it had.
+// addLentWipe wipes, where the innermost scope ends, a C local holding
+// a copy of a borrowed value with a secret in it and something to drop,
+// which nothing drops (wipesLentCopy, #1623): a binding of a pattern
+// over what is lent, the subject of a match or an if let, the value a
+// let takes apart. The scope's end comes after the bindings that read
+// it where it lies.
+func (g *Gen) addLentWipe(name string, t types.Type) {
+	if !wipesLentCopy(t) {
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.cleanups = append(s.cleanups, cleanup{wipe: name})
+}
+
 func (g *Gen) addWipe(cv *cvar) {
-	if !wipesLocal(cv.typ) {
+	if !wipesLocal(cv.typ) && !(!cv.owned && !cv.ptr && wipesLentCopy(cv.typ)) {
 		return
 	}
 	s := g.fn.scopes[len(g.fn.scopes)-1]
 	s.cleanups = append(s.cleanups, cleanup{wipe: cv.name})
+}
+
+// dropFallback makes a let bound to a borrowed or, l.get(i) or mk(i),
+// drop at its scope's end what the fallback made, when the fallback
+// was the path taken (flag, genOr): the binding borrows, so nothing
+// else drops it, and it reads it until its scope ends (#1652). The
+// flag is copied to one that lives as long as the binding: the
+// statement may be in a block of its own. Where the binding is in the
+// frame, the panic handler drops it too; else the drop is the scope's
+// alone, and a panic, which ends the process, leaves it.
+func (g *Gen) dropFallback(cv *cvar, flag string) {
+	base := strings.TrimPrefix(cv.name, "f_.")
+	var live string
+	if cv.inFrame {
+		live = g.frameSlot("bool", base+"_fb")
+	} else {
+		live = base + "_fb"
+		fmt.Fprintf(&g.fn.decls, "\tbool %s = 0;\n", live)
+	}
+	g.w("%s = %s;", live, flag)
+	c := cleanup{v: &cvar{name: cv.name, typ: cv.typ, owned: true, live: live}}
+	if cv.inFrame {
+		g.addCleanup(c)
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.cleanups = append(s.cleanups, c)
 }
 
 // wipesLocal reports whether a local of type t is wiped at the end of
@@ -231,6 +298,17 @@ func (g *Gen) addWipe(cv *cvar) {
 // too, which an AES round key in a loop is.
 func wipesLocal(t types.Type) bool {
 	return types.StoresSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t) && isTrivial(t)
+}
+
+// wipesLentCopy reports whether memory of the function's own that holds
+// a copy of a borrowed value, which nothing drops, is wiped (#1623): a
+// value with a secret in it, a resource with a @secret field or a
+// trivial struct or array of secrets alike, but not a scalar secret or
+// a vector of secret lanes, which live in registers (wipesLocal). let x
+// = l.get(i) or f.get() binds such a copy, and the Option a get builds,
+// an or's result, a match's subject and a pattern's bindings are more.
+func wipesLentCopy(t types.Type) bool {
+	return types.StoresSecret(t) && !types.IsSecret(t) && !types.SecretLanes(t)
 }
 
 func (g *Gen) addCleanup(c cleanup) {
@@ -467,6 +545,14 @@ func (g *Gen) declLocal(cv *cvar, init string) {
 // ret emits a return, unregistering the frame's handler first.
 func (g *Gen) ret(expr string) {
 	g.w("@POP@")
+	if g.fn.outSlot {
+		// Into the caller's slot (conv.go, resultByPtr).
+		if expr != "" && expr != "(*r_out)" {
+			g.w("*r_out = %s;", expr)
+		}
+		g.w("return;")
+		return
+	}
 	if expr == "" && g.fn.retType != nil && isUnit(g.fn.retType) {
 		// A closure whose result was inferred as unit returns nothing
 		// in its source.
@@ -546,6 +632,14 @@ func (g *Gen) ownedTemp(t types.Type, init string, consume bool) string {
 	if !consume && !isTrivial(t) {
 		cv := &cvar{name: name, typ: t, owned: true}
 		g.fn.temps = append(g.fn.temps, cv)
+	} else if consume && wipesMoveSource(t) {
+		// Consumed, its value moves on: a literal into the variable or
+		// the place it builds, a call's result into a container. The
+		// temporary keeps the bytes, a secret's among them, which the C
+		// compiler may leave in the frame: wiped where the statement
+		// ends, as a moved value's temporary is (moveWiped; #1509 step
+		// 2, #1624).
+		g.moveWipeTemp(name, t)
 	}
 	return name
 }
@@ -727,6 +821,16 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		t := g.subst(v.Type)
 		cv, pre := g.fn.letVar, g.fn.letVar != nil
 		g.fn.letVar = nil
+		if !pre && s.Value != nil && g.letInPlace(v, t, s.Value) {
+			// A borrow of a trivial aggregate that nothing changes while
+			// it lives, as the checker found (#1775): the address of
+			// what it reads, read through, with no copy to make or wipe.
+			g.fn.varN++
+			cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN), typ: t, ptr: true}
+			g.w("%s *%s = &%s;", g.cType(t), cv.name, g.readPlace(s.Value))
+			g.fn.vars[v] = cv
+			return
+		}
 		if !pre {
 			cv = g.newLocal(v, t)
 		}
@@ -737,12 +841,35 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 			g.addWipe(cv)
 			return
 		}
+		g.fn.orFallback, g.fn.orFallbackOf = "", nil
+		if c, ok := unparen(s.Value).(*ast.CallExpr); ok && wipesLentCopy(t) {
+			// A call that gives its result through a slot writes it
+			// into the variable itself (conv.go, resultByPtr): fresh,
+			// so no argument points at it.
+			if !pre {
+				g.declLocal(cv, "")
+				pre = true
+			}
+			g.fn.slotFor, g.fn.slotDest, g.fn.slotAddr, g.fn.slotType = c, cv.name, "&"+cv.name, t
+		}
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
+		g.fn.slotFor = nil
+		fallback := ""
+		if g.fn.orFallbackOf != nil && g.fn.orFallbackOf == unparen(s.Value) {
+			fallback = g.fn.orFallback
+		}
+		g.fn.orFallback, g.fn.orFallbackOf = "", nil
 		if pre {
-			// Declared before the statement's block (predeclare).
-			g.w("%s = %s;", cv.name, val)
+			// Declared before the statement's block (predeclare), or
+			// above for a result written into it.
+			if val != cv.name {
+				g.w("%s = %s;", cv.name, val)
+			}
 		} else {
 			g.declLocal(cv, val)
+		}
+		if fallback != "" && !cv.owned && !cv.ptr {
+			g.dropFallback(cv, fallback)
 		}
 		g.addWipe(cv)
 		if cv.owned {
@@ -757,6 +884,13 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		val := g.genExpr(s.Value, owned)
 		tmp := g.tmp("d")
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
+		if !owned || isTrivial(t) {
+			// A copy nothing drops: of what is lent, or of a value
+			// with nothing to drop, a call's tuple of secrets among
+			// them, which the bindings copy their parts out of. Wiped
+			// where the scope ends (#1623, #1624).
+			g.addLentWipe(tmp, t)
+		}
 		g.bindPattern(p, t, tmp, owned)
 	case *ast.WildcardPat:
 		g.genExprStmt(s.Value)
@@ -813,6 +947,14 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		if cv.owned && owned {
 			g.w("%s = 1;", cv.live)
 			g.addCleanup(cleanup{v: cv})
+		} else if !owned && !cv.owned {
+			// A copy of a part of what is lent (#1623).
+			g.addLentWipe(cv.name, t)
+		} else if !cv.owned {
+			// A part with nothing to drop that holds a secret, a
+			// tuple let's from a call among them: wiped where its
+			// scope ends, as a let's variable is (#1624).
+			g.addWipe(cv)
 		}
 	case *ast.AtPat:
 		// The name takes the whole value; what the pattern beside it
@@ -1011,9 +1153,10 @@ func (g *Gen) genSend(s *ast.SendStmt) {
 		g.w("%s(&%s);", fn, tmp)
 	}
 	g.w("dx_chan_send(%s, &%s);", ch, tmp)
-	if wipesMoveSource(ct.Elem) {
+	if builtinOwnByPtr(ct.Elem) {
 		// The value is in the channel's slot now: the copy it was sent
-		// from is wiped, as a moved place is (moveWiped).
+		// from is wiped, as a moved place is (moveWiped), a plain
+		// aggregate of secrets's too (#1725).
 		g.w("dx_ct_wipe(&%s, sizeof %s);", tmp, tmp)
 	}
 	g.w("}")
@@ -1055,10 +1198,25 @@ func (g *Gen) genReturn(e ast.Expr) {
 	if g.info.PlaceReturns[e] {
 		val = "&" + g.genPlace(e) // index_mut: the place's address
 	} else {
+		if g.fn.outSlot {
+			// A call whose result is this one's passes r_out on.
+			g.fn.slotFor, g.fn.slotDest, g.fn.slotAddr, g.fn.slotType = unparen(e), "(*r_out)", "r_out", g.subst(g.fn.retType)
+		}
 		val = g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
+		g.fn.slotFor = nil
 	}
 	tmp := g.tmp("r")
-	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
+	if g.fn.outSlot {
+		// Written into the caller's slot before the cleanups, which
+		// wipe what it was computed from; no return temporary is left
+		// to wipe (conv.go, resultByPtr).
+		if val != "(*r_out)" {
+			g.w("*r_out = %s;", val)
+		}
+		tmp = "(*r_out)"
+	} else {
+		g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
+	}
 	g.dropTemps(!g.fn.keepTemps)
 	g.dropPending(0)
 	// A return of an Err leaves through an error (SPEC §7.7): the
@@ -1748,6 +1906,9 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 			val := g.coerce(g.genExpr(cs.Send.Value, true), g.typeOf(cs.Send.Value), ct.Elem)
 			slot := g.tmp("sv")
 			g.w("%s %s = %s;", g.cType(ct.Elem), slot, val)
+			// What it offered, gone into the channel or dropped below,
+			// is wiped where the select's scope ends (#1725).
+			g.addLentWipe(slot, ct.Elem)
 			if fn := g.shareFn(ct.Elem); fn != "" {
 				g.w("%s(&%s);", fn, slot)
 			}
@@ -1758,6 +1919,9 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 			ct := types.Underlying(g.typeOf(cs.Recv)).(*types.Chan)
 			slot := g.tmp("rv")
 			g.w("%s %s;", g.cType(ct.Elem), slot)
+			// The slot the runtime writes what it received into, wiped
+			// where the select's scope ends (#1725).
+			g.addLentWipe(slot, ct.Elem)
 			g.w("%s[%d] = (dx_sel_case){ %s, 0, &%s, false };", tbl, i, ch, slot)
 			slots[i] = slot
 		}
@@ -1787,6 +1951,9 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 				optT := g.optionType.Instantiate([]types.Type{ct.Elem})
 				o := g.tmp("o")
 				g.w("%s %s; if (%s[%d].ok) { %s } else { %s }", g.cType(optT), o, tbl, i, g.optSetSome(optT, o, slots[i]), g.optSetNone(optT, o))
+				// The Option built of the slot, which the binding takes
+				// a copy of: wiped where the arm ends (#1725).
+				g.addLentWipe(o, optT)
 				g.bindPattern(cs.Bind, optT, o, true)
 			} else {
 				if d := g.dropStmt(ct.Elem, slots[i]); d != "" {
@@ -2350,6 +2517,17 @@ func (g *Gen) pinNow(v string, e ast.Expr) string {
 	}
 	name := g.tmp("o")
 	g.w("__auto_type %s = %s;", name, v)
+	if g.fn.pinWipes && wipesLentCopy(t) {
+		// An interface call's argument that holds a secret, a struct of
+		// @secret fields, an array of secrets or a value with something
+		// to drop that holds one (a Cipher): the C compiler keeps this
+		// copy of it beside the one it passes by value (gcc 16 a
+		// trivial one's at -O0 and -O2, gcc 13 a Cipher's at -O2),
+		// wiped where the statement ends (#1725). One with something to
+		// drop is a bitwise copy of a value the statement drops after
+		// this wipe, so nothing reads it once wiped.
+		g.moveWipeTemp(name, t)
+	}
 	return name
 }
 
@@ -2782,8 +2960,22 @@ func (g *Gen) plainThunk(inst *fnInst, f *types.Func, sig *types.Signature, stat
 func (g *Gen) resultTemp(name string, t types.Type, consume bool) string {
 	if !consume && !isTrivial(t) {
 		g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, owned: true})
+	} else if consume && wipesMoveSource(t) {
+		// Consumed: wiped where the statement ends (ownedTemp).
+		g.moveWipeTemp(name, t)
 	}
 	return name
+}
+
+// moveWipeTemp registers a temporary whose value moved on, a secret's
+// bytes among it, to be wiped where the statement ends (moveWiped), once.
+func (g *Gen) moveWipeTemp(name string, t types.Type) {
+	for _, cv := range g.fn.temps {
+		if cv.moveWipe && cv.name == name {
+			return
+		}
+	}
+	g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, moveWipe: true})
 }
 
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
@@ -2895,6 +3087,16 @@ func (g *Gen) genLitTyped(x *ast.BasicLit, hint types.Type) string {
 		lt := hint
 		if lt == nil {
 			lt = g.typeOf(x)
+		} else {
+			lt = g.subst(lt)
+		}
+		if b := basicOf(lt); b != nil && b.IsHalf() {
+			// An integer given as a T that is a half float here (#1644):
+			// the type's constant, as a float literal's, not a C cast
+			// to what is a struct where the target has no half type.
+			if n, ok := new(big.Int).SetString(strings.ReplaceAll(x.Lit, "_", ""), 0); ok {
+				return halfLit(b, types.RoundHalf(b.Kind, new(big.Rat).SetInt(n)))
+			}
 		}
 		if k := wideKind(lt); k != "" {
 			if n, ok := new(big.Int).SetString(x.Lit, 0); ok {
@@ -3280,11 +3482,19 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		o := g.tmp("o")
 		g.w("%s %s;", g.cType(optT), o)
 		if _, ok := g.optNiche(optT); ok {
-			g.w("if (!dx_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
+			g.w("if (!dx_chan_recv(%s, &%s)) %s", ch, o, g.optSetNone(optT, o))
 		} else {
 			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
 		_ = ct
+		if wipesLentCopy(optT) {
+			// The Option the runtime wrote the element into holds it
+			// until the statement ends, wherever its value went: wiped
+			// there (#1725). Registered before resultTemp's drop, as the
+			// statement's temporaries end last first: a value not
+			// consumed is dropped, and then wiped, never the other way.
+			g.moveWipeTemp(o, optT)
+		}
 		return g.resultTemp(o, optT, consume)
 	case token.MUL:
 		return "(*" + g.genExpr(x.X, false) + ")"
@@ -3625,6 +3835,12 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
+	if g.info.IndexArith[x] {
+		// A product index's * or + that the bounds pass proves below
+		// the collection's length (Info.IndexArith): it cannot
+		// overflow, and C's signed operation says so to the vectorizer.
+		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
+	}
 	if g.info.IndexAdds[x] {
 		// An index the bounds check that follows refuses if this
 		// overflows (Info.IndexAdds): added as unsigned, which wraps.
@@ -3788,10 +4004,24 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		// Index the storage itself: no copy of the aggregate, and an
 		// element written through the result is the original.
 		bt = g.readPlace(x.X)
+	} else if g.indexInPlace(x) {
+		// An array read through a handle or a Frozen's get(), indexed
+		// where it lies: a copy of the whole array for one element was
+		// 256 to 512 bytes an index in AES-GCM's kernels, kept by a fast
+		// build and never wiped (#1632).
+		bt = "(" + g.genExpr(x.X, false) + ")"
 	} else {
 		base := g.genExpr(x.X, false)
 		bt = g.tmp("b")
 		g.w("%s %s = %s;", g.cType(xt), bt, base)
+		if wipesLentCopy(xt) {
+			// An element or a slice read out of a copy, a call's result
+			// among them (fe_bytes(x)[0]): the copy holds every element,
+			// a secret's, and is wiped where the statement ends (#1624).
+			// A slice of it cannot outlive the statement: the checker
+			// refuses a borrow of a temporary past its end.
+			g.moveWipeTemp(bt, xt)
+		}
 	}
 	if r, ok := x.Index[0].(*ast.RangeExpr); ok {
 		lo, hi := "0", ""
@@ -3971,6 +4201,21 @@ func (g *Gen) genArrayLit(x *ast.ArrayLit, consume bool) string {
 
 // variantValue builds an enum value.
 func (g *Gen) variantValue(vi *checker.VariantInfo, args []string, consume bool) string {
+	v := g.variantValue0(vi, args, consume)
+	if en := g.subst(vi.Enum); consume && len(args) > 0 && wipesPassedCopy(en) {
+		// A variant built around a large secret payload, Some(words(b)),
+		// is built in a temporary and copied where it goes: gcc 16 kept
+		// that temporary at -O2 beside the variable it was copied into.
+		// Wiped where the statement ends, as a moved value's is (#1725).
+		// Only enums: a struct or an array literal of secrets, a field
+		// element returned by its arithmetic, keeps today's code, which
+		// a wipe per operation would cost the curves (#1725, group 3).
+		g.moveWipeTemp(v, en)
+	}
+	return v
+}
+
+func (g *Gen) variantValue0(vi *checker.VariantInfo, args []string, consume bool) string {
 	en := g.subst(vi.Enum).(*types.Named)
 	v := vi.Variant
 	ct := g.cType(en)
@@ -4184,6 +4429,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.w("%s;", call)
 			return ""
 		}
+		if rt := g.subst(sig.Result); !sig.ResultBorrow && isTrivial(rt) && wipesLentCopy(rt) {
+			// A secret aggregate returned by value through a function
+			// value, a closure's or a named function's thunk: into a
+			// temporary of the statement's, which the C compiler builds
+			// it in, wiped where the statement ends (#1624).
+			r := g.tmp("rv")
+			g.w("%s %s = %s;", g.cType(rt), r, call)
+			return g.slotTemp(r, rt, true, consume)
+		}
 		if isTrivial(sig.Result) {
 			return call
 		}
@@ -4219,6 +4473,22 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	}
 	if v, ok := g.genMemOpCall(x, ci); ok {
 		return v
+	}
+	// f.get() on a sync.Frozen: the value where it lies in the box, a
+	// borrow as long as f is. Called, the builtin returned it by value,
+	// a copy of the whole value in the caller's frame on each call that
+	// nothing wiped, a secret's bytes included (#1618).
+	if isFrozenGet(ci) {
+		if ci.Derefs == 0 {
+			return fmt.Sprintf("(%s).p->val", g.genExpr(ci.Recv, false))
+		}
+		if _, ok := g.typeOf(ci.Recv).(*types.Ref); ok && ci.Derefs == 1 {
+			// Through a handle to the Frozen: the handle is held as
+			// long as what it lends, as for any method's result
+			// (xlHold), and the value read where it lies (#1623).
+			h := g.pin(g.genExpr(ci.Recv, false), ci.Recv)
+			return fmt.Sprintf("(%s->val).p->val", g.xlHold(x, g.typeOf(ci.Recv), h))
+		}
 	}
 	// Function or method.
 	var inst *fnInst
@@ -4271,6 +4541,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			} else {
 				recv = "&" + g.genPlace(ci.Recv)
 			}
+		case recvParam.Mode == ast.Own && g.byPtr(inst, recvParam):
+			// By address, from a temporary wiped after the call
+			// (conv.go, byPtr): the receiver holds a secret.
+			recv = g.ownArgAddr(g.genExpr(ci.Recv, true), recvParam.Type)
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
 		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
@@ -4320,6 +4594,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	} else if g.scrubBody(inst) {
 		callee += "_sb" // scrubbed where this function is entered (scrub.go)
+	}
+	if g.resultByPtr(inst) {
+		return g.slotCall(x, inst, callee, args, xlHandle, posts, consume)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	if g.cpuIntrinsic(inst.fn) {
@@ -4384,6 +4661,16 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.afterCall(posts)
 		return r
 	}
+	if rt := g.subst(inst.sig.Result); !inst.sig.ResultBorrow && isTrivial(rt) && wipesLentCopy(rt) {
+		// A secret aggregate returned by value, by a builtin or a C
+		// function (no slot of its own, resultByPtr): taken into a
+		// temporary of the statement's, which the C compiler builds it
+		// in, and wiped where the statement ends (#1624).
+		r := g.tmp("rv")
+		g.w("%s %s = %s;", g.cType(rt), r, call)
+		g.afterCall(posts)
+		return g.slotTemp(r, rt, true, consume)
+	}
 	if isTrivial(inst.sig.Result) || inst.sig.ResultBorrow {
 		if len(g.fn.posts) > posts {
 			// The call is made now, so that what follows it does.
@@ -4398,6 +4685,74 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	g.afterCall(posts)
 	return r
 }
+
+// slotCall writes a call of inst that gives its result through r_out
+// (conv.go, resultByPtr) and returns the C value of the result: the
+// let's variable or the return's slot the call was written for
+// (slotFor), else a temporary of the statement's, wiped where it ends.
+func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []string, xlHandle string, posts int, consume bool) string {
+	rt := g.subst(inst.sig.Result)
+	liesOwned := g.liesOwned(g.info.Calls[x].Sig, inst.sig)
+	dest, addr, given := g.slotDest(x, rt, !liesOwned)
+	g.w("%s(%s);", callee, strings.Join(append([]string{addr}, args...), ", "))
+	if xlHandle != "" {
+		// The exclusive access ends with the call; its result survives it.
+		g.w("dx_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+	}
+	g.afterCall(posts)
+	if given {
+		return dest
+	}
+	if liesOwned {
+		g.slotTemp(dest, rt, slotTempWiped(inst), true)
+		// Checked against a bound whose method gives its result owned
+		// (genCall): copied here, and the copy is the caller's.
+		return g.ownedTemp(rt, fmt.Sprintf("%s(&%s)", g.copyFn(rt), dest), consume)
+	}
+	return g.slotTemp(dest, rt, slotTempWiped(inst), consume)
+}
+
+// slotDest is where a call x writes its result through a slot: the
+// let's variable or the return's slot it was written for (slotFor),
+// when may and the types agree, with given true; else a temporary of
+// the statement's, declared here, whose address is addr.
+func (g *Gen) slotDest(x ast.Expr, rt types.Type, may bool) (dest, addr string, given bool) {
+	given = may && g.fn.slotFor == x && types.Identical(rt, g.fn.slotType)
+	if g.fn.slotFor == x {
+		g.fn.slotFor = nil
+	}
+	if given {
+		return g.fn.slotDest, g.fn.slotAddr, true
+	}
+	dest = g.tmp("rs")
+	g.w("%s %s;", g.cType(rt), dest)
+	return dest, "&" + dest, false
+}
+
+// slotTemp registers a statement's temporary a call wrote its result
+// into (slotDest): it holds the secret until the statement ends, where
+// it is wiped once whatever its value went to has taken it; one that is
+// not consumed is dropped there first.
+func (g *Gen) slotTemp(dest string, rt types.Type, wiped, consume bool) string {
+	if wiped {
+		g.moveWipeTemp(dest, rt)
+	}
+	if g.fn.slotTemps == nil {
+		g.fn.slotTemps = map[string]bool{}
+	}
+	g.fn.slotTemps[dest] = true
+	if !consume && !isTrivial(rt) {
+		g.fn.temps = append(g.fn.temps, &cvar{name: dest, typ: rt, owned: true})
+	}
+	return dest
+}
+
+// slotTempWiped reports whether a statement's temporary that a call
+// of inst writes its result into is wiped where the statement ends.
+// Every one is: the measured alternative, leaving those of @inline
+// callees to the scrub (wiped when the marked body returns), would
+// return false for them here (#1624, docs/secrets.md).
+func slotTempWiped(inst *fnInst) bool { return true }
 
 // afterCall runs what the arguments of the call that has just been
 // written left for after it, those from index from on.
@@ -4477,6 +4832,9 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+			if g.byPtr(inst, p) {
+				a, ct = g.ownArgAddr(a, p.Type), g.cType(p.Type)+" *"
+			}
 		default:
 			if g.byPtr(inst, p) {
 				coerced := !types.Identical(g.subst(g.typeOf(ci.Args[i])), g.subst(p.Type))
@@ -4514,6 +4872,10 @@ func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
 	return ci.Sig.Params[i].Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(inst.sig.Params[i].Type))
 }
 
+// cLvalue matches a C name, with the fields selected under it: a
+// variable or a temporary of the statement, which can be written.
+var cLvalue = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
@@ -4524,6 +4886,31 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		// frees its box (vtable). Nothing of it is left to drop.
 		recv = g.tmp("iv")
 		g.w("%s %s = %s;", g.cType(iface), recv, g.genExpr(ci.Recv, true))
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && g.isPlace(ci.Recv) {
+		// The method changes what the value boxes: copies of it share
+		// the box, so it first takes one of its own where it lies
+		// (#1497, step 3). The place is written, a list's element made
+		// unique with its list as any write does.
+		rp := g.tmp("rp")
+		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
+		g.w("if (__builtin_expect(!dx_iface_alone(%s->box), 0)) %s(%s);", rp, g.uniqueFn(iface), rp)
+		recv = "(*" + rp + ")"
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && !g.info.Borrowed[ci.Recv] {
+		// A temporary changed by a mut method: a call's result (a copy
+		// among them), an if's, a match's or a block's value. A value
+		// of its own, whose box another may share all the same: it
+		// takes a box of its own where the statement holds it, which
+		// drops the box it ends with; the change goes with it (#1497,
+		// step 3).
+		recv = g.genExpr(ci.Recv, false)
+		if !cLvalue.MatchString(recv) {
+			// Every temporary a mut method is called on is one the
+			// statement holds by name (an owned temporary), and a box
+			// of its own written there is dropped with it. Anything
+			// else would share its box unseen: said, not passed over.
+			g.errorf("internal: a mut method's temporary receiver is no temporary the statement holds (%s) (#1497)", recv)
+		}
+		g.w("if (__builtin_expect(!dx_iface_alone(%s.box), 0)) %s(&%s);", recv, g.uniqueFn(iface), recv)
 	} else {
 		recv = g.genExpr(ci.Recv, false)
 		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {
@@ -4532,18 +4919,33 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 			recv = g.pinNow(recv, ci.Recv)
 		}
 	}
+	savedPin := g.fn.pinWipes
+	g.fn.pinWipes = true
 	args := append([]string{recv + ".box"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+		// The argument's own operands are pinned as any call's are;
+		// the flag is this call's, for the pin inOrder makes of it.
+		g.fn.pinWipes = savedPin
+		defer func() { g.fn.pinWipes = true }()
 		p := sig.Params[i]
 		if p.Mode == ast.Mut {
 			return g.genExpr(ci.Args[i], false)
 		}
 		return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
 	})...)
+	g.fn.pinWipes = savedPin
 	g.xlExclBegin(x, args)
 	call := fmt.Sprintf("%s.vt->%s(%s)", recv, fieldC(sel.Sel), strings.Join(args, ", "))
 	if sig.Result == nil {
 		g.w("%s;", call)
 		return ""
+	}
+	if rt := g.subst(sig.Result); !sig.ResultBorrow && isTrivial(rt) && wipesLentCopy(rt) {
+		// A secret aggregate returned by value through the table: into
+		// a temporary of the statement's, which the C compiler builds
+		// it in, wiped where the statement ends (#1624).
+		r := g.tmp("rv")
+		g.w("%s %s = %s;", g.cType(rt), r, call)
+		return g.slotTemp(r, rt, true, consume)
 	}
 	if isTrivial(sig.Result) {
 		return call
@@ -4575,6 +4977,11 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		recv := g.genExpr(ci.Recv, false)
 		switch u := types.Underlying(recvT).(type) {
 		case *types.Array:
+			if !plainPlace(ci.Recv) {
+				// The length is known, and what the receiver runs to be
+				// reached is not: a call, an index's check (#1748).
+				return fmt.Sprintf("((void)(%s), (dx_size)%d)", recv, u.Len)
+			}
 			return fmt.Sprintf("((dx_size)%d)", u.Len)
 		default:
 			return fmt.Sprintf("(%s).len", recv)
@@ -4873,7 +5280,21 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			rt := g.subst(inst.sig.Result)
 			call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
 		}
+		// A parameter whose value holds a secret, taken by value: the
+		// C ABI's copy of it, in this wrapper's argument area, is wiped
+		// once the call has returned (#1725). The method, or the entry
+		// it is called through, has taken or read it by then.
+		var wipe strings.Builder
+		for i, p := range m.Sig.Params {
+			if p.Mode != ast.Mut && wipesLentCopy(g.subst(p.Type)) {
+				fmt.Fprintf(&wipe, " dx_ct_wipe(&a%d, sizeof a%d);", i, i)
+			}
+		}
 		switch {
+		case len(kept) == 0 && !lends && m.Sig.Result != nil && wipe.Len() > 0:
+			fmt.Fprintf(&sb, "%s r_ = %s;%s return r_; }\n", g.resultCType(m.Sig), call, wipe.String())
+		case len(kept) == 0 && !lends && wipe.Len() > 0:
+			fmt.Fprintf(&sb, "%s;%s }\n", call, wipe.String())
 		case len(kept) == 0 && !lends && m.Sig.Result != nil:
 			fmt.Fprintf(&sb, "return %s; }\n", call)
 		case len(kept) == 0 && !lends:
@@ -4903,9 +5324,9 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 			g.funcs.WriteString(ub.String())
 			fmt.Fprintf(&sb, "struct %s f_ = { %s }; dx_pad pad_ = { %s, &f_, NULL }; DX_PAD_PUSH(&pad_); ", frameT, strings.Join(inits, ", "), unwind)
 			if m.Sig.Result != nil {
-				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s r_ = %s; DX_PAD_POP(); %s%s return r_; }\n", g.resultCType(m.Sig), call, strings.Join(drops, " "), wipe.String())
 			} else {
-				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s }\n", call, strings.Join(drops, " "))
+				fmt.Fprintf(&sb, "%s; DX_PAD_POP(); %s%s }\n", call, strings.Join(drops, " "), wipe.String())
 			}
 		}
 		entries = append(entries, wrapper)
@@ -5051,15 +5472,29 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		g.fn.body.WriteString(text[mark:])
 	}
 	if borrowed {
+		if wipesLentCopy(inner) {
+			// Copies of what is lent, the Option and its payload,
+			// which nothing drops (#1623): wiped where the statement
+			// ends, after a fallback in res is dropped (the list is
+			// run last first).
+			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, moveWipe: true}, &cvar{name: tmp, typ: xt, moveWipe: true})
+		}
 		if fbFlag != "" && !consume {
 			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
 		}
+		if fbFlag != "" && consume {
+			// A let takes the result (genLet): it drops what the
+			// fallback made, when that was the path taken (#1652).
+			g.fn.orFallback, g.fn.orFallbackOf = fbFlag, x
+		}
 		return res
 	}
-	if consume && wipesMoveSource(inner) {
+	if consume && (wipesMoveSource(inner) || wipesLentCopy(inner)) {
 		// The value goes on from res, and from the shell it was taken
 		// out of: both are wiped where the statement ends, as a moved
-		// place is (moveWiped).
+		// place is (moveWiped). A trivial one too, a struct with a
+		// @secret field or an array of secrets, whose copy in res a C
+		// compiler may keep in the frame (gcc 13 does at -O2, #1624).
 		g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, moveWipe: true})
 		if tmp != val {
 			g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: xt, moveWipe: true})
@@ -5162,10 +5597,17 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 	}
 	val := g.genExpr(e, owned)
 	if g.freshTemp(e, t, val) {
+		if !owned {
+			g.addLentWipe(val, t)
+		}
 		return val, owned
 	}
 	tmp := g.tmp("m")
 	g.w("%s %s = %s;", g.cType(t), tmp, val)
+	if !owned {
+		// A copy of what is lent, read where it lies by the bindings.
+		g.addLentWipe(tmp, t)
+	}
 	return tmp, owned
 }
 
@@ -5179,6 +5621,9 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 func (g *Gen) freshTemp(e ast.Expr, t types.Type, val string) bool {
 	if _, ok := unparen(e).(*ast.CallExpr); !ok || !cIdentRe.MatchString(val) {
 		return false
+	}
+	if g.fn.slotTemps[val] {
+		return true // a call's result slot (slotCall)
 	}
 	body := strings.TrimRight(g.fn.body.String(), "\n")
 	last := body[strings.LastIndexByte(body, '\n')+1:]
@@ -5561,6 +6006,11 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 			g.w("%s->%s = %s;", e, c.name, src)
 			if c.src.owned && !c.v.Borrowed {
 				g.w("%s = 0;", c.src.live)
+				if wipesMoveSource(c.t) {
+					// Moved into the environment: the variable it left
+					// is wiped, as a moved place is (moveWiped; #1725).
+					g.w("dx_ct_wipe(&%s, sizeof %s);", src, src)
+				}
 			}
 		}
 		if fn := g.shareFn(c.t); fn != "" && ci.Task {
@@ -5589,14 +6039,30 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				}
 			}
 		}
+		for _, c := range caps {
+			if !c.ref && types.StoresSecret(c.t) {
+				// What it captured of a secret by value, a trivial
+				// value that no drop wipes among it, does not go back
+				// to the allocator (#1618); a capture by reference
+				// holds a pointer.
+				d.WriteString(" dx_rt_wipe(env, sizeof *env);")
+				break
+			}
+		}
 		d.WriteString(" free(env); }\n")
 		fmt.Fprintf(&g.protos, "static void %s(void *p);\n", dropName)
 		g.funcs.WriteString(d.String())
 	}
 
 	// The code: captures are read from the environment as borrows.
+	var captured []types.Type
+	for _, c := range caps {
+		captured = append(captured, c.t)
+	}
+	scrub := g.closureScrubs(lit, sig, captured)
 	outer := g.fn
 	fs := newFnState(outer.inst)
+	fs.scrub, fs.closureMark = scrub, scrub
 	g.begin(fs, outer.file, lit.Pos())
 	fs.srcFile = outer.srcFile
 	fs.retType = sig.Result
@@ -5637,12 +6103,22 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		cv.ptr = true
 	}
 	var params []string
+	args := []string{"p"}
 	for i, p := range sig.Params {
 		v := g.info.Defs[lit.Params[i]]
 		cname := "p_" + sanitize(p.Name)
 		params = append(params, fmt.Sprintf("%s %s", g.paramCType(p), cname))
+		args = append(args, cname)
 		if v != nil {
 			g.declareParam(v, cname, p)
+		}
+		if p.Mode == ast.Borrow && wipesPassedCopy(g.subst(p.Type)) {
+			// A closure takes its parameters by value, through a
+			// function value: one that holds a secret in a large
+			// aggregate is the C ABI's copy, in the caller's argument
+			// area, wiped where the closure ends; clang 23 kept it at
+			// -O2 (#1725).
+			g.addLentWipe(cname, g.subst(p.Type))
 		}
 	}
 	if lit.Expr != nil {
@@ -5671,7 +6147,22 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	g.fn = outer
 	header := fmt.Sprintf("static %s %s(void *p%s)", g.resultCType(sig), thunk, prefixComma(params))
 	fmt.Fprintf(&g.protos, "%s;\n", header)
-	g.funcs.WriteString(g.assemble(header, fs, thunk))
+	if scrub {
+		// The body, which marks the stack, behind the entry the value
+		// points at, which scrubs it (#1699).
+		bh := fmt.Sprintf("static %s %s_sb(void *p%s)", g.resultCType(sig), thunk, prefixComma(params))
+		fmt.Fprintf(&g.protos, "%s;\n", bh)
+		g.funcs.WriteString(g.assemble(bh, fs, thunk))
+		result := g.resultCType(sig)
+		if isNever(sig.Result) {
+			result = ""
+		}
+		var entry strings.Builder
+		closureEntry(&entry, header, thunk, args, result)
+		g.funcs.WriteString(entry.String())
+	} else {
+		g.funcs.WriteString(g.assemble(header, fs, thunk))
+	}
 	g.lastThunk = thunk
 	return g.ownedTemp(sig, fmt.Sprintf("(%s){ %s, %s, %s }", fnT, e, thunk, dropName), consume)
 }
@@ -5690,7 +6181,7 @@ func (g *Gen) assemble(header string, fs *fnState, name string) string {
 	if !fs.noPanic && !(fs.noCheck && !fs.hasFrame) {
 		sb.WriteString("\tDX_STACK_CHECK();\n")
 	}
-	if fs.scrub && g.scrubMarks(fs.inst) {
+	if fs.scrub && (fs.closureMark || g.scrubMarks(fs.inst)) {
 		sb.WriteString("\tDX_SCRUB_MARK();\n")
 	}
 	if fs.hasFrame && fs.noPanic {
@@ -6398,4 +6889,173 @@ func siteFile(path string) string {
 		}
 	}
 	return filepath.Base(path)
+}
+
+// isFrozenGet reports whether ci is f.get() on a sync.Frozen, which a
+// call site reads where the value lies in the box (genCall, addrArg).
+func isFrozenGet(ci *checker.CallInfo) bool {
+	return ci != nil && ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
+		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get"
+}
+
+// plainPlace reports whether e is a variable or a field of one, reached
+// with nothing to run: what a constant read of it, an array's length,
+// may leave out. A call, an index (whose check may panic) or anything
+// else is evaluated for what it does (#1748).
+func plainPlace(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.Ident:
+			return true
+		case *ast.SelectorExpr:
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// indexInPlace reports whether x, an element read of an array, may read
+// its base where it lies rather than from a copy (#1632): the base is a
+// field chain reached through a handle, or through a Frozen's get(),
+// from a variable. Through a Frozen or a `ref` the object never changes,
+// so in place reads what a copy would. Through a `shared` handle, another
+// handle may change the object while the index is computed, and a copy
+// taken first, as today, reads it as it was; in place does too only when
+// the index makes no call, which is then what is required.
+func (g *Gen) indexInPlace(x *ast.IndexExpr) bool {
+	if _, ok := types.Underlying(g.typeOf(x.X)).(*types.Array); !ok {
+		return false
+	}
+	if _, ranged := x.Index[0].(*ast.RangeExpr); ranged {
+		return false
+	}
+	reached, mutable := false, false
+	e := x.X
+loop:
+	for {
+		switch y := e.(type) {
+		case *ast.ParenExpr:
+			e = y.X
+		case *ast.CallExpr:
+			ci := g.info.Calls[y]
+			if !isFrozenGet(ci) || ci.Derefs != 0 {
+				return false
+			}
+			reached = true
+			e = ci.Recv
+			if !g.isPlace(e) {
+				return false
+			}
+			break loop
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[y]
+			if sel == nil || sel.Kind != checker.SelField || sel.Raw {
+				return false
+			}
+			if sel.Derefs > 0 {
+				r, ok := g.typeOf(y.X).(*types.Ref)
+				if !ok {
+					return false
+				}
+				reached = true
+				mutable = mutable || r.Mut
+			}
+			e = y.X
+		case *ast.Ident:
+			break loop
+		default:
+			return false
+		}
+	}
+	if !reached {
+		return false
+	}
+	if mutable && g.makesCall(x.Index[0]) {
+		return false
+	}
+	return true
+}
+
+// makesCall reports whether evaluating e may call a function: a call,
+// or an operator a type of its own implements.
+func (g *Gen) makesCall(e ast.Expr) bool {
+	found := false
+	walkNodes(e, func(n any) {
+		switch y := n.(type) {
+		case *ast.CallExpr:
+			found = true
+		case ast.Expr:
+			if g.info.OpCalls[y] != nil {
+				found = true
+			}
+		}
+	})
+	return found
+}
+
+// letInPlace reports whether the let of v, of type t, binds the address
+// of what value reads rather than a copy of it (#1775). The checker
+// decides whether the let may borrow: v.Borrowed stays set only where
+// nothing this function does changes the place while v lives, and a
+// trivial aggregate falls back to a copy otherwise (copyBorrow). The
+// place is then reached from a local or a parameter, never a global,
+// which a callee may change unseen, nor through a handle or a pointer;
+// v lives in no frame slot and no closure captures it. Whether to use
+// the address is a matter of size alone: a copy reads the same, and is
+// cheaper under a pointer's size (ptrThreshold).
+func (g *Gen) letInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
+	if !v.Borrowed || !isTrivial(t) || sizeAtLeast(t) <= ptrThreshold || g.fn.frameVars[v] || g.captured(v) {
+		return false
+	}
+	e := value
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.Ident:
+			u, ok := g.info.Uses[x].(*types.Var)
+			return ok && u != nil && g.fn.vars[u] != nil && g.globalVar(u) == nil
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil || sel.Kind != checker.SelField || sel.Bits != nil || sel.Raw || sel.Derefs != 0 {
+				return false
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if g.info.IndexMuts[x] != nil || g.info.OpCalls[x] != nil {
+				return false
+			}
+			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
+				return false
+			}
+			switch u := types.Underlying(g.typeOf(x.X)).(type) {
+			case *types.Array:
+			case *types.Opaque:
+				if u.Name != "List" {
+					return false
+				}
+			default:
+				return false
+			}
+			e = x.X
+		default:
+			return false
+		}
+	}
+}
+
+// captured reports whether a closure of the program captures v.
+func (g *Gen) captured(v *types.Var) bool {
+	if g.capturedVars == nil {
+		g.capturedVars = map[*types.Var]bool{}
+		for _, ci := range g.info.Closures {
+			for _, c := range ci.Captures {
+				g.capturedVars[c] = true
+			}
+		}
+	}
+	return g.capturedVars[v]
 }

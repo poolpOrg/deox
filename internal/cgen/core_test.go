@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"github.com/poolpOrg/deox/internal/target"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -221,7 +222,7 @@ func TestListGrowWipes(t *testing.T) {
 		{"-std=gnu11", "-O1", "-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c"), "-o", obj},
 		{"-std=gnu11", "-O1", "-I", dir, "-o", bin, main, obj},
 	} {
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			t.Fatalf("cc: %v\n%s", err, out)
 		}
 	}
@@ -364,7 +365,7 @@ func TestListAlignment(t *testing.T) {
 		{"-std=gnu11", "-O1", "-c", "-x", "c", "-include", filepath.Join(dir, "deox_core.h"), filepath.Join(dir, "deox_core.c"), "-o", obj},
 		{"-std=gnu11", "-O1", "-I", dir, "-o", bin, main, obj},
 	} {
-		if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+		if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 			t.Fatalf("cc: %v\n%s", err, out)
 		}
 	}

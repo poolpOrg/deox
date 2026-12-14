@@ -1,0 +1,54 @@
+// A shared handle borrowed is copied, an increment, where a variable
+// that changes takes it (#608 step 12, part 8): bound by let mut, or
+// assigned, as a value is. No .copy() is written.
+
+struct Node {
+    value: int
+    next: Option[shared Node]
+}
+
+fn length(head: shared Node) -> int {
+    let mut n = 1
+    let mut cur = head
+    loop {
+        let next = match cur.next {
+            Some(x) => x
+            None    => return n
+        }
+        cur = next
+        n += 1
+    }
+}
+
+fn last(head: shared Node) -> int {
+    let mut cur = head
+    while true {
+        match cur.next {
+            Some(x) => cur = x
+            None    => break
+        }
+    }
+    return cur.value
+}
+
+// A value made of shared handles is copied the same way, bound by let
+// mut or assigned.
+struct Pair {
+    node: shared Node
+    n: int
+}
+
+fn rebind(p: Pair, q: Pair) -> int {
+    let mut z = p
+    z.n += 1
+    let mut w = q
+    w = p
+    return z.n + w.n + z.node.value
+}
+
+fn main() {
+    let tail = shared Node{ value: 3, next: None }
+    let mid = shared Node{ value: 2, next: Some(tail) }
+    let head = shared Node{ value: 1, next: Some(mid) }
+    println(f"{length(head)} {last(head)} {head.value} {rebind(Pair{ node: head, n: 1 }, Pair{ node: tail, n: 5 })}")
+}

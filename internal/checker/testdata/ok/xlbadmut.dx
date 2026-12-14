@@ -14,7 +14,7 @@ struct M {
 
 fn noisy(n: int) -> Noisy => Noisy{ name: f"fresh-noisy-value-{n}" }
 
-fn set_keep(x: mut Noisy, k: ref mut M) {
+fn set_keep(x: mut Noisy, k: shared M) {
     println("called")
     // The binding borrows the object the caller holds: trap. A value
     // read through a shared handle would be a copy (#608 step 12, part
@@ -28,8 +28,8 @@ fn set_keep(x: mut Noisy, k: ref mut M) {
 }
 
 fn main() {
-    let h = ref mut M{ a: noisy(1) }
-    let k = h.copy()
+    let h = shared M{ a: noisy(1) }
+    let k = h
     set_keep(&h.a, k)
     println("unreachable")
 }

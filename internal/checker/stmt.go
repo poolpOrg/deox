@@ -421,14 +421,18 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
-	if op.borrowed && (s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) && !op.mixed && !isView(t) {
+	if op.borrowed && !op.mixed && !isView(t) && ((s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) || s.Mutable && types.IsCopiedWhereTaken(op.typ)) {
 		// A value bound to a variable that changes is copied: the
 		// variable owns its copy (valuecopy.go). Bound to a let, it
 		// stays a borrow until something would change what it reads
 		// (copyBorrow). A value read through a handle is copied from
 		// the start (SPEC §2.3): another handle may change the object
 		// where the checker cannot see it, and the let would otherwise
-		// count itself in the object and make that change trap.
+		// count itself in the object and make that change trap. A
+		// shared handle bound to a variable that changes is copied as
+		// well, an increment, as it is where it is taken, and so is a
+		// value made of them, as an assignment copies it (#608 step
+		// 12, part 8): let mut cur = head, then cur = cur.next.
 		c.consume(op, "bind")
 	}
 	bp, isBind := s.Pattern.(*ast.BindPat)
@@ -445,6 +449,14 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 			c.noteLet(v, s.At)
 		}
 		v.Borrowed = op.borrowed && !types.IsTrivial(t)
+		// A trivial aggregate read from a local's place borrows too, as
+		// a value with something to drop does, under the same rule: a
+		// later change to the place makes it a copy (copyBorrow), and
+		// the change is never refused for it (#1775).
+		trivialLet := !s.Mutable && letsTrivialPlace(t, op)
+		if trivialLet {
+			v.Borrowed = true
+		}
 		v.Depth = c.fn.depth
 		if isView(t) {
 			// A slice variable is a borrow that may be pointed
@@ -459,6 +471,10 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		}
 		if v.Borrowed && s.Mutable {
 			c.errorf(s.At, "%s holds a borrow and cannot be mut; a borrow is read-only", bp.Name)
+			// let mut s = a[i] of a T read in place: a T being inferred
+			// is asked to be a value, which the let copies (#608 step
+			// 14, G8).
+			c.needsCopy(t)
 			if !op.field {
 				// A parameter bound to a variable that changes is
 				// kept: the variable owns it.
@@ -476,6 +492,15 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.boundFrom(bp, op)
 		if len(c.fn.borrows) > n && types.IsValue(t) && !isView(t) && !op.mixed {
 			c.fn.borrows[n].init = s.Value // a value: may become a copy
+		}
+		if trivialLet && (len(c.fn.borrows) == n || c.fn.borrows[n].init == nil) {
+			// No place to watch, or none that may become a copy: the
+			// let copies, as before.
+			if len(c.fn.borrows) > n {
+				c.fn.borrows = c.fn.borrows[:n]
+			}
+			delete(c.fn.sources, v)
+			v.Borrowed, v.Root = false, nil
 		}
 		if v.Borrowed {
 			c.keepXl(s, v, op)
@@ -685,7 +710,8 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
 			c.fixOpen(rhs, v.Type)
 			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
-			if rhs.borrowed && !v.Borrowed && types.IsValue(v.Type) {
+			if rhs.borrowed && !v.Borrowed && types.IsCopiedWhereTaken(v.Type) {
+				// A value, or a shared handle (#608 step 12, part 8).
 				c.consume(rhs, "assign to "+id.Name) // copied
 			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
@@ -831,6 +857,10 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if !types.IsNumeric(lhs.typ) {
 			c.errorf(s.At, "%s needs a numeric target, not %s%s", s.Op, lhs.typ, c.operatorHint(lhs.typ, OperatorMethod(s.Op), opOfAssign(s.Op).String()))
+			if op := opOfAssign(s.Op); op == token.ADD || op == token.SUB || op == token.MUL || op == token.QUO {
+				// x += y on a T asks what x + y does.
+				c.needsBare(lhs.typ, arithMarker(op))
+			}
 		} else if s.Op >= token.REM_ASSIGN && !types.IsInteger(lhs.typ) {
 			// %=, <<=, >>=, &=, |= and ^= are the integer operators,
 			// as % and the others are in an expression.
@@ -847,7 +877,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	if sel := c.bitsSelection(s.LHS); sel != nil {
 		c.checkBitsConst(s.RHS, sel.Bits, sel.Recv)
 	}
-	if rhs.borrowed && types.IsValue(lhs.typ) {
+	if rhs.borrowed && types.IsCopiedWhereTaken(lhs.typ) {
 		c.consume(rhs, "assign") // copied
 	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
@@ -1239,6 +1269,9 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 			continue
 		}
 		c.errorf(p, "%s is moved inside a loop; the next iteration would use a moved value. Move it outside the loop, or: %s", v.Name(), c.secondUse(v, "here"))
+		// Moved each time round: a T being inferred is asked to be a
+		// value, copied where it is taken (#608 step 14, G5).
+		c.needsCopy(v.Type)
 	}
 	if mayskip {
 		for v, p := range f.before.moved {
@@ -1839,4 +1872,27 @@ func (c *Checker) handleDeep(t types.Type, name, subject, use string) string {
 	}
 	return fmt.Sprintf("%s is a handle to a handle (%s): %s is on the %s at the end, and a field or method is reached through one handle; keep the handle to the %s in a variable where it is made, `let c = %s{ ... }`, and %s",
 		subject, t, name, end, end, last, use)
+}
+
+// letsTrivialPlace reports whether a let of op, of type t, may read op
+// where it lies rather than copy it (#1775): t is an array, a struct or
+// a tuple with nothing to drop and no secret scalar, and op is a place
+// under a local or a parameter, reached through no handle and no raw
+// pointer. A global is left out: a function this one calls may change
+// it where the checker does not see. Whether the let then borrows is
+// decided here alone, under copyBorrow's rule, so that both backends
+// agree; whether a borrow is a pointer or a copy in the code they
+// generate is a matter of size, since the two read the same.
+func letsTrivialPlace(t types.Type, op *operand) bool {
+	if op == nil || op.borrowed || !op.place || op.v == nil || op.v.Pkg != nil || op.tempRef || op.viaRef || op.rawPtr || op.mixed || op.srcs != nil || len(op.derefs) > 0 {
+		return false
+	}
+	if !types.IsTrivial(t) || types.IsSecret(t) || !types.IsValue(t) {
+		return false
+	}
+	switch types.Underlying(t).(type) {
+	case *types.Array, *types.Struct, *types.Tuple:
+		return true
+	}
+	return false
 }

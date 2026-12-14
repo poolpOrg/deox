@@ -199,25 +199,53 @@ func TestDropsInDrops(t *testing.T) {
 // twice and none after, and no fault, on a task and on main. A deep
 // value the panicking frame holds is dropped whole by the panic's
 // cleanup, which runs deep in the stack (testdata/droppanic, #1377).
+//
+// Under AddressSanitizer too, with a frame's stack kept apart once it
+// returns: the jobs waiting when the drop panics are on the stack of the
+// dx_drop_low that started the list, and the panic's cleanup drains them
+// from a second dx_drop_low above it (#1677); a read of a frame gone
+// would be reported.
 func TestDropPanics(t *testing.T) {
-	runPackage(t, "testdata/droppanic", func(t *testing.T, res *Result, out string) {
+	check := func(t *testing.T, res *Result, out string) {
 		const want = "panic: the drop of 50000 panics, after 50001 drops"
 		const kept = "the kept chain's deepest link is dropped"
-		if res.Failed != 4 || strings.Count(out, want) != 4 || strings.Count(out, kept) != 2 || strings.Contains(out, "signal") {
+		if res.Failed != 4 || strings.Count(out, want) != 4 || strings.Count(out, kept) != 2 || strings.Contains(out, "signal") || strings.Contains(out, "AddressSanitizer") {
 			t.Errorf("want the four tests failed with %q, and the kept chains dropped by the cleanup (%q twice):\n%s", want, kept, out)
 		}
-	})
+	}
+	runPackage(t, "testdata/droppanic", check)
+	if runtime.GOOS != "linux" {
+		return
+	}
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		t.Run(backend+"/asan", func(t *testing.T) {
+			t.Setenv("ASAN_OPTIONS", "detect_leaks=0:detect_stack_use_after_return=1")
+			var out strings.Builder
+			res, err := Run(Options{StdRoot: "../../std", Timeout: 120 * time.Second, Backend: backend, CFlags: []string{"-fsanitize=address", "-g"}}, "testdata/droppanic", &out)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			check(t, res, out.String())
+		})
+	}
 }
 
 // TestDropCompletes: a chain a million long, dropped by one statement,
 // is gone when the statement is done, every link's drop run and the
 // lock a guard in its deepest link held released, on a task and on
 // main; its drop allocates nothing, where a tree as deep grows the
-// list of drops that wait (testdata/dropdone, #1377).
+// list of drops that wait (testdata/dropdone, #1377). And a task is no
+// larger than it was made again by #1677: the list's own jobs are on
+// the stack of the drop that drains it, not in every task.
 func TestDropCompletes(t *testing.T) {
 	runPackage(t, "testdata/dropdone", func(t *testing.T, res *Result, out string) {
-		if res.Failed != 0 || res.Passed != 4 {
-			t.Errorf("want the four passed:\n%s", out)
+		if res.Failed != 0 || res.Passed != 5 {
+			t.Errorf("want the five passed:\n%s", out)
 		}
 	})
 }

@@ -666,7 +666,11 @@ func (c *Checker) assignTo(op *operand, want types.Type, what string, pos token.
 			}
 		}
 	}
+	if tp, ok := want.(*types.TypeParam); ok && hint == "" && types.IsNumeric(tp) && op.isUntyped() && op.typ.(*types.Basic).Kind == types.UntypedFloat {
+		hint = fmt.Sprintf(": %s may be an integer type, which a fraction does not fit; bound it by floating, [%s: floating]", tp.Name, tp.Name)
+	}
 	c.errorf(pos, "cannot use %s as %s in %s%s%s%s", c.describe(op), want, what, c.sliceHint(op, want), staticsHint(want), hint)
+	c.needsLiteral(op, want)
 	return want
 }
 
@@ -946,7 +950,15 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 				return c.secretConstFits(op, want)
 			}
 			if tp, ok := want.(*types.TypeParam); ok {
-				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune
+				if tp.Narrow != nil {
+					// In an arm of match type T, T is the type the arm
+					// names, and the constant is given as that type.
+					return types.Representable(b, tp.Narrow)
+				}
+				// A float constant is no integer's: it is given to a
+				// floating T only (#1634).
+				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune &&
+					(b.Kind != types.UntypedFloat || types.IsFloatMarker(tp))
 			}
 			return types.Representable(b, want)
 		}
@@ -1037,6 +1049,12 @@ func (c *Checker) recordType(op *operand, t types.Type) {
 	if op.expr != nil && t != nil {
 		if op.isUntyped() {
 			c.checkConstant(op.expr, t)
+			if tp, ok := t.(*types.TypeParam); ok && tp.Narrow != nil {
+				// An arm of match type T: checked as its own type.
+				c.checkConstant(op.expr, tp.Narrow)
+			} else if ok && op.typ.(*types.Basic).Kind == types.UntypedInt {
+				c.recordConstParam(op.expr, tp)
+			}
 		}
 		c.info.Types[op.expr] = t
 		op.typ = t
@@ -1701,6 +1719,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		}
 		if !types.IsNumeric(x.typ) {
 			c.errorf(e.At, "cannot negate %s%s", x.typ, c.operatorHint(x.typ, "neg", "-"))
+			c.needsBare(x.typ, "ring")
 		}
 		if b, ok := x.typ.(*types.Basic); ok && b.IsUnsigned() {
 			c.errorf(e.At, "cannot negate an unsigned %s", x.typ)
@@ -1893,7 +1912,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			c.needf(t, "ring", e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
 		}
 	case token.SUB, token.MUL, token.QUO, token.REM:
-		if !types.IsNumeric(t) {
+		if !types.IsNumeric(t) && e.Op == token.REM {
+			// No bound gives a T %: a ring and a field have none, and a
+			// numeric T may be a float (#608 step 14).
+			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
+		} else if !types.IsNumeric(t) {
 			c.needf(t, arithMarker(e.Op), e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
 		} else if e.Op == token.REM && !types.IsInteger(t) {
 			c.errorf(e.At, "%% needs integers, not %s%s", t, fmodHint(t))
@@ -2525,6 +2548,10 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		}
 		if tp, ok := x.typ.(*types.TypeParam); ok {
 			c.errorf(e.At, "%s.%s calls a function %s declares on itself, and none of %s's bounds asks for one; bound it by an interface that declares fn Self.%s(...)", tp.Name, e.Sel, tp.Name, tp.Name, e.Sel)
+			if e.Sel == "zero" || e.Sel == "one" {
+				// A ring's T.zero() and T.one() (docs/operators.md).
+				c.needsBare(tp, "ring")
+			}
 			return c.invalidOp(e.At)
 		}
 		c.errorf(e.At, "%s.%s: %s is not an enum", x.typ, e.Sel, x.typ)
@@ -3948,6 +3975,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 		c.errorf(x.pos, "cannot convert bool to %s; a bool converts to an integer type only, 0 for false and 1 for true: b as %s", t, intOf(t))
 	case !types.IsNumeric(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s", x.typ, t)
+		c.needsConversion(t, x.typ)
 	case isRuneType(x.typ) && !types.IsInteger(t) && !isRuneType(t), isRuneType(t) && !types.IsInteger(x.typ) && !isRuneType(x.typ):
 		c.errorf(x.pos, "cannot convert %s to %s; a rune converts to and from an integer", x.typ, t)
 	}
@@ -4558,7 +4586,12 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 			// the bound says the type is copyable, written on a pub
 			// function and read from the use that keeps the value on
 			// any other.
-			c.errorf(e.At, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
+			var fix *token.Fix
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok && e.End.IsValid() {
+				// From the selector's . to the call's ), x.copy() is x.
+				fix = c.edit("Drop .copy()", sel.At.Offset, e.End.Offset+1, "")
+			}
+			c.fixf(e.At, fix, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
 		}
 		if recv.v != nil {
 			c.checkNotMoved(recv.v, recv.pos)
@@ -5834,6 +5867,13 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	}
 	for _, sf := range st.Fields {
 		if !seen[sf.Name] {
+			if _, io := ioErrorKind(n); io && sf.Name == "to" {
+				// io.Error's to, added for rename's destination (#1480,
+				// step 5): "" for every call of one path, which is what
+				// a literal written before it meant.
+				c.fixf(e.At, c.appendField(e.End, `to: ""`), "missing field to in %s literal; every field must be given: to is the destination of a rename, \"\" for any other error", n)
+				continue
+			}
 			c.errorf(e.At, "missing field %s in %s literal; every field must be given", sf.Name, n)
 		}
 	}
@@ -6361,13 +6401,20 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			// A value: the closure keeps a copy, and v stays.
 			c.checkNotMoved(v, pos)
 			if spawning && !types.IsShareable(v.Type) {
-				c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
+				// A copy the task keeps asks shareable of a T being
+				// inferred, as a borrow it keeps does (#608 step 14, G7).
+				c.needf(v.Type, "shareable", pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
 			}
 			if ci.Copies == nil {
 				ci.Copies = map[*types.Var]bool{}
 			}
 			ci.Copies[v] = true
 			continue
+		}
+		if v.Borrowed && types.IsTrivial(v.Type) && !isView(v.Type) {
+			// A let of a trivial value read where it lies (#1775): a
+			// copy for a closure that outlives it, never a refusal.
+			c.copyLet(v, "to be captured by a closure that outlives this scope")
 		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {
 			if arenaView(v.Type) {
@@ -7289,10 +7336,25 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 			seen[f.Name] = true
 			count += c.pattern(f.Pat, ft, borrowed, fieldPlaces(from, f.Name))
 		}
+		var left []string
 		for _, sf := range st.Fields {
 			if !seen[sf.Name] {
-				c.errorf(p.At, "the pattern leaves out field %s of %s; name it, or write %s: _ to drop it", sf.Name, n, sf.Name)
+				left = append(left, sf.Name)
 			}
+		}
+		for i, name := range left {
+			// One fix for every field left out, on the first error: each
+			// written as name: _, which matches whatever it holds, so the
+			// pattern matches what it matched before a field was added.
+			var fix *token.Fix
+			if i == 0 {
+				var parts []string
+				for _, l := range left {
+					parts = append(parts, l+": _")
+				}
+				fix = c.appendField(p.End, strings.Join(parts, ", "))
+			}
+			c.fixf(p.At, fix, "the pattern leaves out field %s of %s; name it, or write %s: _ to drop it", name, n, name)
 		}
 		return count
 	case *ast.VariantPat:
@@ -7655,4 +7717,26 @@ func fmodHint(t types.Type) string {
 		return ""
 	}
 	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as float, b as float) as %s, which is exact", t)
+}
+
+// appendField is the fix that writes text, one field or several, after
+// the last field of a struct literal or pattern whose closing brace is
+// at end: ", text" after it, or " text," after a trailing comma. nil
+// when the source is not at hand.
+func (c *Checker) appendField(end token.Pos, text string) *token.Fix {
+	src := c.srcs[c.file]
+	if src == nil || !end.IsValid() || end.Offset > len(src) {
+		return nil
+	}
+	at := end.Offset
+	for at > 0 && isSpace(src[at-1]) {
+		at--
+	}
+	if at > 0 && src[at-1] == ',' {
+		return c.edit("Write "+text, at, at, " "+text+",")
+	}
+	if at > 0 && src[at-1] == '{' {
+		return c.edit("Write "+text, at, at, " "+text)
+	}
+	return c.edit("Write "+text, at, at, ", "+text)
 }

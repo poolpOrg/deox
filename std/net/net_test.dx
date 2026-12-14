@@ -228,9 +228,11 @@ fn split(addr: string) -> string {
 }
 
 fn refusal(addr: string) -> string {
+    // The kind's text: the message also names the operation and the
+    // address (a_failed_call_names_its_operation_and_address).
     return match listen(addr) {
         Ok(l)  => "listening on " + l.addr()
-        Err(e) => e.message()
+        Err(e) => e.kind.message()
     }
 }
 
@@ -264,7 +266,7 @@ fn refusal(addr: string) -> string {
     }
     match dial("localhost\x00.example.com:80") {
         Ok(_)  => panic("dialed a name with a NUL in it")
-        Err(e) => assert(e.message() == "Invalid argument", e.message())
+        Err(e) => assert(e.kind.message() == "Invalid argument", e.message())
     }
     // A host that ends in a number is an IPv4 address or nothing, as a
     // URL's is (#1457): no name ends in one, and the resolver's own
@@ -288,7 +290,7 @@ fn refusal(addr: string) -> string {
         assert(refusal(addr) == "Invalid argument", f"listen {addr}: {refusal(addr)}")
         match dial_until(addr, stop) {
             Ok(_)  => panic(f"dialed {addr}")
-            Err(e) => assert(e.message() == "Invalid argument", f"dial {addr}: {e.message()}")
+            Err(e) => assert(e.kind.message() == "Invalid argument", e.message())
         }
     }
     // The one trailing dot a URL allows after an address.
@@ -391,8 +393,9 @@ fn port_of(l: Listener) -> string {
     match dial("localhost:" + port_of(six)) {
         Ok(_)  => { }
         Err(e) => {
-            // A machine whose localhost has no ::1 entry cannot reach it by name.
-            assert(e.message() == "Connection refused", e.message())
+            // A machine whose localhost has no ::1 entry cannot reach it
+            // by name (Android's). The kind: the message names the dial.
+            assert(e.kind.message() == "Connection refused", e.message())
         }
     }
 }
@@ -557,5 +560,40 @@ fn resolve_is_the_simulators() {
     match resolve("nobody.example") {
         Ok(ips) => panic(f"a name nobody bound resolved to {ips.len()} addresses")
         Err(e)  => assert(e.kind == io.Kind.NotFound, e.message())
+    }
+}
+
+// A call that fails names its operation and the address it was given
+// (#1480, part 4), as a file system call names its path: "dial
+// host:port: Connection refused". The address is quoted when it holds
+// a control character (io.Error's message).
+fn failed(what: string, r: Result[(), io.Error]) -> string {
+    return match r {
+        Ok(_)  => f"{what} succeeded"
+        Err(e) => f"{e.op}|{e.path}|{e.message()}"
+    }
+}
+
+fn as_unit[T](r: Result[T, io.Error]) -> Result[(), io.Error] {
+    return match r {
+        Ok(_)  => Ok(())
+        Err(e) => Err(e)
+    }
+}
+
+@test fn a_failed_call_names_its_operation_and_address() {
+    assert(failed("listen", as_unit(listen("nocolon"))) == "listen|nocolon|listen nocolon: Invalid argument", failed("listen", as_unit(listen("nocolon"))))
+    assert(failed("dial", as_unit(dial("nocolon"))) == "dial|nocolon|dial nocolon: Invalid argument", failed("dial", as_unit(dial("nocolon"))))
+    let stop = chan ()(1)
+    assert(failed("dial_until", as_unit(dial_until("nocolon", stop))) == "dial|nocolon|dial nocolon: Invalid argument", failed("dial_until", as_unit(dial_until("nocolon", stop))))
+    assert(failed("lookup", as_unit(lookup("nocolon"))) == "lookup|nocolon|lookup nocolon: Invalid argument", failed("lookup", as_unit(lookup("nocolon"))))
+    assert(failed("bind_udp", as_unit(bind_udp("nocolon"))) == "bind|nocolon|bind nocolon: Invalid argument", failed("bind_udp", as_unit(bind_udp("nocolon"))))
+    let u = bind_udp("127.0.0.1:0") or panic("bind a local port")
+    assert(failed("send_to", u.send_to("x", "nocolon")) == "send|nocolon|send nocolon: Invalid argument", failed("send_to", u.send_to("x", "nocolon")))
+    u.close()
+    // A NUL in a name is quoted in the message, and kept in the field.
+    match dial("localhost\x00.example.com:80") {
+        Ok(_)  => panic("dialed a name with a NUL in it")
+        Err(e) => assert(e.message() == "dial \"localhost\\x00.example.com:80\": Invalid argument" && e.path == "localhost\x00.example.com:80", e.message())
     }
 }

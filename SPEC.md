@@ -295,6 +295,20 @@ fail, which changes nothing a program can observe. The proofs are:
   less, and `v + k <= xs.len()` for `k` of at least 1 says
   `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
   known of `v` there.
+- **A product index**, `xs[v * k + w]` or `xs[v * k]` for a constant
+  `k` of at least 2, the operands of each in either order, of an
+  `int`: proven when `v`, at least zero, is below `xs.len() / d` for a
+  constant `d` of at least `k`, which `for v in 0..xs.len() / d` says
+  in its body, and `w` is a constant in `0..k` or a variable, at least
+  zero, below a constant of at most `k`. The index is then at most
+  `k * (xs.len() / k) - 1`, so neither its product nor its sum can
+  overflow, and neither has a check of its own: the body of
+  `for i in 0..xs.len() / 8 { for j in 0..8 { .. xs[i * 8 + j] } }`
+  has none.
+- **Two lengths that a test says are equal**, after
+  `if a.len() != b.len() { return }` or in the body of
+  `if a.len() == b.len()`: what is known below `a.len()` is known
+  below `b.len()`, until either length could change.
 - **An index is an `int`** (§4.1), and one below zero is out of range,
   so each proof of an index variable also needs `v` at least zero
   where the index is evaluated: `v` of an unsigned type, a test that
@@ -688,7 +702,10 @@ covers nothing.
 
 In a pattern, a bare name is a variant of the subject's enum when it
 has one of that name, and otherwise a new binding. A constant compared
-in a pattern is qualified, `config.LIMIT` or `Self.LIMIT`. A binding
+in a pattern is qualified: by its package, `config.LIMIT`, or by
+`Self` for a constant of this package, `Self.LIMIT`, in a method as in
+a function. `Self` names the package there, not a type: a type has no
+constants (§3.1). A binding
 that matches every value, alone in its arm, and is not used in the arm
 is an error that names the nearest variant and says to write `_`: so a
 misspelled variant is never silently a catch-all.
@@ -698,7 +715,8 @@ misspelled variant is never silently a catch-all.
 Operands are evaluated left to right, as written: the operands of an
 operator; the receiver of a call and then its arguments, named ones in
 the order they are written; the elements of a tuple or a collection
-literal and the fields of a struct literal, in the order written; the
+literal and the fields of a struct literal, in the order written, a
+`Map` literal's key before its value, pair by pair; the
 parts of an interpolated string, each formatted before the next is
 evaluated; the collection of an index before the index, and the lower
 bound of a range or a slice before the upper. `&&`, `||` and `or`
@@ -822,15 +840,28 @@ parameter can only be moved: generic code may store, move and drop a
 bare `T` and nothing else, no copy, no comparison, no hashing, no
 formatting, and everything else requires a bound. That is the contract
 a package's users are checked against, and a change to it is a change
-of the API. A function or a method that is not `pub` writes its type
-parameters bare, or not at all where its parameters' types name them,
-and the compiler infers each bound from what the body does with the
-parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
-`Map` asks `hashable + equatable`, a call of a method asks the method,
-an operator asks `ring` or `field`, a send asks `shareable`, and the
-checked effects (docs/effects.md) are inferred with the call graph. A
+of the API. A function or a method that is not `pub` declares its
+type parameters, `[T]`, as any function does (a name it does not
+declare is an undefined type, never a parameter by default), and
+writes them bare; the compiler infers each marker bound from what the
+body does with the parameter: a copy asks `copyable`, `==` asks
+`equatable`, a key of a `Map` asks `hashable + equatable`, an
+operator, `T.zero()` or `T.one()` asks `ring`, and `/` `field`, an
+integer constant given as a `T` or a conversion to or from one asks
+`numeric`, a float constant given as a `T` `floating`, a send asks
+`shareable`, a function's own effect attribute asks its marker of a
+`T` whose drop or comparison, or an `F` whose call, would break it, and
+the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. `deox explain`
+message naming the line of the body that asks for it. Two things stay
+written on a private function. A method called on a `T` needs an
+interface bound, `[T: Named]`: a bound with no name could not be shown
+or written out, and which methods a function needs of `T` is what an
+interface says; without one, `x.name()` is "T has no method name". And
+a function that divides keeps a written `numeric` or `field` bound:
+`/` alone asks `field`, since an integer's `/` truncates and is no
+inverse of `*`, so a function meant to divide integers too writes
+`numeric`, which `/` takes as each instance's own division. `deox explain`
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes
 `pub`.
@@ -840,7 +871,9 @@ and shareable across tasks are nameable as bounds. A channel of `T`
 requires `T` shareable; a function that copies its argument requires
 it copyable. Inferred for concrete types, checked for generic ones,
 declared nowhere. An interface value is copyable, its copies sharing one
-box, unless a method of the interface takes its receiver (`fn
+box until a `mut` method is called through one of them, which takes a
+box of its own first (copy-on-write: the others do not see the
+change), unless a method of the interface takes its receiver (`fn
 close(own)`): taking the value out of its box needs the box's one
 owner.
 `numeric` implies the three, since every type that meets it is a
@@ -850,7 +883,13 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 `formattable` too, and an f-string formats it as it formats the
 number type, through that type's own `format()` when it has one.
 `floating` narrows `numeric` to the float types, and gives all that
-`numeric` gives.
+`numeric` gives. A constant given as a `numeric` `T`, `return 300` or
+`let m: T = -1`, takes the type of each instance and is checked as a
+constant given as that type: an instance whose type cannot hold it is
+refused where it is made ("this instance of g has u8 for T, and the
+constant 300 ... does not fit in u8"). A fraction is given only to a
+`floating` `T`. In an arm of `match type T`, a constant is given as
+the type the arm names.
 
 **A generic body may branch on its type parameter.** `match type T`, on
 a type parameter of the function or its receiver, names in each arm
@@ -3003,7 +3042,11 @@ and returning nothing, whose first parameter is the invocation's index,
 an `int`; the others are numbers, `bool`s, `Simd` values and `@c`
 
 structs of those, and slices `[]T` and `mut []T` of them, the dispatch's
-buffers. `gpu.Device.run(kernel, n, args...)` calls it for each index
+buffers. None of them holds a secret (§3.8): a `Secret[T]`, a `Simd` of
+secret lanes, a struct with a `@secret` field, an array of them or a
+buffer of any of them is refused a kernel, since a device's memory is
+outside the secret model and a kernel's code is not held to constant
+time (#1636). `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
 `gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
 type. The checker types the call against the kernel's parameters, and
@@ -3606,6 +3649,9 @@ with the first sentence of its documentation:
 - `prelude`: The prelude is imported into every package without a name.
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
+- `quantum/backend`: Provider-neutral shot execution of the deox OpenQASM 3 circuit profile, with capability checks, validated counts and a bounded local adapter.
+- `quantum/owned`: Move-only ownership of a simulated quantum register.
+- `quantum/qasm`: OpenQASM 3.0 interchange for quantum.Circuit.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.
@@ -4380,13 +4426,18 @@ its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
 Since #1480 an `io.Error` is a struct, `Error{ kind: Kind, op: string,
-path: string }`: its kind is the enum above, `io.Kind`, and the
-operation and the path or address it went wrong on, as the call was
-given them, which `message()` puts before the kind's words, "open
-/nope/missing.txt: not found". A match asks `e.kind`, two errors are
-compared by their kinds, and `io.Error.not_found()`, `permission()`,
-`cancelled()`, `other(code)` and `data(why)` make one that names
-neither. deox fix rewrites what was written against the enum.
+path: string, to: string }`: its kind is the enum above, `io.Kind`,
+and the operation and the path or address it went wrong on, as the
+call was given them, which `message()` puts before the kind's words,
+"open /nope/missing.txt: not found". A call of two paths, `rename` or
+`hard_link`, has its source in `path` and its destination in `to`,
+which is "" for every other call; the message shows both, quoting
+each when either holds a space or anything a path is quoted for. A
+match asks `e.kind`, two errors are compared by their kinds, and
+`io.Error.not_found()`, `permission()`, `cancelled()`, `other(code)`
+and `data(why)` make one that names neither. deox fix rewrites what
+was written against the enum, and a literal or a pattern written
+before `to` was added: `to: ""` in a literal, `to: _` in a pattern.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second
@@ -5577,8 +5628,10 @@ later steps.
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
-  figures are those of the program, and the LLVM backend's builds do
-  not change with the mode. The level is in the flags and so in every
+  figures are those of the program. The LLVM backend's `build` and
+  `run` are `-O2` in either mode; its `test` is `-O1`, or `-O2` for a
+  release test, so that a release test runs the code a release build
+  ships. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
   build, nor the reverse. A release build's panic names the fault;
   a fast or `-g` build also gives the values and the place, as
@@ -5598,7 +5651,8 @@ later steps.
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
   `deox clean` removes the cached objects, executables, script keys,
-  debug sources and unpacked standard library, and with `-modcache` the fetched
+  debug sources, unpacked standard library and what a build learned of
+  the C compiler, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats
@@ -5836,8 +5890,14 @@ later steps.
   the call. And it lists each function whose result is a part of a
   parameter by its body with nothing written (#608 step 11), hinted
   `borrow` before its result type, the line saying `-> borrow T from
-  p` and the return that decided it. Nothing written is shown. The copy of a shared buffer on
-  its first change is not shown yet.
+  p` and the return that decided it. It shows what a `let` decides:
+  the first change of a list, a map, a set or a string copied from
+  a place that still holds it, where its shared buffer is copied
+  whole, hinted `copies` there (a mutable borrow passed on "may"
+  copy it, where the callee first writes); a `let` of a `shared T`
+  taken from another name, hinted `shares`, a copy of the handle that
+  reaches the one object; and a `let` of a call's lent result, hinted
+  `lent from`, for which no count is taken. Nothing written is shown.
 - **Debugging** (`deox build -g`, C backend). The generated C carries
   `#line` directives, so gdb and lldb see the `.dx` source: `break
   main.dx:12` stops there, `next` and `step` move by source statement,
@@ -6005,6 +6065,12 @@ later steps.
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
   it did so.
+  *The scheduler.* `DEOX_SCHED_STATS=1` makes the program print to
+  standard error, when it ends, by a panic too, each worker's yields
+  while it looks for work, its attempts to steal from another worker's
+  queue and the steals that took a task, its parks and the wake-ups that
+  ended them, and the wake signals sent. Off, as by default, each
+  counted event costs a load and a predicted branch.
 - **Valgrind.** A program runs under `valgrind` as any C program does,
   release or debug: the runtime registers every task stack with it
   (its client requests, a few instructions that do nothing outside
@@ -6711,6 +6777,10 @@ waits for its tasks. Written before it, it runs after that wait.
   has run; a tuple and an array drop their elements first to last; a
   `List` its elements first to last; an enum the fields of the variant
   it holds, in order.
+- A closure's environment drops what it captured in capture order: the
+  order in which the closure's body first names each capture, whatever
+  the order they were declared in. So `fn() => use(c) + use(a)` drops
+  `c`, then `a`.
 - An assignment drops the value it replaces when the assignment
   happens, after the right side is evaluated.
 - `let _ = e` and a `_` in a destructuring pattern drop what they match

@@ -177,6 +177,7 @@ func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
 			c.errorf(e.At, "cannot convert %s to %s; a struct is built from its fields: %s{ ... }", x.typ, t, t)
 		default:
 			c.errorf(e.At, "cannot convert %s to %s; x as %s converts a number, or a named type declared over %s", x.typ, t, t, t)
+			c.needsConversion(t, x.typ)
 		}
 		return c.invalidOp(e.At)
 	}

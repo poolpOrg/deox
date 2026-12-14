@@ -12,7 +12,7 @@ fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 struct Conn {
     buf: string
     current: Option[Noisy]
-    next: Option[ref mut Conn]
+    next: Option[shared Conn]
     left: Noisy
     right: Noisy
     hits: int
@@ -51,8 +51,8 @@ fn main() {
     println(f"replaced {prev.name}")
 
     // Through a ref mut handle, and a handle moved out of an object.
-    let h = ref mut conn(30)
-    h.next = Some(ref mut conn(40))
+    let h = shared conn(30)
+    h.next = Some(shared conn(40))
     swap(&h.left, &h.right)
     let taken = h.current.take() or noisy(0)
     let rest = h.next.take()

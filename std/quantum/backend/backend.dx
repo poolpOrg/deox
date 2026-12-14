@@ -1,0 +1,244 @@
+// Provider-neutral shot execution of the deox OpenQASM 3 circuit profile,
+// with capability checks, validated counts and a bounded local adapter.
+
+import "quantum"
+import "quantum/qasm"
+import "math/random"
+
+/// The exact interchange profile required from adapters: arbitrary u3 and
+/// gphase, positive controls on any wires, indexed measurement, and the
+/// optional dynamic features advertised in Capabilities. See docs/quantum.md.
+pub const profile: string = "deox.openqasm3.v1"
+
+/// Failure before execution, from an adapter, or in its returned counts.
+pub enum Error {
+    /// A malformed argument or inconsistent advertised limits.
+    Invalid(string)
+    /// The target cannot implement a requested feature or resource bound.
+    Unsupported(string)
+    /// OpenQASM interchange failed.
+    Interchange(qasm.Error)
+    /// Adapter-specific execution failure. No automatic retry is performed.
+    Execution(string)
+    /// The response violates the shot-count contract.
+    Response(string)
+}
+
+/// A description of the failed operation.
+pub fn (e: Error) message() -> string {
+    return match e {
+        Invalid(s)     => f"backend: invalid: {s}"
+        Unsupported(s) => f"backend: unsupported: {s}"
+        Interchange(e) => e.message()
+        Execution(s)   => f"backend: execution: {s}"
+        Response(s)    => f"backend: response: {s}"
+    }
+}
+
+/// An adapter's promises, including any transpilation it performs. The
+/// profile requires arbitrary supported controls on any wires; advertising
+/// it is not merely a claim that the device accepts some OpenQASM syntax.
+pub struct Capabilities {
+    /// Must equal profile; other versions are rejected.
+    pub profile: string
+    /// Maximum quantum wires, from 1 through 30.
+    pub max_qubits: int
+    /// Maximum classical bits, from 0 through 30.
+    pub max_bits: int
+    /// Maximum positive shot count per execution.
+    pub max_shots: int
+    /// Maximum native input operations (export may emit twice as many).
+    pub max_operations: int
+    /// Maximum encoded source bytes.
+    pub max_source_bytes: int
+    /// Maximum positive controls on a native gate, from 0 through 29.
+    pub max_controls: int
+    /// Whether reset is supported.
+    pub reset: bool
+    /// Whether any non-measurement operation may follow a measurement.
+    pub mid_measurement: bool
+    /// Whether one-bit classical gate conditions are supported.
+    pub feed_forward: bool
+    /// Whether an explicit reproducible simulator seed is accepted.
+    pub seeded: bool
+}
+
+/// Immutable request prepared after checking capabilities. Adapters get
+/// QASM and metadata, not a simulator state or physical qubit handles.
+pub struct Request {
+    source: string
+    qubits: int
+    bits: int
+    shots: int
+    operations: int
+    controls: int
+    reset: bool
+    mid: bool
+    feed: bool
+    seed: u64?
+}
+
+/// The OpenQASM source to submit or transpile.
+pub fn (r: Request) source() -> string => r.source
+/// The interchange profile version.
+pub fn (r: Request) profile() -> string => profile
+/// Number of input quantum wires.
+pub fn (r: Request) qubits() -> int => r.qubits
+/// Number of little-endian classical output bits.
+pub fn (r: Request) classical_bits() -> int => r.bits
+/// Number of independent executions from zero.
+pub fn (r: Request) shots() -> int => r.shots
+/// Optional reproducible simulator seed; never silently ignored.
+pub fn (r: Request) seed() -> u64? => r.seed
+/// Number of native input operations, before QASM decomposition.
+pub fn (r: Request) operations() -> int => r.operations
+
+/// One nonzero histogram entry. outcome is packed classical bits, with
+/// c[0] least significant. Counts are integers, not quasi-probabilities.
+pub struct Count {
+    /// Packed classical outcome, in 0..2^classical_bits.
+    pub outcome: int
+    /// Positive number of shots with this outcome.
+    pub count: int
+}
+
+/// A synchronous adapter. Its implementation owns authentication, device
+/// selection, routing, native gate synthesis, timeout and job lifecycle.
+/// execute calls run once and does not retry failures or submit extra shots.
+pub interface Driver {
+    /// Current limits and supported semantics; must not submit a job.
+    fn capabilities() -> Capabilities
+    /// Execute a prepared request, returning one entry per observed outcome.
+    /// Direct callers should use execute; adapters can call validate_request
+    /// to defend against requests prepared for a different target.
+    fn run(mut, request: Request) -> Result[List[Count], Error]
+}
+
+fn check_caps(c: Capabilities) -> Result[(), Error] {
+    if c.profile != profile { return Err(Unsupported("interchange profile")) }
+    if c.max_qubits < 1 || c.max_qubits > 30 || c.max_bits < 0 || c.max_bits > 30 || c.max_shots < 1 || c.max_operations < 0 || c.max_source_bytes < 0 || c.max_controls < 0 || c.max_controls > 29 {
+        return Err(Invalid("capability bounds"))
+    }
+    return Ok(())
+}
+
+fn check_requirements(r: Request, c: Capabilities) -> Result[(), Error] {
+    check_caps(c)?
+    if r.qubits < 1 || r.qubits > 30 || r.bits < 0 || r.bits > 30 || r.shots < 1 || r.operations < 0 { return Err(Invalid("request bounds")) }
+    if r.qubits > c.max_qubits || r.bits > c.max_bits || r.shots > c.max_shots || r.operations > c.max_operations || r.controls > c.max_controls { return Err(Unsupported("register, shot, operation or control limit")) }
+    if r.reset && !c.reset { return Err(Unsupported("reset")) }
+    if r.mid && !c.mid_measurement { return Err(Unsupported("mid-circuit measurement")) }
+    if r.feed && !c.feed_forward { return Err(Unsupported("classical feed-forward")) }
+    if r.seed != None && !c.seeded { return Err(Unsupported("explicit simulator seed")) }
+    return Ok(())
+}
+
+/// Check a prepared request against this target, including its text bound.
+/// This does not submit, transpile, or contact a service.
+pub fn validate_request(r: Request, c: Capabilities) -> Result[(), Error] {
+    check_requirements(r, c)?
+    if r.source == "" { return Err(Invalid("empty source")) }
+    if r.source.len() > c.max_source_bytes { return Err(Unsupported("source byte limit")) }
+    return Ok(())
+}
+
+/// Validate native circuit requirements before encoding an immutable QASM
+/// request. No operation contacts a provider. None leaves seed selection to
+/// the adapter; an explicit seed requires advertised support.
+pub fn prepare(circuit: quantum.Circuit, shots: int, seed: u64?, caps: Capabilities) -> Result[Request, Error] {
+    let mut r = Request{ source: "", qubits: circuit.qubits(), bits: circuit.classical_bits(), shots: shots, operations: circuit.operations().len(), controls: 0, reset: false, mid: false, feed: false, seed: seed }
+    let mut measured = false
+    for op in circuit.operations() {
+        match op {
+            Apply(_, _, mask) => {
+                let mut count = 0
+                for wire in 0..30 { if mask & ((1 as int) << wire) != 0 { count += 1 } }
+                if count > r.controls { r.controls = count }
+                if measured { r.mid = true }
+            }
+            Measure(_, _)     => measured = true
+            Reset(_)          => { r.reset = true; if measured { r.mid = true } }
+            If(_, _, _, _)    => { r.feed = true; if measured { r.mid = true } }
+        }
+    }
+    check_requirements(r, caps)?
+    r.source = match qasm.encode(circuit, caps.max_source_bytes) {
+        Ok(text) => text
+        Err(e)   => return Err(Interchange(e))
+    }
+    return Ok(r)
+}
+
+/// Validate counts before returning them to a caller. Reject duplicates,
+/// zero/negative counts, out-of-range outcomes, and totals unequal to shots.
+/// Sums are checked by subtraction, without overflowing on hostile counts.
+pub fn validate_counts(r: Request, counts: []Count) -> Result[(), Error] {
+    if r.bits < 0 || r.bits > 30 || r.shots < 1 { return Err(Invalid("result metadata")) }
+    if counts.len() > r.shots { return Err(Response("too many entries")) }
+    let mut seen = [int]{}
+    let mut remaining = r.shots
+    let outcomes = (1 as int) << r.bits
+    for entry in counts {
+        if entry.outcome < 0 || entry.outcome >= outcomes { return Err(Response("outcome out of range")) }
+        if entry.count <= 0 || entry.count > remaining { return Err(Response("invalid count or total")) }
+        if seen.contains(entry.outcome) { return Err(Response("duplicate outcome")) }
+        seen.insert(entry.outcome)
+        remaining -= entry.count
+    }
+    if remaining != 0 { return Err(Response("total differs from requested shots")) }
+    return Ok(())
+}
+
+/// Check capabilities, prepare QASM, invoke the adapter exactly once, then
+/// validate its complete histogram. There is no implicit measurement,
+/// retry, network call or remote credential handling in this wrapper.
+pub fn execute[T: Driver](driver: mut T, circuit: quantum.Circuit, shots: int, seed: u64?) -> Result[List[Count], Error] {
+    let request = prepare(circuit, shots, seed, driver.capabilities())?
+    let counts = driver.run(request)?
+    validate_counts(request, counts[..])?
+    return Ok(counts)
+}
+
+/// Local reference adapter which parses the transmitted QASM before each
+/// execution. It models ideal states only, without noise or device routing.
+pub struct Simulator {
+    caps: Capabilities
+    max_state_bytes: int
+}
+
+/// Construct a local adapter with caller-selected limits. The raw amplitude
+/// budget must fit max_qubits; allocator, QASM, circuit and histogram storage
+/// are additional. Absent a seed, this adapter uses zero reproducibly.
+pub fn simulator(caps: Capabilities, max_state_bytes: int) -> Result[Simulator, Error] {
+    check_caps(caps)?
+    if max_state_bytes < 0 || ((1 as int) << caps.max_qubits) > max_state_bytes / 16 { return Err(Invalid("simulator state byte budget")) }
+    return Ok(Simulator{ caps: caps, max_state_bytes: max_state_bytes })
+}
+
+/// The configured limits.
+pub fn (s: Simulator) capabilities() -> Capabilities => s.caps
+
+/// Parse the request's QASM and accumulate a sparse histogram. Input
+/// operations may expand during export, so decoding is bounded by source
+/// bytes (every instruction requires at least one byte), not input count.
+pub fn (s: mut Simulator) run(request: Request) -> Result[List[Count], Error] {
+    validate_request(request, s.caps)?
+    let c = match qasm.decode(request.source, s.caps.max_source_bytes, request.source.len()) {
+        Ok(c)  => c
+        Err(e) => return Err(Interchange(e))
+    }
+    if c.qubits() != request.qubits || c.classical_bits() != request.bits { return Err(Invalid("source register metadata")) }
+    let mut rng = random.seed(request.seed or 0)
+    let mut counts = [int, int]{}
+    let mut order = [int][]
+    for _ in 0..request.shots {
+        let mut state = quantum.basis_zero(c.qubits(), s.max_state_bytes)
+        let outcome = c.run(&state, &rng)
+        if !counts.contains(outcome) { order.push(outcome) }
+        let count = counts.get(outcome) or 0
+        counts.insert(outcome, count + 1)
+    }
+    let mut result = [Count][]
+    for outcome in order { result.push(Count{ outcome: outcome, count: counts.get(outcome) or 0 }) }
+    return Ok(result)
+}

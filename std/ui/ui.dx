@@ -722,12 +722,12 @@ struct Lift[A, B] {
     f: fn(A) -> B
 }
 
-fn map_attr[A, B](a: Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
+fn map_attr[A, B](a: Attr[A], lift: shared Lift[A, B]) -> Attr[B] {
     let Attr{ kind, name, value, handler } = a
     let h: Option[Handler[B]] = match own handler {
         Some(Send(m))   => Some(Handler.Send(m: lift.f(m)))
         Some(Text(g))   => {
-            let l = lift.copy()
+            let l = lift
             Some(Handler.Text(f: fn(s: string) => l.f(g(s))))
         }
         Some(Key(k, m)) => Some(Handler.Key(key: k, m: lift.f(m)))
@@ -737,7 +737,7 @@ fn map_attr[A, B](a: Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
     return Attr[B]{ kind: kind, name: name, value: value, handler: h }
 }
 
-fn map_node[A, B](node: Node[A], lift: ref Lift[A, B]) -> Node[B] {
+fn map_node[A, B](node: Node[A], lift: shared Lift[A, B]) -> Node[B] {
     let Node{ tag, text, key, attrs, children } = node
     let mut mapped = List[Attr[B]].with_capacity(attrs.len())
     for a in attrs.into_iter() { mapped.push(map_attr(a, lift)) }
@@ -749,7 +749,9 @@ fn map_node[A, B](node: Node[A], lift: ref Lift[A, B]) -> Node[B] {
 /// node with every message its handlers send passed through f: a child
 /// component's tree, of messages of its own, made one of its parent's.
 /// The elements, attributes, texts and keys are node's.
-pub fn map[A, B](node: Node[A], f: fn(A) -> B) -> Node[B] => map_node(node, ref Lift[A, B]{ f: f })
+pub fn map[A, B](node: Node[A], f: fn(A) -> B) -> Node[B] {
+    return map_node(node, shared Lift[A, B]{ f: f })
+}
 
 // ---------------------------------------------------------------------
 // The common elements

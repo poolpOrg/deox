@@ -340,7 +340,18 @@ Each step stands alone, with its own test:
    `PT_GNU_STACK` that is not executable and an import of
    `__stack_chk_fail`, and runs it and a `-hardening=off` build;
    `TestHardenAttrs` checks the attributes and that only
-   `HardenFlags`' protector is the one for arrays. Not checked here:
+   `HardenFlags`' protector is the one for arrays. clang's driver takes
+   `-fstack-protector` as the larger of it and its own default, and a
+   clang built with the strong one as default (clang 23 on Arch Linux)
+   gave the IR and the units it compiled `sspstrong`, so the units'
+   level is also named to clang's compiler, `-Xclang -stack-protector
+   -Xclang 1`, wherever clang compiles them: the IR, the C unit it
+   links as bitcode, and a unit of `CC=clang` (`clangProtector`,
+   #1658), whose `--version` is asked once per compiler, the answer
+   kept in the cache's `cc` directory under the compiler's path, size
+   and time (`isClang`); gcc keeps `-fstack-protector` as asked, and a later
+   `-fno-stack-protector` or `-fstack-protector-strong` still wins.
+   `TestClangProtector` checks both. Not checked here:
    a link for every other hosted target, left to CI's cross jobs, and
    a measurement on amd64, which this machine runs only under
    emulation.

@@ -15,7 +15,7 @@ fn through_param(m: M) {
     m.a.name = "x"  // ERROR "cannot assign through m: it is immutable"
 }
 
-fn through_local(h: ref mut M) {
+fn through_local(h: shared M) {
     let b = h.a
     b.name = "x"  // ERROR "cannot assign through b: it is immutable"
     let e = h.list[0]

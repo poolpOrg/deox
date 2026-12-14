@@ -191,7 +191,7 @@ fn pushes(xs: mut List[int]) {
 struct Cell { v: u64 }
 
 @nopanic
-fn handle(c: ref mut Cell) -> u64 {
+fn handle(c: shared Cell) -> u64 {
     return c.v                                      // ERROR "handle is @nopanic, but it reaches c.v through a ref mut handle, whose borrow count panics on a conflict"
 }
 

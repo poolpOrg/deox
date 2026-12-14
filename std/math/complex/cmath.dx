@@ -54,7 +54,7 @@ fn finite(x: float) -> bool => !math.is_nan(x) && !math.is_inf(x)
 
 /// The modulus |z|, by hypot, so without overflow in the squares; an
 /// infinity when a part is one, even beside a NaN.
-pub fn abs[T: floating](z: Complex[T]) -> T => abs64(wide(z)) as T
+@noalloc @noblock pub fn abs[T: floating](z: Complex[T]) -> T => abs64(wide(z)) as T
 
 /// The argument of z, atan2(im, re), within -pi..=pi: the sign of a
 /// zero imaginary part decides the side of the cut along the negative
@@ -65,7 +65,7 @@ pub fn arg[T: floating](z: Complex[T]) -> T => math.atan2(z.im as float, z.re as
 pub fn polar[T: floating](z: Complex[T]) -> (T, T) => (abs(z), arg(z))
 
 /// The complex number of modulus r and argument phi.
-pub fn rect[T: floating](r: T, phi: T) -> Complex[T] => narrow(rect64(r as float, phi as float))
+@noalloc @noblock pub fn rect[T: floating](r: T, phi: T) -> Complex[T] => narrow(rect64(r as float, phi as float))
 
 /// Whether either part is a NaN.
 pub fn is_nan[T: floating](z: Complex[T]) -> bool {
@@ -78,7 +78,7 @@ pub fn is_inf[T: floating](z: Complex[T]) -> bool {
 }
 
 /// Whether both parts are finite.
-pub fn is_finite[T: floating](z: Complex[T]) -> bool {
+@noalloc @noblock pub fn is_finite[T: floating](z: Complex[T]) -> bool {
     return finite(z.re as float) && finite(z.im as float)
 }
 

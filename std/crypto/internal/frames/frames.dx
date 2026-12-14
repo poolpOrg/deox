@@ -1,0 +1,170 @@
+// What a cryptographic operation leaves in the dead stack below it, as
+// the packages' frame tests read it (#1760): the address under a test's
+// frame where the frames of its calls lie (here), the 64 KiB under it
+// zeroed (clear) and read (take), the 16-byte pieces of a key, a keyed
+// state or a plaintext found there and how deep (pieces), a row of them
+// printed for testrun to collect (row), and a control that the read sees
+// both the first bytes under the test's frame and the deep end (control).
+//
+// The read copies into a static array by a loop, so that nothing but
+// take's own frame and, in a fast build, the calls its loop makes, is
+// written under the test's frame before it is read: a copy made through
+// a call that allocates had that call's frames lie over the top of what
+// it read (#1747). How far down that reaches depends on the build, so
+// control measures it: the shallowest of its marks the read sees.
+
+import "crypto/subtle"
+import "ffi"
+import "strings"
+
+/// The 64 KiB of the stack below an address, as take read it last.
+let mut snap: [8192]u64 = [8192]u64{}
+
+/// The address of a local of a frame of its own: below the caller's
+/// frame, where the frames of the calls the caller makes lie.
+@noinline
+pub fn here() -> int {
+    let mut a = [16]u8{}
+    a[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&a[0]) }
+    return at + 16
+}
+
+/// Zeroes the 64 KiB of stack below the caller's frame, so that what a
+/// read finds there is what came after.
+@noinline
+pub fn clear() {
+    let mut z = [65536]u8{}
+    z[0] = 1
+    subtle.wipe(&z)
+}
+
+/// Reads the 64 KiB below at into the static array, the deep end first.
+@noinline
+pub fn take(at: int) {
+    for i in 0..8192 { unsafe { snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+}
+
+/// What take read last, as bytes: the deep end first.
+pub fn taken() -> string {
+    let mut at: int = 0
+    unsafe { at = ffi.address[u64](&snap[0]) }
+    return ffi.string_from(ffi.ptr_at[ffi.c_void](at), 65536)
+}
+
+/// The 16-byte pieces of what that are not all zero, found in left: how
+/// many, and how deep the deepest lies below the top of left.
+pub fn pieces(left: string, what: string) -> (int, int) {
+    let mut n = 0
+    let mut deep = 0
+    let mut i = 0
+    while i + 16 <= what.len() {
+        let piece = what[i..i + 16]
+        if !zero(piece) {
+            if let Some(j) = strings.index(left, piece) {
+                n += 1
+                if left.len() - j > deep { deep = left.len() - j }
+            }
+        }
+        i += 16
+    }
+    return (n, deep)
+}
+
+fn zero(s: string) -> bool {
+    for i in 0..s.len() { if s[i] != 0 { return false } }
+    return true
+}
+
+/// Prints one row for testrun: `FRAMES op: name n name n ... deepest d`,
+/// the pieces of each of whats found in left, under its name.
+pub fn row(op: string, left: string, names: List[string], whats: List[string]) {
+    let mut line = f"FRAMES {op}:"
+    let mut deepest = 0
+    for k in 0..names.len() {
+        let (n, d) = pieces(left, whats[k])
+        line.push(f" {names[k]} {n}")
+        if d > deepest { deepest = d }
+    }
+    println(f"{line} deepest {deepest}")
+}
+
+/// n bytes of noise from seed, the same for the same seed.
+pub fn noise(seed: u32, n: int) -> string {
+    let mut sb = ""
+    let mut x = seed
+    for _ in 0..n {
+        x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
+        sb.push_byte(u8.truncate(x >> 24))
+    }
+    return sb
+}
+
+/// What a read of the 64 KiB below at sees of a plain function's frame,
+/// which holds no secret and so is not scrubbed: whether it sees a mark
+/// at the deep end of a 4 KiB array, and the depth, in bytes under the
+/// array's shallow end, of the shallowest of 32 marks laid every 32
+/// bytes over that end's first 1 KiB that it sees, or -1 for none: the
+/// read's blind zone, which take's own frame makes. The caller passes
+/// its own here().
+pub fn control(at: int) -> (bool, int) {
+    clear()
+    let deep = noise(0xC0A7, 64)
+    let mut marks: List[string] = []
+    for k in 0..32 { marks.push(noise(0xC100 + u32.truncate(k), 16)) }
+    let mut want: u8 = 0
+    for i in 0..64 { want = u8.wrapping_add(want, deep[i]) }
+    for k in 0..32 {
+        for i in 0..16 { want = u8.wrapping_add(want, marks[k][i]) }
+    }
+    let got = leave(deep, marks)
+    take(at)
+    let left = taken()
+    if got != want { panic("frames: the control's sum") }
+    let mut shallowest = -1
+    for k in 0..32 {
+        if strings.contains(left, marks[k]) {
+            shallowest = 32 * k + 16
+            break
+        }
+    }
+    return (strings.contains(left, deep), shallowest)
+}
+
+// Copies v into the deep end of a 4 KiB array of its frame and the 16
+// bytes of marks[k] to 32 k + 16 bytes under its shallow end, and
+// returns the sum of all of them.
+@noinline
+fn leave(v: string, marks: List[string]) -> u8 {
+    let mut a = [4096]u8{}
+    for i in 0..64 { a[i] = v[i] }
+    for k in 0..32 {
+        for i in 0..16 { a[4096 - 32 * k - 16 + i] = marks[k][i] }
+    }
+    // Everything read by a call the compiler does not fold in, so that
+    // all of the bytes are stored.
+    return marked(a[..])
+}
+
+@noinline
+fn marked(a: []u8) -> u8 {
+    let mut x: u8 = 0
+    for i in 0..64 { x = u8.wrapping_add(x, a[i]) }
+    for k in 0..32 {
+        for i in 0..16 { x = u8.wrapping_add(x, a[4096 - 32 * k - 16 + i]) }
+    }
+    return x
+}
+
+/// Runs control from the caller's here(), prints what it saw for
+/// testrun (`CONTROL deep true blind N`), and panics where the read does
+/// not see the deep end of the plain function's frame, or sees none of
+/// it in the first 512 bytes under its shallow end: a read that blind
+/// would hide what an operation left right under the caller.
+pub fn check(at: int) {
+    let (deep, blind) = control(at)
+    println(f"CONTROL deep {deep} blind {blind}")
+    if !deep { panic("the control: the deep end of a plain function's frame is not seen") }
+    if blind < 0 || blind > 512 { panic(f"the control: the read is blind to the first {blind} bytes below the caller's frame, or to all of its first 1 KiB (-1)") }
+}

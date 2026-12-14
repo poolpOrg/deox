@@ -244,7 +244,7 @@ func (l *llGen) noPanicCall(fn *types.Func) string {
 		return ""
 	}
 	ip := l.intptr()
-	l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
+	l.declare("dx_stack_mask", "@dx_stack_mask = external hidden global "+ip)
 	l.declare("dx_stack_remaining", "declare i64 @dx_stack_remaining()")
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
 	probe := l.allocaPlain("i8", 1, "np.probe")

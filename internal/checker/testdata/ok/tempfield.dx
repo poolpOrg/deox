@@ -23,7 +23,7 @@ struct Pair[T] {
 
 struct Guard {
     name: string
-    log: ref mut List[string]
+    log: shared List[string]
 }
 
 fn (g: own Guard) drop() => g.log.push(f"drop {g.name}")
@@ -95,10 +95,10 @@ fn field_then_try(n: int) -> Option[string] {
 
 fn into(s: string) -> int => s.len()
 
-fn of_guard(log: ref mut List[string]) -> string {
+fn of_guard(log: shared List[string]) -> string {
     // A type with a destructor is not taken apart: its field is a
     // borrow of the temporary, copied to be kept.
-    return Guard{ name: "g", log: log.copy() }.name
+    return Guard{ name: "g", log: log }.name
 }
 
 fn main() {
@@ -135,7 +135,7 @@ fn main() {
     // Read and not kept: the temporary is dropped whole.
     let q = make(5).body.len() + make(1).status as int
     println(f"{body} {n} {xs[0]} {o.name} {o.tags[0]} {p} {count} {q}")
-    let log = ref mut [string][]
-    let r = of_guard(log.copy())
+    let log = shared [string][]
+    let r = of_guard(log)
     println(f"{r} {log.len()} {log.get(0) or "-"}")
 }

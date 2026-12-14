@@ -35,7 +35,7 @@ they are an enum and not a status code with magic values.
 ```dx part=code/14_urlcheck.dx
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
-    let text = os.read_file(path).wrap(f"reading {path}")?
+    let text = os.read_file(path).wrap("reading the list of URLs")?
     let mut urls = [string][]
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
@@ -46,11 +46,13 @@ fn read_list(path: string) -> Result[List[string], Error] {
 }
 ```
 
-`os.read_file` returns a `Result[string, io.Error]`. `.wrap(...)` turns
-the error into the boxed `Error` with a sentence of context, and `?`
-returns it. Run against a file that is not there, the program prints
-`error: reading urls.txt: not found` and exits with status 1, with no
-more code than this.
+`os.read_file` returns a `Result[string, io.Error]`, whose message
+already names the call and the path, `read urls.txt: not found`.
+`.wrap(...)` turns the error into the boxed `Error` with a sentence of
+context, what the read was for, and `?` returns it. Run against a file
+that is not there, the program prints `error: reading the list of
+URLs: read urls.txt: not found` and exits with status 1, with no more
+code than this.
 
 ## One check
 
@@ -202,7 +204,7 @@ echo 'http://127.0.0.1:1/' > urls.txt
 ```
 
 ```text
-{"checked":1,"failed":1,"results":[{"error":"http: Connection refused","millis":0,"ok":false,"url":"http://127.0.0.1:1/"}]}
+{"checked":1,"failed":1,"results":[{"error":"http: dial 127.0.0.1:1: Connection refused","millis":0,"ok":false,"url":"http://127.0.0.1:1/"}]}
 ```
 
 ## Testing it without the network
@@ -273,7 +275,7 @@ http://site/: 200
 http://site/moved: 200
 http://site/missing: 404
 http://site/slow: timeout
-http://127.0.0.1:1/: http: Connection refused
+http://127.0.0.1:1/: http: dial 127.0.0.1:1: Connection refused
 5 checked, 3 failed
 ```
 

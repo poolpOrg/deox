@@ -265,7 +265,7 @@ fn main() {
     bins[0] = [int][]
     bins[0].push(1)
     println(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
-    let h = ref mut Matrix.of(1, 2, [0.5, 0.25])
+    let h = shared Matrix.of(1, 2, [0.5, 0.25])
     h[0, 1] = 9.0
     h[0, 0] *= 4.0
     println(f"{h[0, 0]} {h[0, 1]}")

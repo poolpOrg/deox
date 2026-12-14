@@ -172,9 +172,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   `x25519`. Valgrind's CPU has no VAES and no AVX-512, so
   `TestCtMsan` runs the same tests under MemorySanitizer on the real
   CPU, with a leak planted in a wide AES kernel that must be reported.
-  CI's `ct-msan` job runs it on runners with VAES and no AVX-512: it
-  checks the 256-bit kernels of AES-GCM, ChaCha20 and Poly1305
-  (docs/secrets.md, "The wide kernels on the real CPU").
+  CI's `ct-msan` job runs it twice, as the CPU is and under
+  `DEOX_CPU=-avx512`, so that a CPU with AVX-512 and VAES checks both
+  widths of the wide kernels (docs/secrets.md, "The wide kernels on the
+  real CPU"). On every push to main (a push that changes only prose
+  runs no job of ci.yml), it runs on the local runners,
+  whose CPUs have them, and checks both, or fails. On a pull request it
+  runs, when the pull request touches what it checks, on GitHub's
+  hosted runners: the 256-bit width on a CPU with VAES,
+  which every hosted runner sampled on 2026-12-14 had, and the 512-bit
+  width when the runner has AVX-512, as eleven of twelve sampled had.
+  The job's log says which, in its "AES-GCM widths checked:" line or its
+  warning.
 - **Fuzzing.** The `@fuzz` functions in the `fuzz_test.dx` of
   thirteen packages, with their corpora under `testdata/fuzz`: the
   parsers of `x509`, `pkey`, `password` and `bcrypt` never panic and
@@ -237,11 +246,46 @@ By promise, the timing tests in the table. Beyond them, by kind:
   no promise about the stack. The scrub runs where a function that holds a secret
   returns to one that holds none, not after each call it makes: a
   function that holds a cipher by value, in a local or a parameter, is
-  a holder itself, so what each `seal` or `open` it calls leaves below
-  it stays until that function returns. A loop that keeps one for a
-  connection's life keeps that residue as long, as it keeps a moved
-  secret's copies (#1509); one that holds the cipher by `ref`, as QUIC
-  does, is scrubbed after each call.
+  a holder itself, so what the cipher's own methods leave below it, in
+  its frame and theirs, stays until that function returns. AES-GCM's
+  main kernels (`seal512`, `open512`, `seal256`, `open256`) are the
+  exception: the dispatch that calls them holds no secret, so their
+  frames are zeroed after each call whoever holds the cipher (#1520).
+  The tail kernel (`tail512`, a message's last 1 to 511 bytes) is not:
+  its dispatch holds a secret, so its frame waits, as the cipher
+  methods' do, for the holder's return.
+  A loop that keeps a cipher for a connection's life keeps the rest of
+  that residue as long. A moved secret leaves no copy behind it in the
+  moves tested, the eight of `TestSecretMoveLeavesNothing`, a value
+  received from a channel or picked by `select` since #1738, and one
+  captured by a closure or a task since #1743: the
+  move wipes its source on both backends, and on the C backend at -O2
+  the temporaries and argument areas it went through are wiped or
+  never made (#1509, #1725, docs/secrets.md step 12); what a C
+  compiler copies at -O0 stays as long as the rest. A secret-holding
+  value returned by value is written into a slot its caller owns,
+  wiped where the statement ends, on both backends: for a direct call
+  (#1688, #1705), and for one through a function value, a closure or
+  a method table (#1744 on C, #1725 under LLVM). A plain struct of
+  secrets passed through an interface method leaves no copy at -O2
+  since #1762, nor, since #1725's fourth group, the single copies one C
+  compiler kept at -O2: an `Option` passed by value under gcc, a
+  closure's argument and a generic under clang. A scalar secret,
+  travelling in registers, is not wiped copy by copy, and the scrub
+  takes it when the holder returns. One that holds the cipher in a `sync.Frozen`, as
+  QUIC does, is scrubbed after each call.
+  A closure that holds a secret is scrubbed where it returns, as a
+  function is (#1699): until it, on 2026-12-14, the scrub covered
+  declared functions only, and a callback through a function value, a
+  sort's comparator or a task's body left what it spilled when it
+  returned to code that holds none.
+  Until #1723, on 2026-12-14 (#1659), a task that parked inside a
+  function that holds a secret, at a channel receive, a sleep or any
+  wait, lost that function's scrub mark, one slot per thread, and at
+  its return the function zeroed only 16 KiB below itself, or less; in
+  a test of 32 rounds the mark was lost in 1 on one worker and in 17
+  under C and 25 under LLVM on four. Since #1723 the mark follows the
+  task and none is lost (docs/secrets.md, step 11).
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting
@@ -271,10 +315,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   Still not wiped: the copies of round keys and H's powers that the
   kernels other than the tail and the stitched ones take by value
   (`ctr512`, `ctr256`, the GHASH kernels, `gcm128`), until they take
-  `ref Keys` and `ref Powers` as those do; the round keys and the eight
-  powers that `seal256` and `open256`, which take both by reference,
-  copy into locals of their own, which the scrub clears when they
-  return, as they mark the stack (#1520), and nothing wipes before;
+  `Keys` and `Powers` by reference as those do; the round keys that `seal256`
+  and `open256`, which take both by reference, read once a call into
+  locals of their own, which nothing wipes and the scrub clears, as they
+  mark the stack, once the call returns to code that holds no secret
+  (#1520);
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
 - **AES-GCM's open after a forged tag can leave plaintext on the
@@ -285,41 +330,78 @@ By promise, the timing tests in the table. Beyond them, by kind:
   since #1381): the kernels wipe the block they decrypt into, but a
   vector the C compiler spills, or the four-block kernel's and the
   256-bit ones' frames, can keep some of it below the caller until it
-  is overwritten. #1387 is open on it.
-- **AES-GCM's key material below a call, in one debug build (#1520).**
-  Measured from a caller that holds the cipher by `ref`, as QUIC does,
-  so that each call is scrubbed, at 64, 255, 511, 1400 and 16384 bytes,
-  on every kernel a CPU can run: the 512-bit ones, the 256-bit ones
-  (VAES without AVX-512), the four-block one (AES-NI alone) and the
-  portable code. Every build of both backends leaves none of the round
-  keys, of H's powers or of the plaintext, but one: the C backend's
-  fast build, which `deox test` and `deox run` make, on the 512-bit
-  kernels. There, after a `seal` or a forged `open` of 511 bytes, 2
-  pieces of the round keys and 16 of H's powers lie 19 to 20 KB down,
-  from the tail kernel, which makes no mark; the `seal` leaves 31
-  pieces of its plaintext, every whole block of it, and the forged
-  `open` 4, in spills. `seal512`, `open512` and the 256-bit kernels,
-  whose frames lie deeper under their callers than the scrub's 1 KiB
-  slack, hold a byte of secret storage, so they
-  mark the stack and the scrub reaches them; marking the tail kernel too
-  would close that build's gap, at a cost per call from 256 bytes on not
-  yet measured, and is not done. `TestAesGcmFrames` (internal/testrun)
-  holds every build to this on amd64, logs what that one build leaves,
-  and fails once it leaves nothing, so that this exception is taken out
-  with it; on arm64 it logs its rows without asserting them.
-- **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
-  the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
-  `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run
-  there. They are checked by `@ct_test`, by review, and by `TestCtMsan`
-  on any machine with AVX-512 and VAES, with clang and its
-  MemorySanitizer runtime, from the repository's root:
+  is overwritten. #1387 is open on it. The heap keeps none of it:
+  `out` is reserved for the whole plaintext before the first block is
+  decrypted, so no append moves it, and the portable path, which
+  decrypts only an authentic message, zeroes the string it decrypts
+  into once it is appended (`TestAesGcmHeap`, internal/cgen).
+- **AES-GCM's key material below a call (#1520), closed.**
+  Measured from a caller that holds the cipher in a `sync.Frozen`, as
+  QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
+  16384 bytes, on every kernel a CPU can run: the 512-bit ones, the
+  256-bit ones (VAES without AVX-512), the four-block one (AES-NI
+  alone) and the portable code. Every build of both backends leaves
+  none of the round keys, of H's powers or of the plaintext. The C
+  backend's fast build on the 512-bit kernels was the exception, from
+  the tail kernel, which held the schedule only through its box and so
+  made no mark, until a function that reads a `@secret` field, through
+  a handle or a `sync.Frozen`'s `get()`, counted as one that holds a
+  secret (#608 step 12, part 9): every kernel now marks the stack, and
+  the scrub reaches its frame.
+  `TestAesGcmFrames` (internal/testrun) holds every build to this on
+  amd64; on arm64 it logs its rows without asserting them.
+  With clang 23.1 as the C compiler, the C backend's fast build, which
+  `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
+  H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
+  or a forged open of 64 or 255 bytes, found on 2026-12-14 where gcc
+  had been measured (#1752): the kernels that take key material in
+  public lane types, `gcm128` first, made no mark, and their frames
+  lay below the scrub's reach. They hold a secret now and mark their
+  own depth (#1761), and `TestAesGcmFrames` passes under clang 23 and
+  gcc 16 on both backends, fast and release; no clang but 23.1 is
+  measured, and CI runs it with gcc only so far. The same kernels of
+  Poly1305, POLYVAL and AES-GCM-SIV are marked on their frame sizes,
+  with no frame test yet (#1760).
+- **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
+  `ubuntu-24.04` runners (some, when the repository says so, on a
+  self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
+  whichever host the job lands on. Of twelve runs of one test job
+  sampled on 2026-12-14, eleven had AVX-512 and VAES (Xeon 6975P-C, Xeon
+  Platinum 8573C, EPYC 9V45 and 9V74) and one had no AVX-512 (an
+  EPYC 7763, which has VAES). Under MemorySanitizer (`TestCtMsan`, the
+  `ct-msan` job), both widths of the wide kernels, the 512-bit ones of
+  AES-GCM (`ctr512`, `seal512`, `ghash512`, `ctrle512`), ChaCha20
+  (`blocks16`) and Poly1305 (`poly8`) and their 256-bit ones, are
+  checked on every push to main (a push that changes only prose runs
+  no job of ci.yml): there it runs on the local
+  runners, whose CPUs have AVX-512, VAES and VPCLMULQDQ, runs the test as
+  the CPU is and under `DEOX_CPU=-avx512`, and fails on a runner without
+  them. On a pull request that touches them the job runs on GitHub's
+  hosted runners: the
+  256-bit width is checked on a CPU with VAES, which every hosted runner
+  sampled had, and the 512-bit width when the runner has AVX-512, which
+  is not promised for a given one. As code,
+  both run on every change that touches the kernels and on every push
+  to main: the `cpu-masks` job (ci.yml, scripts/test.sh's
+  `job_cpu_masks`) runs on the local runners, whose CPUs have every
+  feature, takes AVX-512 away, then VAES and VPCLMULQDQ, then every
+  feature, over the packages with kernels, and `TestCpuKernels` walks
+  each kernel's paths. A run's log says which ran: `TestAesGcmFrames` has a
+  `DEOX_CPU=-avx512` subtest only on a CPU with AVX-512 and VAES, and
+  `TestCtMsan` prints "this CPU has:". Both widths are checked too by
+  `@ct_test`, by review, and by `TestCtMsan` on a machine with the
+  width's CPU, with clang and its MemorySanitizer runtime, from the
+  repository's root:
 
   ```
   DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
   ```
 
-  where `TestCtMsan/planted` must pass, not skip. This is left out of CI
-  by choice.
+  where `TestCtMsan/planted`, the plant in `ctr512`, must pass, not
+  skip, on a CPU with AVX-512, and `TestCtMsan/planted256`, in
+  `ctr256`, on one with VAES and no AVX-512, or under
+  `DEOX_CPU=-avx512`. CI's `ct-msan` job runs both where its runner has
+  AVX-512, which on main it always does.
 - **One machine.** The timing figures of docs/assurance.md, step 6,
   are from one desktop with one backend. GitHub's shared runners are
   too noisy for `-ct`, and no quiet runner runs it.

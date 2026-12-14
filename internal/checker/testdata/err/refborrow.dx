@@ -17,7 +17,7 @@ struct Shelf {
 }
 
 struct Live {
-    buf: ref mut Buf
+    buf: shared Buf
 }
 
 fn (v: View) values() -> []i64 {

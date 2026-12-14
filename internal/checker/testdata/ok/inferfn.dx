@@ -106,7 +106,7 @@ fn main() {
     let one = either(Conn{ id: 11 }, true)
     let other = either(Conn{ id: 12 }, false)
     println(f"either {one[0].v.id} {other[0].v.id}")
-    let count = ref mut Count{ n: 1 }
+    let count = shared Count{ n: 1 }
     let counts = twice(count)
     counts.0.n += 1
     count.n += 1

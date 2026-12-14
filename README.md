@@ -205,7 +205,10 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   (`units.name` says one), and `literal`, the shapes a type takes a literal in.
 - **Quantum:** `quantum`, single-qubit gates and adjoints, state-vector simulation,
   controlled operations, circuits, seeded shots, QFT, phase estimation,
-  Grover search, bounded Shor factoring and computational-basis measurement.
+  Grover search, bounded Shor factoring and computational-basis measurement;
+  `quantum/qasm` imports and exports a bounded, phase-preserving OpenQASM 3 circuit subset,
+  and `quantum/backend` checks provider-neutral shot requests and counts, with
+  a local adapter that executes the serialized circuit.
 - **GPU:** `gpu`, a Vulkan device, buffers of device memory, and a
   SPIR-V module run over them (docs/gpu.md), and `tensor/device`, tensors
   on it that the gradient tape trains (docs/tensors.md).
@@ -270,6 +273,9 @@ tree-sitter grammar, are in [`editors/`](editors/README.md). They use
 `deox lsp`.
 
 ## More
+
+- [docs/quantum-safety.md](docs/quantum-safety.md): `quantum/owned` provides
+  move-only simulated registers, unitary program capabilities and checked effects.
 
 - [docs/implementation.md](docs/implementation.md): the layout of the
   repository and the status of each part, plus debugging, profiling,

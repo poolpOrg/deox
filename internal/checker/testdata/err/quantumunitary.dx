@@ -1,0 +1,23 @@
+import "quantum"
+import "quantum/owned"
+
+fn irreversible_builders() {
+    let mut u = quantum.unitary(2)
+    u.measure(0, 0)                      // ERROR "has no field or method measure"
+    u.reset(0)                           // ERROR "has no field or method reset"
+    u.if_apply(quantum.x(), 0, 0, true)  // ERROR "has no field or method if_apply"
+}
+
+fn unvalidated_program() {
+    let mut r = owned.zero(2, 1, 64)
+    let c = quantum.circuit(2, 2)
+    r.execute(c)  // ERROR "Unitary"
+    let mut u = quantum.unitary(2)
+    u.append(c)  // ERROR "Unitary"
+}
+
+fn replace_representation(u: mut quantum.Unitary) {
+    u.body = quantum.circuit(2, 2)  // ERROR "not exported"
+}
+
+fn main() { }

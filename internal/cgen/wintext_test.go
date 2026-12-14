@@ -3,6 +3,7 @@ package cgen
 import (
 	"bytes"
 	"fmt"
+	"github.com/poolpOrg/deox/internal/target"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -130,7 +131,7 @@ func buildWintext(t *testing.T) string {
 		}
 	}
 	bin := filepath.Join(dir, "harness")
-	if out, err := exec.Command("cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function", "-Werror", "-o", bin, filepath.Join(dir, "harness.c")).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Wno-unused-function", "-Werror", "-o", bin, filepath.Join(dir, "harness.c")).CombinedOutput(); err != nil {
 		t.Fatalf("the text half of the Windows runtime does not compile here: %v\n%s", err, out)
 	}
 	return bin

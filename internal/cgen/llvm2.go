@@ -312,6 +312,11 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 			lv.ownsSlot = true
 			l.memcpy(lv.ptr, ptr, t)
 			lv.owned = !isTrivial(t)
+			// A copy with nothing to drop that holds a secret, a select
+			// arm's Option or a part of a tuple: wiped where its scope
+			// ends, as a let's variable is (#1725; the C backend's
+			// bindPattern, #1716).
+			lv.wipe = wipesLocal(t) && !l.fn.handler
 		default:
 			lv.ptr = ptr
 		}
@@ -766,7 +771,15 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 		// one below: dropped with the statement unless a consumer
 		// takes it, as the C backend's compound literal is.
 		v := l.consume(l.expr(args[0], pt), args[0])
-		return l.scalarResult(en, l.coerce(v, pt).v, false)
+		h := l.coerce(v, pt).v
+		if types.IsRecordNiche(pt) {
+			// A handle that is a struct of one pointer, in memory: the
+			// Option is that pointer (#1687).
+			p := l.tmp()
+			l.emit("%s = load ptr, ptr %s", p, h)
+			h = p
+		}
+		return l.scalarResult(en, h, false)
 	}
 	lo := l.layoutOf(en)
 	p := l.allocaFor(en, "var")
@@ -1108,7 +1121,11 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
-		return llVal{t: sig.Result, v: out, tmp: l.newTemp(sig.Result, out)}
+		// The result's slot as a direct call's (resultVal): one that
+		// holds a secret and has nothing to drop is wiped where the
+		// statement ends, so that a result passed straight on as an
+		// argument, c.check(c.words(b), b), leaves nothing (#1725).
+		return l.resultVal(sig.Result, out, false)
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
@@ -1118,11 +1135,90 @@ func (l *llGen) dynCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	return llVal{t: types.Unit, v: "undef"}
 }
 
+// frozenGet is f.get() on a sync.Frozen: the address of the value in
+// its box, through a C bridge that knows the box's layout on the
+// target, as a place the call's result borrows (#1618).
+func (l *llGen) frozenGet(ci *checker.CallInfo) llVal {
+	ft := l.typeOf(ci.Recv)
+	vt := mutexElem(ft)
+	key := "frozenget:" + l.g.typeKey(ft)
+	name, ok := l.bridges[key]
+	if !ok {
+		name = "dxb_frozen_val_" + l.g.mangle(ft)
+		l.bridges[key] = name
+		ct := l.g.cType(ft)
+		fmt.Fprintf(&l.g.funcs, "void *%s(%s const *f) { return &f->p->val; }\n", name, ct)
+		l.declare(name, fmt.Sprintf("declare ptr @%s(ptr)", name))
+	}
+	base := l.exprBase(ci.Recv)
+	p := l.tmp()
+	l.emit("%s = call ptr @%s(ptr %s)", p, name, base)
+	if l.isScalar(vt) {
+		// A scalar is a value, not a place: loaded, as a payload is.
+		return llVal{t: vt, v: l.load(vt, p)}
+	}
+	return llVal{t: vt, v: p, place: true}
+}
+
+// ifaceUnique gives the interface value at base a box of its own
+// before a mut method changes it (#1497, step 3): a box neither shared,
+// frozen nor lent, held once, is tested here (dx_iface_alone), and only
+// another calls the helper, which clones it (uniqueFn).
+func (l *llGen) ifaceUnique(iface *types.Named, base string) {
+	fn := l.g.uniqueFn(iface)
+	l.declare(fn, fmt.Sprintf("declare void @%s(ptr)", fn))
+	ip := l.intptr()
+	box := l.tmp()
+	l.emit("%s = load ptr, ptr %s", box, base)
+	fp := l.tmp()
+	l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", fp, box, l.g.info.Target.PointerBits()/8)
+	fl := l.tmp()
+	l.emit("%s = load i16, ptr %s", fl, fp)
+	fm := l.tmp()
+	l.emit("%s = and i16 %s, 67", fm, fl) // DX_SHARED | DX_IMMORTAL | DX_LENT
+	plainFlags := l.tmp()
+	l.emit("%s = icmp eq i16 %s, 0", plainFlags, fm)
+	plain, slow, done := l.label("iuplain"), l.label("iuslow"), l.label("iudone")
+	l.emit("br i1 %s, label %%%s, label %%%s", plainFlags, plain, slow)
+	l.block(plain)
+	c := l.tmp()
+	l.emit("%s = load %s, ptr %s", c, ip, box)
+	one := l.tmp()
+	l.emit("%s = icmp eq %s %s, 1", one, ip, c)
+	l.emit("br i1 %s, label %%%s, label %%%s", one, done, slow)
+	l.block(slow)
+	l.emit("call void @%s(ptr %s)", fn, base)
+	l.emit("br label %%%s", done)
+	l.block(done)
+}
+
 // dynRecv is the interface value a dynamic call is made on, by
 // address. A method the interface gives the value to (`fn close(own)`)
 // takes it out of its box, which the table's entry frees (vtable): the
 // interface value is given up here, and nothing of it is dropped.
 func (l *llGen) dynRecv(ci *checker.CallInfo, sig *types.Signature) string {
+	if sig.Recv != nil && sig.Recv.Mode == ast.Mut {
+		// The method changes what the value boxes, which copies may
+		// share: the value takes a box of its own where it lies first
+		// (#1497, step 3), as genIfaceCall does for C.
+		if iface, ok := l.typeOf(ci.Recv).(*types.Named); ok {
+			switch unparen(ci.Recv).(type) {
+			case *ast.Ident, *ast.IndexExpr, *ast.SelectorExpr:
+				base := l.place(ci.Recv)
+				l.ifaceUnique(iface, base)
+				return base
+			}
+			// A temporary: a call's result (a copy among them), an
+			// if's, a match's or a block's value. A value of its own
+			// all the same, which takes a box of its own where the
+			// statement holds it, and drops it with the change.
+			if !l.g.info.Borrowed[ci.Recv] {
+				base := l.exprBase(ci.Recv)
+				l.ifaceUnique(iface, base)
+				return base
+			}
+		}
+	}
 	if sig.Recv == nil || sig.Recv.Mode != ast.Own {
 		return l.exprBase(ci.Recv)
 	}
@@ -1291,6 +1387,11 @@ func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, b
 		}
 		if move && c.src.owned && !c.v.Borrowed {
 			l.emit("store i8 0, ptr %s", c.src.live)
+			if !l.isScalar(c.t) && wipesMoveSource(c.t) && !l.fn.handler {
+				// Moved into the environment: the variable it left is
+				// wiped, as a moved place is (moveWiped; #1725).
+				l.moveWipe(c.src.ptr, l.layoutOf(c.t).size)
+			}
 		}
 	}
 }
@@ -1372,14 +1473,26 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 				}
 			}
 		}
+		if llCapsHoldSecret(caps) {
+			// As the C backend's (#1618).
+			d.WriteString(" dx_rt_wipe(env, sizeof *env);")
+		}
 		d.WriteString(" free(env); }\n")
 		l.g.funcs.WriteString(d.String())
 		l.declare(dropName, fmt.Sprintf("declare void @%s(ptr)", dropName))
 		dropName = "@" + dropName
 	}
-	// The C thunk and the IR body.
+	// The C thunk and the IR body; one that holds a secret marks, and
+	// the thunk, what the value points at, scrubs (#1699).
+	var captured []types.Type
+	for _, c := range caps {
+		captured = append(captured, c.t)
+	}
+	scrub := l.g.closureScrubs(lit, sig, captured)
+	l.closureScrub = scrub
 	l.emitClosureBody(irBody, sig, lit, caps, lo, false, !ci.Escapes, nil)
-	l.emitCThunk(cThunk, irBody, sig)
+	l.closureScrub = false
+	l.emitCThunk(cThunk, irBody, sig, scrub)
 	l.declare(cThunk, fmt.Sprintf("declare void @%s()", cThunk))
 	p := l.allocaFor(sig, "closure")
 	l.emit("store ptr %s, ptr %s", env, p)
@@ -1390,7 +1503,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 
 // emitCThunk writes the C function a closure value points at: it takes
 // the C convention and calls the IR body with the bridge convention.
-func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
+func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature, scrub bool) {
 	var protoParams, thunkParams, args []string
 	protoParams = append(protoParams, "void *env")
 	thunkParams = append(thunkParams, "void *env")
@@ -1424,9 +1537,32 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 	if isUnit(sig.Result) {
 		cRet = l.g.cType(sig.Result)
 	}
-	fmt.Fprintf(&l.g.protos, "%s %s(%s);\n", protoRet, irBody, strings.Join(protoParams, ", "))
+	fmt.Fprintf(&l.g.protos, "DX_IR_FN %s %s(%s);\n", protoRet, irBody, strings.Join(protoParams, ", "))
 	var body string
 	switch {
+	case scrub:
+		// The scrubbing entry around the body (closureScrubs).
+		var sb strings.Builder
+		switch {
+		case hasAgg:
+			fmt.Fprintf(&sb, "%s r;\n", cRet)
+			heldScrubCall(&sb, irBody, strings.Join(append([]string{"&r"}, args...), ", "), "void", "\treturn r;\n")
+		case sig.Result != nil && isUnit(sig.Result):
+			heldScrubCall(&sb, irBody, strings.Join(args, ", "), "void", fmt.Sprintf("\treturn (%s){0};\n", cRet))
+		case sig.Result != nil && isNeverT(sig.Result):
+			heldScrubCall(&sb, irBody, strings.Join(args, ", "), "", "")
+		case sig.Result != nil:
+			var r strings.Builder
+			heldScrubCall(&r, irBody, strings.Join(args, ", "), protoRet, "")
+			// The body's bridge scalar, converted where it is returned.
+			text := r.String()
+			text = strings.ReplaceAll(text, "\treturn r_;\n", "\treturn "+l.fromBridge(sig.Result, "r_")+";\n")
+			sb.WriteString(text)
+		default:
+			heldScrubCall(&sb, irBody, strings.Join(args, ", "), "void", "")
+		}
+		fmt.Fprintf(&l.g.funcs, "__attribute__((noinline)) %s %s(%s) {\n%s}\n", cRet, cThunk, strings.Join(thunkParams, ", "), sb.String())
+		return
 	case hasAgg:
 		body = fmt.Sprintf("%s r; %s(%s); return r;", cRet, irBody, strings.Join(append([]string{"&r"}, args...), ", "))
 	case sig.Result != nil && isUnit(sig.Result):
@@ -1463,9 +1599,14 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	}
 	params = append(params, "ptr %env")
 	// Prologue: the stack check.
-	probe := l.alloca("i8", 1, "probe")
-	l.stackCheck(probe, "start", l.emit, l.block)
+	l.stackCheck("start", l.emit, l.block)
 	l.block("start")
+	if l.closureScrub {
+		// A closure that holds a secret (closureScrubs): its C thunk
+		// scrubs below it.
+		fn.scrub = true
+		l.scrubMark()
+	}
 	l.emit("@PUSH@")
 	l.savePtr("%env")
 	l.pushScope()
@@ -1678,7 +1819,11 @@ func (l *llGen) callValue(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	switch {
 	case hasAgg:
 		l.emit("call void @%s(%s)", name, strings.Join(args, ", "))
-		return llVal{t: sig.Result, v: out, tmp: l.newTemp(sig.Result, out)}
+		// The result's slot as a direct call's (resultVal): one that
+		// holds a secret and has nothing to drop is wiped where the
+		// statement ends, so that a result passed straight on as an
+		// argument, c.check(c.words(b), b), leaves nothing (#1725).
+		return l.resultVal(sig.Result, out, false)
 	case sig.Result != nil && !isUnit(sig.Result):
 		r := l.tmp()
 		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(args, ", "))
@@ -1810,9 +1955,10 @@ func (l *llGen) sendStmt(s *ast.SendStmt) {
 	}
 	l.declare("dx_chan_send", "declare void @dx_chan_send(ptr, ptr)")
 	l.emit("call void @dx_chan_send(ptr %s, ptr %s)", ch.v, slot)
-	if !l.isScalar(et) && wipesMoveSource(et) {
+	if !l.isScalar(et) && builtinOwnByPtr(et) {
 		// The value has gone into the channel's slot: the copy it was
-		// sent from is wiped, as a moved place is (moveWiped).
+		// sent from is wiped, as a moved place is (moveWiped), a plain
+		// aggregate of secrets's too (#1725).
 		l.moveWipe(slot, l.layoutOf(et).size)
 	}
 }
@@ -1846,7 +1992,18 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	tag := l.tmp()
 	l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
 	l.storeTagV(optT, tag, p)
-	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
+	tmp := l.newTemp(optT, p)
+	if wipesLentCopy(optT) && !l.fn.handler {
+		// The Option the runtime wrote the element into: wiped where
+		// the statement ends, after its drop when it is not consumed
+		// (dropTemps), unless a let adopts it as its variable, which is
+		// wiped where its scope ends (#1725).
+		tmp.wipe = lo.size
+		if !tmp.live {
+			l.fn.temps = append(l.fn.temps, tmp)
+		}
+	}
+	return llVal{t: optT, v: p, tmp: tmp}
 }
 
 func (l *llGen) selectStmt(s *ast.SelectStmt) {
@@ -1878,6 +2035,10 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			ct := types.Underlying(l.typeOf(cs.Send.Chan)).(*types.Chan)
 			et := l.g.subst(ct.Elem)
 			slot := l.allocaFor(et, "sv")
+			if !l.isScalar(et) && wipesLentCopy(et) {
+				// What it offered: wiped where the select's scope ends.
+				l.scopeAdd(&llVar{t: et, ptr: slot, wipe: true})
+			}
 			v := l.expr(cs.Send.Value, et)
 			l.storeValue(et, slot, v, cs.Send.Value)
 			if fn := l.g.shareFn(et); fn != "" {
@@ -1892,6 +2053,11 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			ct := types.Underlying(l.typeOf(cs.Recv)).(*types.Chan)
 			et := l.g.subst(ct.Elem)
 			slot := l.allocaFor(et, "rv")
+			if !l.isScalar(et) && wipesLentCopy(et) {
+				// The slot the runtime writes what it received into:
+				// wiped where the select's scope ends (#1725).
+				l.scopeAdd(&llVar{t: et, ptr: slot, wipe: true})
+			}
 			l.emit("store ptr %s, ptr %s", ch.v, entry)
 			l.emit("store i32 0, ptr %s", l.gep(entry, l.ptrBytes()))
 			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 2*l.ptrBytes()))
@@ -1967,6 +2133,11 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 					l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
 					l.storeTagV(optT, tag, o)
 					l.memcpy(l.gep(o, olo.unionOff+olo.variants["Some"][0].off), slots[i], et)
+					if wipesLentCopy(optT) {
+						// The Option built of the slot: wiped where the
+						// arm ends (#1725).
+						l.scopeAdd(&llVar{t: optT, ptr: o, wipe: true})
+					}
 					l.bindPattern(cs.Bind, optT, o, true)
 				}
 			} else if fn := l.dropBridge(et); fn != "" {
@@ -2515,7 +2686,58 @@ func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.
 
 func (l *llGen) resultVal(rt types.Type, out string, borrowed bool) llVal {
 	if borrowed {
+		l.wipeLentCopy(out, rt)
 		return llVal{t: rt, v: out, place: true}
 	}
-	return llVal{t: rt, v: out, tmp: l.newTemp(rt, out)}
+	tmp := l.newTemp(rt, out)
+	if isTrivial(rt) && wipesLentCopy(rt) && !l.fn.handler {
+		// A result that holds a secret and has nothing to drop, a
+		// struct with a @secret field or an array of secrets: its slot
+		// is wiped where the statement ends, once its value has gone
+		// where it was going, unless a let adopts the slot as its
+		// variable, which is wiped where its scope ends (#1624).
+		tmp.wipe, tmp.result = l.layoutOf(rt).size, true
+		l.fn.temps = append(l.fn.temps, tmp)
+	}
+	return llVal{t: rt, v: out, tmp: tmp}
+}
+
+// resultSlot is where a call x of sig writes its aggregate result: the
+// function's own retOut when x is the value it returns (outFor) and
+// the result is the same type, owned and as the call was checked, or a
+// fresh alloca. The first is no temporary of the statement's: given
+// says so (#1624).
+func (l *llGen) resultSlot(x *ast.CallExpr, ci *checker.CallInfo, sig *types.Signature, rt types.Type) (string, bool) {
+	if l.fn.outFor == nil || l.fn.outFor != ast.Expr(x) {
+		return l.allocaFor(rt, "ret"), false
+	}
+	l.fn.outFor = nil
+	if sig.ResultBorrow || (ci != nil && l.g.liesOwned(ci.Sig, sig)) || !types.Identical(l.g.subst(rt), l.g.subst(l.fn.retT)) {
+		return l.allocaFor(rt, "ret"), false
+	}
+	return l.fn.retOut, true
+}
+
+// llCapsHoldSecret is capsHoldSecret over the LLVM backend's captures.
+func llCapsHoldSecret(caps []llCapture) bool {
+	for _, c := range caps {
+		if !c.ref && types.StoresSecret(c.t) {
+			return true
+		}
+	}
+	return false
+}
+
+// wipeLentCopy wipes, where the innermost scope ends, memory of the
+// function's own that holds a copy of a borrowed value with a secret in
+// it (wipesLentCopy), which nothing drops (#1623): the Option a
+// List's or a Map's get builds of the element it lends, and the result
+// of an or over it. The scope's end comes after every use: a binding a
+// match or an if let makes reads the copy where it lies until its
+// scope ends.
+func (l *llGen) wipeLentCopy(ptr string, t types.Type) {
+	if !wipesLentCopy(t) || l.fn.handler {
+		return
+	}
+	l.scopeAdd(&llVar{t: t, ptr: ptr, wipe: true})
 }

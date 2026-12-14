@@ -25,12 +25,23 @@ Read from internal/checker/infer.go and probed with small programs on
   the parameter bare; a check that fails because the parameter lacks a
   marker puts that need on its error; the needs are learned as bounds
   and the body is checked again, until it asks for nothing new. The
-  needs tagged today: `copyable` (a `.copy()` call), `equatable`
+  needs tagged today: `copyable` (a `.copy()` call, a move each time
+  round a loop, a `let mut` of a `T` read in place), `equatable`
   (`==`, `!=`), `ordered` (`<` and its kin), `ring` and `field` (the
-  arithmetic operators), `numeric` (a default value), `formattable`
+  arithmetic operators, `+=` and its kin, unary `-`, `T.zero()` and
+  `T.one()`), `numeric` (a default value, an integer constant given as
+  a `T`, a conversion to or from a `T`), `floating` (a float constant
+  given as a `T`), `formattable`
   (an f-string), `shareable` (a channel's element, a task's capture or
   argument), and whatever a callee's own bounds ask of an argument,
-  `hashable` among them, passed on with the callee named.
+  `hashable` among them, passed on with the callee named. A constant
+  beside a `T` in `x * 2` asks nothing, since no bound takes one there
+  (a written `numeric` neither), nor does `%`, which no bound gives a
+  `T`. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
+  are learned in the effect pass, from the function's own effect
+  attribute: a body whose own operation on a `T` or a call of its `F`
+  breaks the effect it promises asks that effect's marker of it, and a
+  private caller passing its own `T` asks it too (docs/effects.md).
 - **A private method infers for its receiver type's parameters too**:
   what it learns narrows the method, as a `where` on it would, and
   not the type. The methods the language calls by name are exempt.
@@ -183,7 +194,8 @@ Each is a PR that only accepts what was refused, until the last two.
 
 ## Open questions, for the user
 
-1. **Is a method call on a bare `T` inferred?** SPEC §3.1 says so; the
+1. **Is a method call on a bare `T` inferred?** *Decided (A), 2026-12-14:
+   SPEC §3.1 corrected, ok/err boundswritten.dx.* SPEC §3.1 said so; the
    checker's own note says an interface bound stays written.
    (A, recommended) An interface bound stays written, on private
    functions too, and SPEC is corrected: a bound with no name cannot
@@ -191,8 +203,9 @@ Each is a PR that only accepts what was refused, until the last two.
    methods does this function need of T" is the question an interface
    answers. (B) Inferred, as SPEC has it: part 3.
 2. **May a private function leave `[T]` out** where its parameters'
-   types name it (`fn first(xs: List[T]) -> T`)? SPEC says so and it
-   is not built. (A, recommended) No, and SPEC is corrected: a name
+   types name it (`fn first(xs: List[T]) -> T`)? *Decided (A),
+   2026-12-14: SPEC §3.1 corrected, err/boundswritten.dx.* SPEC said so
+   and it is not built. (A, recommended) No, and SPEC is corrected: a name
    that is a type parameter because nothing else is called that is
    one typo from an "undefined type" becoming a generic function.
    (B) Yes: part 4.

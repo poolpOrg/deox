@@ -18,14 +18,14 @@ struct Log {
 }
 
 struct FakeConn {
-    log: ref mut Log
+    log: shared Log
 }
 
 // A statement that answers by its text: "echo ..." returns one row of
 // its arguments, "count N" returns N rows, "fail ..." fails when run,
 // anything else returns nothing. Parameters are `?` and `:name`.
 struct FakeStmt {
-    log: ref mut Log
+    log: shared Log
     query: string
     names: List[string]
     bound: List[Value]
@@ -56,7 +56,7 @@ fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
     let mut bound = [Value][]
     for _ in 0..names.len() { bound.push(Null) }
-    return Ok(FakeStmt{ log: c.log.copy(), query: query, names: names, bound: bound, at: 0, total: total, started: false })
+    return Ok(FakeStmt{ log: c.log, query: query, names: names, bound: bound, at: 0, total: total, started: false })
 }
 
 fn (c: FakeConn) split(text: string) -> List[string]! {
@@ -140,9 +140,9 @@ fn (s: FakeStmt) result() -> ExecResult {
     return ExecResult{ rows_affected: s.bound.len() as i64, last_insert_id: 7 }
 }
 
-fn fake() -> (Conn, ref mut Log) {
-    let log = ref mut Log{ lines: [string][], prepared: 0, freed: 0 }
-    return (connect(FakeConn{ log: log.copy() }), log)
+fn fake() -> (Conn, shared Log) {
+    let log = shared Log{ lines: [string][], prepared: 0, freed: 0 }
+    return (connect(FakeConn{ log: log }), log)
 }
 
 fn outcome[T](r: T!) -> string {
@@ -152,7 +152,7 @@ fn outcome[T](r: T!) -> string {
     }
 }
 
-fn joined(log: ref mut Log) -> string => strings.join(log.lines, "; ")
+fn joined(log: shared Log) -> string => strings.join(log.lines, "; ")
 
 @test fn exec_binds_by_position() -> ()! {
     let (db, log) = fake()
@@ -258,7 +258,7 @@ fn joined(log: ref mut Log) -> string => strings.join(log.lines, "; ")
 
 @test fn a_closed_connection_is_an_error() {
     let (db, _) = fake()
-    let other = Conn{ state: db.state.copy() }
+    let other = Conn{ state: db.state }
     db.close()
     assert(outcome(other.exec("insert", [])) == "connection" && outcome(other.query("count 1", [])) == "connection" && outcome(other.begin()) == "connection", "every call says so")
 }

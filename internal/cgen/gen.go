@@ -26,6 +26,8 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// capturedVars are the variables a closure captures (captured).
+	capturedVars map[*types.Var]bool
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).
@@ -1684,7 +1686,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if types.CanCycle(pt) {
-				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s, visit, ctx);\n", path, g.traceFn(pt), path)
+				fmt.Fprintf(sb, "\tif %s %s(&%s, visit, ctx);\n", g.optIsSome(x, path), g.traceFn(pt), path)
 			}
 			return
 		}
@@ -1901,6 +1903,19 @@ func (g *Gen) dropCall(nests bool, job, obj, a, b string) string {
 }
 
 // dropBody writes statements dropping the value at the C lvalue path.
+// wipeCellVal is the wipe of the value in a Mutex's or a Frozen's cell
+// (task.cell's is a Mutex's) before the cell is freed, when the value
+// holds a secret: a drop wipes a value that has one (dropBody), but a
+// trivial one, a struct with a @secret field or an array of secrets,
+// has none, and its bytes went back to the allocator as they were
+// (#1618), where a box's are wiped before it is freed.
+func (g *Gen) wipeCellVal(t types.Type, path string) string {
+	if !types.StoresSecret(t) {
+		return ""
+	}
+	return fmt.Sprintf(" dx_rt_wipe(&%s.p->val, sizeof %s.p->val);", path, path)
+}
+
 func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	if isTrivial(t) {
 		return
@@ -1948,7 +1963,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		// method's receiver is then dropped structurally (SPEC §2.8).
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
-			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if g.byPtr(inst, inst.sig.Recv) {
+				// Taken by address (conv.go, byPtr): the value where
+				// it lies, wiped below once the drop has run.
+				fmt.Fprintf(sb, "\t%s(&%s);\n", inst.name, path)
+			} else {
+				fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			}
 			if types.StoresSecret(x) {
 				// The drop method has its receiver by value, a copy
 				// in its own frame: what it wipes is that copy. The
@@ -1962,7 +1983,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		}
 		g.structuralTop = false
 		if pt, ok := g.optNiche(x); ok {
-			fmt.Fprintf(sb, "\tif (%s != NULL) { %s }\n", path, g.dropStmt(pt, path))
+			fmt.Fprintf(sb, "\tif %s { %s }\n", g.optIsSome(x, path), g.dropStmt(pt, path))
 			return
 		}
 		switch u := x.Underlying().(type) {
@@ -2036,11 +2057,11 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				})
 				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) %s\n", path, g.dropCall(g.dropMayNest(kt) || g.dropMayNest(vt), job, path+".ents", path+".cap", path+".used"))
 			case "Mutex":
-				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
+				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s%s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), g.wipeCellVal(x.Args[0], path), path, path)
 			case "Frozen":
 				// The last copy drops the value, on whichever task holds
 				// it: the count is atomic, so it sees every write.
-				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path)
+				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s%s free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), g.wipeCellVal(x.Args[0], path), path)
 			case "AtomicInt":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) free(%s.p);\n", path, path)
 			case "WaitGroup":
@@ -2101,6 +2122,26 @@ func (g *Gen) structuralDropStmt(t types.Type, lvalue string) string {
 	return fmt.Sprintf("%s(&%s);", name, lvalue)
 }
 
+// uniqueFn returns the name of a function that gives the interface value
+// *v a box no copy shares, before a mut method changes what it boxes
+// (#1497, step 3): a copy of an interface value shares its box, and a
+// change through one copy is not the others'. A box held once, or lent
+// from a plain value, is kept; otherwise *v takes a clone of it and
+// gives one count of the old box up (dx_iface_unique). Non-static, so
+// that the LLVM backend's IR calls it too.
+func (g *Gen) uniqueFn(iface *types.Named) string {
+	key := "unique:" + g.typeKey(iface)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_unique_" + g.mangle(iface))
+	g.helpers[key] = name
+	ct := g.cType(iface)
+	fmt.Fprintf(&g.protos, "void %s(%s *v);\n", name, ct)
+	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\tif (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);\n\t}\n}\n\n", name, ct)
+	return name
+}
+
 // copyFn returns the name of a function returning a copy of *v.
 func (g *Gen) copyFn(t types.Type) string {
 	key := "copy:" + g.typeKey(t)
@@ -2154,7 +2195,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		// has no environment, so the struct copy already made is whole.
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
-			fmt.Fprintf(sb, "\tif (%s != NULL) {\n", src)
+			fmt.Fprintf(sb, "\tif %s {\n", g.optIsSome(x, src))
 			g.copyBody(sb, pt, src, dst)
 			sb.WriteString("\t}\n")
 			return
@@ -2434,7 +2475,7 @@ func (g *Gen) markBody(sb *strings.Builder, t types.Type, path string, freeze bo
 	case *types.Named:
 		if pt, ok := g.optNiche(x); ok {
 			if fn := g.markFn(pt, freeze); fn != "" {
-				fmt.Fprintf(sb, "\tif (%s != NULL) %s(&%s);\n", path, fn, path)
+				fmt.Fprintf(sb, "\tif %s %s(&%s);\n", g.optIsSome(x, path), fn, path)
 			}
 			return
 		}
@@ -2840,8 +2881,13 @@ func (g *Gen) signatureC(inst *fnInst) string {
 	if inst.fn != nil {
 		sb.WriteString(g.cpuTargetC(inst))
 	}
-	fmt.Fprintf(&sb, "%s %s(", g.resultCType(sig), inst.name)
+	fmt.Fprintf(&sb, "%s %s(", g.resultCTypeOf(inst), inst.name)
 	var params []string
+	if g.resultByPtr(inst) {
+		// The caller's slot for the result, which nothing else the
+		// call reaches points at (conv.go, resultByPtr).
+		params = append(params, fmt.Sprintf("%s *restrict r_out", g.cType(sig.Result)))
+	}
 	// A large borrowed parameter is the address of the caller's value,
 	// which nothing writes during the call (conv.go): restrict.
 	ctype := func(p *types.Param) string {
@@ -2955,6 +3001,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs := newFnState(inst)
 	fs.ptrParams = true
+	fs.outSlot = g.resultByPtr(inst)
 	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
 	fs.scrub = g.scrubs(inst)
@@ -3096,13 +3143,32 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	case ast.Own:
 		if !isTrivial(cv.typ) {
 			// Owned: moved into the frame so the panic handler can drop it.
+			// One that holds a secret arrives by address, from a
+			// temporary of the caller's, which the caller wipes once
+			// the call has returned (conv.go, byPtr).
+			src := cname
+			if g.fn.ptrParams && g.byPtr(g.fn.inst, p) {
+				src = "*" + cname
+			}
 			cv.inFrame = true
 			cv.name = g.frameSlot(g.cType(cv.typ), cname)
 			cv.owned = true
 			cv.live = g.frameSlot("bool", cname+"_live")
-			g.w("%s = %s; %s = 1;", cv.name, cname, cv.live)
+			g.w("%s = %s; %s = 1;", cv.name, src, cv.live)
 			g.addCleanup(cleanup{v: cv})
 		}
+	}
+	if p.Mode == ast.Own && !(g.fn.ptrParams && g.byPtr(g.fn.inst, p)) && wipesPassedCopy(cv.typ) {
+		// A large owned aggregate that holds a secret, taken by value,
+		// a generic's at a struct of secrets: the C ABI's copy of it,
+		// in the caller's argument area, is wiped where the function
+		// ends; clang 23 kept it at -O2 (#1725). A borrowed one arrives
+		// by address where the function takes parameters so (byPtr),
+		// and a closure wipes its own (genClosure); where it does not,
+		// the LLVM backend's C and a kernel's CPU clones, a wipe per
+		// call cost ML-KEM and ML-DSA's lane kernels 1.2 to 1.9 per
+		// cent under LLVM, and their copies are left to the scrub.
+		g.addLentWipe(cname, cv.typ)
 	}
 	if !cv.inFrame && !cv.ptr && g.fn.frameVars[v] {
 		// A deferred statement mentions it: keep a copy in the frame.
@@ -3360,7 +3426,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			return "(" + strings.Join(parts, " && ") + ")"
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
-				return fmt.Sprintf("(%s == NULL ? %s == NULL : (%s != NULL && %s))", a, b, b, g.eqExpr(pt, a, b))
+				return fmt.Sprintf("(%s ? %s : (%s && %s))", g.optIsNone(x, a), g.optIsNone(x, b), g.optIsSome(x, b), g.eqExpr(pt, a, b))
 			}
 			var sb strings.Builder
 			fmt.Fprintf(&sb, "({ bool r_ = %s.tag == %s.tag; if (r_) switch (%s.tag) {", a, b, a)
@@ -3505,8 +3571,8 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 			}
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
-				mix("(" + path + " == NULL)")
-				fmt.Fprintf(sb, "\tif (%s != NULL) {\n", path)
+				mix(g.optIsNone(x, path))
+				fmt.Fprintf(sb, "\tif %s {\n", g.optIsSome(x, path))
 				g.hashBody(sb, pt, path)
 				sb.WriteString("\t}\n")
 				return

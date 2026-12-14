@@ -355,7 +355,7 @@ struct Slot {
     let prev = s.held.replace("z") or "none"
     assert(prev == "y", "replace returns the old payload")
     assert((s.held.take() or "none") == "z", "and leaves the new one")
-    let h = ref mut Slot{ held: Some("h"), name: "n", other: "o" }
+    let h = shared Slot{ held: Some("h"), name: "n", other: "o" }
     let through = h.held.take() or "none"
     assert(through == "h" && h.held == None, "take through a ref mut handle")
 }

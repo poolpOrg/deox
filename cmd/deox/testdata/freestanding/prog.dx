@@ -1,14 +1,15 @@
 // A program for a freestanding build (cmd/deox/free_test.go): strings,
 // a map, a list, JSON read and written, floats read and written, the
 // exact half of math, print to a destination, a destructor that a
-// panic runs, an overflow that the host is told about, and an
-// interrupt's handler, which the host calls on its own stack before the
-// program starts.
+// panic runs, an overflow that the host is told about, a sync.Frozen,
+// and an interrupt's handler, which the host calls on its own stack
+// before the program starts.
 
 import "crypto/sha256"
 import "encoding/json"
 import "math"
 import "strings"
+import "sync"
 
 // What an interrupt runs can neither panic, which would be a crash, nor
 // park; it calls what std/crypto/sha256 declares @realtime, and the
@@ -62,6 +63,13 @@ fn main() {
     println("boot", to: &log)
     println(f"n is {n}", to: &log)
     println(f"log: {log.lines} lines, {log.bytes} bytes")
+    // A sync.Frozen, which the crypto packages keep their key schedules
+    // in, on every target these are (#608 step 12, part 9): shared,
+    // copied, read and dropped, its count moved by the runtime's atomics,
+    // __atomic_*_N where the core has none.
+    let frozen = sync.frozen(Log{ lines: 3, bytes: 4 })
+    let copy = frozen
+    println(f"frozen: {frozen.get().lines + copy.get().bytes}")
     let g = Guard{ name: "the guard" }
     let mut big = 9223372036854775807
     big += g.name.len() as int

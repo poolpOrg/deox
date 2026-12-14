@@ -169,7 +169,11 @@ program falls back to without a GPU.
 
 **What a kernel may contain.** Parameters after the index are numbers,
 `bool`, `Simd`, `@c` structs of those, and slices `[]T` and `mut []T`
-of those, which are the dispatch's buffers. The body has `let`, `var`,
+of those, which are the dispatch's buffers. None holds a secret: a
+`Secret[T]`, a struct with a `@secret` field and the rest are refused a
+kernel at check time, on a device and on `gpu.cpu()` alike, since a
+device's memory is outside the secret model and nothing wipes it
+(#1636). The body has `let`, `var`,
 `if`, `while`, `for` over a range, `match` over integers and enums
 without payloads, arithmetic, the casts of §4.4, `math`'s functions on
 one number, and calls of other functions that keep the same rules,

@@ -9,7 +9,7 @@ struct Box { xs: List[string] }
 
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 fn fill(s: mut []int) => s[0] = 99
@@ -127,15 +127,15 @@ fn maps() {
 // A list of handles the collector traces is copied whole, never
 // shared: the collector counts each list's hold on its elements.
 fn cycles() {
-    let mut nodes = [ref mut Node][]
+    let mut nodes = [shared Node][]
     for i in 0..10 {
-        let a = ref mut Node{ value: i, next: None }
-        let b = ref mut Node{ value: i, next: Some(a.copy()) }
-        a.next = Some(b.copy())
+        let a = shared Node{ value: i, next: None }
+        let b = shared Node{ value: i, next: Some(a) }
+        a.next = Some(b)
         nodes.push(a)
     }
     let mut more = nodes.copy()
-    more.push(ref mut Node{ value: 99, next: None })
+    more.push(shared Node{ value: 99, next: None })
     runtime.collect_cycles()
     println(f"cycles {nodes.len()} {more.len()} {runtime.live_boxes()}")
     more.clear()

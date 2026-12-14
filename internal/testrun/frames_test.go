@@ -23,11 +23,11 @@ import (
 // the build mode it runs in; this runs it in each, on the 512-bit
 // kernels and on the 256-bit ones where the machine has them.
 //
-// Every row must be empty, but in the C backend's fast build on the
-// 512-bit kernels: there seal512 and the tail kernel hold no secret, so
-// no mark, and their frames lie past the 1 KiB the scrub keeps below
-// their caller's (docs/threat-model.md, the known gaps). What that build
-// leaves is logged, not asserted.
+// Every row must be empty, in every build: the C backend's fast build
+// on the 512-bit kernels was the exception, from the tail kernel, which
+// made no mark, until a read of a @secret field through a handle or a
+// sync.Frozen's get() counted as holding a secret (#608 step 12, part
+// 9; docs/threat-model.md).
 func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/aesgcm's tests eight times")
@@ -85,17 +85,12 @@ func TestAesGcmFrames(t *testing.T) {
 					if len(rows) != 10 {
 						t.Fatalf("%d rows, want 10:\n%s", len(rows), out.String())
 					}
-					// The one build that leaves key material, named as
-					// docs/threat-model.md names it (#1520): the C fast build
-					// on the 512-bit kernels.
-					recorded := backend == "c" && mode == "fast" && mask == "" && avx512
 					if arm64 {
 						for _, r := range rows {
 							t.Logf("arm64, not asserted: %s", r[0])
 						}
 						return
 					}
-					left := 0
 					for _, r := range rows {
 						k, _ := strconv.Atoi(r[3])
 						p, _ := strconv.Atoi(r[4])
@@ -103,15 +98,58 @@ func TestAesGcmFrames(t *testing.T) {
 						if k+p+x == 0 {
 							continue
 						}
-						left++
-						if recorded {
-							t.Logf("left, as the known gap says: %s", r[0])
-							continue
-						}
 						t.Errorf("left below the call: %s", r[0])
 					}
-					if recorded && left == 0 {
-						t.Errorf("the C fast build on the 512-bit kernels leaves nothing now: take its exception out of this test and out of docs/threat-model.md's known gaps (#1520)")
+				})
+			}
+		}
+	}
+}
+
+// TestAesGcmO2 runs std/crypto/aesgcm's and aesgcm_hw's tests whole at
+// -O2, on both backends and on each kernel width the machine has: a
+// release build, which is -O2 on both since #1697 (optLevel). The LLVM
+// backend's test binary was -O1 in either mode until then, and is in a
+// fast build still, so a fault that only -O2 shows went unseen. It
+// takes no constant-time verdict, which -ct would: a timing read on a
+// shared runner is noise (|t| = 10.1 against 10 on CI's arm64 runner,
+// failing #1761), and those verdicts stay with the -ct runs made in a
+// quiet window. The LLVM backend's bridges once
+// passed the 512-bit kernels' Keys and Powers by value, structs of
+// 64-byte vectors from a function without AVX-512 into one with it,
+// and eighteen of the package's tests crashed (#608 step 12, part 9).
+func TestAesGcmO2(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds two packages' tests on each backend and width")
+	}
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	masks := []string{""}
+	if runtime.GOARCH == "amd64" {
+		flags := cpuFlags()
+		if flags["avx512f"] && flags["vaes"] {
+			masks = append(masks, "-avx512")
+		}
+	}
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CC", hostCC())
+	t.Setenv("DEOX_TCC", "")
+	for _, mask := range masks {
+		for _, backend := range []string{"c", "llvm"} {
+			for _, pkg := range []string{"crypto/aesgcm", "crypto/internal/aesgcm_hw"} {
+				t.Run(fmt.Sprintf("%s/%s/DEOX_CPU=%s", backend, pkg, mask), func(t *testing.T) {
+					t.Setenv("DEOX_CPU", mask)
+					var out strings.Builder
+					res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, Mode: "release", Backend: backend}, filepath.Join(std, pkg), &out)
+					if err != nil {
+						t.Fatalf("%v\n%s", err, out.String())
+					}
+					if res.Failed != 0 || res.Passed == 0 {
+						t.Fatalf("%d passed, %d failed:\n%s", res.Passed, res.Failed, out.String())
 					}
 				})
 			}

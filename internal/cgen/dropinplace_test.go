@@ -207,7 +207,7 @@ extern "c" fn dxtest_wiped(addr: u64, n: u64) -> ffi.c_int
 struct Ring {
     @secret
     k: [4]u64
-    next: ref mut Ring?
+    next: shared Ring?
 }
 
 fn (r: own Ring) drop() {
@@ -217,9 +217,9 @@ fn (r: own Ring) drop() {
 fn main() {
     let mut at = 0
     {
-        let a = ref mut Ring{ k: [7, 7, 7, 7], next: None }
-        let b = ref mut Ring{ k: [8, 8, 8, 8], next: Some(a.copy()) }
-        a.next = Some(b.copy())
+        let a = shared Ring{ k: [7, 7, 7, 7], next: None }
+        let b = shared Ring{ k: [8, 8, 8, 8], next: Some(a) }
+        a.next = Some(b)
         unsafe { at = ffi.address(&a.k) }
     }
     runtime.collect_cycles()

@@ -99,10 +99,10 @@ pub let pi = 3.141592653589793
 pub let e = 2.718281828459045
 
 /// Whether x is not a number.
-pub fn is_nan(x: float) -> bool => x != x
+@realtime pub fn is_nan(x: float) -> bool => x != x
 
 /// Whether x is positive or negative infinity.
-pub fn is_inf(x: float) -> bool => x == inf() || x == 0.0 - inf()
+@realtime pub fn is_inf(x: float) -> bool => x == inf() || x == 0.0 - inf()
 
 /// x held within lo..=hi.
 pub fn fclamp(x: float, lo: float, hi: float) -> float => fmin(fmax(x, lo), hi)

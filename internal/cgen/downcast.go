@@ -384,6 +384,12 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 				waits = append(waits, waiting{inner, "self", "v_"})
 				v = "f_.self"
 			}
+		} else if m.Sig.Recv != nil && m.Sig.Recv.Mode == ast.Mut {
+			// The caller made this box its own (uniqueFn); the value it
+			// holds is an interface value whose box copies may still
+			// share, a clone of this box having copied it by its count:
+			// it is made its own too before it is changed (#1497, step 3).
+			fmt.Fprintf(&sb, "if (__builtin_expect(!dx_iface_alone(b->val.box), 0)) %s(&b->val); ", g.uniqueFn(inner))
 		}
 		call := fmt.Sprintf("%s.vt->%s(%s)", v, fieldC(m.Name), strings.Join(append([]string{v + ".box"}, args...), ", "))
 		if len(waits) == 0 {

@@ -235,7 +235,7 @@ fn (c: own Core) drop() {
 
 /// A Vulkan device and one of its compute queues, or gpu.cpu().
 pub struct Device {
-    core: ref mut Core
+    core: shared Core
     // Whether a run through this handle is recorded and submitted
     // later (later()), or submitted and waited for at once.
     later: bool
@@ -490,7 +490,7 @@ fn open_device(name: string?) -> Device! {
         vkGetPhysicalDeviceMemoryProperties(core.phys, &core.memory)
         keep_driver(core.device)
     }
-    return Ok(Device{ core: ref mut core, later: false })
+    return Ok(Device{ core: shared core, later: false })
 }
 
 /// The processor as a device: a kernel runs as a loop over its
@@ -501,7 +501,7 @@ pub fn cpu() -> Device {
     unsafe {
         let mut core = core_of(nil)
         core.name = "cpu"
-        return Device{ core: ref mut core, later: false }
+        return Device{ core: shared core, later: false }
     }
 }
 
@@ -541,7 +541,7 @@ fn (d: Device) kernel_dispatch(code: *u32, words: int, args: *u8, nargs: int, n:
     let ar = match d.take(if nargs > 0 { nargs as u64 } else { 1 }) {
         Ok(sp) => sp
         Err(e) => {
-            release(d.core.copy(), st)
+            release(d.core, st)
             return Err(e)
         }
     }
@@ -560,8 +560,8 @@ fn (d: Device) kernel_dispatch(code: *u32, words: int, args: *u8, nargs: int, n:
     match recorded {
         Ok(_)  => { }
         Err(e) => {
-            release(d.core.copy(), st)
-            release(d.core.copy(), ar)
+            release(d.core, st)
+            release(d.core, ar)
             return Err(e)
         }
     }
@@ -605,7 +605,7 @@ pub fn (d: Device) name() -> string => d.core.name
 /// run. std/tensor/device computes through such a handle
 /// (docs/tensors.md, step 21). On gpu.cpu() a run is the loop itself,
 /// and later() changes nothing.
-pub fn (d: Device) later() -> Device => Device{ core: d.core.copy(), later: true }
+pub fn (d: Device) later() -> Device => Device{ core: d.core, later: true }
 
 /// The number of submissions the device has made and waited for: one a
 /// run, or one for all the runs recorded through later() since the
@@ -652,7 +652,7 @@ pub fn (d: Device) flush() -> ()! {
     d.core.held = [Spare][]
     d.core.held_bytes = 0
     d.core.pending = [Pending][]
-    for sp in held { release(d.core.copy(), sp) }
+    for sp in held { release(d.core, sp) }
     match failure {
         Some(e) => return Err(e)
         None    => { }
@@ -688,7 +688,7 @@ extern "c" fn free(p: *mut ffi.c_void)
 /// n elements of T in memory the device and the host both see. T is a
 /// plain value: a number, or a struct of numbers.
 pub struct Buffer[T: trivial] {
-    core: ref mut Core
+    core: shared Core
     raw: *mut VkBuffer_T
     mem: *mut VkDeviceMemory_T
     data: int
@@ -716,7 +716,7 @@ fn (b: own Buffer[T]) drop() {
                 b.core.held.push(sp)
                 return
             }
-            release(b.core.copy(), sp)
+            release(b.core, sp)
             return
         }
         if b.data != 0 { vkUnmapMemory(b.core.device, b.mem) }
@@ -740,7 +740,7 @@ fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
     if n == 0 { return Err(Error.Empty) }
     unsafe {
         let used = (n * size_of[T](ffi.ptr_at[T](0))) as u64
-        let mut b = Buffer[T]{ core: d.core.copy(), raw: nil, mem: nil, data: 0, n: n, used: used, bytes: 0 }
+        let mut b = Buffer[T]{ core: d.core, raw: nil, mem: nil, data: 0, n: n, used: used, bytes: 0 }
         if d.is_cpu() {
             let p = calloc(used as ffi.c_size_t, 1)
             if p == nil { return Err(Error.OutOfMemory(bytes: used)) }
@@ -838,7 +838,7 @@ fn (d: Device) take(used: u64) -> Spare! {
 
 // Gives sp back to its device: kept for the next buffer of its class,
 // unless the device has enough of them, and then freed.
-fn release(core: ref mut Core, sp: Spare) {
+fn release(core: shared Core, sp: Spare) {
     core.allocated = core.allocated - sp.bytes
     let mut have: int = 0
     for other in core.spares {
@@ -879,7 +879,7 @@ pub fn (b: Buffer[T]) len() -> int => b.n
 /// (later()) have been submitted and waited for: an error of one of
 /// them is returned here.
 pub fn (b: Buffer[T]) read() -> List[T]! {
-    Device{ core: b.core.copy(), later: false }.flush()?
+    Device{ core: b.core, later: false }.flush()?
     let mut out = [T][]
     unsafe {
         let step = size_of[T](ffi.ptr_at[T](0))
@@ -895,7 +895,7 @@ pub fn (b: Buffer[T]) read() -> List[T]! {
 /// first, since one of them may read the buffer.
 pub fn (b: mut Buffer[T]) write(xs: []T) -> ()! {
     if xs.len() != b.n { return Err(Error.Length(want: b.n, got: xs.len())) }
-    Device{ core: b.core.copy(), later: false }.flush()?
+    Device{ core: b.core, later: false }.flush()?
     b.fill(xs)
     return Ok(())
 }

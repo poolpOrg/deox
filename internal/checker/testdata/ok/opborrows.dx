@@ -72,7 +72,7 @@ fn main() {
     let b = Poly.of(3, 4, "b")
     println(f"{(a + b).at(1)} {(a - b).at(1)} {(-a).at(3)} {(a + b + a + Poly.of(5, 6, "t")).at(1)}")
     println(f"{pick(true, a, b)} {pick(false, a, b)}")
-    let h = ref mut Holder{ p: Poly.of(1, 1, "hp"), total: Poly.of(0, 0, "ht") }
+    let h = shared Holder{ p: Poly.of(1, 1, "hp"), total: Poly.of(0, 0, "ht") }
     h.total += h.p
     h.total += a + b
     h.total = h.total - h.p
