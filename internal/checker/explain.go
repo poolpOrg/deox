@@ -757,7 +757,7 @@ func (info *Info) letNotes(d ast.Decl) []Note {
 			if !ok || root == nil {
 				return true
 			}
-			holder := info.holderAt(d, root, ch.Pos)
+			holder := info.holderAt(d, root, let.At, ch.Pos)
 			if holder == nil || holder == v {
 				return true
 			}
@@ -803,7 +803,7 @@ func (info *Info) rootVar(e ast.Expr) *types.Var {
 // holds it, or a local not moved before pos, which holds its value
 // until its scope ends, after its last use too; the local a let moved
 // it into, followed the same way; nil when it was moved elsewhere.
-func (info *Info) holderAt(d ast.Decl, v *types.Var, pos token.Pos) *types.Var {
+func (info *Info) holderAt(d ast.Decl, v *types.Var, from, pos token.Pos) *types.Var {
 	for range 16 {
 		if v.IsParam {
 			return v
@@ -816,6 +816,9 @@ func (info *Info) holderAt(d ast.Decl, v *types.Var, pos token.Pos) *types.Var {
 			return move == nil
 		})
 		if move == nil {
+			if info.releasedBefore(d, v, from, pos) {
+				return nil
+			}
 			return v
 		}
 		var into *types.Var
@@ -833,6 +836,26 @@ func (info *Info) holderAt(d ast.Decl, v *types.Var, pos token.Pos) *types.Var {
 		v = into
 	}
 	return nil
+}
+
+// releasedBefore reports whether the local v let go of the buffer it
+// shared from from on, before pos: it was assigned whole, or changed
+// itself first, which copied the buffer away from it. A change of v
+// before from shared nothing yet.
+func (info *Info) releasedBefore(d ast.Decl, v *types.Var, from, pos token.Pos) bool {
+	if ch, ok := info.FirstChange[v]; ok && ch.Pos.Offset > from.Offset && ch.Pos.Offset < pos.Offset {
+		return true
+	}
+	released := false
+	walkChildren(d, func(n any) bool {
+		if as, ok := n.(*ast.AssignStmt); ok && as.Op == token.ASSIGN && as.At.Offset > from.Offset && as.At.Offset < pos.Offset {
+			if id, ok := as.LHS.(*ast.Ident); ok && info.Uses[id] == types.Object(v) {
+				released = true
+			}
+		}
+		return !released
+	})
+	return released
 }
 
 // lentCall reports whether e, under an or and parentheses, is a call

@@ -46,6 +46,25 @@ fn into_field() -> int {
     return w.xs.len() + b.len()
 }
 
+// The source is given another buffer before the change, or changes
+// itself first and copies its own away: the buffer is b's alone by then,
+// and nothing is said.
+fn reassigned() -> int {
+    let mut a = [1, 2, 3]
+    let mut b = a
+    a = [9]
+    b.push(4)
+    return a.len() + b.len()
+}
+
+fn cleared() -> int {
+    let mut a = [1, 2, 3]
+    let mut b = a
+    a.clear()
+    b.push(4)
+    return a.len() + b.len()
+}
+
 struct Wrap {
     xs: List[int]
 }
@@ -73,5 +92,6 @@ fn lent(xs: List[Folder]) -> int {
 
 fn main() {
     let folders = [Folder{ name: "a", kids: [] }]
-    println(f"{held()} {read_before()} {moved_on()} {into_field()} {from_param([1])} {handles()} {lent(folders)}")
+    println(f"{held()} {read_before()} {moved_on()} {into_field()} {reassigned()} {cleared()}")
+    println(f"{from_param([1])} {handles()} {lent(folders)}")
 }
