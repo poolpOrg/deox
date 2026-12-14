@@ -264,7 +264,7 @@ func keys(m map[string]string) []string {
 // followed it to the one before.
 func withoutStackCheck(ir string) string {
 	for _, re := range []*regexp.Regexp{
-		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = ptrtoint ptr %probe\.[0-9]+ to i64\n.*?stack\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
+		regexp.MustCompile(`(?s)\t%[a-z0-9.]+ = call ptr @llvm\.stacksave\.p0\(\)\n.*?stack\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
 		regexp.MustCompile(`(?s)\t%leaf\.p = ptrtoint ptr %leaf\.probe to i64\n.*?leaf\.over:\n\tcall void @dx_stack_overflow\(\)\n\tunreachable\n`),
 		regexp.MustCompile(`(?m)^\tbr label %start(\.after)?\n(start(\.after)?:\n)`),
 		regexp.MustCompile(`(?m)^start(\.after)?:\n`),

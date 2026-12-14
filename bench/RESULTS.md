@@ -1793,12 +1793,23 @@ Where deox loses:
   LLVM) and through the plain loop a tensor of a named `f32` takes (41
   ms; 59), where C's makes it once, in 11 ms, with an i-k-j loop that
   `-O2` vectorizes. Kernel against loop, deox takes 1.5 times C's time
-  at 512 by 512.
+  at 512 by 512. The loop is C under both backends: a tensor of a
+  named `f32` takes std/tensor's generic `matmul_any`, which the LLVM
+  backend leaves to its C unit, compiled by clang, where the C
+  backend's is compiled by gcc. So its 41 and 59 ms are gcc's and
+  clang's code for the same C: 11 instructions an element for gcc's
+  loop, 14 for clang's, which kept the overflow check of `p * n` and
+  both bounds checks in it (a C-backend build with `CC=clang` gives
+  the same loop). Since #1657 the loop goes over row slices, with no
+  check in it: in instructions, gcc's build goes from 4.31G to 3.78G,
+  and clang vectorizes it, 4.10G to 2.45G under LLVM; the times wait
+  for the next quiet run.
 - **Size**: a stripped deox binary is 102 to 156 KiB where C's is 14
   to 18. Rust's are 332 to 406 KiB, Zig's 560 to 617, V's 939 to 1253
   and Go's 1.5 MiB.
 - **The LLVM backend against the C one**: slower in `binarytrees`
-  (1.18 times), `hashmap` (1.23) and `matmul` (1.27), faster in
+  (1.18 times), `hashmap` (1.23) and `matmul` (1.27; clang against gcc
+  on the same C, as said under matmul), faster in
   `nbody` (0.78), `lists` (0.81), `wordcount` (0.92) and `dot` (0.93),
   within 6% elsewhere but for `tasks` (1.11).
 

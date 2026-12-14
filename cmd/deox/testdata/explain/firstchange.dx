@@ -65,6 +65,17 @@ fn cleared() -> int {
     return a.len() + b.len()
 }
 
+// The source changed before the copy too: its change after the copy is
+// what lets go, and nothing is said.
+fn changed_again() -> int {
+    let mut a = [1, 2, 3]
+    a.push(0)
+    let mut b = a
+    a.push(5)
+    b.push(4)
+    return a.len() + b.len()
+}
+
 struct Wrap {
     xs: List[int]
 }
@@ -92,6 +103,6 @@ fn lent(xs: List[Folder]) -> int {
 
 fn main() {
     let folders = [Folder{ name: "a", kids: [] }]
-    println(f"{held()} {read_before()} {moved_on()} {into_field()} {reassigned()} {cleared()}")
+    println(f"{held()} {read_before()} {moved_on()} {into_field()} {reassigned()} {cleared()} {changed_again()}")
     println(f"{from_param([1])} {handles()} {lent(folders)}")
 }

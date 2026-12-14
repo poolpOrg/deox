@@ -380,6 +380,65 @@ func (c *Checker) needsCopy(t types.Type) {
 	c.attachNeeds(t, []string{"copyable"}, nil)
 }
 
+// needsBare marks the last error as asking marker of t, when t is a
+// bare parameter being inferred (#608 step 14): -x, x += y and T.zero()
+// ask ring of T itself, and nothing of a []T or an Option[T].
+func (c *Checker) needsBare(t types.Type, marker string) {
+	if tp, ok := t.(*types.TypeParam); ok {
+		c.attachNeeds(tp, []string{marker}, nil)
+	}
+}
+
+// needsLiteral marks the last error, met because a constant was
+// assigned, returned or passed as want, as asking a bound of want when
+// it is a bare parameter being inferred (#608 step 14): an integer
+// constant asks numeric, a float one floating. A constant beside a T
+// in x * 2 asks nothing: no bound takes one there today.
+func (c *Checker) needsLiteral(op *operand, want types.Type) {
+	if op == nil || !op.isUntyped() {
+		return
+	}
+	b, ok := op.typ.(*types.Basic)
+	if !ok || len(b.Unit) > 0 {
+		return
+	}
+	switch b.Kind {
+	case types.UntypedInt:
+		c.needsBare(want, "numeric")
+	case types.UntypedFloat:
+		c.needsBare(want, "floating")
+	}
+}
+
+// needsConversion marks the last error, met converting from to to, as
+// asking numeric of whichever of the two is a bare parameter being
+// inferred, when the other is a number or a parameter too: x as T and
+// T as f64 convert a number (#608 step 14).
+func (c *Checker) needsConversion(to, from types.Type) {
+	var tps []*types.TypeParam
+	for _, pair := range [][2]types.Type{{to, from}, {from, to}} {
+		tp, ok := pair[0].(*types.TypeParam)
+		if !ok {
+			continue
+		}
+		if _, other := pair[1].(*types.TypeParam); other || types.IsNumeric(pair[1]) {
+			tps = append(tps, tp)
+		}
+	}
+	if len(c.infer.active) == 0 || len(c.errors) == 0 || len(tps) == 0 {
+		return
+	}
+	var ns needs
+	for _, tp := range tps {
+		if _, ok := c.infer.active[tp]; ok {
+			ns = append(ns, need{tp: tp, marker: "numeric"})
+		}
+	}
+	if len(ns) > 0 {
+		c.errors[len(c.errors)-1].needs = &ns
+	}
+}
+
 // attachNeeds marks the last error as asking markers of every
 // parameter being inferred that t holds.
 func (c *Checker) attachNeeds(t types.Type, markers []string, via *types.TypeParam) {

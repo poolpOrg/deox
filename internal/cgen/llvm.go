@@ -189,9 +189,13 @@ type llGen struct {
 	strs     map[string]string // private byte constants by text
 	layouts  map[string]*llLayout
 	bridges  map[string]string // bridge key -> name and IR signature
-	bridgeN  int
-	errs     []string
-	fn       *llFn
+	// bridgeCalls counts the calls of each instance's bridge
+	// (bridgeCall), whose marks unit() turns into alwaysinline where a
+	// bridge has one.
+	bridgeCalls map[string]int
+	bridgeN     int
+	errs        []string
+	fn          *llFn
 	// lastClosureBody is the IR body of the closure closureValue built last.
 	lastClosureBody string
 	sortN           int
@@ -209,7 +213,49 @@ type llGen struct {
 }
 
 func newLLGen(g *Gen) *llGen {
-	return &llGen{g: g, decls: map[string]string{}, strs: map[string]string{}, layouts: map[string]*llLayout{}, bridges: map[string]string{}}
+	return &llGen{g: g, decls: map[string]string{}, strs: map[string]string{}, layouts: map[string]*llLayout{}, bridges: map[string]string{}, bridgeCalls: map[string]int{}}
+}
+
+// bridgeMark is the mark a call of an instance's bridge carries after
+// its arguments, which unit() replaces.
+const bridgeMark = "\x01inline:"
+
+// bridgeCall counts a call of name, an instance's bridge, and returns
+// the mark that follows its arguments.
+//
+// A bridge's instance is C, in the C unit, which the IR unit links as
+// bitcode in an optimised build (cmd/deox, unitBitcode): LLVM's
+// inliner could take it there, but the bridge is external, so it has
+// none of the bonus a function called once gets, and Map's insert or
+// get is over its threshold. gcc, compiling the same instance static
+// in the C backend's unit, inlines it into its one caller: hashmap's
+// map calls were 7.6% of its instructions more under LLVM (#1656). So
+// a bridge called once in the module is called alwaysinline, which
+// costs no code, the bridge and its instance being small or inlined
+// once; one called more than once is left to the inliner, where
+// inlining every call grew a program's code by up to 2.8%. Where the
+// C unit is not linked as bitcode the attribute names a declaration
+// and does nothing.
+func (l *llGen) bridgeCall(name string) string {
+	l.bridgeCalls[name]++
+	return bridgeMark + name + "\x01"
+}
+
+// bridgeInlines replaces the marks of bridgeCall in text: alwaysinline
+// for a bridge called once, nothing for the rest.
+func (l *llGen) bridgeInlines(text string) string {
+	if !strings.Contains(text, bridgeMark) {
+		return text
+	}
+	var pairs []string
+	for name, n := range l.bridgeCalls {
+		attr := ""
+		if n == 1 {
+			attr = " alwaysinline"
+		}
+		pairs = append(pairs, bridgeMark+name+"\x01", attr)
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 func (l *llGen) errorf(format string, args ...any) {
@@ -226,7 +272,7 @@ func (l *llGen) unit() string {
 		out.WriteString("\n")
 	}
 	out.WriteString("\n")
-	out.WriteString(l.funcs.String())
+	out.WriteString(l.bridgeInlines(l.funcs.String()))
 	out.WriteString(l.dbgMetadata())
 	for i, n := range l.meta {
 		fmt.Fprintf(&out, "!%d = %s\n", i, n)
@@ -567,8 +613,8 @@ func (l *llGen) allocFn(name string) string {
 // returns the sum.
 func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
 	ip := l.intptr()
-	l.declare("dx_stack_limit", "@dx_stack_limit = external global "+ip)
-	l.declare("dx_stack_margin", "@dx_stack_margin = external constant "+ip)
+	l.declare("dx_stack_limit", "@dx_stack_limit = external hidden global "+ip)
+	l.declare("dx_stack_margin", "@dx_stack_margin = external hidden constant "+ip)
 	lim, mar, sum := l.tmp(), l.tmp(), l.tmp()
 	emit("%s = load %s, ptr @dx_stack_limit", lim, ip)
 	emit("%s = load %s, ptr @dx_stack_margin", mar, ip)
@@ -576,25 +622,39 @@ func (l *llGen) freeStackFloor(emit func(string, ...any)) string {
 	return sum
 }
 
-// stackCheck writes the prologue's check (SPEC §6.1) at probe, the
-// address of an alloca of the frame, going on at label start: deox.h's
+// stackCheck writes the prologue's check (SPEC §6.1) of the stack
+// pointer, going on at label start: deox.h's
 // DX_STACK_CHECK on a hosted target, the stack's mask and the strip
 // check behind it, and deox_free.h's on wasi/wasm32 and none/ARCH,
 // where the host sets the stack's limit and its margin is the one the
 // runtime was compiled with (dx_stack_margin). emit and block write an
 // instruction and start a block, so that the leaf's check, built as
 // text, writes the same.
-func (l *llGen) stackCheck(probe, start string, emit func(string, ...any), block func(string)) {
+//
+// The stack pointer is llvm.stacksave's, as the C backend's is
+// __builtin_frame_address(0), not an alloca's address: an alloca whose
+// address is taken is captured, and in the frame it captured every slot
+// with it, which LLVM then kept in memory, stores the panic handler
+// never reads included; and the strong stack protector guards every
+// function with one (#1654).
+func (l *llGen) stackCheck(start string, emit func(string, ...any), block func(string)) {
 	ip := l.intptr()
 	l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
-	p, c := l.tmp(), l.tmp()
-	emit("%s = ptrtoint ptr %s to %s", p, probe, ip)
+	l.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
+	sp, p, c := l.tmp(), l.tmp(), l.tmp()
+	emit("%s = call ptr @llvm.stacksave.p0()", sp)
+	emit("%s = ptrtoint ptr %s to %s", p, sp, ip)
 	if l.g.info.Target.FreeRuntime() {
 		floor := l.freeStackFloor(emit)
 		emit("%s = icmp ult %s %s, %s", c, ip, p, floor)
 		emit("br i1 %s, label %%stack.over, label %%%s", c, start)
 	} else {
-		l.declare("dx_stack_mask", "@dx_stack_mask = external global "+ip)
+		// Hidden, as every runtime global the IR declares: the runtime is
+		// linked into the same image, a program's or a library's, so
+		// LLVM reads it directly and not through the GOT, an instruction
+		// more in every prologue of a PIE; and a c-shared library loaded
+		// beside another reaches its own runtime's (#1655).
+		l.declare("dx_stack_mask", "@dx_stack_mask = external hidden global "+ip)
 		// preserve_most where deox.h declares it so, on x86-64 and
 		// arm64; an ordinary call on the 32-bit targets, where it is one.
 		cc := ""
@@ -1194,8 +1254,7 @@ func (l *llGen) emitFunc(inst *fnInst) {
 		fn.inlineExits = true
 		l.emit("@LEAF@")
 	} else {
-		probe := l.alloca("i8", 1, "probe")
-		l.stackCheck(probe, "start", l.emit, l.block)
+		l.stackCheck("start", l.emit, l.block)
 	}
 	if !fn.inlineExits {
 		// What a deferred statement reads lives in the frame, where
@@ -4953,12 +5012,12 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	}
 	if hasResult && !l.isScalar(rt) {
 		out := l.allocaFor(rt, "ret")
-		l.emit("call void @%s(%s)", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "))
+		l.emit("call void @%s(%s)%s", name, strings.Join(append([]string{"ptr " + out}, bargs...), ", "), l.bridgeCall(name))
 		return l.callResult(ci, sig, rt, out)
 	}
 	if hasResult {
 		r := l.tmp()
-		l.emit("%s = call %s @%s(%s)", r, irRet, name, strings.Join(bargs, ", "))
+		l.emit("%s = call %s @%s(%s)%s", r, irRet, name, strings.Join(bargs, ", "), l.bridgeCall(name))
 		want := l.scalar(rt)
 		if want == irRet {
 			return l.scalarResult(rt, r, sig.ResultBorrow)
@@ -4974,7 +5033,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 		return l.scalarResult(rt, n, sig.ResultBorrow)
 	}
-	l.emit("call void @%s(%s)", name, strings.Join(bargs, ", "))
+	l.emit("call void @%s(%s)%s", name, strings.Join(bargs, ", "), l.bridgeCall(name))
 	if rt != nil && isNeverT(rt) {
 		l.emit("unreachable")
 		l.deadBlock("after.never")

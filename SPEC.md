@@ -844,7 +844,10 @@ parameters bare, or not at all where its parameters' types name them,
 and the compiler infers each bound from what the body does with the
 parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
 `Map` asks `hashable + equatable`, a call of a method asks the method,
-an operator asks `ring` or `field`, a send asks `shareable`, a function's own effect attribute asks its marker of a
+an operator, `T.zero()` or `T.one()` asks `ring` or `field`, an
+integer constant given as a `T` or a conversion to or from one asks
+`numeric`, a float constant given as a `T` `floating`, a send asks
+`shareable`, a function's own effect attribute asks its marker of a
 `T` whose drop or comparison, or an `F` whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
@@ -5629,7 +5632,8 @@ later steps.
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
   `deox clean` removes the cached objects, executables, script keys,
-  debug sources and unpacked standard library, and with `-modcache` the fetched
+  debug sources, unpacked standard library and what a build learned of
+  the C compiler, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats

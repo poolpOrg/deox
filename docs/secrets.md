@@ -467,43 +467,47 @@ in a 512-bit kernel. The work, in order:
 
 **In CI** (step 3 of #561). The `ct-msan` job of ci.yml runs
 `TestCtMsan` with clang 18, the `ubuntu-24.04` image's, on every pull
-request and every push to main, beside `TestCtValgrind`. A probe of
-the runner found an AMD EPYC 7763: AES-NI, PCLMULQDQ, AVX2, VAES and
-VPCLMULQDQ, and no AVX-512. So, plainly:
+request and every push to main, beside `TestCtValgrind`. A hosted
+runner's CPU is whichever host the job lands on. A first probe found an
+AMD EPYC 7763 (AES-NI, PCLMULQDQ, AVX2, VAES and VPCLMULQDQ, no
+AVX-512); of twelve runs of one test job sampled on 2026-12-14, eleven
+had AVX-512 and VAES (Xeon 6975P-C, Xeon Platinum 8573C, EPYC 9V45 and
+9V74) and one was that EPYC 7763. So, plainly:
 
-- CI's runners check the 256-bit kernels on the real CPU: `ctr256`,
-  `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's `blocks8` and
-  Poly1305's `poly4`. The `memcheck_` tests reach them: `chacha20`'s
-  now goes to 600 and 1100 bytes, and `poly1305`'s and
-  `chacha20poly1305`'s to 1100, which reach the 16-block kernels on a
-  machine with AVX-512 too. Valgrind runs none of the VAES ones. The
-  self-check that must fire there is a leak planted in `ctr256` by a
-  round key (`TestCtMsan/planted256`).
-- CI's runners do not run the 512-bit kernels: `ctr512`, `seal512`,
-  `ghash512` and `ctrle512`, `blocks16` and `poly8`. Those are checked
-  by `@ct_test`, by review, and by `TestCtMsan` on any machine with
-  AVX-512 and VAES, with clang and its MemorySanitizer runtime, from
-  the repository's root:
+- A run checks the wide kernels its runner's CPU runs, and its log says
+  which: `TestCtMsan` prints "this CPU has:" and the features it found.
+- On a CPU with AVX-512 and VAES, most runs: the 512-bit kernels,
+  `ctr512`, `seal512`, `ghash512` and `ctrle512`, `blocks16` and
+  `poly8`. The self-check that must fire is the leak planted in
+  `ctr512` (`TestCtMsan/planted`), and `planted256` skips.
+- On a CPU with VAES and no AVX-512, few runs: the 256-bit kernels,
+  `ctr256`, `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's
+  `blocks8` and Poly1305's `poly4`. The self-check is the leak planted
+  in `ctr256` by a round key (`TestCtMsan/planted256`), and `planted`
+  skips.
+- The `memcheck_` tests reach both: `chacha20`'s goes to 600 and 1100
+  bytes, and `poly1305`'s and `chacha20poly1305`'s to 1100, which reach
+  the 16-block kernels on a machine with AVX-512 too. Valgrind runs none
+  of the VAES ones.
 
-  ```
-  DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
-  ```
+Under MemorySanitizer, neither width is promised on a given pull
+request: which one runs is the scheduler's. As code, both are: the
+`cpu-masks` job (scripts/test.sh, `job_cpu_masks`) runs on the local
+runners, which have every feature, and takes AVX-512 away, then VAES
+and VPCLMULQDQ, then every feature, over the packages with kernels, on
+every change that touches them and every push to main. Both are checked
+too by `@ct_test`, by review, and by
+`TestCtMsan` on a machine of each kind, with clang and its
+MemorySanitizer runtime, from the repository's root:
 
-  There `TestCtMsan/planted`, the leak planted in `ctr512`, must pass
-  and not skip: it is reported, so the 512-bit kernels ran under the
-  instrument. The job allows that plant's skip only on a CPU without
-  AVX-512.
+```
+DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+```
 
-The 512-bit kernels are left out of CI by choice, and documented so
-here and in docs/threat-model.md. A self-hosted runner with AVX-512,
-Intel's SDE (an emulator, and a download) under the tests, or the
-taint pass over the IR would each close the gap; none is planned.
-
-If the runners lack AVX-512, the 512-bit kernels need a machine that
-has it (a self-hosted runner, the author's call) or the IR taint pass,
-which needs no particular CPU, as a second check. The trace tools are
-not proposed: they catch what MemorySanitizer catches, slower, behind a
-download.
+where the plant of that machine's width must pass, not skip: it is
+reported, so its kernels ran under the instrument. A job pinned to a
+runner of each kind would make both widths a promise of CI; that is
+ci.yml's to decide, and is not done.
 
 ## Generics, tasks and foreign code
 
@@ -1239,17 +1243,34 @@ Each step stands alone, with its own test:
      `open512` read H's powers through the reference, at constant
      indices, rather than copying 1 KB of them. The 256-bit ones,
      which a CPU with VAES and no AVX-512 runs, now take the keys and
-     the powers by reference too, and pay the scrub of their frames;
-     they still copy the round keys and the eight powers they use into
-     locals, which the scrub clears and nothing wipes before. Their
-     difference is a cost per call, some 160 to 180 cycles under C,
-     not per byte; under C it is past the 10 per cent these kernels
-     are allowed. It is the scrub's: each call now zeroes the kernel's
-     whole frame, 2,944 bytes under C where it was 2,208 before #1554,
-     the 736 more being that copy, which moved from the caller's
-     arguments into the kernel. The frames are being made smaller,
-     the copy first: the kernels are to read through the reference,
-     as `seal512` and `open512` do (#1520).
+     the powers by reference too, and pay the scrub of their frames.
+     Their difference is a cost per call, some 160 to 180 cycles under
+     C, not per byte; under C it is past the 10 per cent these kernels
+     are allowed. It is the scrub's: each call zeroes the kernel's whole
+     frame, 2,944 bytes under C where it was 2,208 before #1554, the
+     736 more being the round keys and the powers, which moved from the
+     caller's arguments into the kernel.
+
+     The frames are now smaller (#1520). The kernels read H's powers
+     through the reference where they use them, read the round keys
+     each group uses once a call, and append each 256-byte group as it
+     is made rather than four at once: 1,856 bytes under C and 984
+     under LLVM. In cycles a call, against the build before #1554, on
+     a quiet machine on 2026-12-14:
+
+     | | 511 | 1400 | 16 KiB |
+     |---|---:|---:|---:|
+     | 256-bit kernels, C, by-`ref` caller, seal / open | +16% / +11.5% | +12% / +7% | +0.5% / +2% |
+     | 256-bit kernels, C, caller that holds the cipher, seal / open | +8% / +4% | +5% / −1% | 0 / +1% |
+     | 256-bit kernels, LLVM, by-`ref` caller, seal / open | −4% / −5% | −6% / −5% | −6% / −6% |
+
+     Under LLVM and at 16 KiB the cost is gone. Under C it is still
+     past the 10 per cent at 511 bytes for a caller that holds the
+     cipher by `ref`, as QUIC does: open's +11.5 per cent is a real
+     difference; seal's figures lie within the noise of these cells,
+     where two builds of the same code differ by up to 8 per cent. What
+     is left is the scrub of a 1.9 KB frame and of the 1 KiB of slack
+     under it, at each call.
    - *The price.* The scrub runs where a function that holds no
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages

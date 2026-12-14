@@ -769,14 +769,23 @@ jobs:
     name: constant time on the real CPU (MemorySanitizer)
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LOCAL_RUNNER == '1' && github.event_name == 'push' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
-    # (docs/secrets.md), with the image's clang 18, which runs them
-    # clean; from Ubuntu's archive where the image has none. The
-    # runners have VAES and no AVX-512: the 256-bit kernels are checked
-    # here, and a leak planted in ctr256 must be reported; the 512-bit
-    # ones are not run.
+    # (docs/secrets.md), with clang 18, which runs them clean; from
+    # Ubuntu's archive where the image has none. scripts/test.sh's
+    # job_ct_msan: on a CPU with AVX-512, VAES and VPCLMULQDQ, TestCtMsan
+    # as the CPU is (512-bit, the leak planted in ctr512 reported) and
+    # under DEOX_CPU=-avx512 (256-bit, the one in ctr256), and
+    # TestAesGcmFrames, whose subtests run both; its log says which in
+    # one line, "AES-GCM widths checked:". A push to main runs on the
+    # local runners, whose CPUs have all three, so every commit of main
+    # is checked at both widths, and a local runner without them fails
+    # (CT_WIDE_REQUIRED). A pull request runs on GitHub's runners and
+    # starts at once, since the local ones' queue is long (median 854 s,
+    # 14 December): most have AVX-512, and one without it (an EPYC 7763,
+    # one in twelve sampled) checks the 256-bit width and warns that the
+    # 512-bit one was not reached. About 3 to 4 minutes.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -791,7 +800,17 @@ jobs:
           ln -sf "$(command -v clang-18)" "$RUNNER_TEMP/clang/clang"
           echo "$RUNNER_TEMP/clang" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/clang/clang" --version
+      # TestAesGcmFrames builds std/crypto/aesgcm's tests with each
+      # backend: gcc for the C one.
+      - uses: ./.github/actions/apt
+        with:
+          name: ct-msan
+          packages: gcc
       - run: scripts/test.sh ci-job ct-msan
+        env:
+          # A local runner's CPU has every wide feature: one without them
+          # fails rather than checking one width.
+          CT_WIDE_REQUIRED: ${{ runner.environment == 'self-hosted' && '1' || '' }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

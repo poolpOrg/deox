@@ -27,9 +27,21 @@ pub fn bare[T](x: T) -> int {  // ERROR "bare is @noalloc, but it owns a T in x,
 // A private caller that passes its own T asks it too.
 fn wrap[T](x: T) -> int => keep(x)
 
+struct Box[T] {
+    items: List[T]
+}
+
+@noalloc
+fn (b: Box[T]) put(x: T) -> int => keep(x)
+
+fn (b: Box[T]) hand(x: T) -> int => keep(x)
+
 fn main() {
     let mut buf = [1.0 as f32]
     discard keep([1, 2])                            // ERROR "keep asks T: noalloc at infereffects.dx:5, and List[int] does not satisfy noalloc: dropping a List[int] may free memory, which noalloc refuses"
     discard wrap("text")                            // ERROR "wrap asks T: noalloc at infereffects.dx:28"
     gain(&buf[..], loud)                            // ERROR "loud is passed to gain for F, which is bounded by realtime, and it does not keep @realtime"
+    let sb = Box[string]{ items: [] }
+    discard sb.put("a")                             // ERROR "Box.put is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:35"
+    discard sb.hand("b")                            // ERROR "Box.hand is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:37, passing it to keep"
 }
