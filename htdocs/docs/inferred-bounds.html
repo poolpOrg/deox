@@ -226,7 +226,8 @@ marked.</li>
 </ul>
 <h2 id="open-questions-for-the-user"><a href="#open-questions-for-the-user">Open questions, for the user</a></h2>
 <ol>
-<li>**Is a method call on a bare <code>T</code> inferred?** SPEC §3.1 says so; the
+<li>**Is a method call on a bare <code>T</code> inferred?** *Decided (A), 2026-12-14:
+SPEC §3.1 corrected, ok/err boundswritten.dx.* SPEC §3.1 said so; the
 checker's own note says an interface bound stays written.
 (A, recommended) An interface bound stays written, on private
 functions too, and SPEC is corrected: a bound with no name cannot
@@ -234,8 +235,9 @@ be shown by <code>deox doc</code> or written out by the edit, and "which
 methods does this function need of T" is the question an interface
 answers. (B) Inferred, as SPEC has it: part 3.</li>
 <li>**May a private function leave <code>[T]</code> out** where its parameters'
-types name it (<code>fn first(xs: List[T]) -&gt; T</code>)? SPEC says so and it
-is not built. (A, recommended) No, and SPEC is corrected: a name
+types name it (<code>fn first(xs: List[T]) -&gt; T</code>)? *Decided (A),
+2026-12-14: SPEC §3.1 corrected, err/boundswritten.dx.* SPEC said so
+and it is not built. (A, recommended) No, and SPEC is corrected: a name
 that is a type parameter because nothing else is called that is
 one typo from an "undefined type" becoming a generic function.
 (B) Yes: part 4.</li>

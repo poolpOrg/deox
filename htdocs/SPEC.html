@@ -781,19 +781,28 @@ parameter can only be moved: generic code may store, move and drop a
 bare <code>T</code> and nothing else, no copy, no comparison, no hashing, no
 formatting, and everything else requires a bound. That is the contract
 a package's users are checked against, and a change to it is a change
-of the API. A function or a method that is not <code>pub</code> writes its type
-parameters bare, or not at all where its parameters' types name them,
-and the compiler infers each bound from what the body does with the
-parameter: a copy asks <code>copyable</code>, <code>==</code> asks <code>equatable</code>, a key of a
-<code>Map</code> asks <code>hashable + equatable</code>, a call of a method asks the method,
-an operator, <code>T.zero()</code> or <code>T.one()</code> asks <code>ring</code> or <code>field</code>, an
+of the API. A function or a method that is not <code>pub</code> declares its
+type parameters, <code>[T]</code>, as any function does (a name it does not
+declare is an undefined type, never a parameter by default), and
+writes them bare; the compiler infers each marker bound from what the
+body does with the parameter: a copy asks <code>copyable</code>, <code>==</code> asks
+<code>equatable</code>, a key of a <code>Map</code> asks <code>hashable + equatable</code>, an
+operator, <code>T.zero()</code> or <code>T.one()</code> asks <code>ring</code>, and <code>/</code> <code>field</code>, an
 integer constant given as a <code>T</code> or a conversion to or from one asks
 <code>numeric</code>, a float constant given as a <code>T</code> <code>floating</code>, a send asks
 <code>shareable</code>, a function's own effect attribute asks its marker of a
 <code>T</code> whose drop or comparison, or an <code>F</code> whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. <code>deox explain</code>
+message naming the line of the body that asks for it. Two things stay
+written on a private function. A method called on a <code>T</code> needs an
+interface bound, <code>[T: Named]</code>: a bound with no name could not be shown
+or written out, and which methods a function needs of <code>T</code> is what an
+interface says; without one, <code>x.name()</code> is "T has no method name". And
+a function that divides keeps a written <code>numeric</code> or <code>field</code> bound:
+<code>/</code> alone asks <code>field</code>, since an integer's <code>/</code> truncates and is no
+inverse of <code>*</code>, so a function meant to divide integers too writes
+<code>numeric</code>, which <code>/</code> takes as each instance's own division. <code>deox explain</code>
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes
 <code>pub</code>.</p>
