@@ -1082,16 +1082,15 @@ Each step stands alone, with its own test:
    callback through a function value, a sort's comparator or a task's
    body leaves nothing when it returns to code that holds none. Until
    #1699, on 2026-12-14, the scrub covered declared functions only.
-   A known gap, found on 2026-12-14 (#1659): a task that parks inside a
+   Until #1723, on 2026-12-14 (#1659), a task that parked inside a
    function that holds a secret, at a channel receive, a sleep or any
-   wait, in the function or below it, loses that function's scrub mark,
-   one slot per thread, whether or not the task moves to another worker;
-   at its return the function zeroes only 16 KiB below itself, or less,
-   and what was spilled deeper stays in the task's stack until it is
-   overwritten or its pages are given back. In a test of 32 rounds the
-   mark was lost in 1 on one worker, under C and LLVM alike, and in 17
-   under C and 25 under LLVM on four workers; no residue was counted.
-   The fix, the mark kept per task, is in progress.
+   wait, in the function or below it, lost that function's scrub mark,
+   one slot per thread, whether or not the task moved to another
+   worker; at its return the function zeroed only 16 KiB below itself,
+   or less. In a test of 32 rounds the mark was lost in 1 on one
+   worker, under C and LLVM alike, and in 17 under C and 25 under LLVM
+   on four workers. Since #1723 the mark follows the task (below) and
+   none is lost.
 
    *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
    secret when its receiver, a parameter, its result, a local or any
@@ -1156,8 +1155,26 @@ Each step stands alone, with its own test:
    the deepest mark (`dx_scrub_leave`). The registers come first
    because the dynamic linker, binding the C library's wipe on its
    first call, saves them all below the area wiped: the test found the
-   one secret left there. A mark outside the stack the entry runs on,
-   left by a task that moved to another thread, is replaced by 16 KiB.
+   one secret left there.
+
+   **The mark follows the task**, so a function that parked scrubs
+   its full depth at its return. The scheduler switches the mark with
+   the running task, so a task that parks inside a body keeps its own
+   wherever it resumes and whatever ran meanwhile (#1699).
+   `TestScrubMarkFollowsTask` holds it: the mark is read before such a
+   park and after it, on one worker and on four, under ThreadSanitizer
+   too. A residue scan cannot show it reliably, because a finished
+   task's stack may have its pages given back before the scan reads
+   them.
+   - **Before:** the mark was the thread's, and such a task could find
+     another's, its scrub zeroing only the 16 KiB below itself instead
+     of down to where it had been (#1659).
+   - **A finished task's stack** so holds nothing of a secret that a
+     function of the task handled: each one scrubs at its return, a
+     parked one included, and no scrub is needed at the task's end.
+   - **The 16 KiB fallback** still applies to a mark outside the stack
+     the entry runs on, which only a foreign thread calling in leaves
+     now.
    The mark compares two addresses, which are public, and may compile
    to a branch or a select; `TestSecretNoBranch` compiles its
    functions without it.
@@ -1215,17 +1232,9 @@ Each step stands alone, with its own test:
      `TestSecretClosureScrubbed` holds the three shapes to leaving none,
      on both backends at `-O0` and `-O2`, and with clang 23 as the C
      compiler.
-     A known gap, found on 2026-12-14 (#1659): a task that parks inside
-     a function that holds a secret, at a channel receive, a sleep or
-     any wait, in the function or below it, loses that function's scrub
-     mark, one slot per thread, whether or not the task moves to another
-     worker; at its return the function zeroes only 16 KiB below itself,
-     or less, and what was spilled deeper stays in the task's stack
-     until it is overwritten or its pages are given back. In a test of
-     32 rounds the mark was lost in 1 on one worker, under C and LLVM
-     alike, and in 17 under C and 25 under LLVM on four workers; no
-     residue was counted. The fix, the mark kept per task, is in
-     progress.
+     Until #1723 a task that parked inside such a function lost its
+     scrub mark and was scrubbed only 16 KiB deep at its return
+     (#1659, above); since #1723 the mark follows the task.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
      the C library, and the resolver saves the vector registers in a
@@ -1333,9 +1342,9 @@ Each step stands alone, with its own test:
      after on the C backend, 885 and 1122 under LLVM, and a sort of 16
      values with such a comparator 6123 and 11479 on C, 4402 and 4462
      under LLVM; the cryptography, which calls none in its loops, moves
-     by less than 0.3 per cent. A task that parks inside a marked
-     function is scrubbed only 16 KiB deep, or less, at its return
-     (#1659, above).
+     by less than 0.3 per cent. Switching the mark with the task (#1723)
+     costs 0.44 per cent of the instructions of `bench/tasks` on one
+     worker.
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with
