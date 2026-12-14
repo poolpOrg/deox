@@ -222,12 +222,21 @@ func (g *Gen) entryV(inst *fnInst) string {
 	// An owned parameter taken by address (one that holds a secret)
 	// arrives here by value, a copy in this wrapper's frame, or in its
 	// caller's once inlined: wiped once the call has taken it (#1509).
+	// So is a borrowed one whose value holds a secret, the copy the C
+	// ABI made of it for this wrapper, which the callee only read
+	// (#1725).
+	wiped := func(p *types.Param) bool {
+		if !g.byPtr(inst, p) {
+			return false
+		}
+		return p.Mode == ast.Own || (p.Mode == ast.Borrow && wipesLentCopy(g.subst(p.Type)))
+	}
 	var wipes []string
-	if sig.Recv != nil && sig.Recv.Mode == ast.Own && g.byPtr(inst, sig.Recv) {
+	if sig.Recv != nil && wiped(sig.Recv) {
 		wipes = append(wipes, "self")
 	}
 	for i, p := range sig.Params {
-		if p.Mode == ast.Own && g.byPtr(inst, p) {
+		if wiped(p) {
 			wipes = append(wipes, fmt.Sprintf("a%d", i))
 		}
 	}
