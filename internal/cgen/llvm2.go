@@ -1460,9 +1460,17 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		l.declare(dropName, fmt.Sprintf("declare void @%s(ptr)", dropName))
 		dropName = "@" + dropName
 	}
-	// The C thunk and the IR body.
+	// The C thunk and the IR body; one that holds a secret marks, and
+	// the thunk, what the value points at, scrubs (#1699).
+	var captured []types.Type
+	for _, c := range caps {
+		captured = append(captured, c.t)
+	}
+	scrub := l.g.closureScrubs(lit, sig, captured)
+	l.closureScrub = scrub
 	l.emitClosureBody(irBody, sig, lit, caps, lo, false, !ci.Escapes, nil)
-	l.emitCThunk(cThunk, irBody, sig)
+	l.closureScrub = false
+	l.emitCThunk(cThunk, irBody, sig, scrub)
 	l.declare(cThunk, fmt.Sprintf("declare void @%s()", cThunk))
 	p := l.allocaFor(sig, "closure")
 	l.emit("store ptr %s, ptr %s", env, p)
@@ -1473,7 +1481,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 
 // emitCThunk writes the C function a closure value points at: it takes
 // the C convention and calls the IR body with the bridge convention.
-func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
+func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature, scrub bool) {
 	var protoParams, thunkParams, args []string
 	protoParams = append(protoParams, "void *env")
 	thunkParams = append(thunkParams, "void *env")
@@ -1510,6 +1518,29 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature) {
 	fmt.Fprintf(&l.g.protos, "%s %s(%s);\n", protoRet, irBody, strings.Join(protoParams, ", "))
 	var body string
 	switch {
+	case scrub:
+		// The scrubbing entry around the body (closureScrubs).
+		var sb strings.Builder
+		switch {
+		case hasAgg:
+			fmt.Fprintf(&sb, "%s r;\n", cRet)
+			scrubCall(&sb, irBody, strings.Join(append([]string{"&r"}, args...), ", "), "void", "\treturn r;\n")
+		case sig.Result != nil && isUnit(sig.Result):
+			scrubCall(&sb, irBody, strings.Join(args, ", "), "void", fmt.Sprintf("\treturn (%s){0};\n", cRet))
+		case sig.Result != nil && isNeverT(sig.Result):
+			scrubCall(&sb, irBody, strings.Join(args, ", "), "", "")
+		case sig.Result != nil:
+			var r strings.Builder
+			scrubCall(&r, irBody, strings.Join(args, ", "), protoRet, "")
+			// The body's bridge scalar, converted where it is returned.
+			text := r.String()
+			text = strings.Replace(text, "\treturn r_;\n", "\treturn "+l.fromBridge(sig.Result, "r_")+";\n", 1)
+			sb.WriteString(text)
+		default:
+			scrubCall(&sb, irBody, strings.Join(args, ", "), "void", "")
+		}
+		fmt.Fprintf(&l.g.funcs, "__attribute__((noinline)) %s %s(%s) {\n%s}\n", cRet, cThunk, strings.Join(thunkParams, ", "), sb.String())
+		return
 	case hasAgg:
 		body = fmt.Sprintf("%s r; %s(%s); return r;", cRet, irBody, strings.Join(append([]string{"&r"}, args...), ", "))
 	case sig.Result != nil && isUnit(sig.Result):
@@ -1548,6 +1579,12 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	// Prologue: the stack check.
 	l.stackCheck("start", l.emit, l.block)
 	l.block("start")
+	if l.closureScrub {
+		// A closure that holds a secret (closureScrubs): its C thunk
+		// scrubs below it.
+		fn.scrub = true
+		l.scrubMark()
+	}
 	l.emit("@PUSH@")
 	l.savePtr("%env")
 	l.pushScope()
