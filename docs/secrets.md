@@ -568,8 +568,8 @@ a flow no test measures.
 | passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: logged |
 | passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: logged |
 | a closure's argument | none | Flows closure_arg: logged | MoveInExpressions, a closure's body: source | none |
-| captured by a closure | Flows scalar_closure: logged | CellsWiped closure: returned | Flows cipher_closure: logged | none |
-| captured by a task | none | CellsWiped task: returned | Flows cipher_task: logged | none |
+| captured by a closure | Flows scalar_closure: logged | CellsWiped closure, ClosureScrubbed value: returned | Flows cipher_closure: logged | none |
+| captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: logged | none |
 | sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: logged |
 | received | Flows scalar_chan: logged | Flows recv: logged | MoveLeavesNothing channel: returned, live | Flows option_chan: logged |
 | received in a select | none | Flows select: logged | Flows cipher_select: logged | none |
@@ -588,7 +588,8 @@ a flow no test measures.
 | a gpu kernel's argument | | KernelEnvWiped: the heap | | |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
-out and logs both counts; "ByValue" TestSecretByValue. What they found
+out and logs both counts; "ByValue" TestSecretByValue; "ClosureScrubbed"
+TestSecretClosureScrubbed. What they found
 on 2026-12-14, once main had #1713, #1716, #1722 and #1723: nothing is
 left anywhere once the holder has returned, in any flow above, under gcc
 or clang as cc. Live at the end of the function at -O2, whole copies
@@ -598,12 +599,17 @@ interface method's argument, on both backends; under C, by an Option
 passed to a function (gcc) and by a closure's argument and a generic
 (clang). The scrub takes them when the function returns.
 
-Two stages are skipped without saying so: TestSecretLentLets' keys and
-array under C at -O2, and TestSecretBoxMoves' index and slice under
-LLVM. TestSecretMoveInExpressions checks the place a value was moved
-from and that it arrived whole, not the frames after. No test measures
-a task that parks while it holds a secret (#1659), a package-level
-let, the @export and extern boundary, or a gpu kernel's frames.
+Two stages are left out of the live-frames assertion, as their tests'
+comments say, without their output logging it: TestSecretLentLets'
+keys and array under C at -O2 (push's by-value argument for a trivial
+value stays in the frame, which #1722 since removed), and
+TestSecretBoxMoves' index and slice under LLVM (return slots, #1624).
+TestSecretMoveInExpressions checks the place a value was moved from
+and that it arrived whole, not the frames after. A task that parks
+while it holds a secret keeps its scrub mark across parks and workers
+(TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
+words it leaves. No test measures a package-level let, the @export and
+extern boundary, or a gpu kernel's frames.
 
 ## Alternatives not taken
 
