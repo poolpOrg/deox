@@ -223,3 +223,41 @@ The checked-in export fixture is parsed and evaluated independently with
 the resulting complex amplitudes with the simulator, including controlled
 rotations and global phases. Regenerate its state file by passing
 `std/quantum/qasm/testdata/export.qasm` to that script.
+
+## OpenQASM 3 import
+
+`quantum/qasm.decode(source, max_bytes, max_operations)` returns a native
+circuit or an error. Syntax errors carry a zero-based byte offset. The byte
+limit includes comments and whitespace; the operation limit counts native
+instructions after lowering (`swap` costs three). Negative limits fail;
+zero operations permits declarations alone. Angle expressions have a fixed
+nesting limit of 32. Register sizes retain the native 1..30 quantum and
+0..30 classical bounds. Omit the classical declaration when no bits are needed.
+
+This is an interchange profile, not a general OpenQASM compiler. It accepts:
+
+- `OPENQASM 3` or `3.0`, optional `include "stdgates.inc"`, one named
+  `qubit[n]` register followed by at most one `bit[m]` register;
+- built-in `U` and `gphase`; with the standard include, `u3`, `x`, `y`,
+  `z`, `h`, `s`, `sdg`, `t`, `tdg`, `rx`, `ry`, `rz`, `p`, `cx`, `cy`,
+  `cz`, `ccx` and `swap`;
+- positive `ctrl`/`ctrl(n)` and `inv` modifiers, except controlled swap;
+- indexed operands, measurement assignments or arrow assignments, reset,
+  and `if (c[i] == 0)` or `1` with a braced body of uncontrolled gates;
+- finite decimal angles, `pi`, unary signs, arithmetic `+`, `-`, `*`, `/`,
+  parentheses, and line/block comments.
+
+The built-in `U` phase convention is preserved separately from `u3`.
+Controlled `gphase` lowers to a phase gate on its final control. An
+uncontrolled `gphase` lowers to a scalar matrix on wire zero, preserving
+its effect on amplitudes. Classical bits start at zero on each execution.
+
+No include is opened. Additional registers, physical addresses, custom
+gates, negative controls, powers, loops, calibration, timing, barriers,
+functions, implicit whole-register broadcasting and other unsupported
+syntax return errors. Conditional quantum controls, conditional reset and
+conditional measurement are also rejected because the native circuit IR
+cannot represent them. There is no silent removal of unsupported effects.
+Roundtrip tests compare complete matrices and seeded dynamic executions;
+malformed-input tests cover bounds, invalid indices, truncated output and
+all byte values at a statement boundary.
