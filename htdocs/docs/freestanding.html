@@ -150,13 +150,27 @@ whichever context it likes.</li>
 <li>Any standard package marked hosted. <code>os</code>, <code>net</code>'s sockets (its IP
 addresses are plain code, built everywhere), <code>process</code>, <code>time</code>
 (the clock half), <code>runtime</code>'s profiles and task dumps, <code>sync</code>'s
-parking types. A package says so with <code>@build(os != "none")</code> on its
+parking types (<code>sync.Frozen</code>, an immutable counted box, is not one:
+it builds everywhere, below). A package says so with <code>@build(os != "none")</code> on its
 files, which §8.5 already supports, plus a check that a program does
 not import a package with no file for its target. The packages that
 are only computation (<code>strings</code>, <code>json</code>, <code>regex</code>, <code>zstd</code>, <code>sha256</code>,
 <code>aes</code>, ...) build unchanged. That is most of the library.</li>
 <li><code>runtime.with_stack</code>, which needs the stack allocator.</li>
 </ul>
+<p><code>sync.Frozen</code> is in a file of its own, std/sync/frozen.dx, with no
+<code>@build</code>, since the crypto packages keep their key schedules in one
+and build here (#608 step 12, part 9). On a freestanding target it is
+what it is hosted: a cell from the allocator (<code>dx_xmalloc</code>, the host's
+<code>dx_host_alloc</code>), a count that <code>sync.frozen</code> marks shared
+(<code>dx_share</code>), and decrements that are atomic once it is (<code>dx_dec</code>).
+Where the core has no atomic instruction, the Cortex-M0+'s ARMv6-M
+and an rv32 without the A extension, the compiler calls <code>__atomic_*_N</code>,
+which the runtime defines as a load and a store inside the host's
+critical section (<code>dx_host_critical_enter</code>), atomic on a single core
+(deox_free.c). testdata/freestanding/prog.dx makes, copies, reads and
+drops one on every target TestFreestanding runs, the Cortex-M0+ among
+them.</p>
 <p><code>print</code> stays, and writes through <code>dx_host_write</code>.</p>
 <h2 id="panics"><a href="#panics">Panics</a></h2>
 <p>A failed check, an explicit <code>panic</code> or out of memory calls the core's
@@ -280,7 +294,8 @@ a C library (OpenSSL's, for pkey and what is built on it), and have
 no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
 net, os, pkey, process, pty, rand, rsa, runtime, sql,
 sqlite, sync, task, term, tls, websocket, wss, x509; <code>task</code> came
-later, with its scopes in #60). Others had a corner that asks the
+later, with its scopes in #60; <code>sync</code> has had one file for it, its
+Frozen, since #608 step 12, part 9). Others had a corner that asks the
 system, now in a file of its own: time's clock and local zone, the random half of
 bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of
 archive, tar and zip. <code>TestStdSortsForNone</code> holds the sort for both
