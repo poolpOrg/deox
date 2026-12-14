@@ -5556,8 +5556,14 @@ or value that lends where a type that keeps is wanted (§2.9), hinted
 the call. And it lists each function whose result is a part of a
 parameter by its body with nothing written (#608 step 11), hinted
 <code>borrow</code> before its result type, the line saying <code>-&gt; borrow T from
-p</code> and the return that decided it. Nothing written is shown. The copy of a shared buffer on
-its first change is not shown yet.</li>
+p</code> and the return that decided it. It shows what a <code>let</code> decides:
+the first change of a list, a map, a set or a string copied from
+a place that still holds it, where its shared buffer is copied
+whole, hinted <code>copies</code> there (a mutable borrow passed on "may"
+copy it, where the callee first writes); a <code>let</code> of a <code>shared T</code>
+taken from another name, hinted <code>shares</code>, a copy of the handle that
+reaches the one object; and a <code>let</code> of a call's lent result, hinted
+<code>lent from</code>, for which no count is taken. Nothing written is shown.</li>
 <li><strong>Debugging</strong> (<code>deox build -g</code>, C backend). The generated C carries
 <code>#line</code> directives, so gdb and lldb see the <code>.dx</code> source: <code>break
 main.dx:12</code> stops there, <code>next</code> and <code>step</code> move by source statement,
