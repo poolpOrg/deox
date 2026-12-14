@@ -26,7 +26,7 @@ Read from internal/checker/infer.go and probed with small programs on
   marker puts that need on its error; the needs are learned as bounds
   and the body is checked again, until it asks for nothing new. The
   needs tagged today: `copyable` (a `.copy()` call, a move each time
-  round a loop), `equatable`
+  round a loop, a `let mut` of a `T` read in place), `equatable`
   (`==`, `!=`), `ordered` (`<` and its kin), `ring` and `field` (the
   arithmetic operators, `+=` and its kin, unary `-`, `T.zero()` and
   `T.one()`), `numeric` (a default value, an integer constant given as
