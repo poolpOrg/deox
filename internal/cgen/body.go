@@ -4924,6 +4924,11 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		recv := g.genExpr(ci.Recv, false)
 		switch u := types.Underlying(recvT).(type) {
 		case *types.Array:
+			if !plainPlace(ci.Recv) {
+				// The length is known, and what the receiver runs to be
+				// reached is not: a call, an index's check (#1748).
+				return fmt.Sprintf("((void)(%s), (dx_size)%d)", recv, u.Len)
+			}
 			return fmt.Sprintf("((dx_size)%d)", u.Len)
 		default:
 			return fmt.Sprintf("(%s).len", recv)
@@ -6816,4 +6821,23 @@ func siteFile(path string) string {
 func isFrozenGet(ci *checker.CallInfo) bool {
 	return ci != nil && ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
 		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get"
+}
+
+// plainPlace reports whether e is a variable or a field of one, reached
+// with nothing to run: what a constant read of it, an array's length,
+// may leave out. A call, an index (whose check may panic) or anything
+// else is evaluated for what it does (#1748).
+func plainPlace(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.Ident:
+			return true
+		case *ast.SelectorExpr:
+			e = x.X
+		default:
+			return false
+		}
+	}
 }
