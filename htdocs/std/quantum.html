@@ -48,6 +48,8 @@ conditions, and executes repeatable shots with an explicit seed.</p>
 <p>Stored operations and reproducible execution over the native simulator.</p>
 <p>Small, explicitly bounded gate synthesis for modular order finding.
 This is an exponential reference implementation, not scalable arithmetic.</p>
+<p>A closed capability for gate-only programs. Its contents cannot be
+replaced by an arbitrary Circuit outside this package.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#identity"><code>pub fn identity() -&gt; Gate</code></a></li>
@@ -68,6 +70,7 @@ This is an exponential reference implementation, not scalable arithmetic.</p>
 <li><a href="#factor_from_order"><code>pub fn factor_from_order(multiplier: int, modulus: int, order: int) -&gt; int?</code></a></li>
 <li><a href="#shor_factor"><code>pub fn shor_factor(n: int, attempts: int, seed: u64, max_bytes: int) -&gt; int?</code></a></li>
 <li><a href="#basis_zero"><code>pub fn basis_zero(n: int, max_bytes: int) -&gt; State</code></a></li>
+<li><a href="#unitary"><code>pub fn unitary(qubits: int) -&gt; Unitary</code></a></li>
 <li><a href="#Gate"><code>pub struct Gate { ... }</code></a>
 <ul>
 <li><a href="#Gate.adjoint"><code>pub fn (g: Gate) adjoint() -&gt; Gate</code></a></li>
@@ -100,6 +103,7 @@ This is an exponential reference implementation, not scalable arithmetic.</p>
 <li><a href="#Circuit.run"><code>pub fn (c: Circuit) run(state: mut State, rng: mut random.Rng) -&gt; int</code></a></li>
 <li><a href="#Circuit.shots"><code>pub fn (c: Circuit) shots(count: int, seed: u64, max_bytes: int) -&gt; List[int]</code></a></li>
 <li><a href="#Circuit.multiply_mod"><code>pub fn (c: mut Circuit) multiply_mod(wires: []int, multiplier: int, modulus: int)</code></a></li>
+<li><a href="#Circuit.as_unitary"><code>pub fn (c: Circuit) as_unitary() -&gt; Unitary?</code></a></li>
 </ul>
 </li>
 <li><a href="#State"><code>pub struct State { ... }</code></a>
@@ -111,6 +115,22 @@ This is an exponential reference implementation, not scalable arithmetic.</p>
 <li><a href="#State.apply"><code>pub fn (s: mut State) apply(g: Gate, target: int)</code></a></li>
 <li><a href="#State.controlled"><code>pub fn (s: mut State) controlled(g: Gate, control: int, target: int)</code></a></li>
 <li><a href="#State.measure"><code>pub fn (s: mut State) measure(target: int, sample: float) -&gt; bool</code></a></li>
+</ul>
+</li>
+<li><a href="#Unitary"><code>pub struct Unitary { ... }</code></a>
+<ul>
+<li><a href="#Unitary.qubits"><code>pub fn (u: Unitary) qubits() -&gt; int</code></a></li>
+<li><a href="#Unitary.circuit"><code>pub fn (u: Unitary) circuit(bits: int) -&gt; Circuit</code></a></li>
+<li><a href="#Unitary.apply"><code>pub fn (u: mut Unitary) apply(g: Gate, target: int)</code></a></li>
+<li><a href="#Unitary.controlled"><code>pub fn (u: mut Unitary) controlled(g: Gate, control: int, target: int)</code></a></li>
+<li><a href="#Unitary.multi_controlled"><code>pub fn (u: mut Unitary) multi_controlled(g: Gate, controls: []int, target: int)</code></a></li>
+<li><a href="#Unitary.swap"><code>pub fn (u: mut Unitary) swap(a: int, b: int)</code></a></li>
+<li><a href="#Unitary.append"><code>pub fn (u: mut Unitary) append(other: Unitary)</code></a></li>
+<li><a href="#Unitary.adjoint"><code>pub fn (u: Unitary) adjoint() -&gt; Unitary</code></a></li>
+<li><a href="#Unitary.with_control"><code>pub fn (u: Unitary) with_control(control: int) -&gt; Unitary?</code></a></li>
+<li><a href="#Unitary.qft"><code>pub fn (u: mut Unitary) qft(wires: []int)</code></a></li>
+<li><a href="#Unitary.inverse_qft"><code>pub fn (u: mut Unitary) inverse_qft(wires: []int)</code></a></li>
+<li><a href="#Unitary.run"><code>pub fn (u: Unitary) run(state: mut State)</code></a></li>
 </ul>
 </li>
 </ul>
@@ -199,6 +219,9 @@ storage make this an educational reference, not a practical factorizer.</p>
 (16 bytes per amplitude), not allocator or runtime overhead or
 buffers allocated later by copying and modifying a shared state.
 Panics for n outside 1..30 or if the budget is insufficient.</p>
+<h3 id="unitary"><a href="#unitary">fn unitary</a></h3>
+<pre>pub fn unitary(qubits: int) -&gt; <a href="#Unitary">Unitary</a></pre>
+<p>An empty unitary program on 1..30 wires, with no classical register.</p>
 <h2>Types</h2>
 <h3 id="Gate"><a href="#Gate">struct Gate</a></h3>
 <pre>pub struct Gate {
@@ -391,6 +414,13 @@ shortcut. Cycle/Gray-path synthesis costs O(2^m*m^2) gates, deliberately
 bounded to eight register bits; this is not scalable modular arithmetic.
 Invalid operands panic before appending. wires[0] is the low bit.</p>
 </div>
+<h4 id="Circuit.as_unitary"><a href="#Circuit.as_unitary">fn (Circuit) as_unitary</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Circuit">Circuit</a>) as_unitary() -&gt; <a href="#Unitary">Unitary</a>?</pre>
+<p>Check a general circuit once at a capability boundary. None if it
+contains measurement, reset or conditions, even an unreachable one.
+Unused classical declarations are removed from the resulting program.</p>
+</div>
 <h3 id="State"><a href="#State">struct State</a></h3>
 <pre>pub struct State {
     // private fields omitted
@@ -442,6 +472,78 @@ Panics for invalid or equal indices or a non-unitary matrix.</p>
 and return true for outcome 1. sample must be uniform in [0, 1);
 pass a sample from the caller&#39;s RNG or a fixed sample for testing.
 Panics for an invalid sample, target or non-normalized state.</p>
+</div>
+<h3 id="Unitary"><a href="#Unitary">struct Unitary</a></h3>
+<pre>pub struct Unitary {
+    // private fields omitted
+}</pre>
+<p>A classical description known to contain only unitary gates. Its
+builders validate matrices and wires; it has no measurement, reset or
+classical-condition operation. Descriptions may be copied freely.</p>
+<h4 id="Unitary.qubits"><a href="#Unitary.qubits">fn (Unitary) qubits</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Unitary">Unitary</a>) qubits() -&gt; int</pre>
+<p>The number of quantum wires.</p>
+</div>
+<h4 id="Unitary.circuit"><a href="#Unitary.circuit">fn (Unitary) circuit</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Unitary">Unitary</a>) circuit(bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
+<p>A general description with 0..30 classical bits for interchange or
+later measurement. Mutating it does not change this unitary program.</p>
+</div>
+<h4 id="Unitary.apply"><a href="#Unitary.apply">fn (Unitary) apply</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<p>Append a validated unitary single-wire gate.</p>
+</div>
+<h4 id="Unitary.controlled"><a href="#Unitary.controlled">fn (Unitary) controlled</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) controlled(g: <a href="#Gate">Gate</a>, control: int, target: int)</pre>
+<p>Append a validated gate with one distinct control.</p>
+</div>
+<h4 id="Unitary.multi_controlled"><a href="#Unitary.multi_controlled">fn (Unitary) multi_controlled</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<p>Append a validated gate with distinct positive controls.</p>
+</div>
+<h4 id="Unitary.swap"><a href="#Unitary.swap">fn (Unitary) swap</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) swap(a: int, b: int)</pre>
+<p>Exchange two distinct wires.</p>
+</div>
+<h4 id="Unitary.append"><a href="#Unitary.append">fn (Unitary) append</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) append(other: <a href="#Unitary">Unitary</a>)</pre>
+<p>Compose two unitary programs of equal width. A general Circuit cannot
+be passed here; use as_unitary to check it explicitly first.</p>
+</div>
+<h4 id="Unitary.adjoint"><a href="#Unitary.adjoint">fn (Unitary) adjoint</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Unitary">Unitary</a>) adjoint() -&gt; <a href="#Unitary">Unitary</a></pre>
+<p>The inverse program. Unlike Circuit.adjoint, no optional result is
+needed: the private representation always contains unitary operations.</p>
+</div>
+<h4 id="Unitary.with_control"><a href="#Unitary.with_control">fn (Unitary) with_control</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Unitary">Unitary</a>) with_control(control: int) -&gt; <a href="#Unitary">Unitary</a>?</pre>
+<p>Add a fresh quantum control. None only if the chosen wire is already
+used; an out-of-range wire panics, as for Circuit.with_control.</p>
+</div>
+<h4 id="Unitary.qft"><a href="#Unitary.qft">fn (Unitary) qft</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) qft(wires: []int)</pre>
+<p>Append the existing register-ordered Fourier transform.</p>
+</div>
+<h4 id="Unitary.inverse_qft"><a href="#Unitary.inverse_qft">fn (Unitary) inverse_qft</a></h4>
+<div class="method">
+<pre>pub fn (u: mut <a href="#Unitary">Unitary</a>) inverse_qft(wires: []int)</pre>
+<p>Append the existing inverse Fourier transform.</p>
+</div>
+<h4 id="Unitary.run"><a href="#Unitary.run">fn (Unitary) run</a></h4>
+<div class="method">
+<pre>pub fn (u: <a href="#Unitary">Unitary</a>) run(state: mut <a href="#State">State</a>)</pre>
+<p>Execute on a classical simulation value with matching width. This
+borrows state exclusively and preserves the program for reuse.</p>
 </div>
 </main>
 

@@ -50,6 +50,7 @@ values remain copyable. This package does not allocate physical qubits.</p>
 <li><a href="#Register.multi_controlled"><code>pub fn (r: mut Register) multi_controlled(g: quantum.Gate, controls: []int, target: int)</code></a></li>
 <li><a href="#Register.measure"><code>pub fn (r: mut Register) measure(target: int) -&gt; bool</code></a></li>
 <li><a href="#Register.reset"><code>pub fn (r: mut Register) reset(target: int)</code></a></li>
+<li><a href="#Register.execute"><code>pub fn (r: mut Register) execute(program: quantum.Unitary)</code></a></li>
 </ul>
 </li>
 </ul>
@@ -105,6 +106,12 @@ are valid. Use readout when ownership must end at measurement.</p>
 <div class="method">
 <pre>pub fn (r: mut <a href="#Register">Register</a>) reset(target: int)</pre>
 <p>Measure and prepare one wire in zero, consuming one sample.</p>
+</div>
+<h4 id="Register.execute"><a href="#Register.execute">fn (Register) execute</a></h4>
+<div class="method">
+<pre>pub fn (r: mut <a href="#Register">Register</a>) execute(program: <a href="quantum.html#Unitary">quantum.Unitary</a>)</pre>
+<p>Execute a gate-only program, borrowing this owner exclusively. A general
+Circuit must be checked with as_unitary before it can reach this API.</p>
 </div>
 </main>
 
