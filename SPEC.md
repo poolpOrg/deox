@@ -5611,8 +5611,10 @@ later steps.
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
-  figures are those of the program, and the LLVM backend's builds do
-  not change with the mode. The level is in the flags and so in every
+  figures are those of the program. The LLVM backend's `build` and
+  `run` are `-O2` in either mode; its `test` is `-O1`, or `-O2` for a
+  release test, so that a release test runs the code a release build
+  ships. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
   build, nor the reverse. A release build's panic names the fault;
   a fast or `-g` build also gives the values and the place, as
