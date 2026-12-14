@@ -5347,10 +5347,12 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		}
 		return res
 	}
-	if consume && wipesMoveSource(inner) {
+	if consume && (wipesMoveSource(inner) || wipesLentCopy(inner)) {
 		// The value goes on from res, and from the shell it was taken
 		// out of: both are wiped where the statement ends, as a moved
-		// place is (moveWiped).
+		// place is (moveWiped). A trivial one too, a struct with a
+		// @secret field or an array of secrets, whose copy in res a C
+		// compiler may keep in the frame (gcc 13 does at -O2, #1624).
 		g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, moveWipe: true})
 		if tmp != val {
 			g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: xt, moveWipe: true})
