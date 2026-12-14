@@ -176,6 +176,40 @@ and Go's
 <code>wordcount</code>, 174.7 ms where it read 99.2, under go 1.27.5 where that
 run had 1.27.1.</li>
 </ul>
+<p>**<code>tasks</code>, measured again (#1677).** In a second quiet window the same
+day (08:59 to 09:00, load 0.81 to 2.36, every other lane's builds
+stopped), <code>bench/tasks</code> ran five times under each of six builds: the
+runtime of the 2026-12-07 figures (1d9723805, #1049), the commits
+either side of #1394, main at e7d578b50, main with #1394's per-task
+drop list shrunk, and #1686.</p>
+<ul>
+<li><strong>Two modes, under every build, the 2026-12-07 runtime included.</strong>
+In the fast one the storm of 100,000 tasks takes 203 to 334 ms and
+3.1 to 5.0G cycles; in the slow one 599 to 739 ms and 9.5 to 10.9G,
+twice the cycles. The 2026-12-07 runtime was slow in three runs of
+five. The suite's best of 5 takes the fast mode, as it did on
+2026-12-07, so the two figures compare fast modes.</li>
+<li><strong>The 200,000 round trips take 41 to 46 ms,</strong> under every build,
+the 2026-12-07 runtime included (41 to 44 ms), but for three runs of
+#1394's that took 39, 32 and 33. The 30 ms of that entry, taken two
+hours after its window at a load of 4.9, is not reproduced by its
+own code today, so that half is not a change in deox's code.</li>
+<li><strong>#1394's larger task</strong> (552 bytes where it was 256) is 7,000 more
+page faults in the storm (107,500 to 114,500, the commits either
+side of it); #1686, still open, brings the task to 296 bytes and the
+faults back to 108,300. In cycles it does not show above the spread
+of the two modes.</li>
+<li><strong>The slow mode</strong> is idle workers searching: each yields up to 50
+times, scanning every other worker's queue between yields, before
+it parks. Counted from the process's rusage, outside the window at
+a load of about 25, where the slow mode appears as well, its runs
+have 307,000 to 1,050,000 involuntary context switches where the
+fast runs have 21,000 to 138,000, and one to two seconds of system
+time where they have half of one. It grows with the workers: no slow
+run in ten on 2 workers (182 to 252 ms), five in ten on 32. Filed as
+#1689. Every run of the window and of these counts is in a comment
+on #1689 (issuecomment-7692143654).</li>
+</ul>
 <h3 id="dot-in-cycles"><a href="#dot-in-cycles">dot in cycles</a></h3>
 <table>
 <thead>
