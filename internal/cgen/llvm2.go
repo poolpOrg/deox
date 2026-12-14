@@ -1451,6 +1451,10 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 				}
 			}
 		}
+		if llCapsHoldSecret(caps) {
+			// As the C backend's (#1618).
+			d.WriteString(" dx_rt_wipe(env, sizeof *env);")
+		}
 		d.WriteString(" free(env); }\n")
 		l.g.funcs.WriteString(d.String())
 		l.declare(dropName, fmt.Sprintf("declare void @%s(ptr)", dropName))
@@ -2597,4 +2601,14 @@ func (l *llGen) resultVal(rt types.Type, out string, borrowed bool) llVal {
 		return llVal{t: rt, v: out, place: true}
 	}
 	return llVal{t: rt, v: out, tmp: l.newTemp(rt, out)}
+}
+
+// llCapsHoldSecret is capsHoldSecret over the LLVM backend's captures.
+func llCapsHoldSecret(caps []llCapture) bool {
+	for _, c := range caps {
+		if !c.ref && types.StoresSecret(c.t) {
+			return true
+		}
+	}
+	return false
 }
