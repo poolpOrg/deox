@@ -2,8 +2,10 @@
 // holds no secret (#1760): pieces of the key as given, of its clamped r
 // half, and of the message, in the 64 KiB below, for each size class
 // the lanes split on. Printed for testrun's TestCryptoFrames, which logs
-// them for every build and CPU mask; not asserted yet. The control
-// (frames.check) asserts that the read sees a plain function's frame.
+// them for every build and CPU mask and holds them clean: #1761's
+// marks took the message's pieces the lanes left out of the dead
+// stack. The control (frames.check) asserts that the read sees a plain
+// function's frame.
 
 import "crypto/internal/frames"
 import "os"
