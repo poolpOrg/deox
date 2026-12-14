@@ -839,19 +839,28 @@ parameter can only be moved: generic code may store, move and drop a
 bare `T` and nothing else, no copy, no comparison, no hashing, no
 formatting, and everything else requires a bound. That is the contract
 a package's users are checked against, and a change to it is a change
-of the API. A function or a method that is not `pub` writes its type
-parameters bare, or not at all where its parameters' types name them,
-and the compiler infers each bound from what the body does with the
-parameter: a copy asks `copyable`, `==` asks `equatable`, a key of a
-`Map` asks `hashable + equatable`, a call of a method asks the method,
-an operator, `T.zero()` or `T.one()` asks `ring` or `field`, an
+of the API. A function or a method that is not `pub` declares its
+type parameters, `[T]`, as any function does (a name it does not
+declare is an undefined type, never a parameter by default), and
+writes them bare; the compiler infers each marker bound from what the
+body does with the parameter: a copy asks `copyable`, `==` asks
+`equatable`, a key of a `Map` asks `hashable + equatable`, an
+operator, `T.zero()` or `T.one()` asks `ring`, and `/` `field`, an
 integer constant given as a `T` or a conversion to or from one asks
 `numeric`, a float constant given as a `T` `floating`, a send asks
 `shareable`, a function's own effect attribute asks its marker of a
 `T` whose drop or comparison, or an `F` whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
 call with a type argument that lacks one is refused at the call, the
-message naming the line of the body that asks for it. `deox explain`
+message naming the line of the body that asks for it. Two things stay
+written on a private function. A method called on a `T` needs an
+interface bound, `[T: Named]`: a bound with no name could not be shown
+or written out, and which methods a function needs of `T` is what an
+interface says; without one, `x.name()` is "T has no method name". And
+a function that divides keeps a written `numeric` or `field` bound:
+`/` alone asks `field`, since an integer's `/` truncates and is no
+inverse of `*`, so a function meant to divide integers too writes
+`numeric`, which `/` takes as each instance's own division. `deox explain`
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes
 `pub`.

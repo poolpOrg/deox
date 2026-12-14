@@ -727,6 +727,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "mk 0\nmk 1\nif\nand\nmk 2\nand taken\nor\narr 3\nor taken\nmk 4\nmk 4\nmk 5\narr 6\nheld 7\ndrop h7\nmk 8\nelse\nidx 1\n2 8 4 4 0 3 4\n",
 		},
 		{
+			// A private function keeps a written interface bound, and
+			// numeric divides each instance as its own type (#608 step 14).
+			file:    "boundswritten.dx",
+			wantOut: "rex 3 3.5 3.5 0.25\n",
+		},
+		{
 			// An Option of a one-pointer handle is the handle (#1687).
 			file:    "optniche.dx",
 			wantOut: "kept none\n2 3 -1\n3 -1\ntrue false\ntrue true true true\nkept\nnone\nlisted\nkept 1\ndrop listed\ndrop kept\n",
@@ -2555,6 +2561,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/halfconst.dx", must: true},
 		{file: "../checker/testdata/ok/lenfold.dx", must: true},
+		{file: "../checker/testdata/ok/boundswritten.dx", must: true},
 		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},
