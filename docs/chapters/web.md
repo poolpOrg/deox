@@ -29,16 +29,15 @@ main on 2026-12-08), and each child component's message type adds
 about 10 to 15 KB gzipped. Most of it is the program's and std/ui's
 own code, not the runtime; docs/web-page-size.md has the breakdown.
 
-**`-jspi`, a lighter page for the browsers with JSPI.** `deox web -jspi` builds the
-program without Asyncify: a task parks through the browser's
-JavaScript Promise Integration (`WebAssembly.Suspending` and
-`WebAssembly.promising`), which keeps a parked task's frames itself.
-The module is 30 to 45% smaller gzipped (examples/todo's, 137 KB to
-82 KB on the C backend). Only a browser with JSPI runs it: Chromium
-137, Firefox 153 and Safari 27 or later, WebKitGTK 2.54.4, and node 26
-(docs/web-page-size.md, which of them were run here). In any other, the page stops with a message
-saying so rather than hang. Without the flag, a page runs in every
-browser. A page of tests (`-test`) is built without it.
+**Two modules, the lighter one for browsers with JSPI.** `deox web`
+writes `app.wasm`, with Asyncify, and `app.jspi.wasm`, without it: a
+task parks through the browser's JavaScript Promise Integration
+(`WebAssembly.Suspending` and `WebAssembly.promising`), and the module
+is 30 to 45% smaller gzipped. The page loads one: `app.jspi.wasm` in
+Chromium 137, Firefox 153 and Safari 27 or later, WebKitGTK 2.54.4 and
+node 26, `app.wasm` elsewhere, and `app.wasm` too if the JSPI module
+fails before the program starts. `-jspi` or `-asyncify` builds one
+alone, for a quicker build; a page of tests is Asyncify's alone.
 
 **A recursion too deep** ends a page as `panic: stack overflow`, status
 134, on both backends; on the C backend no cleanup runs (#1431,

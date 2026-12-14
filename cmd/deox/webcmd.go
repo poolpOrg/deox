@@ -23,8 +23,8 @@ import (
 // -test, the package's tests are built in place of its program, and the
 // page runs each in a fresh instance of the module (runtime/deox_test.js).
 func webCommand(args []string, stdout, stderr io.Writer) int {
-	const use = "usage: deox web [-g] [-test] [-jspi] [-names] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
-	dir, debug, tests, be := "web", false, false, "c"
+	const use = "usage: deox web [-g] [-test] [-jspi|-asyncify] [-names] [-backend=c|llvm] [-o DIR] [-sysroot DIR] PATH"
+	dir, debug, tests, be, asyncifyOnly := "web", false, false, "c", false
 	sysroot = os.Getenv("DEOX_SYSROOT")
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
 		if v, n, ok := flagValue(args, "-o"); ok {
@@ -37,6 +37,8 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 			tests, args = true, args[1:]
 		} else if args[0] == "-jspi" {
 			webJSPI, args = true, args[1:]
+		} else if args[0] == "-asyncify" {
+			asyncifyOnly, args = true, args[1:]
 		} else if args[0] == "-names" {
 			webNames, args = true, args[1:]
 		} else if v, ok := strings.CutPrefix(args[0], "-backend="); ok && (v == "c" || v == "llvm") {
@@ -56,6 +58,15 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	if webJSPI && asyncifyOnly {
+		fmt.Fprintln(stderr, "deox web: -jspi builds the JSPI module alone and -asyncify the Asyncify one alone: give one, or neither for both")
+		return 2
+	}
+	// Both modules unless one is asked for: app.wasm, with Asyncify, which
+	// every browser runs, and app.jspi.wasm, a third smaller and more,
+	// which a browser with JSPI is given instead (deox_host.js,
+	// runPicked). A page of tests is built with Asyncify alone.
+	both := !tests && !webJSPI && !asyncifyOnly
 	if tests && webJSPI {
 		fmt.Fprintln(stderr, "deox web: -jspi does not build a page of tests yet: build the tests without it")
 		return 2
@@ -94,6 +105,11 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		jsFiles = buildWasmInfo(info, name, filepath.Join(dir, "tests.wasm"), debug, true, true)
 	} else {
 		jsFiles = buildWasm(name, filepath.Join(dir, "app.wasm"), src, debug, true)
+		if both {
+			webJSPI = true
+			buildWasm(name, filepath.Join(dir, "app.jspi.wasm"), src, debug, true)
+			webJSPI = false
+		}
 	}
 	// The JS files of the program's extern "js" functions, at the path
 	// the module imports each from, under js/ (docs/js.md). The
@@ -105,9 +121,21 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	if tests {
 		module = filepath.Join(dir, "tests.wasm")
 	}
-	if jsFiles, err = pageJS(module, jsFiles); err != nil {
+	all := jsFiles
+	if jsFiles, err = pageJS(module, all); err != nil {
 		fmt.Fprintf(stderr, "deox web: %v\n", err)
 		return 1
+	}
+	if both {
+		// What either module loads: the page runs one of them.
+		other, err := pageJS(filepath.Join(dir, "app.jspi.wasm"), all)
+		if err != nil {
+			fmt.Fprintf(stderr, "deox web: %v\n", err)
+			return 1
+		}
+		for mod, from := range other {
+			jsFiles[mod] = from
+		}
 	}
 	for mod, from := range jsFiles {
 		data, err := os.ReadFile(from)
@@ -128,11 +156,18 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	abs, _ := filepath.Abs(name)
 	title := strings.TrimSuffix(filepath.Base(abs), ".dx")
 	host, runner := cgen.WebHostFor(webJSPI), cgen.WebTests()
+	if both {
+		host = cgen.WebHostBoth()
+	}
 	if !debug {
 		host, runner = jsstrip.Strip(host), jsstrip.Strip(runner)
 	}
 	files := map[string]string{"deox_host.js": host, "index.html": webPage(title)}
 	what := "app.wasm, deox_host.js and index.html"
+	if both {
+		files["index.html"] = webPageBoth(title)
+		what = "app.wasm, app.jspi.wasm, deox_host.js and index.html"
+	}
 	if tests {
 		files = map[string]string{"deox_host.js": host, "deox_test.js": runner, "index.html": webTestPage(title)}
 		what = "tests.wasm, deox_host.js, deox_test.js and index.html"
@@ -152,6 +187,25 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 // and its status when it ends.
 func webPage(title string) string {
 	return strings.ReplaceAll(webPageTemplate, "{{TITLE}}", html.EscapeString(title))
+}
+
+// webPageBoth is webPage for a page with both modules: the host picks
+// app.jspi.wasm or app.wasm (runPicked), and ?module=asyncify asks for
+// app.wasm whatever the browser has, which the browser tests run.
+func webPageBoth(title string) string {
+	page := webPage(title)
+	for old, new := range map[string]string{
+		`import { run } from "./deox_host.js";`: `import { runPicked } from "./deox_host.js";`,
+		`  const wasm = await (await fetch("app.wasm")).arrayBuffer();
+  const r = await run(wasm, { args, stdout: show(""), stderr: show("err") });`: `  const jspi = new URLSearchParams(location.search).get("module") !== "asyncify";
+  const r = await runPicked(new URL("./", location.href).href, { args, stdout: show(""), stderr: show("err"), jspi });`,
+	} {
+		if !strings.Contains(page, old) {
+			panic("deox web: the page's template has changed: " + old)
+		}
+		page = strings.Replace(page, old, new, 1)
+	}
+	return page
 }
 
 const webPageTemplate = `<!doctype html>
