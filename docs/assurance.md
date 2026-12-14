@@ -473,7 +473,8 @@ Each step is one pull request, with its tests:
    checks the kernels that CPU runs: the 512-bit ones on a CPU with
    AVX-512 and VAES, as most of GitHub's hosted runners sampled on
    2026-12-14 were, the 256-bit ones on one with VAES and no AVX-512.
-   Neither width is promised for a given run; its log's "this CPU has:"
+   Under MemorySanitizer neither width is promised for a given run (as
+   code, the `cpu-masks` job runs both); its log's "this CPU has:"
    line says which (docs/threat-model.md, "The 512-bit kernels in CI").
    Both are checked too by `@ct_test`, by review, and by `TestCtMsan` on
    a machine of each kind.

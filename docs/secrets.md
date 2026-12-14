@@ -490,8 +490,13 @@ had AVX-512 and VAES (Xeon 6975P-C, Xeon Platinum 8573C, EPYC 9V45 and
   the 16-block kernels on a machine with AVX-512 too. Valgrind runs none
   of the VAES ones.
 
-Neither width is promised on a given pull request: which one runs is
-the scheduler's. Both are checked too by `@ct_test`, by review, and by
+Under MemorySanitizer, neither width is promised on a given pull
+request: which one runs is the scheduler's. As code, both are: the
+`cpu-masks` job (scripts/test.sh, `job_cpu_masks`) runs on the local
+runners, which have every feature, and takes AVX-512 away, then VAES
+and VPCLMULQDQ, then every feature, over the packages with kernels, on
+every change that touches them and every push to main. Both are checked
+too by `@ct_test`, by review, and by
 `TestCtMsan` on a machine of each kind, with clang and its
 MemorySanitizer runtime, from the repository's root:
 

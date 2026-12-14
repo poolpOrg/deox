@@ -175,7 +175,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   CI's `ct-msan` job runs it on whatever CPU its runner has, and checks
   the kernels that CPU runs (docs/secrets.md, "The wide kernels on the
   real CPU"): on one with AVX-512 and VAES, as most of GitHub's hosted
-  runners sampled on 2026-12-14 were and as the self-hosted one is, the
+  runners sampled on 2026-12-14 were, the
   512-bit kernels, the plant in `ctr256` skipped; on one with VAES and
   no AVX-512, the 256-bit ones. The job's log says which: `TestCtMsan`
   prints "this CPU has:" and the features it found.
@@ -325,12 +325,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
   whichever host the job lands on. Of twelve runs of one test job
   sampled on 2026-12-14, eleven had AVX-512 and VAES (Xeon 6975P-C, Xeon
-  Platinum 8573C, EPYC 9V45 and 9V74) and one had neither AVX-512 (an
-  EPYC 7763). So the 512-bit kernels of AES-GCM (`ctr512`, `seal512`,
+  Platinum 8573C, EPYC 9V45 and 9V74) and one had no AVX-512 (an
+  EPYC 7763, which has VAES). So the 512-bit kernels of AES-GCM (`ctr512`, `seal512`,
   `ghash512`, `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`)
-  run in CI on most pull requests, and the 256-bit ones, which a CPU
-  with VAES and no AVX-512 runs, on few: neither is promised for a given
-  one. A run's log says which ran: `TestAesGcmFrames` has a
+  run under MemorySanitizer (`TestCtMsan`) on most pull requests, and
+  the 256-bit ones, which a CPU with VAES and no AVX-512 runs, on few:
+  under MemorySanitizer, neither is promised for a given one. As code,
+  both run on every change that touches the kernels and on every push
+  to main: the `cpu-masks` job (ci.yml, scripts/test.sh's
+  `job_cpu_masks`) runs on the local runners, whose CPUs have every
+  feature, takes AVX-512 away, then VAES and VPCLMULQDQ, then every
+  feature, over the packages with kernels, and `TestCpuKernels` walks
+  each kernel's paths. A run's log says which ran: `TestAesGcmFrames` has a
   `DEOX_CPU=-avx512` subtest only on a CPU with AVX-512 and VAES, and
   `TestCtMsan` prints "this CPU has:". Both widths are checked too by
   `@ct_test`, by review, and by `TestCtMsan` on a machine with the
