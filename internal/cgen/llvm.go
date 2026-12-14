@@ -198,8 +198,11 @@ type llGen struct {
 	fn          *llFn
 	// lastClosureBody is the IR body of the closure closureValue built last.
 	lastClosureBody string
-	sortN           int
-	dbg             *llDebug // a debug build's metadata (llvmdebug.go)
+	// closureScrub says the closure body emitClosureBody writes next
+	// holds a secret (closureScrubs): it marks, behind its C thunk's scrub.
+	closureScrub bool
+	sortN        int
+	dbg          *llDebug // a debug build's metadata (llvmdebug.go)
 	// meta is the metadata of a build without debug information: the
 	// loop nodes of backEdge and the type-based alias classes of tbaa,
 	// numbered from 0; metaIDs numbers each shared node once.

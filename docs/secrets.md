@@ -1076,13 +1076,12 @@ Each step stands alone, with its own test:
    clears its frame on return, in both backends, tested by reading
    the stack after a call in a test-only build.
 
-   A known gap, found on 2026-12-14 (#1699): the scrub covers declared
-   functions, not closures, so a closure that holds a secret and returns
-   to code that holds none, a callback through a function value, a
-   sort's comparator or a task's body, gets no scrub of its own; one
-   called from a function that holds a secret is covered by its caller's
-   scrub. Residue at `-O2` has been seen on the task route in one shape
-   (#1659).
+   A closure is scrubbed as a function is (#1699): one that holds a
+   secret, captured, as a parameter or as its result, has a body that
+   marks and an entry, what its value points at, that scrubs, so a
+   callback through a function value, a sort's comparator or a task's
+   body leaves nothing when it returns to code that holds none. Until
+   #1699, on 2026-12-14, the scrub covered declared functions only.
    A known gap, found on 2026-12-14 (#1659): a task that parks inside a
    function that holds a secret, at a channel receive, a sleep or any
    wait, in the function or below it, loses that function's scrub mark,
@@ -1207,13 +1206,15 @@ Each step stands alone, with its own test:
      are zeroed after each call either way, as the dispatch that calls
      them holds no secret (#1520). Held by `ref`, as QUIC holds it,
      each call is scrubbed whole.
-     A known gap, found on 2026-12-14 (#1699): the scrub covers declared
-     functions, not closures, so a closure that holds a secret and
-     returns to code that holds none, a callback through a function
-     value, a sort's comparator or a task's body, gets no scrub of its
-     own; one called from a function that holds a secret is covered by
-     its caller's scrub. Residue at `-O2` has been seen on the task
-     route in one shape (#1659).
+     A closure that holds a secret is a holder too (#1699): until it,
+     on 2026-12-14, a closure got no scrub of its own, and one that
+     captured 60 secret words, called through a function value from
+     code that holds none, left 2 of them in dead stack at `-O0`; run as
+     a task's body it left 1 to 2 on the task's stack at `-O0`, and one
+     shape 10 at `-O2` under gcc 16, all in the closure's own frames.
+     `TestSecretClosureScrubbed` holds the three shapes to leaving none,
+     on both backends at `-O0` and `-O2`, and with clang 23 as the C
+     compiler.
      A known gap, found on 2026-12-14 (#1659): a task that parks inside
      a function that holds a secret, at a channel receive, a sleep or
      any wait, in the function or below it, loses that function's scrub
@@ -1325,9 +1326,16 @@ Each step stands alone, with its own test:
      the cipher, as the 0.9 per cent above against 4.3 shows; AES-GCM's
      marked kernels pay the scrub of their own frames at each call
      either way, as the known gap above measures. There is no attribute
-     to turn the scrub off. A closure pays none today (#1699, above), and
-     a task that parks inside a marked function is scrubbed only 16 KiB
-     deep, or less, at its return (#1659, above).
+     to turn the scrub off. A closure that holds a secret pays it at
+     each call through its value (#1699): measured on 2026-12-14 in
+     instructions an operation (`deox build -O`, the median of three),
+     a call of one through a function value costs 291 before and 532
+     after on the C backend, 885 and 1122 under LLVM, and a sort of 16
+     values with such a comparator 6123 and 11479 on C, 4402 and 4462
+     under LLVM; the cryptography, which calls none in its loops, moves
+     by less than 0.3 per cent. A task that parks inside a marked
+     function is scrubbed only 16 KiB deep, or less, at its return
+     (#1659, above).
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with

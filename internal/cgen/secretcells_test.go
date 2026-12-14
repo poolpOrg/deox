@@ -131,9 +131,9 @@ func TestSecretCellsWiped(t *testing.T) {
 		t.Fatalf("check: %v", errs)
 	}
 	back := regexp.MustCompile(`^(\w+) returned (\d+) (\d+) (\d+)$`)
-	// At -O0 the task's own stack keeps a word or two it read of the key
-	// once the task has ended: a task's stack, not a box this test is
-	// about (reported with #1618).
+	// The task's body, a closure that holds the key, is scrubbed where it
+	// returns (#1699): at -O0 its stack kept a word or two of it once the
+	// task had ended (#1618, #1659).
 	check := func(t *testing.T, bin string, level string) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
@@ -144,10 +144,6 @@ func TestSecretCellsWiped(t *testing.T) {
 			m := back.FindStringSubmatch(l)
 			if m == nil {
 				t.Fatalf("unexpected line %q in:\n%s", l, out)
-			}
-			if m[1] == "task" && level == "-O0" {
-				seen++
-				continue
 			}
 			if m[2] != "0" || m[3] != "0" || m[4] != "0" {
 				t.Errorf("%s: once it is dropped and the holder has returned, key words are left: %s live, %s dead, %s elsewhere", m[1], m[2], m[3], m[4])
