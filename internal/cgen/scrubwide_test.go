@@ -54,7 +54,9 @@ fn main() {
 
 // scrubWideC is the test's C: stain writes the pattern into an array of
 // its own frame, out of line so that the frame is under holder's, and
-// probe counts the pattern's words in the 16 KiB under its frame.
+// probe counts the pattern's words in the 16 KiB under its stack
+// pointer, copied first into a static array with no call, so that its
+// own frame lies over none of them (TestStackScrub, #1747).
 const scrubWideC = `
 #define SCRUB_WIDE_PATTERN(s) (0xC0FFEE0000000000ULL | ((s) & 0xffff))
 __attribute__((noinline)) static uint64_t scrub_wide_stain(uint64_t s) {
@@ -64,13 +66,12 @@ __attribute__((noinline)) static uint64_t scrub_wide_stain(uint64_t s) {
 	for (int i = 0; i < 32; i++) x ^= m[i];
 	return x;
 }
+static uint64_t scrub_wide_snap[2048];
 __attribute__((noinline)) static uint64_t scrub_wide_scan(uint64_t s) {
-	enum { N = 16384 };
-	unsigned char *p = __builtin_alloca(N);
-	__asm__ __volatile__("" : "+r"(p));
-	volatile const uint64_t *w = (volatile const uint64_t *)p;
+	volatile const uint64_t *w = (volatile const uint64_t *)(DX_SP() - sizeof scrub_wide_snap);
+	for (int i = 0; i < 2048; i++) scrub_wide_snap[i] = w[i];
 	uint64_t found = 0;
-	for (int i = 0; i < N / 8; i++) found += w[i] == SCRUB_WIDE_PATTERN(s);
+	for (int i = 0; i < 2048; i++) found += scrub_wide_snap[i] == SCRUB_WIDE_PATTERN(s);
 	return found;
 }
 `

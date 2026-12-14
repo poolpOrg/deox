@@ -164,6 +164,7 @@ const secretMoveC = `
 static volatile const void *sm_src;
 static char sm_maps[65536];
 static uint64_t sm_buf[8192];
+static uint64_t sm_snap[2048];
 static int sm_key(uint64_t w, uint64_t base) {
 	return (w & ~(uint64_t)0xff) == base && (w & 0xff) != 0;
 }
@@ -173,6 +174,11 @@ __attribute__((noinline)) static uint64_t sm_left(uint64_t base) {
 	return n;
 }
 __attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
+	uintptr_t snap_hi = DX_SP(), snap_lo = snap_hi - sizeof sm_snap;
+	{
+		volatile const uint64_t *w = (volatile const uint64_t *)snap_lo;
+		for (int i = 0; i < 2048; i++) sm_snap[i] = w[i];
+	}
 	uint64_t above = 0, below = 0, there = 0;
 	uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
 	int fd = open("/proc/self/maps", O_RDONLY);
@@ -194,7 +200,9 @@ __attribute__((noinline)) static uint64_t sm_scan(uint64_t base) {
 				size_t want = hi - p < sizeof sm_buf ? hi - p : sizeof sm_buf;
 				ssize_t got = pread(mem, sm_buf, want, (off_t)p);
 				for (ssize_t i = 0; i + 8 <= got; i += 8) {
-					if (!sm_key(sm_buf[i / 8], base)) continue;
+					unsigned long a = p + (unsigned long)i;
+					uint64_t v = a >= snap_lo && a < snap_hi ? sm_snap[(a - snap_lo) / 8] : sm_buf[i / 8];
+					if (!sm_key(v, base)) continue;
 					if (!stack) there++;
 					else if (p + (unsigned long)i >= sp) above++;
 					else below++;

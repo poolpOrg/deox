@@ -178,10 +178,19 @@ fn clean(s: string, at: int, n: int) -> bool {
     }
 }
 
-// The n bytes of the stack below at, the frames of the calls that have
-// returned: a copy, read in one call, so that it overwrites only the
-// top of them.
-fn below(at: int, n: int) -> string => ffi.string_from(ffi.ptr_at[ffi.c_void](at - n), n)
+// The 64 KiB of the stack below an address, the frames of the calls
+// that have returned, as a test reads them: into this array, by a loop
+// in the test's own body, with no call, so that nothing is written
+// under its frame before it is read (#1747); a copy made by a call,
+// as below once was, had that call's frames, and malloc's, lie over
+// the top of what it read. snapped then makes them a string.
+let mut below_snap: [8192]u64 = [8192]u64{}
+
+fn snapped() -> string {
+    let mut at: int = 0
+    unsafe { at = ffi.address[u64](&below_snap[0]) }
+    return ffi.string_from(ffi.ptr_at[ffi.c_void](at), 65536)
+}
 
 // A forged message opened on the 512-bit kernels leaves no copy of its
 // plaintext in the frames below. The tail kernel decrypts into a block
@@ -232,7 +241,8 @@ fn below(at: int, n: int) -> string => ffi.string_from(ffi.ptr_at[ffi.c_void](at
         let forged = flip(sealed, 8 * n + 3)
         let mut out = "h"
         assert(!done(c.open_to(&out, nonce, forged, "aad")), f"{n}: the forgery is refused")
-        let left = below(at, 65536)
+        for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+        let left = snapped()
         let mut s = 0
         while s + 128 <= n {
             if ub {
@@ -249,7 +259,8 @@ fn below(at: int, n: int) -> string => ffi.string_from(ffi.ptr_at[ffi.c_void](at
         }
         clear_below()
         let again = c.seal(nonce, pt, "aad") or panic("seal")
-        if t >= 64 && strings.contains(below(at, 65536), again[from..from + 64]) { seen += 1 }
+        for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+        if t >= 64 && strings.contains(snapped(), again[from..from + 64]) { seen += 1 }
     }
     // Where the scan sees no seal's ciphertext, the scrub of docs/secrets.md
     // step 11 zeroed the frames below on the way back, the forged open's
