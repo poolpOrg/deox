@@ -134,14 +134,35 @@ unsigned long long host_pte(unsigned long long raw) {
 	return r;
 }
 
+/* A program that exports after_panic (nocleanup.dx) is one this host
+ * goes on with after its panic, as a kernel built with
+ * -DDX_PANIC_NO_CLEANUP may: dx_host_panic jumps back to host_main,
+ * which calls it. The others have none. */
+__attribute__((weak)) void after_panic(void);
+/* __builtin_setjmp and __builtin_longjmp: gcc has them on every target,
+ * clang on x86-64 and not on riscv or arm, where the host does not go
+ * on and says so (the no-cleanup case is built for this machine). */
+#if defined(__x86_64__) || (defined(__GNUC__) && !defined(__clang__))
+#define HOST_GOES_ON 1
+static void *resume[5];
+#endif
+
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	out(2, "host: panic: ", 13);
 	out(2, msg, len);
 	out(2, "\n", 1);
+#ifdef HOST_GOES_ON
+	if (after_panic) __builtin_longjmp(resume, 1);
+#endif
 	quit(3);
 }
 
 void dx_start(void);
+
+/* The runtime's stack limit (deox_free.h), which this host sets, for a
+ * program it goes on with, 128 KiB under its own frame: the program's
+ * deep drops then run from the runtime's list, as on a context's stack. */
+extern unsigned long dx_stack_limit; /* a uintptr_t: a long is pointer-wide on every target this host builds for */
 
 /* prog.dx's interrupt handler, @nopanic @noblock: called first, before
  * the program has started, as an interrupt may be. The other programs
@@ -153,6 +174,17 @@ __attribute__((noreturn)) void host_main(void) {
 		put("irq ");
 		put_u(on_tick(14));
 		put("\n");
+	}
+	if (after_panic) {
+#ifdef HOST_GOES_ON
+		dx_stack_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
+		if (__builtin_setjmp(resume) == 0) dx_start();
+		else after_panic();
+		quit(0);
+#else
+		put("host: this compiler cannot go on after a panic\n");
+		quit(0);
+#endif
 	}
 	dx_start();
 	quit(0);

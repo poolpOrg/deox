@@ -76,7 +76,7 @@ pub fn Handle[T].get(p: *c_void) -> shared T {
     // The count goes back to the table under a record of its own.
     unsafe {
         let v = from_raw[T](raw)
-        let out = v.copy()
+        let out = v
         let again = into_raw[T](v)
         handles.lock(fn(t) { t.insert(id, (k, again)) })
         return out

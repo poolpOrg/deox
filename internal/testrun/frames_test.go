@@ -108,12 +108,12 @@ func TestAesGcmFrames(t *testing.T) {
 
 // TestAesGcmO2 runs std/crypto/aesgcm's and aesgcm_hw's tests whole at
 // -O2, on both backends and on each kernel width the machine has, as
-// -ct builds them (optLevel): the LLVM backend's test binary is -O1
-// otherwise, in either mode, so a fault that only -O2 shows went
-// unseen. The LLVM backend's bridges once passed the 512-bit kernels'
-// Keys and Powers by value, structs of 64-byte vectors from a function
-// without AVX-512 into one with it, and eighteen of the package's tests
-// crashed (#608 step 12, part 9).
+// -ct builds them (optLevel): the LLVM backend's test binary was -O1 in
+// either mode until #1697, and is in a fast build still, so a fault
+// that only -O2 shows went unseen. The LLVM backend's bridges once
+// passed the 512-bit kernels' Keys and Powers by value, structs of
+// 64-byte vectors from a function without AVX-512 into one with it,
+// and eighteen of the package's tests crashed (#608 step 12, part 9).
 func TestAesGcmO2(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds two packages' tests on each backend and width")

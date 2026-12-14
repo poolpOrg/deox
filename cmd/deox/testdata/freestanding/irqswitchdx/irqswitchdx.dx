@@ -64,8 +64,8 @@ fn chain_sum(c: Chain) -> int {
 /// them, from the roots of the context that pushed them.
 fn pushed(seed: int) -> int {
     let a = shared Node{ v: seed, next: None }
-    let b = shared Node{ v: 1, next: Some(a.copy()) }
-    a.next = Some(b.copy())
+    let b = shared Node{ v: 1, next: Some(a) }
+    a.next = Some(b)
     return a.v + b.v
 }
 

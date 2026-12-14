@@ -90,6 +90,7 @@ func TestFreestanding(t *testing.T) {
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -292,6 +293,22 @@ func TestFreestanding(t *testing.T) {
 					out, err := build(atomics, c.name+"-atomics", hooks)
 					if err != nil || out != atomicsWant {
 						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
+					}
+				}
+				if c.name == "no-cleanup" {
+					// A panic in a drop run from the list, its cleanups
+					// not run, on a host that goes on: the list it left is
+					// empty, and a second chain dropped through it after
+					// the panic is dropped whole (#1677).
+					out, err := build(noCleanup, c.name+"-nocleanup", hooks)
+					const want = "after the panic: 100000 of 100000 dropped\n"
+					if strings.Contains(out, "host: this compiler cannot go on after a panic") {
+						// A clang without __builtin_setjmp for this
+						// architecture: not a skip, which scripts/test.sh
+						// fails the driver job on.
+						t.Logf("nocleanup.dx: %s", strings.TrimSpace(out))
+					} else if err != nil || !strings.HasPrefix(out, "host: panic: the drop of 50000 panics") || !strings.HasSuffix(out, want) || strings.Contains(out, "not reached") {
+						t.Errorf("nocleanup.dx ended with %v and printed:\n%s\nwant the panic, then %q", err, out, want)
 					}
 				}
 				if c.cflags != "" {
@@ -1567,6 +1584,56 @@ fn main() {
 // sends and receives on buffered and unbuffered channels, selects,
 // sleeps, locks and waits, then panics in a task, does all of it on
 // one thread; a deadlock is said to be one.
+// TestParkDropNative runs testdata/parkdrop.dx natively on 4 and on 32
+// workers, under both backends, plainly and under ThreadSanitizer: a
+// drop that parks while drops wait on the list comes back, on another
+// thread as it may, with the list's first jobs where the drop that
+// drains it left them, on its task's stack (#1677). TestWasmTasks runs
+// it under Asyncify.
+func TestParkDropNative(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a program four times")
+	}
+	std, _ := filepath.Abs(filepath.Join("..", "..", "std"))
+	src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+	dir := t.TempDir()
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		for _, cflags := range []string{"", "-fsanitize=thread -g"} {
+			name := backend
+			if cflags != "" {
+				if runtime.GOOS != "linux" {
+					continue
+				}
+				name += "/tsan"
+			}
+			t.Run(name, func(t *testing.T) {
+				bin := filepath.Join(dir, strings.ReplaceAll(name, "/", "-"))
+				cmd := exec.Command(driver(t), "build", "-backend="+backend, "-o", bin, src)
+				cmd.Env = append(os.Environ(), "DEOX_CACHE="+sharedCache(t), "DEOX_STD="+std, "DEOX_CFLAGS="+cflags)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					if cflags != "" && (strings.Contains(string(out), "tsan") || strings.Contains(string(out), "sanitize")) {
+						t.Skipf("this C compiler has no ThreadSanitizer to link:\n%s", out)
+					}
+					t.Fatalf("build: %v\n%s", err, out)
+				}
+				for _, workers := range []string{"4", "32"} {
+					run := exec.Command(bin)
+					run.Env = append(os.Environ(), "DEOX_WORKERS="+workers)
+					out, err := run.CombinedOutput()
+					if err != nil || string(out) != "18000 items dropped, 12 parks came back\n" {
+						t.Errorf("on %s workers: %v\n%s", workers, err, out)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestWasmTasks(t *testing.T) {
 	wasmReady(t)
 	for _, backend := range wasmBackends {
@@ -1621,6 +1688,17 @@ func testWasmTasks(t *testing.T, backend string) {
 		}
 		if sorted(got) != sorted(want) {
 			t.Errorf("wordcount under wasmtime:\n%s\nwant (in any order):\n%s", got, want)
+		}
+	})
+	// A drop that parks while drops wait on the list (#1677): the list's
+	// first jobs are on the stack of the drop that drains it, which
+	// Asyncify unwinds and rewinds and the scheduler keeps the task's.
+	t.Run("parkdrop", func(t *testing.T) {
+		src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+		const want = "18000 items dropped, 12 parks came back\n"
+		got, err := exec.Command("wasmtime", "run", build(src, "parkdrop")).CombinedOutput()
+		if err != nil || string(got) != want {
+			t.Errorf("parkdrop under wasmtime: %v\n%s\nwant:\n%s", err, got, want)
 		}
 	})
 	t.Run("everything", func(t *testing.T) {

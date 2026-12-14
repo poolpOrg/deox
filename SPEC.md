@@ -5611,8 +5611,10 @@ later steps.
   `run` and `test` fast ones; `-fast` and `-O` (or `-release`) choose,
   and `$DEOX_MODE` (`fast` or `release`) sets the default of all
   three. `test -bench` builds for release in either mode, so that the
-  figures are those of the program, and the LLVM backend's builds do
-  not change with the mode. The level is in the flags and so in every
+  figures are those of the program. The LLVM backend's `build` and
+  `run` are `-O2` in either mode; its `test` is `-O1`, or `-O2` for a
+  release test, so that a release test runs the code a release build
+  ships. The level is in the flags and so in every
   object's cache key: a fast object is never linked into a release
   build, nor the reverse. A release build's panic names the fault;
   a fast or `-g` build also gives the values and the place, as
@@ -6046,6 +6048,12 @@ later steps.
   is read for return addresses instead, which finds every live frame
   and now and then one that has already returned; the dump says when
   it did so.
+  *The scheduler.* `DEOX_SCHED_STATS=1` makes the program print to
+  standard error, when it ends, by a panic too, each worker's yields
+  while it looks for work, its attempts to steal from another worker's
+  queue and the steals that took a task, its parks and the wake-ups that
+  ended them, and the wake signals sent. Off, as by default, each
+  counted event costs a load and a predicted branch.
 - **Valgrind.** A program runs under `valgrind` as any C program does,
   release or debug: the runtime registers every task stack with it
   (its client requests, a few instructions that do nothing outside

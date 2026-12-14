@@ -37,7 +37,7 @@ fn main() {
     let c = (p, p, p.x)
     println(f"{a.0 + a.1} {b.0}{b.1} {c.0.x + c.1.x + c.2} {c.1.label} {s} {p.label}")
     let h = shared Node{ n: 5 }
-    let hs = (h.copy(), h)
+    let hs = (h, h)
     hs.0.n += 1
     println(hs.1.n)
     let (fd, conn) = with_fd(Conn{ fd: 1, name: "one" })

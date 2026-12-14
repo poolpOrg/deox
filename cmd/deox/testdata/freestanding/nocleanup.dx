@@ -1,0 +1,48 @@
+// A drop that panics while drops wait on the runtime's list, built with
+// -DDX_PANIC_NO_CLEANUP, on a host that goes on after the panic (#1677):
+// the panic leaves the frames as they are, and the list's head, which
+// pointed into one of them, empty. The host then calls after_panic,
+// whose frames take that stack over, and which drops a second chain as
+// deep through the list: every link of it is dropped, and no drop
+// writes into its frames. host.c sets the stack's limit so that a deep
+// drop runs from the list on its own stack.
+
+struct Guard {
+    id: int
+}
+
+/// The drops so far, and whether the next drop of 50000 panics.
+let mut dropped = 0
+let mut boom = true
+
+fn (g: own Guard) drop() {
+    dropped += 1
+    if boom && g.id == 50000 {
+        boom = false
+        panic(f"the drop of {g.id} panics, after {dropped} drops")
+    }
+}
+
+struct Link {
+    g: Guard
+    next: Option[ref Link]
+}
+
+fn chain(n: int) -> int {
+    let mut head: Option[ref Link] = None
+    for i in 0..n { head = Some(ref Link{ g: Guard{ id: n - 1 - i }, next: head }) }
+    return n
+}
+
+fn main() {
+    discard chain(100000)
+    println("not reached")
+}
+
+/// What the host calls once the panic has reached it.
+@export("after_panic")
+fn after_panic() {
+    dropped = 0
+    discard chain(100000)
+    println(f"after the panic: {dropped} of 100000 dropped")
+}

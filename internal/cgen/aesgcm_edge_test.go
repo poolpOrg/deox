@@ -154,7 +154,8 @@ func TestAesGcmTailEdge(t *testing.T) {
 }
 
 // TestAesGcmWipesAtTheOneReturn keeps true what the 512-bit kernels'
-// wipes rest on (#1381): seal512 and open512 copy their round keys, and
+// wipes rest on (#1381): seal512 and open512 copy their round keys out
+// of their sync.Frozen box (#608 step 12, part 9), and
 // tail512 its round keys and powers, into locals, and wipe them, and tail512's block of
 // plaintext on open, just before their one return at the end, not by
 // onexit, whose machinery cost 260 to 290 instructions a call. So
@@ -172,9 +173,9 @@ func TestAesGcmWipesAtTheOneReturn(t *testing.T) {
 		fn, copy, ret string
 		wipes         []string
 	}{
-		{"seal512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)"}},
-		{"open512", "let mut rk = k.rk512", "return 512 * turns", []string{"subtle.wipe(&rk)"}},
-		{"tail512", "let mut ps = pw.s512", "return r", []string{"subtle.wipe(&ps)", "subtle.wipe(&pk)", "subtle.wipe(&rk)", "if !seal { subtle.wipe(&blk) }"}},
+		{"seal512", "let mut rk = k.get().rk512", "return 512 * turns", []string{"subtle.wipe(&rk)"}},
+		{"open512", "let mut rk = k.get().rk512", "return 512 * turns", []string{"subtle.wipe(&rk)"}},
+		{"tail512", "let mut ps = pw.get().s512", "return r", []string{"subtle.wipe(&ps)", "subtle.wipe(&pk)", "subtle.wipe(&rk)", "if !seal { subtle.wipe(&blk) }"}},
 	} {
 		at := strings.Index(text, "fn "+k.fn+"(")
 		if at < 0 {

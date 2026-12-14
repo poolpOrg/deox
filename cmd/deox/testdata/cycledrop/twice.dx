@@ -18,8 +18,8 @@ fn main() {
         for i in 0..1 {
             let a = shared D{ id: i, next: None }
             let b = shared D{ id: i, next: None }
-            a.next = Some(b.copy())
-            b.next = Some(a.copy())
+            a.next = Some(b)
+            b.next = Some(a)
         }
         runtime.collect_cycles()
     }

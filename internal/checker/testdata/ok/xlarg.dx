@@ -75,7 +75,7 @@ fn rename(n: shared Node, s: string) => n.name = s
 
 fn main() {
     let h = mk(1)
-    let k = h.copy()
+    let k = h
     onexit println(f"deferred {reads(h.a.name, k)}")
     println(f"{reads(h.a.name, k)}")
     println(f"{keeps(h.a.name, k)}")
@@ -96,7 +96,7 @@ fn main() {
     // A method called through a handle to a type that holds handles to
     // its own type counts the object for the call.
     let tail = shared Node{ name: "tail", next: None }
-    let head = shared Node{ name: "head", next: Some(tail.copy()) }
+    let head = shared Node{ name: "head", next: Some(tail) }
     println(f"{head.depth()}")
     rename(tail, head.name)
     println(tail.name)

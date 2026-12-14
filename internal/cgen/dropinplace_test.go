@@ -218,8 +218,8 @@ fn main() {
     let mut at = 0
     {
         let a = shared Ring{ k: [7, 7, 7, 7], next: None }
-        let b = shared Ring{ k: [8, 8, 8, 8], next: Some(a.copy()) }
-        a.next = Some(b.copy())
+        let b = shared Ring{ k: [8, 8, 8, 8], next: Some(a) }
+        a.next = Some(b)
         unsafe { at = ffi.address(&a.k) }
     }
     runtime.collect_cycles()

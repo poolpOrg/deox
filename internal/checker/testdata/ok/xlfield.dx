@@ -20,7 +20,7 @@ fn main() {
     h.xs.push(h.next())
     h.xs.sort(fn(a, b) => a < b)
     println(f"{h.xs[0]} {h.xs[1]} {h.xs[2]} {h.n}")
-    let other = h.copy()
+    let other = h
     h.xs.sort(fn(a, b) {
         for i in 0..1000 { other.xs.push(i) }
         return a < b

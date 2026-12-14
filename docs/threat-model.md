@@ -255,6 +255,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   that residue as long, as it keeps a moved secret's copies (#1509);
   one that holds the cipher in a `sync.Frozen`, as QUIC does, is
   scrubbed after each call.
+  A known gap, found on 2026-12-14 (#1699): the scrub covers declared
+  functions, not closures, so a closure that holds a secret and returns
+  to code that holds none, a callback through a function value, a sort's
+  comparator or a task's body, gets no scrub of its own; one called from
+  a function that holds a secret is covered by its caller's scrub.
+  Residue at `-O2` has been seen on the task route in one shape (#1659).
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting

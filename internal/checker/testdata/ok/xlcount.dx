@@ -40,7 +40,7 @@ struct Pair {
 
 fn main() {
     let h = mk(1)
-    let k = h.copy()
+    let k = h
 
     // Sibling fields through the same handle, while borrows are kept.
     {
@@ -113,7 +113,7 @@ fn main() {
         println(name)
     }
     let p = shared Pair{ inner: mk(4), n: 0 }
-    let other = p.copy()
+    let other = p
     {
         let name = p.inner.name
         p.n += 1

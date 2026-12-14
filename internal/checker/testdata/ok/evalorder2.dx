@@ -114,7 +114,7 @@ fn main() {
     global *= bump_global() - 30
     println(f"{global}")
     let h = shared Box{ n: 1, items: List.filled(3, 1) }
-    h.n += bump_box(h.copy())
+    h.n += bump_box(h)
     println(f"{h.n}")
     let mut xs = List.filled(3, 1)
     xs[t("index", 1) as int] += t("value", 5)

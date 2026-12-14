@@ -1,0 +1,16 @@
+// What a task takes (#1677): a hundred thousand tasks touch each of its
+// bytes a hundred thousand times, so it is pinned. #1394's list of
+// drops took 296 of 552 bytes a task, 256 of them its own jobs, which
+// are now on the stack of the drop that uses them.
+
+// A task's size past its context's registers and the fields of a
+// sanitizer's, a simulation's or the effects' build (deox.c).
+extern "c" fn dx_task_size() -> u64
+
+@test fn a_task_is_no_larger_than_it_was() {
+    let mut n: u64 = 0
+    unsafe { n = dx_task_size() }
+    // 240 on a 64-bit target, less on a 32-bit one. A field added to a
+    // task raises it here, on purpose.
+    assert(n <= 240, f"a task takes {n} bytes past its registers, more than 240 (#1677)")
+}

@@ -83,6 +83,17 @@ type fnState struct {
 	// whose large borrowed ones arrive by address (conv.go); a
 	// closure's and a thunk's are values.
 	ptrParams bool
+	// outSlot says the function writes its result into the caller's
+	// slot, r_out, and returns nothing (conv.go, resultByPtr).
+	outSlot bool
+	// slotFor is the call whose result goes straight into slotDest,
+	// at the address slotAddr: a let's fresh variable, or a return's
+	// own slot (conv.go, resultByPtr).
+	slotFor            ast.Expr
+	slotDest, slotAddr string
+	slotType           types.Type
+	// slotTemps are the temporaries calls wrote their results into.
+	slotTemps map[string]bool
 	// noCheck says the function is emitted without a stack check: a
 	// leaf that runs in its caller's margin (leaf.go).
 	noCheck bool
@@ -525,6 +536,14 @@ func (g *Gen) declLocal(cv *cvar, init string) {
 // ret emits a return, unregistering the frame's handler first.
 func (g *Gen) ret(expr string) {
 	g.w("@POP@")
+	if g.fn.outSlot {
+		// Into the caller's slot (conv.go, resultByPtr).
+		if expr != "" && expr != "(*r_out)" {
+			g.w("*r_out = %s;", expr)
+		}
+		g.w("return;")
+		return
+	}
 	if expr == "" && g.fn.retType != nil && isUnit(g.fn.retType) {
 		// A closure whose result was inferred as unit returns nothing
 		// in its source.
@@ -804,15 +823,29 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 			return
 		}
 		g.fn.orFallback, g.fn.orFallbackOf = "", nil
+		if c, ok := unparen(s.Value).(*ast.CallExpr); ok && wipesLentCopy(t) {
+			// A call that gives its result through a slot writes it
+			// into the variable itself (conv.go, resultByPtr): fresh,
+			// so no argument points at it.
+			if !pre {
+				g.declLocal(cv, "")
+				pre = true
+			}
+			g.fn.slotFor, g.fn.slotDest, g.fn.slotAddr, g.fn.slotType = c, cv.name, "&"+cv.name, t
+		}
 		val := g.coerce(g.genExprHint(s.Value, t, true), g.typeOf(s.Value), t)
+		g.fn.slotFor = nil
 		fallback := ""
 		if g.fn.orFallbackOf != nil && g.fn.orFallbackOf == unparen(s.Value) {
 			fallback = g.fn.orFallback
 		}
 		g.fn.orFallback, g.fn.orFallbackOf = "", nil
 		if pre {
-			// Declared before the statement's block (predeclare).
-			g.w("%s = %s;", cv.name, val)
+			// Declared before the statement's block (predeclare), or
+			// above for a result written into it.
+			if val != cv.name {
+				g.w("%s = %s;", cv.name, val)
+			}
 		} else {
 			g.declLocal(cv, val)
 		}
@@ -1136,10 +1169,25 @@ func (g *Gen) genReturn(e ast.Expr) {
 	if g.info.PlaceReturns[e] {
 		val = "&" + g.genPlace(e) // index_mut: the place's address
 	} else {
+		if g.fn.outSlot {
+			// A call whose result is this one's passes r_out on.
+			g.fn.slotFor, g.fn.slotDest, g.fn.slotAddr, g.fn.slotType = unparen(e), "(*r_out)", "r_out", g.subst(g.fn.retType)
+		}
 		val = g.coerce(g.genExpr(e, true), g.typeOf(e), g.fn.retType)
+		g.fn.slotFor = nil
 	}
 	tmp := g.tmp("r")
-	g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
+	if g.fn.outSlot {
+		// Written into the caller's slot before the cleanups, which
+		// wipe what it was computed from; no return temporary is left
+		// to wipe (conv.go, resultByPtr).
+		if val != "(*r_out)" {
+			g.w("*r_out = %s;", val)
+		}
+		tmp = "(*r_out)"
+	} else {
+		g.w("%s %s = %s;", g.cType(g.fn.retType), tmp, val)
+	}
 	g.dropTemps(!g.fn.keepTemps)
 	g.dropPending(0)
 	// A return of an Err leaves through an error (SPEC §7.7): the
@@ -4460,6 +4508,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	} else if g.scrubBody(inst) {
 		callee += "_sb" // scrubbed where this function is entered (scrub.go)
 	}
+	if g.resultByPtr(inst) {
+		return g.slotCall(x, inst, callee, args, xlHandle, posts, consume)
+	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
 	if g.cpuIntrinsic(inst.fn) {
 		call = g.cpuIntrinsicCall(inst, args)
@@ -4537,6 +4588,62 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	g.afterCall(posts)
 	return r
 }
+
+// slotCall writes a call of inst that gives its result through r_out
+// (conv.go, resultByPtr) and returns the C value of the result: the
+// let's variable or the return's slot the call was written for
+// (slotFor), else a temporary of the statement's, wiped where it ends.
+func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []string, xlHandle string, posts int, consume bool) string {
+	rt := g.subst(inst.sig.Result)
+	liesOwned := g.liesOwned(g.info.Calls[x].Sig, inst.sig)
+	var dest, addr string
+	given := g.fn.slotFor == ast.Expr(x) && !liesOwned && types.Identical(rt, g.fn.slotType)
+	if g.fn.slotFor == ast.Expr(x) {
+		g.fn.slotFor = nil
+	}
+	if given {
+		dest, addr = g.fn.slotDest, g.fn.slotAddr
+	} else {
+		dest = g.tmp("rs")
+		addr = "&" + dest
+		g.w("%s %s;", g.cType(rt), dest)
+	}
+	g.w("%s(%s);", callee, strings.Join(append([]string{addr}, args...), ", "))
+	if xlHandle != "" {
+		// The exclusive access ends with the call; its result survives it.
+		g.w("dx_xl_end_n(&%s->hdr, %d);", xlHandle, g.info.XlHeld[x])
+	}
+	g.afterCall(posts)
+	if given {
+		return dest
+	}
+	// The temporary holds the secret until the statement ends, where it
+	// is wiped once whatever its value went to has taken it; one that
+	// is not consumed is dropped there first.
+	if slotTempWiped(inst) {
+		g.moveWipeTemp(dest, rt)
+	}
+	if g.fn.slotTemps == nil {
+		g.fn.slotTemps = map[string]bool{}
+	}
+	g.fn.slotTemps[dest] = true
+	if liesOwned {
+		// Checked against a bound whose method gives its result owned
+		// (genCall): copied here, and the copy is the caller's.
+		return g.ownedTemp(rt, fmt.Sprintf("%s(&%s)", g.copyFn(rt), dest), consume)
+	}
+	if !consume && !isTrivial(rt) {
+		g.fn.temps = append(g.fn.temps, &cvar{name: dest, typ: rt, owned: true})
+	}
+	return dest
+}
+
+// slotTempWiped reports whether a statement's temporary that a call
+// of inst writes its result into is wiped where the statement ends.
+// Every one is: the measured alternative, leaving those of @inline
+// callees to the scrub (wiped when the marked body returns), would
+// return false for them here (#1624, docs/secrets.md).
+func slotTempWiped(inst *fnInst) bool { return true }
 
 // afterCall runs what the arguments of the call that has just been
 // written left for after it, those from index from on.
@@ -5239,10 +5346,12 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		}
 		return res
 	}
-	if consume && wipesMoveSource(inner) {
+	if consume && (wipesMoveSource(inner) || wipesLentCopy(inner)) {
 		// The value goes on from res, and from the shell it was taken
 		// out of: both are wiped where the statement ends, as a moved
-		// place is (moveWiped).
+		// place is (moveWiped). A trivial one too, a struct with a
+		// @secret field or an array of secrets, whose copy in res a C
+		// compiler may keep in the frame (gcc 13 does at -O2, #1624).
 		g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, moveWipe: true})
 		if tmp != val {
 			g.fn.temps = append(g.fn.temps, &cvar{name: tmp, typ: xt, moveWipe: true})
@@ -5369,6 +5478,9 @@ func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
 func (g *Gen) freshTemp(e ast.Expr, t types.Type, val string) bool {
 	if _, ok := unparen(e).(*ast.CallExpr); !ok || !cIdentRe.MatchString(val) {
 		return false
+	}
+	if g.fn.slotTemps[val] {
+		return true // a call's result slot (slotCall)
 	}
 	body := strings.TrimRight(g.fn.body.String(), "\n")
 	last := body[strings.LastIndexByte(body, '\n')+1:]

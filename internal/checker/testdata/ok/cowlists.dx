@@ -130,8 +130,8 @@ fn cycles() {
     let mut nodes = [shared Node][]
     for i in 0..10 {
         let a = shared Node{ value: i, next: None }
-        let b = shared Node{ value: i, next: Some(a.copy()) }
-        a.next = Some(b.copy())
+        let b = shared Node{ value: i, next: Some(a) }
+        a.next = Some(b)
         nodes.push(a)
     }
     let mut more = nodes.copy()

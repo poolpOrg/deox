@@ -20,7 +20,7 @@ fn (c: mut Counter) next() -> int? {
 
 fn main() {
     let c = shared Counter{ n: 2, other: None }
-    c.other = Some(c.copy())
+    c.other = Some(c)
     println("before")
     for i in c {
         println(f"{i}")

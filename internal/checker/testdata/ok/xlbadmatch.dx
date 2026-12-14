@@ -17,7 +17,7 @@ struct Outer {
 
 fn main() {
     let a = shared Outer{ inner: shared Inner{ state: Some(Job{ name: "running" }) } }
-    let b = a.copy()
+    let b = a
     match a.inner.state {
         Some(s) => {
             println(s.name)

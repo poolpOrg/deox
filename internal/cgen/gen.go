@@ -2879,8 +2879,13 @@ func (g *Gen) signatureC(inst *fnInst) string {
 	if inst.fn != nil {
 		sb.WriteString(g.cpuTargetC(inst))
 	}
-	fmt.Fprintf(&sb, "%s %s(", g.resultCType(sig), inst.name)
+	fmt.Fprintf(&sb, "%s %s(", g.resultCTypeOf(inst), inst.name)
 	var params []string
+	if g.resultByPtr(inst) {
+		// The caller's slot for the result, which nothing else the
+		// call reaches points at (conv.go, resultByPtr).
+		params = append(params, fmt.Sprintf("%s *restrict r_out", g.cType(sig.Result)))
+	}
 	// A large borrowed parameter is the address of the caller's value,
 	// which nothing writes during the call (conv.go): restrict.
 	ctype := func(p *types.Param) string {
@@ -2994,6 +2999,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	}
 	fs := newFnState(inst)
 	fs.ptrParams = true
+	fs.outSlot = g.resultByPtr(inst)
 	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
 	fs.scrub = g.scrubs(inst)
