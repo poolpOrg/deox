@@ -90,7 +90,7 @@ const tensorKernelsWant = "matmul 3x5x7: 15801413559033353050 111245288592600214
 // lanes of f16 and bf16 against their scalars (docs/f16.md, step 3).
 func TestSimdLowerings(t *testing.T) {
 	needCC(t)
-	compilers := []string{target.HostCC(target.OnPath)}
+	compilers := []string{target.HostCCEnv(target.OnPath)}
 	for _, cc := range []string{"gcc", "clang"} {
 		if p, err := exec.LookPath(cc); err == nil && !strings.Contains(strings.Join(compilers, " "), p) {
 			compilers = append(compilers, cc)
@@ -203,7 +203,7 @@ func TestSimdTraps(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					bin = compileCWith(t, target.HostCC(target.OnPath), form.flags, c)
+					bin = compileCWith(t, target.HostCCEnv(target.OnPath), form.flags, c)
 				}
 				out, err := exec.Command(bin).CombinedOutput()
 				if err == nil {

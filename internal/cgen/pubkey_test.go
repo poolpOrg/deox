@@ -29,7 +29,7 @@ func haveLibcrypto(t *testing.T) bool {
 	// Where this machine keeps OpenSSL, as the driver finds it
 	// (Homebrew's is off the default path on macOS).
 	args := append([]string{"-o", filepath.Join(dir, "probe"+target.Host().ExeSuffix()), src}, target.HostLibraryFlags([]string{"crypto"})...)
-	return exec.Command(target.HostCC(target.OnPath), append(args, "-lcrypto")...).Run() == nil
+	return exec.Command(target.HostCCEnv(target.OnPath), append(args, "-lcrypto")...).Run() == nil
 }
 
 // buildPubkey compiles testdata/pubkey.dx, which links libcrypto.

@@ -38,9 +38,10 @@ import (
 // through its by-value entry (entryV), a wrapper the C compiler
 // inlines into them: function values and the thunks around them,
 // interface method tables, spawned calls, the equals, compare, hash
-// and format helpers, C callbacks. Builtins, C functions and closures
-// keep parameters by value: their bodies are not generated from a
-// declaration. The LLVM backend passes every aggregate by address
+// and format helpers, C callbacks. C functions and closures keep
+// parameters by value: their bodies are not generated from a
+// declaration. Builtins keep them too, but for an owned one that holds
+// a secret (byPtr, builtinBody). The LLVM backend passes every aggregate by address
 // already, in its own functions and through its bridges, and in a
 // bridged build the C functions keep the by-value form the bridges
 // were written for.
@@ -60,8 +61,19 @@ const ptrThreshold = 32
 // it from a temporary of the caller's that the caller wipes once the
 // call has returned (ownArgAddr), and copies it into its own frame,
 // which is dead once it returns and the scrub's.
+//
+// A builtin whose C body this unit writes from a template (emitBuiltin)
+// takes such an owned parameter by address too (#1509 step 3): List's
+// push, sync.frozen and sync.mutex, a Mutex's swap, drop. Its other
+// parameters keep the by-value form the templates were written for.
 func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
-	if p == nil || !g.ptrImpl(inst) {
+	if p == nil {
+		return false
+	}
+	if g.builtinBody(inst) {
+		return p.Mode == ast.Own && builtinOwnByPtr(p.Type)
+	}
+	if !g.ptrImpl(inst) {
 		return false
 	}
 	if p.Mode == ast.Own {
@@ -71,6 +83,36 @@ func (g *Gen) byPtr(inst *fnInst, p *types.Param) bool {
 		return false
 	}
 	return sizeAtLeast(p.Type) > ptrThreshold
+}
+
+// builtinOwnByPtr reports whether a builtin takes an owned parameter
+// of type t by address (byPtr): t holds a secret in a value that is
+// not trivial, which the caller's move wipes (wipesMoveSource), or in
+// an aggregate that is, an array of secrets or a struct with a @secret
+// field (wipesLentCopy; #1698). A Secret[T] of a number and secret
+// lanes, which travel in registers, keep the by-value form. Passed by
+// value, the C compiler copied such an aggregate into an argument's
+// area of the caller's frame, and gcc 16 and clang 23 at -O2 kept it
+// there for List.push (TestSecretByValue).
+func builtinOwnByPtr(t types.Type) bool {
+	return wipesMoveSource(t) || wipesLentCopy(t)
+}
+
+// builtinBody reports whether the instance is a builtin whose C body
+// this unit writes from a template (emitBuiltin), with the parameter
+// names of signatureC: not a vector's operation (simd.go) or a derived
+// wire function (wire.go), whose bodies are written otherwise, and not
+// in a bridged build, whose C keeps the by-value form its bridges call.
+func (g *Gen) builtinBody(inst *fnInst) bool {
+	if g.bridge || inst == nil || inst.fn == nil || inst.sig == nil {
+		return false
+	}
+	fn := inst.fn
+	if !fn.Builtin || inst.sig.Variadic || types.WireDerived(fn) != nil {
+		return false
+	}
+	_, _, simd := isSimdKey(builtinKey(inst))
+	return !simd
 }
 
 // ptrImpl reports whether the instance is a function generated from a
@@ -131,7 +173,7 @@ func (g *Gen) resultCTypeOf(inst *fnInst) string {
 // by address, or gives its result through r_out, and so has a by-value
 // entry beside it.
 func (g *Gen) anyByPtr(inst *fnInst) bool {
-	if !g.ptrImpl(inst) {
+	if !g.ptrImpl(inst) && !g.builtinBody(inst) {
 		return false
 	}
 	if g.resultByPtr(inst) {

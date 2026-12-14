@@ -198,8 +198,11 @@ type llGen struct {
 	fn          *llFn
 	// lastClosureBody is the IR body of the closure closureValue built last.
 	lastClosureBody string
-	sortN           int
-	dbg             *llDebug // a debug build's metadata (llvmdebug.go)
+	// closureScrub says the closure body emitClosureBody writes next
+	// holds a secret (closureScrubs): it marks, behind its C thunk's scrub.
+	closureScrub bool
+	sortN        int
+	dbg          *llDebug // a debug build's metadata (llvmdebug.go)
 	// meta is the metadata of a build without debug information: the
 	// loop nodes of backEdge and the type-based alias classes of tbaa,
 	// numbered from 0; metaIDs numbers each shared node once.
@@ -817,6 +820,11 @@ func (l *llGen) fromBridge(t types.Type, v string) string {
 	if b := basicOf(t); b != nil && b.IsHalf() {
 		return fmt.Sprintf("((%s){ (uint16_t)(%s) })", ct, v)
 	}
+	if pt, ok := l.g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		// An Option of a one-pointer handle is that handle's struct
+		// in C, and its pointer here (#1687).
+		return fmt.Sprintf("((%s){ .p = (void *)(%s) })", ct, v)
+	}
 	return fmt.Sprintf("(%s)%s", ct, v)
 }
 
@@ -824,6 +832,9 @@ func (l *llGen) fromBridge(t types.Type, v string) string {
 func (l *llGen) toBridge(t types.Type, cT, v string) string {
 	if b := basicOf(t); b != nil && b.IsHalf() {
 		return fmt.Sprintf("(%s)(%s).bits", cT, v)
+	}
+	if pt, ok := l.g.optNiche(t); ok && types.IsRecordNiche(pt) {
+		return fmt.Sprintf("(%s)(%s).p", cT, v)
 	}
 	return fmt.Sprintf("(%s)%s", cT, v)
 }

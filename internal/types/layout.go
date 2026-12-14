@@ -54,6 +54,29 @@ func IsNiche(t Type) bool {
 	case *Ptr:
 		return ArenaPtr(n.Args[0]) != nil
 	}
+	return IsRecordNiche(n.Args[0])
+}
+
+// IsRecordNiche reports whether t is a handle that is a struct of one
+// pointer, never null while it is held, whose Option uses that pointer's
+// null for None (#1687): std/sync's Frozen, Mutex, AtomicInt and
+// WaitGroup, whose copy and drop go through the pointer unchecked. A
+// scope's Node is not: it may be null. The package is checked as well
+// as the name: a @builtin or @mmio struct of a program's own is an
+// Opaque under its own name too.
+func IsRecordNiche(t Type) bool {
+	n, ok := t.(*Named)
+	if !ok || n.Obj == nil || n.Obj.Pkg == nil || n.Obj.Pkg.Path != "sync" {
+		return false
+	}
+	o, ok := n.Underlying().(*Opaque)
+	if !ok {
+		return false
+	}
+	switch o.Name {
+	case "Frozen", "Mutex", "AtomicInt", "WaitGroup":
+		return true
+	}
 	return false
 }
 

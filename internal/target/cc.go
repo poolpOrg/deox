@@ -306,6 +306,17 @@ func (t Target) GCFlags() []string {
 	return []string{"-Wl,--gc-sections"}
 }
 
+// HostCCEnv is the C compiler a host build uses, as the driver chooses
+// it (cmd/deox's selectToolchain): $CC when it is set, else HostCC. The
+// test harnesses take theirs from here, so that `CC=clang go test` runs
+// clang and not cc (#1708).
+func HostCCEnv(has func(string) bool) string {
+	if cc := os.Getenv("CC"); cc != "" {
+		return cc
+	}
+	return HostCC(has)
+}
+
 // HostCC is the C compiler of this machine when nothing names one: cc,
 // which every Unix has under that name, and on Windows gcc or, failing
 // that, clang, as mingw-w64 distributions install them. has reports

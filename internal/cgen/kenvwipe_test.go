@@ -50,7 +50,7 @@ func TestKernelEnvWiped(t *testing.T) {
 		t.Errorf("no wipe of the group's environment before its free in the C")
 	}
 	shim := filepath.Join(t.TempDir(), "heapscan.so")
-	if out, err := exec.Command(target.HostCC(target.OnPath), "-O2", "-shared", "-fPIC", "-o", shim, "testdata/heapscan.c", "-ldl").CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), "-O2", "-shared", "-fPIC", "-o", shim, "testdata/heapscan.c", "-ldl").CombinedOutput(); err != nil {
 		t.Fatalf("the shim: %v\n%s", err, out)
 	}
 	report := regexp.MustCompile(`HEAP given (\d+) held (\d+)`)

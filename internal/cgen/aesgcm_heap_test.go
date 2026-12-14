@@ -47,7 +47,7 @@ func TestAesGcmHeap(t *testing.T) {
 		t.Fatal(err)
 	}
 	shim := filepath.Join(t.TempDir(), "heapscan.so")
-	if out, err := exec.Command(target.HostCC(target.OnPath), "-O2", "-shared", "-fPIC", "-o", shim, "testdata/heapscan.c", "-ldl").CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), "-O2", "-shared", "-fPIC", "-o", shim, "testdata/heapscan.c", "-ldl").CombinedOutput(); err != nil {
 		t.Fatalf("the shim: %v\n%s", err, out)
 	}
 	masks := []string{"", "none"}
