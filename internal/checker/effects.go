@@ -172,8 +172,10 @@ func (c *Checker) checkEffects(p *pkg) {
 		ef := &effectFunc{fd: fd, keeps: allChecked}
 		e.funcs[fd.obj] = ef
 		order = append(order, ef)
-		e.collect(ef)
-		e.traps(ef)
+		withWhere(fd.obj, func() {
+			e.collect(ef)
+			e.traps(ef)
+		})
 	}
 	e.recursion(order)
 	all := append([]*effectFunc{}, order...)

@@ -26,6 +26,9 @@ import (
 func (e *effectsPass) learnEffectBounds() {
 	c := e.c
 	learned := map[*types.TypeParam][]string{}
+	// A method's receiver type's parameter learns for that method
+	// alone, as a where on it: keyed by the method too.
+	recv := map[recvParam][]string{}
 	for _, fd := range e.p.funcs {
 		if fd.decl == nil || fd.decl.Pub || fd.decl.Body == nil || fd.obj == nil || fd.obj.Sig == nil {
 			continue
@@ -35,13 +38,31 @@ func (e *effectsPass) learnEffectBounds() {
 			continue
 		}
 		tps := c.ownParams(fd)
-		if len(tps) == 0 {
+		rtps := c.recvParams(fd)
+		if len(tps) == 0 && len(rtps) == 0 {
 			continue
 		}
 		want := DeclaredEffects(fd.decl.Attrs)
 		before := e.ownSources(fd, want)
 		if len(before) == 0 {
 			continue
+		}
+		for _, tp := range rtps {
+			for _, m := range markers {
+				if hasWhereMarker(fd.obj, tp, m) {
+					continue
+				}
+				fd.obj.RecvWhere = append(fd.obj.RecvWhere, types.RecvBound{Param: tp, Bounds: []types.Type{c.markerType(m)}})
+				after := e.ownSources(fd, want)
+				gone, ok := firstGone(before, after)
+				if !ok {
+					fd.obj.RecvWhere = fd.obj.RecvWhere[:len(fd.obj.RecvWhere)-1]
+					continue
+				}
+				c.learnedRecvEffect(fd, tp, m, fd.file, gone, nil)
+				recv[recvParam{fd.obj, tp}] = append(recv[recvParam{fd.obj, tp}], m)
+				before = after
+			}
 		}
 		for _, tp := range tps {
 			for _, m := range markers {
@@ -62,27 +83,44 @@ func (e *effectsPass) learnEffectBounds() {
 			}
 		}
 	}
-	if len(learned) == 0 {
+	if len(learned) == 0 && len(recv) == 0 {
 		return
 	}
+	asked := func(ic instCall, tp *types.TypeParam) []string {
+		if ms := learned[tp]; len(ms) > 0 {
+			return ms
+		}
+		return recv[recvParam{ic.fn, tp}]
+	}
 	// A private caller that passes its own T asks what the callee
-	// asks, as it does of the other bounds.
+	// asks, as it does of the other bounds; a private method passing
+	// its receiver type's T asks it as a where of its own.
 	for changed := true; changed; {
 		changed = false
 		for _, ic := range c.instCalls {
 			for tp, b := range ic.binds {
 				btp, isParam := b.(*types.TypeParam)
-				op, owned := c.infer.owners[btp]
-				if !isParam || !owned || op.fd.decl.Pub {
+				if !isParam {
 					continue
 				}
-				for _, m := range learned[tp] {
-					if types.HasMarker(btp, m) {
+				for _, m := range asked(ic, tp) {
+					if op, owned := c.infer.owners[btp]; owned && !op.fd.decl.Pub {
+						if types.HasMarker(btp, m) {
+							continue
+						}
+						btp.Bounds = append(btp.Bounds, c.markerType(m))
+						c.learnedEffectAt(op.fd, btp, m, ic.file, ic.at, tp)
+						learned[btp] = append(learned[btp], m)
+						changed = true
 						continue
 					}
-					btp.Bounds = append(btp.Bounds, c.markerType(m))
-					c.learnedEffectAt(op.fd, btp, m, ic.file, ic.at, tp)
-					learned[btp] = append(learned[btp], m)
+					cfd := e.declOf(ic.caller)
+					if cfd == nil || cfd.decl.Pub || !c.ofReceiverType(ic.caller, btp) || hasWhereMarker(ic.caller, btp, m) {
+						continue
+					}
+					ic.caller.RecvWhere = append(ic.caller.RecvWhere, types.RecvBound{Param: btp, Bounds: []types.Type{c.markerType(m)}})
+					c.learnedRecvEffect(cfd, btp, m, ic.file, ic.at, tp)
+					recv[recvParam{ic.caller, btp}] = append(recv[recvParam{ic.caller, btp}], m)
 					changed = true
 				}
 			}
@@ -90,11 +128,23 @@ func (e *effectsPass) learnEffectBounds() {
 	}
 	// What the body checks of a written bound at each call, against
 	// the type bound to it, is checked here for a learned one.
+	// A bare T passed on is the instance check's (instances), which
+	// names the drop; a caller's where counts as its bound.
 	seen := map[string]bool{}
 	for _, ic := range c.instCalls {
 		for tp, arg := range ic.binds {
-			for _, m := range learned[tp] {
-				why, ok := c.implements(arg, c.markerType(m).(*types.Named))
+			own := learned[tp]
+			ms := own
+			if len(ms) == 0 {
+				ms = recv[recvParam{ic.fn, tp}]
+			}
+			for _, m := range ms {
+				if _, bare := arg.(*types.TypeParam); bare && len(own) > 0 {
+					continue
+				}
+				var why string
+				ok := true
+				withWhere(ic.caller, func() { why, ok = c.implements(arg, c.markerType(m).(*types.Named)) })
 				key := fmt.Sprint(ic.file, ic.at, tp.Name, m)
 				if ok || seen[key] {
 					continue
@@ -102,11 +152,82 @@ func (e *effectsPass) learnEffectBounds() {
 				seen[key] = true
 				saved := c.file
 				c.file = ic.file
-				c.errorf(ic.at, "%s, and %s does not satisfy %s: %s", c.askedAt(tp, m), arg, m, why)
+				if len(own) > 0 {
+					c.errorf(ic.at, "%s, and %s does not satisfy %s: %s", c.askedAt(tp, m), arg, m, why)
+				} else {
+					c.errorf(ic.at, "%s is declared only where %s: %s (%s), and %s does not satisfy %s: %s", e.name(ic.fn), tp.Name, m, c.askedAtRecv(ic.fn, tp, m), arg, m, why)
+				}
 				c.file = saved
 			}
 		}
 	}
+}
+
+// recvParam is a method's receiver type's parameter, for that method.
+type recvParam struct {
+	fn *types.Func
+	tp *types.TypeParam
+}
+
+// recvParams are fd's receiver type's parameters, when fd is a method
+// of a generic type.
+func (c *Checker) recvParams(fd *funcDecl) []*types.TypeParam {
+	var out []*types.TypeParam
+	for _, tp := range fd.obj.Sig.TypeParams {
+		if tp.Unit == nil && !tp.IsConst() && c.ofReceiverType(fd.obj, tp) {
+			out = append(out, tp)
+		}
+	}
+	return out
+}
+
+// hasWhereMarker reports whether tp has marker for fn's body: as its
+// own bound or as one of fn's where.
+func hasWhereMarker(fn *types.Func, tp *types.TypeParam, marker string) bool {
+	has := false
+	withWhere(fn, func() { has = types.HasMarker(tp, marker) })
+	return has
+}
+
+// withWhere runs f with the receiver type's parameters of the method fn
+// narrowed as its where says, as its body is checked (checkBody).
+func withWhere(fn *types.Func, f func()) {
+	if fn == nil || len(fn.RecvWhere) == 0 {
+		f()
+		return
+	}
+	type saved struct {
+		tp     *types.TypeParam
+		bounds []types.Type
+	}
+	var undo []saved
+	for _, rb := range fn.RecvWhere {
+		undo = append(undo, saved{rb.Param, rb.Param.Bounds})
+		rb.Param.Bounds = append(append([]types.Type(nil), rb.Param.Bounds...), rb.Bounds...)
+	}
+	defer func() {
+		for i := len(undo) - 1; i >= 0; i-- {
+			undo[i].tp.Bounds = undo[i].bounds
+		}
+	}()
+	f()
+}
+
+// declOf is the declaration of the package's function fn, or nil.
+func (e *effectsPass) declOf(fn *types.Func) *funcDecl {
+	for _, fd := range e.p.funcs {
+		if fd.obj == fn {
+			return fd
+		}
+	}
+	return nil
+}
+
+// learnedRecvEffect records marker as learned for the method fd's
+// receiver type's parameter tp, as learn does for a where.
+func (c *Checker) learnedRecvEffect(fd *funcDecl, tp *types.TypeParam, marker, file string, pos token.Pos, via *types.TypeParam) {
+	c.recvOrigins(fd)[recvKey(tp, marker)] = &boundOrigin{file: file, pos: pos, via: via}
+	c.info.Asked[fd.obj] = append(c.info.Asked[fd.obj], AskedBound{Param: tp.Name, Marker: marker, Recv: true, File: file, Line: pos.Line})
 }
 
 // writtenEffectMarkers are the markers of the effect attributes fd
@@ -137,8 +258,10 @@ func (e *effectsPass) ownSources(fd *funcDecl, want Effect) []token.Pos {
 	ef := &effectFunc{fd: fd, keeps: allChecked}
 	saved := e.c.file
 	e.c.file = fd.file
-	scratch.collect(ef)
-	scratch.traps(ef)
+	withWhere(fd.obj, func() {
+		scratch.collect(ef)
+		scratch.traps(ef)
+	})
 	e.c.file = saved
 	var out []token.Pos
 	for _, src := range ef.sources {
