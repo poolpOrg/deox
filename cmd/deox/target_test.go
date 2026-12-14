@@ -355,6 +355,8 @@ func TestObjectKeyByCompiler(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake tools are shell scripts")
 	}
+	// The process goes on with the real tools, not the fakes.
+	t.Cleanup(target.ForgetCCIdentities)
 	mk := func(name, says string) string {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho '"+says+"'\n"), 0o755); err != nil {

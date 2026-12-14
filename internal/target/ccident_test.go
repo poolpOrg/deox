@@ -18,6 +18,8 @@ func TestRuntimeObjectKeyByCompiler(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake compilers are shell scripts")
 	}
+	// The process goes on with the real compilers, not the fakes.
+	t.Cleanup(ForgetCCIdentities)
 	mk := func(version string) string {
 		dir := t.TempDir()
 		script := "#!/bin/sh\necho '" + version + "'\n"
