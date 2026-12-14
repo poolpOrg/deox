@@ -467,12 +467,15 @@ in a 512-bit kernel. The work, in order:
 
 **In CI** (step 3 of #561). The `ct-msan` job of ci.yml (scripts/test.sh,
 `job_ct_msan`) runs `TestCtMsan` with clang 18, beside `TestCtValgrind`,
-on the pull requests and the pushes to main that touch what it checks
-(its path filter, ci.yml's `changes`), twice: as the CPU is, and
-under `DEOX_CPU=-avx512`, which takes the 512-bit kernels away, so that a
-CPU with AVX-512, VAES and VPCLMULQDQ checks both widths. It runs
-`TestAesGcmFrames` too, whose subtests run both, and says which widths
-it checked in one line of its log, "AES-GCM widths checked:".
+on every push to main (a push that changes only prose runs no job of
+ci.yml) and on the pull requests that touch what it checks (its path
+filter, ci.yml's `changes`), twice: as the CPU is, and under
+`DEOX_CPU=-avx512`, which takes the 512-bit kernels away, so that a CPU
+with AVX-512, VAES and VPCLMULQDQ checks both widths. On a CPU with
+those features it runs `TestAesGcmFrames` too, whose subtests run both
+(the frames test also runs in the fast job on every run, whatever the
+CPU), and it says which widths it checked in one line of its log,
+"AES-GCM widths checked:".
 
 - On a push to main, the job runs on the local runners, whose CPUs
   have those features: both widths are checked, and a runner without

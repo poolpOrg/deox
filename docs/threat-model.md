@@ -175,10 +175,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   CI's `ct-msan` job runs it twice, as the CPU is and under
   `DEOX_CPU=-avx512`, so that a CPU with AVX-512 and VAES checks both
   widths of the wide kernels (docs/secrets.md, "The wide kernels on the
-  real CPU"). On a push to main that touches what it checks (its path
-  filter, ci.yml's `changes`), it runs on the local runners,
+  real CPU"). On every push to main (a push that changes only prose
+  runs no job of ci.yml), it runs on the local runners,
   whose CPUs have them, and checks both, or fails. On a pull request it
-  runs on GitHub's hosted runners: the 256-bit width on a CPU with VAES,
+  runs, when the pull request touches what it checks, on GitHub's
+  hosted runners: the 256-bit width on a CPU with VAES,
   which every hosted runner sampled on 2026-12-14 had, and the 512-bit
   width when the runner has AVX-512, as eleven of twelve sampled had.
   The job's log says which, in its "AES-GCM widths checked:" line or its
@@ -334,11 +335,12 @@ By promise, the timing tests in the table. Beyond them, by kind:
   `ct-msan` job), both widths of the wide kernels, the 512-bit ones of
   AES-GCM (`ctr512`, `seal512`, `ghash512`, `ctrle512`), ChaCha20
   (`blocks16`) and Poly1305 (`poly8`) and their 256-bit ones, are
-  checked on every push to main that touches them (the job's path
-  filter): there it runs on the local
+  checked on every push to main (a push that changes only prose runs
+  no job of ci.yml): there it runs on the local
   runners, whose CPUs have AVX-512, VAES and VPCLMULQDQ, runs the test as
   the CPU is and under `DEOX_CPU=-avx512`, and fails on a runner without
-  them. On a pull request the job runs on GitHub's hosted runners: the
+  them. On a pull request that touches them the job runs on GitHub's
+  hosted runners: the
   256-bit width is checked on a CPU with VAES, which every hosted runner
   sampled had, and the 512-bit width when the runner has AVX-512, which
   is not promised for a given one. As code,

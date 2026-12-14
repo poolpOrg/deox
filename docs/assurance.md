@@ -470,10 +470,11 @@ Each step is one pull request, with its tests:
    wide kernels on the real CPU"). Against the alternative below, the
    C library needed no instrumenting: its interceptors were enough.
    CI's `ct-msan` job runs it as the CPU is and under
-   `DEOX_CPU=-avx512`. On a push to main that touches what it checks,
-   on the local runners,
+   `DEOX_CPU=-avx512`. On every push to main (a prose-only push runs
+   no job of ci.yml), on the local runners,
    whose CPUs have AVX-512, VAES and VPCLMULQDQ, it checks both widths
-   of the wide kernels, or fails. On a pull request, on GitHub's hosted
+   of the wide kernels, or fails. On a pull request that touches what it
+   checks, on GitHub's hosted
    runners, it checks the 256-bit width on a CPU with VAES, which every
    hosted runner sampled on 2026-12-14 had, and the 512-bit width when
    the runner has AVX-512; its log says which, in its "AES-GCM widths
