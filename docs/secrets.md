@@ -1355,9 +1355,25 @@ Each step stands alone, with its own test:
      zeroed where it lies once it is appended. So are the two halves
      `ctr32` joins when the count wraps in a message, which only a
      nonce that is not 12 bytes makes happen, and the strings that held
-     the tag's mask, E(K, J0), in the portable seal and open: with the
+     the tag's mask, E(K, J0), in the seal's and the open's string
+     code, which a CPU without carry-less multiplication runs: with the
      tag it gives GHASH's output, from which H follows. Each wipe
-     asserts that it reached the buffer's one holder. `TestAesGcmHeap`
+     asserts that it reached the buffer's one holder. With the CPU's
+     carry-less multiplication the mask is never a string: the
+     four-block kernel `gcm128` keeps it in a vector local, which the
+     scrub zeroes with that kernel's frame where the chain returns to
+     code that holds no secret, since #1761 marks it (`Held`, below). The wipes run on the string code only, yet #1647
+     cost the instruction path: measured on 2026-12-14 in instructions
+     an operation (`deox build -O`, AES-128, `DEOX_WORKERS=1`, the C
+     backend, the 512-bit kernels, a caller that holds the cipher), a
+     seal of 1400 bytes 34 more (1.1 per cent) and an open 5, at #1647
+     against the commit before it (bisected on #1520). No wipe runs
+     there. All 34 are in `seal_into`'s entry, before its first call:
+     the strings #1647 added to the function enlarged the frame it
+     zeroes on the way in (48 bytes more), which the C compiler now
+     zeroes in a three-turn loop with more moves around it, 117
+     instructions where there were 83, on every path.
+     `TestAesGcmHeap`
      (internal/cgen) holds the open's side, on both backends and every
      dispatch path, a nonce that wraps included, through a shim that
      interposes the C library's allocator.
