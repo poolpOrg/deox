@@ -13,6 +13,22 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-14, dot under the LLVM backend: the accumulators out of the frame (#1612)
+
+The entry below left the LLVM backend scalar on bench/dot's eight-accumulator loop: `acc` lived in the function's one frame, which the panic for unequal lengths makes escape. The LLVM backend now gives an alloca of its own to an aggregate the panic handler never reads: trivial, holding no secret, in a function with no `defer` or `onexit`. A vector already had one. `acc` then stays in registers, and `dot_f32` and `dot_bf16` run packed `mulps` and `addps` under LLVM as under C. A secret stays in the frame, where the wipes and the scrub expect it.
+
+Measured the same way as the table below (exact instructions per element, the mean of the three products, one worker, 4,000 less 2,000 repetitions, `-O`, baseline x86-64):
+
+| | before | after |
+|---|---:|---:|
+| C backend | 15.84 | 15.84 |
+| LLVM backend | 18.08 | 15.5 |
+
+Stack, `clang -O2 -fstack-usage` on the IR:
+- nbody's `energy` goes from 120 bytes to 56, and its `main` from 1,784 to 1,544.
+- binarytrees' `main` goes from 312 to 360.
+- dot's `main`, into which the three products are inlined, goes from 712 to 936: the vectorized loops' own spill space.
+
 ## 2026-12-13, dot with eight accumulators: the checks out of the loop (#1592)
 
 The deox program's three dot products are now summed eight accumulators wide, as the C, Rust and Zig programs sum them, `acc[j] += a[i * 8 + j] * b[i * 8 + j]`, with a tail for a length that is not a multiple of eight and a test that the lengths are equal. Every deox `dot` figure above this entry's date, in every table, is of the single-accumulator program it replaces. The printed totals do not change: every product and every partial sum is exact, whatever the order.
