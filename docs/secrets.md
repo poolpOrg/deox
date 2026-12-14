@@ -1111,11 +1111,13 @@ Each step stands alone, with its own test:
      gap.
    - *The holder's lifetime.* The scrub runs at the return of a
      function that holds a secret to one that holds none. A function
-     that holds a cipher by value is such a holder, so the calls it
-     makes are scrubbed when it returns, not one by one: a loop that
-     holds one keeps what they left below it for as long as it runs
-     (docs/threat-model.md). Held by `ref`, as QUIC holds it, each call
-     is scrubbed.
+     that holds a cipher by value is such a holder itself: what the
+     cipher's own methods leave in its frame and theirs waits for its
+     return, not one by one, and a loop that holds one keeps it for as
+     long as it runs (docs/threat-model.md). AES-GCM's marked kernels
+     are zeroed after each call either way, as the dispatch that calls
+     them holds no secret (#1520). Held by `ref`, as QUIC holds it,
+     each call is scrubbed whole.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
      the C library, and the resolver saves the vector registers in a
@@ -1135,9 +1137,15 @@ Each step stands alone, with its own test:
      decrypts only once the tag is right, decrypted into a string of
      its own and appended it to `out`, and that string went back to
      the heap unwiped, a copy of the plaintext the caller got; it is
-     zeroed where it lies once it is appended. `TestAesGcmHeap`
-     (internal/cgen) holds both, on both backends and every dispatch
-     path, through a shim that interposes the C library's allocator.
+     zeroed where it lies once it is appended. So are the two halves
+     `ctr32` joins when the count wraps in a message, which only a
+     nonce that is not 12 bytes makes happen, and the strings that held
+     the tag's mask, E(K, J0), in the portable seal and open: with the
+     tag it gives GHASH's output, from which H follows. Each wipe
+     asserts that it reached the buffer's one holder. `TestAesGcmHeap`
+     (internal/cgen) holds the open's side, on both backends and every
+     dispatch path, a nonce that wraps included, through a shim that
+     interposes the C library's allocator.
    - *A known gap: AES-GCM in one debug build (#1520).* `seal512`,
      `open512` and the 256-bit kernels lie deeper under their callers
      than the slack, so they hold a byte of secret storage (`Held`):
@@ -1190,8 +1198,10 @@ Each step stands alone, with its own test:
      secret calls one that does, so a program pays it per call at that
      boundary and nowhere inside. A loop that encrypts small messages
      pays it once if the function holding the loop holds the key or
-     the cipher, as the 0.9 per cent above against 4.3 shows. There is
-     no attribute to turn the scrub off.
+     the cipher, as the 0.9 per cent above against 4.3 shows; AES-GCM's
+     marked kernels pay the scrub of their own frames at each call
+     either way, as the known gap above measures. There is no attribute
+     to turn the scrub off.
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with
