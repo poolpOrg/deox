@@ -136,13 +136,17 @@ type effectsPass struct {
 	convs    []conversion
 }
 
-// body is what the function or the closure runs.
+// body is what the function or the closure runs, as walkChildren
+// takes it: a node whose children are what runs. A => closure's
+// expression is wrapped, since walkChildren visits below the node it is
+// given and not the node itself: `fn(i: int) -> int => xs[i]` would
+// otherwise hide its index (#1650).
 func (ef *effectFunc) body() any {
 	if ef.lit != nil {
 		if ef.lit.Body != nil {
 			return ef.lit.Body
 		}
-		return ef.lit.Expr
+		return &struct{ X ast.Expr }{ef.lit.Expr}
 	}
 	return ef.fd.decl.Body
 }
