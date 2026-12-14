@@ -1366,7 +1366,7 @@ Each step stands alone, with its own test:
      they hold a byte of secret storage (`Held`): they mark the stack,
      and the scrub reaches their frames. Every build of both backends
      leaves no key material and no plaintext below a call, on every
-     kernel. The C backend's fast build on the 512-bit kernels was the
+     kernel, under gcc and, since #1752 (below), under clang as cc. The C backend's fast build on the 512-bit kernels was the
      exception, from the tail kernel, which read the schedule and the
      powers through their box and so made no mark, until reading a
      `@secret` field through a handle or a `sync.Frozen`'s `get()`
@@ -1382,6 +1382,45 @@ Each step stands alone, with its own test:
      that holds the cipher, 3 to 4 per cent at 511 bytes from one that
      holds none, whose scrub now reaches the tail kernel's frame
      (#1520).
+
+     *Kernels that take key material in public lane types (#1752).*
+     A kernel that takes the round keys, H's powers or Poly1305's
+     powers of r as `Simd` values, or as arrays of plain words, holds
+     no secret by type, so it makes no mark, and its frame was covered
+     only where it lay within the slack under its caller's mark. Under
+     clang as cc, the C backend's fast build gives them large frames
+     (`gcm128` 14.7 KB, `ctr512` 10.3, `ghash512` 11.3 by
+     `-fstack-usage`, against 3.0 and 4.0 for the first two under gcc
+     16), and
+     `TestAesGcmFrames` found a piece of the round keys, four of the
+     powers and four or five of the plaintext about 11 KB down after
+     a seal or an open of 64 or 255 bytes, on every path with the AES
+     instructions. That was so before #1690 as well. Each such kernel
+     now holds a byte of secret storage (`Held`) and marks its own
+     depth: AES-GCM's `gcm128`, `ctr256`, `ctr512`, `ghash256` and
+     `ghash512`; AES-GCM-SIV's CTR kernels (`ctrle128`, `ctrle256`,
+     `ctrle512`, and arm64's `ctrle_ce`); Poly1305's `poly4`, `poly8`,
+     `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
+     `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
+     gcc 16, on both backends, fast and release, on every path. Only
+     AES-GCM has a frame test of this kind: the other kernels' marks
+     rest on their frame sizes, not on a scan. Still unmarked, with
+     frames over the slack in that build: the SHA family's compression
+     functions, curve25519's `fe_mul_np` and `fe_sq_np`, and POLYVAL's
+     `reduce`.
+
+     Their price, in instructions an operation (`deox build -O`,
+     AES-128, `DEOX_WORKERS=1`, `perf stat` over 2,000 operations),
+     against the build before them, on every path and both backends:
+     AES-GCM from a caller that holds the cipher 4 to 6 instructions
+     more, 0.40 to 0.72 per cent at 64 bytes and 0.31 or less from 255;
+     from one that holds none, its scrub now reaching those frames,
+     1.38 to 1.82 per cent at 64 bytes, 0.63 to 0.93 at 255 and 0.63
+     or less from 511. ChaCha20-Poly1305's seal under 0.25 per cent but 0.65
+     at 16 KiB on the C backend, Poly1305 under 0.6 and AES-GCM-SIV's
+     seal 0.79 to 1.45 per cent from 511 bytes on the paths with the
+     CPU's instructions, each called whole, its
+     scrub now reaching those frames.
 
      What the marks cost, in cycles a call (`seal_to` and `open_to`,
      AES-128, `deox build -O`, from a caller that holds the cipher by
