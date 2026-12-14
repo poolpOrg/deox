@@ -1085,7 +1085,11 @@ Each step stands alone, with its own test:
    Called under a function that holds a secret, whose entry has not
    returned, a closure's entry calls the body without a scrub of its
    own (`DX_SCRUB_HELD`): the body marks, and the outer entry's scrub
-   reaches its frames. The test is the mark, set by an entry and only
+   reaches its frames. What the closure spilled then waits for the
+   outer entry's return, not the closure's own, as a holder's callees'
+   does: a closure called in a loop that holds a connection's key is
+   scrubbed when that loop's function returns, once a connection, not
+   at each call. The test is the mark, set by an entry and only
    by one, near the stack the closure runs on; it is the running
    task's (below), 0 when a task, a thread or a context starts, and
    cleared when a panic unwinds, so that a cleanup, or a freestanding
