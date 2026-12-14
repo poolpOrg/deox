@@ -1124,7 +1124,7 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
-	if lanesOnly(t) || (isTrivial(t) && !types.HoldsSecret(t) && len(l.fn.deferVars) == 0) {
+	if lanesOnly(t) || (isTrivial(t) && !types.StoresSecret(t) && len(l.fn.deferVars) == 0) {
 		// Vectors, and any aggregate with nothing to drop and no
 		// secret, which the panic handler never reads: kept out of the
 		// frame, where LLVM could not hold them in registers once a
