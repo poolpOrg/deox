@@ -465,49 +465,57 @@ in a 512-bit kernel. The work, in order:
   round-key byte, which must be reported. Without the early pass, it is
   not. The test runs when `DEOX_CT_MSAN` is set.
 
-**In CI** (step 3 of #561). The `ct-msan` job of ci.yml runs
-`TestCtMsan` with clang 18, the `ubuntu-24.04` image's, on every pull
-request and every push to main, beside `TestCtValgrind`. A hosted
-runner's CPU is whichever host the job lands on. A first probe found an
-AMD EPYC 7763 (AES-NI, PCLMULQDQ, AVX2, VAES and VPCLMULQDQ, no
-AVX-512); of twelve runs of one test job sampled on 2026-12-14, eleven
-had AVX-512 and VAES (Xeon 6975P-C, Xeon Platinum 8573C, EPYC 9V45 and
-9V74) and one was that EPYC 7763. So, plainly:
+**In CI** (step 3 of #561). The `ct-msan` job of ci.yml (scripts/test.sh,
+`job_ct_msan`) runs `TestCtMsan` with clang 18, beside `TestCtValgrind`,
+on the pull requests and the pushes to main that touch what it checks
+(its path filter, ci.yml's `changes`), twice: as the CPU is, and
+under `DEOX_CPU=-avx512`, which takes the 512-bit kernels away, so that a
+CPU with AVX-512, VAES and VPCLMULQDQ checks both widths. It runs
+`TestAesGcmFrames` too, whose subtests run both, and says which widths
+it checked in one line of its log, "AES-GCM widths checked:".
 
-- A run checks the wide kernels its runner's CPU runs, and its log says
-  which: `TestCtMsan` prints "this CPU has:" and the features it found.
-- On a CPU with AVX-512 and VAES, most runs: the 512-bit kernels,
-  `ctr512`, `seal512`, `ghash512` and `ctrle512`, `blocks16` and
-  `poly8`. The self-check that must fire is the leak planted in
-  `ctr512` (`TestCtMsan/planted`), and `planted256` skips.
-- On a CPU with VAES and no AVX-512, few runs: the 256-bit kernels,
-  `ctr256`, `ctrle256` and `ghash256` of `aesgcm_hw`, ChaCha20's
-  `blocks8` and Poly1305's `poly4`. The self-check is the leak planted
-  in `ctr256` by a round key (`TestCtMsan/planted256`), and `planted`
-  skips.
+- On a push to main, the job runs on the local runners, whose CPUs
+  have those features: both widths are checked, and a runner without
+  them fails the job.
+- On a pull request it runs on GitHub's hosted `ubuntu-24.04` runners,
+  whose CPU is whichever host the job lands on: the 256-bit width is
+  checked on a CPU with VAES, which every hosted runner sampled on
+  2026-12-14 had, and the 512-bit width when the runner has AVX-512, as
+  eleven of twelve sampled had (Xeon 6975P-C, Xeon Platinum 8573C, EPYC
+  9V45 and 9V74; the twelfth an EPYC 7763, with VAES and no AVX-512).
+  Without the features, the job warns, and checks the width that CPU
+  runs.
+
+What each width is:
+
+- The 512-bit kernels: `ctr512`, `seal512`, `ghash512` and `ctrle512`,
+  `blocks16` and `poly8`. The self-check that must fire is the leak
+  planted in `ctr512` (`TestCtMsan/planted`).
+- The 256-bit kernels: `ctr256`, `ctrle256` and `ghash256` of
+  `aesgcm_hw`, ChaCha20's `blocks8` and Poly1305's `poly4`. The
+  self-check is the leak planted in `ctr256` by a round key
+  (`TestCtMsan/planted256`).
 - The `memcheck_` tests reach both: `chacha20`'s goes to 600 and 1100
   bytes, and `poly1305`'s and `chacha20poly1305`'s to 1100, which reach
   the 16-block kernels on a machine with AVX-512 too. Valgrind runs none
   of the VAES ones.
 
-Under MemorySanitizer, neither width is promised on a given pull
-request: which one runs is the scheduler's. As code, both are: the
-`cpu-masks` job (scripts/test.sh, `job_cpu_masks`) runs on the local
-runners, which have every feature, and takes AVX-512 away, then VAES
-and VPCLMULQDQ, then every feature, over the packages with kernels, on
-every change that touches them and every push to main. Both are checked
-too by `@ct_test`, by review, and by
-`TestCtMsan` on a machine of each kind, with clang and its
-MemorySanitizer runtime, from the repository's root:
+As code, without the sanitizer, both widths run on every change that
+touches the kernels and on every push to main: the `cpu-masks` job
+(scripts/test.sh, `job_cpu_masks`) runs on the local runners and takes
+AVX-512 away, then VAES and VPCLMULQDQ, then every feature, over the
+packages with kernels. Both are checked too by `@ct_test`, by review,
+and by `TestCtMsan` on a machine with AVX-512, VAES and VPCLMULQDQ, with
+clang and its MemorySanitizer runtime, from the repository's root:
 
 ```
 DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
+DEOX_CPU=-avx512 DEOX_CT_MSAN=1 go test ./internal/testrun -run 'TestCtMsan$' -count=1 -v
 ```
 
-where the plant of that machine's width must pass, not skip: it is
-reported, so its kernels ran under the instrument. A job pinned to a
-runner of each kind would make both widths a promise of CI; that is
-ci.yml's to decide, and is not done.
+where `TestCtMsan/planted` must pass, not skip, in the first, and
+`TestCtMsan/planted256` in the second: each plant is reported, so its
+width's kernels ran under the instrument.
 
 ## Generics, tasks and foreign code
 
