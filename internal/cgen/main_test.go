@@ -64,9 +64,13 @@ type sharedEntry struct {
 }
 
 // TestMain keeps the programs the tests run from writing core files
-// (noCoreDumps), and removes what the tests shared.
+// (noCoreDumps), says which C compiler the tests build with, by its
+// --version line, at the top of the log, so that a figure a secret
+// frame test logs can be checked against the compiler that made it
+// (#1708), and removes what the tests shared.
 func TestMain(m *testing.M) {
 	noCoreDumps()
+	fmt.Printf("cc is %s (%s)\n", target.HostCCEnv(target.OnPath), ccVersion(target.HostCCEnv(target.OnPath)))
 	code := m.Run()
 	if sharedPath != "" {
 		os.RemoveAll(sharedPath)
@@ -256,4 +260,13 @@ func copyFile(from, to string) error {
 		return fmt.Errorf("copying %s: %w", from, err)
 	}
 	return out.Close()
+}
+
+// ccVersion is the first line cc --version prints, or why there is none.
+func ccVersion(cc string) string {
+	out, err := exec.Command(cc, "--version").Output()
+	if err != nil {
+		return err.Error()
+	}
+	return strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0]
 }

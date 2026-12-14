@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 const constsWant = "11400714785074694791 3668339987 -9223372036854775808 -7 1048576 2097155\n" +
@@ -27,7 +28,7 @@ func assembly(t *testing.T, c string) string {
 		}
 	}
 	out := filepath.Join(dir, "unit.s")
-	cmd := exec.Command("cc", "-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-S", "-I", dir, "-o", out, filepath.Join(dir, "unit.c"))
+	cmd := exec.Command(target.HostCCEnv(target.OnPath), "-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-S", "-I", dir, "-o", out, filepath.Join(dir, "unit.c"))
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("cc -S: %v\n%s", err, msg)
 	}

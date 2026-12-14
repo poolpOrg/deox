@@ -165,7 +165,7 @@ func TestParseNarrow(t *testing.T) {
 		t.Fatal(err)
 	}
 	include, _ := filepath.Abs("runtime")
-	if out, err := exec.Command(target.HostCC(target.OnPath), "-std=gnu11", "-O1", "-I", include, "-o", bin, src).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), "-std=gnu11", "-O1", "-I", include, "-o", bin, src).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	var in strings.Builder

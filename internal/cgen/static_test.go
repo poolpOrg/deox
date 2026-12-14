@@ -338,7 +338,7 @@ func TestStaticTableCompiles(t *testing.T) {
 		}
 	}
 	// As the driver compiles a unit.
-	cmd := exec.Command("cc", "-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-c", "-I", dir, "-o", filepath.Join(dir, "prog.o"), filepath.Join(dir, "prog.c"))
+	cmd := exec.Command(target.HostCCEnv(target.OnPath), "-std=gnu11", "-O2", "-pthread", "-Wno-unused", "-Wno-parentheses-equality", "-c", "-I", dir, "-o", filepath.Join(dir, "prog.o"), filepath.Join(dir, "prog.c"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
@@ -507,7 +507,7 @@ fn main() {
 	args = append(args, "-lm")
 	// The units agree on the qualifier, and no use of the constant
 	// makes the compiler say that one was dropped.
-	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil || strings.Contains(string(out), "qualifier") {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil || strings.Contains(string(out), "qualifier") {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
 	out, err := exec.Command(filepath.Join(dir, "prog")).Output()
@@ -583,7 +583,7 @@ fn main() {
 			t.Errorf("caller, which calls helper, is not an external function")
 		}
 	}
-	if out, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command(target.HostCCEnv(target.OnPath), args...).CombinedOutput(); err != nil {
 		t.Fatalf("cc: %v\n%s", err, out)
 	}
 	out, err := exec.Command(filepath.Join(dir, "prog")).CombinedOutput()

@@ -83,7 +83,7 @@ func TestBlockedLoopUnchecked(t *testing.T) {
 				past = body(t, c, regexp.MustCompile(`(?m)^[^;\n]* dxe_main_f_past\w*\([^;\n]*\{$`))
 				unchecked = []string{"dx_bounds", "dx_mul_int", "dx_add_int"}
 				bounds = []string{"dx_bounds"}
-				bin = compileCWith(t, target.HostCC(target.OnPath), nil, c)
+				bin = compileCWith(t, target.HostCCEnv(target.OnPath), nil, c)
 			} else {
 				if _, err := exec.LookPath(clangPath()); err != nil {
 					t.Skip("no clang")
