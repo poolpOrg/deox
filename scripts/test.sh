@@ -185,6 +185,26 @@ shard_pattern() {
 			END { print "^(" out ")$" }'
 }
 
+# warn_weights LOG WEIGHTS: a warning, never a failure, for each test of
+# a go test -v log whose time WEIGHTS no longer says: one it does not
+# name that took over 20 seconds, or one it names that took more than
+# twice or less than half its weight. The list is printed, and on
+# GitHub each is an annotation of the run.
+warn_weights() {
+	local log=$1 weights=$2 out
+	[ -f "$log" ] || return 0
+	out=$(sed -nE 's/^--- (PASS|FAIL): (Test[A-Za-z0-9_]+) \(([0-9.]+)s\)$/\2 \3/p' "$log" |
+		awk -v w="$weights" '
+			BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
+			!($1 in weight) && $2 > 20 { printf "%s took %.0fs and has no weight\n", $1, $2 }
+			($1 in weight) && ($2 > 2 * weight[$1] || $2 < weight[$1] / 2) { printf "%s took %.0fs, weighted %s\n", $1, $2, weight[$1] }')
+	[ -n "$out" ] || return 0
+	echo "the shards' weights are out of date (scripts/test.sh, driver_weights):" >&2
+	printf '%s\n' "$out" | while IFS= read -r line; do
+		echo "::warning title=shard weights::$line"
+	done
+}
+
 build_driver() {
 	local exe=deox
 	case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) exe=deox.exe ;; esac
@@ -395,9 +415,13 @@ job_frontend() {
 	fi
 }
 
-# The driver's longest tests, in seconds on the runner, which spread its
-# shards evenly (shard_pattern); the others count three.
-driver_weights='TestBackendsAgreeOnExamples=112 TestCrossBuildRuns=75 TestParallelUnits=40 TestHostTargetIsIdentical=40 TestWasmExamples=27 TestCWords=24 TestThreadSanitizerSeesTasks=24 TestSimQuic=21 TestSimSqlite=20 TestFreestanding=19 TestWeb=19 TestWasmSim=18 TestUnusedTablesAreDropped=17 TestCoverLLVMBuild=13 TestBuildCover=12 TestHandoffStress=12 TestLandingPads=12 TestCacheIsPerTarget=12 TestTypedJSON=10'
+# The driver's tests of ten seconds or more, in seconds on a GitHub
+# runner (each the median of five green runs of main, 13 December),
+# which spread its shards evenly (shard_pattern); the others count
+# three (they average two). The old ones had gone stale: shard 2 held
+# 1056 of its 1200 seconds (#1617's run timed out there) against 835
+# and 762. warn_weights says when they go stale again.
+driver_weights='TestBackendsAgreeOnExamples=165 TestCrossBuildRuns=116 TestFreestanding=106 TestThreadSanitizerSeesTasks=102 TestCortexMBlink=71 TestWebJSPIBrowser=68 TestWasmExamples=56 TestDeadlock=56 TestWeb=53 TestWebBrowser=52 TestHostTargetIsIdentical=47 TestParallelUnits=45 TestUITodoServedBrowser=44 TestUIRouteBrowser=43 TestUISVGBrowser=43 TestTodoBrowser=38 TestUIInputsBrowser=37 TestUIBrowser=36 TestUIEventsBrowser=34 TestWebSocketBrowser=34 TestUIDropBrowser=33 TestUILinkBrowser=33 TestUIHydrateBrowser=33 TestUIDefaultsBrowser=33 TestUILiveBrowser=33 TestUIFocusBrowser=33 TestAllocFailure=33 TestUIOrderBrowser=32 TestUIBurstBrowser=32 TestUIFloodBrowser=28 TestWasmTests=27 TestCWords=26 TestWebSocket=25 TestWebJSPI=23 TestUIOpsBrowser=23 TestCoverLLVMBuild=21 TestUINestedBrowser=21 TestUIBench=20 TestOptionOrder=20 TestHandoffStress=19 TestWasmTasks=19 TestUnusedTablesAreDropped=19 TestJupyter=19 TestWasmSim=19 TestSimQuic=18 TestFreeAsm=18 TestRV32VirtBlink=17 TestCacheIsPerTarget=17 TestBoot=17 TestStreamNamedFields=17 TestWebPageBudget=16 TestCycleDropPhases=16 TestBuildCover=16 TestPlaygroundPage=14 TestLandingPads=14 TestBackendsAgree=13 TestWasmPageNoPrintf=13 TestSimdWasm=12 TestCPUProfileForeign=12 TestWebPageLoadsItsJS=11 TestFastCache=11 TestTypedJSON=11 TestHTTPSender=11 TestAudit=11 TestConstHeap=11 TestBuildValues=10'
 job_driver() {
 	local part run=() k n
 	part=$(shard_part)
@@ -406,6 +430,7 @@ job_driver() {
 		run=(-run "$(shard_pattern ./cmd/deox "$k" "$n" "$driver_weights")")
 	fi
 	run_tests "driver${part:+-$k}" "$skips_driver" ./cmd/deox -timeout 20m "${run[@]}" -skip "$driver_cross|$driver_android|$driver_ios|$driver_fix"
+	warn_weights "test-driver${part:+-$k}.log" "$driver_weights"
 }
 
 # What is built for Windows on Linux: the tests that cross-compile and
