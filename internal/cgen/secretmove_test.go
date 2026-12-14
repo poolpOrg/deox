@@ -73,7 +73,7 @@ struct Holder {
 
 @noinline fn wrong(c: Cipher, b: u64) -> int {
     let mut bad = 0
-    for i in 0..60 { if c.keys.k[i] != (b | (i as u64)) { bad += 1 } }
+    for i in 0..60 { if (c.keys.k[i] ^ b) != (i as u64) { bad += 1 } }
     return bad
 }
 
