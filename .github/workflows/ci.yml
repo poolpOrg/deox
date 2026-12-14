@@ -570,6 +570,13 @@ jobs:
           for t in $tests; do
             grep -q -- "--- PASS: $t/safari" safari.log || { echo "$t/safari did not pass"; exit 1; }
           done
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-safari-log
+          path: safari.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
@@ -985,13 +992,17 @@ jobs:
     #          shards: 8.2 to 14 minutes.
     # One job held both until 13 December, 11 minutes on a fast GitHub
     # runner and 17 to 18 on a slow one; a slow one's 5.6 + 14 passed
-    # its 20-minute limit on #1552.
+    # its 20-minute limit on #1552. go test's -timeout (22m) is under
+    # the job's (30), so a stall ends in go's dump of what each goroutine
+    # was doing, kept below, and not in a cancel with no log: on #1608
+    # the fix leg, 8 to 13 minutes otherwise, passed the job's 20
+    # minutes and its log was gone.
     strategy:
       fail-fast: false
       matrix:
         part: [check, fix]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1002,6 +1013,15 @@ jobs:
       - run: scripts/test.sh ci-job cross-targets
         env:
           CROSS_TARGETS_PART: ${{ matrix.part }}
+      # Also when the job was cancelled: its time limit cancels it, and
+      # the log, written as the tests run, is then all there is.
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-cross-targets-${{ matrix.part }}-log
+          path: test-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   wasi:
     name: std's tests on wasi/wasm32 (LLVM)

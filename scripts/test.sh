@@ -589,7 +589,7 @@ job_cross_targets() {
 		scripts/ci-cross-targets.sh "$driver"
 	fi
 	if [ "$part" != check ]; then
-		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 20m -run "$driver_fix"
+		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 22m -run "$driver_fix"
 	fi
 }
 
@@ -772,7 +772,7 @@ job_ct_msan() {
 	if ! grep -qw vaes <<< "$flags"; then
 		allowed="$allowed|^TestCtMsan/planted256: ctr256 runs only where"
 	fi
-	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 20m
+	DEOX_CT_MSAN=1 run_tests ct-msan "$allowed" ./internal/testrun -run "$ct_msan" -timeout 15m
 }
 
 # The sanitizer job's run for a pull request: the std packages it
