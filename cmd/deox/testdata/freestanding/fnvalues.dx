@@ -1,0 +1,29 @@
+// Function values across the LLVM backend's C and IR (#1735): a
+// function passed by value, a closure, and a function and a closure that
+// hold a secret, whose scrubbing entries, in C, take the address of
+// their bodies, in IR. The object must leave undefined only the host's
+// hooks: a symbol of default visibility, through the GOT, had GNU as
+// name _GLOBAL_OFFSET_TABLE_, which no host's link is told to define.
+
+@noinline fn twice(f: fn(int) -> int, x: int) -> int => f(f(x))
+
+@noinline fn inc(x: int) -> int => x + 1
+
+@noinline fn held(x: u64) -> u64 {
+    let k = x as Secret[u64]
+    return declassify(k ^ (1 as Secret[u64]))
+}
+
+@noinline fn make(b: u64) -> fn() -> u64 {
+    let k = b as Secret[u64]
+    return fn() -> u64 => declassify(k & (1 as Secret[u64]))
+}
+
+@noinline fn call(f: fn() -> u64) -> u64 => f()
+
+fn main() {
+    let k = 3
+    let f = make(5)
+    println(f"{twice(inc, 1)} {twice(fn(x: int) -> int => x * k, 2)} {held(6)} {call(f)}")
+    drop(f)
+}

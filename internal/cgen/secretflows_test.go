@@ -361,7 +361,7 @@ func TestSecretFlows(t *testing.T) {
 	// The flows held to leaving none of the key in the live frames at the
 	// stage's end, not only once it has returned: a value received from a
 	// channel, picked by select, a Cipher's included (#1725, group 1), and
-	// a Cipher captured by a closure or a task's (group 2).
+	// a Cipher captured by a closure or a task's (group 2, #1743).
 	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true}
 	const stages = 17
 	check := func(t *testing.T, bin string) {

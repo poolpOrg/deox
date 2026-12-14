@@ -79,6 +79,9 @@ const switchWant = "1000 switches each way, worker sum 1501500, main total 49950
 // of the program read by its symbol, and the numbers of two consts.
 const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
 
+// fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
+const fnValuesWant = "3 18 7 1\n"
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -90,6 +93,7 @@ func TestFreestanding(t *testing.T) {
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
 	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
+	fnValues, _ := filepath.Abs("testdata/freestanding/fnvalues.dx")
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
@@ -300,17 +304,7 @@ func TestFreestanding(t *testing.T) {
 					// not run, on a host that goes on: the list it left is
 					// empty, and a second chain dropped through it after
 					// the panic is dropped whole (#1677).
-					// Under LLVM the object takes the addresses of the
-					// closure's and the holder's bodies, defined in the IR,
-					// from the C through the GOT, as any function value
-					// across the two does there: _GLOBAL_OFFSET_TABLE_ is
-					// left to the link, which defines it (#1735, found with
-					// #1699's closure scrub; not this test's subject).
-					undefined := hooks
-					if backend == "llvm" {
-						undefined = "_GLOBAL_OFFSET_TABLE_ " + hooks
-					}
-					out, err := build(noCleanup, c.name+"-nocleanup", undefined)
+					out, err := build(noCleanup, c.name+"-nocleanup", hooks)
 					// The scrub's mark, which the holder's entry the panic
 					// left set, is clear after it, and a closure that holds
 					// a key scrubs for itself there and leaves it so
@@ -340,6 +334,14 @@ func TestFreestanding(t *testing.T) {
 					out, err = build(symConst, c.name+"-symconst", hooks)
 					if err != nil || out != symConstWant {
 						t.Errorf("symconst.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, symConstWant)
+					}
+					// Function values and scrubbing entries across C and
+					// IR, whose objects left _GLOBAL_OFFSET_TABLE_ to the
+					// link under LLVM on amd64 (#1735): build checks
+					// they leave only the hooks.
+					out, err = build(fnValues, c.name+"-fnvalues", hooks)
+					if err != nil || out != fnValuesWant {
+						t.Errorf("fnvalues.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, fnValuesWant)
 					}
 				}
 				if native && c.cflags == "" {

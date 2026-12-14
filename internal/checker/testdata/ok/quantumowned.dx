@@ -1,0 +1,28 @@
+import "quantum"
+import "quantum/owned"
+
+fn transfer(r: owned.Register) -> owned.Register => r
+fn width(r: owned.Register) -> int => r.qubits()
+
+fn main() {
+    let first = owned.zero(2, 1, 64)
+    let mut r = transfer(first)
+    let _ = width(r)
+    let _ = width(r)
+    r.apply(quantum.h(), 0)
+    r.controlled(quantum.x(), 0, 1)
+    let _ = r.measure(0)
+    r.reset(0)
+    let _ = owned.readout(r)
+
+    // Classical descriptions and simulation data still use value semantics.
+    let a = quantum.basis_zero(1, 32)
+    let mut b = a
+    b.apply(quantum.x(), 0)
+    let _ = a.amplitude(0)
+    let _ = b.amplitude(0)
+    let c = quantum.circuit(1, 0)
+    let mut d = c
+    d.apply(quantum.x(), 0)
+    let _ = c.operations()
+}

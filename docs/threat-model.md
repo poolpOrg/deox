@@ -255,7 +255,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   that residue as long. A moved secret leaves no copy behind it in the
   moves tested, the eight of `TestSecretMoveLeavesNothing`, a value
   received from a channel or picked by `select` since #1738, and one
-  captured by a closure or a task (#1725, group 2): the
+  captured by a closure or a task since #1743: the
   move wipes its source on both backends, and on the C backend at -O2
   the temporaries and argument areas it went through are wiped or
   never made (#1509, #1725, docs/secrets.md step 12); what a C
