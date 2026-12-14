@@ -1566,6 +1566,28 @@ fn main() {
 // sends and receives on buffered and unbuffered channels, selects,
 // sleeps, locks and waits, then panics in a task, does all of it on
 // one thread; a deadlock is said to be one.
+// TestParkDropNative runs testdata/parkdrop.dx natively on four
+// workers, under both backends: a drop that parks while drops wait on
+// the list comes back, on another thread as it may, with the list's
+// jobs where the drop that drains it left them, on the task's stack
+// (#1677). TestWasmTasks runs it under Asyncify.
+func TestParkDropNative(t *testing.T) {
+	t.Setenv("DEOX_WORKERS", "4")
+	src, _ := filepath.Abs(filepath.Join("testdata", "parkdrop.dx"))
+	cache, dir := t.TempDir(), t.TempDir()
+	for _, backend := range []string{"c", "llvm"} {
+		if backend == "llvm" {
+			if _, err := exec.LookPath("clang"); err != nil {
+				continue
+			}
+		}
+		out, errs, code := cli(t, cache, dir, "", "run", "-backend="+backend, src)
+		if code != 0 || out != "18000 items dropped, 12 parks came back\n" {
+			t.Errorf("%s: exit %d\n%s%s", backend, code, out, errs)
+		}
+	}
+}
+
 func TestWasmTasks(t *testing.T) {
 	wasmReady(t)
 	for _, backend := range wasmBackends {
