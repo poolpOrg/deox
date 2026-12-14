@@ -727,6 +727,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "mk 0\nmk 1\nif\nand\nmk 2\nand taken\nor\narr 3\nor taken\nmk 4\nmk 4\nmk 5\narr 6\nheld 7\ndrop h7\nmk 8\nelse\nidx 1\n2 8 4 4 0 3 4\n",
 		},
 		{
+			// A private function keeps a written interface bound, and
+			// numeric divides each instance as its own type (#608 step 14).
+			file:    "boundswritten.dx",
+			wantOut: "rex 3 3.5 3.5 0.25\n",
+		},
+		{
 			// An Option of a one-pointer handle is the handle (#1687).
 			file:    "optniche.dx",
 			wantOut: "kept none\n2 3 -1\n3 -1\ntrue false\ntrue true true true\nkept\nnone\nlisted\nkept 1\ndrop listed\ndrop kept\n",
@@ -1009,6 +1015,15 @@ func TestPrograms(t *testing.T) {
 			file:    "capturecopy.dx",
 			dir:     "testdata",
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
+		},
+		{
+			// A let of a trivial aggregate reads its local's place where
+			// it lies when nothing changes it while the let lives, and
+			// copies otherwise: each line what a copy would print
+			// (#1775, TestLetInPlace).
+			file:    "letinplace.dx",
+			dir:     "testdata",
+			wantOut: "loop 357 secret 0\nafter 502\nin loop 33 701\nthrough handle 2702\nlet through handle 1\nchained 9 captured 13\nreturned 21 given 51\n",
 		},
 		{
 			// An array element read through a shared, a ref and a Frozen
@@ -2539,6 +2554,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
+		{file: "testdata/letinplace.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},
@@ -2555,6 +2571,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
 		{file: "../checker/testdata/ok/halfconst.dx", must: true},
 		{file: "../checker/testdata/ok/lenfold.dx", must: true},
+		{file: "../checker/testdata/ok/boundswritten.dx", must: true},
 		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

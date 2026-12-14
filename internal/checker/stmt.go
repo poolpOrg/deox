@@ -449,6 +449,14 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 			c.noteLet(v, s.At)
 		}
 		v.Borrowed = op.borrowed && !types.IsTrivial(t)
+		// A trivial aggregate read from a local's place borrows too, as
+		// a value with something to drop does, under the same rule: a
+		// later change to the place makes it a copy (copyBorrow), and
+		// the change is never refused for it (#1775).
+		trivialLet := !s.Mutable && letsTrivialPlace(t, op)
+		if trivialLet {
+			v.Borrowed = true
+		}
 		v.Depth = c.fn.depth
 		if isView(t) {
 			// A slice variable is a borrow that may be pointed
@@ -484,6 +492,15 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.boundFrom(bp, op)
 		if len(c.fn.borrows) > n && types.IsValue(t) && !isView(t) && !op.mixed {
 			c.fn.borrows[n].init = s.Value // a value: may become a copy
+		}
+		if trivialLet && (len(c.fn.borrows) == n || c.fn.borrows[n].init == nil) {
+			// No place to watch, or none that may become a copy: the
+			// let copies, as before.
+			if len(c.fn.borrows) > n {
+				c.fn.borrows = c.fn.borrows[:n]
+			}
+			delete(c.fn.sources, v)
+			v.Borrowed, v.Root = false, nil
 		}
 		if v.Borrowed {
 			c.keepXl(s, v, op)
@@ -1855,4 +1872,27 @@ func (c *Checker) handleDeep(t types.Type, name, subject, use string) string {
 	}
 	return fmt.Sprintf("%s is a handle to a handle (%s): %s is on the %s at the end, and a field or method is reached through one handle; keep the handle to the %s in a variable where it is made, `let c = %s{ ... }`, and %s",
 		subject, t, name, end, end, last, use)
+}
+
+// letsTrivialPlace reports whether a let of op, of type t, may read op
+// where it lies rather than copy it (#1775): t is an array, a struct or
+// a tuple with nothing to drop and no secret scalar, and op is a place
+// under a local or a parameter, reached through no handle and no raw
+// pointer. A global is left out: a function this one calls may change
+// it where the checker does not see. Whether the let then borrows is
+// decided here alone, under copyBorrow's rule, so that both backends
+// agree; whether a borrow is a pointer or a copy in the code they
+// generate is a matter of size, since the two read the same.
+func letsTrivialPlace(t types.Type, op *operand) bool {
+	if op == nil || op.borrowed || !op.place || op.v == nil || op.v.Pkg != nil || op.tempRef || op.viaRef || op.rawPtr || op.mixed || op.srcs != nil || len(op.derefs) > 0 {
+		return false
+	}
+	if !types.IsTrivial(t) || types.IsSecret(t) || !types.IsValue(t) {
+		return false
+	}
+	switch types.Underlying(t).(type) {
+	case *types.Array, *types.Struct, *types.Tuple:
+		return true
+	}
+	return false
 }

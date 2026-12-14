@@ -26,6 +26,8 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// capturedVars are the variables a closure captures (captured).
+	capturedVars map[*types.Var]bool
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).

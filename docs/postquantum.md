@@ -559,8 +559,16 @@ Each step is one pull request, and stands alone with its own tests.
    std's, with HMAC for PRF_msg. A WOTS+ chain's length is the digit it
    signs, which is public, as the tree indices are. The package
    declassifies in six places: the bytes that leave, the digest whose
-   indices pick the trees, and the verify answer. `keygen` and FORS's
-   signing are `@ct_test`s. `scripts/crypto_vectors.py slhdsa`
+   indices pick the trees, and the verify answer. `keygen`, FORS's
+   signing, an XMSS signature (WOTS+ and its authentication path) over
+   a fixed node and leaf with SK.seed the secret, and PRF_msg over a
+   fixed message with SK.prf the secret are `@ct_test`s, each on
+   SHAKE-128f and SHA2-128f (#1783). A whole signature is not: its time
+   follows the digest R picks and each layer's WOTS+ digits, derived
+   from SK.seed and public in the signature, so a zero seed and a
+   random one take different times by design. `sign_with`'s own body
+   reads only public values and those steps' outputs.
+   `scripts/crypto_vectors.py slhdsa`
    (scripts/slhdsa_vectors.py) writes the tables from ACVP's keyGen,
    sigGen and sigVer, 260 KB of 69 MB, as a sample: a test build takes
    most of a second to sign with a fast set and seconds with a small
