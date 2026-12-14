@@ -2825,6 +2825,20 @@ __asm__(".globaltype __stack_pointer, i32");
 #define DX_SP() ((uintptr_t)__builtin_frame_address(0))
 #endif
 #endif
+/* A function of the LLVM backend's IR, as the generated C declares it:
+ * hidden where the object format has visibility, as it is defined in
+ * the same program or library. The C's -fPIE then takes its address
+ * directly, PC-relative, where a symbol of default visibility, which
+ * could be another module's, goes through the GOT: a scrub's entry,
+ * which takes its body's address (DX_SCRUB_CALL), had GNU as name
+ * _GLOBAL_OFFSET_TABLE_ in a freestanding object, which no host's
+ * link is told to define (#1735). Hidden, it is not exported from a
+ * shared library either, which it never needed to be. */
+#if defined(__ELF__)
+#define DX_IR_FN __attribute__((visibility("hidden")))
+#else
+#define DX_IR_FN
+#endif
 #define DX_SCRUB_PAD 512
 #define DX_SCRUB_SLACK 1024
 #define DX_SCRUB_FALLBACK (16 * 1024)

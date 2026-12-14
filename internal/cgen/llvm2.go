@@ -1528,7 +1528,7 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature, scrub bo
 	if isUnit(sig.Result) {
 		cRet = l.g.cType(sig.Result)
 	}
-	fmt.Fprintf(&l.g.protos, "%s %s(%s);\n", protoRet, irBody, strings.Join(protoParams, ", "))
+	fmt.Fprintf(&l.g.protos, "DX_IR_FN %s %s(%s);\n", protoRet, irBody, strings.Join(protoParams, ", "))
 	var body string
 	switch {
 	case scrub:
