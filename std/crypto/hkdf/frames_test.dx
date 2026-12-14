@@ -1,0 +1,37 @@
+// What a derivation leaves in the stack below it, called from a function
+// that holds no secret (#1760): pieces of the input keying material, of
+// the pseudorandom key extract makes of it, and of the output, in the
+// 64 KiB below, under SHA-256 and SHA-512. Printed for testrun's
+// TestCryptoFrames, which logs them for every build and CPU mask; not
+// asserted yet. The control (frames.check) asserts that the read sees
+// a plain function's frame.
+
+import "crypto/internal/frames"
+import "crypto/sha256"
+import "crypto/sha512"
+import "os"
+import "strings"
+
+@test fn the_stack_below_a_derivation_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let ikm = frames.noise(0x17A0, 32)
+    let salt = frames.noise(0x17A1, 16)
+    for wide in [false, true] {
+        frames.clear()
+        let okm = call(wide, ikm, salt)
+        frames.take(at)
+        let left = frames.taken()
+        let prk = if wide { extract(sha512.new(), salt, ikm) } else { extract(sha256.new(), salt, ikm) }
+        let h = if wide { "sha512" } else { "sha256" }
+        frames.row(f"hkdf-{h} derive n=64", left, ["ikm", "prk", "okm"], [ikm, prk, okm])
+    }
+    frames.check(at)
+}
+
+// A derivation of 64 bytes, from a function that holds no secret.
+@noinline
+fn call(wide: bool, ikm: string, salt: string) -> string {
+    if wide { return derive(sha512.new(), ikm, salt, "info", 64) or panic("derive") }
+    return derive(sha256.new(), ikm, salt, "info", 64) or panic("derive")
+}

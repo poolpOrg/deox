@@ -1,0 +1,27 @@
+// What an agreement leaves in the stack below it, called from a function
+// that holds no secret (#1760): pieces of the secret scalar and of the
+// agreed secret, in the 64 KiB below. Printed for testrun's
+// TestCryptoFrames, which logs them for every build and CPU mask; not
+// asserted yet. The control (frames.check) asserts that the read sees
+// a plain function's frame.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_an_agreement_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let secret = frames.noise(0x17C0, 32)
+    let peer = public_key(frames.noise(0x17C1, 32)) or panic("public")
+    frames.clear()
+    let agreed = call(secret, peer)
+    frames.take(at)
+    let left = frames.taken()
+    frames.row("x25519 agree", left, ["secret", "shared"], [secret, agreed])
+    frames.check(at)
+}
+
+// An agreement, from a function that holds no secret.
+@noinline
+fn call(secret: string, peer: string) -> string => agree(secret, peer) or panic("agree")
