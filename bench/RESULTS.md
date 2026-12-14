@@ -158,8 +158,8 @@ drop list shrunk, and #1686.
   five. The suite's best of 5 takes the fast mode, as it did on
   2026-12-07, so the two figures compare fast modes.
 - **The 200,000 round trips take 41 to 46 ms,** under every build,
-  the 2026-12-07 runtime included (41 to 44 ms), but for two runs of
-  #1394's that took 32 and 33. The 30 ms of that entry, taken two
+  the 2026-12-07 runtime included (41 to 44 ms), but for three runs of
+  #1394's that took 39, 32 and 33. The 30 ms of that entry, taken two
   hours after its window at a load of 4.9, is not reproduced by its
   own code today, so that half is not a change in deox's code.
 - **#1394's larger task** (552 bytes where it was 256) is 7,000 more
