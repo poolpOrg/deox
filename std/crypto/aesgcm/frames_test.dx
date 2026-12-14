@@ -32,7 +32,8 @@ import "strings"
         for forged in [false, true] {
             clear_below()
             pts.push(call(c, n, forged))
-            lefts.push(below(at, 65536))
+            for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+            lefts.push(snapped())
         }
     }
     let keys = key_bytes_of(c)
@@ -51,10 +52,20 @@ import "strings"
     }
     clear_below()
     let mark = noise_bytes(0xC0A7, 64)
+    let near = noise_bytes(0xC0A8, 64)
     let mut want: u8 = 0
     for i in 0..64 { want = u8.wrapping_add(want, mark[i]) }
-    assert(leave_in_frame(mark) == want, "the control's sum")
-    assert(strings.contains(below(at, 65536), mark), "the control: a plain function's frame is not seen, so the scan reads nothing")
+    // Read before anything else is called, as a call's frame would lie
+    // over the first bytes below.
+    let got = leave_in_frame(mark, near)
+    for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+    let left = snapped()
+    assert(got == want, "the control's sum")
+    assert(strings.contains(left, mark), "the control: a plain function's frame is not seen, so the scan reads nothing")
+    // The same mark at the other end of the array, a few dozen bytes
+    // under this frame: the scan sees the first bytes below too, which
+    // a scan by a call did not, its frames lying over them (#1747).
+    assert(strings.contains(left, near), "the control: the first bytes below this frame are not seen")
 }
 
 // The Cipher made and boxed here, so that the test holds no secret.
@@ -128,14 +139,16 @@ fn pieces(left: string, what: string) -> (int, int) {
     return (n, deep)
 }
 
-// Copies v into the deep end of a 4 KiB array of its frame, below what
-// the scan's own call overwrites, and returns the sum of its bytes: a
+// Copies v into the deep end of a 4 KiB array of its frame, and w into
+// its shallow end, and returns the sum of v's bytes: a
 // plain function, which holds no secret, so nothing scrubs what it
 // leaves.
 @noinline
-fn leave_in_frame(v: string) -> u8 {
+fn leave_in_frame(v: string, w: string) -> u8 {
     let mut a = [4096]u8{}
     for i in 0..64 { a[i] = v[i] }
+    // w at the end nearest the caller's frame (#1747).
+    for i in 0..64 { a[4032 + i] = w[i] }
     // Read whole by a call the compiler does not see through, so that
     // all 64 bytes are stored.
     return sum64(a[..])
