@@ -270,9 +270,12 @@ returns to one that holds none, not after each call it makes: a
 function that holds a cipher by value, in a local or a parameter, is
 a holder itself, so what the cipher's own methods leave below it, in
 its frame and theirs, stays until that function returns. AES-GCM's
-marked kernels (<code>seal512</code>, <code>open512</code>, <code>seal256</code>, <code>open256</code>) are the
+main kernels (<code>seal512</code>, <code>open512</code>, <code>seal256</code>, <code>open256</code>) are the
 exception: the dispatch that calls them holds no secret, so their
 frames are zeroed after each call whoever holds the cipher (#1520).
+The tail kernel (<code>tail512</code>, a message's last 1 to 511 bytes) is not:
+its dispatch holds a secret, so its frame waits, as the cipher
+methods' do, for the holder's return.
 A loop that keeps a cipher for a connection's life keeps the rest of
 that residue as long. A moved secret leaves no copy behind it in the
 moves tested, the eight of <code>TestSecretMoveLeavesNothing</code>, a value
