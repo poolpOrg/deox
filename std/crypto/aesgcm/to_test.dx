@@ -208,9 +208,11 @@ fn snapped() -> string {
 // keeps the tail's decrypted vectors side by side in spill slots that
 // no wipe of the block reaches (#1387). A caller that holds the cipher
 // is a holder: its frames and those below wait for its return, as the
-// threat model says, and this test does not stage that. The control: a
-// seal from the same non-holder leaves nothing either, its frames being
-// scrubbed too.
+// threat model says, and this test does not stage that. Every check
+// is an absence, so a control must be found: a plain function two calls
+// down, as a kernel's frame lies, leaves a 64-byte mark at the deep end
+// of a 4 KiB array of its frame, which nothing scrubs, and the same scan
+// must see it.
 @test fn a_forgery_leaves_no_block_of_plaintext_in_the_frame() {
     if !tail_here() { return }
     let c = boxed()
@@ -239,8 +241,27 @@ fn snapped() -> string {
             assert(!strings.contains(left, pt[v..v + 64]), f"{n}: a 64-byte vector of the plaintext, from {v}, is left in the frames below")
             v += 64
         }
+        // The tail's partial vector, the last 64 bytes.
+        if n % 64 != 0 {
+            assert(!strings.contains(left, pt[n - 64..n]), f"{n}: the last 64 bytes of the plaintext are left in the frames below")
+        }
     }
+    // The control, read by the same scan from the same anchor depth.
+    let mut anchor = [64]u8{}
+    anchor[0] = 1
+    let mut at: int = 0
+    unsafe { at = ffi.address[u8](&anchor[0]) }
+    clear_below()
+    let mark = noise_bytes(0xC0AB, 64)
+    discard control_from(mark, noise_bytes(0xC0AC, 64))
+    for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+    assert(strings.contains(snapped(), mark), "the control: a plain function's frame two calls down is not seen, so the scan reads nothing")
 }
+
+// The control's mark, left two calls down by functions that hold no
+// secret, so that nothing scrubs it (leave_in_frame, frames_test.dx).
+@noinline
+fn control_from(v: string, w: string) -> u8 => leave_in_frame(v, w)
 
 // Whether this CPU runs the tail kernel, from a cipher of its own.
 @noinline
