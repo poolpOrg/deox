@@ -18,12 +18,12 @@ import "sync"
 /// The address of a record that holds the handle's count, and the task
 /// that made it: h is not dropped, so what it points at lives until
 /// from_raw takes the count back.
-@builtin pub fn into_raw[T](h: own ref mut T) -> int
+@builtin pub fn into_raw[T](h: own shared T) -> int
 /// Takes back the count into_raw kept at addr, and frees the record.
 /// Unsafe: addr must come from into_raw of a ref mut T, once. It panics
 /// in a task other than the one that called into_raw, since the count
 /// of a ref mut is not atomic (SPEC §6.3).
-@builtin pub fn from_raw[T](addr: int) -> ref mut T
+@builtin pub fn from_raw[T](addr: int) -> shared T
 
 /// A ref mut T kept for C, which holds the number of h.ptr() as a void
 /// pointer and gives it back to a callback. Handle[T].get finds the
@@ -40,7 +40,7 @@ let handles = sync.mutex([u64, (u64, int)]{})
 let next = sync.atomic(0)
 
 /// Keeps v for C and returns the handle that names it.
-pub fn Handle[T].new(v: ref mut T) -> Handle[T] {
+pub fn Handle[T].new(v: shared T) -> Handle[T] {
     let id = next.add(1) as u64
     let entry = (type_key[T](), into_raw[T](v))
     handles.lock(fn(t) { t.insert(id, entry) })
@@ -57,7 +57,7 @@ pub fn (h: Handle[T]) ptr() -> *c_void {
 /// panics on a pointer whose handle was released or that no handle gave,
 /// on one made for a type other than T, and in a task other than the
 /// one that made the handle.
-pub fn Handle[T].get(p: *c_void) -> ref mut T {
+pub fn Handle[T].get(p: *c_void) -> shared T {
     let id = address[c_void](p) as u64
     let key = type_key[T]()
     let found = handles.get(fn(t) -> (u64, int)? {

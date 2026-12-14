@@ -17,21 +17,21 @@ struct M {
 
 struct Node {
     name: string
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 
-fn mk(n: int) -> ref mut M {
+fn mk(n: int) -> shared M {
     let mut list = [Noisy][]
     list.push(noisy(n + 1))
     list.push(noisy(n + 2))
-    return ref mut M{ a: noisy(n), b: noisy(n + 3), n: 0, list: list }
+    return shared M{ a: noisy(n), b: noisy(n + 3), n: 0, list: list }
 }
 
-fn reads(s: string, k: ref mut M) -> int => s.len() + k.b.name.len()
+fn reads(s: string, k: shared M) -> int => s.len() + k.b.name.len()
 
-fn keeps(s: string, k: ref mut M) -> int {
+fn keeps(s: string, k: shared M) -> int {
     let b = k.b.name  // a second borrow of the object, through k
     return s.len() + b.len()
 }
@@ -41,7 +41,7 @@ fn set_read(x: mut Noisy, s: string) -> string {
     return s
 }
 
-fn set_look(x: mut Noisy, k: ref mut M) -> int {
+fn set_look(x: mut Noisy, k: shared M) -> int {
     x = noisy(91)
     return k.n  // a number is read, not borrowed
 }
@@ -56,11 +56,11 @@ fn bump(n: mut int) -> int {
     return n
 }
 
-fn use3(s: string, n: int, k: ref mut M) -> int => s.len() + n as int + k.list.len()
+fn use3(s: string, n: int, k: shared M) -> int => s.len() + n as int + k.list.len()
 
-fn at(k: ref mut M) -> int => k.list.len() - 1
+fn at(k: shared M) -> int => k.list.len() - 1
 
-fn suffix(k: ref mut M) -> string => f"-{k.n}"
+fn suffix(k: shared M) -> string => f"-{k.n}"
 
 fn call(s: string, f: fn() -> int) -> string => f"{s}/{f()}"
 
@@ -71,7 +71,7 @@ fn (n: Node) depth() -> int {
     }
 }
 
-fn rename(n: ref mut Node, s: string) => n.name = s
+fn rename(n: shared Node, s: string) => n.name = s
 
 fn main() {
     let h = mk(1)
@@ -95,8 +95,8 @@ fn main() {
 
     // A method called through a handle to a type that holds handles to
     // its own type counts the object for the call.
-    let tail = ref mut Node{ name: "tail", next: None }
-    let head = ref mut Node{ name: "head", next: Some(tail.copy()) }
+    let tail = shared Node{ name: "tail", next: None }
+    let head = shared Node{ name: "head", next: Some(tail.copy()) }
     println(f"{head.depth()}")
     rename(tail, head.name)
     println(tail.name)

@@ -12,16 +12,16 @@ struct Inner {
 }
 
 struct Outer {
-    inner: ref mut Inner
+    inner: shared Inner
 }
 
 fn main() {
-    let a = ref mut Outer{ inner: ref mut Inner{ state: Some(Job{ name: "running" }) } }
+    let a = shared Outer{ inner: shared Inner{ state: Some(Job{ name: "running" }) } }
     let b = a.copy()
     match a.inner.state {
         Some(s) => {
             println(s.name)
-            b.inner = ref mut Inner{ state: None }  // drops the object s points into: trap
+            b.inner = shared Inner{ state: None }  // drops the object s points into: trap
             println("unreachable")
         }
         None    => { }

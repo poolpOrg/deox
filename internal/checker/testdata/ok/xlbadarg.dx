@@ -6,9 +6,9 @@ struct Noisy {
     name: string
 }
 
-fn mk(n: int) -> ref mut Noisy => ref mut Noisy{ name: f"fresh-noisy-value-{n}" }
+fn mk(n: int) -> shared Noisy => shared Noisy{ name: f"fresh-noisy-value-{n}" }
 
-fn use_both(s: string, k: ref mut Noisy) -> string {
+fn use_both(s: string, k: shared Noisy) -> string {
     println("called")
     k.name = f"renamed-{s.len()}-long-enough-for-the-heap"  // s points at the name: trap
     return s

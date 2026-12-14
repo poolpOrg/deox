@@ -102,7 +102,7 @@ fn main() {
     let twice_called = et().len() + et().len()
     // copyable is wider than a value: a handle is copied as a second
     // handle to the same object.
-    let h = ref mut Node{ n: 5 }
+    let h = shared Node{ n: 5 }
     let two = dup(h)
     two.0.n += 1
     println(f"{e} {ns[0]} {ns.len()} {k()} {pk} {two.1.n} {h.n} {twice_called}")

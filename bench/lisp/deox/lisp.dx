@@ -11,14 +11,14 @@ enum Value {
     Bool(bool)
     Nil
     Pair(ref Value, ref Value)
-    Lambda(params: ref Value, body: ref Value, env: ref mut Env)
+    Lambda(params: ref Value, body: ref Value, env: shared Env)
     Builtin(string)
     Fail(string)
 }
 
 struct Env {
     vars: Option[ref Binding]
-    parent: Option[ref mut Env]
+    parent: Option[shared Env]
 }
 
 struct Binding {
@@ -92,7 +92,7 @@ fn parse_list(tokens: List[string], pos: mut int) -> ref Value {
 
 // ---- environments
 
-fn lookup(env: ref mut Env, name: string) -> Option[ref Value] {
+fn lookup(env: shared Env, name: string) -> Option[ref Value] {
     let mut b = env.vars.copy()
     loop {
         let next = match b {
@@ -110,12 +110,12 @@ fn lookup(env: ref mut Env, name: string) -> Option[ref Value] {
     }
 }
 
-fn define(env: ref mut Env, name: string, v: ref Value) {
+fn define(env: shared Env, name: string, v: ref Value) {
     env.vars = Some(ref Binding{ name: name, value: v.copy(), next: env.vars.copy() })
 }
 
-fn child_env(parent: ref mut Env) -> ref mut Env {
-    return ref mut Env{ vars: None, parent: Some(parent.copy()) }
+fn child_env(parent: shared Env) -> shared Env {
+    return shared Env{ vars: None, parent: Some(parent.copy()) }
 }
 
 // ---- evaluation
@@ -223,7 +223,7 @@ fn apply_builtin(name: string, args: ref Value) -> ref Value {
 }
 
 // The values of the items of a list, each evaluated in env, as a list.
-fn eval_list(items: ref Value, env: ref mut Env) -> ref Value {
+fn eval_list(items: ref Value, env: shared Env) -> ref Value {
     match items {
         Pair(x, rest) => {
             let v = eval(x.copy(), env.copy())
@@ -236,7 +236,7 @@ fn eval_list(items: ref Value, env: ref mut Env) -> ref Value {
     }
 }
 
-fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
+fn eval(expr: ref Value, env: shared Env) -> ref Value {
     match expr {
         Sym(name)        => return lookup(env, name) or fail(f"unbound symbol {name}")
         Pair(head, rest) => {
@@ -332,8 +332,8 @@ fn eval(expr: ref Value, env: ref mut Env) -> ref Value {
     }
 }
 
-fn global_env() -> ref mut Env {
-    let env = ref mut Env{ vars: None, parent: None }
+fn global_env() -> shared Env {
+    let env = shared Env{ vars: None, parent: None }
     for name in ["+", "-", "*", "<", "=", "car", "cdr", "cons", "list", "null?"] {
         define(env.copy(), name, ref Value.Builtin(name))
     }

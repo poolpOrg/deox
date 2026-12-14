@@ -146,11 +146,11 @@ fn (d: Db) error() -> sql.Error {
 }
 
 struct Connection {
-    db: ref Db
+    db: shared Db
 }
 
 struct Statement {
-    db: ref Db
+    db: shared Db
     raw: *mut sqlite3_stmt
     changes: i64
     last_id: i64
@@ -469,7 +469,7 @@ pub fn open_with(path: string, o: Options) -> Result[sql.Conn, sql.Error] {
         if ms < 0 { ms = 0 }
         if ms > 0x7FFFFFFF { ms = 0x7FFFFFFF }
         discard sqlite3_busy_timeout(raw, ms as ffi.c_int)
-        let conn = sql.connect(Connection{ db: ref db })
+        let conn = sql.connect(Connection{ db: shared db })
         if o.foreign_keys { discard conn.exec("PRAGMA foreign_keys = ON", [])? }
         return Ok(conn)
     }

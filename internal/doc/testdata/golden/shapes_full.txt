@@ -32,7 +32,7 @@ pub fn fill(g: mut Grid[int], v: int, done: chan ())
 pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: F, p: Point) -> Point
     Applies a function that can cross tasks.
 
-pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
+pub fn handles(a: ref Point, b: shared Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
     Every kind of handle in one signature.
 
 pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error]

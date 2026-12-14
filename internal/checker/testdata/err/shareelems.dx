@@ -31,15 +31,15 @@ interface Named {
 
 fn main() {
     // What was refused already, and still is.
-    discard sync.mutex(ref mut Cat{ n: 1 })            // ERROR "ref mut Cat does not satisfy shareable: it is not shareable"
-    discard sync.mutex(Some(ref mut Cat{ n: 1 }))      // ERROR "ref mut Cat? does not satisfy shareable"
-    discard sync.mutex((1, ref mut Cat{ n: 1 }))       // ERROR "(int, ref mut Cat) does not satisfy shareable"
-    discard sync.mutex(Box{ v: ref mut Cat{ n: 1 } })  // ERROR "Box[ref mut Cat] does not satisfy shareable"
+    discard sync.mutex(shared Cat{ n: 1 })            // ERROR "ref mut Cat does not satisfy shareable: it is not shareable"
+    discard sync.mutex(Some(shared Cat{ n: 1 }))      // ERROR "ref mut Cat? does not satisfy shareable"
+    discard sync.mutex((1, shared Cat{ n: 1 }))       // ERROR "(int, ref mut Cat) does not satisfy shareable"
+    discard sync.mutex(Box{ v: shared Cat{ n: 1 } })  // ERROR "Box[ref mut Cat] does not satisfy shareable"
 
     // What the hole let through.
-    discard sync.mutex([ref mut Cat][])                            // ERROR "List[ref mut Cat] does not satisfy shareable: it is not shareable"
-    discard sync.mutex(Map[string, ref mut Cat].with_capacity(1))  // ERROR "Map[string, ref mut Cat] does not satisfy shareable"
-    discard sync.mutex(Box{ v: [ref mut Cat][] })                  // ERROR "Box[List[ref mut Cat]] does not satisfy shareable"
+    discard sync.mutex([shared Cat][])                            // ERROR "List[ref mut Cat] does not satisfy shareable: it is not shareable"
+    discard sync.mutex(Map[string, shared Cat].with_capacity(1))  // ERROR "Map[string, ref mut Cat] does not satisfy shareable"
+    discard sync.mutex(Box{ v: [shared Cat][] })                  // ERROR "Box[List[ref mut Cat]] does not satisfy shareable"
     discard sync.mutex([Named][])                                  // ERROR "List[Named] does not satisfy shareable"
 
     // A list of shareable values still crosses.

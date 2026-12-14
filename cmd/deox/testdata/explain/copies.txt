@@ -5,7 +5,7 @@ copies.dx:20:31: first returns a part of xs, read from line 22 of its body: -> b
 copies.dx:26:15: xs[0], a string, is copied since line 27 would call push on xs
 copies.dx:32:14: the loop walks a copy of xs, since line 33 would call push on xs
 copies.dx:37:31: c, a Conn, is copied to be the result, kept as a Named
-copies.dx:43:48: xs, a List[string], is copied to initialize field tags
+copies.dx:43:47: xs, a List[string], is copied to initialize field tags
 copies.dx:44:14: h.name, a string, is copied to be bound to a variable
 copies.dx:45:18: xs, a List[string], is copied to bind to ys
 copies.dx:47:34: ys, a List[string], is copied to initialize field tags

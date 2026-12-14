@@ -18,7 +18,7 @@ enum Tag {
 fn (t: mut Tag) rename(s: string) => t = Tag.Named(name: s)
 
 fn main() {
-    let a = ref mut Counter{ name: "hits", n: 0 }
+    let a = shared Counter{ name: "hits", n: 0 }
     let b = a.copy()
     a.bump()
     b.bump()
@@ -29,7 +29,7 @@ fn main() {
     b.bump()  // fine: the borrow is gone
     a.n = 10  // an assignment through a handle: no live borrow
     b.rename("count")
-    let t = ref mut Tag.Named(name: "first")
+    let t = shared Tag.Named(name: "first")
     let u = t.copy()
     if let Named(name) = t { println(f"{name} {a.n}") }
     u.rename("second")  // fine: the if-let's borrow ended with the if
