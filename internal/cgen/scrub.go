@@ -295,7 +295,7 @@ func (l *llGen) scrubMark() {
 	// the freestanding runtime is dx_pads, the panic's chain of cleanups
 	// (#1629).
 	ip := l.intptr()
-	l.declare("dx_scrub_low", "@dx_scrub_low = external "+tls+"global "+ip)
+	l.declare("dx_scrub_low", "@dx_scrub_low = external hidden "+tls+"global "+ip)
 	l.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
 	l.declare("llvm.umin."+ip, fmt.Sprintf("declare %s @llvm.umin.%s(%s, %s)", ip, ip, ip, ip))
 	sp, spi, low, m := l.tmp(), l.tmp(), l.tmp(), l.tmp()

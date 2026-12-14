@@ -96,7 +96,7 @@ var runtimeExtern = regexp.MustCompile(`extern\s+(__thread\s+)?(?:const\s+)?([A-
 var irDeclared = regexp.MustCompile(`"@(dx_\w+) = external`)
 
 // irExtern is the IR's declaration of an external global.
-var irExtern = regexp.MustCompile(`(?m)^@(dx_\w+) = external (thread_local )?(?:global|constant) (\S+)$`)
+var irExtern = regexp.MustCompile(`(?m)^@(dx_\w+) = external (?:hidden )?(thread_local )?(?:global|constant) (\S+)$`)
 
 // TestRuntimeGlobalWidths holds every runtime global the LLVM backend
 // declares, on every target it builds for, to the width of its C
@@ -217,5 +217,69 @@ func TestRuntimeGlobalWidths(t *testing.T) {
 		if !seen[name] {
 			t.Errorf("no target's IR declares @%s: the test no longer sees what it checks", name)
 		}
+	}
+}
+
+// TestRuntimeGlobalsHidden holds every runtime global the IR declares
+// to hidden visibility, in a program and in a library build (#1655):
+// the runtime is linked into the same image, so LLVM reads them
+// directly and not through the GOT, which cost an instruction in every
+// prologue of a PIE; and a c-shared library, loaded beside another with
+// a runtime of its own (TestCShared), reaches its own.
+func TestRuntimeGlobalsHidden(t *testing.T) {
+	const lib = `struct Keys {
+    @secret k: [4]u64
+}
+
+fn mk() -> Keys => Keys{ k: [4]u64{} }
+
+fn twice(n: int) -> int {
+    if n == 0 { return 0 }
+    return 2 + twice(n - 1)
+}
+
+@export("lib_twice")
+fn api(n: int) -> int {
+    let k = mk()
+    return twice(n) + (k.k[0] as int)
+}
+`
+	for _, c := range []struct {
+		name, target, src string
+		library           bool
+	}{
+		{"program", "linux/amd64", scrubMarkSource, false},
+		{"library", "linux/amd64", lib, true},
+		{"program_wasi", "wasi/wasm32", scrubMarkSource, false},
+		{"program_riscv32", "none-esp32c3/riscv32", scrubMarkSource, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tg, err := target.Parse(c.target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "hidden.dx", []byte(c.src))
+			if len(errs) > 0 {
+				t.Fatalf("check: %v", errs[0])
+			}
+			info.Library = c.library
+			_, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for _, line := range strings.Split(ll, "\n") {
+				if !strings.HasPrefix(line, "@dx_") || !strings.Contains(line, " = external ") {
+					continue
+				}
+				n++
+				if !strings.Contains(line, " = external hidden ") {
+					t.Errorf("%s: not hidden", line)
+				}
+			}
+			if n == 0 {
+				t.Fatalf("no runtime global declared: the stack check is gone, and the test shows nothing")
+			}
+		})
 	}
 }
