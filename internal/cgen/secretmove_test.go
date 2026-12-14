@@ -172,6 +172,10 @@ const secretMoveC = `
 #include <fcntl.h>
 #include <unistd.h>
 static volatile const void *sm_src;
+/* Under LLVM, the CFA of the C bridge the IR calls scan through, which
+ * the probe has it set: the stage's stack pointer at that call. 0 under
+ * the C backend, which calls scan directly. */
+static uintptr_t sm_bridge_cfa;
 static char sm_maps[65536];
 static uint64_t sm_buf[8192];
 static uint64_t sm_snap[2048];
@@ -233,7 +237,7 @@ func secretMoveProbe(t *testing.T, c string) string {
 	t.Helper()
 	for _, f := range []struct{ name, params, body string }{
 		{"seed", `dx_u64 p_x`, "volatile uint64_t v = p_x; return v;"},
-		{"scan", `dx_u64 p_x`, "return sm_scan(p_x, (uintptr_t)__builtin_dwarf_cfa());"},
+		{"scan", `dx_u64 p_x`, "uintptr_t live = sm_bridge_cfa ? sm_bridge_cfa : (uintptr_t)__builtin_dwarf_cfa(); sm_bridge_cfa = 0; return sm_scan(p_x, live);"},
 		{"left", `dx_u64 p_x`, "return sm_left(p_x);"},
 		{"note", `[^)\n]*`, "sm_src = (const void *)p_c; return 0;"},
 	} {
@@ -249,6 +253,12 @@ func secretMoveProbe(t *testing.T, c string) string {
 		}
 		c = re.ReplaceAllString(c, head+" { "+f.body+" }\n")
 	}
+	// Under LLVM the IR calls scan through a C bridge (llvm.go,
+	// bridgeFor), whose frame is the scan's machinery too: it records
+	// its CFA, the stage's stack pointer at the call, for scan to count
+	// live from (#1771), and keeps a frame of its own for it.
+	bridge := regexp.MustCompile(`(?m)^(\S+ dxb_\d+_dxf_scan__[A-Za-z0-9_]*\([^)\n]*\)) \{ (.*) \}$`)
+	c = bridge.ReplaceAllString(c, "__attribute__((noinline)) $1 { sm_bridge_cfa = (uintptr_t)__builtin_dwarf_cfa(); $2 }")
 	at := strings.Index(c, "\nstatic ")
 	return c[:at] + "\n" + secretMoveC + c[at:]
 }
