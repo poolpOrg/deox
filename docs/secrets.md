@@ -1368,9 +1368,11 @@ Each step stands alone, with its own test:
      backend, the 512-bit kernels, a caller that holds the cipher), a
      seal of 1400 bytes 34 more (1.1 per cent) and an open 5, at #1647
      against the commit before it (bisected on #1520). No wipe runs
-     there; the seal's function that holds the wipes grew, 918
-     instructions to 1101 in the C backend's `seal_into` and its frame
-     48 bytes larger, which is the likely cause, not measured apart.
+     there. All 34 are in `seal_into`'s entry, before its first call:
+     the strings #1647 added to the function enlarged the frame it
+     zeroes on the way in (48 bytes more), which the C compiler now
+     zeroes in a three-turn loop with more moves around it, 117
+     instructions where there were 83, on every path.
      `TestAesGcmHeap`
      (internal/cgen) holds the open's side, on both backends and every
      dispatch path, a nonce that wraps included, through a shim that
