@@ -554,7 +554,12 @@ flow, by the value's shape: a scalar `Secret[T]`; a trivial aggregate
 (an array of secrets, a struct of `@secret` words with nothing to
 drop); a value with something to drop; an Option or a Result of one.
 "logged" is a stage whose count is logged and not yet held; "none" is
-a flow no test measures.
+a flow no test measures. The map is of these flow tests; beside it, two
+tests hold one package's code whole: TestAesGcmFrames (internal/testrun)
+scans the 64 KiB below an AES-GCM seal or forged open for its keys, H's
+powers and the plaintext, under every CPU mask, on both backends in
+fast and release builds, and TestAesGcmHeap (internal/cgen) looks for
+the plaintext in freed heap blocks.
 
 | flow | scalar | trivial aggregate | with a drop | Option / Result |
 |---|---|---|---|---|
