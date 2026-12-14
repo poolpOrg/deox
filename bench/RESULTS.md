@@ -96,7 +96,7 @@ on the machine took more than 6% of a core.
   instructions 0.843G to 0.779G, level with the C backend's 0.782G;
   in time the LLVM backend is still 1.17 times the C backend's, so
   what is left of the gap is not instructions, and is not explained
-  here.
+  here (#1678).
 - **matmul**: the step 2 loop 29 ms on the C backend, was 41; 8 ms
   under LLVM, was 59. **Not the IR (#1657, #1671, #1673).** The loop
   is std/tensor's generic `matmul_any`, C under both backends,
@@ -137,7 +137,8 @@ Faster in `matmul` (0.54 times), `nbody` (0.73), `lists` (0.92) and
 - **Not explained here**: deox's `tasks`, 539.9 and 579.7 ms where it
   read 417 and 464, both halves slower in what it prints (200,000
   round trips 43 and 46 ms where they took 30, the storm of 100,000
-  tasks 323 and 691 ms where it took 206 to 528); and Go's
+  tasks 323 and 691 ms where it took 206 to 528), filed as #1677;
+  and Go's
   `wordcount`, 174.7 ms where it read 99.2, under go 1.27.5 where that
   run had 1.27.1.
 
