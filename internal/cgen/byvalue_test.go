@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // byValueStages pass a trivial secret by value, 480 bytes of key words
@@ -158,6 +159,17 @@ func TestSecretByValue(t *testing.T) {
 		t.Fatalf("check: %v", errs)
 	}
 	line := regexp.MustCompile(`^(\w+) wrong (-?\d+) live (\d+)$`)
+	// The compilers, logged with the rows: the harness builds with "cc"
+	// from PATH and ignores $CC (#1708), and the LLVM half's IR with
+	// clangPath().
+	version := func(name string) string {
+		out, err := exec.Command(name, "--version").Output()
+		if err != nil {
+			return name + ": " + err.Error()
+		}
+		return strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0]
+	}
+	t.Logf("cc is %s; clang is %s", version(target.HostCC(target.OnPath)), version(clangPath()))
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
