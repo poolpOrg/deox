@@ -312,6 +312,11 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 			lv.ownsSlot = true
 			l.memcpy(lv.ptr, ptr, t)
 			lv.owned = !isTrivial(t)
+			// A copy with nothing to drop that holds a secret, a select
+			// arm's Option or a part of a tuple: wiped where its scope
+			// ends, as a let's variable is (#1725; the C backend's
+			// bindPattern, #1716).
+			lv.wipe = wipesLocal(t) && !l.fn.handler
 		default:
 			lv.ptr = ptr
 		}
@@ -1937,9 +1942,10 @@ func (l *llGen) sendStmt(s *ast.SendStmt) {
 	}
 	l.declare("dx_chan_send", "declare void @dx_chan_send(ptr, ptr)")
 	l.emit("call void @dx_chan_send(ptr %s, ptr %s)", ch.v, slot)
-	if !l.isScalar(et) && wipesMoveSource(et) {
+	if !l.isScalar(et) && builtinOwnByPtr(et) {
 		// The value has gone into the channel's slot: the copy it was
-		// sent from is wiped, as a moved place is (moveWiped).
+		// sent from is wiped, as a moved place is (moveWiped), a plain
+		// aggregate of secrets's too (#1725).
 		l.moveWipe(slot, l.layoutOf(et).size)
 	}
 }
@@ -1973,7 +1979,18 @@ func (l *llGen) recvExpr(x *ast.UnaryExpr) llVal {
 	tag := l.tmp()
 	l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
 	l.storeTagV(optT, tag, p)
-	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
+	tmp := l.newTemp(optT, p)
+	if wipesLentCopy(optT) && !l.fn.handler {
+		// The Option the runtime wrote the element into: wiped where
+		// the statement ends, after its drop when it is not consumed
+		// (dropTemps), unless a let adopts it as its variable, which is
+		// wiped where its scope ends (#1725).
+		tmp.wipe = lo.size
+		if !tmp.live {
+			l.fn.temps = append(l.fn.temps, tmp)
+		}
+	}
+	return llVal{t: optT, v: p, tmp: tmp}
 }
 
 func (l *llGen) selectStmt(s *ast.SelectStmt) {
@@ -2005,6 +2022,10 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			ct := types.Underlying(l.typeOf(cs.Send.Chan)).(*types.Chan)
 			et := l.g.subst(ct.Elem)
 			slot := l.allocaFor(et, "sv")
+			if !l.isScalar(et) && wipesLentCopy(et) {
+				// What it offered: wiped where the select's scope ends.
+				l.scopeAdd(&llVar{t: et, ptr: slot, wipe: true})
+			}
 			v := l.expr(cs.Send.Value, et)
 			l.storeValue(et, slot, v, cs.Send.Value)
 			if fn := l.g.shareFn(et); fn != "" {
@@ -2019,6 +2040,11 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			ct := types.Underlying(l.typeOf(cs.Recv)).(*types.Chan)
 			et := l.g.subst(ct.Elem)
 			slot := l.allocaFor(et, "rv")
+			if !l.isScalar(et) && wipesLentCopy(et) {
+				// The slot the runtime writes what it received into:
+				// wiped where the select's scope ends (#1725).
+				l.scopeAdd(&llVar{t: et, ptr: slot, wipe: true})
+			}
 			l.emit("store ptr %s, ptr %s", ch.v, entry)
 			l.emit("store i32 0, ptr %s", l.gep(entry, l.ptrBytes()))
 			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 2*l.ptrBytes()))
@@ -2094,6 +2120,11 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 					l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, isOk, l.g.optTag("Some"), l.g.optTag("None"))
 					l.storeTagV(optT, tag, o)
 					l.memcpy(l.gep(o, olo.unionOff+olo.variants["Some"][0].off), slots[i], et)
+					if wipesLentCopy(optT) {
+						// The Option built of the slot: wiped where the
+						// arm ends (#1725).
+						l.scopeAdd(&llVar{t: optT, ptr: o, wipe: true})
+					}
 					l.bindPattern(cs.Bind, optT, o, true)
 				}
 			} else if fn := l.dropBridge(et); fn != "" {

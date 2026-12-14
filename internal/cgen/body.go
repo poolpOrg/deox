@@ -1139,9 +1139,10 @@ func (g *Gen) genSend(s *ast.SendStmt) {
 		g.w("%s(&%s);", fn, tmp)
 	}
 	g.w("dx_chan_send(%s, &%s);", ch, tmp)
-	if wipesMoveSource(ct.Elem) {
+	if builtinOwnByPtr(ct.Elem) {
 		// The value is in the channel's slot now: the copy it was sent
-		// from is wiped, as a moved place is (moveWiped).
+		// from is wiped, as a moved place is (moveWiped), a plain
+		// aggregate of secrets's too (#1725).
 		g.w("dx_ct_wipe(&%s, sizeof %s);", tmp, tmp)
 	}
 	g.w("}")
@@ -1891,6 +1892,9 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 			val := g.coerce(g.genExpr(cs.Send.Value, true), g.typeOf(cs.Send.Value), ct.Elem)
 			slot := g.tmp("sv")
 			g.w("%s %s = %s;", g.cType(ct.Elem), slot, val)
+			// What it offered, gone into the channel or dropped below,
+			// is wiped where the select's scope ends (#1725).
+			g.addLentWipe(slot, ct.Elem)
 			if fn := g.shareFn(ct.Elem); fn != "" {
 				g.w("%s(&%s);", fn, slot)
 			}
@@ -1901,6 +1905,9 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 			ct := types.Underlying(g.typeOf(cs.Recv)).(*types.Chan)
 			slot := g.tmp("rv")
 			g.w("%s %s;", g.cType(ct.Elem), slot)
+			// The slot the runtime writes what it received into, wiped
+			// where the select's scope ends (#1725).
+			g.addLentWipe(slot, ct.Elem)
 			g.w("%s[%d] = (dx_sel_case){ %s, 0, &%s, false };", tbl, i, ch, slot)
 			slots[i] = slot
 		}
@@ -1930,6 +1937,9 @@ func (g *Gen) genSelect(s *ast.SelectStmt) {
 				optT := g.optionType.Instantiate([]types.Type{ct.Elem})
 				o := g.tmp("o")
 				g.w("%s %s; if (%s[%d].ok) { %s } else { %s }", g.cType(optT), o, tbl, i, g.optSetSome(optT, o, slots[i]), g.optSetNone(optT, o))
+				// The Option built of the slot, which the binding takes
+				// a copy of: wiped where the arm ends (#1725).
+				g.addLentWipe(o, optT)
 				g.bindPattern(cs.Bind, optT, o, true)
 			} else {
 				if d := g.dropStmt(ct.Elem, slots[i]); d != "" {
@@ -3452,6 +3462,14 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
 		_ = ct
+		if wipesLentCopy(optT) {
+			// The Option the runtime wrote the element into holds it
+			// until the statement ends, wherever its value went: wiped
+			// there (#1725). Registered before resultTemp's drop, as the
+			// statement's temporaries end last first: a value not
+			// consumed is dropped, and then wiped, never the other way.
+			g.moveWipeTemp(o, optT)
+		}
 		return g.resultTemp(o, optT, consume)
 	case token.MUL:
 		return "(*" + g.genExpr(x.X, false) + ")"

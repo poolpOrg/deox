@@ -358,6 +358,10 @@ func TestSecretFlows(t *testing.T) {
 	}
 	t.Logf("cc is %s; clang is %s", version(target.HostCC(target.OnPath)), version(clangPath()))
 	line := regexp.MustCompile(`^(\w+) wrong (-?\d+) live (\d+) returned (\d+) (\d+) (\d+)$`)
+	// The flows held to leaving none of the key in the live frames at the
+	// stage's end, not only once it has returned: a value received from a
+	// channel, picked by select, a Cipher's included (#1725, group 1).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true}
 	const stages = 17
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
@@ -383,6 +387,9 @@ func TestSecretFlows(t *testing.T) {
 			}
 			if bad != 0 {
 				t.Errorf("%s: %s: %d of the key's words arrived wrong", t.Name(), m[1], bad)
+			}
+			if heldFlows[m[1]] && live != 0 {
+				t.Errorf("%s: %s: %d of the key's words left in the live frames at the stage's end", t.Name(), m[1], live)
 			}
 			t.Logf("%s: %s: live %d; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[1], live, m[4], m[5], m[6])
 		}

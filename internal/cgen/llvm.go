@@ -1708,14 +1708,20 @@ func (l *llGen) dropTemps() {
 	temps := l.fn.temps
 	for i := len(temps) - 1; i >= 0; i-- {
 		t := temps[i]
-		if t.wipe != 0 && !t.adopted && !l.fn.term {
-			if t.result {
-				l.slotWipe(t.ptr, t.wipe)
-			} else {
-				l.moveWipe(t.ptr, t.wipe)
+		// Wiped once dropped, never before: a value not consumed is
+		// dropped first, and its wipe zeroes what the drop has done
+		// with (a received Option's, #1725).
+		wipe := func() {
+			if t.wipe != 0 && !t.adopted && !l.fn.term {
+				if t.result {
+					l.slotWipe(t.ptr, t.wipe)
+				} else {
+					l.moveWipe(t.ptr, t.wipe)
+				}
 			}
 		}
 		if !t.live || l.fn.term {
+			wipe()
 			continue
 		}
 		fn := t.dropFn
@@ -1723,10 +1729,12 @@ func (l *llGen) dropTemps() {
 			fn = l.dropBridge(t.t)
 		}
 		if fn == "" {
+			wipe()
 			continue
 		}
 		if t.cond == "" {
 			l.emit("call void @%s(ptr %s)", fn, t.ptr)
+			wipe()
 			continue
 		}
 		flag := l.tmp()
@@ -1740,6 +1748,7 @@ func (l *llGen) dropTemps() {
 		l.emit("store i8 0, ptr %s", t.cond)
 		l.emit("br label %%%s", done)
 		l.block(done)
+		wipe()
 	}
 }
 

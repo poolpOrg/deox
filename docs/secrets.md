@@ -1482,15 +1482,27 @@ Each step stands alone, with its own test:
     - Under LLVM at `-O2`, once the last owner is dropped, none is left
       in the live frames of the stack: the temporaries are the IR's,
       and wiped.
-    - On the C backend at `-O2`, the same holds of every move: an owned
+    - On the C backend at `-O2`, the same holds of the moves tested: an owned
       parameter whose type holds a secret is passed by address
       (below, step 1), and the temporary a compound literal
       (`Some(c)`, a struct literal), a channel receive or a call's
       result is built in is wiped where the statement ends once its
       value has moved on (step 2, `ownedTemp` and `resultTemp` in
       body.go). `TestSecretMoveLeavesNothing` and `TestSecretBoxMoves`
-      hold every move and every box to it under C at `-O2`, on CI's
-      gcc 13 and its clang leg, and here with gcc 16 and clang 23.
+      hold their eight moves and every box to it under C at `-O2`, on
+      CI's gcc 13 and its clang leg, and here with gcc 16 and clang 23;
+      `TestSecretFlows` holds a value received from a channel or picked
+      by `select` to it on both backends at `-O0` and `-O2` since #1738
+      (#1725), whose Option, slot and binding were left before.
+    - Still open, found on 2026-12-14 (#1725), each zeroed when the
+      holder returns: at `-O2`, a value with something to drop captured
+      by a closure leaves 59 of a 60-word key's words in the holder's
+      live frames on both backends; a plain struct of secrets passed
+      through an interface method 118 on the C backend and 59 under
+      LLVM; and single copies under one C compiler, 59 words each, an
+      `Option` passed by value under gcc 16, and a closure's argument, a
+      generic at a secret type and a cipher through an interface method
+      under clang 23 (`TestSecretFlows`, which logs them).
     - A builtin whose body the generator writes from a template
       (`List.push`, `Map.insert`, `sync.frozen`, `sync.mutex`, a
       `Mutex`'s `swap`, `drop`) takes such an owned value by address
