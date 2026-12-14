@@ -33,7 +33,8 @@ import (
 // A function holds a secret when the type of its receiver, a parameter,
 // its result, a local or any expression in its body holds one
 // (types.StoresSecret, enum payloads included), with the instance's
-// type arguments in place.
+// type arguments in place; and when it reads a field marked @secret,
+// through a handle or a sync.Frozen's get(), whatever the field's type.
 
 // scrubs reports whether inst is emitted as a body behind a scrubbing
 // entry.
@@ -92,6 +93,15 @@ func (g *Gen) bodyHolds(body any, holds func(types.Type) bool) bool {
 			if holds(g.info.Types[x]) {
 				found = true
 			}
+			if sel, ok := x.(*ast.SelectorExpr); ok {
+				// A @secret field read, through a Frozen's get() or a
+				// handle, holds what it reads whatever its type: a key
+				// schedule in public lanes, which a kernel's frame
+				// spills (#1520; #608 step 12, part 9).
+				if si := g.info.Selections[sel]; si != nil && si.Kind == checker.SelField && si.Field != nil && si.Field.Secret {
+					found = true
+				}
+			}
 		}
 	})
 	return found
@@ -142,8 +152,34 @@ func (g *Gen) closureScrubs(lit *ast.FuncLit, sig *types.Signature, captured []t
 // points at, as a function's entry is what a function value calls.
 func closureEntry(sb *strings.Builder, header, name string, args []string, result string) {
 	fmt.Fprintf(sb, "__attribute__((noinline)) %s {\n", header)
-	scrubCall(sb, name+"_sb", strings.Join(args, ", "), result, "")
+	heldScrubCall(sb, name+"_sb", strings.Join(args, ", "), result, "")
 	sb.WriteString("}\n\n")
+}
+
+// heldScrubCall is a closure entry's scrubCall, after a test of whether
+// an entry is already active on this stack (DX_SCRUB_HELD): if one is,
+// the body, which marks, is called without a scrub of its own, as the
+// outer entry's reaches its frames (#1699). A closure called from a
+// function that holds a secret, or under one, a sort's comparator in a
+// cipher's method, so pays a load and a comparison, not a scrub. The
+// body is called through DX_SCRUB_CALL there too, so that it is not
+// inlined into the entry, whose frame the scrub does not reach.
+func heldScrubCall(sb *strings.Builder, fnName, args, result, after string) {
+	call := fmt.Sprintf("DX_SCRUB_CALL(%s)(%s)", fnName, args)
+	sb.WriteString("\tif (DX_SCRUB_HELD()) {\n")
+	switch result {
+	case "":
+		fmt.Fprintf(sb, "\t%s;\n\t__builtin_unreachable();\n", call)
+	case "void":
+		fmt.Fprintf(sb, "\t%s;\n%s", call, after)
+		if after == "" {
+			sb.WriteString("\treturn;\n")
+		}
+	default:
+		fmt.Fprintf(sb, "\t%s r_ = %s;\n%s\treturn r_;\n", result, call, after)
+	}
+	sb.WriteString("\t}\n")
+	scrubCall(sb, fnName, args, result, after)
 }
 
 // scrubLeaf is the most stack, by scrubLean's estimate, that a body

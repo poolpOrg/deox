@@ -614,7 +614,7 @@ fn (e: Expr) eval(f: Frame) -> Column! {
     return match e.n {
         Col(c)             => {
             let i = f.index_of(c) or return Err(f.no_column(c))
-            Ok(f.cols[i].copy())
+            Ok(f.cols[i])
         }
         Const(v)           => {
             let mut b = builder()
@@ -949,10 +949,10 @@ pub fn (f: Frame) with_column(name: string, e: Expr) -> Frame! {
     let mut put = false
     for k in f.cols {
         if k.name == name {
-            cols.push(c.copy())
+            cols.push(c)
             put = true
         } else {
-            cols.push(k.copy())
+            cols.push(k)
         }
     }
     if !put { cols.push(c) }
@@ -985,7 +985,7 @@ pub fn (f: Frame) filter(mask: Expr) -> Frame! {
     for i in 0..f.height {
         if !m.null(i) && m.bval(i) { keep.push(i) }
     }
-    if keep.len() == f.height { return Ok(f.copy()) }
+    if keep.len() == f.height { return Ok(f) }
     let mut cols = [Column][]
     for c in f.cols { cols.push(c.gather(keep)) }
     return Ok(Frame{ cols: cols, height: keep.len() })

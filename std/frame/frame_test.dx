@@ -262,15 +262,15 @@ fn tagged(n: int) -> Frame {
 @test fn concat_frames() -> ()! {
     let a = tagged(3)
     let b = tagged(2).slice(1, 1)
-    let c = concat([a.copy(), b.copy(), a.head(1)])?
+    let c = concat([a, b, a.head(1)])?
     assert(c.height() == 5, f"{c.height()} rows")
     let rows = c.rows[Tagged]()?
     assert(rows[3].quantity == 1 && rows[3].sym == "s1" && rows[4].sym == "s0", "the rows in order")
-    match concat([a.copy(), a.without(["sym"])?]) {
+    match concat([a, a.without(["sym"])?]) {
         Ok(_)  => panic("different widths")
         Err(e) => assert(e.message() == "frame: frame 1 of concat has 1 columns where frame 0 has 2; pick the same columns in each", e.message())
     }
-    match concat([a.copy(), a.pick(["sym", "qty"])?]) {
+    match concat([a, a.pick(["sym", "qty"])?]) {
         Ok(_)  => panic("different order")
         Err(e) => assert(e.message() == "frame: column 0 of frame 1 of concat is \"sym\" where frame 0 has \"qty\"; pick the columns in the same order", e.message())
     }
@@ -293,7 +293,7 @@ fn tagged(n: int) -> Frame {
     rows.push(Maybe{ a: Some(1), b: None, c: None, d: None, e: None, x: None, y: None, ok: Some(true), name: Some("a"), price: Some(dec("1.0")), at: None, skipped: None })
     rows.push(Maybe{ a: None, b: Some(2), c: None, d: None, e: None, x: None, y: None, ok: None, name: None, price: None, at: None, skipped: None })
     let f = from_rows[Maybe](rows)?
-    let c = concat([f.slice(1, 1), f.copy()])?
+    let c = concat([f.slice(1, 1), f])?
     let back = c.rows[Maybe]()?
     assert(back[0].a.is_none() && (back[1].a or 0) == 1 && back[2].a.is_none(), "a")
     assert((back[1].ok or false) && back[0].ok.is_none() && (back[1].name or "") == "a", "ok and name")

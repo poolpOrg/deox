@@ -6,6 +6,12 @@
 // deep through the list: every link of it is dropped, and no drop
 // writes into its frames. host.c sets the stack's limit so that a deep
 // drop runs from the list on its own stack.
+//
+// The chain is dropped under a function that holds a key, whose entry
+// sets the stack scrub's mark and never returns: after the panic the
+// mark is clear, and a closure that holds a key, called from
+// after_panic, which holds none, scrubs for itself and leaves it clear
+// (DX_SCRUB_HELD, #1699): the host says so before and after it.
 
 struct Guard {
     id: int
@@ -34,8 +40,27 @@ fn chain(n: int) -> int {
     return n
 }
 
+@noinline fn held(n: int) -> int {
+    let k: Secret[u64] = 11 as Secret[u64]
+    return chain(n) + ((declassify(k) & 0) as int)
+}
+
+@noinline fn call(f: fn() -> u64) -> u64 => f()
+
+// Holds the key while it makes the closure, and has returned before the
+// closure is called.
+@noinline fn make_c() -> fn() -> u64 {
+    let k: [4]Secret[u64] = [4]Secret[u64]{
+        1 as Secret[u64],
+        2 as Secret[u64],
+        3 as Secret[u64],
+        4 as Secret[u64],
+    }
+    return fn() -> u64 => declassify(k[0] ^ k[3]) & 1
+}
+
 fn main() {
-    discard chain(100000)
+    discard held(100000)
     println("not reached")
 }
 
@@ -45,4 +70,7 @@ fn after_panic() {
     dropped = 0
     discard chain(100000)
     println(f"after the panic: {dropped} of 100000 dropped")
+    let f = make_c()
+    println(f"a closure that holds a key: {call(f)}")
+    drop(f)
 }

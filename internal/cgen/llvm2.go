@@ -1532,20 +1532,20 @@ func (l *llGen) emitCThunk(cThunk, irBody string, sig *types.Signature, scrub bo
 		switch {
 		case hasAgg:
 			fmt.Fprintf(&sb, "%s r;\n", cRet)
-			scrubCall(&sb, irBody, strings.Join(append([]string{"&r"}, args...), ", "), "void", "\treturn r;\n")
+			heldScrubCall(&sb, irBody, strings.Join(append([]string{"&r"}, args...), ", "), "void", "\treturn r;\n")
 		case sig.Result != nil && isUnit(sig.Result):
-			scrubCall(&sb, irBody, strings.Join(args, ", "), "void", fmt.Sprintf("\treturn (%s){0};\n", cRet))
+			heldScrubCall(&sb, irBody, strings.Join(args, ", "), "void", fmt.Sprintf("\treturn (%s){0};\n", cRet))
 		case sig.Result != nil && isNeverT(sig.Result):
-			scrubCall(&sb, irBody, strings.Join(args, ", "), "", "")
+			heldScrubCall(&sb, irBody, strings.Join(args, ", "), "", "")
 		case sig.Result != nil:
 			var r strings.Builder
-			scrubCall(&r, irBody, strings.Join(args, ", "), protoRet, "")
+			heldScrubCall(&r, irBody, strings.Join(args, ", "), protoRet, "")
 			// The body's bridge scalar, converted where it is returned.
 			text := r.String()
-			text = strings.Replace(text, "\treturn r_;\n", "\treturn "+l.fromBridge(sig.Result, "r_")+";\n", 1)
+			text = strings.ReplaceAll(text, "\treturn r_;\n", "\treturn "+l.fromBridge(sig.Result, "r_")+";\n")
 			sb.WriteString(text)
 		default:
-			scrubCall(&sb, irBody, strings.Join(args, ", "), "void", "")
+			heldScrubCall(&sb, irBody, strings.Join(args, ", "), "void", "")
 		}
 		fmt.Fprintf(&l.g.funcs, "__attribute__((noinline)) %s %s(%s) {\n%s}\n", cRet, cThunk, strings.Join(thunkParams, ", "), sb.String())
 		return

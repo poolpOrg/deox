@@ -137,12 +137,27 @@ fix, a use of:
 - Any standard package marked hosted. `os`, `net`'s sockets (its IP
   addresses are plain code, built everywhere), `process`, `time`
   (the clock half), `runtime`'s profiles and task dumps, `sync`'s
-  parking types. A package says so with `@build(os != "none")` on its
+  parking types (`sync.Frozen`, an immutable counted box, is not one:
+  it builds everywhere, below). A package says so with `@build(os != "none")` on its
   files, which §8.5 already supports, plus a check that a program does
   not import a package with no file for its target. The packages that
   are only computation (`strings`, `json`, `regex`, `zstd`, `sha256`,
   `aes`, ...) build unchanged. That is most of the library.
 - `runtime.with_stack`, which needs the stack allocator.
+
+`sync.Frozen` is in a file of its own, std/sync/frozen.dx, with no
+`@build`, since the crypto packages keep their key schedules in one
+and build here (#608 step 12, part 9). On a freestanding target it is
+what it is hosted: a cell from the allocator (`dx_xmalloc`, the host's
+`dx_host_alloc`), a count that `sync.frozen` marks shared
+(`dx_share`), and decrements that are atomic once it is (`dx_dec`).
+Where the core has no atomic instruction, the Cortex-M0+'s ARMv6-M
+and an rv32 without the A extension, the compiler calls `__atomic_*_N`,
+which the runtime defines as a load and a store inside the host's
+critical section (`dx_host_critical_enter`), atomic on a single core
+(deox_free.c). testdata/freestanding/prog.dx makes, copies, reads and
+drops one on every target TestFreestanding runs, the Cortex-M0+ among
+them.
 
 `print` stays, and writes through `dx_host_write`.
 
@@ -278,7 +293,8 @@ In order, each step shipping on its own:
    no file for it (context, ecdh, ecdsa, flag, http, http2, https, log,
    net, os, pkey, process, pty, rand, rsa, runtime, sql,
    sqlite, sync, task, term, tls, websocket, wss, x509; `task` came
-   later, with its scopes in #60). Others had a corner that asks the
+   later, with its scopes in #60; `sync` has had one file for it, its
+   Frozen, since #608 step 12, part 9). Others had a corner that asks the
    system, now in a file of its own: time's clock and local zone, the random half of
    bcrypt, bigint, ed25519, x25519, random and password, argon2's lanes as tasks, the disk half of
    archive, tar and zip. `TestStdSortsForNone` holds the sort for both

@@ -13,12 +13,16 @@ import (
 // hostedStd are the standard packages a target with no system cannot
 // have at all: what they are is the system's (docs/freestanding.md).
 // net is not one: its sockets are the system's, but its IP addresses
-// (ip.dx) are plain code, built for every target.
+// (ip.dx) are plain code, built for every target. Nor is sync: its
+// locks, atomics and waits are the system's, but its Frozen is an
+// immutable counted box, in a file of its own built for every target,
+// since the crypto packages keep their key schedules in one (#608 step
+// 12, part 9).
 var hostedStd = []string{
 	"audio", "context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
-	"os/process", "os/pty", "os/term", "runtime/sim", "sync", "task",
+	"os/process", "os/pty", "os/term", "runtime/sim", "task",
 	// It reads and writes files, and takes a tape of tensor/grad.
 	"tensor/checkpoint",
 	// Its storage is std/gpu's.
@@ -43,7 +47,7 @@ func TestStdSortsForNone(t *testing.T) {
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/checkpoint", "tensor/grad", "web", "net/http":
+		case "context", "flag", "log", "os", "crypto/rand", "task", "tensor/checkpoint", "tensor/grad", "web", "net/http":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

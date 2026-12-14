@@ -123,8 +123,8 @@ struct Both {
     let g = from_rows[R](rights())?
     let cases = [
         (g.with_column("k", col("k").cast_f64())?, ["k"], "frame: join key \"k\" is i64 here and f64 in the other frame; give them one type, as with_column(\"k\", col(\"k\").cast_f64()) on this one"),
-        (g.copy(), ["v"], "frame: no column \"v\"; the columns are k, s, w"),
-        (g.copy(), ["w"], "frame: no column \"w\"; the columns are k, s, v"),
+        (g, ["v"], "frame: no column \"v\"; the columns are k, s, w"),
+        (g, ["w"], "frame: no column \"w\"; the columns are k, s, v"),
         (g.with_column("s_right", lit_i64(1))?, ["k"], "frame: two columns named \"s_right\"; rename one first"),
     ]
     for (other, on, want) in cases {

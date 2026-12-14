@@ -103,18 +103,18 @@ pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64) {
 /// The round keys as bytes, sixteen to a key, for a test that looks for
 /// them where they should not be (std/crypto/aesgcm, frames_test.dx,
 /// #1520). A copy of key material: for tests only.
-pub fn key_bytes(k: ref Keys) -> string {
+pub fn key_bytes(k: sync.Frozen[Keys]) -> string {
     let mut s = ""
-    for i in 0..15 { s.push_bytes((k.rk128[i] as [16]u8)[..]) }
+    for i in 0..15 { s.push_bytes((k.get().rk128[i] as [16]u8)[..]) }
     return s
 }
 
 /// H's powers as bytes, as each kernel holds them, for the same tests
 /// as key_bytes. A copy of key material: for tests only.
-pub fn power_bytes(p: ref Powers) -> string {
+pub fn power_bytes(p: sync.Frozen[Powers]) -> string {
     let mut s = ""
-    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.s512[i]) as [64]u8)[..]) }
-    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.k512[i]) as [64]u8)[..]) }
-    for i in 0..8 { s.push_bytes((Simd[u8, 32].from_bits(p.p256[i]) as [32]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.get().s512[i]) as [64]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 64].from_bits(p.get().k512[i]) as [64]u8)[..]) }
+    for i in 0..8 { s.push_bytes((Simd[u8, 32].from_bits(p.get().p256[i]) as [32]u8)[..]) }
     return s
 }

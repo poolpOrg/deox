@@ -7,6 +7,7 @@
 import "encoding/binary"
 import "ffi"
 import "internal/cpu"
+import "sync"
 
 // H to H^4 as dot makes them, low word first, where the CPU has the
 // instructions; zeros elsewhere.
@@ -25,9 +26,9 @@ fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
     let mut s: [2]u64 = [p.s0, p.s1]
     if let Some(w) = p.wide {
         if cpu.vclmul() && cpu.avx512() {
-            done = blocks512(w.p512, &s, data, n)
+            done = blocks512(w.get().p512, &s, data, n)
         } else if cpu.vclmul() {
-            done = blocks256(w.p256, &s, data, n)
+            done = blocks256(w.get().p256, &s, data, n)
         }
     }
     p.s0 = s[0]
@@ -88,7 +89,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
 
 // H^1 to H^16 in Wide's order, where the CPU has the wide carry-less
 // multiplication.
-fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
+fn powers_wide(h0: u64, h1: u64) -> sync.Frozen[Wide]? {
     if !(cpu.clmul() && cpu.vclmul()) { return None }
     let mut q = [16]Simd[u64, 2]{}
     powers16(h0, h1, &q)
@@ -107,7 +108,7 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
         let b = q[14 - 2 * v]
         w.p256[v] = [a[0], a[1], b[0], b[1]]
     }
-    return Some(ref w)
+    return Some(sync.frozen(w))
 }
 
 // H^(i + 1) in q[i], as dot makes them, for i from 0 to 15.

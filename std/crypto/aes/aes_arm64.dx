@@ -18,14 +18,14 @@ fn hw_keys(k: mut Keys, rounds: int) {
 // The first n blocks of b, encrypted.
 fn hw_enc(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: int) {
     if let Some(k) = c.hw {
-        if cpu.aes() { enc_ni(k.rk, c.rounds, &b, n) }
+        if cpu.aes() { enc_ni(k.get().rk, c.rounds, &b, n) }
     }
 }
 
 // The first n blocks of b, decrypted.
 fn hw_dec(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: int) {
     if let Some(k) = c.hw {
-        if cpu.aes() { dec_ni(k.rk, k.dk, c.rounds, &b, n) }
+        if cpu.aes() { dec_ni(k.get().rk, k.get().dk, c.rounds, &b, n) }
     }
 }
 

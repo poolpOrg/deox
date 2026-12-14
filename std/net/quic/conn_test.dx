@@ -521,7 +521,7 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
 
 @test fn a_packet_with_its_reserved_bits_set_closes() {
     let mut p = connected()
-    let keys = p.c.spaces[2].write.copy() or panic("the client's keys")
+    let keys = p.c.spaces[2].write or panic("the client's keys")
     let pn = p.c.spaces[2].next_pn
     p.c.spaces[2].next_pn += 1
     let header = short_header(p.c.dcid, false, p.c.phase, pn, 4)

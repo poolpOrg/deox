@@ -2863,6 +2863,17 @@ uintptr_t dx_scrub_floor(uintptr_t sp);
 #define DX_SCRUB_MARK() do { uintptr_t sp_ = DX_SP(); if (sp_ < dx_scrub_low) dx_scrub_low = sp_; } while (0)
 #endif
 #define DX_SCRUB_ENTER() uintptr_t scrub_outer_ = dx_scrub_low; dx_scrub_low = DX_SP() - DX_SCRUB_PAD
+/* Whether an entry is active on the stack the caller runs on, whose
+ * scrub will reach whatever a body that marks leaves under it: the mark
+ * is set, which only an entry does, and within 1 GiB of the stack
+ * pointer, as dx_scrub_leave takes a mark of its own stack to be. A
+ * closure's entry (#1699) then calls its body, which marks, without a
+ * scrub of its own. The mark is the running task's (dx_pads_in), 0 when
+ * a task, a thread or a context starts and once a panic unwinds
+ * (dx_unwind), so a set one is an entry of this task that has not
+ * returned. Two addresses compared, which are public. */
+#define DX_SCRUB_NEAR ((uintptr_t)1 << 30)
+#define DX_SCRUB_HELD() ({ uintptr_t held_ = dx_scrub_low; held_ != 0 && held_ - (DX_SP() - DX_SCRUB_NEAR) < 2 * DX_SCRUB_NEAR; })
 #if defined(__TINYC__)
 /* tcc inlines nothing, and has no assembly on arm64. */
 #define DX_SCRUB_BELOW() dx_size scrub_n_ = DX_SCRUB_PAD; volatile char scrub_pad_[scrub_n_]; scrub_pad_[0] = 0
