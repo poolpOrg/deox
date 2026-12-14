@@ -1087,12 +1087,12 @@ Each step stands alone, with its own test:
    function that holds a secret, at a channel receive, a sleep or any
    wait, in the function or below it, loses that function's scrub mark,
    one slot per thread, whether or not the task moves to another worker;
-   at its return the function zeroes only 16 KiB below itself, and what
-   was spilled deeper stays in the task's stack until it is overwritten
-   or its pages are given back. In a test of 32 rounds the mark was lost
-   in 31 on one worker under C (31 of 31 under LLVM), and in 15 under C
-   and 7 under LLVM on four; no residue was counted. The fix, the mark
-   kept per task, is in progress.
+   at its return the function zeroes only 16 KiB below itself, or less,
+   and what was spilled deeper stays in the task's stack until it is
+   overwritten or its pages are given back. In a test of 32 rounds the
+   mark was lost in 1 on one worker, under C and LLVM alike, and in 17
+   under C and 25 under LLVM on four workers; no residue was counted.
+   The fix, the mark kept per task, is in progress.
 
    *Done* (internal/cgen/scrub.go, `deox_core.h`). A function holds a
    secret when its receiver, a parameter, its result, a local or any
@@ -1219,11 +1219,12 @@ Each step stands alone, with its own test:
      any wait, in the function or below it, loses that function's scrub
      mark, one slot per thread, whether or not the task moves to another
      worker; at its return the function zeroes only 16 KiB below itself,
-     and what was spilled deeper stays in the task's stack until it is
-     overwritten or its pages are given back. In a test of 32 rounds the
-     mark was lost in 31 on one worker under C (31 of 31 under LLVM),
-     and in 15 under C and 7 under LLVM on four; no residue was counted.
-     The fix, the mark kept per task, is in progress.
+     or less, and what was spilled deeper stays in the task's stack
+     until it is overwritten or its pages are given back. In a test of
+     32 rounds the mark was lost in 1 on one worker, under C and LLVM
+     alike, and in 17 under C and 25 under LLVM on four workers; no
+     residue was counted. The fix, the mark kept per task, is in
+     progress.
    - *The dynamic linker.* A program bound lazily goes through the
      dynamic linker's resolver on its first call into each function of
      the C library, and the resolver saves the vector registers in a
@@ -1325,8 +1326,8 @@ Each step stands alone, with its own test:
      marked kernels pay the scrub of their own frames at each call
      either way, as the known gap above measures. There is no attribute
      to turn the scrub off. A closure pays none today (#1699, above), and
-     a task that parks inside a marked function pays only the 16 KiB
-     fallback at its return (#1659, above).
+     a task that parks inside a marked function is scrubbed only 16 KiB
+     deep, or less, at its return (#1659, above).
 
 12. **A move leaves nothing behind (#1509).** A value that holds a
     secret in its own bytes and is moved, not copied, a resource with
