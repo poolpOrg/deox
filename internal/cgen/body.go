@@ -2507,11 +2507,15 @@ func (g *Gen) pinNow(v string, e ast.Expr) string {
 	}
 	name := g.tmp("o")
 	g.w("__auto_type %s = %s;", name, v)
-	if g.fn.pinWipes && isTrivial(t) && wipesLentCopy(t) {
+	if g.fn.pinWipes && wipesLentCopy(t) {
 		// An interface call's argument that holds a secret, a struct of
-		// @secret fields or an array of secrets: the C compiler keeps
-		// this copy of it beside the one it passes by value (gcc, at
-		// -O0 and -O2), wiped where the statement ends (#1725).
+		// @secret fields, an array of secrets or a value with something
+		// to drop that holds one (a Cipher): the C compiler keeps this
+		// copy of it beside the one it passes by value (gcc 16 a
+		// trivial one's at -O0 and -O2, gcc 13 a Cipher's at -O2),
+		// wiped where the statement ends (#1725). One with something to
+		// drop is a bitwise copy of a value the statement drops after
+		// this wipe, so nothing reads it once wiped.
 		g.moveWipeTemp(name, t)
 	}
 	return name
