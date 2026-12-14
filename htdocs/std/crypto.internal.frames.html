@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/internal/frames · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package frames</h1>
+<p><code>import &quot;crypto/internal/frames&quot;</code></p>
+<p>What a cryptographic operation leaves in the dead stack below it, as
+the packages&#39; frame tests read it (#1760): the address under a test&#39;s
+frame where the frames of its calls lie (here), the 64 KiB under it
+zeroed (clear) and read (take), the 16-byte pieces of a key, a keyed
+state or a plaintext found there and how deep (pieces), a row of them
+printed for testrun to collect (row), and a control that the read sees
+both the first bytes under the test&#39;s frame and the deep end (control).</p>
+<p>The read copies into a static array by a loop, so that nothing but
+take&#39;s own frame and, in a fast build, the calls its loop makes, is
+written under the test&#39;s frame before it is read: a copy made through
+a call that allocates had that call&#39;s frames lie over the top of what
+it read (#1747). How far down that reaches depends on the build, so
+control measures it: the shallowest of its marks the read sees.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#here"><code>pub fn here() -&gt; int</code></a></li>
+<li><a href="#clear"><code>pub fn clear()</code></a></li>
+<li><a href="#take"><code>pub fn take(at: int)</code></a></li>
+<li><a href="#taken"><code>pub fn taken() -&gt; string</code></a></li>
+<li><a href="#pieces"><code>pub fn pieces(left: string, what: string) -&gt; (int, int)</code></a></li>
+<li><a href="#row"><code>pub fn row(op: string, left: string, names: List[string], whats: List[string])</code></a></li>
+<li><a href="#noise"><code>pub fn noise(seed: u32, n: int) -&gt; string</code></a></li>
+<li><a href="#control"><code>pub fn control(at: int) -&gt; (bool, int)</code></a></li>
+<li><a href="#check"><code>pub fn check(at: int)</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="here"><a href="#here">fn here</a></h3>
+<pre>pub fn here() -&gt; int</pre>
+<p>The address of a local of a frame of its own: below the caller&#39;s
+frame, where the frames of the calls the caller makes lie.</p>
+<h3 id="clear"><a href="#clear">fn clear</a></h3>
+<pre>pub fn clear()</pre>
+<p>Zeroes the 64 KiB of stack below the caller&#39;s frame, so that what a
+read finds there is what came after.</p>
+<h3 id="take"><a href="#take">fn take</a></h3>
+<pre>pub fn take(at: int)</pre>
+<p>Reads the 64 KiB below at into the static array, the deep end first.</p>
+<h3 id="taken"><a href="#taken">fn taken</a></h3>
+<pre>pub fn taken() -&gt; string</pre>
+<p>What take read last, as bytes: the deep end first.</p>
+<h3 id="pieces"><a href="#pieces">fn pieces</a></h3>
+<pre>pub fn pieces(left: string, what: string) -&gt; (int, int)</pre>
+<p>The 16-byte pieces of what that are not all zero, found in left: how
+many, and how deep the deepest lies below the top of left.</p>
+<h3 id="row"><a href="#row">fn row</a></h3>
+<pre>pub fn row(op: string, left: string, names: <a href="prelude.html#List">List</a>[string], whats: <a href="prelude.html#List">List</a>[string])</pre>
+<p>Prints one row for testrun: <code>FRAMES op: name n name n ... deepest d</code>,
+the pieces of each of whats found in left, under its name.</p>
+<h3 id="noise"><a href="#noise">fn noise</a></h3>
+<pre>pub fn noise(seed: u32, n: int) -&gt; string</pre>
+<p>n bytes of noise from seed, the same for the same seed.</p>
+<h3 id="control"><a href="#control">fn control</a></h3>
+<pre>pub fn control(at: int) -&gt; (bool, int)</pre>
+<p>What a read of the 64 KiB below at sees of a plain function&#39;s frame,
+which holds no secret and so is not scrubbed: whether it sees a mark
+at the deep end of a 4 KiB array, and the depth, in bytes under the
+array&#39;s shallow end, of the shallowest of 32 marks laid every 32
+bytes over that end&#39;s first 1 KiB that it sees, or -1 for none: the
+read&#39;s blind zone, which take&#39;s own frame makes. The caller passes
+its own here().</p>
+<h3 id="check"><a href="#check">fn check</a></h3>
+<pre>pub fn check(at: int)</pre>
+<p>Runs control from the caller&#39;s here(), prints what it saw for
+testrun (<code>CONTROL deep true blind N</code>), and panics where the read does
+not see the deep end of the plain function&#39;s frame, or sees none of
+it in the first 512 bytes under its shallow end: a read that blind
+would hide what an operation left right under the caller.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
