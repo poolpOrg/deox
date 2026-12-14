@@ -146,8 +146,10 @@ func sharedRuntimeObject(cc string, flags []string) (obj, include, fail string) 
 		return "", "", fmt.Sprintf("the directory the tests share: %v", err)
 	}
 	h, rt := Runtime()
-	// The key of internal/testrun's cache of the same objects.
-	key := sharedKey(cc, strings.Join(flags, " "), h, rt)
+	// The key of internal/testrun's cache of the same objects: by which
+	// compiler cc is, so that a run with clang as cc does not link the
+	// object gcc as cc left in $DEOX_CACHE.
+	key := target.RuntimeObjectKey(cc, flags, h, rt)
 	runtimeMu.Lock()
 	e := runtimeObjs[key]
 	if e == nil {
