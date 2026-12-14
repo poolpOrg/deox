@@ -51,7 +51,13 @@ const Source = "void dx_probe(void) {}\n"
 // caller that caches the answer keys it by them.
 func Args(cc []string, flags []string) []string {
 	args := append([]string{}, cc[1:]...)
-	for _, f := range flags {
+	for i, f := range flags {
+		if f == "-Xclang" && i+3 < len(flags) && flags[i+1] == "-stack-protector" && flags[i+2] == "-Xclang" {
+			// The protector's level named to clang's compiler
+			// (cmd/deox, clangProtector).
+			args = append(args, flags[i:i+4]...)
+			continue
+		}
 		for _, p := range []string{"-fstack-protector", "-fno-stack-protector", "-fstack-clash-protection", "-fno-stack-clash-protection", "-fcf-protection", "-mbranch-protection", "-fPIE", "-fPIC", "-fsanitize=", "-fno-sanitize="} {
 			if strings.HasPrefix(f, p) {
 				args = append(args, f)

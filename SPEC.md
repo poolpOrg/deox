@@ -5632,7 +5632,8 @@ later steps.
   `deox-last-build.c` in the temporary directory, so that a build
   says the same whatever order its compilers finish in.
   `deox clean` removes the cached objects, executables, script keys,
-  debug sources and unpacked standard library, and with `-modcache` the fetched
+  debug sources, unpacked standard library and what a build learned of
+  the C compiler, and with `-modcache` the fetched
   dependencies. `deox fmt -l` (or `-check`) lists the files that are
   not in the canonical style and `-d` prints the change as a unified
   diff, both exiting 1 when there is one; `deox fmt -` formats
