@@ -30,13 +30,13 @@ pub struct Rng {
 @builtin pub fn entropy() -> u64
 
 /// A generator whose sequence is fixed by s.
-@builtin pub fn seed(s: u64) -> Rng
+@realtime @builtin pub fn seed(s: u64) -> Rng
 
 /// A generator seeded from the operating system.
 pub fn new() -> Rng => seed(entropy())
 
 /// The next 64 random bits.
-@builtin pub fn (r: mut Rng) next() -> u64
+@realtime @builtin pub fn (r: mut Rng) next() -> u64
 
 /// A number in 0..n; n must be positive.
 pub fn (r: mut Rng) below(n: int) -> int {
@@ -51,7 +51,7 @@ pub fn (r: mut Rng) between(lo: int, hi: int) -> int {
 }
 
 /// A number in [0, 1).
-pub fn (r: mut Rng) float() -> float => (r.next() >> 11) as float * (1.0 / 9007199254740992.0)
+@realtime pub fn (r: mut Rng) float() -> float => (r.next() >> 11) as float * (1.0 / 9007199254740992.0)
 
 /// True with probability p.
 pub fn (r: mut Rng) chance(p: float) -> bool => r.float() < p

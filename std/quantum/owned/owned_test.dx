@@ -58,3 +58,19 @@ fn transfer(r: Register) -> Register => r
     r.execute(program.adjoint())
     assert(readout(r) == 0, "typed reversible composition on an owner")
 }
+
+@noblock fn nonblocking_readout(seed: u64) -> int {
+    let mut r = zero(2, seed, 64)
+    let mut u = quantum.unitary(2)
+    u.apply(quantum.h(), 0)
+    u.controlled(quantum.x(), 0, 1)
+    r.execute(u)
+    return readout(r)
+}
+
+@test fn sampling_effect_contract() {
+    for seed in 0..50 {
+        let bits = nonblocking_readout(seed as u64)
+        assert(bits == 0 || bits == 3, "nonblocking owned preparation, sampling and cleanup")
+    }
+}
