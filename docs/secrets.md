@@ -1355,14 +1355,23 @@ Each step stands alone, with its own test:
      zeroed where it lies once it is appended. So are the two halves
      `ctr32` joins when the count wraps in a message, which only a
      nonce that is not 12 bytes makes happen, and the strings that held
-     the tag's mask, E(K, J0), in the seal and the open, on every path,
-     the AES instructions' included: with the tag it gives GHASH's
-     output, from which H follows. Each wipe asserts that it reached
-     the buffer's one holder. That costs the instruction paths too,
-     measured on 2026-12-14 in instructions an operation (`deox build
-     -O`, AES-128, `DEOX_WORKERS=1`, the C backend, the 512-bit kernels,
-     a caller that holds the cipher): a seal of 1400 bytes 34 more
-     (1.1 per cent), an open 5 (#1647; bisected on #1520). `TestAesGcmHeap`
+     the tag's mask, E(K, J0), in the seal's and the open's string
+     code, which a CPU without carry-less multiplication runs: with the
+     tag it gives GHASH's output, from which H follows. Each wipe
+     asserts that it reached the buffer's one holder. With the CPU's
+     carry-less multiplication the mask is never a string: the
+     four-block kernel `gcm128` keeps it in a vector local, which the
+     scrub zeroes with that kernel's frame where the chain returns to
+     code that holds no secret, since #1761 marks it (`Held`, below). The wipes run on the string code only, yet #1647
+     cost the instruction path: measured on 2026-12-14 in instructions
+     an operation (`deox build -O`, AES-128, `DEOX_WORKERS=1`, the C
+     backend, the 512-bit kernels, a caller that holds the cipher), a
+     seal of 1400 bytes 34 more (1.1 per cent) and an open 5, at #1647
+     against the commit before it (bisected on #1520). No wipe runs
+     there; the seal's function that holds the wipes grew, 918
+     instructions to 1101 in the C backend's `seal_into` and its frame
+     48 bytes larger, which is the likely cause, not measured apart.
+     `TestAesGcmHeap`
      (internal/cgen) holds the open's side, on both backends and every
      dispatch path, a nonce that wraps included, through a shim that
      interposes the C library's allocator.
