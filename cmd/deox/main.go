@@ -1040,6 +1040,10 @@ func coverCommand(args []string) int {
 
 // objectKey names a cached object: the hash of the target, the
 // compiler, its flags, the runtime header and the text compiled. The
+// compiler is which program it is, not its name (target.CCIdentity,
+// the file the name resolves to, with its size and time): cc is gcc
+// one day and clang the next once PATH or an alternative changes, and
+// a link through -fuse-ld=lld adds which ld.lld runs (#1633). The
 // target is in it by name, not only through the flags, because a
 // compiler chosen with $CC may carry its target in nothing the driver
 // can see, and an object of one target must never be linked into a
@@ -1060,7 +1064,15 @@ func objectKey(t target.Target, cc string, cflags []string, h, text string) stri
 			}
 		}
 	}
-	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + cc + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
+	// Which compiler cc is, not its name alone (target.CCIdentity), and
+	// which lld a link through -fuse-ld=lld runs.
+	tools := target.CCIdentity(cc)
+	for _, f := range flags {
+		if f == "-fuse-ld=lld" {
+			tools += "\x00" + target.CCIdentity("ld.lld")
+		}
+	}
+	sum := sha256.Sum256([]byte(t.Resolve().String() + "\x00" + tools + "\x00" + strings.Join(flags, " ") + "\x00" + h + "\x00" + text))
 	return hex.EncodeToString(sum[:16])
 }
 

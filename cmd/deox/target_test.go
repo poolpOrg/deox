@@ -345,6 +345,43 @@ func TestTargetFromEnv(t *testing.T) {
 // TestObjectKeySeparatesTargets: with the compiler, the flags, the
 // header and the text all the same, as they are when $CC is one wrapper
 // for every target, no two targets share a cache key.
+// TestObjectKeyByCompiler holds the cache's key to which program the
+// compiler is, not its name (#1633): two programs both called cc, one on
+// PATH after the other, as gcc and clang are once cc is switched, give
+// two keys, and so do two ld.lld for a link through -fuse-ld=lld. A key
+// by the name had a build after the switch link what the other compiler
+// made.
+func TestObjectKeyByCompiler(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake tools are shell scripts")
+	}
+	mk := func(name, says string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho '"+says+"'\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	key := func(path string, flags ...string) string {
+		t.Setenv("PATH", path)
+		target.ForgetCCIdentities()
+		return objectKey(target.Host(), "cc", flags, "header", "unit text")
+	}
+	gcc, clang := mk("cc", "gcc 13"), mk("cc", "clang version 18")
+	if key(gcc) == key(clang) {
+		t.Errorf("gcc and clang, both cc, have one object key")
+	}
+	lld1, lld2 := mk("ld.lld", "LLD 18"), mk("ld.lld", "LLD 20.1")
+	link1 := key(gcc+string(os.PathListSeparator)+lld1, "-fuse-ld=lld")
+	link2 := key(gcc+string(os.PathListSeparator)+lld2, "-fuse-ld=lld")
+	if link1 == link2 {
+		t.Errorf("two ld.lld have one key for a link through -fuse-ld=lld")
+	}
+	if key(gcc+string(os.PathListSeparator)+lld1) != key(gcc+string(os.PathListSeparator)+lld2) {
+		t.Errorf("ld.lld counts in the key of a compile that does not link with it")
+	}
+}
+
 func TestObjectKeySeparatesTargets(t *testing.T) {
 	targets := target.All()
 	for _, a := range []string{"amd64", "arm64"} {
