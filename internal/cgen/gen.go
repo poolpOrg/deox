@@ -3156,6 +3156,18 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 			g.addCleanup(cleanup{v: cv})
 		}
 	}
+	if p.Mode == ast.Own && !(g.fn.ptrParams && g.byPtr(g.fn.inst, p)) && wipesPassedCopy(cv.typ) {
+		// A large owned aggregate that holds a secret, taken by value,
+		// a generic's at a struct of secrets: the C ABI's copy of it,
+		// in the caller's argument area, is wiped where the function
+		// ends; clang 23 kept it at -O2 (#1725). A borrowed one arrives
+		// by address where the function takes parameters so (byPtr),
+		// and a closure wipes its own (genClosure); where it does not,
+		// the LLVM backend's C and a kernel's CPU clones, a wipe per
+		// call cost ML-KEM and ML-DSA's lane kernels 1.2 to 1.9 per
+		// cent under LLVM, and their copies are left to the scrub.
+		g.addLentWipe(cname, cv.typ)
+	}
 	if !cv.inFrame && !cv.ptr && g.fn.frameVars[v] {
 		// A deferred statement mentions it: keep a copy in the frame.
 		cv.inFrame = true

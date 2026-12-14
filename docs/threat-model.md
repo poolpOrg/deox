@@ -268,10 +268,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   (#1688, #1705), and for one through a function value, a closure or
   a method table (#1744 on C, #1725 under LLVM). A plain struct of
   secrets passed through an interface method leaves no copy at -O2
-  since #1725's third group. Open, found on 2026-12-14 (#1725): single
-  copies stay under one C compiler at -O2, an `Option` passed by value
-  under gcc and a closure's argument and a generic under clang; the
-  scrub takes them when the holder returns. One that holds the cipher in a `sync.Frozen`, as
+  since #1762, nor, since #1725's fourth group, the single copies one C
+  compiler kept at -O2: an `Option` passed by value under gcc, a
+  closure's argument and a generic under clang. A scalar secret,
+  travelling in registers, is not wiped copy by copy, and the scrub
+  takes it when the holder returns. One that holds the cipher in a `sync.Frozen`, as
   QUIC does, is scrubbed after each call.
   A closure that holds a secret is scrubbed where it returns, as a
   function is (#1699): until it, on 2026-12-14, the scrub covered
