@@ -566,7 +566,7 @@ the plaintext in freed heap blocks.
 | bound by let | StackScrub (dead stack) | ResultSlot let: returned, live | MoveLeavesNothing drop: returned, live | ResultSlot or, iflet: returned, live |
 | assigned over an old value | none | ResultSlot assign, alias: returned, live | none | DropWipesInPlace field, payload: the place |
 | moved | none | (a copy) | MoveLeavesNothing, eight moves: returned, live, source | MoveLeavesNothing option: returned, live, source |
-| lent, a borrow bound by let | none | LentLets keys, array: returned; live under LLVM | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
+| lent, a borrow bound by let | none | LentLets keys, array: returned, live | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
 | returned | none | ResultSlot, eleven shapes: returned, live | MoveLeavesNothing return: returned, live | ResultSlot or, try, iflet: returned, live |
 | returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | none | none |
 | a user enum's payload | none | Flows enum: logged | none | none |
@@ -578,8 +578,8 @@ the plaintext in freed heap blocks.
 | sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: logged |
 | received | Flows scalar_chan: logged | Flows recv: live | MoveLeavesNothing channel: returned, live | Flows option_chan: logged |
 | received in a select | none | Flows select: live | Flows cipher_select: live | none |
-| iterated | none | LentLets keys, BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
-| matched, destructured | none | LentLets array: returned | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
+| iterated | none | LentLets keys: returned, live; BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
+| matched, destructured | none | LentLets array: returned, live | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
 | `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
 | an interface method | none | Flows iface: logged | Flows cipher_iface: logged | none |
 | a generic at the type | none | Flows generic: logged | GenericWipes: the wipe log | none |
@@ -595,22 +595,22 @@ the plaintext in freed heap blocks.
 "Flows" is TestSecretFlows, which measures the flows the others left
 out and logs both counts, and holds the live count where the cell
 says live (#1725); "ByValue" TestSecretByValue; "ClosureScrubbed"
-TestSecretClosureScrubbed. What they found
-on 2026-12-14, once main had #1713, #1716, #1722 and #1723: nothing is
-left anywhere once the holder has returned, in any flow above, under gcc
-or clang as cc. Live at the end of the function at -O2, whole copies
-were left by a value received (from a channel, in a select), which
-#1738 removed, by a closure that captures a value with something to
-drop, which #1743 removed, and are left by an
-interface method's argument, on both backends; under C, by an Option
-passed to a function (gcc) and by a closure's argument and a generic
-(clang). The scrub takes them when the function returns.
+TestSecretClosureScrubbed. What they found on 2026-12-14, once main
+had #1713, #1716, #1722 and #1723: nothing is left anywhere once the
+holder has returned, in any flow above, under gcc or clang as cc. Live
+at the end of the function at -O2, a value received from a channel or
+in a select left whole copies until #1738, a closure's capture of a
+value with something to drop until #1743, and a result through a
+function value, a closure or an interface method until #1744; all are
+held now. Still logged: an interface method's argument leaves a copy
+on both backends, and under C an Option passed to a function (gcc) and
+a closure's argument and a generic (clang). The scrub takes them when
+the function returns.
 
-Two stages are left out of the live-frames assertion, as their tests'
-comments say, without their output logging it: TestSecretLentLets'
-keys and array under C at -O2 (push's by-value argument for a trivial
-value stays in the frame, which #1722 since removed), and
-TestSecretBoxMoves' index and slice under LLVM (return slots, #1624).
+One stage is left out of the live-frames assertion, as its test's
+comment says, without its output logging it: TestSecretBoxMoves' index
+and slice under LLVM (return slots, #1624). TestSecretLentLets holds
+every stage under both backends since #1742.
 TestSecretMoveInExpressions checks the place a value was moved from
 and that it arrived whole, not the frames after. A task that parks
 while it holds a secret keeps its scrub mark across parks and workers
