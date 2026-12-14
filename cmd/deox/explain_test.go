@@ -24,7 +24,7 @@ import (
 // capture; one that does not check; and the usage.
 func TestExplain(t *testing.T) {
 	cache := t.TempDir()
-	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows", "returned"} {
+	for _, name := range []string{"copies", "inferred", "loopcopy", "rmwcopy", "narrows", "returned", "firstchange"} {
 		want, err := os.ReadFile(filepath.Join("testdata", "explain", name+".txt"))
 		if err != nil {
 			t.Fatal(err)
@@ -46,9 +46,11 @@ func TestExplain(t *testing.T) {
 		t.Errorf("deox explain none.dx: exit %d\n%s%s", code, out, errs)
 	}
 	// A shared T copied where it is taken (#608 step 12, part 2): an
-	// increment, not a buffer's copy, so nothing to list.
+	// increment, not a buffer's copy, so not listed as a copy; a let of
+	// one says that the two names reach one object (step 15), and its
+	// copies into a list say nothing.
 	write("handles.dx", "struct Node {\n    v: int\n}\n\nfn main() {\n    let a = shared Node{ v: 1 }\n    let b = a\n    let xs = [shared Node][a, b]\n    println(f\"{a.v} {b.v} {xs.len()}\")\n}\n")
-	if out, errs, code := cli(t, cache, dir, "", "explain", "handles.dx"); code != 0 || out != "nothing is decided that the source does not write\n" {
+	if out, errs, code := cli(t, cache, dir, "", "explain", "handles.dx"); code != 0 || out != "handles.dx:7:9: b is a copy of the handle a, an increment: both reach one Node, so a change through either is seen through the other\n" {
 		t.Errorf("deox explain handles.dx: exit %d\n%s%s", code, out, errs)
 	}
 	// A sync.Frozen's copy moves an atomic count (#608 step 12, part 6):
