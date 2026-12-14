@@ -36,6 +36,9 @@ fn (b: Box[T]) put(x: T) -> int => keep(x)
 
 fn (b: Box[T]) hand(x: T) -> int => keep(x)
 
+// Through another method: the message names the hop.
+fn (b: Box[T]) outer(x: T) -> int => b.put(x)
+
 fn main() {
     let mut buf = [1.0 as f32]
     discard keep([1, 2])                            // ERROR "keep asks T: noalloc at infereffects.dx:5, and List[int] does not satisfy noalloc: dropping a List[int] may free memory, which noalloc refuses"
@@ -44,4 +47,5 @@ fn main() {
     let sb = Box[string]{ items: [] }
     discard sb.put("a")                             // ERROR "Box.put is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:35"
     discard sb.hand("b")                            // ERROR "Box.hand is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:37, passing it to keep"
+    discard sb.outer("c")                           // ERROR "Box.outer is declared only where T: noalloc (its body asks T: noalloc at infereffects.dx:40, passing it to Box.put, which asks it at infereffects.dx:35"
 }

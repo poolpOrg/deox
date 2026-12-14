@@ -1,0 +1,8 @@
+// A closure that keeps the bound's effect is passed (#1650).
+
+pub fn apply[F: fn(int) -> int + nopanic](f: F, x: int) -> int => f(x)
+
+fn main() {
+    let k = 3
+    println(f"{apply(fn(i: int) -> int => i | k, 1)} {apply(fn(i: int) -> int { return i & k }, 6)}")
+}
