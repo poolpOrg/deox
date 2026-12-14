@@ -568,7 +568,7 @@ the plaintext in freed heap blocks.
 | moved | none | (a copy) | MoveLeavesNothing, eight moves: returned, live, source | MoveLeavesNothing option: returned, live, source |
 | lent, a borrow bound by let | none | LentLets keys, array: returned; live under LLVM | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
 | returned | none | ResultSlot, eleven shapes: returned, live | MoveLeavesNothing return: returned, live | ResultSlot or, try, iflet: returned, live |
-| returned through a fn value | none | ResultSlot value: returned; live logged | none | none |
+| returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | none | none |
 | a user enum's payload | none | Flows enum: logged | none | none |
 | passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: logged |
 | passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: logged |
