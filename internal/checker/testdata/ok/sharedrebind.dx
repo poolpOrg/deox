@@ -31,9 +31,24 @@ fn last(head: shared Node) -> int {
     return cur.value
 }
 
+// A value made of shared handles is copied the same way, bound by let
+// mut or assigned.
+struct Pair {
+    node: shared Node
+    n: int
+}
+
+fn rebind(p: Pair, q: Pair) -> int {
+    let mut z = p
+    z.n += 1
+    let mut w = q
+    w = p
+    return z.n + w.n + z.node.value
+}
+
 fn main() {
     let tail = shared Node{ value: 3, next: None }
     let mid = shared Node{ value: 2, next: Some(tail) }
     let head = shared Node{ value: 1, next: Some(mid) }
-    println(f"{length(head)} {last(head)} {head.value}")
+    println(f"{length(head)} {last(head)} {head.value} {rebind(Pair{ node: head, n: 1 }, Pair{ node: tail, n: 5 })}")
 }

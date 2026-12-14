@@ -421,7 +421,7 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
-	if op.borrowed && !op.mixed && !isView(t) && ((s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) || s.Mutable && isSharedHandle(op.typ)) {
+	if op.borrowed && !op.mixed && !isView(t) && ((s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) || s.Mutable && types.IsCopiedWhereTaken(op.typ)) {
 		// A value bound to a variable that changes is copied: the
 		// variable owns its copy (valuecopy.go). Bound to a let, it
 		// stays a borrow until something would change what it reads
@@ -430,7 +430,8 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		// where the checker cannot see it, and the let would otherwise
 		// count itself in the object and make that change trap. A
 		// shared handle bound to a variable that changes is copied as
-		// well, an increment, as it is where it is taken (#608 step
+		// well, an increment, as it is where it is taken, and so is a
+		// value made of them, as an assignment copies it (#608 step
 		// 12, part 8): let mut cur = head, then cur = cur.next.
 		c.consume(op, "bind")
 	}
