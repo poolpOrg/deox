@@ -10,14 +10,15 @@
 // The cache keeps its entries on a doubly linked list, most recently
 // used first. Each node holds the one after it and the one before it
 // through a `shared` handle, so neighbours hold each other: the list is
-// a cycle, and back-pointers are not free. An evicted node is unlinked
-// first, both ways, and freed as soon as its last handle goes; but when
-// a whole cache is dropped, its nodes still hold each other, and they
-// are freed only when the cycle collector runs: at its threshold, when
-// the task ends, or at runtime.collect_cycles() (SPEC §2.4). A map from
-// key to node finds an entry without walking. The bounded
-// cache and the unbounded one satisfy one interface, Cache, and the
-// replay is a generic function over it.
+// a cycle, and its back links are what the counts alone cannot free. An
+// evicted node is unlinked first, both ways, and freed as soon as its
+// last handle goes; but when a whole cache is dropped, its nodes still
+// hold each other, and they are freed only when the cycle collector
+// runs: at its threshold, when the task ends, or at
+// runtime.collect_cycles() (SPEC §2.4). A map from key to node finds an
+// entry without walking. The bounded cache and the unbounded one
+// satisfy one interface, Cache, and the replay is a generic function
+// over it.
 import "flag"
 import "hash"
 import "os"
