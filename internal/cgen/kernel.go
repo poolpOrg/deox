@@ -186,6 +186,16 @@ func (g *Gen) cpuGroups(kr *checker.KernelRun, kinst *fnInst, dev, n, r string, 
 	}
 	g.w("}")
 	g.w("dx_gpu_group_run(%d, %s, %s, sizeof *%s);", size, thunk, e, e)
+	// The environment holds a copy of each argument a lane is given by
+	// value, a Secret[T] or a struct with a @secret field among them,
+	// which the checker allows a kernel (kernelScalar): wiped before it
+	// goes back to the allocator, as a closure's is (#1636).
+	for i := 1; i < len(ks.Params); i++ {
+		if tiles[i] == "" && types.StoresSecret(ks.Params[i].Type) {
+			g.w("dx_rt_wipe(%s, %d * sizeof *%s);", e, size, e)
+			break
+		}
+	}
 	g.w("free(%s);", e)
 	g.w("}")
 	g.w("}")
