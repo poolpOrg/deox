@@ -693,17 +693,37 @@ job_cgen_c() {
 # least secret_c_min tests must report one, so a pattern that matches
 # nothing fails too.
 secret_c_min=10
+# Then the scrub tests that scan frames, whole, under the same clang:
+# their C halves are not c-O0/c-O2 (TestStackScrub's are "c" and
+# "llvm", TestScrubLeanFrames measures each target and backend), so a
+# run of their own, each test passing at the top and, where it has one,
+# its "c" subtest (#1747: TestStackScrub's control failed under clang).
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames'
+scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 secret_c_clang() {
-	local dir t missing="" tests n status=0
+	local dir t missing="" tests n status=0 scrub=0
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
 	ln -s "$(command -v clang)" "$dir/cc"
 	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
 	(
 		export PATH="$dir:$PATH" CC="$dir/cc"
 		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
 	) 2>&1 | tee "$dir/out" || status=$?
+	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+	(
+		export PATH="$dir:$PATH" CC="$dir/cc"
+		run_tests cgen-c-clang-scrub "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$scrub_c_tests"))\$"
+	) 2>&1 | tee "$dir/scrub" || scrub=$?
+	for t in $scrub_c_tests; do
+		grep -q -- "^--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+	done
+	for t in $scrub_c_subtests; do
+		grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+	done
+	echo "scrub tests with clang as cc: $scrub_c_tests" >&2
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
 	n=$(grep -c . <<< "$tests" || true)
 	for t in $tests; do
@@ -719,7 +739,8 @@ secret_c_clang() {
 		echo "did not pass with clang as cc:$missing" >&2
 		return 1
 	fi
-	return "$status"
+	[ "$status" = 0 ] || return "$status"
+	return "$scrub"
 }
 
 # The C backend's programs (TestPrograms) built with AddressSanitizer
