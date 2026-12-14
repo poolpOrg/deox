@@ -51,14 +51,7 @@ fn want_qubit(n: int, q: int) {
 }
 
 fn (s: mut State) apply_masked(g: Gate, target: int, mask: int) {
-    let bit = (1 as int) << target
-    for i in 0..s.amplitudes.len() {
-        if i & bit != 0 || i & mask != mask { continue }
-        let j = i | bit
-        let (a, b) = g.apply_pair(s.amplitudes[i], s.amplitudes[j])
-        s.amplitudes[i] = a
-        s.amplitudes[j] = b
-    }
+    apply_vector(&s.amplitudes[..], g, target, mask)
 }
 
 /// Measure a qubit in the computational basis, collapse the state,

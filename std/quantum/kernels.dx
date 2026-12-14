@@ -1,0 +1,28 @@
+import "math/complex"
+
+// Both output rows occupy the two lanes. The arithmetic order of each
+// complex product and sum matches Gate.apply_pair; there is no FMA or
+// reassociation. Borrow the storage once, detaching a shared List once.
+fn apply_vector(xs: mut []complex.Complex[float], g: Gate, target: int, mask: int) {
+    let ar: Simd[f64, 2] = [g.a.re as f64, g.c.re as f64]
+    let ai: Simd[f64, 2] = [g.a.im as f64, g.c.im as f64]
+    let br: Simd[f64, 2] = [g.b.re as f64, g.d.re as f64]
+    let bi: Simd[f64, 2] = [g.b.im as f64, g.d.im as f64]
+    let bit = (1 as int) << target
+    // Insert a zero target bit: visit exactly one member of each pair.
+    for k in 0..(xs.len() / 2) {
+        let i = (k / bit) * (bit * 2) + k % bit
+        if i & mask != mask { continue }
+        let j = i + bit
+        let a = xs[i]
+        let b = xs[j]
+        let xr = Simd[f64, 2].splat(a.re as f64)
+        let xi = Simd[f64, 2].splat(a.im as f64)
+        let yr = Simd[f64, 2].splat(b.re as f64)
+        let yi = Simd[f64, 2].splat(b.im as f64)
+        let re = (ar * xr - ai * xi) + (br * yr - bi * yi)
+        let im = (ar * xi + ai * xr) + (br * yi + bi * yr)
+        xs[i] = complex.of(re[0] as float, im[0] as float)
+        xs[j] = complex.of(re[1] as float, im[1] as float)
+    }
+}

@@ -1,0 +1,52 @@
+import "math/complex"
+
+// Deliberately keep the original scalar indexing and arithmetic as an
+// independent regression oracle and benchmark baseline.
+fn scalar(xs: mut []complex.Complex[float], g: Gate, target: int, mask: int) {
+    let bit = (1 as int) << target
+    for i in 0..xs.len() {
+        if i & bit != 0 || i & mask != mask { continue }
+        let j = i | bit
+        let (a, b) = g.apply_pair(xs[i], xs[j])
+        xs[i] = a
+        xs[j] = b
+    }
+}
+
+@test fn vector_kernel_matches_scalar_and_preserves_copies() {
+    for n in 1..8 {
+        let mut s = basis_zero(n, 4096)
+        for q in 0..n { s.apply(ry(0.37 + q as float), q); s.apply(rz(-0.19), q) }
+        let original = s
+        for target in 0..n {
+            for mask in 0..((1 as int) << n) {
+                if mask & ((1 as int) << target) != 0 { continue }
+                let mut want = original
+                let mut got = original
+                for g in [h(), y(), rx(0.7), ry(-0.3), rz(1.2)] {
+                    scalar(&want.amplitudes[..], g, target, mask)
+                    got.apply_masked(g, target, mask)
+                }
+                for i in 0..want.amplitudes.len() {
+                    assert(got.amplitude(i) == want.amplitude(i), "SIMD preserves scalar arithmetic order")
+                    assert(s.amplitude(i) == original.amplitude(i), "copy unchanged")
+                }
+            }
+        }
+    }
+}
+
+fn benchmark_kernel(n: int, vector: bool, target: int) {
+    let mut s = basis_zero(16, 1048576)
+    let g = rx(0.001)
+    for _ in 0..n {
+        if vector { apply_vector(&s.amplitudes[..], g, target, 0) }
+        else { scalar(&s.amplitudes[..], g, target, 0) }
+    }
+    assert(complex.is_finite(s.amplitude(0)), "observable result")
+}
+
+@bench fn scalar_low(n: int) => benchmark_kernel(n, false, 0)
+@bench fn vector_low(n: int) => benchmark_kernel(n, true, 0)
+@bench fn scalar_high(n: int) => benchmark_kernel(n, false, 15)
+@bench fn vector_high(n: int) => benchmark_kernel(n, true, 15)
