@@ -275,7 +275,8 @@ tree-sitter grammar, are in [`editors/`](editors/README.md). They use
 ## More
 
 - [docs/quantum-performance.md](docs/quantum-performance.md): portable SIMD
-  state-vector execution and reproducible native kernel benchmarks.
+  state-vector execution, explicit `quantum/device` GPU simulation and
+  reproducible native kernel benchmarks.
 
 - [docs/quantum-safety.md](docs/quantum-safety.md): `quantum/owned` provides
   move-only simulated registers, unitary program capabilities and checked effects.

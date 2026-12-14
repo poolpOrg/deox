@@ -1,0 +1,49 @@
+import "gpu"
+import "math"
+import "quantum"
+
+fn compare(dev: gpu.Device, u: quantum.Unitary) -> ()! {
+    let got = simulate_f32(dev, u, 4096)?
+    let mut want = quantum.basis_zero(u.qubits(), 4096)
+    u.run(&want)
+    let mut norm = 0.0
+    for i in 0..got.len() {
+        let re = got[i][0] as float
+        let im = got[i][1] as float
+        assert(math.abs(re - want.amplitude(i).re) < 2e-5, "real amplitude")
+        assert(math.abs(im - want.amplitude(i).im) < 2e-5, "imaginary amplitude")
+        norm += re * re + im * im
+    }
+    assert(math.abs(norm - 1.0) < 2e-5, "normalized within f32 tolerance")
+    return Ok
+}
+
+fn exercise(dev: gpu.Device) -> ()! {
+    for n in 1..6 {
+        let mut u = quantum.unitary(n)
+        compare(dev, u)?  // zero dispatches
+        for q in 0..n {
+            u.apply(quantum.ry(0.37 + q as float), q)
+            u.apply(quantum.rz(-0.2), q)
+        }
+        for target in 0..n {
+            let mut controls = [int][]
+            for q in 0..n { if q != target { controls.push(q) } }
+            u.multi_controlled(quantum.rx(0.7), controls[..], target)
+            compare(dev, u)?  // odd/even ping-pong and inactive controls
+        }
+        let mut wires = [int][]
+        for q in 0..n { wires.push(q) }
+        u.qft(wires[..])
+        compare(dev, u)?
+        let inverse = u.adjoint()
+        u.append(inverse)
+        compare(dev, u)?
+    }
+    assert(match simulate_f32(dev, quantum.unitary(2), 63) { Err(_) => true, Ok(_) => false }, "budget before allocation")
+    assert(match simulate_f32(dev, quantum.unitary(2), -1) { Err(_) => true, Ok(_) => false }, "negative budget")
+    return Ok
+}
+
+@test fn native_cpu_kernel_matches_state_vector() -> ()! => exercise(gpu.cpu())
+@test fn vulkan_kernel_matches_state_vector() -> ()! => exercise(gpu.open_flushing()?)
