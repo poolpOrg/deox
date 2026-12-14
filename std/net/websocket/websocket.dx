@@ -1027,7 +1027,7 @@ pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: 
             // the connection is handed over: it holds a copy of its group,
             // which ends with it, or with the scope the handler runs in.
             let tasks = task.group()
-            let held = tasks.copy()
+            let held = tasks
             let mut slot = Some(pending)
             tasks.start(fn() {
                 if held.is_cancelled() { return }

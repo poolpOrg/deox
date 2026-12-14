@@ -2,7 +2,7 @@ import "os"
 import "strings"
 
 pub fn count_words(path: string) -> Result[Map[string, int], Error] {
-    let text = os.read_file(path).wrap(f"reading {path}")?
+    let text = os.read_file(path).wrap("counting words")?
     let mut counts = [string, int]{}
     for w in strings.fields(text) {
         let word = strings.to_lower(strings.trim(w, ".,;:!?\"()"))

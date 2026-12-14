@@ -310,3 +310,25 @@ fn whole(s: string) -> bool {
     }
     return true
 }
+
+@test fn a_failed_rename_names_both_paths() {
+    match rename("/nope/a b.txt", "/nope/c.txt") {
+        Ok(_)  => panic("renamed a file that is not there")
+        Err(e) => {
+            assert(e.op == "rename" && e.path == "/nope/a b.txt" && e.to == "/nope/c.txt", f"{e.op}|{e.path}|{e.to}")
+            assert(e.message() == "rename \"/nope/a b.txt\" \"/nope/c.txt\": not found", e.message())
+        }
+    }
+    match hard_link("/nope/x", "/nope/y") {
+        Ok(_)  => panic("linked a file that is not there")
+        Err(e) => assert(e.op == "hard_link" && e.path == "/nope/x" && e.to == "/nope/y" && e.message() == "hard_link /nope/x /nope/y: not found", e.message())
+    }
+}
+
+@test fn a_call_on_an_empty_path_shows_it() {
+    // "" names no file: the message says which path that was, "".
+    match read_file("") {
+        Ok(_)  => panic("read a file named nothing")
+        Err(e) => assert(e.op == "read" && e.path == "" && strings.starts_with(e.message(), "read \"\": "), e.message())
+    }
+}

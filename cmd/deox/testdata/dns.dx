@@ -61,7 +61,9 @@ fn main() -> Result[(), Error] {
     println("the next lookup is answered")
     match net.dial(f"missing.test:{port}") {
         Ok(_)  => println("dialed a name that does not exist")
-        Err(e) => println("a name that does not exist: " + e.message())
+        // The kind: the message also names the dial and its address,
+        // whose port the test picks (#1480).
+        Err(e) => println("a name that does not exist: " + e.kind.message())
     }
     return Ok
 }

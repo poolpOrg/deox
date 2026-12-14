@@ -1,0 +1,11 @@
+// A type has no constants (SPEC §3.1, #1508): a package-level constant,
+// or a function without parameters on the type, says the same.
+
+struct Pt {
+    x: int
+    y: int
+}
+
+const Pt.ORIGIN: Pt = Pt{ x: 0, y: 0 }  // ERROR "Pt.ORIGIN: a type has no constants (SPEC §3.1); a package-level constant, ORIGIN, or a function without parameters, fn Pt.origin(), says the same"
+
+fn main() {}

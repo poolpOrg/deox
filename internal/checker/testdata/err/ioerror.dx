@@ -17,8 +17,8 @@ fn kind_of(e: io.Error) -> string {
 fn nested(r: Result[string, io.Error]) -> string {
     return match r {
         Ok(s)                 => s
-        Err(NotFound)         => "missing"  // ERROR "a kind is matched as its kind field, io.Error{ kind: NotFound, op: _, path: _ }"
-        Err(io.Error.Data(w)) => w          // ERROR "a kind is matched as its kind field, io.Error{ kind: Data(w), op: _, path: _ }"
+        Err(NotFound)         => "missing"  // ERROR "a kind is matched as its kind field, io.Error{ kind: NotFound, op: _, path: _, to: _ }"
+        Err(io.Error.Data(w)) => w          // ERROR "a kind is matched as its kind field, io.Error{ kind: Data(w), op: _, path: _, to: _ }"
         Err(_)                => "other"
     }
 }
@@ -40,8 +40,8 @@ fn fine(e: io.Error) -> string {
     if e.kind == io.Kind.Permission => return "denied"
     return match os.read_file("/nope") {
         Ok(_)    => k
-        Err(io.Error{ kind: NotFound, op: _, path: _ })    => "gone"
-        Err(io.Error{ kind: Other(code), op: _, path: _ }) => f"{code}"
+        Err(io.Error{ kind: NotFound, op: _, path: _, to: _ })    => "gone"
+        Err(io.Error{ kind: Other(code), op: _, path: _, to: _ }) => f"{code}"
         Err(err) => err.message()
     }
 }

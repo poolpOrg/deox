@@ -1124,10 +1124,15 @@ func (l *llGen) allocaFor(t types.Type, what string) string {
 		return l.allocaPlain(l.mem(t), a, what)
 	}
 	lo := l.layoutOf(t)
-	if lanesOnly(t) {
-		// Vectors, which have nothing to drop and which the panic
-		// handler never reads: kept out of the frame, where LLVM
-		// could not hold them in registers (llvmsimd.go).
+	if lanesOnly(t) || (isTrivial(t) && !types.StoresSecret(t) && len(l.fn.deferVars) == 0) {
+		// Vectors, and any aggregate with nothing to drop and no
+		// secret, which the panic handler never reads: kept out of the
+		// frame, where LLVM could not hold them in registers once a
+		// panic's message or a pad makes the frame escape (llvmsimd.go,
+		// #1612). A secret stays in the frame, where the wipes and the
+		// scrub expect it. So does everything in a function with a
+		// defer or an onexit, whose handler reaches what it names, a
+		// variable or the place a binding of it borrows from.
 		return l.allocaPlain(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
 	}
 	return l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, what)
@@ -3861,6 +3866,15 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
 	}
+	if l.g.info.IndexArith[x] && (x.Op == token.MUL || x.Op == token.ADD) {
+		// A product index's * or + that the bounds pass proves below
+		// the collection's length (Info.IndexArith): it cannot
+		// overflow, which nsw tells the vectorizer.
+		r := l.tmp()
+		op := map[token.Kind]string{token.MUL: "mul", token.ADD: "add"}[x.Op]
+		l.emit("%s = %s nsw %s %s, %s", r, op, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
+	}
 	if l.g.info.IndexAdds[x] {
 		// An index the bounds check that follows refuses if this
 		// overflows (Info.IndexAdds): a plain add, which wraps.
@@ -4770,6 +4784,11 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		r := l.tmp()
 		l.emit("%s = call double @llvm.sqrt.f64(double %s)", r, a.v)
 		return llVal{t: types.Typ[types.F64], v: r}
+	}
+	// f.get() on a sync.Frozen: the value where it lies in the box, a
+	// borrow, as the C backend gives it (#1618), not a copy returned.
+	if fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "sync" && fn.Recv != nil && fn.Recv.Obj.Name() == "Frozen" && fn.Name() == "get" && ci.Derefs == 0 {
+		return l.frozenGet(ci)
 	}
 	var inst *fnInst
 	if ci.Kind == checker.CallMethod && ci.Recv != nil {

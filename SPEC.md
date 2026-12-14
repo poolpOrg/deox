@@ -295,6 +295,20 @@ fail, which changes nothing a program can observe. The proofs are:
   less, and `v + k <= xs.len()` for `k` of at least 1 says
   `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
   known of `v` there.
+- **A product index**, `xs[v * k + w]` or `xs[v * k]` for a constant
+  `k` of at least 2, the operands of each in either order, of an
+  `int`: proven when `v`, at least zero, is below `xs.len() / d` for a
+  constant `d` of at least `k`, which `for v in 0..xs.len() / d` says
+  in its body, and `w` is a constant in `0..k` or a variable, at least
+  zero, below a constant of at most `k`. The index is then at most
+  `k * (xs.len() / k) - 1`, so neither its product nor its sum can
+  overflow, and neither has a check of its own: the body of
+  `for i in 0..xs.len() / 8 { for j in 0..8 { .. xs[i * 8 + j] } }`
+  has none.
+- **Two lengths that a test says are equal**, after
+  `if a.len() != b.len() { return }` or in the body of
+  `if a.len() == b.len()`: what is known below `a.len()` is known
+  below `b.len()`, until either length could change.
 - **An index is an `int`** (§4.1), and one below zero is out of range,
   so each proof of an index variable also needs `v` at least zero
   where the index is evaluated: `v` of an unsigned type, a test that
@@ -688,7 +702,10 @@ covers nothing.
 
 In a pattern, a bare name is a variant of the subject's enum when it
 has one of that name, and otherwise a new binding. A constant compared
-in a pattern is qualified, `config.LIMIT` or `Self.LIMIT`. A binding
+in a pattern is qualified: by its package, `config.LIMIT`, or by
+`Self` for a constant of this package, `Self.LIMIT`, in a method as in
+a function. `Self` names the package there, not a type: a type has no
+constants (§3.1). A binding
 that matches every value, alone in its arm, and is not used in the arm
 is an error that names the nearest variant and says to write `_`: so a
 misspelled variant is never silently a catch-all.
@@ -840,7 +857,9 @@ and shareable across tasks are nameable as bounds. A channel of `T`
 requires `T` shareable; a function that copies its argument requires
 it copyable. Inferred for concrete types, checked for generic ones,
 declared nowhere. An interface value is copyable, its copies sharing one
-box, unless a method of the interface takes its receiver (`fn
+box until a `mut` method is called through one of them, which takes a
+box of its own first (copy-on-write: the others do not see the
+change), unless a method of the interface takes its receiver (`fn
 close(own)`): taking the value out of its box needs the box's one
 owner.
 `numeric` implies the three, since every type that meets it is a
@@ -4380,13 +4399,18 @@ its whole blocks (`xz`, `bzip2`) it ended in; `flate` gives the byte
 of the deflate stream. With a string in it an `io.Error` is no longer trivially
 copyable; it is still a value, copied where it is kept, by a count.
 Since #1480 an `io.Error` is a struct, `Error{ kind: Kind, op: string,
-path: string }`: its kind is the enum above, `io.Kind`, and the
-operation and the path or address it went wrong on, as the call was
-given them, which `message()` puts before the kind's words, "open
-/nope/missing.txt: not found". A match asks `e.kind`, two errors are
-compared by their kinds, and `io.Error.not_found()`, `permission()`,
-`cancelled()`, `other(code)` and `data(why)` make one that names
-neither. deox fix rewrites what was written against the enum.
+path: string, to: string }`: its kind is the enum above, `io.Kind`,
+and the operation and the path or address it went wrong on, as the
+call was given them, which `message()` puts before the kind's words,
+"open /nope/missing.txt: not found". A call of two paths, `rename` or
+`hard_link`, has its source in `path` and its destination in `to`,
+which is "" for every other call; the message shows both, quoting
+each when either holds a space or anything a path is quoted for. A
+match asks `e.kind`, two errors are compared by their kinds, and
+`io.Error.not_found()`, `permission()`, `cancelled()`, `other(code)`
+and `data(why)` make one that names neither. deox fix rewrites what
+was written against the enum, and a literal or a pattern written
+before `to` was added: `to: ""` in a literal, `to: _` in a pattern.
 `accept` passes over a connection its peer gave up before it was
 accepted; `net.Listener.accept_retry` waits a temporary failure out,
 pausing 5 ms and then twice as long each time up to a second

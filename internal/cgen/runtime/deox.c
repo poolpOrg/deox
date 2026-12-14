@@ -2049,8 +2049,14 @@ static void *dx_stack_alloc(dx_size size) {
 		dx_prof_slab(m);
 		dx_lsan_stacks(m, size * DX_STACK_SLAB);
 		if (dx_sched.cfree < DX_STACK_SLAB) {
+			/* Out of memory: the lock released first, as above (#1594). */
+			void **v = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)DX_STACK_SLAB);
+			if (v == NULL) {
+				pthread_mutex_unlock(&dx_sched.mu);
+				dx_panic_cstr("out of memory");
+			}
+			dx_sched.free_stacks = v;
 			dx_sched.cfree = DX_STACK_SLAB;
-			dx_sched.free_stacks = dx_xrealloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
 		}
 		for (int i = DX_STACK_SLAB - 1; i >= 0; i--) {
 			dx_sched.free_stacks[dx_sched.nfree++] = m + (dx_size)i * size;
@@ -2077,8 +2083,18 @@ static void dx_stack_free(void *stack, dx_size size) {
 	}
 	pthread_mutex_lock(&dx_sched.mu);
 	if (dx_sched.nfree == dx_sched.cfree) {
-		dx_sched.cfree = dx_sched.cfree ? dx_sched.cfree * 2 : 64;
-		dx_sched.free_stacks = dx_xrealloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)dx_sched.cfree);
+		int cap = dx_sched.cfree ? dx_sched.cfree * 2 : 64;
+		void **v = realloc(dx_sched.free_stacks, sizeof(void *) * (dx_size)cap);
+		if (v == NULL) {
+			/* No room to keep it: its pages go back to the system and
+			 * the stack is not used again, rather than a panic in a
+			 * task's end (#1594). */
+			pthread_mutex_unlock(&dx_sched.mu);
+			dx_os_stack_release(stack, size);
+			return;
+		}
+		dx_sched.free_stacks = v;
+		dx_sched.cfree = cap;
 	}
 	dx_sched.free_stacks[dx_sched.nfree++] = stack;
 #ifdef DX_SIM
@@ -2122,9 +2138,18 @@ static bool dx_stacks_trim(void) {
 	for (int i = 0; i < n; i++) dx_os_stack_release(took[i], dx_sched.stack_size);
 	pthread_mutex_lock(&dx_sched.mu);
 	if (dx_sched.ncold + n > dx_sched.ccold) {
-		dx_sched.ccold = dx_sched.ccold ? dx_sched.ccold * 2 : 64;
-		while (dx_sched.ccold < dx_sched.ncold + n) dx_sched.ccold *= 2;
-		dx_sched.cold_stacks = dx_xrealloc(dx_sched.cold_stacks, sizeof(void *) * (dx_size)dx_sched.ccold);
+		int cap = dx_sched.ccold ? dx_sched.ccold * 2 : 64;
+		while (cap < dx_sched.ncold + n) cap *= 2;
+		void **v = realloc(dx_sched.cold_stacks, sizeof(void *) * (dx_size)cap);
+		if (v == NULL) {
+			/* Their pages went back above; without room to list them
+			 * they are not used again (#1594). */
+			dx_sched.trimming = false;
+			pthread_mutex_unlock(&dx_sched.mu);
+			return true;
+		}
+		dx_sched.cold_stacks = v;
+		dx_sched.ccold = cap;
 	}
 	for (int i = 0; i < n; i++) dx_sched.cold_stacks[dx_sched.ncold++] = took[i];
 	dx_sched.trimming = false;

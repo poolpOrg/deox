@@ -142,7 +142,7 @@ fn tasks() -> task.Group {
     // file then shows parked.
     let g = task.group()
     let f = full
-    let hold = g.copy()
+    let hold = g
     g.start(fn() { if !hold.is_cancelled() { sender(f) } })
     let q = quiet
     g.start(fn() { receiver(q) })

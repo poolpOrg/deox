@@ -289,17 +289,23 @@ func (l *llGen) scrubMark() {
 	if l.g.info.Target.FreeRuntime() {
 		tls = ""
 	}
-	l.declare("dx_scrub_low", "@dx_scrub_low = external "+tls+"global i64")
+	// The runtime's mark is a uintptr_t (deox.c, deox_free.c): an
+	// address wide, 32 bits on riscv32, arm and wasm32. Written as 64
+	// bits there, its upper half went over the word after it, which on
+	// the freestanding runtime is dx_pads, the panic's chain of cleanups
+	// (#1629).
+	ip := l.intptr()
+	l.declare("dx_scrub_low", "@dx_scrub_low = external "+tls+"global "+ip)
 	l.declare("llvm.stacksave", "declare ptr @llvm.stacksave.p0()")
-	l.declare("llvm.umin.i64", "declare i64 @llvm.umin.i64(i64, i64)")
+	l.declare("llvm.umin."+ip, fmt.Sprintf("declare %s @llvm.umin.%s(%s, %s)", ip, ip, ip, ip))
 	sp, spi, low, m := l.tmp(), l.tmp(), l.tmp(), l.tmp()
 	l.emit("%s = call ptr @llvm.stacksave.p0()", sp)
-	l.emit("%s = ptrtoint ptr %s to i64", spi, sp)
-	l.emit("%s = load i64, ptr @dx_scrub_low", low)
+	l.emit("%s = ptrtoint ptr %s to %s", spi, sp, ip)
+	l.emit("%s = load %s, ptr @dx_scrub_low", low, ip)
 	// The lower of two addresses, which are public: the select it
 	// compiles to is no leak (TestSecretNoBranch takes it out).
-	l.emit("%s = call i64 @llvm.umin.i64(i64 %s, i64 %s)", m, spi, low)
-	l.emit("store i64 %s, ptr @dx_scrub_low", m)
+	l.emit("%s = call %s @llvm.umin.%s(%s %s, %s %s)", m, ip, ip, ip, spi, ip, low)
+	l.emit("store %s %s, ptr @dx_scrub_low", ip, m)
 }
 
 // scrubEntry reports whether an IR call of inst goes through its C

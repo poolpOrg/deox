@@ -237,11 +237,12 @@ func secretMoveProbe(t *testing.T, c string) string {
 // compiler copies on its own is the scrub's, and the test holds only the
 // backend whose temporaries are the IR's to it: under LLVM at -O2
 // nothing of the key is left in the live frames once the last owner is
-// dropped. The C compiler's are its own: clang at -O2, a compound literal
-// (Some(c)), a channel send's value and a by-value argument's area, the
-// drop's receiver among them, may keep a copy in the holder's frame
-// until it returns, at -O0 every compiler does, and gcc 16 at -O2 none
-// (docs/secrets.md, step 12). Linux only, as TestStackScrub; linked
+// dropped. Under C at -O2 the same holds of a drop, a function's
+// argument and a return, whose value is passed by address (#1509 step
+// 1). The C compiler's other copies are its own: clang at -O2, a
+// compound literal (Some(c)) and a channel send's value may keep a copy
+// in the holder's frame until it returns, at -O0 every compiler does,
+// and gcc 16 at -O2 none (docs/secrets.md, step 12). Linux only, as TestStackScrub; linked
 // with -z now, the default link, since lazy binding leaves words of its
 // own (#1510).
 func TestSecretMoveLeavesNothing(t *testing.T) {
@@ -260,7 +261,18 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 	line := regexp.MustCompile(`^mode (\d) source (\d+) wrong (\d+) live (\d+)$`)
 	back := regexp.MustCompile(`^mode (\d) returned (\d+) (\d+) (\d+)$`)
 	names := []string{"drop", "function", "struct", "option", "channel", "return", "list", "or's fallback"}
-	check := func(t *testing.T, bin string, framesClean bool) {
+	// framesClean says which modes' live frames must hold none of the
+	// key once the last owner is dropped. Under LLVM at -O2, all of
+	// them. Under C at -O2, the modes whose only copies were a by-value
+	// argument's area: drop, a function and a return, now that an owned
+	// parameter holding a secret is passed by address (#1509 step 1,
+	// conv.go's byPtr). A struct, an Option, a channel, a List and an
+	// or's fallback build a compound value the C compiler may still
+	// copy (step 2).
+	all := func(int) bool { return true }
+	byAddress := func(mode int) bool { return mode == 0 || mode == 1 || mode == 5 }
+	none := func(int) bool { return false }
+	check := func(t *testing.T, bin string, framesClean func(int) bool) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
 			t.Fatalf("run: %v\n%s", err, out)
@@ -279,7 +291,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 				if bad != 0 {
 					t.Errorf("%s: %d of the key's words arrived wrong", name, bad)
 				}
-				if framesClean && live != 0 {
+				if framesClean(mode) && live != 0 {
 					t.Errorf("%s: after the last owner's drop, %d of the key's words are left in the live frames", name, live)
 				}
 				seen++
@@ -305,7 +317,11 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), false)
+			clean := none
+			if level == "-O2" {
+				clean = byAddress
+			}
+			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), clean)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -316,7 +332,11 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2")
+			clean := none
+			if level == "-O2" {
+				clean = all
+			}
+			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), clean)
 		})
 	}
 }

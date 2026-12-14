@@ -3625,6 +3625,12 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		}
 		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
 	}
+	if g.info.IndexArith[x] {
+		// A product index's * or + that the bounds pass proves below
+		// the collection's length (Info.IndexArith): it cannot
+		// overflow, and C's signed operation says so to the vectorizer.
+		return fmt.Sprintf("(%s %s %s)", a, x.Op, b)
+	}
 	if g.info.IndexAdds[x] {
 		// An index the bounds check that follows refuses if this
 		// overflows (Info.IndexAdds): added as unsigned, which wraps.
@@ -4220,6 +4226,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	if v, ok := g.genMemOpCall(x, ci); ok {
 		return v
 	}
+	// f.get() on a sync.Frozen: the value where it lies in the box, a
+	// borrow as long as f is. Called, the builtin returned it by value,
+	// a copy of the whole value in the caller's frame on each call that
+	// nothing wiped, a secret's bytes included (#1618).
+	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
+		ci.Fn.Pkg.Name == "sync" && ci.Fn.Recv.Obj.Name() == "Frozen" && ci.Fn.Name() == "get" && ci.Derefs == 0 {
+		return fmt.Sprintf("(%s).p->val", g.genExpr(ci.Recv, false))
+	}
 	// Function or method.
 	var inst *fnInst
 	var args []string
@@ -4271,6 +4285,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			} else {
 				recv = "&" + g.genPlace(ci.Recv)
 			}
+		case recvParam.Mode == ast.Own && g.byPtr(inst, recvParam):
+			// By address, from a temporary wiped after the call
+			// (conv.go, byPtr): the receiver holds a secret.
+			recv = g.ownArgAddr(g.genExpr(ci.Recv, true), recvParam.Type)
 		case recvParam.Mode == ast.Own:
 			recv = g.pin(g.genExpr(ci.Recv, true), ci.Recv, ci.Args...)
 		case g.byPtr(inst, recvParam) && ci.Derefs == 0:
@@ -4477,6 +4495,9 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
+			if g.byPtr(inst, p) {
+				a, ct = g.ownArgAddr(a, p.Type), g.cType(p.Type)+" *"
+			}
 		default:
 			if g.byPtr(inst, p) {
 				coerced := !types.Identical(g.subst(g.typeOf(ci.Args[i])), g.subst(p.Type))
@@ -4514,6 +4535,10 @@ func (g *Gen) adapted(ci *checker.CallInfo, inst *fnInst, i int) bool {
 	return ci.Sig.Params[i].Mode == ast.Own && inst.sig.Params[i].Mode == ast.Borrow && !isTrivial(g.subst(inst.sig.Params[i].Type))
 }
 
+// cLvalue matches a C name, with the fields selected under it: a
+// variable or a temporary of the statement, which can be written.
+var cLvalue = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+
 func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Named, consume bool) string {
 	sel := x.Fun.(*ast.SelectorExpr)
 	sig := types.Subst(ci.Sig, g.currentBinds()).(*types.Signature)
@@ -4524,6 +4549,31 @@ func (g *Gen) genIfaceCall(x *ast.CallExpr, ci *checker.CallInfo, iface *types.N
 		// frees its box (vtable). Nothing of it is left to drop.
 		recv = g.tmp("iv")
 		g.w("%s %s = %s;", g.cType(iface), recv, g.genExpr(ci.Recv, true))
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && g.isPlace(ci.Recv) {
+		// The method changes what the value boxes: copies of it share
+		// the box, so it first takes one of its own where it lies
+		// (#1497, step 3). The place is written, a list's element made
+		// unique with its list as any write does.
+		rp := g.tmp("rp")
+		g.w("%s *%s = &%s;", g.cType(iface), rp, g.genPlace(ci.Recv))
+		g.w("if (__builtin_expect(!dx_iface_alone(%s->box), 0)) %s(%s);", rp, g.uniqueFn(iface), rp)
+		recv = "(*" + rp + ")"
+	} else if sig.Recv != nil && sig.Recv.Mode == ast.Mut && !g.info.Borrowed[ci.Recv] {
+		// A temporary changed by a mut method: a call's result (a copy
+		// among them), an if's, a match's or a block's value. A value
+		// of its own, whose box another may share all the same: it
+		// takes a box of its own where the statement holds it, which
+		// drops the box it ends with; the change goes with it (#1497,
+		// step 3).
+		recv = g.genExpr(ci.Recv, false)
+		if !cLvalue.MatchString(recv) {
+			// Every temporary a mut method is called on is one the
+			// statement holds by name (an owned temporary), and a box
+			// of its own written there is dropped with it. Anything
+			// else would share its box unseen: said, not passed over.
+			g.errorf("internal: a mut method's temporary receiver is no temporary the statement holds (%s) (#1497)", recv)
+		}
+		g.w("if (__builtin_expect(!dx_iface_alone(%s.box), 0)) %s(&%s);", recv, g.uniqueFn(iface), recv)
 	} else {
 		recv = g.genExpr(ci.Recv, false)
 		if !simpleExpr(ci.Recv) || len(ci.Args) > 0 {

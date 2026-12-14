@@ -1948,7 +1948,13 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		// method's receiver is then dropped structurally (SPEC §2.8).
 		if f := x.Method("drop"); f != nil && !g.structuralTop {
 			inst := g.methodInstance(x, "drop", f, nil)
-			fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			if g.byPtr(inst, inst.sig.Recv) {
+				// Taken by address (conv.go, byPtr): the value where
+				// it lies, wiped below once the drop has run.
+				fmt.Fprintf(sb, "\t%s(&%s);\n", inst.name, path)
+			} else {
+				fmt.Fprintf(sb, "\t%s(%s);\n", inst.name, path)
+			}
 			if types.StoresSecret(x) {
 				// The drop method has its receiver by value, a copy
 				// in its own frame: what it wipes is that copy. The
@@ -2099,6 +2105,26 @@ func (g *Gen) structuralDropStmt(t types.Type, lvalue string) string {
 		g.funcs.WriteString(sb.String())
 	}
 	return fmt.Sprintf("%s(&%s);", name, lvalue)
+}
+
+// uniqueFn returns the name of a function that gives the interface value
+// *v a box no copy shares, before a mut method changes what it boxes
+// (#1497, step 3): a copy of an interface value shares its box, and a
+// change through one copy is not the others'. A box held once, or lent
+// from a plain value, is kept; otherwise *v takes a clone of it and
+// gives one count of the old box up (dx_iface_unique). Non-static, so
+// that the LLVM backend's IR calls it too.
+func (g *Gen) uniqueFn(iface *types.Named) string {
+	key := "unique:" + g.typeKey(iface)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	name := g.uniqueName("dxh_unique_" + g.mangle(iface))
+	g.helpers[key] = name
+	ct := g.cType(iface)
+	fmt.Fprintf(&g.protos, "void %s(%s *v);\n", name, ct)
+	fmt.Fprintf(&g.funcs, "void %s(%s *v) {\n\tdx_hdr *h = v->box;\n\tdx_hdr *n = dx_iface_unique(h, v->vt->clone);\n\tif (n != h) {\n\t\tv->box = n;\n\t\tif (dx_dec(h)) DX_DROP_HDR(v->vt->drop, h);\n\t}\n}\n\n", name, ct)
+	return name
 }
 
 // copyFn returns the name of a function returning a copy of *v.
@@ -3096,11 +3122,18 @@ func (g *Gen) declareParam(v *types.Var, cname string, p *types.Param) *cvar {
 	case ast.Own:
 		if !isTrivial(cv.typ) {
 			// Owned: moved into the frame so the panic handler can drop it.
+			// One that holds a secret arrives by address, from a
+			// temporary of the caller's, which the caller wipes once
+			// the call has returned (conv.go, byPtr).
+			src := cname
+			if g.fn.ptrParams && g.byPtr(g.fn.inst, p) {
+				src = "*" + cname
+			}
 			cv.inFrame = true
 			cv.name = g.frameSlot(g.cType(cv.typ), cname)
 			cv.owned = true
 			cv.live = g.frameSlot("bool", cname+"_live")
-			g.w("%s = %s; %s = 1;", cv.name, cname, cv.live)
+			g.w("%s = %s; %s = 1;", cv.name, src, cv.live)
 			g.addCleanup(cleanup{v: cv})
 		}
 	}

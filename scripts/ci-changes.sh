@@ -123,9 +123,9 @@ job_runs() {
 		;;
 	tsan)
 		# What tasks share: the packages that start and join them, what
-		# the checker lets them share (a loosened rule let #1575's race
-		# into std/task's tests), and what the sanitizer is told (its
-		# suppressions, the LLVM IR's attributes).
+		# the checker lets them share (a loosened rule would let a race
+		# into these packages' tests), and what the sanitizer is told
+		# (its suppressions, the LLVM IR's attributes).
 		[[ $path == std/task/* || $path == std/sync/* || $path == std/context/* || $path == std/runtime/* ]] && return 0
 		[[ $path == internal/checker/* || $path == scripts/tsan.supp || $path == internal/irharden/* ]] && return 0
 		;;

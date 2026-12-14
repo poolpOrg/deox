@@ -440,6 +440,34 @@ static inline dx_hdr *dx_iface_copy(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *), uint6
 	return h;
 }
 
+/* dx_iface_unique is the box a mut method changes, through an interface
+ * value whose box h may be shared with copies (#1497, step 3): h itself
+ * when nothing else holds it, or when it lends a plain value, which the
+ * call changes in place; otherwise a new box of its own over a copy of
+ * the value (clone), and the caller gives one count of h up, which its
+ * other holders keep (the generated unique helper, gen.go). A frozen
+ * box is never held alone. clone is NULL only for a value that cannot
+ * be copied, whose box is never shared (dx_iface_copy panics). */
+/* dx_iface_alone is dx_iface_unique's common case, tested where a mut
+ * method is called before calling it: a box neither shared, frozen nor
+ * lent, held once, is the value's own already. */
+static inline bool dx_iface_alone(const dx_hdr *h) {
+	return (h->flags & (DX_SHARED | DX_IMMORTAL | DX_LENT)) == 0 && h->count == 1;
+}
+
+static inline dx_hdr *dx_iface_unique(dx_hdr *h, dx_hdr *(*clone)(dx_hdr *)) {
+	if (h->flags & DX_LENT) return h;
+	if (!(h->flags & DX_IMMORTAL)) {
+		if (__builtin_expect(h->flags & DX_SHARED, 0)) {
+			if (__atomic_load_n(&h->count, __ATOMIC_ACQUIRE) == 1) return h;
+		} else if (h->count == 1) {
+			return h;
+		}
+	}
+	if (clone == NULL) return h;
+	return clone(h);
+}
+
 static inline void dx_share(dx_hdr *h) {
 	if (h->flags & DX_IMMORTAL) return;
 	/* Setting the flag is a plain store: the object is still owned by one

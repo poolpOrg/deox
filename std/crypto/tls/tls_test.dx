@@ -717,8 +717,8 @@ fn big_client_task(ctx: Context, addr: string, seed: int, out: chan string) {
     // One context for every client: it crosses tasks.
     let ctx = client_context(client_cfg(dir))?
     for i in 0..conns {
-        let (c, a, to) = (ctx.copy(), addr, results)
-        g.start(fn() { big_client_task(c.copy(), a, i + 1, to) })
+        let (c, a, to) = (ctx, addr, results)
+        g.start(fn() { big_client_task(c, a, i + 1, to) })
     }
     for _ in 0..2 * conns {
         let r = <-results or "nothing"
@@ -1340,7 +1340,7 @@ fn never_reads(l: Listener, go: chan ()) {
     let want = if system < 1 { 1 } else { system }
     let c = client_context(config())?
     let mut got: int = 0
-    unsafe { got = SSL_CTX_get_security_level(c.inner.ctx.raw) as int }
+    unsafe { got = SSL_CTX_get_security_level(c.inner.get().ctx.raw) as int }
     assert(got == want, f"level {got}, where the system's is {system}")
     return Ok
 }

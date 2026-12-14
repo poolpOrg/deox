@@ -4558,7 +4558,12 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 			// the bound says the type is copyable, written on a pub
 			// function and read from the use that keeps the value on
 			// any other.
-			c.errorf(e.At, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
+			var fix *token.Fix
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok && e.End.IsValid() {
+				// From the selector's . to the call's ), x.copy() is x.
+				fix = c.edit("Drop .copy()", sel.At.Offset, e.End.Offset+1, "")
+			}
+			c.fixf(e.At, fix, "a %s is a value, which is copied where it is taken: drop .copy()", recv.typ)
 		}
 		if recv.v != nil {
 			c.checkNotMoved(recv.v, recv.pos)
@@ -5834,6 +5839,13 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	}
 	for _, sf := range st.Fields {
 		if !seen[sf.Name] {
+			if _, io := ioErrorKind(n); io && sf.Name == "to" {
+				// io.Error's to, added for rename's destination (#1480,
+				// step 5): "" for every call of one path, which is what
+				// a literal written before it meant.
+				c.fixf(e.At, c.appendField(e.End, `to: ""`), "missing field to in %s literal; every field must be given: to is the destination of a rename, \"\" for any other error", n)
+				continue
+			}
 			c.errorf(e.At, "missing field %s in %s literal; every field must be given", sf.Name, n)
 		}
 	}
@@ -7289,10 +7301,25 @@ func (c *Checker) pattern(p ast.Pattern, t types.Type, borrowed bool, from []bor
 			seen[f.Name] = true
 			count += c.pattern(f.Pat, ft, borrowed, fieldPlaces(from, f.Name))
 		}
+		var left []string
 		for _, sf := range st.Fields {
 			if !seen[sf.Name] {
-				c.errorf(p.At, "the pattern leaves out field %s of %s; name it, or write %s: _ to drop it", sf.Name, n, sf.Name)
+				left = append(left, sf.Name)
 			}
+		}
+		for i, name := range left {
+			// One fix for every field left out, on the first error: each
+			// written as name: _, which matches whatever it holds, so the
+			// pattern matches what it matched before a field was added.
+			var fix *token.Fix
+			if i == 0 {
+				var parts []string
+				for _, l := range left {
+					parts = append(parts, l+": _")
+				}
+				fix = c.appendField(p.End, strings.Join(parts, ", "))
+			}
+			c.fixf(p.At, fix, "the pattern leaves out field %s of %s; name it, or write %s: _ to drop it", name, n, name)
 		}
 		return count
 	case *ast.VariantPat:
@@ -7655,4 +7682,26 @@ func fmodHint(t types.Type) string {
 		return ""
 	}
 	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as float, b as float) as %s, which is exact", t)
+}
+
+// appendField is the fix that writes text, one field or several, after
+// the last field of a struct literal or pattern whose closing brace is
+// at end: ", text" after it, or " text," after a trailing comma. nil
+// when the source is not at hand.
+func (c *Checker) appendField(end token.Pos, text string) *token.Fix {
+	src := c.srcs[c.file]
+	if src == nil || !end.IsValid() || end.Offset > len(src) {
+		return nil
+	}
+	at := end.Offset
+	for at > 0 && isSpace(src[at-1]) {
+		at--
+	}
+	if at > 0 && src[at-1] == ',' {
+		return c.edit("Write "+text, at, at, " "+text+",")
+	}
+	if at > 0 && src[at-1] == '{' {
+		return c.edit("Write "+text, at, at, " "+text)
+	}
+	return c.edit("Write "+text, at, at, ", "+text)
 }

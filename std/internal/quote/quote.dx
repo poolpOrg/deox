@@ -28,6 +28,13 @@ import "strings"
 /// itself, a Windows path's backslashes included.
 pub fn shown(s: string) -> string {
     if !needs_quotes(s) => return s
+    return literal(s)
+}
+
+/// s as a deox string literal, whatever it holds, with shown's escapes:
+/// for text that sits beside other text, two paths, where a space
+/// would leave it unclear where one ends.
+pub fn literal(s: string) -> string {
     let digits = "0123456789abcdef"
     let mut out = "\""
     let mut i = 0
@@ -64,8 +71,8 @@ pub fn shown(s: string) -> string {
     return out
 }
 
-// Whether s holds anything shown asks a literal for.
-fn needs_quotes(s: string) -> bool {
+/// Whether s holds anything shown writes a literal for.
+pub fn needs_quotes(s: string) -> bool {
     let mut i = 0
     while i < s.len() {
         let (r, n) = strings.decode_rune(s, i)

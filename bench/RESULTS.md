@@ -13,6 +13,76 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-14, dot under the LLVM backend: the accumulators out of the frame (#1612)
+
+The entry below left the LLVM backend scalar on bench/dot's eight-accumulator loop: `acc` lived in the function's one frame, which the panic for unequal lengths makes escape. The LLVM backend now gives an alloca of its own to an aggregate the panic handler never reads: trivial, holding no secret, in a function with no `defer` or `onexit`. A vector already had one. `acc` then stays in registers, and `dot_f32` and `dot_bf16` run packed `mulps` and `addps` under LLVM as under C. A secret stays in the frame, where the wipes and the scrub expect it.
+
+Measured the same way as the table below (exact instructions per element, the mean of the three products, one worker, 4,000 less 2,000 repetitions, `-O`, baseline x86-64):
+
+| | before | after |
+|---|---:|---:|
+| C backend | 15.84 | 15.84 |
+| LLVM backend | 18.08 | 15.5 |
+
+Stack, `clang -O2 -fstack-usage` on the IR:
+- nbody's `energy` goes from 120 bytes to 56, and its `main` from 1,784 to 1,544.
+- binarytrees' `main` goes from 312 to 360.
+- dot's `main`, into which the three products are inlined, goes from 712 to 936: the vectorized loops' own spill space.
+
+## 2026-12-13, dot with eight accumulators: the checks out of the loop (#1592)
+
+The deox program's three dot products are now summed eight accumulators wide, as the C, Rust and Zig programs sum them, `acc[j] += a[i * 8 + j] * b[i * 8 + j]`, with a tail for a length that is not a multiple of eight and a test that the lengths are equal. Every deox `dot` figure above this entry's date, in every table, is of the single-accumulator program it replaces. The printed totals do not change: every product and every partial sum is exact, whatever the order.
+
+The checker now proves that loop's indices (SPEC §2.6, a product index and two lengths tested equal), so its body has no bounds check and no checked multiply or add on either backend.
+
+- **The C backend vectorizes it:** `dot_f32` and `dot_bf16` run packed `mulps` and `addps`.
+- **The LLVM backend does not yet.** The function's locals share one frame with the panic for unequal lengths. Passing the address of the panic's message makes the whole frame escape, `acc` with it, so `acc` stays in memory, out of the vectorizer's reach. With that panic replaced by a return, the same loop runs packed. #1612 keeps such arrays out of the frame.
+- **`dot_f16` stays scalar on both,** at baseline, where each conversion is the runtime's portable code (the entry below, cause 2).
+
+Exact instructions per element, the mean of the three products, one runtime worker, the difference between 4,000 and 2,000 repetitions, `-O`, baseline x86-64:
+
+| | single accumulator | eight accumulators |
+|---|---:|---:|
+| C backend | 23.3 | 15.8 |
+| LLVM backend | 18.6 | 18.1 |
+
+Cycles are to be measured on a quiet machine.
+
+## 2026-12-13, a native binary's size: what a hello world carries
+
+#1038's follow-up asks why a stripped deox binary is 102 to 156 KiB where C's is 14 to 18. The program is `println("hello")`, built `-O` on linux/amd64, with `-ffunction-sections -fdata-sections -Wl,-Map` added through `DEOX_CFLAGS` so that the link map names every function. Built, the file is 118,264 bytes, 13,328 of them the symbol table and its strings; stripped, as the suite measures, it is 104,936:
+
+| section, stripped | bytes |
+|---|---:|
+| `.text` | 64,787 |
+| `.eh_frame` and its header | 6,972 |
+| `.data` | 4,264 |
+| `.rodata` | 3,424 |
+| dynamic linking (`.dynsym`, `.dynstr`, `.plt`, `.got`, relocations, versions) | 12,158 |
+| the ELF and section headers, and alignment between the segments | about 13,300 |
+
+C's hello (`cc -O2`, stripped) is 14,472 bytes, with 629 of dynamic linking: it calls `puts` alone, where the runtime calls the C library's threads, memory, files and clock. Most of the difference is the runtime's 71 KB of code and data, nearly all of it one object, the runtime compiled with the program. By subsystem, from the link map:
+
+| what | bytes | share | when it runs |
+|---|---:|---:|---|
+| the profiler: CPU, heap and memory (`dx_prof_*`, `dx_memprof_*`) | 16,011 | 22% | when `DEOX_CPUPROFILE` or `DEOX_MEMPROFILE` is set, in any binary (docs/implementation.md: "profiling needs no other tool", SPEC §10) |
+| the scheduler: workers, stealing, the timer, the poller, task stacks | 15,221 | 21% | always: `main` is a task |
+| backtraces: DWARF lines, demangling (`dx_bt_*`, `dx_dw_*`) | 13,020 | 18% | on a panic, and for the profiler's symbols |
+| the CPU probe's table and cgroup limits | 8,375 | 12% | at start-up: the features `@cpu` dispatches on, and the worker count a container allows |
+| the task dump and the monitor (`dx_dump_*`, `dx_mon_scan`) | 6,414 | 9% | `DEOX_TASKDUMP`, and the monitor that finds a stuck worker |
+| the cycle collector and deferred drops | 3,366 | 5% | always |
+| start, exit, print, panic | 1,311 | 2% | always |
+| coverage's flush | 752 | 1% | under `-cover` |
+| the rest, by name not in a group above: the scheduler's `dx_steal*` (1.1 KB, which belong with it), scopes' cancels, the memory interval, random bytes, the profile's protobuf | 6,853 | 10% | |
+
+**The cause.** A deox binary carries a runtime that C's doesn't: a scheduler, a cycle collector, and panics that print where they happened. It also carries, in every binary, tools that are switched on at run time and not at build time: the profiler and the task dump. Those two are 22 KB, about a fifth of the file. The design asks for them (docs/implementation.md, citing SPEC §10): any shipped binary can be profiled by setting an environment variable.
+
+**What was considered, and declined by the user on 2026-12-13.**
+- **A build flag that leaves out the profiler and the task dump:** about 22 KB off each binary, a fifth of hello's, at the cost of profiling a binary that was not built for it.
+- **Address-only backtraces,** printing addresses where the runtime now reads DWARF and demangles: about 10 KB, at the cost of a panic's trace naming no lines.
+
+Neither is made. The size is what the runtime ships: a scheduler, a collector, panics that say where they happened, and tools any shipped binary can switch on.
+
 ## 2026-12-13, dot: where the time goes, by instruction counts
 
 #1038's follow-up asks why `dot` is the suite's largest loss: Zig takes 65.9 ms and Rust 481.6, against deox's 1038.8 (C backend) and 964.5 (LLVM). Timing runs are held while CI is busy, so this entry counts user-mode instructions (`perf stat -e instructions:u`). Each figure is the difference between 4,000 and 2,000 repetitions, divided by the elements: the loop alone, without start-up. Each program keeps one of the three dot products, built `-O`.
@@ -48,7 +118,7 @@ C's own program (`cc -O2`) runs about 291,000 instructions a repetition, deox's 
 **What follows.**
 - **For 1:** the suite builds Zig with `-mcpu=baseline` from now on, and Go with `GOAMD64=v1` written out. C's `cc -O2` (`-march=x86-64` on this machine) and `rustc -O` (SSE2 alone on x86_64) were baseline already. V's `-prod` was not checked: V isn't installed here.
 - **Every Zig figure measured before this entry, in every benchmark, was built for the host's processor,** on the Apple M4 and M5 as on x86-64. They are not comparable with the others' until the suite is run again on a quiet machine. The figures are left as they were measured.
-- **For 2:** the portable conversion tests for a normal number first, in its own change.
+- **For 2:** reordering the portable conversion to test for a normal number first was measured and gains nothing (47.0 instructions an element before and after on the C backend, 41.9 and 41.0 under LLVM): both compilers lay the branches out that way already, and the cost is the bit work itself. The change is not made; what stays is a test that holds the portable conversion to the processor's, bit for bit, over every f16 (#1597).
 - **For 3:** a bounds check made once before such a loop is #1592. Until then, a dot product that should run at vector speed is written over `Simd`.
 
 ## 2026-12-13, a page without its name section: −3.3 KB
