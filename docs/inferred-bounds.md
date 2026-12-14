@@ -30,14 +30,13 @@ Read from internal/checker/infer.go and probed with small programs on
   (`==`, `!=`), `ordered` (`<` and its kin), `ring` and `field` (the
   arithmetic operators, `+=` and its kin, unary `-`, `T.zero()` and
   `T.one()`), `numeric` (a default value, an integer constant given as
-  a `T`, a conversion to or from a `T`), `floating` (a float constant
-  given as a `T`), `formattable`
+  a `T` or beside one in an operator, a conversion to or from a `T`),
+  `floating` (a float constant given as a `T` or beside one),
+  `formattable`
   (an f-string), `shareable` (a channel's element, a task's capture or
   argument), and whatever a callee's own bounds ask of an argument,
-  `hashable` among them, passed on with the callee named. A constant
-  beside a `T` in `x * 2` asks nothing, since no bound takes one there
-  (a written `numeric` neither), nor does `%`, which no bound gives a
-  `T`. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
+  `hashable` among them, passed on with the callee named. `%` asks
+  nothing, since no bound gives a `T` one. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
   are learned in the effect pass, from the function's own effect
   attribute: a body whose own operation on a `T` or a call of its `F`
   breaks the effect it promises asks that effect's marker of it, and a
@@ -217,7 +216,9 @@ Each is a PR that only accepts what was refused, until the last two.
    (A, recommended) Yes for what the fields ask, which is a property
    of the declaration alone; a method that asks more narrows the
    method, as today. (B) A type always writes its bounds.
-4. **`numeric` and `floating`**, 85 of std's 108. They are written
+4. **`numeric` and `floating`**, 85 of std's 108. *Decided (A); a
+   constant beside a `T` in an operator, `x * 2`, too (Q4b,
+   2026-12-14: ok/err constbeside.dx).* They are written
    today where the body calls `math` functions on a `T` or uses a
    literal as a `T`. A callee's bound is passed on already; a literal
    used as a `T` (`x * 2`, `0.5 * x`) is not a need yet. Infer

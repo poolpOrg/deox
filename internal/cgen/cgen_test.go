@@ -733,6 +733,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "rex 3 3.5 3.5 0.25\n",
 		},
 		{
+			// A constant beside a numeric T takes T, in each instance
+			// (#608 step 14 Q4b).
+			file:    "constbeside.dx",
+			wantOut: "6 -8 3\n10 3 3.5\n1.5 true false true\n15 4.5\n42 0.5 205 6\n7 false true 3 3.5\n",
+		},
+		{
 			// An Option of a one-pointer handle is the handle (#1687).
 			file:    "optniche.dx",
 			wantOut: "kept none\n2 3 -1\n3 -1\ntrue false\ntrue true true true\nkept\nnone\nlisted\nkept 1\ndrop listed\ndrop kept\n",
@@ -2572,6 +2578,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/halfconst.dx", must: true},
 		{file: "../checker/testdata/ok/lenfold.dx", must: true},
 		{file: "../checker/testdata/ok/boundswritten.dx", must: true},
+		{file: "../checker/testdata/ok/constbeside.dx", must: true},
 		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

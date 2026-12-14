@@ -955,10 +955,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 					// names, and the constant is given as that type.
 					return types.Representable(b, tp.Narrow)
 				}
-				// A float constant is no integer's: it is given to a
-				// floating T only (#1634).
-				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune &&
-					(b.Kind != types.UntypedFloat || types.IsFloatMarker(tp))
+				return constGivenParam(b, tp)
 			}
 			return types.Representable(b, want)
 		}
@@ -2283,6 +2280,51 @@ func mixedIntegers(a, b types.Type) bool {
 	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
 }
 
+// constGivenParam reports whether the untyped constant b may be given
+// as the type parameter tp, assigned to a T or beside one in an
+// operator: an integer to a numeric T, and a float, which is no
+// integer's, to a floating T only (#1634, #608 step 14 Q4b).
+func constGivenParam(b *types.Basic, tp *types.TypeParam) bool {
+	return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune &&
+		(b.Kind != types.UntypedFloat || types.IsFloatMarker(tp))
+}
+
+// constBesideParam gives the untyped constant op, beside other of the
+// type parameter tp in a binary operator, the type tp, as an assignment
+// would (x * 2, 0.5 * x): each instance then checks it as a constant of
+// its own type. It reports false, with the error, where tp takes no
+// such constant; on a bare T being inferred, that error asks numeric,
+// or floating for a float (#608 step 14 Q4b).
+func (c *Checker) constBesideParam(op *operand, b *types.Basic, tp *types.TypeParam) bool {
+	if tp.Narrow != nil {
+		// In an arm of match type T: the type the arm names.
+		if !types.Representable(b, tp.Narrow) {
+			c.errorf(op.pos, "%s constant cannot be used as %s", b, tp.Narrow)
+			return false
+		}
+		c.recordType(op, tp)
+		return true
+	}
+	if constGivenParam(b, tp) {
+		c.recordType(op, tp)
+		return true
+	}
+	hint := ""
+	switch {
+	case b.Kind == types.UntypedFloat && types.IsNumeric(tp):
+		hint = fmt.Sprintf(": %s may be an integer type, which a fraction does not fit; bound it by floating, [%s: floating]", tp.Name, tp.Name)
+	case b.Kind == types.UntypedInt || b.Kind == types.UntypedFloat:
+		bound := "numeric"
+		if b.Kind == types.UntypedFloat {
+			bound = "floating"
+		}
+		hint = fmt.Sprintf(": a constant beside a %s takes its type, which needs %s to be a number; bound it, [%s: %s]", tp.Name, tp.Name, tp.Name, bound)
+	}
+	c.errorf(op.pos, "%s constant cannot be used as %s%s", b, tp, hint)
+	c.needsLiteral(op, tp)
+	return false
+}
+
 // sameType unifies the operand types of a binary expression.
 func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) {
 	xb, xu := x.typ.(*types.Basic)
@@ -2296,6 +2338,12 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		}
 		return xb, true
 	case xu:
+		if tp, ok := y.typ.(*types.TypeParam); ok && len(xb.Unit) == 0 {
+			if !c.constBesideParam(x, xb, tp) {
+				return nil, false
+			}
+			return y.typ, true
+		}
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
 				if c.literalBeside(x, y) {
@@ -2311,6 +2359,12 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		c.recordType(x, y.typ)
 		return y.typ, true
 	case yu:
+		if tp, ok := x.typ.(*types.TypeParam); ok && len(yb.Unit) == 0 {
+			if !c.constBesideParam(y, yb, tp) {
+				return nil, false
+			}
+			return x.typ, true
+		}
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
 				if c.literalBeside(y, x) {
