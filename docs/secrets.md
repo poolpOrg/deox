@@ -1391,7 +1391,17 @@ Each step stands alone, with its own test:
       Ed25519, ML-KEM-768, ML-DSA-65, ChaCha20-Poly1305 and AES-GCM's
       seal within 0.03 per cent of before, AES-GCM's key setup 0.3 per
       cent more; the LLVM backend, whose bridged C keeps the by-value
-      form, unchanged.
+      form, unchanged. An aggregate that holds a secret and has nothing
+      to drop, an array of secrets or a struct of `@secret` words, goes
+      by address as well (#1698, `builtinOwnByPtr`): passed by value to
+      `List.push` it left 59 of its 59 countable words in the caller's
+      live frames at `-O2` under gcc 16.2 and clang 23.1, and 57 at
+      `-O0` under clang, which `TestSecretByValue` now holds to none.
+      Its price, measured the same way on 2026-12-14: a push of a
+      480-byte one 30 instructions more on the C backend, the wipe of
+      the caller's temporary, and the cryptography within 0.12 per
+      cent, ML-DSA-65's key setup, which pushes its secret
+      polynomials, 0.05 per cent more.
     - Outside the temporaries, a secret-holding value returned by
       value goes through return slots: on both backends there are none left for a direct call,
       the result being written into a slot the caller owns and wipes
