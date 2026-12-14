@@ -369,7 +369,18 @@ with <code>debug/elf</code> for <code>ET_DYN</code>, <code>PT_GNU_RELRO</code>, 
 <code>PT_GNU_STACK</code> that is not executable and an import of
 <code>__stack_chk_fail</code>, and runs it and a <code>-hardening=off</code> build;
 <code>TestHardenAttrs</code> checks the attributes and that only
-<code>HardenFlags</code>' protector is the one for arrays. Not checked here:
+<code>HardenFlags</code>' protector is the one for arrays. clang's driver takes
+<code>-fstack-protector</code> as the larger of it and its own default, and a
+clang built with the strong one as default (clang 23 on Arch Linux)
+gave the IR and the units it compiled <code>sspstrong</code>, so the units'
+level is also named to clang's compiler, <code>-Xclang -stack-protector
+-Xclang 1</code>, wherever clang compiles them: the IR, the C unit it
+links as bitcode, and a unit of <code>CC=clang</code> (<code>clangProtector</code>,
+#1658), whose <code>--version</code> is asked once per compiler, the answer
+kept in the cache's <code>cc</code> directory under the compiler's path, size
+and time (<code>isClang</code>); gcc keeps <code>-fstack-protector</code> as asked, and a later
+<code>-fno-stack-protector</code> or <code>-fstack-protector-strong</code> still wins.
+<code>TestClangProtector</code> checks both. Not checked here:
 a link for every other hosted target, left to CI's cross jobs, and
 a measurement on amd64, which this machine runs only under
 emulation.</p>
