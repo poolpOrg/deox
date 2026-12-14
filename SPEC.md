@@ -715,7 +715,8 @@ misspelled variant is never silently a catch-all.
 Operands are evaluated left to right, as written: the operands of an
 operator; the receiver of a call and then its arguments, named ones in
 the order they are written; the elements of a tuple or a collection
-literal and the fields of a struct literal, in the order written; the
+literal and the fields of a struct literal, in the order written, a
+`Map` literal's key before its value, pair by pair; the
 parts of an interpolated string, each formatted before the next is
 evaluated; the collection of an index before the index, and the lower
 bound of a range or a slice before the upper. `&&`, `||` and `or`
@@ -6772,6 +6773,10 @@ waits for its tasks. Written before it, it runs after that wait.
   has run; a tuple and an array drop their elements first to last; a
   `List` its elements first to last; an enum the fields of the variant
   it holds, in order.
+- A closure's environment drops what it captured in capture order: the
+  order in which the closure's body first names each capture, whatever
+  the order they were declared in. So `fn() => use(c) + use(a)` drops
+  `c`, then `a`.
 - An assignment drops the value it replaces when the assignment
   happens, after the right side is evaluated.
 - `let _ = e` and a `_` in a destructuring pattern drop what they match
