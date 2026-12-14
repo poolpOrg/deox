@@ -5734,7 +5734,13 @@ with its stack. <code>runtime.dump_tasks()</code> does the same from inside.
 the stacks are copied. Without frame pointers a parked task's stack
 is read for return addresses instead, which finds every live frame
 and now and then one that has already returned; the dump says when
-it did so.</li>
+it did so.
+<em>The scheduler.</em> <code>DEOX_SCHED_STATS=1</code> makes the program print to
+standard error, when it ends, by a panic too, each worker's yields
+while it looks for work, its attempts to steal from another worker's
+queue and the steals that took a task, its parks and the wake-ups that
+ended them, and the wake signals sent. Off, as by default, each
+counted event costs a load and a predicted branch.</li>
 <li><strong>Valgrind.</strong> A program runs under <code>valgrind</code> as any C program does,
 release or debug: the runtime registers every task stack with it
 (its client requests, a few instructions that do nothing outside
