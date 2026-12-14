@@ -152,17 +152,19 @@ either side of #1394, main at e7d578b50, main with #1394's per-task
 drop list shrunk, and #1686.
 
 - **Two modes, under every build, the 2026-12-07 runtime included.**
-  In the fast one the storm of 100,000 tasks takes 200 to 330 ms and
-  3.1 to 5.0G cycles; in the slow one 600 to 740 ms and 9.5 to 10.9G,
+  In the fast one the storm of 100,000 tasks takes 203 to 334 ms and
+  3.1 to 5.0G cycles; in the slow one 599 to 739 ms and 9.5 to 10.9G,
   twice the cycles. The 2026-12-07 runtime was slow in three runs of
   five. The suite's best of 5 takes the fast mode, as it did on
   2026-12-07, so the two figures compare fast modes.
-- **The 200,000 round trips take 42 to 44 ms under every build,** the
-  2026-12-07 runtime included: the 30 ms of that entry, taken two
+- **The 200,000 round trips take 41 to 46 ms,** under every build,
+  the 2026-12-07 runtime included (41 to 44 ms), but for two runs of
+  #1394's that took 32 and 33. The 30 ms of that entry, taken two
   hours after its window at a load of 4.9, is not reproduced by its
   own code today, so that half is not a change in deox's code.
-- **#1394's larger task** (552 bytes where it was 256) is 7,300 more
-  page faults in the storm; #1686 brings the task to 296 bytes and the
+- **#1394's larger task** (552 bytes where it was 256) is 7,000 more
+  page faults in the storm (107,500 to 114,500, the commits either
+  side of it); #1686, still open, brings the task to 296 bytes and the
   faults back to 108,300. In cycles it does not show above the spread
   of the two modes.
 - **The slow mode** is idle workers searching: each yields up to 50
@@ -173,7 +175,8 @@ drop list shrunk, and #1686.
   fast runs have 21,000 to 138,000, and one to two seconds of system
   time where they have half of one. It grows with the workers: no slow
   run in ten on 2 workers (182 to 252 ms), five in ten on 32. Filed as
-  #1689.
+  #1689. Every run of the window and of these counts is in a comment
+  on #1689 (issuecomment-7692143654).
 
 ### dot in cycles
 
