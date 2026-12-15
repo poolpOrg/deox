@@ -146,7 +146,7 @@ func (c *Checker) closureCopyTraps(body *ast.Block) {
 			if read.Offset < l.from {
 				when = "in the loop's next round"
 			}
-			c.errorf(l.lit.At, "%s is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line %d %s, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a ref mut value both read, or have the closure return what it computes", v.Name(), read.Line, when)
+			c.errorf(l.lit.At, "%s is changed inside this closure, which keeps its own copy of it (the closure is stored, not passed to a borrowed parameter), and read at line %d %s, where the change is not seen; pass the closure where it is called (a borrowed fn parameter), keep the state in a shared value both read, or have the closure return what it computes", v.Name(), read.Line, when)
 		}
 	}
 }

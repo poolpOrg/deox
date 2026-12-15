@@ -14,10 +14,10 @@ fn main() {
     let one = shared Counter{ n: 1 }
     one.bump()
     println(f"{one.get()} {one.n}")
-    let two = shared (shared Counter{ n: 2 })  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself"
+    let two = shared (shared Counter{ n: 2 })  // ERROR "shared of a handle, shared Counter, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself"
     two.bump()
     discard two.get()
     discard two.n
-    let three = shared (shared (shared Counter{ n: 3 }))  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle"
+    let three = shared (shared (shared Counter{ n: 3 }))  // ERROR "shared of a handle, shared Counter, makes a handle to a handle"
     discard three.get()
 }

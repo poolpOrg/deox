@@ -3046,7 +3046,9 @@ buffers. None of them holds a secret (§3.8): a `Secret[T]`, a `Simd` of
 secret lanes, a struct with a `@secret` field, an array of them or a
 buffer of any of them is refused a kernel, since a device's memory is
 outside the secret model and a kernel's code is not held to constant
-time (#1636). `gpu.Device.run(kernel, n, args...)` calls it for each index
+time (#1636). Nor does a kernel's code, or a function it reaches, make,
+call for or read a value that holds one: a cast to a `Secret`, a call
+that returns one and a package-level secret are refused there too. `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
 `gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
 type. The checker types the call against the kernel's parameters, and
@@ -3650,6 +3652,7 @@ with the first sentence of its documentation:
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
 - `quantum/backend`: Provider-neutral shot execution of the deox OpenQASM 3 circuit profile, with capability checks, validated counts and a bounded local adapter.
+- `quantum/device`: Single-precision unitary state-vector simulation through deox's GPU kernels, with two resident buffers and an explicit device chosen by the caller.
 - `quantum/owned`: Move-only ownership of a simulated quantum register.
 - `quantum/qasm`: OpenQASM 3.0 interchange for quantum.Circuit.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).

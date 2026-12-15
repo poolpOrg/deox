@@ -1,0 +1,60 @@
+// Single-precision unitary state-vector simulation through deox's GPU
+// kernels, with two resident buffers and an explicit device chosen by
+// the caller. Importing this package links the Vulkan loader.
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
+
+import "gpu"
+import "quantum"
+
+/// Simulate program from |0...0> on dev and return [real, imaginary]
+/// f32 amplitudes in little-endian basis order. Gates are rounded from
+/// float to f32; this is explicitly approximate, not the float simulator.
+/// max_bytes bounds the two raw device buffers (16 bytes per basis state),
+/// not host staging/results, driver overhead or the device's buffer pool.
+/// Returns an error before allocation for an insufficient/negative budget.
+/// Dispatch errors propagate; there is no silent device or precision fallback.
+pub fn simulate_f32(dev: gpu.Device, program: quantum.Unitary, max_bytes: int) -> Result[List[Simd[f32, 2]], gpu.Error] {
+    let size = (1 as int) << program.qubits()
+    if max_bytes < 0 || size > max_bytes / 16 {
+        return Err(gpu.Error.Unsupported(why: "quantum/device: state exceeds byte budget"))
+    }
+    let mut initial = List[Simd[f32, 2]].filled(size, [0.0, 0.0])
+    initial[0] = [1.0, 0.0]
+    let mut a = dev.upload(initial[..])?
+    let mut b = dev.zeroed[Simd[f32, 2]](size)?
+    let queued = dev.later()
+    let mut in_a = true
+    let circuit = program.circuit(0)
+    for op in circuit.operations() {
+        match op {
+            quantum.Operation.Apply(g, target, mask) => {
+                let ga: Simd[f32, 2] = [g.a.re as f32, g.a.im as f32]
+                let gb: Simd[f32, 2] = [g.b.re as f32, g.b.im as f32]
+                let gc: Simd[f32, 2] = [g.c.re as f32, g.c.im as f32]
+                let gd: Simd[f32, 2] = [g.d.re as f32, g.d.im as f32]
+                let bit = (1 as int) << target
+                if in_a { queued.run(gate, size, bit, mask, ga, gb, gc, gd, a, &b)? }
+                else { queued.run(gate, size, bit, mask, ga, gb, gc, gd, b, &a)? }
+                in_a = !in_a
+            }
+            _ => { return Err(gpu.Error.Unsupported(why: "quantum/device: non-unitary instruction")) }
+        }
+    }
+    // Reading submits all queued work and waits. The buffers remain alive
+    // throughout the batch, including when a later dispatch fails.
+    if in_a { return a.read() }
+    return b.read()
+}
+
+// One invocation writes exactly its own amplitude. Separate input/output
+// buffers make partner reads race-free; no atomics or unchecked code.
+@kernel fn gate(i: int, bit: int, mask: int, ga: Simd[f32, 2], gb: Simd[f32, 2], gc: Simd[f32, 2], gd: Simd[f32, 2], xs: []Simd[f32, 2], out: mut []Simd[f32, 2]) {
+    if i & mask != mask { out[i] = xs[i]; return }
+    let a = xs[i & ~bit]
+    let b = xs[i | bit]
+    let u = if i & bit == 0 { ga } else { gc }
+    let v = if i & bit == 0 { gb } else { gd }
+    let re = (u[0] * a[0] - u[1] * a[1]) + (v[0] * b[0] - v[1] * b[1])
+    let im = (u[0] * a[1] + u[1] * a[0]) + (v[0] * b[1] + v[1] * b[0])
+    out[i] = Simd[f32, 2].splat(re).shuffle_with(Simd[f32, 2].splat(im), [0, 2])
+}

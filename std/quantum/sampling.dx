@@ -1,0 +1,86 @@
+import "math"
+import "math/complex"
+import "math/random"
+
+// A unitary prefix followed only by measurements. Returning None is a
+// semantic boundary: dynamic circuits keep the original RNG/collapse path.
+fn (c: Circuit) terminal_start() -> int? {
+    let mut first = c.ops.len()
+    for i in 0..c.ops.len() {
+        match c.ops[i] {
+            Apply(_, _, _) => { if first != c.ops.len() { return None } }
+            Measure(_, _)  => { if first == c.ops.len() { first = i } }
+            _              => { return None }
+        }
+    }
+    return Some(first)
+}
+
+// Consume the prepared amplitudes into cumulative mass in the same storage.
+// This private scratch value is never returned as a quantum State.
+fn cumulative_mass(state: mut State) -> (float, int) {
+    let mut total = 0.0
+    let mut last_positive: int = 0
+    for i in 0..state.amplitudes.len() {
+        let p = state.amplitudes[i].norm()
+        if p > 0.0 { last_positive = i }
+        total += p
+        state.amplitudes[i] = real(total)
+    }
+    if !(math.abs(total - 1.0) <= 1e-9) { panic("quantum: state not normalized") }
+    return (total, last_positive)
+}
+
+fn sample_basis(cdf: []complex.Complex[float], total: float, last_positive: int, sample: float) -> int {
+    let threshold = sample * total
+    let mut low: int = 0
+    let mut high = cdf.len()
+    while low < high {
+        let mid = low + (high - low) / 2
+        if cdf[mid].re <= threshold { low = mid + 1 } else { high = mid }
+    }
+    // Multiplication may round an extreme sample to the total. Never pick
+    // a trailing zero-probability basis state in that case.
+    return if low == cdf.len() { last_positive } else { low }
+}
+
+/// Sample count shots, preparing a unitary prefix just once when all
+/// measurements are terminal. Each such shot draws one full basis state
+/// and maps only explicit measurements, in order (last classical write
+/// wins). It consumes one RNG float per shot, so seeded results need not
+/// equal shots(); it is independently reproducible. Circuits with reset,
+/// conditions or a gate after measurement fall back to shots unchanged.
+/// count must be nonnegative; zero skips preparation and budget validation.
+/// max_bytes has basis_zero's raw-state contract. The cumulative table
+/// reuses amplitude storage; circuit/results and allocator overhead are
+/// additional. No fusion or normalization repair is implicit.
+@noblock pub fn (c: Circuit) sample_shots(count: int, seed: u64, max_bytes: int) -> List[int] {
+    if count < 0 { panic("quantum: shot count must be nonnegative") }
+    if count == 0 { return [int][] }
+    let first = c.terminal_start() or return c.shots(count, seed, max_bytes)
+    let mut state = basis_zero(c.n, max_bytes)
+    for i in 0..first {
+        match c.ops[i] {
+            Apply(g, target, mask) => state.apply_masked(g, target, mask)
+            _                      => { }
+        }
+    }
+    let (total, last) = cumulative_mass(&state)
+    let mut rng = random.seed(seed)
+    let mut results = List[int].with_capacity(count)
+    for _ in 0..count {
+        let basis = sample_basis(state.amplitudes[..], total, last, rng.float())
+        let mut result: int = 0
+        for i in first..c.ops.len() {
+            match c.ops[i] {
+                Measure(target, bit) => {
+                    let mask = (1 as int) << bit
+                    if basis & ((1 as int) << target) != 0 { result |= mask } else { result &= ~mask }
+                }
+                _                    => { }
+            }
+        }
+        results.push(result)
+    }
+    return results
+}

@@ -74,7 +74,7 @@ func (e *effectsPass) traps(ef *effectFunc) {
 			ef.trap(x.At, "sends on a channel, which panics if it is closed", "send from a function that is not @nopanic")
 		case *ast.SelectorExpr:
 			if sel := c.info.Selections[x]; sel != nil && sel.Kind == SelField && sel.Derefs > 0 && isRefMut(sel.Recv) {
-				ef.trap(x.At, fmt.Sprintf("reaches %s through a ref mut handle, whose borrow count panics on a conflict", exprString(x)),
+				ef.trap(x.At, fmt.Sprintf("reaches %s through a shared handle, whose borrow count panics on a conflict", exprString(x)),
 					"pass the value to a mut parameter, and reach it there")
 			}
 		}
@@ -180,7 +180,7 @@ func (e *effectsPass) trapCall(ef *effectFunc, x *ast.CallExpr) {
 		ef.trap(x.At, fmt.Sprintf("converts %s to %s, which traps when it does not fit", operandText(ci.Args[0]), to), fix)
 	}
 	if ci.Derefs > 0 && ci.Recv != nil && isRefMut(c.info.Types[ci.Recv]) {
-		ef.trap(x.At, fmt.Sprintf("calls a method through the ref mut handle %s, whose borrow count panics on a conflict", exprString(ci.Recv)),
+		ef.trap(x.At, fmt.Sprintf("calls a method through the shared handle %s, whose borrow count panics on a conflict", exprString(ci.Recv)),
 			"pass the value to a mut parameter, and call it there")
 	}
 }

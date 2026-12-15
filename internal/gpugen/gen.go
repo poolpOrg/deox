@@ -927,6 +927,11 @@ func (g *gen) exprAs(e ast.Expr, want types.Type) uint32 {
 func (g *gen) expr(e ast.Expr) uint32 {
 	want := g.want
 	g.want = nil
+	// No value a kernel computes holds a secret, which the checker
+	// refuses its code (#1636): a hole there fails the build here.
+	if t := g.info.Types[e]; t != nil && checker.KernelValueSecret(t) {
+		refuse("internal: a value of type %s, which holds a secret, in the kernel %s's code, which the checker refuses a kernel (#1636)", t, g.kernel.Name())
+	}
 	if t := g.info.Types[e]; t != nil {
 		if untyped(t) {
 			t = want

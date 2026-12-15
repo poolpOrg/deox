@@ -189,7 +189,7 @@ fn nearest[T: numeric](n: T, d: T) -> T {
 }
 
 /// Both parts times k, which is `a * k` and `k * a`.
-pub fn (a: Complex[T]) scale(k: T) -> Complex[T] => Complex[T]{ re: a.re * k, im: a.im * k }
+@noalloc @noblock pub fn (a: Complex[T]) scale(k: T) -> Complex[T] => Complex[T]{ re: a.re * k, im: a.im * k }
 
 /// Both parts divided by k, which is `a / k`, where T is a field: over
 /// an integer type the parts would truncate, which div_round by of(k,

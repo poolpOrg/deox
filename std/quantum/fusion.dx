@@ -1,0 +1,48 @@
+// Matrix composition is after * before, including its global phase.
+fn compose_gates(after: Gate, before: Gate) -> Gate {
+    let (a, c) = after.apply_pair(before.a, before.c)
+    let (b, d) = after.apply_pair(before.b, before.d)
+    return Gate{ a: a, b: b, c: c, d: d }
+}
+
+/// A new circuit with adjacent gates on the same target and identical
+/// controls composed in execution order. Measurements, reset, conditions
+/// and changes of target/controls are barriers. Groups contain at most
+/// 32 original gates; a product failing normal gate validation is not
+/// fused. Preserves global phase and register widths, not floating-point
+/// evaluation order or exact seeded outcomes near probability boundaries.
+/// Execution never applies this optimization implicitly.
+@noblock pub fn (c: Circuit) fused() -> Circuit {
+    let mut out = circuit(c.n, c.bits)
+    let mut group: int = 0
+    for op in c.ops {
+        match op {
+            Apply(g, target, mask) => {
+                if group > 0 && group < 32 {
+                    let last = out.ops.len() - 1
+                    match out.ops[last] {
+                        Apply(previous, wire, controls) => {
+                            if wire == target && controls == mask {
+                                let product = compose_gates(g, previous)
+                                if product.is_unitary(1e-12) {
+                                    out.ops[last] = Operation.Apply(product, target, mask)
+                                    group += 1
+                                    continue
+                                }
+                            }
+                        }
+                        _ => { }
+                    }
+                }
+                out.ops.push(op)
+                group = 1
+            }
+            _                      => { out.ops.push(op); group = 0 }
+        }
+    }
+    return out
+}
+
+/// Fuse adjacent gates while retaining the gate-only capability. See
+/// Circuit.fused for numerical limits and barriers.
+@noblock pub fn (u: Unitary) fused() -> Unitary => Unitary{ body: u.body.fused() }

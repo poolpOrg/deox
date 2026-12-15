@@ -18,7 +18,7 @@ let global_node = shared Node{ v: 1 }  // ERROR "Make it a sync.Frozen if it is 
 
 fn shared_inside() {
     let h = shared Node{ v: 2 }
-    let f = sync.frozen(h)  // ERROR "ref mut Node does not satisfy shareable"
+    let f = sync.frozen(h)  // ERROR "shared Node does not satisfy shareable"
 }
 
 // get() lends the value for as long as f is: not past its last copy.

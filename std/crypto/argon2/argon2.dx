@@ -59,6 +59,14 @@
 // not: the password, the salt, the secret and the tag, which are
 // strings and immutable, and the BLAKE2b states that absorbed them,
 // which are copies on the stack.
+//
+// Gap, found on 2026-12-15 (#1797, fix in progress): with parallelism
+// above one, each lane runs as a task whose frames hold no secret, so
+// no scrub reaches its stack, and the words `permute` spills there,
+// blocks derived from the password, go back to the pool of task stacks
+// with it: a task started afterwards found the whole last 1 KiB block
+// on the C backend's fast build, 3 pieces of it under LLVM, none on
+// the C backend's -O build. With one lane, nothing is left.
 import "crypto/blake2"
 import "crypto/subtle"
 

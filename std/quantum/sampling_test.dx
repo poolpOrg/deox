@@ -1,0 +1,96 @@
+import "math"
+
+@test fn terminal_sampling_correlations_and_seed() {
+    let mut c = circuit(3, 4)
+    c.apply(ry(0.9), 0)
+    c.apply(h(), 1)
+    c.controlled(x(), 0, 2)
+    c.apply(rz(0.3), 2)
+    c.measure(2, 0)
+    c.measure(0, 1)
+    c.measure(2, 2)
+    c.measure(1, 0)  // overwrite the first classical bit
+    c.measure(0, 1)  // repeated measurement of the same wire
+    let samples = c.sample_shots(8192, 19, 128)
+    assert(samples == c.sample_shots(8192, 19, 128), "reproducible stream")
+    let reference = c.shots(8192, 31, 128)
+    let p = math.sin(0.45) * math.sin(0.45)
+    for batch in [samples, reference] {
+        let mut counts = [0, 0, 0, 0, 0, 0, 0, 0]
+        for value in batch {
+            assert(value == 0 || value == 1 || value == 6 || value == 7, "correlations, overwrites and unwritten bits")
+            counts[value] += 1
+        }
+        for value in [0, 1, 6, 7] {
+            let expected = if value < 2 { (1.0 - p) / 2.0 } else { p / 2.0 }
+            assert(math.abs(counts[value] as float / 8192.0 - expected) < 0.02, "analytic marginal probability")
+        }
+    }
+}
+
+@test fn terminal_sampling_empty_partial_and_certain() {
+    let mut c = circuit(2, 3)
+    c.apply(x(), 1)
+    assert(c.sample_shots(0, 0, -1).len() == 0, "zero shots need no budget")
+    for value in c.sample_shots(16, 2, 64) { assert(value == 0, "no implicit measurement") }
+    c.measure(1, 2)
+    for value in c.sample_shots(16, 2, 64) { assert(value == 4, "partial readout, untouched wires/bits") }
+    let mut zero = circuit(2, 2)
+    zero.measure(0, 0)
+    zero.measure(1, 1)
+    for value in zero.sample_shots(16, 2, 64) { assert(value == 0, "certain zero") }
+}
+
+@test fn terminal_sampling_cdf_boundaries() {
+    let cdf = [real(0.0), real(0.25), real(0.25), real(1.0), real(1.0)]
+    assert(sample_basis(cdf[..], 1.0, 3, 0.0) == 1, "skip leading zero")
+    assert(sample_basis(cdf[..], 1.0, 3, 0.249) == 1, "below split")
+    assert(sample_basis(cdf[..], 1.0, 3, 0.25) == 3, "strict upper bound skips interior zero")
+    assert(sample_basis(cdf[..], 1.0, 3, 0.999) == 3, "skip trailing zero")
+    assert(sample_basis(cdf[..], 1.0, 3, 1.0) == 3, "rounded endpoint guard")
+    let scaled = [real(0.0), real(0.5), real(0.5), real(2.0)]
+    assert(sample_basis(scaled[..], 2.0, 3, 0.25) == 3, "sample scales by total mass")
+}
+
+@test fn dynamic_sampling_preserves_reference_stream() {
+    for mode in 0..4 {
+        let mut c = circuit(2, 2)
+        c.apply(h(), 0)
+        if mode == 0 { c.reset(0) }
+        if mode == 1 { c.if_apply(x(), 1, 0, false) }
+        c.measure(0, 0)
+        if mode == 2 { c.apply(h(), 0) }
+        if mode == 3 { c.reset(1) }
+        c.measure(0, 1)
+        assert(c.terminal_start() == None, "dynamic path detected")
+        for seed in 0..8 {
+            assert(c.sample_shots(32, seed as u64, 64) == c.shots(32, seed as u64, 64), "fallback preserves exact seeded outcomes")
+        }
+    }
+}
+
+@test fn fused_terminal_sampling_known_distribution() {
+    let mut c = circuit(2, 2)
+    c.apply(ry(0.2), 0)
+    c.apply(ry(0.3), 0)
+    c.controlled(x(), 0, 1)
+    c.measure(0, 0)
+    c.measure(1, 1)
+    let results = c.fused().sample_shots(4096, 1, 64)
+    let mut ones: int = 0
+    for result in results { assert(result == 0 || result == 3, "Bell-like correlation"); if result == 3 { ones += 1 } }
+    assert(math.abs(ones as float / 4096.0 - math.sin(0.25) * math.sin(0.25)) < 0.02, "composed angle distribution")
+}
+
+fn sampling_benchmark(n: int, fast: bool) {
+    let mut c = circuit(12, 12)
+    for q in 0..12 { c.apply(ry(0.7), q); c.apply(rz(0.3), q) }
+    for q in 0..12 { c.measure(q, q) }
+    for _ in 0..n {
+        let results = if fast { c.sample_shots(256, 9, 65536) } else { c.shots(256, 9, 65536) }
+        assert(results.len() == 256 && results[0] >= 0, "observable samples")
+    }
+}
+
+@bench fn shots_repeated(n: int) => sampling_benchmark(n, false)
+@bench fn shots_terminal(n: int) => sampling_benchmark(n, true)

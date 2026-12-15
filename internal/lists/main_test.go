@@ -42,6 +42,21 @@ func TestListsAreCurrent(t *testing.T) {
 	}
 }
 
+// TestListsCanBeMade holds every pull request to what the lists are made
+// from, though not to the lists themselves (TestListsAreCurrent, which
+// skips on a pull request): each sketch and package the lists would
+// show has what its row needs, its title, its Issue and Status lines,
+// its package overview, so that the lists written after the merge
+// cannot fail on the change.
+func TestListsCanBeMade(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, s := range sections {
+		if _, err := s.make(root); err != nil {
+			t.Errorf("%s's %s section cannot be made: %v", s.file, s.name, err)
+		}
+	}
+}
+
 // firstDifference shows the first line where two sections part.
 func firstDifference(have, want string) string {
 	h, w := strings.Split(have, "\n"), strings.Split(want, "\n")

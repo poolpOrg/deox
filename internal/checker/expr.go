@@ -1172,7 +1172,9 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		}
 		if isHandle(t) {
 			kw := "ref"
-			if e.Mut {
+			if e.Shared {
+				kw = "shared"
+			} else if e.Mut {
 				kw = "ref mut"
 			}
 			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
@@ -3177,7 +3179,7 @@ func (c *Checker) useIndexMut(x *ast.IndexExpr, read *ast.CallExpr, what string)
 		return false
 	}
 	if r, ok := rt.(*types.Ref); ok && !r.Mut {
-		c.errorf(x.At, "cannot change %s through ref %s: index_mut takes its receiver by mut and the object is immutable; use ref mut for a mutable object", written, r.Elem)
+		c.errorf(x.At, "cannot change %s through ref %s: index_mut takes its receiver by mut and the object is immutable; use shared for a mutable object", written, r.Elem)
 		return false
 	}
 	sig := *m.sig
@@ -5373,7 +5375,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 			for _, p := range a.places {
 				for _, q := range b.places {
 					if (q.depth > p.depth || q.deep) && p.conflicts(q) {
-						c.errorf(b.pos, "this operand points into the object behind %s, and the call is also given that ref mut handle, through which it may change the object; pass a .copy() of what is read here", p)
+						c.errorf(b.pos, "this operand points into the object behind %s, and the call is also given that shared handle, through which it may change the object; pass a .copy() of what is read here", p)
 						return
 					}
 				}
@@ -5692,7 +5694,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 	}
 	if callee.method != nil && callee.method.derefs > 0 && recv.Mode != ast.Borrow {
 		if r, ok := x.typ.(*types.Ref); ok && !r.Mut && recv.Mode == ast.Mut {
-			c.errorf(x.pos, "cannot call a mut method through ref %s; the object is immutable. Use ref mut for a mutable object", r.Elem)
+			c.errorf(x.pos, "cannot call a mut method through ref %s; the object is immutable. Use shared for a mutable object", r.Elem)
 			return
 		}
 		if recv.Mode == ast.Own {
