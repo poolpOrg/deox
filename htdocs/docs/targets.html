@@ -591,6 +591,10 @@ later.</li>
 <code>rv64imac</code> boards without floats would need the <code>lp64</code> convention
 and a soft-float library, a second target.</li>
 </ul>
+<p>The LLVM backend emits layout assertions for enum payloads in variant-name
+order. Repeated generation of the same checked package produces the same C
+text, including these assertions; their order is covered alongside the C
+backend by <code>TestLayoutOutputStable</code>.</p>
 </main>
 </div>
 
