@@ -285,8 +285,8 @@ the <code>macos-frames</code> CI job until individually resolved. On macOS arm64
 C closure-argument probe leaves 59 live words (#1837), and the LLVM
 foreign-export probe leaves 59 dead words (#1838); the latter still
 needs attribution between the C caller and the generated wrapper.
-Keyed BLAKE2 also leaves message pieces in C fast builds (#1836),
-with no key or state pieces observed in those rows. A freestanding host that goes on after a panic keeps the dead
+Keyed BLAKE2's C fast message residue (#1836) is addressed by secret
+compression blocks, described below. A freestanding host that goes on after a panic keeps the dead
 frames of the functions the panic left, which never returned and so
 were never scrubbed, unless it calls <code>dx_panic_scrub</code> where control
 comes back (docs/freestanding.md): on 2026-12-14 a holder that
@@ -357,10 +357,18 @@ pieces after a keyed BLAKE2s, on both backends, fast and release.
 A keyed hasher is now a <code>Keyed2b</code> or a <code>Keyed2s</code> (<code>new_b_keyed</code>,
 <code>new_s_keyed</code>, <code>new_b_keyed_with</code>, <code>new_s_keyed_with</code>): its state is
 secret storage, moves and is never copied, and is wiped where it ends;
-<code>new_b_with</code> and <code>new_s_with</code> refuse a key. The unkeyed hashers are
-unchanged and stay copyable for <code>hmac</code> and the package-level values.
+<code>new_b_with</code> and <code>new_s_with</code> refuse a key. The unkeyed hashers
+stay copyable for <code>hmac</code> and the package-level values.
 <code>TestBlake2Heap</code> (internal/cgen) and blake2's frame test in
-<code>TestCryptoFrames</code> hold it.</p>
+<code>TestCryptoFrames</code> hold it. The compression blocks are also private
+structs with secret word storage (#1836). Keeping only the outer keyed
+hasher secret left the shared compression helpers unmarked: clang's
+C fast build retained message blocks in temporary stack copies.
+The block types bring those helpers and their temporaries into the
+existing scrub, for both keyed and plain hashing. Native frame tests
+cover string and byte updates around both block sizes on both backends;
+these byte-pattern scans are evidence for those paths, not a proof of
+erasure of every derived value.</p>
 <p>What is wiped, since the keyed types moved, as #1221 moved ChaCha20's,
 Poly1305's and HPKE's: <code>aes.Cipher</code>, <code>aesgcm.Cipher</code>, <code>hmac.Mac</code> and <code>sha3.Kmac</code>
 each have a drop, so each moves and is never copied, and each is
