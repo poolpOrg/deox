@@ -9,7 +9,7 @@
 # test that skips is one not yet ported, and its reason is in its row.
 #
 #   scripts/ci-macos-frames.sh
-#   MACOS_FRAMES_REQUIRED='TestStackScrub#1801 TestAesGcmFrames#1802'
+#   MACOS_FRAMES_REQUIRED='TestSecretWipe#1822 TestStackScrub#1822'
 #
 # Exits 1 when a required test did not pass, or when a package's tests
 # did not build; 0 otherwise, whatever the findings.
