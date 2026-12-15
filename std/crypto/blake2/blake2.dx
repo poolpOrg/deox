@@ -13,6 +13,10 @@
 //
 //   let tag = blake2.keyed_b(key, msg, 32)?      // a MAC
 //
+//   let mut m = blake2.new_b_keyed(key, 32)?     // a MAC fed in pieces
+//   m.update(chunk)
+//   let tag = m.sum()
+//
 //   let mut p = blake2.params(32)
 //   p.person = "my app v1"
 //   let mut h = blake2.new_b_with(p)?
@@ -44,10 +48,13 @@
 // control flow and memory access depend on the lengths of the input
 // and of the key and never on their bytes: the function is additions,
 // rotations and xors of words, with no table indexed by data and no
-// branch on data. The one-shot keyed functions wipe their hasher,
-// which holds the key, before they return; a hasher a program keeps
-// is its own to erase, with `subtle.wipe(&h)`, and the key string
-// itself is never wiped.
+// branch on data. A keyed hasher is a `Keyed2b` or a `Keyed2s` of its
+// own, made by `new_b_keyed` and `new_s_keyed` or, with a salt and a
+// personalisation, `new_b_keyed_with` and `new_s_keyed_with`: its state,
+// the key's block and what it chains into, is secret storage, which
+// moves and is never copied, and is wiped where it ends, once its drop
+// has run (#1794). `new_b_with` and `new_s_with` make plain hashes and
+// refuse a key. The key string itself is never wiped.
 import "encoding/hex"
 import "io"
 import "crypto/subtle"
@@ -80,6 +87,10 @@ pub enum Error {
     /// A personalisation of `got` bytes, where the function takes at
     /// most `max`.
     PersonLength(got: int, max: int)
+    /// A key given to `new_b_with` or `new_s_with`, which make plain
+    /// hashes: a keyed hash is made by `new_b_keyed_with` or
+    /// `new_s_keyed_with`, whose state is wiped (#1794).
+    Keyed
 }
 
 /// The error as one line.
@@ -89,12 +100,14 @@ pub fn (e: Error) message() -> string {
         KeyLength(got, max)    => f"blake2: a key of {got} bytes, where at most {max} are taken"
         SaltLength(got, max)   => f"blake2: a salt of {got} bytes, where at most {max} are taken"
         PersonLength(got, max) => f"blake2: a personalisation of {got} bytes, where at most {max} are taken"
+        Keyed                  => "blake2: a key is given to new_b_keyed_with or new_s_keyed_with, whose hasher is wiped, not to new_b_with or new_s_with"
     }
 }
 
 /// Everything a BLAKE2 hash can be given besides its input. `params(n)`
 /// makes one for a plain hash of n bytes; set the fields that are
-/// wanted and pass it to `new_b_with` or `new_s_with`.
+/// wanted and pass it to `new_b_with` or `new_s_with`, or, with a key,
+/// to `new_b_keyed_with` or `new_s_keyed_with`.
 pub struct Params {
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
@@ -1407,17 +1420,26 @@ fn start_b(n: int, key: string, salt: string, person: string) -> Blake2b {
 pub fn new_b(n: int) -> Blake2b! => new_b_with(params(n))
 
 /// A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
-/// bytes under a key of 1 to 64 bytes. An empty key gives the plain
-/// hash.
-pub fn new_b_keyed(key: string, n: int) -> Blake2b! {
-    return new_b_with(Params{ size: n, key: key, salt: "", person: "" })
+/// bytes under a key of 1 to 64 bytes, its state wiped where it ends.
+/// An empty key gives the plain hash.
+pub fn new_b_keyed(key: string, n: int) -> Keyed2b! {
+    return new_b_keyed_with(Params{ size: n, key: key, salt: "", person: "" })
+}
+
+/// A fresh keyed BLAKE2b hasher from all of its parameters, the key
+/// among them; one out of range is an error.
+pub fn new_b_keyed_with(p: Params) -> Keyed2b! {
+    check(p, digest_size_b, key_size_b, salt_size_b)?
+    return Ok(Keyed2b{ h: start_b(p.size, p.key, p.salt, p.person) })
 }
 
 /// A fresh BLAKE2b hasher from all of its parameters; one out of
-/// range is an error.
+/// range is an error, and so is a key: a keyed hasher holds the key's
+/// block, and is made by `new_b_keyed_with`, whose state is wiped.
 pub fn new_b_with(p: Params) -> Blake2b! {
     check(p, digest_size_b, key_size_b, salt_size_b)?
-    return Ok(start_b(p.size, p.key, p.salt, p.person))
+    if p.key.len() > 0 { return Err(Keyed) }
+    return Ok(start_b(p.size, "", p.salt, p.person))
 }
 
 /// BLAKE2b-512 as a value, for the functions that take any hash:
@@ -1468,9 +1490,7 @@ pub fn sum_b_len(data: string, n: int) -> string! {
 pub fn keyed_b(key: string, data: string, n: int) -> string! {
     let mut h = new_b_keyed(key, n)?
     h.update(data)
-    let tag = h.sum()
-    subtle.wipe(&h)
-    return Ok(tag)
+    return Ok(h.sum())
 }
 
 /// Feeds data to the hash.
@@ -1577,6 +1597,51 @@ pub fn (h: Blake2b) block_size() -> int => block_size_b
 
 /// The size in bytes of the digest `sum` returns.
 pub fn (h: Blake2b) digest_size() -> int => h.out
+
+/// A keyed BLAKE2b hash in progress, a MAC (`new_b_keyed`). Its state,
+/// the key's block and what it chains into, is secret storage: it moves
+/// and is never copied, and it is wiped where it ends, once its drop has
+/// run (SPEC §4.6, #1794). A plain hash is a `Blake2b`.
+pub struct Keyed2b {
+    @secret
+    h: Blake2b
+}
+
+// A drop of its own: a Keyed2b moves, and is never copied, so its keyed
+// state lies in one place, where it is wiped once the drop has run.
+fn (k: own Keyed2b) drop() { }
+
+/// The MAC as text: its name alone, never its state.
+pub fn (k: Keyed2b) format() -> string => "blake2.Keyed2b{…}"
+
+/// Feeds data to the MAC.
+pub fn (k: mut Keyed2b) update(data: string) => k.h.update(data)
+
+/// Feeds the bytes of an array or of a slice to the MAC.
+pub fn (k: mut Keyed2b) update_bytes(data: []u8) => k.h.update_bytes(data)
+
+/// update, as the io.Writer interface spells it.
+pub fn (k: mut Keyed2b) write(data: string) -> Result[(), io.Error] {
+    k.h.update(data)
+    return Ok
+}
+
+/// The tag of everything fed so far, as raw bytes of the length the
+/// MAC was made with. The MAC is unchanged and can take more.
+pub fn (k: Keyed2b) sum() -> string => k.h.sum()
+
+/// Writes the tag of everything fed so far to the front of out and
+/// leaves the rest of out as it was. The MAC is unchanged.
+pub fn (k: Keyed2b) sum_into(out: mut [64]u8) => k.h.sum_into(&out)
+
+/// sum in lowercase hex.
+pub fn (k: Keyed2b) hex_sum() -> string => k.h.hex_sum()
+
+/// The size in bytes of the blocks this hash works on.
+pub fn (k: Keyed2b) block_size() -> int => block_size_b
+
+/// The size in bytes of the tag `sum` returns.
+pub fn (k: Keyed2b) digest_size() -> int => k.h.out
 
 // ---------------------------------------------------------------- BLAKE2s
 
@@ -2658,17 +2723,26 @@ fn start_s(n: int, key: string, salt: string, person: string) -> Blake2s {
 pub fn new_s(n: int) -> Blake2s! => new_s_with(params(n))
 
 /// A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
-/// bytes under a key of 1 to 32 bytes. An empty key gives the plain
-/// hash.
-pub fn new_s_keyed(key: string, n: int) -> Blake2s! {
-    return new_s_with(Params{ size: n, key: key, salt: "", person: "" })
+/// bytes under a key of 1 to 32 bytes, its state wiped where it ends.
+/// An empty key gives the plain hash.
+pub fn new_s_keyed(key: string, n: int) -> Keyed2s! {
+    return new_s_keyed_with(Params{ size: n, key: key, salt: "", person: "" })
+}
+
+/// A fresh keyed BLAKE2s hasher from all of its parameters, the key
+/// among them; one out of range is an error.
+pub fn new_s_keyed_with(p: Params) -> Keyed2s! {
+    check(p, digest_size_s, key_size_s, salt_size_s)?
+    return Ok(Keyed2s{ h: start_s(p.size, p.key, p.salt, p.person) })
 }
 
 /// A fresh BLAKE2s hasher from all of its parameters; one out of
-/// range is an error.
+/// range is an error, and so is a key: a keyed hasher holds the key's
+/// block, and is made by `new_s_keyed_with`, whose state is wiped.
 pub fn new_s_with(p: Params) -> Blake2s! {
     check(p, digest_size_s, key_size_s, salt_size_s)?
-    return Ok(start_s(p.size, p.key, p.salt, p.person))
+    if p.key.len() > 0 { return Err(Keyed) }
+    return Ok(start_s(p.size, "", p.salt, p.person))
 }
 
 /// BLAKE2s-256 as a value, for the functions that take any hash.
@@ -2701,9 +2775,7 @@ pub fn sum_s_len(data: string, n: int) -> string! {
 pub fn keyed_s(key: string, data: string, n: int) -> string! {
     let mut h = new_s_keyed(key, n)?
     h.update(data)
-    let tag = h.sum()
-    subtle.wipe(&h)
-    return Ok(tag)
+    return Ok(h.sum())
 }
 
 /// Feeds data to the hash.
@@ -2806,3 +2878,48 @@ pub fn (h: Blake2s) block_size() -> int => block_size_s
 
 /// The size in bytes of the digest `sum` returns.
 pub fn (h: Blake2s) digest_size() -> int => h.out
+
+/// A keyed BLAKE2s hash in progress, a MAC (`new_s_keyed`). Its state,
+/// the key's block and what it chains into, is secret storage: it moves
+/// and is never copied, and it is wiped where it ends, once its drop has
+/// run (SPEC §4.6, #1794). A plain hash is a `Blake2s`.
+pub struct Keyed2s {
+    @secret
+    h: Blake2s
+}
+
+// A drop of its own: a Keyed2s moves, and is never copied, so its keyed
+// state lies in one place, where it is wiped once the drop has run.
+fn (k: own Keyed2s) drop() { }
+
+/// The MAC as text: its name alone, never its state.
+pub fn (k: Keyed2s) format() -> string => "blake2.Keyed2s{…}"
+
+/// Feeds data to the MAC.
+pub fn (k: mut Keyed2s) update(data: string) => k.h.update(data)
+
+/// Feeds the bytes of an array or of a slice to the MAC.
+pub fn (k: mut Keyed2s) update_bytes(data: []u8) => k.h.update_bytes(data)
+
+/// update, as the io.Writer interface spells it.
+pub fn (k: mut Keyed2s) write(data: string) -> Result[(), io.Error] {
+    k.h.update(data)
+    return Ok
+}
+
+/// The tag of everything fed so far, as raw bytes of the length the
+/// MAC was made with. The MAC is unchanged and can take more.
+pub fn (k: Keyed2s) sum() -> string => k.h.sum()
+
+/// Writes the tag of everything fed so far to the front of out and
+/// leaves the rest of out as it was. The MAC is unchanged.
+pub fn (k: Keyed2s) sum_into(out: mut [64]u8) => k.h.sum_into(&out)
+
+/// sum in lowercase hex.
+pub fn (k: Keyed2s) hex_sum() -> string => k.h.hex_sum()
+
+/// The size in bytes of the blocks this hash works on.
+pub fn (k: Keyed2s) block_size() -> int => block_size_s
+
+/// The size in bytes of the tag `sum` returns.
+pub fn (k: Keyed2s) digest_size() -> int => k.h.out

@@ -1,0 +1,37 @@
+// The program TestBlake2Heap runs under the allocator shim
+// (testdata/heapscan.c): `blake2_heap WHAT`, where WHAT is none (the
+// key string alone), keyed_b or keyed_s (a keyed hasher made with the
+// marker as its key, kept in a List, and dropped with it), or plain (a
+// plain BLAKE2b fed the marker, kept in a List and dropped: the
+// control, whose block holds the marker). A keyed hasher's state, the
+// key's block, is secret storage wiped where it ends (#1794), so a List
+// of them gives back no block that holds the key.
+import "crypto/blake2"
+import "os"
+import "strings"
+
+fn main() {
+    let what = os.args()[1]
+    let key = strings.repeat("PLAINTEXT-MARKER", 4)
+    if what == "keyed_b" {
+        let mut l: List[blake2.Keyed2b] = []
+        l.push(blake2.new_b_keyed(key, 32) or panic("keyed BLAKE2b"))
+        l.push(blake2.new_b_keyed(key, 64) or panic("keyed BLAKE2b"))
+        println(f"{what} {l.len()}")
+    }
+    if what == "keyed_s" {
+        let mut l: List[blake2.Keyed2s] = []
+        l.push(blake2.new_s_keyed(key[..32], 32) or panic("keyed BLAKE2s"))
+        l.push(blake2.new_s_keyed(key[..32], 16) or panic("keyed BLAKE2s"))
+        println(f"{what} {l.len()}")
+    }
+    if what == "plain" {
+        let mut h = blake2.new_b(32) or panic("BLAKE2b")
+        h.update(key)
+        let mut l: List[blake2.Blake2b] = []
+        l.push(h)
+        l.push(h)
+        println(f"{what} {l.len()}")
+    }
+    if what == "none" { println(f"{what} {key.len()}") }
+}

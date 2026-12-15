@@ -36,6 +36,8 @@ var cryptoFrames = []struct {
 	{"pbkdf2", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, true},
 	{"x25519", 1, []string{"", "-adx,-bmi2", "none"}, true},
 	{"ed25519", 2, []string{"", "-adx,-bmi2", "none"}, true},
+	// Portable code alone: one path (#1794).
+	{"blake2", 8, []string{""}, true},
 }
 
 // TestCryptoFrames runs the frame tests of the cryptography other than
@@ -52,7 +54,7 @@ var cryptoFrames = []struct {
 // compiler is $CC, else cc: a cc first on PATH names clang.
 func TestCryptoFrames(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds eight packages' tests up to sixteen times each")
+		t.Skip("builds nine packages' tests up to sixteen times each")
 	}
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		t.Skip("the read below a call is of linux/amd64 and linux/arm64")

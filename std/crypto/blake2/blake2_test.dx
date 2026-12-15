@@ -17,8 +17,19 @@ fn input(n: int) -> string {
 
 let big_size: int = 3 * 1024 * 1024 + 17
 
-// Either of the two functions, with all of its parameters.
+// Either of the two functions, with all of its parameters: keyed
+// through the keyed hashers, whose state is wiped, and plain otherwise.
 fn digest(variant: string, p: Params, data: string) -> string {
+    if p.key.len() > 0 {
+        if variant == "b" {
+            let mut k = new_b_keyed_with(p) or panic("keyed BLAKE2b parameters in range")
+            k.update(data)
+            return k.sum()
+        }
+        let mut k = new_s_keyed_with(p) or panic("keyed BLAKE2s parameters in range")
+        k.update(data)
+        return k.sum()
+    }
     if variant == "b" {
         let mut h = new_b_with(p) or panic("BLAKE2b parameters in range")
         h.update(data)
@@ -214,6 +225,12 @@ fn refused[T](r: T!, want: string) -> bool {
     assert(refused(new_s_with(p), "personalisation of 9"), "the personalisation of BLAKE2s")
     p.person = long[..17]
     assert(refused(new_b_with(p), "personalisation of 17"), "the personalisation of BLAKE2b")
+    // A key goes through the keyed hashers, whose state is wiped
+    // (#1794): the plain ones refuse it.
+    let mut kp = params(32)
+    kp.key = "a key"
+    assert(refused(new_b_with(kp), "a key is given to new_b_keyed_with") && refused(new_s_with(kp), "a key is given to new_b_keyed_with"), "a key to a plain hasher")
+    assert((new_b_keyed_with(kp) or panic("keyed")).sum() == (keyed_b("a key", "", 32) or "x"), "new_b_keyed_with is keyed_b")
     assert(!refused(new_b(1), "") && !refused(new_b(64), "") && !refused(new_s(32), ""), "the edges are in range")
 }
 
@@ -321,4 +338,19 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
 @bench fn blake2b_64_bytes(n: int) {
     let data = strings.repeat("x", 64)
     for _ in 0..n { discard sum_b(data) }
+}
+
+// The keyed MAC takes the same time whatever its key (deox test -ct):
+// a fixed message, the key the secret class, at the longest key each
+// function takes, BLAKE2b's 64 bytes and BLAKE2s's 32 (#1794).
+@ct_test(64)
+fn keyed_b_takes_the_same_time_whatever_the_key(key: string) -> ()! {
+    discard keyed_b(key, "a fixed message of a few words, longer than one block of BLAKE2s, and BLAKE2b's one and a half: some 190 bytes, which is enough", 32)?
+    return Ok
+}
+
+@ct_test(32)
+fn keyed_s_takes_the_same_time_whatever_the_key(key: string) -> ()! {
+    discard keyed_s(key, "a fixed message of a few words, longer than one block of BLAKE2s, and BLAKE2b's one and a half: some 190 bytes, which is enough", 32)?
+    return Ok
 }

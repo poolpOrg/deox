@@ -4507,7 +4507,8 @@ the bytes a view covers (`&key[..]`, `&block[16..32]`) with zeros through a
 runtime builtin (explicit_bzero, or memset through a volatile pointer)
 that no compiler may drop; the password hashes wipe their memory and
 working blocks with it, `hmac` and `pbkdf2` the padded key and their
-blocks, and the keyed BLAKE2 one-shots their hasher. A string, a
+blocks, and keyed BLAKE2's hashers (`Keyed2b`, `Keyed2s`) are secret
+storage, wiped where they end. A string, a
 `bytes` or a List is wiped only when its buffer is its own: `wipe` of
 one whose buffer is shared with a copy panics, since the copies would
 keep the secret, and a program keeps secrets in a `Secret[T]` array or
