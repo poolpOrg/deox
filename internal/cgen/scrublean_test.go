@@ -91,6 +91,12 @@ func TestScrubLeanFrames(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if (b.backend == "llvm" || b.free) && !clangTargets(tg.Triple()) {
+					// Apple's clang has no RISC-V backend (#1822): the
+					// build is the cross target's, not this host's.
+					t.Logf("%s %s: this clang cannot build for %s, not measured", file, b.target, tg.Triple())
+					continue
+				}
 				cfg.Target = tg
 			}
 			info, errs := checker.Check(cfg, file, src)
@@ -225,4 +231,13 @@ func TestScrubLeanFrames(t *testing.T) {
 		}
 	}
 	t.Logf("the least room left under the slack at -O0: %d bytes, %s", least, leastAt)
+}
+
+// clangTargets reports whether clang compiles for the triple: a clang
+// is built with the backends its maker chose, and Apple's has no
+// RISC-V one (#1822).
+func clangTargets(triple string) bool {
+	cmd := exec.Command("clang", "--target="+triple, "-x", "c", "-c", "-o", os.DevNull, "-")
+	cmd.Stdin = strings.NewReader("int x;\n")
+	return cmd.Run() == nil
 }
