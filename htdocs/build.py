@@ -42,6 +42,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HTDOCS = os.path.join(ROOT, "htdocs")
@@ -718,6 +719,17 @@ def page_programs():
     return out
 
 
+def wasm_checks(site, paths):
+    """{path: whether `deox check -target wasi/wasm32 path` passes}, the
+    checks run side by side: one at a time they were 19 of build.py's
+    20 seconds (214 of them, 15 December)."""
+    def one(path):
+        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", path], cwd=ROOT, capture_output=True, text=True)
+        return r.returncode == 0
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        return dict(zip(paths, pool.map(one, paths)))
+
+
 def build_examples(site):
     """examples/index.json: what the playground offers, whether each
     program builds for the browser (wasi/wasm32), and its preset."""
@@ -739,13 +751,14 @@ def build_examples(site):
                  if n.endswith(".dx") and not n.endswith("_refused.dx")]
     docs = doc_programs()
     programs += list(docs)
+    exercises = doc_exercises()
+    wasm = wasm_checks(site, programs + list(pages) + list(exercises))
     index = []
     for path in programs:
-        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", path], cwd=ROOT, capture_output=True, text=True)
         name = os.path.basename(path)[:-3]
         file = path[len("htdocs/"):] if path.startswith("htdocs/") else path
         entry = {"name": name, "file": file, "title": first_comment(os.path.join(ROOT, path)),
-                 "wasm": r.returncode == 0, "kind": "snippet" if path.startswith("htdocs/") else "example"}
+                 "wasm": wasm[path], "kind": "snippet" if path.startswith("htdocs/") else "example"}
         if path in docs:
             d = docs[path]
             entry.update(title=d["title"], kind="doc")
@@ -775,9 +788,8 @@ def build_examples(site):
         # A page program is built as a package (deox web DIR) and sent
         # whole: its entry is the directory, and each of its files
         # opens it, at that file's tab.
-        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", d], cwd=ROOT, capture_output=True, text=True)
         entry = {"name": os.path.basename(d), "file": d, "files": members, "title": first_comment(os.path.join(ROOT, members[0])),
-                 "wasm": r.returncode == 0, "kind": "page"}
+                 "wasm": wasm[d], "kind": "page"}
         if d in first:
             entry["first"], entry["title"] = first.pop(d)
         if d in given:
@@ -787,12 +799,11 @@ def build_examples(site):
         for path in members:
             site.programs[path] = entry
             site.add(path)
-    for d, ex in doc_exercises().items():
+    for d, ex in exercises.items():
         # An exercise is built with its tests (deox web -test): what the
         # browser must take is the package, starter and tests together.
-        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", d], cwd=ROOT, capture_output=True, text=True)
         entry = {"name": os.path.basename(d), "file": ex["file"], "tests": ex["tests"], "title": ex["title"],
-                 "wasm": r.returncode == 0, "kind": "exercise"}
+                 "wasm": wasm[d], "kind": "exercise"}
         index.append(entry)
         site.programs[ex["file"]] = entry
         site.exercises[d] = entry

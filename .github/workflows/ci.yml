@@ -450,13 +450,15 @@ jobs:
         name: Whether a path it compares changed
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           # For a pull request, github.sha is the merge commit checked
           # out, whose difference from the base is the pull request's.
           AFTER: ${{ github.sha }}
+        # A pull request runs it by path (scripts/ci-changes.sh
+        # --frontend); every full run (main, a merge group, by hand) runs
+        # it whole.
         run: |
-          if [ "$EVENT" = push ] && [ "$REF" = main ]; then
+          if [ "$EVENT" != pull_request ]; then
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
             scripts/ci-changes.sh --frontend "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
@@ -481,7 +483,7 @@ jobs:
       # What this runner had, in the log, for scripts/ci-pools.sh
       # (pools.yml), which compares GitHub's runners with the local ones.
       - name: What this runner has
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.changes.outputs.frontend != 'false' }}
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
@@ -492,8 +494,11 @@ jobs:
     # still checks and is formatted, and the site still builds. What a
     # page shows comes from examples/, std/ and the docs' programs, so
     # it runs for every change ci.yml runs for, main's included;
-    # prose.yml runs it for a change to htdocs/ alone. Half a minute of
-    # work, on GitHub's runners: no C compiler, only the driver.
+    # prose.yml runs it for a change to htdocs/ alone. On GitHub's
+    # runners: no C compiler, only the driver. No path gate: what it
+    # checks depends on the driver, std, examples/ and docs alike, so
+    # its 214 `deox check -target wasi/wasm32` calls run side by side
+    # instead (htdocs/build.py; 26 s one at a time, 6 s on 4 CPUs).
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
