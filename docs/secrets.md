@@ -202,6 +202,19 @@ a store the backends emit where storage that holds a secret ends:
   where it was: the move wipes the place it left, a local, a parameter
   or a field of one, and the temporary it went through, at once
   (step 12). What the C compiler copies on its own is the scrub's.
+- **A package-level `let`** that holds a secret is never wiped. It
+  lives in static storage for the whole run of the program, and no
+  scope of it ends before the process does, so key material does not
+  belong in one: a type that holds a secret does not stop it, and the
+  checker does not refuse it (#1795). std has four, `sha3.hash`,
+  `hash224`, `hash384` and `hash512`: fresh hashers passed as a hash
+  value to `hmac`, `hkdf` and `pbkdf2`, whose state is secret-typed for
+  when it absorbs a key. Callers copy them and never change them, so
+  the static holds the zero starting state and nothing else. One test,
+  `mldsa_test.dx`'s `no_rnd`, is FIPS 204's all-zero randomness for
+  deterministic signing. examples, bench, tools and the documentation
+  have none. A kernel body run on `gpu.cpu()` that reads such a `let`
+  is a separate question, still open with the user.
 
 The store is `dx_rt_wipe` (`deox.c`: `explicit_bzero` where the C
 library has it, else `memset` through a volatile pointer; in the
@@ -588,8 +601,8 @@ the plaintext in freed heap blocks.
 | an array element | none | BoxMoves index: returned; live under C | none | none |
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
-| a package-level let | none | none | none | none |
-| `@export`, `extern` | none | none | (not representable in C) | |
+| a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
+| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; a returned secret: not wiped (#1811) | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
@@ -629,8 +642,8 @@ TestSecretMoveInExpressions checks the place a value was moved from
 and that it arrived whole, not the frames after. A task that parks
 while it holds a secret keeps its scrub mark across parks and workers
 (TestScrubMarkFollowsTask, cmd/deox, #1723), though no test counts the
-words it leaves. No test measures a package-level let, the `@export` and
-`extern` boundary, or a gpu kernel's frames.
+words it leaves. A package-level let is never wiped, by rule (#1795),
+so no test measures it; nor does one measure a gpu kernel's frames.
 
 ## Alternatives not taken
 
@@ -854,7 +867,13 @@ Each step stands alone, with its own test:
    bound by `let x = l.get(i % 4) or panic(...)` in a loop that reads
    only `x.id` cost 10.9 instructions an iteration under C (gcc 16, `-O2`,
    which dropped the copy) and now costs 206.0; under LLVM it cost
-   117.0 and now costs 206.0. In the standard library the wipes fall
+   117.0 and now costs 206.0. Since #1776 that `let`, of `l.get(i)`
+   with a fallback that never comes back, over a `List` a variable of
+   the function holds, binds the element where it lies when the checker
+   keeps it a borrow: no `Option`, no copy and nothing to wipe, and the
+   loop costs 10.0 on both backends at `-O2`. A `let` of a trivial
+   aggregate read from such a place does the same since #1775. In the
+   standard library the wipes fall
    on the C backend's copies of trivial secret values lent to a call
    (a field element of curve25519 or curve448 passed from an
    expression, AES's round keys read through the cipher's handle,
@@ -864,12 +883,18 @@ Each step stands alone, with its own test:
    2026-12-14 (C backend, `deox build -release`, instructions an
    operation): X25519, Ed25519, X448, ML-KEM, ML-DSA,
    chacha20poly1305, AES-GCM and AES in CTR cost under 1 per cent
-   more, but AES pays two wiped 240-byte copies of its round keys at
-   each call of its decryption: one block decrypted costs 611
+   more, but AES paid two wiped 240-byte copies of its round keys at
+   each call of its decryption: one block decrypted cost 611
    instructions then 672 (+10 per cent), CBC decryption 3.4 to 4.0 per
    cent more at 64 to 1408 bytes, and one block encrypted 622 then 653
-   (+5 per cent). Lending the round keys where they lie, which removes
-   the copies and the wipes with them, is #1632.
+   (+5 per cent). #1690 removed those copies and their wipes: the
+   kernels are given the round keys' address in the cipher's
+   `sync.Frozen` box, where they lie. On main at b426b5540 (2026-12-14,
+   `encrypt_block` and `decrypt_block`, `DEOX_WORKERS=1`, the median of
+   5, setup subtracted) one block costs 615 instructions to encrypt and
+   558 to decrypt on the C backend at `-O`, and 549 and 529 under LLVM
+   at `-O`. The figures before came from #1651's harness, a different
+   program, so the two sets are not compared cell for cell.
 
 5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
    `Info` beside `Benches`, the runner in internal/testrun with
@@ -1185,7 +1210,13 @@ Each step stands alone, with its own test:
    by one, near the stack the closure runs on; it is the running
    task's (below), 0 when a task, a thread or a context starts, and
    cleared when a panic unwinds, so that a cleanup, or a freestanding
-   host that goes on, finds no entry the panic left set.
+   host that goes on, finds no entry the panic left set. A host that goes
+   on calls `dx_panic_scrub` where control comes back
+   (docs/freestanding.md): the functions a panic left never returned, so
+   their scrub and the wipe of their secret locals never ran. Measured
+   on 2026-12-14 (#1792), a holder that panicked with a 32-word key in
+   its frame left all 32 words below a host that went on without it, on
+   both backends, with cleanups or without; with it, none.
    `TestSecretClosureScrubbed` holds both cases to leaving none: a
    holder that calls the closure 64 frames down, and a holder that
    starts a task whose body calls it.
@@ -1824,13 +1855,48 @@ Each step stands alone, with its own test:
     its verify 0.18.
 
     The C boundary keeps the C ABI. An `@export` function's C symbol and
-    an `extern "c"` function take their parameters by value: there only
-    a `@c` struct can hold a secret, a `@secret` field of one, since a
-    resource cannot cross. A builtin and the LLVM backend's C bridges
-    take theirs by value as well, and the LLVM backend's own functions
-    are as before (step 12's price). A secret passed by value across
-    the C boundary is the C compiler's to copy, and only the scrub
-    reaches what it leaves.
+    an `extern "c"` function take their parameters by value, and what
+    holds a secret crosses so as any trivial value does: a `Secret` of a
+    number, an array of secrets and a `@c` struct with a `@secret`
+    field, each way, a parameter and a result; a resource cannot cross.
+    A builtin and the LLVM backend's C bridges take theirs by value as
+    well, and the LLVM backend's own functions are as before (step 12's
+    price).
+
+    *Corrected on 2026-12-14 (#1793).* This said that only a `@c`
+    struct could hold a secret there and that only the scrub reached
+    what a secret passed by value left. Measured that day with a 60-word
+    `@c` struct of secrets, the generated code's own copies were left
+    on the deox side of the call: an extern call's carrier, the struct
+    in which its arguments travel to the system stack, held 59 to 118
+    of the key's words in the live frames at `-O2` under C, and 1 to
+    106 in the dead stack once the holder had returned, where the
+    scrub did not reach; and an `@export`'s wrapper, on its C caller's
+    stack, with the entry its body is reached through, left 59 to 177
+    for good, under gcc 16 and clang 23 on both backends. Each is now
+    wiped once the call has returned: an extern helper's carrier and
+    its by-value parameters, an `@export`'s or a C callback's wrapper's,
+    and a scrubbing entry's parameter that a large aggregate of secrets
+    arrives in by value. `TestSecretForeignBoundary` holds each way to
+    leaving none in the live frames at the stage's end and none
+    anywhere once it has returned (the dead stack at `-O2`, where C at
+    `-O0` leaves one word of its own). A call that carries no secret
+    is unchanged; one that does pays the wipes: an extern call with a
+    480-byte struct of secrets 227 to 287 instructions under C, 242 to
+    304 under LLVM, and an `@export` called with one 453 to 534 and 470
+    to 575 (`DEOX_WORKERS=1`, `-O2`). What the C side copies, its
+    callee's parameter and its caller's argument area, is the C
+    compiler's and the C code's; and a `Secret` of a number is left to
+    the scrub, as everywhere.
+
+    *Gap, 2026-12-15 (#1811).* A secret returned by value through an
+    `@export` or a C callback is not wiped on the deox side: with the
+    same 60-word key, returned to C, which checks and wipes its own
+    copy, three copies of it (177 of the 59 words, counted thrice) stay
+    in the dead stack the deox callback body ran on, under C and LLVM
+    at `-O0`, and under C at `-O2` (166 once the stage has returned);
+    under LLVM at `-O2`, two there and one on the C side. Nothing scrubs
+    them: the outermost deox frame on that stack holds no secret.
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a

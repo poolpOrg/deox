@@ -1,0 +1,26 @@
+// End-to-end timing includes preparation, transfers and readback. The
+// GPU device and pipelines are warm after the first iteration.
+import "gpu"
+import "quantum"
+import "quantum/device"
+import "time"
+
+fn main() -> ()! {
+    let dev = gpu.open_flushing()?
+    println(dev.name())
+    for bits in [12, 16, 20] {
+        let mut u = quantum.unitary(bits)
+        for q in 0..bits { u.apply(quantum.ry(0.7), q); u.apply(quantum.rz(0.3), q) }
+        for trial in 0..4 {
+            let start = time.now()
+            let xs = device.simulate_f32(dev, u, 16777216)?
+            let gpu_ns = time.since(start).nanos()
+            let cpu_start = time.now()
+            let mut s = quantum.basis_zero(bits, 16777216)
+            u.run(&s)
+            let cpu_ns = time.since(cpu_start).nanos()
+            println(f"qubits={bits} trial={trial} gpu_f32_ns={gpu_ns} cpu_f64_ns={cpu_ns} check={xs[0][0]} / {s.amplitude(0).re}")
+        }
+    }
+    return Ok
+}

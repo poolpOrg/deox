@@ -157,6 +157,19 @@ func (g *Gen) entryC(inst *fnInst, header, suffix string, need int, mask checker
 		if isNever(inst.sig.Result) {
 			rt = ""
 		}
+		// A large aggregate that holds a secret, taken by value: the
+		// entry's parameter lies in its caller's argument area, above
+		// the frames the scrub zeroes, and is wiped once the body has
+		// returned. Under the LLVM backend's C, which takes no parameter
+		// by address, an @export's body is reached so, and its copy on
+		// the callback stack stayed (#1793). An entry runs where code
+		// that holds no secret calls in, once a call, not in a loop.
+		for _, p := range inst.sig.Params {
+			if p.Mode != ast.Mut && !g.byPtr(inst, p) && wipesPassedCopy(g.subst(p.Type)) {
+				n := "p_" + sanitize(p.Name)
+				leave += fmt.Sprintf("	dx_ct_wipe(&%s, sizeof %s);\n", n, n)
+			}
+		}
 		scrubCall(&sb, inst.name+suffix, strings.Join(args, ", "), rt, leave)
 	case isNever(inst.sig.Result):
 		fmt.Fprintf(&sb, "\t%s;\n\t__builtin_unreachable();\n", call)

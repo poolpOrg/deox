@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames secret-scan cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -499,7 +499,7 @@ job_android() {
 # emulator's Vulkan, SwiftShader, has no 64-bit integers (gpu, and
 # tensor/device over it); and its
 # console gets no SIGWINCH (os/term).
-android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(http3|https|quic|wss)|os|archive/tar|gpu|tensor/device|os/term'
+android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlite)|net/(http3|https|quic|wss)|os|archive/tar|gpu|tensor/device|quantum/device|os/term'
 
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
@@ -540,7 +540,7 @@ job_ios() {
 # crypto/ecdh, for P-256); the simulator's processes find no sh,
 # echo or sleep to start (os/process, os/pty) and get no SIGWINCH
 # (os/term); and iOS has no Vulkan to link (gpu, tensor/device).
-ios_simulator_skip='crypto/(ecdh|ecdsa|hpke|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu|tensor/device'
+ios_simulator_skip='crypto/(ecdh|ecdsa|hpke|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu|tensor/device|quantum/device'
 
 # std's tests and the examples' selftests for iossimulator/arm64, run in
 # the booted simulator.
@@ -622,6 +622,23 @@ job_cross_targets() {
 	if [ "$part" != check ]; then
 		run_tests cross-targets-fix "$skips_driver" ./cmd/deox -timeout 22m -run "$driver_fix"
 	fi
+}
+
+# The secret and scrub tests, for a pull request that changes the code
+# generator, the types' layouts or the checker's rules on what a frame
+# holds (ci.yml's secret-scan, an exception of the quick tier): what a
+# secret leaves in frames, under gcc as cc, then under clang as the C
+# half's clang-as-cc leg runs them (secret_c_clang). On main these run
+# in the C half of internal/cgen's job. With them: the LLVM frame
+# reuse, the kernels' secret refusals (internal/checker's kernel.go),
+# and AES-GCM's frames (internal/testrun's TestAesGcmFrames, about a
+# minute), the frame test of a code generator change; TestCryptoFrames,
+# 4 to 6 minutes, stays in crypto-frames and on main.
+secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
+job_secret_scan() {
+	run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests"
+	run_tests secret-gcc-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 15m -run '^TestAesGcmFrames$'
+	secret_c_clang TestAesGcmFrames
 }
 
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
@@ -718,8 +735,10 @@ secret_c_min=10
 scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
+# secret_c_clang [FRAMES]: FRAMES, internal/testrun's frame tests to
+# run, is frames_c_tests unless given (secret-scan's: TestAesGcmFrames).
 secret_c_clang() {
-	local dir t missing="" tests n status=0 scrub=0 frames=0
+	local dir t missing="" tests n status=0 scrub=0 frames=0 frames_tests=${1:-$frames_c_tests}
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
@@ -744,12 +763,12 @@ secret_c_clang() {
 	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
 	(
 		export PATH="$dir:$PATH" CC="$dir/cc"
-		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
+		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_tests"))\$"
 	) 2>&1 | tee "$dir/frames" || frames=$?
-	for t in $frames_c_tests; do
+	for t in $frames_tests; do
 		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
 	done
-	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_c_tests" >&2
+	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_tests" >&2
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
 	n=$(grep -c . <<< "$tests" || true)
 	for t in $tests; do
@@ -1097,6 +1116,7 @@ run_job() {
 	ct-msan) job_ct_msan ;;
 	crypto-o2) job_crypto_o2 ;;
 	crypto-frames) job_crypto_frames ;;
+	secret-scan) job_secret_scan ;;
 	cpu-masks) job_cpu_masks ;;
 	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;

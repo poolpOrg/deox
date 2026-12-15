@@ -60,7 +60,10 @@ When the touched tests pass:
 1. `git push -u origin poolpOrg/<slug>`.
 2. Open the PR ready, not as a draft, unless you know you will push
    again soon: a draft runs no CI, and each push to a ready PR queues a
-   full run. Write the body to a file, pass it through
+   full run, which the next push cancels after spending its minutes
+   (rule 24 of lanes.md: one push per review round; a PR you are still
+   iterating on stays a draft until its local checks pass, then is
+   marked ready once). Write the body to a file, pass it through
    `python3 .claude/skills/deox-lead/ghsafe.py` (it puts bare at-sign
    words in backticks), and give the result with `--body-file`.
    Say what is now true, why, and what was tested locally. End with the
@@ -99,7 +102,15 @@ other task:
   run through the workflow's concurrency.
 - **A conflict.** `git merge origin/main`, resolve it, rerun the touched
   tests and push. Regenerate the lists rather than merging them by hand.
+  Merge main for a conflict GitHub reports, or for a fix on main that
+  your PR's red needs, and nothing else, and say which in the message
+  that reports the push (rule 25 of lanes.md). Never merge main only to
+  keep the PR up to date: the ruleset does not ask for it, and the
+  merge reruns every job.
 - **A review comment.** Fix it, or answer it on the PR with why not.
+  Batch every requested change and nit of a review into one push
+  (rule 24); a push within the hour of your last one needs a reason
+  said to the leader.
 - **Green.** When "all checks" has passed on the PR's head and the PR
   has no conflict (`gh pr view <n> --json headRefOid,mergeable,statusCheckRollup`),
   merge it yourself, at once. Don't wait for the leader, and don't
