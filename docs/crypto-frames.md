@@ -70,3 +70,10 @@ safety. In particular, they do not resolve ML-DSA timing issue
 [#1817](https://github.com/poolpOrg/deox/issues/1817), or the connection-task
 traffic-key lifetime probes in
 [#1828](https://github.com/poolpOrg/deox/issues/1828).
+
+The AES instruction inspection builds its package's tests for freestanding
+amd64 and arm64 targets. Its hosted frame probe is excluded there because
+it reads environment variables; the instruction inspection still runs.
+AES-GCM's forged-open regression uses this same scanner and distributed
+control, including on Android, with its plaintext checks retained for
+CPUs that provide the 512-bit kernels.
