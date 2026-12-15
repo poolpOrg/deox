@@ -71,6 +71,10 @@ type fnState struct {
 	vars      map[*types.Var]*cvar
 	retType   types.Type
 	temps     []*cvar // owned temporaries of the current statement
+	// litTemp is the last temporary ownedTemp declared: a let of a
+	// literal that holds a secret wipes it once it has copied it
+	// (genLet, #1796).
+	litTemp string
 	// outer holds the pending temporaries of the enclosing statements,
 	// innermost last, so an exit from a nested block drops them too.
 	outer  [][]*cvar
@@ -629,6 +633,7 @@ func isLvaluePath(s string) bool {
 func (g *Gen) ownedTemp(t types.Type, init string, consume bool) string {
 	name := g.tmp("t")
 	g.w("%s %s = %s;", g.cType(t), name, init)
+	g.fn.litTemp = name
 	if !consume && !isTrivial(t) {
 		cv := &cvar{name: name, typ: t, owned: true}
 		g.fn.temps = append(g.fn.temps, cv)
@@ -871,7 +876,7 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		} else {
 			g.declLocal(cv, val)
 		}
-		if wipesLocal(t) && isLiteral(s.Value) && literalTempC.MatchString(val) {
+		if wipesLocal(t) && literalWithValue(s.Value) && val == g.fn.litTemp {
 			// A let of a literal of a trivial aggregate of secrets: the
 			// variable is wiped where its scope ends, and the literal's
 			// temporary it was copied from, kept whole in the live
@@ -912,11 +917,11 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 	}
 }
 
-// isLiteral reports whether e is a struct, tuple or array literal,
-// whose value genExpr builds in a temporary (ownedTemp), with a value
-// in it that is not a constant: a zero array's or a literal of
+// literalWithValue reports whether e is a struct, tuple or array
+// literal, whose value genExpr builds in a temporary (ownedTemp), with
+// a value in it that is not a constant: a zero array's or a literal of
 // constants' temporary holds no secret to wipe.
-func isLiteral(e ast.Expr) bool {
+func literalWithValue(e ast.Expr) bool {
 	var elems []ast.Expr
 	switch x := unparen(e).(type) {
 	case *ast.StructLit:
@@ -937,7 +942,7 @@ func isLiteral(e ast.Expr) bool {
 		switch y := unparen(el).(type) {
 		case *ast.BasicLit:
 		case *ast.StructLit, *ast.TupleLit, *ast.ArrayLit:
-			if isLiteral(y) {
+			if literalWithValue(y) {
 				return true
 			}
 		default:
@@ -946,9 +951,6 @@ func isLiteral(e ast.Expr) bool {
 	}
 	return false
 }
-
-// literalTempC is the C name of ownedTemp's temporary.
-var literalTempC = regexp.MustCompile(`^t[0-9]+$`)
 
 // structFieldType is the type of a named field of the struct type t.
 func (g *Gen) structFieldType(t types.Type, name string) types.Type {
