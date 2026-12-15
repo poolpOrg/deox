@@ -106,6 +106,15 @@ fn hides_secret(x: u32) -> u32 {
 @kernel fn body_helper(i: int, ys: mut []u32) {
     ys[i] = hides_secret(i as u32)
 }
+
+// A generic function, which could take Secret[u32] for its T and make
+// one with no value of that type in the kernel's own code: a kernel
+// calls none.
+fn make_t[T](x: u32) -> u32 => x
+
+@kernel fn body_generic(i: int, ys: mut []u32) {
+    ys[i] = make_t[Secret[u32]](i as u32)                                      // ERROR "a kernel cannot call make_t, a generic function"
+}
 @kernel fn mut_scalar(i: int, x: mut f32) { }                // ERROR "a kernel's mut parameter is a buffer, a mut []T"
 @kernel fn strings_buffer(i: int, xs: []string) { }          // ERROR "xs is a []string, and a kernel's buffer holds numbers"
 struct Holder { k: int }

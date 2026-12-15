@@ -292,8 +292,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   key in one keeps it in memory until the process ends. std's four,
   `sha3.hash` and its three widths, hold a fresh hasher's zero state
   and never a key; one test holds FIPS 204's all-zero signing
-  randomness (#1795). Whether a kernel body run on `gpu.cpu()` may read
-  such a `let` is still open with the user.
+  randomness (#1795). A kernel body, on `gpu.cpu()` too, that reads
+  such a `let` is refused at check time (#1636, the user's decision of
+  2026-12-14).
 - **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
   are both the unkeyed hashers and, made with a key, the keyed MAC:
   package-level values such as `blake2.hash_b512` are copied as starting

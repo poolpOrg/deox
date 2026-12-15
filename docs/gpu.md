@@ -174,7 +174,8 @@ of those, which are the dispatch's buffers. None holds a secret: a
 kernel at check time, on a device and on `gpu.cpu()` alike, since a
 device's memory is outside the secret model and nothing wipes it
 (#1636). Nor does the body, or a function it calls, make one, call for
-one or read a package-level one. The body has `let`, `var`,
+one or read a package-level one, on any of its paths, even one only
+the CPU runs. The body has `let`, `var`,
 `if`, `while`, `for` over a range, `match` over integers and enums
 without payloads, arithmetic, the casts of §4.4, `math`'s functions on
 one number, and calls of other functions that keep the same rules,
