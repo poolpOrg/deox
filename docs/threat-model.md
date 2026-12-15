@@ -318,14 +318,19 @@ By promise, the timing tests in the table. Beyond them, by kind:
   randomness (#1795). A kernel body, on `gpu.cpu()` too, that reads
   such a `let` is refused at check time (#1636, the user's decision of
   2026-12-14).
-- **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
-  are both the unkeyed hashers and, made with a key, the keyed MAC:
-  package-level values such as `blake2.hash_b512` are copied as starting
-  states, and `hmac.Mac[H: hash.Hash + copyable]` takes them, so they
-  stay copyable, and a keyed one's chaining state is an ordinary value.
-  Its key is `@secret` in `blake2.Params` until the state is made; the
-  state itself is wiped where a local that holds secrets ends only if
-  it is one. A keyed type of its own, with a drop, is the fix.
+- **Keyed BLAKE2's state is wiped since #1794.** Until it, found on
+  2026-12-14, `blake2.Blake2b` and `blake2.Blake2s` were both the
+  unkeyed hashers and, made with a key, the keyed MAC, so a keyed one's
+  chaining state, the key's block among it, was an ordinary copyable
+  value that nothing wiped: a frame scan found 2 of a 32-byte key's 2
+  pieces after a keyed BLAKE2s, on both backends, fast and release.
+  A keyed hasher is now a `Keyed2b` or a `Keyed2s` (`new_b_keyed`,
+  `new_s_keyed`, `new_b_keyed_with`, `new_s_keyed_with`): its state is
+  secret storage, moves and is never copied, and is wiped where it ends;
+  `new_b_with` and `new_s_with` refuse a key. The unkeyed hashers are
+  unchanged and stay copyable for `hmac` and the package-level values.
+  `TestBlake2Heap` (internal/cgen) and blake2's frame test in
+  `TestCryptoFrames` hold it.
 
   What is wiped, since the keyed types moved, as #1221 moved ChaCha20's,
   Poly1305's and HPKE's: `aes.Cipher`, `aesgcm.Cipher`, `hmac.Mac` and `sha3.Kmac`
@@ -354,6 +359,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   (#1520);
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
+
 - **AES-GCM's open after a forged tag can leave plaintext on the
   stack.** `open` and `open_to` refuse a forged tag with no plaintext
   in what they return: on a forgery, `open_to` zeroes what it decrypted
