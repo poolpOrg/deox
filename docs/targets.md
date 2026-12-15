@@ -568,3 +568,8 @@ Each step stands alone, with its own test:
 - **riscv64's baseline.** `rv64gc` is what distributions build for;
   `rv64imac` boards without floats would need the `lp64` convention
   and a soft-float library, a second target.
+
+The LLVM backend emits layout assertions for enum payloads in variant-name
+order. Repeated generation of the same checked package produces the same C
+text, including these assertions; their order is covered alongside the C
+backend by `TestLayoutOutputStable`.
