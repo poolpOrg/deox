@@ -113,6 +113,21 @@ on with whatever else is yours.
   Stop if a core file, a log or a `.env` is staged.
 - **Pushing.** Never force-push. Resolve a conflict by merging
   `origin/main` into the branch.
+- **One push per review round** (lanes.md rule 24). Each push to a ready
+  PR starts its whole run again, and a run a newer push replaces is
+  cancelled after spending its minutes: 86 of 322 PR runs, 21% of their
+  job-minutes, over 48 hours to 14 December. A PR stays a draft while
+  you iterate (CI does nothing for drafts) and is marked ready once,
+  when its local checks have passed. After a review, batch every
+  requested change and nit into one push. A push that follows another
+  within the hour needs a reason said to the leader.
+- **Main into a PR only for a reason** (lanes.md rule 25). Merge
+  `origin/main` into a PR only for a conflict GitHub reports, or to
+  take a fix from main that the PR's red needs, and say which in the
+  message that reports the push. Never to keep it up to date: the
+  ruleset does not ask for that, and each such merge reruns every job
+  on a change main's own run already tests (49 of the same 322 runs,
+  16% of the minutes).
 - **Generated lists.** `docs/README.md`'s table and `SPEC.md`'s std lists
   come from `go run ./internal/lists`. On a conflict there, take either
   side, then regenerate. Never edit them by hand.
