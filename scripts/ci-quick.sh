@@ -77,13 +77,15 @@ package_of() {
 # directly; only the touched ones when that makes more than 20 (a change
 # to a package most of std imports, which the full tier runs whole).
 std_pkgs() {
-	local f p d all touched
+	local f p q d all touched
 	touched=$(grep -E '^std/' <<< "$changed" | grep -v '/testdata/' | while read -r f; do package_of "$f"; done | sort -u)
 	[ -n "$touched" ] || return 0
 	all=$(for p in $touched; do
 		echo "$p"
-		# import "p", or import name "p"
-		grep -rlE --include='*.dx' "import +([A-Za-z_][A-Za-z0-9_]* +)?\"$(sed 's/[.]/\\./g' <<< "${p#std/}")\"" std |
+		# import "p", or import name "p"; the path's dots escaped.
+		q=${p#std/}
+		q=${q//./\\.}
+		grep -rlE --include='*.dx' "import +([A-Za-z_][A-Za-z0-9_]* +)?\"$q\"" std |
 			while read -r d; do dirname "$d"; done
 	done | sort -u)
 	if [ "$(grep -c . <<< "$all")" -gt 20 ]; then

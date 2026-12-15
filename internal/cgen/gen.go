@@ -1353,8 +1353,21 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			fmt.Fprintf(&sb, "struct %s_args { %s_fp fp;%s };\n", name, name, strings.Join(fields, ""))
 			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
 			var inits []string
-			for i := range x.Params {
+			named := map[string]types.Type{}
+			carried := []types.Type{x.Result}
+			for i, p := range x.Params {
 				inits = append(inits, fmt.Sprintf(", a%d", i))
+				named[fmt.Sprintf("a%d", i)] = p.Type
+				carried = append(carried, p.Type)
+			}
+			// What carried a secret into C is wiped once the call has
+			// returned, the result read out first (#1793).
+			if wipe := g.boundaryWipes("a", named, carried); wipe != "" {
+				if x.Result != nil {
+					ret = fmt.Sprintf(" %s r_ = a.r;%s return r_;", rt, wipe)
+				} else {
+					ret = wipe
+				}
 			}
 			fmt.Fprintf(&sb, "static inline %s %s_call(%s_fp fp%s) { struct %s_args a = { fp%s }; dx_foreign_call(%s_thunk, &a);%s }\n",
 				rt, name, name, strings.Join(params, ""), name, strings.Join(inits, ""), name, ret)
@@ -3800,4 +3813,37 @@ func (g *Gen) emitGlobals() {
 	g.fn = nil
 	fmt.Fprintf(&g.protos, "%svoid %s(void);\n", linkage, g.initFn)
 	g.funcs.WriteString(g.assemble(fmt.Sprintf("%svoid %s(void)", linkage, g.initFn), fs, g.initFn))
+}
+
+// boundaryWipes is what a carrier across the C boundary wipes once its
+// call has returned (#1793): each of its own by-value copies of a value
+// that holds a secret (named), and the carrier struct itself when any
+// value it carried does, the result included. These copies are the
+// generated code's, on the deox side of a call into C (an extern
+// helper's) or on the C caller's stack (an @export or a callback's
+// wrapper, which no scrub reaches); "" when nothing carried holds a
+// secret, so that a plain call costs nothing.
+func (g *Gen) boundaryWipes(carrier string, named map[string]types.Type, carried []types.Type) string {
+	secret := false
+	for _, t := range carried {
+		if t != nil && types.StoresSecret(g.subst(t)) {
+			secret = true
+		}
+	}
+	if !secret {
+		return ""
+	}
+	var names []string
+	for n, t := range named {
+		if types.StoresSecret(g.subst(t)) {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&b, " dx_ct_wipe(&%s, sizeof %s);", n, n)
+	}
+	fmt.Fprintf(&b, " dx_ct_wipe(&%s, sizeof %s);", carrier, carrier)
+	return b.String()
 }

@@ -22,7 +22,7 @@ var hostedStd = []string{
 	"audio", "context", "crypto/ecdh", "crypto/ecdsa", "crypto/pkey", "crypto/rand", "crypto/rsa",
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
-	"os/process", "os/pty", "os/term", "runtime/sim", "task",
+	"os/process", "os/pty", "os/term", "quantum/device", "runtime/sim", "task",
 	// It reads and writes files, and takes a tape of tensor/grad.
 	"tensor/checkpoint",
 	// Its storage is std/gpu's.

@@ -274,8 +274,12 @@ tree-sitter grammar, are in [`editors/`](editors/README.md). They use
 
 ## More
 
+- [docs/quantum-execution.md](docs/quantum-execution.md): explicit gate fusion
+  and prepare-once terminal-measurement sampling, with native benchmarks.
+
 - [docs/quantum-performance.md](docs/quantum-performance.md): portable SIMD
-  state-vector execution and reproducible native kernel benchmarks.
+  state-vector execution, explicit `quantum/device` GPU simulation and
+  reproducible native kernel benchmarks, plus bounded density-matrix noise simulation.
 
 - [docs/quantum-safety.md](docs/quantum-safety.md): `quantum/owned` provides
   move-only simulated registers, unitary program capabilities and checked effects.
