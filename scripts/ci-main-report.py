@@ -16,8 +16,8 @@ a run on main, a merge group or a run by hand:
   and a ready `git revert` for each merge in it.
 
 Run with GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA,
-GITHUB_EVENT_NAME, GITHUB_STEP_SUMMARY, and RESULT, the run's verdict
-("success" or else); with DRY_RUN set it posts nothing and prints
+GITHUB_EVENT_NAME, GITHUB_STEP_SUMMARY, and RESULT, "all checks"'s
+result (success, failure, or cancelled, which is neither); with DRY_RUN set it posts nothing and prints
 what it would. Writes slow-tests.txt in the working directory."""
 import json, os, re, subprocess, sys, collections
 
@@ -91,20 +91,21 @@ def job_tests():
             if m:
                 pend.append((m.group(2), float(m.group(3)), m.group(1)))
                 continue
-            m = re.match(r"^(ok|FAIL)\s+github\.com/poolpOrg/deox/(\S+)\s", line)
+            m = re.match(r"^(ok|FAIL)\s+github\.com/poolpOrg/deox(?:/(\S+))?\s", line)
             if m and pend:
+                pkg = m.group(2) or "."
                 # A test several jobs run (a sanitizer's, another
                 # backend's, a browser's) keeps its slowest time, as the
                 # quick tier's shares must stay short, and its worst
                 # result; a skip counts only where nothing ran it.
                 for name, secs, res in pend:
-                    old = tests[m.group(2)].get(name)
+                    old = tests[pkg].get(name)
                     if old and res == "SKIP":
                         continue
                     if old and old[1] != "SKIP":
                         secs = max(secs, old[0])
                         res = "FAIL" if "FAIL" in (res, old[1]) else res
-                    tests[m.group(2)][name] = (secs, res)
+                    tests[pkg][name] = (secs, res)
                 pend = []
     return tests, failed
 
@@ -121,7 +122,8 @@ def main():
     base, commits = merges_covered()
     tests, failed = job_tests()
     out = []
-    out.append(f"### The full tier: {'green' if RESULT == 'success' else 'red'}")
+    verdict = {"success": "green", "failure": "red"}.get(RESULT, RESULT or "unknown")
+    out.append(f"### The full tier: {verdict}")
     if base:
         out.append(f"\nMerges covered since {base[:9]}, the last finished run on main ({len(commits)}):\n")
         for sha, subj in commits:
@@ -154,10 +156,15 @@ def main():
                     f.write(f"{pkg} {name} {secs:.0f}\n")
                     n += 1
     out.append(f"\nslow-tests.txt made again from this run: {n} tests over {SLOW_SECONDS:.0f} s (artifact slow-tests).")
-    if RESULT != "success":
+    # Red is a failure only: a cancelled run (by hand, or a timeout's
+    # cancel) posts nothing, and its partial slow list is not uploaded
+    # (ci.yml's upload step checks the same).
+    if RESULT == "failure":
         out.append(f"\nFailed jobs: {', '.join(failed) or 'see the run'}")
         if commits:
             report_red(base, commits, failed)
+    elif RESULT != "success":
+        out.append(f"\nThe run ended {RESULT}: nothing posted, and its slow list is not uploaded.")
     with open(SUMMARY, "a") as f:
         f.write("\n".join(out) + "\n")
 

@@ -1758,7 +1758,8 @@ jobs:
   # every test the quick tier skipped on their pull requests and its
   # result here, and the slow list made again from this run's times,
   # which the quick tier of the next pull requests takes (the artifact
-  # slow-tests; scripts/ci-slow-list.sh). On a red push to main it
+  # slow-tests; scripts/ci-slow-list.sh; not from a cancelled run). On a
+  # red push to main (a failure, not a cancel) it
   # comments on each covered pull request and opens or updates one issue,
   # "main is red", with a git revert line for each covered merge.
   report:
@@ -1784,7 +1785,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.all.result }}
         run: python3 scripts/ci-main-report.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: ${{ needs.all.result == 'success' || needs.all.result == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: slow-tests
           path: slow-tests.txt
