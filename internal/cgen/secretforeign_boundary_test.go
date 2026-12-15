@@ -32,6 +32,8 @@ extern "c" fn c_drive(b: u64) -> u64
 extern "c" fn c_ret(b: u64) -> u64
 extern "c" fn c_cb(f: extern "c" fn(u64) -> CK, b: u64) -> u64
 extern "c" fn c_give(b: u64) -> CK
+extern "c" fn c_sret(b: u64) -> u64
+extern "c" fn c_give_s(b: u64) -> Secret[u64]
 
 @noinline fn ck(b: u64) -> CK {
     let mut x = CK{ k: [60]u64{} }
@@ -48,6 +50,8 @@ extern "c" fn c_give(b: u64) -> CK
 @export("sb_boundary_ret") fn x_ret(b: u64) -> CK => ck(b)
 
 fn cb_keys(b: u64) -> CK => ck(b)
+
+@export("sb_boundary_sret") fn x_sret(b: u64) -> Secret[u64] => (b | 5) as Secret[u64]
 
 @noinline fn by_value_stage(b: u64) -> (int, u64) {
     let mut bad = 0
@@ -110,13 +114,29 @@ fn cb_keys(b: u64) -> CK => ck(b)
     return (bad, scan(b))
 }
 
+@noinline fn export_scalar_ret_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    unsafe { bad = c_sret(b) as int }
+    return (bad, scan(b))
+}
+
+@noinline fn extern_scalar_ret_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let mut s = 0 as Secret[u64]
+        unsafe { s = c_give_s(b) }
+        bad = (declassify(s) != (b | 5)) as int
+    }
+    return (bad, scan(b))
+}
+
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     let mut z = ck(0)
     discard note(&z)
     discard left(0 as u64)
-    let names = ["by_value", "by_pointer", "scalar", "export", "export_ret", "callback_ret", "extern_ret"]
-    for k in 0..7 {
+    let names = ["by_value", "by_pointer", "scalar", "export", "export_ret", "callback_ret", "extern_ret", "export_scalar_ret", "extern_scalar_ret"]
+    for k in 0..9 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (bad, live) = match k {
             0 => by_value_stage(bk)
@@ -125,7 +145,9 @@ fn main() {
             3 => export_stage(bk)
             4 => export_ret_stage(bk)
             5 => callback_ret_stage(bk)
-            _ => extern_ret_stage(bk)
+            6 => extern_ret_stage(bk)
+            7 => export_scalar_ret_stage(bk)
+            _ => extern_scalar_ret_stage(bk)
         }
         let r = scan(bk)
         println(f"{names[k]} wrong {bad} at {live / 1000000} {live / 1000 % 1000} {live % 1000} returned {r / 1000000} {r / 1000 % 1000} {r % 1000}")
@@ -182,6 +204,8 @@ dxt_CK c_give(dx_u64 b) {
 	for (int i = 0; i < 60; i++) w[i] = b | (dx_u64)i;
 	return k;
 }
+dx_u64 c_sret(dx_u64 b) { volatile dx_u64 x = sb_boundary_sret(b); dx_u64 n = x != (b | 5); x = 0; return n; }
+dx_u64 c_give_s(dx_u64 b) { return b | 5; }
 dx_u64 c_cb(dxt_fn_u64_to_CK_fp f, dx_u64 b) {
 	dxt_CK k = f(b);
 	sb_zero_below();
@@ -234,7 +258,9 @@ func TestSecretForeignBoundary(t *testing.T) {
 			if m[2] != "0" {
 				t.Errorf("%s: %s: %s of the key's words arrived wrong", t.Name(), m[1], m[2])
 			}
-			if m[1] == "scalar" {
+			// A Secret of a number is not wiped copy by copy, its frame is
+			// (docs/secrets.md): logged, as for the scalar stage.
+			if m[1] == "scalar" || strings.HasSuffix(m[1], "scalar_ret") {
 				continue
 			}
 			if m[3] != "0" || m[5] != "0" {
@@ -244,8 +270,8 @@ func TestSecretForeignBoundary(t *testing.T) {
 				t.Errorf("%s: %s: once returned, %s of the key's words in the live frames, %s in the dead stack and %s elsewhere", t.Name(), m[1], m[6], m[7], m[8])
 			}
 		}
-		if seen != 7 {
-			t.Fatalf("%d lines of 7:\n%s", seen, out)
+		if seen != 9 {
+			t.Fatalf("%d lines of 9:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {
