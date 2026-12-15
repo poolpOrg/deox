@@ -3046,7 +3046,9 @@ buffers. None of them holds a secret (§3.8): a `Secret[T]`, a `Simd` of
 secret lanes, a struct with a `@secret` field, an array of them or a
 buffer of any of them is refused a kernel, since a device's memory is
 outside the secret model and a kernel's code is not held to constant
-time (#1636). `gpu.Device.run(kernel, n, args...)` calls it for each index
+time (#1636). Nor does a kernel's code, or a function it reaches, make,
+call for or read a value that holds one: a cast to a `Secret`, a call
+that returns one and a package-level secret are refused there too. `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
 `gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
 type. The checker types the call against the kernel's parameters, and

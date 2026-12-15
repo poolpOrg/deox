@@ -213,8 +213,8 @@ a store the backends emit where storage that holds a secret ends:
   the static holds the zero starting state and nothing else. One test,
   `mldsa_test.dx`'s `no_rnd`, is FIPS 204's all-zero randomness for
   deterministic signing. examples, bench, tools and the documentation
-  have none. A kernel body run on `gpu.cpu()` that reads such a `let`
-  is a separate question, still open with the user.
+  have none. A kernel body, on `gpu.cpu()` too, that reads such a `let`
+  is refused at check time (#1636, the user's decision of 2026-12-14).
 
 The store is `dx_rt_wipe` (`deox.c`: `explicit_bzero` where the C
 library has it, else `memset` through a volatile pointer; in the
@@ -604,6 +604,7 @@ the plaintext in freed heap blocks.
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
 | `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; a returned secret: not wiped (#1811) | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
+| made, called for or read in a gpu kernel's code | refused at check time (#1636) | refused | refused | refused |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
 out and logs both counts, and holds the live count where the cell
