@@ -43,8 +43,8 @@ for r in "${runs[@]}"; do
 	pkg=${r%% *}
 	pattern=${r#* }
 	log="frames-$(basename "$pkg").log"
-	echo "+ go test -v ./$pkg -timeout 25m -run '$pattern'" >&2
-	go test -v "./$pkg" -timeout 25m -run "$pattern" > "$log" 2>&1
+	echo "+ go test -v ./$pkg -timeout 20m -run '$pattern'" >&2
+	go test -v "./$pkg" -timeout 20m -run "$pattern" > "$log" 2>&1
 	code=$?
 	if ! grep -qE '^--- (PASS|FAIL|SKIP): Test' "$log"; then
 		echo "::error title=macOS frames::$pkg's tests did not run (exit $code); see $log"
