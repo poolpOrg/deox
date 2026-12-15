@@ -611,7 +611,8 @@ The closure entry wrapper wipes its own by-value secret argument after
 the body returns (#1837), separately from the body's parameter. On
 AArch64 that copy can occupy the caller's argument area, above the
 callee's scrub. `Flows` holds borrowed, void-returning and owned closure
-arguments clean at both optimization levels, with the void case also
+arguments and named functions used as function values clean at both
+optimization levels, with the void case also
 checking that the body runs exactly once. Argument-order temporaries
 are wiped as they already are for interface calls.
 
