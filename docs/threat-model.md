@@ -247,8 +247,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   the deox callback body ran on, measured on 2026-12-15; since #1811 the
   deox side leaves none, and the last copy, the one the C ABI returns
   in the wrapper's frame under its C caller's, is the C caller's to
-  wipe. A secret an `extern "c"` returns to deox still leaves copies on
-  the deox side, 59 to 221 words (#1811). On an architecture whose stack pointer
+  wipe. A secret an `extern "c"` returns to deox, which left 59 to 221
+  words on the deox side, is written where the caller takes it, and
+  the thunk it runs through scrubs under it (#1811). On an architecture whose stack pointer
   the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
   and WebAssembly), built by a compiler without
   `__builtin_stack_address`, the mark is the top of the frame, and a

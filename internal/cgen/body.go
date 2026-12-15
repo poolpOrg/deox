@@ -4634,6 +4634,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		return g.slotCall(x, inst, callee, args, xlHandle, posts, consume)
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	// An extern "c" call whose result holds a secret: NAME_call_to and
+	// the arguments after its out pointer (#1811).
+	callTo, callToArgs := "", ""
 	if g.cpuIntrinsic(inst.fn) {
 		call = g.cpuIntrinsicCall(inst, args)
 		g.neon = g.neon || g.info.Target.Resolve().Arch == "arm64"
@@ -4673,6 +4676,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		call = fmt.Sprintf("%s_call(%s)", g.ensureType(&es), strings.Join(append([]string{inst.name}, args...), ", "))
 		if es.Variadic {
 			call = g.genVariadicCall(&es, append([]string{inst.name}, args...), ci.Extra)
+		} else if es.Result != nil && types.StoresSecret(g.subst(es.Result)) {
+			// Written through *out (gen.go, NAME_call_to, #1811).
+			callTo, callToArgs = g.ensureType(&es)+"_call_to", strings.Join(append([]string{inst.name}, args...), ", ")
 		}
 	}
 	if inst.sig.Result == nil {
@@ -4700,9 +4706,15 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// A secret aggregate returned by value, by a builtin or a C
 		// function (no slot of its own, resultByPtr): taken into a
 		// temporary of the statement's, which the C compiler builds it
-		// in, and wiped where the statement ends (#1624).
+		// in, and wiped where the statement ends (#1624). A C function
+		// writes it there itself, through NAME_call_to (#1811).
 		r := g.tmp("rv")
-		g.w("%s %s = %s;", g.cType(rt), r, call)
+		if callTo != "" {
+			g.w("%s %s;", g.cType(rt), r)
+			g.w("%s(&%s, %s);", callTo, r, callToArgs)
+		} else {
+			g.w("%s %s = %s;", g.cType(rt), r, call)
+		}
 		g.afterCall(posts)
 		return g.slotTemp(r, rt, true, consume)
 	}

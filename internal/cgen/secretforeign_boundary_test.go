@@ -237,13 +237,6 @@ func TestSecretForeignBoundary(t *testing.T) {
 			if m[1] == "scalar" {
 				continue
 			}
-			// A secret an extern "c" returns to deox is logged: its
-			// copies on the deox side, the call helper's result and the
-			// temporary it is assigned through, are not wiped yet
-			// (#1811, to come).
-			if m[1] == "extern_ret" {
-				continue
-			}
 			if m[3] != "0" || m[5] != "0" {
 				t.Errorf("%s: %s: at the stage's end, %s of the key's words in the live frames and %s elsewhere", t.Name(), m[1], m[3], m[5])
 			}

@@ -602,7 +602,7 @@ the plaintext in freed heap blocks.
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
-| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; returned through an `@export` or a callback: export_ret, callback_ret; returned by an `extern`: logged (#1811) | (not representable in C) | |
+| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; returned through an `@export` or a callback: export_ret, callback_ret; returned by an `extern`: extern_ret (#1811) | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
@@ -1908,9 +1908,19 @@ Each step stands alone, with its own test:
     backends at `-O0` and `-O2`.
     `TestSecretForeignBoundary`'s `export_ret` and `callback_ret` hold
     the deox side to leaving none, at every level, with a C caller that
-    zeroes the KiB under its frame. A secret an `extern "c"` returns to
-    deox is still logged, not held: the call helper's result and the
-    temporary it is assigned through are left, 59 to 221 words (#1811).
+    zeroes the KiB under its frame.
+
+    The other way, a secret an `extern "c"` returns to deox left 59 to
+    221 words (#1811): the call helper's result, inlined into the
+    caller's frame, and live there at `-O2` under C; and the C
+    compiler's temporary for the result in the thunk the call runs on,
+    on the system stack. The helper now has a form that writes the
+    result where the caller says, `NAME_call_to`, which the statement's
+    wiped temporary and the LLVM backend's bridge call; and the thunk
+    is a scrubbing entry as above. `extern_ret` holds it to leaving
+    none. What the C function builds of the value in its own frame is
+    C's; the scrub's slack zeroes it in the test, as it may, and
+    nothing promises that.
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
