@@ -30,7 +30,8 @@
 # With --jobs it prints, for a pull request, one line for each job that
 # tests what differs from one platform or architecture to another:
 # `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=`, `ct_msan=`,
-# `cpu_masks=` and `tsan=`, each
+# `cpu_masks=`, `tsan=`, and the quick tier's exceptions `crypto=`,
+# `secret=` and `runtime=`, each
 # `true` when a path it tests changed and `false` when none did, and all
 # `true` when what changed is not known. ci.yml runs every job on a push
 # to main and in the merge queue, where a change that breaks one is
@@ -99,6 +100,32 @@ arch_suffix='amd64|arm64'
 # job_runs JOB PATH: whether JOB tests PATH.
 job_runs() {
 	local path=$2
+	# The exceptions of the quick tier: the heavy jobs a pull request
+	# still runs, by path alone (not the shared list), because a miss
+	# there is a security regression (ci.yml's crypto, secret and
+	# runtime). crypto: std/crypto and constant time (ct-msan, crypto-o2,
+	# crypto-frames). secret: the code generator's every file but its
+	# tests, the types' layouts, and the checker's rules that decide what
+	# a frame holds (#1782): the secret and scrub tests under gcc and
+	# clang (#1762's and #1805's misses were in body.go). runtime: the
+	# runtime's C and std/runtime (asan-pr).
+	case "$1" in
+	crypto)
+		[[ $path == std/crypto/* || $path == std/internal/ct/* ]]
+		return
+		;;
+	secret)
+		[[ $path =~ ^internal/cgen/[^/]+\.go$ && $path != *_test.go ]] && return 0
+		[[ $path =~ ^internal/types/[^/]+\.go$ && $path != *_test.go ]] && return 0
+		[[ $path =~ ^internal/checker/(borrow|secret|valuecopy|closurecopy|stmt|expr)\.go$ ]] && return 0
+		[[ $path =~ ^internal/cgen/(secret|scrub)[a-z_]*_test\.go$ ]]
+		return
+		;;
+	runtime)
+		[[ $path == internal/cgen/runtime/* || $path == std/runtime/* ]]
+		return
+		;;
+	esac
 	matches "$path" "$shared_patterns" && return 0
 	case "$1" in
 	android | ios | windows_cross)
@@ -140,7 +167,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime'
 
 frontend=0
 jobs=0

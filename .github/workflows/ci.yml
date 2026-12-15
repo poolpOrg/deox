@@ -150,6 +150,14 @@ jobs:
       ct_msan: ${{ steps.jobs.outputs.ct_msan }}
       cpu_masks: ${{ steps.jobs.outputs.cpu_masks }}
       tsan: ${{ steps.jobs.outputs.tsan }}
+      # The quick tier (scripts/ci-quick.sh): a pull request runs the
+      # quick jobs and, by path, these exceptions' heavy jobs; full is
+      # every other run (a push, a merge group, a run by hand), which
+      # runs the whole suite.
+      crypto: ${{ steps.jobs.outputs.crypto }}
+      secret: ${{ steps.jobs.outputs.secret }}
+      runtime: ${{ steps.jobs.outputs.runtime }}
+      full: ${{ steps.jobs.outputs.full }}
     steps:
       - name: Is the pull request ready?
         id: ready
@@ -182,8 +190,9 @@ jobs:
         run: |
           if [ "$EVENT" = pull_request ]; then
             scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+            echo "full=false" >> "$GITHUB_OUTPUT"
           else
-            for job in android ios arm64 windows_cross blas ct_msan cpu_masks tsan; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
+            for job in android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime full; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
           fi
 
   lint:
@@ -223,10 +232,97 @@ jobs:
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
+  quick:
+    name: quick (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
+    # The quick tier of a pull request (scripts/ci-quick.sh): what its
+    # change touches, in about a minute, on GitHub's runners. lint is
+    # gofmt, vet, shellcheck and deox fmt on the changed files; unit, in
+    # eight shares, is the changed Go packages' tests less the slow ones
+    # (scripts/ci-slow-tests.txt; a test the pull request edits runs
+    # even when it is listed) and the tests of the changed std packages
+    # and their direct importers; fixtures-ok and fixtures-err are the
+    # checker's TestOK and TestErrors when the front end changed. The
+    # whole suite runs on main after the merge, on a merge group, and by
+    # hand (workflow_dispatch); the exceptions below run their heavy job
+    # here by path (crypto, secret, runtime).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: lint
+          - part: fixtures-ok
+          - part: fixtures-err
+          - {part: unit, shard: 1/8}
+          - {part: unit, shard: 2/8}
+          - {part: unit, shard: 3/8}
+          - {part: unit, shard: 4/8}
+          - {part: unit, shard: 5/8}
+          - {part: unit, shard: 6/8}
+          - {part: unit, shard: 7/8}
+          - {part: unit, shard: 8/8}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: quick
+      - name: The changed paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      - run: scripts/ci-quick.sh "$PART" - < "$RUNNER_TEMP/changed.txt"
+        env:
+          PART: ${{ matrix.part }}
+          QUICK_SHARD: ${{ matrix.shard }}
+
+  secret-scan:
+    name: the secret and scrub tests (gcc and clang)
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.secret == 'true' }}
+    # An exception of the quick tier: a pull request that changes the
+    # code generator (any file but its tests), the types' layouts or the
+    # checker's rules on what a frame holds runs the secret and scrub
+    # tests under gcc and under clang as cc (scripts/test.sh,
+    # job_secret_scan): a miss there is a secret left in a frame, not an
+    # inconvenience (#1762's and #1805's were in body.go). On main they
+    # run in the C half of internal/cgen's job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: secret-scan
+      - uses: ./.github/actions/apt
+        with:
+          name: secret-scan
+          packages: gcc clang libssl-dev
+      - run: scripts/test.sh ci-job secret-scan 2>&1 | tee test-secret-scan.log
+        shell: bash -e -o pipefail {0}
+      - if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-secret-scan-log
+          path: test-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || matrix.shard == 2 && (github.event_name == 'push' || (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)))) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # The second shard, the std packages' tests under the effects
@@ -387,7 +483,7 @@ jobs:
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     # On GitHub's runners, for pull requests as for main, whatever
     # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
     # with the runner's C compiler, clang there and gcc on the local
@@ -539,7 +635,7 @@ jobs:
     # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
     # show a passing safari subtest, so none drops out unseen. A macOS
     # runner, so when the macos job runs.
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
@@ -585,7 +681,7 @@ jobs:
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     strategy:
@@ -740,7 +836,7 @@ jobs:
   # and clang build and link it.
   blas:
     name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' && needs.changes.outputs.full == 'true' }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -771,7 +867,7 @@ jobs:
 
   ct-msan:
     name: constant time on the real CPU (MemorySanitizer)
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.crypto == 'true') }}
     needs: changes
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && github.event_name == 'push' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
@@ -830,7 +926,7 @@ jobs:
 
   crypto-o2:
     name: std/crypto's tests at -O2 (${{ matrix.backend }})
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.crypto == 'true') }}
     needs: changes
     # deox test -release -backend=B std/crypto/... (scripts/test.sh,
     # job_crypto_o2): the crypto packages' tests at -O2, which std's
@@ -873,7 +969,7 @@ jobs:
 
   crypto-frames:
     name: std/crypto's frames (TestCryptoFrames)
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.crypto == 'true') }}
     needs: changes
     # internal/testrun's TestCryptoFrames (scripts/test.sh,
     # job_crypto_frames): eight crypto packages' frame tests, each built
@@ -908,7 +1004,7 @@ jobs:
 
   cpu-masks:
     name: the CPU's kernels with features taken away (${{ matrix.part }})
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.cpu_masks != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.cpu_masks != 'false' && needs.changes.outputs.full == 'true' }}
     needs: changes
     # The fallbacks of the @cpu kernels, run on purpose rather than by
     # the luck of a runner (scripts/test.sh, job_cpu_masks), on the local
@@ -961,7 +1057,7 @@ jobs:
     # longest job, so main's verdict comes no later. On GitHub's runners
     # (4 CPUs) it took 13 to 26 minutes. All 145 packages passed on
     # 6 December; a failure here is a real one.
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' }}
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
@@ -1004,7 +1100,7 @@ jobs:
     # std/net/quic with its two dependents about five. On LLVM, ASan
     # instruments the backend's IR (#1371); UBSan, a C front end's
     # checks, covers the runtime's C alone.
-    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.runtime == 'true' }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
@@ -1043,7 +1139,7 @@ jobs:
   tsan-tasks:
     name: std's tasks under TSan
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.tsan != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.tsan != 'false' && needs.changes.outputs.full == 'true' }}
     # std/sync, std/task and std/context, whose tests start tasks that
     # share values, built with -fsanitize=thread on each backend
     # (scripts/test.sh, job_sanitize_thread with TSAN_PACKAGES): the
@@ -1081,7 +1177,7 @@ jobs:
   cross-targets:
     name: std type-checks for every target (${{ matrix.part }})
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     # Two legs at once (scripts/test.sh, job_cross_targets):
     #   check: `deox check -target T` over every directory of std, for
     #          each of the 17 targets (scripts/ci-cross-targets.sh): a
@@ -1127,7 +1223,7 @@ jobs:
   wasi:
     name: std's tests on wasi/wasm32 (LLVM)
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.full == 'true' }}
     # `deox test -target wasi/wasm32 -backend=llvm std/...` under
     # wasmtime (scripts/test.sh, job_wasi): no other job runs std for
     # wasm, and four packages whose errors there read as "no files",
@@ -1214,14 +1310,14 @@ jobs:
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: macos
 
   windows-cross:
     name: Windows, cross-built on Linux
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.windows_cross != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.windows_cross != 'false' && needs.changes.outputs.full == 'true' }}
     needs: changes
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
@@ -1455,7 +1551,7 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
-    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.android != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.android != 'false' && needs.changes.outputs.full == 'true' }}
     needs: changes
     # docs/mobile.md, step 4: every example built for android/arm64 and
     # android/amd64 with the NDK the runner's image carries
@@ -1540,7 +1636,7 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: ios
@@ -1551,7 +1647,7 @@ jobs:
     # this one private the job would be skipped, and linux/arm64 covered
     # by the driver job, which cross-builds for it and runs the result
     # under qemu. A failure here fails "all checks".
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.event.repository.private == false) && needs.changes.outputs.arm64 != 'false' }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event.repository.private == false) && needs.changes.outputs.arm64 != 'false' && needs.changes.outputs.full == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -1598,7 +1694,7 @@ jobs:
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick, secret-scan, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

@@ -63,7 +63,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets wasi prose site native blas ct-msan crypto-o2 crypto-frames secret-scan cpu-masks pads-calls sanitizer asan-pr sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -624,6 +624,18 @@ job_cross_targets() {
 	fi
 }
 
+# The secret and scrub tests, for a pull request that changes the code
+# generator, the types' layouts or the checker's rules on what a frame
+# holds (ci.yml's secret-scan, an exception of the quick tier): what a
+# secret leaves in frames, under gcc as cc, then under clang as the C
+# half's clang-as-cc leg runs them (secret_c_clang). On main these run
+# in the C half of internal/cgen's job.
+secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestAesGcmHeap)$'
+job_secret_scan() {
+	run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests"
+	secret_c_clang
+}
+
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
 # TestCryptoFrames): what each package's kernels leave in the frames
 # below a call, under every CPU mask, backend and mode, asserted for
@@ -1097,6 +1109,7 @@ run_job() {
 	ct-msan) job_ct_msan ;;
 	crypto-o2) job_crypto_o2 ;;
 	crypto-frames) job_crypto_frames ;;
+	secret-scan) job_secret_scan ;;
 	cpu-masks) job_cpu_masks ;;
 	pads-calls) job_pads_calls ;;
 	sanitizer) job_sanitizer ;;
