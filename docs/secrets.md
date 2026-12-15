@@ -602,7 +602,7 @@ the plaintext in freed heap blocks.
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
-| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live | (not representable in C) | |
+| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; a returned secret: not wiped (#1811) | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
@@ -1869,11 +1869,16 @@ Each step stands alone, with its own test:
     to 575 (`DEOX_WORKERS=1`, `-O2`). What the C side copies, its
     callee's parameter and its caller's argument area, is the C
     compiler's and the C code's; and a `Secret` of a number is left to
-    the scrub, as everywhere. A secret an `@export` or a C callback
-    returns is the C caller's: the wrapper reads it out of its carrier
-    before the wipe and returns that copy, which stays in the wrapper's
-    dead frame on the C caller's stack, with the C ABI's own; no test
-    stages a returned secret.
+    the scrub, as everywhere.
+
+    *Gap, 2026-12-15 (#1811).* A secret returned by value through an
+    `@export` or a C callback is not wiped on the deox side: with the
+    same 60-word key, returned to C, which checks and wipes its own
+    copy, three copies of it (177 of the 59 words, counted thrice) stay
+    in the dead stack the deox callback body ran on, under C and LLVM
+    at `-O0`, and under C at `-O2` (166 once the stage has returned);
+    under LLVM at `-O2`, two there and one on the C side. Nothing scrubs
+    them: the outermost deox frame on that stack holds no secret.
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a

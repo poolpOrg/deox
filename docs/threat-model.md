@@ -241,7 +241,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   what C code copies of a key it is given or gives, and the frames it
   runs on, which no scrub reaches. Before that fix a 60-word key left
   59 to 177 words for good through an `@export`; with it, the deox side
-  leaves none at `-O2` on either backend under gcc 16 and clang 23. On an architecture whose stack pointer
+  leaves none at `-O2` on either backend under gcc 16 and clang 23.
+  That is the passing direction: a secret returned by value through an
+  `@export` or a C callback, measured on 2026-12-15, leaves three copies
+  (177 words of the 59, counted thrice) in the dead stack the deox
+  callback body ran on, not wiped (#1811). On an architecture whose stack pointer
   the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
   and WebAssembly), built by a compiler without
   `__builtin_stack_address`, the mark is the top of the frame, and a
