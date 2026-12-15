@@ -76,6 +76,7 @@ export async function run(wasm, opts = {}) {
   return (await start(wasm, opts)).done;
 }
 
+// jspi {
 // Whether this browser runs a module built for JSPI: WebAssembly's
 // Suspending and promising.
 export const hasJSPI = typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
@@ -107,6 +108,7 @@ export async function runPicked(base, opts = {}) {
   }
   return run(await load("app.wasm"), opts);
 }
+// jspi }
 
 // start runs the program as run does, and returns once it first waits
 // on the page, or has ended, with exports, its functions exported to

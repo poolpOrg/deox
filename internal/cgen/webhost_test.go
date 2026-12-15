@@ -37,6 +37,20 @@ func TestWebHostFor(t *testing.T) {
 	if !strings.Contains(shippedWith, "new WebAssembly.Suspending(jspiPark)") || !strings.Contains(shipped, "rebuild the page with deox web -jspi") {
 		t.Errorf("stripping lost a part of the hosts")
 	}
+	// The host of a page with both modules: the JSPI run loop and the
+	// pick (runPicked), and not the check that refuses a -jspi module.
+	both := jsstrip.Strip(WebHostBoth())
+	for _, name := range []string{"new WebAssembly.Suspending(jspiPark)", "runPicked", "hasJSPI"} {
+		if !strings.Contains(both, name) {
+			t.Errorf("the host of a page with both modules lacks %q", name)
+		}
+	}
+	if strings.Contains(both, "rebuild the page with deox web -jspi") {
+		t.Errorf("the host of a page with both modules refuses a -jspi module")
+	}
+	if strings.Contains(shipped, "runPicked") {
+		t.Errorf("the host of a page built with -asyncify alone has runPicked")
+	}
 	for _, host := range []string{with, without} {
 		for _, line := range strings.Split(host, "\n") {
 			if t := strings.TrimSpace(line); t == "// jspi {" || t == "// jspi }" || t == "// jspi } else {" {

@@ -197,7 +197,14 @@ func webPageBoth(title string) string {
 	for old, new := range map[string]string{
 		`import { run } from "./deox_host.js";`: `import { runPicked } from "./deox_host.js";`,
 		`  const wasm = await (await fetch("app.wasm")).arrayBuffer();
-  const r = await run(wasm, { args, stdout: show(""), stderr: show("err") });`: `  const jspi = new URLSearchParams(location.search).get("module") !== "asyncify";
+  const r = await run(wasm, { args, stdout: show(""), stderr: show("err") });`: `  // ?module=asyncify asks for app.wasm, and leaves the address before
+  // the program reads it, so that its routes see the page's own.
+  const here = new URL(location.href);
+  const jspi = here.searchParams.get("module") !== "asyncify";
+  if (here.searchParams.has("module")) {
+    here.searchParams.delete("module");
+    history.replaceState(history.state, "", here.href);
+  }
   const r = await runPicked(new URL("./", location.href).href, { args, stdout: show(""), stderr: show("err"), jspi });`,
 	} {
 		if !strings.Contains(page, old) {
