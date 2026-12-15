@@ -21,29 +21,29 @@ fn shared_counter() -> ref Counter => ref Counter{ n: 2 }
 
 // A ref T parameter, iterated.
 fn param(r: ref Counter) {
-    for i in r {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+    for i in r {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use shared"
         println(f"{i}")
     }
 }
 
 fn main() {
     let im = ref Counter{ n: 2 }
-    for i in im {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+    for i in im {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use shared"
         println(f"{i}")
     }
     // A ref T field, and one returned by a call.
     let h = Holder{ r: ref Counter{ n: 2 } }
-    for i in h.r {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+    for i in h.r {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use shared"
         println(f"{i}")
     }
-    for i in shared_counter() {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use ref mut"
+    for i in shared_counter() {  // ERROR "cannot iterate ref Counter: next() takes the object by mut, and ref Counter makes it immutable; use shared"
         println(f"{i}")
     }
-    let twice = shared (shared Counter{ n: 2 })  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle, which is refused"
+    let twice = shared (shared Counter{ n: 2 })  // ERROR "shared of a handle, shared Counter, makes a handle to a handle, which is refused"
     for i in twice {
         println(f"{i}")
     }
-    let thrice = shared (shared (shared Counter{ n: 2 }))  // ERROR "ref mut of a handle, ref mut Counter, makes a handle to a handle"
+    let thrice = shared (shared (shared Counter{ n: 2 }))  // ERROR "shared of a handle, shared Counter, makes a handle to a handle"
     for i in thrice {
         println(f"{i}")
     }

@@ -517,7 +517,7 @@ func TestPrograms(t *testing.T) {
 			file:      "handletask.dx",
 			wantOut:   "made\n",
 			wantExit:  -1,
-			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
+			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a shared handle never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
 		},
 		{
 			file:    "matchmutelem.dx",

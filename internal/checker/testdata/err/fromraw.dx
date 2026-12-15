@@ -3,7 +3,7 @@ import "ffi"
 
 fn main() {
     let a = ffi.into_raw[int](shared 1)
-    let r = ffi.from_raw[int](a)  // ERROR "ffi.from_raw[int] claims that the address is what ffi.into_raw gave for a ref mut int, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[int](addr) }, or keep the value with ffi.Handle, which checks"
+    let r = ffi.from_raw[int](a)  // ERROR "ffi.from_raw[int] claims that the address is what ffi.into_raw gave for a shared int, which nothing can check: call it in unsafe, unsafe { ffi.from_raw[int](addr) }, or keep the value with ffi.Handle, which checks"
     unsafe {
         let back = ffi.from_raw[int](ffi.into_raw[int](r))
         println(f"{back}")
