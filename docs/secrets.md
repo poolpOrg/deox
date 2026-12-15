@@ -1869,7 +1869,11 @@ Each step stands alone, with its own test:
     to 575 (`DEOX_WORKERS=1`, `-O2`). What the C side copies, its
     callee's parameter and its caller's argument area, is the C
     compiler's and the C code's; and a `Secret` of a number is left to
-    the scrub, as everywhere.
+    the scrub, as everywhere. A secret an `@export` or a C callback
+    returns is the C caller's: the wrapper reads it out of its carrier
+    before the wipe and returns that copy, which stays in the wrapper's
+    dead frame on the C caller's stack, with the C ABI's own; no test
+    stages a returned secret.
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
