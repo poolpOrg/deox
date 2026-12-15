@@ -178,7 +178,10 @@ jobs:
 
   macos-frames:
     name: macOS frames (findings)
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'macos' || inputs.jobs == 'frames' }}
+    # This workflow's own runs only: a push to main or `platforms`, and
+    # by hand. Not ci.yml's calls (jobs: macos), so that a merge group
+    # or a pull request never waits on a job that only reports.
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'frames' }}
     runs-on: macos-15
     timeout-minutes: 45
     # The tests that scan what a secret leaves in frames, on macOS arm64
