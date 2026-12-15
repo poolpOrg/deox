@@ -287,6 +287,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     steps:
@@ -296,6 +297,10 @@ jobs:
       - uses: ./.github/actions/go
         with:
           name: quick
+      - name: The slow list of main's latest run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-slow-list.sh
       - name: The changed paths
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1746,3 +1751,43 @@ jobs:
           for r in $RESULTS; do
             case "$r" in success|skipped) ;; *) exit 1 ;; esac
           done
+
+  # The full tier's report, after "all checks" of a run on main, a merge
+  # group or a run by hand (scripts/ci-main-report.py): the merges the run
+  # covers (main's runs are coalesced, so one run often covers several),
+  # every test the quick tier skipped on their pull requests and its
+  # result here, and the slow list made again from this run's times,
+  # which the quick tier of the next pull requests takes (the artifact
+  # slow-tests; scripts/ci-slow-list.sh; not from a cancelled run). On a
+  # red push to main (a failure, not a cancel) it
+  # comments on each covered pull request and opens or updates one issue,
+  # "main is red", with a git revert line for each covered merge.
+  report:
+    needs: [changes, all]
+    if: ${{ always() && needs.changes.outputs.full == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The slow list the quick tier used
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-slow-list.sh
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.all.result }}
+        run: python3 scripts/ci-main-report.py
+      - if: ${{ needs.all.result == 'success' || needs.all.result == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slow-tests
+          path: slow-tests.txt
+          retention-days: 30
