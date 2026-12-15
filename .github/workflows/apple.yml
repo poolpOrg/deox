@@ -219,11 +219,10 @@ jobs:
           # Verified on macos-15 with Apple clang 17, run 49487810705:
           # 28 passed, 3 findings, 0 skipped. The BLAKE2 repair (#1836)
           # also makes TestCryptoFrames required. The closure entry fix
-          # makes TestSecretFlows required (#1837). TestSecretForeignBoundary
-          # (#1838) remains a finding, with
-          # their assertions intact.
+          # makes TestSecretFlows required (#1837), and the callback thunk
+          # fix makes TestSecretForeignBoundary required (#1838).
           MACOS_FRAMES_REQUIRED: >-
-            TestAesGcmFrames#1822 TestCryptoFrames#1836 TestScrubLeanFrames#1822 TestSecretArrays#1822 TestSecretBoxMoves#1822 TestSecretByValue#1822 TestSecretCellsWiped#1822 TestSecretClosureScrubbed#1822 TestSecretCollectionWipes#1822 TestSecretEnumWipes#1822 TestSecretFieldWipes#1822 TestSecretFlows#1837 TestSecretForeign#1822 TestSecretForeignVariadicResult#1822 TestSecretFrozenScrubbed#1822 TestSecretGenericWipes#1822 TestSecretHasher#1822 TestSecretLentLets#1822 TestSecretMoveInExpressions#1822 TestSecretMoveLeavesNothing#1822 TestSecretNoBranch#1822 TestSecretOps#1822 TestSecretOwnABI#1822 TestSecretResultABI#1822 TestSecretResultEffects#1822 TestSecretResultSlot#1822 TestSecretScanSeesShallowDeadStack#1822 TestSecretWipe#1822 TestStackScrub#1822 TestStackScrubWideFrame#1822
+            TestAesGcmFrames#1822 TestCryptoFrames#1836 TestScrubLeanFrames#1822 TestSecretArrays#1822 TestSecretBoxMoves#1822 TestSecretByValue#1822 TestSecretCellsWiped#1822 TestSecretClosureScrubbed#1822 TestSecretCollectionWipes#1822 TestSecretEnumWipes#1822 TestSecretFieldWipes#1822 TestSecretFlows#1837 TestSecretForeign#1822 TestSecretForeignBoundary#1838 TestSecretForeignVariadicResult#1822 TestSecretFrozenScrubbed#1822 TestSecretGenericWipes#1822 TestSecretHasher#1822 TestSecretLentLets#1822 TestSecretMoveInExpressions#1822 TestSecretMoveLeavesNothing#1822 TestSecretNoBranch#1822 TestSecretOps#1822 TestSecretOwnABI#1822 TestSecretResultABI#1822 TestSecretResultEffects#1822 TestSecretResultSlot#1822 TestSecretScanSeesShallowDeadStack#1822 TestSecretWipe#1822 TestStackScrub#1822 TestStackScrubWideFrame#1822
         run: |
           cc --version
           scripts/ci-macos-frames.sh

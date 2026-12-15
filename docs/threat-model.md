@@ -264,8 +264,10 @@ By promise, the timing tests in the table. Beyond them, by kind:
   by-value parameter (#1837). The wrapper now wipes that copy after
   calling the body, including void-returning closures and owned arguments; the native
   regression holds it clean at both optimization levels. The LLVM
-  foreign-export probe leaves 59 dead words (#1838); the latter still
-  needs attribution between the C caller and the generated wrapper.
+  foreign-export probe found 59 dead words in the generated callback
+  thunk's by-value argument copy (#1838). Callback thunks now scrub
+  secret arguments as well as secret results; the export and C
+  function-pointer callback probes hold both backends clean.
   Keyed BLAKE2's C fast message residue (#1836) is addressed by secret
   compression blocks, described below. A freestanding host that goes on after a panic keeps the dead
   frames of the functions the panic left, which never returned and so
