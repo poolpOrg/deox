@@ -950,7 +950,8 @@ Cocoa</code> (SPEC §8.6).</p>
 *ffi.c_char, ...) -&gt; ffi.c_int</code>. The extra arguments are values with C's
 representation, each with its own type and C's promotions, so an <code>int</code>
 arrives as a <code>long long</code> and an untyped float as a <code>double</code>; write
-<code>x as ffi.c_int</code> for a <code>%d</code>.</p>
+<code>x as ffi.c_int</code> for a <code>%d</code>. Both backends accept a C-compatible struct
+as the result of a variadic call, as for a fixed-argument call.</p>
 <p>A C function pointer type is <code>extern "c" fn(params) -&gt; R</code>. A top-level
 function whose parameters and result all have C's representation
 converts to it by name, so C can call back into it; calling through such
