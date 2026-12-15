@@ -722,11 +722,13 @@ def page_programs():
 def wasm_checks(site, paths):
     """{path: whether `deox check -target wasi/wasm32 path` passes}, the
     checks run side by side: one at a time they were 19 of build.py's
-    20 seconds (214 of them, 15 December)."""
+    20 seconds (214 of them, 15 December). As many at once as
+    $GOMAXPROCS, which the lanes set to cap a local run, else the CPUs."""
     def one(path):
         r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", path], cwd=ROOT, capture_output=True, text=True)
         return r.returncode == 0
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+    workers = int(os.environ.get("GOMAXPROCS") or 0) or os.cpu_count() or 4
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         return dict(zip(paths, pool.map(one, paths)))
 
 
