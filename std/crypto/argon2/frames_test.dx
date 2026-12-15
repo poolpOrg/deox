@@ -1,0 +1,127 @@
+// What Argon2id leaves in the stack below it, called from a function
+// that holds no secret (#1797): pieces of the password, of the first
+// hash H0 and of the tag, in the 64 KiB below, at three lengths of
+// password; and what its lanes leave on the stacks of their tasks,
+// which go back to the pool when a lane ends: read from a task started
+// afterwards, on a stack the pool hands back, as pieces of the blocks
+// the last slice's permutations gave. Printed for testrun's
+// TestCryptoFrames, which logs them for every build and holds them
+// clean. The control (frames.check) asserts that the read sees a plain
+// function's frame.
+
+import "crypto/internal/frames"
+import "crypto/blake2"
+import "os"
+import "strings"
+import "task"
+
+let salt = "saltsaltsaltsalt"
+
+@test fn the_stack_below_a_password_hash_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    for n in [16, 64, 200] {
+        let pw = frames.noise(u32.truncate(0x17970 + n), n)
+        let h0 = first_hash(params(Id, 1, 64, 1), pw, 32)
+        frames.clear()
+        let tag = call(1, pw)
+        frames.take(at)
+        frames.row(f"argon2id password={n}", frames.taken(), ["password", "h0", "tag"], [
+            pw,
+            h0,
+            tag,
+        ])
+    }
+    // Four lanes, each slice of each a task of its own.
+    let lanes = params(Id, 1, 64, 4)
+    let pw = frames.noise(0x17971, 32)
+    let rs = last_permutations(lanes, pw, 32)
+    discard call(4, pw)
+    frames.row("argon2id lanes=4 task stack", in_a_task(), ["block"], [rs])
+    frames.check(at)
+}
+
+// Argon2id of pw, one pass over 64 KiB in lanes, from a function that
+// holds no secret: id builds the Params, whose secret makes it hold one.
+@noinline
+fn call(lanes: int, pw: string) -> string => id(pw, salt, 1, 64, lanes, 32) or panic("argon2id")
+
+// What the 64 KiB below a task's frame hold, in a task started once
+// the call has returned: the pool hands back a stack a lane ran on.
+fn in_a_task() -> string {
+    with g = task.scope() {
+        g.start(fn() {
+            frames.take(frames.here())
+            return Ok
+        })
+        discard g.wait()
+    }
+    return frames.taken()
+}
+
+// H0 of derive, for pw and the salt under p.
+fn first_hash(p: Params, pw: string, n: int) -> string {
+    let mut h = blake2.hash_b512
+    for x in [p.parallelism, n, p.memory_kib, p.time, version, p.kind as int, pw.len()] { h.update_bytes(le32(x)) }
+    h.update(pw)
+    h.update_bytes(le32(salt.len()))
+    h.update(salt)
+    h.update_bytes(le32(0))
+    h.update_bytes(le32(0))
+    return h.sum()
+}
+
+// The permutation's output P(X) for each block of the last slice of the
+// last pass, X the xor of the block before it and the block it refers
+// to: what a lane's permute holds in its frame as it ends. The memory is
+// filled as run_flat fills it, recording P(X) where mix computes it.
+fn last_permutations(p: Params, pw: string, n: int) -> string {
+    let seg = p.memory_kib / (4 * p.parallelism)
+    let s = Shape{ kind: p.kind as int, passes: p.time, lanes: p.parallelism, q: 4 * seg, seg: seg, blocks: 4 * seg * p.parallelism }
+    let d = first_hash(p, pw, n)
+    let mut h0 = [72]u8{}
+    for k in 0..64 as int { h0[k] = d[k] }
+    let mut m = List.filled(128 * s.q * s.lanes, 0 as u64)
+    for lane in 0..s.lanes {
+        first_block(&h0, 0, lane, &m, 128 * s.q * lane)
+        first_block(&h0, 1, lane, &m, 128 * s.q * lane + 128)
+    }
+    let mut out = ""
+    for pass in 0..s.passes {
+        for slice in 0..4 as int {
+            for lane in 0..s.lanes {
+                let last = pass == s.passes - 1 && slice == 3
+                let counted = independent(s, pass, slice)
+                let mut input = address_input(s, pass, lane, slice)
+                let mut addr = [128]u64{}
+                let mut start: int = 0
+                if pass == 0 && slice == 0 {
+                    start = 2
+                    if counted { next_addresses(&input, &addr) }
+                }
+                for idx in start..s.seg {
+                    let column = slice * s.seg + idx
+                    let cur = lane * s.q + column
+                    let prev = if column == 0 { cur + s.q - 1 } else { cur - 1 }
+                    let mut j: u64 = 0
+                    if counted {
+                        if idx % 128 == 0 { next_addresses(&input, &addr) }
+                        j = addr[idx % 128]
+                    } else {
+                        j = m[128 * prev]
+                    }
+                    let other_lane = reference_lane(s, pass, slice, lane, j)
+                    let other = other_lane * s.q + reference_column(s, pass, slice, idx, other_lane == lane, j)
+                    if last {
+                        let mut r = [128]u64{}
+                        for k in 0..128 as int { r[k] = m[128 * prev + k] ^ m[128 * other + k] }
+                        permute(&r)
+                        for w in r { for b in 0..8 as int { out.push_byte(u8.truncate(w >> (8 * b) as u64)) } }
+                    }
+                    mix(&m, 128 * prev, 128 * other, 128 * cur, pass != 0)
+                }
+            }
+        }
+    }
+    return out
+}
