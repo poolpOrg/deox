@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum simulation performance · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>quantum-performance.md</b></nav>
+<main>
+<h1 id="quantum-simulation-performance"><a href="#quantum-simulation-performance">Quantum simulation performance</a></h1>
+<p>The state-vector simulator applies a gate directly to amplitude pairs. Its
+private kernel visits half the basis indices by inserting a zero target bit,
+then evaluates the two matrix rows in <code>Simd[f64, 2]</code>. Controls filter pairs
+before arithmetic. A single mutable slice borrow detaches shared storage
+once; the public State and owned-register APIs retain their existing semantics.</p>
+<p>This uses deox's portable vectors on both backends, including their scalar
+fallback. There are no intrinsics, unchecked pointers, fused multiply-adds or
+reassociated sums. Each lane follows the original complex arithmetic order.
+Measurement and normalization still use the existing scalar implementation.</p>
+<h2 id="reproducing-the-cpu-measurements"><a href="#reproducing-the-cpu-measurements">Reproducing the CPU measurements</a></h2>
+<p>Run <code>deox test -bench std/quantum</code> and
+<code>deox test -backend llvm -bench std/quantum</code> with a freshly built compiler,
+or set <code>DEOX_STD</code> to the checkout's <code>std</code> directory. The native benchmark
+runner calibrates repetitions and reports nanoseconds per operation.
+<code>scalar_low</code> and <code>scalar_high</code> retain the old scalar traversal and
+<code>Gate.apply_pair</code>; <code>vector_low</code> and <code>vector_high</code> use the new kernel.
+All use 16 qubits (1 MiB of amplitudes), repeatedly apply an X rotation,
+and check an observable amplitude. Low/high mean target 0/15. Preparation
+is once per timed batch; neither loop includes public gate validation.</p>
+<p>One development run on macOS arm64, default test optimization, measured:</p>
+<table>
+<thead>
+<tr><th>Backend</th><th>Scalar low/high</th><th>SIMD low/high</th></tr>
+</thead>
+<tbody>
+<tr><td>C</td><td>110 / 111 microseconds</td><td>45 / 45 microseconds</td></tr>
+<tr><td>LLVM</td><td>433 / 442 microseconds</td><td>151 / 148 microseconds</td></tr>
+</tbody>
+</table>
+<p>These are host-specific kernel measurements, not end-to-end circuit or
+hardware speedup guarantees. Re-run on the deployment machine. Shared-copy
+detachment, validation, measurement, controlled-gate sparsity, target stride,
+cache size and compiler optimization can change the result. No timing
+threshold is a correctness test.</p>
+<p>The native regression compares every amplitude exactly against the scalar
+oracle across 1..7 qubits, every target and every valid control mask, using
+complex rotations and multiple gates. Existing circuit, algorithm,
+measurement and ownership tests exercise the public execution paths.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
