@@ -326,10 +326,10 @@ fn main() {
 // nothing is left anywhere; under LLVM at -O2 nothing is left in the live
 // frames once the binding's scope has ended, and under C at -O2 for the
 // stages whose only copy was the binding's (the C compiler's own copies
-// are #1509's). Linux only, as TestStackScrub.
+// are #1509's). Linux and macOS, as TestStackScrub.
 func TestSecretLentLets(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
@@ -391,7 +391,7 @@ func TestSecretLentLets(t *testing.T) {
 			if level == "-O2" {
 				clean = cClean
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), clean)
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)), clean)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -402,7 +402,7 @@ func TestSecretLentLets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), func(string) bool { return level == "-O2" })
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll), func(string) bool { return level == "-O2" })
 		})
 	}
 }

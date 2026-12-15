@@ -255,9 +255,16 @@ By promise, the timing tests in the table. Beyond them, by kind:
   `__builtin_stack_address`, the mark is the top of the frame, and a
   frame wider than the slack leaves what lies under it (#1464). A task
   that parks inside such a function and wakes on another thread is
-  scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
-  `TestStackScrub`'s scan does not see the stack on macOS, where it
-  skips. A freestanding host that goes on after a panic keeps the dead
+  scrubbed by a fixed 16 KiB. The scrub is checked on Linux and macOS; each build must
+  first detect secrets in its unscrubbed control. A passing control
+  establishes that the probe can see those patterns, not that every
+  compiler-generated copy is clean. macOS findings are reported by
+  the `macos-frames` CI job until individually resolved. On macOS arm64 with Apple clang 21, the
+  C closure-argument probe leaves 59 live words (#1837), and the LLVM
+  foreign-export probe leaves 59 dead words (#1838); the latter still
+  needs attribution between the C caller and the generated wrapper.
+  Keyed BLAKE2 also leaves message pieces in C fast builds (#1836),
+  with no key or state pieces observed in those rows. A freestanding host that goes on after a panic keeps the dead
   frames of the functions the panic left, which never returned and so
   were never scrubbed, unless it calls `dx_panic_scrub` where control
   comes back (docs/freestanding.md): on 2026-12-14 a holder that

@@ -188,10 +188,10 @@ fn main() {
 // left the key in the holder's live frames on every build (#1618). The
 // value swap returns, a call's result taken by a let, kept a copy under
 // C in the temporary it came back in, until #1509 step 2 wiped it.
-// Linux only, as TestStackScrub.
+// Linux and macOS, as TestStackScrub.
 func TestSecretBoxMoves(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
@@ -251,7 +251,7 @@ func TestSecretBoxMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), level == "-O2", false)
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)), level == "-O2", false)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -262,7 +262,7 @@ func TestSecretBoxMoves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), level == "-O2", true)
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll), level == "-O2", true)
 		})
 	}
 }

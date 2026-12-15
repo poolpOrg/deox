@@ -225,11 +225,11 @@ dx_u64 c_cb(dxt_fn_u64_to_CK_fp f, dx_u64 b) {
 // compilers leave one word of their own in the dead stack, held at -O2
 // only. Secret scalars are logged: a Secret of a number is not wiped
 // copy by copy, its frame is (docs/secrets.md). Both backends at -O0
-// and -O2, under the C compiler the run has. Linux only, as
+// and -O2, under the C compiler the run has. Linux and macOS, as
 // TestStackScrub.
 func TestSecretForeignBoundary(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
@@ -281,7 +281,7 @@ func TestSecretForeignBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)+foreignBoundaryC), level == "-O2")
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)+foreignBoundaryC), level == "-O2")
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -292,7 +292,7 @@ func TestSecretForeignBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c)+foreignBoundaryC, ll), level == "-O2")
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c)+foreignBoundaryC, ll), level == "-O2")
 		})
 	}
 }
@@ -303,8 +303,8 @@ func TestSecretForeignBoundary(t *testing.T) {
 // does a fixed one (#1811). The C backend alone: the LLVM backend's
 // variadic call takes a number for its result, and refuses a struct.
 func TestSecretForeignVariadicResult(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
@@ -364,7 +364,7 @@ dxt_CK c_give_v(dx_u64 b, ...) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bin := compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)+csrc)
+			bin := compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)+csrc)
 			out, err := exec.Command(bin).CombinedOutput()
 			if err != nil {
 				t.Fatalf("run: %v\n%s", err, out)

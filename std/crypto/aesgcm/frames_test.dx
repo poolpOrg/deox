@@ -54,7 +54,10 @@ import "strings"
     let mark = noise_bytes(0xC0A7, 64)
     let near = noise_bytes(0xC0A8, 64)
     let mut want: u8 = 0
-    for i in 0..64 { want = u8.wrapping_add(want, mark[i]) }
+    for i in 0..64 {
+        want = u8.wrapping_add(want, mark[i])
+        want = u8.wrapping_add(want, near[i])
+    }
     // Read before anything else is called, as a call's frame would lie
     // over the first bytes below.
     let got = leave_in_frame(mark, near)
@@ -140,7 +143,7 @@ fn pieces(left: string, what: string) -> (int, int) {
 }
 
 // Copies v into the deep end of a 4 KiB array of its frame, and w into
-// its shallow end, and returns the sum of v's bytes: a
+// its shallow end, and returns the sum of both markers' bytes: a
 // plain function, which holds no secret, so nothing scrubs what it
 // leaves.
 @noinline
@@ -150,13 +153,16 @@ fn leave_in_frame(v: string, w: string) -> u8 {
     // w at the end nearest the caller's frame (#1747).
     for i in 0..64 { a[4032 + i] = w[i] }
     // Read whole by a call the compiler does not see through, so that
-    // all 64 bytes are stored.
-    return sum64(a[..])
+    // both 64-byte markers are stored.
+    return sum_marks(a[..])
 }
 
 @noinline
-fn sum64(a: []u8) -> u8 {
+fn sum_marks(a: []u8) -> u8 {
     let mut x: u8 = 0
-    for i in 0..64 { x = u8.wrapping_add(x, a[i]) }
+    for i in 0..64 {
+        x = u8.wrapping_add(x, a[i])
+        x = u8.wrapping_add(x, a[4032 + i])
+    }
     return x
 }

@@ -1325,9 +1325,14 @@ Each step stands alone, with its own test:
    in a probe that scans the 16 KiB below its caller's frame for any
    of them after the call. None is found; with the scrub taken out of
    the entries, the control, 41 are under the C backend and 34 under
-   LLVM. That is on Linux: on the macOS runner the control finds none
-   either, so the scan does not see the stack there, and the test
-   skips. The scrub is checked on Linux only. It also holds that `derive` calls `chain`'s `NAME_sb` and
+   LLVM. The tests now run on Linux and macOS, and require the
+   unscrubbed control to find the planted secrets on each build.
+   The whole-process probes use `/proc/self/mem` on Linux and Mach VM
+   on macOS, distinguishing the current task's pooled stack from its
+   worker's pthread stack. They snapshot shallow dead frames before
+   calling the operating system, and abort on a scanner setup error:
+   an error code must never count as a successful planted control.
+   It also holds that `derive` calls `chain`'s `NAME_sb` and
    `main` derive's entry. `TestSecretWipe`, `TestSecretHasher` and
    `TestSecretNoBranch` read the bodies. The constant-time packages'
    `@ct_test`s pass under `-ct` in both backends.

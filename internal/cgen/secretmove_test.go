@@ -152,7 +152,8 @@ fn main() {
 
 // secretMoveC: note keeps where the value was; left counts the key's
 // words there (the 480 bytes of Keys, at the start of a Cipher); scan
-// counts them in every writable mapping, read through /proc/self/mem,
+// counts them in every writable mapping, read through /proc/self/mem
+// on Linux or Mach VM on macOS,
 // as live frames, dead stack and the rest: millions, thousands and
 // units of its result. The live frames are those of scan's caller and
 // above: from scan's CFA, its caller's stack pointer at the call, which
@@ -171,6 +172,11 @@ const secretMoveC = `
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <pthread.h>
+#endif
 static volatile const void *sm_src;
 /* Under LLVM, the CFA of the C bridge the IR calls scan through, which
  * the probe has it set: the stage's stack pointer at that call. 0 under
@@ -179,6 +185,10 @@ static uintptr_t sm_bridge_cfa;
 static char sm_maps[65536];
 static uint64_t sm_buf[8192];
 static uint64_t sm_snap[2048];
+static uint64_t sm_fail(const char *why) {
+	fprintf(stderr, "secret scan: %s\n", why);
+	abort();
+}
 static int sm_key(uint64_t w, uint64_t base) {
 	return (w & ~(uint64_t)0xff) == base && (w & 0xff) != 0;
 }
@@ -195,14 +205,55 @@ __attribute__((noinline)) static uint64_t sm_scan(uint64_t base, uintptr_t live)
 	}
 	uint64_t above = 0, below = 0, there = 0;
 	uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+#if defined(__APPLE__)
+	// Snapshot the shallow dead frames before pthread or Mach calls can
+	// overwrite them. The thread bounds distinguish its stack from other
+	// writable mappings, which are counted separately just as on Linux.
+	uintptr_t stack_hi = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
+	uintptr_t stack_lo = stack_hi - pthread_get_stacksize_np(pthread_self());
+	// deox tasks run on pooled stacks, outside the pthread stack.
+	// For those, use the mapping containing SP, as the Linux probe does.
+	int pthread_stack = sp >= stack_lo && sp < stack_hi;
+	mach_vm_address_t lo = 0;
+	for (;;) {
+		mach_vm_size_t size = 0;
+		vm_region_basic_info_data_64_t info;
+		mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+		mach_port_t object = MACH_PORT_NULL;
+		kern_return_t kr = mach_vm_region(mach_task_self(), &lo, &size,
+			VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &count, &object);
+		if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
+		if (kr == KERN_INVALID_ADDRESS) break;
+		if (kr != KERN_SUCCESS || size == 0 || lo + size < lo) return sm_fail("cannot read memory mappings");
+		mach_vm_address_t hi = lo + size;
+		if ((info.protection & (VM_PROT_READ | VM_PROT_WRITE)) == (VM_PROT_READ | VM_PROT_WRITE)
+			&& (uintptr_t)sm_buf - lo >= size) {
+			for (mach_vm_address_t p = lo; p < hi; p += sizeof sm_buf) {
+				mach_vm_size_t want = hi - p < sizeof sm_buf ? hi - p : sizeof sm_buf, got = 0;
+				kr = mach_vm_read_overwrite(mach_task_self(), p, want, (mach_vm_address_t)sm_buf, &got);
+				if (kr != KERN_SUCCESS) continue;
+				for (mach_vm_size_t i = 0; i + 8 <= got; i += 8) {
+					uintptr_t a = p + i;
+					uint64_t v = a >= snap_lo && a < snap_hi ? sm_snap[(a - snap_lo) / 8] : sm_buf[i / 8];
+					if (!sm_key(v, base)) continue;
+					int stack = pthread_stack ? a >= stack_lo && a < stack_hi : sp >= lo && sp < hi;
+					if (!stack) there++;
+					else if (a >= live) above++;
+					else below++;
+				}
+			}
+		}
+		lo = hi;
+	}
+#else
 	int fd = open("/proc/self/maps", O_RDONLY);
-	if (fd < 0) return 999999999;
+	if (fd < 0) return sm_fail("cannot open memory mappings");
 	ssize_t n = 0, r;
 	while ((r = read(fd, sm_maps + n, sizeof sm_maps - 1 - n)) > 0) n += r;
 	close(fd);
 	sm_maps[n] = 0;
 	int mem = open("/proc/self/mem", O_RDONLY);
-	if (mem < 0) return 999999998;
+	if (mem < 0) return sm_fail("cannot read memory mappings");
 	for (char *line = sm_maps; *line; ) {
 		char *nl = strchr(line, '\n');
 		if (nl) *nl = 0;
@@ -227,9 +278,19 @@ __attribute__((noinline)) static uint64_t sm_scan(uint64_t base, uintptr_t live)
 		line = nl + 1;
 	}
 	close(mem);
+#endif
 	return above * 1000000 + below * 1000 + there;
 }
 `
+
+// secretScanFlags keeps Linux's eager symbol binding without passing its
+// ELF-only linker option to the Mach-O linker.
+func secretScanFlags(flags ...string) []string {
+	if runtime.GOOS == "linux" {
+		flags = append(flags, "-Wl,-z,now")
+	}
+	return flags
+}
 
 // secretMoveProbe puts the test's bodies into seed's, scan's, left's
 // and note's C functions.
@@ -282,12 +343,12 @@ func secretMoveProbe(t *testing.T, c string) string {
 // compound literal (Some(c), a struct) or a call's result is built in
 // is wiped once its value has moved on (step 2). At -O0 every C
 // compiler keeps copies of its own until the holder returns, which the
-// scrub takes (docs/secrets.md, step 12). Linux only, as TestStackScrub; linked
+// scrub takes (docs/secrets.md, step 12). Linux and macOS, as TestStackScrub; linked
 // with -z now, the default link, since lazy binding leaves words of its
 // own (#1510).
 func TestSecretMoveLeavesNothing(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
@@ -355,7 +416,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			if level == "-O2" {
 				clean = all
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)), clean)
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)), clean)
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -370,7 +431,7 @@ func TestSecretMoveLeavesNothing(t *testing.T) {
 			if level == "-O2" {
 				clean = all
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll), clean)
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll), clean)
 		})
 	}
 }
