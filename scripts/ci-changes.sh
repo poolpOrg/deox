@@ -65,7 +65,9 @@ LICENSE
 # What the frontend job compares and runs on a pull request: the front
 # end in deox, the Go one it is held to, and the grammar. Not the job's
 # own scripts and workflow: a change to those runs it on main, a merge
-# group or by hand, where it always runs (ci.yml).
+# group or by hand, where it always runs (ci.yml). A pull request that
+# changes job_frontend or the frontend job runs it by hand before it is
+# marked ready: gh workflow run ci.yml --ref BRANCH.
 frontend_patterns='tools/**
 internal/token/**
 internal/lexer/**
