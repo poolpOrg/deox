@@ -616,6 +616,14 @@ optimization levels, with the void case also
 checking that the body runs exactly once. Argument-order temporaries
 are wiped as they already are for interface calls.
 
+Callback thunks scrub when an argument or result holds a secret (#1838).
+A thunk can make a by-value argument copy above the body's scrubbing
+entry; its own marked inner call puts that copy under the thunk's scrub.
+`ForeignBoundary` checks both an exported function and a C callback
+through a function pointer. The C caller still owns its own copies;
+these checks wipe the caller's named values and leave the generated
+argument copies to the generated cleanup.
+
 "Flows" is TestSecretFlows, which measures the flows the others left
 out and logs both counts, and holds the live count where the cell
 says live (#1725); "ByValue" TestSecretByValue; "ClosureScrubbed"

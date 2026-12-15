@@ -3859,16 +3859,17 @@ func (g *Gen) boundaryWipes(carrier string, named map[string]types.Type, carried
 
 // callbackThunk writes NAME_thunk, which dx_callback_call runs on a deox
 // stack for an @export or a C callback: it calls the body, call, with
-// a, the carrier, a pointer to struct ARGS. When the result holds a
-// secret, the body's frames, its entry's result and the copy into
+// a, the carrier, a pointer to struct ARGS. When an argument or result
+// holds a secret, the body's frames, the thunk's by-value argument
+// copies, its entry's result and the copy into
 // a->r are left in the dead stack under the thunk, where the scrub of
 // a holder's caller would reach them in deox code, and nothing does
 // here: C called in, and holds no secret (#1811). So the thunk is
 // a scrubbing entry, around NAME_in, which makes the call and its
 // copies, all under the scrub. The carrier is the wrapper's, on the C
 // side, and wiped there (boundaryWipes).
-func (g *Gen) callbackThunk(name, args, call string, result types.Type) {
-	g.funcs.WriteString(g.thunkC(name, args, call, result, false))
+func (g *Gen) callbackThunk(name, args, call string, sig *types.Signature) {
+	g.funcs.WriteString(g.thunkC(name, args, call, sig.Result, false, sig.Params...))
 }
 
 // thunkC is the C of NAME_thunk (callbackThunk): for an extern "c"
@@ -3879,8 +3880,12 @@ func (g *Gen) callbackThunk(name, args, call string, result types.Type) {
 // mark is put back as the thunk found it, or a holder of the task's
 // would find one of another stack and scrub a fixed 16 KiB in place of
 // its depth.
-func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool) string {
-	if result == nil || !types.StoresSecret(g.subst(result)) {
+func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool, params ...*types.Param) string {
+	holds := result != nil && types.StoresSecret(g.subst(result))
+	for _, p := range params {
+		holds = holds || types.StoresSecret(g.subst(p.Type))
+	}
+	if !holds {
 		return fmt.Sprintf("static void %s_thunk(void *p) { struct %s *a = p; %s; }\n", name, args, call)
 	}
 	var out strings.Builder

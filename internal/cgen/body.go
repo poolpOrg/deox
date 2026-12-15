@@ -2995,7 +2995,7 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 		g.cbProtos = map[string]string{}
 	}
 	g.cbProtos[name] = proto
-	g.callbackThunk(name, st+"_args", assign+g.entryV(inst)+"("+strings.Join(args, ", ")+")", sig.Result)
+	g.callbackThunk(name, st+"_args", assign+g.entryV(inst)+"("+strings.Join(args, ", ")+")", sig)
 	named := map[string]types.Type{}
 	carried := []types.Type{sig.Result}
 	for i, p := range sig.Params {
