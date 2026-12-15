@@ -350,7 +350,7 @@ s.wait()?"</li>
 here; read it after s.wait()?"</li>
 <li>"this task changes total and is started in a loop, so several would
 change it at once; collect the parts through handles instead"</li>
-<li>"the task borrows cache, of type ref mut Cache, which is not
+<li>"the task borrows cache, of type shared Cache, which is not
 shareable (SPEC §6.3): tasks run on other threads at once. Put it in
 a sync.mutex, or move it into one task"</li>
 <li>"the task borrows line, which derives from buf, declared inside this
