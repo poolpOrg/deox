@@ -2867,7 +2867,7 @@ func (g *Gen) genVariadicCall(sig *types.Signature, args []string, extra []ast.E
 	if sig.Result != nil {
 		call = fromCABI(sig.Result, call)
 	}
-	fmt.Fprintf(&g.protos, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
+	g.protos.WriteString(g.thunkC(name, name+"_args", assign+call, sig.Result, true))
 	carried := []types.Type{sig.Result}
 	for _, p := range sig.Params {
 		carried = append(carried, p.Type)
@@ -2878,6 +2878,16 @@ func (g *Gen) genVariadicCall(sig *types.Signature, args []string, extra []ast.E
 	if wipe := g.boundaryWipes("a_", nil, carried); wipe != "" {
 		// What carried a secret into C is wiped once the call has
 		// returned, the result read out first (#1793).
+		if sig.Result != nil && types.StoresSecret(g.subst(sig.Result)) {
+			// Read out into a temporary of the statement's, wiped where
+			// it ends, with no copy of the call's own (#1811).
+			rt := g.subst(sig.Result)
+			t := g.tmp("vr")
+			g.w("%s %s;", g.cType(rt), t)
+			g.w("{ struct %s_args a_ = { %s }; dx_foreign_call(%s_thunk, &a_); %s = a_.r;%s }", name, strings.Join(vals, ", "), name, t, wipe)
+			g.moveWipeTemp(t, rt)
+			return t
+		}
 		if sig.Result != nil {
 			result = fmt.Sprintf(" %s r_ = a_.r;%s r_;", g.cType(sig.Result), wipe)
 		} else {

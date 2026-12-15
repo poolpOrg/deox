@@ -270,3 +270,90 @@ func TestSecretForeignBoundary(t *testing.T) {
 		})
 	}
 }
+
+// TestSecretForeignVariadicResult holds a secret a variadic extern "c"
+// returns to deox, whose call is built per call site
+// (genVariadicCall), to leaving nothing on the deox side, as extern_ret
+// does a fixed one (#1811). The C backend alone: the LLVM backend's
+// variadic call takes a number for its result, and refuses a struct.
+func TestSecretForeignVariadicResult(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	}
+	if underASan() {
+		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
+	}
+	needCC(t)
+	t.Parallel()
+	const src = `
+@c struct CK {
+    @secret k: [60]u64
+}
+
+extern "c" fn c_give_v(b: u64, ...) -> CK
+
+@noinline fn wrong_words(k: CK, b: u64) -> int {
+    let mut n: u64 = ((k.k[0] ^ b) != 0) as u64
+    for i in 1..60 { n += ((k.k[i] ^ (k.k[0] | (i as u64))) != 0) as u64 }
+    return n as int
+}
+
+@noinline fn stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let mut k = CK{ k: [60]u64{} }
+        unsafe { k = c_give_v(b, 7 as i32) }
+        bad = wrong_words(k, b)
+    }
+    return (bad, scan(b))
+}
+
+fn main() {
+    let b = seed(0xC0FFEE5E5EC00000 as u64) ^ (9 << 12)
+    let mut z = CK{ k: [60]u64{} }
+    discard note(&z)
+    discard left(0 as u64)
+    let (bad, live) = stage(b)
+    let r = scan(b)
+    println(f"variadic wrong {bad} at {live / 1000000} {live / 1000 % 1000} {live % 1000} returned {r / 1000000} {r / 1000 % 1000} {r % 1000}")
+}
+`
+	const csrc = `
+dxt_CK c_give_v(dx_u64 b, ...) {
+	dxt_CK k; dx_u64 *w = (dx_u64 *)&k;
+	for (int i = 0; i < 60; i++) w[i] = b | (dx_u64)i;
+	return k;
+}
+`
+	decls := secretMoveSource[:strings.Index(secretMoveSource, "struct Keys")]
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "variadic.dx", []byte(decls+src))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs)
+	}
+	line := regexp.MustCompile(`^variadic wrong (\d+) at (\d+) (\d+) (\d+) returned (\d+) (\d+) (\d+)$`)
+	for _, level := range []string{"-O0", "-O2"} {
+		t.Run("c"+level, func(t *testing.T) {
+			t.Parallel()
+			c, err := Generate(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)+csrc)
+			out, err := exec.Command(bin).CombinedOutput()
+			if err != nil {
+				t.Fatalf("run: %v\n%s", err, out)
+			}
+			m := line.FindStringSubmatch(strings.TrimSpace(string(out)))
+			if m == nil {
+				t.Fatalf("unexpected output:\n%s", out)
+			}
+			t.Logf("%s: at the stage's end: live %s, dead %s, elsewhere %s; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[2], m[3], m[4], m[5], m[6], m[7])
+			if m[1] != "0" {
+				t.Errorf("%s of the key's words arrived wrong", m[1])
+			}
+			if m[2] != "0" || m[4] != "0" || m[5] != "0" || m[7] != "0" || (level == "-O2" && m[6] != "0") {
+				t.Errorf("the key's words left: at the stage's end live %s, elsewhere %s; once returned live %s, dead %s, elsewhere %s", m[2], m[4], m[5], m[6], m[7])
+			}
+		})
+	}
+}

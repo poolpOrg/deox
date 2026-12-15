@@ -1920,10 +1920,15 @@ Each step stands alone, with its own test:
     is a scrubbing entry as above. `extern_ret` holds it to leaving
     none. What the C function builds of the value in its own frame is
     C's; the scrub's slack zeroes it in the test, as it may, and
-    nothing promises that. A variadic `extern "c"` whose result holds a
-    secret is not covered: its call, built per call site
-    (`genVariadicCall`), still reads the result out through a copy of
-    its own, which is not wiped, and no test stages one; std has none.
+    nothing promises that. A variadic `extern "c"`, whose call is built
+    per call site (`genVariadicCall`), reads a secret result out into
+    the statement's wiped temporary the same way, through a thunk that
+    scrubs (`TestSecretForeignVariadicResult`, the C backend); the LLVM
+    backend's variadic call takes a number for its result and refuses a
+    struct, as it did. A thunk that scrubs on the system stack puts the
+    running task's mark back as it found it, so that a holder's own
+    scrub still reads its depth (`TestScrubMarkKeptByForeignCall`, on
+    four workers).
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
