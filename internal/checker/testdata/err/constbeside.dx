@@ -1,0 +1,55 @@
+// What stays refused of a constant beside a value of a type parameter
+// in an operator (#608 step 14 Q4b): a pub T that is not numeric, a
+// fraction beside a T that may be an integer, a written ring or field
+// (a type of the program's own has no literals), a rune or nil, a
+// string or bool (no constant of a number), and a constant an instance's
+// type cannot hold, refused where the instance is made. On a private
+// function the bound is inferred, and a call with a type that lacks it
+// is refused at the call.
+
+struct Conn {
+    fd: int
+}
+
+pub fn pub_bare[T](x: T) -> T => x * 2  // ERROR "untyped int constant cannot be used as T: a constant beside a T takes its type, which needs T to be a number; bound it, [T: numeric]"
+
+pub fn pub_ordered[T: ordered](x: T) -> bool => x > 0  // ERROR "untyped int constant cannot be used as T: a constant beside a T takes its type"
+
+pub fn pub_fraction[T: numeric](x: T) -> T => x * 0.5  // ERROR "T may be an integer type, which a fraction does not fit; bound it by floating, [T: floating]"
+
+fn written_ring[T: ring](x: T) -> T => x * 2  // ERROR "T may be a type of the program's own, which has no literals"
+
+fn written_field[T: field](x: T) -> T => x / 2  // ERROR "T may be a type of the program's own, which has no literals"
+
+fn rune_beside[T: numeric](x: T) -> T => x + 'a'  // ERROR "rune constant cannot be used as T"
+
+fn nil_beside[T: numeric](x: T) -> bool => x == nil  // ERROR "an absent value is an Option's None"
+
+fn string_beside[T: numeric](x: T) -> bool => x == "a"  // ERROR "mismatched types T and string"
+
+fn bool_beside[T: numeric](x: T) -> bool => x == true  // ERROR "mismatched types T and bool"
+
+fn big[T: numeric](x: T) -> T => x * 300
+
+fn arm[T: numeric](x: T) -> T {
+    match type T {
+        u8 => return x + 300  // ERROR "the constant 300 does not fit in u8"
+        _  => return x
+    }
+}
+
+// Inferred: x * 2 asks numeric. x / y alone asks field, so an
+// integer is refused there (G3); x / 2 learns numeric from the 2 and
+// divides as each instance does (ok/constbeside.dx).
+fn twice_bare[T](x: T) -> T => x * 2
+
+fn ratio_bare[T](x: T, y: T) -> T => x / y
+
+fn main() {
+    discard big(1 as u8)  // ERROR "this instance of big has u8 for T, and the constant 300 given as T at constbeside.dx:32:"
+    discard big(1)
+    discard twice_bare(Conn{ fd: 1 })  // ERROR "twice_bare asks T: numeric at constbeside.dx:44"
+    discard twice_bare("s")            // ERROR "twice_bare asks T: numeric at constbeside.dx:44"
+    discard ratio_bare(7, 2)           // ERROR "ratio_bare asks T: field at constbeside.dx:46"
+    discard ratio_bare(7.0, 2.0)
+}

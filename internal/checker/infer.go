@@ -393,10 +393,10 @@ func (c *Checker) needsBare(t types.Type, marker string) {
 }
 
 // needsLiteral marks the last error, met because a constant was
-// assigned, returned or passed as want, as asking a bound of want when
-// it is a bare parameter being inferred (#608 step 14): an integer
-// constant asks numeric, a float one floating. A constant beside a T
-// in x * 2 asks nothing: no bound takes one there today.
+// assigned, returned or passed as want, or stood beside a want in an
+// operator (x * 2), as asking a bound of want when it is a bare
+// parameter being inferred (#608 step 14): an integer constant asks
+// numeric, a float one floating.
 func (c *Checker) needsLiteral(op *operand, want types.Type) {
 	if op == nil || !op.isUntyped() {
 		return

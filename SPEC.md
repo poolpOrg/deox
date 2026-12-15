@@ -847,8 +847,9 @@ writes them bare; the compiler infers each marker bound from what the
 body does with the parameter: a copy asks `copyable`, `==` asks
 `equatable`, a key of a `Map` asks `hashable + equatable`, an
 operator, `T.zero()` or `T.one()` asks `ring`, and `/` `field`, an
-integer constant given as a `T` or a conversion to or from one asks
-`numeric`, a float constant given as a `T` `floating`, a send asks
+integer constant given as a `T` or beside one, or a conversion to or
+from one, asks `numeric`, a float constant given as a `T` or beside
+one `floating`, a send asks
 `shareable`, a function's own effect attribute asks its marker of a
 `T` whose drop or comparison, or an `F` whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
@@ -884,7 +885,8 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 number type, through that type's own `format()` when it has one.
 `floating` narrows `numeric` to the float types, and gives all that
 `numeric` gives. A constant given as a `numeric` `T`, `return 300` or
-`let m: T = -1`, takes the type of each instance and is checked as a
+`let m: T = -1`, or beside one in an operator, `x * 2`, `2 * x`,
+`x > 0` or `x += 1`, takes the type of each instance and is checked as a
 constant given as that type: an instance whose type cannot hold it is
 refused where it is made ("this instance of g has u8 for T, and the
 constant 300 ... does not fit in u8"). A fraction is given only to a
