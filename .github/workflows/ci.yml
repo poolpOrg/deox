@@ -45,6 +45,18 @@ on:
       - '.gitignore'
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
+  # By hand, on any branch (gh workflow run ci.yml --ref BRANCH): the
+  # run a pull request gets, on the branch's head; with platforms, also
+  # the jobs only main runs (Safari, which takes the driver job's site,
+  # and the macOS and iOS jobs), so that a change to one of them is seen
+  # before it merges (#1807: the Safari job could not be run on a pull
+  # request, nor on `platforms`, where the driver job is left out).
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: also run the jobs only main runs (Safari, macOS, iOS)
+        type: boolean
+        default: false
   # For main's merge queue: the queue's merge of a pull request with
   # the ones ahead of it is tested before it reaches main, and "all
   # checks" reports for it. A merge group has no path filter: every
@@ -527,7 +539,7 @@ jobs:
     # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
     # show a passing safari subtest, so none drops out unseen. A macOS
     # runner, so when the macos job runs.
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
@@ -1202,7 +1214,7 @@ jobs:
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: macos
@@ -1528,7 +1540,7 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
+    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: ios
