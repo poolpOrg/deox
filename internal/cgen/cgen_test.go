@@ -1017,6 +1017,17 @@ func TestPrograms(t *testing.T) {
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
 		},
 		{
+			// A let of l.get(i) or a fallback that never comes back reads
+			// the element where it lies, and a change through another
+			// handle while it lives panics, as with a copy; the drops
+			// show each element dropped once (#1776, TestListGetInPlace).
+			file:      "listgetinplace.dx",
+			dir:       "testdata",
+			wantOut:   "walk 263\njumps 1010 returns 4 -1\ndrop 101\nchanged 101150\nvia handle 130\ndefaulted 2 9\ndrop 120\ndrop 121\ndrop 130\ndrop 150\ndrop 102\ndrop 151\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			// A let of a trivial aggregate reads its local's place where
 			// it lies when nothing changes it while the let lives, and
 			// copies otherwise: each line what a copy would print
@@ -2555,6 +2566,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
+		{file: "testdata/listgetinplace.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},

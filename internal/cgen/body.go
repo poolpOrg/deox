@@ -821,6 +821,9 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		t := g.subst(v.Type)
 		cv, pre := g.fn.letVar, g.fn.letVar != nil
 		g.fn.letVar = nil
+		if !pre && s.Value != nil && g.letListGetInPlace(v, t, s.Value) {
+			return
+		}
 		if !pre && s.Value != nil && g.letInPlace(v, t, s.Value) {
 			// A borrow of a trivial aggregate that nothing changes while
 			// it lives, as the checker found (#1775): the address of
@@ -5407,27 +5410,10 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	}
 	switch fb := x.Fallback.(type) {
 	case *ast.ControlExpr:
-		// The jump drops the statement's temporaries on its way out
-		// and keeps the list for the path that stays. What the jump
-		// itself made, such as an argument of the value it returns,
-		// lives in this block only and is not on that list.
-		before := len(g.fn.temps)
-		g.fn.keepTemps = true
-		g.genExpr(fb, false)
-		g.fn.keepTemps = false
-		if len(g.fn.temps) > before {
-			g.fn.temps = g.fn.temps[:before]
-		}
+		g.genDivergingFallback(fb)
 	default:
 		if isNever(g.typeOf(fb)) {
-			// A fallback that never comes back, panic(f"...") or a
-			// block that ends in continue, break or return: its own
-			// temporaries live in this branch, and the statement's
-			// stay pending behind it, which a jump out of the block
-			// drops on its way (dropPending) and a panic leaves.
-			g.pushTemps()
-			g.genExpr(fb, false)
-			g.popTemps()
+			g.genDivergingFallback(fb)
 		} else {
 			before := len(g.fn.temps)
 			fv := g.coerce(g.genExpr(fb, true), g.typeOf(fb), inner)
@@ -7010,7 +6996,29 @@ func (g *Gen) letInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
 	if !v.Borrowed || !isTrivial(t) || sizeAtLeast(t) <= ptrThreshold || g.fn.frameVars[v] || g.captured(v) {
 		return false
 	}
-	e := value
+	return g.localPlace(value)
+}
+
+// captured reports whether a closure of the program captures v.
+func (g *Gen) captured(v *types.Var) bool {
+	if g.capturedVars == nil {
+		g.capturedVars = map[*types.Var]bool{}
+		for _, ci := range g.info.Closures {
+			for _, c := range ci.Captures {
+				g.capturedVars[c] = true
+			}
+		}
+	}
+	return g.capturedVars[v]
+}
+
+// localPlace reports whether e is a place under a local or a parameter
+// of this function, through fields and the elements of arrays and
+// Lists alone: no global, which a callee may change where this
+// function's checker does not see, no handle and no raw pointer. A
+// borrow of such a place that the checker keeps holds while the
+// borrow lives (letInPlace, letListGetInPlace).
+func (g *Gen) localPlace(e ast.Expr) bool {
 	for {
 		switch x := e.(type) {
 		case *ast.ParenExpr:
@@ -7047,15 +7055,126 @@ func (g *Gen) letInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
 	}
 }
 
-// captured reports whether a closure of the program captures v.
-func (g *Gen) captured(v *types.Var) bool {
-	if g.capturedVars == nil {
-		g.capturedVars = map[*types.Var]bool{}
-		for _, ci := range g.info.Closures {
-			for _, c := range ci.Captures {
-				g.capturedVars[c] = true
+// genDivergingFallback writes an or's fallback that never comes back.
+// A jump (continue, break, return) drops the statement's temporaries on
+// its way out and keeps the list for the path that stays; what the jump
+// itself made, such as an argument of the value it returns, lives in
+// this block only and is not on that list. Any other, panic(f"...") or
+// a block that ends in a jump, has its own temporaries in this branch,
+// and the statement's stay pending behind it, which a jump out of the
+// block drops on its way (dropPending) and a panic leaves.
+func (g *Gen) genDivergingFallback(fb ast.Expr) {
+	if _, jump := fb.(*ast.ControlExpr); jump {
+		before := len(g.fn.temps)
+		g.fn.keepTemps = true
+		g.genExpr(fb, false)
+		g.fn.keepTemps = false
+		if len(g.fn.temps) > before {
+			g.fn.temps = g.fn.temps[:before]
+		}
+		return
+	}
+	g.pushTemps()
+	g.genExpr(fb, false)
+	g.popTemps()
+}
+
+// letListGetInPlace binds the let of v, of type t, to an element of a
+// List where it lies when value is l.get(i) or a fallback that never
+// comes back, l a local's place, and the checker kept v a borrow of l
+// (#1776): nothing this function does changes l while v lives, so the
+// element stays where it is. The Option List.get builds, its payload
+// and the variable were three copies of the element, each wiped when
+// it holds a secret (#1623); now there is none. A let the checker made
+// a copy, one in a frame slot and one a closure captures stay as they
+// were.
+func (g *Gen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
+	or, ci := g.listGetOr(v, value)
+	if or == nil || g.fn.frameVars[v] || !g.localPlace(ci.Recv) {
+		return false
+	}
+	base := g.readPlace(ci.Recv)
+	idx := g.tmp("gi")
+	g.w("dx_int %s = %s;", idx, g.genExpr(ci.Args[0], false))
+	g.w("if ((uint64_t)%s >= (uint64_t)(%s).len) {", idx, base)
+	g.fn.indent++
+	g.genDivergingFallback(or.Fallback)
+	g.fn.indent--
+	g.w("}")
+	g.fn.varN++
+	cv := &cvar{v: v, name: fmt.Sprintf("%s_%d", localC(v.Name()), g.fn.varN), typ: t, ptr: true}
+	g.w("%s *%s = &(%s).items[%s];", g.cType(t), cv.name, base, idx)
+	g.fn.vars[v] = cv
+	return true
+}
+
+// listGetOr is the or and the call of a let's value that both backends
+// may bind in place (#1776): l.get(i) on a List, the builtin, with a
+// fallback that never comes back, and v a borrow the checker kept, of
+// a variable (localVarPlace) no closure captures. What lies in each
+// backend's own state, a frame slot or the variables it knows, each
+// checks for itself.
+func (g *Gen) listGetOr(v *types.Var, value ast.Expr) (*ast.OrExpr, *checker.CallInfo) {
+	or, ok := unparen(value).(*ast.OrExpr)
+	if !ok || !v.Borrowed || g.info.ValueCopies[value] || g.info.ValueCopies[or] || g.captured(v) {
+		return nil, nil
+	}
+	if _, jump := or.Fallback.(*ast.ControlExpr); !jump && !isNever(g.typeOf(or.Fallback)) {
+		return nil, nil
+	}
+	call, ok := unparen(or.X).(*ast.CallExpr)
+	if !ok {
+		return nil, nil
+	}
+	ci := g.info.Calls[call]
+	if ci == nil || len(ci.Args) != 1 || ci.Kind != checker.CallMethod || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Name() != "get" || ci.Derefs != 0 || ci.Recv == nil {
+		return nil, nil
+	}
+	if u, ok := types.Underlying(g.typeOf(ci.Recv)).(*types.Opaque); !ok || u.Name != "List" {
+		return nil, nil
+	}
+	if !g.localVarPlace(ci.Recv) {
+		return nil, nil
+	}
+	return or, ci
+}
+
+// localVarPlace is localPlace from what the checker recorded alone: the
+// root is a variable of a function, not of a package (Var.Pkg), so that
+// both backends ask the same of it.
+func (g *Gen) localVarPlace(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.Ident:
+			u, ok := g.info.Uses[x].(*types.Var)
+			return ok && u != nil && u.Pkg == nil
+		case *ast.SelectorExpr:
+			sel := g.info.Selections[x]
+			if sel == nil || sel.Kind != checker.SelField || sel.Bits != nil || sel.Raw || sel.Derefs != 0 {
+				return false
 			}
+			e = x.X
+		case *ast.IndexExpr:
+			if g.info.IndexMuts[x] != nil || g.info.OpCalls[x] != nil {
+				return false
+			}
+			if _, ok := x.Index[0].(*ast.RangeExpr); ok {
+				return false
+			}
+			switch u := types.Underlying(g.typeOf(x.X)).(type) {
+			case *types.Array:
+			case *types.Opaque:
+				if u.Name != "List" {
+					return false
+				}
+			default:
+				return false
+			}
+			e = x.X
+		default:
+			return false
 		}
 	}
-	return g.capturedVars[v]
 }

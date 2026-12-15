@@ -868,7 +868,13 @@ Each step stands alone, with its own test:
    bound by `let x = l.get(i % 4) or panic(...)` in a loop that reads
    only `x.id` cost 10.9 instructions an iteration under C (gcc 16, `-O2`,
    which dropped the copy) and now costs 206.0; under LLVM it cost
-   117.0 and now costs 206.0. In the standard library the wipes fall
+   117.0 and now costs 206.0. Since #1776 that `let`, of `l.get(i)`
+   with a fallback that never comes back, over a `List` a variable of
+   the function holds, binds the element where it lies when the checker
+   keeps it a borrow: no `Option`, no copy and nothing to wipe, and the
+   loop costs 10.0 on both backends at `-O2`. A `let` of a trivial
+   aggregate read from such a place does the same since #1775. In the
+   standard library the wipes fall
    on the C backend's copies of trivial secret values lent to a call
    (a field element of curve25519 or curve448 passed from an
    expression, AES's round keys read through the cipher's handle,
@@ -878,12 +884,18 @@ Each step stands alone, with its own test:
    2026-12-14 (C backend, `deox build -release`, instructions an
    operation): X25519, Ed25519, X448, ML-KEM, ML-DSA,
    chacha20poly1305, AES-GCM and AES in CTR cost under 1 per cent
-   more, but AES pays two wiped 240-byte copies of its round keys at
-   each call of its decryption: one block decrypted costs 611
+   more, but AES paid two wiped 240-byte copies of its round keys at
+   each call of its decryption: one block decrypted cost 611
    instructions then 672 (+10 per cent), CBC decryption 3.4 to 4.0 per
    cent more at 64 to 1408 bytes, and one block encrypted 622 then 653
-   (+5 per cent). Lending the round keys where they lie, which removes
-   the copies and the wipes with them, is #1632.
+   (+5 per cent). #1690 removed those copies and their wipes: the
+   kernels are given the round keys' address in the cipher's
+   `sync.Frozen` box, where they lie. On main at b426b5540 (2026-12-14,
+   `encrypt_block` and `decrypt_block`, `DEOX_WORKERS=1`, the median of
+   5, setup subtracted) one block costs 615 instructions to encrypt and
+   558 to decrypt on the C backend at `-O`, and 549 and 529 under LLVM
+   at `-O`. The figures before came from #1651's harness, a different
+   program, so the two sets are not compared cell for cell.
 
 5. **`@ct_test`.** The attribute in `attrKinds`, its collection in
    `Info` beside `Benches`, the runner in internal/testrun with

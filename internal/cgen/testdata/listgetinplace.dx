@@ -1,0 +1,113 @@
+// A let of l.get(i) or a fallback that never comes back reads the
+// List's element where it lies when the checker keeps the let a borrow
+// of l, and is a copy otherwise (#1776). Each line prints what a copy
+// taken at the let would print; the drops show each element dropped
+// once, by its List. Both backends give this output (TestLLVMBackend).
+struct Cipher {
+    @secret keys: [8]u64
+    id: int
+}
+
+fn (c: own Cipher) drop() {
+    if c.id >= 100 { println(f"drop {c.id}") }
+}
+
+struct Box {
+    l: List[Cipher]
+}
+
+fn cipher(id: int) -> Cipher {
+    let mut k = [8]u64{}
+    for j in 0..8 { k[j] = (id * 10 + j) as u64 }
+    return Cipher{ keys: k, id: id }
+}
+
+fn ciphers(from: int, n: int) -> List[Cipher] {
+    let mut l: List[Cipher] = []
+    for i in 0..n { l.push(cipher(from + i)) }
+    return l
+}
+
+// In place, a panicking fallback never taken.
+@noinline fn walk(l: List[Cipher], n: int) -> int {
+    let mut s = 0
+    for i in 0..n {
+        let x = l.get(i % 4) or panic("no cipher")
+        s += x.id + (x.keys[1] as int)
+    }
+    return s
+}
+
+// The fallbacks that jump, taken for an index out of range, negative
+// too.
+@noinline fn jumps(l: List[Cipher]) -> int {
+    let mut s = 0
+    for i in -2..6 {
+        let x = l.get(i) or continue
+        s += x.id
+    }
+    for i in 0..9 {
+        let x = l.get(i) or break
+        s += x.id * 100
+    }
+    return s
+}
+
+@noinline fn returns(l: List[Cipher], i: int) -> int {
+    let x = l.get(i) or return -1
+    return x.id
+}
+
+// The List changes once the let's scope has ended: the checker refuses
+// a change while the let borrows from it, so the element read is the
+// one before.
+@noinline fn changed(l: mut List[Cipher]) -> int {
+    let mut s = 0
+    {
+        let x = l.get(0) or panic("empty")
+        s = x.id * 1000
+    }
+    l[0] = cipher(150)
+    l.push(cipher(151))
+    return s + l[0].id
+}
+
+// The List is read through a handle, which a callee changes through
+// another handle to the object while the let lives, where this
+// function's checker does not see it: the let's borrow is counted in
+// the object, and the change panics, as it does with a copy.
+@noinline fn through_handle(h: shared Box) -> int {
+    let ys = h.l
+    let x = ys.get(0) or panic("short")
+    let other = h
+    poke(other)
+    return x.id * 1000 + h.l[0].id
+}
+
+@noinline fn poke(h: shared Box) => h.l[0] = cipher(161)
+
+// Through a handle: a copy, as before.
+@noinline fn via_handle(h: shared Box) -> int {
+    let x = h.l.get(0) or panic("empty")
+    return x.id
+}
+
+// A fallback that gives a value: a copy.
+@noinline fn defaulted(l: List[Cipher], i: int) -> int {
+    let x = l.get(i) or cipher(9)
+    return x.id
+}
+
+fn main() {
+    let l = ciphers(1, 4)
+    println(f"walk {walk(l, 10)}")
+    println(f"jumps {jumps(l)} returns {returns(l, 3)} {returns(l, 7)}")
+    let mut m = ciphers(101, 2)
+    println(f"changed {changed(&m)}")
+    let g = shared Box{ l: ciphers(130, 1) }
+    println(f"via handle {via_handle(g)}")
+    println(f"defaulted {defaulted(l, 1)} {defaulted(l, 8)}")
+    let h = shared Box{ l: ciphers(120, 2) }
+    println(f"through handle {through_handle(h)}")
+    println("not reached")
+}
