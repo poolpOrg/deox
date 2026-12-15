@@ -748,8 +748,15 @@ func (l *llGen) layoutOf(t types.Type) *llLayout {
 	for _, f := range tl.Fields {
 		l.layoutOf(f.Type)
 	}
-	for _, fs := range tl.Variants {
-		for _, f := range fs {
+	// Visiting a variant emits assertions for its payload types. Keep that
+	// order stable too, not just the assertions of the enum itself.
+	variants := make([]string, 0, len(tl.Variants))
+	for name := range tl.Variants {
+		variants = append(variants, name)
+	}
+	sort.Strings(variants)
+	for _, name := range variants {
+		for _, f := range tl.Variants[name] {
 			l.layoutOf(f.Type)
 		}
 	}
