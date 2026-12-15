@@ -354,6 +354,7 @@ type pkg struct {
 	checked  bool
 	// redeclared marks the type declarations whose name was taken.
 	redeclared map[ast.Decl]bool
+	typeFiles  map[types.Object]string // file of each first type declaration
 }
 
 type funcDecl struct {
@@ -1429,13 +1430,23 @@ func hasAttr(attrs []*ast.Attr, name string) bool {
 // reported and then left alone: the name stays what it first was, and
 // resolving this declaration against that would mix the two.
 func (c *Checker) collectType(p *pkg, d ast.Decl, name string, pub bool, tparams []*ast.TypeParam, attrs []*ast.Attr) {
-	if name != "_" && p.Scope.LookupLocal(name) != nil {
+	if prev := p.Scope.LookupLocal(name); name != "_" && prev != nil {
+		if file, ok := p.typeFiles[prev]; ok {
+			c.errors = append(c.errors, &Error{File: file, Pos: prev.Pos(),
+				Msg: fmt.Sprintf("%s is also declared at %s:%s; rename one of them", name, c.file, d.Pos())})
+		}
 		if p.redeclared == nil {
 			p.redeclared = map[ast.Decl]bool{}
 		}
 		p.redeclared[d] = true
 	}
-	c.declareType(p, name, pub, d.Pos(), tparams, attrs)
+	n := c.declareType(p, name, pub, d.Pos(), tparams, attrs)
+	if !p.redeclared[d] && name != "_" {
+		if p.typeFiles == nil {
+			p.typeFiles = map[types.Object]string{}
+		}
+		p.typeFiles[n.Obj] = c.file
+	}
 }
 
 func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tparams []*ast.TypeParam, attrs []*ast.Attr) *types.Named {

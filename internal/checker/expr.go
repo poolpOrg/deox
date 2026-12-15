@@ -5849,7 +5849,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 	binds := map[*types.TypeParam]types.Type{}
 	open := len(n.TypeParams) > 0 && len(n.Args) == 0
 	if open {
-		if wn, ok := want.(*types.Named); ok && wn.Origin() == n {
+		if wn, ok := want.(*types.Named); ok && wn.Origin() == n && len(wn.Args) == len(n.TypeParams) {
 			for i, tp := range n.TypeParams {
 				binds[tp] = wn.Args[i]
 			}
