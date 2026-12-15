@@ -94,7 +94,7 @@ def compress(bits, n, rots):
     out.append(f"let mut v14: {t} = {ivs[6]}")
     out.append("if last { v14 = ~v14 }")
     out.append(f"let mut v15: {t} = {ivs[7]}")
-    out += [f"let m{i} = m[{i}]" for i in range(16)]
+    out += [f"let m{i} = m.words[{i}]" for i in range(16)]
     out += rounds(bits, n, rots)
     out += [f"h[{i}] = h[{i}] ^ v{i} ^ v{i + 8}" for i in range(8)]
     return out
