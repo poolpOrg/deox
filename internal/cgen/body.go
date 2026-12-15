@@ -103,7 +103,7 @@ type fnState struct {
 	slotType           types.Type
 	// slotTemps are the temporaries calls wrote their results into.
 	slotTemps map[string]bool
-	// pinWipes is set while an interface call pins its arguments: a
+	// pinWipes is set while an interface or closure call pins its arguments: a
 	// pinned copy of one that holds a secret is wiped where the
 	// statement ends (pinNow, #1725).
 	pinWipes bool
@@ -2571,7 +2571,7 @@ func (g *Gen) pinNow(v string, e ast.Expr) string {
 	name := g.tmp("o")
 	g.w("__auto_type %s = %s;", name, v)
 	if g.fn.pinWipes && wipesLentCopy(t) {
-		// An interface call's argument that holds a secret, a struct of
+		// An interface or closure call's argument that holds a secret, a struct of
 		// @secret fields, an array of secrets or a value with something
 		// to drop that holds one (a Cipher): the C compiler keeps this
 		// copy of it beside the one it passes by value (gcc 16 a
@@ -4523,10 +4523,17 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			}
 			return call
 		}
+		savedPin := g.fn.pinWipes
+		g.fn.pinWipes = true
 		args := append([]string{fv + ".env"}, g.inOrder(ci.Args[:len(sig.Params)], func(i int) string {
+			// As for interface calls, argument-order temporaries own a
+			// copy too. Nested expressions keep their own pin policy.
+			g.fn.pinWipes = savedPin
+			defer func() { g.fn.pinWipes = true }()
 			p := sig.Params[i]
 			return g.coerceAs(g.genExpr(ci.Args[i], p.Mode == ast.Own), g.typeOf(ci.Args[i]), p.Type, p.Mode == ast.Own)
 		})...)
+		g.fn.pinWipes = savedPin
 		g.xlExclBegin(x, args)
 		call := fmt.Sprintf("%s.fn(%s)", fv, strings.Join(args, ", "))
 		if sig.Result == nil || isNever(sig.Result) {
@@ -6256,8 +6263,17 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if isNever(sig.Result) {
 			result = ""
 		}
-		var entry strings.Builder
-		closureEntry(&entry, header, thunk, args, result)
+		var entry, wipe strings.Builder
+		for i, p := range sig.Params {
+			t := g.subst(p.Type)
+			if p.Mode != ast.Mut && (wipesPassedCopy(t) || wipesMoveSource(t)) {
+				// The entry receives its own by-value copy, separate from
+				// the body's. On AArch64 it lives in the caller's argument
+				// area, above the scrub, and belongs to this wrapper.
+				fmt.Fprintf(&wipe, "\tdx_ct_wipe(&%s, sizeof %s);\n", args[i+1], args[i+1])
+			}
+		}
+		closureEntry(&entry, header, thunk, args, result, wipe.String())
 		g.funcs.WriteString(entry.String())
 	} else {
 		g.funcs.WriteString(g.assemble(header, fs, thunk))

@@ -150,9 +150,12 @@ func (g *Gen) closureScrubs(lit *ast.FuncLit, sig *types.Signature, captured []t
 // closureEntry writes the scrubbing entry of a closure's C function,
 // name, whose body is name_sb (closureScrubs): what a closure value
 // points at, as a function's entry is what a function value calls.
-func closureEntry(sb *strings.Builder, header, name string, args []string, result string) {
+func closureEntry(sb *strings.Builder, header, name string, args []string, result, after string) {
 	fmt.Fprintf(sb, "__attribute__((noinline)) %s {\n", header)
-	heldScrubCall(sb, name+"_sb", strings.Join(args, ", "), result, "")
+	if result == "void" && after != "" {
+		after += "\treturn;\n"
+	}
+	heldScrubCall(sb, name+"_sb", strings.Join(args, ", "), result, after)
 	sb.WriteString("}\n\n")
 }
 

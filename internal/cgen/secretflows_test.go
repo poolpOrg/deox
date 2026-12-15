@@ -176,6 +176,27 @@ enum Slot {
     return (bad, scan(b))
 }
 
+// A void closure must return after wiping its wrapper's copy even when
+// an enclosing secret holder already owns the scrub.
+@noinline fn closure_void_stage(b: u64) -> (int, u64) {
+    let mut calls = 0
+    {
+        let f = fn(w: Words, n: mut int) { n += 1 + wbad(w, b) }
+        f(words(b), &calls)
+    }
+    return (calls - 1, scan(b))
+}
+
+@noinline fn closure_owned_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let f = fn(c: Cipher) -> Cipher => c
+        let c = f(mk(b))
+        bad = cbad(c, b)
+    }
+    return (bad, scan(b))
+}
+
 @noinline fn iface_stage(b: u64) -> (int, u64) {
     let mut bad = 0
     {
@@ -418,8 +439,8 @@ struct Outer {
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     probe(b)
-    let names = ["control", "scalar_fn", "scalar_closure", "scalar_chan", "recv", "select", "closure_arg", "iface", "generic", "enum", "cipher_closure", "cipher_task", "cipher_select", "cipher_iface", "option_fn", "option_push", "option_chan", "cipher_param", "field", "assign_drop", "tuple_drop", "cipher_value", "cipher_closure_ret", "select_timeout", "chan_drop", "chan_drop_cipher"]
-    for k in 0..26 {
+    let names = ["control", "scalar_fn", "scalar_closure", "scalar_chan", "recv", "select", "closure_arg", "iface", "generic", "enum", "cipher_closure", "cipher_task", "cipher_select", "cipher_iface", "option_fn", "option_push", "option_chan", "cipher_param", "field", "assign_drop", "tuple_drop", "cipher_value", "cipher_closure_ret", "select_timeout", "chan_drop", "chan_drop_cipher", "closure_void", "closure_owned"]
+    for k in 0..28 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (bad, live) = match k {
             0 => control_stage(bk)
@@ -447,7 +468,9 @@ fn main() {
             22 => cipher_closure_ret_stage(bk)
             23 => select_timeout_stage(bk)
             24 => chan_drop_stage(bk)
-            _ => chan_drop_cipher_stage(bk)
+            25 => chan_drop_cipher_stage(bk)
+            26 => closure_void_stage(bk)
+            _ => closure_owned_stage(bk)
         }
         let r = scan(bk)
         println(f"{names[k]} wrong {bad} live {live / 1000000} returned {r / 1000000} {r / 1000 % 1000} {r % 1000}")
@@ -502,9 +525,9 @@ func TestSecretFlows(t *testing.T) {
 	// under clang (key word 55) and generic's lay in slots of the scan's
 	// own frames, and are held at every level now.
 	//
-	// Held at -O2 only: a Cipher through an interface method and a
-	// closure's argument, of which the C compilers keep a copy of their
-	// own at -O0 (59 words), as the threat model says.
+	// Held at -O2 only: a Cipher through an interface method. A
+	// closure's argument was also held only at -O2 until #1837 wiped
+	// its entry wrapper's copy; it is now held at both levels.
 	//
 	// The scalar flows stay logged: a Secret of a number travels in
 	// registers and is not wiped copy by copy, the scrub taking the
@@ -534,9 +557,9 @@ func TestSecretFlows(t *testing.T) {
 	//   - cipher_value, at -O2 (gcc): the r_ of mk's by-value wrapper,
 	//     which gcc inlined into the stage through the fn value's thunk,
 	//     now not inlined (plainThunk).
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true, "assign_drop": true, "cipher_closure_ret": true, "select_timeout": true, "chan_drop": true, "chan_drop_cipher": true, "field": true, "tuple_drop": true, "cipher_value": true}
-	heldAtO2 := map[string]bool{"cipher_iface": true, "closure_arg": true}
-	const stages = 26
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true, "assign_drop": true, "cipher_closure_ret": true, "select_timeout": true, "chan_drop": true, "chan_drop_cipher": true, "field": true, "tuple_drop": true, "cipher_value": true, "closure_arg": true, "closure_void": true, "closure_owned": true}
+	heldAtO2 := map[string]bool{"cipher_iface": true}
+	const stages = 28
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {
