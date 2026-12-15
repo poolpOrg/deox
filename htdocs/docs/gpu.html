@@ -189,7 +189,9 @@ of those, which are the dispatch's buffers. None holds a secret: a
 <code>Secret[T]</code>, a struct with a <code>@secret</code> field and the rest are refused a
 kernel at check time, on a device and on <code>gpu.cpu()</code> alike, since a
 device's memory is outside the secret model and nothing wipes it
-(#1636). The body has <code>let</code>, <code>var</code>,
+(#1636). Nor does the body, or a function it calls, make one, call for
+one or read a package-level one, on any of its paths, even one only
+the CPU runs. The body has <code>let</code>, <code>var</code>,
 <code>if</code>, <code>while</code>, <code>for</code> over a range, <code>match</code> over integers and enums
 without payloads, arithmetic, the casts of §4.4, <code>math</code>'s functions on
 one number, and calls of other functions that keep the same rules,
