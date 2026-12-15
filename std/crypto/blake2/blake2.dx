@@ -100,7 +100,7 @@ pub fn (e: Error) message() -> string {
         KeyLength(got, max)    => f"blake2: a key of {got} bytes, where at most {max} are taken"
         SaltLength(got, max)   => f"blake2: a salt of {got} bytes, where at most {max} are taken"
         PersonLength(got, max) => f"blake2: a personalisation of {got} bytes, where at most {max} are taken"
-        Keyed                  => "blake2: a key is given to new_b_keyed_with or new_s_keyed_with, whose hasher is wiped, not to new_b_with or new_s_with"
+        Keyed                  => "blake2: new_b_with and new_s_with make plain hashes and take no key: a keyed hash is new_b_keyed_with or new_s_keyed_with, whose state is wiped"
     }
 }
 

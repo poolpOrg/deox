@@ -229,7 +229,7 @@ fn refused[T](r: T!, want: string) -> bool {
     // (#1794): the plain ones refuse it.
     let mut kp = params(32)
     kp.key = "a key"
-    assert(refused(new_b_with(kp), "a key is given to new_b_keyed_with") && refused(new_s_with(kp), "a key is given to new_b_keyed_with"), "a key to a plain hasher")
+    assert(refused(new_b_with(kp), "take no key: a keyed hash is new_b_keyed_with") && refused(new_s_with(kp), "take no key: a keyed hash is new_b_keyed_with"), "a key to a plain hasher")
     assert((new_b_keyed_with(kp) or panic("keyed")).sum() == (keyed_b("a key", "", 32) or "x"), "new_b_keyed_with is keyed_b")
     assert(!refused(new_b(1), "") && !refused(new_b(64), "") && !refused(new_s(32), ""), "the edges are in range")
 }
