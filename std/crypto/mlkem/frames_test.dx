@@ -1,0 +1,35 @@
+// Frame observations for #1823: a caller holding only ordinary strings,
+// followed immediately by the shared 64 KiB snapshot. The planted control
+// must see both ends of a plain frame. TestCryptoFrames records each build
+// and CPU mask before clean observations become assertions.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_an_operation_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = frames.noise(0x1823, 64)
+    let msg = frames.noise(0x1824, 64)
+    frames.clear()
+    let result = frame_call(key, msg)
+    frames.take(at)
+    let left = frames.taken()
+    assert(result.len() > 0, "the operation returned a result")
+    frames.row("mlkem768 keygen encapsulate decapsulate", left, ["seed", "randomness", "shared"], [
+        key,
+        msg[..32],
+        result,
+    ])
+    frames.check(at)
+}
+
+@noinline
+fn frame_call(key: string, msg: string) -> string {
+    let dk = decapsulation_key768(key) or panic("key")
+    let (expected, ct) = dk.encapsulation_key().encapsulate_derand(msg[..32]) or panic("encapsulate")
+    let got = dk.decapsulate(ct) or panic("decapsulate")
+    assert(got == expected, "encapsulation round trip")
+    return got
+}

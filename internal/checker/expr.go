@@ -955,10 +955,7 @@ func (c *Checker) assignable(op *operand, want types.Type) bool {
 					// names, and the constant is given as that type.
 					return types.Representable(b, tp.Narrow)
 				}
-				// A float constant is no integer's: it is given to a
-				// floating T only (#1634).
-				return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune &&
-					(b.Kind != types.UntypedFloat || types.IsFloatMarker(tp))
+				return constGivenParam(b, tp)
 			}
 			return types.Representable(b, want)
 		}
@@ -1172,7 +1169,9 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		}
 		if isHandle(t) {
 			kw := "ref"
-			if e.Mut {
+			if e.Shared {
+				kw = "shared"
+			} else if e.Mut {
 				kw = "ref mut"
 			}
 			c.errorf(e.At, "%s of a handle, %s, makes a handle to a handle, which is refused: nothing is reached through it; use the handle itself", kw, t)
@@ -2283,6 +2282,51 @@ func mixedIntegers(a, b types.Type) bool {
 	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
 }
 
+// constGivenParam reports whether the untyped constant b may be given
+// as the type parameter tp, assigned to a T or beside one in an
+// operator: an integer to a numeric T, and a float, which is no
+// integer's, to a floating T only (#1634, #608 step 14 Q4b).
+func constGivenParam(b *types.Basic, tp *types.TypeParam) bool {
+	return types.IsNumeric(tp) && b.Kind != types.UntypedNil && b.Kind != types.UntypedRune &&
+		(b.Kind != types.UntypedFloat || types.IsFloatMarker(tp))
+}
+
+// constBesideParam gives the untyped constant op, beside other of the
+// type parameter tp in a binary operator, the type tp, as an assignment
+// would (x * 2, 0.5 * x): each instance then checks it as a constant of
+// its own type. It reports false, with the error, where tp takes no
+// such constant; on a bare T being inferred, that error asks numeric,
+// or floating for a float (#608 step 14 Q4b).
+func (c *Checker) constBesideParam(op *operand, b *types.Basic, tp *types.TypeParam) bool {
+	if tp.Narrow != nil {
+		// In an arm of match type T: the type the arm names.
+		if !types.Representable(b, tp.Narrow) {
+			c.errorf(op.pos, "%s constant cannot be used as %s", b, tp.Narrow)
+			return false
+		}
+		c.recordType(op, tp)
+		return true
+	}
+	if constGivenParam(b, tp) {
+		c.recordType(op, tp)
+		return true
+	}
+	hint := ""
+	switch {
+	case b.Kind == types.UntypedFloat && types.IsNumeric(tp):
+		hint = fmt.Sprintf(": %s may be an integer type, which a fraction does not fit; bound it by floating, [%s: floating]", tp.Name, tp.Name)
+	case b.Kind == types.UntypedInt || b.Kind == types.UntypedFloat:
+		bound := "numeric"
+		if b.Kind == types.UntypedFloat {
+			bound = "floating"
+		}
+		hint = fmt.Sprintf(": a constant beside a %s takes its type, which needs %s to be a number; bound it, [%s: %s]", tp.Name, tp.Name, tp.Name, bound)
+	}
+	c.errorf(op.pos, "%s constant cannot be used as %s%s", b, tp, hint)
+	c.needsLiteral(op, tp)
+	return false
+}
+
 // sameType unifies the operand types of a binary expression.
 func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) {
 	xb, xu := x.typ.(*types.Basic)
@@ -2296,6 +2340,12 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		}
 		return xb, true
 	case xu:
+		if tp, ok := y.typ.(*types.TypeParam); ok && len(xb.Unit) == 0 {
+			if !c.constBesideParam(x, xb, tp) {
+				return nil, false
+			}
+			return y.typ, true
+		}
 		if !types.Representable(xb, y.typ) {
 			if hint, handled := c.literalHint(x, y.typ); handled {
 				if c.literalBeside(x, y) {
@@ -2311,6 +2361,12 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		c.recordType(x, y.typ)
 		return y.typ, true
 	case yu:
+		if tp, ok := x.typ.(*types.TypeParam); ok && len(yb.Unit) == 0 {
+			if !c.constBesideParam(y, yb, tp) {
+				return nil, false
+			}
+			return x.typ, true
+		}
 		if !types.Representable(yb, x.typ) {
 			if hint, handled := c.literalHint(y, x.typ); handled {
 				if c.literalBeside(y, x) {
@@ -3177,7 +3233,7 @@ func (c *Checker) useIndexMut(x *ast.IndexExpr, read *ast.CallExpr, what string)
 		return false
 	}
 	if r, ok := rt.(*types.Ref); ok && !r.Mut {
-		c.errorf(x.At, "cannot change %s through ref %s: index_mut takes its receiver by mut and the object is immutable; use ref mut for a mutable object", written, r.Elem)
+		c.errorf(x.At, "cannot change %s through ref %s: index_mut takes its receiver by mut and the object is immutable; use shared for a mutable object", written, r.Elem)
 		return false
 	}
 	sig := *m.sig
@@ -5373,7 +5429,7 @@ func (c *Checker) checkCallConflicts(callee *operand, sig *types.Signature, ops 
 			for _, p := range a.places {
 				for _, q := range b.places {
 					if (q.depth > p.depth || q.deep) && p.conflicts(q) {
-						c.errorf(b.pos, "this operand points into the object behind %s, and the call is also given that ref mut handle, through which it may change the object; pass a .copy() of what is read here", p)
+						c.errorf(b.pos, "this operand points into the object behind %s, and the call is also given that shared handle, through which it may change the object; pass a .copy() of what is read here", p)
 						return
 					}
 				}
@@ -5692,7 +5748,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 	}
 	if callee.method != nil && callee.method.derefs > 0 && recv.Mode != ast.Borrow {
 		if r, ok := x.typ.(*types.Ref); ok && !r.Mut && recv.Mode == ast.Mut {
-			c.errorf(x.pos, "cannot call a mut method through ref %s; the object is immutable. Use ref mut for a mutable object", r.Elem)
+			c.errorf(x.pos, "cannot call a mut method through ref %s; the object is immutable. Use shared for a mutable object", r.Elem)
 			return
 		}
 		if recv.Mode == ast.Own {

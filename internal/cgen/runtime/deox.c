@@ -746,7 +746,7 @@ __attribute__((noreturn)) void dx_stack_overflow(void) {
 }
 
 __attribute__((noreturn)) void dx_xl_panic(void) {
-	dx_panic_cstr("exclusivity violation: the object is modified through a ref mut handle while a borrow through another handle is live");
+	dx_panic_cstr("exclusivity violation: the object is modified through a shared handle while a borrow through another handle is live");
 }
 
 /* On Android a panic's message goes to logcat as well: an app's

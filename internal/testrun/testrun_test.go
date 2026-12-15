@@ -27,7 +27,7 @@ import (
 var needsLibrary = map[string][]string{
 	"tls": {"ssl", "crypto"}, "https": {"ssl", "crypto"}, "wss": {"ssl", "crypto"},
 	"pkey": {"ssl", "crypto"}, "rsa": {"ssl", "crypto"}, "ecdsa": {"ssl", "crypto"}, "ecdh": {"ssl", "crypto"}, "x509": {"ssl", "crypto"},
-	"sqlite": {"sqlite3"}, "gpu": {"vulkan"}, "tensor/device": {"vulkan"},
+	"sqlite": {"sqlite3"}, "gpu": {"vulkan"}, "tensor/device": {"vulkan"}, "quantum/device": {"vulkan"},
 }
 
 func init() {

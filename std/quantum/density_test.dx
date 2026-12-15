@@ -1,0 +1,106 @@
+import "math"
+import "math/complex"
+
+fn near_density(a: Density, b: Density) {
+    assert(a.qubits() == b.qubits(), "same shape")
+    let size = (1 as int) << a.qubits()
+    for r in 0..size {
+        for c in 0..size { near_amplitude(a.entry(r, c), b.entry(r, c)) }
+    }
+}
+
+fn valid_density(d: Density) {
+    assert(math.abs(d.trace() - 1.0) < 1e-12, "unit trace")
+    let size = (1 as int) << d.qubits()
+    for r in 0..size {
+        assert(d.entry(r, r).re >= -1e-12, "nonnegative population")
+        for c in 0..size { near_amplitude(d.entry(r, c), d.entry(c, r).conj()) }
+    }
+}
+
+@test fn density_unitaries_match_pure_outer_products() {
+    for n in 1..5 {
+        let mut s = basis_zero(n, 256)
+        for q in 0..n { s.apply(ry(0.31 + q as float), q); s.apply(rz(0.7), q) }
+        let original = density_from_state(s, 4096)
+        for target in 0..n {
+            for mask in 0..((1 as int) << n) {
+                if mask & ((1 as int) << target) != 0 { continue }
+                let mut controls = [int][]
+                for q in 0..n { if mask & ((1 as int) << q) != 0 { controls.push(q) } }
+                let mut pure = s
+                let mut mixed = original
+                for g in [y(), h(), rx(0.8), ry(-0.2), rz(0.3)] {
+                    pure.multi_controlled(g, controls[..], target)
+                    mixed.multi_controlled(g, controls[..], target)
+                }
+                near_density(mixed, density_from_state(pure, 4096))
+                valid_density(mixed)
+                assert(math.abs(mixed.purity() - 1.0) < 1e-12, "unitaries preserve purity")
+            }
+        }
+        near_density(original, density_from_state(s, 4096))
+    }
+}
+
+@test fn density_noise_matches_analytic_channels() {
+    let mut plus = density_zero(1, 64)
+    plus.apply(h(), 0)
+    let unchanged = plus
+    plus.dephase(0, 0.25)
+    near_amplitude(plus.entry(0, 1), real(0.375))
+    near_amplitude(plus.entry(0, 0), real(0.5))
+    plus.dephase(0, 1.0)
+    assert(math.abs(plus.purity() - 0.5) < 1e-12, "fully mixed")
+    near_amplitude(unchanged.entry(0, 1), real(0.5))
+    let mut damped = unchanged
+    damped.damp(0, 0.25)
+    near_amplitude(damped.entry(0, 0), real(0.625))
+    near_amplitude(damped.entry(1, 1), real(0.375))
+    near_amplitude(damped.entry(0, 1), real(math.sqrt(0.75) / 2.0))
+    valid_density(damped)
+    let before = damped
+    damped.damp(0, 0.0)
+    damped.dephase(0, 0.0)
+    near_density(damped, before)
+    damped.damp(0, 1.0)
+    near_density(damped, density_zero(1, 64))
+}
+
+@test fn density_entanglement_partial_trace_and_reset() {
+    let mut bell = density_zero(2, 256)
+    bell.apply(h(), 0)
+    bell.multi_controlled(x(), [0], 1)
+    for target in [0, 1] {
+        let reduced = bell.reduced(target)
+        near_amplitude(reduced.entry(0, 0), real(0.5))
+        near_amplitude(reduced.entry(1, 1), real(0.5))
+        near_amplitude(reduced.entry(0, 1), real(0.0))
+        assert(math.abs(reduced.purity() - 0.5) < 1e-12, "entangled subsystem is mixed")
+        let mut reset = bell
+        reset.damp(target, 1.0)
+        near_density(reset.reduced(target), density_zero(1, 64))
+        near_density(reset.reduced(1 - target), reduced)
+        valid_density(reset)
+    }
+}
+
+@test fn density_measurement_matches_pure_and_mixed_states() {
+    for sample in [0.0, 0.2, 0.8, 0.999] {
+        let mut s = basis_zero(3, 128)
+        s.apply(ry(1.1), 2)
+        s.controlled(x(), 2, 0)
+        s.apply(rz(0.4), 0)
+        let mut d = density_from_state(s, 1024)
+        assert(s.measure(2, sample) == d.measure(2, sample), "same pure outcome")
+        near_density(d, density_from_state(s, 1024))
+        let mut mixed = density_zero(1, 64)
+        mixed.apply(h(), 0)
+        mixed.dephase(0, 1.0)
+        let one = mixed.measure(0, sample)
+        assert(one == (sample >= 0.5), "mixed distribution")
+        assert(mixed.measure(0, 0.0) == one, "repeatable, including zero probability branch")
+        valid_density(mixed)
+        assert(math.abs(mixed.purity() - 1.0) < 1e-12, "conditioned state is pure")
+    }
+}

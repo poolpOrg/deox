@@ -1,0 +1,71 @@
+// A host that goes on after a panic (#1792): holder holds a key in a
+// local array and calls boom, which panics. The holder never returns,
+// so neither its scrub nor the wipe of its array at the end of its
+// scope runs, and the whole key stayed in the stack below the host
+// (32 of 32 words, both backends, with cleanups or without). The host,
+// back in its own frame, calls dx_panic_scrub first, then counts the
+// key's words below it (host.c, residue_base): none. Its control, words
+// it leaves below its own frame, shows the count sees there.
+
+let BASE: u64 = 0x5EC2E70000000000
+
+/// The key's words are BASE with an index of 1 to 32 in the low byte;
+/// the host's control is 33 to 64.
+@export("residue_base")
+fn residue_base() -> u64 => BASE
+
+@noinline fn boom(x: Secret[u64]) -> u64 {
+    if declassify(x) != 0 { panic("boom, with a key held above") }
+    return 0
+}
+
+// The key read whole by a call the compiler does not fold in, so that
+// the array is in memory when boom panics.
+@noinline fn mix(k: [32]Secret[u64]) -> Secret[u64] {
+    let mut acc: Secret[u64] = 0 as Secret[u64]
+    for i in 0..32 { acc = acc ^ k[i] }
+    return acc
+}
+
+// A value with a drop that holds a key of its own, the base with 65 to
+// 96: with cleanups, its drop runs under the panic, as a pad, below
+// where the panic was; a function that holds a secret, it marks the
+// stack and scrubs it when it returns.
+struct Vault {
+    @secret
+    k: [32]u64
+}
+
+fn (v: own Vault) drop() {
+    let mut acc: u64 = 0
+    for i in 0..32 { acc = acc ^ v.k[i] }
+    if acc == 1 { println("never") }
+}
+
+@noinline fn vault() -> Vault {
+    let mut v = Vault{ k: [32]u64{} }
+    for i in 0..32 { v.k[i] = BASE | ((i + 65) as u64) }
+    return v
+}
+
+@noinline fn holder() -> u64 {
+    let v = vault()
+    let mut k: [32]Secret[u64] = [32]Secret[u64]{}
+    for i in 0..32 { k[i] = (BASE | ((i + 1) as u64)) as Secret[u64] }
+    let r = boom(mix(k) | k[7])
+    drop(v)
+    return r
+}
+
+fn main() {
+    discard holder()
+    println("not reached")
+}
+
+/// What the host calls once the panic has reached it.
+@export("after_panic")
+fn after_panic() => println("after the panic")
+
+/// A panic the host calls with a mark it set near the stack's limit.
+@export("panic_near")
+fn panic_near() => panic("near the limit")

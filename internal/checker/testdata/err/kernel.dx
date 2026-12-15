@@ -77,6 +77,44 @@ fn var_free(i: int) -> int {
 @kernel fn sec_buffer(i: int, ks: []Secret[u32], ys: mut []u32) { }             // ERROR "ks is a []Secret[u32], which holds a secret"
 @kernel fn sec_out(i: int, ks: mut []SecretPair) { }                            // ERROR "ks is a mut []SecretPair, which holds a secret"
 @kernel(workgroup: 4) fn sec_group(i: int, ys: mut []u32, t: group [4]Secret[u32]) { } // ERROR "which holds a secret, and a secret is never a kernel's argument"
+
+// Nor does a kernel's code make, call for or read one (#1636): a cast,
+// a call that returns one, a package-level secret, and the same in a
+// function the kernel reaches.
+let KERNEL_KEY: Secret[u32] = 7 as Secret[u32]
+
+fn mk_secret(x: u32) -> Secret[u32] => x as Secret[u32]
+
+fn hides_secret(x: u32) -> u32 {
+    let s = x as Secret[u32]                                                   // ERROR "this value is a Secret[u32], which holds a secret, and a kernel holds no secret: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#1636); compute on it on the CPU (hides_secret is reached from the kernel body_helper)"
+    return declassify(s) & 1                                                   // ERROR "s is a Secret[u32], which holds a secret"
+}
+
+@kernel fn body_cast(i: int, ys: mut []u32) {
+    let s = (i as u32) as Secret[u32]                                          // ERROR "which holds a secret, and a kernel holds no secret"
+    ys[i] = declassify(s) & 1                                                  // ERROR "s is a Secret[u32], which holds a secret"
+}
+
+@kernel fn body_call(i: int, ys: mut []u32) {
+    ys[i] = declassify(mk_secret(i as u32)) & 1                                // ERROR "this value is a Secret[u32], which holds a secret"
+}
+
+@kernel fn body_global(i: int, ys: mut []u32) {
+    ys[i] = declassify(KERNEL_KEY) & 1                                         // ERROR "KERNEL_KEY is a Secret[u32], which holds a secret"
+}
+
+@kernel fn body_helper(i: int, ys: mut []u32) {
+    ys[i] = hides_secret(i as u32)
+}
+
+// A generic function, which could take Secret[u32] for its T and make
+// one with no value of that type in the kernel's own code: a kernel
+// calls none.
+fn make_t[T](x: u32) -> u32 => x
+
+@kernel fn body_generic(i: int, ys: mut []u32) {
+    ys[i] = make_t[Secret[u32]](i as u32)                                      // ERROR "a kernel cannot call make_t, a generic function"
+}
 @kernel fn mut_scalar(i: int, x: mut f32) { }                // ERROR "a kernel's mut parameter is a buffer, a mut []T"
 @kernel fn strings_buffer(i: int, xs: []string) { }          // ERROR "xs is a []string, and a kernel's buffer holds numbers"
 struct Holder { k: int }

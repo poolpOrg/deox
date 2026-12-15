@@ -1,0 +1,28 @@
+// Frame observations for #1823: a caller holding only ordinary strings,
+// followed immediately by the shared 64 KiB snapshot. The planted control
+// must see both ends of a plain frame. TestCryptoFrames records each build
+// and CPU mask before clean observations become assertions.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_an_operation_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = frames.noise(0x1823, 32)
+    let msg = frames.noise(0x1824, 64)
+    frames.clear()
+    let result = frame_call(key, msg)
+    frames.take(at)
+    let left = frames.taken()
+    assert(result.len() > 0, "the operation returned a result")
+    frames.row("password argon2id hash", left, ["password", "salt"], [key, msg[..16]])
+    frames.check(at)
+}
+
+@noinline
+fn frame_call(key: string, msg: string) -> string {
+    let p = Params{ memory_kib: 7168, time: 5, parallelism: 1, salt_size: 16, hash_size: 32 }
+    return hash_with_salt(key, p, msg[..16]) or panic("hash")
+}

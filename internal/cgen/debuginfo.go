@@ -45,7 +45,7 @@ type debugType struct {
 	// Variants are an enum's, in tag order.
 	Variants []debugVariant `json:"v,omitempty"`
 	// Elem is what a named or niche type stands for, when that is not a
-	// C type with a description of its own: "ref mut Node".
+	// C type with a description of its own: "shared Node".
 	Elem string `json:"e,omitempty"`
 }
 

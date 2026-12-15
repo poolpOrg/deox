@@ -357,7 +357,7 @@ error: the scope s is not waited for when the block ends here
   here; read it after s.wait()?"
 - "this task changes total and is started in a loop, so several would
   change it at once; collect the parts through handles instead"
-- "the task borrows cache, of type ref mut Cache, which is not
+- "the task borrows cache, of type shared Cache, which is not
   shareable (SPEC §6.3): tasks run on other threads at once. Put it in
   a sync.mutex, or move it into one task"
 - "the task borrows line, which derives from buf, declared inside this

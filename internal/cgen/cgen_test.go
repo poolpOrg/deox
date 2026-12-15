@@ -517,7 +517,7 @@ func TestPrograms(t *testing.T) {
 			file:      "handletask.dx",
 			wantOut:   "made\n",
 			wantExit:  -1,
-			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a ref mut never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
+			wantPanic: "ffi.from_raw: the value belongs to the task that made it, and a shared handle never crosses to another (SPEC 6.3): call back into it from that task, as a toolkit does on the main thread",
 		},
 		{
 			file:    "matchmutelem.dx",
@@ -731,6 +731,12 @@ func TestPrograms(t *testing.T) {
 			// numeric divides each instance as its own type (#608 step 14).
 			file:    "boundswritten.dx",
 			wantOut: "rex 3 3.5 3.5 0.25\n",
+		},
+		{
+			// A constant beside a numeric T takes T, in each instance
+			// (#608 step 14 Q4b).
+			file:    "constbeside.dx",
+			wantOut: "6 -8 3\n10 3 3.5\n1.5 true false true\n15 4.5\n42 0.5 205 6\n7 false true 3 3.5\n",
 		},
 		{
 			// An Option of a one-pointer handle is the handle (#1687).
@@ -1015,6 +1021,17 @@ func TestPrograms(t *testing.T) {
 			file:    "capturecopy.dx",
 			dir:     "testdata",
 			wantOut: "lent 1 1\ndrop lent\ngiven 1 1\ndrop given\nbound 1 1\ndrop bound\nreturned 1 1\ndrop returned\nored 1 1\ndrop spare\ndrop ored\nlisted 1 1 1\ndrop listed\nend\n",
+		},
+		{
+			// A let of l.get(i) or a fallback that never comes back reads
+			// the element where it lies, and a change through another
+			// handle while it lives panics, as with a copy; the drops
+			// show each element dropped once (#1776, TestListGetInPlace).
+			file:      "listgetinplace.dx",
+			dir:       "testdata",
+			wantOut:   "walk 263\njumps 1010 returns 4 -1\ndrop 101\nchanged 101150\nvia handle 130\ndefaulted 2 9\ndrop 120\ndrop 121\ndrop 130\ndrop 150\ndrop 102\ndrop 151\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
 		},
 		{
 			// A let of a trivial aggregate reads its local's place where
@@ -2555,6 +2572,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
+		{file: "testdata/listgetinplace.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},
@@ -2572,6 +2590,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/halfconst.dx", must: true},
 		{file: "../checker/testdata/ok/lenfold.dx", must: true},
 		{file: "../checker/testdata/ok/boundswritten.dx", must: true},
+		{file: "../checker/testdata/ok/constbeside.dx", must: true},
 		{file: "../checker/testdata/ok/optniche.dx", must: true},
 		{file: "../checker/testdata/ok/floatbits.dx", must: true},
 		{file: "../checker/testdata/ok/evalorder2.dx", must: true},

@@ -847,8 +847,9 @@ writes them bare; the compiler infers each marker bound from what the
 body does with the parameter: a copy asks `copyable`, `==` asks
 `equatable`, a key of a `Map` asks `hashable + equatable`, an
 operator, `T.zero()` or `T.one()` asks `ring`, and `/` `field`, an
-integer constant given as a `T` or a conversion to or from one asks
-`numeric`, a float constant given as a `T` `floating`, a send asks
+integer constant given as a `T` or beside one, or a conversion to or
+from one, asks `numeric`, a float constant given as a `T` or beside
+one `floating`, a send asks
 `shareable`, a function's own effect attribute asks its marker of a
 `T` whose drop or comparison, or an `F` whose call, would break it, and
 the checked effects (docs/effects.md) are inferred with the call graph. A
@@ -884,7 +885,8 @@ zero, so `let mut acc = T()` starts a sum over any number type. It is
 number type, through that type's own `format()` when it has one.
 `floating` narrows `numeric` to the float types, and gives all that
 `numeric` gives. A constant given as a `numeric` `T`, `return 300` or
-`let m: T = -1`, takes the type of each instance and is checked as a
+`let m: T = -1`, or beside one in an operator, `x * 2`, `2 * x`,
+`x > 0` or `x += 1`, takes the type of each instance and is checked as a
 constant given as that type: an instance whose type cannot hold it is
 refused where it is made ("this instance of g has u8 for T, and the
 constant 300 ... does not fit in u8"). A fraction is given only to a
@@ -3046,7 +3048,9 @@ buffers. None of them holds a secret (§3.8): a `Secret[T]`, a `Simd` of
 secret lanes, a struct with a `@secret` field, an array of them or a
 buffer of any of them is refused a kernel, since a device's memory is
 outside the secret model and a kernel's code is not held to constant
-time (#1636). `gpu.Device.run(kernel, n, args...)` calls it for each index
+time (#1636). Nor does a kernel's code, or a function it reaches, make,
+call for or read a value that holds one: a cast to a `Secret`, a call
+that returns one and a package-level secret are refused there too. `gpu.Device.run(kernel, n, args...)` calls it for each index
 from 0 to `n`, and waits for the last: a `[]T` parameter takes a
 `gpu.Buffer[T]`, a `mut []T` one `&b` of one, and any other its own
 type. The checker types the call against the kernel's parameters, and
@@ -3650,6 +3654,7 @@ with the first sentence of its documentation:
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
 - `quantum/backend`: Provider-neutral shot execution of the deox OpenQASM 3 circuit profile, with capability checks, validated counts and a bounded local adapter.
+- `quantum/device`: Single-precision unitary state-vector simulation through deox's GPU kernels, with two resident buffers and an explicit device chosen by the caller.
 - `quantum/owned`: Move-only ownership of a simulated quantum register.
 - `quantum/qasm`: OpenQASM 3.0 interchange for quantum.Circuit.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
@@ -4507,7 +4512,8 @@ the bytes a view covers (`&key[..]`, `&block[16..32]`) with zeros through a
 runtime builtin (explicit_bzero, or memset through a volatile pointer)
 that no compiler may drop; the password hashes wipe their memory and
 working blocks with it, `hmac` and `pbkdf2` the padded key and their
-blocks, and the keyed BLAKE2 one-shots their hasher. A string, a
+blocks, and keyed BLAKE2's hashers (`Keyed2b`, `Keyed2s`) are secret
+storage, wiped where they end. A string, a
 `bytes` or a List is wiped only when its buffer is its own: `wipe` of
 one whose buffer is shared with a copy panics, since the copies would
 keep the secret, and a program keeps secrets in a `Secret[T]` array or

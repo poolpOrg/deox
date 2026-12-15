@@ -488,20 +488,30 @@ func checkTodo(t *testing.T, app, dom string) {
 // list's first render, which the page takes over with ui.hydrate, its
 // selftest checking the server's elements were kept, and then does what
 // TestTodoBrowser does. The server is the example built for this
-// machine, serving the site deox web built.
+// machine, serving the site deox web built. Where DEOX_WEB_SITE names
+// the pages another job built (the Safari job, whose runner has no
+// WebAssembly toolchain), the site is TestTodoBrowser's from there, and
+// only the server is built here: a skip there would count as no run.
 func TestUITodoServedBrowser(t *testing.T) {
-	wasmReady(t)
-	if _, err := exec.LookPath("wasm-opt"); err != nil {
-		t.Skip("no binaryen, for Asyncify")
-	}
 	dir, cache := t.TempDir(), t.TempDir()
 	src, err := filepath.Abs("../../examples/todo")
 	if err != nil {
 		t.Fatal(err)
 	}
 	site, bin := filepath.Join(dir, "site"), filepath.Join(dir, "todo")
-	if o, errs, code := cli(t, cache, dir, "", "web", "-o", site, src); code != 0 {
-		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+	if have := os.Getenv("DEOX_WEB_SITE"); have != "" {
+		site = filepath.Join(have, "ui", "todo")
+		if _, err := os.Stat(filepath.Join(site, "index.html")); err != nil {
+			t.Fatalf("DEOX_WEB_SITE is %s, with no page todo: %v", have, err)
+		}
+	} else {
+		wasmReady(t)
+		if _, err := exec.LookPath("wasm-opt"); err != nil {
+			t.Skip("no binaryen, for Asyncify")
+		}
+		if o, errs, code := cli(t, cache, dir, "", "web", "-o", site, src); code != 0 {
+			t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+		}
 	}
 	if o, errs, code := cli(t, cache, dir, "", "build", "-o", bin, src); code != 0 {
 		t.Fatalf("deox build: exit %d\n%s%s", code, o, errs)

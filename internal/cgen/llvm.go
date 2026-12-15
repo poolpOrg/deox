@@ -894,6 +894,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		add(p, fmt.Sprintf("a%d", i))
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(cArgs, ", "))
+	callTo := ""
 	if inst.fn != nil && isAsmFunc(inst.fn) {
 		// The program's own code, called where the caller runs (asmfunc.go).
 		call = asmDirectCall(inst, cArgs)
@@ -904,6 +905,12 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		es := *sig
 		es.Extern = inst.fn.Extern
 		call = fmt.Sprintf("%s_call(%s)", l.g.ensureType(&es), strings.Join(append([]string{inst.name}, cArgs...), ", "))
+		if !es.Variadic && es.Result != nil && types.StoresSecret(l.g.subst(es.Result)) && !l.isScalar(sig.Result) {
+			// A result that holds a secret is written through out by
+			// the helper itself, with no copy in this bridge's frame
+			// (gen.go, NAME_call_to, #1811).
+			callTo = fmt.Sprintf("%s_call_to(out, %s);", l.g.ensureType(&es), strings.Join(append([]string{inst.name}, cArgs...), ", "))
+		}
 	}
 	ps := strings.Join(cParams, ", ")
 	if ps == "" {
@@ -916,6 +923,8 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 	case l.isScalar(sig.Result):
 		cT, _ := l.bridgeScalar(sig.Result)
 		body = "return " + l.toBridge(sig.Result, cT, call) + ";"
+	case callTo != "":
+		body = callTo
 	default:
 		body = "*out = " + call + ";"
 	}
@@ -2181,11 +2190,55 @@ func (l *llGen) letStmt(s *ast.LetStmt) {
 	if v != nil {
 		want = l.g.subst(v.Type)
 	}
+	if v != nil && l.letListGetInPlace(v, want, s.Value) {
+		return
+	}
 	val := l.expr(s.Value, want)
 	if v == nil {
 		return
 	}
 	l.bindLet(v, want, val, s.Value)
+}
+
+// letListGetInPlace binds the let of v to an element of a List where it
+// lies, as the C backend does (Gen.letListGetInPlace, #1776): l.get(i)
+// or a fallback that never comes back, v a borrow of l the checker
+// kept. The index is tested once against the length, the fallback runs
+// on the path where it is out of range, and the variable's memory is
+// the element's.
+func (l *llGen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bool {
+	or, ci := l.g.listGetOr(v, value)
+	if or == nil || l.fn.deferVars[v] {
+		return false
+	}
+	n, ok := l.g.subst(l.typeOf(ci.Recv)).(*types.Named)
+	if !ok || n.Obj.Name() != "List" || len(n.Args) != 1 {
+		return false
+	}
+	elem := l.g.subst(n.Args[0])
+	base := l.exprBase(ci.Recv)
+	i := l.coerce(l.expr(ci.Args[0], types.Typ[types.Int]), types.Typ[types.Int]).v
+	items := l.tmp()
+	l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
+	lenV := l.tmp()
+	l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
+	bad := l.tmp()
+	l.emit("%s = icmp uge i64 %s, %s", bad, i, lenV)
+	none, some := l.label("getnone"), l.label("getsome")
+	l.emit("br i1 %s, label %%%s, label %%%s", bad, none, some)
+	l.block(none)
+	l.neverSafe(or.Fallback, t)
+	if !l.fn.term {
+		l.emit("unreachable")
+		l.fn.term = true
+	}
+	l.block(some)
+	p := l.tmp()
+	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", p, l.layoutOf(elem).size, items, i)
+	lv := &llVar{t: t, ptr: p}
+	l.fn.vars[v] = lv
+	l.dbgVar(v, lv, false)
+	return true
 }
 
 // declareVar declares a variable without a value: it holds nothing

@@ -145,11 +145,11 @@ fn main() {
 // there on purpose, and that List.push, a builtin, which takes such an
 // aggregate by address since step 2, leaves none of it (it left 59 at
 // -O2 under gcc 13 and 16 and clang 18 and 23, and 57 at -O0 under both
-// clangs); what a function of the program's leaves is logged. Linux
-// only, as TestStackScrub.
+// clangs); what a function of the program's leaves is logged. Linux and macOS,
+// as TestStackScrub.
 func TestSecretByValue(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
@@ -218,7 +218,7 @@ func TestSecretByValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)))
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)))
 		})
 		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
 			t.Parallel()
@@ -229,7 +229,7 @@ func TestSecretByValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll))
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll))
 		})
 	}
 }

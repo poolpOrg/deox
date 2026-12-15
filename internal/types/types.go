@@ -668,7 +668,9 @@ func typeString(t Type, long bool) string {
 		return "(" + typeListOf(t.Elems, long) + ")"
 	case *Ref:
 		if t.Mut {
-			return "ref mut " + elemString(t.Elem, long)
+			// A shared T, which is spelled so (#608 step 12); `ref mut`
+			// is its old spelling.
+			return "shared " + elemString(t.Elem, long)
 		}
 		return "ref " + elemString(t.Elem, long)
 	case *Weak:

@@ -38,6 +38,17 @@ func (c *Checker) ringBinary(e *ast.BinaryExpr, x, y *operand) (*operand, bool) 
 	tp := t.(*types.TypeParam)
 	if x.isUntyped() || y.isUntyped() {
 		c.errorf(e.At, "%s may be a type of the program's own, which has no literals; write %s.zero() or %s.one(), or bound it by numeric for the constants", tp.Name, tp.Name, tp.Name)
+		if c.infer.origins[tp]["ring"] != nil || c.infer.origins[tp]["field"] != nil {
+			// A ring inferred, from T.one(), asks numeric of a constant
+			// beside it as a bare T does (#608 step 14 Q4b). A written
+			// ring or field stays as written: it may be a type of the
+			// program's own.
+			lit := x
+			if !lit.isUntyped() {
+				lit = y
+			}
+			c.needsLiteral(lit, tp)
+		}
 		return c.invalidOp(e.At), true
 	}
 	if !types.Identical(x.typ, y.typ) {

@@ -191,8 +191,8 @@ fn closure() {
 fn one_call() {
     let mut h = mk(1)
     println(f"{swap_in(&h, h.name)}")  // ERROR "h is borrowed mutably and used again in the same call"
-    println(f"{use_both(h.name, h)}")  // ERROR "the call is also given that ref mut handle"
-    println(f"{h.poke(h)}")            // ERROR "the call is also given that ref mut handle"
+    println(f"{use_both(h.name, h)}")  // ERROR "the call is also given that shared handle"
+    println(f"{h.poke(h)}")            // ERROR "the call is also given that shared handle"
 }
 
 fn main() {
