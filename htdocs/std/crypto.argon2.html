@@ -85,17 +85,12 @@ though the reference implementation refuses fewer than 8.</p>
 memory by values derived from the password; that is the design, and
 the reason Argon2id starts as Argon2i. Nothing else branches or
 indexes on secret bytes. What is wiped before a call returns: the
-whole memory, the first hash H0 and every working block. What is
-not: the password, the salt, the secret and the tag, which are
-strings and immutable, and the BLAKE2b states that absorbed them,
-which are copies on the stack.</p>
-<p>Gap, found on 2026-12-15 (#1797, fix in progress): with parallelism
-above one, each lane runs as a task whose frames hold no secret, so
-no scrub reaches its stack, and the words <code>permute</code> spills there,
-blocks derived from the password, go back to the pool of task stacks
-with it: a task started afterwards found the whole last 1 KiB block
-on the C backend&#39;s fast build, 3 pieces of it under LLVM, none on
-the C backend&#39;s -O build. With one lane, nothing is left.</p>
+whole memory, the first hash H0, every working block and every
+BLAKE2b state that absorbed them; and, as Params holds the secret,
+the stack below the call, and each lane&#39;s task&#39;s stack, which go
+back to the pool, by the scrub of docs/secrets.md step 11 (#1797).
+What is not: the password, the salt, the secret and the tag, which
+are strings and immutable.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#version"><code>pub let version: int = 0x13</code></a></li>
