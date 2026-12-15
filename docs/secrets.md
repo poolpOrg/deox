@@ -1892,8 +1892,9 @@ Each step stands alone, with its own test:
     *A secret returned to C (#1811).* Measured on 2026-12-15, a secret
     returned by value through an `@export` or a C callback left three
     copies of the same 60-word key (177 of the 59 words, counted
-    thrice) in the dead stack the deox callback body ran on, under both
-    backends at `-O0` and `-O2`: nothing scrubbed it, since the
+    thrice), in the dead stack the call ran on under both backends at
+    `-O0` and under C at `-O2`, and under LLVM at `-O2` two there and
+    one on another of the program's stacks: nothing scrubbed them, since the
     outermost deox frame there, the thunk C called in through, held no
     secret. That thunk is now a scrubbing entry where the result holds
     a secret, around a function of its own that marks the stack and
@@ -1901,7 +1902,10 @@ Each step stands alone, with its own test:
     under the scrub; a callback whose result holds none is as before.
     What is left is the C ABI's: the wrapper holds the value it returns
     in its frame until it returns, under its C caller's, and that last
-    copy, with what C copies itself, is the C caller's to wipe.
+    copy, with what C copies itself, is the C caller's to wipe. Located
+    by address: all 59 words lie 520 to 1000 bytes under the C caller's
+    stack pointer, inside the wrapper's 1008-byte frame, under both
+    backends at `-O0` and `-O2`.
     `TestSecretForeignBoundary`'s `export_ret` and `callback_ret` hold
     the deox side to leaving none, at every level, with a C caller that
     zeroes the KiB under its frame. A secret an `extern "c"` returns to
