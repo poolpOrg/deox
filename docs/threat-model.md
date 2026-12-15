@@ -403,10 +403,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   public lane types, `gcm128` first, made no mark, and their frames
   lay below the scrub's reach. They hold a secret now and mark their
   own depth (#1761), and `TestAesGcmFrames` passes under clang 23 and
-  gcc 16 on both backends, fast and release; no clang but 23.1 is
-  measured, and CI runs it with gcc only so far. The same kernels of
-  Poly1305, POLYVAL and AES-GCM-SIV are marked on their frame sizes,
-  with no frame test yet (#1760).
+  gcc 16 on both backends, fast and release. The macOS port also
+  measures Apple clang 21, and CI has a clang-as-C-compiler leg.
+  `TestCryptoFrames` scans Poly1305 and AES-GCM-SIV operations too;
+  the additional #1823 probes and their limits are listed in
+  [Cryptographic frame probes](crypto-frames.md).
 - **Argon2's lanes on task stacks (#1797), closed.** With a
   parallelism above one, `argon2` computes each slice of each lane in a
   task of its own, whose code held no secret, so nothing scrubbed that
@@ -492,3 +493,6 @@ the Sovereign Tech Agency. The scope it would have:
 - `subtle`, and the backends' barriers and `dx_rt_wipe`.
 
 libcrypto and libssl are not in it: they have audits of their own.
+
+The package-by-package scope of the #1823 frame probes, including the
+foreign OpenSSL operations, is documented in [Cryptographic frame probes](crypto-frames.md).

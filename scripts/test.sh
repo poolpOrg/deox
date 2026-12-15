@@ -354,9 +354,9 @@ std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
-# TestCryptoFrames is out of the fast shards: it builds eight crypto
-# packages' frame tests under each CPU mask, backend and mode, 5 to 7
-# minutes (#1773), so with gcc as cc it runs in the crypto-frames job,
+# TestCryptoFrames is out of the fast shards: it builds the packages
+# listed in cryptoFrames under each CPU mask, backend and mode. With
+# gcc as cc it runs in the crypto-frames job,
 # where the ct_msan filter selects a change, and with clang as cc in the
 # C half's clang-as-cc leg (frames_c_tests).
 crypto_frames='^TestCryptoFrames$'
@@ -644,7 +644,8 @@ job_secret_scan() {
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
 # TestCryptoFrames): what each package's kernels leave in the frames
 # below a call, under every CPU mask, backend and mode, asserted for
-# all eight packages. Out of the fast shards (crypto_frames).
+# measured-clean fields; findings stay logged. Out of the fast shards
+# (crypto_frames).
 job_crypto_frames() {
 	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
 }
