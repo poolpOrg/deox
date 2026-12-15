@@ -594,6 +594,27 @@
   "kind": "snippet"
  },
  {
+  "name": "quantum_fusion",
+  "file": "docs/code/quantum_fusion.dx",
+  "title": "Quantum circuit execution optimizations",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "quantum_sampling",
+  "file": "docs/code/quantum_sampling.dx",
+  "title": "Quantum circuit execution optimizations",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "quantum_density",
+  "file": "docs/code/quantum_density.dx",
+  "title": "Quantum simulation performance",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "quantum_owned",
   "file": "docs/code/quantum_owned.dx",
   "title": "Quantum ownership and effects",

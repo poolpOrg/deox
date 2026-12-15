@@ -344,7 +344,8 @@ integers, with norm(r) at most norm(b) / 2.</p>
 </div>
 <h4 id="Complex.scale"><a href="#Complex.scale">fn (Complex) scale</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Complex">Complex</a>[T]) scale(k: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
+<pre>@noalloc @noblock
+pub fn (a: <a href="#Complex">Complex</a>[T]) scale(k: T) -&gt; <a href="#Complex">Complex</a>[T]</pre>
 <p>Both parts times k, which is <code>a * k</code> and <code>k * a</code>.</p>
 </div>
 <h4 id="Complex.unscale"><a href="#Complex.unscale">fn (Complex) unscale</a></h4>

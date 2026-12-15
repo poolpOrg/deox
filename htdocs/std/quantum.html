@@ -46,6 +46,7 @@ Circuit records validated gates, measurement, reset and classical
 conditions, and executes repeatable shots with an explicit seed.</p>
 <p>Gate-level algorithms, with register order independent of physical wires.</p>
 <p>Stored operations and reproducible execution over the native simulator.</p>
+<p>Matrix composition is after * before, including its global phase.</p>
 <p>Small, explicitly bounded gate synthesis for modular order finding.
 This is an exponential reference implementation, not scalable arithmetic.</p>
 <p>A closed capability for gate-only programs. Its contents cannot be
@@ -65,6 +66,8 @@ replaced by an arbitrary Circuit outside this package.</p>
 <li><a href="#phase"><code>pub fn phase(theta: float) -&gt; Gate</code></a></li>
 <li><a href="#grover"><code>pub fn grover(oracle: Circuit, search: []int, iterations: int) -&gt; Circuit</code></a></li>
 <li><a href="#circuit"><code>pub fn circuit(qubits: int, bits: int) -&gt; Circuit</code></a></li>
+<li><a href="#density_zero"><code>pub fn density_zero(n: int, max_bytes: int) -&gt; Density</code></a></li>
+<li><a href="#density_from_state"><code>pub fn density_from_state(state: State, max_bytes: int) -&gt; Density</code></a></li>
 <li><a href="#order_circuit"><code>pub fn order_circuit(multiplier: int, modulus: int, precision: int) -&gt; Circuit</code></a></li>
 <li><a href="#recover_order"><code>pub fn recover_order(sample: int, precision: int, multiplier: int, modulus: int) -&gt; int?</code></a></li>
 <li><a href="#factor_from_order"><code>pub fn factor_from_order(multiplier: int, modulus: int, order: int) -&gt; int?</code></a></li>
@@ -102,8 +105,24 @@ replaced by an arbitrary Circuit outside this package.</p>
 <li><a href="#Circuit.run_unitary"><code>pub fn (c: Circuit) run_unitary(state: mut State)</code></a></li>
 <li><a href="#Circuit.run"><code>pub fn (c: Circuit) run(state: mut State, rng: mut random.Rng) -&gt; int</code></a></li>
 <li><a href="#Circuit.shots"><code>pub fn (c: Circuit) shots(count: int, seed: u64, max_bytes: int) -&gt; List[int]</code></a></li>
+<li><a href="#Circuit.fused"><code>pub fn (c: Circuit) fused() -&gt; Circuit</code></a></li>
+<li><a href="#Circuit.sample_shots"><code>pub fn (c: Circuit) sample_shots(count: int, seed: u64, max_bytes: int) -&gt; List[int]</code></a></li>
 <li><a href="#Circuit.multiply_mod"><code>pub fn (c: mut Circuit) multiply_mod(wires: []int, multiplier: int, modulus: int)</code></a></li>
 <li><a href="#Circuit.as_unitary"><code>pub fn (c: Circuit) as_unitary() -&gt; Unitary?</code></a></li>
+</ul>
+</li>
+<li><a href="#Density"><code>pub struct Density { ... }</code></a>
+<ul>
+<li><a href="#Density.qubits"><code>pub fn (d: Density) qubits() -&gt; int</code></a></li>
+<li><a href="#Density.entry"><code>pub fn (d: Density) entry(row: int, column: int) -&gt; complex.Complex[float]</code></a></li>
+<li><a href="#Density.trace"><code>pub fn (d: Density) trace() -&gt; float</code></a></li>
+<li><a href="#Density.purity"><code>pub fn (d: Density) purity() -&gt; float</code></a></li>
+<li><a href="#Density.apply"><code>pub fn (d: mut Density) apply(g: Gate, target: int)</code></a></li>
+<li><a href="#Density.multi_controlled"><code>pub fn (d: mut Density) multi_controlled(g: Gate, controls: []int, target: int)</code></a></li>
+<li><a href="#Density.dephase"><code>pub fn (d: mut Density) dephase(target: int, p: float)</code></a></li>
+<li><a href="#Density.damp"><code>pub fn (d: mut Density) damp(target: int, p: float)</code></a></li>
+<li><a href="#Density.reduced"><code>pub fn (d: Density) reduced(target: int) -&gt; Density</code></a></li>
+<li><a href="#Density.measure"><code>pub fn (d: mut Density) measure(target: int, sample: float) -&gt; bool</code></a></li>
 </ul>
 </li>
 <li><a href="#State"><code>pub struct State { ... }</code></a>
@@ -119,6 +138,7 @@ replaced by an arbitrary Circuit outside this package.</p>
 </li>
 <li><a href="#Unitary"><code>pub struct Unitary { ... }</code></a>
 <ul>
+<li><a href="#Unitary.fused"><code>pub fn (u: Unitary) fused() -&gt; Unitary</code></a></li>
 <li><a href="#Unitary.qubits"><code>pub fn (u: Unitary) qubits() -&gt; int</code></a></li>
 <li><a href="#Unitary.circuit"><code>pub fn (u: Unitary) circuit(bits: int) -&gt; Circuit</code></a></li>
 <li><a href="#Unitary.apply"><code>pub fn (u: mut Unitary) apply(g: Gate, target: int)</code></a></li>
@@ -193,6 +213,16 @@ Panics on non-unitary oracles, invalid search wires or negative counts.</p>
 pub fn circuit(qubits: int, bits: int) -&gt; <a href="#Circuit">Circuit</a></pre>
 <p>An empty circuit on 1..30 qubits and 0..30 classical bits. Panics
 outside those bounds; constructing a circuit allocates no state vector.</p>
+<h3 id="density_zero"><a href="#density_zero">fn density_zero</a></h3>
+<pre>@noblock
+pub fn density_zero(n: int, max_bytes: int) -&gt; <a href="#Density">Density</a></pre>
+<p>Prepare |0...0&gt;&lt;0...0| for 1..15 qubits. Panics before allocation
+if max_bytes does not cover the raw matrix (not copy-on-write or
+allocator overhead). This is an exponential reference simulator.</p>
+<h3 id="density_from_state"><a href="#density_from_state">fn density_from_state</a></h3>
+<pre>@noblock
+pub fn density_from_state(state: <a href="#State">State</a>, max_bytes: int) -&gt; <a href="#Density">Density</a></pre>
+<p>The pure density matrix |state&gt;&lt;state|, within density_zero&#39;s limits.</p>
 <h3 id="order_circuit"><a href="#order_circuit">fn order_circuit</a></h3>
 <pre>pub fn order_circuit(multiplier: int, modulus: int, precision: int) -&gt; <a href="#Circuit">Circuit</a></pre>
 <p>A measured order-finding circuit for multiplier modulo modulus.
@@ -436,6 +466,33 @@ Returns packed classical results in shot order; measures only explicit
 instructions. count must be nonnegative. max_bytes has basis_zero&#39;s
 contract per state; it does not bound circuit or result-list storage.</p>
 </div>
+<h4 id="Circuit.fused"><a href="#Circuit.fused">fn (Circuit) fused</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) fused() -&gt; <a href="#Circuit">Circuit</a></pre>
+<p>A new circuit with adjacent gates on the same target and identical
+controls composed in execution order. Measurements, reset, conditions
+and changes of target/controls are barriers. Groups contain at most
+32 original gates; a product failing normal gate validation is not
+fused. Preserves global phase and register widths, not floating-point
+evaluation order or exact seeded outcomes near probability boundaries.
+Execution never applies this optimization implicitly.</p>
+</div>
+<h4 id="Circuit.sample_shots"><a href="#Circuit.sample_shots">fn (Circuit) sample_shots</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (c: <a href="#Circuit">Circuit</a>) sample_shots(count: int, seed: u64, max_bytes: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<p>Sample count shots, preparing a unitary prefix just once when all
+measurements are terminal. Each such shot draws one full basis state
+and maps only explicit measurements, in order (last classical write
+wins). It consumes one RNG float per shot, so seeded results need not
+equal shots(); it is independently reproducible. Circuits with reset,
+conditions or a gate after measurement fall back to shots unchanged.
+count must be nonnegative; zero skips preparation and budget validation.
+max_bytes has basis_zero&#39;s raw-state contract. The cumulative table
+reuses amplitude storage; circuit/results and allocator overhead are
+additional. No fusion or normalization repair is implicit.</p>
+</div>
 <h4 id="Circuit.multiply_mod"><a href="#Circuit.multiply_mod">fn (Circuit) multiply_mod</a></h4>
 <div class="method">
 <pre>pub fn (c: mut <a href="#Circuit">Circuit</a>) multiply_mod(wires: []int, multiplier: int, modulus: int)</pre>
@@ -454,6 +511,80 @@ pub fn (c: <a href="#Circuit">Circuit</a>) as_unitary() -&gt; <a href="#Unitary"
 <p>Check a general circuit once at a capability boundary. None if it
 contains measurement, reset or conditions, even an unreachable one.
 Unused classical declarations are removed from the resulting program.</p>
+</div>
+<h3 id="Density"><a href="#Density">struct Density</a></h3>
+<pre>pub struct Density {
+    // private fields omitted
+}</pre>
+<p>A classical mixed-state density matrix, with little-endian qubit
+order and private row-major entries. Storage grows as 16 * 4^n bytes.
+Copies are classical values; their first mutation can allocate.</p>
+<h4 id="Density.qubits"><a href="#Density.qubits">fn (Density) qubits</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: <a href="#Density">Density</a>) qubits() -&gt; int</pre>
+<p>The number of quantum wires.</p>
+</div>
+<h4 id="Density.entry"><a href="#Density.entry">fn (Density) entry</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: <a href="#Density">Density</a>) entry(row: int, column: int) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[float]</pre>
+<p>A row/column entry; panics if either index is outside the matrix.</p>
+</div>
+<h4 id="Density.trace"><a href="#Density.trace">fn (Density) trace</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: <a href="#Density">Density</a>) trace() -&gt; float</pre>
+<p>The trace, one for a normalized density matrix up to rounding.</p>
+</div>
+<h4 id="Density.purity"><a href="#Density.purity">fn (Density) purity</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: <a href="#Density">Density</a>) purity() -&gt; float</pre>
+<p>Tr(rho^2), one for pure states and smaller for mixed states.</p>
+</div>
+<h4 id="Density.apply"><a href="#Density.apply">fn (Density) apply</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: mut <a href="#Density">Density</a>) apply(g: <a href="#Gate">Gate</a>, target: int)</pre>
+<p>Evolve rho to U rho U†. Invalid targets or non-unitary gates panic.</p>
+</div>
+<h4 id="Density.multi_controlled"><a href="#Density.multi_controlled">fn (Density) multi_controlled</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: mut <a href="#Density">Density</a>) multi_controlled(g: <a href="#Gate">Gate</a>, controls: []int, target: int)</pre>
+<p>Apply a gate when all distinct control wires are one. Validates
+operands before mutation; empty controls are unconditional.</p>
+</div>
+<h4 id="Density.dephase"><a href="#Density.dephase">fn (Density) dephase</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: mut <a href="#Density">Density</a>) dephase(target: int, p: float)</pre>
+<p>With probability p, discard coherence between target&#39;s zero/one
+subspaces: (1-p)rho + p(P0 rho P0 + P1 rho P1). This is dephasing,
+not a Pauli-Z error probability. Panics for invalid target or p.</p>
+</div>
+<h4 id="Density.damp"><a href="#Density.damp">fn (Density) damp</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: mut <a href="#Density">Density</a>) damp(target: int, p: float)</pre>
+<p>Amplitude damping with decay probability p: K0=diag(1,sqrt(1-p)),
+K1=sqrt(p)|0&gt;&lt;1|. p=1 resets target while retaining the other wires&#39;
+reduced state. Panics for invalid target or p before mutation.</p>
+</div>
+<h4 id="Density.reduced"><a href="#Density.reduced">fn (Density) reduced</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: <a href="#Density">Density</a>) reduced(target: int) -&gt; <a href="#Density">Density</a></pre>
+<p>Trace out every wire except target, returning a 64-byte one-qubit
+density matrix. This preserves mixedness without sampling.</p>
+</div>
+<h4 id="Density.measure"><a href="#Density.measure">fn (Density) measure</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (d: mut <a href="#Density">Density</a>) measure(target: int, sample: float) -&gt; bool</pre>
+<p>Sample target, project the density matrix and renormalize. sample
+must be uniform in [0,1); invalid samples, wires or trace panic.</p>
 </div>
 <h3 id="State"><a href="#State">struct State</a></h3>
 <pre>pub struct State {
@@ -521,6 +652,13 @@ Panics for an invalid sample, target or non-normalized state.</p>
 <p>A classical description known to contain only unitary gates. Its
 builders validate matrices and wires; it has no measurement, reset or
 classical-condition operation. Descriptions may be copied freely.</p>
+<h4 id="Unitary.fused"><a href="#Unitary.fused">fn (Unitary) fused</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (u: <a href="#Unitary">Unitary</a>) fused() -&gt; <a href="#Unitary">Unitary</a></pre>
+<p>Fuse adjacent gates while retaining the gate-only capability. See
+Circuit.fused for numerical limits and barriers.</p>
+</div>
 <h4 id="Unitary.qubits"><a href="#Unitary.qubits">fn (Unitary) qubits</a></h4>
 <div class="method">
 <pre>@noblock

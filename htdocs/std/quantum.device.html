@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quantum/device · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package device</h1>
+<p><code>import &quot;quantum/device&quot;</code></p>
+<p>Single-precision unitary state-vector simulation through deox&#39;s GPU
+kernels, with two resident buffers and an explicit device chosen by
+the caller. Importing this package links the Vulkan loader.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#simulate_f32"><code>pub fn simulate_f32(dev: gpu.Device, program: quantum.Unitary, max_bytes: int) -&gt; Result[List[Simd[f32, 2]], gpu.Error]</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="simulate_f32"><a href="#simulate_f32">fn simulate_f32</a></h3>
+<pre>pub fn simulate_f32(dev: <a href="gpu.html#Device">gpu.Device</a>, program: <a href="quantum.html#Unitary">quantum.Unitary</a>, max_bytes: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="prelude.html#Simd">Simd</a>[f32, 2]], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>Simulate program from |0...0&gt; on dev and return [real, imaginary]
+f32 amplitudes in little-endian basis order. Gates are rounded from
+float to f32; this is explicitly approximate, not the float simulator.
+max_bytes bounds the two raw device buffers (16 bytes per basis state),
+not host staging/results, driver overhead or the device&#39;s buffer pool.
+Returns an error before allocation for an insufficient/negative budget.
+Dispatch errors propagate; there is no silent device or precision fallback.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
