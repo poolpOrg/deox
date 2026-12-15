@@ -19,7 +19,9 @@ import "strings"
     for wide in [false, true] {
         let key = frames.noise(if wide { 0x17940 } else { 0x17941 }, if wide { 64 } else { 32 })
         let mut lefts: List[string] = []
+        let mut states: List[string] = []
         for k in 0..sizes.len() {
+            states.push(state(wide, key, msgs[k]))
             frames.clear()
             discard call(wide, key, msgs[k])
             frames.take(at)
@@ -27,10 +29,34 @@ import "strings"
         }
         let h = if wide { "blake2b" } else { "blake2s" }
         for k in 0..sizes.len() {
-            frames.row(f"{h} keyed n={sizes[k]}", lefts[k], ["key", "message"], [key, msgs[k]])
+            frames.row(f"{h} keyed n={sizes[k]}", lefts[k], ["key", "message", "state"], [
+                key,
+                msgs[k],
+                states[k],
+            ])
         }
     }
     frames.check(at)
+}
+
+// The chaining words a keyed hasher holds once call's two pieces are
+// fed, from a plain state started as the keyed one is: the needle for
+// the keyed hasher's own state, which call's frame holds.
+fn state(wide: bool, key: string, msg: string) -> string {
+    let half = msg.len() / 2
+    let mut out = ""
+    if wide {
+        let mut h = start_b(64, key, "", "")
+        h.update(msg[..half])
+        h.update(msg[half..])
+        for w in h.h { for b in 0..8 as int { out.push_byte(u8.truncate(w >> (8 * b) as u64)) } }
+        return out
+    }
+    let mut h = start_s(32, key, "", "")
+    h.update(msg[..half])
+    h.update(msg[half..])
+    for w in h.h { for b in 0..4 as int { out.push_byte(u8.truncate(w >> (8 * b) as u32)) } }
+    return out
 }
 
 // A MAC fed in two pieces, from a function that holds no secret.
