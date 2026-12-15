@@ -1,0 +1,109 @@
+// A QUIC handshake and packet protection on a task, followed by a read
+// from a task that proves it received the same pooled stack (#1828).
+// This covers the handshake/protection core, not the UDP driver tasks
+// or the HTTP adapters; those need separate lifetime probes.
+@build(os != "none" && os != "wasi")
+import "internal/frames"
+import "os"
+import "strings"
+import "task"
+
+struct FrameResult {
+    at: int
+    needles: List[string]
+    left: string
+}
+
+// Both tasks run the same closure and frame layout. The single-worker
+// probe harness makes reuse deterministic; the address check prevents a
+// fresh stack from passing as a wiped one.
+fn frame_task(read: bool, suite: Suite, control: bool) -> FrameResult {
+    let out = chan FrameResult(1)
+    with g = task.scope() {
+        g.start(fn() {
+            let at = frames.here()
+            if read {
+                frames.take(at)
+                out <- FrameResult{ at: at, needles: [string][], left: frames.taken() }
+            } else {
+                frames.clear()
+                let ns = if control { frame_plant() } else { frame_handshake(suite) }
+                out <- FrameResult{ at: at, needles: ns, left: "" }
+            }
+            return Ok
+        })
+        g.wait() or panic("frame task")
+    }
+    return (<-out) or panic("frame result")
+}
+
+@noinline
+fn frame_plant() -> List[string] {
+    // control leaves its ordinary 4 KiB frame behind; its deep marker
+    // must survive both task completion and the next task's startup.
+    let (deep, blind) = frames.control(frames.here())
+    assert(deep && blind >= 0 && blind <= 512, "local scanner control")
+    return [frames.noise(0xC0A7, 64)]
+}
+
+@noinline
+fn frame_handshake(suite: Suite) -> List[string] {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let mut roots = x509.pool()
+    roots.add(p.root)
+    let mut cfg = client_config("www.example.test", h3(), client_params())
+    cfg.roots = roots
+    cfg.suites = [match suite {
+        Aes128Gcm        => 0x1301 as u16
+        Aes256Gcm        => 0x1302 as u16
+        Chacha20Poly1305 => 0x1303 as u16
+    }]
+    let mut c = client_handshake(cfg) or panic("client")
+    let mut s = server_for(p, h3())
+    // The test suite's handshake fixtures expose the negotiated traffic
+    // secrets as independent ordinary strings, only for the scanner.
+    let mut ce = end()
+    let mut se = end()
+    pump(&c, &s, &ce, &se, keep) or panic("handshake")
+    assert(ce.complete && se.complete && ce.suite == suite, "negotiated suite")
+    let mut ns = [ce.hs_read, ce.hs_write, ce.ap_read, ce.ap_write]
+    for secret in [ce.ap_read, ce.ap_write] {
+        let mut k = keys(suite, secret)
+        ns.push(own_bytes(k.key))
+        ns.push(own_bytes(k.hp))
+        let msg = frames.noise(0x1828, 128)
+        let nonce = k.nonce(1)
+        let sealed = k.seal(nonce, msg, "header")
+        assert((k.open(nonce, sealed, "header") or panic("packet")) == msg, "packet exchange")
+        discard k.header_mask(sealed[..16])
+        let mut next = k.next()
+        ns.push(own_bytes(next.secret))
+        ns.push(own_bytes(next.key))
+        next.wipe()
+        k.wipe()
+    }
+    c.forget()
+    s.forget()
+    return ns
+}
+
+@test fn the_stack_below_a_connection_task_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    // Ordinary std test runs may have many workers. The Go harness
+    // explicitly enables this deterministic single-worker experiment.
+    if (os.env("DEOX_CONNECTION_FRAMES") or "") != "1" { return }
+    let planted = frame_task(false, Suite.Aes128Gcm, true)
+    let seen = frame_task(true, Suite.Aes128Gcm, true)
+    assert(planted.at == seen.at, "control reuses the same task stack")
+    let (n, _) = frames.pieces(seen.left, planted.needles[0])
+    assert(n == 4, "pooled stack control finds all four planted pieces")
+    println("TASK CONTROL reused true pieces 4")
+    for suite in [Suite.Aes128Gcm, Suite.Aes256Gcm, Suite.Chacha20Poly1305] {
+        let used = frame_task(false, suite, false)
+        let read = frame_task(true, suite, false)
+        assert(used.at == read.at, "connection's stack was reused")
+        let mut all = ""
+        for s in used.needles { all.push(s) }
+        frames.row(f"quic task {suite:?}", read.left, ["keys"], [all])
+    }
+}

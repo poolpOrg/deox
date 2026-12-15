@@ -359,7 +359,7 @@ ct_msan='^TestCtMsan$'
 # gcc as cc it runs in the crypto-frames job,
 # where the ct_msan filter selects a change, and with clang as cc in the
 # C half's clang-as-cc leg (frames_c_tests).
-crypto_frames='^TestCryptoFrames$'
+crypto_frames='^(TestCryptoFrames|TestConnectionTaskFrames)$'
 # TestCpuKernels, each kernel package under the masks that select its
 # paths one by one (-aes, -clmul, -avx2, -bmi2 and the rest): run by the
 # cpu-masks job on a local runner, which has every feature, and not by
@@ -742,7 +742,7 @@ secret_c_min=10
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
 scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap'
-frames_c_tests='TestAesGcmFrames TestCryptoFrames'
+frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES]: FRAMES, internal/testrun's frame tests to
 # run, is frames_c_tests unless given (secret-scan's: TestAesGcmFrames).

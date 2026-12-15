@@ -1,7 +1,7 @@
 // A caller holding only ordinary strings, followed immediately by the
 // shared 64 KiB snapshot. Hold key, input, chaining state and cached XOF
 // output clean after the owned state has ended (#1839).
-import "crypto/internal/frames"
+import "internal/frames"
 import "os"
 import "strings"
 

@@ -6,7 +6,7 @@
 // control asserts that the read sees a plain function's frame at both
 // ends.
 
-import "crypto/internal/frames"
+import "internal/frames"
 import "crypto/sha512"
 import "os"
 import "strings"

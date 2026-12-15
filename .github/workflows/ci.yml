@@ -718,7 +718,7 @@ jobs:
         run: |
           tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test')
           [ -n "$tests" ]
-          go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
+          go test ./cmd/deox -run "^($(printf '%s\n' "$tests" | paste -sd '|' -))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
           for t in $tests; do
             grep -q -- "--- PASS: $t/safari" safari.log || { echo "$t/safari did not pass"; exit 1; }
           done
@@ -1029,7 +1029,7 @@ jobs:
     # with gcc as cc (#1773; with clang as cc it is in the C half's
     # clang-as-cc leg). It ran in the fast job's third
     # shard on every pull request; here it runs for the ones the ct_msan
-    # filter selects (std/crypto, std/crypto/internal/frames, the compiler
+    # filter selects (std/crypto, std/internal/frames, the compiler
     # and internal/testrun) and on every push to main, at the same time
     # as the other jobs, on GitHub's runners.
     runs-on: ubuntu-24.04

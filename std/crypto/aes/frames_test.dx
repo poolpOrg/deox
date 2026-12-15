@@ -4,7 +4,7 @@
 // must see both ends of a plain frame. TestCryptoFrames records each build
 // and CPU mask before clean observations become assertions.
 
-import "crypto/internal/frames"
+import "internal/frames"
 import "os"
 import "strings"
 

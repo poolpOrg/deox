@@ -1,6 +1,6 @@
 @build(os != "none" && os != "wasi")
 import "crypto/internal/aesgcm_hw"
-import "crypto/internal/frames"
+import "internal/frames"
 import "os"
 import "strings"
 
