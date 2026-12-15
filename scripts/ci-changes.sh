@@ -62,18 +62,19 @@ LICENSE
 .github/workflows/platforms.yml
 .github/workflows/release.yml'
 
-# What the frontend job compares and runs: the front end in deox, the
-# Go one it is held to, the grammar, and the job itself.
+# What the frontend job compares and runs on a pull request: the front
+# end in deox, the Go one it is held to, and the grammar. Not the job's
+# own scripts and workflow: a change to those runs it on main, a merge
+# group or by hand, where it always runs (ci.yml). A pull request that
+# changes job_frontend or the frontend job runs it by hand before it is
+# marked ready: gh workflow run ci.yml --ref BRANCH.
 frontend_patterns='tools/**
 internal/token/**
 internal/lexer/**
 internal/parser/**
 internal/ast/**
 internal/format/**
-SYNTAX.md
-scripts/test.sh
-scripts/ci-changes.sh
-.github/workflows/ci.yml'
+SYNTAX.md'
 
 # What the heavy jobs test (--jobs). Each holds the shared list: the
 # backends and their runtime, the targets, the test runner, the driver,

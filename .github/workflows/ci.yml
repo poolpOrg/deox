@@ -136,7 +136,11 @@ jobs:
     # ready in the same seconds had its push's run read draft=true from
     # that event, and a rerun replays the event (#1056, 7 December).
     runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    # Seconds of work; 2 minutes bounds a stall on the one verdict
+    # runner, which holds every pull request's verdict while it lasts (a
+    # job the runner took as its run was cancelled hung there until a
+    # 5-minute timeout on 15 December, #1816).
+    timeout-minutes: 2
     permissions:
       actions: read
       contents: read
@@ -450,13 +454,15 @@ jobs:
         name: Whether a path it compares changed
         env:
           EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref_name }}
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           # For a pull request, github.sha is the merge commit checked
           # out, whose difference from the base is the pull request's.
           AFTER: ${{ github.sha }}
+        # A pull request runs it by path (scripts/ci-changes.sh
+        # --frontend); every full run (main, a merge group, by hand) runs
+        # it whole.
         run: |
-          if [ "$EVENT" = push ] && [ "$REF" = main ]; then
+          if [ "$EVENT" != pull_request ]; then
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
             scripts/ci-changes.sh --frontend "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
@@ -481,7 +487,7 @@ jobs:
       # What this runner had, in the log, for scripts/ci-pools.sh
       # (pools.yml), which compares GitHub's runners with the local ones.
       - name: What this runner has
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.changes.outputs.frontend != 'false' }}
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
@@ -492,8 +498,11 @@ jobs:
     # still checks and is formatted, and the site still builds. What a
     # page shows comes from examples/, std/ and the docs' programs, so
     # it runs for every change ci.yml runs for, main's included;
-    # prose.yml runs it for a change to htdocs/ alone. Half a minute of
-    # work, on GitHub's runners: no C compiler, only the driver.
+    # prose.yml runs it for a change to htdocs/ alone. On GitHub's
+    # runners: no C compiler, only the driver. No path gate: what it
+    # checks depends on the driver, std, examples/ and docs alike, so
+    # its 214 `deox check -target wasi/wasm32` calls run side by side
+    # instead (htdocs/build.py; 26 s one at a time, 6 s on 4 CPUs).
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
@@ -1732,7 +1741,11 @@ jobs:
     # for its verdict. Unset VERDICT_RUNNER if that runner is down: a
     # job for a missing label waits for it until GitHub gives up.
     runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 5
+    # Seconds of work; 2 minutes bounds a stall on the one verdict
+    # runner, which holds every pull request's verdict while it lasts (a
+    # job the runner took as its run was cancelled hung there until a
+    # 5-minute timeout on 15 December, #1816).
+    timeout-minutes: 2
     steps:
       # Never skipped: GitHub counts a skipped required check as passed,
       # and on 7 December #1051 merged on its draft run's skipped
