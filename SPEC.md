@@ -3652,6 +3652,7 @@ with the first sentence of its documentation:
 - `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `quantum`: Single-qubit gate matrices, using complex amplitudes in the ordered basis |0>, |1>.
 - `quantum/backend`: Provider-neutral shot execution of the deox OpenQASM 3 circuit profile, with capability checks, validated counts and a bounded local adapter.
+- `quantum/device`: Single-precision unitary state-vector simulation through deox's GPU kernels, with two resident buffers and an explicit device chosen by the caller.
 - `quantum/owned`: Move-only ownership of a simulated quantum register.
 - `quantum/qasm`: OpenQASM 3.0 interchange for quantum.Circuit.
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
