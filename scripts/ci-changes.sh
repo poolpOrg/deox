@@ -117,9 +117,9 @@ job_runs() {
 	# runtime: the runtime's C and std/runtime (asan-pr).
 	case "$1" in
 	crypto)
-		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
+		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* ]] && return 0
 		[[ $path =~ ^internal/irharden/[^/]+\.go$ && $path != *_test.go ]] && return 0
-		[[ $path =~ ^internal/testrun/(ctmsan|ctvalgrind|frames|cryptoframes)_test\.go$ ]]
+		[[ $path =~ ^internal/testrun/(ctmsan|ctvalgrind|frames|cryptoframes|connectionframes)_test\.go$ ]]
 		return
 		;;
 	secret)
@@ -159,7 +159,7 @@ job_runs() {
 		# decides which lets are bound in place (#1782), the types'
 		# layouts, and the LLVM IR's hardening. ct-msan, crypto-o2 and
 		# crypto-frames run on it.
-		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
+		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* ]] && return 0
 		[[ $path == internal/checker/* || $path == internal/types/* || $path == internal/irharden/* ]] && return 0
 		;;
 	cpu_masks)

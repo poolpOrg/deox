@@ -4,7 +4,7 @@
 // runs in another task. Its traffic-key lifetime is a separate probe
 // (#1828), not inferred from this caller's snapshot.
 
-import "crypto/internal/frames"
+import "internal/frames"
 import "crypto/pkey"
 import "os"
 import "strings"

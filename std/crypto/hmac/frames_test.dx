@@ -6,7 +6,7 @@
 // every build and CPU mask and holds them clean. The control
 // (frames.check) asserts that the read sees a plain function's frame.
 
-import "crypto/internal/frames"
+import "internal/frames"
 import h256 "crypto/sha256"
 import h512 "crypto/sha512"
 import "os"

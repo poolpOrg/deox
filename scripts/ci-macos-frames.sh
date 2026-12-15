@@ -33,7 +33,7 @@ issue() {
 # internal/cgen's scrub and secret tests, which scan the stack below a
 # call (TestStackScrub's scan).
 runs=(
-	"internal/testrun ^(TestAesGcmFrames|TestCryptoFrames)\$"
+	"internal/testrun ^(TestAesGcmFrames|TestCryptoFrames|TestConnectionTaskFrames)\$"
 	"internal/cgen ^(TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestSecret[A-Za-z0-9_]*)\$"
 )
 

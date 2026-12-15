@@ -6,7 +6,7 @@
 // them clean. The control (frames.check) asserts that the read sees a
 // plain function's frame.
 
-import "crypto/internal/frames"
+import "internal/frames"
 import "os"
 import "strings"
 

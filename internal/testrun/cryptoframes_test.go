@@ -62,7 +62,7 @@ var cryptoFrames = []struct {
 // AES-GCM (#1760): after each operation, called from a function that
 // holds no secret, how many 16-byte pieces of its key, the keyed state
 // it derives and its input are left in the 64 KiB of dead stack below,
-// and how deep, read by the copy of std/crypto/internal/frames, whose
+// and how deep, read by the copy of std/internal/frames, whose
 // control must see a plain function's frame, deep and within 512 bytes
 // of the caller's frame (frames.check, its blind zone logged). Each package
 // in both backends, fast and release, under each CPU mask that moves it

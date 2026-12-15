@@ -2,7 +2,7 @@
 import "crypto/aead"
 import "crypto/internal/aesgcm_hw"
 import "crypto/subtle"
-import "crypto/internal/frames"
+import "internal/frames"
 import "ffi"
 import "os"
 import "strings"

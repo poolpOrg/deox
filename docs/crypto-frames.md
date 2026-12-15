@@ -5,7 +5,7 @@ read the 64 KiB below a caller immediately after a cryptographic operation
 returns. The caller holds ordinary strings, not a secret-bearing key
 object that would defer the scrub until the caller returns. Key objects
 are constructed and dropped inside a separate `@noinline` function.
-`crypto/internal/frames` supplies the snapshot and the control: a plain
+`internal/frames` supplies the snapshot and the control: a plain
 function plants markers at both ends of a frame, and the scan must see
 its deep marker and a shallow marker within 512 bytes. The blind zone is
 logged for each build.
@@ -86,3 +86,29 @@ it reads environment variables; the instruction inspection still runs.
 AES-GCM's forged-open regression uses this same scanner and distributed
 control, including on Android, with its plaintext checks retained for
 CPUs that provide the 512-bit kernels.
+
+
+### Reused QUIC task stacks
+
+`TestConnectionTaskFrames` runs the native QUIC handshake and packet
+protection core inside a task, joins it, then scans the same pooled stack
+from a second task. `DEOX_WORKERS=1` makes reuse deterministic; the native
+test requires equal stack anchors. A separate control plants four pieces
+and must recover all four after reuse. The shared scanner now lives in
+`internal/frames` so both crypto and network packages can use it.
+
+The probe covers a TLS 1.3 QUIC handshake for AES-128-GCM, AES-256-GCM and
+ChaCha20-Poly1305, application traffic in both directions, header
+protection and key updates, followed by handshake teardown. It searches
+for handshake and application traffic secrets, packet and header keys,
+and updated secrets and keys. Both backends, fast and release builds,
+and native and disabled CPU dispatch must leave zero recognized pieces.
+The harness sets `DEOX_CONNECTION_FRAMES=1`; the native probe otherwise
+returns without scanning, including in ordinary parallel package tests.
+
+This is the first bounded part of
+[#1828](https://github.com/poolpOrg/deox/issues/1828). It exercises the
+connection's cryptographic core in a controlled task, not the UDP driver
+or its background tasks. Real connection shutdown, HTTP/2, HTTP/3 and
+HTTPS task lifetimes still need dedicated probes. The scanner's limits
+above apply here too; a clean row does not establish complete erasure.
