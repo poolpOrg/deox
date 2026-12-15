@@ -354,9 +354,9 @@ std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
 ct_msan='^TestCtMsan$'
-# TestCryptoFrames is out of the fast shards: it builds eight crypto
-# packages' frame tests under each CPU mask, backend and mode, 5 to 7
-# minutes (#1773), so with gcc as cc it runs in the crypto-frames job,
+# TestCryptoFrames is out of the fast shards: it builds the packages
+# listed in cryptoFrames under each CPU mask, backend and mode. With
+# gcc as cc it runs in the crypto-frames job,
 # where the ct_msan filter selects a change, and with clang as cc in the
 # C half's clang-as-cc leg (frames_c_tests).
 crypto_frames='^TestCryptoFrames$'
@@ -644,9 +644,18 @@ job_secret_scan() {
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
 # TestCryptoFrames): what each package's kernels leave in the frames
 # below a call, under every CPU mask, backend and mode, asserted for
-# all eight packages. Out of the fast shards (crypto_frames).
+# measured-clean fields; findings stay logged. Out of the fast shards
+# (crypto_frames).
 job_crypto_frames() {
 	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
+	# #1836 passed gcc here, then failed clang's C fast build on main.
+	# Keep that compiler-specific regression in the crypto PR job too.
+	if command -v clang >/dev/null 2>&1; then
+		CC=clang run_tests crypto-frames-blake2-clang "$skips_fast" ./internal/testrun -count=1 -timeout 5m -run '^TestCryptoFrames$/^blake2$/^c$'
+	else
+		echo "crypto-frames: clang is required for the BLAKE2 regression" >&2
+		return 1
+	fi
 }
 
 # std/crypto's tests built at -O2, as deox build compiles a program
@@ -732,7 +741,7 @@ secret_c_min=10
 # #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES]: FRAMES, internal/testrun's frame tests to

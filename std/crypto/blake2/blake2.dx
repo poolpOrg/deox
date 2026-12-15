@@ -13,6 +13,10 @@
 //
 //   let tag = blake2.keyed_b(key, msg, 32)?      // a MAC
 //
+//   let mut m = blake2.new_b_keyed(key, 32)?     // a MAC fed in pieces
+//   m.update(chunk)
+//   let tag = m.sum()
+//
 //   let mut p = blake2.params(32)
 //   p.person = "my app v1"
 //   let mut h = blake2.new_b_with(p)?
@@ -44,10 +48,13 @@
 // control flow and memory access depend on the lengths of the input
 // and of the key and never on their bytes: the function is additions,
 // rotations and xors of words, with no table indexed by data and no
-// branch on data. The one-shot keyed functions wipe their hasher,
-// which holds the key, before they return; a hasher a program keeps
-// is its own to erase, with `subtle.wipe(&h)`, and the key string
-// itself is never wiped.
+// branch on data. A keyed hasher is a `Keyed2b` or a `Keyed2s` of its
+// own, made by `new_b_keyed` and `new_s_keyed` or, with a salt and a
+// personalisation, `new_b_keyed_with` and `new_s_keyed_with`: its state,
+// the key's block and what it chains into, is secret storage, which
+// moves and is never copied, and is wiped where it ends, once its drop
+// has run (#1794). `new_b_with` and `new_s_with` make plain hashes and
+// refuse a key. The key string itself is never wiped.
 import "encoding/hex"
 import "io"
 import "crypto/subtle"
@@ -80,6 +87,10 @@ pub enum Error {
     /// A personalisation of `got` bytes, where the function takes at
     /// most `max`.
     PersonLength(got: int, max: int)
+    /// A key given to `new_b_with` or `new_s_with`, which make plain
+    /// hashes: a keyed hash is made by `new_b_keyed_with` or
+    /// `new_s_keyed_with`, whose state is wiped (#1794).
+    Keyed
 }
 
 /// The error as one line.
@@ -89,12 +100,14 @@ pub fn (e: Error) message() -> string {
         KeyLength(got, max)    => f"blake2: a key of {got} bytes, where at most {max} are taken"
         SaltLength(got, max)   => f"blake2: a salt of {got} bytes, where at most {max} are taken"
         PersonLength(got, max) => f"blake2: a personalisation of {got} bytes, where at most {max} are taken"
+        Keyed                  => "blake2: new_b_with and new_s_with make plain hashes and take no key: a keyed hash is new_b_keyed_with or new_s_keyed_with, whose state is wiped"
     }
 }
 
 /// Everything a BLAKE2 hash can be given besides its input. `params(n)`
 /// makes one for a plain hash of n bytes; set the fields that are
-/// wanted and pass it to `new_b_with` or `new_s_with`.
+/// wanted and pass it to `new_b_with` or `new_s_with`, or, with a key,
+/// to `new_b_keyed_with` or `new_s_keyed_with`.
 pub struct Params {
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
@@ -132,12 +145,26 @@ let iv_b: [8]u64 = [
     // end of generated
 ]
 
+// Compression blocks pass through the same helpers in keyed and plain
+// hashes. Mark their words as secret storage so the helpers' frames,
+// including the C compiler's temporary copies, join the caller's scrub.
+// A wipe of a named array alone misses those copies in C fast builds.
+struct WordsB {
+    @secret
+    words: [16]u64
+}
+
+struct WordsS {
+    @secret
+    words: [16]u32
+}
+
 // compress_b folds one block, as sixteen little-endian words, into the
 // state. t0 is the number of bytes hashed up to the end of this block,
 // t1 the high half of that count, and last marks the final block. The
 // sixteen working words live in locals and the twelve rounds are
 // written out, each with its own order of the message words.
-fn compress_b(h: mut [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
+fn compress_b(h: mut [8]u64, m: WordsB, t0: u64, t1: u64, last: bool) {
     // generated: the rounds of BLAKE2b (scripts/hashgen/gen_blake2.py)
     let mut v0 = h[0]
     let mut v1 = h[1]
@@ -156,22 +183,22 @@ fn compress_b(h: mut [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
     let mut v14: u64 = 0x1f83d9abfb41bd6b
     if last { v14 = ~v14 }
     let mut v15: u64 = 0x5be0cd19137e2179
-    let m0 = m[0]
-    let m1 = m[1]
-    let m2 = m[2]
-    let m3 = m[3]
-    let m4 = m[4]
-    let m5 = m[5]
-    let m6 = m[6]
-    let m7 = m[7]
-    let m8 = m[8]
-    let m9 = m[9]
-    let m10 = m[10]
-    let m11 = m[11]
-    let m12 = m[12]
-    let m13 = m[13]
-    let m14 = m[14]
-    let m15 = m[15]
+    let m0 = m.words[0]
+    let m1 = m.words[1]
+    let m2 = m.words[2]
+    let m3 = m.words[3]
+    let m4 = m.words[4]
+    let m5 = m.words[5]
+    let m6 = m.words[6]
+    let m7 = m.words[7]
+    let m8 = m.words[8]
+    let m9 = m.words[9]
+    let m10 = m.words[10]
+    let m11 = m.words[11]
+    let m12 = m.words[12]
+    let m13 = m.words[13]
+    let m14 = m.words[14]
+    let m15 = m.words[15]
     // Round 1.
     v0 = u64.wrapping_add(u64.wrapping_add(v0, v4), m0)
     v12 = v12 ^ v0
@@ -1348,7 +1375,7 @@ fn compress_b(h: mut [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
 }
 
 // The sixteen little-endian words of a buffered block.
-fn words_b(b: [128]u8) -> [16]u64 {
+fn words_b(b: [128]u8) -> WordsB {
     let mut m = [16]u64{}
     for i in 0..16 as int {
         let j = 8 * i
@@ -1357,7 +1384,7 @@ fn words_b(b: [128]u8) -> [16]u64 {
             (b[j + 6] as u64 << 48) |
             (b[j + 7] as u64 << 56)
     }
-    return m
+    return WordsB{ words: m }
 }
 
 /// A BLAKE2b hash in progress. It holds no pointers: a copy is an
@@ -1407,17 +1434,26 @@ fn start_b(n: int, key: string, salt: string, person: string) -> Blake2b {
 pub fn new_b(n: int) -> Blake2b! => new_b_with(params(n))
 
 /// A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
-/// bytes under a key of 1 to 64 bytes. An empty key gives the plain
-/// hash.
-pub fn new_b_keyed(key: string, n: int) -> Blake2b! {
-    return new_b_with(Params{ size: n, key: key, salt: "", person: "" })
+/// bytes under a key of 1 to 64 bytes, its state wiped where it ends.
+/// An empty key gives the plain hash.
+pub fn new_b_keyed(key: string, n: int) -> Keyed2b! {
+    return new_b_keyed_with(Params{ size: n, key: key, salt: "", person: "" })
+}
+
+/// A fresh keyed BLAKE2b hasher from all of its parameters, the key
+/// among them; one out of range is an error.
+pub fn new_b_keyed_with(p: Params) -> Keyed2b! {
+    check(p, digest_size_b, key_size_b, salt_size_b)?
+    return Ok(Keyed2b{ h: start_b(p.size, p.key, p.salt, p.person) })
 }
 
 /// A fresh BLAKE2b hasher from all of its parameters; one out of
-/// range is an error.
+/// range is an error, and so is a key: a keyed hasher holds the key's
+/// block, and is made by `new_b_keyed_with`, whose state is wiped.
 pub fn new_b_with(p: Params) -> Blake2b! {
     check(p, digest_size_b, key_size_b, salt_size_b)?
-    return Ok(start_b(p.size, p.key, p.salt, p.person))
+    if p.key.len() > 0 { return Err(Keyed) }
+    return Ok(start_b(p.size, "", p.salt, p.person))
 }
 
 /// BLAKE2b-512 as a value, for the functions that take any hash:
@@ -1468,9 +1504,7 @@ pub fn sum_b_len(data: string, n: int) -> string! {
 pub fn keyed_b(key: string, data: string, n: int) -> string! {
     let mut h = new_b_keyed(key, n)?
     h.update(data)
-    let tag = h.sum()
-    subtle.wipe(&h)
-    return Ok(tag)
+    return Ok(h.sum())
 }
 
 /// Feeds data to the hash.
@@ -1495,7 +1529,7 @@ pub fn (h: mut Blake2b) update(data: string) {
     while n - at > 128 {
         let p = data[at..at + 128]
         h.total = u64.wrapping_add(h.total, 128)
-        compress_b(&h.h, [
+        compress_b(&h.h, WordsB{ words: [
             // generated: sixteen words of BLAKE2b (scripts/hashgen/gen_blake2.py)
             p[0] as u64 | (p[1] as u64 << 8) | (p[2] as u64 << 16) | (p[3] as u64 << 24) | (p[4] as u64 << 32) | (p[5] as u64 << 40) | (p[6] as u64 << 48) | (p[7] as u64 << 56),
             p[8] as u64 | (p[9] as u64 << 8) | (p[10] as u64 << 16) | (p[11] as u64 << 24) | (p[12] as u64 << 32) | (p[13] as u64 << 40) | (p[14] as u64 << 48) | (p[15] as u64 << 56),
@@ -1514,7 +1548,7 @@ pub fn (h: mut Blake2b) update(data: string) {
             p[112] as u64 | (p[113] as u64 << 8) | (p[114] as u64 << 16) | (p[115] as u64 << 24) | (p[116] as u64 << 32) | (p[117] as u64 << 40) | (p[118] as u64 << 48) | (p[119] as u64 << 56),
             p[120] as u64 | (p[121] as u64 << 8) | (p[122] as u64 << 16) | (p[123] as u64 << 24) | (p[124] as u64 << 32) | (p[125] as u64 << 40) | (p[126] as u64 << 48) | (p[127] as u64 << 56),
             // end of generated
-        ], h.total, 0, false)
+        ] }, h.total, 0, false)
         at += 128
     }
     while at < n {
@@ -1578,6 +1612,51 @@ pub fn (h: Blake2b) block_size() -> int => block_size_b
 /// The size in bytes of the digest `sum` returns.
 pub fn (h: Blake2b) digest_size() -> int => h.out
 
+/// A keyed BLAKE2b hash in progress, a MAC (`new_b_keyed`). Its state,
+/// the key's block and what it chains into, is secret storage: it moves
+/// and is never copied, and it is wiped where it ends, once its drop has
+/// run (SPEC §4.6, #1794). A plain hash is a `Blake2b`.
+pub struct Keyed2b {
+    @secret
+    h: Blake2b
+}
+
+// A drop of its own: a Keyed2b moves, and is never copied, so its keyed
+// state lies in one place, where it is wiped once the drop has run.
+fn (k: own Keyed2b) drop() { }
+
+/// The MAC as text: its name alone, never its state.
+pub fn (k: Keyed2b) format() -> string => "blake2.Keyed2b{…}"
+
+/// Feeds data to the MAC.
+pub fn (k: mut Keyed2b) update(data: string) => k.h.update(data)
+
+/// Feeds the bytes of an array or of a slice to the MAC.
+pub fn (k: mut Keyed2b) update_bytes(data: []u8) => k.h.update_bytes(data)
+
+/// update, as the io.Writer interface spells it.
+pub fn (k: mut Keyed2b) write(data: string) -> Result[(), io.Error] {
+    k.h.update(data)
+    return Ok
+}
+
+/// The tag of everything fed so far, as raw bytes of the length the
+/// MAC was made with. The MAC is unchanged and can take more.
+pub fn (k: Keyed2b) sum() -> string => k.h.sum()
+
+/// Writes the tag of everything fed so far to the front of out and
+/// leaves the rest of out as it was. The MAC is unchanged.
+pub fn (k: Keyed2b) sum_into(out: mut [64]u8) => k.h.sum_into(&out)
+
+/// sum in lowercase hex.
+pub fn (k: Keyed2b) hex_sum() -> string => k.h.hex_sum()
+
+/// The size in bytes of the blocks this hash works on.
+pub fn (k: Keyed2b) block_size() -> int => block_size_b
+
+/// The size in bytes of the tag `sum` returns.
+pub fn (k: Keyed2b) digest_size() -> int => k.h.out
+
 // ---------------------------------------------------------------- BLAKE2s
 
 // The state BLAKE2s starts from, SHA-256's.
@@ -1591,7 +1670,7 @@ let iv_s: [8]u32 = [
 // compress_s is compress_b over 32-bit words, with ten rounds and its
 // own rotations; t0 and t1 are the two halves of the 64-bit count of
 // bytes.
-fn compress_s(h: mut [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
+fn compress_s(h: mut [8]u32, m: WordsS, t0: u32, t1: u32, last: bool) {
     // generated: the rounds of BLAKE2s (scripts/hashgen/gen_blake2.py)
     let mut v0 = h[0]
     let mut v1 = h[1]
@@ -1610,22 +1689,22 @@ fn compress_s(h: mut [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
     let mut v14: u32 = 0x1f83d9ab
     if last { v14 = ~v14 }
     let mut v15: u32 = 0x5be0cd19
-    let m0 = m[0]
-    let m1 = m[1]
-    let m2 = m[2]
-    let m3 = m[3]
-    let m4 = m[4]
-    let m5 = m[5]
-    let m6 = m[6]
-    let m7 = m[7]
-    let m8 = m[8]
-    let m9 = m[9]
-    let m10 = m[10]
-    let m11 = m[11]
-    let m12 = m[12]
-    let m13 = m[13]
-    let m14 = m[14]
-    let m15 = m[15]
+    let m0 = m.words[0]
+    let m1 = m.words[1]
+    let m2 = m.words[2]
+    let m3 = m.words[3]
+    let m4 = m.words[4]
+    let m5 = m.words[5]
+    let m6 = m.words[6]
+    let m7 = m.words[7]
+    let m8 = m.words[8]
+    let m9 = m.words[9]
+    let m10 = m.words[10]
+    let m11 = m.words[11]
+    let m12 = m.words[12]
+    let m13 = m.words[13]
+    let m14 = m.words[14]
+    let m15 = m.words[15]
     // Round 1.
     v0 = u32.wrapping_add(u32.wrapping_add(v0, v4), m0)
     v12 = v12 ^ v0
@@ -2608,13 +2687,13 @@ fn compress_s(h: mut [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
 }
 
 // The sixteen little-endian words of a buffered block.
-fn words_s(b: [64]u8) -> [16]u32 {
+fn words_s(b: [64]u8) -> WordsS {
     let mut m = [16]u32{}
     for i in 0..16 as int {
         let j = 4 * i
         m[i] = b[j] as u32 | (b[j + 1] as u32 << 8) | (b[j + 2] as u32 << 16) | (b[j + 3] as u32 << 24)
     }
-    return m
+    return WordsS{ words: m }
 }
 
 /// A BLAKE2s hash in progress. It holds no pointers: a copy is an
@@ -2658,17 +2737,26 @@ fn start_s(n: int, key: string, salt: string, person: string) -> Blake2s {
 pub fn new_s(n: int) -> Blake2s! => new_s_with(params(n))
 
 /// A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
-/// bytes under a key of 1 to 32 bytes. An empty key gives the plain
-/// hash.
-pub fn new_s_keyed(key: string, n: int) -> Blake2s! {
-    return new_s_with(Params{ size: n, key: key, salt: "", person: "" })
+/// bytes under a key of 1 to 32 bytes, its state wiped where it ends.
+/// An empty key gives the plain hash.
+pub fn new_s_keyed(key: string, n: int) -> Keyed2s! {
+    return new_s_keyed_with(Params{ size: n, key: key, salt: "", person: "" })
+}
+
+/// A fresh keyed BLAKE2s hasher from all of its parameters, the key
+/// among them; one out of range is an error.
+pub fn new_s_keyed_with(p: Params) -> Keyed2s! {
+    check(p, digest_size_s, key_size_s, salt_size_s)?
+    return Ok(Keyed2s{ h: start_s(p.size, p.key, p.salt, p.person) })
 }
 
 /// A fresh BLAKE2s hasher from all of its parameters; one out of
-/// range is an error.
+/// range is an error, and so is a key: a keyed hasher holds the key's
+/// block, and is made by `new_s_keyed_with`, whose state is wiped.
 pub fn new_s_with(p: Params) -> Blake2s! {
     check(p, digest_size_s, key_size_s, salt_size_s)?
-    return Ok(start_s(p.size, p.key, p.salt, p.person))
+    if p.key.len() > 0 { return Err(Keyed) }
+    return Ok(start_s(p.size, "", p.salt, p.person))
 }
 
 /// BLAKE2s-256 as a value, for the functions that take any hash.
@@ -2701,9 +2789,7 @@ pub fn sum_s_len(data: string, n: int) -> string! {
 pub fn keyed_s(key: string, data: string, n: int) -> string! {
     let mut h = new_s_keyed(key, n)?
     h.update(data)
-    let tag = h.sum()
-    subtle.wipe(&h)
-    return Ok(tag)
+    return Ok(h.sum())
 }
 
 /// Feeds data to the hash.
@@ -2725,7 +2811,7 @@ pub fn (h: mut Blake2s) update(data: string) {
     while n - at > 64 {
         let p = data[at..at + 64]
         h.total = u64.wrapping_add(h.total, 64)
-        compress_s(&h.h, [
+        compress_s(&h.h, WordsS{ words: [
             // generated: sixteen words of BLAKE2s (scripts/hashgen/gen_blake2.py)
             p[0] as u32 | (p[1] as u32 << 8) | (p[2] as u32 << 16) | (p[3] as u32 << 24),
             p[4] as u32 | (p[5] as u32 << 8) | (p[6] as u32 << 16) | (p[7] as u32 << 24),
@@ -2744,7 +2830,7 @@ pub fn (h: mut Blake2s) update(data: string) {
             p[56] as u32 | (p[57] as u32 << 8) | (p[58] as u32 << 16) | (p[59] as u32 << 24),
             p[60] as u32 | (p[61] as u32 << 8) | (p[62] as u32 << 16) | (p[63] as u32 << 24),
             // end of generated
-        ], u32.truncate(h.total), u32.truncate(h.total >> 32), false)
+        ] }, u32.truncate(h.total), u32.truncate(h.total >> 32), false)
         at += 64
     }
     while at < n {
@@ -2806,3 +2892,48 @@ pub fn (h: Blake2s) block_size() -> int => block_size_s
 
 /// The size in bytes of the digest `sum` returns.
 pub fn (h: Blake2s) digest_size() -> int => h.out
+
+/// A keyed BLAKE2s hash in progress, a MAC (`new_s_keyed`). Its state,
+/// the key's block and what it chains into, is secret storage: it moves
+/// and is never copied, and it is wiped where it ends, once its drop has
+/// run (SPEC §4.6, #1794). A plain hash is a `Blake2s`.
+pub struct Keyed2s {
+    @secret
+    h: Blake2s
+}
+
+// A drop of its own: a Keyed2s moves, and is never copied, so its keyed
+// state lies in one place, where it is wiped once the drop has run.
+fn (k: own Keyed2s) drop() { }
+
+/// The MAC as text: its name alone, never its state.
+pub fn (k: Keyed2s) format() -> string => "blake2.Keyed2s{…}"
+
+/// Feeds data to the MAC.
+pub fn (k: mut Keyed2s) update(data: string) => k.h.update(data)
+
+/// Feeds the bytes of an array or of a slice to the MAC.
+pub fn (k: mut Keyed2s) update_bytes(data: []u8) => k.h.update_bytes(data)
+
+/// update, as the io.Writer interface spells it.
+pub fn (k: mut Keyed2s) write(data: string) -> Result[(), io.Error] {
+    k.h.update(data)
+    return Ok
+}
+
+/// The tag of everything fed so far, as raw bytes of the length the
+/// MAC was made with. The MAC is unchanged and can take more.
+pub fn (k: Keyed2s) sum() -> string => k.h.sum()
+
+/// Writes the tag of everything fed so far to the front of out and
+/// leaves the rest of out as it was. The MAC is unchanged.
+pub fn (k: Keyed2s) sum_into(out: mut [64]u8) => k.h.sum_into(&out)
+
+/// sum in lowercase hex.
+pub fn (k: Keyed2s) hex_sum() -> string => k.h.hex_sum()
+
+/// The size in bytes of the blocks this hash works on.
+pub fn (k: Keyed2s) block_size() -> int => block_size_s
+
+/// The size in bytes of the tag `sum` returns.
+pub fn (k: Keyed2s) digest_size() -> int => k.h.out

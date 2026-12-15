@@ -113,10 +113,10 @@ func secretMoveExprSource() string {
 // a closure's body, a short-circuit condition, a `for` loop's list, a
 // struct or a list literal, a `return`, a `?` operand, and nested; and
 // to the value arriving whole. Each case on both backends at -O0 and
-// -O2. Linux only, as TestSecretMoveLeavesNothing.
+// -O2. Linux and macOS, as TestSecretMoveLeavesNothing.
 func TestSecretMoveInExpressions(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the probe's scan reads /proc/self (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the probe's scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the probe reads the stack (TestStackScrub)")
@@ -161,7 +161,7 @@ func TestSecretMoveInExpressions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileCAt(t, []string{level, "-Wl,-z,now"}, secretMoveProbe(t, c)))
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)))
 		})
 		t.Run("llvm"+level, func(t *testing.T) {
 			t.Parallel()
@@ -172,7 +172,7 @@ func TestSecretMoveInExpressions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			check(t, compileLLVMAt(t, level, []string{"-Wl,-z,now"}, secretMoveProbe(t, c), ll))
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll))
 		})
 	}
 }

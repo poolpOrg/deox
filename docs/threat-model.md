@@ -242,18 +242,29 @@ By promise, the timing tests in the table. Beyond them, by kind:
   runs on, which no scrub reaches. Before that fix a 60-word key left
   59 to 177 words for good through an `@export`; with it, the deox side
   leaves none at `-O2` on either backend under gcc 16 and clang 23.
-  That is the passing direction: a secret returned by value through an
-  `@export` or a C callback, measured on 2026-12-15, leaves three copies
-  (177 words of the 59, counted thrice) in the dead stack the deox
-  callback body ran on, not wiped (#1811). On an architecture whose stack pointer
+  A secret returned by value through an `@export` or a C callback left
+  three copies (177 words of the 59, counted thrice) in the dead stack
+  the deox callback body ran on, measured on 2026-12-15; since #1811 the
+  deox side leaves none, and the last copy, the one the C ABI returns
+  in the wrapper's frame under its C caller's, is the C caller's to
+  wipe. A secret an `extern "c"` returns to deox, which left 59 to 221
+  words on the deox side, is written where the caller takes it, and
+  the thunk it runs through scrubs under it (#1811). On an architecture whose stack pointer
   the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
   and WebAssembly), built by a compiler without
   `__builtin_stack_address`, the mark is the top of the frame, and a
   frame wider than the slack leaves what lies under it (#1464). A task
   that parks inside such a function and wakes on another thread is
-  scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
-  `TestStackScrub`'s scan does not see the stack on macOS, where it
-  skips. A freestanding host that goes on after a panic keeps the dead
+  scrubbed by a fixed 16 KiB. The scrub is checked on Linux and macOS; each build must
+  first detect secrets in its unscrubbed control. A passing control
+  establishes that the probe can see those patterns, not that every
+  compiler-generated copy is clean. macOS findings are reported by
+  the `macos-frames` CI job until individually resolved. On macOS arm64 with Apple clang 21, the
+  C closure-argument probe leaves 59 live words (#1837), and the LLVM
+  foreign-export probe leaves 59 dead words (#1838); the latter still
+  needs attribution between the C caller and the generated wrapper.
+  Keyed BLAKE2's C fast message residue (#1836) is addressed by secret
+  compression blocks, described below. A freestanding host that goes on after a panic keeps the dead
   frames of the functions the panic left, which never returned and so
   were never scrubbed, unless it calls `dx_panic_scrub` where control
   comes back (docs/freestanding.md): on 2026-12-14 a holder that
@@ -311,16 +322,30 @@ By promise, the timing tests in the table. Beyond them, by kind:
   key in one keeps it in memory until the process ends. std's four,
   `sha3.hash` and its three widths, hold a fresh hasher's zero state
   and never a key; one test holds FIPS 204's all-zero signing
-  randomness (#1795). Whether a kernel body run on `gpu.cpu()` may read
-  such a `let` is still open with the user.
-- **Keyed BLAKE2 is not wiped.** `blake2.Blake2b` and `blake2.Blake2s`
-  are both the unkeyed hashers and, made with a key, the keyed MAC:
-  package-level values such as `blake2.hash_b512` are copied as starting
-  states, and `hmac.Mac[H: hash.Hash + copyable]` takes them, so they
-  stay copyable, and a keyed one's chaining state is an ordinary value.
-  Its key is `@secret` in `blake2.Params` until the state is made; the
-  state itself is wiped where a local that holds secrets ends only if
-  it is one. A keyed type of its own, with a drop, is the fix.
+  randomness (#1795). A kernel body, on `gpu.cpu()` too, that reads
+  such a `let` is refused at check time (#1636, the user's decision of
+  2026-12-14).
+- **Keyed BLAKE2's state is wiped since #1794.** Until it, found on
+  2026-12-14, `blake2.Blake2b` and `blake2.Blake2s` were both the
+  unkeyed hashers and, made with a key, the keyed MAC, so a keyed one's
+  chaining state, the key's block among it, was an ordinary copyable
+  value that nothing wiped: a frame scan found 2 of a 32-byte key's 2
+  pieces after a keyed BLAKE2s, on both backends, fast and release.
+  A keyed hasher is now a `Keyed2b` or a `Keyed2s` (`new_b_keyed`,
+  `new_s_keyed`, `new_b_keyed_with`, `new_s_keyed_with`): its state is
+  secret storage, moves and is never copied, and is wiped where it ends;
+  `new_b_with` and `new_s_with` refuse a key. The unkeyed hashers
+  stay copyable for `hmac` and the package-level values.
+  `TestBlake2Heap` (internal/cgen) and blake2's frame test in
+  `TestCryptoFrames` hold it. The compression blocks are also private
+  structs with secret word storage (#1836). Keeping only the outer keyed
+  hasher secret left the shared compression helpers unmarked: clang's
+  C fast build retained message blocks in temporary stack copies.
+  The block types bring those helpers and their temporaries into the
+  existing scrub, for both keyed and plain hashing. Native frame tests
+  cover string and byte updates around both block sizes on both backends;
+  these byte-pattern scans are evidence for those paths, not a proof of
+  erasure of every derived value.
 
   What is wiped, since the keyed types moved, as #1221 moved ChaCha20's,
   Poly1305's and HPKE's: `aes.Cipher`, `aesgcm.Cipher`, `hmac.Mac` and `sha3.Kmac`
@@ -349,6 +374,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   (#1520);
   and what a hash's own `sum_into` copies of its state to finish, under
   HMAC as anywhere.
+
 - **AES-GCM's open after a forged tag can leave plaintext on the
   stack.** `open` and `open_to` refuse a forged tag with no plaintext
   in what they return: on a forgery, `open_to` zeroes what it decrypted
@@ -376,7 +402,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   secret (#608 step 12, part 9): every kernel now marks the stack, and
   the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds every build to this on
-  amd64; on arm64 it logs its rows without asserting them.
+  amd64 and macOS arm64; Linux arm64 still logs its rows.
   With clang 23.1 as the C compiler, the C backend's fast build, which
   `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
   H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
@@ -385,10 +411,25 @@ By promise, the timing tests in the table. Beyond them, by kind:
   public lane types, `gcm128` first, made no mark, and their frames
   lay below the scrub's reach. They hold a secret now and mark their
   own depth (#1761), and `TestAesGcmFrames` passes under clang 23 and
-  gcc 16 on both backends, fast and release; no clang but 23.1 is
-  measured, and CI runs it with gcc only so far. The same kernels of
-  Poly1305, POLYVAL and AES-GCM-SIV are marked on their frame sizes,
-  with no frame test yet (#1760).
+  gcc 16 on both backends, fast and release. The macOS port also
+  measures Apple clang 21, and CI has a clang-as-C-compiler leg.
+  `TestCryptoFrames` scans Poly1305 and AES-GCM-SIV operations too;
+  the additional #1823 probes and their limits are listed in
+  [Cryptographic frame probes](crypto-frames.md).
+- **Argon2's lanes on task stacks (#1797), closed.** With a
+  parallelism above one, `argon2` computes each slice of each lane in a
+  task of its own, whose code held no secret, so nothing scrubbed that
+  task's stack, which goes back to the pool when the lane ends: found
+  on 2026-12-15, a task started afterwards on such a stack read the
+  permutation's output of the last block computed there, 64 of its 64
+  16-byte pieces in the C backend's fast build and 3 under LLVM, fast
+  and release (none in the C release build); with one lane the call's
+  own scrub left nothing. The lane and the functions below it hold one
+  byte of secret storage now, so the lane scrubs its task's stack as it
+  returns and the permutation's frame is marked; argon2's frame test in
+  `TestCryptoFrames` reads a pooled task stack after four lanes and
+  holds it clean on both backends, fast and release. No other package
+  of std/crypto starts tasks.
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
   `ubuntu-24.04` runners (some, when the repository says so, on a
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
@@ -460,3 +501,6 @@ the Sovereign Tech Agency. The scope it would have:
 - `subtle`, and the backends' barriers and `dx_rt_wipe`.
 
 libcrypto and libssl are not in it: they have audits of their own.
+
+The package-by-package scope of the #1823 frame probes, including the
+foreign OpenSSL operations, is documented in [Cryptographic frame probes](crypto-frames.md).

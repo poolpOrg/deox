@@ -1,0 +1,40 @@
+// Frame observations for #1823: a caller holding only ordinary strings,
+// followed immediately by the shared 64 KiB snapshot. The planted control
+// must see both ends of a plain frame. TestCryptoFrames records each build
+// and CPU mask before clean observations become assertions.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+import "crypto/pkey"
+
+@test fn the_stack_below_an_operation_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = raw(oaep_keys[0])
+    let msg = frames.noise(0x1824, 64)
+    frames.clear()
+    let sig = frame_call(key, msg)
+    frames.take(at)
+    let left = frames.taken()
+    assert(sig.len() > 0, "signature")
+    // The fixture is PKCS#8; its private OCTET STRING holds PKCS#1.
+    let outer = pkey.tlv(key, 0) or panic("PKCS8")
+    let version = pkey.tlv(key, outer.start) or panic("version")
+    let alg = pkey.tlv(key, version.end) or panic("algorithm")
+    let wrapped = pkey.tlv(key, alg.end) or panic("private key")
+    let inner = pkey.tlv(key, wrapped.start) or panic("PKCS1")
+    let one = pkey.tlv(key, inner.start) or panic("version")
+    let modulus = pkey.tlv(key, one.end) or panic("modulus")
+    let public = pkey.tlv(key, modulus.end) or panic("public exponent")
+    let exponent = pkey.tlv(key, public.end) or panic("private exponent")
+    frames.row("rsa sign", left, ["exponent", "message"], [key[exponent.start..exponent.end], msg])
+    frames.check(at)
+}
+
+@noinline
+fn frame_call(key: string, msg: string) -> string {
+    let sk = private_from_der(key) or panic("key")
+    return sk.sign_pkcs1("sha256", msg) or panic("sign")
+}

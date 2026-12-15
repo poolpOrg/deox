@@ -362,6 +362,17 @@ func KernelParamSecret(t types.Type) bool {
 	return types.StoresSecret(t)
 }
 
+// KernelValueSecret reports whether a value of type t in a kernel's
+// code holds a secret: what KernelParamSecret refuses a parameter,
+// refused a value the kernel's body or a function it reaches makes,
+// calls for or reads (#1636). A function value is no secret.
+func KernelValueSecret(t types.Type) bool {
+	if _, isFn := t.(*types.Signature); isFn {
+		return false
+	}
+	return KernelParamSecret(t)
+}
+
 // kernelScalar reports whether t is a value a kernel takes alone or in a
 // buffer: a number, a bool, a Simd or a Mask, or a @c struct of those.
 func kernelScalar(t types.Type) bool {
@@ -626,6 +637,23 @@ func (k *kernelPass) walk(fn *types.Func) {
 		c.chapterf(chapterKernels, pos, "%s%s", fmt.Sprintf(format, args...), in)
 	}
 	walkChildren(fd.decl.Body, func(n any) bool {
+		// A secret made, called for or read in a kernel's code, as its
+		// argument is (#1636): a cast, a call that returns one, a
+		// package-level secret, a local bound to one. First, so that a
+		// call that returns one is refused before its callee is walked;
+		// a name a let declares is its value's, refused there.
+		if e, ok := n.(ast.Expr); ok {
+			if _, def := c.info.Defs[e]; !def {
+				if t := c.info.Types[e]; t != nil && KernelValueSecret(t) {
+					what := "this value"
+					if id, isID := e.(*ast.Ident); isID {
+						what = id.Name
+					}
+					refuse(e.Pos(), "%s is a %s, which holds a secret, and a kernel holds no secret: the device's memory is outside the secret model, nothing wipes it, and a kernel's code is not held to constant time (#1636); compute on it on the CPU", what, t)
+					return false
+				}
+			}
+		}
 		switch x := n.(type) {
 		case *ast.ExitStmt:
 			refuse(x.At, "a kernel has no onexit or onerror: an invocation has nothing to release; write the statement where the function ends")

@@ -32,8 +32,8 @@ func TestAesGcmFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds std/crypto/aesgcm's tests eight times")
 	}
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		t.Skip("the scan reads the stack below a call on linux/amd64 and linux/arm64")
+	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("the scan reads the stack below a call on Linux or macOS on amd64 or arm64")
 	}
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -41,9 +41,9 @@ func TestAesGcmFrames(t *testing.T) {
 	// Every dispatch path the machine can be made to take. On amd64: the
 	// widest kernels it has; the 256-bit ones, which a CPU with VAES and
 	// no AVX-512 runs; the four-block kernel on AES-NI alone; and the
-	// portable code. On arm64, whose kernels this was not measured on,
-	// the default path and the portable code, whose rows are logged,
-	// not asserted.
+	// portable code. On arm64, test the default and portable paths.
+	// macOS arm64 has been measured clean on both backends; Linux arm64
+	// remains logged until measured there.
 	arm64 := runtime.GOARCH == "arm64"
 	avx512 := false
 	masks := []string{""}
@@ -85,7 +85,7 @@ func TestAesGcmFrames(t *testing.T) {
 					if len(rows) != 10 {
 						t.Fatalf("%d rows, want 10:\n%s", len(rows), out.String())
 					}
-					if arm64 {
+					if arm64 && runtime.GOOS != "darwin" {
 						for _, r := range rows {
 							t.Logf("arm64, not asserted: %s", r[0])
 						}

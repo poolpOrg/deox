@@ -145,7 +145,7 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock b
 	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", sec, rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "struct %s_args { %s};\n", tag, strings.Join(fields, ""))
-	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", tag, tag, assign, g.entryV(inst), strings.Join(args, ", "))
+	g.callbackThunk(tag, tag+"_args", assign+g.entryV(inst)+"("+strings.Join(args, ", ")+")", sig.Result)
 	named := map[string]types.Type{}
 	carried := []types.Type{sig.Result}
 	for i, p := range sig.Params {

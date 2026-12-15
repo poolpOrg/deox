@@ -1,0 +1,96 @@
+// What a keyed BLAKE2 MAC leaves in the stack below it, called from a
+// function that holds no secret (#1794): pieces of the key, which the
+// keyed hasher holds as its first block, and of the message, in the
+// 64 KiB below, for BLAKE2b and BLAKE2s at each size. Printed for
+// testrun's TestCryptoFrames, which logs them for every build and holds
+// them clean. The control (frames.check) asserts that the read sees a
+// plain function's frame.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_a_mac_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let sizes = [63, 64, 65, 127, 128, 129, 255, 256, 1400, 16384]
+    let mut msgs: List[string] = []
+    for n in sizes { msgs.push(frames.noise(u32.truncate(n + 0x1794), n)) }
+    for bytes in [false, true] {
+        for wide in [false, true] {
+            let key = frames.noise(if wide { 0x17940 } else { 0x17941 }, if wide { 64 } else { 32 })
+            let mut lefts: List[string] = []
+            let mut states: List[string] = []
+            for k in 0..sizes.len() {
+                states.push(state(wide, key, msgs[k]))
+                frames.clear()
+                discard call(wide, bytes, key, msgs[k])
+                frames.take(at)
+                lefts.push(frames.taken())
+            }
+            let h = if wide { "blake2b" } else { "blake2s" }
+            for k in 0..sizes.len() {
+                frames.row(f"{h} keyed {if bytes { "bytes" } else { "string" }} n={sizes[k]}", lefts[k], [
+                    "key",
+                    "message",
+                    "state",
+                ], [
+                    key,
+                    msgs[k],
+                    states[k],
+                ])
+                for needle in [key, msgs[k], states[k]] {
+                    let (pieces, _) = frames.pieces(lefts[k], needle)
+                    assert(pieces == 0, f"{h}: keyed compression left {pieces} pieces below the call")
+                }
+            }
+        }
+    }
+    frames.check(at)
+}
+
+// The chaining words a keyed hasher holds once call's two pieces are
+// fed, from a plain state started as the keyed one is: the needle for
+// the keyed hasher's own state, which call's frame holds.
+fn state(wide: bool, key: string, msg: string) -> string {
+    let half = msg.len() / 2
+    let mut out = ""
+    if wide {
+        let mut h = start_b(64, key, "", "")
+        h.update(msg[..half])
+        h.update(msg[half..])
+        for w in h.h { for b in 0..8 as int { out.push_byte(u8.truncate(w >> (8 * b) as u64)) } }
+        return out
+    }
+    let mut h = start_s(32, key, "", "")
+    h.update(msg[..half])
+    h.update(msg[half..])
+    for w in h.h { for b in 0..4 as int { out.push_byte(u8.truncate(w >> (8 * b) as u32)) } }
+    return out
+}
+
+// A MAC fed in two pieces, from a function that holds no secret.
+@noinline
+fn call(wide: bool, bytes: bool, key: string, msg: string) -> string {
+    let half = msg.len() / 2
+    if wide {
+        let mut m = new_b_keyed(key, 64) or panic("keyed BLAKE2b")
+        if bytes {
+            m.update_bytes(msg.as_bytes()[..half])
+            m.update_bytes(msg.as_bytes()[half..])
+        } else {
+            m.update(msg[..half])
+            m.update(msg[half..])
+        }
+        return m.sum()
+    }
+    let mut m = new_s_keyed(key, 32) or panic("keyed BLAKE2s")
+    if bytes {
+        m.update_bytes(msg.as_bytes()[..half])
+        m.update_bytes(msg.as_bytes()[half..])
+    } else {
+        m.update(msg[..half])
+        m.update(msg[half..])
+    }
+    return m.sum()
+}

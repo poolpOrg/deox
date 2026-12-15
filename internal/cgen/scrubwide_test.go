@@ -109,11 +109,11 @@ func scrubWideProbe(t *testing.T, c string, forced, control bool) string {
 // __builtin_stack_address where the compiler has it and with DX_SP()'s
 // register read where it does not (forced here by DX_NO_STACK_ADDRESS,
 // as a compiler without the builtin takes it), under both backends. The
-// control, without the scrub, finds the pattern. Linux only, as
+// control, without the scrub, finds the pattern. Linux and macOS, as
 // TestStackScrub.
 func TestStackScrubWideFrame(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan sees the stack on Linux only (TestStackScrub)")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the stack below is not read (TestStackScrub)")

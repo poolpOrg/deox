@@ -1,0 +1,56 @@
+// A TLS server handshake and record exchange on the scanning task's
+// own stack (#1823). OpenSSL owns the cryptography; this measures its
+// boundary too, without claiming deox wipes foreign frames. The peer
+// runs in another task. Its traffic-key lifetime is a separate probe
+// (#1828), not inferred from this caller's snapshot.
+
+import "crypto/internal/frames"
+import "crypto/pkey"
+import "os"
+import "strings"
+import "task"
+
+@test fn the_stack_below_a_connection_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let dir = pki() or panic("the frame probe requires openssl fixtures")
+    let key = frame_private_scalar(os.read_file(dir + "/server.key") or panic("key file"))
+    let msg = frames.noise(0x1824, 64)
+    let l = listen("127.0.0.1:0", server_cfg(dir, "server")) or panic("listen")
+    let addr = l.addr()
+    let g = task.group()
+    g.start(fn() {
+        let mut cfg = client_cfg(dir)
+        cfg.server_name = "localhost"
+        let mut c = dial(addr, cfg) or panic("dial")
+        c.send(msg) or panic("send")
+        let got = recv_exactly(&c, msg.len()) or panic("recv")
+        assert(got == msg, "TLS echo")
+        c.close()
+    })
+    frames.clear()
+    let got = frame_exchange(l, msg.len())
+    frames.take(at)
+    let left = frames.taken()
+    assert(got == msg, "server read the message")
+    frames.row("tls server handshake and records", left, ["scalar", "message"], [key, msg])
+    frames.check(at)
+    g.wait()
+    discard os.remove_all(dir)
+}
+
+@noinline
+fn frame_private_scalar(pem: string) -> string {
+    let key = pkey.private_from_pem(pem, "") or panic("private key")
+    return key.scalar() or panic("private scalar")
+}
+
+@noinline
+fn frame_exchange(l: Listener, n: int) -> string {
+    let mut c = l.accept() or panic("accept")
+    c.handshake() or panic("handshake")
+    let msg = recv_exactly(&c, n) or panic("recv")
+    c.send(msg) or panic("send")
+    c.close()
+    return msg
+}

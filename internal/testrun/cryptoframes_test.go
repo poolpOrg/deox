@@ -22,10 +22,9 @@ var cryptoFrames = []struct {
 	pkg   string
 	rows  int
 	masks []string
-	// held: every row must be clean. Every package's is, on every path,
-	// in both backends and builds, under gcc 16 and clang 23; poly1305's
-	// since #1761, whose marks took the message's pieces its lanes left
-	// in the C fast build out of the dead stack.
+	// held: every required field must be clean. New probes start as observations;
+	// measured residues retain a finding instead of weakening a clean
+	// assertion (docs/crypto-frames.md).
 	held bool
 }{
 	{"chacha20poly1305", 8, []string{"", "-avx512", "-avx512,-avx2", "none"}, true},
@@ -36,6 +35,27 @@ var cryptoFrames = []struct {
 	{"pbkdf2", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, true},
 	{"x25519", 1, []string{"", "-adx,-bmi2", "none"}, true},
 	{"ed25519", 2, []string{"", "-adx,-bmi2", "none"}, true},
+	{"argon2", 4, []string{""}, true},
+	// Portable code alone: one path (#1794).
+	{"blake2", 40, []string{""}, true},
+	{"mldsa", 1, []string{"", "none"}, true},
+	{"mlkem", 1, []string{"", "none"}, true},
+	{"slhdsa", 1, []string{"", "none"}, true},
+	{"x448", 1, []string{"", "none"}, true},
+	{"ed448", 1, []string{"", "none"}, true},
+	{"ecdh", 1, []string{"", "none"}, true},
+	{"ecdsa", 1, []string{"", "none"}, true},
+	{"rsa", 1, []string{"", "none"}, true},
+	{"aes", 1, []string{"", "none"}, true},
+	{"aeskw", 1, []string{"", "none"}, true},
+	// The public salt is diagnostic (#1840); hold the password clean.
+	{"bcrypt", 1, []string{"", "none"}, true},
+	{"scrypt", 1, []string{"", "none"}, true},
+	// Key and message residue in all measured builds (#1839).
+	{"blake3", 1, []string{"", "none"}, false},
+	{"password", 1, []string{"", "none"}, true},
+	{"hpke", 1, []string{"", "none"}, true},
+	{"tls", 1, []string{""}, true},
 }
 
 // TestCryptoFrames runs the frame tests of the cryptography other than
@@ -46,16 +66,16 @@ var cryptoFrames = []struct {
 // control must see a plain function's frame, deep and within 512 bytes
 // of the caller's frame (frames.check, its blind zone logged). Each package
 // in both backends, fast and release, under each CPU mask that moves it
-// between kernels. Every row is logged and asserted clean: a kernel
+// between kernels. Every row is logged; held rows are asserted clean: a kernel
 // that leaves a key, a keyed state or an input in the dead stack below
 // the call fails it (#1760). The C
 // compiler is $CC, else cc: a cc first on PATH names clang.
 func TestCryptoFrames(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds eight packages' tests up to sixteen times each")
+		t.Skip("builds crypto frame probes on both backends and CPU paths")
 	}
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		t.Skip("the read below a call is of linux/amd64 and linux/arm64")
+	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("the read below a call is of Linux or macOS on amd64 or arm64")
 	}
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -63,6 +83,9 @@ func TestCryptoFrames(t *testing.T) {
 	std, err := filepath.Abs("../../std")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if version, err := exec.Command(hostCC(), "--version").CombinedOutput(); err == nil {
+		t.Logf("%s/%s: %s", runtime.GOOS, runtime.GOARCH, strings.SplitN(strings.TrimSpace(string(version)), "\n", 2)[0])
 	}
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
@@ -100,15 +123,21 @@ func TestCryptoFrames(t *testing.T) {
 							t.Errorf("no CONTROL line:\n%s", out.String())
 						}
 						for _, r := range rows {
-							left := 0
+							left, required := 0, 0
 							for _, c := range count.FindAllStringSubmatch(r[2], -1) {
 								n, _ := strconv.Atoi(c[2])
 								left += n
+								// Bcrypt salts are public and returned in the encoded hash.
+								// Keep their residue visible without dropping the password
+								// assertion along with it (#1840).
+								if p.pkg != "bcrypt" || c[1] != "salt" {
+									required += n
+								}
 							}
 							mark := "clean"
 							if left > 0 {
 								mark = "LEFT"
-								if p.held {
+								if p.held && required > 0 {
 									t.Errorf("left below the call: %s: %s deepest %s", r[1], r[2], r[3])
 								}
 							}

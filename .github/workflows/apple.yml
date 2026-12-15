@@ -21,6 +21,16 @@ on:
         description: macos or ios; empty runs both
         type: string
         default: ''
+  # By hand, on any branch: a port of the frame tests (macos-frames),
+  # which its author has no Mac to try, is run on macos-15 before it
+  # merges: gh workflow run apple.yml --ref BRANCH -f jobs=frames.
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: all, frames, macos or ios
+        type: choice
+        options: [all, frames, macos, ios]
+        default: all
   push:
     branches: [main, platforms]
     # As ci.yml's: a push that changes nothing these jobs read.
@@ -54,7 +64,7 @@ env:
 jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'macos' }}
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'macos' }}
     runs-on: macos-15
     # internal/testrun is two steps of up to 25 minutes each.
     timeout-minutes: 75
@@ -166,6 +176,64 @@ jobs:
             selftests-macos.log
           retention-days: 7
 
+  macos-frames:
+    name: macOS frames (findings)
+    # This workflow's own runs only: a push to main or `platforms`, and
+    # by hand. Not ci.yml's calls (jobs: macos), so that a merge group
+    # or a pull request never waits on a job that only reports.
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    # The tests that scan what a secret leaves in frames, on macOS arm64
+    # with Apple's clang as the only compiler (the user's decision, 15
+    # December): internal/testrun's TestAesGcmFrames and TestCryptoFrames,
+    # internal/cgen's TestStackScrub, TestStackScrubWideFrame,
+    # TestScrubLeanFrames and the TestSecret* tests. The scans run on
+    # Linux and macOS. A test not yet required can report a finding
+    # without failing this job:
+    # each test is a row of the run's summary, each failure a warning on
+    # the commit (scripts/ci-macos-frames.sh), and each failure a block
+    # under "Findings" ready for an issue. A test that has been seen to
+    # pass here goes in MACOS_FRAMES_REQUIRED as NAME#ISSUE, the issue
+    # of its port, and then fails the job, and the run, when it does
+    # not pass or does not run. A port
+    # is tried before it merges by running this workflow by hand on its
+    # branch (jobs: frames). TestAesGcmHeap is not here: its shim
+    # interposes the allocator with LD_PRELOAD, which macOS does with
+    # DYLD_INSERT_LIBRARIES, a port of its own.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: macos-frames
+      - name: OpenSSL for the foreign crypto probes
+        # Match the library chosen by the driver, as the macos job does.
+        run: |
+          prefix=$(brew --prefix openssl@3)
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$prefix/bin/openssl" version
+      - name: The frame tests, as findings
+        env:
+          # Verified on macos-15 with Apple clang 17, run 49487810705:
+          # 28 passed, 3 findings, 0 skipped. The BLAKE2 repair (#1836)
+          # also makes TestCryptoFrames required. TestSecretFlows (#1837)
+          # and TestSecretForeignBoundary (#1838) remain findings, with
+          # their assertions intact.
+          MACOS_FRAMES_REQUIRED: >-
+            TestAesGcmFrames#1822 TestCryptoFrames#1836 TestScrubLeanFrames#1822 TestSecretArrays#1822 TestSecretBoxMoves#1822 TestSecretByValue#1822 TestSecretCellsWiped#1822 TestSecretClosureScrubbed#1822 TestSecretCollectionWipes#1822 TestSecretEnumWipes#1822 TestSecretFieldWipes#1822 TestSecretForeign#1822 TestSecretForeignVariadicResult#1822 TestSecretFrozenScrubbed#1822 TestSecretGenericWipes#1822 TestSecretHasher#1822 TestSecretLentLets#1822 TestSecretMoveInExpressions#1822 TestSecretMoveLeavesNothing#1822 TestSecretNoBranch#1822 TestSecretOps#1822 TestSecretOwnABI#1822 TestSecretResultABI#1822 TestSecretResultEffects#1822 TestSecretResultSlot#1822 TestSecretScanSeesShallowDeadStack#1822 TestSecretWipe#1822 TestStackScrub#1822 TestStackScrubWideFrame#1822
+        run: |
+          cc --version
+          scripts/ci-macos-frames.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-frames-logs
+          path: frames-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   ios:
     name: iOS (builds, and the tests in a simulator)
     # docs/mobile.md, step 5: every example built for ios/arm64 and
@@ -182,7 +250,7 @@ jobs:
     # main: the app's Swift against the library's C header is where a
     # change to the C a library exports breaks it (#697, seen on main
     # only, at #776). That part fails the pull request.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'ios' }}
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios' }}
     runs-on: macos-15
     # The simulator's two steps take 40 to 47 minutes; one that hangs
     # is ended at 60, not left to hold a macOS runner.

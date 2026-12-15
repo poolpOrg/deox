@@ -2,6 +2,7 @@
 import "crypto/aead"
 import "crypto/internal/aesgcm_hw"
 import "crypto/subtle"
+import "crypto/internal/frames"
 import "ffi"
 import "os"
 import "strings"
@@ -178,23 +179,6 @@ fn clean(s: string, at: int, n: int) -> bool {
     }
 }
 
-// The 64 KiB of the stack below an address, the frames of the calls
-// that have returned, as a test reads them: into this array, by a loop
-// in the test's own body, so that next to nothing is written under its
-// frame before it is read (#1747); a copy made by a call, as below once
-// was, had that call's frames, and malloc's, lie over the top of what
-// it read. In a fast build ffi.ptr_at is a call of its own, a leaf that
-// writes a few dozen bytes under the test's frame at each read: the
-// frames test's shallow mark, a few hundred bytes down, is seen under
-// it. snapped then makes them a string.
-let mut below_snap: [8192]u64 = [8192]u64{}
-
-fn snapped() -> string {
-    let mut at: int = 0
-    unsafe { at = ffi.address[u64](&below_snap[0]) }
-    return ffi.string_from(ffi.ptr_at[ffi.c_void](at), 65536)
-}
-
 // A forged message opened on the 512-bit kernels leaves no copy of its
 // plaintext in the frames below, called from a function that holds no
 // secret, as a program that keeps its Cipher in a box does (QUIC): the
@@ -209,13 +193,9 @@ fn snapped() -> string {
 // no wipe of the block reaches (#1387). A caller that holds the cipher
 // is a holder: its frames and those below wait for its return, as the
 // threat model says, and this test does not stage that. Every check
-// is an absence, so a control must be found: a plain function two calls
-// down, as a kernel's frame lies, leaves a 64-byte mark at the deep end
-// of a 4 KiB array of its frame, which nothing scrubs, and the same scan
-// must see it.
+// is an absence, so the shared scanner must find its planted deep
+// marker and measure its blind zone with distributed shallow markers.
 @test fn a_forgery_leaves_no_block_of_plaintext_in_the_frame() {
-    if !tail_here() { return }
-    let c = boxed()
     // The scan reads the stack below the caller's frame, which
     // AddressSanitizer reports as an underflow: under it the test says
     // so and does nothing.
@@ -224,44 +204,33 @@ fn snapped() -> string {
         println("under AddressSanitizer: the stack below is not read")
         return
     }
-    let nonce = noise_bytes(81, 12)
-    for n in [300, 384, 511, 512, 700, 1024, 1200, 1400, 16384] {
-        let pt = noise_bytes(u32.truncate(n + 0x5EC2E7), n)
-        let sealed = seal_from(c, nonce, pt)
-        let mut anchor = [64]u8{}
-        anchor[0] = 1
-        let mut at: int = 0
-        unsafe { at = ffi.address[u8](&anchor[0]) }
-        clear_below()
-        assert(!forged_open(c, nonce, flip(sealed, 8 * n + 3)), f"{n}: the forgery is refused")
-        for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
-        let left = snapped()
-        let mut v = 0
-        while v + 64 <= n {
-            assert(!strings.contains(left, pt[v..v + 64]), f"{n}: a 64-byte vector of the plaintext, from {v}, is left in the frames below")
-            v += 64
-        }
-        // The tail's partial vector, the last 64 bytes.
-        if n % 64 != 0 {
-            assert(!strings.contains(left, pt[n - 64..n]), f"{n}: the last 64 bytes of the plaintext are left in the frames below")
+    let at = frames.here()
+    if tail_here() {
+        let c = boxed()
+        let nonce = noise_bytes(81, 12)
+        for n in [300, 384, 511, 512, 700, 1024, 1200, 1400, 16384] {
+            let pt = noise_bytes(u32.truncate(n + 0x5EC2E7), n)
+            let sealed = seal_from(c, nonce, pt)
+            frames.clear()
+            assert(!forged_open(c, nonce, flip(sealed, 8 * n + 3)), f"{n}: the forgery is refused")
+            frames.take(at)
+            let left = frames.taken()
+            let mut v = 0
+            while v + 64 <= n {
+                assert(!strings.contains(left, pt[v..v + 64]), f"{n}: a 64-byte vector of the plaintext, from {v}, is left in the frames below")
+                v += 64
+            }
+            // The tail's partial vector, the last 64 bytes.
+            if n % 64 != 0 {
+                assert(!strings.contains(left, pt[n - 64..n]), f"{n}: the last 64 bytes of the plaintext are left in the frames below")
+            }
         }
     }
-    // The control, read by the same scan from the same anchor depth.
-    let mut anchor = [64]u8{}
-    anchor[0] = 1
-    let mut at: int = 0
-    unsafe { at = ffi.address[u8](&anchor[0]) }
-    clear_below()
-    let mark = noise_bytes(0xC0AB, 64)
-    discard control_from(mark, noise_bytes(0xC0AC, 64))
-    for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
-    assert(strings.contains(snapped(), mark), "the control: a plain function's frame two calls down is not seen, so the scan reads nothing")
+    // The same scan and anchor as the forgery checks, also on CPUs
+    // without the 512-bit kernels. A single fixed marker was lost under
+    // Android's compiler even though the shared scanner's control passed.
+    frames.check(at)
 }
-
-// The control's mark, left two calls down by functions that hold no
-// secret, so that nothing scrubs it (leave_in_frame, frames_test.dx).
-@noinline
-fn control_from(v: string, w: string) -> u8 => leave_in_frame(v, w)
 
 // Whether this CPU runs the tail kernel, from a cipher of its own.
 @noinline
