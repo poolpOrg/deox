@@ -1920,7 +1920,10 @@ Each step stands alone, with its own test:
     is a scrubbing entry as above. `extern_ret` holds it to leaving
     none. What the C function builds of the value in its own frame is
     C's; the scrub's slack zeroes it in the test, as it may, and
-    nothing promises that.
+    nothing promises that. A variadic `extern "c"` whose result holds a
+    secret is not covered: its call, built per call site
+    (`genVariadicCall`), still reads the result out through a copy of
+    its own, which is not wiped, and no test stages one; std has none.
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a
