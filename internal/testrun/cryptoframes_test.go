@@ -57,8 +57,8 @@ func TestCryptoFrames(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds nine packages' tests up to sixteen times each")
 	}
-	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
-		t.Skip("the read below a call is of linux/amd64 and linux/arm64")
+	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("the read below a call is of Linux or macOS on amd64 or arm64")
 	}
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")

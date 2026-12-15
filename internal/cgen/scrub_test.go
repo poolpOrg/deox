@@ -125,14 +125,11 @@ func bodyText(unit, name string) string {
 // and the same build without the scrub, the control, must find them
 // there, so that the scan is shown to see what it looks for.
 //
-// Linux only: on the macOS runner (arm64, Apple's clang) the control
-// found none of the secrets either, under both backends, so the scan
-// does not see the stack there and the test would show nothing of the
-// scrub. Until a scan that does, the scrub is checked on Linux alone
-// (docs/secrets.md, step 11).
+// Linux and macOS: the control must find the unscrubbed secrets on
+// each compiler and architecture before a clean scan can pass.
 func TestStackScrub(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the scan sees the stack on Linux only: on macOS the control finds no secret either")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
 	}
 	if underASan() {
 		t.Skip("under AddressSanitizer: the frames are on its fake stack, which the scan does not read, so a pass would be no test (docs/threat-model.md)")
