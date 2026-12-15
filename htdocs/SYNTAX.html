@@ -246,6 +246,9 @@ may be hidden. The one exception is a binding of an <code>if let</code>, a
 is, <code>if let Some(x) = x</code>, <code>while let Some(it) = it.next()</code>. The error
 names both declarations, and <code>deox fix</code> renames the inner one <code>x2</code>
 where no better name is written.</p>
+<p>A type name is declared only once in a package, across all its files.
+Two type declarations with the same name are errors at both declarations,
+even when only one takes type parameters.</p>
 <p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
 (SPEC §8). A package-level <code>const</code>, with or without <code>pub</code>, is a <code>let</code>
 whose value the compiler must compute when the program is built, by
