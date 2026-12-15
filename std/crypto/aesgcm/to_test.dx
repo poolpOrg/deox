@@ -214,8 +214,6 @@ fn snapped() -> string {
 // of a 4 KiB array of its frame, which nothing scrubs, and the same scan
 // must see it.
 @test fn a_forgery_leaves_no_block_of_plaintext_in_the_frame() {
-    if !tail_here() { return }
-    let c = boxed()
     // The scan reads the stack below the caller's frame, which
     // AddressSanitizer reports as an underflow: under it the test says
     // so and does nothing.
@@ -224,38 +222,54 @@ fn snapped() -> string {
         println("under AddressSanitizer: the stack below is not read")
         return
     }
-    let nonce = noise_bytes(81, 12)
-    for n in [300, 384, 511, 512, 700, 1024, 1200, 1400, 16384] {
-        let pt = noise_bytes(u32.truncate(n + 0x5EC2E7), n)
-        let sealed = seal_from(c, nonce, pt)
-        let mut anchor = [64]u8{}
-        anchor[0] = 1
-        let mut at: int = 0
-        unsafe { at = ffi.address[u8](&anchor[0]) }
-        clear_below()
-        assert(!forged_open(c, nonce, flip(sealed, 8 * n + 3)), f"{n}: the forgery is refused")
-        for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
-        let left = snapped()
-        let mut v = 0
-        while v + 64 <= n {
-            assert(!strings.contains(left, pt[v..v + 64]), f"{n}: a 64-byte vector of the plaintext, from {v}, is left in the frames below")
-            v += 64
-        }
-        // The tail's partial vector, the last 64 bytes.
-        if n % 64 != 0 {
-            assert(!strings.contains(left, pt[n - 64..n]), f"{n}: the last 64 bytes of the plaintext are left in the frames below")
+    if tail_here() {
+        let c = boxed()
+        let nonce = noise_bytes(81, 12)
+        for n in [300, 384, 511, 512, 700, 1024, 1200, 1400, 16384] {
+            let pt = noise_bytes(u32.truncate(n + 0x5EC2E7), n)
+            let sealed = seal_from(c, nonce, pt)
+            let mut anchor = [64]u8{}
+            anchor[0] = 1
+            let mut at: int = 0
+            unsafe { at = ffi.address[u8](&anchor[0]) }
+            clear_below()
+            assert(!forged_open(c, nonce, flip(sealed, 8 * n + 3)), f"{n}: the forgery is refused")
+            for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
+            let left = snapped()
+            let mut v = 0
+            while v + 64 <= n {
+                assert(!strings.contains(left, pt[v..v + 64]), f"{n}: a 64-byte vector of the plaintext, from {v}, is left in the frames below")
+                v += 64
+            }
+            // The tail's partial vector, the last 64 bytes.
+            if n % 64 != 0 {
+                assert(!strings.contains(left, pt[n - 64..n]), f"{n}: the last 64 bytes of the plaintext are left in the frames below")
+            }
         }
     }
-    // The control, read by the same scan from the same anchor depth.
+    // Check the control even without the 512-bit kernels, so its frame
+    // must remain observable on every compiler and CPU path. It is read
+    // by the same scan from the same anchor depth.
     let mut anchor = [64]u8{}
     anchor[0] = 1
     let mut at: int = 0
     unsafe { at = ffi.address[u8](&anchor[0]) }
     clear_below()
     let mark = noise_bytes(0xC0AB, 64)
-    discard control_from(mark, noise_bytes(0xC0AC, 64))
+    let near = noise_bytes(0xC0AC, 64)
+    let mut want: u8 = 0
+    for i in 0..64 {
+        want = u8.wrapping_add(want, mark[i])
+        want = u8.wrapping_add(want, near[i])
+    }
+    // Keep the result observable and both strings alive through the read:
+    // neither dead-call elimination nor a temporary's cleanup may erase
+    // the planted frame before the snapshot (#1822).
+    let got = control_from(mark, near)
     for i in 0..8192 { unsafe { below_snap[i] = *ffi.ptr_at[u64](at - 65536 + 8 * i) } }
-    assert(strings.contains(snapped(), mark), "the control: a plain function's frame two calls down is not seen, so the scan reads nothing")
+    let left = snapped()
+    assert(got == want, "the control's sum")
+    assert(strings.contains(left, mark), "the control: a plain function's frame two calls down is not seen, so the scan reads nothing")
 }
 
 // The control's mark, left two calls down by functions that hold no
