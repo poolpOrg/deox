@@ -264,10 +264,14 @@ what C code copies of a key it is given or gives, and the frames it
 runs on, which no scrub reaches. Before that fix a 60-word key left
 59 to 177 words for good through an <code>@export</code>; with it, the deox side
 leaves none at <code>-O2</code> on either backend under gcc 16 and clang 23.
-That is the passing direction: a secret returned by value through an
-<code>@export</code> or a C callback, measured on 2026-12-15, leaves three copies
-(177 words of the 59, counted thrice) in the dead stack the deox
-callback body ran on, not wiped (#1811). On an architecture whose stack pointer
+A secret returned by value through an <code>@export</code> or a C callback left
+three copies (177 words of the 59, counted thrice) in the dead stack
+the deox callback body ran on, measured on 2026-12-15; since #1811 the
+deox side leaves none, and the last copy, the one the C ABI returns
+in the wrapper's frame under its C caller's, is the C caller's to
+wipe. A secret an <code>extern "c"</code> returns to deox, which left 59 to 221
+words on the deox side, is written where the caller takes it, and
+the thunk it runs through scrubs under it (#1811). On an architecture whose stack pointer
 the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
 and WebAssembly), built by a compiler without
 <code>__builtin_stack_address</code>, the mark is the top of the frame, and a
