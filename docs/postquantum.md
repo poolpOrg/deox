@@ -543,6 +543,14 @@ Each step is one pull request, and stands alone with its own tests.
    twice for each in place of some 70 bytes over i; verification,
    which keeps the sampler with branches, is unchanged by construction,
    and its runs were too noisy at that load to show more.
+
+   *Gap, found on 2026-12-15 (#1817).* On main, under the LLVM
+   backend, `an_attempt_takes_the_same_time` fails in eight runs of
+   eight on a quiet machine, |t| 10.1 to 11.9: three on main and five
+   on #1805's branch, whose code for ML-DSA is main's. The C backend
+   passes in its two, at 0.2 and 0.7. Whether it ever passed on a quiet machine is
+   not known: the figures above were taken at load averages of 80 to
+   140. Its cause is not yet known.
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for
