@@ -208,6 +208,12 @@ jobs:
       - uses: ./.github/actions/go
         with:
           name: macos-frames
+      - name: OpenSSL for the foreign crypto probes
+        # Match the library chosen by the driver, as the macos job does.
+        run: |
+          prefix=$(brew --prefix openssl@3)
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$prefix/bin/openssl" version
       - name: The frame tests, as findings
         env:
           # Verified on macos-15 with Apple clang 17, run 49487810705:

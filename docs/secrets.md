@@ -1466,20 +1466,19 @@ Each step stands alone, with its own test:
      with the AES instructions, in the fast build that `deox test` and
      `deox run` make; clang's release builds, the LLVM backend and
      gcc's builds left none. That was so before #1690 as well. CI
-     runs `TestAesGcmFrames` with gcc only so far. Each such kernel
+     runs `TestAesGcmFrames` with gcc and clang. Each such kernel
      now holds a byte of secret storage (`Held`) and marks its own
      depth: AES-GCM's `gcm128`, `ctr256`, `ctr512`, `ghash256` and
      `ghash512`; AES-GCM-SIV's CTR kernels (`ctrle128`, `ctrle256`,
      `ctrle512`, and arm64's `ctrle_ce`); Poly1305's `poly4`, `poly8`,
      `poly16` and `sum8`; and POLYVAL's `blocks256`, `blocks512` and
      `powers_wide`. `TestAesGcmFrames` now passes under clang 23 and
-     gcc 16, on both backends, fast and release, on every path. Only
-     AES-GCM has a frame test of this kind: the other kernels' marks
-     rest on their frame sizes, not on a scan. Still unmarked, with
-     frames over the slack in that build: the SHA family's compression
-     functions, curve25519's `fe_mul_np` and `fe_sq_np`, and POLYVAL's
-     `reduce`. Their frame tests, and the marks those show are needed,
-     are #1760.
+     gcc 16, on both backends, fast and release, on every path.
+     `TestCryptoFrames` adds scans through the other keyed packages
+     (#1760), extended by #1823 to the operations listed in
+     [Cryptographic frame probes](crypto-frames.md). These are scans
+     through selected operations, not a separate probe of every
+     compression function or arithmetic kernel.
 
      Their price, in instructions an operation (`deox build -O`,
      AES-128, `DEOX_WORKERS=1`, `perf stat` over 2,000 operations),
@@ -1957,3 +1956,6 @@ Each step stands alone, with its own test:
 - **Effects.** A function over secrets is a natural `@nopanic` and
   `@noalloc` function (docs/effects.md); whether `Secret` should imply
   anything about effects, or only sit well beside them, is open.
+
+The additional package probes for #1823, their measured operations and
+the limits of a clean result are listed in [Cryptographic frame probes](crypto-frames.md).

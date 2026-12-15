@@ -1,0 +1,34 @@
+// Frame observations for #1823: a caller holding only ordinary strings,
+// followed immediately by the shared 64 KiB snapshot. The planted control
+// must see both ends of a plain frame. TestCryptoFrames records each build
+// and CPU mask before clean observations become assertions.
+
+import "crypto/internal/frames"
+import "os"
+import "strings"
+
+@test fn the_stack_below_an_operation_is_scanned() {
+    if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
+    let at = frames.here()
+    let key = frames.noise(0x1823, 32)
+    let msg = frames.noise(0x1824, 64)
+    frames.clear()
+    let result = frame_call(key, msg)
+    frames.take(at)
+    let left = frames.taken()
+    assert(result.len() > 0, "the operation returned a result")
+    frames.row("hpke x25519 aes128gcm seal and open", left, ["key", "message"], [key, msg])
+    frames.check(at)
+}
+
+@noinline
+fn frame_call(key: string, msg: string) -> string {
+    let s = Suite{ kem: Kem.X25519, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
+    let (sk, pk) = derive_key_pair(s.kem, key) or panic("key")
+    let (enc, sender_ctx) = sender_with(s, pk, "", base(), msg[..32]) or panic("sender")
+    let mut tx = sender_ctx
+    let sealed = tx.seal("", msg) or panic("seal")
+    let plain = open(s, enc, sk, "", "", sealed) or panic("open")
+    assert(plain == msg, "HPKE round trip")
+    return plain
+}
