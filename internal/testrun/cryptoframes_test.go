@@ -51,8 +51,8 @@ var cryptoFrames = []struct {
 	// The public salt is diagnostic (#1840); hold the password clean.
 	{"bcrypt", 1, []string{"", "none"}, true},
 	{"scrypt", 1, []string{"", "none"}, true},
-	// Key and message residue in all measured builds (#1839).
-	{"blake3", 1, []string{"", "none"}, false},
+	// Keyed and derivation state, including owned XOF snapshots (#1839).
+	{"blake3", 100, []string{"", "none"}, true},
 	{"password", 1, []string{"", "none"}, true},
 	{"hpke", 1, []string{"", "none"}, true},
 	{"tls", 1, []string{""}, true},

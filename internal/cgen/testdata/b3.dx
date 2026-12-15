@@ -21,15 +21,14 @@ fn (p: Problem) message() -> string => p.why
 
 fn problem[T](why: string) -> Result[T, Problem] => Err(Problem{ why: why })
 
-fn hasher(mode: string, arg: string) -> Result[blake3.Hasher, Problem] {
-    if mode == "hash" { return Ok(blake3.new()) }
-    if mode == "derive" { return Ok(blake3.new_derive_key(arg)) }
-    if mode != "keyed" { return problem(f"unknown mode {mode}") }
-    let key = hex.decode(arg) or return problem("the key is not hex")
-    return match blake3.new_keyed(key) {
-        Ok(h)  => Ok(h)
-        Err(e) => problem(e.message())
-    }
+interface Stream {
+    fn take(mut, n: int) -> string
+}
+
+interface Hash[O] {
+    fn update(mut, data: string)
+    fn sum_len(n: int) -> string
+    fn xof() -> O
 }
 
 fn run(args: List[string]) -> Result[string, Problem] {
@@ -42,9 +41,21 @@ fn run(args: List[string]) -> Result[string, Problem] {
         Err(e) => return problem(e.message())
     }
     let arg = args.get(4) or ""
-    let mut whole = hasher(mode, arg)?
+    if mode == "hash" { return check[blake3.Hasher, blake3.Output](blake3.new(), blake3.new(), data, n as int) }
+    if mode == "derive" {
+        return check[blake3.SecretHasher, blake3.SecretOutput](blake3.new_derive_key(arg), blake3.new_derive_key(arg), data, n as int)
+    }
+    if mode != "keyed" { return problem(f"unknown mode {mode}") }
+    let key = hex.decode(arg) or return problem("the key is not hex")
+    let a = blake3.new_keyed(key) or return problem("the key must be 32 bytes")
+    let b = blake3.new_keyed(key) or return problem("the key must be 32 bytes")
+    return check[blake3.SecretHasher, blake3.SecretOutput](a, b, data, n as int)
+}
+
+fn check[H: Hash[O], O: Stream](a: H, b: H, data: string, n: int) -> Result[string, Problem] {
+    let mut whole = a
+    let mut pieces = b
     whole.update(data)
-    let mut pieces = hasher(mode, arg)?
     let mut at: int = 0
     let mut step: int = 1
     while at < data.len() {

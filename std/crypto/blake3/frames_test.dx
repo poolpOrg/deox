@@ -1,8 +1,6 @@
-// Frame observations for #1823: a caller holding only ordinary strings,
-// followed immediately by the shared 64 KiB snapshot. The planted control
-// must see both ends of a plain frame. TestCryptoFrames records each build
-// and CPU mask before clean observations become assertions.
-
+// A caller holding only ordinary strings, followed immediately by the
+// shared 64 KiB snapshot. Hold key, input, chaining state and cached XOF
+// output clean after the owned state has ended (#1839).
 import "crypto/internal/frames"
 import "os"
 import "strings"
@@ -10,16 +8,88 @@ import "strings"
 @test fn the_stack_below_an_operation_is_scanned() {
     if strings.contains(os.env("DEOX_CFLAGS") or "", "sanitize=address") { return }
     let at = frames.here()
-    let key = frames.noise(0x1823, 32)
-    let msg = frames.noise(0x1824, 64)
-    frames.clear()
-    let result = frame_call(key, msg)
-    frames.take(at)
-    let left = frames.taken()
-    assert(result.len() > 0, "the operation returned a result")
-    frames.row("blake3 keyed", left, ["key", "message"], [key, msg])
+    let key = frames.noise(0x1839, 32)
+    let sizes = [0, 1, 63, 64, 65, 1023, 1024, 1025, 2049, 16384]
+    for derived in [false, true] {
+        for kind in 0..5 as int {
+            for n in sizes {
+                let msg = frames.noise(u32.truncate(n + 0x1839), n)
+                let state = frame_state(derived, key, msg)
+                let output = frame_output(derived, key, msg)
+                frames.clear()
+                discard frame_call(derived, kind, key, msg)
+                frames.take(at)
+                let left = frames.taken()
+                frames.row(
+                    f"blake3 {if derived { "derive" } else { "keyed" }} path={kind} n={n}", left,
+                    ["key", "message", "state", "output"], [
+                        key,
+                        msg,
+                        state,
+                        output,
+                    ],
+                )
+                for needle in [key, msg, state, output] {
+                    let (pieces, _) = frames.pieces(left, needle)
+                    assert(pieces == 0, f"BLAKE3 left {pieces} pieces below the call")
+                }
+            }
+        }
+    }
     frames.check(at)
 }
 
+fn frame_hasher(derived: bool, key: string) -> SecretHasher {
+    if derived { return new_derive_key("deox BLAKE3 frame test") }
+    return new_keyed(key) or panic("keyed hash")
+}
+
+fn frame_state(derived: bool, key: string, msg: string) -> string {
+    let mut h = frame_hasher(derived, key)
+    h.update(msg)
+    let mut out = ""
+    for w in h.h.cv { binary.push_u32_le(&out, w) }
+    for i in 0..h.h.depth * 8 { binary.push_u32_le(&out, h.h.stack[i]) }
+    return out
+}
+
+fn frame_output(derived: bool, key: string, msg: string) -> string {
+    let mut h = frame_hasher(derived, key)
+    h.update(msg)
+    return h.sum_len(192)
+}
+
+// The snapshot moves out of a hasher's scope and survives its drop.
+fn frame_snapshot(derived: bool, key: string, msg: string) -> SecretOutput {
+    let mut h = frame_hasher(derived, key)
+    h.update(msg)
+    return h.xof()
+}
+
 @noinline
-fn frame_call(key: string, msg: string) -> string => keyed(key, msg) or panic("keyed hash")
+fn frame_call(derived: bool, kind: int, key: string, msg: string) -> string {
+    if kind == 0 {
+        if derived { return derive_key("deox BLAKE3 frame test", msg) }
+        return keyed(key, msg) or panic("keyed hash")
+    }
+    if kind == 3 {
+        let mut out = frame_snapshot(derived, key, msg)
+        discard out.take(17)
+        out.seek(65)
+        return out.read(66) or panic("read")
+    }
+    let mut h = frame_hasher(derived, key)
+    let half = msg.len() / 2
+    if kind == 2 {
+        h.update_bytes(msg.as_bytes()[..half])
+        h.update_bytes(msg.as_bytes()[half..])
+        let mut out = [64]u8{}
+        h.sum_into(&out)
+        return ""
+    }
+    h.update(msg[..half])
+    h.update(msg[half..])
+    // Dropping unfinished state must wipe its buffered input too.
+    if kind == 4 { return "" }
+    return h.sum_len(131)
+}

@@ -36,7 +36,7 @@ fn vector(n: int) -> int {
     panic(f"no vector for {n} bytes")
 }
 
-fn keyed_hasher() -> Hasher => new_keyed(vector_key) or panic("the vector key is 32 bytes")
+fn keyed_hasher() -> SecretHasher => new_keyed(vector_key) or panic("the vector key is 32 bytes")
 
 @test fn official_vectors() {
     for i in 0..digests.len() {
@@ -456,3 +456,49 @@ let extended: [8]Known = [
         derived: "4652cff7a3f385a6103b5c260fc1593e13c778dbe608efb092fe7ee69df6e9c6d83a3e041bc3a48df2879f4a0a3ed40e7c961c73eff740f3117a0504c2dff4786d44fb17f1549eb0ba585e40ec29bf7732f0b7e286ff8acddc4cb1e23b87ff5d824a986458dcc6a04ac83969b80637562953df51ed1a7e90a7926924d2763778be8560",
     },
 ]
+
+// A returned snapshot owns its state, independent of the dropped hasher.
+fn owned_snapshot(derived: bool, data: string) -> SecretOutput {
+    let mut h = if derived { new_derive_key(vector_context) } else { keyed_hasher() }
+    h.update(data)
+    return h.xof()
+}
+
+@test fn secret_state_and_output_are_owned() -> Result[(), io.Error] {
+    let data = input(2049)
+    for derived in [false, true] {
+        let expected = if derived { extended[5].derived } else { extended[5].keyed }
+        let mut h = if derived { new_derive_key(vector_context) } else { keyed_hasher() }
+        feed(&h, data[..1023])?
+        h.update_bytes(data.as_bytes()[1023..])
+        let mut digest = [64]u8{}
+        for i in 0..64 as int { digest[i] = 0xa5 }
+        h.sum_into(&digest)
+        assert(hex.encode(h.sum()) == expected[..64], "both input forms")
+        for i in 0..64 as int {
+            assert(digest[i] == if i < 32 { h.sum()[i] } else { 0xa5 }, "sum_into keeps its tail")
+        }
+        let mut out = owned_snapshot(derived, data)
+        let first = pull(&out, 17)?
+        let moved = out
+        let mut tail = moved
+        assert(hex.encode(first + tail.take(114)) == expected, "snapshot survives hasher and moves")
+        tail.seek(63)
+        assert(hex.encode(tail.take(3)) == expected[126..132], "seek crosses a cached block")
+        assert(tail.position() == 66, "position")
+        tail.seek(0xFFFF_FFFF_FFFF_FFFF)
+        assert(tail.take(1) == "", "end of secret output")
+        assert(f"{h}" == "blake3.SecretHasher{…}", "redacted state")
+        assert(f"{tail}" == "blake3.SecretOutput{…}", "redacted output")
+    }
+    // Plain state and snapshots still copy independently.
+    let mut h = new()
+    h.update("abc")
+    let mut twin = h
+    twin.update("d")
+    assert(h.sum() == sum("abc") && twin.sum() == sum("abcd"), "plain copies")
+    let mut a = h.xof()
+    let mut b = a
+    assert(a.take(32) == b.take(32), "plain output copies")
+    return Ok
+}

@@ -1,0 +1,10 @@
+import "crypto/blake3"
+
+fn main() {
+    let h = blake3.new_derive_key("test")
+    discard h.copy()  // ERROR "blake3.SecretHasher cannot be copied"
+    let out = h.xof()
+    discard out.copy()  // ERROR "blake3.SecretOutput cannot be copied"
+    let keyed = blake3.new_keyed("whats the Elvish word for friend") or panic("key")
+    discard keyed.copy()  // ERROR "blake3.SecretHasher cannot be copied"
+}

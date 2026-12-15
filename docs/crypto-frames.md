@@ -33,7 +33,7 @@ The new probes cover these representative operations:
 | aeskw | wrap and unwrap | wrapping key, wrapped key material |
 | bcrypt | cost-4 hashing | password, public salt |
 | scrypt | N=16, r=1, p=1 derivation | password, public salt, derived key |
-| blake3 | keyed hashing | key, message |
+| blake3 | keyed hashing and derivation: one-shot, string/byte streaming, XOF snapshot and unfinished drop, ten empty/block/tree boundary sizes | key, message, chaining state, cached output |
 | password | Argon2id hashing, 7168 KiB, 5 passes, one lane | password, public salt |
 | hpke | X25519/HKDF-SHA256/AES-128-GCM seal and open | input key material, plaintext |
 | tls | server handshake and record exchange | certificate's private EC scalar, plaintext |
@@ -47,17 +47,26 @@ RSA, ECDSA, ECDH and TLS use OpenSSL: their results include a foreign
 library boundary and do not imply that deox controls OpenSSL's wipes.
 `DEOX_CPU` changes deox dispatch; it does not disable OpenSSL CPU features.
 
-On macOS arm64 with Apple clang 21.0.0, the initial BLAKE3 probe finds
-both key pieces and all four message pieces in every build
-([#1839](https://github.com/poolpOrg/deox/issues/1839)). Bcrypt finds a
-public salt piece but no password pieces
-([#1840](https://github.com/poolpOrg/deox/issues/1840)). BLAKE3 remains
-a logged finding. Bcrypt's public salt is also logged, but its password
-pieces are asserted absent: salt residue must not hide a password
-regression, and does not imply password disclosure. The other
-14 new package rows were clean across both backends, both build modes
-and both masks locally, and are now asserted clean. Linux CI measures
-those same expectations independently.
+The BLAKE3 repair ([#1839](https://github.com/poolpOrg/deox/issues/1839))
+holds all 100 rows clean on both backends and build modes. Its initial
+one-shot probe left both key pieces and all four message pieces on
+macOS arm64 with Apple clang 21. The owned keyed/derivation hasher and
+XOF snapshot now wipe their stored state; generic helper instances
+carry a secret mode marker so their frames join the existing scrub.
+The plain-hash instances carry an ordinary byte and do not scrub.
+
+`new_keyed` and `new_derive_key` now return `SecretHasher`, whose `xof`
+returns `SecretOutput`. Explicit `Hasher` or `Output` annotations on
+these paths must change; ordinary inferred calls keep their spelling.
+Neither secret type can be copied. A snapshot owns its state and can
+outlive its hasher. Input and result strings remain ordinary strings,
+not automatically wiped secret storage.
+
+Bcrypt's public salt is logged, but its password pieces are asserted
+absent ([#1840](https://github.com/poolpOrg/deox/issues/1840)): salt
+residue must not hide a password regression, and does not imply password
+disclosure. All package rows now assert their required pieces absent;
+Linux CI measures the same expectations independently.
 
 A probe searches nonzero, aligned 16-byte pieces of its known inputs and
 selected outputs. It does not recognize every transformed key schedule,
