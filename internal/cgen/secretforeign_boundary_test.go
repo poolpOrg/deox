@@ -300,8 +300,7 @@ func TestSecretForeignBoundary(t *testing.T) {
 // TestSecretForeignVariadicResult holds a secret a variadic extern "c"
 // returns to deox, whose call is built per call site
 // (genVariadicCall), to leaving nothing on the deox side, as extern_ret
-// does a fixed one (#1811). The C backend alone: the LLVM backend's
-// variadic call takes a number for its result, and refuses a struct.
+// does a fixed one (#1811), on both backends.
 func TestSecretForeignVariadicResult(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
@@ -357,29 +356,40 @@ dxt_CK c_give_v(dx_u64 b, ...) {
 		t.Fatalf("check: %v", errs)
 	}
 	line := regexp.MustCompile(`^variadic wrong (\d+) at (\d+) (\d+) (\d+) returned (\d+) (\d+) (\d+)$`)
-	for _, level := range []string{"-O0", "-O2"} {
-		t.Run("c"+level, func(t *testing.T) {
-			t.Parallel()
-			c, err := Generate(info)
-			if err != nil {
-				t.Fatal(err)
-			}
-			bin := compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)+csrc)
-			out, err := exec.Command(bin).CombinedOutput()
-			if err != nil {
-				t.Fatalf("run: %v\n%s", err, out)
-			}
-			m := line.FindStringSubmatch(strings.TrimSpace(string(out)))
-			if m == nil {
-				t.Fatalf("unexpected output:\n%s", out)
-			}
-			t.Logf("%s: at the stage's end: live %s, dead %s, elsewhere %s; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[2], m[3], m[4], m[5], m[6], m[7])
-			if m[1] != "0" {
-				t.Errorf("%s of the key's words arrived wrong", m[1])
-			}
-			if m[2] != "0" || m[4] != "0" || m[5] != "0" || m[7] != "0" || (level == "-O2" && m[6] != "0") {
-				t.Errorf("the key's words left: at the stage's end live %s, elsewhere %s; once returned live %s, dead %s, elsewhere %s", m[2], m[4], m[5], m[6], m[7])
-			}
-		})
+	for _, backend := range []string{"c", "llvm"} {
+		for _, level := range []string{"-O0", "-O2"} {
+			t.Run(backend+level, func(t *testing.T) {
+				t.Parallel()
+				c, err := Generate(info)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var bin string
+				if backend == "c" {
+					bin = compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)+csrc)
+				} else {
+					bc, ir, err := GenerateLLVM(info)
+					if err != nil {
+						t.Fatal(err)
+					}
+					bin = compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, bc)+csrc, ir)
+				}
+				out, err := exec.Command(bin).CombinedOutput()
+				if err != nil {
+					t.Fatalf("run: %v\n%s", err, out)
+				}
+				m := line.FindStringSubmatch(strings.TrimSpace(string(out)))
+				if m == nil {
+					t.Fatalf("unexpected output:\n%s", out)
+				}
+				t.Logf("%s: at the stage's end: live %s, dead %s, elsewhere %s; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[2], m[3], m[4], m[5], m[6], m[7])
+				if m[1] != "0" {
+					t.Errorf("%s of the key's words arrived wrong", m[1])
+				}
+				if m[2] != "0" || m[4] != "0" || m[5] != "0" || m[7] != "0" || (level == "-O2" && m[6] != "0") {
+					t.Errorf("the key's words left: at the stage's end live %s, elsewhere %s; once returned live %s, dead %s, elsewhere %s", m[2], m[4], m[5], m[6], m[7])
+				}
+			})
+		}
 	}
 }
