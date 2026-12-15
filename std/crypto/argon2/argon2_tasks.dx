@@ -28,6 +28,10 @@ fn fetch(m: Shared, s: Shape, lane: int, column: int, out: mut [128]u64) {
 // to a slice that is being written, and reads every other block it
 // needs through `fetch`.
 fn fill_piece(m: Shared, s: Shape, pass: int, slice: int, lane: int) {
+    // A secret held, so that the lane's task scrubs what permute and the
+    // block copies leave on its stack before the stack goes back to the
+    // pool (Held, #1797).
+    let held = Held{ b: 0 }
     let mut mine = m.pieces[4 * lane + slice].swap([u64][])
     let counted = independent(s, pass, slice)
     let mut input = address_input(s, pass, lane, slice)
