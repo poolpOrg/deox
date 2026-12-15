@@ -2008,7 +2008,15 @@ is never formatted.</li>
 as the integer it holds, its comparisons as masks, and <code>declassify</code>
 and <code>subtle.barrier</code> give their argument: a constant computed by
 arithmetic over secrets is a constant.</li>
-<li>A foreign declaration (§9) may take and return pointers to secrets,
+<li>Secret-bearing foreign calls keep the existing <code>unsafe</code> boundary
+(§9), and exports use <code>@export</code>; no additional secret opt-in marker
+is required. A foreign declaration may take and return <code>Secret[T]</code>
+scalars, fixed arrays of secrets and trivial <code>@c</code> structs with
+<code>@secret</code> fields by value. Borrowed slices and pointers preserve
+their secret element type; borrowing does not transfer ownership or
+promise cleanup by C. The generated C header has the narrower type
+restrictions in §9, including refusing slices at library build time.
+A foreign declaration may also take and return pointers to secrets,
 <code>*Secret[u8]</code>, and the C behind it is trusted to keep the rules as
 its signature is trusted. A pointer to secrets is not given where a
 pointer to public data is wanted, and <code>ffi.as_void</code> of one is an
