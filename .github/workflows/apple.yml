@@ -27,10 +27,10 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: frames, macos or ios; empty runs all three
+        description: all, frames, macos or ios
         type: choice
-        options: ['', frames, macos, ios]
-        default: ''
+        options: [all, frames, macos, ios]
+        default: all
   push:
     branches: [main, platforms]
     # As ci.yml's: a push that changes nothing these jobs read.
@@ -64,7 +64,7 @@ env:
 jobs:
   macos:
     name: macOS (build, check, std tests, selftests)
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'macos' }}
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'macos' }}
     runs-on: macos-15
     # internal/testrun is two steps of up to 25 minutes each.
     timeout-minutes: 75
@@ -181,16 +181,16 @@ jobs:
     # This workflow's own runs only: a push to main or `platforms`, and
     # by hand. Not ci.yml's calls (jobs: macos), so that a merge group
     # or a pull request never waits on a job that only reports.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'frames' }}
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'frames' }}
     runs-on: macos-15
     timeout-minutes: 45
     # The tests that scan what a secret leaves in frames, on macOS arm64
     # with Apple's clang as the only compiler (the user's decision, 15
     # December): internal/testrun's TestAesGcmFrames and TestCryptoFrames,
     # internal/cgen's TestStackScrub, TestStackScrubWideFrame,
-    # TestScrubLeanFrames and the TestSecret* tests. Most skip off Linux
-    # until their scan is ported (it reads /proc/self); a failure of an
-    # unported test is a finding, which the job reports without failing:
+    # TestScrubLeanFrames and the TestSecret* tests. The scans run on
+    # Linux and macOS. A test not yet required can report a finding
+    # without failing this job:
     # each test is a row of the run's summary, each failure a warning on
     # the commit (scripts/ci-macos-frames.sh), and each failure a block
     # under "Findings" ready for an issue. A test that has been seen to
@@ -210,11 +210,12 @@ jobs:
           name: macos-frames
       - name: The frame tests, as findings
         env:
-          # Seen to pass on macos-15 (run 49450413680, 15 December):
-          # a regression in any fails the job. #1822 holds the ports of
-          # the others and TestScrubLeanFrames's riscv32 finding.
+          # Verified on macos-15 with Apple clang 17, run 49487810705:
+          # 28 passed, 3 findings, 0 skipped. The remaining findings are
+          # TestCryptoFrames (#1836), TestSecretFlows (#1837), and
+          # TestSecretForeignBoundary (#1838); their assertions remain.
           MACOS_FRAMES_REQUIRED: >-
-            TestSecretWipe#1822 TestSecretArrays#1822 TestSecretGenericWipes#1822 TestSecretResultABI#1822 TestSecretResultEffects#1822 TestSecretOps#1822 TestSecretEnumWipes#1822 TestSecretFieldWipes#1822 TestSecretCollectionWipes#1822 TestSecretOwnABI#1822 TestSecretForeign#1822 TestSecretNoBranch#1822 TestSecretHasher#1822
+            TestAesGcmFrames#1822 TestScrubLeanFrames#1822 TestSecretArrays#1822 TestSecretBoxMoves#1822 TestSecretByValue#1822 TestSecretCellsWiped#1822 TestSecretClosureScrubbed#1822 TestSecretCollectionWipes#1822 TestSecretEnumWipes#1822 TestSecretFieldWipes#1822 TestSecretForeign#1822 TestSecretForeignVariadicResult#1822 TestSecretFrozenScrubbed#1822 TestSecretGenericWipes#1822 TestSecretHasher#1822 TestSecretLentLets#1822 TestSecretMoveInExpressions#1822 TestSecretMoveLeavesNothing#1822 TestSecretNoBranch#1822 TestSecretOps#1822 TestSecretOwnABI#1822 TestSecretResultABI#1822 TestSecretResultEffects#1822 TestSecretResultSlot#1822 TestSecretScanSeesShallowDeadStack#1822 TestSecretWipe#1822 TestStackScrub#1822 TestStackScrubWideFrame#1822
         run: |
           cc --version
           scripts/ci-macos-frames.sh
@@ -242,7 +243,7 @@ jobs:
     # main: the app's Swift against the library's C header is where a
     # change to the C a library exports breaks it (#697, seen on main
     # only, at #776). That part fails the pull request.
-    if: ${{ inputs.jobs == '' || inputs.jobs == 'ios' }}
+    if: ${{ inputs.jobs == '' || inputs.jobs == 'all' || inputs.jobs == 'ios' }}
     runs-on: macos-15
     # The simulator's two steps take 40 to 47 minutes; one that hangs
     # is ended at 60, not left to hold a macOS runner.
