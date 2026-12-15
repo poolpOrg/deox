@@ -186,6 +186,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its parents: a pull request's change is
+          # the merge commit's difference from its first parent.
+          fetch-depth: 2
       - id: jobs
         if: steps.ready.outputs.ready == 'true'
         env:
@@ -193,11 +196,19 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.pull_request.base.sha }}
-          # The merge commit checked out: its difference from the base is
-          # the pull request's.
+          # The merge commit checked out (github.sha): its difference
+          # from its first parent, main's tip when the merge was made, is
+          # the pull request's. Not the event's base.sha, which is main as
+          # it was at the pull request's last push: diffed against the
+          # merge commit, every commit main gained since counted as the
+          # pull request's (#1812's run, 15 December: main's ci.yml,
+          # aesgcm, body.go and deox.c, 17 commits behind, ran every
+          # exception).
           AFTER: ${{ github.sha }}
         run: |
+          if [ "$EVENT" = pull_request ]; then
+            BEFORE=$(git rev-parse "$AFTER^1")
+          fi
           # Under a merge queue the full tier runs once per merge group,
           # and the queue's push to main carries the tree that group's
           # run tested (the same commit, or one with the same tree): a
@@ -450,13 +461,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit's first parent, as in the changes job.
+          fetch-depth: 2
       - id: changes
         name: Whether a path it compares changed
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           # For a pull request, github.sha is the merge commit checked
-          # out, whose difference from the base is the pull request's.
+          # out, whose difference from its first parent is the pull
+          # request's (the changes job says why not base.sha).
           AFTER: ${{ github.sha }}
         # A pull request runs it by path (scripts/ci-changes.sh
         # --frontend); every full run (main, a merge group, by hand) runs
@@ -465,7 +478,7 @@ jobs:
           if [ "$EVENT" != pull_request ]; then
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
-            scripts/ci-changes.sh --frontend "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+            scripts/ci-changes.sh --frontend "$(git rev-parse "$AFTER^1")" "$AFTER" >> "$GITHUB_OUTPUT"
           fi
       - if: ${{ steps.changes.outputs.frontend != 'false' }}
         uses: ./.github/actions/go
