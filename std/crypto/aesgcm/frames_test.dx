@@ -96,28 +96,3 @@ fn call(c: ref Cipher, n: int, forged: bool) -> string {
     }
     return pt
 }
-
-// Copies v into the deep end of a 4 KiB array of its frame, and w into
-// its shallow end, and returns the sum of both markers' bytes: a
-// plain function, which holds no secret, so nothing scrubs what it
-// leaves.
-@noinline
-fn leave_in_frame(v: string, w: string) -> u8 {
-    let mut a = [4096]u8{}
-    for i in 0..64 { a[i] = v[i] }
-    // w at the end nearest the caller's frame (#1747).
-    for i in 0..64 { a[4032 + i] = w[i] }
-    // Read whole by a call the compiler does not see through, so that
-    // both 64-byte markers are stored.
-    return sum_marks(a[..])
-}
-
-@noinline
-fn sum_marks(a: []u8) -> u8 {
-    let mut x: u8 = 0
-    for i in 0..64 {
-        x = u8.wrapping_add(x, a[i])
-        x = u8.wrapping_add(x, a[4032 + i])
-    }
-    return x
-}

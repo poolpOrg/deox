@@ -1,3 +1,4 @@
+@build(os != "none")
 // Frame observations for #1823: a caller holding only ordinary strings,
 // followed immediately by the shared 64 KiB snapshot. The planted control
 // must see both ends of a plain frame. TestCryptoFrames records each build

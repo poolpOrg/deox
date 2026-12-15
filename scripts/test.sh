@@ -648,6 +648,14 @@ job_secret_scan() {
 # (crypto_frames).
 job_crypto_frames() {
 	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
+	# #1836 passed gcc here, then failed clang's C fast build on main.
+	# Keep that compiler-specific regression in the crypto PR job too.
+	if command -v clang >/dev/null 2>&1; then
+		CC=clang run_tests crypto-frames-blake2-clang "$skips_fast" ./internal/testrun -count=1 -timeout 5m -run '^TestCryptoFrames$/^blake2$/^c$'
+	else
+		echo "crypto-frames: clang is required for the BLAKE2 regression" >&2
+		return 1
+	fi
 }
 
 # std/crypto's tests built at -O2, as deox build compiles a program

@@ -263,8 +263,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
   C closure-argument probe leaves 59 live words (#1837), and the LLVM
   foreign-export probe leaves 59 dead words (#1838); the latter still
   needs attribution between the C caller and the generated wrapper.
-  Keyed BLAKE2 also leaves message pieces in C fast builds (#1836),
-  with no key or state pieces observed in those rows. A freestanding host that goes on after a panic keeps the dead
+  Keyed BLAKE2's C fast message residue (#1836) is addressed by secret
+  compression blocks, described below. A freestanding host that goes on after a panic keeps the dead
   frames of the functions the panic left, which never returned and so
   were never scrubbed, unless it calls `dx_panic_scrub` where control
   comes back (docs/freestanding.md): on 2026-12-14 a holder that
@@ -334,10 +334,18 @@ By promise, the timing tests in the table. Beyond them, by kind:
   A keyed hasher is now a `Keyed2b` or a `Keyed2s` (`new_b_keyed`,
   `new_s_keyed`, `new_b_keyed_with`, `new_s_keyed_with`): its state is
   secret storage, moves and is never copied, and is wiped where it ends;
-  `new_b_with` and `new_s_with` refuse a key. The unkeyed hashers are
-  unchanged and stay copyable for `hmac` and the package-level values.
+  `new_b_with` and `new_s_with` refuse a key. The unkeyed hashers
+  stay copyable for `hmac` and the package-level values.
   `TestBlake2Heap` (internal/cgen) and blake2's frame test in
-  `TestCryptoFrames` hold it.
+  `TestCryptoFrames` hold it. The compression blocks are also private
+  structs with secret word storage (#1836). Keeping only the outer keyed
+  hasher secret left the shared compression helpers unmarked: clang's
+  C fast build retained message blocks in temporary stack copies.
+  The block types bring those helpers and their temporaries into the
+  existing scrub, for both keyed and plain hashing. Native frame tests
+  cover string and byte updates around both block sizes on both backends;
+  these byte-pattern scans are evidence for those paths, not a proof of
+  erasure of every derived value.
 
   What is wiped, since the keyed types moved, as #1221 moved ChaCha20's,
   Poly1305's and HPKE's: `aes.Cipher`, `aesgcm.Cipher`, `hmac.Mac` and `sha3.Kmac`

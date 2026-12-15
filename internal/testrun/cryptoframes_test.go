@@ -37,7 +37,7 @@ var cryptoFrames = []struct {
 	{"ed25519", 2, []string{"", "-adx,-bmi2", "none"}, true},
 	{"argon2", 4, []string{""}, true},
 	// Portable code alone: one path (#1794).
-	{"blake2", 8, []string{""}, true},
+	{"blake2", 40, []string{""}, true},
 	{"mldsa", 1, []string{"", "none"}, true},
 	{"mlkem", 1, []string{"", "none"}, true},
 	{"slhdsa", 1, []string{"", "none"}, true},
