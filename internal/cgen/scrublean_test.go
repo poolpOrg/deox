@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
@@ -93,8 +94,14 @@ func TestScrubLeanFrames(t *testing.T) {
 				}
 				if (b.backend == "llvm" || b.free) && !clangTargets(tg.Triple()) {
 					// Apple's clang has no RISC-V backend (#1822): the
-					// build is the cross target's, not this host's.
-					t.Logf("%s %s: this clang cannot build for %s, not measured", file, b.target, tg.Triple())
+					// build is the cross target's, not this host's. On
+					// any other host a clang without it is a CI that
+					// would stop measuring the row unseen.
+					if runtime.GOOS != "darwin" {
+						t.Errorf("%s %s: this clang cannot build for %s", file, b.target, tg.Triple())
+					} else {
+						t.Logf("%s %s: this clang cannot build for %s (Apple's has no backend for it), not measured", file, b.target, tg.Triple())
+					}
 					continue
 				}
 				cfg.Target = tg
@@ -237,7 +244,19 @@ func TestScrubLeanFrames(t *testing.T) {
 // is built with the backends its maker chose, and Apple's has no
 // RISC-V one (#1822).
 func clangTargets(triple string) bool {
-	cmd := exec.Command("clang", "--target="+triple, "-x", "c", "-c", "-o", os.DevNull, "-")
-	cmd.Stdin = strings.NewReader("int x;\n")
-	return cmd.Run() == nil
+	clangTargetsMu.Lock()
+	defer clangTargetsMu.Unlock()
+	ok, seen := clangTargetsSeen[triple]
+	if !seen {
+		cmd := exec.Command("clang", "--target="+triple, "-x", "c", "-c", "-o", os.DevNull, "-")
+		cmd.Stdin = strings.NewReader("int x;\n")
+		ok = cmd.Run() == nil
+		clangTargetsSeen[triple] = ok
+	}
+	return ok
 }
+
+var (
+	clangTargetsMu   sync.Mutex
+	clangTargetsSeen = map[string]bool{}
+)
