@@ -56,9 +56,18 @@ IGNORED_JOBS = ("all checks", "report")
 def compare(base, head):
     """[(sha, subject)]: main's own commits after base up to head, oldest
     first, the first parents only: a pull request merged with a merge
-    commit is that merge, not the commits of its branch."""
-    cmp = api(f"repos/{REPO}/compare/{base}...{head}")
-    by = {c["sha"]: c for c in (cmp or {}).get("commits", [])}
+    commit is that merge, not the commits of its branch. The compare is
+    read page by page; when the first-parent chain still stops short of
+    base, the range is marked cut (CUT), and the report says its list
+    may be incomplete rather than name only the newest merges."""
+    by, page = {}, 1
+    while True:
+        cmp = api(f"repos/{REPO}/compare/{base}...{head}?per_page=100&page={page}")
+        got = (cmp or {}).get("commits", [])
+        by.update((c["sha"], c) for c in got)
+        if len(got) < 100:
+            break
+        page += 1
     chain, sha = [], head
     while True:
         c = by.get(sha) or next((c for k, c in by.items() if k.startswith(sha)), None)
@@ -68,8 +77,19 @@ def compare(base, head):
         if not c["parents"]:
             break
         sha = c["parents"][0]["sha"]
+    if not (chain and chain[-1]["parents"] and chain[-1]["parents"][0]["sha"].startswith(base[:12])):
+        CUT.add((base, head))
     MERGES.update(c["sha"] for c in chain if len(c["parents"]) > 1)
     return [(c["sha"], c["commit"]["message"].splitlines()[0]) for c in reversed(chain)]
+
+
+# The ranges whose first-parent chain did not reach their base.
+CUT = set()
+
+
+def cut_note(base, head):
+    return ("\n(The list may be cut: the compare's first parents did not reach "
+            f"{base[:9]}; see git log --first-parent {base[:9]}..{head[:9]}.)\n") if (base, head) in CUT else ""
 
 
 # The merge commits compare() has seen: a revert of one is git revert -m 1.
@@ -135,8 +155,11 @@ def red_began(history, failed):
         else:
             break
     if green is None:
-        # The red began after a failure on other jobs: the last green is
-        # older still, and is the range's other end if it can be found.
+        # The red began after a failure on other jobs. That run did not
+        # fail the ongoing jobs, but "not failed" may be "skipped" (a job
+        # cut short by another's failure), so it is no proof they passed:
+        # the range's other end is the last green, older still, a range
+        # that may hold more merges than the culprit's but never misses it.
         i = history.index(start)
         green = next((r for r in history[i + 1:] if r["conclusion"] == "success"), None)
     return ongoing, start, green
@@ -210,6 +233,8 @@ def main():
         out.append(f"\nMerges covered since {base[:9]}, the last finished run on main ({len(commits)}):\n")
         for sha, subj in commits:
             out.append(f"- {sha[:9]} {subj}")
+        if cut_note(base, SHA):
+            out.append(cut_note(base, SHA))
     elif EVENT == "push":
         out.append("\nNo earlier finished run on main was found: the merges covered are not known.")
     slow = slow_list()
@@ -289,6 +314,7 @@ def report_red(base, commits, failed, history):
             culprits = compare(green["sha"], start["sha"])
             body += (f"main was last green at {green['sha'][:9]} ({green['url']}). The red began in these merges:\n\n"
                      + "\n".join(f"- {sha[:9]} {subj}" for sha, subj in culprits)
+                     + cut_note(green["sha"], start["sha"])
                      + "\n\nA revert of one of them, if it is the culprit:\n\n```\n"
                      + "\n".join(f"{revert(sha)}   # {subj}" for sha, subj in culprits)
                      + "\n```\n\n")
@@ -302,6 +328,7 @@ def report_red(base, commits, failed, history):
         # own merges.
         body += (("\n" if ongoing else "") + f"Newly failing here: {', '.join(new)}. This run covers the merges since {base[:9]}:\n\n"
                  + "\n".join(f"- {sha[:9]} {subj}" for sha, subj in commits)
+                 + cut_note(base, SHA)
                  + "\n\nA revert of one of them, if it is the culprit:\n\n```\n"
                  + "\n".join(f"{revert(sha)}   # {subj}" for sha, subj in commits)
                  + "\n```\n")
