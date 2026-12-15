@@ -604,6 +604,7 @@ the plaintext in freed heap blocks.
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
 | `@export`, `extern` | none | none | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
+| made, called for or read in a gpu kernel's code | refused at check time (#1636) | refused | refused | refused |
 
 "Flows" is TestSecretFlows, which measures the flows the others left
 out and logs both counts, and holds the live count where the cell
