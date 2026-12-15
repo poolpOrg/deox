@@ -129,6 +129,29 @@ func WebHostFor(jspi bool) string {
 	return jspiParts(WebHost(), jspi)
 }
 
+// WebHostBoth is the host of a page deox web wrote two modules for,
+// app.wasm and app.jspi.wasm (runPicked): the JSPI run loop kept, and
+// the check that refuses a -jspi module left out, since this host runs
+// either.
+func WebHostBoth() string {
+	var out strings.Builder
+	keep := true
+	for _, line := range strings.SplitAfter(WebHost(), "\n") {
+		switch strings.TrimSpace(line) {
+		case "// jspi {", "// jspi }":
+			keep = true
+			continue
+		case "// jspi } else {":
+			keep = false
+			continue
+		}
+		if keep {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
+}
+
 func jspiParts(src string, jspi bool) string {
 	var out strings.Builder
 	const (

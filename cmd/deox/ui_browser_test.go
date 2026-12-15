@@ -87,6 +87,18 @@ func uiBrowsersAt(t *testing.T, dir, url string, check func(t *testing.T, app, d
 		dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), url)
 		look(t, dom, logged)
 	})
+	// The page's other module: a browser with JSPI is given
+	// app.jspi.wasm, and ?module=asyncify asks for app.wasm, which the
+	// browsers without JSPI run (deox_host.js, runPicked).
+	t.Run("chromium-asyncify", func(t *testing.T) {
+		chrome := browser(t)
+		sep := "?"
+		if strings.Contains(url, "?") {
+			sep = "&"
+		}
+		dom, logged := drive(t, chrome, filepath.Join(dir, "profile-asyncify"), url+sep+"module=asyncify")
+		look(t, dom, logged)
+	})
 	t.Run("safari", func(t *testing.T) {
 		wd := startWebDriver(t, safariDriver(t), func(port int) []string { return []string{"--port", fmt.Sprint(port)} }, map[string]any{"browserName": "safari"}, false)
 		defer wd.stop()
@@ -692,5 +704,50 @@ func TestLoadedJSFollowsKeptPackages(t *testing.T) {
 	kept, err = loadedJS(map[string]bool{"a/one.js": true, "b/x.js": true}, map[string]string{"a/one.js": js["a/one.js"], "a/two.js": js["a/two.js"]})
 	if err != nil || len(kept) != 1 {
 		t.Errorf("a module neither imported nor of a package off the page was kept: %v %v", kept, err)
+	}
+}
+
+// TestWebModuleFallback: a page with both modules, in a browser with
+// JSPI, runs app.wasm when app.jspi.wasm fails before the program starts
+// (deox_host.js, runPicked): once when it does not compile, bytes that
+// are no module, and once when it does not instantiate, a module that
+// imports a global the host gives no module. The page runs to its end
+// both times, and says on the console that it fell back.
+func TestWebModuleFallback(t *testing.T) {
+	chrome := browser(t)
+	wasmReady(t)
+	if _, err := exec.LookPath("wasm-opt"); err != nil {
+		t.Skip("no binaryen, for Asyncify")
+	}
+	dir := t.TempDir()
+	src, err := filepath.Abs("../../examples/web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := filepath.Join(dir, "site")
+	if o, errs, code := cli(t, t.TempDir(), dir, "", "web", "-o", site, src); code != 0 {
+		t.Fatalf("deox web: exit %d\n%s%s", code, o, errs)
+	}
+	if err := os.WriteFile(filepath.Join(site, "greeting.txt"), []byte("hello from the server\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, jspi := range map[string][]byte{
+		"compile":     []byte("not a module"),
+		"instantiate": {0, 'a', 's', 'm', 1, 0, 0, 0, 2, 10, 1, 3, 'e', 'n', 'v', 1, 'g', 3, 0x7f, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(site, "app.jspi.wasm"), jspi, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.FileServer(http.Dir(site)))
+			defer srv.Close()
+			dom, logged := drive(t, chrome, filepath.Join(dir, "profile-"+name), srv.URL+"/?arg=selftest")
+			if !strings.Contains(dom, `<div id="status">exited with status 0</div>`) {
+				t.Errorf("the page did not run to its end on app.wasm:\n%s\n%s", logged, dom)
+			}
+			if !strings.Contains(logged, "running app.wasm instead") {
+				t.Errorf("the page did not say it fell back to app.wasm:\n%s", logged)
+			}
+		})
 	}
 }

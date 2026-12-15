@@ -76,6 +76,40 @@ export async function run(wasm, opts = {}) {
   return (await start(wasm, opts)).done;
 }
 
+// jspi {
+// Whether this browser runs a module built for JSPI: WebAssembly's
+// Suspending and promising.
+export const hasJSPI = typeof WebAssembly.Suspending === "function" && typeof WebAssembly.promising === "function";
+
+// runPicked runs the page's program from base (its directory's URL,
+// with a trailing slash): app.jspi.wasm where the browser has JSPI and
+// deox web wrote one, app.wasm otherwise, and app.wasm too when the
+// JSPI module fails before the program starts (deoxBeforeStart): a
+// browser whose JSPI is there but does not run it loses only a second
+// download. An error once the program has started is the program's.
+export async function runPicked(base, opts = {}) {
+  const load = async (name) => {
+    let r;
+    try {
+      r = await fetch(base + name);
+    } catch (e) {
+      throw Object.assign(new Error(`${name}: ${e}`), { deoxBeforeStart: true });
+    }
+    if (!r.ok) throw Object.assign(new Error(`${name}: ${r.status}`), { deoxBeforeStart: true });
+    return r.arrayBuffer();
+  };
+  if (hasJSPI && opts.jspi !== false) {
+    try {
+      return await run(await load("app.jspi.wasm"), opts);
+    } catch (e) {
+      if (!e?.deoxBeforeStart) throw e;
+      console.warn("deox: the JSPI module did not start (" + e.message + "); running app.wasm instead");
+    }
+  }
+  return run(await load("app.wasm"), opts);
+}
+// jspi }
+
 // start runs the program as run does, and returns once it first waits
 // on the page, or has ended, with exports, its functions exported to
 // JavaScript (@export, docs/js.md), and done, the promise of what run
@@ -726,7 +760,19 @@ export async function start(wasm, opts = {}) {
   // JS function that is not there stops the module before it starts.
   // A module compiled once may be run many times, each in an instance
   // of its own, as deox_test.js runs a package's tests.
-  const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
+  // An error before the program starts, compiling or instantiating its
+  // module, is marked deoxBeforeStart: nothing of the program has run,
+  // so a page that has two modules may run the other (runPicked).
+  const early = async (f) => {
+    try {
+      return await f();
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      err.deoxBeforeStart = true;
+      throw err;
+    }
+  };
+  const module = wasm instanceof WebAssembly.Module ? wasm : await early(() => WebAssembly.compile(wasm));
   const imports = { wasi_snapshot_preview1: {}, deox_js: {} };
   // A module built with deox web -jspi imports its park, dx.park, where
   // one built with Asyncify has it merged in: that import is how this
@@ -742,7 +788,9 @@ export async function start(wasm, opts = {}) {
   const jspi = WebAssembly.Module.imports(module).some((i) => i.module === "dx" && i.name === "park");
   // jspi {
   if (jspi && (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function")) {
-    throw new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137, Firefox 153 and Safari 27 or later have it, as does WebKitGTK 2.54.4; build the page without -jspi for any other");
+    const err = new Error("this page was built with deox web -jspi and needs WebAssembly JSPI, which this browser does not have: Chromium 137, Firefox 153 and Safari 27 or later have it, as does WebKitGTK 2.54.4; build the page without -jspi for any other");
+    err.deoxBeforeStart = true;
+    throw err;
   }
   // A parked task's resume, by the task's number, and the run loop's
   // word that the task it resumed or started has parked again or ended.
@@ -798,7 +846,7 @@ export async function start(wasm, opts = {}) {
     }
     (imports[imp.module] ??= {})[imp.name] = have ?? (() => ERR.NOSYS);
   }
-  const instance = await WebAssembly.instantiate(module, imports);
+  const instance = await early(() => WebAssembly.instantiate(module, imports));
   memory = instance.exports.memory;
   exports = instance.exports;
   const ex = instance.exports;

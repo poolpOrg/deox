@@ -539,7 +539,9 @@ func (s *server) buildPackage(ctx context.Context, files map[string]string) (bui
 func (s *server) buildIn(ctx context.Context, dir, path string, strip []string) (built, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.opts.Timeout)
 	defer cancel()
-	cmd := s.command(ctx, "web", "-o", "out", path)
+	// One module, Asyncify's, which every browser runs: the playground
+	// serves app.wasm alone and builds once (deox web's -asyncify).
+	cmd := s.command(ctx, "web", "-asyncify", "-o", "out", path)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	for _, d := range strip {

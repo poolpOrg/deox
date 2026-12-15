@@ -100,7 +100,9 @@ func testWeb(t *testing.T, backend string) {
 	site := func(t *testing.T, src, name string) string {
 		t.Helper()
 		out := filepath.Join(dir, name)
-		if o, errs, code := cli(t, cache, dir, "", "web", "-backend="+backend, "-o", out, src); code != 0 {
+		// The Asyncify module alone: TestWebJSPI runs the JSPI one, and a
+		// page of both modules is the browser tests'.
+		if o, errs, code := cli(t, cache, dir, "", "web", "-asyncify", "-backend="+backend, "-o", out, src); code != 0 {
 			t.Fatalf("deox web %s: exit %d\n%s%s", name, code, o, errs)
 		}
 		for _, f := range []string{"app.wasm", "deox_host.js", "index.html"} {

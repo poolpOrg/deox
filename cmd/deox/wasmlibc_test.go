@@ -116,39 +116,63 @@ func TestWebPageBudget(t *testing.T) {
 		t.Skip("no binaryen, for Asyncify")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
+	// Each page is built as deox web builds it, with both modules, and
+	// measured as a browser downloads it: the site without the module
+	// the host does not pick, or that module alone (deox_host.js,
+	// runPicked).
+	built := map[string]string{}
 	for _, c := range []struct {
 		name, src string
 		budget    int
 		module    bool
-		flags     []string
+		skip      string // the module a browser of this kind does not load
 	}{
-		{"the std/ui benchmark's page", "testdata/uibench", uibenchPageBudget, false, nil},
-		{"examples/todo's module", "../../examples/todo", todoModuleBudget, true, nil},
-		{"the std/ui benchmark's page with -jspi", "testdata/uibench", uibenchJSPIPageBudget, false, []string{"-jspi"}},
-		{"examples/todo's module with -jspi", "../../examples/todo", todoJSPIModuleBudget, true, []string{"-jspi"}},
+		{"the std/ui benchmark's page", "testdata/uibench", uibenchPageBudget, false, "app.jspi.wasm"},
+		{"examples/todo's module", "../../examples/todo", todoModuleBudget, true, "app.jspi.wasm"},
+		{"the std/ui benchmark's page with JSPI", "testdata/uibench", uibenchJSPIPageBudget, false, "app.wasm"},
+		{"examples/todo's module with JSPI", "../../examples/todo", todoJSPIModuleBudget, true, "app.wasm"},
 	} {
 		src, err := filepath.Abs(c.src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := filepath.Join(dir, filepath.Base(c.src)+strings.Join(c.flags, ""))
-		args := append(append([]string{"web"}, c.flags...), "-o", out, src)
-		if o, errs, code := cli(t, cache, dir, "", args...); code != 0 {
-			t.Fatalf("deox web %s: exit %d\n%s%s", c.src, code, o, errs)
+		out, ok := built[c.src]
+		if !ok {
+			out = filepath.Join(dir, filepath.Base(c.src))
+			if o, errs, code := cli(t, cache, dir, "", "web", "-o", out, src); code != 0 {
+				t.Fatalf("deox web %s: exit %d\n%s%s", c.src, code, o, errs)
+			}
+			built[c.src] = out
 		}
-		measured := out
-		if c.module {
-			measured = filepath.Join(dir, "module"+strings.Join(c.flags, ""))
-			if err := os.MkdirAll(measured, 0o755); err != nil {
-				t.Fatal(err)
+		// What the browser downloads, copied apart: the site, or the
+		// module, without the other module.
+		measured := filepath.Join(dir, "measured-"+strings.ReplaceAll(c.name, " ", "-"))
+		keep := func(rel string) bool {
+			if rel == c.skip {
+				return false
 			}
-			b, err := os.ReadFile(filepath.Join(out, "app.wasm"))
+			return !c.module || rel == "app.wasm" || rel == "app.jspi.wasm"
+		}
+		err = filepath.WalkDir(out, func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(out, p)
+			if !keep(filepath.ToSlash(rel)) {
+				return nil
+			}
+			b, err := os.ReadFile(p)
 			if err != nil {
-				t.Fatal(err)
+				return err
 			}
-			if err := os.WriteFile(filepath.Join(measured, "app.wasm"), b, 0o644); err != nil {
-				t.Fatal(err)
+			to := filepath.Join(measured, rel)
+			if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+				return err
 			}
+			return os.WriteFile(to, b, 0o644)
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 		_, gz := siteSize(t, measured)
 		t.Logf("%s: %d bytes gzipped, budget %d", c.name, gz, c.budget)
