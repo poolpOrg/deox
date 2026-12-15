@@ -603,7 +603,7 @@ the plaintext in freed heap blocks.
 | a channel dropped unread | none | Flows chan_drop: returned, the freed heap | Flows chan_drop_cipher: returned | none |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
-| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; returned through an `@export` or a callback: export_ret, callback_ret; returned by an `extern`: extern_ret (#1811) | (not representable in C) | |
+| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export, array, slice, export_array, export_slice: returned, live; returned through an `@export` or a callback: export_ret, callback_ret; returned by an `extern`: extern_ret (#1811) | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 | made, called for or read in a gpu kernel's code | refused at check time (#1636) | refused | refused | refused |
 
@@ -1891,6 +1891,28 @@ Each step stands alone, with its own test:
     A builtin and the LLVM backend's C bridges take theirs by value as
     well, and the LLVM backend's own functions are as before (step 12's
     price).
+
+    The explicit trust boundary remains an `unsafe` foreign call or an
+    `@export` declaration; there is no additional secret opt-in marker.
+    `Secret[T]` retains the C representation of `T`. A borrowed
+    `[]Secret[T]` or `*Secret[T]` preserves its element type on the deox
+    side, but does not transfer ownership or make C wipe the payload.
+    C must keep its own copies and timing safe. A secret cannot be
+    passed to a public scalar parameter without `declassify`, nor may
+    its pointer be erased with `ffi.as_void`. Exported globals retain
+    their storage lifetime: exporting one does not give it per-call
+    cleanup. These checker rules are separate from the C archive
+    header generator, which refuses slices, tuples and plain structs
+    it cannot spell (SPEC §9).
+
+    `TestSecretForeignSignatures` holds that policy, and
+    `TestSecretForeignBoundary` also exercises fixed secret arrays and
+    borrowed slices in both directions. Each C fixture wipes the
+    storage it owns; the borrowed buffer is wiped by its owner. Scalar
+    initialization runs in a separate frame, as in the struct probes:
+    scalar temporaries are scrubbed with their frame, not individually
+    at lexical scope exit. The probes check recognized words, not all
+    possible copies, registers or foreign allocations.
 
     *Corrected on 2026-12-14 (#1793).* This said that only a `@c`
     struct could hold a secret there and that only the scrub reached

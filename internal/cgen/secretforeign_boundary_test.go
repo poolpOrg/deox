@@ -139,13 +139,69 @@ fn cb_take(k: CK) -> u64 => x_keys(k)
     return (bad, scan(b))
 }
 
+extern "c" fn c_words(k: [60]Secret[u64]) -> u64
+extern "c" fn c_slice(k: []Secret[u64]) -> u64
+extern "c" fn c_array_drive(b: u64) -> u64
+extern "c" fn c_slice_drive(b: u64) -> u64
+
+@export("sb_boundary_array") fn x_array(k: [60]Secret[u64]) -> u64 {
+    let mut bad: u64 = 0
+    for i in 1..60 { bad += (declassify(k[i] ^ (k[0] | (i as u64))) != 0) as u64 }
+    return bad
+}
+
+@export("sb_boundary_slice") fn x_slice(k: []Secret[u64]) -> u64 {
+    let mut bad: u64 = 0
+    for i in 1..k.len() { bad += (declassify(k[i] ^ (k[0] | (i as u64))) != 0) as u64 }
+    return bad
+}
+
+// Populate in a separate frame, as ck does for the struct stages.
+// A scalar assignment temporary is scrubbed with its frame, not at
+// lexical scope exit; it must not be mistaken for an ABI array copy.
+@noinline fn words(b: u64) -> [60]Secret[u64] {
+    let mut k = [60]Secret[u64]{}
+    for i in 0..60 { k[i] = b | (i as u64) }
+    return k
+}
+
+@noinline fn array_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let k = words(b)
+        unsafe { bad = c_words(k) as int }
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn slice_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let k = words(b)
+        unsafe { bad = c_slice(k[..]) as int }
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn export_array_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    unsafe { bad = c_array_drive(b) as int }
+    return (bad, scan(b))
+}
+
+@noinline fn export_slice_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    unsafe { bad = c_slice_drive(b) as int }
+    return (bad, scan(b))
+}
+
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     let mut z = ck(0)
     discard note(&z)
     discard left(0 as u64)
-    let names = ["by_value", "by_pointer", "scalar", "export", "export_ret", "callback_ret", "extern_ret", "export_scalar_ret", "extern_scalar_ret", "callback_arg"]
-    for k in 0..10 {
+    let names = ["by_value", "by_pointer", "scalar", "export", "export_ret", "callback_ret", "extern_ret", "export_scalar_ret", "extern_scalar_ret", "callback_arg", "array", "slice", "export_array", "export_slice"]
+    for k in 0..14 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (bad, live) = match k {
             0 => by_value_stage(bk)
@@ -157,7 +213,11 @@ fn main() {
             6 => extern_ret_stage(bk)
             7 => export_scalar_ret_stage(bk)
             8 => extern_scalar_ret_stage(bk)
-            _ => callback_arg_stage(bk)
+            9 => callback_arg_stage(bk)
+            10 => array_stage(bk)
+            11 => slice_stage(bk)
+            12 => export_array_stage(bk)
+            _ => export_slice_stage(bk)
         }
         let r = scan(bk)
         println(f"{names[k]} wrong {bad} at {live / 1000000} {live / 1000 % 1000} {live % 1000} returned {r / 1000000} {r / 1000 % 1000} {r % 1000}")
@@ -230,6 +290,32 @@ dx_u64 c_cb(dxt_fn_u64_to_CK_fp f, dx_u64 b) {
 	sb_boundary_wipe(&k, sizeof k);
 	return n;
 }
+
+dx_u64 c_words(dxt_arr60_u64 k) {
+    dx_u64 bad = 0;
+    for (int i = 1; i < 60; i++) bad += (k.a[i] ^ (k.a[0] | (dx_u64)i)) != 0;
+    sb_boundary_wipe(&k, sizeof k);
+    return bad;
+}
+dx_u64 c_slice(dxt_slice_Secret_u64 k) {
+    dx_u64 bad = k.len != 60;
+    for (int i = 1; i < 60; i++) bad += (k.ptr[i] ^ (k.ptr[0] | (dx_u64)i)) != 0;
+    return bad;
+}
+dx_u64 c_array_drive(dx_u64 b) {
+    dxt_arr60_u64 k;
+    for (int i = 0; i < 60; i++) k.a[i] = b | (dx_u64)i;
+    dx_u64 bad = sb_boundary_array(k);
+    sb_boundary_wipe(&k, sizeof k);
+    return bad;
+}
+dx_u64 c_slice_drive(dx_u64 b) {
+    dxt_arr60_u64 k;
+    for (int i = 0; i < 60; i++) k.a[i] = b | (dx_u64)i;
+    dx_u64 bad = sb_boundary_slice((dxt_slice_Secret_u64){k.a, 60});
+    sb_boundary_wipe(&k, sizeof k);
+    return bad;
+}
 `
 
 // TestSecretForeignBoundary holds what a key leaves on the deox side of
@@ -287,8 +373,8 @@ func TestSecretForeignBoundary(t *testing.T) {
 				t.Errorf("%s: %s: once returned, %s of the key's words in the live frames, %s in the dead stack and %s elsewhere", t.Name(), m[1], m[6], m[7], m[8])
 			}
 		}
-		if seen != 10 {
-			t.Fatalf("%d lines of 10:\n%s", seen, out)
+		if seen != 14 {
+			t.Fatalf("%d lines of 14:\n%s", seen, out)
 		}
 	}
 	for _, level := range []string{"-O0", "-O2"} {

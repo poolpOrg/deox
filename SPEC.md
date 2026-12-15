@@ -2147,7 +2147,15 @@ the rules constant-time code is written by (docs/secrets.md):
   as the integer it holds, its comparisons as masks, and `declassify`
   and `subtle.barrier` give their argument: a constant computed by
   arithmetic over secrets is a constant.
-- A foreign declaration (§9) may take and return pointers to secrets,
+- Secret-bearing foreign calls keep the existing `unsafe` boundary
+  (§9), and exports use `@export`; no additional secret opt-in marker
+  is required. A foreign declaration may take and return `Secret[T]`
+  scalars, fixed arrays of secrets and trivial `@c` structs with
+  `@secret` fields by value. Borrowed slices and pointers preserve
+  their secret element type; borrowing does not transfer ownership or
+  promise cleanup by C. The generated C header has the narrower type
+  restrictions in §9, including refusing slices at library build time.
+  A foreign declaration may also take and return pointers to secrets,
   `*Secret[u8]`, and the C behind it is trusted to keep the rules as
   its signature is trusted. A pointer to secrets is not given where a
   pointer to public data is wanted, and `ffi.as_void` of one is an

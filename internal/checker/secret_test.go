@@ -206,3 +206,44 @@ func TestSecretsPoly1305(t *testing.T) {
 		})
 	}
 }
+
+// The C boundary already opts into foreign trust through unsafe calls
+// and exported symbols. Secret types do not require a second marker.
+func TestSecretForeignSignatures(t *testing.T) {
+	const head = `@c struct Key { @secret bytes: [32]u8 }
+extern "c" fn scalar(x: Secret[u64]) -> Secret[u64]
+extern "c" fn array(x: [32]Secret[u8]) -> [32]Secret[u8]
+extern "c" fn key(x: Key) -> Key
+extern "c" fn view(x: []Secret[u8])
+extern "c" fn plain(x: u64)
+@export("secret_scalar") fn out_scalar(x: Secret[u64]) -> Secret[u64] => x
+@export("secret_array") fn out_array(x: [32]Secret[u8]) -> [32]Secret[u8] => x
+@export("secret_key") fn out_key(x: Key) -> Key => x
+@export("secret_view") fn out_view(x: []Secret[u8]) { }
+@export("secret_global") let global_key: Secret[u64] = 7
+fn f(s: Secret[u64], a: [32]Secret[u8], k: Key) {
+`
+	for _, tc := range []struct{ name, body, want string }{
+		{"typed calls", `unsafe {
+            let x: Secret[u64] = scalar(s)
+            let y: [32]Secret[u8] = array(a)
+            let z: Key = key(k)
+            view(a[..])
+        }`, ""},
+		{"unsafe required", `discard scalar(s)`, "unsafe"},
+		{"public scalar refused", `unsafe { plain(s) }`, "declassify"},
+		{"explicit declassification", `unsafe { plain(declassify(s)) }`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := Check(Config{StdRoot: stdRoot}, "foreign.dx", []byte(head+tc.body+"\n}"))
+			var msgs []string
+			for _, e := range errs {
+				msgs = append(msgs, e.Msg)
+			}
+			got := strings.Join(msgs, "\n")
+			if tc.want == "" && len(errs) != 0 || tc.want != "" && (len(errs) != 1 || !strings.Contains(got, tc.want)) {
+				t.Fatalf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
