@@ -1,0 +1,5 @@
+// A duplicate cannot replace the generic type used by the inferred literal.
+struct Node[K] { k: K }  // ERROR "Node is also declared"
+fn make(k: int) -> Node[int] => Node{ k: k }
+struct Node { n: int }  // ERROR "Node is already declared"
+fn main() { }
