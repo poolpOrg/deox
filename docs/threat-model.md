@@ -394,7 +394,7 @@ By promise, the timing tests in the table. Beyond them, by kind:
   secret (#608 step 12, part 9): every kernel now marks the stack, and
   the scrub reaches its frame.
   `TestAesGcmFrames` (internal/testrun) holds every build to this on
-  amd64; on arm64 it logs its rows without asserting them.
+  amd64 and macOS arm64; Linux arm64 still logs its rows.
   With clang 23.1 as the C compiler, the C backend's fast build, which
   `deox test` and `deox run` make, left 1 piece of the round keys, 4 of
   H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
