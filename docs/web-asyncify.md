@@ -173,8 +173,9 @@ Not built. The steps first written here (count, prove each helper from
 `Info.Effects`, write the list, measure) rested on the proof the
 section above takes back. What is left of proposal 1 is one of two
 designs, each its own: a per-site target analysis in the compiler
-("What a sound list would need"), or a second module with JSPI. Neither
-is started. `@noblock` on std/ui's and std/dom's function types and
+("What a sound list would need"), or a second module with JSPI. The
+second is #1810 (`deox web` writes `app.jspi.wasm` beside `app.wasm`);
+the first is not started. `@noblock` on std/ui's and std/dom's function types and
 interface methods would help either; it is the syntax lane's to weigh.
 
 ## Open questions
