@@ -27,10 +27,34 @@ fn residue_base() -> u64 => BASE
     return acc
 }
 
+// A value with a drop that holds a key of its own, the base with 65 to
+// 96: with cleanups, its drop runs under the panic, as a pad, below
+// where the panic was; a function that holds a secret, it marks the
+// stack and scrubs it when it returns.
+struct Vault {
+    @secret
+    k: [32]u64
+}
+
+fn (v: own Vault) drop() {
+    let mut acc: u64 = 0
+    for i in 0..32 { acc = acc ^ v.k[i] }
+    if acc == 1 { println("never") }
+}
+
+@noinline fn vault() -> Vault {
+    let mut v = Vault{ k: [32]u64{} }
+    for i in 0..32 { v.k[i] = BASE | ((i + 65) as u64) }
+    return v
+}
+
 @noinline fn holder() -> u64 {
+    let v = vault()
     let mut k: [32]Secret[u64] = [32]Secret[u64]{}
     for i in 0..32 { k[i] = (BASE | ((i + 1) as u64)) as Secret[u64] }
-    return boom(mix(k) | k[7])
+    let r = boom(mix(k) | k[7])
+    drop(v)
+    return r
 }
 
 fn main() {

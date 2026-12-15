@@ -178,22 +178,35 @@ at once, every frame left as the panic found it. It is the host's
 choice, made once for the build like `-mgeneral-regs-only`, and not
 the program's: the same code runs either way.
 
-**A host that goes on after a panic** (a longjmp out of
-`dx_host_panic`, or a return to a scheduler) calls `dx_panic_scrub()`
-first thing where control comes back, from that frame. The functions
-the panic left never returned: neither their stack scrub (docs/secrets.md,
-step 11) nor the wipe of a secret local at the end of its scope ran, so
-their frames, now dead stack below the host's, keep what they held.
+**A host that goes on after a panic on the stack that panicked** (a
+longjmp out of `dx_host_panic`) calls `dx_panic_scrub()` first thing
+where control comes back, from that frame. The functions the panic left
+never returned: neither their stack scrub (docs/secrets.md, step 11)
+nor the wipe of a secret local at the end of its scope ran, so their
+frames, now dead stack below the host's, keep what they held.
 `dx_panic_scrub` zeroes the stack from the caller's frame down to where
 the panic was (the panic records it), less the scrub's slack, and the
-registers, with cleanups run or not. A host that does not call it is
-left with them: on 2026-12-14, before the call existed, a holder that
-panicked with a 32-word key in its frame left all 32 words below the
-host, on both backends, with cleanups or without (#1792).
-`TestFreestanding` holds it: testdata/freestanding/panicscan.dx panics
-under such a holder, and its host, once it has called `dx_panic_scrub`,
-finds none of the key below its frame, and finds the control it leaves
-there.
+registers, with cleanups run or not. A cleanup that holds a secret
+scrubs its own frames as it returns, so the depth the panic recorded is
+enough.
+
+It knows the stack by its limit: `dx_stack_limit` must be set and be the
+one the panic began on, so a context switch first makes it refuse. It
+returns 1 when it zeroed, 0 when no panic was pending, and -1, having
+written nothing, when the limit names another stack or none; the
+record is kept for a call from the right one. **A host that resumes on
+another stack** (a scheduler on a stack of its own) cannot reach the
+panicked one from there, and wipes or discards that stack itself.
+
+A host that does not call it is left with the panic's frames: on
+2026-12-14, before the call existed, a holder that panicked with a
+32-word key in its frame left all 32 words below the host, on both
+backends, with cleanups or without (#1792). `TestFreestanding` holds it:
+testdata/freestanding/panicscan.dx panics under such a holder, with a
+value whose drop holds a key of its own; its host calls
+`dx_panic_scrub` first with another stack's limit (-1, the key still
+there), then on its own stack, and finds none of either key below its
+frame, and the control it plants deeper than the key lay.
 
 ## Stacks
 

@@ -1639,31 +1639,39 @@ __attribute__((noinline)) void dx_scrub_leave(uintptr_t outer) {
 
 #ifdef DX_FREESTANDING
 /* How deep the stack was where the last panic began, its stack pointer
- * or, deeper, the scrub's mark it found: recorded by dx_unwind before it
- * clears the mark, for dx_panic_scrub. 0 when no panic is pending. */
+ * or, deeper, the scrub's mark it found, and the limit of the stack it
+ * began on: recorded by dx_unwind before it clears the mark, for
+ * dx_panic_scrub. 0 when no panic is pending. */
 uintptr_t dx_panic_low;
+uintptr_t dx_panic_limit;
 
-/* For a host that goes on after a panic (deox_free.h): zeroes the stack
- * from the caller's frame down to where the panic was, less the slack
- * the scrub keeps, as the scrub of the functions the panic left would
- * have. Those never returned, so neither their scrub nor the wipe of a
- * local at the end of its scope ran, and they kept whatever secret they
- * held (#1792). The registers too, as at a scrub. Called once, first
- * thing where the host regains control: below that, everything is the
- * panic's dead frames. */
-__attribute__((noinline)) void dx_panic_scrub(void) {
-	uintptr_t low = dx_panic_low;
-	dx_panic_low = 0;
-	if (low == 0) return;
+/* For a host that goes on after a panic on the stack that panicked
+ * (deox_free.h): zeroes the stack from the caller's frame down to where
+ * the panic was, less the slack the scrub keeps, and the registers, as
+ * the scrub of the functions the panic left would have. Those never
+ * returned, so neither their scrub nor the wipe of a local at the end
+ * of its scope ran, and they kept whatever secret they held (#1792).
+ *
+ * The stack is known by its limit (dx_stack_limit): only where it is
+ * set and is the one the panic began on is the recorded depth this
+ * stack's. Elsewhere, a host that resumed on another stack, or one that
+ * set no limit, nothing is written, since the memory between the two
+ * stacks may be another's: it returns -1, and that host wipes or
+ * discards the panicked stack itself, and the record is kept for a call
+ * from the right one. 1 when it zeroed, 0 when no panic was pending. */
+__attribute__((noinline)) int dx_panic_scrub(void) {
+	uintptr_t low = dx_panic_low, limit = dx_panic_limit;
+	if (low == 0) return 0;
 	uintptr_t sp = DX_SP();
+	/* Kept for a call from the right stack. */
+	if (dx_stack_limit == 0 || dx_stack_limit != limit || low >= sp || low < limit) return -1;
+	dx_panic_low = 0;
+	dx_panic_limit = 0;
 	uintptr_t floor = dx_scrub_floor(sp);
-	if (low >= sp || low < floor || sp - low > ((uintptr_t)1 << 30)) {
-		/* Not of this stack: the host went on on another one. */
-		low = sp - floor > DX_SCRUB_FALLBACK ? sp - DX_SCRUB_FALLBACK : floor;
-	}
 	low = low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor;
 	dx_scrub_regs();
 	dx_scrub_below(low);
+	return 1;
 }
 #endif
 

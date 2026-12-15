@@ -302,21 +302,35 @@ func TestFreestanding(t *testing.T) {
 				}
 				if c.name == "no-cleanup" || c.name == runtime.GOARCH {
 					// A host that goes on after a panic under a holder, with
-					// cleanups and without (#1792): once it has called
-					// dx_panic_scrub, none of the key the holder's frame held
-					// is left below it, and the control after_panic leaves is
-					// seen where it reads. Without the scrub, all 32 words
-					// were there.
+					// cleanups and without (#1792). dx_panic_scrub called with
+					// another stack's limit writes nothing: the key's 32 words
+					// are all still there. Called on the panicked stack, none
+					// of the key, nor of the vault whose drop ran as a pad, is
+					// left below the host, and the control it plants, at least
+					// as deep as the key lay, is seen.
 					out, err := build(panicScan, c.name+"-panicscan", hooks)
+					before := regexp.MustCompile(`host: residue after it (\d+), the deepest (\d+) bytes down; vault (\d+)\n`).FindStringSubmatch(out)
+					after := regexp.MustCompile(`host: residue (\d+), vault (\d+)\n`).FindStringSubmatch(out)
+					control := regexp.MustCompile(`host: control (\d+), the deepest (\d+) bytes down\n`).FindStringSubmatch(out)
 					switch {
 					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
 						t.Logf("panicscan.dx: %s", strings.TrimSpace(out))
-					case err != nil || !strings.Contains(out, "host: panic: boom, with a key held above\n"):
+					case err != nil || !strings.Contains(out, "host: panic: boom, with a key held above\n") || before == nil || after == nil || control == nil:
 						t.Errorf("panicscan.dx ended with %v and printed:\n%s", err, out)
-					case !strings.Contains(out, "host: residue 0\n"):
-						t.Errorf("panicscan.dx: words of the key are left below a host that went on after the panic and called dx_panic_scrub:\n%s", out)
-					case !regexp.MustCompile(`host: control [1-9]`).MatchString(out):
-						t.Errorf("panicscan.dx: the control's words are not seen, so the count reads nothing:\n%s", out)
+					case !strings.Contains(out, "host: another stack refused\n") || before[1] != "32":
+						// Called with another stack's limit, it writes nothing
+						// and keeps the record: the key is still all there.
+						t.Errorf("panicscan.dx: dx_panic_scrub from another stack was not refused, or wrote:\n%s", out)
+					case !strings.Contains(out, "host: scrubbed\n") || after[1] != "0" || after[2] != "0":
+						t.Errorf("panicscan.dx: words of the key or the vault are left below a host that went on and called dx_panic_scrub:\n%s", out)
+					case control[1] != "32":
+						t.Errorf("panicscan.dx: the control's words are not all seen, so the count does not read there:\n%s", out)
+					default:
+						keyDeep, _ := strconv.Atoi(before[2])
+						ctlDeep, _ := strconv.Atoi(control[2])
+						if ctlDeep < keyDeep {
+							t.Errorf("panicscan.dx: the control lies %d bytes down, above the key's deepest word at %d:\n%s", ctlDeep, keyDeep, out)
+						}
 					}
 				}
 				if c.name == "no-cleanup" {
