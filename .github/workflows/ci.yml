@@ -209,7 +209,7 @@ jobs:
           # When the parent cannot be read, BEFORE is empty, which
           # ci-changes.sh takes as "not known" and runs every job.
           if [ "$EVENT" = pull_request ]; then
-            BEFORE=$(git rev-parse "$AFTER^1" 2> /dev/null) || BEFORE=
+            BEFORE=$(git rev-parse -q --verify "$AFTER^1") || BEFORE=
           fi
           # Under a merge queue the full tier runs once per merge group,
           # and the queue's push to main carries the tree that group's
@@ -481,7 +481,7 @@ jobs:
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           else
             # An unreadable parent is "" here: frontend=unknown, which runs it.
-            scripts/ci-changes.sh --frontend "$(git rev-parse "$AFTER^1" 2> /dev/null)" "$AFTER" >> "$GITHUB_OUTPUT"
+            scripts/ci-changes.sh --frontend "$(git rev-parse -q --verify "$AFTER^1")" "$AFTER" >> "$GITHUB_OUTPUT"
           fi
       - if: ${{ steps.changes.outputs.frontend != 'false' }}
         uses: ./.github/actions/go
