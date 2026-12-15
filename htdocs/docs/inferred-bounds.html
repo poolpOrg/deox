@@ -60,14 +60,13 @@ round a loop, a <code>let mut</code> of a <code>T</code> read in place), <code>e
 (<code>==</code>, <code>!=</code>), <code>ordered</code> (<code>&lt;</code> and its kin), <code>ring</code> and <code>field</code> (the
 arithmetic operators, <code>+=</code> and its kin, unary <code>-</code>, <code>T.zero()</code> and
 <code>T.one()</code>), <code>numeric</code> (a default value, an integer constant given as
-a <code>T</code>, a conversion to or from a <code>T</code>), <code>floating</code> (a float constant
-given as a <code>T</code>), <code>formattable</code>
+a <code>T</code> or beside one in an operator, a conversion to or from a <code>T</code>),
+<code>floating</code> (a float constant given as a <code>T</code> or beside one),
+<code>formattable</code>
 (an f-string), <code>shareable</code> (a channel's element, a task's capture or
 argument), and whatever a callee's own bounds ask of an argument,
-<code>hashable</code> among them, passed on with the callee named. A constant
-beside a <code>T</code> in <code>x * 2</code> asks nothing, since no bound takes one there
-(a written <code>numeric</code> neither), nor does <code>%</code>, which no bound gives a
-<code>T</code>. The effect markers (<code>noblock</code>, <code>noalloc</code>, <code>nopanic</code>, <code>realtime</code>)
+<code>hashable</code> among them, passed on with the callee named. <code>%</code> asks
+nothing, since no bound gives a <code>T</code> one. The effect markers (<code>noblock</code>, <code>noalloc</code>, <code>nopanic</code>, <code>realtime</code>)
 are learned in the effect pass, from the function's own effect
 attribute: a body whose own operation on a <code>T</code> or a call of its <code>F</code>
 breaks the effect it promises asks that effect's marker of it, and a
@@ -253,7 +252,9 @@ of the declaration alone; a method that asks more narrows the
 method, as today. (B) A type always writes its bounds.</li>
 </ul>
 </li>
-<li>**<code>numeric</code> and <code>floating</code>**, 85 of std's 108. They are written
+<li>**<code>numeric</code> and <code>floating</code>**, 85 of std's 108. *Decided (A); a
+constant beside a <code>T</code> in an operator, <code>x * 2</code>, too (Q4b,
+2026-12-14: ok/err constbeside.dx).* They are written
 today where the body calls <code>math</code> functions on a <code>T</code> or uses a
 literal as a <code>T</code>. A callee's bound is passed on already; a literal
 used as a <code>T</code> (<code>x * 2</code>, <code>0.5 * x</code>) is not a need yet. Infer
