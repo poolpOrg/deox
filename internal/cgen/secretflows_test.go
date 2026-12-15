@@ -525,17 +525,16 @@ func TestSecretFlows(t *testing.T) {
 	// an old one, returned through a closure, received in a select with
 	// a timeout arm, and a channel dropped with its values unread (a
 	// Words's, whose buffer's wipe alone takes it: 117 words in the
-	// freed heap without it) leave nothing live, and are held. Three
-	// leave the whole key live under C, and are logged until their fix:
-	//   - field, at -O0 and -O2 (gcc), -O0 (clang): the compound
-	//     literal of the Outer, a temporary the struct literal copies
-	//     into o and does not wipe;
-	//   - tuple_drop, at the same levels: the destructuring's copy of
-	//     the tuple (d), whose element moves to c, not wiped;
-	//   - cipher_value, at -O2 (gcc): the result's r_ of the named
-	//     function's by-value wrapper, inlined into the stage through
-	//     the fn value's thunk.
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true, "assign_drop": true, "cipher_closure_ret": true, "select_timeout": true, "chan_drop": true, "chan_drop_cipher": true}
+	// freed heap without it) left nothing live. Three left the whole key
+	// live under C until #1796 wiped them, and are held too:
+	//   - field, at -O0 and -O2 (gcc), -O0 (clang): the temporary of the
+	//     Outer's struct literal, copied into o (ownedTemp);
+	//   - tuple_drop, at the same levels: the let pattern's copy of the
+	//     tuple, whose parts move into c and n;
+	//   - cipher_value, at -O2 (gcc): the r_ of mk's by-value wrapper,
+	//     which gcc inlined into the stage through the fn value's thunk,
+	//     now not inlined (plainThunk).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true, "assign_drop": true, "cipher_closure_ret": true, "select_timeout": true, "chan_drop": true, "chan_drop_cipher": true, "field": true, "tuple_drop": true, "cipher_value": true}
 	heldAtO2 := map[string]bool{"cipher_iface": true, "closure_arg": true}
 	const stages = 26
 	check := func(t *testing.T, bin string) {

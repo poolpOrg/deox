@@ -581,7 +581,7 @@ the plaintext in freed heap blocks.
 | moved | none | (a copy) | MoveLeavesNothing, eight moves: returned, live, source | MoveLeavesNothing option: returned, live, source |
 | lent, a borrow bound by let | none | LentLets keys, array: returned, live | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
 | returned | none | ResultSlot, eleven shapes: returned, live | MoveLeavesNothing return: returned, live | ResultSlot or, try, iflet: returned, live |
-| returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | Flows cipher_closure_ret: returned, live; cipher_value: returned, logged (#1796) | none |
+| returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | Flows cipher_closure_ret, cipher_value: returned, live | none |
 | a user enum's payload | none | Flows enum: live | none | none |
 | passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: live |
 | passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: live |
@@ -597,9 +597,9 @@ the plaintext in freed heap blocks.
 | an interface method | none | Flows iface: live | Flows cipher_iface: live at -O2 | none |
 | a generic at the type | none | Flows generic: live | GenericWipes: the wipe log | none |
 | a List, a Map | none | CellsWiped list: returned; CollectionWipes: the wipe log | MoveLeavesNothing list, LentLets map: returned, live | none |
-| a tuple | none | ResultSlot tuple: returned, live | Flows tuple_drop: returned, logged (#1796) | none |
+| a tuple | none | ResultSlot tuple: returned, live | Flows tuple_drop: returned, live | none |
 | an array element | none | BoxMoves index: returned; live under C | none | none |
-| a struct field | none | Flows field: returned, logged (#1796) | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
+| a struct field | none | Flows field: returned, live | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a channel dropped unread | none | Flows chan_drop: returned, the freed heap | Flows chan_drop_cipher: returned | none |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
@@ -620,10 +620,11 @@ method's argument (C) or its result's slot passed on as one (LLVM)
 until #1762, and under C an Option passed to a function (gcc 16), a
 closure's argument and a generic (clang 23) until #1725's fourth group;
 all are held now. The cells measured on 2026-12-15 (#1796) leave
-nothing once returned; three leave the whole key live under C until
-their fix: a struct literal's temporary (field), a tuple's
-destructuring copy (tuple_drop), and the result of a named function's
-by-value wrapper inlined through a fn value (cipher_value, gcc -O2).
+nothing once returned; three left the whole key live under C until
+#1796: a struct literal's temporary of a trivial aggregate of secrets
+(field), a tuple let pattern's copy of a value with a drop
+(tuple_drop), and the result of a named function's by-value wrapper,
+which gcc inlined through a fn value (cipher_value, at -O2); held now.
 Still logged: the scalar flows, under one rule: a
 Secret of a number is not wiped copy by copy; its frame is, by the
 scrub, once the function returns, which every one of these tests

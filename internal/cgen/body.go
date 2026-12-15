@@ -871,6 +871,13 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		} else {
 			g.declLocal(cv, val)
 		}
+		if wipesLocal(t) && isLiteral(s.Value) && literalTempC.MatchString(val) {
+			// A let of a literal of a trivial aggregate of secrets: the
+			// variable is wiped where its scope ends, and the literal's
+			// temporary it was copied from, kept whole in the live
+			// frame under C (a struct literal's, #1796), at once.
+			g.w("dx_ct_wipe(&%s, sizeof %s);", val, val)
+		}
 		if fallback != "" && !cv.owned && !cv.ptr {
 			g.dropFallback(cv, fallback)
 		}
@@ -887,11 +894,14 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		val := g.genExpr(s.Value, owned)
 		tmp := g.tmp("d")
 		g.w("%s %s = %s;", g.cType(t), tmp, val)
-		if !owned || isTrivial(t) {
+		if !owned || isTrivial(t) || wipesMoveSource(t) {
 			// A copy nothing drops: of what is lent, or of a value
 			// with nothing to drop, a call's tuple of secrets among
 			// them, which the bindings copy their parts out of. Wiped
-			// where the scope ends (#1623, #1624).
+			// where the scope ends (#1623, #1624). So is the copy of
+			// an owned value with a drop, whose parts move into the
+			// bindings and whose bytes stayed whole in the live frame
+			// under C (#1796).
 			g.addLentWipe(tmp, t)
 		}
 		g.bindPattern(p, t, tmp, owned)
@@ -901,6 +911,44 @@ func (g *Gen) genLet(s *ast.LetStmt) {
 		g.unsupported("this let pattern")
 	}
 }
+
+// isLiteral reports whether e is a struct, tuple or array literal,
+// whose value genExpr builds in a temporary (ownedTemp), with a value
+// in it that is not a constant: a zero array's or a literal of
+// constants' temporary holds no secret to wipe.
+func isLiteral(e ast.Expr) bool {
+	var elems []ast.Expr
+	switch x := unparen(e).(type) {
+	case *ast.StructLit:
+		if x.Fill != nil {
+			return true
+		}
+		for _, f := range x.Fields {
+			elems = append(elems, f.Value)
+		}
+	case *ast.TupleLit:
+		elems = x.Elems
+	case *ast.ArrayLit:
+		elems = x.Elems
+	default:
+		return false
+	}
+	for _, el := range elems {
+		switch y := unparen(el).(type) {
+		case *ast.BasicLit:
+		case *ast.StructLit, *ast.TupleLit, *ast.ArrayLit:
+			if isLiteral(y) {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// literalTempC is the C name of ownedTemp's temporary.
+var literalTempC = regexp.MustCompile(`^t[0-9]+$`)
 
 // structFieldType is the type of a named field of the struct type t.
 func (g *Gen) structFieldType(t types.Type, name string) types.Type {
@@ -2984,6 +3032,15 @@ func (g *Gen) plainThunk(inst *fnInst, f *types.Func, sig *types.Signature, stat
 	linkage := "static "
 	if !static {
 		linkage = ""
+	}
+	if r := sig.Result; r != nil && g.resultByPtr(inst) {
+		// A result that holds a secret comes back through the by-value
+		// wrapper's r_ (entryV), which a C compiler that sees through
+		// the fn value inlines into the caller: gcc 16 at -O2 left the
+		// whole result there, in the live frame, beside the caller's
+		// own wiped copy (#1796). Not inlined, the copy is in the
+		// thunk's frame, which the caller's scrub takes.
+		linkage += "__attribute__((noinline)) "
 	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", linkage, rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { (void)env; %s%s(%s); }\n", linkage, rt, name, strings.Join(params, ", "), ret, g.entryV(inst), strings.Join(args, ", "))

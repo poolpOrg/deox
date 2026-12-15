@@ -559,23 +559,30 @@ func TestSecretWipe(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
-	// Each function, and the wipes the exits of its scopes make.
+	// Each function, and the wipes the exits of its scopes make; and,
+	// in the C backend's code, the wipe of the temporary a let of a
+	// literal that holds a value copies from, at once (#1796).
 	want := []struct {
 		fn    string
 		wipes int
+		lits  int
 	}{
-		{"block", 1}, {"returns", 2}, {"tried", 2}, {"loop_", 3}, {"later", 1}, {"none", 0},
+		{"block", 1, 1}, {"returns", 2, 1}, {"tried", 2, 0}, {"loop_", 3, 1}, {"later", 1, 0}, {"none", 0, 0},
 	}
 	const out = "5 6 1 4 -1 2 8 1 19 2 7\n"
-	count := func(t *testing.T, unit, prefix, call string) {
+	count := func(t *testing.T, unit, prefix, call string, lits bool) {
 		for _, w := range want {
 			text := bodyText(unit, prefix+w.fn)
 			if text == "" {
 				t.Errorf("%s%s is not in the code made", prefix, w.fn)
 				continue
 			}
-			if n := strings.Count(text, call); n != w.wipes {
-				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, w.wipes, text)
+			n, wipes := strings.Count(text, call), w.wipes
+			if lits {
+				wipes += w.lits
+			}
+			if n != wipes {
+				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, wipes, text)
 			}
 		}
 	}
@@ -603,7 +610,7 @@ func TestSecretWipe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count(t, c, "dxe_main_f_", "dx_ct_wipe(&")
+		count(t, c, "dxe_main_f_", "dx_ct_wipe(&", true)
 		containers(t, c, "dx_list_grow_wipe((dx_list_raw *)")
 		run(t, compileC(t, c, Links(info)...))
 	})
@@ -616,7 +623,7 @@ func TestSecretWipe(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		count(t, ll, "@ll_dxe_main_f_", "i1 true)")
+		count(t, ll, "@ll_dxe_main_f_", "i1 true)", false)
 		containers(t, bc)
 		if !strings.Contains(ll, "call void @dx_list_grow_wipe(") {
 			t.Errorf("the IR's push does not grow by dx_list_grow_wipe")
