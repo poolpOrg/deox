@@ -555,15 +555,8 @@ jobs:
         env:
           DEOX_WEB_SITE: ${{ runner.temp }}/web-site
           DEOX_SAFARI_DRIVER: /usr/bin/safaridriver
-        # TestUITodoServedBrowser builds its own site with deox web
-        # instead of taking DEOX_WEB_SITE, and asks first for the
-        # WebAssembly toolchain (wasmtime, wasi-libc, clang for wasm32,
-        # binaryen), which this macOS runner has not: it skips ("no
-        # wasmtime") and shows no safari subtest, so it is left out here
-        # until it runs from DEOX_WEB_SITE or the runner has the
-        # toolchain (main red, 13 December).
         run: |
-          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test' | grep -vx 'TestUITodoServedBrowser')
+          tests=$(go test ./cmd/deox -list '^(TestWebBrowser|TestUI[A-Za-z]*Browser|TestTodoBrowser|TestWebSocketBrowser)$' | grep '^Test')
           [ -n "$tests" ]
           go test ./cmd/deox -run "^($(echo $tests | tr ' ' '|'))\$/^safari\$" -count=1 -v 2>&1 | tee safari.log
           for t in $tests; do
