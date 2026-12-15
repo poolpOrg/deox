@@ -146,6 +146,22 @@ func (g *Gen) exportFunc(inst *fnInst, name string, attrs []*ast.Attr, noblock b
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", sec, rt, name, strings.Join(params, ", "))
 	fmt.Fprintf(&g.funcs, "struct %s_args { %s};\n", tag, strings.Join(fields, ""))
 	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", tag, tag, assign, g.entryV(inst), strings.Join(args, ", "))
+	named := map[string]types.Type{}
+	carried := []types.Type{sig.Result}
+	for i, p := range sig.Params {
+		named[fmt.Sprintf("a%d", i)] = p.Type
+		carried = append(carried, p.Type)
+	}
+	if wipe := g.boundaryWipes("a", named, carried); wipe != "" {
+		// What C handed in, or is handed back, with a secret: this
+		// wrapper's copies, on the C caller's stack where no scrub
+		// reaches, are wiped before it returns (#1793).
+		if sig.Result != nil && rt != "void" {
+			ret = fmt.Sprintf(" %s r_ = %s;%s return r_;", rt, toCABI(sig.Result, "a.r"), wipe)
+		} else {
+			ret = wipe
+		}
+	}
 	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { struct %s_args a = { %s }; %s(%s_thunk, &a);%s }\n",
 		sec, rt, name, strings.Join(params, ", "), tag, strings.Join(inits, ", "), enter, tag, ret)
 }

@@ -232,7 +232,20 @@ By promise, the timing tests in the table. Beyond them, by kind:
   a secret-typed value is marked and reached, or, bounded within 512
   bytes by the compiler's estimate, reached by the slack (#1453), so
   this is code that sees secret bytes in public types (the CPU kernels
-  of #1387) or the C library's. On an architecture whose stack pointer
+  of #1387) or the C library's. Across the C boundary, since #1793
+  (2026-12-14), the copies the generated code makes, an extern call's
+  carrier and an `@export`'s wrapper with what it reaches its body
+  through, are wiped once the call has returned
+  (`TestSecretForeignBoundary`). What stays is the C side's: a C
+  callee's by-value parameter, the argument area a C caller builds,
+  what C code copies of a key it is given or gives, and the frames it
+  runs on, which no scrub reaches. Before that fix a 60-word key left
+  59 to 177 words for good through an `@export`; with it, the deox side
+  leaves none at `-O2` on either backend under gcc 16 and clang 23.
+  That is the passing direction: a secret returned by value through an
+  `@export` or a C callback, measured on 2026-12-15, leaves three copies
+  (177 words of the 59, counted thrice) in the dead stack the deox
+  callback body ran on, not wiped (#1811). On an architecture whose stack pointer
   the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
   and WebAssembly), built by a compiler without
   `__builtin_stack_address`, the mark is the top of the frame, and a
@@ -240,7 +253,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   that parks inside such a function and wakes on another thread is
   scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
   `TestStackScrub`'s scan does not see the stack on macOS, where it
-  skips. A build under AddressSanitizer keeps instrumented frames on
+  skips. A freestanding host that goes on after a panic keeps the dead
+  frames of the functions the panic left, which never returned and so
+  were never scrubbed, unless it calls `dx_panic_scrub` where control
+  comes back (docs/freestanding.md): on 2026-12-14 a holder that
+  panicked with a 32-word key in its frame left all 32 words below a
+  host that did not, on both backends, with cleanups or without (#1792).
+  A build under AddressSanitizer keeps instrumented frames on
   its fake stack (`detect_stack_use_after_return`, the default), which
   the scrub does not reach: sanitizer builds are for testing, and make
   no promise about the stack. The scrub runs where a function that holds a secret
