@@ -277,9 +277,16 @@ and WebAssembly), built by a compiler without
 <code>__builtin_stack_address</code>, the mark is the top of the frame, and a
 frame wider than the slack leaves what lies under it (#1464). A task
 that parks inside such a function and wakes on another thread is
-scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
-<code>TestStackScrub</code>'s scan does not see the stack on macOS, where it
-skips. A freestanding host that goes on after a panic keeps the dead
+scrubbed by a fixed 16 KiB. The scrub is checked on Linux and macOS; each build must
+first detect secrets in its unscrubbed control. A passing control
+establishes that the probe can see those patterns, not that every
+compiler-generated copy is clean. macOS findings are reported by
+the <code>macos-frames</code> CI job until individually resolved. On macOS arm64 with Apple clang 21, the
+C closure-argument probe leaves 59 live words (#1837), and the LLVM
+foreign-export probe leaves 59 dead words (#1838); the latter still
+needs attribution between the C caller and the generated wrapper.
+Keyed BLAKE2 also leaves message pieces in C fast builds (#1836),
+with no key or state pieces observed in those rows. A freestanding host that goes on after a panic keeps the dead
 frames of the functions the panic left, which never returned and so
 were never scrubbed, unless it calls <code>dx_panic_scrub</code> where control
 comes back (docs/freestanding.md): on 2026-12-14 a holder that
@@ -410,7 +417,7 @@ a handle or a <code>sync.Frozen</code>'s <code>get()</code>, counted as one that
 secret (#608 step 12, part 9): every kernel now marks the stack, and
 the scrub reaches its frame.
 <code>TestAesGcmFrames</code> (internal/testrun) holds every build to this on
-amd64; on arm64 it logs its rows without asserting them.
+amd64 and macOS arm64; Linux arm64 still logs its rows.
 With clang 23.1 as the C compiler, the C backend's fast build, which
 <code>deox test</code> and <code>deox run</code> make, left 1 piece of the round keys, 4 of
 H's powers and 4 to 5 of the plaintext about 11 KB down after a seal
@@ -419,10 +426,11 @@ had been measured (#1752): the kernels that take key material in
 public lane types, <code>gcm128</code> first, made no mark, and their frames
 lay below the scrub's reach. They hold a secret now and mark their
 own depth (#1761), and <code>TestAesGcmFrames</code> passes under clang 23 and
-gcc 16 on both backends, fast and release; no clang but 23.1 is
-measured, and CI runs it with gcc only so far. The same kernels of
-Poly1305, POLYVAL and AES-GCM-SIV are marked on their frame sizes,
-with no frame test yet (#1760).</li>
+gcc 16 on both backends, fast and release. The macOS port also
+measures Apple clang 21, and CI has a clang-as-C-compiler leg.
+<code>TestCryptoFrames</code> scans Poly1305 and AES-GCM-SIV operations too;
+the additional #1823 probes and their limits are listed in
+<a href="crypto-frames.html">Cryptographic frame probes</a>.</li>
 <li><strong>Argon2's lanes on task stacks (#1797), closed.</strong> With a
 parallelism above one, <code>argon2</code> computes each slice of each lane in a
 task of its own, whose code held no secret, so nothing scrubbed that
@@ -505,6 +513,8 @@ the Sovereign Tech Agency. The scope it would have:</p>
 <li><code>subtle</code>, and the backends' barriers and <code>dx_rt_wipe</code>.</li>
 </ul>
 <p>libcrypto and libssl are not in it: they have audits of their own.</p>
+<p>The package-by-package scope of the #1823 frame probes, including the
+foreign OpenSSL operations, is documented in <a href="crypto-frames.html">Cryptographic frame probes</a>.</p>
 </main>
 </div>
 

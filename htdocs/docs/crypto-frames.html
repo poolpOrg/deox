@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cryptographic frame probes · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>crypto-frames.md</b></nav>
+<main>
+<h1 id="cryptographic-frame-probes"><a href="#cryptographic-frame-probes">Cryptographic frame probes</a></h1>
+<p>The probes added for <a href="https://github.com/poolpOrg/deox/issues/1823">#1823</a>
+read the 64 KiB below a caller immediately after a cryptographic operation
+returns. The caller holds ordinary strings, not a secret-bearing key
+object that would defer the scrub until the caller returns. Key objects
+are constructed and dropped inside a separate <code>@noinline</code> function.
+<code>crypto/internal/frames</code> supplies the snapshot and the control: a plain
+function plants markers at both ends of a frame, and the scan must see
+its deep marker and a shallow marker within 512 bytes. The blind zone is
+logged for each build.</p>
+<p><code>TestCryptoFrames</code> runs each probe under C and LLVM, fast and release,
+with native CPU features and with <code>DEOX_CPU=none</code>. Existing packages
+also retain their intermediate amd64 kernel masks. A clean row becomes
+an assertion after measurement; a finding remains visible in the log
+with its issue. No test treats a scanner failure as secret residue or
+as a successful control.</p>
+<p>The new probes cover these representative operations:</p>
+<table>
+<thead>
+<tr><th>Package</th><th>Operation</th><th>Patterns searched</th></tr>
+</thead>
+<tbody>
+<tr><td>mldsa</td><td>ML-DSA-44 key generation and deterministic signature</td><td>seed, message</td></tr>
+<tr><td>mlkem</td><td>ML-KEM-768 key generation, encapsulation and decapsulation</td><td>seed, encapsulation randomness, shared secret</td></tr>
+<tr><td>slhdsa</td><td>SLH-DSA-SHAKE-128f key generation and deterministic signature</td><td>secret seed and PRF seed, message</td></tr>
+<tr><td>x448</td><td>agreement</td><td>private scalar, peer input, shared secret</td></tr>
+<tr><td>ed448</td><td>signature</td><td>seed, message</td></tr>
+<tr><td>ecdh</td><td>P-256 agreement</td><td>both private scalars, shared secret</td></tr>
+<tr><td>ecdsa</td><td>P-256 SHA-256 signature</td><td>private scalar, message</td></tr>
+<tr><td>rsa</td><td>PKCS#1 SHA-256 signature with an existing test fixture</td><td>private exponent, message</td></tr>
+<tr><td>aes</td><td>AES-256 CTR</td><td>key, plaintext</td></tr>
+<tr><td>aeskw</td><td>wrap and unwrap</td><td>wrapping key, wrapped key material</td></tr>
+<tr><td>bcrypt</td><td>cost-4 hashing</td><td>password, public salt</td></tr>
+<tr><td>scrypt</td><td>N=16, r=1, p=1 derivation</td><td>password, public salt, derived key</td></tr>
+<tr><td>blake3</td><td>keyed hashing</td><td>key, message</td></tr>
+<tr><td>password</td><td>Argon2id hashing, 7168 KiB, 5 passes, one lane</td><td>password, public salt</td></tr>
+<tr><td>hpke</td><td>X25519/HKDF-SHA256/AES-128-GCM seal and open</td><td>input key material, plaintext</td></tr>
+<tr><td>tls</td><td>server handshake and record exchange</td><td>certificate's private EC scalar, plaintext</td></tr>
+</tbody>
+</table>
+<p>The small bcrypt and scrypt parameters keep probes cheap; they are test
+parameters, not recommendations for storing passwords. The password
+wrapper uses its enforced minimum cost. The TLS probe uses an ephemeral
+loopback listener and existing certificate fixtures, and scans the same
+task that performs the server exchange. Its peer runs in another task.
+RSA, ECDSA, ECDH and TLS use OpenSSL: their results include a foreign
+library boundary and do not imply that deox controls OpenSSL's wipes.
+<code>DEOX_CPU</code> changes deox dispatch; it does not disable OpenSSL CPU features.</p>
+<p>On macOS arm64 with Apple clang 21.0.0, the initial BLAKE3 probe finds
+both key pieces and all four message pieces in every build
+(<a href="https://github.com/poolpOrg/deox/issues/1839">#1839</a>). Bcrypt finds a
+public salt piece but no password pieces
+(<a href="https://github.com/poolpOrg/deox/issues/1840">#1840</a>). BLAKE3 remains
+a logged finding. Bcrypt's public salt is also logged, but its password
+pieces are asserted absent: salt residue must not hide a password
+regression, and does not imply password disclosure. The other
+14 new package rows were clean across both backends, both build modes
+and both masks locally, and are now asserted clean. Linux CI measures
+those same expectations independently.</p>
+<p>A probe searches nonzero, aligned 16-byte pieces of its known inputs and
+selected outputs. It does not recognize every transformed key schedule,
+lattice coefficient or foreign bignum representation. It cannot see
+registers, heap allocations, bytes overwritten by the scanner, or frames
+deeper than 64 KiB. One parameter set and message size do not cover every
+algorithm path. These tests complement the existing vector, ownership,
+wipe and constant-time tests; they are not a proof of erasure or timing
+safety. In particular, they do not resolve ML-DSA timing issue
+<a href="https://github.com/poolpOrg/deox/issues/1817">#1817</a>, or the connection-task
+traffic-key lifetime probes in
+<a href="https://github.com/poolpOrg/deox/issues/1828">#1828</a>.</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
