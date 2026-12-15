@@ -260,7 +260,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   establishes that the probe can see those patterns, not that every
   compiler-generated copy is clean. macOS findings are reported by
   the `macos-frames` CI job until individually resolved. On macOS arm64 with Apple clang 21, the
-  C closure-argument probe leaves 59 live words (#1837), and the LLVM
+  C closure-argument probe found 59 live words in its entry wrapper's
+  by-value parameter (#1837). The wrapper now wipes that copy after
+  calling the body, including void-returning closures and owned arguments; the native
+  regression holds it clean at both optimization levels. The thunk
+  for a named function used as a value wipes its incoming copy too. The LLVM
   foreign-export probe leaves 59 dead words (#1838); the latter still
   needs attribution between the C caller and the generated wrapper.
   Keyed BLAKE2's C fast message residue (#1836) is addressed by secret

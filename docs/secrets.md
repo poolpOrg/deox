@@ -607,6 +607,15 @@ the plaintext in freed heap blocks.
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 | made, called for or read in a gpu kernel's code | refused at check time (#1636) | refused | refused | refused |
 
+The closure entry wrapper wipes its own by-value secret argument after
+the body returns (#1837), separately from the body's parameter. On
+AArch64 that copy can occupy the caller's argument area, above the
+callee's scrub. `Flows` holds borrowed, void-returning and owned closure
+arguments and named functions used as function values clean at both
+optimization levels, with the void case also
+checking that the body runs exactly once. Argument-order temporaries
+are wiped as they already are for interface calls.
+
 "Flows" is TestSecretFlows, which measures the flows the others left
 out and logs both counts, and holds the live count where the cell
 says live (#1725); "ByValue" TestSecretByValue; "ClosureScrubbed"
