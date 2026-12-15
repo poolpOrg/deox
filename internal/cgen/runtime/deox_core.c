@@ -1668,7 +1668,10 @@ __attribute__((noinline)) int dx_panic_scrub(void) {
 	dx_panic_low = 0;
 	dx_panic_limit = 0;
 	uintptr_t floor = dx_scrub_floor(sp);
-	low = low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor;
+	/* Not below the floor, the limit and the room the scrub keeps over
+	 * it: a stack overflow's panic is recorded within the margin of the
+	 * limit, and low - floor would wrap there. */
+	low = low <= floor ? floor : (low - floor > DX_SCRUB_SLACK ? low - DX_SCRUB_SLACK : floor);
 	dx_scrub_regs();
 	dx_scrub_below(low);
 	return 1;
