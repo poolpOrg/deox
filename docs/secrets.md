@@ -602,7 +602,7 @@ the plaintext in freed heap blocks.
 | a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
-| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; a returned secret: not wiped (#1811) | (not representable in C) | |
+| `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; returned through an `@export` or a callback: export_ret, callback_ret; returned by an `extern`: extern_ret (#1811) | (not representable in C) | |
 | a gpu kernel's argument | refused at check time (#1636) | refused | refused | refused |
 | made, called for or read in a gpu kernel's code | refused at check time (#1636) | refused | refused | refused |
 
@@ -1890,14 +1890,46 @@ Each step stands alone, with its own test:
     compiler's and the C code's; and a `Secret` of a number is left to
     the scrub, as everywhere.
 
-    *Gap, 2026-12-15 (#1811).* A secret returned by value through an
-    `@export` or a C callback is not wiped on the deox side: with the
-    same 60-word key, returned to C, which checks and wipes its own
-    copy, three copies of it (177 of the 59 words, counted thrice) stay
-    in the dead stack the deox callback body ran on, under C and LLVM
-    at `-O0`, and under C at `-O2` (166 once the stage has returned);
-    under LLVM at `-O2`, two there and one on the C side. Nothing scrubs
-    them: the outermost deox frame on that stack holds no secret.
+    *A secret returned to C (#1811).* Measured on 2026-12-15, a secret
+    returned by value through an `@export` or a C callback left three
+    copies of the same 60-word key (177 of the 59 words, counted
+    thrice), in the dead stack the call ran on under both backends at
+    `-O0` and under C at `-O2`, and under LLVM at `-O2` two there and
+    one on another of the program's stacks: nothing scrubbed them, since the
+    outermost deox frame there, the thunk C called in through, held no
+    secret. That thunk is now a scrubbing entry where the result holds
+    a secret, around a function of its own that marks the stack and
+    makes the call, so the body's frames and its result's copies are
+    under the scrub; a callback whose result holds none is as before.
+    What is left is the C ABI's: the wrapper holds the value it returns
+    in its frame until it returns, under its C caller's, and that last
+    copy, with what C copies itself, is the C caller's to wipe. Located
+    by address: all 59 words lie 520 to 1000 bytes under the C caller's
+    stack pointer, inside the wrapper's 1008-byte frame, under both
+    backends at `-O0` and `-O2`.
+    `TestSecretForeignBoundary`'s `export_ret` and `callback_ret` hold
+    the deox side to leaving none, at every level, with a C caller that
+    zeroes the KiB under its frame.
+
+    The other way, a secret an `extern "c"` returns to deox left 59 to
+    221 words (#1811): the call helper's result, inlined into the
+    caller's frame, and live there at `-O2` under C; and the C
+    compiler's temporary for the result in the thunk the call runs on,
+    on the system stack. The helper now has a form that writes the
+    result where the caller says, `NAME_call_to`, which the statement's
+    wiped temporary and the LLVM backend's bridge call; and the thunk
+    is a scrubbing entry as above. `extern_ret` holds it to leaving
+    none. What the C function builds of the value in its own frame is
+    C's; the scrub's slack zeroes it in the test, as it may, and
+    nothing promises that. A variadic `extern "c"`, whose call is built
+    per call site (`genVariadicCall`), reads a secret result out into
+    the statement's wiped temporary the same way, through a thunk that
+    scrubs (`TestSecretForeignVariadicResult`, the C backend); the LLVM
+    backend's variadic call takes a number for its result and refuses a
+    struct, as it did. A thunk that scrubs on the system stack puts the
+    running task's mark back as it found it, so that a holder's own
+    scrub still reads its depth (`TestScrubMarkKeptByForeignCall`, on
+    four workers).
 
     In std such moves are a cipher's construction, once per key;
     poly1305's `Mac`, which chacha20poly1305 moved several times a

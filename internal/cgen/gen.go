@@ -1351,7 +1351,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				call = fromCABI(x.Result, call)
 			}
 			fmt.Fprintf(&sb, "struct %s_args { %s_fp fp;%s };\n", name, name, strings.Join(fields, ""))
-			fmt.Fprintf(&sb, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
+			sb.WriteString(g.thunkC(name, name+"_args", assign+call, x.Result, true))
 			var inits []string
 			named := map[string]types.Type{}
 			carried := []types.Type{x.Result}
@@ -1371,6 +1371,15 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 			}
 			fmt.Fprintf(&sb, "static inline %s %s_call(%s_fp fp%s) { struct %s_args a = { fp%s }; dx_foreign_call(%s_thunk, &a);%s }\n",
 				rt, name, name, strings.Join(params, ""), name, strings.Join(inits, ""), name, ret)
+			if x.Result != nil && types.StoresSecret(g.subst(x.Result)) {
+				// A result that holds a secret is written where the
+				// caller says, *out, before the carrier is wiped: no copy
+				// of it is left in the caller's frame, as the r_ of
+				// NAME_call is once inlined (#1811).
+				wipe := g.boundaryWipes("a", named, carried)
+				fmt.Fprintf(&sb, "static inline void %s_call_to(%s *out, %s_fp fp%s) { struct %s_args a = { fp%s }; dx_foreign_call(%s_thunk, &a); *out = a.r;%s }\n",
+					name, rt, name, strings.Join(params, ""), name, strings.Join(inits, ""), name, wipe)
+			}
 			break
 		}
 		// A closure: an environment, the code, and how to free the
@@ -3846,4 +3855,44 @@ func (g *Gen) boundaryWipes(carrier string, named map[string]types.Type, carried
 	}
 	fmt.Fprintf(&b, " dx_ct_wipe(&%s, sizeof %s);", carrier, carrier)
 	return b.String()
+}
+
+// callbackThunk writes NAME_thunk, which dx_callback_call runs on a deox
+// stack for an @export or a C callback: it calls the body, call, with
+// a, the carrier, a pointer to struct ARGS. When the result holds a
+// secret, the body's frames, its entry's result and the copy into
+// a->r are left in the dead stack under the thunk, where the scrub of
+// a holder's caller would reach them in deox code, and nothing does
+// here: C called in, and holds no secret (#1811). So the thunk is
+// a scrubbing entry, around NAME_in, which makes the call and its
+// copies, all under the scrub. The carrier is the wrapper's, on the C
+// side, and wiped there (boundaryWipes).
+func (g *Gen) callbackThunk(name, args, call string, result types.Type) {
+	g.funcs.WriteString(g.thunkC(name, args, call, result, false))
+}
+
+// thunkC is the C of NAME_thunk (callbackThunk): for an extern "c"
+// call too, run on the system stack, whose result's copies, the C
+// compiler's temporary in the thunk's frame and what the C function
+// built, lie under it the same way (#1811). There, foreign, the scrub
+// runs on the system stack while the mark is the running task's: the
+// mark is put back as the thunk found it, or a holder of the task's
+// would find one of another stack and scrub a fixed 16 KiB in place of
+// its depth.
+func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool) string {
+	if result == nil || !types.StoresSecret(g.subst(result)) {
+		return fmt.Sprintf("static void %s_thunk(void *p) { struct %s *a = p; %s; }\n", name, args, call)
+	}
+	var out strings.Builder
+	// NAME_in marks the stack under its own frame: what the body leaves
+	// there, inlined into it at -O2, the result's copies among it, lies
+	// deeper than the thunk's mark and its slack.
+	fmt.Fprintf(&out, "__attribute__((noinline)) static void %s_in(struct %s *a) { DX_SCRUB_MARK(); %s; }\n", name, args, call)
+	var sb strings.Builder
+	scrubCall(&sb, name+"_in", "a", "void", "")
+	if foreign {
+		sb.WriteString("\tdx_scrub_low = scrub_outer_;\n")
+	}
+	fmt.Fprintf(&out, "static void %s_thunk(void *p) {\n\tstruct %s *a = p;\n%s}\n", name, args, sb.String())
+	return out.String()
 }

@@ -894,6 +894,7 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		add(p, fmt.Sprintf("a%d", i))
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(cArgs, ", "))
+	callTo := ""
 	if inst.fn != nil && isAsmFunc(inst.fn) {
 		// The program's own code, called where the caller runs (asmfunc.go).
 		call = asmDirectCall(inst, cArgs)
@@ -904,6 +905,12 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		es := *sig
 		es.Extern = inst.fn.Extern
 		call = fmt.Sprintf("%s_call(%s)", l.g.ensureType(&es), strings.Join(append([]string{inst.name}, cArgs...), ", "))
+		if !es.Variadic && es.Result != nil && types.StoresSecret(l.g.subst(es.Result)) && !l.isScalar(sig.Result) {
+			// A result that holds a secret is written through out by
+			// the helper itself, with no copy in this bridge's frame
+			// (gen.go, NAME_call_to, #1811).
+			callTo = fmt.Sprintf("%s_call_to(out, %s);", l.g.ensureType(&es), strings.Join(append([]string{inst.name}, cArgs...), ", "))
+		}
 	}
 	ps := strings.Join(cParams, ", ")
 	if ps == "" {
@@ -916,6 +923,8 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 	case l.isScalar(sig.Result):
 		cT, _ := l.bridgeScalar(sig.Result)
 		body = "return " + l.toBridge(sig.Result, cT, call) + ";"
+	case callTo != "":
+		body = callTo
 	default:
 		body = "*out = " + call + ";"
 	}

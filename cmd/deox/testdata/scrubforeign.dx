@@ -1,0 +1,44 @@
+// A task that holds a key calls a C function whose result holds a
+// secret. The call runs on the thread's system stack, and its thunk is
+// a scrubbing entry there (#1811), while the mark is the task's: the
+// thunk puts the mark back as it found it. Before, its scrub set the
+// mark to the system stack's depth where that stack lies below the
+// task's, as a worker's does, and the holder's own scrub then took it
+// for another stack's and zeroed a fixed 16 KiB in place of its depth.
+// It says whether the mark after the call is the one before, in tasks
+// on every worker (TestScrubMarkKeptByForeignCall).
+import "ffi"
+import "task"
+
+extern "c" fn dx_scrub_slot() -> *u64
+
+@c struct Div {
+    @secret q: ffi.c_int
+    @secret r: ffi.c_int
+}
+
+extern "c" fn div(a: ffi.c_int, b: ffi.c_int) -> Div
+
+fn mark() -> u64 {
+    let mut m: u64 = 0
+    unsafe { m = *dx_scrub_slot() }
+    return m
+}
+
+@noinline fn hold(b: u64) -> u64 {
+    let mut a: [60]Secret[u64] = [60]Secret[u64]{}
+    for i in 0..60 { a[i] = (b | (i as u64)) as Secret[u64] }
+    let before = mark()
+    let mut d = Div{ q: 0 as ffi.c_int, r: 0 as ffi.c_int }
+    unsafe { d = div(17 as ffi.c_int, 5 as ffi.c_int) }
+    let after = mark()
+    println(f"same {if before == after && before != 0 { 1 } else { 0 }}")
+    return (declassify(a[3]) & 1) ^ (((d.q ^ (3 as ffi.c_int)) != 0) as u64)
+}
+
+fn main() {
+    with s = task.scope() {
+        for i in 0..32 { s.start(fn() { discard hold(i as u64); return Ok }) }
+        s.wait() or panic("failed")
+    }
+}

@@ -242,10 +242,14 @@ By promise, the timing tests in the table. Beyond them, by kind:
   runs on, which no scrub reaches. Before that fix a 60-word key left
   59 to 177 words for good through an `@export`; with it, the deox side
   leaves none at `-O2` on either backend under gcc 16 and clang 23.
-  That is the passing direction: a secret returned by value through an
-  `@export` or a C callback, measured on 2026-12-15, leaves three copies
-  (177 words of the 59, counted thrice) in the dead stack the deox
-  callback body ran on, not wiped (#1811). On an architecture whose stack pointer
+  A secret returned by value through an `@export` or a C callback left
+  three copies (177 words of the 59, counted thrice) in the dead stack
+  the deox callback body ran on, measured on 2026-12-15; since #1811 the
+  deox side leaves none, and the last copy, the one the C ABI returns
+  in the wrapper's frame under its C caller's, is the C caller's to
+  wipe. A secret an `extern "c"` returns to deox, which left 59 to 221
+  words on the deox side, is written where the caller takes it, and
+  the thunk it runs through scrubs under it (#1811). On an architecture whose stack pointer
   the runtime does not read (none of x86-64, i386, aarch64, arm, riscv
   and WebAssembly), built by a compiler without
   `__builtin_stack_address`, the mark is the top of the frame, and a
