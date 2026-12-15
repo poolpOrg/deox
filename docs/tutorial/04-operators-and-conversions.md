@@ -57,7 +57,7 @@ added at the bottom:
 | Kind | Operators |
 |---|---|
 | postfix | `x.f` `t.0` `x[i]` `f(x)` `x?` |
-| unary | `-x` `!x` `~x` `<-ch` `ref x` `weak h` |
+| unary | `-x` `!x` `~x` `<-ch` `ref x` `shared x` |
 | conversion | `x as T` |
 | multiplicative | `*` `/` `%` `<<` `>>` `&` |
 | additive | `+` `-` `\|` `^` |

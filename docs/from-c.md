@@ -64,7 +64,7 @@ Using a value after it was moved or while something still borrows it
 is a compile error, so use-after-free and double free are not states
 the program can reach. What the `goto cleanup` idiom does by hand is
 `onexit`. Shared ownership, when you need it, is a counted handle
-(`ref`, `ref mut`), not a convention in a comment.
+(`ref`, `shared`), not a convention in a comment.
 
 **Arithmetic does not do things silently.** There are no implicit
 conversions, not even between `int` and `i64`; a narrowing conversion
