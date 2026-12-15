@@ -1,0 +1,92 @@
+import "math/random"
+
+fn compare_fused(c: Circuit) {
+    let fused = c.fused()
+    assert(fused.qubits() == c.qubits() && fused.classical_bits() == c.classical_bits(), "widths unchanged")
+    let size = (1 as int) << c.qubits()
+    for basis in 0..size {
+        let mut a = basis_zero(c.qubits(), 1024)
+        for q in 0..c.qubits() { if basis & ((1 as int) << q) != 0 { a.apply(x(), q) } }
+        let mut b = a
+        c.run_unitary(&a)
+        fused.run_unitary(&b)
+        for i in 0..size { near_amplitude(a.amplitude(i), b.amplitude(i)) }
+    }
+}
+
+@test fn fusion_order_controls_and_global_phase() {
+    for n in 1..5 {
+        for target in 0..n {
+            for mask in 0..((1 as int) << n) {
+                if mask & ((1 as int) << target) != 0 { continue }
+                let mut controls = [int][]
+                for q in 0..n { if mask & ((1 as int) << q) != 0 { controls.push(q) } }
+                let mut c = circuit(n, 2)
+                for g in [rx(0.7), ry(-0.2), rz(1.1), x(), y(), z()] { c.multi_controlled(g, controls[..], target) }
+                assert(c.fused().operations().len() == 1, "six gates become one")
+                compare_fused(c)
+                assert(c.operations().len() == 6, "original circuit preserved")
+            }
+        }
+    }
+}
+
+@test fn fusion_barriers_and_dynamic_execution() {
+    let mut c = circuit(2, 1)
+    c.apply(x(), 0)
+    c.apply(x(), 0)
+    c.apply(h(), 1)
+    c.controlled(x(), 0, 1)
+    c.apply(h(), 1)
+    c.measure(1, 0)
+    c.apply(x(), 0)
+    c.apply(x(), 0)
+    c.reset(0)
+    c.if_apply(x(), 0, 0, true)
+    c.apply(x(), 0)
+    c.apply(x(), 0)
+    let f = c.fused()
+    assert(f.operations().len() == 9, "only three adjacent pairs merge")
+    for seed in 0..32 {
+        let mut a = basis_zero(2, 64)
+        let mut b = a
+        let mut ra = random.seed(seed as u64)
+        let mut rb = random.seed(seed as u64)
+        assert(c.run(&a, &ra) == f.run(&b, &rb), "same dynamic outcome")
+        assert(ra.next() == rb.next(), "measurement/reset RNG order unchanged")
+        for i in 0..4 { near_amplitude(a.amplitude(i), b.amplitude(i)) }
+    }
+}
+
+@test fn fusion_limits_and_unitary_capability() {
+    assert(circuit(1, 0).fused().operations().len() == 0, "empty")
+    let mut u = unitary(1)
+    for _ in 0..65 { u.apply(rz(0.1), 0) }
+    let f = u.fused()
+    assert(f.circuit(0).operations().len() == 3, "bounded groups of 32")
+    compare_fused(u.circuit(0))
+    for op in f.circuit(0).operations() {
+        match op { Apply(g, _, _) => assert(g.is_unitary(1e-12), "validated product"), _ => panic("unitary") }
+    }
+    // Each input is within tolerance, but their product is outside it.
+    let mut almost = identity()
+    almost.a = real(1.0 + 4e-13)
+    let mut c = circuit(1, 0)
+    c.apply(almost, 0)
+    c.apply(almost, 0)
+    assert(c.fused().operations().len() == 2, "do not insert an invalid product")
+}
+
+fn fusion_benchmark(n: int, fuse: bool) {
+    let mut c = circuit(16, 0)
+    for q in 0..16 { for _ in 0..4 { c.apply(rx(0.2), q); c.apply(rz(0.3), q) } }
+    let program = if fuse { c.fused() } else { c }
+    for _ in 0..n {
+        let mut state = basis_zero(16, 1048576)
+        program.run_unitary(&state)
+        assert(state.amplitude(0).norm() > 0.0, "observable execution")
+    }
+}
+
+@bench fn circuit_unfused(n: int) => fusion_benchmark(n, false)
+@bench fn circuit_fused(n: int) => fusion_benchmark(n, true)

@@ -1,0 +1,180 @@
+import "math"
+import "math/complex"
+
+/// A classical mixed-state density matrix, with little-endian qubit
+/// order and private row-major entries. Storage grows as 16 * 4^n bytes.
+/// Copies are classical values; their first mutation can allocate.
+pub struct Density {
+    n: int
+    size: int
+    entries: List[complex.Complex[float]]
+}
+
+/// Prepare |0...0><0...0| for 1..15 qubits. Panics before allocation
+/// if max_bytes does not cover the raw matrix (not copy-on-write or
+/// allocator overhead). This is an exponential reference simulator.
+@noblock pub fn density_zero(n: int, max_bytes: int) -> Density {
+    if n < 1 || n > 15 { panic("quantum: density needs 1..15 qubits") }
+    let count = state_size(2 * n, max_bytes)
+    let mut entries = List[complex.Complex[float]].filled(count, real(0.0))
+    entries[0] = real(1.0)
+    return Density{ n: n, size: (1 as int) << n, entries: entries }
+}
+
+/// The pure density matrix |state><state|, within density_zero's limits.
+@noblock pub fn density_from_state(state: State, max_bytes: int) -> Density {
+    let mut out = density_zero(state.qubits(), max_bytes)
+    for r in 0..out.size {
+        for c in 0..out.size {
+            out.entries[r * out.size + c] = state.amplitude(r) * state.amplitude(c).conj()
+        }
+    }
+    return out
+}
+
+/// The number of quantum wires.
+@noblock pub fn (d: Density) qubits() -> int => d.n
+
+/// A row/column entry; panics if either index is outside the matrix.
+@noblock pub fn (d: Density) entry(row: int, column: int) -> complex.Complex[float] {
+    if row < 0 || column < 0 || row >= d.size || column >= d.size { panic("quantum: density index out of range") }
+    return d.entries[row * d.size + column]
+}
+
+/// The trace, one for a normalized density matrix up to rounding.
+@noblock pub fn (d: Density) trace() -> float {
+    let mut total = 0.0
+    for i in 0..d.size { total += d.entries[i * d.size + i].re }
+    return total
+}
+
+/// Tr(rho^2), one for pure states and smaller for mixed states.
+@noblock pub fn (d: Density) purity() -> float {
+    let mut total = 0.0
+    for x in d.entries { total += x.norm() }
+    return total
+}
+
+/// Evolve rho to U rho U†. Invalid targets or non-unitary gates panic.
+@noblock pub fn (d: mut Density) apply(g: Gate, target: int) => d.multi_controlled(g, [], target)
+
+/// Apply a gate when all distinct control wires are one. Validates
+/// operands before mutation; empty controls are unconditional.
+@noblock pub fn (d: mut Density) multi_controlled(g: Gate, controls: []int, target: int) {
+    let mask = control_mask(d.n, controls, target)
+    if !g.is_unitary(1e-12) { panic("quantum: non-unitary gate") }
+    density_gate(&d.entries[..], d.size, g, target, mask)
+}
+
+fn density_gate(xs: mut []complex.Complex[float], size: int, g: Gate, target: int, mask: int) {
+    let bit = (1 as int) << target
+    for r in 0..size {
+        if r & bit != 0 || r & mask != mask { continue }
+        for c in 0..size {
+            let i = r * size + c
+            let j = (r | bit) * size + c
+            let (a, b) = g.apply_pair(xs[i], xs[j])
+            xs[i] = a
+            xs[j] = b
+        }
+    }
+    // Right multiplication by U† is conjugate(U) acting on columns.
+    let conjugate = Gate{ a: g.a.conj(), b: g.b.conj(), c: g.c.conj(), d: g.d.conj() }
+    for c in 0..size {
+        if c & bit != 0 || c & mask != mask { continue }
+        for r in 0..size {
+            let i = r * size + c
+            let j = r * size + (c | bit)
+            let (a, b) = conjugate.apply_pair(xs[i], xs[j])
+            xs[i] = a
+            xs[j] = b
+        }
+    }
+}
+
+fn want_probability(p: float) {
+    if !(p >= 0.0 && p <= 1.0) { panic("quantum: noise probability outside [0, 1]") }
+}
+
+/// With probability p, discard coherence between target's zero/one
+/// subspaces: (1-p)rho + p(P0 rho P0 + P1 rho P1). This is dephasing,
+/// not a Pauli-Z error probability. Panics for invalid target or p.
+@noblock pub fn (d: mut Density) dephase(target: int, p: float) {
+    want_qubit(d.n, target)
+    want_probability(p)
+    let bit = (1 as int) << target
+    for r in 0..d.size {
+        for c in 0..d.size {
+            if (r ^ c) & bit != 0 {
+                let i = r * d.size + c
+                d.entries[i] = d.entries[i].scale(1.0 - p)
+            }
+        }
+    }
+}
+
+/// Amplitude damping with decay probability p: K0=diag(1,sqrt(1-p)),
+/// K1=sqrt(p)|0><1|. p=1 resets target while retaining the other wires'
+/// reduced state. Panics for invalid target or p before mutation.
+@noblock pub fn (d: mut Density) damp(target: int, p: float) {
+    want_qubit(d.n, target)
+    want_probability(p)
+    let bit = (1 as int) << target
+    let scale = math.sqrt(1.0 - p)
+    for r in 0..d.size {
+        if r & bit != 0 { continue }
+        for c in 0..d.size {
+            if c & bit != 0 { continue }
+            let a = r * d.size + c
+            let b = r * d.size + (c | bit)
+            let cc = (r | bit) * d.size + c
+            let dd = (r | bit) * d.size + (c | bit)
+            d.entries[a] = d.entries[a] + d.entries[dd].scale(p)
+            d.entries[b] = d.entries[b].scale(scale)
+            d.entries[cc] = d.entries[cc].scale(scale)
+            d.entries[dd] = d.entries[dd].scale(1.0 - p)
+        }
+    }
+}
+
+/// Trace out every wire except target, returning a 64-byte one-qubit
+/// density matrix. This preserves mixedness without sampling.
+@noblock pub fn (d: Density) reduced(target: int) -> Density {
+    want_qubit(d.n, target)
+    let bit = (1 as int) << target
+    let mut out = density_zero(1, 64)
+    out.entries[0] = real(0.0)
+    for i in 0..d.size {
+        if i & bit != 0 { continue }
+        out.entries[0] = out.entries[0] + d.entry(i, i)
+        out.entries[1] = out.entries[1] + d.entry(i, i | bit)
+        out.entries[2] = out.entries[2] + d.entry(i | bit, i)
+        out.entries[3] = out.entries[3] + d.entry(i | bit, i | bit)
+    }
+    return out
+}
+
+/// Sample target, project the density matrix and renormalize. sample
+/// must be uniform in [0,1); invalid samples, wires or trace panic.
+@noblock pub fn (d: mut Density) measure(target: int, sample: float) -> bool {
+    want_qubit(d.n, target)
+    if !(sample >= 0.0 && sample < 1.0) { panic("quantum: invalid measurement sample") }
+    let bit = (1 as int) << target
+    let mut p0 = 0.0
+    let mut p1 = 0.0
+    for i in 0..d.size {
+        let p = d.entries[i * d.size + i].re
+        if i & bit == 0 { p0 += p } else { p1 += p }
+    }
+    if !(math.abs(p0 + p1 - 1.0) <= 1e-9) { panic("quantum: density not normalized") }
+    let one = p0 == 0.0 || (p1 > 0.0 && sample >= p0 / (p0 + p1))
+    let p = if one { p1 } else { p0 }
+    for r in 0..d.size {
+        for c in 0..d.size {
+            let i = r * d.size + c
+            if (r & bit != 0) == one && (c & bit != 0) == one { d.entries[i] = d.entries[i].unscale(p) }
+            else { d.entries[i] = real(0.0) }
+        }
+    }
+    return one
+}

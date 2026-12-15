@@ -1,0 +1,11 @@
+import "quantum"
+
+fn main() {
+    let mut c = quantum.circuit(1, 0)
+    c.apply(quantum.h(), 0)
+    c.apply(quantum.h(), 0)
+    c.apply(quantum.x(), 0)
+    let fused = c.fused()
+    println(c.operations().len())
+    println(fused.operations().len())
+}
