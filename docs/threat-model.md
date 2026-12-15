@@ -263,7 +263,8 @@ By promise, the timing tests in the table. Beyond them, by kind:
   C closure-argument probe found 59 live words in its entry wrapper's
   by-value parameter (#1837). The wrapper now wipes that copy after
   calling the body, including void-returning closures and owned arguments; the native
-  regression holds it clean at both optimization levels. The LLVM
+  regression holds it clean at both optimization levels. The thunk
+  for a named function used as a value wipes its incoming copy too. The LLVM
   foreign-export probe found 59 dead words in the generated callback
   thunk's by-value argument copy (#1838). Callback thunks now scrub
   secret arguments as well as secret results; the export and C

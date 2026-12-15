@@ -3054,8 +3054,26 @@ func (g *Gen) plainThunk(inst *fnInst, f *types.Func, sig *types.Signature, stat
 		// thunk's frame, which the caller's scrub takes.
 		linkage += "__attribute__((noinline)) "
 	}
+	var wipe strings.Builder
+	for i, p := range sig.Params {
+		t := g.subst(p.Type)
+		if p.Mode != ast.Mut && (wipesPassedCopy(t) || wipesMoveSource(t)) {
+			// As for a literal closure's entry, this thunk owns an
+			// incoming copy in addition to what its callee receives.
+			fmt.Fprintf(&wipe, " dx_ct_wipe(&a%d, sizeof a%d);", i, i)
+		}
+	}
+	call := fmt.Sprintf("%s(%s)", g.entryV(inst), strings.Join(args, ", "))
+	body := ret + call + ";"
+	if wipe.Len() > 0 {
+		if rt == "void" {
+			body = call + ";" + wipe.String()
+		} else {
+			body = fmt.Sprintf("%s r_ = %s;%s return r_;", rt, call, wipe.String())
+		}
+	}
 	fmt.Fprintf(&g.protos, "%s%s %s(%s);\n", linkage, rt, name, strings.Join(params, ", "))
-	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { (void)env; %s%s(%s); }\n", linkage, rt, name, strings.Join(params, ", "), ret, g.entryV(inst), strings.Join(args, ", "))
+	fmt.Fprintf(&g.funcs, "%s%s %s(%s) { (void)env; %s }\n", linkage, rt, name, strings.Join(params, ", "), body)
 	return name
 }
 
