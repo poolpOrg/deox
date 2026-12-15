@@ -2935,7 +2935,7 @@ func (g *Gen) funcRef(x ast.Expr, f *types.Func) string {
 		g.cbProtos = map[string]string{}
 	}
 	g.cbProtos[name] = proto
-	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s(%s); }\n", name, st, assign, g.entryV(inst), strings.Join(args, ", "))
+	g.callbackThunk(name, st+"_args", assign+g.entryV(inst)+"("+strings.Join(args, ", ")+")", sig.Result)
 	named := map[string]types.Type{}
 	carried := []types.Type{sig.Result}
 	for i, p := range sig.Params {

@@ -3847,3 +3847,27 @@ func (g *Gen) boundaryWipes(carrier string, named map[string]types.Type, carried
 	fmt.Fprintf(&b, " dx_ct_wipe(&%s, sizeof %s);", carrier, carrier)
 	return b.String()
 }
+
+// callbackThunk writes NAME_thunk, which dx_callback_call runs on a deox
+// stack for an @export or a C callback: it calls the body, call, with
+// a, the carrier, a pointer to struct ARGS. When the result holds a
+// secret, the body's frames, its entry's result and the copy into
+// a->r are left in the dead stack under the thunk, where the scrub of
+// a holder's caller would reach them in deox code, and nothing does
+// here: C called in, and holds no secret (#1811). So the thunk is
+// a scrubbing entry, around NAME_in, which makes the call and its
+// copies, all under the scrub. The carrier is the wrapper's, on the C
+// side, and wiped there (boundaryWipes).
+func (g *Gen) callbackThunk(name, args, call string, result types.Type) {
+	if result == nil || !types.StoresSecret(g.subst(result)) {
+		fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) { struct %s *a = p; %s; }\n", name, args, call)
+		return
+	}
+	// NAME_in marks the stack under its own frame: what the body leaves
+	// there, inlined into it at -O2, the result's copies among it, lies
+	// deeper than the thunk's mark and its slack.
+	fmt.Fprintf(&g.funcs, "__attribute__((noinline)) static void %s_in(struct %s *a) { DX_SCRUB_MARK(); %s; }\n", name, args, call)
+	var sb strings.Builder
+	scrubCall(&sb, name+"_in", "a", "void", "")
+	fmt.Fprintf(&g.funcs, "static void %s_thunk(void *p) {\n\tstruct %s *a = p;\n%s}\n", name, args, sb.String())
+}
