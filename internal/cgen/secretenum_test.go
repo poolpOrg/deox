@@ -130,12 +130,14 @@ func TestSecretEnumWipes(t *testing.T) {
 	// wipes is the IR's count, the local's alone; cwipes the C's, which
 	// also wipes the copy a match takes of its subject and the payload
 	// a pattern binds out of it, each a copy that holds the secret
-	// (#1623): res_ and one_ bind k, many_ binds only n, a number.
+	// (#1623): res_ and one_ bind k, many_ binds only n, a number;
+	// and nested's the temporary of the literal its let copies from,
+	// which holds the secret too (#1796).
 	want := []struct {
 		fn            string
 		wipes, cwipes int
 	}{
-		{"opt_", 1, 1}, {"res_", 1, 3}, {"one_", 1, 3}, {"many_", 1, 2}, {"nested", 1, 1}, {"none_", 0, 0},
+		{"opt_", 1, 1}, {"res_", 1, 3}, {"one_", 1, 3}, {"many_", 1, 2}, {"nested", 1, 2}, {"none_", 0, 0},
 	}
 	const out = "7 8 9 5 5 4 19 6 5\n"
 	count := func(t *testing.T, unit, prefix, call string) {

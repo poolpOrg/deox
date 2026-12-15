@@ -138,11 +138,14 @@ func TestSecretFieldWipes(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
+	// wipes is the IR's count, the local's alone; cwipes the C's, which
+	// also wipes the temporary of the literal a let copies from, which
+	// holds the secret too (#1796).
 	want := []struct {
-		fn    string
-		wipes int
+		fn            string
+		wipes, cwipes int
 	}{
-		{"local_", 1}, {"plain_", 0}, {"glocal_", 1},
+		{"local_", 1, 2}, {"plain_", 0, 0}, {"glocal_", 1, 2},
 	}
 	const out = "dropped after 3\nring dropped\ngeneric dropped after 4\n8 3 4 19 5 6 7 16 9\n"
 	count := func(t *testing.T, unit, prefix, call string) {
@@ -152,8 +155,12 @@ func TestSecretFieldWipes(t *testing.T) {
 				t.Errorf("%s%s is not in the code made", prefix, w.fn)
 				continue
 			}
-			if n := strings.Count(text, call); n != w.wipes {
-				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, w.wipes, text)
+			wipes := w.wipes
+			if prefix == "dxe_main_f_" {
+				wipes = w.cwipes
+			}
+			if n := strings.Count(text, call); n != wipes {
+				t.Errorf("%s wipes %d times, want %d:\n%s", w.fn, n, wipes, text)
 			}
 		}
 	}

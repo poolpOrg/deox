@@ -29,6 +29,7 @@ import (
 // the words in a plain array whose address escapes, and must be found.
 const secretFlowStages = `
 import "task"
+import "time"
 
 struct Words {
     @secret k: [60]u64
@@ -307,6 +308,105 @@ enum Slot {
     return (bad, scan(b))
 }
 
+// The coverage table's "none" cells (#1796): a trivial aggregate as a
+// struct's field; a value with a drop assigned over an old one, a
+// tuple's element, returned through a fn value and through a closure; a
+// select with a timeout arm; and a channel dropped with its values
+// unread, which the runtime wipes as it frees the buffer.
+struct Outer {
+    w: Words
+    n: int
+}
+
+@noinline fn field_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let o = Outer{ w: words(b), n: 1 }
+        bad = wbad(o.w, b) + o.n - 1
+    }
+    return (bad, scan(b))
+}
+
+// The old value's key is the one counted: the new one's base differs
+// in a bit above the stages' (b ^ 1 << 40), which no scan counts.
+@noinline fn assign_drop_stage(b: u64) -> (int, u64) {
+    let nb = b ^ (1 << 40)
+    let mut bad = 0
+    {
+        let mut c = mk(b)
+        bad = cbad(c, b)
+        c = mk(nb)
+        bad += cbad(c, nb)
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn tuple_drop_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let t = (mk(b), 1)
+        let (c, n) = t
+        bad = cbad(c, b) + n - 1
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn cipher_value_stage(b: u64) -> (int, u64) {
+    let f = mk
+    let mut bad = 0
+    {
+        let c = f(b)
+        bad = cbad(c, b)
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn cipher_closure_ret_stage(b: u64) -> (int, u64) {
+    let mut bad = 0
+    {
+        let f = fn() -> Cipher => mk(b)
+        let c = f()
+        bad = cbad(c, b)
+    }
+    return (bad, scan(b))
+}
+
+@noinline fn select_timeout_stage(b: u64) -> (int, u64) {
+    let mut bad = 60
+    {
+        let ch = chan Words(1)
+        ch <- words(b)
+        select {
+            v = <-ch => { bad = obad(v, b) }
+            <-time.after(time.seconds(5)) => { bad = 60 }
+        }
+    }
+    return (bad, scan(b))
+}
+
+// Two values sent and none received: the channel's drop wipes its
+// buffer before it frees it, which "once returned" holds, since the
+// scan reads the freed heap. A Words has no drop, so the buffer's wipe
+// is all that takes it; a Cipher's channel takes each value out to
+// drop it, and the take wipes its slot.
+@noinline fn chan_drop_stage(b: u64) -> (int, u64) {
+    {
+        let ch = chan Words(2)
+        ch <- words(b)
+        ch <- words(b)
+    }
+    return (0, scan(b))
+}
+
+@noinline fn chan_drop_cipher_stage(b: u64) -> (int, u64) {
+    {
+        let ch = chan Cipher(2)
+        ch <- mk(b)
+        ch <- mk(b)
+    }
+    return (0, scan(b))
+}
+
 // The probe's note and left, which the stages do not need, on a value
 // of the base b, which no stage's scan counts.
 @noinline fn probe(b: u64) {
@@ -318,8 +418,8 @@ enum Slot {
 fn main() {
     let b = seed(0xC0FFEE5E5EC00000 as u64)
     probe(b)
-    let names = ["control", "scalar_fn", "scalar_closure", "scalar_chan", "recv", "select", "closure_arg", "iface", "generic", "enum", "cipher_closure", "cipher_task", "cipher_select", "cipher_iface", "option_fn", "option_push", "option_chan", "cipher_param"]
-    for k in 0..18 {
+    let names = ["control", "scalar_fn", "scalar_closure", "scalar_chan", "recv", "select", "closure_arg", "iface", "generic", "enum", "cipher_closure", "cipher_task", "cipher_select", "cipher_iface", "option_fn", "option_push", "option_chan", "cipher_param", "field", "assign_drop", "tuple_drop", "cipher_value", "cipher_closure_ret", "select_timeout", "chan_drop", "chan_drop_cipher"]
+    for k in 0..26 {
         let bk = b ^ ((k as u64 + 1) << 12)
         let (bad, live) = match k {
             0 => control_stage(bk)
@@ -339,7 +439,15 @@ fn main() {
             14 => option_fn_stage(bk)
             15 => option_push_stage(bk)
             16 => option_chan_stage(bk)
-            _ => cipher_param_stage(bk)
+            17 => cipher_param_stage(bk)
+            18 => field_stage(bk)
+            19 => assign_drop_stage(bk)
+            20 => tuple_drop_stage(bk)
+            21 => cipher_value_stage(bk)
+            22 => cipher_closure_ret_stage(bk)
+            23 => select_timeout_stage(bk)
+            24 => chan_drop_stage(bk)
+            _ => chan_drop_cipher_stage(bk)
         }
         let r = scan(bk)
         println(f"{names[k]} wrong {bad} live {live / 1000000} returned {r / 1000000} {r / 1000 % 1000} {r % 1000}")
@@ -366,8 +474,8 @@ func TestSecretFlows(t *testing.T) {
 	needCC(t)
 	t.Parallel()
 	decls := secretMoveSource[:strings.Index(secretMoveSource, "struct Keys")]
-	src := strings.Replace(decls+secretFlowStages, "\nimport \"task\"\n", "\n", 1)
-	src = "import \"task\"\n" + src
+	src := strings.Replace(decls+secretFlowStages, "\nimport \"task\"\nimport \"time\"\n", "\n", 1)
+	src = "import \"task\"\nimport \"time\"\n" + src
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "secretflows.dx", []byte(src))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs)
@@ -411,9 +519,24 @@ func TestSecretFlows(t *testing.T) {
 	//   - scalar_chan at -O2, both backends, both compilers: key word 59,
 	//     the last scalar the stage received, in its own frame or a
 	//     register it saved (#1725).
-	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true}
+	//
+	// The coverage table's "none" cells (#1796), measured on 2026-12-15
+	// under gcc 16 and clang 23 as cc: a value with a drop assigned over
+	// an old one, returned through a closure, received in a select with
+	// a timeout arm, and a channel dropped with its values unread (a
+	// Words's, whose buffer's wipe alone takes it: 117 words in the
+	// freed heap without it) left nothing live. Three left the whole key
+	// live under C until #1796 wiped them, and are held too:
+	//   - field, at -O0 and -O2 (gcc), -O0 (clang): the temporary of the
+	//     Outer's struct literal, copied into o (ownedTemp);
+	//   - tuple_drop, at the same levels: the let pattern's copy of the
+	//     tuple, whose parts move into c and n;
+	//   - cipher_value, at -O2 (gcc): the r_ of mk's by-value wrapper,
+	//     which gcc inlined into the stage through the fn value's thunk,
+	//     now not inlined (plainThunk).
+	heldFlows := map[string]bool{"recv": true, "select": true, "cipher_select": true, "cipher_closure": true, "cipher_task": true, "cipher_param": true, "option_fn": true, "option_push": true, "option_chan": true, "enum": true, "iface": true, "generic": true, "assign_drop": true, "cipher_closure_ret": true, "select_timeout": true, "chan_drop": true, "chan_drop_cipher": true, "field": true, "tuple_drop": true, "cipher_value": true}
 	heldAtO2 := map[string]bool{"cipher_iface": true, "closure_arg": true}
-	const stages = 18
+	const stages = 26
 	check := func(t *testing.T, bin string) {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil {

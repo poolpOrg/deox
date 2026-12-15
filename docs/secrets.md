@@ -577,11 +577,11 @@ the plaintext in freed heap blocks.
 | flow | scalar | trivial aggregate | with a drop | Option / Result |
 |---|---|---|---|---|
 | bound by let | StackScrub (dead stack) | ResultSlot let: returned, live | MoveLeavesNothing drop: returned, live | ResultSlot or, iflet: returned, live |
-| assigned over an old value | none | ResultSlot assign, alias: returned, live | none | DropWipesInPlace field, payload: the place |
+| assigned over an old value | none | ResultSlot assign, alias: returned, live | Flows assign_drop: returned, live | DropWipesInPlace field, payload: the place |
 | moved | none | (a copy) | MoveLeavesNothing, eight moves: returned, live, source | MoveLeavesNothing option: returned, live, source |
 | lent, a borrow bound by let | none | LentLets keys, array: returned, live | LentLets list, map, frozen, handle, loop: returned, live | LentLets if let, match: returned, live |
 | returned | none | ResultSlot, eleven shapes: returned, live | MoveLeavesNothing return: returned, live | ResultSlot or, try, iflet: returned, live |
-| returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | none | none |
+| returned through a fn value, a closure, an interface method | none | ResultSlot value, closure, mutexget, iface: returned, live | Flows cipher_closure_ret, cipher_value: returned, live | none |
 | a user enum's payload | none | Flows enum: live | none | none |
 | passed to a function | Flows scalar_fn: logged | ByValue arr_fn, words_fn: logged | MoveLeavesNothing function: returned, live | Flows option_fn: live |
 | passed to a builtin | none | ByValue arr_push, words_push: live | MoveLeavesNothing list, BoxMoves push, frozen, mutex, swap: returned, live | Flows option_push: live |
@@ -590,16 +590,17 @@ the plaintext in freed heap blocks.
 | captured by a task | none | CellsWiped task, ClosureScrubbed task, taskmix: returned | Flows cipher_task: live | none |
 | sent on a channel | Flows scalar_chan: logged | CellsWiped chan: returned | MoveLeavesNothing channel, BoxMoves chan: returned, live | Flows option_chan: live |
 | received | Flows scalar_chan: logged | Flows recv: live | MoveLeavesNothing channel: returned, live | Flows option_chan: live |
-| received in a select | none | Flows select: live | Flows cipher_select: live | none |
+| received in a select | none | Flows select, select_timeout: live | Flows cipher_select: live | none |
 | iterated | none | LentLets keys: returned, live; BoxMoves slice: returned; live under C | LentLets for: returned, live | none |
 | matched, destructured | none | LentLets array: returned, live | LentLets match, destructure: returned, live | ResultSlot iflet: returned, live |
 | `?`, `or` | | | MoveLeavesNothing or's fallback: returned, live | ResultSlot try, or: returned, live |
 | an interface method | none | Flows iface: live | Flows cipher_iface: live at -O2 | none |
 | a generic at the type | none | Flows generic: live | GenericWipes: the wipe log | none |
 | a List, a Map | none | CellsWiped list: returned; CollectionWipes: the wipe log | MoveLeavesNothing list, LentLets map: returned, live | none |
-| a tuple | none | ResultSlot tuple: returned, live | none | none |
+| a tuple | none | ResultSlot tuple: returned, live | Flows tuple_drop: returned, live | none |
 | an array element | none | BoxMoves index: returned; live under C | none | none |
-| a struct field | none | none | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
+| a struct field | none | Flows field: returned, live | MoveLeavesNothing struct: returned, live | DropWipesInPlace field: the place |
+| a channel dropped unread | none | Flows chan_drop: returned, the freed heap | Flows chan_drop_cipher: returned | none |
 | a Frozen, a Mutex | none | CellsWiped frozen, mutex: returned | BoxMoves frozen, mutex, swap: returned, live | none |
 | a package-level let | never wiped, by rule (Ownership, #1795) | never wiped | never wiped | never wiped |
 | `@export`, `extern` | ForeignBoundary scalar: logged | ForeignBoundary by value, by pointer, export: returned, live; returned through an `@export` or a callback: export_ret, callback_ret; returned by an `extern`: extern_ret (#1811) | (not representable in C) | |
@@ -619,7 +620,13 @@ value, a closure or an interface method until #1744, and an interface
 method's argument (C) or its result's slot passed on as one (LLVM)
 until #1762, and under C an Option passed to a function (gcc 16), a
 closure's argument and a generic (clang 23) until #1725's fourth group;
-all are held now. Still logged: the scalar flows, under one rule: a
+all are held now. The cells measured on 2026-12-15 (#1796) leave
+nothing once returned; three left the whole key live under C until
+#1796: a struct literal's temporary of a trivial aggregate of secrets
+(field), a tuple let pattern's copy of a value with a drop
+(tuple_drop), and the result of a named function's by-value wrapper,
+which gcc inlined through a fn value (cipher_value, at -O2); held now.
+Still logged: the scalar flows, under one rule: a
 Secret of a number is not wiped copy by copy; its frame is, by the
 scrub, once the function returns, which every one of these tests
 holds. Three rows leave a word by that rule, each located on
