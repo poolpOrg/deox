@@ -253,7 +253,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   that parks inside such a function and wakes on another thread is
   scrubbed by a fixed 16 KiB. The scrub is checked on Linux only:
   `TestStackScrub`'s scan does not see the stack on macOS, where it
-  skips. A build under AddressSanitizer keeps instrumented frames on
+  skips. A freestanding host that goes on after a panic keeps the dead
+  frames of the functions the panic left, which never returned and so
+  were never scrubbed, unless it calls `dx_panic_scrub` where control
+  comes back (docs/freestanding.md): on 2026-12-14 a holder that
+  panicked with a 32-word key in its frame left all 32 words below a
+  host that did not, on both backends, with cleanups or without (#1792).
+  A build under AddressSanitizer keeps instrumented frames on
   its fake stack (`detect_stack_use_after_return`, the default), which
   the scrub does not reach: sanitizer builds are for testing, and make
   no promise about the stack. The scrub runs where a function that holds a secret

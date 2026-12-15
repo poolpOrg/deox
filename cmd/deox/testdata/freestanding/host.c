@@ -139,12 +139,59 @@ unsigned long long host_pte(unsigned long long raw) {
  * -DDX_PANIC_NO_CLEANUP may: dx_host_panic jumps back to host_main,
  * which calls it. The others have none. */
 __attribute__((weak)) void after_panic(void);
+/* A program that exports residue_base (panicscan.dx) has the host count,
+ * once a panic has come back to it and dx_panic_scrub has run, the
+ * words of its key in the stack below the host's frame, the base with
+ * an index of 1 to 32 in the low byte; then its own control's, 33 to
+ * 64, which residue_plant leaves there (#1792). */
+__attribute__((weak)) unsigned long long residue_base(void);
+/* panicscan.dx's: a function that panics, which the host calls with a
+ * mark it set within 1 KiB above the stack's limit. */
+__attribute__((weak)) void panic_near(void);
+static unsigned long long residue_words[16384];
+int dx_panic_scrub(void);
+
+/* Leaves the control's 32 words, the base with 33 to 64 in the low
+ * byte, at the deep end of a 32 KiB array of its frame, deeper than the
+ * key lay: volatile, so that they are stored, and left as the function
+ * returns. */
+__attribute__((noinline)) static void residue_plant(unsigned long long base) {
+	volatile unsigned long long a[4096];
+	for (int i = 0; i < 32; i++) a[i] = base | (unsigned long long)(33 + i);
+	a[4095] = 0;
+}
+
+/* How many words of the residue's base, with a low byte from lo to hi,
+ * are in the 128 KiB below the caller's frame: copied first, with no
+ * call, then compared. Inlined, so that it adds no frame of its own
+ * over what it reads. */
+static unsigned long residue_deepest;
+__attribute__((always_inline)) static inline unsigned long long residue_count(unsigned lo, unsigned hi) {
+	unsigned long sp = (unsigned long)__builtin_frame_address(0);
+	volatile const unsigned long long *w = (volatile const unsigned long long *)(sp - sizeof residue_words);
+	for (int j = 0; j < 16384; j++) residue_words[j] = w[j];
+	unsigned long long base = residue_base(), n = 0;
+	residue_deepest = 0;
+	for (int j = 0; j < 16384; j++) {
+		unsigned long long v = residue_words[j];
+		if ((v & ~0xFFULL) == base && (v & 0xFF) >= lo && (v & 0xFF) <= hi) {
+			n++;
+			/* How far below this frame the deepest found lies. */
+			unsigned long d = sizeof residue_words - 8 * (unsigned long)j;
+			if (d > residue_deepest) residue_deepest = d;
+		}
+	}
+	return n;
+}
 /* __builtin_setjmp and __builtin_longjmp: gcc has them on every target,
  * clang on x86-64 and not on riscv or arm, where the host does not go
  * on and says so (the no-cleanup case is built for this machine). */
 #if defined(__x86_64__) || (defined(__GNUC__) && !defined(__clang__))
 #define HOST_GOES_ON 1
 static void *resume[5];
+/* Where a second panic, near the stack's limit, comes back to. */
+static void *near[5];
+static volatile int near_armed;
 #endif
 
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
@@ -152,6 +199,7 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	out(2, msg, len);
 	out(2, "\n", 1);
 #ifdef HOST_GOES_ON
+	if (near_armed) __builtin_longjmp(near, 1);
 	if (after_panic) __builtin_longjmp(resume, 1);
 #endif
 	quit(3);
@@ -182,12 +230,85 @@ __attribute__((noreturn)) void host_main(void) {
 		dx_stack_limit = (unsigned long)__builtin_frame_address(0) - 128 * 1024;
 		if (__builtin_setjmp(resume) == 0) dx_start();
 		else {
+			if (residue_base) {
+				/* A host on another stack, which has another limit:
+				 * nothing written, the key still below, the record kept
+				 * (#1792). */
+				unsigned long limit = dx_stack_limit;
+				dx_stack_limit = limit - 4096;
+				int other = dx_panic_scrub();
+				dx_stack_limit = limit;
+				put(other == -1 ? "host: another stack refused\n" : "host: another stack NOT refused\n");
+				put("host: residue after it ");
+				put_u(residue_count(1, 32));
+				put(", the deepest ");
+				put_u(residue_deepest);
+				put(" bytes down; vault ");
+				put_u(residue_count(65, 96));
+				put("\n");
+			}
+			/* The panic's dead frames below this one zeroed
+			 * (deox_free.h, #1792). */
+			int scrubbed = dx_panic_scrub();
+			if (residue_base) {
+				put(scrubbed == 1 ? "host: scrubbed\n" : "host: NOT scrubbed\n");
+				put("host: residue ");
+				put_u(residue_count(1, 32));
+				put(", vault ");
+				put_u(residue_count(65, 96));
+				put("\n");
+			}
 			/* The stack scrub's mark, which the entry the panic left
 			 * set: clear after the panic, and after a closure that
 			 * holds a key has run (nocleanup.dx, #1699). */
 			put(dx_scrub_low == 0 ? "host: mark clear\n" : "host: mark set\n");
+			if (residue_base) {
+				/* The control: words a returned function left where the
+				 * panic's frames were, which nothing scrubs, seen by the
+				 * same count. */
+				residue_plant(residue_base());
+				put("host: control ");
+				put_u(residue_count(33, 64));
+				put(", the deepest ");
+				put_u(residue_deepest);
+				put(" bytes down\n");
+			}
 			after_panic();
 			put(dx_scrub_low == 0 ? "host: mark clear\n" : "host: mark set\n");
+			if (panic_near) {
+				/* A panic recorded within 1 KiB above the limit, under
+				 * the floor the scrub keeps: the mark a leaf left there
+				 * under an entry still held, the deepest an unchecked
+				 * leaf reaches within DX_STACK_MARGIN, which the panic
+				 * takes as its depth. dx_panic_scrub zeroes from the
+				 * floor up and writes nothing below the limit (#1792):
+				 * low - floor wrapped there before the clamp, and the
+				 * scrub went 512 bytes under the limit. */
+				static unsigned long near_limit;
+				near_limit = dx_stack_limit;
+				dx_scrub_low = near_limit + 512;
+				near_armed = 1;
+				if (__builtin_setjmp(near) == 0) panic_near();
+				near_armed = 0;
+				/* 1 KiB of guard just below the limit, and 512 bytes of
+				 * the same from the floor up, both in the dead stack
+				 * under the host's frame. */
+				const unsigned long long guard = 0xA5A55AA5C3C33CC3ULL;
+				volatile unsigned long long *below = (volatile unsigned long long *)(near_limit - 1024);
+				volatile unsigned long long *above = (volatile unsigned long long *)(near_limit + 1024);
+				for (int i = 0; i < 128; i++) below[i] = guard;
+				for (int i = 0; i < 64; i++) above[i] = guard;
+				int near_scrubbed = dx_panic_scrub();
+				unsigned long long kept = 0, left = 0;
+				for (int i = 0; i < 128; i++) kept += below[i] == guard;
+				for (int i = 0; i < 64; i++) left += above[i] == guard;
+				put(near_scrubbed == 1 ? "host: near the limit scrubbed\n" : "host: near the limit NOT scrubbed\n");
+				put("host: guard below the limit ");
+				put_u(kept);
+				put(" of 128, above the floor ");
+				put_u(left);
+				put(" of 64\n");
+			}
 		}
 		quit(0);
 #else

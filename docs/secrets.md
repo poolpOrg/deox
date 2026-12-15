@@ -1210,7 +1210,13 @@ Each step stands alone, with its own test:
    by one, near the stack the closure runs on; it is the running
    task's (below), 0 when a task, a thread or a context starts, and
    cleared when a panic unwinds, so that a cleanup, or a freestanding
-   host that goes on, finds no entry the panic left set.
+   host that goes on, finds no entry the panic left set. A host that goes
+   on calls `dx_panic_scrub` where control comes back
+   (docs/freestanding.md): the functions a panic left never returned, so
+   their scrub and the wipe of their secret locals never ran. Measured
+   on 2026-12-14 (#1792), a holder that panicked with a 32-word key in
+   its frame left all 32 words below a host that went on without it, on
+   both backends, with cleanups or without; with it, none.
    `TestSecretClosureScrubbed` holds both cases to leaving none: a
    holder that calls the closure 64 frames down, and a holder that
    starts a task whose body calls it.
