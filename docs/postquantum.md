@@ -544,13 +544,25 @@ Each step is one pull request, and stands alone with its own tests.
    which keeps the sampler with branches, is unchanged by construction,
    and its runs were too noisy at that load to show more.
 
-   *Gap, found on 2026-12-15 (#1817).* On main, under the LLVM
-   backend, `an_attempt_takes_the_same_time` fails in eight runs of
-   eight on a quiet machine, |t| 10.1 to 11.9: three on main and five
-   on #1805's branch, whose code for ML-DSA is main's. The C backend
-   passes in its two, at 0.2 and 0.7. Whether it ever passed on a quiet machine is
-   not known: the figures above were taken at load averages of 80 to
-   140. Its cause is not yet known.
+   *Gap, found on 2026-12-15 (#1817).* Built with clang 23 as the C
+   compiler, on either backend, ML-DSA's key generation takes a time
+   that depends on its inputs' class: on a quiet machine `make_key`
+   alone reaches |t| 29.9 to 57.4 under LLVM and 31.9 to 41.5 on the C
+   backend (11.1 to 84.9 with the private seed), and
+   `an_attempt_takes_the_same_time`, which runs it, 10.1 to 14.0, its
+   own time diluting the difference. Built with gcc, every one of those
+   tests passes, |t| 0.0 to 1.9 over 44,000 to 136,000 calls. Under the
+   LLVM backend `make_key` is generic code compiled in the C unit by
+   clang, so this first read as a failure of the LLVM backend alone. It
+   is not new: c19493f41, whose 0.1 above was taken at load averages of
+   80 to 140, fails on a quiet machine at |t| 10.2, and passes the next
+   run at 7.8. Whether that time follows the secrets s1 and s2 or the
+   public t1 they give, which key generation declassifies into the
+   public key, is not yet known, nor which step it is (power2round, the
+   NTT of s1, t = A s1 + s2, the packing of t1 and t0), or whether a
+   branch or a load. The other timing tests run under LLVM in the same
+   quiet window, x25519, ed25519, x448, ed448, slhdsa, aesgcm, aesgcmsiv
+   and poly1305, pass, the highest at |t| 2.7.
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for
