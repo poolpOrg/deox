@@ -11,9 +11,16 @@ a run on main, a merge group or a run by hand:
 - slow-tests.txt, the slow list made again from this run's times, for the
   quick tier of the pull requests after it (uploaded as an artifact; the
   quick tier takes the newest, else the file in the tree);
-- on a red: a comment on each pull request the run covers, naming the
-  failed jobs, and one open issue, "main is red", updated with the range
-  and a ready `git revert` for each merge in it.
+- on a red whose failed jobs the previous finished run did not fail: a
+  comment on each pull request the run covers, naming the failed jobs,
+  and one open issue, "main is red", updated with the range and a ready
+  `git revert` for each merge in it;
+- on a red that was already there (a failed job the previous finished
+  run failed too): "already red since SHA", the run where those jobs
+  began failing, and the range since main was last green, which is where
+  the culprit is; reverts for those merges only, and no comment on the
+  pull requests merged after the red began;
+- on a green: a comment on the open "main is red" issue, which it closes.
 
 Run with GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SHA,
 GITHUB_EVENT_NAME, GITHUB_STEP_SUMMARY, and RESULT, "all checks"'s
@@ -43,22 +50,96 @@ def api(path):
     return json.loads(out) if out else None
 
 
-def merges_covered():
-    """(base, [(sha, subject)]) since the last finished main run."""
-    if EVENT != "push":
-        return None, []
-    me = api(f"repos/{REPO}/actions/runs/{RUN}")
-    runs = api(f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=30")
-    base = None
-    for r in (runs or {}).get("workflow_runs", []):
-        if r["id"] != int(RUN) and r["created_at"] < me["created_at"] and r["conclusion"] in ("success", "failure"):
-            base = r["head_sha"]
+IGNORED_JOBS = ("all checks", "report")
+
+
+def compare(base, head):
+    """[(sha, subject)]: main's own commits after base up to head, oldest
+    first, the first parents only: a pull request merged with a merge
+    commit is that merge, not the commits of its branch."""
+    cmp = api(f"repos/{REPO}/compare/{base}...{head}")
+    by = {c["sha"]: c for c in (cmp or {}).get("commits", [])}
+    chain, sha = [], head
+    while True:
+        c = by.get(sha) or next((c for k, c in by.items() if k.startswith(sha)), None)
+        if not c:
             break
-    if not base:
+        chain.append(c)
+        if not c["parents"]:
+            break
+        sha = c["parents"][0]["sha"]
+    MERGES.update(c["sha"] for c in chain if len(c["parents"]) > 1)
+    return [(c["sha"], c["commit"]["message"].splitlines()[0]) for c in reversed(chain)]
+
+
+# The merge commits compare() has seen: a revert of one is git revert -m 1.
+MERGES = set()
+
+
+def revert(sha):
+    return f"git revert -m 1 {sha}" if sha in MERGES else f"git revert {sha}"
+
+
+def failed_jobs(run_id):
+    """The names of a run's failed jobs, the verdict and this report aside."""
+    names, page = set(), 1
+    while True:
+        d = api(f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100&page={page}")
+        if not d:
+            break
+        names |= {j["name"] for j in d["jobs"] if j["conclusion"] == "failure" and j["name"] not in IGNORED_JOBS}
+        if len(d["jobs"]) < 100:
+            break
+        page += 1
+    return names
+
+
+def main_history():
+    """ci.yml's finished runs on main before this one, newest first: a
+    success or a failure each (a cancelled run says nothing either way),
+    as {id, sha, url, conclusion}."""
+    if EVENT != "push":
+        return []
+    me = api(f"repos/{REPO}/actions/runs/{RUN}")
+    runs = api(f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=50")
+    return [{"id": r["id"], "sha": r["head_sha"], "url": r["html_url"], "conclusion": r["conclusion"]}
+            for r in (runs or {}).get("workflow_runs", [])
+            if r["id"] != int(RUN) and r["created_at"] < me["created_at"] and r["conclusion"] in ("success", "failure")]
+
+
+def merges_covered(history):
+    """(base, [(sha, subject)]) since the last finished main run."""
+    if not history:
         return None, []
-    cmp = api(f"repos/{REPO}/compare/{base}...{SHA}")
-    commits = [(c["sha"], c["commit"]["message"].splitlines()[0]) for c in (cmp or {}).get("commits", [])]
-    return base, commits
+    base = history[0]["sha"]
+    return base, compare(base, SHA)
+
+
+def red_began(history, failed):
+    """For the jobs this run failed that the previous finished run failed
+    too: (those jobs, the oldest run of the unbroken red on them, the
+    last green run before it or None). (set(), None, None) when the
+    previous finished run did not fail any of them."""
+    if not history or history[0]["conclusion"] != "failure":
+        return set(), None, None
+    ongoing = set(failed) & failed_jobs(history[0]["id"])
+    if not ongoing:
+        return set(), None, None
+    start, green = history[0], None
+    for r in history[1:]:
+        if r["conclusion"] == "success":
+            green = r
+            break
+        if ongoing & failed_jobs(r["id"]):
+            start = r
+        else:
+            break
+    if green is None:
+        # The red began after a failure on other jobs: the last green is
+        # older still, and is the range's other end if it can be found.
+        i = history.index(start)
+        green = next((r for r in history[i + 1:] if r["conclusion"] == "success"), None)
+    return ongoing, start, green
 
 
 def job_tests():
@@ -119,7 +200,8 @@ def slow_list():
 
 
 def main():
-    base, commits = merges_covered()
+    history = main_history()
+    base, commits = merges_covered(history)
     tests, failed = job_tests()
     out = []
     verdict = {"success": "green", "failure": "red"}.get(RESULT, RESULT or "unknown")
@@ -162,8 +244,11 @@ def main():
     if RESULT == "failure":
         out.append(f"\nFailed jobs: {', '.join(failed) or 'see the run'}")
         if commits:
-            report_red(base, commits, failed)
-    elif RESULT != "success":
+            out += report_red(base, commits, failed, history)
+    elif RESULT == "success":
+        if EVENT == "push":
+            out += report_green()
+    else:
         out.append(f"\nThe run ended {RESULT}: nothing posted, and its slow list is not uploaded.")
     with open(SUMMARY, "a") as f:
         f.write("\n".join(out) + "\n")
@@ -176,28 +261,75 @@ def post(*args):
     return gh(*args)
 
 
-def report_red(base, commits, failed):
-    url = f"https://github.com/{REPO}/actions/runs/{RUN}"
-    prs = []
-    for sha, subj in commits:
-        m = re.search(r"\(#(\d+)\)\s*$", subj)
-        if m:
-            prs.append((m.group(1), sha, subj))
-    body = (f"main is red at {SHA[:9]} ({url}): {', '.join(failed) or 'see the run'}.\n\n"
-            f"This run covers the merges since {base[:9]}:\n\n"
-            + "\n".join(f"- {sha[:9]} {subj}" for sha, subj in commits)
-            + "\n\nA revert of one of them, if it is the culprit:\n\n```\n"
-            + "\n".join(f"git revert {sha}   # {subj}" for sha, subj in commits)
-            + "\n```\n")
-    for num, sha, subj in prs:
-        post("api", "-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f",
-           f"body=main's full run after this merge is red ({url}): {', '.join(failed) or 'see the run'}. It covers {len(commits)} merge(s); this one is among the candidates.")
+def pr_of(subject):
+    m = re.search(r"\(#(\d+)\)\s*$", subject)
+    return m.group(1) if m else None
+
+
+def red_issue():
     found = api(f"repos/{REPO}/issues?state=open&per_page=50")
-    issue = next((i for i in (found or []) if i["title"].startswith("main is red") and "pull_request" not in i), None)
+    return next((i for i in (found or []) if i["title"].startswith("main is red") and "pull_request" not in i), None)
+
+
+def report_red(base, commits, failed, history):
+    """Posts the red, and returns its lines for the summary."""
+    url = f"https://github.com/{REPO}/actions/runs/{RUN}"
+    ongoing, start, green = red_began(history, failed)
+    new = [j for j in failed if j not in ongoing]
+    lines = []
+    body = f"main is red at {SHA[:9]} ({url}): {', '.join(failed) or 'see the run'}.\n\n"
+    if ongoing:
+        # Already red: the culprit is in the merges from the last green
+        # run up to the run where these jobs began failing, not in this
+        # run's newest merges, which came after the red began.
+        since = f"already red since {start['sha'][:9]} ({start['url']}) on {', '.join(sorted(ongoing))}"
+        lines.append(f"\nmain is {since}.")
+        body += f"It was {since}.\n\n"
+        if green:
+            culprits = compare(green["sha"], start["sha"])
+            body += (f"main was last green at {green['sha'][:9]} ({green['url']}). The red began in these merges:\n\n"
+                     + "\n".join(f"- {sha[:9]} {subj}" for sha, subj in culprits)
+                     + "\n\nA revert of one of them, if it is the culprit:\n\n```\n"
+                     + "\n".join(f"{revert(sha)}   # {subj}" for sha, subj in culprits)
+                     + "\n```\n\n")
+            lines.append(f"Last green at {green['sha'][:9]}; the red began in {len(culprits)} merge(s) up to {start['sha'][:9]}.")
+        else:
+            body += "No green run on main was found in the recent history: the range where it began is not known.\n\n"
+        body += ("This run's own merges came after the red began, so no revert is offered for them:\n\n"
+                 + "\n".join(f"- {sha[:9]} {subj}" for sha, subj in commits) + "\n")
+    if new:
+        # Jobs that were not failing before: the culprit is in this run's
+        # own merges.
+        body += (("\n" if ongoing else "") + f"Newly failing here: {', '.join(new)}. This run covers the merges since {base[:9]}:\n\n"
+                 + "\n".join(f"- {sha[:9]} {subj}" for sha, subj in commits)
+                 + "\n\nA revert of one of them, if it is the culprit:\n\n```\n"
+                 + "\n".join(f"{revert(sha)}   # {subj}" for sha, subj in commits)
+                 + "\n```\n")
+        lines.append(f"Newly failing: {', '.join(new)}; candidates are this run's {len(commits)} merge(s).")
+        for sha, subj in commits:
+            num = pr_of(subj)
+            if num:
+                post("api", "-X", "POST", f"repos/{REPO}/issues/{num}/comments", "-f",
+                     f"body=main's full run after this merge is red ({url}): {', '.join(new)}. It covers {len(commits)} merge(s); this one is among the candidates.")
+    issue = red_issue()
     if issue:
         post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f", f"body={body}")
     else:
-        post("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title=main is red at {SHA[:9]}", "-f", f"body={body}")
+        title = f"main is red since {start['sha'][:9]}" if ongoing and not new else f"main is red at {SHA[:9]}"
+        post("api", "-X", "POST", f"repos/{REPO}/issues", "-f", f"title={title}", "-f", f"body={body}")
+    return lines
+
+
+def report_green():
+    """A green run on main closes the open "main is red" issue."""
+    issue = red_issue()
+    if not issue:
+        return []
+    url = f"https://github.com/{REPO}/actions/runs/{RUN}"
+    post("api", "-X", "POST", f"repos/{REPO}/issues/{issue['number']}/comments", "-f",
+         f"body=main is green again at {SHA[:9]} ({url}): closing.")
+    post("api", "-X", "PATCH", f"repos/{REPO}/issues/{issue['number']}", "-f", "state=closed")
+    return [f"\nmain is green again: #{issue['number']} commented on and closed."]
 
 
 if __name__ == "__main__":
