@@ -63,8 +63,13 @@ the optimised BLAKE3 libraries, which hash many chunks at once. Its
 control flow and memory access depend on the length of the input and
 never on its bytes or on the key, as the algorithm is only additions,
 rotations and xors of 32-bit words; nothing further has been done to
-make it constant-time, and the key and the state are not wiped from
-memory.</p>
+make it constant-time. Keyed and derivation states are owned
+SecretHasher values, and their XOF snapshots are owned SecretOutput
+values. Their inline state is wiped on drop and their helper frames
+join the compiler&#39;s stack scrub. Plain Hasher and Output values remain
+copyable and use helpers without secret cleanup. Input and returned
+strings are ordinary strings: their storage remains the caller&#39;s
+responsibility.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#digest_size"><code>pub let digest_size: int = 32</code></a></li>
@@ -73,8 +78,8 @@ memory.</p>
 <li><a href="#chunk_size"><code>pub let chunk_size: int = 1024</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
-<li><a href="#new_keyed"><code>pub fn new_keyed(key: string) -&gt; Hasher!</code></a></li>
-<li><a href="#new_derive_key"><code>pub fn new_derive_key(context: string) -&gt; Hasher</code></a></li>
+<li><a href="#new_keyed"><code>pub fn new_keyed(key: string) -&gt; SecretHasher!</code></a></li>
+<li><a href="#new_derive_key"><code>pub fn new_derive_key(context: string) -&gt; SecretHasher</code></a></li>
 <li><a href="#sum"><code>pub fn sum(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum"><code>pub fn hex_sum(data: string) -&gt; string</code></a></li>
 <li><a href="#keyed"><code>pub fn keyed(key: string, data: string) -&gt; string!</code></a></li>
@@ -107,6 +112,30 @@ memory.</p>
 <li><a href="#Output.position"><code>pub fn (o: Output) position() -&gt; u64</code></a></li>
 </ul>
 </li>
+<li><a href="#SecretHasher"><code>pub struct SecretHasher { ... }</code></a>
+<ul>
+<li><a href="#SecretHasher.format"><code>pub fn (h: SecretHasher) format() -&gt; string</code></a></li>
+<li><a href="#SecretHasher.update"><code>pub fn (h: mut SecretHasher) update(data: string)</code></a></li>
+<li><a href="#SecretHasher.update_bytes"><code>pub fn (h: mut SecretHasher) update_bytes(data: []u8)</code></a></li>
+<li><a href="#SecretHasher.write"><code>pub fn (h: mut SecretHasher) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#SecretHasher.sum"><code>pub fn (h: SecretHasher) sum() -&gt; string</code></a></li>
+<li><a href="#SecretHasher.sum_into"><code>pub fn (h: SecretHasher) sum_into(out: mut [64]u8)</code></a></li>
+<li><a href="#SecretHasher.hex_sum"><code>pub fn (h: SecretHasher) hex_sum() -&gt; string</code></a></li>
+<li><a href="#SecretHasher.block_size"><code>pub fn (h: SecretHasher) block_size() -&gt; int</code></a></li>
+<li><a href="#SecretHasher.digest_size"><code>pub fn (h: SecretHasher) digest_size() -&gt; int</code></a></li>
+<li><a href="#SecretHasher.sum_len"><code>pub fn (h: SecretHasher) sum_len(n: int) -&gt; string</code></a></li>
+<li><a href="#SecretHasher.xof"><code>pub fn (h: SecretHasher) xof() -&gt; SecretOutput</code></a></li>
+</ul>
+</li>
+<li><a href="#SecretOutput"><code>pub struct SecretOutput { ... }</code></a>
+<ul>
+<li><a href="#SecretOutput.format"><code>pub fn (o: SecretOutput) format() -&gt; string</code></a></li>
+<li><a href="#SecretOutput.take"><code>pub fn (o: mut SecretOutput) take(n: int) -&gt; string</code></a></li>
+<li><a href="#SecretOutput.read"><code>pub fn (o: mut SecretOutput) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#SecretOutput.seek"><code>pub fn (o: mut SecretOutput) seek(to: u64)</code></a></li>
+<li><a href="#SecretOutput.position"><code>pub fn (o: SecretOutput) position() -&gt; u64</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Constants</h2>
 <h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
@@ -132,15 +161,17 @@ the better MAC and derive_key the better key derivation.</p>
 <pre>pub fn new() -&gt; <a href="#Hasher">Hasher</a></pre>
 <p>A fresh hasher for the plain hash.</p>
 <h3 id="new_keyed"><a href="#new_keyed">fn new_keyed</a></h3>
-<pre>pub fn new_keyed(key: string) -&gt; <a href="#Hasher">Hasher</a>!</pre>
+<pre>pub fn new_keyed(key: string) -&gt; <a href="#SecretHasher">SecretHasher</a>!</pre>
 <p>A fresh hasher for the keyed hash, a MAC under key, which must be
-exactly 32 bytes: any other length is an error.</p>
+exactly 32 bytes: any other length is an error. The returned state
+is owned and wiped on drop.</p>
 <h3 id="new_derive_key"><a href="#new_derive_key">fn new_derive_key</a></h3>
-<pre>pub fn new_derive_key(context: string) -&gt; <a href="#Hasher">Hasher</a></pre>
+<pre>pub fn new_derive_key(context: string) -&gt; <a href="#SecretHasher">SecretHasher</a></pre>
 <p>A fresh hasher for key derivation: what is fed to it is the key
 material, and its output is a key for the purpose that context
 names. The context should be hardcoded, unique to the application
-and the use, and not chosen by a user.</p>
+and the use, and not chosen by a user. The returned state is owned
+and wiped on drop.</p>
 <h3 id="sum"><a href="#sum">fn sum</a></h3>
 <pre>pub fn sum(data: string) -&gt; string</pre>
 <p>The digest of data, as 32 raw bytes.</p>
@@ -175,7 +206,8 @@ such as another key: this is not a password hash.</p>
 <pre>pub struct Hasher {
     // private fields omitted
 }</pre>
-<p>A hash in progress, in one of the three modes.</p>
+<p>A copyable plain hash in progress. Keyed hashing and derivation
+use SecretHasher instead.</p>
 <h4 id="Hasher.update"><a href="#Hasher.update">fn (Hasher) update</a></h4>
 <div class="method">
 <pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update(data: string)</pre>
@@ -184,87 +216,167 @@ such as another key: this is not a password hash.</p>
 <h4 id="Hasher.update_bytes"><a href="#Hasher.update_bytes">fn (Hasher) update_bytes</a></h4>
 <div class="method">
 <pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) update_bytes(data: []u8)</pre>
-<p>Feeds the bytes of an array or of a slice to the hash, as update
-feeds those of a string: for a digest or a key held in an array.</p>
+<p>Feeds bytes to the hash.</p>
 </div>
 <h4 id="Hasher.write"><a href="#Hasher.write">fn (Hasher) write</a></h4>
 <div class="method">
 <pre>pub fn (h: mut <a href="#Hasher">Hasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
-<p>update, as the io.Writer interface spells it.</p>
+<p>update as io.Writer spells it.</p>
 </div>
 <h4 id="Hasher.sum"><a href="#Hasher.sum">fn (Hasher) sum</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum() -&gt; string</pre>
-<p>The digest of everything fed so far, as 32 raw bytes. The hasher
-is unchanged and can take more.</p>
+<p>The first 32 output bytes; leaves the hasher unchanged.</p>
 </div>
 <h4 id="Hasher.sum_into"><a href="#Hasher.sum_into">fn (Hasher) sum_into</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_into(out: mut [64]u8)</pre>
-<p>Writes the 32-byte digest of everything fed so far to the front
-of out and leaves the rest of out as it was, allocating nothing.
-The hasher is unchanged.</p>
+<p>Writes the digest to the front of out; leaves the rest unchanged.</p>
 </div>
 <h4 id="Hasher.hex_sum"><a href="#Hasher.hex_sum">fn (Hasher) hex_sum</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) hex_sum() -&gt; string</pre>
-<p>sum in lowercase hex.</p>
+<p>The digest in lowercase hex.</p>
 </div>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; int</pre>
-<p>The size in bytes of the blocks the compression function works on:
-64. It is what HMAC pads its key to.</p>
+<p>The compression block size in bytes.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; int</pre>
-<p>The size in bytes of the digest <code>sum</code> returns: 32.</p>
+<p>The default digest size in bytes.</p>
 </div>
 <h4 id="Hasher.sum_len"><a href="#Hasher.sum_len">fn (Hasher) sum_len</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_len(n: int) -&gt; string</pre>
-<p>The first n bytes of the output for everything fed so far, for any
-n: <code>sum_len(32)</code> is <code>sum()</code>, and a shorter output is the start of a
-longer one. The hasher is unchanged and can take more.</p>
+<p>The first n output bytes; leaves the hasher unchanged.</p>
 </div>
 <h4 id="Hasher.xof"><a href="#Hasher.xof">fn (Hasher) xof</a></h4>
 <div class="method">
 <pre>pub fn (h: <a href="#Hasher">Hasher</a>) xof() -&gt; <a href="#Output">Output</a></pre>
-<p>The output for everything fed so far as a stream to read from, of
-which <code>sum()</code> is the first 32 bytes. It is a snapshot: the hasher
-is unchanged, and what it is fed later does not reach this Output.</p>
+<p>An independent, copyable snapshot of the plain hash output.</p>
 </div>
 <h3 id="Output"><a href="#Output">struct Output</a></h3>
 <pre>pub struct Output {
     // private fields omitted
 }</pre>
-<p>The extendable output of a hash: a stream of bytes read in pieces
-and from any offset. It is also an io.Reader, one that never ends
-of its own accord, so read a counted number of bytes from it and
-do not hand it to <code>io.read_all</code>.</p>
+<p>A copyable plain hash output stream, also an io.Reader. It ends
+only at the offset 2^64 - 1; do not hand it to io.read_all.</p>
 <h4 id="Output.take"><a href="#Output.take">fn (Output) take</a></h4>
 <div class="method">
 <pre>pub fn (o: mut <a href="#Output">Output</a>) take(n: int) -&gt; string</pre>
-<p>The next n bytes of the output. The stream ends 2^64 - 1 bytes
-from its start, and only there is the result shorter than n.</p>
+<p>The next n output bytes, up to the end of the stream.</p>
 </div>
 <h4 id="Output.read"><a href="#Output.read">fn (Output) read</a></h4>
 <div class="method">
 <pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
-<p>take, as the io.Reader interface spells it: max bytes each time,
-never fewer before the end of the stream and never an error.</p>
+<p>take as io.Reader spells it.</p>
 </div>
 <h4 id="Output.seek"><a href="#Output.seek">fn (Output) seek</a></h4>
 <div class="method">
 <pre>pub fn (o: mut <a href="#Output">Output</a>) seek(to: u64)</pre>
-<p>Moves to the byte at offset <code>to</code> from the start of the stream, so
-that the next read begins there. Any offset costs the same.</p>
+<p>Moves to the byte at offset to from the start of the stream.</p>
 </div>
 <h4 id="Output.position"><a href="#Output.position">fn (Output) position</a></h4>
 <div class="method">
 <pre>pub fn (o: <a href="#Output">Output</a>) position() -&gt; u64</pre>
-<p>The offset in the stream of the next byte to be read.</p>
+<p>The offset of the next byte to be read.</p>
+</div>
+<h3 id="SecretHasher"><a href="#SecretHasher">struct SecretHasher</a></h3>
+<pre>pub struct SecretHasher {
+    // private fields omitted
+}</pre>
+<p>A keyed hash or key derivation in progress. Its state moves rather
+than copies and is wiped on drop. A plain hash uses Hasher.</p>
+<h4 id="SecretHasher.format"><a href="#SecretHasher.format">fn (SecretHasher) format</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) format() -&gt; string</pre>
+<p>The type&#39;s name, never its secret state.</p>
+</div>
+<h4 id="SecretHasher.update"><a href="#SecretHasher.update">fn (SecretHasher) update</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#SecretHasher">SecretHasher</a>) update(data: string)</pre>
+<p>Feeds data to the hash.</p>
+</div>
+<h4 id="SecretHasher.update_bytes"><a href="#SecretHasher.update_bytes">fn (SecretHasher) update_bytes</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#SecretHasher">SecretHasher</a>) update_bytes(data: []u8)</pre>
+<p>Feeds bytes to the hash.</p>
+</div>
+<h4 id="SecretHasher.write"><a href="#SecretHasher.write">fn (SecretHasher) write</a></h4>
+<div class="method">
+<pre>pub fn (h: mut <a href="#SecretHasher">SecretHasher</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<p>update as io.Writer spells it.</p>
+</div>
+<h4 id="SecretHasher.sum"><a href="#SecretHasher.sum">fn (SecretHasher) sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) sum() -&gt; string</pre>
+<p>The first 32 output bytes; leaves the hasher unchanged.</p>
+</div>
+<h4 id="SecretHasher.sum_into"><a href="#SecretHasher.sum_into">fn (SecretHasher) sum_into</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) sum_into(out: mut [64]u8)</pre>
+<p>Writes the digest to the front of out; leaves the rest unchanged.</p>
+</div>
+<h4 id="SecretHasher.hex_sum"><a href="#SecretHasher.hex_sum">fn (SecretHasher) hex_sum</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) hex_sum() -&gt; string</pre>
+<p>The digest in lowercase hex.</p>
+</div>
+<h4 id="SecretHasher.block_size"><a href="#SecretHasher.block_size">fn (SecretHasher) block_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) block_size() -&gt; int</pre>
+<p>The compression block size in bytes.</p>
+</div>
+<h4 id="SecretHasher.digest_size"><a href="#SecretHasher.digest_size">fn (SecretHasher) digest_size</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) digest_size() -&gt; int</pre>
+<p>The default digest size in bytes.</p>
+</div>
+<h4 id="SecretHasher.sum_len"><a href="#SecretHasher.sum_len">fn (SecretHasher) sum_len</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) sum_len(n: int) -&gt; string</pre>
+<p>The first n output bytes; leaves the hasher unchanged.</p>
+</div>
+<h4 id="SecretHasher.xof"><a href="#SecretHasher.xof">fn (SecretHasher) xof</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#SecretHasher">SecretHasher</a>) xof() -&gt; <a href="#SecretOutput">SecretOutput</a></pre>
+<p>An independent, owned snapshot of the output. It survives the
+hasher and is wiped on drop, including its cached output block.</p>
+</div>
+<h3 id="SecretOutput"><a href="#SecretOutput">struct SecretOutput</a></h3>
+<pre>pub struct SecretOutput {
+    // private fields omitted
+}</pre>
+<p>The output of keyed hashing or derivation. It moves rather than
+copies, owns its snapshot, and wipes it on drop. Returned strings
+remain the caller&#39;s responsibility, as do the original inputs.</p>
+<h4 id="SecretOutput.format"><a href="#SecretOutput.format">fn (SecretOutput) format</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#SecretOutput">SecretOutput</a>) format() -&gt; string</pre>
+<p>The type&#39;s name, never its secret state.</p>
+</div>
+<h4 id="SecretOutput.take"><a href="#SecretOutput.take">fn (SecretOutput) take</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#SecretOutput">SecretOutput</a>) take(n: int) -&gt; string</pre>
+<p>The next n output bytes, up to the end of the stream.</p>
+</div>
+<h4 id="SecretOutput.read"><a href="#SecretOutput.read">fn (SecretOutput) read</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#SecretOutput">SecretOutput</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>take as io.Reader spells it.</p>
+</div>
+<h4 id="SecretOutput.seek"><a href="#SecretOutput.seek">fn (SecretOutput) seek</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#SecretOutput">SecretOutput</a>) seek(to: u64)</pre>
+<p>Moves to the byte at offset to from the start of the stream.</p>
+</div>
+<h4 id="SecretOutput.position"><a href="#SecretOutput.position">fn (SecretOutput) position</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#SecretOutput">SecretOutput</a>) position() -&gt; u64</pre>
+<p>The offset of the next byte to be read.</p>
 </div>
 </main>
 
