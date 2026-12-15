@@ -1116,7 +1116,8 @@ A trailing `...` makes a C function variadic: `extern "c" fn printf(fmt:
 *ffi.c_char, ...) -> ffi.c_int`. The extra arguments are values with C's
 representation, each with its own type and C's promotions, so an `int`
 arrives as a `long long` and an untyped float as a `double`; write
-`x as ffi.c_int` for a `%d`.
+`x as ffi.c_int` for a `%d`. Both backends accept a C-compatible struct
+as the result of a variadic call, as for a fixed-argument call.
 
 A C function pointer type is `extern "c" fn(params) -> R`. A top-level
 function whose parameters and result all have C's representation

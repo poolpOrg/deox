@@ -526,20 +526,47 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 	}
 	rt := sig.Result
 	hasResult := rt != nil && !isUnit(rt)
+	aggregateResult := hasResult && !l.isScalar(rt)
 	assign, result, cRet, irRet := "", "", "void", "void"
 	if hasResult {
 		fields = append(fields, fmt.Sprintf(" %s r;", l.g.cType(rt)))
-		cRet, irRet = l.bridgeScalar(rt)
-		assign, result = "a->r = ", fmt.Sprintf(" return (%s)a.r;", cRet)
+		assign = "a->r = "
+		if aggregateResult {
+			result = " *out = a.r;"
+		} else {
+			cRet, irRet = l.bridgeScalar(rt)
+			result = fmt.Sprintf(" return (%s)a.r;", cRet)
+		}
 	}
 	fmt.Fprintf(&l.g.funcs, "struct %s_args {%s };\n", name, strings.Join(fields, ""))
 	call := fmt.Sprintf("%s(%s)", inst.name, joinComma(pass))
 	if hasResult {
 		call = fromCABI(rt, call)
 	}
-	fmt.Fprintf(&l.g.funcs, "static void %s_thunk(void *p) { struct %s_args *a = p; %s%s; }\n", name, name, assign, call)
+	// Reuse the foreign boundary's thunk and carrier cleanup. In particular,
+	// a secret aggregate result must leave no copy in the bridge's frame.
+	l.g.funcs.WriteString(l.g.thunkC(name, name+"_args", assign+call, rt, true))
+	carried := []types.Type{rt}
+	for _, p := range sig.Params {
+		carried = append(carried, p.Type)
+	}
+	for _, e := range ci.Extra {
+		carried = append(carried, l.g.subst(l.typeOf(e)))
+	}
+	if wipe := l.g.boundaryWipes("a", nil, carried); wipe != "" {
+		if hasResult && !aggregateResult {
+			result = fmt.Sprintf(" %s r = %s;%s return r;", cRet, l.toBridge(rt, cRet, "a.r"), wipe)
+		} else {
+			result += wipe
+		}
+	}
+	declParams := irParams
+	if aggregateResult {
+		cParams = append([]string{l.g.cType(rt) + " *out"}, cParams...)
+		declParams = append([]string{"ptr"}, irParams...)
+	}
 	fmt.Fprintf(&l.g.funcs, "%s %s(%s) { struct %s_args a = { %s }; dx_foreign_call(%s_thunk, &a);%s }\n", cRet, name, joinComma(cParams), name, joinComma(cInits), name, result)
-	l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(irParams)))
+	l.declare(name, fmt.Sprintf("declare %s @%s(%s)", irRet, name, joinComma(declParams)))
 	var args []string
 	for i, a := range fixed {
 		ty, v := splitArg(a)
@@ -559,6 +586,14 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		args = append(args, irParams[i]+" "+v)
 	}
 	args = append(args, extra[len(fixed):]...)
+	if aggregateResult {
+		out, given := l.resultSlot(x, ci, sig, rt)
+		l.emit("call void @%s(%s)", name, joinComma(append([]string{"ptr " + out}, args...)))
+		if given {
+			return llVal{t: rt, v: out}
+		}
+		return l.callResult(ci, sig, rt, out)
+	}
 	if !hasResult {
 		l.emit("call void @%s(%s)", name, joinComma(args))
 		return llVal{t: types.Unit, v: "undef"}
