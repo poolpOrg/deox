@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/checker"
 )
 
 // pyBlake3 runs the Rust BLAKE3 library through its Python binding over
@@ -48,7 +50,18 @@ func TestBlake3Interop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := compile(t, "b3.dx", src)
+	bins := map[string]string{"c": compile(t, "b3.dx", src)}
+	if _, err := exec.LookPath(clangPath()); err == nil {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "b3.dx", src)
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		c, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bins["llvm"] = compileLLVM(t, c, ll, Links(info)...)
+	}
 	dir := t.TempDir()
 
 	rng := rand.New(rand.NewSource(2026))
@@ -76,54 +89,59 @@ func TestBlake3Interop(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out)), nil
 	}
-	for _, size := range []int{0, 1, 63, 64, 65, 1023, 1024, 1025, 2048, 65536, 65537, 3<<20 + 17} {
-		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			data := make([]byte, size)
-			rng.Read(data)
-			in := filepath.Join(dir, fmt.Sprintf("%d.in", size))
-			if err := os.WriteFile(in, data, 0o644); err != nil {
-				t.Fatal(err)
+	for backend, bin := range bins {
+		t.Run(backend, func(t *testing.T) {
+			for _, size := range []int{0, 1, 63, 64, 65, 1023, 1024, 1025, 2048, 65536, 65537, 3<<20 + 17} {
+				t.Run(fmt.Sprint(size), func(t *testing.T) {
+					data := make([]byte, size)
+					rng.Read(data)
+					in := filepath.Join(dir, fmt.Sprintf("%d.in", size))
+					if err := os.WriteFile(in, data, 0o644); err != nil {
+						t.Fatal(err)
+					}
+					for _, mode := range modes {
+						for _, length := range []string{"32", "1000"} {
+							what := mode.name + " with " + length + " bytes of output"
+							args := []string{mode.name, length, in}
+							if mode.arg != "" {
+								args = append(args, mode.arg)
+							}
+							got, err := output(nil, bin, args...)
+							if err != nil {
+								t.Errorf("%s: %v", what, err)
+								continue
+							}
+							if b3sumPath != "" {
+								// b3sum reads the key from standard input.
+								var stdin []byte
+								refArgs := []string{"--no-names", "--length", length}
+								switch mode.name {
+								case "keyed":
+									refArgs = append(refArgs, "--keyed")
+									stdin = key
+								case "derive":
+									refArgs = append(refArgs, "--derive-key", context)
+								}
+								want, err := output(stdin, b3sumPath, append(refArgs, in)...)
+								if err != nil {
+									t.Errorf("%s: %v", what, err)
+								} else if got != want {
+									t.Errorf("%s: got %s, b3sum says %s", what, got, want)
+								}
+							}
+							if pythonPath != "" {
+								want, err := output(nil, pythonPath, append([]string{"-I", "-c", pyBlake3}, args...)...)
+								if err != nil {
+									t.Errorf("%s: %v", what, err)
+								} else if got != want {
+									t.Errorf("%s: got %s, Python's blake3 says %s", what, got, want)
+								}
+							}
+						}
+					}
+				})
 			}
-			for _, mode := range modes {
-				for _, length := range []string{"32", "1000"} {
-					what := mode.name + " with " + length + " bytes of output"
-					args := []string{mode.name, length, in}
-					if mode.arg != "" {
-						args = append(args, mode.arg)
-					}
-					got, err := output(nil, bin, args...)
-					if err != nil {
-						t.Errorf("%s: %v", what, err)
-						continue
-					}
-					if b3sumPath != "" {
-						// b3sum reads the key from standard input.
-						var stdin []byte
-						refArgs := []string{"--no-names", "--length", length}
-						switch mode.name {
-						case "keyed":
-							refArgs = append(refArgs, "--keyed")
-							stdin = key
-						case "derive":
-							refArgs = append(refArgs, "--derive-key", context)
-						}
-						want, err := output(stdin, b3sumPath, append(refArgs, in)...)
-						if err != nil {
-							t.Errorf("%s: %v", what, err)
-						} else if got != want {
-							t.Errorf("%s: got %s, b3sum says %s", what, got, want)
-						}
-					}
-					if pythonPath != "" {
-						want, err := output(nil, pythonPath, append([]string{"-I", "-c", pyBlake3}, args...)...)
-						if err != nil {
-							t.Errorf("%s: %v", what, err)
-						} else if got != want {
-							t.Errorf("%s: got %s, Python's blake3 says %s", what, got, want)
-						}
-					}
-				}
-			}
+
 		})
 	}
 }

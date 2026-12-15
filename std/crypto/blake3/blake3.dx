@@ -30,8 +30,13 @@
 // control flow and memory access depend on the length of the input and
 // never on its bytes or on the key, as the algorithm is only additions,
 // rotations and xors of 32-bit words; nothing further has been done to
-// make it constant-time, and the key and the state are not wiped from
-// memory.
+// make it constant-time. Keyed and derivation states are owned
+// SecretHasher values, and their XOF snapshots are owned SecretOutput
+// values. Their inline state is wiped on drop and their helper frames
+// join the compiler's stack scrub. Plain Hasher and Output values remain
+// copyable and use helpers without secret cleanup. Input and returned
+// strings are ordinary strings: their storage remains the caller's
+// responsibility.
 import "encoding/binary"
 import "encoding/hex"
 import "io"
@@ -95,7 +100,7 @@ fn word(s: string, at: int) -> u32 => binary.u32_le(s, at)
 // of the message: to the four columns, then to the four diagonals. The
 // state is held in locals and G is written out, since this is where
 // all of the time goes.
-fn mix(s: mut [16]u32, m: [16]u32) {
+fn mix[M: copyable](s: mut [16]u32, m: [16]u32, mode: M) {
     let mut s0 = s[0]
     let mut s1 = s[1]
     let mut s2 = s[2]
@@ -233,7 +238,7 @@ fn mix(s: mut [16]u32, m: [16]u32) {
 
 // The compression state: the chaining value, the first half of iv, and
 // the counter, the block length and the flags.
-fn state(cv: [8]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
+fn state[M: copyable](cv: [8]u32, counter: u64, len: u32, flags: u32, mode: M) -> [16]u32 {
     return [
         cv[0],                 cv[1],                       cv[2], cv[3],
         cv[4],                 cv[5],                       cv[6], cv[7],
@@ -245,17 +250,17 @@ fn state(cv: [8]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
 // compress folds one block into a chaining value in place: the first
 // half of the compression function's output, which is all a node that
 // is not the root needs.
-fn compress(cv: mut [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) {
-    let mut s = state(cv, counter, len, flags)
-    mix(&s, m)
+fn compress[M: copyable](cv: mut [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32, mode: M) {
+    let mut s = state(cv, counter, len, flags, mode)
+    mix(&s, m, mode)
     for i in 0..8 as int { cv[i] = s[i] ^ s[i + 8] }
 }
 
 // The whole 64-byte output of the compression function, which the root
 // yields a block of for each value of the counter.
-fn compress_wide(cv: [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) -> [16]u32 {
-    let mut s = state(cv, counter, len, flags)
-    mix(&s, m)
+fn compress_wide[M: copyable](cv: [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32, mode: M) -> [16]u32 {
+    let mut s = state(cv, counter, len, flags, mode)
+    mix(&s, m, mode)
     for i in 0..8 as int {
         s[i] = s[i] ^ s[i + 8]
         s[i + 8] = s[i + 8] ^ cv[i]
@@ -266,7 +271,8 @@ fn compress_wide(cv: [8]u32, m: [16]u32, counter: u64, len: u32, flags: u32) -> 
 // A node of the tree just before it is compressed: a chunk's last
 // block or a parent's two children. It yields a chaining value when it
 // has a parent and the output when it is the root.
-struct Node {
+struct Node[M: copyable] {
+    mode: M
     cv: [8]u32
     m: [16]u32
     counter: u64
@@ -274,14 +280,15 @@ struct Node {
     flags: u32
 }
 
-fn (n: Node) chaining() -> [8]u32 {
+fn (n: Node[M]) chaining() -> [8]u32 {
     let mut cv = n.cv
-    compress(&cv, n.m, n.counter, n.len, n.flags)
+    compress(&cv, n.m, n.counter, n.len, n.flags, n.mode)
     return cv
 }
 
-/// A hash in progress, in one of the three modes.
-pub struct Hasher {
+// Shared state; the mode selects plain or scrubbing helper instances.
+struct State[M: copyable] {
+    mode: M
     // The key words: iv, the key, or the hash of the context.
     key: [8]u32
     // The mode's flag, set on every compression.
@@ -303,8 +310,9 @@ pub struct Hasher {
     depth: int
 }
 
-fn start(key: [8]u32, flags: u32) -> Hasher {
-    return Hasher{
+fn start[M: copyable](key: [8]u32, flags: u32, mode: M) -> State[M] {
+    return State[M]{
+        mode: mode,
         key: key,
         flags: flags,
         cv: key,
@@ -317,30 +325,32 @@ fn start(key: [8]u32, flags: u32) -> Hasher {
     }
 }
 
-fn key_words(key: string) -> [8]u32 {
+fn key_words[M: copyable](key: string, mode: M) -> [8]u32 {
     let mut words = [8]u32{}
     for i in 0..8 as int { words[i] = word(key, 4 * i) }
     return words
 }
 
 /// A fresh hasher for the plain hash.
-pub fn new() -> Hasher => start(iv, 0)
+pub fn new() -> Hasher => Hasher{ h: start(iv, 0, 0 as u8) }
 
 /// A fresh hasher for the keyed hash, a MAC under key, which must be
-/// exactly 32 bytes: any other length is an error.
-pub fn new_keyed(key: string) -> Hasher! {
+/// exactly 32 bytes: any other length is an error. The returned state
+/// is owned and wiped on drop.
+pub fn new_keyed(key: string) -> SecretHasher! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
-    return Ok(start(key_words(key), keyed_hash))
+    return Ok(SecretHasher{ h: start(key_words(key, SecretMode{ marker: 0 }), keyed_hash, SecretMode{ marker: 0 }) })
 }
 
 /// A fresh hasher for key derivation: what is fed to it is the key
 /// material, and its output is a key for the purpose that context
 /// names. The context should be hardcoded, unique to the application
-/// and the use, and not chosen by a user.
-pub fn new_derive_key(context: string) -> Hasher {
-    let mut h = start(iv, derive_key_context)
+/// and the use, and not chosen by a user. The returned state is owned
+/// and wiped on drop.
+pub fn new_derive_key(context: string) -> SecretHasher {
+    let mut h = start(iv, derive_key_context, SecretMode{ marker: 0 })
     h.update(context)
-    return start(key_words(h.sum()), derive_key_material)
+    return SecretHasher{ h: start(key_words(h.sum(), SecretMode{ marker: 0 }), derive_key_material, SecretMode{ marker: 0 }) }
 }
 
 /// The plain hash as a value, for the functions that take any hash:
@@ -383,15 +393,15 @@ pub fn derive_key_len(context: string, material: string, n: int) -> string {
 
 // block compresses a full block of the current chunk, knowing that
 // more input follows it, and closes the chunk when it was its last.
-fn (h: mut Hasher) block(m: [16]u32) {
+fn (h: mut State[M]) block(m: [16]u32) {
     let mut flags = h.flags
     if h.blocks == 0 { flags = flags | chunk_start }
     if h.blocks < 15 {
-        compress(&h.cv, m, h.counter, 64, flags)
+        compress(&h.cv, m, h.counter, 64, flags, h.mode)
         h.blocks += 1
         return
     }
-    compress(&h.cv, m, h.counter, 64, flags | chunk_end)
+    compress(&h.cv, m, h.counter, 64, flags | chunk_end, h.mode)
     h.counter += 1
     h.push_chunk()
     h.cv = h.key
@@ -402,7 +412,7 @@ fn (h: mut Hasher) block(m: [16]u32) {
 // h.counter is the number of chunks so far, and each trailing zero bit
 // in it is a subtree this chunk completes: its left half is on top of
 // the stack and its right half is the value in hand.
-fn (h: mut Hasher) push_chunk() {
+fn (h: mut State[M]) push_chunk() {
     let mut cv = h.cv
     let mut total = h.counter
     while total & 1 == 0 {
@@ -414,7 +424,7 @@ fn (h: mut Hasher) push_chunk() {
             m[i + 8] = cv[i]
         }
         cv = h.key
-        compress(&cv, m, 0, 64, h.flags | parent)
+        compress(&cv, m, 0, 64, h.flags | parent, h.mode)
         total = total >> 1
     }
     let at = 8 * h.depth
@@ -423,7 +433,7 @@ fn (h: mut Hasher) push_chunk() {
 }
 
 /// Feeds data to the hash.
-pub fn (h: mut Hasher) update(data: string) {
+fn (h: mut State[M]) update(data: string) {
     let n = data.len()
     let mut at: int = 0
     if h.held > 0 {
@@ -460,7 +470,7 @@ pub fn (h: mut Hasher) update(data: string) {
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
-pub fn (h: mut Hasher) update_bytes(data: []u8) {
+fn (h: mut State[M]) update_bytes(data: []u8) {
     for i in 0..data.len() {
         if h.held == 64 {
             // The buffer is full and more follows it.
@@ -477,20 +487,14 @@ pub fn (h: mut Hasher) update_bytes(data: []u8) {
     }
 }
 
-/// update, as the io.Writer interface spells it.
-pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
-    h.update(data)
-    return Ok
-}
-
 // The root of the tree over everything fed so far: the chunk in
 // progress, folded with the stack from its top down.
-fn (h: Hasher) root_node() -> Node {
+fn (h: State[M]) root_node() -> Node[M] {
     let mut m = [16]u32{}
     for i in 0..h.held { m[i / 4] = m[i / 4] | (h.buf[i] as u32 << (8 * (i % 4)) as u32) }
     let mut flags = h.flags | chunk_end
     if h.blocks == 0 { flags = flags | chunk_start }
-    let mut node = Node{ cv: h.cv, m: m, counter: h.counter, len: h.held as u32, flags: flags }
+    let mut node = Node[M]{ mode: h.mode, cv: h.cv, m: m, counter: h.counter, len: h.held as u32, flags: flags }
     let mut left = h.depth
     while left > 0 {
         left -= 1
@@ -500,38 +504,28 @@ fn (h: Hasher) root_node() -> Node {
             pm[i] = h.stack[8 * left + i]
             pm[i + 8] = right[i]
         }
-        node = Node{ cv: h.key, m: pm, counter: 0, len: 64, flags: h.flags | parent }
+        node = Node[M]{ mode: h.mode, cv: h.key, m: pm, counter: 0, len: 64, flags: h.flags | parent }
     }
     return node
 }
 
 /// The digest of everything fed so far, as 32 raw bytes. The hasher
 /// is unchanged and can take more.
-pub fn (h: Hasher) sum() -> string => h.sum_len(digest_size)
+fn (h: State[M]) sum() -> string => h.sum_len(digest_size)
 
 /// Writes the 32-byte digest of everything fed so far to the front
 /// of out and leaves the rest of out as it was, allocating nothing.
 /// The hasher is unchanged.
-pub fn (h: Hasher) sum_into(out: mut [64]u8) {
+fn (h: State[M]) sum_into(out: mut [64]u8) {
     let node = h.root_node()
-    let w = compress_wide(node.cv, node.m, 0, node.len, node.flags | root)
+    let w = compress_wide(node.cv, node.m, 0, node.len, node.flags | root, h.mode)
     for i in 0..digest_size { out[i] = u8.truncate(w[i / 4] >> (8 * (i % 4)) as u32) }
 }
-
-/// sum in lowercase hex.
-pub fn (h: Hasher) hex_sum() -> string => hex.encode(h.sum())
-
-/// The size in bytes of the blocks the compression function works on:
-/// 64. It is what HMAC pads its key to.
-pub fn (h: Hasher) block_size() -> int => block_size
-
-/// The size in bytes of the digest `sum` returns: 32.
-pub fn (h: Hasher) digest_size() -> int => digest_size
 
 /// The first n bytes of the output for everything fed so far, for any
 /// n: `sum_len(32)` is `sum()`, and a shorter output is the start of a
 /// longer one. The hasher is unchanged and can take more.
-pub fn (h: Hasher) sum_len(n: int) -> string {
+fn (h: State[M]) sum_len(n: int) -> string {
     let mut out = h.xof()
     return out.take(n)
 }
@@ -539,16 +533,16 @@ pub fn (h: Hasher) sum_len(n: int) -> string {
 /// The output for everything fed so far as a stream to read from, of
 /// which `sum()` is the first 32 bytes. It is a snapshot: the hasher
 /// is unchanged, and what it is fed later does not reach this Output.
-pub fn (h: Hasher) xof() -> Output {
-    return Output{ node: h.root_node(), pos: 0, cached: [16]u32{}, cached_at: 0, fresh: false }
+fn (h: State[M]) xof() -> Stream[M] {
+    return Stream[M]{ node: h.root_node(), pos: 0, cached: [16]u32{}, cached_at: 0, fresh: false }
 }
 
 /// The extendable output of a hash: a stream of bytes read in pieces
 /// and from any offset. It is also an io.Reader, one that never ends
 /// of its own accord, so read a counted number of bytes from it and
 /// do not hand it to `io.read_all`.
-pub struct Output {
-    node: Node
+struct Stream[M: copyable] {
+    node: Node[M]
     // The offset in the stream of the next byte to yield.
     pos: u64
     // The 64-byte block of the stream last computed, and its index.
@@ -563,14 +557,14 @@ let stream_end: u64 = 0xFFFF_FFFF_FFFF_FFFF
 
 /// The next n bytes of the output. The stream ends 2^64 - 1 bytes
 /// from its start, and only there is the result shorter than n.
-pub fn (o: mut Output) take(n: int) -> string {
+fn (o: mut Stream[M]) take(n: int) -> string {
     let mut left = n
     if left as u64 > stream_end - o.pos { left = (stream_end - o.pos) as int }
     let mut out = ""
     while left > 0 {
         let index = o.pos / 64
         if !o.fresh || o.cached_at != index {
-            o.cached = compress_wide(o.node.cv, o.node.m, index, o.node.len, o.node.flags | root)
+            o.cached = compress_wide(o.node.cv, o.node.m, index, o.node.len, o.node.flags | root, o.node.mode)
             o.cached_at = index
             o.fresh = true
         }
@@ -596,11 +590,154 @@ pub fn (o: mut Output) take(n: int) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer before the end of the stream and never an error.
-pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] => Ok(o.take(max))
+fn (o: mut Stream[M]) read(max: int) -> Result[string, io.Error] => Ok(o.take(max))
 
 /// Moves to the byte at offset `to` from the start of the stream, so
 /// that the next read begins there. Any offset costs the same.
-pub fn (o: mut Output) seek(to: u64) => o.pos = to
+fn (o: mut Stream[M]) seek(to: u64) => o.pos = to
 
 /// The offset in the stream of the next byte to be read.
-pub fn (o: Output) position() -> u64 => o.pos
+fn (o: Stream[M]) position() -> u64 => o.pos
+
+// The plain mode is an ordinary byte. This marker gives the same algorithm secret
+// helper instances, so their deepest frames join the caller's scrub
+// without charging ordinary hashing for secret wipes. The owned public
+// wrappers mark the entire stored state, not just this marker.
+struct SecretMode {
+    @secret
+    marker: u8
+}
+
+/// A copyable plain hash in progress. Keyed hashing and derivation
+/// use SecretHasher instead.
+pub struct Hasher {
+    h: State[u8]
+}
+
+/// Feeds data to the hash.
+pub fn (h: mut Hasher) update(data: string) => h.h.update(data)
+
+/// Feeds bytes to the hash.
+pub fn (h: mut Hasher) update_bytes(data: []u8) => h.h.update_bytes(data)
+
+/// update as io.Writer spells it.
+pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
+    h.update(data)
+    return Ok
+}
+
+/// The first 32 output bytes; leaves the hasher unchanged.
+pub fn (h: Hasher) sum() -> string => h.sum_len(digest_size)
+
+/// Writes the digest to the front of out; leaves the rest unchanged.
+pub fn (h: Hasher) sum_into(out: mut [64]u8) => h.h.sum_into(&out)
+
+/// The digest in lowercase hex.
+pub fn (h: Hasher) hex_sum() -> string => hex.encode(h.sum())
+
+/// The compression block size in bytes.
+pub fn (h: Hasher) block_size() -> int => block_size
+
+/// The default digest size in bytes.
+pub fn (h: Hasher) digest_size() -> int => digest_size
+
+/// The first n output bytes; leaves the hasher unchanged.
+pub fn (h: Hasher) sum_len(n: int) -> string {
+    let mut out = h.xof()
+    return out.take(n)
+}
+
+/// An independent, copyable snapshot of the plain hash output.
+pub fn (h: Hasher) xof() -> Output => Output{ o: h.h.xof() }
+
+/// A copyable plain hash output stream, also an io.Reader. It ends
+/// only at the offset 2^64 - 1; do not hand it to io.read_all.
+pub struct Output {
+    o: Stream[u8]
+}
+
+/// The next n output bytes, up to the end of the stream.
+pub fn (o: mut Output) take(n: int) -> string => o.o.take(n)
+
+/// take as io.Reader spells it.
+pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] => Ok(o.take(max))
+
+/// Moves to the byte at offset to from the start of the stream.
+pub fn (o: mut Output) seek(to: u64) => o.o.seek(to)
+
+/// The offset of the next byte to be read.
+pub fn (o: Output) position() -> u64 => o.o.position()
+
+/// A keyed hash or key derivation in progress. Its state moves rather
+/// than copies and is wiped on drop. A plain hash uses Hasher.
+pub struct SecretHasher {
+    @secret
+    h: State[SecretMode]
+}
+
+fn (h: own SecretHasher) drop() { }
+
+/// The type's name, never its secret state.
+pub fn (h: SecretHasher) format() -> string => "blake3.SecretHasher{…}"
+
+/// Feeds data to the hash.
+pub fn (h: mut SecretHasher) update(data: string) => h.h.update(data)
+
+/// Feeds bytes to the hash.
+pub fn (h: mut SecretHasher) update_bytes(data: []u8) => h.h.update_bytes(data)
+
+/// update as io.Writer spells it.
+pub fn (h: mut SecretHasher) write(data: string) -> Result[(), io.Error] {
+    h.update(data)
+    return Ok
+}
+
+/// The first 32 output bytes; leaves the hasher unchanged.
+pub fn (h: SecretHasher) sum() -> string => h.sum_len(digest_size)
+
+/// Writes the digest to the front of out; leaves the rest unchanged.
+pub fn (h: SecretHasher) sum_into(out: mut [64]u8) => h.h.sum_into(&out)
+
+/// The digest in lowercase hex.
+pub fn (h: SecretHasher) hex_sum() -> string => hex.encode(h.sum())
+
+/// The compression block size in bytes.
+pub fn (h: SecretHasher) block_size() -> int => block_size
+
+/// The default digest size in bytes.
+pub fn (h: SecretHasher) digest_size() -> int => digest_size
+
+/// The first n output bytes; leaves the hasher unchanged.
+pub fn (h: SecretHasher) sum_len(n: int) -> string {
+    let mut out = h.xof()
+    return out.take(n)
+}
+
+/// An independent, owned snapshot of the output. It survives the
+/// hasher and is wiped on drop, including its cached output block.
+pub fn (h: SecretHasher) xof() -> SecretOutput => SecretOutput{ o: h.h.xof() }
+
+/// The output of keyed hashing or derivation. It moves rather than
+/// copies, owns its snapshot, and wipes it on drop. Returned strings
+/// remain the caller's responsibility, as do the original inputs.
+pub struct SecretOutput {
+    @secret
+    o: Stream[SecretMode]
+}
+
+fn (o: own SecretOutput) drop() { }
+
+/// The type's name, never its secret state.
+pub fn (o: SecretOutput) format() -> string => "blake3.SecretOutput{…}"
+
+/// The next n output bytes, up to the end of the stream.
+pub fn (o: mut SecretOutput) take(n: int) -> string => o.o.take(n)
+
+/// take as io.Reader spells it.
+pub fn (o: mut SecretOutput) read(max: int) -> Result[string, io.Error] => Ok(o.take(max))
+
+/// Moves to the byte at offset to from the start of the stream.
+pub fn (o: mut SecretOutput) seek(to: u64) => o.o.seek(to)
+
+/// The offset of the next byte to be read.
+pub fn (o: SecretOutput) position() -> u64 => o.o.position()
