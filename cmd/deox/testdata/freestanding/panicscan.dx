@@ -65,3 +65,7 @@ fn main() {
 /// What the host calls once the panic has reached it.
 @export("after_panic")
 fn after_panic() => println("after the panic")
+
+/// A panic the host calls with a mark it set near the stack's limit.
+@export("panic_near")
+fn panic_near() => panic("near the limit")

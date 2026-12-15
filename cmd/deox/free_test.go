@@ -307,11 +307,14 @@ func TestFreestanding(t *testing.T) {
 					// are all still there. Called on the panicked stack, none
 					// of the key, nor of the vault whose drop ran as a pad, is
 					// left below the host, and the control it plants, at least
-					// as deep as the key lay, is seen.
+					// as deep as the key lay, is seen. A second panic,
+					// recorded within 1 KiB above the limit, is scrubbed
+					// from the floor up, its guard below the limit kept.
 					out, err := build(panicScan, c.name+"-panicscan", hooks)
 					before := regexp.MustCompile(`host: residue after it (\d+), the deepest (\d+) bytes down; vault (\d+)\n`).FindStringSubmatch(out)
 					after := regexp.MustCompile(`host: residue (\d+), vault (\d+)\n`).FindStringSubmatch(out)
 					control := regexp.MustCompile(`host: control (\d+), the deepest (\d+) bytes down\n`).FindStringSubmatch(out)
+					near := regexp.MustCompile(`host: guard below the limit (\d+) of 128, above the floor (\d+) of 64\n`).FindStringSubmatch(out)
 					switch {
 					case strings.Contains(out, "host: this compiler cannot go on after a panic"):
 						t.Logf("panicscan.dx: %s", strings.TrimSpace(out))
@@ -325,6 +328,11 @@ func TestFreestanding(t *testing.T) {
 						t.Errorf("panicscan.dx: words of the key or the vault are left below a host that went on and called dx_panic_scrub:\n%s", out)
 					case control[1] != "32":
 						t.Errorf("panicscan.dx: the control's words are not all seen, so the count does not read there:\n%s", out)
+					case !strings.Contains(out, "host: panic: near the limit\n") || !strings.Contains(out, "host: near the limit scrubbed\n") || near == nil || near[1] != "128" || near[2] != "0":
+						// A panic recorded within 1 KiB above the limit:
+						// the scrub zeroes from the floor up and writes
+						// nothing below the limit.
+						t.Errorf("panicscan.dx: dx_panic_scrub after a panic near the stack's limit wrote below the limit, or not from the floor up:\n%s", out)
 					default:
 						keyDeep, _ := strconv.Atoi(before[2])
 						ctlDeep, _ := strconv.Atoi(control[2])
