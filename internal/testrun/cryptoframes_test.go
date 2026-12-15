@@ -36,6 +36,7 @@ var cryptoFrames = []struct {
 	{"pbkdf2", 2, []string{"", "-sha2,-sha512", "-sha2,-sha512,-avx2", "none"}, true},
 	{"x25519", 1, []string{"", "-adx,-bmi2", "none"}, true},
 	{"ed25519", 2, []string{"", "-adx,-bmi2", "none"}, true},
+	{"argon2", 4, []string{""}, true},
 }
 
 // TestCryptoFrames runs the frame tests of the cryptography other than

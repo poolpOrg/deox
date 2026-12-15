@@ -55,18 +55,12 @@
 // memory by values derived from the password; that is the design, and
 // the reason Argon2id starts as Argon2i. Nothing else branches or
 // indexes on secret bytes. What is wiped before a call returns: the
-// whole memory, the first hash H0 and every working block. What is
-// not: the password, the salt, the secret and the tag, which are
-// strings and immutable, and the BLAKE2b states that absorbed them,
-// which are copies on the stack.
-//
-// Gap, found on 2026-12-15 (#1797, fix in progress): with parallelism
-// above one, each lane runs as a task whose frames hold no secret, so
-// no scrub reaches its stack, and the words `permute` spills there,
-// blocks derived from the password, go back to the pool of task stacks
-// with it: a task started afterwards found the whole last 1 KiB block
-// on the C backend's fast build, 3 pieces of it under LLVM, none on
-// the C backend's -O build. With one lane, nothing is left.
+// whole memory, the first hash H0, every working block and every
+// BLAKE2b state that absorbed them; and, as Params holds the secret,
+// the stack below the call, and each lane's task's stack, which go
+// back to the pool, by the scrub of docs/secrets.md step 11 (#1797).
+// What is not: the password, the salt, the secret and the tag, which
+// are strings and immutable.
 import "crypto/blake2"
 import "crypto/subtle"
 
@@ -232,14 +226,30 @@ fn long_hash(input: []u8, n: int, out: mut List[u8]) {
         let mut next = blake2.hash_b512
         next.update_bytes(v)
         next.sum_into(&v)
+        subtle.wipe(&next)
         for k in 0..32 as int { out.push(v[k]) }
         left -= 32
     }
     let mut last = blake(left)
     last.update_bytes(v)
     last.sum_into(&v)
+    subtle.wipe(&last)
     for k in 0..left { out.push(v[k]) }
     subtle.wipe(&v)
+}
+
+// One byte of secret storage (SPEC §3.8) that a function holds so that
+// it holds a secret: a function that holds one marks the stack when it
+// runs, and the scrub of docs/secrets.md step 11 zeroes the stack down
+// to the deepest mark where the chain returns to code that holds none.
+// permute holds one because its frame, with the block's 128 words in
+// locals, lies further below a lane's mark than the scrub's slack, and
+// a lane (argon2_tasks.dx) because it runs in a task of its own, whose
+// stack nothing above it scrubs and which goes back to the pool when
+// the lane ends (#1797).
+struct Held {
+    @secret
+    b: u8
 }
 
 // permute applies the permutation of the block function to the 128
@@ -249,6 +259,9 @@ fn long_hash(input: []u8, n: int, out: mut List[u8]) {
 // locals for the time of the call and every step is written out: this
 // is where all of the time goes.
 fn permute(b: mut [128]u64) {
+    // A secret held, so that this frame is marked and the scrub reaches
+    // it (Held, #1797).
+    let held = Held{ b: 0 }
     // generated: load the words (scripts/hashgen/gen_blake2.py)
     let mut r0 = b[0]
     let mut r1 = b[1]
@@ -2070,6 +2083,9 @@ fn permute(b: mut [128]u64) {
 // P(X xor Y) xor X xor Y. From the second pass on the result is xored
 // over what the block held, which is what version 1.3 added.
 fn mix(m: mut List[u64], prev: int, other: int, cur: int, over: bool) {
+    // Held, so that permute's frame below is marked and reached by
+    // the scrub with no scrub of its own at each call (#1797).
+    let held = Held{ b: 0 }
     let mut r = [128]u64{}
     for k in 0..128 as int { r[k] = m[prev + k] ^ m[other + k] }
     permute(&r)
@@ -2085,6 +2101,9 @@ fn mix(m: mut List[u64], prev: int, other: int, cur: int, over: bool) {
 // that do not take them from the memory: the counter in input goes up
 // by one and the block is G(0, G(0, input)).
 fn next_addresses(input: mut [128]u64, addr: mut [128]u64) {
+    // Held, so that permute's frame below is marked and reached by
+    // the scrub with no scrub of its own at each call (#1797).
+    let held = Held{ b: 0 }
     input[6] += 1
     addr = input
     permute(&addr)
@@ -2154,6 +2173,9 @@ fn reference_column(s: Shape, pass: int, slice: int, idx: int, same: bool, j: u6
 // fill_segment computes one slice of one lane in the flat memory,
 // where block (lane, column) is at word 128 * (lane * q + column).
 fn fill_segment(m: mut List[u64], s: Shape, pass: int, slice: int, lane: int) {
+    // Held, so that permute's frame below is marked and reached by
+    // the scrub with no scrub of its own at each call (#1797).
+    let held = Held{ b: 0 }
     let counted = independent(s, pass, slice)
     let mut input = address_input(s, pass, lane, slice)
     let mut addr = [128]u64{}

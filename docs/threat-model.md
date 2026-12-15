@@ -390,6 +390,20 @@ By promise, the timing tests in the table. Beyond them, by kind:
   measured, and CI runs it with gcc only so far. The same kernels of
   Poly1305, POLYVAL and AES-GCM-SIV are marked on their frame sizes,
   with no frame test yet (#1760).
+- **Argon2's lanes on task stacks (#1797), closed.** With a
+  parallelism above one, `argon2` computes each slice of each lane in a
+  task of its own, whose code held no secret, so nothing scrubbed that
+  task's stack, which goes back to the pool when the lane ends: found
+  on 2026-12-15, a task started afterwards on such a stack read the
+  permutation's output of the last block computed there, 64 of its 64
+  16-byte pieces in the C backend's fast build and 3 under LLVM, fast
+  and release (none in the C release build); with one lane the call's
+  own scrub left nothing. The lane and the functions below it hold one
+  byte of secret storage now, so the lane scrubs its task's stack as it
+  returns and the permutation's frame is marked; argon2's frame test in
+  `TestCryptoFrames` reads a pooled task stack after four lanes and
+  holds it clean on both backends, fast and release. No other package
+  of std/crypto starts tasks.
 - **The 512-bit kernels in CI.** CI's jobs run on GitHub's hosted
   `ubuntu-24.04` runners (some, when the repository says so, on a
   self-hosted one whose CPU has AVX-512), and a hosted runner's CPU is
