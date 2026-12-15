@@ -629,11 +629,16 @@ job_cross_targets() {
 # holds (ci.yml's secret-scan, an exception of the quick tier): what a
 # secret leaves in frames, under gcc as cc, then under clang as the C
 # half's clang-as-cc leg runs them (secret_c_clang). On main these run
-# in the C half of internal/cgen's job.
-secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestAesGcmHeap)$'
+# in the C half of internal/cgen's job. With them: the LLVM frame
+# reuse, the kernels' secret refusals (internal/checker's kernel.go),
+# and AES-GCM's frames (internal/testrun's TestAesGcmFrames, about a
+# minute), the frame test of a code generator change; TestCryptoFrames,
+# 4 to 6 minutes, stays in crypto-frames and on main.
+secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestAesGcmHeap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
 job_secret_scan() {
 	run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests"
-	secret_c_clang
+	run_tests secret-gcc-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 15m -run '^TestAesGcmFrames$'
+	secret_c_clang TestAesGcmFrames
 }
 
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
@@ -730,8 +735,10 @@ secret_c_min=10
 scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
+# secret_c_clang [FRAMES]: FRAMES, internal/testrun's frame tests to
+# run, is frames_c_tests unless given (secret-scan's: TestAesGcmFrames).
 secret_c_clang() {
-	local dir t missing="" tests n status=0 scrub=0 frames=0
+	local dir t missing="" tests n status=0 scrub=0 frames=0 frames_tests=${1:-$frames_c_tests}
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
@@ -756,12 +763,12 @@ secret_c_clang() {
 	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
 	(
 		export PATH="$dir:$PATH" CC="$dir/cc"
-		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_c_tests"))\$"
+		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_tests"))\$"
 	) 2>&1 | tee "$dir/frames" || frames=$?
-	for t in $frames_c_tests; do
+	for t in $frames_tests; do
 		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
 	done
-	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_c_tests" >&2
+	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_tests" >&2
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
 	n=$(grep -c . <<< "$tests" || true)
 	for t in $tests; do

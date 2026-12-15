@@ -104,21 +104,31 @@ job_runs() {
 	# still runs, by path alone (not the shared list), because a miss
 	# there is a security regression (ci.yml's crypto, secret and
 	# runtime). crypto: std/crypto and constant time (ct-msan, crypto-o2,
-	# crypto-frames). secret: the code generator's every file but its
-	# tests, the types' layouts, and the checker's rules that decide what
-	# a frame holds (#1782): the secret and scrub tests under gcc and
-	# clang (#1762's and #1805's misses were in body.go). runtime: the
-	# runtime's C and std/runtime (asan-pr).
+	# crypto-frames), with the IR hardening constant time rests on (#1800)
+	# and internal/testrun's harness of those jobs. secret: the code
+	# generator's every file but its tests, its runtime (the scrub is
+	# there), the types' layouts, and the checker's rules that decide
+	# what a frame holds (#1782) or refuse a secret to a kernel (#1636):
+	# the secret and scrub tests under gcc and clang, and AES-GCM's
+	# frames (#1762's and #1805's misses were in body.go); and a test
+	# file of internal/cgen that defines one of those tests, by what it
+	# holds, not its name (TestSecretByValue is in byvalue_test.go).
+	# runtime: the runtime's C and std/runtime (asan-pr).
 	case "$1" in
 	crypto)
-		[[ $path == std/crypto/* || $path == std/internal/ct/* ]]
+		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
+		[[ $path =~ ^internal/irharden/[^/]+\.go$ && $path != *_test.go ]] && return 0
+		[[ $path =~ ^internal/testrun/(ctmsan|ctvalgrind|frames|cryptoframes)_test\.go$ ]]
 		return
 		;;
 	secret)
 		[[ $path =~ ^internal/cgen/[^/]+\.go$ && $path != *_test.go ]] && return 0
+		[[ $path == internal/cgen/runtime/* ]] && return 0
 		[[ $path =~ ^internal/types/[^/]+\.go$ && $path != *_test.go ]] && return 0
-		[[ $path =~ ^internal/checker/(borrow|secret|valuecopy|closurecopy|stmt|expr)\.go$ ]] && return 0
-		[[ $path =~ ^internal/cgen/(secret|scrub)[a-z_]*_test\.go$ ]]
+		[[ $path =~ ^internal/checker/(borrow|secret[a-z_]*|kernel|valuecopy|closurecopy|stmt|expr)\.go$ && $path != *_test.go ]] && return 0
+		[[ $path =~ ^internal/cgen/(secret|scrub)[a-z_]*_test\.go$ ]] && return 0
+		[[ $path =~ ^internal/cgen/[^/]+_test\.go$ && -f $path ]] &&
+			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|TestAesGcmHeap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
 		return
 		;;
 	runtime)
