@@ -634,7 +634,7 @@ job_cross_targets() {
 # and AES-GCM's frames (internal/testrun's TestAesGcmFrames, about a
 # minute), the frame test of a code generator change; TestCryptoFrames,
 # 4 to 6 minutes, stays in crypto-frames and on main.
-secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestAesGcmHeap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
+secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
 job_secret_scan() {
 	run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests"
 	run_tests secret-gcc-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 15m -run '^TestAesGcmFrames$'

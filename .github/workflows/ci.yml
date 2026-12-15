@@ -138,6 +138,7 @@ jobs:
     runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
@@ -153,11 +154,13 @@ jobs:
       # The quick tier (scripts/ci-quick.sh): a pull request runs the
       # quick jobs and, by path, these exceptions' heavy jobs; full is
       # every other run (a push, a merge group, a run by hand), which
-      # runs the whole suite.
+      # runs the whole suite, but a push to main whose tree a merge
+      # group's run already passed (tested: a merge queue's push).
       crypto: ${{ steps.jobs.outputs.crypto }}
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
       full: ${{ steps.jobs.outputs.full }}
+      tested: ${{ steps.jobs.outputs.tested }}
     steps:
       - name: Is the pull request ready?
         id: ready
@@ -182,15 +185,34 @@ jobs:
       - id: jobs
         if: steps.ready.outputs.ready == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           BEFORE: ${{ github.event.pull_request.base.sha }}
           # The merge commit checked out: its difference from the base is
           # the pull request's.
           AFTER: ${{ github.sha }}
         run: |
+          # Under a merge queue the full tier runs once per merge group,
+          # and the queue's push to main carries the tree that group's
+          # run tested (the same commit, or one with the same tree): a
+          # push to main whose tree is the head tree of a successful
+          # merge_group run of this workflow skips the full tier. Under
+          # post-merge there is no such run, and the push runs it all.
+          tested=
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
+            tree=$(git rev-parse "$AFTER^{tree}")
+            tested=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=50" \
+              --jq ".workflow_runs[] | select(.head_commit.tree_id == \"$tree\") | .id" | head -1) || tested=
+          fi
           if [ "$EVENT" = pull_request ]; then
             scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
             echo "full=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$tested" ]; then
+            echo "tree $tree passed in merge group run $tested: the full tier does not run again"
+            for job in android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime full; do echo "$job=false" >> "$GITHUB_OUTPUT"; done
+            echo "tested=true" >> "$GITHUB_OUTPUT"
           else
             for job in android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime full; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
           fi
@@ -635,7 +657,7 @@ jobs:
     # every TestUI*Browser, with DEOX_WEB_SITE. Each test go lists must
     # show a passing safari subtest, so none drops out unseen. A macOS
     # runner, so when the macos job runs.
-    if: ${{ needs.changes.outputs.ready == 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     needs: [driver, changes]
     runs-on: macos-15
     timeout-minutes: 15
@@ -1057,7 +1079,8 @@ jobs:
     # longest job, so main's verdict comes no later. On GitHub's runners
     # (4 CPUs) it took 13 to 26 minutes. All 145 packages passed on
     # 6 December; a failure here is a real one.
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
@@ -1310,7 +1333,7 @@ jobs:
     # the repository variable CI_PLATFORMS is `on` (billed at a multiple
     # of a Linux minute).
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: macos
@@ -1636,7 +1659,7 @@ jobs:
     # the examples and the sample app (#780), which fails the pull
     # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ needs.changes.outputs.ready == 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
+    if: ${{ needs.changes.outputs.ready == 'true' && needs.changes.outputs.tested != 'true' && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && inputs.platforms) }}
     uses: ./.github/workflows/apple.yml
     with:
       jobs: ios

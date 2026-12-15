@@ -16,8 +16,9 @@
 #                 QUICK_SHARD=K/N, the Go tests and the std packages are
 #                 split N ways and this runs the K-th share. A slow test
 #                 the change edits (its func in a changed _test.go) runs.
-#   fixtures-ok   internal/checker's TestOK, when the front end changed
-#   fixtures-err  internal/checker's TestErrors, when the front end changed
+#   fixtures-ok   internal/checker's TestOK, when the front end or std
+#                 changed
+#   fixtures-err  internal/checker's TestErrors, likewise
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -30,23 +31,32 @@ if [ "${1:-}" = - ]; then
 elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
 else
-	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
 status=0
 
 # The Go packages whose files changed, as ./dir; all of them when the
-# module did.
+# module did. The runtime's C is internal/cgen's (it embeds it), and the
+# root package (TestMarkdownMentions, the at-words of every .md) and
+# internal/lists (the generated lists of README.md, SPEC.md and the
+# design docs) run always, in seconds: they read prose and std, which
+# no Go file of theirs follows.
 go_pkgs() {
 	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
 		go list ./... | sed 's|^github.com/poolpOrg/deox|.|'
 		return
 	fi
-	grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname | sort -u |
-		while read -r d; do
-			[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
-		done
+	{
+		echo .
+		echo ./internal/lists
+		grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/cgen
+		grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname |
+			while read -r d; do
+				[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
+			done
+	} | sed 's|^\./\.$|.|' | sort -u
 }
 
 # package_of PATH: the nearest directory at or above PATH with .dx
@@ -72,7 +82,9 @@ std_pkgs() {
 	[ -n "$touched" ] || return 0
 	all=$(for p in $touched; do
 		echo "$p"
-		grep -rl --include='*.dx' -F "import \"${p#std/}\"" std | while read -r d; do dirname "$d"; done
+		# import "p", or import name "p"
+		grep -rlE --include='*.dx' "import +([A-Za-z_][A-Za-z0-9_]* +)?\"$(sed 's/[.]/\\./g' <<< "${p#std/}")\"" std |
+			while read -r d; do dirname "$d"; done
 	done | sort -u)
 	if [ "$(grep -c . <<< "$all")" -gt 20 ]; then
 		echo "$touched"
@@ -81,9 +93,10 @@ std_pkgs() {
 	fi
 }
 
-# The front end, which internal/checker's fixtures exercise.
+# The front end, which internal/checker's fixtures exercise, and std,
+# which they import.
 frontend_changed() {
-	grep -qE '^internal/(lexer|token|parser|ast|expand|bind|types|checker)/' <<< "$changed"
+	grep -qE '^(internal/(lexer|token|parser|ast|expand|bind|types|checker)|std)/' <<< "$changed"
 }
 
 # edited PKG: the tests the change defines in PKG's changed _test.go

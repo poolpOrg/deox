@@ -128,7 +128,7 @@ job_runs() {
 		[[ $path =~ ^internal/checker/(borrow|secret[a-z_]*|kernel|valuecopy|closurecopy|stmt|expr)\.go$ && $path != *_test.go ]] && return 0
 		[[ $path =~ ^internal/cgen/(secret|scrub)[a-z_]*_test\.go$ ]] && return 0
 		[[ $path =~ ^internal/cgen/[^/]+_test\.go$ && -f $path ]] &&
-			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|TestAesGcmHeap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
+			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
 		return
 		;;
 	runtime)
