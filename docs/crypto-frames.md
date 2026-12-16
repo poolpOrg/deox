@@ -76,9 +76,7 @@ deeper than 64 KiB. One parameter set and message size do not cover every
 algorithm path. These tests complement the existing vector, ownership,
 wipe and constant-time tests; they are not a proof of erasure or timing
 safety. In particular, they do not resolve ML-DSA timing issue
-[#1817](https://github.com/poolpOrg/deox/issues/1817), or the connection-task
-traffic-key lifetime probes in
-[#1828](https://github.com/poolpOrg/deox/issues/1828).
+[#1817](https://github.com/poolpOrg/deox/issues/1817).
 
 The AES instruction inspection builds its package's tests for freestanding
 amd64 and arm64 targets. Its hosted frame probe is excluded there because
@@ -106,9 +104,43 @@ and native and disabled CPU dispatch must leave zero recognized pieces.
 The harness sets `DEOX_CONNECTION_FRAMES=1`; the native probe otherwise
 returns without scanning, including in ordinary parallel package tests.
 
-This is the first bounded part of
-[#1828](https://github.com/poolpOrg/deox/issues/1828). It exercises the
-connection's cryptographic core in a controlled task, not the UDP driver
-or its background tasks. Real connection shutdown, HTTP/2, HTTP/3 and
-HTTPS task lifetimes still need dedicated probes. The scanner's limits
-above apply here too; a clean row does not establish complete erasure.
+### Real connection lifetimes
+
+`TestConnectionLifetimeFrames` completes the connection-lifetime coverage
+in [#1828](https://github.com/poolpOrg/deox/issues/1828). It runs loopback
+QUIC, HTTPS over HTTP/1.1 and HTTP/2, and HTTP/3 drivers through
+three records or request/response exchanges, plus a plain HTTP exchange. QUIC, HTTPS and HTTP/3 are also stopped
+by cancelling their parent context. HTTP/1.1 uses short connections, so
+its cancellation case follows completed requests, not a partial body.
+HTTP/3 uses its direct client and server APIs, not HTTPS Alt-Svc selection.
+
+The Go harness copies the standard library into a temporary directory and
+inserts native test observers at driver entry and secret installation.
+Production builds have no observer or key-log API. With one worker and
+256 KiB stacks, observers record each task's stack identity and role.
+After shutdown, reader tasks hold recovered stacks until every recorded
+identity has been recovered; a newly allocated stack cannot count as a
+replacement. Each snapshot covers the existing scanner's bounded 64 KiB
+window. Missing roles, unrecovered stacks or missing secret references
+fail the test. A planted control must recover exactly four pieces.
+
+TLS observers retain ASCII key-log lines and decode the traffic secrets
+and derive AES-128-GCM keys only after snapshots. QUIC observers retain
+independent copies of handshake and application traffic secrets; packet
+and header keys are likewise derived after snapshots. Public Initial keys
+are excluded. Plain HTTP is a zero-secret control. Both C and LLVM, in
+fast and release builds, must report zero recognized pieces for all nine
+lifetime scenarios. Linux and macOS frame jobs require this matrix.
+The cryptographic-core matrix above covers additional cipher suites and
+key updates; the real-driver matrix does not cover every resumption,
+renegotiation, partial-body or protocol-selection path.
+
+These probes also exposed three shutdown problems. Closing a QUIC listener
+now wakes pending and subsequent accepts with `LocalClosed`. An HTTP/2
+client's idle guard wakes when its connection ends. Closure-capture
+destruction preserves task-group membership while cancellation remains
+disabled, so dropping the last captured group handle cannot join its own
+task. Native regressions cover each behavior. These repairs allow the
+probe to recover the actual connection stacks instead of accepting a
+clean but unrelated stack. The scanner's limits above still apply: clean
+rows are bounded observations, not proof of complete erasure.
