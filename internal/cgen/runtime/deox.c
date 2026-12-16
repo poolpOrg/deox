@@ -1080,10 +1080,11 @@ struct dx_task {
 	void *wait_on;
 	uintptr_t task_fp;
 	volatile bool swapping;
-	dx_scope *scope; /* the task scope's node (dx_spawn_scoped), or NULL */
 	/* Captures are destroyed outside cancellation, but a group dropped
-	 * there must still recognize its own task and never join itself. */
-	dx_scope *cleanup_scope;
+	 * there must still recognize its own task and never join itself.
+	 * This flag fits beside swapping without growing every task. */
+	bool cleaning_captures;
+	dx_scope *scope; /* the task scope's node (dx_spawn_scoped), or NULL */
 	dx_chan *stop;    /* and its stop channel, read at every park */
 	/* runtime.main_thread: how deep the task is in calls of it, while it
 	 * holds the program's first thread or waits for it (dx_host);
@@ -2356,7 +2357,7 @@ bool dx_scope_holds_current(dx_scope *s) {
 	bool in = false;
 	dx_worker *w = dx_worker_now();
 	dx_task *t = w == NULL ? NULL : w->current;
-	dx_scope *current = t == NULL ? NULL : (t->scope != NULL ? t->scope : t->cleanup_scope);
+	dx_scope *current = t == NULL ? NULL : t->scope;
 	for (dx_scope *x = current; x != NULL; x = x->parent)
 		if (x == s) {
 			in = true;
@@ -2468,11 +2469,11 @@ static void dx_task_closure_run(void *p) {
 	dx_task *t = dx_current();
 	if (t->gc.nroots > 0) dx_collect_cycles();
 	dx_scope *scope = t->scope;
-	t->cleanup_scope = scope;
-	t->scope = NULL;
+	t->cleaning_captures = true;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
-	t->cleanup_scope = NULL;
+	t->scope = NULL;
+	t->cleaning_captures = false;
 	dx_scope_drop(scope);
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
@@ -2497,7 +2498,8 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 
 dx_scope *dx_task_scope(void) {
 	dx_worker *w = dx_worker_now();
-	return w == NULL || w->current == NULL ? NULL : w->current->scope;
+	return w == NULL || w->current == NULL || w->current->cleaning_captures
+	    ? NULL : w->current->scope;
 }
 
 dx_chan *dx_task_stop(void) {
