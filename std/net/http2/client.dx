@@ -191,7 +191,9 @@ fn guard(cc: ClientConn, limit: time.Duration, idle: time.Duration) {
     if tick > 2 * time.second { tick = 2 * time.second }
     let mut aborted = false
     loop {
-        time.sleep(tick)
+        // A finished connection must release the guard and its task
+        // group immediately, not at the next (up to two-second) tick.
+        if !time.sleep_or(tick, cc.gone) { return }
         if cc.spent.load() == 2 || task.cancelled() { return }
         let since = cc.writing.load()
         if !aborted && limit > 0 as time.Duration && since != 0 && time.now() - since > limit.nanos() {

@@ -1,0 +1,33 @@
+// A group's last handle may live in the closure's captures, whose
+// destruction follows the body. Cleanup disables cancellation, but
+// must preserve group membership to avoid joining the current task.
+struct CleanupGroup {
+    g: Group
+    done: chan ()
+}
+
+fn (c: CleanupGroup) touch() { discard c.g.is_cancelled() }
+
+fn (c: own CleanupGroup) drop() {
+    assert(c.g.st.get().node.holds_current(), "capture cleanup still belongs to its group")
+    assert(!cancelled(), "capture cleanup runs outside cancellation")
+    c.done <- ()
+}
+
+@test(seeds: 4) fn captured_groups_do_not_join_the_task_dropping_them() {
+    for cancel in [false, true] {
+        let release = chan ()()
+        let done = chan ()(1)
+        {
+            let g = group()
+            let held = CleanupGroup{ g: g, done: done }
+            g.start(fn() {
+                discard <-release
+                held.touch()
+            })
+            if cancel { g.cancel() }
+        }
+        close(release)
+        assert((<-done) != None, "capture was destroyed")
+    }
+}

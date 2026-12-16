@@ -1,0 +1,174 @@
+// Test-only observers, copied into the temporary standard library by
+// TestConnectionLifetimeFrames. No production package imports these.
+import "internal/frames"
+import "strings"
+import "task"
+import "runtime"
+import "os"
+import "sync"
+import "encoding/hex"
+import "crypto/hkdf"
+import "crypto/sha256"
+import "crypto/sha512"
+
+struct Entry { id: int, at: int, role: string }
+struct State {
+    entries: List[Entry]
+    needles: List[string]
+    logs: List[string]
+    active: bool
+    quic: List[(string, int, int)]
+}
+let state = sync.mutex(State{ entries: [], needles: [], logs: [], active: false, quic: [] })
+
+pub fn begin() {
+    assert(os.env("DEOX_WORKERS") == Some("1") && os.env("DEOX_STACK") == Some("262144"), "the probe requires one worker and 256 KiB aligned task stacks")
+    state.lock(fn(s) { s.entries.clear(); s.needles.clear(); s.logs.clear(); s.quic.clear(); s.active = true })
+}
+
+// DEOX_STACK=262144, whose stacks the runtime aligns to their size.
+fn identity(at: int) -> int => at / 262144
+
+pub fn tag(role: string) {
+    let at = frames.here()
+    let id = identity(at)
+    state.lock(fn(s) {
+        if !s.active { return }
+        for e in s.entries { if e.id == id && e.role == role { return } }
+        s.entries.push(Entry{ id: id, at: at, role: role })
+    })
+}
+
+// Make an independent heap copy: retaining a QUIC secret's string would
+// prevent its exclusive wipe. No Secret type or scrub is added here.
+pub fn remember(s: string) {
+    let mut copy = ""
+    for i in 0..s.len() { copy.push_byte(s[i]) }
+    state.lock(fn(st) { if st.active { st.needles.push(copy) } })
+}
+
+// Observe the private handshake/application secrets where the real
+// machine installs them. Public Initial keys are deliberately excluded.
+pub fn quic_secret(secret: string, key_len: int, phase: int) {
+    let mut copy = ""
+    for i in 0..secret.len() { copy.push_byte(secret[i]) }
+    state.lock(fn(s) { if s.active { s.quic.push((copy, key_len, phase)) } })
+}
+
+// Keep only ASCII here. Decode/derive TLS keys after all snapshots, so
+// the observer cannot introduce binary key copies or a scrub in a task.
+pub fn keylog(s: string) => state.lock(fn(st) { if st.active { st.logs.push(s) } })
+
+struct Read { id: int, bytes: string }
+
+pub fn finish(name: string, roles: List[string], tls_keys: bool, secret_keys: bool) {
+    let (entries, saved, logs, quic) = state.get(fn(s) { s.active = false; return (s.entries, s.needles, s.logs, s.quic) })
+    let mut needles = saved
+    for role in roles {
+        let mut count = 0
+        for e in entries { if e.role == role { count += 1 } }
+        assert(count > 0, f"{name}: role {role} never ran")
+        println(f"LIFETIME ROLE {name}: {role} stacks {count}")
+    }
+    let mut wanted = [int, int]{}
+    for e in entries {
+        let old = wanted.get(e.id) or 0
+        if e.at > old { wanted.insert(e.id, e.at) }
+    }
+    assert(wanted.len() > 0 && wanted.len() < 64, "bounded task set")
+    let out = chan Read(128)
+    let hold = chan ()()
+    let mut snapshots = [int, string]{}
+    with scope = task.scope() {
+        // Hold each reader alive: a LIFO pool must not give every reader
+        // the same stack. Fresh stacks never satisfy a wanted identity.
+        for _ in 0..128 {
+            let anchors = wanted
+            scope.start(fn() {
+                let id = identity(frames.here())
+                let mut bytes = ""
+                if let Some(at) = anchors.get(id) {
+                    assert(at - 65536 >= id * 262144 + 8192, "snapshot stays within the task stack")
+                    frames.take(at)
+                    bytes = frames.taken()
+                }
+                out <- Read{ id: id, bytes: bytes }
+                discard <-hold
+                return Ok
+            })
+            let r = (<-out) or panic("reader")
+            if wanted.contains(r.id) { snapshots.insert(r.id, r.bytes) }
+            if snapshots.len() == wanted.len() { break }
+        }
+        close(hold)
+        scope.wait() or panic("readers")
+    }
+    if snapshots.len() != wanted.len() {
+        for e in entries { if !snapshots.contains(e.id) { println(f"MISSING {name}: {e.role} stack {e.id}") } }
+        runtime.dump_tasks()
+    }
+    assert(snapshots.len() == wanted.len(), f"{name}: recovered {snapshots.len()} of {wanted.len()} connection stacks")
+    if tls_keys {
+        let mut labels = [string, bool]{}
+        for line in logs {
+            let parts = strings.split(line, " ")
+            if parts.len() != 3 { continue }
+            if !strings.contains(parts[0], "TRAFFIC_SECRET") { continue }
+            let secret = hex.decode(parts[2]) or panic("keylog hex")
+            needles.push(secret)
+            // The test context negotiates TLS_AES_128_GCM_SHA256 only.
+            needles.push(hkdf.expand(sha256.hash, secret, "\x00\x10\x09tls13 key\x00", 16) or panic("TLS key"))
+            labels.insert(parts[0], true)
+        }
+        for label in [
+            "CLIENT_HANDSHAKE_TRAFFIC_SECRET",
+            "SERVER_HANDSHAKE_TRAFFIC_SECRET",
+            "CLIENT_TRAFFIC_SECRET_0",
+            "SERVER_TRAFFIC_SECRET_0",
+        ] {
+            assert(labels.contains(label), f"{name}: missing TLS reference {label}")
+        }
+    }
+    if quic.len() > 0 {
+        let mut phases = [int, bool]{}
+        for (secret, key_len, phase) in quic {
+            phases.insert(phase, true)
+            needles.push(secret)
+            for label in ["quic key", "quic hp"] {
+                let mut info = "\x00"
+                info.push_byte(key_len as u8)
+                info.push_byte((6 + label.len()) as u8)
+                info.push("tls13 " + label + "\x00")
+                let key = if secret.len() == 48 {
+                    hkdf.expand(sha512.hash384, secret, info, key_len) or panic("QUIC key")
+                } else {
+                    hkdf.expand(sha256.hash, secret, info, key_len) or panic("QUIC key")
+                }
+                needles.push(key)
+            }
+        }
+        assert(phases.contains(1) && phases.contains(2), "both QUIC key phases observed")
+    }
+    if secret_keys { assert(needles.len() >= 4, f"{name}: no secret references") }
+    let mut hits = 0
+    for (_, bytes) in snapshots {
+        for key in needles { let (n, _) = frames.pieces(bytes, key); hits += n }
+    }
+    if name == "control" { assert(hits == 4, "pooled stack control finds planted pieces") }
+    println(f"LIFETIME {name}: stacks {snapshots.len()} references {needles.len()} pieces {hits}")
+}
+
+pub fn control() {
+    begin()
+    with scope = task.scope() {
+        scope.start(fn() {
+            tag("control")
+            remember(frames.noise(0xC0A7, 64))
+            let (found, blind) = frames.control(frames.here())
+            assert(found && blind >= 0 && blind <= 512, "local control")
+            return Ok
+        })
+        scope.wait() or panic("control task")
+    }
+    finish("control", ["control"], false, false)
+}

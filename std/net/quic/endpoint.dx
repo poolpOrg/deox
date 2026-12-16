@@ -1568,8 +1568,22 @@ pub fn (l: Listener) addr() -> string => l.local
 pub fn (l: mut Listener) set_stop(stop: chan ()) => l.stop = stop
 
 /// Waits for the next connection whose handshake is done.
+/// Closing the listener wakes pending accepts with LocalClosed;
+/// subsequent accepts return LocalClosed too.
 pub fn (l: Listener) accept() -> Result[Conn, ConnError] {
+    // close ends the listener task, but accepted may still be open:
+    // hand_over tasks can be sending until the listener joins them.
+    // Observe quit directly, including before taking a queued Conn.
     select {
+        <-l.quit => {
+            return Err(ConnError.LocalClosed(code: no_error, reason: "the listener is closed", app: true))
+        }
+        _ => {}
+    }
+    select {
+        <-l.quit => {
+            return Err(ConnError.LocalClosed(code: no_error, reason: "the listener is closed", app: true))
+        }
         c = <-l.accepted => {
             match own c {
                 Some(conn) => return Ok(conn)

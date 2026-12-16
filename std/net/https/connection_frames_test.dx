@@ -1,0 +1,183 @@
+// Real connection drivers, observed only in a temporary std tree by
+// TestConnectionLifetimeFrames. The observer package does not ship.
+@build(with("connection_frames"))
+import lifetimeprobe "internal/connectionprobe"
+import "context"
+import "crypto/tls"
+import "crypto/x509"
+import "io"
+import "net"
+import "net/http"
+import "net/http3"
+import "net/quic"
+import "os"
+import "task"
+
+struct LifetimeEcho : http.Handler { }
+fn (h: LifetimeEcho) handle(req: http.Request) -> http.Response {
+    return http.response(200, f"{req.proto}:{req.body}")
+}
+
+fn lifetime_https(dir: string, protocol: string, cancel: bool, ready: chan (), hold: chan ()) {
+    let mut cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
+    cfg.alpn = [protocol]
+    let l = listen("127.0.0.1:0", cfg) or panic("listen")
+    let address = f"https://localhost:{port_of(l.addr())}/"
+    let ctx = context.with_cancel(context.background())
+    let mut listener = Some(l)
+    with scope = task.scope() {
+        scope.start(fn() {
+            if let Some(ln) = listener.take() { discard serve_ctx(ln, LifetimeEcho{}, ctx) }
+            return Ok
+        })
+        let mut client_cfg = tls.config()
+        client_cfg.roots_file = dir + "/ca.pem"
+        client_cfg.alpn = [protocol]
+        let c = client_with(client_cfg) or panic("client")
+        for i in 0..3 {
+            let response = c.post(address, "text/plain", f"record {i}") or panic("POST")
+            let version = if protocol == "h2" { "HTTP/2" } else { "HTTP/1.1" }
+            assert(response.body == f"{version}:record {i}", "negotiated protocol and records")
+        }
+        lifetime_pause(cancel, ready, hold)
+        c.close()
+        ctx.cancel()
+        if cancel { discard scope.wait() } else { scope.wait() or panic("server") }
+    }
+}
+
+fn lifetime_plain() {
+    let l = net.listen("127.0.0.1:0") or panic("listen")
+    let address = "http://" + l.addr() + "/"
+    let ctx = context.with_cancel(context.background())
+    let mut listener = Some(l)
+    with scope = task.scope() {
+        scope.start(fn() { if let Some(ln) = listener.take() { discard http.serve_ctx(ln, LifetimeEcho{}, ctx) }; return Ok })
+        let response = http.client().post(address, "text/plain", "public payload") or panic("plain POST")
+        assert(response.body == "HTTP/1.1:public payload", "HTTP has no traffic keys")
+        ctx.cancel()
+        scope.wait() or panic("plain server")
+    }
+}
+
+fn lifetime_udp(dir: string, h3: bool, cancel: bool, ready: chan (), hold: chan ()) {
+    let alpn = if h3 { http3.alpn() } else { ["frame-test"] }
+    let sc = quic.load_server_config(dir + "/server.pem", dir + "/server.key", alpn) or panic("config")
+    let l = quic.listen("127.0.0.1:0", sc) or panic("QUIC listen")
+    let addr = l.addr()
+    let mut roots = x509.pool()
+    discard roots.add_pem(os.read_file(dir + "/ca.pem") or panic("CA"))
+    let mut cfg = quic.config(alpn)
+    cfg.name = "localhost"
+    cfg.roots = roots
+    with scope = task.scope() {
+        let listener = l.copy()
+        let release = chan ()()
+        scope.start(fn() {
+            if h3 {
+                discard http3.serve(listener, LifetimeEcho{})
+            } else {
+                let c = listener.accept() or panic("accept")
+                let mut stream = c.accept_stream() or panic("accept stream")
+                let data = io.read_all(&stream) or panic("read")
+                stream.write(data) or panic("echo")
+                stream.close_write()
+                discard <-release
+                c.close(0, "done")
+            }
+            return Ok
+        })
+        if h3 {
+            let c = http3.dial(addr, cfg) or panic("HTTP/3 dial")
+            for i in 0..3 {
+                let req = http.request("POST", "https://localhost/", f"record {i}") or panic("request")
+                let response = c.send(req) or panic("HTTP/3 send")
+                assert(response.body == f"HTTP/3:record {i}", "HTTP/3 records")
+            }
+            lifetime_pause(cancel, ready, hold)
+            c.close()
+        } else {
+            let c = quic.dial(addr, cfg) or panic("QUIC dial")
+            let mut stream = c.open_stream() or panic("open stream")
+            for i in 0..3 { stream.write(f"record {i};") or panic("write") }
+            stream.close_write()
+            assert((io.read_all(&stream) or panic("echo read")) == "record 0;record 1;record 2;", "QUIC records")
+            lifetime_pause(cancel, ready, hold)
+            c.close(0, "done")
+        }
+        close(release)
+        l.close()
+        if cancel { discard scope.wait() } else { scope.wait() or panic("UDP server") }
+    }
+}
+
+fn lifetime_pause(cancel: bool, ready: chan (), hold: chan ()) {
+    if cancel { ready <- (); discard <-hold }
+}
+
+@test fn connection_lifetime_control() => lifetimeprobe.control()
+
+@test fn connection_lifetime_protocols() {
+    let dir = pki() or panic("connection probes require openssl")
+    for cancel in [false, true] {
+        for protocol in ["http", "quic", "http/1.1", "h2", "h3"] {
+            if cancel && protocol == "http" { continue }
+            lifetimeprobe.begin()
+            let ready = chan ()()
+            let hold = chan ()()
+            let stop = context.with_cancel(context.background())
+            with scope = task.scope() {
+                if cancel { scope.within_context(stop) }
+                scope.start(fn() {
+                    lifetimeprobe.tag("client")
+                    match protocol {
+                        "http" => lifetime_plain()
+                        "quic" => lifetime_udp(dir, false, cancel, ready, hold)
+                        "h3"   => lifetime_udp(dir, true, cancel, ready, hold)
+                        _      => lifetime_https(dir, protocol, cancel, ready, hold)
+                    }
+                    return Ok
+                })
+                if cancel { discard <-ready; stop.cancel() }
+                match scope.wait() {
+                    Ok(_)  => assert(!cancel, "cancelled scope reports cancellation")
+                    Err(_) => assert(cancel, "ordinary shutdown succeeds")
+                }
+            }
+            let roles = match protocol {
+                "http" => ["client", "http connection", "http serve"]
+                "quic" => ["client", "quic listener", "quic socket", "quic connection"]
+                "h3"   => [
+                    "client",
+                    "quic connection",
+                    "quic socket",
+                    "http3 server",
+                    "http3 uni",
+                    "http3 qpack writer",
+                    "http3 qpack reader",
+                    "http3 control",
+                ]
+                "h2"   => [
+                    "client",
+                    "https connection",
+                    "http2 client",
+                    "http2 server",
+                    "tls handshake",
+                    "tls read",
+                    "tls write",
+                ]
+                _      => [
+                    "client",
+                    "https connection",
+                    "http serve",
+                    "tls handshake",
+                    "tls read",
+                    "tls write",
+                ]
+            }
+            let name = protocol + if cancel { " cancelled" } else { " closed" }
+            lifetimeprobe.finish(name, roles, protocol == "h2" || protocol == "http/1.1", protocol != "http")
+        }
+    }
+    discard os.remove_all(dir)
+}
