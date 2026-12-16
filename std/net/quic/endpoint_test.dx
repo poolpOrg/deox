@@ -235,3 +235,31 @@ fn close_after(stop: chan (), ms: int) {
     }
     l.close()
 }
+
+@test fn closing_a_listener_ends_accept() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let entered = chan ()()
+    let result = chan bool(1)
+    with scope = task.scope() {
+        let copy = l.copy()
+        scope.start(fn() {
+            entered <- ()
+            let closed = match copy.accept() {
+                Err(ConnError.LocalClosed(_, _, _)) => true
+                _ => false
+            }
+            result <- closed
+            return Ok
+        })
+        discard <-entered
+        l.close()
+        assert((<-result) or false, "close wakes accept with LocalClosed")
+        scope.wait() or panic("accept task")
+    }
+    match l.accept() {
+        Err(ConnError.LocalClosed(_, _, _)) => { }
+        _ => panic("accept after close must be closed")
+    }
+    l.close()
+}

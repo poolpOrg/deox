@@ -1,0 +1,30 @@
+// Virtual time makes the distinction deterministic: the guard's tick
+// is two seconds, but a closed connection ends it without advancing
+// that clock. No wall-clock speed requirement is imposed on CI.
+import "sync"
+import "task"
+import "time"
+
+@test(seeds: 4) fn the_guard_ends_with_the_connection() {
+    let cc = ClientConn{
+        calls: chan Call(16), nudge: chan ()(1), abort: chan ()(1), gone: chan ()(1),
+        spent: sync.atomic(0), cancels: sync.atomic(0), closing: sync.atomic(0),
+        writing: sync.atomic(0), pings: chan Ping(16), ping_seq: sync.atomic(0), tasks: task.group(),
+    }
+    let entered = chan ()()
+    let returned = chan ()()
+    let began = time.now()
+    with scope = task.scope() {
+        scope.start(fn() {
+            entered <- ()
+            guard(cc.copy(), 8 * time.second, 0 as time.Duration)
+            returned <- ()
+            return Ok
+        })
+        discard <-entered
+        close(cc.gone)
+        discard <-returned
+        scope.wait() or panic("guard")
+    }
+    assert(time.since(began) < time.second, "connection end wakes the guard before its tick")
+}
