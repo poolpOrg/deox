@@ -1,0 +1,30 @@
+import "crypto/subtle"
+
+@ct_test(2848)
+fn probe_copy(b: string) -> ()! {
+    let all = secret_bytes(b, 0, b.len())
+    discard subtle.barrier(all[all.len() - 1])
+    return Ok
+}
+
+@ct_test(2848)
+fn probe_coefficients(b: string) -> ()! {
+    let all = secret_bytes(b, 0, b.len())
+    let mut total: Secret[u32] = 0
+    for i in 32..2848 as int {
+        total = u32.wrapping_add(total, field_sub(4, (all[i] & 7) as u32))
+    }
+    discard subtle.barrier(total)
+    return Ok
+}
+
+@ct_test(2848)
+fn probe_reduce_direct(b: string) -> ()! {
+    let mut total: Secret[u32] = 0
+    for i in 32..2848 as int {
+        let x: Secret[u32] = (b[i] & 7) as u32
+        total = u32.wrapping_add(total, field_sub(4, x))
+    }
+    discard subtle.barrier(total)
+    return Ok
+}
