@@ -947,7 +947,9 @@ of what it sends waits on it too, to hear that nobody reads it.</p>
 <h4 id="Listener.accept"><a href="#Listener.accept">fn (Listener) accept</a></h4>
 <div class="method">
 <pre>pub fn (l: <a href="#Listener">Listener</a>) accept() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
-<p>Waits for the next connection whose handshake is done.</p>
+<p>Waits for the next connection whose handshake is done.
+Closing the listener wakes pending accepts with LocalClosed;
+subsequent accepts return LocalClosed too.</p>
 </div>
 <h4 id="Listener.close"><a href="#Listener.close">fn (Listener) close</a></h4>
 <div class="method">
