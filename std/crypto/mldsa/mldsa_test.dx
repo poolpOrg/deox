@@ -530,7 +530,9 @@ fn sign_in_a_task(sk: PrivateKey87, out: chan string) {
 
 // Fixed public rho, variable private K, s1 and s2. The same setup is
 // measured alone and with an attempt, so signing cannot dilute a key
-// construction regression (#1817).
+// construction regression (#1817). K is the first 32 bytes; the low
+// three bits of each remaining byte give eta minus one coefficient
+// of s1 or s2. Both the zero and random classes are valid secrets.
 fn timing_key(b: string) -> Sk[6, 5] {
     let all = secret_bytes(b, 0, b.len())
     let mut s1 = [5]Poly{}
