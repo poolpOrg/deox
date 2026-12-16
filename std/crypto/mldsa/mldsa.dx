@@ -109,8 +109,10 @@ let r2: u32 = 2365951
 // a - q where a is q or more, for a below 2q.
 fn reduce_once(a: Secret[u32]) -> Secret[u32] {
     let x = u32.wrapping_sub(a, q)
-    // The top bit of x is set when a was below q, and then q goes back.
-    return u32.wrapping_add(x, u32.wrapping_mul(x >> 31, q))
+    // The top bit is set below q. Hide the full mask from the C and
+    // LLVM optimizers: Clang otherwise folds this into a secret select.
+    let mask = subtle.barrier(u32.wrapping_sub(0, x >> 31))
+    return u32.wrapping_add(x, mask & q)
 }
 
 fn field_add(a: Secret[u32], b: Secret[u32]) -> Secret[u32] => reduce_once(u32.wrapping_add(a, b))
