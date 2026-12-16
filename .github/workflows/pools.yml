@@ -11,6 +11,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Record machine and tools
         run: |
           uname -a
@@ -32,7 +36,12 @@ jobs:
               if [ "$backend" = llvm ] && [ "$cc" = gcc ]; then continue; fi
               for repeat in 1 2 3; do
                 echo "BUILD $backend CC $cc REPEAT $repeat"
+                for wait in $(seq 1 60); do
+                  if awk '{exit !($1 < 1.5)}' /proc/loadavg; then break; fi
+                  sleep 10
+                done
                 cat /proc/loadavg
+                if ! awk '{exit !($1 < 1.5)}' /proc/loadavg; then echo "NO QUIET WINDOW"; exit 1; fi
                 CC="$cc" /tmp/deox-1817-${{ github.run_id }} test -backend="$backend" -ct -cttime=10s std/crypto/mldsa
                 echo "RESULT $?"
                 cat /proc/loadavg
