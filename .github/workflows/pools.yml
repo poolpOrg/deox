@@ -25,26 +25,53 @@ jobs:
           go version
       - name: Build once
         run: go build -o /tmp/deox-1817-${{ github.run_id }} ./cmd/deox
-      - name: Baseline timing
+      - name: Final native timing matrix
         env:
           DEOX_WORKERS: 1
           DEOX_STD: ${{ github.workspace }}/std
         run: |
-          set +e
+          set -eu
+          wrapper="$RUNNER_TEMP/ct-cc"
+          cat > "$wrapper" <<'SH'
+          #!/bin/sh
+          "$CT_REAL_CC" "$@" || exit $?
+          previous=
+          output=
+          for arg do
+            if [ "$previous" = -o ]; then output=$arg; fi
+            previous=$arg
+          done
+          case "$output" in */test) cp "$output" "$CT_KEEP_BIN" ;; esac
+          SH
+          chmod +x "$wrapper"
+          quiet() {
+            for wait in $(seq 1 60); do
+              if awk '{exit !($1 < 1.5)}' /proc/loadavg; then break; fi
+              sleep 10
+            done
+            cat /proc/loadavg
+            awk '{exit !($1 < 1.5)}' /proc/loadavg
+          }
+          failed=0
           for backend in c llvm; do
             for cc in clang gcc; do
               if [ "$backend" = llvm ] && [ "$cc" = gcc ]; then continue; fi
-              for repeat in 1 2 3; do
-                echo "BUILD $backend CC $cc REPEAT $repeat"
-                for wait in $(seq 1 60); do
-                  if awk '{exit !($1 < 1.5)}' /proc/loadavg; then break; fi
-                  sleep 10
+              bin="$RUNNER_TEMP/mldsa-$backend-$cc"
+              echo "BUILD $backend CC $cc"
+              CT_REAL_CC="$cc" CT_KEEP_BIN="$bin" CC="$wrapper" /tmp/deox-1817-${{ github.run_id }} test -O -backend="$backend" std/crypto/mldsa
+              test -x "$bin"
+              for cpu in native -avx2; do
+                if [ "$cpu" = native ]; then export DEOX_CPU=; else export DEOX_CPU="$cpu"; fi
+                for repeat in 1 2 3; do
+                  for name in constructing_a_key_takes_the_same_time an_attempt_takes_the_same_time; do
+                    quiet
+                    echo "TIMING $backend $cc $cpu $repeat $name"
+                    "$bin" --ct "$name" 10 || failed=1
+                    cat /proc/loadavg
+                    awk '{exit !($1 < 1.5)}' /proc/loadavg || failed=1
+                  done
                 done
-                cat /proc/loadavg
-                if ! awk '{exit !($1 < 1.5)}' /proc/loadavg; then echo "NO QUIET WINDOW"; exit 1; fi
-                CC="$cc" /tmp/deox-1817-${{ github.run_id }} test -backend="$backend" -ct -cttime=10s std/crypto/mldsa
-                echo "RESULT $?"
-                cat /proc/loadavg
               done
             done
           done
+          exit "$failed"
