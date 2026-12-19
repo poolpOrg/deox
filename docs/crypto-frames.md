@@ -75,8 +75,9 @@ registers, heap allocations, bytes overwritten by the scanner, or frames
 deeper than 64 KiB. One parameter set and message size do not cover every
 algorithm path. These tests complement the existing vector, ownership,
 wipe and constant-time tests; they are not a proof of erasure or timing
-safety. In particular, they do not resolve ML-DSA timing issue
-[#1817](https://github.com/poolpOrg/deox/issues/1817).
+safety. Timing is checked separately; the ML-DSA reduction repair for
+[#1817](https://github.com/poolpOrg/deox/issues/1817) is documented in
+[postquantum.md](postquantum.md).
 
 The AES instruction inspection builds its package's tests for freestanding
 amd64 and arm64 targets. Its hosted frame probe is excluded there because

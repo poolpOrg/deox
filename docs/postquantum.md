@@ -544,25 +544,41 @@ Each step is one pull request, and stands alone with its own tests.
    which keeps the sampler with branches, is unchanged by construction,
    and its runs were too noisy at that load to show more.
 
-   *Gap, found on 2026-12-15 (#1817).* Built with clang 23 as the C
-   compiler, on either backend, ML-DSA's key generation takes a time
-   that depends on its inputs' class: on a quiet machine `make_key`
-   alone reaches |t| 29.9 to 57.4 under LLVM and 31.9 to 41.5 on the C
-   backend (11.1 to 84.9 with the private seed), and
-   `an_attempt_takes_the_same_time`, which runs it, 10.1 to 14.0, its
-   own time diluting the difference. Built with gcc, every one of those
-   tests passes, |t| 0.0 to 1.9 over 44,000 to 136,000 calls. Under the
-   LLVM backend `make_key` is generic code compiled in the C unit by
-   clang, so this first read as a failure of the LLVM backend alone. It
-   is not new: c19493f41, whose 0.1 above was taken at load averages of
-   80 to 140, fails on a quiet machine at |t| 10.2, and passes the next
-   run at 7.8. Whether that time follows the secrets s1 and s2 or the
-   public t1 they give, which key generation declassifies into the
-   public key, is not yet known, nor which step it is (power2round, the
-   NTT of s1, t = A s1 + s2, the packing of t1 and t0), or whether a
-   branch or a load. The other timing tests run under LLVM in the same
-   quiet window, x25519, ed25519, x448, ed448, slhdsa, aesgcm, aesgcmsiv
-   and poly1305, pass, the highest at |t| 2.7.
+   *Reduction hardening (#1817).* The timing finding of 2026-12-15
+   affected Clang builds on both backends: generic functions also pass
+   through the C unit under LLVM. Scalar `reduce_once` expressed a
+   conditional subtraction as a top-bit multiply. Clang 23's x86-64
+   output folded it into a conditional move on the secret. It now forms
+   a full-width mask, passes it through the existing `subtle.barrier`,
+   and adds `mask & q`. The arithmetic and public API are unchanged.
+   `TestSecretNoBranch` reads this actual library body and checks the
+   C and LLVM output for amd64 and arm64; removing the barriers is the
+   existing positive control. Its assembly reader also accepts native
+   Darwin GCC's symbol prefix.
+
+   The controlled comparison on 2026-12-16 used the same original
+   signing-attempt harness on the x86-64 lab, with Clang 18.1.3 and GCC
+   13.3.0, three ten-second runs per build. Before the change, C/Clang
+   failed three of three runs (|t| 10.1, 10.1, 10.2), LLVM two of three
+   (5.6, 10.1, 10.0), and C/GCC passed all three (0.7, 0.2, 0.1).
+   Changing only the reduction made all nine pass: C/Clang 0.9, 0.7,
+   1.2; LLVM 0.0, 1.4, 0.3; C/GCC 1.5, 1.7, 1.3. The load average
+   before each run was below 1.5. These measurements are
+   [recorded before](https://github.com/poolpOrg/deox/actions/runs/49816101833)
+   and [after](https://github.com/poolpOrg/deox/actions/runs/49817855124).
+
+   The native tests now measure key construction separately from a
+   signing attempt, using one shared setup with fixed public rho and
+   variable private K, s1 and s2. This prevents the attempt's longer
+   runtime from diluting a construction regression. Functional tests
+   retain ACVP and Wycheproof coverage. A
+   [final quiet matrix on 2026-12-19](https://github.com/poolpOrg/deox/actions/runs/50419138829)
+   ran both native timing tests three times under C/Clang, C/GCC and
+   LLVM, with native CPU dispatch and with AVX2 disabled: all 36 runs
+   passed, the largest |t| 1.89. Statistical passes and assembly
+   checks are bounded evidence for these builds and inputs, not a proof
+   of constant time on every CPU. CI checks the assembly and functional
+   behavior; timing verdicts require a quiet machine.
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for
