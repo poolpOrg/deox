@@ -571,7 +571,11 @@ Each step is one pull request, and stands alone with its own tests.
    signing attempt, using one shared setup with fixed public rho and
    variable private K, s1 and s2. This prevents the attempt's longer
    runtime from diluting a construction regression. Functional tests
-   retain ACVP and Wycheproof coverage. Statistical passes and assembly
+   retain ACVP and Wycheproof coverage. A
+   [final quiet matrix on 2026-12-19](https://github.com/poolpOrg/deox/actions/runs/50419138829)
+   ran both native timing tests three times under C/Clang, C/GCC and
+   LLVM, with native CPU dispatch and with AVX2 disabled: all 36 runs
+   passed, the largest |t| 1.89. Statistical passes and assembly
    checks are bounded evidence for these builds and inputs, not a proof
    of constant time on every CPU. CI checks the assembly and functional
    behavior; timing verdicts require a quiet machine.
