@@ -147,10 +147,20 @@ whatever is wrong with it), `chacha20` (by key and by data),
 `poly1305.sum` (by key and by message), `hmac.sum` (by key and by
 message), `subtle`'s `choose` (by the pick), `xor`, `equal_secrets`
 (wherever they differ) and `lookup` (by the index),
-`mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
+`mlkem`'s key generation (by σ), encryption (by m and the coins) and
+decapsulation (by the ciphertext, and by the key), `mldsa`'s key
+construction and signing attempt (by K, s1 and s2), `hpke`'s
 recipient over X25519 and, by the enc it is given, over
-MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,
-whatever SK.seed holds.
+MLKEM768-X25519, and `slhdsa`'s key generation, FORS and XMSS
+signatures, whatever SK.seed holds, and its PRF over SK.prf. These
+promises are each package's, in its overview, and the column and
+`TestCtCoverage`'s check of it reach only the functions of the table:
+which input each of these tests varies is read from the test, which is
+where #1862's mistake lay. Bringing them under the check, one row per
+operation and input, is the next step of #1866: these tests call the
+packages' inner functions with the public seed fixed, since sampling
+the public matrix takes a time that depends on it, so they need rows
+of functions that are not exported, which the table does not have yet.
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
