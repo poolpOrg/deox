@@ -125,12 +125,17 @@ type mainDecl struct {
 	pos  token.Pos
 }
 
-// mainsOf lists the mains of a package's files, in the files' order. A
-// package has one; more say the files are programs of their own, which
-// ProgramFiles tells from the directory alone.
+// mainsOf lists the mains of a package's files that every target
+// builds, in the files' order, as ProgramFiles counts them: two or more
+// say the files are programs of their own. A main for some targets
+// only, in main_linux.dx or under @build, is not counted: beside
+// another it is the package's main declared twice.
 func mainsOf(files []*ast.File) []mainDecl {
 	var out []mainDecl
 	for _, f := range files {
+		if forSomeTargets(filepath.Base(f.Name), f) {
+			continue
+		}
 		if pos, ok := mainAt(f); ok {
 			out = append(out, mainDecl{f.Name, pos})
 		}

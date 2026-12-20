@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // The files share line numbers: diagnostics must retain each file's name.
@@ -108,5 +110,28 @@ func TestDirOfPrograms(t *testing.T) {
 		if len(errs) != 1 || filepath.Base(errs[0].File)+":"+errs[0].Pos.String()+": "+errs[0].Msg != want {
 			t.Errorf("%d files: got %v, want the one error\n%s", tc.files, errs, want)
 		}
+	}
+}
+
+// A main for some targets only, beside another, is the package's main
+// declared twice, not a directory of programs: ProgramFiles does not
+// count it, and neither does CheckDir.
+func TestMainForSomeTargets(t *testing.T) {
+	t.Parallel()
+	dir := writeDir(t, map[string]string{
+		"main.dx":       "fn main() {}\n",
+		"tool_linux.dx": "fn main() {}\n",
+	})
+	_, errs := CheckDir(Config{StdRoot: stdRoot, Target: target.Target{OS: "linux", Arch: "amd64"}}, dir)
+	var got []string
+	for _, e := range errs {
+		got = append(got, filepath.Base(e.File)+":"+e.Pos.String()+": "+e.Msg)
+	}
+	want := []string{
+		"main.dx:1:1: main is also declared at tool_linux.dx:1:1; rename one of them",
+		"tool_linux.dx:1:1: main is already declared at main.dx:1:1; rename one of them",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
