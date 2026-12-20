@@ -65,7 +65,8 @@ task parks through the browser's JavaScript Promise Integration
 (<code>WebAssembly.Suspending</code> and <code>WebAssembly.promising</code>), and the module
 is 30 to 45% smaller gzipped. The page loads one: <code>app.jspi.wasm</code> in
 Chromium 137, Firefox 153 and Safari 27 or later, WebKitGTK 2.54.4 and
-node 26, <code>app.wasm</code> elsewhere, and <code>app.wasm</code> too if the JSPI module
+node 26 (docs/web-page-size.md, which of them were run here),
+<code>app.wasm</code> elsewhere, and <code>app.wasm</code> too if the JSPI module
 fails before the program starts. <code>-jspi</code> or <code>-asyncify</code> builds one
 alone, for a quicker build; a page of tests is Asyncify's alone.</p>
 <p><strong>A recursion too deep</strong> ends a page as <code>panic: stack overflow</code>, status
