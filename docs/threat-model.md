@@ -170,7 +170,9 @@ secrets past its first block, and over public data;
 and `md5` over the data; `blake3`'s keyed mode over the key, short and
 past one chunk, and over the data, and its derivation over the key
 material; and `mldsa`'s `bounded`, the arithmetic on each value its
-sampling keeps for s1 and s2, whose rejections FIPS 204 makes public.
+sampling keeps for s1 and s2, whose rejections FIPS 204 makes public;
+and reading a private key from its expanded bytes, in `mldsa` (where
+`centred` decodes s1, s2 and t0) and `mlkem`, over the key.
 Others are timed through a caller's tests, which vary the secret that
 reaches them: `sha256` by `hmac.sum` over the key and the message,
 `sha512` by `ed25519`'s signing over the seed and the message,
