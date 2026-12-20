@@ -1838,7 +1838,8 @@ jobs:
   # also run for the runtime C a page links (every .c and .h of the
   # runtime but the fuzz host's, the REPL's and Windows's), whose
   # change moves a page's bytes. wasi, for the task runtime's
-  # files and std/task and std/runtime: those two on wasi/wasm32. With
+  # files and std/task: std/task on wasi/wasm32 (std/runtime has no
+  # file for wasi). With
   # the driver's tools: its apt list (its cache name; keep it as the
   # driver has it), Node and the wasm toolchain.
   wasm-pr:

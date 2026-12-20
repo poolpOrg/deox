@@ -833,12 +833,13 @@ job_crypto_o2() {
 # WASM_PART web-K (K of 4: cmd/deox's wasm and browser tests, the
 # driver's, by its weights), ui-K (K of 3: TestWebPageBudget,
 # TestUIChildTypeBudget, TestWasmPageNoPrintf, the UI browser tests and
-# examples/todo's, likewise) or wasi (std/task and std/runtime on wasi/wasm32, LLVM). The
+# examples/todo's, likewise) or wasi (std/task on wasi/wasm32, LLVM;
+# std/runtime has no file for wasi, as job_wasi's std/... finds). The
 # full tier runs them all in the driver and wasi jobs.
 wasm_web_tests='^(TestWeb[A-Za-z0-9_]*|TestWasm[A-Za-z0-9_]*|TestUI[A-Za-z0-9_]*|TestTodo[A-Za-z0-9_]*|TestPlaygroundPage|TestStdJSWebTests)$'
 wasm_ui_tests='^(TestWebPageBudget|TestUIChildTypeBudget|TestWasmPageNoPrintf|TestUI[A-Za-z0-9_]*Browser|TestTodo[A-Za-z0-9_]*)$'
 job_wasm_pr() {
-	local part=${WASM_PART:-} driver p status=0 pattern='' out
+	local part=${WASM_PART:-} driver status=0 pattern='' out
 	case "$part" in
 	web-[1-4]) pattern=$(shard_pattern ./cmd/deox "${part#web-}" 4 "$driver_weights" "$wasm_web_tests") ;;
 	ui-[1-3]) pattern=$(shard_pattern ./cmd/deox "${part#ui-}" 3 "$driver_weights" "$wasm_ui_tests") ;;
@@ -862,16 +863,14 @@ job_wasm_pr() {
 		;;
 	wasi)
 		driver=$(build_driver)
-		for p in std/task std/runtime; do
-			echo "+ $driver test -target wasi/wasm32 -backend=llvm $p" >&2
-			out=$("$driver" test -target wasi/wasm32 -backend=llvm "$p" 2>&1 | tee /dev/stderr) || status=1
-			# deox test's line for the package: "ok  std/task  25 passed"; none
-			# passed is a run that tested nothing.
-			grep -qE -- "[1-9][0-9]* passed" <<< "$out" || {
-				echo "wasi: $p ran no test" >&2
-				status=1
-			}
-		done
+		echo "+ $driver test -target wasi/wasm32 -backend=llvm std/task" >&2
+		out=$("$driver" test -target wasi/wasm32 -backend=llvm std/task 2>&1 | tee /dev/stderr) || status=1
+		# deox test's line for the package: "ok: 26 passed"; none passed is
+		# a run that tested nothing.
+		grep -qE -- "[1-9][0-9]* passed" <<< "$out" || {
+			echo "wasi: std/task ran no test" >&2
+			status=1
+		}
 		return "$status"
 		;;
 	*)
