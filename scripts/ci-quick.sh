@@ -76,6 +76,14 @@ go_pkgs() {
 		echo .
 		echo ./internal/lists
 		grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/cgen
+		# docs/threat-model.md runs ci.yml, not prose.yml (ci-changes.sh's
+		# patterns): the packages prose.yml would have run on it, which
+		# read it (internal/doc's timing-test coverage) or check it as a
+		# page (internal/tutorial).
+		if grep -qx 'docs/threat-model.md' <<< "$changed"; then
+			echo ./internal/doc
+			echo ./internal/tutorial
+		fi
 		grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname |
 			while read -r d; do
 				[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"

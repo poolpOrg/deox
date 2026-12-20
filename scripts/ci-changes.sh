@@ -50,7 +50,13 @@ set -uo pipefail
 # server's scripts and configuration under deploy/ are run by no test,
 # nor are the agents' skills under .claude/ (gofmt_test.go and
 # mentions_test.go skip that directory, where agent worktrees live).
+# docs/threat-model.md is a page, but a test reads it as data:
+# internal/cgen's TestCtBodies takes its timing tests' rows from its
+# tables, so an edit there runs ci.yml (and its secret exception), not
+# prose.yml; the ! takes it back from docs/**/*.md, as a workflow's
+# filter does.
 patterns='docs/**/*.md
+!docs/threat-model.md
 editors/**
 htdocs/**
 deploy/**
@@ -264,18 +270,25 @@ fi
 
 # matches PATH PATTERNS: whether PATH is one of the workflow patterns.
 matches() {
-	local pattern glob
+	local pattern glob not hit=1
 	while IFS= read -r pattern; do
+		# A pattern after ! takes back what those before it matched, as
+		# in a workflow's filter: the last one that matches decides.
+		not=0
+		if [ "${pattern#!}" != "$pattern" ]; then
+			not=1
+			pattern=${pattern#!}
+		fi
 		# A workflow's ** is any run of directories; a shell pattern's
 		# * already crosses them.
 		glob=${pattern//\*\*\//}
 		glob=${glob//\*\*/*}
 		# shellcheck disable=SC2254 # the pattern is one
 		case "$1" in
-		$glob) return 0 ;;
+		$glob) hit=$not ;;
 		esac
 	done <<< "$2"
-	return 1
+	return "$hit"
 }
 
 light() {
