@@ -1039,12 +1039,14 @@ jobs:
     # With clang as cc, four parts more (clang-1 … clang-connections,
     # TestAesGcmFrames with the connection tests): the C half's
     # clang-as-cc leg ran them in one go test, 19.4 minutes at #1854, in
-    # a job that took 36 of its 40. On main, a merge group and by hand,
-    # as that leg ran; a pull request's exception runs the gcc parts.
+    # a job that took 36 of its 40. They run wherever the gcc parts run,
+    # a pull request's crypto exception included: clang is where #1817
+    # and the BLAKE2 regression showed, and as parts of their own, in
+    # parallel, they add no wall time to the pull request.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1", "2", "3", "connections"]' || '["1", "2", "3", "connections", "clang-1", "clang-2", "clang-3", "clang-connections"]') }}
+        part: ['1', '2', '3', connections, clang-1, clang-2, clang-3, clang-connections]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
