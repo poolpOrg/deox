@@ -618,29 +618,32 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
     }
 }
 
+// What a timed call computes goes here, so that no compiler can drop
+// the work as dead (#1896): a package-level value is emitted as used,
+// so its stores stay. The C backend had removed this test's whole
+// computation when its result was discarded. Until the -ct harness has
+// a sink of its own.
+let mut ct_sink: u32 = 0
+
 // bounded, the arithmetic on each value RejBoundedPoly keeps for s1 and
 // s2, takes the same time whatever the value (deox test -ct, #1888):
 // which bytes are rejected is public by FIPS 204, the values kept are
-// not. Each byte gives one value for η = 4, (b & 7) + (b >> 3 & 1), 0 to
-// 8, every value its sampling keeps, and one for η = 2, (b & 7) + (b >> 4
-// & 7), 0 to 14, every value too; the fixed class gives 0 for both.
-//
-// No `%` here: the values came from b % 9 and b % 15 first, and under
-// LLVM that test's |t| grew with time (3.7 at 10 s, 6.3, 6.4 and 7.1 at
-// 60 s, 2026-12-20) while bounded on b & 7 read 1.5. The difference
-// followed the `%` on an all-zeros class, not bounded (#1892, the gpu
-// lane's variants): masks and an add keep the input's preparation the
-// same work in both classes.
+// not. Each byte is made a secret first, and then gives one value for
+// η = 4, (x & 7) + (x >> 3 & 1), 0 to 8, every value its sampling
+// keeps, and one for η = 2, (x & 7) + (x >> 4 & 7), 0 to 14, every
+// value too; the fixed class gives 0 for both. The secret first, so
+// that no compiler can branch on the preparation or set the fixed
+// class apart (#1896); masks, shifts and additions, no division.
 @ct_test(64)
 fn bounded_takes_the_same_time_whatever_the_value(b: string) {
     let mut acc: Secret[u32] = 0
     for i in 0..64 as int {
-        let x = b[i] as u32
-        let four: Secret[u32] = (x & 7) + (x >> 3 & 1)
-        let two: Secret[u32] = (x & 7) + (x >> 4 & 7)
+        let x: Secret[u32] = b[i] as u32
+        let four = u32.wrapping_add(x & 7, x >> 3 & 1)
+        let two = u32.wrapping_add(x & 7, x >> 4 & 7)
         acc = acc ^ bounded(four, 4) ^ bounded(two, 2)
     }
-    discard declassify(acc)
+    ct_sink = ct_sink ^ declassify(acc)
 }
 
 // Reading a private key from its expanded bytes takes the same time
