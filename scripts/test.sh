@@ -644,18 +644,54 @@ job_secret_scan() {
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
 # TestCryptoFrames): what each package's kernels leave in the frames
 # below a call, under every CPU mask, backend and mode, asserted for
-# measured-clean fields; findings stay logged. Out of the fast shards
-# (crypto_frames).
+# measured-clean fields; findings stay logged. And the connection frame
+# tests (TestConnectionTaskFrames, TestConnectionLifetimeFrames). Out
+# of the fast shards (crypto_frames).
+#
+# One go test per test, each with its own timeout: in one go test
+# -timeout 25m they outgrew it on main (12.5 to 15 minutes, then 19,
+# 23.5, and the timeout at 4816e79e2 after #1842, #1852, #1854 and
+# #1855). CRYPTO_FRAMES_PART picks ci.yml's share: 1, 2 or 3, a third
+# of TestCryptoFrames's packages each by their time (#1855's run: 720 s
+# in all), 3 being every package not in 1 or 2, so one added to the
+# table runs there; or connections, the two connection tests. Unset,
+# all of it, one after another.
+crypto_frames_1='bcrypt|blake2|ed448|hmac|mlkem|password|rsa|slhdsa|x448'
+crypto_frames_2='aesgcmsiv|aeskw|blake3|chacha20poly1305|ecdh|ecdsa|hpke|pbkdf2'
 job_crypto_frames() {
-	run_tests crypto-frames "$skips_fast" ./internal/testrun -timeout 25m -run "$crypto_frames"
-	# #1836 passed gcc here, then failed clang's C fast build on main.
-	# Keep that compiler-specific regression in the crypto PR job too.
-	if command -v clang >/dev/null 2>&1; then
-		CC=clang run_tests crypto-frames-blake2-clang "$skips_fast" ./internal/testrun -count=1 -timeout 5m -run '^TestCryptoFrames$/^blake2$/^c$'
-	else
-		echo "crypto-frames: clang is required for the BLAKE2 regression" >&2
-		return 1
-	fi
+	local part=${CRYPTO_FRAMES_PART:-all} status=0
+	case "$part" in 1 | all)
+		run_tests crypto-frames-1 "$skips_fast" ./internal/testrun -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_1)\$" || status=1
+		# #1836 passed gcc here, then failed clang's C fast build on main.
+		# Keep that compiler-specific regression in the crypto PR job too.
+		if command -v clang >/dev/null 2>&1; then
+			CC=clang run_tests crypto-frames-blake2-clang "$skips_fast" ./internal/testrun -count=1 -timeout 5m -run '^TestCryptoFrames$/^blake2$/^c$' || status=1
+		else
+			echo "crypto-frames: clang is required for the BLAKE2 regression" >&2
+			status=1
+		fi
+		;;
+	esac
+	case "$part" in 2 | all)
+		run_tests crypto-frames-2 "$skips_fast" ./internal/testrun -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_2)\$" || status=1
+		;;
+	esac
+	case "$part" in 3 | all)
+		run_tests crypto-frames-3 "$skips_fast" ./internal/testrun -timeout 15m -run '^TestCryptoFrames$' -skip "^TestCryptoFrames\$/^($crypto_frames_1|$crypto_frames_2)\$" || status=1
+		;;
+	esac
+	case "$part" in connections | all)
+		run_tests crypto-frames-task "$skips_fast" ./internal/testrun -timeout 10m -run '^TestConnectionTaskFrames$' || status=1
+		run_tests crypto-frames-lifetime "$skips_fast" ./internal/testrun -timeout 10m -run '^TestConnectionLifetimeFrames$' || status=1
+		;;
+	esac
+	case "$part" in 1 | 2 | 3 | connections | all) ;;
+	*)
+		echo "CRYPTO_FRAMES_PART is 1, 2, 3 or connections, not $part" >&2
+		return 2
+		;;
+	esac
+	return "$status"
 }
 
 # std/crypto's tests built at -O2, as deox build compiles a program
