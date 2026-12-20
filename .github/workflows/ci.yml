@@ -164,7 +164,7 @@ jobs:
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
       # The wasm exceptions' parts for wasm-pr, a JSON list: web-1 to
-      # web-3 when wasm_web or wasm_ui, ui-1 to ui-4 when ui_features,
+      # web-4 when wasm_web or wasm_ui, ui-1 to ui-4 when ui_features,
       # and wasi when wasi.
       wasm_parts: ${{ steps.jobs.outputs.wasm_parts }}
       full: ${{ steps.jobs.outputs.full }}
@@ -233,7 +233,7 @@ jobs:
             echo "full=false" >> "$GITHUB_OUTPUT"
             parts=()
             if grep -qxE 'wasm_(web|ui)=true' <<< "$out"; then
-              parts+=('"web-1"' '"web-2"' '"web-3"')
+              parts+=('"web-1"' '"web-2"' '"web-3"' '"web-4"')
             fi
             if grep -qx 'ui_features=true' <<< "$out"; then
               parts+=('"ui-1"' '"ui-2"' '"ui-3"' '"ui-4"')
@@ -1856,12 +1856,12 @@ jobs:
   # wasm_web, wasm_ui, ui_features and wasi; scripts/test.sh's
   # job_wasm_pr): what only the driver's wasm and browser tests and the
   # wasi job saw, run on a
-  # pull request that touches it. web-1 to web-3, for the web command,
+  # pull request that touches it. web-1 to web-4, for the web command,
   # the wasm builder, the page host, std/ui, the example pages and the
   # runtime C a page links (every .c and .h of the runtime but the fuzz
   # host's, the REPL's and Windows's, whose change moves a page's
   # bytes): scripts/test.sh's wasm_pr_list's pr tests, those to run
-  # before merging, in three parts by their times; the list says why
+  # before merging, in four parts by their times; the list says why
   # each runs or waits for main, and web-1's summary names those that
   # wait. ui-1 to ui-4, for std/ui's code: its per-feature browser
   # tests, the list's ui, likewise. wasi, for the task runtime's
