@@ -3390,3 +3390,5 @@ var intGone = map[string]string{
 }
 
 const strbufGone = "strbuf is gone, a mut string grows: `let mut s = \"\"` then s.push(t), s += t, s.push_byte(b); string.with_capacity(n) reserves room"
+
+// probe, do not merge: quick-tier times for #1864 (a non-test change).
