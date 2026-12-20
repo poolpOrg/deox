@@ -9,6 +9,8 @@
 #                                   some packages, failing on a skip
 #                                   CI would refuse: before pushing a t.Skip
 #   scripts/test.sh list            the jobs
+#   scripts/test.sh dry-run         read this file's lists and patterns,
+#                                   run nothing: lint's check of it
 #
 # A CI job is a few steps of the workflow that install tools, and then
 # `scripts/test.sh ci-job NAME`: which packages, which tests, which
@@ -127,7 +129,7 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
 
 usage() {
-	sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 }
 
@@ -635,10 +637,43 @@ job_cross_targets() {
 # minute), the frame test of a code generator change; TestCryptoFrames,
 # 4 to 6 minutes, stays in crypto-frames and on main.
 secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
+# SECRET_PART picks ci.yml's part, the four running side by side where
+# they ran one after another in one job (394 to 494 s at #1883 and
+# #1886): gcc (internal/cgen's under gcc as cc, at least secret_c_min
+# TestSecret* and secret_gcc_tests passing), gcc-frames
+# (TestAesGcmFrames under gcc), clang (internal/cgen's under clang as
+# cc: the TestSecret* C frames and the scrub tests, as secret_c_clang
+# checks them) or clang-frames (TestAesGcmFrames under clang). With
+# none, all four, one after another, as before.
+secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
 job_secret_scan() {
-	run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests"
-	run_tests secret-gcc-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 15m -run '^TestAesGcmFrames$'
-	secret_c_clang TestAesGcmFrames
+	local part=${SECRET_PART:-all} status=0 out n
+	case "$part" in
+	all | gcc)
+		out=$(run_tests secret-gcc "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "$secret_tests" 2>&1 | tee /dev/stderr) || status=1
+		frames_run_check secret-gcc "$secret_gcc_tests" "$out" || status=1
+		n=$(grep -cE -- '^--- PASS: TestSecret[A-Za-z0-9_]+ ' <<< "$out" || true)
+		if [ "$n" -lt "$secret_c_min" ]; then
+			echo "secret-gcc: only $n TestSecret tests passed, fewer than $secret_c_min" >&2
+			status=1
+		fi
+		;;&
+	all | gcc-frames)
+		frames_run secret-gcc-frames "$skips_cgen" TestAesGcmFrames '' ./internal/testrun -count=1 -timeout 15m -run '^TestAesGcmFrames$' || status=1
+		;;&
+	all | clang)
+		secret_c_clang - || status=1
+		;;&
+	all | clang-frames)
+		secret_c_clang TestAesGcmFrames frames || status=1
+		;;&
+	all | gcc | gcc-frames | clang | clang-frames) ;;
+	*)
+		echo "SECRET_PART is gcc, gcc-frames, clang or clang-frames, not $part" >&2
+		return 2
+		;;
+	esac
+	return "$status"
 }
 
 # std/crypto's frame tests beyond AES-GCM (internal/testrun's
@@ -769,18 +804,26 @@ crypto_frames_table() {
 # half's clang-as-cc leg caught by its "--- PASS:" lines and this keeps
 # catching, for both compilers.
 frames_run() {
-	local name=$1 allow=$2 tests=$3 pkgs=$4 out status=0 t p
+	local name=$1 allow=$2 tests=$3 pkgs=$4 out status=0 p
 	shift 4
 	out=$(run_tests "$name" "$allow" "$@" 2>&1 | tee /dev/stderr) || status=1
-	for t in $tests; do
-		grep -q -- "^--- PASS: $t " <<< "$out" || {
-			echo "$name: $t did not pass: it failed, skipped, or did not run" >&2
-			status=1
-		}
-	done
+	frames_run_check "$name" "$tests" "$out" || status=1
 	for p in $pkgs; do
 		grep -q -- "--- PASS: TestCryptoFrames/$p/" <<< "$out" || {
 			echo "$name: no row of TestCryptoFrames/$p passed: it failed, skipped, or did not run" >&2
+			status=1
+		}
+	done
+	return "$status"
+}
+
+# frames_run_check NAME TESTS OUT: each of TESTS has its top-level PASS
+# line in OUT, a go test -v log.
+frames_run_check() {
+	local t status=0
+	for t in $2; do
+		grep -q -- "^--- PASS: $t " <<< "$3" || {
+			echo "$1: $t did not pass: it failed, skipped, or did not run" >&2
 			status=1
 		}
 	done
@@ -1038,33 +1081,41 @@ secret_c_min=10
 scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
-# secret_c_clang [FRAMES]: FRAMES, internal/testrun's frame tests to
-# run, is frames_c_tests unless given (secret-scan's: TestAesGcmFrames),
-# and - for none (the C half's: crypto-frames's clang parts run them).
+# secret_c_clang [FRAMES [frames]]: FRAMES, internal/testrun's frame
+# tests to run, is frames_c_tests unless given (secret-scan's:
+# TestAesGcmFrames), and - for none (the C half's: crypto-frames's clang
+# parts run them); with "frames" after it, only FRAMES, not
+# internal/cgen's (secret-scan's clang-frames part).
 secret_c_clang() {
-	local dir t missing="" tests n status=0 scrub=0 frames=0 frames_tests=${1:-$frames_c_tests}
+	local dir t missing="" tests n status=0 scrub=0 frames=0 frames_tests=${1:-$frames_c_tests} only=${2:-}
 	[ "$frames_tests" != - ] || frames_tests=
+	if ! command -v clang > /dev/null 2>&1; then
+		echo "the tests with clang as cc need clang, which is not installed" >&2
+		return 1
+	fi
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
 	ln -s "$(command -v clang)" "$dir/cc"
 	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
-	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
-	(
-		export PATH="$dir:$PATH" CC="$dir/cc"
-		run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
-	) 2>&1 | tee "$dir/out" || status=$?
-	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
-	(
-		export PATH="$dir:$PATH" CC="$dir/cc"
-		run_tests cgen-c-clang-scrub "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$scrub_c_tests"))\$"
-	) 2>&1 | tee "$dir/scrub" || scrub=$?
-	for t in $scrub_c_tests; do
-		grep -q -- "^--- PASS: $t " "$dir/scrub" || missing="$missing $t"
-	done
-	for t in $scrub_c_subtests; do
-		grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
-	done
+	if [ "$only" != frames ]; then
+		# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+		(
+			export PATH="$dir:$PATH" CC="$dir/cc"
+			run_tests cgen-c-clang "$skips_cgen" ./internal/cgen -count=1 -timeout 10m -run '^TestSecret[A-Za-z0-9_]*$/^c-O'
+		) 2>&1 | tee "$dir/out" || status=$?
+		# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+		(
+			export PATH="$dir:$PATH" CC="$dir/cc"
+			run_tests cgen-c-clang-scrub "$skips_cgen" ./internal/cgen -count=1 -timeout 15m -run "^($(tr ' ' '|' <<< "$scrub_c_tests"))\$"
+		) 2>&1 | tee "$dir/scrub" || scrub=$?
+		for t in $scrub_c_tests; do
+			grep -q -- "^--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+		done
+		for t in $scrub_c_subtests; do
+			grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
+		done
+	fi
 	if [ -n "$frames_tests" ]; then
 		# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
 		(
@@ -1074,6 +1125,14 @@ secret_c_clang() {
 		for t in $frames_tests; do
 			grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
 		done
+	fi
+	if [ "$only" = frames ]; then
+		echo "frame tests with clang as cc: $frames_tests" >&2
+		if [ -n "$missing" ]; then
+			echo "did not pass with clang as cc:$missing" >&2
+			return 1
+		fi
+		return "$frames"
 	fi
 	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_tests" >&2
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
@@ -1446,6 +1505,31 @@ run_job() {
 	esac
 }
 
+# dry_run: what ci-quick.sh's lint runs on a change to scripts/. That
+# this file ran to here is the first check: a list whose quotes a word
+# broke (#1880's apostrophe) runs part of itself as a command, which
+# set -e stops at, though bash -n and ShellCheck pass it (unless the
+# word it runs is one that succeeds, true or echo). Then every
+# top-level assignment is a regular expression grep -E takes (the
+# skips, the -run patterns; a word list is one too), and wasm_pr_list
+# has its shape: SET SECONDS TEST REASON, SET pr, ui or main.
+dry_run() {
+	local v status=0 rc
+	for v in $(grep -oE '^[a-z_][a-z0-9_]*=' "$0" | tr -d = | sort -u); do
+		[ -n "${!v+x}" ] || continue
+		rc=0
+		grep -qE -- "${!v}" <<< '' 2> /dev/null || rc=$?
+		if [ "$rc" -gt 1 ]; then
+			echo "scripts/test.sh: $v is not a regular expression grep -E takes" >&2
+			status=1
+		fi
+	done
+	if ! awk 'NF && !($1 ~ /^(pr|ui|main)$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^Test[A-Za-z0-9_]+$/ && NF >= 4) { print "scripts/test.sh: wasm_pr_list line not SET SECONDS TEST REASON: " $0 > "/dev/stderr"; bad = 1 } END { exit bad }' <<< "$wasm_pr_list"; then
+		status=1
+	fi
+	return "$status"
+}
+
 case "${1:-}" in
 quick)
 	job_lint
@@ -1509,6 +1593,9 @@ pkg)
 	;;
 check-htdocs)
 	check_htdocs
+	;;
+dry-run)
+	dry_run
 	;;
 list)
 	for j in $jobs $other_jobs; do echo "$j"; done
