@@ -23,6 +23,9 @@ import (
 // Function state
 
 type fnState struct {
+	// ctSink says the function is a @ct_test: what it discards and the
+	// locals it writes are kept (ctKeep, #1896).
+	ctSink bool
 	// closureMark says the function is a closure's body behind a
 	// scrubbing entry (closureScrubs), which marks the stack it reaches:
 	// its inst is the enclosing function's, whose scrubMarks says
@@ -190,6 +193,9 @@ type scope struct {
 	// evaluated once, before the loop, so a break or a continue in it
 	// (`for x in (m.get(k) or continue)`) is the enclosing loop's.
 	header bool
+	// ctKeep are the C locals of a @ct_test function declared in the
+	// scope, which DX_CT_KEEP holds where it ends (ctKeep).
+	ctKeep []string
 }
 
 // xlTemp is a borrow counted in the box behind the handle held in the
@@ -323,6 +329,9 @@ func (g *Gen) addCleanup(c cleanup) {
 
 // emitScopeCleanups runs a scope's cleanups in reverse order.
 func (g *Gen) emitScopeCleanups(s *scope) {
+	for _, name := range s.ctKeep {
+		g.w("DX_CT_KEEP(&%s);", name)
+	}
 	for i := len(s.cleanups) - 1; i >= 0; i-- {
 		g.emitCleanup(s.cleanups[i])
 	}
@@ -610,7 +619,23 @@ func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 		g.debugScope(base)
 	}
 	g.fn.vars[v] = cv
+	g.ctKeep(cv.name)
 	return cv
+}
+
+// ctKeep has a @ct_test function's local kept where its scope ends, by
+// every path out of it, before the scope's wipes and drops: a timing
+// test's work is in what it computes, and a C compiler deletes the
+// stores into a local nothing reads after them, and the code that
+// computed them, which the test would then time without (#1896). The
+// local's address is given to an empty assembly statement
+// (DX_CT_KEEP), which emits no instruction: the same for every input.
+func (g *Gen) ctKeep(name string) {
+	if g.fn == nil || !g.fn.ctSink || len(g.fn.scopes) == 0 {
+		return
+	}
+	s := g.fn.scopes[len(g.fn.scopes)-1]
+	s.ctKeep = append(s.ctKeep, name)
 }
 
 // isLvaluePath reports whether the C expression s is a variable or a
@@ -791,6 +816,10 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 		}
 		g.addCleanup(cleanup{defer_: s.Stmt, armed: armed, onErr: s.OnErr})
 	case *ast.DiscardStmt:
+		if g.fn.ctSink {
+			g.ctDiscard(s.X)
+			break
+		}
 		g.genExprStmt(s.X)
 	case *ast.WithStmt:
 		g.genWith(s)
@@ -803,6 +832,23 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	default:
 		g.unsupported(fmt.Sprintf("statement at %s", s.Pos()))
 	}
+}
+
+// ctDiscard is `discard e` in a @ct_test function: the value is kept
+// (DX_CT_KEEP), through a copy the compiler must assume is read, so
+// that what computed it is not deleted as dead (#1896). A value of no
+// type, a unit's or a never's, is the plain statement's.
+func (g *Gen) ctDiscard(e ast.Expr) {
+	t := g.typeOf(e)
+	if t == nil || isUnit(t) || isNever(t) {
+		g.genExprStmt(e)
+		return
+	}
+	x := g.genExpr(e, false)
+	if x == "" {
+		return
+	}
+	g.w("{ __typeof__(%s) ct_v = %s; DX_CT_KEEP(&ct_v); }", x, x)
 }
 
 func (g *Gen) genExprStmt(e ast.Expr) {

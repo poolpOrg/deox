@@ -1061,6 +1061,9 @@ type llVar struct {
 
 type llScope struct {
 	items []llCleanup
+	// keep are the slots of a @ct_test function's variables declared in
+	// the scope, kept where it ends (ctKeep, #1896).
+	keep []string
 }
 
 type llLoop struct {
@@ -1074,6 +1077,7 @@ type llLoop struct {
 
 type llFn struct {
 	inst        *fnInst
+	ctSink      bool            // a @ct_test: what it discards and its variables are kept (#1896)
 	elemPtrs    map[string]bool // the pointers indexPtr made to a scalar element (tbaa)
 	leafNeed    int             // for a function that may go unchecked: its stack bound (leaf.go)
 	noPanic     bool            // reached from a @nopanic function: no check, no pad (nopanic.go)
@@ -1260,6 +1264,7 @@ func (l *llGen) paramIR(p *types.Param) string {
 func (l *llGen) emitFunc(inst *fnInst) {
 	fn := l.newFn(inst, inst.sig.Result)
 	fn.retBorrow = inst.sig.ResultBorrow
+	fn.ctSink = l.g.isCtTest(inst.fn)
 	l.fn = fn
 	d := inst.fn.Decl
 	sig := inst.sig
@@ -1566,6 +1571,41 @@ func isNeverT(t types.Type) bool {
 // Scopes, ownership
 
 func (l *llGen) pushScope() { l.fn.scopes = append(l.fn.scopes, &llScope{}) }
+
+// ctKeep has a @ct_test function's variable kept where its scope ends,
+// by every path out of it, before the scope's wipes and drops: the C
+// backend's ctKeep, an empty assembly statement given the variable's
+// address, which emits no instruction (#1896).
+func (l *llGen) ctKeep(v *llVar) {
+	if !l.fn.ctSink || len(l.fn.scopes) == 0 || v.ptr == "" {
+		return
+	}
+	s := l.fn.scopes[len(l.fn.scopes)-1]
+	s.keep = append(s.keep, v.ptr)
+}
+
+// ctDiscard is `discard e` in a @ct_test function: the value is kept,
+// through its address or a slot it is stored in, by an empty assembly
+// statement the compiler must assume reads it (#1896); an owned
+// result nobody binds is then dropped as an expression statement's.
+func (l *llGen) ctDiscard(e ast.Expr) {
+	v := l.expr(e, nil)
+	if l.fn.term || v.t == nil || isUnit(v.t) || isNeverT(v.t) {
+		return
+	}
+	ptr := v.v
+	if l.isScalar(v.t) && !v.place {
+		_, a := l.scalarLayout(v.t)
+		ptr = l.alloca(l.mem(v.t), a, "ct.keep")
+		l.store(v.t, ptr, v.v)
+	}
+	l.emit(`call void asm sideeffect "", "r,~{memory}"(ptr %s)`, ptr)
+	if v.tmp == nil && !v.place && !l.isScalar(v.t) && !isTrivial(v.t) && !l.g.info.Borrowed[e] {
+		if fn := l.dropBridge(v.t); fn != "" {
+			l.emit("call void @%s(ptr %s)", fn, v.v)
+		}
+	}
+}
 func (l *llGen) scopeAdd(v *llVar) {
 	s := l.fn.scopes[len(l.fn.scopes)-1]
 	l.addCleanup(s, llCleanup{v: v})
@@ -1590,6 +1630,11 @@ func (l *llGen) popScope() {
 	}
 }
 func (l *llGen) dropScope(s *llScope) {
+	if !l.fn.term {
+		for _, p := range s.keep {
+			l.emit(`call void asm sideeffect "", "r,~{memory}"(ptr %s)`, p)
+		}
+	}
 	for i := len(s.items) - 1; i >= 0; i-- {
 		l.runCleanup(s.items[i])
 	}
@@ -2120,6 +2165,10 @@ func (l *llGen) stmt0(s ast.Stmt) {
 			}
 		}
 	case *ast.DiscardStmt:
+		if l.fn.ctSink {
+			l.ctDiscard(s.X)
+			break
+		}
 		l.stmt0(&ast.ExprStmt{X: s.X})
 	case *ast.LetStmt:
 		l.letStmt(s)
@@ -2244,6 +2293,7 @@ func (l *llGen) letListGetInPlace(v *types.Var, t types.Type, value ast.Expr) bo
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", p, l.layoutOf(elem).size, items, i)
 	lv := &llVar{t: t, ptr: p}
 	l.fn.vars[v] = lv
+	l.ctKeep(lv)
 	l.dbgVar(v, lv, false)
 	return true
 }
@@ -2259,6 +2309,7 @@ func (l *llGen) declareVar(v *types.Var) {
 		l.emit("store i8 0, ptr %s", lv.live)
 	}
 	l.fn.vars[v] = lv
+	l.ctKeep(lv)
 	l.dbgVar(v, lv, false)
 	l.scopeAdd(lv)
 }
@@ -2294,6 +2345,7 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 		lv.ptr = val.v
 		lv.wipe = false
 		l.fn.vars[v] = lv
+		l.ctKeep(lv)
 		l.dbgVar(v, lv, false)
 		return
 	case val.tmp != nil && !val.place && val.tmp.cond == "":
@@ -2325,6 +2377,7 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 		l.emit("store i8 1, ptr %s", lv.live)
 	}
 	l.fn.vars[v] = lv
+	l.ctKeep(lv)
 	l.dbgVar(v, lv, false)
 	l.scopeAdd(lv)
 }
@@ -2682,6 +2735,7 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		lv := &llVar{t: et, ptr: l.allocaVar(et, v, sanitize(v.Name()))}
 		l.emit("store %s %s, ptr %s", ty, cur, lv.ptr)
 		l.fn.vars[v] = lv
+		l.ctKeep(lv)
 		l.dbgVar(v, lv, false)
 	}
 	// A jump leaves the body scope and the loop variable with it.
