@@ -36,8 +36,8 @@ Read from internal/checker/infer.go and probed with small programs on
   (an f-string), `shareable` (a channel's element, a task's capture or
   argument), and whatever a callee's own bounds ask of an argument,
   `hashable` among them, passed on with the callee named. `%` asks
-  nothing, since no bound gives a `T` one. `/` beside a constant,
-  `x / 2`, asks `numeric` for the constant and no `field`: `numeric`
+  nothing, since no bound gives a `T` one. `/` beside an integer
+  constant, `x / 2`, asks `numeric` for the constant and no `field`: `numeric`
   takes `/` as each instance's own division, which truncates for an
   integer. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
   are learned in the effect pass, from the function's own effect
