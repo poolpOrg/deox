@@ -9,6 +9,7 @@ import (
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/parser"
 	"github.com/poolpOrg/deox/internal/target"
+	"github.com/poolpOrg/deox/internal/token"
 )
 
 // What a directory's files are, read without checking them: which a
@@ -100,13 +101,44 @@ func forSomeTargets(name string, f *ast.File) bool {
 
 // hasMain says whether f is a program's main file.
 func hasMain(f *ast.File) bool {
+	_, ok := mainAt(f)
+	return ok
+}
+
+// mainAt is where the file declares its main, if it does: its fn main,
+// or its first statement, a script's statements being its main.
+func mainAt(f *ast.File) (token.Pos, bool) {
 	if len(f.Stmts) > 0 {
-		return true
+		return f.Stmts[0].Pos(), true
 	}
 	for _, d := range f.Decls {
 		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name == "main" && fd.Receiver == nil && fd.Owner == nil {
-			return true
+			return fd.Pos(), true
 		}
 	}
-	return false
+	return token.Pos{}, false
+}
+
+// mainDecl is a file's main: the file, and where in it.
+type mainDecl struct {
+	file string
+	pos  token.Pos
+}
+
+// mainsOf lists the mains of a package's files that every target
+// builds, in the files' order, as ProgramFiles counts them: two or more
+// say the files are programs of their own. A main for some targets
+// only, in main_linux.dx or under @build, is not counted: beside
+// another it is the package's main declared twice.
+func mainsOf(files []*ast.File) []mainDecl {
+	var out []mainDecl
+	for _, f := range files {
+		if forSomeTargets(filepath.Base(f.Name), f) {
+			continue
+		}
+		if pos, ok := mainAt(f); ok {
+			out = append(out, mainDecl{f.Name, pos})
+		}
+	}
+	return out
 }

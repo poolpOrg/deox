@@ -1,17 +1,17 @@
 // A type whose name is taken is reported and not resolved against the
 // declaration that has the name, whatever that one is.
 
-struct Pair[T, U] {  // ERROR "Pair is also declared"
+struct Pair[T, U] {  // ERROR "Pair is also declared at 9:1; rename one of them"
     a: T
     b: U
 }
 
-type Pair = int  // ERROR "Pair is already declared"
+type Pair = int  // ERROR "Pair is already declared at 4:1; rename one of them"
 
-fn taken() {
+fn taken() {  // ERROR "taken is also declared at 14:1; rename one of them"
 }
 
-type taken = int  // ERROR "taken is already declared"
+type taken = int  // ERROR "taken is already declared at 11:1; rename one of them"
 
 fn main() {
     let p = Pair[int, int]{ a: 1, b: 2 }

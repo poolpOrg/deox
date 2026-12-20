@@ -100,10 +100,16 @@ type Config struct {
 	// IgnoreGrants leaves the allow lines of deox.mod unchecked, for a
 	// tool that reports what a build uses, as deox audit does.
 	IgnoreGrants bool
+	// Command is the deox command the user ran, "build" or "run", for
+	// a message that tells them what to run instead: check when empty.
+	Command string
 }
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// declFiles is the file of each package-level name, which a
+	// second declaration in the package names (#1863).
+	declFiles map[types.Object]string
 	// asBound counts the type expressions being read as a bound or a
 	// claim, [S: Source], where S: Source or struct X: Source, or a
 	// requirement of a fields[...] bound, fields[Source] and List[E:
@@ -354,7 +360,6 @@ type pkg struct {
 	checked  bool
 	// redeclared marks the type declarations whose name was taken.
 	redeclared map[ast.Decl]bool
-	typeFiles  map[types.Object]string // file of each first type declaration
 }
 
 type funcDecl struct {
@@ -427,6 +432,7 @@ func Check(cfg Config, name string, src []byte) (*Info, []*Error) {
 // .dx file in it, resolved within the module that contains it.
 func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 	c := newChecker(cfg)
+	given := dir
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
@@ -444,6 +450,25 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 	c.testBuild = false
 	if err != nil {
 		c.errors = append(c.errors, &Error{File: dir, Msg: err.Error()})
+		return c.info, c.sortedErrors()
+	}
+	if mains := mainsOf(files); len(mains) > 1 {
+		// A directory of programs, one per file, is no package: said
+		// once, not as each name they share (#1863).
+		names := make([]string, len(mains))
+		for i, m := range mains {
+			names[i] = filepath.Base(m.file)
+		}
+		if len(names) > 4 {
+			names = append(names[:3], fmt.Sprintf("and %d more", len(mains)-3))
+		}
+		cmd := cfg.Command
+		if cmd == "" {
+			cmd = "check"
+		}
+		c.errors = append(c.errors, &Error{File: mains[0].file, Pos: mains[0].pos, Msg: fmt.Sprintf(
+			"%d files here each declare main (%s), and a package has one: they are separate programs, each checked or built on its own, as in deox %s %s",
+			len(mains), strings.Join(names, ", "), cmd, filepath.Join(given, filepath.Base(mains[0].file)))})
 		return c.info, c.sortedErrors()
 	}
 	if cfg.Test {
@@ -1113,8 +1138,37 @@ func (c *Checker) declare(scope *types.Scope, name string, obj types.Object, pos
 			c.errorf(pos, "%s is the name of an import of this package; alias the import (import other \"%s\") or rename the declaration", name, pn.Pkg.Path)
 			return
 		}
-		c.errorf(pos, "%s is already declared at %s; rename one of them", name, prev.Pos())
+		file, pkgLevel := c.declFiles[prev]
+		c.errorf(pos, "%s is already declared at %s; rename one of them", name, placeFrom(c.file, file, prev.Pos()))
+		if pkgLevel {
+			// Reported at both: either may be the one to rename (#1863).
+			c.errors = append(c.errors, &Error{File: file, Pos: prev.Pos(),
+				Msg: fmt.Sprintf("%s is also declared at %s; rename one of them", name, placeFrom(file, c.file, pos))})
+		}
+		return
 	}
+	if _, ok := obj.(*types.PkgName); !ok && scope.Parent == c.universe {
+		// A package-level name: its file, for a second declaration to
+		// name (the scopes of packages alone hang off the universe).
+		if c.declFiles == nil {
+			c.declFiles = map[types.Object]string{}
+		}
+		c.declFiles[obj] = c.file
+	}
+}
+
+// placeFrom is where a declaration at pos in file is, as said in a
+// message about file from: its position alone in the same file, and in
+// another the file's path from from's directory before it, the file's
+// name for two files of one package.
+func placeFrom(from, file string, pos token.Pos) string {
+	if file == "" || file == from {
+		return pos.String()
+	}
+	if rel, err := filepath.Rel(filepath.Dir(from), file); err == nil {
+		file = rel
+	}
+	return file + ":" + pos.String()
 }
 
 // importInto loads an import and declares its name in the package. What
@@ -1431,22 +1485,13 @@ func hasAttr(attrs []*ast.Attr, name string) bool {
 // resolving this declaration against that would mix the two.
 func (c *Checker) collectType(p *pkg, d ast.Decl, name string, pub bool, tparams []*ast.TypeParam, attrs []*ast.Attr) {
 	if prev := p.Scope.LookupLocal(name); name != "_" && prev != nil {
-		if file, ok := p.typeFiles[prev]; ok {
-			c.errors = append(c.errors, &Error{File: file, Pos: prev.Pos(),
-				Msg: fmt.Sprintf("%s is also declared at %s:%s; rename one of them", name, c.file, d.Pos())})
-		}
+		// declare reports it, at both declarations.
 		if p.redeclared == nil {
 			p.redeclared = map[ast.Decl]bool{}
 		}
 		p.redeclared[d] = true
 	}
-	n := c.declareType(p, name, pub, d.Pos(), tparams, attrs)
-	if !p.redeclared[d] && name != "_" {
-		if p.typeFiles == nil {
-			p.typeFiles = map[types.Object]string{}
-		}
-		p.typeFiles[n.Obj] = c.file
-	}
+	c.declareType(p, name, pub, d.Pos(), tparams, attrs)
 }
 
 func (c *Checker) declareType(p *pkg, name string, pub bool, pos token.Pos, tparams []*ast.TypeParam, attrs []*ast.Attr) *types.Named {

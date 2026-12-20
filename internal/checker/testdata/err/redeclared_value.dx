@@ -1,0 +1,15 @@
+// A function or a value declared twice in a package is reported at both
+// declarations, each naming the other, as a type is (#1863).
+
+fn area(w: int, h: int) -> int => w * h  // ERROR "area is also declared at 9:1; rename one of them"
+
+let limit = 10     // ERROR "limit is also declared at 11:1; rename one of them"
+let mut count = 0  // ERROR "count is also declared at 13:1; rename one of them"
+
+fn area(s: int) -> int => s * s  // ERROR "area is already declared at 4:1; rename one of them"
+
+let limit = 20  // ERROR "limit is already declared at 6:1; rename one of them"
+
+fn count() -> int => 0  // ERROR "count is already declared at 7:1; rename one of them"
+
+fn main() => println(f"{area(2, 3)} {limit} {count}")
