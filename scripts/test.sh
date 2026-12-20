@@ -173,8 +173,8 @@ shard_part() {
 # WEIGHTS ("Name=s ..."), 3 for a test it does not name: a weight out
 # of date only evens the shards less well, and every test is in one.
 shard_pattern() {
-	local pkg=$1 k=$2 n=$3 weights=$4 names
-	names=$(go test -list '.*' "$pkg" | grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$')
+	local pkg=$1 k=$2 n=$3 weights=$4 only=${5:-.} names
+	names=$(go test -list '.*' "$pkg" | grep -E '^(Test|Example|Fuzz)[A-Za-z0-9_]*$' | grep -E -- "$only")
 	printf '%s\n' "$names" | awk -v w="$weights" '
 		BEGIN { c = split(w, ws, " "); for (i = 1; i <= c; i++) { split(ws[i], kv, "="); weight[kv[1]] = kv[2] } }
 		{ print (($1 in weight) ? weight[$1] : 3), $1 }' |
@@ -828,6 +828,40 @@ job_crypto_o2() {
 # std/task out of memory on wasm, reported as a deadlock (#1141), were
 # found by hand. About two minutes at four at once; the C backend took
 # longer and finds the same.
+# The wasm exceptions of a pull request (ci.yml's wasm-web, wasm-ui and
+# wasi-pr, by path: scripts/ci-changes.sh's wasm_web, wasm_ui and wasi):
+# WASM_PART web-K (K of 4: cmd/deox's wasm and browser tests, the
+# driver's, by its weights), ui-K (K of 3: TestWebPageBudget,
+# TestUIChildTypeBudget and the UI browser tests, likewise) or wasi (std/task and std/runtime on wasi/wasm32, LLVM). The
+# full tier runs them all in the driver and wasi jobs.
+wasm_web_tests='^(TestWeb[A-Za-z0-9_]*|TestWasm[A-Za-z0-9_]*|TestUI[A-Za-z0-9_]*|TestTodo[A-Za-z0-9_]*|TestPlaygroundPage)$'
+wasm_ui_tests='^(TestWebPageBudget|TestUIChildTypeBudget|TestUI[A-Za-z0-9_]*Browser)$'
+job_wasm_pr() {
+	local part=${WASM_PART:-} driver p status=0
+	case "$part" in
+	web-[1-4])
+		run_tests "wasm-$part" "$skips_driver" ./cmd/deox -timeout 20m \
+			-run "$(shard_pattern ./cmd/deox "${part#web-}" 4 "$driver_weights" "$wasm_web_tests")"
+		;;
+	ui-[1-3])
+		run_tests "wasm-$part" "$skips_driver" ./cmd/deox -timeout 20m \
+			-run "$(shard_pattern ./cmd/deox "${part#ui-}" 3 "$driver_weights" "$wasm_ui_tests")"
+		;;
+	wasi)
+		driver=$(build_driver)
+		for p in std/task std/runtime; do
+			echo "+ $driver test -target wasi/wasm32 -backend=llvm $p" >&2
+			"$driver" test -target wasi/wasm32 -backend=llvm "$p" || status=1
+		done
+		return "$status"
+		;;
+	*)
+		echo "WASM_PART is web-1 to web-4, ui-1 to ui-3 or wasi, not $part" >&2
+		return 2
+		;;
+	esac
+}
+
 job_wasi() {
 	local driver
 	driver=$(build_driver)
@@ -1248,6 +1282,7 @@ run_job() {
 	cgen-asan) job_cgen_asan ;;
 	cross-targets) job_cross_targets ;;
 	wasi) job_wasi ;;
+	wasm-pr) job_wasm_pr ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;

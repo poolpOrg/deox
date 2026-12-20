@@ -114,7 +114,14 @@ job_runs() {
 	# frames (#1762's and #1805's misses were in body.go); and a test
 	# file of internal/cgen that defines one of those tests, by what it
 	# holds, not its name (TestSecretByValue is in byvalue_test.go).
-	# runtime: the runtime's C and std/runtime (asan-pr).
+	# runtime: the runtime's C and std/runtime (asan-pr). wasm_web: the
+	# web command, the wasm builder and the page host, which the driver's
+	# wasm and browser tests exercise (wasm-web, those tests); wasm_ui:
+	# std/ui and the example page whose size TestWebPageBudget holds
+	# (wasm-ui, that test and the UI browser tests; #1586, #1851); wasi:
+	# the task runtime's files and the packages on them, which only the
+	# wasi job ran (wasi-pr, std/task and std/runtime on wasi/wasm32;
+	# #1855's deox.c change broke them there).
 	case "$1" in
 	crypto)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* || $path == std/net/http/* || $path == std/net/http2/* || $path == std/net/http3/* || $path == std/net/https/* ]] && return 0
@@ -135,6 +142,20 @@ job_runs() {
 		;;
 	runtime)
 		[[ $path == internal/cgen/runtime/* || $path == std/runtime/* ]]
+		return
+		;;
+	wasm_web)
+		[[ $path == cmd/deox/webcmd.go || $path == internal/wasmbuild/* ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/(deox_host\.js|deox_test\.js|deox_park\.wat)$ ]]
+		return
+		;;
+	wasm_ui)
+		[[ $path == std/ui/* || $path == examples/todo/* ]]
+		return
+		;;
+	wasi)
+		[[ $path == std/task/* || $path == std/runtime/* ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/(deox_tasks\.c|deox_park\.wat|deox_wasi\.c|deox\.c)$ ]]
 		return
 		;;
 	esac
@@ -179,7 +200,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui wasi'
 
 frontend=0
 jobs=0
