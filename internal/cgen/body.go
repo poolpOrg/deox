@@ -852,7 +852,9 @@ func (g *Gen) ctDiscard(e ast.Expr) {
 	if wipesLentCopy(t) {
 		// The copy holds a secret: wiped once kept, as a local holding
 		// one is where its scope ends. A Secret of a number is left to
-		// the frame's scrub, as everywhere (docs/secrets.md).
+		// the frame's scrub, as everywhere (docs/secrets.md). scrubLean
+		// does not count this copy: that matters only if a timing test
+		// were ever a lean frame, and TestScrubLeanFrames builds none.
 		g.w("{ __typeof__(%s) ct_v = %s; DX_CT_KEEP(&ct_v); dx_ct_wipe(&ct_v, sizeof ct_v); }", x, x)
 		return
 	}
