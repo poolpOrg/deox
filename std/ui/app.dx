@@ -201,3 +201,5 @@ fn sends[M](n: Node[M], path: List[int], depth: int, event: string, text: string
         }
     }
 }
+
+// probe, do not merge: #1894 in CI.

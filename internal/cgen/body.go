@@ -7325,3 +7325,5 @@ func (g *Gen) localVarPlace(e ast.Expr) bool {
 		}
 	}
 }
+
+// probe, do not merge: #1894 in CI.
