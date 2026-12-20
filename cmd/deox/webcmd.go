@@ -395,3 +395,5 @@ func loadedJS(imported map[string]bool, jsFiles map[string]string) (map[string]s
 	}
 	return kept, nil
 }
+
+// probe, do not merge: #1899 in CI.
