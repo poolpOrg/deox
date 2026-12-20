@@ -36,7 +36,7 @@ part=${1:-}
 shift || true
 # diff_base and diff_head: the range whose hunks say which test funcs a
 # change edits; with none, every func of a changed _test.go counts.
-diff_base= diff_head=
+diff_base='' diff_head=''
 if [ "${1:-}" = - ]; then
 	changed=$(cat)
 	# In CI the checkout is the pull request's merge commit, two deep:
@@ -171,6 +171,7 @@ run() {
 # of the owning job's tools first (ci.yml, the needs step: needs below).
 eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
 not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
+# shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
 	case "${1#./}" in
 	cmd/deox) echo "$skips_driver|$not_here" ;;
@@ -234,6 +235,7 @@ go_test() {
 # the apt packages of the job that owns its package under that job's
 # cache name; its lists must stay those jobs' (fast, driver, and the C
 # half of backends), or the caches and the tests drift apart.
+# shellcheck disable=SC2317 # called through run, from lint
 apt_lists_agree() {
 	if ! python3 -c 'import yaml' 2> /dev/null; then
 		echo "no python3 with yaml here: the quick job's apt lists are not compared" >&2
