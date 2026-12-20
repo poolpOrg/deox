@@ -2845,12 +2845,6 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		}
 		g.w("%s->val = %s;", b, val)
 		return g.resultTemp(b, rt, consume)
-	case *ast.WeakExpr:
-		wt := g.typeOf(x)
-		src := g.genExpr(x.X, false)
-		w := g.tmp("wk")
-		g.w("%s %s = %s; dx_weak_inc(&%s->hdr);", g.cType(wt), w, src, w)
-		return g.resultTemp(w, wt, consume)
 	}
 	g.unsupported(fmt.Sprintf("expression at %s", e.Pos()))
 	return "0"
@@ -5127,12 +5121,6 @@ func (g *Gen) genBuiltinCall(x *ast.CallExpr, ci *checker.CallInfo, consume bool
 		default:
 			return fmt.Sprintf("(%s).len", recv)
 		}
-	case "upgrade":
-		optT := g.typeOf(x)
-		src := g.genExpr(ci.Recv, false)
-		o := g.tmp("o")
-		g.w("%s %s; { %s w_ = %s; if (dx_weak_upgrade(&w_->hdr)) { %s } else { %s } }", g.cType(optT), o, g.cType(recvT), src, g.optSetSome(optT, o, "w_"), g.optSetNone(optT, o))
-		return g.resultTemp(o, optT, consume)
 	case "copy":
 		if isTrivial(recvT) {
 			return g.genExpr(ci.Recv, false)

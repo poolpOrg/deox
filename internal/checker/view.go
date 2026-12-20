@@ -54,8 +54,6 @@ func holdsView(t types.Type) bool {
 		}
 	case *types.Ref:
 		return holdsView(x.Elem)
-	case *types.Weak:
-		return holdsView(x.Elem)
 	case *types.Chan:
 		return holdsView(x.Elem)
 	case *types.Named:
@@ -246,8 +244,6 @@ func holdsSlice(t types.Type) bool {
 			}
 		}
 	case *types.Ref:
-		return holdsSlice(x.Elem)
-	case *types.Weak:
 		return holdsSlice(x.Elem)
 	case *types.Chan:
 		return holdsSlice(x.Elem)

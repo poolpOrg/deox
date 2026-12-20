@@ -173,12 +173,6 @@ type Ref struct {
 	Elem Type
 }
 
-// Weak is `weak T` or `weak mut T`: a non-owning handle on a box.
-type Weak struct {
-	Mut  bool
-	Elem Type
-}
-
 // Chan is `chan T`.
 type Chan struct{ Elem Type }
 
@@ -625,7 +619,6 @@ func (t *Array) String() string     { return typeString(t, false) }
 func (t *Slice) String() string     { return typeString(t, false) }
 func (t *Tuple) String() string     { return typeString(t, false) }
 func (t *Ref) String() string       { return typeString(t, false) }
-func (t *Weak) String() string      { return typeString(t, false) }
 func (t *Chan) String() string      { return typeString(t, false) }
 func (t *Ptr) String() string       { return typeString(t, false) }
 func (t *Signature) String() string { return typeString(t, false) }
@@ -646,7 +639,7 @@ func LongString(t Type) string { return typeString(t, true) }
 // typeString writes t, with the short forms of SPEC §1 unless long:
 // Option[T] as T?, and Result[T, Error] with the prelude's boxed Error
 // as T!. A suffix applies to the whole type to its left, so an Option
-// that is the element of []T, [N]T, chan T, ref T, weak T, *T or
+// that is the element of []T, [N]T, chan T, ref T, shared T, *T or
 // borrow T is written in full there ([]Option[int], since []int? is an
 // optional slice), and so is one of a function type, whose result
 // would take the suffix.
@@ -673,11 +666,6 @@ func typeString(t Type, long bool) string {
 			return "shared " + elemString(t.Elem, long)
 		}
 		return "ref " + elemString(t.Elem, long)
-	case *Weak:
-		if t.Mut {
-			return "weak mut " + elemString(t.Elem, long)
-		}
-		return "weak " + elemString(t.Elem, long)
 	case *Chan:
 		return "chan " + elemString(t.Elem, long)
 	case *Ptr:
@@ -843,8 +831,6 @@ func keyString(t Type, units bool) string {
 			return "ref mut " + keyString(x.Elem, units)
 		}
 		return "ref " + keyString(x.Elem, units)
-	case *Weak:
-		return "weak " + keyString(x.Elem, units)
 	case *Chan:
 		return "chan " + keyString(x.Elem, units)
 	case *Ptr:
@@ -959,9 +945,6 @@ func Identical(a, b Type) bool {
 		return true
 	case *Ref:
 		y, ok := b.(*Ref)
-		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
-	case *Weak:
-		y, ok := b.(*Weak)
 		return ok && x.Mut == y.Mut && Identical(x.Elem, y.Elem)
 	case *Chan:
 		y, ok := b.(*Chan)
@@ -1095,8 +1078,6 @@ func Subst(t Type, m map[*TypeParam]Type) Type {
 		return &Tuple{Elems: es}
 	case *Ref:
 		return &Ref{Mut: x.Mut, Elem: Subst(x.Elem, m)}
-	case *Weak:
-		return &Weak{Mut: x.Mut, Elem: Subst(x.Elem, m)}
 	case *Chan:
 		return &Chan{Elem: Subst(x.Elem, m)}
 	case *Ptr:
@@ -1366,9 +1347,6 @@ func Unify(pattern, actual Type, binds map[*TypeParam]Type) bool {
 	case *Ref:
 		a, ok := actual.(*Ref)
 		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
-	case *Weak:
-		a, ok := actual.(*Weak)
-		return ok && a.Mut == p.Mut && Unify(p.Elem, a.Elem, binds)
 	case *Chan:
 		a, ok := actual.(*Chan)
 		return ok && Unify(p.Elem, a.Elem, binds)
@@ -1492,7 +1470,7 @@ func isTrivial(t Type, seen map[*Named]bool) bool {
 		return true
 	case *Opaque:
 		return x.Trivial
-	case *Ref, *Weak, *Chan, *Interface:
+	case *Ref, *Chan, *Interface:
 		return false
 	case *TypeParam, *AssocRef:
 		// Every type that is numeric is a number, or a named one.
@@ -1557,8 +1535,6 @@ func isShareable(t Type, seen map[*Named]bool) bool {
 		return true
 	case *Ref:
 		return !x.Mut && isShareable(x.Elem, seen)
-	case *Weak:
-		return false
 	case *Chan:
 		return isShareable(x.Elem, seen)
 	case *Opaque:
@@ -1638,7 +1614,7 @@ func IsCopyable(t Type) bool { return isCopyable(t, map[*Named]bool{}) }
 
 func isCopyable(t Type, seen map[*Named]bool) bool {
 	switch x := t.(type) {
-	case *Basic, *Ptr, *Slice, *Ref, *Weak, *Chan, *Interface:
+	case *Basic, *Ptr, *Slice, *Ref, *Chan, *Interface:
 		return true
 	case *Signature:
 		return x.Extern != "" || x.Plain
@@ -1710,10 +1686,9 @@ func isCopyable(t Type, seen map[*Named]bool) bool {
 //
 //   - a resource, a type with a destructor or one that holds a type
 //     with one, Secret included (a key is never copied implicitly);
-//   - a ref, a weak handle and the counted handles of std (sync's
-//     Mutex, AtomicInt and WaitGroup, a task scope's node, the
-//     simulator's network), copied with .copy() until step 12 makes
-//     them shared handles;
+//   - a ref and the counted handles of std (sync's Mutex, AtomicInt
+//     and WaitGroup, a task scope's node, the simulator's network),
+//     copied with .copy() until step 12 makes them shared handles;
 //   - a slice, a borrow, and a raw pointer;
 //   - a C string, which owns C memory;
 //   - a strbuf, whose copy allocates;
@@ -1724,8 +1699,7 @@ func IsValue(t Type) bool { return isValue(t, map[*Named]bool{}, false) }
 // IsCopiedWhereTaken reports whether t is copied implicitly where
 // ownership is taken: a value, or a type made of values and shared T
 // handles (#608 step 12, part 2), whose copy copies each handle, an
-// increment, and reaches the same objects. Until part 9 a shared T is a
-// ref mut T; a ref T and a weak handle are not copied so.
+// increment, and reaches the same objects. A ref T is not copied so.
 func IsCopiedWhereTaken(t Type) bool { return isValue(t, map[*Named]bool{}, true) }
 
 func isValue(t Type, seen map[*Named]bool, handles bool) bool {
@@ -1813,7 +1787,7 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 		return x.Kind != Never
 	case *Ptr:
 		return true
-	case *Signature, *Slice, *Ref, *Weak, *Chan, *Interface, *Opaque:
+	case *Signature, *Slice, *Ref, *Chan, *Interface, *Opaque:
 		return false
 	case *Array:
 		return isEquatable(x.Elem, seen)
@@ -2449,7 +2423,7 @@ func (s *Scope) Names() map[string]Object { return s.names }
 
 // strongRefTargets collects the element types of every strong `ref mut`
 // reachable from t by value: through fields, payloads, tuples, arrays,
-// lists and maps, but not through another box, a weak handle, a channel,
+// lists and maps, but not through another box, a channel,
 // a closure, or an interface. Only mutable boxes can close a cycle, since
 // an immutable one is complete before anything can point back at it.
 func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {

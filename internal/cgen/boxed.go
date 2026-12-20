@@ -189,9 +189,6 @@ func (g *Gen) selOwner(sel *checker.Selection) types.Type {
 		case *types.Ref:
 			t = x.Elem
 			continue
-		case *types.Weak:
-			t = x.Elem
-			continue
 		case *types.Ptr:
 			t = x.Elem
 			continue

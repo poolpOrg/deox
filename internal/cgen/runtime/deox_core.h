@@ -311,7 +311,7 @@ enum {
 	DX_SHARED = 1u,   /* counts are atomic: the object crossed a task */
 	DX_IMMORTAL = 2u, /* a literal: never counted */
 	DX_BUFFERED = 4u, /* in a task's cycle-root buffer */
-	DX_DEAD = 8u,     /* strong count hit zero; memory kept for weak handles */
+	DX_DEAD = 8u,     /* count hit zero; memory kept while the root buffer names it */
 	DX_GRAY = 16u,    /* trial deletion colours */
 	DX_WHITE = 32u,
 	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
@@ -340,11 +340,10 @@ typedef int32_t dx_count;
 typedef struct dx_hdr {
 	dx_count count;
 	uint16_t flags;
-	uint16_t xl;   /* exclusivity: live borrows through shared handles, or DX_XL_EXCL */
-	uint32_t weak; /* number of weak handles */
+	uint16_t xl; /* exclusivity: live borrows through shared handles, or DX_XL_EXCL */
 } dx_hdr;
 
-static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 0; h->weak = 0; }
+static inline void dx_hdr_init(dx_hdr *h) { h->count = 1; h->flags = 0; h->xl = 0; }
 
 /* The dynamic exclusivity flag of SPEC §2.9: an object reached through
  * shared handles may be borrowed through one handle while another
@@ -486,7 +485,7 @@ static inline void dx_share(dx_hdr *h) {
 static inline void dx_freeze(dx_hdr *h) { h->flags |= DX_IMMORTAL; }
 
 /* ------------------------------------------------------------------ */
-/* Boxes: ref T, weak T, and the cycle collector (SPEC §2.4)            */
+/* Boxes: ref T, shared T, and the cycle collector (SPEC §2.4)          */
 
 /* A box whose type can take part in a reference cycle carries a
  * descriptor right after its header; the collector finds children and
@@ -551,16 +550,14 @@ static inline void dx_box_live_dec(void) { __atomic_fetch_sub(&dx_live_boxes, 1,
 static inline dx_size dx_box_live(void) { return (dx_size)__atomic_load_n(&dx_live_boxes, __ATOMIC_RELAXED); }
 #endif
 /* Called once the strong count of a box has hit zero and its value has
- * been dropped: frees the memory, or keeps it for weak handles. */
+ * been dropped: frees the memory, or keeps it while the root buffer
+ * names it, for the collector to free. */
 void dx_box_dead(dx_hdr *h);
 /* Release a strong reference to a box that cannot be in a cycle. Returns
  * true when the caller must drop the value and then call dx_box_dead. */
 static inline bool dx_box_dec(dx_hdr *h) { return dx_dec(h); }
 /* Release a strong reference to a cycle-candidate box. */
 void dx_cbox_release(dx_hdr *h);
-void dx_weak_inc(dx_hdr *h);
-void dx_weak_drop(dx_hdr *h);
-bool dx_weak_upgrade(dx_hdr *h); /* true and one more strong reference, or false */
 void dx_collect_cycles(void);
 
 /* The cycle collector's buffer of candidate roots (SPEC §2.4): per

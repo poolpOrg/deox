@@ -94,12 +94,6 @@ func walkReach(t types.Type, r *mutReach, seen map[types.Type]bool) {
 			r.boxes[boxKey(x.Elem)] = true
 		}
 		walkReach(x.Elem, r, seen)
-	case *types.Weak:
-		// upgrade() makes a handle of it.
-		if x.Mut {
-			r.boxes[boxKey(x.Elem)] = true
-		}
-		walkReach(x.Elem, r, seen)
 	case *types.Named:
 		for _, a := range x.Args {
 			walkReach(a, r, seen)

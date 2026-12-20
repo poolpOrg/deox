@@ -3272,9 +3272,9 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 // reach at once (SPEC §6.3, §8): a var is unsynchronised state and
 // holds only a trivially copyable type; a let is read by any task and
 // must be shareable, as what a task started in a scope or group
-// captures must be. A ref mut, a weak handle, an interface value or a
-// closure with captures at package level would be one task's object in
-// every task's hands.
+// captures must be. A shared T, an interface value or a closure with
+// captures at package level would be one task's object in every task's
+// hands.
 func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 	if t == nil || t == types.Typ[types.Invalid] {
 		return

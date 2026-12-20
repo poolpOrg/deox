@@ -41,15 +41,15 @@ type Layout struct {
 func RoundUp(n, a int64) int64 { return (n + a - 1) / a * a }
 
 // IsNiche reports whether an Option of t is represented as t itself,
-// with null for None: a handle, a weak handle, a channel or an arena
-// pointer, none of which is ever null when there.
+// with null for None: a handle, a channel or an arena pointer, none of
+// which is ever null when there.
 func IsNiche(t Type) bool {
 	n, ok := t.(*Named)
 	if !ok || n.Obj == nil || n.Obj.Name() != "Option" || n.Obj.Pkg == nil || n.Obj.Pkg.Name != "prelude" || len(n.Args) != 1 {
 		return false
 	}
 	switch n.Args[0].(type) {
-	case *Ref, *Weak, *Chan:
+	case *Ref, *Chan:
 		return true
 	case *Ptr:
 		return ArenaPtr(n.Args[0]) != nil
@@ -88,7 +88,7 @@ func IsScalar(t Type) bool {
 		return true
 	}
 	switch x := t.(type) {
-	case *Ptr, *Chan, *Ref, *Weak:
+	case *Ptr, *Chan, *Ref:
 		return true
 	case *Signature:
 		return x.Extern != ""
@@ -112,7 +112,7 @@ func (l *layouter) scalarSize(t Type) int64 {
 		return l.ptr
 	}
 	switch t.(type) {
-	case *Ptr, *Chan, *Ref, *Weak, *Signature:
+	case *Ptr, *Chan, *Ref, *Signature:
 		return l.ptr
 	}
 	b := Underlying(t).(*Basic)

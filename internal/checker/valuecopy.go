@@ -62,8 +62,7 @@ func (c *Checker) selfAssignMove(v *types.Var, from int) {
 // isSharedHandle reports whether t is a shared T, the handle of #608
 // step 12, which is copied where it is taken as a value is (part 2,
 // docs/shared.md): the copy is an increment of the object's count, the
-// last use a move. Until part 9 a shared T is a ref mut T; a ref T and a
-// weak handle keep their written .copy().
+// last use a move. A ref T keeps its written .copy().
 func isSharedHandle(t types.Type) bool {
 	r, ok := t.(*types.Ref)
 	return ok && r.Mut
@@ -141,8 +140,8 @@ func (c *Checker) copyThroughHandle(e ast.Expr, op *operand, t types.Type, why s
 // copyBehindHandle marks the subject e, a shared T handle to a value
 // enum inner, as matched on a copy of its object (#608 step 12, part 3):
 // the arms may change the object through any handle. It reports whether
-// it did; a ref T, a weak handle and an object that is not a value keep
-// the counted borrow.
+// it did; a ref T and an object that is not a value keep the counted
+// borrow.
 func (c *Checker) copyBehindHandle(e ast.Expr, st, inner types.Type, why string) bool {
 	if !isSharedHandle(st) || !types.IsCopiedWhereTaken(inner) {
 		return false

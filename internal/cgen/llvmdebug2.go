@@ -240,7 +240,7 @@ func (l *llGen) dbgType(t types.Type) int {
 			return d.dbgPointer(-1, bits)
 		}
 		return d.dbgPointer(l.dbgType(x.Elem), bits)
-	case *types.Ref, *types.Weak, *types.Chan:
+	case *types.Ref, *types.Chan:
 		// A handle is a pointer to its box, a channel to the runtime's.
 		return d.dbgPointer(d.dbgStruct(strings.TrimSuffix(c, " *")), bits)
 	case *types.Signature:

@@ -394,7 +394,7 @@ func (l *llGen) isScalar(t types.Type) bool {
 		return true
 	}
 	switch x := t.(type) {
-	case *types.Ptr, *types.Chan, *types.Ref, *types.Weak:
+	case *types.Ptr, *types.Chan, *types.Ref:
 		return true
 	case *types.Signature:
 		return x.Extern != ""
@@ -429,7 +429,7 @@ func (l *llGen) scalar(t types.Type) string {
 		return "ptr"
 	}
 	switch x := t.(type) {
-	case *types.Ptr, *types.Chan, *types.Ref, *types.Weak:
+	case *types.Ptr, *types.Chan, *types.Ref:
 		return "ptr"
 	case *types.Signature:
 		if x.Extern != "" {
@@ -2949,8 +2949,6 @@ func (l *llGen) expr0(e ast.Expr, want types.Type) llVal {
 		return l.closureValue(x)
 	case *ast.RefExpr:
 		return l.refExpr(x)
-	case *ast.WeakExpr:
-		return l.weakExpr(x)
 	case *ast.ChanExpr:
 		return l.chanExpr(x)
 	case *ast.BlockExpr:
@@ -3658,7 +3656,7 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 			v := l.expr(part.X, nil)
 			for {
 				switch v.t.(type) {
-				case *types.Ref, *types.Weak:
+				case *types.Ref:
 					base, elem := l.derefPtr(v.v, v.t)
 					if l.isScalar(elem) {
 						v = llVal{t: elem, v: l.load(elem, base), place: true}
@@ -4934,9 +4932,6 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		v := l.expr(ci.Args[0], nil)
 		l.emit("call void @dx_chan_close(ptr %s)", v.v)
 		return llVal{t: types.Unit, v: "undef"}
-	}
-	if ci.Builtin == "upgrade" {
-		return l.upgradeCall(x, ci)
 	}
 	l.errorf("%s: the llvm backend does not support the builtin %s yet", x.At, ci.Builtin)
 	return llVal{t: types.Typ[types.Invalid], v: "undef"}

@@ -151,9 +151,6 @@ func (s *Server) typeDefinition(doc *document, pos Position) any {
 		case *types.Ref:
 			t = x.Elem
 			continue
-		case *types.Weak:
-			t = x.Elem
-			continue
 		case *types.Ptr:
 			t = x.Elem
 			continue
