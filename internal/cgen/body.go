@@ -836,8 +836,9 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 
 // ctDiscard is `discard e` in a @ct_test function: the value is kept
 // (DX_CT_KEEP), through a copy the compiler must assume is read, so
-// that what computed it is not deleted as dead (#1896). A value of no
-// type, a unit's or a never's, is the plain statement's.
+// that what computed it is not deleted as dead (#1896); a copy holding
+// a secret is wiped once kept. A value of no type, a unit's or a
+// never's, is the plain statement's.
 func (g *Gen) ctDiscard(e ast.Expr) {
 	t := g.typeOf(e)
 	if t == nil || isUnit(t) || isNever(t) {
@@ -846,6 +847,13 @@ func (g *Gen) ctDiscard(e ast.Expr) {
 	}
 	x := g.genExpr(e, false)
 	if x == "" {
+		return
+	}
+	if wipesLentCopy(t) {
+		// The copy holds a secret: wiped once kept, as a local holding
+		// one is where its scope ends. A Secret of a number is left to
+		// the frame's scrub, as everywhere (docs/secrets.md).
+		g.w("{ __typeof__(%s) ct_v = %s; DX_CT_KEEP(&ct_v); dx_ct_wipe(&ct_v, sizeof ct_v); }", x, x)
 		return
 	}
 	g.w("{ __typeof__(%s) ct_v = %s; DX_CT_KEEP(&ct_v); }", x, x)

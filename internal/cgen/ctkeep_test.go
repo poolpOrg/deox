@@ -1,7 +1,10 @@
 package cgen
 
 import (
+	"fmt"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -131,4 +134,159 @@ func cFuncDef(c, name string) (string, bool) {
 // llFuncDefs are the IR's function definitions.
 func llFuncDefs(ll string) []string {
 	return regexp.MustCompile(`(?m)^define [^\n]*\{\n(?:[^\n]*\n)*?\}\n`).FindAllString(ll, -1)
+}
+
+// ctKeepScanStages discards a secret in a timing test: an array of
+// secrets, which the sink's copy holds and wipes, and a Secret of a
+// number, which is left to the frame's scrub. Each stage calls the test
+// as its harness would, with the key's word as its input's bytes.
+const ctKeepScanStages = `
+@noinline fn kept_secrets(b: u64) -> [60]Secret[u64] {
+    let mut x = [60]Secret[u64]{}
+    for i in 1..60 { x[i] = (b | (i as u64)) as Secret[u64] }
+    return x
+}
+
+@noinline fn word_of(s: string) -> u64 {
+    let mut w: u64 = 0
+    for i in 0..8 as int { w = (w << 8) | s[i] as u64 }
+    return w
+}
+
+@ct_test(8)
+fn discards_secrets(s: string) {
+    discard kept_secrets(word_of(s))
+}
+
+@ct_test(8)
+fn discards_a_secret_word(s: string) {
+    discard (word_of(s) | 5) as Secret[u64]
+}
+
+@noinline fn bytes_of(b: u64) -> string {
+    let mut s = ""
+    for i in 0..8 as int { s.push_byte(u8.truncate(b >> ((56 - 8 * i) as u64))) }
+    return s
+}
+
+@noinline fn array_stage(b: u64) -> u64 {
+    discards_secrets(bytes_of(b))
+    return scan(b)
+}
+
+@noinline fn word_stage(b: u64) -> u64 {
+    discards_a_secret_word(bytes_of(b))
+    return scan(b)
+}
+
+fn main() {
+    let b = seed(0xC0FFEE5E5EC00000 as u64)
+    let mut z = [60]u64{}
+    discard note(&z)
+    discard left(0 as u64)
+    let names = ["array", "word"]
+    for k in 0..2 {
+        let bk = b ^ ((k as u64 + 1) << 12)
+        let live = if k == 0 { array_stage(bk) } else { word_stage(bk) }
+        let r = scan(bk)
+        println(f"{names[k]} at {live / 1000000} {live / 1000 % 1000} {live % 1000} returned {r / 1000000} {r / 1000 % 1000} {r % 1000}")
+    }
+}
+`
+
+// TestCtKeepScrubbed holds what the sink's copy of a discarded secret
+// leaves (#1896): a timing test that discards an array of secrets wipes
+// the copy it kept, and one that discards a Secret of a number leaves it
+// to its frame's scrub, as every Secret of a number is (docs/secrets.md);
+// once the test has returned, nothing of either is in the live frames,
+// in the dead stack at -O2, or elsewhere. Both backends, -O0 and -O2,
+// under the scan of TestSecretForeignBoundary.
+func TestCtKeepScrubbed(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the scan needs Linux or macOS (TestStackScrub)")
+	}
+	if underASan() {
+		t.Skip("under AddressSanitizer: the stack is not read (TestStackScrub)")
+	}
+	needCC(t)
+	t.Parallel()
+	decls := secretMoveSource[:strings.Index(secretMoveSource, "struct Keys")]
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Test: true}, "ctkeep_scan.dx", []byte(decls+ctKeepScanStages))
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs)
+	}
+	if len(info.CtTests) != 2 {
+		t.Fatalf("%d timing tests, want 2", len(info.CtTests))
+	}
+	line := regexp.MustCompile(`^(\w+) at (\d+) (\d+) (\d+) returned (\d+) (\d+) (\d+)$`)
+	check := func(t *testing.T, bin string, o2 bool) {
+		out, err := exec.Command(bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, out)
+		}
+		seen := 0
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			m := line.FindStringSubmatch(l)
+			if m == nil {
+				t.Fatalf("unexpected line %q in:\n%s", l, out)
+			}
+			seen++
+			t.Logf("%s: %s: at the stage's end: live %s, dead %s, elsewhere %s; once returned: live %s, dead %s, elsewhere %s", t.Name(), m[1], m[2], m[3], m[4], m[5], m[6], m[7])
+			if m[2] != "0" || m[4] != "0" {
+				t.Errorf("%s: %s: after the timing test, %s of the key's words in the live frames and %s elsewhere", t.Name(), m[1], m[2], m[4])
+			}
+			if m[5] != "0" || m[7] != "0" || (o2 && m[6] != "0") {
+				t.Errorf("%s: %s: once returned, %s of the key's words in the live frames, %s in the dead stack and %s elsewhere", t.Name(), m[1], m[5], m[6], m[7])
+			}
+		}
+		if seen != 2 {
+			t.Fatalf("%d lines of 2:\n%s", seen, out)
+		}
+	}
+	// The control: without the copy's wipe and the frames' scrub, the
+	// scan finds the array's words, so the test can fail.
+	t.Run("control", func(t *testing.T) {
+		t.Parallel()
+		c, err := Generate(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c = strings.ReplaceAll(strings.ReplaceAll(c, " dx_ct_wipe(&ct_v, sizeof ct_v);", ""), "DX_SCRUB_LEAVE();", "(void)0;")
+		out, err := exec.Command(compileCAt(t, secretScanFlags("-O0"), secretMoveProbe(t, c))).CombinedOutput()
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, out)
+		}
+		m := regexp.MustCompile(`(?m)^array at (\d+) (\d+) (\d+) returned (\d+) (\d+) (\d+)$`).FindStringSubmatch(string(out))
+		if m == nil {
+			t.Fatalf("no array line in:\n%s", out)
+		}
+		if strings.Join(m[1:], "") == "000000" {
+			t.Errorf("without the wipe and the scrub the scan finds none of the array's words: the test cannot fail\n%s", out)
+		}
+		t.Logf("without the wipe and the scrub: %s", m[0])
+	})
+	for _, level := range []string{"-O0", "-O2"} {
+		t.Run(fmt.Sprintf("c%s", level), func(t *testing.T) {
+			t.Parallel()
+			c, err := Generate(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(c, "dx_ct_wipe(&ct_v, sizeof ct_v)") {
+				t.Fatal("the array's kept copy is not wiped")
+			}
+			check(t, compileCAt(t, secretScanFlags(level), secretMoveProbe(t, c)), level == "-O2")
+		})
+		t.Run(fmt.Sprintf("llvm%s", level), func(t *testing.T) {
+			t.Parallel()
+			if _, err := exec.LookPath(clangPath()); err != nil {
+				t.Skip("no clang")
+			}
+			c, ll, err := GenerateLLVM(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, compileLLVMAt(t, level, secretScanFlags(), secretMoveProbe(t, c), ll), level == "-O2")
+		})
+	}
 }
