@@ -85,8 +85,9 @@ export const hasJSPI = typeof WebAssembly.Suspending === "function" && typeof We
 // with a trailing slash): app.jspi.wasm where the browser has JSPI and
 // deox web wrote one, app.wasm otherwise, and app.wasm too when the
 // JSPI module fails before the program starts (deoxBeforeStart): a
-// browser whose JSPI is there but does not run it loses only a second
-// download. An error once the program has started is the program's.
+// browser whose JSPI fails to compile or instantiate it loses only a
+// second download. An error once the program has started, a JSPI that
+// fails at a task's first park among them, is the program's: not retried.
 export async function runPicked(base, opts = {}) {
   const load = async (name) => {
     let r;
@@ -846,6 +847,8 @@ export async function start(wasm, opts = {}) {
     }
     (imports[imp.module] ??= {})[imp.name] = have ?? (() => ERR.NOSYS);
   }
+  // No program code runs here: deox writes no start section (the entry
+  // is _start or dx_web_start), so a throw is still before the start.
   const instance = await early(() => WebAssembly.instantiate(module, imports));
   memory = instance.exports.memory;
   exports = instance.exports;
