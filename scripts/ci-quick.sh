@@ -138,13 +138,24 @@ edited() {
 		# A line in a helper (a func, var, const or type that is not a
 		# test, TestMain among them) edits every test of the file, which
 		# may use it; the package clause, the imports, and blank or
-		# comment lines between funcs edit none.
+		# comment lines between funcs edit none. A line after a test's
+		# column-0 } and before the next declaration is that test's (a
+		# raw string with a } at column 0 in it), not a helper's.
 		awk -v lines="$lines" '
 			BEGIN { split(lines, l, "\n"); for (i in l) want[l[i]] = 1 }
-			/^(func|var|const|type) / { cur = ""; decl = 1 }
+			/^(func|var|const|type) / { cur = ""; last = ""; decl = 1 }
 			/^func (Test|Example)[A-Za-z0-9_]*\(/ && !/^func TestMain\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1 }
-			want[NR] { if (cur != "") hit[cur] = 1; else if (decl && $0 !~ /^[ \t]*(\/\/.*)?$/) helper = 1 }
-			/^}/ { cur = "" }
+			want[NR] {
+				if (cur != "") hit[cur] = 1
+				else if (decl && $0 !~ /^[ \t]*(\/\/.*)?$/) {
+					# Past the column-0 } of a test, before the next
+					# declaration, gofmt leaves only the rest of that
+					# test: a raw string holding a } at column 0.
+					if (last != "") hit[last] = 1
+					else helper = 1
+				}
+			}
+			/^}/ { if (cur != "") last = cur; cur = "" }
 			END { if (helper) { for (n in all) print n } else { for (n in hit) print n } }
 		' "$f"
 	done | sort -u
@@ -195,7 +206,8 @@ toolset() {
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
-# last_skipped is left with the skips, "TestName: reason" a line.
+# last_skipped is left with the skips, "TestName: reason" a line; each
+# test named in go_test_expect must have passed.
 go_test() {
 	local kind=$1 allow=$2 log skipped
 	shift 2
@@ -209,6 +221,15 @@ go_test() {
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
+	# Each of go_test_expect must have run and passed: a -run that
+	# matches nothing ends "ok … [no tests to run]".
+	local t
+	for t in ${go_test_expect:-}; do
+		grep -q -- "^--- PASS: $t " "$log" || {
+			echo "$t did not pass here: it failed, skipped, or did not run" >&2
+			status=1
+		}
+	done
 	rm -f "$log"
 	last_skipped=$skipped
 	if [ -n "$skipped" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -292,29 +313,75 @@ plan() {
 # their job's tools.
 edited_state=${RUNNER_TEMP:-/tmp}/quick-edited
 
+# state_key: what the edited part's state was made for, the commit, the
+# range and the share: unit takes no state made for another (a local run
+# after an earlier one).
+state_key() {
+	echo "$(git rev-parse -q --verify HEAD) ${diff_base:-} ${diff_head:-} ${QUICK_SHARD:-}"
+}
+
+# The share's minutes for its edited tests' runs, first and again,
+# however many packages it holds: the job has 35, and the share's setup
+# and -short runs take the rest. budget_left prints what is left of
+# them, at least 2, from the start the edited part wrote.
+edited_budget=28
+budget_left() {
+	local start used left
+	start=$(cat "$edited_state/start" 2> /dev/null || date +%s)
+	used=$((($(date +%s) - start) / 60))
+	left=$((edited_budget - used))
+	[ "$left" -ge 2 ] || left=2
+	echo "${left}m"
+}
+
+# heavy PKG NAMES: a line for the summary for each of NAMES (a -run
+# alternation) that the slow list times over a minute on main's CI: it
+# runs whole here, and the author should know it.
+heavy() {
+	local p=${1#./} n secs
+	for n in ${2//|/ }; do
+		secs=$(awk -v p="$p" -v n="$n" '$1 == p && $2 == n { print $3 }' scripts/ci-slow-tests.txt)
+		if [ -n "$secs" ] && [ "$secs" -gt 60 ]; then
+			echo "This change edits $n ($p), which runs whole here: about $(((secs + 30) / 60)) min on main's CI."
+		fi
+	done
+}
+
 # edited: the share's edited tests, run first as they are. A test that
 # skips for a reason its package's job allows passes, listed; one that
 # skips for another, a tool missing here, is left for unit to run again
-# with that job's tools, and its job printed for ci.yml's steps:
-# fast=true, driver=true or cgen=true. A test that edits nothing pays
-# nothing more than its own run.
+# with that job's tools, the whole test (a subtest's skip names the test
+# it is in), and its job printed for ci.yml's steps: fast=true,
+# driver=true or cgen=true. A test that edits nothing pays nothing more
+# than its own run.
 edited_first() {
 	local p mine theirs s allow line name
 	rm -rf "$edited_state"
 	mkdir -p "$edited_state"
 	: > "$edited_state/retry"
+	state_key > "$edited_state/key"
+	date +%s > "$edited_state/start"
 	while IFS=$'\037' read -r p mine theirs s; do
 		[ -n "$theirs" ] || continue
 		allow=$(edited_skips "$p")
-		go_test "edited by this change, before any install" . "$p" -timeout 20m -run "^($theirs)\$"
+		heavy "$p" "$theirs" | while IFS= read -r line; do
+			echo "$line" >&2
+			[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+		done
+		go_test "edited by this change, before any install" . "$p" -timeout "$(budget_left)" -run "^($theirs)\$"
 		# The loop is a pipeline's, a subshell: a failure is kept in
 		# a file, for unit to fail the share with.
 		[ "$status" -eq 0 ] || echo failed > "$edited_state/failed"
 		while IFS= read -r line; do
 			[ -n "$line" ] || continue
 			grep -qE -- "$allow" <<< "$line" && continue
+			# TestWeb/firefox: go test -run '^(TestWeb/firefox)$'
+			# matches nothing, the slash being inside the group; the
+			# whole test runs again, as strictly.
 			name=${line%%:*}
-			printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
+			name=${name%%/*}
+			grep -qxF "$p"$'\037'"$name" "$edited_state/retry" ||
+				printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
 			echo "$(toolset "$p")=true"
 		done <<< "$last_skipped"
 	done < <(plan) | sort -u | grep -v '^none='
@@ -322,7 +389,12 @@ edited_first() {
 }
 
 unit() {
-	local p mine theirs s std k=1 n=1
+	local p mine theirs s std k=1 n=1 fresh=0
+	# The edited part's state, if it was made for this commit, range and
+	# share: then only the tests it kept run again here.
+	if [ -f "$edited_state/key" ] && [ "$(cat "$edited_state/key")" = "$(state_key)" ]; then
+		fresh=1
+	fi
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
@@ -335,7 +407,7 @@ unit() {
 				go_test "not edited, -short" . "$p" -short -timeout 5m -run "^($mine)\$"
 			fi
 		fi
-		if [ -n "$theirs" ] && [ -d "$edited_state" ]; then
+		if [ -n "$theirs" ] && [ "$fresh" = 1 ]; then
 			# The edited part ran them: again only those that skipped for
 			# a tool, now installed, and none of them may skip but for a
 			# reason their job allows.
@@ -345,10 +417,12 @@ unit() {
 			# The tests the change edits: whole, and run, not skipped.
 			# 20 minutes, under the job's 35 with the -short run before
 			# it, so a slow one ends in go test's dump and the summary.
-			go_test "edited by this change, with its job's tools" "$(edited_skips "$p")" "$p" -timeout 20m -run "^($theirs)\$"
+			go_test_expect=${theirs//|/ }
+			go_test "edited by this change, with its job's tools" "$(edited_skips "$p")" "$p" -timeout "$(budget_left)" -run "^($theirs)\$"
+			go_test_expect=
 		fi
 	done < <(plan)
-	if [ -f "$edited_state/failed" ]; then
+	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
 		echo "an edited test failed in the edited part's run (above, in its step)" >&2
 		status=1
 	fi
