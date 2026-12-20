@@ -14,8 +14,12 @@
 #                 the changed std packages and of those that import one
 #                 directly (deox test, the C backend, fast); with
 #                 QUICK_SHARD=K/N, the Go tests and the std packages are
-#                 split N ways and this runs the K-th share. A slow test
-#                 the change edits (its func in a changed _test.go) runs.
+#                 split N ways and this runs the K-th share. A test the
+#                 change edits (a func whose lines the diff touches) runs
+#                 whole, without -short, slow or not, and must not skip
+#                 but for a reason the full tier allows too; any other
+#                 test may skip (the full tier runs it), and every skip
+#                 is listed in the job's summary.
 #   fixtures-ok   internal/checker's TestOK, when the front end or std
 #                 changed
 #   fixtures-err  internal/checker's TestErrors, likewise
@@ -26,10 +30,19 @@ cd "$(dirname "$0")/.." || exit 2
 
 part=${1:-}
 shift || true
+# diff_base and diff_head: the range whose hunks say which test funcs a
+# change edits; with none, every func of a changed _test.go counts.
+diff_base= diff_head=
 if [ "${1:-}" = - ]; then
 	changed=$(cat)
+	# In CI the checkout is the pull request's merge commit, two deep:
+	# its first parent is main as the merge was made.
+	if base=$(git rev-parse -q --verify HEAD^1) && git rev-parse -q --verify HEAD^2 > /dev/null; then
+		diff_base=$base diff_head=HEAD
+	fi
 elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
+	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
 	sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
@@ -101,13 +114,36 @@ frontend_changed() {
 	grep -qE '^(internal/(lexer|token|parser|ast|expand|bind|types|checker)|std)/' <<< "$changed"
 }
 
-# edited PKG: the tests the change defines in PKG's changed _test.go
-# files, one a line: a slow test a pull request edits is run.
+# edited PKG: the tests the change edits in PKG's changed _test.go
+# files, one a line: the funcs whose lines the diff adds, changes or
+# deletes, or every func of the file when there is no diff to read.
 edited() {
-	local p=${1#./} f
+	local p=${1#./} f lines
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
-		[ -f "$f" ] && grep -oE '^func (Test|Example)[A-Za-z0-9_]*' "$f" | cut -d' ' -f2
-	done
+		[ -f "$f" ] || continue
+		if [ -z "$diff_base" ]; then
+			grep -oE '^func (Test|Example)[A-Za-z0-9_]*' "$f" | cut -d' ' -f2
+			continue
+		fi
+		# The new file's lines each hunk touches (a deletion, the line
+		# it was at), then the Test or Example func that holds them.
+		lines=$(git diff -U0 "$diff_base" "$diff_head" -- "$f" |
+			sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |
+			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
+		[ -n "$lines" ] || continue
+		# A line in a helper (a func, var, const or type that is not a
+		# test) edits every test of the file, which may use it; the
+		# package clause, the imports, and blank or comment lines between
+		# funcs edit none.
+		awk -v lines="$lines" '
+			BEGIN { split(lines, l, "\n"); for (i in l) want[l[i]] = 1 }
+			/^func (Test|Example)[A-Za-z0-9_]*\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1; decl = 1 }
+			/^(func|var|const|type) / && cur == "" { decl = 1 }
+			want[NR] { if (cur != "") hit[cur] = 1; else if (decl && $0 !~ /^[ \t]*(\/\/.*)?$/) helper = 1 }
+			/^}/ { cur = "" }
+			END { if (helper) { for (n in all) print n } else { for (n in hit) print n } }
+		' "$f"
+	done | sort -u
 }
 
 # skips PKG: the -skip pattern of PKG's slow tests less those the change
@@ -122,6 +158,37 @@ skips() {
 run() {
 	echo "+ $*" >&2
 	"$@" || status=1
+}
+
+# The skips the full tier's Linux jobs allow (scripts/test.sh's lists):
+# a test the change edits may skip for one of those reasons, and for no
+# other, here.
+eval "$(grep -E '^skips_(fast|sde|driver|cgen|cross)=' scripts/test.sh)"
+edited_skips="$skips_fast|$skips_driver|$skips_cgen|$skips_cross"
+
+# go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
+# which fails on a skip ALLOW does not match, and every skip listed in
+# the job's summary under KIND: a skipped test does not pass unseen.
+go_test() {
+	local kind=$1 allow=$2 log skipped
+	shift 2
+	log=$(mktemp)
+	echo "+ go test -v $*" >&2
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" || status=1
+	skipped=$(awk '
+		/^=== (RUN|NAME|CONT) / { cur = $3; next }
+		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
+		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
+	' "$log")
+	rm -f "$log"
+	if [ -n "$skipped" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		{
+			echo "Skipped here ($kind), in $1:"
+			echo
+			printf '%s\n' "$skipped" | sed 's/^/- /'
+			echo
+		} >> "$GITHUB_STEP_SUMMARY"
+	fi
 }
 
 lint() {
@@ -150,23 +217,36 @@ lint() {
 }
 
 unit() {
-	local p s std names k=1 n=1 mine
+	local p s std names k=1 n=1 mine theirs ed
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
 	for p in $(go_pkgs); do
 		s=$(skips "$p")
+		ed=$(edited "$p")
 		if [ "$n" -gt 1 ]; then
 			# This share's tests: every N-th of the package's tests less
 			# the slow ones, from the K-th.
 			names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' |
 				grep -vxE "${s:-^\$}" | awk -v k="$k" -v n="$n" 'NR % n == k % n')
 			[ -n "$names" ] || continue
-			mine=$(paste -sd'|' <<< "$names")
-			run go test -short -timeout 5m "$p" -run "^($mine)\$"
+			mine=$(grep -vxF "${ed:-^}" <<< "$names" | paste -sd'|')
+			theirs=$(grep -xF "${ed:-^}" <<< "$names" | paste -sd'|')
 		else
-			run go test -short -timeout 5m "$p" ${s:+-skip "^($s)\$"}
+			mine=. theirs=$(paste -sd'|' <<< "$ed")
+			s=$(printf '%s\n%s\n' "$s" "$ed" | grep -v '^$' | sort -u | paste -sd'|')
+		fi
+		if [ -n "$mine" ]; then
+			if [ "$mine" = . ]; then
+				go_test "not edited, -short" . "$p" -short -timeout 5m ${s:+-skip "^($s)\$"}
+			else
+				go_test "not edited, -short" . "$p" -short -timeout 5m -run "^($mine)\$"
+			fi
+		fi
+		if [ -n "$theirs" ]; then
+			# The tests the change edits: whole, and run, not skipped.
+			go_test "edited by this change" "$edited_skips" "$p" -timeout 15m -run "^($theirs)\$"
 		fi
 	done
 	# This share's std packages: every N-th, from the K-th.
