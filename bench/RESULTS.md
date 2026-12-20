@@ -13,6 +13,30 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-20, a page's budget: the two-module site of #1810
+
+Since #1810, `deox web` writes two modules, `app.wasm` and
+`app.jspi.wasm`, and a host that picks one (`runPicked`), and
+TestWebPageBudget measures what a browser downloads: the site with the
+one module it loads. #1810 merged with #1560's budgets, and main's full
+run 49765295416 (4816e79e2) failed on two of them. CI's figures,
+gzipped:
+
+| page | #1560 | main, 4816e79e2 |
+|---|---:|---:|
+| uibench page | 108,391 | 109,712 (+1,321) |
+| examples/todo's module | 130,873 | 131,947 (+1,074) |
+| uibench page, with JSPI | 70,543 | 71,352 (+809) |
+| examples/todo's module, with JSPI | 75,955 | 76,696 (+741) |
+
+The host is the part #1810 adds to a browser without JSPI: stripped,
+it is 30,490 bytes, 7,948 gzipped, against the Asyncify-only host's
+27,815 and 7,321, so 627 bytes of the uibench page's growth. The rest,
+and the modules' own growth, came with the PRs merged between #1560 and
+4816e79e2; this entry does not separate them. The budgets are CI's
+figures times 1.01, rounded up to the hundred: 110,900, 133,300, 72,100
+and 77,500.
+
 ## 2026-12-14, the whole suite after the bench causes (#1654 to #1658)
 
 The suite again, after the five fixes the asm lane's instruction counts

@@ -96,15 +96,17 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // here, so that every growth is a decision someone wrote down.
 //
 // Set with a page's name section gone (deox web keeps it under -names,
-// docs/web-page-size.md), from CI's figures on #1560 times 1.01, rounded
-// up to the hundred: the uibench page 108,391 (109,500), todo's module
-// 130,873 (132,200), and the same built with deox web -jspi, with no
-// Asyncify, 70,543 (71,300) and 75,955 (76,800).
+// docs/web-page-size.md), from CI's figures on main's full run
+// 49765295416 (4816e79e2) times 1.01, rounded up to the hundred, as a
+// browser downloads the two-module site of #1810: the uibench page
+// 109,712 (110,900), todo's module 131,947 (133,300), and the same for a
+// browser with JSPI, with app.jspi.wasm in place of app.wasm, 71,352
+// (72,100) and 76,696 (77,500).
 const (
-	uibenchPageBudget     = 109500
-	todoModuleBudget      = 132200
-	uibenchJSPIPageBudget = 71300
-	todoJSPIModuleBudget  = 76800
+	uibenchPageBudget     = 110900
+	todoModuleBudget      = 133300
+	uibenchJSPIPageBudget = 72100
+	todoJSPIModuleBudget  = 77500
 )
 
 // TestWebPageBudget holds a page's size to its budget. A snprintf

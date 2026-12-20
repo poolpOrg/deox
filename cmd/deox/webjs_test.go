@@ -12,7 +12,8 @@ import (
 
 // TestWebJSComments: deox web writes the host and the standard
 // library's JavaScript without their comments (internal/jsstrip), and
-// deox web -g as the repository has them.
+// deox web -g as the repository has them. The host is the one for two
+// modules (cgen.WebHostBoth); under -asyncify, the Asyncify one alone.
 func TestWebJSComments(t *testing.T) {
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
@@ -33,8 +34,9 @@ func TestWebJSComments(t *testing.T) {
 		host  string
 		ui    string
 	}{
-		{"deox web", nil, jsstrip.Strip(cgen.WebHostFor(false)), jsstrip.Strip(string(ui))},
-		{"deox web -g", []string{"-g"}, cgen.WebHostFor(false), string(ui)},
+		{"deox web", nil, jsstrip.Strip(cgen.WebHostBoth()), jsstrip.Strip(string(ui))},
+		{"deox web -g", []string{"-g"}, cgen.WebHostBoth(), string(ui)},
+		{"deox web -asyncify", []string{"-asyncify"}, jsstrip.Strip(cgen.WebHostFor(false)), jsstrip.Strip(string(ui))},
 	} {
 		out := filepath.Join(dir, c.name)
 		args := append(append([]string{"web"}, c.flags...), "-o", out, src)
