@@ -1036,10 +1036,15 @@ jobs:
     # by their time, the third taking every package the first two do
     # not name, and the connection tests; in one job they outgrew go
     # test's 25 minutes on main at 4816e79e2.
+    # With clang as cc, four parts more (clang-1 … clang-connections,
+    # TestAesGcmFrames with the connection tests): the C half's
+    # clang-as-cc leg ran them in one go test, 19.4 minutes at #1854, in
+    # a job that took 36 of its 40. On main, a merge group and by hand,
+    # as that leg ran; a pull request's exception runs the gcc parts.
     strategy:
       fail-fast: false
       matrix:
-        part: ['1', '2', '3', connections]
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1", "2", "3", "connections"]' || '["1", "2", "3", "connections", "clang-1", "clang-2", "clang-3", "clang-connections"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
