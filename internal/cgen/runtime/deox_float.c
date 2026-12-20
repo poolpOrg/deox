@@ -394,5 +394,3 @@ void dx_sb_push_fmt_f64(dx_sb *sb, dx_f64 v, const char *spec, dx_size speclen) 
 	dx_sb_drop(&tmp);
 }
 
-
-// probe, do not merge: the wasm ui parts in CI for #1880.
