@@ -397,8 +397,23 @@ fn encrypt_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     return Ok
 }
 
+@ct_test(32)
+fn decrypt_takes_the_same_time_whatever_the_key(key: string) -> ()! {
+    let c = new(key)?
+    discard c.decrypt_block("sixteen bytes!!!")?
+    return Ok
+}
+
 @ct_test(16)
 fn new_takes_the_same_time_whatever_the_key_128(key: string) -> ()! {
+    discard new(key)?
+    return Ok
+}
+
+// The key schedule of 192 bits, whose rounds take a word of the key
+// six at a time, unlike those of 128 and 256.
+@ct_test(24)
+fn new_takes_the_same_time_whatever_the_key_192(key: string) -> ()! {
     discard new(key)?
     return Ok
 }
@@ -432,5 +447,42 @@ fn cbc_decrypt_takes_the_same_time_whatever_the_plaintext(plaintext: string) -> 
     let c = new("a key of thirty-two bytes, fixed")?
     let ct = c.cbc_encrypt("sixteen bytes!!!", plaintext)?
     discard c.cbc_decrypt("sixteen bytes!!!", ct)?
+    return Ok
+}
+
+// The removal of the padding takes the same time whatever is wrong with
+// it. The ciphertext is one block that decrypts to fifteen zeros and a
+// last byte of 16, a padding of sixteen bytes; the IV, x and a zero,
+// makes the first fifteen what x holds, so that the padding is wrong
+// in all fifteen for x of zeros and in those that are not 16 for
+// random x: never right.
+@ct_test(15)
+fn cbc_padding_is_refused_in_the_same_time_whatever_is_wrong(x: string) -> ()! {
+    let c = new("a key of thirty-two bytes, fixed")?
+    let ct = c.encrypt_block("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10")?
+    match c.cbc_decrypt(x + "\x00", ct) {
+        Err(Padding) => { }
+        _            => panic("a padding of sixteen bytes that are not all 16")
+    }
+    return Ok
+}
+
+// Nor whatever its last byte, the length the padding claims, which the
+// range check reads before the bytes inside it. The ciphertext
+// decrypts to zeros, so the plaintext is the IV: x's first fourteen
+// bytes, a zero, and x's last made even. The length is then 0, more
+// than 16, or 2 to 16 with that zero inside the padding: never right,
+// whether the range check or a byte inside it is what is wrong.
+@ct_test(16)
+fn cbc_padding_is_refused_in_the_same_time_whatever_its_length(x: string) -> ()! {
+    let c = new("a key of thirty-two bytes, fixed")?
+    let ct = c.encrypt_block("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")?
+    let mut iv = x[0..14]
+    iv.push_byte(0)
+    iv.push_byte(x[15] & 0xfe)
+    match c.cbc_decrypt(iv, ct) {
+        Err(Padding) => { }
+        _            => panic("a length of 0, past 16, or with a zero inside the padding")
+    }
     return Ok
 }

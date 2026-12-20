@@ -117,7 +117,7 @@ fail it.
 | `crypto/ed25519` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
 | `crypto/ed25519` | `Signer.sign` | `a_signer_signs_in_the_same_time_whatever_the_message` |
 | `crypto/ed448` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/ed448` | `sign` | `sign_takes_the_same_time_whatever_the_seed` |
+| `crypto/ed448` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
 | `crypto/hmac` | `verify` | `verify_takes_the_same_time_wherever_the_tag_differs` |
 | `crypto/hmac` | `Mac.verify` | `a_mac_verifies_in_the_same_time_wherever_the_tag_differs` |
 | `crypto/hmac` | `equal` | `equal_takes_the_same_time_wherever_the_tags_differ` |
@@ -127,15 +127,19 @@ fail it.
 | `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
 | `crypto/x25519` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` |
 | `crypto/x448` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x448` | `agree` | `agree_takes_the_same_time_whatever_the_secret` |
+| `crypto/x448` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` |
 
 The tests of a comparison take their input through `ct.forged`
 (std/internal/ct): zero bytes give a forgery that is right except in
 its last byte, random bytes one that is wrong from its first, so a
 comparison that stops at the first difference shows. The ciphers whose
 time is a property of the whole package rather than of one function
-have timing tests too: `aes` (the key schedule, a block either way,
-CTR and CBC), `chacha20` (by key and by data), `poly1305.sum`,
+have timing tests too: `aes` (the key schedule, a block either way by
+key and by data, CTR, CBC decryption, and the removal of its padding
+whatever is wrong with it), `chacha20` (by key and by data),
+`poly1305.sum` (by key and by message), `hmac.sum` (by key and by
+message), `subtle`'s `choose` (by the pick), `xor`, `equal_secrets`
+(wherever they differ) and `lookup` (by the index),
 `mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
 recipient over X25519 and, by the enc it is given, over
 MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,

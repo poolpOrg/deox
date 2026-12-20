@@ -100,6 +100,12 @@ fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     return Ok
 }
 
+@ct_test(64)
+fn sign_takes_the_same_time_whatever_the_message(msg: string) -> ()! {
+    discard sign("a seed of fifty-seven bytes, which any fifty-seven are...", msg)?
+    return Ok
+}
+
 // RFC 8410's PKCS #8 and SubjectPublicKeyInfo, and their PEM: there and
 // back, and what is not one refused.
 @test fn keys_in_der_and_pem() -> ()! {

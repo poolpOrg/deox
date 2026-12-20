@@ -255,6 +255,19 @@ fn equal_takes_the_same_time_wherever_the_tags_differ(x: string) {
     discard equal(ct.forged(want, x), want)
 }
 
+// A tag takes the same time whatever the key and the message hold, as
+// far as the hash does (deox test -ct): the key here is a block of
+// SHA-256 or less, padded and not hashed first.
+@ct_test(32)
+fn sum_takes_the_same_time_whatever_the_key(key: string) {
+    discard sum(s256.hash, key, "a message of public bytes")
+}
+
+@ct_test(100)
+fn sum_takes_the_same_time_whatever_the_message(msg: string) {
+    discard sum(s256.hash, "a key of public bytes", msg)
+}
+
 // restart and finish_into give what fresh and sum give: one Mac,
 // restarted for each message and finished in place, makes the same
 // tags as a fresh Mac a message, and keyed is unchanged by either.

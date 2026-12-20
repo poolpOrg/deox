@@ -74,7 +74,7 @@ fn raw(h: string) -> string {
     return Ok
 }
 
-// public_key and shared take the same time whatever the secret and the
+// public_key and agree take the same time whatever the secret and the
 // peer's key hold (deox test -ct).
 @ct_test(56)
 fn public_key_takes_the_same_time(secret: string) -> ()! {
@@ -88,6 +88,15 @@ fn agree_takes_the_same_time_whatever_the_secret(secret: string) -> ()! {
     // the ladder runs in full.
     let peer = raw("3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b43027d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609")
     discard agree(secret, peer)?
+    return Ok
+}
+
+// The first byte is set, so that the fixed class is the base point
+// u = 5 and not zeros, a point of low order: whether a key is refused
+// is public, and the test is of the time of the ones that are not.
+@ct_test(56)
+fn agree_takes_the_same_time_whatever_the_peer(peer: string) -> ()! {
+    discard agree("a secret of fifty-six bytes, which any fifty-six are....", "\x05" + peer[1..])?
     return Ok
 }
 
