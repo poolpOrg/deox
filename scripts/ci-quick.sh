@@ -138,13 +138,14 @@ edited() {
 		# A line in a helper (a func, var, const or type that is not a
 		# test, TestMain among them) edits every test of the file, which
 		# may use it; the package clause, the imports, and blank or
-		# comment lines between funcs edit none. A line after a test's
-		# column-0 } and before the next declaration is that test's (a
-		# raw string with a } at column 0 in it), not a helper's.
+		# comment lines between funcs edit none. A raw string's lines are
+		# not declarations (a deox program in one has its own } and
+		# type at column 0), and a line after a test's column-0 } and
+		# before the next declaration is still that test's.
 		awk -v lines="$lines" '
 			BEGIN { split(lines, l, "\n"); for (i in l) want[l[i]] = 1 }
-			/^(func|var|const|type) / { cur = ""; last = ""; decl = 1 }
-			/^func (Test|Example)[A-Za-z0-9_]*\(/ && !/^func TestMain\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1 }
+			!raw && /^(func|var|const|type) / { cur = ""; last = ""; decl = 1 }
+			!raw && /^func (Test|Example)[A-Za-z0-9_]*\(/ && !/^func TestMain\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1 }
 			want[NR] {
 				if (cur != "") hit[cur] = 1
 				else if (decl && $0 !~ /^[ \t]*(\/\/.*)?$/) {
@@ -155,9 +156,13 @@ edited() {
 					else helper = 1
 				}
 			}
-			/^}/ { if (cur != "") last = cur; cur = "" }
+			!raw && /^}/ { if (cur != "") last = cur; cur = "" }
+			# A line with an odd count of backquotes opens or closes a
+			# raw string, whose lines (deox programs, with a } or a
+			# type at column 0) are not Go declarations.
+			{ if (gsub(/`/, "`") % 2 == 1) raw = !raw }
 			END { if (helper) { for (n in all) print n } else { for (n in hit) print n } }
-		' "$f"
+		' <(if [ "$diff_head" = HEAD ]; then cat "$f"; else git show "$diff_head:$f"; fi)
 	done | sort -u
 }
 
@@ -242,8 +247,39 @@ go_test() {
 	fi
 }
 
+# apt_lists_agree: ci.yml's quick job installs, for an edited test,
+# the apt packages of the job that owns its package under that job's
+# cache name; its lists must stay those jobs' (fast, driver, and the C
+# half of backends), or the caches and the tests drift apart.
+apt_lists_agree() {
+	if ! python3 -c 'import yaml' 2> /dev/null; then
+		echo "no python3 with yaml here: the quick job's apt lists are not compared" >&2
+		return 0
+	fi
+	python3 - .github/workflows/ci.yml <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+def apt(job, name):
+    for st in jobs[job]["steps"]:
+        w = st.get("with") or {}
+        if "actions/apt" in st.get("uses", "") and w.get("name") == name:
+            return w["packages"].split()
+quick = {st["with"]["name"]: st["with"]["packages"].split()
+         for st in jobs["quick"]["steps"] if "actions/apt" in st.get("uses", "")}
+want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
+        "backends-c": [i for i in jobs["backends"]["strategy"]["matrix"]["include"] if i["half"] == "c"][0]["packages"].split()}
+bad = [n for n in want if quick.get(n) != want[n]]
+for n in bad:
+    print(f"ci.yml: the quick job's apt list {n!r} is not its job's: copy it from there", file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+}
+
 lint() {
 	local go sh dx
+	if grep -qx '.github/workflows/ci.yml' <<< "$changed"; then
+		run apt_lists_agree
+	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
 		echo "+ gofmt -l (the changed Go files)" >&2
