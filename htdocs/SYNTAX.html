@@ -246,9 +246,12 @@ may be hidden. The one exception is a binding of an <code>if let</code>, a
 is, <code>if let Some(x) = x</code>, <code>while let Some(it) = it.next()</code>. The error
 names both declarations, and <code>deox fix</code> renames the inner one <code>x2</code>
 where no better name is written.</p>
-<p>A type name is declared only once in a package, across all its files.
-Two type declarations with the same name are errors at both declarations,
-even when only one takes type parameters.</p>
+<p>A package-level name is declared only once in a package, across all its
+files. Two declarations of a name, types, functions or values, are errors
+at both declarations, each naming the other, even when only one takes type
+parameters. A directory whose files each declare <code>main</code> is a set of
+programs, not a package: it is one error, naming the files, and each file
+is checked or built on its own.</p>
 <p>Package-level <code>let</code> and <code>let mut</code> are allowed and initialised in import order
 (SPEC §8). A package-level <code>const</code>, with or without <code>pub</code>, is a <code>let</code>
 whose value the compiler must compute when the program is built, by
