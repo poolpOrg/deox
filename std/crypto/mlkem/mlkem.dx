@@ -639,6 +639,15 @@ fn keygen[K: int](d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
     let mut sigma = [32]Secret[u8]{}
     for i in 0..32 as int { sigma[i] = rs[32 + i] }
     subtle.wipe(&rs)
+    return keygen_from[K](rho, &sigma, d, z)
+}
+
+// K-PKE.KeyGen from ρ and σ, the halves of G(d || K), and the key
+// that holds it: what keygen does once it has them. The timing test of
+// key generation calls it with ρ fixed and σ its input
+// (secret_timing_test.dx), so it times these steps and not a copy.
+// σ is wiped once its noise is sampled.
+fn keygen_from[K: int](rho: [32]u8, sigma: mut [32]Secret[u8], d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
     // The public polynomials, in the key's buffer: t̂, made below, then
     // Â. Nothing secret goes in it.
     // Public: the buffers the list leaves as it grows hold nothing secret.
