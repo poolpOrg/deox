@@ -66,7 +66,7 @@ def compare(base, head):
     may be incomplete rather than name only the newest merges. A range
     from a commit to itself (a run again on the same sha) is empty, and
     not cut."""
-    if head.startswith(base[:12]) or base.startswith(head[:12]):
+    if head and base and (head.startswith(base[:12]) or base.startswith(head[:12])):
         return []
     by, page = {}, 1
     while True:
