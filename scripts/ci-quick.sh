@@ -327,6 +327,32 @@ plan() {
 	done
 }
 
+# edited_plan: plan's lines for the packages whose edited tests this
+# share holds, and none other: no go test -list of a package the share
+# has no edited test of (plan's, for every package, is the unit step's),
+# nothing at all when the change touches no _test.go, the common case.
+edited_plan() {
+	local p s ed names theirs k=1 n=1 i=0
+	grep -qE '_test\.go$' <<< "$changed" || return 0
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	for p in $(go_pkgs); do
+		i=$((i + 1))
+		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
+		ed=$(edited "$p")
+		[ -n "$ed" ] || continue
+		s=$(skips "$p" "$ed")
+		# The edited tests go test knows (a func that does not build or
+		# is not a test is not named).
+		names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' | grep -vxE "${s:-^\$}")
+		theirs=$(grep -xF "$ed" <<< "$names" | paste -sd'|')
+		[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
+	done
+	return 0
+}
+
 # The edited tests' first run, before any tool is installed (the edited
 # part), leaves here which of them skipped for a reason their package's
 # job does not allow, a line each, PKG\037NAME, and "failed" when one
@@ -405,7 +431,7 @@ edited_first() {
 				printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
 			echo "$(toolset "$p")=true"
 		done <<< "$last_skipped"
-	done < <(plan) | sort -u | grep -v '^none='
+	done < <(edited_plan) | sort -u | grep -v '^none='
 	return 0
 }
 
