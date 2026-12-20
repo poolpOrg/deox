@@ -2026,11 +2026,13 @@ a C function type (<code>extern "c" fn(...)</code>), and the variadic part of a
 C call. A <code>Secret[T]</code> written there is an error, and the program
 writes <code>declassify(x)</code> where a secret goes to C and <code>as Secret[T]</code>
 where a value from C becomes one, so that <code>grep declassify</code> lists
-every crossing; <code>unsafe</code> (§9) and <code>@export</code> alone do not admit it.
+every place a secret number goes to C (what still crosses as its
+declaration says is below); <code>unsafe</code> (§9) and <code>@export</code> alone do not
+admit it.
 An exported value (<code>@export let</code>) may not hold a secret at all: C
 reads and writes it at any time, where nothing marks a crossing.
-<code>deox fix</code> writes the public declaration and the <code>declassify</code> or
-<code>as Secret[T]</code> at each call. A <code>@builtin</code> function is not a
+For an <code>extern "c"</code> function, <code>deox fix</code> writes the public
+declaration and the <code>declassify</code> or <code>as Secret[T]</code> at each call. A <code>@builtin</code> function is not a
 crossing: it is the compiler's own runtime, held by the secret and
 timing tests. An <code>extern "c"</code> function with an <code>asm</code> body is one, as
 C is, since the checker does not read assembly (the guard of §9's
