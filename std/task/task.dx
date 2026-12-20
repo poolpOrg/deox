@@ -389,3 +389,5 @@ pub fn context() -> ctxs.Context {
 
 // in_scope says whether the current task belongs to a scope.
 @builtin fn in_scope() -> bool
+
+// probe, do not merge: the wasm exceptions in CI for #1880.

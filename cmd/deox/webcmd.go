@@ -395,3 +395,5 @@ func loadedJS(imported map[string]bool, jsFiles map[string]string) (map[string]s
 	}
 	return kept, nil
 }
+
+// probe, do not merge: the wasm exceptions in CI for #1880.
