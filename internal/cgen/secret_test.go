@@ -979,3 +979,29 @@ func TestSecretArrays(t *testing.T) {
 		run(t, compileLLVM(t, bc, ll))
 	})
 }
+
+// TestSelectsInOverflowRule holds selectsIn's one exemption to what it
+// is (#1862): a conditional jump to a block that is the call of
+// dx_stack_overflow alone is the stack check's, public, and not
+// reported; a jump to a block that does real work before that call, or
+// that code falls into, is reported as any other, on amd64 and arm64.
+func TestSelectsInOverflowRule(t *testing.T) {
+	for _, c := range []struct {
+		name, asm string
+		want      int
+	}{
+		{"amd64, the call alone", "f:\n\tcmpq\t%rbp, %rcx\n\tja\t.LBB0_2\n\taddq\t$1, %rax\n\tretq\n.LBB0_2:\n\t.cfi_offset %rbp, -16\n\tcallq\tdx_stack_overflow@PLT\n", 0},
+		{"amd64, real code before the call", "f:\n\tcmpq\t%rsi, %rdi\n\tja\t.LBB0_2\n\taddq\t$1, %rax\n\tretq\n.LBB0_2:\n\taddq\t%rdx, %rax\n\tcallq\tdx_stack_overflow@PLT\n", 1},
+		{"amd64, a loop that falls into the call", "f:\n.LBB0_1:\n\taddq\t$1, %rax\n\tcmpq\t%rsi, %rax\n\tjb\t.LBB0_1\n\tcallq\tdx_stack_overflow@PLT\n", 1},
+		{"arm64, the call alone", "f:\n\tcmp\tx9, x8\n\tb.hi\t.LBB0_2\n\tadd\tx0, x0, #1\n\tret\n.LBB0_2:\n\tbl\tdx_stack_overflow\n", 0},
+		{"arm64, real code before the call", "f:\n\tcmp\tx1, x0\n\tb.hi\t.LBB0_2\n\tret\n.LBB0_2:\n\tadd\tx0, x0, x2\n\tbl\tdx_stack_overflow\n", 1},
+	} {
+		found, seen := selectsIn(c.asm, []string{"f"})
+		if !seen["f"] {
+			t.Fatalf("%s: f not seen", c.name)
+		}
+		if len(found["f"]) != c.want {
+			t.Errorf("%s: %d jumps reported (%v), want %d", c.name, len(found["f"]), found["f"], c.want)
+		}
+	}
+}
