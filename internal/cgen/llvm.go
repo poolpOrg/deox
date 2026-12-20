@@ -584,8 +584,8 @@ func (l *llGen) i128ByAddr(v string) string {
 
 // strDataOff is offsetof(dx_strbuf, data): the header, the length and
 // the capacity (sizes, aligned as the target aligns them in a struct),
-// then the bytes. 32 on the 64-bit targets, arm and wasm32, 28 on
-// i386; the C unit checks it once.
+// then the bytes. 32 on the 64-bit targets, 24 on the 32-bit ones
+// (arm, wasm32, i386); the C unit checks it once.
 func (l *llGen) strDataOff() int64 {
 	off := roundUp(l.hdrSize(), l.sizeAlign()) + 16
 	if _, ok := l.bridges["strdata"]; !ok {
