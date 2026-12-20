@@ -27,9 +27,13 @@
 #                 for ci.yml, fast=true, driver=true or cgen=true for the
 #                 jobs whose tools those that skipped for a tool need,
 #                 which unit then runs again (and only those)
-#   heavy         the slow list's pr tests of the packages whose non-test
-#                 code changed, in QUICK_SHARD's share (heavy in work,
-#                 they ran in the unit shares until the list counted work)
+#   heavy         the slow list's pr tests of the Go packages the change
+#                 touches (as unit takes them: any .go file, test files
+#                 included), in QUICK_SHARD's share (heavy in work, they
+#                 ran in the unit shares until the list counted work)
+#   heavy-any     run=true when heavy has a test to run in some share,
+#                 run=false when none, for ci.yml, without Go: the heavy
+#                 shares set up nothing on a change with no such package
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -51,7 +55,7 @@ elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
 	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
-	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,/^# and each prints/p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
@@ -440,9 +444,31 @@ edited_first() {
 	return 0
 }
 
+# heavy_any: run=true when a package the change touches has a pr test
+# on the slow list (or the module changed: every package, which needs
+# go list), run=false otherwise. heavy's list less its exclusions,
+# which can only make it shorter: a share it says true for may still
+# find nothing of its own, as heavy says.
+heavy_any() {
+	local p
+	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
+		echo run=true
+		return
+	fi
+	for p in $(go_pkgs); do
+		p=${p#./}
+		if awk -v p="$p" '$1 == p && $4 == "pr" { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
+			echo run=true
+			return
+		fi
+	done
+	echo "no package the change touches has a pr test on the slow list: no heavy share runs" >&2
+	echo run=false
+}
+
 # heavy_part: the slow list's pr tests (heavy in work, in subtests, and in
-# the quick shares until the list counted work) of each Go package whose
-# non-test code the change touches, run as the shares ran them (-short)
+# the quick shares until the list counted work) of each Go package the
+# change touches (go_pkgs'), run as the shares ran them (-short)
 # but in shares of their own: with QUICK_SHARD=K/N, the K-th of N, the
 # tests dealt by their work, heaviest first, to the least loaded share.
 # A package's tests that secret-scan runs whenever its code changes
@@ -554,12 +580,13 @@ case "$part" in
 lint) lint ;;
 unit) unit ;;
 heavy) heavy_part ;;
+heavy-any) heavy_any ;;
 edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, edited, unit, heavy, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, heavy, heavy-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac
