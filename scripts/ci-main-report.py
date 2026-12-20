@@ -34,6 +34,10 @@ SHA = os.environ["GITHUB_SHA"]
 EVENT = os.environ.get("GITHUB_EVENT_NAME", "")
 RESULT = os.environ.get("RESULT", "")
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stderr")
+# A test is slow over this many seconds of work: the larger of its own
+# time and its leaf subtests' sum. A test whose subtests run in parallel
+# reports about 0 s at its top-level line (TestPrograms: "0.00s", while
+# its 373 subtests are 92 s of work), and was never seen as slow.
 SLOW_SECONDS = 3.0
 
 
@@ -166,8 +170,9 @@ def red_began(history, failed):
 
 
 def job_tests():
-    """({package: {test: (seconds, result)}}, [failed job]) from this run's
-    job logs (scripts/test.sh runs go test -v)."""
+    """({package: {test: (work, result, own)}}, [failed job]) from this
+    run's job logs (scripts/test.sh runs go test -v): work, in seconds, is
+    the larger of the test's own time and its leaf subtests' sum."""
     jobs = []
     page = 1
     while True:
@@ -189,11 +194,16 @@ def job_tests():
         if not log:
             continue
         pend = []
+        subs = {}
         for line in log.splitlines():
             line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", re.sub(r"^\S+Z ", "", line))
             m = re.match(r"^--- (PASS|SKIP|FAIL): (\w+) \(([\d.]+)s\)", line)
             if m:
                 pend.append((m.group(2), float(m.group(3)), m.group(1)))
+                continue
+            m = re.match(r"^\s+--- (?:PASS|SKIP|FAIL): (\S+) \(([\d.]+)s\)", line)
+            if m:
+                subs[m.group(1)] = float(m.group(2))
                 continue
             m = re.match(r"^(ok|FAIL)\s+github\.com/poolpOrg/deox(?:/(\S+))?\s", line)
             if m and pend:
@@ -202,15 +212,27 @@ def job_tests():
                 # backend's, a browser's) keeps its slowest time, as the
                 # quick tier's shares must stay short, and its worst
                 # result; a skip counts only where nothing ran it.
-                for name, secs, res in pend:
+                #
+                # Each test's work: the larger of its own time and the
+                # sum of its leaf subtests' (those no other subtest is
+                # under), and its own time, kept beside it.
+                parents = {n.rsplit("/", 1)[0] for n in subs}
+                leaves = collections.Counter()
+                for n, secs in subs.items():
+                    if n not in parents:
+                        leaves[n.split("/", 1)[0]] += secs
+                for name, own, res in pend:
+                    work = max(own, leaves[name])
                     old = tests[pkg].get(name)
                     if old and res == "SKIP":
                         continue
                     if old and old[1] != "SKIP":
-                        secs = max(secs, old[0])
+                        if old[0] > work:
+                            work, own = old[0], old[2]
                         res = "FAIL" if "FAIL" in (res, old[1]) else res
-                    tests[pkg][name] = (secs, res)
+                    tests[pkg][name] = (work, res, own)
                 pend = []
+                subs = {}
     return tests, failed
 
 
@@ -253,16 +275,21 @@ def main():
         out.append(f"\n{notrun} of them did not run in this run: a job that runs them was skipped or failed early.")
     # The slow list again, from this run's times.
     with open("slow-tests.txt", "w") as f:
-        f.write(f"# The Go tests over {SLOW_SECONDS:.0f} s in ci.yml's run {RUN} on {SHA[:9]},\n")
-        f.write("# which the quick tier skips: they run in the full tier.\n")
-        f.write("# One test a line: PACKAGE TEST SECONDS. Made by scripts/ci-main-report.py.\n")
+        f.write(f"# The Go tests over {SLOW_SECONDS:.0f} s of work in ci.yml's run {RUN} on {SHA[:9]},\n")
+        f.write("# which the quick tier's shares skip: they run in the full tier.\n")
+        f.write("# One test a line: PACKAGE TEST SECONDS [pr]. SECONDS is its work, the\n")
+        f.write("# larger of its own time and its leaf subtests' sum; pr marks a test whose\n")
+        f.write(f"# own time is at most {SLOW_SECONDS:.0f} s (its work is in subtests, most often run in\n")
+        f.write("# parallel): it ran in the quick tier's shares until the list counted work,\n")
+        f.write("# and runs on a pull request that changes its package's code, in a quick\n")
+        f.write("# job of its own (scripts/ci-quick.sh, heavy). Made by scripts/ci-main-report.py.\n")
         n = 0
         for pkg in sorted(tests):
-            for name, (secs, res) in sorted(tests[pkg].items(), key=lambda x: -x[1][0]):
-                if secs > SLOW_SECONDS:
-                    f.write(f"{pkg} {name} {secs:.0f}\n")
+            for name, (work, res, own) in sorted(tests[pkg].items(), key=lambda x: -x[1][0]):
+                if work > SLOW_SECONDS:
+                    f.write(f"{pkg} {name} {work:.0f}{' pr' if own <= SLOW_SECONDS else ''}\n")
                     n += 1
-    out.append(f"\nslow-tests.txt made again from this run: {n} tests over {SLOW_SECONDS:.0f} s (artifact slow-tests).")
+    out.append(f"\nslow-tests.txt made again from this run: {n} tests over {SLOW_SECONDS:.0f} s of work (artifact slow-tests).")
     # Red is a failure only: a cancelled run (by hand, or a timeout's
     # cancel) posts nothing, and its partial slow list is not uploaded
     # (ci.yml's upload step checks the same).

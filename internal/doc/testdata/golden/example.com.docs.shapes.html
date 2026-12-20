@@ -57,7 +57,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: int) -&gt; borrow Option[int] from a</code></a></li>
 <li><a href="#fill"><code>pub fn fill(g: mut Grid[int], v: int, done: chan ())</code></a></li>
 <li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: F, p: Point) -&gt; Point</code></a></li>
-<li><a href="#handles"><code>pub fn handles(a: ref Point, b: shared Point, c: weak Point, d: weak mut Point) -&gt; (ref Point, bool)</code></a></li>
+<li><a href="#handles"><code>pub fn handles(a: ref Point, b: shared Point, c: ref Point, d: shared Point) -&gt; (ref Point, bool)</code></a></li>
 <li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: mut W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#zero"><code>pub fn zero() -&gt; Point</code></a></li>
 <li><a href="#printf"><code>pub extern &#34;c&#34; fn printf(fmt: *u8, ...) -&gt; i32</code></a></li>
@@ -128,7 +128,7 @@ if p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn apply[F: fn(<a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a> + shareable + copyable](f: F, p: <a href="#Point">Point</a>) -&gt; <a href="#Point">Point</a></pre>
 <p>Applies a function that can cross tasks.</p>
 <h3 id="handles"><a href="#handles">fn handles</a></h3>
-<pre>pub fn handles(a: ref <a href="#Point">Point</a>, b: shared <a href="#Point">Point</a>, c: weak <a href="#Point">Point</a>, d: weak mut <a href="#Point">Point</a>) -&gt; (ref <a href="#Point">Point</a>, bool)</pre>
+<pre>pub fn handles(a: ref <a href="#Point">Point</a>, b: shared <a href="#Point">Point</a>, c: ref <a href="#Point">Point</a>, d: shared <a href="#Point">Point</a>) -&gt; (ref <a href="#Point">Point</a>, bool)</pre>
 <p>Every kind of handle in one signature.</p>
 <h3 id="write_to"><a href="#write_to">fn write_to</a></h3>
 <pre>pub fn write_to[W: io.Writer](w: mut W, s: <a href="#Shape">Shape</a>) -&gt; Result[(), io.Error]</pre>

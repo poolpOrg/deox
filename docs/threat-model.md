@@ -82,52 +82,59 @@ times of two classes of input, which fails at |t| above 10.
 `TestCtCoverage` (internal/doc) reads this table: a promise in a doc
 comment that is not here, a row whose function no longer promises,
 and a test that does not exist or does not call the function each
-fail it.
+fail it. The last column names, for each test in its order, the
+function's parameter (or receiver) the test varies, and
+`TestCtCoverage` fails a test that does not pass its input on to that
+parameter: a test that fixes the input a promise is about and varies
+another is not that promise's test (#1862, #1866). It checks each test
+against the input named beside it, not that every input a promise
+names has a test: which inputs a promise covers is still read from its
+doc comment, and the column makes that reading visible.
 
-| Package | Function | Timing tests |
-|---|---|---|
-| `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` |
-| `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
-| `crypto/aesgcm` | `Cipher.open_to` | `a_cipher_refuses_a_forgery_into_out_in_the_same_time` |
-| `crypto/aesgcmsiv` | `open` | `open_refuses_a_forgery_in_the_same_time` |
-| `crypto/aesgcmsiv` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` |
-| `crypto/aeskw` | `wrap` | `wrap_takes_the_same_time_whatever_the_key` |
-| `crypto/aeskw` | `unwrap` | `unwrap_takes_the_same_time_whatever_the_input` |
-| `crypto/aeskw` | `wrap_pad` | `wrap_pad_takes_the_same_time_whatever_the_secret` |
-| `crypto/aeskw` | `unwrap_pad` | `unwrap_pad_takes_the_same_time_whatever_the_input` |
-| `crypto/bcrypt` | `verify` | `verify_takes_the_same_time_whatever_the_password` |
-| `crypto/chacha20poly1305` | `open` | `open_refuses_a_forgery_in_the_same_time` |
-| `crypto/curve25519` | `x25519` | `x25519_takes_the_same_time_whatever_the_scalar`, `x25519_takes_the_same_time_whatever_the_point` |
-| `crypto/curve25519` | `x25519_base` | `x25519_base_takes_the_same_time` |
-| `crypto/curve25519` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` |
-| `crypto/curve25519` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` |
-| `crypto/curve25519` | `base_mul` | `base_mul_takes_the_same_time` |
-| `crypto/curve25519` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
-| `crypto/curve25519` | `Point.plus` | `plus_takes_the_same_time` |
-| `crypto/curve25519` | `Point.encode` | `base_mul_takes_the_same_time` |
-| `crypto/curve448` | `x448` | `x448_takes_the_same_time_whatever_the_scalar`, `x448_takes_the_same_time_whatever_the_point` |
-| `crypto/curve448` | `x448_base` | `x448_base_takes_the_same_time` |
-| `crypto/curve448` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` |
-| `crypto/curve448` | `scalar_reduce57` | `scalar_reduce57_takes_the_same_time` |
-| `crypto/curve448` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` |
-| `crypto/curve448` | `base_mul` | `base_mul_takes_the_same_time` |
-| `crypto/curve448` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
-| `crypto/curve448` | `Point.encode` | `base_mul_takes_the_same_time` |
-| `crypto/ed25519` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/ed25519` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
-| `crypto/ed25519` | `Signer.sign` | `a_signer_signs_in_the_same_time_whatever_the_message` |
-| `crypto/ed448` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/ed448` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
-| `crypto/hmac` | `verify` | `verify_takes_the_same_time_wherever_the_tag_differs` |
-| `crypto/hmac` | `Mac.verify` | `a_mac_verifies_in_the_same_time_wherever_the_tag_differs` |
-| `crypto/hmac` | `equal` | `equal_takes_the_same_time_wherever_the_tags_differ` |
-| `crypto/password` | `verify` | `argon2id_verifies_in_the_same_time_whatever_the_password`, `scrypt_verifies_in_the_same_time_whatever_the_password`, `bcrypt_verifies_in_the_same_time_whatever_the_password`, `pbkdf2_verifies_in_the_same_time_whatever_the_password` |
-| `crypto/poly1305` | `verify` | `verify_takes_the_same_time` |
-| `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` |
-| `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x25519` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` |
-| `crypto/x448` | `public_key` | `public_key_takes_the_same_time` |
-| `crypto/x448` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` |
+| Package | Function | Timing tests | What each varies |
+|---|---|---|---|
+| `crypto/aesgcm` | `open` | `open_refuses_a_forgery_in_the_same_time` | `sealed` |
+| `crypto/aesgcm` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` | `sealed` |
+| `crypto/aesgcm` | `Cipher.open_to` | `a_cipher_refuses_a_forgery_into_out_in_the_same_time` | `sealed` |
+| `crypto/aesgcmsiv` | `open` | `open_refuses_a_forgery_in_the_same_time` | `sealed` |
+| `crypto/aesgcmsiv` | `Cipher.open` | `a_cipher_refuses_a_forgery_in_the_same_time` | `sealed` |
+| `crypto/aeskw` | `wrap` | `wrap_takes_the_same_time_whatever_the_key` | `key` |
+| `crypto/aeskw` | `unwrap` | `unwrap_takes_the_same_time_whatever_the_input` | `wrapped` |
+| `crypto/aeskw` | `wrap_pad` | `wrap_pad_takes_the_same_time_whatever_the_secret` | `secret` |
+| `crypto/aeskw` | `unwrap_pad` | `unwrap_pad_takes_the_same_time_whatever_the_input` | `wrapped` |
+| `crypto/bcrypt` | `verify` | `verify_takes_the_same_time_whatever_the_password` | `password` |
+| `crypto/chacha20poly1305` | `open` | `open_refuses_a_forgery_in_the_same_time` | `sealed` |
+| `crypto/curve25519` | `x25519` | `x25519_takes_the_same_time_whatever_the_scalar`, `x25519_takes_the_same_time_whatever_the_point` | `scalar`, `u` |
+| `crypto/curve25519` | `x25519_base` | `x25519_base_takes_the_same_time` | `scalar` |
+| `crypto/curve25519` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` | `wide`, `wide` |
+| `crypto/curve25519` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` | `a` |
+| `crypto/curve25519` | `base_mul` | `base_mul_takes_the_same_time` | `s` |
+| `crypto/curve25519` | `Scalar.bytes` | `base_mul_takes_the_same_time` | `s` |
+| `crypto/curve25519` | `Point.plus` | `plus_takes_the_same_time` | `p` |
+| `crypto/curve25519` | `Point.encode` | `base_mul_takes_the_same_time` | `p` |
+| `crypto/curve448` | `x448` | `x448_takes_the_same_time_whatever_the_scalar`, `x448_takes_the_same_time_whatever_the_point` | `scalar`, `u` |
+| `crypto/curve448` | `x448_base` | `x448_base_takes_the_same_time` | `scalar` |
+| `crypto/curve448` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` | `wide`, `wide` |
+| `crypto/curve448` | `scalar_reduce57` | `scalar_reduce57_takes_the_same_time` | `b` |
+| `crypto/curve448` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` | `a` |
+| `crypto/curve448` | `base_mul` | `base_mul_takes_the_same_time` | `s` |
+| `crypto/curve448` | `Scalar.bytes` | `base_mul_takes_the_same_time` | `s` |
+| `crypto/curve448` | `Point.encode` | `base_mul_takes_the_same_time` | `p` |
+| `crypto/ed25519` | `public_key` | `public_key_takes_the_same_time` | `private` |
+| `crypto/ed25519` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` | `private`, `msg` |
+| `crypto/ed25519` | `Signer.sign` | `a_signer_signs_in_the_same_time_whatever_the_message` | `msg` |
+| `crypto/ed448` | `public_key` | `public_key_takes_the_same_time` | `seed` |
+| `crypto/ed448` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` | `seed`, `msg` |
+| `crypto/hmac` | `verify` | `verify_takes_the_same_time_wherever_the_tag_differs` | `tag` |
+| `crypto/hmac` | `Mac.verify` | `a_mac_verifies_in_the_same_time_wherever_the_tag_differs` | `tag` |
+| `crypto/hmac` | `equal` | `equal_takes_the_same_time_wherever_the_tags_differ` | `a` |
+| `crypto/password` | `verify` | `argon2id_verifies_in_the_same_time_whatever_the_password`, `scrypt_verifies_in_the_same_time_whatever_the_password`, `bcrypt_verifies_in_the_same_time_whatever_the_password`, `pbkdf2_verifies_in_the_same_time_whatever_the_password` | `pw`, `pw`, `pw`, `pw` |
+| `crypto/poly1305` | `verify` | `verify_takes_the_same_time`, `verify_takes_the_same_time_wherever_the_tag_differs` | `key`, `tag` |
+| `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` | `a` |
+| `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` | `secret` |
+| `crypto/x25519` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` | `secret`, `peer_public` |
+| `crypto/x448` | `public_key` | `public_key_takes_the_same_time` | `secret` |
+| `crypto/x448` | `agree` | `agree_takes_the_same_time_whatever_the_secret`, `agree_takes_the_same_time_whatever_the_peer` | `secret`, `peer_public` |
 
 The tests of a comparison take their input through `ct.forged`
 (std/internal/ct): zero bytes give a forgery that is right except in
@@ -140,10 +147,20 @@ whatever is wrong with it), `chacha20` (by key and by data),
 `poly1305.sum` (by key and by message), `hmac.sum` (by key and by
 message), `subtle`'s `choose` (by the pick), `xor`, `equal_secrets`
 (wherever they differ) and `lookup` (by the index),
-`mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
+`mlkem`'s key generation (by σ), encryption (by m and the coins) and
+decapsulation (by the ciphertext, and by the key), `mldsa`'s key
+construction and signing attempt (by K, s1 and s2), `hpke`'s
 recipient over X25519 and, by the enc it is given, over
-MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,
-whatever SK.seed holds.
+MLKEM768-X25519, and `slhdsa`'s key generation, FORS and XMSS
+signatures, whatever SK.seed holds, and its PRF over SK.prf. These
+promises are each package's, in its overview, and the column and
+`TestCtCoverage`'s check of it reach only the functions of the table:
+which input each of these tests varies is read from the test, which is
+where #1862's mistake lay. Bringing them under the check, one row per
+operation and input, is the next step of #1866: these tests call the
+packages' inner functions with the public seed fixed, since sampling
+the public matrix takes a time that depends on it, so they need rows
+of functions that are not exported, which the table does not have yet.
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since

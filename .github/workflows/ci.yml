@@ -315,6 +315,13 @@ jobs:
           - {part: unit, shard: 6/8}
           - {part: unit, shard: 7/8}
           - {part: unit, shard: 8/8}
+          # The slow list's pr tests of the packages a change's code
+          # touches (scripts/ci-quick.sh, heavy): TestPrograms,
+          # TestLLVMBackend, TestRecheckRecordsTheSame and the like,
+          # heavy in work in parallel subtests, in three shares by work.
+          - {part: heavy, shard: 1/3}
+          - {part: heavy, shard: 2/3}
+          - {part: heavy, shard: 3/3}
     runs-on: ubuntu-24.04
     # 35: a test the change edits runs whole (go test -timeout 20m) after
     # the share's -short run (5m), and its tools may be installed first.
@@ -330,9 +337,6 @@ jobs:
           # The merge commit and its first parent: the diff's hunks say
           # which tests the change edits (scripts/ci-quick.sh).
           fetch-depth: 2
-      - uses: ./.github/actions/go
-        with:
-          name: quick
       - name: The slow list of main's latest run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -343,6 +347,16 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      # A heavy share sets up nothing when no package the change touches
+      # has a pr test on the slow list (heavy-any, without Go).
+      - name: Whether a heavy share has a test to run
+        id: heavy
+        if: ${{ matrix.part == 'heavy' }}
+        run: scripts/ci-quick.sh heavy-any - < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+      - if: ${{ matrix.part != 'heavy' || steps.heavy.outputs.run == 'true' }}
+        uses: ./.github/actions/go
+        with:
+          name: quick
       # A test the change edits must run here, not skip. The share's
       # edited tests run first as they are; those that skip for a tool
       # the job that owns their package installs (fast, driver, or the C
@@ -392,7 +406,8 @@ jobs:
         uses: ./.github/actions/tree-sitter
       - if: ${{ steps.edited.outputs.driver == 'true' }}
         uses: ./.github/actions/wasm
-      - run: scripts/ci-quick.sh "$PART" - < "$RUNNER_TEMP/changed.txt"
+      - if: ${{ matrix.part != 'heavy' || steps.heavy.outputs.run == 'true' }}
+        run: scripts/ci-quick.sh "$PART" - < "$RUNNER_TEMP/changed.txt"
         env:
           PART: ${{ matrix.part }}
           QUICK_SHARD: ${{ matrix.shard }}
@@ -1094,7 +1109,7 @@ jobs:
     # internal/testrun's TestCryptoFrames (scripts/test.sh,
     # job_crypto_frames): 26 crypto packages' frame tests, each built
     # under its CPU masks, both backends and both modes, with gcc as cc
-    # (#1773; with clang as cc it is in the C half's clang-as-cc leg),
+    # (#1773) and in the clang parts below with clang,
     # and the two connection frame tests. It ran in the fast job's third
     # shard on every pull request; here it runs for the ones the ct_msan
     # filter selects (std/crypto, std/internal/frames, the compiler
@@ -1107,12 +1122,14 @@ jobs:
     # With clang as cc, four parts more (clang-1 … clang-connections,
     # TestAesGcmFrames with the connection tests): the C half's
     # clang-as-cc leg ran them in one go test, 19.4 minutes at #1854, in
-    # a job that took 36 of its 40. On main, a merge group and by hand,
-    # as that leg ran; a pull request's exception runs the gcc parts.
+    # a job that took 36 of its 40. They run wherever the gcc parts run,
+    # a pull request's crypto exception included: clang is where #1817
+    # and the BLAKE2 regression showed, and as parts of their own, in
+    # parallel, they add no wall time to the pull request.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '["1", "2", "3", "connections"]' || '["1", "2", "3", "connections", "clang-1", "clang-2", "clang-3", "clang-connections"]') }}
+        part: ['1', '2', '3', connections, clang-1, clang-2, clang-3, clang-connections]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

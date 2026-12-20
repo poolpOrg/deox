@@ -34,7 +34,7 @@ pub fn zeroed[N: int]() -> [N]u8
 pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a
 pub fn fill(g: mut Grid[int], v: int, done: chan ())
 pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: F, p: Point) -> Point
-pub fn handles(a: ref Point, b: shared Point, c: weak Point, d: weak mut Point) -> (ref Point, bool)
+pub fn handles(a: ref Point, b: shared Point, c: ref Point, d: shared Point) -> (ref Point, bool)
 pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error]
 pub fn zero() -> Point
 pub extern "c" fn printf(fmt: *u8, ...) -> i32
