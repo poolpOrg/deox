@@ -143,6 +143,8 @@ job_runs() {
 		# A timing test of std (a test file with a @ct_test function):
 		# TestCtBodies holds each to the sink and to what it times
 		# (#1896).
+		# A removed std test file cannot be read: it may have been one.
+		[[ $path =~ ^std/.+_test\.dx$ && ! -e $path ]] && return 0
 		[[ $path =~ ^std/.+_test\.dx$ && -f $path ]] && grep -q '@ct_test(' "$path" && return 0
 		[[ $path =~ ^internal/cgen/[^/]+_test\.go$ && -f $path ]] &&
 			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|TestCtKeepScrubbed|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
