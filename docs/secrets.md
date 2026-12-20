@@ -335,6 +335,27 @@ is why `-ct` is asked for and not run by default. Without it, `deox
 test` calls each `@ct_test` function once per class as a plain test,
 as a `@fuzz` function runs over its corpus.
 
+**What a timing test keeps.** At the release level a C compiler deletes
+what a function computes and nothing reads, and a timing test whose
+result nothing reads would time what is left and pass: mldsa's
+`bounded` test once kept only a barrier's sliver of `bounded` (#1896).
+So in a `@ct_test` function, and in no other, both backends give the
+value of each `discard`, and every local where its scope ends, before
+the scope's wipes and drops, to an empty assembly statement the
+compiler must assume reads them (`DX_CT_KEEP`; LLVM's `asm sideeffect`
+with a memory clobber). It emits no instruction, so it costs the same
+for every input. Its one effect on the measured code: a local whose
+address it takes stays in memory, so library code inlined into the test
+reads and writes it through the stack where a real caller might keep it
+in a register, the same extra loads and stores for both classes.
+`TestCtKeep` holds the sink to the timing tests alone, every other
+function and every program's build the same text with it and without
+it; `TestCtBodies` holds every std timing test to having it, and to
+reaching the function docs/threat-model.md says it times, which is a
+tripwire and not a measure of how much survives. A reading taken before
+#1896 timed a body without the sink, which may hold less than the test
+is named for; #1896's table says, test by test, how much the sink added.
+
 ## The wide kernels on the real CPU
 
 `TestCtValgrind` runs on Valgrind's emulated CPU, which has AES-NI,

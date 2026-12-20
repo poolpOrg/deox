@@ -4,6 +4,7 @@ import (
 	"debug/dwarf"
 	"debug/elf"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,29 +18,143 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
-// TestCtBodies holds every timing test docs/threat-model.md names to
-// the work it is named for (#1896): built as `deox test -ct` builds it,
-// at -O2, with gcc and with clang, the test's code must still reach the
-// function the table says it times, as a call or as code inlined into
-// it. A C compiler deletes what a test computes and nothing reads, and
-// the test then times the rest, and passes, timing nothing (mldsa's
-// bounded test, whose `discard declassify(acc)` left an empty loop).
+// TestCtBodies holds every timing test of std/crypto to the work it is
+// named for (#1896), built as `deox test -ct` builds it, at -O2, with
+// gcc and with clang. A C compiler deletes what a test computes and
+// nothing reads, and the test then times what is left and passes:
+// mldsa's bounded test, whose `discard declassify(acc)` kept a barrier's
+// sliver of bounded and dropped its arithmetic, timed nearly nothing.
 //
-// It reads the object's DWARF: each function's calls (DW_TAG_call_site)
-// and the functions inlined into it with code of their own
-// (DW_TAG_inlined_subroutine with an address), walked from the test.
-// The unit's debug description (DebugSection) gives each C
-// function's source name. A body behind an entry (NAME_sb, a scrubbing
-// one) is its function: the entry calls it through a pointer, which no
-// call site names.
+// The guarantee is the sink cgen writes into a @ct_test function
+// (ctKeep): what it discards and its locals, given to an empty assembly
+// statement the compiler must assume reads them. This test holds:
 //
-// What it proves: the named function's code is in what the test runs.
-// Not that the function's work on the input is all there: what keeps
-// that is the sink cgen writes into a @ct_test function (ctKeep), what
-// it discards and its locals kept by an empty assembly statement.
+//   - that every @ct_test function's body has the sink: a test that
+//     bypasses it fails here;
+//   - for each test docs/threat-model.md's tables name, that the
+//     function it times is present in the code the test runs, called
+//     or inlined: a tripwire for a test that no longer calls what it is
+//     named for. It does not measure how much of the function survives
+//     (a deletion is most often in part, and DWARF's inlined ranges at
+//     -O2 are too lossy to count it); the sink is what keeps it all;
+//   - and, as its standing proof, that the fixture's fold, a discarded
+//     result of arithmetic alone, the shape of bounded's test, is
+//     deleted without the sink and present with it, on both compilers.
+//
+// It reads the object's DWARF: each function's address ranges, its calls
+// (DW_TAG_call_site), and the code inlined into it
+// (DW_TAG_inlined_subroutine), the unit's debug description
+// (DebugSection) naming each C function's source function. A body behind
+// an entry (NAME_sb, a scrubbing one) counts as its function: the entry
+// calls it through a pointer. TestCtDifferential, run by hand, measures
+// what the sink keeps, test by test.
 func TestCtBodies(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds every std/crypto package's tests at -O2 with gcc and with clang")
+	}
+	ccs := ctBodyCompilers(t)
+	// The proof that deletion is real and the sink stops it: the
+	// fixture's fold, a discarded result of arithmetic alone (the shape
+	// of bounded's test), is absent without the sink and present with it,
+	// on both compilers.
+	t.Run("fixture", func(t *testing.T) {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: filepath.Join("..", "..", "std"), Test: true}, "testdata/ctkeep")
+		if len(errs) > 0 {
+			t.Fatal(errs[0])
+		}
+		rows := []ctBodyRow{{test: "fold_takes_the_same_time", fn: "fold"}, {test: "mix_takes_the_same_time", fn: "mix"}}
+		for _, off := range []bool{false, true} {
+			for _, cc := range ccs {
+				o := ctBodyBuild(t, "fixture", cc, info, off)
+				for _, r := range rows {
+					err := o.check(r)
+					switch {
+					case !off && err != nil:
+						t.Errorf("%s, with the sink: %v", cc, err)
+					case off && err == nil && r.fn == "fold":
+						t.Errorf("%s, without the sink: %s passes, whose work the compiler deletes: the check cannot fail", cc, r.test)
+					}
+				}
+			}
+		}
+	})
+	rows := ctBodyRows(t)
+	for _, pkg := range ctBodyPackages(t) {
+		t.Run(pkg, func(t *testing.T) {
+			t.Parallel()
+			info := ctBodyCheck(t, pkg)
+			// The sink is in every timing test's body.
+			c, err := GenerateTestsLines(info)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range ctTestCNames(c) {
+				body, ok := cFuncDef(c, name+"_sb")
+				if !ok {
+					body, _ = cFuncDef(c, name)
+				}
+				if !strings.Contains(body, "DX_CT_KEEP(") {
+					t.Errorf("%s: the timing test %s keeps nothing: what it computes can be deleted; discard what it computes", pkg, name)
+				}
+			}
+			for _, cc := range ccs {
+				o := ctBodyBuild(t, pkg, cc, info, false)
+				for _, r := range rows[pkg] {
+					if err := o.check(r); err != nil {
+						t.Errorf("%s, %s at -O2: %v", pkg, cc, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestCtDifferential is #1896's audit of every timing test of std, run
+// by hand (DEOX_CT_DIFF=1; DEOX_CT_DIFF_PKGS, a pattern, picks packages,
+// and DEOX_CT_DIFF_KEEP, a directory, keeps the objects): each test's code, the bytes of the functions
+// it reaches by calls from where it runs, built without the sink and
+// with it, with gcc and with clang. A test whose code does not change
+// kept its work before; one whose code grows lost what the difference
+// measures, and its readings before the sink timed less than its name.
+func TestCtDifferential(t *testing.T) {
+	if os.Getenv("DEOX_CT_DIFF") != "1" {
+		t.Skip("an audit run by hand: DEOX_CT_DIFF=1")
+	}
+	ccs := ctBodyCompilers(t)
+	type line struct {
+		pkg, test, cc string
+		off, on       uint64
+	}
+	var lines []line
+	only := regexp.MustCompile(os.Getenv("DEOX_CT_DIFF_PKGS")) // all when unset
+	for _, pkg := range ctBodyPackages(t) {
+		if !only.MatchString(pkg) {
+			continue
+		}
+		info := ctBodyCheck(t, pkg)
+		for _, cc := range ccs {
+			without, with := ctBodyBuild(t, pkg, cc, info, true), ctBodyBuild(t, pkg, cc, info, false)
+			for _, ct := range info.CtTests {
+				lines = append(lines, line{pkg, ct.Func.Name(), cc, without.testBytes(ct.Func.Name()), with.testBytes(ct.Func.Name())})
+			}
+		}
+	}
+	var sb strings.Builder
+	sb.WriteString("| package | test | cc | bytes without | bytes with | grown |\n|---|---|---|---:|---:|---:|\n")
+	for _, l := range lines {
+		g := ""
+		if l.on != l.off {
+			g = fmt.Sprintf("%+d", int64(l.on)-int64(l.off))
+		}
+		fmt.Fprintf(&sb, "| %s | `%s` | %s | %d | %d | %s |\n", l.pkg, l.test, l.cc, l.off, l.on, g)
+	}
+	t.Log("\n" + sb.String())
+}
+
+func ctBodyCompilers(t *testing.T) []string {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("reads an ELF object's DWARF")
 	}
 	var ccs []string
 	for _, cc := range []string{"gcc", "clang"} {
@@ -50,80 +165,52 @@ func TestCtBodies(t *testing.T) {
 	if len(ccs) == 0 {
 		t.Skip("neither gcc nor clang is installed")
 	}
-	if runtime.GOOS != "linux" {
-		t.Skip("reads an ELF object's DWARF")
-	}
-	// The proof that the test can fail: the fixture's timing tests,
-	// whose work a C compiler deletes without the sink (a discarded pure
-	// result; a key read into a local nothing reads after), reach what
-	// they time with it and not without it, on both compilers.
-	t.Run("fixture", func(t *testing.T) {
-		info, errs := checker.CheckDir(checker.Config{StdRoot: filepath.Join("..", "..", "std"), Test: true}, "testdata/ctkeep")
-		if len(errs) > 0 {
-			t.Fatal(errs[0])
+	return ccs
+}
+
+// ctBodyPackages are std/crypto's packages with timing tests.
+func ctBodyPackages(t *testing.T) []string {
+	t.Helper()
+	var pkgs []string
+	root := filepath.Join("..", "..", "std")
+	filepath.WalkDir(filepath.Join(root, "crypto"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.dx") {
+			return err
 		}
-		fixture := []ctBodyRow{{test: "fold_takes_the_same_time", fn: "fold"}, {test: "mix_takes_the_same_time", fn: "mix"}}
-		for _, off := range []bool{false, true} {
-			ctKeepOff = off
-			c, err := GenerateTestsLines(info)
-			ctKeepOff = false
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, cc := range ccs {
-				graph, names := ctBodyGraph(t, cc, info, c)
-				for _, r := range fixture {
-					reached := graph.reaches(names.find("", r.test), names.find(r.recv, r.fn))
-					switch {
-					case !off && !reached:
-						t.Errorf("%s, with the sink: %s does not reach %s", cc, r.test, r.name())
-					case off && reached && r.fn == "fold":
-						// fold is arithmetic alone, discarded: without
-						// the sink, both compilers delete it whole.
-						t.Errorf("%s, without the sink: %s reaches %s, which the compiler was to delete: the test cannot fail", cc, r.test, r.name())
-					}
-				}
-			}
+		if src, err := os.ReadFile(path); err == nil && strings.Contains(string(src), "@ct_test(") {
+			rel, _ := filepath.Rel(root, filepath.Dir(path))
+			pkgs = append(pkgs, filepath.ToSlash(rel))
 		}
+		return nil
 	})
-	rows := ctBodyRows(t)
-	pkgs := make([]string, 0, len(rows))
-	for p := range rows {
-		pkgs = append(pkgs, p)
-	}
 	sort.Strings(pkgs)
-	for _, pkg := range pkgs {
-		t.Run(pkg, func(t *testing.T) {
-			t.Parallel()
-			dir := filepath.Join("..", "..", "std", pkg)
-			info, errs := checker.CheckDir(checker.Config{StdRoot: filepath.Join("..", "..", "std"), Test: true}, dir)
-			if len(errs) > 0 {
-				t.Fatalf("%s: %v", pkg, errs[0])
-			}
-			c, err := GenerateTestsLines(info)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, cc := range ccs {
-				graph, names := ctBodyGraph(t, cc, info, c)
-				for _, r := range rows[pkg] {
-					from := names.find("", r.test)
-					if len(from) == 0 {
-						t.Errorf("%s, %s: no function of the test %s in the object", pkg, cc, r.test)
-						continue
-					}
-					to := names.find(r.recv, r.fn)
-					if len(to) == 0 {
-						t.Errorf("%s, %s: no function %s in the object, which docs/threat-model.md says %s times", pkg, cc, r.name(), r.test)
-						continue
-					}
-					if !graph.reaches(from, to) {
-						t.Errorf("%s, %s at -O2: %s's code does not reach %s, which docs/threat-model.md says it times: the compiler deleted the work, or the test does not call it", pkg, cc, r.test, r.name())
-					}
-				}
-			}
-		})
+	out := pkgs[:0]
+	for i, p := range pkgs {
+		if i == 0 || p != pkgs[i-1] {
+			out = append(out, p)
+		}
 	}
+	return out
+}
+
+func ctBodyCheck(t *testing.T, pkg string) *checker.Info {
+	t.Helper()
+	root := filepath.Join("..", "..", "std")
+	info, errs := checker.CheckDir(checker.Config{StdRoot: root, Test: true}, filepath.Join(root, pkg))
+	if len(errs) > 0 {
+		t.Fatalf("%s: %v", pkg, errs[0])
+	}
+	return info
+}
+
+// ctTestCNames are a test unit's timing tests' C functions, as its
+// dx_ct_call_I call them.
+func ctTestCNames(c string) []string {
+	var out []string
+	for _, m := range regexp.MustCompile(`static int dx_ct_call_\d+\(dx_string s\) \{\n\t(?:\S+ r = )?(\w+)\(s\);`).FindAllStringSubmatch(c, -1) {
+		out = append(out, m[1])
+	}
+	return out
 }
 
 // ctBodyRow is a timing test of docs/threat-model.md's tables and the
@@ -226,18 +313,69 @@ func (n ctBodyNames) find(recv, name string) []string {
 	return out
 }
 
-// ctBodyEdges are the functions each function's code reaches: those it
-// calls, and those inlined into it with code, by C name.
-type ctBodyEdges map[string]map[string]bool
+// ctObj is what TestCtBodies reads of an object: its functions' code
+// and sizes, their calls, and the code inlined into them, by C name, a
+// body behind an entry under its function's name (ctBodyFunc).
+type ctObj struct {
+	names ctBodyNames
+	funcs map[string][][2]uint64 // a function's code, its address ranges
+	size  map[string]uint64      // a function's bytes, entry and body
+	calls []ctCall
+	inl   []ctInl
+}
 
-// reaches says whether any of from reaches any of to.
-func (g ctBodyEdges) reaches(from, to []string) bool {
-	want := map[string]bool{}
-	for _, t := range to {
-		want[t] = true
+type ctCall struct {
+	pc uint64 // the return address
+	to string
+}
+
+type ctInl struct {
+	origin string
+	ranges [][2]uint64
+}
+
+func (o *ctObj) funcAt(pc uint64) string {
+	for f, rs := range o.funcs {
+		for _, r := range rs {
+			if pc >= r[0] && pc < r[1] {
+				return f
+			}
+		}
 	}
+	return ""
+}
+
+// starts are where the test runs: its own function, and the harness's
+// dx_ct_call_I it is inlined into.
+func (o *ctObj) starts(test string) []string {
+	set := map[string]bool{}
+	for _, c := range o.names.find("", test) {
+		if _, ok := o.funcs[c]; ok {
+			set[c] = true
+		}
+	}
+	want := map[string]bool{}
+	for _, c := range o.names.find("", test) {
+		want[c] = true
+	}
+	for _, in := range o.inl {
+		if want[in.origin] && len(in.ranges) > 0 {
+			if f := o.funcAt(in.ranges[0][0]); strings.HasPrefix(f, "dx_ct_call_") || want[f] {
+				set[f] = true
+			}
+		}
+	}
+	var out []string
+	for f := range set {
+		out = append(out, f)
+	}
+	return out
+}
+
+// reachable are the functions with code reached by calls from starts.
+func (o *ctObj) reachable(starts []string) map[string]bool {
 	seen := map[string]bool{}
-	work := append([]string(nil), from...)
+	work := append([]string(nil), starts...)
 	for len(work) > 0 {
 		f := work[len(work)-1]
 		work = work[:len(work)-1]
@@ -245,14 +383,53 @@ func (g ctBodyEdges) reaches(from, to []string) bool {
 			continue
 		}
 		seen[f] = true
-		if want[f] {
-			return true
-		}
-		for c := range g[f] {
-			work = append(work, c)
+		for _, c := range o.calls {
+			if _, ok := o.funcs[c.to]; ok && !seen[c.to] && o.funcAt(c.pc-1) == f {
+				work = append(work, c.to)
+			}
 		}
 	}
-	return false
+	return seen
+}
+
+// testBytes are the bytes of the code a test runs: its own and what it
+// calls, with what is inlined into them.
+func (o *ctObj) testBytes(test string) uint64 {
+	var n uint64
+	for f := range o.reachable(o.starts(test)) {
+		n += o.size[f]
+	}
+	return n
+}
+
+// check holds a row: the timed function is in the code the test runs,
+// a body of it the test reaches by calls or code of it inlined into one,
+// an inlined instance with no range of its own counting too (gcc gives
+// one to code it scheduled among the caller's).
+func (o *ctObj) check(r ctBodyRow) error {
+	starts := o.starts(r.test)
+	if len(starts) == 0 {
+		return fmt.Errorf("no code of the test %s in the object", r.test)
+	}
+	targets := map[string]bool{}
+	for _, c := range o.names.find(r.recv, r.fn) {
+		targets[c] = true
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("no function %s in the object, which %s times", r.name(), r.test)
+	}
+	reach := o.reachable(starts)
+	for f := range targets {
+		if reach[f] {
+			return nil
+		}
+	}
+	for _, in := range o.inl {
+		if targets[in.origin] && len(in.ranges) > 0 && reach[o.funcAt(in.ranges[0][0])] {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s's code has nothing of %s, which it is named for: the compiler deleted the work, or the test does not call it", r.test, r.name())
 }
 
 // ctBodyFunc is the C name a body behind an entry stands for: NAME_sb,
@@ -266,10 +443,22 @@ func ctBodyFunc(name string) string {
 	return name
 }
 
-// ctBodyGraph compiles a test unit with cc as `deox test -ct` does, at
-// -O2, with DWARF 5, and reads which function's code reaches which.
-func ctBodyGraph(t *testing.T, cc string, info *checker.Info, c string) (ctBodyEdges, ctBodyNames) {
+// ctBodyBuild generates pkg's test unit, without the sink when off, compiles
+// it with cc as `deox test -ct` does, at -O2 with DWARF 5, and reads it.
+func ctBodyBuild(t *testing.T, pkg, cc string, info *checker.Info, off bool) *ctObj {
 	t.Helper()
+	if off {
+		// Set only by the sequential callers, the fixture's and the
+		// differential's; the parallel ones leave it alone.
+		ctKeepOff = true
+	}
+	c, err := GenerateTestsLines(info)
+	if off {
+		ctKeepOff = false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	tmp := t.TempDir()
 	h, _ := Runtime()
 	for name, content := range map[string]string{"deox.h": h, "prog.c": c} {
@@ -292,77 +481,80 @@ func ctBodyGraph(t *testing.T, cc string, info *checker.Info, c string) (ctBodyE
 	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v\n%s", cc, err, out)
 	}
+	if keep := os.Getenv("DEOX_CT_DIFF_KEEP"); keep != "" {
+		// The objects of a differential, for reading what the sink kept.
+		which := "with"
+		if off {
+			which = "without"
+		}
+		name := strings.ReplaceAll(pkg, "/", "_")
+		if b, err := os.ReadFile(obj); err == nil {
+			os.WriteFile(filepath.Join(keep, fmt.Sprintf("%s-%s-%s.o", name, cc, which)), b, 0o644)
+		}
+	}
 	f, err := elf.Open(obj)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	names := ctBodyNames{}
-	if s := f.Section(DebugSection); s != nil {
-		data, err := s.Data()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var u struct {
-			Funcs map[string]struct {
-				Name string `json:"n"`
-			} `json:"funcs"`
-		}
-		if err := json.Unmarshal([]byte(strings.TrimRight(string(data), "\x00")), &u); err != nil {
-			t.Fatalf("%s: the unit's debug description: %v", cc, err)
-		}
-		for cname, fn := range u.Funcs {
-			names[fn.Name] = append(names[fn.Name], cname)
-		}
-	} else {
+	o := &ctObj{names: ctBodyNames{}, funcs: map[string][][2]uint64{}, size: map[string]uint64{}}
+	s := f.Section(DebugSection)
+	if s == nil {
 		t.Fatalf("%s: no %s section in the object", cc, DebugSection)
+	}
+	data, err := s.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var u struct {
+		Funcs map[string]struct {
+			Name string `json:"n"`
+		} `json:"funcs"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimRight(string(data), "\x00")), &u); err != nil {
+		t.Fatalf("%s: the unit's debug description: %v", cc, err)
+	}
+	for cname, fn := range u.Funcs {
+		o.names[fn.Name] = append(o.names[fn.Name], cname)
+	}
+	syms, _ := f.Symbols()
+	for _, sym := range syms {
+		if elf.ST_TYPE(sym.Info) == elf.STT_FUNC && sym.Size > 0 {
+			o.size[ctBodyFunc(sym.Name)] += sym.Size
+		}
 	}
 	d, err := f.DWARF()
 	if err != nil {
 		t.Fatalf("%s: %v", cc, err)
 	}
-	return ctDwarfEdges(t, d), names
+	ctReadDwarf(t, d, o)
+	return o
 }
 
-// ctDwarfEdges reads, for every function with code, the functions its
-// code calls and those inlined into it with code of their own, by C
-// name; code inlined into a function counts for the function inlined,
-// whose own calls and inlines it holds.
-func ctDwarfEdges(t *testing.T, d *dwarf.Data) ctBodyEdges {
+// ctReadDwarf reads each function's ranges, its calls by return
+// address, and the code inlined anywhere, by C name.
+func ctReadDwarf(t *testing.T, d *dwarf.Data, o *ctObj) {
 	t.Helper()
-	// Every DIE's name, by offset, through its abstract origin or its
-	// specification.
 	type die struct {
-		name   string
-		origin dwarf.Offset
-		spec   dwarf.Offset
+		name         string
+		origin, spec dwarf.Offset
 	}
 	dies := map[dwarf.Offset]die{}
-	type ref struct {
-		owner  dwarf.Offset // the subprogram or inlined instance the reference is in
+	type pend struct {
 		target dwarf.Offset
+		pc     uint64
 	}
-	type owner struct {
-		off   dwarf.Offset // the DIE whose name is the owner's
-		depth int
-	}
-	var refs []ref
-	var owners []owner
-	// Clang writes a call site as a child of the function, not of the
-	// inlined code it is in: the code inlined around its return address,
-	// the innermost, owns it.
-	type inlined struct {
-		off    dwarf.Offset
-		depth  int
+	type pendInl struct {
+		origin dwarf.Offset
 		ranges [][2]uint64
 	}
-	var inlines []inlined
-	type site struct {
-		ref
-		pc uint64
+	type pendFn struct {
+		off    dwarf.Offset
+		ranges [][2]uint64
 	}
-	var sites []site
-	depth := 0
+	var calls []pend
+	var inls []pendInl
+	var fns []pendFn
 	r := d.Reader()
 	for {
 		e, err := r.Next()
@@ -373,71 +565,35 @@ func ctDwarfEdges(t *testing.T, d *dwarf.Data) ctBodyEdges {
 			break
 		}
 		if e.Tag == 0 {
-			depth--
-			for len(owners) > 0 && owners[len(owners)-1].depth > depth {
-				owners = owners[:len(owners)-1]
-			}
 			continue
 		}
 		var dd die
-		if n, ok := e.Val(dwarf.AttrName).(string); ok {
-			dd.name = n
-		}
-		if o, ok := e.Val(dwarf.AttrAbstractOrigin).(dwarf.Offset); ok {
-			dd.origin = o
-		}
-		if o, ok := e.Val(dwarf.AttrSpecification).(dwarf.Offset); ok {
-			dd.spec = o
-		}
+		dd.name, _ = e.Val(dwarf.AttrName).(string)
+		dd.origin, _ = e.Val(dwarf.AttrAbstractOrigin).(dwarf.Offset)
+		dd.spec, _ = e.Val(dwarf.AttrSpecification).(dwarf.Offset)
 		dies[e.Offset] = dd
-		hasCode := e.Val(dwarf.AttrLowpc) != nil || e.Val(dwarf.AttrRanges) != nil
 		switch e.Tag {
 		case dwarf.TagSubprogram:
-			if hasCode && e.Children {
-				owners = append(owners, owner{e.Offset, depth + 1})
+			if rs, err := d.Ranges(e); err == nil && len(rs) > 0 {
+				fns = append(fns, pendFn{e.Offset, rs})
 			}
 		case dwarf.TagInlinedSubroutine:
-			if hasCode {
-				if len(owners) > 0 {
-					refs = append(refs, ref{owners[len(owners)-1].off, e.Offset})
-				}
-				if rs, err := d.Ranges(e); err == nil {
-					inlines = append(inlines, inlined{e.Offset, depth, rs})
-				}
-				if e.Children {
-					owners = append(owners, owner{e.Offset, depth + 1})
-				}
+			if rs, err := d.Ranges(e); err == nil && len(rs) > 0 {
+				inls = append(inls, pendInl{dd.origin, rs})
 			}
 		case dwarf.TagCallSite, dwarf.Tag(0x4109): // DW_TAG_GNU_call_site
 			target, ok := e.Val(dwarf.AttrCallOrigin).(dwarf.Offset)
 			if !ok {
 				target, ok = e.Val(dwarf.AttrAbstractOrigin).(dwarf.Offset)
 			}
-			if ok && len(owners) > 0 {
-				pc, _ := e.Val(dwarf.AttrCallReturnPC).(uint64)
-				sites = append(sites, site{ref{owners[len(owners)-1].off, target}, pc})
+			pc, _ := e.Val(dwarf.AttrCallReturnPC).(uint64)
+			if !ok || pc == 0 {
+				pc, _ = e.Val(dwarf.AttrLowpc).(uint64) // DW_AT_low_pc of a GNU call site: the return address
+			}
+			if ok && pc > 0 {
+				calls = append(calls, pend{target, pc})
 			}
 		}
-		if e.Children {
-			depth++
-		}
-	}
-	for _, st := range sites {
-		rf, best := st.ref, -1
-		if st.pc > 0 {
-			for _, in := range inlines {
-				if in.depth <= best {
-					continue
-				}
-				for _, r := range in.ranges {
-					if st.pc-1 >= r[0] && st.pc-1 < r[1] {
-						rf.owner, best = in.off, in.depth
-						break
-					}
-				}
-			}
-		}
-		refs = append(refs, rf)
 	}
 	var nameOf func(off dwarf.Offset, n int) string
 	nameOf = func(off dwarf.Offset, n int) string {
@@ -445,27 +601,29 @@ func ctDwarfEdges(t *testing.T, d *dwarf.Data) ctBodyEdges {
 		if !ok || n > 8 {
 			return ""
 		}
-		if dd.name != "" {
+		switch {
+		case dd.name != "":
 			return dd.name
-		}
-		if dd.origin != 0 {
+		case dd.origin != 0:
 			return nameOf(dd.origin, n+1)
-		}
-		if dd.spec != 0 {
+		case dd.spec != 0:
 			return nameOf(dd.spec, n+1)
 		}
 		return ""
 	}
-	edges := ctBodyEdges{}
-	for _, rf := range refs {
-		from, to := ctBodyFunc(nameOf(rf.owner, 0)), ctBodyFunc(nameOf(rf.target, 0))
-		if from == "" || to == "" || from == to {
-			continue
+	for _, f := range fns {
+		if n := ctBodyFunc(nameOf(f.off, 0)); n != "" {
+			o.funcs[n] = append(o.funcs[n], f.ranges...)
 		}
-		if edges[from] == nil {
-			edges[from] = map[string]bool{}
-		}
-		edges[from][to] = true
 	}
-	return edges
+	for _, in := range inls {
+		if n := ctBodyFunc(nameOf(in.origin, 0)); n != "" {
+			o.inl = append(o.inl, ctInl{n, in.ranges})
+		}
+	}
+	for _, c := range calls {
+		if n := ctBodyFunc(nameOf(c.target, 0)); n != "" {
+			o.calls = append(o.calls, ctCall{c.pc, n})
+		}
+	}
 }
