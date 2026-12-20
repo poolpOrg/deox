@@ -1,4 +1,5 @@
 import "encoding/hex"
+import "internal/ct"
 import "io"
 import "strings"
 
@@ -197,6 +198,17 @@ fn sum_takes_the_same_time(key: string) -> ()! {
 @ct_test(32)
 fn verify_takes_the_same_time(key: string) -> ()! {
     discard verify(key, "a message of public bytes, longer than a block", "sixteen bytes!!!")?
+    return Ok
+}
+
+// And a forged tag is refused in the same time however much of it is
+// right, which is what verify promises: x of zeros makes a tag right
+// but for its last byte, random bytes one wrong from its first.
+@ct_test(15)
+fn verify_takes_the_same_time_wherever_the_tag_differs(x: string) -> ()! {
+    let key = "a key of thirty-two public bytes"
+    let msg = "a message of public bytes, longer than a block"
+    discard verify(key, msg, ct.forged(sum(key, msg)?, x))?
     return Ok
 }
 

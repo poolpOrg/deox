@@ -579,6 +579,20 @@ Each step is one pull request, and stands alone with its own tests.
    checks are bounded evidence for these builds and inputs, not a proof
    of constant time on every CPU. CI checks the assembly and functional
    behavior; timing verdicts require a quiet machine.
+
+   *ML-KEM's reduction (#1862).* ML-KEM reduced with the same
+   top-bit multiply, and `TestSecretNoBranch` found Clang, on amd64
+   and arm64 and both backends, and GCC on amd64 folding it into a
+   select on the secret (`cmov`, `csel`), although its timing tests, three of them
+   added by #1872 to vary the key, the seed and the message, read
+   clean on 2026-12-20. Its scalar `reduce_once` now takes the barrier
+   as ML-DSA's does. That alone stopped the compilers vectorizing the
+   per-coefficient loops it sat in and cost up to 16% of encapsulation's
+   instructions under LLVM, so those loops, sampling's, `add_to`, and
+   encryption's and decryption's sums, reduce on `lanes.dx`'s eight
+   lanes instead, as the NTT does. The guard reads the lanes'
+   reduction too and holds it with vectors and as scalars
+   (`DX_SIMD_PORTABLE`).
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for

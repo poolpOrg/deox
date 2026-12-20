@@ -9,3 +9,9 @@ fn inverse_ntt(f: mut Poly) => inverse_ntt_lanes(&f)
 fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) => mul_acc_public_lanes(&acc, a, b)
 
 fn mul_acc(acc: mut Poly, a: Poly, b: Poly) => mul_acc_lanes(&acc, a, b)
+
+fn add_to(acc: mut Poly, b: Poly) => add_lanes(&acc, b)
+
+fn reduce_poly(f: mut Poly) => reduce_lanes(&f)
+
+fn sub_from(acc: mut Poly, b: Poly) => sub_lanes(&acc, b)
