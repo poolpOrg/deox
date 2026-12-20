@@ -145,16 +145,35 @@ job_runs() {
 		return
 		;;
 	wasm_web)
-		[[ $path == cmd/deox/webcmd.go || $path == internal/wasmbuild/* ]] && return 0
-		[[ $path =~ ^internal/cgen/runtime/(deox_host\.js|deox_test\.js|deox_park\.wat)$ ]]
+		# What a page is built from and loaded with: the web command and
+		# what it calls (webcmd.go, freecmd.go's buildWasmInfo), the wasm
+		# builder, the host stripper, the code generator's host and JS
+		# glue (runtime.go's WebHost*, js.go), the page host's JS and
+		# wat, the std packages pages are written in (js, dom, web) and
+		# TestWebBrowser's page; and the web tests' own files.
+		[[ $path =~ ^cmd/deox/(webcmd|freecmd)\.go$ ]] && return 0
+		[[ $path == internal/wasmbuild/* || $path == internal/jsstrip/* ]] && return 0
+		[[ $path =~ ^internal/cgen/(runtime|js)\.go$ ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/(deox_host\.js|deox_test\.js|deox_park\.wat)$ ]] && return 0
+		[[ $path == std/js/* || $path == std/dom/* || $path == std/web/* || $path == examples/web/* ]] && return 0
+		[[ $path =~ ^cmd/deox/(web|wasm|ui_|webdriver|playground_browser|stdjs_web|browser)[a-z_]*_test\.go$ ]]
 		return
 		;;
 	wasm_ui)
-		[[ $path == std/ui/* || $path == examples/todo/* ]]
+		# The pages whose size TestWebPageBudget holds and what they
+		# are made of: std/ui, examples/todo, cmd/deox's uibench page,
+		# and the runtime C every page links, which moves its bytes
+		# (#1538, #1851): the budget tests, TestWasmPageNoPrintf, the
+		# UI browser tests and examples/todo's.
+		[[ $path == std/ui/* || $path == examples/todo/* || $path == cmd/deox/testdata/uibench/* ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/(deox_wasi\.c|deox_free\.[ch]|deox_core\.[ch]|deox\.[ch])$ ]]
 		return
 		;;
 	wasi)
-		[[ $path == std/task/* || $path == std/runtime/* ]] && return 0
+		# The task runtime on wasi: its C (tasks, parking, the wasi host,
+		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
+		# wasi task, and the packages on them.
+		[[ $path == std/task/* || $path == std/runtime/* || $path == internal/wasmbuild/* ]] && return 0
 		[[ $path =~ ^internal/cgen/runtime/(deox_tasks\.c|deox_park\.wat|deox_wasi\.c|deox\.c)$ ]]
 		return
 		;;

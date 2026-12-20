@@ -256,6 +256,12 @@ want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
 bad = [n for n in want if quick.get(n) != want[n]]
 for n in bad:
     print(f"ci.yml: the quick job's apt list {n!r} is not its job's: copy it from there", file=sys.stderr)
+# wasm-pr installs the driver's list under the driver's cache name too.
+wasm = [st["with"]["packages"].split() for st in jobs.get("wasm-pr", {}).get("steps", [])
+        if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "driver"]
+if wasm and wasm[0] != want["driver"]:
+    print("ci.yml: wasm-pr's apt list 'driver' is not the driver's: copy it from there", file=sys.stderr)
+    bad.append("wasm-pr")
 sys.exit(1 if bad else 0)
 PY
 }

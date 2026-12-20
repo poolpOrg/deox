@@ -828,30 +828,49 @@ job_crypto_o2() {
 # std/task out of memory on wasm, reported as a deadlock (#1141), were
 # found by hand. About two minutes at four at once; the C backend took
 # longer and finds the same.
-# The wasm exceptions of a pull request (ci.yml's wasm-web, wasm-ui and
-# wasi-pr, by path: scripts/ci-changes.sh's wasm_web, wasm_ui and wasi):
+# The wasm exceptions of a pull request (ci.yml's wasm-pr job, its parts
+# by path: scripts/ci-changes.sh's wasm_web, wasm_ui and wasi):
 # WASM_PART web-K (K of 4: cmd/deox's wasm and browser tests, the
 # driver's, by its weights), ui-K (K of 3: TestWebPageBudget,
-# TestUIChildTypeBudget and the UI browser tests, likewise) or wasi (std/task and std/runtime on wasi/wasm32, LLVM). The
+# TestUIChildTypeBudget, TestWasmPageNoPrintf, the UI browser tests and
+# examples/todo's, likewise) or wasi (std/task and std/runtime on wasi/wasm32, LLVM). The
 # full tier runs them all in the driver and wasi jobs.
-wasm_web_tests='^(TestWeb[A-Za-z0-9_]*|TestWasm[A-Za-z0-9_]*|TestUI[A-Za-z0-9_]*|TestTodo[A-Za-z0-9_]*|TestPlaygroundPage)$'
-wasm_ui_tests='^(TestWebPageBudget|TestUIChildTypeBudget|TestUI[A-Za-z0-9_]*Browser)$'
+wasm_web_tests='^(TestWeb[A-Za-z0-9_]*|TestWasm[A-Za-z0-9_]*|TestUI[A-Za-z0-9_]*|TestTodo[A-Za-z0-9_]*|TestPlaygroundPage|TestStdJSWebTests)$'
+wasm_ui_tests='^(TestWebPageBudget|TestUIChildTypeBudget|TestWasmPageNoPrintf|TestUI[A-Za-z0-9_]*Browser|TestTodo[A-Za-z0-9_]*)$'
 job_wasm_pr() {
-	local part=${WASM_PART:-} driver p status=0
+	local part=${WASM_PART:-} driver p status=0 pattern='' out
 	case "$part" in
-	web-[1-4])
-		run_tests "wasm-$part" "$skips_driver" ./cmd/deox -timeout 20m \
-			-run "$(shard_pattern ./cmd/deox "${part#web-}" 4 "$driver_weights" "$wasm_web_tests")"
-		;;
-	ui-[1-3])
-		run_tests "wasm-$part" "$skips_driver" ./cmd/deox -timeout 20m \
-			-run "$(shard_pattern ./cmd/deox "${part#ui-}" 3 "$driver_weights" "$wasm_ui_tests")"
+	web-[1-4]) pattern=$(shard_pattern ./cmd/deox "${part#web-}" 4 "$driver_weights" "$wasm_web_tests") ;;
+	ui-[1-3]) pattern=$(shard_pattern ./cmd/deox "${part#ui-}" 3 "$driver_weights" "$wasm_ui_tests") ;;
+	esac
+	if [ "$pattern" = '^()$' ]; then
+		# A share with no test passes as "no tests to run": the set
+		# was renamed or shrank under its shares.
+		echo "$part: no test of its set is left in this share; the set or its shares need looking at" >&2
+		return 1
+	fi
+	case "$part" in
+	web-[1-4] | ui-[1-3])
+		# At least one test must have run and passed: a filter that
+		# runs nothing ends "ok" (as frames_run guards its parts).
+		out=$(run_tests "wasm-$part" "$skips_driver" ./cmd/deox -timeout 20m -run "$pattern" 2>&1 | tee /dev/stderr) || status=1
+		grep -q -- '^--- PASS: ' <<< "$out" || {
+			echo "$part: no test passed here: the share ran nothing" >&2
+			status=1
+		}
+		return "$status"
 		;;
 	wasi)
 		driver=$(build_driver)
 		for p in std/task std/runtime; do
 			echo "+ $driver test -target wasi/wasm32 -backend=llvm $p" >&2
-			"$driver" test -target wasi/wasm32 -backend=llvm "$p" || status=1
+			out=$("$driver" test -target wasi/wasm32 -backend=llvm "$p" 2>&1 | tee /dev/stderr) || status=1
+			# deox test's line for the package: "ok  std/task  25 passed"; none
+			# passed is a run that tested nothing.
+			grep -qE -- "[1-9][0-9]* passed" <<< "$out" || {
+				echo "wasi: $p ran no test" >&2
+				status=1
+			}
 		done
 		return "$status"
 		;;
