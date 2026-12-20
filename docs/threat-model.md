@@ -183,8 +183,11 @@ cannot place outside the package counts as another package's
 (`TestCtGraph`). So it fails a good row rather than passing a bad one.
 What it does not see: the work a function on the way does in its own
 body, besides its calls; a secret inside a type parameter or a type of
-another package; and an input a test reaches its function through by
-more than one helper.
+another package; an input a test reaches its function through by more
+than one helper; and which call of a function a row puts outside the
+promise: the entry names the function, so the row's reason must hold
+of every call of it the walk from the entry finds (mldsa's signing
+reaches `centred` and `encode` only where the kept z is packed).
 
 | Package | Operation | Entry | Timing tests | Functions | What each varies | Outside the promise |
 |---|---|---|---|---|---|---|

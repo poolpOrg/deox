@@ -48,8 +48,9 @@
 // `take_bounded`, which do the rejecting, take a time that depends on
 // where it fell, and are outside the promise; `bounded`, the arithmetic
 // on each value kept, is inside it. Once a candidate is kept, its z is
-// part of the signature: `centred` and `encode`, which pack it, work on
-// what is public from then on. Decompose divides by 2γ2,
+// part of the signature: where `centred` and `encode` pack that z, they
+// work on what is public from then on; where `make_key` packs s1, s2
+// and t0 with them, they are inside the promise. Decompose divides by 2γ2,
 // and is a multiplication and a shift. The matrix Â and the public key
 // are public, and sampling Â from its seed branches on public bytes.
 // Verification works on public values, through the same arithmetic,
