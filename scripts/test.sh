@@ -866,8 +866,8 @@ pr 13 TestWasmTraceNames light
 pr 10 TestWasmTraceFolded light
 pr 3 TestWasmSelectWide light
 pr 3 TestWasmOptWithoutFold light
-pr 4 TestWasmSystem light: what a program asks of WASI besides files
-pr 4 TestStdJSWebTests light: the one place std/js tests run
+pr 4 TestWasmSystem light: WASI, not the web; cheap enough to keep
+pr 4 TestStdJSWebTests light: std/js's tests as wasm, the only place they run there
 pr 6 TestWebDriverShared light: the shared WebDriver session, on a fake
 pr 2 TestTodoExample light: examples/todo tests without a page
 ui 73 TestUISVGBrowser std/ui SVG
