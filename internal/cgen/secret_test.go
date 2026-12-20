@@ -250,6 +250,12 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 		b.Write(m[1])
 	}
 	fn("mlkem_lanes_reduce", "x: Simd[Secret[u32], 8]", "Simd[Secret[u32], 8]", "    return lanes_reduce_once(x)\n")
+	// The control of the stack-check rule (selectsIn): a function that
+	// takes lanes, so carries the prologue's check, and selects on a
+	// secret comparison's mask, whose select must still be reported
+	// where the barrier is taken away.
+	fn("lanes_control", "x: Simd[Secret[u32], 8], a: Secret[u32], b: Secret[u32], p: Secret[u32], q: Secret[u32]", "Simd[Secret[u32], 8]",
+		"    let m = a < b\n    return Simd[Secret[u32], 8].wrapping_add(x, Simd[Secret[u32], 8].splat((m & p) | (~m & q)))\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -276,6 +282,29 @@ func selectLike(mnemonic string) bool {
 		return true
 	}
 	return false
+}
+
+// funcAsm is the assembly of the function name in asm: from its label to
+// the next function's, or to the end.
+func funcAsm(asm, name string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(asm, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			label := strings.TrimPrefix(strings.TrimSuffix(f[0], ":"), "_")
+			if label == name {
+				in = true
+				continue
+			}
+			if in && !strings.HasPrefix(label, ".L") && !strings.HasPrefix(label, "L") {
+				break
+			}
+		}
+		if in {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
 }
 
 // selectsIn finds, in assembly text, the instructions of each named
@@ -467,6 +496,20 @@ func TestSecretNoBranch(t *testing.T) {
 					control = compile(llBare)
 				} else {
 					control = compile(b.text, "-DDX_CT_NO_BARRIER")
+				}
+				// The stack-check rule hides no select: lanes_control
+				// carries the check, and its select is still reported
+				// without the barrier, by every compiler that makes one.
+				for _, fn := range b.funcs {
+					if !strings.Contains(fn, "lanes_control") {
+						continue
+					}
+					if !strings.Contains(funcAsm(control, fn), "dx_stack_overflow") {
+						t.Errorf("%s carries no stack check: it does not test the rule", fn)
+					}
+					if bare, _ := selectsIn(control, []string{fn}); len(bare) == 0 && !strings.HasPrefix(b.name, "gcc") {
+						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
+					}
 				}
 				if bare, _ := selectsIn(control, b.funcs); len(bare) == 0 {
 					if b.name == "llvm" {
