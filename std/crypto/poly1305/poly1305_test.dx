@@ -208,6 +208,14 @@ fn a_long_sum_takes_the_same_time(key: string) -> ()! {
     return Ok
 }
 
+// Nor on the message, whose blocks are the polynomial's coefficients:
+// six whole blocks and a partial one.
+@ct_test(100)
+fn sum_takes_the_same_time_whatever_the_message(msg: string) -> ()! {
+    discard sum("a key of thirty-two public bytes", msg)?
+    return Ok
+}
+
 // finish gives the tag sum gives, of every length the buffer and the
 // vector kernels see, and leaves the Mac wiped where it is: its key,
 // accumulator, buffer and powers zero, and held marking it done.
