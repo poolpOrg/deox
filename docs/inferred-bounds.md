@@ -36,7 +36,10 @@ Read from internal/checker/infer.go and probed with small programs on
   (an f-string), `shareable` (a channel's element, a task's capture or
   argument), and whatever a callee's own bounds ask of an argument,
   `hashable` among them, passed on with the callee named. `%` asks
-  nothing, since no bound gives a `T` one. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
+  nothing, since no bound gives a `T` one. `/` beside a constant,
+  `x / 2`, asks `numeric` for the constant and no `field`: `numeric`
+  takes `/` as each instance's own division, which truncates for an
+  integer. The effect markers (`noblock`, `noalloc`, `nopanic`, `realtime`)
   are learned in the effect pass, from the function's own effect
   attribute: a body whose own operation on a `T` or a call of its `F`
   breaks the effect it promises asks that effect's marker of it, and a
@@ -218,7 +221,9 @@ Each is a PR that only accepts what was refused, until the last two.
    method, as today. (B) A type always writes its bounds.
 4. **`numeric` and `floating`**, 85 of std's 108. *Decided (A); a
    constant beside a `T` in an operator, `x * 2`, too (Q4b,
-   2026-12-14: ok/err constbeside.dx).* They are written
+   2026-12-14: ok/err constbeside.dx); `x / 2` on a bare `T` asks
+   `numeric` alone and divides as each instance does (2026-12-20,
+   kept as #1802 built it).* They are written
    today where the body calls `math` functions on a `T` or uses a
    literal as a `T`. A callee's bound is passed on already; a literal
    used as a `T` (`x * 2`, `0.5 * x`) is not a need yet. Infer
