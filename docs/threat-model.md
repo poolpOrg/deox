@@ -253,8 +253,11 @@ By promise, the timing tests in the table. Beyond them, by kind:
   a secret-typed value is marked and reached, or, bounded within 512
   bytes by the compiler's estimate, reached by the slack (#1453), so
   this is code that sees secret bytes in public types (the CPU kernels
-  of #1387) or the C library's. Across the C boundary, since #1793
-  (2026-12-14), the copies the generated code makes, an extern call's
+  of #1387) or the C library's. Since #1793's rule (2026-12-20) a
+  secret number never crosses to C unmarked: C's side of a crossing is
+  public and the program writes `declassify` there, so what C sees of
+  a key is what a `grep declassify` lists. Across the C boundary, since
+  #1793 (2026-12-14), the copies the generated code makes, an extern call's
   carrier and an `@export`'s wrapper with what it reaches its body
   through, are wiped once the call has returned
   (`TestSecretForeignBoundary`). What stays is the C side's: a C

@@ -2158,14 +2158,33 @@ the rules constant-time code is written by (docs/secrets.md):
   as the integer it holds, its comparisons as masks, and `declassify`
   and `subtle.barrier` give their argument: a constant computed by
   arithmetic over secrets is a constant.
-- Secret-bearing foreign calls keep the existing `unsafe` boundary
-  (§9), and exports use `@export`; no additional secret opt-in marker
-  is required. A foreign declaration may take and return `Secret[T]`
-  scalars, fixed arrays of secrets and trivial `@c` structs with
-  `@secret` fields by value. Borrowed slices and pointers preserve
-  their secret element type; borrowing does not transfer ownership or
-  promise cleanup by C. The generated C header has the narrower type
-  restrictions in §9, including refusing slices at library build time.
+- A secret never crosses to C unmarked (#1793). C's side of a
+  crossing is public: the parameters and the result of an
+  `extern "c"` function written in C, of an `@export` function and of
+  a C function type (`extern "c" fn(...)`), and the variadic part of a
+  C call. A `Secret[T]` written there is an error, and the program
+  writes `declassify(x)` where a secret goes to C and `as Secret[T]`
+  where a value from C becomes one, so that `grep declassify` lists
+  every crossing; `unsafe` (§9) and `@export` alone do not admit it.
+  An exported value (`@export let`) may not hold a secret at all: C
+  reads and writes it at any time, where nothing marks a crossing.
+  `deox fix` writes the public declaration and the `declassify` or
+  `as Secret[T]` at each call. A `@builtin` function is not a
+  crossing: it is the compiler's own runtime, held by the secret and
+  timing tests. An `extern "c"` function with an `asm` body is one, as
+  C is, since the checker does not read assembly (the guard of §9's
+  inline `asm` holds a statement's operands, and a function in
+  assembly has none); the standard library's are not, being reviewed
+  and held by their packages' frame and timing tests, not by the
+  checker. Which are the standard library's is decided by where the
+  file lies, under the library's root that the compiler is given, not
+  by how its package path is spelled.
+  What fixed arrays of secrets, `@c` structs with `@secret` fields,
+  borrowed slices and pointers to secrets become at the boundary is
+  being decided (#1793); until then they cross as their declaration
+  says. Borrowing does not transfer ownership or promise cleanup by C.
+  The generated C header has the narrower type restrictions in §9,
+  including refusing slices at library build time.
   A foreign declaration may also take and return pointers to secrets,
   `*Secret[u8]`, and the C behind it is trusted to keep the rules as
   its signature is trusted. A pointer to secrets is not given where a

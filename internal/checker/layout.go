@@ -395,6 +395,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 			c.chapterf(chapterLayout, a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation%s", d.Name, sig.Result, recursiveInC(sig.Result))
 			return
 		}
+		c.exportCrossing(d, sig)
 	}
 	c.checkExportName(a, name)
 }
@@ -420,6 +421,9 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 	}
 	if v.Type == nil || hasAttr(d.Attrs, "embed") {
 		return
+	}
+	if a != nil {
+		c.exportValueCrossing(a, d.Name, v.Type)
 	}
 	for _, name := range []string{"align", "section", "export"} {
 		if a := attrOf(d.Attrs, name); a != nil && !types.IsTrivial(v.Type) {
