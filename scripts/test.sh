@@ -655,13 +655,43 @@ job_secret_scan() {
 # of TestCryptoFrames's packages each by their time (#1855's run: 720 s
 # in all), 3 being every package not in 1 or 2, so one added to the
 # table runs there; or connections, the two connection tests. Unset,
-# all of it, one after another.
+# all of it, one after another. clang-1, clang-2, clang-3 and
+# clang-connections run the same with clang as cc (and TestAesGcmFrames
+# with the connection tests): the C half's clang-as-cc leg ran them all
+# in one go test -timeout 25m, 19.4 minutes at #1854 in a job that took
+# 36 of its 40; ci.yml runs them on main, a merge group and by hand.
 crypto_frames_1='bcrypt|blake2|ed448|hmac|mlkem|password|rsa|slhdsa|x448'
 crypto_frames_2='aesgcmsiv|aeskw|blake3|chacha20poly1305|ecdh|ecdsa|hpke|pbkdf2'
 job_crypto_frames() {
-	local part=${CRYPTO_FRAMES_PART:-all} status=0
-	case "$part" in 1 | all)
-		run_tests crypto-frames-1 "$skips_fast" ./internal/testrun -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_1)\$" || status=1
+	local part=${CRYPTO_FRAMES_PART:-all} cc=gcc share status=0
+	case "$part" in
+	clang-*) cc=clang share=${part#clang-} ;;
+	*) share=$part ;;
+	esac
+	case "$share" in 1 | 2 | 3 | connections | all) ;;
+	*)
+		echo "CRYPTO_FRAMES_PART is 1, 2, 3, connections or all, or one of those after clang-, not $part" >&2
+		return 2
+		;;
+	esac
+	if [ "$cc" = clang ]; then
+		# With clang as cc, as the C half's clang-as-cc leg ran them
+		# until they were moved here: cc on the PATH is clang, and CC.
+		local dir
+		dir=$(mktemp -d)
+		# shellcheck disable=SC2064 # the directory is known now
+		trap "rm -rf '$dir'" RETURN
+		ln -s "$(command -v clang)" "$dir/cc"
+		echo "+ cc is $("$dir/cc" --version | head -1)" >&2
+		# shellcheck disable=SC2030,SC2031 # the subshell's PATH and CC are its own
+		(
+			export PATH="$dir:$PATH" CC="$dir/cc"
+			crypto_frames_share clang "$skips_cgen" "$share"
+		) || status=1
+		return "$status"
+	fi
+	crypto_frames_share gcc "$skips_fast" "$share" || status=1
+	case "$share" in 1 | all)
 		# #1836 passed gcc here, then failed clang's C fast build on main.
 		# Keep that compiler-specific regression in the crypto PR job too.
 		if command -v clang >/dev/null 2>&1; then
@@ -672,23 +702,33 @@ job_crypto_frames() {
 		fi
 		;;
 	esac
-	case "$part" in 2 | all)
-		run_tests crypto-frames-2 "$skips_fast" ./internal/testrun -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_2)\$" || status=1
+	return "$status"
+}
+
+# crypto_frames_share CC ALLOW SHARE: one share of the frame tests, each
+# test its own go test with its own timeout, the logs named by CC. With
+# clang, the connections share also runs TestAesGcmFrames, as the
+# clang-as-cc leg did (gcc runs it in secret-scan and the C half).
+crypto_frames_share() {
+	local cc=$1 allow=$2 share=$3 status=0
+	case "$share" in 1 | all)
+		run_tests "crypto-frames-$cc-1" "$allow" ./internal/testrun -count=1 -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_1)\$" || status=1
 		;;
 	esac
-	case "$part" in 3 | all)
-		run_tests crypto-frames-3 "$skips_fast" ./internal/testrun -timeout 15m -run '^TestCryptoFrames$' -skip "^TestCryptoFrames\$/^($crypto_frames_1|$crypto_frames_2)\$" || status=1
+	case "$share" in 2 | all)
+		run_tests "crypto-frames-$cc-2" "$allow" ./internal/testrun -count=1 -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_2)\$" || status=1
 		;;
 	esac
-	case "$part" in connections | all)
-		run_tests crypto-frames-task "$skips_fast" ./internal/testrun -timeout 10m -run '^TestConnectionTaskFrames$' || status=1
-		run_tests crypto-frames-lifetime "$skips_fast" ./internal/testrun -timeout 10m -run '^TestConnectionLifetimeFrames$' || status=1
+	case "$share" in 3 | all)
+		run_tests "crypto-frames-$cc-3" "$allow" ./internal/testrun -count=1 -timeout 15m -run '^TestCryptoFrames$' -skip "^TestCryptoFrames\$/^($crypto_frames_1|$crypto_frames_2)\$" || status=1
 		;;
 	esac
-	case "$part" in 1 | 2 | 3 | connections | all) ;;
-	*)
-		echo "CRYPTO_FRAMES_PART is 1, 2, 3 or connections, not $part" >&2
-		return 2
+	case "$share" in connections | all)
+		run_tests "crypto-frames-$cc-task" "$allow" ./internal/testrun -count=1 -timeout 10m -run '^TestConnectionTaskFrames$' || status=1
+		run_tests "crypto-frames-$cc-lifetime" "$allow" ./internal/testrun -count=1 -timeout 10m -run '^TestConnectionLifetimeFrames$' || status=1
+		if [ "$cc" = clang ]; then
+			run_tests "crypto-frames-$cc-aesgcm" "$allow" ./internal/testrun -count=1 -timeout 10m -run '^TestAesGcmFrames$' || status=1
+		fi
 		;;
 	esac
 	return "$status"
@@ -750,7 +790,8 @@ job_wasi() {
 
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
-	secret_c_clang
+	# The frame tests with clang as cc run in crypto-frames's clang parts.
+	secret_c_clang -
 }
 
 # The C backend's secret tests whose -O2 subtests assert what is left
@@ -781,9 +822,11 @@ scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAe
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES]: FRAMES, internal/testrun's frame tests to
-# run, is frames_c_tests unless given (secret-scan's: TestAesGcmFrames).
+# run, is frames_c_tests unless given (secret-scan's: TestAesGcmFrames),
+# and - for none (the C half's: crypto-frames's clang parts run them).
 secret_c_clang() {
 	local dir t missing="" tests n status=0 scrub=0 frames=0 frames_tests=${1:-$frames_c_tests}
+	[ "$frames_tests" != - ] || frames_tests=
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
@@ -805,14 +848,16 @@ secret_c_clang() {
 	for t in $scrub_c_subtests; do
 		grep -q -- "--- PASS: $t " "$dir/scrub" || missing="$missing $t"
 	done
-	# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
-	(
-		export PATH="$dir:$PATH" CC="$dir/cc"
-		run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_tests"))\$"
-	) 2>&1 | tee "$dir/frames" || frames=$?
-	for t in $frames_tests; do
-		grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
-	done
+	if [ -n "$frames_tests" ]; then
+		# shellcheck disable=SC2030,SC2031 # each run sets PATH and CC in its own subshell
+		(
+			export PATH="$dir:$PATH" CC="$dir/cc"
+			run_tests testrun-c-clang-frames "$skips_cgen" ./internal/testrun -count=1 -timeout 25m -run "^($(tr ' ' '|' <<< "$frames_tests"))\$"
+		) 2>&1 | tee "$dir/frames" || frames=$?
+		for t in $frames_tests; do
+			grep -q -- "^--- PASS: $t " "$dir/frames" || missing="$missing $t"
+		done
+	fi
 	echo "scrub and frame tests with clang as cc: $scrub_c_tests $frames_tests" >&2
 	tests=$(sed -nE 's,^ *--- (PASS|FAIL|SKIP): (TestSecret[A-Za-z0-9_]+)/c-O[02] .*,\2,p' "$dir/out" | sort -u)
 	n=$(grep -c . <<< "$tests" || true)
