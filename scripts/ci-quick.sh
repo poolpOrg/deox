@@ -208,14 +208,15 @@ go_test() {
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
-	# Each of go_test_expect must have run and passed: a -run that
-	# matches nothing ends "ok … [no tests to run]".
+	# Each of go_test_expect must have run, and passed or skipped for a
+	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
+	# that matches nothing ends "ok … [no tests to run]".
 	local t
 	for t in ${go_test_expect:-}; do
-		grep -q -- "^--- PASS: $t " "$log" || {
-			echo "$t did not pass here: it failed, skipped, or did not run" >&2
-			status=1
-		}
+		grep -q -- "^--- PASS: $t " "$log" && continue
+		grep -q -- "^--- SKIP: $t " "$log" && grep -E -- "^$t: " <<< "$skipped" | grep -qE -- "$allow" && continue
+		echo "$t did not pass here: it failed, skipped, or did not run" >&2
+		status=1
 	done
 	rm -f "$log"
 	last_skipped=$skipped
