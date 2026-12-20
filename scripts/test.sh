@@ -695,7 +695,8 @@ job_crypto_frames() {
 		# #1836 passed gcc here, then failed clang's C fast build on main.
 		# Keep that compiler-specific regression in the crypto PR job too.
 		if command -v clang >/dev/null 2>&1; then
-			CC=clang run_tests crypto-frames-blake2-clang "$skips_fast" ./internal/testrun -count=1 -timeout 5m -run '^TestCryptoFrames$/^blake2$/^c$' || status=1
+			CC=clang frames_run crypto-frames-blake2-clang "$skips_fast" TestCryptoFrames blake2 \
+				./internal/testrun -count=1 -timeout 5m -run '^TestCryptoFrames$/^blake2$/^c$' || status=1
 		else
 			echo "crypto-frames: clang is required for the BLAKE2 regression" >&2
 			status=1
@@ -710,27 +711,74 @@ job_crypto_frames() {
 # clang, the connections share also runs TestAesGcmFrames, as the
 # clang-as-cc leg did (gcc runs it in secret-scan and the C half).
 crypto_frames_share() {
-	local cc=$1 allow=$2 share=$3 status=0
+	local cc=$1 allow=$2 share=$3 status=0 rest
 	case "$share" in 1 | all)
-		run_tests "crypto-frames-$cc-1" "$allow" ./internal/testrun -count=1 -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_1)\$" || status=1
+		frames_run "crypto-frames-$cc-1" "$allow" TestCryptoFrames "${crypto_frames_1//|/ }" \
+			./internal/testrun -count=1 -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_1)\$" || status=1
 		;;
 	esac
 	case "$share" in 2 | all)
-		run_tests "crypto-frames-$cc-2" "$allow" ./internal/testrun -count=1 -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_2)\$" || status=1
+		frames_run "crypto-frames-$cc-2" "$allow" TestCryptoFrames "${crypto_frames_2//|/ }" \
+			./internal/testrun -count=1 -timeout 15m -run "^TestCryptoFrames\$/^($crypto_frames_2)\$" || status=1
 		;;
 	esac
 	case "$share" in 3 | all)
-		run_tests "crypto-frames-$cc-3" "$allow" ./internal/testrun -count=1 -timeout 15m -run '^TestCryptoFrames$' -skip "^TestCryptoFrames\$/^($crypto_frames_1|$crypto_frames_2)\$" || status=1
+		# Every package of the table that 1 and 2 do not name, read from
+		# the table itself: a package added there is expected here.
+		rest=$(crypto_frames_table | grep -vxE "$crypto_frames_1|$crypto_frames_2" | paste -sd' ') || status=1
+		frames_run "crypto-frames-$cc-3" "$allow" TestCryptoFrames "$rest" \
+			./internal/testrun -count=1 -timeout 15m -run '^TestCryptoFrames$' -skip "^TestCryptoFrames\$/^($crypto_frames_1|$crypto_frames_2)\$" || status=1
 		;;
 	esac
 	case "$share" in connections | all)
-		run_tests "crypto-frames-$cc-task" "$allow" ./internal/testrun -count=1 -timeout 10m -run '^TestConnectionTaskFrames$' || status=1
-		run_tests "crypto-frames-$cc-lifetime" "$allow" ./internal/testrun -count=1 -timeout 10m -run '^TestConnectionLifetimeFrames$' || status=1
+		frames_run "crypto-frames-$cc-task" "$allow" TestConnectionTaskFrames "" \
+			./internal/testrun -count=1 -timeout 10m -run '^TestConnectionTaskFrames$' || status=1
+		frames_run "crypto-frames-$cc-lifetime" "$allow" TestConnectionLifetimeFrames "" \
+			./internal/testrun -count=1 -timeout 10m -run '^TestConnectionLifetimeFrames$' || status=1
 		if [ "$cc" = clang ]; then
-			run_tests "crypto-frames-$cc-aesgcm" "$allow" ./internal/testrun -count=1 -timeout 10m -run '^TestAesGcmFrames$' || status=1
+			frames_run "crypto-frames-$cc-aesgcm" "$allow" TestAesGcmFrames "" \
+				./internal/testrun -count=1 -timeout 10m -run '^TestAesGcmFrames$' || status=1
 		fi
 		;;
 	esac
+	return "$status"
+}
+
+# crypto_frames_table: TestCryptoFrames's packages, one a line, from its
+# table in internal/testrun/cryptoframes_test.go; fails when that reads
+# fewer than 20, the table's form having changed under it.
+crypto_frames_table() {
+	local pkgs
+	pkgs=$(grep -oE '^[[:space:]]*\{"[a-z0-9]+",' internal/testrun/cryptoframes_test.go | grep -oE '[a-z0-9]+')
+	if [ "$(grep -c . <<< "$pkgs")" -lt 20 ]; then
+		echo "crypto-frames: read $(grep -c . <<< "$pkgs") packages from cryptoframes_test.go's table, fewer than 20: its form changed" >&2
+		return 1
+	fi
+	echo "$pkgs"
+}
+
+# frames_run NAME ALLOW TESTS PACKAGES ARGS...: run_tests NAME ALLOW
+# ARGS, its output shown as it runs and kept, then each of TESTS must
+# have passed, and, for TestCryptoFrames, a row of each of PACKAGES: a
+# -run that matches nothing ends "ok" with no test run, which the C
+# half's clang-as-cc leg caught by its "--- PASS:" lines and this keeps
+# catching, for both compilers.
+frames_run() {
+	local name=$1 allow=$2 tests=$3 pkgs=$4 out status=0 t p
+	shift 4
+	out=$(run_tests "$name" "$allow" "$@" 2>&1 | tee /dev/stderr) || status=1
+	for t in $tests; do
+		grep -q -- "^--- PASS: $t " <<< "$out" || {
+			echo "$name: $t did not pass: it failed, skipped, or did not run" >&2
+			status=1
+		}
+	done
+	for p in $pkgs; do
+		grep -q -- "--- PASS: TestCryptoFrames/$p/" <<< "$out" || {
+			echo "$name: no row of TestCryptoFrames/$p passed: it failed, skipped, or did not run" >&2
+			status=1
+		}
+	done
 	return "$status"
 }
 
