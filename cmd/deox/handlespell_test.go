@@ -10,9 +10,10 @@ import (
 // TestFixHandleSpellings checks deox fix on the spellings #608 step 12
 // refuses (part 9c-2): `ref mut` becomes `shared`, `weak mut T`
 // `shared T`, `weak T` `ref T`, `weak x` the handle itself (a `ref`'s
-// .copy(), which would move otherwise) and
-// `w.upgrade()` `Some(w)`; and the program the fix writes runs, its
-// back link now keeping the parent alive and the cycle collected.
+// .copy(), which would move otherwise) and `w.upgrade()` `Some(w)`, or
+// `Some(w.copy())` for a former `weak T`; and the program the fix
+// writes runs, its back link now keeping the parent alive and the cycle
+// collected.
 func TestFixHandleSpellings(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := `import "runtime"
@@ -54,8 +55,11 @@ fn main() {
         println(f"{up(src)} {up(root)} {label.text}")
     }
     runtime.collect_cycles()
-    println("end")
-    discard seen
+    let text = match seen.upgrade() {
+        Some(l) => l.text
+        None    => "gone"
+    }
+    println(f"end {text} {seen.text}")
 }
 `
 	writeFiles(t, dir, map[string]string{"main.dx": src})
@@ -73,6 +77,7 @@ fn main() {
 		"let child = shared Folder{ name: name, parent: Some(parent), children: [] }",
 		"Some(w) => match Some(w) {",
 		"let seen: ref Label = label.copy()",
+		"let text = match Some(seen.copy()) {",
 		"let root = shared Folder{ name: \"root\", parent: None, children: [] }",
 	} {
 		if !strings.Contains(string(got), want) {
@@ -87,7 +92,7 @@ fn main() {
 	// The parent the child points back at is alive: upgrade()'s None
 	// branch did not run before the fix and cannot after. The tree's
 	// cycle is collected where the program asks, its drops then.
-	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "root none x\ndrop root\ndrop src\nend\n" {
+	if out, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || out != "root none x\ndrop root\ndrop src\nend x x\n" {
 		t.Errorf("deox run after the fix: exit %d\n%s%s", code, out, errs)
 	}
 }

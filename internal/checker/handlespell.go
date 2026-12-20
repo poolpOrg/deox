@@ -94,12 +94,11 @@ func (c *Checker) refuseWeakExpr(e *ast.WeakExpr, x *operand) {
 			end++
 		}
 		edits := []token.Edit{{File: c.file, Off: e.At.Offset, End: end, New: ""}}
-		if r, ok := x.typ.(*types.Ref); ok && !r.Mut {
-			at := c.exprEnd(e.X)
-			if at <= 0 {
+		if immutableRef(x.typ) {
+			if copied := c.copyEdits(e.X); copied == nil {
 				edits = nil
 			} else {
-				edits = append(edits, token.Edit{File: c.file, Off: at, End: at, New: ".copy()"})
+				edits = append(edits, copied...)
 			}
 		}
 		if edits != nil {
@@ -109,18 +108,82 @@ func (c *Checker) refuseWeakExpr(e *ast.WeakExpr, x *operand) {
 	c.fixf(e.At, fix, "weak is removed: use the handle itself, which keeps its object alive (#608 step 12)")
 }
 
+// immutableRef says whether t is an immutable `ref T`, which a former
+// `weak T` is read as: a use of it as a value moves it, where .copy()
+// keeps it.
+func immutableRef(t types.Type) bool {
+	switch r := t.(type) {
+	case *types.Ref:
+		return !r.Mut
+	case *types.Weak:
+		return !r.Mut
+	}
+	return false
+}
+
+// primary says whether e binds tighter than a selector after it, so
+// that e.copy() copies e: an operator, a unary one included, or a
+// conversion written x as T, needs parentheses first.
+func primary(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.ParenExpr:
+		return true
+	case *ast.CallExpr:
+		return !e.As
+	}
+	return false
+}
+
+// copyEdits are the edits that write x as x.copy(), in parentheses
+// first where x is no primary expression; nil where x's end is not
+// known.
+func (c *Checker) copyEdits(x ast.Expr) []token.Edit {
+	end := c.exprEnd(x)
+	if end <= 0 {
+		return nil
+	}
+	if primary(x) {
+		return []token.Edit{{File: c.file, Off: end, End: end, New: ".copy()"}}
+	}
+	start := x.Pos().Offset
+	return []token.Edit{
+		{File: c.file, Off: start, End: start, New: "("},
+		{File: c.file, Off: end, End: end, New: ").copy()"},
+	}
+}
+
 // refuseUpgrade refuses w.upgrade(), whose handle is now a strong one:
-// Some(w), and a branch for None no longer runs.
-func (c *Checker) refuseUpgrade(e *ast.CallExpr) {
+// Some(w), and a branch for None no longer runs. A w that is an
+// immutable ref, a former `weak T`, is Some(w.copy()), or Some(w) would
+// move it; one written `weak x` is left to that fix's own .copy().
+func (c *Checker) refuseUpgrade(e *ast.CallExpr, recv *operand) {
 	var fix *token.Fix
 	if sel, ok := e.Fun.(*ast.SelectorExpr); ok {
 		start, recvEnd, end := sel.X.Pos().Offset, c.exprEnd(sel.X), c.exprEnd(e)
 		if recvEnd > start && end > recvEnd {
+			closing := ")"
+			if immutableRef(recv.typ) && !writtenWeak(sel.X) {
+				closing = ".copy())"
+			}
 			fix = &token.Fix{Title: "Write Some(...)", Edits: []token.Edit{
 				{File: c.file, Off: start, End: start, New: "Some("},
-				{File: c.file, Off: recvEnd, End: end, New: ")"},
+				{File: c.file, Off: recvEnd, End: end, New: closing},
 			}}
 		}
 	}
 	c.fixf(e.At, fix, "upgrade() is removed with weak: the handle keeps its object alive, so it is Some(handle), and a branch for None no longer runs (#608 step 12)")
+}
+
+// writtenWeak says whether e is `weak x`, in parentheses or not.
+func writtenWeak(e ast.Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.WeakExpr:
+			return true
+		default:
+			return false
+		}
+	}
 }

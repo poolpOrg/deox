@@ -1191,6 +1191,14 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		x := c.expr(e.X, want)
 		if x.mode != invalid {
 			c.refuseWeakExpr(e, x)
+			if immutableRef(x.typ) {
+				// Read as the x.copy() the fix writes: x stays usable,
+				// and no "x was moved" joins the refusal.
+				if x.v != nil {
+					c.checkNotMoved(x.v, x.pos)
+				}
+				return &operand{mode: value, typ: x.typ, pos: e.At}
+			}
 		}
 		return x
 	case *ast.TypeExpr:
@@ -4656,7 +4664,7 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		}
 		return &operand{mode: value, typ: recv.typ, pos: e.At}
 	case "upgrade":
-		c.refuseUpgrade(e)
+		c.refuseUpgrade(e, recv)
 		var elem types.Type
 		mut := false
 		switch w := recv.typ.(type) {
