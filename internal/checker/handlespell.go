@@ -115,8 +115,6 @@ func immutableRef(t types.Type) bool {
 	switch r := t.(type) {
 	case *types.Ref:
 		return !r.Mut
-	case *types.Weak:
-		return !r.Mut
 	}
 	return false
 }

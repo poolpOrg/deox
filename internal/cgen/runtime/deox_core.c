@@ -1092,31 +1092,14 @@ uintptr_t dx_live_boxes;
 
 void dx_box_dead(dx_hdr *h) {
 	dx_box_live_dec();
-	if (!(h->flags & (DX_SHARED | DX_BUFFERED)) && h->weak == 0) {
-		/* Owned by this task and never weakly referenced: nobody else
-		 * can be looking at the header, so no atomics on the way out. */
+	if (!(h->flags & (DX_SHARED | DX_BUFFERED))) {
+		/* Owned by this task: nobody else can be looking at the
+		 * header, so no atomics on the way out. */
 		dx_box_free(h);
 		return;
 	}
 	__atomic_fetch_or(&h->flags, DX_DEAD, __ATOMIC_SEQ_CST);
-	if (__atomic_load_n(&h->weak, __ATOMIC_SEQ_CST) == 0 && !(h->flags & DX_BUFFERED)) dx_box_free(h);
-}
-
-void dx_weak_inc(dx_hdr *h) { __atomic_fetch_add(&h->weak, 1, __ATOMIC_RELAXED); }
-
-void dx_weak_drop(dx_hdr *h) {
-	if (__atomic_sub_fetch(&h->weak, 1, __ATOMIC_SEQ_CST) == 0) {
-		uint32_t f = __atomic_load_n(&h->flags, __ATOMIC_SEQ_CST);
-		if ((f & DX_DEAD) && !(f & DX_BUFFERED)) dx_box_free(h);
-	}
-}
-
-bool dx_weak_upgrade(dx_hdr *h) {
-	dx_count c = __atomic_load_n(&h->count, __ATOMIC_ACQUIRE);
-	for (;;) {
-		if (c <= 0) return false;
-		if (__atomic_compare_exchange_n(&h->count, &c, c + 1, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;
-	}
+	if (!(h->flags & DX_BUFFERED)) dx_box_free(h);
 }
 
 static inline const dx_box_desc *dx_desc(dx_hdr *h) { return ((dx_cbox *)h)->desc; }
@@ -1131,10 +1114,10 @@ static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 }
 
 /* What a box's last release does: drop its value (which releases its
- * children) and free it, unless the root buffer or a weak handle still
- * names it. A value a collection kept has had its drop: its fields
- * only. A function of its own, so that a release where the stack is low
- * can defer it (DX_DROP_JOB). */
+ * children) and free it, unless the root buffer still names it. A
+ * value a collection kept has had its drop: its fields only. A function
+ * of its own, so that a release where the stack is low can defer it
+ * (DX_DROP_JOB). */
 static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
 	dx_hdr *h = obj;
 	(void)a, (void)b;
@@ -1284,7 +1267,7 @@ DX_COLLECT_FN {
 		dx_hdr *h = t->roots[i];
 		if ((h->flags & DX_DEAD) || h->count <= 0) {
 			h->flags &= ~DX_BUFFERED;
-			if ((h->flags & DX_DEAD) && h->weak == 0) dx_box_free(h);
+			if (h->flags & DX_DEAD) dx_box_free(h);
 			continue;
 		}
 		t->roots[k++] = h;

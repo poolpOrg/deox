@@ -869,7 +869,7 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 		g.staticN++
 		name := fmt.Sprintf("dxi_%d", g.staticN)
 		et := g.cType(c.elem)
-		fmt.Fprintf(&g.lits, "static const struct { union { dx_hdr h; char pad[DX_LIST_HDR]; } h; %s a[%d]; } %s = { { { 1, DX_IMMORTAL, 0, 0 } }, %s };\n", et, len(c.elems), name, items.String())
+		fmt.Fprintf(&g.lits, "static const struct { union { dx_hdr h; char pad[DX_LIST_HDR]; } h; %s a[%d]; } %s = { { { 1, DX_IMMORTAL, 0 } }, %s };\n", et, len(c.elems), name, items.String())
 		fmt.Fprintf(&g.lits, "_Static_assert(offsetof(__typeof__(%s), a) == DX_LIST_HDR, \"a constant list's items follow its header\");\n", name)
 		fmt.Fprintf(sb, "{ (%s *)%s.a, %d, %d }", g.cTypeRef(c.elem), name, len(c.elems), len(c.elems))
 	case constCell:
@@ -879,17 +879,17 @@ func (g *Gen) writeConst(sb *strings.Builder, c *constVal, depth int) {
 		g.writeConst(&val, c.elems[0], depth+1)
 		g.staticN++
 		name := fmt.Sprintf("dxk_%d", g.staticN)
-		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", g.cellName(c.elem), name, val.String())
+		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0 }, %s };\n", g.cellName(c.elem), name, val.String())
 		fmt.Fprintf(sb, "&%s", name)
 	case constBox:
-		// Immortal, so never counted or freed; writable, since a weak
-		// handle on it counts itself in the header.
+		// Immortal, so never counted or freed; writable, since a
+		// borrow through a handle on it counts itself in the header.
 		var val strings.Builder
 		g.writeConst(&val, c.elems[0], depth+1)
 		g.staticN++
 		name := fmt.Sprintf("dxb_%d", g.staticN)
 		box := g.boxName(c.elem)
-		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0, 0 }, %s };\n", box, name, val.String())
+		fmt.Fprintf(&g.lits, "static %s %s = { { 1, DX_IMMORTAL, 0 }, %s };\n", box, name, val.String())
 		fmt.Fprintf(sb, "&%s", name)
 	case constFunc:
 		name := g.funcRef(c.ref, c.fn)

@@ -534,10 +534,10 @@ class DeoxFormatter(object):
         addr = v.address_value()
         box = v.deref()
         hdr = box.field("hdr")
-        count, weak = hdr.field("count").to_int(), hdr.field("weak").to_int()
+        count = hdr.field("count").to_int()
         word = flavour.rsplit(" ", 1)[0] if flavour else "ref"
         if count <= 0:
-            return "%s <dropped> (weak %d)" % (word if flavour else "weak", weak)
+            return "%s <dropped>" % word
         if addr in self.active:
             return "%s <cycle 0x%x>" % (word, addr)
         self.active.add(addr)
@@ -546,7 +546,7 @@ class DeoxFormatter(object):
         finally:
             self.active.discard(addr)
         if depth == 0:
-            text += " (count %d" % count + (", weak %d)" % weak if weak else ")")
+            text += " (count %d)" % count
         return text
 
     def chan(self, v):

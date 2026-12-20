@@ -6,7 +6,7 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// Option[T] over a handle type (ref, ref mut, weak, chan) or a borrow of
+// Option[T] over a handle type (ref, shared, chan) or a borrow of
 // an arena's value (borrow T, never NULL) is a nullable
 // pointer: the handle itself for Some and NULL for None, so an optional
 // handle costs one word rather than a tag plus padding plus the pointer.

@@ -2922,7 +2922,7 @@ func (c *Checker) builtinMethod(t types.Type, name string) string {
 		// Refused with weak (handlespell.go): on any handle, so that
 		// a former weak link, now read as one, is told what to write.
 		switch t.(type) {
-		case *types.Weak, *types.Ref:
+		case *types.Ref:
 			return "upgrade"
 		}
 	case "len":
@@ -4668,8 +4668,6 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		var elem types.Type
 		mut := false
 		switch w := recv.typ.(type) {
-		case *types.Weak:
-			elem, mut = w.Elem, w.Mut
 		case *types.Ref:
 			elem, mut = w.Elem, w.Mut
 		}

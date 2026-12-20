@@ -1058,8 +1058,6 @@ func (g *Gen) mangle(t types.Type) string {
 			return "refmut_" + g.mangle(x.Elem)
 		}
 		return "ref_" + g.mangle(x.Elem)
-	case *types.Weak:
-		return "weak_" + g.mangle(x.Elem)
 	case *types.Chan:
 		return "chan_" + g.mangle(x.Elem)
 	case *types.Ptr:
@@ -1152,8 +1150,6 @@ func (g *Gen) cType(t types.Type) string {
 		g.ensureChanHelpers(x)
 		return "dx_chan *"
 	case *types.Ref:
-		return g.boxName(x.Elem) + " *"
-	case *types.Weak:
 		return g.boxName(x.Elem) + " *"
 	case *types.Ptr:
 		if n, ok := x.Elem.(*types.Named); ok && n.Obj.Name() == "c_void" && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "ffi" {
@@ -1866,7 +1862,7 @@ func (g *Gen) dropMayNest(t types.Type) bool {
 		switch x := t.(type) {
 		case *cellT:
 			r = walk(x.elem)
-		case *types.Basic, *types.Weak, *types.Slice:
+		case *types.Basic, *types.Slice:
 		case *types.Tuple:
 			for _, e := range x.Elems {
 				r = r || walk(e)
@@ -1977,8 +1973,6 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			fmt.Fprintf(jb, "\t%s p = obj;\n\t%s %s dx_box_dead(&p->hdr);\n", ct, g.dropStmt(x.Elem, "p->val"), wipe)
 		})
 		fmt.Fprintf(sb, "\tif (dx_box_dec(&%s->hdr)) %s\n", path, g.dropCall(g.dropMayNest(x.Elem), job, path, "0", "0"))
-	case *types.Weak:
-		fmt.Fprintf(sb, "\tdx_weak_drop(&%s->hdr);\n", path)
 	case *types.Slice:
 	case *types.Named:
 		// A type with its own drop method is dropped by calling it; the
@@ -2210,8 +2204,6 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		fmt.Fprintf(sb, "\t%s = dx_chan_copy(%s);\n", dst, src)
 	case *types.Ref:
 		fmt.Fprintf(sb, "\tdx_inc(&%s->hdr);\n", src)
-	case *types.Weak:
-		fmt.Fprintf(sb, "\tdx_weak_inc(&%s->hdr);\n", src)
 	case *types.Signature:
 		// Only a plain function value is copyable (types.IsCopyable): it
 		// has no environment, so the struct copy already made is whole.
@@ -2710,8 +2702,6 @@ func typeDepth(t types.Type) int {
 	case *types.Tuple:
 		return most(x.Elems...)
 	case *types.Ref:
-		return most(x.Elem)
-	case *types.Weak:
 		return most(x.Elem)
 	case *types.Array:
 		return most(x.Elem)

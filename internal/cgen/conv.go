@@ -449,7 +449,7 @@ func sizeAlignIn(t types.Type, depth int, within []*types.Named) (size, align in
 			return 24, 8
 		}
 		return 8, 8
-	case *types.Ptr, *types.Ref, *types.Weak, *types.Chan:
+	case *types.Ptr, *types.Ref, *types.Chan:
 		return 8, 8
 	case *types.Signature:
 		if u.Extern != "" {
@@ -514,7 +514,7 @@ func recordSize(ts []types.Type, depth int, within []*types.Named) (size, align 
 
 func isHandle(t types.Type) bool {
 	switch t.(type) {
-	case *types.Ref, *types.Weak, *types.Chan:
+	case *types.Ref, *types.Chan:
 		return true
 	}
 	return false
