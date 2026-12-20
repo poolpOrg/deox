@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>10. Handles: ref, ref mut and weak · deox</title>
+<title>10. Handles: ref and shared · deox</title>
 <meta name="theme-color" content="#f4f1ea">
 <link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,7 +33,7 @@
 <div class="doc">
 <nav class="crumbs"><a href="../../index.html">deox</a> › docs › tutorial › <b>10-handles.md</b></nav>
 <main>
-<h1 id="10-handles-ref-ref-mut-and-weak"><a href="#10-handles-ref-ref-mut-and-weak">10. Handles: ref, ref mut and weak</a></h1>
+<h1 id="10-handles-ref-and-shared"><a href="#10-handles-ref-and-shared">10. Handles: ref and shared</a></h1>
 <p>One owner per value covers most programs. It does not cover a tree
 whose nodes are shared, a graph, or a child that points back at its
 parent. For those there are counted handles.</p>
@@ -41,11 +41,9 @@ parent. For those there are counted handles.</p>
 <li><code>ref x</code> moves <code>x</code> into a counted box and gives a <code>ref T</code>: a handle to
 an object that will not change. Copying the handle is cheap and makes
 one more owner. The object is freed when the last handle goes.</li>
-<li><code>ref mut x</code> gives a <code>ref mut T</code>: the same, for an object that can be
-changed through any of its handles.</li>
-<li><code>weak h</code> gives a handle that does not keep the object alive.
-<code>w.upgrade()</code> returns an <code>Option</code>: the object if it is still there,
-<code>None</code> once it is gone.</li>
+<li><code>shared x</code> gives a <code>shared T</code>: the same, for an object that can be
+changed through any of its handles. A <code>shared T</code> stays in the task
+that made it.</li>
 </ul>
 <p>Fields and methods are reached through a handle directly, with no
 dereference to write.</p>
@@ -64,26 +62,23 @@ fn eval(e: ref Expr) -&gt; int {
     }
 }
 
-// A tree of folders: a parent owns its children and a child points back.
-// The way down is ref mut, the way back is weak, so nothing keeps itself alive.
+// A tree of folders: a parent holds its children and a child points back.
+// Both ways are shared handles, so a folder and its parent keep each
+// other alive: the cycle collector frees them once nothing else does.
 struct Folder {
     name: string
-    parent: Option[weak mut Folder]
-    children: List[ref mut Folder]
+    parent: Option[shared Folder]
+    children: List[shared Folder]
 }
 
-fn add_child(parent: ref mut Folder, name: string) -&gt; ref mut Folder {
-    let child = ref mut Folder{ name: name, parent: Some(weak parent), children: [] }
-    parent.children.push(child.copy())
+fn add_child(parent: shared Folder, name: string) -&gt; shared Folder {
+    let child = shared Folder{ name: name, parent: Some(parent), children: [] }
+    parent.children.push(child)
     return child
 }
 
-fn path(f: ref mut Folder) -&gt; string {
-    let up = match f.parent {
-        Some(w) =&gt; w.upgrade()
-        None    =&gt; None
-    }
-    return match up {
+fn path(f: shared Folder) -&gt; string {
+    return match f.parent {
         Some(p) =&gt; f"{path(p)}/{f.name}"
         None    =&gt; f.name
     }
@@ -95,21 +90,17 @@ fn main() {
     let product = ref Expr.Mul(left: sum, right: two)  // two is shared by both nodes
     println(f"(2 + 3) * 2 = {eval(product)}")
 
-    let root = ref mut Folder{ name: "root", parent: None, children: [] }
+    let root = shared Folder{ name: "root", parent: None, children: [] }
     let src = add_child(root, "src")
     let std = add_child(src, "std")
-    std.name = "lib"  // assignment through a ref mut
+    std.name = "lib"  // assignment through a shared handle
     println(path(std))
     println(f"{root.children.len()} child, {src.children.len()} grandchild")
-
-    let back = weak std
-    println(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/10_handles.dx">Run in the playground</a></p>
 <pre class="code">(2 + 3) * 2 = 10
 root/src/lib
-1 child, 1 grandchild
-still there</pre>
+1 child, 1 grandchild</pre>
 <h2 id="reading-the-example"><a href="#reading-the-example">Reading the example</a></h2>
 <p><code>Expr</code> is recursive, and it could hold its children by value,
 <code>Add(left: Expr, right: Expr)</code>: the compiler keeps a recursive field
@@ -117,27 +108,34 @@ in a counted cell of its own (SPEC §11.7). It holds them behind a
 handle here because a node is an object that several parents share:
 <code>two</code> is one node used by two, and <code>two.copy()</code> copies the handle, not
 the node. <code>match e</code> on a <code>ref Expr</code> looks through the handle.</p>
-<p><code>Folder</code> is the classic parent and child shape. The way down is strong
-and the way up is weak. If both were strong the two objects would keep
-each other alive. For <code>ref mut</code> the runtime does find and free such
-cycles, but a weak back-pointer says what you mean and costs nothing.</p>
-<p><code>std.name = "lib"</code> assigns through a <code>ref mut</code>. Two handles to the same
-object can both do this, so the exclusivity the compiler proves for
-plain values is checked while the program runs: changing an object
-through one handle while a borrow taken through another is still alive
-panics. A <code>let</code> of a value read through a handle is a copy from the
-start (<code>let name = h.name</code>) and is never in the way; the bindings of a
-<code>match</code> and a <code>for</code> loop through a handle are borrows, to keep short.</p>
+<p><code>Folder</code> is the classic parent and child shape. The way down and the
+way up are both <code>shared</code> handles, so a folder and its parent keep each
+other alive: they form a cycle. The runtime's cycle collector frees it
+once nothing outside holds it: when enough candidates have gathered,
+when the program calls <code>runtime.collect_cycles()</code>, or when the task
+ends. So an object in such a cycle is dropped then, not when its last
+outside handle goes. For folders that is fine. When the object's
+<code>drop</code> lets go of something at a time that matters, a file or a lock,
+break the cycle by hand (set the back link to <code>None</code>) or call
+<code>runtime.collect_cycles()</code> where it must be let go.</p>
+<p><code>std.name = "lib"</code> assigns through a <code>shared</code> handle. Two handles to
+the same object can both do this, so the exclusivity the compiler
+proves for plain values is checked while the program runs: changing an
+object through one handle while a borrow taken through another is
+still alive panics. A <code>let</code> of a value read through a handle is a copy
+from the start (<code>let name = h.name</code>) and is never in the way; the
+bindings of a <code>match</code> and a <code>for</code> loop through a handle are borrows, to
+keep short.</p>
 <h2 id="when-to-reach-for-one"><a href="#when-to-reach-for-one">When to reach for one</a></h2>
 <p>Start without. A struct that owns its fields, passed by borrow or
 <code>mut</code>, needs no handle and has no count to maintain.</p>
 <p>Use <code>ref</code> when several places must hold the same immutable thing: a
 configuration, a parsed tree, a large table shared between tasks.</p>
-<p>Use <code>ref mut</code> when a thing is changed from several places in one task:
+<p>Use <code>shared</code> when a thing is changed from several places in one task:
 nodes of a graph, an environment shared by closures, a cache entry on
-two lists at once.</p>
-<p>Use <code>weak</code> for the pointer that goes against ownership: to the parent,
-to the previous node, to an observer.</p>
+two lists at once; and for the pointer that goes against ownership, to
+the parent or to the previous node, which the collector frees with its
+cycle.</p>
 <p>Between tasks, prefer a channel (next chapter). A <code>ref</code> to shareable
 data may cross tasks; mutable state shared between tasks goes in a
 <code>sync.Mutex</code>, which is itself a handle.</p>

@@ -60,7 +60,7 @@ struct Clicks {
 }
 
 fn main() {
-    let clicks = ref mut Clicks{ n: 0 }
+    let clicks = shared Clicks{ n: 0 }
     discard gtk.app("org.example.Counter", fn(a: gtk.App) {
         let w = a.window("counter")
         let col = gtk.vbox(6)
@@ -294,11 +294,11 @@ memory. <code>get</code> checks the number against a table and the type against
 <code>T</code>, and panics on a handle that was dropped or made for another type.
 It is deox over a <code>Map</code> and a lock, in <code>std/ffi</code>; the toolkit's
 destroy notify (<code>GClosureNotify</code>) is where a binding drops it.</p>
-<p>Settled on #85 when step 4 was built: a <code>ref mut T</code> cannot sit in a
+<p>Settled on #85 when step 4 was built: a <code>shared T</code> cannot sit in a
 table that every task reaches (SPEC §6.3), and neither can a closure or
 an interface value over one, so the table holds numbers alone, the type
 key and the address of a record. <code>get</code> returns another count of the
-value, a <code>ref mut T</code>, rather than a borrow, which would have no source.
+value, a <code>shared T</code>, rather than a borrow, which would have no source.
 Three builtins make this possible: <code>ffi.type_key[T]()</code>,
 <code>ffi.into_raw[T](h)</code>, which moves a handle's count into a record that
 notes the task it belongs to, and <code>ffi.from_raw[T](addr)</code>, unsafe, which

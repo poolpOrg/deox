@@ -367,7 +367,7 @@ declassify</code> lists, as <code>grep -n unsafe</code> lists unsafe code.</p>
 pub fn swap[T](a: mut T, b: mut T)</pre>
 <p>Exchanges the values of two places: <code>swap(&amp;a, &amp;b)</code>, two fields,
 <code>swap(&amp;p.left, &amp;p.right)</code>, or two fields of the object behind a
-<code>ref mut</code> handle. Nothing is copied or dropped.</p>
+<code>shared</code> handle. Nothing is copied or dropped.</p>
 <h3 id="drop"><a href="#drop">fn drop</a></h3>
 <pre>pub fn drop[T](x: own T)</pre>
 <p>Ends x here: the function that calls drop keeps x no longer, and x
@@ -384,7 +384,7 @@ any move.</p>
 pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
 <p>Puts v in a place and returns what was there, which the caller now
 owns: the way to move a value out of a field, or of the object
-behind a <code>ref mut</code> handle, where a plain move would leave nothing.</p>
+behind a <code>shared</code> handle, where a plain move would leave nothing.</p>
 <pre><code>let old = replace(&amp;conn.buffer, &#34;&#34;)</code></pre>
 <h3 id="range"><a href="#range">fn range</a></h3>
 <pre>pub fn range(lo: int, hi: int) -&gt; <a href="#RangeIter">RangeIter</a></pre>

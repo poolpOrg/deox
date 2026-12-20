@@ -96,7 +96,7 @@ look the same as in Go; a function that changes its argument says
 <code>mut</code> and the call says <code>&amp;x</code>. A resource, a type with a destructor
 such as a file, has one owner and moves; a function that takes one
 says <code>own</code>. When something really has several owners, there are
-counted handles, <code>ref</code> and <code>ref mut</code>. <a href="tutorial/07-ownership.html">Chapter 7</a> is the compiler's
+counted handles, <code>ref</code> and <code>shared</code>. <a href="tutorial/07-ownership.html">Chapter 7</a> is the compiler's
 side of this.</p>
 <p><strong>There is no nil.</strong> A value that may be
 absent is an <code>Option</code>, a call that may fail returns a <code>Result</code>, and the

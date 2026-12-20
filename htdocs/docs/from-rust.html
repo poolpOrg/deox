@@ -79,8 +79,8 @@ which the test suite compiles.</p>
 <tr><td><code>x as i32</code> (checked: <code>i32::try_from(x)</code>)</td><td><code>x as i32</code>, which traps where Rust's wraps</td></tr>
 <tr><td><code>Rc::new(Point { .. })</code> / <code>Arc::new</code></td><td><code>let point = ref Point{ x: 0.0, y: 0.0 }</code></td></tr>
 <tr><td><code>Rc::clone(&amp;point)</code></td><td><code>let also = point.copy()</code></td></tr>
-<tr><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code></td><td><code>ref mut Node</code></td></tr>
-<tr><td><code>Weak&lt;RefCell&lt;Node&gt;&gt;</code>, <code>Rc::downgrade(&amp;root)</code></td><td><code>Option[weak mut Node]</code>, <code>Some(weak root)</code></td></tr>
+<tr><td><code>Rc&lt;RefCell&lt;Node&gt;&gt;</code></td><td><code>shared Node</code></td></tr>
+<tr><td><code>Weak&lt;RefCell&lt;Node&gt;&gt;</code>, <code>Rc::downgrade(&amp;root)</code></td><td><code>Option[shared Node]</code>, <code>Some(root)</code>: no weak handle; the cycle is collected</td></tr>
 <tr><td><code>child.borrow_mut().value += 1;</code></td><td><code>child.value += 1</code></td></tr>
 <tr><td><code>thread::scope(|scope| { scope.spawn(|| ..); })</code></td><td><code>with scope = task.scope() {</code>, <code>scope.start(fn() {</code>, <code>scope.wait()</code></td></tr>
 </tbody>
@@ -107,12 +107,15 @@ the compiler works out from a type's fields whether it is <code>copyable</code>,
 <code>Send</code>), and nobody writes a copy: <code>let t = s</code> is one. There are no traits to
 implement for someone else's type and no <code>impl</code> blocks: an interface is
 satisfied by having its methods.</p>
-<p>**<code>ref mut</code> is <code>Rc&lt;RefCell&lt;T&gt;&gt;</code> in the language, and tasks are green.**
-A <code>ref mut T</code> is a counted handle to a mutable object; fields are read
+<p>**<code>shared</code> is <code>Rc&lt;RefCell&lt;T&gt;&gt;</code> in the language, and tasks are green.**
+A <code>shared T</code> is a counted handle to a mutable object; fields are read
 and assigned through it with no <code>borrow()</code> or <code>borrow_mut()</code>, and the
 exclusivity check that <code>RefCell</code> makes is made by the runtime, which
 panics on a change made while a borrow through another handle is alive.
-Cycles of <code>ref mut</code> are collected. A <code>ref T</code> is immutable and may cross
+Cycles of <code>shared</code> are collected, and there is no weak handle: a back
+link is a <code>shared T</code>, and the cycle it closes is freed at the
+collector's threshold, at <code>runtime.collect_cycles()</code> or when the task
+ends, its drops running then. A <code>ref T</code> is immutable and may cross
 tasks, with atomic counts only once it has. And concurrency has no
 colour: <code>s.start</code> in a task scope, or <code>g.start</code> in a task group,
 starts a stackful task, every blocking call parks the task, and there

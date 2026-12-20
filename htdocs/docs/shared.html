@@ -375,13 +375,16 @@ left of <code>ref T</code> after parts 5 and 6 is decided one by one.</li>
 step 9d, which knows a handle from a <code>sync</code> handle and from a type
 parameter. std has 420 <code>.copy()</code> left today; how many are on a
 handle is its first output.</li>
-<li><strong>The refusal.</strong> <code>ref</code>, <code>ref mut</code>, <code>weak</code>, <code>upgrade()</code> and
-<code>.copy()</code> on a handle are errors. <code>types.Ref</code> loses its <code>Mut</code> flag
-and <code>types.Weak</code> goes, with what the runtime keeps for a weak handle,
-the two backends' paths for it, the debugger scripts'
-printers and reflection's kinds. The messages that name <code>ref mut</code>
-(the runtime's panic, the checker's, the effects') say <code>shared</code>.
-Tests: an err program for each refused spelling; the whole suite.</li>
+<li><strong>The refusal</strong>, under decision 6: the immutable <code>ref T</code> stays.
+9c-1: the messages that named <code>ref mut</code> (the runtime's panic, the
+checker's, the effects') say <code>shared</code>. 9c-2: <code>ref mut</code>, <code>weak</code> and
+<code>upgrade()</code> are errors, each with the edit <code>deox fix</code> makes, and
+the programs that wrote them are rewritten by it. 9c-3:
+<code>types.Weak</code> goes, with what the runtime keeps for a weak handle,
+the two backends' paths for it, the debugger scripts' printers and
+reflection's kinds. <code>types.Ref</code> keeps its <code>Mut</code> flag, which is
+<code>shared T</code>. Tests: an err program for each refused spelling, and
+the fix's own; the whole suite.</li>
 <li><strong>The prose</strong>, with part 9: see below. Tick step 12.</li>
 </ol>
 <h2 id="the-prose-that-moves-with-it"><a href="#the-prose-that-moves-with-it">The prose that moves with it</a></h2>
@@ -441,11 +444,6 @@ copy.</li>
 </ul>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>
-<li>**Keep <code>ref T</code> beside <code>shared T</code>**, as the immutable, cross-task
-handle. It is the one thing of today's four that <code>shared T</code> does
-not do, and it is what question 1 is about; but as a language
-type it brings back the choice between two handles that the step
-removes.</li>
 <li>**Keep <code>weak</code>.** The tracker decided against: the collector covers
 the cycle, and std writes none.</li>
 <li><strong>Make the handle a value</strong>, compared by identity and sent across
@@ -469,6 +467,29 @@ std/crypto/x25519 and std/crypto/x448 is renamed <code>agree</code>, which
 <li><strong>std/crypto's key schedules are plain values</strong> (a), wiped where
 they move as #1509 wipes a moved secret. Their PR is its own, with
 the timings and the sanitizer runs.</li>
+</ol>
+<p>The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:</p>
+<ol>
+<li>**The immutable <code>ref T</code> stays** beside <code>shared T</code>: an immutable,
+counted handle, never part of a cycle, with no exclusivity to keep
+and shareable when its <code>T</code> is. It had been listed under the
+alternatives not taken. Only <code>ref mut</code>, the mutable handle's old
+spelling, and <code>weak</code> are refused (part 9c-2), each with the edit
+<code>deox fix</code> makes: <code>ref mut T</code> and <code>ref mut x</code> become <code>shared T</code> and
+<code>shared x</code>; <code>weak mut T</code> becomes <code>shared T</code> and <code>weak T</code> becomes
+<code>ref T</code>; <code>weak x</code> becomes <code>x</code> (<code>x.copy()</code> for a <code>ref</code>); and
+<code>w.upgrade()</code> becomes <code>Some(w)</code>, where a branch for <code>None</code> no
+longer runs.</li>
+<li><strong>A former weak link keeps its object alive.</strong> The cycle it closes
+is freed by the collector, when its candidates pass the threshold,
+at <code>runtime.collect_cycles()</code>, or when the task ends; the <code>drop</code> of
+an object in it runs then, not when its last outside handle goes
+(testdata/backlinkdrop.dx shows both). Where a <code>drop</code> lets go of
+something at a time that matters, a file or a lock, the program
+breaks the cycle by hand, setting the back link to <code>None</code>, or calls
+<code>runtime.collect_cycles()</code> there. In the tree when the refusal
+landed, no program in std or the examples wrote <code>weak</code>; the checker
+fixtures and the tutorial that did were rewritten by the fix.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <p>For the user, as one list. Each has a recommendation. Answered: see

@@ -46,7 +46,7 @@ let c = ffi.to_cstring(&#34;hello&#34;)
 unsafe { println(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
 <p>Handles for C&#39;s user_data (docs/gui.md): an opaque pointer that names
 a deox value, never its address, as Go&#39;s cgo.Handle.</p>
-<pre><code>let h = ffi.Handle[Counter].new(ref mut Counter{ n: 0 })
+<pre><code>let h = ffi.Handle[Counter].new(shared Counter{ n: 0 })
 g_signal_connect_data(button, &#34;clicked&#34;, on_click, h.ptr(), ...)
 
 fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
@@ -155,9 +155,9 @@ from_raw takes the count back.</p>
 <h3 id="from_raw"><a href="#from_raw">fn from_raw</a></h3>
 <pre>pub fn from_raw[T](addr: int) -&gt; shared T</pre>
 <p>Takes back the count into_raw kept at addr, and frees the record.
-Unsafe: addr must come from into_raw of a ref mut T, once. It panics
+Unsafe: addr must come from into_raw of a shared T, once. It panics
 in a task other than the one that called into_raw, since the count
-of a ref mut is not atomic (SPEC §6.3).</p>
+of a shared T is not atomic (SPEC §6.3).</p>
 <h2>Types</h2>
 <h3 id="c_char"><a href="#c_char">type c_char</a></h3>
 <pre>pub type c_char = i8</pre>
@@ -219,7 +219,7 @@ pub fn (c: <a href="#cstring">cstring</a>) ptr() -&gt; *<a href="#c_char">c_char
 <pre>pub struct Handle[T] {
     // private fields omitted
 }</pre>
-<p>A ref mut T kept for C, which holds the number of h.ptr() as a void
+<p>A shared T kept for C, which holds the number of h.ptr() as a void
 pointer and gives it back to a callback. Handle[T].get finds the
 value again; release lets it go, and a get after that panics. A
 handle is a number: nothing is released when one goes out of scope,

@@ -1257,7 +1257,7 @@
  {
   "name": "10_handles",
   "file": "docs/tutorial/code/10_handles.dx",
-  "title": "10. Handles: ref, ref mut and weak",
+  "title": "10. Handles: ref and shared",
   "wasm": true,
   "kind": "doc"
  },
