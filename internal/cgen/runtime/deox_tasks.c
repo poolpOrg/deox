@@ -79,6 +79,10 @@ struct dx_task {
 	dx_pad *pads;           /* its cleanups, while it is not running */
 	uintptr_t scrub;        /* its scrub mark, while it is not running (deox.c, struct dx_task) */
 	bool started, done;
+	/* Its captures are being destroyed (dx_task_closure_run): outside
+	 * the scope's cancellation, but a group dropped there still knows
+	 * its own task and never joins itself (deox.c, #1855, #1851). */
+	bool cleaning_captures;
 	int64_t wake;           /* a sleeper's deadline */
 	dx_task *next;          /* in the run queue or among the sleepers */
 	dx_scope *scope;        /* the task scope's node, or NULL (deox.h) */
@@ -219,7 +223,10 @@ dx_scope *dx_scope_new(dx_size stop_elem) { return dx_scope_child(dx_task_scope(
  * for itself. */
 bool dx_scope_holds_current(dx_scope *s) {
 	bool in = false;
-	for (dx_scope *x = dx_task_scope(); x != NULL; x = x->parent)
+	/* The task's own scope, also while its captures are destroyed, when
+	 * dx_task_scope gives none. */
+	dx_scope *current = dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope;
+	for (dx_scope *x = current; x != NULL; x = x->parent)
 		if (x == s) {
 			in = true;
 			break;
@@ -324,9 +331,14 @@ static void dx_task_closure_run(void *p) {
 	s.f.fn(s.f.env);
 	dx_task *t = dx_wasm_cur;
 	dx_scope *scope = t->scope;
-	t->scope = NULL;
+	/* The captures are destroyed outside cancellation, the task still
+	 * in its scope: a group whose last handle they hold must see that
+	 * the task is its own and not wait for it (deox.c, #1855, #1851). */
+	t->cleaning_captures = true;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
+	t->scope = NULL;
+	t->cleaning_captures = false;
 	dx_scope_drop(scope);
 	dx_wg_add(s.running, -1);
 	if (dx_dec(&s.running->hdr)) dx_wg_free(s.running);
@@ -360,7 +372,9 @@ void dx_spawn_scoped(dx_task_closure f, dx_wg *running, dx_scope *scope) {
 #endif
 }
 
-dx_scope *dx_task_scope(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->scope; }
+dx_scope *dx_task_scope(void) {
+	return dx_wasm_cur == NULL || dx_wasm_cur->cleaning_captures ? NULL : dx_wasm_cur->scope;
+}
 dx_chan *dx_task_stop(void) { return dx_wasm_cur == NULL ? NULL : dx_wasm_cur->stop; }
 
 
