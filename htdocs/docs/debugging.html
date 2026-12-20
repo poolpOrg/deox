@@ -79,7 +79,7 @@ label = Label("tag")
 nothing = Empty
 p = Point{x: 3, y: 4}
 pair = (7, "seven")
-shared = ref Point{x: 5, y: 6} (count 2, weak 1)
+shared = ref Point{x: 5, y: 6} (count 2)
 node = ref Node{value: 9, next: None} (count 1)
 c = chan(len 2, cap 4)
 f = fn main.double
@@ -95,8 +95,8 @@ and a slice show their type and length and then their elements, which a
 front end can fold. An enum shows the variant its tag says and that
 variant's payload, an <code>Option</code> and a <code>Result</code> included. A struct shows
 its fields under their own names. A handle shows the value it points at
-with the counts of the box, <code>&lt;dropped&gt;</code> for a <code>weak</code> whose object is
-gone, and the handle that closes a cycle as <code>&lt;cycle&gt;</code>. A channel shows
+with the count of the box, and the handle that closes a cycle as
+<code>&lt;cycle&gt;</code>. A channel shows
 how full it is, whether it is closed, and how many tasks wait to send or
 to receive on it. A function value names the function, a closure is
 <code>&lt;closure N&gt;</code>. An interface value shows its dynamic type and value:
