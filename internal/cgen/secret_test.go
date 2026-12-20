@@ -235,8 +235,9 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	fn("mlkem_compress", "x: Secret[u16]", "Secret[u16]", "    let d: int = 10\n"+kemQ.ReplaceAllString(string(kemCompress[1]), "kem_q")+"\n")
 	// ML-KEM's lanes' reduction (#1862), which cbd, add_to and the
 	// encryption's and decryption's sums take: its body and its helpers'
-	// as lanes.dx has them, @inline with them so that the function is a
-	// leaf with no stack check, on eight lanes, which the C compiler sees as vectors or, with
+	// as lanes.dx has them, @inline with them so that their code is one
+	// body (a function of lanes still carries the prologue's stack
+	// check, which selectsIn knows), on eight lanes, which the C compiler sees as vectors or, with
 	// DX_SIMD_PORTABLE, as eight scalars, each held to the same rule.
 	lanes, err := os.ReadFile("../../std/crypto/mlkem/lanes.dx")
 	if err != nil {
@@ -307,6 +308,22 @@ func funcAsm(asm, name string) string {
 	return b.String()
 }
 
+// overflowJumpExempted reports whether fn's assembly in asm has a
+// conditional jump that selectsIn exempts as the stack check's: some
+// select-like jump of fn that the full reader reports and the reader
+// told to report every jump does not, which only a target whose block is
+// the call of dx_stack_overflow alone can make.
+func overflowJumpExempted(asm, fn string) bool {
+	all := 0
+	for _, line := range strings.Split(funcAsm(asm, fn), "\n") {
+		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], ".") && !strings.HasPrefix(f[0], "#") && selectLike(f[0]) {
+			all++
+		}
+	}
+	found, _ := selectsIn(asm, []string{fn})
+	return len(found[fn]) < all
+}
+
 // selectsIn finds, in assembly text, the instructions of each named
 // function that selectLike reports, and which of the functions it saw.
 func selectsIn(asm string, names []string) (map[string][]string, map[string]bool) {
@@ -318,14 +335,28 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 	seen := map[string]bool{}
 	// The blocks that report a stack overflow: a jump to one is the
 	// prologue's check of the frame's address against the stack's limit,
-	// public, which a function of lanes carries (#1862), not a select.
+	// public, which a function of lanes carries (#1862), not a select. A
+	// block counts only when its first instruction, past directives and
+	// comments, is the call of dx_stack_overflow: a block that does
+	// anything first, or that a function's code falls into, is not one,
+	// and a jump to it is reported as any other.
 	overflow := map[string]bool{}
-	block := ""
+	block, first := "", false
 	for _, line := range strings.Split(asm, "\n") {
-		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
-			block = strings.TrimSuffix(f[0], ":")
-		} else if block != "" && strings.Contains(line, "dx_stack_overflow") {
-			overflow[block] = true
+		f := strings.Fields(line)
+		if len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			block, first = strings.TrimSuffix(f[0], ":"), true
+			continue
+		}
+		if !first || len(f) == 0 || strings.HasPrefix(f[0], ".") || strings.HasPrefix(f[0], "#") || strings.HasPrefix(f[0], "//") {
+			continue
+		}
+		first = false
+		switch f[0] {
+		case "call", "callq", "bl", "b", "jmp":
+			if len(f) > 1 && strings.Contains(f[1], "dx_stack_overflow") {
+				overflow[block] = true
+			}
 		}
 	}
 	cur := ""
@@ -506,6 +537,9 @@ func TestSecretNoBranch(t *testing.T) {
 					}
 					if !strings.Contains(funcAsm(control, fn), "dx_stack_overflow") {
 						t.Errorf("%s carries no stack check: it does not test the rule", fn)
+					}
+					if !overflowJumpExempted(control, fn) {
+						t.Errorf("%s: no jump to a block that is only the call of dx_stack_overflow: the rule exempts nothing here, or its block holds more", fn)
 					}
 					if bare, _ := selectsIn(control, []string{fn}); len(bare) == 0 && !strings.HasPrefix(b.name, "gcc") {
 						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
