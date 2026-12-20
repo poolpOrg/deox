@@ -40,7 +40,7 @@ echo "command script import $(deox lldb-script)" >> ~/.lldbinit
 ## Values
 
 ```
-(gdb) break dbgtypes.dx:107
+(gdb) break dbgtypes.dx:110
 (gdb) run
 (gdb) deox-locals
 s = "h\u{E9}llo\n\"q\""
@@ -62,14 +62,14 @@ label = Label("tag")
 nothing = Empty
 p = Point{x: 3, y: 4}
 pair = (7, "seven")
-shared = ref Point{x: 5, y: 6} (count 2)
+counted = ref Point{x: 5, y: 6} (count 3)
 node = ref Node{value: 9, next: None} (count 1)
 c = chan(len 2, cap 4)
 f = fn main.double
 add = <closure 1>
 dur = 1m30.5s
 date = 1970-01-02T02:01:01+01:00
-speed = 2.5 m/s
+speed = 2.5 meter/second
 letter = 'x'
 ```
 
