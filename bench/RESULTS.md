@@ -31,7 +31,11 @@ gzipped:
 
 The host is the part #1810 adds to a browser without JSPI: stripped,
 it is 30,490 bytes, 7,948 gzipped, against the Asyncify-only host's
-27,815 and 7,321, so 627 bytes of the uibench page's growth. The rest,
+27,815 and 7,321, so 627 bytes of the uibench page's growth. A browser
+with JSPI downloads that same host where it had the JSPI host before
+#1810, 29,377 bytes stripped and 7,647 gzipped (at cf86f1619's first
+parent): +1,113 and +301, `runPicked` and `hasJSPI` with what later PRs
+changed in the host. The rest,
 and the modules' own growth, came with the PRs merged between #1560 and
 4816e79e2; this entry does not separate them. The budgets are CI's
 figures times 1.01, rounded up to the hundred: 110,900, 133,300, 72,100
