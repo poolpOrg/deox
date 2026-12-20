@@ -144,19 +144,43 @@ func TestSecretOps(t *testing.T) {
 // expensive arms, with loaded arms, a table lookup that reads every
 // entry, and a swap. None has a loop, so that every conditional branch
 // in the code made of them is one the compiler made of a mask. For the
-// C backend each is @export("ct_NAME"), which it would otherwise inline
-// and fold the arguments of; the LLVM backend keeps an exported
-// function in C, so there they are plain, and the test makes them
-// external in the IR.
+// C backend each is @noinline, called by an @export("ct_NAME") wrapper
+// of public values, without which it would be inlined and its
+// arguments folded; the LLVM backend keeps an exported function in C,
+// so there they are plain, and the test makes them external in the IR.
 func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	var b strings.Builder
 	var names []string
 	fn := func(name, params, result, body string) {
-		attr := ""
-		if export {
-			attr = fmt.Sprintf("@export(\"ct_%s\") ", name)
+		if !export {
+			fmt.Fprintf(&b, "fn %s(%s) -> %s {\n%s}\n", name, params, result, body)
+			names = append(names, name)
+			return
 		}
-		fmt.Fprintf(&b, "%sfn %s(%s) -> %s {\n%s}\n", attr, name, params, result, body)
+		// For C, the function is kept whole and out of line by an
+		// exported wrapper of public values, which calls it with what C
+		// gives it: a Secret of a number crosses to C only declassified
+		// (#1793), so the wrapper classifies what C passes and
+		// declassifies what it returns, and the test reads the secret
+		// function's own body, not the wrapper's.
+		fmt.Fprintf(&b, "@noinline fn %s(%s) -> %s {\n%s}\n", name, params, result, body)
+		var pub, args []string
+		for _, p := range splitParams(params) {
+			n, ty, _ := strings.Cut(p, ": ")
+			if m := secretScalar.FindStringSubmatch(ty); m != nil {
+				pub = append(pub, n+": "+m[1])
+				args = append(args, n+" as "+ty)
+			} else {
+				pub = append(pub, p)
+				args = append(args, n)
+			}
+		}
+		call := fmt.Sprintf("%s(%s)", name, strings.Join(args, ", "))
+		res := result
+		if m := secretScalar.FindStringSubmatch(result); m != nil {
+			res, call = m[1], "declassify("+call+")"
+		}
+		fmt.Fprintf(&b, "@export(\"ct_%s\") fn %s_pub(%s) -> %s => %s\n", name, name, strings.Join(pub, ", "), res, call)
 		names = append(names, name)
 	}
 	for _, c := range []struct{ name, ty, op string }{
@@ -259,6 +283,30 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 		"    let m = a < b\n    return Simd[Secret[u32], 8].wrapping_add(x, Simd[Secret[u32], 8].splat((m & p) | (~m & q)))\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
+}
+
+// secretScalar matches a Secret of a number, the type a C crossing
+// declassifies (#1793).
+var secretScalar = regexp.MustCompile(`^Secret\[(\w+)\]$`)
+
+// splitParams splits a parameter list at its top-level commas.
+func splitParams(params string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i, r := range params {
+		switch r {
+		case '[', '(':
+			depth++
+		case ']', ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(params[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return append(out, strings.TrimSpace(params[start:]))
 }
 
 // secretSelectProbe is C that every compiler at -O2 makes a select or a
@@ -446,7 +494,7 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var cFuncs []string
 		for _, n := range cNames {
-			cFuncs = append(cFuncs, "dxe_main_f_"+n+"_sb") // the body behind the scrub's entry (scrub.go), which the exported ct_ name reaches through
+			cFuncs = append(cFuncs, "dxe_main_f_"+n+"_sb") // the body behind the scrub's entry (scrub.go), which the exported ct_ wrapper calls
 		}
 		llSrc, llNames := secretSelectSource(t, false)
 		_, ll, err := GenerateLLVM(check(llSrc))
