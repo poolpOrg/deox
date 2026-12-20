@@ -38,7 +38,8 @@ import (
 // builtins it does not count (the wipe's explicit_bzero or memset, the
 // constant-time helpers) are the C library's and the runtime's, small
 // and without calls of their own, and left to the slack's margin, the
-// room the test logs.
+// room the test logs. Each build is a subtest, named for it, and the
+// builds run in parallel.
 func TestScrubLeanFrames(t *testing.T) {
 	needCC(t)
 	h, _ := Runtime()
@@ -52,6 +53,7 @@ func TestScrubLeanFrames(t *testing.T) {
 	}
 	_, clangErr := exec.LookPath("clang")
 	type build struct {
+		name    string // the subtest's
 		target  string // "" for the host
 		backend string
 		flag    string
@@ -64,180 +66,230 @@ func TestScrubLeanFrames(t *testing.T) {
 	if runtime.GOARCH == "amd64" || runtime.GOOS == "darwin" {
 		hostRed = 128
 	}
+	// The host's C builds compile with the C compiler deox build takes,
+	// CC or cc; every other build compiles with clang, whatever CC is.
 	builds := []build{
-		{"", "c", "", hostRed, false},
-		{"", "c", "-DDX_NO_STACK_ADDRESS", hostRed, false},
-		{"", "llvm", "", hostRed, false},
-		{"linux/arm64", "llvm", "", 0, false},
-		{"none/riscv32", "c", "", 0, true},
-		{"none-cortexm33/arm", "c", "", 0, true},
+		{"host-c", "", "c", "", hostRed, false},
+		{"host-c-no-stack-address", "", "c", "-DDX_NO_STACK_ADDRESS", hostRed, false},
+		{"host-llvm", "", "llvm", "", hostRed, false},
+		{"linux-arm64-llvm", "linux/arm64", "llvm", "", 0, false},
+		{"riscv32-c-freestanding", "none/riscv32", "c", "", 0, true},
+		{"cortexm33-c-freestanding", "none-cortexm33/arm", "c", "", 0, true},
 	}
-	least, leastAt := slack, ""
-	for _, file := range []string{"testdata/pubkey.dx", "testdata/scrublean.dx"} {
+	programs := []string{"testdata/pubkey.dx", "testdata/scrublean.dx"}
+	srcs := map[string][]byte{}
+	for _, file := range programs {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, b := range builds {
-			if b.free && file != "testdata/scrublean.dx" {
-				continue
-			}
-			if (b.backend == "llvm" || b.free) && clangErr != nil {
-				t.Logf("%s %s: no clang, not measured", file, b.target)
-				continue
-			}
-			cfg := checker.Config{StdRoot: "../../std"}
-			if b.target != "" {
-				tg, err := target.Parse(b.target)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if (b.backend == "llvm" || b.free) && !clangTargets(tg.Triple()) {
-					// Apple's clang has no RISC-V backend (#1822): the
-					// build is the cross target's, not this host's. On
-					// any other host a clang without it is a CI that
-					// would stop measuring the row unseen.
-					if runtime.GOOS != "darwin" {
-						t.Errorf("%s %s: this clang cannot build for %s", file, b.target, tg.Triple())
-					} else {
-						t.Logf("%s %s: this clang cannot build for %s (Apple's has no backend for it), not measured", file, b.target, tg.Triple())
-					}
+		srcs[file] = src
+	}
+	// The least room left under the slack at -O0, over every build,
+	// logged once they have all run.
+	var leastMu sync.Mutex
+	least, leastAt := slack, ""
+	t.Cleanup(func() {
+		t.Logf("the least room left under the slack at -O0: %d bytes, %s", least, leastAt)
+	})
+	// Each build is a subtest of its own, the builds in parallel: each
+	// fails by itself, under its name, and the log times each.
+	for _, b := range builds {
+		t.Run(b.name, func(t *testing.T) {
+			t.Parallel()
+			logged := map[string]bool{}
+			for _, file := range programs {
+				src := srcs[file]
+				var err error
+				if b.free && file != "testdata/scrublean.dx" {
 					continue
 				}
-				cfg.Target = tg
-			}
-			info, errs := checker.Check(cfg, file, src)
-			if len(errs) > 0 {
-				t.Fatalf("%s %s: %v", file, b.target, errs[0])
-			}
-			leans := map[string]int{}
-			var graphOf func() map[string][]string
-			scrubLeanSink = func(name string, total int, graph func() map[string][]string) {
-				leans[name], graphOf = total, graph
-			}
-			var c, ll string
-			if b.backend == "c" {
-				c, err = Generate(info)
-			} else {
-				c, ll, err = GenerateLLVM(info)
-			}
-			scrubLeanSink = nil
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(leans) == 0 {
-				t.Errorf("%s %s %s: no body goes without a mark", file, b.target, b.backend)
-				continue
-			}
-			// Every function scrubLean walked under them, a secret's or
-			// not, with what it calls.
-			graph := graphOf()
-			for _, level := range []string{"-O0", "-O2"} {
-				where := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s", file, b.target, b.backend, level, b.flag)), " ")
-				dir := t.TempDir()
-				files := map[string]string{"deox.h": h, "prog.c": c}
-				compiler, unit := target.HostCCEnv(target.OnPath), "prog.c"
-				args := append([]string{"-std=gnu11", level, "-fstack-usage", "-Wno-unused", "-Wno-parentheses-equality", "-I", dir}, AsmFlags(info.Target, c)...)
-				if b.flag != "" {
-					args = append(args, b.flag)
+				if (b.backend == "llvm" || b.free) && clangErr != nil {
+					t.Logf("%s %s: no clang, not measured", file, b.target)
+					continue
 				}
-				if b.free {
-					// As deox build does for a target of no OS
-					// (cmd/deox/freecmd.go): only the compiler's headers.
-					fh, _ := FreestandingRuntime()
-					files["deox.h"] = fh
-					inc, err := exec.Command("clang", "--target="+info.Target.Triple(), "-print-file-name=include").Output()
+				cfg := checker.Config{StdRoot: "../../std"}
+				if b.target != "" {
+					tg, err := target.Parse(b.target)
 					if err != nil {
 						t.Fatal(err)
 					}
-					compiler = "clang"
-					args = append(append([]string{"--target=" + info.Target.Triple(), "-nostdinc", "-isystem", strings.TrimSpace(string(inc))}, args...), info.Target.CFlags()...)
-				}
-				if ll != "" {
-					files["prog.ll"] = ll
-					compiler, unit = "clang", "prog.ll"
-					args = []string{level, "-fstack-usage", "-Wno-override-module"}
-					if b.target != "" {
-						// The IR names no triple: without this, clang
-						// builds it for the host, and the aarch64 pad's
-						// asm is assembled as x86-64's (#1496).
-						args = append(args, "--target="+info.Target.Triple())
+					if (b.backend == "llvm" || b.free) && !clangTargets(tg.Triple()) {
+						// Apple's clang has no RISC-V backend (#1822): the
+						// build is the cross target's, not this host's. On
+						// any other host a clang without it is a CI that
+						// would stop measuring the row unseen.
+						if runtime.GOOS != "darwin" {
+							t.Errorf("%s %s: this clang cannot build for %s", file, b.target, tg.Triple())
+						} else {
+							t.Logf("%s %s: this clang cannot build for %s (Apple's has no backend for it), not measured", file, b.target, tg.Triple())
+						}
+						continue
 					}
+					cfg.Target = tg
 				}
-				for name, content := range files {
-					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-						t.Fatal(err)
+				info, errs := checker.Check(cfg, file, src)
+				if len(errs) > 0 {
+					t.Fatalf("%s %s: %v", file, b.target, errs[0])
+				}
+				leans := map[string]int{}
+				var graphOf func() map[string][]string
+				// The sink is the package's: one generation at a time
+				// tells it, the builds' compilations in parallel after.
+				var c, ll string
+				func() {
+					scrubLeanMu.Lock()
+					defer scrubLeanMu.Unlock()
+					scrubLeanSink = func(name string, total int, graph func() map[string][]string) {
+						leans[name], graphOf = total, graph
 					}
-				}
-				cmd := exec.Command(compiler, append(args, "-c", unit, "-o", "prog.o")...)
-				cmd.Dir = dir
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("%s: %s: %v\n%s", where, compiler, err, out)
-				}
-				su, err := os.ReadFile(filepath.Join(dir, "prog.su"))
+					defer func() { scrubLeanSink = nil }()
+					if b.backend == "c" {
+						c, err = Generate(info)
+					} else {
+						c, ll, err = GenerateLLVM(info)
+					}
+				}()
 				if err != nil {
 					t.Fatal(err)
 				}
-				// file:line:col:function<TAB>bytes<TAB>kind; the IR's
-				// functions are ll_ and the C name.
-				frames := map[string]int{}
-				for _, line := range strings.Split(string(su), "\n") {
-					fields := strings.Split(line, "\t")
-					if len(fields) < 2 {
-						continue
-					}
-					name := strings.TrimPrefix(fields[0][strings.LastIndexByte(fields[0], ':')+1:], "ll_")
-					frames[name], _ = strconv.Atoi(fields[1])
+				if len(leans) == 0 {
+					t.Errorf("%s %s %s: no body goes without a mark", file, b.target, b.backend)
+					continue
 				}
-				// A body behind an entry is NAME_sb, where the runtime
-				// has one (the freestanding one); a callee the compiler
-				// inlined has no line, its frame in its caller's.
-				frame := func(name string) (int, bool) {
-					if n, ok := frames[name+"_sb"]; ok {
-						return n, true
+				// Every function scrubLean walked under them, a secret's or
+				// not, with what it calls.
+				graph := graphOf()
+				for _, level := range []string{"-O0", "-O2"} {
+					where := strings.Join(strings.Fields(fmt.Sprintf("%s %s %s %s %s", file, b.target, b.backend, level, b.flag)), " ")
+					dir := t.TempDir()
+					files := map[string]string{"deox.h": h, "prog.c": c}
+					compiler, unit := target.HostCCEnv(target.OnPath), "prog.c"
+					args := append([]string{"-std=gnu11", level, "-fstack-usage", "-Wno-unused", "-Wno-parentheses-equality", "-I", dir}, AsmFlags(info.Target, c)...)
+					if b.flag != "" {
+						args = append(args, b.flag)
 					}
-					n, ok := frames[name]
-					return n, ok
-				}
-				var chain func(name string, depth int) int
-				chain = func(name string, depth int) int {
-					deepest := 0
-					if depth < 64 {
-						for _, c := range graph[name] {
-							deepest = max(deepest, chain(c, depth+1))
+					if b.free {
+						// As deox build does for a target of no OS
+						// (cmd/deox/freecmd.go): only the compiler's headers.
+						fh, _ := FreestandingRuntime()
+						files["deox.h"] = fh
+						inc, err := exec.Command("clang", "--target="+info.Target.Triple(), "-print-file-name=include").Output()
+						if err != nil {
+							t.Fatal(err)
+						}
+						compiler = "clang"
+						args = append(append([]string{"--target=" + info.Target.Triple(), "-nostdinc", "-isystem", strings.TrimSpace(string(inc))}, args...), info.Target.CFlags()...)
+					}
+					if ll != "" {
+						files["prog.ll"] = ll
+						compiler, unit = "clang", "prog.ll"
+						args = []string{level, "-fstack-usage", "-Wno-override-module"}
+						if b.target != "" {
+							// The IR names no triple: without this, clang
+							// builds it for the host, and the aarch64 pad's
+							// asm is assembled as x86-64's (#1496).
+							args = append(args, "--target="+info.Target.Triple())
 						}
 					}
-					n, _ := frame(name)
-					return n + deepest
-				}
-				times := 2
-				if level == "-O0" {
-					times = 1
-				}
-				seen, longest := 0, 0
-				for name, total := range leans {
-					if _, ok := frame(name); !ok {
-						continue // inlined into a caller, whose mark covers it
+					for name, content := range files {
+						if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+							t.Fatal(err)
+						}
 					}
-					seen++
-					n := chain(name, 0)
-					longest = max(longest, n)
-					if times*n+b.redZone > slack {
-						t.Errorf("%s: %s goes without a mark, estimated at %d bytes, but its chain of frames is %d bytes: %d times that and the red zone of %d is over the slack of %d; mark it (raise what scrubLean counts for it, or lower scrubLeaf)",
-							where, name, total, n, times, b.redZone, slack)
+					// The compiler the build ran, so that a log tells
+					// the builds that read CC from those that do not.
+					if !logged[compiler] {
+						logged[compiler] = true
+						t.Logf("%s: compiled by %s", where, compilerOf(compiler))
 					}
-					if room := slack - n - b.redZone; level == "-O0" && room < least {
-						least, leastAt = room, fmt.Sprintf("%s, %s (chain %d)", where, name, n)
+					cmd := exec.Command(compiler, append(args, "-c", unit, "-o", "prog.o")...)
+					cmd.Dir = dir
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("%s: %s: %v\n%s", where, compiler, err, out)
 					}
-				}
-				t.Logf("%s: %d bodies without a mark measured, the longest chain %d bytes, %d left under the slack", where, seen, longest, slack-longest-b.redZone)
-				if seen == 0 && level == "-O0" {
-					t.Errorf("%s: none of the %d bodies without a mark is in the stack usage file", where, len(leans))
+					su, err := os.ReadFile(filepath.Join(dir, "prog.su"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					// file:line:col:function<TAB>bytes<TAB>kind; the IR's
+					// functions are ll_ and the C name.
+					frames := map[string]int{}
+					for _, line := range strings.Split(string(su), "\n") {
+						fields := strings.Split(line, "\t")
+						if len(fields) < 2 {
+							continue
+						}
+						name := strings.TrimPrefix(fields[0][strings.LastIndexByte(fields[0], ':')+1:], "ll_")
+						frames[name], _ = strconv.Atoi(fields[1])
+					}
+					// A body behind an entry is NAME_sb, where the runtime
+					// has one (the freestanding one); a callee the compiler
+					// inlined has no line, its frame in its caller's.
+					frame := func(name string) (int, bool) {
+						if n, ok := frames[name+"_sb"]; ok {
+							return n, true
+						}
+						n, ok := frames[name]
+						return n, ok
+					}
+					var chain func(name string, depth int) int
+					chain = func(name string, depth int) int {
+						deepest := 0
+						if depth < 64 {
+							for _, c := range graph[name] {
+								deepest = max(deepest, chain(c, depth+1))
+							}
+						}
+						n, _ := frame(name)
+						return n + deepest
+					}
+					times := 2
+					if level == "-O0" {
+						times = 1
+					}
+					seen, longest := 0, 0
+					for name, total := range leans {
+						if _, ok := frame(name); !ok {
+							continue // inlined into a caller, whose mark covers it
+						}
+						seen++
+						n := chain(name, 0)
+						longest = max(longest, n)
+						if times*n+b.redZone > slack {
+							t.Errorf("%s: %s goes without a mark, estimated at %d bytes, but its chain of frames is %d bytes: %d times that and the red zone of %d is over the slack of %d; mark it (raise what scrubLean counts for it, or lower scrubLeaf)",
+								where, name, total, n, times, b.redZone, slack)
+						}
+						leastMu.Lock()
+						if room := slack - n - b.redZone; level == "-O0" && room < least {
+							least, leastAt = room, fmt.Sprintf("%s, %s (chain %d)", where, name, n)
+						}
+						leastMu.Unlock()
+					}
+					t.Logf("%s: %d bodies without a mark measured, the longest chain %d bytes, %d left under the slack", where, seen, longest, slack-longest-b.redZone)
+					if seen == 0 && level == "-O0" {
+						t.Errorf("%s: none of the %d bodies without a mark is in the stack usage file", where, len(leans))
+					}
 				}
 			}
-		}
+		})
 	}
-	t.Logf("the least room left under the slack at -O0: %d bytes, %s", least, leastAt)
+}
+
+// scrubLeanMu holds scrubLeanSink to one generation at a time, for
+// TestScrubLeanFrames's builds, which run in parallel.
+var scrubLeanMu sync.Mutex
+
+// compilerOf names the program a compiler's name runs, its path and the
+// first line of its --version: cc may be gcc or clang.
+func compilerOf(name string) string {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return name + " (not found: " + err.Error() + ")"
+	}
+	out, _ := exec.Command(path, "--version").Output()
+	first, _, _ := strings.Cut(string(out), "\n")
+	return fmt.Sprintf("%s, %s: %s", name, path, strings.TrimSpace(first))
 }
 
 // clangTargets reports whether clang compiles for the triple: a clang

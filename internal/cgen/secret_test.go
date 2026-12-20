@@ -212,6 +212,51 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	}
 	fmt.Fprintf(&b, "let q: u32 = %s\n", modulus[1])
 	fn("mldsa_reduce", "a: Secret[u32]", "Secret[u32]", string(reduction[1])+"\n")
+	// ML-KEM's reduction and compression, of the same shape (#1862):
+	// their bodies as the library has them, its q renamed, as the two
+	// packages' q differ.
+	kem, err := os.ReadFile("../../std/crypto/mlkem/mlkem.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kemReduction := regexp.MustCompile(`(?s)fn reduce_once\(a: Secret\[u16\]\) -> Secret\[u16\] \{\n(.*?)\n\}`).FindSubmatch(kem)
+	kemCompress := regexp.MustCompile(`(?s)fn compress\(x: Secret\[u16\], d: int\) -> Secret\[u16\] \{\n(.*?)\n\}`).FindSubmatch(kem)
+	kemModulus := regexp.MustCompile(`(?m)^let q: u16 = ([0-9]+)$`).FindSubmatch(kem)
+	kemBarrett := regexp.MustCompile(`(?m)^let barrett_multiplier: u64 = ([0-9]+)$`).FindSubmatch(kem)
+	if kemReduction == nil || kemCompress == nil || kemModulus == nil || kemBarrett == nil {
+		t.Fatal("ML-KEM reduction or compression source anchor missing")
+	}
+	kemQ := regexp.MustCompile(`\bq\b`)
+	fmt.Fprintf(&b, "let kem_q: u16 = %s\nlet barrett_multiplier: u64 = %s\n", kemModulus[1], kemBarrett[1])
+	fn("mlkem_reduce", "a: Secret[u16]", "Secret[u16]", kemQ.ReplaceAllString(string(kemReduction[1]), "kem_q")+"\n")
+	// compress's d is public, a constant at every call (du, dv, 1), and
+	// a parameter here would bring the shifts' public range checks: it
+	// is fixed at 10, ML-KEM-768's du.
+	fn("mlkem_compress", "x: Secret[u16]", "Secret[u16]", "    let d: int = 10\n"+kemQ.ReplaceAllString(string(kemCompress[1]), "kem_q")+"\n")
+	// ML-KEM's lanes' reduction (#1862), which cbd, add_to and the
+	// encryption's and decryption's sums take: its body and its helpers'
+	// as lanes.dx has them, @inline with them so that their code is one
+	// body (a function of lanes still carries the prologue's stack
+	// check, which selectsIn knows), on eight lanes, which the C compiler sees as vectors or, with
+	// DX_SIMD_PORTABLE, as eight scalars, each held to the same rule.
+	lanes, err := os.ReadFile("../../std/crypto/mlkem/lanes.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"vadd", "vsub", "lanes_reduce_once"} {
+		m := regexp.MustCompile(`(?s)((?:@[a-z][^\n]*\n)*fn ` + h + `\(.*?\n\}\n)`).FindSubmatch(lanes)
+		if m == nil {
+			t.Fatalf("ML-KEM lanes source anchor %s missing", h)
+		}
+		b.Write(m[1])
+	}
+	fn("mlkem_lanes_reduce", "x: Simd[Secret[u32], 8]", "Simd[Secret[u32], 8]", "    return lanes_reduce_once(x)\n")
+	// The control of the stack-check rule (selectsIn): a function that
+	// takes lanes, so carries the prologue's check, and selects on a
+	// secret comparison's mask, whose select must still be reported
+	// where the barrier is taken away.
+	fn("lanes_control", "x: Simd[Secret[u32], 8], a: Secret[u32], b: Secret[u32], p: Secret[u32], q: Secret[u32]", "Simd[Secret[u32], 8]",
+		"    let m = a < b\n    return Simd[Secret[u32], 8].wrapping_add(x, Simd[Secret[u32], 8].splat((m & p) | (~m & q)))\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -240,6 +285,45 @@ func selectLike(mnemonic string) bool {
 	return false
 }
 
+// funcAsm is the assembly of the function name in asm: from its label to
+// the next function's, or to the end.
+func funcAsm(asm, name string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(asm, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			label := strings.TrimPrefix(strings.TrimSuffix(f[0], ":"), "_")
+			if label == name {
+				in = true
+				continue
+			}
+			if in && !strings.HasPrefix(label, ".L") && !strings.HasPrefix(label, "L") {
+				break
+			}
+		}
+		if in {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
+}
+
+// overflowJumpExempted reports whether fn's assembly in asm has a
+// conditional jump that selectsIn exempts as the stack check's: some
+// select-like jump of fn that the full reader reports and the reader
+// told to report every jump does not, which only a target whose block is
+// the call of dx_stack_overflow alone can make.
+func overflowJumpExempted(asm, fn string) bool {
+	all := 0
+	for _, line := range strings.Split(funcAsm(asm, fn), "\n") {
+		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], ".") && !strings.HasPrefix(f[0], "#") && selectLike(f[0]) {
+			all++
+		}
+	}
+	found, _ := selectsIn(asm, []string{fn})
+	return len(found[fn]) < all
+}
+
 // selectsIn finds, in assembly text, the instructions of each named
 // function that selectLike reports, and which of the functions it saw.
 func selectsIn(asm string, names []string) (map[string][]string, map[string]bool) {
@@ -249,6 +333,32 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 	}
 	found := map[string][]string{}
 	seen := map[string]bool{}
+	// The blocks that report a stack overflow: a jump to one is the
+	// prologue's check of the frame's address against the stack's limit,
+	// public, which a function of lanes carries (#1862), not a select. A
+	// block counts only when its first instruction, past directives and
+	// comments, is the call of dx_stack_overflow: a block that does
+	// anything first, or that a function's code falls into, is not one,
+	// and a jump to it is reported as any other.
+	overflow := map[string]bool{}
+	block, first := "", false
+	for _, line := range strings.Split(asm, "\n") {
+		f := strings.Fields(line)
+		if len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			block, first = strings.TrimSuffix(f[0], ":"), true
+			continue
+		}
+		if !first || len(f) == 0 || strings.HasPrefix(f[0], ".") || strings.HasPrefix(f[0], "#") || strings.HasPrefix(f[0], "//") {
+			continue
+		}
+		first = false
+		switch f[0] {
+		case "call", "callq", "bl", "b", "jmp":
+			if len(f) > 1 && strings.Contains(f[1], "dx_stack_overflow") {
+				overflow[block] = true
+			}
+		}
+	}
 	cur := ""
 	for _, line := range strings.Split(asm, "\n") {
 		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
@@ -277,6 +387,9 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 			continue
 		}
 		if !strings.HasPrefix(f[0], ".") && !strings.HasPrefix(f[0], "#") && !strings.HasPrefix(f[0], "//") && selectLike(f[0]) {
+			if len(f) > 1 && overflow[strings.TrimSuffix(f[len(f)-1], ",")] {
+				continue
+			}
 			found[cur] = append(found[cur], f[0])
 		}
 	}
@@ -369,12 +482,16 @@ func TestSecretNoBranch(t *testing.T) {
 		// Without the scrub's mark, a comparison of two addresses,
 		// which are public, that may compile to a branch (scrub.go).
 		cflags := append([]string{"-std=gnu11", "-O2", "-S", "-o", "-", "-DDX_SCRUB_MARK()=do {} while (0)"}, target.FreestandingFlags(tg)...)
+		// And Simd as scalars, as a target without vectors has it (#1862).
+		portable := append(append([]string{}, cflags...), "-DDX_SIMD_PORTABLE")
 		if gccErr == nil && gccArch == arch {
-			builds = append(builds, build{"gcc", gcc, cflags, "select.c", c, cFuncs})
+			builds = append(builds, build{"gcc", gcc, cflags, "select.c", c, cFuncs},
+				build{"gcc-portable", gcc, portable, "select.c", c, cFuncs})
 		}
 		if clangErr == nil {
 			builds = append(builds,
 				build{"clang", clang, append([]string{"--target=" + triples[arch]}, cflags...), "select.c", c, cFuncs},
+				build{"clang-portable", clang, append([]string{"--target=" + triples[arch]}, portable...), "select.c", c, cFuncs},
 				build{"llvm", clang, []string{"--target=" + triples[arch], "-O2", "-S", "-o", "-", "-Wno-override-module"}, "select.ll", ll, llFuncs})
 		}
 		for _, b := range builds {
@@ -410,6 +527,23 @@ func TestSecretNoBranch(t *testing.T) {
 					control = compile(llBare)
 				} else {
 					control = compile(b.text, "-DDX_CT_NO_BARRIER")
+				}
+				// The stack-check rule hides no select: lanes_control
+				// carries the check, and its select is still reported
+				// without the barrier, by every compiler that makes one.
+				for _, fn := range b.funcs {
+					if !strings.Contains(fn, "lanes_control") {
+						continue
+					}
+					if !strings.Contains(funcAsm(control, fn), "dx_stack_overflow") {
+						t.Errorf("%s carries no stack check: it does not test the rule", fn)
+					}
+					if !overflowJumpExempted(control, fn) {
+						t.Errorf("%s: no jump to a block that is only the call of dx_stack_overflow: the rule exempts nothing here, or its block holds more", fn)
+					}
+					if bare, _ := selectsIn(control, []string{fn}); len(bare) == 0 && !strings.HasPrefix(b.name, "gcc") {
+						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
+					}
 				}
 				if bare, _ := selectsIn(control, b.funcs); len(bare) == 0 {
 					if b.name == "llvm" {
@@ -844,4 +978,30 @@ func TestSecretArrays(t *testing.T) {
 		}
 		run(t, compileLLVM(t, bc, ll))
 	})
+}
+
+// TestSelectsInOverflowRule holds selectsIn's one exemption to what it
+// is (#1862): a conditional jump to a block that is the call of
+// dx_stack_overflow alone is the stack check's, public, and not
+// reported; a jump to a block that does real work before that call, or
+// that code falls into, is reported as any other, on amd64 and arm64.
+func TestSelectsInOverflowRule(t *testing.T) {
+	for _, c := range []struct {
+		name, asm string
+		want      int
+	}{
+		{"amd64, the call alone", "f:\n\tcmpq\t%rbp, %rcx\n\tja\t.LBB0_2\n\taddq\t$1, %rax\n\tretq\n.LBB0_2:\n\t.cfi_offset %rbp, -16\n\tcallq\tdx_stack_overflow@PLT\n", 0},
+		{"amd64, real code before the call", "f:\n\tcmpq\t%rsi, %rdi\n\tja\t.LBB0_2\n\taddq\t$1, %rax\n\tretq\n.LBB0_2:\n\taddq\t%rdx, %rax\n\tcallq\tdx_stack_overflow@PLT\n", 1},
+		{"amd64, a loop that falls into the call", "f:\n.LBB0_1:\n\taddq\t$1, %rax\n\tcmpq\t%rsi, %rax\n\tjb\t.LBB0_1\n\tcallq\tdx_stack_overflow@PLT\n", 1},
+		{"arm64, the call alone", "f:\n\tcmp\tx9, x8\n\tb.hi\t.LBB0_2\n\tadd\tx0, x0, #1\n\tret\n.LBB0_2:\n\tbl\tdx_stack_overflow\n", 0},
+		{"arm64, real code before the call", "f:\n\tcmp\tx1, x0\n\tb.hi\t.LBB0_2\n\tret\n.LBB0_2:\n\tadd\tx0, x0, x2\n\tbl\tdx_stack_overflow\n", 1},
+	} {
+		found, seen := selectsIn(c.asm, []string{"f"})
+		if !seen["f"] {
+			t.Fatalf("%s: f not seen", c.name)
+		}
+		if len(found["f"]) != c.want {
+			t.Errorf("%s: %d jumps reported (%v), want %d", c.name, len(found["f"]), found["f"], c.want)
+		}
+	}
 }

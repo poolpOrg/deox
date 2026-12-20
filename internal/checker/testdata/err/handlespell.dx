@@ -1,0 +1,25 @@
+// The spellings #608 step 12 refuses (part 9c-2, the user's decision of
+// 2026-12-14): `ref mut`, the mutable handle's old spelling, now
+// `shared`; and `weak`, with its upgrade(), whose link is now the
+// handle itself. Each comes with the edit deox fix makes. The
+// immutable `ref T` stays.
+
+struct Node {
+    value: int
+    next: Option[shared Node]
+    back: Option[weak mut Node]  // ERROR "weak handles are removed: write shared"
+    seen: Option[weak Node]      // ERROR "weak handles are removed: write ref"
+}
+
+fn bump(n: ref mut Node) { }  // ERROR "ref mut is spelled shared"
+
+fn main() {
+    let a = ref mut Node{ value: 1, next: None, back: None, seen: None }  // ERROR "ref mut is spelled shared"
+    let b = shared Node{ value: 2, next: None, back: None, seen: None }
+    let w = weak b  // ERROR "weak is removed: use the handle itself"
+    let up = w.upgrade()  // ERROR "upgrade() is removed with weak"
+    let r = ref Node{ value: 3, next: None, back: None, seen: None }
+    discard r.value
+    discard a.value
+    discard up
+}

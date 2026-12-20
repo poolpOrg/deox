@@ -1,4 +1,4 @@
-# 10. Handles: ref, ref mut and weak
+# 10. Handles: ref and shared
 
 One owner per value covers most programs. It does not cover a tree
 whose nodes are shared, a graph, or a child that points back at its
@@ -7,11 +7,9 @@ parent. For those there are counted handles.
 - `ref x` moves `x` into a counted box and gives a `ref T`: a handle to
   an object that will not change. Copying the handle is cheap and makes
   one more owner. The object is freed when the last handle goes.
-- `ref mut x` gives a `ref mut T`: the same, for an object that can be
-  changed through any of its handles.
-- `weak h` gives a handle that does not keep the object alive.
-  `w.upgrade()` returns an `Option`: the object if it is still there,
-  `None` once it is gone.
+- `shared x` gives a `shared T`: the same, for an object that can be
+  changed through any of its handles. A `shared T` stays in the task
+  that made it.
 
 Fields and methods are reached through a handle directly, with no
 dereference to write.
@@ -32,26 +30,23 @@ fn eval(e: ref Expr) -> int {
     }
 }
 
-// A tree of folders: a parent owns its children and a child points back.
-// The way down is ref mut, the way back is weak, so nothing keeps itself alive.
+// A tree of folders: a parent holds its children and a child points back.
+// Both ways are shared handles, so a folder and its parent keep each
+// other alive: the cycle collector frees them once nothing else does.
 struct Folder {
     name: string
-    parent: Option[weak mut Folder]
-    children: List[ref mut Folder]
+    parent: Option[shared Folder]
+    children: List[shared Folder]
 }
 
-fn add_child(parent: ref mut Folder, name: string) -> ref mut Folder {
-    let child = ref mut Folder{ name: name, parent: Some(weak parent), children: [] }
-    parent.children.push(child.copy())
+fn add_child(parent: shared Folder, name: string) -> shared Folder {
+    let child = shared Folder{ name: name, parent: Some(parent), children: [] }
+    parent.children.push(child)
     return child
 }
 
-fn path(f: ref mut Folder) -> string {
-    let up = match f.parent {
-        Some(w) => w.upgrade()
-        None    => None
-    }
-    return match up {
+fn path(f: shared Folder) -> string {
+    return match f.parent {
         Some(p) => f"{path(p)}/{f.name}"
         None    => f.name
     }
@@ -63,15 +58,12 @@ fn main() {
     let product = ref Expr.Mul(left: sum, right: two)  // two is shared by both nodes
     println(f"(2 + 3) * 2 = {eval(product)}")
 
-    let root = ref mut Folder{ name: "root", parent: None, children: [] }
+    let root = shared Folder{ name: "root", parent: None, children: [] }
     let src = add_child(root, "src")
     let std = add_child(src, "std")
-    std.name = "lib"  // assignment through a ref mut
+    std.name = "lib"  // assignment through a shared handle
     println(path(std))
     println(f"{root.children.len()} child, {src.children.len()} grandchild")
-
-    let back = weak std
-    println(if let Some(_) = back.upgrade() { "still there" } else { "gone" })
 }
 ```
 
@@ -79,7 +71,6 @@ fn main() {
 (2 + 3) * 2 = 10
 root/src/lib
 1 child, 1 grandchild
-still there
 ```
 
 ## Reading the example
@@ -91,18 +82,25 @@ handle here because a node is an object that several parents share:
 `two` is one node used by two, and `two.copy()` copies the handle, not
 the node. `match e` on a `ref Expr` looks through the handle.
 
-`Folder` is the classic parent and child shape. The way down is strong
-and the way up is weak. If both were strong the two objects would keep
-each other alive. For `ref mut` the runtime does find and free such
-cycles, but a weak back-pointer says what you mean and costs nothing.
+`Folder` is the classic parent and child shape. The way down and the
+way up are both `shared` handles, so a folder and its parent keep each
+other alive: they form a cycle. The runtime's cycle collector frees it
+once nothing outside holds it: when enough candidates have gathered,
+when the program calls `runtime.collect_cycles()`, or when the task
+ends. So an object in such a cycle is dropped then, not when its last
+outside handle goes. For folders that is fine. When the object's
+`drop` lets go of something at a time that matters, a file or a lock,
+break the cycle by hand (set the back link to `None`) or call
+`runtime.collect_cycles()` where it must be let go.
 
-`std.name = "lib"` assigns through a `ref mut`. Two handles to the same
-object can both do this, so the exclusivity the compiler proves for
-plain values is checked while the program runs: changing an object
-through one handle while a borrow taken through another is still alive
-panics. A `let` of a value read through a handle is a copy from the
-start (`let name = h.name`) and is never in the way; the bindings of a
-`match` and a `for` loop through a handle are borrows, to keep short.
+`std.name = "lib"` assigns through a `shared` handle. Two handles to
+the same object can both do this, so the exclusivity the compiler
+proves for plain values is checked while the program runs: changing an
+object through one handle while a borrow taken through another is
+still alive panics. A `let` of a value read through a handle is a copy
+from the start (`let name = h.name`) and is never in the way; the
+bindings of a `match` and a `for` loop through a handle are borrows, to
+keep short.
 
 ## When to reach for one
 
@@ -112,12 +110,11 @@ Start without. A struct that owns its fields, passed by borrow or
 Use `ref` when several places must hold the same immutable thing: a
 configuration, a parsed tree, a large table shared between tasks.
 
-Use `ref mut` when a thing is changed from several places in one task:
+Use `shared` when a thing is changed from several places in one task:
 nodes of a graph, an environment shared by closures, a cache entry on
-two lists at once.
-
-Use `weak` for the pointer that goes against ownership: to the parent,
-to the previous node, to an observer.
+two lists at once; and for the pointer that goes against ownership, to
+the parent or to the previous node, which the collector frees with its
+cycle.
 
 Between tasks, prefer a channel (next chapter). A `ref` to shareable
 data may cross tasks; mutable state shared between tasks goes in a

@@ -1034,6 +1034,14 @@ func TestPrograms(t *testing.T) {
 			wantPanic: "exclusivity violation",
 		},
 		{
+			// A cycle a weak back link once broke: its drops run at
+			// runtime.collect_cycles() and when the task ends, not when
+			// its last outside handle goes (#608 step 12, part 9c-2).
+			file:    "backlinkdrop.dx",
+			dir:     "testdata",
+			wantOut: "a built\na left, not dropped: 2 live\ndrop a root\ndrop a child\na collected: 0 live\nb built\nb left at the end of main: 2 live\ndrop b root\ndrop b child\n",
+		},
+		{
 			// A let of a trivial aggregate reads its local's place where
 			// it lies when nothing changes it while the let lives, and
 			// copies otherwise: each line what a copy would print
@@ -2129,7 +2137,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "cycles.dx",
-			wantOut: "0\n1225 50\n7\ngone\n51\n",
+			wantOut: "0\n1225 50\n7\nkept 9\n52\n",
 		},
 		{
 			// #608 step 9c: values copied where they are taken.
@@ -2573,6 +2581,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
 		{file: "testdata/listgetinplace.dx", must: true},
+		{file: "testdata/backlinkdrop.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
 		{file: "testdata/ifacedowncast.dx", must: true},

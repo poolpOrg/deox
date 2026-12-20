@@ -1,230 +1,293 @@
-# The Go tests over 3 s on main's CI (run 49419568416, 15 December),
-# which the quick tier skips: they run in the full tier on main.
-# One test a line: PACKAGE TEST SECONDS.
-cmd/deox TestFixCleanTree 497
-cmd/deox TestBackendsAgreeOnExamples 165
-cmd/deox TestFreestanding 128
-cmd/deox TestCrossBuildRuns 112
-cmd/deox TestThreadSanitizerSeesTasks 97
+# The Go tests over 3 s of work in ci.yml's run 50655959188 on e3a92e139,
+# which the quick tier's shares skip: they run in the full tier.
+# One test a line: PACKAGE TEST SECONDS [pr]. SECONDS is its work, the
+# larger of its own time and its leaf subtests' sum; pr marks a test whose
+# own time is at most 3 s (its work is in subtests, most often run in
+# parallel): it ran in the quick tier's shares until the list counted work,
+# and runs on a pull request that changes its package's code, in a quick
+# job of its own (scripts/ci-quick.sh, heavy). Made by scripts/ci-main-report.py.
+cmd/deox TestWindowsStdTests 955
+cmd/deox TestFixCleanTree 770
+cmd/deox TestWindowsExamples 268 pr
+cmd/deox TestAndroidExamples 204 pr
+cmd/deox TestFreestanding 175
+cmd/deox TestBackendsAgreeOnExamples 148
+cmd/deox TestCrossBuildRuns 113
+cmd/deox TestThreadSanitizerSeesTasks 107
+cmd/deox TestCrossObjects 98 pr
+cmd/deox TestWasmExamples 82
 cmd/deox TestCortexMBlink 72
-cmd/deox TestWebJSPIBrowser 70
-cmd/deox TestUIRouteBrowser 64
-cmd/deox TestWeb 60
-cmd/deox TestWasmExamples 56
-cmd/deox TestUIBrowser 56
-cmd/deox TestHostTargetIsIdentical 52
-cmd/deox TestWebBrowser 51
+cmd/deox TestWebJSPIBrowser 67
+cmd/deox TestUIRouteBrowser 58
+cmd/deox TestUIBrowser 57
+cmd/deox TestWebBrowser 55
+cmd/deox TestWeb 52
+cmd/deox TestHostTargetIsIdentical 51
+cmd/deox TestWebJSPI 50
 cmd/deox TestDeadlock 50
-cmd/deox TestParallelUnits 49
-cmd/deox TestUITodoServedBrowser 43
-cmd/deox TestUIOpsBrowser 39
-cmd/deox TestTodoBrowser 38
-cmd/deox TestUIInputsBrowser 37
-cmd/deox TestUIFocusBrowser 35
-cmd/deox TestUILiveBrowser 34
-cmd/deox TestUIEventsBrowser 34
-cmd/deox TestAllocFailure 34
-cmd/deox TestUISVGBrowser 34
-cmd/deox TestUIDropBrowser 34
-cmd/deox TestUIFloodBrowser 34
-cmd/deox TestUIHydrateBrowser 33
-cmd/deox TestUIDefaultsBrowser 33
-cmd/deox TestUILinkBrowser 33
-cmd/deox TestUIBurstBrowser 32
-cmd/deox TestUINestedBrowser 28
+cmd/deox TestUIInputsBrowser 47
+cmd/deox TestUITodoServedBrowser 45
+cmd/deox TestTodoBrowser 44
+cmd/deox TestParallelUnits 43
+cmd/deox TestUILinkBrowser 43
+cmd/deox TestUIOpsBrowser 43
+cmd/deox TestUIOrderBrowser 41
+cmd/deox TestCWords 40
+cmd/deox TestWebSocketBrowser 39
+cmd/deox TestUIDropBrowser 38
+cmd/deox TestUIEventsBrowser 38
+cmd/deox TestUIHydrateBrowser 38
+cmd/deox TestUIDefaultsBrowser 37
+cmd/deox TestUIFocusBrowser 37
+cmd/deox TestUISVGBrowser 36
+cmd/deox TestUILiveBrowser 36
+cmd/deox TestUIFloodBrowser 35
+cmd/deox TestUIBurstBrowser 35
+cmd/deox TestWasmTasks 32
+cmd/deox TestSimStdNet 31 pr
+cmd/deox TestAllocFailure 31
+cmd/deox TestWebPageLoadsItsJS 30
+cmd/deox TestWebSocket 29
+cmd/deox TestReproducibleBuilds 29 pr
+cmd/deox TestOptionOrder 29
 cmd/deox TestWasmTests 26
-cmd/deox TestCWords 26
-cmd/deox TestWebSocket 25
-cmd/deox TestWebJSPI 23
-cmd/deox TestWasmTasks 23
-cmd/deox TestCoverLLVMBuild 22
-cmd/deox TestUIBench 21
-cmd/deox TestUnusedTablesAreDropped 20
-cmd/deox TestOptionOrder 20
-cmd/deox TestFreeAsm 20
-cmd/deox TestHandoffStress 20
-cmd/deox TestRV32VirtBlink 18
-cmd/deox TestBuildCover 18
+cmd/deox TestCShared 25 pr
+cmd/deox TestBoot 24
+cmd/deox TestWebPageBudget 24
+cmd/deox TestWasmPageNoPrintf 23
+cmd/deox TestUIBench 22
+cmd/deox TestJupyter 21
+cmd/deox TestCoverLLVMBuild 20
+cmd/deox TestHandoffStress 19
+cmd/deox TestUINestedBrowser 19
+cmd/deox TestWebJSComments 19
+cmd/deox TestStreamNamedFields 19
+cmd/deox TestBackendsAgree 19
+cmd/deox TestRV32VirtBlink 19
 cmd/deox TestWasmSim 18
-cmd/deox TestSchedStatsThreadSanitizer 18
-cmd/deox TestJupyter 17
-cmd/deox TestBoot 17
-cmd/deox TestCacheIsPerTarget 17
-cmd/deox TestWindowsExecutableIsRead 17
+cmd/deox TestUnusedTablesAreDropped 18
+cmd/deox TestSimdWasm 18
+cmd/deox TestFreeAsm 17
+cmd/deox TestBuildCover 16
 cmd/deox TestSimQuic 16
-cmd/deox TestWebPageBudget 16
+cmd/deox TestSchedStatsThreadSanitizer 15
 cmd/deox TestCycleDropPhases 15
-cmd/deox TestWebSocketBrowser 15
-cmd/deox TestWasmPageNoPrintf 15
-cmd/deox TestBackendsAgree 14
-cmd/deox TestLandingPads 12
-cmd/deox TestDebugCache 12
-cmd/deox TestSimdWasm 12
-cmd/deox TestTypedJSON 12
-cmd/deox TestUIOrderBrowser 12
-cmd/deox TestFastCache 12
-cmd/deox TestCPUProfileHotFunction 11
-cmd/deox TestWebPageLoadsItsJS 11
-cmd/deox TestStreamNamedFields 11
-cmd/deox TestUIHydrateBench 11
-cmd/deox TestHTTPSender 11
-cmd/deox TestConstHeap 11
-cmd/deox TestParkDropNative 11
-cmd/deox TestAudit 11
+cmd/deox TestCacheIsPerTarget 15
+cmd/deox TestWindowsGUI 14
+cmd/deox TestFastCache 14
+cmd/deox TestHTTPSender 14
+cmd/deox TestWasmTraceNames 13
+cmd/deox TestWasmTraceFolded 13
+cmd/deox TestParkDropNative 12
+cmd/deox TestCPUProfileHotFunction 12
+cmd/deox TestTwinsKeepTheirNames 12
+cmd/deox TestUIHydrateBench 12
+cmd/deox TestCmdLiteralArguments 12
+cmd/deox TestWindowsExecutableIsRead 11
 cmd/deox TestScrubMarkFollowsTask 11
+cmd/deox TestTypedJSON 11
+cmd/deox TestAudit 11
+cmd/deox TestLandingPads 11
+cmd/deox TestAuditGrants 10
+cmd/deox TestConstHeap 10
 cmd/deox TestBuildValues 10
-cmd/deox TestTestTreeTimes 10
-cmd/deox TestRV32Atomics 9
-cmd/deox TestAuditWeb 9
-cmd/deox TestWindowsGUI 9
+cmd/deox TestFloatTextInBounds 9
+cmd/deox TestSimSqlite 9
 cmd/deox TestValgrindClean 9
-cmd/deox TestTwinsKeepTheirNames 8
-cmd/deox TestSanitizerKnowsTheTaskStacks 8
-cmd/deox TestWasmTraceNames 8
-cmd/deox TestServerSurvivesDescriptorExhaustion 8
+cmd/deox TestDecimalOperatorsPanic 9
+cmd/deox TestSimStdTime 9 pr
+cmd/deox TestHardenedELF 9
+cmd/deox TestAuditWeb 8
+cmd/deox TestUIChildTypeBudget 8
 cmd/deox TestCPUProfileTasks 8
-cmd/deox TestBlockingCallGivesUpItsWorker 8
-cmd/deox TestMakingReentrant 8
-cmd/deox TestArmAtomics 8
-cmd/deox TestVulkan 7
-cmd/deox TestSimSqlite 7
-cmd/deox TestLookupOffTheWorker 7
+cmd/deox TestFastTCC 8
+cmd/deox TestServerSurvivesDescriptorExhaustion 8
+cmd/deox TestReadiedTaskRuns 8
+cmd/deox TestLookupOffTheWorker 8
+cmd/deox TestCArchiveMainThread 8
+cmd/deox TestBlockingCallGivesUpItsWorker 7
+cmd/deox TestSanitizerKnowsTheTaskStacks 7
+cmd/deox TestDebugCache 7
+cmd/deox TestWebModuleFallback 7
 cmd/deox TestPlaygroundPage 7
-cmd/deox TestCmdLiteralArguments 7
+cmd/deox TestRV32Atomics 7
+cmd/deox TestMatchType 7
+cmd/deox TestLLVMBackendIsSanitized 7
+cmd/deox TestVariantsLoops 7
 cmd/deox TestVersion 7
-cmd/deox TestHardenedELF 7
-cmd/deox TestCArchiveMainThread 7
-cmd/deox TestFloatTextInBounds 7
+cmd/deox TestArmAtomics 6
 cmd/deox TestCPUProfileDebugLines 6
-cmd/deox TestReadiedTaskRuns 6
-cmd/deox TestDecimalOperatorsPanic 6
-cmd/deox TestGuestsGoWithTheirThreads 6
+cmd/deox TestScript 6
+cmd/deox TestFuzz 6
+cmd/deox TestTestTreeTimes 6
 cmd/deox TestWebTests 6
-cmd/deox TestWebDriverShared 6
 cmd/deox TestWasm 6
-cmd/deox TestStdPackageInPlace 6
-cmd/deox TestFieldsLoops 6
-cmd/deox TestFastTCC 6
-cmd/deox TestTestTreeNotBuilt 5
+cmd/deox TestTestTree 6
+cmd/deox TestGuestsGoWithTheirThreads 6
+cmd/deox TestWebDriverShared 6
+cmd/deox TestSimRepeats 5
+cmd/deox TestMobileLibrary 5 pr
 cmd/deox TestEnvAndClean 5
-cmd/deox TestWebJSComments 5
 cmd/deox TestLiesAreInvisibleToCallers 5
-cmd/deox TestAuditGrants 5
-cmd/deox TestLLVMBackendIsSanitized 5
-cmd/deox TestVariantsLoops 5
-cmd/deox TestScript 5
-cmd/deox TestMatchType 5
+cmd/deox TestTimeoutsLeaveNothing 5
+cmd/deox TestFieldsLoops 5
+cmd/deox TestLentResult 5
+cmd/deox TestStdPackageInPlace 5
 cmd/deox TestScopePanicJoins 5
-cmd/deox TestFuzz 5
+cmd/deox TestStdJSWebTests 5
 cmd/deox TestWithChoosesFiles 5
-cmd/deox TestTags 5
-cmd/deox TestScriptCache 5
-cmd/deox TestWasmTraceFolded 4
-cmd/deox TestSimNetwork 4
-cmd/deox TestUIChildTypeBudget 4
+cmd/deox TestWasmPanicNamesItself 5
+cmd/deox TestTags 4
 cmd/deox TestCPUProfileForeign 4
-cmd/deox TestVariantTagLoops 4
-cmd/deox TestTrapOperators 4
-cmd/deox TestAsmTrapArm 4
+cmd/deox TestCPULevel 4
+cmd/deox TestVulkan 4
+cmd/deox TestCArchiveRefused 4 pr
 cmd/deox TestStackTrim 4
-cmd/deox TestCloseWakesWaiter 4
-cmd/deox TestPanicTraceMusl 4
-cmd/deox TestEmbed 4
-cmd/deox TestHeapProfile 4
+cmd/deox TestExitWithBusyTasks 4
+cmd/deox TestLinkPkgConfig 4
+cmd/deox TestVariantTagLoops 4
+cmd/deox TestAsmFuncSwitch386 4
 cmd/deox TestESP32Link 4
-cmd/deox TestSimFaults 4
-cmd/deox TestClones 4
+cmd/deox TestTrapOperators 4
 cmd/deox TestExitWritesProfiles 4
-cmd/deox TestWasmSystem 4
-cmd/deox TestRunInPlace 4
-cmd/deox TestLentResult 4
-cmd/deox TestTimeoutsLeaveNothing 4
-cmd/deox TestStringSpecCountsRunes 4
-cmd/deox TestSimRepeats 3
-cmd/deox TestWindowsStdTests 3
-cmd/deox TestCPULevel 3
-cmd/deox TestStdJSWebTests 3
+cmd/deox TestPanicTraceMusl 4
+cmd/deox TestAsmArmThumb 4
+cmd/deox TestEmbed 4
+cmd/deox TestCArchive 4 pr
+cmd/deox TestSimNetwork 4
+cmd/deox TestAsmFast 3
+cmd/deox TestSimFaults 3
+cmd/deox TestTestTreeNotBuilt 3
+cmd/deox TestScriptCache 3
+cmd/deox TestClones 3
+cmd/deox TestRunInPlace 3
+cmd/deox TestLLDBLLVM 3
+cmd/deox TestRun 3
+cmd/deox TestAsmTrapArm 3
 cmd/deox TestWasmSelectWide 3
-cmd/deox TestAsmTrap386 3
-editors TestTreeSitterCorpus 8
-internal/bind TestBind 9
-internal/cgen TestScrubLeanFrames 89
-internal/cgen TestWycheproofPublicKey 57
-internal/cgen TestPublicKeyInterop 51
-internal/cgen TestEvalOrderCompilers 31
-internal/cgen TestArchiveCompression 31
-internal/cgen TestGeneratedCWarnings 25
-internal/cgen TestBoundsProofsDifferential 23
-internal/cgen TestGTKSample 17
-internal/cgen TestLZDecoders 17
-internal/cgen TestCryptoBenchAgrees 17
-internal/cgen TestHTTP3Interop 16
-internal/cgen TestQuicInterop 15
-internal/cgen TestWideKernelsRegisters 14
-internal/cgen TestArchiveBombs 14
-internal/cgen TestHashesInterop 13
-internal/cgen TestWebInterop 10
-internal/cgen TestCompressionInterop 9
-internal/cgen TestSeparateCompilation 8
-internal/cgen TestSystemRootsParse 8
-internal/cgen TestACVP 8
-internal/cgen TestPasswordsInterop 8
+cmd/deox TestWasmSystem 3
+editors TestTreeSitterParserIsCurrent 4
+editors TestTreeSitterParsesTheTree 4
+internal/cgen TestPrograms 975 pr
+internal/cgen TestLLVMBackend 402 pr
+internal/cgen TestScrubLeanFrames 72
+internal/cgen TestWycheproofPublicKey 45
+internal/cgen TestPublicKeyInterop 45
+internal/cgen TestSimdLowerings 41 pr
+internal/cgen TestACVP 37
+internal/cgen TestArchiveCompression 30
+internal/cgen TestEvalOrderCompilers 26
+internal/cgen TestGeneratedCWarnings 24
+internal/cgen TestSecretResultSlot 21 pr
+internal/cgen TestNegativeIndices 21 pr
+internal/cgen TestBoundsProofsDifferential 20
+internal/cgen TestProgramsWithoutInt128 16 pr
+internal/cgen TestLZDecoders 15
+internal/cgen TestDropQueuePanics 14 pr
+internal/cgen TestCryptoBenchAgrees 14
+internal/cgen TestGTKSample 14
+internal/cgen TestHTTP3Interop 13
+internal/cgen TestDropWipesInPlace 13 pr
+internal/cgen TestQuicInterop 13
+internal/cgen TestWideKernelsRegisters 12
+internal/cgen TestSecretFlows 12 pr
+internal/cgen TestHashesInterop 11
+internal/cgen TestArchiveBombs 11
+internal/cgen TestSimdTraps 10 pr
+internal/cgen TestSystemRootsParse 9
+internal/cgen TestSecretLentLets 9 pr
+internal/cgen TestAesGcmTailEdge 9 pr
+internal/cgen TestWebInterop 8
+internal/cgen TestPadAsmAssembles 8 pr
+internal/cgen TestCompressionInterop 7
+internal/cgen TestSeparateCompilation 7
 internal/cgen TestAesGcmHeap 7
-internal/cgen TestLlama 6
-internal/cgen TestCryptoInterop 6
-internal/cgen TestRandSource 6
-internal/cgen TestAesKernelsNoSelect 5
-internal/cgen TestWycheproofChaCha20Counter 5
-internal/cgen TestBigintInterop 5
-internal/cgen TestLeafFrames 5
-internal/cgen TestPublicKeyOpenSSL 5
-internal/cgen TestProtobufTagMistakes 5
-internal/cgen TestWycheproofMLDSA 5
+internal/cgen TestSimdFirstEdge 6 pr
+internal/cgen TestPasswordsInterop 6
+internal/cgen TestAesKernelsNoSelect 6
+internal/cgen TestSecretBoxMoves 6 pr
+internal/cgen TestSecretForeignBoundary 6 pr
+internal/cgen TestSecretMoveLeavesNothing 5 pr
+internal/cgen TestCryptoInterop 5
+internal/cgen TestWycheproofMacs 5 pr
+internal/cgen TestRandSource 5
+internal/cgen TestSecretOwnABI 5 pr
+internal/cgen TestBlake3Interop 5
+internal/cgen TestLlama 5
+internal/cgen TestSecretCellsWiped 5 pr
+internal/cgen TestEvaluationOrder 4 pr
+internal/cgen TestSecretClosureScrubbed 4 pr
+internal/cgen TestSecretByValue 4 pr
+internal/cgen TestLeafFrames 4
+internal/cgen TestPublicKeyOpenSSL 4
+internal/cgen TestWycheproofMLDSA 4
+internal/cgen TestProtobufTagMistakes 4
 internal/cgen TestParquetPyarrow 4
 internal/cgen TestTLSLinkedOnlyWhenImported 4
-internal/cgen TestSqliteProgram 4
-internal/cgen TestStaticData 4
-internal/cgen TestCompressionRejects 4
-internal/cgen TestWycheproofMacs 4
-internal/cgen TestFreestandingMath 3
-internal/checker TestConcurrent 259
-internal/checker TestStdSortsForNone 131
-internal/checker TestErrors 36
-internal/checker TestOK 35
-internal/checker TestCmdLiterals 10
-internal/checker TestCmdShellLint 6
-internal/checker TestCommandLiteralSpelling 5
-internal/checker TestStdCaps 5
-internal/checker TestLiesAgreeWithWritten 4
-internal/format TestRoundTrip 21
-internal/format TestTreeIsFormatted 6
-internal/lsp TestRepositorySources 201
-internal/lsp TestRandomEdits 35
-internal/lsp TestLargeFile 3
-internal/modget TestModAllow 6
-internal/repl TestRunningLeaks 13
-internal/repl TestShown 12
-internal/repl TestJSONSymbolic 12
-internal/repl TestJSON 4
-internal/repl TestSecretFieldIsNotShown 3
-internal/testrun TestCpuKernels 482
-internal/testrun TestCryptoFrames 359
-internal/testrun TestAesGcmFrames 62
-internal/testrun TestAesGcmO2 26
-internal/testrun TestBindNow 23
-internal/testrun TestMLKEMAccumulated 22
-internal/testrun TestDeepDrops 21
-internal/testrun TestSanitizersReachTheIR 20
+internal/cgen TestPadMigration 3 pr
+internal/cgen TestSqliteProgram 3
+internal/cgen TestSecretResultABI 3 pr
+internal/cgen TestBigintInterop 3
+internal/cgen TestWindowsRuntimeWarnings 3
+internal/checker TestRecheckRecordsTheSame 401 pr
+internal/checker TestConcurrent 270
+internal/checker TestStdSortsForNone 183
+internal/checker TestOK 74
+internal/checker TestErrors 46
+internal/checker TestCmdLiterals 28
+internal/checker TestStdCaps 9
+internal/checker TestCmdShellLint 8
+internal/checker TestCommandLiteralSpelling 6
+internal/checker TestLiesAgreeWithWritten 5
+internal/checker TestScopeChecks 4
+internal/checker TestSecrets 4
+internal/checker TestScopedBorrows 4
+internal/checker TestGrants 3 pr
+internal/doc TestCommand 3
+internal/format TestRoundTrip 37
+internal/format TestTreeIsFormatted 7
+internal/lsp TestRepositorySources 226
+internal/lsp TestRandomEdits 58
+internal/lsp TestLargeFile 6
+internal/modget TestModAllow 9
+internal/refeval TestSolutions 41 pr
+internal/repl TestFastPath 56 pr
+internal/repl TestRunning 51 pr
+internal/repl TestJSONSymbolic 20
+internal/repl TestRestart 19 pr
+internal/repl TestRunningLeaks 17
+internal/repl TestShown 17
+internal/repl TestRedefine 11 pr
+internal/repl TestSessions 9 pr
+internal/repl TestJSON 6
+internal/repl TestSecretFieldIsNotShown 5
+internal/repl TestJSONDisplay 4
+internal/testrun TestStdPackagesEffects 1328 pr
+internal/testrun TestStdPackages 1208 pr
+internal/testrun TestCtValgrind 791 pr
+internal/testrun TestCtMsan 593 pr
+internal/testrun TestCpuKernels 405
+internal/testrun TestCryptoFrames 376
+internal/testrun TestConnectionTaskFrames 192
+internal/testrun TestConnectionLifetimeFrames 121
+internal/testrun TestAesGcmFrames 66
+internal/testrun TestAesGcmO2 25
+internal/testrun TestBindNow 25
+internal/testrun TestMLKEMAccumulated 25
+internal/testrun TestDeepDrops 22
+internal/testrun TestSanitizersReachTheIR 18
 internal/testrun TestDropPanics 11
 internal/testrun TestCoverLLVM 10
 internal/testrun TestBenchOptLevel 8
 internal/testrun TestSimDiskFaults 7
-internal/testrun TestCtTest 5
 internal/testrun TestSimLostUpdate 5
+internal/testrun TestCtTest 5
 internal/testrun TestEffectsSanitizer 4
 internal/testrun TestCpuWord 3
-internal/tutorial TestExercises 60
-internal/tutorial TestOutputs 59
-internal/tutorial TestGitRequire 12
-internal/tutorial TestBlocks 9
-tools/frontend TestTreesMatchTheGoParser 27
+internal/tutorial TestExercises 264
+internal/tutorial TestOutputs 256
+internal/tutorial TestBlocks 40
+internal/tutorial TestGitRequire 15
+internal/tutorial TestExerciseChecks 5 pr
+tools/frontend TestTreesMatchTheGoParser 29
+tools/frontend TestFormatMatchesTheGoFormatter 12 pr

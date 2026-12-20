@@ -1,0 +1,32 @@
+// A cycle that a weak back link once broke is a cycle of shared handles
+// now (#608 step 12, part 9c-2): the drops of its objects run when the
+// cycle collector frees it, at runtime.collect_cycles() or when the
+// task ends, not when its last outside handle goes. Both backends give
+// this output (TestLLVMBackend).
+import "runtime"
+
+struct Node {
+    name: string
+    parent: Option[shared Node]
+    children: List[shared Node]
+}
+
+fn (n: own Node) drop() => println(f"drop {n.name}")
+
+// A parent and its child, each holding the other: the tree's last
+// outside handles go when the function returns.
+fn tree(prefix: string) {
+    let root = shared Node{ name: prefix + " root", parent: None, children: [] }
+    let child = shared Node{ name: prefix + " child", parent: Some(root), children: [] }
+    root.children.push(child)
+    println(f"{prefix} built")
+}
+
+fn main() {
+    tree("a")
+    println(f"a left, not dropped: {runtime.live_boxes()} live")
+    runtime.collect_cycles()
+    println(f"a collected: {runtime.live_boxes()} live")
+    tree("b")
+    println(f"b left at the end of main: {runtime.live_boxes()} live")
+}

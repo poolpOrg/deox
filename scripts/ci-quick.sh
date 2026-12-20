@@ -27,6 +27,13 @@
 #                 for ci.yml, fast=true, driver=true or cgen=true for the
 #                 jobs whose tools those that skipped for a tool need,
 #                 which unit then runs again (and only those)
+#   heavy         the slow list's pr tests of the Go packages the change
+#                 touches (as unit takes them: any .go file, test files
+#                 included), in QUICK_SHARD's share (heavy in work, they
+#                 ran in the unit shares until the list counted work)
+#   heavy-any     run=true when heavy has a test to run in some share,
+#                 run=false when none, for ci.yml, without Go: the heavy
+#                 shares set up nothing on a change with no such package
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -48,7 +55,7 @@ elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
 	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
-	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,/^# and each prints/p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
@@ -170,6 +177,8 @@ run() {
 # those run there, after the merge. The quick unit job installs the rest
 # of the owning job's tools first (ci.yml, the needs step: needs below).
 eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
+# secret-scan's tests, which the heavy part leaves to it.
+eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
 # shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
@@ -191,19 +200,43 @@ toolset() {
 	esac
 }
 
+# job_wrap PKG: what the full-tier job that owns PKG runs its tests
+# under (ci.yml), which the run of its edited tests with that job's
+# tools uses too, or they skip there for what the job gives them:
+# internal/cgen's, the C half of backends, runs under xvfb-run -a, the
+# display of the programs that open a window (TestPrograms'
+# gtkwindow.dx, TestGTKSample). The driver's tests start an Xvfb of
+# their own where they need one (webdriver_test.go), on the xvfb its
+# apt list installs, and the fast job has no wrapper. A wrapper
+# ci-quick-test.sh holds to ci.yml's.
+job_wrap() {
+	case "$(toolset "$1")" in
+	cgen) echo "xvfb-run -a" ;;
+	esac
+}
+
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
 # last_skipped is left with the skips, "TestName: reason" a line; each
-# test named in go_test_expect must have passed.
+# test named in go_test_expect must have passed. go_test_wrap, when set,
+# is the command it runs under (job_wrap's).
+ci_test=${QUICK_CI_TEST:-scripts/ci-test.sh}
 go_test() {
-	local kind=$1 allow=$2 log skipped
+	local kind=$1 allow=$2 log skipped wrap=()
 	shift 2
+	read -ra wrap <<< "${go_test_wrap:-}"
+	if [ "${#wrap[@]}" -gt 0 ] && ! command -v "${wrap[0]}" > /dev/null; then
+		echo "$1's job runs its tests under ${wrap[*]}, which is not installed here: its tests are not run as that job runs them" >&2
+		status=1
+		last_skipped=
+		return
+	fi
 	log=$(mktemp)
-	echo "+ go test -v $*" >&2
+	echo "+ ${wrap[*]}${wrap[*]:+ }go test -v $*" >&2
 	# Its output to standard error: the edited part's standard output
 	# is for ci.yml ($GITHUB_OUTPUT).
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" < /dev/null >&2 || status=1
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || status=1
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
@@ -301,6 +334,12 @@ lint() {
 	local go sh dx
 	if grep -qx '.github/workflows/ci.yml' <<< "$changed"; then
 		run apt_lists_agree
+	fi
+	# ci-quick.sh's own test of its edited tests' skips and wrapper
+	# (ci-quick-test.sh), when it, its test or ci.yml (job_wrap's
+	# wrapper) changes.
+	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml' <<< "$changed"; then
+		run scripts/ci-quick-test.sh
 	fi
 	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
 		run wasm_list_agrees
@@ -475,6 +514,82 @@ edited_first() {
 	return 0
 }
 
+# heavy_any: run=true when a package the change touches has a pr test
+# on the slow list (or the module changed: every package, which needs
+# go list), run=false otherwise. heavy's list less its exclusions,
+# which can only make it shorter: a share it says true for may still
+# find nothing of its own, as heavy says.
+heavy_any() {
+	local p
+	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
+		echo run=true
+		return
+	fi
+	for p in $(go_pkgs); do
+		p=${p#./}
+		if awk -v p="$p" '$1 == p && $4 == "pr" { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
+			echo run=true
+			return
+		fi
+	done
+	echo "no package the change touches has a pr test on the slow list: no heavy share runs" >&2
+	echo run=false
+}
+
+# heavy_part: the slow list's pr tests (heavy in work, in subtests, and in
+# the quick shares until the list counted work) of each Go package the
+# change touches (go_pkgs'), run as the shares ran them (-short)
+# but in shares of their own: with QUICK_SHARD=K/N, the K-th of N, the
+# tests dealt by their work, heaviest first, to the least loaded share.
+# A package's tests that secret-scan runs whenever its code changes
+# (internal/cgen's secret and scrub tests) are left to it. Every test
+# named must show that it ran.
+# shellcheck disable=SC2154 # secret_tests is set by the eval of test.sh's above
+heavy_part() {
+	local k=1 n=1 p list mine names w q t
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	# The packages the change touches, as the unit shares take them
+	# (go_pkgs: any of their .go files, test files included, and the
+	# runtime's C for internal/cgen), with pr tests on the list: those
+	# tests ran in the unit shares for such a change before the list
+	# counted work. Less the tests the change edits, which its edited run
+	# runs whole; and less internal/cgen's secret and scrub tests when
+	# secret-scan runs them (its gate: internal/cgen's non-test code or
+	# its runtime changed), and only then.
+	local secret_runs=0 ed
+	if grep -E '^internal/cgen/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' ||
+		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
+		secret_runs=1
+	fi
+	list=$(for p in $(go_pkgs); do
+		p=${p#./}
+		ed=$(edited "$p")
+		awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt |
+			while read -r w q t; do
+				grep -qxF "$t" <<< "$ed" && continue
+				if [ "$secret_runs" = 1 ] && [ "$q" = internal/cgen ] && grep -qE -- "$secret_tests" <<< "$t"; then
+					continue
+				fi
+				echo "$w $q $t"
+			done
+	done |
+		sort -k1,1nr -k3,3 |
+		awk -v n="$n" -v k="$k" '
+			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+			  load[best] += $1; if (best == k) print $2, $3 }')
+	[ -n "$list" ] || { echo "no pr test of a changed package in this share" >&2; return 0; }
+	while read -r p; do
+		names=$(awk -v p="$p" '$1 == p { print $2 }' <<< "$list")
+		mine=$(paste -sd'|' <<< "$names")
+		go_test_expect=$(paste -sd' ' <<< "$names")
+		go_test "heavy, -short" . "./$p" -short -timeout 15m -run "^($mine)\$"
+		go_test_expect=
+	done < <(awk '{ print $1 }' <<< "$list" | sort -u)
+}
+
 unit() {
 	local p mine theirs s std k=1 n=1 fresh=0
 	# The edited part's state, if it was made for this commit, range and
@@ -504,9 +619,10 @@ unit() {
 			# The tests the change edits: whole, and run, not skipped.
 			# 20 minutes, under the job's 35 with the -short run before
 			# it, so a slow one ends in go test's dump and the summary.
-			go_test_expect=${theirs//|/ }
+			# Under the wrapper its job runs them under (job_wrap).
+			go_test_expect=${theirs//|/ } go_test_wrap=$(job_wrap "$p")
 			go_test "edited by this change, with its job's tools" "$(edited_skips "$p")" "$p" -timeout "$(budget_left)" -run "^($theirs)\$"
-			go_test_expect=
+			go_test_expect='' go_test_wrap=''
 		fi
 	done < <(plan)
 	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
@@ -534,12 +650,14 @@ fixtures() {
 case "$part" in
 lint) lint ;;
 unit) unit ;;
+heavy) heavy_part ;;
+heavy-any) heavy_any ;;
 edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, edited, unit, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, heavy, heavy-any, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac

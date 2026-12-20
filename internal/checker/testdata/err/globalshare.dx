@@ -29,7 +29,7 @@ let mut count = 0
 
 let g: shared M = shared M{ n: 1, name: "one task's" }      // ERROR "package-level value g has type shared M, which is not shareable"
 let held: Holder = Holder{ h: shared M{ n: 2, name: "x" } }  // ERROR "package-level value held has type Holder, which is not shareable"
-let boxed: (int, weak mut M) = (1, weak g)                                // ERROR "package-level value boxed has type (int, weak mut M), which is not shareable"
+let boxed: (int, shared M) = (1, g)                                // ERROR "package-level value boxed has type (int, shared M), which is not shareable"
 let iface: Named = M{ n: 3, name: "x" }                       // ERROR "package-level value iface has type Named, which is not shareable"
 let mut names: List[string] = []                                 // ERROR "package-level let mut names has type List[string], which is not trivially copyable"
 let mut later: List[string]                                          // ERROR "package-level let mut later has type List[string], which is not trivially copyable"

@@ -63,7 +63,7 @@ look the same as in Go; a function that changes its argument says
 `mut` and the call says `&x`. A resource, a type with a destructor
 such as a file, has one owner and moves; a function that takes one
 says `own`. When something really has several owners, there are
-counted handles, `ref` and `ref mut`. [Chapter 7](tutorial/07-ownership.md) is the compiler's
+counted handles, `ref` and `shared`. [Chapter 7](tutorial/07-ownership.md) is the compiler's
 side of this.
 
 **There is no nil.** A value that may be

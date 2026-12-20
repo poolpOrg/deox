@@ -19,7 +19,7 @@ printed.
 7. [Ownership, told by the compiler](07-ownership.md)
 8. [Collections, strings and slices](08-collections.md)
 9. [Generics and interfaces](09-generics-and-interfaces.md)
-10. [Handles: ref, ref mut and weak](10-handles.md)
+10. [Handles: ref and shared](10-handles.md)
 11. [Tasks, channels, select and context](11-tasks.md)
 12. [Modules, packages and the tools](12-modules-and-tools.md)
 13. [Calling C](13-calling-c.md)

@@ -59,8 +59,9 @@ This is the central design decision; everything else follows from it.
 Implementation status: the design of this section is #608's. The
 checker and the backends implement it as far as #608's step 11, as
 below: values, `.copy()` and the modes read from bodies, and results
-read from bodies. `ref`, `ref mut` and `weak` are still the earlier
-design's, until step 12. A result that is a part of a parameter is
+read from bodies. Of step 12, `ref mut` and `weak` are refused, with
+the edit `deox fix` makes for each, and the immutable `ref T` stays
+beside `shared T`, as decided on 2026-12-14. A result that is a part of a parameter is
 read from the body with nothing written: a value result is read in
 place, not copied; a slice is returned as `-> []T`, with nothing else
 written; and a resource or a type parameter's result is lent.
@@ -184,8 +185,7 @@ through two. `shared shared T` is refused where it is written, and
 `shared x` of a handle where it is made. A generic function or type
 that writes `shared T` makes one in an instance whose `T` is a handle,
 and that instance is refused where it is made, naming the type
-argument. Until #608 step 12 the compiler spells these `ref ref T` and
-`ref mut ref mut T`.
+argument. The compiler spells these `ref ref T` and `shared shared T`.
 
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
@@ -243,11 +243,16 @@ are released, then their memory. A destructor that keeps a handle to a
 member, in something outside the cycle, keeps that member alive and
 what it reaches; such a member's `drop` has run, and it is not dropped
 a second time: when its last handle goes, its fields are released and
-nothing more. A weak handle to a member reads as gone from the moment
-the collection starts, unless a destructor has kept the member.
+nothing more.
 
 There are no weak handles. A back-pointer is an ordinary `shared T`,
-and the collector reclaims the cycle it makes.
+and the collector reclaims the cycle it makes: when its candidates
+pass the collector's threshold, at `runtime.collect_cycles()`, or when
+the task ends. The `drop` of an object in the cycle runs then, not when
+its last handle from outside the cycle goes. Where a `drop` lets go of
+something at a time that matters, a file or a lock, the program breaks
+the cycle itself (a back link set to `None`) or calls
+`runtime.collect_cycles()` at that point.
 
 Model: Nim ORC for the collector, Swift for copy-on-write values.
 
@@ -665,7 +670,7 @@ if the variable outside had changed: a closure that outlives the call
 changes its copy of a variable, and the code outside reads that
 variable after the closure is made, not inside another closure (#1416).
 The message names the three ways out: pass the closure where it is
-called, to a borrowed `fn` parameter; keep the state in a `ref mut`
+called, to a borrowed `fn` parameter; keep the state in a `shared`
 value both read; or have the closure return what it computes.
 
 #### Iteration
@@ -5272,7 +5277,6 @@ are deox tested without SDL and whose frames CI checks by their
 pixels, headless and in a Cocoa window (docs/games.md).
 A callback that needs a context gets it as C's `user_data`, an
 `ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `shared T`
-(a `ref mut T` until #608 step 12)
 in a process-wide table and `h.ptr()` is the handle's number as a void
 pointer, never an address. `Handle[T].get(p)` returns another count
 of the value, and panics when the handle was released, when it was made
@@ -5508,7 +5512,7 @@ later steps.
   live flag, statement temporaries are dropped at the end of the
   statement or on the path that leaves it early (`return`, `?`,
   `break`, `continue`), every scope exit drops the bindings of the
-  scopes it leaves, and a borrow through a `ref mut` handle counts
+  scopes it leaves, and a borrow through a `shared` handle counts
   itself in the box for its scope while a modification through one
   checks that none is live (§2.9). Every alloca of a function is a
   slot of one frame, reused once its statement or scope is over, and
@@ -5529,8 +5533,8 @@ later steps.
   globals, closures and their captures,
   channels, `select`, `onexit` and `onerror`, `with`, `for` over
   slices, lists, channels and
-  iterators, labelled jumps, interfaces and dynamic dispatch, `ref`,
-  `ref mut` and `weak` handles with `upgrade`, reading, matching,
+  iterators, labelled jumps, interfaces and dynamic dispatch, `ref`
+  and `shared` handles, reading, matching,
   calling and assigning through them, raw pointers, C function
   pointers and functions handed to C as callbacks, calls into generic
   C instances and calls from them back into IR, cleanup on panic, and
@@ -5545,9 +5549,8 @@ later steps.
   literals). Anything the backend finds it does
   not cover reports itself as unsupported rather than miscompiling. The IR is compiled by clang
   (`$DEOX_CLANG`, else `clang`), which must speak opaque pointers
-  (15 or later). Until #608 steps 10 and 12 the backend, as the
-  checker, has `own` parameters and the `ref`, `ref mut` and `weak`
-  handles named here, where the design has inferred moves and `shared T`.
+  (15 or later). The backend, as the checker, has the `ref T` and
+  `shared T` handles named here (#608 step 12).
 - **The driver** (`cmd/deox`). `deox help` lists the commands and
 
   `deox help COMMAND`, or `-h` after any command, its flags; the list
@@ -6439,7 +6442,7 @@ for any other value.
 Implementation status: in, in both backends. A default is zero bits
 where zero bits are it, which a `memset` writes: the numbers, `bool`,
 `rune`, a collection, a raw pointer, and an `Option` whose `None` is a
-null pointer (of a `ref`, a `weak`, a channel or an arena pointer).
+null pointer (of a `ref`, a `shared`, a channel or an arena pointer).
 Where they are not, a string and an `Option` with a tag (whose `None`
 is not variant 0), the default is written member by member, at any
 depth of fields, tuple members and array elements, an array's in a

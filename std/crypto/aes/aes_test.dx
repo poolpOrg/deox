@@ -397,6 +397,13 @@ fn encrypt_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     return Ok
 }
 
+// One size of key stands for the three here: a block is encrypted or
+// decrypted by the same loop over c.rounds whatever the size, the key
+// entering only as round keys it XORs and transforms, never as a branch
+// or an index, and the count, 10, 12 or 14, is the key's length, public.
+// What differs by size is the key schedule, which a test of each size
+// times: new_…_128 and new_…_192 below, and, at 32 bytes, encrypt's
+// test above and this one.
 @ct_test(32)
 fn decrypt_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     let c = new(key)?

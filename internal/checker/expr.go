@@ -1152,6 +1152,9 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		c.hosted(e.At, "a channel")
 		return c.chanExpr(e)
 	case *ast.RefExpr:
+		if e.Mut && !e.Shared {
+			c.refuseRefMut(e.At)
+		}
 		var elem types.Type
 		if r, ok := want.(*types.Ref); ok {
 			elem = r.Elem
@@ -1184,16 +1187,20 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		}
 		return &operand{mode: value, typ: &types.Ref{Mut: e.Mut, Elem: t}, pos: e.At}
 	case *ast.WeakExpr:
-		x := c.valueExpr(e.X, nil, "weak")
-		if x.mode == invalid {
-			return x
+		// Refused (handlespell.go), and read as the handle itself.
+		x := c.expr(e.X, want)
+		if x.mode != invalid {
+			c.refuseWeakExpr(e, x)
+			if immutableRef(x.typ) {
+				// Read as the x.copy() the fix writes: x stays usable,
+				// and no "x was moved" joins the refusal.
+				if x.v != nil {
+					c.checkNotMoved(x.v, x.pos)
+				}
+				return &operand{mode: value, typ: x.typ, pos: e.At}
+			}
 		}
-		r, ok := x.typ.(*types.Ref)
-		if !ok {
-			c.errorf(e.At, "weak needs a ref, not %s", x.typ)
-			return c.invalidOp(e.At)
-		}
-		return &operand{mode: value, typ: &types.Weak{Mut: r.Mut, Elem: r.Elem}, pos: e.At}
+		return x
 	case *ast.TypeExpr:
 		return &operand{mode: typexpr, typ: c.typeOf(e.T, c.fn.scope), pos: e.Pos()}
 	}
@@ -2912,7 +2919,10 @@ func (c *Checker) builtinMethod(t types.Type, name string) string {
 	case "copy":
 		return "copy"
 	case "upgrade":
-		if _, ok := t.(*types.Weak); ok {
+		// Refused with weak (handlespell.go): on any handle, so that
+		// a former weak link, now read as one, is told what to write.
+		switch t.(type) {
+		case *types.Weak, *types.Ref:
 			return "upgrade"
 		}
 	case "len":
@@ -4654,8 +4664,16 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		}
 		return &operand{mode: value, typ: recv.typ, pos: e.At}
 	case "upgrade":
-		w := recv.typ.(*types.Weak)
-		return &operand{mode: value, typ: c.optionType.Instantiate([]types.Type{&types.Ref{Mut: w.Mut, Elem: w.Elem}}), pos: e.At}
+		c.refuseUpgrade(e, recv)
+		var elem types.Type
+		mut := false
+		switch w := recv.typ.(type) {
+		case *types.Weak:
+			elem, mut = w.Elem, w.Mut
+		case *types.Ref:
+			elem, mut = w.Elem, w.Mut
+		}
+		return &operand{mode: value, typ: c.optionType.Instantiate([]types.Type{&types.Ref{Mut: mut, Elem: elem}}), pos: e.At}
 	}
 	return c.invalidOp(e.At)
 }

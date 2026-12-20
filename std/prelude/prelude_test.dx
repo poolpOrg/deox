@@ -357,7 +357,7 @@ struct Slot {
     assert((s.held.take() or "none") == "z", "and leaves the new one")
     let h = shared Slot{ held: Some("h"), name: "n", other: "o" }
     let through = h.held.take() or "none"
-    assert(through == "h" && h.held == None, "take through a ref mut handle")
+    assert(through == "h" && h.held == None, "take through a shared handle")
 }
 
 // What copy_within must do, one byte at a time.

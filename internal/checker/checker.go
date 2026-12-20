@@ -1877,6 +1877,9 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		}
 		return tt
 	case *ast.RefType:
+		if t.Mut && !t.Shared {
+			c.refuseRefMut(t.At)
+		}
 		elem := c.typeOf(t.Elem, scope)
 		c.noViewIn(elem, "a counted object", t.Elem.Pos())
 		r := &types.Ref{Mut: t.Mut, Elem: elem}
@@ -1886,7 +1889,10 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 		c.noteRefParam(elem, t.At)
 		return r
 	case *ast.WeakType:
-		return &types.Weak{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
+		// Refused (handlespell.go), and read as the handle it becomes,
+		// so that what follows is checked as the fix will have it.
+		c.refuseWeakType(t)
+		return &types.Ref{Mut: t.Mut, Elem: c.typeOf(t.Elem, scope)}
 	case *ast.ChanType:
 		elem := c.typeOf(t.Elem, scope)
 		c.noViewIn(elem, "a channel", t.Elem.Pos())
