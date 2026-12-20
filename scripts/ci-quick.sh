@@ -23,9 +23,10 @@
 #   fixtures-ok   internal/checker's TestOK, when the front end or std
 #                 changed
 #   fixtures-err  internal/checker's TestErrors, likewise
-#   needs         for ci.yml: fast=true, driver=true, cgen=true for the
-#                 full-tier jobs whose tools this share's edited tests
-#                 need (the unit job installs them first)
+#   edited        the share's edited tests, first, with nothing installed:
+#                 for ci.yml, fast=true, driver=true or cgen=true for the
+#                 jobs whose tools those that skipped for a tool need,
+#                 which unit then runs again (and only those)
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -47,7 +48,7 @@ elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
 	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
-	sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
@@ -194,18 +195,22 @@ toolset() {
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
+# last_skipped is left with the skips, "TestName: reason" a line.
 go_test() {
 	local kind=$1 allow=$2 log skipped
 	shift 2
 	log=$(mktemp)
 	echo "+ go test -v $*" >&2
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" < /dev/null || status=1
+	# Its output to standard error: the edited part's standard output
+	# is for ci.yml ($GITHUB_OUTPUT).
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" < /dev/null >&2 || status=1
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
 	rm -f "$log"
+	last_skipped=$skipped
 	if [ -n "$skipped" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		{
 			echo "Skipped here ($kind), in $1:"
@@ -280,14 +285,39 @@ plan() {
 	done
 }
 
-# needs: what this share's edited tests need installed, for ci.yml's
-# conditional steps: fast=true, driver=true and cgen=true, each when a
-# test the change edits in this share is a package of that job's.
-needs() {
-	local p mine theirs s
-	plan | while IFS=$'\037' read -r p mine theirs s; do
-		[ -n "$theirs" ] && echo "$(toolset "$p")=true"
-	done | sort -u | grep -v '^none='
+# The edited tests' first run, before any tool is installed (the edited
+# part), leaves here which of them skipped for a reason their package's
+# job does not allow, a line each, PKG\037NAME, and "failed" when one
+# failed; unit then runs only those again, after ci.yml has installed
+# their job's tools.
+edited_state=${RUNNER_TEMP:-/tmp}/quick-edited
+
+# edited: the share's edited tests, run first as they are. A test that
+# skips for a reason its package's job allows passes, listed; one that
+# skips for another, a tool missing here, is left for unit to run again
+# with that job's tools, and its job printed for ci.yml's steps:
+# fast=true, driver=true or cgen=true. A test that edits nothing pays
+# nothing more than its own run.
+edited_first() {
+	local p mine theirs s allow line name
+	rm -rf "$edited_state"
+	mkdir -p "$edited_state"
+	: > "$edited_state/retry"
+	while IFS=$'\037' read -r p mine theirs s; do
+		[ -n "$theirs" ] || continue
+		allow=$(edited_skips "$p")
+		go_test "edited by this change, before any install" . "$p" -timeout 20m -run "^($theirs)\$"
+		# The loop is a pipeline's, a subshell: a failure is kept in
+		# a file, for unit to fail the share with.
+		[ "$status" -eq 0 ] || echo failed > "$edited_state/failed"
+		while IFS= read -r line; do
+			[ -n "$line" ] || continue
+			grep -qE -- "$allow" <<< "$line" && continue
+			name=${line%%:*}
+			printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
+			echo "$(toolset "$p")=true"
+		done <<< "$last_skipped"
+	done < <(plan) | sort -u | grep -v '^none='
 	return 0
 }
 
@@ -305,13 +335,23 @@ unit() {
 				go_test "not edited, -short" . "$p" -short -timeout 5m -run "^($mine)\$"
 			fi
 		fi
+		if [ -n "$theirs" ] && [ -d "$edited_state" ]; then
+			# The edited part ran them: again only those that skipped for
+			# a tool, now installed, and none of them may skip but for a
+			# reason their job allows.
+			theirs=$(awk -F'\037' -v p="$p" '$1 == p { print $2 }' "$edited_state/retry" | paste -sd'|')
+		fi
 		if [ -n "$theirs" ]; then
 			# The tests the change edits: whole, and run, not skipped.
 			# 20 minutes, under the job's 35 with the -short run before
 			# it, so a slow one ends in go test's dump and the summary.
-			go_test "edited by this change" "$(edited_skips "$p")" "$p" -timeout 20m -run "^($theirs)\$"
+			go_test "edited by this change, with its job's tools" "$(edited_skips "$p")" "$p" -timeout 20m -run "^($theirs)\$"
 		fi
 	done < <(plan)
+	if [ -f "$edited_state/failed" ]; then
+		echo "an edited test failed in the edited part's run (above, in its step)" >&2
+		status=1
+	fi
 	# This share's std packages: every N-th, from the K-th.
 	std=$(std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n')
 	if [ -n "$std" ]; then
@@ -333,12 +373,12 @@ fixtures() {
 case "$part" in
 lint) lint ;;
 unit) unit ;;
-needs) needs ;;
+edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, unit, needs, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac
