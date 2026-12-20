@@ -804,7 +804,13 @@ interface says; without one, <code>x.name()</code> is "T has no method name". An
 a function that divides keeps a written <code>numeric</code> or <code>field</code> bound:
 <code>/</code> alone asks <code>field</code>, since an integer's <code>/</code> truncates and is no
 inverse of <code>*</code>, so a function meant to divide integers too writes
-<code>numeric</code>, which <code>/</code> takes as each instance's own division. <code>deox explain</code>
+<code>numeric</code>, which <code>/</code> takes as each instance's own division. An integer
+constant beside the operand asks the same: in <code>x / 2</code> on a bare <code>T</code>
+the <code>2</code> asks <code>numeric</code>, which <code>/</code> takes, so no <code>field</code> is inferred and
+each instance divides as its type does:
+<code>fn half[T](x: T) -&gt; T =&gt; x / 2</code> gives 3 for 7 and 3.5 for 7.0 (a
+float constant, <code>x / 0.5</code>, asks <code>floating</code>, whose <code>/</code> is the float's).
+<code>deox explain</code>
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes
 <code>pub</code>.</p>
