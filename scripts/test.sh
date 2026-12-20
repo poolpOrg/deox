@@ -677,6 +677,10 @@ job_crypto_frames() {
 	if [ "$cc" = clang ]; then
 		# With clang as cc, as the C half's clang-as-cc leg ran them
 		# until they were moved here: cc on the PATH is clang, and CC.
+		if ! command -v clang > /dev/null 2>&1; then
+			echo "crypto-frames: $part needs clang, which is not installed" >&2
+			return 1
+		fi
 		local dir
 		dir=$(mktemp -d)
 		# shellcheck disable=SC2064 # the directory is known now
@@ -732,12 +736,12 @@ crypto_frames_share() {
 	esac
 	case "$share" in connections | all)
 		frames_run "crypto-frames-$cc-task" "$allow" TestConnectionTaskFrames "" \
-			./internal/testrun -count=1 -timeout 10m -run '^TestConnectionTaskFrames$' || status=1
+			./internal/testrun -count=1 -timeout 8m -run '^TestConnectionTaskFrames$' || status=1
 		frames_run "crypto-frames-$cc-lifetime" "$allow" TestConnectionLifetimeFrames "" \
-			./internal/testrun -count=1 -timeout 10m -run '^TestConnectionLifetimeFrames$' || status=1
+			./internal/testrun -count=1 -timeout 8m -run '^TestConnectionLifetimeFrames$' || status=1
 		if [ "$cc" = clang ]; then
 			frames_run "crypto-frames-$cc-aesgcm" "$allow" TestAesGcmFrames "" \
-				./internal/testrun -count=1 -timeout 10m -run '^TestAesGcmFrames$' || status=1
+				./internal/testrun -count=1 -timeout 8m -run '^TestAesGcmFrames$' || status=1
 		fi
 		;;
 	esac
