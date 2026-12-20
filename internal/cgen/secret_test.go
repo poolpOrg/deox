@@ -148,7 +148,7 @@ func TestSecretOps(t *testing.T) {
 // and fold the arguments of; the LLVM backend keeps an exported
 // function in C, so there they are plain, and the test makes them
 // external in the IR.
-func secretSelectSource(export bool) (string, []string) {
+func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	var b strings.Builder
 	var names []string
 	fn := func(name, params, result, body string) {
@@ -199,6 +199,19 @@ func secretSelectSource(export bool) (string, []string) {
 	// backends open-code the barrier.
 	fn("barriered", "c: Secret[u64], x: Secret[u64], y: Secret[u64]", "Secret[u64]",
 		"    let k = subtle.barrier(u64.wrapping_sub(0, c & 1))\n    return (k & x) | (~k & y)\n")
+	// Exercise the library's actual reduction body (#1817), not a copy
+	// of its formula that could stay protected while the library changes.
+	src, err := os.ReadFile("../../std/crypto/mldsa/mldsa.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reduction := regexp.MustCompile(`(?s)fn reduce_once\(a: Secret\[u32\]\) -> Secret\[u32\] \{\n(.*?)\n\}`).FindSubmatch(src)
+	modulus := regexp.MustCompile(`(?m)^let q: u32 = ([0-9]+)$`).FindSubmatch(src)
+	if reduction == nil || modulus == nil {
+		t.Fatal("ML-DSA reduction source anchor missing")
+	}
+	fmt.Fprintf(&b, "let q: u32 = %s\n", modulus[1])
+	fn("mldsa_reduce", "a: Secret[u32]", "Secret[u32]", string(reduction[1])+"\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -241,6 +254,10 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
 			// A label, which clang follows with a comment.
 			label := strings.TrimSuffix(f[0], ":")
+			// Native Darwin gcc uses Mach-O's leading underscore.
+			if !want[label] && want[strings.TrimPrefix(label, "_")] {
+				label = strings.TrimPrefix(label, "_")
+			}
 			if want[label] {
 				cur = label
 				seen[label] = true
@@ -309,7 +326,7 @@ func TestSecretNoBranch(t *testing.T) {
 			}
 			return info
 		}
-		cSrc, cNames := secretSelectSource(true)
+		cSrc, cNames := secretSelectSource(t, true)
 		c, err := Generate(check(cSrc))
 		if err != nil {
 			t.Fatal(err)
@@ -318,7 +335,7 @@ func TestSecretNoBranch(t *testing.T) {
 		for _, n := range cNames {
 			cFuncs = append(cFuncs, "dxe_main_f_"+n+"_sb") // the body behind the scrub's entry (scrub.go), which the exported ct_ name reaches through
 		}
-		llSrc, llNames := secretSelectSource(false)
+		llSrc, llNames := secretSelectSource(t, false)
 		_, ll, err := GenerateLLVM(check(llSrc))
 		if err != nil {
 			t.Fatal(err)
