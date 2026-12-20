@@ -229,7 +229,10 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	kemQ := regexp.MustCompile(`\bq\b`)
 	fmt.Fprintf(&b, "let kem_q: u16 = %s\nlet barrett_multiplier: u64 = %s\n", kemModulus[1], kemBarrett[1])
 	fn("mlkem_reduce", "a: Secret[u16]", "Secret[u16]", kemQ.ReplaceAllString(string(kemReduction[1]), "kem_q")+"\n")
-	fn("mlkem_compress", "x: Secret[u16], d: int", "Secret[u16]", kemQ.ReplaceAllString(string(kemCompress[1]), "kem_q")+"\n")
+	// compress's d is public, a constant at every call (du, dv, 1), and
+	// a parameter here would bring the shifts' public range checks: it
+	// is fixed at 10, ML-KEM-768's du.
+	fn("mlkem_compress", "x: Secret[u16]", "Secret[u16]", "    let d: int = 10\n"+kemQ.ReplaceAllString(string(kemCompress[1]), "kem_q")+"\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
