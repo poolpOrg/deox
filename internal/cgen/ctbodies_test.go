@@ -18,7 +18,7 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
-// TestCtBodies holds every timing test of std/crypto to the work it is
+// TestCtBodies holds every timing test of std to the work it is
 // named for (#1896), built as `deox test -ct` builds it, at -O2, with
 // gcc and with clang. A C compiler deletes what a test computes and
 // nothing reads, and the test then times what is left and passes:
@@ -50,7 +50,7 @@ import (
 // what the sink keeps, test by test.
 func TestCtBodies(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds every std/crypto package's tests at -O2 with gcc and with clang")
+		t.Skip("builds every std package's timing tests at -O2 with gcc and with clang")
 	}
 	ccs := ctBodyCompilers(t)
 	// The proof that deletion is real and the sink stops it: the
@@ -111,22 +111,25 @@ func TestCtBodies(t *testing.T) {
 
 // TestCtDifferential is #1896's audit of every timing test of std, run
 // by hand (DEOX_CT_DIFF=1; DEOX_CT_DIFF_PKGS, a pattern, picks packages,
-// and DEOX_CT_DIFF_KEEP, a directory, keeps the objects): each test's code, the bytes of the functions
-// it reaches by calls from where it runs, built without the sink and
-// with it, with gcc and with clang. A test whose code does not change
-// kept its work before; one whose code grows lost what the difference
-// measures, and its readings before the sink timed less than its name.
+// and DEOX_CT_DIFF_KEEP, a directory, keeps the objects): each test built
+// without the sink and with it, with gcc and with clang, and the
+// functions its code holds compared, those it reaches by calls and those
+// inlined with code into them. A test whose functions are the same both
+// ways kept its work before; a function the sink brings back is work the
+// compiler had deleted, and a reading before the sink timed without it.
+// It compares which functions are there, not how much of each, and its
+// sets are noisy (gcc's folding of identical tests, tail calls between
+// neighbours): it is a hint. Code deleted from inside a function that
+// stays, the most common case, shows only in the disassembly, which the
+// kept objects are for: #1896's audit screened every pair's mnemonics.
 func TestCtDifferential(t *testing.T) {
 	if os.Getenv("DEOX_CT_DIFF") != "1" {
 		t.Skip("an audit run by hand: DEOX_CT_DIFF=1")
 	}
 	ccs := ctBodyCompilers(t)
-	type line struct {
-		pkg, test, cc string
-		off, on       uint64
-	}
-	var lines []line
 	only := regexp.MustCompile(os.Getenv("DEOX_CT_DIFF_PKGS")) // all when unset
+	var sb strings.Builder
+	sb.WriteString("| package | test | cc | functions without | with | brought back by the sink | gone with it |\n|---|---|---|---:|---:|---|---|\n")
 	for _, pkg := range ctBodyPackages(t) {
 		if !only.MatchString(pkg) {
 			continue
@@ -135,20 +138,51 @@ func TestCtDifferential(t *testing.T) {
 		for _, cc := range ccs {
 			without, with := ctBodyBuild(t, pkg, cc, info, true), ctBodyBuild(t, pkg, cc, info, false)
 			for _, ct := range info.CtTests {
-				lines = append(lines, line{pkg, ct.Func.Name(), cc, without.testBytes(ct.Func.Name()), with.testBytes(ct.Func.Name())})
+				a, b := without.holds(ct.Func.Name()), with.holds(ct.Func.Name())
+				fmt.Fprintf(&sb, "| %s | `%s` | %s | %d | %d | %s | %s |\n", pkg, ct.Func.Name(), cc, len(a), len(b), ctSetMinus(b, a, with.names), ctSetMinus(a, b, without.names))
 			}
 		}
 	}
-	var sb strings.Builder
-	sb.WriteString("| package | test | cc | bytes without | bytes with | grown |\n|---|---|---|---:|---:|---:|\n")
-	for _, l := range lines {
-		g := ""
-		if l.on != l.off {
-			g = fmt.Sprintf("%+d", int64(l.on)-int64(l.off))
-		}
-		fmt.Fprintf(&sb, "| %s | `%s` | %s | %d | %d | %s |\n", l.pkg, l.test, l.cc, l.off, l.on, g)
-	}
 	t.Log("\n" + sb.String())
+}
+
+// holds are the functions a test's code holds: those reached by calls
+// from where it runs, and those inlined with code into one of them.
+func (o *ctObj) holds(test string) map[string]bool {
+	reach := o.reachable(o.starts(test))
+	out := map[string]bool{}
+	for f := range reach {
+		out[f] = true
+	}
+	for _, in := range o.inl {
+		if len(in.ranges) > 0 && in.ranges[0][1] > in.ranges[0][0] && reach[o.funcAt(in.ranges[0][0])] {
+			out[in.origin] = true
+		}
+	}
+	return out
+}
+
+// ctSetMinus names the functions of a not in b, by source name where the
+// unit's description has one.
+func ctSetMinus(a, b map[string]bool, names ctBodyNames) string {
+	src := map[string]string{}
+	for s, cs := range names {
+		for _, c := range cs {
+			src[c] = s
+		}
+	}
+	var out []string
+	for f := range a {
+		if !b[f] {
+			if s, ok := src[f]; ok {
+				out = append(out, s)
+			} else {
+				out = append(out, f)
+			}
+		}
+	}
+	sort.Strings(out)
+	return strings.Join(out, ", ")
 }
 
 func ctBodyCompilers(t *testing.T) []string {
@@ -168,12 +202,12 @@ func ctBodyCompilers(t *testing.T) []string {
 	return ccs
 }
 
-// ctBodyPackages are std/crypto's packages with timing tests.
+// ctBodyPackages are std's packages with timing tests.
 func ctBodyPackages(t *testing.T) []string {
 	t.Helper()
 	var pkgs []string
 	root := filepath.Join("..", "..", "std")
-	filepath.WalkDir(filepath.Join(root, "crypto"), func(path string, d os.DirEntry, err error) error {
+	filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.dx") {
 			return err
 		}
@@ -313,13 +347,12 @@ func (n ctBodyNames) find(recv, name string) []string {
 	return out
 }
 
-// ctObj is what TestCtBodies reads of an object: its functions' code
-// and sizes, their calls, and the code inlined into them, by C name, a
+// ctObj is what TestCtBodies reads of an object: its functions' code,
+// their calls, and the code inlined into them, by C name, a
 // body behind an entry under its function's name (ctBodyFunc).
 type ctObj struct {
 	names ctBodyNames
 	funcs map[string][][2]uint64 // a function's code, its address ranges
-	size  map[string]uint64      // a function's bytes, entry and body
 	calls []ctCall
 	inl   []ctInl
 }
@@ -390,16 +423,6 @@ func (o *ctObj) reachable(starts []string) map[string]bool {
 		}
 	}
 	return seen
-}
-
-// testBytes are the bytes of the code a test runs: its own and what it
-// calls, with what is inlined into them.
-func (o *ctObj) testBytes(test string) uint64 {
-	var n uint64
-	for f := range o.reachable(o.starts(test)) {
-		n += o.size[f]
-	}
-	return n
 }
 
 // check holds a row: the timed function is in the code the test runs,
@@ -497,7 +520,7 @@ func ctBodyBuild(t *testing.T, pkg, cc string, info *checker.Info, off bool) *ct
 		t.Fatal(err)
 	}
 	defer f.Close()
-	o := &ctObj{names: ctBodyNames{}, funcs: map[string][][2]uint64{}, size: map[string]uint64{}}
+	o := &ctObj{names: ctBodyNames{}, funcs: map[string][][2]uint64{}}
 	s := f.Section(DebugSection)
 	if s == nil {
 		t.Fatalf("%s: no %s section in the object", cc, DebugSection)
@@ -516,12 +539,6 @@ func ctBodyBuild(t *testing.T, pkg, cc string, info *checker.Info, off bool) *ct
 	}
 	for cname, fn := range u.Funcs {
 		o.names[fn.Name] = append(o.names[fn.Name], cname)
-	}
-	syms, _ := f.Symbols()
-	for _, sym := range syms {
-		if elf.ST_TYPE(sym.Info) == elf.STT_FUNC && sym.Size > 0 {
-			o.size[ctBodyFunc(sym.Name)] += sym.Size
-		}
 	}
 	d, err := f.DWARF()
 	if err != nil {
