@@ -581,6 +581,19 @@ passed, the largest |t| 1.89. Statistical passes and assembly
 checks are bounded evidence for these builds and inputs, not a proof
 of constant time on every CPU. CI checks the assembly and functional
 behavior; timing verdicts require a quiet machine.</p>
+<p><em>ML-KEM's reduction (#1862).</em> ML-KEM reduced with the same
+top-bit multiply, and <code>TestSecretNoBranch</code> found Clang, on amd64
+and arm64 and both backends, and GCC on amd64 folding it into a
+select on the secret (<code>cmov</code>, <code>csel</code>), although its timing tests, three of them
+added by #1872 to vary the key, the seed and the message, read
+clean on 2026-12-20. Its scalar <code>reduce_once</code> now takes the barrier
+as ML-DSA's does. That alone stopped the compilers vectorizing the
+per-coefficient loops it sat in and cost up to 16% of encapsulation's
+instructions under LLVM, so those loops, sampling's, <code>add_to</code>, and
+encryption's and decryption's sums, reduce on <code>lanes.dx</code>'s eight
+lanes instead, as the NTT does. The guard reads the lanes'
+reduction too and holds it with vectors and as scalars
+(<code>DX_SIMD_PORTABLE</code>).</p>
 </li>
 <li>
 <p><strong>SLH-DSA (optional).</strong> FIPS 205 over <code>sha3</code> and <code>sha256</code>, the
