@@ -320,7 +320,8 @@ want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
 bad = [n for n in want if quick.get(n) != want[n]]
 for n in bad:
     print(f"ci.yml: the quick job's apt list {n!r} is not its job's: copy it from there", file=sys.stderr)
-# wasm-pr installs the driver's list under the driver's cache name too.
+# A job that installs a list under the driver's cache name installs the
+# driver's list (wasm-pr has a list and a cache name of its own).
 wasm = [st["with"]["packages"].split() for st in jobs.get("wasm-pr", {}).get("steps", [])
         if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "driver"]
 if wasm and wasm[0] != want["driver"]:
@@ -343,6 +344,13 @@ lint() {
 	fi
 	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
 		run wasm_list_agrees
+	fi
+	# scripts/test.sh read to its end, every list and pattern taken
+	# (test.sh dry-run), when anything under scripts/ changes: a broken
+	# quote can leave the file valid shell, which bash -n and ShellCheck
+	# pass, and only running it shows (#1880's apostrophe).
+	if grep -q '^scripts/' <<< "$changed"; then
+		run scripts/test.sh dry-run
 	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then

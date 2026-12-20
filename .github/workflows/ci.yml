@@ -413,7 +413,7 @@ jobs:
           QUICK_SHARD: ${{ matrix.shard }}
 
   secret-scan:
-    name: the secret and scrub tests (gcc and clang)
+    name: the secret and scrub tests (${{ matrix.part }})
     needs: changes
     if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.secret == 'true' }}
     # An exception of the quick tier: a pull request that changes the
@@ -422,7 +422,13 @@ jobs:
     # tests under gcc and under clang as cc (scripts/test.sh,
     # job_secret_scan): a miss there is a secret left in a frame, not an
     # inconvenience (#1762's and #1805's were in body.go). On main they
-    # run in the C half of internal/cgen's job.
+    # run in the C half of internal/cgen's job. Four parts side by side
+    # (SECRET_PART), each asserting what it ran passed: internal/cgen's
+    # and TestAesGcmFrames, under gcc and under clang.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [gcc, gcc-frames, clang, clang-frames]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -438,10 +444,12 @@ jobs:
           packages: gcc clang libssl-dev
       - run: scripts/test.sh ci-job secret-scan 2>&1 | tee test-secret-scan.log
         shell: bash -e -o pipefail {0}
+        env:
+          SECRET_PART: ${{ matrix.part }}
       - if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-secret-scan-log
+          name: test-secret-scan-${{ matrix.part }}-log
           path: test-*.log
           if-no-files-found: ignore
           retention-days: 7
@@ -1858,9 +1866,8 @@ jobs:
   # wait. ui-1 to ui-4, for std/ui's code: its per-feature browser
   # tests, the list's ui, likewise. wasi, for the task runtime's
   # files and std/task: std/task on wasi/wasm32 (std/runtime has no
-  # file for wasi). With
-  # the driver's tools: its apt list (its cache name; keep it as the
-  # driver has it), Node and the wasm toolchain.
+  # file for wasi). With an apt list of its own (below), Node and the
+  # wasm toolchain.
   wasm-pr:
     name: the wasm exceptions (${{ matrix.part }})
     needs: changes
@@ -1878,18 +1885,17 @@ jobs:
       - uses: ./.github/actions/go
         with:
           name: driver
+      # Its own list, under its own cache name: what the web, UI and wasi
+      # tests run (clang and lld for the host, clang-20 with lld-20 and
+      # the wasm32 runtime for the pages, WebKitGTK's WebDriver on Xvfb);
+      # the driver's whole list (cross compilers, qemu and the rest) took
+      # about 80 s of each part to install (#1880's probe). Chromium,
+      # Firefox and their drivers are the runner's own. A test whose tool
+      # is missing here does not pass, and its part fails.
       - uses: ./.github/actions/apt
         with:
-          name: driver
-          packages: >-
-            gcc clang lld gdb lldb valgrind musl-tools
-            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
-            gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
-            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
-            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
-            qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
-            gcc-arm-none-eabi gcc-riscv64-unknown-elf clang-20 lld-20 libclang-rt-20-dev-wasm32
-            webkit2gtk-driver xvfb libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
+          name: wasm-pr
+          packages: gcc clang lld clang-20 lld-20 libclang-rt-20-dev-wasm32 webkit2gtk-driver xvfb
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
