@@ -617,3 +617,31 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
         }
     }
 }
+
+// bounded, the arithmetic on each value RejBoundedPoly keeps for s1 and
+// s2, takes the same time whatever the value (deox test -ct, #1888):
+// which bytes are rejected is public by FIPS 204, the values kept are
+// not. Each byte gives one value below η = 4's limit and one below
+// η = 2's.
+@ct_test(64)
+fn bounded_takes_the_same_time_whatever_the_value(b: string) {
+    let mut acc: Secret[u32] = 0
+    for i in 0..64 as int {
+        let four: Secret[u32] = b[i] as u32 % 9
+        let two: Secret[u32] = b[i] as u32 % 15
+        acc = acc ^ bounded(four, 4) ^ bounded(two, 2)
+    }
+    discard declassify(acc)
+}
+
+// Reading a private key from its expanded bytes takes the same time
+// whatever the key holds (deox test -ct, #1888): the bytes of a key
+// made from the input with ρ fixed, so every one is valid and the
+// classes differ only in K, s1, s2 and t0, which from_expanded decodes
+// and centres. Making the key is in both classes alike.
+@ct_test(2848)
+fn reading_an_expanded_key_takes_the_same_time(b: string) -> ()! {
+    let bytes = timing_key(b).expanded()
+    discard from_expanded[6, 5](bytes)?
+    return Ok
+}

@@ -1,0 +1,14 @@
+// The four-lane squeeze takes the same time whatever the seed it
+// absorbed (deox test -ct, #1888), as sha3's permutation does: mldsa's
+// samplers and mlkem's draw their secret streams through it.
+@ct_test(64)
+fn the_squeeze_takes_the_same_time_whatever_the_seed(b: string) {
+    let mut seed = [64]Secret[u8]{}
+    for i in 0..64 as int { seed[i] = b[i] }
+    let mut idx = [4][2]u8{}
+    for k in 0..4 as int { idx[k][0] = u8.truncate(k) }
+    let mut s = absorb(shake256_rate, seed[..], idx, 2)
+    let mut out = [4][168]Secret[u8]{}
+    s.squeeze(&out)
+    s.squeeze(&out)
+}

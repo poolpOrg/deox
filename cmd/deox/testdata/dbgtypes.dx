@@ -92,7 +92,7 @@ fn values() -> int {
     let counted = ref Point{ x: 5, y: 6 }
     let counted2 = counted.copy()
     let node = shared Node{ value: 9, next: None }
-    let w = weak counted
+    let w = counted.copy()
     let c = chan int(4)
     c <- 11
     c <- 12

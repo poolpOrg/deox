@@ -125,7 +125,7 @@ pub type Secret[T] = T
 
 /// Exchanges the values of two places: `swap(&a, &b)`, two fields,
 /// `swap(&p.left, &p.right)`, or two fields of the object behind a
-/// `ref mut` handle. Nothing is copied or dropped.
+/// `shared` handle. Nothing is copied or dropped.
 @noalloc @nopanic @noblock @realtime @builtin pub fn swap[T](a: mut T, b: mut T)
 
 /// Ends x here: the function that calls drop keeps x no longer, and x
@@ -141,7 +141,7 @@ pub type Secret[T] = T
 
 /// Puts v in a place and returns what was there, which the caller now
 /// owns: the way to move a value out of a field, or of the object
-/// behind a `ref mut` handle, where a plain move would leave nothing.
+/// behind a `shared` handle, where a plain move would leave nothing.
 ///
 ///   let old = replace(&conn.buffer, "")
 @noalloc @nopanic @noblock @realtime @builtin pub fn replace[T](place: mut T, v: own T) -> T

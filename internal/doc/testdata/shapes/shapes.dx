@@ -113,7 +113,7 @@ pub fn fill(g: mut Grid[int], v: int, done: chan ()) => done <- ()
 pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: F, p: Point) -> Point => f(p)
 
 /// Every kind of handle in one signature.
-pub fn handles(a: ref Point, b: shared Point, c: weak Point, d: weak mut Point) -> (ref Point, bool) {
+pub fn handles(a: ref Point, b: shared Point, c: ref Point, d: shared Point) -> (ref Point, bool) {
     return (a.copy(), true)
 }
 
