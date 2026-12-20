@@ -659,7 +659,8 @@ job_secret_scan() {
 # clang-connections run the same with clang as cc (and TestAesGcmFrames
 # with the connection tests): the C half's clang-as-cc leg ran them all
 # in one go test -timeout 25m, 19.4 minutes at #1854 in a job that took
-# 36 of its 40; ci.yml runs them on main, a merge group and by hand.
+# 36 of its 40; ci.yml runs them wherever it runs the gcc parts, a pull
+# request's crypto exception included.
 crypto_frames_1='bcrypt|blake2|ed448|hmac|mlkem|password|rsa|slhdsa|x448'
 crypto_frames_2='aesgcmsiv|aeskw|blake3|chacha20poly1305|ecdh|ecdsa|hpke|pbkdf2'
 job_crypto_frames() {

@@ -1026,7 +1026,7 @@ jobs:
     # internal/testrun's TestCryptoFrames (scripts/test.sh,
     # job_crypto_frames): 26 crypto packages' frame tests, each built
     # under its CPU masks, both backends and both modes, with gcc as cc
-    # (#1773; with clang as cc it is in the C half's clang-as-cc leg),
+    # (#1773) and in the clang parts below with clang,
     # and the two connection frame tests. It ran in the fast job's third
     # shard on every pull request; here it runs for the ones the ct_msan
     # filter selects (std/crypto, std/internal/frames, the compiler
