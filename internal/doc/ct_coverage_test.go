@@ -780,6 +780,27 @@ func (g *ctGraph) importCalls(key string) []string {
 					if reads(n.RHS) {
 						mark(rootName(n.LHS))
 					}
+				// What a loop, a match or an if let or while let binds
+				// from a secret holds it too: for b in key, Some(k) of
+				// a secret Option.
+				case *ast.ForStmt:
+					if reads(n.Iter) {
+						mark(boundNames(n.Pattern)...)
+					}
+				case *ast.MatchExpr:
+					if reads(n.Subject) {
+						for _, arm := range n.Arms {
+							mark(boundNames(arm.Pattern)...)
+						}
+					}
+				case *ast.IfStmt:
+					if n.Let != nil && reads(n.Cond) {
+						mark(boundNames(n.Let)...)
+					}
+				case *ast.WhileStmt:
+					if n.Let != nil && reads(n.Cond) {
+						mark(boundNames(n.Let)...)
+					}
 				case *ast.ExprStmt:
 					if c, ok := n.X.(*ast.CallExpr); ok {
 						if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
@@ -1185,6 +1206,19 @@ fn helper(x: Secret[u8]) { }
 fn by_value(k: Key) -> int { return 0 }
 fn (k: Key) method() { }
 fn twice(n: int) -> int { return n }
+
+// A secret passed on through a loop's or a match's binding.
+pub fn looped(k: Key) {
+    let mut h = sha3.new256()
+    for b in k.s { h.write_byte(b) }
+}
+pub fn matched(o: Option[Key]) {
+    let mut h = sha3.new256()
+    match o {
+        Some(k) => h.absorb_key(k.s[..])
+        None    => { }
+    }
+}
 `))
 	// A second declaration of twice, as an architecture's file has one:
 	// the graph walks both bodies.
@@ -1197,6 +1231,11 @@ fn (k: Key) also(x: Secret[u8]) { }
 	want := []string{".update_secret", "Key.method", "by_value", "helper"}
 	if strings.Join(bad, " ") != strings.Join(want, " ") {
 		t.Errorf("a row of op timing only timed leaves out %v, want %v: a helper given the secret, a function called as a value, a method and another package's method on it", bad, want)
+	}
+	for _, c := range []struct{ entry, want string }{{"looped", ".write_byte"}, {"matched", ".absorb_key"}} {
+		if _, bad := g.uncovered(c.entry, nil, nil); !slices.Contains(bad, c.want) {
+			t.Errorf("%s gives a secret to %s through a binding, and the walk finds %v", c.entry, c.want, bad)
+		}
 	}
 	reached, _ := g.uncovered("op", nil, nil)
 	if !reached["in_b"] {

@@ -180,7 +180,9 @@ By name, the walk finds more than the code does, never less: a call
 through a function value, a method (every type's method of that name),
 and the bodies of two functions of one name all count, and a name it
 cannot place outside the package counts as another package's
-(`TestCtGraph`). So it fails a good row rather than passing a bad one.
+(`TestCtGraph`), and a secret passed on through what a loop, a match,
+an `if let` or a `while let` binds from it counts too. So it fails a
+good row rather than passing a bad one.
 What it does not see: the work a function on the way does in its own
 body, besides its calls; a secret inside a type parameter or a type of
 another package; an input a test reaches its function through by more
