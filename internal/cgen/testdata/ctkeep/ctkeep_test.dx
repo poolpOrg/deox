@@ -1,0 +1,23 @@
+// Timing tests whose work a C compiler would delete without the sink:
+// a discarded result, and a secret key read into a local nothing reads
+// after.
+
+@ct_test(8)
+fn fold_takes_the_same_time(b: string) {
+    let mut x: u64 = 0
+    for i in 0..8 as int { x = (x << 8) | b[i] as u64 }
+    discard fold(x)
+}
+
+@ct_test(32)
+fn mix_takes_the_same_time(b: string) {
+    let mut k = [32]Secret[u8]{}
+    for i in 0..32 as int { k[i] = b[i] }
+    let mut out = [1]Secret[u8]{}
+    out[0] = mix(k)
+}
+
+@test fn fold_is_stable() -> ()! {
+    assert(fold(7) == fold(7), "the same word folds the same")
+    return Ok
+}

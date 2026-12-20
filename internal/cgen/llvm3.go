@@ -1,6 +1,6 @@
 package cgen
 
-// The LLVM backend, stage 3: handles. A ref, ref mut or weak handle is
+// The LLVM backend, stage 3: handles. A ref or shared handle is
 // a pointer to a counted box the C unit defines (dx_hdr, the cycle
 // descriptor when the value can take part in a cycle, then the value);
 // the IR reaches the value at an offset the C unit asserts. Reading,
@@ -33,8 +33,8 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 		n, _ := strconv.ParseInt(s, 10, 64)
 		return n
 	}
-	// dx_hdr: a count of a pointer's width, two u16 and a u32, then
-	// the descriptor's pointer of a cycle candidate (dx_box_desc).
+	// dx_hdr: a count of a pointer's width and two u16, then the
+	// descriptor's pointer of a cycle candidate (dx_box_desc).
 	hdr := l.hdrSize()
 	if types.CanCycle(elem) {
 		hdr += l.ptrBytes()
@@ -46,18 +46,16 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 	return off
 }
 
-// hdrSize is sizeof(dx_hdr): a dx_count, a pointer's width, then 8
-// bytes, aligned as the count.
-func (l *llGen) hdrSize() int64 { return roundUp(l.ptrBytes()+8, l.ptrBytes()) }
+// hdrSize is sizeof(dx_hdr): a dx_count, a pointer's width, then the
+// two u16 of flags and xl, aligned as the count: 16 bytes on a 64-bit
+// target, 8 on a 32-bit one.
+func (l *llGen) hdrSize() int64 { return roundUp(l.ptrBytes()+4, l.ptrBytes()) }
 
 // derefPtr returns the address of the value behind a handle or raw
 // pointer value h of type t, and the value's type.
 func (l *llGen) derefPtr(h string, t types.Type) (string, types.Type) {
 	switch x := t.(type) {
 	case *types.Ref:
-		elem := l.g.subst(x.Elem)
-		return l.gep(h, l.boxValOff(elem)), elem
-	case *types.Weak:
 		elem := l.g.subst(x.Elem)
 		return l.gep(h, l.boxValOff(elem)), elem
 	case *types.Ptr:
@@ -139,35 +137,6 @@ func (l *llGen) refExpr(x *ast.RefExpr) llVal {
 	slot := l.allocaFor(rt, "ref")
 	l.emit("store ptr %s, ptr %s", h, slot)
 	return llVal{t: rt, v: h, tmp: l.newTemp(rt, slot)}
-}
-
-// weakExpr is `weak x`: one more weak handle on x's box.
-func (l *llGen) weakExpr(x *ast.WeakExpr) llVal {
-	wt := l.g.subst(l.g.typeOf(x))
-	hv := l.expr(x.X, nil)
-	l.declare("dx_weak_inc", "declare void @dx_weak_inc(ptr)")
-	l.emit("call void @dx_weak_inc(ptr %s)", hv.v)
-	slot := l.allocaFor(wt, "weak")
-	l.emit("store ptr %s, ptr %s", hv.v, slot)
-	return llVal{t: wt, v: hv.v, tmp: l.newTemp(wt, slot)}
-}
-
-// upgradeCall is w.upgrade(): a strong handle while the box is alive.
-func (l *llGen) upgradeCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
-	optT := l.g.subst(l.g.typeOf(x))
-	hv := l.expr(ci.Recv, nil)
-	l.rtBridge("dxb_rt_weak_upgrade", "int64_t dxb_rt_weak_upgrade(void *h) { return dx_weak_upgrade(h); }", "declare i64 @dxb_rt_weak_upgrade(ptr)")
-	ok := l.tmp()
-	l.emit("%s = call i64 @dxb_rt_weak_upgrade(ptr %s)", ok, hv.v)
-	c := l.tmp()
-	l.emit("%s = icmp ne i64 %s, 0", c, ok)
-	r := l.tmp()
-	l.emit("%s = select i1 %s, ptr %s, ptr null", r, c, hv.v)
-	// A frame slot: the temporary may be kept for a scope (the subject
-	// of an if let), and the panic handler then drops it from there.
-	slot := l.allocaVar(optT, nil, "up")
-	l.emit("store ptr %s, ptr %s", r, slot)
-	return llVal{t: optT, v: r, tmp: l.newTemp(optT, slot)}
 }
 
 // ---------------------------------------------------------------------------

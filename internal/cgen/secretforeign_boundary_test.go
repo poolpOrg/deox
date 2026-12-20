@@ -16,7 +16,9 @@ import (
 // field), into C by pointer, as Secret scalars by value, and out of C
 // into an @export taking the struct by value; and back: a secret
 // returned to C by an @export and by a C callback, and to deox by an
-// extern "c" (#1811). Each stage reports what
+// extern "c" (#1811). A Secret of a number crosses declassified, both
+// ways, as #1793 makes it: the scalar stages pass the public value C is
+// given or gives, and classify it again on the deox side. Each stage reports what
 // its key left: in the live frames at its end, in the dead stack, and
 // elsewhere (the foreign and callback stacks); main asks again once the
 // stage has returned.
@@ -27,13 +29,13 @@ const foreignBoundaryStages = `
 
 extern "c" fn c_keys(k: CK) -> u64
 extern "c" fn c_ptr(k: *CK) -> u64
-extern "c" fn c_scalar(k: Secret[u64]) -> u64
+extern "c" fn c_scalar(k: u64) -> u64
 extern "c" fn c_drive(b: u64) -> u64
 extern "c" fn c_ret(b: u64) -> u64
 extern "c" fn c_cb(f: extern "c" fn(u64) -> CK, b: u64) -> u64
 extern "c" fn c_give(b: u64) -> CK
 extern "c" fn c_sret(b: u64) -> u64
-extern "c" fn c_give_s(b: u64) -> Secret[u64]
+extern "c" fn c_give_s(b: u64) -> u64
 extern "c" fn c_cb_take(f: extern "c" fn(CK) -> u64, b: u64) -> u64
 
 @noinline fn ck(b: u64) -> CK {
@@ -54,7 +56,9 @@ fn cb_keys(b: u64) -> CK => ck(b)
 
 fn cb_take(k: CK) -> u64 => x_keys(k)
 
-@export("sb_boundary_sret") fn x_sret(b: u64) -> Secret[u64] => (b | 5) as Secret[u64]
+// A secret of a number crosses to C only declassified (#1793): what C
+// is given is public from there.
+@export("sb_boundary_sret") fn x_sret(b: u64) -> u64 => declassify((b | 5) as Secret[u64])
 
 @noinline fn by_value_stage(b: u64) -> (int, u64) {
     let mut bad = 0
@@ -78,7 +82,7 @@ fn cb_take(k: CK) -> u64 => x_keys(k)
     let mut bad = 0
     for i in 1..60 {
         let s = (b | (i as u64)) as Secret[u64]
-        unsafe { bad += c_scalar(s) as int }
+        unsafe { bad += c_scalar(declassify(s)) as int }
     }
     return (bad, scan(b))
 }
@@ -133,7 +137,8 @@ fn cb_take(k: CK) -> u64 => x_keys(k)
     let mut bad = 0
     {
         let mut s = 0 as Secret[u64]
-        unsafe { s = c_give_s(b) }
+        // What C gives is public until the program classifies it.
+        unsafe { s = c_give_s(b) as Secret[u64] }
         bad = (declassify(s) != (b | 5)) as int
     }
     return (bad, scan(b))
@@ -326,8 +331,11 @@ dx_u64 c_slice_drive(dx_u64 b) {
 // @export, nothing is left in the live frames at the stage's end at any
 // level, and nothing anywhere once it has returned; at -O0 the C
 // compilers leave one word of their own in the dead stack, held at -O2
-// only. Secret scalars are logged: a Secret of a number is not wiped
-// copy by copy, its frame is (docs/secrets.md). Both backends at -O0
+// only. The scalar stages are logged: what crosses there is
+// declassified (#1793), public by the program's word, so its words
+// outside the deox frames are not a leak, and a Secret of a number is
+// not wiped copy by copy, its frame is (docs/secrets.md); they assert
+// that the value arrives right. Both backends at -O0
 // and -O2, under the C compiler the run has. Linux and macOS, as
 // TestStackScrub.
 func TestSecretForeignBoundary(t *testing.T) {
@@ -361,8 +369,9 @@ func TestSecretForeignBoundary(t *testing.T) {
 			if m[2] != "0" {
 				t.Errorf("%s: %s: %s of the key's words arrived wrong", t.Name(), m[1], m[2])
 			}
-			// A Secret of a number is not wiped copy by copy, its frame is
-			// (docs/secrets.md): logged, as for the scalar stage.
+			// What crosses there is declassified (#1793), and a Secret
+			// of a number is not wiped copy by copy (docs/secrets.md):
+			// logged.
 			if m[1] == "scalar" || strings.HasSuffix(m[1], "scalar_ret") {
 				continue
 			}

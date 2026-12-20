@@ -1926,12 +1926,14 @@ func (c *Checker) typeOf(t ast.Type, scope *types.Scope) types.Type {
 					what = fmt.Sprintf("parameter %d", i+1)
 				}
 				c.refuseHalfInC(prm.Type.Pos(), sig.Params[i].Type, what)
+				c.callbackCrossing(what, prm.Type.Pos(), sig.Params[i].Type)
 			}
 		}
 		if t.Result != nil {
 			sig.Result = c.typeOf(t.Result, scope)
 			if t.Extern == "c" {
 				c.refuseHalfInC(t.Result.Pos(), sig.Result, "the result")
+				c.callbackCrossing("the result", t.Result.Pos(), sig.Result)
 			}
 		}
 		return sig
@@ -2360,6 +2362,9 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 	if d.Extern != "" {
 		for i, p := range sig.Params {
 			c.refuseHalfInC(d.Params[i].At, p.Type, "parameter "+p.Name)
+			if c.crossingDecl(d) {
+				c.externParamCrossing(d, d.Params[i], p.Type)
+			}
 		}
 	}
 	if d.Result != nil {
@@ -2377,6 +2382,9 @@ func (c *Checker) signatureOf(d *ast.FuncDecl, scope *types.Scope, tps []*types.
 		}
 		if d.Extern != "" {
 			c.refuseHalfInC(d.Result.Pos(), sig.Result, "the result")
+			if c.crossingDecl(d) {
+				c.externResultCrossing(d, d.Result.Pos(), sig.Result)
+			}
 		}
 		if arenaView(sig.Result) {
 			// -> Option[borrow Node]: a borrow, as its type says.
@@ -3272,9 +3280,9 @@ func (c *Checker) checkValueDecl(p *pkg, vd *valueDecl) {
 // reach at once (SPEC §6.3, §8): a var is unsynchronised state and
 // holds only a trivially copyable type; a let is read by any task and
 // must be shareable, as what a task started in a scope or group
-// captures must be. A ref mut, a weak handle, an interface value or a
-// closure with captures at package level would be one task's object in
-// every task's hands.
+// captures must be. A shared T, an interface value or a closure with
+// captures at package level would be one task's object in every task's
+// hands.
 func (c *Checker) checkGlobalType(d *ast.ValueDecl, t types.Type) {
 	if t == nil || t == types.Typ[types.Invalid] {
 		return

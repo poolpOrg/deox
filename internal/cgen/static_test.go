@@ -220,7 +220,7 @@ func testComputedData(t *testing.T) {
 	if init := staticInit(c, "ws"); !regexp.MustCompile(`^\{ \(dx_string \*\)dxi_\d+\.a, 6, 6 \}$`).MatchString(init) {
 		t.Errorf("ws is not a list over static items: %s", init)
 	}
-	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {
+	if !regexp.MustCompile(`(?m)^static \S+ dxb_\d+ = \{ \{ 1, DX_IMMORTAL, 0 \}, `).MatchString(c) || strings.Contains(body, "dxg_pair = ") {
 		t.Errorf("pair is not an immortal box in static data")
 	}
 	// What a parser asks of the evaluator, and a grammar of std/peg

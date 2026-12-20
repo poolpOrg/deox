@@ -618,13 +618,6 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
     }
 }
 
-// What a timed call computes goes here, so that no compiler can drop
-// the work as dead (#1896): a package-level value is emitted as used,
-// so its stores stay. The C backend had removed this test's whole
-// computation when its result was discarded. Until the -ct harness has
-// a sink of its own.
-let mut ct_sink: u32 = 0
-
 // bounded, the arithmetic on each value RejBoundedPoly keeps for s1 and
 // s2, takes the same time whatever the value (deox test -ct, #1888):
 // which bytes are rejected is public by FIPS 204, the values kept are
@@ -643,7 +636,6 @@ fn bounded_takes_the_same_time_whatever_the_value(b: string) {
         let two = u32.wrapping_add(x & 7, x >> 4 & 7)
         acc = acc ^ bounded(four, 4) ^ bounded(two, 2)
     }
-    ct_sink = ct_sink ^ declassify(acc)
 }
 
 // Reading a private key from its expanded bytes takes the same time

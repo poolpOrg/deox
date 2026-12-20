@@ -1,0 +1,13 @@
+// TestCtKeep's and TestCtBodies' package (#1896): a mix of a word that
+// is arithmetic alone, as mldsa's bounded is, which a C compiler deletes
+// whole when its result is not used; and a function over a secret key.
+
+fn fold(x: u64) -> u64 => u64.wrapping_mul(x ^ (x >> 29), 13787848793156543929)
+
+fn mix(k: [32]Secret[u8]) -> Secret[u8] {
+    let mut acc: Secret[u8] = 0
+    for i in 0..32 as int { acc = acc ^ k[i] }
+    return acc
+}
+
+fn main() => println(f"{fold(7)}")

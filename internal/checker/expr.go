@@ -2922,7 +2922,7 @@ func (c *Checker) builtinMethod(t types.Type, name string) string {
 		// Refused with weak (handlespell.go): on any handle, so that
 		// a former weak link, now read as one, is told what to write.
 		switch t.(type) {
-		case *types.Weak, *types.Ref:
+		case *types.Ref:
 			return "upgrade"
 		}
 	case "len":
@@ -4668,8 +4668,6 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		var elem types.Type
 		mut := false
 		switch w := recv.typ.(type) {
-		case *types.Weak:
-			elem, mut = w.Elem, w.Mut
 		case *types.Ref:
 			elem, mut = w.Elem, w.Mut
 		}
@@ -5166,12 +5164,17 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.errorf(op.pos, "cannot pass &%s in the variadic part of %s; take the pointer into a variable first", exprString(x), name)
 			continue
 		}
+		if c.cSide(callee.fn, sig) && types.HoldsSecret(op.typ) {
+			c.variadicCrossing(x, op.typ, name)
+			continue
+		}
 		if !types.IsTrivial(op.typ) {
 			c.errorf(op.pos, "cannot pass a value of type %s in the variadic part of %s: C takes only values with C's representation", op.typ, name)
 		} else if b, ok := types.Underlying(op.typ).(*types.Basic); ok && b.IsHalf() {
 			c.errorf(op.pos, "cannot pass %s, %s, in the variadic part of %s, where C promotes a 16-bit float to a double: write %s as f64", exprString(x), b, name, exprString(x))
 		}
 	}
+	c.callCrossing(callee.fn, sig, name, e, bound, ops)
 	if callee.fn != nil && callee.recv != nil && callee.fn.Pkg != nil && callee.fn.Pkg.Name == "prelude" {
 		c.checkBuiltinNeeds(callee.recv.typ, name, e.At)
 	}
