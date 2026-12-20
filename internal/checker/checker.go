@@ -100,6 +100,9 @@ type Config struct {
 	// IgnoreGrants leaves the allow lines of deox.mod unchecked, for a
 	// tool that reports what a build uses, as deox audit does.
 	IgnoreGrants bool
+	// Command is the deox command the user ran, "build" or "run", for
+	// a message that tells them what to run instead: check when empty.
+	Command string
 }
 
 // Checker holds the state of one check run.
@@ -459,9 +462,13 @@ func CheckDir(cfg Config, dir string) (*Info, []*Error) {
 		if len(names) > 4 {
 			names = append(names[:3], fmt.Sprintf("and %d more", len(mains)-3))
 		}
+		cmd := cfg.Command
+		if cmd == "" {
+			cmd = "check"
+		}
 		c.errors = append(c.errors, &Error{File: mains[0].file, Pos: mains[0].pos, Msg: fmt.Sprintf(
-			"%d files here each declare main (%s), and a package has one: they are separate programs, each checked or built on its own, as in deox check %s",
-			len(mains), strings.Join(names, ", "), filepath.Join(given, filepath.Base(mains[0].file)))})
+			"%d files here each declare main (%s), and a package has one: they are separate programs, each checked or built on its own, as in deox %s %s",
+			len(mains), strings.Join(names, ", "), cmd, filepath.Join(given, filepath.Base(mains[0].file)))})
 		return c.info, c.sortedErrors()
 	}
 	if cfg.Test {

@@ -81,10 +81,11 @@ func TestDirOfPrograms(t *testing.T) {
 	for _, tc := range []struct {
 		files int
 		names string
+		cmd   string // the command the user ran, Config.Command
 	}{
-		{2, "a.dx, b.dx"},
-		{4, "a.dx, b.dx, c.dx, d.dx"},
-		{6, "a.dx, b.dx, c.dx, and 3 more"},
+		{2, "a.dx, b.dx", ""},
+		{4, "a.dx, b.dx, c.dx, d.dx", "build"},
+		{6, "a.dx, b.dx, c.dx, and 3 more", "run"},
 	} {
 		files := map[string]string{"lib.dx": "fn common() -> int => 2\n"}
 		for i := 0; i < tc.files; i++ {
@@ -104,9 +105,13 @@ func TestDirOfPrograms(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, errs := CheckDir(Config{StdRoot: stdRoot}, given)
-		want := fmt.Sprintf("a.dx:4:1: %d files here each declare main (%s), and a package has one: they are separate programs, each checked or built on its own, as in deox check %s",
-			tc.files, tc.names, filepath.Join(given, "a.dx"))
+		_, errs := CheckDir(Config{StdRoot: stdRoot, Command: tc.cmd}, given)
+		cmd := tc.cmd
+		if cmd == "" {
+			cmd = "check"
+		}
+		want := fmt.Sprintf("a.dx:4:1: %d files here each declare main (%s), and a package has one: they are separate programs, each checked or built on its own, as in deox %s %s",
+			tc.files, tc.names, cmd, filepath.Join(given, "a.dx"))
 		if len(errs) != 1 || filepath.Base(errs[0].File)+":"+errs[0].Pos.String()+": "+errs[0].Msg != want {
 			t.Errorf("%d files: got %v, want the one error\n%s", tc.files, errs, want)
 		}

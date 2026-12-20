@@ -100,7 +100,7 @@ func check(name string, src []byte) *checker.Info {
 	if src == nil {
 		// A package of a standard library source tree is checked
 		// against that tree, whose @builtin declarations are its own.
-		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Target: tgt, With: withNames}, name)
+		info, errs = checker.CheckDir(checker.Config{StdRoot: stdRootFor(name), Target: tgt, With: withNames, Command: cmdName}, name)
 	} else {
 		info, errs = checker.Check(checker.Config{StdRoot: stdRoot(), Target: tgt, With: withNames}, name, src)
 	}
