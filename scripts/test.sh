@@ -406,7 +406,7 @@ job_frontend() {
 	local dir
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
-	trap "rm -rf '$dir'" RETURN
+	trap "rm -rf '$dir'; trap - RETURN" RETURN
 	go build -o "$dir/deox" ./cmd/deox
 	"$dir/deox" build -o "$dir/dxfront" ./tools/frontend/cmd/dxfront
 	go build -o "$dir/measure" ./tools/frontend/measure
@@ -720,7 +720,7 @@ job_crypto_frames() {
 		local dir
 		dir=$(mktemp -d)
 		# shellcheck disable=SC2064 # the directory is known now
-		trap "rm -rf '$dir'" RETURN
+		trap "rm -rf '$dir'; trap - RETURN" RETURN
 		ln -s "$(command -v clang)" "$dir/cc"
 		echo "+ cc is $("$dir/cc" --version | head -1)" >&2
 		# shellcheck disable=SC2030,SC2031 # the subshell's PATH and CC are its own
@@ -870,7 +870,7 @@ job_crypto_o2() {
 
 # The wasm exceptions of a pull request (ci.yml's wasm-pr job, its parts
 # by path: scripts/ci-changes.sh's wasm_web, wasm_ui, ui_features and
-# wasi): WASM_PART web-K (K of 3: wasm_pr_list's pr tests, for a change
+# wasi): WASM_PART web-K (K of 4: wasm_pr_list's pr tests, for a change
 # to what a page is built from, hosted by or made of: wasm_web or
 # wasm_ui), ui-K (K of 4: its ui tests, std/ui's per-feature browser
 # tests, for a change to std/ui's code: ui_features) or wasi (std/task
@@ -985,7 +985,7 @@ wasm_pr_summary() {
 job_wasm_pr() {
 	local part=${WASM_PART:-} driver status=0 pattern='' out
 	case "$part" in
-	web-[1-3]) pattern=$(wasm_pr_pattern pr "${part#web-}" 3) || return 1 ;;
+	web-[1-4]) pattern=$(wasm_pr_pattern pr "${part#web-}" 4) || return 1 ;;
 	ui-[1-4]) pattern=$(wasm_pr_pattern ui "${part#ui-}" 4) || return 1 ;;
 	esac
 	if [ "$pattern" = '^()$' ]; then
@@ -995,7 +995,7 @@ job_wasm_pr() {
 		return 1
 	fi
 	case "$part" in
-	web-[1-3] | ui-[1-4])
+	web-[1-4] | ui-[1-4])
 		if [ "$part" = web-1 ]; then
 			wasm_pr_summary >&2
 			[ -z "${GITHUB_STEP_SUMMARY:-}" ] || wasm_pr_summary >> "$GITHUB_STEP_SUMMARY"
@@ -1025,7 +1025,7 @@ job_wasm_pr() {
 		return "$status"
 		;;
 	*)
-		echo "WASM_PART is web-1 to web-3, ui-1 to ui-4 or wasi, not $part" >&2
+		echo "WASM_PART is web-1 to web-4, ui-1 to ui-4 or wasi, not $part" >&2
 		return 2
 		;;
 	esac
@@ -1095,7 +1095,7 @@ secret_c_clang() {
 	fi
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
-	trap "rm -rf '$dir'" RETURN
+	trap "rm -rf '$dir'; trap - RETURN" RETURN
 	ln -s "$(command -v clang)" "$dir/cc"
 	echo "+ cc is $("$dir/cc" --version | head -1)" >&2
 	if [ "$only" != frames ]; then
@@ -1335,7 +1335,7 @@ job_ct_msan() {
 	fi
 	out=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
-	trap "rm -rf '$out'" RETURN
+	trap "rm -rf '$out'; trap - RETURN" RETURN
 	DEOX_CT_MSAN=1 run_tests ct-msan '^TestCtMsan/planted256: ctr256 runs only where' \
 		./internal/testrun -run "$ct_msan|^TestAesGcmFrames\$" -timeout 15m 2>&1 | tee "$out/512"
 	DEOX_CPU=-avx512 DEOX_CT_MSAN=1 run_tests ct-msan-256 '^TestCtMsan/planted: ctr512 runs only where' \

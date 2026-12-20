@@ -248,7 +248,7 @@ go_test() {
 	local t
 	for t in ${go_test_expect:-}; do
 		grep -q -- "^--- PASS: $t " "$log" && continue
-		grep -q -- "^--- SKIP: $t " "$log" && grep -E -- "^$t: " <<< "$skipped" | grep -qE -- "$allow" && continue
+		grep -q -- "^--- SKIP: $t " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$t: " <<< "$skipped")" && continue
 		echo "$t did not pass here: it failed, skipped, or did not run" >&2
 		status=1
 	done

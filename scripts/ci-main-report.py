@@ -63,7 +63,11 @@ def compare(base, head):
     commit is that merge, not the commits of its branch. The compare is
     read page by page; when the first-parent chain still stops short of
     base, the range is marked cut (CUT), and the report says its list
-    may be incomplete rather than name only the newest merges."""
+    may be incomplete rather than name only the newest merges. A range
+    from a commit to itself (a run again on the same sha) is empty, and
+    not cut."""
+    if head and base and (head.startswith(base[:12]) or base.startswith(head[:12])):
+        return []
     by, page = {}, 1
     while True:
         cmp = api(f"repos/{REPO}/compare/{base}...{head}?per_page=100&page={page}")
