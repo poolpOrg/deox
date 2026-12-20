@@ -450,20 +450,36 @@ edited_first() {
 # named must show that it ran.
 # shellcheck disable=SC2154 # secret_tests is set by the eval of test.sh's above
 heavy_part() {
-	local k=1 n=1 p list mine names
+	local k=1 n=1 p list mine names w q t
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	# The packages whose non-test Go code changed (the runtime's C is
-	# internal/cgen's, as in go_pkgs), with pr tests on the list.
+	# The packages the change touches, as the unit shares take them
+	# (go_pkgs: any of their .go files, test files included, and the
+	# runtime's C for internal/cgen), with pr tests on the list: those
+	# tests ran in the unit shares for such a change before the list
+	# counted work. Less the tests the change edits, which its edited run
+	# runs whole; and less internal/cgen's secret and scrub tests when
+	# secret-scan runs them (its gate: internal/cgen's non-test code or
+	# its runtime changed), and only then.
+	local secret_runs=0 ed
+	if grep -E '^internal/cgen/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' ||
+		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
+		secret_runs=1
+	fi
 	list=$(for p in $(go_pkgs); do
 		p=${p#./}
-		if grep -E "^$p/[^/]+\.go\$" <<< "$changed" | grep -qv '_test\.go$' ||
-			{ [ "$p" = internal/cgen ] && grep -q '^internal/cgen/runtime/' <<< "$changed"; }; then
-			awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt
-		fi
-	done | grep -vE " internal/cgen ${secret_tests#^}" |
+		ed=$(edited "$p")
+		awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt |
+			while read -r w q t; do
+				grep -qxF "$t" <<< "$ed" && continue
+				if [ "$secret_runs" = 1 ] && [ "$q" = internal/cgen ] && grep -qE -- "$secret_tests" <<< "$t"; then
+					continue
+				fi
+				echo "$w $q $t"
+			done
+	done |
 		sort -k1,1nr -k3,3 |
 		awk -v n="$n" -v k="$k" '
 			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
