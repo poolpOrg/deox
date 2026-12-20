@@ -57,6 +57,9 @@ type kept int
 
 func ExampleKept() {
 }
+
+func Testable() {
+}
 `
 	all := []string{"ExampleKept", "TestBounds", "TestRune", "TestTick"}
 	for _, c := range []struct {
@@ -74,6 +77,7 @@ func ExampleKept() {
 		{"TestMain", 6, all},
 		{"a type", 28, all},
 		{"an Example", 31, []string{"ExampleKept"}},
+		{"Testable, a helper by the testing package's rule", 34, all},
 		{"the import", 3, nil},
 		{"the package clause", 1, nil},
 		{"TestMain's closing brace", 7, all},

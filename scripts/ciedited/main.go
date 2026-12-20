@@ -26,6 +26,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func main() {
@@ -69,7 +71,7 @@ func main() {
 }
 
 // isTest reports whether d is a top-level Test or Example func that go
-// test runs by name (TestMain is not one).
+// test runs by name (TestMain is not one, nor Testable).
 func isTest(d ast.Decl) (string, bool) {
 	fd, ok := d.(*ast.FuncDecl)
 	if !ok || fd.Recv != nil {
@@ -79,10 +81,26 @@ func isTest(d ast.Decl) (string, bool) {
 	if n == "TestMain" {
 		return "", false
 	}
-	if strings.HasPrefix(n, "Test") || strings.HasPrefix(n, "Example") {
-		return n, true
+	for _, prefix := range []string{"Test", "Example"} {
+		if testName(n, prefix) {
+			return n, true
+		}
 	}
 	return "", false
+}
+
+// testName is the testing package's rule: the name is the prefix, or
+// the prefix and then a rune that is not a lowercase letter (Testable
+// is not a test, Test_x and TestX are).
+func testName(name, prefix string) bool {
+	if !strings.HasPrefix(name, prefix) {
+		return false
+	}
+	if len(name) == len(prefix) {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(name[len(prefix):])
+	return !unicode.IsLower(r)
 }
 
 // edited returns the tests the lines edit, sorted.

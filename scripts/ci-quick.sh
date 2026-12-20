@@ -126,7 +126,7 @@ edited() {
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
-			grep -oE '^func (Test|Example)[A-Za-z0-9_]*' "$f" | cut -d' ' -f2 | grep -vx TestMain
+			grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
 			continue
 		fi
 		# The new file's lines each hunk touches (a deletion, the line
@@ -144,7 +144,7 @@ edited() {
 			go run ./scripts/ciedited "$f" $lines < /dev/null
 		else
 			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
-		fi || grep -oE '^func (Test|Example)[A-Za-z0-9_]*' "$f" | cut -d' ' -f2 | grep -vx TestMain
+		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
 	done | sort -u
 }
 
