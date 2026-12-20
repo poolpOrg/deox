@@ -126,7 +126,7 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 # (docs/tensors.md, step 7) and examples/llamacpp runs on (step 8).
 # Ubuntu's curl has no HTTP/3, so TestHTTP3Interop's curl half has none
 # to talk to.
-skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
+skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed|^TestCtDifferential: an audit run by hand'
 
 usage() {
 	sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2
