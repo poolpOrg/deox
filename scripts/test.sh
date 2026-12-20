@@ -825,6 +825,170 @@ job_crypto_o2() {
 	echo "crypto at -O2, $name backend: widths checked: 512-bit (as the CPU is) and 256-bit (DEOX_CPU=-avx512)"
 }
 
+# The wasm exceptions of a pull request (ci.yml's wasm-pr job, its parts
+# by path: scripts/ci-changes.sh's wasm_web, wasm_ui, ui_features and
+# wasi): WASM_PART web-K (K of 3: wasm_pr_list's pr tests, for a change
+# to what a page is built from, hosted by or made of: wasm_web or
+# wasm_ui), ui-K (K of 4: its ui tests, std/ui's per-feature browser
+# tests, for a change to std/ui's code: ui_features) or wasi (std/task
+# on wasi/wasm32, LLVM; std/runtime has no file for wasi, as job_wasi's
+# std/... finds). The full tier runs them all in the driver and wasi
+# jobs.
+#
+# wasm_pr_list: cmd/deox's wasm, web, UI and todo tests, one a line,
+#   SET SECONDS TEST REASON
+# SET is pr (before merging, for every web-path pull request: the tests
+# whose misses have reached main, or the only check of the default
+# path), ui (before merging for a std/ui change: one feature of std/ui
+# each, the code they test; a driver or host change does not run them)
+# or main (they wait for main, where the driver job runs every test of
+# cmd/deox). SECONDS is the test's time in a run of all of them (#1885,
+# run 50662910635), by which a set is dealt to its parts. A test of
+# cmd/deox named Test{Web,Wasm,UI,Todo}*, TestPlaygroundPage or
+# TestStdJSWebTests that the list does not name fails the parts, and so
+# does a name the list has that the package does not: a new test is
+# placed here, with its reason. The main lane's read of the set and the
+# leader's call (2026-12-20).
+# The list is in single quotes: a reason has no apostrophe.
+wasm_pr_list='
+pr 16 TestWebPageBudget the page budgets (#1586, #1851)
+pr 9 TestUIChildTypeBudget the child-type budget
+pr 14 TestWebJSComments the shipped host is the stripped WebHostBoth (#1851)
+pr 26 TestWasmPageNoPrintf the page runtime links no stdio (#1538)
+pr 52 TestWeb deox web output under node: the default build end to end
+pr 38 TestWebJSPI both module kinds under node, and the refusal without JSPI
+pr 8 TestWebModuleFallback runPicked falls back from app.jspi.wasm to app.wasm (#1810)
+pr 23 TestWebPageLoadsItsJS the page loads its own JS
+pr 69 TestWebBrowser the real-browser smoke test: examples/web in Chromium
+pr 41 TestUIBrowser std/ui in a browser: inputs, keyed moves, messages
+pr 46 TestTodoBrowser examples/todo selftest in a browser
+pr 24 TestWasmTasks tasks parking under Asyncify
+pr 30 TestWebSocket the host socket bridge under node
+pr 6 TestWebTests light: deox test for the web
+pr 1 TestWebTestsUsage light
+pr 6 TestWasm light: a wasm build runs
+pr 3 TestWasmPanicNamesItself light
+pr 13 TestWasmTraceNames light
+pr 10 TestWasmTraceFolded light
+pr 3 TestWasmSelectWide light
+pr 3 TestWasmOptWithoutFold light
+pr 4 TestWasmSystem light: WASI, not the web; cheap enough to keep
+pr 4 TestStdJSWebTests light: the std/js tests as wasm, the only place they run there
+pr 6 TestWebDriverShared light: the shared WebDriver session, on a fake
+pr 2 TestTodoExample light: examples/todo tests without a page
+ui 73 TestUISVGBrowser std/ui SVG
+ui 55 TestUIHydrateBrowser std/ui hydration
+ui 47 TestUIRouteBrowser std/ui routes
+ui 46 TestUIOpsBrowser std/ui ops
+ui 42 TestUIInputsBrowser std/ui inputs
+ui 40 TestUIEventsBrowser std/ui events
+ui 38 TestUINestedBrowser std/ui nested views
+ui 38 TestUILiveBrowser std/ui live updates
+ui 37 TestUIDefaultsBrowser std/ui defaults
+ui 37 TestUILinkBrowser std/ui links
+ui 37 TestUIFocusBrowser std/ui focus
+ui 36 TestUIDropBrowser std/ui drops
+ui 36 TestUIFloodBrowser std/ui floods of messages
+ui 34 TestUIOrderBrowser std/ui ordering
+ui 13 TestUIBurstBrowser std/ui bursts
+main 49 TestWebJSPIBrowser asks each browser for JSPI: Chromium JSPI path is in TestWebBrowser and TestUIBrowser; the only WebKitGTK and Firefox check, whose red is a browser update as often as ours
+main 65 TestWasmExamples WASI under wasmtime, not the web
+main 27 TestWasmTests WASI under wasmtime, not the web
+main 23 TestWasmSim WASI under wasmtime, not the web
+main 51 TestUITodoServedBrowser adds server-side rendering to TestTodoBrowser
+main 37 TestWebSocketBrowser TestWebSocket covers the bridge under node
+main 30 TestUIBench a benchmark
+main 13 TestUIHydrateBench a benchmark
+main 29 TestPlaygroundPage the playground
+'
+wasm_pr_names='^(TestWeb[A-Za-z0-9_]*|TestWasm[A-Za-z0-9_]*|TestUI[A-Za-z0-9_]*|TestTodo[A-Za-z0-9_]*|TestPlaygroundPage|TestStdJSWebTests)$'
+
+# wasm_pr_pattern SET K N: the -run pattern of the K-th of N parts of
+# wasm_pr_list's SET, its tests dealt by their seconds, heaviest first,
+# to the least loaded part; fails, saying which, when the list and
+# cmd/deox's tests differ.
+wasm_pr_pattern() {
+	local set=$1 k=$2 n=$3 names listed bad
+	names=$(go test -list '.*' ./cmd/deox | grep -E -- "$wasm_pr_names" | sort)
+	listed=$(awk 'NF { print $3 }' <<< "$wasm_pr_list" | sort)
+	bad=$(comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$listed"))
+	if [ -n "$bad" ]; then
+		echo "cmd/deox tests wasm_pr_list does not place (scripts/test.sh: pr, ui or main, with a reason): $(paste -sd' ' <<< "$bad")" >&2
+		return 1
+	fi
+	bad=$(comm -13 <(printf '%s\n' "$names") <(printf '%s\n' "$listed"))
+	if [ -n "$bad" ]; then
+		echo "wasm_pr_list names tests cmd/deox does not have: $(paste -sd' ' <<< "$bad")" >&2
+		return 1
+	fi
+	awk -v s="$set" '$1 == s { print $2, $3 }' <<< "$wasm_pr_list" |
+		sort -k1,1nr -k2,2 |
+		awk -v n="$n" -v k="$k" '
+			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+			  load[best] += $1; if (best == k) out = out (out == "" ? "" : "|") $2 }
+			END { print "^(" out ")$" }'
+}
+
+# wasm_pr_summary: what a pull request's wasm parts do not run, with
+# why, and where it runs; for the job's summary.
+wasm_pr_summary() {
+	echo "Not run on this pull request (scripts/test.sh, wasm_pr_list): the driver job runs them on main."
+	echo
+	awk '$1 == "main" { t = $3; $1 = $2 = $3 = ""; sub(/^ +/, ""); print "- " t ": " $0 }' <<< "$wasm_pr_list"
+	echo
+	echo "std/ui's per-feature browser tests (TestUI*Browser but TestUIBrowser) run here only for a change to std/ui (the ui parts); on main, always."
+}
+
+job_wasm_pr() {
+	local part=${WASM_PART:-} driver status=0 pattern='' out
+	case "$part" in
+	web-[1-3]) pattern=$(wasm_pr_pattern pr "${part#web-}" 3) || return 1 ;;
+	ui-[1-4]) pattern=$(wasm_pr_pattern ui "${part#ui-}" 4) || return 1 ;;
+	esac
+	if [ "$pattern" = '^()$' ]; then
+		# A share with no test passes as "no tests to run": the set
+		# shrank under its shares.
+		echo "$part: no test of its set is left in this share; the set or its shares need looking at" >&2
+		return 1
+	fi
+	case "$part" in
+	web-[1-3] | ui-[1-4])
+		if [ "$part" = web-1 ]; then
+			wasm_pr_summary >&2
+			[ -z "${GITHUB_STEP_SUMMARY:-}" ] || wasm_pr_summary >> "$GITHUB_STEP_SUMMARY"
+		fi
+		# Every test of the share must have passed: a filter that runs
+		# nothing ends "ok" (as frames_run guards its parts).
+		out=$(run_tests "wasm-$part" "$skips_driver" ./cmd/deox -timeout 20m -run "$pattern" 2>&1 | tee /dev/stderr) || status=1
+		local t
+		for t in $(sed -E 's/^\^\((.*)\)\$$/\1/' <<< "$pattern" | tr '|' ' '); do
+			grep -q -- "^--- PASS: $t " <<< "$out" || {
+				echo "$part: $t did not pass here" >&2
+				status=1
+			}
+		done
+		return "$status"
+		;;
+	wasi)
+		driver=$(build_driver)
+		echo "+ $driver test -target wasi/wasm32 -backend=llvm std/task" >&2
+		out=$("$driver" test -target wasi/wasm32 -backend=llvm std/task 2>&1 | tee /dev/stderr) || status=1
+		# deox test's line for the package: "ok: 26 passed"; none passed is
+		# a run that tested nothing.
+		grep -qE -- "[1-9][0-9]* passed" <<< "$out" || {
+			echo "wasi: std/task ran no test" >&2
+			status=1
+		}
+		return "$status"
+		;;
+	*)
+		echo "WASM_PART is web-1 to web-3, ui-1 to ui-4 or wasi, not $part" >&2
+		return 2
+		;;
+	esac
+}
+
+
 # The standard library's own tests built for wasi/wasm32 by the LLVM
 # backend and run under wasmtime (.github/actions/wasm), the packages
 # that need a JavaScript host (std/js) excepted, as the driver says.
@@ -1253,6 +1417,7 @@ run_job() {
 	cgen-asan) job_cgen_asan ;;
 	cross-targets) job_cross_targets ;;
 	wasi) job_wasi ;;
+	wasm-pr) job_wasm_pr ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;

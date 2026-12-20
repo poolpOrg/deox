@@ -163,6 +163,10 @@ jobs:
       crypto: ${{ steps.jobs.outputs.crypto }}
       secret: ${{ steps.jobs.outputs.secret }}
       runtime: ${{ steps.jobs.outputs.runtime }}
+      # The wasm exceptions' parts for wasm-pr, a JSON list: web-1 to
+      # web-3 when wasm_web or wasm_ui, ui-1 to ui-4 when ui_features,
+      # and wasi when wasi.
+      wasm_parts: ${{ steps.jobs.outputs.wasm_parts }}
       full: ${{ steps.jobs.outputs.full }}
       tested: ${{ steps.jobs.outputs.tested }}
     steps:
@@ -224,8 +228,18 @@ jobs:
               --jq ".workflow_runs[] | select(.head_commit.tree_id == \"$tree\") | .id" | head -1) || tested=
           fi
           if [ "$EVENT" = pull_request ]; then
-            scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+            out=$(scripts/ci-changes.sh --jobs "$BEFORE" "$AFTER")
+            echo "$out" >> "$GITHUB_OUTPUT"
             echo "full=false" >> "$GITHUB_OUTPUT"
+            parts=()
+            if grep -qxE 'wasm_(web|ui)=true' <<< "$out"; then
+              parts+=('"web-1"' '"web-2"' '"web-3"')
+            fi
+            if grep -qx 'ui_features=true' <<< "$out"; then
+              parts+=('"ui-1"' '"ui-2"' '"ui-3"' '"ui-4"')
+            fi
+            grep -qx 'wasi=true' <<< "$out" && parts+=('"wasi"')
+            echo "wasm_parts=[$(IFS=,; echo "${parts[*]}")]" >> "$GITHUB_OUTPUT"
           elif [ -n "$tested" ]; then
             echo "tree $tree passed in merge group run $tested: the full tier does not run again"
             for job in android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime full; do echo "$job=false" >> "$GITHUB_OUTPUT"; done
@@ -1830,10 +1844,64 @@ jobs:
   # hand, once it passes, whichever of its jobs the run ran or skipped.
   # prose.yml has a job of the same name for the pushes this workflow
   # does not run for.
+  # The wasm exceptions of a pull request (scripts/ci-changes.sh's
+  # wasm_web, wasm_ui, ui_features and wasi; scripts/test.sh's
+  # job_wasm_pr): what only the driver's wasm and browser tests and the
+  # wasi job saw, run on a
+  # pull request that touches it. web-1 to web-3, for the web command,
+  # the wasm builder, the page host, std/ui, the example pages and the
+  # runtime C a page links (every .c and .h of the runtime but the fuzz
+  # host's, the REPL's and Windows's, whose change moves a page's
+  # bytes): scripts/test.sh's wasm_pr_list's pr tests, those to run
+  # before merging, in three parts by their times; the list says why
+  # each runs or waits for main, and web-1's summary names those that
+  # wait. ui-1 to ui-4, for std/ui's code: its per-feature browser
+  # tests, the list's ui, likewise. wasi, for the task runtime's
+  # files and std/task: std/task on wasi/wasm32 (std/runtime has no
+  # file for wasi). With
+  # the driver's tools: its apt list (its cache name; keep it as the
+  # driver has it), Node and the wasm toolchain.
+  wasm-pr:
+    name: the wasm exceptions (${{ matrix.part }})
+    needs: changes
+    if: ${{ needs.changes.outputs.ready == 'true' && github.event_name == 'pull_request' && needs.changes.outputs.wasm_parts != '[]' && needs.changes.outputs.wasm_parts != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.wasm_parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: driver
+      - uses: ./.github/actions/apt
+        with:
+          name: driver
+          packages: >-
+            gcc clang lld gdb lldb valgrind musl-tools
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
+            gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
+            qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
+            gcc-arm-none-eabi gcc-riscv64-unknown-elf clang-20 lld-20 libclang-rt-20-dev-wasm32
+            webkit2gtk-driver xvfb libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - uses: ./.github/actions/wasm
+      - run: scripts/test.sh ci-job wasm-pr
+        env:
+          WASM_PART: ${{ matrix.part }}
+
   all:
     name: all checks
     if: ${{ always() }}
-    needs: [changes, lint, quick, secret-scan, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, quick, secret-scan, wasm-pr, fast, frontend, site, driver, safari, backends, blas, ct-msan, crypto-o2, crypto-frames, cpu-masks, asan, asan-pr, tsan-tasks, cross-targets, wasi, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not

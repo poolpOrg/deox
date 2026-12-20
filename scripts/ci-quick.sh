@@ -264,6 +264,37 @@ go_test() {
 	fi
 }
 
+# wasm_list_agrees: every wasm, web, UI and todo test of cmd/deox is in
+# scripts/test.sh's wasm_pr_list (pr, ui or main, with its reason), and
+# every test the list names is one, read from the test files (no build):
+# the wasm-pr parts check the same with go test -list, but they run only
+# for a web path, and a test added in another file (free_test.go's
+# TestWasm*) would fail the next web pull request, not its own.
+# shellcheck disable=SC2317 # called through run, from lint
+wasm_list_agrees() {
+	local names_re listed names ok=0
+	names_re=$(sed -nE "s/^wasm_pr_names='(.*)'\$/\1/p" scripts/test.sh)
+	listed=$(sed -n "/^wasm_pr_list='/,/^'\$/p" scripts/test.sh | awk 'NF >= 3 { print $3 }' | sort -u)
+	names=$(grep -ohE '^func Test[A-Za-z0-9_]*\(' cmd/deox/*_test.go | sed -E 's/^func //; s/\($//' |
+		grep -E -- "$names_re" | sort -u)
+	if [ -z "$names_re" ] || [ -z "$listed" ]; then
+		echo "scripts/test.sh has no wasm_pr_names or wasm_pr_list to read" >&2
+		return 1
+	fi
+	local where="scripts/test.sh's wasm_pr_list" t
+	while read -r t; do
+		[ -n "$t" ] || continue
+		echo "$t: a wasm, web, UI or todo test of cmd/deox that $where does not place: add it there as pr (before merging, on every web-path pull request), ui (std/ui's per-feature tests) or main (waits for main), with its seconds and why" >&2
+		ok=1
+	done < <(comm -23 <(printf '%s\n' "$names") <(printf '%s\n' "$listed"))
+	while read -r t; do
+		[ -n "$t" ] || continue
+		echo "$t: in $where, but no test of cmd/deox: renamed or removed? Change the list with it" >&2
+		ok=1
+	done < <(comm -13 <(printf '%s\n' "$names") <(printf '%s\n' "$listed"))
+	return "$ok"
+}
+
 # apt_lists_agree: ci.yml's quick job installs, for an edited test,
 # the apt packages of the job that owns its package under that job's
 # cache name; its lists must stay those jobs' (fast, driver, and the C
@@ -289,6 +320,12 @@ want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
 bad = [n for n in want if quick.get(n) != want[n]]
 for n in bad:
     print(f"ci.yml: the quick job's apt list {n!r} is not its job's: copy it from there", file=sys.stderr)
+# wasm-pr installs the driver's list under the driver's cache name too.
+wasm = [st["with"]["packages"].split() for st in jobs.get("wasm-pr", {}).get("steps", [])
+        if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "driver"]
+if wasm and wasm[0] != want["driver"]:
+    print("ci.yml: wasm-pr's apt list 'driver' is not the driver's: copy it from there", file=sys.stderr)
+    bad.append("wasm-pr")
 sys.exit(1 if bad else 0)
 PY
 }
@@ -303,6 +340,9 @@ lint() {
 	# wrapper) changes.
 	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
+	fi
+	if grep -qE '^(cmd/deox/[^/]+_test\.go|scripts/test\.sh)$' <<< "$changed"; then
+		run wasm_list_agrees
 	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then

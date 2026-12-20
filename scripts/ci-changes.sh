@@ -114,7 +114,16 @@ job_runs() {
 	# frames (#1762's and #1805's misses were in body.go); and a test
 	# file of internal/cgen that defines one of those tests, by what it
 	# holds, not its name (TestSecretByValue is in byvalue_test.go).
-	# runtime: the runtime's C and std/runtime (asan-pr).
+	# runtime: the runtime's C and std/runtime (asan-pr). wasm_web: the
+	# web command, the wasm builder and the page host, which the driver's
+	# wasm and browser tests exercise (wasm-web, those tests); wasm_ui:
+	# std/ui and the example page whose size TestWebPageBudget holds
+	# (#1586, #1851): both run the wasm-pr web parts, wasm_pr_list's pr
+	# tests (scripts/test.sh); ui_features: std/ui's own code, which its
+	# per-feature browser tests test (the ui parts, the list's ui); wasi:
+	# the task runtime's files and the packages on them, which only the
+	# wasi job ran (wasi-pr, std/task on wasi/wasm32, std/runtime having
+	# no file for wasi; #1855's deox.c change broke it there).
 	case "$1" in
 	crypto)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* || $path == std/net/http/* || $path == std/net/http2/* || $path == std/net/http3/* || $path == std/net/https/* ]] && return 0
@@ -135,6 +144,49 @@ job_runs() {
 		;;
 	runtime)
 		[[ $path == internal/cgen/runtime/* || $path == std/runtime/* ]]
+		return
+		;;
+	wasm_web)
+		# What a page is built from and loaded with: the web command and
+		# what it calls (webcmd.go, freecmd.go's buildWasmInfo), the wasm
+		# builder, the host stripper, the code generator's host and JS
+		# glue (runtime.go's WebHost*, js.go), the page host's JS and
+		# wat, the std packages pages are written in (js, dom, web) and
+		# TestWebBrowser's page; and the web tests' own files.
+		[[ $path =~ ^cmd/deox/(webcmd|freecmd)\.go$ ]] && return 0
+		[[ $path == internal/wasmbuild/* || $path == internal/jsstrip/* ]] && return 0
+		[[ $path =~ ^internal/cgen/(runtime|js)\.go$ ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/(deox_host\.js|deox_test\.js|deox_park\.wat)$ ]] && return 0
+		[[ $path == std/js/* || $path == std/dom/* || $path == std/web/* || $path == examples/web/* ]] && return 0
+		[[ $path =~ ^cmd/deox/(web|wasm|ui_|webdriver|playground_browser|stdjs_web|browser)[a-z_]*_test\.go$ ]]
+		return
+		;;
+	wasm_ui)
+		# The pages whose size TestWebPageBudget holds and what they
+		# are made of: std/ui, examples/todo, cmd/deox's uibench page,
+		# and the runtime C a page links, which moves its bytes (#1538,
+		# #1851): every .c and .h of the runtime but those no page
+		# links: the fuzz host (deox_fuzz.c), the REPL's (deox_repl.c),
+		# and Windows's (deox_os_windows.[ch], deox_os_wintext.h, under
+		# _WIN32; a page takes deox_os_posix.c). The budget tests,
+		# TestWasmPageNoPrintf, the UI browser tests and examples/todo's.
+		[[ $path == std/ui/* || $path == examples/todo/* || $path == cmd/deox/testdata/uibench/* ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/[^/]+\.[ch]$ && ! $path =~ /(deox_fuzz\.c|deox_repl\.c|deox_os_windows\.[ch]|deox_os_wintext\.h)$ ]]
+		return
+		;;
+	ui_features)
+		# std/ui's code: the per-feature browser tests (TestUISVGBrowser
+		# and the like) test it, and a driver or host change does not run
+		# them before merging.
+		[[ $path == std/ui/* ]]
+		return
+		;;
+	wasi)
+		# The task runtime on wasi: its C (tasks, parking, the wasi host,
+		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
+		# wasi task, and the packages on them.
+		[[ $path == std/task/* || $path == internal/wasmbuild/* ]] && return 0
+		[[ $path =~ ^internal/cgen/runtime/(deox_tasks\.c|deox_park\.wat|deox_wasi\.c|deox\.c)$ ]]
 		return
 		;;
 	esac
@@ -179,7 +231,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
 
 frontend=0
 jobs=0
