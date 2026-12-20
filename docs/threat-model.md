@@ -534,3 +534,5 @@ libcrypto and libssl are not in it: they have audits of their own.
 
 The package-by-package scope of the #1823 frame probes, including the
 foreign OpenSSL operations, is documented in [Cryptographic frame probes](crypto-frames.md).
+
+<!-- probe, do not merge: #1912 in CI -->
