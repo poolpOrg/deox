@@ -118,7 +118,9 @@ job_runs() {
 	# web command, the wasm builder and the page host, which the driver's
 	# wasm and browser tests exercise (wasm-web, those tests); wasm_ui:
 	# std/ui and the example page whose size TestWebPageBudget holds
-	# (wasm-ui, that test and the UI browser tests; #1586, #1851); wasi:
+	# (#1586, #1851): both run the wasm-pr web parts, wasm_pr_list's pr
+	# tests (scripts/test.sh); ui_features: std/ui's own code, which its
+	# per-feature browser tests test (the ui parts, the list's ui); wasi:
 	# the task runtime's files and the packages on them, which only the
 	# wasi job ran (wasi-pr, std/task on wasi/wasm32, std/runtime having
 	# no file for wasi; #1855's deox.c change broke it there).
@@ -172,6 +174,13 @@ job_runs() {
 		[[ $path =~ ^internal/cgen/runtime/[^/]+\.[ch]$ && ! $path =~ /(deox_fuzz\.c|deox_repl\.c|deox_os_windows\.[ch]|deox_os_wintext\.h)$ ]]
 		return
 		;;
+	ui_features)
+		# std/ui's code: the per-feature browser tests (TestUISVGBrowser
+		# and the like) test it, and a driver or host change does not run
+		# them before merging.
+		[[ $path == std/ui/* ]]
+		return
+		;;
 	wasi)
 		# The task runtime on wasi: its C (tasks, parking, the wasi host,
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
@@ -222,7 +231,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui wasi'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan cpu_masks tsan crypto secret runtime wasm_web wasm_ui ui_features wasi'
 
 frontend=0
 jobs=0
