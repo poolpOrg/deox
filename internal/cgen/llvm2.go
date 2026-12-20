@@ -325,6 +325,7 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 			l.emit("store i8 1, ptr %s", lv.live)
 		}
 		l.fn.vars[v] = lv
+		l.ctKeep(lv)
 		l.dbgVar(v, lv, false)
 		l.scopeAdd(lv)
 	case *ast.AtPat:

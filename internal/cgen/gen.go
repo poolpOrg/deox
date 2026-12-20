@@ -661,6 +661,24 @@ func (g *Gen) emitTestMain(out *strings.Builder, tests []*types.Func) {
 	out.WriteString("\nint main(int argc, char **argv) {\n\tdx_init(argc, argv);\n\tdx_run(dx_main_task, NULL);\n}\n")
 }
 
+// ctKeepOff turns the sink off, for TestCtKeep, which compares a unit
+// with it and without it.
+var ctKeepOff bool
+
+// isCtTest reports whether f is one of the entry package's @ct_test
+// functions, whose bodies keep what they compute (ctKeep, #1896).
+func (g *Gen) isCtTest(f *types.Func) bool {
+	if ctKeepOff {
+		return false
+	}
+	for _, ct := range g.info.CtTests {
+		if ct.Func == f {
+			return true
+		}
+	}
+	return false
+}
+
 // emitCtCalls writes dx_ct_call_I for the I-th @ct_test function: it
 // calls the function on its input and returns 1, having said why, when
 // the function returns an error.
@@ -3017,6 +3035,7 @@ func (g *Gen) emitFunc(inst *fnInst) {
 	fs.noPanic = g.noPanicFn(inst.fn)
 	fs.noCheck = fs.noPanic || g.uncheckedLeaf(inst)
 	fs.scrub = g.scrubs(inst)
+	fs.ctSink = g.isCtTest(inst.fn)
 	if fs.noCheck && !fs.noPanic && leafSink != nil {
 		need, _ := g.leafNeed(inst.fn)
 		leafSink(inst.name, need)

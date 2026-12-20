@@ -2684,6 +2684,20 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
 #endif
 }
 
+/* What a timing test keeps (deox test -ct, #1896): an empty assembly
+ * statement the compiler must assume reads what p points to, so that a
+ * value a @ct_test function discards, or a local it last writes, is
+ * computed and stored as the test is written and not deleted as dead.
+ * It emits no instruction. cgen writes it only in @ct_test functions:
+ * for each discarded value, and for each of the function's locals where
+ * its scope ends, before the scope's wipes. On wasm, whose assembly
+ * takes no such operand and where nothing is timed, it is nothing. */
+#if defined(__wasm__)
+#define DX_CT_KEEP(p) ((void)(p))
+#else
+#define DX_CT_KEEP(p) __asm__ __volatile__("" : : "r"(p) : "memory")
+#endif
+
 /* The stack scrub (docs/secrets.md, step 11). A function that holds a
  * secret, in a parameter, a local or a value it computes, is emitted as
  * a body, NAME_sb, behind an entry under its name. A function that
