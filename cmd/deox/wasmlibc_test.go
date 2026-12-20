@@ -113,6 +113,7 @@ const (
 // grew every page by 10 KB (#1141) and an overflow list by 3 KB (#1209)
 // before anyone measured either.
 func TestWebPageBudget(t *testing.T) {
+	// probe, do not merge: an edited test that needs the driver's tools (quick-tier times for #1864).
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
