@@ -122,8 +122,8 @@ fn temporary() {
     let a = mk(1).name  // a value: a copy, not a borrow (ok/tempowner.dx)
     println(a)
     let h = imk(2)
-    let w = weak h
-    let b = (w.upgrade() or return).name  // a value: a copy, not a borrow (ok/tempowner.dx)
+    let w = h.copy()
+    let b = (Some(w) or return).name  // a value: a copy, not a borrow (ok/tempowner.dx)
     println(b)
 }
 

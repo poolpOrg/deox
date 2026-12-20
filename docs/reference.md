@@ -203,7 +203,7 @@ Operators, highest first; one line binds equally and associates left:
 
 ```text
 postfix   x.f  t.0  x[i]  f(x)  x?
-unary     -x  !x  ~x  &x  *p  <-ch  ref x  ref mut x  weak h
+unary     -x  !x  ~x  &x  *p  <-ch  ref x  shared x
 as        x as T
 mul       *  /  %  <<  >>  &
 add       +  -  |  ^
@@ -252,7 +252,7 @@ List[T]  Map[K, V]  Set[T]  Deque[T]  Heap[T]  OrderedMap[K, V]
 (int, string)       a tuple: t.0, t.1;  ()  the unit
 Option[T]           Some(x) or None; there is no null
 Result[T, E]        Ok(x) or Err(e); Error is the boxed error interface
-ref T  ref mut T    counted handles to a shared object; weak T
+ref T  shared T     counted handles to a shared object, immutable and mutable
 chan T              a channel
 fn(int) -> bool     a function type
 type Port = u16     a distinct named type: x as Port converts
@@ -291,17 +291,19 @@ There is no garbage collector and no lifetime annotation:
   and `match mut x` changes them in place.
 - **A field is not moved out of its struct.** Exchange it:
   `opt.take()`, `opt.replace(v)`, `replace(&s.f, new)`, `swap(&a, &b)`.
-- **Shared ownership** is a handle: `ref x` makes a `ref T`, `ref mut x`
-  a mutable one; `h.copy()` is a second handle, fields are reached
-  through it directly. Cycles of `ref mut` are collected; `weak h` does
-  not own.
+- **Shared ownership** is a handle: `ref x` makes a `ref T`, `shared x`
+  a mutable one; a second handle is a copy of it, fields are reached
+  through it directly. There is no weak handle: a back link is a
+  `shared T`, and the cycle it closes is collected, at the collector's
+  threshold, at `runtime.collect_cycles()` or when the task ends, its
+  drops running then.
 - **Destructors** are `fn (x: own T) drop()`, run when the owner's scope
   ends, in reverse order.
 
 ```dx file=reference/code/ownership.dx
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 struct File {
@@ -329,9 +331,9 @@ fn main() {
     let names = ["ada", "grace"]
     println(first(names[..]))
 
-    let a = ref mut Node{ value: 1, next: None }
-    let b = a.copy()  // a second handle to the same node
-    b.value = 2       // assigned through either handle
+    let a = shared Node{ value: 1, next: None }
+    let b = a    // a second handle to the same node
+    b.value = 2  // assigned through either handle
     println(f"{a.value}")
 
     let mut slot: Option[string] = Some("job")

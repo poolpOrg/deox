@@ -1,6 +1,6 @@
 struct Node {
     value: int
-    next: Option[ref mut Node]
+    next: Option[shared Node]
 }
 
 struct File {
@@ -28,9 +28,9 @@ fn main() {
     let names = ["ada", "grace"]
     println(first(names[..]))
 
-    let a = ref mut Node{ value: 1, next: None }
-    let b = a.copy()  // a second handle to the same node
-    b.value = 2       // assigned through either handle
+    let a = shared Node{ value: 1, next: None }
+    let b = a    // a second handle to the same node
+    b.value = 2  // assigned through either handle
     println(f"{a.value}")
 
     let mut slot: Option[string] = Some("job")

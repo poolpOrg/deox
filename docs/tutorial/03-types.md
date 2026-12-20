@@ -205,8 +205,7 @@ A value has one owner. When it needs several, it lives behind a
 counted handle (chapter 10):
 
 - `ref T`, a handle to a value that does not change;
-- `ref mut T`, one to a value that may change through any handle;
-- `weak T` and `weak mut T`, which do not keep the value alive;
+- `shared T`, one to a value that may change through any handle;
 - `chan T`, a channel between tasks (chapter 11).
 
 `first.copy()` above copies the handle, not the list.

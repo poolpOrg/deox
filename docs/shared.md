@@ -340,13 +340,16 @@ files; 9 refuses; 10 is the prose.
    step 9d, which knows a handle from a `sync` handle and from a type
    parameter. std has 420 `.copy()` left today; how many are on a
    handle is its first output.
-9. **The refusal.** `ref`, `ref mut`, `weak`, `upgrade()` and
-   `.copy()` on a handle are errors. `types.Ref` loses its `Mut` flag
-   and `types.Weak` goes, with what the runtime keeps for a weak handle,
-   the two backends' paths for it, the debugger scripts'
-   printers and reflection's kinds. The messages that name `ref mut`
-   (the runtime's panic, the checker's, the effects') say `shared`.
-   Tests: an err program for each refused spelling; the whole suite.
+9. **The refusal**, under decision 6: the immutable `ref T` stays.
+   9c-1: the messages that named `ref mut` (the runtime's panic, the
+   checker's, the effects') say `shared`. 9c-2: `ref mut`, `weak` and
+   `upgrade()` are errors, each with the edit `deox fix` makes, and
+   the programs that wrote them are rewritten by it. 9c-3:
+   `types.Weak` goes, with what the runtime keeps for a weak handle,
+   the two backends' paths for it, the debugger scripts' printers and
+   reflection's kinds. `types.Ref` keeps its `Mut` flag, which is
+   `shared T`. Tests: an err program for each refused spelling, and
+   the fix's own; the whole suite.
 10. **The prose**, with part 9: see below. Tick step 12.
 
 ## The prose that moves with it
@@ -407,11 +410,6 @@ And what else names today's handles: 98 lines in 32 files of prose.
 
 ## Alternatives not taken
 
-- **Keep `ref T` beside `shared T`**, as the immutable, cross-task
-  handle. It is the one thing of today's four that `shared T` does
-  not do, and it is what question 1 is about; but as a language
-  type it brings back the choice between two handles that the step
-  removes.
 - **Keep `weak`.** The tracker decided against: the collector covers
   the cycle, and std writes none.
 - **Make the handle a value**, compared by identity and sent across
@@ -436,6 +434,29 @@ The user's answers, 2026-12-13, to the questions below:
 5. **std/crypto's key schedules are plain values** (a), wiped where
    they move as #1509 wipes a moved secret. Their PR is its own, with
    the timings and the sanitizer runs.
+
+The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
+
+6. **The immutable `ref T` stays** beside `shared T`: an immutable,
+   counted handle, never part of a cycle, with no exclusivity to keep
+   and shareable when its `T` is. It had been listed under the
+   alternatives not taken. Only `ref mut`, the mutable handle's old
+   spelling, and `weak` are refused (part 9c-2), each with the edit
+   `deox fix` makes: `ref mut T` and `ref mut x` become `shared T` and
+   `shared x`; `weak mut T` becomes `shared T` and `weak T` becomes
+   `ref T`; `weak x` becomes `x` (`x.copy()` for a `ref`); and
+   `w.upgrade()` becomes `Some(w)`, where a branch for `None` no
+   longer runs.
+7. **A former weak link keeps its object alive.** The cycle it closes
+   is freed by the collector, when its candidates pass the threshold,
+   at `runtime.collect_cycles()`, or when the task ends; the `drop` of
+   an object in it runs then, not when its last outside handle goes
+   (testdata/backlinkdrop.dx shows both). Where a `drop` lets go of
+   something at a time that matters, a file or a lock, the program
+   breaks the cycle by hand, setting the back link to `None`, or calls
+   `runtime.collect_cycles()` there. In the tree when the refusal
+   landed, no program in std or the examples wrote `weak`; the checker
+   fixtures and the tutorial that did were rewritten by the fix.
 
 ## Open questions
 

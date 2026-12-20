@@ -45,8 +45,8 @@ which the test suite compiles.
 | `x as i32` (checked: `i32::try_from(x)`) | `x as i32`, which traps where Rust's wraps |
 | `Rc::new(Point { .. })` / `Arc::new` | `let point = ref Point{ x: 0.0, y: 0.0 }` |
 | `Rc::clone(&point)` | `let also = point.copy()` |
-| `Rc<RefCell<Node>>` | `ref mut Node` |
-| `Weak<RefCell<Node>>`, `Rc::downgrade(&root)` | `Option[weak mut Node]`, `Some(weak root)` |
+| `Rc<RefCell<Node>>` | `shared Node` |
+| `Weak<RefCell<Node>>`, `Rc::downgrade(&root)` | `Option[shared Node]`, `Some(root)`: no weak handle; the cycle is collected |
 | `child.borrow_mut().value += 1;` | `child.value += 1` |
 | `thread::scope(\|scope\| { scope.spawn(\|\| ..); })` | `with scope = task.scope() {`, `scope.start(fn() {`, `scope.wait()` |
 
@@ -75,12 +75,15 @@ the compiler works out from a type's fields whether it is `copyable`,
 implement for someone else's type and no `impl` blocks: an interface is
 satisfied by having its methods.
 
-**`ref mut` is `Rc<RefCell<T>>` in the language, and tasks are green.**
-A `ref mut T` is a counted handle to a mutable object; fields are read
+**`shared` is `Rc<RefCell<T>>` in the language, and tasks are green.**
+A `shared T` is a counted handle to a mutable object; fields are read
 and assigned through it with no `borrow()` or `borrow_mut()`, and the
 exclusivity check that `RefCell` makes is made by the runtime, which
 panics on a change made while a borrow through another handle is alive.
-Cycles of `ref mut` are collected. A `ref T` is immutable and may cross
+Cycles of `shared` are collected, and there is no weak handle: a back
+link is a `shared T`, and the cycle it closes is freed at the
+collector's threshold, at `runtime.collect_cycles()` or when the task
+ends, its drops running then. A `ref T` is immutable and may cross
 tasks, with atomic counts only once it has. And concurrency has no
 colour: `s.start` in a task scope, or `g.start` in a task group,
 starts a stackful task, every blocking call parks the task, and there
