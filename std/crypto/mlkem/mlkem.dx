@@ -271,10 +271,6 @@ fn mul_acc_scalar(acc: mut Poly, a: Poly, b: Poly) {
     }
 }
 
-fn add_to(acc: mut Poly, b: Poly) {
-    for i in 0..256 as int { acc.c[i] = field_add(acc.c[i], b.c[i]) }
-}
-
 // --- Sampling --------------------------------------------------------
 
 // Algorithm 7, SampleNTT: a polynomial in the NTT form, uniform, from
@@ -370,7 +366,7 @@ fn cbd(buf: [272]Secret[u8], eta: int) -> Poly {
             for j in 0..8 as int {
                 let a = u16.truncate((d >> (4 * j) as u32) & 3)
                 let b = u16.truncate((d >> (4 * j + 2) as u32) & 3)
-                f.c[8 * i + j] = field_sub(a, b)
+                f.c[8 * i + j] = u16.wrapping_add(u16.wrapping_sub(a, b), q)
             }
         }
     } else {
@@ -380,10 +376,12 @@ fn cbd(buf: [272]Secret[u8], eta: int) -> Poly {
             for j in 0..4 as int {
                 let a = u16.truncate((d >> (6 * j) as u32) & 7)
                 let b = u16.truncate((d >> (6 * j + 3) as u32) & 7)
-                f.c[4 * i + j] = field_sub(a, b)
+                f.c[4 * i + j] = u16.wrapping_add(u16.wrapping_sub(a, b), q)
             }
         }
     }
+    // Each is a - b + q, below 2q: brought below q on the lanes (#1862).
+    reduce_poly(&f)
     return f
 }
 
@@ -713,10 +711,14 @@ fn (ek: Ek[K]) encrypt(m: [32]Secret[u8], r: [32]Secret[u8], out: mut List[Secre
     for i in 0..K { mul_acc_public(&v, ek.polys[i], y[i]) }
     inverse_ntt(&v)
     add_to(&v, noise[2 * K])
+    // The message, each bit decompressed, added on the lanes (#1862).
+    let mut mu = zero()
     for c in 0..256 as int {
         let bit = (m[c / 8] >> (c % 8) as u8) as u16 & 1
-        v.c[c] = compress(field_add(v.c[c], decompress(bit, 1)), dv(K))
+        mu.c[c] = decompress(bit, 1)
     }
+    add_to(&v, mu)
+    for c in 0..256 as int { v.c[c] = compress(v.c[c], dv(K)) }
     encode(v, dv(K), &out)
 }
 
@@ -732,9 +734,13 @@ fn (dk: Dk[K]) decrypt(c: string) -> [32]Secret[u8] {
     }
     inverse_ntt(&w)
     let packed = decode(c, 32 * du(K) * K, dv(K))
+    // v - w, decompressed v less w on the lanes (#1862).
+    let mut d = zero()
+    for j in 0..256 as int { d.c[j] = decompress(packed[j], dv(K)) }
+    sub_from(&d, w)
     let mut m = [32]Secret[u8]{}
     for j in 0..256 as int {
-        let bit = compress(field_sub(decompress(packed[j], dv(K)), w.c[j]), 1)
+        let bit = compress(d.c[j], 1)
         m[j / 8] = m[j / 8] | (u8.truncate(bit) << (j % 8) as u8)
     }
     return m

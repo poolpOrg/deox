@@ -233,6 +233,23 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	// a parameter here would bring the shifts' public range checks: it
 	// is fixed at 10, ML-KEM-768's du.
 	fn("mlkem_compress", "x: Secret[u16]", "Secret[u16]", "    let d: int = 10\n"+kemQ.ReplaceAllString(string(kemCompress[1]), "kem_q")+"\n")
+	// ML-KEM's lanes' reduction (#1862), which cbd, add_to and the
+	// encryption's and decryption's sums take: its body and its helpers'
+	// as lanes.dx has them, @inline with them so that the function is a
+	// leaf with no stack check, on eight lanes, which the C compiler sees as vectors or, with
+	// DX_SIMD_PORTABLE, as eight scalars, each held to the same rule.
+	lanes, err := os.ReadFile("../../std/crypto/mlkem/lanes.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"vadd", "vsub", "lanes_reduce_once"} {
+		m := regexp.MustCompile(`(?s)((?:@[a-z][^\n]*\n)*fn ` + h + `\(.*?\n\}\n)`).FindSubmatch(lanes)
+		if m == nil {
+			t.Fatalf("ML-KEM lanes source anchor %s missing", h)
+		}
+		b.Write(m[1])
+	}
+	fn("mlkem_lanes_reduce", "x: Simd[Secret[u32], 8]", "Simd[Secret[u32], 8]", "    return lanes_reduce_once(x)\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -270,6 +287,18 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 	}
 	found := map[string][]string{}
 	seen := map[string]bool{}
+	// The blocks that report a stack overflow: a jump to one is the
+	// prologue's check of the frame's address against the stack's limit,
+	// public, which a function of lanes carries (#1862), not a select.
+	overflow := map[string]bool{}
+	block := ""
+	for _, line := range strings.Split(asm, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			block = strings.TrimSuffix(f[0], ":")
+		} else if block != "" && strings.Contains(line, "dx_stack_overflow") {
+			overflow[block] = true
+		}
+	}
 	cur := ""
 	for _, line := range strings.Split(asm, "\n") {
 		if f := strings.Fields(line); len(f) > 0 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
@@ -298,6 +327,9 @@ func selectsIn(asm string, names []string) (map[string][]string, map[string]bool
 			continue
 		}
 		if !strings.HasPrefix(f[0], ".") && !strings.HasPrefix(f[0], "#") && !strings.HasPrefix(f[0], "//") && selectLike(f[0]) {
+			if len(f) > 1 && overflow[strings.TrimSuffix(f[len(f)-1], ",")] {
+				continue
+			}
 			found[cur] = append(found[cur], f[0])
 		}
 	}
@@ -390,12 +422,16 @@ func TestSecretNoBranch(t *testing.T) {
 		// Without the scrub's mark, a comparison of two addresses,
 		// which are public, that may compile to a branch (scrub.go).
 		cflags := append([]string{"-std=gnu11", "-O2", "-S", "-o", "-", "-DDX_SCRUB_MARK()=do {} while (0)"}, target.FreestandingFlags(tg)...)
+		// And Simd as scalars, as a target without vectors has it (#1862).
+		portable := append(append([]string{}, cflags...), "-DDX_SIMD_PORTABLE")
 		if gccErr == nil && gccArch == arch {
-			builds = append(builds, build{"gcc", gcc, cflags, "select.c", c, cFuncs})
+			builds = append(builds, build{"gcc", gcc, cflags, "select.c", c, cFuncs},
+				build{"gcc-portable", gcc, portable, "select.c", c, cFuncs})
 		}
 		if clangErr == nil {
 			builds = append(builds,
 				build{"clang", clang, append([]string{"--target=" + triples[arch]}, cflags...), "select.c", c, cFuncs},
+				build{"clang-portable", clang, append([]string{"--target=" + triples[arch]}, portable...), "select.c", c, cFuncs},
 				build{"llvm", clang, []string{"--target=" + triples[arch], "-O2", "-S", "-o", "-", "-Wno-override-module"}, "select.ll", ll, llFuncs})
 		}
 		for _, b := range builds {

@@ -274,6 +274,55 @@ fn mul_acc_lanes(acc: mut Poly, a: Poly, b: Poly) {
     lanes_store(&acc, e, o)
 }
 
+// acc + b, coefficient by coefficient, each below q (#1862): the
+// lanes' reduction, a mask from each lane's top bits and no branch
+// or select a compiler can make of the scalar one, sixteen
+// coefficients a group.
+@inline
+fn add_lanes(acc: mut Poly, b: Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    let mut be = [16]Simd[Secret[u32], 8]{}
+    let mut bo = [16]Simd[Secret[u32], 8]{}
+    lanes_load(acc, &e, &o)
+    lanes_load(b, &be, &bo)
+    for g in 0..16 as int {
+        e[g] = lanes_add(e[g], be[g])
+        o[g] = lanes_add(o[g], bo[g])
+    }
+    lanes_store(&acc, e, o)
+}
+
+// acc - b, coefficient by coefficient, each below q (#1862).
+@inline
+fn sub_lanes(acc: mut Poly, b: Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    let mut be = [16]Simd[Secret[u32], 8]{}
+    let mut bo = [16]Simd[Secret[u32], 8]{}
+    lanes_load(acc, &e, &o)
+    lanes_load(b, &be, &bo)
+    for g in 0..16 as int {
+        e[g] = lanes_sub(e[g], be[g])
+        o[g] = lanes_sub(o[g], bo[g])
+    }
+    lanes_store(&acc, e, o)
+}
+
+// f's coefficients below q, each below 2q before (#1862): cbd's, which
+// it writes as a - b + q.
+@inline
+fn reduce_lanes(f: mut Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    lanes_load(f, &e, &o)
+    for g in 0..16 as int {
+        e[g] = lanes_reduce_once(e[g])
+        o[g] = lanes_reduce_once(o[g])
+    }
+    lanes_store(&f, e, o)
+}
+
 // The zetas of mlkem.dx times 2^16 mod q, in Montgomery form.
 let zetas_mont: [128]u32 = [
     2285, 2571, 2970, 1812, 1493, 1422, 287,  202,  3158, 622,  1577, 182,  962,  2127, 1855, 1468,
