@@ -340,7 +340,7 @@ input before the code it times can make that class alone take another
 path or another time, which `-ct` then reports as the code's: mldsa's
 `bounded_takes_the_same_time_whatever_the_value` once made its values
 with `b % 9` and read |t| 6.3 to 7.1 under LLVM at 60 s, where the
-same values from masks read 1.5 (#1892). So a test prepares in-range
+values made with masks read 1.5 (#1892). So a test prepares in-range
 inputs inside the timed region with masks, shifts and additions alone, no
 division or multiplication, or makes them before the timed call, or
 uses a fixed pattern that is not zeros (#1896).
