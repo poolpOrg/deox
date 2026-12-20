@@ -844,6 +844,7 @@ job_crypto_o2() {
 # does a name the list has that the package does not: a new test is
 # placed here, with its reason. The main lane's read of the set and the
 # leader's call (2026-12-20).
+# The list is in single quotes: a reason has no apostrophe.
 wasm_pr_list='
 pr 16 TestWebPageBudget the page budgets (#1586, #1851)
 pr 9 TestUIChildTypeBudget the child-type budget
@@ -867,7 +868,7 @@ pr 10 TestWasmTraceFolded light
 pr 3 TestWasmSelectWide light
 pr 3 TestWasmOptWithoutFold light
 pr 4 TestWasmSystem light: WASI, not the web; cheap enough to keep
-pr 4 TestStdJSWebTests light: std/js's tests as wasm, the only place they run there
+pr 4 TestStdJSWebTests light: the std/js tests as wasm, the only place they run there
 pr 6 TestWebDriverShared light: the shared WebDriver session, on a fake
 pr 2 TestTodoExample light: examples/todo tests without a page
 ui 73 TestUISVGBrowser std/ui SVG
