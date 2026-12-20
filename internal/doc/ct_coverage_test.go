@@ -162,9 +162,9 @@ func ctCalls(fd *ast.FuncDecl) []string {
 // from it. A local is made from it when a let binds it, an assignment
 // writes it, or a method is called on it as a statement of its own,
 // with an expression that reads the parameter or such a local, as far
-// as that reaches. A test
-// that fixes the input the table names and varies another one fails
-// this: what #1862 found ML-KEM's first timing test doing.
+// as that reaches; a name a let binds anew from anything else, over
+// the parameter or another binding, is not one. A test that fixes the input the table names and varies another
+// one fails this: what #1862 found ML-KEM's first timing test doing.
 func ctVaries(test, fn *ast.FuncDecl, call, input string) bool {
 	if len(test.Params) != 1 {
 		return false
@@ -181,7 +181,24 @@ func ctVaries(test, fn *ast.FuncDecl, call, input string) bool {
 			return false
 		}
 	}
-	tainted := map[string]bool{test.Params[0].Name: true}
+	// A name bound anew, by a let that does not read the parameter, over
+	// the parameter or over another let of the same name, is shadowed:
+	// `let key = "fixed"` in a test of key. Taint is by name, so such a
+	// name is banned outright, wherever it is bound, and the taint is
+	// worked out again without it: that can fail a good test, never pass
+	// one that fixes its input. A local declared once and then filled,
+	// `let mut s = [56]Secret[u8]{}` and `s[i] = k[i]`, is not shadowed.
+	binds := map[string]int{test.Params[0].Name: 1}
+	walkNodes(reflect.ValueOf(test.Body), func(n any) bool {
+		if l, ok := n.(*ast.LetStmt); ok {
+			for _, name := range boundNames(l.Pattern) {
+				binds[name]++
+			}
+		}
+		return true
+	})
+	banned := map[string]bool{}
+	var tainted map[string]bool
 	reads := func(e any) bool {
 		found := false
 		walkNodes(reflect.ValueOf(e), func(n any) bool {
@@ -192,41 +209,62 @@ func ctVaries(test, fn *ast.FuncDecl, call, input string) bool {
 		})
 		return found
 	}
-	for changed := true; changed; {
-		changed = false
-		mark := func(names ...string) {
-			for _, n := range names {
-				if n != "" && !tainted[n] {
-					tainted[n] = true
-					changed = true
+	for {
+		tainted = map[string]bool{}
+		if !banned[test.Params[0].Name] {
+			tainted[test.Params[0].Name] = true
+		}
+		for changed := true; changed; {
+			changed = false
+			mark := func(names ...string) {
+				for _, n := range names {
+					if n != "" && !tainted[n] && !banned[n] {
+						tainted[n] = true
+						changed = true
+					}
 				}
 			}
-		}
-		walkNodes(reflect.ValueOf(test.Body), func(n any) bool {
-			switch n := n.(type) {
-			case *ast.LetStmt:
-				if n.Value != nil && reads(n.Value) {
-					mark(boundNames(n.Pattern)...)
-				}
-			case *ast.AssignStmt:
-				if reads(n.RHS) {
-					mark(rootName(n.LHS))
-				}
-			case *ast.ExprStmt:
-				// x.m(...) as a statement of its own, its result unused,
-				// is called for what it does to x: sb.push_byte(b[i]).
-				if c, ok := n.X.(*ast.CallExpr); ok {
-					if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
-						for _, a := range c.Args {
-							if reads(a.Value) {
-								mark(rootName(sel.X))
+			walkNodes(reflect.ValueOf(test.Body), func(n any) bool {
+				switch n := n.(type) {
+				case *ast.LetStmt:
+					if n.Value != nil && reads(n.Value) {
+						mark(boundNames(n.Pattern)...)
+					}
+				case *ast.AssignStmt:
+					if reads(n.RHS) {
+						mark(rootName(n.LHS))
+					}
+				case *ast.ExprStmt:
+					// x.m(...) as a statement of its own, its result unused,
+					// is called for what it does to x: sb.push_byte(b[i]).
+					if c, ok := n.X.(*ast.CallExpr); ok {
+						if sel, ok := c.Fun.(*ast.SelectorExpr); ok {
+							for _, a := range c.Args {
+								if reads(a.Value) {
+									mark(rootName(sel.X))
+								}
 							}
 						}
+					}
+				}
+				return true
+			})
+		}
+		shadowed := false
+		walkNodes(reflect.ValueOf(test.Body), func(n any) bool {
+			if l, ok := n.(*ast.LetStmt); ok && !(l.Value != nil && reads(l.Value)) {
+				for _, name := range boundNames(l.Pattern) {
+					if tainted[name] && !banned[name] && binds[name] > 1 {
+						banned[name] = true
+						shadowed = true
 					}
 				}
 			}
 			return true
 		})
+		if !shadowed {
+			break
+		}
 	}
 	ok := false
 	walkCalls(reflect.ValueOf(test.Body), func(c *ast.CallExpr) {
@@ -468,5 +506,52 @@ func TestCtCoverage(t *testing.T) {
 	sort.Strings(missing)
 	for _, p := range missing {
 		t.Errorf("%s no longer promises constant time in its doc comment, which docs/assurance.md's coverage counts on: say so again (\"in time that does not depend on ...\"), or take it out of ctPromised and the sketch", p)
+	}
+}
+
+// TestCtVaries holds ctVaries to the cases it decides: a test that
+// passes its input on, directly or through a local it fills, varies
+// it; one that shadows its parameter with a fixed value, or passes its
+// input to another parameter, does not.
+func TestCtVaries(t *testing.T) {
+	src := []byte(`
+fn agree(secret: string, peer: string) -> string { return secret + peer }
+
+@ct_test(4)
+fn direct(peer: string) { discard agree("fixed", peer) }
+
+@ct_test(4)
+fn filled(k: string) {
+    let mut s = ""
+    for i in 0..4 { s.push_byte(k[i]) }
+    discard agree("fixed", s)
+}
+
+@ct_test(4)
+fn shadowed(peer: string) {
+    let peer = "fixed"
+    discard agree("fixed", peer)
+}
+
+@ct_test(4)
+fn elsewhere(peer: string) { discard agree(peer, "fixed") }
+`)
+	f, err := parser.ParseFile("varies_test.dx", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fns := map[string]*ast.FuncDecl{}
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			fns[fd.Name] = fd
+		}
+	}
+	for _, c := range []struct {
+		test string
+		want bool
+	}{{"direct", true}, {"filled", true}, {"shadowed", false}, {"elsewhere", false}} {
+		if got := ctVaries(fns[c.test], fns["agree"], "agree", "peer"); got != c.want {
+			t.Errorf("ctVaries(%s, agree's peer) = %v, want %v", c.test, got, c.want)
+		}
 	}
 }

@@ -86,7 +86,10 @@ fail it. The last column names, for each test in its order, the
 function's parameter (or receiver) the test varies, and
 `TestCtCoverage` fails a test that does not pass its input on to that
 parameter: a test that fixes the input a promise is about and varies
-another is not that promise's test (#1862, #1866).
+another is not that promise's test (#1862, #1866). It checks each test
+against the input named beside it, not that every input a promise
+names has a test: which inputs a promise covers is still read from its
+doc comment, and the column makes that reading visible.
 
 | Package | Function | Timing tests | What each varies |
 |---|---|---|---|
