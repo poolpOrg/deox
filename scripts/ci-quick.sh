@@ -27,6 +27,9 @@
 #                 for ci.yml, fast=true, driver=true or cgen=true for the
 #                 jobs whose tools those that skipped for a tool need,
 #                 which unit then runs again (and only those)
+#   heavy         the slow list's pr tests of the packages whose non-test
+#                 code changed, in QUICK_SHARD's share (heavy in work,
+#                 they ran in the unit shares until the list counted work)
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -170,6 +173,8 @@ run() {
 # those run there, after the merge. The quick unit job installs the rest
 # of the owning job's tools first (ci.yml, the needs step: needs below).
 eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
+# secret-scan's tests, which the heavy part leaves to it.
+eval "$(grep -E '^secret_tests=' scripts/test.sh)"
 not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
 # shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
@@ -435,6 +440,44 @@ edited_first() {
 	return 0
 }
 
+# heavy_part: the slow list's pr tests (heavy in work, in subtests, and in
+# the quick shares until the list counted work) of each Go package whose
+# non-test code the change touches, run as the shares ran them (-short)
+# but in shares of their own: with QUICK_SHARD=K/N, the K-th of N, the
+# tests dealt by their work, heaviest first, to the least loaded share.
+# A package's tests that secret-scan runs whenever its code changes
+# (internal/cgen's secret and scrub tests) are left to it. Every test
+# named must show that it ran.
+# shellcheck disable=SC2154 # secret_tests is set by the eval of test.sh's above
+heavy_part() {
+	local k=1 n=1 p list mine names
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	# The packages whose non-test Go code changed (the runtime's C is
+	# internal/cgen's, as in go_pkgs), with pr tests on the list.
+	list=$(for p in $(go_pkgs); do
+		p=${p#./}
+		if grep -E "^$p/[^/]+\.go\$" <<< "$changed" | grep -qv '_test\.go$' ||
+			{ [ "$p" = internal/cgen ] && grep -q '^internal/cgen/runtime/' <<< "$changed"; }; then
+			awk -v p="$p" '$1 == p && $4 == "pr" { print $3, $1, $2 }' scripts/ci-slow-tests.txt
+		fi
+	done | grep -vE " internal/cgen ${secret_tests#^}" |
+		sort -k1,1nr -k3,3 |
+		awk -v n="$n" -v k="$k" '
+			{ best = 1; for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+			  load[best] += $1; if (best == k) print $2, $3 }')
+	[ -n "$list" ] || { echo "no pr test of a changed package in this share" >&2; return 0; }
+	while read -r p; do
+		names=$(awk -v p="$p" '$1 == p { print $2 }' <<< "$list")
+		mine=$(paste -sd'|' <<< "$names")
+		go_test_expect=$(paste -sd' ' <<< "$names")
+		go_test "heavy, -short" . "./$p" -short -timeout 15m -run "^($mine)\$"
+		go_test_expect=
+	done < <(awk '{ print $1 }' <<< "$list" | sort -u)
+}
+
 unit() {
 	local p mine theirs s std k=1 n=1 fresh=0
 	# The edited part's state, if it was made for this commit, range and
@@ -494,12 +537,13 @@ fixtures() {
 case "$part" in
 lint) lint ;;
 unit) unit ;;
+heavy) heavy_part ;;
 edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, edited, unit, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, heavy, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac
