@@ -301,3 +301,5 @@ func llamaGGUF(q8 bool) []byte {
 	}
 	return out.b.Bytes()
 }
+
+// probe, do not merge: a test-helper-only change in internal/cgen (#1882).

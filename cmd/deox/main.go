@@ -1817,5 +1817,3 @@ func stdTreeOf(dir string) (string, bool) {
 		}
 	}
 }
-
-// probe, do not merge: quick-tier times for #1882.
