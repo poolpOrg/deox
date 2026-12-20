@@ -2165,7 +2165,8 @@ the rules constant-time code is written by (docs/secrets.md):
   C call. A `Secret[T]` written there is an error, and the program
   writes `declassify(x)` where a secret goes to C and `as Secret[T]`
   where a value from C becomes one, so that `grep declassify` lists
-  every crossing; `unsafe` (§9) and `@export` alone do not admit it.
+  every place a secret goes to C; `unsafe` (§9) and `@export` alone do
+  not admit it.
   An exported value (`@export let`) may not hold a secret at all: C
   reads and writes it at any time, where nothing marks a crossing.
   `deox fix` writes the public declaration and the `declassify` or
