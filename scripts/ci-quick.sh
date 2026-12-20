@@ -191,19 +191,43 @@ toolset() {
 	esac
 }
 
+# job_wrap PKG: what the full-tier job that owns PKG runs its tests
+# under (ci.yml), which the run of its edited tests with that job's
+# tools uses too, or they skip there for what the job gives them:
+# internal/cgen's, the C half of backends, runs under xvfb-run -a, the
+# display of the programs that open a window (TestPrograms'
+# gtkwindow.dx, TestGTKSample). The driver's tests start an Xvfb of
+# their own where they need one (webdriver_test.go), on the xvfb its
+# apt list installs, and the fast job has no wrapper. A wrapper
+# ci-quick-test.sh holds to ci.yml's.
+job_wrap() {
+	case "$(toolset "$1")" in
+	cgen) echo "xvfb-run -a" ;;
+	esac
+}
+
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
 # the job's summary under KIND: a skipped test does not pass unseen.
 # last_skipped is left with the skips, "TestName: reason" a line; each
-# test named in go_test_expect must have passed.
+# test named in go_test_expect must have passed. go_test_wrap, when set,
+# is the command it runs under (job_wrap's).
+ci_test=${QUICK_CI_TEST:-scripts/ci-test.sh}
 go_test() {
-	local kind=$1 allow=$2 log skipped
+	local kind=$1 allow=$2 log skipped wrap=()
 	shift 2
+	read -ra wrap <<< "${go_test_wrap:-}"
+	if [ "${#wrap[@]}" -gt 0 ] && ! command -v "${wrap[0]}" > /dev/null; then
+		echo "$1's job runs its tests under ${wrap[*]}, which is not installed here: its tests are not run as that job runs them" >&2
+		status=1
+		last_skipped=
+		return
+	fi
 	log=$(mktemp)
-	echo "+ go test -v $*" >&2
+	echo "+ ${wrap[*]}${wrap[*]:+ }go test -v $*" >&2
 	# Its output to standard error: the edited part's standard output
 	# is for ci.yml ($GITHUB_OUTPUT).
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" < /dev/null >&2 || status=1
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log "${wrap[@]}" "$ci_test" "$@" < /dev/null >&2 || status=1
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
@@ -264,6 +288,12 @@ lint() {
 	local go sh dx
 	if grep -qx '.github/workflows/ci.yml' <<< "$changed"; then
 		run apt_lists_agree
+	fi
+	# ci-quick.sh's own test of its edited tests' skips and wrapper
+	# (ci-quick-test.sh), when it, its test or ci.yml (job_wrap's
+	# wrapper) changes.
+	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml' <<< "$changed"; then
+		run scripts/ci-quick-test.sh
 	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
@@ -464,9 +494,10 @@ unit() {
 			# The tests the change edits: whole, and run, not skipped.
 			# 20 minutes, under the job's 35 with the -short run before
 			# it, so a slow one ends in go test's dump and the summary.
-			go_test_expect=${theirs//|/ }
+			# Under the wrapper its job runs them under (job_wrap).
+			go_test_expect=${theirs//|/ } go_test_wrap=$(job_wrap "$p")
 			go_test "edited by this change, with its job's tools" "$(edited_skips "$p")" "$p" -timeout "$(budget_left)" -run "^($theirs)\$"
-			go_test_expect=
+			go_test_expect='' go_test_wrap=''
 		fi
 	done < <(plan)
 	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then

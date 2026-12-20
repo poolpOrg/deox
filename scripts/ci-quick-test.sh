@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# A test of scripts/ci-quick.sh's edited tests on a skip for what their
+# job gives them, a display (#1881): the edited part runs
+# internal/cgen's TestGTKSample with nothing installed and keeps it for
+# unit, which runs it again under the wrapper its job runs it under
+# (ci.yml: xvfb-run -a, the C half of backends) and must fail when it
+# still skips there. go test, ci-test.sh and xvfb-run are stubs: no
+# test of the package runs, only ci-quick.sh's own steps.
+#
+#   scripts/ci-quick-test.sh
+#
+# ci-quick.sh's lint runs it when ci-quick.sh, this file or ci.yml
+# changes.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+status=0
+real_git=$(command -v git)
+real_go=$(command -v go)
+
+mkdir -p "$tmp/bin" "$tmp/xvfb" "$tmp/nodisplay"
+# git: no merge commit, so every test of the changed file counts as
+# edited (as in a checkout of a branch), whatever this checkout is.
+cat > "$tmp/bin/git" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+"rev-parse -q --verify HEAD^"*) exit 1 ;;
+esac
+exec "$real_git" "\$@"
+EOF
+# go: the package's test list, without building it.
+cat > "$tmp/bin/go" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = test ] && [ "\${2:-}" = -list ]; then
+	printf '%s\n' TestGTKSample TestPrograms "ok  \$4 0.1s"
+	exit 0
+fi
+exec "$real_go" "\$@"
+EOF
+# ci-test.sh: TestGTKSample skips for gtk4 before the install
+# ($tmp/installed), for a display after it unless there is one, and
+# passes with one; any other test passes. A skip ALLOW_SKIPS does not
+# take fails, as in the real one.
+cat > "$tmp/ci-test" <<EOF
+#!/usr/bin/env bash
+names=\$(printf '%s\n' "\$@" | sed -nE 's/^\\^\\((.*)\\)\\\$\$/\1/p' | tr '|' '\n')
+{
+	for n in \$names; do
+		echo "=== RUN   \$n"
+		why=
+		if [ "\$n" = TestGTKSample ]; then
+			if [ ! -f "$tmp/installed" ]; then
+				why="the sample imports gtk/gtk.h, and pkg-config knows no gtk4 here"
+			elif [ -z "\${DISPLAY:-}" ]; then
+				why="the sample opens a window, and there is no display (run it under xvfb-run)"
+			fi
+		fi
+		if [ -n "\$why" ]; then
+			echo "    gtk_test.go:33: \$why"
+			echo "--- SKIP: \$n (0.00s)"
+			printf '%s: %s\n' "\$n" "\$why" >> "$tmp/skips"
+		else
+			echo "--- PASS: \$n (0.00s)"
+		fi
+	done
+	echo ok
+} | tee "\${CI_TEST_LOG:-/dev/null}"
+[ -f "$tmp/skips" ] || exit 0
+while IFS= read -r l; do
+	grep -qE -- "\${ALLOW_SKIPS:-^\\\$}" <<< "\$l" || { rm -f "$tmp/skips"; exit 1; }
+done < "$tmp/skips"
+rm -f "$tmp/skips"
+EOF
+# xvfb-run: one that gives a display, and one that does not.
+cat > "$tmp/xvfb/xvfb-run" <<EOF
+#!/usr/bin/env bash
+[ "\$1" = -a ] || { echo "xvfb-run: not ci.yml's -a" >&2; exit 2; }
+shift
+echo "\$*" >> "$tmp/wrapped"
+DISPLAY=:99 exec "\$@"
+EOF
+cat > "$tmp/nodisplay/xvfb-run" <<EOF
+#!/usr/bin/env bash
+shift
+DISPLAY= exec "\$@"
+EOF
+chmod +x "$tmp/bin/git" "$tmp/bin/go" "$tmp/ci-test" "$tmp/xvfb/xvfb-run" "$tmp/nodisplay/xvfb-run"
+
+# quick PART [PATH-PREFIX]: ci-quick.sh's PART on a change to
+# internal/cgen/gtk_test.go, its output in $tmp/out.
+quick() {
+	rm -f "$tmp/wrapped"
+	echo internal/cgen/gtk_test.go |
+		env -u DISPLAY -u WAYLAND_DISPLAY PATH="${2:+$2:}$tmp/bin:$PATH" RUNNER_TEMP="$tmp" \
+			QUICK_CI_TEST="$tmp/ci-test" GITHUB_STEP_SUMMARY= scripts/ci-quick.sh "$1" - > "$tmp/out" 2>&1
+}
+
+fail() {
+	echo "FAIL: $*" >&2
+	sed 's/^/	/' "$tmp/out" >&2
+	status=1
+}
+
+# The edited part keeps TestGTKSample, and asks for cgen's tools.
+rm -f "$tmp/installed"
+if ! quick edited "$tmp/xvfb"; then
+	fail "the edited part failed on a skip for a tool"
+elif ! grep -qx cgen=true "$tmp/out"; then
+	fail "the edited part did not ask for cgen's tools"
+fi
+touch "$tmp/installed"
+
+# Under ci.yml's wrapper, with a display, it passes, and it ran there.
+if ! quick unit "$tmp/xvfb"; then
+	fail "unit failed with the wrapper giving a display"
+elif ! grep -q 'TestGTKSample' "$tmp/wrapped" 2> /dev/null; then
+	fail "unit ran TestGTKSample again, but not under xvfb-run -a"
+fi
+
+# Under a wrapper that gives no display, its skip fails the share: the
+# skip is not one the job allows.
+rm -f "$tmp/installed"
+quick edited "$tmp/nodisplay"
+touch "$tmp/installed"
+if quick unit "$tmp/nodisplay"; then
+	fail "unit passed with TestGTKSample skipped for no display"
+elif ! grep -q 'TestGTKSample did not pass here' "$tmp/out"; then
+	fail "unit failed, but not on TestGTKSample's skip"
+fi
+
+# With no xvfb-run at all, it fails, saying so (only where the machine
+# has none: a PATH cannot hide an installed one).
+if ! command -v xvfb-run > /dev/null; then
+	rm -f "$tmp/installed"
+	quick edited
+	touch "$tmp/installed"
+	if quick unit; then
+		fail "unit passed with no xvfb-run to run cgen's tests under"
+	elif ! grep -q 'which is not installed here' "$tmp/out"; then
+		fail "unit failed, but not on the missing xvfb-run"
+	fi
+else
+	echo "xvfb-run is installed here: the case of none is not run" >&2
+fi
+
+# The wrapper is the one ci.yml's cgen job runs its tests under.
+if ! grep -qF 'xvfb-run -a scripts/test.sh ci-job "cgen-' .github/workflows/ci.yml; then
+	echo "FAIL: ci.yml's cgen job no longer runs under xvfb-run -a: change job_wrap in scripts/ci-quick.sh to its wrapper" >&2
+	status=1
+fi
+
+[ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
+exit "$status"
