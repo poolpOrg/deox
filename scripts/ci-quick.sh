@@ -14,11 +14,19 @@
 #                 the changed std packages and of those that import one
 #                 directly (deox test, the C backend, fast); with
 #                 QUICK_SHARD=K/N, the Go tests and the std packages are
-#                 split N ways and this runs the K-th share. A slow test
-#                 the change edits (its func in a changed _test.go) runs.
+#                 split N ways and this runs the K-th share. A test the
+#                 change edits (a func whose lines the diff touches) runs
+#                 whole, without -short, slow or not, and must not skip
+#                 but for a reason the full tier allows too; any other
+#                 test may skip (the full tier runs it), and every skip
+#                 is listed in the job's summary.
 #   fixtures-ok   internal/checker's TestOK, when the front end or std
 #                 changed
 #   fixtures-err  internal/checker's TestErrors, likewise
+#   edited        the share's edited tests, first, with nothing installed:
+#                 for ci.yml, fast=true, driver=true or cgen=true for the
+#                 jobs whose tools those that skipped for a tool need,
+#                 which unit then runs again (and only those)
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -26,12 +34,21 @@ cd "$(dirname "$0")/.." || exit 2
 
 part=${1:-}
 shift || true
+# diff_base and diff_head: the range whose hunks say which test funcs a
+# change edits; with none, every func of a changed _test.go counts.
+diff_base='' diff_head=''
 if [ "${1:-}" = - ]; then
 	changed=$(cat)
+	# In CI the checkout is the pull request's merge commit, two deep:
+	# its first parent is main as the merge was made.
+	if base=$(git rev-parse -q --verify HEAD^1) && git rev-parse -q --verify HEAD^2 > /dev/null; then
+		diff_base=$base diff_head=HEAD
+	fi
 elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
+	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
-	sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
@@ -101,20 +118,40 @@ frontend_changed() {
 	grep -qE '^(internal/(lexer|token|parser|ast|expand|bind|types|checker)|std)/' <<< "$changed"
 }
 
-# edited PKG: the tests the change defines in PKG's changed _test.go
-# files, one a line: a slow test a pull request edits is run.
+# edited PKG: the tests the change edits in PKG's changed _test.go
+# files, one a line: the funcs whose lines the diff adds, changes or
+# deletes, or every func of the file when there is no diff to read.
 edited() {
-	local p=${1#./} f
+	local p=${1#./} f lines
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
-		[ -f "$f" ] && grep -oE '^func (Test|Example)[A-Za-z0-9_]*' "$f" | cut -d' ' -f2
-	done
+		[ -f "$f" ] || continue
+		if [ -z "$diff_base" ]; then
+			grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
+			continue
+		fi
+		# The new file's lines each hunk touches (a deletion, the line
+		# it was at), then the Test or Example func that holds them.
+		lines=$(git diff -U0 "$diff_base" "$diff_head" -- "$f" |
+			sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |
+			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
+		[ -n "$lines" ] || continue
+		# The test funcs that hold those lines, or every test of the file
+		# when one is in a helper (scripts/ciedited, with go/parser: a raw
+		# string's lines are the test's that holds it); every test of the
+		# file when it does not parse.
+		# shellcheck disable=SC2086 # one word a line number
+		if [ "$diff_head" = HEAD ]; then
+			go run ./scripts/ciedited "$f" $lines < /dev/null
+		else
+			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
+		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
+	done | sort -u
 }
 
-# skips PKG: the -skip pattern of PKG's slow tests less those the change
-# edits, "" for none.
+# skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
+# those the change edits (one a line), "" for none.
 skips() {
-	local p=${1#./} mine
-	mine=$(edited "$p")
+	local p=${1#./} mine=$2
 	awk -v p="$p" '$1 == p { print $2 }' scripts/ci-slow-tests.txt |
 		grep -vxF "${mine:-^}" | paste -sd'|'
 }
@@ -124,8 +161,110 @@ run() {
 	"$@" || status=1
 }
 
+# What a test the change edits may skip for here: what the full tier's
+# job for its package allows (scripts/test.sh's lists, as `test.sh pkg`
+# picks them: the driver's for cmd/deox, the C half's for internal/cgen,
+# none for tools/frontend, the fast job's otherwise, with its
+# tree-sitter extra), and what this job does not install, which the full
+# tier's jobs restore from their caches (python3's modules, Jupyter's):
+# those run there, after the merge. The quick unit job installs the rest
+# of the owning job's tools first (ci.yml, the needs step: needs below).
+eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
+not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
+# shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
+edited_skips() {
+	case "${1#./}" in
+	cmd/deox) echo "$skips_driver|$not_here" ;;
+	internal/cgen) echo "$skips_cgen|$not_here" ;;
+	tools/frontend*) echo "^\$" ;;
+	*) echo "$skips_fast|^TestTreeSitter[A-Za-z]+: tree-sitter is not installed|$not_here" ;;
+	esac
+}
+
+# toolset PKG: the full-tier job whose tools a test of PKG needs.
+toolset() {
+	case "${1#./}" in
+	cmd/deox) echo driver ;;
+	internal/cgen) echo cgen ;;
+	tools/frontend*) echo none ;;
+	*) echo fast ;;
+	esac
+}
+
+# go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
+# which fails on a skip ALLOW does not match, and every skip listed in
+# the job's summary under KIND: a skipped test does not pass unseen.
+# last_skipped is left with the skips, "TestName: reason" a line; each
+# test named in go_test_expect must have passed.
+go_test() {
+	local kind=$1 allow=$2 log skipped
+	shift 2
+	log=$(mktemp)
+	echo "+ go test -v $*" >&2
+	# Its output to standard error: the edited part's standard output
+	# is for ci.yml ($GITHUB_OUTPUT).
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" < /dev/null >&2 || status=1
+	skipped=$(awk '
+		/^=== (RUN|NAME|CONT) / { cur = $3; next }
+		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
+		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
+	' "$log")
+	# Each of go_test_expect must have run, and passed or skipped for a
+	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
+	# that matches nothing ends "ok … [no tests to run]".
+	local t
+	for t in ${go_test_expect:-}; do
+		grep -q -- "^--- PASS: $t " "$log" && continue
+		grep -q -- "^--- SKIP: $t " "$log" && grep -E -- "^$t: " <<< "$skipped" | grep -qE -- "$allow" && continue
+		echo "$t did not pass here: it failed, skipped, or did not run" >&2
+		status=1
+	done
+	rm -f "$log"
+	last_skipped=$skipped
+	if [ -n "$skipped" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+		{
+			echo "Skipped here ($kind), in $1:"
+			echo
+			printf '%s\n' "$skipped" | sed 's/^/- /'
+			echo
+		} >> "$GITHUB_STEP_SUMMARY"
+	fi
+}
+
+# apt_lists_agree: ci.yml's quick job installs, for an edited test,
+# the apt packages of the job that owns its package under that job's
+# cache name; its lists must stay those jobs' (fast, driver, and the C
+# half of backends), or the caches and the tests drift apart.
+# shellcheck disable=SC2317 # called through run, from lint
+apt_lists_agree() {
+	if ! python3 -c 'import yaml' 2> /dev/null; then
+		echo "no python3 with yaml here: the quick job's apt lists are not compared" >&2
+		return 0
+	fi
+	python3 - .github/workflows/ci.yml <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+def apt(job, name):
+    for st in jobs[job]["steps"]:
+        w = st.get("with") or {}
+        if "actions/apt" in st.get("uses", "") and w.get("name") == name:
+            return w["packages"].split()
+quick = {st["with"]["name"]: st["with"]["packages"].split()
+         for st in jobs["quick"]["steps"] if "actions/apt" in st.get("uses", "")}
+want = {"fast": apt("fast", "fast"), "driver": apt("driver", "driver"),
+        "backends-c": [i for i in jobs["backends"]["strategy"]["matrix"]["include"] if i["half"] == "c"][0]["packages"].split()}
+bad = [n for n in want if quick.get(n) != want[n]]
+for n in bad:
+    print(f"ci.yml: the quick job's apt list {n!r} is not its job's: copy it from there", file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+}
+
 lint() {
 	local go sh dx
+	if grep -qx '.github/workflows/ci.yml' <<< "$changed"; then
+		run apt_lists_agree
+	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
 		echo "+ gofmt -l (the changed Go files)" >&2
@@ -149,26 +288,191 @@ lint() {
 	fi
 }
 
-unit() {
-	local p s std names k=1 n=1 mine
+# plan: this share's Go tests, a line a package, the fields separated
+# by the unit separator (\037; a tab is whitespace to read, which
+# merges an empty field into the next): PKG, MINE, THEIRS and SKIP,
+# MINE the -run pattern of the tests to run with -short ("." for all
+# but the slow and the edited, which then go to -skip: SKIP, the fourth
+# field) and THEIRS that of the tests the change edits, "" for none.
+plan() {
+	local p s ed names mine theirs k=1 n=1
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	local i=0
+	for p in $(go_pkgs); do
+		i=$((i + 1))
+		ed=$(edited "$p")
+		s=$(skips "$p" "$ed")
+		if [ "$n" -gt 1 ]; then
+			# This share's tests: every N-th of the package's tests less
+			# the slow ones and the edited, from the K-th; and the
+			# package's edited tests all in one share, the I-th of its
+			# package in turn, so that one share, not every one, installs
+			# their job's tools.
+			names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' | grep -vxE "${s:-^\$}")
+			[ -n "$names" ] || continue
+			mine=$(grep -vxF "${ed:-^}" <<< "$names" | awk -v k="$k" -v n="$n" 'NR % n == k % n' | paste -sd'|')
+			theirs=
+			if [ $((i % n)) -eq $((k % n)) ]; then
+				theirs=$(grep -xF "${ed:-^}" <<< "$names" | paste -sd'|')
+			fi
+			[ -n "$mine$theirs" ] || continue
+		else
+			mine=. theirs=$(paste -sd'|' <<< "$ed")
+			s=$(printf '%s\n%s\n' "$s" "$ed" | grep -v '^$' | sort -u | paste -sd'|')
+		fi
+		printf '%s\037%s\037%s\037%s\n' "$p" "$mine" "$theirs" "$s"
+	done
+}
+
+# edited_plan: plan's lines for the packages whose edited tests this
+# share holds, and none other: no go test -list of a package the share
+# has no edited test of (plan's, for every package, is the unit step's),
+# nothing at all when the change touches no _test.go, the common case.
+edited_plan() {
+	local p s ed names theirs k=1 n=1 i=0
+	grep -qE '_test\.go$' <<< "$changed" || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
 	for p in $(go_pkgs); do
-		s=$(skips "$p")
-		if [ "$n" -gt 1 ]; then
-			# This share's tests: every N-th of the package's tests less
-			# the slow ones, from the K-th.
-			names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' |
-				grep -vxE "${s:-^\$}" | awk -v k="$k" -v n="$n" 'NR % n == k % n')
-			[ -n "$names" ] || continue
-			mine=$(paste -sd'|' <<< "$names")
-			run go test -short -timeout 5m "$p" -run "^($mine)\$"
-		else
-			run go test -short -timeout 5m "$p" ${s:+-skip "^($s)\$"}
+		i=$((i + 1))
+		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
+		ed=$(edited "$p")
+		[ -n "$ed" ] || continue
+		s=$(skips "$p" "$ed")
+		# The edited tests go test knows (a func that does not build or
+		# is not a test is not named).
+		names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' | grep -vxE "${s:-^\$}")
+		theirs=$(grep -xF "$ed" <<< "$names" | paste -sd'|')
+		[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
+	done
+	return 0
+}
+
+# The edited tests' first run, before any tool is installed (the edited
+# part), leaves here which of them skipped for a reason their package's
+# job does not allow, a line each, PKG\037NAME, and "failed" when one
+# failed; unit then runs only those again, after ci.yml has installed
+# their job's tools.
+edited_state=${RUNNER_TEMP:-/tmp}/quick-edited
+
+# state_key: what the edited part's state was made for, the commit, the
+# range and the share: unit takes no state made for another (a local run
+# after an earlier one).
+state_key() {
+	echo "$(git rev-parse -q --verify HEAD) ${diff_base:-} ${diff_head:-} ${QUICK_SHARD:-}"
+}
+
+# The share's minutes for its edited tests' runs, first and again,
+# however many packages it holds: the job has 35, and the share's setup
+# and -short runs take the rest. budget_left prints what is left of
+# them, at least 2, from the start the edited part wrote.
+edited_budget=28
+budget_left() {
+	local start used left
+	start=$(cat "$edited_state/start" 2> /dev/null || date +%s)
+	used=$((($(date +%s) - start) / 60))
+	left=$((edited_budget - used))
+	[ "$left" -ge 2 ] || left=2
+	echo "${left}m"
+}
+
+# heavy PKG NAMES: a line for the summary for each of NAMES (a -run
+# alternation) that the slow list times over a minute on main's CI: it
+# runs whole here, and the author should know it.
+heavy() {
+	local p=${1#./} n secs
+	for n in ${2//|/ }; do
+		secs=$(awk -v p="$p" -v n="$n" '$1 == p && $2 == n { print $3 }' scripts/ci-slow-tests.txt)
+		if [ -n "$secs" ] && [ "$secs" -gt 60 ]; then
+			echo "This change edits $n ($p), which runs whole here: about $(((secs + 30) / 60)) min on main's CI."
 		fi
 	done
+}
+
+# edited: the share's edited tests, run first as they are. A test that
+# skips for a reason its package's job allows passes, listed; one that
+# skips for another, a tool missing here, is left for unit to run again
+# with that job's tools, the whole test (a subtest's skip names the test
+# it is in), and its job printed for ci.yml's steps: fast=true,
+# driver=true or cgen=true. A test that edits nothing pays nothing more
+# than its own run.
+edited_first() {
+	local p mine theirs s allow line name
+	rm -rf "$edited_state"
+	mkdir -p "$edited_state"
+	: > "$edited_state/retry"
+	state_key > "$edited_state/key"
+	date +%s > "$edited_state/start"
+	while IFS=$'\037' read -r p mine theirs s; do
+		[ -n "$theirs" ] || continue
+		allow=$(edited_skips "$p")
+		heavy "$p" "$theirs" | while IFS= read -r line; do
+			echo "$line" >&2
+			[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+		done
+		go_test "edited by this change, before any install" . "$p" -timeout "$(budget_left)" -run "^($theirs)\$"
+		# The loop is a pipeline's, a subshell: a failure is kept in
+		# a file, for unit to fail the share with.
+		[ "$status" -eq 0 ] || echo failed > "$edited_state/failed"
+		while IFS= read -r line; do
+			[ -n "$line" ] || continue
+			grep -qE -- "$allow" <<< "$line" && continue
+			# TestWeb/firefox: go test -run '^(TestWeb/firefox)$'
+			# matches nothing, the slash being inside the group; the
+			# whole test runs again, as strictly.
+			name=${line%%:*}
+			name=${name%%/*}
+			grep -qxF "$p"$'\037'"$name" "$edited_state/retry" ||
+				printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
+			echo "$(toolset "$p")=true"
+		done <<< "$last_skipped"
+	done < <(edited_plan) | sort -u | grep -v '^none='
+	return 0
+}
+
+unit() {
+	local p mine theirs s std k=1 n=1 fresh=0
+	# The edited part's state, if it was made for this commit, range and
+	# share: then only the tests it kept run again here.
+	if [ -f "$edited_state/key" ] && [ "$(cat "$edited_state/key")" = "$(state_key)" ]; then
+		fresh=1
+	fi
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	while IFS=$'\037' read -r p mine theirs s; do
+		if [ -n "$mine" ]; then
+			if [ "$mine" = . ]; then
+				go_test "not edited, -short" . "$p" -short -timeout 5m ${s:+-skip "^($s)\$"}
+			else
+				go_test "not edited, -short" . "$p" -short -timeout 5m -run "^($mine)\$"
+			fi
+		fi
+		if [ -n "$theirs" ] && [ "$fresh" = 1 ]; then
+			# The edited part ran them: again only those that skipped for
+			# a tool, now installed, and none of them may skip but for a
+			# reason their job allows.
+			theirs=$(awk -F'\037' -v p="$p" '$1 == p { print $2 }' "$edited_state/retry" | paste -sd'|')
+		fi
+		if [ -n "$theirs" ]; then
+			# The tests the change edits: whole, and run, not skipped.
+			# 20 minutes, under the job's 35 with the -short run before
+			# it, so a slow one ends in go test's dump and the summary.
+			go_test_expect=${theirs//|/ }
+			go_test "edited by this change, with its job's tools" "$(edited_skips "$p")" "$p" -timeout "$(budget_left)" -run "^($theirs)\$"
+			go_test_expect=
+		fi
+	done < <(plan)
+	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
+		echo "an edited test failed in the edited part's run (above, in its step)" >&2
+		status=1
+	fi
 	# This share's std packages: every N-th, from the K-th.
 	std=$(std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n')
 	if [ -n "$std" ]; then
@@ -190,11 +494,12 @@ fixtures() {
 case "$part" in
 lint) lint ;;
 unit) unit ;;
+edited) edited_first ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, unit, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, edited, unit, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac
