@@ -35,8 +35,9 @@
 // which the sender cannot compute, and the protocol fails later where
 // the keys differ.
 //
-// What is promised about time: key generation, encapsulation and
-// decapsulation take the same time whatever the secrets hold. The
+// What is promised about time: key generation, encapsulation,
+// decapsulation and reading a key from its expanded bytes take the
+// same time whatever the secrets hold. The
 // arithmetic is over `Secret[u16]` and `Secret[u32]` (docs/secrets.md),
 // so the checker refuses a branch, an index or a division on a secret
 // in this package: compression is Barrett's multiplication and a

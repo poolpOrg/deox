@@ -29,9 +29,9 @@
 // bytes of `rand` (§3.4); `sign_deterministic` signs with none, so the
 // same key and message give the same signature.
 //
-// What is promised about time: key generation and signing take the
-// same time whatever the secrets hold, but for what FIPS 204 lets be
-// known. The arithmetic is over `Secret[u32]` (docs/secrets.md), so
+// What is promised about time: key generation, signing and reading a
+// key from its expanded bytes take the same time whatever the secrets
+// hold, but for what FIPS 204 lets be known. The arithmetic is over `Secret[u32]` (docs/secrets.md), so
 // the checker refuses a branch, an index or a division on a secret in
 // this package. Signing tries candidates until one is small enough,
 // and how many it took is public, as it is in every implementation:
