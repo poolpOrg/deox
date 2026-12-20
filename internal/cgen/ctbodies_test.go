@@ -111,7 +111,8 @@ func TestCtBodies(t *testing.T) {
 
 // TestCtDifferential is #1896's audit of every timing test of std, run
 // by hand (DEOX_CT_DIFF=1; DEOX_CT_DIFF_PKGS, a pattern, picks packages,
-// and DEOX_CT_DIFF_KEEP, a directory, keeps the objects): each test built
+// DEOX_CT_DIFF_KEEP, a directory, keeps the objects, and
+// DEOX_CT_DIFF_BACKEND=llvm keeps the LLVM backend's instead): each test built
 // without the sink and with it, with gcc and with clang, and the
 // functions its code holds compared, those it reaches by calls and those
 // inlined with code into them. A test whose functions are the same both
@@ -126,8 +127,23 @@ func TestCtDifferential(t *testing.T) {
 	if os.Getenv("DEOX_CT_DIFF") != "1" {
 		t.Skip("an audit run by hand: DEOX_CT_DIFF=1")
 	}
-	ccs := ctBodyCompilers(t)
 	only := regexp.MustCompile(os.Getenv("DEOX_CT_DIFF_PKGS")) // all when unset
+	if os.Getenv("DEOX_CT_DIFF_BACKEND") == "llvm" {
+		// The LLVM backend's pairs, for reading: the IR's object as
+		// clang compiles it at -O2, and the C unit's, where the bridges
+		// are. No table: the reading is of the disassembly.
+		keep := os.Getenv("DEOX_CT_DIFF_KEEP")
+		if keep == "" {
+			t.Fatal("DEOX_CT_DIFF_BACKEND=llvm keeps the objects: set DEOX_CT_DIFF_KEEP")
+		}
+		for _, pkg := range ctBodyPackages(t) {
+			if only.MatchString(pkg) {
+				ctBodyKeepLLVM(t, pkg, ctBodyCheck(t, pkg), keep)
+			}
+		}
+		return
+	}
+	ccs := ctBodyCompilers(t)
 	var sb strings.Builder
 	sb.WriteString("| package | test | cc | functions without | with | brought back by the sink | gone with it |\n|---|---|---|---:|---:|---|---|\n")
 	for _, pkg := range ctBodyPackages(t) {
@@ -144,6 +160,53 @@ func TestCtDifferential(t *testing.T) {
 		}
 	}
 	t.Log("\n" + sb.String())
+}
+
+// ctBodyKeepLLVM builds pkg's test unit through the LLVM backend,
+// without the sink and with it, and keeps the IR's object and the C
+// unit's, compiled with clang at -O2, as PKG-llvm-WHICH-ir.o and -c.o.
+// The IR is compiled without the attributes deox test probes for its C
+// flags (internal/irharden): with none given, as here, those are
+// clang's defaults.
+func ctBodyKeepLLVM(t *testing.T, pkg string, info *checker.Info, keep string) {
+	t.Helper()
+	h, _ := Runtime()
+	host := target.Host()
+	for _, off := range []bool{true, false} {
+		if off {
+			ctKeepOff = true
+		}
+		c, ll, err := GenerateLLVMTests(info)
+		if off {
+			ctKeepOff = false
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		which := "with"
+		if off {
+			which = "without"
+		}
+		tmp := t.TempDir()
+		for name, content := range map[string]string{"deox.h": h, "prog.c": c, "prog.ll": ll} {
+			if err := os.WriteFile(filepath.Join(tmp, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		base := filepath.Join(keep, fmt.Sprintf("%s-llvm-%s", strings.ReplaceAll(pkg, "/", "_"), which))
+		irArgs := []string{"-O2", "-g", "-c", "-Wno-override-module", "-o", base + "-ir.o", filepath.Join(tmp, "prog.ll")}
+		if out, err := exec.Command("clang", irArgs...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: the IR: %v\n%s", pkg, err, out)
+		}
+		cArgs := []string{"-std=gnu11", "-O2", "-g", "-Wno-unused", "-Wno-parentheses-equality"}
+		cArgs = append(cArgs, host.ThreadFlags()...)
+		cArgs = append(cArgs, host.CFlags()...)
+		cArgs = append(cArgs, AsmFlags(host, c)...)
+		cArgs = append(cArgs, "-I", tmp, "-c", "-o", base+"-c.o", filepath.Join(tmp, "prog.c"))
+		if out, err := exec.Command("clang", cArgs...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: the C unit: %v\n%s", pkg, err, out)
+		}
+	}
 }
 
 // holds are the functions a test's code holds: those reached by calls
