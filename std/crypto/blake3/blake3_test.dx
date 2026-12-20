@@ -502,3 +502,29 @@ fn owned_snapshot(derived: bool, data: string) -> SecretOutput {
     assert(a.take(32) == b.take(32), "plain output copies")
     return Ok
 }
+
+// The keyed and derivation modes take the same time whatever the key
+// and the key material hold (deox test -ct, #1888); a message past one
+// chunk of 1024 bytes goes through the chunks and the tree of parents.
+@ct_test(32)
+fn a_keyed_hash_takes_the_same_time_whatever_the_key(key: string) -> ()! {
+    discard keyed(key, "a message of public bytes, longer than one block of sixty-four")?
+    return Ok
+}
+
+@ct_test(32)
+fn a_long_keyed_hash_takes_the_same_time_whatever_the_key(key: string) -> ()! {
+    discard keyed(key, strings.repeat("a message of public bytes. ", 90))?
+    return Ok
+}
+
+@ct_test(300)
+fn a_keyed_hash_takes_the_same_time_whatever_the_data(d: string) -> ()! {
+    discard keyed("a key of thirty-two public bytes", d)?
+    return Ok
+}
+
+@ct_test(64)
+fn derive_key_takes_the_same_time_whatever_the_material(m: string) {
+    discard derive_key("deox 2026-12-20 a derivation context for timing", m)
+}

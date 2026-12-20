@@ -518,3 +518,33 @@ fn cuts(n: int, rate: int) -> List[int] {
         assert(y.sum_len(64) == shake256(msg, 64), f"SHAKE256 cut at {cut}")
     }
 }
+
+// What the post-quantum packages lean on (#1888): a secret absorbed and
+// a digest kept secret, and a SHAKE stream read as secrets past its
+// first block, take the same time whatever the secret holds (deox test
+// -ct), as the overview promises; and a public digest whatever the data.
+@ct_test(64)
+fn a_secret_hash_takes_the_same_time_whatever_the_input(b: string) {
+    let mut s = [64]Secret[u8]{}
+    for i in 0..64 as int { s[i] = b[i] }
+    let mut h = new512()
+    h.update_secret(s[..])
+    let mut out = [64]Secret[u8]{}
+    h.sum_secret_into(&out)
+}
+
+@ct_test(64)
+fn a_shake_reads_in_the_same_time_whatever_the_seed(b: string) {
+    let mut s = [64]Secret[u8]{}
+    for i in 0..64 as int { s[i] = b[i] }
+    let mut x = new_shake256()
+    x.update_secret(s[..])
+    let mut o = x.xof()
+    let mut out = [400]Secret[u8]{}
+    o.read_secret(&out[..])
+}
+
+@ct_test(300)
+fn sum_takes_the_same_time_whatever_the_data(d: string) {
+    discard sum(d)
+}

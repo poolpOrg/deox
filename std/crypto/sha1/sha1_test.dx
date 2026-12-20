@@ -222,3 +222,11 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     let data = strings.repeat("x", 64)
     for _ in 0..n { discard sum(data) }
 }
+
+// The time of a digest depends on the length of the data and not on its
+// bytes, as the overview promises (deox test -ct, #1888): HMAC-SHA1,
+// for one, gives it a key.
+@ct_test(300)
+fn sum_takes_the_same_time_whatever_the_data(d: string) {
+    discard sum(d)
+}
