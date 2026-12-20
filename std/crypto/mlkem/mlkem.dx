@@ -42,9 +42,15 @@
 // in this package: compression is Barrett's multiplication and a
 // shift rather than a division by q, and decapsulation picks its
 // result with `subtle.choose_secret` on the mask that
-// `subtle.equal_secrets` gives for the two ciphertexts, and
-// `decapsulation_takes_the_same_time`, a `@ct_test`, measures it for
-// ciphertexts as made and tampered with. The matrix and
+// `subtle.equal_secrets` gives for the two ciphertexts. Four
+// `@ct_test`s measure it, each varying one secret with everything
+// public fixed: `decapsulation_takes_the_same_time` the ciphertext,
+// as made or tampered with, under a fixed key;
+// `decapsulation_takes_the_same_time_whatever_the_key` the key, ŝ and
+// z, of a fixed ciphertext; `key_generation_takes_the_same_time_whatever_the_seed`
+// σ, the secret polynomials' seed, with ρ fixed; and
+// `encryption_takes_the_same_time_whatever_the_message` m and the
+// coins r under a fixed key (#1862). The matrix and
 // the encapsulation key are public, and sampling the matrix from its
 // seed rejects candidates by branches on public bytes. A secret is
 // made public at three places, the package's only `declassify` calls:
@@ -633,6 +639,15 @@ fn keygen[K: int](d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
     let mut sigma = [32]Secret[u8]{}
     for i in 0..32 as int { sigma[i] = rs[32 + i] }
     subtle.wipe(&rs)
+    return keygen_from[K](rho, &sigma, d, z)
+}
+
+// K-PKE.KeyGen from ρ and σ, the halves of G(d || K), and the key
+// that holds it: what keygen does once it has them. The timing test of
+// key generation calls it with ρ fixed and σ its input
+// (secret_timing_test.dx), so it times these steps and not a copy.
+// σ is wiped once its noise is sampled.
+fn keygen_from[K: int](rho: [32]u8, sigma: mut [32]Secret[u8], d: [32]Secret[u8], z: [32]Secret[u8]) -> Dk[K] {
     // The public polynomials, in the key's buffer: t̂, made below, then
     // Â. Nothing secret goes in it.
     // Public: the buffers the list leaves as it grows hold nothing secret.
