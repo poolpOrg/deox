@@ -545,11 +545,19 @@ width's kernels ran under the instrument.
   one mask.
 - **Tasks.** A secret crosses by copy, and the slot it crossed in is
   wiped (above). Nothing about secrets constrains the scheduler.
-- **Foreign code.** An `extern "c"` declaration may take
-  `*Secret[u8]`, and the C behind it is trusted to keep the rules, as
-  its signature is trusted (§9). `ffi.as_void` of a pointer to secrets
-  is an error: it would make the secret readable as plain bytes; the
-  pointer is declassified first, which `grep` finds.
+- **Foreign code.** A secret never crosses to C unmarked (SPEC §4.6,
+  #1793, the user's decision of 2026-12-20). C's side of a crossing,
+  the parameters and result of an `extern "c"` function written in C,
+  of an `@export` function and of a C function type, and the variadic
+  part of a C call, takes no `Secret[T]`: the program writes
+  `declassify(k)` where a secret goes to C and `c_get() as Secret[u64]`
+  where a value from C becomes one, and `deox fix` writes both. An
+  exported value holds no secret. Arrays, `@c` structs, slices and
+  pointers of secrets are still being decided (#1793's open question):
+  an `extern "c"` declaration may take `*Secret[u8]` until then, and
+  the C behind it is trusted to keep the rules, as its signature is
+  trusted (§9). `ffi.as_void` of a pointer to secrets is an error: it
+  would make the secret readable as plain bytes.
 - **Unsafe code.** A raw read through `*Secret[T]` gives a secret.
   `unsafe` changes what is memory-safe, not what is secret.
 
@@ -1892,8 +1900,12 @@ Each step stands alone, with its own test:
     well, and the LLVM backend's own functions are as before (step 12's
     price).
 
-    The explicit trust boundary remains an `unsafe` foreign call or an
-    `@export` declaration; there is no additional secret opt-in marker.
+    Since #1793's rule (2026-12-20), a `Secret` of a number no longer
+    crosses: C's side is public and the program writes `declassify` at
+    the crossing; what follows is the rule for the aggregates, slices
+    and pointers that still cross while #1793's open question is
+    decided, which an `unsafe` foreign call or an `@export` declaration
+    admits.
     `Secret[T]` retains the C representation of `T`. A borrowed
     `[]Secret[T]` or `*Secret[T]` preserves its element type on the deox
     side, but does not transfer ownership or make C wipe the payload.
