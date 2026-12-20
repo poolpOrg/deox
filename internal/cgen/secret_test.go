@@ -212,6 +212,24 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	}
 	fmt.Fprintf(&b, "let q: u32 = %s\n", modulus[1])
 	fn("mldsa_reduce", "a: Secret[u32]", "Secret[u32]", string(reduction[1])+"\n")
+	// ML-KEM's reduction and compression, of the same shape (#1862):
+	// their bodies as the library has them, its q renamed, as the two
+	// packages' q differ.
+	kem, err := os.ReadFile("../../std/crypto/mlkem/mlkem.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kemReduction := regexp.MustCompile(`(?s)fn reduce_once\(a: Secret\[u16\]\) -> Secret\[u16\] \{\n(.*?)\n\}`).FindSubmatch(kem)
+	kemCompress := regexp.MustCompile(`(?s)fn compress\(x: Secret\[u16\], d: int\) -> Secret\[u16\] \{\n(.*?)\n\}`).FindSubmatch(kem)
+	kemModulus := regexp.MustCompile(`(?m)^let q: u16 = ([0-9]+)$`).FindSubmatch(kem)
+	kemBarrett := regexp.MustCompile(`(?m)^let barrett_multiplier: u64 = ([0-9]+)$`).FindSubmatch(kem)
+	if kemReduction == nil || kemCompress == nil || kemModulus == nil || kemBarrett == nil {
+		t.Fatal("ML-KEM reduction or compression source anchor missing")
+	}
+	kemQ := regexp.MustCompile(`\bq\b`)
+	fmt.Fprintf(&b, "let kem_q: u16 = %s\nlet barrett_multiplier: u64 = %s\n", kemModulus[1], kemBarrett[1])
+	fn("mlkem_reduce", "a: Secret[u16]", "Secret[u16]", kemQ.ReplaceAllString(string(kemReduction[1]), "kem_q")+"\n")
+	fn("mlkem_compress", "x: Secret[u16], d: int", "Secret[u16]", kemQ.ReplaceAllString(string(kemCompress[1]), "kem_q")+"\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
