@@ -63,7 +63,7 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	// Both modules unless one is asked for: app.wasm, with Asyncify, which
-	// every browser runs, and app.jspi.wasm, a third smaller and more,
+	// every browser runs, and app.jspi.wasm, 30 to 45% smaller gzipped,
 	// which a browser with JSPI is given instead (deox_host.js,
 	// runPicked). A page of tests is built with Asyncify alone.
 	both := !tests && !webJSPI && !asyncifyOnly
