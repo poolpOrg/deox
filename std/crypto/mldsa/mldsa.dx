@@ -43,7 +43,13 @@
 // probability below 2^-200, and only whether they did is made public.
 // Key generation samples s1 and s2 by rejecting bytes, and which were
 // rejected is public: a rejected byte is thrown away, and the values
-// kept are independent of where the rejections fell. Decompose divides by 2γ2,
+// kept are independent of where the rejections fell. That is FIPS
+// 204's claim, for RejBoundedPoly (Algorithm 31): `sample_boundeds` and
+// `take_bounded`, which do the rejecting, take a time that depends on
+// where it fell, and are outside the promise; `bounded`, the arithmetic
+// on each value kept, is inside it. Once a candidate is kept, its z is
+// part of the signature: `centred` and `encode`, which pack it, work on
+// what is public from then on. Decompose divides by 2γ2,
 // and is a multiplication and a shift. The matrix Â and the public key
 // are public, and sampling Â from its seed branches on public bytes.
 // Verification works on public values, through the same arithmetic,

@@ -156,11 +156,46 @@ signatures, whatever SK.seed holds, and its PRF over SK.prf. These
 promises are each package's, in its overview, and the column and
 `TestCtCoverage`'s check of it reach only the functions of the table:
 which input each of these tests varies is read from the test, which is
-where #1862's mistake lay. Bringing them under the check, one row per
-operation and input, is the next step of #1866: these tests call the
-packages' inner functions with the public seed fixed, since sampling
-the public matrix takes a time that depends on it, so they need rows
-of functions that are not exported, which the table does not have yet.
+where #1862's mistake lay. The table below brings them under a check
+of its own, `TestCtPackageCoverage` (internal/doc). A row names an
+operation its package's time paragraph names, the exported function
+that performs it (the entry), and for each timing test the function of
+the package it times, which may be unexported, and the input it
+varies, held as the first table's are. The check then walks the
+package from the entry, by name, without entering the timed functions,
+and every function it reaches that is given a secret (by a parameter,
+its receiver, or a field of one of the package's types), and every
+other package or other package's method a reached function gives a
+secret to, must be either on the way to a timed function or listed
+outside the promise with its reason: `declassify` or `public by
+design`, each named in the package's time paragraph; `public parts
+only`, with the sentence that says what it reads, which a reviewer
+confirms; `untimed`, with the issue that will time it; or `timed in`
+a package with timing tests of its own. A reason written `with what it
+calls` speaks for the function's callees too, and the walk stops
+there. A listed function the walk does not find fails, so the column
+does not go stale.
+
+By name, the walk finds more than the code does, never less: a call
+through a function value, a method (every type's method of that name),
+and the bodies of two functions of one name all count, and a name it
+cannot place outside the package counts as another package's
+(`TestCtGraph`). So it fails a good row rather than passing a bad one.
+What it does not see: the work a function on the way does in its own
+body, besides its calls; a secret inside a type parameter or a type of
+another package; and an input a test reaches its function through by
+more than one helper.
+
+| Package | Operation | Entry | Timing tests | Functions | What each varies | Outside the promise |
+|---|---|---|---|---|---|---|
+| `crypto/mlkem` | key generation | `generate768` | `key_generation_takes_the_same_time_whatever_the_seed` | `keygen_from` | `sigma` | `.update_secret` (untimed: #1888); `.update_bytes` (untimed: #1888); `.sum_secret_into` (untimed: #1888) |
+| `crypto/mlkem` | encapsulation | `EncapsulationKey768.encapsulate` | `encryption_takes_the_same_time_whatever_the_message` | `Ek.encrypt` | `m` | `reveal` (declassify); `.update_secret` (untimed: #1888); `.update_bytes` (untimed: #1888); `.sum_secret_into` (untimed: #1888) |
+| `crypto/mlkem` | decapsulation | `DecapsulationKey768.decapsulate` | `decapsulation_takes_the_same_time`, `decapsulation_takes_the_same_time_whatever_the_key` | `Dk.decapsulate`, `Dk.decaps` | `c`, `dk` |  |
+| `crypto/mldsa` | key generation | `generate65` | `constructing_a_key_takes_the_same_time` | `make_key` | `key` | `.update_secret` (untimed: #1888); `.update_bytes` (untimed: #1888); `.xof` (untimed: #1888); `.read_secret` (untimed: #1888); `.squeeze` (untimed: #1888); `crypto/internal/keccak4` (untimed: #1888); `rejected` (declassify); `sample_boundeds` (public by design); `take_bounded` (public by design); `bounded` (untimed, with what it calls: #1888) |
+| `crypto/mldsa` | signing | `PrivateKey65.sign` | `an_attempt_takes_the_same_time` | `Sk.attempt` | `sk` | `.update_secret` (untimed: #1888); `.update_bytes` (untimed: #1888); `.xof` (untimed: #1888); `.read_secret` (untimed: #1888); `Sk.private_seed` (untimed: #1888); `accepted` (declassify); `pack_hint` (declassify); `reveal` (declassify); `centred` (public by design, with what it calls); `encode` (public by design) |
+| `crypto/slhdsa` | key generation | `generate` | `keygen_takes_the_same_time_whatever_the_seed` | `keygen` | `sk_seed` |  |
+| `crypto/slhdsa` | signing | `PrivateKey.sign` | `fors_takes_the_same_time_whatever_the_seed`, `xmss_sign_takes_the_same_time_whatever_the_seed`, `prf_msg_takes_the_same_time_whatever_the_key` | `Ctx.fors_sign`, `Ctx.xmss_sign`, `Ctx.prf_msg` | `c`, `c`, `c` | `Ctx.h_msg` (public parts only, with what it calls: it hashes R, which the signature reveals, with PK.seed, PK.root and the message, and reads neither SK.seed nor SK.prf); `Ctx.fors_pk_from_sig` (public parts only, with what it calls: it hashes the FORS signature just made, which the signature reveals, under PK.seed and the addresses); `Ctx.xmss_pk_from_sig` (public parts only, with what it calls: it hashes the WOTS+ signature and authentication path just made, which the signature reveals, under PK.seed and the addresses); `public_digest` (declassify); `reveal` (declassify); `crypto/rand` (public parts only: sign gives rand.bytes n, the set's public parameter) |
+
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
