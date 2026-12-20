@@ -63,6 +63,7 @@ func TestCommandListInSync(t *testing.T) {
 // with its own text on standard output, and that an unknown command line
 // gets the list on standard error.
 func TestHelp(t *testing.T) {
+	// probe, do not merge: an edited light test (quick-tier times for #1864).
 	cache := t.TempDir()
 	out, _, code := cli(t, cache, "", "", "help")
 	if code != 0 || !strings.Contains(out, commandList()) {

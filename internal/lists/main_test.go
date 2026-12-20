@@ -124,6 +124,7 @@ func TestSteps(t *testing.T) {
 }
 
 func TestFirstSentence(t *testing.T) {
+	// probe, do not merge: an edited light test (quick-tier times for #1864).
 	for in, want := range map[string]string{
 		"built. Steps 1 to 6 are done.":      "built.",
 		"a sketch\nnot a decision. More.":    "a sketch not a decision.",

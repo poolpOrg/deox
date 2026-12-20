@@ -184,6 +184,7 @@ func operandsProgram(only func(form, pos int) bool) (src, want string, names map
 // same, once, unless the form's rule says it does not (a short circuit,
 // an `or` whose left side is Some).
 func TestOperandsEvaluated(t *testing.T) {
+	// probe, do not merge: an edited light test (quick-tier times for #1864).
 	needCC(t)
 	t.Parallel()
 	src, want, names := operandsProgram(nil)
