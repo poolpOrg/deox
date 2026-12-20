@@ -57,7 +57,7 @@ harmless.</p>
 <p><strong>lldb</strong> loads nothing by itself:</p>
 <pre class="code">echo "command script import $(deox lldb-script)" &gt;&gt; ~/.lldbinit</pre>
 <h2 id="values"><a href="#values">Values</a></h2>
-<pre class="code">(gdb) break dbgtypes.dx:107
+<pre class="code">(gdb) break dbgtypes.dx:110
 (gdb) run
 (gdb) deox-locals
 s = "h\u{E9}llo\n\"q\""
@@ -79,14 +79,14 @@ label = Label("tag")
 nothing = Empty
 p = Point{x: 3, y: 4}
 pair = (7, "seven")
-shared = ref Point{x: 5, y: 6} (count 2)
+counted = ref Point{x: 5, y: 6} (count 3)
 node = ref Node{value: 9, next: None} (count 1)
 c = chan(len 2, cap 4)
 f = fn main.double
 add = &lt;closure 1&gt;
 dur = 1m30.5s
 date = 1970-01-02T02:01:01+01:00
-speed = 2.5 m/s
+speed = 2.5 meter/second
 letter = 'x'</pre>
 <p>A string shows its text with the source's escapes; in a terminal that
 is not UTF-8 a character outside ASCII is written <code>\u{...}</code>, and a long
