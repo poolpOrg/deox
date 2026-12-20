@@ -120,8 +120,8 @@ job_runs() {
 	# std/ui and the example page whose size TestWebPageBudget holds
 	# (wasm-ui, that test and the UI browser tests; #1586, #1851); wasi:
 	# the task runtime's files and the packages on them, which only the
-	# wasi job ran (wasi-pr, std/task and std/runtime on wasi/wasm32;
-	# #1855's deox.c change broke them there).
+	# wasi job ran (wasi-pr, std/task on wasi/wasm32, std/runtime having
+	# no file for wasi; #1855's deox.c change broke it there).
 	case "$1" in
 	crypto)
 		[[ $path == std/crypto/* || $path == std/internal/ct/* || $path == std/internal/frames/* || $path == std/net/quic/* || $path == std/net/http/* || $path == std/net/http2/* || $path == std/net/http3/* || $path == std/net/https/* ]] && return 0
@@ -176,7 +176,7 @@ job_runs() {
 		# The task runtime on wasi: its C (tasks, parking, the wasi host,
 		# deox.c; #1855), the wasm builder whose Asyncify pass parks a
 		# wasi task, and the packages on them.
-		[[ $path == std/task/* || $path == std/runtime/* || $path == internal/wasmbuild/* ]] && return 0
+		[[ $path == std/task/* || $path == internal/wasmbuild/* ]] && return 0
 		[[ $path =~ ^internal/cgen/runtime/(deox_tasks\.c|deox_park\.wat|deox_wasi\.c|deox\.c)$ ]]
 		return
 		;;
