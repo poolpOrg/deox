@@ -162,11 +162,14 @@ job_runs() {
 	wasm_ui)
 		# The pages whose size TestWebPageBudget holds and what they
 		# are made of: std/ui, examples/todo, cmd/deox's uibench page,
-		# and the runtime C every page links, which moves its bytes
-		# (#1538, #1851): the budget tests, TestWasmPageNoPrintf, the
-		# UI browser tests and examples/todo's.
+		# and the runtime C a page links, which moves its bytes (#1538,
+		# #1851): every .c and .h of the runtime but those no page
+		# links: the fuzz host (deox_fuzz.c), the REPL's (deox_repl.c),
+		# and Windows's (deox_os_windows.[ch], deox_os_wintext.h, under
+		# _WIN32; a page takes deox_os_posix.c). The budget tests,
+		# TestWasmPageNoPrintf, the UI browser tests and examples/todo's.
 		[[ $path == std/ui/* || $path == examples/todo/* || $path == cmd/deox/testdata/uibench/* ]] && return 0
-		[[ $path =~ ^internal/cgen/runtime/(deox_wasi\.c|deox_free\.[ch]|deox_core\.[ch]|deox\.[ch])$ ]]
+		[[ $path =~ ^internal/cgen/runtime/[^/]+\.[ch]$ && ! $path =~ /(deox_fuzz\.c|deox_repl\.c|deox_os_windows\.[ch]|deox_os_wintext\.h)$ ]]
 		return
 		;;
 	wasi)

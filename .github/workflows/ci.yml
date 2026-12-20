@@ -1834,7 +1834,10 @@ jobs:
   # in four shares by the driver's weights. ui-1 to ui-3, for std/ui and
   # the example page TestWebPageBudget holds: that test, the child-type
   # budget, the UI browser tests and examples/todo's own (TestTodo*), in
-  # three shares likewise (the web shares hold them when they run). wasi, for the task runtime's
+  # three shares likewise (the web shares hold them when they run); they
+  # also run for the runtime C a page links (every .c and .h of the
+  # runtime but the fuzz host's, the REPL's and Windows's), whose
+  # change moves a page's bytes. wasi, for the task runtime's
   # files and std/task and std/runtime: those two on wasi/wasm32. With
   # the driver's tools: its apt list (its cache name; keep it as the
   # driver has it), Node and the wasm toolchain.
