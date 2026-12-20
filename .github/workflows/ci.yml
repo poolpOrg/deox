@@ -302,7 +302,9 @@ jobs:
           - {part: unit, shard: 7/8}
           - {part: unit, shard: 8/8}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 35: a test the change edits runs whole (go test -timeout 20m) after
+    # the share's -short run (5m), and its tools may be installed first.
+    timeout-minutes: 35
     permissions:
       actions: read
       contents: read
@@ -327,6 +329,54 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+      # A test the change edits must run here, not skip, so its job's
+      # tools come first: the apt packages, Node, tree-sitter and the wasm
+      # toolchain of the full-tier job that owns its package (fast,
+      # driver, or the C half of internal/cgen), from those jobs' own
+      # caches (the same names). Keep the lists as those jobs have them.
+      # What is not installed here (python3's modules, Jupyter's) is a
+      # skip the edited test may take (scripts/ci-quick.sh).
+      - name: The tools this share's edited tests need
+        id: needs
+        if: ${{ matrix.part == 'unit' }}
+        env:
+          QUICK_SHARD: ${{ matrix.shard }}
+        run: scripts/ci-quick.sh needs - < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+      - if: ${{ steps.needs.outputs.fast == 'true' }}
+        uses: ./.github/actions/apt
+        with:
+          name: fast
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers spirv-tools valgrind
+      - if: ${{ steps.needs.outputs.driver == 'true' }}
+        uses: ./.github/actions/apt
+        with:
+          name: driver
+          packages: >-
+            gcc clang lld gdb lldb valgrind musl-tools
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
+            gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
+            qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
+            gcc-arm-none-eabi gcc-riscv64-unknown-elf clang-20 lld-20 libclang-rt-20-dev-wasm32
+            webkit2gtk-driver xvfb libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
+      - if: ${{ steps.needs.outputs.cgen == 'true' }}
+        uses: ./.github/actions/apt
+        with:
+          name: backends-c
+          packages: >-
+            gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+            gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+            zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
+            libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers libgtk-4-dev xvfb xauth
+      - if: ${{ steps.needs.outputs.fast == 'true' || steps.needs.outputs.driver == 'true' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - if: ${{ steps.needs.outputs.fast == 'true' }}
+        uses: ./.github/actions/tree-sitter
+      - if: ${{ steps.needs.outputs.driver == 'true' }}
+        uses: ./.github/actions/wasm
       - run: scripts/ci-quick.sh "$PART" - < "$RUNNER_TEMP/changed.txt"
         env:
           PART: ${{ matrix.part }}

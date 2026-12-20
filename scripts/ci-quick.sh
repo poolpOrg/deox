@@ -23,6 +23,9 @@
 #   fixtures-ok   internal/checker's TestOK, when the front end or std
 #                 changed
 #   fixtures-err  internal/checker's TestErrors, likewise
+#   needs         for ci.yml: fast=true, driver=true, cgen=true for the
+#                 full-tier jobs whose tools this share's edited tests
+#                 need (the unit job installs them first)
 #   all           every part, one after another
 # and each prints what it runs and why, and exits non-zero on a failure.
 set -uo pipefail
@@ -44,7 +47,7 @@ elif [ "$#" -eq 2 ]; then
 	changed=$(git diff --name-only "$1...$2") || exit 2
 	diff_base=$(git merge-base "$1" "$2") diff_head=$2
 else
-	sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi
 changed=$(grep -v '^$' <<< "$changed" || true)
@@ -132,13 +135,13 @@ edited() {
 			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
 		[ -n "$lines" ] || continue
 		# A line in a helper (a func, var, const or type that is not a
-		# test) edits every test of the file, which may use it; the
-		# package clause, the imports, and blank or comment lines between
-		# funcs edit none.
+		# test, TestMain among them) edits every test of the file, which
+		# may use it; the package clause, the imports, and blank or
+		# comment lines between funcs edit none.
 		awk -v lines="$lines" '
 			BEGIN { split(lines, l, "\n"); for (i in l) want[l[i]] = 1 }
-			/^func (Test|Example)[A-Za-z0-9_]*\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1; decl = 1 }
-			/^(func|var|const|type) / && cur == "" { decl = 1 }
+			/^(func|var|const|type) / { cur = ""; decl = 1 }
+			/^func (Test|Example)[A-Za-z0-9_]*\(/ && !/^func TestMain\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1 }
 			want[NR] { if (cur != "") hit[cur] = 1; else if (decl && $0 !~ /^[ \t]*(\/\/.*)?$/) helper = 1 }
 			/^}/ { cur = "" }
 			END { if (helper) { for (n in all) print n } else { for (n in hit) print n } }
@@ -146,11 +149,10 @@ edited() {
 	done | sort -u
 }
 
-# skips PKG: the -skip pattern of PKG's slow tests less those the change
-# edits, "" for none.
+# skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
+# those the change edits (one a line), "" for none.
 skips() {
-	local p=${1#./} mine
-	mine=$(edited "$p")
+	local p=${1#./} mine=$2
 	awk -v p="$p" '$1 == p { print $2 }' scripts/ci-slow-tests.txt |
 		grep -vxF "${mine:-^}" | paste -sd'|'
 }
@@ -160,11 +162,34 @@ run() {
 	"$@" || status=1
 }
 
-# The skips the full tier's Linux jobs allow (scripts/test.sh's lists):
-# a test the change edits may skip for one of those reasons, and for no
-# other, here.
-eval "$(grep -E '^skips_(fast|sde|driver|cgen|cross)=' scripts/test.sh)"
-edited_skips="$skips_fast|$skips_driver|$skips_cgen|$skips_cross"
+# What a test the change edits may skip for here: what the full tier's
+# job for its package allows (scripts/test.sh's lists, as `test.sh pkg`
+# picks them: the driver's for cmd/deox, the C half's for internal/cgen,
+# none for tools/frontend, the fast job's otherwise, with its
+# tree-sitter extra), and what this job does not install, which the full
+# tier's jobs restore from their caches (python3's modules, Jupyter's):
+# those run there, after the merge. The quick unit job installs the rest
+# of the owning job's tools first (ci.yml, the needs step: needs below).
+eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
+not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
+edited_skips() {
+	case "${1#./}" in
+	cmd/deox) echo "$skips_driver|$not_here" ;;
+	internal/cgen) echo "$skips_cgen|$not_here" ;;
+	tools/frontend*) echo "^\$" ;;
+	*) echo "$skips_fast|^TestTreeSitter[A-Za-z]+: tree-sitter is not installed|$not_here" ;;
+	esac
+}
+
+# toolset PKG: the full-tier job whose tools a test of PKG needs.
+toolset() {
+	case "${1#./}" in
+	cmd/deox) echo driver ;;
+	internal/cgen) echo cgen ;;
+	tools/frontend*) echo none ;;
+	*) echo fast ;;
+	esac
+}
 
 # go_test KIND ALLOW ARGS...: go test -v ARGS through scripts/ci-test.sh,
 # which fails on a skip ALLOW does not match, and every skip listed in
@@ -174,7 +199,7 @@ go_test() {
 	shift 2
 	log=$(mktemp)
 	echo "+ go test -v $*" >&2
-	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" || status=1
+	ALLOW_SKIPS=$allow CI_TEST_LOG=$log scripts/ci-test.sh "$@" < /dev/null || status=1
 	skipped=$(awk '
 		/^=== (RUN|NAME|CONT) / { cur = $3; next }
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
@@ -216,27 +241,63 @@ lint() {
 	fi
 }
 
-unit() {
-	local p s std names k=1 n=1 mine theirs ed
+# plan: this share's Go tests, a line a package, the fields separated
+# by the unit separator (\037; a tab is whitespace to read, which
+# merges an empty field into the next): PKG, MINE, THEIRS and SKIP,
+# MINE the -run pattern of the tests to run with -short ("." for all
+# but the slow and the edited, which then go to -skip: SKIP, the fourth
+# field) and THEIRS that of the tests the change edits, "" for none.
+plan() {
+	local p s ed names mine theirs k=1 n=1
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
+	local i=0
 	for p in $(go_pkgs); do
-		s=$(skips "$p")
+		i=$((i + 1))
 		ed=$(edited "$p")
+		s=$(skips "$p" "$ed")
 		if [ "$n" -gt 1 ]; then
 			# This share's tests: every N-th of the package's tests less
-			# the slow ones, from the K-th.
-			names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' |
-				grep -vxE "${s:-^\$}" | awk -v k="$k" -v n="$n" 'NR % n == k % n')
+			# the slow ones and the edited, from the K-th; and the
+			# package's edited tests all in one share, the I-th of its
+			# package in turn, so that one share, not every one, installs
+			# their job's tools.
+			names=$(go test -list '.*' "$p" 2> /dev/null | grep -E '^(Test|Example)' | grep -vxE "${s:-^\$}")
 			[ -n "$names" ] || continue
-			mine=$(grep -vxF "${ed:-^}" <<< "$names" | paste -sd'|')
-			theirs=$(grep -xF "${ed:-^}" <<< "$names" | paste -sd'|')
+			mine=$(grep -vxF "${ed:-^}" <<< "$names" | awk -v k="$k" -v n="$n" 'NR % n == k % n' | paste -sd'|')
+			theirs=
+			if [ $((i % n)) -eq $((k % n)) ]; then
+				theirs=$(grep -xF "${ed:-^}" <<< "$names" | paste -sd'|')
+			fi
+			[ -n "$mine$theirs" ] || continue
 		else
 			mine=. theirs=$(paste -sd'|' <<< "$ed")
 			s=$(printf '%s\n%s\n' "$s" "$ed" | grep -v '^$' | sort -u | paste -sd'|')
 		fi
+		printf '%s\037%s\037%s\037%s\n' "$p" "$mine" "$theirs" "$s"
+	done
+}
+
+# needs: what this share's edited tests need installed, for ci.yml's
+# conditional steps: fast=true, driver=true and cgen=true, each when a
+# test the change edits in this share is a package of that job's.
+needs() {
+	local p mine theirs s
+	plan | while IFS=$'\037' read -r p mine theirs s; do
+		[ -n "$theirs" ] && echo "$(toolset "$p")=true"
+	done | sort -u | grep -v '^none='
+	return 0
+}
+
+unit() {
+	local p mine theirs s std k=1 n=1
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	while IFS=$'\037' read -r p mine theirs s; do
 		if [ -n "$mine" ]; then
 			if [ "$mine" = . ]; then
 				go_test "not edited, -short" . "$p" -short -timeout 5m ${s:+-skip "^($s)\$"}
@@ -246,9 +307,11 @@ unit() {
 		fi
 		if [ -n "$theirs" ]; then
 			# The tests the change edits: whole, and run, not skipped.
-			go_test "edited by this change" "$edited_skips" "$p" -timeout 15m -run "^($theirs)\$"
+			# 20 minutes, under the job's 35 with the -short run before
+			# it, so a slow one ends in go test's dump and the summary.
+			go_test "edited by this change" "$(edited_skips "$p")" "$p" -timeout 20m -run "^($theirs)\$"
 		fi
-	done
+	done < <(plan)
 	# This share's std packages: every N-th, from the K-th.
 	std=$(std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n')
 	if [ -n "$std" ]; then
@@ -270,11 +333,12 @@ fixtures() {
 case "$part" in
 lint) lint ;;
 unit) unit ;;
+needs) needs ;;
 fixtures-ok) fixtures TestOK ;;
 fixtures-err) fixtures TestErrors ;;
 all) lint; unit; fixtures TestOK; fixtures TestErrors ;;
 *)
-	echo "the part is lint, unit, fixtures-ok, fixtures-err or all, not $part" >&2
+	echo "the part is lint, unit, needs, fixtures-ok, fixtures-err or all, not $part" >&2
 	exit 2
 	;;
 esac
