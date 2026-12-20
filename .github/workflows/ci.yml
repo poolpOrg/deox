@@ -422,13 +422,15 @@ jobs:
     # tests under gcc and under clang as cc (scripts/test.sh,
     # job_secret_scan): a miss there is a secret left in a frame, not an
     # inconvenience (#1762's and #1805's were in body.go). On main they
-    # run in the C half of internal/cgen's job. Four parts side by side
+    # run in the C half of internal/cgen's job. Five parts side by side
     # (SECRET_PART), each asserting what it ran passed: internal/cgen's
-    # and TestAesGcmFrames, under gcc and under clang.
+    # and TestAesGcmFrames, under gcc and under clang, and TestCtBodies
+    # (std's timing tests at -O2 under both, #1896). A change to a
+    # timing test, std's or the harness's, runs them too.
     strategy:
       fail-fast: false
       matrix:
-        part: [gcc, gcc-frames, clang, clang-frames]
+        part: [gcc, gcc-frames, clang, clang-frames, ct]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

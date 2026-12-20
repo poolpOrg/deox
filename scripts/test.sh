@@ -636,16 +636,17 @@ job_cross_targets() {
 # and AES-GCM's frames (internal/testrun's TestAesGcmFrames, about a
 # minute), the frame test of a code generator change; TestCryptoFrames,
 # 4 to 6 minutes, stays in crypto-frames and on main.
-secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
+secret_tests='^(TestSecret[A-Za-z0-9_]*|TestStackScrub|TestStackScrubWideFrame|TestScrubLeanFrames|TestCtKeepScrubbed|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernelSecretArgumentRefused|TestKernelNoSecretAsserts)$'
 # SECRET_PART picks ci.yml's part, the four running side by side where
 # they ran one after another in one job (394 to 494 s at #1883 and
 # #1886): gcc (internal/cgen's under gcc as cc, at least secret_c_min
 # TestSecret* and secret_gcc_tests passing), gcc-frames
 # (TestAesGcmFrames under gcc), clang (internal/cgen's under clang as
 # cc: the TestSecret* C frames and the scrub tests, as secret_c_clang
-# checks them) or clang-frames (TestAesGcmFrames under clang). With
-# none, all four, one after another, as before.
-secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
+# checks them), clang-frames (TestAesGcmFrames under clang) or ct
+# (TestCtBodies: std's timing tests at -O2 under both, #1896). With
+# none, all five, one after another.
+secret_gcc_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap TestLLVMFrameReuse TestKernelSecretArgumentRefused TestKernelNoSecretAsserts'
 job_secret_scan() {
 	local part=${SECRET_PART:-all} status=0 out n
 	case "$part" in
@@ -667,9 +668,16 @@ job_secret_scan() {
 	all | clang-frames)
 		secret_c_clang TestAesGcmFrames frames || status=1
 		;;&
-	all | gcc | gcc-frames | clang | clang-frames) ;;
+	all | ct)
+		# Every timing test of std built at -O2 with gcc and with clang,
+		# the sink in its body and what it times present (#1896): no
+		# other pull-request job runs it (the shares run -short, which
+		# it skips under).
+		frames_run secret-ct "$skips_cgen" TestCtBodies '' ./internal/cgen -count=1 -timeout 15m -run '^TestCtBodies$' || status=1
+		;;&
+	all | gcc | gcc-frames | clang | clang-frames | ct) ;;
 	*)
-		echo "SECRET_PART is gcc, gcc-frames, clang or clang-frames, not $part" >&2
+		echo "SECRET_PART is gcc, gcc-frames, clang, clang-frames or ct, not $part" >&2
 		return 2
 		;;
 	esac
@@ -1078,7 +1086,7 @@ secret_c_min=10
 # #1752: AES-GCM's frames and heap under clang, c/fast; TestCryptoFrames,
 # the other crypto packages', asserting since #1773). internal/cgen's
 # go in scrub_c_tests, internal/testrun's in frames_c_tests.
-scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestAesGcmHeap TestBlake2Heap'
+scrub_c_tests='TestStackScrub TestStackScrubWideFrame TestScrubLeanFrames TestCtKeepScrubbed TestAesGcmHeap TestBlake2Heap'
 frames_c_tests='TestAesGcmFrames TestCryptoFrames TestConnectionTaskFrames TestConnectionLifetimeFrames'
 scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 # secret_c_clang [FRAMES [frames]]: FRAMES, internal/testrun's frame

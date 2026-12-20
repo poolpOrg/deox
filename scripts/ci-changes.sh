@@ -113,7 +113,9 @@ job_runs() {
 	# the secret and scrub tests under gcc and clang, and AES-GCM's
 	# frames (#1762's and #1805's misses were in body.go); and a test
 	# file of internal/cgen that defines one of those tests, by what it
-	# holds, not its name (TestSecretByValue is in byvalue_test.go).
+	# holds, not its name (TestSecretByValue is in byvalue_test.go); and
+	# a timing test, std's (a test file with a @ct_test function) or the
+	# harness's (internal/cgen's ct*_test.go): TestCtBodies (#1896).
 	# runtime: the runtime's C and std/runtime (asan-pr). wasm_web: the
 	# web command, the wasm builder and the page host, which the driver's
 	# wasm and browser tests exercise (wasm-web, those tests); wasm_ui:
@@ -137,9 +139,13 @@ job_runs() {
 		[[ $path == internal/cgen/runtime/* ]] && return 0
 		[[ $path =~ ^internal/types/[^/]+\.go$ && $path != *_test.go ]] && return 0
 		[[ $path =~ ^internal/checker/(borrow|secret[a-z_]*|kernel|valuecopy|closurecopy|stmt|expr)\.go$ && $path != *_test.go ]] && return 0
-		[[ $path =~ ^internal/cgen/(secret|scrub)[a-z_]*_test\.go$ ]] && return 0
+		[[ $path =~ ^internal/cgen/(secret|scrub|ct)[a-z_]*_test\.go$ ]] && return 0
+		# A timing test of std (a test file with a @ct_test function):
+		# TestCtBodies holds each to the sink and to what it times
+		# (#1896).
+		[[ $path =~ ^std/.+_test\.dx$ && -f $path ]] && grep -q '@ct_test(' "$path" && return 0
 		[[ $path =~ ^internal/cgen/[^/]+_test\.go$ && -f $path ]] &&
-			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
+			grep -qE '^func (TestSecret|TestStackScrub|TestScrubLeanFrames|TestCtKeepScrubbed|Test[A-Za-z0-9]*Heap|TestLLVMFrameReuse|TestKernel(SecretArgumentRefused|NoSecretAsserts))' "$path"
 		return
 		;;
 	runtime)
