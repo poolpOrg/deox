@@ -36,7 +36,7 @@ part=${1:-}
 shift || true
 # diff_base and diff_head: the range whose hunks say which test funcs a
 # change edits; with none, every func of a changed _test.go counts.
-diff_base= diff_head=
+diff_base='' diff_head=''
 if [ "${1:-}" = - ]; then
 	changed=$(cat)
 	# In CI the checkout is the pull request's merge commit, two deep:
@@ -126,7 +126,7 @@ edited() {
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
-			grep -oE '^func (Test|Example)[A-Za-z0-9_]*' "$f" | cut -d' ' -f2
+			grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
 			continue
 		fi
 		# The new file's lines each hunk touches (a deletion, the line
@@ -135,34 +135,16 @@ edited() {
 			sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |
 			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
 		[ -n "$lines" ] || continue
-		# A line in a helper (a func, var, const or type that is not a
-		# test, TestMain among them) edits every test of the file, which
-		# may use it; the package clause, the imports, and blank or
-		# comment lines between funcs edit none. A raw string's lines are
-		# not declarations (a deox program in one has its own } and
-		# type at column 0), and a line after a test's column-0 } and
-		# before the next declaration is still that test's.
-		awk -v lines="$lines" '
-			BEGIN { split(lines, l, "\n"); for (i in l) want[l[i]] = 1 }
-			!raw && /^(func|var|const|type) / { cur = ""; last = ""; decl = 1 }
-			!raw && /^func (Test|Example)[A-Za-z0-9_]*\(/ && !/^func TestMain\(/ { name = $2; sub(/\(.*/, "", name); cur = name; all[name] = 1 }
-			want[NR] {
-				if (cur != "") hit[cur] = 1
-				else if (decl && $0 !~ /^[ \t]*(\/\/.*)?$/) {
-					# Past the column-0 } of a test, before the next
-					# declaration, gofmt leaves only the rest of that
-					# test: a raw string holding a } at column 0.
-					if (last != "") hit[last] = 1
-					else helper = 1
-				}
-			}
-			!raw && /^}/ { if (cur != "") last = cur; cur = "" }
-			# A line with an odd count of backquotes opens or closes a
-			# raw string, whose lines (deox programs, with a } or a
-			# type at column 0) are not Go declarations.
-			{ if (gsub(/`/, "`") % 2 == 1) raw = !raw }
-			END { if (helper) { for (n in all) print n } else { for (n in hit) print n } }
-		' <(if [ "$diff_head" = HEAD ]; then cat "$f"; else git show "$diff_head:$f"; fi)
+		# The test funcs that hold those lines, or every test of the file
+		# when one is in a helper (scripts/ciedited, with go/parser: a raw
+		# string's lines are the test's that holds it); every test of the
+		# file when it does not parse.
+		# shellcheck disable=SC2086 # one word a line number
+		if [ "$diff_head" = HEAD ]; then
+			go run ./scripts/ciedited "$f" $lines < /dev/null
+		else
+			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
+		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
 	done | sort -u
 }
 
@@ -189,6 +171,7 @@ run() {
 # of the owning job's tools first (ci.yml, the needs step: needs below).
 eval "$(grep -E '^skips_(fast|sde|driver|cgen)=' scripts/test.sh)"
 not_here=': python3 with the [a-z0-9_]+ module is not installed|: jupyter_client and ipykernel are not installed'
+# shellcheck disable=SC2154 # skips_* are set by the eval of test.sh's lists above
 edited_skips() {
 	case "${1#./}" in
 	cmd/deox) echo "$skips_driver|$not_here" ;;
@@ -226,14 +209,15 @@ go_test() {
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
-	# Each of go_test_expect must have run and passed: a -run that
-	# matches nothing ends "ok … [no tests to run]".
+	# Each of go_test_expect must have run, and passed or skipped for a
+	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
+	# that matches nothing ends "ok … [no tests to run]".
 	local t
 	for t in ${go_test_expect:-}; do
-		grep -q -- "^--- PASS: $t " "$log" || {
-			echo "$t did not pass here: it failed, skipped, or did not run" >&2
-			status=1
-		}
+		grep -q -- "^--- PASS: $t " "$log" && continue
+		grep -q -- "^--- SKIP: $t " "$log" && grep -E -- "^$t: " <<< "$skipped" | grep -qE -- "$allow" && continue
+		echo "$t did not pass here: it failed, skipped, or did not run" >&2
+		status=1
 	done
 	rm -f "$log"
 	last_skipped=$skipped
@@ -251,6 +235,7 @@ go_test() {
 # the apt packages of the job that owns its package under that job's
 # cache name; its lists must stay those jobs' (fast, driver, and the C
 # half of backends), or the caches and the tests drift apart.
+# shellcheck disable=SC2317 # called through run, from lint
 apt_lists_agree() {
 	if ! python3 -c 'import yaml' 2> /dev/null; then
 		echo "no python3 with yaml here: the quick job's apt lists are not compared" >&2
