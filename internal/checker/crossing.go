@@ -2,6 +2,8 @@ package checker
 
 import (
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -21,22 +23,60 @@ import (
 // What a pointer, a slice or an aggregate of secrets becomes is the
 // user's to decide (#1793's open question: a marked pointer, or a
 // public copy): those stay as they were until then, the exported value
-// apart, which is refused whatever it holds. A @builtin function and
-// an extern "c" function with an asm body are deox's own code, not a
-// crossing.
+// apart, which is refused whatever it holds. A @builtin function, the
+// compiler's own runtime, is not a crossing, nor is an asm function of
+// the standard library's (crossingDecl); a user's asm function is.
 
 const crossingRule = "a secret never crosses to C unmarked (SPEC §4.6, #1793)"
 
 // cSide reports whether a call through sig, of fn when it is known,
-// hands its arguments to C: an extern "c" function written in C, or a
-// C function pointer.
-func cSide(fn *types.Func, sig *types.Signature) bool {
+// hands its arguments to code the checker does not hold to the secret
+// rules: an extern "c" function written in C, or a C function pointer,
+// or one with an asm body outside the standard library (c.stdAsm).
+func (c *Checker) cSide(fn *types.Func, sig *types.Signature) bool {
 	if fn != nil {
 		// A declared function says it on the function, its signature
 		// being the one a deox function would have.
-		return fn.Extern == "c" && (fn.Decl == nil || fn.Decl.Asm == nil)
+		if fn.Extern != "c" {
+			return false
+		}
+		return fn.Decl == nil || fn.Decl.Asm == nil || fn.Pkg == nil || !c.inStd(fn.Pkg.Path)
 	}
 	return sig != nil && sig.Extern == "c"
+}
+
+// crossingDecl reports whether the extern "c" function d, declared in
+// the current file, is C's side of a crossing: written in C, or in
+// assembly outside the standard library. The checker does not read
+// assembly (asmSecrets holds an inline asm statement's operands, and a
+// function in assembly has none), so a user's asm function is held to
+// the secret rules no more than C is; std's are reviewed and held by
+// their packages' frames and timing tests. Which is std's is decided by
+// where the file lies, under the standard library's root, not by how
+// its package path is spelled.
+func (c *Checker) crossingDecl(d *ast.FuncDecl) bool {
+	if d.Extern != "c" {
+		return false
+	}
+	return d.Asm == nil || !c.underStdRoot(c.file)
+}
+
+// underStdRoot reports whether a file lies under the standard library's
+// root, as inStd decides it for a package.
+func (c *Checker) underStdRoot(file string) bool {
+	if c.cfg.StdRoot == "" || file == "" {
+		return false
+	}
+	root, err := filepath.Abs(c.cfg.StdRoot)
+	if err != nil {
+		return false
+	}
+	f, err := filepath.Abs(file)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, f)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // secretTypeText is the X of `Secret[X]` written at off in the current
@@ -84,26 +124,34 @@ func (c *Checker) crossingFixf(pos token.Pos, fix *token.Fix, format string, arg
 
 // externParamCrossing refuses a Secret of a number as a parameter of an
 // extern "c" function: C's side is public, and the call declassifies.
-func (c *Checker) externParamCrossing(fn string, prm *ast.Param, t types.Type) {
+func (c *Checker) externParamCrossing(d *ast.FuncDecl, prm *ast.Param, t types.Type) {
 	elem := types.SecretElem(t)
 	if elem == nil {
 		return
 	}
 	c.crossingFixf(prm.Type.Pos(), c.publicTypeFix(prm.Type.Pos()),
-		"%s's parameter %s is %s, and %s: declare it %s, and pass declassify(...) where %s is called",
-		fn, prm.Name, t, crossingRule, elem, fn)
+		"%s's parameter %s is %s, and %s%s: declare it %s, and pass declassify(...) where %s is called",
+		d.Name, prm.Name, t, crossingRule, asmReason(d), elem, d.Name)
+}
+
+// asmReason says why a function in assembly is a crossing, where it is.
+func asmReason(d *ast.FuncDecl) string {
+	if d.Asm == nil {
+		return ""
+	}
+	return ", into assembly too, which the checker does not read"
 }
 
 // externResultCrossing refuses a Secret of a number as the result of an
 // extern "c" function: C gives a public value, which the call classifies.
-func (c *Checker) externResultCrossing(fn string, at token.Pos, t types.Type) {
+func (c *Checker) externResultCrossing(d *ast.FuncDecl, at token.Pos, t types.Type) {
 	elem := types.SecretElem(t)
 	if elem == nil {
 		return
 	}
 	c.crossingFixf(at, c.publicTypeFix(at),
-		"%s returns %s, and %s: declare it -> %s, and make it a secret where it is received, %s(...) as %s",
-		fn, t, crossingRule, elem, fn, t)
+		"%s returns %s, and %s%s: declare it -> %s, and make it a secret where it is received, %s(...) as %s",
+		d.Name, t, crossingRule, asmReason(d), elem, d.Name, t)
 }
 
 // callbackCrossing refuses a Secret of a number in a C function type,
@@ -159,7 +207,7 @@ func (c *Checker) exportValueCrossing(a *ast.Attr, name string, t types.Type) {
 // a call whose result is declared a Secret of a number is made a secret
 // where it is received.
 func (c *Checker) callCrossing(fn *types.Func, sig *types.Signature, name string, e *ast.CallExpr, bound []ast.Expr, ops []*operand) {
-	if !cSide(fn, sig) {
+	if !c.cSide(fn, sig) {
 		return
 	}
 	for i, p := range sig.Params {

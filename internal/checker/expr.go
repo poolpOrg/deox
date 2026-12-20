@@ -5164,7 +5164,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			c.errorf(op.pos, "cannot pass &%s in the variadic part of %s; take the pointer into a variable first", exprString(x), name)
 			continue
 		}
-		if cSide(callee.fn, sig) && types.HoldsSecret(op.typ) {
+		if c.cSide(callee.fn, sig) && types.HoldsSecret(op.typ) {
 			c.variadicCrossing(x, op.typ, name)
 			continue
 		}

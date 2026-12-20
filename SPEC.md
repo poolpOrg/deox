@@ -2169,9 +2169,16 @@ the rules constant-time code is written by (docs/secrets.md):
   An exported value (`@export let`) may not hold a secret at all: C
   reads and writes it at any time, where nothing marks a crossing.
   `deox fix` writes the public declaration and the `declassify` or
-  `as Secret[T]` at each call. A `@builtin` function and an
-  `extern "c"` function with an `asm` body are the program's own code,
-  checked as deox code is, and are not crossings.
+  `as Secret[T]` at each call. A `@builtin` function is not a
+  crossing: it is the compiler's own runtime, held by the secret and
+  timing tests. An `extern "c"` function with an `asm` body is one, as
+  C is, since the checker does not read assembly (the guard of §9's
+  inline `asm` holds a statement's operands, and a function in
+  assembly has none); the standard library's are not, being reviewed
+  and held by their packages' frame and timing tests, not by the
+  checker. Which are the standard library's is decided by where the
+  file lies, under the library's root that the compiler is given, not
+  by how its package path is spelled.
   What fixed arrays of secrets, `@c` structs with `@secret` fields,
   borrowed slices and pointers to secrets become at the boundary is
   being decided (#1793); until then they cross as their declaration

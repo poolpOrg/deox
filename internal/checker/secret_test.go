@@ -278,12 +278,15 @@ fn f(fmt: *u8, s: Secret[u64]) -> Secret[u64] {
         return get() as Secret[u64]
     }
 }`, nil},
-		{"asm body is deox's own", `extern "c" fn k(x: Secret[u64]) -> Secret[u64] asm {
+		{"a user's asm function is a crossing", `extern "c" fn k(x: Secret[u64]) -> Secret[u64] asm {
     amd64 {
         "mov rax, rdi"
         "ret"
     }
-}`, nil},
+}`, []string{
+			"k's parameter x is Secret[u64], and " + rule + ", into assembly too, which the checker does not read: declare it u64, and pass declassify(...) where k is called",
+			"k returns Secret[u64], and " + rule + ", into assembly too, which the checker does not read: declare it -> u64, and make it a secret where it is received, k(...) as Secret[u64]",
+		}},
 		{"aggregates and pointers wait for the open question", `@c struct Key { @secret bytes: [32]u8 }
 extern "c" fn array(x: [32]Secret[u8]) -> [32]Secret[u8]
 extern "c" fn key(x: Key) -> Key
@@ -320,5 +323,24 @@ fn f(s: Secret[u64]) {
 				t.Errorf("want:\n%s\ngot:\n%s", strings.Join(tc.want, "\n"), strings.Join(msgs, "\n"))
 			}
 		})
+	}
+}
+
+// Which asm function is the standard library's, and so no crossing, is
+// decided by where its file lies, under the library's root: a path
+// beside it that starts the same is not under it (#1793).
+func TestUnderStdRoot(t *testing.T) {
+	t.Parallel()
+	c := newChecker(Config{StdRoot: stdRoot})
+	for file, want := range map[string]bool{
+		filepath.Join(stdRoot, "runtime", "switch", "entry_none_arm.dx"): true,
+		filepath.Join(stdRoot, "x.dx"):                                   true,
+		stdRoot + "x" + string(filepath.Separator) + "a.dx":              false,
+		filepath.Join(t.TempDir(), "kern.dx"):                            false,
+		"":                                                               false,
+	} {
+		if got := c.underStdRoot(file); got != want {
+			t.Errorf("underStdRoot(%q) = %v, want %v", file, got, want)
+		}
 	}
 }
