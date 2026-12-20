@@ -1020,18 +1020,26 @@ jobs:
           retention-days: 7
 
   crypto-frames:
-    name: std/crypto's frames (TestCryptoFrames)
+    name: std/crypto's frames (${{ matrix.part }})
     if: ${{ needs.changes.outputs.ready == 'true' && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.crypto == 'true') }}
     needs: changes
     # internal/testrun's TestCryptoFrames (scripts/test.sh,
-    # job_crypto_frames): eight crypto packages' frame tests, each built
-    # under its CPU masks, both backends and both modes, 5 to 7 minutes,
-    # with gcc as cc (#1773; with clang as cc it is in the C half's
-    # clang-as-cc leg). It ran in the fast job's third
+    # job_crypto_frames): 26 crypto packages' frame tests, each built
+    # under its CPU masks, both backends and both modes, with gcc as cc
+    # (#1773; with clang as cc it is in the C half's clang-as-cc leg),
+    # and the two connection frame tests. It ran in the fast job's third
     # shard on every pull request; here it runs for the ones the ct_msan
     # filter selects (std/crypto, std/internal/frames, the compiler
     # and internal/testrun) and on every push to main, at the same time
-    # as the other jobs, on GitHub's runners.
+    # as the other jobs, on GitHub's runners. In four shares
+    # (CRYPTO_FRAMES_PART): three thirds of TestCryptoFrames's packages
+    # by their time, the third taking every package the first two do
+    # not name, and the connection tests; in one job they outgrew go
+    # test's 25 minutes on main at 4816e79e2.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1', '2', '3', connections]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -1046,10 +1054,12 @@ jobs:
           name: crypto-frames
           packages: gcc clang libssl-dev
       - run: scripts/test.sh ci-job crypto-frames
+        env:
+          CRYPTO_FRAMES_PART: ${{ matrix.part }}
       - if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-crypto-frames-log
+          name: test-crypto-frames-${{ matrix.part }}-log
           path: test-*.log
           if-no-files-found: ignore
           retention-days: 7
