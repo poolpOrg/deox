@@ -862,7 +862,13 @@ interface says; without one, `x.name()` is "T has no method name". And
 a function that divides keeps a written `numeric` or `field` bound:
 `/` alone asks `field`, since an integer's `/` truncates and is no
 inverse of `*`, so a function meant to divide integers too writes
-`numeric`, which `/` takes as each instance's own division. `deox explain`
+`numeric`, which `/` takes as each instance's own division. An integer
+constant beside the operand asks the same: in `x / 2` on a bare `T`
+the `2` asks `numeric`, which `/` takes, so no `field` is inferred and
+each instance divides as its type does:
+`fn half[T](x: T) -> T => x / 2` gives 3 for 7 and 3.5 for 7.0 (a
+float constant, `x / 0.5`, asks `floating`, whose `/` is the float's).
+`deox explain`
 and the language server show the inferred bounds, and the language
 server writes them out as an edit, which is how a function becomes
 `pub`.
