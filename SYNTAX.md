@@ -230,9 +230,12 @@ is, `if let Some(x) = x`, `while let Some(it) = it.next()`. The error
 names both declarations, and `deox fix` renames the inner one `x2`
 where no better name is written.
 
-A type name is declared only once in a package, across all its files.
-Two type declarations with the same name are errors at both declarations,
-even when only one takes type parameters.
+A package-level name is declared only once in a package, across all its
+files. Two declarations of a name, types, functions or values, are errors
+at both declarations, each naming the other, even when only one takes type
+parameters. A directory whose files each declare `main` is a set of
+programs, not a package: it is one error, naming the files, and each file
+is checked or built on its own.
 
 Package-level `let` and `let mut` are allowed and initialised in import order
 (SPEC §8). A package-level `const`, with or without `pub`, is a `let`
