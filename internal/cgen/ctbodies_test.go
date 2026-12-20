@@ -194,7 +194,14 @@ func ctBodyCompilers(t *testing.T) []string {
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err == nil {
 			ccs = append(ccs, cc)
+			continue
 		}
+		// A compiler that is missing is said, as a skip of its own, which
+		// CI refuses where it is not allowed: not passed over on the
+		// other compiler alone.
+		t.Run(cc, func(t *testing.T) {
+			t.Skipf("%s is not installed: the timing tests are held on the other compiler only", cc)
+		})
 	}
 	if len(ccs) == 0 {
 		t.Skip("neither gcc nor clang is installed")
