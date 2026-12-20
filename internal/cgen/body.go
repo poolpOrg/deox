@@ -7325,3 +7325,5 @@ func (g *Gen) localVarPlace(e ast.Expr) bool {
 		}
 	}
 }
+
+// probe, do not merge: quick-tier times for #1882.
