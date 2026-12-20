@@ -1089,6 +1089,10 @@ scrub_c_subtests='TestStackScrub/c TestStackScrubWideFrame/c'
 secret_c_clang() {
 	local dir t missing="" tests n status=0 scrub=0 frames=0 frames_tests=${1:-$frames_c_tests} only=${2:-}
 	[ "$frames_tests" != - ] || frames_tests=
+	if ! command -v clang > /dev/null 2>&1; then
+		echo "the tests with clang as cc need clang, which is not installed" >&2
+		return 1
+	fi
 	dir=$(mktemp -d)
 	# shellcheck disable=SC2064 # the directory is known now
 	trap "rm -rf '$dir'" RETURN
@@ -1504,7 +1508,8 @@ run_job() {
 # dry_run: what ci-quick.sh's lint runs on a change to scripts/. That
 # this file ran to here is the first check: a list whose quotes a word
 # broke (#1880's apostrophe) runs part of itself as a command, which
-# set -e stops at, though bash -n and ShellCheck pass it. Then every
+# set -e stops at, though bash -n and ShellCheck pass it (unless the
+# word it runs is one that succeeds, true or echo). Then every
 # top-level assignment is a regular expression grep -E takes (the
 # skips, the -run patterns; a word list is one too), and wasm_pr_list
 # has its shape: SET SECONDS TEST REASON, SET pr, ui or main.
