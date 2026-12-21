@@ -67,44 +67,88 @@ fi
 changed=$(grep -v '^$' <<< "$changed" || true)
 status=0
 
+# data_reads: the tests that read a file of the repository as data, a
+# file outside their package's directory, a line each: PATTERN PACKAGE
+# TESTS, PATTERN an extended regular expression over the changed path
+# and TESTS the tests' names, joined by |. A change to such a file runs
+# those tests, -short, in the unit shares (data_plan), dealt among them
+# test by test; not the package's whole suite, and never its heavy
+# share (#1951: internal/checker's TestSecretsMLKEM quotes a line of
+# std/crypto/mlkem/mlkem.dx, which a pull request changed, and no
+# pull-request job ran it). The tests that read the whole of std's text
+# (its declarations, doc comments and capabilities) are the first rows:
+# any std .dx can break them. A test that compiles a program against
+# std, as most do, is not here: std is its library, not its data, and
+# the std package changed runs its own tests (unit's deox test). From a
+# go/parser sweep of every _test.go: the os and filepath calls that
+# open a path under std/, docs/, htdocs/ or examples/ or a root .md,
+# and every string literal naming one (a StdRoot option, a root
+# constant); the pull request that added the table lists each site,
+# mapped or left out, and why. data_reads_agree holds each name to a
+# func of its package's tests.
+# Not here, though they check the whole of std, until their runner
+# times are weighed: internal/checker's TestStdSortsForNone (94 s
+# -short on a workstation) and TestRecheckRecordsTheSame (the slow
+# list's, 401 s of work).
+data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
+^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature
+^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
+^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
+^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
+^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA
+^std/prelude/prelude\.dx$ ./internal/checker TestConcurrentBasicMethods
+^std/crypto/(mlkem/mlkem|mlkem/lanes|mldsa/mldsa|aesgcm/aesgcm|subtle/subtle)\.dx$ ./internal/cgen TestInstanceOncePerBinding|TestIoErrorPathCopied|TestIsaClasses|TestSecretNoBranch|TestSecretOps|TestSecretScanSeesShallowDeadStack|TestSelectLikeArm64Bare|TestSelectsInOverflowRule
+^std/crypto/internal/aesgcm_hw/hw_amd64\.dx$ ./internal/cgen TestAesGcmWipesAtTheOneReturn
+^std/plot/testdata/ ./internal/cgen TestPlotSvg|TestPlotPng
+^std/unicode/tables\.dx$ ./internal/unicodegen TestCommittedTablesAreCurrent
+^std/[^/]+/[^/]+_wasi\.js$ ./internal/jsstrip TestStripServedFiles
+^std/.+\.js$ ./cmd/deox TestJSImportForms
+^examples/wordcount\.dx$ ./internal/cgen TestWordcount
+^examples/[^/]+\.dx$ ./internal/parser TestExamples
+^examples/ ./internal/checker TestOK|TestConcurrent
+^README\.md$ ./cmd/deox TestCommandListInSync
+^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
+^docs/course/README\.md$ ./cmd/deox TestGradeAClass'
+
+# data_plan: plan's lines for the tests data_reads names for the changed
+# files, this share's of them (every N-th, from the K-th), less those of
+# a package go_pkgs runs whole.
+data_plan() {
+	local re pkg tests own k=1 n=1
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	own=$(go_pkgs)
+	while read -r re pkg tests; do
+		[ -n "$re" ] || continue
+		grep -qE -- "$re" <<< "$changed" || continue
+		grep -qxF -- "$pkg" <<< "$own" && continue
+		tr '|' '\n' <<< "$tests" | sed "s|^|$pkg |"
+	done <<< "$data_reads" | sort -u | awk -v k="$k" -v n="$n" 'NR % n == k % n' |
+		awk '{ t[$1] = ($1 in t) ? t[$1] "|" $2 : $2 } END { for (p in t) printf "%s\037%s\037\037\n", p, t[p] }' | sort
+}
+
+# data_reads_agree: each test data_reads names is a func of its
+# package's _test.go files (a renamed test would leave its row running
+# nothing: go test -run ends "no tests to run" and passes).
+data_reads_agree() {
+	local re pkg tests t bad=0
+	while read -r re pkg tests; do
+		[ -n "$re" ] || continue
+		for t in ${tests//|/ }; do
+			grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "data_reads: $pkg has no test $t" >&2; bad=1; }
+		done
+	done <<< "$data_reads"
+	return "$bad"
+}
+
 # The Go packages whose files changed, as ./dir; all of them when the
 # module did. The runtime's C is internal/cgen's (it embeds it), and the
 # root package (TestMarkdownMentions, the at-words of every .md) and
 # internal/lists (the generated lists of README.md, SPEC.md and the
 # design docs) run always, in seconds: they read prose and std, which
 # no Go file of theirs follows.
-# data_reads: the repository's files a package's Go tests read as data,
-# outside the package's own directory, a line each: PATTERN PACKAGE, the
-# pattern an extended regular expression over the changed path. A change
-# to such a file runs that package's tests in the unit shares, as a
-# change to its own .go files does (#1951: internal/checker's
-# TestSecretsMLKEM holds a line of std/crypto/mlkem/mlkem.dx, which a
-# pull request changed, and no pull-request job ran it). From a sweep of
-# every test that opens a path under std/, docs/, htdocs/, examples/ or a
-# root .md (os.ReadFile, os.Open, os.ReadDir, os.DirFS, filepath.Glob and
-# filepath.WalkDir); the commit that added this table lists those left
-# out, and why.
-data_reads='^std/.+\.dx$ ./internal/checker
-^std/crypto/(mlkem/mlkem|mlkem/lanes|mldsa/mldsa|aesgcm/aesgcm|subtle/subtle|internal/aesgcm_hw/hw_amd64)\.dx$ ./internal/cgen
-^std/plot/testdata/ ./internal/cgen
-^examples/wordcount\.dx$ ./internal/cgen
-^std/[^/]+/[^/]+_wasi\.js$ ./internal/jsstrip
-^std/.+\.js$ ./cmd/deox
-^examples/[^/]+\.dx$ ./internal/parser
-^std/crypto/[^/]+/memcheck_test\.dx$ ./internal/testrun
-^README\.md$ ./cmd/deox
-^SPEC\.md$ ./internal/tutorial'
-
-# data_pkgs: the packages data_reads names for the changed files.
-data_pkgs() {
-	local re pkg
-	while read -r re pkg; do
-		[ -n "$re" ] || continue
-		grep -qE -- "$re" <<< "$changed" && echo "$pkg"
-	done <<< "$data_reads"
-	return 0
-}
-
 go_pkgs() {
 	if grep -qxE 'go\.(mod|sum)' <<< "$changed"; then
 		go list ./... | sed 's|^github.com/poolpOrg/deox|.|'
@@ -114,15 +158,14 @@ go_pkgs() {
 		echo .
 		echo ./internal/lists
 		grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/cgen
-		# docs/threat-model.md runs ci.yml, not prose.yml (ci-changes.sh's
-		# patterns): the packages prose.yml would have run on it, which
-		# read it (internal/doc's timing-test coverage) or check it as a
-		# page (internal/tutorial).
-		if grep -qx 'docs/threat-model.md' <<< "$changed"; then
+		# docs/threat-model.md and docs/course/README.md run ci.yml, not
+		# prose.yml (ci-changes.sh's patterns): the packages prose.yml
+		# would have run on them, which read them (internal/doc's
+		# timing-test coverage) or check them as pages (internal/tutorial).
+		if grep -qxE 'docs/(threat-model|course/README)\.md' <<< "$changed"; then
 			echo ./internal/doc
 			echo ./internal/tutorial
 		fi
-		data_pkgs
 		grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname |
 			while read -r d; do
 				[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
@@ -422,6 +465,7 @@ lint() {
 	if grep -q '^scripts/' <<< "$changed"; then
 		run scripts/test.sh dry-run
 	fi
+	run data_reads_agree
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
 		echo "+ gofmt -l (the changed Go files)" >&2
@@ -482,6 +526,7 @@ plan() {
 		fi
 		printf '%s\037%s\037%s\037%s\n' "$p" "$mine" "$theirs" "$s"
 	done
+	data_plan
 }
 
 # edited_plan: plan's lines for the packages whose edited tests this
