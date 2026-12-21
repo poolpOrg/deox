@@ -28,12 +28,17 @@ import (
 // select added here to make a red test green would hide what the guard
 // is for.
 //
+// Every reason in the tables below is from memory of those references,
+// not checked against a copy of them: none is a citation yet (#1939,
+// 2026-12-21). Each is marked "from memory" until it has been checked
+// against the reference and the section named.
+//
 // Normalisation: amd64's AT&T suffixes are folded only for the
 // families in isaSuffixed, one by one, after the select and timing
 // checks, so a cmov is a cmov whatever its suffix.
 
 // isaTiming are the instructions whose time depends on their operands'
-// values on common cores: integer division and the square root and
+// values on common cores, from memory (see above): integer division and the square root and
 // division of floating point. The checker refuses a division on a
 // secret; this holds the machine code to the same.
 var isaTiming = map[string]map[string]bool{
@@ -49,8 +54,8 @@ var isaSuffixed = set("add", "adc", "sub", "sbb", "and", "or", "xor", "not", "ne
 	"rol", "ror", "xchg", "call", "ret")
 
 // isaBase are the instructions allowed in every function the guard
-// reads, by architecture. Each line says why it is neither a branch nor
-// a select.
+// reads, by architecture. Each group says why it is neither a branch nor
+// a select, from memory (see above).
 var isaBase = map[string]map[string]bool{
 	"amd64": set(
 		// Integer arithmetic and logic, on registers and memory: data in,
@@ -99,7 +104,7 @@ var isaBase = map[string]map[string]bool{
 }
 
 // isaLanes are allowed only in the functions that take or return
-// lanes (Simd): vector arithmetic and shifts, so that adding a lanes
+// lanes (Simd), from memory (see above): vector arithmetic and shifts, so that adding a lanes
 // kernel to the guard does not widen what scalar code may hold.
 var isaLanes = map[string]map[string]bool{
 	"amd64": set("paddd", "paddq", "psubd", "psubq", "pmuludq", "psrad"),
