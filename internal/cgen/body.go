@@ -1645,6 +1645,9 @@ func (g *Gen) genBranch(b *ast.Block, result string) {
 // owned value, so a flag says at run time whether the result is to be
 // dropped. It returns the flag, empty when the result is always owned.
 func (g *Gen) borrowedResult(x ast.Expr, res string, t types.Type) string {
+	if !isTrivial(t) {
+		g.noteOwn(x, "result", map[bool]string{true: "flag", false: "owned"}[g.info.Borrowed[x]], t)
+	}
 	if !g.info.Borrowed[x] || isTrivial(t) {
 		return ""
 	}
@@ -1671,6 +1674,9 @@ func (g *Gen) assignBranch(result string, e ast.Expr) {
 		// A scalar boxed into an interface value: the box is the
 		// result's to drop, whatever the scalar was read from.
 		own = true
+	}
+	if flag != "" {
+		g.noteOwn(e, "branch", ownedOrLent(own), g.typeOf(e))
 	}
 	val := g.genExpr(e, own)
 	if val == "" {
@@ -1701,6 +1707,7 @@ func (g *Gen) forCopy(s *ast.ForStmt, coll string) string {
 	if !g.info.ForCopies[s] {
 		return coll
 	}
+	g.noteOwn(s, "for", "copied", g.typeOf(s.Iter))
 	t := g.typeOf(s.Iter)
 	src := g.tmp("fs")
 	g.w("%s %s = %s;", g.cType(t), src, coll)
@@ -2730,6 +2737,7 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 		if isTrivial(t) {
 			return v
 		}
+		g.noteOwn(e, "copy", "copied", t)
 		// Copied now, into a value of its own: what follows, as the
 		// drop of an assignment's old value (x = x), may free the
 		// source.
@@ -4350,6 +4358,7 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 	}
 	var parts []string
 	if g.info.Borrowed[x] || g.info.TupleViews[x] {
+		g.noteOwn(x, "tuple", "view", g.typeOf(x))
 		// A match subject made of borrows: the bits of each element,
 		// which stays where it is and is dropped by its owner. One the
 		// checker copies, read through a shared T, is laid down so and
@@ -4926,6 +4935,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// no count, by its body (#608 step 11, part 2b-ii): the call's
 		// result is copied here, and is the caller's as it was checked.
 		rt := g.subst(inst.sig.Result)
+		g.noteOwn(x, "result-lies", "copied", rt)
 		call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
 		r := g.ownedTemp(inst.sig.Result, call, consume)
 		g.afterCall(posts)
@@ -4980,6 +4990,7 @@ func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []stri
 		return dest
 	}
 	if liesOwned {
+		g.noteOwn(x, "result-lies", "copied", rt)
 		g.slotTemp(dest, rt, slotTempWiped(inst), true)
 		// Checked against a bound whose method gives its result owned
 		// (genCall): copied here, and the copy is the caller's.
@@ -5403,6 +5414,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		if g.info.Borrowed[x.X] && !isTrivial(fromT) {
 			// A borrowed Result: its error stays with its owner, and
 			// what propagates is a copy of it (#2021).
+			g.noteOwn(x, "try-err", "copied", fromT)
 			ec := g.tmp("ec")
 			g.w("%s %s = %s(&%s);", g.cType(fromT), ec, g.copyFn(fromT), src)
 			src = ec
@@ -5440,7 +5452,13 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		// ? is: a ? whose value is taken is copied where it is taken
 		// (Info.ValueCopies), which drops Borrowed[x], and the payload
 		// stays its owner's (#2021).
+		if !isTrivial(inner) {
+			g.noteOwn(x, "try", "lent", inner)
+		}
 		return payload
+	}
+	if !isTrivial(inner) {
+		g.noteOwn(x, "try", "owned", inner)
 	}
 	return g.resultTemp(payload, inner, consume)
 }
@@ -5684,6 +5702,9 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 	xt := g.typeOf(x.X).(*types.Named)
 	inner := g.subst(xt.Args[0])
 	borrowed := g.info.Borrowed[x.X]
+	if !isTrivial(inner) {
+		g.noteOwn(x, "or", ownedOrLent(!borrowed), inner)
+	}
 	val := g.genExpr(x.X, !borrowed)
 	tmp := val
 	if !g.freshTemp(x.X, xt, val) {
@@ -5821,7 +5842,10 @@ func (g *Gen) matchSubject(e ast.Expr) (string, bool) {
 
 // matchSubjectOwn is matchSubject with the subject consumed when own is
 // set (`match own x`): the payloads then move into the bindings.
-func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (string, bool) {
+func (g *Gen) matchSubjectOwn(e ast.Expr, own bool) (subj string, subjOwned bool) {
+	if g.own != nil {
+		defer func() { g.noteOwn(e, "subject", ownedOrLent(subjOwned), g.typeOf(e)) }()
+	}
 	g.xlBinding(e)
 	t := g.typeOf(e)
 	if g.info.MatchMut[e] {
@@ -6282,6 +6306,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	for _, c := range caps {
 		src := c.src.name
 		if c.ref {
+			g.noteOwn(lit, "capture "+c.v.Name(), "ref", c.t)
 			if !c.src.ptr {
 				src = "&" + src
 			}
@@ -6298,8 +6323,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 		if ci.Copies[c.v] {
 			// A value: the closure's own copy, and the variable stays.
+			g.noteOwn(lit, "capture "+c.v.Name(), "copied", c.t)
 			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
 		} else {
+			g.noteOwn(lit, "capture "+c.v.Name(), "bits", c.t)
 			g.w("%s->%s = %s;", e, c.name, src)
 			if c.src.owned && !c.v.Borrowed {
 				g.w("%s = 0;", c.src.live)

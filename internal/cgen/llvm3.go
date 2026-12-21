@@ -345,6 +345,9 @@ func (l *llGen) handleRecv(recv *types.Param, e ast.Expr, call *ast.CallExpr) (a
 // orNiche is `x or fallback` over an Option of a handle.
 func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if !isTrivial(inner) {
+		l.noteOwn(x, "or", ownedOrLent(owned), inner)
+	}
 	if owned {
 		xv = l.consume(xv, x.X)
 	}
@@ -561,7 +564,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		if given {
 			return llVal{t: rt, v: out}
 		}
-		return l.callResult(ci, sig, rt, out)
+		return l.callResult(x, ci, sig, rt, out)
 	}
 	if !hasResult {
 		l.emit("call void @%s(%s)", name, joinComma(args))
@@ -599,6 +602,9 @@ func (l *llGen) tryNiche(x *ast.TryExpr, xv llVal, xt *types.Named) llVal {
 		return llVal{t: types.Typ[types.Invalid], v: "undef"}
 	}
 	moved := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
+	if in := l.g.subst(xt.Args[0]); !isTrivial(in) {
+		l.noteOwn(x, "try", ownedOrLent(moved), in)
+	}
 	if moved {
 		xv = l.consume(xv, x.X)
 	}

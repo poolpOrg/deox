@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// own records the ownership decisions taken, for a test (own.go);
+	// nil otherwise.
+	own *ownRecorder
 	// offerDepth is above zero while an assignment into a place, not a
 	// plain variable, is generated: a handle a variable's last use moves
 	// there is counted (noteMoved, #1992).
@@ -394,7 +397,7 @@ func newGen(info *checker.Info) *Gen {
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
 		typeActive: map[string]bool{}, helpers: map[string]string{}, descFields: map[string]string{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
-		tids: map[uint64]string{}}
+		tids: map[uint64]string{}, own: ownRecorderFor(info)}
 	for _, p := range info.Packages {
 		if p.IsMain {
 			g.main = p

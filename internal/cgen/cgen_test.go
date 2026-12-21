@@ -1178,11 +1178,12 @@ func TestPrograms(t *testing.T) {
 			// through the method table, in a field closed by a store and
 			// by a move, in a List, a Map and a tuple, a generic
 			// implementation, a copy kept and dropped last, through as?,
-			// and a copy in an escaping closure's environment. Before, no edge crossed the interface and every shape
-			// stayed. The 32 boxes held to the end show an interface
-			// value's box, never counted in, counted out at its end; the
-			// last shape, a Greeter given as a Named, did not compile
-			// while a forwarding box took the candidate layout.
+			// and a copy in an escaping closure's environment. Before, no
+			// edge crossed the interface and every shape stayed. The 32
+			// boxes held to the end show an interface value's box, never
+			// counted in, counted out at its end; the last shape, a
+			// Greeter given as a Named, did not compile while a
+			// forwarding box took the candidate layout.
 			file:    "ifacecycles.dx",
 			dir:     "testdata",
 			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\ncalled captured\ndrop holder captured\ncaptured: 0 left\nend, ballast 32\n",
@@ -1250,6 +1251,11 @@ func TestPrograms(t *testing.T) {
 			file:    "blockborrow.dx",
 			dir:     "testdata",
 			wantOut: "read handle_field, a heap string long enough\ndrop replaced\nread handle_index first, a heap string long enough\ndrop handle_index, a heap string long enough\nread handle_call first, a heap string long enough\ndrop handle_call, a heap string long enough\nread handle_opt opt, a heap string long enough\ndrop handle_opt, a heap string long enough\nread handle_get second, a heap string long enough\ndrop handle_get, a heap string long enough\nread local first, a heap string long enough 0\nread as_argument, a heap string long enough\ndrop replaced\ninside 2\nread statements_before, a heap string long enough\ndrop replaced\nread made inside, a heap string long enough\nread block local, a heap string long enough\nread if_tail, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread returned, a heap string long enough\ndrop replaced\nread nested, a heap string long enough\ndrop replaced\nread block_in_if_arm, a heap string long enough\nread made 1, a heap string long enough\ndrop replaced\nread if_in_tail, a heap string long enough\nread if_in_tail first, a heap string long enough\ndrop replaced\nread assigned, a heap string long enough\ndrop replaced\nread in_struct, a heap string long enough\ndrop replaced\nread in_tuple, a heap string long enough\ndrop replaced\nread in_list, a heap string long enough in_list first, a heap string long enough\ndrop replaced\nread in_some, a heap string long enough\ndrop replaced\nread pushed, a heap string long enough pushed first, a heap string long enough\ndrop replaced\nend\n",
+		},
+		{
+			file:    "ownlies.dx",
+			dir:     "testdata",
+			wantOut: "tag 1, a heap string long enough | tag 1, a heap string long enough | replaced 2, a heap string long enough\n37 37 44\nend\n",
 		},
 		{
 			// A value lent through a shared handle, taken apart by a
@@ -2710,6 +2716,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/lentmatch.dx", must: true},
+		{file: "testdata/ownlies.dx", must: true},
 		{file: "testdata/trylent.dx", must: true},
 		{file: "testdata/blockborrow.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
