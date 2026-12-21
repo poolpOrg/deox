@@ -331,7 +331,7 @@ Each step stands alone, with its own test:
 
    `bench/lisp` measures it: `arena/` is the example, and `deox/` the
    same interpreter, line for line, over counted boxes (`ref Value`
-   pairs, `ref mut Env`), which needs a `.copy()` at every step down a
+   pairs, `shared Env`), which needs a `.copy()` at every step down a
    list. On `(fib 25)` and the sum of the squares of a list of 2500:
 
    | | allocations | time | peak RSS | cycle collections |

@@ -113,7 +113,7 @@ Why not the others:
 - **A full ORM** is hidden work, which SPEC §1 rules out in its
   second goal: a lazy relation is a query and an allocation where the
   code shows a field read. Its cache of loaded objects is shared
-  mutable state, which ownership makes a `ref mut` per row and a
+  mutable state, which ownership makes a `shared` handle per row and a
   question at every borrow. And an agent writes SQL well, from the
   corpus every model has, and a library's query methods badly, from
   none (goal 5).
