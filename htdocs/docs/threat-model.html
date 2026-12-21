@@ -549,6 +549,18 @@ difference is now tested in <code>none_differ</code>, a <code>@noinline</code> f
 one test. The barrier was not used there because it holds a secret,
 which makes <code>equal</code> scrub its stack on every call: that cost
 ChaCha20-Poly1305's open 3 to 4%.</li>
+<li><strong>ML-KEM's compress under clang on arm64 (#1938), closed.</strong> Clang and
+the LLVM backend compiled compress's two rounding fix-ups into a
+compare and a conditional increment (<code>cinc</code>) on the secret remainder
+on arm64: a select, which <code>TestSecretNoBranch</code> did not see because it
+knew <code>csinc</code> but not <code>cinc</code>, the name it is printed under. Found on
+2026-12-21. It breaks the rule, and is not a measured leak: CSINC is
+one of the instructions Arm guarantees to take a time independent of
+its data when the DIT bit is set, which deox does not set. The native
+arm64 gcc made no such select, and amd64 makes a flag into a value
+(<code>setge</code>, or a shift), which is not one. Each rounding bit now goes
+through <code>subtle.barrier</code>, and the guard knows <code>cinc</code>, <code>cinv</code> and <code>cneg</code>,
+with a planted conditional negate every build must report.</li>
 <li><strong>AES-GCM's key material below a call (#1520), closed.</strong>
 Measured from a caller that holds the cipher in a <code>sync.Frozen</code>, as
 QUIC does, so that each call is scrubbed, at 64, 255, 511, 1400 and
