@@ -494,6 +494,36 @@ var noAtomicInsns = map[string]*regexp.Regexp{
 	"cortexm0p": regexp.MustCompile(`(?m)\t(ldrex|strex|ldaex|stlex|clrex)[bhd]?\b`),
 }
 
+// TestOldCompilerOutlineAtomics builds for none/arm64 with $CC a
+// compiler that refuses -mno-outline-atomics, as gcc before 10 and clang
+// before 12 do (#1930): the build stops, and says why, rather than making
+// an object that calls libgcc's outline atomics.
+func TestOldCompilerOutlineAtomics(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in compiler is a shell script")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("no cc for the stand-in compiler to pass the rest to")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	old := filepath.Join(dir, "oldcc")
+	script := "#!/bin/sh\nfor a in \"$@\"; do\n\tif [ \"$a\" = -mno-outline-atomics ]; then\n\t\techo \"oldcc: error: unrecognized command-line option '-mno-outline-atomics'\" >&2\n\t\texit 1\n\tfi\ndone\nexec cc \"$@\"\n"
+	if err := os.WriteFile(old, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CC", old)
+	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
+	for _, backend := range []string{"c", "llvm"} {
+		_, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "none/arm64", "-o", filepath.Join(dir, backend+".o"), prog)
+		if code == 0 {
+			t.Fatalf("%s: a compiler that refuses -mno-outline-atomics built an object", backend)
+		}
+		if !strings.Contains(errs, "gcc 10 and clang 12") {
+			t.Errorf("%s: the build failed without saying why:\n%s", backend, errs)
+		}
+	}
+}
+
 // TestRV32Atomics runs atomics.dx under qemu-riscv32, built by both
 // backends for none/riscv32 and for the ESP32 chips of
 // docs/microcontrollers.md, step 4. The C3's build, rv32imc, runs on a

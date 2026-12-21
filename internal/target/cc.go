@@ -84,11 +84,22 @@ func CPULevel(level string) bool {
 // rv64imac and soft floats, and the medany code model, since a kernel
 // is linked above the 2 GiB that the default model reaches. On arm, a
 // Cortex-M4 with its single-precision FPU, the hard-float convention;
-// on riscv32, rv32imac with soft floats (docs/targets.md, step 7).
+// on riscv32, rv32imac with soft floats (docs/targets.md, step 7). On
+// arm64, atomics inline: gcc on an arm64 Linux machine, and clang when it
+// finds that machine's libgcc, call libgcc's outline helpers
+// (__aarch64_ldadd8_acq_rel and the rest) by default, which choose
+// between LSE and the ARMv8.0 exclusives by asking the C library for the
+// CPU's features, and a freestanding host has neither (#1930). The
+// exclusives are every arm64 core's; a host with LSE adds
+// -march=armv8.1-a through $DEOX_CFLAGS. The IR unit gets the flag too,
+// with the other -m flags (ArchFlags).
 func FreestandingFlags(t Target) []string {
 	flags := []string{"-ffreestanding", "-fno-builtin", "-nostdlib", "-fno-stack-protector", "-fno-omit-frame-pointer", "-DDX_FREESTANDING=1", "-DDX_NO_VEC=1"}
-	if t.Resolve().Arch == "amd64" {
+	switch t.Resolve().Arch {
+	case "amd64":
 		flags = append(flags, "-mno-red-zone")
+	case "arm64":
+		flags = append(flags, "-mno-outline-atomics")
 	}
 	return append(flags, FreeArchFlags(t)...)
 }
