@@ -416,7 +416,12 @@ retire the same count. The t of the cycles and the t of the ticks are
 over different kept calls, each cut on its own percentile, so their
 sizes are not to be compared call for call. Cycles are cut on their
 own 90th percentile of the first ten thousand calls, never on the
-ticks', and instructions are not cut. The reads are outside the ticks'
+ticks', and instructions are not cut. The cycles' fraction cut is read
+by the same rule as the ticks', for each quantity on its own: on
+2026-12-21 the cycles' cut dropped 29.6% of one test's calls where the
+ticks' dropped 0.3% (a synthetic multiply chain, under gcc), so a
+cycles reading with a large fraction cut is to be read again, not
+trusted, whatever the ticks' says. The reads are outside the ticks'
 fenced reads, the same work for every class, but they change what the
 processor holds around each call, so a tick reading taken with the
 mode on is not to be pooled with one taken without it. The mode is
