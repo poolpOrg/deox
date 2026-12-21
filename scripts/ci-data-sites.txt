@@ -9,7 +9,9 @@
 #            pull request, and main runs the rest
 #   left     read as data, and run by another job: the Android, iOS and
 #            Windows jobs, the web parts (the playground, JSPI), lint's
-#            deox fmt -l and prose.yml (internal/format's trees)
+#            deox fmt -l and prose.yml (internal/format's trees); or
+#            main only, a gap ci-quick.sh's data_reads names, with its
+#            time (internal/checker's TestConcurrent)
 # ci-quick.sh's data_reads_agree fails on a declaration not listed here,
 # so a new test that reads the tree is classified when it is written.
 left cmd/deox/android_test.go TestAndroidExamples
@@ -278,7 +280,7 @@ library internal/cgen/wire_test.go TestWireLayout
 library internal/cgen/zones_test.go zoneBinaries
 data internal/checker/checker_test.go TestOK
 library internal/checker/checker_test.go var stdRoot
-data internal/checker/concurrent_test.go TestConcurrent
+left internal/checker/concurrent_test.go TestConcurrent
 library internal/checker/freshhint_test.go TestFreshHintOnlyWhereFresh
 library internal/checker/littypes_test.go TestLiteralTypes
 library internal/doc/doc_test.go TestCommand

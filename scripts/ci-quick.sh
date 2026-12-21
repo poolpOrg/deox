@@ -86,11 +86,13 @@ status=0
 # constant); the pull request that added the table lists each site,
 # mapped or left out, and why. data_reads_agree holds each name to a
 # func of its package's tests.
-# Not here, though they check the whole of std, gaps accepted: main
-# runs them. internal/checker's TestStdSortsForNone takes 131 s -short
-# on a runner, which took a pull request's longest unit share from
-# 146 s to 193 s; TestRecheckRecordsTheSame is the slow list's, 401 s
-# of work.
+# Not here, gaps accepted: main runs them. Of internal/checker's,
+# TestStdSortsForNone (the whole of std) takes 131 s -short on a
+# runner, which took a pull request's longest unit share from 146 s to
+# 193 s; TestConcurrent (the examples) 123 s, the share 178 s; and
+# TestRecheckRecordsTheSame is the slow list's, 401 s of work. An
+# examples/ change still runs internal/parser's TestExamples and
+# internal/checker's TestOK (14 s -short on a runner).
 data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
 ^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
@@ -106,7 +108,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^std/.+\.js$ ./cmd/deox TestJSImportForms
 ^examples/wordcount\.dx$ ./internal/cgen TestWordcount
 ^examples/[^/]+\.dx$ ./internal/parser TestExamples
-^examples/ ./internal/checker TestOK|TestConcurrent
+^examples/ ./internal/checker TestOK
 ^README\.md$ ./cmd/deox TestCommandListInSync
 ^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
 ^docs/course/README\.md$ ./cmd/deox TestGradeAClass'
