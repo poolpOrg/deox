@@ -565,6 +565,11 @@ func (s *Server) codeActions(doc *document, r Range, only []string) any {
 			}
 		}
 	}
+	if wants("refactor.rewrite") && sn.info != nil {
+		for _, f := range boundsActions(doc.path, doc.text, sn.info, r) {
+			action(f.title, "refactor.rewrite", f.edits...)
+		}
+	}
 	if wants("source.organizeImports") && len(unused) > 0 {
 		var edits []edit
 		for _, u := range unused {
