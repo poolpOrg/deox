@@ -11,8 +11,10 @@ docs/web-event-loop.md.
 `deox web -o site PATH` builds the program for `wasi/wasm32` and writes
 a directory any static server can serve:
 
-- `app.wasm`, the program;
-- `deox_host.js`, which runs it in a page;
+- `app.wasm` and `app.jspi.wasm`, the program, one per browser
+  (below);
+- `deox_host.js`, which runs it, with only the WASI functions it
+  imports;
 - `index.html`, a page that does, shows what the program prints, and
   passes `?arg=X` as its arguments;
 - `js/`, the JavaScript the program calls, the standard library's and
@@ -23,21 +25,20 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop:
 the page goes on.
 
-**What a page weighs.** The page of std/ui's benchmark is 120,118
-bytes gzipped, against 8,180 for the same page in Preact (CI's run of
-main on 2026-12-08), and each child component's message type adds
-about 10 to 15 KB gzipped. Most of it is the program's and std/ui's
-own code, not the runtime; docs/web-page-size.md has the breakdown.
+**What a page weighs.** std/ui's benchmark, gzipped per file with the
+one module a browser loads, is 107,630 bytes, 69,295 with JSPI (CI,
+2026-12-21), against Preact's 8,180 (2026-12-08), mostly the program's
+and std/ui's code, and a child component's message type adds 10 to 15
+KB: docs/web-page-size.md has the breakdown.
 
 **Two modules, the lighter one for browsers with JSPI.** `deox web`
 writes `app.wasm`, with Asyncify, and `app.jspi.wasm`, without it: a
 task parks through the browser's JavaScript Promise Integration
 (`WebAssembly.Suspending` and `WebAssembly.promising`), and the module
-is 30 to 45% smaller gzipped. The page loads one: `app.jspi.wasm` in
-Chromium 137, Firefox 153 and Safari 27 or later, WebKitGTK 2.54.4 and
-node 26 (docs/web-page-size.md, which of them were run here),
-`app.wasm` elsewhere, and `app.wasm` too if the JSPI module
-fails before the program starts. `-jspi` or `-asyncify` builds one
+is 30 to 45% smaller gzipped. The page loads one: `app.jspi.wasm` in a
+browser with JSPI (which ones: docs/web-page-size.md), `app.wasm`
+elsewhere, and `app.wasm` too if the JSPI module fails before the
+program starts. `-jspi` or `-asyncify` builds one
 alone, for a quicker build; a page of tests is Asyncify's alone.
 
 **A recursion too deep** ends a page as `panic: stack overflow`, status

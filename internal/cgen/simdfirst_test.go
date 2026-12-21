@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/checker"
@@ -55,6 +57,26 @@ fn main() {
 }
 `
 
+// simdFirstSrcArm64 is simdFirstSrc for arm64, which has no AVX-512:
+// the checker refuses @cpu("avx512") there, so the masked forms are
+// left out and only the baseline load_first and store_first are run.
+const simdFirstSrcArm64 = `extern "c" fn edge_run(avx512: bool) -> int
+
+fn tail(xs: []u8, n: int) -> Simd[u8, 64] => Simd[u8, 64].load_first(xs, xs.len() - n, n)
+fn put(v: Simd[u8, 64], ys: mut []u8, n: int) { v.store_first(&ys, ys.len() - n, n) }
+fn whole(xs: []u8) -> Simd[u8, 64] => Simd[u8, 64].load(xs, 0)
+
+fn main() {
+    // Each called once from deox, so that each is compiled.
+    let mut xs: List[u8] = List.filled(64, 1 as u8)
+    put(tail(xs[..], 3), &xs[..], 3)
+    discard whole(xs[..])
+    let mut r = 0
+    unsafe { r = edge_run(false) }
+    println(f"{r} wrong")
+}
+`
+
 // simdFirstEdge is the C that runs the calls: every n from 0 to 64
 // against the end of a page whose next page is PROT_NONE, so that a
 // byte read or written past i + n faults, and against the end of a
@@ -83,13 +105,18 @@ static dx_int edge_check(edge_ld ld, edge_st st, unsigned char *end) {
 	}
 	return wrong;
 }
+#if defined(__x86_64__)
 /* What cpu.avx512() answers: the runtime's word of features, which
  * DEOX_CPU masks. */
 bool edge_avx512(void) { return DX_CPU_KERNELS && (dx_cpu_word() & DX_CPU_AVX512) != 0; }
+#endif
 dx_int edge_run(bool avx512) {
 	long ps = sysconf(_SC_PAGESIZE);
 	unsigned char *base = mmap(NULL, 2 * ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	if (base == MAP_FAILED || mprotect(base + ps, ps, PROT_NONE) != 0) return -1;
+	/* EDGE_PLANT_PAGE reads the first byte past the page instead: the
+	 * fault the page test rests on, which the run must be seen to take. */
+	if (getenv("EDGE_PLANT_PAGE")) return *(volatile unsigned char *)(base + ps);
 	unsigned char *heap = malloc(64);
 	if (getenv("EDGE_PLANT")) {
 		dxt_slice_u8 lie = { .ptr = heap + 61, .len = 64 };
@@ -98,6 +125,7 @@ dx_int edge_run(bool avx512) {
 		return sink.a[0];
 	}
 	dx_int wrong = edge_check(dxe_main_f_tail, dxe_main_f_put, base + ps) + edge_check(dxe_main_f_tail, dxe_main_f_put, heap + 64);
+#if defined(__x86_64__)
 	if (avx512) {
 		wrong += edge_check(dxe_main_f_tail512, dxe_main_f_put512, base + ps) + edge_check(dxe_main_f_tail512, dxe_main_f_put512, heap + 64);
 		unsigned int *w = (unsigned int *)(base + ps) - 3;
@@ -108,6 +136,7 @@ dx_int edge_run(bool avx512) {
 			for (int k = 0; k < 4; k++) wrong += v.a[k] != (k < n ? w[3 - n + k] : 0);
 		}
 	}
+#endif
 	free(heap);
 	return wrong;
 }
@@ -133,13 +162,23 @@ func hostAVX512(t *testing.T) bool {
 // register, zeroing for the load. The LLVM backend's functions are the
 // IR's, which the harness cannot call: its IR is read instead, a copy
 // of exactly n lanes and no masked intrinsic; ok/simdfirst.dx runs
-// every n under it.
+// every n under it. On arm64, which has no masked move, the program is
+// simdFirstSrcArm64: the page test, the ASan run with its planted
+// over-read and the IR are the same, the masked forms and their
+// disassembly amd64's alone. Each run also reads, planted, the first
+// byte past the page, and must fault: the page test can see an over-read.
 func TestSimdFirstEdge(t *testing.T) {
 	needCC(t)
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the harness is linux/amd64's")
+	src := simdFirstSrc
+	switch {
+	case runtime.GOOS != "linux":
+		t.Skip("the harness is Linux's")
+	case runtime.GOARCH == "arm64":
+		src = simdFirstSrcArm64
+	case runtime.GOARCH != "amd64":
+		t.Skip("the harness is amd64's and arm64's")
 	}
-	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "amd64"}}, "edge_amd64.dx", []byte(simdFirstSrc))
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: runtime.GOARCH}}, "edge_"+runtime.GOARCH+".dx", []byte(src))
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
 	}
@@ -158,7 +197,7 @@ func TestSimdFirstEdge(t *testing.T) {
 		t.Fatalf("the C does not include deox.h as %q", header)
 	}
 	c = strings.Replace(c, header, header+"#undef DX_STACK_CHECK\n#define DX_STACK_CHECK() ((void)0)\n", 1)
-	avx := hostAVX512(t)
+	avx := runtime.GOARCH == "amd64" && hostAVX512(t)
 	run := func(t *testing.T, bin string, env ...string) (string, error) {
 		cmd := exec.Command(bin)
 		cmd.Env = append(append(os.Environ(), "ASAN_OPTIONS=detect_leaks=0"), env...)
@@ -196,6 +235,13 @@ func TestSimdFirstEdge(t *testing.T) {
 				out, err := run(t, bin)
 				if err != nil || out != "0 wrong\n" {
 					t.Fatalf("run: %v\n%s", err, out)
+				}
+				if !asan {
+					if out, err := run(t, bin, "EDGE_PLANT_PAGE=1"); err == nil {
+						t.Errorf("the planted read past the page did not fault: %q", out)
+					} else if !faulted(err) {
+						t.Errorf("the planted read past the page ended, but not by a fault: %v %q", err, out)
+					}
 				}
 				if asan {
 					out, err := run(t, bin, "EDGE_PLANT=1")
@@ -239,6 +285,18 @@ func TestSimdFirstEdge(t *testing.T) {
 			t.Errorf("the IR copies no n bytes:\n%s", ll)
 		}
 	})
+}
+
+// faulted reports whether err is a program's end by a memory fault,
+// SIGSEGV or SIGBUS: what a read past a PROT_NONE page must do, and not
+// another failure (a missing library, an exit before the read).
+func faulted(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	ws, ok := ee.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && (ws.Signal() == syscall.SIGSEGV || ws.Signal() == syscall.SIGBUS)
 }
 
 // disasmOf is the disassembly of fn in objdump's output.

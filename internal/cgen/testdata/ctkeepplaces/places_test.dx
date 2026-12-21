@@ -1,0 +1,37 @@
+@ct_test(8)
+fn discards_a_local_int(s: string) {
+    let mut x: int = 0
+    for i in 0..8 as int { x += s[i] as int }
+    discard x
+}
+
+@ct_test(8)
+fn discards_a_local_bool(s: string) {
+    let b = s[0] == s[1]
+    discard b
+}
+
+@ct_test(8)
+fn discards_a_local_secret(s: string) {
+    let mut k: Secret[u8] = 0
+    for i in 0..8 as int { k ^= s[i] }
+    discard k
+}
+
+@ct_test(8)
+fn discards_a_local_array(s: string) {
+    let mut a = [8]u8{}
+    for i in 0..8 as int { a[i] = s[i] }
+    discard a
+}
+
+@ct_test(8)
+fn discards_a_local_struct(s: string) {
+    let p = pair(s[0] as u64)
+    discard p
+}
+
+@ct_test(8)
+fn discards_its_input(s: string) {
+    discard s
+}

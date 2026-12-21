@@ -351,6 +351,15 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 					n, n, strings.Replace(body, "none_differ(diff)", form.verdict, 1)))
 		}
 	}
+	// The positive controls (#1931): a conditional branch and a select
+	// on public values, planted in the program every build compiles, so
+	// that a spelling of either the matcher does not know fails the
+	// build loudly instead of letting it pass. The branch decides a
+	// call, which no compiler makes a select of; the select picks
+	// between two values and nothing else.
+	fmt.Fprintf(&b, "let mut planted_calls: u64 = 0\n@noinline fn planted_side(x: u64) { planted_calls = planted_calls + x }\n")
+	fn("planted_branch", "a: u64, b: u64", "u64", "    if a < b {\n        planted_side(a)\n        return 1\n    }\n    return 0\n")
+	fn("planted_select", "a: u64, b: u64, x: u64, y: u64", "u64", "    return if a < b { x } else { y }\n")
 	b.WriteString("fn main() { }\n")
 	return "import \"crypto/subtle\"\n" + b.String(), names
 }
@@ -395,12 +404,71 @@ func selectLike(mnemonic string) bool {
 		return !strings.HasPrefix(m, "jmp")
 	case strings.HasPrefix(m, "cmov"), strings.HasPrefix(m, "b."):
 		return true
+	case arm64BareConds[m]:
+		return true
 	}
 	switch m {
 	case "cbz", "cbnz", "tbz", "tbnz", "csel", "csinc", "csinv", "csneg", "fcsel":
 		return true
 	}
 	return false
+}
+
+// arm64BareConds are arm64's conditional branches as gcc writes them,
+// without the dot clang puts after the b: bcc where clang writes b.cc
+// (#1931). The fourteen conditions that branch on the flags, with the
+// aliases hs and lo (bhs is bcs, blo is bcc); bal and bnv always
+// branch. Spelled out rather than matched as b and a suffix, which
+// would take bl, blr, bic, bit, bif, bsl, bfi and the rest.
+var arm64BareConds = map[string]bool{
+	"beq": true, "bne": true, "bcs": true, "bhs": true, "bcc": true, "blo": true,
+	"bmi": true, "bpl": true, "bvs": true, "bvc": true, "bhi": true, "bls": true,
+	"bge": true, "blt": true, "bgt": true, "ble": true,
+}
+
+// plantedChecks holds the positive controls (#1931): in each build the
+// planted conditional branch is reported as a branch, and the planted
+// select as a select or a branch, so that a spelling of either that
+// selectLike does not know, as gcc's bcc for b.cc was on arm64, fails
+// the build instead of letting it pass with nothing found.
+func plantedChecks(t *testing.T, build, asm string, funcs []string) {
+	t.Helper()
+	n := 0
+	for _, fn := range funcs {
+		if !strings.Contains(fn, "planted_") {
+			continue
+		}
+		n++
+		found, seen := selectsIn(asm, []string{fn})
+		if !seen[fn] {
+			t.Errorf("%s: %s is not in the code made", build, fn)
+			continue
+		}
+		branches := 0
+		for _, m := range found[fn] {
+			if !isSelectInsn(m) {
+				branches++
+			}
+		}
+		switch {
+		case strings.Contains(fn, "planted_branch") && branches == 0:
+			t.Errorf("%s: the planted conditional branch is not reported (%v): this build's spelling of a branch is one selectLike does not know\n%s", build, found[fn], funcAsm(asm, fn))
+		case strings.Contains(fn, "planted_select") && len(found[fn]) == 0:
+			t.Errorf("%s: the planted select is not reported: this build's spelling of a select or a branch is one selectLike does not know\n%s", build, funcAsm(asm, fn))
+		default:
+			t.Logf("%s: %s reported: %s", build, fn, strings.Join(found[fn], " "))
+		}
+	}
+	if n != 2 {
+		t.Errorf("%s: %d planted controls in the code made, want 2", build, n)
+	}
+}
+
+// isSelectInsn reports whether m, which selectLike reports, is a select
+// (cmov, csel and its kind) rather than a conditional branch.
+func isSelectInsn(m string) bool {
+	m = strings.ToLower(m)
+	return strings.HasPrefix(m, "cmov") || strings.HasPrefix(m, "cs") || m == "fcsel"
 }
 
 // subtleEqualChecks holds subtle.equal's verdict out of line (#1916):
@@ -632,7 +700,7 @@ func TestSecretNoBranch(t *testing.T) {
 		}
 		var cFuncs []string
 		for _, n := range cNames {
-			if strings.HasPrefix(n, "subtle_equal") {
+			if strings.HasPrefix(n, "subtle_equal") || strings.HasPrefix(n, "planted_") {
 				// subtle.equal's consumers hold no secret: no scrub's
 				// entry, the body is the function.
 				cFuncs = append(cFuncs, "dxe_main_f_"+n)
@@ -712,12 +780,16 @@ func TestSecretNoBranch(t *testing.T) {
 					}
 				}
 				subtleEqualChecks(t, b.name, compile(b.text), b.funcs)
+				plantedChecks(t, b.name, compile(b.text), b.funcs)
 				for fn, ins := range found {
 					if strings.Contains(fn, "aesgcm_tag") && verdictBranchOnly(ins) {
 						continue
 					}
 					if strings.Contains(fn, "subtle_equal") {
 						continue // its slices' bounds are checked; subtleEqualChecks holds it
+					}
+					if strings.Contains(fn, "planted_") {
+						continue // the positive controls: plantedChecks holds them
 					}
 					t.Errorf("%s selects on a secret mask: %s", fn, strings.Join(ins, " "))
 				}
@@ -738,7 +810,7 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s carries no stack check: it does not test the rule", fn)
 					}
 					if !overflowJumpExempted(control, fn) {
-						t.Errorf("%s: no jump to a block that is only the call of dx_stack_overflow: the rule exempts nothing here, or its block holds more", fn)
+						t.Errorf("%s: no jump to a block that is only the call of dx_stack_overflow: the rule exempts nothing here, or its block holds more\n%s", fn, funcAsm(control, fn))
 					}
 					if bare, _ := selectsIn(control, []string{fn}); len(bare) == 0 && !strings.HasPrefix(b.name, "gcc") {
 						t.Errorf("%s: without the barrier its select is not reported: the stack-check rule hides it", fn)
@@ -760,7 +832,7 @@ func TestSecretNoBranch(t *testing.T) {
 				}
 				var masks []string
 				for _, fn := range b.funcs {
-					if !strings.Contains(fn, "aesgcm_tag") && !strings.Contains(fn, "subtle_equal") {
+					if !strings.Contains(fn, "aesgcm_tag") && !strings.Contains(fn, "subtle_equal") && !strings.Contains(fn, "planted_") {
 						masks = append(masks, fn)
 					}
 				}
@@ -1199,6 +1271,21 @@ func TestSecretArrays(t *testing.T) {
 	})
 }
 
+// TestSelectLikeArm64Bare holds selectLike to arm64's conditions as gcc
+// writes them, and to nothing else that starts with a b (#1931).
+func TestSelectLikeArm64Bare(t *testing.T) {
+	for _, m := range []string{"beq", "bne", "bcs", "bhs", "bcc", "blo", "bmi", "bpl", "bvs", "bvc", "bhi", "bls", "bge", "blt", "bgt", "ble", "b.ne", "b.cc"} {
+		if !selectLike(m) {
+			t.Errorf("%s is a conditional branch and is not reported", m)
+		}
+	}
+	for _, m := range []string{"b", "bl", "blr", "br", "bal", "bic", "bics", "bit", "bif", "bsl", "bfi", "bfxil", "bfm", "brk", "bcax", "bswap", "bsf", "bsr", "bt", "btc", "bts", "btr"} {
+		if selectLike(m) {
+			t.Errorf("%s is not a conditional branch and is reported", m)
+		}
+	}
+}
+
 // TestSelectsInOverflowRule holds selectsIn's one exemption to what it
 // is (#1862): a conditional jump to a block that is the call of
 // dx_stack_overflow alone is the stack check's, public, and not
@@ -1214,6 +1301,13 @@ func TestSelectsInOverflowRule(t *testing.T) {
 		{"amd64, a loop that falls into the call", "f:\n.LBB0_1:\n\taddq\t$1, %rax\n\tcmpq\t%rsi, %rax\n\tjb\t.LBB0_1\n\tcallq\tdx_stack_overflow@PLT\n", 1},
 		{"arm64, the call alone", "f:\n\tcmp\tx9, x8\n\tb.hi\t.LBB0_2\n\tadd\tx0, x0, #1\n\tret\n.LBB0_2:\n\tbl\tdx_stack_overflow\n", 0},
 		{"arm64, real code before the call", "f:\n\tcmp\tx1, x0\n\tb.hi\t.LBB0_2\n\tret\n.LBB0_2:\n\tadd\tx0, x0, x2\n\tbl\tdx_stack_overflow\n", 1},
+		// gcc on arm64 writes its conditions without the dot (#1931):
+		// the stack check of lanes_control_sb as the native gcc made it,
+		// then the same jump to a block that does more, and a branch on
+		// a value, which must be reported.
+		{"arm64 gcc, the call alone", "f:\n\tcmp\tx29, x5\n\tbcc\t.L92\n\tuxtw\tx2, w2\n\tret\n.L92:\n\tbl\tdx_stack_overflow\n", 0},
+		{"arm64 gcc, real code before the call", "f:\n\tcmp\tx29, x5\n\tbcc\t.L92\n\tret\n.L92:\n\tadd\tx0, x0, x2\n\tbl\tdx_stack_overflow\n", 1},
+		{"arm64 gcc, a branch on a value", "f:\n\tcmp\tw1, w2\n\tbne\t.L3\n\tmov\tw0, w3\n\tret\n.L3:\n\tmov\tw0, w4\n\tret\n", 1},
 	} {
 		found, seen := selectsIn(c.asm, []string{"f"})
 		if !seen["f"] {

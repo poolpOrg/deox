@@ -66,6 +66,40 @@ As built (`target.FreestandingFlags`), `-mno-red-zone` is x86-64's
 alone, and `-mgeneral-regs-only` is the host's to add through
 `$DEOX_CFLAGS` (below, "Decided").
 
+On arm64, `-mno-outline-atomics` as well: the runtime's read-modify-writes,
+a shared count's increment and decrement, the mark of a dead box and the
+runtime's own counters (`dx_live_boxes`, `dx_drop_grew`), and a
+program's `atomic` calls, are the ARMv8.0-A exclusives (`ldxr`/`stxr`
+and their acquire and release forms, `ldaxrh`/`stlxrh` for the 16-bit
+flags), inline; ordered loads and stores are `ldar` and `stlr`.
+Every arm64 core has those, LSE or not. Without the flag, gcc on an
+arm64 Linux machine, and clang there when it finds the machine's
+libgcc, call libgcc's outline helpers instead (`__aarch64_ldadd8_acq_rel`
+and the rest), which pick LSE or the exclusives by asking the C library
+for the CPU's features: a freestanding host has neither the helpers nor
+the C library. Until #1930 a none/arm64 object built on an arm64 Linux
+machine called them; one built on another machine, by clang for
+`aarch64-unknown-none`, never did (noted 2026-12-21). The LLVM
+backend's IR unit gets the flag with the other `-m` flags
+(`target.ArchFlags`). Three things follow for a host:
+
+- The exclusives need Normal, cacheable memory, and Inner Shareable
+  where more than one core shares the count: before its MMU is on, an
+  EL1 kernel's data accesses are Device memory, where an exclusive may
+  fault or never succeed. A host calls deox code that shares a count
+  only once its memory is that; the helpers' own fallback had the same
+  need.
+- A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`,
+  or the `-mcpu` of such a core, through `$DEOX_CFLAGS`, which reaches
+  the C units and the IR unit, and the same atomics are `ldadd` and
+  `ldset`.
+- The flag is gcc's since 10 and clang's since 12. An older compiler
+  refuses it, and the build stops and says so
+  (`TestOldCompilerOutlineAtomics`).
+
+A hosted linux/arm64 build keeps the outline atomics, which libgcc and
+the C library are there to answer.
+
 Separate compilation (§8.7) and the LLVM backend need nothing new: the
 IR has no libc in it, and its C unit is generated against the same
 headers as the C backend's.
@@ -303,7 +337,10 @@ In order, each step shipping on its own:
    it alone with `-ffreestanding -nostdinc` under gcc and clang, and
    clang for bare x86-64 and arm64, and allows no undefined symbol but
    the hooks and what the compiler calls itself (`memcpy` and the rest,
-   128-bit division). Left out of the core at first: floats, formatted
+   128-bit division). Each build has its architecture's none-target
+   machine flags, and clang for arm64 Linux with `-moutline-atomics`
+   checks on any machine that `-mno-outline-atomics` keeps libgcc's
+   helpers out (#1930). Left out of the core at first: floats, formatted
    and parsed by the C library, and what is per task, the cycle
    collector's roots, the pad stack and the panic path, and `print`.
    Step 3 gave each a freestanding form in `deox_free.c` and

@@ -323,23 +323,61 @@ fn sum_time(key: string) -> Result[(), poly1305.Error] {
 
 `deox test -ct DIR` runs each in a process of its own, as benchmarks
 run, built at the release level (`optLevel` in internal/testrun, as
-for `-bench`). The runner makes inputs of N bytes in two classes, one
-fixed (zeros) and one fresh from `rand`, chosen at random for each
-call; it times each call with the cycle counter (`rdtsc` on amd64,
-`cntvct_el0` on arm64), drops the slowest tenth, and compares the
-classes with Welch's t-test. A test fails when |t| exceeds 10, which
-dudect takes as a leak; it passes when a time budget, `-cttime=D`,
-runs out below that. A pass is evidence on this machine, not a proof,
-and a noisy machine fails tests that would pass on a quiet one, which
-is why `-ct` is asked for and not run by default. Without it, `deox
-test` calls each `@ct_test` function once per class as a plain test,
-as a `@fuzz` function runs over its corpus.
+for `-bench`). The runner makes inputs of N bytes in three classes:
+zeros; a fixed pattern, the same N bytes for every call and every run,
+from xorshift64* seeded with `0x9E3779B97F4A7C15` (`DX_CT_FIXED_SEED`
+in deox.c), so that a reading can be reproduced; and bytes fresh from
+an xorshift seeded by the system. Each call's class is drawn at
+random, a third of the calls each. The runner times each call with the
+cycle counter (`rdtsc` on amd64, `cntvct_el0` on arm64), drops each
+time above the 90th percentile of the first ten thousand (about the
+slowest tenth, the classes together), and compares zeros with the
+random bytes, and the fixed pattern with the random bytes, each by
+Welch's t-test. A test fails when either |t| exceeds 10, which dudect
+takes as a leak, and the report names the class that separated: `zeros
+against random`, `fixed against random`, or both. It passes when a
+time budget, `-cttime=D`, runs out with both below that. Each class
+gets a third of the calls where each of two once got half, so at the
+same budget a given difference between zeros and random bytes reads
+about 0.82 (√(2/3)) of the |t| it read with two classes; a reading
+that is to match one taken with two classes takes 1.5 times the
+budget. With `DEOX_CT_STATS=1` in its environment, the runner also
+prints, under each test's line, each class's calls kept and the mean
+and standard deviation of its times, in the cycle counter's ticks and
+in nanoseconds (the counter's rate taken over the run by the monotonic
+clock), and how far the mean of zeros and of the fixed pattern is from
+the random bytes', in ticks and in percent to four places, since the
+effects worth sizing can be thousandths of a percent: the size of an
+effect, beside its |t|. The means are of the calls kept below the
+cut-off, and each time includes the reading of the counter, so the
+percent is of the measured call, a little smaller than the function's
+own. The counter runs at a constant rate, not the core's clock
+(`rdtsc`'s invariant counter on amd64, the generic timer on arm64), so
+its ticks are the same unit from call to call, and the nanoseconds are
+the figure to compare between machines. A pass is evidence on this
+machine, not a proof, and a noisy machine fails tests that would pass
+on a quiet one, which is why `-ct` is asked for and not run by
+default. Without it, `deox test` calls each `@ct_test` function once
+per class as a plain test, as a `@fuzz` function runs over its corpus.
 
-The fixed class is all zeros, and what a test does to its input before
-the code it times runs inside the timed region too: it converts its
-input to a `Secret` before any arithmetic on it, so that no compiler
-can branch on the preparation or set the zeros apart, and prepares it
-with masks, shifts and additions, no division.
+A failure against zeros alone is a failure: the code's time depends on
+an operand being zero, which is a time that depends on the value, and
+a secret can be zero. The fixed pattern beside zeros (#1896) says
+which of the two kinds of leak a failure is, a time that depends on
+the value in general or on a zero in particular, so that the report
+points at where to look; it does not make either one acceptable. A
+test whose fixed class was designed around zeros, as those built on
+`ct.forged` (a forgery whose zeros make the tag right but for its last
+byte), gets from the fixed pattern an input like a random one, and its
+fixed against random has no contrast to find: for such a test only
+zeros against random says anything, and the other is as strong as the
+test's design.
+
+What a test does to its input before the code it times runs inside the
+timed region too: it converts its input to a `Secret` before any
+arithmetic on it, so that no compiler can branch on the preparation or
+set the zeros apart, and prepares it with masks, shifts and additions,
+no division.
 
 **What a timing test keeps.** At the release level a C compiler deletes
 what a function computes and nothing reads, and a timing test whose
@@ -994,7 +1032,12 @@ Each step stands alone, with its own test:
    over testdata/timing, under both backends: as tests, both functions
    pass; timed for two seconds, `subtle.equal_secrets` over 256 bytes
    passes with |t| near 1, and a loop that stops at the first nonzero
-   byte fails with |t| near 500 in the first round.
+   byte fails with |t| near 500 in the first round. Since #1896 the
+   runner has a third class, a fixed pattern beside the zeros, and
+   reports the |t| of each against random bytes; `TestCtTest` adds a
+   walk taken only on the fixed pattern, which fails naming it, and a
+   fold that does the same work on every input, which passes with both
+   under the bound, and the zeros loop fails naming zeros.
 6. **`poly1305` migrated: the proving step.** Its limbs, key halves
    and buffer become secrets, `sum` declassifies the tag and `verify`
    one mask; the public API is unchanged. Test: its vectors and those
