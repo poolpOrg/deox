@@ -44,6 +44,61 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-21-cycles-through-a-ref-collected-benchlisp-1978"><a href="#2026-12-21-cycles-through-a-ref-collected-benchlisp-1978">2026-12-21, cycles through a <code>ref</code> collected: bench/lisp (#1978)</a></h2>
+<p>#1978's fix makes a cycle through an immutable <code>ref T</code>, closed by a
+<code>shared</code> handle its <code>T</code> holds, a candidate for the collector. In the
+tree one type changes its answer, bench/lisp/deox's <code>ref Binding</code>:
+<code>Env</code> → <code>vars: ref Binding</code> → <code>value: ref Value</code> → <code>Lambda(env: shared
+Env)</code> → <code>Env</code>, a cycle each function defined in an environment its
+closure keeps made and the collector never freed, since the program
+was written. binarytrees has no such type. Merge-base b0d951889
+against #1980's head 9f94a12cd, both backends, on the AMD machine
+(gcc 16.2.1).</p>
+<p>User-mode instructions and peak RSS (<code>perf stat</code>, getrusage), 3 runs
+each, the same to a few thousand instructions:</p>
+<table>
+<thead>
+<tr><th>program</th><th>backend</th><th>instructions, base → head</th><th>peak RSS (MB, with perf)</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees 18</td><td>C</td><td>8,416.54M → 8,416.54M, +0.00%</td><td>34.6–35.2 → 34.9–35.2</td></tr>
+<tr><td>binarytrees 18</td><td>LLVM</td><td>9,035.02M → 9,035.02M, +0.00%</td><td>34.6–34.9 → 34.5–35.0</td></tr>
+<tr><td>lisp 25</td><td>C</td><td>2,039.45M → 2,079.54M, +1.97%</td><td>81.3–82.1 → 81.8–82.2</td></tr>
+<tr><td>lisp 25</td><td>LLVM</td><td>1,993.24M → 2,064.61M, +3.58%</td><td>81.8–82.1 → 81.3–82.0</td></tr>
+</tbody>
+</table>
+<p>Wall time and user cycles, in timing window 31 (load under 1.0 and no
+CI job on the machine, checked before and watched throughout): the
+eight binaries prebuilt, each run its own process, five runs a cell,
+the forty in one shuffled order. The rule, written before the run: a
+cell is slower or faster when the 95% Welch interval of the mean of
+head minus the mean of base excludes zero.</p>
+<table>
+<thead>
+<tr><th>program</th><th>backend</th><th>measure</th><th style="text-align:right">base mean (sd)</th><th style="text-align:right">head mean (sd)</th><th style="text-align:right">head − base, 95%</th><th>verdict</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees</td><td>C</td><td>cycles</td><td style="text-align:right">1823.1M (33.7)</td><td style="text-align:right">1838.5M (44.1)</td><td style="text-align:right">+15.5 [−43.3, +74.2]</td><td>no difference shown</td></tr>
+<tr><td>binarytrees</td><td>C</td><td>wall</td><td style="text-align:right">387.0 ms (5.4)</td><td style="text-align:right">404.2 ms (27.9)</td><td style="text-align:right">+17.2 [−18.1, +52.5]</td><td>no difference shown</td></tr>
+<tr><td>binarytrees</td><td>LLVM</td><td>cycles</td><td style="text-align:right">1723.8M (25.0)</td><td style="text-align:right">1725.2M (41.2)</td><td style="text-align:right">+1.5 [−51.3, +54.3]</td><td>no difference shown</td></tr>
+<tr><td>binarytrees</td><td>LLVM</td><td>wall</td><td style="text-align:right">366.2 ms (4.3)</td><td style="text-align:right">370.6 ms (8.7)</td><td style="text-align:right">+4.4 [−6.8, +15.6]</td><td>no difference shown</td></tr>
+<tr><td>lisp</td><td>C</td><td>cycles</td><td style="text-align:right">594.4M (21.8)</td><td style="text-align:right">557.0M (15.0)</td><td style="text-align:right">−37.4 [−65.4, −9.4]</td><td>head faster</td></tr>
+<tr><td>lisp</td><td>C</td><td>wall</td><td style="text-align:right">145.4 ms (3.5)</td><td style="text-align:right">138.2 ms (2.9)</td><td style="text-align:right">−7.2 [−12.0, −2.4]</td><td>head faster</td></tr>
+<tr><td>lisp</td><td>LLVM</td><td>cycles</td><td style="text-align:right">557.8M (22.9)</td><td style="text-align:right">565.1M (22.6)</td><td style="text-align:right">+7.3 [−26.7, +41.3]</td><td>no difference shown</td></tr>
+<tr><td>lisp</td><td>LLVM</td><td>wall</td><td style="text-align:right">141.0 ms (9.0)</td><td style="text-align:right">139.6 ms (5.1)</td><td style="text-align:right">−1.4 [−12.8, +10.0]</td><td>no difference shown</td></tr>
+</tbody>
+</table>
+<p>No cell is slower. lisp's 2 to 3.6% more instructions are the
+candidate buffer and the collector's visits of the <code>ref Binding</code>
+boxes; lisp on the C backend measured faster all the same, which this
+run does not explain. Peak RSS does not move: lisp 25 defines few
+functions, so what leaked was a handful of boxes, not a share of the
+heap.</p>
+<p>Measured with the leak, and so stale for lisp's memory and collector
+work, not rewritten here: the 2026-11-28 entry, "a Lisp over arenas"
+(peak RSS 78 MiB on counted boxes; 15 collections over 2,097,103
+candidates). Its time rows, and lisp's rows of the whole-suite tables
+since, were measured with the leak too, which cost no time.</p>
 <h2 id="2026-12-21-a-pages-budget-the-hosts-wasi-functions-1932"><a href="#2026-12-21-a-pages-budget-the-hosts-wasi-functions-1932">2026-12-21, a page's budget: the host's WASI functions (#1932)</a></h2>
 <p><code>deox web</code> writes the page's host with only the WASI functions its
 modules import, 9 of the host's 38 for uibench and examples/todo

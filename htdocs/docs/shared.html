@@ -508,7 +508,8 @@ the timings and the sanitizer runs.</li>
 </ol>
 <p>The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:</p>
 <ol>
-<li>**The immutable <code>ref T</code> stays** beside <code>shared T</code>: an immutable,
+<li>
+<p>**The immutable <code>ref T</code> stays** beside <code>shared T</code>: an immutable,
 counted handle, never part of a cycle, with no exclusivity to keep
 and shareable when its <code>T</code> is. It had been listed under the
 alternatives not taken. Only <code>ref mut</code>, the mutable handle's old
@@ -517,7 +518,15 @@ spelling, and <code>weak</code> are refused (part 9c-2), each with the edit
 <code>shared x</code>; <code>weak mut T</code> becomes <code>shared T</code> and <code>weak T</code> becomes
 <code>ref T</code>; <code>weak x</code> becomes <code>x</code> (<code>x.copy()</code> for a <code>ref</code>); and
 <code>w.upgrade()</code> becomes <code>Some(w)</code>, where a branch for <code>None</code> no
-longer runs.</li>
+longer runs.</p>
+<p><em>Note, 2026-12-21:</em> "never part of a cycle" holds only for a <code>ref
+T</code> whose <code>T</code> holds no <code>shared</code> handle. One whose <code>T</code> holds one can
+be on a cycle closed by that handle (<code>shared Node</code> a, <code>ref Holder{
+node: a }</code> h, <code>a.back = Some(h)</code>), which the collector did not see
+and leaked until #1978's fix; it now collects it. SPEC §2.3 and
+SYNTAX §10b say it exactly. A cycle whose boxes are all tuples is
+still not collected (#1981, SPEC §2.4's status line).</p>
+</li>
 <li><strong>A former weak link keeps its object alive.</strong> The cycle it closes
 is freed by the collector, when its candidates pass the threshold,
 at <code>runtime.collect_cycles()</code>, or when the task ends; the <code>drop</code> of
