@@ -2900,6 +2900,11 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		res := g.tmp("v")
 		g.w("%s %s;", g.cType(t), res)
 		g.branchType(res, t)
+		// A block whose value may be a borrow, of what lives outside
+		// it, says at run time whether its result is to be dropped, as
+		// an if's or a match's does: its tail is stored by its bits and
+		// stays its owner's (#2020).
+		flag := g.borrowedResult(x, res, t)
 		g.w("{")
 		g.fn.indent++
 		g.pushScope(false, "")
@@ -2907,7 +2912,7 @@ func (g *Gen) genExpr0(e ast.Expr, consume bool) string {
 		g.popScope()
 		g.fn.indent--
 		g.w("}")
-		return g.resultTemp(res, t, consume)
+		return g.branchResult(res, t, flag, consume)
 	case *ast.ChanExpr:
 		ct := g.typeOf(x).(*types.Chan)
 		cp := "0"
