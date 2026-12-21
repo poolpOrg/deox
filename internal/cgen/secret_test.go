@@ -416,8 +416,8 @@ func selectLike(mnemonic string) bool {
 
 // arm64BareConds are arm64's conditional branches as gcc writes them,
 // without the dot clang puts after the b: bcc where clang writes b.cc
-// (#1931). Exactly the fifteen conditions that branch on the flags,
-// with their aliases (bhs is bcs, blo is bcc); bal and bnv always
+// (#1931). The fourteen conditions that branch on the flags, with the
+// aliases hs and lo (bhs is bcs, blo is bcc); bal and bnv always
 // branch. Spelled out rather than matched as b and a suffix, which
 // would take bl, blr, bic, bit, bif, bsl, bfi and the rest.
 var arm64BareConds = map[string]bool{
@@ -1271,11 +1271,6 @@ func TestSecretArrays(t *testing.T) {
 	})
 }
 
-// TestSelectsInOverflowRule holds selectsIn's one exemption to what it
-// is (#1862): a conditional jump to a block that is the call of
-// dx_stack_overflow alone is the stack check's, public, and not
-// reported; a jump to a block that does real work before that call, or
-// that code falls into, is reported as any other, on amd64 and arm64.
 // TestSelectLikeArm64Bare holds selectLike to arm64's conditions as gcc
 // writes them, and to nothing else that starts with a b (#1931).
 func TestSelectLikeArm64Bare(t *testing.T) {
@@ -1291,6 +1286,11 @@ func TestSelectLikeArm64Bare(t *testing.T) {
 	}
 }
 
+// TestSelectsInOverflowRule holds selectsIn's one exemption to what it
+// is (#1862): a conditional jump to a block that is the call of
+// dx_stack_overflow alone is the stack check's, public, and not
+// reported; a jump to a block that does real work before that call, or
+// that code falls into, is reported as any other, on amd64 and arm64.
 func TestSelectsInOverflowRule(t *testing.T) {
 	for _, c := range []struct {
 		name, asm string
