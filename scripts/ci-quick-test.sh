@@ -240,6 +240,7 @@ td_check ./cmd/deox edited_only_pkgs std/strings/strings.dx internal/cgen/runtim
 # drop it without a word (edited_plan keeps only what go test -list
 # knows, and the unit step runs again only what the edited part kept).
 eval "$(sed -n '/^guard_tests=/,/^$/p' scripts/ci-quick.sh)"
+# shellcheck disable=SC2154 # guard_tests is set by the eval of ci-quick.sh's lines above
 while read -r _ pkg tests; do
 	for t in ${tests//|/ }; do
 		grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "FAIL: guard_tests names $t, no test of $pkg" >&2; status=1; }
@@ -271,7 +272,7 @@ sub_check() {
 	printf '#!/bin/sh\nprintf %%b "%s" | tee "${CI_TEST_LOG:-/dev/null}"\n' "$out" > "$tmp/ci-sub"
 	chmod +x "$tmp/ci-sub"
 	got=$(
-		eval "$(sed -n '/^go_test() {/,/^}/p' scripts/ci-quick.sh)"
+		eval "$(sed -n '/^ere_quote() {/,/^}/p; /^go_test() {/,/^}/p' scripts/ci-quick.sh)"
 		# shellcheck disable=SC2034 # read by the eval'd go_test
 		ci_test=$tmp/ci-sub edited_state=$tmp status=0 GITHUB_STEP_SUMMARY=''
 		# shellcheck disable=SC2034 # read by the eval'd go_test
@@ -334,6 +335,29 @@ fi
 # shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
 got=$(printf 'internal/checker/testdata/ok/x.dx\n' | (changed=$(cat); eval "$(sed -n '/^data_reads=/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; data_plan) | tr '\037' ' ')
 grep -q 'internal/format TestTreeIsFormatted' <<< "$got" || { echo "FAIL: a checker fixture change does not run TestTreeIsFormatted: $got" >&2; status=1; }
+
+# ere_quote: a name with an extended regular expression's characters
+# matches itself only.
+eval "$(sed -n '/^ere_quote() {/,/^}/p' scripts/ci-quick.sh)"
+for name in 'x+y(1).dx' 'a[2]{b}|c?.dx' 'plain.dx'; do
+	q=$(ere_quote <<< "$name")
+	grep -qE -- "^$q\$" <<< "$name" || { echo "FAIL: ere_quote's $q does not match $name" >&2; status=1; }
+	! grep -qE -- "^$q\$" <<< "${name/./X}" || { echo "FAIL: ere_quote's $q matches ${name/./X}" >&2; status=1; }
+done
+# A + quoted is a plus, not a quantifier: x+y(1).dx's pattern, unquoted,
+# would match xxy1.dx.
+! grep -qE -- "^$(ere_quote <<< 'x+y(1).dx')\$" <<< 'xxy1.dx' || { echo "FAIL: ere_quote leaves + a quantifier" >&2; status=1; }
+# ere_quote takes guard_tests' names as themselves, as go_test's
+# PASS-line check reads them (go_test_expect), and the format row's
+# TestTreeIsFormatted. Each matches its own PASS line and not a longer
+# name's.
+# shellcheck disable=SC2154 # guard_tests is set by the eval of ci-quick.sh's lines
+names=$(eval "$(sed -n '/^guard_tests=/,/^$/p' scripts/ci-quick.sh)"; awk '{ print $3 }' <<< "$guard_tests" | tr '|' '\n')
+for t in $names TestTreeIsFormatted; do
+	q=$(ere_quote <<< "$t")
+	grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: $t (1.00s)" || { echo "FAIL: ere_quote's $q does not match $t's PASS line" >&2; status=1; }
+	! grep -qE -- "^ *--- PASS: $q " <<< "--- PASS: ${t}X (1.00s)" || { echo "FAIL: ere_quote's $q matches ${t}X's PASS line" >&2; status=1; }
+done
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
