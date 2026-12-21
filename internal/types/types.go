@@ -2443,7 +2443,9 @@ func (s *Scope) Names() map[string]Object { return s.names }
 // together: one unnamed type reached behind a `ref` and again behind a
 // `shared` is walked once in each, keeping the mutable edges the second
 // finds, and the walk ends, at most twice per type, even where a named
-// type reaches itself through an unnamed box (#1980's crash).
+// type reaches itself through an unnamed box (#1980's crash). The
+// instance set is finite: a type that holds itself at a growing instance
+// is refused, SPEC §11.21, #1986.
 func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bool) {
 	k := walkKey{t, mut}
 	if t == nil || seen[k] {
@@ -2457,8 +2459,14 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 			out[n.Origin()] = out[n.Origin()] || m
 		} else {
 			// A box of an unnamed type: look through it, its edges as
-			// mutable as the boxes on the way to them.
+			// mutable as the boxes on the way to them. The named types
+			// it holds by value are its nodes in the graph, as a named
+			// box's element is: a cycle may close through the box and
+			// one of them, a `shared` tuple whose struct holds the tuple
+			// again, which the graph, having no node for the tuple,
+			// did not see (#1981).
 			strongRefTargets(x.Elem, out, seen, m)
+			boxedNamed(x.Elem, out, m)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
@@ -2483,6 +2491,32 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 				strongRefTargets(a, out, seen, mut)
 			}
 		}
+	}
+}
+
+// boxedNamed records as targets, as mutable as mut, the named types t
+// holds by value, through tuples, arrays and the arguments of a generic
+// type: the nodes an unnamed box stands for in the box graph. A generic
+// named type is looked through to its arguments, since the graph keys a
+// named type by its origin, where they are lost. It enters no box and no
+// named type's fields, so it ends with t's own structure: strongRefTargets
+// finds the boxes.
+func boxedNamed(t Type, out map[*Named]bool, mut bool) {
+	switch x := t.(type) {
+	case *Named:
+		if len(x.Args) == 0 {
+			out[x.Origin()] = out[x.Origin()] || mut
+			return
+		}
+		for _, a := range x.Args {
+			boxedNamed(a, out, mut)
+		}
+	case *Tuple:
+		for _, e := range x.Elems {
+			boxedNamed(e, out, mut)
+		}
+	case *Array:
+		boxedNamed(x.Elem, out, mut)
 	}
 }
 
