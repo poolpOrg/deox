@@ -2439,9 +2439,12 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
 			out[n.Origin()] = out[n.Origin()] || x.Mut
 		} else {
 			// A box of an unnamed type: look through it, its edges as
-			// mutable as its own box when it is a `shared`.
+			// mutable as its own box when it is a `shared`. The walk
+			// inside has its own seen: one unnamed type behind a `ref`
+			// and again behind a `shared` is walked for each, or the
+			// second would find it seen and lose its mutable edges.
 			inner := map[*Named]bool{}
-			strongRefTargets(x.Elem, inner, seen)
+			strongRefTargets(x.Elem, inner, map[Type]bool{})
 			for n, mut := range inner {
 				out[n] = out[n] || mut || x.Mut
 			}

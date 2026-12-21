@@ -5,8 +5,12 @@
 // environment: bench/lisp's shape, where every function defined in an
 // environment its closure keeps makes one. Counting alone keeps either
 // alive; runtime.collect_cycles() frees them, each destructor running
-// once, and live_boxes() comes back to where it was. Both backends give
-// this output (TestLLVMBackend).
+// once, and live_boxes() comes back to where it was. The third and
+// fourth shapes hold one tuple type behind a `ref` and again behind a
+// `shared`, the cycle closed through the `shared` one, the `ref` field
+// declared first in one and the `shared` field first in the other: the
+// walk that finds the cycle must see the tuple twice, in either order.
+// Both backends give this output (TestLLVMBackend).
 import "runtime"
 
 struct Node {
@@ -43,6 +47,36 @@ enum Value {
     Lambda(env: shared Env)
 }
 
+struct Leaf {
+    name: string
+    r: Option[ref (Stem, int)]
+    s: Option[shared (Stem, int)]
+}
+
+fn (l: own Leaf) drop() => println(f"drop leaf {l.name}")
+
+struct Stem {
+    name: string
+    leaf: Option[ref Leaf]
+}
+
+fn (s: own Stem) drop() => println(f"drop stem {s.name}")
+
+struct Bud {
+    name: string
+    s: Option[shared (Twig, int)]
+    r: Option[ref (Twig, int)]
+}
+
+fn (b: own Bud) drop() => println(f"drop bud {b.name}")
+
+struct Twig {
+    name: string
+    bud: Option[ref Bud]
+}
+
+fn (t: own Twig) drop() => println(f"drop twig {t.name}")
+
 fn through_ref() {
     let a = shared Node{ name: "a", back: None }
     let h = ref Holder{ name: "h", node: a }
@@ -57,10 +91,26 @@ fn environment() {
     println("a function bound in its own environment")
 }
 
+fn tuple_twice() {
+    let t = shared (Stem{ name: "first", leaf: None }, 1)
+    let leaf = ref Leaf{ name: "l", r: None, s: Some(t) }
+    t.0 = Stem{ name: "second", leaf: Some(leaf) }
+    println("a tuple behind a ref and a shared")
+}
+
+fn shared_first() {
+    let t = shared (Twig{ name: "first", bud: None }, 1)
+    let bud = ref Bud{ name: "b", s: Some(t), r: None }
+    t.0 = Twig{ name: "second", bud: Some(bud) }
+    println("the same, the shared field first")
+}
+
 fn main() {
     let before = runtime.live_boxes()
     through_ref()
     environment()
+    tuple_twice()
+    shared_first()
     println(f"alive before the collection: {runtime.live_boxes() - before}")
     runtime.collect_cycles()
     println(f"alive after: {runtime.live_boxes() - before}")
