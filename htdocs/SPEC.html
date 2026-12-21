@@ -5684,8 +5684,19 @@ holds its buffers until its block ends, after its last use too, as
 both backends drop locals there (<code>popScope</code> in internal/cgen). It
 shows what a <code>let</code> decides: a <code>let</code> of a <code>shared T</code>
 taken from another name, hinted <code>shares</code>, a copy of the handle that
-reaches the one object; and a <code>let</code> of a call's lent result, hinted
-<code>lent from</code>, for which no count is taken. Nothing written is shown.</li>
+reaches the one object; a <code>let</code> both backends bind where its value
+lies, with no copy (<code>Info.InPlace</code>, decided once by the checker and
+read by both): a value of more than 32 bytes with nothing to drop
+read from a place under a local or a parameter, or an element that
+<code>l.get(i) or</code> a jump lends, hinted <code>in</code> and the place, while nothing
+changes the place, no closure takes the variable and no <code>onexit</code>
+names it; and a <code>let</code> of another call's lent result, hinted <code>lent
+from</code>, for which no count is taken. In a generic body, where the
+size is an instance's, a lent value's note stays <code>lent from</code> and
+says nothing of where it lies. After a method of a struct, or a call
+it is lent to, a loop's note says each turn "may copy" the buffers
+it holds: the method copies those it writes, which the note does not
+follow into its body. Nothing written is shown.</li>
 <li><strong>Debugging</strong> (<code>deox build -g</code>, C backend). The generated C carries
 <code>#line</code> directives, so gdb and lldb see the <code>.dx</code> source: <code>break
 main.dx:12</code> stops there, <code>next</code> and <code>step</code> move by source statement,
