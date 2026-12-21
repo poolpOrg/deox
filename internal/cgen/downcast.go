@@ -437,7 +437,8 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	if g.cyclingIface(iface) {
 		// A forwarding box is no candidate: no trace through it, and
 		// released as it always was (#2010). A cycle through an
-		// interface value held in another's box is not taken.
+		// interface value held in another's box is not taken (#2042,
+		// ifacechains.dx).
 		entries = append(entries, "NULL", "NULL")
 	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n", ifaceC, name, strings.Join(entries, ", "))

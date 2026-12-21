@@ -8,7 +8,9 @@ import "github.com/poolpOrg/deox/internal/types"
 // a cycle candidate when one of them can reach back to it. A value of a
 // type parameter boxed into an interface counts as each type the
 // parameter is bound to anywhere in the program, by a call or a type's
-// instance: more than the instances that box it, never fewer. Made from
+// instance: more than the instances that box it, never fewer. A generic
+// function is never a value on its own (the checker asks for a closure
+// around it), so its binds are always a call's, in Info.Calls. Made from
 // the Info of a whole checked program, once code generation asks; it is
 // not recorded, so a body recheck (TestRecheckRecordsTheSame) has
 // nothing more to compare. The REPL, whose program grows by input while

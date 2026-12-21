@@ -1190,6 +1190,16 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\ncalled captured\ndrop holder captured\ncaptured: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\nend, ballast 32\n",
 		},
+		{
+			// Cycles through interface values in turn (asm's review of
+			// #2010): two interfaces, and a List of one inside an Option,
+			// both collected; and last a cycle through a forwarding box,
+			// which is not (#2042): its count is recorded so that the fix
+			// changes it knowingly.
+			file:    "ifacechains.dx",
+			dir:     "testdata",
+			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\nforwarded, not collected (#2042): 1 left\nend, ballast 16\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2725,6 +2735,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/listjobs.dx", must: true},
 		{file: "testdata/cellmodes.dx", must: true},
 		{file: "testdata/ifacecycles.dx", must: true},
+		{file: "testdata/ifacechains.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

@@ -1,0 +1,130 @@
+// Cycles through interface values in turn (#2010, asm's review): through
+// two interfaces, X's value holding a Y's; through an interface value in
+// a List inside an Option; and a non-cycling interface's values, which no
+// change touches (LeakSanitizer). Then, last, a cycle through a value of
+// one interface given where another is wanted: the forwarding box is no
+// candidate and is not traced, so that cycle is not collected (#2042),
+// and its count is recorded here so that the fix changes it knowingly.
+// The boxes held to the end show a box counted out that was never
+// counted in. Both backends give this output (TestLLVMBackend).
+import "runtime"
+
+interface X {
+    fn x() -> string
+}
+
+interface Y {
+    fn y() -> string
+}
+
+interface Wide {
+    fn x() -> string
+    fn w() -> int
+}
+
+struct A {
+    name: string
+    hold: Option[X]
+}
+
+fn (a: own A) drop() => println(f"drop a {a.name}")
+
+struct XImpl {
+    to: Option[Y]
+}
+
+fn (i: XImpl) x() -> string => "x"
+
+struct YImpl {
+    back: Option[shared A]
+}
+
+fn (i: YImpl) y() -> string => "y"
+
+struct WImpl {
+    back: Option[shared A]
+}
+
+fn (i: WImpl) x() -> string => "w-x"
+fn (i: WImpl) w() -> int => 1
+
+struct B {
+    name: string
+    many: Option[List[X]]
+}
+
+fn (b: own B) drop() => println(f"drop b {b.name}")
+
+struct BImpl {
+    back: Option[shared B]
+}
+
+fn (i: BImpl) x() -> string => "b"
+
+// A plain interface whose concrete types hold no handles.
+interface Plain {
+    fn n() -> int
+}
+
+struct Num {
+    v: int
+    s: string
+}
+
+fn (n: Num) n() -> int => n.v
+
+struct Tag {
+    n: int
+}
+
+fn widen(w: Wide) -> X => w
+
+fn two_ifaces() {
+    let a = shared A{ name: "two", hold: None }
+    let y: Y = YImpl{ back: Some(a.copy()) }
+    a.hold = Some(XImpl{ to: Some(y) })
+}
+
+fn through_list() {
+    let b = shared B{ name: "list", many: None }
+    let xs: List[X] = [BImpl{ back: Some(b.copy()) }]
+    b.many = Some(xs)
+}
+
+fn forwarded() {
+    let a = shared A{ name: "forwarded", hold: None }
+    let w: Wide = WImpl{ back: Some(a.copy()) }
+    a.hold = Some(widen(w))
+}
+
+fn plain() -> int {
+    let mut ps: List[Plain] = []
+    for i in 0..10 {
+        ps.push(Num{ v: i, s: f"{i} a heap string long enough to be counted" })
+    }
+    let mut t = 0
+    for p in ps { t += p.n() }
+    return t
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let mut ballast: List[shared Tag] = []
+    for i in 0..16 {
+        ballast.push(shared Tag{ n: i })
+    }
+    let before = runtime.live_boxes()
+    two_ifaces()
+    check("two interfaces", before)
+    through_list()
+    check("option of list", before)
+    println(f"plain {plain()}")
+    check("plain", before)
+    forwarded()
+    check("forwarded, not collected (#2042)", before)
+    println(f"end, ballast {ballast.len()}")
+}

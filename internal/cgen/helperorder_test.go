@@ -18,7 +18,7 @@ import (
 // is the generator's, for the time of the test.
 func TestHelpersEitherOrder(t *testing.T) {
 	needCC(t)
-	for _, name := range []string{"listjobs.dx", "cellmodes.dx", "ifacecycles.dx", "movedcycles.dx", "refcycles.dx", "tuplecycles.dx", "offerstore.dx", "sharedcycles.dx", "backlinkdrop.dx"} {
+	for _, name := range []string{"listjobs.dx", "cellmodes.dx", "ifacecycles.dx", "ifacechains.dx", "movedcycles.dx", "refcycles.dx", "tuplecycles.dx", "offerstore.dx", "sharedcycles.dx", "backlinkdrop.dx"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(filepath.Join("testdata", name))
 			if err != nil {

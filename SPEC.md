@@ -237,7 +237,7 @@ status, 2026-12-21: a cycle through a closure's captures, `h.f =
 Some(fn() { ... h ... })`, is not collected yet, since the compiler
 does not look through a function value for the handles it holds,
 #1995; nor one through a value of one interface given where another
-is wanted, whose forwarding box is not traced, #2010.)
+is wanted, whose forwarding box is not traced, #2042.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible

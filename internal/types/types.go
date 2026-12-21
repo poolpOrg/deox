@@ -2741,7 +2741,8 @@ type IfaceImpls struct {
 }
 
 // NewIfaceImpls seals m, the concrete types boxed into each interface,
-// keyed by the interface's origin.
+// keyed by the interface's origin. The order of each list is not
+// meaningful: Cycles reads them as a set.
 func NewIfaceImpls(m map[*Named][]Type) *IfaceImpls { return &IfaceImpls{m: m} }
 
 // OpenIfaceImpls is the map of a program still being written, the
