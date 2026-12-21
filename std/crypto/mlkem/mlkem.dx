@@ -153,8 +153,12 @@ fn compress(x: Secret[u16], d: int) -> Secret[u16] {
     let dividend = x as u32 << d as u32
     let mut quotient = u32.truncate(u64.wrapping_mul(dividend as u64, barrett_multiplier) >> 24)
     let remainder = u32.wrapping_sub(dividend, u32.wrapping_mul(quotient, q as u32))
-    quotient = u32.wrapping_add(quotient, (u32.wrapping_sub(1664, remainder) >> 31) & 1)
-    quotient = u32.wrapping_add(quotient, (u32.wrapping_sub(4993, remainder) >> 31) & 1)
+    // Each rounding bit, 1 when the remainder is above the bound, goes
+    // through a barrier before it is added: without it clang and the
+    // LLVM backend made each addition a compare and a conditional
+    // increment (cinc) on the remainder on arm64 (#1938).
+    quotient = u32.wrapping_add(quotient, subtle.barrier(u32.wrapping_sub(1664, remainder) >> 31))
+    quotient = u32.wrapping_add(quotient, subtle.barrier(u32.wrapping_sub(4993, remainder) >> 31))
     return u16.truncate(quotient & ((1 << d as u32) - 1))
 }
 
