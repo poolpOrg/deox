@@ -360,9 +360,11 @@ func secretSelectSource(t *testing.T, export bool) (string, []string) {
 	fmt.Fprintf(&b, "let mut planted_calls: u64 = 0\n@noinline fn planted_side(x: u64) { planted_calls = planted_calls + x }\n")
 	fn("planted_branch", "a: u64, b: u64", "u64", "    if a < b {\n        planted_side(a)\n        return 1\n    }\n    return 0\n")
 	fn("planted_select", "a: u64, b: u64, x: u64, y: u64", "u64", "    return if a < b { x } else { y }\n")
-	// A jump table: a match of eight arms on a public value, each a call
-	// of its own, which compilers make an indirect jump through a table,
-	// and isaChecks must report as one (#1939, asm's review).
+	// A jump table: a match of sixteen arms on a public value, each a
+	// call of a function of its own, which compilers make an indirect
+	// jump through a table, and isaChecks must report as one (#1939,
+	// asm's review). Eight arms were a chain of compares under clang on
+	// arm64, which makes a table only for more cases.
 	for i := 0; i < 16; i++ {
 		fmt.Fprintf(&b, "@noinline fn planted_arm%d(x: u64) { planted_calls = planted_calls ^ (x + %d) }\n", i, 2*i+1)
 	}

@@ -129,8 +129,8 @@ var isaBase = map[string]map[string]bool{
 		// byte of subtle.equal's difference is non-zero: a fixed-latency
 		// reduction over the lanes, as addp is, whose result depends on
 		// the values as an OR's does, with no path or source chosen by a
-		// flag (values's and asm's review of #1946; on Arm's DIT list,
-		// from memory).
+		// flag (values's and asm's review of #1946). Its membership of
+		// Arm's DIT list is from memory, and to verify.
 		"umaxv",
 	),
 }
@@ -158,7 +158,11 @@ func set(ms ...string) map[string]bool {
 // one exemption: a call whose register the instruction before loaded
 // with a symbol's address (lea SYM(%rip) on amd64, adrp and add, or a
 // load from the GOT, on arm64), which is a fixed target, as the scrub's
-// entry calls its body (DX_SCRUB_CALL).
+// entry calls its body (DX_SCRUB_CALL). No function the guard reads
+// calls through a function value today; one that does fails here, and
+// gets its own named exemption with its reason, as the scrub's call has.
+// objdump and the compilers spell these jmp or jmpq, call or callq,
+// across versions; both are read.
 func isaIndirect(arch string, f []string, prev string) bool {
 	m := strings.ToLower(f[0])
 	switch arch {
@@ -262,6 +266,7 @@ func isaChecks(t *testing.T, arch, build, asm string, funcs []string) {
 	for _, l := range indirect {
 		if strings.Contains(l, "planted_switch") {
 			planted = true
+			t.Logf("%s: the planted jump table, reported as an indirect jump: %s", build, l)
 			continue
 		}
 		t.Errorf("%s: jumps or calls through a register or memory, a branch whose target is data: %s", build, l)
