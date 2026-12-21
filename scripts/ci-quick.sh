@@ -312,21 +312,21 @@ testdata_runs() {
 	fi
 	mine=$(testdata_readers | awk -v k="$k" -v n="$n" '{ key = $1 " " $2 } !(key in seen) { seen[key] = ++i } seen[key] % n == k % n')
 	[ -n "$mine" ] || return 0
-	for pkg in $(awk '{ print $1 }' <<< "$mine" | sort -u); do
+	while read -r pkg; do
 		whole=$(awk -v p="$pkg" '$1 == p && NF == 2 { print $2 }' <<< "$mine" | sort -u | paste -sd'|')
 		if [ -n "$whole" ]; then
 			go_test_expect=${whole//|/ }
 			go_test "a testdata file's readers, -short" . "$pkg" -short -timeout 10m -run "^($whole)\$"
 			go_test_expect=
 		fi
-		for t in $(awk -v p="$pkg" '$1 == p && NF == 3 { print $2 }' <<< "$mine" | sort -u); do
-			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u)
-			esc=$(sed 's/\./\\./g' <<< "$subs" | paste -sd'|')
+		while read -r t; do
+			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u | paste -sd'|')
+			esc=${subs//./\\.}
 			go_test_expect=$t
 			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)\$"
 			go_test_expect=
-		done
-	done
+		done < <(awk -v p="$pkg" '$1 == p && NF == 3 { print $2 }' <<< "$mine" | sort -u)
+	done < <(awk '{ print $1 }' <<< "$mine" | sort -u)
 }
 
 # package_of PATH: the nearest directory at or above PATH with .dx
