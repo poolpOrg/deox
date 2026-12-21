@@ -1,3 +1,4 @@
+/* probe: a runtime change, for guard_tests' runtime rows */
 /* Tasks for a WebAssembly build (-target wasi/wasm32), on one thread
  * (docs/freestanding.md). deox_wasi.c includes this. A task is a
  * shadow stack of its own in linear memory and a buffer of its own for
