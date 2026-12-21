@@ -112,7 +112,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^README\.md$ ./cmd/deox TestCommandListInSync
 ^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
 ^docs/course/README\.md$ ./cmd/deox TestGradeAClass
-^internal/checker/[^/]+\.go$ ./internal/tutorial TestBlocks'
+^internal/(lexer|token|parser|ast|expand|bind|types|checker)/[^/]+\.go$ ./internal/tutorial TestBlocks'
 
 # data_plan: plan's lines for the tests data_reads names for the changed
 # files, this share's of them (every N-th, from the K-th), less those of
@@ -626,9 +626,10 @@ sys.exit(1 if bad else 0)
 PY
 }
 
-# checker_trees: the .dx no test of internal/checker's package compiles,
+# checker_trees: the .dx no test of the front end's packages compiles,
 # checked as their own tests would read them, for a change to the
-# checker's code: a construct it newly refuses in a chapter's program,
+# front end's code (the lexer, the parser, the types, the checker: a
+# spelling a parser change refuses as much as a checker's new rule): a construct it newly refuses in a chapter's program,
 # a bench program, tools/frontend or a refeval task otherwise first
 # fails on main (#2001's 15 chapter sites). `deox check TREE/...` for
 # docs, bench, tools and internal/refeval (a directory of separate
@@ -642,23 +643,46 @@ PY
 # such a change.
 # shellcheck disable=SC2317,SC2016 # called through run, from lint; the backquotes are a markdown fence, not a command
 checker_trees() {
-	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n
+	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n rc files pkg
 	[ -x "$deox" ] || go build -o "$deox" ./cmd/deox || return 1
+	# fails=FILE is relative to its page: ./x.dx and ../code/x.dx
+	# resolved, as the tutorial's test reads them.
 	expected=$(grep -rlE '^```dx[^`]*fails=' docs --include='*.md' | while read -r md; do
-		grep -oE '^```dx[^`]*fails=[^ `]+' "$md" | sed -E 's/.*fails=//' | sed "s|^|$(dirname "$md")/|"
+		grep -oE '^```dx[^`]*fails=[^ `]+' "$md" | sed -E 's/.*fails=//' | while read -r f; do
+			realpath -m --relative-to=. "$(dirname "$md")/$f"
+		done
 	done | sort -u)
 	bad=0
 	for tree in docs bench tools internal/refeval; do
-		out=$("$deox" check "./$tree/..." 2>&1)
+		rc=0
+		out=$("$deox" check "./$tree/..." 2>&1) || rc=$?
 		n=$(grep -cE '^(ok|skip) ' <<< "$out")
 		echo "deox check ./$tree/...: $n packages ok or skipped" >&2
+		files=$(grep -oE '^[^ :]+\.dx:[0-9]+:[0-9]+:' <<< "$out" | sed -E 's|:[0-9]+:[0-9]+:$||; s|^.*/('"$tree"'/)|\1|' | sort -u)
+		# A tree whose check stopped before its packages (a parse error
+		# in a shared file, a crash) checks nothing: that fails.
+		if [ "$n" = 0 ] || { [ "$rc" != 0 ] && [ -z "$files" ]; }; then
+			sed 's/^/	/' <<< "$out" >&2
+			echo "deox check ./$tree/... checked no package, or failed without naming a file (exit $rc)" >&2
+			bad=1
+			continue
+		fi
+		# A package that failed with no file of its own named (it cannot
+		# be read, an import cycle) fails too.
+		while read -r pkg; do
+			[ -n "$pkg" ] || continue
+			grep -q "^$pkg/" <<< "$files" && continue
+			grep -E "FAIL +$pkg\$" -B3 <<< "$out" | sed 's/^/	/' >&2
+			echo "$pkg failed with no file named: the checker change breaks it" >&2
+			bad=1
+		done < <(sed -nE 's|^FAIL +(\./)?([^ ]+)$|\2|p' <<< "$out")
 		while read -r f; do
 			[ -n "$f" ] || continue
 			grep -qxF -- "$f" <<< "$expected" && continue
 			grep -E "^(\./)?$f:|/$f:" <<< "$out" | sed 's/^/	/' >&2
-			echo "$f no longer checks: the checker change refuses it (fix the file, or mark its block fails= in the page that shows it)" >&2
+			echo "$f no longer checks: the change refuses it (fix the file, or mark its block fails= in the page that shows it)" >&2
 			bad=1
-		done < <(grep -oE '^[^ :]+\.dx:[0-9]+:[0-9]+:' <<< "$out" | sed -E 's|:[0-9]+:[0-9]+:$||; s|^.*/('"$tree"'/)|\1|' | sort -u)
+		done <<< "$files"
 	done
 	return "$bad"
 }
@@ -686,8 +710,9 @@ lint() {
 		run scripts/test.sh dry-run
 	fi
 	run data_reads_agree
-	# A change to the checker's own code: the trees' .dx it compiles.
-	if grep -E '^internal/checker/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$'; then
+	# A change to the front end's code (frontend_changed's packages):
+	# the trees' .dx it compiles.
+	if grep -E '^internal/(lexer|token|parser|ast|expand|bind|types|checker)/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$'; then
 		run checker_trees
 	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
