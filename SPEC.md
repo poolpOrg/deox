@@ -546,8 +546,9 @@ of the callee that keeps it: "conn was moved into serve at line 9
 A parameter whose type is a type parameter bounded `copyable` is a
 value, borrowed and copied where the body takes it; without that bound
 its mode is the one its body gives, so adding `copyable` to a `pub`
-function's bound changes how such a parameter is passed, not what it
-means. The mode follows the bound set, written or inferred (§3.1): a
+function's bound changes how such a parameter is passed and which
+types the function takes (a resource is then refused), not what a
+call means. The mode follows the bound set, written or inferred (§3.1): a
 private function whose bounds are inferred is passed its parameters as
 the same function would be with the same bounds written (#608 step 14).
 
