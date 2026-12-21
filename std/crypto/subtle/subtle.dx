@@ -76,15 +76,24 @@ pub fn equal(a: string, b: string) -> bool {
     let mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
     // The answer is public: the time spent on it is what must not be.
-    return ct.defined(diff == 0)
+    return ct.defined(none_differ(diff))
 }
+
+// Whether diff, every difference of two strings joined, is zero: one
+// test of one value, in a function that no compiler inlines, so that
+// none, knowing the length where equal is inlined and its loop
+// unrolled, can test the differences in parts and leave at the first
+// (#1916). A barrier would do as much, but a secret held makes equal
+// a function that scrubs its stack, which costs every caller of
+// hmac.equal more than the comparison.
+@noinline fn none_differ(diff: u8) -> bool => diff == 0
 
 /// equal, over arrays or slices of bytes.
 pub fn equal_bytes(a: []u8, b: []u8) -> bool {
     if a.len() != b.len() { return false }
     let mut diff: u8 = 0
     for i in 0..a.len() { diff = diff | (a[i] ^ b[i]) }
-    return ct.defined(diff == 0)
+    return ct.defined(none_differ(diff))
 }
 
 // All ones when the low bit of pick is set and zero when it is not, by

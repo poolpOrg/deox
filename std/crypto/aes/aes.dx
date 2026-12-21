@@ -73,6 +73,7 @@
 // S-box circuit is Boyar and Peralta's.
 
 import "crypto/internal/aesgcm_hw"
+import "crypto/subtle"
 import "encoding/binary"
 import "sync"
 import marks "internal/ct"
@@ -920,7 +921,9 @@ fn unpad(padded: string) -> string! {
     }
     // The verdict is the answer, and with it the length: public from
     // here, to the checker and to TestCtValgrind (docs/assurance.md).
-    if marks.defined(declassify(bad)) != 0 { return Err(Padding) }
+    // What is wrong reaches the test through a barrier, so that no
+    // compiler can test its parts one at a time (#1916).
+    if marks.defined(declassify(subtle.barrier(bad))) != 0 { return Err(Padding) }
     return Ok(padded[..n - marks.defined(declassify(p)) as int])
 }
 
