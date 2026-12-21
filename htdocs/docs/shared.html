@@ -34,10 +34,13 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>shared.md</b></nav>
 <main>
 <h1 id="shared-objects-a-design-sketch"><a href="#shared-objects-a-design-sketch">Shared objects: a design sketch</a></h1>
-<p>Status: being built. Part 1 is built: <code>shared</code> is a keyword, <code>shared
-T</code> and <code>shared x</code> are read as <code>ref mut T</code> and <code>ref mut x</code>, a kernel's
-group memory is written <code>group [N]T</code>, and std's names <code>shared</code> are
-renamed. Part 2 is built: a shared T, and a struct made of values and
+<p>Status: being built (2026-12-21, main at 622a4c18b). Parts 1 to 8
+and 9's 9a, 9c-1, 9c-2 and 9c-3A are built; 9b was not needed; 9c-3B
+(the <code>weak</code> keyword) waits on the user; part 10, the prose, is left
+(see "How it would be built"). Part 1 is built: <code>shared</code> is a keyword,
+<code>shared T</code> and <code>shared x</code> were read as <code>ref mut T</code> and <code>ref mut x</code>
+until 9c-2 refused the old spelling, a kernel's group memory is written
+<code>group [N]T</code>, and std's names <code>shared</code> are renamed. Part 2 is built: a shared T, and a struct made of values and
 shared T handles, is copied where it is taken as a value is, and its
 last use is a move. Part 3 is built: what a match or a for binds
 through a handle is a copy when it is a value. Part 4 needed nothing:
@@ -58,11 +61,14 @@ collector covers it." And for the GPU: "a kernel parameter <code>tile:
 shared [N]T</code> becomes <code>tile: group [N]T</code>, since <code>shared</code> names the
 handle."</p>
 <p>SPEC §2.1, §2.3 and §2.4 and SYNTAX §10b already describe the result.
-The compiler, std and the tutorial's chapter 10 still have the four
-handles. So the step is: build what SPEC says, move what is written
-with the old handles, and refuse them.</p>
-<h2 id="what-main-has-today"><a href="#what-main-has-today">What main has today</a></h2>
-<p>Read from internal/types, internal/checker and the runtime, and
+On 2026-12-07 the compiler, std and the tutorial's chapter 10 still
+had the four handles, so the step was: build what SPEC says, move what
+is written with the old handles, and refuse them. What is left on
+2026-12-21: the <code>weak</code> keyword (9c-3B, the user's call) and the prose
+(part 10).</p>
+<h2 id="what-main-had"><a href="#what-main-had">What main had</a></h2>
+<p>As it was on 2026-12-07, before the parts below; its counts are of
+then. Read from internal/types, internal/checker and the runtime, and
 counted in the tree on 2026-12-07 (comments left out).</p>
 <ul>
 <li><strong>Four handle types, two words to make one.</strong> <code>ref x</code> moves <code>x</code> into
@@ -269,7 +275,8 @@ files; 9 refuses; 10 is the prose.</p>
 <ol>
 <li>
 <p><strong>The word.</strong> <code>shared T</code> as a type and <code>shared x</code> as an expression
-are read as <code>ref mut T</code> and <code>ref mut x</code>: two spellings of one type
+are read as <code>ref mut T</code> and <code>ref mut x</code> (until 9c-2, which refuses
+the old spelling): two spellings of one type
 for the length of the migration, as <code>float</code> and <code>f64</code> were. A
 kernel's group memory is read as <code>group [N]T</code> and <code>shared [N]T</code> is
 refused there, with its five uses moved. If question 3 says
@@ -360,22 +367,36 @@ to a function that keeps it (a copy, since a value parameter is
 never own) and the allocation and count of each node; v = wrap(v)
 moves (the checker's selfAssignMove).</p>
 </li>
-<li><strong>Across tasks</strong>, as question 1 decides: std/task's group state,
+<li>
+<p><strong>Across tasks</strong>, as question 1 decides: std/task's group state,
 std/crypto/tls's context, and
 the six <code>ref</code> of values in std/fft and std/tensor, which become
 captured values whatever the answer. Tests: each package's own,
-and the race tests of std/task.</li>
-<li>**<code>ref mut</code> and <code>weak</code> become <code>shared</code>**, by a rewriter: std (25
+and the race tests of std/task.</p>
+<p><em>Done.</em> <code>sync.Frozen[T]</code>, a value made once and read by any task
+(#1591); std/task's group state a <code>sync.Frozen</code>, and fft's and
+tensor's tasks handed values (#1606); tls's context (#1611).</p>
+</li>
+<li>
+<p>**<code>ref mut</code> and <code>weak</code> become <code>shared</code>**, by a rewriter: std (25
 and 15 in tests), the examples, the programs of the docs and the
 test programs (about 140 in the checker's). <code>weak h</code> becomes <code>h</code>,
 <code>w.upgrade()</code> becomes <code>Some(w)</code> where the code matches on it and is
 then simplified by hand (examples 6, docs 5, tests 10). What is
-left of <code>ref T</code> after parts 5 and 6 is decided one by one.</li>
-<li>**<code>.copy()</code> on a handle goes**, by the checker-driven rewriter of
+left of <code>ref T</code> after parts 5 and 6 is decided one by one.</p>
+<p><em>Done.</em> #1641, <code>ref mut</code> written <code>shared</code> and lru's back links
+shared; examples/gtk's handles, with deox-gtk pinned, #1877.</p>
+</li>
+<li>
+<p>**<code>.copy()</code> on a handle goes**, by the checker-driven rewriter of
 step 9d, which knows a handle from a <code>sync</code> handle and from a type
 parameter. std has 420 <code>.copy()</code> left today; how many are on a
-handle is its first output.</li>
-<li><strong>The refusal</strong>, under decision 6: the immutable <code>ref T</code> stays.
+handle is its first output.</p>
+<p><em>Done.</em> #1685: <code>.copy()</code> on a shared handle goes, and a variable
+that changes copies one.</p>
+</li>
+<li>
+<p><strong>The refusal</strong>, under decision 6: the immutable <code>ref T</code> stays.
 9c-1: the messages that named <code>ref mut</code> (the runtime's panic, the
 checker's, the effects') say <code>shared</code>. 9c-2: <code>ref mut</code>, <code>weak</code> and
 <code>upgrade()</code> are errors, each with the edit <code>deox fix</code> makes, and
@@ -384,8 +405,25 @@ the programs that wrote them are rewritten by it. 9c-3:
 the two backends' paths for it, the debugger scripts' printers and
 reflection's kinds. <code>types.Ref</code> keeps its <code>Mut</code> flag, which is
 <code>shared T</code>. Tests: an err program for each refused spelling, and
-the fix's own; the whole suite.</li>
-<li><strong>The prose</strong>, with part 9: see below. Tick step 12.</li>
+the fix's own; the whole suite.</p>
+<p><em>Done, but for 9c-3B.</em> 9a, #1690: what was left of <code>ref T</code> moves to
+<code>sync.Frozen</code> or a value. 9b, #1696, the test programs' <code>ref</code> made
+<code>shared</code>, was closed unmerged on 2026-12-14 under decision 6: the
+immutable <code>ref T</code> stays, so the rewrite was not needed, and the
+test programs' <code>weak</code> and <code>upgrade()</code> sites moved in 9c-2 with the
+fix. 9c-1, #1806: the messages say <code>shared</code>. 9c-2, #1881: <code>ref
+mut</code>, <code>weak</code> and <code>upgrade()</code> refused, with <code>deox fix</code>. 9c-3 was
+split: 9c-3A, #1893, <code>types.Weak</code> and the box header's weak count
+go; 9c-3B, removing the <code>weak</code> keyword from the parser, which
+9c-2's refusal and its fix still read, is the user's call.</p>
+</li>
+<li><strong>The prose</strong>, with part 9: see below. Tick step 12. <em>Left.</em> The
+tutorial's chapter 10 is rewritten ("Handles: ref and shared", its
+file name kept). Left: the passing <code>ref mut</code> of about 25 lines in
+13 design pages and SYNTAX's keyword note (the rename lane's #1972),
+and htdocs/security.html, the from-* pages and the reference (the
+site lane). SPEC's status line (§0, line 62) already says what main
+does, and changes only when 9c-3B lands.</li>
 </ol>
 <h2 id="the-prose-that-moves-with-it"><a href="#the-prose-that-moves-with-it">The prose that moves with it</a></h2>
 <p>Named by the tracker:</p>
@@ -439,8 +477,8 @@ its first part lands; part 2 here makes the handle's own copy
 agree with it.</li>
 <li><strong>Step 15</strong> (<code>deox explain</code>): a <code>let</code> of a handle taken from
 another name is shown as <code>shares</code>, the two names reaching one
-object; the handle's copy itself, a count, is still not listed as a
-copy.</li>
+object (built, #1638); the handle's copy itself, a count, is still
+not listed as a copy.</li>
 </ul>
 <h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
 <ul>

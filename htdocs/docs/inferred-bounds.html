@@ -34,9 +34,14 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>inferred-bounds.md</b></nav>
 <main>
 <h1 id="inferred-bounds-a-plan-for-608-step-14"><a href="#inferred-bounds-a-plan-for-608-step-14">Inferred bounds: a plan for #608 step 14</a></h1>
-<p>Status: a plan. Part of it is built already, which the first sections
-separate from what is left; nothing here is built by this document.
-Its open questions are at the end, as one list.</p>
+<p>Status: being built (2026-12-21, main at 622a4c18b). Built: parts 1
+(#1080), 2 (#1096), 5 (#1649) and 6 but for the language server's edit
+(#1109), and seven of the nine gaps the 14b measurement found (#1639,
+#1649, #1682, #1700); of the other two, G3 is decided in SPEC (#1790)
+and G9 is not a gap. Not to be built: parts 3 and 4, since
+questions 1 and 2 were decided (A) on 2026-12-14 (#1790). Left: the
+edit, the migration (14a) and the refusal (14b). Of the questions, 3
+is still open; the others are decided or settled by what was built.</p>
 <h2 id="what-the-step-is"><a href="#what-the-step-is">What the step is</a></h2>
 <p>SPEC §3.1: "A <code>pub</code> declaration states its bounds; anything else has
 them inferred." A function or a method that is not <code>pub</code> writes its
@@ -83,37 +88,54 @@ is done.</li>
 <li><strong>The error at a call</strong> names the bound and the line: "twice asks
 T: copyable at b.dx:3, and Conn does not satisfy copyable: it is not
 copyable".</li>
-<li><strong>A written bound is still accepted</strong> on a private function, and
+<li>
+<p><strong>A written bound is still accepted</strong> on a private function, and
 std writes them: 108 private functions and methods outside tests
 have a written marker bound (<code>floating</code> 51, <code>numeric</code> 34,
 <code>copyable</code> 19, <code>equatable</code> 13, <code>ring</code> 13, <code>formattable</code> 13,
 <code>shareable</code> 8, <code>hashable</code> 1, <code>ordered</code> 1), and 30 more in tests. The
-180 <code>pub</code> ones stay.</li>
+180 <code>pub</code> ones stay.</p>
+<p><em>Counted again on 2026-12-21 at 622a4c18b:</em> 113 private functions
+and methods outside tests (<code>floating</code> 69, <code>copyable</code> 24, <code>numeric</code>
+18, <code>equatable</code> 13, <code>ring</code> 13, <code>formattable</code> 13, <code>shareable</code> 6,
+<code>ordered</code> 1, <code>hashable</code> 0), 33 in tests and testdata, and 203 <code>pub</code>.
+The count is of declaration lines whose own type parameters or
+<code>where</code> clause name a marker, attributes and receivers skipped, so
+it is a lower bound: a signature on more than one line is not seen.
+The 14a probe counts 150 in std (part 7).</p>
+</li>
 </ul>
-<h2 id="what-is-not-there-each-seen-with-a-program"><a href="#what-is-not-there-each-seen-with-a-program">What is not there, each seen with a program</a></h2>
+<h2 id="what-was-not-there-each-seen-with-a-program"><a href="#what-was-not-there-each-seen-with-a-program">What was not there, each seen with a program</a></h2>
+<p>As it was on 2026-12-07; each item ends with where it stands today.</p>
 <ol>
 <li>**An implicit copy of a <code>T</code> asks nothing.** <code>fn dup[T](x: T) -&gt;
 (T, T) { return (x, x) }</code> is refused with "cannot build a tuple
 with a borrow of x; call x.copy() to get an owned value". A bare
 <code>T</code> is not known to be a value, so its second use is not a copy
-and its error carries no need. This is 9e's leftover.</li>
+and its error carries no need. This is 9e's leftover. *Built,
+#1080 (part 1).*</li>
 <li>**A method called on a <code>T</code> is not inferred.** <code>fn show[T](x: T) -&gt;
 string { return x.name() }</code> is refused with "T has no method
 name". SPEC says "a call of a method asks the method"; infer.go
 says only the markers are inferred and an interface bound is
-written. The two disagree (question 1).</li>
+written. The two disagree (question 1). *Decided (A): an
+interface bound stays written, SPEC §3.1 corrected (#1790).*</li>
 <li><strong>A type parameter must be declared.</strong> SPEC: "or not at all where
 its parameters' types name them". <code>fn first(xs: List[T]) -&gt; T</code>
-with no <code>[T]</code> is "undefined type T" (question 2).</li>
+with no <code>[T]</code> is "undefined type T" (question 2). *Decided (A):
+<code>[T]</code> stays declared (#1790).*</li>
 <li>**<code>deox doc</code> shows nothing of it**: <code>fn twice[T](x: T) -&gt; (T, T)</code>
 is printed as written. The language server's hover prints the
-same, and there is no edit that writes the bounds out.</li>
+same, and there is no edit that writes the bounds out. *Built but
+for the edit, #1109 (part 6).*</li>
 <li><strong>The effects.</strong> SPEC says the checked effects "are inferred with
 the call graph". Whether a private generic function's effect
 markers on a type parameter (<code>T: noblock</code>) are inferred was not
-probed for this plan; no private function in std writes one.</li>
+probed for this plan; no private function in std writes one.
+*Built, #1649 (part 5): a function's own effect attribute asks its
+marker of a <code>T</code> or an <code>F</code> that would break it.*</li>
 <li><strong>A written marker bound on a private function is not refused.</strong>
-That is 14b, last.</li>
+That is 14b, last. <em>Still so.</em></li>
 </ol>
 <h2 id="the-parts-in-order"><a href="#the-parts-in-order">The parts, in order</a></h2>
 <p>Each is a PR that only accepts what was refused, until the last two.</p>
@@ -158,16 +180,27 @@ and of the course, and the checker's own fixtures. Not dropped:
 (<code>fn hold[T: copyable](x: own T)</code>), 9e's other exemption, which
 belongs with step 10's modes.</p>
 </li>
-<li><strong>Methods and interface bounds</strong>, if question 1 says to infer
+<li>
+<p><strong>Methods and interface bounds</strong>, if question 1 says to infer
 them: a call <code>x.m(args)</code> on a bare <code>T</code> asks "T has a method m of
 this shape", learned as a bound without a name and checked
 structurally at each call. Larger than the others: a bound that
 has no interface to print. Skipped if the answer is that an
-interface bound stays written.</li>
-<li><strong>Undeclared type parameters</strong>, if question 2 says so.</li>
-<li><strong>The effects</strong>, after probing what is there: a private generic
+interface bound stays written.</p>
+<p>*Not built: question 1 was decided (A), an interface bound stays
+written (#1790).*</p>
+</li>
+<li><strong>Undeclared type parameters</strong>, if question 2 says so. *Not
+built: question 2 was decided (A), <code>[T]</code> stays declared (#1790).*</li>
+<li>
+<p><strong>The effects</strong>, after probing what is there: a private generic
 function's effect markers on its parameters come from the calls
-its body makes on them, with the call graph, as SPEC says.</li>
+its body makes on them, with the call graph, as SPEC says.</p>
+<p><em>Done</em> (#1649), which is also the 14b measurement's gap G6: a
+private function's own effect attribute (<code>@noalloc</code>, <code>@nopanic</code>,
+<code>@noblock</code>, <code>@realtime</code>) asks its marker of a <code>T</code> whose drop or
+comparison, or an <code>F</code> whose call, would break it.</p>
+</li>
 <li>
 <p>**<code>deox doc</code>, hovers, and the edit.** <code>deox doc -all</code> and a hover
 print a private function's inferred bounds, marked as inferred so
@@ -193,15 +226,32 @@ bounds learned while a signature is checked, which are few and are
 not recorded yet.</p>
 </li>
 <li><strong>The migration (14a).</strong> Remove the written marker bounds of the
-138 private functions of std and its tests, and those of the
+150 private functions of std and its tests (the 14a probe on
+2026-12-21: 148 it infers, and 2 of G3's kept cases, tensor's
+<code>apply</code> and complex's <code>nearest</code>; outside std, 5 in examples and
+htdocs and 19 in the docs' chapter code), and those of the
 examples, tools and test programs, by a rewriter: remove, check
 the whole tree again, put back what breaks, and list what was put
 back, since each is a case the inference does not cover. Announced
 before it is pushed, as migrations over 50 files are.</li>
-<li><strong>The refusal (14b).</strong> A marker bound written on a private
+<li>
+<p><strong>The refusal (14b).</strong> A marker bound written on a private
 function or method is an error with a fix that removes it, and the
 prose: SPEC §3.1's status, SYNTAX, the tutorial's chapter on
-generics, the reference. Tick step 14.</li>
+generics, the reference. Tick step 14.</p>
+<p>*What 14b's measurement found, and where each stands (2026-12-21,
+from the syntax lane):* nine gaps the checker had to close first.
+G1, G2 and G4 (a constant or a conversion as a <code>T</code>, <code>-x</code>, <code>+=</code>,
+<code>T.zero()</code>), #1639; G3, a function that divides keeps a written
+<code>numeric</code> or <code>field</code> bound, decided in SPEC §3.1, #1790; G5 and G7
+(a move in a loop asks <code>copyable</code>, a copy a task keeps
+<code>shareable</code>), #1682; G6, the effect attributes, #1649 (part 5); G8 (a
+<code>let mut</code> of a <code>T</code> read in place), #1700. G9, a <code>match type T</code>'s
+exhaustiveness: no inference gap, since an arm asks no bound; the
+fixture err/matchtypeparam.dx keeps a written <code>T: numeric</code> for its
+arm set, which is 14a's to handle (make those functions <code>pub</code>, or
+keep the fixture as 14b's allowed case).</p>
+</li>
 </ol>
 <h2 id="what-the-errors-say"><a href="#what-the-errors-say">What the errors say</a></h2>
 <ul>
@@ -244,7 +294,9 @@ that is a type parameter because nothing else is called that is
 one typo from an "undefined type" becoming a generic function.
 (B) Yes: part 4.</li>
 <li>
-<p><strong>A private type's parameters.</strong> SPEC says "a <code>pub</code> function,
+<p><strong>A private type's parameters.</strong> *Open (2026-12-21): nothing on
+main decides it, and infer.go still has a private type write its
+bounds.* SPEC says "a <code>pub</code> function,
 method or type" states its bounds and "anything else" has them
 inferred; infer.go says a private type writes its bounds. Is
 <code>struct Cache[K, V]</code> with a <code>Map[K, V]</code> field to have `K: hashable</p>
@@ -255,7 +307,8 @@ of the declaration alone; a method that asks more narrows the
 method, as today. (B) A type always writes its bounds.</li>
 </ul>
 </li>
-<li>**<code>numeric</code> and <code>floating</code>**, 85 of std's 108. *Decided (A); a
+<li>**<code>numeric</code> and <code>floating</code>**, 85 of std's 108 (87 of 113 on
+2026-12-21). *Decided (A); a
 constant beside a <code>T</code> in an operator, <code>x * 2</code>, too (Q4b,
 2026-12-14: ok/err constbeside.dx); <code>x / 2</code> on a bare <code>T</code> asks
 <code>numeric</code> alone and divides as each instance does (2026-12-20,
@@ -266,12 +319,15 @@ used as a <code>T</code> (<code>x * 2</code>, <code>0.5 * x</code>) is not a nee
 <code>numeric</code> from an integer literal and <code>floating</code> from a float one?
 (A, recommended) Yes: it is what those 85 functions do. To verify
 on std before the migration, by its put-back list.</li>
-<li><strong>How an inferred bound is shown.</strong> <code>deox doc -all</code> prints private
-functions. (A, recommended) <code>fn twice[T: copyable](x: T)</code> with a
-note line "bounds inferred from the body", the same mark step 10
-uses for an inferred mode. (B) As written, with the inferred
-bounds on a line below.</li>
-<li><strong>The order with step 10.</strong> Both refuse something written that
+<li><strong>How an inferred bound is shown.</strong> *Settled by what was built
+(#1109, part 6): a note beside the signature, "// asks T:
+copyable", and not a bound printed in it, which is nearer (B) than
+(A).* <code>deox doc -all</code> prints private functions. (A, recommended)
+<code>fn twice[T: copyable](x: T)</code> with a note line "bounds inferred
+from the body", the same mark step 10 uses for an inferred mode.
+(B) As written, with the inferred bounds on a line below.</li>
+<li><strong>The order with step 10.</strong> *Moot: step 10 is done, its migration
+and refusal included.* Both refuse something written that
 std still has, and both migrations touch the same files.
 (A, recommended) Step 10's migration and refusal first, since it
 is further along; this step's parts 1, 2 and 6 meanwhile, which
