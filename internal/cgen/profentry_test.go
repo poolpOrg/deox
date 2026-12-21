@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -65,6 +66,29 @@ var a64Seqs = []a64Seq{
 		0xf84107f3, // ldr x19, [sp], #16
 		0xd65f03c0, // ret
 	}, []bool{false, true, true}},
+	{"an epilogue restoring x29 by ldr", []uint32{
+		0xf9400bf3, // ldr x19, [sp, #16]
+		0xf9400bfd, // ldr x29, [sp, #16]
+		0x910183ff, // add sp, sp, #96
+		0xd65f03c0, // ret
+	}, []bool{false, false, true, true}},
+	{"an epilogue restoring x29 and x30 in other pairs", []uint32{
+		0xa9414ffd, // ldp x29, x19, [sp, #16]
+		0xf84107fe, // ldr x30, [sp], #16
+		0xd65f03c0, // ret
+	}, []bool{false, false, true}},
+	{"x29 as an ldp's second register", []uint32{
+		0xa94177f3, // ldp x19, x29, [sp, #16]
+		0xd65f03c0, // ret
+	}, []bool{false, true}},
+	{"single d registers: str d in a prologue, ldr d in an epilogue", []uint32{
+		0xa9bd7bfd, // stp x29, x30, [sp, #-48]!
+		0xfd000be8, // str d8, [sp, #16]
+		0x910003fd, // mov x29, sp
+		0xfd400be8, // ldr d8, [sp, #16]
+		0xa8c37bfd, // ldp x29, x30, [sp], #48
+		0xd65f03c0, // ret
+	}, []bool{true, true, true, false, false, true}},
 	{"the body: stores to sp before a call, and bti j", []uint32{
 		0xd503249f, // bti j
 		0xa90107e0, // stp x0, x1, [sp, #16]
@@ -77,11 +101,14 @@ var a64Seqs = []a64Seq{
 // TestProfEntryArm64 holds dx_a64_frameless_at to each instruction of
 // a64Seqs, on any host: the function reads words, not the machine.
 func TestProfEntryArm64(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guard page is mmap's and mprotect's")
+	}
 	if _, err := exec.LookPath("cc"); err != nil {
 		t.Skip("no C compiler")
 	}
 	var b strings.Builder
-	b.WriteString("#include \"deox.c\"\nint main(void) {\n\tint bad = 0;\n")
+	b.WriteString("#include \"deox.c\"\n#include <sys/mman.h>\n#include <unistd.h>\nint main(void) {\n\tint bad = 0;\n")
 	for i, s := range a64Seqs {
 		if len(s.words) != len(s.want) {
 			t.Fatalf("%s: %d words, %d answers", s.name, len(s.words), len(s.want))
@@ -92,7 +119,9 @@ func TestProfEntryArm64(t *testing.T) {
 		}
 		// Padded with a word that matches no form, as a scan past the
 		// sequence would find the next instruction.
-		fmt.Fprintf(&b, "\tstatic const uint32_t s%d[] = { %s, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u };\n", i, strings.Join(words, ", "))
+		// Aligned so that no sequence, with its padding, crosses a 4 KiB
+		// block, where the scan stops by design.
+		fmt.Fprintf(&b, "\tstatic const uint32_t s%d[] __attribute__((aligned(64))) = { %s, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u, 0x94000000u };\n", i, strings.Join(words, ", "))
 		for j, want := range s.want {
 			v := 0
 			if want {
@@ -101,6 +130,23 @@ func TestProfEntryArm64(t *testing.T) {
 			fmt.Fprintf(&b, "\tif (dx_a64_frameless_at(s%d + %d) != %d) { printf(\"%%s, at %d: want %d\\n\", %q); bad = 1; }\n", i, j, v, j, v, s.name)
 		}
 	}
+	// A prologue whose mov x29, sp is on the next page, which is mapped
+	// with no access: the scan must stop at the end of the block that
+	// holds the instruction it starts on, and not read the next page.
+	b.WriteString(`	long pg = sysconf(_SC_PAGESIZE);
+	uint8_t *two = mmap(NULL, 2 * pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (two == MAP_FAILED) { printf("mmap failed\n"); return 1; }
+	uint32_t *end = (uint32_t *)(two + pg);
+	end[-3] = 0xa9bd7bfdu; /* stp x29, x30, [sp, #-48]! */
+	end[-2] = 0xa90157f6u; /* stp x22, x21, [sp, #16] */
+	end[-1] = 0xa90153f3u; /* stp x19, x20, [sp, #16] */
+	if (mprotect(two + pg, pg, PROT_NONE) != 0) { printf("mprotect failed\n"); return 1; }
+	for (int k = 1; k <= 3; k++)
+		if (dx_a64_frameless_at(end - k)) { printf("at the page's end - %d words: the scan answered past the page\n", k); bad = 1; }
+	/* The same three words with the mov x29 inside the block: true. */
+	static const uint32_t in[] __attribute__((aligned(64))) = { 0xa9bd7bfdu, 0xa90157f6u, 0xa90153f3u, 0x910003fdu };
+	if (!dx_a64_frameless_at(in)) { printf("the prologue inside one block: want 1\n"); bad = 1; }
+`)
 	b.WriteString("\treturn bad;\n}\n")
 	dir := t.TempDir()
 	h, rt := Runtime()
