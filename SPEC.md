@@ -240,11 +240,13 @@ element, a map entry) or an own parameter, `a.next = Some(a)` or
 `t.kids.push(t)` as the last use, since that move closes a cycle with
 no count dropping. Such an object is offered as it is, its count
 unchanged, as is every cycle-capable object inside a moved value that
-holds it. Collection runs when the buffer exceeds a threshold (when a
-move's offer is what passes it, at the end of that statement, once the
-move's store has closed the cycle), traces only from those roots and
-only through cycle-capable objects, so its cost is bounded by the
-candidate subgraph, never the heap. The threshold adapts: it doubles
+holds it, once the value is stored: a collection that runs before the
+store, in the same statement, cannot see the cycle the store closes.
+An offer does not collect; one past the threshold has the collection
+run after the statement.
+Collection runs when the buffer exceeds a threshold, traces only from
+those roots and only through cycle-capable objects, so its cost is
+bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
 collector runs when a task ends.

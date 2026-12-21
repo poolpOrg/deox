@@ -755,13 +755,14 @@ func (g *Gen) genStmt(s ast.Stmt) {
 		g.fn.indent++
 	}
 	g.pushTemps()
-	offered := g.offered
+	moved := g.moved
 	g.genStmt0(s)
 	g.flushTemps()
 	g.popTemps()
-	if g.offered != offered && g.offerDepth == 0 {
-		// Its stores done, a collection an offer asked for may run now
-		// (dx_cbox_poll, #1992).
+	if g.moved != moved && g.offerDepth == 0 {
+		// The statement stored a moved handle and offered it: a
+		// collection the offer asked for runs now, nothing of the
+		// statement left to use the object (dx_cbox_poll, #1992).
 		g.w("dx_cbox_poll();")
 	}
 	if block {
@@ -1128,10 +1129,20 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
 		return
 	}
-	if _, ok := unparen(s.LHS).(*ast.Ident); !ok {
+	// A store into a place, or through a variable that refers to one (a
+	// mut parameter), may close a cycle with a moved handle: the moves
+	// are counted and the place offered once stored (noteMoved, #1992).
+	place := true
+	if id, ok := unparen(s.LHS).(*ast.Ident); ok {
+		v, _ := g.info.Uses[id].(*types.Var)
+		cv := g.fn.vars[v]
+		place = cv != nil && (cv.ptr || !cv.owned)
+	}
+	if place {
 		g.offerDepth++
 		defer func() { g.offerDepth-- }()
 	}
+	moved := g.moved
 	if ix, ok := unparen(s.LHS).(*ast.IndexExpr); ok && g.info.MapStores[ix] != nil {
 		g.genMapStore(ix, s.RHS)
 		return
@@ -1173,6 +1184,9 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 			g.w("%s", g.dropStmt(cv.typ, target))
 		}
 		g.w("%s = %s;", target, rhs)
+		if place && g.moved != moved {
+			g.offerStored(cv.typ, target)
+		}
 		return
 	}
 	if sel := g.bitsSel(s.LHS); sel != nil {
@@ -1219,6 +1233,19 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 		g.w("%s", d)
 	}
 	g.w("*%s = %s;", p, r)
+	if g.moved != moved {
+		g.offerStored(t, "(*"+p+")")
+	}
+}
+
+// offerStored offers the cycle-candidate boxes of the value of type t
+// in place, stored there just now with a handle a variable's last use
+// moved (noteMoved): the cycle it closes, if any, is in place, so the
+// collector may run from here on (dx_cbox_offer, #1992).
+func (g *Gen) offerStored(t types.Type, place string) {
+	if types.CanCycle(t) {
+		g.w("%s(&%s, dx_cbox_offer, NULL);", g.traceFn(t), place)
+	}
 }
 
 // genMapStore emits m[k] = v on a Map: the value, then the key, then
@@ -1231,9 +1258,14 @@ func (g *Gen) genMapStore(ix *ast.IndexExpr, rhs ast.Expr) {
 	}
 	inst := g.methodInstance(mapT, "insert", nil, nil)
 	v, k := g.tmp("r"), g.tmp("k")
+	moved := g.moved
 	g.w("%s %s = %s;", g.cType(mapT.Args[1]), v, g.coerce(g.genExpr(rhs, true), g.typeOf(rhs), mapT.Args[1]))
 	g.w("%s %s = %s;", g.cType(mapT.Args[0]), k, g.genExpr(ix.Index[0], true))
-	g.w("%s(&%s, %s, %s);", inst.name, g.genPlace(ix.X), k, v)
+	callee := inst.name
+	if g.moved != moved {
+		callee = g.offerWrapper(inst, callee)
+	}
+	g.w("%s(&%s, %s, %s);", callee, g.genPlace(ix.X), k, v)
 }
 
 func opOf(k token.Kind) token.Kind {
@@ -3160,28 +3192,22 @@ func (g *Gen) moveWipeTemp(name string, t types.Type) {
 	g.fn.temps = append(g.fn.temps, &cvar{name: name, typ: t, moveWipe: true})
 }
 
-// offerMoved offers to the collector the cycle-candidate boxes a
-// variable holds as its last use moves them into a place that outlives
-// it (dx_cbox_offer): the move carries the counts with it, so no
+// noteMoved counts a move of a cycle-candidate value by a variable's
+// last use while a store into a place, or an own argument, is generated
+// (offerDepth above zero): the move carries the counts with it, so no
 // decrement would ever mark a cycle it closes, `a.next = Some(a)` or
-// `t.kids.push(t)` (#1992). Only two kinds of move can store a handle
-// where its own box reaches it: an assignment into a place, not a plain
-// variable, and an argument to an own parameter, which a callee keeps
-// (offerDepth is above zero for both). A move into a local, a return or
-// a literal stores nothing yet, and is offered when its value is stored
-// or passed on in turn. A value that only contains handles, a struct or
-// an Option of one, offers each, by the type's trace helper, the
-// collector's own walk of its children.
-func (g *Gen) offerMoved(cv *cvar) {
+// `t.kids.push(t)` (#1992). Whatever saw the count rise offers the
+// stored value right after the store (dx_cbox_offer): an assignment into
+// a place traces the place (genAssign), a builtin that keeps an own
+// argument is called through a wrapper that traces what it stored
+// (offerWrapper), and a function of the program's offers in its own
+// stores. A move into a local, a return or a literal stores nothing
+// yet: its value is counted when it is stored or passed on in turn.
+func (g *Gen) noteMoved(cv *cvar) {
 	if cv.typ == nil || !types.CanCycle(cv.typ) || g.offerDepth == 0 {
 		return
 	}
-	v := cv.name
-	if cv.ptr {
-		v = "(*" + cv.name + ")"
-	}
-	g.w("%s(&%s, dx_cbox_offer, NULL);", g.traceFn(cv.typ), v)
-	g.offered++
+	g.moved++
 }
 
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
@@ -3201,7 +3227,7 @@ func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
 		}
 		if consume && cv.owned {
 			g.w("%s = 0;", cv.live)
-			g.offerMoved(cv)
+			g.noteMoved(cv)
 		}
 		if cv.ptr {
 			return "(*" + cv.name + ")"
@@ -4522,6 +4548,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		g.unsupported("call at " + x.At.String())
 		return "0"
 	}
+	moved := g.moved
 	switch ci.Kind {
 	case checker.CallVariant:
 		direct := g.fn != nil && g.fn.directRet == ast.Expr(x)
@@ -4809,6 +4836,11 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 	} else if g.scrubBody(inst) {
 		callee += "_sb" // scrubbed where this function is entered (scrub.go)
 	}
+	if g.moved != moved {
+		// An own argument moved a candidate handle: a builtin that keeps
+		// it offers it once stored (#1992).
+		callee = g.offerWrapper(inst, callee)
+	}
 	if g.resultByPtr(inst) {
 		return g.slotCall(x, inst, callee, args, xlHandle, posts, consume)
 	}
@@ -5057,7 +5089,7 @@ func (g *Gen) callArgs(ci *checker.CallInfo, inst *fnInst, temps bool) []string 
 		case ast.Mut:
 			a, ct = g.genExpr(ci.Args[i], false), g.cType(p.Type)+" *" // &place
 		case ast.Own:
-			g.offerDepth++ // a handle the callee keeps (offerMoved)
+			g.offerDepth++ // a handle the callee keeps (noteMoved)
 			a, ct = g.coerce(g.genExpr(ci.Args[i], true), g.typeOf(ci.Args[i]), p.Type), g.cType(p.Type)
 			g.offerDepth--
 			if g.byPtr(inst, p) {
@@ -6328,15 +6360,24 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	}
 	if lit.Expr != nil {
 		g.at(lit.Expr.Pos())
+		moved := g.moved
 		val := g.coerce(g.genExpr(lit.Expr, true), g.typeOf(lit.Expr), sig.Result)
+		// An expression body is no statement: it polls as genStmt does.
+		poll := func() {
+			if g.moved != moved {
+				g.w("dx_cbox_poll();")
+			}
+		}
 		if sig.Result != nil {
 			tmp := g.tmp("r")
 			g.w("%s %s = %s;", g.cType(sig.Result), tmp, val)
 			g.flushTemps()
 			g.emitCleanups(0)
+			poll()
 			g.ret(tmp)
 		} else {
 			g.flushTemps()
+			poll()
 			g.popScope()
 			g.w("@POP@")
 		}

@@ -562,8 +562,10 @@ static inline bool dx_box_dec(dx_hdr *h) { return dx_dec(h); }
 void dx_cbox_release(dx_hdr *h);
 /* Offer a cycle-candidate box to the collector as a possible root, its
  * count unchanged: a visit function for a type's trace helper, called
- * where a variable's last use moves a handle into a place that outlives
- * it, which no decrement marks (#1992). */
+ * right after a store of a handle a variable's last use moved into a
+ * place that outlives it, which no decrement marks (#1992). It never
+ * collects: past the threshold it asks, and dx_cbox_poll, after the
+ * statement, collects. */
 void dx_cbox_offer(dx_hdr *h, void *ctx);
 void dx_cbox_poll(void);
 void dx_collect_cycles(void);
@@ -578,7 +580,7 @@ typedef struct dx_roots {
 	 * counts, and no collection starts inside it. */
 	bool collecting;
 	/* An offer passed the threshold: the next poll, at the end of a
-	 * statement whose stores are done, collects (dx_cbox_poll, #1992). */
+	 * statement, collects (dx_cbox_poll, #1992). */
 	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);

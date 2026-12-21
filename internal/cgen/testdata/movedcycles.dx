@@ -8,7 +8,8 @@
 // local array that is then stored whole; and a tuple box moved into a
 // struct it holds by value, tuplecycles.dx's shapes with no read after
 // the move (#1981): either field order, through an Option, and a generic
-// struct. Moves into a local, a return or a literal are not offered:
+// struct; and the other builtins that keep an own argument (extend,
+// replace, upsert, push_within). Moves into a local, a return or a literal are not offered:
 // their value is, when it is stored or passed to an own parameter in
 // turn; offerpoll.dx has an offer passing the collector's threshold. runtime.collect_cycles() frees each, its destructor running
 // once, and live_boxes() comes back to where it was, each shape
@@ -149,6 +150,28 @@ fn tuple_generic() {
     t.0.back = Some(t)
 }
 
+fn extended() {
+    let t = shared Tree{ name: "extended", kids: [], index: [string, shared Tree]{} }
+    t.kids.extend([t])
+}
+
+fn replaced() {
+    let a = shared Link{ name: "replaced", next: None }
+    let old = replace(&a.next, Some(a))
+}
+
+fn upserted() {
+    let t = shared Tree{ name: "upserted", kids: [], index: [string, shared Tree]{} }
+    t.index.upsert("self", t, fn(v) { })
+}
+
+fn within() {
+    let t = shared Tree{ name: "within", kids: List[shared Tree].with_capacity(1), index: [string, shared Tree]{} }
+    if let Err(v) = t.kids.push_within(t) {
+        println("refused")
+    }
+}
+
 fn check(name: string, before: int) {
     runtime.collect_cycles()
     println(f"{name}: {runtime.live_boxes() - before} left")
@@ -182,5 +205,13 @@ fn main() {
     check("tuple through an option", before)
     tuple_generic()
     check("tuple, generic", before)
+    extended()
+    check("extended", before)
+    replaced()
+    check("replaced", before)
+    upserted()
+    check("upserted", before)
+    within()
+    check("within", before)
     println("end")
 }

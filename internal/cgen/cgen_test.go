@@ -1145,20 +1145,28 @@ func TestPrograms(t *testing.T) {
 			// with the last handle moved in. The move carried the count,
 			// nothing decremented, and the boxes were never offered: on
 			// main, field, pushed, stored, in a value, branch true and
-			// the four tuple shapes stay.
+			// the four tuple shapes stay. Then the other builtins that
+			// keep an own argument: extend, replace (which leaked under
+			// LLVM, its argument's move not counted), upsert and
+			// push_within.
 			file:    "movedcycles.dx",
 			dir:     "testdata",
-			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\nend\n",
+			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\ndrop tree extended\nextended: 0 left\ndrop link replaced\nreplaced: 0 left\ndrop tree upserted\nupserted: 0 left\ndrop tree within\nwithin: 0 left\nend\n",
 		},
 		{
-			// An offer that passes the collector's threshold asks for a
-			// collection, which runs after its statement, the cycle
-			// closed (#1992, values' review): at a store and at a push,
-			// the 65th box is collected with the other 64, and a loop
-			// closing its cycles only by moves stays bounded.
-			file:    "offerpoll.dx",
+			// A moved handle is offered after its store, so that no
+			// collection before it in the statement can keep the box
+			// out of the buffer, and the collection the offer asks for
+			// runs after the statement, which may still use the object
+			// (#1992, values', asm's and the leader's review): at a
+			// store and at a push the 65th box is collected with the
+			// other 64, a loop closing its cycles only by moves stays
+			// bounded, and collections before the store (an old
+			// value's drop, a right side's, churn's one or several, a
+			// callee's own poll) leak nothing.
+			file:    "offerstore.dx",
 			dir:     "testdata",
-			wantOut: "at the threshold: 64 alive\npast it at a store: 0 alive\nat the threshold: 64 alive\npast it at a push: 0 alive\n20000 cycles closed by moves: at most 64 alive\nend: 0 alive\n",
+			wantOut: "at the threshold: 64 alive\npast it at a store: 0 alive\nat the threshold: 64 alive\npast it at a push: 0 alive\n20000 cycles closed by moves: at most 64 alive\nafter the loop: 0 alive\ndrop held old value\nan old value's drop past it: 1 alive\ndrop held right side\na right side's drop past it: 1 alive\ndrop held churned\na collection in the right side: 1 alive\ndrop held churned twice\ncollections in the right side: 1 alive\ndrop held closed inside\na callee's own offer and poll: 1 alive\ndrop held kept\n",
 		},
 		{
 			// A cycle of tuple boxes alone (#1981): a shared tuple whose
@@ -2624,7 +2632,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
-		{file: "testdata/offerpoll.dx", must: true},
+		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},

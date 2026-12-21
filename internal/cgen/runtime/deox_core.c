@@ -1132,21 +1132,22 @@ static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
 	dx_box_dead(h);
 }
 
-/* A handle moved by its variable's last use, into a field, an element or
- * a call that keeps it, moves its count with it: nothing decrements, so a
- * cycle that move closes, `a.next = Some(a)`, would never be a root. The
- * mover offers the box as a decrement that did not reach zero would; the
- * collector looks at it on its next run, by which time the cycle, if one
- * closed, is in place, and a box still held from outside stays (#1992).
- * The offer never starts that run itself: it is made at the move, before
- * the store that closes the cycle, so a collection from here would see
- * the moved handle as an outside reference, keep the box and unbuffer it,
- * and the store would then close a cycle no one offers again (values'
- * review). Nor may the next offer start it, since a value moved earlier
- * in the same expression may not be stored yet: `t.pair = Some((a, b))`.
- * Past the threshold it asks instead, and the code after each statement
- * that offered polls (dx_cbox_poll), its stores all done; a decrement's
- * threshold check or an explicit collect also serves the request. */
+/* A handle moved by its variable's last use into a place, a field, an
+ * element or a builtin's container, moves its count with it: nothing
+ * decrements, so a cycle that move closes, `a.next = Some(a)`, would
+ * never be a root. The code offers the box as a decrement that did not
+ * reach zero would, right after the store (#1992). Not at the move:
+ * before the store the moved handle counts as a reference from outside,
+ * and a collection the statement ran meanwhile (an offer's, a drop of
+ * the old value, a call in the right side) would keep the box, unbuffer
+ * it, and the store would then close a cycle nothing offers again
+ * (values' and asm's review). Nor does the offer collect: the rest of
+ * the statement may still use the object through an uncounted borrow,
+ * the place it stored into or the hold of a call on a field of it, and
+ * the cycle the store closed is garbage already. Past the threshold it
+ * asks instead, and the code after the statement polls (dx_cbox_poll),
+ * once nothing of the statement is left; a decrement's threshold check
+ * or an explicit collect also serves the request. */
 void dx_cbox_offer(dx_hdr *h, void *ctx) {
 	(void)ctx;
 	if (h->flags & (DX_IMMORTAL | DX_BUFFERED | DX_DEAD | DX_MEMBER)) return;

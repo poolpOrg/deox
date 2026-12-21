@@ -28,12 +28,14 @@ func (e *Error) Error() string { return e.Msg }
 type Gen struct {
 	// offerDepth is above zero while an assignment into a place, not a
 	// plain variable, is generated: a handle a variable's last use moves
-	// there is offered to the collector (offerMoved, #1992).
+	// there is counted (noteMoved, #1992).
 	offerDepth int
-	// offered counts the offers generated so far, so that a statement
-	// that made one ends with a poll for the collection one may have
-	// asked for (dx_cbox_poll, #1992).
-	offered int
+	// moved counts those moves so far: a store or a builtin call that
+	// saw it rise offers what it stored, once stored (#1992).
+	moved int
+	// offerWrappers are the builtin wrappers that offer what the builtin
+	// stored (offerWrapper), by name.
+	offerWrappers map[string]bool
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).

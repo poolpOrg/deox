@@ -1234,9 +1234,11 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 	case p.Mode == ast.Mut:
 		return "ptr " + l.place(stripAnd(e))
 	case !l.isScalar(pt):
+		if p.Mode == ast.Own {
+			l.g.offerDepth++ // a handle the callee keeps (noteMoved)
+		}
 		v := l.expr(e, pt)
 		if p.Mode == ast.Own {
-			l.g.offerDepth++ // a handle the callee keeps (offerMoved)
 			v = l.consumeHeld(l.coerceTo(v, pt, e), e)
 			l.g.offerDepth--
 		} else {
@@ -1244,11 +1246,14 @@ func (l *llGen) bridgeArg(p *types.Param, e ast.Expr) string {
 		}
 		return "ptr " + v.v
 	}
+	own := p.Mode == ast.Own && !isTrivial(pt)
+	if own {
+		l.g.offerDepth++
+	}
 	v := l.expr(e, pt)
-	if p.Mode == ast.Own && !isTrivial(pt) {
+	if own {
 		// A handle is a scalar that is owned all the same: the callee
 		// takes it, and the statement must not drop it as well.
-		l.g.offerDepth++
 		v = l.consumeHeld(v, e)
 		l.g.offerDepth--
 	}
@@ -1681,22 +1686,32 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	case spawnCall != nil:
 		spawnCall()
 	case lit != nil && lit.Expr != nil:
+		moved := l.g.moved
 		v := l.expr(lit.Expr, sig.Result)
+		// An expression body is no statement: it polls as stmt does.
+		poll := func() {
+			if l.g.moved != moved && !l.fn.term {
+				l.poll()
+			}
+		}
 		if sig.Result != nil && !isUnit(sig.Result) && !l.fn.term {
 			if hasAgg {
 				l.storeValue(sig.Result, fn.retOut, v, lit.Expr)
 				l.flushTemps()
 				l.dropAllScopes(0)
+				poll()
 				l.ret("ret void")
 			} else {
 				w := l.widen(l.coerce(v, sig.Result), ret)
 				l.flushTemps()
 				l.dropAllScopes(0)
+				poll()
 				l.ret(fmt.Sprintf("ret %s %s", ret, w))
 			}
 			l.fn.term = true
 		} else {
 			l.flushTemps()
+			poll()
 		}
 	case lit != nil:
 		l.stmts(lit.Body.Stmts)
