@@ -202,7 +202,14 @@ Each is a PR that only accepts what was refused, until the last two.
    rewritten; a receiver type's parameter's goes in a `where` on the
    method. A function made `pub` needs nothing else written: its
    modes and its result are read from its body, which the build
-   checks with its callers. Not built: a quick fix for a `pub`
+   checks with its callers. Nor does it change how it is called: a
+   parameter typed by a type parameter is passed as its bound set
+   says (a `copyable` T is borrowed and copied where the body takes
+   it; without it, the mode is the body's), written or inferred,
+   `pub` or not, and the action writes the set the body gave, so the
+   C the program compiles to is the same before and after it
+   (TestBoundsAction). Adding a `copyable` by hand later would change
+   it. Not built: a quick fix for a `pub`
    function's missing bound, which needs a fix from the checker.
 7. **The migration (14a).** Remove the written marker bounds of the
    150 private functions of std and its tests (the 14a probe on

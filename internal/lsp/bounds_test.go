@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/checker"
 )
 
@@ -97,6 +98,14 @@ func TestBoundsAction(t *testing.T) {
 					t.Errorf("after %q, %s still asks %v", chosen.Title, fn.Decl.Name, info.Asks(fn))
 				}
 			}
+			// The program is the same program: the bounds written are
+			// the set the body gave, and a parameter of a type
+			// parameter is passed as that set says (a copyable T is
+			// borrowed and copied where it is taken), pub or not, so
+			// the C it compiles to does not change.
+			if before, after := emitC(t, path, tc.src), emitC(t, path, fixed); before != after {
+				t.Errorf("after %q the generated C changed (%d bytes, then %d)", chosen.Title, len(before), len(after))
+			}
 			c.finish()
 		})
 	}
@@ -156,4 +165,18 @@ func TestBoundsActionOrder(t *testing.T) {
 		}
 	}
 	c.finish()
+}
+
+// emitC is the C the C backend makes of the program src.
+func emitC(t *testing.T, path, src string) string {
+	t.Helper()
+	info, errs := checker.Check(checker.Config{StdRoot: stdRoot(t)}, path, []byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("%s: %s", path, errs[0].Msg)
+	}
+	c, err := cgen.Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
