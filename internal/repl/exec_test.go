@@ -557,10 +557,14 @@ runtime.live_boxes() - base
 // TestInterfaceCycles collects cycles through an interface value
 // (#2010) in a session: the interface and the struct holding it are
 // defined in one input, the concrete type that closes the cycle in a
-// later one, so the map of what the interface can hold grows after the
-// holder's code was made. Each cycle is collected and its drop runs;
-// the 8 boxes held to the end show a box counted out that was never
-// counted in.
+// later one, so what the interface can hold grows after the holder's
+// code was made, and a holder made before that type existed closes a
+// cycle after: its box kept the layout of its first unit, and a closed
+// map made the holder a candidate only later, which crashed the host
+// on the store (the session's map is open, cgen.GenerateInput). Each
+// cycle is collected and its drop runs, the early one's when the
+// session ends, as for any cycle a session value closes; the 8 boxes
+// held to the end show a box counted out that was never counted in.
 func TestInterfaceCycles(t *testing.T) {
 	slow(t, "cycles through an interface value")
 	t.Parallel()
@@ -572,6 +576,7 @@ struct Tag { n: int }
 let mut ballast = [shared Tag][]
 for i in 0..8 { ballast.push(shared Tag{ n: i }) }
 let base = runtime.live_boxes()
+let early = shared Holder{ name: "early", item: None }
 struct Back { label: string, owner: Option[shared Holder] }
 fn (b: Back) name() -> string => b.label
 fn close(name: string) { let h = shared Holder{ name: name, item: None }; h.item = Some(Back{ label: name, owner: Some(h.copy()) }) }
@@ -586,13 +591,19 @@ kept.name()
 drop(kept)
 runtime.collect_cycles()
 runtime.live_boxes() - base
+early.item = Some(Back{ label: "early", owner: Some(early.copy()) })
+early.name
+match early.item { Some(n) => n.name(), None => "none" }
+runtime.collect_cycles()
+runtime.live_boxes() - base
 ballast.len()
 `
 	out, errs := runSession(t, in)
 	if errs != "" {
 		t.Errorf("errors:\n%s", errs)
 	}
-	want := []string{"drop holder first", "int = 0", "int = 1", `string = "kept"`, "drop holder kept", "int = 0", "int = 8"}
+	// early stays a session value to the end, when its cycle is taken.
+	want := []string{"drop holder first", "int = 1", "int = 2", `string = "kept"`, "drop holder kept", "int = 1", `string = "early"`, `string = "early"`, "int = 1", "int = 8", "drop holder early"}
 	var got []string
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
 		if strings.HasPrefix(l, "drop holder ") || strings.HasPrefix(l, "int = ") || strings.HasPrefix(l, "string = ") {

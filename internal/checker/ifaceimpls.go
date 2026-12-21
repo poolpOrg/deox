@@ -9,9 +9,11 @@ import "github.com/poolpOrg/deox/internal/types"
 // type parameter boxed into an interface counts as each type the
 // parameter is bound to anywhere in the program, by a call or a type's
 // instance: more than the instances that box it, never fewer. Made from
-// the Info as it is, so the REPL, which checks piece by piece, makes one
-// for each piece it generates; it is not recorded, so a body recheck
-// (TestRecheckRecordsTheSame) has nothing more to compare.
+// the Info of a whole checked program, once code generation asks; it is
+// not recorded, so a body recheck (TestRecheckRecordsTheSame) has
+// nothing more to compare. The REPL, whose program grows by input while
+// earlier values stay, does not use it: its map is open
+// (types.OpenIfaceImpls).
 func IfaceImpls(info *Info) *types.IfaceImpls {
 	binds := map[*types.TypeParam]map[types.Type]bool{}
 	bind := func(tp *types.TypeParam, t types.Type) {

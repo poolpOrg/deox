@@ -2496,12 +2496,22 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bo
 				strongRefTargets(a, out, seen, mut, ifaces)
 			}
 		case *Interface:
+			if ifaces.open {
+				if u.Marker == "" {
+					out[anyBox] = true
+				}
+				return
+			}
 			for _, d := range ifaces.of(x) {
 				strongRefTargets(&Ref{Elem: d}, out, seen, mut, ifaces)
 			}
 		}
 	}
 }
+
+// anyBox stands, in an open map's walk, for whatever box an interface
+// value may hold (OpenIfaceImpls): reaching it is reaching a cycle.
+var anyBox = &Named{}
 
 // boxedNamed records as targets, as mutable as mut, the named types t
 // holds by value, through tuples, arrays and the arguments of a generic
@@ -2554,6 +2564,9 @@ func CanCycle(t Type, ifaces *IfaceImpls) bool {
 	}
 	start := map[*Named]bool{}
 	strongRefTargets(t, start, map[walkKey]bool{}, false, ifaces)
+	if start[anyBox] {
+		return true
+	}
 	// The box graph reachable from t, each edge marked mutable or not.
 	visited := map[*Named]bool{}
 	var stack []*Named
@@ -2570,6 +2583,9 @@ func CanCycle(t Type, ifaces *IfaceImpls) bool {
 		visited[n] = true
 		targets := map[*Named]bool{}
 		strongRefTargets(n, targets, map[walkKey]bool{}, false, ifaces)
+		if targets[anyBox] {
+			return true
+		}
 		reach[n] = targets
 		for m := range targets {
 			stack = append(stack, m)
@@ -2720,12 +2736,20 @@ func HasBoxedFields(t Type) bool {
 // included (#2010). Made from a checked program only
 // (checker.IfaceImpls); read by CanCycle.
 type IfaceImpls struct {
-	m map[*Named][]Type
+	m    map[*Named][]Type
+	open bool
 }
 
 // NewIfaceImpls seals m, the concrete types boxed into each interface,
 // keyed by the interface's origin.
 func NewIfaceImpls(m map[*Named][]Type) *IfaceImpls { return &IfaceImpls{m: m} }
+
+// OpenIfaceImpls is the map of a program still being written, the
+// REPL's: a later input may box any type into any interface, and a
+// value an earlier input made keeps the layout its type had then, so
+// the map is sealed at its widest from the first input. Every interface
+// cycles, and so does every type whose boxes reach an interface value.
+func OpenIfaceImpls() *IfaceImpls { return &IfaceImpls{open: true} }
 
 // of is the concrete types boxed into the interface named n.
 func (s *IfaceImpls) of(n *Named) []Type { return s.m[n.Origin()] }
@@ -2734,6 +2758,9 @@ func (s *IfaceImpls) of(n *Named) []Type { return s.m[n.Origin()] }
 // of a cycle: the interface's boxes are then cycle candidates, traced
 // and released through the collector (cgen's cycling interfaces).
 func (s *IfaceImpls) Cycles(iface *Named) bool {
+	if s.open {
+		return true
+	}
 	for _, d := range s.of(iface) {
 		if CanCycle(d, s) {
 			return true

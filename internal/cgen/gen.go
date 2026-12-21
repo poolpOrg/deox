@@ -38,7 +38,8 @@ type Gen struct {
 	offerWrappers map[string]bool
 	// ifaces is the program's map of the concrete types boxed into each
 	// interface (checker.IfaceImpls), made on the first question
-	// canCycle asks, the program checked by then (#2010).
+	// canCycle asks, the program checked by then (#2010); the REPL's is
+	// open (GenerateInput).
 	ifaces *types.IfaceImpls
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
