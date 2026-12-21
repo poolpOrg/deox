@@ -462,11 +462,10 @@ func wasmReady(t *testing.T) {
 func llvmObjdump() string { return llvmTool("llvm-objdump") }
 
 // llvmTool is the LLVM tool called name: on the PATH, unversioned or
-// versioned, or else beside the clang there is, which Debian's and
-// Ubuntu's clang packages keep in /usr/lib/llvm-N/bin and off the PATH
-// (an arm64 runner has llvm-objcopy and llvm-nm only there); "" where
-// none is found. Unlike the host's binutils, each reads every
-// architecture LLVM builds for.
+// versioned, or else beside the clang the driver uses ($DEOX_CLANG,
+// else the PATH's), which Debian's and Ubuntu's clang packages keep in
+// /usr/lib/llvm-N/bin and off the PATH; "" where none is found. Unlike
+// the host's binutils, each reads every architecture LLVM builds for.
 func llvmTool(name string) string {
 	if p, err := exec.LookPath(name); err == nil {
 		return p
@@ -476,7 +475,12 @@ func llvmTool(name string) string {
 			return p
 		}
 	}
-	if out, err := exec.Command("clang", "-print-prog-name="+name).Output(); err == nil {
+	// The clang the driver would use: $DEOX_CLANG, else the PATH's.
+	clang := os.Getenv("DEOX_CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	if out, err := exec.Command(clang, "-print-prog-name="+name).Output(); err == nil {
 		if p := strings.TrimSpace(string(out)); filepath.IsAbs(p) {
 			if _, err := os.Stat(p); err == nil {
 				return p
