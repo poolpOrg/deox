@@ -861,19 +861,28 @@ ct_share() {
 # ct_part K N: TestCtBodies on ct_share K N; the test and each package
 # of the share must have passed.
 ct_part() {
-	local mine tops subs out status=0 p
+	local mine pattern out status=0 p
 	mine=$(ct_share "$1" "$2")
 	if [ -z "$mine" ]; then
 		echo "ct-$1: no package of TestCtBodies in this share: the shares need looking at" >&2
 		return 1
 	fi
 	# go test -run matches a name level by level, split at /: crypto/hpke
-	# is two levels under TestCtBodies, prelude and the fixture one.
-	tops=$(awk -F/ '{ print $1 }' <<< "$mine" | LC_ALL=C sort -u | paste -sd'|')
-	subs=$(awk -F/ 'NF > 1 { print $2 }' <<< "$mine" | LC_ALL=C sort -u | paste -sd'|')
+	# is two levels under TestCtBodies, prelude and the fixture one. The
+	# pattern of each level is the share's names' components at that
+	# level, so a name of another share can match too (crypto/internal/a
+	# here, crypto/b there, crypto/internal/b runs in both): run twice,
+	# never missed. And every share takes gcc and clang at the first
+	# level: TestCtBodies' subtest for a missing compiler, whose skip the
+	# job must refuse (values, #1912), and which does not exist where
+	# both are installed.
+	pattern=$({ printf 'gcc\nclang\n'; cat <<< "$mine"; } | awk -F/ '
+		{ for (i = 1; i <= NF; i++) if (!((i, $i) in seen)) { seen[i, $i] = 1; lv[i] = lv[i] (lv[i] == "" ? "" : "|") $i }
+		  if (NF > n) n = NF }
+		END { p = "^TestCtBodies$"; for (i = 1; i <= n; i++) p = p "/^(" lv[i] ")$"; print p }')
 	echo "ct-$1: $(paste -sd' ' <<< "$mine")" >&2
 	out=$(run_tests "secret-ct-$1" "$skips_cgen" ./internal/cgen -count=1 -timeout 15m \
-		-run "^TestCtBodies\$/^($tops)\$${subs:+/^($subs)\$}" 2>&1 | tee /dev/stderr) || status=1
+		-run "$pattern" 2>&1 | tee /dev/stderr) || status=1
 	frames_run_check "secret-ct-$1" TestCtBodies "$out" || status=1
 	# A subtest's line is indented under its test's.
 	while IFS= read -r p; do
