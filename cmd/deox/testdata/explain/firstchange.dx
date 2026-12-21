@@ -46,9 +46,10 @@ fn into_field() -> int {
     return w.xs.len() + b.len()
 }
 
-// The source is given another buffer before the change, or changes
-// itself first and copies its own away: the buffer is b's alone by then,
-// and nothing is said.
+// The source is given another buffer before the change: the buffer is
+// b's alone by then, and nothing is said. Or it changes itself first,
+// which copies the buffer away from b while b still holds it: said at
+// the source's change, and b's is made in place.
 fn reassigned() -> int {
     let mut a = [1, 2, 3]
     let mut b = a
@@ -65,8 +66,8 @@ fn cleared() -> int {
     return a.len() + b.len()
 }
 
-// The source changed before the copy too: its change after the copy is
-// what lets go, and nothing is said.
+// The source changed before the copy too, which shared nothing yet: its
+// change after the copy is the one that copies, and b's is in place.
 fn changed_again() -> int {
     let mut a = [1, 2, 3]
     a.push(0)
@@ -105,4 +106,74 @@ fn main() {
     let folders = [Folder{ name: "a", kids: [] }]
     println(f"{held()} {read_before()} {moved_on()} {into_field()} {reassigned()} {cleared()} {changed_again()}")
     println(f"{from_param([1])} {handles()} {lent(folders)}")
+}
+
+// The source changes first, while the copy still holds the buffer: the
+// source's change copies it, and the copy keeps the one they shared.
+fn source_first() -> int {
+    let mut a = [1, 2, 3]
+    let b = a
+    a.push(4)
+    a.push(5)
+    return a.len() + b.len()
+}
+
+// The copy's scope ends before the source changes: nothing to copy.
+fn copy_gone() -> int {
+    let mut a = [1, 2, 3]
+    let mut n = 0
+    if a.len() > 0 {
+        let b = a
+        n = b.len()
+    }
+    a.push(4)
+    return a.len() + n
+}
+
+// A copy made by an assignment, then changed.
+fn by_assignment(xs: List[int]) -> int {
+    let mut ys = [0]
+    ys.push(1)
+    ys = xs
+    ys.push(2)
+    return ys.len()
+}
+
+struct Config {
+    name: string
+    items: List[int]
+    tags: List[string]
+    count: int
+}
+
+fn (c: mut Config) touch() {
+    c.count += 1
+}
+
+// A struct copies only the buffer a change writes into: items here, at
+// its first change; count holds none.
+fn struct_field(cfg: Config) -> int {
+    let mut c = cfg
+    c.count = 2
+    c.items.push(1)
+    c.items.push(2)
+    c.tags.push("x")
+    return c.items.len() + c.tags.len() + cfg.items.len()
+}
+
+// A method of the struct may write any of its buffers: nothing more is
+// said of them after it.
+fn struct_method(cfg: Config) -> int {
+    let mut c = cfg
+    c.touch()
+    c.items.push(1)
+    return c.items.len() + cfg.items.len()
+}
+
+// The source's field changes while the copy still holds the struct.
+fn struct_source() -> int {
+    let mut cfg = Config{ name: "a", items: [1], tags: [], count: 0 }
+    let c = cfg
+    cfg.items.push(2)
+    return c.items.len() + cfg.items.len()
 }

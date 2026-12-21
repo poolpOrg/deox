@@ -5938,11 +5938,17 @@ later steps.
   the call. And it lists each function whose result is a part of a
   parameter by its body with nothing written (#608 step 11), hinted
   `borrow` before its result type, the line saying `-> borrow T from
-  p` and the return that decided it. It shows what a `let` decides:
-  the first change of a list, a map, a set or a string copied from
-  a place that still holds it, where its shared buffer is copied
-  whole, hinted `copies` there (a mutable borrow passed on "may"
-  copy it, where the callee first writes); a `let` of a `shared T`
+  p` and the return that decided it. It shows where a buffer a copy
+  shares is copied whole, hinted `copies` there: for a list, a map,
+  a set or a string copied by a `let` or an assignment from a local or
+  a parameter, its first change while its source still holds the
+  buffer, or the source's first change after the copy while the copy
+  still holds it; for a struct, the first change of each of its
+  buffers, by a change of that field (after a method of the struct,
+  which may write any of them, nothing more is said); a mutable
+  borrow passed on "may" copy it, where the callee first writes. A
+  source read through a handle is not followed. It shows what a `let`
+  decides: a `let` of a `shared T`
   taken from another name, hinted `shares`, a copy of the handle that
   reaches the one object; and a `let` of a call's lent result, hinted
   `lent from`, for which no count is taken. Nothing written is shown.
