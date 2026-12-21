@@ -18,8 +18,9 @@ on:
     # (`scripts/test.sh ci-job lint` holds the three to one another).
     paths-ignore:
       - 'docs/**/*.md'
-      # A page a test reads as data (scripts/ci-changes.sh).
+      # Pages a test reads as data (scripts/ci-changes.sh).
       - '!docs/threat-model.md'
+      - '!docs/course/README.md'
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'
@@ -37,8 +38,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - 'docs/**/*.md'
-      # A page a test reads as data (scripts/ci-changes.sh).
+      # Pages a test reads as data (scripts/ci-changes.sh).
       - '!docs/threat-model.md'
+      - '!docs/course/README.md'
       - 'editors/**'
       - 'htdocs/**'
       - 'deploy/**'

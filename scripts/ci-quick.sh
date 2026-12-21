@@ -67,6 +67,123 @@ fi
 changed=$(grep -v '^$' <<< "$changed" || true)
 status=0
 
+# data_reads: the tests that read a file of the repository as data, a
+# file outside their package's directory, a line each: PATTERN PACKAGE
+# TESTS, PATTERN an extended regular expression over the changed path
+# and TESTS the tests' names, joined by |. A change to such a file runs
+# those tests, -short, in the unit shares (data_plan), dealt among them
+# test by test; not the package's whole suite, and never its heavy
+# share (#1951: internal/checker's TestSecretsMLKEM quotes a line of
+# std/crypto/mlkem/mlkem.dx, which a pull request changed, and no
+# pull-request job ran it). The tests that read the whole of std's text
+# (its declarations, doc comments and capabilities) are the first rows:
+# any std .dx can break them. A test that compiles a program against
+# std, as most do, is not here: std is its library, not its data, and
+# the std package changed runs its own tests (unit's deox test). From a
+# go/parser sweep of every _test.go: the os and filepath calls that
+# open a path under std/, docs/, htdocs/ or examples/ or a root .md,
+# and every string literal naming one (a StdRoot option, a root
+# constant); the pull request that added the table lists each site,
+# mapped or left out, and why. data_reads_agree holds each name to a
+# func of its package's tests.
+# Not here, gaps accepted: main runs them. Of internal/checker's,
+# TestStdSortsForNone (the whole of std) takes 131 s -short on a
+# runner, which took a pull request's longest unit share from 146 s to
+# 193 s; TestConcurrent (the examples) 123 s, the share 178 s; and
+# TestRecheckRecordsTheSame is the slow list's, 401 s of work. An
+# examples/ change still runs internal/parser's TestExamples and
+# internal/checker's TestOK (14 s -short on a runner).
+data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
+^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
+^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
+^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
+^std/crypto/mlkem/mlkem\.dx$ ./internal/checker TestSecretsMLKEM
+^std/crypto/mldsa/mldsa\.dx$ ./internal/checker TestSecretsMLDSA
+^std/prelude/prelude\.dx$ ./internal/checker TestConcurrentBasicMethods
+^std/crypto/(mlkem/mlkem|mlkem/lanes|mldsa/mldsa|aesgcm/aesgcm|subtle/subtle)\.dx$ ./internal/cgen TestInstanceOncePerBinding|TestIoErrorPathCopied|TestIsaClasses|TestSecretNoBranch|TestSecretOps|TestSecretScanSeesShallowDeadStack|TestSelectLikeArm64Bare|TestSelectsInOverflowRule
+^std/crypto/internal/aesgcm_hw/hw_amd64\.dx$ ./internal/cgen TestAesGcmWipesAtTheOneReturn
+^std/plot/testdata/ ./internal/cgen TestPlotSvg|TestPlotPng
+^std/unicode/tables\.dx$ ./internal/unicodegen TestCommittedTablesAreCurrent
+^std/[^/]+/[^/]+_wasi\.js$ ./internal/jsstrip TestStripServedFiles
+^std/.+\.js$ ./cmd/deox TestJSImportForms
+^examples/wordcount\.dx$ ./internal/cgen TestWordcount
+^examples/[^/]+\.dx$ ./internal/parser TestExamples
+^examples/ ./internal/checker TestOK
+^README\.md$ ./cmd/deox TestCommandListInSync
+^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
+^docs/course/README\.md$ ./cmd/deox TestGradeAClass'
+
+# data_plan: plan's lines for the tests data_reads names for the changed
+# files, this share's of them (every N-th, from the K-th), less those of
+# a package go_pkgs runs whole.
+data_plan() {
+	local re pkg tests own k=1 n=1
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	own=$(go_pkgs)
+	while read -r re pkg tests; do
+		[ -n "$re" ] || continue
+		grep -qE -- "$re" <<< "$changed" || continue
+		grep -qxF -- "$pkg" <<< "$own" && continue
+		tr '|' '\n' <<< "$tests" | sed "s|^|$pkg |"
+	done <<< "$data_reads" | sort -u | awk -v k="$k" -v n="$n" 'NR % n == k % n' |
+		awk '{ t[$1] = ($1 in t) ? t[$1] "|" $2 : $2 } END { for (p in t) printf "%s\037%s\037\037\n", p, t[p] }' | sort
+}
+
+# data_sites: FILE DECLARATION for each top-level declaration of a
+# tracked _test.go that holds a string literal naming a root outside
+# its package (scripts/ci-data-sites.txt's), the scan of each line's
+# quotes keeping raw strings apart.
+# shellcheck disable=SC2016,SC2317 # awk's program, in single quotes; called from data_reads_agree
+data_sites() {
+	git ls-files -- '*_test.go' ':!:.claude/**' | xargs awk '
+		FNR == 1 { decl = ""; raw = 0 }
+		!raw && /^func / { d = $0; sub(/^func (\([^)]*\) )?/, "", d); sub(/[\[(].*/, "", d); decl = d }
+		!raw && /^(var|const) [A-Za-z_]/ { decl = "var " $2 }
+		/"[^"]*\.\.\/(std|examples|docs|htdocs|bench|tools)[\/"]|"\.\.\/[^"]*\.md"/ { if (decl != "") print FILENAME " " decl }
+		{
+			s = raw ? 2 : 0
+			for (i = 1; i <= length($0); i++) {
+				c = substr($0, i, 1)
+				if (s == 2) { if (c == "`") s = 0; continue }
+				if (s == 1) { if (c == "\\") i++; else if (c == "\"") s = 0; continue }
+				if (s == 3) { if (c == "\\") i++; else if (c == "\x27") s = 0; continue }
+				if (c == "/" && substr($0, i + 1, 1) == "/") break
+				if (c == "`") s = 2; else if (c == "\"") s = 1; else if (c == "\x27") s = 3
+			}
+			raw = (s == 2)
+		}
+	' | sort -u
+}
+
+# data_reads_agree: each test data_reads names is a func of its
+# package's _test.go files (a renamed test would leave its row running
+# nothing: go test -run ends "no tests to run" and passes); and every
+# test declaration that names a root of the tree is in
+# scripts/ci-data-sites.txt, classified, and every one listed there
+# still does, so the table cannot fall behind the tests. A data test
+# there is one data_reads names.
+# shellcheck disable=SC2317 # called through run, from lint
+data_reads_agree() {
+	local re pkg tests t bad=0 listed found
+	while read -r re pkg tests; do
+		[ -n "$re" ] || continue
+		for t in ${tests//|/ }; do
+			grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "data_reads: $pkg has no test $t" >&2; bad=1; }
+		done
+	done <<< "$data_reads"
+	listed=$(grep -v '^#' scripts/ci-data-sites.txt | awk '{ $1 = ""; sub(/^ /, ""); print }' | sort -u)
+	found=$(data_sites)
+	comm -13 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: not listed (data, library or left?): /' | grep . >&2 && bad=1
+	comm -23 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: names no root any more: /' | grep . >&2 && bad=1
+	tests=$(awk '{ print $3 }' <<< "$data_reads" | tr '|' '\n' | tr -d "'")
+	awk '$1 == "data" && $3 ~ /^Test/ { print $3 }' scripts/ci-data-sites.txt | grep -vxF "$tests" |
+		sed 's/^/scripts\/ci-data-sites.txt: a data test data_reads does not name: /' | grep . >&2 && bad=1
+	return "$bad"
+}
+
 # The Go packages whose files changed, as ./dir; all of them when the
 # module did. The runtime's C is internal/cgen's (it embeds it), and the
 # root package (TestMarkdownMentions, the at-words of every .md) and
@@ -82,11 +199,11 @@ go_pkgs() {
 		echo .
 		echo ./internal/lists
 		grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/cgen
-		# docs/threat-model.md runs ci.yml, not prose.yml (ci-changes.sh's
-		# patterns): the packages prose.yml would have run on it, which
-		# read it (internal/doc's timing-test coverage) or check it as a
-		# page (internal/tutorial).
-		if grep -qx 'docs/threat-model.md' <<< "$changed"; then
+		# docs/threat-model.md and docs/course/README.md run ci.yml, not
+		# prose.yml (ci-changes.sh's patterns): the packages prose.yml
+		# would have run on them, which read them (internal/doc's
+		# timing-test coverage) or check them as pages (internal/tutorial).
+		if grep -qxE 'docs/(threat-model|course/README)\.md' <<< "$changed"; then
 			echo ./internal/doc
 			echo ./internal/tutorial
 		fi
@@ -389,6 +506,7 @@ lint() {
 	if grep -q '^scripts/' <<< "$changed"; then
 		run scripts/test.sh dry-run
 	fi
+	run data_reads_agree
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 	if [ -n "$go" ]; then
 		echo "+ gofmt -l (the changed Go files)" >&2
@@ -449,6 +567,7 @@ plan() {
 		fi
 		printf '%s\037%s\037%s\037%s\n' "$p" "$mine" "$theirs" "$s"
 	done
+	data_plan
 }
 
 # edited_plan: plan's lines for the packages whose edited tests this
