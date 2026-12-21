@@ -273,6 +273,9 @@ testdata_readers() {
 	local f base own tf lines t pkg
 	own=$(unit_pkgs)
 	grep -E '/testdata/' <<< "$changed" | grep -v '^std/' | while read -r f; do
+		# A deleted file has no reader left to run (its case goes with
+		# it, in a test file the change edits).
+		[ -e "$f" ] || continue
 		base=$(basename "$f")
 		# The name as a string's end ("testdata/x.dx", "x.dx"), or its
 		# stem alone as a string ("x": acvp_test.go's drivers, joined to
@@ -301,7 +304,8 @@ testdata_readers() {
 
 # testdata_runs: this share's testdata readers (every N-th, from the
 # K-th), run -short by name: a package's whole readers in one go test,
-# each by_file test with the changed files' subtests in one of its own.
+# each by_file test with the changed files' subtests in one of its own
+# (a file listed twice is the subtests x.dx#01, x.dx#02: those too).
 # Each named test must run (go_test_expect).
 testdata_runs() {
 	local k=1 n=1 pkg t whole subs esc mine
@@ -322,8 +326,10 @@ testdata_runs() {
 		while read -r t; do
 			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u | paste -sd'|')
 			esc=${subs//./\\.}
-			go_test_expect=$t
-			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)\$"
+			# Each file's own subtest must pass (its #NN twins run too):
+			# a case whose name drifts from its file fails here.
+			go_test_expect=$(tr '|' '\n' <<< "$subs" | sed "s|^|$t/|" | paste -sd' ')
+			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)(#[0-9]+)?\$"
 			go_test_expect=
 		done < <(awk -v p="$pkg" '$1 == p && NF == 3 { print $2 }' <<< "$mine" | sort -u)
 	done < <(awk '{ print $1 }' <<< "$mine" | sort -u)
@@ -514,11 +520,14 @@ go_test() {
 	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
-	# that matches nothing ends "ok … [no tests to run]".
-	local t
+	# that matches nothing ends "ok … [no tests to run]". A name may be a
+	# subtest's, T/S, whose line go test indents (testdata_runs: a parent
+	# whose subtest pattern matches nothing passes having run nothing).
+	local t q
 	for t in ${go_test_expect:-}; do
-		grep -q -- "^--- PASS: $t " "$log" && continue
-		grep -q -- "^--- SKIP: $t " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$t: " <<< "$skipped")" && continue
+		q=${t//./\\.}
+		grep -qE -- "^ *--- PASS: $q " "$log" && continue
+		grep -qE -- "^ *--- SKIP: $q " "$log" && grep -qE -- "$allow" <<< "$(grep -E -- "^$q: " <<< "$skipped")" && continue
 		echo "$t did not pass here: it failed, skipped, or did not run" >&2
 		status=1
 	done
