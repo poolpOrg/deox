@@ -93,8 +93,10 @@ func TestFrameRecordsAttribute(t *testing.T) {
 // once, into outer, as TestPanicTrace allows; outer and what called it
 // are the frames the trace cannot lose.
 func TestPanicTraceMusl(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("musl-gcc is tested on linux/amd64")
+	// musl-gcc wraps the host's own gcc: it builds for this machine's
+	// architecture, linux-musl/amd64 or linux-musl/arm64.
+	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
+		t.Skip("musl-gcc is tested on linux/amd64 and linux/arm64: untested on this host")
 	}
 	if _, err := exec.LookPath("musl-gcc"); err != nil {
 		t.Skip("no musl-gcc")
@@ -106,7 +108,7 @@ func TestPanicTraceMusl(t *testing.T) {
 	cache := sharedCache(t)
 	for _, backend := range backends {
 		bin := filepath.Join(t.TempDir(), "prog")
-		if out, err := deox(t, cache, []string{"CC=musl-gcc"}, "build", "-backend="+backend, "-target", "linux-musl/amd64", "-o", bin, "testdata/debug.dx"); err != nil {
+		if out, err := deox(t, cache, []string{"CC=musl-gcc"}, "build", "-backend="+backend, "-target", "linux-musl/"+runtime.GOARCH, "-o", bin, "testdata/debug.dx"); err != nil {
 			t.Fatalf("%s backend: %v\n%s", backend, err, out)
 		}
 		for mode, frames := range map[string][]string{

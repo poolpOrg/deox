@@ -264,7 +264,12 @@ what of it is still in use); `deox prof FILE` prints either, and `go
 tool pprof FILE` reads them too, since they are pprof's format with the
 names already in them. A build with `-profile` (or `-g`) records whole
 stacks; a plain release build on x86-64 records the function each
-sample was in. `runtime.start_cpu_profile` and `stop_cpu_profile`
+sample was in. A `-profile` build also turns shrink-wrapping off
+(gcc's `-fno-shrink-wrap`, LLVM's option for clang and the IR unit), so
+that a function makes its frame record on entry, on every path through
+it; until #1953 (2026-12-21) a loop whose only call was a panic on a
+cold path could run without one, and its samples skipped the caller
+(seen with gcc on arm64; gcc and clang do the same on x86-64). `runtime.start_cpu_profile` and `stop_cpu_profile`
 profile a window of a long run. When a program hangs, `kill -QUIT` it:
 it prints every task, what each waits on and its stack, and carries on
 (`DEOX_TASKDUMP=0` gives SIGQUIT back its usual meaning).

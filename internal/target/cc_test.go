@@ -55,6 +55,31 @@ func TestSimdFlags(t *testing.T) {
 	}
 }
 
+// TestOutlineAtomics: arm64 code built without glibc has its atomics
+// inline, -mno-outline-atomics, in the C flags and so in the LLVM
+// unit's -m flags: libgcc's outline helpers ask glibc's __getauxval
+// for the CPU's features (#1930 for none/arm64, #1960 for musl). A
+// glibc build keeps them, and other architectures have no such flag.
+func TestOutlineAtomics(t *testing.T) {
+	for target, want := range map[string]bool{
+		"linux-musl/arm64": true,
+		"none/arm64":       true,
+		"linux/arm64":      false,
+		"linux-musl/amd64": false,
+		"linux/amd64":      false,
+	} {
+		tg, err := Parse(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, flags := range map[string][]string{"CFlags": tg.CFlags(), "ArchFlags": tg.ArchFlags()} {
+			if got := slices.Contains(flags, "-mno-outline-atomics"); got != want {
+				t.Errorf("%s %s has -mno-outline-atomics: %v, want %v", target, name, got, want)
+			}
+		}
+	}
+}
+
 // TestOpenBSDFlags checks that nothing deox gives the compiler or the
 // linker for OpenBSD turns off what OpenBSD enforces: -z nobtcfi lifts
 // the landing pads' enforcement, -z wxneeded W^X, -z execstack the

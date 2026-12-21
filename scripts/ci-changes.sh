@@ -54,9 +54,11 @@ set -uo pipefail
 # internal/cgen's TestCtBodies takes its timing tests' rows from its
 # tables, so an edit there runs ci.yml (and its secret exception), not
 # prose.yml; the ! takes it back from docs/**/*.md, as a workflow's
-# filter does.
+# filter does. So is docs/course/README.md: cmd/deox's TestGradeAClass
+# runs the command it gives (ci-quick.sh's data_reads).
 patterns='docs/**/*.md
 !docs/threat-model.md
+!docs/course/README.md
 editors/**
 htdocs/**
 deploy/**

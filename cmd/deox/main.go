@@ -218,6 +218,24 @@ var debugFlags = []string{"-g", "-O0", "-fno-omit-frame-pointer", "-DDX_FRAME_PO
 // still names the function each sample was in, and nothing above it.
 var profileFlags = []string{"-fno-omit-frame-pointer", "-mno-omit-leaf-frame-pointer", "-DDX_FRAME_POINTERS"}
 
+// noShrinkWrap is what a -profile build gives the compiler of its C
+// units, clang or not, and of its IR unit (clang), so that a function
+// makes its frame record on entry, on every path through it. Left to
+// shrink-wrapping, gcc and clang both move the record into the paths
+// that call: a function whose loop calls nothing but a panic on
+// overflow made its record on that path alone, the loop ran with the
+// frame pointer its caller's, and every sample in it skipped the caller
+// (#1953, gcc on arm64). gcc 16 and clang 23 do the same on x86-64,
+// and clang on riscv64; a loop that needs a callee-saved register keeps
+// the record ahead of it, which is why x86-64 passed. clang refuses
+// gcc's flag and takes LLVM's option instead.
+func noShrinkWrap(clang bool) []string {
+	if clang {
+		return []string{"-mllvm", "-enable-shrink-wrap=false"}
+	}
+	return []string{"-fno-shrink-wrap"}
+}
+
 // noFoldFlag keeps two functions whose code is the same apart. GCC
 // folds them at -O2 (identical code folding, -fipa-icf): one body is
 // kept and both names point at it, so a panic's trace, a task dump and
@@ -304,6 +322,9 @@ func buildMode(cmd, flag string) (string, error) {
 // one run to the next. Otherwise build writes out and returns it.
 func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFlags) string {
 	buildPath = name
+	// -profile itself, before a target that keeps frame pointers in every
+	// release build sets profile below.
+	profileAsked := profile
 	if library {
 		libraryRefusal(cov != nil || profile)
 	}
@@ -486,6 +507,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 			if f != "-mno-omit-leaf-frame-pointer" || tc.target.Arch != "riscv64" {
 				cflags = append(cflags, f)
 			}
+		}
+		if profileAsked {
+			cflags = append(cflags, noShrinkWrap(isClang(tc, cacheDir()))...)
 		}
 	}
 	if !debug && !fast && len(tc.cc) > 0 && foldsFunctions(tc.cc) {
@@ -717,6 +741,9 @@ func build(name, out string, src []byte, debug, profile, fast bool, cov *coverFl
 				irLevel = "-O0"
 			}
 			irFlags := append(append([]string{irLevel}, sectionFlags...), tc.target.ArchFlags()...)
+			if profileAsked && !debug {
+				irFlags = append(irFlags, noShrinkWrap(true)...)
+			}
 			if cpuLevel != "" {
 				irFlags = append(irFlags, "-march="+cpuLevel)
 			}
@@ -1272,8 +1299,16 @@ func ccIsClang(cc []string, cache string) bool {
 // the C compiler's target, which the IR's clang has in tc.ir.
 func unitBitcode(tc toolchain, flags []string, dir, cache, h, c string) string {
 	// GCC's flag that keeps functions apart is not clang's, which folds
-	// none (noFoldFlag).
-	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noFoldFlag })
+	// none (noFoldFlag); and gcc's that keeps a frame record on every
+	// path is LLVM's option for clang (noShrinkWrap), which refuses
+	// gcc's: left in, the unit's bitcode failed to build, and the
+	// program was quietly built without it.
+	gccNoShrink := noShrinkWrap(false)[0]
+	shrink := slices.Contains(flags, gccNoShrink)
+	flags = slices.DeleteFunc(slices.Clone(flags), func(f string) bool { return f == noFoldFlag || f == gccNoShrink })
+	if shrink {
+		flags = append(flags, noShrinkWrap(true)...)
+	}
 	args := append(append(append([]string{}, tc.ir[1:]...), flags...), "-emit-llvm")
 	bc := filepath.Join(cache, "obj", objectKey(tc.target, tc.ir[0], args, h, c)+".bc")
 	if _, err := os.Stat(bc); err == nil {

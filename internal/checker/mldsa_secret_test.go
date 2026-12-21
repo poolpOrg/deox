@@ -20,26 +20,27 @@ func TestSecretsMLDSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name, old, new, want string
+		name string
+		m    funcMutation
+		want string
 	}{
-		{"as written", "", "", ""},
+		{"as written", funcMutation{}, ""},
+		// high_bits's whole body, whatever it is today, becomes a
+		// division by 2 γ2: the case needs of it only its parameters.
 		{"decompose by division",
-			"        return (u32.wrapping_add(u32.wrapping_mul(a, 1025), 1 << 21) >> 22) & 15\n",
-			"        return (u32.wrapping_add(r, gamma2 - 1) / (2 * gamma2)) & 15\n",
+			funcMutation{header: "fn high_bits(", new: "    return (u32.wrapping_add(r, gamma2 - 1) / (2 * gamma2)) & 15\n"},
 			"u32.wrapping_add(r, gamma2 - 1) / (2 * gamma2) divides a secret, and a division takes a time that depends on its operands on most processors, which is how KyberSlash read keys; a division by a constant power of two is a shift and its remainder a mask, and anything else is computed by multiplication"},
+		// Within sign_mu alone, the decision to keep a candidate becomes
+		// a branch on the mask of its checks.
 		{"acceptance by a branch",
-			"        if accepted(bad == 0) {\n",
-			"        if bad == 0 {\n",
+			funcMutation{header: "fn (sk: Sk[K, L]) sign_mu(", old: "        if accepted(bad == 0) {\n", new: "        if bad == 0 {\n"},
 			"if takes a bool, and bad == 0 is a Secret[u32]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(bad == 0) != 0, where the outcome is public"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			text := string(src)
-			if tc.old != "" {
-				if strings.Count(text, tc.old) != 1 {
-					t.Fatalf("mldsa.dx no longer holds, once, the line this case changes:\n%s", tc.old)
-				}
-				text = strings.Replace(text, tc.old, tc.new, 1)
+			if tc.m.header != "" {
+				text = mutateFunc(t, "mldsa.dx", text, tc.m)
 			}
 			// The package's directory, with this file in place of
 			// mldsa.dx: checked as the standard library's, which may
