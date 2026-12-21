@@ -2179,9 +2179,10 @@ the rules constant-time code is written by (docs/secrets.md):
   statement's operands, and a function in assembly has none); the
   standard library's are not, being reviewed and held by their
   packages' frame and timing tests, not by the checker. Which are the
-  standard library's is decided by where the file lies, under the
-  library's root that the compiler is given, both read with their
-  symbolic links resolved, not by how its package path is spelled.
+  standard library's is decided by where the file's directory lies,
+  under the library's root that the compiler is given, both read with
+  their symbolic links resolved, not by how its package path is
+  spelled.
   What fixed arrays of secrets, `@c` structs with `@secret` fields,
   borrowed slices and pointers to secrets become at the boundary is
   being decided (#1793); until then they cross as their declaration
