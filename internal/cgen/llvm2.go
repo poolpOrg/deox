@@ -2762,6 +2762,9 @@ func (l *llGen) eqBridge(t types.Type) string {
 // backends).
 func (l *llGen) callResult(x ast.Node, ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
 	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
+		// Unreachable today: a call through a bound is made in a generic
+		// instance, which an LLVM build compiles through a C bridge, and
+		// the C backend's copy is the one taken (own.go, asm's review).
 		l.noteOwn(x, "result-lies", "copied", rt)
 		cp := l.allocaFor(rt, "lcopy")
 		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(rt), cp, out)
