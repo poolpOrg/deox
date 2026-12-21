@@ -840,7 +840,7 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 // one line per class: its calls kept, its mean and standard deviation
 // in the cycle counter's ticks and in nanoseconds, and, for zeros and
 // the fixed pattern, how far its mean is from the random bytes', in
-// percent. Nothing when the binary printed none.
+// ticks and in percent. Nothing when the binary printed none.
 func ctStats(stdout string) []string {
 	type class struct {
 		name        string
@@ -868,7 +868,9 @@ func ctStats(stdout string) []string {
 			line += fmt.Sprintf(" (mean %.1f ns, sd %.1f ns)", c.mean/perNs, c.sd/perNs)
 		}
 		if c.name != "random" && random > 0 {
-			line += fmt.Sprintf(", %+.2f%% against random", (c.mean-random)/random*100)
+			// The effects worth sizing are thousandths of a percent:
+			// the difference in ticks, and the percent to four places.
+			line += fmt.Sprintf(", %+.1f ticks (%+.4f%%) against random", c.mean-random, (c.mean-random)/random*100)
 		}
 		lines = append(lines, line)
 	}

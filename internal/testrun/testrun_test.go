@@ -380,7 +380,7 @@ func TestCtTest(t *testing.T) {
 				t.Errorf("%s: %d lines of the class %s under DEOX_CT_STATS, want 4:\n%s", backend, n, strings.TrimSpace(class), out.String())
 			}
 		}
-		if n := strings.Count(out.String(), "% against random"); n != 8 {
+		if n := strings.Count(out.String(), "%) against random"); n != 8 {
 			t.Errorf("%s: %d classes measured against random bytes, want 8:\n%s", backend, n, out.String())
 		}
 	}

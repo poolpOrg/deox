@@ -346,18 +346,19 @@ prints, under each test's line, each class's calls kept and the mean
 and standard deviation of its times, in the cycle counter's ticks and
 in nanoseconds (the counter's rate taken over the run by the monotonic
 clock), and how far the mean of zeros and of the fixed pattern is from
-the random bytes', in percent: the size of an effect, beside its |t|.
-The means are of the calls kept below the cut-off, and each time
-includes the reading of the counter, so the percent is of the measured
-call, a little smaller than the function's own. The counter runs at a
-constant rate, not the core's clock (`rdtsc`'s invariant counter on
-amd64, the generic timer on arm64), so its ticks are the same unit
-from call to call, and the nanoseconds are the figure to compare
-between machines. A pass is evidence on this machine, not a proof, and
-a noisy machine fails tests that would pass on a quiet one, which is
-why `-ct` is asked for and not run by default. Without it, `deox test`
-calls each `@ct_test` function once per class as a plain test, as a
-`@fuzz` function runs over its corpus.
+the random bytes', in ticks and in percent to four places, since the
+effects worth sizing can be thousandths of a percent: the size of an
+effect, beside its |t|. The means are of the calls kept below the
+cut-off, and each time includes the reading of the counter, so the
+percent is of the measured call, a little smaller than the function's
+own. The counter runs at a constant rate, not the core's clock
+(`rdtsc`'s invariant counter on amd64, the generic timer on arm64), so
+its ticks are the same unit from call to call, and the nanoseconds are
+the figure to compare between machines. A pass is evidence on this
+machine, not a proof, and a noisy machine fails tests that would pass
+on a quiet one, which is why `-ct` is asked for and not run by
+default. Without it, `deox test` calls each `@ct_test` function once
+per class as a plain test, as a `@fuzz` function runs over its corpus.
 
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and
