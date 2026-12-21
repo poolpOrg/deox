@@ -840,37 +840,46 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 // one line per class: its calls kept, its mean and standard deviation
 // in the cycle counter's ticks and in nanoseconds, and, for zeros and
 // the fixed pattern, how far its mean is from the random bytes', in
-// ticks and in percent. Nothing when the binary printed none.
+// ticks and in percent, each with its nominal 95% interval. Nothing
+// when the binary printed none.
 func ctStats(stdout string) []string {
 	type class struct {
-		name        string
-		n, mean, sd float64
+		name             string
+		n, mean, sd, cut float64
 	}
 	var classes []class
 	perNs := 0.0
 	for _, line := range strings.Split(stdout, "\n") {
 		var c class
-		if n, _ := fmt.Sscanf(line, "class %s %g %g %g", &c.name, &c.n, &c.mean, &c.sd); n == 4 {
+		// The fifth field, the fraction cut, is newer than the four.
+		if n, _ := fmt.Sscanf(line, "class %s %g %g %g %g", &c.name, &c.n, &c.mean, &c.sd, &c.cut); n >= 4 {
 			classes = append(classes, c)
 		}
 		fmt.Sscanf(line, "ticks_per_ns %g", &perNs)
 	}
 	random := -1.0
+	var rnd class
 	for _, c := range classes {
-		if c.name == "random" {
-			random = c.mean
+		if c.name == "random" && c.n > 0 {
+			random, rnd = c.mean, c
 		}
 	}
 	var lines []string
 	for _, c := range classes {
-		line := fmt.Sprintf("%-6s %.0f calls, mean %.1f ticks, sd %.1f", c.name, c.n, c.mean, c.sd)
+		line := fmt.Sprintf("%-6s %.0f calls (%.1f%% cut), mean %.1f ticks, sd %.1f", c.name, c.n, c.cut*100, c.mean, c.sd)
 		if perNs > 0 {
 			line += fmt.Sprintf(" (mean %.1f ns, sd %.1f ns)", c.mean/perNs, c.sd/perNs)
 		}
-		if c.name != "random" && random > 0 {
+		if c.name != "random" && random > 0 && c.n > 0 {
 			// The effects worth sizing are thousandths of a percent:
-			// the difference in ticks, and the percent to four places.
-			line += fmt.Sprintf(", %+.1f ticks (%+.4f%%) against random", c.mean-random, (c.mean-random)/random*100)
+			// the difference in ticks, and the percent to four places,
+			// each with the half-width of its 95% interval, 1.96 times
+			// Welch's standard error. Nominal: the calls of one run are
+			// not independent, so the interval is narrower than the
+			// spread of the difference from run to run.
+			d := c.mean - random
+			hw := 1.96 * math.Sqrt(c.sd*c.sd/c.n+rnd.sd*rnd.sd/rnd.n)
+			line += fmt.Sprintf(", %+.1f ±%.1f ticks (%+.4f%% ±%.4f%%) against random", d, hw, d/random*100, hw/random*100)
 		}
 		lines = append(lines, line)
 	}
