@@ -1,6 +1,6 @@
-// A copy that a change in the same loop forces costs everything the
-// value holds on every turn: deox explain says so, and where it does
-// not happen, says nothing more.
+// A copy that a change in the same loop forces costs, every turn, a
+// copy of the buffers the change writes into: deox explain says so,
+// and where it does not happen, says nothing more.
 
 struct Node {
     kids: List[int]
