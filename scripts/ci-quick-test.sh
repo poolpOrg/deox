@@ -184,12 +184,15 @@ fi
 # On the tree: every package internal/testrun's needsLibrary lists with
 # a library of link_skip (gpu, tensor/device, quantum/device for vulkan)
 # is skipped where it does not link, so the two lists cannot drift.
-for lib in $(awk '{ print $1 }' <<< "$link_skip"); do
-	for pkg in $(grep -ohE '"[a-z0-9/]+": *\{[^}]*"'"$lib"'"' internal/testrun/testrun_test.go | sed -E 's/^"([^"]+)".*/\1/'); do
+# shellcheck disable=SC2154 # link_skip is set by the eval of ci-quick.sh's lines above
+while read -r lib _; do
+	[ -n "$lib" ] || continue
+	while read -r pkg; do
+		[ -n "$pkg" ] || continue
 		CC="$tmp/cc/cc" link_skipped "std/$pkg" > /dev/null ||
 			{ echo "FAIL: needsLibrary lists std/$pkg with $lib, and link_skipped does not skip it" >&2; status=1; }
-	done
-done
+	done < <(grep -ohE '"[a-z0-9/]+": *\{[^}]*"'"$lib"'"' internal/testrun/testrun_test.go | sed -E 's/^"([^"]+)".*/\1/')
+done <<< "$link_skip"
 if why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/sql"); then
 	echo "FAIL: a package linking sqlite3, which is not on link_skip, was skipped: $why" >&2
 	status=1
