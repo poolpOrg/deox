@@ -434,9 +434,13 @@ By promise, the timing tests in the table. Beyond them, by kind:
   every other verdict of that shape in std: AES-CBC's padding check,
   RFC 5649's unwrap check, HPKE's P-256 key check, and ML-DSA's key
   check and acceptance. `subtle.equal`, which every `hmac.equal`
-  reaches, tests its joined difference in a function no compiler
-  inlines (`none_differ`) instead. A barrier there holds a secret,
-  which makes `equal` scrub its stack on every call, and that cost
+  reaches, was not split on any build: with its verdict written as
+  before, at 16 and 32 bytes inlined into a consumer that branches on
+  it, all 8 builds make one test. As a precaution its joined
+  difference is now tested in `none_differ`, a `@noinline` function, and
+  `TestSecretNoBranch` holds that the consumers call it and that it is
+  one test. The barrier was not used there because it holds a secret,
+  which makes `equal` scrub its stack on every call: that cost
   ChaCha20-Poly1305's open 3 to 4%.
 - **AES-GCM's key material below a call (#1520), closed.**
   Measured from a caller that holds the cipher in a `sync.Frozen`, as
