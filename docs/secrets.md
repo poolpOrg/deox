@@ -419,10 +419,12 @@ own 90th percentile of the first ten thousand calls, never on the
 ticks', and instructions are not cut. The cycles' fraction cut is read
 by the same rule as the ticks', for each quantity on its own: on
 2026-12-21 the cycles' cut dropped 29.6% of one test's calls where the
-ticks' dropped 0.3% (a synthetic multiply chain, under gcc), so a
-cycles reading with a large fraction cut is to be read again, not
-trusted, whatever the ticks' says. The reads are outside the ticks'
-fenced reads, the same work for every class, but they change what the
+ticks' dropped 0.3% (a synthetic multiply chain, under gcc), and the
+ticks' 0.3% is itself far from a tenth, the other way, so by the same
+rule that reading drifted too: a reading of either quantity whose
+fraction cut is far from a tenth is to be read again, not trusted,
+whatever the other's says. The reads are outside the ticks' fenced
+reads, the same work for every class, but they change what the
 processor holds around each call, so a tick reading taken with the
 mode on is not to be pooled with one taken without it. The mode is
 Linux on x86-64 only; elsewhere, where the kernel refuses the events
