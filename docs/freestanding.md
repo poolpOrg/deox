@@ -66,10 +66,12 @@ As built (`target.FreestandingFlags`), `-mno-red-zone` is x86-64's
 alone, and `-mgeneral-regs-only` is the host's to add through
 `$DEOX_CFLAGS` (below, "Decided").
 
-On arm64, `-mno-outline-atomics` as well: the runtime's atomics, a
-shared count's increment and decrement and the mark of a dead box, are
-the ARMv8.0-A exclusives (`ldxr`/`stxr` and their acquire and release
-forms, `ldaxrh`/`stlxrh` for the 16-bit flags) and `ldar`, inline.
+On arm64, `-mno-outline-atomics` as well: the runtime's read-modify-writes,
+a shared count's increment and decrement, the mark of a dead box and the
+runtime's own counters (`dx_live_boxes`, `dx_drop_grew`), and a
+program's `atomic` calls, are the ARMv8.0-A exclusives (`ldxr`/`stxr`
+and their acquire and release forms, `ldaxrh`/`stlxrh` for the 16-bit
+flags), inline; ordered loads and stores are `ldar` and `stlr`.
 Every arm64 core has those, LSE or not. Without the flag, gcc on an
 arm64 Linux machine, and clang there when it finds the machine's
 libgcc, call libgcc's outline helpers instead (`__aarch64_ldadd8_acq_rel`
@@ -81,12 +83,16 @@ machine called them; one built on another machine, by clang for
 backend's IR unit gets the flag with the other `-m` flags
 (`target.ArchFlags`). Three things follow for a host:
 
-- The exclusives need Normal, cacheable memory: before its MMU is on,
-  an EL1 kernel's data accesses are Device memory, where an exclusive
-  may fault. A host calls deox code that shares a count only once its
-  memory is Normal; the helpers' own fallback had the same need.
-- A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`
-  through `$DEOX_CFLAGS`, and the same atomics are `ldadd` and `ldset`.
+- The exclusives need Normal, cacheable memory, and Inner Shareable
+  where more than one core shares the count: before its MMU is on, an
+  EL1 kernel's data accesses are Device memory, where an exclusive may
+  fault or never succeed. A host calls deox code that shares a count
+  only once its memory is that; the helpers' own fallback had the same
+  need.
+- A host whose cores all have LSE (ARMv8.1-A) adds `-march=armv8.1-a`,
+  or the `-mcpu` of such a core, through `$DEOX_CFLAGS`, which reaches
+  the C units and the IR unit, and the same atomics are `ldadd` and
+  `ldset`.
 - The flag is gcc's since 10 and clang's since 12. An older compiler
   refuses it, and the build stops and says so
   (`TestOldCompilerOutlineAtomics`).
