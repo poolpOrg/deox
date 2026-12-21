@@ -64,7 +64,10 @@
 // key is one; in `pack_hint`, the hint of a signature that was kept, as
 // it is packed; in `reveal`, the rest of the signature, the seed and
 // the key's bytes where they leave as strings; and in `verify_mu`,
-// verification's answer.
+// verification's answer. `accepted` and `consistent` pass their mask
+// through `subtle.barrier` before they declassify it: the barrier
+// computes nothing on the secret, and only keeps a compiler from
+// testing the mask in parts (#1916).
 //
 // A private key keeps its vectors in `List`s, which are wiped when
 // they are dropped, and does not keep the matrix Â, which is expanded
