@@ -205,6 +205,7 @@ library internal/cgen/operands_test.go TestOperandsEvaluated
 library internal/cgen/optniche_test.go TestOptionNicheHandles
 library internal/cgen/order_test.go TestEvalOrderCompilers
 library internal/cgen/orfallback_test.go TestOrFallbackDropped
+library internal/cgen/own_test.go TestOwnershipAgrees
 data internal/cgen/ownbuiltins_test.go TestOwnBuiltinsClassified
 library internal/cgen/padasm_test.go TestPadAsmAssembles
 library internal/cgen/padmigrate_test.go TestPadMigration
