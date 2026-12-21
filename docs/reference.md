@@ -195,7 +195,9 @@ The rules the program above follows:
 The keywords are `fn let mut pub if else for while loop match return
 break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or in as with where true false nil`, and `var` is
-reserved. These are keywords only where a declaration or clause expects
+reserved. `weak` is still reserved: a program that writes it is refused,
+with the edit `deox fix` makes (`shared`, `ref`, or the handle itself),
+until the keyword is removed (#608 step 12). These are keywords only where a declaration or clause expects
 them, and names elsewhere: `type struct enum interface import unit
 const from link borrow`.
 
