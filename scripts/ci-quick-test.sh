@@ -208,19 +208,29 @@ td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
 # A change to the runtime's C tests internal/testrun too (#2016's task
 # size), in the unit shares, beside internal/cgen.
-td_check '. ./internal/cgen ./internal/lists ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
+td_check '. ./internal/cgen ./internal/lists ./internal/repl ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
 # And runs TestConnectionLifetimeFrames, slow-listed and skipped under
 # -short, whole as an edited test (runtime_edited): the runtime layout
 # reader the -short run leaves out; a test file's change does not.
-td_check TestConnectionLifetimeFrames runtime_edited_testrun internal/cgen/runtime/deox_tasks.c
+td_check 'TestConnectionLifetimeFrames TestDeepDrops TestDropPanics' runtime_edited_testrun internal/cgen/runtime/deox_tasks.c
 td_check '' runtime_edited_testrun internal/testrun/x_test.go
-# And cmd/deox's TestCycleDropPhases (the cycle collector's drop
-# phases), alone: cmd/deox is not otherwise tested, unless the change
+# And cmd/deox's runtime readers (the collector's drop phases, TSan,
+# allocation failure, the debuggers' task table, the task dump), alone: cmd/deox is not otherwise tested, unless the change
 # touches its Go too.
-td_check TestCycleDropPhases runtime_edited_cmd internal/cgen/runtime/deox_cycle.c
+td_check 'TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' runtime_edited_cmd internal/cgen/runtime/deox_cycle.c
 td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
+# Each name runtime_edited gives is a test of its package: a rename
+# would drop it from the plan without a word (edited_plan keeps only
+# what go test -list knows).
+for pkg in internal/testrun cmd/deox; do
+	# shellcheck disable=SC2034 # changed is read by the function eval'd from ci-quick.sh
+	names=$(changed=internal/cgen/runtime/deox.c; eval "$(sed -n '/^runtime_edited()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited "$pkg")
+	for t in $names; do
+		grep -qE "^func $t\(" "$pkg"/*_test.go || { echo "FAIL: runtime_edited names $t, no test of $pkg" >&2; status=1; }
+	done
+done
 # A testdata file's readers by name: a slow-list reader of by_file as
 # the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
 # 975 s and 402 s whole), another slow-list reader whole (acvp.dx's
