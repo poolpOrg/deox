@@ -1266,6 +1266,12 @@ static DX_COLLECT_TLS dx_hdr **dx_held;
 static DX_COLLECT_TLS dx_size dx_nheld, dx_cheld;
 static DX_COLLECT_TLS dx_hdr **dx_white;
 static DX_COLLECT_TLS dx_size dx_nwhite, dx_cwhite;
+/* How many members the thread's last collection found: none means it ran
+ * no destructor (dx_collect_members, a task's end, #2045). Set at the
+ * collection's very end, so that the caller reads it on its own thread. */
+static DX_COLLECT_TLS dx_size dx_last_members;
+
+dx_size dx_collect_members(void) { return dx_last_members; }
 
 static void dx_scan(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_GRAY)) return;
@@ -1459,6 +1465,9 @@ DX_COLLECT_FN {
 		freed++;
 	}
 	t->collecting = false;
+	/* Set last, on the thread that returns: a member's drop may have
+	 * suspended the task and resumed it on another worker. */
+	dx_last_members = n;
 	/* The members' list is freed: kept for the next collection, a
 	 * thread's static would be lost when the thread ends (dx_held). */
 	free(w);
