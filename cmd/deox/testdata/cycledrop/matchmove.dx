@@ -1,0 +1,48 @@
+// asm's shape for #2009: a match binding into a box's list, across a
+// statement that moves the box's last handle into the box. The checker
+// has the subject copied (the arm moves t), so the binding owns a copy;
+// the LLVM backend took the call's temporary as the subject and left
+// the binding pointing into the list, which the collection the move
+// asks for then freed: a heap use after free there.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct T {
+    name: string
+    items: List[string]
+    me: Option[shared T]
+}
+
+fn (t: own T) drop() => println(f"drop {t.name}")
+
+fn closed_by_store() {
+    let n = shared Node{ next: None }
+    n.next = Some(n)
+}
+
+fn pattern() {
+    let t = shared T{ name: "pattern", items: [
+        f"pattern first, a heap string long enough",
+        f"pattern second, a heap string long enough",
+    ], me: None }
+    match t.items.get(1) {
+        Some(x) => {
+            for _ in 0..64 {
+                closed_by_store()
+            }
+            t.me = Some(t)
+            println(f"read: {x}")
+        }
+        None    => { }
+    }
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    pattern()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}

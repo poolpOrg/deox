@@ -87,6 +87,13 @@ type Info struct {
 	PatConsts map[*ast.VariantPat]ast.Expr
 	// Closures describes every function literal.
 	Closures map[*ast.FuncLit]*ClosureInfo
+	// TupleViews are the tuple literals written as a match subject that
+	// are a view of borrows (tupleLit): each element stays where it is,
+	// dropped by its owner. One the checker also copies (ValueCopies), a
+	// subject read through a shared T, is laid down as such a view and
+	// then copied, the copy owned; Borrowed is not kept on it, since
+	// what is matched is the copy (#2013).
+	TupleViews map[*ast.TupleLit]bool
 	// InPlace are the lets whose value both backends bind where it lies,
 	// with no copy (#1775, #1776), as far as that does not depend on an
 	// instance; the type's triviality and size, which may, are the
@@ -656,6 +663,7 @@ func newInfo() *Info {
 		FirstChange:    map[*types.Var]Change{},
 		Changes:        map[*types.Var]map[Change]bool{},
 		InPlace:        map[*ast.BindPat]InPlace{},
+		TupleViews:     map[*ast.TupleLit]bool{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},

@@ -4344,9 +4344,11 @@ func (g *Gen) genTupleLit(x *ast.TupleLit, consume bool) string {
 		return "(dx_unit_){ 0 }"
 	}
 	var parts []string
-	if g.info.Borrowed[x] {
+	if g.info.Borrowed[x] || g.info.TupleViews[x] {
 		// A match subject made of borrows: the bits of each element,
-		// which stays where it is and is dropped by its owner.
+		// which stays where it is and is dropped by its owner. One the
+		// checker copies, read through a shared T, is laid down so and
+		// then copied (genExpr's value copy), the copy owned (#2013).
 		for i, v := range g.inOrder(x.Elems, func(i int) string { return g.genExpr(x.Elems[i], false) }) {
 			parts = append(parts, fmt.Sprintf("._%d = %s", i, v))
 		}

@@ -1190,6 +1190,20 @@ func TestPrograms(t *testing.T) {
 			wantOut: "node and holder\na function bound in its own environment\ndrop stem first\na tuple behind a ref and a shared\ndrop twig first\nthe same, the shared field first\ndrop loop l\na struct that reaches itself through a tuple\nalive before the collection: 9\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\ndrop leaf l\ndrop bud b\ndrop stem second\ndrop twig second\nalive after: 0\nend\n",
 		},
 		{
+			// A value lent through a shared handle, taken apart by a
+			// pattern (#2013): match, if let and while let over l.get(i),
+			// a let ... or return, a tuple subject, a struct, an enum and
+			// a Result field, each element dropped once, by its owner;
+			// the tuple on a plain struct and a local list; and a tuple
+			// subject whose list is cleared while its binding is bound,
+			// which reads its own copy. Under
+			// AddressSanitizer the LLVM backend freed the element twice
+			// for a call's subject, and both freed it for the tuple.
+			file:    "lentmatch.dx",
+			dir:     "testdata",
+			wantOut: "read match_get second, a heap string long enough\ndrop match_get\nread if_let_get first, a heap string long enough\ndrop if_let_get\nread while_let_get first, a heap string long enough\nread while_let_get second, a heap string long enough\ndrop while_let_get\nread let_or_get second, a heap string long enough\ndrop let_or_get\nread tuple_subject first, a heap string long enough\ndrop tuple_subject\nread struct_field pair a, a heap string long enough struct_field pair b, a heap string long enough\ndrop struct_field\nread enum_field payload a, a heap string long enough\ndrop enum_field\nread result_field result ok, a heap string long enough\ndrop result_field\nread 1 plain, a heap string long enough\nread 1 local, a heap string long enough\nread changed_inside first, a heap string long enough after the list was cleared\ndrop changed_inside\nend\n",
+		},
+		{
 			// A shared T copied where it is taken, as a value is (#608
 			// step 12, part 2): a let, a field, elements, a return, a
 			// capture, an argument kept, a loop, a struct holding one;
@@ -2631,6 +2645,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
+		{file: "testdata/lentmatch.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},

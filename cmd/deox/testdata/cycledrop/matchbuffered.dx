@@ -1,0 +1,49 @@
+// The rename lane's variant of asm's shape for #2014 (#2013): a match
+// binding into a box's list, across the arm's move of the box's last
+// handle into the box, with the box buffered earlier by a dropped copy
+// and churn's decrements starting the collection inside the arm. The
+// subject is a copy (the checker's, through a shared handle), so the
+// binding owns its own; the LLVM backend took the list's element and
+// read it after the collection had freed the box.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct T {
+    name: string
+    items: List[string]
+    me: Option[shared T]
+}
+
+fn (t: own T) drop() => println(f"drop {t.name}")
+
+fn churn(n: int) -> int {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        let q = p.copy()
+    }
+    return 0
+}
+
+fn pattern() {
+    let t = shared T{ name: "pattern", items: [f"pattern first, a heap string long enough", f"pattern second, a heap string long enough"], me: None }
+    let c = t.copy()
+    drop(c)
+    match t.items.get(1) {
+        Some(x) => {
+            t.me = Some(t)
+            let k = churn(200)
+            println(f"pattern read: {x}")
+        }
+        None => {}
+    }
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    pattern()
+    runtime.collect_cycles()
+    println(f"b: {runtime.live_boxes() - before}")
+}

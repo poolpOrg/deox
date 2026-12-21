@@ -1,0 +1,43 @@
+// asm's shape for #2009: an element lent from a box, read after the
+// statement that moves the box's last handle into the box. The checker
+// makes the let a copy of its own (SPEC 2.9: a move of t disturbs what
+// it lends), so the read is of the copy, after the collector has taken
+// the cycle and run its drop.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct T {
+    name: string
+    items: List[string]
+    me: Option[shared T]
+}
+
+fn (t: own T) drop() => println(f"drop {t.name}")
+
+fn closed_by_store() {
+    let n = shared Node{ next: None }
+    n.next = Some(n)
+}
+
+fn lent() {
+    let t = shared T{ name: "lent", items: [
+        f"lent first, a heap string long enough",
+        f"lent second, a heap string long enough",
+    ], me: None }
+    let first = t.items.get(0) or return
+    for _ in 0..64 {
+        closed_by_store()
+    }
+    t.me = Some(t)
+    println(f"read: {first}")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    lent()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
