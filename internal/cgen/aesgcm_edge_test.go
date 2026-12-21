@@ -140,6 +140,8 @@ func TestAesGcmTailEdge(t *testing.T) {
 			plant.Env = append(os.Environ(), "EDGE_PLANT=1")
 			if out, err := plant.CombinedOutput(); err == nil {
 				t.Errorf("the planted read past the page did not fault: %q", out)
+			} else if !faulted(err) {
+				t.Errorf("the planted read past the page ended, but not by a fault: %v %q", err, out)
 			}
 			if !avx {
 				return
