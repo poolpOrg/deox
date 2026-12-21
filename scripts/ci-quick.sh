@@ -251,6 +251,84 @@ unit_pkgs() {
 	} | sort -u
 }
 
+# by_file: the tests that run each of their programs as a subtest named
+# for the program's file (t.Run(tc.file) or its base name), a line each:
+# PACKAGE TEST. A testdata file's reader on the slow list runs as that
+# one subtest (testdata_readers), seconds, not the whole test (TestPrograms
+# 975 s, TestLLVMBackend 402 s on main's CI).
+by_file='./internal/cgen TestPrograms
+./internal/cgen TestLLVMBackend'
+
+# testdata_readers: the tests that read a testdata file the change
+# touches (outside std), a line each: PACKAGE TEST [SUBTEST], for the
+# unit shares to run by name (testdata_runs). The readers are the Test
+# funcs of any package's _test.go that name the file (its base name, or
+# its stem as a string) in a line of their own or of a helper of their
+# file (scripts/ciedited);
+# those a unit share already runs (not on the slow list, of a package in
+# unit_pkgs) are left out. A slow-list reader of by_file runs as the
+# file's subtest; another slow-list reader runs whole. internal/cgen's
+# TestPrograms, for one, reads internal/checker/testdata/ok's programs.
+testdata_readers() {
+	local f base own tf lines t pkg
+	own=$(unit_pkgs)
+	grep -E '/testdata/' <<< "$changed" | grep -v '^std/' | while read -r f; do
+		base=$(basename "$f")
+		# The name as a string's end ("testdata/x.dx", "x.dx"), or its
+		# stem alone as a string ("x": acvp_test.go's drivers, joined to
+		# "testdata/" and ".dx" where they run).
+		{
+			git grep -nF -- "$base\"" -- '*_test.go' ':!:.claude/**'
+			git grep -nF -- "\"${base%.*}\"" -- '*_test.go' ':!:.claude/**'
+		} 2> /dev/null | awk -F: '{ l[$1] = l[$1] " " $2 } END { for (f in l) print f l[f] }' |
+			while read -r tf lines; do
+				pkg=./$(dirname "$tf")
+				# shellcheck disable=SC2086 # one word a line number
+				go run ./scripts/ciedited "$tf" $lines < /dev/null 2> /dev/null | while read -r t; do
+					if awk -v p="${pkg#./}" -v t="$t" '$1 == p && $2 == t { f = 1 } END { exit !f }' scripts/ci-slow-tests.txt; then
+						if grep -qxF "$pkg $t" <<< "$by_file"; then
+							echo "$pkg $t $base"
+						else
+							echo "$pkg $t"
+						fi
+					elif ! grep -qxF -- "$pkg" <<< "$own"; then
+						echo "$pkg $t"
+					fi
+				done
+			done
+	done | sort -u
+}
+
+# testdata_runs: this share's testdata readers (every N-th, from the
+# K-th), run -short by name: a package's whole readers in one go test,
+# each by_file test with the changed files' subtests in one of its own.
+# Each named test must run (go_test_expect).
+testdata_runs() {
+	local k=1 n=1 pkg t whole subs esc mine
+	[ "$arm64" = 0 ] || return 0
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	mine=$(testdata_readers | awk -v k="$k" -v n="$n" '{ key = $1 " " $2 } !(key in seen) { seen[key] = ++i } seen[key] % n == k % n')
+	[ -n "$mine" ] || return 0
+	for pkg in $(awk '{ print $1 }' <<< "$mine" | sort -u); do
+		whole=$(awk -v p="$pkg" '$1 == p && NF == 2 { print $2 }' <<< "$mine" | sort -u | paste -sd'|')
+		if [ -n "$whole" ]; then
+			go_test_expect=${whole//|/ }
+			go_test "a testdata file's readers, -short" . "$pkg" -short -timeout 10m -run "^($whole)\$"
+			go_test_expect=
+		fi
+		for t in $(awk -v p="$pkg" '$1 == p && NF == 3 { print $2 }' <<< "$mine" | sort -u); do
+			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u)
+			esc=$(sed 's/\./\\./g' <<< "$subs" | paste -sd'|')
+			go_test_expect=$t
+			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)\$"
+			go_test_expect=
+		done
+	done
+}
+
 # package_of PATH: the nearest directory at or above PATH with .dx
 # files (scripts/ci-asan-pr.sh's).
 package_of() {
@@ -890,6 +968,10 @@ unit() {
 			go_test_expect='' go_test_wrap=''
 		fi
 	done < <(plan)
+	# The tests that read a testdata file the change touches, by name
+	# (testdata_readers): the slow-list ones a share skips, and those of
+	# a package the unit shares do not test.
+	testdata_runs
 	if [ "$fresh" = 1 ] && [ -f "$edited_state/failed" ]; then
 		echo "an edited test failed in the edited part's run (above, in its step)" >&2
 		status=1
