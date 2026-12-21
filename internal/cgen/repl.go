@@ -37,6 +37,13 @@ type REPL struct {
 func GenerateInput(info *checker.Info, r REPL) (string, error) {
 	g := newGen(info)
 	g.repl = &r
+	// A later input may box anything into an interface, and the values
+	// of earlier ones stay: the session's map is the widest one, set
+	// before anything is generated (#2010).
+	if g.ifaces != nil {
+		panic("cgen: the interface map was read before the REPL's was set")
+	}
+	g.ifaces = types.OpenIfaceImpls()
 	g.pre.WriteString("typedef struct dx_unit_ { char _; } dx_unit_;\n")
 	inst := g.instance(r.Input, nil)
 	// Every function of the session is in every unit, so that loading

@@ -1096,6 +1096,10 @@ uintptr_t dx_live_boxes;
 
 void dx_box_dead(dx_hdr *h) {
 	dx_box_live_dec();
+	dx_box_dead_raw(h);
+}
+
+void dx_box_dead_raw(dx_hdr *h) {
 	if (!(h->flags & (DX_SHARED | DX_BUFFERED))) {
 		/* Owned by this task: nobody else can be looking at the
 		 * header, so no atomics on the way out. */
@@ -1107,6 +1111,12 @@ void dx_box_dead(dx_hdr *h) {
 }
 
 static inline const dx_box_desc *dx_desc(dx_hdr *h) { return ((dx_cbox *)h)->desc; }
+
+/* A candidate's end: an interface value's box was never counted in. */
+static void dx_cbox_dead(dx_hdr *h) {
+	if (dx_desc(h)->uncounted) dx_box_dead_raw(h);
+	else dx_box_dead(h);
+}
 
 static void dx_roots_push(dx_roots *t, dx_hdr *h) {
 	if (t->nroots == t->croots) {
@@ -1133,7 +1143,7 @@ static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
 	} else {
 		dx_desc(h)->drop(h);
 	}
-	dx_box_dead(h);
+	dx_cbox_dead(h);
 }
 
 /* A handle moved by its variable's last use into a place, a field, an
@@ -1192,6 +1202,20 @@ void dx_cbox_release(dx_hdr *h) {
 	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
 }
 
+/* What a candidate interface box's method table does once a generic
+ * release has counted it to zero (dx_dec, then the table's drop): the
+ * box's last release, as dx_cbox_release's own, unless the collection
+ * now taking its cycle apart counted it, a member, whose fields it
+ * releases itself (#2010). */
+void dx_cbox_zero(dx_hdr *h) {
+	if (h->flags & DX_MEMBER) return;
+#ifdef DX_DROP_LOW
+	DX_DROP_JOB(dx_cbox_finish, h, 0, 0);
+#else
+	dx_cbox_finish(h, 0, 0);
+#endif
+}
+
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
  * task's roots. Children are the candidate boxes directly reachable from
  * a value; non-candidate references are ordinary resources of the value. */
@@ -1242,6 +1266,12 @@ static DX_COLLECT_TLS dx_hdr **dx_held;
 static DX_COLLECT_TLS dx_size dx_nheld, dx_cheld;
 static DX_COLLECT_TLS dx_hdr **dx_white;
 static DX_COLLECT_TLS dx_size dx_nwhite, dx_cwhite;
+/* How many members the thread's last collection found: none means it ran
+ * no destructor (dx_collect_members, a task's end, #2045). Set at the
+ * collection's very end, so that the caller reads it on its own thread. */
+static DX_COLLECT_TLS dx_size dx_last_members;
+
+dx_size dx_collect_members(void) { return dx_last_members; }
 
 static void dx_scan(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_GRAY)) return;
@@ -1431,10 +1461,13 @@ DX_COLLECT_FN {
 		if (!(h->flags & DX_MEMBER)) continue;
 		h->flags &= ~DX_MEMBER;
 		h->count = 0;
-		dx_box_dead(h);
+		dx_cbox_dead(h);
 		freed++;
 	}
 	t->collecting = false;
+	/* Set last, on the thread that returns: a member's drop may have
+	 * suspended the task and resumed it on another worker. */
+	dx_last_members = n;
 	/* The members' list is freed: kept for the next collection, a
 	 * thread's static would be lost when the thread ends (dx_held). */
 	free(w);

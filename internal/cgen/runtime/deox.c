@@ -2269,12 +2269,52 @@ static void dx_unwind(void) {
 	}
 }
 
+/* The most collections a task's end runs (#2045). Each collection's
+ * members' drops may close cycles of their own, which only this task
+ * can collect: the end collects again until no root is left. With
+ * every frame of the task returned no hold keeps a box, so each round
+ * frees what it finds or scans it live; only destructors that close a
+ * new cycle every time keep it going, and past this many collections
+ * that is a fault of the program, a trap. SPEC §2.4 names the number. */
+#define DX_END_COLLECTIONS 1000
+#define DX_END_STR_(n) #n
+#define DX_END_STR(n) DX_END_STR_(n)
+
+/* The rounds end when no root is left, or after a round that found no
+ * member: it ran no destructor, so nothing new can have come, and what
+ * is left is held or kept, as one collection leaves it (rename's review:
+ * a hold a frame still has, or a collection in progress, never empties
+ * the roots). Neither happens at a task's end today, tried for real
+ * (cmd/deox/testdata/cycledrop): every frame of the task has returned,
+ * and a guest call's exit reaches nothing beyond its frames but
+ * package-level values, where a shared handle is refused (SPEC §6.3,
+ * checker testdata err/globalshare.dx; guestend.dx); and a task's end is
+ * its own top frame, never inside its own collection, the collecting
+ * flag being the task's (dropwaits.dx: a drop that waits for a task's
+ * end). The stop keeps the trap for destructors that do keep closing
+ * cycles (endtrap.dx; endnotrap.dx stops at exactly 1000). */
+static void dx_collect_rounds(dx_roots *r) {
+	if (r->collecting) return;
+	for (int i = 0; r->nroots > 0; i++) {
+		/* Trapped before the next collection: no more destructors run. */
+		if (i == DX_END_COLLECTIONS) dx_panic_cstr("a task's end: its destructors kept closing cycles after " DX_END_STR(DX_END_COLLECTIONS) " collections");
+		dx_collect_cycles();
+		if (dx_collect_members() == 0) break;
+	}
+}
+
+/* t is the running task. Most tasks end with no root: one load. */
+static inline void dx_collect_at_end(dx_task *t) {
+	if (t->gc.nroots > 0) dx_collect_rounds(&t->gc);
+}
+
 static void dx_task_entry(void) {
 	dx_task *t = dx_current();
 	dx_san_in_task(t);
 	t->fn(t->arg);
-	/* Whatever cycles the task left behind are its own to collect. */
-	if (t->gc.nroots > 0) dx_collect_cycles();
+	/* Whatever cycles the task left behind are its own to collect, with
+	 * those their destructors close in turn. */
+	dx_collect_at_end(t);
 	t->state = DX_FINISHED;
 	dx_san_to_worker(t, true);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
@@ -2467,11 +2507,17 @@ static void dx_task_closure_run(void *p) {
 	free(p);
 	s.f.fn(s.f.env);
 	dx_task *t = dx_current();
-	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_collect_at_end(t);
 	dx_scope *scope = t->scope;
 	t->cleaning_captures = true;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
+	/* What the captures' drops left, in turn. The task is counted out
+	 * of its group or scope only after: a wait that returns has seen
+	 * every destructor of the task run (#2045), and a task one of them
+	 * starts in the same group or scope is counted before this one
+	 * goes. */
+	dx_collect_at_end(t);
 	t->scope = NULL;
 	t->cleaning_captures = false;
 	dx_scope_drop(scope);
@@ -2771,7 +2817,7 @@ static void dx_guest_call(void (*fn)(void *), void *arg) {
 	void *top = (void *)(((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15);
 	dx_vg_enter_stack(top);
 	DX_CALL_ON_STACK(top, fn, arg, t->stack, t->stack_size);
-	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_collect_at_end(t);
 	dx_cur_worker = NULL;
 	t->sys_sp = saved_sp;
 }
@@ -9410,6 +9456,8 @@ static void dx_gpu_inv_main(void *p) {
 	dx_gpu_group *g = inv->g;
 	dx_current()->gpu = g;
 	inv->fn(inv->env);
+	/* Collected before the invocation is counted out (#2045). */
+	dx_collect_at_end(dx_current());
 	dx_current()->gpu = NULL;
 	pthread_mutex_lock(&g->mu);
 	g->alive--;
@@ -10132,11 +10180,23 @@ static const char *dx_prof_asm(uintptr_t pc) {
 	return NULL;
 }
 
+/* A walk of a task's stack from outside its frames: the deadlock
+ * reporter's and the profiler's. It reads the words of other functions'
+ * live frames, the parts AddressSanitizer poisons between a frame's
+ * locals among them (the redzones), which no instrumented read may
+ * touch (#2053). Each such function checks its own bound, the task's
+ * stack [lo, hi) with hi below the task pointer at its top, and reads
+ * nothing outside it, so it is not instrumented: what it reads is the
+ * task's memory, only not that frame's to read. */
+#define DX_STACK_WALK __attribute__((no_sanitize("address")))
+
 /* Follows frame records upward from fp, reading only inside [lo, hi),
  * and appends the callers' addresses, each one byte inside its call
  * instruction. A frame that kept no frame pointer ends the walk or
- * yields an address that names nothing. Async-signal-safe. */
-static int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
+ * yields an address that names nothing: a frame pointer register that
+ * held something else may point at a redzone (DX_STACK_WALK).
+ * Async-signal-safe. */
+static DX_STACK_WALK int dx_prof_chain(uintptr_t fp, uintptr_t lo, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	if (hi < 2 * sizeof(uintptr_t)) return n;
 	fp = DX_FP_RECORD(fp);
 	while (n < max) {
@@ -11428,7 +11488,11 @@ static bool dx_dump_after_call(uintptr_t v) {
 	return false;
 }
 
-static int dx_dump_scan(uintptr_t sp, uintptr_t hi, uintptr_t *pcs, int n, int max) {
+/* Reads the words of [align8(sp), hi), a task's stack from its stack
+ * pointer to the task pointer at its top, which the callers check sp
+ * against first (dx_dump_parked: lo <= sp <= hi - 8; dx_dump_one: lo
+ * <= dump_sp < hi): every frame's, redzones and all (DX_STACK_WALK). */
+static DX_STACK_WALK int dx_dump_scan(uintptr_t sp, uintptr_t hi, uintptr_t *pcs, int n, int max) {
 	sp = (sp + 7) & ~(uintptr_t)7;
 	/* The scan reads words no frame has written yet, on purpose, and
 	 * what it finds decides what is printed: under memcheck that is a

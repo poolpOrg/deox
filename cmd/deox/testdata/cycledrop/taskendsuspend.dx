@@ -1,0 +1,85 @@
+// asm's shapes for #2045: a scope task that fails (returns Err) with a
+// chain of cycles three deep left at its end, and group tasks whose end
+// drops suspend, one sending on a channel and one sleeping. A task's
+// end collects until no cycle is left and is counted out after, so the
+// scope's wait returns the error only after "drop fails 3", and each
+// group's wait after its third drop. Before, the third cycle was never
+// collected: the failing scope left live 2, and the third send never
+// came (a deadlock, the receive below now bounded so that it fails fast).
+import "runtime"
+import "task"
+import "time"
+
+struct Q {
+    next: Option[shared Q]
+}
+
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+    out: Option[chan string]
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1, c.out)
+    }
+    match c.out {
+        Some(ch) => ch <- f"{c.name} {c.depth}"
+        None     => time.sleep(time.millisecond)
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int, out: Option[chan string]) {
+    let c = shared C{ name: name, depth: depth, me: None, out: out }
+    c.me = Some(c.copy())
+}
+
+struct Boom { }
+
+fn (b: Boom) message() -> string => "boom"
+
+fn failing() -> ()! {
+    with s = task.scope() {
+        discard s.start(fn() -> Result[int, Error] {
+            chain("fails", 1, None)
+            return Err(Boom{})
+        })
+        s.wait()?
+    }
+    return Ok(())
+}
+
+fn main() {
+    // Held to the end: a box counted out that was never counted in
+    // would show (runtime.live_boxes() stops at zero).
+    let ballast = [shared Q{ next: None }, shared Q{ next: None }]
+    let before = runtime.live_boxes()
+    match failing() {
+        Ok(_)  => println("failing: ok?")
+        Err(e) => println(f"failing waited: {e.message()}")
+    }
+    println(f"after failing: live {runtime.live_boxes() - before}")
+    let ch = chan string(16)
+    let g = task.group()
+    g.start(fn() { chain("sends", 1, Some(ch)) })
+    g.wait()
+    println("sends waited")
+    let g2 = task.group()
+    g2.start(fn() { chain("sleeps", 1, None) })
+    g2.wait()
+    println("sleeps waited")
+    let mut got = 0
+    for _ in 0..3 {
+        let late = time.after(2 * time.second)
+        select {
+            m = <-ch => got += 1
+            <-late   => {}
+        }
+    }
+    println(f"sent {got}")
+    println(f"live {runtime.live_boxes() - before}")
+    println(f"ballast {ballast.len()}")
+}

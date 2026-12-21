@@ -1,0 +1,44 @@
+// A deox function called from a thread C started runs as a guest task
+// (dx_guest_call), and the cycles it leaves are collected at its exit
+// until none is left, chains of drops three deep included, before C's
+// call returns (#2045). No hold can outlast the guest's frames there:
+// what it reaches beyond them would be a package-level value, and a
+// package-level shared handle is refused (SPEC §6.3,
+// internal/checker/testdata/err/globalshare.dx).
+import "ffi"
+
+extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
+extern "c" fn pthread_join(t: u64, ret: *mut *mut ffi.c_void) -> ffi.c_int
+
+struct C {
+    name: string
+    depth: int
+    me: Option[shared C]
+}
+
+fn (c: own C) drop() {
+    if c.depth < 3 {
+        chain(c.name, c.depth + 1)
+    }
+    println(f"drop {c.name} {c.depth}")
+}
+
+fn chain(name: string, depth: int) {
+    let c = shared C{ name: name, depth: depth, me: None }
+    c.me = Some(c.copy())
+}
+
+fn on_c_thread(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    chain("guest", 1)
+    return arg
+}
+
+fn main() {
+    let mut th: u64 = 0
+    unsafe {
+        if pthread_create(&th, nil, on_c_thread, nil) != 0 { panic("pthread_create") }
+        let mut r: *mut ffi.c_void = nil
+        if pthread_join(th, &r) != 0 { panic("pthread_join") }
+    }
+    println("joined")
+}
