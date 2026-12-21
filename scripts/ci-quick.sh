@@ -176,8 +176,19 @@ data_reads_agree() {
 	done <<< "$data_reads"
 	listed=$(grep -v '^#' scripts/ci-data-sites.txt | awk '{ $1 = ""; sub(/^ /, ""); print }' | sort -u)
 	found=$(data_sites)
-	comm -13 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: not listed (data, library or left?): /' | grep . >&2 && bad=1
-	comm -23 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: names no root any more: /' | grep . >&2 && bad=1
+	while read -r site; do
+		[ -n "$site" ] || continue
+		echo "scripts/ci-data-sites.txt: $site names a root of the tree in a string and is not listed: add one of these lines, sorted in" >&2
+		echo "    library $site    (it builds programs with std or an example as their library)" >&2
+		echo "    data $site    (its tests read the file's text; name them in ci-quick.sh's data_reads too)" >&2
+		echo "    left $site    (read as data, and another job runs it)" >&2
+		bad=1
+	done < <(comm -13 <(echo "$listed") <(echo "$found"))
+	while read -r site; do
+		[ -n "$site" ] || continue
+		echo "scripts/ci-data-sites.txt: $site names no root any more (renamed, moved or removed): remove its line, or rename it there" >&2
+		bad=1
+	done < <(comm -23 <(echo "$listed") <(echo "$found"))
 	tests=$(awk '{ print $3 }' <<< "$data_reads" | tr '|' '\n' | tr -d "'")
 	awk '$1 == "data" && $3 ~ /^Test/ { print $3 }' scripts/ci-data-sites.txt | grep -vxF "$tests" |
 		sed 's/^/scripts\/ci-data-sites.txt: a data test data_reads does not name: /' | grep . >&2 && bad=1
