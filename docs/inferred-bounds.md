@@ -192,7 +192,7 @@ Each is a PR that only accepts what was refused, until the last two.
    `Info.Asked` yet, so `deox doc` and hovers do not show them.
 
    *The edit, done* (#1975): the language server's action "Make f
-   pub, writing the bounds its body asks", offered on a private
+   pub, writing its bounds", offered on a private
    generic function or method whose body asked a bound. It is one
    edit, `pub` and the bounds, since a marker bound written on a
    private function is what 14b refuses. It writes each type

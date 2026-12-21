@@ -59,7 +59,7 @@ func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAc
 		for _, g := range groups {
 			said = append(said, g.param+": "+strings.Join(g.markers, " + "))
 		}
-		title := "Make " + d.Name + " pub, writing the bounds its body asks: " + strings.Join(said, ", ")
+		title := "Make " + d.Name + " pub, writing its bounds: " + strings.Join(said, ", ")
 		out = append(out, fixAction{title: title, line: first, edits: edits})
 		at = append(at, d.At.Offset)
 	}
