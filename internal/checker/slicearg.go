@@ -64,6 +64,7 @@ func (c *Checker) sliceArg(op *operand, want types.Type) ast.Expr {
 	whole := &ast.IndexExpr{At: op.pos, X: op.expr, Index: []ast.Expr{&ast.RangeExpr{At: op.pos}}}
 	c.info.Types[whole] = st
 	c.info.Borrowed[whole] = true
+	c.info.Lent[whole] = LentYes
 	return whole
 }
 
