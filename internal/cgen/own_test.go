@@ -14,26 +14,26 @@ import (
 )
 
 // ownKey is one decision's place: a node and the part of it decided.
-// Instances of a generic function share the place; their decisions are
-// merged (a unit-generic function is one body under LLVM and one per
-// units under C, so its types would not pair).
 type ownKey struct {
 	node ast.Node
 	what string
 }
 
-// ownPlace is a decision's place in a report: its file and position.
+// ownDecided is what a generator decided at one place, by the type of
+// the instance generated: the set of hows taken there, sorted.
+type ownDecided map[string]string
+
+// ownPlace is a decision's file, for a report.
 type ownPlace struct {
 	file string
-	typ  string
 }
 
-// ownDecisions are the decisions a generator recorded, by place: the
-// set of hows taken there, sorted. A branch of type never, an arm that
-// leaves, is left out: there is no value to hold, and the C backend
-// records its arm where the LLVM backend does not store it.
-func ownDecisions(rec *ownRecorder) (map[ownKey]string, map[ownKey]ownPlace) {
-	sets := map[ownKey]map[string]bool{}
+// ownDecisions are the decisions a generator recorded, by place and by
+// instance type. A branch of type never, an arm that leaves, is left
+// out: there is no value to hold, and the C backend records its arm
+// where the LLVM backend does not store it.
+func ownDecisions(rec *ownRecorder) (map[ownKey]ownDecided, map[ownKey]ownPlace) {
+	sets := map[ownKey]map[string]map[string]bool{}
 	places := map[ownKey]ownPlace{}
 	for _, e := range rec.events {
 		if e.typ == "never" {
@@ -41,75 +41,133 @@ func ownDecisions(rec *ownRecorder) (map[ownKey]string, map[ownKey]ownPlace) {
 		}
 		k := ownKey{e.node, e.what}
 		if sets[k] == nil {
-			sets[k] = map[string]bool{}
+			sets[k] = map[string]map[string]bool{}
 		}
-		sets[k][e.how] = true
-		if _, ok := places[k]; !ok || places[k].file == "" {
-			places[k] = ownPlace{file: e.file, typ: e.typ}
+		if sets[k][e.typ] == nil {
+			sets[k][e.typ] = map[string]bool{}
+		}
+		sets[k][e.typ][e.how] = true
+		if p, ok := places[k]; !ok || p.file == "" {
+			places[k] = ownPlace{file: e.file}
 		}
 	}
-	out := map[ownKey]string{}
-	for k, s := range sets {
-		var hows []string
-		for h := range s {
-			hows = append(hows, h)
+	out := map[ownKey]ownDecided{}
+	for k, byType := range sets {
+		d := ownDecided{}
+		for typ, hows := range byType {
+			d[typ] = joinHows(hows)
 		}
-		sort.Strings(hows)
-		out[k] = strings.Join(hows, "+")
+		out[k] = d
 	}
 	return out, places
+}
+
+func joinHows(set map[string]bool) string {
+	var hows []string
+	for h := range set {
+		hows = append(hows, h)
+	}
+	sort.Strings(hows)
+	return strings.Join(hows, "+")
+}
+
+// merged is every how taken at a place, whatever the instance.
+func (d ownDecided) merged() string {
+	set := map[string]bool{}
+	for _, h := range d {
+		for _, x := range strings.Split(h, "+") {
+			set[x] = true
+		}
+	}
+	return joinHows(set)
+}
+
+// sameTypes reports whether two places' instances pair one to one.
+func sameTypes(a, b ownDecided) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for t := range a {
+		if _, ok := b[t]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // oneSided reports whether a decision one backend recorded and the
 // other did not is only where the two build differently, with nothing
 // to disagree on: a result held owned, which the other holds the same
 // way without a result temporary of its own (a match written straight
-// into its destination); a subject read for a tag test or a comparison,
-// which the C backend does not take as a match subject.
+// into its destination); a tag test's subject (opt == None), which the
+// LLVM backend takes and the C backend does not.
 func oneSided(what, how string) bool {
 	switch what {
 	case "result":
 		return how == "owned"
-	case "subject":
+	case "test-subject":
 		return true
 	}
 	return false
 }
 
 // ownDiff is where the two backends' decisions over one program differ:
-// a place one decided and the other did not, or decided otherwise.
-func ownDiff(name string, c, ll map[ownKey]string, places map[ownKey]ownPlace) []string {
-	var diffs []string
-	at := func(k ownKey) string {
-		p := places[k]
-		f := p.file
+// a place one decided and the other did not, or decided otherwise. A
+// place whose instance types pair is compared instance by instance;
+// one whose types do not (a unit-generic function, one body under LLVM
+// and one per units under C) is compared merged, and counted.
+func ownDiff(name string, c, ll map[ownKey]ownDecided, places map[ownKey]ownPlace) (diffs []string, merged int) {
+	at := func(k ownKey, typ string) string {
+		f := places[k].file
 		if f == "" {
 			f = name
 		}
-		return fmt.Sprintf("%s:%s: %s of %s", filepath.Base(f), k.node.Pos(), k.what, p.typ)
+		return fmt.Sprintf("%s:%s: %s of %s", filepath.Base(f), k.node.Pos(), k.what, typ)
 	}
-	for k, hc := range c {
-		hl, ok := ll[k]
+	for k, dc := range c {
+		dl, ok := ll[k]
 		switch {
-		case !ok && oneSided(k.what, hc):
 		case !ok:
-			diffs = append(diffs, fmt.Sprintf("%s: C %s, LLVM nothing", at(k), hc))
-		case hl != hc:
-			diffs = append(diffs, fmt.Sprintf("%s: C %s, LLVM %s", at(k), hc, hl))
+			if !oneSided(k.what, dc.merged()) {
+				diffs = append(diffs, fmt.Sprintf("%s: C %s, LLVM nothing", at(k, firstType(dc)), dc.merged()))
+			}
+		case sameTypes(dc, dl):
+			for typ, hc := range dc {
+				if hl := dl[typ]; hl != hc {
+					diffs = append(diffs, fmt.Sprintf("%s: C %s, LLVM %s", at(k, typ), hc, hl))
+				}
+			}
+		default:
+			merged++
+			if hc, hl := dc.merged(), dl.merged(); hc != hl {
+				diffs = append(diffs, fmt.Sprintf("%s: C %s, LLVM %s (instances merged)", at(k, firstType(dc)), hc, hl))
+			}
 		}
 	}
-	for k, hl := range ll {
-		if _, ok := c[k]; !ok && !oneSided(k.what, hl) {
-			diffs = append(diffs, fmt.Sprintf("%s: C nothing, LLVM %s", at(k), hl))
+	for k, dl := range ll {
+		if _, ok := c[k]; !ok && !oneSided(k.what, dl.merged()) {
+			diffs = append(diffs, fmt.Sprintf("%s: C nothing, LLVM %s", at(k, firstType(dl)), dl.merged()))
 		}
 	}
 	sort.Strings(diffs)
-	return diffs
+	return diffs, merged
+}
+
+func firstType(d ownDecided) string {
+	var ts []string
+	for t := range d {
+		ts = append(ts, t)
+	}
+	sort.Strings(ts)
+	if len(ts) == 0 {
+		return ""
+	}
+	return ts[0]
 }
 
 // recordBoth generates info with each backend, recording, and returns
 // the two sets of decisions.
-func recordBoth(info *checker.Info, tests bool) (c, ll map[ownKey]string, places map[ownKey]ownPlace, err error) {
+func recordBoth(info *checker.Info, tests bool) (c, ll map[ownKey]ownDecided, places map[ownKey]ownPlace, err error) {
 	rec, stop := recordOwnership(info)
 	if tests {
 		_, err = GenerateTests(info)
@@ -148,6 +206,11 @@ func recordBoth(info *checker.Info, tests bool) (c, ll map[ownKey]string, places
 // is owned, lent or decided at run time, how a subject and a branch's
 // value are held. #2013, #2020 and #2021 were each such a node, decided
 // otherwise by one backend than by the other on a fact of the checker's.
+//
+// It compares the decisions recorded, at the points own.go lists, and
+// not every ownership decision a backend takes: a decision on a path
+// that records on neither backend is outside it, while one that records
+// on one backend only fails it.
 func TestOwnershipAgrees(t *testing.T) {
 	var files []string
 	for _, pat := range []string{"testdata/*.dx", "../checker/testdata/ok/*.dx"} {
@@ -163,7 +226,7 @@ func TestOwnershipAgrees(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var all []string
-	programs, compared, pkgs, ran := 0, 0, 0, 0
+	programs, compared, pkgs, ran, mergedAll := 0, 0, 0, 0, 0
 	// Each program and package in a subtest of its own, side by side;
 	// the group returns once they all have.
 	t.Run("each", func(t *testing.T) {
@@ -191,7 +254,9 @@ func TestOwnershipAgrees(t *testing.T) {
 					return
 				}
 				compared++
-				all = append(all, ownDiff(f, c, ll, places)...)
+				d, m := ownDiff(f, c, ll, places)
+				all = append(all, d...)
+				mergedAll += m
 			})
 		}
 		for _, d := range stdDirs {
@@ -211,7 +276,9 @@ func TestOwnershipAgrees(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				pkgs++
-				all = append(all, ownDiff(d, c, ll, places)...)
+				diffs, m := ownDiff(d, c, ll, places)
+				all = append(all, diffs...)
+				mergedAll += m
 			})
 		}
 	})
@@ -234,7 +301,7 @@ func TestOwnershipAgrees(t *testing.T) {
 			t.Errorf("%s is listed in ownKnown and no longer differs: take it out", k)
 		}
 	}
-	t.Logf("%d programs checked, %d compared; %d std packages compared; %d differences, %d of them known", programs, compared, pkgs, len(all), len(all)-len(unexplained))
+	t.Logf("%d programs checked, %d compared; %d std packages compared; %d places compared with their instances merged; %d differences, %d of them known", programs, compared, pkgs, mergedAll, len(all), len(all)-len(unexplained))
 	all = unexplained
 	if os.Getenv("DEOX_OWN_REPORT") != "" {
 		for _, d := range all {

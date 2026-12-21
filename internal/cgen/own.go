@@ -17,6 +17,26 @@ import (
 // its collection. #2013, #2020 and #2021 were each a node one backend
 // decided otherwise than the other, on a fact of the checker's.
 //
+// Also recorded: a call's result that a bound promised owned and the
+// method lends (#608 step 11, 2b-ii), copied where the call is
+// (result-lies); and how a closure's environment holds each capture,
+// copied, by its bits or by reference (capture NAME). The LLVM
+// backend's result-lies copy (callResult) is reached by no program in
+// the tree: a call through a bound is made in a generic instance,
+// which an LLVM build compiles through a C bridge, where the C
+// backend's copy is the one taken and recorded.
+//
+// Not recorded, and why:
+//   - an explicit .copy(), which the program writes, so both backends
+//     copy where the source says;
+//   - a package-level literal copied by value, which has no owner to
+//     free it;
+//   - letInPlace's binding in place, for trivial types only, so nothing
+//     is dropped;
+//   - the C backend's interface entries, which copy a lying method's
+//     result (body.go, the wrapper of a vtable), and which an LLVM
+//     build shares, being C.
+//
 // Nothing is recorded unless a test asks for it, for the one checked
 // program it generates (recordOwnership); the generated code is the
 // same either way.

@@ -4935,6 +4935,7 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		// no count, by its body (#608 step 11, part 2b-ii): the call's
 		// result is copied here, and is the caller's as it was checked.
 		rt := g.subst(inst.sig.Result)
+		g.noteOwn(x, "result-lies", "copied", rt)
 		call = fmt.Sprintf("({ %s l_ = %s; %s(&l_); })", g.cType(rt), call, g.copyFn(rt))
 		r := g.ownedTemp(inst.sig.Result, call, consume)
 		g.afterCall(posts)
@@ -4989,6 +4990,7 @@ func (g *Gen) slotCall(x *ast.CallExpr, inst *fnInst, callee string, args []stri
 		return dest
 	}
 	if liesOwned {
+		g.noteOwn(x, "result-lies", "copied", rt)
 		g.slotTemp(dest, rt, slotTempWiped(inst), true)
 		// Checked against a bound whose method gives its result owned
 		// (genCall): copied here, and the copy is the caller's.
@@ -6273,6 +6275,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 	for _, c := range caps {
 		src := c.src.name
 		if c.ref {
+			g.noteOwn(lit, "capture "+c.v.Name(), "ref", c.t)
 			if !c.src.ptr {
 				src = "&" + src
 			}
@@ -6289,8 +6292,10 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		}
 		if ci.Copies[c.v] {
 			// A value: the closure's own copy, and the variable stays.
+			g.noteOwn(lit, "capture "+c.v.Name(), "copied", c.t)
 			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
 		} else {
+			g.noteOwn(lit, "capture "+c.v.Name(), "bits", c.t)
 			g.w("%s->%s = %s;", e, c.name, src)
 			if c.src.owned && !c.v.Borrowed {
 				g.w("%s = 0;", c.src.live)

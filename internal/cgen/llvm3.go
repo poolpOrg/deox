@@ -564,7 +564,7 @@ func (l *llGen) variadicCall(x *ast.CallExpr, ci *checker.CallInfo, inst *fnInst
 		if given {
 			return llVal{t: rt, v: out}
 		}
-		return l.callResult(ci, sig, rt, out)
+		return l.callResult(x, ci, sig, rt, out)
 	}
 	if !hasResult {
 		l.emit("call void @%s(%s)", name, joinComma(args))

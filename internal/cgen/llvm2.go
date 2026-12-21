@@ -386,7 +386,13 @@ func (l *llGen) dropUnbound(t types.Type, ptr string, owned bool) {
 // one, else a temporary; owned says the bindings take the payloads.
 func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.Type) {
 	if l.g.own != nil {
-		defer func() { l.noteOwn(e, "subject", ownedOrLent(owned), l.typeOf(e)) }()
+		// A tag test's subject (opt == None) is the LLVM backend's
+		// alone: the C backend reads the tag without a subject.
+		what := "subject"
+		if l.tagTest {
+			what = "test-subject"
+		}
+		defer func() { l.noteOwn(e, what, ownedOrLent(owned), l.typeOf(e)) }()
 	}
 	l.xlBinding(e)
 	t = l.typeOf(e)
@@ -1413,20 +1419,35 @@ func (l *llGen) captures(vars []*types.Var) ([]llCapture, []types.Type) {
 
 // fillEnv copies the captures into an environment; move says the
 // sources give their values up.
-func (l *llGen) fillEnv(env string, lo *llLayout, caps []llCapture, move bool, byRef bool, copies map[*types.Var]bool) {
+func (l *llGen) fillEnv(lit ast.Node, env string, lo *llLayout, caps []llCapture, move bool, byRef bool, copies map[*types.Var]bool) {
 	for i := range caps {
 		caps[i].off = lo.fields[i].off
 		c := caps[i]
 		dst := l.gep(env, c.off)
 		if byRef || c.ref {
+			// A closure that does not escape points at every capture
+			// (byRef), where the C backend copies its captures' bits:
+			// both read the variable as it is, recorded as "bits" but
+			// for ClosureInfo.ByRef; a capture the checker copies that
+			// it points at is recorded apart.
+			how := "bits"
+			switch {
+			case c.ref:
+				how = "ref"
+			case copies[c.v]:
+				how = "pointed-at"
+			}
+			l.noteOwn(lit, "capture "+c.v.Name(), how, c.t)
 			l.emit("store ptr %s, ptr %s", c.src.ptr, dst)
 			continue
 		}
 		if copies[c.v] {
 			// A value: the closure's own copy, and the variable stays.
+			l.noteOwn(lit, "capture "+c.v.Name(), "copied", c.t)
 			l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(c.t), dst, c.src.ptr)
 			continue
 		}
+		l.noteOwn(lit, "capture "+c.v.Name(), "bits", c.t)
 		if l.isScalar(c.t) {
 			l.store(c.t, dst, l.load(c.t, c.src.ptr))
 		} else {
@@ -1485,7 +1506,7 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
-	l.fillEnv(env, lo, caps, ci.Escapes, !ci.Escapes, ci.Copies)
+	l.fillEnv(lit, env, lo, caps, ci.Escapes, !ci.Escapes, ci.Copies)
 	if ci.Task && ci.Escapes {
 		// The body of a task of a scope: what it captures crosses.
 		for i, c := range caps {
@@ -2736,8 +2757,9 @@ func (l *llGen) eqBridge(t types.Type) string {
 // it as it copies any borrow (#1380's review: a chan through a bound
 // and through an interface, clean under ASan and LeakSanitizer on both
 // backends).
-func (l *llGen) callResult(ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
+func (l *llGen) callResult(x ast.Node, ci *checker.CallInfo, sig *types.Signature, rt types.Type, out string) llVal {
 	if ci != nil && l.g.liesOwned(ci.Sig, sig) {
+		l.noteOwn(x, "result-lies", "copied", rt)
 		cp := l.allocaFor(rt, "lcopy")
 		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(rt), cp, out)
 		return llVal{t: rt, v: cp, tmp: l.newTemp(rt, cp)}

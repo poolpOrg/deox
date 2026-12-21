@@ -180,7 +180,10 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 }
 
 type llGen struct {
-	g *Gen
+	// tagTest is set while a tag test's subject is generated, which
+	// records under a part of its own (own.go).
+	tagTest bool
+	g       *Gen
 	// offerCall asks the next bridgeFor for a builtin's offering wrapper
 	// (Gen.offerWrapper, #1992).
 	offerCall bool
@@ -4099,7 +4102,9 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		// opt == None on an Option whose payload == cannot compare:
 		// which variant it is, and nothing of what it holds.
 		l.pushScope()
+		l.tagTest = true
 		subj, owned, st := l.subject(tt.Value, false)
+		l.tagTest = false
 		is := l.variantTagCond(tt.Variant, st, subj)
 		if owned && !isTrivial(st) {
 			// A temporary looked at is dropped with the statement, as
@@ -5254,7 +5259,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			if given {
 				return llVal{t: rt, v: out}
 			}
-			return l.callResult(ci, sig, rt, out)
+			return l.callResult(x, ci, sig, rt, out)
 		}
 		if hasResult {
 			r := l.tmp()
@@ -5316,7 +5321,7 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		if given {
 			return llVal{t: rt, v: out}
 		}
-		return l.callResult(ci, sig, rt, out)
+		return l.callResult(x, ci, sig, rt, out)
 	}
 	if hasResult {
 		r := l.tmp()
