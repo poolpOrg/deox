@@ -456,6 +456,27 @@ def _dx_read_word(addr):
     return int.from_bytes(bytes(gdb.selected_inferior().read_memory(addr, 8)), "little")
 
 
+def _dx_code(addr):
+    """A code address as arm64 keeps it, without the pointer
+    authentication code that a signed return address carries in its top
+    bits (#1952), by gdb's own mask of those bits ($pauth_cmask).
+    Elsewhere it is the address. Where gdb gives no mask, an address
+    with bits above the 48th set is refused rather than masked: that it
+    is signed and not a user address of a 52-bit address space is an
+    assumption this script will not make."""
+    if _dx_arch() != "aarch64":
+        return addr
+    try:
+        mask = int(gdb.parse_and_eval("$pauth_cmask"))
+    except (gdb.error, ValueError, TypeError):
+        mask = 0
+    if mask:
+        return addr & ~mask & 0xFFFFFFFFFFFFFFFF
+    if addr >> 48:
+        raise gdb.GdbError("return address 0x%x has bits above the 48th set and gdb gives no pointer authentication mask ($pauth_cmask) to strip them by" % addr)
+    return addr
+
+
 class _AjTask(object):
     def __init__(self, tid, ptr):
         self.id = tid
@@ -476,7 +497,8 @@ class _AjTask(object):
                 regs[r] = int(ctx[r])
             return regs
         if arch == "aarch64":
-            regs = {"pc": int(ctx["x30"]), "sp": int(ctx["sp"]), "x29": int(ctx["x29"]), "x30": int(ctx["x30"])}
+            lr = _dx_code(int(ctx["x30"]))
+            regs = {"pc": lr, "sp": int(ctx["sp"]), "x29": int(ctx["x29"]), "x30": lr}
             for i in range(10):
                 regs["x%d" % (19 + i)] = int(ctx["x19_x28"][i])
             return regs
@@ -497,7 +519,7 @@ class _AjTask(object):
                 break
             if ret < 4096:
                 break
-            out.append(ret - 1)
+            out.append(_dx_code(ret) - 1)
             if nxt <= fp:
                 break
             fp = nxt
@@ -672,9 +694,30 @@ class DeoxTaskUnwinder(gdb.unwinder.Unwinder):
             info = pending.create_unwind_info(_AjFrameId(view["regs"][view["sp"]] - 16, int(pc)))
             for name, value in view["regs"].items():
                 info.add_saved_register(name, gdb.Value(value).cast(pending.read_register(name).type))
+            if "x30" in view["regs"]:
+                _dx_pauth_regs(pending, info)
             return info
         except gdb.error:
             return None
+
+
+def _dx_pauth_regs(pending, info):
+    """On arm64 with pointer authentication, gdb unwinds a signed return
+    address by the masks the frame below gives, and stops the backtrace
+    ("Register N was not saved") when that frame does not: so the masks,
+    which are the process's and the same in every frame, are passed up
+    as the thread has them. gdb 15.1 on arm64 Linux numbers
+    pauth_cmask 89, the register its error named (#1952)."""
+    names = []
+    try:
+        names = [r.name for r in pending.architecture().registers() if r.name.startswith("pauth_")]
+    except (AttributeError, gdb.error):
+        names = ["pauth_dmask", "pauth_cmask"]
+    for name in names:
+        try:
+            info.add_saved_register(name, pending.read_register(name))
+        except (gdb.error, ValueError):
+            pass
 
 
 def _dx_clear_view():
