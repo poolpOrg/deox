@@ -273,8 +273,8 @@ edited() {
 			sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |
 			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
 		[ -n "$lines" ] || continue
-		# The test funcs that hold those lines, and those that reach a
-		# changed helper through the package's _test.go files; every test
+		# The test funcs that hold those lines, and the file's tests that
+		# reach a changed helper through the file's helpers; every test
 		# of the file when a line is in what a name cannot follow (a
 		# type, var or const, TestMain, init, a method); scripts/ciedited,
 		# with go/parser: a raw string's lines are the test's that holds
@@ -283,7 +283,7 @@ edited() {
 		if [ "$diff_head" = HEAD ]; then
 			go run ./scripts/ciedited "$f" $lines < /dev/null
 		else
-			git show "$diff_head:$f" | go run ./scripts/ciedited -as "$f" - $lines
+			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
 		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
 	done | sort -u
 }

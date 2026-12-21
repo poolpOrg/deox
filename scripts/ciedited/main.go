@@ -2,24 +2,24 @@
 // for the quick tier (scripts/ci-quick.sh): given the file and the lines
 // the change adds, changes or deletes there, it prints, a line each, the
 // Test and Example funcs that hold one of those lines. A line in a
-// helper, a top-level func that is not a test, edits the tests that
-// reach it: those that name it, or name a helper that does, through
-// every _test.go file of the package (#1965: one helper's line in
-// internal/testrun's testrun_test.go ran the whole-std tests the file
-// also holds, which call no part of it). A line in what a name cannot
-// follow edits every Test and Example func of the file, as before: a
-// type, var or const declaration, TestMain, an init func, a method
-// (an interface may reach it), or a helper that one of those names;
-// then only this file's tests, not another file's that reach it
-// through that method or var.
-// A line outside every declaration (the package clause, the imports,
-// comments between declarations) edits none.
+// helper, a top-level func that is not a test, edits the file's tests
+// that reach it: those that name it, or name a helper of the file that
+// does (#1965: one helper's line in internal/testrun's testrun_test.go
+// ran the whole-std tests the file also holds, which call no part of
+// it). Tests in the package's other files that reach it are not edited:
+// a changed _test.go puts its package in the unit shares, where they run
+// -short, skips allowed, as every test of the package does; main runs
+// them whole. (Following the callers through the package's files made
+// one line of cmd/deox's driver helper edit 258 tests, run whole and
+// unskipped.) A line in what a name cannot follow edits every Test and
+// Example func of the file, as before: a type, var or const
+// declaration, TestMain, an init func, a method (an interface may reach
+// it), or a helper that one of those names. A line outside every
+// declaration (the package clause, the imports, comments between
+// declarations) edits none.
 //
 //	ciedited FILE LINE...
-//	ciedited -as FILE - LINE...    FILE's text on standard input (another
-//	                               commit's); the package's other files
-//	                               are read beside FILE, from the working
-//	                               tree and not from that commit
+//	ciedited - LINE...    the file on standard input
 //
 // It reads the file with go/parser, so a raw string's lines, a deox
 // program with its own } and type at column 0, are the test's that
@@ -33,7 +33,6 @@ import (
 	"go/token"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,24 +41,16 @@ import (
 )
 
 func main() {
-	args := os.Args[1:]
-	as := ""
-	if len(args) >= 2 && args[0] == "-as" {
-		as, args = args[1], args[2:]
-	}
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: ciedited [-as FILE] FILE|- LINE...")
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: ciedited FILE|- LINE...")
 		os.Exit(2)
 	}
-	name := args[0]
+	name := os.Args[1]
 	var src []byte
 	var err error
 	if name == "-" {
 		src, err = io.ReadAll(os.Stdin)
-		name = as
-		if name == "" {
-			name = "stdin.go"
-		}
+		name = "stdin.go"
 	} else {
 		src, err = os.ReadFile(name)
 	}
@@ -68,7 +59,7 @@ func main() {
 		os.Exit(1)
 	}
 	var lines []int
-	for _, a := range args[1:] {
+	for _, a := range os.Args[2:] {
 		n, err := strconv.Atoi(a)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "ciedited: not a line number:", a)
@@ -84,29 +75,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "ciedited:", err)
 		os.Exit(1)
 	}
-	// The package's other _test.go files, where a helper's callers may
-	// be; one that does not parse fails as the file itself would.
-	var others []*ast.File
-	if name != "stdin.go" {
-		paths, _ := filepath.Glob(filepath.Join(filepath.Dir(name), "*_test.go"))
-		for _, p := range paths {
-			if filepath.Clean(p) == filepath.Clean(name) {
-				continue
-			}
-			o, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "ciedited:", err)
-				os.Exit(1)
-			}
-			// The package's own test files and its external ones
-			// (package foo_test), which may call an exported helper
-			// of foo's _test.go files (the export_test.go idiom).
-			if samePackage(o.Name.Name, f.Name.Name) {
-				others = append(others, o)
-			}
-		}
-	}
-	for _, n := range edited(fset, f, others, lines) {
+	for _, n := range edited(fset, f, lines) {
 		fmt.Println(n)
 	}
 }
@@ -144,10 +113,8 @@ func testName(name, prefix string) bool {
 	return !unicode.IsLower(r)
 }
 
-// edited returns the tests the lines of f edit, sorted; others are the
-// package's other _test.go files, where a changed helper's callers may
-// be.
-func edited(fset *token.FileSet, f *ast.File, others []*ast.File, lines []int) []string {
+// edited returns the tests the lines of f edit, sorted.
+func edited(fset *token.FileSet, f *ast.File, lines []int) []string {
 	hit := map[string]bool{}
 	var all []string
 	whole := false
@@ -176,7 +143,7 @@ func edited(fset *token.FileSet, f *ast.File, others []*ast.File, lines []int) [
 		}
 	}
 	if !whole && len(helpers) > 0 {
-		tests, reachedOther := callers(append([]*ast.File{f}, others...), helpers)
+		tests, reachedOther := callers(f, helpers)
 		if reachedOther {
 			whole = true
 		}
@@ -197,12 +164,6 @@ func edited(fset *token.FileSet, f *ast.File, others []*ast.File, lines []int) [
 	return out
 }
 
-// samePackage reports whether test files of packages a and b are one
-// package's: foo and foo, or foo and its external foo_test.
-func samePackage(a, b string) bool {
-	return strings.TrimSuffix(a, "_test") == strings.TrimSuffix(b, "_test")
-}
-
 // isHelper reports whether d is a top-level func a name graph can
 // follow: not a test, not TestMain, not init, not a method.
 func isHelper(d ast.Decl) bool {
@@ -216,14 +177,12 @@ func isHelper(d ast.Decl) bool {
 	return fd.Name.Name != "TestMain" && fd.Name.Name != "init"
 }
 
-// callers returns the tests of files that reach one of the helpers,
-// naming it or a helper that does, and whether something a name graph
+// callers returns the tests of f that reach one of the helpers, naming
+// it or a helper of f that does, and whether something a name graph
 // cannot follow names one of them on the way (a method, TestMain, an
-// init, a var or const or type declaration): then every test of the
-// edited file counts, as for a change there. Not those of the other
-// files that name that var or type: as before this graph, a change
-// reaching one is the edited file's alone.
-func callers(files []*ast.File, helpers []string) (tests []string, other bool) {
+// init, a var or const or type declaration): then every test of f
+// counts, as for a change there.
+func callers(f *ast.File, helpers []string) (tests []string, other bool) {
 	// uses[x]: the top-level declarations whose bodies name x; a
 	// helper's own name in its declaration is not a use.
 	type decl struct {
@@ -232,37 +191,35 @@ func callers(files []*ast.File, helpers []string) (tests []string, other bool) {
 		helper bool
 	}
 	uses := map[string][]decl{}
-	for _, f := range files {
-		for _, d := range f.Decls {
-			if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {
-				continue
-			}
-			var me decl
-			if fd, ok := d.(*ast.FuncDecl); ok {
-				me.name = fd.Name.Name
-			}
-			_, me.test = isTest(d)
-			me.helper = isHelper(d)
-			seen := map[string]bool{}
-			ast.Inspect(d, func(n ast.Node) bool {
-				if fd, ok := n.(*ast.FuncDecl); ok && fd == d {
-					// Not the declaration's own name.
-					if fd.Recv != nil {
-						ast.Inspect(fd.Recv, func(m ast.Node) bool { return visit(m, seen) })
-					}
-					if fd.Type != nil {
-						ast.Inspect(fd.Type, func(m ast.Node) bool { return visit(m, seen) })
-					}
-					if fd.Body != nil {
-						ast.Inspect(fd.Body, func(m ast.Node) bool { return visit(m, seen) })
-					}
-					return false
+	for _, d := range f.Decls {
+		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {
+			continue
+		}
+		var me decl
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			me.name = fd.Name.Name
+		}
+		_, me.test = isTest(d)
+		me.helper = isHelper(d)
+		seen := map[string]bool{}
+		ast.Inspect(d, func(n ast.Node) bool {
+			if fd, ok := n.(*ast.FuncDecl); ok && fd == d {
+				// Not the declaration's own name.
+				if fd.Recv != nil {
+					ast.Inspect(fd.Recv, func(m ast.Node) bool { return visit(m, seen) })
 				}
-				return visit(n, seen)
-			})
-			for x := range seen {
-				uses[x] = append(uses[x], me)
+				if fd.Type != nil {
+					ast.Inspect(fd.Type, func(m ast.Node) bool { return visit(m, seen) })
+				}
+				if fd.Body != nil {
+					ast.Inspect(fd.Body, func(m ast.Node) bool { return visit(m, seen) })
+				}
+				return false
 			}
+			return visit(n, seen)
+		})
+		for x := range seen {
+			uses[x] = append(uses[x], me)
 		}
 	}
 	done := map[string]bool{}

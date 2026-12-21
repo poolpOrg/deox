@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -20,7 +18,7 @@ func editedIn(t *testing.T, src string, lines ...int) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return edited(fset, f, nil, lines)
+	return edited(fset, f, lines)
 }
 
 // A raw string holding a deox program, with its own } and type at
@@ -126,27 +124,15 @@ func TestRepositoryFiles(t *testing.T) {
 	}
 }
 
-func parseAll(t *testing.T, fset *token.FileSet, srcs ...string) []*ast.File {
-	t.Helper()
-	var out []*ast.File
-	for i, src := range srcs {
-		f, err := parser.ParseFile(fset, fmt.Sprintf("f%d_test.go", i), src, parser.SkipObjectResolution)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, f)
-	}
-	return out
-}
-
 // #1965's shape: a helper in a file that also holds whole-std tests,
-// called by two small tests, one of them in another file of the
-// package and through a second helper. A line of the helper edits the
-// two; the std tests, which call neither, are not run. A helper named
-// by a method, by TestMain or by a var's initializer edits every test
-// of the file, as a change to those would.
+// called by two small tests, one through a second helper. A line of the
+// helper edits the two; the std tests, which call neither, are not
+// edited. A helper named by a method or by a var's initializer edits
+// every test of the file, as a change to those would. A test of another
+// file that calls the helper is not edited: the unit shares run it
+// -short, as every test of the package.
 func TestCallers(t *testing.T) {
-	edit := `package x
+	src := `package x
 
 import "testing"
 
@@ -171,24 +157,18 @@ func viaMethod() string { return "" }
 var fromVar = viaVar()
 
 func viaVar() int { return 0 }
-`
-	other := `package x
-
-import "testing"
 
 func wrap() string { return cyclesMode() }
 
 func TestCtStats(t *testing.T) { _ = wrap() }
-
-func TestUnrelated(t *testing.T) {}
 `
-	all := []string{"TestCtCycles", "TestStdPackages", "TestStdPackagesEffects"}
+	all := []string{"TestCtCycles", "TestCtStats", "TestStdPackages", "TestStdPackagesEffects"}
 	for _, c := range []struct {
 		what string
 		line int
 		want []string
 	}{
-		{"the helper two small tests reach", 12, []string{"TestCtCycles", "TestCtStats"}},
+		{"the helper two small tests reach, one through wrap", 12, []string{"TestCtCycles", "TestCtStats"}},
 		{"the helper the std tests call", 9, []string{"TestStdPackages", "TestStdPackagesEffects"}},
 		{"a test's own line", 15, []string{"TestCtCycles"}},
 		{"a helper a method names", 21, all},
@@ -196,42 +176,8 @@ func TestUnrelated(t *testing.T) {}
 		{"a helper a var's initializer names", 25, all},
 		{"a type", 17, all},
 	} {
-		fset := token.NewFileSet()
-		files := parseAll(t, fset, edit, other)
-		if got := edited(fset, files[0], files[1:], []int{c.line}); !reflect.DeepEqual(got, c.want) {
+		if got := editedIn(t, src, c.line); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s (line %d): %v, want %v", c.what, c.line, got, c.want)
 		}
-	}
-}
-
-// An external test file (package x_test) calls an exported helper of
-// x's own _test.go files, the export_test.go idiom: it is one of the
-// package's files for the graph, and its tests are the helper's
-// callers.
-func TestCallersExternal(t *testing.T) {
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{{"x", "x", true}, {"x", "x_test", true}, {"x_test", "x", true}, {"x", "y_test", false}, {"x", "y", false}} {
-		if got := samePackage(c.a, c.b); got != c.want {
-			t.Errorf("samePackage(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
-		}
-	}
-	edit := `package x
-
-func Exported() int {
-	return 1
-}
-`
-	ext := `package x_test
-
-import "testing"
-
-func TestExt(t *testing.T) { _ = x.Exported() }
-`
-	fset := token.NewFileSet()
-	files := parseAll(t, fset, edit, ext)
-	if got := edited(fset, files[0], files[1:], []int{4}); !reflect.DeepEqual(got, []string{"TestExt"}) {
-		t.Errorf("an exported helper's line: %v, want [TestExt]", got)
 	}
 }
