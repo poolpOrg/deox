@@ -1,0 +1,37 @@
+// A call whose result a bound promises owned, made to a method that
+// returns a part of its receiver (#608 step 11, part 2b-ii): the result
+// is copied where the call is, on both backends, and the receiver keeps
+// its own (TestOwnershipAgrees records the copy). A closure keeps a copy
+// of a value it captures, and the variable stays.
+
+interface Named {
+    fn name() -> string
+}
+
+struct Tag {
+    label: string
+}
+
+// Lent: the result lies in the receiver.
+fn (t: Tag) name() -> string => t.label
+
+@noinline fn name_of[T: Named](x: T) -> string => x.name()
+
+struct Kept {
+    s: string
+}
+
+fn main() {
+    let mut t = Tag{ label: f"tag {1}, a heap string long enough" }
+    let k = Kept{ s: name_of(t) }
+    let n = name_of(t)
+    t.label = f"replaced {2}, a heap string long enough"
+    println(f"{k.s} | {n} | {t.label}")
+    let mut s = f"captured {3}, a heap string long enough"
+    let f = fn() -> int { return s.len() }
+    let before = f()
+    s = f"changed {4}, a heap string long enough, longer"
+    let after = f()
+    println(f"{before} {after} {s.len()}")
+    println("end")
+}
