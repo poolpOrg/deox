@@ -5395,6 +5395,13 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 		errT := g.subst(rt.Args[1])
 		fromT := g.subst(xt.Args[1])
 		src := tmp + ".u.v_Err._0"
+		if g.info.Borrowed[x.X] && !isTrivial(fromT) {
+			// A borrowed Result: its error stays with its owner, and
+			// what propagates is a copy of it (#2021).
+			ec := g.tmp("ec")
+			g.w("%s %s = %s(&%s);", g.cType(fromT), ec, g.copyFn(fromT), src)
+			src = ec
+		}
 		var errVal string
 		switch {
 		case conv == nil || conv.Kind == checker.ConvNone:
@@ -5423,7 +5430,11 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 	if isOption {
 		payload = g.optPayload(xt, tmp)
 	}
-	if g.info.Borrowed[x] {
+	if g.info.Borrowed[x] || g.info.Borrowed[x.X] {
+		// The payload of a borrowed operand is lent, whether or not the
+		// ? is: a ? whose value is taken is copied where it is taken
+		// (Info.ValueCopies), which drops Borrowed[x], and the payload
+		// stays its owner's (#2021).
 		return payload
 	}
 	return g.resultTemp(payload, inner, consume)
