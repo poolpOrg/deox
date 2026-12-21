@@ -966,7 +966,7 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 	// candidate, the value. The bridge asserts the size.
 	lo := l.layoutOf(v.t)
 	off := l.hdrSize()
-	if types.CanCycle(v.t) {
+	if l.g.canCycle(v.t) {
 		off += l.ptrBytes()
 	}
 	align := max(l.memberAlign(v.t), l.ptrBytes())
@@ -1020,8 +1020,13 @@ func (l *llGen) boxBridge(iface *types.Named, concrete types.Type) string {
 	}
 	box := l.g.boxName(concrete)
 	vt := l.g.vtable(iface, concrete)
-	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = (%s *)dx_box_raw(sizeof *b); b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
-		name, l.g.cType(iface), l.g.cType(concrete), box, box, l.g.cType(iface), vt)
+	desc := ""
+	if l.g.canCycle(concrete) {
+		// A candidate box, as the C backend's boxInto makes it (#2010).
+		desc = fmt.Sprintf(" b->desc = &%s;", l.g.boxDesc(concrete))
+	}
+	fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s const *in) { %s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = *in; *out = (%s){ &b->hdr, &%s }; }\n",
+		name, l.g.cType(iface), l.g.cType(concrete), box, box, desc, l.g.cType(iface), vt)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
 	return name
 }

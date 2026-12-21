@@ -1,0 +1,121 @@
+// Cycles through an interface value (#2010): a struct holds an
+// interface value whose concrete type holds a shared handle back to the
+// struct. The collector's graph had no edge through an interface, so the
+// struct was no candidate and the cycle stayed; the edges of an
+// interface are now those of every concrete type the program boxes into
+// it, and such a box is a candidate, traced and released through its
+// method table. Each shape is collected on its own: in a field, closed
+// by a store with a copied handle and by a move; in a List and in a Map
+// the struct holds; in a tuple; a generic implementation; a copy of the
+// interface value kept elsewhere and dropped last, whose box's own
+// release offers it; and a value read through as?. Both backends give
+// this output (TestLLVMBackend).
+import "runtime"
+
+interface Named {
+    fn name() -> string
+}
+
+struct Holder {
+    name: string
+    item: Option[Named]
+    items: List[Named]
+    byname: Map[string, Named]
+    pair: Option[(Named, int)]
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+struct GenBack[T] {
+    label: T
+    owner: Option[shared Holder]
+}
+
+fn (b: GenBack[T]) name() -> string => "generic"
+
+fn holder(name: string) -> shared Holder {
+    return shared Holder{ name: name, item: None, items: [], byname: [string, Named]{}, pair: None }
+}
+
+fn by_store() {
+    let h = holder("store")
+    let b = Back{ label: "store", owner: Some(h.copy()) }
+    h.item = Some(b)
+}
+
+fn by_move() {
+    let h = holder("move")
+    h.item = Some(Back{ label: "move", owner: Some(h) })
+}
+
+fn in_list() {
+    let h = holder("list")
+    h.items.push(Back{ label: "list", owner: Some(h.copy()) })
+}
+
+fn in_map() {
+    let h = holder("map")
+    h.byname["self"] = Back{ label: "map", owner: Some(h.copy()) }
+}
+
+fn in_tuple() {
+    let h = holder("tuple")
+    h.pair = Some((Back{ label: "tuple", owner: Some(h.copy()) }, 1))
+}
+
+fn generic() {
+    let h = holder("generic")
+    h.item = Some(GenBack[int]{ label: 7, owner: Some(h.copy()) })
+}
+
+fn copy_kept() -> List[Named] {
+    let h = holder("copy kept")
+    let n: Named = Back{ label: "copy kept", owner: Some(h.copy()) }
+    let keep = [n.copy()]
+    h.item = Some(n)
+    return keep
+}
+
+fn downcast() {
+    let h = holder("downcast")
+    let n: Named = Back{ label: "downcast", owner: Some(h.copy()) }
+    if let Some(b) = n as? Back {
+        println(f"as? {b.label}")
+    }
+    h.item = Some(n)
+}
+
+fn check(name: string, before: int) {
+    runtime.collect_cycles()
+    println(f"{name}: {runtime.live_boxes() - before} left")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    by_store()
+    check("store", before)
+    by_move()
+    check("move", before)
+    in_list()
+    check("list", before)
+    in_map()
+    check("map", before)
+    in_tuple()
+    check("tuple", before)
+    generic()
+    check("generic", before)
+    let kept = copy_kept()
+    check("copy kept, held", before)
+    drop(kept)
+    check("copy kept, dropped", before)
+    downcast()
+    check("downcast", before)
+    println("end")
+}

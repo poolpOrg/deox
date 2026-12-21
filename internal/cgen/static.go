@@ -260,7 +260,7 @@ func (g *Gen) constValue(val *checker.Value, t types.Type) *constVal {
 	case *types.Ref:
 		// A box that may be part of a cycle is one the collector
 		// visits, and an immortal one must never be.
-		if u.Mut || val.Ref == nil || types.CanCycle(u.Elem) {
+		if u.Mut || val.Ref == nil || g.canCycle(u.Elem) {
 			return nil
 		}
 		c := &constVal{kind: constBox, elem: u.Elem}

@@ -422,7 +422,13 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	}
 	if types.IsCopyable(inner) {
 		cloneName := name + "_clone"
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, g.copyFn(inner))
+		desc := ""
+		if g.canCycle(inner) {
+			// The candidate layout's descriptor, set as every box site
+			// sets it (#2010).
+			desc = fmt.Sprintf(" n->desc = &%s;", g.boxDesc(inner))
+		}
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, desc, g.copyFn(inner))
 		entries = append(entries, cloneName)
 	} else {
 		entries = append(entries, "NULL")
@@ -433,6 +439,12 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		entries = append(entries, shareName)
 	} else {
 		entries = append(entries, "NULL")
+	}
+	if g.cyclingIface(iface) {
+		// A forwarding box is no candidate: no trace through it, and
+		// released as it always was (#2010). A cycle through an
+		// interface value held in another's box is not taken.
+		entries = append(entries, "NULL", "NULL")
 	}
 	fmt.Fprintf(&sb, "static const struct %s_vt %s = { %s };\n", ifaceC, name, strings.Join(entries, ", "))
 	// findThrough reads such a box as a header and then the value: a
@@ -483,11 +495,11 @@ func (g *Gen) convertFn(to, from *types.Named) string {
 		if (t_ == %s) { %s r_ = *(const %s *)&f_->box; dx_inc(r_.box); %s return r_; }
 		b_ = f_->box; t_ = *f_->vt;
 	}
-	%s *n_ = (%s *)dx_box_raw(sizeof *n_); n_->val = in;
+	%s *n_ = (%s *)dx_box_raw(sizeof *n_);%s n_->val = in;
 	return (%s){ &n_->hdr, &%s };
 }
 
-`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.dropStmt(from, "in"), box, box, toC, vt)
+`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.dropStmt(from, "in"), box, box, g.descInit("n_", from), toC, vt)
 	return name
 }
 

@@ -711,7 +711,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
-			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b); b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.cType(iface), g.vtable(iface, from))
+			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.descInit("b", from), g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
 				body = "return p_e;"
@@ -1590,7 +1590,7 @@ func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
 	default:
 		return callee
 	}
-	if !types.CanCycle(stored) || g.resultByPtr(inst) {
+	if !g.canCycle(stored) || g.resultByPtr(inst) {
 		return callee
 	}
 	var all []*types.Param

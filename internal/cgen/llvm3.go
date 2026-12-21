@@ -36,7 +36,7 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 	// dx_hdr: a count of a pointer's width and two u16, then the
 	// descriptor's pointer of a cycle candidate (dx_box_desc).
 	hdr := l.hdrSize()
-	if types.CanCycle(elem) {
+	if l.g.canCycle(elem) {
 		hdr += l.ptrBytes()
 	}
 	off := roundUp(hdr, l.memberAlign(elem))
@@ -105,7 +105,7 @@ func (l *llGen) boxNewBridge(elem types.Type) string {
 	l.bridges[key] = name
 	box := l.g.boxName(elem)
 	desc := ""
-	if types.CanCycle(elem) {
+	if l.g.canCycle(elem) {
 		desc = fmt.Sprintf(" b->desc = &%s;", l.g.boxDesc(elem))
 	}
 	fmt.Fprintf(&l.g.funcs, "void *%s(%s const *v) { %s *b = (%s *)dx_box_new(sizeof *b);%s b->val = *v; return b; }\n",

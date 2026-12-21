@@ -560,6 +560,7 @@ void dx_box_dead(dx_hdr *h);
 static inline bool dx_box_dec(dx_hdr *h) { return dx_dec(h); }
 /* Release a strong reference to a cycle-candidate box. */
 void dx_cbox_release(dx_hdr *h);
+void dx_cbox_zero(dx_hdr *h);
 /* Offer a cycle-candidate box to the collector as a possible root, its
  * count unchanged: a visit function for a type's trace helper, called
  * right after a store of a handle a variable's last use moved into a

@@ -1192,6 +1192,20 @@ void dx_cbox_release(dx_hdr *h) {
 	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
 }
 
+/* What a candidate interface box's method table does once a generic
+ * release has counted it to zero (dx_dec, then the table's drop): the
+ * box's last release, as dx_cbox_release's own, unless the collection
+ * now taking its cycle apart counted it, a member, whose fields it
+ * releases itself (#2010). */
+void dx_cbox_zero(dx_hdr *h) {
+	if (h->flags & DX_MEMBER) return;
+#ifdef DX_DROP_LOW
+	DX_DROP_JOB(dx_cbox_finish, h, 0, 0);
+#else
+	dx_cbox_finish(h, 0, 0);
+#endif
+}
+
 /* Trial deletion (Bacon and Rajan, 2001), synchronous, over the current
  * task's roots. Children are the candidate boxes directly reachable from
  * a value; non-candidate references are ordinary resources of the value. */
