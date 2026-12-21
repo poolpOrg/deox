@@ -14,7 +14,7 @@ fn (c: mut Circle) grow(by: f64) => c.r += by
 
 fn Circle.unit() -> Circle => Circle{ r: 1.0 }
 
-fn first[T: numeric](xs: []T) -> T => xs[0]
+fn first[T](xs: []T) -> T => xs[0]
 
 fn log(s: string) => println(s)
 

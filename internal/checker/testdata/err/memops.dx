@@ -12,7 +12,7 @@ fn outside(r: Reg) -> u32 {
     return atomic.load(r.p, atomic.Order.Acquire)         // ERROR "atomic.load goes through a raw pointer and needs an unsafe block"
 }
 
-fn generic[T: numeric](p: *mut T) -> T {
+fn generic[T](p: *mut T) -> T {
     unsafe { return volatile.read(p) }                    // ERROR "volatile.read needs a concrete number type, and T is a type parameter"
 }
 

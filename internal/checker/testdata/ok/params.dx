@@ -87,7 +87,7 @@ fn sum(xs: ..int) -> int {
     return s
 }
 
-fn largest[T: ordered + copyable](first: T, rest: ..T) -> T {
+fn largest[T](first: T, rest: ..T) -> T {
     let mut best = first
     for x in rest {
         if x > best { best = x }

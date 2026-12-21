@@ -44,7 +44,7 @@ fn number(s: string) -> Result[int, string] {
     return Ok(n as int)
 }
 
-fn run_hmac[H: hash.Hash + copyable](h: H, key: string, msg: string) -> Result[string, string] {
+fn run_hmac[H: hash.Hash](h: H, key: string, msg: string) -> Result[string, string] {
     let tag = hmac.sum(h, key, msg)
     let mut m = hmac.new(h, key)
     let mut at: int = 0
@@ -60,7 +60,7 @@ fn run_hmac[H: hash.Hash + copyable](h: H, key: string, msg: string) -> Result[s
     return Ok(f"ok {hex.encode(tag)}")
 }
 
-fn run_keyed[H: hash.Hash + copyable](h: H, op: string, f: List[string]) -> Result[string, string] {
+fn run_keyed[H: hash.Hash](h: H, op: string, f: List[string]) -> Result[string, string] {
     if op == "hmac" {
         if f.len() != 4 { return Err("hmac takes four fields") }
         return run_hmac(h, field(f.get(2) or "")?, field(f.get(3) or "")?)

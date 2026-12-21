@@ -21,7 +21,7 @@ fn describe(o: Option[(int, string)]) -> string {
     }
 }
 
-fn swap[A: copyable, B: copyable](t: (A, B)) -> (B, A) => (t.1, t.0)
+fn swap[A, B](t: (A, B)) -> (B, A) => (t.1, t.0)
 
 fn main() {
     let t = (1, "two", 3.5)

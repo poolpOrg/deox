@@ -20,7 +20,7 @@ fn (f: mut Biquad) run(buf: mut []f32) {
 
 // A generic one goes without its check in each instance.
 @nopanic
-fn pick[T: trivial](a: T, b: T, first: bool) -> T {
+fn pick[T](a: T, b: T, first: bool) -> T {
     if first { return a }
     return b
 }

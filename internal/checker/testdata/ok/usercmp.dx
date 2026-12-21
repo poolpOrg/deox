@@ -8,7 +8,7 @@ fn (a: Ver) compare(b: Ver) -> int {
     return a.minor - b.minor
 }
 
-fn biggest[T: ordered + copyable](xs: List[T]) -> T {
+fn biggest[T](xs: List[T]) -> T {
     let mut best = (xs.get(0) or panic("empty"))
     for x in xs {
         if x > best { best = x }

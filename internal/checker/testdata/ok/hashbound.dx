@@ -46,13 +46,13 @@ fn (c: mut Counter[K]) add(k: K) {
 
 fn (c: Counter[K]) of(k: K) -> int => c.counts.get(k) or 0
 
-fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
+fn distinct[T](xs: []T) -> int {
     let mut seen = [T]{}
     for x in xs { seen.insert(x) }
     return seen.len()
 }
 
-fn same_hash[T: hashable](a: T, b: T) -> bool => hash.of(a) == hash.of(b)
+fn same_hash[T](a: T, b: T) -> bool => hash.of(a) == hash.of(b)
 
 fn main() {
     let mut r = Registry{ by_id: [Id, string]{}, by_name: [Name, int]{}, seen: [Id]{} }

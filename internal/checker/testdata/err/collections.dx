@@ -4,7 +4,7 @@
 
 struct Job { name: string, run: fn() -> int }
 
-fn keep[T: copyable](a: T) -> List[T] {
+fn keep[T](a: T) -> List[T] {
     return [T][a]
 }
 
