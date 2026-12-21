@@ -101,11 +101,14 @@ func TestWasmPageNoPrintf(t *testing.T) {
 // browser downloads the two-module site of #1810: the uibench page
 // 109,712 (110,900), todo's module 131,947 (133,300), and the same for a
 // browser with JSPI, with app.jspi.wasm in place of app.wasm, 71,352
-// (72,100) and 76,696 (77,500).
+// (72,100) and 76,696 (77,500). The uibench pages' again from #1932's
+// run 50734444808, its host with only the WASI functions the modules
+// import: 107,630 (108,800) and 69,295 (70,000); the modules alone did
+// not change.
 const (
-	uibenchPageBudget     = 110900
+	uibenchPageBudget     = 108800
 	todoModuleBudget      = 133300
-	uibenchJSPIPageBudget = 72100
+	uibenchJSPIPageBudget = 70000
 	todoJSPIModuleBudget  = 77500
 )
 

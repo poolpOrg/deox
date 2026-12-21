@@ -386,6 +386,20 @@ func ImportedModules(data []byte) (map[string]bool, error) {
 	return mods, err
 }
 
+// ImportedFuncs is the set of functions a module imports of mod: deox
+// web writes a page's host with only the WASI functions its modules
+// import (cgen.WebHostOnly).
+func ImportedFuncs(data []byte, mod string) (map[string]bool, error) {
+	names := map[string]bool{}
+	err := funcImports(data, func(m, f string) bool {
+		if m == mod {
+			names[f] = true
+		}
+		return true
+	})
+	return names, err
+}
+
 // funcImports calls visit with the module and the name of each function
 // a module imports, from its import section, until visit says false.
 func funcImports(data []byte, visit func(mod, name string) bool) error {

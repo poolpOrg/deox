@@ -269,13 +269,18 @@ export async function start(wasm, opts = {}) {
   let nextWait = 1;
   let wake = null;
 
+  // Each entry's mark, "// wasi NAME", lets deox web keep only the
+  // functions a page's modules import (cgen.WebHostOnly); the marks
+  // run to "// wasi }". An import none of these defines is ENOSYS.
   const wasi = {
+    // wasi args_sizes_get
     args_sizes_get(argcPtr, sizePtr) {
       const v = view();
       v.setUint32(argcPtr, args.length, true);
       v.setUint32(sizePtr, args.reduce((n, a) => n + encoder.encode(a).length + 1, 0), true);
       return 0;
     },
+    // wasi args_get
     args_get(argvPtr, bufPtr) {
       for (const a of args) {
         view().setUint32(argvPtr, bufPtr, true);
@@ -287,12 +292,14 @@ export async function start(wasm, opts = {}) {
       }
       return 0;
     },
+    // wasi environ_sizes_get
     environ_sizes_get(countPtr, sizePtr) {
       const v = view();
       v.setUint32(countPtr, env.length, true);
       v.setUint32(sizePtr, env.reduce((n, a) => n + encoder.encode(a).length + 1, 0), true);
       return 0;
     },
+    // wasi environ_get
     environ_get(envPtr, bufPtr) {
       for (const a of env) {
         view().setUint32(envPtr, bufPtr, true);
@@ -304,22 +311,28 @@ export async function start(wasm, opts = {}) {
       }
       return 0;
     },
+    // wasi clock_res_get
     clock_res_get(id, resPtr) {
       view().setBigUint64(resPtr, 1000n, true);
       return 0;
     },
+    // wasi clock_time_get
     clock_time_get(id, precision, timePtr) {
       const t = id === 0 ? now() : BigInt(Math.round(performance.now() * 1e6));
       view().setBigUint64(timePtr, t, true);
       return 0;
     },
+    // wasi random_get
     random_get(ptr, len) {
       const b = u8().subarray(ptr, ptr + len);
       for (let i = 0; i < len; i += 65536) crypto.getRandomValues(b.subarray(i, Math.min(len, i + 65536)));
       return 0;
     },
+    // wasi proc_exit
     proc_exit(code) { throw new Exit(code); },
+    // wasi sched_yield
     sched_yield() { return 0; },
+    // wasi fd_write
     fd_write(fd, iovs, iovsLen, nwrittenPtr) {
       const list = iovecs(iovs, iovsLen);
       if (fd === 1 || fd === 2) {
@@ -341,12 +354,14 @@ export async function start(wasm, opts = {}) {
       view().setUint32(nwrittenPtr, n, true);
       return 0;
     },
+    // wasi fd_pwrite
     fd_pwrite(fd, iovs, iovsLen, offset, nwrittenPtr) {
       const f = fdNode(fd);
       if (!f || f.node.type !== "file") return ERR.BADF;
       view().setUint32(nwrittenPtr, writeTo(f, iovecs(iovs, iovsLen), offset), true);
       return 0;
     },
+    // wasi fd_read
     fd_read(fd, iovs, iovsLen, nreadPtr) {
       if (fd === 0) {
         let n = 0;
@@ -367,12 +382,14 @@ export async function start(wasm, opts = {}) {
       view().setUint32(nreadPtr, n, true);
       return 0;
     },
+    // wasi fd_pread
     fd_pread(fd, iovs, iovsLen, offset, nreadPtr) {
       const f = fdNode(fd);
       if (!f || f.node.type !== "file") return ERR.BADF;
       view().setUint32(nreadPtr, readFrom(f, iovecs(iovs, iovsLen), offset), true);
       return 0;
     },
+    // wasi fd_seek
     fd_seek(fd, offset, whence, newPtr) {
       const f = fdNode(fd);
       if (!f) return fd <= 2 ? ERR.NOTSUP : ERR.BADF;
@@ -384,22 +401,29 @@ export async function start(wasm, opts = {}) {
       view().setBigUint64(newPtr, p, true);
       return 0;
     },
+    // wasi fd_tell
     fd_tell(fd, ptr) {
       const f = fdNode(fd);
       if (!f) return ERR.BADF;
       view().setBigUint64(ptr, f.pos, true);
       return 0;
     },
+    // wasi fd_close
     fd_close(fd) {
       if (fd <= 2) return 0;
       if (!fds.has(fd)) return ERR.BADF;
       fds.delete(fd);
       return 0;
     },
+    // wasi fd_sync
     fd_sync() { return 0; },
+    // wasi fd_datasync
     fd_datasync() { return 0; },
+    // wasi fd_advise
     fd_advise() { return 0; },
+    // wasi fd_fdstat_set_flags
     fd_fdstat_set_flags() { return 0; },
+    // wasi fd_fdstat_get
     fd_fdstat_get(fd, ptr) {
       const v = view();
       let type;
@@ -415,6 +439,7 @@ export async function start(wasm, opts = {}) {
       v.setBigUint64(ptr + 16, ALL_RIGHTS, true);
       return 0;
     },
+    // wasi fd_prestat_get
     fd_prestat_get(fd, ptr) {
       const f = fdNode(fd);
       if (!f || !f.preopen) return ERR.BADF;
@@ -422,12 +447,14 @@ export async function start(wasm, opts = {}) {
       view().setUint32(ptr + 4, encoder.encode(f.preopen).length, true);
       return 0;
     },
+    // wasi fd_prestat_dir_name
     fd_prestat_dir_name(fd, ptr, len) {
       const f = fdNode(fd);
       if (!f || !f.preopen) return ERR.BADF;
       u8().set(encoder.encode(f.preopen).subarray(0, len), ptr);
       return 0;
     },
+    // wasi fd_filestat_get
     fd_filestat_get(fd, ptr) {
       if (fd <= 2) {
         filestat(ptr, { type: "char", ino: fd + 1 });
@@ -438,6 +465,7 @@ export async function start(wasm, opts = {}) {
       filestat(ptr, f.node);
       return 0;
     },
+    // wasi fd_filestat_set_size
     fd_filestat_set_size(fd, size) {
       const f = fdNode(fd);
       if (!f || f.node.type !== "file") return ERR.BADF;
@@ -447,7 +475,9 @@ export async function start(wasm, opts = {}) {
       f.node.mtime = now();
       return 0;
     },
+    // wasi fd_filestat_set_times
     fd_filestat_set_times() { return 0; },
+    // wasi fd_readdir
     fd_readdir(fd, buf, bufLen, cookie, usedPtr) {
       const f = fdNode(fd);
       if (!f || f.node.type !== "dir") return ERR.NOTDIR;
@@ -476,6 +506,7 @@ export async function start(wasm, opts = {}) {
       view().setUint32(usedPtr, at - buf, true);
       return 0;
     },
+    // wasi path_open
     path_open(dirfd, lookupflags, pathPtr, pathLen, oflags, rightsBase, rightsInh, fdflags, fdPtr) {
       const base = fdNode(dirfd);
       if (!base || base.node.type !== "dir") return ERR.BADF;
@@ -503,6 +534,7 @@ export async function start(wasm, opts = {}) {
       view().setUint32(fdPtr, fd, true);
       return 0;
     },
+    // wasi path_filestat_get
     path_filestat_get(dirfd, flags, pathPtr, pathLen, ptr) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -512,6 +544,7 @@ export async function start(wasm, opts = {}) {
       filestat(ptr, r.node);
       return 0;
     },
+    // wasi path_filestat_set_times
     path_filestat_set_times(dirfd, flags, pathPtr, pathLen, atim, mtim, fst) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -522,6 +555,7 @@ export async function start(wasm, opts = {}) {
       if (fst & 8) r.node.mtime = now(); // MTIM_NOW
       return 0;
     },
+    // wasi path_create_directory
     path_create_directory(dirfd, pathPtr, pathLen) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -532,6 +566,7 @@ export async function start(wasm, opts = {}) {
       r.parent.entries.set(r.name, dir());
       return 0;
     },
+    // wasi path_remove_directory
     path_remove_directory(dirfd, pathPtr, pathLen) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -543,6 +578,7 @@ export async function start(wasm, opts = {}) {
       r.parent.entries.delete(r.name);
       return 0;
     },
+    // wasi path_unlink_file
     path_unlink_file(dirfd, pathPtr, pathLen) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -553,6 +589,7 @@ export async function start(wasm, opts = {}) {
       r.parent.entries.delete(r.name);
       return 0;
     },
+    // wasi path_rename
     path_rename(fd1, p1, l1, fd2, p2, l2) {
       const a = fdNode(fd1), b = fdNode(fd2);
       if (!a || !b) return ERR.BADF;
@@ -567,6 +604,7 @@ export async function start(wasm, opts = {}) {
       to.parent.entries.set(to.name, from.node);
       return 0;
     },
+    // wasi path_symlink
     path_symlink(oldPtr, oldLen, dirfd, newPtr, newLen) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -576,6 +614,7 @@ export async function start(wasm, opts = {}) {
       r.parent.entries.set(r.name, link(str(oldPtr, oldLen)));
       return 0;
     },
+    // wasi path_readlink
     path_readlink(dirfd, pathPtr, pathLen, buf, bufLen, usedPtr) {
       const base = fdNode(dirfd);
       if (!base) return ERR.BADF;
@@ -588,6 +627,7 @@ export async function start(wasm, opts = {}) {
       view().setUint32(usedPtr, Math.min(bufLen, t.length), true);
       return 0;
     },
+    // wasi path_link
     path_link(fd1, flags, p1, l1, fd2, p2, l2) {
       const a = fdNode(fd1), b = fdNode(fd2);
       if (!a || !b) return ERR.BADF;
@@ -600,7 +640,9 @@ export async function start(wasm, opts = {}) {
       to.parent.entries.set(to.name, from.node);
       return 0;
     },
+    // wasi poll_oneoff
     poll_oneoff: pollOneoff,
+    // wasi }
   };
 
 
