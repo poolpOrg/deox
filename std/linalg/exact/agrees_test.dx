@@ -48,7 +48,7 @@ fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] => ntheory.of[M](r.next() % M)
 /// A matrix of 1 to maxn rows, square one time in two, else of 1 to
 /// maxn columns; one time in three with two rows or more, its last row
 /// a combination of two others, so the rank falls short.
-fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, entry: fn(mut Xor) -> T) -> Matrix[T] {
+fn draw[T](r: mut Xor, maxn: u64, entry: fn(mut Xor) -> T) -> Matrix[T] {
     let nr = (1 + r.below(maxn)) as int
     let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as int }
     let mut es = [T][]
@@ -66,7 +66,7 @@ fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, ent
     return from_list(nr, nc, es)
 }
 
-fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
+fn case[T](a: Matrix[T]) -> string {
     let mut p = [string][]
     p.push(f"{a}")
     if a.is_square() {

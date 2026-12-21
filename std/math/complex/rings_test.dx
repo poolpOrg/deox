@@ -3,7 +3,7 @@
 // `z ** n`. The Gaussian elimination over Complex[f64] is
 // std/math/rational/gauss_test.dx's.
 
-fn horner[T: ring](coeffs: List[T], x: T) -> T {
+fn horner[T](coeffs: List[T], x: T) -> T {
     let mut acc = T.zero()
     for c in coeffs {
         acc = acc * x + c
@@ -12,7 +12,7 @@ fn horner[T: ring](coeffs: List[T], x: T) -> T {
 }
 
 /// a x + b y = e and c x + d y = f, by Cramer's rule.
-fn solve2[T: field](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
+fn solve2[T](a: T, b: T, c: T, d: T, e: T, f: T) -> (T, T) {
     let det = a * d - b * c
     return ((e * d - b * f) / det, (a * f - e * c) / det)
 }

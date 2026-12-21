@@ -43,7 +43,7 @@ pub struct Matrix[T: ring + equatable + copyable + formattable] {
     es: List[T]
 }
 
-fn shaped[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: List[T]) -> Matrix[T] {
+fn shaped[T](rows: int, cols: int, es: List[T]) -> Matrix[T] {
     return Matrix[T]{ nr: rows, nc: cols, es: es }
 }
 
@@ -268,7 +268,7 @@ pub fn (m: Matrix[T]) pow(n: u64) -> Matrix[T] {
 
 /// Panics unless m is square: "exact: det of a 2x3 matrix; a
 /// determinant needs a square matrix".
-fn square[T: ring + equatable + copyable + formattable](m: Matrix[T], op: string, what: string) {
+fn square[T](m: Matrix[T], op: string, what: string) {
     if m.nr != m.nc { panic(f"exact: {op} of a {m.nr}x{m.nc} matrix; {what} needs a square matrix") }
 }
 

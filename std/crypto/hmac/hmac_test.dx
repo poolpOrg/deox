@@ -74,7 +74,7 @@ fn input(n: int) -> string {
 
 // The SHA-256 of the tags for keys and messages of the six lengths
 // around the block of the hash, as vectors_test.dx describes.
-fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
+fn grid[H: hash.Hash](h: H, data: string) -> string {
     let block = h.block_size()
     let sizes = [0, 1, block - 1, block, block + 1, 2 * block + 3]
     let mut acc = s256.new()
@@ -118,7 +118,7 @@ fn expected(name: string) -> string {
 // The streaming Mac against the one-shot sum, for one hash: every
 // split of a message across two updates, a tag taken mid-stream,
 // arrays in and out, and verify.
-fn streams[H: hash.Hash + copyable](h: H, name: string) {
+fn streams[H: hash.Hash](h: H, name: string) {
     let block = h.block_size()
     let data = input(3 * block + 1)
     let key = data[5..37]

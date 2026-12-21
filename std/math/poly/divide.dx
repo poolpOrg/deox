@@ -12,7 +12,7 @@ pub fn div_rem[T: field + equatable + copyable + formattable](a: Poly[T], b: Pol
 }
 
 /// a divided by b with inv the inverse of b's leading coefficient.
-fn divide[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T], inv: T) -> (Poly[T], Poly[T]) {
+fn divide[T](a: Poly[T], b: Poly[T], inv: T) -> (Poly[T], Poly[T]) {
     let da = a.cs.len()
     let db = b.cs.len()
     if da < db { return (Poly[T].zero(), a) }
@@ -107,7 +107,7 @@ pub fn ext_gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Pol
     return (r0.scale(k), s0.scale(k), t0.scale(k))
 }
 
-fn power[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
+fn power[T](c: T, n: int) -> T {
     let mut r = T.one()
     for _ in 0..n { r = r * c }
     return r

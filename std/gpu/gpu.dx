@@ -736,7 +736,7 @@ pub struct Binding {
 }
 
 // A buffer of n elements of T, its contents undefined.
-fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
+fn (d: Device) alloc[T](n: int) -> Buffer[T]! {
     if n == 0 { return Err(Error.Empty) }
     unsafe {
         let used = (n * size_of[T](ffi.ptr_at[T](0))) as u64

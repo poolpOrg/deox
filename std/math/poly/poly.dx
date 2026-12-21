@@ -46,7 +46,7 @@ pub struct Poly[T: ring + equatable + copyable + formattable] {
     cs: List[T]
 }
 
-fn trimmed[T: ring + equatable + copyable + formattable](cs: List[T]) -> Poly[T] {
+fn trimmed[T](cs: List[T]) -> Poly[T] {
     let mut v = cs
     while v.len() > 0 && v[v.len() - 1] == T.zero() { discard v.pop() }
     return Poly[T]{ cs: v }
@@ -166,7 +166,7 @@ pub fn (p: Poly[T]) mul(q: Poly[T]) -> Poly[T] {
     return trimmed(product(p.cs[..], q.cs[..]))
 }
 
-fn schoolbook[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] {
+fn schoolbook[T](a: []T, b: []T) -> List[T] {
     let mut v = [T][]
     if a.len() == 0 || b.len() == 0 { return v }
     for _ in 0..(a.len() + b.len() - 1) { v.push(T.zero()) }
@@ -182,7 +182,7 @@ fn schoolbook[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> L
 
 /// The coefficients of the product, a.len() + b.len() - 1 of them,
 /// trailing zeros kept.
-fn product[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] {
+fn product[T](a: []T, b: []T) -> List[T] {
     if a.len() < karatsuba_from || b.len() < karatsuba_from { return schoolbook(a, b) }
     // a = a0 + a1 x^m, b = b0 + b1 x^m:
     // ab = a0 b0 + ((a0 + a1)(b0 + b1) - a0 b0 - a1 b1) x^m + a1 b1 x^2m.
@@ -215,7 +215,7 @@ fn product[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List
     return v
 }
 
-fn split[T: ring + equatable + copyable + formattable](a: []T, m: int) -> (List[T], List[T]) {
+fn split[T](a: []T, m: int) -> (List[T], List[T]) {
     let mut lo = [T][]
     let mut hi = [T][]
     for i in 0..a.len() {
@@ -224,7 +224,7 @@ fn split[T: ring + equatable + copyable + formattable](a: []T, m: int) -> (List[
     return (lo, hi)
 }
 
-fn sum[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] {
+fn sum[T](a: []T, b: []T) -> List[T] {
     let n = if a.len() > b.len() { a.len() } else { b.len() }
     let mut v = [T][]
     for i in 0..n {
@@ -275,7 +275,7 @@ pub fn (p: Poly[T]) compose(q: Poly[T]) -> Poly[T] {
 
 /// n c: c added to itself n times, by doubling, as a ring has no
 /// conversion from an integer.
-fn times[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
+fn times[T](c: T, n: int) -> T {
     let mut r = T.zero()
     let mut b = c
     let mut k = n

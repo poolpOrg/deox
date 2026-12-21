@@ -38,7 +38,7 @@ import "math/complex"
     assert(adjoint(a * b) == adjoint(b) * adjoint(a), "adjoint reverses a product")
 }
 
-fn unitary_adjoint[T: numeric]() {
+fn unitary_adjoint[T]() {
     let zero = T()
     let one: T = 1
     let phase = diagonal[complex.Complex[T]]([complex.of(one, zero), complex.of(zero, one)])

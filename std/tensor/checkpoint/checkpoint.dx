@@ -105,7 +105,7 @@ pub fn new() -> Checkpoint => Checkpoint{ entries: [Entry][], data: "", meta: [s
 
 // The format's name of T's elements, or "" for a type put and tensor
 // do not handle.
-fn kind_of[T: numeric]() -> string {
+fn kind_of[T]() -> string {
     match type T {
         f32   => return "F32"
         f64   => return "F64"
@@ -383,7 +383,7 @@ pub fn (c: mut Checkpoint) put_tape[T: numeric](g: grad.Tape[grad.Host[T]]) -> R
 }
 
 // The tensor of a name, which must have the shape of like.
-fn (c: Checkpoint) shaped[T: numeric](name: string, like: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
+fn (c: Checkpoint) shaped[T](name: string, like: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
     let t = c.tensor[T](name)?
     if t.shape_text() != like.shape_text() {
         return Err(Error.Format(msg: f"{name} is {t.shape_text()} in the checkpoint and {like.shape_text()} on the tape"))

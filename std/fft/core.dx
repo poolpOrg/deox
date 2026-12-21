@@ -33,7 +33,7 @@ struct Core[T: floating] {
     isa: int
 }
 
-fn core[T: floating](n: int) -> Core[T] {
+fn core[T](n: int) -> Core[T] {
     let mut twr = List[T].with_capacity(n)
     let mut twi = List[T].with_capacity(n)
     for k in 0..n {
@@ -68,7 +68,7 @@ struct Pass {
 
 // The forward transform, unscaled, of the b lines of n at the start of
 // w, which is 4·n·b long at least.
-fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
+fn run_core[T](c: Core[T], w: mut []T, b: int) {
     let nb = c.n * b
     let mut l = c.n
     let mut s = b
@@ -137,7 +137,7 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
 // at q + s·(p + t·m) for t < r, each output u times e^(−2πi·p·u/l),
 // written at q + s·(r·p + u). A twiddle of l is the table's at
 // k·(n/l).
-fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
+fn pass[T](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
     for p in 0..g.m {
         for q in 0..g.s { butterfly(c, &w, g, r, l, p, q) }
     }
@@ -147,14 +147,14 @@ fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
 // first_f64 and first_f32 compute across its butterflies: s is 1, the
 // plan has the twiddles' table for it, and there are at least two
 // vectors' worth of butterflies.
-fn first[T: floating](c: Core[T], g: Pass, r: int, lanes: int) -> bool {
+fn first[T](c: Core[T], g: Pass, r: int, lanes: int) -> bool {
     return (r <= 5 || r == 8) && g.s == 1 && g.m >= 2 * lanes && (r == 2 || c.ftr.len() == (r - 2) * g.m)
 }
 
 // What a vector first pass leaves: the butterflies of the first vector,
 // the first of which takes no twiddle, and those from e on, past the
 // last whole vector.
-fn edges[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, lanes: int, e: int) {
+fn edges[T](c: Core[T], w: mut []T, g: Pass, r: int, l: int, lanes: int, e: int) {
     for p in 0..lanes { butterfly(c, &w, g, r, l, p, 0) }
     for p in e..g.m { butterfly(c, &w, g, r, l, p, 0) }
 }
@@ -163,7 +163,7 @@ fn edges[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, lanes: in
 // ones past its last full vector. A butterfly reads the pass's input
 // and writes its output, which are apart, so the order they are done
 // in changes nothing.
-fn tail[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, q0: int) {
+fn tail[T](c: Core[T], w: mut []T, g: Pass, r: int, l: int, q0: int) {
     if q0 == g.s { return }
     for p in 0..g.m {
         for q in q0..g.s { butterfly(c, &w, g, r, l, p, q) }
@@ -172,7 +172,7 @@ fn tail[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, q0: int) {
 
 // The butterfly at p and q, for any radix: what a vector pass does for
 // the sequences past the last full vector.
-fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
+fn butterfly[T](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
     let step = c.n / l
     if r == 2 {
         bf2(&w, g, p, q, c.twr[p * step], c.twi[p * step])
@@ -194,7 +194,7 @@ fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: in
     }
 }
 
-fn bf2[T: floating](w: mut []T, g: Pass, p: int, q: int, wr: T, wi: T) {
+fn bf2[T](w: mut []T, g: Pass, p: int, q: int, wr: T, wi: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -216,7 +216,7 @@ fn bf2[T: floating](w: mut []T, g: Pass, p: int, q: int, wr: T, wi: T) {
     }
 }
 
-fn bf4[T: floating](w: mut []T, g: Pass, p: int, q: int, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
+fn bf4[T](w: mut []T, g: Pass, p: int, q: int, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -268,7 +268,7 @@ fn bf4[T: floating](w: mut []T, g: Pass, p: int, q: int, w1r: T, w1i: T, w2r: T,
 // Radix 8 as two radix-4 transforms, of the even inputs and of the odd
 // ones, joined by e^(−2πi·u/8): 1, h·(1 − i), −i and h·(−1 − i) for u
 // from 0 to 3, h = √2/2 from the table.
-fn bf8[T: floating](twr: []T, twi: []T, w: mut []T, g: Pass, p: int, q: int, step: int, h: T) {
+fn bf8[T](twr: []T, twi: []T, w: mut []T, g: Pass, p: int, q: int, step: int, h: T) {
     let s = g.s
     let sm = s * g.m
     let i0 = g.xo + q + s * p
@@ -394,7 +394,7 @@ fn bf8[T: floating](twr: []T, twi: []T, w: mut []T, g: Pass, p: int, q: int, ste
 }
 
 // ω = e^(−2πi/3) = half + i·b.
-fn bf3[T: floating](w: mut []T, g: Pass, p: int, q: int, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
+fn bf3[T](w: mut []T, g: Pass, p: int, q: int, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -451,7 +451,7 @@ struct Twiddles5[T: floating] {
     w4i: T
 }
 
-fn bf5[T: floating](w: mut []T, g: Pass, p: int, q: int, k: Twiddles5[T]) {
+fn bf5[T](w: mut []T, g: Pass, p: int, q: int, k: Twiddles5[T]) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -524,7 +524,7 @@ fn bf5[T: floating](w: mut []T, g: Pass, p: int, q: int, k: Twiddles5[T]) {
 // −i·Σ sin(2π·uj/r)·d_j, and the outputs u and r − u are m_u + n_u and
 // m_u − n_u. That is h² products of each kind where the definition
 // takes r², and the pairs are read again for each u rather than kept.
-fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
+fn bfr[T](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
     let sm = s * g.m
     let step = c.n / l

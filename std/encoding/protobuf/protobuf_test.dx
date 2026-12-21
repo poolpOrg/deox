@@ -432,7 +432,7 @@ fn nested(levels: int) -> string {
     return Ok(())
 }
 
-fn list[T: copyable](xs: []T) -> List[T] {
+fn list[T](xs: []T) -> List[T] {
     let mut out = [T][]
     for x in xs { out.push(x) }
     return out

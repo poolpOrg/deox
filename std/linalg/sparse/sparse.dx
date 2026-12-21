@@ -331,7 +331,7 @@ pub fn (a: Csc[T]) to_dense() -> tensor.Tensor[T] => a.to_csr().to_dense()
 
 // The element at minor index m of the major line from lo to hi, by
 // binary search, or zero.
-fn find[T: floating](idx: []u32, val: []T, lo: int, hi: int, m: int) -> T {
+fn find[T](idx: []u32, val: []T, lo: int, hi: int, m: int) -> T {
     let mut l = lo
     let mut h = hi
     while l < h {
@@ -347,7 +347,7 @@ fn find[T: floating](idx: []u32, val: []T, lo: int, hi: int, m: int) -> T {
 // counted by minor index, then by major, both stable, so that each line
 // is sorted and its repeats are next to each other in the order they
 // were pushed, and added.
-fn compress[T: floating](nmaj: int, nmin: int, maj: []u32, min: []u32, vs: []T) -> (List[int], List[u32], List[T]) {
+fn compress[T](nmaj: int, nmin: int, maj: []u32, min: []u32, vs: []T) -> (List[int], List[u32], List[T]) {
     let n = vs.len()
     // By minor index first.
     let mut order = List[int].with_capacity(n)
@@ -401,7 +401,7 @@ fn compress[T: floating](nmaj: int, nmin: int, maj: []u32, min: []u32, vs: []T) 
 
 // A compressed matrix of nmaj lines of nmin indices, compressed the
 // other way: nmin lines of nmaj, each sorted, as SciPy's csr_tocsc.
-fn flip[T: floating](nmaj: int, nmin: int, ptr: []int, idx: []u32, val: []T) -> (List[int], List[u32], List[T]) {
+fn flip[T](nmaj: int, nmin: int, ptr: []int, idx: []u32, val: []T) -> (List[int], List[u32], List[T]) {
     let n = val.len()
     let mut out_ptr = List[int].with_capacity(nmin + 1)
     for _ in 0..nmin + 1 { out_ptr.push(0) }

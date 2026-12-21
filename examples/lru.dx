@@ -50,7 +50,7 @@ struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
     evicted: int
 }
 
-fn lru[K: hashable + equatable + copyable, V: copyable](cap: int) -> Lru[K, V] {
+fn lru[K, V](cap: int) -> Lru[K, V] {
     return Lru[K, V]{ cap: cap, index: [K, shared Node[K, V]]{}, newest: None, oldest: None, evicted: 0 }
 }
 

@@ -19,7 +19,7 @@ struct Trig[T: floating] {
     sine: bool
 }
 
-fn trig[T: floating](n: int, kind: Kind, norm: Norm, sine: bool) -> Trig[T] {
+fn trig[T](n: int, kind: Kind, norm: Norm, sine: bool) -> Trig[T] {
     if n == 0 { panic("fft: a transform along an axis of length 0") }
     return Trig[T]{ plan: DstPlan[T]{ dct: cos_plan[T](n, kind, sine).normalized(norm) }, sine: sine }
 }
@@ -30,7 +30,7 @@ fn (t: Trig[T]) apply(buf: mut []T, scratch: mut []T, inverse: bool) {
 
 // The transforms of lines k0 to k1 of g in data: for each line, its
 // values.
-fn trig_lines[T: floating](t: Trig[T], data: []T, g: Lines, k0: int, k1: int, inverse: bool) -> List[T] {
+fn trig_lines[T](t: Trig[T], data: []T, g: Lines, k0: int, k1: int, inverse: bool) -> List[T] {
     let mut out = List[T].with_capacity((k1 - k0) * g.l)
     let mut line = List[T].filled(g.l, T())
     let mut scratch = List[T].filled(t.plan.scratch_len(), T())
@@ -44,7 +44,7 @@ fn trig_lines[T: floating](t: Trig[T], data: []T, g: Lines, k0: int, k1: int, in
 }
 
 // x transformed along axis.
-fn trig_along[T: floating](x: tensor.Tensor[T], axis: int, kind: Kind, norm: Norm, sine: bool, inverse: bool) -> tensor.Tensor[T] {
+fn trig_along[T](x: tensor.Tensor[T], axis: int, kind: Kind, norm: Norm, sine: bool, inverse: bool) -> tensor.Tensor[T] {
     let shape = x.shape()
     let g = lines_of(shape, axis)
     let t = trig[T](g.l, kind, norm, sine)
@@ -71,7 +71,7 @@ fn trig_along[T: floating](x: tensor.Tensor[T], axis: int, kind: Kind, norm: Nor
     return tensor.from_list[T](out, shape)
 }
 
-fn trig_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm, sine: bool, inverse: bool) -> tensor.Tensor[T] {
+fn trig_axes[T](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm, sine: bool, inverse: bool) -> tensor.Tensor[T] {
     check_axes(x.shape().len(), axes)
     let mut z = x
     for a in axes { z = trig_along(z, a, kind, norm, sine, inverse) }

@@ -88,7 +88,7 @@ pub fn DctPlan[T].new(n: int, kind: Kind) -> DctPlan[T] {
 }
 
 // The twiddles e^(−2πi·k/d) for k from from below to, by step.
-fn roots[T: floating](from: int, to: int, step: int, d: int) -> List[complex.Complex[T]] {
+fn roots[T](from: int, to: int, step: int, d: int) -> List[complex.Complex[T]] {
     let mut out = [complex.Complex[T]][]
     let mut k = from
     while k < to {
@@ -98,7 +98,7 @@ fn roots[T: floating](from: int, to: int, step: int, d: int) -> List[complex.Com
     return out
 }
 
-fn cos_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
+fn cos_plan[T](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
     match kind {
         Kind.I   => {
             if !sine && n < 2 { panic(f"fft: a DCT-I of length {n}, which needs 2 or more") }
@@ -134,7 +134,7 @@ fn cos_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
 // the real and imaginary parts of one complex transform. pre holds the
 // signs of a, post χ(v)·χ(b), and perm where x_j goes and where X_k is
 // read. Exact: a permutation and signs, no recurrence.
-fn oddiv[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
+fn oddiv[T](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
     let mut u: int = 0
     while (8 * u) % n != 1 % n { u += 1 }
     let v = (1 - 8 * u) / n
@@ -154,17 +154,17 @@ fn oddiv[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
 }
 
 // The characters mod 8 of an odd t: χ₁ is +1 on 1 and 7, χ₂ on 1 and 3.
-fn chi1[T: floating](t: int) -> T {
+fn chi1[T](t: int) -> T {
     let r = ((t % 8) + 8) % 8
     return if r == 1 || r == 7 { lit[T](1.0) } else { lit[T](-1.0) }
 }
 
-fn chi2[T: floating](t: int) -> T {
+fn chi2[T](t: int) -> T {
     let r = ((t % 8) + 8) % 8
     return if r == 1 || r == 3 { lit[T](1.0) } else { lit[T](-1.0) }
 }
 
-fn makhoul_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
+fn makhoul_plan[T](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
     let sh = roots[T](0, n / 2 + 1, 1, 4 * n)
     if n % 2 == 0 {
         // post, for the DCT-II's one pass after its transform (ii):
@@ -234,7 +234,7 @@ fn computes_ii(kind: Kind, inverse: bool) -> bool {
 
 // The factor of a transform that undoes itself up to m: Backward scales
 // the inverse by 1/m, Forward the forward one, and Ortho both by 1/√m.
-fn self_factor[T: floating](norm: Norm, m: int, inverse: bool) -> T {
+fn self_factor[T](norm: Norm, m: int, inverse: bool) -> T {
     let one = lit[T](1.0)
     match norm {
         Norm.Ortho    => return (1.0 / math.sqrt(m as float)) as T
@@ -251,7 +251,7 @@ fn is_ortho(norm: Norm) -> bool {
     }
 }
 
-fn scales[T: floating](norm: Norm, n: int, ii: bool, inverse: bool) -> Scales[T] {
+fn scales[T](norm: Norm, n: int, ii: bool, inverse: bool) -> Scales[T] {
     let one = lit[T](1.0)
     match norm {
         Norm.Ortho    => {
@@ -492,7 +492,7 @@ fn (p: DctPlan[T]) sine_i(buf: mut []T, scratch: mut []T, inverse: bool) {
     }
 }
 
-fn odd_ext[T: floating](buf: []T, j: int, n: int, m: int) -> T {
+fn odd_ext[T](buf: []T, j: int, n: int, m: int) -> T {
     if j == 0 || j == n + 1 { return T() }
     if j <= n { return buf[j - 1] }
     return -buf[m - 1 - j]
@@ -600,7 +600,7 @@ pub fn (p: DstPlan[T]) kind() -> Kind => p.dct.kind
 /// must have at least.
 pub fn (p: DstPlan[T]) scratch_len() -> int => p.dct.scratch_len()
 
-fn negate_odd[T: floating](buf: mut []T) {
+fn negate_odd[T](buf: mut []T) {
     let mut j: int = 1
     while j < buf.len() {
         buf[j] = -buf[j]
@@ -608,7 +608,7 @@ fn negate_odd[T: floating](buf: mut []T) {
     }
 }
 
-fn reverse[T: floating](buf: mut []T) {
+fn reverse[T](buf: mut []T) {
     let n = buf.len()
     for j in 0..n / 2 {
         let t = buf[j]
@@ -661,7 +661,7 @@ pub fn (p: DstPlan[T]) inverse(buf: mut []T) {
     p.inverse_with(&buf, &s[..])
 }
 
-fn values_of[T: floating](xs: []T) -> List[T] {
+fn values_of[T](xs: []T) -> List[T] {
     let mut out = List[T].with_capacity(xs.len())
     for i in 0..xs.len() { out.push(xs[i]) }
     return out

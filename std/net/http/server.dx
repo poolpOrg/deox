@@ -429,7 +429,7 @@ pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: S, h: H, w: Watch) 
     r.into_source().close()
 }
 
-fn connection[H: Handler + shareable + copyable](conn: net.Conn, h: H, cfg: Server, w: Watch) {
+fn connection[H: Handler](conn: net.Conn, h: H, cfg: Server, w: Watch) {
     let mut c = conn
     // The connection waits on its own channel: the server's keeper of
     // deadlines closes it when a deadline passes or the server stops.

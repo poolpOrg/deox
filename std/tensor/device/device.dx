@@ -92,7 +92,7 @@ pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -> Result[Tensor
 }
 
 // The bits of each of xs, two to a word, the first in the low half.
-fn pack[T: numeric](words: mut List[u32], xs: []T, bits: fn(T) -> u32) {
+fn pack[T](words: mut List[u32], xs: []T, bits: fn(T) -> u32) {
     let mut k: int = 0
     while k < xs.len() {
         let lo = bits(xs[k])
@@ -748,7 +748,7 @@ fn (a: Tensor[T]) widen() -> Result[Tensor[f32], gpu.Error] {
 
 // An f32 tensor's elements rounded to T, f16 or bf16, each once, to
 // nearest even, as T's `as` rounds them.
-fn narrow[T: numeric](w: Tensor[f32]) -> Result[Tensor[T], gpu.Error] {
+fn narrow[T](w: Tensor[f32]) -> Result[Tensor[T], gpu.Error] {
     let kind = match type T {
         f16  => 1 as u32
         bf16 => 2 as u32

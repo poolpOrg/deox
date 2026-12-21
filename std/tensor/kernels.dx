@@ -34,7 +34,7 @@ fn parallel_work() -> int => 1 << 21
 fn parallel_parts() -> int => 16
 
 // b, a k by n matrix in row-major order, as an n by k one.
-fn transposed[T: numeric](b: []T, k: int, n: int) -> List[T] {
+fn transposed[T](b: []T, k: int, n: int) -> List[T] {
     let mut out = List[T].with_capacity(k * n)
     for j in 0..n {
         for p in 0..k { out.push(b[p * n + j]) }
@@ -42,7 +42,7 @@ fn transposed[T: numeric](b: []T, k: int, n: int) -> List[T] {
     return out
 }
 
-fn copied[T: numeric](xs: []T) -> List[T] {
+fn copied[T](xs: []T) -> List[T] {
     let mut out = List[T].with_capacity(xs.len())
     for x in xs { out.push(x) }
     return out

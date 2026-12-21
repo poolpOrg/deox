@@ -116,7 +116,7 @@ fn (g: Lines) groups() -> int => (g.count + group - 1) / group
 // The transforms of the lines of groups g0 to g1, scaled as p is: for
 // each group of b lines, its real parts and then its imaginary parts,
 // element j of its k-th line at j·b + k.
-fn transform_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, g0: int, g1: int, inverse: bool) -> List[T] {
+fn transform_groups[T](p: Plan[T], re: []T, im: []T, g: Lines, g0: int, g1: int, inverse: bool) -> List[T] {
     let mut out = List[T].with_capacity(2 * g.l * (g1 - g0) * group)
     let mut work = List[T].filled(p.scratch_len() * group, T())
     let f = factor[T](p.norm, g.l, inverse)
@@ -147,7 +147,7 @@ fn transform_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, g0: int
 }
 
 // The groups' results written back where their lines are.
-fn scatter[T: floating](part: []T, g: Lines, g0: int, g1: int, re: mut []T, im: mut []T) {
+fn scatter[T](part: []T, g: Lines, g0: int, g1: int, re: mut []T, im: mut []T) {
     let mut at: int = 0
     for grp in g0..g1 {
         let first = grp * group
@@ -173,7 +173,7 @@ fn parallel_work() -> int => 1 << 18
 fn parallel_parts() -> int => 16
 
 // x transformed along axis, forward or inverse, scaled as Backward.
-fn along[T: floating](x: ComplexTensor[T], axis: int, inverse: bool) -> ComplexTensor[T] {
+fn along[T](x: ComplexTensor[T], axis: int, inverse: bool) -> ComplexTensor[T] {
     let shape = x.shape()
     let g = lines_of(shape, axis)
     let p = Plan[T].new(g.l)
@@ -244,7 +244,7 @@ pub fn inverse_n[T: floating](x: ComplexTensor[T]) -> ComplexTensor[T] {
 
 // The real transforms of lines k0 to k1 of g in data: for each line,
 // its bins' real parts, then their imaginary parts.
-fn real_lines[T: floating](p: RealPlan[T], data: []T, g: Lines, k0: int, k1: int) -> List[T] {
+fn real_lines[T](p: RealPlan[T], data: []T, g: Lines, k0: int, k1: int) -> List[T] {
     let bins = p.bins()
     let mut out = List[T].with_capacity((k1 - k0) * 2 * bins)
     let mut line = List[T].filled(g.l, T())
@@ -262,7 +262,7 @@ fn real_lines[T: floating](p: RealPlan[T], data: []T, g: Lines, k0: int, k1: int
 
 // The real inverse transforms of lines k0 to k1 of g, of bins, in re
 // and im: for each line, its p.len() values.
-fn real_inverse_lines[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, k0: int, k1: int) -> List[T] {
+fn real_inverse_lines[T](p: RealPlan[T], re: []T, im: []T, g: Lines, k0: int, k1: int) -> List[T] {
     let n = p.len()
     let mut out = List[T].with_capacity((k1 - k0) * n)
     let mut line = List[T].filled(n, T())

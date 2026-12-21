@@ -744,7 +744,7 @@ fn matmul_blas_f32(a: []f32, b: []f32, m: int, k: int, n: int) -> List[f32] {
 // slices of the same length by j, which a compiler proves in bounds.
 // Indexed i * n + j, the loop kept an overflow check and two bounds
 // checks an element, three tests in clang's loop (#1657).
-fn matmul_any[T: numeric](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
+fn matmul_any[T](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
     let mut elems = List[T].with_capacity(m * n)
     for _ in 0..m * n { elems.push(T()) }
     for i in 0..m {
@@ -761,7 +761,7 @@ fn matmul_any[T: numeric](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
 // checker (SPEC §2.6, two lengths tested equal), so the loop carries no
 // check in the C either backend compiles, whatever that compiler
 // proves itself (#1671).
-fn add_scaled[T: numeric](row: mut []T, x: T, by: []T) {
+fn add_scaled[T](row: mut []T, x: T, by: []T) {
     if by.len() != row.len() { panic("add_scaled: the rows differ in length") }
     for j in 0..row.len() {
         row[j] = row[j] + x * by[j]

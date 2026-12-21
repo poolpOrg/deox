@@ -1009,7 +1009,7 @@ fn list_of_exact(h: http.Headers, name: string) -> List[string] {
     return out
 }
 
-fn serve_with[F: fn(own Conn) + shareable + copyable](p: Pending, f: F) {
+fn serve_with[F: fn(own Conn)](p: Pending, f: F) {
     let conn = p.wait() or return
     f(conn)
 }
@@ -1085,7 +1085,7 @@ fn handshake_failed(e: http.Error) -> Error {
 }
 
 // The opening handshake of a client on stream, and the connection.
-fn shake[S: http.Stream + shareable](stream: S, u: url.Url, opts: Options) -> Conn! {
+fn shake[S: http.Stream](stream: S, u: url.Url, opts: Options) -> Conn! {
     // The request goes out through http, which refuses a header that
     // could be read as two.
     let mut as_http = u

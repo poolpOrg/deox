@@ -97,7 +97,7 @@ fn with_axis(shape: []int, axis: int, n: int) -> List[int] {
     return Ok(())
 }
 
-fn halves[T: numeric](dev: gpu.Device, name: string) -> Result[(), gpu.Error] {
+fn halves[T](dev: gpu.Device, name: string) -> Result[(), gpu.Error] {
     let shape = sh([2, 3, 5])
     let t = random(shape[..], 50).to[T]()
     let d = upload(dev, t)?

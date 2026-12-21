@@ -19,7 +19,7 @@ fn must(r: string!) -> string {
 
 // One case of the RFC over the hash it names: extract, expand, and
 // the two in one.
-fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: int) {
+fn rfc_case[H: hash.Hash](h: H, c: Rfc, i: int) {
     let ikm = unhex(c.ikm)
     let salt = unhex(c.salt)
     let info = unhex(c.info)
@@ -49,7 +49,7 @@ fn input(n: int) -> string {
 }
 
 // The SHA-256 of the outputs over the lengths vectors_test.dx lists.
-fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
+fn grid[H: hash.Hash](h: H, data: string) -> string {
     let hlen = h.digest_size()
     let keys: [4]int = [1, 22, 80, 200]
     let salts: [4]int = [0, 13, 80, 200]
@@ -81,7 +81,7 @@ fn expected(name: string) -> string {
 // One hash against its grid. Each hash has a test of its own: the
 // derivation is compiled once per hash, and one function that reached
 // all nine would be a very large one for the C compiler.
-fn check[H: hash.Hash + copyable](h: H, name: string) {
+fn check[H: hash.Hash](h: H, name: string) {
     let got = grid(h, input(4000))
     assert(got == expected(name), f"HKDF over {name}: the grid is {got}")
 }

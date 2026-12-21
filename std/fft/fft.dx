@@ -35,7 +35,7 @@ pub enum Norm {
 }
 
 // The factor a transform of n is multiplied by, forward or not.
-fn factor[T: floating](norm: Norm, n: int, inverse: bool) -> T {
+fn factor[T](norm: Norm, n: int, inverse: bool) -> T {
     match norm {
         Norm.Ortho    => return (1.0 / math.sqrt(n as float)) as T
         Norm.Backward => return if inverse { lit[T](1.0) / n as T } else { lit[T](1.0) }
@@ -44,7 +44,7 @@ fn factor[T: floating](norm: Norm, n: int, inverse: bool) -> T {
 }
 
 // x as a T: a constant of a generic body.
-fn lit[T: floating](x: float) -> T => x as T
+fn lit[T](x: float) -> T => x as T
 
 // ---- Twiddle factors ----
 
@@ -105,7 +105,7 @@ fn root(a: u64, d: u64) -> complex.Complex[float] {
     return complex.of(c, -s)
 }
 
-fn root_t[T: floating](a: u64, d: u64) -> complex.Complex[T] {
+fn root_t[T](a: u64, d: u64) -> complex.Complex[T] {
     let w = root(a, d)
     return complex.Complex[T]{ re: w.re as T, im: w.im as T }
 }
@@ -186,25 +186,23 @@ pub fn good_size(n: int) -> int {
 
 // ---- Complex arithmetic, as the passes write it ----
 
-fn mul[T: floating](a: complex.Complex[T], w: complex.Complex[T]) -> complex.Complex[T] {
+fn mul[T](a: complex.Complex[T], w: complex.Complex[T]) -> complex.Complex[T] {
     return complex.Complex[T]{ re: a.re * w.re - a.im * w.im, im: a.re * w.im + a.im * w.re }
 }
 
-fn add[T: floating](a: complex.Complex[T], b: complex.Complex[T]) -> complex.Complex[T] {
+fn add[T](a: complex.Complex[T], b: complex.Complex[T]) -> complex.Complex[T] {
     return complex.Complex[T]{ re: a.re + b.re, im: a.im + b.im }
 }
 
-fn sub[T: floating](a: complex.Complex[T], b: complex.Complex[T]) -> complex.Complex[T] {
+fn sub[T](a: complex.Complex[T], b: complex.Complex[T]) -> complex.Complex[T] {
     return complex.Complex[T]{ re: a.re - b.re, im: a.im - b.im }
 }
 
 // a times −i.
-fn rot[T: floating](a: complex.Complex[T]) -> complex.Complex[T] {
-    return complex.Complex[T]{ re: a.im, im: -a.re }
-}
+fn rot[T](a: complex.Complex[T]) -> complex.Complex[T] => complex.Complex[T]{ re: a.im, im: -a.re }
 
 // k·a, k real.
-fn scl[T: floating](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
+fn scl[T](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
     return complex.Complex[T]{ re: k * a.re, im: k * a.im }
 }
 

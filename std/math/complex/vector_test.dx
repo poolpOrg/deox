@@ -32,7 +32,7 @@ import "math"
     assert(vector_norm([of(-0.0, 0.0)]) == 0.0, "zero vector")
 }
 
-fn inner_product_parts[T: floating]() {
+fn inner_product_parts[T]() {
     let zero: T = 0
     let one: T = 1
     let two: T = 2
