@@ -111,3 +111,18 @@ fn main() {
     points(&ps, 2)
     println(f"{kept(nodes, 2)} {nodes[0].kids.len()} {ps[0].x}")
 }
+
+fn (n: mut Node) grow(i: int) {
+    n.kids.push(i)
+    n.names.insert("k", i)
+}
+
+// Changed by a method, which may write any of its buffers: each turn
+// copies both.
+fn by_method(nodes: mut List[Node], n: int) {
+    for i in 0..n {
+        let mut x = nodes[0]
+        x.grow(i)
+        nodes[0] = x
+    }
+}

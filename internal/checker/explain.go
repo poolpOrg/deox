@@ -39,7 +39,7 @@ type Copy struct {
 	// copied value the change writes into and so copies whole ("List
 	// and Map"; a struct's other buffers are only counted), and Forced
 	// the change's line. Each turn of that loop pays for a copy of those
-	// buffers: the loop takes time in the square of their size.
+	// buffers: the loop takes time in the square of their sizes.
 	InLoop int
 	Holds  string
 	Forced int
@@ -81,17 +81,22 @@ func (cp Copy) loopCost() string {
 	if cp.InLoop == 0 {
 		return ""
 	}
+	// One buffer is its size; two or more, their sizes.
+	size := "its size"
+	if strings.Contains(cp.Holds, " and ") {
+		size = "their size"
+	}
 	if cp.Back > 0 {
 		place := cp.Place
 		if place == "" {
 			place = "the place it came from"
 		}
-		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn copies its %s whole to change it, so the loop takes time in the square of their size; change %s in place instead of %s", cp.InLoop, cp.Back, cp.Holds, place, cp.Var)
+		return fmt.Sprintf("; inside the loop at line %d it is changed and written back at line %d: each turn copies its %s whole to change it, so the loop takes time in the square of %s; change %s in place instead of %s", cp.InLoop, cp.Back, cp.Holds, size, place, cp.Var)
 	}
 	if cp.Loop {
-		return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole to walk it, so the loop takes time in the square of their size; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds)
+		return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole to walk it, so the loop takes time in the square of %s; walk it by index, or keep what is added and add it after the walk", cp.InLoop, cp.Holds, size)
 	}
-	return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole, so the loop takes time in the square of their size; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, cp.Holds, cp.Forced)
+	return fmt.Sprintf("; inside the loop at line %d: each turn copies its %s whole, so the loop takes time in the square of %s; end the copy in a block before line %d, read the field you need, or change it in place", cp.InLoop, cp.Holds, size, cp.Forced)
 }
 
 // copyName is how deox explain names what is copied, or changed: a
