@@ -24,7 +24,8 @@ import (
 // for the monitor to hand their procs to other threads, and must run
 // with nothing reported. A fifth shares lists and maps between tasks
 // by copying them. A sixth collects cycles on two tasks at once, whose
-// collections shared one list of members until #2017. Then the tests of std/sync run under it
+// collections shared one list of members until #2017, and a seventh
+// sleeps in a member's drop while other tasks collect. Then the tests of std/sync run under it
 // and pass with nothing reported, and last the deadlock check's stress
 // (testdata/deadlock.dx busy, with -DDX_DL_INJECT). All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
@@ -71,6 +72,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	deadline := build("deadline", tsanDeadlineProgram)
 	cow := build("cow", tsanCowProgram)
 	collect := build("collect", tsanCollectProgram)
+	suspend := build("suspend", tsanSuspendProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -120,6 +122,17 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		out, err := cmd.CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "live 0") {
 			t.Fatalf("tasks collecting cycles at once, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// A member's drop that sleeps mid-collection while other tasks
+	// collect: a collection's lists are the thread's only up to its
+	// members' drops (#2017, kept within a task's size).
+	for i := 0; i < 3; i++ {
+		cmd := exec.Command(suspend)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "live 0") {
+			t.Fatalf("drops that sleep while tasks collect, run %d: %v\n%s", i+1, err, out)
 		}
 	}
 	out, err := exec.Command(racy).CombinedOutput()
@@ -187,6 +200,57 @@ fn main() {
     for _ in 0..2 {
         g.start(fn() { cycles(300) })
     }
+    g.wait()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
+`
+
+// tsanSuspendProgram: cmd/deox/testdata/cycledrop/dropsuspend.dx.
+const tsanSuspendProgram = `// A member's drop that suspends its task, a sleep, while another task
+// keeps closing cycles and collecting (#2017's fix): with two workers
+// the first task resumes where it may, and the thread it left runs the
+// other's collections. A collection's lists are the thread's only up to
+// its members' drops, so no other collection on that thread finds them
+// in use. Every cycle is taken in the end.
+import "runtime"
+import "task"
+import "time"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Sleepy {
+    name: string
+    me: Option[shared Sleepy]
+}
+
+fn (s: own Sleepy) drop() => time.sleep(time.millisecond)
+
+fn sleepers() {
+    for i in 0..20 {
+        let s = shared Sleepy{ name: f"sleepy {i}", me: None }
+        s.me = Some(s.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn busy() {
+    for _ in 0..3000 {
+        let p = shared Node{ next: None }
+        p.next = Some(p.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let g = task.group()
+    g.start(fn() { sleepers() })
+    g.start(fn() { busy() })
+    g.start(fn() { sleepers() })
+    g.start(fn() { busy() })
     g.wait()
     runtime.collect_cycles()
     println(f"live {runtime.live_boxes() - before}")

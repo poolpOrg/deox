@@ -1,0 +1,39 @@
+// A member's drop that collects again on the same thread (#2017's fix):
+// its decrements pass the threshold and it calls collect_cycles(). The
+// collection running it is the task's, collecting, so neither starts
+// another: the lists of the collection in progress, the thread's own,
+// are never an inner one's. Every cycle is taken in the end.
+import "runtime"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+struct Loud {
+    name: string
+    me: Option[shared Loud]
+}
+
+fn churn(n: int) {
+    for _ in 0..n {
+        let p = shared Node{ next: None }
+        p.next = Some(p.copy())
+    }
+}
+
+fn (l: own Loud) drop() {
+    churn(300)
+    runtime.collect_cycles()
+    println(f"drop {l.name}")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    for i in 0..3 {
+        let l = shared Loud{ name: f"loud {i}", me: None }
+        l.me = Some(l.copy())
+    }
+    runtime.collect_cycles()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
