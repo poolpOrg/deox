@@ -18,9 +18,11 @@ import (
 // has its bounds read from its body (checker.Info.Asked) and writes
 // none, and once 14b refuses a written marker bound there, an action
 // that wrote them and left the function private would make an error;
-// so the one edit does both. One is offered for each such function in
-// the file at path whose declaration, from fn to its body, the range
-// r touches. A bound already written stays as it is, extended by what
+// so the one edit does both. One is offered for each function of the
+// file at path that is not pub and has a bound its declaration does
+// not write, whether its body asked it or a type in its signature
+// gave it, when the range r touches its declaration, from fn to its
+// body. A bound already written stays as it is, extended by what
 // is asked (a kept numeric or field on a function that divides, G3,
 // is never rewritten); a bound on a receiver type's parameter narrows
 // the method, so it is written as a where clause on it. The markers
@@ -35,9 +37,13 @@ import (
 func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAction {
 	var out []fixAction
 	var at []int
-	for fn, asked := range info.Asked {
+	// Every function of the file, not only those whose body asked a
+	// bound: one whose bounds all come from a type in its signature
+	// (`fn core[T](n: int) -> Core[T]` with `Core[T: floating]`) asks
+	// nothing, and a pub function still writes them.
+	for fn, file := range info.FuncFiles {
 		d := fn.Decl
-		if d == nil || d.Pub || d.Body == nil || len(asked) == 0 || fn.Sig == nil || !samePath(info.FuncFiles[fn], path) {
+		if d == nil || d.Pub || d.Body == nil || fn.Sig == nil || !samePath(file, path) {
 			continue
 		}
 		first, last := d.At.Line-1, d.Body.At.Line-1
@@ -63,7 +69,7 @@ func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAc
 		out = append(out, fixAction{title: title, line: first, edits: edits})
 		at = append(at, d.At.Offset)
 	}
-	// Asked is a map: the menu is in the file's order.
+	// FuncFiles is a map: the menu is in the file's order.
 	sort.Sort(byOffset{out, at})
 	return out
 }

@@ -45,6 +45,12 @@ func TestBoundsAction(t *testing.T) {
 		{"a bound from the signature",
 			"struct Box[T: floating] {\n    v: T\n}\n\nfn keep[T, U](b: Box[T], u: U) -> (U, U) {\n    return (u, u)\n}\n\nfn main() {\n    let (a, c) = keep(Box[f64]{ v: 1.0 }, 2)\n    println(f\"{a} {c}\")\n}\n",
 			"fn keep", "pub fn keep[T: floating, U: copyable](b: Box[T], u: U) -> (U, U) {"},
+		// A function whose bounds all come from its signature asks
+		// nothing, and is offered the action all the same (#608 step
+		// 14's follow-up): a pub function writes its bounds.
+		{"bounds from the signature alone",
+			"struct Core[T: floating] {\n    v: T\n}\n\nfn core[T](x: T) -> Core[T] {\n    return Core[T]{ v: x }\n}\n\nfn main() {\n    let c = core(1.5)\n    println(f\"{c.v}\")\n}\n",
+			"fn core", "pub fn core[T: floating](x: T) -> Core[T] {"},
 		// pub goes before the declaration's fn keyword, found among its
 		// tokens: not the word in an attribute's string, nor the fn of
 		// a type in its brackets.
