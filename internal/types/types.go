@@ -2755,6 +2755,28 @@ func OpenIfaceImpls() *IfaceImpls { return &IfaceImpls{open: true} }
 // of is the concrete types boxed into the interface named n.
 func (s *IfaceImpls) of(n *Named) []Type { return s.m[n.Origin()] }
 
+// ForwardsCycling reports whether the program gives a value of an
+// interface that can cycle where another interface is wanted: the
+// forwarding box that holds it is then a node of the collector's graph
+// (#2042), with the layout of a candidate box. Always under an open map.
+func (s *IfaceImpls) ForwardsCycling() bool {
+	if s.open {
+		return true
+	}
+	for _, ds := range s.m {
+		for _, d := range ds {
+			n, ok := d.(*Named)
+			if !ok {
+				continue
+			}
+			if it, ok := n.Underlying().(*Interface); ok && it.Marker == "" && s.Cycles(n) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Cycles reports whether some concrete type boxed into iface can be part
 // of a cycle: the interface's boxes are then cycle candidates, traced
 // and released through the collector (cgen's cycling interfaces).
