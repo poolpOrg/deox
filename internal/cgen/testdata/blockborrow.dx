@@ -1,0 +1,140 @@
+// A block whose value is a borrow of what lives outside it (#2020).
+// The value taken from such a block is a copy, and the borrow stays its
+// owner's: the C backend dropped the block's result as if it owned it,
+// after the copy, which freed the owner's value. Beside them, a block
+// that makes its value, one that yields a copy of its own local, and one
+// whose tail is an if that may borrow, which are owned and dropped once.
+// Each shape changes or reads the owner after the block, prints, and
+// the program runs clean under AddressSanitizer on both backends.
+
+struct T {
+    name: string
+    items: List[string]
+    o: Option[string]
+}
+
+fn (t: own T) drop() => println(f"drop {t.name}")
+
+fn mk(name: string) -> shared T {
+    return shared T{
+        name: f"{name}, a heap string long enough",
+        items: [
+            f"{name} first, a heap string long enough",
+            f"{name} second, a heap string long enough",
+        ],
+        o: Some(f"{name} opt, a heap string long enough"),
+    }
+}
+
+struct P {
+    items: List[string]
+}
+
+fn first(xs: List[string]) -> string => xs[0]
+
+fn opt(xs: List[string]) -> Option[string] => xs.get(1)
+
+struct W {
+    v: string
+}
+
+@noinline fn keep(v: string) -> W => W{ v: v }
+
+fn handle_field() {
+    let t = mk("handle_field")
+    let x = { t.name }
+    t.name = "replaced"
+    println(f"read {x}")
+}
+
+fn handle_index() {
+    let t = mk("handle_index")
+    let x = { t.items[0] }
+    t.items.clear()
+    println(f"read {x}")
+}
+
+fn handle_call() {
+    let t = mk("handle_call")
+    let x = { first(t.items) }
+    t.items.clear()
+    println(f"read {x}")
+}
+
+fn handle_opt() {
+    let t = mk("handle_opt")
+    let x = { t.o }
+    t.o = None
+    println(f"read {x or "none"}")
+}
+
+fn handle_get() {
+    let t = mk("handle_get")
+    let x = { opt(t.items) }
+    t.items.clear()
+    println(f"read {x or "none"}")
+}
+
+fn local_call() {
+    let mut p = P{ items: [f"local first, a heap string long enough"] }
+    let x = { first(p.items) }
+    p.items.clear()
+    println(f"read {x} {p.items.len()}")
+}
+
+fn as_argument() {
+    let t = mk("as_argument")
+    let w = keep({ t.name })
+    t.name = "replaced"
+    println(f"read {w.v}")
+}
+
+fn statements_before() {
+    let t = mk("statements_before")
+    let x = {
+        let n = t.items.len()
+        println(f"inside {n}")
+        t.name
+    }
+    t.name = "replaced"
+    println(f"read {x}")
+}
+
+// Owned: made in the block, a copy of the block's own local, and an if
+// tail one branch of which makes its value.
+fn made_inside() {
+    let x = { f"made inside, a heap string long enough" }
+    println(f"read {x}")
+}
+
+fn own_local() {
+    let x = {
+        let s = f"block local, a heap string long enough"
+        s
+    }
+    println(f"read {x}")
+}
+
+fn if_tail() {
+    let t = mk("if_tail")
+    for k in 0..2 {
+        let x = { if k == 0 { t.name } else { f"made {k}, a heap string long enough" } }
+        println(f"read {x}")
+    }
+    t.name = "replaced"
+}
+
+fn main() {
+    handle_field()
+    handle_index()
+    handle_call()
+    handle_opt()
+    handle_get()
+    local_call()
+    as_argument()
+    statements_before()
+    made_inside()
+    own_local()
+    if_tail()
+    println("end")
+}
