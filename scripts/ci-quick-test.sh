@@ -216,7 +216,7 @@ td_check '' guard_testrun internal/testrun/x_test.go
 # And cmd/deox's runtime readers (the collector's drop phases, TSan,
 # allocation failure, the debuggers' task table, the task dump), alone:
 # cmd/deox is not otherwise tested, unless the change touches its Go.
-td_check 'TestAllocFailure TestCycleDropPhases TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
+td_check 'TestAllocFailure TestCycleDropPhases TestDeadlockDumpASan TestGDBLLVM TestGDBTasks TestLLDBTasks TestTaskDump TestTaskDumpClangAliases TestThreadSanitizerSeesTasks' guard_cmd internal/cgen/runtime/deox_cycle.c
 td_check ./cmd/deox edited_only_pkgs internal/cgen/runtime/deox_cycle.c
 td_check '' edited_only_pkgs internal/cgen/runtime/deox_cycle.c cmd/deox/main.go
 td_check '' edited_only_pkgs cmd/deox/main.go
