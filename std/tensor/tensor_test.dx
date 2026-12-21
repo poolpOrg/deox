@@ -2,7 +2,7 @@
 // panics, read from the functions that make them.
 
 // Panics, saying both, when got is not want.
-fn eq[V: equatable + formattable](got: V, want: V) {
+fn eq[V](got: V, want: V) {
     if got != want {
         panic(f"got {got}, want {want}")
     }

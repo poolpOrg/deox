@@ -758,7 +758,7 @@ pub fn server() -> Server => Server{ http: http.server(), http2: http2.limits() 
 // handshake agreed on, and a goodbye. The session waits on the channel
 // of its Watch, which is the channel of the connection under it: a
 // deadline that passes ends the handshake or the request in progress.
-fn connection[H: http.Handler + shareable + copyable](conn: tls.Conn, h: H, cfg: Server, w: http.Watch) {
+fn connection[H: http.Handler](conn: tls.Conn, h: H, cfg: Server, w: http.Watch) {
     let mut c = conn
     c.set_stop(w.stop())
     // The handshake first, within the time a request's head has: what

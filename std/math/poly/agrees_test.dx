@@ -181,7 +181,7 @@ fn small_poly(r: mut Xor, maxdeg: u64) -> Poly[bigint.Int] {
     return from_list(v)
 }
 
-fn factors_text[T: ring + equatable + copyable + formattable](fs: List[(Poly[T], u32)]) -> string {
+fn factors_text[T](fs: List[(Poly[T], u32)]) -> string {
     let mut parts = [string][]
     for (g, k) in fs { parts.push(f"({g})^{k}") }
     return strings.join(parts, " ")

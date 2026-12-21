@@ -585,7 +585,7 @@ pub fn serve_streams[H: StreamHandler + shareable + copyable](l: net.Listener, h
     return server().serve_streams(l, h)
 }
 
-fn (cfg: Server) accept[D: Dispatch + shareable + copyable](l: net.Listener, d: D) -> Result[(), http.Error] {
+fn (cfg: Server) accept[D: Dispatch](l: net.Listener, d: D) -> Result[(), http.Error] {
     let keeper = cfg.http.keeper()
     let mut pause = 0 as time.Duration
     // The connections' tasks. Each holds a copy of the group, so that

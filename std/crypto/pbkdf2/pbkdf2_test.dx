@@ -18,7 +18,7 @@ fn must(r: string!) -> string {
     }
 }
 
-fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: int) {
+fn rfc_case[H: hash.Hash](h: H, c: Rfc, i: int) {
     let key = must(derive(h, unhex(c.password), unhex(c.salt), c.iterations, c.n))
     assert(hex.encode(key) == c.key, f"RFC case {i}, {c.iterations} iterations: {hex.encode(key)}")
 }
@@ -43,7 +43,7 @@ fn input(n: int) -> string {
 }
 
 // The SHA-256 of the keys over the lengths vectors_test.dx lists.
-fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
+fn grid[H: hash.Hash](h: H, data: string) -> string {
     let hlen = h.digest_size()
     let block = h.block_size()
     let passwords = [0, 1, block - 1, block, block + 1, 2 * block + 3]
@@ -76,7 +76,7 @@ fn expected(name: string) -> string {
 // One hash against its grid. Each hash has a test of its own: the
 // derivation is compiled once per hash, and one function that reached
 // all nine would be a very large one for the C compiler.
-fn check[H: hash.Hash + copyable](h: H, name: string) {
+fn check[H: hash.Hash](h: H, name: string) {
     let got = grid(h, input(4000))
     assert(got == expected(name), f"PBKDF2-HMAC over {name}: the grid is {got}")
 }

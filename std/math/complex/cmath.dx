@@ -32,13 +32,11 @@ let scale_down = 7.450580596923828e-09
 
 fn c(re: float, im: float) -> Complex[float] => Complex[float]{ re: re, im: im }
 
-fn wide[T: floating](z: Complex[T]) -> Complex[float] {
+fn wide[T](z: Complex[T]) -> Complex[float] {
     return Complex[float]{ re: z.re as float, im: z.im as float }
 }
 
-fn narrow[T: floating](z: Complex[float]) -> Complex[T] {
-    return Complex[T]{ re: z.re as T, im: z.im as T }
-}
+fn narrow[T](z: Complex[float]) -> Complex[T] => Complex[T]{ re: z.re as T, im: z.im as T }
 
 // s * m, where a zero s stays a zero when m has overflowed: the
 // imaginary part of exp, cosh or sinh of a large real number, which

@@ -37,7 +37,7 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
     return if negate { -d } else { d }
 }
 
-fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: int, a: int, b: int) {
+fn swap_rows[T](m: mut List[T], cols: int, a: int, b: int) {
     for j in 0..cols {
         let t = m[a * cols + j]
         m[a * cols + j] = m[b * cols + j]
@@ -113,7 +113,7 @@ pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) ->
 }
 
 /// [a | b], the columns of b right of a's.
-fn beside[T: ring + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -> Matrix[T] {
+fn beside[T](a: Matrix[T], b: Matrix[T]) -> Matrix[T] {
     let nc = a.nc + b.nc
     let mut v = List[T].with_capacity(a.nr * nc)
     for i in 0..a.nr {

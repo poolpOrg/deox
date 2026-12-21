@@ -39,7 +39,7 @@ struct RCore[T: floating] {
     isa: int
 }
 
-fn rcore[T: floating](n: int) -> RCore[T] {
+fn rcore[T](n: int) -> RCore[T] {
     let mut twr = List[T].with_capacity(n)
     let mut twi = List[T].with_capacity(n)
     for k in 0..n {
@@ -51,13 +51,11 @@ fn rcore[T: floating](n: int) -> RCore[T] {
 }
 
 // The RCore of a plan that takes no real passes: no radices, no table.
-fn no_rcore[T: floating]() -> RCore[T] {
-    return RCore[T]{ n: 0, rs: [int][], twr: [T][], twi: [T][], isa: 0 }
-}
+fn no_rcore[T]() -> RCore[T] => RCore[T]{ n: 0, rs: [int][], twr: [T][], twi: [T][], isa: 0 }
 
 // The forward transform of the n real values at the start of w, which
 // is 2n long at least: their spectrum, half-complex, at the start.
-fn rforward[T: floating](c: RCore[T], w: mut []T) {
+fn rforward[T](c: RCore[T], w: mut []T) {
     let mut s = c.n
     let mut m: int = 1
     let mut at: int = 0
@@ -84,7 +82,7 @@ fn rforward[T: floating](c: RCore[T], w: mut []T) {
 // The backward transform of the half-complex spectrum at the start of
 // w, which is 2n long at least: n times the real values whose spectrum
 // it is, at the start.
-fn rbackward[T: floating](c: RCore[T], w: mut []T) {
+fn rbackward[T](c: RCore[T], w: mut []T) {
     let mut t: int = 1
     let mut m = c.n
     let mut at: int = 0
@@ -113,7 +111,7 @@ fn rbackward[T: floating](c: RCore[T], w: mut []T) {
 
 // The bin k of a sequence of the pass's output, half-complex, k from 1
 // to (M − 1)/2, or its conjugate's place when k is past that.
-fn rput[T: floating](w: mut []T, o: int, t: int, big: int, k: int, re: T, im: T) {
+fn rput[T](w: mut []T, o: int, t: int, big: int, k: int, re: T, im: T) {
     if 2 * k < big {
         w[o + t * (2 * k - 1)] = re
         w[o + t * 2 * k] = im
@@ -126,7 +124,7 @@ fn rput[T: floating](w: mut []T, o: int, t: int, big: int, k: int, re: T, im: T)
 
 // One forward pass of radix p, from s sequences of length m at xo to
 // s/p of length p·m at yo.
-fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int, p: int) {
+fn rpass[T](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int, p: int) {
     let n = c.n
     let t = s / p
     let big = p * m
@@ -216,7 +214,7 @@ fn rpass[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int,
 
 // One backward pass of radix p, from t sequences of length p·m at xo to
 // t·p of length m at yo: p times the inverse of rpass.
-fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int, p: int) {
+fn rpass_back[T](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int, p: int) {
     let n = c.n
     let s = t * p
     let big = p * m
@@ -301,7 +299,7 @@ fn rpass_back[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m:
 // Puts Y_r[k1] = Z_r turned back by e^(2πi·r·k1/M), the twiddle at e of
 // the table, as the elements 2k1 − 1 and 2k1 of the sequence q + t·r,
 // o being where the sequence q starts.
-fn rget[T: floating](c: RCore[T], w: mut []T, o: int, t: int, s: int, k1: int, r: int, e: int, zr: T, zi: T) {
+fn rget[T](c: RCore[T], w: mut []T, o: int, t: int, s: int, k1: int, r: int, e: int, zr: T, zi: T) {
     let at = o + t * r
     if r == 0 {
         w[at + s * (2 * k1 - 1)] = zr
@@ -318,7 +316,7 @@ fn rget[T: floating](c: RCore[T], w: mut []T, o: int, t: int, s: int, k1: int, r
 // vectors of them where T has a vector form (rsimd_f64.dx and
 // rsimd_f32.dx), and none
 // where it has not.
-fn rvec[T: floating](t: int) -> int {
+fn rvec[T](t: int) -> int {
     match type T {
         float => return t / lanes_f64 * lanes_f64
         f64   => return t / lanes_f64 * lanes_f64
@@ -328,7 +326,7 @@ fn rvec[T: floating](t: int) -> int {
 }
 
 // rpass for p = 3, unrolled: c and s are cos and sin of 2π/3.
-fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
+fn rpass3[T](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
     let t = s / 3
     let big = 3 * m
     let hm = (m - 1) / 2
@@ -384,7 +382,7 @@ fn rpass3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
 }
 
 // rpass_back for p = 3, unrolled.
-fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int) {
+fn rpass_back3[T](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int) {
     let s = 3 * t
     let big = 3 * m
     let hm = (m - 1) / 2
@@ -452,7 +450,7 @@ fn rpass_back3[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m
 }
 
 // rpass for p = 5, unrolled: ce and se are cos and sin of 2π·e/5.
-fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
+fn rpass5[T](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int) {
     let t = s / 5
     let big = 5 * m
     let hm = (m - 1) / 2
@@ -544,7 +542,7 @@ fn rpass5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, s: int, m: int
 }
 
 // rpass_back for p = 5, unrolled.
-fn rpass_back5[T: floating](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int) {
+fn rpass_back5[T](c: RCore[T], w: mut []T, xo: int, yo: int, t: int, m: int) {
     let s = 5 * t
     let big = 5 * m
     let hm = (m - 1) / 2

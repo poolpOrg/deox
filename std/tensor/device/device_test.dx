@@ -349,11 +349,11 @@ fn of(xs: []f32) -> tensor.Tensor[f32] {
 // --- f16 and bf16 ---------------------------------------------------
 
 // got is want, each widened to f32, bit for bit, a NaN for a NaN.
-fn same_half[T: numeric](what: string, got: tensor.Tensor[T], want: tensor.Tensor[T]) {
+fn same_half[T](what: string, got: tensor.Tensor[T], want: tensor.Tensor[T]) {
     same_bits_or_nan(what, got.to[f32](), want.to[f32]())
 }
 
-fn every_pattern[T: numeric](dev: gpu.Device, name: string, from: fn(u16) -> T, bits: fn(T) -> u16) -> Result[(), gpu.Error] {
+fn every_pattern[T](dev: gpu.Device, name: string, from: fn(u16) -> T, bits: fn(T) -> u16) -> Result[(), gpu.Error] {
     let mut xs: List[T] = []
     for b in 0..65536 { xs.push(from(b as u16)) }
     xs.push(from(0x3c00))
@@ -367,7 +367,7 @@ fn every_pattern[T: numeric](dev: gpu.Device, name: string, from: fn(u16) -> T, 
     return Ok(())
 }
 
-fn half_ops[T: numeric](dev: gpu.Device, name: string) -> Result[(), gpu.Error] {
+fn half_ops[T](dev: gpu.Device, name: string) -> Result[(), gpu.Error] {
     let pairs = [
         (sh([7, 3]), sh([7, 3])),
         (sh([4, 5]), sh([5])),

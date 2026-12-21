@@ -162,7 +162,7 @@ fn same(s: string, want: string) {
     assert(apply(Atan, integer(1)) == pi() / 4, "apply")
 }
 
-fn ratio[T: field + equatable + copyable](a: T, b: T) -> T => a / b
+fn ratio[T](a: T, b: T) -> T => a / b
 
 @test fn a_field() {
     // Generic code over a field takes an Expr.

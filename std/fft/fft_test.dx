@@ -432,7 +432,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
 // The bins of an even n's real transform, scalar: the transform of h
 // and RealPlan.separated for every bin, which forward_with computes in
 // lanes for the bins between 0 and h.
-fn scalar_bins[T: floating](p: RealPlan[T], xs: []T) -> List[complex.Complex[T]] {
+fn scalar_bins[T](p: RealPlan[T], xs: []T) -> List[complex.Complex[T]] {
     let h = p.n / 2
     let im = p.inner.im_at(1)
     let mut s = List[T].filled(p.scratch_len(), T())

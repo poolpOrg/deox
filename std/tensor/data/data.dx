@@ -106,7 +106,7 @@ pub fn (l: mut Loader[T]) shuffle(rng: mut random.Rng) {
 pub fn (l: Loader[T]) order() -> []int => l.order[..]
 
 // The rows of t at the places is, as a tensor of is.len() rows.
-fn rows[T: numeric](t: tensor.Tensor[T], is: []int) -> tensor.Tensor[T] {
+fn rows[T](t: tensor.Tensor[T], is: []int) -> tensor.Tensor[T] {
     let dims = t.shape()
     let mut width = 1
     for k in 1..dims.len() { width = width * dims[k] }

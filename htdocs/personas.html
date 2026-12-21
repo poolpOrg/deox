@@ -862,8 +862,8 @@ fn literals() -&gt; bool {
     let z: complex.Complex[float] = 2.5
     return p.is_prime() &amp;&amp; z * z + 1 == 7.25
 }</pre><p class="src">Source: <a href="SPEC.html#42-literals">SPEC §4.2</a> · <a href="docs/literals.html">docs/literals.md</a> · <a href="docs/rational-complex.html#how-it-would-be-built">docs/rational-complex.md, step 6</a></p></li>
-<li class="claim" id="maths-code-over-any-number"><h4>Code over any number.</h4><p>A function or a type can take any number type as a parameter, built once for each.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// A type parameter bounded by numeric is a number: T() is its zero.
-fn total[T: numeric](xs: []T) -&gt; T {
+<li class="claim" id="maths-code-over-any-number"><h4>Code over any number.</h4><p>A function or a type can take any number type as a parameter, built once for each.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">// T() is the zero of a number type, so the body asks T: numeric.
+fn total[T](xs: []T) -&gt; T {
     let mut s = T()
     for x in xs { s += x }
     return s

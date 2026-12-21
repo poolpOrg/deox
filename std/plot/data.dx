@@ -152,7 +152,7 @@ pub fn (c: Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -> Re
 
 // A tensor's points: shape [n] is the values over 0..n, and shape
 // [n, 2] the rows as (x, y).
-fn tensor_points[T: numeric](t: tensor.Tensor[T]) -> (List[float], List[float])! {
+fn tensor_points[T](t: tensor.Tensor[T]) -> (List[float], List[float])! {
     let f = t.to[float]()
     let shape = f.shape()
     let data = f.data()

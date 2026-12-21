@@ -12,7 +12,7 @@ fn total(xs: List[int]) -> int {
     return t
 }
 
-fn pair[T: copyable](a: T, b: T) -> List[T] => [T][a, b]
+fn pair[T](a: T, b: T) -> List[T] => [T][a, b]
 
 fn counter() -> fn() -> int {
     let mut n = 0

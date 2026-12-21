@@ -9,7 +9,7 @@ import "math/random"
 import "math/rational"
 
 /// x, under a name a local x does not hide.
-fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] => x[T]()
+fn the_x[T]() -> Poly[T] => x[T]()
 
 fn ints(r: mut random.Rng, deg: int) -> Poly[int] {
     let mut v = [int][]
@@ -38,7 +38,7 @@ fn nested(r: mut random.Rng, deg: int) -> Poly[Poly[int]] {
     return from_list(v)
 }
 
-fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], b: Poly[T], c: Poly[T]) {
+fn laws[T](name: string, a: Poly[T], b: Poly[T], c: Poly[T]) {
     let zero = Poly[T].zero()
     let one = Poly[T].one()
     assert(a + b == b + a && a * b == b * a, f"{name}: commutative, {a} {b}")

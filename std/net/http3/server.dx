@@ -121,7 +121,7 @@ pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: q
     return cfg.serve_with(l, Streamed[H]{ h: h })
 }
 
-fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: quic.Listener, d: D) -> ()! {
+fn (cfg: Server) serve_with[D: Dispatch](l: quic.Listener, d: D) -> ()! {
     let conns = task.group()
     loop {
         match l.accept() {
@@ -154,7 +154,7 @@ pub fn serve_stream_conn[H: StreamHandler + shareable + copyable](c: quic.Conn, 
 
 // It takes c: the connection is done with when this returns, and
 // serve_conn and serve_stream_conn, which pass it on, take it too.
-fn serve_conn_with[D: Dispatch + shareable + copyable](lim: Limits, c: quic.Conn, d: D) {
+fn serve_conn_with[D: Dispatch](lim: Limits, c: quic.Conn, d: D) {
     let p = peer(lim)
     match start(c, lim, true, p.copy()) {
         Ok(_)  => { }

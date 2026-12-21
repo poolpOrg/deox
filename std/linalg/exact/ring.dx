@@ -8,7 +8,7 @@ import "math/poly"
 /// algorithm: the characteristic polynomial of each leading principal
 /// submatrix from the one before, through a Toeplitz matrix of the new
 /// row and column, in O(n^4) ring operations and no division.
-fn berkowitz[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> List[T] {
+fn berkowitz[T](a: Matrix[T]) -> List[T] {
     let n = a.nr
     let mut c = [T][]
     c.push(T.one())

@@ -38,20 +38,20 @@ pub fn (e: Error) message() -> string {
 let one: int = 1
 let two: int = 2
 
-fn want_rank[T: numeric](t: tensor.Tensor[T], rank: int, what: string) {
+fn want_rank[T](t: tensor.Tensor[T], rank: int, what: string) {
     if t.rank() != rank {
         panic(f"linalg: {what} is {t.shape_text()}, and wants rank {rank}")
     }
 }
 
-fn want_square[T: numeric](t: tensor.Tensor[T], what: string) -> int {
+fn want_square[T](t: tensor.Tensor[T], what: string) -> int {
     want_rank(t, two, what)
     let s = t.shape()
     if s[0] != s[1] { panic(f"linalg: {what} is {t.shape_text()}, and wants a square matrix") }
     return s[0]
 }
 
-fn op_dims[T: numeric](t: tensor.Tensor[T], tr: bool) -> (int, int) {
+fn op_dims[T](t: tensor.Tensor[T], tr: bool) -> (int, int) {
     let s = t.shape()
     return if tr { (s[1], s[0]) } else { (s[0], s[1]) }
 }
@@ -122,7 +122,7 @@ pub fn gemm_t[T: numeric](
 // ones of docs/tensors.md, between the transposes, then alpha and beta.
 // A build with -with blas comes here only for an element type BLAS does
 // not have.
-fn portable_gemm[T: numeric](
+fn portable_gemm[T](
     ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T,
     c: tensor.Tensor[T],
 ) -> tensor.Tensor[T] {
@@ -187,7 +187,7 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
 }
 
 // The deox gemv: a dot product per row, summed in order.
-fn portable_gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -> tensor.Tensor[T] {
+fn portable_gemv[T](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -> tensor.Tensor[T] {
     let m = a.shape()[0]
     let n = a.shape()[1]
     let ad = a.data()

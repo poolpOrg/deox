@@ -5,13 +5,13 @@ import "math/random"
 
 // Parts drawn small enough that every sum and product below is exact
 // in all three part types.
-fn draw[T: numeric](r: mut random.Rng) -> Complex[T] {
+fn draw[T](r: mut random.Rng) -> Complex[T] {
     let re = r.between(-20, 20) as T
     let im = r.between(-20, 20) as T
     return of(re, im)
 }
 
-fn laws[T: numeric](name: string) {
+fn laws[T](name: string) {
     let mut r = random.seed(81)
     let zero = Complex[T].zero()
     let one = Complex[T].one()

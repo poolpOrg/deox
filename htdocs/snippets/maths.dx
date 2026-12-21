@@ -19,8 +19,8 @@ fn thirds() -> bool {
     return r * 2 + r == 1
 }
 
-// A type parameter bounded by numeric is a number: T() is its zero.
-fn total[T: numeric](xs: []T) -> T {
+// T() is the zero of a number type, so the body asks T: numeric.
+fn total[T](xs: []T) -> T {
     let mut s = T()
     for x in xs { s += x }
     return s
