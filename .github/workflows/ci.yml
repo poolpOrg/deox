@@ -61,6 +61,12 @@ on:
         description: also run the jobs only main runs (Safari, macOS, iOS)
         type: boolean
         default: false
+      # Probe branch only (poolpOrg/probe-arm64-driver): run nothing but
+      # the driver-arm64 job.
+      probe_only:
+        description: probe branch only, the arm64 driver job alone
+        type: boolean
+        default: false
   # For main's merge queue: the queue's merge of a pull request with
   # the ones ahead of it is tested before it reaches main, and "all
   # checks" reports for it. A merge group has no path filter: every
@@ -78,7 +84,8 @@ on:
 # of the group with the newer one), so at most one run of main runs and
 # one waits.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Probe branch: each dispatch a group of its own.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.probe_only && github.run_id || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -181,7 +188,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          PROBE_ONLY: ${{ inputs.probe_only }}
         run: |
+          if [ "$PROBE_ONLY" = true ]; then
+            echo "probe only: the arm64 driver job alone"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$PR" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -836,6 +849,162 @@ jobs:
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
+  driver-arm64:
+    name: probe, test ./cmd/deox (${{ matrix.shard }}/3) on arm64
+    needs: changes
+    # Probe only: the driver job on arm64, its first run's failures,
+    # skips and apt matters. Every step runs on past a failure.
+    if: ${{ inputs.probe_only }}
+    # On GitHub's runners, for pull requests as for main, whatever
+    # LOCAL_RUNNER_ALL says: the driver's tests assemble asm blocks
+    # with the runner's C compiler, clang there and gcc on the local
+    # runners, and a test that passed under one on a pull request
+    # failed under the other on main (#1051, 7 December).
+    runs-on: ubuntu-24.04-arm
+    # The tests took twelve minutes here in one job, four in each of
+    # three. The job once took 38: not the tests but `apt-get`, silent
+    # on a stalled mirror for half an hour, which is why the packages
+    # are kept (.github/actions/apt).
+    timeout-minutes: 45
+    # Three shards, run at once (SHARD in scripts/test.sh): together
+    # they run the job's tests, each test in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: driver
+      # gcc and clang (both backends, cross objects); gdb and lldb for
+      # the debugger tests; valgrind; musl-tools for the linux-musl
+      # target; the arm64, riscv64, armhf and i686 cross C libraries,
+      # lld and qemu-user-static to build for linux/arm64, linux/riscv64,
+      # linux/arm and linux/386 and
+      # run them; qemu-system-x86, qemu-system-arm and
+      # qemu-system-misc with opensbi, riscv64's, to boot TestBoot's
+      # kernels; the bare-metal gcc of arm and of riscv, for the libgcc
+      # TestFreestanding links none/arm and none/riscv32 with; file(1)
+      # to look at what was built; the Vulkan loader, Mesa's lavapipe and
+      # SPIRV-Tools for TestVulkan; python3-venv for TestJupyter's
+      # modules; WebKitGTK's WebDriver and Xvfb, the display its
+      # MiniBrowser needs, for TestWebBrowser's WebKit half (#467). What
+      # is built for Windows is the windows-cross job's.
+      - uses: ./.github/actions/apt
+        continue-on-error: true
+        with:
+          name: driver
+          packages: >-
+            gcc clang lld gdb lldb valgrind musl-tools
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
+            gcc-riscv64-linux-gnu libc6-dev-riscv64-cross libgcc-13-dev-riscv64-cross
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross libgcc-13-dev-armhf-cross
+            gcc-i686-linux-gnu libc6-dev-i386-cross libgcc-13-dev-i386-cross libatomic1-i386-cross
+            qemu-user-static qemu-system-x86 qemu-system-arm qemu-system-misc opensbi file libssl-dev
+            gcc-arm-none-eabi gcc-riscv64-unknown-elf
+            clang-20 lld-20 libclang-rt-20-dev-wasm32
+            webkit2gtk-driver xvfb
+            libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
+      # The wasi/wasm32 tests: the pinned wasmtime, WASI sysroot and
+      # binaryen (.github/actions/wasm). node runs TestWeb, with and
+      # without JavaScript Promise Integration.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - uses: ./.github/actions/wasm
+        continue-on-error: true
+      - name: What is installed
+        continue-on-error: true
+        run: |
+          for tool in cc gcc clang ld.lld wasm-ld gdb lldb valgrind musl-gcc qemu-aarch64-static qemu-riscv64-static qemu-system-x86_64 qemu-system-aarch64 qemu-system-riscv64 qemu-arm-static qemu-riscv32-static arm-linux-gnueabihf-gcc i686-linux-gnu-gcc arm-none-eabi-gcc riscv64-unknown-elf-gcc aarch64-linux-gnu-gcc riscv64-linux-gnu-gcc file wasmtime wasm-opt wasm-merge node; do
+            command -v "$tool"
+          done
+          clang --version
+          wasmtime --version
+          wasm-opt --version
+          node --version
+          clang-20 --version
+          ls "$WASI_SYSROOT/lib"
+      # TestWebBrowser drives examples/web in a headless Chromium, the
+      # runner image's Google Chrome (Chrome for Testing on the
+      # self-hosted runners), and in WebKitGTK's MiniBrowser
+      # through WebKitWebDriver, on an Xvfb display the test starts:
+      # both of which the test then requires rather than skips without.
+      - name: The browsers
+        continue-on-error: true
+        run: |
+          chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)
+          "$chrome" --version
+          echo "DEOX_BROWSER=$chrome" >> "$GITHUB_ENV"
+          webkit=$(command -v WebKitWebDriver)
+          "$webkit" --help | head -1
+          command -v Xvfb
+          dpkg -L libwebkit2gtk-4.1-0 webkit2gtk-driver | grep -E 'MiniBrowser|WebKitWebDriver' || true
+          echo "DEOX_WEBKIT_DRIVER=$webkit" >> "$GITHUB_ENV"
+      - name: Restore the Jupyter modules
+        id: jupyter
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jupyter
+          key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
+      - name: The Jupyter modules TestJupyter drives the kernel with
+        continue-on-error: true
+        # TestJupyter runs `python3 -I`, which ignores user
+        # site-packages, so the modules go into a virtual environment
+        # whose python3 comes first on the PATH. A restored one that no
+        # longer works (the runner's python changed under it) is made
+        # again.
+        run: |
+          venv="$RUNNER_TEMP/jupyter"
+          modules='import jupyter_client, ipykernel'
+          if ! "$venv/bin/python3" -I -c "$modules" 2> /dev/null; then
+            rm -rf "$venv"
+            python3 -m venv "$venv"
+            "$venv/bin/pip" install --quiet -r scripts/ci-jupyter.txt
+          fi
+          echo "$venv/bin" >> "$GITHUB_PATH"
+          "$venv/bin/python3" -I -c "$modules"
+      # Saved from main only: a pull request's cache serves that pull
+      # request alone, and the repository's 10 GB of caches, full, then
+      # evicted what main's runs share (Gradle's, 7 December).
+      - name: Save the Jupyter modules
+        if: ${{ github.event_name != 'pull_request' && steps.jupyter.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jupyter
+          key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
+      - run: scripts/test.sh ci-job driver
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}/3
+          # TestWebBrowser copies the page it built here, and the
+          # component tests theirs under ui/, for the safari job, which
+          # has no WebAssembly toolchain.
+          DEOX_WEB_SITE_OUT: ${{ runner.temp }}/web-site
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-driver-arm64-${{ matrix.shard }}-log
+          path: test-*.log
+          retention-days: 7
+      # The shards that ran TestWebBrowser and the component tests have
+      # their pages; a shard with none has nothing to upload.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-site-${{ matrix.shard }}
+          path: ${{ runner.temp }}/web-site
+          if-no-files-found: ignore
+          retention-days: 1
+      # What this runner had, in the log, for scripts/ci-pools.sh
+      # (pools.yml), which compares GitHub's runners with the local ones.
+      - name: What this runner has
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/ci-inventory.sh | sed 's/^/inventory: /'
+
   safari:
     name: Safari (the pages of TestWebBrowser and the component tests)
     # The pages the driver job built, run in Safari through safaridriver
@@ -1423,7 +1592,7 @@ jobs:
     # (4 CPUs) it took 13 to 26 minutes. All 145 packages passed on
     # 6 December; a failure here is a real one.
     needs: changes
-    if: ${{ needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !inputs.probe_only && needs.changes.outputs.tested != 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.LOCAL_RUNNER == '1' && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
