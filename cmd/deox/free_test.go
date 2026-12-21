@@ -82,6 +82,12 @@ const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
 // fnValuesWant is what testdata/freestanding/fnvalues.dx prints.
 const fnValuesWant = "3 18 7 1\n"
 
+// ifaceCyclesWant is what testdata/freestanding/ifacecycles.dx prints on
+// the checking host: every value kept from a cycle through an interface
+// value reads back whole (#2010), and the object leaves only the host's
+// functions undefined, no _GLOBAL_OFFSET_TABLE_.
+const ifaceCyclesWant = "kept 200, read back 200\nfirst named 0, a heap string long enough\n"
+
 // ifaceNodesWant is what testdata/freestanding/ifacenodes.dx prints on
 // the checking host: every value kept from a layer whose holder died in
 // a cycle through a forwarding box or a wrapped error reads back whole
@@ -123,6 +129,7 @@ func TestFreestanding(t *testing.T) {
 	noCleanup, _ := filepath.Abs("testdata/freestanding/nocleanup.dx")
 	panicScan, _ := filepath.Abs("testdata/freestanding/panicscan.dx")
 	lentShapes, _ := filepath.Abs("testdata/freestanding/lentshapes.dx")
+	ifaceCycles, _ := filepath.Abs("testdata/freestanding/ifacecycles.dx")
 	ifaceNodes, _ := filepath.Abs("testdata/freestanding/ifacenodes.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
@@ -157,12 +164,12 @@ func TestFreestanding(t *testing.T) {
 		// This machine's, on the checking host (hostFlags): prog.dx,
 		// switch.dx, symconst.dx, fnvalues.dx and the stack_context
 		// programs as on the plain host, lentshapes.dx, the values the
-		// audit of #2020 and #2021 found read after their free, and
+		// audit of #2020 and #2021 found read after their free,
+		// ifacecycles.dx, cycles through an interface value (#2010), and
 		// ifacenodes.dx, cycles through forwarding and wrap boxes
-		// (#2042). A
-		// read after a free fails the case only where the fill it reads
-		// reaches the output; a free of a block that is not live, or of
-		// a size that is not the block's, always does.
+		// (#2042). A read after a free fails the case only where the
+		// fill it reads reaches the output; a free of a block that is
+		// not live, or of a size that is not the block's, always does.
 		{"checked", runtime.GOARCH, "", freeWant, ""},
 	}
 	for _, c := range cases {
@@ -402,6 +409,10 @@ func TestFreestanding(t *testing.T) {
 					out, err := build(lentShapes, c.name+"-lentshapes", hooks)
 					if err != nil || out != lentShapesWant {
 						t.Errorf("lentshapes.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, lentShapesWant)
+					}
+					out, err = build(ifaceCycles, c.name+"-ifacecycles", hooks)
+					if err != nil || out != ifaceCyclesWant {
+						t.Errorf("ifacecycles.dx on the checking host ended with %v and printed:\n%s\nwant:\n%s", err, out, ifaceCyclesWant)
 					}
 					out, err = build(ifaceNodes, c.name+"-ifacenodes", hooks)
 					if err != nil || out != ifaceNodesWant {
