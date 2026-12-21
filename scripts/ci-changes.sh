@@ -207,7 +207,11 @@ job_runs() {
 		# edited tests run on an arm64 runner too (ci.yml's quick-arm64,
 		# #1909's red, a test whose result hung on the host). A pull
 		# request that edits no such file pays nothing.
-		[[ $path =~ _test\.go$ && ! $path =~ ^(cmd/deox|internal/cgen|tools/frontend)/ ]]
+		[[ $path =~ _test\.go$ && ! $path =~ ^(cmd/deox|internal/cgen|tools/frontend)/ ]] && return 0
+		# And a checker fixture, which TestOK or TestErrors reads, one
+		# subtest a file: an asm block for one architecture is a
+		# test's on the host (scripts/ci-quick.sh's arm64_fixtures).
+		[[ $path =~ ^internal/checker/testdata/(ok|err)/[^/]+\.dx$ ]]
 		return
 		;;
 	wasi)

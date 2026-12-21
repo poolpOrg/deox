@@ -275,6 +275,9 @@ go_test() {
 		echo "$t did not pass here: it failed, skipped, or did not run" >&2
 		status=1
 	done
+	# The log, for arm64_fixtures to read each subtest's line in.
+	last_log=
+	cp "$log" "$edited_state/last.log" 2> /dev/null && last_log=$edited_state/last.log
 	rm -f "$log"
 	last_skipped=$skipped
 	if [ -n "$skipped" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -552,7 +555,36 @@ edited_first() {
 			echo "$(toolset "$p")=true"
 		done <<< "$last_skipped"
 	done < <(edited_plan) | sort -u | grep -v '^none='
+	[ "$arm64" = 0 ] || arm64_fixtures
 	return 0
+}
+
+# arm64_fixtures: on arm64 (QUICK_ARM64), the checker's fixtures the
+# change edits, each as the subtest that reads it: testdata/ok/F.dx is
+# TestOK/F.dx and testdata/err/F.dx TestErrors/F.dx. A fixture can hold
+# an asm block for one architecture (err/crossing.dx, ok/asm.dx), and the
+# checker checks for the host: the shape of #1909 through a fixture,
+# which no test file's hunk shows. Each must pass; they need no tool.
+arm64_fixtures() {
+	local test dir files f
+	for test in TestOK:ok TestErrors:err; do
+		dir=${test#*:}
+		test=${test%%:*}
+		files=$(grep -E "^internal/checker/testdata/$dir/[^/]+\\.dx\$" <<< "$changed" |
+			while read -r f; do [ -f "$f" ] && basename "$f"; done)
+		[ -n "$files" ] || continue
+		# go test -run matches level by level: the test, then the file,
+		# its dots taken as dots.
+		go_test "a checker fixture this change edits" . ./internal/checker -timeout "$(budget_left)" \
+			-run "^$test\$/^($(paste -sd'|' <<< "${files//./\\.}"))\$"
+		while read -r f; do
+			grep -q -- "^ *--- PASS: $test/$f " "${last_log:-/dev/null}" || {
+				echo "$test/$f did not pass on arm64: it failed, skipped, or did not run" >&2
+				echo failed > "$edited_state/failed"
+				status=1
+			}
+		done <<< "$files"
+	done
 }
 
 # heavy_any: run=true when a package the change touches has a pr test
