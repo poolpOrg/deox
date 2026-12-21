@@ -2423,56 +2423,64 @@ func (s *Scope) Names() map[string]Object { return s.names }
 
 // strongRefTargets collects the element types of every counted box
 // reachable from t by value: through fields, payloads, tuples, arrays,
-// lists and maps, but not through another box, a channel, a closure, or
-// an interface. Each target maps to whether some box that reaches it is
-// mutable, a `shared T`: only a mutable box can be pointed back at after
-// it is made, so a cycle needs one, but it may pass through an immutable
-// `ref T` too, by a `shared` handle the ref's T holds (#1978).
-func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
-	if t == nil || seen[t] {
+// lists and maps, but not through another named box, a channel, a
+// closure, or an interface. Each target maps to whether some box on the
+// way to it is mutable, a `shared T`: only a mutable box can be pointed
+// back at after it is made, so a cycle needs one, but it may pass
+// through an immutable `ref T` too, by a `shared` handle the ref's T
+// holds (#1978). mut says whether a mutable box is already on the way,
+// an unnamed one looked through. The walk is keyed by the type and mut
+// together: one unnamed type reached behind a `ref` and again behind a
+// `shared` is walked once in each, keeping the mutable edges the second
+// finds, and the walk ends, at most twice per type, even where a named
+// type reaches itself through an unnamed box (#1980's crash).
+func strongRefTargets(t Type, out map[*Named]bool, seen map[walkKey]bool, mut bool) {
+	k := walkKey{t, mut}
+	if t == nil || seen[k] {
 		return
 	}
-	seen[t] = true
+	seen[k] = true
 	switch x := t.(type) {
 	case *Ref:
+		m := mut || x.Mut
 		if n, ok := x.Elem.(*Named); ok {
-			out[n.Origin()] = out[n.Origin()] || x.Mut
+			out[n.Origin()] = out[n.Origin()] || m
 		} else {
 			// A box of an unnamed type: look through it, its edges as
-			// mutable as its own box when it is a `shared`. The walk
-			// inside has its own seen: one unnamed type behind a `ref`
-			// and again behind a `shared` is walked for each, or the
-			// second would find it seen and lose its mutable edges.
-			inner := map[*Named]bool{}
-			strongRefTargets(x.Elem, inner, map[Type]bool{})
-			for n, mut := range inner {
-				out[n] = out[n] || mut || x.Mut
-			}
+			// mutable as the boxes on the way to them.
+			strongRefTargets(x.Elem, out, seen, m)
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
-			strongRefTargets(e, out, seen)
+			strongRefTargets(e, out, seen, mut)
 		}
 	case *Array:
-		strongRefTargets(x.Elem, out, seen)
+		strongRefTargets(x.Elem, out, seen, mut)
 	case *Named:
 		switch u := x.Underlying().(type) {
 		case *Struct:
 			for _, f := range u.Fields {
-				strongRefTargets(f.Type, out, seen)
+				strongRefTargets(f.Type, out, seen, mut)
 			}
 		case *Enum:
 			for _, v := range u.Variants {
 				for _, f := range v.Fields {
-					strongRefTargets(f.Type, out, seen)
+					strongRefTargets(f.Type, out, seen, mut)
 				}
 			}
 		case *Opaque:
 			for _, a := range x.Args {
-				strongRefTargets(a, out, seen)
+				strongRefTargets(a, out, seen, mut)
 			}
 		}
 	}
+}
+
+// walkKey is strongRefTargets' visited mark: a type, and whether a
+// mutable box is on the way to it.
+type walkKey struct {
+	t   Type
+	mut bool
 }
 
 // CanCycle reports whether a value of type t can be part of a reference
@@ -2483,7 +2491,7 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
 // whatever `ref T` boxes it passes through (#1978).
 func CanCycle(t Type) bool {
 	start := map[*Named]bool{}
-	strongRefTargets(t, start, map[Type]bool{})
+	strongRefTargets(t, start, map[walkKey]bool{}, false)
 	// The box graph reachable from t, each edge marked mutable or not.
 	visited := map[*Named]bool{}
 	var stack []*Named
@@ -2499,7 +2507,7 @@ func CanCycle(t Type) bool {
 		}
 		visited[n] = true
 		targets := map[*Named]bool{}
-		strongRefTargets(n, targets, map[Type]bool{})
+		strongRefTargets(n, targets, map[walkKey]bool{}, false)
 		reach[n] = targets
 		for m := range targets {
 			stack = append(stack, m)
