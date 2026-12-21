@@ -194,9 +194,7 @@ it, and `deox doc -html -o site std` builds a site of all of it.
 - **Databases:** `database/sql`, with a driver for SQLite; PostgreSQL's is a module of its own, [deox-postgres](https://github.com/poolpOrg/deox-postgres).
 - **Cryptography:** hashes, MACs, key derivation, password hashing,
   AEADs, X25519 and Ed25519, and the post-quantum ML-KEM and ML-DSA, all written
-  in deox in constant time (but built with clang as the C compiler, AES-GCM's
-  open on the CLMUL path leaves early on the first 8 bytes of a wrong tag; found
-  on 2026-12-21, #1916). RSA,
+  in deox in constant time. RSA,
   ECDSA, ECDH and X.509 use the system's libcrypto.
 - **Compression and archives:** gzip, zlib, zstd and lz4 both ways; xz
   and bzip2 to decompress; tar and zip.
