@@ -38,6 +38,10 @@ type Error struct {
 	// keeps is the parameter the body would keep, when the check
 	// failed because it is still a borrow (modes.go).
 	keeps *keep
+	// asks are the markers a pub function's own type parameter lacked
+	// for the check that failed: the fix that writes them in its
+	// brackets (pubbounds.go).
+	asks *needs
 }
 
 func (e *Error) Error() string {
@@ -1066,9 +1070,13 @@ func (c *Checker) resolveDecls(p *pkg, late bool) {
 	savedActive := c.infer.active
 	c.infer.active = c.infer.owners
 	n := len(c.errors)
+	// A pub signature's parameter that lacks a marker its signature
+	// asks, Map[K, V] for K: the error's fix writes it (pubbounds.go).
+	donePub := c.pubSignatureBounds(p, late)
 	for _, check := range c.pendingBounds {
 		check()
 	}
+	donePub(n)
 	c.infer.active = savedActive
 	c.learnFromSignatures(n)
 	c.pendingBounds = nil

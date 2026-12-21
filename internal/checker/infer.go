@@ -70,6 +70,10 @@ type inferState struct {
 	// active are the parameters being inferred now: those of the
 	// bodies being checked, innermost last.
 	active map[*types.TypeParam]ownedParam
+	// pub are the own type parameters of the pub function whose body is
+	// checked now: a marker it lacks is not learned but written, by the
+	// fix of the error (pubbounds.go).
+	pub map[*types.TypeParam]bool
 	// origins says where each learned bound was asked for.
 	origins map[*types.TypeParam]map[string]*boundOrigin
 	// checkedLog lists the bodies checked, in order: a body checked
@@ -166,6 +170,7 @@ func (c *Checker) inferredParams(p *pkg, fd *funcDecl) map[*types.TypeParam]owne
 // checkBody checks fd's body, learning the bounds of the parameters it
 // infers until it asks for nothing new.
 func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
+	defer c.pubBounds(fd, len(c.errors))()
 	c.inferInit()
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 	params := c.inferredParams(p, fd)
@@ -428,6 +433,9 @@ func (c *Checker) needsConversion(to, from types.Type) {
 			tps = append(tps, tp)
 		}
 	}
+	for _, tp := range tps {
+		c.attachAsks(tp, []string{"numeric"})
+	}
 	if len(c.infer.active) == 0 || len(c.errors) == 0 || len(tps) == 0 {
 		return
 	}
@@ -445,6 +453,7 @@ func (c *Checker) needsConversion(to, from types.Type) {
 // attachNeeds marks the last error as asking markers of every
 // parameter being inferred that t holds.
 func (c *Checker) attachNeeds(t types.Type, markers []string, via *types.TypeParam) {
+	c.attachAsks(t, markers)
 	if len(c.infer.active) == 0 || len(c.errors) == 0 {
 		return
 	}
