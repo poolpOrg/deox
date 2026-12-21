@@ -1118,14 +1118,14 @@ jobs:
           # The LLVM half's list, as the backends job's llvm half has it.
           packages: ${{ inputs.arm64_half == 'llvm' && 'gcc clang git libssl-dev libsqlite3-dev python3 tzdata libvulkan-dev libasound2-dev mesa-vulkan-drivers' || matrix.packages }}
       - name: Restore the Python modules
-        if: matrix.half == 'c'
+        if: matrix.half == 'c' && inputs.arm64_half != 'llvm'
         id: venv
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
       - name: The Python modules the interop tests import
-        if: matrix.half == 'c'
+        if: matrix.half == 'c' && inputs.arm64_half != 'llvm'
         # The tests run `python3 -I`, which ignores user site-packages,
         # so the modules go into a virtual environment whose python3
         # comes first on the PATH. A restored one that no longer works
@@ -1147,13 +1147,13 @@ jobs:
       # request alone, and the repository's 10 GB of caches, full, then
       # evicted what main's runs share (Gradle's, 7 December).
       - name: Save the Python modules
-        if: ${{ matrix.half == 'c' && github.event_name != 'pull_request' && steps.venv.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.half == 'c' && inputs.arm64_half != 'llvm' && github.event_name != 'pull_request' && steps.venv.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/venv
           key: venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-requirements.txt') }}
       - name: Fetch the Wycheproof vectors
-        if: matrix.half == 'c'
+        if: matrix.half == 'c' && inputs.arm64_half != 'llvm'
         # Pinned to a commit: the vectors are data this job trusts.
         run: |
           git init -q "$RUNNER_TEMP/wycheproof"
@@ -1162,7 +1162,7 @@ jobs:
           test -f "$RUNNER_TEMP/wycheproof/testvectors_v1/aes_gcm_test.json"
           echo "DEOX_WYCHEPROOF=$RUNNER_TEMP/wycheproof/testvectors_v1" >> "$GITHUB_ENV"
       - name: Fetch the ACVP vectors
-        if: matrix.half == 'c'
+        if: matrix.half == 'c' && inputs.arm64_half != 'llvm'
         # Pinned to a commit, as Wycheproof's are, and only the files
         # TestACVP reads: each directory's cases with their answers.
         run: |
