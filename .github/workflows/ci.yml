@@ -67,6 +67,14 @@ on:
         description: probe branch only, the arm64 driver job alone
         type: boolean
         default: false
+      arm64_ref:
+        description: the ref whose tree the arm64 driver job tests (default this branch)
+        type: string
+        default: ''
+      arm64_run:
+        description: "go test -run for cmd/deox on arm64, in one job (entries split at ';'); empty, the three shards"
+        type: string
+        default: ''
   # For main's merge queue: the queue's merge of a pull request with
   # the ones ahead of it is tested before it reaches main, and "all
   # checks" reports for it. A merge group has no path filter: every
@@ -871,11 +879,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # One job for a dispatch's arm64_run; the three shards otherwise.
+        shard: ${{ inputs.arm64_run != '' && fromJSON('[1]') || fromJSON('[1, 2, 3]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A dispatch's ARM64_REF: its tree, this branch's workflow and
+      # scripts kept (the probe's job is this branch's).
+      - name: probe, the tree of arm64_ref
+        if: ${{ inputs.arm64_ref != '' }}
+        env:
+          REF: ${{ inputs.arm64_ref }}
+        run: |
+          git fetch -q --depth 1 origin "$REF"
+          git checkout -q FETCH_HEAD -- . ':!.github' ':!scripts'
+          git log -1 --format='testing %h of %s' FETCH_HEAD
       - uses: ./.github/actions/go
         with:
           name: driver
@@ -980,8 +999,21 @@ jobs:
         with:
           path: ${{ runner.temp }}/jupyter
           key: jupyter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci-jupyter.txt') }}
+      - name: probe, arm64_run alone
+        if: ${{ !cancelled() && inputs.arm64_run != '' && matrix.shard == 1 }}
+        env:
+          ARM64_RUN: ${{ inputs.arm64_run }}
+        run: |
+          eval "$(grep -E '^skips_driver=' scripts/test.sh)"
+          status=0
+          IFS=';' read -ra entries <<< "$ARM64_RUN"
+          for pat in "${entries[@]}"; do
+            echo "probe: go test ./cmd/deox -run '$pat'"
+            ALLOW_SKIPS=$skips_driver scripts/ci-test.sh ./cmd/deox -count=1 -timeout 30m -run "$pat" || status=1
+          done
+          exit "$status"
       - run: scripts/test.sh ci-job driver
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.arm64_run == '' }}
         env:
           SHARD: ${{ matrix.shard }}/3
           # TestWebBrowser copies the page it built here, and the
