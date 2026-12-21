@@ -1,0 +1,33 @@
+// A secret never crosses to C unmarked (#1793, "require declassify"):
+// a Secret of a number on C's side of a crossing is refused, each kind
+// with the message that says what to write. Arrays, structs, pointers
+// and slices of secrets wait for #1793's open question.
+
+extern "c" fn mix(x: Secret[u64], n: u64) -> u64  // ERROR "mix's parameter x is Secret[u64], and a secret never crosses to C unmarked (SPEC §4.6, #1793): declare it u64, and pass declassify(...) where mix is called"
+extern "c" fn get() -> Secret[u64]  // ERROR "get returns Secret[u64], and a secret never crosses to C unmarked (SPEC §4.6, #1793): declare it -> u64, and make it a secret where it is received, get(...) as Secret[u64]"
+extern "c" fn printf(fmt: *u8, ...) -> int
+extern "c" fn on(f: extern "c" fn(Secret[u64]) -> u64)  // ERROR "parameter 1 of a C function type is Secret[u64], and a secret never crosses to C unmarked (SPEC §4.6, #1793): declare it u64, and declassify what goes to C, or classify what comes from it, where the function is called or defined"
+
+extern "c" fn kern(x: Secret[u64]) -> u64 asm {  // ERROR "kern's parameter x is Secret[u64], and a secret never crosses to C unmarked (SPEC §4.6, #1793), into assembly too, which the checker does not read: declare it u64, and pass declassify(...) where kern is called"
+    amd64 {
+        "mov rax, rdi"
+        "ret"
+    }
+}
+
+@export("out_param") fn out_param(x: Secret[u64]) -> u64 => declassify(x)  // ERROR "@export: parameter x of out_param is Secret[u64], and a secret never crosses to C unmarked (SPEC §4.6, #1793): declare it u64, and make it a secret in the body, x as Secret[u64]"
+@export("out_result") fn out_result(x: u64) -> Secret[u64] => x as Secret[u64]  // ERROR "@export: out_result returns Secret[u64], and a secret never crosses to C unmarked (SPEC §4.6, #1793): declare it -> u64, and return declassify(...)"
+@export("out_key") let key: Secret[u64] = 7  // ERROR "@export: key is Secret[u64], which holds a secret, and C reads and writes an exported value at any time: a secret never crosses to C unmarked (SPEC §4.6, #1793), so keep the secret in deox and export a public value"
+
+fn use(fmt: *u8, k: Secret[u64]) -> Secret[u64] {
+    unsafe {
+        discard mix(k, 1)  // ERROR "k goes to C in this call of mix: pass declassify(k), and declare parameter x u64; a secret never crosses to C unmarked (SPEC §4.6, #1793)"
+        discard mix(3, 1)
+        discard kern(k)  // ERROR "k goes to C in this call of kern: pass declassify(k), and declare parameter x u64; a secret never crosses to C unmarked (SPEC §4.6, #1793)"
+        discard printf(fmt, k)  // ERROR "k is Secret[u64], in the variadic part of printf, and a secret never crosses to C unmarked (SPEC §4.6, #1793): pass declassify(k)"
+        return get()  // ERROR "the result of get comes from C: receive it as (get(...) as Secret[u64]), and declare get -> u64; a secret never crosses to C unmarked (SPEC §4.6, #1793)"
+    }
+}
+
+fn main() {
+}
