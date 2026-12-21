@@ -796,6 +796,7 @@ func TestSecretNoBranch(t *testing.T) {
 						t.Errorf("%s is not in the code made", fn)
 					}
 				}
+				isaChecks(t, arch, b.name, compile(b.text), b.funcs)
 				subtleEqualChecks(t, b.name, compile(b.text), b.funcs)
 				plantedChecks(t, b.name, compile(b.text), b.funcs)
 				for fn, ins := range found {
