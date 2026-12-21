@@ -7,6 +7,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/checker"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // fnWord is the keyword a declaration's `pub` goes before.
@@ -23,15 +24,20 @@ var fnWord = regexp.MustCompile(`\bfn\b`)
 // r touches. A bound already written stays as it is, extended by what
 // is asked (a kept numeric or field on a function that divides, G3,
 // is never rewritten); a bound on a receiver type's parameter narrows
-// the method, so it is written as a where clause on it. What else a
-// function made pub might write needs nothing: its parameters' modes
-// and its result are inferred for a pub function too, from its body
-// (SPEC §2.9), and kept in the package's export data.
+// the method, so it is written as a where clause on it. The markers
+// written are each type parameter's final bounds, less what is
+// written already: Asked lists what the body asked, but a bound a
+// parameter takes from a type in the signature (`b: Box[T]` with
+// `struct Box[T: floating]`) is not in it, and a pub function writes
+// all of its bounds. What else a function made pub might write needs
+// nothing: its parameters' modes and its result are inferred for a
+// pub function too, from its body (SPEC §2.9), which the build checks
+// with its callers.
 func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAction {
 	var out []fixAction
 	for fn, asked := range info.Asked {
 		d := fn.Decl
-		if d == nil || d.Pub || d.Body == nil || len(asked) == 0 || !samePath(asked[0].File, path) {
+		if d == nil || d.Pub || d.Body == nil || len(asked) == 0 || fn.Sig == nil || !samePath(info.FuncFiles[fn], path) {
 			continue
 		}
 		first, last := d.At.Line-1, d.Body.At.Line-1
@@ -41,11 +47,19 @@ func boundsActions(path string, src []byte, info *checker.Info, r Range) []fixAc
 		if r.End.Line < first || r.Start.Line > last {
 			continue
 		}
-		edits, ok := boundEdits(d, asked, src)
+		groups := missingBounds(fn)
+		if len(groups) == 0 {
+			continue
+		}
+		edits, ok := boundEdits(d, groups, src)
 		if !ok {
 			continue
 		}
-		title := "Make " + d.Name + " pub, writing the bounds its body asks: " + strings.Join(info.Asks(fn), ", ")
+		var said []string
+		for _, g := range groups {
+			said = append(said, g.param+": "+strings.Join(g.markers, " + "))
+		}
+		title := "Make " + d.Name + " pub, writing the bounds its body asks: " + strings.Join(said, ", ")
 		out = append(out, fixAction{title: title, line: first, edits: edits})
 	}
 	return out
@@ -55,50 +69,129 @@ func samePath(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-// boundEdits are the edits of boundsActions for the function d: `pub`
-// before its fn, each own type parameter's asked markers in its
-// brackets, and a receiver type's in a where clause. It reports false
-// when d's positions do not match src, which is then not edited.
-func boundEdits(d *ast.FuncDecl, asked []checker.AskedBound, src []byte) ([]edit, bool) {
-	at := d.At.Offset
-	if at < 0 || at > len(src) {
-		return nil, false
-	}
-	loc := fnWord.FindIndex(src[at:])
-	if loc == nil {
-		return nil, false
-	}
-	edits := []edit{{lo: at + loc[0], hi: at + loc[0], text: "pub "}}
+// boundGroup is a type parameter's markers to write.
+type boundGroup struct {
+	param   string
+	recv    bool
+	markers []string
+}
 
-	// The markers asked of each parameter, in the order asked.
-	var order []string
-	recv := map[string]bool{}
-	markers := map[string][]string{}
-	for _, a := range asked {
-		if markers[a.Param] == nil {
-			order = append(order, a.Param)
+// missingBounds are, for each type parameter of fn that is its own or
+// its receiver type's, the marker bounds it ends with that its
+// declaration does not write or imply, in the order of its bounds.
+func missingBounds(fn *types.Func) []boundGroup {
+	d := fn.Decl
+	var out []boundGroup
+	add := func(name string, recv bool, final []types.Type) {
+		written := writtenMarkers(d, name)
+		var all []string
+		for _, b := range final {
+			if n, ok := b.(*types.Named); ok {
+				if it, ok := n.Underlying().(*types.Interface); ok && it.Marker != "" && !contains(all, it.Marker) {
+					all = append(all, it.Marker)
+				}
+			}
 		}
-		if !contains(markers[a.Param], a.Marker) {
-			markers[a.Param] = append(markers[a.Param], a.Marker)
+		var want []string
+		for _, m := range all {
+			if implied(m, written) {
+				continue
+			}
+			others := false
+			for _, o := range all {
+				if o != m && types.MarkerImplies(o, m) && !implied(o, written) {
+					others = true
+				}
+			}
+			if !others {
+				want = append(want, m)
+			}
 		}
-		recv[a.Param] = recv[a.Param] || a.Recv
+		if len(want) > 0 {
+			out = append(out, boundGroup{param: name, recv: recv, markers: want})
+		}
 	}
+	for _, tp := range fn.Sig.TypeParams {
+		add(tp.Name, false, tp.Bounds)
+	}
+	for _, rb := range fn.RecvWhere {
+		add(rb.Param.Name, true, rb.Bounds)
+	}
+	return out
+}
+
+// writtenMarkers are the bounds d writes on its type parameter name,
+// in its brackets or its where clause, by their names.
+func writtenMarkers(d *ast.FuncDecl, name string) []string {
+	var out []string
+	names := func(ts []ast.Type) {
+		for _, t := range ts {
+			if nt, ok := t.(*ast.NamedType); ok && len(nt.Path) > 0 {
+				out = append(out, nt.Path[len(nt.Path)-1])
+			}
+		}
+	}
+	for _, tp := range d.TypeParams {
+		if tp.Name == name {
+			names(tp.Bounds)
+		}
+	}
+	for _, c := range d.Where {
+		if nt, ok := c.Left.(*ast.NamedType); ok && len(nt.Path) == 1 && nt.Path[0] == name {
+			names(c.Bounds)
+		}
+	}
+	return out
+}
+
+// implied reports whether a written bound has marker m.
+func implied(m string, written []string) bool {
+	for _, w := range written {
+		if types.MarkerImplies(w, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// boundEdits are the edits of boundsActions for the function d: `pub`
+// before its fn, each own type parameter's markers in its brackets,
+// and a receiver type's in a where clause. It reports false when d's
+// positions do not match src, which is then not edited.
+func boundEdits(d *ast.FuncDecl, groups []boundGroup, src []byte) ([]edit, bool) {
+	// The fn of the declaration: the last one before its receiver, or
+	// before the parenthesis of its parameters, so that neither an
+	// attribute's argument nor a type that says fn is taken for it.
+	at, limit := d.At.Offset, d.ParamsAt.Offset
+	if d.Receiver != nil {
+		limit = d.Receiver.At.Offset
+	}
+	if at < 0 || limit > len(src) || limit <= at {
+		return nil, false
+	}
+	locs := fnWord.FindAllIndex(src[at:limit], -1)
+	if len(locs) == 0 {
+		return nil, false
+	}
+	fnAt := at + locs[len(locs)-1][0]
+	edits := []edit{{lo: fnAt, hi: fnAt, text: "pub "}}
 	var where []string
-	for _, p := range order {
-		ms := strings.Join(markers[p], " + ")
-		if recv[p] {
-			where = append(where, p+": "+ms)
+	for _, g := range groups {
+		ms := strings.Join(g.markers, " + ")
+		if g.recv {
+			where = append(where, g.param+": "+ms)
 			continue
 		}
 		var tp *ast.TypeParam
 		for _, t := range d.TypeParams {
-			if t.Name == p {
+			if t.Name == g.param {
 				tp = t
 			}
 		}
 		if tp == nil {
 			return nil, false
 		}
+		p := g.param
 		name := tp.At.Offset
 		if name+len(p) > len(src) || string(src[name:name+len(p)]) != p {
 			return nil, false

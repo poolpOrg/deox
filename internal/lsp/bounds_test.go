@@ -38,6 +38,12 @@ func TestBoundsAction(t *testing.T) {
 		{"a method's receiver parameter",
 			"struct Box[T] {\n    v: T\n}\n\nfn (b: Box[T]) twice() -> (T, T) {\n    return (b.v, b.v)\n}\n\nfn main() {\n    let (a, c) = Box[int]{ v: 1 }.twice()\n    println(f\"{a} {c}\")\n}\n",
 			"fn (b", "pub fn (b: Box[T]) twice() -> (T, T) where T: copyable {"},
+		// A bound T takes from a type in the signature is not in
+		// Asked, but a pub function writes it: Box's floating, beside
+		// the copyable the body asks of U.
+		{"a bound from the signature",
+			"struct Box[T: floating] {\n    v: T\n}\n\nfn keep[T, U](b: Box[T], u: U) -> (U, U) {\n    return (u, u)\n}\n\nfn main() {\n    let (a, c) = keep(Box[f64]{ v: 1.0 }, 2)\n    println(f\"{a} {c}\")\n}\n",
+			"fn keep", "pub fn keep[T: floating, U: copyable](b: Box[T], u: U) -> (U, U) {"},
 		// An effect attribute asks its marker of a parameter whose call
 		// would break it (#1649), beside a bound written in a where.
 		{"an effect's marker",
