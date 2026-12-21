@@ -9,11 +9,12 @@
 // the struct holds; in a tuple; a generic implementation; a copy of the
 // interface value kept elsewhere and dropped last, whose box's own
 // release offers it; a value read through as?; a copy in an escaping
-// closure's environment; and, with no cycle,
-// a value of one such interface given where another is wanted, whose
-// forwarding box keeps its layout (#1345). An interface value's
-// box is not among runtime.live_boxes, and its end must not count it out.
-// Both backends give this output (TestLLVMBackend).
+// closure's environment; a box offered by its store, taken back and
+// ended by a method that takes its receiver; and, with no cycle, a value
+// of one such interface given where another is wanted, whose forwarding
+// box keeps its layout (#1345). An interface value's box is not among
+// runtime.live_boxes, and its end must not count it out. Both backends
+// give this output (TestLLVMBackend).
 import "runtime"
 
 interface Named {
@@ -25,12 +26,17 @@ interface Greeter {
     fn hello() -> string
 }
 
+interface Taker {
+    fn take(own) -> string
+}
+
 struct Holder {
     name: string
     item: Option[Named]
     items: List[Named]
     byname: Map[string, Named]
     pair: Option[(Named, int)]
+    taker: Option[Taker]
 }
 
 fn (h: own Holder) drop() => println(f"drop holder {h.name}")
@@ -43,6 +49,12 @@ struct Back {
 fn (b: Back) name() -> string => b.label
 
 fn (b: Back) hello() -> string => f"hello {b.label}"
+
+fn (b: Back) take() -> string {
+    let l = b.label
+    drop(b)
+    return l
+}
 
 fn named_of(g: Greeter) -> Named => g
 
@@ -60,7 +72,7 @@ struct Tag {
 }
 
 fn holder(name: string) -> shared Holder {
-    return shared Holder{ name: name, item: None, items: [], byname: [string, Named]{}, pair: None }
+    return shared Holder{ name: name, item: None, items: [], byname: [string, Named]{}, pair: None, taker: None }
 }
 
 fn by_store() {
@@ -100,6 +112,20 @@ fn copy_kept() -> List[Named] {
     let keep = [n.copy()]
     h.item = Some(n)
     return keep
+}
+
+fn consume(t: Taker) -> string => t.take()
+
+// A box offered by the store that closes the cycle, still in the root
+// buffer when it is taken back out and a method that takes its receiver
+// ends it: marked dead, and freed by the collection (dx_box_dead_raw).
+fn taken() {
+    let h = holder("taken")
+    let t: Taker = Back{ label: "taken", owner: Some(h.copy()) }
+    h.taker = Some(t)
+    let out = replace(&h.taker, None)
+    let t2 = out or panic("none")
+    println(f"took {consume(t2)}")
 }
 
 fn later(f: fn() -> string) -> fn() -> string => f
@@ -181,5 +207,7 @@ fn main() {
     check("forwarded", before)
     captured()
     check("captured", before)
+    taken()
+    check("taken", before)
     println(f"end, ballast {ballast.len()}")
 }
