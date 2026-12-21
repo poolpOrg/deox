@@ -210,6 +210,22 @@ func TestPrograms(t *testing.T) {
 			wantErr: "to standard error\na line for standard error\nand two eprints on one\n",
 		},
 		{
+			// A mut method called through a bounded type parameter
+			// given a shared handle changes the object behind it
+			// (#2012).
+			file:    "boundmuthandle.dx",
+			wantOut: "1001 1001\n1000 0\n7\n",
+		},
+		{
+			// The same through a borrow that lives: the change panics
+			// (#2012).
+			file:      "boundmutxl.dx",
+			dir:       "testdata",
+			wantOut:   "drop 120\n",
+			wantExit:  -1,
+			wantPanic: "exclusivity violation",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -2593,6 +2609,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/declwords.dx", must: true},
 		{file: "../checker/testdata/ok/noinline.dx", must: true},
 		{file: "../checker/testdata/ok/guards.dx", must: true},
+		{file: "../checker/testdata/ok/boundmuthandle.dx", must: true},
 		{file: "../checker/testdata/ok/cowlists.dx", must: true},
 		{file: "../checker/testdata/ok/liesresult.dx", must: true},
 		{file: "../checker/testdata/ok/values.dx", must: true},
@@ -2638,6 +2655,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
 		{file: "testdata/listgetinplace.dx", must: true},
+		{file: "testdata/boundmutxl.dx", must: true},
 		{file: "testdata/backlinkdrop.dx", must: true},
 		{file: "testdata/indexinplace.dx", must: true},
 		{file: "testdata/downcast.dx", must: true},
