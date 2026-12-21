@@ -1156,6 +1156,12 @@ jobs:
           else
             scripts/test.sh ci-job cgen-llvm
           fi
+      # Probe: the C half's clang-as-cc leg, which the step above does
+      # not reach when its go test fails (secret-scan's clang part runs
+      # the same: secret_c_clang -).
+      - name: probe, the clang-as-cc leg
+        if: ${{ !cancelled() }}
+        run: SECRET_PART=clang xvfb-run -a scripts/test.sh ci-job secret-scan
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
