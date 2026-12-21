@@ -48,7 +48,7 @@ stacks, modules and dependencies, build conditions, attributes,
 | Statements absent by design (`goto`, fallthrough, type switch, `loop` as a value) | §6.8.6 | Loop expressions | Goto, Switch | SPEC §11.22 |
 | Source encoding, BOM, identifiers, comments, newline rule | §5.1.1.2, §6.4.2 | Lexical structure | Source code representation, Semicolons | SYNTAX §2 |
 | Literal grammar and the escape table | §6.4.4 | Literals | Integer, rune, string literals | SYNTAX §2 |
-| Precedence of `<-`, `ref`, `weak`, `?` against unary | §6.5 | Expression precedence | Operator precedence | SYNTAX §14 |
+| Precedence of `<-`, `ref`, `shared`, `?` against unary | §6.5 | Expression precedence | Operator precedence | SYNTAX §14 |
 | Pattern grammar and its rules | — | Patterns | — | SYNTAX §8 |
 | `never`, `bytes` in the type list | — | Never type | — | SYNTAX §4 |
 | Default formatting of `{x}` | §7.21.6.1 | `Display` | `fmt` | SYNTAX §19 |

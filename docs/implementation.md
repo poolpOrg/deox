@@ -183,7 +183,7 @@ pool with per-worker run queues and stealing, channels that park tasks,
 rendezvous for unbuffered channels, a waiting `select`, and a readiness
 poller (kqueue, epoll) under the `net` package, so a task waiting on a
 socket holds no thread. Foreign calls run on the thread's own stack and
-callbacks from C come back onto the task's. The cycle collector of SPEC §2.4 reclaims `ref mut` cycles per task, and
+callbacks from C come back onto the task's. The cycle collector of SPEC §2.4 reclaims cycles of `shared` handles per task, and
 a panic runs destructors and defers from the innermost frame outward
 before aborting. Tested on macOS arm64, Linux arm64, and Linux amd64; Windows on
 x86-64 is a new port (docs/windows.md), macOS has a page of its own
@@ -371,7 +371,9 @@ A change the file does not show is not seen: a wrapper such as ccache
 in front of another compiler, Xcode's clang behind `xcrun`, or new
 headers or libraries in a `-sysroot` directory; run `deox clean`
 then. Packages are compiled separately: a
-change to one package recompiles that package and relinks, the standard
+change to one package recompiles that package's C and relinks (every
+build still reads and checks each package from its sources, since
+nothing serialises a checked package: SPEC §8.7), the standard
 library's objects are shared by every program, and a rebuild with
 nothing changed is a copy. `DEOX_STD` points the compiler at a source
 tree instead, for work on the library. At run time `DEOX_WORKERS` sets the worker thread count

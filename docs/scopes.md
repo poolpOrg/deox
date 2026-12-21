@@ -439,7 +439,7 @@ Each step stands alone, with its own test:
    Tested by `TestTaskScopes` (`internal/checker/scopes_test.go`: the
    boxed and typed scopes, `check()?` lifting into both, a named
    function, a capture that moves, and a capture consumed in the body,
-   the borrow, the `ref mut` and the closure value refused, each
+   the borrow, the `shared` handle and the closure value refused, each
    message whole); std/task's tests,
    under both backends and the simulated scheduler (results taken in
    reverse order of start, the first error winning over the siblings'

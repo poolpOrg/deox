@@ -317,11 +317,11 @@ Each step stands alone, with its own test:
    for linux-musl/riscv64; linux-musl/arm64 is not tested on main or in
    CI: until #1964 (2026-12-21) a build with musl-gcc on an arm64 host
    did not link, #1960; with it, it links and TestPanicTraceMusl passes,
-   on both backends, in a probe run on an arm64 host only): `-g` panic traces under both
-   backends, and a CPU profile of an LLVM build that walks up to
-   `dx_task_entry`, with glibc and with musl. `TestTargetErrors` now
-   names `linux/riscv32` as the unknown architecture, since riscv64 is
-   known.
+   on both backends, in a probe run on an arm64 host only): `-g` panic
+   traces under both backends, and a CPU profile of an LLVM build that
+   walks up to `dx_task_entry`, with glibc and with musl.
+   `TestTargetErrors` now names `linux/riscv32` as the unknown
+   architecture, since riscv64 is known.
 3. **`none/riscv64`.** The freestanding runtime's `sqrt`, a boot stub
    for qemu's `virt` machine under OpenSBI. Test: `TestBoot` gains the
    riscv64 kernel; `TestFreestanding`'s program linked into a host
