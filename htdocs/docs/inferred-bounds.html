@@ -35,12 +35,12 @@
 <main>
 <h1 id="inferred-bounds-a-plan-for-608-step-14"><a href="#inferred-bounds-a-plan-for-608-step-14">Inferred bounds: a plan for #608 step 14</a></h1>
 <p>Status: being built (2026-12-21, main at 622a4c18b). Built: parts 1
-(#1080), 2 (#1096), 5 (#1649) and 6 but for the language server's edit
-(#1109), and seven of the nine gaps the 14b measurement found (#1639,
+(#1080), 2 (#1096), 5 (#1649) and 6 (#1109, and the language server's
+edit, #1975), and seven of the nine gaps the 14b measurement found (#1639,
 #1649, #1682, #1700); of the other two, G3 is decided in SPEC (#1790)
 and G9 is not a gap. Not to be built: parts 3 and 4, since
 questions 1 and 2 were decided (A) on 2026-12-14 (#1790). Left: the
-edit, the migration (14a) and the refusal (14b). Of the questions, 3
+migration (14a) and the refusal (14b). Of the questions, 3
 is still open; the others are decided or settled by what was built.</p>
 <h2 id="what-the-step-is"><a href="#what-the-step-is">What the step is</a></h2>
 <p>SPEC §3.1: "A <code>pub</code> declaration states its bounds; anything else has
@@ -126,8 +126,8 @@ with no <code>[T]</code> is "undefined type T" (question 2). *Decided (A):
 <code>[T]</code> stays declared (#1790).*</li>
 <li>**<code>deox doc</code> shows nothing of it**: <code>fn twice[T](x: T) -&gt; (T, T)</code>
 is printed as written. The language server's hover prints the
-same, and there is no edit that writes the bounds out. *Built but
-for the edit, #1109 (part 6).*</li>
+same, and there is no edit that writes the bounds out. *Built,
+#1109 and the edit #1975 (part 6).*</li>
 <li><strong>The effects.</strong> SPEC says the checked effects "are inferred with
 the call graph". Whether a private generic function's effect
 markers on a type parameter (<code>T: noblock</code>) are inferred was not
@@ -210,20 +210,39 @@ edit that writes them out, which is how a function becomes <code>pub</code>
 says which bound to write). The rename lane's work on step 10's
 modes in <code>deox doc</code> is the model, and its record of where a mode
 was learned is the same idea as <code>boundOrigin</code> here.</p>
-<p><em>Done, but for the edit.</em> The checker gives out what each body
-asks (<code>Info.Asked</code>, with the line). <code>deox doc -all</code> says it in its
-three text forms, beside a declaration that stays as written:
-<code>fn twice[T](x: T) -&gt; (T, T)  // asks T: copyable</code> in a listing,
-"Asks T: copyable: read from the body, and a call's type must meet
-it." as the last paragraph of a function's doc, and "Asks T:
-copyable." in a brief line. A function's hover ends with the same
-sentence, each bound with its line. This is the form step 10 chose
-for an inferred mode (#1062): a note beside the signature, not a
-bound printed in it, so that it is not read as written. The word
-"asks" is one constant, <code>checker.AsksWord</code>, for question 5. Not
-done: the language server's edit that writes the bounds out, and
-bounds learned while a signature is checked, which are few and are
-not recorded yet.</p>
+<p><em>Done</em> (the edit with #1975, below). The checker gives out what
+each body asks (<code>Info.Asked</code>, with the line). <code>deox doc -all</code> says
+it in its three text forms, beside a declaration that stays as
+written: <code>fn twice[T](x: T) -&gt; (T, T) // asks T: copyable</code> in a
+listing, "Asks T: copyable: read from the body, and a call's type
+must meet it." as the last paragraph of a function's doc, and "Asks
+T: copyable." in a brief line. A function's hover ends with the
+same sentence, each bound with its line. This is the form step 10
+chose for an inferred mode (#1062): a note beside the signature,
+not a bound printed in it, so that it is not read as written. The
+word "asks" is one constant, <code>checker.AsksWord</code>, for question 5.
+Bounds learned while a signature is checked are not recorded in
+<code>Info.Asked</code> yet, so <code>deox doc</code> and hovers do not show them.</p>
+<p><em>The edit, done</em> (#1975): the language server's action "Make f
+pub, writing its bounds", offered on a private
+generic function or method whose body asked a bound. It is one
+edit, <code>pub</code> and the bounds, since a marker bound written on a
+private function is what 14b refuses. It writes each type
+parameter's final bounds, a bound taken from a type in the
+signature included, less what is written or implied; a written
+bound (G3's kept <code>numeric</code> or <code>field</code>) is extended, never
+rewritten; a receiver type's parameter's goes in a <code>where</code> on the
+method. A function made <code>pub</code> needs nothing else written: its
+modes and its result are read from its body, which the build
+checks with its callers. Nor does it change how it is called: a
+parameter typed by a type parameter is passed as its bound set
+says (a <code>copyable</code> T is borrowed and copied where the body takes
+it; without it, the mode is the body's), written or inferred,
+<code>pub</code> or not, and the action writes the set the body gave, so the
+C the program compiles to is the same before and after it
+(TestBoundsAction). Adding a <code>copyable</code> by hand later would change
+it. Not built: a quick fix for a <code>pub</code>
+function's missing bound, which needs a fix from the checker.</p>
 </li>
 <li><strong>The migration (14a).</strong> Remove the written marker bounds of the
 150 private functions of std and its tests (the 14a probe on
