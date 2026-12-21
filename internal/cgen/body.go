@@ -5478,7 +5478,7 @@ func (g *Gen) boxInto(iface *types.Named, concrete types.Type, val string) strin
 	g.w("%s *%s = (%s *)dx_box_raw(sizeof *%s); %s->val = %s;", box, b, box, b, b, val)
 	if g.canCycle(concrete) {
 		// A candidate box (#2010): the collector reads its descriptor.
-		g.w("%s->desc = &%s;", b, g.boxDesc(concrete))
+		g.w("%s->desc = &%s;", b, g.ifaceDesc(concrete))
 	}
 	return fmt.Sprintf("(%s){ &%s->hdr, &%s }", g.cType(iface), b, vt)
 }
@@ -5564,9 +5564,10 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		}
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
 		if takes && cand {
-			// A candidate box may still be a root: counted out, and freed
-			// by the collection that drops it (dx_box_dead).
-			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_dead(&b->hdr); ", g.cType(concrete))
+			// A candidate box may still be a root: freed by the
+			// collection that drops it, and never counted in (dx_box_raw),
+			// so not counted out (dx_box_dead_raw).
+			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_dead_raw(&b->hdr); ", g.cType(concrete))
 		} else if takes {
 			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", g.cType(concrete))
 		}
@@ -5640,7 +5641,7 @@ func (g *Gen) vtable(iface *types.Named, concrete types.Type) string {
 		}
 		descInit := ""
 		if cand {
-			descInit = fmt.Sprintf(" n->desc = &%s;", g.boxDesc(concrete))
+			descInit = fmt.Sprintf(" n->desc = &%s;", g.ifaceDesc(concrete))
 		}
 		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s; return &n->hdr; }\n", cloneName, box, box, box, box, descInit, init)
 		entries = append(entries, cloneName)

@@ -1172,6 +1172,19 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "outside still outside\ndrop outside\nafter cycle 0\ndrop local\nafter local 0\nend\n",
 		},
+		{
+			// Cycles through an interface value (#2010): the box of a
+			// candidate concrete type is a candidate, traced and released
+			// through the method table, in a field closed by a store and
+			// by a move, in a List, a Map and a tuple, a generic
+			// implementation, a copy kept and dropped last, and through
+			// as?. Before, no edge crossed the interface and every shape
+			// stayed. The 32 boxes held to the end show an interface
+			// value's box, never counted in, counted out at its end.
+			file:    "ifacecycles.dx",
+			dir:     "testdata",
+			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nend, ballast 32\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2700,6 +2713,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/listjobs.dx", must: true},
 		{file: "testdata/cellmodes.dx", must: true},
+		{file: "testdata/ifacecycles.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},

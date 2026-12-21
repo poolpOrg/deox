@@ -119,6 +119,7 @@ type Gen struct {
 	typeDone   map[string]bool
 	typeActive map[string]bool
 	helpers    map[string]string // "drop:"+key -> function name (emitted)
+	descFields map[string]string // a candidate descriptor -> its initializer's fields (ifaceDesc)
 	mayNest    map[string]bool   // dropMayNest's answers, by type key
 	// Definitions that may only be written once no type is being defined:
 	// what a pointer-only use of a type needs after its forward
@@ -390,7 +391,7 @@ func GenerateTestsLines(info *checker.Info) (string, error) {
 func newGen(info *checker.Info) *Gen {
 	g := &Gen{info: info,
 		typeNames: map[string]string{}, usedNames: map[string]bool{}, typeDone: map[string]bool{},
-		typeActive: map[string]bool{}, helpers: map[string]string{}, filled: map[string]bool{},
+		typeActive: map[string]bool{}, helpers: map[string]string{}, descFields: map[string]string{}, filled: map[string]bool{},
 		fnInsts: map[string]*fnInst{}, fnDone: map[string]bool{}, litIndex: map[string]int{}, globals: map[*types.Var]*cvar{},
 		tids: map[uint64]string{}}
 	for _, p := range info.Packages {
@@ -1636,6 +1637,24 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	fmt.Fprintf(&sb, "static void %s_fields(dx_hdr *h) { %s *b = (%s *)h; %s%s }\n", name, box, box, g.structuralDropStmt(elem, "b->val"), fieldsWipe)
 	fmt.Fprintf(&sb, "static const dx_box_desc %s = { %s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s };\n\n", name, name, name, name, user, name, name, consumes)
 	g.funcs.WriteString(sb.String())
+	g.descFields[name] = fmt.Sprintf("%s_drop, %s_shallow, %s_trace, %s, %s_fshallow, %s_fields, %s", name, name, name, user, name, name, consumes)
+	return name
+}
+
+// ifaceDesc is the descriptor of an interface value's candidate box of
+// elem: boxDesc's functions, marked uncounted, for dx_box_raw made the
+// box and runtime.live_boxes counts the handles' boxes only, so its end
+// must not count it out (#2010).
+func (g *Gen) ifaceDesc(elem types.Type) string {
+	key := "idesc:" + g.typeKey(elem)
+	if name, ok := g.helpers[key]; ok {
+		return name
+	}
+	d := g.boxDesc(elem)
+	name := d + "_iface"
+	g.helpers[key] = name
+	fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", name)
+	fmt.Fprintf(&g.funcs, "static const dx_box_desc %s = { %s, true };\n\n", name, g.descFields[d])
 	return name
 }
 
@@ -3997,14 +4016,14 @@ func (g *Gen) cyclingIface(iface *types.Named) bool {
 	return g.ifaces.Cycles(iface)
 }
 
-// descInit is the statement that sets the descriptor of a box of t
-// allocated as b, when t is a cycle candidate, whose box layout has one
-// (#2010); "" for any other.
+// descInit is the statement that sets the descriptor of an interface
+// value's box of t allocated as b, when t is a cycle candidate, whose box
+// layout has one (#2010): the uncounted one, ifaceDesc; "" for any other.
 func (g *Gen) descInit(b string, t types.Type) string {
 	if !g.canCycle(t) {
 		return ""
 	}
-	return fmt.Sprintf(" %s->desc = &%s;", b, g.boxDesc(t))
+	return fmt.Sprintf(" %s->desc = &%s;", b, g.ifaceDesc(t))
 }
 
 // ordinary sets the generator to the ordinary drop, neither the

@@ -426,7 +426,7 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		if g.canCycle(inner) {
 			// The candidate layout's descriptor, set as every box site
 			// sets it (#2010).
-			desc = fmt.Sprintf(" n->desc = &%s;", g.boxDesc(inner))
+			desc = fmt.Sprintf(" n->desc = &%s;", g.ifaceDesc(inner))
 		}
 		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, desc, g.copyFn(inner))
 		entries = append(entries, cloneName)

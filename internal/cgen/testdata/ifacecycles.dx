@@ -8,8 +8,9 @@
 // by a store with a copied handle and by a move; in a List and in a Map
 // the struct holds; in a tuple; a generic implementation; a copy of the
 // interface value kept elsewhere and dropped last, whose box's own
-// release offers it; and a value read through as?. Both backends give
-// this output (TestLLVMBackend).
+// release offers it; and a value read through as?. An interface value's
+// box is not among runtime.live_boxes, and its end must not count it out.
+// Both backends give this output (TestLLVMBackend).
 import "runtime"
 
 interface Named {
@@ -39,6 +40,10 @@ struct GenBack[T] {
 }
 
 fn (b: GenBack[T]) name() -> string => "generic"
+
+struct Tag {
+    n: int
+}
 
 fn holder(name: string) -> shared Holder {
     return shared Holder{ name: name, item: None, items: [], byname: [string, Named]{}, pair: None }
@@ -98,6 +103,13 @@ fn check(name: string, before: int) {
 }
 
 fn main() {
+    // Boxes held to the end: runtime.live_boxes stops at zero, so a box
+    // counted out that was never counted in (an interface value's) would
+    // show only as a count below them.
+    let mut ballast: List[shared Tag] = []
+    for i in 0..32 {
+        ballast.push(shared Tag{ n: i })
+    }
     let before = runtime.live_boxes()
     by_store()
     check("store", before)
@@ -111,11 +123,12 @@ fn main() {
     check("tuple", before)
     generic()
     check("generic", before)
+    let base = runtime.live_boxes()
     let kept = copy_kept()
-    check("copy kept, held", before)
+    check("copy kept, held", base)
     drop(kept)
-    check("copy kept, dropped", before)
+    check("copy kept, dropped", base)
     downcast()
     check("downcast", before)
-    println("end")
+    println(f"end, ballast {ballast.len()}")
 }

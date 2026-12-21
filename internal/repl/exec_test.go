@@ -554,6 +554,56 @@ runtime.live_boxes() - base
 	}
 }
 
+// TestInterfaceCycles collects cycles through an interface value
+// (#2010) in a session: the interface and the struct holding it are
+// defined in one input, the concrete type that closes the cycle in a
+// later one, so the map of what the interface can hold grows after the
+// holder's code was made. Each cycle is collected and its drop runs;
+// the 8 boxes held to the end show a box counted out that was never
+// counted in.
+func TestInterfaceCycles(t *testing.T) {
+	slow(t, "cycles through an interface value")
+	t.Parallel()
+	in := `import "runtime"
+interface Named { fn name() -> string }
+struct Holder { name: string, item: Option[Named] }
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+struct Tag { n: int }
+let mut ballast = [shared Tag][]
+for i in 0..8 { ballast.push(shared Tag{ n: i }) }
+let base = runtime.live_boxes()
+struct Back { label: string, owner: Option[shared Holder] }
+fn (b: Back) name() -> string => b.label
+fn close(name: string) { let h = shared Holder{ name: name, item: None }; h.item = Some(Back{ label: name, owner: Some(h.copy()) }) }
+close("first")
+runtime.collect_cycles()
+runtime.live_boxes() - base
+fn keep(name: string) -> Named { let h = shared Holder{ name: name, item: None }; let n: Named = Back{ label: name, owner: Some(h.copy()) }; let k = n.copy(); h.item = Some(n); return k }
+let kept = keep("kept")
+runtime.collect_cycles()
+runtime.live_boxes() - base
+kept.name()
+drop(kept)
+runtime.collect_cycles()
+runtime.live_boxes() - base
+ballast.len()
+`
+	out, errs := runSession(t, in)
+	if errs != "" {
+		t.Errorf("errors:\n%s", errs)
+	}
+	want := []string{"drop holder first", "int = 0", "int = 1", `string = "kept"`, "drop holder kept", "int = 0", "int = 8"}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if strings.HasPrefix(l, "drop holder ") || strings.HasPrefix(l, "int = ") || strings.HasPrefix(l, "string = ") {
+			got = append(got, l)
+		}
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("printed\n%s\nwant\n%s\nsession:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"), out)
+	}
+}
+
 // TestInputTime measures what an input costs once the host is running:
 // the session's check, the input's own check, the generation and the C
 // compile of its unit, and the run. A small input is about 0.2 s of
