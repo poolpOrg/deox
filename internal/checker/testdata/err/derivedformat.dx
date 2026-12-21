@@ -6,7 +6,7 @@ struct Job { name: string, run: fn() -> int }
 enum Step { Plain(int), Call(fn() -> int) }
 struct Jobs { all: List[Job] }
 
-fn show[T: formattable](v: T) -> string { return f"{v}" }
+pub fn show[T: formattable](v: T) -> string { return f"{v}" }
 
 fn main() {
     let j = Job{ name: "a", run: one }

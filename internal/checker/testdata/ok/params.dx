@@ -55,7 +55,7 @@ fn seeded(xs: List[int] = List.filled(2, 7)) -> int {
     return s
 }
 
-fn scaled[T: numeric + trivial](x: T, times: int = 2) -> T {
+pub fn scaled[T: numeric + trivial](x: T, times: int = 2) -> T {
     let mut r = x
     for _ in 1..times { r += x }
     return r

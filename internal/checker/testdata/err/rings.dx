@@ -2,15 +2,15 @@
 import "math/bigint"
 import "math/decimal"
 
-fn h[T: ring](a: T, b: T) -> T { return a * b + a }
+pub fn h[T: ring](a: T, b: T) -> T { return a * b + a }
 
 fn f[T: field](a: T, b: T) -> T { return a / b }
 
-fn lit[T: ring](a: T) -> T { return a * 2 }  // ERROR "T may be a type of the program's own, which has no literals; write T.zero() or T.one()"
+pub fn lit[T: ring](a: T) -> T { return a * 2 }  // ERROR "T may be a type of the program's own, which has no literals; write T.zero() or T.one()"
 
-fn quo[T: ring](a: T) -> T { return a / a }  // ERROR "T is a ring, which has no /: an integer's truncates, which is not the inverse of *; bound it by field, [T: field]"
+pub fn quo[T: ring](a: T) -> T { return a / a }  // ERROR "T is a ring, which has no /: an integer's truncates, which is not the inverse of *; bound it by field, [T: field]"
 
-fn rem[T: field](a: T) -> T { return a % a }  // ERROR "T is a field, which has + - * and unary -, and no %"
+pub fn rem[T: field](a: T) -> T { return a % a }  // ERROR "T is a field, which has + - * and unary -, and no %"
 
 pub fn any[T](a: T) -> T { return h(a, a) }  // ERROR "T may be any type here, and this needs it to be ring; bound it: [T: ring]"
 

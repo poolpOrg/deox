@@ -21,9 +21,10 @@ import (
 func (c *Checker) checkWrittenMarkers(p *pkg) {
 	for _, fd := range p.funcs {
 		d := fd.decl
-		if d == nil || d.Pub || d.Body == nil || fd.obj == nil || fd.obj.Sig == nil || len(d.TypeParams) == 0 {
+		if d == nil || d.Pub || d.Body == nil || fd.obj == nil || fd.obj.Sig == nil || (len(d.TypeParams) == 0 && len(d.Where) == 0) {
 			continue
 		}
+		c.writtenWhereMarkers(fd)
 		tps := fd.obj.Sig.TypeParams
 		src := c.srcs[fd.file]
 		for i, atp := range d.TypeParams {
@@ -50,6 +51,7 @@ func (c *Checker) checkWrittenMarkers(p *pkg) {
 			if len(refused) == 0 {
 				continue
 			}
+			_ = kept
 			saved := c.file
 			c.file = fd.file
 			fix := c.writtenMarkersFix(fd, atp, tp, src)
@@ -57,6 +59,94 @@ func (c *Checker) checkWrittenMarkers(p *pkg) {
 			c.file = saved
 		}
 	}
+}
+
+// writtenWhereMarkers refuses a marker in a where clause of fd on one
+// of its own type parameters (`fn larger[T](a: T, b: T) -> T where T:
+// ordered`), as in its brackets. A where on a receiver type's parameter
+// narrows a method (SPEC §11.8) and is not refused here. The fix
+// removes the clause when it is the only one and asks markers alone.
+func (c *Checker) writtenWhereMarkers(fd *funcDecl) {
+	d := fd.decl
+	own := map[string]*types.TypeParam{}
+	for _, tp := range c.ownParams(fd) {
+		own[tp.Name] = tp
+	}
+	src := c.srcs[fd.file]
+	for _, w := range d.Where {
+		nt, ok := w.Left.(*ast.NamedType)
+		if !ok || len(nt.Path) != 1 || len(nt.Args) != 0 || w.Equal != nil {
+			continue
+		}
+		tp := own[nt.Path[0]]
+		if tp == nil {
+			continue
+		}
+		var refused []string
+		all := true
+		for _, b := range w.Bounds {
+			bn, ok := b.(*ast.NamedType)
+			if !ok || len(bn.Path) != 1 || len(bn.Args) != 0 || !isMarkerName(bn.Path[0]) {
+				all = false
+				continue
+			}
+			if _, kept := c.keptBound(fd, tp, bn.Path[0]); kept {
+				all = false
+				continue
+			}
+			refused = append(refused, bn.Path[0])
+		}
+		if len(refused) == 0 {
+			continue
+		}
+		var fix *token.Fix
+		if all && len(d.Where) == 1 && src != nil {
+			if lo, hi, ok := whereSpan(src, w.At.Offset); ok {
+				fix = &token.Fix{Title: "Remove the where clause of " + tp.Name, Edits: []token.Edit{{File: fd.file, Off: lo, End: hi, New: ""}}}
+			}
+		}
+		saved := c.file
+		c.file = fd.file
+		c.fixf(w.At, fix, "%s is not pub, so it writes no marker bound: its body says what %s needs, and the checker reads it (SPEC §3.1); remove %s from its where, or make %s pub to state it", d.Name, tp.Name, strings.Join(refused, " + "), d.Name)
+		c.file = saved
+	}
+}
+
+// isMarkerName reports whether name is one of the language's markers.
+func isMarkerName(name string) bool {
+	switch name {
+	case "copyable", "equatable", "ordered", "hashable", "numeric", "floating", "ring", "field",
+		"formattable", "shareable", "trivial", "noalloc", "nopanic", "noblock", "realtime":
+		return true
+	}
+	return false
+}
+
+// whereSpan is the text of a sole where clause whose constraint starts
+// at at: from the space before `where` to the space before the body.
+func whereSpan(src []byte, at int) (int, int, bool) {
+	lo := at
+	for lo > 0 && src[lo-1] != 'w' {
+		lo--
+	}
+	if lo < 5 || string(src[lo-1:lo+4]) != "where" {
+		return 0, 0, false
+	}
+	lo--
+	for lo > 0 && (src[lo-1] == ' ' || src[lo-1] == '\t') {
+		lo--
+	}
+	hi := at
+	for hi < len(src) && src[hi] != '{' && src[hi] != '\n' && !(src[hi] == '=' && hi+1 < len(src) && src[hi+1] == '>') {
+		hi++
+	}
+	if hi >= len(src) || src[hi] == '\n' {
+		return 0, 0, false
+	}
+	for hi > at && (src[hi-1] == ' ' || src[hi-1] == '\t') {
+		hi--
+	}
+	return lo, hi, true
 }
 
 // markerOf is the marker a bound is, or "" for an interface that is

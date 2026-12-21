@@ -17,21 +17,21 @@ pub fn pub_ordered[T: ordered](x: T) -> bool => x > 0  // ERROR "untyped int con
 
 pub fn pub_fraction[T: numeric](x: T) -> T => x * 0.5  // ERROR "T may be an integer type, which a fraction does not fit; bound it by floating, [T: floating]"
 
-fn written_ring[T: ring](x: T) -> T => x * 2  // ERROR "T may be a type of the program's own, which has no literals"
+pub fn written_ring[T: ring](x: T) -> T => x * 2  // ERROR "T may be a type of the program's own, which has no literals"
 
 fn written_field[T: field](x: T) -> T => x / 2  // ERROR "T may be a type of the program's own, which has no literals"
 
-fn rune_beside[T: numeric](x: T) -> T => x + 'a'  // ERROR "rune constant cannot be used as T"
+pub fn rune_beside[T: numeric](x: T) -> T => x + 'a'  // ERROR "rune constant cannot be used as T"
 
-fn nil_beside[T: numeric](x: T) -> bool => x == nil  // ERROR "an absent value is an Option's None"
+pub fn nil_beside[T: numeric](x: T) -> bool => x == nil  // ERROR "an absent value is an Option's None"
 
-fn string_beside[T: numeric](x: T) -> bool => x == "a"  // ERROR "mismatched types T and string"
+pub fn string_beside[T: numeric](x: T) -> bool => x == "a"  // ERROR "mismatched types T and string"
 
-fn bool_beside[T: numeric](x: T) -> bool => x == true  // ERROR "mismatched types T and bool"
+pub fn bool_beside[T: numeric](x: T) -> bool => x == true  // ERROR "mismatched types T and bool"
 
-fn big[T: numeric](x: T) -> T => x * 300
+pub fn big[T: numeric](x: T) -> T => x * 300
 
-fn arm[T: numeric](x: T) -> T {
+pub fn arm[T: numeric](x: T) -> T {
     match type T {
         u8 => return x + 300  // ERROR "the constant 300 does not fit in u8"
         _  => return x

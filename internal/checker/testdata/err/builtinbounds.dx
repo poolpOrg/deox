@@ -40,7 +40,7 @@ fn members[T](s: Set[T]) -> List[T] {
     return s.items()  // ERROR "items() copies the members, and T cannot be copied; bound it [T: copyable], or walk the set with for x in s"
 }
 
-fn bounded[K: hashable + equatable + copyable, T: equatable](m: Map[K, int], xs: List[T], x: T) -> bool {
+pub fn bounded[K: hashable + equatable + copyable, T: equatable](m: Map[K, int], xs: List[T], x: T) -> bool {
     return m.keys().len() > 0 && xs.contains(x) && (xs.index_of(x) or 0) == 0
 }
 
