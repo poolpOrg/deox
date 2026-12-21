@@ -932,6 +932,9 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
+	// A generic type that holds itself at a larger type, before
+	// anything walks its fields (expandtypes.go, #1986).
+	c.checkExpandingTypes(p)
 	c.checkRecursiveTypes(p)
 	// The bounds of the non-pub generic functions are inferred from
 	// their bodies, which a call checks first (infer.go).
