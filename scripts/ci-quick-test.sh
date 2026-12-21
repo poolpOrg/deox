@@ -298,6 +298,9 @@ for name in 'x+y(1).dx' 'a[2]{b}|c?.dx' 'plain.dx'; do
 	grep -qE -- "^$q\$" <<< "$name" || { echo "FAIL: ere_quote's $q does not match $name" >&2; status=1; }
 	! grep -qE -- "^$q\$" <<< "${name/./X}" || { echo "FAIL: ere_quote's $q matches ${name/./X}" >&2; status=1; }
 done
+# A + quoted is a plus, not a quantifier: x+y(1).dx's pattern, unquoted,
+# would match xxy1.dx.
+! grep -qE -- "^$(ere_quote <<< 'x+y(1).dx')\$" <<< 'xxy1.dx' || { echo "FAIL: ere_quote leaves + a quantifier" >&2; status=1; }
 
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
