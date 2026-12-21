@@ -72,6 +72,10 @@ on:
         description: the ref whose tree the arm64 cgen job tests (default this branch)
         type: string
         default: ''
+      arm64_half:
+        description: the backends half the arm64 probe runs, c or llvm
+        type: string
+        default: c
       arm64_run:
         description: "go test -run on arm64: entries split at ';', each 'PKG PATTERN' or 'PATTERN' (internal/cgen); empty, the whole C half"
         type: string
@@ -1110,8 +1114,9 @@ jobs:
           name: backends
       - uses: ./.github/actions/apt
         with:
-          name: backends-${{ matrix.half == 'asan' && 'c' || matrix.half }}
-          packages: ${{ matrix.packages }}
+          name: backends-${{ inputs.arm64_half == 'llvm' && 'llvm' || 'c' }}
+          # The LLVM half's list, as the backends job's llvm half has it.
+          packages: ${{ inputs.arm64_half == 'llvm' && 'gcc clang git libssl-dev libsqlite3-dev python3 tzdata libvulkan-dev libasound2-dev mesa-vulkan-drivers' || matrix.packages }}
       - name: Restore the Python modules
         if: matrix.half == 'c'
         id: venv
@@ -1202,6 +1207,8 @@ jobs:
               xvfb-run -a scripts/ci-test.sh "$pkg" -count=1 -timeout 30m -run "$pat" || status=1
             done
             exit "$status"
+          elif [ "${{ inputs.arm64_half }}" = llvm ]; then
+            scripts/test.sh ci-job cgen-llvm
           elif [ "${{ matrix.half }}" != llvm ]; then
             xvfb-run -a scripts/test.sh ci-job "cgen-${{ matrix.half }}"
           else
@@ -1211,7 +1218,7 @@ jobs:
       # not reach when its go test fails (secret-scan's clang part runs
       # the same: secret_c_clang -).
       - name: probe, the clang-as-cc leg
-        if: ${{ !cancelled() && inputs.arm64_run == '' }}
+        if: ${{ !cancelled() && inputs.arm64_run == '' && inputs.arm64_half != 'llvm' }}
         run: SECRET_PART=clang xvfb-run -a scripts/test.sh ci-job secret-scan
       - name: probe, what the tests kept
         if: ${{ !cancelled() }}
