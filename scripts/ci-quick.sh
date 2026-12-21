@@ -517,7 +517,7 @@ lint() {
 	fi
 	# ci-quick.sh's own test of its edited tests' skips and wrapper
 	# (ci-quick-test.sh), when it, its test, ci.yml (job_wrap's
-	# wrapper) or internal/testrun's needsLibrary (link_skip's other
+	# wrapper) or internal/testrun's needsLibrary (link_tools' other
 	# list) changes.
 	if grep -qxE 'scripts/ci-quick(-test)?\.sh|\.github/workflows/ci\.yml|internal/testrun/testrun_test\.go' <<< "$changed"; then
 		run scripts/ci-quick-test.sh
@@ -681,6 +681,7 @@ edited_first() {
 	: > "$edited_state/retry"
 	state_key > "$edited_state/key"
 	date +%s > "$edited_state/start"
+	{
 	while IFS=$'\037' read -r p mine theirs s; do
 		[ -n "$theirs" ] || continue
 		allow=$(edited_skips "$p")
@@ -704,7 +705,15 @@ edited_first() {
 				printf '%s\037%s\n' "$p" "$name" >> "$edited_state/retry"
 			echo "$(toolset "$p")=true"
 		done <<< "$last_skipped"
-	done < <(edited_plan) | sort -u | grep -v '^none='
+	done < <(edited_plan)
+	# This share's std packages that link a library this runner lacks
+	# until a job's apt list is installed (link_tools): that list, for
+	# unit's deox test.
+	for p in $(std_share); do
+		line=$(link_needs "$p")
+		[ -z "$line" ] || echo "$line=true"
+	done
+	} | sort -u | grep -v '^none='
 	[ "$arm64" = 0 ] || arm64_fixtures
 	return 0
 }
@@ -857,44 +866,40 @@ unit() {
 		echo "an edited test failed in the edited part's run (above, in its step)" >&2
 		status=1
 	fi
-	# This share's std packages: every N-th, from the K-th (none on arm64).
-	std=$(std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n')
-	[ "$arm64" = 0 ] || std=
+	# This share's std packages (none on arm64), after ci.yml installed
+	# the apt list one of them links a library from (link_needs, in
+	# the edited step).
+	std=$(std_share)
 	if [ -n "$std" ]; then
 		run go build -o "${RUNNER_TEMP:-/tmp}/deox-quick" ./cmd/deox
 		for p in $std; do
-			if why=$(link_skipped "$p"); then
-				echo "$why" >&2
-				[ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '%s\n\n' "$why" >> "$GITHUB_STEP_SUMMARY"
-				continue
-			fi
 			run "${RUNNER_TEMP:-/tmp}/deox-quick" test "$p"
 		done
 	fi
 }
 
-# link_skip: the system libraries a std package may link (its `link "X"`
-# lines) whose development files a hosted quick runner may lack, a line
-# each: LIBRARY WHERE, WHERE the job that tests the package with them.
-# A package that links one of these, itself or through a std package it
-# imports, on a runner that cannot link it, is skipped with a line
-# saying so (link_skipped); a library not listed
-# here that does not link fails deox test as before, so a runner image
-# that loses libssl or sqlite3 turns the step red rather than skipping
-# std/crypto or std/database/sql. #1979 met vulkan: GitHub's
-# ubuntu-24.04 image has no libvulkan.so, and the fast job installs
-# libvulkan-dev and lavapipe (mesa-vulkan-drivers). ci-quick-test.sh
-# holds it to internal/testrun's needsLibrary: each package listed
-# there with a library of link_skip is skipped by it.
-link_skip="vulkan the fast job (shard 1/4, internal/testrun's TestStdPackages, with libvulkan-dev and lavapipe)"
+# link_tools: the system libraries a std package may link (its `link
+# "X"` lines) whose development files a hosted quick runner lacks until
+# a job's apt list is installed, a line each: LIBRARY TOOLSET, TOOLSET
+# the job whose list has it (ci.yml's quick job installs it when the
+# edited step prints TOOLSET=true). #1979 met vulkan: GitHub's
+# ubuntu-24.04 image has no libvulkan.so; the fast job's list has
+# libvulkan-dev and lavapipe (mesa-vulkan-drivers), a Vulkan device on
+# the processor, so std/gpu's tests run on a pull request as on main. A
+# library not listed here that does not link fails deox test, as one
+# listed does when the install did not give it: nothing is skipped.
+# ci-quick-test.sh holds it to internal/testrun's needsLibrary: each
+# package listed there with a library of link_tools asks for its
+# toolset.
+link_tools="vulkan fast"
 
-# link_skipped P: P's skip line, and true, when P, or a std package it
-# imports, directly or not, links a library of link_skip that this
-# runner cannot link (a probe with $CC, else cc): its test binary links
-# what its imports link (#1979: std/tensor/device imports gpu); false
-# otherwise.
-link_skipped() {
-	local p=$1 lib where q imp via root
+# link_needs P: the toolset whose apt list P's test binary needs, when P,
+# or a std package it imports, directly or not, links a library of
+# link_tools that this runner cannot link (a probe with $CC, else cc):
+# its test binary links what its imports link (#1979:
+# std/tensor/device imports gpu); nothing otherwise.
+link_needs() {
+	local p=$1 lib tools q imp root
 	local -A seen=()
 	root=${p%%std/*}std
 	local queue=("$p")
@@ -903,23 +908,33 @@ link_skipped() {
 		queue=("${queue[@]:1}")
 		[ -z "${seen[$q]:-}" ] || continue
 		seen[$q]=1
-		while read -r lib where; do
+		while read -r lib tools; do
 			[ -n "$lib" ] || continue
 			grep -qsE "^link \"$lib\"" "$q"/*.dx || continue
 			if ! "${CC:-cc}" -o /dev/null -x c - "-l$lib" <<< 'int main(void) { return 0; }' > /dev/null 2>&1; then
-				via=
-				[ "$q" = "$p" ] || via=" through $q"
-				echo "$p links $lib$via, which this runner cannot link: not tested here; $where tests it"
+				echo "$tools"
 				return 0
 			fi
-		done <<< "$link_skip"
+		done <<< "$link_tools"
 		# Its std imports, import "x" or import name "x": std/x where
 		# that is a directory, under P's own std root.
 		while read -r imp; do
 			[ -d "$root/$imp" ] && queue+=("$root/$imp")
 		done < <(sed -nE 's/^import +([A-Za-z_][A-Za-z0-9_]* +)?"([^"]+)".*/\2/p' "$q"/*.dx 2> /dev/null | sort -u)
 	done
-	return 1
+	return 0
+}
+
+# std_share: this share's std packages, as unit tests them: every N-th,
+# from the K-th; none on arm64.
+std_share() {
+	local k=1 n=1
+	[ "$arm64" = 0 ] || return 0
+	if [ -n "${QUICK_SHARD:-}" ]; then
+		k=${QUICK_SHARD%/*}
+		n=${QUICK_SHARD#*/}
+	fi
+	std_pkgs | awk -v k="$k" -v n="$n" 'NR % n == k % n'
 }
 
 fixtures() {

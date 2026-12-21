@@ -151,50 +151,42 @@ if ! grep -qF 'xvfb-run -a scripts/test.sh ci-job "cgen-' .github/workflows/ci.y
 	status=1
 fi
 
-# The std step's link skip (#1979): a package that links a library of
-# link_skip that the runner cannot link, itself or through a std
-# package it imports, is skipped with a line naming where it is
-# tested; one that links a library not on the list is not skipped, so
-# its deox test fails on the link as before. cc is a stub
-# that links nothing.
-mkdir -p "$tmp/cc" "$tmp/std/gpu" "$tmp/std/sql"
+# The std packages' apt list (#1979): a package that links a library of
+# link_tools that the runner cannot link, itself or through a std
+# package it imports, asks for that library's toolset (fast); one that
+# links a library not on the list asks for nothing, and its deox test
+# fails on the link. cc is a stub that links nothing.
+mkdir -p "$tmp/cc" "$tmp/std/gpu" "$tmp/std/sql" "$tmp/std/tensor/device"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/cc/cc"
 chmod +x "$tmp/cc/cc"
 printf 'package gpu\n\nlink "vulkan"\n' > "$tmp/std/gpu/vk.dx"
 printf 'package sql\n\nlink "sqlite3"\n' > "$tmp/std/sql/sql.dx"
-mkdir -p "$tmp/std/tensor/device"
 printf 'package device\n\nimport "gpu"\n' > "$tmp/std/tensor/device/device.dx"
-eval "$(sed -n '/^link_skip=/,/^}/p' scripts/ci-quick.sh)"
-if ! why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/gpu"); then
-	echo "FAIL: a package linking vulkan, which does not link here, was not skipped" >&2
-	status=1
-elif ! grep -q "links vulkan, which this runner cannot link: not tested here; the fast job" <<< "$why"; then
-	echo "FAIL: the link skip does not say where the package is tested: $why" >&2
-	status=1
-fi
-# A package that imports one that links vulkan links it too (#1979:
-# std/tensor/device imports gpu).
-if ! why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/tensor/device"); then
-	echo "FAIL: a package importing gpu, which links vulkan, was not skipped" >&2
-	status=1
-elif ! grep -q "links vulkan through $tmp/std/gpu" <<< "$why"; then
-	echo "FAIL: the link skip of an importer does not name the package it links through: $why" >&2
-	status=1
-fi
+eval "$(sed -n '/^link_tools=/,/^}/p' scripts/ci-quick.sh)"
+for pkg in gpu tensor/device; do
+	got=$(CC="$tmp/cc/cc" link_needs "$tmp/std/$pkg")
+	[ "$got" = fast ] || { echo "FAIL: std/$pkg links vulkan (itself or through gpu), which does not link here, and asks for '$got', not fast" >&2; status=1; }
+done
+got=$(CC="$tmp/cc/cc" link_needs "$tmp/std/sql")
+[ -z "$got" ] || { echo "FAIL: a package linking sqlite3, which is not on link_tools, asks for '$got'" >&2; status=1; }
 # On the tree: every package internal/testrun's needsLibrary lists with
-# a library of link_skip (gpu, tensor/device, quantum/device for vulkan)
-# is skipped where it does not link, so the two lists cannot drift.
-# shellcheck disable=SC2154 # link_skip is set by the eval of ci-quick.sh's lines above
-while read -r lib _; do
+# a library of link_tools (gpu, tensor/device, quantum/device for
+# vulkan) asks for that library's toolset, so the two lists cannot
+# drift.
+# shellcheck disable=SC2154 # link_tools is set by the eval of ci-quick.sh's lines above
+while read -r lib tools; do
 	[ -n "$lib" ] || continue
 	while read -r pkg; do
 		[ -n "$pkg" ] || continue
-		CC="$tmp/cc/cc" link_skipped "std/$pkg" > /dev/null ||
-			{ echo "FAIL: needsLibrary lists std/$pkg with $lib, and link_skipped does not skip it" >&2; status=1; }
+		got=$(CC="$tmp/cc/cc" link_needs "std/$pkg")
+		[ "$got" = "$tools" ] ||
+			{ echo "FAIL: needsLibrary lists std/$pkg with $lib, and link_needs asks for '$got', not $tools" >&2; status=1; }
 	done < <(grep -ohE '"[a-z0-9/]+": *\{[^}]*"'"$lib"'"' internal/testrun/testrun_test.go | sed -E 's/^"([^"]+)".*/\1/')
-done <<< "$link_skip"
-if why=$(CC="$tmp/cc/cc" link_skipped "$tmp/std/sql"); then
-	echo "FAIL: a package linking sqlite3, which is not on link_skip, was skipped: $why" >&2
+done <<< "$link_tools"
+# ci.yml's quick job installs the fast list on the edited step's
+# fast=true, before the unit step.
+if ! grep -qF "if: \${{ steps.edited.outputs.fast == 'true' }}" .github/workflows/ci.yml; then
+	echo "FAIL: ci.yml's quick job no longer installs the fast apt list on the edited step's fast=true, which link_needs prints" >&2
 	status=1
 fi
 
