@@ -205,6 +205,14 @@ td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.d
 td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
 td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+# A std testdata change whose package links a library the runner lacks
+# (std/gpu, vulkan) asks for that library's apt list through the edited
+# step, as a change to the package's .dx does (#1990's fast=true).
+if ! printf 'std/gpu/testdata/kernel.spv\n' | CC="$tmp/cc/cc" QUICK_SHARD=1/1 RUNNER_TEMP="$tmp" GITHUB_STEP_SUMMARY= \
+	scripts/ci-quick.sh edited - 2> /dev/null | grep -qx fast=true; then
+	echo "FAIL: a change under std/gpu/testdata did not ask for the fast apt list" >&2
+	status=1
+fi
 if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any - 2> /dev/null | grep -qx run=true; then
 	echo "FAIL: a checker fixture change alone starts a heavy share" >&2
 	status=1
