@@ -180,15 +180,18 @@ func (g *Gen) llEligible(fn *types.Func) bool {
 }
 
 type llGen struct {
-	g        *Gen
-	funcs    strings.Builder
-	decls    map[string]string // declared symbols, by name
-	declList []string
-	consts   strings.Builder
-	constN   int
-	strs     map[string]string // private byte constants by text
-	layouts  map[string]*llLayout
-	bridges  map[string]string // bridge key -> name and IR signature
+	g *Gen
+	// offerCall asks the next bridgeFor for a builtin's offering wrapper
+	// (Gen.offerWrapper, #1992).
+	offerCall bool
+	funcs     strings.Builder
+	decls     map[string]string // declared symbols, by name
+	declList  []string
+	consts    strings.Builder
+	constN    int
+	strs      map[string]string // private byte constants by text
+	layouts   map[string]*llLayout
+	bridges   map[string]string // bridge key -> name and IR signature
 	// bridgeCalls counts the calls of each instance's bridge
 	// (bridgeCall), whose marks unit() turns into alwaysinline where a
 	// bridge has one.
@@ -856,6 +859,10 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 	if l.fn != nil && l.fn.scrub && l.g.scrubs(inst) {
 		callee += "_sb"
 	}
+	if l.offerCall {
+		l.offerCall = false
+		callee = l.g.offerWrapper(inst, callee)
+	}
 	key := "inst:" + callee
 	if b, ok := l.bridges[key]; ok {
 		parts := strings.Split(b, "|")
@@ -970,6 +977,38 @@ func (l *llGen) dropBridge(t types.Type) string {
 	fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p); }\n", name, l.g.cType(t), fn)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
 	return name
+}
+
+// noteMoved counts a move of a cycle-candidate value as the C backend's
+// Gen.noteMoved does (#1992).
+func (l *llGen) noteMoved(v llVal) {
+	if v.t == nil || !types.CanCycle(v.t) || l.g.offerDepth == 0 {
+		return
+	}
+	l.g.moved++
+}
+
+// poll runs a collection an offer asked for (dx_cbox_poll, #1992).
+func (l *llGen) poll() {
+	l.declare("dx_cbox_poll", "declare void @dx_cbox_poll()")
+	l.emit("call void @dx_cbox_poll()")
+}
+
+// offerAt offers the cycle-candidate boxes of the value of type t at p,
+// stored there just now, to the collector (dx_cbox_offer, #1992):
+// through a bridge to the type's trace helper.
+func (l *llGen) offerAt(t types.Type, p string) {
+	if !types.CanCycle(t) {
+		return
+	}
+	trace := l.g.traceFn(t)
+	name := "dxb_offer_" + trace
+	if _, ok := l.bridges["offer:"+trace]; !ok {
+		l.bridges["offer:"+trace] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p, dx_cbox_offer, NULL); }\n", name, l.g.cType(t), trace)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	l.emit("call void @%s(ptr %s)", name, p)
 }
 
 // zeroInit stores t's default value at p: zero bits, or, where t holds a
@@ -1895,6 +1934,7 @@ func (l *llGen) consume0(v llVal, e ast.Expr) llVal {
 		if vr, ok := l.g.info.Uses[id].(*types.Var); ok {
 			if lv := l.fn.vars[vr]; lv != nil && lv.owned {
 				l.emit("store i8 0, ptr %s", lv.live)
+				l.noteMoved(v)
 				return v
 			}
 		}
@@ -2150,9 +2190,13 @@ func (l *llGen) stmt(s ast.Stmt) {
 	restore := l.dbgAt(s.Pos())
 	l.coverStmt(s)
 	l.pushTemps()
+	moved := l.g.moved
 	l.stmt0(s)
 	l.flushTemps()
 	l.popTemps()
+	if l.g.moved != moved && l.g.offerDepth == 0 && !l.fn.term {
+		l.poll() // as the C backend's genStmt (#1992)
+	}
 	restore()
 }
 
@@ -2400,6 +2444,20 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		l.bitsAssign(s, sel)
 		return
 	}
+	// As the C backend's genAssign: a store into a place, or through a
+	// variable that is not the owner of its value (a mut parameter),
+	// offers what it stored when a moved handle went in (#1992).
+	place := true
+	if id, ok := unparen(s.LHS).(*ast.Ident); ok {
+		v, _ := l.g.info.Uses[id].(*types.Var)
+		lv := l.fn.vars[v]
+		place = lv != nil && !lv.owned
+	}
+	if place {
+		l.g.offerDepth++
+		defer func() { l.g.offerDepth-- }()
+	}
+	moved := l.g.moved
 	target := s.LHS
 	if ix, ok := unparen(target).(*ast.IndexExpr); ok && l.g.info.MapStores[ix] != nil {
 		l.mapStore(ix, s.RHS)
@@ -2440,6 +2498,9 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		if owner != nil {
 			l.emit("store i8 1, ptr %s", owner.live)
 		}
+		if place && l.g.moved != moved {
+			l.offerAt(t, ptr)
+		}
 		return
 	}
 	// A compound assignment: read, operate, write.
@@ -2461,10 +2522,13 @@ func (l *llGen) mapStore(ix *ast.IndexExpr, rhs ast.Expr) {
 	}
 	kt, vt := l.g.subst(mapT.Args[0]), l.g.subst(mapT.Args[1])
 	inst := l.g.methodInstance(mapT, "insert", nil, nil)
+	moved := l.g.moved
 	val := l.consume(l.coerceTo(l.expr(rhs, vt), vt, rhs), rhs)
 	key := l.consume(l.coerceTo(l.expr(ix.Index[0], kt), kt, ix.Index[0]), ix.Index[0])
 	base := l.place(ix.X)
+	l.offerCall = l.g.moved != moved
 	l.callWithVals(inst.fn, inst, []llVal{{t: mapT, v: base, place: true}, key, val}, nil)
+	l.offerCall = false
 }
 
 // mapAtBridge returns the bridge to the helper behind m[k]: the
@@ -4999,6 +5063,7 @@ func (l *llGen) builtinCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 // funcCall calls a user function in IR, or a C instance through its
 // bridge. List.push, get, pop and len are open-coded.
 func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
+	moved := l.g.moved
 	fn := ci.Fn
 	if fn == nil {
 		l.errorf("%s: the llvm backend does not support calls through values yet", x.At)
@@ -5095,9 +5160,15 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		case p.Mode == ast.Mut:
 			return "ptr " + l.place(stripAnd(e))
 		case !l.isScalar(pt):
+			if p.Mode == ast.Own {
+				// A handle the callee keeps, moved in anywhere in the
+				// argument (noteMoved).
+				l.g.offerDepth++
+			}
 			v := l.expr(e, pt)
 			if p.Mode == ast.Own {
 				v = l.consumeHeld(l.coerceTo(v, pt, e), e)
+				l.g.offerDepth--
 			} else {
 				v = l.lendTo(v, pt)
 			}
@@ -5112,9 +5183,14 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			}
 			return "ptr " + v.v
 		default:
+			own := p.Mode == ast.Own && !isTrivial(pt)
+			if own {
+				l.g.offerDepth++
+			}
 			v := l.coerce(l.expr(e, pt), pt)
-			if p.Mode == ast.Own && !isTrivial(pt) {
+			if own {
 				v = l.consumeHeld(v, e)
+				l.g.offerDepth--
 			}
 			return l.scalar(pt) + " " + v.v
 		}
@@ -5190,6 +5266,9 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		return l.variadicCall(x, ci, inst, args)
 	}
 	// Through the bridge: scalars widen to i64/double, aggregates by pointer.
+	// A builtin that keeps an own argument that moved a candidate handle
+	// is called through its wrapper, which offers it once stored (#1992).
+	l.offerCall = l.g.moved != moved
 	name, irParams, irRet := l.bridgeFor(inst)
 	var bargs []string
 	k := 0
@@ -5277,7 +5356,13 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	n, _ := recvT.(*types.Named)
 	et := l.g.subst(n.Args[0])
 	self := l.place(stripAnd(ci.Recv))
+	// The list keeps the element: a handle a variable's last use moves
+	// in is counted (noteMoved), and the slot offered to the collector
+	// once stored, as offerWrapper does for the C backend's push.
+	moved := l.g.moved
+	l.g.offerDepth++
 	v := l.expr(ci.Args[0], et)
+	defer func() { l.g.offerDepth-- }()
 	if !l.isScalar(et) {
 		// A list of an interface type takes any value that satisfies
 		// it: boxed here, as an argument of an ordinary call is.
@@ -5325,6 +5410,9 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	n3 := l.tmp()
 	l.emit("%s = add i64 %s, 1", n3, n2)
 	l.emit("store i64 %s, ptr %s%s", n3, lenP, hdr)
+	if l.g.moved != moved {
+		l.offerAt(et, slot)
+	}
 	return llVal{t: types.Unit, v: "undef"}
 }
 
