@@ -115,14 +115,14 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 
 # data_plan: plan's lines for the tests data_reads names for the changed
 # files, this share's of them (every N-th, from the K-th), less those of
-# a package go_pkgs runs whole.
+# a package unit_pkgs runs whole.
 data_plan() {
 	local re pkg tests own k=1 n=1
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	own=$(go_pkgs)
+	own=$(unit_pkgs)
 	while read -r re pkg tests; do
 		[ -n "$re" ] || continue
 		grep -qE -- "$re" <<< "$changed" || continue
@@ -225,6 +225,32 @@ go_pkgs() {
 	} | sed 's|^\./\.$|.|' | sort -u
 }
 
+# testdata_pkgs: the Go packages whose testdata/ the change touches, at
+# any depth under it (PKG/testdata/a/b.dx is PKG's), as ./dir: their
+# tests read those files (#608 step 14's internal/cgen/testdata programs
+# ran in no pull-request job). Not in go_pkgs: a testdata change runs
+# the package's tests in the unit shares (unit_pkgs) and starts no heavy
+# share (heavy_any and heavy_part read go_pkgs), as data_reads' rows do.
+# internal/checker's fixtures run there too, less TestOK and TestErrors,
+# which are on the slow list and run whole in the fixtures parts.
+testdata_pkgs() {
+	grep -E '/testdata/' <<< "$changed" | grep -v '^std/' | sed -E 's|/testdata/.*||' | sort -u |
+		while read -r d; do
+			[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
+		done | sed 's|^\./\.$|.|'
+	return 0
+}
+
+# unit_pkgs: the packages the unit shares test, go_pkgs' and
+# testdata_pkgs', in one order for plan and edited_plan, which deal a
+# package's edited tests to a share by its place here.
+unit_pkgs() {
+	{
+		go_pkgs
+		testdata_pkgs
+	} | sort -u
+}
+
 # package_of PATH: the nearest directory at or above PATH with .dx
 # files (scripts/ci-asan-pr.sh's).
 package_of() {
@@ -244,7 +270,9 @@ package_of() {
 # to a package most of std imports, which the full tier runs whole).
 std_pkgs() {
 	local f p q d all touched
-	touched=$(grep -E '^std/' <<< "$changed" | grep -v '/testdata/' | while read -r f; do package_of "$f"; done | sort -u)
+	# A path under a package's testdata/ (any depth) is that package's:
+	# its tests read it (std/encoding/yaml's and toml's suites).
+	touched=$(grep -E '^std/' <<< "$changed" | sed -E 's|/testdata/.*||' | while read -r f; do package_of "$f"; done | sort -u)
 	[ -n "$touched" ] || return 0
 	all=$(for p in $touched; do
 		echo "$p"
@@ -569,7 +597,7 @@ plan() {
 		n=${QUICK_SHARD#*/}
 	fi
 	local i=0
-	for p in $(go_pkgs); do
+	for p in $(unit_pkgs); do
 		i=$((i + 1))
 		ed=$(edited "$p")
 		s=$(skips "$p" "$ed")
@@ -607,7 +635,7 @@ edited_plan() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	for p in $(go_pkgs); do
+	for p in $(unit_pkgs); do
 		i=$((i + 1))
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue

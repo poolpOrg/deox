@@ -190,5 +190,25 @@ if ! grep -qF "if: \${{ steps.edited.outputs.fast == 'true' }}" .github/workflow
 	status=1
 fi
 
+# A change under a package's testdata/, at any depth, tests that
+# package in the unit shares and starts no heavy share; a std package's
+# testdata is that package's (step 14's internal/cgen/testdata programs,
+# std/encoding/yaml's suite).
+td_check() {
+	local want=$1 fn=$2 got
+	shift 2
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
+	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
+}
+td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
+td_check './internal/checker' testdata_pkgs internal/checker/testdata/ok/sub/f.dx
+td_check '' testdata_pkgs std/encoding/yaml/testdata/a/b.yaml
+td_check 'std/encoding/yaml' std_pkgs std/encoding/yaml/testdata/a/b.yaml
+td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/acvp.dx
+if printf 'internal/checker/testdata/ok/f.dx\n' | scripts/ci-quick.sh heavy-any - 2> /dev/null | grep -qx run=true; then
+	echo "FAIL: a checker fixture change alone starts a heavy share" >&2
+	status=1
+fi
+
 [ "$status" = 0 ] && echo "ci-quick-test: ok" >&2
 exit "$status"
