@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
@@ -18,13 +20,14 @@ func editedIn(t *testing.T, src string, lines ...int) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return edited(fset, f, lines)
+	return edited(fset, f, nil, lines)
 }
 
 // A raw string holding a deox program, with its own } and type at
 // column 0, belongs to the test that holds it; a backquote in a "…"
-// string or a rune moves nothing; a helper's line, TestMain's or a
-// type's edits every test; the package clause and the imports none.
+// string or a rune moves nothing; a helper's line edits the tests that
+// call it, an unused helper's none; TestMain's or a type's edits every
+// test; the package clause and the imports none.
 func TestCases(t *testing.T) {
 	src := `package x
 
@@ -73,11 +76,11 @@ func Testable() {
 		{"a one-line test with a backquote in a string", 18, []string{"TestTick"}},
 		{"a backquote rune and a ``` string", 21, []string{"TestRune"}},
 		{"the test after them", 22, []string{"TestRune"}},
-		{"a helper", 26, all},
+		{"a helper", 26, []string{"TestBounds"}},
 		{"TestMain", 6, all},
 		{"a type", 28, all},
 		{"an Example", 31, []string{"ExampleKept"}},
-		{"Testable, a helper by the testing package's rule", 34, all},
+		{"Testable, an unused helper by the testing package's rule", 34, nil},
 		{"the import", 3, nil},
 		{"the package clause", 1, nil},
 		{"TestMain's closing brace", 7, all},
@@ -119,6 +122,84 @@ func TestRepositoryFiles(t *testing.T) {
 		}
 		if n == 0 {
 			t.Errorf("%s: no tests found", name)
+		}
+	}
+}
+
+func parseAll(t *testing.T, fset *token.FileSet, srcs ...string) []*ast.File {
+	t.Helper()
+	var out []*ast.File
+	for i, src := range srcs {
+		f, err := parser.ParseFile(fset, fmt.Sprintf("f%d_test.go", i), src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// #1965's shape: a helper in a file that also holds whole-std tests,
+// called by two small tests, one of them in another file of the
+// package and through a second helper. A line of the helper edits the
+// two; the std tests, which call neither, are not run. A helper named
+// by a method, by TestMain or by a var's initializer edits every test
+// of the file, as a change to those would.
+func TestCallers(t *testing.T) {
+	edit := `package x
+
+import "testing"
+
+func TestStdPackages(t *testing.T) { runStd(t) }
+
+func TestStdPackagesEffects(t *testing.T) { runStd(t) }
+
+func runStd(t *testing.T) {}
+
+func cyclesMode() string {
+	return "cycles"
+}
+
+func TestCtCycles(t *testing.T) { _ = cyclesMode() }
+
+type counter struct{}
+
+func (counter) read() string { return viaMethod() }
+
+func viaMethod() string { return "" }
+
+var fromVar = viaVar()
+
+func viaVar() int { return 0 }
+`
+	other := `package x
+
+import "testing"
+
+func wrap() string { return cyclesMode() }
+
+func TestCtStats(t *testing.T) { _ = wrap() }
+
+func TestUnrelated(t *testing.T) {}
+`
+	all := []string{"TestCtCycles", "TestStdPackages", "TestStdPackagesEffects"}
+	for _, c := range []struct {
+		what string
+		line int
+		want []string
+	}{
+		{"the helper two small tests reach", 12, []string{"TestCtCycles", "TestCtStats"}},
+		{"the helper the std tests call", 9, []string{"TestStdPackages", "TestStdPackagesEffects"}},
+		{"a test's own line", 15, []string{"TestCtCycles"}},
+		{"a helper a method names", 21, all},
+		{"a method", 19, all},
+		{"a helper a var's initializer names", 25, all},
+		{"a type", 17, all},
+	} {
+		fset := token.NewFileSet()
+		files := parseAll(t, fset, edit, other)
+		if got := edited(fset, files[0], files[1:], []int{c.line}); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s (line %d): %v, want %v", c.what, c.line, got, c.want)
 		}
 	}
 }
