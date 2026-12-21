@@ -34,13 +34,18 @@
 //
 // What is promised about time and memory is the library's promise, not
 // this package's: OpenSSL's RSA and elliptic-curve code is written to
-// run in constant time and wipes its own key material. The copies of
-// keys that pass through strings here (a DER export, a passphrase) are
-// not wiped.
+// run in constant time and wipes its own key material. The memory this
+// package owns that holds a secret is wiped before it is freed (#1901):
+// the C buffer a decrypted message, a shared secret or a private key's
+// DER is written into, sized to it, and the C copy of a passphrase.
+// What is not wiped is what passes through strings, which are not yet
+// typed as secrets: the private DER, the decrypted message and the
+// shared secret returned, and the caller's passphrase.
 
 @build(os != "none" && os != "wasi")
-import "ffi"
+import "crypto/subtle"
 import "encoding/pem"
+import "ffi"
 
 link "crypto"
 
@@ -54,6 +59,7 @@ link "crypto"
 @c struct EVP_MD_CTX { }
 @c struct EVP_CIPHER { }
 @c struct BIO { }
+@c struct PKCS8_PRIV_KEY_INFO { }
 
 extern "c" fn ERR_get_error() -> ffi.c_ulong
 extern "c" fn ERR_error_string_n(code: ffi.c_ulong, buf: *mut ffi.c_char, len: ffi.c_size_t)
@@ -102,16 +108,29 @@ extern "c" fn d2i_PKCS8PrivateKey_bio(bio: *mut BIO, out: *ffi.c_void, cb: *ffi.
 extern "c" fn i2d_PKCS8PrivateKey_bio(bio: *mut BIO, key: *mut EVP_PKEY, cipher: *EVP_CIPHER, kstr: *ffi.c_char, klen: ffi.c_int, cb: *ffi.c_void, u: *ffi.c_void) -> ffi.c_int
 
 extern "c" fn BIO_s_mem() -> *ffi.c_void
+// BIO_CTRL_PENDING (10): how many bytes a memory BIO holds to be read.
+extern "c" fn BIO_ctrl(bio: *mut BIO, cmd: ffi.c_int, larg: ffi.c_long, parg: *ffi.c_void) -> ffi.c_long
 extern "c" fn BIO_new(method: *ffi.c_void) -> *mut BIO
 extern "c" fn BIO_new_mem_buf(data: *ffi.c_void, len: ffi.c_int) -> *mut BIO
 extern "c" fn BIO_free(bio: *mut BIO) -> ffi.c_int
 extern "c" fn BIO_read(bio: *mut BIO, buf: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
+
+// A private key's PKCS #8 encoding, sized first (an i2d with no output
+// gives the length) and then written into memory pkey owns, of exactly
+// that size, which is wiped (#1901): no growing buffer of the
+// library's holds the key's DER.
+extern "c" fn EVP_PKEY2PKCS8(key: *mut EVP_PKEY) -> *mut PKCS8_PRIV_KEY_INFO
+extern "c" fn i2d_PKCS8_PRIV_KEY_INFO(p8: *mut PKCS8_PRIV_KEY_INFO, pp: *mut *ffi.c_void) -> ffi.c_int
+extern "c" fn PKCS8_PRIV_KEY_INFO_free(p8: *mut PKCS8_PRIV_KEY_INFO)
 
 // OPENSSL_malloc: the label of OAEP is handed to the library, which
 // frees it with its own allocator.
 extern "c" fn CRYPTO_malloc(n: ffi.c_size_t, file: *ffi.c_char, line: ffi.c_int) -> *ffi.c_void
 extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
+// The library's barriered memset: zeros a buffer in a way the compiler
+// may not drop before the free that follows (#1901).
+extern "c" fn OPENSSL_cleanse(p: *ffi.c_void, n: ffi.c_size_t)
 extern "c" fn memcpy(dst: *ffi.c_void, src: *ffi.c_void, n: int) -> *ffi.c_void
 
 let evp_pkey_rsa = 6
@@ -245,6 +264,18 @@ fn (c: own MdCtx) drop() {
     }
 }
 
+// The library's PKCS8_PRIV_KEY_INFO, which holds the private key too:
+// freed by its own free function, which is the library's to clear.
+struct P8 {
+    raw: *mut PKCS8_PRIV_KEY_INFO
+}
+
+fn (p: own P8) drop() {
+    unsafe {
+        if p.raw != nil { PKCS8_PRIV_KEY_INFO_free(p.raw) }
+    }
+}
+
 struct MemBio {
     raw: *mut BIO
 }
@@ -255,36 +286,70 @@ fn (b: own MemBio) drop() {
     }
 }
 
-// What the BIO holds, as a string.
+// What the BIO holds, as a string. The string is reserved for all of
+// it, so that no smaller buffer is left behind as it grows, the bytes
+// go from the stack buffer into it with no copy between, and the
+// stack buffer is wiped (#1901). An encrypted private key comes this
+// way, which is not a secret: what the library writes into the BIO is
+// the ciphertext. take is careful all the same.
 fn (b: MemBio) take() -> string {
     let mut out = ""
     unsafe {
+        let pending = BIO_ctrl(b.raw, 10 as ffi.c_int, 0 as ffi.c_long, nil)
+        if pending > 0 as ffi.c_long { out = string.with_capacity(pending as int) }
         let mut buf = [512]u8{}
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 512)
             if n <= 0 as ffi.c_int { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as int))
+            // From the stack buffer itself: a string made of each chunk
+            // would be a heap copy dropped unwiped.
+            out.push_bytes(buf[0..n as int])
         }
+        subtle.wipe(&buf)
         ERR_clear_error()
     }
     return out
 }
 
-// C memory for what the library writes.
+// C memory for what the library writes: a decrypted message or a
+// shared secret among the rest. It is wiped whole before it is freed,
+// on every path, an error's included, where a second call may have
+// written part of a secret before it failed (#1901).
 struct Buf {
     p: *ffi.c_void
+    n: int
 }
 
 fn buf(n: int) -> Buf! {
+    let size = if n == 0 { 1 } else { n }
     unsafe {
-        let p = malloc(if n == 0 { 1 } else { n })
+        let p = malloc(size)
         if p == nil { return Err(Library(what: "out of memory", detail: "")) }
-        return Ok(Buf{ p: p })
+        return Ok(Buf{ p: p, n: size })
     }
 }
 
 fn (b: own Buf) drop() {
-    unsafe { free(b.p) }
+    unsafe {
+        OPENSSL_cleanse(b.p, b.n as ffi.c_size_t)
+        free(b.p)
+    }
+}
+
+// A passphrase as the C string the library reads, wiped before it is
+// freed (#1901). The copy itself is the library's demand: it wants
+// text with a NUL at its end. The wipe relies on the order of a drop
+// (SPEC §2.8): this drop runs first, and the field c is released, its
+// bytes freed, after it.
+struct Pass {
+    c: ffi.cstring
+    n: int
+}
+
+fn c_pass(s: string) -> Pass => Pass{ c: ffi.to_cstring(s), n: s.len() + 1 }
+
+fn (p: own Pass) drop() {
+    unsafe { OPENSSL_cleanse(ffi.as_void[ffi.c_char](p.c.ptr()), p.n as ffi.c_size_t) }
 }
 
 // ---------------------------------------------------------------------------
@@ -529,11 +594,11 @@ fn has_zero(s: string) -> bool {
 pub fn private_from_encrypted_der(der: string, passphrase: string) -> Key! {
     if !single(der, 0x30) || der.len() > 0x7FFFFFFF { return Err(Encoding(what: "an encrypted private key", detail: "")) }
     if has_zero(passphrase) || passphrase.len() == 0 { return Err(Passphrase) }
-    let pass = ffi.to_cstring(passphrase)
+    let pass = c_pass(passphrase)
     unsafe {
         let bio = MemBio{ raw: BIO_new_mem_buf(ffi.string_data(der), der.len() as ffi.c_int) }
         if bio.raw == nil { return Err(library("out of memory")) }
-        let raw = d2i_PKCS8PrivateKey_bio(bio.raw, nil, nil, pass.ptr())
+        let raw = d2i_PKCS8PrivateKey_bio(bio.raw, nil, nil, pass.c.ptr())
         if raw == nil {
             ERR_clear_error()
             return Err(Passphrase)
@@ -547,12 +612,17 @@ pub fn private_from_encrypted_der(der: string, passphrase: string) -> Key! {
 pub fn (k: Key) private_der() -> string! {
     if !k.private { return Err(Input(what: "a public key has no private encoding")) }
     unsafe {
-        let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
-        if bio.raw == nil { return Err(library("out of memory")) }
-        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, nil, nil, 0 as ffi.c_int, nil, nil) != 1 as ffi.c_int {
-            return Err(library("encoding the private key"))
-        }
-        return Ok(bio.take())
+        let p8 = P8{ raw: EVP_PKEY2PKCS8(k.raw) }
+        if p8.raw == nil { return Err(library("encoding the private key")) }
+        let n = i2d_PKCS8_PRIV_KEY_INFO(p8.raw, nil)
+        if n <= 0 as ffi.c_int { return Err(library("encoding the private key")) }
+        // Into a Buf of exactly n bytes, which is wiped before it is
+        // freed (#1901); the library moves the pointer it is given past
+        // what it wrote.
+        let b = buf(n as int)?
+        let mut at = b.p
+        if i2d_PKCS8_PRIV_KEY_INFO(p8.raw, &at) != n { return Err(library("encoding the private key")) }
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -563,11 +633,11 @@ pub fn (k: Key) private_der() -> string! {
 pub fn (k: Key) private_encrypted_der(passphrase: string) -> string! {
     if !k.private { return Err(Input(what: "a public key has no private encoding")) }
     if has_zero(passphrase) || passphrase.len() == 0 || passphrase.len() > 1024 { return Err(Passphrase) }
-    let pass = ffi.to_cstring(passphrase)
+    let pass = c_pass(passphrase)
     unsafe {
         let bio = MemBio{ raw: BIO_new(BIO_s_mem()) }
         if bio.raw == nil { return Err(library("out of memory")) }
-        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, EVP_aes_256_cbc(), pass.ptr(), passphrase.len() as ffi.c_int, nil, nil) != 1 as ffi.c_int {
+        if i2d_PKCS8PrivateKey_bio(bio.raw, k.raw, EVP_aes_256_cbc(), pass.c.ptr(), passphrase.len() as ffi.c_int, nil, nil) != 1 as ffi.c_int {
             return Err(library("encrypting the private key"))
         }
         return Ok(bio.take())
