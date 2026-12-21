@@ -227,7 +227,10 @@ cannot hold itself, since holding is copying. The compiler determines,
 per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
-numbers: none of these are ever traced.
+numbers: none of these are ever traced. (Implementation status,
+2026-12-21: a cycle whose boxes are all of unnamed types, a `shared`
+tuple whose struct points back at the tuple, is not collected yet,
+#1981.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
