@@ -245,6 +245,38 @@ sub_check() {
 sub_check 1 '--- PASS: TestPrograms (0.00s)\nok\n'
 sub_check 1 '    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.10s)\nok\n'
 sub_check 0 '    --- PASS: TestPrograms/x.dx (0.10s)\n    --- PASS: TestPrograms/x.dx#01 (0.10s)\n--- PASS: TestPrograms (0.20s)\nok\n'
+# A checker change checks the trees no checker test compiles: an error
+# in a file a page shows failing (fails=) is expected; one in any other
+# file fails lint, naming it. deox is a stub that reports one error.
+mkdir -p "$tmp/trees"
+tree_check() {
+	local want=$1 file=$2 got
+	# shellcheck disable=SC2016 # the stub's own $2, read when it runs
+	printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "ok    z"; echo "%s:3:1: refused"; echo "FAIL  %s"; echo "FAIL: 1 of 2 packages failed for linux/amd64, 0 not built"; exit 1 ;; esac\necho "ok    y"\necho "ok: 1 packages for linux/amd64, 0 not built"\n' "$file" "$(dirname "$file")" > "$tmp/trees/deox-quick"
+	chmod +x "$tmp/trees/deox-quick"
+	got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p' scripts/ci-quick.sh)"; RUNNER_TEMP=$tmp/trees checker_trees > /dev/null 2>&1; echo $?)
+	[ "$got" = "$want" ] || { echo "FAIL: checker_trees with an error in $file gave $got, want $want" >&2; status=1; }
+}
+tree_check 0 docs/chapters/code/arenas_outside.dx
+tree_check 1 docs/chapters/code/arenas_tree.dx
+# A tree whose check names no file and checks no package fails.
+printf '#!/bin/sh\necho "panic: something"\nexit 2\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p' scripts/ci-quick.sh)"; RUNNER_TEMP=$tmp/trees checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 1 ] || { echo "FAIL: checker_trees passed a deox check that checked nothing and named no file" >&2; status=1; }
+# A check that stops part way (fewer package lines than its count) fails.
+printf '#!/bin/sh\necho "ok    a"\necho "ok: 3 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p' scripts/ci-quick.sh)"; RUNNER_TEMP=$tmp/trees checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 1 ] || { echo "FAIL: checker_trees passed a check that reported 1 of 3 packages" >&2; status=1; }
+# A failing check's count includes its skipped packages (FAIL: K of N, M
+# not built: N is every package): an expected failure beside a skip passes.
+# shellcheck disable=SC2016 # the stub's own $2, read when it runs
+printf '#!/bin/sh\ncase "$2" in ./docs/...) echo "ok    z"; echo "skip  w (not built for linux/amd64)"; echo "docs/chapters/code/arenas_outside.dx:3:1: refused"; echo "FAIL  docs/chapters/code"; echo "FAIL: 1 of 3 packages failed for linux/amd64, 1 not built"; exit 1 ;; esac\necho "ok    y"\necho "ok: 1 packages for linux/amd64, 0 not built"\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p' scripts/ci-quick.sh)"; RUNNER_TEMP=$tmp/trees checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 0 ] || { echo "FAIL: checker_trees miscounted a failing tree with a skipped package" >&2; status=1; }
+# A package that fails with no file named (an import cycle) fails.
+printf '#!/bin/sh\necho "ok    a"\necho "import cycle"\necho "FAIL  docs/x/code"\necho "FAIL: 1 of 2 packages failed for linux/amd64, 0 not built"\nexit 1\n' > "$tmp/trees/deox-quick"
+got=$(eval "$(sed -n '/^checker_trees() {/,/^}/p' scripts/ci-quick.sh)"; RUNNER_TEMP=$tmp/trees checker_trees > /dev/null 2>&1; echo $?)
+[ "$got" = 1 ] || { echo "FAIL: checker_trees passed a package that failed with no file named" >&2; status=1; }
 # A std testdata change whose package links a library the runner lacks
 # (std/gpu, vulkan) asks for that library's apt list through the edited
 # step, as a change to the package's .dx does (#1990's fast=true).
