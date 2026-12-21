@@ -4,8 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -383,6 +385,68 @@ func TestCtTest(t *testing.T) {
 		if n := strings.Count(out.String(), "%) against random"); n != 8 {
 			t.Errorf("%s: %d classes measured against random bytes, want 8:\n%s", backend, n, out.String())
 		}
+		// Each class's fraction cut, and each of the eight differences,
+		// in ticks and in percent, with its interval.
+		if n := strings.Count(out.String(), "% cut)"); n != 12 {
+			t.Errorf("%s: %d classes with their fraction cut, want 12:\n%s", backend, n, out.String())
+		}
+		if n := strings.Count(out.String(), " ±"); n != 16 {
+			t.Errorf("%s: %d intervals, want 16:\n%s", backend, n, out.String())
+		}
+	}
+}
+
+// TestCtTestFull runs testdata/timing's timing tests with DEOX_CT_FULL=1:
+// each runs its whole budget, the leaks too, which still fail, naming
+// their class.
+func TestCtTestFull(t *testing.T) {
+	if _, err := exec.LookPath(hostCC()); err != nil {
+		t.Skip("no C compiler")
+	}
+	t.Setenv("DEOX_CT_FULL", "1")
+	var out strings.Builder
+	res, err := Run(Options{StdRoot: "../../std", Timeout: 30 * time.Second, CT: true, CTTime: 2 * time.Second}, "testdata/timing", &out)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if res.Passed != 6 || res.Failed != 2 {
+		t.Errorf("want 6 passed, 2 failed; got %d, %d:\n%s", res.Passed, res.Failed, out.String())
+	}
+	took := regexp.MustCompile(`(?m)^(ok  |FAIL) ct (\S+) \(\|t\| = \S+ over \d+ calls, ([0-9.]+)s`)
+	ran := 0
+	for _, m := range took.FindAllStringSubmatch(out.String(), -1) {
+		ran++
+		if s, _ := strconv.ParseFloat(m[3], 64); s < 2 {
+			t.Errorf("%s stopped at %ss, before its 2s budget:\n%s", m[2], m[3], out.String())
+		}
+	}
+	if ran != 4 {
+		t.Errorf("%d timing tests timed, want 4:\n%s", ran, out.String())
+	}
+	for _, want := range []string{"FAIL ct stops_at_the_first_difference", ": zeros against random)", "FAIL ct walks_only_the_fixed_pattern", ": fixed against random)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// TestCtStats holds ctStats's arithmetic: a class's difference from the
+// random bytes, and its interval's half-width, 1.96 times Welch's
+// standard error, in ticks and in percent; and the fraction cut, which a
+// line of four fields, before it was printed, reads as none.
+func TestCtStats(t *testing.T) {
+	lines := ctStats("x 1.0 300 1.0 0.5\nclass zeros 100 1010.000 10.000 0.090000\nclass fixed 100 1000.000 10.000\nclass random 100 1000.000 10.000\nticks_per_ns 2.000000\n")
+	if len(lines) != 3 {
+		t.Fatalf("%d lines, want 3: %q", len(lines), lines)
+	}
+	// d = 10, se = sqrt(100/100 + 100/100) = 1.414…, 1.96·se = 2.77.
+	for _, want := range []string{"100 calls (9.0% cut)", "mean 505.0 ns", "+10.0 ±2.8 ticks (+1.0000% ±0.2772%) against random"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("zeros: %q lacks %q", lines[0], want)
+		}
+	}
+	if !strings.Contains(lines[1], "(0.0% cut)") || !strings.Contains(lines[1], "+0.0 ±2.8 ticks") || strings.Contains(lines[2], "against") {
+		t.Errorf("fixed or random: %q", lines[1:])
 	}
 }
 
