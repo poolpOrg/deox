@@ -1225,11 +1225,16 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 			args[1+i] = "ptr " + l.place(stripAnd(e))
 			continue
 		}
+		own := p.Mode == ast.Own && !isTrivial(pt)
+		if own {
+			l.g.offerDepth++ // a handle the callee keeps (noteMoved)
+		}
 		v := l.coerce(l.expr(e, pt), pt)
-		if p.Mode == ast.Own && !isTrivial(pt) {
+		if own {
 			saved := l.fn.holdArg
 			l.fn.holdArg = leaves[i]
 			v = l.consumeHeld(v, e)
+			l.g.offerDepth--
 			l.fn.holdArg = saved
 		}
 		args[1+i] = l.scalar(pt) + " " + v.v

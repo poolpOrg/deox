@@ -228,19 +228,25 @@ per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
 numbers: none of these are ever traced. (Implementation status,
-2026-12-21: a cycle closed by moving an object's last handle into it,
-`a.next = Some(a)` as `a`'s last use, is not collected yet: no count
-drops, so the object is never offered to the collector, #1992; and a
-cycle through a closure's captures, `h.f = Some(fn() { ... h ... })`,
-is not either, since the compiler does not look through a function
-value for the handles it holds, #1995.)
+2026-12-21: a cycle through a closure's captures, `h.f = Some(fn() {
+... h ... })`, is not collected yet, since the compiler does not look
+through a function value for the handles it holds, #1995.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
-cycle root and enters a root buffer if not already there. Collection
-runs when the buffer exceeds a threshold, traces only from those roots
-and only through cycle-capable objects, so its cost is bounded by the
-candidate subgraph, never the heap. The threshold adapts: it doubles
+cycle root and enters a root buffer if not already there; so is one
+whose handle a variable's last use moves into a place (a field, an
+element, a map entry) or an own parameter, `a.next = Some(a)` or
+`t.kids.push(t)` as the last use, since that move closes a cycle with
+no count dropping. Such an object is offered as it is, its count
+unchanged, as is every cycle-capable object inside a moved value that
+holds it, once the value is stored: a collection that runs before the
+store, in the same statement, cannot see the cycle the store closes.
+An offer does not collect; one past the threshold has the collection
+run after the statement.
+Collection runs when the buffer exceeds a threshold, traces only from
+those roots and only through cycle-capable objects, so its cost is
+bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
 collector runs when a task ends.

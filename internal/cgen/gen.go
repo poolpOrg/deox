@@ -26,6 +26,16 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// offerDepth is above zero while an assignment into a place, not a
+	// plain variable, is generated: a handle a variable's last use moves
+	// there is counted (noteMoved, #1992).
+	offerDepth int
+	// moved counts those moves so far: a store or a builtin call that
+	// saw it rise offers what it stored, once stored (#1992).
+	moved int
+	// offerWrappers are the builtin wrappers that offer what the builtin
+	// stored (offerWrapper), by name.
+	offerWrappers map[string]bool
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).

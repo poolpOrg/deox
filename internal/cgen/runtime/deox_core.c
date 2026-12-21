@@ -1132,6 +1132,36 @@ static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
 	dx_box_dead(h);
 }
 
+/* A handle moved by its variable's last use into a place, a field, an
+ * element or a builtin's container, moves its count with it: nothing
+ * decrements, so a cycle that move closes, `a.next = Some(a)`, would
+ * never be a root. The code offers the box as a decrement that did not
+ * reach zero would, right after the store (#1992). Not at the move:
+ * before the store the moved handle counts as a reference from outside,
+ * and a collection the statement ran meanwhile (an offer's, a drop of
+ * the old value, a call in the right side) would keep the box, unbuffer
+ * it, and the store would then close a cycle nothing offers again
+ * (values' and asm's review). Nor does the offer collect: the rest of
+ * the statement may still use the object through an uncounted borrow,
+ * the place it stored into or the hold of a call on a field of it, and
+ * the cycle the store closed is garbage already. Past the threshold it
+ * asks instead, and the code after the statement polls (dx_cbox_poll),
+ * once nothing of the statement is left; a decrement's threshold check
+ * or an explicit collect also serves the request. */
+void dx_cbox_offer(dx_hdr *h, void *ctx) {
+	(void)ctx;
+	if (h->flags & (DX_IMMORTAL | DX_BUFFERED | DX_DEAD | DX_MEMBER)) return;
+	h->flags |= DX_BUFFERED | DX_OFFERED;
+	dx_roots *t = dx_current_roots();
+	dx_roots_push(t, h);
+	if (t->nroots > t->threshold) t->pending = true;
+}
+
+void dx_cbox_poll(void) {
+	dx_roots *t = dx_current_roots();
+	if (t->pending && !t->collecting) dx_collect_cycles();
+}
+
 void dx_cbox_release(dx_hdr *h) {
 	if (h->flags & DX_MEMBER) {
 		/* A member of the cycle being collected: its count is the
@@ -1261,21 +1291,40 @@ DX_COLLECT_FN {
 	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
 	dx_nwhite = 0;
-	/* Mark: drop dead entries, trial-delete from the live ones. */
-	dx_size k = 0;
+	/* Mark: drop dead entries, trial-delete from the live ones. The roots
+	 * a decrement buffered come first and the ones a move offered after
+	 * them, each in the order buffered: a cycle's members are then found,
+	 * and their drops run, in the order they did before moves offered
+	 * any (#1992), whatever order a backend's evaluation buffered them in. */
+	dx_size k = 0, noff = 0;
 	for (dx_size i = 0; i < t->nroots; i++) {
 		dx_hdr *h = t->roots[i];
 		if ((h->flags & DX_DEAD) || h->count <= 0) {
-			h->flags &= ~DX_BUFFERED;
+			h->flags &= ~(DX_BUFFERED | DX_OFFERED);
 			if (h->flags & DX_DEAD) dx_box_free(h);
 			continue;
 		}
+		noff += (h->flags & DX_OFFERED) != 0;
 		t->roots[k++] = h;
 	}
 	t->nroots = k;
+	if (noff > 0 && noff < k) {
+		/* Stable: the offered ones moved after the others. Without the
+		 * room to do it, the order stays, which is only an order. */
+		dx_hdr **off = malloc(noff * sizeof *off);
+		if (off != NULL) {
+			dx_size m = 0, j = 0;
+			for (dx_size i = 0; i < k; i++) {
+				if (t->roots[i]->flags & DX_OFFERED) off[j++] = t->roots[i];
+				else t->roots[m++] = t->roots[i];
+			}
+			for (dx_size i = 0; i < j; i++) t->roots[m + i] = off[i];
+			free(off);
+		}
+	}
 	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
-	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~DX_BUFFERED;
+	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);
 	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
 	/* The garbage is this collection's own list: what its destructors
 	 * do (release, buffer roots) cannot touch it. */
@@ -1283,6 +1332,7 @@ DX_COLLECT_FN {
 	dx_size n = dx_nwhite, cap = dx_cwhite;
 	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
 	t->nroots = 0;
+	t->pending = false;
 	t->collecting = true;
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */

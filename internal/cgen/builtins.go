@@ -1543,3 +1543,111 @@ func sortWipe(elem types.Type) int {
 	}
 	return 0
 }
+
+// offerWrapped are the builtins that keep an own argument in a box's
+// memory, a list or a map, by builtinParts key: offerWrapper wraps each.
+// TestOwnBuiltinsClassified walks every @builtin of std with an own
+// parameter and fails for one that is neither here nor given a reason
+// there why it keeps nothing a collection must see (#1992).
+var offerWrapped = map[string]bool{
+	"prelude.List.push":        true,
+	"prelude.List.push_within": true,
+	"prelude.List.extend":      true,
+	"prelude.Map.insert":       true,
+	"prelude.Map.upsert":       true,
+	"prelude..replace":         true,
+}
+
+// offerWrapper returns the wrapper of callee, an instance of a builtin
+// that keeps an own argument (push, push_within, extend, replace, a
+// Map's insert and upsert), that offers what the builtin stored to the
+// collector once stored (dx_cbox_offer, #1992): called instead of the
+// builtin where an argument moved a cycle-candidate handle by a
+// variable's last use (noteMoved). Callee itself for any other function,
+// for an element type that cannot cycle, and for an instance that takes
+// or returns a value by address (conv.go).
+//
+// The stored value is found again where the builtin put it: the last
+// element, the elements past the length before, the place, or, where
+// the builtin keeps the argument whole, a copy of its bits taken before
+// the call, which name the same boxes. upsert drops init when the key
+// was there, and its function may change the value: it is found by its
+// key, probed again, only when the key was new.
+func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
+	_, _, key := builtinParts(inst)
+	if !offerWrapped[key] {
+		return callee
+	}
+	sig := inst.sig
+	var stored types.Type
+	switch key {
+	case "prelude.List.push", "prelude.List.push_within", "prelude.List.extend":
+		stored = sig.Recv.Type.(*types.Named).Args[0]
+	case "prelude.Map.insert", "prelude.Map.upsert":
+		stored = sig.Recv.Type.(*types.Named).Args[1]
+	case "prelude..replace":
+		stored = sig.Params[0].Type
+	default:
+		return callee
+	}
+	if !types.CanCycle(stored) || g.resultByPtr(inst) {
+		return callee
+	}
+	var all []*types.Param
+	if sig.Recv != nil {
+		all = append(all, sig.Recv)
+	}
+	all = append(all, sig.Params...)
+	var params, args []string
+	for i, p := range all {
+		if g.byPtr(inst, p) {
+			return callee
+		}
+		ct := g.cType(p.Type)
+		if p.Mode == ast.Mut {
+			ct += " *"
+		}
+		a := fmt.Sprintf("a%d", i)
+		params = append(params, ct+" "+a)
+		args = append(args, a)
+	}
+	name := "dxo_" + callee
+	if g.offerWrappers[name] {
+		return name
+	}
+	if g.offerWrappers == nil {
+		g.offerWrappers = map[string]bool{}
+	}
+	g.offerWrappers[name] = true
+	trace := g.traceFn(stored)
+	ct := g.cType(stored)
+	call := fmt.Sprintf("%s(%s)", callee, strings.Join(args, ", "))
+	ret := "void"
+	if sig.Result != nil && !isUnit(sig.Result) {
+		ret = g.cType(sig.Result)
+	}
+	var body string
+	switch key {
+	case "prelude.List.push":
+		// a0 is the list, a1 the value.
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s;\n\t%s(&s_, dx_cbox_offer, NULL);", ct, call, trace)
+	case "prelude.List.push_within":
+		// Kept, or handed back in the result: alive either way.
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s r_ = %s;\n\t%s(&s_, dx_cbox_offer, NULL);\n\treturn r_;", ct, ret, call, trace)
+	case "prelude.List.extend":
+		body = fmt.Sprintf("dx_size n_ = a0->len;\n\t%s;\n\tfor (dx_size i_ = n_; i_ < a0->len; i_++) %s(&a0->items[i_], dx_cbox_offer, NULL);", call, trace)
+	case "prelude.Map.insert":
+		// a1 is the key, a2 the value, which insert always keeps.
+		body = fmt.Sprintf("%s s_ = a2;\n\t%s;\n\t%s(&s_, dx_cbox_offer, NULL);", ct, call, trace)
+	case "prelude.Map.upsert":
+		mapT := sig.Recv.Type.(*types.Named)
+		kt := g.cType(mapT.Args[0])
+		body = fmt.Sprintf("bool had_ = false;\n\tif (a0->cap != 0) { %s had_ = a0->used[i_]; }\n\t%s k_ = a1;\n\t%s;\n\tif (!had_) { %s %s(&a0->ents[i_].val, dx_cbox_offer, NULL); }",
+			g.mapProbe(mapT, "(*a0)", "a1"), kt, call, g.mapProbe(mapT, "(*a0)", "k_"), trace)
+	case "prelude..replace":
+		// a0 is the place, a1 the value.
+		body = fmt.Sprintf("%s r_ = %s;\n\t%s(a0, dx_cbox_offer, NULL);\n\treturn r_;", ret, call, trace)
+	}
+	fmt.Fprintf(&g.funcs, "static %s %s(%s) {\n\t%s\n}\n", ret, name, strings.Join(params, ", "), body)
+	return name
+}
