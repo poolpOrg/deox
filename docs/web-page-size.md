@@ -320,9 +320,11 @@ module to 85,200 (76,057 and 83,694 in CI when set).
    `sock_accept`, `sock_recv`, `sock_send` and `sock_shutdown`, are
    ENOSYS (52) at their call, with the cut host as with the whole one
    (`TestWebHostOnlyENOSYS`). `-g` and `-test` write the whole
-   host. The uibench page went from XXX-BEFORE bytes gzipped to
-   XXX-AFTER with `app.wasm`, and from XXX-JSPI-BEFORE to XXX-JSPI-AFTER
-   with `app.jspi.wasm` (CI, XXX-RUN).
+   host. The uibench page went from 109,258 bytes gzipped to
+   107,630 with `app.wasm`, and from 70,923 to 69,295 with
+   `app.jspi.wasm`: 1,628 bytes less with either module, all of it the
+   host's (CI, 2026-12-21: main's run 50731540044 at aad8198b3 against
+   #1932's dispatched run 50734444808).
 
 After items 2 and 4, the uibench page is 119,815 bytes gzipped,
 14.6 times Preact's (bench/RESULTS.md, "one instance per binding").
