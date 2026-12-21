@@ -112,7 +112,7 @@ data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|T
 ^README\.md$ ./cmd/deox TestCommandListInSync
 ^SPEC\.md$ ./internal/tutorial TestSpecFragments|TestReferenceClosedSets|TestReferencePointers
 ^docs/course/README\.md$ ./cmd/deox TestGradeAClass
-^internal/(lexer|token|parser|ast|expand|bind|types|checker)/[^/]+\.go$ ./internal/tutorial TestBlocks'
+^internal/(lexer|token|parser|ast|expand|bind|types|checker|target|modget)/[^/]+\.go$ ./internal/tutorial TestBlocks'
 
 # data_plan: plan's lines for the tests data_reads names for the changed
 # files, this share's of them (every N-th, from the K-th), less those of
@@ -643,7 +643,7 @@ PY
 # such a change.
 # shellcheck disable=SC2317,SC2016 # called through run, from lint; the backquotes are a markdown fence, not a command
 checker_trees() {
-	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n rc files pkg
+	local deox=${RUNNER_TEMP:-/tmp}/deox-quick tree out bad expected n rc files pkg listed
 	[ -x "$deox" ] || go build -o "$deox" ./cmd/deox || return 1
 	# fails=FILE is relative to its page: ./x.dx and ../code/x.dx
 	# resolved, as the tutorial's test reads them.
@@ -656,14 +656,19 @@ checker_trees() {
 	for tree in docs bench tools internal/refeval; do
 		rc=0
 		out=$("$deox" check "./$tree/..." 2>&1) || rc=$?
-		n=$(grep -cE '^(ok|skip) ' <<< "$out")
-		echo "deox check ./$tree/...: $n packages ok or skipped" >&2
+		n=$(grep -cE '^(ok|skip|FAIL) ' <<< "$out")
+		# The count deox check's last line gives ("ok: N packages …, M
+		# not built" or "FAIL: K of N packages failed …, M not built"):
+		# every package it lists must have its line, or the check stopped
+		# part way.
+		listed=$(tail -n 1 <<< "$out" | sed -nE 's/^ok: ([0-9]+) packages? .*, ([0-9]+) not built$/\1 \2/p; s/^FAIL: [0-9]+ of ([0-9]+) packages? .*, ([0-9]+) not built$/\1 \2/p' | awk '{ print $1 + $2 }')
+		echo "deox check ./$tree/...: $n of ${listed:-?} packages reported (exit $rc)" >&2
 		files=$(grep -oE '^[^ :]+\.dx:[0-9]+:[0-9]+:' <<< "$out" | sed -E 's|:[0-9]+:[0-9]+:$||; s|^.*/('"$tree"'/)|\1|' | sort -u)
 		# A tree whose check stopped before its packages (a parse error
 		# in a shared file, a crash) checks nothing: that fails.
-		if [ "$n" = 0 ] || { [ "$rc" != 0 ] && [ -z "$files" ]; }; then
+		if [ "$n" = 0 ] || [ "$n" != "${listed:-x}" ] || { [ "$rc" != 0 ] && [ -z "$files" ]; }; then
 			sed 's/^/	/' <<< "$out" >&2
-			echo "deox check ./$tree/... checked no package, or failed without naming a file (exit $rc)" >&2
+			echo "deox check ./$tree/... reported $n packages of ${listed:-none counted}, or failed without naming a file (exit $rc): it stopped, or checked nothing" >&2
 			bad=1
 			continue
 		fi
@@ -710,9 +715,12 @@ lint() {
 		run scripts/test.sh dry-run
 	fi
 	run data_reads_agree
-	# A change to the front end's code (frontend_changed's packages):
-	# the trees' .dx it compiles.
-	if grep -E '^internal/(lexer|token|parser|ast|expand|bind|types|checker)/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$'; then
+	# A change to the code between a source and its diagnostic
+	# (frontend_changed's packages, and target's build conditions and
+	# modget's module resolution, which decide what is checked): the
+	# trees' .dx it compiles. Not cmd/deox, whose check command hands
+	# the path to the checker and whose own tests run on its change.
+	if grep -E '^internal/(lexer|token|parser|ast|expand|bind|types|checker|target|modget)/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$'; then
 		run checker_trees
 	fi
 	go=$(grep -E '\.go$' <<< "$changed" | while read -r f; do [ -f "$f" ] && echo "$f"; done)
