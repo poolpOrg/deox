@@ -1,0 +1,12 @@
+// Locals a timing test discards, at each shape the LLVM backend keeps
+// in its own way (TestCtKeepPlaces): a scalar's value is a register, an
+// aggregate's a pointer.
+
+struct Pair {
+    a: u64
+    b: u32
+}
+
+fn pair(x: u64) -> Pair => Pair{ a: x, b: 7 }
+
+fn main() => println(f"{pair(1).a}")
