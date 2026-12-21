@@ -1158,8 +1158,8 @@ saving cut. switchscrub, which switches by a call, still passes.
 
 **What the language does not say yet**, found building it, on file in
 the PR: a package-level `let mut` holds only scalars, so a package
-cannot keep a program's interface value or a `ref mut` for an
-interrupt; a method call through a `ref mut` is not `@nopanic`, its
+cannot keep a program's interface value or a `shared` handle for an
+interrupt; a method call through a `shared` handle is not `@nopanic`, its
 borrow count panics on a conflict; an assembly function cannot be
 `@nopanic`; and the checker proves no index of a package-level array
 in range, its suggested guards included, so `pick` stores through an

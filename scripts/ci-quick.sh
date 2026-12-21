@@ -176,8 +176,19 @@ data_reads_agree() {
 	done <<< "$data_reads"
 	listed=$(grep -v '^#' scripts/ci-data-sites.txt | awk '{ $1 = ""; sub(/^ /, ""); print }' | sort -u)
 	found=$(data_sites)
-	comm -13 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: not listed (data, library or left?): /' | grep . >&2 && bad=1
-	comm -23 <(echo "$listed") <(echo "$found") | sed 's/^/scripts\/ci-data-sites.txt: names no root any more: /' | grep . >&2 && bad=1
+	while read -r site; do
+		[ -n "$site" ] || continue
+		echo "scripts/ci-data-sites.txt: $site names a root of the tree in a string and is not listed: add one of these lines, sorted in" >&2
+		echo "    library $site    (it builds programs with std or an example as their library)" >&2
+		echo "    data $site    (its tests read the file's text; name them in ci-quick.sh's data_reads too)" >&2
+		echo "    left $site    (read as data, and another job runs it)" >&2
+		bad=1
+	done < <(comm -13 <(echo "$listed") <(echo "$found"))
+	while read -r site; do
+		[ -n "$site" ] || continue
+		echo "scripts/ci-data-sites.txt: $site names no root any more (renamed, moved or removed): remove its line, or rename it there" >&2
+		bad=1
+	done < <(comm -23 <(echo "$listed") <(echo "$found"))
 	tests=$(awk '{ print $3 }' <<< "$data_reads" | tr '|' '\n' | tr -d "'")
 	awk '$1 == "data" && $3 ~ /^Test/ { print $3 }' scripts/ci-data-sites.txt | grep -vxF "$tests" |
 		sed 's/^/scripts\/ci-data-sites.txt: a data test data_reads does not name: /' | grep . >&2 && bad=1
@@ -273,10 +284,12 @@ edited() {
 			sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' |
 			awk '{ n = ($2 == "") ? 1 : $2; if (n == 0) n = 1; for (i = 0; i < n; i++) print $1 + i }')
 		[ -n "$lines" ] || continue
-		# The test funcs that hold those lines, or every test of the file
-		# when one is in a helper (scripts/ciedited, with go/parser: a raw
-		# string's lines are the test's that holds it); every test of the
-		# file when it does not parse.
+		# The test funcs that hold those lines, and the file's tests that
+		# reach a changed helper through the file's helpers; every test
+		# of the file when a line is in what a name cannot follow (a
+		# type, var or const, TestMain, init, a method); scripts/ciedited,
+		# with go/parser: a raw string's lines are the test's that holds
+		# it. Every test of the file when it does not parse.
 		# shellcheck disable=SC2086 # one word a line number
 		if [ "$diff_head" = HEAD ]; then
 			go run ./scripts/ciedited "$f" $lines < /dev/null
@@ -382,6 +395,17 @@ go_test() {
 		/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: / { line = $0; sub(/^[ \t]+[A-Za-z0-9_]+\.go:[0-9]+: /, "", line); why[cur] = line; next }
 		/^[ \t]*--- SKIP: / { print $3 ": " why[$3] }
 	' "$log")
+	# An edited test that ran out of the step's time (go test's own
+	# -timeout panic): say which, and that its whole run is main's. It
+	# stays a failure: the edited tests run whole, and one that did not
+	# finish has not passed (#1965's helper edit ran the whole-std tests
+	# into the 9 and 10 minute ends without a word of why).
+	if [[ $kind == edited* ]] && grep -q '^panic: test timed out after' "$log"; then
+		local late
+		late=$(awk '/^\trunning tests:/ { f = 1; next } f && /^\t\t/ { sub(/^\t\t/, ""); sub(/[ \/].*/, ""); print; next } f { exit }' "$log" | sort -u | paste -sd' ')
+		echo "the edited tests ran out of this step's time ($(grep -m1 -o 'timed out after [0-9a-z.]*' "$log" | sed 's/timed out after //')): ${late:-one of them} did not finish. A pull request's quick tier runs an edited test whole; one this long is main's to run (scripts/ci-slow-tests.txt), so leave its file's change to main's run, or split the change so that it edits only what reaches the test" >&2
+		status=1
+	fi
 	# Each of go_test_expect must have run, and passed or skipped for a
 	# reason ALLOW takes (TestListsAreCurrent on a pull request): a -run
 	# that matches nothing ends "ok … [no tests to run]".

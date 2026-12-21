@@ -40,7 +40,7 @@ because the compiler inserts operations the source does not spell out:
   the object has crossed a task (§6.3), and a release that may free,
   or put a box in the cycle collector's root buffer and collect (§2.4);
 - the overflow, bounds, division and shift checks (§2.6, §4.3), the
-  run-time count of a borrow through a `ref mut` handle (§2.9) and the
+  run-time count of a borrow through a `shared` handle (§2.9) and the
   prologue's stack check (§6.1), each of which panics.
 
 Other languages answer in parts. Clang checks `nonblocking` and
@@ -103,7 +103,7 @@ stands.
 
 ## What each effect refuses
 
-`@noalloc` refuses, wherever it is reached: a `ref` or `ref mut` made;
+`@noalloc` refuses, wherever it is reached: a `ref` or `shared` handle made;
 an interface value made by moving a value into it; a closure that
 outlives the call it is passed to, whose environment is boxed (§2.9,
 "Closures"); `List.push`, `insert`, `extend`, `Map` and `Set`
@@ -122,7 +122,7 @@ refused: the check that it fits is not a proof. Such code calls
 list is full (step 2).
 
 `@nopanic` refuses every trap of §2.6 and §4.3 not proven
-unreachable, `panic`, a borrow through a `ref mut` handle (its count
+unreachable, `panic`, a borrow through a `shared` handle (its count
 panics on a conflict), a map index by key, recursion, an unknown
 callee ("Stacks", below), and all that `@noalloc` refuses.
 
@@ -518,7 +518,7 @@ Each step stands alone, with its own test:
    (`Info.SafeOps`); a conversion that may not fit (named with
    `truncate` and `saturate`); an index not in `Info.InBounds`, a
    slice with a bound, `m[k]` read on a map; a field or a method
-   reached through a `ref mut` handle; a send; `panic` and `assert`,
+   reached through a `shared` handle; a send; `panic` and `assert`,
    which the error names as such; a call of a generic function,
    whose stack bound is per instance until step 6; and every call on
    a cycle, found by strongly connected components, each call that

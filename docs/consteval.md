@@ -158,11 +158,11 @@ refused with its own message, not as impure, so that the fix is known
 to be the compiler's.
 
 Allocation is allowed. Strings, builders, lists, maps, boxes and
-`ref mut` handles made during an evaluation live in a compile-time
+`shared` handles made during an evaluation live in a compile-time
 heap that the evaluator owns, and whatever is not in the result is
 discarded with it. The checks of §2.6 and §2.9 run as they would at
 run time: an index out of bounds, an overflow, a borrow through a
-`ref mut` handle that the exclusivity flag refuses. Destructors run
+`shared` handle that the exclusivity flag refuses. Destructors run
 where §2.8 says, since a pure destructor may still write through a
 handle that the result can see.
 
@@ -606,7 +606,7 @@ In order, each step shipping on its own:
    a `mut` string. A loop over a `Map` or a `Set`, and `keys()` and
    `values()`, are refused, as their order is the table's, and so is a
    result that holds a `Map`, with the sorted array as the fix. What
-   takes a closure (`sort`, `map`, `update`), a `ref mut` and a format
+   takes a closure (`sort`, `map`, `update`), a `shared` handle and a format
    spec are left for later and say so.
 
    A result is frozen into static data by `Gen.constValue`: a string

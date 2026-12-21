@@ -302,7 +302,7 @@ examples/todo/todo_test.dx is such a test.
 ## Alternatives not taken
 
 - **Signals** (Solid, Leptos). Each piece of state is a cell shared by
-  the closures that read it, so every view holds `ref mut` handles to
+  the closures that read it, so every view holds `shared` handles to
   the state, and a cell's dependents are a graph of closures the
   language cannot check. It is faster per change than a diff. If the
   benchmark below shows the diff too slow for large lists, signals are
@@ -315,8 +315,8 @@ examples/todo/todo_test.dx is such a test.
   keeps every element and updates it itself. It does not scale to
   lists that reorder, which is what the issue asks for.
 - **Callbacks that change the state directly.** A closure per handler
-  that mutates the state needs the state shared, `ref mut`, by all of
-  them. Messages keep one owner.
+  that mutates the state needs the state in a `shared` handle that all
+  of them hold. Messages keep one owner.
 
 ## How it would be built
 

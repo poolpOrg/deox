@@ -276,7 +276,7 @@ place of its own (`v.<f>`), distinct for each iteration, so code that
 moves or borrows one field per iteration passes both checks.
 
 The second check should therefore find nothing the first did not,
-except what depends on the concrete type: a field that is a `ref mut`
+except what depends on the concrete type: a field that is a `shared`
 handle, whose borrows are counted at run time (§2.9), or an arm that
 only one field takes. When it does find something, the error carries
 three locations: the line in the reflective function, the field that
