@@ -9,14 +9,17 @@
 // also holds, which call no part of it). A line in what a name cannot
 // follow edits every Test and Example func of the file, as before: a
 // type, var or const declaration, TestMain, an init func, a method
-// (an interface may reach it), or a helper that one of those names.
+// (an interface may reach it), or a helper that one of those names;
+// then only this file's tests, not another file's that reach it
+// through that method or var.
 // A line outside every declaration (the package clause, the imports,
 // comments between declarations) edits none.
 //
 //	ciedited FILE LINE...
 //	ciedited -as FILE - LINE...    FILE's text on standard input (another
 //	                               commit's); the package's other files
-//	                               are read beside FILE
+//	                               are read beside FILE, from the working
+//	                               tree and not from that commit
 //
 // It reads the file with go/parser, so a raw string's lines, a deox
 // program with its own } and type at column 0, are the test's that
