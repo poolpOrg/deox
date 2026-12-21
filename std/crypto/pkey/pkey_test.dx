@@ -105,7 +105,9 @@ fn raw(h: string) -> string => hex.decode(h) or panic(f"not hex: {h}")
 
 // The time of has_zero does not depend on where, or whether, the
 // passphrase holds a zero (deox test -ct): the zeros class is all
-// zeros, the other random bytes, nearly never a zero.
+// zeros, where the old code left at the first byte; the random class
+// holds a zero in about one input in five ((255/256)^64 is about 0.78
+// with none).
 @ct_test(64)
 fn has_zero_takes_the_same_time(s: string) -> ()! {
     discard has_zero(s)
