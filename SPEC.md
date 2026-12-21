@@ -543,6 +543,14 @@ of a value after the call it moved into names that call and the line
 of the callee that keeps it: "conn was moved into serve at line 9
 (line 3 keeps it)".
 
+A parameter whose type is a type parameter bounded `copyable` is a
+value, borrowed and copied where the body takes it; without that bound
+its mode is the one its body gives, so adding `copyable` to a `pub`
+function's bound changes how such a parameter is passed, not what it
+means. The mode follows the bound set, written or inferred (§3.1): a
+private function whose bounds are inferred is passed its parameters as
+the same function would be with the same bounds written (#608 step 14).
+
 **`drop(x)` ends x where it is written.** It is a builtin of the
 prelude, `drop[T](x: own T)`, and the way a body says that it consumes
 a parameter it does nothing else with: `fn close(c: Conn) { c.flush();
