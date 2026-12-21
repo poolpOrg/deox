@@ -1137,14 +1137,28 @@ static void dx_cbox_finish(void *obj, uintptr_t a, uintptr_t b) {
  * cycle that move closes, `a.next = Some(a)`, would never be a root. The
  * mover offers the box as a decrement that did not reach zero would; the
  * collector looks at it on its next run, by which time the cycle, if one
- * closed, is in place, and a box still held from outside stays (#1992). */
+ * closed, is in place, and a box still held from outside stays (#1992).
+ * The offer never starts that run itself: it is made at the move, before
+ * the store that closes the cycle, so a collection from here would see
+ * the moved handle as an outside reference, keep the box and unbuffer it,
+ * and the store would then close a cycle no one offers again (values'
+ * review). Nor may the next offer start it, since a value moved earlier
+ * in the same expression may not be stored yet: `t.pair = Some((a, b))`.
+ * Past the threshold it asks instead, and the code after each statement
+ * that offered polls (dx_cbox_poll), its stores all done; a decrement's
+ * threshold check or an explicit collect also serves the request. */
 void dx_cbox_offer(dx_hdr *h, void *ctx) {
 	(void)ctx;
 	if (h->flags & (DX_IMMORTAL | DX_BUFFERED | DX_DEAD | DX_MEMBER)) return;
 	h->flags |= DX_BUFFERED | DX_OFFERED;
 	dx_roots *t = dx_current_roots();
 	dx_roots_push(t, h);
-	if (t->nroots > t->threshold && !t->collecting) dx_collect_cycles();
+	if (t->nroots > t->threshold) t->pending = true;
+}
+
+void dx_cbox_poll(void) {
+	dx_roots *t = dx_current_roots();
+	if (t->pending && !t->collecting) dx_collect_cycles();
 }
 
 void dx_cbox_release(dx_hdr *h) {
@@ -1317,6 +1331,7 @@ DX_COLLECT_FN {
 	dx_size n = dx_nwhite, cap = dx_cwhite;
 	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
 	t->nroots = 0;
+	t->pending = false;
 	t->collecting = true;
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */

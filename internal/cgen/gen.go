@@ -30,6 +30,10 @@ type Gen struct {
 	// plain variable, is generated: a handle a variable's last use moves
 	// there is offered to the collector (offerMoved, #1992).
 	offerDepth int
+	// offered counts the offers generated so far, so that a statement
+	// that made one ends with a poll for the collection one may have
+	// asked for (dx_cbox_poll, #1992).
+	offered int
 	// tids are the type ids given to method tables so far, by id, with
 	// the canonical key each was made from: shared by the units of one
 	// program (typeID).

@@ -1151,6 +1151,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\ndrop tuple shared first\ntuple, shared first: 0 left\ndrop tuple ref first\ntuple, ref first: 0 left\ndrop tuple through an option\ntuple through an option: 0 left\ndrop tuple generic\ntuple, generic: 0 left\nend\n",
 		},
 		{
+			// An offer that passes the collector's threshold asks for a
+			// collection, which runs after its statement, the cycle
+			// closed (#1992, values' review): at a store and at a push,
+			// the 65th box is collected with the other 64, and a loop
+			// closing its cycles only by moves stays bounded.
+			file:    "offerpoll.dx",
+			dir:     "testdata",
+			wantOut: "at the threshold: 64 alive\npast it at a store: 0 alive\nat the threshold: 64 alive\npast it at a push: 0 alive\n20000 cycles closed by moves: at most 64 alive\nend: 0 alive\n",
+		},
+		{
 			// A cycle of tuple boxes alone (#1981): a shared tuple whose
 			// struct holds the tuple again, either field order, one held
 			// through an Option, and a generic struct (its origin the node,
@@ -2614,6 +2624,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
+		{file: "testdata/offerpoll.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},

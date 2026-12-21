@@ -565,6 +565,7 @@ void dx_cbox_release(dx_hdr *h);
  * where a variable's last use moves a handle into a place that outlives
  * it, which no decrement marks (#1992). */
 void dx_cbox_offer(dx_hdr *h, void *ctx);
+void dx_cbox_poll(void);
 void dx_collect_cycles(void);
 
 /* The cycle collector's buffer of candidate roots (SPEC §2.4): per
@@ -576,6 +577,9 @@ typedef struct dx_roots {
 	/* A collection is running: a release of one of its members only
 	 * counts, and no collection starts inside it. */
 	bool collecting;
+	/* An offer passed the threshold: the next poll, at the end of a
+	 * statement whose stores are done, collects (dx_cbox_poll, #1992). */
+	bool pending;
 } dx_roots;
 dx_roots *dx_current_roots(void);
 

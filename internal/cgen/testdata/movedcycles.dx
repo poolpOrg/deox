@@ -10,7 +10,7 @@
 // the move (#1981): either field order, through an Option, and a generic
 // struct. Moves into a local, a return or a literal are not offered:
 // their value is, when it is stored or passed to an own parameter in
-// turn. runtime.collect_cycles() frees each, its destructor running
+// turn; offerpoll.dx has an offer passing the collector's threshold. runtime.collect_cycles() frees each, its destructor running
 // once, and live_boxes() comes back to where it was, each shape
 // collected on its own. Both backends give this output (TestLLVMBackend).
 import "runtime"

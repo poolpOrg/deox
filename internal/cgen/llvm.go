@@ -992,6 +992,7 @@ func (l *llGen) offerMoved(v llVal) {
 		l.store(v.t, p, v.v)
 	}
 	l.emit("call void @%s(ptr %s)", name, p)
+	l.g.offered++
 }
 
 // zeroInit stores t's default value at p: zero bits, or, where t holds a
@@ -2173,9 +2174,16 @@ func (l *llGen) stmt(s ast.Stmt) {
 	restore := l.dbgAt(s.Pos())
 	l.coverStmt(s)
 	l.pushTemps()
+	offered := l.g.offered
 	l.stmt0(s)
 	l.flushTemps()
 	l.popTemps()
+	if l.g.offered != offered && l.g.offerDepth == 0 && !l.fn.term {
+		// As the C backend's genStmt: a collection an offer asked for,
+		// its stores done (#1992).
+		l.declare("dx_cbox_poll", "declare void @dx_cbox_poll()")
+		l.emit("call void @dx_cbox_poll()")
+	}
 	restore()
 }
 

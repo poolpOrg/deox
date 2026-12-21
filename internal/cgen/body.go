@@ -755,9 +755,15 @@ func (g *Gen) genStmt(s ast.Stmt) {
 		g.fn.indent++
 	}
 	g.pushTemps()
+	offered := g.offered
 	g.genStmt0(s)
 	g.flushTemps()
 	g.popTemps()
+	if g.offered != offered && g.offerDepth == 0 {
+		// Its stores done, a collection an offer asked for may run now
+		// (dx_cbox_poll, #1992).
+		g.w("dx_cbox_poll();")
+	}
 	if block {
 		g.fn.indent--
 		g.w("}")
@@ -3175,6 +3181,7 @@ func (g *Gen) offerMoved(cv *cvar) {
 		v = "(*" + cv.name + ")"
 	}
 	g.w("%s(&%s, dx_cbox_offer, NULL);", g.traceFn(cv.typ), v)
+	g.offered++
 }
 
 func (g *Gen) genIdent(x *ast.Ident, consume bool) string {
