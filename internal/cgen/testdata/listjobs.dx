@@ -5,8 +5,8 @@
 // elements, and the box a local list held stayed. In the other order the
 // collection's white pass ran the ordinary job. Here: a cycle taken
 // whole; a local list and a local map of handles dropped; and a cycle
-// whose list also holds a box from outside it, which stays while held
-// and goes once its own handle does. Both backends give this output
+// whose list, and one whose map, also holds a box from outside it,
+// which stays while held and goes once its own handle does. Both backends give this output
 // (TestLLVMBackend).
 import "runtime"
 
@@ -49,6 +49,12 @@ fn outside(o: shared Tree) {
     t.kids.push(o)
 }
 
+fn outside_map(o: shared Tree) {
+    let t = tree("map holds outside")
+    t.kids.push(t.copy())
+    t.index["o"] = o
+}
+
 fn check(name: string, before: int) {
     runtime.collect_cycles()
     println(f"{name}: {runtime.live_boxes() - before} left")
@@ -67,5 +73,10 @@ fn main() {
     check("outside, held", before)
     drop(o)
     check("outside, dropped", before)
+    let om = tree("outside map")
+    outside_map(om.copy())
+    check("outside map, held", before)
+    drop(om)
+    check("outside map, dropped", before)
     println("end")
 }

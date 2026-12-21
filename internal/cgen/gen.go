@@ -1590,10 +1590,6 @@ func (g *Gen) boxDesc(elem types.Type) string {
 	}
 	name := g.uniqueName("dxd_" + g.mangle(elem))
 	g.helpers[key] = name
-	// The descriptor's drops are the ordinary ones and its shallow
-	// ones are made shallow by their helpers, whatever mode the drop
-	// that first reached it was in (#2022).
-	defer g.ordinary()()
 	box := g.boxName(elem)
 	fmt.Fprintf(&g.protos, "static const dx_box_desc %s;\n", name)
 	var sb strings.Builder
@@ -1835,7 +1831,6 @@ func (g *Gen) dropFn(t types.Type) string {
 	}
 	name := g.uniqueName("dxh_drop_" + g.mangle(t))
 	g.helpers[key] = name
-	defer g.ordinary()()
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
 	var sb strings.Builder
@@ -1857,11 +1852,6 @@ func (g *Gen) dropJob(key, base string, body func(sb *strings.Builder)) string {
 	}
 	name := g.uniqueName(base)
 	g.helpers[key] = name
-	if !strings.HasSuffix(key, ":shallow") {
-		// A job cached without its mode is made in the ordinary one
-		// (#2022): the collector's shallow jobs are keyed apart.
-		defer g.ordinary()()
-	}
 	fmt.Fprintf(&g.protos, "static void %s(void *obj, uintptr_t a, uintptr_t b);\n", name)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "static void %s(void *obj, uintptr_t a, uintptr_t b) {\n\t(void)a; (void)b;\n", name)
@@ -2227,7 +2217,6 @@ func (g *Gen) copyFn(t types.Type) string {
 	}
 	name := g.uniqueName("dxh_copy_" + g.mangle(t))
 	g.helpers[key] = name
-	defer g.ordinary()()
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static %s %s(%s const *v);\n", ct, name, ct)
 	var sb strings.Builder
@@ -2348,7 +2337,6 @@ func (g *Gen) listCloneFn(t *types.Named) string {
 	}
 	name := g.uniqueName("dxh_lclone_" + g.mangle(t))
 	g.helpers[key] = name
-	defer g.ordinary()()
 	ct := g.cType(t)
 	elem := t.Args[0]
 	et := g.cType(elem)
@@ -2383,7 +2371,6 @@ func (g *Gen) mapCloneFn(t *types.Named) string {
 	}
 	name := g.uniqueName("dxh_mclone_" + g.mangle(t))
 	g.helpers[key] = name
-	defer g.ordinary()()
 	ct := g.cType(t)
 	ent := ct + "_ent"
 	fmt.Fprintf(&g.protos, "static void %s(%s *m);\n", name, ct)
@@ -2493,7 +2480,6 @@ func (g *Gen) markFn(t types.Type, freeze bool) string {
 	}
 	name := g.uniqueName("dxh_" + kind + "_" + g.mangle(t))
 	g.helpers[key] = name
-	defer g.ordinary()()
 	ct := g.cType(t)
 	fmt.Fprintf(&g.protos, "static void %s(%s *v);\n", name, ct)
 	var sb strings.Builder
@@ -3961,8 +3947,13 @@ func (g *Gen) thunkC(name, args, call string, result types.Type, foreign bool, p
 // ordinary sets the generator to the ordinary drop, neither the
 // collector's shallow one nor a structural one, while a helper cached by
 // its type alone is made, and returns what puts the mode back: the body
-// is then the same whatever drop first reached it (#2022, values' review;
-// TestHelpersEitherOrder). A helper made in a mode keys it.
+// is then the same whatever drop first reached it (#2022, values'
+// review). A cell's helpers need it (TestHelpersEitherOrder fails for
+// cellmodes.dx without it); the other helpers cached by type that a
+// drop reaches are reached in a mode only for a type that cannot cycle,
+// whose body the mode does not change (dropFn, the box and the list and
+// map jobs, whose candidate cases are keyed by the mode), or only
+// through a cell's helpers (copy, the clones, share and freeze).
 func (g *Gen) ordinary() func() {
 	s, t := g.shallow, g.structuralTop
 	g.shallow, g.structuralTop = false, false

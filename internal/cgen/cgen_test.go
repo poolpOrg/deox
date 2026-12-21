@@ -1161,7 +1161,7 @@ func TestPrograms(t *testing.T) {
 			// outside box while main held it.
 			file:    "listjobs.dx",
 			dir:     "testdata",
-			wantOut: "drop tree cycle\ncycle: 0 left\ndrop tree local list\nlocal list: 0 left\ndrop tree local map\nlocal map: 0 left\ndrop tree holds outside\noutside, held: 1 left\ndrop tree outside\noutside, dropped: 0 left\nend\n",
+			wantOut: "drop tree cycle\ncycle: 0 left\ndrop tree local list\nlocal list: 0 left\ndrop tree local map\nlocal map: 0 left\ndrop tree holds outside\noutside, held: 1 left\ndrop tree outside\noutside, dropped: 0 left\ndrop tree map holds outside\noutside map, held: 1 left\ndrop tree outside map\noutside map, dropped: 0 left\nend\n",
 		},
 		{
 			// A cell's release and the collector's shallow one are
