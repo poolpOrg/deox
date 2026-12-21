@@ -452,6 +452,23 @@ func (l *llGen) subject(e ast.Expr, own bool) (ptr string, owned bool, t types.T
 		return l.exprBase(e), false, t
 	}
 	v := l.expr(e, nil)
+	if own && !isTrivial(t) && l.g.valueCopy(e) {
+		// A subject the checker copies (Info.ValueCopies), read through
+		// a shared T: List.get's Option of an element, say, whose payload
+		// borrows the list. The bindings own their parts of a copy of
+		// their own, as the C backend's genExpr makes it, and the
+		// temporary, if any, is dropped where it would be, owning its
+		// payload or not. Taken as the subject itself, the bindings were
+		// the list's element, which their drop freed and the box's drop
+		// freed again (#2013), and which the arm may let go of, its owner
+		// moved into a cycle a collection then frees (#2014). The copy is
+		// made whatever the temporary is: consume hands a temporary over
+		// uncopied, which is wrong where its payload borrows (the rename
+		// lane's form).
+		out := l.allocaFor(t, "vc")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(t), out, v.v)
+		return out, true, t
+	}
 	owned = !isTrivial(t) && !l.g.info.Borrowed[e]
 	if owned && v.tmp != nil {
 		v.tmp.live = false   // the bindings take the payloads
@@ -872,6 +889,13 @@ func (l *llGen) tryExpr(x *ast.TryExpr) llVal {
 			errT := l.g.subst(rt.Args[1])
 			fromT := l.g.subst(xt.Args[1])
 			src := l.gep(xv.v, lo.unionOff+lo.variants["Err"][0].off)
+			if !moved && !isTrivial(fromT) {
+				// A borrowed Result: its error stays with its owner, and
+				// what propagates is a copy of it (#2021).
+				cp := l.allocaFor(fromT, "errcp")
+				l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(fromT), cp, src)
+				src = cp
+			}
 			conv := l.g.info.Conversions[x]
 			switch {
 			case conv == nil || conv.Kind == checker.ConvNone:
@@ -2456,9 +2480,11 @@ func (l *llGen) tupleLit(x *ast.TupleLit, want types.Type) llVal {
 	tt := types.Underlying(t).(*types.Tuple)
 	lo := l.layoutOf(t)
 	p := l.allocaFor(t, "tup")
-	if l.g.info.Borrowed[x] {
+	if l.g.info.Borrowed[x] || l.g.info.TupleViews[x] {
 		// A match subject made of borrows: the bits of each element,
-		// which stays where it is and is dropped by its owner.
+		// which stays where it is and is dropped by its owner. One the
+		// checker copies, read through a shared T, is laid down so and
+		// then copied (subject's value copy), the copy owned (#2013).
 		for i, e := range x.Elems {
 			et := l.g.subst(tt.Elems[i])
 			v := l.coerceTo(l.expr(e, et), et, e)

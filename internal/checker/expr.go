@@ -4850,7 +4850,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 	generic := len(sig.TypeParams) > 0
 	ops := make([]*operand, len(params))
 	opChg := make([][2]int, len(params))
-	if generic && want != nil && sig.Result != nil {
+	if generic && want != nil && sig.Result != nil && !c.resultBoxedInto(sig, want, params, bound) {
 		types.Unify(sig.Result, want, binds)
 	}
 	unmatched := false
@@ -5545,6 +5545,69 @@ func (c *Checker) boundVar(e ast.Expr) *types.Var {
 	return v
 }
 
+// selfTyped reports whether e is a place rooted at a variable, whose
+// type does not depend on the type wanted of it: not None, a variant
+// or a function named alone, which take theirs from what is wanted.
+func (c *Checker) selfTyped(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	switch x := e.(type) {
+	case *ast.Ident:
+		if c.fn == nil || c.fn.scope == nil {
+			return false
+		}
+		_, ok := c.fn.scope.Lookup(x.Name).(*types.Var)
+		return ok
+	case *ast.SelectorExpr:
+		return c.selfTyped(x.X)
+	case *ast.IndexExpr:
+		return c.selfTyped(x.X)
+	}
+	return false
+}
+
+// resultBoxedInto reports whether a call's result, a bare type parameter,
+// goes where an interface is wanted: the result is boxed into the
+// interface, and the parameter is what the arguments say, not the
+// interface (#2029). Binding it from the wanted type first would make
+// first(cs), a List[Circle], a List[Named]. A parameter no argument
+// mentions is still bound from the wanted type.
+func (c *Checker) resultBoxedInto(sig *types.Signature, want types.Type, params []*types.Param, bound []ast.Expr) bool {
+	tp, ok := sig.Result.(*types.TypeParam)
+	if !ok {
+		return false
+	}
+	// Only where the arguments say what it is: each argument given to
+	// a parameter that mentions it is a place, a variable, a field or
+	// an element, whose type it has without a wanted one. An empty
+	// literal or a generic call types itself from what is wanted, so
+	// there the wanted type still binds it, as it did (#2031's review).
+	inArgs := false
+	for i, p := range params {
+		if !holdsParam(p.Type, tp) {
+			continue
+		}
+		if i >= len(bound) || !c.selfTyped(bound[i]) {
+			return false
+		}
+		inArgs = true
+	}
+	if !inArgs {
+		return false
+	}
+	n, ok := want.(*types.Named)
+	if !ok {
+		return false
+	}
+	it, ok := n.Underlying().(*types.Interface)
+	return ok && it.Marker == ""
+}
+
 func isMutHandle(t types.Type) bool {
 	r, ok := t.(*types.Ref)
 	return ok && r.Mut
@@ -6100,6 +6163,7 @@ func (c *Checker) tupleLit(e *ast.TupleLit, want types.Type) *operand {
 				c.checkHeldAcross(op, "an earlier element of the tuple", e.Elems[i+1:]...)
 			}
 			view := &operand{mode: value, typ: tt, pos: e.At, borrowed: true, roots: roots}
+			c.info.TupleViews[e] = true
 			for _, op := range ops {
 				// Every element is read: what binds the tuple holds
 				// the boxes each was read through.

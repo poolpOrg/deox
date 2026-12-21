@@ -434,6 +434,9 @@ func newGen(info *checker.Info) *Gen {
 			}
 		}
 	}
+	if helperOrder != 0 {
+		g.helpersFirst(helperOrder)
+	}
 	return g
 }
 
@@ -1983,7 +1986,14 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 	}
 	switch x := t.(type) {
 	case *cellT:
-		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "release"), path)
+		which := "release"
+		if g.shallow && g.canCycle(x.elem) {
+			// The collector's shallow drop leaves the candidate handles
+			// the cell's value holds to the collection: the cell's own
+			// shallow release (#2022, values' review).
+			which = "release_shallow"
+		}
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, which), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_drop(%s);\n", path)
 	case *types.Tuple:
@@ -2095,7 +2105,17 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				// items, the length and the capacity, so that lists of
 				// lists can defer it (dropJob).
 				et := g.cType(elem)
-				job := g.dropJob("dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem), func(jb *strings.Builder) {
+				key, base := "dropjob:list:"+g.typeKey(elem), "dxh_droplist_"+g.mangle(elem)
+				if g.shallow && g.canCycle(elem) {
+					// The collector's shallow drop leaves the candidate
+					// elements to the collection: a job of its own. One
+					// cached for either mode served the other, and an
+					// ordinary drop of a List[shared T] released none of
+					// its elements, or the white pass released one held
+					// from outside the cycle (#2022).
+					key, base = key+":shallow", base+"_shallow"
+				}
+				job := g.dropJob(key, base, func(jb *strings.Builder) {
 					fmt.Fprintf(jb, "\t%s *items = obj;\n\tfor (dx_size i = 0; i < (dx_size)a; i++) { %s }\n", et, g.dropStmt(elem, "items[i]"))
 					if types.StoresSecret(elem) {
 						// Its whole capacity: what pop and truncate left
@@ -2115,7 +2135,12 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				kt, vt := x.Args[0], x.Args[1]
 				secret := types.StoresSecret(vt) || types.StoresSecret(kt)
 				ent := g.cType(x) + "_ent"
-				job := g.dropJob("dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x), func(jb *strings.Builder) {
+				key, base := "dropjob:map:"+g.typeKey(x), "dxh_dropmap_"+g.mangle(x)
+				if g.shallow && (g.canCycle(kt) || g.canCycle(vt)) {
+					// As a List's (#2022).
+					key, base = key+":shallow", base+"_shallow"
+				}
+				job := g.dropJob(key, base, func(jb *strings.Builder) {
 					fmt.Fprintf(jb, "\t%s *ents = obj;\n\tuint8_t *used = (uint8_t *)b;\n", ent)
 					if !isTrivial(kt) || !isTrivial(vt) {
 						fmt.Fprintf(jb, "\tfor (dx_size i = 0; i < (dx_size)a; i++) { if (used[i]) { %s %s } }\n", g.dropStmt(kt, "ents[i].key"), g.dropStmt(vt, "ents[i].val"))
@@ -3980,4 +4005,82 @@ func (g *Gen) descInit(b string, t types.Type) string {
 		return ""
 	}
 	return fmt.Sprintf(" %s->desc = &%s;", b, g.boxDesc(t))
+}
+
+// ordinary sets the generator to the ordinary drop, neither the
+// collector's shallow one nor a structural one, while a helper cached by
+// its type alone is made, and returns what puts the mode back: the body
+// is then the same whatever drop first reached it (#2022, values'
+// review). A cell's helpers need it (TestHelpersEitherOrder fails for
+// cellmodes.dx without it); the other helpers cached by type that a
+// drop reaches are reached in a mode only for a type that cannot cycle,
+// whose body the mode does not change (dropFn, the box and the list and
+// map jobs, whose candidate cases are keyed by the mode), or only
+// through a cell's helpers (copy, the clones, share and freeze).
+func (g *Gen) ordinary() func() {
+	s, t := g.shallow, g.structuralTop
+	g.shallow, g.structuralTop = false, false
+	return func() { g.shallow, g.structuralTop = s, t }
+}
+
+// helperOrder is a test's (TestHelpersEitherOrder, #2022): 1 has newGen
+// make the collector's shallow drop of every cycle-candidate type the
+// program names before anything else, 2 its ordinary drop. A helper
+// cached without the mode it was made in then makes the program do
+// something else in one order than in the other.
+var helperOrder int
+
+// helpersFirst makes the drops of helperOrder for the program's
+// candidate types, in a fixed order.
+func (g *Gen) helpersFirst(order int) {
+	seen := map[string]bool{}
+	var ts []types.Type
+	for _, t := range g.info.Types {
+		if t == nil || mentionsTypeParam(t, map[types.Type]bool{}) || isTrivial(t) || !g.canCycle(t) {
+			continue
+		}
+		k := types.KeyString(t)
+		if !seen[k] {
+			seen[k] = true
+			ts = append(ts, t)
+		}
+	}
+	sort.Slice(ts, func(i, j int) bool { return types.KeyString(ts[i]) < types.KeyString(ts[j]) })
+	for _, t := range ts {
+		if order == 1 {
+			g.shallowDropStmt(t, "v")
+		} else {
+			g.dropStmt(t, "v")
+		}
+	}
+}
+
+// mentionsTypeParam reports whether t names a type parameter, which a
+// helper made outside an instance cannot lay out.
+func mentionsTypeParam(t types.Type, seen map[types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Ref:
+		return mentionsTypeParam(x.Elem, seen)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if mentionsTypeParam(e, seen) {
+				return true
+			}
+		}
+	case *types.Array:
+		return mentionsTypeParam(x.Elem, seen)
+	case *types.Named:
+		for _, a := range x.Args {
+			if mentionsTypeParam(a, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }

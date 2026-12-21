@@ -1,0 +1,204 @@
+// A value lent through a shared handle, taken apart by a pattern
+// (#2013). Read through the handle, the subject is copied, and the
+// bindings own their parts of the copy; the element itself stays the
+// list's, dropped once, by the box's drop. The LLVM backend bound a
+// call's subject (match, if let, while let over l.get(i)) to the lent
+// element itself and dropped it; both backends dropped a tuple subject
+// of such a borrow as if it owned it. Each shape prints, and the program
+// runs clean under AddressSanitizer on both backends; the same shapes on
+// a plain struct and a local list, no handle, beside them.
+
+struct Pair {
+    a: string
+    b: string
+}
+
+enum E {
+    A(string)
+    B
+}
+
+struct T {
+    name: string
+    items: List[string]
+    pair: Pair
+    e: E
+    r: Result[string, string]
+}
+
+fn (t: own T) drop() => println(f"drop {t.name}")
+
+fn mk(name: string) -> shared T {
+    return shared T{
+        name: name,
+        items: [
+            f"{name} first, a heap string long enough",
+            f"{name} second, a heap string long enough",
+        ],
+        pair: Pair{ a: f"{name} pair a, a heap string long enough", b: f"{name} pair b, a heap string long enough" },
+        e: E.A(f"{name} payload a, a heap string long enough"),
+        r: Ok(f"{name} result ok, a heap string long enough"),
+    }
+}
+
+fn match_get() {
+    let t = mk("match_get")
+    match t.items.get(1) {
+        Some(x) => println(f"read {x}")
+        None    => { }
+    }
+}
+
+fn if_let_get() {
+    let t = mk("if_let_get")
+    if let Some(x) = t.items.get(0) {
+        println(f"read {x}")
+    }
+}
+
+fn while_let_get() {
+    let t = mk("while_let_get")
+    let mut i = 0
+    while let Some(x) = t.items.get(i) {
+        println(f"read {x}")
+        i += 1
+    }
+}
+
+fn let_or_get() {
+    let t = mk("let_or_get")
+    let x = t.items.get(1) or return
+    println(f"read {x}")
+}
+
+fn tuple_subject() {
+    let t = mk("tuple_subject")
+    match (t.items.get(0), 1) {
+        (Some(x), _) => println(f"read {x}")
+        _            => { }
+    }
+}
+
+fn struct_field() {
+    let t = mk("struct_field")
+    match t.pair {
+        Pair{ a, b } => println(f"read {a} {b}")
+    }
+}
+
+fn enum_field() {
+    let t = mk("enum_field")
+    match t.e {
+        E.A(s) => println(f"read {s}")
+        E.B    => { }
+    }
+}
+
+fn result_field() {
+    let t = mk("result_field")
+    match t.r {
+        Ok(s)  => println(f"read {s}")
+        Err(e) => println(f"err {e}")
+    }
+}
+
+struct P {
+    items: List[string]
+}
+
+fn tuple_plain() {
+    let p = P{ items: [
+        f"{1} plain, a heap string long enough",
+        f"{2} plain, a heap string long enough",
+    ] }
+    match (p.items.get(0), 1) {
+        (Some(x), _) => println(f"read {x}")
+        _            => { }
+    }
+}
+
+fn tuple_local() {
+    let xs = [f"{1} local, a heap string long enough", f"{2} local, a heap string long enough"]
+    match (xs.get(0), 1) {
+        (Some(x), _) => println(f"read {x}")
+        _            => { }
+    }
+}
+
+// The list changes while the binding is bound: the binding is a copy,
+// and reads what it bound.
+fn changed_inside() {
+    let t = mk("changed_inside")
+    match (t.items.get(0), 1) {
+        (Some(x), _) => {
+            t.items.clear()
+            println(f"read {x} after the list was cleared")
+        }
+        _            => { }
+    }
+}
+
+// A call of the program's own as the subject (gpu's review): a lent
+// Option of an element and a lent element wrapped in Some, which are
+// copied as List.get's result is (main freed lent_opt's twice on LLVM),
+// and an owned Option from a method and from a function, which are not
+// copies and are dropped once.
+fn opt(xs: List[string]) -> Option[string] => xs.get(1)
+
+fn first(xs: List[string]) -> string => xs[0]
+
+fn (t: T) fresh() -> Option[string] => Some(f"fresh {t.name}, a heap string long enough")
+
+fn fresh_of(xs: List[string]) -> Option[string] {
+    return Some(f"{xs.len()} fresh, a heap string long enough")
+}
+
+fn lent_opt() {
+    let t = mk("lent_opt")
+    match opt(t.items) {
+        Some(x) => println(f"read {x}")
+        None    => { }
+    }
+}
+
+fn lent_some() {
+    let t = mk("lent_some")
+    match Some(first(t.items)) {
+        Some(x) => println(f"read {x}")
+        None    => { }
+    }
+}
+
+fn owned_method() {
+    let t = mk("owned_method")
+    match t.fresh() {
+        Some(x) => println(f"read {x}")
+        None    => { }
+    }
+}
+
+fn owned_fn() {
+    let t = mk("owned_fn")
+    if let Some(x) = fresh_of(t.items) {
+        println(f"read {x}")
+    }
+}
+
+fn main() {
+    match_get()
+    if_let_get()
+    while_let_get()
+    let_or_get()
+    tuple_subject()
+    struct_field()
+    enum_field()
+    result_field()
+    tuple_plain()
+    tuple_local()
+    changed_inside()
+    lent_opt()
+    lent_some()
+    owned_method()
+    owned_fn()
+    println("end")
+}

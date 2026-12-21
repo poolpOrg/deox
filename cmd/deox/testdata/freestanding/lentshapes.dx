@@ -1,0 +1,79 @@
+// Values taken from what they borrow, on a freestanding build, for the
+// checking host (free_test.go's "checked" case): a block whose value is
+// a borrow (#2020), ? on a borrowed Option and on a borrowed Result's
+// Err (#2021), a match over a lent call's result and a tuple subject
+// (#2013), a copy into a struct and a lent let, each with what it was
+// read from changed after. Before those fixes the checking host read
+// its fill in three of these lines on C and one on LLVM.
+
+struct T {
+    name: string
+    items: List[string]
+    o: Option[string]
+    r: Result[string, string]
+}
+
+fn first(xs: List[string]) -> string => xs[0]
+
+fn opt(xs: List[string]) -> Option[string] => xs.get(1)
+
+fn mk(n: int) -> T {
+    return T{
+        name: f"name {n}, a heap string long enough",
+        items: [f"first {n}, a heap string long enough", f"second {n}, a heap string long enough"],
+        o: Some(f"opt {n}, a heap string long enough"),
+        r: Err(f"err {n}, a heap string long enough"),
+    }
+}
+
+fn try_opt(t: mut T) -> Option[string] {
+    let x = t.o?
+    t.o = None
+    return Some(x)
+}
+
+fn try_res(t: T) -> Result[string, string] {
+    let x = t.r?
+    return Ok(x)
+}
+
+struct W {
+    v: string
+}
+
+fn main() {
+    let mut t = mk(1)
+    let a = { first(t.items) }
+    let b = { t.name }
+    t.items.clear()
+    t.items.push(f"refill, a heap string long enough")
+    t.name = f"replaced, a heap string long enough"
+    println(f"block {a} | {b}")
+
+    let mut u = mk(2)
+    let c = try_opt(&u) or "none"
+    println(f"try opt {c}")
+    match try_res(u) {
+        Ok(v)  => println(f"try ok {v}")
+        Err(e) => println(f"try err {e}")
+    }
+    match u.r {
+        Ok(v)  => println(f"still ok {v}")
+        Err(e) => println(f"still err {e}")
+    }
+
+    let mut v = mk(3)
+    match opt(v.items) {
+        Some(x) => println(f"match {x}")
+        None    => { }
+    }
+    match (v.items.get(0), 1) {
+        (Some(x), _) => println(f"tuple {x}")
+        _            => { }
+    }
+    let w = W{ v: { first(v.items) } }
+    let l = first(v.items)
+    v.items.clear()
+    println(f"kept {w.v} | {l}")
+    println("end")
+}

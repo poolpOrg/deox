@@ -1237,6 +1237,26 @@ static void dx_scan_child(dx_hdr *c, void *ctx) {
 	dx_scan(c, ctx);
 }
 
+/* The lists a collection works with, its members (dx_collect_white) and
+ * what a hold kept (dx_scan): the collecting thread's own (#2017), since
+ * tasks on several threads collect at once and the hosted collector
+ * takes no lock. A thread's, not a task's: a task's size is pinned
+ * (internal/testrun's dropdone/tasksize_test.dx, #1677), and the lists
+ * are used only from the start of a collection to the members' drops,
+ * which nothing in between suspends: the members' list is taken out
+ * before the first drop runs, and the held list is emptied before it.
+ * A freestanding build masks interrupts for a collection
+ * (DX_COLLECT_ENTER), and a page runs one thread: one of each there. */
+#ifdef DX_CELL_TLS
+#define DX_COLLECT_TLS DX_CELL_TLS
+#else
+#define DX_COLLECT_TLS
+#endif
+static DX_COLLECT_TLS dx_hdr **dx_held;
+static DX_COLLECT_TLS dx_size dx_nheld, dx_cheld;
+static DX_COLLECT_TLS dx_hdr **dx_white;
+static DX_COLLECT_TLS dx_size dx_nwhite, dx_cwhite;
+
 static void dx_scan(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_GRAY)) return;
 	if (h->count > 0) {
@@ -1250,17 +1270,17 @@ static void dx_scan(dx_hdr *h, dx_roots *t) {
 		 * a builtin's store with code after it (upsert's function) or a
 		 * generic method's, is garbage by its counts and still in use:
 		 * kept, with what it reaches, as if held from outside, and
-		 * listed in the task's roots (dx_roots.held) to be buffered
+		 * listed (dx_held) to be buffered
 		 * again once the collection is done, so that the next one,
 		 * after the hold, takes the cycle if nothing else holds it.
 		 * Unlisted, nothing might ever buffer it again: out of memory
 		 * here is a panic, as for the roots and the white list. */
-		if (t->nheld == t->cheld) {
-			t->cheld = t->cheld ? t->cheld * 2 : 16;
-			t->held = realloc(t->held, sizeof(dx_hdr *) * t->cheld);
-			if (t->held == NULL) dx_panic_cstr("out of memory");
+		if (dx_nheld == dx_cheld) {
+			dx_cheld = dx_cheld ? dx_cheld * 2 : 16;
+			dx_held = realloc(dx_held, sizeof(dx_hdr *) * dx_cheld);
+			if (dx_held == NULL) dx_panic_cstr("out of memory");
 		}
-		t->held[t->nheld++] = h;
+		dx_held[dx_nheld++] = h;
 		dx_scan_black(h);
 		return;
 	}
@@ -1269,9 +1289,8 @@ static void dx_scan(dx_hdr *h, dx_roots *t) {
 }
 
 /* White nodes are gathered first and freed afterwards, so that no trace
- * ever walks into memory a previous root already released. The list is
- * the task's own (dx_roots.white), as its roots are: tasks collect on
- * several threads at once (values' review of #2009). */
+ * ever walks into memory a previous root already released (dx_white,
+ * the collecting thread's own, #2017). */
 static void dx_collect_white(dx_hdr *h, dx_roots *t);
 static void dx_collect_white_child(dx_hdr *c, void *ctx) {
 	dx_collect_white(c, ctx);
@@ -1279,12 +1298,12 @@ static void dx_collect_white_child(dx_hdr *c, void *ctx) {
 static void dx_collect_white(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_WHITE) || (h->flags & DX_BUFFERED)) return;
 	h->flags &= ~DX_WHITE;
-	if (t->nwhite == t->cwhite) {
-		t->cwhite = t->cwhite ? t->cwhite * 2 : 64;
-		t->white = realloc(t->white, sizeof(dx_hdr *) * t->cwhite);
-		if (t->white == NULL) dx_panic_cstr("out of memory");
+	if (dx_nwhite == dx_cwhite) {
+		dx_cwhite = dx_cwhite ? dx_cwhite * 2 : 64;
+		dx_white = realloc(dx_white, sizeof(dx_hdr *) * dx_cwhite);
+		if (dx_white == NULL) dx_panic_cstr("out of memory");
 	}
-	t->white[t->nwhite++] = h;
+	dx_white[dx_nwhite++] = h;
 	dx_desc(h)->trace(h, dx_collect_white_child, t);
 }
 
@@ -1308,11 +1327,10 @@ static void dx_keep(dx_hdr *h) {
 }
 
 /* A freestanding runtime whose stacks an interrupt may switch runs a
- * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER), so
- * that a switch does not leave a context's collection half done; its
- * white and held lists are the context's own (dx_roots), as a task's
- * are. Elsewhere the collection is dx_collect_cycles itself, as it
- * always was. */
+ * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
+ * its white and held lists are one for the program (DX_COLLECT_TLS).
+ * Elsewhere the collection is dx_collect_cycles itself, as it always
+ * was. */
 #ifdef DX_COLLECT_ENTER
 static void dx_collect_cycles_masked(void);
 void dx_collect_cycles(void) {
@@ -1329,7 +1347,7 @@ DX_COLLECT_FN {
 	dx_roots *t = dx_current_roots();
 	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
-	t->nwhite = 0;
+	dx_nwhite = 0;
 	/* Mark: drop dead entries, trial-delete from the live ones. The roots
 	 * a decrement buffered come first and the ones a move offered after
 	 * them, each in the order buffered: a cycle's members are then found,
@@ -1361,26 +1379,30 @@ DX_COLLECT_FN {
 			free(off);
 		}
 	}
-	t->nheld = 0;
+	dx_nheld = 0;
 	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
 	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i], t);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);
 	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i], t);
 	/* The garbage is this collection's own list: what its destructors
 	 * do (release, buffer roots) cannot touch it. */
-	dx_hdr **w = t->white;
-	dx_size n = t->nwhite, cap = t->cwhite;
-	t->white = NULL, t->nwhite = 0, t->cwhite = 0;
+	dx_hdr **w = dx_white;
+	dx_size n = dx_nwhite;
+	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
 	t->nroots = 0;
 	t->pending = false;
 	/* What a hold kept, buffered again (dx_scan). */
-	for (dx_size i = 0; i < t->nheld; i++) {
-		dx_hdr *h = t->held[i];
+	for (dx_size i = 0; i < dx_nheld; i++) {
+		dx_hdr *h = dx_held[i];
 		if (h->flags & (DX_BUFFERED | DX_DEAD)) continue;
 		h->flags |= DX_BUFFERED;
 		dx_roots_push(t, h);
 	}
-	t->nheld = 0;
+	/* Freed, not kept for the next collection: a thread's static that
+	 * outlives its collection is lost, to LeakSanitizer too, when the
+	 * thread ends; one is made only where a hold kept a box. */
+	free(dx_held);
+	dx_held = NULL, dx_nheld = 0, dx_cheld = 0;
 	t->collecting = true;
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */
@@ -1427,11 +1449,9 @@ DX_COLLECT_FN {
 		freed++;
 	}
 	t->collecting = false;
-	if (t->white == NULL) {
-		t->white = w, t->cwhite = cap;
-	} else {
-		free(w);
-	}
+	/* The members' list is freed: kept for the next collection, a
+	 * thread's static would be lost when the thread ends (dx_held). */
+	free(w);
 	/* Adapt: a collection that found little raises the bar, one that
 	 * found much lowers it. */
 	if (freed * 4 < before) {

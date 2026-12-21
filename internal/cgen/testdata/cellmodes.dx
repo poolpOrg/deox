@@ -1,0 +1,54 @@
+// values' case for #2022 (review of #2033): a boxed field, Node.next, a
+// cell, whose value holds a candidate handle, dropped ordinarily and by
+// the collector's shallow drop. The cell's helpers were one for both
+// modes: the shallow drop of Holder released the handle its cell held,
+// and the collection freed outside while the block still held it (a
+// heap use after free on both backends). The cell has a shallow release
+// of its own now, and its ordinary helpers are made in the ordinary mode
+// whatever drop first reaches them.
+import "runtime"
+
+struct Tree {
+    name: string
+    kids: List[shared Tree]
+}
+
+fn (t: own Tree) drop() => println(f"drop {t.name}")
+
+struct Node {
+    h: Option[shared Tree]
+    next: Option[Node]
+}
+
+struct Holder {
+    n: Node
+    back: Option[shared Holder]
+}
+
+fn tree(name: string) -> shared Tree => shared Tree{ name: name, kids: [] }
+
+fn main() {
+    let before = runtime.live_boxes()
+    // A cycle through a box whose value holds a Node chain: the
+    // collector's shallow drop of Holder reaches the Node cell.
+    {
+        let outside = tree("outside")
+        let h = shared Holder{ n: Node{ h: None, next: Some(Node{ h: Some(outside.copy()), next: None }) }, back: None }
+        h.back = Some(h.copy())
+        drop(h)
+        runtime.collect_cycles()
+        println(f"outside still {outside.name}")
+    }
+    runtime.collect_cycles()
+    println(f"after cycle {runtime.live_boxes() - before}")
+    // An ordinary drop of a Node chain holding a handle.
+    {
+        let t = tree("local")
+        let n = Node{ h: None, next: Some(Node{ h: Some(t.copy()), next: None }) }
+        drop(t)
+        drop(n)
+    }
+    runtime.collect_cycles()
+    println(f"after local {runtime.live_boxes() - before}")
+    println("end")
+}
