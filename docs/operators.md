@@ -209,7 +209,7 @@ Why this is safe without new lifetimes:
 - Inside, the result must be reached from the receiver itself through
   fields and built-in indexing, as a returned slice must be from its
   parameter (§2.9): `return m.data[k]`, not a local.
-- Through a `ref mut` handle, `h[i, j] = x` is a `mut` call through the
+- Through a `shared` handle, `h[i, j] = x` is a `mut` call through the
   handle and takes its exclusivity flag, as any `mut` method does.
 
 The checks are the method's. §2.6's proofs leave out a check of the
@@ -378,7 +378,7 @@ Each step stands alone, with its own test:
    borrows of §2.9), a pointer in both backends. Test: assignment,
    compound assignment, `&m[i, j]` and a `mut` method through it; a
    `let` of it, two at once and a result not reached from the receiver
-   refused; through a `ref mut` handle. The prelude's `OrderedMap`
+   refused; through a `shared` handle. The prelude's `OrderedMap`
    gains `m[k]`, and SPEC §8.2 loses the sentence that says it cannot.
 
    *Done.* The parser reads `-> borrow mut E` (`ResultMut` in ast and
@@ -403,14 +403,14 @@ Each step stands alone, with its own test:
    place's address, and take the pointed-to place where the index is
    changed (`genPlace` in body.go; `place` in llvm.go), so `m[i, j] +=
    x` evaluates `x`, calls `index_mut` once and changes the place, and
-   through a `ref mut` handle the change takes the handle's
+   through a `shared` handle the change takes the handle's
    exclusivity flag. The prelude's `OrderedMap` gains `index` and
    `index_mut`: `m[k]` reads and changes the value of a key that is
    there, and panics on one that is not (`m[k] = v` does not insert,
    as a `Map`'s does). Tested by ok/operators.dx under both backends
    (assignment, a compound assignment whose right side prints before
    its indices, `&w[1, 0]`, a `List` element pushed to and replaced,
-   and a `ref mut` handle), err/operators.dx (a call by name, two at
+   and a `shared` handle), err/operators.dx (a call by name, two at
    once, a local returned, `-> borrow mut` elsewhere, `index_mut`
    without `index` or disagreeing with it, a change through `ref`),
    `TestContextualKeywords` in internal/parser, and

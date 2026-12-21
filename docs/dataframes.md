@@ -457,7 +457,7 @@ Each step stands alone, with its own test:
    null's slot holding zero, and `bool_at` and `str_at` read one value.
    Lending a slice of a shared buffer needed one change to the checker:
    a returned borrow may be reached through `ref` handles the source
-   parameter holds, not through a `ref mut` (SPEC §2.9). `format` is
+   parameter holds, not through a `shared` handle (SPEC §2.9). `format` is
    Polars's: the shape, the box with names, `---` and types over the
    rows, the five first and five last of more than ten rows with a
    `…` row between, `null`, a float always with a point (`1.0e300`),

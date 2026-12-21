@@ -1265,7 +1265,7 @@ and are listed in the open questions for the user's review.
     pipeline up and builds it on a miss, destroying what it built if a
     call fails; the descriptor pool, command pool and fence are still a
     dispatch's own. The core destroys the pipelines before the device.
-    A device stays in one task (a `ref mut`), so the map needs no lock.
+    A device stays in one task (a `shared` handle), so the map needs no lock.
 
     Tested by std/gpu's `a_device_keeps_the_pipelines_it_built`: a
     kernel run four times with different arguments builds its pipeline
