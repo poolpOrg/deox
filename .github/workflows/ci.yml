@@ -896,7 +896,10 @@ jobs:
       - uses: ./.github/actions/apt
         continue-on-error: true
         with:
-          name: driver
+          # arm64's list: the driver's, and amd64 as a cross target
+          # (#1954: its C toolchain and libgcc, x86-64 binutils for
+          # objcopy and nm, llvm for llvm-nm and llvm-objcopy).
+          name: driver-arm64
           packages: >-
             gcc clang lld gdb lldb valgrind musl-tools
             gcc-aarch64-linux-gnu libc6-dev-arm64-cross libgcc-13-dev-arm64-cross
@@ -908,6 +911,7 @@ jobs:
             clang-20 lld-20 libclang-rt-20-dev-wasm32
             webkit2gtk-driver xvfb
             libvulkan-dev mesa-vulkan-drivers spirv-tools python3-venv
+            gcc-x86-64-linux-gnu libc6-dev-amd64-cross libgcc-13-dev-amd64-cross binutils-x86-64-linux-gnu llvm
       # The wasi/wasm32 tests: the pinned wasmtime, WASI sysroot and
       # binaryen (.github/actions/wasm). node runs TestWeb, with and
       # without JavaScript Promise Integration.
