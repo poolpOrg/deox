@@ -159,3 +159,5 @@ fn refuses[T](r: T!, want: string) -> bool {
 fn verify_takes_the_same_time_whatever_the_password(pw: string) {
     discard verify(pw, "$2b$04$.m85mioIUQkBAe8v07xife5jGb0kEUnsohi4KxfRi7ojfFKEEAewK")
 }
+
+// probe, do not merge: #1912 in CI.
