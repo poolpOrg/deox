@@ -1,0 +1,46 @@
+// Cycles through an interface value (#2010), on a freestanding build,
+// for the checking host (free_test.go's "checked" case): the store of a
+// moved value of an interface that can cycle offers its box through the
+// table's trace slot, an indirect call, which passes dx_cbox_offer's
+// address; taken through the GOT, it left the object naming
+// _GLOBAL_OFFSET_TABLE_, which no host's link defines. The program has
+// no runtime.collect_cycles: it closes cycles until the collector's
+// threshold collects them, keeps a copy of every tenth value, and reads
+// them back, where a box freed too soon would read the host's fill.
+
+interface Named {
+    fn name() -> string
+}
+
+struct Holder {
+    item: Option[Named]
+}
+
+struct Back {
+    label: string
+    owner: Option[shared Holder]
+}
+
+fn (b: Back) name() -> string => b.label
+
+fn main() {
+    let mut kept: List[Named] = []
+    for i in 0..2000 {
+        let h = shared Holder{ item: None }
+        let n: Named = Back{ label: f"named {i}, a heap string long enough", owner: Some(h.copy()) }
+        if i % 10 == 0 {
+            kept.push(n.copy())
+        }
+        h.item = Some(n)
+    }
+    let mut ok = 0
+    let mut i = 0
+    for n in kept {
+        if n.name() == f"named {i * 10}, a heap string long enough" {
+            ok += 1
+        }
+        i += 1
+    }
+    println(f"kept {kept.len()}, read back {ok}")
+    println(f"first {kept[0].name()}")
+}

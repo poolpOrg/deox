@@ -1177,6 +1177,50 @@ func TestPrograms(t *testing.T) {
 			dir:     "testdata",
 			wantOut: "outside still outside\ndrop outside\nafter cycle 0\ndrop local\nafter local 0\nend\n",
 		},
+		{
+			// Cycles through an interface value (#2010): the box of a
+			// candidate concrete type is a candidate, traced and released
+			// through the method table, in a field closed by a store and
+			// by a move, in a List, a Map and a tuple, a generic
+			// implementation, a copy kept and dropped last, through as?,
+			// a copy in an escaping closure's environment, a box offered,
+			// taken back and ended by a method that takes its receiver, a
+			// boxed field's cell holding such a value shared by a copy
+			// with a cycle's member (#2036's fault through an interface),
+			// and a cycle through such a cell, which leaks if the cell is
+			// counted without the program's map. Before, no
+			// edge crossed the interface and every shape stayed. The 32
+			// boxes held to the end show an interface value's box, never
+			// counted in, counted out at its end; the last shape, a
+			// Greeter given as a Named, did not compile while a
+			// forwarding box took the candidate layout.
+			file:    "ifacecycles.dx",
+			dir:     "testdata",
+			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\ncalled captured\ndrop holder captured\ncaptured: 0 left\ntook taken\ndrop holder taken\ntaken: 0 left\ndrop ring\ncell kept in the cell\ncell shared: 0 left\ndrop ring\ncell cycle: 0 left\nend, ballast 32\n",
+		},
+		{
+			// Cycles through interface values in turn (asm's review of
+			// #2010): two interfaces, a List of one inside an Option, and
+			// the prelude's Error, collected; an error of such a type
+			// wrapped, whose cause's box lacked its descriptor (a SEGV in
+			// its drop under ASan); and last a cycle through a forwarding box,
+			// which is not (#2042): its count is recorded so that the fix
+			// changes it knowingly.
+			file:    "ifacechains.dx",
+			dir:     "testdata",
+			wantOut: "drop a two\ntwo interfaces: 0 left\ndrop b list\noption of list: 0 left\nplain 45\nplain: 0 left\ndrop eh error\nerror: 0 left\nwrapped: context: bad\ndrop eh wrapped\nwrapped: 0 left\nforwarded, not collected (#2042): 1 left\nend, ballast 16\n",
+		},
+		{
+			// Every kind of site that gives up a copy of an interface
+			// value's box, the last outside handle to its cycle (#2010,
+			// values' review): a local, a List's element, a struct's field,
+			// the unique helper of a mut call, a conversion back through
+			// another interface, and wrap's cause, whose plain decrement
+			// left the box out of the root buffer (1 left before).
+			file:    "ifacereleases.dx",
+			dir:     "testdata",
+			wantOut: "drop holder local\nlocal: 0 left\ndrop holder element\nelement: 0 left\ndrop holder field\nfield: 0 left\nbumped unique\ndrop holder unique\nunique: 0 left\ndrop holder converted\nconverted: 0 left\nwrapped: context: wrapped\ndrop holder wrapped\nwrapped: 0 left\nend, ballast 16\n",
+		},
 
 		{
 			// Cycles closed by a variable's last use moving a handle
@@ -2712,6 +2756,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/listjobs.dx", must: true},
 		{file: "testdata/cellmodes.dx", must: true},
 		{file: "testdata/cellnodes.dx", must: true},
+		{file: "testdata/ifacecycles.dx", must: true},
+		{file: "testdata/ifacechains.dx", must: true},
+		{file: "testdata/ifacereleases.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
