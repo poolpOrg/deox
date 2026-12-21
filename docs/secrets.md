@@ -481,17 +481,24 @@ zeros faster by 0.0282% ±0.0018% in ticks, the fixed pattern by
 (359.0) equal to 0.0002% and 0.0000%. That is one run, so there is no
 interval across runs, and its ticks' fraction cut is 0.0% in every
 class (the cycles' 10.1%), far from a tenth, so by the rule above it
-is to be read again. The same test, run on the early-exit `has_zero`
-it replaces, fails at once: all zeros 43% and the fixed pattern 30%
-faster, in 9,715 calls. Window 30's two failures are not counted here;
-they are to be read again, as said above. So, on this machine,
-all-zero data was faster in wall time with the same user-mode cycles
-and instructions in a multiply chain and in a fold with no multiply,
-and not stably in the curve tests themselves; the counters do not see
-the kernel's time or a cycle's length. The mechanism is not
-identified. Two candidates, neither tested: the core's clock or power
-varying with the data, and what memory and the caches do with all-zero
-data.
+is to be read again, as window 30's failures are; the cut is even
+across the classes, so it biases none of them. The same test, run on
+the early-exit `has_zero` it replaces, fails at once: all zeros 43%
+and the fixed pattern 30% faster, in 9,715 calls. Window 30's two
+failures are not counted here; they are to be read again, as said
+above. So, on this machine, all-zero data was faster in wall time with
+the same user-mode cycles and instructions in a multiply chain and in
+a fold with no multiply, and not stably in the curve tests themselves;
+the counters do not see the kernel's time or a cycle's length. The
+mechanism is not identified. Two candidates, both untested: the core's
+clock or power varying with the data, against which stands that the
+classes are interleaved call by call, about 20 ns a call, so it would
+need a cycle's length to differ between neighbouring calls, which no
+mechanism known to us does; and what memory and the caches do with
+all-zero data. Three null controls are written and not run: a constant
+input, a plain OR fold, and the same arithmetic on a byte that is
+never zero. They are what would separate the function's code from the
+harness's zero input.
 
 A failure against zeros alone is a failure: the code's time depends on
 an operand being zero, which is a time that depends on the value, and
