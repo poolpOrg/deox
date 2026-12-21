@@ -2421,11 +2421,13 @@ func (s *Scope) Names() map[string]Object { return s.names }
 // ---------------------------------------------------------------------------
 // Cycle capability (SPEC §2.4)
 
-// strongRefTargets collects the element types of every strong `ref mut`
+// strongRefTargets collects the element types of every counted box
 // reachable from t by value: through fields, payloads, tuples, arrays,
-// lists and maps, but not through another box, a channel,
-// a closure, or an interface. Only mutable boxes can close a cycle, since
-// an immutable one is complete before anything can point back at it.
+// lists and maps, but not through another box, a channel, a closure, or
+// an interface. Each target maps to whether some box that reaches it is
+// mutable, a `shared T`: only a mutable box can be pointed back at after
+// it is made, so a cycle needs one, but it may pass through an immutable
+// `ref T` too, by a `shared` handle the ref's T holds (#1978).
 func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
 	if t == nil || seen[t] {
 		return
@@ -2433,14 +2435,16 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
 	seen[t] = true
 	switch x := t.(type) {
 	case *Ref:
-		if !x.Mut {
-			return
-		}
 		if n, ok := x.Elem.(*Named); ok {
-			out[n.Origin()] = true
+			out[n.Origin()] = out[n.Origin()] || x.Mut
 		} else {
-			// A box of an unnamed type: look through it.
-			strongRefTargets(x.Elem, out, seen)
+			// A box of an unnamed type: look through it, its edges as
+			// mutable as its own box when it is a `shared`.
+			inner := map[*Named]bool{}
+			strongRefTargets(x.Elem, inner, seen)
+			for n, mut := range inner {
+				out[n] = out[n] || mut || x.Mut
+			}
 		}
 	case *Tuple:
 		for _, e := range x.Elems {
@@ -2469,13 +2473,15 @@ func strongRefTargets(t Type, out map[*Named]bool, seen map[Type]bool) {
 }
 
 // CanCycle reports whether a value of type t can be part of a reference
-// cycle: some type reachable from t through strong mutable boxes reaches
-// itself again.
+// cycle: from the boxes reachable from t, some box's type reaches itself
+// again through boxes at least one of which is mutable. A loop through
+// immutable `ref T` boxes alone cannot close, since each was complete
+// before anything could point at it; a loop with a `shared T` on it can,
+// whatever `ref T` boxes it passes through (#1978).
 func CanCycle(t Type) bool {
 	start := map[*Named]bool{}
 	strongRefTargets(t, start, map[Type]bool{})
-	// Explore the box graph from each starting target; a cycle exists if
-	// any node is reachable from itself.
+	// The box graph reachable from t, each edge marked mutable or not.
 	visited := map[*Named]bool{}
 	var stack []*Named
 	for n := range start {
@@ -2496,10 +2502,13 @@ func CanCycle(t Type) bool {
 			stack = append(stack, m)
 		}
 	}
-	// Floyd-Warshall-style closure is overkill; a DFS per node suffices.
-	for n := range visited {
-		if reaches(n, n, reach, map[*Named]bool{}) {
-			return true
+	// A cycle with a mutable edge on it: some mutable edge u -> v whose
+	// end reaches its start again, by edges of either kind.
+	for u := range visited {
+		for v, mut := range reach[u] {
+			if mut && (v == u || reaches(v, u, reach, map[*Named]bool{})) {
+				return true
+			}
 		}
 	}
 	return false

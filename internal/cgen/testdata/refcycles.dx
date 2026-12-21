@@ -1,0 +1,68 @@
+// A cycle through an immutable ref T, closed by a shared handle the
+// ref's T holds (#1978). A node points at a holder by `ref`, and the
+// holder at the node by `shared`. An environment's bindings are a chain
+// of `ref Binding`, and a function value bound in it holds the
+// environment: bench/lisp's shape, where every function defined in an
+// environment its closure keeps makes one. Counting alone keeps either
+// alive; runtime.collect_cycles() frees them, each destructor running
+// once, and live_boxes() comes back to where it was. Both backends give
+// this output (TestLLVMBackend).
+import "runtime"
+
+struct Node {
+    name: string
+    back: Option[ref Holder]
+}
+
+fn (n: own Node) drop() => println(f"drop node {n.name}")
+
+struct Holder {
+    name: string
+    node: shared Node
+}
+
+fn (h: own Holder) drop() => println(f"drop holder {h.name}")
+
+struct Env {
+    name: string
+    vars: Option[ref Binding]
+}
+
+fn (e: own Env) drop() => println(f"drop env {e.name}")
+
+struct Binding {
+    name: string
+    value: ref Value
+    next: Option[ref Binding]
+}
+
+fn (b: own Binding) drop() => println(f"drop binding {b.name}")
+
+enum Value {
+    Num(int)
+    Lambda(env: shared Env)
+}
+
+fn through_ref() {
+    let a = shared Node{ name: "a", back: None }
+    let h = ref Holder{ name: "h", node: a }
+    a.back = Some(h)
+    println("node and holder")
+}
+
+fn environment() {
+    let e = shared Env{ name: "global", vars: None }
+    let f = ref Value.Lambda(env: e)
+    e.vars = Some(ref Binding{ name: "f", value: f, next: None })
+    println("a function bound in its own environment")
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    through_ref()
+    environment()
+    println(f"alive before the collection: {runtime.live_boxes() - before}")
+    runtime.collect_cycles()
+    println(f"alive after: {runtime.live_boxes() - before}")
+    println("end")
+}

@@ -1137,6 +1137,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "docs is in root, root has 1\nring of three\n2 observers\nalive before the collection: 8\ndrop folder root\ndrop folder docs\ndrop link a\ndrop link c\ndrop link b\ndrop subject s\ndrop observer o0\ndrop observer o1\nalive after: 0\nend\n",
 		},
 		{
+			// A cycle through an immutable ref T, closed by a shared
+			// handle its T holds (#1978): a node and its holder, and a
+			// function bound in its own environment, bench/lisp's shape.
+			// Without the collector looking through the ref, five boxes
+			// stayed alive.
+			file:    "refcycles.dx",
+			dir:     "testdata",
+			wantOut: "node and holder\na function bound in its own environment\nalive before the collection: 5\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\nalive after: 0\nend\n",
+		},
+		{
 			// A shared T copied where it is taken, as a value is (#608
 			// step 12, part 2): a let, a field, elements, a return, a
 			// capture, an argument kept, a loop, a struct holding one;
@@ -2577,6 +2587,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedbind.dx", must: true},
 		{file: "testdata/sharedbindxl.dx", must: true},
 		{file: "testdata/sharedcycles.dx", must: true},
+		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
