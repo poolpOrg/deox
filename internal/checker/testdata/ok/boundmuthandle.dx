@@ -34,7 +34,7 @@ struct Res {
     n: int
 }
 
-fn (r: own Res) drop() {}
+fn (r: own Res) drop() { }
 
 fn (r: Res) use() -> int {
     let n = r.n

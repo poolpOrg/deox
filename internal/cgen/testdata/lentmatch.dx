@@ -28,19 +28,24 @@ struct T {
 
 fn (t: own T) drop() => println(f"drop {t.name}")
 
-fn mk(name: string) -> shared T => shared T{
-    name: name,
-    items: [f"{name} first, a heap string long enough", f"{name} second, a heap string long enough"],
-    pair: Pair{ a: f"{name} pair a, a heap string long enough", b: f"{name} pair b, a heap string long enough" },
-    e: E.A(f"{name} payload a, a heap string long enough"),
-    r: Ok(f"{name} result ok, a heap string long enough"),
+fn mk(name: string) -> shared T {
+    return shared T{
+        name: name,
+        items: [
+            f"{name} first, a heap string long enough",
+            f"{name} second, a heap string long enough",
+        ],
+        pair: Pair{ a: f"{name} pair a, a heap string long enough", b: f"{name} pair b, a heap string long enough" },
+        e: E.A(f"{name} payload a, a heap string long enough"),
+        r: Ok(f"{name} result ok, a heap string long enough"),
+    }
 }
 
 fn match_get() {
     let t = mk("match_get")
     match t.items.get(1) {
-        Some(x) => { println(f"read {x}") }
-        None => {}
+        Some(x) => println(f"read {x}")
+        None    => { }
     }
 }
 
@@ -69,31 +74,31 @@ fn let_or_get() {
 fn tuple_subject() {
     let t = mk("tuple_subject")
     match (t.items.get(0), 1) {
-        (Some(x), _) => { println(f"read {x}") }
-        _ => {}
+        (Some(x), _) => println(f"read {x}")
+        _            => { }
     }
 }
 
 fn struct_field() {
     let t = mk("struct_field")
     match t.pair {
-        Pair{ a, b } => { println(f"read {a} {b}") }
+        Pair{ a, b } => println(f"read {a} {b}")
     }
 }
 
 fn enum_field() {
     let t = mk("enum_field")
     match t.e {
-        E.A(s) => { println(f"read {s}") }
-        E.B => {}
+        E.A(s) => println(f"read {s}")
+        E.B    => { }
     }
 }
 
 fn result_field() {
     let t = mk("result_field")
     match t.r {
-        Ok(s) => { println(f"read {s}") }
-        Err(e) => { println(f"err {e}") }
+        Ok(s)  => println(f"read {s}")
+        Err(e) => println(f"err {e}")
     }
 }
 
@@ -102,18 +107,21 @@ struct P {
 }
 
 fn tuple_plain() {
-    let p = P{ items: [f"{1} plain, a heap string long enough", f"{2} plain, a heap string long enough"] }
+    let p = P{ items: [
+        f"{1} plain, a heap string long enough",
+        f"{2} plain, a heap string long enough",
+    ] }
     match (p.items.get(0), 1) {
-        (Some(x), _) => { println(f"read {x}") }
-        _ => {}
+        (Some(x), _) => println(f"read {x}")
+        _            => { }
     }
 }
 
 fn tuple_local() {
     let xs = [f"{1} local, a heap string long enough", f"{2} local, a heap string long enough"]
     match (xs.get(0), 1) {
-        (Some(x), _) => { println(f"read {x}") }
-        _ => {}
+        (Some(x), _) => println(f"read {x}")
+        _            => { }
     }
 }
 
@@ -126,7 +134,7 @@ fn changed_inside() {
             t.items.clear()
             println(f"read {x} after the list was cleared")
         }
-        _ => {}
+        _            => { }
     }
 }
 
@@ -137,35 +145,35 @@ fn changed_inside() {
 // copies and are dropped once.
 fn opt(xs: List[string]) -> Option[string] => xs.get(1)
 
-fn first(xs: List[string]) -> string {
-    return xs[0]
-}
+fn first(xs: List[string]) -> string => xs[0]
 
 fn (t: T) fresh() -> Option[string] => Some(f"fresh {t.name}, a heap string long enough")
 
-fn fresh_of(xs: List[string]) -> Option[string] => Some(f"{xs.len()} fresh, a heap string long enough")
+fn fresh_of(xs: List[string]) -> Option[string] {
+    return Some(f"{xs.len()} fresh, a heap string long enough")
+}
 
 fn lent_opt() {
     let t = mk("lent_opt")
     match opt(t.items) {
-        Some(x) => { println(f"read {x}") }
-        None => {}
+        Some(x) => println(f"read {x}")
+        None    => { }
     }
 }
 
 fn lent_some() {
     let t = mk("lent_some")
     match Some(first(t.items)) {
-        Some(x) => { println(f"read {x}") }
-        None => {}
+        Some(x) => println(f"read {x}")
+        None    => { }
     }
 }
 
 fn owned_method() {
     let t = mk("owned_method")
     match t.fresh() {
-        Some(x) => { println(f"read {x}") }
-        None => {}
+        Some(x) => println(f"read {x}")
+        None    => { }
     }
 }
 
