@@ -197,7 +197,7 @@ fi
 td_check() {
 	local want=$1 fn=$2 got
 	shift 2
-	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
+	# shellcheck disable=SC2034,SC2317 # changed is read by the functions eval'd from ci-quick.sh; the stub is called through $fn
 	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^runtime_edited()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited_testrun() { runtime_edited internal/testrun; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
