@@ -331,8 +331,10 @@ fn f(s: Secret[u64]) {
 
 // Which asm function is the standard library's, and so no crossing, is
 // decided by where its file lies, under the library's root: a path
-// beside it that starts the same is not under it (#1793).
-func TestUnderStdRoot(t *testing.T) {
+// beside it that starts the same is not under it (#1793). Links are
+// resolved: a root reached through a link is the root, and a link
+// inside it that leads out leads out (asm's review of #1902).
+func TestUnderStd(t *testing.T) {
 	t.Parallel()
 	c := newChecker(Config{StdRoot: stdRoot})
 	for file, want := range map[string]bool{
@@ -342,8 +344,38 @@ func TestUnderStdRoot(t *testing.T) {
 		filepath.Join(t.TempDir(), "kern.dx"):                            false,
 		"":                                                               false,
 	} {
-		if got := c.underStdRoot(file); got != want {
-			t.Errorf("underStdRoot(%q) = %v, want %v", file, got, want)
+		if got := c.underStd(file); got != want {
+			t.Errorf("underStd(%q) = %v, want %v", file, got, want)
+		}
+	}
+
+	// A root of its own, reached through a link, with a link inside it
+	// that leads out.
+	root, out, links := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, f := range []string{filepath.Join(root, "a.dx"), filepath.Join(out, "b.dx")} {
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := filepath.Join(links, "std")
+	if err := os.Symlink(root, linked); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	if err := os.Symlink(out, filepath.Join(root, "out")); err != nil {
+		t.Fatal(err)
+	}
+	for _, cfgRoot := range []string{root, linked} {
+		c := newChecker(Config{StdRoot: cfgRoot})
+		for file, want := range map[string]bool{
+			filepath.Join(root, "a.dx"):          true,
+			filepath.Join(linked, "a.dx"):        true,
+			filepath.Join(root, "out", "b.dx"):   false,
+			filepath.Join(linked, "out", "b.dx"): false,
+			filepath.Join(out, "b.dx"):           false,
+		} {
+			if got := c.underStd(file); got != want {
+				t.Errorf("root %s: underStd(%q) = %v, want %v", cfgRoot, file, got, want)
+			}
 		}
 	}
 }

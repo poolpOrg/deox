@@ -639,21 +639,51 @@ func (c *Checker) allowedInternal(path, importer string) bool {
 // program's own package may have a path that looks like one.
 func (c *Checker) inStd(path string) bool {
 	p := c.pkgs[path]
-	if p == nil || c.cfg.StdRoot == "" {
+	if p == nil {
 		return false
 	}
-	// Both absolute: Rel cannot relate an absolute directory to a
-	// relative root, which is how a test names the library.
-	root, err := filepath.Abs(c.cfg.StdRoot)
-	if err != nil {
+	return c.underStd(p.Dir)
+}
+
+// underStd reports whether a file or a directory lies under the
+// standard library's root, both read with their symbolic links
+// resolved: a library reached through a link (an installed root that
+// links to the tree, a build directory) is the library still, and a
+// link inside it that leads out is not (asm's review of #1902). Both
+// are made absolute first, as Rel cannot relate an absolute path to a
+// relative root, which is how a test names the library. A path that
+// does not exist on disk, a source given in memory, is read as it is
+// written.
+func (c *Checker) underStd(path string) bool {
+	if c.cfg.StdRoot == "" || path == "" {
 		return false
 	}
-	dir, err := filepath.Abs(p.Dir)
-	if err != nil {
+	if c.stdRootReal == "" {
+		c.stdRootReal = realPath(c.cfg.StdRoot)
+	}
+	if c.stdRootReal == "" {
 		return false
 	}
-	rel, err := filepath.Rel(root, dir)
+	f := realPath(path)
+	if f == "" {
+		return false
+	}
+	rel, err := filepath.Rel(c.stdRootReal, f)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// realPath is path made absolute with its symbolic links resolved, or
+// absolute as written where it cannot be resolved (it does not exist);
+// "" where it cannot be made absolute.
+func realPath(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
 }
 
 // fileSelected applies the file-name suffix rules of SPEC §8.5 for the

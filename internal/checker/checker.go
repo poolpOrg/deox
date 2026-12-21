@@ -107,6 +107,9 @@ type Config struct {
 
 // Checker holds the state of one check run.
 type Checker struct {
+	// stdRootReal is cfg.StdRoot made absolute with its links resolved,
+	// read once (underStd).
+	stdRootReal string
 	// declFiles is the file of each package-level name, which a
 	// second declaration in the package names (#1863).
 	declFiles map[types.Object]string

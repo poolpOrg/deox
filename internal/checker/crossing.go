@@ -2,8 +2,6 @@ package checker
 
 import (
 	"fmt"
-	"path/filepath"
-	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -58,25 +56,7 @@ func (c *Checker) crossingDecl(d *ast.FuncDecl) bool {
 	if d.Extern != "c" {
 		return false
 	}
-	return d.Asm == nil || !c.underStdRoot(c.file)
-}
-
-// underStdRoot reports whether a file lies under the standard library's
-// root, as inStd decides it for a package.
-func (c *Checker) underStdRoot(file string) bool {
-	if c.cfg.StdRoot == "" || file == "" {
-		return false
-	}
-	root, err := filepath.Abs(c.cfg.StdRoot)
-	if err != nil {
-		return false
-	}
-	f, err := filepath.Abs(file)
-	if err != nil {
-		return false
-	}
-	rel, err := filepath.Rel(root, f)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return d.Asm == nil || !c.underStd(c.file)
 }
 
 // secretTypeText is the X of `Secret[X]` written at off in the current
