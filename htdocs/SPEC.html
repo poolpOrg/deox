@@ -6400,7 +6400,12 @@ interface's method declares an effect, <code>@realtime fn run(...)</code>, the
 drop keeps it, or
 the type is not used as the interface. The same holds for a function
 an interface asks of <code>Self</code>. The reverse does not fit: an interface that lends a value
-is not met by a method that keeps it. A method that
+is not met by a method that keeps it. A handle, <code>shared T</code> or <code>ref
+T</code>, satisfies an interface through the methods of <code>T</code> it can call on
+the object behind it: not through one that consumes its receiver,
+which would move the object out of its box, nor through a <code>mut</code> one on
+a <code>ref T</code>, whose object never changes; a direct call through the
+handle is refused the same way (#2012). A method that
 is not <code>pub</code> belongs to its package: it satisfies interfaces declared
 in that package and no other, so that a private method cannot be
 called from outside through an interface.</p>
