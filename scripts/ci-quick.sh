@@ -470,11 +470,12 @@ wasm = [st["with"]["packages"].split() for st in jobs.get("wasm-pr", {}).get("st
 if wasm and wasm[0] != want["driver"]:
     print("ci.yml: wasm-pr's apt list 'driver' is not the driver's: copy it from there", file=sys.stderr)
     bad.append("wasm-pr")
-# backends-arm64 installs the C half's list, as the backends job does.
-barm = [i for i in jobs.get("backends-arm64", {}).get("strategy", {}).get("matrix", {}).get("include", []) if i.get("half") == "c"]
-if barm and barm[0]["packages"].split() != want["backends-c"]:
-    print("ci.yml: backends-arm64's packages are not the backends job's C half's: copy them from there", file=sys.stderr)
-    bad.append("backends-arm64")
+# backends-arm64's halves install the backends job's lists, half by half.
+amd = {i["half"]: i["packages"].split() for i in jobs["backends"]["strategy"]["matrix"]["include"]}
+for i in jobs.get("backends-arm64", {}).get("strategy", {}).get("matrix", {}).get("include", []):
+    if i["packages"].split() != amd.get(i["half"]):
+        print(f"ci.yml: backends-arm64's {i['half']} half's packages are not the backends job's: copy them from there", file=sys.stderr)
+        bad.append("backends-arm64")
 # quick-arm64 installs main's arm64 job's list (linux-arm64's 'fast').
 arm = [st["with"]["packages"].split() for st in jobs.get("quick-arm64", {}).get("steps", [])
        if "actions/apt" in st.get("uses", "") and st["with"].get("name") == "fast"]

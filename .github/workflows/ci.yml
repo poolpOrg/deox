@@ -1048,8 +1048,9 @@ jobs:
   # apt list and skips are the amd64 job's: on this runner none is
   # refused, and the clang-as-cc leg passes too (run 50744778239, main
   # at 53d4155cf: 956 s). On main, a merge group and by hand, as the
-  # backends job; not on a pull request. The LLVM half (TestLLVMBackend),
-  # cmd/deox and tools/frontend have not run on an arm64 host yet.
+  # backends job; not on a pull request. The LLVM half as well, first
+  # green there in run 50747570112 (781 s, no skip). cmd/deox and
+  # tools/frontend have not run on an arm64 host yet.
   backends-arm64:
     name: test ./internal/cgen (${{ matrix.half }}, arm64)
     needs: changes
@@ -1078,6 +1079,11 @@ jobs:
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
               libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
               libgtk-4-dev xvfb xauth
+          # The LLVM half, as the backends job's: TestLLVMBackend, std's
+          # tests and every example and tutorial program by the LLVM
+          # backend, with the libraries the programs link.
+          - half: llvm
+            packages: gcc clang git libssl-dev libsqlite3-dev python3 tzdata libvulkan-dev libasound2-dev mesa-vulkan-drivers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1087,7 +1093,7 @@ jobs:
           name: backends
       - uses: ./.github/actions/apt
         with:
-          name: backends-${{ matrix.half == 'asan' && 'c' || matrix.half }}
+          name: backends-${{ matrix.half }}
           packages: ${{ matrix.packages }}
       - name: Restore the Python modules
         if: matrix.half == 'c'
