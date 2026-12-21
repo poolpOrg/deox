@@ -162,10 +162,10 @@ func GrantErrors(info *Info, mod *Module, stdRoot string) []*Error {
 type granter struct {
 	info *Info
 	mod  *Module
-	std  *Checker // for dirInStd
+	std  *Checker // for underStd
 }
 
-func (g *granter) inStd(p *types.Package) bool { return p != nil && g.std.dirInStd(p.Dir) }
+func (g *granter) inStd(p *types.Package) bool { return p != nil && g.std.underStd(p.Dir) }
 
 // exit is where code of one package names what brings a capability: a
 // function outside the package, or a site of its own.

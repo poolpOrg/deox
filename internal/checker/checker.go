@@ -513,12 +513,10 @@ func (c *Checker) checkEntry(dir string, files []*ast.File) {
 			}
 		}
 	}
-	if std, err := filepath.Abs(c.cfg.StdRoot); err == nil {
-		// A standard package under test keeps its import path, so a
-		// package it pulls in that imports it back shares its types.
-		if rel, err := filepath.Rel(std, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			path = filepath.ToSlash(rel)
-		}
+	// A standard package under test keeps its import path, so a
+	// package it pulls in that imports it back shares its types.
+	if rel, ok := c.stdRel(dir); ok && rel != "." {
+		path = filepath.ToSlash(rel)
 	}
 	p := &pkg{Package: &types.Package{Path: path, Name: filepath.Base(dir), Dir: dir, IsMain: true}}
 	p.Scope = types.NewScope(c.universe)

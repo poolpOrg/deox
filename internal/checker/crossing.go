@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/poolpOrg/deox/internal/ast"
 	"github.com/poolpOrg/deox/internal/token"
@@ -56,7 +57,10 @@ func (c *Checker) crossingDecl(d *ast.FuncDecl) bool {
 	if d.Extern != "c" {
 		return false
 	}
-	return d.Asm == nil || !c.underStd(c.file)
+	// The file's directory, as a package's is read: a file linked into
+	// a tree of its own (a test's std whose files are the real ones) is
+	// that tree's.
+	return d.Asm == nil || !c.underStd(filepath.Dir(c.file))
 }
 
 // secretTypeText is the X of `Secret[X]` written at off in the current

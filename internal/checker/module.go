@@ -655,21 +655,34 @@ func (c *Checker) inStd(path string) bool {
 // does not exist on disk, a source given in memory, is resolved as far
 // as it exists (realPath).
 func (c *Checker) underStd(path string) bool {
+	_, ok := c.stdRel(path)
+	return ok
+}
+
+// stdRel is path relative to the standard library's root, "." for the
+// root itself, as underStd reads both, and whether it lies there: one
+// decision for a package (inStd), a file (the asm crossing rule), the
+// @builtin and capability rules, and the import path of a standard
+// package under test (checkEntry).
+func (c *Checker) stdRel(path string) (string, bool) {
 	if c.cfg.StdRoot == "" || path == "" {
-		return false
+		return "", false
 	}
 	if c.stdRootReal == "" {
 		c.stdRootReal = realPath(c.cfg.StdRoot)
 	}
 	if c.stdRootReal == "" {
-		return false
+		return "", false
 	}
 	f := realPath(path)
 	if f == "" {
-		return false
+		return "", false
 	}
 	rel, err := filepath.Rel(c.stdRootReal, f)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }
 
 // realPath is path made absolute with its symbolic links resolved: of
