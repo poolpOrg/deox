@@ -90,7 +90,7 @@ status=0
 # times are weighed: internal/checker's TestStdSortsForNone (94 s
 # -short on a workstation) and TestRecheckRecordsTheSame (the slow
 # list's, 401 s of work).
-data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr
+data_reads='^std/.+\.dx$ ./internal/checker TestStdCaps|TestStdRootsClassified|TestStdChecksForEveryTarget|TestStdInternal|TestUnderStd|TestCtInstr|TestStdSortsForNone
 ^std/.+\.dx$ ./internal/doc TestStd|TestCtCoverage|TestCtPackageCoverage|TestCtGraph|TestDocKeepsOnce|TestDocUses|TestSecretResultSignature|TestDocAsks|TestDocKeeps|TestDocLies|TestDocLentBuiltins
 ^std/.+\.dx$ ./internal/tutorial TestReferenceLibrary
 ^std/.+\.dx$ ./internal/refeval TestTasks|TestSolutions
