@@ -11,8 +11,15 @@ docs/web-event-loop.md.
 `deox web -o site PATH` builds the program for `wasi/wasm32` and writes
 a directory any static server can serve:
 
-- `app.wasm`, the program;
-- `deox_host.js`, which runs it in a page;
+- `app.wasm` and `app.jspi.wasm`, the program twice, of which a
+  browser loads one (below); `-asyncify` or `-jspi` writes one alone,
+  as `app.wasm`;
+- `deox_host.js`, which runs it in a page, with only the WASI functions
+  the program's modules import; `-g` and `-test` write the whole host,
+  to be read and for the tests' runner. A WASI function the host has
+  none of (`fd_allocate`, `fd_fdstat_set_rights`, `fd_renumber`,
+  `proc_raise` and the four `sock_` ones) is ENOSYS at its call, in
+  either host;
 - `index.html`, a page that does, shows what the program prints, and
   passes `?arg=X` as its arguments;
 - `js/`, the JavaScript the program calls, the standard library's and
@@ -23,10 +30,13 @@ page cannot load a module from a `file://` address. A wait (a sleep, an
 event, a fetch) parks its task and returns to the browser's event loop:
 the page goes on.
 
-**What a page weighs.** The page of std/ui's benchmark is 120,118
-bytes gzipped, against 8,180 for the same page in Preact (CI's run of
-main on 2026-12-08), and each child component's message type adds
-about 10 to 15 KB gzipped. Most of it is the program's and std/ui's
+**What a page weighs.** The page of std/ui's benchmark, as a browser
+downloads it (each file gzipped on its own, summed: `index.html`,
+`deox_host.js`, `js/` and the one module it loads; TestWebPageBudget),
+is XXX-ASYNCIFY bytes with `app.wasm` and XXX-JSPI with `app.jspi.wasm`
+(CI's run of XXX-COMMIT on XXX-DATE), against 8,180 for the same page in
+Preact (2026-12-08). Each child component's message type adds about
+10 to 15 KB gzipped. Most of it is the program's and std/ui's
 own code, not the runtime; docs/web-page-size.md has the breakdown.
 
 **Two modules, the lighter one for browsers with JSPI.** `deox web`

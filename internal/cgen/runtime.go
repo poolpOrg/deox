@@ -179,6 +179,45 @@ func jspiParts(src string, jspi bool) string {
 	return out.String()
 }
 
+// HostWASINames returns the WASI functions the web host defines, in the
+// order deox_host.js has them: each entry of its wasi object follows a
+// "// wasi NAME" line. A module's import of any other is ENOSYS.
+func HostWASINames() []string {
+	var names []string
+	for _, line := range strings.Split(WebHost(), "\n") {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "// wasi "); ok && name != "}" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// WebHostOnly returns host, one of WebHostFor's or WebHostBoth's, with
+// only the WASI functions in keep: a page's host need not carry the
+// file system calls its program never makes (docs/web-page-size.md).
+// The marking lines go too. The import loop binds what it finds and
+// answers ENOSYS for the rest, so a function left out that a module
+// imports would be ENOSYS at its call; deox web checks the modules'
+// imports against keep before writing the page.
+func WebHostOnly(host string, keep []string) string {
+	kept := make(map[string]bool, len(keep))
+	for _, name := range keep {
+		kept[name] = true
+	}
+	var out strings.Builder
+	in := true
+	for _, line := range strings.SplitAfter(host, "\n") {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "// wasi "); ok {
+			in = name == "}" || kept[name]
+			continue
+		}
+		if in {
+			out.WriteString(line)
+		}
+	}
+	return out.String()
+}
+
 // WebTests returns the JavaScript that runs a package's tests, built by
 // `deox web -test`, in a page or in node (runtime/deox_test.js): each in
 // a fresh instance of the module, reported as `deox test` reports them.

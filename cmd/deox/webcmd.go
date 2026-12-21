@@ -159,6 +159,26 @@ func webCommand(args []string, stdout, stderr io.Writer) int {
 	if both {
 		host = cgen.WebHostBoth()
 	}
+	// The page's host has only the WASI functions its modules import:
+	// a page never makes the file system calls (docs/web-page-size.md).
+	// -g's host stays whole, to be read, and -test's, whose runner
+	// is the same for every package.
+	if !debug && !tests {
+		modules := []string{module}
+		if both {
+			modules = append(modules, filepath.Join(dir, "app.jspi.wasm"))
+		}
+		imported, err := pageWASI(modules)
+		if err != nil {
+			fmt.Fprintf(stderr, "deox web: %v\n", err)
+			return 1
+		}
+		host = cgen.WebHostOnly(host, keptWASI(imported))
+		if lost := trimLost(host, imported); len(lost) > 0 {
+			fmt.Fprintf(stderr, "deox web: the page's host lost WASI functions its modules import and the whole host defines: %s (a bug in deox web's cut of deox_host.js, cgen.WebHostOnly)\n", strings.Join(lost, ", "))
+			return 1
+		}
+	}
 	if !debug {
 		host, runner = jsstrip.Strip(host), jsstrip.Strip(runner)
 	}
@@ -338,6 +358,52 @@ func pageJS(module string, jsFiles map[string]string) (map[string]string, error)
 		return nil, err
 	}
 	return loadedJS(mods, jsFiles)
+}
+
+// pageWASI is the WASI functions modules import. The page's host keeps
+// those of them it has (keptWASI); an import it has no function for is
+// ENOSYS at its call, with or without the cut, as deox_host.js says.
+func pageWASI(modules []string) (map[string]bool, error) {
+	imported := map[string]bool{}
+	for _, module := range modules {
+		data, err := os.ReadFile(module)
+		if err != nil {
+			return nil, err
+		}
+		names, err := wasmbuild.ImportedFuncs(data, "wasi_snapshot_preview1")
+		if err != nil {
+			return nil, err
+		}
+		for name := range names {
+			imported[name] = true
+		}
+	}
+	return imported, nil
+}
+
+// keptWASI is the WASI functions of the host's (cgen.HostWASINames)
+// that are imported, in the host's order.
+func keptWASI(imported map[string]bool) []string {
+	var keep []string
+	for _, name := range cgen.HostWASINames() {
+		if imported[name] {
+			keep = append(keep, name)
+		}
+	}
+	return keep
+}
+
+// trimLost is the WASI functions that are imported and that the whole
+// host defines but host, a page's cut one, does not: none, unless the
+// cut is wrong, for a lost one would be ENOSYS where it worked before.
+func trimLost(host string, imported map[string]bool) []string {
+	var lost []string
+	for _, name := range cgen.HostWASINames() {
+		if imported[name] && !strings.Contains(host, "\n    "+name+"(") && !strings.Contains(host, "\n    "+name+":") {
+			lost = append(lost, name)
+		}
+	}
+	return lost
 }
 
 // loadedJS is pageJS's choice, from the modules the program imports a
