@@ -198,7 +198,7 @@ td_check() {
 	local want=$1 fn=$2 got
 	shift 2
 	# shellcheck disable=SC2034 # changed is read by the functions eval'd from ci-quick.sh
-	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; "$fn") | paste -sd' ')
+	got=$(printf '%s\n' "$@" | (changed=$(cat); eval "$(sed -n '/^package_of()/,/^}/p; /^std_pkgs()/,/^}/p; /^go_pkgs()/,/^}/p; /^testdata_pkgs()/,/^}/p; /^runtime_pkgs()/,/^}/p; /^runtime_edited()/,/^}/p; /^unit_pkgs()/,/^}/p' scripts/ci-quick.sh)"; runtime_edited_testrun() { runtime_edited internal/testrun; }; "$fn") | paste -sd' ')
 	[ "$got" = "$want" ] || { echo "FAIL: $fn on $*: '$got', want '$want'" >&2; status=1; }
 }
 td_check './internal/cgen' testdata_pkgs internal/cgen/testdata/acvp.dx
@@ -209,6 +209,11 @@ td_check '. ./internal/cgen ./internal/lists' unit_pkgs internal/cgen/testdata/a
 # A change to the runtime's C tests internal/testrun too (#2016's task
 # size), in the unit shares, beside internal/cgen.
 td_check '. ./internal/cgen ./internal/lists ./internal/testrun' unit_pkgs internal/cgen/runtime/deox_tasks.c
+# And runs TestConnectionLifetimeFrames, slow-listed and skipped under
+# -short, whole as an edited test (runtime_edited): the runtime layout
+# reader the -short run leaves out; a test file's change does not.
+td_check TestConnectionLifetimeFrames runtime_edited_testrun internal/cgen/runtime/deox_tasks.c
+td_check '' runtime_edited_testrun internal/testrun/x_test.go
 # A testdata file's readers by name: a slow-list reader of by_file as
 # the file's subtest (refcycles.dx: TestPrograms and TestLLVMBackend,
 # 975 s and 402 s whole), another slow-list reader whole (acvp.dx's

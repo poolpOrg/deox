@@ -402,6 +402,8 @@ frontend_changed() {
 # deletes, or every func of the file when there is no diff to read.
 edited() {
 	local p=${1#./} f lines
+	{
+	runtime_edited "$p"
 	grep -E "^$p/[^/]+_test\.go\$" <<< "$changed" | while read -r f; do
 		[ -f "$f" ] || continue
 		if [ -z "$diff_base" ]; then
@@ -426,7 +428,25 @@ edited() {
 		else
 			git show "$diff_head:$f" | go run ./scripts/ciedited - $lines
 		fi || grep -oE '^func (Test|Example)([^a-z(][A-Za-z0-9_]*)?\(' "$f" | sed -E 's/^func //; s/\($//' | grep -vx TestMain
-	done | sort -u
+	done
+	} | sort -u
+}
+
+# runtime_edited PKG: the tests of PKG a change to the runtime's C
+# (internal/cgen/runtime/) runs as if it edited them, whole, not
+# -short, with their job's tools (edited_first's retry): the runtime
+# layout readers the unit shares' -short run leaves out.
+# TestConnectionLifetimeFrames counts each connection's stacks,
+# references and pieces against the runtime's frames (testdata
+# connection_lifetimes); it is on the slow list (121 s) and skips
+# under -short, and crypto-frames, which runs it on main, does not run
+# for a runtime change. The other runtime readers (TestDropCompletes,
+# TestDropOrder, TestDropsInDrops) run in the unit shares with the
+# package (runtime_pkgs).
+runtime_edited() {
+	[ "$1" = internal/testrun ] || return 0
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	echo TestConnectionLifetimeFrames
 }
 
 # skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
@@ -807,10 +827,11 @@ plan() {
 # edited_plan: plan's lines for the packages whose edited tests this
 # share holds, and none other: no go test -list of a package the share
 # has no edited test of (plan's, for every package, is the unit step's),
-# nothing at all when the change touches no _test.go, the common case.
+# nothing at all when the change touches no _test.go and not the
+# runtime (runtime_edited), the common case.
 edited_plan() {
 	local p s ed names theirs k=1 n=1 i=0
-	grep -qE '_test\.go$' <<< "$changed" || return 0
+	grep -qE '_test\.go$|^internal/cgen/runtime/' <<< "$changed" || return 0
 	if [ -n "${QUICK_SHARD:-}" ]; then
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
