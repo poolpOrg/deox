@@ -201,6 +201,16 @@ type Info struct {
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
+	// Lent says where an expression's value lies: in storage another
+	// owns (LentYes), on some paths and not others (LentMaybe, an if, a
+	// match or a block one branch of which borrows and another makes),
+	// or in a value of its own (absent). It is set where Borrowed is,
+	// and, unlike Borrowed, is not cleared where the value is copied
+	// (ValueCopies): Borrowed says what a consumer receives, Lent how
+	// the value is built (the plan of #2034, the syntax lane's note).
+	// Nothing reads it yet; TestLentAgrees holds it to Borrowed,
+	// ValueCopies and TupleViews.
+	Lent map[ast.Expr]LentKind
 	// ValueCopies marks the expressions of a value type used where
 	// ownership is taken (SPEC §2.1, #608 step 9c): the value is
 	// copied there, and its source stays usable. ValueMoves marks those
@@ -664,6 +674,7 @@ func newInfo() *Info {
 		Changes:        map[*types.Var]map[Change]bool{},
 		InPlace:        map[*ast.BindPat]InPlace{},
 		TupleViews:     map[*ast.TupleLit]bool{},
+		Lent:           map[ast.Expr]LentKind{},
 		InBounds:       map[*ast.IndexExpr]bool{},
 		LanesInBounds:  map[*ast.CallExpr]bool{},
 		CpuFeatures:    map[*types.Func]uint64{},
@@ -827,3 +838,16 @@ type Change struct {
 	Path   string
 	Deep   bool
 }
+
+// LentKind is where a value lies (Info.Lent).
+type LentKind uint8
+
+const (
+	// LentNone is a value of its own, which is never recorded.
+	LentNone LentKind = iota
+	// LentYes is a value in storage another owns.
+	LentYes
+	// LentMaybe is a value that lies in another's storage on some
+	// paths and is the expression's own on others.
+	LentMaybe
+)
