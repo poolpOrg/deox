@@ -155,7 +155,7 @@ job_runs() {
 		[[ $path =~ ^std/.+_test\.dx$ && ! -e $path ]] && return 0
 		[[ $path =~ ^std/.+_test\.dx$ && -f $path ]] && grep -q '@ct_test(' "$path" && return 0
 		[[ $path =~ ^std/.+_test\.dx$ && -n ${before:-} && -n ${after:-} ]] &&
-			git diff "$before" "$after" -- "$path" 2> /dev/null | grep -q '^[-+].*@ct_test(' && return 0
+			grep -q '^[-+].*@ct_test(' <<< "$(git diff "$before" "$after" -- "$path" 2> /dev/null)" && return 0
 		# TestCtBodies reads its rows from the threat model's tables.
 		[[ $path == docs/threat-model.md ]] && return 0
 		[[ $path =~ ^internal/cgen/[^/]+_test\.go$ && -f $path ]] &&

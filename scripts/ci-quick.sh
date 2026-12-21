@@ -576,7 +576,7 @@ heavy_part() {
 	# secret-scan runs them (its gate: internal/cgen's non-test code or
 	# its runtime changed), and only then.
 	local secret_runs=0 ed
-	if grep -E '^internal/cgen/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' ||
+	if awk '/^internal\/cgen\/[^\/]+\.go$/ && !/_test\.go$/ { f = 1 } END { exit !f }' <<< "$changed" ||
 		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
 		secret_runs=1
 	fi
