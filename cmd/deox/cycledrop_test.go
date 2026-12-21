@@ -63,6 +63,12 @@ func TestCycleDropPhases(t *testing.T) {
 		// asm's shape: insert into a key already there, its in-call
 		// poll at the threshold (the held box kept).
 		{file: "heldinsert.dx", out: "drop other\nafter insert\ndrop existing\nlive 0\n"},
+		// Two tasks at once, each with held cycles past its threshold:
+		// the white and held lists are each task's own (values'
+		// review, #2017); main failed every run of twelve.
+		{file: "heldtasks.dx", out: "live 0\n"},
+		// Four tasks collecting at once (#2017): main failed every run.
+		{file: "taskcollect.dx", out: "live 0\n"},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {

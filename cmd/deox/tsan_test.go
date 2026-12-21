@@ -23,7 +23,8 @@ import (
 // none, though the race of the second is seen there. A fourth makes foreign calls long enough
 // for the monitor to hand their procs to other threads, and must run
 // with nothing reported. A fifth shares lists and maps between tasks
-// by copying them. Then the tests of std/sync run under it
+// by copying them. A sixth collects cycles on two tasks at once, whose
+// collections shared one list of members until #2017. Then the tests of std/sync run under it
 // and pass with nothing reported, and last the deadlock check's stress
 // (testdata/deadlock.dx busy, with -DDX_DL_INJECT). All of it under either backend: the
 // LLVM backend's own code is instrumented as the C backend's is (#501).
@@ -69,6 +70,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	handoff := build("handoff", tsanHandoffProgram)
 	deadline := build("deadline", tsanDeadlineProgram)
 	cow := build("cow", tsanCowProgram)
+	collect := build("collect", tsanCollectProgram)
 	for i := 0; i < 3; i++ {
 		out, err := exec.Command(quiet).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") {
@@ -107,6 +109,17 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		out, err := exec.Command(cow).CombinedOutput()
 		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "16 64 64 s0") {
 			t.Fatalf("lists and maps shared by tasks, run %d: %v\n%s", i+1, err, out)
+		}
+	}
+	// Tasks on two threads collecting cycles at once: the list of a
+	// collection's members was one for the process, a race on every
+	// run (#2017); each task's own now.
+	for i := 0; i < 3; i++ {
+		cmd := exec.Command(collect)
+		cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+		out, err := cmd.CombinedOutput()
+		if err != nil || strings.Contains(string(out), "ThreadSanitizer") || !strings.Contains(string(out), "live 0") {
+			t.Fatalf("tasks collecting cycles at once, run %d: %v\n%s", i+1, err, out)
 		}
 	}
 	out, err := exec.Command(racy).CombinedOutput()
@@ -150,6 +163,35 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 		}
 	}
 }
+
+// tsanCollectProgram: two tasks, each closing cycles by a dropped copy
+// past its collector's threshold, collecting at the same time (#2017).
+const tsanCollectProgram = `import "runtime"
+import "task"
+
+struct Node {
+    next: Option[shared Node]
+}
+
+fn cycles(n: int) {
+    for _ in 0..n {
+        let a = shared Node{ next: None }
+        a.next = Some(a.copy())
+    }
+    runtime.collect_cycles()
+}
+
+fn main() {
+    let before = runtime.live_boxes()
+    let g = task.group()
+    for _ in 0..2 {
+        g.start(fn() { cycles(300) })
+    }
+    g.wait()
+    runtime.collect_cycles()
+    println(f"live {runtime.live_boxes() - before}")
+}
+`
 
 const tsanCowProgram = `import "task"
 import "time"

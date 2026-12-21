@@ -182,6 +182,8 @@ char *dx_js_alloc(int32_t n) { return dx_strbuf_alloc((dx_size)n)->data; }
 
 int dx_js_depth;
 
+/* A page runs one thread (docs/js.md): the one string handed back to
+ * JavaScript, which reads it before the next call hands another. */
 static dx_string dx_js_held;
 
 char *dx_js_ret(dx_string s) {
@@ -609,6 +611,7 @@ typedef struct dx_cells {
 extern dx_cells *dx_cells_cur;
 #define DX_CELLS() dx_cells_cur
 #else
+/* Hosted, each thread's own (DX_CELL_TLS). */
 static DX_CELL_TLS dx_cells dx_cells_tls;
 #define DX_CELLS() (&dx_cells_tls)
 #endif
@@ -645,7 +648,8 @@ void dx_cell_release(dx_hdr *h, void (*free_cell)(dx_hdr *)) {
 
 /* How often a list of deferred drops grew past the jobs the drop that
  * drains it keeps on its stack, in the whole process: what a test reads, through dx_drop_growths, to
- * show that a chain's drop, however deep, allocates nothing. */
+ * show that a chain's drop, however deep, allocates nothing. Moved
+ * atomically, since tasks on several threads drop at once. */
 static dx_size dx_drop_grew;
 uint64_t dx_drop_growths(void);
 uint64_t dx_drop_growths(void) { return (uint64_t)__atomic_load_n(&dx_drop_grew, __ATOMIC_RELAXED); }
@@ -1204,7 +1208,7 @@ static void dx_mark_gray(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_mark_gray_child, NULL);
 }
 
-static void dx_scan(dx_hdr *h);
+static void dx_scan(dx_hdr *h, dx_roots *t);
 static void dx_scan_black(dx_hdr *h);
 static void dx_scan_black_child(dx_hdr *c, void *ctx) {
 	DX_UNUSED(ctx);
@@ -1216,18 +1220,10 @@ static void dx_scan_black(dx_hdr *h) {
 	dx_desc(h)->trace(h, dx_scan_black_child, NULL);
 }
 static void dx_scan_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	dx_scan(c);
+	dx_scan(c, ctx);
 }
 
-/* The boxes a scan kept only because a borrow or a call held them (xl),
- * their counts all from the candidate graph: buffered again once the
- * collection is done, so that the next one, after the hold, takes the
- * cycle they are in if nothing else holds it. */
-static dx_hdr **dx_held;
-static dx_size dx_nheld, dx_cheld;
-
-static void dx_scan(dx_hdr *h) {
+static void dx_scan(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_GRAY)) return;
 	if (h->count > 0) {
 		dx_scan_black(h);
@@ -1239,41 +1235,43 @@ static void dx_scan(dx_hdr *h) {
 		 * A cycle its last counted handle closed while the hold lasts,
 		 * a builtin's store with code after it (upsert's function) or a
 		 * generic method's, is garbage by its counts and still in use:
-		 * kept, with what it reaches, as if held from outside. */
-		if (dx_nheld == dx_cheld) {
-			dx_size c = dx_cheld ? dx_cheld * 2 : 16;
-			dx_hdr **a = realloc(dx_held, sizeof(dx_hdr *) * c);
-			if (a == NULL) dx_panic_cstr("out of memory");
-			dx_held = a, dx_cheld = c;
+		 * kept, with what it reaches, as if held from outside, and
+		 * listed in the task's roots (dx_roots.held) to be buffered
+		 * again once the collection is done, so that the next one,
+		 * after the hold, takes the cycle if nothing else holds it.
+		 * Unlisted, nothing might ever buffer it again: out of memory
+		 * here is a panic, as for the roots and the white list. */
+		if (t->nheld == t->cheld) {
+			t->cheld = t->cheld ? t->cheld * 2 : 16;
+			t->held = realloc(t->held, sizeof(dx_hdr *) * t->cheld);
+			if (t->held == NULL) dx_panic_cstr("out of memory");
 		}
-		dx_held[dx_nheld++] = h;
+		t->held[t->nheld++] = h;
 		dx_scan_black(h);
 		return;
 	}
 	h->flags = (h->flags & ~DX_GRAY) | DX_WHITE;
-	dx_desc(h)->trace(h, dx_scan_child, NULL);
+	dx_desc(h)->trace(h, dx_scan_child, t);
 }
 
 /* White nodes are gathered first and freed afterwards, so that no trace
- * ever walks into memory a previous root already released. */
-static dx_hdr **dx_white;
-static dx_size dx_nwhite, dx_cwhite;
-
-static void dx_collect_white(dx_hdr *h);
+ * ever walks into memory a previous root already released. The list is
+ * the task's own (dx_roots.white), as its roots are: tasks collect on
+ * several threads at once (values' review of #2009). */
+static void dx_collect_white(dx_hdr *h, dx_roots *t);
 static void dx_collect_white_child(dx_hdr *c, void *ctx) {
-	DX_UNUSED(ctx);
-	dx_collect_white(c);
+	dx_collect_white(c, ctx);
 }
-static void dx_collect_white(dx_hdr *h) {
+static void dx_collect_white(dx_hdr *h, dx_roots *t) {
 	if (!(h->flags & DX_WHITE) || (h->flags & DX_BUFFERED)) return;
 	h->flags &= ~DX_WHITE;
-	if (dx_nwhite == dx_cwhite) {
-		dx_cwhite = dx_cwhite ? dx_cwhite * 2 : 64;
-		dx_white = realloc(dx_white, sizeof(dx_hdr *) * dx_cwhite);
-		if (dx_white == NULL) dx_panic_cstr("out of memory");
+	if (t->nwhite == t->cwhite) {
+		t->cwhite = t->cwhite ? t->cwhite * 2 : 64;
+		t->white = realloc(t->white, sizeof(dx_hdr *) * t->cwhite);
+		if (t->white == NULL) dx_panic_cstr("out of memory");
 	}
-	dx_white[dx_nwhite++] = h;
-	dx_desc(h)->trace(h, dx_collect_white_child, NULL);
+	t->white[t->nwhite++] = h;
+	dx_desc(h)->trace(h, dx_collect_white_child, t);
 }
 
 static void dx_count_child(dx_hdr *c, void *ctx) {
@@ -1296,9 +1294,11 @@ static void dx_keep(dx_hdr *h) {
 }
 
 /* A freestanding runtime whose stacks an interrupt may switch runs a
- * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER):
- * its white list is one for the program. Elsewhere the collection is
- * dx_collect_cycles itself, as it always was. */
+ * collection with interrupts masked (deox_free.c, DX_COLLECT_ENTER), so
+ * that a switch does not leave a context's collection half done; its
+ * white and held lists are the context's own (dx_roots), as a task's
+ * are. Elsewhere the collection is dx_collect_cycles itself, as it
+ * always was. */
 #ifdef DX_COLLECT_ENTER
 static void dx_collect_cycles_masked(void);
 void dx_collect_cycles(void) {
@@ -1315,7 +1315,7 @@ DX_COLLECT_FN {
 	dx_roots *t = dx_current_roots();
 	if (t->collecting) return; /* asked from a destructor it runs */
 	dx_size before = t->nroots;
-	dx_nwhite = 0;
+	t->nwhite = 0;
 	/* Mark: drop dead entries, trial-delete from the live ones. The roots
 	 * a decrement buffered come first and the ones a move offered after
 	 * them, each in the order buffered: a cycle's members are then found,
@@ -1347,26 +1347,26 @@ DX_COLLECT_FN {
 			free(off);
 		}
 	}
-	dx_nheld = 0;
+	t->nheld = 0;
 	for (dx_size i = 0; i < t->nroots; i++) dx_mark_gray(t->roots[i]);
-	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i]);
+	for (dx_size i = 0; i < t->nroots; i++) dx_scan(t->roots[i], t);
 	for (dx_size i = 0; i < t->nroots; i++) t->roots[i]->flags &= ~(DX_BUFFERED | DX_OFFERED);
-	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i]);
+	for (dx_size i = 0; i < t->nroots; i++) dx_collect_white(t->roots[i], t);
 	/* The garbage is this collection's own list: what its destructors
 	 * do (release, buffer roots) cannot touch it. */
-	dx_hdr **w = dx_white;
-	dx_size n = dx_nwhite, cap = dx_cwhite;
-	dx_white = NULL, dx_nwhite = 0, dx_cwhite = 0;
+	dx_hdr **w = t->white;
+	dx_size n = t->nwhite, cap = t->cwhite;
+	t->white = NULL, t->nwhite = 0, t->cwhite = 0;
 	t->nroots = 0;
 	t->pending = false;
 	/* What a hold kept, buffered again (dx_scan). */
-	for (dx_size i = 0; i < dx_nheld; i++) {
-		dx_hdr *h = dx_held[i];
+	for (dx_size i = 0; i < t->nheld; i++) {
+		dx_hdr *h = t->held[i];
 		if (h->flags & (DX_BUFFERED | DX_DEAD)) continue;
 		h->flags |= DX_BUFFERED;
 		dx_roots_push(t, h);
 	}
-	dx_nheld = 0;
+	t->nheld = 0;
 	t->collecting = true;
 	/* The members, marked; each count is now the handles from outside
 	 * the cycle, none. */
@@ -1413,8 +1413,8 @@ DX_COLLECT_FN {
 		freed++;
 	}
 	t->collecting = false;
-	if (dx_white == NULL) {
-		dx_white = w, dx_cwhite = cap;
+	if (t->white == NULL) {
+		t->white = w, t->cwhite = cap;
 	} else {
 		free(w);
 	}
@@ -1757,6 +1757,9 @@ __attribute__((noinline)) DX_ZERO_REGS void dx_scrub_regs(void) {
  * page links no printf for it, in a buffer of its own: the panic does
  * not return. */
 
+/* Process-wide: two tasks that fail a check at the same moment on two
+ * threads may mix their messages here; each still panics. Not the
+ * collector's, and left as it is (#2017's review). */
 static char dx_check_msg[320];
 
 static char *dx_check_put(char *p, char *end, const char *s) {
@@ -1826,6 +1829,8 @@ __attribute__((noreturn, cold)) void dx_panic_shift(dx_u64 n, int bits) {
  * buffer of its own, cut at its end. */
 __attribute__((noreturn, cold)) void dx_panic_assert(dx_string msg) {
 	static const char head[] = "assertion failed";
+	/* Process-wide, as dx_check_msg is: two assertions failing at once
+	 * on two threads may mix their messages; each still panics. */
 	static char buf[2048];
 	const char *m = dx_str_data(msg);
 	bool plain = msg.len == (dx_size)sizeof head - 1;
