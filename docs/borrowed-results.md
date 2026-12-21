@@ -126,11 +126,11 @@ Because it is not visible, it is not part of a `pub` function's API
 either: a body that stops returning a part of its receiver makes its
 callers take a count they did not, and breaks none of them. A caller
 in another package sees it because that package's body is checked in
-the same build (there is no export data: SPEC §8.7), and `deox explain`
-(step 15) is where a reader sees it. `deox doc` and hovers show `-> T`. Beside it `deox doc`
-notes the cost the word used to tell, `a part of v: no copy unless
-kept`, from #1391's review: a note, as a kept parameter is noted, and
-not a part of the signature.
+the same build (there is no export data: SPEC §8.7), and `deox
+explain` (step 15) is where a reader sees it. `deox doc` and hovers
+show `-> T`. Beside it `deox doc` notes the cost the word used to
+tell, `a part of v: no copy unless kept`, from #1391's review: a note,
+as a kept parameter is noted, and not a part of the signature.
 
 Where there is no body, there is nothing to infer and the result is a
 value of its own: an interface method, a `fn(...)` type, a `fn` bound

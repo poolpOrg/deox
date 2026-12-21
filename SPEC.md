@@ -5211,8 +5211,8 @@ the standard library's included, so what a package's bodies infer (each
 parameter's mode, §2.9; a private function's bounds, §3.1; a borrowed
 result) reaches a caller in another package because the callee's body
 is checked in the same build. What is cached outside the source tree is
-the object of each unit of generated C, keyed by that C, the target, and
-the C compiler and its flags: a package whose C does not change is not
+the object of each unit of generated C, keyed by that C, the target, the
+C compiler and its flags, and the runtime header it includes: a package whose C does not change is not
 compiled again, and its object is shared by every program built with it.
 The no-cycles rule and manifest-only resolution fix the order the
 packages are read in. Generic instantiations are compiled where they are
