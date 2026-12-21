@@ -287,7 +287,12 @@ what of it is still in use); <code>deox prof FILE</code> prints either, and <cod
 tool pprof FILE</code> reads them too, since they are pprof's format with the
 names already in them. A build with <code>-profile</code> (or <code>-g</code>) records whole
 stacks; a plain release build on x86-64 records the function each
-sample was in. <code>runtime.start_cpu_profile</code> and <code>stop_cpu_profile</code>
+sample was in. A <code>-profile</code> build also turns shrink-wrapping off
+(gcc's <code>-fno-shrink-wrap</code>, LLVM's option for clang and the IR unit), so
+that a function makes its frame record on entry, on every path through
+it; until #1953 (2026-12-21) a loop whose only call was a panic on a
+cold path could run without one, and its samples skipped the caller
+(seen with gcc on arm64; gcc and clang do the same on x86-64). <code>runtime.start_cpu_profile</code> and <code>stop_cpu_profile</code>
 profile a window of a long run. When a program hangs, <code>kill -QUIT</code> it:
 it prints every task, what each waits on and its stack, and carries on
 (<code>DEOX_TASKDUMP=0</code> gives SIGQUIT back its usual meaning).</p>
