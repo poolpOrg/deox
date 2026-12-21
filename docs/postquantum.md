@@ -598,7 +598,7 @@ Each step is one pull request, and stands alone with its own tests.
    conditional increment is printed under: Clang and the LLVM backend
    made its two rounding fix-ups a compare and a `cinc` on the secret
    remainder on arm64 (#1938), and each bit now takes the barrier
-   too, at no measurable cost.
+   too, at no measurable cost on amd64, where it was counted.
 6. **SLH-DSA (optional).** FIPS 205 over `sha3` and `sha256`, the
    twelve parameter sets or the few a protocol names. It is hashes
    alone and needs little of `Secret[T]` beyond step 1; it waits for
