@@ -711,7 +711,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		switch u := types.Underlying(et).(type) {
 		case *types.Interface:
 			iface := et.(*types.Named)
-			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", g.boxName(from), g.boxName(from), g.descInit("b", from), g.cType(iface), g.vtable(iface, from))
+			box, desc := g.boxName(from), g.descInit("b", from)
+			if inner, ok := dynamicIfaceOf(from); ok {
+				// A forwarding box (#1345), header and value.
+				box, desc = g.fwdBoxName(inner), ""
+			}
+			body = fmt.Sprintf("%s *b = (%s *)dx_box_raw(sizeof *b);%s b->val = p_e;\n\treturn (%s){ &b->hdr, &%s };", box, box, desc, g.cType(iface), g.vtable(iface, from))
 		case *types.Enum:
 			if types.Identical(et, from) {
 				body = "return p_e;"

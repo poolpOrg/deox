@@ -1180,10 +1180,12 @@ func TestPrograms(t *testing.T) {
 			// implementation, a copy kept and dropped last, and through
 			// as?. Before, no edge crossed the interface and every shape
 			// stayed. The 32 boxes held to the end show an interface
-			// value's box, never counted in, counted out at its end.
+			// value's box, never counted in, counted out at its end; the
+			// last shape, a Greeter given as a Named, did not compile
+			// while a forwarding box took the candidate layout.
 			file:    "ifacecycles.dx",
 			dir:     "testdata",
-			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nend, ballast 32\n",
+			wantOut: "drop holder store\nstore: 0 left\ndrop holder move\nmove: 0 left\ndrop holder list\nlist: 0 left\ndrop holder map\nmap: 0 left\ndrop holder tuple\ntuple: 0 left\ndrop holder generic\ngeneric: 0 left\ncopy kept, held: 1 left\ndrop holder copy kept\ncopy kept, dropped: 0 left\nas? downcast\ndrop holder downcast\ndowncast: 0 left\nlent forwarded\nas? through forwarded\ndrop holder forwarded\nforwarded: 0 left\nend, ballast 32\n",
 		},
 
 		{

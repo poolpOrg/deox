@@ -5453,7 +5453,7 @@ func (g *Gen) genTry(x *ast.TryExpr, consume bool) string {
 // is read after the block the call was in.
 func (g *Gen) lendInto(iface *types.Named, concrete types.Type, val string) string {
 	if from, ok := dynamicIfaceOf(concrete); ok {
-		box := g.boxName(concrete)
+		box := g.fwdBoxName(from)
 		b := g.tmp("bx")
 		fmt.Fprintf(&g.fn.decls, "\t%s %s;\n", box, b)
 		return fmt.Sprintf("%s(&%s, %s)", g.lendFn(iface, from), b, val)

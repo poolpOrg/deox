@@ -296,9 +296,9 @@ func (l *llGen) downcast(t types.Type, x ast.Expr) llVal {
 
 // ifaceKey begins the canonical key of every forwarding table, the box
 // of an interface value given where another interface is wanted
-// (forwardKey). An interface box has one layout whatever the interface
-// (CanCycle of an interface is false, so no descriptor follows the
-// header). No deox type's key begins with '#'.
+// (forwardKey). A forwarding box has one layout whatever the interface,
+// its header and then the value (fwdBoxName): no descriptor, for it is
+// no cycle candidate. No deox type's key begins with '#'.
 const ifaceKey = "#iface"
 
 // dynamicIfaceOf is t as an interface whose values are boxes with a
@@ -325,7 +325,7 @@ func dynamicIfaceOf(t types.Type) (*types.Named, bool) {
 func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	it := iface.Underlying().(*types.Interface)
 	iit := inner.Underlying().(*types.Interface)
-	box := g.boxName(inner)
+	box := g.fwdBoxName(inner)
 	ifaceC, innerC := g.cType(iface), g.cType(inner)
 	var sb strings.Builder
 	dropName := name + "_drop"
@@ -422,13 +422,7 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 	}
 	if types.IsCopyable(inner) {
 		cloneName := name + "_clone"
-		desc := ""
-		if g.canCycle(inner) {
-			// The candidate layout's descriptor, set as every box site
-			// sets it (#2010).
-			desc = fmt.Sprintf(" n->desc = &%s;", g.ifaceDesc(inner))
-		}
-		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n);%s n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, desc, g.copyFn(inner))
+		fmt.Fprintf(&sb, "static dx_hdr *%s(dx_hdr *h) { %s *b = (%s *)h; %s *n = (%s *)dx_box_raw(sizeof *n); n->val = %s(&b->val); return &n->hdr; }\n", cloneName, box, box, box, box, g.copyFn(inner))
 		entries = append(entries, cloneName)
 	} else {
 		entries = append(entries, "NULL")
@@ -486,7 +480,7 @@ func (g *Gen) convertFn(to, from *types.Named) string {
 	name := g.uniqueName("dxcv_" + g.mangle(to) + "_" + g.mangle(from))
 	g.helpers[key] = name
 	toC, fromC := g.cType(to), g.cType(from)
-	box, vt := g.boxName(from), g.vtable(to, from)
+	box, vt := g.fwdBoxName(from), g.vtable(to, from)
 	fmt.Fprintf(&g.protos, "static %s %s(%s in);\n", toC, name, fromC)
 	fmt.Fprintf(&g.funcs, `static %s %s(%s in) {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;
@@ -495,11 +489,11 @@ func (g *Gen) convertFn(to, from *types.Named) string {
 		if (t_ == %s) { %s r_ = *(const %s *)&f_->box; dx_inc(r_.box); %s return r_; }
 		b_ = f_->box; t_ = *f_->vt;
 	}
-	%s *n_ = (%s *)dx_box_raw(sizeof *n_);%s n_->val = in;
+	%s *n_ = (%s *)dx_box_raw(sizeof *n_); n_->val = in;
 	return (%s){ &n_->hdr, &%s };
 }
 
-`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.dropStmt(from, "in"), box, box, g.descInit("n_", from), toC, vt)
+`, toC, name, fromC, g.tidC(g.typeID(forwardKey(to))), toC, toC, g.dropStmt(from, "in"), box, box, toC, vt)
 	return name
 }
 
@@ -514,7 +508,7 @@ func (g *Gen) lendFn(to, from *types.Named) string {
 	name := g.uniqueName("dxlv_" + g.mangle(to) + "_" + g.mangle(from))
 	g.helpers[key] = name
 	toC, fromC := g.cType(to), g.cType(from)
-	box, vt := g.boxName(from), g.vtable(to, from)
+	box, vt := g.fwdBoxName(from), g.vtable(to, from)
 	fmt.Fprintf(&g.protos, "static %s %s(%s *bx, %s in);\n", toC, name, box, fromC)
 	fmt.Fprintf(&g.funcs, `static %s %s(%s *bx, %s in) {
 	dx_hdr *b_ = in.box; uint64_t t_ = in.vt->tid;

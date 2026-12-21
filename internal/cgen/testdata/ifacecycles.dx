@@ -8,13 +8,20 @@
 // by a store with a copied handle and by a move; in a List and in a Map
 // the struct holds; in a tuple; a generic implementation; a copy of the
 // interface value kept elsewhere and dropped last, whose box's own
-// release offers it; and a value read through as?. An interface value's
+// release offers it; and a value read through as?; and, with no cycle,
+// a value of one such interface given where another is wanted, whose
+// forwarding box keeps its layout (#1345). An interface value's
 // box is not among runtime.live_boxes, and its end must not count it out.
 // Both backends give this output (TestLLVMBackend).
 import "runtime"
 
 interface Named {
     fn name() -> string
+}
+
+interface Greeter {
+    fn name() -> string
+    fn hello() -> string
 }
 
 struct Holder {
@@ -33,6 +40,12 @@ struct Back {
 }
 
 fn (b: Back) name() -> string => b.label
+
+fn (b: Back) hello() -> string => f"hello {b.label}"
+
+fn named_of(g: Greeter) -> Named => g
+
+fn label_of(n: Named) -> string => n.name()
 
 struct GenBack[T] {
     label: T
@@ -88,6 +101,23 @@ fn copy_kept() -> List[Named] {
     return keep
 }
 
+// A Greeter given where a Named is wanted: a forwarding box, header and
+// then the value, though Greeter can cycle (its box of Back is a
+// candidate). Converted, lent, copied, and read through by as?; no
+// cycle, for one through a forwarding box is not collected.
+fn forwarded() {
+    let h = holder("forwarded")
+    let g: Greeter = Back{ label: "forwarded", owner: None }
+    println(f"lent {label_of(g)}")
+    let n = named_of(g)
+    let m = n.copy()
+    if let Some(b) = m as? Back {
+        println(f"as? through {b.label}")
+    }
+    h.item = Some(n)
+    drop(m)
+}
+
 fn downcast() {
     let h = holder("downcast")
     let n: Named = Back{ label: "downcast", owner: Some(h.copy()) }
@@ -130,5 +160,7 @@ fn main() {
     check("copy kept, dropped", base)
     downcast()
     check("downcast", before)
+    forwarded()
+    check("forwarded", before)
     println(f"end, ballast {ballast.len()}")
 }

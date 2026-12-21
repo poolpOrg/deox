@@ -1594,6 +1594,33 @@ func (g *Gen) boxName(elem types.Type) string {
 	return name
 }
 
+// fwdBoxName is the box of an interface value held where another
+// interface is wanted (#1345): its header and then the value, whatever
+// the value's interface can hold. findThrough and convertFn walk a chain
+// of them by that layout, and such a box is no cycle candidate
+// (forwardTable), so it has no descriptor even when the interface it
+// holds can cycle, as a ref box of that interface would (#2010).
+func (g *Gen) fwdBoxName(inner *types.Named) string {
+	key := "fwdbox:" + g.typeKey(inner)
+	if name, ok := g.typeNames[key]; ok {
+		return name
+	}
+	if !g.canCycle(inner) {
+		// The one layout already: the counted box of the interface.
+		name := g.boxName(inner)
+		g.typeNames[key] = name
+		return name
+	}
+	name := g.uniqueName("dxt_fwd_" + g.mangle(inner))
+	g.typeNames[key] = name
+	fmt.Fprintf(&g.pre, "typedef struct %s %s;\n", name, name)
+	g.pending = append(g.pending, func() {
+		fmt.Fprintf(&g.typeDefs, "struct %s { dx_hdr hdr; %s val; };\n", name, g.cType(inner))
+	})
+	g.flushPending()
+	return name
+}
+
 // boxDesc returns the descriptor of a candidate box type, emitting the
 // drop, shallow drop, and trace functions it points at.
 func (g *Gen) boxDesc(elem types.Type) string {

@@ -990,7 +990,8 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 	// candidate, the value. The bridge asserts the size.
 	lo := l.layoutOf(v.t)
 	off := l.hdrSize()
-	if l.g.canCycle(v.t) {
+	if _, fwd := dynamicIfaceOf(v.t); l.g.canCycle(v.t) && !fwd {
+		// Not a forwarding box, header and value (fwdBoxName).
 		off += l.ptrBytes()
 	}
 	align := max(l.memberAlign(v.t), l.ptrBytes())
@@ -1012,6 +1013,7 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 		l.bridges[key] = name
 		bx := l.g.boxName(v.t)
 		if from, ok := dynamicIfaceOf(v.t); ok {
+			bx = l.g.fwdBoxName(from)
 			// From another interface: the C backend's lending (#1345).
 			fmt.Fprintf(&l.g.funcs, "void %s(%s *out, %s *b, %s const *in) { _Static_assert(sizeof(%s) == %d, \"lent box\"); *out = %s(b, *in); }\n",
 				name, l.g.cType(tn), bx, l.g.cType(v.t), bx, size, l.g.lendFn(tn, from))
