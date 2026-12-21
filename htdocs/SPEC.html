@@ -234,10 +234,18 @@ cannot hold itself, since holding is copying. The compiler determines,
 per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
-numbers: none of these are ever traced. (Implementation status,
-2026-12-21: a cycle through a closure's captures, <code>h.f = Some(fn() {
-... h ... })</code>, is not collected yet, since the compiler does not look
-through a function value for the handles it holds, #1995.)</p>
+numbers: none of these are ever traced. An interface value holds what
+the program converts into that interface: its handles are those of
+every such concrete type, which the compiler knows from the whole
+program, so a struct holding an interface value is a candidate when
+one of those types can reach back, and the box of a value of such a
+type is traced through the interface's method table. (Implementation
+status, 2026-12-21: a cycle through a closure's captures, <code>h.f =
+Some(fn() { ... h ... })</code>, is not collected yet, since the compiler
+does not look through a function value for the handles it holds,
+#1995; nor one through a value of one interface given where another
+is wanted, or through an error <code>wrap</code> wrapped, whose box holding the
+value is not traced, #2042.)</p>
 <p><strong>Trigger.</strong> The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible
 cycle root and enters a root buffer if not already there; so is one
