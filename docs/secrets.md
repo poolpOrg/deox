@@ -428,9 +428,9 @@ the run or a read finds no counter, or where `DEOX_CT_CYCLES` is set
 to anything but `1`, the test's line is followed by `cycles:
 unavailable:` and the reason, and the run goes on with the ticks
 alone; the runner never asks for a setting to be changed. On a CPU
-with two kinds of core, an event belongs to one kind's counters, and a
-test whose thread moves to the other kind loses it and says so;
-pinning the test to one kind of core (`taskset`) keeps it.
+with two kinds of core, an event can belong to one kind's counters; a
+test whose thread moves to the other kind then loses it and says so;
+pinning the test to one kind of core (`taskset`) avoids that.
 `DEOX_CT_STATS=1` adds each class's cycles and instructions as it does
 the ticks.
 
