@@ -2269,12 +2269,52 @@ static void dx_unwind(void) {
 	}
 }
 
+/* The most collections a task's end runs (#2045). Each collection's
+ * members' drops may close cycles of their own, which only this task
+ * can collect: the end collects again until no root is left. With
+ * every frame of the task returned no hold keeps a box, so each round
+ * frees what it finds or scans it live; only destructors that close a
+ * new cycle every time keep it going, and past this many collections
+ * that is a fault of the program, a trap. SPEC §2.4 names the number. */
+#define DX_END_COLLECTIONS 1000
+#define DX_END_STR_(n) #n
+#define DX_END_STR(n) DX_END_STR_(n)
+
+/* The rounds end when no root is left, or after a round that found no
+ * member: it ran no destructor, so nothing new can have come, and what
+ * is left is held or kept, as one collection leaves it (rename's review:
+ * a hold a frame still has, or a collection in progress, never empties
+ * the roots). Neither happens at a task's end today, tried for real
+ * (cmd/deox/testdata/cycledrop): every frame of the task has returned,
+ * and a guest call's exit reaches nothing beyond its frames but
+ * package-level values, where a shared handle is refused (SPEC §6.3,
+ * checker testdata err/globalshare.dx; guestend.dx); and a task's end is
+ * its own top frame, never inside its own collection, the collecting
+ * flag being the task's (dropwaits.dx: a drop that waits for a task's
+ * end). The stop keeps the trap for destructors that do keep closing
+ * cycles (endtrap.dx; endnotrap.dx stops at exactly 1000). */
+static void dx_collect_rounds(dx_roots *r) {
+	if (r->collecting) return;
+	for (int i = 0; r->nroots > 0; i++) {
+		/* Trapped before the next collection: no more destructors run. */
+		if (i == DX_END_COLLECTIONS) dx_panic_cstr("a task's end: its destructors kept closing cycles after " DX_END_STR(DX_END_COLLECTIONS) " collections");
+		dx_collect_cycles();
+		if (dx_collect_members() == 0) break;
+	}
+}
+
+/* t is the running task. Most tasks end with no root: one load. */
+static inline void dx_collect_at_end(dx_task *t) {
+	if (t->gc.nroots > 0) dx_collect_rounds(&t->gc);
+}
+
 static void dx_task_entry(void) {
 	dx_task *t = dx_current();
 	dx_san_in_task(t);
 	t->fn(t->arg);
-	/* Whatever cycles the task left behind are its own to collect. */
-	if (t->gc.nroots > 0) dx_collect_cycles();
+	/* Whatever cycles the task left behind are its own to collect, with
+	 * those their destructors close in turn. */
+	dx_collect_at_end(t);
 	t->state = DX_FINISHED;
 	dx_san_to_worker(t, true);
 	dx_ctx_switch(&t->ctx, &dx_worker_now()->ctx);
@@ -2467,11 +2507,17 @@ static void dx_task_closure_run(void *p) {
 	free(p);
 	s.f.fn(s.f.env);
 	dx_task *t = dx_current();
-	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_collect_at_end(t);
 	dx_scope *scope = t->scope;
 	t->cleaning_captures = true;
 	t->stop = NULL;
 	if (s.f.drop) s.f.drop(s.f.env);
+	/* What the captures' drops left, in turn. The task is counted out
+	 * of its group or scope only after: a wait that returns has seen
+	 * every destructor of the task run (#2045), and a task one of them
+	 * starts in the same group or scope is counted before this one
+	 * goes. */
+	dx_collect_at_end(t);
 	t->scope = NULL;
 	t->cleaning_captures = false;
 	dx_scope_drop(scope);
@@ -2771,7 +2817,7 @@ static void dx_guest_call(void (*fn)(void *), void *arg) {
 	void *top = (void *)(((uintptr_t)t->stack + t->stack_size - 16) & ~(uintptr_t)15);
 	dx_vg_enter_stack(top);
 	DX_CALL_ON_STACK(top, fn, arg, t->stack, t->stack_size);
-	if (t->gc.nroots > 0) dx_collect_cycles();
+	dx_collect_at_end(t);
 	dx_cur_worker = NULL;
 	t->sys_sp = saved_sp;
 }
@@ -9410,6 +9456,8 @@ static void dx_gpu_inv_main(void *p) {
 	dx_gpu_group *g = inv->g;
 	dx_current()->gpu = g;
 	inv->fn(inv->env);
+	/* Collected before the invocation is counted out (#2045). */
+	dx_collect_at_end(dx_current());
 	dx_current()->gpu = NULL;
 	pthread_mutex_lock(&g->mu);
 	g->alive--;

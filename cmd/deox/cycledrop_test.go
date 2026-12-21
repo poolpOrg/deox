@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,15 @@ import (
 // backends, under AddressSanitizer and as a plain build, whose boxes
 // come from the box cache that keeps a size class in the header's
 // flags, and its output compared.
+// What testdata/cycledrop/taskend.dx, taskstart.dx, taskendsuspend.dx
+// and dropwaits.dx print, here and under ThreadSanitizer (tsan_test.go).
+const (
+	taskEndOut        = "drop group 1\ndrop group 2\ndrop group 3\ngroup waited\ndrop scope 1\ndrop scope 2\ndrop scope 3\nscope waited\ntask holds capture\ndrop capture 1\ndrop capture 2\ndrop capture 3\ncapture waited\nlive 0\nballast 2\nmain returns\ndrop main 1\ndrop main 2\ndrop main 3\n"
+	taskStartOut      = "drop first\ndrop starter\nstarted by a drop\nwaited\n"
+	taskEndSuspendOut = "drop fails 1\ndrop fails 2\ndrop fails 3\nfailing waited: boom\nafter failing: live 0\ndrop sends 1\ndrop sends 2\ndrop sends 3\nsends waited\ndrop sleeps 1\ndrop sleeps 2\ndrop sleeps 3\nsleeps waited\nsent 3\nlive 0\nballast 2\n"
+	dropWaitsOut      = "drop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\nlive 0\ndrop waiter: starts a task and waits\ndrop inner 1\ndrop inner 2\ndrop inner 3\ndrop waiter: waited\ntask with a waiting drop waited\nlive 0\nballast 2\n"
+)
+
 func TestCycleDropPhases(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
@@ -29,6 +39,7 @@ func TestCycleDropPhases(t *testing.T) {
 		file  string
 		out   string
 		panic string // the panic's message, when the program ends in one
+		posix bool   // calls pthread_create
 	}{
 		// Each drop reads the other member's name.
 		{file: "neighbours.dx", out: "drop b -> a\ndrop a -> b\nlive 0\n"},
@@ -84,6 +95,27 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "matchmove.dx", out: "drop pattern\nread: pattern second, a heap string long enough\nlive 0\n"},
 		{file: "matchbuffered.dx", out: "drop pattern\npattern read: pattern second, a heap string long enough\nb: 0\n"},
 		{file: "lentmove.dx", out: "drop lent\nread: lent first, a heap string long enough\nlive 0\n"},
+		// A task's end collects until no cycle is left, and its group
+		// or scope counts it out only after (#2045): chains of drops
+		// three deep, each drop before its wait returns; a drop at a
+		// task's end that starts a task in the same group, which the
+		// wait main is in waits for; and destructors that close a new
+		// cycle every time, which trap past DX_END_COLLECTIONS with no
+		// further drop run.
+		{file: "taskend.dx", out: taskEndOut},
+		{file: "taskstart.dx", out: taskStartOut},
+		{file: "endtrap.dx", out: "drop 998\ndrop 999\ndrop 1000\n", panic: "panic: a task's end: its destructors kept closing cycles after 1000 collections"},
+		// The trap's negative: a new cycle for exactly 1000 collections,
+		// then none, ends without it.
+		{file: "endnotrap.dx", out: "drop 999\ndrop 1000\nwaited\n"},
+		// asm's shapes: a failing scope task, and end drops that send
+		// and that sleep.
+		{file: "taskendsuspend.dx", out: taskEndSuspendOut},
+		// A drop that waits for a task's end, in main and at a task's
+		// end; and a guest task's exit, a deox function a C thread
+		// calls.
+		{file: "dropwaits.dx", out: dropWaitsOut},
+		{file: "guestend.dx", out: "drop guest 1\ndrop guest 2\ndrop guest 3\njoined\n", posix: true},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {
@@ -93,6 +125,9 @@ func TestCycleDropPhases(t *testing.T) {
 		for _, mode := range []string{"asan", "plain"} {
 			for _, tc := range cases {
 				t.Run(backend+"/"+mode+"/"+tc.file, func(t *testing.T) {
+					if tc.posix && runtime.GOOS == "windows" {
+						t.Skip("pthread_create is POSIX's")
+					}
 					src, err := filepath.Abs(filepath.Join("testdata", "cycledrop", tc.file))
 					if err != nil {
 						t.Fatal(err)
