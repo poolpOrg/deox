@@ -13,6 +13,59 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-21, cycles through a `ref` collected: bench/lisp (#1978)
+
+#1978's fix makes a cycle through an immutable `ref T`, closed by a
+`shared` handle its `T` holds, a candidate for the collector. In the
+tree one type changes its answer, bench/lisp/deox's `ref Binding`:
+`Env` → `vars: ref Binding` → `value: ref Value` → `Lambda(env: shared
+Env)` → `Env`, a cycle each function defined in an environment its
+closure keeps made and the collector never freed, since the program
+was written. binarytrees has no such type. Merge-base b0d951889
+against #1980's head 9f94a12cd, both backends, on the AMD machine
+(gcc 16.2.1).
+
+User-mode instructions and peak RSS (`perf stat`, getrusage), 3 runs
+each, the same to a few thousand instructions:
+
+| program | backend | instructions, base → head | peak RSS (MB, with perf) |
+|---|---|---|---|
+| binarytrees 18 | C | 8,416.54M → 8,416.54M, +0.00% | 34.6–35.2 → 34.9–35.2 |
+| binarytrees 18 | LLVM | 9,035.02M → 9,035.02M, +0.00% | 34.6–34.9 → 34.5–35.0 |
+| lisp 25 | C | 2,039.45M → 2,079.54M, +1.97% | 81.3–82.1 → 81.8–82.2 |
+| lisp 25 | LLVM | 1,993.24M → 2,064.61M, +3.58% | 81.8–82.1 → 81.3–82.0 |
+
+Wall time and user cycles, in timing window 31 (load under 1.0 and no
+CI job on the machine, checked before and watched throughout): the
+eight binaries prebuilt, each run its own process, five runs a cell,
+the forty in one shuffled order. The rule, written before the run: a
+cell is slower or faster when the 95% Welch interval of the mean of
+head minus the mean of base excludes zero.
+
+| program | backend | measure | base mean (sd) | head mean (sd) | head − base, 95% | verdict |
+|---|---|---|---:|---:|---:|---|
+| binarytrees | C | cycles | 1823.1M (33.7) | 1838.5M (44.1) | +15.5 [−43.3, +74.2] | no difference shown |
+| binarytrees | C | wall | 387.0 ms (5.4) | 404.2 ms (27.9) | +17.2 [−18.1, +52.5] | no difference shown |
+| binarytrees | LLVM | cycles | 1723.8M (25.0) | 1725.2M (41.2) | +1.5 [−51.3, +54.3] | no difference shown |
+| binarytrees | LLVM | wall | 366.2 ms (4.3) | 370.6 ms (8.7) | +4.4 [−6.8, +15.6] | no difference shown |
+| lisp | C | cycles | 594.4M (21.8) | 557.0M (15.0) | −37.4 [−65.4, −9.4] | head faster |
+| lisp | C | wall | 145.4 ms (3.5) | 138.2 ms (2.9) | −7.2 [−12.0, −2.4] | head faster |
+| lisp | LLVM | cycles | 557.8M (22.9) | 565.1M (22.6) | +7.3 [−26.7, +41.3] | no difference shown |
+| lisp | LLVM | wall | 141.0 ms (9.0) | 139.6 ms (5.1) | −1.4 [−12.8, +10.0] | no difference shown |
+
+No cell is slower. lisp's 2 to 3.6% more instructions are the
+candidate buffer and the collector's visits of the `ref Binding`
+boxes; lisp on the C backend measured faster all the same, which this
+run does not explain. Peak RSS does not move: lisp 25 defines few
+functions, so what leaked was a handful of boxes, not a share of the
+heap.
+
+Measured with the leak, and so stale for lisp's memory and collector
+work, not rewritten here: the 2026-11-28 entry, "a Lisp over arenas"
+(peak RSS 78 MiB on counted boxes; 15 collections over 2,097,103
+candidates). Its time rows, and lisp's rows of the whole-suite tables
+since, were measured with the leak too, which cost no time.
+
 ## 2026-12-21, a page's budget: the host's WASI functions (#1932)
 
 `deox web` writes the page's host with only the WASI functions its

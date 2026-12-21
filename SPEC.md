@@ -209,10 +209,10 @@ an atomic.
 Beside it stays the immutable handle, `ref T` (#608 step 12, decision
 6): `ref x` moves `x` into a counted object that never changes. It is
 read through as a `shared T` is, and nothing is assigned through it,
-so it keeps no exclusivity count. A cycle can pass through a `ref T`
-only by a `shared` handle its `T` holds, and the collector is to free
-it as any other (§2.4). (Implementation status, 2026-12-21: such a
-cycle is not collected yet, #1978.) It is
+so it keeps no exclusivity count. A `ref T` whose `T` holds no
+`shared` handle cannot be part of a cycle; one whose `T` holds one can,
+by that handle, and the collector frees such a cycle as any other
+(§2.4). It is
 not copied where it is taken: it moves, and `.copy()` makes a second
 handle. A `ref T` is shareable when its `T` is (§6.3), so a value made
 once may be read by several tasks through one; `sync.Frozen[T]` is the
@@ -227,7 +227,10 @@ cannot hold itself, since holding is copying. The compiler determines,
 per type, whether a shared object can reach its own type through
 handles. Only those types carry a cycle bit in their header and are
 candidates for the collector. A string, a list of strings, a struct of
-numbers: none of these are ever traced.
+numbers: none of these are ever traced. (Implementation status,
+2026-12-21: a cycle whose boxes are all of unnamed types, a `shared`
+tuple whose struct points back at the tuple, is not collected yet,
+#1981.)
 
 **Trigger.** The collector is synchronous trial deletion. A
 cycle-capable object whose count drops but not to zero is a possible

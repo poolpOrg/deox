@@ -481,6 +481,14 @@ The user's decision of 2026-12-14 (scope.md), on what part 9 refuses:
    `ref T`; `weak x` becomes `x` (`x.copy()` for a `ref`); and
    `w.upgrade()` becomes `Some(w)`, where a branch for `None` no
    longer runs.
+
+   *Note, 2026-12-21:* "never part of a cycle" holds only for a `ref
+   T` whose `T` holds no `shared` handle. One whose `T` holds one can
+   be on a cycle closed by that handle (`shared Node` a, `ref Holder{
+   node: a }` h, `a.back = Some(h)`), which the collector did not see
+   and leaked until #1978's fix; it now collects it. SPEC §2.3 and
+   SYNTAX §10b say it exactly. A cycle whose boxes are all tuples is
+   still not collected (#1981, SPEC §2.4's status line).
 7. **A former weak link keeps its object alive.** The cycle it closes
    is freed by the collector, when its candidates pass the threshold,
    at `runtime.collect_cycles()`, or when the task ends; the `drop` of

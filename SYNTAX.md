@@ -995,8 +995,10 @@ yields a `ref T`, the immutable handle that stays beside `shared T`
 (docs/shared.md, decision 6). Fields and methods are read through it as
 through a `shared T`; an assignment or a `mut` method through it is
 refused. Since its object never changes, it keeps no exclusivity
-count, and a cycle can pass through it only by a `shared` handle its
-`T` holds (today such a cycle is not collected: #1978, 2026-12-21). A
+count. A `ref T` whose `T` holds no `shared` handle cannot be part of a
+cycle; one whose `T` holds one can, by that handle, and the collector
+frees it as any other (SPEC §2.4; a cycle of tuple boxes alone is not
+collected yet, #1981, 2026-12-21). A
 `ref T` is not copied where it is
 taken: it moves, and `.copy()` makes a second handle. It may cross to
 another task when its `T` is shareable (SPEC §6.3).
