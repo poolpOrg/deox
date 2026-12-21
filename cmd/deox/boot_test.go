@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -144,10 +145,24 @@ func TestBoot(t *testing.T) {
 				switch c.arch {
 				case "amd64":
 					// qemu loads a multiboot kernel only as a 32-bit ELF; the
-					// code in it is what the 64-bit link made.
-					objcopy := "llvm-objcopy"
-					if _, err := exec.LookPath(objcopy); err != nil {
-						objcopy = "objcopy"
+					// code in it is what the 64-bit link made. llvm-objcopy
+					// writes elf32-i386 on any host; the host's binutils
+					// only where it is x86's (aarch64's has no i386 target),
+					// else x86-64's cross binutils.
+					objcopy := llvmTool("llvm-objcopy")
+					if objcopy == "" {
+						for _, name := range []string{"x86_64-linux-gnu-objcopy", "objcopy"} {
+							if name == "objcopy" && runtime.GOARCH != "amd64" && runtime.GOARCH != "386" {
+								continue
+							}
+							if p, err := exec.LookPath(name); err == nil {
+								objcopy = p
+								break
+							}
+						}
+					}
+					if objcopy == "" {
+						t.Skip("no objcopy that writes elf32-i386 (llvm-objcopy, or x86_64-linux-gnu-objcopy off x86): the amd64 kernel is not booted on this host")
 					}
 					k32 := filepath.Join(dir, "kernel32.elf")
 					run(objcopy, "-O", "elf32-i386", kernel, k32)
