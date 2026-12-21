@@ -357,6 +357,24 @@ saves nothing in size.</p>
 seeds by hand, as wasi-libc's <code>strtoull</code> did, and
 <code>TestWasmPageNoPrintf</code> fails when <code>__intscan</code> is linked again. The
 module went from 106,896 bytes gzipped to 105,263.</li>
+<li><strong>The host's WASI functions.</strong> <em>Done.</em> <code>deox_host.js</code> defines 38
+WASI functions, most of them the in-memory file system's, and a
+page's modules import 9: the arguments, the environment, the clock,
+<code>fd_write</code>, <code>proc_exit</code>, <code>random_get</code> and, for the Asyncify module,
+<code>poll_oneoff</code>. <code>deox web</code> now writes the host with only the functions
+its modules import (<code>cgen.WebHostOnly</code>, from each function's
+<code>// wasi NAME</code> mark), and refuses to write a page whose cut host
+lost one a module imports. What a page builds and how it runs do not
+change: the eight WASI functions the host has none of,
+<code>fd_allocate</code>, <code>fd_fdstat_set_rights</code>, <code>fd_renumber</code>, <code>proc_raise</code>,
+<code>sock_accept</code>, <code>sock_recv</code>, <code>sock_send</code> and <code>sock_shutdown</code>, are
+ENOSYS (52) at their call, with the cut host as with the whole one
+(<code>TestWebHostOnlyENOSYS</code>). <code>-g</code> and <code>-test</code> write the whole
+host. The uibench page went from 109,258 bytes gzipped to
+107,630 with <code>app.wasm</code>, and from 70,923 to 69,295 with
+<code>app.jspi.wasm</code>: 1,628 bytes less with either module, all of it the
+host's (CI, 2026-12-21: main's run 50731540044 at aad8198b3 against
+#1932's dispatched run 50734444808).</li>
 </ol>
 <p>After items 2 and 4, the uibench page is 119,815 bytes gzipped,
 14.6 times Preact's (bench/RESULTS.md, "one instance per binding").

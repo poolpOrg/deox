@@ -44,6 +44,28 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-21-a-pages-budget-the-hosts-wasi-functions-1932"><a href="#2026-12-21-a-pages-budget-the-hosts-wasi-functions-1932">2026-12-21, a page's budget: the host's WASI functions (#1932)</a></h2>
+<p><code>deox web</code> writes the page's host with only the WASI functions its
+modules import, 9 of the host's 38 for uibench and examples/todo
+(docs/web-page-size.md, item 5). TestWebPageBudget's figures in CI,
+gzipped, main's run 50731540044 at aad8198b3 against #1932's dispatched
+run 50734444808 at a195b67de (aad8198b3 and #1932's merge-base,
+342703c73, differ in README.md and two htdocs pages only):</p>
+<table>
+<thead>
+<tr><th>page</th><th style="text-align:right">main, aad8198b3</th><th style="text-align:right">#1932</th></tr>
+</thead>
+<tbody>
+<tr><td>uibench page</td><td style="text-align:right">109,258</td><td style="text-align:right">107,630 (-1,628)</td></tr>
+<tr><td>examples/todo's module</td><td style="text-align:right">131,354</td><td style="text-align:right">131,354</td></tr>
+<tr><td>uibench page, with JSPI</td><td style="text-align:right">70,923</td><td style="text-align:right">69,295 (-1,628)</td></tr>
+<tr><td>examples/todo's module, with JSPI</td><td style="text-align:right">76,152</td><td style="text-align:right">76,152</td></tr>
+</tbody>
+</table>
+<p>The modules do not change; the host is 1,628 bytes smaller gzipped in
+both pages. The uibench budgets are the new figures times 1.01,
+rounded up to the hundred: 108,800 and 70,000. todo's stay at 133,300
+and 77,500, since they count the module alone.</p>
 <h2 id="2026-12-20-a-pages-budget-the-two-module-site-of-1810"><a href="#2026-12-20-a-pages-budget-the-two-module-site-of-1810">2026-12-20, a page's budget: the two-module site of #1810</a></h2>
 <p>Since #1810, <code>deox web</code> writes two modules, <code>app.wasm</code> and
 <code>app.jspi.wasm</code>, and a host that picks one (<code>runPicked</code>), and
