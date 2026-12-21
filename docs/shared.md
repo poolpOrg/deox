@@ -30,9 +30,11 @@ shared [N]T` becomes `tile: group [N]T`, since `shared` names the
 handle."
 
 SPEC §2.1, §2.3 and §2.4 and SYNTAX §10b already describe the result.
-The compiler, std and the tutorial's chapter 10 still have the four
-handles. So the step is: build what SPEC says, move what is written
-with the old handles, and refuse them.
+On 2026-12-07 the compiler, std and the tutorial's chapter 10 still
+had the four handles, so the step was: build what SPEC says, move what
+is written with the old handles, and refuse them. What is left on
+2026-12-21: the `weak` keyword (9c-3B, the user's call) and the prose
+(part 10).
 
 ## What main had
 
@@ -378,10 +380,11 @@ files; 9 refuses; 10 is the prose.
    9c-2's refusal and its fix still read, is the user's call.
 10. **The prose**, with part 9: see below. Tick step 12. *Left.* The
    tutorial's chapter 10 is rewritten ("Handles: ref and shared", its
-   file name kept). Left: SPEC's and SYNTAX §10b's status lines, the
-   passing `ref mut` of about 25 lines in 13 design pages (the rename
-   lane), and htdocs/security.html, the from-* pages and the reference
-   (the site lane).
+   file name kept). Left: the passing `ref mut` of about 25 lines in
+   13 design pages and SYNTAX's keyword note (the rename lane's #1972),
+   and htdocs/security.html, the from-* pages and the reference (the
+   site lane). SPEC's status line (§0, line 62) already says what main
+   does, and changes only when 9c-3B lands.
 
 ## The prose that moves with it
 

@@ -3,7 +3,8 @@
 Status: being built (2026-12-21, main at 622a4c18b). Built: parts 1
 (#1080), 2 (#1096), 5 (#1649) and 6 but for the language server's edit
 (#1109), and seven of the nine gaps the 14b measurement found (#1639,
-#1649, #1682, #1700, #1790). Not to be built: parts 3 and 4, since
+#1649, #1682, #1700); of the other two, G3 is decided in SPEC (#1790)
+and G9 is not a gap. Not to be built: parts 3 and 4, since
 questions 1 and 2 were decided (A) on 2026-12-14 (#1790). Left: the
 edit, the migration (14a) and the refusal (14b). Of the questions, 3
 is still open; the others are decided or settled by what was built.
@@ -69,8 +70,9 @@ Read from internal/checker/infer.go and probed with small programs on
   18, `equatable` 13, `ring` 13, `formattable` 13, `shareable` 6,
   `ordered` 1, `hashable` 0), 33 in tests and testdata, and 203 `pub`.
   The count is of declaration lines whose own type parameters or
-  `where` clause name a marker, attributes and receivers skipped; a
-  `where` clause on a line of its own is not seen.
+  `where` clause name a marker, attributes and receivers skipped, so
+  it is a lower bound: a signature on more than one line is not seen.
+  The 14a probe counts 150 in std (part 7).
 
 ## What was not there, each seen with a program
 
@@ -190,8 +192,10 @@ Each is a PR that only accepts what was refused, until the last two.
    bounds learned while a signature is checked, which are few and are
    not recorded yet.
 7. **The migration (14a).** Remove the written marker bounds of the
-   146 private functions of std and its tests (113 and 33, counted on
-   2026-12-21), and those of the
+   150 private functions of std and its tests (the 14a probe on
+   2026-12-21: 148 it infers, and 2 of G3's kept cases, tensor's
+   `apply` and complex's `nearest`; outside std, 5 in examples and
+   htdocs and 19 in the docs' chapter code), and those of the
    examples, tools and test programs, by a rewriter: remove, check
    the whole tree again, put back what breaks, and list what was put
    back, since each is a case the inference does not cover. Announced
@@ -206,8 +210,8 @@ Each is a PR that only accepts what was refused, until the last two.
    G1, G2 and G4 (a constant or a conversion as a `T`, `-x`, `+=`,
    `T.zero()`), #1639; G3, a function that divides keeps a written
    `numeric` or `field` bound, decided in SPEC §3.1, #1790; G5 and G7
-   (a copy a task keeps asks `shareable`, a move in a loop
-   `copyable`), #1682; G6, the effect attributes, #1649 (part 5); G8 (a
+   (a move in a loop asks `copyable`, a copy a task keeps
+   `shareable`), #1682; G6, the effect attributes, #1649 (part 5); G8 (a
    `let mut` of a `T` read in place), #1700. G9, a `match type T`'s
    exhaustiveness: no inference gap, since an arm asks no bound; the
    fixture err/matchtypeparam.dx keeps a written `T: numeric` for its
@@ -277,12 +281,12 @@ Each is a PR that only accepts what was refused, until the last two.
    (A, recommended) Yes: it is what those 85 functions do. To verify
    on std before the migration, by its put-back list.
 5. **How an inferred bound is shown.** *Settled by what was built
-   (#1109, part 6): a note beside the signature, "// asks T: copyable",
-   and not a bound printed in it, which is nearer (B) than (A).*
-   `deox doc -all` prints private functions. (A, recommended) `fn twice[T: copyable](x: T)` with a
-   note line "bounds inferred from the body", the same mark step 10
-   uses for an inferred mode. (B) As written, with the inferred
-   bounds on a line below.
+   (#1109, part 6): a note beside the signature, "// asks T:
+   copyable", and not a bound printed in it, which is nearer (B) than
+   (A).* `deox doc -all` prints private functions. (A, recommended)
+   `fn twice[T: copyable](x: T)` with a note line "bounds inferred
+   from the body", the same mark step 10 uses for an inferred mode.
+   (B) As written, with the inferred bounds on a line below.
 6. **The order with step 10.** *Moot: step 10 is done, its migration
    and refusal included.* Both refuse something written that
    std still has, and both migrations touch the same files.
