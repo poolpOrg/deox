@@ -11,7 +11,9 @@ import (
 // in the file, does not break the test (#1951).
 type funcMutation struct {
 	// header is the start of the function's header line, its name and
-	// receiver: "fn compress(" or "fn (dk: Dk[K]) decaps(".
+	// receiver: "fn compress(" or "fn (dk: Dk[K]) decaps(". It must
+	// start its line: a pub, an attribute or a comment before it on the
+	// same line makes the function read as gone.
 	header string
 	// old, when set, is a text the body must hold once, replaced by new;
 	// when empty, the whole body is replaced by new, which is then all
@@ -42,16 +44,19 @@ func mutateFunc(t *testing.T, file, src string, m funcMutation) string {
 	if start < 0 {
 		t.Fatalf("%s has no function whose header starts %q: the function this case changes is gone or renamed", file, m.header)
 	}
-	open := strings.Index(src[start:], "{\n")
-	if open < 0 {
+	// The body opens at the end of the header's own line: a declaration
+	// without one (an extern, a trait's method) is not taken for the
+	// next function's body.
+	lb := strings.Index(src[start:], "{\n")
+	if lb < 0 || strings.Contains(src[start:start+lb], "\n") {
 		t.Fatalf("%s: %q has no body opening on its header's line", file, m.header)
 	}
-	bodyStart := start + open + 2
-	close := strings.Index(src[bodyStart:], "\n}\n")
-	if close < 0 {
+	bodyStart := start + lb + 2
+	rb := strings.Index(src[bodyStart:], "\n}\n")
+	if rb < 0 {
 		t.Fatalf("%s: %q has no closing brace at the start of a line", file, m.header)
 	}
-	bodyEnd := bodyStart + close + 1
+	bodyEnd := bodyStart + rb + 1
 	body := src[bodyStart:bodyEnd]
 	if m.old == "" {
 		body = m.new
