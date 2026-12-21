@@ -1,12 +1,12 @@
 # Inferred bounds: a plan for #608 step 14
 
 Status: being built (2026-12-21, main at 622a4c18b). Built: parts 1
-(#1080), 2 (#1096), 5 (#1649) and 6 but for the language server's edit
-(#1109), and seven of the nine gaps the 14b measurement found (#1639,
+(#1080), 2 (#1096), 5 (#1649) and 6 (#1109, and the language server's
+edit, #1975), and seven of the nine gaps the 14b measurement found (#1639,
 #1649, #1682, #1700); of the other two, G3 is decided in SPEC (#1790)
 and G9 is not a gap. Not to be built: parts 3 and 4, since
 questions 1 and 2 were decided (A) on 2026-12-14 (#1790). Left: the
-edit, the migration (14a) and the refusal (14b). Of the questions, 3
+migration (14a) and the refusal (14b). Of the questions, 3
 is still open; the others are decided or settled by what was built.
 
 ## What the step is
@@ -96,8 +96,8 @@ As it was on 2026-12-07; each item ends with where it stands today.
    `[T]` stays declared (#1790).*
 4. **`deox doc` shows nothing of it**: `fn twice[T](x: T) -> (T, T)`
    is printed as written. The language server's hover prints the
-   same, and there is no edit that writes the bounds out. *Built but
-   for the edit, #1109 (part 6).*
+   same, and there is no edit that writes the bounds out. *Built,
+   #1109 and the edit #1975 (part 6).*
 5. **The effects.** SPEC says the checked effects "are inferred with
    the call graph". Whether a private generic function's effect
    markers on a type parameter (`T: noblock`) are inferred was not
@@ -177,20 +177,33 @@ Each is a PR that only accepts what was refused, until the last two.
    modes in `deox doc` is the model, and its record of where a mode
    was learned is the same idea as `boundOrigin` here.
 
-   *Done, but for the edit.* The checker gives out what each body
-   asks (`Info.Asked`, with the line). `deox doc -all` says it in its
-   three text forms, beside a declaration that stays as written:
-   `fn twice[T](x: T) -> (T, T)  // asks T: copyable` in a listing,
-   "Asks T: copyable: read from the body, and a call's type must meet
-   it." as the last paragraph of a function's doc, and "Asks T:
-   copyable." in a brief line. A function's hover ends with the same
-   sentence, each bound with its line. This is the form step 10 chose
-   for an inferred mode (#1062): a note beside the signature, not a
-   bound printed in it, so that it is not read as written. The word
-   "asks" is one constant, `checker.AsksWord`, for question 5. Not
-   done: the language server's edit that writes the bounds out, and
-   bounds learned while a signature is checked, which are few and are
-   not recorded yet.
+   *Done* (the edit with #1975, below). The checker gives out what
+   each body asks (`Info.Asked`, with the line). `deox doc -all` says
+   it in its three text forms, beside a declaration that stays as
+   written: `fn twice[T](x: T) -> (T, T) // asks T: copyable` in a
+   listing, "Asks T: copyable: read from the body, and a call's type
+   must meet it." as the last paragraph of a function's doc, and "Asks
+   T: copyable." in a brief line. A function's hover ends with the
+   same sentence, each bound with its line. This is the form step 10
+   chose for an inferred mode (#1062): a note beside the signature,
+   not a bound printed in it, so that it is not read as written. The
+   word "asks" is one constant, `checker.AsksWord`, for question 5.
+   Bounds learned while a signature is checked are not recorded in
+   `Info.Asked` yet, so `deox doc` and hovers do not show them.
+
+   *The edit, done* (#1975): the language server's action "Make f
+   pub, writing the bounds its body asks", offered on a private
+   generic function or method whose body asked a bound. It is one
+   edit, `pub` and the bounds, since a marker bound written on a
+   private function is what 14b refuses. It writes each type
+   parameter's final bounds, a bound taken from a type in the
+   signature included, less what is written or implied; a written
+   bound (G3's kept `numeric` or `field`) is extended, never
+   rewritten; a receiver type's parameter's goes in a `where` on the
+   method. A function made `pub` needs nothing else written: its
+   modes and its result are read from its body, which the build
+   checks with its callers. Not built: a quick fix for a `pub`
+   function's missing bound, which needs a fix from the checker.
 7. **The migration (14a).** Remove the written marker bounds of the
    150 private functions of std and its tests (the 14a probe on
    2026-12-21: 148 it infers, and 2 of G3's kept cases, tensor's
