@@ -2284,9 +2284,15 @@ static void dx_unwind(void) {
  * member: it ran no destructor, so nothing new can have come, and what
  * is left is held or kept, as one collection leaves it (rename's review:
  * a hold a frame still has, or a collection in progress, never empties
- * the roots). Neither happens at a task's end today, every frame of the
- * task returned and none in a collection; the stop keeps the trap for
- * destructors that do keep closing cycles. */
+ * the roots). Neither happens at a task's end today, tried for real
+ * (cmd/deox/testdata/cycledrop): every frame of the task has returned,
+ * and a guest call's exit reaches nothing beyond its frames but
+ * package-level values, where a shared handle is refused (SPEC §6.3,
+ * checker testdata err/globalshare.dx; guestend.dx); and a task's end is
+ * its own top frame, never inside its own collection, the collecting
+ * flag being the task's (dropwaits.dx: a drop that waits for a task's
+ * end). The stop keeps the trap for destructors that do keep closing
+ * cycles (endtrap.dx; endnotrap.dx stops at exactly 1000). */
 static void dx_collect_rounds(dx_roots *r) {
 	if (r->collecting) return;
 	for (int i = 0; r->nroots > 0; i++) {

@@ -139,7 +139,7 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 	// of its group or scope only after (#2045): the drops of a task's
 	// end run before its wait returns, with two workers, the waiter on
 	// the other thread.
-	for _, tc := range []struct{ name, want string }{{"taskend", taskEndOut}, {"taskstart", taskStartOut}} {
+	for _, tc := range []struct{ name, want string }{{"taskend", taskEndOut}, {"taskstart", taskStartOut}, {"taskendsuspend", taskEndSuspendOut}, {"dropwaits", dropWaitsOut}} {
 		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", tc.name+".dx"))
 		if err != nil {
 			t.Fatal(err)
