@@ -9,19 +9,19 @@ type Kelvin = f64
 
 fn (k: Kelvin) format() -> string => f"{k as f64}K"
 
-fn show[T: numeric](xs: []T) -> string {
+fn show[T](xs: []T) -> string {
     let mut s = ""
     for x in xs { s = f"{s}<{x}>" }
     return s
 }
 
-fn full[T: numeric](n: int, x: T) -> List[T] {
+fn full[T](n: int, x: T) -> List[T] {
     let mut out = [T][]
     for _ in 0..n { out.push(x) }
     return out
 }
 
-fn sum[T: numeric](xs: []T) -> T {
+fn sum[T](xs: []T) -> T {
     let mut acc = T()
     for x in xs { acc += x }
     return acc
@@ -43,9 +43,9 @@ fn (g: Grid[T]) row_sum(i: int) -> T {
     return acc
 }
 
-fn send_sum[T: numeric](xs: List[T], out: chan T) => out <- sum(xs)
+fn send_sum[T](xs: List[T], out: chan T) => out <- sum(xs)
 
-fn sum_in_task[T: numeric](xs: List[T]) -> T {
+fn sum_in_task[T](xs: List[T]) -> T {
     let out = chan T(1)
     with s = task.scope() {
         s.start(fn() {

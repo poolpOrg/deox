@@ -23,7 +23,7 @@ fn (c: mut Counter) next() -> Option[int] {
     return Some(c.n)
 }
 
-fn largest[T: HasArea + copyable](xs: []T) -> Option[T] {
+fn largest[T: HasArea](xs: []T) -> Option[T] {
     let mut best: Option[T] = None
     for x in xs {
         let better = match best {

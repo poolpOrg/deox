@@ -23,12 +23,12 @@ fn (s: own Sleeper) drop() => time.sleep(time.millisecond)
 
 @noblock fn call(f: fn() -> int) -> int => 7
 
-@noblock fn bounded[T: noblock](x: T) -> int {
+@noblock fn bounded[T](x: T) -> int {
     drop(x)
     return 1
 }
 
-@noblock fn value[T: copyable](x: T) -> int {
+@noblock fn value[T](x: T) -> int {
     drop(x)
     return 1
 }

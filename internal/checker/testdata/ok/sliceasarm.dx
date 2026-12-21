@@ -18,7 +18,7 @@ fn count_i64(xs: []i64) -> i64 {
     return n
 }
 
-fn sum[T: numeric](xs: []T) -> T {
+fn sum[T](xs: []T) -> T {
     match type T {
         float => return sum_f64(xs as []f64) as float
         f64   => return sum_f64(xs)
@@ -31,7 +31,7 @@ fn sum[T: numeric](xs: []T) -> T {
     }
 }
 
-fn fill[T: numeric](out: mut []T, v: T) {
+fn fill[T](out: mut []T, v: T) {
     match type T {
         float => fill_f64(&(out as []f64), v as f64)
         f64   => fill_f64(&out, v)
@@ -42,7 +42,7 @@ fn fill[T: numeric](out: mut []T, v: T) {
 }
 
 // The other way: a kernel's f64 slice, seen as the program's floats.
-fn first[T: numeric](xs: []T) -> float {
+fn first[T](xs: []T) -> float {
     match type T {
         f64   => return (xs as []float)[0]
         float => return xs[0]

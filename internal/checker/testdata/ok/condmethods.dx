@@ -37,12 +37,12 @@ fn (a: N[T]) neg() -> N[T] => N[T]{ v: -a.v }
 
 fn (a: N[T]) div(b: N[T]) -> N[T] where T: field => N[T]{ v: a.v / b.v }
 
-fn half[T: field](x: T) -> T => x / (T.one() + T.one())
+fn half[T](x: T) -> T => x / (T.one() + T.one())
 
-fn square[T: ring](x: T) -> T => x * x
+fn square[T](x: T) -> T => x * x
 
 // Generic code whose own bound meets the where may call the method.
-fn halves[T: floating](n: N[T]) -> N[T] => n / N[T]{ v: T.one() + T.one() }
+fn halves[T](n: N[T]) -> N[T] => n / N[T]{ v: T.one() + T.one() }
 
 fn main() {
     let a = Wrap[int]{ v: 21 }

@@ -12,8 +12,9 @@
 // walk that finds the cycle must see the tuple twice, in either order.
 // The fifth is a struct that reaches itself through a tuple box, which
 // sent the compiler's walk of box types into an endless recursion after
-// #1980; its cycle is broken by hand, since one of tuple boxes alone is
-// #1981's. Both backends give this output (TestLLVMBackend).
+// #1980; its cycle is broken by hand, since what it checks is that the
+// walk ends (a cycle of tuple boxes is tuplecycles.dx's, #1981). Both
+// backends give this output (TestLLVMBackend).
 import "runtime"
 
 struct Node {

@@ -211,8 +211,12 @@ Each is a PR that only accepts what was refused, until the last two.
    `pub` or not, and the action writes the set the body gave, so the
    C the program compiles to is the same before and after it
    (TestBoundsAction). Adding a `copyable` by hand later would change
-   it. Not built: a quick fix for a `pub`
-   function's missing bound, which needs a fix from the checker.
+   it. The quick fix for a `pub` function's missing bound is the
+   checker's: an error "bound it: [T: ordered]" on a `pub` function's
+   own type parameter, met in its body or its signature, carries the
+   fix that writes the marker in its brackets, which `deox fix` and the
+   editor apply (cmd/deox TestFixPubBound). A receiver type's parameter
+   gets none: it is the type's to bound.
 7. **The migration (14a).** Remove the written marker bounds of the
    150 private functions of std and its tests (the 14a probe on
    2026-12-21: 148 it infers, and 2 of G3's kept cases, tensor's

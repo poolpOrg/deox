@@ -1149,6 +1149,16 @@ func TestPrograms(t *testing.T) {
 			wantOut: "drop link field\nfield: 0 left\ndrop tree pushed\npushed: 0 left\ndrop tree stored\nstored: 0 left\ndrop cell in a value\nin a value: 0 left\ndrop cell returned\nreturned: 0 left\ndrop link branch true\nbranch true: 0 left\ndrop link branch false\nbranch false: 0 left\ndrop link pattern\npattern: 0 left\ndrop ring array a\ndrop ring array b\narray: 0 left\nend\n",
 		},
 		{
+			// A cycle of tuple boxes alone (#1981): a shared tuple whose
+			// struct holds the tuple again, either field order, one held
+			// through an Option, and a generic struct (its origin the node,
+			// asm's and values' review). The box graph had no node for the
+			// tuple, so the boxes were no candidates and stayed alive.
+			file:    "tuplecycles.dx",
+			dir:     "testdata",
+			wantOut: "the shared field first, 1\nthe ref field first, 2\nthrough an option, 3\na generic struct, 4\nalive before the collection: 4\ndrop first a\ndrop second b\ndrop third c\ndrop p\nalive after: 0\nend\n",
+		},
+		{
 			// A cycle through an immutable ref T, closed by a shared
 			// handle its T holds (#1978): a node and its holder, and a
 			// function bound in its own environment, bench/lisp's shape;
@@ -2602,6 +2612,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
+		{file: "testdata/tuplecycles.dx", must: true},
 		{file: "testdata/refmutiterxl.dx", must: true},
 		{file: "testdata/capturecopy.dx", must: true},
 		{file: "testdata/letinplace.dx", must: true},
