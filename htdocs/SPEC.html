@@ -5650,11 +5650,28 @@ or value that lends where a type that keeps is wanted (§2.9), hinted
 the call. And it lists each function whose result is a part of a
 parameter by its body with nothing written (#608 step 11), hinted
 <code>borrow</code> before its result type, the line saying <code>-&gt; borrow T from
-p</code> and the return that decided it. It shows what a <code>let</code> decides:
-the first change of a list, a map, a set or a string copied from
-a place that still holds it, where its shared buffer is copied
-whole, hinted <code>copies</code> there (a mutable borrow passed on "may"
-copy it, where the callee first writes); a <code>let</code> of a <code>shared T</code>
+p</code> and the return that decided it. It shows where a buffer a copy
+shares is copied whole, hinted <code>copies</code> there: for a list, a map,
+a set or a string copied by a <code>let</code> or an assignment from a local or
+a parameter, its first change while its source still holds the
+buffer, or the source's first change after the copy while the copy
+still holds it; for a struct, the first change of each of its
+buffers, by a change of that field (after a method of the struct,
+which may write any of them, nothing more is said); a mutable
+borrow passed on "may" copy it, where the callee first writes. A
+source read through a handle is not followed. Where it says nothing,
+a copy may still be made: after a change of any field of a struct
+copy, a later change of its source is not followed, though the copy
+still holds the buffers that change did not write; a loop's next
+turn is not followed back, so a change earlier in the body than the
+copy is not placed (<code>b.push(x)</code> before <code>b = a</code> in one loop); a change
+inside an element that is itself a buffer (<code>c.items[0].push(1)</code> of a
+<code>List[List[int]]</code>) is placed at the outer buffer only, though the
+inner one is copied too; and a copy bound by a <code>for</code> or a <code>match</code>, or
+moved into a field or out of the function, is not followed. A local
+holds its buffers until its block ends, after its last use too, as
+both backends drop locals there (<code>popScope</code> in internal/cgen). It
+shows what a <code>let</code> decides: a <code>let</code> of a <code>shared T</code>
 taken from another name, hinted <code>shares</code>, a copy of the handle that
 reaches the one object; and a <code>let</code> of a call's lent result, hinted
 <code>lent from</code>, for which no count is taken. Nothing written is shown.</li>
