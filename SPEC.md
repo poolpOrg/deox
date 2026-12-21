@@ -249,7 +249,12 @@ those roots and only through cycle-capable objects, so its cost is
 bounded by the candidate subgraph, never the heap. The threshold adapts: it doubles
 after a collection that freed little and shrinks after one that freed a
 lot. `runtime.collect_cycles()` collects at a known quiet point, and the
-collector runs when a task ends. An object that a borrow or a call in
+collector runs when a task ends: again until no cycle is left, since
+the destructors it runs may close cycles of their own, and the task's
+group or scope counts it out only after, so that a `wait` that returns
+has seen every destructor of the task run. Destructors that still close
+a new cycle after 1000 collections at a task's end are a fault of the
+program, which traps. An object that a borrow or a call in
 progress still uses through a handle, without a count of its own, is
 kept by a collection with everything it reaches, as if held from
 outside, and looked at again by the next one: a cycle closed while a

@@ -17,6 +17,13 @@ import (
 // backends, under AddressSanitizer and as a plain build, whose boxes
 // come from the box cache that keeps a size class in the header's
 // flags, and its output compared.
+// What testdata/cycledrop/taskend.dx and taskstart.dx print, here and
+// under ThreadSanitizer (tsan_test.go).
+const (
+	taskEndOut   = "drop group 1\ndrop group 2\ndrop group 3\ngroup waited\ndrop scope 1\ndrop scope 2\ndrop scope 3\nscope waited\ntask holds capture\ndrop capture 1\ndrop capture 2\ndrop capture 3\ncapture waited\nlive 0\nballast 2\nmain returns\ndrop main 1\ndrop main 2\ndrop main 3\n"
+	taskStartOut = "drop first\ndrop starter\nstarted by a drop\nwaited\n"
+)
+
 func TestCycleDropPhases(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the runtime under a sanitizer")
@@ -84,6 +91,16 @@ func TestCycleDropPhases(t *testing.T) {
 		{file: "matchmove.dx", out: "drop pattern\nread: pattern second, a heap string long enough\nlive 0\n"},
 		{file: "matchbuffered.dx", out: "drop pattern\npattern read: pattern second, a heap string long enough\nb: 0\n"},
 		{file: "lentmove.dx", out: "drop lent\nread: lent first, a heap string long enough\nlive 0\n"},
+		// A task's end collects until no cycle is left, and its group
+		// or scope counts it out only after (#2045): chains of drops
+		// three deep, each drop before its wait returns; a drop at a
+		// task's end that starts a task in the same group, which the
+		// wait main is in waits for; and destructors that close a new
+		// cycle every time, which trap past DX_END_COLLECTIONS with no
+		// further drop run.
+		{file: "taskend.dx", out: taskEndOut},
+		{file: "taskstart.dx", out: taskStartOut},
+		{file: "endtrap.dx", out: "drop 998\ndrop 999\ndrop 1000\n", panic: "panic: a task's end: its destructors kept closing cycles after 1000 collections"},
 	}
 	backends := []string{"c"}
 	if _, err := llvmClang(); err == nil {

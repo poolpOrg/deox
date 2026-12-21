@@ -135,6 +135,27 @@ func threadSanitizerSeesTasks(t *testing.T, backend string) {
 			t.Fatalf("drops that sleep while tasks collect, run %d: %v\n%s", i+1, err, out)
 		}
 	}
+	// A task's end collects until no cycle is left and is counted out
+	// of its group or scope only after (#2045): the drops of a task's
+	// end run before its wait returns, with two workers, the waiter on
+	// the other thread.
+	for _, tc := range []struct{ name, want string }{{"taskend", taskEndOut}, {"taskstart", taskStartOut}} {
+		src, err := os.ReadFile(filepath.Join("testdata", "cycledrop", tc.name+".dx"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bin := build(tc.name, string(src))
+		for i := 0; i < 3; i++ {
+			cmd := exec.Command(bin)
+			cmd.Env = append(os.Environ(), "DEOX_WORKERS=2")
+			var stdout, stderr strings.Builder
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			if err != nil || strings.Contains(stderr.String(), "ThreadSanitizer") || stdout.String() != tc.want {
+				t.Fatalf("%s, a task's end collected before its wait returned, run %d: %v\n%s\nwant:\n%s\n%s", tc.name, i+1, err, stdout.String(), tc.want, stderr.String())
+			}
+		}
+	}
 	out, err := exec.Command(racy).CombinedOutput()
 	text := string(out)
 	if err == nil || !strings.Contains(text, "WARNING: ThreadSanitizer: data race") || !strings.Contains(text, "bump") {
