@@ -771,7 +771,9 @@ func firstLine(msg []byte, err error) string {
 
 // runCtTests times each @ct_test function in a process of its own, for
 // budget or until it shows a leak, and counts it passed or failed: a
-// pass is |t| at most 10 when the budget runs out.
+// pass is |t| at most 10 when the budget runs out, for zeros and for
+// the fixed pattern each against random bytes; a fail names the class
+// that separated.
 func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out io.Writer) error {
 	if budget == 0 {
 		budget = 10 * time.Second
@@ -793,9 +795,15 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 		cancel()
 		elapsed := time.Since(start).Round(time.Millisecond)
 		var got string
-		var t float64
+		var t, tz, tf float64
 		var kept int64
 		_, scanErr := fmt.Sscanf(stdout.String(), "%s %g %d", &got, &t, &kept)
+		// The t of each fixed class against random bytes, after the three
+		// fields every reading has.
+		classes := ""
+		if n, _ := fmt.Sscanf(stdout.String(), "%s %g %d %g %g", &got, &t, &kept, &tz, &tf); n == 5 {
+			classes = fmt.Sprintf("; zeros %.1f, fixed %.1f", math.Abs(tz), math.Abs(tf))
+		}
 		switch {
 		case ctx.Err() == context.DeadlineExceeded:
 			res.Failed++
@@ -806,10 +814,10 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 			fmt.Fprintf(out, "FAIL ct %s (%s)\n", name, elapsed)
 		case runErr != nil:
 			res.Failed++
-			fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s: the time depends on the input)\n", name, math.Abs(t), kept, elapsed)
+			fmt.Fprintf(out, "FAIL ct %s (|t| = %.1f over %d calls, %s: the time depends on the input%s%s)\n", name, math.Abs(t), kept, elapsed, classes, ctSeparated(tz, tf))
 		default:
 			res.Passed++
-			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s)\n", name, math.Abs(t), kept, elapsed)
+			fmt.Fprintf(out, "ok   ct %s (|t| = %.1f over %d calls, %s%s)\n", name, math.Abs(t), kept, elapsed, classes)
 		}
 		if runErr != nil {
 			for _, line := range strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n") {
@@ -823,6 +831,23 @@ func runCtTests(bin, dir string, budget, timeout time.Duration, res *Result, out
 		}
 	}
 	return nil
+}
+
+// ctSeparated names the classes whose |t| against random bytes is over
+// the bound, after a colon: ": zeros against random", ": fixed against
+// random", or both joined by "and".
+func ctSeparated(tz, tf float64) string {
+	var which []string
+	if math.Abs(tz) > 10 {
+		which = append(which, "zeros")
+	}
+	if math.Abs(tf) > 10 {
+		which = append(which, "fixed")
+	}
+	if len(which) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(which, " and ") + " against random"
 }
 
 // runBenches runs each @bench function in a process of its own and
