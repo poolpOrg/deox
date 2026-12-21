@@ -1206,6 +1206,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "node and holder\na function bound in its own environment\ndrop stem first\na tuple behind a ref and a shared\ndrop twig first\nthe same, the shared field first\ndrop loop l\na struct that reaches itself through a tuple\nalive before the collection: 9\ndrop node a\ndrop holder h\ndrop env global\ndrop binding f\ndrop leaf l\ndrop bud b\ndrop stem second\ndrop twig second\nalive after: 0\nend\n",
 		},
 		{
+			file:    "trylent.dx",
+			dir:     "testdata",
+			wantOut: "opt_handle a opt, a heap string long enough\nres_handle ok a ok, a heap string long enough\nres_handle err b err, a heap string long enough\nafter err b err, a heap string long enough\ncall_get c first, a heap string long enough\ncall_opt d second, a heap string long enough\ncall_res ok e ok, a heap string long enough\nafter ok e ok, a heap string long enough\ncall_res err g err, a heap string long enough\nafter err g err, a heap string long enough\nopt_param 36\nres_param ok 35\nres_param err param err, a heap string long enough\nstill ok param ok, a heap string long enough err param err, a heap string long enough\nstill param opt, a heap string long enough\nopt_mut mut opt, a heap string long enough\nres_lift text param err, a heap string long enough\nres_box err failed, a heap string long enough\nstill err failed, a heap string long enough\nres_code err 42\nres_plain err 7 3\nres_plain ok 35\nstill plain ok, a heap string long enough\nopt_len 32\nend\ndrop d\ndrop c\ndrop b\ndrop a\n",
+		},
+		{
 			// A value lent through a shared handle, taken apart by a
 			// pattern (#2013): match, if let and while let over l.get(i),
 			// a let ... or return, a tuple subject, a struct, an enum and
@@ -2664,6 +2669,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/sharedcycles.dx", must: true},
 		{file: "testdata/refcycles.dx", must: true},
 		{file: "testdata/lentmatch.dx", must: true},
+		{file: "testdata/trylent.dx", must: true},
 		{file: "testdata/movedcycles.dx", must: true},
 		{file: "testdata/offerstore.dx", must: true},
 		{file: "testdata/tuplecycles.dx", must: true},
