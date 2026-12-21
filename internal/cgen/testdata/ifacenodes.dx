@@ -11,7 +11,9 @@
 // value given back out (convertFn) and kept while the layer dies in a
 // garbage cycle, the shape that makes tracing through a layer unsound; a
 // value lent through a layer to a call that runs a collection while the
-// last outside handle is gone; and a plain layer inside a node layer.
+// last outside handle is gone; a plain layer inside a node layer; and a
+// method that takes its receiver through a node layer, served by one
+// that takes it too and by one that borrows.
 // The boxes held to the end show a box counted out that was never
 // counted in. Both backends give this output (TestLLVMBackend).
 import "runtime"
@@ -35,6 +37,22 @@ interface Same {
     fn name() -> string
 }
 
+interface Closer {
+    fn close(own) -> string
+}
+
+interface Shutter {
+    fn close(own) -> string
+}
+
+interface Looker {
+    fn look() -> string
+}
+
+interface Taker {
+    fn look(own) -> string
+}
+
 struct Holder {
     name: string
     item: Option[Named]
@@ -56,6 +74,14 @@ fn (b: Back) hello() -> string => f"hello {b.label}"
 fn (b: Back) shout() -> string => f"HEY {b.label}"
 
 fn (b: Back) message() -> string => b.label
+
+fn (b: Back) close() -> string {
+    let l = b.label
+    drop(b)
+    return f"closed {l}"
+}
+
+fn (b: Back) look() -> string => f"looked at {b.label}"
 
 // A Plain value can never cycle: its layer is a plain one, kept inside a
 // node layer of Named, which other values can cycle through.
@@ -169,6 +195,23 @@ fn held() {
     println(f"lent: {lent_name(n)}")
 }
 
+fn shut(s: Shutter) -> string => s.close()
+
+fn take(t: Taker) -> string => t.look()
+
+// A method that takes its receiver, through a node layer: the layer's
+// value is taken out and the layer ended before the call (asm's and
+// values' review: it read the layer after its end, and a borrowing inner
+// method's value was never dropped). Served once by a method that takes
+// its receiver too, once by one that borrows.
+fn taken_through() {
+    let h = holder("taken through")
+    let c: Closer = Back{ label: "taken", owner: Some(h.copy()) }
+    println(shut(c))
+    let l: Looker = Back{ label: "lent", owner: Some(h.copy()) }
+    println(take(l))
+}
+
 fn plain_inside() {
     let h = holder("plain inside")
     h.item = Some(plain_named(Word{ w: "word" }))
@@ -213,5 +256,7 @@ fn main() {
     check("held", before)
     plain_inside()
     check("plain inside", before)
+    taken_through()
+    check("taken through", before)
     println(f"end, ballast {ballast.len()}")
 }

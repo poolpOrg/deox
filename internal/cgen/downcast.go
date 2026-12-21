@@ -441,12 +441,18 @@ func (g *Gen) forwardTable(name string, iface, inner *types.Named) {
 		innerTakes := im.Sig.Recv != nil && im.Sig.Recv.Mode == ast.Own
 		fmt.Fprintf(&sb, "static %s %s(dx_hdr *h%s) { %s *b = (%s *)h; ", g.resultCType(m.Sig), wrapper, prefixComma(params), box, box)
 		v := "b->val"
-		if takes && node {
-			// A node may still be a root: freed by the collection that
-			// drops it, never counted in (dx_box_raw), so not counted out.
-			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_dead_raw(&b->hdr); ", innerC)
-		} else if takes {
-			fmt.Fprintf(&sb, "%s v_ = b->val; dx_box_free(&b->hdr); ", innerC)
+		if takes {
+			// The value taken out, then the layer ended: freed at once,
+			// or, a node (#2042), by the collection that holds it if it is
+			// a root, never counted in (dx_box_raw), so not counted out.
+			// Only the end differs; the call reads v_, never the box
+			// (asm's and values' review: a node's branch read b->val after
+			// its end, and dropped no v_ a borrowing method left).
+			end := "dx_box_free"
+			if node {
+				end = "dx_box_dead_raw"
+			}
+			fmt.Fprintf(&sb, "%s v_ = b->val; %s(&b->hdr); ", innerC, end)
 			v = "v_"
 			if !innerTakes {
 				// inner's method only borrows: the value given up is
