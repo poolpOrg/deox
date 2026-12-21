@@ -437,10 +437,16 @@ func TestCtTestFull(t *testing.T) {
 // test has its cycles and instructions under its line: the fold that
 // does the same work on every input runs the same instructions for
 // every class, and each walk, a path taken by one class alone, has its
-// instructions differ for that class. Where they cannot be read, as on
-// a CI runner (a stricter perf_event_paranoid, or not x86-64 Linux),
-// every test says why under its line, and the test logs the reason and
-// passes: the counting itself is what such a host cannot show.
+// instructions differ for that class. Where they cannot be read, every
+// test says why under its line, and the test logs the reason and passes:
+// the counting itself is what such a host cannot show. On a pull
+// request no CI job runs the counting path: GitHub's hosted amd64
+// runner refuses the perf event (Permission denied) and arm64 is not a
+// target, and main's jobs on this repository's own runners do not run
+// this test; it is tested by hand, as window 30 did. A host that must
+// count says so with DEOX_CT_CYCLES_REQUIRED=1, and there an
+// unavailable reason fails the test, so that a regression cannot hide
+// behind "unavailable".
 func TestCtCycles(t *testing.T) {
 	if _, err := exec.LookPath(hostCC()); err != nil {
 		t.Skip("no C compiler")
@@ -494,6 +500,9 @@ func TestCtCycles(t *testing.T) {
 			if !strings.Contains(block, "     cycles: unavailable: ") {
 				t.Errorf("the counters cannot be read here, and %s does not say so:\n%s", name, block)
 			}
+		}
+		if os.Getenv("DEOX_CT_CYCLES_REQUIRED") == "1" {
+			t.Fatalf("DEOX_CT_CYCLES_REQUIRED=1, and the counters cannot be read: %s", why)
 		}
 		t.Logf("the counters cannot be read here, which every test says; the counting is not shown on this host: %s", why)
 		return
