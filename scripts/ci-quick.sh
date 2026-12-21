@@ -301,7 +301,8 @@ testdata_readers() {
 
 # testdata_runs: this share's testdata readers (every N-th, from the
 # K-th), run -short by name: a package's whole readers in one go test,
-# each by_file test with the changed files' subtests in one of its own.
+# each by_file test with the changed files' subtests in one of its own
+# (a file listed twice is the subtests x.dx#01, x.dx#02: those too).
 # Each named test must run (go_test_expect).
 testdata_runs() {
 	local k=1 n=1 pkg t whole subs esc mine
@@ -323,7 +324,7 @@ testdata_runs() {
 			subs=$(awk -v p="$pkg" -v t="$t" '$1 == p && $2 == t { print $3 }' <<< "$mine" | sort -u | paste -sd'|')
 			esc=${subs//./\\.}
 			go_test_expect=$t
-			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)\$"
+			go_test "a testdata file's subtests, -short" . "$pkg" -short -timeout 10m -run "^$t\$/^($esc)(#[0-9]+)?\$"
 			go_test_expect=
 		done < <(awk -v p="$pkg" '$1 == p && NF == 3 { print $2 }' <<< "$mine" | sort -u)
 	done < <(awk '{ print $1 }' <<< "$mine" | sort -u)
