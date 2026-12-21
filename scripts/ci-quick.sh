@@ -435,7 +435,8 @@ edited() {
 # runtime_edited PKG: the tests of PKG a change to the runtime's C
 # (internal/cgen/runtime/) runs as if it edited them, whole, not
 # -short, with their job's tools (edited_first's retry): the runtime
-# layout readers the unit shares' -short run leaves out.
+# layout readers the unit shares' -short run leaves out (and
+# TestCycleDropPhases, edited_only_pkgs').
 # TestConnectionLifetimeFrames counts each connection's stacks,
 # references and pieces against the runtime's frames (testdata
 # connection_lifetimes); it is on the slow list (121 s) and skips
@@ -444,9 +445,23 @@ edited() {
 # TestDropOrder, TestDropsInDrops) run in the unit shares with the
 # package (runtime_pkgs).
 runtime_edited() {
-	[ "$1" = internal/testrun ] || return 0
 	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
-	echo TestConnectionLifetimeFrames
+	case "$1" in
+	internal/testrun) echo TestConnectionLifetimeFrames ;;
+	cmd/deox) echo TestCycleDropPhases ;;
+	esac
+	return 0
+}
+
+# edited_only_pkgs: the packages whose runtime_edited tests a change
+# runs, alone, the package not otherwise tested in the unit shares:
+# cmd/deox, for TestCycleDropPhases, the cycle collector's drop phases
+# under AddressSanitizer and plain (slow-listed 15 s, skips under
+# -short; main's driver shards run it, and a runtime change runs no
+# driver shard).
+edited_only_pkgs() {
+	grep -q '^internal/cgen/runtime/' <<< "$changed" || return 0
+	unit_pkgs | grep -qxF ./cmd/deox || echo ./cmd/deox
 }
 
 # skips PKG EDITED: the -skip pattern of PKG's slow tests less EDITED,
@@ -796,9 +811,18 @@ plan() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	local i=0
-	for p in $(unit_pkgs); do
+	local i=0 only
+	only=$(edited_only_pkgs)
+	for p in $(unit_pkgs) $only; do
 		i=$((i + 1))
+		# An edited_only_pkgs package: its edited tests, in their share,
+		# and no -short run of the rest.
+		if grep -qxF -- "$p" <<< "$only"; then
+			[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
+			theirs=$(edited "$p" | paste -sd'|')
+			[ -n "$theirs" ] && printf '%s\037\037%s\037\n' "$p" "$theirs"
+			continue
+		fi
 		ed=$(edited "$p")
 		s=$(skips "$p" "$ed")
 		if [ "$n" -gt 1 ]; then
@@ -836,7 +860,7 @@ edited_plan() {
 		k=${QUICK_SHARD%/*}
 		n=${QUICK_SHARD#*/}
 	fi
-	for p in $(unit_pkgs); do
+	for p in $(unit_pkgs) $(edited_only_pkgs); do
 		i=$((i + 1))
 		[ "$n" -le 1 ] || [ $((i % n)) -eq $((k % n)) ] || continue
 		arm64_takes "$p" || continue
