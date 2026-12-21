@@ -62,6 +62,7 @@ library cmd/deox/pathnul_test.go TestPathWithNulIsRefused
 left cmd/deox/playground_browser_test.go TestPlaygroundPage
 library cmd/deox/polyrec_test.go TestPolymorphicRecursion
 library cmd/deox/prof_test.go buildProf
+library cmd/deox/prof_test.go TestTaskDumpClangAliases
 library cmd/deox/repro_test.go TestReproducibleBuilds
 library cmd/deox/schedstats_test.go TestSchedStatsThreadSanitizer
 library cmd/deox/scopes_test.go TestScopePanicJoins
