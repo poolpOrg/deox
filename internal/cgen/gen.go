@@ -4051,6 +4051,32 @@ func (g *Gen) cyclingIface(iface *types.Named) bool {
 	return g.ifaces.Cycles(iface)
 }
 
+// offerVisit is the visitor a store's offer passes to a trace helper
+// (#1992): dx_cbox_offer, or, in a program with an interface that can
+// cycle, a static function of the unit that calls it (#2010). Such a
+// program's trace of an interface value is an indirect call through its
+// table's slot, which passes the visitor's address; -fPIE took the
+// address of the runtime's function, of default visibility, through the
+// GOT, and a freestanding object named _GLOBAL_OFFSET_TABLE_, which no
+// host's link defines. A static one's address is PC-relative, and the
+// runtime's function stays exported to the REPL's units, which link
+// against the host's.
+func (g *Gen) offerVisit() string {
+	if g.ifaces == nil {
+		g.ifaces = checker.IfaceImpls(g.info)
+	}
+	if !g.ifaces.AnyCycles() {
+		return "dx_cbox_offer"
+	}
+	const name = "dxh_offer_visit"
+	if _, ok := g.helpers[name]; !ok {
+		g.helpers[name] = name
+		fmt.Fprintf(&g.protos, "static void %s(dx_hdr *h, void *ctx);\n", name)
+		fmt.Fprintf(&g.funcs, "static void %s(dx_hdr *h, void *ctx) { dx_cbox_offer(h, ctx); }\n\n", name)
+	}
+	return name
+}
+
 // descInit is the statement that sets the descriptor of an interface
 // value's box of t allocated as b, when t is a cycle candidate, whose box
 // layout has one (#2010): the uncounted one, ifaceDesc; "" for any other.

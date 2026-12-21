@@ -1008,7 +1008,7 @@ func (l *llGen) offerAt(t types.Type, p string) {
 	name := "dxb_offer_" + trace
 	if _, ok := l.bridges["offer:"+trace]; !ok {
 		l.bridges["offer:"+trace] = name
-		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p, dx_cbox_offer, NULL); }\n", name, l.g.cType(t), trace)
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p, %s, NULL); }\n", name, l.g.cType(t), trace, l.g.offerVisit())
 		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
 	}
 	l.emit("call void @%s(ptr %s)", name, p)

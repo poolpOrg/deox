@@ -1642,23 +1642,23 @@ func (g *Gen) offerWrapper(inst *fnInst, callee string) string {
 	switch key {
 	case "prelude.List.push":
 		// a0 is the list, a1 the value.
-		body = fmt.Sprintf("%s s_ = a1;\n\t%s;\n\t%s(&s_, dx_cbox_offer, NULL);", ct, call, trace)
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s;\n\t%s(&s_, "+g.offerVisit()+", NULL);", ct, call, trace)
 	case "prelude.List.push_within":
 		// Kept, or handed back in the result: alive either way.
-		body = fmt.Sprintf("%s s_ = a1;\n\t%s r_ = %s;\n\t%s(&s_, dx_cbox_offer, NULL);\n\treturn r_;", ct, ret, call, trace)
+		body = fmt.Sprintf("%s s_ = a1;\n\t%s r_ = %s;\n\t%s(&s_, "+g.offerVisit()+", NULL);\n\treturn r_;", ct, ret, call, trace)
 	case "prelude.List.extend":
-		body = fmt.Sprintf("dx_size n_ = a0->len;\n\t%s;\n\tfor (dx_size i_ = n_; i_ < a0->len; i_++) %s(&a0->items[i_], dx_cbox_offer, NULL);", call, trace)
+		body = fmt.Sprintf("dx_size n_ = a0->len;\n\t%s;\n\tfor (dx_size i_ = n_; i_ < a0->len; i_++) %s(&a0->items[i_], "+g.offerVisit()+", NULL);", call, trace)
 	case "prelude.Map.insert":
 		// a1 is the key, a2 the value, which insert always keeps.
-		body = fmt.Sprintf("%s s_ = a2;\n\t%s;\n\t%s(&s_, dx_cbox_offer, NULL);", ct, call, trace)
+		body = fmt.Sprintf("%s s_ = a2;\n\t%s;\n\t%s(&s_, "+g.offerVisit()+", NULL);", ct, call, trace)
 	case "prelude.Map.upsert":
 		mapT := sig.Recv.Type.(*types.Named)
 		kt := g.cType(mapT.Args[0])
-		body = fmt.Sprintf("bool had_ = false;\n\tif (a0->cap != 0) { %s had_ = a0->used[i_]; }\n\t%s k_ = a1;\n\t%s;\n\tif (!had_) { %s %s(&a0->ents[i_].val, dx_cbox_offer, NULL); }",
+		body = fmt.Sprintf("bool had_ = false;\n\tif (a0->cap != 0) { %s had_ = a0->used[i_]; }\n\t%s k_ = a1;\n\t%s;\n\tif (!had_) { %s %s(&a0->ents[i_].val, "+g.offerVisit()+", NULL); }",
 			g.mapProbe(mapT, "(*a0)", "a1"), kt, call, g.mapProbe(mapT, "(*a0)", "k_"), trace)
 	case "prelude..replace":
 		// a0 is the place, a1 the value.
-		body = fmt.Sprintf("%s r_ = %s;\n\t%s(a0, dx_cbox_offer, NULL);\n\treturn r_;", ret, call, trace)
+		body = fmt.Sprintf("%s r_ = %s;\n\t%s(a0, "+g.offerVisit()+", NULL);\n\treturn r_;", ret, call, trace)
 	}
 	fmt.Fprintf(&g.funcs, "static %s %s(%s) {\n\t%s\n}\n", ret, name, strings.Join(params, ", "), body)
 	return name

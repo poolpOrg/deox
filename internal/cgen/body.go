@@ -1244,7 +1244,7 @@ func (g *Gen) genAssign(s *ast.AssignStmt) {
 // collector may run from here on (dx_cbox_offer, #1992).
 func (g *Gen) offerStored(t types.Type, place string) {
 	if g.canCycle(t) {
-		g.w("%s(&%s, dx_cbox_offer, NULL);", g.traceFn(t), place)
+		g.w("%s(&%s, %s, NULL);", g.traceFn(t), place, g.offerVisit())
 	}
 }
 

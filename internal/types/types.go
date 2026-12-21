@@ -2755,6 +2755,21 @@ func OpenIfaceImpls() *IfaceImpls { return &IfaceImpls{open: true} }
 // of is the concrete types boxed into the interface named n.
 func (s *IfaceImpls) of(n *Named) []Type { return s.m[n.Origin()] }
 
+// AnyCycles reports whether some interface of the program can cycle:
+// some value's trace is then an indirect call through a table's slot
+// (cgen's offerVisit). Always under an open map.
+func (s *IfaceImpls) AnyCycles() bool {
+	if s.open {
+		return true
+	}
+	for iface := range s.m {
+		if s.Cycles(iface) {
+			return true
+		}
+	}
+	return false
+}
+
 // Cycles reports whether some concrete type boxed into iface can be part
 // of a cycle: the interface's boxes are then cycle candidates, traced
 // and released through the collector (cgen's cycling interfaces).
