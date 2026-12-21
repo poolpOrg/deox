@@ -76,6 +76,14 @@ go_pkgs() {
 		echo .
 		echo ./internal/lists
 		grep -q '^internal/cgen/runtime/' <<< "$changed" && echo ./internal/cgen
+		# docs/threat-model.md runs ci.yml, not prose.yml (ci-changes.sh's
+		# patterns): the packages prose.yml would have run on it, which
+		# read it (internal/doc's timing-test coverage) or check it as a
+		# page (internal/tutorial).
+		if grep -qx 'docs/threat-model.md' <<< "$changed"; then
+			echo ./internal/doc
+			echo ./internal/tutorial
+		fi
 		grep -E '\.go$' <<< "$changed" | grep -v '/testdata/' | xargs -r -n1 dirname |
 			while read -r d; do
 				[ -d "$d" ] && ls "$d"/*.go > /dev/null 2>&1 && echo "./$d"
@@ -568,7 +576,7 @@ heavy_part() {
 	# secret-scan runs them (its gate: internal/cgen's non-test code or
 	# its runtime changed), and only then.
 	local secret_runs=0 ed
-	if grep -E '^internal/cgen/[^/]+\.go$' <<< "$changed" | grep -qv '_test\.go$' ||
+	if awk '/^internal\/cgen\/[^\/]+\.go$/ && !/_test\.go$/ { f = 1 } END { exit !f }' <<< "$changed" ||
 		grep -q '^internal/cgen/runtime/' <<< "$changed"; then
 		secret_runs=1
 	fi
